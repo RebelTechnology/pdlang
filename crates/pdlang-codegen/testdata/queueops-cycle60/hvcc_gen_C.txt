@@ -1,7 +1,7 @@
 # hvcc's own generated C for the cycle-60 targets (gen_c.py; do not edit by hand)
 # hvcc: /opt/hvcc-venv/bin/python
 
-==== witch-template: harness/testdata/hvparam-cycle58/owl/witch-template.pd
+==== witch-template: crates/pdlang-codegen/testdata/hvparam-cycle58/owl/witch-template.pd
 stage pd2hv: has_error=False
 stage hv2ir: has_error=False
 stage ir2c: has_error=False

@@ -1,0 +1,15 @@
+# targets-match.txt -- cycle 58 (w1-hvparam): the rows that MATCH, measured on the branch tip code
+# (logs/paramvec_tip.log; binary = the `ci/run.sh full` build of 91ab912, FULL_EXIT=0).
+# Columns: hvN=G hvE=G natG natH wasmG wasmE wasmH arm descN descW descD (param_vectors.py).
+p58a_two_params_one_instant   PASS  11/11 (7 trace + ARM link + 3 descriptor)
+p58b_del_to_param_send        PASS  11/11
+p58c_owl_default_quirk        PASS  11/11
+p58d_digit_name_event_out     PASS  11/11
+p58e_heavytest_ctl            PASS  11/11   (HeavyTest.pd's control half, verbatim boxes)
+p58f_unconnected_externs      PASS  11/11
+n58_hook_after_receiver       EXPECTED-FAIL ok (natG = wasmG = DIFF; hvcc's own build also differs from the wrong golden)
+HeavyTest.pd (verbatim)       DESC-MATCH (descriptor = hvcc's, 5 entries); emit refused: PARAM_SIGNAL_REFUSAL (hvcc ACCEPTS)
+witch-template.pd (verbatim)  DESC-MATCH (descriptor = hvcc's, 11 entries; Button1 / Button4 unconnected: dropped by both);
+                              emit refused: PARAM_SIGNAL_REFUSAL (hvcc ACCEPTS); then adc~ (B66)
+test_extern_names_capitals    NOT a run row: hvcc REJECTS it (hvcc stage: "Conflicting input parameter names '_1_Test' and
+                              '_1_test'"); pdlang refuses with the same cause on every emit (ctlvec-pdlang expect row, ERR-OK)

@@ -1,0 +1,6 @@
+# p58b: a host bang into an @hv_event receive starts `del 2`; at its ts the extern send `s Level @hv_param`
+# calls the send hook FIRST, then the in-patch `r Level` ([G2]). Second start: block 256 + 1 ms delay.
+send Start 0
+process 256
+send Start 1
+process 256

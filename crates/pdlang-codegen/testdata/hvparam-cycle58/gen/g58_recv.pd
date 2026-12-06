@@ -1,0 +1,4 @@
+#N canvas 0 0 300 200 10;
+#X obj 10 10 r Cutoff @hv_param 20 2000 440;
+#X obj 10 40 print P;
+#X connect 0 0 1 0;

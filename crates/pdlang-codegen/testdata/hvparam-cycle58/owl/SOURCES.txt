@@ -1,0 +1,3 @@
+9bc7bc8cf5e5abc48797b554c69fe86c99ccb311512c3b1ae0273ac0e554fc19  /work/crew/workspace/OwlProgram/TestPatches/HeavyTest/HeavyTest.pd
+8c79c2d955ccdce8d7895e995921e94cf8a6bbb9037201a0ef2c3a8735793f2f  /work/crew/workspace/owl-patches/MyPatches/witch-template.pd
+# git: OwlProgram 2cb43ab owl-patches 

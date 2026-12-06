@@ -1,0 +1,13 @@
+test_noteout
+test_noteout_pack
+test_noteout_pack_chan
+test_ctlout
+test_ctlout_pack
+test_polytouchout
+test_polytouchout_pack
+test_pgmout
+test_pgmout_pack
+test_touchout
+test_touchout_pack
+test_bendout
+test_bendout_pack

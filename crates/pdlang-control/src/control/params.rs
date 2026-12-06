@@ -22,7 +22,7 @@ use super::{
 
 // ---- cycle 58 (w1-hvparam, B60 step 3): host PARAMETERS ----------------------------------
 //
-// hvcc's extern receives / sends (quotes: harness/testdata/hvparam-cycle58/hvcc_quotes.txt):
+// hvcc's extern receives / sends (quotes: crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt):
 // `r <name> @hv_param [min max default type]` / `@hv_event`, and the `@raw` / deprecated `@owl`
 // attributes ([P1] [P3] [P5]). A patch holding one goes to the run-time queue path (as a MIDI
 // patch, cycles 54 / 55): an extern receive is a HOST receiver addressed by the index of its

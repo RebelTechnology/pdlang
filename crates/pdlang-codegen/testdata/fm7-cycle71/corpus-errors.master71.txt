@@ -330,21 +330,21 @@ crates/pdlang-codegen/testdata/sigctl-cycle53/herr/r53_08_inlet_tilde_no_signal_
 # (the run-time queue is control-only; hvcc ACCEPTS); r54_02 `notein 1 2` (pd2hv ignores the 2nd arg, not verified here;
 # hvcc ACCEPTS); r54_03 `ctlin foo` (hvcc REJECTS: `if` cannot convert "foo" to float); r54_04 notein -> noteout (the MIDI
 # OUTPUT objects are not lowered; hvcc ACCEPTS). No earlier row is retired (none held a MIDI object).
-harness/testdata/midiin-cycle54/herr/r54_01_notein_to_signal.pd as r54_01_notein_to_signal expect=error:/control: `notein` \(node 0\): a MIDI input object in a patch whose control part has an edge to or from a signal object is not lowered/
-harness/testdata/midiin-cycle54/herr/r54_02_notein_extra_arg.pd as r54_02_notein_extra_arg expect=error:/control: `notein` \(node 0\): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `notein` takes at most 1 creation arg/
-harness/testdata/midiin-cycle54/herr/r54_03_ctlin_symbol_arg.pd as r54_03_ctlin_symbol_arg expect=error:/control: `ctlin` \(node 0\): creation args of a libs/pd abstraction .*creation arg 1 of `ctlin` is not a finite number/
-# RETIRED cycle 55 (w1-midiout): lowered and its trace MATCHES hvcc 7/7 + ARM (probe p55e_r54_04_with_osc, harness/testdata/midiout-cycle55)
-# harness/testdata/midiin-cycle54/herr/r54_04_notein_to_noteout.pd as r54_04_notein_to_noteout expect=error:/control: `noteout` \(node 1\): is not lowered by the run-time control queue/
+crates/pdlang-codegen/testdata/midiin-cycle54/herr/r54_01_notein_to_signal.pd as r54_01_notein_to_signal expect=error:/control: `notein` \(node 0\): a MIDI input object in a patch whose control part has an edge to or from a signal object is not lowered/
+crates/pdlang-codegen/testdata/midiin-cycle54/herr/r54_02_notein_extra_arg.pd as r54_02_notein_extra_arg expect=error:/control: `notein` \(node 0\): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `notein` takes at most 1 creation arg/
+crates/pdlang-codegen/testdata/midiin-cycle54/herr/r54_03_ctlin_symbol_arg.pd as r54_03_ctlin_symbol_arg expect=error:/control: `ctlin` \(node 0\): creation args of a libs/pd abstraction .*creation arg 1 of `ctlin` is not a finite number/
+# RETIRED cycle 55 (w1-midiout): lowered and its trace MATCHES hvcc 7/7 + ARM (probe p55e_r54_04_with_osc, crates/pdlang-codegen/testdata/midiout-cycle55)
+# crates/pdlang-codegen/testdata/midiin-cycle54/herr/r54_04_notein_to_noteout.pd as r54_04_notein_to_noteout expect=error:/control: `noteout` \(node 1\): is not lowered by the run-time control queue/
 
 # --- cycle 55 (w1-midiout): host output hook + MIDI output objects (B60 step 2) -----------------------------------
 # NEW refusal shapes (hvcc ACCEPTS all four: 35ea9b65:harness/evidence/midiout-cycle55/logs/refusals_hvcc.log): r55_01 midiin -> midiout
 # (`midiout` not lowered: any message, no oracle); r55_02 noteout in a patch whose control feeds osc~ (the queue is
 # control-only); r55_03 `ctlout 1 2 3` (pd2hv ignores the 3rd arg, not verified here); r55_04 a float into a user
 # `s __hv_noteout @hv_param` (hvcc's hook would read floats 1 and 2 past the message). Retired: r54_04 (above).
-harness/testdata/midiout-cycle55/herr/r55_01_midiin_to_midiout.pd as r55_01_midiin_to_midiout expect=error:/control: `midiout` \(node 1\): `midiout` is not lowered/
-harness/testdata/midiout-cycle55/herr/r55_02_noteout_with_signal_edge.pd as r55_02_noteout_with_signal_edge expect=error:/control: `noteout` \(node 2\): a MIDI output object in a patch whose control part has an edge to or from a signal object is not lowered/
-harness/testdata/midiout-cycle55/herr/r55_03_ctlout_extra_arg.pd as r55_03_ctlout_extra_arg expect=error:/control: `ctlout` \(node 1\): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `ctlout` takes at most 2 creation arg/
-harness/testdata/midiout-cycle55/herr/r55_04_float_into_extern_noteout.pd as r55_04_float_into_extern_noteout expect=error:/control: `s` \(node 2\): a message into an extern MIDI output send/
+crates/pdlang-codegen/testdata/midiout-cycle55/herr/r55_01_midiin_to_midiout.pd as r55_01_midiin_to_midiout expect=error:/control: `midiout` \(node 1\): `midiout` is not lowered/
+crates/pdlang-codegen/testdata/midiout-cycle55/herr/r55_02_noteout_with_signal_edge.pd as r55_02_noteout_with_signal_edge expect=error:/control: `noteout` \(node 2\): a MIDI output object in a patch whose control part has an edge to or from a signal object is not lowered/
+crates/pdlang-codegen/testdata/midiout-cycle55/herr/r55_03_ctlout_extra_arg.pd as r55_03_ctlout_extra_arg expect=error:/control: `ctlout` \(node 1\): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `ctlout` takes at most 2 creation arg/
+crates/pdlang-codegen/testdata/midiout-cycle55/herr/r55_04_float_into_extern_noteout.pd as r55_04_float_into_extern_noteout expect=error:/control: `s` \(node 2\): a message into an extern MIDI output send/
 
 # --- cycle 56 (w1-cyclone): several snapshot~, B62, the cyclone comparison / bitwise signal objects --------------
 # NEW / kept refusal shapes (hvcc on each: 35ea9b65:harness/evidence/cyclone-cycle56/logs/refusals_hvcc.log): r56_01 `bitand~ 3`
@@ -373,15 +373,15 @@ harness/testdata/cyclone2-cycle57/herr/r57_02_atan2_right_unconnected.pd as r57_
 # PYTHONHASHSEED, measured), r58_06 (a non-numeric min: hvcc warns and keeps the values read so far); hvcc REJECTS
 # r58_02 (conflicting attributes), r58_03 (default > max), r58_07 (`@owl_min` with no value), r58_08 (`a-b`),
 # r58_09 (param and event on one name). Retired: none (m47_r07 and r55_04 keep their earlier texts).
-# RETIRED cycle 59 (lowered + MATCH: paramsig-cycle59/probes/r58_01_param_to_signal.pd (B67, trace + audio)): harness/testdata/hvparam-cycle58/herr/r58_01_param_to_signal.pd as r58_01_param_to_signal expect=error:/control: `r` \(node 0\): a host parameter .* in a patch whose control part has an edge to or from a signal object is not lowered/
-harness/testdata/hvparam-cycle58/herr/r58_02_conflicting_attrs.pd as r58_02_conflicting_attrs expect=error:/control: `r` \(node 1\): conflicting min\/max\/default values for parameter `X`: hvcc rejects it too/
-harness/testdata/hvparam-cycle58/herr/r58_03_default_above_max.pd as r58_03_default_above_max expect=error:/control: `r` \(node 0\): default parameter value is greater than the maximum \(2 > 1;.*hvcc rejects it too/
-harness/testdata/hvparam-cycle58/herr/r58_04_symbol_into_param_send.pd as r58_04_symbol_into_param_send expect=error:/control: `s` \(node 2\): a message into an extern parameter send .* that is not 1..=4 floats or a bang is not lowered/
-harness/testdata/hvparam-cycle58/herr/r58_05_raw_order_dependent.pd as r58_05_raw_order_dependent expect=error:/control: `r` \(node 0\): this host parameter declaration is not lowered: `min` set both by `@raw`'s numbers and by `@raw_min`/
-harness/testdata/hvparam-cycle58/herr/r58_06_nonnumeric_min.pd as r58_06_nonnumeric_min expect=error:/control: `r` \(node 0\): this host parameter declaration is not lowered: a non-numeric min \/ max \/ default `lo`/
-harness/testdata/hvparam-cycle58/herr/r58_07_owl_min_missing_value.pd as r58_07_owl_min_missing_value expect=error:/control: `r` \(node 0\): `@raw_min` annotation is missing its value .*hvcc rejects it too/
-harness/testdata/hvparam-cycle58/herr/r58_08_bad_name.pd as r58_08_bad_name expect=error:/control: `r` \(node 0\): parameter and event names may only contain alphanumeric characters or underscore: `a-b`: hvcc rejects it too/
-harness/testdata/hvparam-cycle58/herr/r58_09_conflicting_kinds.pd as r58_09_conflicting_kinds expect=error:/control: `r` \(node 0\): parameter `X` has conflicting extern types \(param != event\): hvcc rejects it too/
+# RETIRED cycle 59 (lowered + MATCH: paramsig-cycle59/probes/r58_01_param_to_signal.pd (B67, trace + audio)): crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_01_param_to_signal.pd as r58_01_param_to_signal expect=error:/control: `r` \(node 0\): a host parameter .* in a patch whose control part has an edge to or from a signal object is not lowered/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_02_conflicting_attrs.pd as r58_02_conflicting_attrs expect=error:/control: `r` \(node 1\): conflicting min\/max\/default values for parameter `X`: hvcc rejects it too/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_03_default_above_max.pd as r58_03_default_above_max expect=error:/control: `r` \(node 0\): default parameter value is greater than the maximum \(2 > 1;.*hvcc rejects it too/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_04_symbol_into_param_send.pd as r58_04_symbol_into_param_send expect=error:/control: `s` \(node 2\): a message into an extern parameter send .* that is not 1..=4 floats or a bang is not lowered/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_05_raw_order_dependent.pd as r58_05_raw_order_dependent expect=error:/control: `r` \(node 0\): this host parameter declaration is not lowered: `min` set both by `@raw`'s numbers and by `@raw_min`/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_06_nonnumeric_min.pd as r58_06_nonnumeric_min expect=error:/control: `r` \(node 0\): this host parameter declaration is not lowered: a non-numeric min \/ max \/ default `lo`/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_07_owl_min_missing_value.pd as r58_07_owl_min_missing_value expect=error:/control: `r` \(node 0\): `@raw_min` annotation is missing its value .*hvcc rejects it too/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_08_bad_name.pd as r58_08_bad_name expect=error:/control: `r` \(node 0\): parameter and event names may only contain alphanumeric characters or underscore: `a-b`: hvcc rejects it too/
+crates/pdlang-codegen/testdata/hvparam-cycle58/herr/r58_09_conflicting_kinds.pd as r58_09_conflicting_kinds expect=error:/control: `r` \(node 0\): parameter `X` has conflicting extern types \(param != event\): hvcc rejects it too/
 
 # Cycle 59 (w1-paramsig, B67 = B60 step 4 + B65 e). RETIRED above (commented, B26): q46_r06, r57_03, r58_01 -- now
 # lowered and MATCHING hvcc as paramvec probe rows (harness/testdata/paramsig-cycle59/paramvec-rows.txt).

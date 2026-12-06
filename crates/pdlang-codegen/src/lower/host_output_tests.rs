@@ -250,7 +250,11 @@ fn jit_equals_reference_host_output() {
         .collect();
     assert_eq!(cases.len(), 13);
     for p in ["p55a_two_outs_one_instant", "p55b_noteout_from_del"] {
-        let b = format!("{}/harness/testdata/midiout-cycle55/probes/{}", root, p);
+        let b = format!(
+            "{}/testdata/midiout-cycle55/probes/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            p
+        );
         cases.push((
             std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
             std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),

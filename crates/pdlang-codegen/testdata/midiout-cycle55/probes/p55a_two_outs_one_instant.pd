@@ -1,0 +1,8 @@
+#N canvas 0 0 400 300 12;
+#X obj 20 20 touchin;
+#X obj 20 60 t f f;
+#X obj 20 100 pgmout 2;
+#X obj 120 100 touchout 5;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 1 3 0;

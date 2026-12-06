@@ -1,0 +1,38 @@
+# predicted.txt -- cycle 58 (w1-hvparam), written and committed BEFORE any compare-bin / rc scan / probe run.
+#
+# The change: a patch holding an extern receive / send of the PARAMETER path (`r|receive|s|send <name>`
+# with `@hv_param` / `@hv_event` as 2nd arg, or a whole `@raw` / `@owl` element; NOT cycle 55's MIDI output
+# sends `s __hv_<x>out @hv_param`) goes to the run-time queue path; its module gains host targets,
+# `pdlang_send_message`, `pdlang_host_send` (if it sends) and `pdlang_param_info`. A patch without such a
+# declaration takes exactly its earlier path: host_params() returns None, the queue's param_recv / param_send /
+# params are empty, so QueuePlan and the emitted IR are unchanged (MIDI patches included: their libs' `r
+# __hv_<x>in` are plain receives and their `s __hv_<x>out @hv_param` are excluded by host_send_of).
+#
+# Rows holding an extern declaration, found by grep over every .pd the three corpus lists name (all resolved;
+# the 12 "unresolved" tokens of corpus-errors.txt are regex fragments, not files) and over hvcc tests/pd/**:
+#   harness/corpus.txt          : none
+#   harness/corpus-negative.txt : none
+#   harness/corpus-errors.txt   : m47_r07_extern_event_capitals (`r Go @hv_event` + `r gO @hv_event`) and
+#                                 r55_04_float_into_extern_noteout (`s __hv_noteout @hv_param`)
+#   hvcc tests/pd/**            : control/test-extern_names_capitals.pd only (the libs/ MIDI abstractions are not
+#                                 under tests/pd)
+#
+# PREDICTIONS
+# 1. compare-bin vs a debug build of master 7d127c4:
+#    corpus.txt          : every emit byte-identical (0 differing, 0 new emit errors).
+#    corpus-errors.txt   : (master's version) every row identical -- same rc, same diagnostic, same bytes:
+#                          m47_r07 is refused FIRST by check_hvcc_rejects (cycle-47 text, unchanged) before
+#                          host_params runs; r55_04 has no parameter-path extern (MIDI send, excluded), so it
+#                          keeps cycle 55's HOST_SEND_SHAPE_REFUSAL.
+#    corpus-negative.txt : every emit byte-identical.
+# 2. rc scan over hvcc tests/pd/** (x {mul, ctx}): 0 changes. test-extern_names_capitals stays rc 15 with the
+#    same text (check_hvcc_rejects first; hvcc itself REJECTS it at its hvcc stage, hvcc_gen_C.txt).
+# 3. sweep-err: every existing row passes unchanged; the NEW rows r58_* (added this cycle) pass.
+# 4. ctlvec-pdlang / cyclone / midivec: unchanged rows, bad=0 (no vector of theirs holds a parameter-path extern;
+#    test_extern_names_capitals stays an expect-error row: hvcc rejects it, pdlang refuses with hvcc's cause).
+# 5. The ONLY behaviour change outside the new rows: a patch whose only extern is an `r <name> @hv_param ...` with
+#    no other engaging object used to compile as a never-firing receive / silent render (e.g. gen/g58_recv.pd, rc
+#    0 on master); it now compiles to a host-parameter module (rc 0, new symbols). No corpus row has that shape.
+# 6. The two OWL targets: both refused with PARAM_SIGNAL_REFUSAL (their parameters drive signal objects: HeavyTest
+#    `r Osc1` -> `*~ 2000`, witch-template `r GainL` -> `*~`); their descriptors (`pdlang dev param-info`) equal
+#    hvcc's metadata field by field.

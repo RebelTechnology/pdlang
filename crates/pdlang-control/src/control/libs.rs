@@ -508,7 +508,7 @@ pub(super) const LIB_MAKENOTE: &str = r#"#N canvas 156 563 504 438 10;
 "#;
 
 // ---- cycle 54 (B60 step 1): the MIDI input objects ------------------------------------------
-// hvcc's libs/pd/<x>in.pd, VERBATIM (harness/testdata/midiin-cycle54/hvcc_quotes.txt [L1]-[L8]). Each
+// hvcc's libs/pd/<x>in.pd, VERBATIM (crates/pdlang-codegen/testdata/midiin-cycle54/hvcc_quotes.txt [L1]-[L8]). Each
 // receives on `r __hv_<x>in` (a HOST receiver, [C1]) and is expanded object for object by
 // `lib_template` on the run-time queue path; `\$k` with no creation arg is 0 ([A1]).
 /// `hvcc/interpreters/pd2hv/libs/pd/notein.pd`, verbatim.
@@ -843,7 +843,7 @@ pub(super) const LIB_MIDIREALTIMEIN: &str = r#"#N canvas 951 312 204 190 12;
 #X connect 4 0 3 0;
 "#;
 
-// Cycle 55 (B60 step 2): hvcc's libs/pd/<x>out.pd, VERBATIM (harness/testdata/midiout-cycle55/hvcc_quotes.txt
+// Cycle 55 (B60 step 2): hvcc's libs/pd/<x>out.pd, VERBATIM (crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt
 // [L1]-[L6]). Each ends in `s __hv_<x>out @hv_param`, an EXTERN send whose generated function calls the host's
 // send hook synchronously ([P1] [G1]); on the run-time queue path that send is a HOST OUTPUT call
 // (`QStmt::HostSend`, `pdlang_host_send`). `\$k` with no creation arg is 0 ([A1] of cycle 54).
