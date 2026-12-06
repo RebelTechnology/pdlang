@@ -318,7 +318,7 @@ Before any pedal run, every probe's native pdlang-mode render is bit-identical t
 ## 7. Recorded LLVM tool commands
 
 The profiling tools the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`), each with the script that ran it
-on real builds. Every script is in `35ea9b65:harness/evidence/llvm-tools/` (`README.md` there: order and inputs); run from the
+on real builds. The project does not ship those scripts (`s1_mca.sh`, ...): each line below gives the commands one ran; run from the
 worktree root with `SCRATCH_DIR` set, in the image (`ci/container.sh run sh <script>`) unless marked host. In
 the lines below `<pdlang>` is a release pdlang, `M4` is `-mtriple=thumbv7em-none-eabihf -mcpu=cortex-m4` and
 `$PIPE` is `PIPELINE_O2` from `crates/pdlang-codegen/src/midend.rs`. The checks (verify / lint, llvm-diff, sanitizers, coverage) are in
@@ -334,7 +334,7 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
 **Static estimates, thumbv7em.**
 - llvm-mca on the per-sample loop (`s1_mca.sh`; the method of sections 4-5):
   `<pdlang> -S -emit-llvm --target=thumbv7em-none-eabihf -fcompat=<mode> p.pd -o p.ll`,
-  `llc -O2 M4 p.ll -o p.s`, `python3 35ea9b65:harness/evidence/blockeval-cycle134/loops.py p.s pdlang_process --dump loop.s`,
+  `llc -O2 M4 p.ll -o p.s`, the per-sample loop of `pdlang_process` cut out of `p.s` into `loop.s` (a step the project ships no script for),
   `llvm-mca M4 -iterations=100 loop.s` (Total Cycles / 100 = cycles per sample, plus the `bl` calls it cannot see).
   A rank, not a cycle count: ACID_Groovebox reads 1.47x (hvcc mode) and 1.91x (pdlang mode) the estimate on the pedal.
 - Size per function (`s3_size.sh`): `llvm-size p.o`; `llvm-nm --size-sort --radix=d p.o`; `llvm-readobj --sections p.o`;
@@ -350,7 +350,7 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
   `llvm-remarkutil count --group-by=function --pass-name=loop-vectorize r.yaml`; per-function size and stack growth
   between two builds: `llvm-remarkutil size-diff a.yaml b.yaml` on the remarks of `llc M4 -filetype=null
   -pass-remarks-analysis='prologepilog|asm-printer' -pass-remarks-output=a.yaml p.bc` (`s3_size.sh`).
-- Which pass (`s2_bisect.sh`, with `35ea9b65:harness/evidence/midend-cycle113/bisect.sh`): `opt ... -passes="$PIPE"
+- Which pass (`s2_bisect.sh`; the project ships no bisect script): `opt ... -passes="$PIPE"
   -opt-bisect-limit=-1 -disable-output p.O0.ll 2> list.txt`; bisect N; `opt ... -opt-bisect-limit=<N>
   -print-changed=diff-quiet -filter-print-funcs=pdlang_process`.
 - The smallest IR that still shows it (`s2_reduce.sh`): `llvm-reduce --test=/bin/sh --test-arg=<test.sh> --output=r.ll p.O0.ll`.
@@ -358,7 +358,7 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
   close to, not equal to, pdlang's own.
 
 **Native host builds (x86-64).**
-- The host: `clang -O2 -static 35ea9b65:harness/evidence/llvm-tools/prof_host.c p.o -lm -o host` in the image, with `p.o`
+- The host: `clang -O2 -static prof_host.c p.o -lm -o host` in the image (`prof_host.c`, a timing host, is not shipped), with `p.o`
   from `<pdlang> -c -O2 -fcompat=<mode> p.pd` (`s1_hostbuild.sh`); `host <blocks>` prints ns/frame. `-static`
   because the dev host's glibc (2.26) is older than the image's.
 - perf (host, `s1_perf.sh`): `perf stat -e cycles:u,instructions:u host 20000` (cycles and instructions per frame =
@@ -602,7 +602,7 @@ calls cost.
 
 1. The library: `ci/container.sh run sh externals/build.sh arm <out>/lib` (`-mcpu=cortex-m4 -mthumb -mfloat-abi=hard
    -mfpu=fpv4-sp-d16 -O2 -ffunction-sections -fdata-sections`). 21 of 21 classes and the shim build.
-2. The patch, `harness/testdata/extlib-cycle258/pextlib_a_avg_phasor.pd` (`phasor~ 220` into `avg~` and `dac~`; a
+2. The patch, pdlang-cyclone's `tests/lib/pextlib_a_avg_phasor.pd` (`phasor~ 220` into `avg~` and `dac~`; a
    `metro 25` banging `avg~`; its average through `sig~` into the right channel), with the device flags:
    `pdlang -c -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single p.pd -o p.o`. The device flag
    line's `-ffast-math` is left out: hvcc mode, the only mode it acts in, refuses every external, and pdlang mode ignores
@@ -681,7 +681,7 @@ run on the OWL2 pedal; only the OWL2 link of 12.1 was tried. Measurements only b
 
 ### 12.1 C externals (cyclone `avg~`): links and runs only after three fixes
 
-Patches `harness/testdata/extlib-cycle258/pextlib_a_avg_phasor.pd` and `pextlib_b_avg_noise.pd`, built as section 11
+Patches pdlang-cyclone's `tests/lib/pextlib_a_avg_phasor.pd` and `pextlib_b_avg_noise.pd`, built as section 11
 (`-fcompat=pdlang -fmath=host -fprecision=single`) and linked with `libpdlang_ext.a` (51 of 51 classes built).
 
 - **OWL2 pedal: does not link.** `.bss` overflows PATCHRAM by 87,112 B, and by 57,808 B with the wrapper fixes. The
