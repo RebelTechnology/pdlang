@@ -477,7 +477,12 @@ fn timed_delay_limits_by_mode() {
     assert!(build_in(&pipe, CompatMode::Hvcc).is_ok());
     for m in [CompatMode::Libpd, CompatMode::Pdlang] {
         let e = build_in(&ts, m).unwrap_err();
-        assert!(e.contains(TIMED_TS_PD_REFUSAL) && !e.contains("hvcc"), "{:?}: {}", m, e);
+        assert!(
+            e.contains(TIMED_TS_PD_REFUSAL) && !e.contains("hvcc"),
+            "{:?}: {}",
+            m,
+            e
+        );
         let e = build_in(&pipe, m).unwrap_err();
         assert!(e.contains(TIMED_PIPE_INF_PD_REFUSAL), "{:?}: {}", m, e);
         // The `1e+39` message never fires, nor do the two bangs that re-arm it; the `7` at 40 ms fires at 47 ms.
