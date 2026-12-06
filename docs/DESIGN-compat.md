@@ -476,8 +476,7 @@ into the port inlet, which sends nothing); a symbol atom of a list is skipped, a
 nothing, with no post. A message with another selector (`foo 1`, `foo`) sends nothing and posts Pd's error `midiout: no
 method for 'foo'` (`pd_defaultanything`, src/m_class.c), a `symbol foo` or a bang into the port inlet posts `inlet:
 expected 'float' but got 'symbol'` (or `'bang'`; `inlet_wrong`, src/m_obj.c) and keeps the port, each the console's
-`error: ...` line, from the lib's `[print error]` (the selector comes from a message box of the patch: a host message
-into a receive feeding midiout carries no symbol selector). hvcc mode keeps hvcc's port send, `__hv_midioutport`, and refuses a symbol into
+`error: ...` line, from the lib's `[print error]`; a host bang into a receive feeding the port inlet posts too. hvcc mode keeps hvcc's port send, `__hv_midioutport`, and refuses a symbol into
 the port. Pinned by rows `pmido_*` (`tests/cases/pdmidi.mk`, against the MIDI oracle, which prints the midibyte hook's
 port and Pd's posts; `pmido_sym`, `pmido_psym` the error posts), `control/midiout_tests.rs`
 `pd_<class>_truncates_and_clamps`, `pd_midiout_sends_bytes_truncated_and_clamped`,
