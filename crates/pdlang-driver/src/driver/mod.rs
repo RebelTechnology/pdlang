@@ -396,6 +396,31 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &str, w: &Where) 
 /// (`harness/blockers.py`'s `art?:no-input`).
 const NO_INPUT: [&str; 2] = ["no connected inlet", "no signal on inlet"];
 
+/// The text of a refusal that says a `delwrite~`'s table has no reader (`lower/delay.rs` `build_unread`), and the
+/// classes that read a delay line by its first argument: once every reader of the table was neutralised, the writer
+/// is refused for their absence alone.
+const UNREAD: &str = "has no delread~ / vd~";
+const DELAY_READERS: [&str; 3] = ["delread~", "delread4~", "vd~"];
+
+/// Whether `msg` says a `delwrite~`'s table has no reader ([`UNREAD`]) and one of the boxes `gone` read that table.
+fn readers_gone(msg: &str, gone: &[usize], patch: &pdlang_front::pdparse::Patch) -> bool {
+    if !msg.contains(UNREAD) {
+        return false;
+    }
+    let Some(table) = msg
+        .split_once("table `")
+        .and_then(|(_, rest)| rest.split_once('`'))
+        .map(|(t, _)| t)
+    else {
+        return false;
+    };
+    patch.nodes.iter().any(|b| {
+        gone.contains(&b.index)
+            && DELAY_READERS.contains(&b.name.as_str())
+            && matches!(b.args.first(), Some(pdlang_front::pdparse::Arg::Sym(s)) if s == table)
+    })
+}
+
 /// The classes that set the block size of their canvas: neutralising one runs its region at the parent's block size.
 const REBLOCK: [&str; 2] = ["block~", "switch~"];
 
@@ -450,8 +475,9 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: usize) ->
 
 /// Whether the later refusal `msg` of box `n` may be an artefact of the boxes `gone` already neutralised in the
 /// loaded `patch` (`harness/blockers.py`'s `art?` labels): the box has an input edge from a neutralised box, the text
-/// names a neutralised node, the text says the box has no input, or the box is in or below a canvas whose `block~` /
-/// `switch~` was neutralised. The rule may hide a real refusal, never invent one.
+/// names a neutralised node, the text says the box has no input, the box is in or below a canvas whose `block~` /
+/// `switch~` was neutralised, or the text says a `delwrite~`'s table has no reader and a neutralised box read it
+/// ([`readers_gone`]). The rule may hide a real refusal, never invent one.
 fn artefact(
     msg: &str,
     n: usize,
@@ -473,7 +499,7 @@ fn artefact(
             .is_some_and(|p| REBLOCK.contains(&p.class.as_str()))
             && below(patch, w, n, g)
     });
-    fed || names || no_input || blk_off
+    fed || names || no_input || blk_off || readers_gone(msg, gone, patch)
 }
 
 /// The refusals after the first lowering refusal in `ds`: build the patch again with every refused box neutralised

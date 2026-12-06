@@ -389,3 +389,82 @@ fn the_count_is_worded_as_clang_words_it() {
         vec!["4 warnings generated.", "note: 2 -Wa, 1 -Wb, 1 -Wc"]
     );
 }
+
+/// A `delwrite~` read by three `delread~`s (one in a sub-patch), each refused in hvcc mode for its delay time.
+const DG_THREE: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 osc~ 200;\n#X obj 20 50 delwrite~ pdga 30;\n\
+                        #X obj 20 80 delread~ pdga 0;\n#X obj 120 80 delread~ pdga -3;\n\
+                        #N canvas 0 0 450 300 pdgsub 0;\n#X obj 20 20 delread~ pdga 0;\n#X obj 20 60 outlet~;\n\
+                        #X connect 0 0 1 0;\n#X restore 220 80 pd pdgsub;\n#X obj 20 120 dac~;\n\
+                        #X connect 0 0 1 0;\n#X connect 2 0 5 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 1;\n";
+
+/// Once every reader of a delay line is refused, the build with them neutralised refuses the `delwrite~` for having
+/// no reader: an artefact of the neutralised readers, not reported. The three reader refusals are.
+#[test]
+fn a_delwrite_whose_readers_were_all_refused_is_an_artefact_and_not_reported() {
+    let d = Dir::new("dgthree");
+    d.write("pall_dg.pd", DG_THREE);
+    let (rc, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=0"], "pall_dg.pd");
+    assert_eq!(rc, EXIT_ERROR);
+    assert_eq!(
+        err,
+        "pall_dg.pd:4:14: error: delread~ (object 2) delay time 0 ms must be a positive finite number \
+         (unverified otherwise) [delay-line]\n\
+         #X obj 20 80 delread~ pdga 0;\n             ^\n\
+         pall_dg.pd:4:14: note: object 2 is [delread~ pdga 0] at canvas position (20, 80)\n\
+         pall_dg.pd:4:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n\
+         pall_dg.pd:5:15: error: delread~ (object 3) delay time -3 ms must be a positive finite number \
+         (unverified otherwise) [delay-line]\n\
+         #X obj 120 80 delread~ pdga -3;\n              ^\n\
+         pall_dg.pd:5:15: note: object 3 is [delread~ pdga -3] at canvas position (120, 80)\n\
+         pall_dg.pd:7:14: error: delread~ (object 0) delay time 0 ms must be a positive finite number \
+         (unverified otherwise) [delay-line]\n\
+         #X obj 20 20 delread~ pdga 0;\n             ^\n\
+         pall_dg.pd:7:14: note: object 0 is [delread~ pdga 0] at canvas position (20, 20) in the sub-patch \
+         [pd pdgsub]\n\
+         3 errors generated.\n"
+    );
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        assert_eq!(
+            compile(&d, &[mode], "pall_dg.pd"),
+            (0, String::new()),
+            "{}",
+            mode
+        );
+    }
+}
+
+/// A `delwrite~` that no box reads is refused for it, the first refusal; and a later one stays reported when the
+/// refused reader read another table.
+#[test]
+fn a_delwrite_with_no_reader_keeps_its_error() {
+    let d = Dir::new("dgnone");
+    d.write(
+        "pall_dgnone.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 osc~ 200;\n#X obj 20 50 delwrite~ pdgn 30;\n#X obj 20 90 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n",
+    );
+    let writer =
+        "pall_dgnone.pd:3:14: error: delwrite~ (object 1) table `pdgn` has no delread~ / vd~: not \
+                  supported (unverified) [delay-line]\n";
+    let (rc, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=0"], "pall_dgnone.pd");
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(err.starts_with(writer), "{}", err);
+    assert!(err.ends_with("1 error generated.\n"), "{}", err);
+    // `pdgo`'s only reader is refused; `pdgn` never had one: its writer's refusal is a second cause.
+    d.write(
+        "pall_dgtwo.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 osc~ 200;\n#X obj 20 50 delwrite~ pdgn 30;\n\
+         #X obj 120 50 delwrite~ pdgo 30;\n#X obj 120 90 delread~ pdgo 0;\n#X obj 20 130 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 3 0 4 0;\n",
+    );
+    let (rc, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=0"], "pall_dgtwo.pd");
+    assert_eq!(rc, EXIT_ERROR);
+    assert!(
+        err.contains("delread~ (object 3) delay time 0 ms")
+            && err.contains("delwrite~ (object 1) table `pdgn` has no"),
+        "{}",
+        err
+    );
+    assert!(!err.contains("table `pdgo` has no"), "{}", err);
+    assert!(err.ends_with("2 errors generated.\n"), "{}", err);
+}
