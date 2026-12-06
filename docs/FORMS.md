@@ -596,63 +596,63 @@ First refusal per object, pdlang mode (the tsv has every mode):
 
 - `pd`: `pd` (object 4): class `pd` is not lowered by pdlang yet (a vanilla Pd class)
 - `page`: `page` (object 4): an unconnected, unnamed `page` box has no effect without input: dropped [-Werror,-Wdropped-box]
-- `savestate`: `savestate` (object 4): class `savestate` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md,
+- `savestate`: `savestate` (object 4): class `savestate` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `inlet`: `inlet` (object 4): class `inlet` is not lowered by pdlang yet (a vanilla Pd class)
-- `inlet~`: `inlet~` (object 4): an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or reads it (the patch's audio goes through `adc~`
+- `inlet~`: `inlet~` (object 4): an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or reads it (the patch's audio goes through `adc~` and `dac~`)
 - `outlet`: `outlet` (object 4): class `outlet` is not lowered by pdlang yet (a vanilla Pd class)
-- `outlet~`: `outlet~` (object 4): an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or reads it (the patch's audio goes through `adc~`
-- `struct`: `struct` (object 4): class `struct` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `template`: `template` (object 4): class `template` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `drawpolygon`: `drawpolygon` (object 4): class `drawpolygon` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `drawcurve`: `drawcurve` (object 4): class `drawcurve` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `filledpolygon`: `filledpolygon` (object 4): class `filledpolygon` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `filledcurve`: `filledcurve` (object 4): class `filledcurve` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `plot`: `plot` (object 4): class `plot` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `drawtext`: `drawtext` (object 4): class `drawtext` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `drawsymbol`: `drawsymbol` (object 4): class `drawsymbol` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `drawnumber`: `drawnumber` (object 4): class `drawnumber` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `pointer`: `pointer` (object 4): class `pointer` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `vpointer`: `vpointer` (object 4): class `vpointer` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `get`: `get` (object 4): class `get` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `set`: `set` (object 4): class `set` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `element`: `element` (object 4): class `element` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `getsize`: `getsize` (object 4): class `getsize` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `setsize`: `setsize` (object 4): class `setsize` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `append`: `append` (object 4): class `append` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
+- `outlet~`: `outlet~` (object 4): an `inlet~` / `outlet~` on the top-level patch is not lowered by pdlang: in Pd no parent patch feeds or reads it (the patch's audio goes through `adc~` and `dac~`)
+- `struct`: `struct` (object 4): class `struct` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclude
+- `template`: `template` (object 4): class `template` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exc
+- `drawpolygon`: `drawpolygon` (object 4): class `drawpolygon` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md
+- `drawcurve`: `drawcurve` (object 4): class `drawcurve` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "E
+- `filledpolygon`: `filledpolygon` (object 4): class `filledpolygon` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOP
+- `filledcurve`: `filledcurve` (object 4): class `filledcurve` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md
+- `plot`: `plot` (object 4): class `plot` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `drawtext`: `drawtext` (object 4): class `drawtext` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exc
+- `drawsymbol`: `drawsymbol` (object 4): class `drawsymbol` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, 
+- `drawnumber`: `drawnumber` (object 4): class `drawnumber` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, 
+- `pointer`: `pointer` (object 4): class `pointer` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclu
+- `vpointer`: `vpointer` (object 4): class `vpointer` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exc
+- `get`: `get` (object 4): class `get` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `set`: `set` (object 4): class `set` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `element`: `element` (object 4): class `element` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclu
+- `getsize`: `getsize` (object 4): class `getsize` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclu
+- `setsize`: `setsize` (object 4): class `setsize` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclu
+- `append`: `append` (object 4): class `append` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclude
 - `clone`: `clone` (object 4): class `clone` is not lowered by pdlang yet (a vanilla Pd class)
-- `makefilename`: `makefilename` (object 4): a run-time input into `makefilename` whose values the queue's interval analysis does not bound to a finite set (a float that may be unbounded, NaN
+- `makefilename`: `makefilename` (object 4): a run-time input into `makefilename` whose values the queue's interval analysis does not bound to a finite set (a float that may be unbounded, NaN or past the int r
 - `value`: `value` (object 4): a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode
 - `v`: `v` (object 4): a message other than a symbol into a nameless `value`'s name inlet is not lowered in libpd / pdlang mode
 - `array`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `table`: `table` (object 4): class `table` is not lowered by pdlang except as an unconnected box with a name
 - `sysexin`: `sysexin` (object 4): class `sysexin` is not lowered by pdlang yet (a vanilla Pd class)
-- `namecanvas`: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope
-- `cputime`: `cputime` (object 4): class `cputime` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md,
-- `realtime`: `realtime` (object 4): class `realtime` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope
+- `namecanvas`: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `cputime`: `cputime` (object 4): class `cputime` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `realtime`: `realtime` (object 4): class `realtime` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `oscparse`: `oscparse` (object 4): class `oscparse` is not lowered by pdlang yet (a vanilla Pd class)
 - `oscformat`: `oscformat` (object 4): class `oscformat` is not lowered by pdlang yet (a vanilla Pd class)
 - `fudiparse`: `fudiparse` (object 4): class `fudiparse` is not lowered by pdlang yet (a vanilla Pd class)
 - `fudiformat`: `fudiformat` (object 4): class `fudiformat` is not lowered by pdlang yet (a vanilla Pd class)
-- `netsend`: `netsend` (object 4): class `netsend` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md,
-- `netreceive`: `netreceive` (object 4): class `netreceive` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope
+- `netsend`: `netsend` (object 4): class `netsend` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `netreceive`: `netreceive` (object 4): class `netreceive` is not lowered by pdlang: it needs sockets, a child process or wall-clock time, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `file`: `file` (object 4): class `file` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
-- `text`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
+- `text`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a bang or a float, `t
 - `qlist`: `qlist` (object 4): class `qlist` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `textfile`: `textfile` (object 4): class `textfile` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
-- `savepanel`: `savepanel` (object 4): class `savepanel` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md,
-- `pdcontrol`: `pdcontrol` (object 4): class `pdcontrol` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md,
-- `scalar`: `scalar` (object 4): class `scalar` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
+- `savepanel`: `savepanel` (object 4): class `savepanel` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `pdcontrol`: `pdcontrol` (object 4): class `pdcontrol` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
+- `scalar`: `scalar` (object 4): class `scalar` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclude
 - `expr`: `expr` (object 4): expr: an empty expression
 - `expr~`: `expr~` (object 4): an empty expression
 - `fexpr~`: `fexpr~` (object 4): an empty expression
-- `tabplay~`: `tabplay~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
-- `tabread~`: `tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
-- `tabread4~`: `tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
-- `tabreceive~`: `tabreceive~` (object 4): pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes: a message from object 0 reaches its inlet (its
+- `tabplay~`: `tabplay~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one message-driven `ta
+- `tabread~`: `tabread~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one message-driven `ta
+- `tabread4~`: `tabread4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one message-driven `t
+- `tabreceive~`: `tabreceive~` (object 4): pdlang lowers `tabreceive~` in libpd and pdlang mode only over a patch table that nothing writes: a message from object 0 reaches its inlet (its only method is `set`
 - `tabread`: `tabread` (object 4): `tabread` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `tabread4`: `tabread4` (object 4): `tabread4` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
 - `tabwrite`: `tabwrite` (object 4): `tabwrite` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
-- `adc~`: adc~ (object 4) has an incoming connection (from object 0, inlet 0): pdlang does not lower a message into `adc~` (Pd's `adc~` takes `set` to choose its input channels,
+- `adc~`: adc~ (object 4) has an incoming connection (from object 0, inlet 0): pdlang does not lower a message into `adc~` (Pd's `adc~` takes `set` to choose its input channels, src/d_dac.c `adc_set`)
 - `delwrite~`: delwrite~ (object 4) has no table name: `delwrite~ <name> <ms>` is required
 - `delread~`: delread~ (object 4) has no table name: `delread~ <name> <ms>` is required
 - `delread4~`: delread4~ (object 4) has no table name: `delread4~ <name>` is required
@@ -663,27 +663,27 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `r~`: r~ (object 4) has no name: an unnamed signal send/receive is not supported
 - `catch~`: catch~ (object 4) has no name: an unnamed signal send/receive is not supported
 - `throw~`: throw~ (object 4) has no name: an unnamed signal send/receive is not supported
-- `bang~`: `bang~` (object 4): a message into this signal object (a `set` or a float into a signal table reader, say) is not lowered in a patch the run-time queue lowers in libpd /
+- `bang~`: `bang~` (object 4): a message into this signal object (a `set` or a float into a signal table reader, say) is not lowered in a patch the run-time queue lowers in libpd / pdlang mode (from obj
 - `snake_in~`: unsupported object class 'snake_in~': pdlang does not lower it yet
 - `snake_out~`: unsupported object class 'snake_out~': pdlang does not lower it yet
 - `snake~`: unsupported object class 'snake~': pdlang does not lower it yet
 - `phasor~`: a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `phasor~` (object 4) inlet 1
 - `noise~`: noise~ (object 4) inlet 0 is connected (from object 0); the "set state" control inlet is out of the signal-graph scope
-- `tabosc4~`: `tabosc4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one
+- `tabosc4~`: `tabosc4~` (object 4): pdlang lowers `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` in libpd and pdlang mode only over a patch table that is read-only or written by one message-driven `ta
 - `soundfiler`: `soundfiler` (object 4): class `soundfiler` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `readsf~`: unsupported object class 'readsf~': pdlang does not lower it yet
 - `writesf~`: `writesf~` (object 4): class `writesf~` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `block~`: `block~` (object 4): class `block~` is not lowered by pdlang except as an unconnected box
 - `samplerate~`: `samplerate~` (object 4): takes a bang only: a float, symbol or list message into it (Pd posts an error) is not lowered
-- `libpd_receive`: `libpd_receive` (object 4): class `libpd_receive` is not lowered by pdlang: it is libpd's own receive hook, not a Pd object, so it is outside pdlang's scope
-- `bonk~`: `bonk~` (object 4): class `bonk~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md,
-- `fiddle~`: `fiddle~` (object 4): class `fiddle~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built
-- `fiddle`: `fiddle` (object 4): class `fiddle` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built
+- `libpd_receive`: `libpd_receive` (object 4): class `libpd_receive` is not lowered by pdlang: it is libpd's own receive hook, not a Pd object, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded"
+- `bonk~`: `bonk~` (object 4): class `bonk~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
+- `fiddle~`: `fiddle~` (object 4): class `fiddle~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
+- `fiddle`: `fiddle` (object 4): class `fiddle` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
 - `loop~`: unsupported object class 'loop~': pdlang does not lower it yet
 - `pd~`: unsupported object class 'pd~': pdlang does not lower it yet
-- `pique`: `pique` (object 4): class `pique` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md,
-- `sigmund~`: `sigmund~` (object 4): class `sigmund~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built
-- `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built
+- `pique`: `pique` (object 4): class `pique` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
+- `sigmund~`: `sigmund~` (object 4): class `sigmund~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
+- `stdout`: `stdout` (object 4): class `stdout` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
 - `array define`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `array d`: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `array size`: `array` (object 4): `array size` with no table name (Pd's box then finds no table) is not lowered in libpd / pdlang mode
@@ -714,21 +714,21 @@ First refusal per object, pdlang mode (the tsv has every mode):
 - `file splitname`: `file` (object 4): class `file` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `file isabsolute`: `file` (object 4): class `file` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `file normalize`: `file` (object 4): class `file` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
-- `scalar define`: `scalar` (object 4): class `scalar` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
-- `scalar d`: `scalar` (object 4): class `scalar` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope
+- `scalar define`: `scalar` (object 4): class `scalar` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclude
+- `scalar d`: `scalar` (object 4): class `scalar` is not lowered by pdlang: it draws data structures, which need the canvas and its scalars, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Exclude
 - `snake~ in`: unsupported object class 'snake~': pdlang does not lower it yet
 - `snake~ out`: unsupported object class 'snake~': pdlang does not lower it yet
-- `text define`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
-- `text d`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a
-- `text get`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
-- `text set`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
-- `text insert`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
-- `text delete`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
-- `text size`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in
-- `text tolist`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in
-- `text fromlist`: `text` (object 4): a `text fromlist` without a text name, or a list into it that holds a run-time symbol or a `$` atom or does not end in `;` or `,` (it writes the whole text
-- `text search`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in
-- `text sequence`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in
+- `text define`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a bang or a float, `t
+- `text d`: `text` (object 4): a message into a `text` box that vanilla Pd has no method for (it posts an error; `text get` takes only a float, its field inlets a float, `text size` a bang or a float, `t
+- `text get`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in libpd / pdlang m
+- `text set`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in libpd / pdlang m
+- `text insert`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in libpd / pdlang m
+- `text delete`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in libpd / pdlang m
+- `text size`: `text` (object 4): a `text get` / `size` / `set` / `insert` / `delete` with no text name (vanilla Pd's box then does nothing until its name inlet names one) is not lowered in libpd / pdlang m
+- `text tolist`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in libpd / pdlang mo
+- `text fromlist`: `text` (object 4): a `text fromlist` without a text name, or a list into it that holds a run-time symbol or a `$` atom or does not end in `;` or `,` (it writes the whole text from the list), 
+- `text search`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in libpd / pdlang mo
+- `text sequence`: `text` (object 4): a `text tolist`, `text search` or `text sequence` with no text name (vanilla Pd's box then reads nothing until its name inlet names one) is not lowered in libpd / pdlang mo
 
 First args-probe refusal per object, libpd mode (the tsv has every mode):
 
@@ -755,7 +755,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `until` (`until`): refused: `until` (object 4): a bang whose loop no bang into the right inlet stops within 100000 control messages at compile time (round 100000) is not supported by the static loadbang schedule (Pd loo
 - `array` (`array`): refused: `array` (object 4): `array define` with no table name (Pd names it `table<k>`, which no reader can name) is not lowered in libpd / pdlang mode
 - `sysexin` (`sysexin`): refused: `sysexin` (object 4): is not a supported control source (loadbang, msg, t, del, bng)
-- `namecanvas` (`namecanvas p145n`): refused: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope
+- `namecanvas` (`namecanvas p145n`): refused: `namecanvas` (object 4): class `namecanvas` is not lowered by pdlang: it needs the Pd editor, the keyboard or a dialog, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, "Excluded")
 - `cputime` (`cputime`): refused: `cputime` (object 4): a periodic / runtime-timed control object is outside the static loadbang schedule
 - `realtime` (`realtime`): refused: `realtime` (object 4): a periodic / runtime-timed control object is outside the static loadbang schedule
 - `oscparse` (`oscparse`): refused: `oscparse` (object 4): is not a supported control target
@@ -779,7 +779,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `libpd_receive` (`libpd_receive`): refused: `libpd_receive` (object 4): is not a supported control target
 - `bonk~` (`bonk~`): refused: signal edge from `bonk~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `fiddle~` (`fiddle~`): refused: signal edge from `fiddle~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
-- `fiddle` (`fiddle`): refused: `fiddle` (object 4): class `fiddle` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built
+- `fiddle` (`fiddle`): refused: `fiddle` (object 4): class `fiddle` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd, deferred until the core objects are built (docs/VANILLA-SCOPE.md, "Deferred")
 - `loop~` (`loop~`): refused: unsupported object class 'loop~': pdlang does not lower it yet
 - `pd~` (`pd~`): refused: signal edge from `pd~` (object 4) into the control object `print` (object 5) inlet 0: control that reads a signal is outside the static loadbang schedule
 - `pique` (`pique`): refused: `pique` (object 4): is not a supported control target
@@ -807,7 +807,7 @@ First args-probe refusal per object, libpd mode (the tsv has every mode):
 - `file splitname` (`file splitname`): refused: `file` (object 4): is not a supported control target
 - `file isabsolute` (`file isabsolute`): refused: `file` (object 4): is not a supported control target
 - `file normalize` (`file normalize`): refused: `file` (object 4): is not a supported control target
-- `list fromsymbol` (`list fromsymbol`): refused: `list` (object 4): `list fromsymbol`: a message other than a symbol, or a list led by one (vanilla Pd posts "list fromsymbol: no method for 'bang'"), is not modelled by the
+- `list fromsymbol` (`list fromsymbol`): refused: `list` (object 4): `list fromsymbol`: a message other than a symbol, or a list led by one (vanilla Pd posts "list fromsymbol: no method for 'bang'"), is not modelled by the static loadbang sc
 - `scalar define` (`scalar define`): refused: `scalar` (object 4): is not a supported control target
 - `scalar d` (`scalar d`): refused: `scalar` (object 4): is not a supported control target
 - `snake~ in` (`snake~ in`): refused: unsupported object class 'snake~': pdlang does not lower it yet
