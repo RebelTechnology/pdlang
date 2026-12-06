@@ -85,8 +85,9 @@ pub(in crate::lower) struct TabWAlt {
 }
 
 /// Cycle 147: the words of a `FilterKind::PdTab` slot: 0 the writer's phase (f32, Pd's `d_phase`; any value >= the
-/// table's size is MAX_PHASE, not recording), 1 the sample's index in Pd's 64-sample tick (i32), then the tick's
-/// staged writes, 64 indices (i32, -1: none) and 64 values (f32), then the table's points.
+/// table's size is MAX_PHASE, not recording), 1 the sample's index in Pd's 64-sample tick (i32; for a writer the
+/// block loop steps by runs, the tick's mark instead: [`tabw_run_rec`]), then the tick's staged writes, 64 indices
+/// (i32, -1: none) and 64 values (f32), then the table's points.
 pub(in crate::lower) const TABW_PH: usize = 0;
 pub(in crate::lower) const TABW_TICK: usize = 1;
 pub(in crate::lower) const TABW_IDX: usize = 2;
@@ -2541,7 +2542,8 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
 /// `pts` is the word of the first point from `pts_base` (B2: the points block's base for a split written
 /// table, else `base`); `pts_base` is `None` when the points follow the header in `base` (unchanged IR).
 /// `place` is the sample's place in the tick when the caller knows it (the block loop's runs, which never cross a
-/// tick): the write is staged there and the caller commits the tick ([`tabw_commit`]) after the run that ends it.
+/// tick): the write is staged there and the caller commits the tick ([`tabw_run_commit`]; [`tabw_commit`] in a cut tick's first segment) after
+/// the run that ends it.
 /// `None`: the slot's own counter (TABW_TICK) gives the place and the tick's last sample commits.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabw_sample<'ctx>(
