@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # cycle 115 (w1-envthr): hvcc mode (C3) must emit master 9fe0eb4e's IR. Copied from
-# harness/testdata/pdsends-cycle114/irdiff_hvcc.sh; the rows are every row of harness/corpus*.txt, every
+# crates/pdlang-codegen/testdata/pdsends-cycle114/irdiff_hvcc.sh; the rows are every row of harness/corpus*.txt, every
 # harness/forms/probes/*.pd and every committed probe under harness/testdata/*/probes/ that holds an `env~` or a
 # `threshold~` (this cycle's probes included), plus every row of harness/corpus.txt.
 # Both binaries get -fcompat=hvcc on every emit (driver -S -emit-llvm, render-emit-mul, render-emit-mul with noise

@@ -1,0 +1,10 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r __hv_init;
+#X obj 150 20 t b b;
+#X obj 280 20 print oA;
+#X obj 410 20 delay 10;
+#X obj 540 20 print oD;
+#X connect 0 0 1 0;
+#X connect 1 1 2 0;
+#X connect 1 0 3 0;
+#X connect 3 0 4 0;

@@ -1,0 +1,12 @@
+# h94a (cycle 94, B102): judge 93's j93e with its own stem and more events. `r hostM` HAS an in-patch sender (`s hostM`, fed by
+# loadbang -> 4). hvcc's receiver switch does not look at senders (hostr-cycle93 HR04 HR10 HR13), so a host message to hostM runs the
+# receive's connections like the in-patch send does. Order: the constructor's loadbang (ts 0) is in mq before any host message
+# (hostall-cycle94 HA04), so P: 4 comes first. Host events: a float at delay 0 (ts 0), a 2-float list (`print` shows both), a bang,
+# a float sent 0.5 ms = 24 samples later, and a float sent after a 64-sample block (ts 64 = 1.333 ms).
+send hostM 0 2
+send hostM 0 5 6
+send hostM 0
+send hostM 0.5 7
+process 64
+send hostM 0 8
+process 64

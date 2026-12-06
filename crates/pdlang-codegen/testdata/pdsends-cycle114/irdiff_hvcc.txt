@@ -1,0 +1,6 @@
+rows=425 (with ; or list store: 37) comparisons=1725 identical=1725 differing=0
+drv: exit 0 on 158 rows
+mul: exit 0 on 158 rows
+muls: exit 0 on 25 rows
+ctx: exit 0 on 158 rows
+arm: exit 0 on 158 rows

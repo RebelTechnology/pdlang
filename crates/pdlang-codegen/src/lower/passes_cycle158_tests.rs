@@ -120,7 +120,7 @@ const CARRIER_DIRS: &[(&str, &str)] = &[
     ("tests/patches/vanobj", "p155"),
     ("tests/patches/vanobj", "p341"),
     ("tests/patches/tabsig", "p148"),
-    ("harness/testdata/init-cycle85/ctl", ""),
+    ("crates/pdlang-codegen/testdata/init-cycle85/ctl", ""),
     ("harness/testdata/binop-cycle92/probes", ""),
     ("harness/testdata/cycbit-cycle91/probes", ""),
     (
@@ -360,6 +360,6 @@ fn lower_hv_init_is_idempotent_on_corpus() {
 
 /// The measured rows where `lower_hv_init` of the pass list's output is not the output (path, mode, result).
 const NOT_IDEMPOTENT: &[&str] = &[
-    "harness/testdata/init-cycle85/ctl/p85_hv15.pd Libpd Err control: `s` (node 5)",
-    "harness/testdata/init-cycle85/ctl/p85_hv15.pd Pdlang Err control: `s` (node 5)",
+    "crates/pdlang-codegen/testdata/init-cycle85/ctl/p85_hv15.pd Libpd Err control: `s` (node 5)",
+    "crates/pdlang-codegen/testdata/init-cycle85/ctl/p85_hv15.pd Pdlang Err control: `s` (node 5)",
 ];

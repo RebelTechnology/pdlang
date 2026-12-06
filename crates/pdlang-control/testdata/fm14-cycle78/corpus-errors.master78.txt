@@ -401,8 +401,8 @@ harness/testdata/paramsig-cycle59/herr/r59_04_param_mixed_inlet.pd as r59_04_par
 # tried (every coupling is a queue target) and refuses with its cause after the static text (the cycle-46 pattern).
 # r60_02: an in-patch metro counter into phasor~'s frequency: phasor~ is not a queue target (the cycle-59 increment cell
 # is osc~'s; r59_02 is the parameter twin), so the static text alone. Retired: q46_r05 (above).
-# RETIRED cycle 68 (lowered + MATCH: fm4-cycle68/retired/r60_01_metro_to_osc_phase.pd (queue osc~ constant phase, audio)): harness/testdata/queueops-cycle60/herr/r60_01_metro_to_osc_phase.pd as r60_01_metro_to_osc_phase expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule; the run-time control queue refuses it: control: `osc~` \(node 3\): a run-time message into the phase inlet of `osc~` is not lowered/
-harness/testdata/queueops-cycle60/herr/r60_02_metro_to_phasor.pd as r60_02_metro_to_phasor expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule/
+# RETIRED cycle 68 (lowered + MATCH: fm4-cycle68/retired/r60_01_metro_to_osc_phase.pd (queue osc~ constant phase, audio)): crates/pdlang-codegen/testdata/queueops-cycle60/herr/r60_01_metro_to_osc_phase.pd as r60_01_metro_to_osc_phase expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule; the run-time control queue refuses it: control: `osc~` \(node 3\): a run-time message into the phase inlet of `osc~` is not lowered/
+crates/pdlang-codegen/testdata/queueops-cycle60/herr/r60_02_metro_to_phasor.pd as r60_02_metro_to_phasor expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule/
 
 # --- cycle 61 (w1-adc: B66, audio input adc~ on the host-owned ABI) -----------------------------------------------
 # r61_01 = probe p61b (adc~ into `*~ 2`'s var, loadbang -> del 1 -> 0.5, + `print D` of the del's bang). NOT an adc~
@@ -451,10 +451,10 @@ harness/testdata/fm8-cycle72/herr/e72c_pack_symbol_left_into_float.pd as e72c_pa
 harness/testdata/fm9-cycle73/herr/e73a_array_graph_in_pd_sub.pd as e73a_array_graph_in_pd_sub expect=error:/e73a_array_graph_in_pd_sub\.pd:8:1: error: `.X array tg`: in a patch with a user abstraction pdlang lowers an `.X array` only in a graph sub-canvas of the root canvas .*nested at canvas depth 3/
 harness/testdata/fm9-cycle73/herr/e73b_queue_set_other_table.pd as e73b_queue_set_other_table expect=error:/the run-time control queue refuses it: control: `@hv __tabread` \(node \d+\): a `set` naming another table into `tabread` on the run-time control queue/
 
-# --- cycle 75 (w1-fm11): the pending proof's Rules P / R -- a NEW refusal row (harness/testdata/fm11-cycle75/probes/)
+# --- cycle 75 (w1-fm11): the pending proof's Rules P / R -- a NEW refusal row (crates/pdlang-control/testdata/fm11-cycle75/probes/)
 # A pipe whose delay is 10 x the metro period (both from one run-time value): really 9 pending; hvcc's own build
 # aborts on its 9th Sched (hv_assert, fm11-cycle75/logs/phaseA_ctl.log). Rule R must keep refusing it.
-harness/testdata/fm11-cycle75/probes/n75_tempo_pipe_ten_periods.pd as n75_tempo_pipe_ten_periods expect=error:/control: `metro` \(node 2\): needs hvcc.s run-time message queue .*the run-time control queue refuses it: control: `pipe` \(node 5\): the run-time control queue cannot prove at most 8 pending messages on this delay/
+crates/pdlang-control/testdata/fm11-cycle75/probes/n75_tempo_pipe_ten_periods.pd as n75_tempo_pipe_ten_periods expect=error:/control: `metro` \(node 2\): needs hvcc.s run-time message queue .*the run-time control queue refuses it: control: `pipe` \(node 5\): the run-time control queue cannot prove at most 8 pending messages on this delay/
 # --- cycle 75 judge: a NEGATIVE for Rule P (harness/testdata/judge-probes-cycle75/probes/)
 # Two spigots whose gates are NOT exclusive (`== 0` and `>= 0` of one value, both open), 5 messages per metro tick through
 # each into one `pipe 2`: really 10 pending at ts 0; hvcc's own build aborts (judge-probes-cycle75/logs/phaseA_ctl.log).

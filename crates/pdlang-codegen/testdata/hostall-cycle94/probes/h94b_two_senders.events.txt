@@ -1,0 +1,8 @@
+# h94b (cycle 94, B102): a sent receive with TWO in-patch senders (`s q` fed by loadbang -> 4, and `s q` fed by `r go` -> `+ 100`)
+# and TWO receives of the name (`r q` -> print Q1, `r q` -> print Q2: ONE receiver in hvcc, HR04, connections in file order).
+# `go` is an unsent plain host receiver. Host: `go 1` runs `+ 100` and the in-patch send, so Q1: 101 / Q2: 101 print INSIDE that
+# message (HA01 HA02: the send is a synchronous call); then a direct host message to q (9) prints Q1: 9 / Q2: 9, after it (send
+# order, HR18). The constructor's loadbang comes first: Q1: 4 / Q2: 4.
+send go 0 1
+send q 0 9
+process 64

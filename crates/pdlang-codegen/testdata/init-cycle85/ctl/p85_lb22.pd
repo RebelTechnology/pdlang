@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang 7;
+#X obj 150 20 print oR1;
+#N canvas 0 22 450 300 s 0;
+#X obj 10 10 loadbang 7;
+#X obj 130 10 print oS;
+#X connect 0 0 1 0;
+#X restore 600 80 pd s;
+#X obj 280 20 loadbang 7;
+#X obj 410 20 print oR2;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;

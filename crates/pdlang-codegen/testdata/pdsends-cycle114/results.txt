@@ -1,0 +1,280 @@
+h09_liststore hb=64 events=['1061 bang go']
+  Pd        ch0: 1024:5
+  Pd        ch1: 1024:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 3): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1024:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1024:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1024:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1024:7  snr(pd,pdlang)=inf
+h09_liststore hb=512 events=['1061 bang go']
+  Pd        ch0: 1024:5
+  Pd        ch1: 1024:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 3): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1024:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1024:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1024:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1024:7  snr(pd,pdlang)=inf
+h09_liststore hb=32 events=['1061 bang go']
+  Pd        ch0: 1088:5
+  Pd        ch1: 1088:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 3): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1088:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1088:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1088:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1088:7  snr(pd,pdlang)=inf
+h09_liststore hb=37 events=['1061 bang go']
+  Pd        ch0: 1088:5
+  Pd        ch1: 1088:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 3): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1088:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1088:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1088:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1088:7  snr(pd,pdlang)=inf
+h10_liststore_del hb=64 events=[]
+  Pd        ch0: 448:5
+  Pd        ch1: 448:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 4): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 448:5  snr(pd,pdlang)=inf
+  libpd     ch1: 448:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:7  snr(pd,pdlang)=inf
+h10_liststore_del hb=512 events=[]
+  Pd        ch0: 448:5
+  Pd        ch1: 448:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 4): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 448:5  snr(pd,pdlang)=inf
+  libpd     ch1: 448:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:7  snr(pd,pdlang)=inf
+h10_liststore_del hb=32 events=[]
+  Pd        ch0: 448:5
+  Pd        ch1: 448:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 4): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 448:5  snr(pd,pdlang)=inf
+  libpd     ch1: 448:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:7  snr(pd,pdlang)=inf
+h10_liststore_del hb=37 events=[]
+  Pd        ch0: 448:5
+  Pd        ch1: 448:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 4): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 448:5  snr(pd,pdlang)=inf
+  libpd     ch1: 448:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:7  snr(pd,pdlang)=inf
+d1_metro_semi hb=64 events=[]
+  Pd        ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  Pd        ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  hvcc      ch0: -  snr(pd,pdlang)=0.00
+  hvcc      ch1: -  snr(pd,pdlang)=0.00
+  libpd     ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  libpd     ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+d1_metro_semi hb=512 events=[]
+  Pd        ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  Pd        ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  hvcc      ch0: -  snr(pd,pdlang)=0.00
+  hvcc      ch1: -  snr(pd,pdlang)=0.00
+  libpd     ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  libpd     ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+d1_metro_semi hb=32 events=[]
+  Pd        ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  Pd        ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  hvcc      ch0: -  snr(pd,pdlang)=0.00
+  hvcc      ch1: -  snr(pd,pdlang)=0.00
+  libpd     ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  libpd     ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+d1_metro_semi hb=37 events=[]
+  Pd        ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  Pd        ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8
+  hvcc      ch0: -  snr(pd,pdlang)=0.00
+  hvcc      ch1: -  snr(pd,pdlang)=0.00
+  libpd     ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  libpd     ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:1, 960:2, 1408:3, 1920:4, 2368:5, 2880:6, 3328:7, 3840:8  snr(pd,pdlang)=inf
+d2_liststore2 hb=64 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1024:5
+  Pd        ch1: 1024:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 2): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1024:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1024:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1024:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1024:7  snr(pd,pdlang)=inf
+d2_liststore2 hb=512 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1024:5
+  Pd        ch1: 1024:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 2): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1024:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1024:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1024:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1024:7  snr(pd,pdlang)=inf
+d2_liststore2 hb=32 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1088:5
+  Pd        ch1: 1088:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 2): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1088:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1088:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1088:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1088:7  snr(pd,pdlang)=inf
+d2_liststore2 hb=37 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1088:5
+  Pd        ch1: 1088:7
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `list` (node 2): value computation is not modelled by the static loadbang schedule
+  libpd     ch0: 1088:5  snr(pd,pdlang)=inf
+  libpd     ch1: 1088:7  snr(pd,pdlang)=inf
+  pdlang    ch0: 1088:5  snr(pd,pdlang)=inf
+  pdlang    ch1: 1088:7  snr(pd,pdlang)=inf
+d3_two_semis_depth hb=64 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1024:2
+  Pd        ch1: 1024:1
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `r` (node 0): runtime / host input is outside the static loadbang schedule; the run-time control queue refuses it: control: `msg` (node 1): a `;` remote send on the run
+  libpd     ch0: 1024:2  snr(pd,pdlang)=inf
+  libpd     ch1: 1024:1  snr(pd,pdlang)=inf
+  pdlang    ch0: 1024:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 1024:1  snr(pd,pdlang)=inf
+d3_two_semis_depth hb=512 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1024:2
+  Pd        ch1: 1024:1
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `r` (node 0): runtime / host input is outside the static loadbang schedule; the run-time control queue refuses it: control: `msg` (node 1): a `;` remote send on the run
+  libpd     ch0: 1024:2  snr(pd,pdlang)=inf
+  libpd     ch1: 1024:1  snr(pd,pdlang)=inf
+  pdlang    ch0: 1024:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 1024:1  snr(pd,pdlang)=inf
+d3_two_semis_depth hb=32 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1088:2
+  Pd        ch1: 1088:1
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `r` (node 0): runtime / host input is outside the static loadbang schedule; the run-time control queue refuses it: control: `msg` (node 1): a `;` remote send on the run
+  libpd     ch0: 1088:2  snr(pd,pdlang)=inf
+  libpd     ch1: 1088:1  snr(pd,pdlang)=inf
+  pdlang    ch0: 1088:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 1088:1  snr(pd,pdlang)=inf
+d3_two_semis_depth hb=37 events=['1061 bang go', '2112 bang go', '3172 bang go']
+  Pd        ch0: 1088:2
+  Pd        ch1: 1088:1
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `r` (node 0): runtime / host input is outside the static loadbang schedule; the run-time control queue refuses it: control: `msg` (node 1): a `;` remote send on the run
+  libpd     ch0: 1088:2  snr(pd,pdlang)=inf
+  libpd     ch1: 1088:1  snr(pd,pdlang)=inf
+  pdlang    ch0: 1088:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 1088:1  snr(pd,pdlang)=inf
+d4_tbb_semis_order hb=64 events=[]
+  Pd        ch0: 448:2
+  Pd        ch1: 448:3
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `msg` (node 4): a message box with `;` remote messages fed from outlet 1 of node 2: hvcc re-wires its remote parts from OUTLET 0 of that object (pd2hv __create_send_rec
+  libpd     ch0: 448:2  snr(pd,pdlang)=inf
+  libpd     ch1: 448:3  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:3  snr(pd,pdlang)=inf
+d4_tbb_semis_order hb=512 events=[]
+  Pd        ch0: 448:2
+  Pd        ch1: 448:3
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `msg` (node 4): a message box with `;` remote messages fed from outlet 1 of node 2: hvcc re-wires its remote parts from OUTLET 0 of that object (pd2hv __create_send_rec
+  libpd     ch0: 448:2  snr(pd,pdlang)=inf
+  libpd     ch1: 448:3  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:3  snr(pd,pdlang)=inf
+d4_tbb_semis_order hb=32 events=[]
+  Pd        ch0: 448:2
+  Pd        ch1: 448:3
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `msg` (node 4): a message box with `;` remote messages fed from outlet 1 of node 2: hvcc re-wires its remote parts from OUTLET 0 of that object (pd2hv __create_send_rec
+  libpd     ch0: 448:2  snr(pd,pdlang)=inf
+  libpd     ch1: 448:3  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:3  snr(pd,pdlang)=inf
+d4_tbb_semis_order hb=37 events=[]
+  Pd        ch0: 448:2
+  Pd        ch1: 448:3
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `msg` (node 4): a message box with `;` remote messages fed from outlet 1 of node 2: hvcc re-wires its remote parts from OUTLET 0 of that object (pd2hv __create_send_rec
+  libpd     ch0: 448:2  snr(pd,pdlang)=inf
+  libpd     ch1: 448:3  snr(pd,pdlang)=inf
+  pdlang    ch0: 448:2  snr(pd,pdlang)=inf
+  pdlang    ch1: 448:3  snr(pd,pdlang)=inf
+p52c_list_store_send_next_block hb=64 events=[]
+  Pd        ch0: -
+  Pd        print: @0 F: 7 8
+  Pd        print: @0 P: 9
+  Pd        print: @1440 F: 5 8
+  Pd        print: @1440 P: after
+  hvcc      ch0: -  snr(pd,pdlang)=inf
+  hvcc      print: @0 P: 9
+  hvcc      print: @0 F: 7 8
+  hvcc      print: @1440 P: after
+  hvcc      print: @1407.98 F: 5 8
+  libpd     ch0: -  snr(pd,pdlang)=inf
+  libpd     print: @0 P: 9
+  libpd     print: @0 F: 7 8
+  libpd     print: @1440 P: after
+  libpd     print: @1440 F: 5 8
+  pdlang    ch0: -  snr(pd,pdlang)=inf
+  pdlang    print: @0 P: 9
+  pdlang    print: @0 F: 7 8
+  pdlang    print: @1440 P: after
+  pdlang    print: @1440 F: 5 8
+p52c_list_store_send_next_block hb=512 events=[]
+  Pd        ch0: -
+  Pd        print: @0 F: 7 8
+  Pd        print: @0 P: 9
+  Pd        print: @1440 F: 5 8
+  Pd        print: @1440 P: after
+  hvcc      ch0: -  snr(pd,pdlang)=inf
+  hvcc      print: @0 P: 9
+  hvcc      print: @0 F: 7 8
+  hvcc      print: @1440 P: after
+  hvcc      print: @1023.98 F: 5 8
+  libpd     ch0: -  snr(pd,pdlang)=inf
+  libpd     print: @0 P: 9
+  libpd     print: @0 F: 7 8
+  libpd     print: @1440 P: after
+  libpd     print: @1440 F: 5 8
+  pdlang    ch0: -  snr(pd,pdlang)=inf
+  pdlang    print: @0 P: 9
+  pdlang    print: @0 F: 7 8
+  pdlang    print: @1440 P: after
+  pdlang    print: @1440 F: 5 8
+p52c_list_store_send_next_block hb=32 events=[]
+  Pd        ch0: -
+  Pd        print: @0 F: 7 8
+  Pd        print: @0 P: 9
+  Pd        print: @1440 F: 5 8
+  Pd        print: @1440 P: after
+  hvcc      ch0: -  snr(pd,pdlang)=inf
+  hvcc      print: @0 P: 9
+  hvcc      print: @0 F: 7 8
+  hvcc      print: @1440 P: after
+  hvcc      print: @1440 F: 5 8
+  libpd     ch0: -  snr(pd,pdlang)=inf
+  libpd     print: @0 P: 9
+  libpd     print: @0 F: 7 8
+  libpd     print: @1440 P: after
+  libpd     print: @1440 F: 5 8
+  pdlang    ch0: -  snr(pd,pdlang)=inf
+  pdlang    print: @0 P: 9
+  pdlang    print: @0 F: 7 8
+  pdlang    print: @1440 P: after
+  pdlang    print: @1440 F: 5 8
+p52c_list_store_send_next_block hb=37 events=[]
+  Pd        ch0: -
+  Pd        print: @0 F: 7 8
+  Pd        print: @0 P: 9
+  Pd        print: @1440 F: 5 8
+  Pd        print: @1440 P: after
+  hvcc      ch0: -  snr(pd,pdlang)=inf
+  hvcc      print: @0 P: 9
+  hvcc      print: @0 F: 7 8
+  hvcc      print: @1440 P: after
+  hvcc      print: @1406.02 F: 5 8
+  libpd     ch0: -  snr(pd,pdlang)=inf
+  libpd     print: @0 P: 9
+  libpd     print: @0 F: 7 8
+  libpd     print: @1440 P: after
+  libpd     print: @1440 F: 5 8
+  pdlang    ch0: -  snr(pd,pdlang)=inf
+  pdlang    print: @0 P: 9
+  pdlang    print: @0 F: 7 8
+  pdlang    print: @1440 P: after
+  pdlang    print: @1440 F: 5 8

@@ -261,8 +261,9 @@ fn b48_timing_bound_metro_fed_pipe() {
 
 fn fm11_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/harness/testdata/fm11-cycle75/probes/{}.pd",
-        EV, stem
+        "{}/testdata/fm11-cycle75/probes/{}.pd",
+        env!("CARGO_MANIFEST_DIR"),
+        stem
     ))
     .ok()
 }

@@ -1,0 +1,62 @@
+# cycle 85 w1-init: the predicted traces (written by gen85.py from ../hvcc_quotes85.txt before any run)
+
+p85_hv02 [it]: r first (instance 1, depth 1: 999), loadbang second (its receive: instance 2, depth 2: 1998): o0, oR
+    golden: o0: bang | oR: bang
+p85_hv03 [it]: [pd sub] r (instance 1, depth 2: 1999) before a root loadbang (instance 2, depth 2: 1998): oS, o0
+    golden: oS: bang | o0: bang
+p85_hv04 [it]: root loadbang (instance 1, depth 2: 1999) before a [pd sub] r (instance 2, depth 2: 1998): o0, oS
+    golden: o0: bang | oS: bang
+p85_hv05 [it]: root r (instance 1, depth 1: 999), the abstraction's r (instance 2, depth 2: 1998): oA, oR
+    golden: oA: bang | oR: bang
+p85_hv06 [it]: two root r: same depth, instance 1 (999) before instance 2 (998): oA, oB
+    golden: oA: bang | oB: bang
+p85_hv07 [it]: loadbang (instance 2, depth 2: 1998) before r (instance 1, depth 1: 999); r -> [t b b]: right first ([f 7]), then left: o0, oF: 7, oB
+    golden: o0: bang | oF: 7 | oB: bang
+p85_hv08 [it]: `r __hv_init 0`: int('0') = 0 leaves it unset (J02, J03): depth 1, instance 2 = 998 < 1999: o0, oZ
+    golden: o0: bang | oZ: bang
+p85_hv09 [it]: priorities -3 (explicit), 998 (instance 2, depth 1), 1997 (loadbang, instance 3, depth 2): o0, oR, oN
+    golden: o0: bang | oR: bang | oN: bang
+p85_hv10 [it]: [receive __hv_init] = [r __hv_init] (J12): 999 vs the loadbang's 1998: o0, oR
+    golden: o0: bang | oR: bang
+p85_hv11 [it]: 999 (instance 1) vs explicit 5: oR, oP
+    golden: oR: bang | oP: bang
+p85_hv12 [hvcc]: r -> [t b b]: oA at 0, then [delay 10] -> oD at 10 ms (compared with hvcc, timestamps in the trace)
+    golden: (none)
+p85_hv13 [it]: [pd a] loadbang (instance 1, depth 3: 2999), [pd a]/[pd b] r (instance 2, depth 3: 2998), [pd a] r (instance 3, depth 2: 1997), root loadbang (instance 4, depth 2: 1996): oL, oR2, oR1, o0
+    golden: oL: bang | oR2: bang | oR1: bang | o0: bang
+p85_hv14 [refuse]: loadbang -> [delay 10] -> [s __hv_init]: the init receivers fire again every 10 ms (not modelled: refused)
+    golden: (none)
+p85_hv15 [hvcc]: a message box `\; __hv_init bang` (a LEADING `\;`): written as a remote send; phase A measured that hvcc does NOT re-fire the receivers at 10 ms (only oR at 0): its first, empty part is dropped and `__hv_init bang` is the box's LOCAL message (its outlet is unconnected). pdlang's split_msg reads it the same way: compared with hvcc
+    golden: (none)
+p85_hv19 [refuse]: a message box `bang \; __hv_init bang` fed by [delay 10]: a real remote send to __hv_init (refused)
+    golden: (none)
+p85_hv20 [refuse]: a tgl whose receive name is __hv_init (pd2hv builds its [receive] at the canvas end, J11): refused
+    golden: (none)
+p85_hv16 [refuse]: an extern (`@hv_param`) __hv_init receiver: not modelled (refused)
+    golden: (none)
+p85_lb20 [it]: root loadbang (instance 1, depth 2: 1999), the abstraction's `loadbang 5` (J06: [r __hv_init 5]): 5: o0, oA
+    golden: o0: bang | oA: bang
+p85_lb21 [it]: 100000 > 1998 (instance 2, depth 2) > -100000: oP, o0, oN
+    golden: oP: bang | o0: bang | oN: bang
+p85_lb22 [it]: three explicit 7: equal priorities keep the registration order = parse order, depth-first (J15-J20): oR1, oS, oR2
+    golden: oR1: bang | oS: bang | oR2: bang
+p85_lb23 [it]: a nested abstraction passes -2 down to [loadbang $1] (J06): -2 < 1998 (root loadbang, instance 2): o0, oA
+    golden: o0: bang | oA: bang
+p85_lb24 [it]: 3000 > [pd sub] loadbang (instance 2, depth 3: 2998) > root loadbang (instance 3: 1997): oA, oS, oC
+    golden: oA: bang | oS: bang | oC: bang
+p85_lb25 [it]: `loadbang 1.5`: int('1.5') raises: unset: instance 1, depth 2 = 1999 > the root r's 998: oA, oR
+    golden: oA: bang | oR: bang
+p85_hv17 [hvcc]: the run-time queue path: r (999) starts a [metro 5] counter before `loadbang 3` (3): oC: 0, oL, then oC every 5 ms (compared with hvcc: the metro timestamps)
+    golden: (none)
+p85_hv18 [it]: a signal patch with lop~ (lop~.pd has its own loadbang, depth 3: first, unobserved): the loadbang (depth 2) then r (depth 1) -> [f 3]: o0, oF: 3
+    golden: o0: bang | oF: 3
+p85_lb29 [it]: a lone `loadbang 5`: one receiver, one bang
+    golden: oL: bang
+p85_lb30 [it]: explicit 5 twice (an r, then a loadbang): equal: registration order: oR, oL
+    golden: oR: bang | oL: bang
+p85_lb26 [edge]: plain loadbang (instance 1, depth 2: 1999) vs explicit 1999: EQUAL: registration order: oA, oB (any offset k >= 1 of the counter would give 1999 - k < 1999: oB, oA)
+    golden: oA: bang | oB: bang
+p85_lb27 [edge]: 2000 > 1999 (plain, instance 1): oB, oA
+    golden: oB: bang | oA: bang
+p85_lb28 [edge]: explicit 1998 vs the plain loadbang's 2000 - 2 = 1998: EQUAL: registration order: oA, oB
+    golden: oA: bang | oB: bang

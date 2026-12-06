@@ -1,6 +1,6 @@
 #!/bin/bash
 # cycle 77 (w1-fm13): hvcc source quotes used by design.txt and probes/GOLDENS.md (verbatim, with line numbers).
-# Earlier quotes kept by reference: harness/testdata/fm11-cycle75/hvcc_quotes.txt [D1]-[D7] [M1] [P1].
+# Earlier quotes kept by reference: crates/pdlang-control/testdata/fm11-cycle75/hvcc_quotes.txt [D1]-[D7] [M1] [P1].
 # Usage (host or image, any cwd): bash crates/pdlang-control/testdata/fm13-cycle77/quotes.sh > crates/pdlang-control/testdata/fm13-cycle77/hvcc_quotes.txt
 set -u
 H=${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}

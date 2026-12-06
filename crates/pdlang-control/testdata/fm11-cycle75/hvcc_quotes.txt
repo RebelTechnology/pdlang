@@ -1,0 +1,146 @@
+# hvcc quotes (cycle 75, w1-fm11) from /work/crew/workspace/owl-hvcc-migration/upstream/hvcc
+
+[D1] hvcc/generators/ir2c/static/HvControlDelay.c:25-64 -- inlet 0: flush / clear / schedule at ts + o->delay into the FIRST FREE of __HV_DELAY_MAX_MESSAGES (8) slots; hv_assert on a 9th
+   25: void cDelay_onMessage(HeavyContextInterface *_c, ControlDelay *o, int letIn, const HvMessage *m,
+   26:     void (*sendMessage)(HeavyContextInterface *, int, const HvMessage *)) {
+   27:   switch (letIn) {
+   28:     case 0: {
+   29:       if (msg_compareSymbol(m, 0, "flush")) {
+   30:         // send all messages immediately
+   31:         for (int i = 0; i < __HV_DELAY_MAX_MESSAGES; i++) {
+   32:           HvMessage *n = o->msgs[i];
+   33:           if (n != NULL) {
+   34:             msg_setTimestamp(n, msg_getTimestamp(m)); // update the timestamp to now
+   35:             sendMessage(_c, 0, n); // send the message
+   36:             hv_cancelMessage(_c, n, sendMessage); // then clear it
+   37:             // NOTE(mhroth): there may be a problem here if a flushed message causes a clear message to return
+   38:             // to this object in the same step
+   39:           }
+   40:         }
+   41:         hv_memclear(o->msgs, __HV_DELAY_MAX_MESSAGES*sizeof(HvMessage *));
+   42:       } else if (msg_compareSymbol(m, 0, "clear")) {
+   43:         // cancel (clear) all (pending) messages
+   44:         for (int i = 0; i < __HV_DELAY_MAX_MESSAGES; i++) {
+   45:           HvMessage *n = o->msgs[i];
+   46:           if (n != NULL) {
+   47:             hv_cancelMessage(_c, n, sendMessage);
+   48:           }
+   49:         }
+   50:         hv_memclear(o->msgs, __HV_DELAY_MAX_MESSAGES*sizeof(HvMessage *));
+   51:       } else {
+   52:         hv_uint32_t ts = msg_getTimestamp(m);
+   53:         msg_setTimestamp((HvMessage *) m, ts+o->delay); // update the timestamp to set the delay
+   54:         int i;
+   55:         for (i = 0; i < __HV_DELAY_MAX_MESSAGES; i++) {
+   56:           if (o->msgs[i] == NULL) {
+   57:             o->msgs[i] = hv_scheduleMessageForObject(_c, m, sendMessage, 0);
+   58:             break;
+   59:           }
+   60:         }
+   61:         hv_assert((i < __HV_DELAY_MAX_MESSAGES) && // scheduled message limit reached
+   62:             "[__delay] cannot track any more messages. Try increasing the size of __HV_DELAY_MAX_MESSAGES.");
+   63:         msg_setTimestamp((HvMessage *) m, ts); // return to the original timestamp
+   64:       }
+
+[D2] hvcc/generators/ir2c/static/HvControlDelay.c:67-81 -- inlet 1: delay = hv_millisecondsToSamples(ms); inlet 2: delay = (hv_uint32_t) hv_max_f(0.0f, v); a new delay applies to LATER messages only
+   67:     case 1: {
+   68:       if (msg_isFloat(m,0)) {
+   69:         // set delay in milliseconds (cannot be negative!)
+   70:         o->delay = hv_millisecondsToSamples(_c, msg_getFloat(m,0));
+   71:       }
+   72:       break;
+   73:     }
+   74:     case 2: {
+   75:       if (msg_isFloat(m,0)) {
+   76:         // set delay in samples (cannot be negative!)
+   77:         o->delay = (hv_uint32_t) hv_max_f(0.0f, msg_getFloat(m,0));
+   78:       }
+   79:       break;
+   80:     }
+   81:     default: break;
+
+[D3] hvcc/generators/ir2c/static/HvControlDelay.c:85-92 -- a delivered message's slot is freed (called first in the delay's sendMessage, D4)
+   85: void cDelay_clearExecutingMessage(ControlDelay *o, const HvMessage *m) {
+   86:   for (int i = 0; i < __HV_DELAY_MAX_MESSAGES; ++i) {
+   87:     if (o->msgs[i] == m) {
+   88:       o->msgs[i] = NULL;
+   89:       break;
+   90:     }
+   91:   }
+   92: }
+
+[D4] hvcc/generators/ir2c/ControlDelay.py:70-77 -- the generated cDelay_<id>_sendMessage clears the executing message BEFORE its outlet's receivers run
+   70:         send_message_list = [
+   71:             f"cDelay_{obj_id}_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const m) {{"
+   72:         ]
+   73:         send_message_list.append(f"cDelay_clearExecutingMessage(&Context(_c)->cDelay_{obj_id}, m);")
+   74:         send_message_list.extend(
+   75:             cls._get_on_message_list(on_message_list[0], get_obj_class, objects))
+   76:         send_message_list.append("}")  # end function
+   77:         return send_message_list
+
+[D5] hvcc/generators/ir2c/static/HeavyContext.hpp:39-39 -- millisecondsToSamples = (hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0), the product in double
+   39:   hv_uint32_t millisecondsToSamples(float ms) override { return (hv_uint32_t) (hv_max_f(0.0f,ms)*sampleRate/1000.0); }
+
+[D6] hvcc/generators/ir2c/static/HvUtils.h:201-201 -- hv_assert = assert: no NDEBUG in the harness -> a 9th message ABORTS
+  201: #define hv_assert(e) assert(e)
+
+[D7] hvcc/generators/ir2c/static/HvUtils.h:234-234 -- hv_max_f = fmaxf (fmaxf(0, NaN) = 0)
+  234: #define hv_max_f(a, b) fmaxf(a, b)
+
+[M1] hvcc/interpreters/pd2hv/libs/pd/metro.pd:1-41 -- metro: a tick [t a a] re-arms the __delay (right outlet) BEFORE the bang goes out; the period inlet -> [f] -> [*] (samplerate~ / 1000 stored by the loadbang) -> [max 1] -> __delay inlet 2 (samples)
+    1: #N canvas 115 218 483 232 10;
+    2: #X obj 62 50 inlet;
+    3: #X obj 255 7 inlet;
+    4: #X obj 62 205 outlet;
+    5: #X text 112 206 @hv_arg \$1 period float 1000 false;
+    6: #N canvas 0 22 450 300 @hv_obj 0;
+    7: #X obj 158 79 inlet;
+    8: #X obj 173 183 outlet;
+    9: #X obj 275 180 outlet;
+   10: #X obj 116 183 outlet;
+   11: #X restore 62 76 pd @hv_obj __switchcase 0 stop;
+   12: #X msg 150 145 clear;
+   13: #X obj 62 175 t a a;
+   14: #N canvas 0 22 450 300 @hv_obj 0;
+   15: #X obj 133 43 inlet;
+   16: #X obj 197 44 inlet;
+   17: #X obj 179 240 outlet;
+   18: #X obj 272 47 inlet;
+   19: #X restore 150 175 pd @hv_obj __delay;
+   20: #X obj 62 122 bang;
+   21: #X obj 62 145 t a a;
+   22: #X text 264 162 minimum period is set to one sample;
+   23: #X obj 255 145 max 1;
+   24: #X obj 292 76 samplerate~;
+   25: #X obj 292 99 / 1000;
+   26: #X obj 255 123 *;
+   27: #X obj 255 76 f \$1;
+   28: #X obj 265 52 t a a;
+   29: #X obj 265 29 loadbang;
+   30: #X connect 0 0 4 0;
+   31: #X connect 1 0 15 0;
+   32: #X connect 4 0 5 0;
+   33: #X connect 4 1 5 0;
+   34: #X connect 4 2 8 0;
+   35: #X connect 5 0 7 0;
+   36: #X connect 6 0 2 0;
+   37: #X connect 6 1 7 0;
+   38: #X connect 7 0 6 0;
+   39: #X connect 8 0 9 0;
+   40: #X connect 9 0 6 0;
+   41: #X connect 9 1 5 0;
+
+[P1] hvcc/interpreters/pd2hv/libs/pd/pipe.pd:1-12 -- pipe = one __delay $1: inlet 0 -> schedule, inlet 1 -> ms
+    1: #N canvas 715 492 262 117 10;
+    2: #X obj 14 16 inlet;
+    3: #X obj 137 16 inlet;
+    4: #X obj 14 62 outlet;
+    5: #X text 12 87 @hv_arg \$1 delay float 0 false;
+    6: #N canvas 377 209 450 300 @hv_obj 0;
+    7: #X obj 152 38 inlet;
+    8: #X obj 261 44 inlet;
+    9: #X obj 199 177 outlet;
+   10: #X restore 14 39 pd @hv_obj __delay \$1;
+   11: #X connect 0 0 4 0;
+   12: #X connect 1 0 4 1;

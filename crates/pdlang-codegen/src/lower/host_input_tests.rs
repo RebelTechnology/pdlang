@@ -507,8 +507,10 @@ fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
 /// hash with no receiver has no input entry to send to (the reference answers 1: hvcc queues it and drops it, quote HA08).
 #[test]
 fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let dir = format!("{}/harness/testdata/hostall-cycle94/probes", root);
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/hostall-cycle94/probes"
+    );
     for (stem, name) in [
         ("h94a_sent_name", "hostM"),
         ("h94b_two_senders", "q"),
