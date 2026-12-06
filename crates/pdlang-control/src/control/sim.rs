@@ -2676,8 +2676,10 @@ impl<'a> Sim<'a> {
                     .filter(|r| !(r.takes_floats() && inlet == 0));
                 if let Some(role) = role {
                     use super::desugar::{sigmeth_act, sigmeth_next_gen, MethArg, SigMethAct};
+                    // A box's `stop` word is its own atom (`fexpr~`'s `stop` method).
                     let sel = match msg.first() {
                         Some(MAtom::Sym(s)) => s.as_str(),
+                        Some(MAtom::Stop) => "stop",
                         _ => return Ok(()),
                     };
                     let arg = |i: usize| match msg.get(i) {

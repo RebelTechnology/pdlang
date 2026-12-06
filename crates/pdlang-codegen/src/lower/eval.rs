@@ -1220,7 +1220,14 @@ pub(super) fn eval_node<'ctx>(
                     )
                 })
                 .collect();
-            let outs = sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals, module, builder);
+            // The lowered methods' carriers follow the inlets (`sigexpr::resolve_pd_fexpr`).
+            let n = b.inlets;
+            let meth = (vals.len() > n).then(|| sigexpr::FxMeth {
+                stop: vals[n],
+                clear: vals[n + 1],
+            });
+            let outs =
+                sigexpr::eval_pd_fexpr(b, lops[*slot].ym_ptr, &vals[..n], meth, module, builder);
             for (j, v) in outs.iter().enumerate().skip(1) {
                 cache.insert(sigexpr_out_key(*ni, j), *v);
             }
