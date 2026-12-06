@@ -173,9 +173,23 @@ fn the_other_shapes_keep_todays_behaviour() {
             mode
         );
         assert!(receives(&d).is_empty(), "{:?}", mode);
-        // the value never leaves (no outgoing connection, no send name)
+        // the value never leaves (no outgoing connection, no send name): hvcc mode keeps the box for its refusal, the
+        // pd modes make it a comment that keeps the receive name (it has no effect)
         let p = pp(TGL, mode);
-        assert_eq!(desugar_gui(&p).nodes, p.nodes, "{:?}", mode);
+        let d = desugar_gui(&p);
+        if mode == CompatMode::Hvcc {
+            assert_eq!(d.nodes, p.nodes, "{:?}", mode);
+        } else {
+            assert_eq!(
+                d.node(0).map(|n| (n.name.as_str(), n.body.clone())),
+                Some((
+                    "text",
+                    vec![GUI_DISPLAY_TAG.to_string(), "freq".to_string()]
+                )),
+                "{:?}",
+                mode
+            );
+        }
     }
 }
 
@@ -258,5 +272,193 @@ fn a_display_beside_a_receive_of_its_name_becomes_a_comment() {
         );
         assert!(receives(&d).is_empty(), "{:?}", mode);
         assert_eq!(d.node(4), p.node(4), "{:?}", mode);
+    }
+}
+
+/// `gui` (node 0) beside a plain `[r vol]` (node 1) into a `[*~ 0]`'s right inlet (node 3), an `osc~` (node 2) on
+/// its left, into `dac~` (node 4): rjlib's pd/soundoutput.pd shape (`tests/patches/hslnm/`).
+fn beside_plain_receive(gui: &str) -> String {
+    format!(
+        "{}\n#X obj 30 80 r vol;\n#X obj 30 120 osc~ 440;\n#X obj 30 160 *~ 0;\n#X obj 30 200 dac~;\n\
+         #X connect 1 0 3 1;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+        gui
+    )
+}
+
+const HSL_SAME: &str =
+    "#X obj 30 30 hsl 50 15 0.25 1 0 0 vol vol empty 0 -8 0 10 #fcfcfc #000000 #000000 0 1;";
+
+/// libpd / pdlang mode: an `hsl` whose send name is its receive name (Pd clears its `x_put_in2out`) is its body
+/// `float x_min` behind a generated `receive vol -> [route bang set]` (a bang outputs: inlet 0; a float or `set`
+/// only stores: inlet 1) and before a generated `send vol`, beside the plain `[r vol]`. hvcc mode keeps the box.
+#[test]
+fn a_send_equal_to_receive_float_gui_is_lowered_with_its_echo_in_the_pd_modes() {
+    for mode in MODES {
+        let d = desugar_gui(&pp(&beside_plain_receive(HSL_SAME), mode));
+        let n = d.node(0).expect("the GUI");
+        if mode == CompatMode::Hvcc {
+            assert_eq!(n.name, "hsl", "hvcc mode keeps it");
+            assert!(receives(&d).is_empty());
+            continue;
+        }
+        assert_eq!(
+            (n.name.as_str(), n.args.as_slice()),
+            ("float", [Arg::Num(0.25)].as_slice()),
+            "{:?}",
+            mode
+        );
+        let recv = d
+            .nodes
+            .iter()
+            .find(|n| {
+                n.name == "receive" && n.body.first().map(|s| s.as_str()) == Some(GUI_GEN_TAG)
+            })
+            .expect("a generated receive");
+        assert_eq!(recv.args, vec![Arg::Sym("vol".into())]);
+        assert_eq!(recv.body[2], "0", "it binds at the GUI's place");
+        let route = d
+            .edges
+            .iter()
+            .find(|e| e.src_node == recv.index)
+            .map(|e| e.dst_node)
+            .and_then(|i| d.node(i))
+            .expect("the receive feeds a node");
+        assert_eq!(
+            (route.name.as_str(), route.args.as_slice()),
+            (
+                "route",
+                [Arg::Sym("bang".into()), Arg::Sym("set".into())].as_slice()
+            )
+        );
+        let mut into: Vec<(usize, usize)> = d
+            .edges
+            .iter()
+            .filter(|e| e.src_node == route.index)
+            .map(|e| {
+                assert_eq!(e.dst_node, 0);
+                (e.src_outlet, e.dst_inlet)
+            })
+            .collect();
+        into.sort();
+        assert_eq!(into, vec![(0, 0), (1, 1), (2, 1)], "{:?}", mode);
+        let send = d
+            .edges
+            .iter()
+            .filter(|e| e.src_node == 0)
+            .filter_map(|e| d.node(e.dst_node))
+            .find(|n| n.name == "send")
+            .expect("a generated send");
+        assert_eq!(send.args, vec![Arg::Sym("vol".into())]);
+        assert_eq!(
+            d.node(1).map(|n| n.name.as_str()),
+            Some("r"),
+            "the plain receive stays"
+        );
+    }
+}
+
+/// libpd / pdlang mode: a GUI with no send name and no connection out has no effect whatever reaches its receive name: a
+/// comment that keeps the name (`GUI_DISPLAY_TAG`), for every value GUI class. hvcc mode keeps it (B26).
+#[test]
+fn a_gui_with_no_send_name_and_no_output_is_a_display_comment_in_the_pd_modes() {
+    for gui in [
+        "#X obj 30 30 hsl 50 15 0 1 0 0 empty vol empty 0 -8 0 10 #fcfcfc #000000 #000000 0 1;",
+        "#X obj 30 30 nbx 5 14 -1e+37 1e+37 0 0 empty vol empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
+        "#X obj 30 30 tgl 15 0 empty vol empty 17 7 0 10 #fcfcfc #000000 #000000 0 1;",
+        "#X floatatom 30 30 5 0 0 0 - vol - 0;",
+    ] {
+        for mode in MODES {
+            let d = desugar_gui(&pp(&beside_plain_receive(gui), mode));
+            let n = d.node(0).expect("the GUI");
+            if mode == CompatMode::Hvcc {
+                assert_ne!(n.name, "text", "{}: hvcc mode keeps it", gui);
+                continue;
+            }
+            assert_eq!(
+                (n.kind, n.name.as_str(), n.body.as_slice()),
+                (
+                    NodeKind::Placeholder,
+                    "text",
+                    [GUI_DISPLAY_TAG.to_string(), "vol".to_string()].as_slice()
+                ),
+                "{:?} {}",
+                mode,
+                gui
+            );
+            assert!(receives(&d).is_empty(), "{:?} {}", mode, gui);
+        }
+    }
+}
+
+/// The value each send == receive float GUI sends on its first bang (Pd's creation value with the init flag clear), and
+/// the records it does not take: an init flag set (the GUI sends at load), a short record, another class.
+#[test]
+fn echo_start_values_follow_each_class_creation() {
+    let node = |text: &str| {
+        let p = pp(text, CompatMode::Libpd);
+        p.node(0).expect("a box").clone()
+    };
+    let cases: [(&str, Option<f32>); 9] = [
+        (HSL_SAME, Some(0.25)),
+        (
+            "#X obj 0 0 vsl 15 128 100 0 0 0 v v empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1;",
+            Some(100.0),
+        ),
+        (
+            "#X obj 0 0 hsl 128 15 0 50 1 0 v v empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1;",
+            Some(0.5),
+        ),
+        (
+            "#X obj 0 0 nbx 5 14 5 100 0 0 v v empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
+            Some(5.0),
+        ),
+        (
+            "#X obj 0 0 nbx 5 14 -10 -5 0 0 v v empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
+            Some(-5.0),
+        ),
+        (
+            "#X obj 0 0 hradio 15 1 0 8 v v empty 0 -8 0 10 #fcfcfc #000000 #000000 3;",
+            Some(3.0),
+        ),
+        (
+            "#X obj 0 0 hradio 15 1 1 8 v v empty 0 -8 0 10 #fcfcfc #000000 #000000 3;",
+            None,
+        ),
+        (
+            "#X obj 0 0 hsl 50 15 0 1 0 1 v v empty 0 -8 0 10 #fcfcfc #000000 #000000 0 1;",
+            None,
+        ),
+        (
+            "#X obj 0 0 tgl 15 0 v v empty 17 7 0 10 #fcfcfc #000000 #000000 0 1;",
+            None,
+        ),
+    ];
+    for (text, want) in cases {
+        assert_eq!(echo_start_value(&node(text)), want, "{}", text);
+    }
+    assert_eq!(echo_start_value(&node("#X obj 0 0 hsl 50 15 v v;")), None);
+}
+
+/// A send == receive GUI with its init flag set, or with a connection into it, keeps its refusal in every mode: at load
+/// (or on a bang into its inlet) it sends to the name, which these shapes do not lower.
+#[test]
+fn a_send_equal_to_receive_gui_with_init_or_an_input_keeps_its_refusal() {
+    let init =
+        "#X obj 30 30 hsl 50 15 0 1 0 1 vol vol empty 0 -8 0 10 #fcfcfc #000000 #000000 0 1;";
+    let fed = beside_plain_receive(HSL_SAME).replace(
+        "#X connect 1 0 3 1;",
+        "#X obj 200 0 loadbang;\n#X connect 5 0 0 0;\n#X connect 1 0 3 1;",
+    );
+    for mode in MODES {
+        for text in [beside_plain_receive(init), fed.clone()] {
+            let d = desugar_gui(&pp(&text, mode));
+            assert_eq!(
+                d.node(0).map(|n| n.name.as_str()),
+                Some("hsl"),
+                "{:?} {}",
+                mode,
+                text
+            );
+        }
     }
 }
