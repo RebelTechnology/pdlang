@@ -1,5 +1,5 @@
-# The inexact build flags' probes (docs/DESIGN-inexact.md section 4): the pinx_ patches, one per maths object the
-# operator measured on the pedal, two channels to dac~ each, no host events. pinx_mtof: a slow phasor~ sweep MIDI 48..72
+# The inexact build flags' probes (docs/DESIGN-inexact.md section 4): the pinx_ patches, one per maths object
+# measured on the OWL pedal, two channels to dac~ each, no host events. pinx_mtof: a slow phasor~ sweep MIDI 48..72
 # through mtof~ into osc~ (left, judged in cents) and mtof~ over MIDI 0..127 scaled by 2^-14 (right, its relative
 # error); pinx_ftom: ftom~ -> mtof~ -> osc~ over 200..400 Hz (left) and ftom~ over 8.18..12500 Hz (right); the others
 # their object on two ramps over its domain (dbtorms~ over 0..120 and 0..60 dB, rmstodb~ over 1e-5..10 and
