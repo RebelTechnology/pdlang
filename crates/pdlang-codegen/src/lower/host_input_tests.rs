@@ -179,7 +179,11 @@ fn jit_equals_reference_host_input() {
         "p54c_host_vs_del",
         "p54d_touch_int",
     ] {
-        let b = format!("{}/harness/testdata/midiin-cycle54/probes/{}", root, p);
+        let b = format!(
+            "{}/testdata/midiin-cycle54/probes/{}",
+            env!("CARGO_MANIFEST_DIR"),
+            p
+        );
         cases.push((
             std::fs::read_to_string(format!("{}.pd", b)).unwrap(),
             std::fs::read_to_string(format!("{}.events.txt", b)).unwrap(),

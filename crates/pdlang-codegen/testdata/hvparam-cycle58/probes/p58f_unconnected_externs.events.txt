@@ -1,0 +1,5 @@
+# p58f: hvcc REMOVES an unconnected receive / send before grouping and metadata ([V6] [V7]): the unconnected
+# `r Z @hv_param 0 2 1` does not conflict with the connected `r Z @hv_param` (0 / 1 / 0.5 stay), and the
+# unconnected `s Gone @hv_param` is not exported. The descriptor has ONE entry (Z).
+send Z 0 0.75
+process 64

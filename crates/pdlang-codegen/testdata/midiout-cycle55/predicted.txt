@@ -1,0 +1,30 @@
+# cycle 55 (w1-midiout) — PREDICTED before any compare-bin / rc scan (committed first)
+
+Base: master 1ff9f56 (the worktree's creation point), debug build, temporary DETACHED worktree.
+New:  the cycle55/w1-midiout tip, debug build.
+
+What changes in the compiler (plan, written before the code):
+- A patch with a MIDI OUTPUT object (`noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout`) goes to the
+  run-time queue path, as a patch with a MIDI input object does since cycle 54 (same decoupling rule). The object is its
+  libs/pd text (quotes [L1]-[L6]); its `s __hv_<x>out @hv_param` becomes a HOST OUTPUT call (`pdlang_host_send`),
+  declared ONLY in a module whose queue plan has such a call.
+- `midiout` stays refused (named cause; test_midiout is @SkipTest upstream and has no golden).
+- No front-end change; no change to `pdlang_render` / `pdlang_send_message` / any emitted byte of a patch without a MIDI
+  output object.
+
+Predictions:
+1. harness/corpus.txt (2388 emits): 2388 identical, 0 differing, 0 emit errors. No row has a MIDI output object.
+2. harness/corpus-negative.txt (336): 336 identical. No row has a MIDI output object.
+3. harness/corpus-errors.txt, MASTER's version (169 rows): every row identical (same refusal text / same bytes) EXCEPT
+   r54_04_notein_to_noteout (the only row with a MIDI output object): base refuses (`noteout` is not lowered by the
+   run-time control queue) -> new EMITS (lowered). That row is then retired (commented out, B26) only if its trace
+   MATCHES (it is test-noteout's control graph + an unconnected-to-control osc~ -> dac~, so its expected trace is
+   test-noteout's golden; run as a probe).
+4. rc scan over hvcc tests/pd/** (render-emit-mul + render-emit-ctx): exactly 26 changes, all 15 -> 0: the 13
+   non-skipped tests/pd/midi_out/*.pd files x 2 subcommands (test-bendout, test-bendout-pack, test-ctlout,
+   test-ctlout-pack, test-noteout, test-noteout-pack, test-noteout-pack-chan, test-pgmout, test-pgmout-pack,
+   test-polytouchout, test-polytouchout-pack, test-touchout, test-touchout-pack). test-midiout.pd keeps its rc
+   (refused: `midiout`). No file outside tests/pd/midi_out changes (grep: only those 14 files name a MIDI output
+   object or an `__hv_*out` send).
+5. midivec (the 21 cycle-54 rows): unchanged, bad = 0 (the shim gains a `pdlang_host_send` definition that no
+   cycle-54 module references).

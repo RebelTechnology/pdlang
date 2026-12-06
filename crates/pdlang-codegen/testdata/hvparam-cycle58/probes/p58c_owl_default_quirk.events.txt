@@ -1,0 +1,7 @@
+# p58c: `@owl` with `@owl_min` / `@owl_max` and no default (default = (max - min) / 2 = 1800, not the midpoint;
+# raw value `Bowl` -> `Braw` by replace_owl, [P5]); an `@raw B -1 1` send (default (1 - -1) / 2 = 1). `t f f`:
+# right outlet first.
+send Freq 0 440
+process 64
+send Freq 3 1000
+process 256

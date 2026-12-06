@@ -1,0 +1,5 @@
+# p55a: two MIDI outputs fed in one instant (t f f: right outlet first), then a delayed host message.
+send 553925bd 0 10 0
+send 553925bd 0 0 1
+send 553925bd 3 7 2
+process 1024

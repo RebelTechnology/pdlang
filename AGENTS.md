@@ -33,8 +33,8 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Parity is measured per target as an SNR cluster (>= 90 dB, seeds pinned). In pdlang mode a deviation from libpd
   also needs spectrum and phase very close (`harness/pdref.py --spectrum`) and its row in `docs/DESIGN-compat.md`.
 - A unit test's fixtures (the probes, dumps and expected outputs only `cargo test` reads) live in its crate's
-  `crates/<crate>/testdata/<topic>/`; an input a harness runner, corpus or gate leg reads goes under
-  `harness/testdata/<topic>/`, which is being emptied step by step (`docs/DESIGN-suite-legs.md` 7.5). Evidence (results, logs, measurements) goes in the loop's evidence dir, never the project tree, and is cited by path.
+  `crates/<crate>/testdata/<topic>/`; `harness/testdata/<topic>/` holds only what a corpus, gate leg, self-test or
+  the `pdref` tier reads (`docs/DESIGN-suite-legs.md` 7.6). Evidence (results, logs, measurements) goes in the loop's evidence dir, never the project tree, and is cited by path.
 - A change that moves an object's status edits its row in `docs/STATUS.md` (protocol at its end) and regenerates
   `docs/OBJECTS.md` (`python3 harness/gen_objects.py > docs/OBJECTS.md`) in the same commit; `full` fails if they disagree.
 - Diagnostics are an interface: do not change an existing error text unless the task says so. The driver follows clang conventions.
@@ -59,8 +59,8 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `src/` — the root crate `pdlang`: `lib.rs` re-exports the member crates' modules under their old paths (`pdlang::lower`,
   `pdlang::control`, ...), `main.rs` is only the thin `pdlang` binary that forwards to the driver, plus one test module.
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`), corpora
-  (`corpus*.txt`), models, C shims; `harness/testdata/` holds what the harness runners, corpora and legs read (probes, rows,
-  expected outputs, committed references) and is emptied step by step; a unit test's fixtures are in its crate's
+  (`corpus*.txt`), models, C shims; `harness/testdata/` holds only the inputs a corpus, gate leg, self-test or the `pdref`
+  tier reads (probes, rows, expected outputs, committed references); a unit test's fixtures are in its crate's
   `testdata/` (section 3). Earlier evidence is history: `git show 35ea9b65:harness/evidence/<path>`.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
   the target layering and the ranked refactor steps, M8), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,

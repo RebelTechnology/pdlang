@@ -1,0 +1,9 @@
+# p58e: owl/HeavyTest.pd with its signal objects removed (the boxes and edges of its CONTROL half, verbatim:
+# `r Osc1 @owl A` -> `s Send1 @owl F`, `r Osc2 @owl B 0.25 0.75 0.5` -> `s Send2 @owl G`, `r Osc3 @owl C
+# @owl_min 400 @owl_max 4000 @owl_default 800` -> `print hello`).
+send Osc1 0 0.2
+send Osc2 0 0.6
+send Osc3 0 800
+process 64
+send Osc3 2 1200
+process 192

@@ -131,8 +131,8 @@ fn host_send_results_and_bound() {
 #[test]
 fn int_and_pack_on_host_floats() {
     let pd = std::fs::read_to_string(format!(
-        "{}/harness/testdata/midiin-cycle54/probes/p54d_touch_int.pd",
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
+        "{}/../pdlang-codegen/testdata/midiin-cycle54/probes/p54d_touch_int.pd",
+        env!("CARGO_MANIFEST_DIR")
     ))
     .unwrap();
     let q = plan(&pd);

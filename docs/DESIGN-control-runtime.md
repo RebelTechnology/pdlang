@@ -1446,7 +1446,7 @@ objects goes to the run-time queue, which refuses them (not measured). ARM: link
 
 ## 22. Host message input and the MIDI input objects (cycle 54, B60 step 1)
 
-Quotes (file:line, verbatim): `harness/testdata/midiin-cycle54/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0). Code:
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiin-cycle54/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0). Code:
 `crates/pdlang-control/src/control/` (`MIDI_IN_CLASSES`, `MIDI_IN_RECEIVERS`, `LIB_NOTEIN` ... `LIB_MIDIREALTIMEIN`, `lib_template_opts`,
 `midi_decoupled`, `build_queue`'s host targets, `QTarget::host`, `QE::Floor` / `QE::Ceil`, QSim's `__pack`, `QMachine::host_send`,
 `QueuePlan::run_host`), `crates/pdlang-codegen/src/lower/` (`build_queue_push` = `pdlang_q_push`, `host_index_table`, the exported `pdlang_send`,
@@ -1493,7 +1493,7 @@ oracle's); a send from inside the print hook is not modelled. ARM: link only.
 
 ## 23. Host output and the MIDI output objects (cycle 55, B60 step 2)
 
-Quotes (file:line, verbatim): `harness/testdata/midiout-cycle55/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0) and
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0) and
 `hvcc_gen_C.txt` (`gen_c.py`: hvcc's generated message functions of test-noteout / test-ctlout-pack / test-pgmout, and the
 diff of test_midi.cpp's and test_midi_out.cpp's `main`). Code: `crates/pdlang-control/src/control/` (`MIDI_OUT_CLASSES`,
 `MIDI_OUT_SENDS`, `LIB_NOTEOUT` ... `LIB_POLYTOUCHOUT`, `host_send_of`, `QStmt::HostSend`, `QueuePlan::has_host_send`,
@@ -1657,7 +1657,7 @@ keep it refused.
 
 ## 26. Host parameters: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives and sends, the descriptor (cycle 58, B60 step 3)
 
-Quotes (file:line, verbatim): `harness/testdata/hvparam-cycle58/hvcc_quotes.txt` (`quotes.py`, 24 blocks, stale 0; blocks
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt` (`quotes.py`, 24 blocks, stale 0; blocks
 [V6] [V7] were added after the first oracle run, see below). hvcc's own result on the targets and the generated C of two
 probes (an extern receive, an extern send): `hvcc_gen_C.txt` (`gen_c.py`). Code: `crates/pdlang-control/src/control/` (`ExternKind`,
 `ExternAttrs`, `extern_decl`, `parse_pd_raw_args`, `host_params`, `HostParam`, `param_info_lines`, `has_host_param`,

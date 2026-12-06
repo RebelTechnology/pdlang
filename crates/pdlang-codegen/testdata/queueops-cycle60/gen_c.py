@@ -26,7 +26,7 @@ import control_vectors as cv  # noqa: E402
 
 SCR = Path(os.environ.get("SCRATCH_DIR", "/tmp")) / "queueops_gen_c"
 TARGETS = [
-    ("witch-template", ROOT / "harness" / "testdata" / "hvparam-cycle58" / "owl" / "witch-template.pd"),
+    ("witch-template", HERE.parent / "hvparam-cycle58" / "owl" / "witch-template.pd"),
     ("j44", HERE / "probes" / "j44_metro_counter_into_signal.pd"),
     ("j44b", ROOT / "harness" / "testdata" / "judge-probes-cycle59" / "probes" / "j44b_metro_counter_with_param.pd"),
 ]

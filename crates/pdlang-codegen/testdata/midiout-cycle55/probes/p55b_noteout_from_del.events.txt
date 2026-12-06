@@ -1,0 +1,2 @@
+# p55b: no host message; the output is fed by the loadbang (ts 0) and by a `del 2.5` (ts 120 samples).
+process 1024

@@ -1,0 +1,11 @@
+#N canvas 0 66 1920 1014 10;
+#X obj 422 95 print hello;
+#X obj 60 41 r Osc1 @owl A;
+#X obj 18 76 s Send1 @owl F;
+#X obj 246 74 s Send2 @owl G;
+#X obj 224 42 r Osc2 @owl B 0.25 0.75 0.5;
+#X obj 415 41 r Osc3 @owl C @owl_min 400 @owl_max 4000 @owl_default
+800;
+#X connect 1 0 2 0;
+#X connect 4 0 3 0;
+#X connect 5 0 0 0;

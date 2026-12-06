@@ -1,0 +1,6 @@
+# p58d: an extern receive with a digit-leading name (hvcc key `_2nd`, display `2nd`, [V4]) that ALSO has an
+# in-patch sender (the loadbang's 9, constructor time, before every host message at ts 0, cycle 54 [Q2]); an
+# @hv_event SEND fed a bang (the hook gets `bang`, n = 0).
+send 2nd 0 4
+send 2nd 1 9
+process 128

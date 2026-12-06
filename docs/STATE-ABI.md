@@ -1158,7 +1158,7 @@ int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms,
 ```
 
 hvcc's `hv_sendMessageToReceiver(c, hash, delayMs, m)` for a message of `n` floats (quotes:
-`harness/testdata/midiin-cycle54/hvcc_quotes.txt` [Q1]-[Q7]), addressed by the receiver's index in `pdlang_param_info`'s
+`crates/pdlang-codegen/testdata/midiin-cycle54/hvcc_quotes.txt` [Q1]-[Q7]), addressed by the receiver's index in `pdlang_param_info`'s
 table instead of hvcc's hash (docs/DESIGN-host-abi.md sections 4, 5 and 9). The hash-addressed, float-only
 `pdlang_send_message` of ABI 1 is no ABI symbol: no module exports it, and `include/pdlang.h` keeps only a source-compatibility
 `static inline` wrapper of that name over `pdlang_send` that takes the INDEX and up to `PDLANG_SEND_MESSAGE_MAX` (16)
@@ -1352,7 +1352,7 @@ void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang
 ```
 
 hvcc's send hook (`hv_setSendHook`, `HvSendHook_t(context, sendName, sendHash, msg)`; quotes:
-`harness/testdata/midiout-cycle55/hvcc_quotes.txt` [G1] [G4] [G5]) for the EXTERN sends of the MIDI output objects. Like
+`crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt` [G1] [G4] [G5]) for the EXTERN sends of the MIDI output objects. Like
 `pdlang_host_print` it is an import the host defines (native: the host object; wasm32: the shim, linked by wasi-sdk;
 thumbv7em: the firmware).
 
@@ -1472,7 +1472,7 @@ typedef struct {
 int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);  /* returns the entry count */
 ```
 
-hvcc's `hv_getParameterInfo(c, index, info)` (quotes: `harness/testdata/hvparam-cycle58/hvcc_quotes.txt` [G4] [H1] [H5])
+hvcc's `hv_getParameterInfo(c, index, info)` (quotes: `crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt` [G4] [H1] [H5])
 extended: the first six fields are `HvParameterInfo`'s, in its order; `raw` and `vtype` are added (hvcc keeps them only in its IR
 json / generator metadata). Defined by every ctx module (never by the render ABI); a patch has entries when it has an
 extern receive or send of the parameter path, a host receiver (type 4) or a MIDI output or `--host-send` send (type 5);

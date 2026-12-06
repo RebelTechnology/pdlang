@@ -14,7 +14,7 @@ from pathlib import Path
 
 B, S = sys.argv[1], Path(sys.argv[2])
 S.mkdir(parents=True, exist_ok=True)
-src_p = Path("harness/testdata/hvparam-cycle58/owl/witch-template.pd")
+src_p = Path("crates/pdlang-codegen/testdata/hvparam-cycle58/owl/witch-template.pd")
 src = src_p.read_text()
 print(f"witch-template.pd sha256 {hashlib.sha256(src_p.read_bytes()).hexdigest()}")
 v1 = src.replace("#X obj 218 127 adc~;", "#X obj 218 127 sig~ 0;")

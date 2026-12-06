@@ -1,0 +1,10 @@
+# p58a: two receivers, three host messages in one instant (FIFO, [H4] + cycle 54 [Q4]), a bang to an
+# @hv_event receiver (hv_sendBangToReceiver, [H2] [H3]: n = 0 floats), and a value above max (hvcc never
+# clamps: max is metadata only, [G4]).
+send A 0 3
+send B 0
+send A 0 7
+process 64
+send B 1.5
+send A 0 12
+process 128
