@@ -1,11 +1,8 @@
-# Architecture refactor: research (milestone M8, part 1)
+# Architecture refactor: research (part 1)
 
-Status: part 1 done (cycle 154). Sections 1 (precedents) and 2 (Rust practice) were done in cycle 153, section 3
-(tools) in cycle 154. Each section below keeps its brief as one line and then gives the findings. Every number in
-section 2 comes from `35ea9b65:harness/evidence/architecture/` (`README.md` there lists the commands), measured on project
-master 6f845b86 (`measure_6f845b86.txt`; sections 1 and 2 cite it as "measure.txt", its name then); section 3 and
-part 2's brief use today's re-run on e9e1e6d4
-(`measure.txt`, which moved by a few files and lines: 183 files, 111,276 lines).
+Status: part 1 done. Each section below keeps its brief as one line and then gives the findings. Every number in
+section 2 was measured on pdlang 6f845b86 (sections 1 and 2 cite that measurement as "measure.txt"); section 3 and
+part 2's brief use a re-run on e9e1e6d4 (which moved by a few files and lines: 183 files, 111,276 lines).
 
 The refactor is for separation of concerns, modularity and maintainability, on sound architecture, with output
 unchanged. It has three parts:
@@ -13,11 +10,11 @@ unchanged. It has three parts:
 2. evaluation and ranking, in `docs/ARCHITECTURE.md`;
 3. implementation.
 
-It comes in with or after B111's block processing.
+It comes in with or after the block processing work.
 
 ## Brief (operator, 2026-11-11)
 
-### 1. Precedents in other compilers (done, cycle 153)
+### 1. Precedents in other compilers (done)
 
 Brief: for clang / LLVM (from the AOSA chapter), Faust, Cmajor and the Rust compilers, how each is structured, which
 ideas fit pdlang's size and which do not, and the pdlang stage each fitting idea maps to.
@@ -110,17 +107,17 @@ and [compiler/generator/code_container.hh](https://github.com/grame-cncm/faust/b
     "Entry points"), but their bodies are built by separate modules that each walk the graph (`src/lower/rt.rs`
     `StateAbi`, `src/lower/abi.rs` `emit_block_loop` / `emit_ctx_process`, `src/lower/queue_init.rs`). A plain struct
     of per-method parts (state cells, init statements, per-tick control, per-sample body) filled once and emitted once
-    maps to `src/lower/rt.rs` + `src/lower/abi.rs`, and is where B111's block loop would choose scalar vs block form,
+    maps to `src/lower/rt.rs` + `src/lower/abi.rs`, and is where the block loop would choose scalar vs block form,
     as Faust's scalar / vector containers do.
   - *Orthogonal options.* `-fcompat` (mode), block size / vectorisation and target are already meant to be
-    orthogonal (operator rule, B111). Faust keeps them apart by making the loop form a container choice, not a branch
+    orthogonal (a project rule). Faust keeps them apart by making the loop form a container choice, not a branch
     in every node's code. Mapped: mode chooses kernels (`src/lower/eval.rs`, `src/lower/kernels.rs`), loop form
     chooses the container (`src/lower/abi.rs`); neither should test the other.
   - *A textual dump of the middle IR with statistics* (`-lang fir`): a `Display` for the lowered graph and plan
     (see "Candidates for part 2") would give pdlang the same debugging and test hook.
 - **Does not fit:** Faust's semantic phase (lambda-calculus evaluation, symbolic propagation, signal normal forms):
   a Pd patch is already a graph with explicit order, and pdlang's correctness bar is matching hvcc / libpd's order, not
-  normalising it. FIR as a second IR with many language backends: pdlang has one backend (LLVM) by design (G3); its
+  normalising it. FIR as a second IR with many language backends: pdlang has one backend (LLVM) by design; its
   LLVM IR is the FIR's role.
 
 #### 1.3 Cmajor
@@ -197,13 +194,11 @@ fetched); salsa overview ([salsa-rs.github.io/salsa/overview.html](https://salsa
   system), and the whole compile of a patch is not where time goes. Revisit only if pdlang grows an editor / live-reload
   service.
 
-### 2. Rust practice for a compiler of this kind (done, cycle 153)
+### 2. Rust practice for a compiler of this kind (done)
 
 Brief: workspace vs one crate, visibility, typed errors, newtype IDs, mode handling, test layout, clippy and rustfmt;
-each point measured on today's tree. All counts: `python3 35ea9b65:harness/evidence/architecture/measure.py`, output
-`35ea9b65:harness/evidence/architecture/measure_6f845b86.txt` (cycle 153's run; `measure.txt` is cycle 154's re-run on
-e9e1e6d4, same sections), build times:
-`sh 35ea9b65:harness/evidence/architecture/build_times.sh`, output `build_times.txt`. Counts are regexes over the source with
+each point measured on today's tree. All counts come from one measurement script run on 6f845b86 (a re-run on
+e9e1e6d4 has the same sections), the build times from a build-time script. Counts are regexes over the source with
 comments stripped; an estimate is labelled as one.
 
 #### 2.1 One crate or a workspace; where `inkwell` is used
@@ -335,7 +330,7 @@ comments stripped; an estimate is labelled as one.
   "The [lints] section"). rustfmt reads `rustfmt.toml`; `cargo fmt` takes the style edition from `Cargo.toml`, plain
   `rustfmt` defaults to 2015, so the README recommends setting `style_edition` in `rustfmt.toml`
   ([github.com/rust-lang/rustfmt](https://github.com/rust-lang/rustfmt), fetched, "Style Editions").
-- **For pdlang** (lints the brief's goals suggest, none enabled by this task): `rust.unreachable_pub` (2.2, after the
+- **For pdlang** (lints the brief's goals suggest, none enabled by this research): `rust.unreachable_pub` (2.2, after the
   API is chosen); `clippy::too_many_lines` and `clippy::cognitive_complexity` as report-only measurements first
   (section 3 runs them); the 43 `too_many_arguments` allows mark the settings-value candidate (1.3); a `[lints]`
   table in `Cargo.toml` so the set lives in one place; a `rustfmt.toml` with `style_edition` so `cargo fmt` and
@@ -353,7 +348,7 @@ One line each, not ranked; part 2 scores them.
 - Typed diagnostics with IDs and node / edge positions, rendered to today's exact text (1.1 clang diagnostics, 2.3:
   196 `Result<_, String>`, 19 text tests).
 - One build-settings value instead of long argument lists (1.3 `BuildSettings`; 2.7: 43 `too_many_arguments` allows).
-- A per-method "code container" for the ctx ABI's bodies, where the block loop chooses its form (1.2; B111).
+- A per-method "code container" for the ctx ABI's bodies, where the block loop chooses its form (1.2; the block processing work).
 - `ModeRules`: named per-mode questions in one table, in place of 95 `follows_pd()` tests (2.5).
 - Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (1.4 cranelift-entity, 2.4: 145 index-named `usize`).
 - `pub(crate)` for everything outside the chosen library API, then `unreachable_pub` (2.2: 656 `pub`, 8 `pub(crate)`).
@@ -362,11 +357,11 @@ One line each, not ranked; part 2 scores them.
   only after the module boundaries hold (1.4 rust-analyzer invariants, 2.1 measured `inkwell` sites).
 - Test files named by feature, not cycle (2.6: 97 cycle-named files).
 - A `[lints]` table and a `rustfmt.toml` with `style_edition` (2.7).
-- Added in cycle 154, from section 3's tools and judge 153's findings (each checked with grep on e9e1e6d4):
+- Added from section 3's tools and a review of sections 1 and 2 (each checked with grep on e9e1e6d4):
   - Write the front-end rewrite chain once: it is spelled out 3 times, in `src/lower/build.rs` (the lowering entry)
     and in `src/lower/signal.rs` `queue_diag` and `queue_census` (all seven rewrites, `drop_cyclone_bitwise_messages`
-    to `desugar_gui`, at each site; measure.txt section 8). B88's marker node indices ride on the chain's output
-    (PLAN R34), so all three must stay identical; this is the first candidate above made concrete.
+    to `desugar_gui`, at each site; measure.txt section 8). The marker node indices ride on the chain's output,
+    so all three must stay identical; this is the first candidate above made concrete.
   - One "compile this patch with these settings" library function for the driver sequence, which is written twice:
     `src/main.rs` (`pdtree::load_patch_file_mode` at lines 187 and 309, `build_ctx_module_from_graph_opts` /
     `build_module_from_graph_opts` at 330-332, `emit_*_object_opt` at 349-353) and `src/driver/mod.rs` (lines 259,
@@ -378,7 +373,7 @@ One line each, not ranked; part 2 scores them.
     `src/control.rs` 22 and `src/lower.rs` 4 `pub use x::*;`; 3.1): it makes each file's real dependencies visible,
     to readers and to cargo-modules, and is the first step of the `pub(crate)` candidate above.
   - Split the largest functions, in this order of complexity (3.2, 3.3): `build_queue_with`, `emit_block_loop` (with
-    B111), `resolve_edge`, `QSim::send_inner`, `build_graph_module_inner` (2,351 lines), `ControlPlan::build_mode_core`,
+    the block processing work), `resolve_edge`, `QSim::send_inner`, `build_graph_module_inner` (2,351 lines), `ControlPlan::build_mode_core`,
     `DelayPlan::build_in`.
   - Tests before moving the low-coverage files (3.5): `crates/pdlang-front/src/pdlex.rs` 57.8 % of lines, `src/control/t4.rs` 69.3 %,
     `src/lower/signal.rs` 73.9 %, `crates/pdlang-front/src/pdtree.rs` 76.6 %, `src/control/bounds.rs` 80.2 %; and unit tests for
@@ -386,20 +381,20 @@ One line each, not ranked; part 2 scores them.
 - Not candidates: a query system / salsa (1.4), a second IR with several backends (1.2, 1.3), clang-sized library
   splits (1.1).
 
-### 3. Tools to evaluate and improve the structure (done, cycle 154)
+### 3. Tools to evaluate and improve the structure (done)
 
 Brief: try each structure tool on pdlang in the build image (cargo-modules, rust-code-analysis-cli, clippy's
 `cognitive_complexity` / `too_many_lines`, tokei; cargo-llvm-cov, cargo-mutants, cargo-machete / cargo-udeps), describe
 pdlang's own irdiff as the behaviour check, take the refactor-relevant LLVM tools from `docs/RESEARCH-llvm-tools.md`,
 local tools only (no Spec Studio, operator 2026-11-12), and record what each reports and whether to keep it. New
-image tools go in pinned with B8's image change (with `linux-perf`, then a D105 verify run).
+image tools go in pinned with the next image change (with `linux-perf`, then a reference-store verify run).
 
 All runs are on project master e9e1e6d4's tree (`src/` tree 274db598; each output's first line names it). None of
-the tools is in `pdlang-ci:c31` (`command -v`, cycle 154; the image has rustc / cargo 1.99.1, clippy, rustfmt, no
+the tools is in `pdlang-ci:c31` (`command -v`; the image has rustc / cargo 1.99.1, clippy, rustfmt, no
 rustup, and LLVM 23.1.4's `llvm-cov` / `llvm-profdata` / `llvm-diff`). Each was installed pinned into
-`$KIROCREW_SCRATCH/tools` inside the image, which has network (`35ea9b65:harness/evidence/architecture/s3_install.sh`; the
-versions are the latest on crates.io on 2026-11-12). Each run is a script under `35ea9b65:harness/evidence/architecture/` (named `s3_` and the tool, e.g. `s3_rca.sh`)
-with its output beside it (`s3_rca.txt`); `README.md` there lists them. Re-running a script on the same tree gives the same output (checked with `diff`: identical for tokei,
+a scratch `tools` dir inside the image, which has network (the
+versions are the latest on crates.io on 2026-11-12). Each run is a script (named `s3_` and the tool, e.g. `s3_rca.sh`)
+with its output beside it (`s3_rca.txt`). Re-running a script on the same tree gives the same output (checked with `diff`: identical for tokei,
 rust-code-analysis, cargo-modules, clippy and the unused-dependency check; cargo-llvm-cov
 the same numbers, only the timing lines differ; cargo-mutants the same counts and missed list).
 
@@ -531,7 +526,7 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
   differing row, a tag saying whether the row's own file or an abstraction holds a selected object. Part 3's rule
   ("release irdiff identical on every default row in all three modes") is this script run three times; with release
   builds a default run takes ~12 min per mode (`AGENTS.md` section 5).
-- **llvm-diff** (`docs/RESEARCH-llvm-tools.md` 3, cycle 153: adopt for triage): when irdiff reports a DIFF, llvm-diff
+- **llvm-diff** (`docs/RESEARCH-llvm-tools.md` 3: adopt for triage): when irdiff reports a DIFF, llvm-diff
   says whether it is only value renaming and where the first structural change is. irdiff's byte compare stays the
   gate, because C3 asks for unchanged output.
 - **FileCheck / lit** (same file: no): not in the image, and pdlang's Rust unit tests already check IR text. For part
@@ -550,12 +545,12 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 | cargo-mutants | 27.1.0 | `src/control/range.rs`: 47 caught, 42 missed, 5 unviable (53 % of viable; 91 % line coverage) | one-off, small files only |
 | cargo-machete / cargo-udeps | 0.9.2 / 0.1.61 | no unused dependency (1 dependency) | no |
 | irdiff_mode.sh | (pdlang) | the behaviour check (described) | keep: the gate of every step |
-| llvm-diff | LLVM 23.1.4 (image) | cycle 153 | keep: DIFF triage |
+| llvm-diff | LLVM 23.1.4 (image) | `docs/RESEARCH-llvm-tools.md` 3 | keep: DIFF triage |
 | FileCheck / lit | - | not in the image | no |
 
 ## Part 2: what `docs/ARCHITECTURE.md` must hold
 
-Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`35ea9b65:harness/evidence/architecture/part2/`).
+Done in `docs/ARCHITECTURE.md`, re-measured on 044c6bf6.
 
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;
@@ -570,9 +565,9 @@ Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`35ea9b65:h
   - `harness/` and `ci/` are evaluated after `src/`.
 - **The target architecture.**
 - **A ranked list of opportunities.** Score each by:
-  - value: maintainability, and whether it unblocks B111 / B112 / D5;
+  - value: maintainability, and whether it unblocks planned work (the block processing work among it);
   - risk: behaviour change, conflicts with parallel work;
-  - cost, in cycles.
+  - cost.
 
   Give each its check and a verdict: do, later or no.
 
@@ -587,6 +582,6 @@ Done in `docs/ARCHITECTURE.md` (cycle 155), re-measured on 044c6bf6 (`35ea9b65:h
   - CLI and ABI unchanged (`docs/CLI.md`, `docs/STATE-ABI.md`).
 - **Git history:** moves keep it (`git mv`, a move and an edit in separate commits).
 - **Ownership:** one step per worker, disjoint files. No other worker gets the files a step moves in that cycle.
-  Steps on the block-loop code (`src/lower/abi.rs` `emit_block_loop`, `queue_init.rs`) go with B111's remaining steps,
+  Steps on the block-loop code (`src/lower/abi.rs` `emit_block_loop`, `queue_init.rs`) go with the remaining steps of the block processing work,
   never on the same files in parallel.
 - **Docs:** `AGENTS.md` and `docs/ARCHITECTURE.md` keep describing the code as it is.
