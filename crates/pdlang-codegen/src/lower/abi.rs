@@ -164,15 +164,15 @@ pub(super) enum SigCtl {
 /// Which block loop `emit_block_loop` builds, by the patch's mode ([`CtlRt::mode`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum BlkKind {
-    /// Step 1: every delivery at a tick start; the header delivers only there.
+    /// libpd mode: every delivery at a tick start; the header delivers only there.
     Libpd,
-    /// Step 2: patch messages at a tick start, a host message at its own sample; the header delivers
+    /// pdlang mode: patch messages at a tick start, a host message at its own sample; the header delivers
     /// at every run start and a run also ends at the sample where the queue's waiting host message is due.
     Pdlang,
 }
 
 /// The block loop for this control plan, or `None` for the per-sample loop. Gated on the mode
-/// passed in ([`CtlRt::mode`]), no longer on libpd mode read off the plan's shape; the shape still decides which plans
+/// passed in ([`CtlRt::mode`]); the plan's shape decides which plans
 /// of a mode can take it.
 /// - hvcc mode: never.
 /// - libpd mode: a pd queue (`q.pd`) and / or a static dispatch with its tick table (`cl.pd`),
