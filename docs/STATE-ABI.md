@@ -1417,7 +1417,7 @@ and `ctx` tells coexisting objects apart. docs/DESIGN-soundfiler.md sections 2-4
   set and before the load cascade runs: the cascade then sends each soundfiler's info list and frames from the result
   (Pd's `soundfiler_read` `done:`), whatever the return value. A read after load is refused at compile time.
 - **Arguments.** `dir` is the soundfiler's canvas folder relative to the root patch's (`""` at the root; a
-  soundfiler inside an abstraction is refused for now), `name` the file name after the fold of the load cascade
+  soundfiler inside an abstraction is refused), `name` the file name after the fold of the load cascade
   (`[read -resize $1 $2(` with its symbols), `skip` is `-skip` (0 if absent), `max_frames` `-maxsize` (`UINT32_MAX`
   if absent). `tables[i]` is the `i`-th table the message names.
 - **Tables.** A read without `-resize` passes each table's own block (`data`, `capacity` = its points): the host
@@ -1884,9 +1884,9 @@ with `-fcompat=libpd` (`QueuePlan::pd`) changes; hvcc mode keeps the 4r layout a
   63)) * us`; a `print` / host output reports `(cur + (us >> 7)) / us` (an i64 division); `timer` reads `(float)(cur -
   start) / (float)(14112 << 16)`. Range: 2^63 units = 115 days; a delay of 2^32 ms or more saturates.
 
-## libpd / pdlang mode: raw filter scalars and queue-driven `biquad~` coefficients (cycle 134)
+## libpd / pdlang mode: raw filter scalars and queue-driven `biquad~` coefficients
 
-Evidence: `35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. hvcc mode is unchanged (no new cell, IR identical).
+hvcc mode has none of this (no cell).
 
 - **Raw filter scalars: no new cell kind.** A control edge into an inlet of `rpole~` `rzero~` `rzero_rev~` `cpole~`
   `czero~` `czero_rev~` that has no signal connection is lowered through an inserted message-driven `sig~` (init: Pd's
@@ -1897,14 +1897,14 @@ Evidence: `35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. hvcc mode 
   all five 0). A list into the left inlet writes all five (Pd's stability test at dispatch time); a float there is the
   input scalar, unused while a signal is connected, and writes nothing. Each sample, after its due messages, the five
   words are loaded as the sig~ words are and the filter (`sigbiquad_perform`) reads them. A queue plan with no such
-  biquad~ has an empty list: its layout is unchanged.
-- **The filter state is unchanged:** a pd-mode biquad~ keeps the four f32 slots of cell group 2 (`biquadI_xm1` = Pd's
+  biquad~ has an empty list and no such word.
+- **The filter state is cell group 2's:** a pd-mode biquad~ keeps the four f32 slots of cell group 2 (`biquadI_xm1` = Pd's
   `x_last`, `_xm2` = `x_prev`; `_ym1` / `_ym2` are unused), so `pdlang_ctx_size` changes only by the queue words above.
 
-## Control `line` in libpd / pdlang mode (cycle 137, w1-pdline, D2)
+## Control `line` in libpd / pdlang mode
 
-Evidence: `35ea9b65:harness/evidence/pdline-cycle137/RESULTS.md`; design `docs/DESIGN-pd-ticks.md` "Control `line` as built".
-hvcc mode is unchanged (hvcc's line.pd, its cells and IR; `irdiff_mode.sh hvcc --sel line` identical). In a pd-mode
+Design: `docs/DESIGN-pd-ticks.md` "Control `line` as built".
+hvcc mode keeps hvcc's line.pd and its cells. In a pd-mode
 queue plan a control `line` is one `__pd_line` primitive plus a `__delay` (one delay word and its slots, as any
 `__delay`) instead of line.pd's objects, and holds Pd's `t_line` in 11 consecutive 4r cells from its first cell
 (`control::PL_TARGET` ..):
@@ -1921,22 +1921,21 @@ queue plan a control `line` is one `__pd_line` primitive plus a `__delay` (one d
 | 10 | f32 | `x_gotinlet` (0.0 / 1.0) |
 
 Only queue statements write them (`PdLineRamp`, `PdLineInv`, `PdLineStop` and `Store`s); the analyses treat all 11
-as written by a non-`Store`. The ctx size of a pd-mode patch with a control `line` changes with this (line.pd's
-cells and delays are gone); the `examples/host-c` patches have none (`docs/USER-GUIDE.md` sizes unchanged). The
+as written by a non-`Store`. A pd-mode patch with a control `line` has none of line.pd's
+cells and delays; the `examples/host-c` patches have no control `line`. The
 value and time arithmetic is f64 in both pd modes (thumbv7em: soft-double calls per `line` message and tick).
 
-## `fexpr~` in libpd / pdlang mode: the history rings (cycle 142, w1-pdfexpr, D4 step 5)
+## `fexpr~` in libpd / pdlang mode: the history rings
 
-Evidence: `35ea9b65:harness/evidence/pdfexpr-cycle142/RESULTS.md`; design `docs/DESIGN-parser.md` §3.9. hvcc mode is unchanged
-(it refuses `fexpr~`). Each pd-mode `fexpr~` box is one filter slot (`FilterKind::PdFexpr`, cell group 2, in slot
-order with the other filters; `pdfexprI_st`) of `1 + depth * (X + Y)` words (one more since cycle 144, below), all zeroed by `pdlang_init` (Pd's
+Design: `docs/DESIGN-parser.md` §3.9. hvcc mode refuses `fexpr~`. Each pd-mode `fexpr~` box is one filter slot (`FilterKind::PdFexpr`, cell group 2, in slot
+order with the other filters; `pdfexprI_st`) of `1 + depth * (X + Y)` words (one more in a case below), all zeroed by `pdlang_init` (Pd's
 `expr_dsp` callocs its previous-block buffers):
 
 | word | type | content |
 |---|---|---|
 | 0 | i32 | the ring position, 0 .. depth-1: where this sample's values go |
 | 1 + r * depth + j | f32 | ring r's word j: the `$x` inlets read with an index below 0 first (inlet order), then the expressions read as `$y` (box order) |
-| 1 + depth * (X + Y) | i32 | only when inlet 1 ends typed by a bare `$y` (Pd's ET_YO) and the box reads `$x1` back, or when the box has a history index computed at every sample: the sample's position in Pd's 64-sample block, 0 .. 63; with ET_YO a `$x1[-m]` read at a position below m is 0 (Pd never saves inlet 1's block then; `35ea9b65:harness/evidence/fexprhist-cycle144/RESULTS.md`); a run-time index reads it for Pd's out-of-bound rule (docs/DESIGN-parser.md §3.9) |
+| 1 + depth * (X + Y) | i32 | only when inlet 1 ends typed by a bare `$y` (Pd's ET_YO) and the box reads `$x1` back, or when the box has a history index computed at every sample: the sample's position in Pd's 64-sample block, 0 .. 63; with ET_YO a `$x1[-m]` read at a position below m is 0 (Pd never saves inlet 1's block then); a run-time index reads it for Pd's out-of-bound rule (docs/DESIGN-parser.md §3.9) |
 
 `depth` is the largest number of samples the box reads back (1 .. 64; a constant fractional index reads one sample
 further than its integer part; a box that reads only `$xN` itself has depth 0 and one word). A box with a history
@@ -1952,29 +1951,28 @@ counts are carrier `sig~` cells of their own; while the flag is set the box's wo
 count applies its method to the rings at that sample (a tick's first): `clear` zeroes a ring, `set`'s value i goes
 to the ring word `(position - 1 - i) mod depth`.
 
-## Tables written at run time in libpd / pdlang mode (cycle 158, w1-mtab, D5 / B88)
+## Tables written at run time in libpd / pdlang mode
 
-Evidence: `35ea9b65:harness/evidence/mtab-cycle158/RESULTS.md`; design `docs/DESIGN-control-runtime.md` section 50. hvcc mode is
-unchanged (its static `__tabwrite`, no new cell). In a pd-mode queue plan each table that a control `tabwrite NAME` or
+Design: `docs/DESIGN-control-runtime.md` section 50. hvcc mode keeps
+its static `__tabwrite` (no cell). In a pd-mode queue plan each table that a control `tabwrite NAME` or
 `array set NAME` writes is a run of `len` consecutive 4r cells (f32, one per point, `QueuePlan::mtabs` = (name, first
 cell, len)), initialised by `pdlang_init` with Pd's load-time contents (an `#X array`'s `#A` values, the rest 0;
 `table` / `array define` zeros; `len` = Pd's size, 100 when absent or below 1; at most 65536). Each `tabwrite` box adds
 one cell after it (its `x_ft1`, the index inlet, init 0) and each `array set` box with a connected onset inlet adds two
 (`x_onset` = the creation onset, a scratch word 0). The cells are allocated where the queue simulation first reaches
 the table or box, among the other 4r state cells, so the ctx of such a patch grows by these words and the following
-cells move; a patch with no such table has no such cell: its layout and IR are unchanged. Only `StoreAt` (a write at
-an index clamped to `0 .. len - 1`) and `Store` write them; `CellAt` reads them. Cycle 160 (w1-mtabsig): a pd-mode
+cells move; a patch with no such table has no such cell. Only `StoreAt` (a write at
+an index clamped to `0 .. len - 1`) and `Store` write them; `CellAt` reads them. A pd-mode
 `tabread~` / `tabread4~` over such a table reads the same cells in the sample loop (`QueueRt::mtab_words`); it adds no
-cell, so the layout is unchanged. Cycle 161 (w1-mtabosc): a pd-mode `tabosc4~` / `tabplay~` over such a table reads
-the same cells too; no cell is added and the layout is unchanged.
+cell. A pd-mode `tabosc4~` / `tabplay~` over such a table reads
+the same cells too, and adds no cell.
 
-## libpd mode (`-fcompat=libpd`): `line~`'s block ramp (cycle 107, B105 step 3 part 3)
+## libpd mode (`-fcompat=libpd`): `line~`'s block ramp
 
 Design: `docs/DESIGN-pd-ticks.md` rule L and "Step 3 as built"; Pd 0.56-5 `d_ctl.c:92-124, 164-193`. A `line~` on the
-static schedule of a libpd-mode plan with no timed part (`ControlPlan::pd_ticks` is `Some`; since cycle 107 also with no
+static schedule of a libpd-mode plan with no timed part (`ControlPlan::pd_ticks` is `Some`, also with no
 `del` dispatch) or on a libpd-mode queue (`QueuePlan::pd`) has seven cells instead of hvcc's four. hvcc mode, and a
-libpd-mode plan with a timed part, keep the four cells and hvcc's kernel byte for byte
-(`35ea9b65:harness/evidence/pdline-cycle107/irdiff.txt`).
+libpd-mode plan with a timed part, keep the four cells and hvcc's kernel.
 
 | cell | type | content (`crate::control::PdLine`) |
 |---|---|---|
