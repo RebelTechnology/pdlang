@@ -21,6 +21,8 @@ mod header;
 mod help;
 #[cfg(test)]
 mod help_tests;
+#[cfg(test)]
+mod msgdepth_tests;
 pub(crate) mod opts;
 pub(crate) mod soundfile;
 #[cfg(test)]
@@ -325,7 +327,12 @@ fn attempt<'ctx>(
                     // The host ABI's sizes (`--max-host-pending`, ...) are the build's thread setting, as `--host-atoms`
                     // is.
                     pdlang_control::control::with_host_opts(o.host_opts.clone(), || {
-                        compile::build_warned(ctx, req, check)
+                        // So is the pd modes' limit on nested outlet calls (`--max-message-depth`, its default
+                        // by the target).
+                        pdlang_control::control::with_max_message_depth(
+                            o.max_message_depth(),
+                            || compile::build_warned(ctx, req, check),
+                        )
                     })
                 })
             })

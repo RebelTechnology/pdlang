@@ -533,7 +533,7 @@ pub(super) struct ActiveKey {
     nests: bool,
     /// The local that holds, in the header's body, how many outlet calls the nested runs and iterations around it
     /// add to [`StkState::calls`] (0 on its first run): one more parameter of the procedure, carried by its loop.
-    /// Each outlet call generated inside tests it against [`PD_STACKITER`].
+    /// Each outlet call generated inside tests it against the build's limit ([`pd_stackiter`]).
     sd: Option<u32>,
     /// The box whose send re-entered this header last (the send path's innermost entry then), which a loop
     /// refusal names as the box that sends the message back ([`QSim::loop_refusal`]).
@@ -571,8 +571,38 @@ pub(super) const REENTRY_GID: u32 = 1 << 31;
 
 /// Pd's limit on nested outlet calls (`STACKITER`, src/m_obj.c :357-387): the outlet call that would be the 1000th
 /// nested one of an event sets `overflow`, and while it is set every outlet call posts `error: stack overflow` and
-/// delivers nothing, until the event's outermost outlet call returns.
-pub(super) const PD_STACKITER: u32 = 1000;
+/// delivers nothing, until the event's outermost outlet call returns. The pd modes' default limit
+/// (`--max-message-depth`), also the largest the driver accepts.
+pub const PD_STACKITER: u32 = 1000;
+
+/// The default `--max-message-depth` for the thumbv7em target: each nested outlet call of a loop is a native call on
+/// the device (docs/DESIGN-control-runtime.md 100.3 "Native stack"), and Pd's 1000 would take more stack than an OWL
+/// patch has.
+pub const PD_STACKITER_ARM: u32 = 128;
+
+thread_local! {
+    /// The limit of the build running on this thread ([`with_max_message_depth`]).
+    static STACKITER: std::cell::Cell<u32> = const { std::cell::Cell::new(PD_STACKITER) };
+}
+
+/// The pd modes' limit on an event's nested outlet calls in the build running on this thread: what
+/// `--max-message-depth` set through [`with_max_message_depth`], [`PD_STACKITER`] outside one. The outlet call that
+/// would be the limit's nested one fails as Pd's 1000th does.
+pub(super) fn pd_stackiter() -> u32 {
+    STACKITER.with(|c| c.get())
+}
+
+/// Run `f` with [`pd_stackiter`] = `n`, then restore the previous value (on a panic too).
+pub fn with_max_message_depth<R>(n: u32, f: impl FnOnce() -> R) -> R {
+    struct Restore(u32);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            STACKITER.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(STACKITER.with(|c| c.replace(n)));
+    f()
+}
 
 /// The [`QSim::cell_of`] key of the pd modes' `overflow` cell (no node has it): 1.0 while Pd's flag is set.
 const STK_OVF_NODE: usize = usize::MAX;
@@ -1485,7 +1515,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The message `msg` out of `src`'s outlet `outlet`, to each of its connections in turn. In the pd modes an emit
-    /// from one user box into another is one of Pd's outlet calls, counted towards Pd's limit ([`PD_STACKITER`]): an
+    /// from one user box into another is one of Pd's outlet calls, counted towards Pd's limit ([`pd_stackiter`]): an
     /// event starts at its first emit (depth 0), and where Pd's `overflow` may be set by then ([`StkState::live`])
     /// that emit ends by clearing it, as Pd's count returning to 0 does.
     pub(super) fn emit(
@@ -1545,11 +1575,12 @@ impl<'a> QSim<'a> {
 
     /// One of Pd's outlet calls, `deliver` its deliveries: counted as the next nested one of the event on the
     /// generation's path ([`StkState::calls`]). Inside a loop or procedure that nests outlet calls (the innermost
-    /// [`ActiveKey::sd`]) the call fails when `sd + calls` reaches [`PD_STACKITER`] or Pd's `overflow` is set, and
+    /// [`ActiveKey::sd`]) the call fails when `sd + calls` reaches the limit ([`pd_stackiter`]) or Pd's `overflow` is set, and
     /// sets it; after such a loop in the event ([`StkState::live`]) it fails while `overflow` is set. A failed call
     /// posts Pd's `stack overflow` and delivers nothing (`outlet_bang` ... `outlet_anything`, src/m_obj.c
-    /// :572-583). Anywhere else Pd's count is the static `calls`, below the limit (the generation stops at
-    /// [`MAX_DEPTH`] boxes), so the call is made as before.
+    /// :572-583). Anywhere else Pd's count is the static `calls`, below Pd's 1000 (the generation stops at
+    /// [`MAX_DEPTH`] boxes), so the call is made as before; under a lower `--max-message-depth` such a loop-free chain
+    /// is not cut either (it recurses no deeper than its boxes, so it holds no stack risk).
     fn outlet_call(
         &mut self,
         out: &mut Vec<QStmt>,
@@ -1581,7 +1612,7 @@ impl<'a> QSim<'a> {
         let cond = match sd {
             Some(sd) => {
                 let n = self.let_(out, QE::Bin(BinOp::Add, QV::L(sd), QV::K(calls as f32)))?;
-                let lim = QV::K(PD_STACKITER as f32);
+                let lim = QV::K(pd_stackiter() as f32);
                 let over = self.let_(out, QE::Bin(BinOp::Gte, n, lim))?;
                 self.push(&mut fail, QStmt::Store(ovf, QV::K(1.0)))?;
                 self.let_(out, QE::Bin(BinOp::Add, over, o))?

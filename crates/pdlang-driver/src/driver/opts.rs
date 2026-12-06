@@ -59,6 +59,9 @@ pub(crate) struct Options {
     pub(crate) text_line_cap: usize,
     /// `--max-pending-messages`: the largest pool of a run-time queue delay (libpd / pdlang mode).
     pub(crate) max_pending_messages: u32,
+    /// `--max-message-depth`: the most nested outlet calls of one event in a message loop (libpd / pdlang mode);
+    /// `None` = the target's default ([`Options::max_message_depth`]).
+    pub(crate) max_message_depth_flag: Option<u32>,
     /// `--host-atoms=float|all`: the host messages a pd-mode host receiver takes (default `all`).
     pub(crate) host_atoms: pdlang_control::control::HostAtoms,
     /// The host ABI's settings: `--max-host-pending=K`, `--max-host-atoms=N`, the `--host-send` names.
@@ -220,6 +223,15 @@ impl Options {
     /// later `-fno-fast-math` / `-fno-finite-math-only` turned it off.
     pub(crate) fn finite_math_only(&self) -> bool {
         self.finite_math.is_some()
+    }
+
+    /// The pd modes' limit on an event's nested outlet calls in a message loop: the last `--max-message-depth=`, else
+    /// 128 for the thumbv7em target (an OWL patch's stack holds no 1000 nested calls) and Pd's 1000 for the others.
+    pub(crate) fn max_message_depth(&self) -> u32 {
+        self.max_message_depth_flag.unwrap_or(match self.target {
+            Target::Arm => pdlang_control::control::PD_STACKITER_ARM,
+            _ => pdlang_control::control::PD_STACKITER,
+        })
     }
 
     /// The mid-end level of the compile: the last `-O<x>`, else
@@ -419,6 +431,12 @@ OPTIONS:
                           default 256. A message past it is dropped and posts once (warning
                           delay-pool-cap). The pool's state grows by about one word per slot.
                           No effect in hvcc mode, which keeps hvcc's 8 slots.
+  --max-message-depth=<n> The most nested outlet calls one event makes in a message loop (libpd
+                          and pdlang mode), 1..1000; default Pd's 1000, 128 for
+                          thumbv7em-none-eabihf (each nested call is a native call on the
+                          device). The call past it posts 'error: stack overflow' and, as in
+                          Pd, nothing more is delivered until the event returns. No effect in
+                          hvcc mode.
   --host-atoms=<kinds>    The host messages a host receiver takes: all (the default) in libpd
                           and pdlang mode a bang, 1-4 floats, 'symbol S' of a symbol the
                           patch knows, a symbol after the first atom and the selectors its
@@ -520,6 +538,7 @@ const KNOWN: &[&str] = &[
     "--symbol-prefix=",
     "--text-line-cap=",
     "--max-pending-messages=",
+    "--max-message-depth=",
     "--host-atoms=",
     "--max-host-pending=",
     "--max-host-atoms=",
@@ -937,6 +956,21 @@ fn parse_max_pending_messages(value: &str) -> Result<u32, UsageError> {
     })
 }
 
+/// The value of `--max-message-depth=<n>`: an integer in 1..=1000 (Pd's own limit is the largest: a deeper one is not
+/// Pd's behaviour).
+fn parse_max_message_depth(value: &str) -> Result<u32, UsageError> {
+    let max = pdlang_control::control::PD_STACKITER;
+    let why = match value.trim().parse::<u32>() {
+        Ok(n) if (1..=max).contains(&n) => return Ok(n),
+        Ok(_) => format!("must be 1..{}", max),
+        Err(e) => format!("{}", e),
+    };
+    Err(err(format!(
+        "invalid value '{}' in '--max-message-depth': {}",
+        value, why
+    )))
+}
+
 /// The value of `--host-atoms=<kinds>`: `float` or `all`. The error is the whole usage message (shared with the
 /// render commands' own parser), in `--max-pending-messages`'s style.
 pub(crate) fn host_atoms_value(value: &str) -> Result<pdlang_control::control::HostAtoms, String> {
@@ -1048,6 +1082,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         max_sample_rate: None,
         text_line_cap: pdlang_control::control::TEXT_LINE_CAP,
         max_pending_messages: pdlang_control::control::PD_DELAY_SLOTS_MAX,
+        max_message_depth_flag: None,
         host_atoms: pdlang_control::control::HostAtoms::All,
         host_opts: Default::default(),
         host_receives: Vec::new(),
@@ -1180,6 +1215,10 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("--max-pending-messages=") => {
                 o.max_pending_messages =
                     parse_max_pending_messages(&a["--max-pending-messages=".len()..])?
+            }
+            _ if a.starts_with("--max-message-depth=") => {
+                o.max_message_depth_flag =
+                    Some(parse_max_message_depth(&a["--max-message-depth=".len()..])?)
             }
             _ if a.starts_with("--host-atoms=") => {
                 o.host_atoms = host_atoms_value(&a["--host-atoms=".len()..]).map_err(err)?
@@ -1948,6 +1987,42 @@ mod tests {
             );
         }
         assert!(msg(&[&format!("{}=0", f), "x.pd"]).contains("must be 1..4096"));
+    }
+
+    /// `--max-message-depth=<n>`: Pd's 1000 by default, 128 with `--target=thumbv7em-none-eabihf` (wherever the
+    /// target is given), an integer in 1..=1000, the last one wins over either default; anything else is a usage
+    /// error naming the value, in `--max-pending-messages`'s style.
+    #[test]
+    fn max_message_depth_is_parsed() {
+        let f = "--max-message-depth";
+        let arm = "--target=thumbv7em-none-eabihf";
+        assert_eq!(opts(&["x.pd"]).max_message_depth(), 1000);
+        assert_eq!(opts(&[arm, "x.pd"]).max_message_depth(), 128);
+        assert_eq!(opts(&["x.pd", arm]).max_message_depth(), 128);
+        assert_eq!(opts(&["--target=wasm32", "x.pd"]).max_message_depth(), 1000);
+        for n in [1u32, 64, 128, 999, 1000] {
+            let a = format!("{}={}", f, n);
+            assert_eq!(opts(&[&a, "x.pd"]).max_message_depth(), n);
+            assert_eq!(opts(&[arm, &a, "x.pd"]).max_message_depth(), n);
+            assert_eq!(opts(&[&a, arm, "x.pd"]).max_message_depth(), n);
+        }
+        let (a, b) = (format!("{}=8", f), format!("{}=300", f));
+        assert_eq!(opts(&[&a, &b, "x.pd"]).max_message_depth(), 300);
+        assert_eq!(opts(&[&b, &a, arm, "x.pd"]).max_message_depth(), 8);
+        for bad in ["0", "1001", "4096", "-3", "abc", "", "6.5"] {
+            let m = msg(&[&format!("{}={}", f, bad), "x.pd"]);
+            assert!(
+                m.contains(&format!("invalid value '{}' in '{}'", bad, f)),
+                "{}",
+                m
+            );
+        }
+        let m = msg(&[&format!("{}=1001", f), "x.pd"]);
+        assert!(
+            m.contains("invalid value '1001' in '--max-message-depth': must be 1..1000"),
+            "{}",
+            m
+        );
     }
 
     /// `--host-atoms=float|all`: `all` by default, the last one wins; any other value (an empty one too) is a usage

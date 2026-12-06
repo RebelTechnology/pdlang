@@ -266,6 +266,7 @@ mod queue_libs;
 use queue_libs::*;
 mod qsim;
 pub(in crate::control) use qsim::{pend_walk_cap, QMemo, QSim};
+pub use qsim::{with_max_message_depth, PD_STACKITER, PD_STACKITER_ARM};
 /// Run-time symbol values on the pd-mode queue (docs/DESIGN-symbols.md step S1).
 mod symvals;
 pub(crate) use qsim::{PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL, QUEUE_TABSET_REFUSAL};

@@ -107,6 +107,8 @@ impl ControlPlan {
         // (`--host-atoms`), and the host ABI's sizes (`--max-host-pending`, ...).
         let cap = text_line_cap();
         let pool_cap = super::pd_delay_slots_max();
+        // The pd modes' limit on nested outlet calls (`--max-message-depth`) follows the build the same way.
+        let depth = super::qsim::pd_stackiter();
         let exposed = super::host_receives();
         let atoms = super::host_atoms();
         let host_opts = super::host_opts();
@@ -122,9 +124,11 @@ impl ControlPlan {
                     super::with_host_receives(exposed, || {
                         super::with_host_atoms(atoms, || {
                             super::with_host_opts(host_opts, || {
-                                Self::build_on_stack(patch)
-                                    .map_err(|e| Self::pd_garray_method_err(patch, e))
-                                    .and_then(|p| Self::check_pd_table_lists(patch, p))
+                                super::with_max_message_depth(depth, || {
+                                    Self::build_on_stack(patch)
+                                        .map_err(|e| Self::pd_garray_method_err(patch, e))
+                                        .and_then(|p| Self::check_pd_table_lists(patch, p))
+                                })
                             })
                         })
                     })
