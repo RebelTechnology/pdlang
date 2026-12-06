@@ -811,14 +811,17 @@ fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
 
 /// Phase 1: the non-finite argument refusal, then the dac~. A dac~-less patch lowers as Pd runs it: its signal
 /// objects reach no output, so both channels render silence, and its control part (prints, host sends, MIDI) runs as
-/// usual; whatever refuses it (the control plan, the signal lowering) reports its own located text later.
+/// usual; whatever refuses it (the control plan, the signal lowering) reports its own located text later, except an
+/// hvcc-mode dac~-less `bang~` patch the class check refuses, which reports the run-time queue's refusal here.
 fn bgm_dac(patch: &Patch) -> Result<Option<&pdparse::Node>, String> {
     // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
     pdlang_front::pdparse::check_nonfinite_args(patch)?;
     let dac = patch.nodes.iter().find(|n| n.name == "dac~");
-    // hvcc mode: only the run-time queue builds `bang~` (control/plan.rs `hv_bang_entry`); when the queue refuses
-    // the patch, the static schedule's plan holds no `bang~` at all, so a dac~-less patch whose only event source is
-    // a `bang~` would compile to a module that never fires it. Such a patch reports the queue's refusal instead.
+    // hvcc mode: only the run-time queue builds `bang~`. A patch whose every class is lowered on the ctx ABI gets
+    // the queue's plan or its refusal from `ControlPlan::build` (control/plan.rs `hv_bang_entry`), so this is reached
+    // with a static plan only when the class check refuses a box. A dac~-less such patch reports the queue's refusal
+    // when the queue refuses it (`outlet` / `v`: "is not lowered by the run-time control queue", code `queue-class`),
+    // ahead of the class check's own text for that box, which the lowering would print otherwise.
     if dac.is_none()
         && !patch.compat.follows_pd()
         && patch
