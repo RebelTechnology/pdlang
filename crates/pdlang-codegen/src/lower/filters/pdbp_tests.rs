@@ -131,7 +131,7 @@ fn pd_bp_literals_are_the_sources() {
     );
 }
 
-/// A constant bp~: Planner 298's sweep points, no arguments (fc 0 -> 10 Hz, q 0), q 0, q < 0, an fc below 0.001, and
+/// A constant bp~: sweep points, no arguments (fc 0 -> 10 Hz, q 0), q 0, q < 0, an fc below 0.001, and
 /// an fc above sr / 4 (qcos 0).
 #[test]
 fn pd_bp_constant_matches_reference() {
@@ -239,7 +239,7 @@ fn pd_bp_flushes_state_once_per_block() {
     }
 }
 
-/// hvcc mode keeps hvcc's bp~.pd chain (C3): its IR has no Pd bp~ kernel; the pd modes' has.
+/// hvcc mode keeps hvcc's bp~.pd chain: its IR has no Pd bp~ kernel; the pd modes' has.
 #[test]
 #[allow(clippy::let_and_return)]
 fn pd_bp_only_in_pd_modes() {

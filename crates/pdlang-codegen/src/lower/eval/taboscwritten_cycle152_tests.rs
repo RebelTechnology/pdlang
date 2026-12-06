@@ -1,8 +1,8 @@
 //! A pd-mode `tabosc4~` whose frequency inlet takes only messages, over a
 //! table a message-driven `tabwrite~` writes, in Pd's readers-first DSP order: it lowers in both pd modes and reads
 //! the writer's run-time table (the JIT against the scalar models `tabosc_ref_tick` / `tabw_ref_tick`); Pd's DSP
-//! order places it as a source at its own place (the inserted `sig~ 0` is no Pd object); writer first stays refused
-//! (backlog B112 (a)); hvcc mode keeps its refusal.
+//! order places it as a source at its own place (the inserted `sig~ 0` is no Pd object); writer first stays refused;
+//! hvcc mode keeps its refusal.
 use super::tabsig::*;
 use crate::lower::*;
 
@@ -63,7 +63,7 @@ const READERS_FIRST: &str = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj
      #X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 1 0 5 1;\n#X connect 0 0 6 0;\n#X connect 6 0 4 0;\n\
      #X connect 4 0 5 0;\n";
 
-/// Writer first (cycle 148's refused case, as probe r148d_float_written): the `tabosc4~` (node 2) is created before
+/// Writer first (as probe r148d_float_written): the `tabosc4~` (node 2) is created before
 /// the writer's source `phasor~ 5` (node 5), so Pd's sort runs the writer's chain first.
 const WRITER_FIRST: &str = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 300;\n\
      #X obj 0 0 tabosc4~ t;\n#X obj 0 0 dac~;\n#X obj 0 0 metro 10;\n#X obj 0 0 phasor~ 5;\n#X obj 0 0 tabwrite~ t;\n\

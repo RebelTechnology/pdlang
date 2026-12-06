@@ -1,5 +1,5 @@
 //! The pd-mode `tabread~` / `tabread4~` against the scalar model `tabsig_ref`
-//! (d_array.c as libpd.a computes it: 844c83ab:harness/testdata/tabsig-cycle146/perform.dis), bit for bit through the JIT of the
+//! (d_array.c as libpd.a computes it), bit for bit through the JIT of the
 //! ctx module in both pd modes; hand-computed values; wrong variants that must differ; Pd's table sizing; the
 //! read-only refusals; hvcc mode unchanged.
 use super::tabsig::*;
@@ -347,7 +347,7 @@ fn writable_or_unsized_tables_are_refused() {
     assert_eq!(reader_table(&ctl_same).unwrap(), TAB.to_vec());
 }
 
-/// hvcc mode now lowers this patch with hvcc's readers (hvtabread_cycle164_tests.rs), not
+/// hvcc mode lowers this patch with hvcc's readers (hvtabread_cycle164_tests.rs), not
 /// with Pd's: at index 1.5 hvcc's linear tabread4~ and Pd's 4-point one differ.
 #[test]
 fn hvcc_mode_lowers_hvccs_readers() {

@@ -1,6 +1,5 @@
-//! Cycle 105 (w3-delread, B105 step 4, docs/DESIGN-delay.md "pd mode"): `delread~` under `-fcompat=libpd` follows
-//! Pd 0.56-5's delay rule (d_delay.c:41-44, 243-247, 284-285). Measured lags vs libpd:
-//! `844c83ab:harness/testdata/pdkernels-cycle103/models.txt` and `35ea9b65:harness/evidence/pddelay-cycle105/RESULTS.md`.
+//! `delread~` under `-fcompat=libpd` (docs/DESIGN-delay.md "pd mode") follows
+//! Pd 0.56-5's delay rule (d_delay.c:41-44, 243-247, 284-285), its lags measured vs libpd.
 
 use super::*;
 use crate::lower::*;
@@ -88,7 +87,7 @@ fn pd_model_matches_the_measured_lags_at_48k() {
     assert_eq!(pd_delay_samples(48000.0, 20.0, 20.0, false), 960);
     assert_eq!(pd_delay_samples(48000.0, 0.0, 20.0, false), 64);
     assert_eq!(pd_delay_samples(48000.0, 0.0, 20.0, true), 0);
-    // judge probe j103e `delread~ 10.011` (RESULTS.md cycle 103): Pd 481 (hvcc 480).
+    // probe j103e `delread~ 10.011`: Pd 481 (hvcc 480).
     assert_eq!(pd_round_ms(48000.0, 10.011), 481);
     // the clamps: longer than the line, negative
     assert_eq!(pd_delay_samples(48000.0, 50.0, 20.0, false), 1024);
@@ -115,7 +114,7 @@ fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, String> {
 
 /// Extra state per pd-mode line: Pd's `c_n + 2` and the vd~ guard words against hvcc's `ceil(sr / 1000 * ms)` at the
 /// compile-time max sr, 70..=74 more floats (the block, the round-up to 4, the two slots for a vd~ window at the full
-/// `c_n`, cycle 132, and the `PD_VD_GUARD` copies before the ring).
+/// `c_n`, and the `PD_VD_GUARD` copies before the ring).
 #[test]
 fn pd_mode_extra_state_per_line() {
     for sr in [DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM] {

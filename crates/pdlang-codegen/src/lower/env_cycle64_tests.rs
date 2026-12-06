@@ -92,7 +92,7 @@ fn jit_o(pd: &str, total: u32, parts: &[u32], level: u8) -> (Vec<(u32, String, f
     (SEEN.with(|s| s.borrow().clone()), l)
 }
 
-/// sEnv HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E5]-[E7]) in f32, the reference for the JIT.
+/// sEnv HV_SIMD_NONE in f32, the reference for the JIT.
 fn env_ref(x: impl Fn(usize) -> f32, total: usize, w: usize, p: usize) -> Vec<(usize, f32)> {
     let mut h: Vec<f32> = (0..w)
         .map(|i| {
@@ -194,7 +194,7 @@ fn env_window_one_nan_does_not_depend_on_folding() {
     let (p0, _) = jit_o(pd, 256, &[64], 0);
     assert!(!p0.is_empty(), "env~ 0 prints");
     assert!(p0.iter().all(|x| x.2.is_nan()), "every print is a NaN");
-    // C1's NaN rule: any NaN matches any NaN, whatever its sign (an emulated x86-64 gives `+nan`).
+    // The oracle's NaN rule: any NaN matches any NaN, whatever its sign (an emulated x86-64 gives `+nan`).
     let nan_eq =
         |p: &[(u32, String, f32)]| p.iter().map(|x| (x.0, x.2.is_nan())).collect::<Vec<_>>();
     for level in 1..=3u8 {

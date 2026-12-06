@@ -204,8 +204,8 @@ fn queue_commands_and_refusals() {
     }
 }
 
-/// hvcc mode lowers this patch now (hvcc's libs/pd/tabwrite~.pd; `hvtabwrite_cycle165_tests`),
-/// with hvcc's head, not Pd's: it no longer gives the signal-table refusal.
+/// hvcc mode lowers this patch (hvcc's libs/pd/tabwrite~.pd; `hvtabwrite_cycle165_tests`),
+/// with hvcc's head, not Pd's: no signal-table refusal.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     let ctx = Context::create();

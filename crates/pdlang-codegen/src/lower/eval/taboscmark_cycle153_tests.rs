@@ -1,7 +1,7 @@
-//! Cycle 153 (w1-taboscmark, D5 step 2b, backlog B88): the `sig~ 0` nodes `tabosc_scalar_inlets` puts in front of a
+//! The `sig~ 0` nodes `tabosc_scalar_inlets` puts in front of a
 //! pd-mode message-driven `tabosc4~` are marked (`Patch::tabosc_scalar_sigs`), and `tabosc_scalar_sigs` returns only
 //! the marked ones: a user's own `sig~ 0` of the same shape, created last, stays a Pd object in Pd's DSP order
-//! (cycle 150-152 matched by shape and position and dropped it). Checked through the production rewrite chain
+//! (a match by shape and position would drop it). Checked through the production rewrite chain
 //! (insert, then `pdlang_control::control::desugar_gui`), as `build.rs` and `signal.rs` run it.
 use super::tabsig::*;
 use crate::lower::*;
@@ -24,7 +24,7 @@ fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }
 
-/// Probe r152u_usersig0 (844c83ab:harness/testdata/taboscwritten-cycle152/b88): loadbang -> msg 300 -> a user `sig~ 0` (node
+/// Probe r152u_usersig0: loadbang -> msg 300 -> a user `sig~ 0` (node
 /// 8, created last) -> `tabosc4~ r152u`; metro 10 -> `tabwrite~ r152u` fed by `phasor~ 5`.
 const USER_LAST: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 300;\n\
      #X obj 20 90 tabosc4~ r152u;\n#X obj 20 140 dac~;\n#X obj 200 20 metro 10;\n#X obj 200 50 phasor~ 5;\n\
@@ -45,7 +45,7 @@ const GUI: &str = "#N canvas 0 0 900 700 10;\n\
      #X obj 0 0 dac~;\n#X obj 0 0 table g 35;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 
 /// A user's `sig~ 0` created last in front of a `tabosc4~` is no inserted node: it is in Pd's DSP order, and
-/// r152u_usersig0 lowers in both pd modes (the cycle-152 position rule refused it with the B112 (a) text).
+/// r152u_usersig0 lowers in both pd modes (a position rule would refuse it as writer first).
 #[test]
 fn users_last_sig_is_not_taken_as_inserted() {
     for mode in MODES {

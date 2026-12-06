@@ -2,8 +2,7 @@
 //! control `tabwrite` / `array set` writes at run time read the table's queue cells (eval/tabsig.rs `mtab_buf`). The
 //! JIT of the ctx module against `tabsig_ref` on the table's contents at each sample as the queue's reference machine
 //! holds them (`QueuePlan::run_cell` of each point's cell), sample for sample in both pd modes; the contents by hand
-//! after load-time writes; every shape still refused, by its text; hvcc mode unchanged. The renders against libpd:
-//! 35ea9b65:harness/evidence/mtabsig-cycle160/RESULTS.md.
+//! after load-time writes; every shape still refused, by its text; hvcc mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
 
@@ -109,8 +108,8 @@ fn contents(p: &Patch, n: usize) -> Vec<Vec<f32>> {
         .collect()
 }
 
-/// DoD 2: each reader over a table a metro `tabwrite` and a load-time `array set` write, against `tabsig_ref` on the
-/// contents after the writes at each sample, bit for bit, both pd modes (onset 0: cycle 159's f32 split; else the
+/// Each reader over a table a metro `tabwrite` and a load-time `array set` write, against `tabsig_ref` on the
+/// contents after the writes at each sample, bit for bit, both pd modes (onset 0: the f32 split; else the
 /// double split).
 #[test]
 fn readers_over_a_written_table_equal_the_model() {

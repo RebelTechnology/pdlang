@@ -1,8 +1,7 @@
 //! Under `-fcompat=libpd` / `pdlang` an `adc~` in Pd's DSP sort order of a delay
 //! reader against its `delwrite~` (`pd_writer_first`). In Pd `adc~` is a DSP object with no signal inlet
 //! (d_dac.c `adc_new`), so it is a source that starts a depth-first walk at its place in its canvas's list (newest
-//! created first, g_canvas.c `canvas_dodsp`, d_ugen.c `ugen_done_graph`). Measured vs libpd:
-//! `35ea9b65:harness/evidence/adcorder-cycle123/RESULTS.md`.
+//! created first, g_canvas.c `canvas_dodsp`, d_ugen.c `ugen_done_graph`). Measured vs libpd.
 
 use super::*;
 use crate::lower::*;
@@ -193,8 +192,8 @@ fn adc_is_a_source_in_a_sub_patch() {
 
 #[test]
 fn other_refusals_keep_their_text() {
-    // a signal class the rule does not know still refuses, with the cycle-105 text (cycle 150: `tabosc4~` is a
-    // known source of the delread~ model now, so an unlowered class stands in)
+    // a signal class the rule does not know still refuses, with the delread~ model's text (`tabosc4~` is a
+    // known source of the model, so an unlowered class stands in)
     let p = tree(
         &pd(
             &["loop~", "delwrite~ a 20", "sig~ 1", "vd~ a", "dac~"],

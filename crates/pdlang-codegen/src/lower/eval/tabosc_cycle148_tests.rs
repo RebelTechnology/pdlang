@@ -245,8 +245,8 @@ fn tabosc_refusals_and_hvcc() {
         ),
     ];
     for mode in MODES {
-        // A float into the phase inlet (Pd's tabosc4_tilde_ft1) now lowers in both pd
-        // modes (eval/taboscphase_cycle151_tests.rs); it was refused here as "phase inlet".
+        // A float into the phase inlet (Pd's tabosc4_tilde_ft1) lowers in both pd
+        // modes (eval/taboscphase_cycle151_tests.rs).
         let phase = format!(
             "{head}#X obj 0 0 loadbang;\n#X msg 0 0 0.25;\n#X obj 0 0 tabosc4~ t;\n#X obj 0 0 dac~;\n\
              #X obj 0 0 sig~ 100;\n{arr}#X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 4 0 2 0;\n\

@@ -49,7 +49,7 @@ fn delread_signal_edge_dropped() {
 
 #[test]
 fn delread_other_edges_keep_refusal() {
-    // a control message into delread~ (the [D1] re-seek path): the run-time queue drives the reader
+    // a control message into delread~ (the re-seek path): the run-time queue drives the reader
     // (the compliance suite's hvcc-mode row cases/hvdelt.mk)
     let p = load_in(
         "tests/patches/hvdelt",

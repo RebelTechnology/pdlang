@@ -1,6 +1,5 @@
-//! `FmaPlan` replays hvcc's `reduce` before it counts a `*~`'s outlet connections (quotes
-//! `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10; the C hvcc generates for each probe is measured in
-//! `hvcc_c98.txt`, probes in `crates/pdlang-codegen/testdata/fma-cycle98/probes/`):
+//! `FmaPlan` replays hvcc's `reduce` before it counts a `*~`'s outlet connections (probes in
+//! `crates/pdlang-codegen/testdata/fma-cycle98/probes/`, suite rows `hvfsig-f[a-h]*` of `tests/cases/hvfsig.mk`):
 //!
 //! * a binop with no outlet connection when its reduce comes is removed with its connections, so a dead `*~` leaf beside a
 //!   live `+~` does not stop the fusion, a dead chain keeps the members reduced before their consumer was removed, and a

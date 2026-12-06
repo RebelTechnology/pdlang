@@ -1,13 +1,12 @@
 //! `+~` and `*~` get pd2hv's unconnected-left var 0, its k = 0 default for a
-//! missing / non-number argument and its symbol-message drop, as `-~` `/~` `max~` `min~` did in cycle 83 (quotes
-//! `35ea9b65:harness/evidence/binop-cycle92/hvcc_quotes92.txt` BN01-BN16); a `*~` whose k is 0 with nothing on its right inlet is
-//! removed by hv2ir with its connections (BN05 BN08), so it is a `+0` source for a `dac~` or a right inlet and refused
-//! anywhere else; and the cyclone bitwise objects refuse a connection into / out of a let they do not have (BN17-BN22).
+//! missing / non-number argument and its symbol-message drop, as `-~` `/~` `max~` `min~` do; a `*~` whose k is 0
+//! with nothing on its right inlet is
+//! removed by hv2ir with its connections, so it is a `+0` source for a `dac~` or a right inlet and refused
+//! anywhere else; and the cyclone bitwise objects refuse a connection into / out of a let they do not have.
 //! Probes: batch 1 `crates/pdlang-codegen/testdata/forms-probes/probes/f70_{add,mul}*` (the ones named below; the batch's others are at
-//! `3539ec72:harness/forms/probes/`), batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
+//! `tests/patches/hvfsig/`), batch 19 `f88_{ba,bo,bx,bn}{29,23}` and own
 //! `crates/pdlang-codegen/testdata/binop-cycle92/probes/f92_*` (the refused ones, and the `f88_` ones, are the compliance suite's
-//! `tests/patches/hvrefused/`); each expected signal was also measured on hvcc native and emcc (`own/hvcc_check.txt`,
-//! `logs/`).
+//! `tests/patches/hvrefused/`); each expected signal was also measured on hvcc native and emcc.
 
 use super::*;
 use pdlang_front::pdparse::CompatMode;
@@ -316,7 +315,7 @@ fn argument_and_signal_right_is_refused() {
     }
 }
 
-/// B84 (f), BN17-BN22: a connection into an inlet / out of an outlet a cyclone bitwise abstraction does not have.
+/// A connection into an inlet / out of an outlet a cyclone bitwise abstraction does not have.
 #[test]
 fn bitwise_out_of_range_lets_are_refused() {
     for (rel, want) in [

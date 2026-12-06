@@ -1,8 +1,7 @@
 //! Under `-fcompat=libpd` / `pdlang` (1) Pd's DSP sort order of a delay reader against its
 //! `delwrite~` in ONE canvas at any depth (`pd_writer_first`, d_ugen.c `ugen_done_graph`, g_canvas.c
 //! `canvas_dodsp`), and (2) Pd 0.56-5's `vd~` / `delread4~` (`sigvd_perform`, d_delay.c:342-391, `pd_vd_ir`),
-//! checked bit for bit against a port of Pd's own block code (`pd_ref`). Measured vs libpd:
-//! `35ea9b65:harness/evidence/pdvd-cycle117/RESULTS.md`.
+//! checked bit for bit against a port of Pd's own block code (`pd_ref`), and measured vs libpd.
 
 use super::*;
 use crate::lower::*;
@@ -80,7 +79,7 @@ pub(super) fn pd_interp(a: f32, b: f32, c: f32, d: f32, frac: f32, float: bool) 
     (b as f64 + frac as f64 * (nh as f64 * k + cminusb as f64)) as f32
 }
 
-/// [`pd_ref`] with the interpolation `compat` uses (cycle 139: `vd-float` in pdlang mode).
+/// [`pd_ref`] with the interpolation `compat` uses (`vd-float` in pdlang mode).
 pub(super) fn pd_ref_in(
     x: &[f32],
     dms: &[f32],

@@ -180,7 +180,7 @@ fn metro_phase_overrides_the_renormalised_phase() {
     }
 }
 
-/// K4: a host message stamped at offset 10 of the second 256-sample buffer. pdlang mode delivers it at sample 266,
+/// A host message stamped at offset 10 of the second 256-sample buffer. pdlang mode delivers it at sample 266,
 /// mid-tick, and the phase waits for the next tick start (320, tick 5: Pd's perform reads `x_phase` only there);
 /// libpd mode delivers it at tick 256 (tick 4). With offset 0 both modes set it at tick 4. Every host block size.
 #[test]
