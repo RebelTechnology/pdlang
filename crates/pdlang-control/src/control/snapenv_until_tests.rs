@@ -23,8 +23,12 @@ fn queue(p: &Patch) -> QueuePlan {
 
 /// The queue plan's prints `@sample label: atoms` on its reference machine (48 kHz, `samples` samples).
 fn qprints(p: &Patch, samples: u64) -> Vec<String> {
-    queue(p)
-        .run(48000.0, samples)
+    run_prints(&queue(p), samples)
+}
+
+/// [`qprints`] of a built plan.
+fn run_prints(q: &QueuePlan, samples: u64) -> Vec<String> {
+    q.run(48000.0, samples)
         .into_iter()
         .map(|(t, label, atoms)| {
             let v: Vec<String> = atoms
@@ -109,18 +113,22 @@ fn a_pd_mode_queue_snapshot_beside_an_env_builds_and_loads_its_cell_as_alone() {
     assert!(e.contains(QUEUE_SNAP_ENV_REFUSAL), "{}", e);
 }
 
-/// The hvcc-mode run-time queue's refusal of `body` (the public build reports the static / timed text first).
-fn hv_queue(body: &str) -> String {
-    let p = pt(body, CompatMode::Hvcc);
+/// The run-time queue plan of `body` in `mode`, built on a thread of [`CTL_STACK_BYTES`] (an `until` loops).
+fn queue_in(body: &str, mode: CompatMode) -> Result<QueuePlan, String> {
+    let p = pt(body, mode);
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)
-            .spawn_scoped(s, || build_queue(&p).map(|_| ()))
+            .spawn_scoped(s, || build_queue(&p))
             .expect("spawns")
             .join()
             .expect("joins")
     })
-    .expect_err("refused")
+}
+
+/// The hvcc-mode run-time queue's refusal of `body` (the public build reports the static / timed text first).
+fn hv_queue(body: &str) -> String {
+    queue_in(body, CompatMode::Hvcc).map(|_| ()).expect_err("refused")
 }
 
 /// loadbang -> metro 50 -> [3( -> until -> print u; osc~ 440 -> dac~ (`pu3`).
@@ -238,17 +246,61 @@ fn a_pd_mode_until_whose_body_allocates_is_one_loop() {
     }
 }
 
+/// [`qprints`] of an hvcc-mode queue plan.
+fn hv_prints(body: &str, samples: u64) -> Vec<String> {
+    let q = queue_in(body, CompatMode::Hvcc).expect("an hvcc-mode run-time queue plan");
+    run_prints(&q, samples)
+}
+
 #[test]
-fn hvcc_mode_until_on_the_queue_is_unchanged() {
-    // The public build's text (the timed path's, which names `metro`) and the queue's own refusal.
+fn hvcc_mode_until_builds_on_the_queue() {
     for body in [PU1, PU2K, PU3] {
-        let e = ControlPlan::build(&pt(body, CompatMode::Hvcc)).unwrap_err();
+        // hvcc's `until.pd` counter re-enters with a run-time float: pass 1 binds it as pass 0 does, so the
+        // shared program equals the flat one and the queue is built, also by the public build.
+        if let Err(e) = queue_in(body, CompatMode::Hvcc) {
+            assert!(!e.contains(SHARED_MISMATCH), "{}", e);
+            panic!("refused: {}", e);
+        }
+        let plan = ControlPlan::build(&pt(body, CompatMode::Hvcc));
         assert!(
-            e.contains("`metro` (node 1): needs hvcc's run-time message queue"),
-            "{}",
-            e
+            matches!(plan, Ok(Some(ControlPlan { queue: Some(_), .. }))),
+            "{:?}",
+            plan.err()
         );
-        let e = hv_queue(body);
-        assert!(e.contains(SHARED_MISMATCH), "{}", e);
+    }
+    // Three bangs per metro tick; the counter body counts on across ticks; random 5 + 3 bangs 3..7 times.
+    let pr = hv_prints(PU3, 2400 * 2 + 1);
+    let want: Vec<String> = [0, 2400, 4800]
+        .iter()
+        .flat_map(|t| std::iter::repeat_n(format!("@{} u: bang", t), 3))
+        .collect();
+    assert_eq!(pr, want);
+    let pr = hv_prints(PU2K, 2401);
+    let want: Vec<String> = (0..6)
+        .map(|k| format!("@{} u: {}", if k < 3 { 0 } else { 2400 }, k))
+        .collect();
+    assert_eq!(pr, want);
+    let pr = hv_prints(PU1, 1);
+    assert!((3..=7).contains(&pr.len()), "{:?}", pr);
+}
+
+/// loadbang -> metro 50 -> [4( -> until -> [f] x [+ 1] -> [pipe 10] -> print n: a counted loop's body that sends into a
+/// `pipe`.
+const PIPE_BODY: &str = "#X obj 20 20 loadbang;\n#X obj 20 50 metro 50;\n#X msg 20 80 4;\n#X obj 20 110 until;\n\
+     #X obj 20 140 f;\n#X obj 60 140 + 1;\n#X obj 20 170 pipe 10;\n#X obj 20 200 print n;\n#X obj 20 230 osc~ 440;\n\
+     #X obj 20 260 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+     #X connect 4 0 5 0;\n#X connect 5 0 4 1;\n#X connect 4 0 6 0;\n#X connect 6 0 7 0;\n#X connect 8 0 9 0;\n";
+
+#[test]
+fn hvcc_mode_until_into_a_pipe_is_refused_with_the_pd_modes_text() {
+    let head = super::sim::LOOP_ANALYSIS_REFUSAL
+        .split("{}")
+        .next()
+        .expect("a head");
+    let e = hv_queue(PIPE_BODY);
+    assert!(e.contains(head), "{}", e);
+    for mode in PD_MODES {
+        let e = queue_in(PIPE_BODY, mode).map(|_| ()).expect_err("refused");
+        assert!(e.contains(head), "{:?}: {}", mode, e);
     }
 }
