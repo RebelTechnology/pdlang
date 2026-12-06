@@ -11,13 +11,19 @@
 //! |---|---|---|
 //! | `[s NAME WORD...]` / `[r NAME WORD...]` (a send / receive with words after its name, none an `@` flag, one a number: the words each mode drops itself are gone) | all | `write [s NAME] here: ...` |
 //! | `unknown object class 'output~'` | all | `replace [output~] with [dac~]` (pd modes: or `-I` Pd's `extra` folder) |
+//! | `[select]` / `[sel]` with no argument (`bad-argument`) | hvcc | `write [select 0] here: ...` |
+//! | any refusal of a patch with an `unexposed-receive` warning that builds with `--host-receive-all` | all | `this patch builds with --host-receive-all ...` |
 
 use super::diag::{Diagnostic, Where};
+use pdlang_control::control::warn::UNEXPOSED_RECEIVE;
 use pdlang_control::control::MULTI_ARG_BUS_REFUSAL;
 use pdlang_front::pdparse::{CompatMode, Patch};
 
 /// The send / receive classes whose words after the name Pd ignores (`send_new` / `receive_new` read one symbol).
 const BUS_CLASSES: [&str; 4] = ["s", "send", "r", "receive"];
+
+/// The names of Pd's `select` class (`select_new` takes no argument as one float argument 0).
+const SELECT_CLASSES: [&str; 2] = ["sel", "select"];
 
 /// The help lines for a lowering refusal: `texts` are the lowering's own texts the diagnostic `d` was made from (the
 /// static route's refusal and the run-time queue's cause, node numbers unrewritten); `_patch` loads the patch, for a
@@ -32,7 +38,31 @@ pub(crate) fn lowering_help(
     if texts.iter().any(|t| t.contains(MULTI_ARG_BUS_REFUSAL)) {
         out.extend(bus_words(d, w));
     }
+    if d.code == "bad-argument" {
+        out.extend(select_no_argument(d, w));
+    }
     out
+}
+
+/// The help line for a refused patch that builds with `--host-receive-all`, given once, on its first error: `ds` are
+/// the compile's diagnostics, `host_receive_all` whether the compile had the flag, and `builds` builds the patch as
+/// it is in the same mode with the flag added. The build is tried only when `ds` holds an `unexposed-receive`
+/// warning (a receive with no sender that the default receive rule does not expose to the host), so a refusal
+/// without one costs no build. With the flag every plain receive is a host entry, as a host that sends to its
+/// receives (an OWL patch's parameters) builds the patch.
+pub(crate) fn host_receive_help(
+    ds: &[Diagnostic],
+    host_receive_all: bool,
+    builds: impl FnOnce() -> bool,
+) -> Option<String> {
+    if host_receive_all || !ds.iter().any(|d| d.code == UNEXPOSED_RECEIVE) || !builds() {
+        return None;
+    }
+    Some(
+        "this patch builds with --host-receive-all, which makes every plain receive a host input (the receives \
+         the -Wunexposed-receive warnings name never fire without it)"
+            .to_string(),
+    )
 }
 
 /// The help lines for a refusal of the check before the lowering (an unknown class), in mode `compat`.
@@ -74,5 +104,23 @@ fn bus_words(d: &Diagnostic, w: &Where) -> Option<String> {
         name,
         class,
         ignored.join(" ")
+    ))
+}
+
+/// `[select]` / `[sel]` with no argument, which hvcc refuses (the pd modes' front end writes in Pd's `0` first, so
+/// only hvcc mode refuses it): Pd's `select_new` takes no argument as one argument `0` (src/x_connective.c), so
+/// `[select 0]` is the same box to Pd and builds in hvcc mode.
+fn select_no_argument(d: &Diagnostic, w: &Where) -> Option<String> {
+    let p = w.places.get(&d.node?)?;
+    let words: Vec<&str> = p.text.split_whitespace().collect();
+    let [class] = words.as_slice() else {
+        return None;
+    };
+    if !SELECT_CLASSES.contains(class) {
+        return None;
+    }
+    Some(format!(
+        "write [{} 0] here: Pd's `{}` with no argument matches 0",
+        class, class
     ))
 }
