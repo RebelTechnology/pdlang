@@ -73,9 +73,9 @@ pub(crate) struct Options {
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub(crate) noise_seeds: Option<Vec<i64>>,
     pub(crate) random_seeds: Option<Vec<i64>>,
-    /// `-fcompat=hvcc|libpd|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang` (cycle 112, D1).
+    /// `-fcompat=hvcc|libpd|pdlang` (docs/DESIGN-compat.md); default `pdlang`.
     pub(crate) compat: pdlang_front::pdparse::CompatMode,
-    /// `-I <dir>` / `-I<dir>` (cycle 165, B132): abstraction folders, in command-line order.
+    /// `-I <dir>` / `-I<dir>`: abstraction folders, in command-line order.
     pub(crate) include: Vec<String>,
     /// `--ext-path=<dir>` / `--ext-path <dir>`: the folders searched for C external descriptors
     /// (`<class>.desc`), in command-line order, before the built-in ones.
@@ -87,7 +87,7 @@ pub(crate) struct Options {
     pub(crate) embed_files: Vec<String>,
     /// `-ffast-math` / `-ffinite-math-only`, the last of them and their `-fno-*` forms winning: the
     /// flag that turned it on, `None` = off. Its one effect: in hvcc mode the maxnum / minnum
-    /// calls get `nnan` (C4, `pdlang_codegen::compile::mark_minmax_nnan`).
+    /// calls get `nnan` (`pdlang_codegen::compile::mark_minmax_nnan`).
     /// [`Options::finite_math_only`] is the resolved state.
     pub(crate) finite_math: Option<String>,
     /// `-fmath=host` (the last `-fmath=` wins; default `libm`): the transcendental maths calls
@@ -771,7 +771,7 @@ fn parse_seeds(flag: &str, value: &str) -> Result<Vec<i64>, UsageError> {
         .map_err(|e| err(format!("invalid value '{}' in '{}': {}", value, flag, e)))
 }
 
-/// The value of `-fcompat=<v>` (B105): `hvcc`, `libpd` or `pdlang`. The internal render commands share it.
+/// The value of `-fcompat=<v>`: `hvcc`, `libpd` or `pdlang`. The internal render commands share it.
 /// The old `pd` was renamed `libpd`; it is refused with a message that says so. `owl` is refused with a note
 /// that names the OWL build's flags ([`COMPAT_OWL_NOTE`]).
 pub(crate) fn parse_compat(value: &str) -> Result<pdlang_front::pdparse::CompatMode, UsageError> {
@@ -1089,7 +1089,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         host_receive_all: false,
         noise_seeds: None,
         random_seeds: None,
-        compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
+        compat: pdlang_front::pdparse::CompatMode::Pdlang, // the default
         include: Vec::new(),
         ext_path: Vec::new(),
         embed_all: false,
@@ -1354,14 +1354,12 @@ mod tests {
         assert_eq!(o.output, None);
     }
 
-    /// Cycle 104 (B105 step 1): `-fcompat=libpd|hvcc` (cycle 110: renamed from `pd`), default pdlang (cycle 112),
-    /// a bad value named.
+    /// `-fcompat=hvcc|libpd|pdlang`, default pdlang, a bad value named.
     #[test]
     fn fcompat_is_parsed() {
         use pdlang_front::pdparse::CompatMode;
-        assert_eq!(opts(&["x.pd"]).compat, CompatMode::Pdlang); // cycle 112 (D1)
+        assert_eq!(opts(&["x.pd"]).compat, CompatMode::Pdlang); // the default
         assert_eq!(opts(&["-fcompat=libpd", "x.pd"]).compat, CompatMode::Libpd);
-        // Cycle 111 (D1 step 2): pdlang, a third mode; the default since cycle 112.
         assert_eq!(
             opts(&["-fcompat=pdlang", "x.pd"]).compat,
             CompatMode::Pdlang
@@ -1383,16 +1381,16 @@ mod tests {
         ));
     }
 
-    /// Cycle 119 (B121): the old name of the libpd mode has no alias, so it is an unknown value like any other.
+    /// The old name of the libpd mode has no alias, so it is an unknown value like any other.
     #[test]
     fn fcompat_old_name_is_unknown() {
-        let e = p(&["-fcompat=pdlib", "x.pd"]).expect_err("refused"); // rename: keep (B121)
-        let want = "invalid value 'pdlib' in '-fcompat=pdlib'"; // rename: keep (B121)
+        let e = p(&["-fcompat=pdlib", "x.pd"]).expect_err("refused"); // rename: keep (the old name, no alias)
+        let want = "invalid value 'pdlib' in '-fcompat=pdlib'"; // rename: keep (the old name, no alias)
         assert_eq!(e.message, want);
         assert_eq!(e.notes, vec![COMPAT_VALUES_NOTE]);
     }
 
-    /// Cycle 110 (D1 step 1): the old `-fcompat=pd` is a usage error that names `libpd`.
+    /// The old `-fcompat=pd` is a usage error that names `libpd`.
     #[test]
     fn fcompat_pd_was_renamed_libpd() {
         let e = p(&["-fcompat=pd", "x.pd"]).expect_err("pd is refused");

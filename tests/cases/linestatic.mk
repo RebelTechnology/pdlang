@@ -1,5 +1,5 @@
 # Pd's control `line` (src/x_time.c:241-335 at f009fd8d) on the static loadbang schedule in libpd and pdlang mode
-# (docs/DESIGN-control-runtime.md, "Scope rule (B26)"): a `line` the loadbang instant and `del` bangs feed, whose output
+# (docs/DESIGN-control-runtime.md, "Scope rule"): a `line` the loadbang instant and `del` bangs feed, whose output
 # reaches a signal object, outputs Pd's per-grain values, each grain tick a scheduled dispatch. Each patch drives an
 # `osc~`'s gain or frequency into both `dac~` channels; each row checks the audio and the trace in libpd and pdlang
 # mode vs libpd. Same row form as signal.mk.

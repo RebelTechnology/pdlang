@@ -1,7 +1,7 @@
-//! Cycle 167 (B57): a `#X connect` record repeating an earlier one of its canvas ([`dup_connects`]). Vanilla Pd
+//! A `#X connect` record repeating an earlier one of its canvas ([`dup_connects`]). Vanilla Pd
 //! 0.56-5 refuses the repeat at load (`src/g_editor.c` `canvas_connect`: `canvas_isconnected`, "io pair already
 //! connected", then "connection failed") and keeps one connection; hvcc keeps both
-//! (35ea9b65:harness/evidence/dupconn-cycle167/runs/hvcc_c.txt). `libpd` / `pdlang` mode drop the repeat with a
+//! (measured with the pinned hvcc). `libpd` / `pdlang` mode drop the repeat with a
 //! `pdlang: warning:`; hvcc mode keeps both, with no warning.
 
 use super::*;

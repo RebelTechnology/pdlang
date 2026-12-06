@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """exact <row> <out> <golden>: the audio is bit-identical to the golden, except that a NaN sample equals any NaN
-sample, whatever its sign or payload (C1)."""
+sample, whatever its sign or payload."""
 import struct
 
 import _dsp

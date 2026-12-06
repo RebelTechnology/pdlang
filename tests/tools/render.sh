@@ -30,8 +30,8 @@
 # - wasm32: built with --target=wasm32, linked with host-wasm32.o by $WASM_CC (wasi-sdk's clang for wasm32-wasip1)
 #   and run under $WASMTIME (the host's root preopened, the files named by absolute paths).
 # - thumbv7em: built with --target=thumbv7em-none-eabihf and linked with host-thumbv7em.o by $ARM_CC
-#   (arm-none-eabi-gcc for the Cortex-M4 with its FPU, newlib's nosys stubs), never run (decision D16: the operator
-#   runs the pedal). The link's output and a `link-rc N` line follow the compiler's in .log (the `link` check reads
+#   (arm-none-eabi-gcc for the Cortex-M4 with its FPU, newlib's nosys stubs), never run (a pedal run is done
+#   by hand). The link's output and a `link-rc N` line follow the compiler's in .log (the `link` check reads
 #   them); .out and .trace are left empty. A failed link is a result, as a refused compile. ARM_CPU=cortex-m7 (a
 #   derived `<row>-thumbv7em-m7` row, rules.mk) builds it with -mcpu=cortex-m7 and links it with host-thumbv7em-m7.o
 #   by $ARM_M7_CC (the Cortex-M7 with its double-precision FPU); the `decode` check reads the object, <name-mode>.o.

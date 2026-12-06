@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fma <row> <out> [<golden>]: the fused multiply-add and fast-math bars of hvcc mode (C4, G4; _fma.py) on the row's
+"""fma <row> <out> [<golden>]: the fused multiply-add and fast-math bars of hvcc mode (_fma.py) on the row's
 own build, its target's: the `-hvcc` row's native build, its derived `-hvcc-wasm32` and `-hvcc-thumbv7em` rows'
 wasm32 and thumbv7em builds (tools/cases.py derived_rows gives the thumbv7em row this check beside `link`).
 

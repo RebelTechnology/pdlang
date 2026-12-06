@@ -1,10 +1,10 @@
-//! Cycle 145 (B105 'Load order', G6): the box names vanilla Pd 0.56-5 (the libpd library, `extra/` objects
+//! The box names vanilla Pd 0.56-5 (the libpd library, `extra/` objects
 //! included) creates as a built-in class: the first word of every `pd` = `created` row of
-//! `harness/forms/vanilla-0.56-5.tsv` (cycle 144's inventory; `list append` -> `list`).
+//! `harness/forms/vanilla-0.56-5.tsv` (the inventory measured in libpd; `list append` -> `list`).
 //!
 //! Vanilla Pd finds a creator registered on `pd_objectmaker` before `new_anything` searches for an
-//! abstraction, so a `NAME.pd` beside a patch never replaces one of these names (measured in libpd:
-//! `35ea9b65:harness/evidence/abslookup-cycle145/RESULTS.md`). The loader uses this list in `libpd` / `pdlang`
+//! abstraction, so a `NAME.pd` beside a patch never replaces one of these names (measured in libpd).
+//! The loader uses this list in `libpd` / `pdlang`
 //! mode ([`crate::pdtree::load_patch_file_mode`]); hvcc mode keeps hvcc's abstraction-first lookup.
 
 /// Byte-sorted (`LC_ALL=C sort -u`), so [`is_vanilla_class`] can binary-search it.

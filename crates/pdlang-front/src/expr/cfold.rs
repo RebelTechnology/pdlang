@@ -1,4 +1,4 @@
-//! hvcc's control `expr` semantics, folded at compile time (D4 step 1).
+//! hvcc's control `expr` semantics, folded at compile time.
 //!
 //! hvcc does not interpret a control `expr`: `ControlExpr.py` rewrites the box text into ONE C++
 //! expression (`\,` -> `,`, `$fN` -> `((float)(args[N-1]))`, `$iN` -> `((int)(args[N-1]))`, the
@@ -213,7 +213,7 @@ fn int_only(e: &Ex, op: &str, t: CTy) -> ExprError {
     )
 }
 
-/// C's `(int) x` where it is defined; `Err` (naming `what`) where it is not. At run time (`rt`, cycle 138) the
+/// C's `(int) x` where it is defined; `Err` (naming `what`) where it is not. At run time (`rt`) the
 /// undefined cases give INT_MIN (x86's `cvttss2si` / `cvttsd2si`, what hvcc's native build computes).
 fn c_int(e: &Ex, v: CVal, what: &str, rt: bool) -> Result<i32, ExprError> {
     let d = match v {
@@ -246,7 +246,7 @@ pub fn eval(e: &Ex, args: &[f32]) -> Result<CVal, ExprError> {
     ev(e, args, false)
 }
 
-/// Cycle 138 (w1-qexpr, D4 step 3): `e` evaluated at RUN TIME (the run-time control queue's reference machine), every
+/// `e` evaluated at RUN TIME (the run-time control queue's reference machine), every
 /// case C leaves undefined given the defined result the queue's IR computes (docs/DESIGN-parser.md, "control expr at
 /// run time"): an int `+ - *` (and unary `-`) wraps (two's complement); an int `/` or `%` by zero gives 0; `INT_MIN /
 /// -1` gives INT_MIN and `INT_MIN % -1` gives 0; a float -> int conversion out of range or of a NaN gives INT_MIN; a
@@ -544,7 +544,7 @@ pub fn eval_f32(e: &Ex, args: &[f32]) -> Result<f32, ExprError> {
     Ok(eval(e, args)?.to_f32())
 }
 
-/// Cycle 138 (w1-qexpr): the plan-time check of an expression evaluated at run time. What C leaves undefined is
+/// The plan-time check of an expression evaluated at run time. What C leaves undefined is
 /// refused where its operand is a CONSTANT: a variable-free subexpression must fold ([`eval`], strict), and an int
 /// `/` / `%` by a constant 0 or a shift by a constant count outside 0..31 is refused whatever the other operand.
 pub fn check_rt(e: &Ex) -> Result<(), ExprError> {

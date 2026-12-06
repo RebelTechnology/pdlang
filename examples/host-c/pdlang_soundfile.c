@@ -9,7 +9,7 @@
  *                      and calls pdlang_sf_decode, posting through pdlang_host_print_str and allocating with malloc.
  *                      The buffers stay allocated until pdlang_sf_release (the host releases the ctx).
  *
- * The samples become floats as Pd's do (B11): 16 and 24 bit integers are (bytes << 24 / 16 / 8) * 2^-31, 32-bit
+ * The samples become floats as Pd's do: 16 and 24 bit integers are (bytes << 24 / 16 / 8) * 2^-31, 32-bit
  * samples are IEEE floats. The decoder reads WAVE PCM 16 / 24 bit and float 32 (WAVE_FORMAT_EXTENSIBLE around them),
  * AIFF 16 / 24 bit and AIFC NONE / sowt / fl32; crates/pdlang-driver/src/driver/soundfile.rs is the compiler's
  * decoder of the same files (-fembed-files), and the two give the same floats. Any other file fails the read with
@@ -233,7 +233,7 @@ int32_t pdlang_sf_decode(const uint8_t *bytes, size_t n, const char *open_error,
       framesinfile = max_frames;
     }
     if (framesinfile == 0) {
-      /* B13: garray_resize_long makes 1 point, which is not the file's length: the read fails. */
+      /* Pd's garray_resize_long makes 1 point, which is not the file's length: the read fails. */
       if (post) post(user, "error: [soundfiler] read: resize failed");
       return 1;
     }

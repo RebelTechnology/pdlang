@@ -1,4 +1,4 @@
-//! The public driver: `pdlang [options] <file.pd>` (PLAN D108, D57; docs/CLI.md).
+//! The public driver: `pdlang [options] <file.pd>` (docs/CLI.md).
 //!
 //! clang's conventions: `-c` (default) / `-S` / `-emit-llvm`, `-o`, `--target=`, `-march=`, `-O0..-O3`,
 //! `-g`, `-MD` / `-MF`, `--help`, `--version`, errors as `file:line:col: error: message` on
@@ -7,7 +7,7 @@
 //! The harness keeps its own commands (`render-emit-*`, `dev ...`, `main.rs`): they print the
 //! parse dump and the IR, return rc 13 / 14 / 15 and are byte-stable on purpose. This module sits
 //! beside them and shares the load -> build -> verify sequence and the object emit with them
-//! (`pdlang_codegen::compile`, cycle 156).
+//! (`pdlang_codegen::compile`).
 
 #[cfg(test)]
 mod allerrs_tests;
@@ -1025,7 +1025,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             &mut cl,
         );
     }
-    // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (C4: the pd modes' kernels rely on
+    // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (the pd modes' kernels rely on
     // IEEE semantics); elsewhere the flag is reported unused, in clang's words.
     if let (Some(flag), false) = (&o.finite_math, o.compat.follows_hvcc()) {
         promoted |= command_line_warning(

@@ -8,7 +8,7 @@ with the IR json's raw / type strings, then the IR's out parameters and out even
 <row>.info, the compiled module's pdlang_param_info (host.c --info, natively or under wasmtime), and <row>.devinfo,
 the front end's (`pdlang dev param-info`). <row>.info is compared after dropping pdlang's own type-4 and type-5 entries (the
 plain receives a --host-receive-all build exposes and the MIDI input receivers, then the MIDI output sends, which come
-after every entry hvcc lists, so the other entries' indices are unchanged; decision D122), and a descriptor left with no parameter then
+after every entry hvcc lists, so the other entries' indices are unchanged), and a descriptor left with no parameter then
 reads hvcc's `# no host parameters`. <row>.devinfo is compared as it is. A row whose compile was refused, or whose .info or .devinfo is
 missing, fails."""
 import os

@@ -925,7 +925,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
 
 /// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`].
 fn lowering_at(msg: &str, w: &Where) -> Diagnostic {
-    // Cycle 136 (w1-ctlexpr): an `expr` diagnostic carries the box atom and offset it points at.
+    // An `expr` diagnostic carries the box atom and offset it points at.
     let (msg, expr_loc) = pdlang_front::expr::split_expr_at(msg);
     let msg = msg.trim();
     let msg = msg.strip_prefix("control: ").unwrap_or(msg);
@@ -1619,7 +1619,7 @@ mod tests {
 
     #[test]
     fn an_expr_error_points_at_its_token() {
-        // Cycle 136 (w1-ctlexpr): the lowering's real text, its `[expr-at A:O]` marker mapped to the atom.
+        // The lowering's real text, its `[expr-at A:O]` marker mapped to the atom.
         let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X obj 30 70 expr atan2(\\$f1 \\, 2;\n#X obj 30 110 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
         let t = tree(src);
         let w = Where {
@@ -1650,7 +1650,7 @@ mod tests {
             places: &BTreeMap::new(),
         };
         let mut p2 = pdlang_front::pdtree::parse_patch_file("p.pd", &src2).unwrap();
-        // hvcc mode: its C typing refuses `%` on a float; vanilla Pd's expr accepts it (cycle 140).
+        // hvcc mode: its C typing refuses `%` on a float; vanilla Pd's expr accepts it.
         p2.compat = pdlang_front::pdparse::CompatMode::Hvcc;
         let x2 = from_lowering(
             &pdlang_control::control::ControlPlan::build(&p2).unwrap_err(),

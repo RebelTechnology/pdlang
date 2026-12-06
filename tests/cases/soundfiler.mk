@@ -128,7 +128,7 @@ psf_resize_down-libpd psf_resize_down-pdlang: golden/libpd/psf_resize_down.out
 	trace $@ $^
 
 # Pd's `verbose(2)` post `warning: array t: clearing save-in-patch flag` when a -resize read resizes an array saved
-# with its contents (B18, docs/DESIGN-soundfiler.md section 1: not modelled).
+# with its contents (docs/DESIGN-soundfiler.md section 1: not modelled).
 psf_resize_up-libpd psf_resize_up-pdlang: golden/libpd/psf_resize_up.out
 	exact $@ $^
 	trace-except $@ $^ "clearing save-in-patch flag"

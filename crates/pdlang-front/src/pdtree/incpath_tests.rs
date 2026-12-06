@@ -1,8 +1,7 @@
-//! Cycle 165 (B132): the command line's `-I <dir>` abstraction folders ([`load_patch_file_include`]). hvcc mode
+//! The command line's `-I <dir>` abstraction folders ([`load_patch_file_include`]). hvcc mode
 //! follows hvcc's `-p` (the dirs searched after the root dir, LAST FIRST); `libpd` / `pdlang` mode follows Pd's
 //! global search path (after every lookup of today, IN ORDER; a root `declare -path D` that is not a folder of the
-//! root dir is the first `-I` dir holding `D`). Measured on the same tree with the pinned hvcc and libpd:
-//! 35ea9b65:harness/evidence/incpath-cycle165/RESULTS.md.
+//! root dir is the first `-I` dir holding `D`). Measured on the same tree with the pinned hvcc and libpd.
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -232,7 +231,7 @@ fn declare_path_relative_to_include_in_pd_modes_only() {
 }
 
 /// hvcc's library abstraction `abs` looks `inlet` up in the user's search paths first: an `inlet.pd` in a `-I`
-/// dir is refused in hvcc mode like one beside the patch (cycle 145's rule); a pd mode takes the built-in.
+/// dir is refused in hvcc mode like one beside the patch; a pd mode takes the built-in.
 #[test]
 fn library_fallthrough_sees_include_dirs() {
     let d = dir(

@@ -11,13 +11,13 @@ keeps its first, so a run of no test stays visible.
 
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 `SWEEP PASS`, `test result:`), every line holding `wall time` (each leg's time), a report-only pdref run's band counts, the gated
-pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd, cycle 122) tallies,
+pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd) tallies,
 its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING rows, the test suite's
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
-lines; a log with no verdict line shows only its last 15 non-empty lines (cycle 157).
+lines; a log with no verdict line shows only its last 15 non-empty lines.
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
 `moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`) and each wall-time line, kept in log order.

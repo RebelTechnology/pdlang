@@ -1,10 +1,9 @@
-//! Cycle 184 (w1-ctltestmove, M8 B-OP8, O23 step-2 prerequisite): the control-layer tests that lower a patch through
-//! `crate::lower` (and JIT it with inkwell), moved here from `src/control/*_tests.rs` verbatim, one sub-module per
-//! source file with the helpers they call. The control layer's test code now names neither `lower` nor `inkwell`, so
-//! `control` can become its own crate (`lower` depends on `control`, never the reverse); these tests need the whole
+//! The control-layer tests that lower a patch through `crate::lower` (and JIT it with inkwell), one sub-module per
+//! control source file with the helpers they call. The control layer's test code names neither `lower` nor `inkwell`,
+//! as `control` is its own crate (`lower` depends on `control`, never the reverse); these tests need the whole
 //! graph, so they live in the root crate. The control-plane-only tests stay beside the code in `src/control/`.
 
-/// Cycle 163 (w1-arrq, D5 / B-OP10 step 3): `array quantile` / `array random` over a table, the reference machine
+/// `array quantile` / `array random` over a table, the reference machine
 /// against the JIT of the ctx module (the scalar models and the libpd traces stay in `src/control/arrq_cycle163_tests.rs`).
 mod arrq_cycle163 {
     use crate::control::*;
@@ -156,7 +155,7 @@ mod arrq_cycle163 {
     }
 }
 
-/// Cycle 162 (w1-ctltr4, D5 / B88): the control `tabread4`, the reference machine against the JIT of the ctx module
+/// The control `tabread4`, the reference machine against the JIT of the ctx module
 /// (the scalar model, the clamps and the hvcc refusal stay in `src/control/ctltr4_cycle162_tests.rs`).
 mod ctltr4_cycle162 {
     use crate::control::*;
@@ -318,7 +317,7 @@ mod ctltr4_cycle162 {
     }
 }
 
-/// Cycle 158 (w1-mtab, D5 / B-OP10 step 3 second half, B88): the run-time table written by a metro, the reference
+/// The run-time table written by a metro, the reference
 /// machine against the JIT of the ctx module (the rest stays in `src/control/mtab_cycle158_tests.rs`).
 mod mtab_cycle158 {
     use crate::control::*;
@@ -449,7 +448,7 @@ mod mtab_cycle158 {
     }
 }
 
-/// Cycle 159 (w1-mtabrange, D5 / B-OP10 step 3 second half part 2, B88): `array sum` / `get` / `max` / `min` over a
+/// `array sum` / `get` / `max` / `min` over a
 /// table a metro writes, reference machine == JIT sample for sample (the rest stays in
 /// `src/control/mtabrange_cycle159_tests.rs`).
 mod mtabrange_cycle159 {
@@ -722,14 +721,13 @@ mod mtabrange_cycle159 {
     }
 }
 
-/// Cycle 134 (w1-pdfiltcoef): under `-fcompat=libpd` / `pdlang` a control float into an inlet of `rpole~` `rzero~`
+/// Under `-fcompat=libpd` / `pdlang` a control float into an inlet of `rpole~` `rzero~`
 /// `rzero_rev~` `cpole~` `czero~` `czero_rev~` sets Pd's scalar for that inlet (ignored while the inlet has a signal
 /// connection), and a list into `biquad~`'s left inlet sets its coefficients as Pd's `sigbiquad_list` (an unstable pole
 /// pair zeroes all five); Pd's `sigbiquad_perform` is the pd-mode kernel. hvcc mode is unchanged. Each pd-mode render is
-/// checked bit for bit against an equivalent creation-arg patch (whose kernels match libpd, cycles 123 / 124) or a model of
-/// Pd's kernel, on the static (loadbang-only) path and on the run-time queue path (a patch with a `[r]`). The renders vs
-/// libpd are in `35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. Every test renders through the JIT, so the whole
-/// file moved here from `src/control/pdfiltcoef_cycle134_tests.rs`.
+/// checked bit for bit against an equivalent creation-arg patch (whose kernels match libpd) or a model of
+/// Pd's kernel, on the static (loadbang-only) path and on the run-time queue path (a patch with a `[r]`). Every test
+/// renders through the JIT, so the whole file is here.
 mod pdfiltcoef_cycle134 {
     use crate::control::*;
     use crate::pdparse::CompatMode;
@@ -1059,7 +1057,7 @@ mod pdfiltcoef_cycle134 {
     }
 }
 
-/// Cycle 135 (w2-sclk441, operator decision K4): pdlang mode's sample clock follows Pd's tick rule at every rate; the
+/// pdlang mode's sample clock follows Pd's tick rule at every rate; the
 /// IR check, the JIT of the ctx module against the reference machine at every rate (the reference-machine checks stay
 /// in `src/control/sclk441_cycle135_tests.rs`).
 mod sclk441_cycle135 {
@@ -1127,8 +1125,8 @@ mod sclk441_cycle135 {
 
     /// Two metros from loadbang write 1 (`metro A`) and 2 (`metro B`) into one `sig~` (node 5). At a common time `T` Pd runs
     /// them FIFO: B (set at `T - B`, earlier) then A, so the tick shows A's 1 (no later message in that tick: both periods
-    /// exceed the 2.9 ms tick of 22.05 kHz). The old clock put A a few units before B at 44.1 kHz for these pairs
-    /// (`35ea9b65:harness/evidence/sclk441-cycle135/tie_pairs.py`).
+    /// exceed the 2.9 ms tick of 22.05 kHz). These pairs are ones where a clock less exact than Pd's puts A a few
+    /// units before B at 44.1 kHz.
     fn two_metro_patch(a: f32, b: f32) -> String {
         format!(
             "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro {a};\n#X obj 130 60 metro {b};\n\
@@ -1220,7 +1218,7 @@ mod sclk441_cycle135 {
     }
 }
 
-/// Cycle 169 (w1-sigset, D5 / B-OP10 step 3d, second part): a constant `set NAME` from a message box wired to a signal
+/// A constant `set NAME` from a message box wired to a signal
 /// `tabread~` / `tabread4~`'s inlet 0 re-targets it in libpd / pdlang mode. The JIT of the ctx module reads the table
 /// the selector cell names sample for sample, and every shape not built is refused with a text naming the box (the
 /// refusal falls through to the whole lowering). The selector-cell and candidate-list checks stay in
@@ -1388,7 +1386,7 @@ mod sigset_cycle169 {
         // reader with no array): control/tabsetsig_tests.rs.
         let cases: Vec<(String, &str)> = vec![
             // A `set` whose argument is not one constant plain symbol: a `$1` fed a bang (Pd's `$1` -> 0, a float),
-            // then two atoms. Cycle 208 (w1-sigtabname): the signal reader now accepts a run-time `set $k` id, so a
+            // then two atoms. The signal reader accepts a run-time `set $k` id, so a
             // `set` that is neither one constant plain symbol nor a run-time id is refused at the queue dispatch
             // (qsim.rs `send_sig_tabsel`), naming the reader rather than the message box.
             (
@@ -1417,7 +1415,7 @@ mod sigset_cycle169 {
                 ),
                 "which a `tabwrite~` writes (a re-targeted reader over a `tabwrite~` table is not built)",
             ),
-            // A float into the reader, from a message box (the cycle-168 coupling text), and a `set` relayed by a `t a`.
+            // A float into the reader, from a message box (the coupling text), and a `set` relayed by a `t a`.
             (
                 patch(
                     "tabread~",
@@ -1453,7 +1451,7 @@ mod sigset_cycle169 {
     }
 }
 
-/// Cycle 170 (w1-tabwset, D5 / B-OP10 step 3d, writer half): a constant `set NAME` into inlet 0 of a `tabwrite~`
+/// A constant `set NAME` into inlet 0 of a `tabwrite~`
 /// re-targets the writer in libpd / pdlang mode. The two checks that fall through to the whole lowering (the
 /// informative refusal of a `set` naming no table, and the reader over a re-targeted table, which must lower with no
 /// recursion) moved here; the control-plan checks stay in `src/control/tabwset_cycle170_tests.rs`.
@@ -1543,7 +1541,7 @@ mod tabwset_cycle170 {
             .map(|_| ())
     }
 
-    /// Regression (cycle 170): a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the
+    /// Regression: a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the
     /// reader's table walks back to the writer's own candidate list. Before the fix `tabw_set_writer` called `tabw_alts`,
     /// which called `table_of` -> `tabw_writer` -> `tabw_set_writer` for the same candidate and overflowed the stack. The
     /// reader is created after the writer (its own `phasor~` source), so Pd runs it before the writer in the DSP chain;
@@ -1659,9 +1657,9 @@ mod tabwsetrt {
 
     #[test]
     fn an_out_of_range_table_a_control_tabwrite_writes_no_longer_refuses() {
-        // Cycle 210 (w1-tabset-narrow): a control `tabwrite wrx` on a table OUTSIDE the `mod 3` id range (an id the
-        // counter never reaches). Before cycle 210 the writer's `tabw_alts` took `wrx` as a candidate and refused it
-        // (a control-written candidate); now the narrowed list drops it, so the full graph (control plan + signal
+        // A control `tabwrite wrx` on a table OUTSIDE the `mod 3` id range (an id the
+        // counter never reaches). The writer's narrowed `tabw_alts` list does not take `wrx` as a
+        // (control-written, refused) candidate, so the full graph (control plan + signal
         // module) lowers. The extra control tabwrite is unconnected (like a real patch's second writer).
         let extra = "#X obj 0 0 tabwrite wrx;\n".to_string() + &table("wrx", 4);
         for mode in PD_MODES {
@@ -1700,7 +1698,7 @@ mod tabwsetrt {
     }
 }
 
-/// Cycle 82 (w1-bp, B78 BF-24): the end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
+/// The end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
 /// is checked in `src/control/bf24_cycle82_tests.rs`).
 mod bf24_cycle82 {
     use crate::pdparse::parse_patch_hvcc as parse_patch;
@@ -1748,7 +1746,7 @@ mod bf24_cycle82 {
     }
 }
 
-/// Cycle 50 (B50): an unknown box anywhere in the patch is refused by the class check and, through the whole lowering,
+/// An unknown box anywhere in the patch is refused by the class check and, through the whole lowering,
 /// by `build_ctx_module_from_graph_seeded` (the class-check-only tests stay in `src/control/strict_tests.rs`).
 mod strict_tests {
     use crate::control::*;
@@ -1774,7 +1772,7 @@ mod strict_tests {
 
     #[test]
     fn b50_unknown_box_anywhere_is_refused() {
-        // The judge's cycle-47 reproducer: an unconnected unknown box beside a working chain.
+        // The reproducer: an unconnected unknown box beside a working chain.
         let e = chk(CHAIN, "#X obj 100 100 foobarxyz 3;", CHAIN_CONN).unwrap_err();
         assert!(
             e.starts_with("control: `foobarxyz` (node 3): class `foobarxyz`"),

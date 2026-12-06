@@ -15,7 +15,7 @@
 #                     # fm-gate and plib-gate, in that order (hvcc mode's expected
 #                     # refusals are the tests leg's `refused` rows, tests/cases/hvrefused.mk; mainline hvcc's
 #                     # supported.md rows its tests/cases/hvscope.mk rows)
-#   ci/run.sh bench   # the loop repo's pdlang-tools/bench (mounted from PDLANG_BENCH_SRC): its self-test, then
+#   ci/run.sh bench   # a pdlang-tools/bench checkout (mounted from PDLANG_BENCH_SRC): its self-test, then
 #                     # bench_pd.py + bench_fm.py on a release pdlang (each mode vs hvcc -O2 and libpd) -- NUMBERS,
 #                     # not a pass/fail; exits non-zero only on a missing mount or a harness error
 #   ci/run.sh fm [fm_report.py args]
@@ -278,7 +278,7 @@ full () {
   say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as harness/forms/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows, and the C externals library of externals/build.sh for native, wasm32 and thumbv7em linked with its lrshift~ / choice patches, natively, on wasm32 under wasmtime bit for bit the native render, and for thumbv7em with the OWL flags, its -emit-header naming the library and the setup symbols) passes, and so do the library's own checks (make -C tests extlib: no stdio, heap or syscall reference in the arm library, its shim state and pools, the shim's formatter); FascinationMachine I + II + III + IV + V match hvcc; the gated OWL library patches keep matching hvcc)"
 }
 
-# bench tier: MEASUREMENT, not a pass/fail gate. The bench lives in the loop repo's pdlang-tools/bench,
+# bench tier: MEASUREMENT, not a pass/fail gate. The bench lives in pdlang-tools/bench, outside this repository,
 # mounted read-only by ci/container.sh from PDLANG_BENCH_SRC (ci/README.md "Inputs"), and measures this
 # tree (its harness modules and testdata, found through PDLANG_TREE): bench_pd.py (hvcc speed patches + kernel
 # rows) and bench_fm.py (FascinationMachine I-V), each pdlang mode vs hvcc -O2 and libpd, thumbv7em .text,
@@ -470,7 +470,7 @@ plibpd_gate () {
 # (-fcompat=<mode>), and compares against harness/baselines/fmpd-<mode>.json, with
 # harness/baselines/fmpd-deviations-<mode>.txt when it exists. FAILS when an unlisted row is below
 # its baseline by more than 0.1 dB (a row >= 90 dB in its baseline that stays >= 90 dB is held,
-# reported MOVED) or below 90 dB, a listed row is below 80 dB (K5), a row is an error, a baseline
+# reported MOVED) or below 90 dB, a listed row is below 80 dB, a row is an error, a baseline
 # row is missing or a row is not in the baseline, or the runner errors (rc 2, e.g. no
 # FascinationMachine corpus: PDLANG_FM_SRC). $3 replaces the baseline and $4 the deviations file:
 # TESTING ONLY (`ci/run.sh fmpd-gate --baseline FILE --deviations FILE`).

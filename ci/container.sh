@@ -25,7 +25,7 @@
 #     host and in the container. The container also gets PDLANG_GOLDEN_CACHE.
 #   * the cyclone externals library $PDLANG_CYCLONE_SRC (read-only; a checkout of the pdlang-cyclone repo, which
 #     `ci/run.sh cyclone-ext` checks against ci/cyclone.pin and runs; skipped with a note when unset or absent)
-#   * the benchmark scripts $PDLANG_BENCH_SRC (read-only; the loop repo's pdlang-tools/bench, which `ci/run.sh bench`
+#   * the benchmark scripts $PDLANG_BENCH_SRC (read-only; a pdlang-tools/bench checkout outside this repository, which `ci/run.sh bench`
 #     runs; skipped with a note when unset or absent)
 # These seven inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE,
 # C_CYCLONE, C_BENCH below), which the harness assumes; the env vars say where they are on the host and have no default:
@@ -80,8 +80,8 @@ PLIB_SRC="${PDLANG_PLIB_SRC:-}"
 OWLPROG_SRC="${PDLANG_OWLPROG_SRC:-}"
 CYCLONE_SRC="${PDLANG_CYCLONE_SRC:-}"
 BENCH_SRC="${PDLANG_BENCH_SRC:-}"
-# The persistent cargo build cache (PDLANG_CARGO_CACHE, an absolute host path; the loop sets it for its
-# Curator's gates): when set, it is mounted read-write at the same path, the cargo home is
+# The persistent cargo build cache (PDLANG_CARGO_CACHE, an absolute host path, e.g. for a
+# shared gate runner): when set, it is mounted read-write at the same path, the cargo home is
 # $PDLANG_CARGO_CACHE/cargo_home and `run`'s default target dir is $PDLANG_CARGO_CACHE/target (see
 # use_cache_target), so builds are incremental across sessions and worktrees. Unset: both in scratch.
 CARGO_CACHE="${PDLANG_CARGO_CACHE:-}"

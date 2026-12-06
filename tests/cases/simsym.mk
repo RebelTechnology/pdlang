@@ -1,5 +1,5 @@
 # Lists led by `list` and lists holding symbols on the static loadbang schedule in libpd and pdlang mode
-# (docs/DESIGN-control-runtime.md, "Scope rule (B26)"): Pd's message box sends `list a b ...` as the list of the
+# (docs/DESIGN-control-runtime.md, "Scope rule"): Pd's message box sends `list a b ...` as the list of the
 # atoms after the word (`messresponder_list`, src/g_text.c at f009fd8d), `print` writes a list led by a float
 # without it and a one-symbol list as `symbol s` (`print_list`, src/x_interface.c), and `unpack` sends each atom by
 # its slot's type, a symbol as `symbol s` (`unpack_list`, src/x_connective.c). Each patch runs from its loadbang

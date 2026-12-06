@@ -1,4 +1,4 @@
-//! Cycle 139 (w1-pdctlexpr): the pure parts of [`super`]: Pd's `%g` atom text, its float-atom recognition, the
+//! The pure parts of [`super`]: Pd's `%g` atom text, its float-atom recognition, the
 //! literal typing, the conversions and libpd's vectorised `ex_dofact` order.
 use super::*;
 

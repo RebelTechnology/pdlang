@@ -1,4 +1,4 @@
-//! pdlang's Pd FILE tokenizer -- cycle 45 PROTOTYPE (B-OP3 first half, `docs/DESIGN-parser.md` §1).
+//! pdlang's Pd FILE tokenizer (`docs/DESIGN-parser.md` §1).
 //!
 //! **Not wired in.** No emit path and no `main.rs` code calls this module; it exists so the
 //! design's tokenizer can be proven over every `.pd` the project reads (and differentially
@@ -31,7 +31,7 @@
 //!   (hvcc `RE_WIDTH = r", f \d+$"`); [`split_records`] strips it into [`Record::width`].
 //!
 //! Every token carries its [`Pos`] (byte offset, 1-based line, 1-based byte column) so the
-//! parser built on it can emit clang-style `file:line:col: error: ...` diagnostics (D57).
+//! parser built on it can emit clang-style `file:line:col: error: ...` diagnostics.
 //! The lexer never panics and never fails: malformed input becomes a [`Diag`].
 
 use std::fmt;
@@ -372,8 +372,8 @@ pub(crate) struct Record {
     /// `false` only for a trailing record with no `;` (an error; see [`lex_records`]).
     pub(crate) terminated: bool,
     /// Byte offset of the terminating `;` (the source length for an unterminated record), so
-    /// `src[start.offset..end]` is the record's raw text (cycle 46: `pdtree`'s `Compat::Pdparse`
-    /// view needs it).
+    /// `src[start.offset..end]` is the record's raw text (`pdtree`'s `Compat::Pdparse` view
+    /// needs it).
     pub(crate) end: usize,
 }
 
@@ -938,7 +938,7 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------------------
-    // The step-4 proof driver (cycle 45). Run in the container:
+    // The step-4 proof driver. Run in the container:
     //   cargo test --lib -- --ignored corpus_driver --nocapture
     // with PDLEX_MANIFEST (default crates/pdlang-front/testdata/parser-cycle45/manifest.tsv) and
     // PDLEX_REPORT (where to write the full report).
@@ -1004,7 +1004,7 @@ mod tests {
                         "obj" => {
                             let name = raw(4).unwrap_or_default();
                             let args = a.iter().skip(5).map(|t| raw_arg(t, src)).collect();
-                            // Cycle 85: `loadbang` / `r __hv_init` keep raw tokens (pdparse).
+                            // `loadbang` / `r __hv_init` keep raw tokens (pdparse).
                             let hv_init = pdparse::keeps_hv_init_raw(
                                 &name,
                                 a.get(5).map(|t| t.raw(src).into_owned()).as_deref(),
@@ -1289,7 +1289,7 @@ mod tests {
                     d_flat_diff.push(format!("{}\n    {}", path, why.join("\n    ")));
                 }
             } else {
-                // flattened by pdparse (cycle 41/42): compare node MULTISETS; pdparse drops
+                // flattened by pdparse: compare node MULTISETS; pdparse drops
                 // the child canvases' inlet / outlet objects and renumbers.
                 let mut want: BTreeMap<String, i64> = BTreeMap::new();
                 for (n, d) in pr.nodes.iter().zip(&pr.depth) {
@@ -1395,7 +1395,7 @@ mod tests {
         assert_eq!(py_mismatch, 0, "rust lexer != python port");
     }
 
-    // ---- cycle 156 (w3-tests, M8 O6): Diag's warning form, and the differential helpers on small patches ----
+    // ---- Diag's warning form, and the differential helpers on small patches ----
 
     #[test]
     fn diag_warning_renders_and_display_is_input() {
