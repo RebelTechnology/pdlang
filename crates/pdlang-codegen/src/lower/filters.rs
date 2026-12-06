@@ -8,10 +8,10 @@ use super::{
 };
 use std::rc::Rc;
 
-/// `bp~`'s creation args (cycle 22): `$1` = fc (default 22050, hvcc `@hv_arg $1
+/// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
 /// fc float 22050`), `$2` = q (default 1, `@hv_arg $2 q float 1`). hvcc's values
 /// are C `float`s (`cVar_init_f(.., 440.0f)`), so both round through f32. A
-/// non-numeric arg is an honest hard error (C6). Extra args are ignored, as
+/// non-numeric arg is an honest hard error. Extra args are ignored, as
 /// hvcc's abstraction declares only `$1`/`$2`.
 pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
     let arg = |i: usize, name: &str, default: f32| -> Result<f32, String> {
@@ -132,20 +132,20 @@ pub(super) fn pd_bp_coefs_ir<'ctx>(
     (gain, coef1, coef2)
 }
 
-/// `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` creation args (cycle 31) folded to
+/// `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` creation args folded to
 /// hvcc's `SignalBiquad_k` coefficients `(b0, b1, b2, a1, a2)`, each an f32:
 /// `b0 = $3` (default 1, `@hv_arg $3 x0 float 1`), `b1 = $4`, `b2 = $5`
 /// (default 0), and the loadbang chain's `a1 = $1 * -1.0f`, `a2 = $2 * -1.0f`
 /// (`__var $N` default 0, `cBinop_k_onMessage(.., HV_BINOP_MULTIPLY, -1.0f, ..)`,
 /// so a missing `$1` gives a1 = -0.0). A non-numeric arg, or more than five
-/// args (unverified), is a hard error (C6).
+/// args (unverified), is a hard error.
 // `fb * -1.0` deliberately mirrors hvcc's control `* -1` (f32 multiply).
 #[allow(clippy::neg_multiply)]
 pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), String> {
     biquad_args_mode(node, false)
 }
 
-/// [`biquad_args`] for a compatibility mode (cycle 132, pdref cause D). In hvcc
+/// [`biquad_args`] for a compatibility mode. In hvcc
 /// mode (`follows_pd == false`) a missing ff1 (`$3`) is hvcc's `@hv_arg`
 /// default 1. In libpd / pdlang mode it is 0: Pd's `sigbiquad_list` reads every
 /// coefficient with `atom_getfloatarg`, which gives 0 for a missing atom. The
@@ -179,8 +179,8 @@ pub(super) fn biquad_args_mode(
     let (fb1, fb2) = (arg(0, 0.0)?, arg(1, 0.0)?);
     let ff1_default = if follows_pd { 0.0 } else { 1.0 };
     let (ff1, ff2, ff3) = (arg(2, ff1_default)?, arg(3, 0.0)?, arg(4, 0.0)?);
-    // Cycle 134 (w1-pdfiltcoef): Pd's sigbiquad_new runs sigbiquad_list on the args, whose stability test zeroes all
-    // five coefficients of an unstable pole pair (libpd.a d_filter.o; 35ea9b65:harness/evidence/pdfiltcoef-cycle134).
+    // Pd's sigbiquad_new runs sigbiquad_list on the args, whose stability test zeroes all
+    // five coefficients of an unstable pole pair (libpd.a d_filter.o).
     let [fb1, fb2, ff1, ff2, ff3] = if follows_pd {
         pdlang_control::control::pd_biquad_list([fb1, fb2, ff1, ff2, ff3])
     } else {
@@ -190,7 +190,7 @@ pub(super) fn biquad_args_mode(
 }
 
 /// hvcc's `bp~` loadbang control chain, emitted at init in hvcc's f32 order from
-/// the RUNTIME sample rate (cycle 22, D46). Transcribed from hvcc's generated C
+/// the RUNTIME sample rate. Transcribed from hvcc's generated C
 /// for verbatim test-bp.pd (evidence section 1); every op is a C `float`
 /// control binop/unop (`HvControlBinop.c` `cBinop_perform_op`,
 /// `HvControlUnop.c`, `HvUtils.h`):
@@ -291,7 +291,7 @@ pub(super) fn bp_coeffs_ir<'ctx>(
     (b0, a1, a2)
 }
 
-/// Shapes of `ftom~` / `powtodb~` / `rmstodb~` (cycle 41) that pdlang still
+/// Shapes of `ftom~` / `powtodb~` / `rmstodb~` that pdlang still
 /// refuses, each under its own diagnostic (the compliance suite's `tests/cases/hvrefused.mk` rows check this text).
 /// The three bodies have ONE `inlet~` and read no `$N`; pdlang lowers only the
 /// bare object with a connected signal inlet 0:
@@ -337,7 +337,7 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
 }
 
 /// abs~ / exp~ / q8_sqrt~ / cos~ have exactly ONE signal inlet (`inlet~`); an
-/// edge into any other inlet is a hard error (C6).
+/// edge into any other inlet is a hard error.
 pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
     if let Some(e) = patch
         .edges
@@ -353,8 +353,8 @@ pub(super) fn unop_inlet_check(patch: &Patch, src: &pdparse::Node) -> Result<(),
     Ok(())
 }
 
-/// hvcc's `cos~` (pd2hv `libs/pd/cos~.pd`, cycle 27), VERIFIED against the .pd
-/// AND hvcc's generated `process()` (evidence section 1). Body (object index:
+/// hvcc's `cos~` (pd2hv `libs/pd/cos~.pd`), VERIFIED against the .pd
+/// AND hvcc's generated `process()`. Body (object index:
 /// class): 6 `wrap~` -> 4 `-~ 0.5` -> 5 `abs~` -> 3 `-~ 0.25` -> 0 `*~ 6.28319`
 /// = x; 9 `*~` x*x = x2; 7 x*x2 = x3; 8 x3*x2 = x5; 17 x5*x2 = x7; 20 x7*x2 = x9;
 /// 15 `*~ 0.166667` (x3); 14 `-~` x - that; 16 `*~ 0.00833333` (x5) -> 13 `+~`;
@@ -398,7 +398,7 @@ pub(super) fn cos_expansion(cos_index: usize, input: Signal) -> Signal {
     Signal::Fma(node_key(cos_index), x9, sc(2.75573e-06_f32), sig(&s3))
 }
 
-/// Cycle 105 (B105 step 2): if `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
+/// If `sig` is the root of a [`cos_expansion`] (its last `Fma`, keyed by
 /// the cos~ node, whose `x9` operand carries that cos~'s inner key), the cos~'s own input: the
 /// left operand of the `wrap~` subtraction. `None` for every other node. `-fcompat=libpd` lowers
 /// such a root as Pd's table lookup of that input (`eval.rs`); the series nodes are not emitted.
@@ -436,7 +436,7 @@ pub(super) fn cos_expansion_input<'a>(sig: &'a Signal) -> Option<&'a Signal> {
         left(w, 1)
     };
     // The keys are cos_expansion's own: a root whose body no longer has this shape is a
-    // lowering bug, never a silent fall-back to the series (C6).
+    // lowering bug, never a silent fall-back to the series.
     Some(walk().unwrap_or_else(|| panic!("cos~ node {}: cos_expansion shape changed", ci)))
 }
 
@@ -444,7 +444,7 @@ pub(super) fn cos_expansion_input<'a>(sig: &'a Signal) -> Option<&'a Signal> {
 /// `max~` / `min~`) from the parse: a scalar creation-arg if the node carries
 /// one (`*~ 0.5`, `-~ 0.5`, `/~ 2.0`, `max~ 0`), else a second signal on inlet 1
 /// (the two-signal form). A binop with neither is a hard error, never a silent
-/// guess (C6). `class` names the object for the error message. Shared by all six
+/// guess. `class` names the object for the error message. Shared by all six
 /// binops — their operand resolution is identical; only the emitted LLVM op
 /// differs.
 pub(super) fn resolve_binop_right(
@@ -460,9 +460,8 @@ pub(super) fn resolve_binop_right(
         Some(scalar) => {
             // A signal into the RIGHT inlet of a scalar-arg binop (`*~ 0.5`):
             // Pd makes that inlet control-rate, while hvcc's HLangBinop (`ff`
-            // format) silently drops the arg and multiplies two signals. Before
-            // cycle 25 pdlang silently dropped the EDGE. Unverified against Pd
-            // semantics -> honest hard error (C6), never a silent drop.
+            // format) silently drops the arg and multiplies two signals. Unverified
+            // against Pd semantics -> honest hard error, never a silent drop.
             if let Some(e) = patch
                 .edges
                 .iter()
@@ -476,7 +475,7 @@ pub(super) fn resolve_binop_right(
                     class, src.index, scalar, e.src_node
                 ));
             }
-            // B27: the value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the
+            // The value is hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal; the
             // identity reductions above stay on the f64 (HLangBinop.py:102-135).
             Ok(BinRight::Scalar(arg_f32(scalar) as f64))
         }

@@ -1,9 +1,9 @@
-//! Cycle 161 (w1-mtabosc, D5 / B-OP10 step 3 part 3b first half, B88): the pd-mode `tabosc4~` / `tabplay~` over a
+//! The pd-mode `tabosc4~` / `tabplay~` over a
 //! table a control `tabwrite` / `array set` writes at run time read the table's queue cells (eval/tabsig.rs
 //! `mtab_buf`). The JIT of the ctx module against the scalar models (`tabosc_ref_tick`; tabplay_cycle149_tests.rs's
 //! `ref_msg` / `ref_tick`) on the table's contents at each tick's start as the queue's reference machine holds them
 //! (`QueuePlan::run_cell`), sample for sample in both pd modes; a written table tabosc4~ rejects; every shape still
-//! refused, by its text; hvcc mode unchanged. The renders against libpd: 35ea9b65:harness/evidence/mtabosc-cycle161/RESULTS.md.
+//! refused, by its text; hvcc mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
 
@@ -134,7 +134,7 @@ fn play_patch(msg: &str) -> String {
     )
 }
 
-/// DoD 2: `tabosc4~` (a signal and a float frequency) over a 19-point table (2^4 + 3) a metro `tabwrite` and a
+/// `tabosc4~` (a signal and a float frequency) over a 19-point table (2^4 + 3) a metro `tabwrite` and a
 /// load-time `array set` write, against `tabosc_ref_tick` on each tick's contents, bit for bit, both pd modes.
 #[test]
 fn tabosc4_over_a_written_table_equals_the_model() {
@@ -242,7 +242,7 @@ fn bits(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
 }
 
-/// DoD 2: `tabplay~` (bang, a float start, a (start, length) list, a negative start) over a 400-point table a metro
+/// `tabplay~` (bang, a float start, a (start, length) list, a negative start) over a 400-point table a metro
 /// `tabwrite` and a load-time `array set` write while it plays, against the model on each tick's contents, both pd
 /// modes.
 #[test]
@@ -305,7 +305,7 @@ fn lowers(text: &str, mode: pdparse::CompatMode) {
     }
 }
 
-/// DoD 2: the shapes cycle 160 refused for `tabosc4~` / `tabplay~` over a written table now lower; every shape still
+/// The shapes of `tabosc4~` / `tabplay~` over a written table lower; every shape still
 /// not built over a table written at run time is refused, its text naming it.
 #[test]
 fn each_unbuilt_shape_keeps_its_refusal() {
@@ -354,7 +354,7 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             written("#X obj 0 0 soundfiler;\n#X msg 0 0 read x.wav tt;\n", "#X connect 9 0 8 0;\n"),
             "`soundfiler`".to_string(),
         ),
-        // Cycle 162 (w1-ctltr4): the control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
+        // The control `tabread4` over a written table is built (ctltr4_cycle162_tests.rs).
         (
             written(
                 "#X obj 0 0 array size tt;\n#X msg 0 0 4;\n#X obj 0 0 tabplay~ tt;\n#X obj 0 0 dac~;\n",
@@ -383,7 +383,7 @@ fn each_unbuilt_shape_keeps_its_refusal() {
                 "#X connect 8 0 9 0;\n#X connect 1 0 10 0;\n#X connect 10 0 8 0;\n",
             ),
             // A `set` into the reader: a message into a signal object on the queue (plan.rs's queue-coupling text,
-            // as cycle 160's `tabread~` case).
+            // as the `tabread~` case of `mtabsig_cycle160_tests`).
             "`tabosc4~` (node 8): a message into this signal object (a `set` or a float into a signal table reader, \
              say) is not lowered in a patch the run-time queue lowers"
                 .to_string(),
@@ -396,7 +396,7 @@ fn each_unbuilt_shape_keeps_its_refusal() {
             "`tabplay~` (node 8): a `set` message into `tabplay~` (Pd's tabplay_tilde_set".to_string(),
         ),
         (
-            // Cycle 167 (w1-tabset): a constant `set` from a message box wired to the `tabwrite` is lowered (control
+            // A constant `set` from a message box wired to the `tabwrite` is lowered (control
             // tabset_cycle167_tests.rs); one relayed through a `t a` keeps the refusal.
             written(
                 "#X obj 0 0 tabosc4~ tt;\n#X obj 0 0 dac~;\n#X msg 0 0 set uu;\n#X obj 0 0 table uu 8;\n\

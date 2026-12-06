@@ -50,7 +50,7 @@ fn render(text: &str, mode: CompatMode, sr: f64, n: usize, call: usize) -> (Vec<
 /// Pd's `sigdelwrite_perform` + `sigvd_perform` at block length `n` (`x_vecsize`, the canvas's block): the line `x`
 /// written by a `delwrite~ <wms>` (`c_n = pd_cn_bs`, 4 guard samples before the ring), read by a vd~ with delay
 /// `dms` (ms per sample) that Pd runs after (`writer_first`) or before the writer in each block. At `n` = 64 this
-/// is cycle 117's `pd_ref_in`.
+/// is `pdvd_cycle117_tests::pd_ref_in`.
 pub(super) fn pd_ref_n(
     x: &[f32],
     dms: &[f32],

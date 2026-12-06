@@ -319,7 +319,7 @@ fn host_send_passes_the_entry_index_and_float_atoms() {
 }
 
 /// The import exists ONLY in a module whose patch sends to a MIDI output name; a MIDI-input-only
-/// module (cycle 54) and a print / metro module do not declare it.
+/// module and a print / metro module do not declare it.
 #[test]
 fn host_send_import_only_when_needed() {
     let ctx = Context::create();
@@ -343,7 +343,7 @@ fn host_send_import_only_when_needed() {
     );
 }
 
-/// Cycle 89 (w2-midiout, B99 (a) + (c); quotes 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the
+/// The
 /// JIT's host output calls of `midiout` (a float, a list of 3 bytes, a bang; a port argument and a port inlet; a MIDI thru)
 /// and of a USER send of a LONGER list equal the reference machine's, for block partitions 1024 and 1,7,64,480,13; and the
 /// calls themselves are the ones each mode's rule names.
@@ -420,7 +420,7 @@ fn jit_equals_reference_midiout_and_user_sends() {
     assert_eq!(got, [(0, h_note, vec![60.0, 100.0, 3.0, 9.0])]);
 }
 
-/// Cycle 89: the import exists in a module with `midiout` and in one with only a USER `s __hv_<x>out @hv_param`; a user
+/// The import exists in a module with `midiout` and in one with only a USER `s __hv_<x>out @hv_param`; a user
 /// `s __hv_midiout @hv_param` is no host parameter (no type 1 / 3 entry), as hvcc filters it from its out parameters
 /// (MO15), but a "send out" entry (type 5) like `midiout`'s own sends.
 #[test]

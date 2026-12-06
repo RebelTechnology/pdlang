@@ -1,4 +1,4 @@
-//! Cycle 159 (w3-tr4float, B125): the pd-mode `tabread4~` splits its read position in f32 when it has no onset
+//! The pd-mode `tabread4~` splits its read position in f32 when it has no onset
 //! (an unconnected inlet 1, or a constant +-0 one) and in f64 otherwise. Both equal the scalar model `tabsig_ref`
 //! (d_array.c as libpd.a computes it) bit for bit: through a JIT of `tabsig_sample` alone over every power-of-two band
 //! of x from 2^-30 to 2^31, the integers and half-integers near 1 and n - 3, +-inf and NaN, on tables of 4, 5 and
@@ -116,7 +116,7 @@ fn with_jit(
     check(&|x, o| unsafe { jf.call(x, o) });
 }
 
-/// DoD 1: the float split (no onset) equals the model with onset 0 bit for bit, at -O0 and -O2, on every x and table.
+/// The float split (no onset) equals the model with onset 0 bit for bit, at -O0 and -O2, on every x and table.
 #[test]
 fn float_split_equals_pd_model_bit_for_bit() {
     for n in SIZES {
@@ -302,7 +302,7 @@ fn noise_patch(onset: &str) -> String {
     )
 }
 
-/// DoD 1: the shipped -O2 IR of a no-onset (or `[sig~ 0]`-onset) `tabread4~` has no double operation in its render
+/// The shipped -O2 IR of a no-onset (or `[sig~ 0]`-onset) `tabread4~` has no double operation in its render
 /// code; a signal onset keeps its fpext (and so its double split).
 #[test]
 fn o2_ir_of_a_zero_onset_reader_has_no_double() {

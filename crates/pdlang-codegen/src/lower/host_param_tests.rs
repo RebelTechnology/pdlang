@@ -107,7 +107,7 @@ fn descriptor(ee: &inkwell::execution_engine::ExecutionEngine) -> Vec<(String, u
 type Ev = pdlang_control::control::HostEvent;
 
 /// A param_vectors.py event list: a receiver NAME is hashed with hvcc's hash (pdlang's
-/// `hv_hash_str`, unit-tested against hvcc's constants since cycle 54).
+/// `hv_hash_str`, unit-tested against hvcc's constants).
 fn events(text: &str) -> Vec<Ev> {
     let mut v = Vec::new();
     for l in text.lines() {

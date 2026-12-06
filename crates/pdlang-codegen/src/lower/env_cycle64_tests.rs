@@ -31,7 +31,7 @@ fn jit(pd: &str, total: u32, parts: &[u32]) -> (Vec<(u32, String, f32)>, Vec<f32
     jit_o(pd, total, parts, 0)
 }
 
-/// [`jit`] after the IR mid-end at `level` (cycle 114, B114), run for the host target as the native emit does.
+/// [`jit`] after the IR mid-end at `level`, run for the host target as the native emit does.
 fn jit_o(pd: &str, total: u32, parts: &[u32], level: u8) -> (Vec<(u32, String, f32)>, Vec<f32>) {
     use inkwell::targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetMachine};
     use inkwell::OptimizationLevel;
@@ -92,7 +92,7 @@ fn jit_o(pd: &str, total: u32, parts: &[u32], level: u8) -> (Vec<(u32, String, f
     (SEEN.with(|s| s.borrow().clone()), l)
 }
 
-/// sEnv HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E5]-[E7]) in f32, the reference for the JIT.
+/// sEnv HV_SIMD_NONE in f32, the reference for the JIT.
 fn env_ref(x: impl Fn(usize) -> f32, total: usize, w: usize, p: usize) -> Vec<(usize, f32)> {
     let mut h: Vec<f32> = (0..w)
         .map(|i| {
@@ -127,7 +127,7 @@ const P64A: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10
                         #X obj 10 90 print E;\n#X obj 120 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                         #X connect 0 0 3 0;\n";
 
-/// [Q1] [Q2]: the stamp is the process() call's START + 1 (blocks of 1000: 1001, 1001, 2001, 2001; blocks of 1:
+/// The stamp is the process() call's START + 1 (blocks of 1000: 1001, 1001, 2001, 2001; blocks of 1:
 /// the completing frame + 1), the value equals the f32 reference, a message queued in the LAST frame of the
 /// render does not run inside it.
 #[test]
@@ -156,7 +156,7 @@ fn env_stamp_is_block_start_plus_one() {
     assert_eq!(pe.len(), 3);
 }
 
-/// [E5] window / period args on a ramp (p64b's class) and an env~ value driving a queue sig~ (p64c's class): the
+/// Window / period args on a ramp (p64b's class) and an env~ value driving a queue sig~ (p64c's class): the
 /// sig~ takes the value from the frame after the window completes; partitions agree.
 #[test]
 fn env_args_ramp_and_sig_target() {
@@ -184,7 +184,7 @@ fn env_args_ramp_and_sig_target() {
     assert_eq!(l[1099].to_bits(), v.to_bits());
 }
 
-/// Cycle 114 (w1-midend, B114): `env~ 0` (window clamped to 1, crates/pdlang-codegen/testdata/forms-probes/probes/f83_ev07.pd) makes the Hann
+/// `env~ 0` (window clamped to 1, crates/pdlang-codegen/testdata/forms-probes/probes/f83_ev07.pd) makes the Hann
 /// weight 0.5 * (1 - cosf(0 / 0)): hvcc divides at run time and prints the target's default NaN (x86-64: sign set,
 /// `-nan`). The printed value is the same NaN at every mid-end level (LLVM folds a constant 0/0 to `+nan`).
 #[test]
@@ -194,7 +194,7 @@ fn env_window_one_nan_does_not_depend_on_folding() {
     let (p0, _) = jit_o(pd, 256, &[64], 0);
     assert!(!p0.is_empty(), "env~ 0 prints");
     assert!(p0.iter().all(|x| x.2.is_nan()), "every print is a NaN");
-    // C1's NaN rule: any NaN matches any NaN, whatever its sign (an emulated x86-64 gives `+nan`).
+    // The oracle's NaN rule: any NaN matches any NaN, whatever its sign (an emulated x86-64 gives `+nan`).
     let nan_eq =
         |p: &[(u32, String, f32)]| p.iter().map(|x| (x.0, x.2.is_nan())).collect::<Vec<_>>();
     for level in 1..=3u8 {

@@ -1,4 +1,4 @@
-//! Cycle 164 (w1-hvtabread, D7 step 3): hvcc-mode `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd under
+//! hvcc-mode `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd under
 //! HV_SIMD_NONE) against the scalar model `hv_tabsig_ref`, bit for bit through the JIT of the ctx module; hand values;
 //! the fused multiply-add hvcc's fma_replacement builds; hvcc's table sizing; each new hvcc-mode refusal by its text;
 //! libpd / pdlang mode unchanged.
@@ -86,7 +86,7 @@ fn num(s: &str) -> f32 {
     s.parse::<f64>().unwrap() as f32
 }
 
-/// DoD 2: constant indices at every edge, both readers: the JIT equals hvcc's model bit for bit.
+/// Constant indices at every edge, both readers: the JIT equals hvcc's model bit for bit.
 #[test]
 fn hv_tabread_jit_equals_hvcc_model() {
     for x in IDX {

@@ -160,7 +160,7 @@ pub(crate) fn emit_host_gui<'ctx>(
     }
 }
 
-/// The `host-gui-box` warnings of a `-fhost-gui` build (the operator's answer to the design's Q6: a warning, which
+/// The `host-gui-box` warnings of a `-fhost-gui` build (a warning, which
 /// `-Werror=host-gui-box` makes an error for a strict host): one per box of the table `t` that is listed IN but has
 /// no input target (its index not in `ins`: `pdlang_gui_input` / `pdlang_box_click` on it answer 0), or listed OUT
 /// but has no display entry (not in `outs`: `pdlang_host_gui` never reports it). Such a box is one the build

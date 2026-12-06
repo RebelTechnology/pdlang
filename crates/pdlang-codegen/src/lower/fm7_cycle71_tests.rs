@@ -41,7 +41,7 @@ fn sub_graph_read_order_probes() {
     }
 }
 
-/// The refused shapes keep a cause (C6): a read and its send in two graphs first reached from one leaf, two connected
+/// The refused shapes keep a cause: a read and its send in two graphs first reached from one leaf, two connected
 /// s~ of one name in a sub-patch, a sub-patch read reaching an unmodelled leaf. An `r~` at the root beside sends and
 /// receives in a sub-patch is planned on its own (here: no send of its name, the read's own error).
 #[test]
@@ -129,9 +129,9 @@ fn fm_v_birds_read_first() {
         HvGraphs::delay(&p).var_read_first(B + 48, B + 49, &[B + 48]),
         Ok(true)
     );
-    // Cycle 71 measured SendRecvPlan::build stopping in DelayPlan on pingpong5~'s `line~` -> `delread~`
-    // (runtime delay-time messages). Cycle 72 (w1-fm8): that SIGNAL edge is dropped as hvcc drops it (quotes
-    // fm8-cycle72 [D2]-[D7]), so the plan builds; the birds read stays the previous sample and both pingpong5~
+    // pingpong5~'s `line~` -> `delread~` (runtime delay-time messages): that SIGNAL edge is dropped as hvcc
+    // drops it (quotes `harness/testdata/fm8-cycle72/hvcc_quotes.txt`), so the plan builds; the birds read stays
+    // the previous sample and both pingpong5~
     // reads keep their creation-argument 100 ms.
     let srp = SendRecvPlan::build(&p).expect("plans");
     assert_eq!(srp.reads.get(&(B + 49)), Some(&ReadKind::Delayed(B + 48)));

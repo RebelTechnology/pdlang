@@ -1,10 +1,10 @@
-//! Cycle 91 (w1-cycbit, B78 BF-7 / BF-24 / BF-25): the four cyclone bitwise objects `bitand~` `bitor~` `bitxor~` `bitnot~`.
+//! The four cyclone bitwise objects `bitand~` `bitor~` `bitxor~` `bitnot~`.
 //! Their libs/cyclone abstraction reads no creation argument (a `$n`-free body: a creation argument of any kind is
 //! unused), and an inlet with no signal connection (never connected, or fed only by a message, which is dropped) reads
-//! hvcc's ZERO buffer: `x OP 0`, `0 OP y`, `0 OP 0`, `~0 = -1`. Quotes
-//! `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt` BT01-BT23; probes batch 19 `crates/pdlang-codegen/testdata/forms-probes/probes/f88_b[aoxn]*` (the ones
+//! hvcc's ZERO buffer: `x OP 0`, `0 OP y`, `0 OP 0`, `~0 = -1`. Probes
+//! batch 19 `crates/pdlang-codegen/testdata/forms-probes/probes/f88_b[aoxn]*` (the ones
 //! named below; the batch's others are the compliance suite's `tests/patches/hvfsig/hvfsig-f88_b*.pd`) and own `crates/pdlang-codegen/testdata/cycbit-cycle91/probes/f91_cb*`; every expected signal below was also measured on hvcc native and
-//! emcc (`own/hvcc_check.txt`, `forms/hvcc_check.txt`).
+//! emcc.
 
 use super::*;
 

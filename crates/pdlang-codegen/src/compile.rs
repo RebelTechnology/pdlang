@@ -1,4 +1,4 @@
-//! Cycle 156 (M8 part 3 step 2, docs/ARCHITECTURE.md O4 / D2): the compile sequence the two
+//! The compile sequence (docs/ARCHITECTURE.md O4) the two
 //! command-line halves share, load -> build -> verify ([`build`]) and the object emit
 //! ([`emit_object`]).
 //!
@@ -66,9 +66,9 @@ pub struct Request<'a> {
     /// The compile-time capacity of every `delwrite~` table.
     pub max_sr: u32,
     pub abi: Abi,
-    /// Cycle 165 (B132): the `-I <dir>` abstraction folders, in command-line order (empty: today's lookup).
+    /// The `-I <dir>` abstraction folders, in command-line order (empty: today's lookup).
     pub include: &'a [String],
-    /// The fast-math state (C4: the user's `-ffast-math` / `-ffinite-math-only`): in hvcc mode
+    /// The fast-math state (the user's `-ffast-math` / `-ffinite-math-only`): in hvcc mode
     /// every `llvm.maxnum.f32` / `llvm.minnum.f32` call gets the `nnan` flag
     /// ([`mark_minmax_nnan`]); the pd modes ignore it.
     pub finite_math_only: bool,
@@ -428,15 +428,15 @@ fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
 
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
 /// `req.abi` in `ctx` and verify it. Prints nothing but the lowering's warnings ([`build_warned`] keeps them).
-// Cycle 166 (B57): `LoadInfo` grew by its two message lists; the error is returned once per compile.
+// `LoadInfo` grew by its two message lists; the error is returned once per compile.
 #[allow(clippy::result_large_err)]
 pub fn build<'ctx, E>(
     ctx: &'ctx Context,
     req: &Request,
     check: impl FnOnce(&Patch, &LoadInfo) -> Result<(), E>,
 ) -> Result<(Module<'ctx>, LoadInfo), Failure<E>> {
-    // Cycle 145 (B105 'Load order'): the class lookup of the mode (pd modes: Pd's built-in first;
-    // hvcc mode: hvcc's abstraction first). Cycle 165 (B132): plus the `-I` dirs.
+    // The class lookup of the mode (pd modes: Pd's built-in first;
+    // hvcc mode: hvcc's abstraction first). Plus the `-I` dirs.
     let (mut patch, mut info) =
         pdtree::load_patch_file_include(req.path, req.text, req.compat, req.include)
             .map_err(Failure::Load)?;
@@ -586,7 +586,7 @@ pub fn build<'ctx, E>(
     if let Err(e) = module.verify() {
         return Err(Failure::Verify(e.to_string()));
     }
-    // Cycle 166 (B57): hvcc mode refuses a `#X connect` to a missing box, outlet or inlet (hvcc fails on it), after
+    // hvcc mode refuses a `#X connect` to a missing box, outlet or inlet (hvcc fails on it), after
     // every other check, so a patch refused before keeps its diagnostic.
     if !info.hvcc_refusals.is_empty() {
         return Err(Failure::Load(LoadError::Refused(info.hvcc_refusals)));

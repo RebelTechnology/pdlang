@@ -1,5 +1,5 @@
-//! Cycle 95 (w2-delfan, B-OP7 (i)): signal fan-in into `delwrite~` (hvcc quotes `35ea9b65:harness/evidence/delfan-cycle95/hvcc_quotes95d.txt`
-//! DF01-DF12; own sweep rows `7b0a12d8:harness/forms/sweep-rows-delfan.txt`).
+//! Signal fan-in into `delwrite~` (suite rows `hvfsig-df*` of `tests/cases/hvfsig.mk`; probes
+//! `crates/pdlang-codegen/testdata/delfan-cycle95/probes/`).
 
 use super::*;
 use crate::lower::*;
@@ -89,8 +89,7 @@ fn fanin_two_to_six_sources_lower_in_both_abis() {
     }
 }
 
-/// The sum ORDER: the goldens are hvcc's own renders (native and emcc), checked before this test existed
-/// (`35ea9b65:harness/evidence/delfan-cycle95/golden_check.py`): f32 spacing at 1e8 is 8, so `1e8 + 1 == 1e8`.
+/// The sum ORDER: the goldens are hvcc's own renders (native and emcc): f32 spacing at 1e8 is 8, so `1e8 + 1 == 1e8`.
 #[test]
 fn fanin_sum_order_is_hvccs_cascade_order() {
     let big = ["sig~ 100000000", "sig~ 1", "sig~ -100000000"];
@@ -266,7 +265,7 @@ fn repeated_connection_inside_a_sub_patch_still_lowers() {
 
 #[test]
 fn fanin_inside_a_sub_patch_is_unchanged() {
-    // the hv-mode path (a delay line inside a signal sub-patch) took fan-in before cycle 95: it still does, with an hv_seq
+    // the hv-mode path (a delay line inside a signal sub-patch) takes fan-in, with an hv_seq
     for rel in ["df12_sub_writer.pd", "df15_sub_feedback.pd"] {
         let path = format!(
             "{}/testdata/delfan-cycle95/probes/{}",

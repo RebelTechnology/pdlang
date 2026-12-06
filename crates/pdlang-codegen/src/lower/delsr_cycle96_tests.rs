@@ -1,6 +1,5 @@
-//! Cycle 96 (w2-delsr, BACKLOG B15): signal `s~` / `r~` / `throw~` / `catch~` in a patch with delay lines, and cascaded delay lines
-//! with them (hvcc quotes `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own sweep rows
-//! `7b0a12d8:harness/forms/sweep-rows-delsr.txt`, probes under `harness/testdata/delsr-cycle96/probes/`).
+//! Signal `s~` / `r~` / `throw~` / `catch~` in a patch with delay lines, and cascaded delay lines
+//! with them (suite rows `hvfsig-ds*` of `tests/cases/hvfsig.mk`, probes under `harness/testdata/delsr-cycle96/probes/`).
 
 use super::*;
 use inkwell::context::Context;
@@ -24,7 +23,7 @@ fn load(rel: &str) -> Patch {
         rel
     );
     let text = std::fs::read_to_string(&path).expect("probe");
-    // hvcc mode: these tests pin hvcc's rules (cycle 125 gave libpd / pdlang mode Pd's block order, pdsendrecv tests).
+    // hvcc mode: these tests pin hvcc's rules (libpd / pdlang mode take Pd's block order, pdsendrecv tests).
     pdparse::hvcc_mode(pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads"))
 }
 
@@ -282,7 +281,7 @@ fn alias_of_a_delay_read_is_the_same_sample() {
     assert!(l.contains(&0.5));
 }
 
-/// Cascaded delay lines with an s~ / r~ pair (the cascade gate is lifted, cycle 96 step 1): lowered when no delay-line object
+/// Cascaded delay lines with an s~ / r~ pair: lowered when no delay-line object
 /// is in an s~ chain; refused with a cause (not the cascade text) when one is.
 #[test]
 fn cascade_with_sends() {
@@ -344,7 +343,7 @@ fn cascade_with_sends() {
     );
 }
 
-/// An `r~` that reaches a leaf of an unmodelled class beside delay lines is that read's own error (C6): the plan builds, the
+/// An `r~` that reaches a leaf of an unmodelled class beside delay lines is that read's own error: the plan builds, the
 /// module does not.
 #[test]
 fn unmodelled_leaf_is_refused_with_its_cause() {

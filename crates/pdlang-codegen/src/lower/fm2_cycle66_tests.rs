@@ -17,7 +17,7 @@ const PINGPONG_SUB: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 1;\n\
         #X connect 6 0 4 0;\n#X connect 6 0 5 0;\n#X restore 10 50 pd pp;\n#X obj 10 90 dac~;\n\
         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
 
-/// hvcc's per-graph order and hvcc goldens: pinned to -fcompat=hvcc (D112; cycle 117 gave pd modes Pd's vd~).
+/// hvcc's per-graph order and hvcc goldens: pinned to -fcompat=hvcc (the pd modes take Pd's vd~).
 fn parse(pd: &str) -> Patch {
     let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", pd).expect("parses");
     p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
@@ -37,7 +37,7 @@ fn canvases_recorded_by_the_s5_flattening() {
     assert!(flat.canvases.is_empty());
 }
 
-/// [O1]-[O3] [D6] [K1]-[K4]: inside a sub-patch the outlet~ leaf (ordinal 2) is taken before the
+/// Inside a sub-patch the outlet~ leaf (ordinal 2) is taken before the
 /// delwrite~ leaf (ordinal 3): the vd~ reads first. At the root a sub-patch writer (a kept leaf)
 /// runs before dac~ (replaced, last): the vd~ reads after.
 #[test]

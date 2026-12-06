@@ -1,4 +1,4 @@
-//! Cycle 121 (w1-hvqueue, B115 part 1): hvcc mode's run-time queue is hvcc's `HvMessageQueue` (a node pool, a free
+//! hvcc mode's run-time queue is hvcc's `HvMessageQueue` (a node pool, a free
 //! list, a list sorted by timestamp, insert after equal timestamps, pop from the head, `mq_removeMessage` for a
 //! cleared delay) with host messages inserted directly by `pdlang_send`. The JIT of the ctx module against
 //! the reference machine (`QueuePlan::run_host`) and against the order each test pins by hand: the loadbang node

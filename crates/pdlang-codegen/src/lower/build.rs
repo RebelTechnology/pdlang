@@ -29,7 +29,7 @@ use std::rc::Rc;
 /// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
 /// signal and stores it. Scope: `osc~`/`sig~`/`*~`/`+~`/`-~`/`/~`/`dac~` (both
 /// scalar and two-signal binops; `sig~` a constant source); any other object or
-/// missing endpoint is a hard error (C6). Reuses the existing `osc_sample` +
+/// missing endpoint is a hard error. Reuses the existing `osc_sample` +
 /// plain `build_float_mul` / `build_float_add` / `build_float_sub` /
 /// `build_float_div` and a `sig~` `ConstantFP` — no new kernel, 0 fast-math.
 ///
@@ -43,7 +43,7 @@ pub fn build_module_from_graph<'ctx>(
     build_module_from_graph_seeded(ctx, name, patch, None)
 }
 
-/// `build_module_from_graph` with the per-build `noise~` seeds (cycle 21, D45).
+/// `build_module_from_graph` with the per-build `noise~` seeds.
 ///
 /// `noise_seeds[k]` is the integer seed of the k-th `noise~` object of the patch
 /// in FILE order (ascending parsed node index, counting every `noise~` node,
@@ -51,7 +51,7 @@ pub fn build_module_from_graph<'ctx>(
 /// `cRandom_init(.., <seed>)` per noise~ into its C; the harness prints them
 /// (`--print-hvcc-seeds`, cRandom_init order) and the CLI takes them as
 /// `--noise-seed s1[,s2..]`. A patch with a reachable noise~ and NO seeds is an
-/// honest HARD ERROR (C6): hvcc has no canonical seed — it draws a fresh one per
+/// honest HARD ERROR: hvcc has no canonical seed — it draws a fresh one per
 /// build — so there is no default pdlang could truthfully claim to match. A seed
 /// count different from the patch's noise~ count is likewise a hard error.
 pub fn build_module_from_graph_seeded<'ctx>(
@@ -71,7 +71,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
 }
 
 /// `build_module_from_graph_seeded` with an explicit compile-time maximum sample
-/// rate (cycle 32, Plan D62 Option A): the capacity of every `delwrite~` table
+/// rate: the capacity of every `delwrite~` table
 /// is its size at `max_sr`. No effect on patches without delay lines.
 pub(crate) fn build_module_from_graph_opts<'ctx>(
     ctx: &'ctx Context,
@@ -84,7 +84,7 @@ pub(crate) fn build_module_from_graph_opts<'ctx>(
 }
 
 /// `build_ctx_module_from_graph_seeded` with an explicit compile-time maximum
-/// sample rate (cycle 32, see `build_module_from_graph_opts`).
+/// sample rate (see `build_module_from_graph_opts`).
 pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
     ctx: &'ctx Context,
     name: &str,
@@ -96,7 +96,7 @@ pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
 }
 
 /// The persistent-state ABI module for the SAME graphs (and the same hard
-/// errors) as `build_module_from_graph_seeded` (cycle 24, Plan D48 / R13):
+/// errors) as `build_module_from_graph_seeded`:
 /// ```c
 /// int32_t pdlang_ctx_size(void);                     /* bytes, 16-aligned */
 /// void    pdlang_init(void *ctx, double sr);         /* zero/seed all state */
@@ -118,7 +118,7 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
     build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, DEFAULT_MAX_SR)
 }
 
-/// hvcc's `dac~` channel map (cycle 36, B24): for pdlang's two output channels
+/// hvcc's `dac~` channel map: for pdlang's two output channels
 /// (L = 0, R = 1) the dac~ inlet feeding it, if any. hvcc parses each arg with
 /// Python's `int()` (PdAudioIoObject.py:50), gives the dac~ one inlet per arg
 /// (HLangDac.py:37) and adds inlet i into output buffer `args[i] - 1`
@@ -129,7 +129,7 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
 /// non-integer arg, two inlets on one channel (the order of the two `__add~f`
 /// into one buffer is not verified), and an edge into an inlet the args do not
 /// create.
-/// Cycle 94 (B102): the `warning:` lines for receives that have an in-patch sender (so hvcc delivers host messages to them) but
+/// The `warning:` lines for receives that have an in-patch sender (so hvcc delivers host messages to them) but
 /// that the plan does not make host receivers: ONE line per distinct cause, naming up to three receives and the count of the
 /// rest (an OWL patch can have dozens of internal `$0` buses). `what` says what the module does with a host message to them.
 /// `host-unreachable-receive` warnings, about the first receive named: the emitted module is unaffected.
@@ -189,7 +189,7 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
 /// renders stereo). Several inlets may write one channel: each adds into it.
 fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2], String> {
     if dac.body.is_empty() {
-        // Cycle 84: a no-arg dac~ has two inlets (M01: channels [1, 2]); hvcc rejects an edge into a third
+        // A no-arg dac~ has two inlets (channels [1, 2]); hvcc rejects an edge into a third
         // (its connection is out of range: `list index out of range`).
         if let Some(e) = patch
             .edges
@@ -246,14 +246,14 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
     Ok(chan)
 }
 
-/// Cycle 84 (B92): the memo-key inlet slots of the sum of several dac~s (`fanin_add_key(first dac~, 5 + c, j)`):
+/// The memo-key inlet slots of the sum of several dac~s (`fanin_add_key(first dac~, 5 + c, j)`):
 /// a dac~ has inlets 0 / 1 only (pdlang renders 2 channels) and 7 is `IDENT_REST_INLET`, so no key collides.
 const DAC_SUM_INLET: usize = 5;
 
-/// Cycle 84 (B92): every `(dac~ node, inlet)` WITH a connection, per output channel (L = 0, R = 1), in hvcc's
-/// order of their `__add~f` objects (quotes dac-cycle84 M02 M07 M10-M13). Two adds into one buffer commute
-/// bit for bit (`s2 + (s1 + 0)`, M15 M16), so their order is only decided (`hv_dac_order`, refused when not
-/// proven) for a channel with three or more. A dac~ with nothing connected adds nothing (M02).
+/// Every `(dac~ node, inlet)` WITH a connection, per output channel (L = 0, R = 1), in hvcc's
+/// order of their `__add~f` objects (quotes `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt`). Two
+/// adds into one buffer commute bit for bit (`s2 + (s1 + 0)`), so their order is only decided (`hv_dac_order`, refused when not
+/// proven) for a channel with three or more. A dac~ with nothing connected adds nothing.
 /// libpd / pdlang mode: Pd's order ([`pd_dac_order`]) instead of hvcc's.
 fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize)>; 2], String> {
     let mut adds: [Vec<(usize, usize)>; 2] = [Vec::new(), Vec::new()];
@@ -312,7 +312,7 @@ fn pd_dac_order(
     Ok(sorted.into_iter().map(|(_, a)| a).collect())
 }
 
-/// Cycle 158 (w2-passes, M8 part 3 step 3, O5): the front-end rewrite chain, written once. Every path that
+/// The front-end rewrite chain, written once. Every path that
 /// lowers a parsed patch (`build_graph_module`) or reports on its run-time queue (`queue_diag`,
 /// `queue_refusal_census`) takes the patch through this list, in this order. `checks` runs between
 /// `lower_hv_init` and the first message-edge drop (the graph walk passes [`graph_checks`]; the queue reports
@@ -341,14 +341,14 @@ fn front_end_passes_checked(
     checks: &dyn Fn(&Patch) -> Result<(), String>,
     warn: &mut dyn FnMut(Warning),
 ) -> Result<Patch, String> {
-    // Cycle 51 (B19 step 14): hvcc's GUI value objects as pd2hv builds them (a GUI whose
+    // hvcc's GUI value objects as pd2hv builds them (a GUI whose
     // reading is not proven is left as it was, so its refusal is unchanged).
-    // Cycle 56: a message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
+    // A message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
     // the message chain that only fed it); every other patch is unchanged.
-    // Cycle 85 (B95): a user `[r __hv_init]` is an init receiver: rewritten into a marked loadbang node
+    // A user `[r __hv_init]` is an init receiver: rewritten into a marked loadbang node
     // (control::lower_hv_init) before every other rewrite, so every path fires it with the init bang. A patch
     // without one is unchanged.
-    // Cycle 86 (B78): `else/knob` is the same libs/else abstraction as `knob` (renamed first).
+    // `else/knob` is the same libs/else abstraction as `knob` (renamed first).
     // libpd / pdlang mode: the words after a send / receive name, and an `array` / `text` box's creation arguments
     // its constructor ignores, which Pd never reads, are dropped (each box warned about once), before any route reads
     // the box; hvcc mode: the words after a control send / receive name that hvcc ignores.
@@ -364,7 +364,7 @@ fn front_end_passes_checked(
     // read only as a vector operator's operand as a `$v`), before the region and `expr~` checks read the box
     // (`sigexpr/inlets.rs`).
     let ek = sigexpr::pd_sig_expr_inlets(&ek);
-    // Cycle 155 (w1-switch, D5): libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (lower::switch).
+    // libpd / pdlang mode check every `switch~` and make it a hidden `sig~` (lower::switch).
     // libpd / pdlang mode: the control boxes nothing can fire (and what only they keep alive) are taken out first
     // (`unit/dead.rs`).
     let ek = super::unit::dead::prune(&ek);
@@ -374,28 +374,28 @@ fn front_end_passes_checked(
     // hvcc mode: each `tabosc4~` is split into libs/pd/tabosc4~.pd's `phasor~` and its table reader (or refused).
     let hvi = super::eval::tabsig::expand_hv_tabosc(&hvi)?;
     let cyc = pdlang_control::control::drop_cyclone_bitwise_messages(&hvi);
-    // Cycle 82 (B78 BF-24): a message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
+    // A message into a plain [inlet~] of rpole~ rzero~ rzero_rev~ cpole~ czero~ czero_rev~ (or
     // bp~'s inlet 0) goes nowhere in hvcc: dropped, with one warning per object on stderr.
     let (cyc, plain_warns) = pdlang_control::control::drop_plain_inlet_messages_named(&cyc);
     for w in plain_warns {
         warn(w);
     }
-    // Cycle 83 (B78 BF-5): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
+    // pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~` (k = 0,
     // set by insert_binop_vars below).
-    // Cycle 99: + `pow~` (the same PdBinopObject, quotes99 PW02).
+    // + `pow~` (the same PdBinopObject, quotes99 PW02).
     for w in pdlang_control::control::binop_arg_warnings_named(&cyc) {
         warn(w);
     }
-    // Cycle 57 (B65 a): a control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
+    // A control-only inlet of a cyclone comparison gets pd2hv's `var` (sig~).
     let cyc = pdlang_control::control::insert_cyclone_cmp_vars(&cyc);
     // libpd / pdlang mode: a float into a `clip~`'s main inlet 0 (no signal there) is that inlet's scalar, a `sig~`. Before
     // the rewrite below, so control edges into the bounds compose with it.
     let cyc = pdlang_control::control::expand_clip_main_controls(&cyc);
-    // Cycle 95 (B70): a `clip~` with control edges into its threshold inlets is libs/pd/clip~.pd's `min~` -> `max~` pair.
+    // A `clip~` with control edges into its threshold inlets is libs/pd/clip~.pd's `min~` -> `max~` pair.
     let cyc = pdlang_control::control::expand_clip_controls(&cyc);
-    // Cycle 97 (w2-hpsig): a `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.
+    // A `lop~` whose inlet 0 takes control edges only gets PdLibSignalGraph's `var 0` in front of it.
     let cyc = pdlang_control::control::expand_lop_controls(&cyc);
-    // Cycle 59 (B67, B65 e): a control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
+    // A control-only inlet of a VANILLA signal binop gets pd2hv's `var` too.
     let cyc = pdlang_control::control::insert_binop_vars(&cyc);
     // libpd / pdlang mode: a float into a lowered C external's signal inlet is that inlet's constant (a `sig~`); any
     // other message into one is refused (a method call).
@@ -406,7 +406,7 @@ fn front_end_passes_checked(
     let cyc = super::pd_slop_inlets(&cyc)?;
     // libpd / pdlang mode: a `lop~` with a signal on its cutoff inlet ignores the messages sent to that inlet.
     let cyc = super::pd_lop_inlets(&cyc);
-    // Cycle 148 (w1-tabosc): a pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
+    // A pd-mode `tabosc4~`'s message-only frequency inlet gets its Pd scalar as a `sig~ 0`.
     let cyc = super::eval::tabsig::tabosc_scalar_inlets(&cyc);
     // libpd / pdlang mode: a `tabread4~`'s message-only onset inlet gets its Pd scalar as a `sig~ 0`.
     let cyc = super::eval::tabsig::tabread4_onset_inlets(&cyc);
@@ -415,12 +415,12 @@ fn front_end_passes_checked(
 
 /// The graph walk's checks in [`front_end_passes`] (after `lower_hv_init`, before the message-edge drops).
 pub(super) fn graph_checks(hvi: &Patch) -> Result<(), String> {
-    // Cycle 92 (B84 (f), quotes92 BN17-BN22): hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
+    // hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
     // abstraction does not have; checked before the message-edge drop.
     pdlang_control::control::check_cyclone_bitwise_lets(hvi)?;
-    // Cycle 99 (w1-pow, quotes99 PW15): the same for a `pow~` (two inlets, one outlet; hvcc's C for pw33).
+    // The same for a `pow~` (two inlets, one outlet).
     pdlang_control::control::check_pow_lets(hvi)?;
-    // Cycle 137 (w2-sigexpr, D4 step 2): every `expr~` box (pd-mode refusal, parse, lets, no message inlet).
+    // Every `expr~` box (pd-mode refusal, parse, lets, no message inlet).
     sigexpr::check_sig_expr_boxes(hvi)
 }
 
@@ -455,8 +455,8 @@ mod pdtexts_tests;
 
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared).
-/// Cycle 48 (B50): the lowering below, then — only for a patch it ACCEPTED, so no
-/// refused patch changes its diagnostic (B26) — `control::check_lowered_classes`:
+/// The lowering below, then — only for a patch it ACCEPTED, so no
+/// refused patch changes its diagnostic — `control::check_lowered_classes`:
 /// a box of a class pdlang does not lower is refused wherever it sits instead of
 /// being dropped because neither the signal walk nor the control plan reached it.
 fn build_graph_module<'ctx>(
@@ -496,7 +496,7 @@ fn build_graph_module_checked<'ctx>(
     abi: StateAbi,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    // Cycle 158 (w2-passes, O5): the front-end rewrites (`front_end_passes`) with the graph walk's three
+    // The front-end rewrites (`front_end_passes`) with the graph walk's three
     // let / box checks and its two warnings at the points they always had.
     let desugared = front_end_passes(patch, &graph_checks, &mut warn::emit)?;
     let div_scalar = pd_div_scalar_nodes(patch, &desugared);
@@ -511,7 +511,7 @@ fn build_graph_module_checked<'ctx>(
     pdlang_control::control::check_lowered_classes_env(
         patch,
         matches!(abi, StateAbi::Ctx),
-        // Cycle 64: only a module whose queue lowered the env~s (their kernels exist) admits them.
+        // Only a module whose queue lowered the env~s (their kernels exist) admits them.
         m.get_function("pdlang_env_init0").is_some(),
     )?;
     Ok(m)
@@ -543,11 +543,9 @@ fn build_graph_module_inner<'ctx>(
     max_sr: u32,
     div_scalar: &[usize],
 ) -> Result<Module<'ctx>, String> {
-    // ---- cycle 162 (w2-bgmi, M8 O7): build_graph_module_inner's phases ----------------------------------------------
-    // `build_graph_module_inner` was one ~2380-line function; it is now the sequence of its phases, each a function
-    // below in the order it runs (docs/ARCHITECTURE.md O7). Every statement keeps its order within its phase, so every
-    // refusal is tried in the same order and every slot, global and instruction is emitted in the same order
-    // (35ea9b65:harness/evidence/bgmi-cycle162/).
+    // ---- build_graph_module_inner's phases ----------------------------------------------
+    // `build_graph_module_inner` is the sequence of its phases, each a function below in the order it runs
+    // (docs/ARCHITECTURE.md O7): every refusal is tried, and every slot, global and instruction emitted, in that order.
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
@@ -710,7 +708,7 @@ fn build_graph_module_inner<'ctx>(
     Ok(module)
 }
 
-/// Cycle 162: the module being built and what every IR phase emits with (its builder, the state allocator, the
+/// The module being built and what every IR phase emits with (its builder, the state allocator, the
 /// init function's `sr`, hvcc's 2^32 constant and the scalar types).
 #[derive(Clone, Copy)]
 struct BgmIr<'a, 'ctx> {
@@ -726,7 +724,7 @@ struct BgmIr<'a, 'ctx> {
     i64t: IntType<'ctx>,
 }
 
-/// Cycle 162: the s~ / r~ var and block-ring inputs and the delay tables ([`bgm_feedback`]).
+/// The s~ / r~ var and block-ring inputs and the delay tables ([`bgm_feedback`]).
 struct BgmFb {
     var_inputs: Vec<Signal>,
     blk_inputs: Vec<Signal>,
@@ -741,7 +739,7 @@ struct BgmFb {
     unit_inputs: Vec<Vec<Signal>>,
 }
 
-/// Cycle 162: the signals into the signal -> control objects ([`bgm_sigctl`]).
+/// The signals into the signal -> control objects ([`bgm_sigctl`]).
 struct BgmSc {
     sig_snap: Vec<Option<Signal>>,
     sig_thr: Option<Signal>,
@@ -750,14 +748,14 @@ struct BgmSc {
     sig_qsnap: Vec<Option<Signal>>,
 }
 
-/// Cycle 162: the pd-mode threshold~ inputs and the table writers / players ([`bgm_tabs`]).
+/// The pd-mode threshold~ inputs and the table writers / players ([`bgm_tabs`]).
 struct BgmTabs {
     sig_qthr: Vec<Option<Signal>>,
     tab_ws: Vec<TabW>,
     sig_tabpd: Vec<(Signal, usize, usize)>,
 }
 
-/// Cycle 162: every resolved, fma-rewritten signal the per-sample body reads ([`SampleGraph`] but `srp`).
+/// Every resolved, fma-rewritten signal the per-sample body reads ([`SampleGraph`] but `srp`).
 struct BgmSigs {
     var_sends: Vec<usize>,
     var_inputs: Vec<Signal>,
@@ -789,7 +787,7 @@ struct BgmSigs {
     unit: Option<super::unit::UnitPlan>,
 }
 
-/// Cycle 162: the used delay tables, their writers' inputs and capacities, the used readers ([`bgm_delay_lines`]).
+/// The used delay tables, their writers' inputs and capacities, the used readers ([`bgm_delay_lines`]).
 struct BgmDel {
     del_tables: Vec<usize>,
     del_inputs: Vec<Option<Signal>>,
@@ -798,7 +796,7 @@ struct BgmDel {
     vd_used: Vec<usize>,
 }
 
-/// Cycle 162: each oscillator slot's pd flags and step ([`bgm_osc_steps`]).
+/// Each oscillator slot's pd flags and step ([`bgm_osc_steps`]).
 struct BgmOscSteps<'ctx> {
     pd_slot: Vec<bool>,
     pd_osc: Vec<bool>,
@@ -806,7 +804,7 @@ struct BgmOscSteps<'ctx> {
     steplos: Vec<Option<IntValue<'ctx>>>,
 }
 
-/// Cycle 162: what each filter family's init ([`bgm_filters`]) reads.
+/// What each filter family's init ([`bgm_filters`]) reads.
 #[derive(Clone, Copy)]
 #[allow(clippy::type_complexity)]
 struct BgmFilt<'a, 'ctx> {
@@ -826,15 +824,15 @@ fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
     p.as_ref()
         .map(|c| {
             c.all_ops().any(|o| matches!(o, CtlOp::Print { .. }))
-                    // Cycle 45: a timed plan's print events.
+                    // A timed plan's print events.
                     || c.timed.as_ref().map(|t| t.has_print()).unwrap_or(false)
-                    // Cycle 46: a run-time queue plan's prints.
+                    // A run-time queue plan's prints.
                     || c.queue.as_ref().map(|q| q.has_print()).unwrap_or(false)
                     // `-fhost-gui`: a queue plan that reports displayed values to the host.
                     || c.queue.as_ref().is_some_and(|q| !q.gui.is_empty())
-                    // Cycle 55: a run-time queue plan's host output calls (test_midi_out: no dac~, no print).
+                    // A run-time queue plan's host output calls (test_midi_out: no dac~, no print).
                     || c.queue.as_ref().map(|q| q.has_host_send()).unwrap_or(false)
-                    // Cycle 53: a `threshold~` whose bangs reach a print (run-time prints).
+                    // A `threshold~` whose bangs reach a print (run-time prints).
                     || c
                         .sigctl
                         .as_ref()
@@ -852,7 +850,7 @@ fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
 /// reports the class check's text for that box (`hvcc-unknown-class` / `class-not-lowered`), which names the root
 /// cause, not the run-time queue's `queue-class` refusal of a route the user never chose.
 fn bgm_dac(patch: &Patch) -> Result<Option<&pdparse::Node>, String> {
-    // Cycle 40 (B34): `inf` / `nan` creation-arg text is refused first.
+    // `inf` / `nan` creation-arg text is refused first.
     pdlang_front::pdparse::check_nonfinite_args(patch)?;
     Ok(patch.nodes.iter().find(|n| n.name == "dac~"))
 }
@@ -882,13 +880,13 @@ fn bgm_tabsends(patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
 }
 
 fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
-    // Signal s~/r~ plan (cycle 23, D47): hvcc's var write/read order, computed
+    // Signal s~/r~ plan: hvcc's var write/read order, computed
     // once from the whole patch (a patch with no s~/r~ gets an empty plan).
-    // Control first (cycle 35): its section-5 hard errors name the control cause.
-    // Cycle 151 (w1-taboscphase): a pd-mode `tabosc4~` whose phase inlet takes messages goes to the run-time queue;
+    // Control first: its section-5 hard errors name the control cause.
+    // A pd-mode `tabosc4~` whose phase inlet takes messages goes to the run-time queue;
     // its own refusals (eval/tabsig.rs `pd_tabosc`: `set`, several names, a sub-patch, a signal into inlet 1, ...;
-    // cycle 152: a float frequency over a written table lowers, writer first refused by the writer) are named
-    // before the queue's. Cycle 161 (w1-mtabosc, B88): over a table a control `tabwrite` / `array set` writes at run
+    // A float frequency over a written table lowers, writer first refused by the writer) are named
+    // before the queue's. Over a table a control `tabwrite` / `array set` writes at run
     // time (computed as `pd_mtab_init` does: the queue plan does not exist yet).
     let pre_mtabs = if patch
         .nodes
@@ -907,7 +905,7 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
         super::eval::tabsig::pd_tabosc(patch, n, &pre_mtabs)?;
     }
     let ctl_plan = ControlPlan::build(patch)?;
-    // Cycle 52 (D102): one warning per receive name with no in-patch sender (the emitted module is unaffected).
+    // One warning per receive name with no in-patch sender (the emitted module is unaffected).
     if let Some(c) = &ctl_plan {
         c.warnings.iter().cloned().for_each(warn::emit);
         // One warning per delay box whose pool is the static capacity `delay-pool-cap` (the run-time queue's capped
@@ -918,10 +916,10 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
         if let Some(t) = &c.timed {
             t.capped_warnings().into_iter().for_each(warn::emit);
         }
-        // Cycle 93 (B-OP7 (c)): a receive nothing in the patch sends to is a HOST receiver on the ctx ABI
-        // (`pdlang_send`); the render ABI (`pdlang_render`) has no host input, so there it never fires (D102's warning,
-        // now true of the render ABI only). Stderr only: the emitted bytes are the same with or without it.
-        // Cycle 94 (B102): a receive that HAS an in-patch sender is host-addressable in hvcc too (it works in-patch here). On the
+        // A receive nothing in the patch sends to is a HOST receiver on the ctx ABI
+        // (`pdlang_send`); the render ABI (`pdlang_render`) has no host input, so there it never fires (the
+        // warning). Stderr only: the emitted bytes are the same with or without it.
+        // A receive that HAS an in-patch sender is host-addressable in hvcc too (it works in-patch here). On the
         // ctx ABI a plan the run-time queue did not take exports no `pdlang_send` at all, so a host message to it cannot
         // be sent: say so, once per name, with the queue's cause.
         if matches!(abi, StateAbi::Ctx) {
@@ -961,7 +959,7 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
     }
     let mut srp = SendRecvPlan::build(patch)?;
     srp.ctl = ctl_plan;
-    // Cycle 61 (B66): `adc~` is lowered on the ctx ABI only (an input buffer, `pdlang_process_in`);
+    // `adc~` is lowered on the ctx ABI only (an input buffer, `pdlang_process_in`);
     // the render ABI (`pdlang_render`, the sweep oracle path) keeps its refusal text.
     if matches!(abi, StateAbi::Ctx) {
         srp.adc_ok = true;
@@ -985,9 +983,8 @@ fn bgm_roots(
 ) -> Result<(Option<Signal>, Option<Signal>), String> {
     // A dac~ inlet with NO connection renders silence, as hvcc's (its output
     // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
-    // test-send_receive.pd (dac~ inlet 1 unconnected). A connected inlet takes
-    // the unchanged path, so every prior patch's IR is untouched.
-    // Cycle 84 (B92): several `dac~` objects all add into the shared output buffers (quotes dac-cycle84 M01-M17):
+    // test-send_receive.pd (dac~ inlet 1 unconnected).
+    // Several `dac~` objects all add into the shared output buffers:
     // channel c is the left fold of every connected dac~ inlet that hvcc routes to it, in hvcc's signal order.
     // A patch with ONE dac~ keeps the path below unchanged (byte-identical IR).
     // One dac~ with several inlets on one channel (`dac~ 1 1`) adds them the same way.
@@ -1010,7 +1007,7 @@ fn bgm_roots(
                     &mut noises_order,
                     &srp,
                 )?;
-                // __hv_add_f(signal, O, O) (M14 M15): the next dac~'s signal + the buffer so far.
+                // __hv_add_f(signal, O, O): the next dac~'s signal + the buffer so far.
                 sigs[c] = Some(match sigs[c].take() {
                     None => s,
                     Some(acc) => Signal::Add(
@@ -1047,7 +1044,7 @@ fn bgm_roots(
                     .iter()
                     .any(|e| e.dst_node == dac_index && e.dst_inlet == k)
         };
-        // Cycle 36 (B24): hvcc routes dac~ inlet i to output channel args[i] - 1
+        // hvcc routes dac~ inlet i to output channel args[i] - 1
         // (HLangDac.py:46-50; no args = [1, 2], PdAudioIoObject.py:47-51). `chan[c]`
         // is the dac~ inlet feeding pdlang's output channel c (L = 0, R = 1); the
         // no-arg / `dac~ 1 2` / `dac~ 1` maps are the identity, so their IR is unchanged.
@@ -1091,7 +1088,7 @@ fn bgm_roots(
         }
         (sig_l, sig_r)
     };
-    // Cycle 155 (w1-switch, D5): a root-canvas `switch~` gates both output channels (lower::switch).
+    // A root-canvas `switch~` gates both output channels (lower::switch).
     let (sig_l, sig_r) = super::switch::gate_root(
         patch,
         sig_l,
@@ -1210,12 +1207,12 @@ fn bgm_feedback_close(
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).
-    // Delay lines (cycle 32): the tables of every reached delread~, in
+    // Delay lines: the tables of every reached delread~, in
     // first-use order, and each table's writer input (resolved AFTER the dac~
     // trees and s~ vars, so no prior patch's slot order changes; a writer's
     // input may reach more readers of its own table — feedback — hence the loop).
     let dp = &srp.delay;
-    // Cycle 96 (w2-delsr, B15): a writer's input can intern a var of its own (`r~` into a `delwrite~`: the previous
+    // A writer's input can intern a var of its own (`r~` into a `delwrite~`: the previous
     // sample's value, pre-seeded at the sample start), and a var's input can reach more delay reads; the two loops
     // therefore repeat until neither grows (a patch with no `s~` / `r~` or no delay line runs each loop once, as before).
     loop {
@@ -1252,7 +1249,7 @@ fn bgm_feedback_close(
                 &srp,
             )?);
         }
-        // Cycle 125 (pd modes): each block ring's writer input (resolving one may intern more rings or vars).
+        // Pd modes: each block ring's writer input (resolving one may intern more rings or vars).
         while fb.blk_inputs.len() < srp.blocks.borrow().len() {
             let s = srp.blocks.borrow()[fb.blk_inputs.len()];
             // A `tabsend~`'s ring (a `tabreceive~` that runs before it reads it): its input, or the zero scalar.
@@ -1368,7 +1365,7 @@ fn bgm_feedback_close(
                     fb.del_tables.push(t);
                 }
             }
-            // vd~ tables (cycle 33) after every fixed-reader table: a patch without
+            // vd~ tables after every fixed-reader table: a patch without
             // vd~ keeps its table order (and IR) unchanged.
             for vi in dp.used_vd.borrow().iter() {
                 let t = dp.vds[*vi].table;
@@ -1381,7 +1378,7 @@ fn bgm_feedback_close(
             }
             let tb = &dp.tables[fb.del_tables[fb.del_inputs.len()]];
             if tb.bare.is_some() {
-                // Bare vd~ table (cycle 33): never written, no input.
+                // Bare vd~ table: never written, no input.
                 fb.del_inputs.push(None);
                 continue;
             }
@@ -1411,13 +1408,13 @@ fn bgm_feedback_close(
     Ok(())
 }
 
-// Cycle 53: the signal into each signal -> control object's inlet 0 (resolved after every
+// The signal into each signal -> control object's inlet 0 (resolved after every
 // earlier tree, so no other patch's slot order changes). Only its SIGNAL connections count
 // (its messages are the control plan's); none = hvcc's zero buffer; a fan-in is refused.
-// Cycle 97 (w2-hpsig, _LICH_Margot_Chorus's `snapshot~` fed by three `*~`, quotes `35ea9b65:harness/evidence/hpsig-cycle97/
-// hvcc_quotes97.txt` HP16 HP40: HeavyGraph.cascade_expansion sums the SIGNAL connections of ANY inlet): a queue-lowered `snapshot~` (`fanin` = true) sums its signal connections as every other
+// HeavyGraph.cascade_expansion sums the SIGNAL connections of ANY inlet (e.g. _LICH_Margot_Chorus's `snapshot~` fed
+// by three `*~`): a queue-lowered `snapshot~` (`fanin` = true) sums its signal connections as every other
 // signal inlet does, hvcc's left fold of `__add~f` in `InletOrder`'s order (only the signal edges count; the arming
-// messages are the control plan's). Every other signal -> control object keeps the cycle-53 refusal.
+// messages are the control plan's). Every other signal -> control object keeps the fan-in refusal.
 #[allow(clippy::needless_borrow)]
 fn bgm_sc_input(
     patch: &Patch,
@@ -1445,7 +1442,7 @@ fn bgm_sc_input(
                     .unwrap_or(false)
             })
             .collect();
-        // Cycle 133 (w2-pdsnapfanin): in pd modes the sum is Pd's DSP chain order, as every other fan-in
+        // In pd modes the sum is Pd's DSP chain order, as every other fan-in
         // (`resolve_fanin`); hvcc mode keeps `InletOrder`.
         let order = super::resolve::pd_fanin_order(patch, &srp, order);
         if order.len() > 1 {
@@ -1552,8 +1549,7 @@ fn bgm_sigctl(
         )
     };
     let scp = srp.ctl.as_ref().and_then(|c| c.sigctl.clone());
-    // Cycle 56: one input per `snapshot~` (SigCtl::snaps order); a single `snapshot~` resolves
-    // exactly as in cycle 53 (same slot interning order).
+    // One input per `snapshot~` (SigCtl::snaps order).
     let mut sig_snap: Vec<Option<Signal>> = Vec::new();
     for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
         sig_snap.push(sc_input(
@@ -1571,7 +1567,7 @@ fn bgm_sigctl(
         &mut lops_order,
         &mut noises_order,
     )?;
-    // Cycle 64 (B70): the signal into each queue-lowered env~ (plan order), resolved after every earlier
+    // The signal into each queue-lowered env~ (plan order), resolved after every earlier
     // tree (no other patch's slot order changes).
     let env_nodes: Vec<usize> = srp
         .ctl
@@ -1579,7 +1575,7 @@ fn bgm_sigctl(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.envs.iter().map(|e| e.node).collect())
         .unwrap_or_default();
-    // Cycle 133 (w2-pdsnapfanin): in pd modes an env~ fan-in is summed in Pd's DSP chain order, as threshold~'s; hvcc
+    // In pd modes an env~ fan-in is summed in Pd's DSP chain order, as threshold~'s; hvcc
     // mode keeps the cycle-53 refusal.
     let env_fanin = srp
         .ctl
@@ -1597,7 +1593,7 @@ fn bgm_sigctl(
             &mut noises_order,
         )?);
     }
-    // Cycle 67 (w1-fm3, Rule C): the signal into each queue-lowered snapshot~ (plan order), resolved after
+    // Rule C: the signal into each queue-lowered snapshot~ (plan order), resolved after
     // every earlier tree (no other patch's slot order changes). A nested patch with >= 2 of them: their plan
     // order must be hvcc's per-graph order (HvGraphs); a pair it does not prove takes an assumed order, warned.
     let qsnap_nodes: Vec<usize> = srp
@@ -1606,12 +1602,12 @@ fn bgm_sigctl(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.snaps.iter().map(|s| s.node).collect())
         .unwrap_or_default();
-    // Cycle 70 (w1-fm6, Rule G): in a nested patch with >= 2 of them, the per-sample `__hv_sample_f` calls run in
-    // hvcc's per-graph signal order ([O1]-[O10]; equal-ts FIFO [S4]) whatever the plan order; a pair whose order
+    // Rule G: in a nested patch with >= 2 of them, the per-sample `__hv_sample_f` calls run in
+    // hvcc's per-graph signal order (equal-ts FIFO) whatever the plan order; a pair whose order
     // the model does not prove takes the plan-index tie order with an `unproven-signal-order` warning
     // (`hv_snap_order`). Every other patch: plan order (identity, same IR).
     // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
-    // plan order is NOT hvcc's order in general: probes p70a-c, which master renders in the wrong order.)
+    // plan order is NOT hvcc's order in general: probes p70a-c, `harness/testdata/fm6-cycle70/`.)
     let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
         hv_snap_order(patch, &qsnap_nodes)?
     } else {
@@ -1660,7 +1656,7 @@ fn bgm_sigctl(
             &mut noises_order,
         )?);
     }
-    // Cycle 115 (w1-envthr, D2): the signal into each pd-mode queue-lowered threshold~ (plan order, fan-in summed as
+    // The signal into each pd-mode queue-lowered threshold~ (plan order, fan-in summed as
     // Pd sums it), resolved after every earlier tree (no other patch's slot order changes).
     let qthr_nodes: Vec<usize> = srp
         .ctl
@@ -1686,7 +1682,7 @@ fn bgm_pd_sigctl_order(
     srp: &SendRecvPlan,
     qthr_nodes: &[usize],
 ) -> Result<Vec<super::abi::SigCtl>, String> {
-    // Cycle 115: the pd-mode per-sample order of the env~ / threshold~ kernels (Pd's DSP order where modelled).
+    // The pd-mode per-sample order of the env~ / threshold~ kernels (Pd's DSP order where modelled).
     use super::abi::SigCtl;
     let envn: Vec<usize> = srp
         .ctl
@@ -1695,7 +1691,7 @@ fn bgm_pd_sigctl_order(
         .filter(|q| q.pd)
         .map(|q| q.envs.iter().map(|e| e.node).collect())
         .unwrap_or_default();
-    // Cycle 150 (w1-tabplaydone): the done-connected tabplay~s' clocks too, in Pd's DSP order (`pd_dsp_order`, which
+    // The done-connected tabplay~s' clocks too, in Pd's DSP order (`pd_dsp_order`, which
     // knows the table readers as sources); unmodelled with 2+ clocks: refused.
     let tpdn: Vec<usize> = srp
         .ctl
@@ -1793,7 +1789,7 @@ fn bgm_tabs(
             &mut noises_order,
         )?);
     }
-    // Cycle 147 (w2-tabwrite, D5 step 2b): each libpd / pdlang-mode message-driven `tabwrite~` (a sink, resolved after
+    // Each libpd / pdlang-mode message-driven `tabwrite~` (a sink, resolved after
     // every earlier tree, so no other patch's slot order changes): its table (checked: one writer, readers first in
     // Pd's DSP order), its run-time table slot (shared with its readers) and the signal it records (none connected:
     // Pd's scalar input, 0).
@@ -1814,10 +1810,10 @@ fn bgm_tabs(
                     lops_order.len() - 1
                 }
             };
-            // Cycle 170 (w1-tabwset): each table a `set` (constant or run-time) re-targets the writer at gets its own `PdTab` slot,
+            // Each table a `set` (constant or run-time) re-targets the writer at gets its own `PdTab` slot,
             // keyed by `(writer node, k + 1 as f32, PdTab)`, initialised to its own data (bgm_filt_tab resolves it by
             // node + discriminator). The writer records into the selected slot (tabw_sample), clamped to its length.
-            // Cycle 210 (w1-tabset-narrow): the writer's narrowed candidate list from the control plan, so a table
+            // The writer's narrowed candidate list from the control plan, so a table
             // outside its id range (one a control `tabwrite` writes, say) is not a candidate and not refused.
             let w_tabsel_names: &[(usize, Vec<String>)] = srp
                 .ctl
@@ -1877,7 +1873,7 @@ fn bgm_tabs(
             });
         }
     }
-    // Cycle 165 (w1-hvtabwrite, D7 step 3): each hvcc-mode message-driven `tabwrite~` the same way (its table checked
+    // Each hvcc-mode message-driven `tabwrite~` the same way (its table checked
     // and ordered against its readers, eval/tabsig.rs `hv_tabw_table`), an unconnected signal inlet reading hvcc's
     // zero buffer. One no message reaches is only checked: it never writes.
     if !patch.compat.follows_pd() {
@@ -1966,7 +1962,7 @@ fn bgm_tabs(
             });
         }
     }
-    // Cycle 150 (w1-tabplaydone): each done-connected queue-driven tabplay~'s signal, slot and point count
+    // Each done-connected queue-driven tabplay~'s signal, slot and point count
     // (`QueuePlan::tabp_dones` order), its slot added after every earlier tree when its signal reaches nothing.
     let mut sig_tabpd: Vec<(Signal, usize, usize)> = Vec::new();
     let tpd_nodes: Vec<usize> = srp
@@ -1975,7 +1971,7 @@ fn bgm_tabs(
         .and_then(|c| c.queue.as_ref())
         .map(|q| q.tabp_dones.iter().map(|t| t.node).collect())
         .unwrap_or_default();
-    // Cycle 161 (w1-mtabosc, B88): over a table a control object writes at run time, the queue's cells.
+    // Over a table a control object writes at run time, the queue's cells.
     let tpd_mtabs: Vec<(String, u32, u32)> = srp
         .ctl
         .as_ref()
@@ -2063,7 +2059,7 @@ fn bgm_fma(
             .chain(sig_tabpd.iter().map(|(s, _, _)| s)),
     )?;
 
-    // hvcc's fma_replacement (cycle 26, R16): rewrite the resolved trees AFTER
+    // hvcc's fma_replacement: rewrite the resolved trees AFTER
     // resolution, so slot interning order (and every non-fusing patch's IR) is
     // unchanged.
     let fma_plan = FmaPlan::build(patch, &srp);
@@ -2109,8 +2105,8 @@ fn bgm_fma(
             Ok(t)
         })
         .collect::<Result<Vec<TabW>, String>>()?;
-    // Cycle 149 (w1-tabplay): each resolved pd-mode `tabplay~`'s (node, state slot), its queue command applied at the
-    // start of each sample (abi.rs `emit_block_loop`). Cycle 151 (w1-taboscphase): each resolved pd-mode
+    // Each resolved pd-mode `tabplay~`'s (node, state slot), its queue command applied at the
+    // start of each sample (abi.rs `emit_block_loop`). Each resolved pd-mode
     // `tabosc4~`'s too (its queue phase, applied at a tick start).
     let tab_ps: Vec<(usize, usize)> = lops_order
         .iter()
@@ -2122,7 +2118,7 @@ fn bgm_fma(
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
         .collect::<Result<Vec<Option<Signal>>, String>>()?;
-    // Compile-time capacity per used table at `max_sr` (Option A, D62).
+    // Compile-time capacity per used table at `max_sr`.
     let del_caps: Vec<u32> = del_tables
         .iter()
         .map(|t| {
@@ -2221,7 +2217,7 @@ fn bgm_noise_inits(
         .map(|n| n.index)
         .collect();
     all_noise.sort_unstable();
-    // Cycle 106 (B105 step 5, docs/DESIGN-compat.md "Step 5"): under -fcompat=libpd the rank is Pd's
+    // docs/DESIGN-compat.md "Step 5": under -fcompat=libpd the rank is Pd's
     // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
     // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
     // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
@@ -2292,7 +2288,7 @@ fn bgm_entry<'ctx>(
 ) {
     // The init-side function. Render ABI: `void pdlang_render(float* out,
     // double sr, i32 blockSize, i32 numBlocks)` — init AND the block loop in one
-    // call (byte-identical to every prior cycle). Ctx ABI (cycle 24, D48):
+    // call (byte-identical to every prior cycle). Ctx ABI:
     // `void pdlang_init(void* ctx, double sr)` — the SAME init instruction
     // sequence, but every state cell lives in the host-owned `ctx` and the
     // k-rate constants are stored there for `pdlang_process` to load.
@@ -2372,9 +2368,9 @@ fn bgm_osc_steps<'ctx>(
     // --- phase increments: one per oscillator, in first-encounter order ------
     // (Computed up front, exactly as the hand-built osc~/dac~ builder does, so
     // the SSA naming sequence is identical for test-osc.pd → byte-identical IR.)
-    // Cycle 104 (B105 step 1): under `-fcompat=libpd` a phasor~ slot takes Pd's step
+    // Under `-fcompat=libpd` a phasor~ slot takes Pd's step
     // (docs/DESIGN-compat.md); osc~ slots, and every slot in hvcc mode, are unchanged.
-    // Cycle 105 (B105 step 2): an osc~ slot takes the same pd step (Pd's osc~ step in table
+    // An osc~ slot takes the same pd step (Pd's osc~ step in table
     // units is 2048 times phasor~'s, d_osc.c:254), and the module gets Pd's cosine table, whose
     // presence makes every osc~ / cos~ lowering read it (kernels.rs `PD_COSTAB`).
     let pd_slot: Vec<bool> = oscs_order
@@ -2393,10 +2389,10 @@ fn bgm_osc_steps<'ctx>(
             .iter()
             .any(|n| n.name == "osc~" || n.name == "cos~" || n.name == "vcf~")
     {
-        // Cycle 120 (w1-pdvcf): Pd's vcf~ reads the same table (d_osc.h:147).
+        // Pd's vcf~ reads the same table (d_osc.h:147).
         emit_pd_cos_table(&module);
     }
-    // Cycle 105: a pd-mode osc~ slot's step is on Pd's 2^-43-cycle grid: `inc` (the bits above
+    // A pd-mode osc~ slot's step is on Pd's 2^-43-cycle grid: `inc` (the bits above
     // the low 11) plus `steplo` (the low 11, kept in the slot's third state word).
     let pd_osc: Vec<bool> = oscs_order
         .iter()
@@ -2432,8 +2428,7 @@ fn bgm_osc_steps<'ctx>(
             sr
         }
     };
-    // Cycle 113 (pdlang-mode deviation `osc-1word`, E1 option B); cycle 135 (operator decision K6,
-    // E5 answer (a)): in pdlang mode a pd osc~ slot runs the 1-word kernel only when nothing is
+    // The pdlang-mode deviation `osc-1word`: in pdlang mode a pd osc~ slot runs the 1-word kernel only when nothing is
     // connected to its frequency inlet and its constant step has no bits below 2^-32 cycles at any
     // sample rate up to `max_sr` (kernels.rs `pd_osc_1word_exact`, |f| >= sr/512): there it is Pd's
     // step exactly. Every other pd osc~ (signal- or message-driven, or a constant below the bound)
@@ -2517,7 +2512,7 @@ fn bgm_osc_steps<'ctx>(
         .enumerate()
         .map(|(i, (_, freq))| {
             if pd_osc1[i] {
-                // Cycle 135 (K6): the 1-word slot's step (no low bits).
+                // The 1-word slot's step (no low bits).
                 steplos[i] = Some(i32t.const_zero());
                 freq_to_inc_pd_osc1(&builder, f32t, i32t, slot_sr(i), f32t.const_float(*freq))
             } else if pd_osc[i] {
@@ -2613,7 +2608,7 @@ fn bgm_osc_slots<'ctx>(
         }
     }
 
-    // Signal-rate phasor~ slots (cycle 35): one `f2sc = (float)(2^32 / sr)`
+    // Signal-rate phasor~ slots: one `f2sc = (float)(2^32 / sr)`
     // (`sPhasor_init`), emitted ONLY when such a slot exists.
     let mut sig_slots: Vec<usize> = srp
         .ctl
@@ -2626,7 +2621,7 @@ fn bgm_osc_slots<'ctx>(
                 .collect()
         })
         .unwrap_or_default();
-    // Cycle 42 (B38): a signal-frequency osc~'s inner `__phasor~f` shares the
+    // A signal-frequency osc~'s inner `__phasor~f` shares the
     // same f2sc (`sPhasor_init`); appended, so cycle-35 slots are unchanged.
     for (i, (ni, _)) in oscs_order.iter().enumerate() {
         if osc_signal_driven(patch, *ni) && !sig_slots.contains(&i) {
@@ -2639,7 +2634,7 @@ fn bgm_osc_slots<'ctx>(
         let q = builder.build_float_div(two32, sr, "phs_2_32_sr").unwrap();
         Some(builder.build_float_trunc(q, f32t, "phs_f2sc").unwrap())
     };
-    // Cycle 104: a pd-mode signal-rate phasor~'s scale, `(float)(1/sr) * 2^32` (Pd's conv).
+    // A pd-mode signal-rate phasor~'s scale, `(float)(1/sr) * 2^32` (Pd's conv).
     let f2sc_pd = if sig_slots.iter().any(|i| pd_slot[*i]) {
         Some(pd_conv32(&builder, f32t, sr))
     } else {
@@ -2680,11 +2675,10 @@ fn bgm_filters<'ctx>(
         builder, sr, f32t, ..
     } = ir;
 
-    // --- lop~ / hip~ init (cycle 19 D43, cycle 20 D44): hvcc's loadbang control
+    // --- lop~ / hip~ init: hvcc's loadbang control
     // chains, folded. Emitted ONLY when the patch has a lop~ or hip~ (so every
-    // filter-free module, incl. test-osc.pd, is byte-identical; a lop~-only module
-    // is byte-identical to cycle 19). The hip~ chain is in the Hip arm below. lop~
-    // reproduces hvcc's f32 control math in its order (evidence §1):
+    // filter-free module, incl. test-osc.pd, emits none of it). The hip~ chain is in the Hip arm below. lop~
+    // reproduces hvcc's f32 control math in its order:
     //   sr_f = (float) sr                          cSystem "samplerate"
     //   w    = (sr_f != 0) ? 6.28319f / sr_f : 0   cBinop DIVIDE (msg `6.28319 $1`)
     //   k    = fminf(fc * w, 1.0f)                 cBinop MULTIPLY, then MIN 1
@@ -2694,9 +2688,8 @@ fn bgm_filters<'ctx>(
     if lops_order.is_empty() {
         Vec::new()
     } else {
-        // Shared prefix. With any lop~ present it is EXACTLY cycle 19's
-        // (srf, wdiv, srnz, w — same names, same order), so lop~-only modules are
-        // byte-identical; a hip~-only module emits just `sr_f` + the sr != 0 test
+        // Shared prefix. With any lop~ present it is
+        // (srf, wdiv, srnz, w — in this order); a hip~-only module emits just `sr_f` + the sr != 0 test
         // (hip~'s divide is per-instance: `(max(fc,1) * 6.28319f) / sr`).
         let any_lop = lops_order.iter().any(|(_, _, k)| *k == FilterKind::Lop);
         let zero = f32t.const_float(0.0);
@@ -2725,7 +2718,7 @@ fn bgm_filters<'ctx>(
                 .unwrap();
             Some((sr_f, sr_nz, None))
         } else {
-            // bp~-only module (cycle 22): same `sr_f` + `sr != 0` prefix, own names.
+            // bp~-only module: same `sr_f` + `sr != 0` prefix, own names.
             let sr_f = builder.build_float_trunc(sr, f32t, "bp_srf").unwrap();
             let sr_nz = builder
                 .build_float_compare(inkwell::FloatPredicate::UNE, sr_f, zero, "bp_srnz")
@@ -2927,7 +2920,7 @@ fn bgm_filt_hv<'ctx>(
             let (sr_f, sr_nz, _) = pre();
             // hvcc's bp~ loadbang chain (bp_coeffs_ir, evidence section 1),
             // then four zeroed f32 cells (sBiquad_k_init), allocated here
-            // with every other filter state (centralised, PLAN R13).
+            // with every other filter state (centralised).
             let node = patch
                 .node(lops_order[i].0)
                 .expect("bp~ slot node exists (interned by resolve_signal)");
@@ -3010,7 +3003,7 @@ fn bgm_filt_user<'ctx>(
     } = ir;
     match kind {
         FilterKind::RPoleSig | FilterKind::RZeroSig | FilterKind::RZeroRevSig => {
-            // Cycle 28 user filters: ONE zeroed f32 cell (`sRPole_init`
+            // ONE zeroed f32 cell (`sRPole_init`
             // `ym = 0.0f` / `sDel1_init` `x = 0.0f`), no init constants
             // (the coefficient is a per-sample signal). `b` is unused.
             let nm = match kind {
@@ -3045,18 +3038,18 @@ fn bgm_filt_user<'ctx>(
             }
         }
         FilterKind::BiquadArgs | FilterKind::PdBiquad => {
-            // biquad~ (cycle 31): sBiquad_k_init with the creation-arg
+            // biquad~: sBiquad_k_init with the creation-arg
             // coefficients + the folded loadbang a1/a2 (`biquad_args`):
             // compile-time f32 constants (no sr dependence, no init code),
-            // then four zeroed cells, centralised here (R13).
+            // then four zeroed cells, centralised here.
             let node = patch
                 .node(lops_order[i].0)
                 .expect("biquad~ slot node exists (interned by resolve_signal)");
-            // Cycle 132 (cause D): in pd modes a missing ff1 is 0, as Pd's
+            // In pd modes a missing ff1 is 0, as Pd's
             // sigbiquad_list reads it with atom_getfloatarg; hvcc mode keeps 1.
             let (b0, b1, b2, a1, a2) = biquad_args_mode(node, patch.compat.follows_pd())
                 .expect("biquad~ args validated by resolve_signal");
-            // Cycle 134 (w1-pdfiltcoef): a PdBiquad slot keeps Pd's own fb1 / fb2 (the negation is exact).
+            // A PdBiquad slot keeps Pd's own fb1 / fb2 (the negation is exact).
             let (a1, a2) = if *kind == FilterKind::PdBiquad {
                 (-a1, -a2)
             } else {
@@ -3109,7 +3102,7 @@ fn bgm_filt_user<'ctx>(
             }
         }
         FilterKind::PdRPole => {
-            // Cycle 124 (w3-pdcpole, D2): Pd's rpole~ (sigrpole_new): `x_last = 0` and the block count 0.
+            // Pd's rpole~ (sigrpole_new): `x_last = 0` and the block count 0.
             // A lowered `set` / `clear` keeps its seen count in word 2 (eval.rs).
             let meth = sigmeth_slot(patch, lops_order[i].0);
             let words = PD_FILT_WORDS + usize::from(meth);
@@ -3143,7 +3136,7 @@ fn bgm_filt_user<'ctx>(
             }
         }
         FilterKind::PdCPole => {
-            // Cycle 124 (w3-pdcpole, D2): Pd's cpole~ (sigcpole_new): `x_lastre = x_lastim = 0` and the
+            // Pd's cpole~ (sigcpole_new): `x_lastre = x_lastim = 0` and the
             // block count 0, one [`PD_CFILT_WORDS`] slot.
             // A lowered `set` / `clear` keeps its seen count in word 3 (eval.rs).
             let meth = sigmeth_slot(patch, lops_order[i].0);
@@ -3187,7 +3180,7 @@ fn bgm_filt_user<'ctx>(
         | FilterKind::PdCZeroRev => {
             // cpole~: `sCPole_init` ymr = ymi = 0.0f; czero~ / czero_rev~:
             // two `sDel1_init` x = 0.0f (of a, then of b). No constants.
-            // Cycle 124: Pd's czero~ / czero_rev~ (`x_lastre = x_lastim = 0`) use the same two cells.
+            // Pd's czero~ / czero_rev~ (`x_lastre = x_lastim = 0`) use the same two cells.
             let (n0, n1) = match kind {
                 FilterKind::CPole => ("ymr", "ymi"),
                 _ => ("xa", "xb"),
@@ -3229,9 +3222,9 @@ fn bgm_filt_user<'ctx>(
             }
         }
         FilterKind::Vcf => {
-            // Cycle 69 (w1-fm5): vcf~ (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]). Its own sr prefix (no other filter's
+            // vcf~. Its own sr prefix (no other filter's
             // IR moves): kw = (sr_f != 0) ? 6.28319f / sr_f : 0 (the loadbang `/` of msg `6.28319 $1`
-            // <- samplerate~, cBinop DIVIDE [V10]); the q chain's three values are compile-time
+            // <- samplerate~, cBinop DIVIDE); the q chain's three values are compile-time
             // constants (`control::vcf_q_values`); then `sCPole_init` ymr = ymi = 0.0f.
             let sr_f = builder
                 .build_float_trunc(sr, f32t, &format!("vcf{}_srf", i))
@@ -3308,7 +3301,7 @@ fn bgm_filt_pd<'ctx>(
     } = ir;
     match kind {
         FilterKind::PdLop | FilterKind::PdHip => {
-            // Cycle 122 (w2-pdlop, D2): Pd's lop~ / hip~ (d_filter.c): `last = 0` and the block count 0. A
+            // Pd's lop~ / hip~ (d_filter.c): `last = 0` and the block count 0. A
             // constant cutoff's coefficients are computed here once from the runtime sr (lop~: siglop_dsp's
             // x_conversion, then siglop_perf_scalar's coef; hip~: sighip_ft1 and sighip_perform's normal);
             // a queue-driven cutoff keeps only what the per-sample kernel needs (lop~: x_conversion;
@@ -3426,7 +3419,7 @@ fn bgm_filt_pd<'ctx>(
             }
         }
         FilterKind::PdVcf => {
-            // Cycle 120 (w1-pdvcf, D2): Pd's vcf~ (d_osc.c:308-343): `c_isr = 6.28318f / s_sr` at dsp time,
+            // Pd's vcf~ (d_osc.c:308-343): `c_isr = 6.28318f / s_sr` at dsp time,
             // `c_re = c_im = 0` at creation, `c_q` = the creation q unclamped; the block count starts at 0.
             let sr_f = builder
                 .build_float_trunc(sr, f32t, &format!("pdvcf{}_srf", i))
@@ -3452,7 +3445,7 @@ fn bgm_filt_pd<'ctx>(
                     i32t.const_zero(),
                 )
                 .unwrap();
-            // Cycle 138 (w3-vcfamp, B123): the q cache (kernels::pd_vcf_qcoefs) starts as q = +0's
+            // The q cache (kernels::pd_vcf_qcoefs) starts as q = +0's
             // (bits 0, qinv 0, ampcorrect (float)(2. - 2. / 2.) = 1): consistent, so any other q
             // recomputes on its first sample.
             builder
@@ -3529,7 +3522,7 @@ fn bgm_filt_pd<'ctx>(
             }
         }
         FilterKind::Samphold => {
-            // samphold~ (cycle 38): `sDel1_init` x = 0.0f (the control's
+            // samphold~: `sDel1_init` x = 0.0f (the control's
             // delay) then `sSamphold_init` s = 0.0f. No constants.
             // libpd / pdlang mode: a lowered `reset` / `set` keeps its seen count in word 1 of each cell (eval.rs).
             let meth = sigmeth_slot(patch, lops_order[i].0);
@@ -3595,8 +3588,8 @@ fn bgm_filt_tab<'ctx>(
     } = ir;
     match kind {
         FilterKind::PdFexpr => {
-            // Cycle 142 (w1-pdfexpr): Pd's fexpr~ (`expr_dsp` callocs the previous-block buffers): the ring
-            // position and the rings, zeroed; cycle 144: then the block position when the box has one
+            // Pd's fexpr~ (`expr_dsp` callocs the previous-block buffers): the ring
+            // position and the rings, zeroed; then the block position when the box has one
             // (`FexprBox::x1_zero`).
             let node = patch
                 .node(lops_order[i].0)
@@ -3627,7 +3620,7 @@ fn bgm_filt_tab<'ctx>(
             }
         }
         FilterKind::PdTabOsc => {
-            // Cycle 148 (w1-tabosc): Pd's tabosc4~ (eval/tabsig.rs TABOSC_*): `x_phase` 0 (pd_new zeroes the
+            // Pd's tabosc4~ (eval/tabsig.rs TABOSC_*): `x_phase` 0 (pd_new zeroes the
             // object), tick index 0, then `x_conv = 1.0f / sr` (tabosc4_tilde_dsp's divss).
             let base = st.alloc_array(
                 &builder,
@@ -3671,7 +3664,7 @@ fn bgm_filt_tab<'ctx>(
             }
         }
         FilterKind::PdTabPlay => {
-            // Cycle 149 (w1-tabplay): Pd's tabplay~ (eval/tabsig.rs TABPLAY_*): `tabplay_tilde_new` sets the
+            // Pd's tabplay~ (eval/tabsig.rs TABPLAY_*): `tabplay_tilde_new` sets the
             // phase 0x7fffffff (not playing) and the limit 0.
             let base = st.alloc_array(
                 &builder,
@@ -3708,11 +3701,11 @@ fn bgm_filt_tab<'ctx>(
             }
         }
         FilterKind::PdTab => {
-            // Cycle 147 (w2-tabwrite): the written table's slot (eval/tabsig.rs TABW_*): zeroed (no staged
+            // The written table's slot (eval/tabsig.rs TABW_*): zeroed (no staged
             // write is pending at tick 0, index 0), then the phase Pd's tabwrite~ starts with (MAX_PHASE:
             // not recording), the staged indices -1 and the table's points as Pd loads them. Render ABI: an
             // internal global (up to MAX_TABLE_LEN points), re-initialised at every call; ctx ABI: a slot.
-            // Cycle 170 (w1-tabwset): a writer `set`-re-targets among candidate tables, each its own slot; the slot's
+            // A writer `set`-re-targets among candidate tables, each its own slot; the slot's
             // discriminator (lops_order[i].1) is 0 for the writer's own table or `k + 1` for its candidate `k`, so
             // this slot's data and length come from the writer's own table or its `alts[k]`.
             let tw = tab_ws
@@ -3836,8 +3829,8 @@ fn bgm_state_slots<'ctx>(
         ..
     } = ir;
 
-    // --- noise~ state (cycle 21, D45): one i32 slot per noise~, allocated here
-    // with the other state slots (PLAN R13: centralised), initialised to the
+    // --- noise~ state: one i32 slot per noise~, allocated here
+    // with the other state slots (centralised), initialised to the
     // folded loadbang `random` value. Emitted ONLY when the patch has a noise~, so
     // every noise-free module is byte-identical to before.
     let noises: Vec<PointerValue> = noise_inits
@@ -3863,7 +3856,7 @@ fn bgm_state_slots<'ctx>(
             p
         })
         .collect();
-    // Cycle 106 (B105 step 5): tell eval.rs's `noise~` arm to lower Pd's generator. Named metadata
+    // Tell eval.rs's `noise~` arm to lower Pd's generator. Named metadata
     // carries no code; it is added only in a pd-mode module with a noise~ slot.
     if pd_noise && !noises.is_empty() {
         let md = ctx.metadata_node(&[ctx.metadata_string("pd").into()]);
@@ -3872,10 +3865,10 @@ fn bgm_state_slots<'ctx>(
             .map_err(|e| format!("pd noise~ metadata: {e}"))?;
     }
 
-    // One f32 slot per delayed s~/r~ var (cycle 23, D47), zero-initialised like
+    // One f32 slot per delayed s~/r~ var, zero-initialised like
     // hvcc's `sVarf_init(.., 0.0f, 0.0f, false)`; allocated here with the other
-    // per-object state (centralised, R13). Empty for every patch without a
-    // delayed r~, so no prior IR changes.
+    // per-object state (centralised). Empty for every patch without a
+    // delayed r~.
     let var_ptrs: Vec<PointerValue> = (0..var_sends.len())
         .map(|i| {
             let p = st.alloc(&builder, f32t.into(), &format!("srvar{}", i));
@@ -3904,7 +3897,7 @@ fn bgm_blk_rings<'ctx>(
         ..
     } = ir;
 
-    // --- delay lines (cycle 32, R25 / D62; docs/DESIGN-delay.md §1, §4) -------
+    // --- delay lines (docs/DESIGN-delay.md §1, §4) -------
     // Emitted ONLY when a delread~ is reached, so every other module is
     // byte-identical. hvcc's loadbang chain, in float32 exactly as it runs:
     //   srf  = (float) sr                        cSystem "samplerate"
@@ -3918,10 +3911,10 @@ fn bgm_blk_rings<'ctx>(
     // the buffer (docs/STATE-ABI.md). Heads: w = 0 per table, r = r0 per reader;
     // the buffer (cap + 1 words: hvcc's `size + HV_N_SIMD` mirror slot, never
     // read by a fixed-delay read) is zeroed. Render ABI: the buffer is an
-    // internal zero-initialised global (NOT a stack array: up to cap*4 bytes,
-    // R23), re-zeroed at every call; ctx ABI: a ctx slot of cap + 1 words.
+    // internal zero-initialised global (NOT a stack array: up to cap*4 bytes),
+    // re-zeroed at every call; ctx ABI: a ctx slot of cap + 1 words.
     let mut del_rt = DelayRt::default();
-    // Cycle 125 (w1-pdsendrecv, pd modes): one zeroed 64-word ring per previous-block writer (as a delay buffer: an
+    // Pd modes: one zeroed 64-word ring per previous-block writer (as a delay buffer: an
     // internal global in the render ABI, a ctx slot in the ctx ABI) and their shared tick. None without one.
     // A patch with a `tabreceive~` keeps the tick too (the sample's index in Pd's 64-sample tick, which a host
     // message that splits a tick does not move); it holds a ring only for a `tabsend~` some `tabreceive~` runs before,
@@ -4013,12 +4006,12 @@ fn bgm_delay_lines<'ctx>(
         for (ti, t) in del_tables.iter().enumerate() {
             let tb = &dp.tables[*t];
             if let Some(n) = tb.bare {
-                // Bare vd~ table (cycle 33): `hTable_init(n)`, size n (HV_N_SIMD = 1).
+                // Bare vd~ table: `hTable_init(n)`, size n (HV_N_SIMD = 1).
                 sizes.push((i32t.const_int(n as u64, false), f32t.const_float(n as f64)));
                 continue;
             }
             if tb.pd {
-                // Cycle 105 (B105 step 4): Pd's delwrite~ length (delay.rs `pd_size_ir`).
+                // Pd's delwrite~ length (delay.rs `pd_size_ir`).
                 sizes.push(pd_size_ir(
                     &builder,
                     f32t,
@@ -4078,7 +4071,7 @@ fn bgm_delay_lines<'ctx>(
                 .expect("table used");
             let (size, sizef) = sizes[ti];
             if let Some(p) = rd.pd {
-                // Cycle 105 (B105 step 4): Pd's delay rule (delay.rs `pd_head_ir`).
+                // Pd's delay rule (delay.rs `pd_head_ir`).
                 r0s.push(pd_head_ir(&module, &builder, f32t, i32t, srf, p, size, k));
                 continue;
             }
@@ -4119,7 +4112,7 @@ fn bgm_delay_lines<'ctx>(
                     .unwrap(),
             );
         }
-        // Heads (state cells, centralised in the one allocator, R13).
+        // Heads (state cells, centralised in the one allocator).
         let w_ptrs: Vec<PointerValue> = (0..del_tables.len())
             .map(|ti| {
                 let p = st.alloc(&builder, i32t.into(), &format!("del{}_w", ti));
@@ -4214,7 +4207,7 @@ fn bgm_vd_tables<'ctx>(
         i32t,
         ..
     } = ir;
-    // vd~ (cycle 33, B14): per table a vd~ reads, hvcc's remote table head
+    // vd~: per table a vd~ reads, hvcc's remote table head
     // (`HvTable.head`, 0 at `hTable_init`, set to `w + 1` by every
     // `__hv_tabwrite_f`) and the k-rate constants of `vd~.pd`'s loadbang
     // chain (priority -1, so after delwrite~'s `resize`):
@@ -4223,7 +4216,7 @@ fn bgm_vd_tables<'ctx>(
     //   s1k  = (float) sr / 1000.0f `samplerate~` -> `/ 1000` (== del_sr1k)
     // Emitted ONLY when a vd~ is reached: every other module is unchanged.
     if !vd_used.is_empty() {
-        // Cycle 117 (w1-pdvd, D2): a pd-mode vd~ (Pd's `sigvd_perform`, eval.rs) needs `x_sr`, its table's
+        // A pd-mode vd~ (Pd's `sigvd_perform`, eval.rs) needs `x_sr`, its table's
         // `limit` and the tick index instead of hvcc's head / SZ / s1k; emitted only when one is reached.
         let any_pd = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_some());
         let any_hv = vd_used.iter().any(|vi| dp.vds[*vi].pd.is_none());
@@ -4317,7 +4310,7 @@ fn bgm_ctl_rt<'ctx>(
         ..
     } = ir;
 
-    // --- the static loadbang event schedule (cycle 35, R26) -------------------
+    // --- the static loadbang event schedule -------------------
     // Emitted ONLY for a patch with control, so every other module is unchanged.
     let mut ctl_rt: Option<CtlRt> = srp.ctl.as_ref().map(|cp| {
         build_ctl_rt(
@@ -4332,7 +4325,7 @@ fn bgm_ctl_rt<'ctx>(
             patch.compat,
         )
     });
-    // Cycle 63 (B70): a queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
+    // A queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
     // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).
     if let (Some(cl), Some(cp)) = (ctl_rt.as_mut(), srp.ctl.as_ref()) {
         if let (Some(qr), Some(q)) = (cl.queue.as_mut(), cp.queue.as_ref()) {
@@ -4397,7 +4390,7 @@ fn bgm_queue_cells<'ctx>(
             .map(|n| n.index)
             .collect();
     }
-    // Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
+    // A queue-driven pd-mode biquad~'s five coefficient cells (initialised by the
     // plan to sigbiquad_list of its creation args) are read each sample after its due messages, as a
     // message-driven sig~'s cell, under pd_bq_coef_key (Signal::Biquad's pd kernel looks them up).
     for (node, c) in &q.biquad_cells {
@@ -4406,13 +4399,13 @@ fn bgm_queue_cells<'ctx>(
                 .push((pd_bq_coef_key(*node, j), qr.lay.cw(*c as usize) + j));
         }
     }
-    // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
+    // Rule D: a queue-driven lop~ / hip~'s gain / b cells start at the loadbang
     // chain's values (the constant filter's own init IR above, so the arithmetic is identical).
     for (node, c) in &q.lop_cells {
         let w = qr.lay.cw(*c as usize);
         if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
             if matches!(lops[s].kind, FilterKind::PdLop | FilterKind::PdHip) {
-                // Cycle 122 (w2-pdlop): a pd-mode lop~ / hip~ reads only the queue's stored cutoff (cell 2,
+                // A pd-mode lop~ / hip~ reads only the queue's stored cutoff (cell 2,
                 // the scalar inlet's / x_hz value), registered from cell 1 so it is `lop_coef_key(s, 1)`;
                 // it starts at Pd's creation cutoff (lop~'s default 0).
                 builder
@@ -4437,9 +4430,9 @@ fn bgm_queue_cells<'ctx>(
                     .build_store(qwc(&builder, qr.base, w + 1, "q.lopb"), lops[s].b)
                     .unwrap();
                 if lops[s].kind == FilterKind::Lop {
-                    // Cycle 83 (B91, quotes83 L12 L14): hz2rad's stored cBinop k starts at the loadbang's
+                    // hz2rad's stored cBinop k starts at the loadbang's
                     // `6.28319 $1` -> `/`: (sr_f != 0) ? 6.28319f / sr_f : 0 (the queue's own run-time
-                    // divide, so a float message's k is the value it computed before cycle 83).
+                    // divide).
                     let f32t = gain.get_type();
                     let zero = f32t.const_float(0.0);
                     let srf = builder.build_float_trunc(sr, f32t, "q.lopk_srf").unwrap();
@@ -4458,7 +4451,7 @@ fn bgm_queue_cells<'ctx>(
             }
         }
     }
-    // Cycle 69 (w1-fm5): a queue-driven vcf~'s q cells [qv, invq, amp, q]; their init values are the creation
+    // A queue-driven vcf~'s q cells [qv, invq, amp, q]; their init values are the creation
     // q's folded chain (compile-time, in `QueuePlan::cells`), so only the words are registered here.
     for (node, c) in &q.vcf_cells {
         if let Some(s) = lops_order.iter().position(|(ni, _, _)| ni == node) {
@@ -4480,7 +4473,7 @@ fn bgm_ctl_tables(ir: BgmIr<'_, '_>, patch: &Patch, srp: &SendRecvPlan) -> Resul
         ..
     } = ir;
 
-    // --- control tables (cycle 50, B19 step 13): hvcc's `HvTable` buffers in the ctx --------
+    // --- control tables: hvcc's `HvTable` buffers in the ctx --------
     // Ctx ABI only, AFTER every other slot (no existing offset moves) and only for a patch that
     // declares a table: per table with at least one element (declaration order: `#X array`
     // records, then `table` objects) one slot of `len` f32 words, written by `pdlang_init` with
@@ -4489,7 +4482,7 @@ fn bgm_ctl_tables(ir: BgmIr<'_, '_>, patch: &Patch, srp: &SendRecvPlan) -> Resul
     // schedule is folded at compile time on a copy (docs/DESIGN-control-runtime.md section 18),
     // so nothing at run time reads or writes these words yet (docs/STATE-ABI.md 4s).
     if let (Some(c), true) = (st.ctxp, pdlang_control::control::uses_control_tables(patch)) {
-        // A `table del-<name>` the delay-line plan owns (cycle 33: a bare vd~ table, hvcc's
+        // A `table del-<name>` the delay-line plan owns (a bare vd~ table, hvcc's
         // verbatim test-vd.pd) keeps its delay-line storage only (no second copy, no IR change).
         let delay_owned = |nm: &str| {
             srp.delay
@@ -5001,7 +4994,7 @@ fn bgm_finish<'ctx>(
     });
 
     // inner: for (i=0; i<bs; ++i) — the per-sample body, shared with the ctx
-    // ABI's pdlang_process (cycle 24). Leaves the builder at `i.end`.
+    // ABI's pdlang_process. Leaves the builder at `i.end`.
     emit_block_loop(
         ctx,
         &module,

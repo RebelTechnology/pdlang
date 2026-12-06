@@ -1,4 +1,4 @@
-//! Cycle 115 (w1-envthr, D2): `env~` / `threshold~` -> control under -fcompat=libpd / pdlang, Pd 0.56-5's rule S
+//! `env~` / `threshold~` -> control under -fcompat=libpd / pdlang, Pd 0.56-5's rule S
 //! (`docs/RESEARCH-pd-host-timing.md` section 1 'S'): the message leaves at the next tick start (a 0-delay clock set
 //! during `dsp_tick`), `env~` runs Pd's `env_tilde_perform` (window < 1 -> 1024 / 512, the warm-up outputs from the
 //! first tick), `threshold~`'s dead time counts whole ticks, and the tick's clocks run in Pd's DSP order. Expected
@@ -125,7 +125,7 @@ fn pd_env_into_control_next_tick() {
         for (k, (ts, v)) in es.iter().enumerate() {
             assert_eq!(*ts, 64 * (k as u32 + 1), "{}", ctx);
             // libpd prints 100 (`%g`); the binary32 sum of the 64 Hann weights is 100.00001 dB here
-            // Cycle 129 (B122, K4): back to libpd's values in pdlang mode too (the del's step at its tick start 448).
+            // libpd's values in pdlang mode too (the del's step at its tick start 448).
             let want = if *ts < 512 { 0.0 } else { 100.0 };
             assert!((*v - want).abs() < 1e-4, "{} at {}: {}", ctx, ts, v);
         }
@@ -184,7 +184,7 @@ fn pd_env_period_longer_than_a_tick() {
     each(pd, 768, |got, ctx| {
         let ts: Vec<u32> = got.iter().map(|p| p.0).collect();
         assert_eq!(ts, vec![64, 192, 320, 448, 576, 704], "{}", ctx);
-        // Cycle 129 (B122, K4): libpd's values in pdlang mode too (the step at its tick start 448 again).
+        // libpd's values in pdlang mode too (the step at its tick start 448).
         let want = [77.4478f32, 87.5358, 87.9588, 87.9588, 91.9178, 93.9794];
         for (p, want) in got.iter().zip(want) {
             assert!(
@@ -305,7 +305,7 @@ fn pd_env_args_rules() {
     assert_eq!(pdlang_control::control::env_args(&n("0")).unwrap(), (1, 1));
 }
 
-/// hvcc mode is unchanged: env~ -> sig~ (h07) keeps its refusal (B116), threshold~ beyond print its text.
+/// hvcc mode is unchanged: env~ -> sig~ (h07) keeps its refusal, threshold~ beyond print its text.
 #[test]
 fn hvcc_mode_keeps_refusals() {
     let h07 = format!(

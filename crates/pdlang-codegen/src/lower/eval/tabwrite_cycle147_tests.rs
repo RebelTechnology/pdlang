@@ -1,4 +1,4 @@
-//! Cycle 147 (w2-tabwrite, D5 step 2b): the pd-mode `tabwrite~` through the JIT of the ctx module in both pd modes
+//! The pd-mode `tabwrite~` through the JIT of the ctx module in both pd modes
 //! against the scalar model `tabw_ref_tick` (d_array.c's perform, a block at a time) with the readers run before the
 //! writer in each tick; wrong variants (no per-tick staging, the onset off by one) that must differ; the queue's
 //! commands; the refusals; hvcc mode unchanged.
@@ -204,8 +204,8 @@ fn queue_commands_and_refusals() {
     }
 }
 
-/// Cycle 165 (w1-hvtabwrite): hvcc mode lowers this patch now (hvcc's libs/pd/tabwrite~.pd; `hvtabwrite_cycle165_tests`),
-/// with hvcc's head, not Pd's: it no longer gives the signal-table refusal.
+/// hvcc mode lowers this patch (hvcc's libs/pd/tabwrite~.pd; `hvtabwrite_cycle165_tests`),
+/// with hvcc's head, not Pd's: no signal-table refusal.
 #[test]
 fn hvcc_mode_keeps_its_refusal() {
     let ctx = Context::create();

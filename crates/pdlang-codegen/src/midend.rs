@@ -1,12 +1,12 @@
-//! The LLVM IR mid-end (cycle 113, backlog B114): one new-pass-manager pipeline, run in-process
+//! The LLVM IR mid-end: one new-pass-manager pipeline, run in-process
 //! on a module just before it is emitted (object, assembly, bitcode or textual IR) for any target.
 //!
 //! Levels follow clang: `0` runs nothing, `1`..`3` run LLVM's `default<O1>`..`default<O3>`, with loop
-//! vectorisation at `2` and `3` only, as clang sets it. Unlike clang, no level runs the SLP vectoriser
-//! (cycle 142, B126): in a per-sample body with feedback it packs unrelated scalars into vector lanes
+//! vectorisation at `2` and `3` only, as clang sets it. Unlike clang, no level runs the SLP vectoriser:
+//! in a per-sample body with feedback it packs unrelated scalars into vector lanes
 //! that wait on their slowest lane across samples (FascinationMachineIV in pdlang mode, x86-64: 60.55
-//! vs 57.86 ns/sample, 35ea9b65:harness/evidence/fmivprof/ and noslp-cycle142/); Faust's LLVM backend leaves it
-//! off too. No fast-math flag is added (charter C4): without one LLVM keeps every float result
+//! vs 57.86 ns/sample); Faust's LLVM backend leaves it
+//! off too. No fast-math flag is added: without one LLVM keeps every float result
 //! IEEE-exact, so the output does not move.
 //!
 //! The pipelines are LLVM 23.1.4's `default<On>` written out (`opt -print-pipeline-passes`, the same
@@ -121,11 +121,9 @@ pub fn mark_nounwind(module: &Module) -> usize {
 /// may throw from a hook the object calls (`pdlang_host_print`, ...) through it. Then `0` runs no
 /// pipeline and the other levels the same pipeline on every target ([`pipeline`]).
 ///
-/// Cycle 122 (B115 part 2a): the 32-bit Arm search re-roll of cycle 116 (`reroll_searches`, which
-/// turned the run-time queue's straight-line first-free node searches into a loop) is gone: since
-/// cycle 121 (hvcc mode) and 122 (libpd / pdlang mode) every mode takes a node from a free list, so no
-/// search of 16 or more nodes (its threshold) is left to re-roll; the 8-slot per-delay searches it
-/// skipped stay straight-line.
+/// No pass re-rolls the run-time queue's straight-line first-free node searches into a loop: every
+/// mode takes a node from a free list, so no search of 16 or more nodes is left; the 8-slot
+/// per-delay searches stay straight-line.
 ///
 /// Before the pipeline (any level but `0`), [`split_tick_runs`] (not at [`OS_LEVEL`], which marks every
 /// function `optsize` instead, [`mark_optsize`]), then for a thumbv7em object the sample loops' unroll
@@ -139,8 +137,8 @@ pub const SAMPLE_UNROLL_VALUES: [u8; 4] = [1, 2, 4, 8];
 
 /// The sample loops' unroll limit [`run`] uses: the driver's without `-fsample-unroll=` and the `render-emit-*`
 /// commands', at `-O1`..`-O3` ([`default_sample_unroll`]; `-Os` keeps 1). 4 is the cost model's own count: on
-/// the operator's device measurements it is the best overall on the Cortex-M7 and close to the best on the M4,
-/// while 8 adds 416-2,360 bytes per loop for a mixed result. G4's `.text` bar is read on an `-Os` build, so the
+/// the device measurements it is the best overall on the Cortex-M7 and close to the best on the M4,
+/// while 8 adds 416-2,360 bytes per loop for a mixed result. hvcc mode's `.text` bar is read on an `-Os` build, so the
 /// default build's larger code is not held to hvcc's size. docs/BENCH.md "Cortex-M runtime unrolling" holds the
 /// measurements.
 pub const DEFAULT_SAMPLE_UNROLL: u8 = 4;
@@ -878,7 +876,7 @@ mod tests {
     }
 
     /// -O0 has no pipeline; O1 has no vectoriser, O2 / O3 loop vectorisation (clang's levels); no
-    /// level has the SLP vectoriser (B126); every simplifycfg keeps loops and does not speculate
+    /// level has the SLP vectoriser; every simplifycfg keeps loops and does not speculate
     /// blocks (the module doc).
     ///
     /// `-Os` runs O2's text, as clang's `-Os` does in LLVM 23 (the module doc).
@@ -999,7 +997,7 @@ mod tests {
     }
 
     /// -O2 promotes every alloca of the render loop (mem2reg / SROA), on all three targets, keeps the
-    /// module valid, keeps the entry point and adds no fast-math flag (C4).
+    /// module valid, keeps the entry point and adds no fast-math flag.
     #[test]
     fn o2_removes_allocas_from_the_render_loop() {
         let ctx = Context::create();
@@ -1104,7 +1102,7 @@ mod tests {
         (obj.as_slice().to_vec(), m.print_to_string().to_string())
     }
 
-    /// The summed size of every `.text*` section of an object (as the loop repo's pdlang-tools/bench/bench_pd.py sums `size -A`).
+    /// The summed size of every `.text*` section of an object (as the bench's `size -A` sums it).
     fn text_bytes(obj: &[u8]) -> u64 {
         let buf = inkwell::memory_buffer::MemoryBuffer::create_from_memory_range_copy(obj, "o");
         let bin = buf.create_binary_file(None).unwrap();
@@ -1133,7 +1131,7 @@ mod tests {
 
     /// hvcc's test-osc in hvcc mode on thumbv7em (cortex-m4 and cortex-m7), `-fsample-unroll=1`: the sample loop is
     /// not runtime-unrolled (its two `dac~` stores once, 14 at 4: a body of 4 samples and 3 remainder samples) and
-    /// the object's `.text` is at most the 1056 bytes of hvcc's own patch code (docs/BENCH.md, G4); at 4 it is
+    /// the object's `.text` is at most the 1056 bytes of hvcc's own patch code (docs/BENCH.md); at 4 it is
     /// larger. The object is the one [`no_runtime_unroll`] on every sample loop gives, byte for byte.
     #[test]
     fn thumbv7em_sample_loop_is_not_runtime_unrolled() {
@@ -1254,7 +1252,7 @@ mod tests {
 
     /// hvcc's test-osc in hvcc mode on thumbv7em (cortex-m4 and cortex-m7) at `-Os` ([`run`], its default
     /// unroll 1): every defined function `optsize`, the sample loop rolled (two `dac~` stores), and a `.text` at
-    /// most hvcc's 1056 bytes of patch code (G4) and no larger than `-O2 -fsample-unroll=1`'s (docs/BENCH.md
+    /// most hvcc's 1056 bytes of patch code and no larger than `-O2 -fsample-unroll=1`'s (docs/BENCH.md
     /// "Cortex-M runtime unrolling" records the three sizes this prints). An `-Os` object with the unroll 2, 4 or 8
     /// is the same object: the cost model runtime-unrolls no `optsize` loop.
     #[test]

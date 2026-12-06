@@ -1,6 +1,5 @@
-//! Cycle 105 (w3-delread, B105 step 4, docs/DESIGN-delay.md "pd mode"): `delread~` under `-fcompat=libpd` follows
-//! Pd 0.56-5's delay rule (d_delay.c:41-44, 243-247, 284-285). Measured lags vs libpd:
-//! `844c83ab:harness/testdata/pdkernels-cycle103/models.txt` and `35ea9b65:harness/evidence/pddelay-cycle105/RESULTS.md`.
+//! `delread~` under `-fcompat=libpd` (docs/DESIGN-delay.md "pd mode") follows
+//! Pd 0.56-5's delay rule (d_delay.c:41-44, 243-247, 284-285), its lags measured vs libpd.
 
 use super::*;
 use crate::lower::*;
@@ -80,7 +79,7 @@ fn step_lag(y: &[f32]) -> usize {
 
 #[test]
 fn pd_model_matches_the_measured_lags_at_48k() {
-    // models.txt (cycle 103), libpd 0.56-5 at 48 kHz on a `delwrite~ b 20` line.
+    // models.txt, libpd 0.56-5 at 48 kHz on a `delwrite~ b 20` line.
     assert_eq!(pd_cn_at(48000.0, 20.0), 1024);
     assert_eq!(pd_delay_samples(48000.0, 19.0, 20.0, false), 912);
     assert_eq!(pd_delay_samples(48000.0, 19.99, 20.0, false), 960);
@@ -88,7 +87,7 @@ fn pd_model_matches_the_measured_lags_at_48k() {
     assert_eq!(pd_delay_samples(48000.0, 20.0, 20.0, false), 960);
     assert_eq!(pd_delay_samples(48000.0, 0.0, 20.0, false), 64);
     assert_eq!(pd_delay_samples(48000.0, 0.0, 20.0, true), 0);
-    // judge probe j103e `delread~ 10.011` (RESULTS.md cycle 103): Pd 481 (hvcc 480).
+    // probe j103e `delread~ 10.011`: Pd 481 (hvcc 480).
     assert_eq!(pd_round_ms(48000.0, 10.011), 481);
     // the clamps: longer than the line, negative
     assert_eq!(pd_delay_samples(48000.0, 50.0, 20.0, false), 1024);
@@ -115,7 +114,7 @@ fn wf(text: &str, writer: usize, reader: usize) -> Result<bool, String> {
 
 /// Extra state per pd-mode line: Pd's `c_n + 2` and the vd~ guard words against hvcc's `ceil(sr / 1000 * ms)` at the
 /// compile-time max sr, 70..=74 more floats (the block, the round-up to 4, the two slots for a vd~ window at the full
-/// `c_n`, cycle 132, and the `PD_VD_GUARD` copies before the ring).
+/// `c_n`, and the `PD_VD_GUARD` copies before the ring).
 #[test]
 fn pd_mode_extra_state_per_line() {
     for sr in [DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM] {
@@ -287,7 +286,7 @@ fn pd_mode_refusals_name_their_shape() {
     if !PD_DELAY_LOWERED {
         return; // pd_mode_is_off_until_lowered
     }
-    // Cycle 117 (w1-pdvd): a sub-patch next to a root reader and writer is planned (the root's own sort decides,
+    // A sub-patch next to a root reader and writer is planned (the root's own sort decides,
     // pdvd_cycle117_tests has the sub-canvas cases)
     let t = "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 1;\n#X obj 20 60 delwrite~ a 20;\n\
              #X obj 200 20 delread~ a 0;\n#X obj 200 60 dac~;\n#N canvas 0 0 300 200 sub 0;\n\
@@ -295,7 +294,7 @@ fn pd_mode_refusals_name_their_shape() {
              #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
     let p = plan_in(t, CompatMode::Libpd).expect("plans");
     assert_eq!(p.readers[0].pd.map(|r| r.writer_first), Some(false));
-    // Cycle 117: a vd~ on the same line takes Pd's buffer too, and the delread~ Pd's rule (0 ms planned)
+    // A vd~ on the same line takes Pd's buffer too, and the delread~ Pd's rule (0 ms planned)
     let t = pd(
         &[
             "sig~ 1",

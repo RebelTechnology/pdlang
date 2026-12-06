@@ -1,4 +1,4 @@
-//! Cycle 148 (w1-tabosc, D5 step 2b): the pd-mode `tabosc4~` through the JIT of the ctx module in both pd modes
+//! The pd-mode `tabosc4~` through the JIT of the ctx module in both pd modes
 //! against the scalar model `tabosc_ref_tick` (d_osc.c's perform as libpd.a computes it, a tick at a time); wrong
 //! variants (the interpolation's outer stage in f32, no tick-end renormalisation) that must differ; Pd's table-size
 //! rule; the float frequency inlet; the refusals; hvcc mode builds hvcc's own tabosc4~ (`hvtabosc_tests`).
@@ -245,8 +245,8 @@ fn tabosc_refusals_and_hvcc() {
         ),
     ];
     for mode in MODES {
-        // Cycle 151 (w1-taboscphase): a float into the phase inlet (Pd's tabosc4_tilde_ft1) now lowers in both pd
-        // modes (eval/taboscphase_cycle151_tests.rs); it was refused here as "phase inlet".
+        // A float into the phase inlet (Pd's tabosc4_tilde_ft1) lowers in both pd
+        // modes (eval/taboscphase_cycle151_tests.rs).
         let phase = format!(
             "{head}#X obj 0 0 loadbang;\n#X msg 0 0 0.25;\n#X obj 0 0 tabosc4~ t;\n#X obj 0 0 dac~;\n\
              #X obj 0 0 sig~ 100;\n{arr}#X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 4 0 2 0;\n\
@@ -264,7 +264,7 @@ fn tabosc_refusals_and_hvcc() {
                 continue;
             }
             if *why == "Pd runs the writer before its reader" {
-                // Cycle 152 (w1-taboscwritten): a float frequency over a written table now lowers readers first; this
+                // A float frequency over a written table lowers readers first; this
                 // patch is writer first in Pd's order (the tabosc4~ created before the writer's source), so the
                 // writer names it (the writer-order text; it was refused as "a table a `tabwrite~` writes").
                 assert!(

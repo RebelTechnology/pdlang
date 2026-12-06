@@ -76,7 +76,7 @@ fn adc_channels_rules() {
     assert!(adc_channels(&n(&format!("{} 0;\n", one)))
         .unwrap_err()
         .contains("outside 1..64"));
-    // hvcc numInputBuffers = max over every adc~, connected or not ([V2] [V4], gen_c g4).
+    // hvcc numInputBuffers = max over every adc~, connected or not.
     let p = patch("#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X obj 0 0 adc~ 4;\n#X connect 0 0 1 0;\n");
     assert_eq!(adc_num_inputs(&p).unwrap(), 4);
     let q =
@@ -120,7 +120,7 @@ fn adc_ctx_exports_process_in_and_render_keeps_its_refusal() {
 
 #[test]
 fn adc_passthrough_bits_and_minus_zero() {
-    // L = in ch 0, R = in ch 1, through the dac~'s `x + 0.0` (-0.0 -> +0.0, [C2]); 3 blocks of 5.
+    // L = in ch 0, R = in ch 1, through the dac~'s `x + 0.0` (-0.0 -> +0.0); 3 blocks of 5.
     let v = |ch: usize, i: usize| {
         if i == 3 {
             -0.0
@@ -153,7 +153,7 @@ fn adc_channel_map_and_missing_channel_count() {
 
 #[test]
 fn adc_in_place_host_is_safe() {
-    // An OWL host passes the same buffers as input and output ([O1]): in[0] == out[0] and
+    // An OWL host passes the same buffers as input and output: in[0] == out[0] and
     // in[1] == out[1] must work although the patch swaps the channels.
     let c = Context::create();
     let m = ctx_mod(&c, "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n#X connect 0 1 1 0;\n#X connect 0 0 1 1;\n").unwrap();
@@ -327,7 +327,7 @@ fn channel_pointers_load_in_the_entry_block_only() {
 
 #[test]
 fn adc_with_static_control_part_lowers() {
-    // Cycle 61: adc~ left control.rs's host-input refusal list (it has no control let).
+    // adc~ is not on control.rs's host-input refusal list (it has no control let).
     let t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 adc~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
     let c = Context::create();
     assert!(ctx_mod(&c, t).is_ok());
