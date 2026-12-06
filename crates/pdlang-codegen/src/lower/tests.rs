@@ -7411,8 +7411,8 @@ fn throwcatch_namespace_is_distinct_from_sendrecv() {
     );
 }
 
-/// 3 throws into one catch~: hvcc's `r0 + (r1 + r2)` (generated C, evidence
-/// tc3/tc14), NOT the left fold. 1e8 + (-1e8 + 20.5) = 16 in f32, while the
+/// 3 throws into one catch~: hvcc's `r0 + (r1 + r2)` (generated C), NOT the
+/// left fold. 1e8 + (-1e8 + 20.5) = 16 in f32, while the
 /// left fold gives 20.5: the IR must produce 16 bit-exactly. 4 throws:
 /// `r0 + ((r1 + r2) + r3)`.
 #[test]

@@ -138,7 +138,7 @@ const CASES: &[(f32, f64)] = &[
     (60.0, 44100.0),
     (1000.0, 48000.0),
     (-300.0, 48000.0),
-    // Ties: `(float)(f * conv) * 2^32` ends in exactly .5 (checked in the cycle-104 evidence).
+    // Ties: `(float)(f * conv) * 2^32` ends in exactly .5 (checked).
     (24.0, 48000.0),
     (49.0, 48000.0),
     (41.0, 44100.0),

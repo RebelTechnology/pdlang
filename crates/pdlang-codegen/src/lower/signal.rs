@@ -561,8 +561,8 @@ pub(super) enum Signal {
     /// hvcc's `samphold~` — `(node index, filter slot, x, control)`.
     /// `libs/pd/samphold~.pd`: right `inlet~` (control c) -> `__del1~f` and ->
     /// `__lt~f` inlet 0, `__del1~f` -> `__lt~f` inlet 1, `__lt~f` -> inlet 1 of
-    /// `__samphold~f`, left `inlet~` (x) -> its inlet 0. Generated C (evidence
-    /// `sigbr-cycle38/hvcc_process_samphold_mtof.txt`): `__hv_del1_f(c) -> d`,
+    /// `__samphold~f`, left `inlet~` (x) -> its inlet 0. Generated C
+    /// (`harness/testdata/sigbr-cycle38/hvcc_process_samphold_mtof.txt`): `__hv_del1_f(c) -> d`,
     /// `__hv_lt_f(c, d)`, `__hv_samphold_f(x, lt)`. HV_SIMD_NONE: del1 `d = o->x;
     /// o->x = c` (HvSignalDel1.h), lt `(c < d) ? 1.0f : 0.0f` (HvMath.h:643),
     /// samphold `if (lt != 0.0f) o->s = x; out = o->s` (HvSignalSamphold.h);

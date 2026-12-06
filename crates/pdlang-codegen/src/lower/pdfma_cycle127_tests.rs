@@ -156,7 +156,7 @@ fn pd_modes_keep_identity_binop_and_round_twice() {
     }
 }
 
-/// E3 answered: `fma-fuse` is no longer a deviation in any mode.
+/// `fma-fuse` is not a deviation in any mode.
 #[test]
 fn fma_fuse_is_not_a_deviation() {
     for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {

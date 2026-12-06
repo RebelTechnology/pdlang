@@ -95,8 +95,7 @@ pub(super) enum ReadKind {
 /// input chain contains it is at or before N's own write in that order (a
 /// chain `s~ b <- .. <- r~ a` with `b` registered before `a`, or a feedback loop
 /// `r~ N -> .. -> s~ N`): then it reads the previous sample. Both cases were
-/// confirmed in hvcc's generated `process()` (evidence: j_chain_ba, j2,
-/// h_feedback vs i_chain_ab, a/b/c/e).
+/// confirmed in hvcc's generated `process()`.
 #[derive(Debug, Default)]
 pub(super) struct SendRecvPlan {
     /// Per `r~` node index: how it resolves.
