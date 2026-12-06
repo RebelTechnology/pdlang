@@ -1257,11 +1257,9 @@ pub(crate) fn from_warning(
         } else {
             file_source_line(file, line)
         };
-        // A connection's warning (a bad or repeated `#X connect`) names its sub-patch: the record has no box to say it.
-        if rest.starts_with("`#X connect ") {
-            if let Some(n) = record_canvas_note(file, at.file, at.tree, line) {
-                d = d.note(n);
-            }
+        // A record of a sub-patch (a bad or repeated `#X connect`, a box) names its sub-patch.
+        if let Some(n) = record_canvas_note(file, at.file, at.tree, line) {
+            d = d.note(n);
         }
         return file_instances(d, file, at);
     }

@@ -3374,6 +3374,7 @@ fn a_dollar_zero_value_is_warned_about_in_the_pd_modes() {
                 ),
                 "#X obj 20 50 f \\$0;".to_string(),
                 "^".to_string(),
+                "qa_pzvf.pd:9:1: note: in the sub-patch [pd inner]".to_string(),
             ],
             "{}",
             mode
