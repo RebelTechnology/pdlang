@@ -1172,13 +1172,27 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   it (the pass `expr~` uses, before every check), and a `$fN` / `$iN` is the history leaf `$xN` 0 samples back, read
   with its own kind (an `$i` argument is control `expr`'s `long`, so `$i2 / 2` stays a long division; `int($x2)` would
   not: Pd's `int` of a float stays a float). An unfed `$f` / `$i` inlet reads the zero vector. The box text is unchanged.
+* **The left inlet's `stop`, `start` and `clear`** (`src/x_vexp_if.c` `expr_stop` / `expr_start` 657-669,
+  `fexpr_tilde_clear` 788-804): a message box of one bare `stop`, `start` or `clear` into the left inlet is Pd's
+  method, at load (the static schedule) or from the run-time queue. The control crate's `desugar::pd_sigmeth_inlets`
+  re-points the box into carrier `sig~`s past the box's inlets (as a filter's `clear`): `FxStop`, the stop flag
+  (`stop` 1, `start` 0), and `FxClear`, a count of the `clear`s. While the flag is set `eval_pd_fexpr` outputs 0 and
+  keeps every ring word, the ring position and the block position, as Pd's `expr_perform` returns before it
+  computes or saves anything; `start` resumes from that history. A new count zeroes every ring (Pd's previous-block
+  buffers of the outputs and the signal inlets); the slot then has one more word, the count last applied. Pd changes
+  either between DSP ticks and checks the flag once per 64-sample block, so the carriers read at every sample are the
+  same thing. One reading differs: a run-time `$y` index of the current sample in a later expression reads Pd's
+  `exp_tmpres`, which `clear` does not zero, while the ring it reads here is zeroed (no suite row reaches it).
+  Measured: `tests/cases/fxmeth.mk` (`stop` at load, `stop` / `start` and `clear` from a metro) and `fxctl_clear`
+  (a host-fired `clear`), audio and trace exact vs libpd in both pd modes.
 * **Refused in the pd modes, each named**: a constant index outside the range above, integral or fractional
   (`FEXPR_PD_INDEX_RANGE`: Pd posts and substitutes), a constant `$y` index in (-1, 0) (`FEXPR_PD_Y_INDEX_CURRENT`: Pd
   blends the current slot, which a run-time index reads as above), `$yN` above the expression count
   (`FEXPR_PD_Y_RANGE`: Pd reads 0), a `$f` / `$i` inlet the box also reads as `$x` or `$y` of the same number, or that a
   signal or a message other than a float reaches (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), every other
-  message connection: `set` / `clear` / `start` / `stop`, a bang, a symbol or a list, and a float into an inlet that
-  also takes a signal (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` / unary `+`.
+  message connection: `set`, `clear x#` / `clear y#`, any other box or source of a method (a `stop` from a receive,
+  a box of several messages), a bang, a symbol or a list, and a float into an inlet that also takes a signal
+  (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` / unary `+`.
 * **Measured** (the compliance test suite's `tests/cases/fexpr.mk` and `tests/cases/fxidx.mk`, run by `ci/run.sh
   tests`, a gated leg of `full`): the 19 p142-p144 patches' audio bit-identical to libpd in both pd modes, 18 traces
   identical; `p142c_x64`'s trace differs only by the console posts Pd's `cal_sigidx` makes for index -64 (its value is
