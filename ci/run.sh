@@ -215,6 +215,8 @@ quick () {
   sh "$HARNESS/check_march_cpus.sh" --self-test || fail "harness/check_march_cpus.sh --self-test failed"
   say "generated docs (harness/forms/vanilla.py --render-check: docs/FORMS.md's \"Vanilla Pd 0.56-5 objects\" section is the one --render writes from harness/forms/vanilla-0.56-5.tsv)"
   python3 "$HARNESS/forms/vanilla.py" --render-check || fail "docs/FORMS.md's vanilla section is stale: run python3 harness/forms/vanilla.py --render"
+  say "harness self-test (harness/forms/test_vanilla.py: vanilla.py's suite writer keeps a still-held refused pin and a still-refused row's deviations line, on a fabricated measurement)"
+  python3 "$HARNESS/forms/test_vanilla.py" || fail "harness/forms/test_vanilla.py failed"
   python3 "$HERE/logsum.py" --self-test || fail "ci/logsum.py --self-test failed"
   echo "quick tier: PASS"
 }
