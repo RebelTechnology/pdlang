@@ -59,6 +59,9 @@ mod fxidx_tests;
 #[cfg(test)]
 mod sigexpr_cycle157_tests;
 
+#[cfg(test)]
+mod fxmeth_tests;
+
 mod inlets;
 pub(super) use inlets::pd_sig_expr_inlets;
 /// The refusal of a message connection into an `expr~` inlet (hvcc mode).
@@ -1956,7 +1959,7 @@ pub(super) fn resolve_pd_fexpr(
             });
         }
     }
-    let slot =match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
+    let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
         Some(i) => i,
         None => {
             lops_order.push((src.index, 0.0, FilterKind::PdFexpr));
@@ -2087,10 +2090,7 @@ pub(super) fn eval_pd_fexpr<'ctx>(
     };
     let keep_i = |v: IntValue<'ctx>, old: IntValue<'ctx>, n: &str| -> IntValue<'ctx> {
         match stopped {
-            Some(s) => builder
-                .build_select(s, old, v, n)
-                .unwrap()
-                .into_int_value(),
+            Some(s) => builder.build_select(s, old, v, n).unwrap().into_int_value(),
             None => v,
         }
     };
@@ -2265,9 +2265,7 @@ pub(super) fn eval_pd_fexpr<'ctx>(
             .build_select(wrap, i32t.const_zero(), nx, "fx_np")
             .unwrap()
             .into_int_value();
-        builder
-            .build_store(base, keep_i(np, p, "fx_kp"))
-            .unwrap();
+        builder.build_store(base, keep_i(np, p, "fx_kp")).unwrap();
     }
     if let Some((p, blk)) = bw {
         let nx = builder
@@ -2285,9 +2283,7 @@ pub(super) fn eval_pd_fexpr<'ctx>(
             .build_select(wrap, i32t.const_zero(), nx, "fx_bnp")
             .unwrap()
             .into_int_value();
-        builder
-            .build_store(p, keep_i(np, blk, "fx_kb"))
-            .unwrap();
+        builder.build_store(p, keep_i(np, blk, "fx_kb")).unwrap();
     }
     // `expr_perform` with EF_STOP: every output vector zeroed.
     outs.into_iter()
