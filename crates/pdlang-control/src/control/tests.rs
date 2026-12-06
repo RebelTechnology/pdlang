@@ -467,7 +467,6 @@ fn width_suffix_is_ignored() {
     );
 }
 
-
 #[test]
 fn binop_eval_matches_hvcc_c() {
     use BinOp::*;
@@ -616,7 +615,6 @@ fn empty_and_hanging_binop_are_control_only() {
     .unwrap();
     assert!(is_control_only(&p));
 }
-
 
 fn prints(p: &ControlPlan) -> Vec<String> {
     p.root_ops
@@ -772,7 +770,6 @@ fn ctlmsg_refusals() {
     .unwrap_err();
     assert!(e.contains("OUTLET 0"), "{}", e);
 }
-
 
 /// Every new `cBinop_perform_op` case, values derived from HvControlBinop.c:24-61.
 #[test]
@@ -1038,7 +1035,6 @@ fn ctlmath_refusals() {
     );
     assert_eq!(prints(&one("f", "1").unwrap().unwrap()), vec!["print: 1"]);
 }
-
 
 /// loadbang -> `t b b ...` (one outlet per message, fired right to left, so
 /// `msgs` run in list order) -> each message box -> (`obj`, inlet) -> prints.
