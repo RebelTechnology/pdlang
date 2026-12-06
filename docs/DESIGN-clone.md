@@ -4,10 +4,10 @@ Design only: nothing here is built, no row of `docs/STATUS.md`, `docs/OBJECTS.md
 `harness/forms/*` moves. `clone` is refused in every mode today (`docs/FORMS.md` row `clone`;
 `harness/forms/vanilla-0.56-5.tsv`, the `clone` row; its compliance-suite rows `pvan_clone*` in
 `tests/cases/vanilla.mk` are `refused` in every mode). The refusal text is `crates/pdlang-control/src/control/classes.rs` `B50_NOT_LOWERED`
-("class `clone` is not lowered by pdlang; hvcc rejects it too ..."). hvcc has no `clone` either, so hvcc mode keeps that refusal (C3, C5).
+("class `clone` is not lowered by pdlang; hvcc rejects it too ..."). hvcc has no `clone` either, so hvcc mode keeps that refusal.
 
-The goal is G6 (every patch vanilla Pd accepts, matching libpd) for the vanilla object `clone`
-(`docs/VANILLA-SCOPE.md`, the operator's ranked item "then `clone`"). Every mode stays static (K8,
+The goal is vanilla Pd compliance (every patch vanilla Pd accepts, matching libpd) for the vanilla object `clone`
+(`docs/VANILLA-SCOPE.md`). Every mode stays static (the module never allocates,
 `docs/DESIGN-symbols.md` Q4): the instance count is fixed when the patch is loaded.
 
 ## 0. Basis
@@ -22,13 +22,12 @@ The goal is G6 (every patch vanilla Pd accepts, matching libpd) for the vanilla 
   lines) and `pd.f32` (the audio) are what the tables below quote. A line `@T text` is the host time in ms (one
   512-frame block is 10.667 ms; `go1` fires in block 0, `go2` in block 1, ...); `error:` lines are Pd's console posts,
   which enter the trace. The probes are not in `ci/run.sh`.
-- The usage of `clone` in the libraries. The census in the repo (`git show
-  35ea9b65:harness/evidence/libinv-2026-11-12/abstractions.tsv`) holds only which abstractions use `clone` and what
+- The usage of `clone` in the libraries. The census of the libraries holds only which abstractions use `clone` and what
   else each one needs (18 ELSE abstractions, 18 boxes: the `clone` row of `used-objects.tsv`); it holds no box text.
   The ELSE sources are not in the container's mounts, but a checkout of ELSE at the census's commit (ea4610c) on the
   host was readable outside the container, so the table in 1.2 comes from a read-only parse of those `.pd` files (a
   script that lists each `clone` box, the boxes wired to its inlets and the boxes it feeds; not kept in the tree).
-  What neither the census nor the files show (the contents of sub-patches that feed a clone) is marked unknown (C6).
+  What neither the census nor the files show (the contents of sub-patches that feed a clone) is marked unknown.
 
 ## 1. (a) What vanilla `clone` does, measured
 
@@ -90,8 +89,8 @@ What the table gives:
 - Even where `clone` is the only vanilla blocker, ELSE's own objects remain (the census, `abstractions.tsv`: freeze~ needs
   `sigmund~` and `v` too; the grain abstractions need `args`, `dollsym`, `insert`, `lb`, `loop`, `message`; vocoder~ needs
   `noisegate~`, `norm~`, `order` ...). ELSE's compiled classes are not lowered at all today (`INVENTORY.md` of the
-  census: "none lowered except `tanh~`"), so `clone` alone unblocks none of the 18 end to end: the value is G6, the
-  vanilla object, not ELSE.
+  census: "none lowered except `tanh~`"), so `clone` alone unblocks none of the 18 end to end: the value is vanilla
+  compliance, the vanilla object, not ELSE.
 
 ### 1.3 Probe rows
 
@@ -148,7 +147,7 @@ Refused by name, with the reason:
 | Form | Reason |
 |---|---|
 | `-d`, `-di`, `-do` | multichannel signals are out of the ABI (`docs/VANILLA-SCOPE.md` line 39: the ABI has fixed mono signal connections); 12 of the 18 ELSE users use them (1.2) |
-| a message `resize ...` sent to the clone | a run-time count (K8); 14 of 18 ELSE users send one; refused where a message box wired to the clone starts with `resize` (a `resize` built at run time cannot be seen and is dropped like any message the router rejects: section 5) |
+| a message `resize ...` sent to the clone | a run-time count (the module never allocates); 14 of 18 ELSE users send one; refused where a message box wired to the clone starts with `resize` (a `resize` built at run time cannot be seen and is dropped like any message the router rejects: section 5) |
 | a message `fwd ...` | re-dispatch of an arbitrary message through the proxy (`:143-147`); no recorded use |
 | `N < 1`, `N` or `S` not a literal integer, a non-integer `-s` | Pd's behaviour for `N < 1` (one instance and an error) is not measured; a computed count is a run-time count |
 | the abstraction is not found, or is a built-in class, or has no inlet | Pd's text for the first two is `:191` / `:197`; the third gets a fake inlet in Pd (`:683`), unmeasured |
@@ -275,7 +274,7 @@ every change is behind `builtin_first`, so the step states `differing-outside-ne
 | CL2 | `next`, `this`, `set`: the phase as a `[f]` / `[+ 1]` / `[mod n]` cell, `this` and `next` feeding the leading-number router; `all` keeps the phase (`:122-129`); `fwd` stays refused | `pdtree/clone.rs`, tests, `harness/testdata/clone-cl2/` | p278e | the p278e trace line-exact; `set` out of range is phase 0; a `next` after an `all` continues from the old phase (a new row) |
 | CL3 | scale and state: `n` 50 and 256 with a real abstraction body (freeze~'s and the grain ones' shape), per-instance `\$0-name` send / receive and tables, a clone inside a clone, a patch holding `#A set <i>` records of a saved clone | `pdtree/clone.rs`, tests, `harness/testdata/clone-cl3/`, `docs/DESIGN-clone.md` section 5 numbers | new rows | compile time and context size at 256 instances measured and reported (the cap, if any, is decided here and written in `docs/DESIGN-compat.md` "Static capacities"); `$0-` names are distinct per instance; a saved clone's `#A` lines load |
 | CL4 | signal abstractions: the inlet fan-out and outlet sum, `-s`, DSP order | `pdtree/clone.rs` (signal ports), the lowering only if the fan-in sum order needs it (`crates/pdlang-codegen/src/lower/**`, named by the step after measuring), tests, `harness/testdata/clone-cl4/` | p278j, plus a two-`inlet~` abstraction and one with a control and a signal inlet | the audio of every row >= 90 dB against libpd in both modes (p278j is exact: 3.0); a refused `-d`/`-di`/`-do` gives its text |
-| CL5 | not a build step: the operator's decision on a run-time `resize` (14 of 18 ELSE users) and on multichannel (12 of 18): both need a design the static ABI does not have (a declared capacity with a run-time active count; multichannel signals). Written as an escalation by the Planner when CL1-CL4 are done | - | - | - |
+| CL5 | not a build step: a decision on a run-time `resize` (14 of 18 ELSE users) and on multichannel (12 of 18): both need a design the static ABI does not have (a declared capacity with a run-time active count; multichannel signals) | - | - | - |
 
 ## 5. (e) Risks and refusal texts
 
@@ -291,7 +290,7 @@ box as the existing refusals do):
 - `clone: abstraction `NAME` has no inlet: not lowered by pdlang` (the fake inlet of `:683` is unmeasured)
 - while CL4 is not built: `clone: the abstraction has a signal inlet or outlet: not lowered by pdlang`
 
-hvcc mode and the unchanged B50 text stay as they are.
+hvcc mode and the `B50_NOT_LOWERED` text stay as they are.
 
 Risks:
 
@@ -315,50 +314,9 @@ Risks:
 8. The census is of names, not of boxes (it holds no `clone` text); 1.2 was read from the host's `pd-else` at the census
    commit, outside the container, and the sub-patches' messages are unread. The CL3 rows should be taken from the real
    abstractions' shapes, which can only be read outside the container too.
-9. `clone` alone unblocks none of ELSE's 18 abstractions (1.2); the plan's value is vanilla compliance (G6).
+9. `clone` alone unblocks none of ELSE's 18 abstractions (1.2); the plan's value is vanilla compliance.
 
 ## 6. CL1 as a task text
 
-CL1 (DEL5 "vanilla objects in the pd modes", G6 "vanilla Pd compliance"; the design is `docs/DESIGN-clone.md`, section 3
-and the CL1 row of section 4): lower vanilla `clone` for CONTROL-only abstractions in `libpd` and `pdlang` mode.
-
-Prerequisite: CL0 (section 4) is merged: `list prepend <n>` lowers in both pd modes, host-fed. If it is not, this task cannot
-run its rows on the pdlang side: stop and report that.
-
-Facts to check first (each is a claim of the design: put what you find in `Process notes:` when one is wrong):
-`Expander::expand` / `Expander::instance` / `Expander::find` / `load_with` in `crates/pdlang-front/src/pdtree.rs`; `clone` is
-refused today with `B50_NOT_LOWERED` (`crates/pdlang-control/src/control/classes.rs`); the probes
-`5d0d5ee1:harness/testdata/clone-cycle275/probes/p278*` hold the Pd traces' rows (rerun them with the command of the design's
-section 0 for the exact lines).
-
-Do:
-1. In `Expander::expand`, when `builtin_first` and the class is `clone`, parse `[-s S] [-x] NAME N [args]` and `[-s S] [-x] N
-   NAME [args]` as `g_clone.c:630-662` does, and write ONE sub-canvas (`#N canvas ... #X restore x y pd`) holding: the
-   `inlet` objects; `N` instances written by the body of `Expander::instance` (split it so the body takes the file and the
-   `$1..` list: `[S+j] ++ args`, or `args` with `-x`); per inlet `[route all]` -> `[t a a ... a]` (instance 0 on the
-   rightmost outlet) -> inlet k of each instance, and its reject -> `[route S ... S+N-1]` -> inlet k of instance j (reject
-   unconnected); per outlet `[list prepend S+j]` of each instance -> one `outlet` object. Design 3.2 has the details.
-2. Refuse with the texts of design section 5: `-d`/`-di`/`-do`, `N` or `S` not a literal integer (`N < 1`), the abstraction not
-   found / not an abstraction / without an inlet, a signal inlet or outlet in the abstraction (a helper that reports the kind
-   of each port; `canvas_lets` counts only), and a message box wired to the clone that starts with `resize` or `fwd`.
-   `vis ...` is accepted and dropped. hvcc mode: no change (its refusal text stays).
-3. Measure and report (design risk 2): what `[list prepend n]` emits for a symbol and for a selector message in each pd
-   mode against p278p; match Pd or refuse an abstraction whose outlet can send them, and say which.
-4. Probes in `harness/testdata/clone-cl1/` (from `p278a`, `p278b` without its error-only go1-go4, `p278c`, `p278d`, `p278f`,
-   `p278g`, `p278h`, `p278i`, `p278n`, `p278o`, `p278p`, `p278q`, `p278r`: written with `harness/mkprobe.py`, each with its
-   `.events.txt`), and a gate leg or test that runs them in `libpd` and `pdlang` mode against libpd, traces line-exact except
-   Pd's `error:` lines. Register the dropped `error:` lines and the fractional-number deviation (p278r) in
-   `docs/DESIGN-compat.md`.
-5. Move the `clone` rows: `docs/STATUS.md` (a row fits 160 characters), `python3 harness/gen_objects.py > docs/OBJECTS.md`,
-   `harness/forms/vanilla-0.56-5.tsv` (`python3 harness/forms/vanilla.py --build`, `docs/FORMS.md`).
-
-Owned files: `crates/pdlang-front/src/pdtree.rs`, `crates/pdlang-front/src/pdtree/clone.rs` (new, if the code outgrows
-`pdtree.rs`), the unit-test module it declares from a file it owns, `harness/testdata/clone-cl1/` (new), `docs/STATUS.md`,
-`docs/OBJECTS.md`, `docs/FORMS.md`, `harness/forms/vanilla-0.56-5.tsv`, `docs/DESIGN-compat.md`, `docs/DESIGN-clone.md` (the CL1
-result and the corrected claims).
-
-Definition of Done:
-- Every p278 row of step 4 renders in `libpd` and in `pdlang` mode and its print trace equals libpd's, except the listed
-  `error:` lines; a refused form prints its text; hvcc mode's output for every existing row is unchanged (`differing-outside-new=0`).
-- A `clone` with `N = 256` of a 40-box abstraction compiles; the time and the number of nodes are in the report.
-- `cargo fmt`, clippy and `bash ci/gate.sh quick` pass; the rows of the three status files agree (`full` checks it).
+CL1 lowers vanilla `clone` for control-only abstractions in `libpd` and `pdlang` mode: its content, files, rows and
+Definition of Done are the CL1 row of section 4, its design section 3.

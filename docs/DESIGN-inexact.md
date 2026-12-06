@@ -35,7 +35,7 @@ The leg derives the kind from the spec, never from a list of rows: `inexact(spec
 
 ## 2. The tolerance comparison: `harness/inexact/tolerance.py`
 
-Per output channel of the candidate against the reference render (pdref's render format), it reports C1's SER
+Per output channel of the candidate against the reference render (pdref's render format), it reports the oracle's SER
 (`sweep.snr_x`), the largest absolute error, the largest relative error over the samples above a floor (default
 1e-3 of the channel's peak), the pitch error in cents over the tonal windows, the fundamental's phase difference,
 pdref's lag report and pdref's spectrum (third-octave band differences, harmonics and spurs); it reuses
@@ -338,7 +338,7 @@ fall to 0.0002-0.0009 cents (SER 92-99 dB) and grstlzr, Jet_Engine, ACID_Grooveb
 identically. So control `mtof` through `pdlang_powf` explains most of Filtremolo's error and none of the 11-cent
 rows, and `cosf` explains the rest; windows near silence are ruled out by the probe below.
 
-The `cosf` is hvcc's `vcf~.pd` (hvcc mode keeps hvcc's graph, C3): the pole's cosine comes from `cos~` of the centre
+The `cosf` is hvcc's `vcf~.pd` (hvcc mode keeps hvcc's graph): the pole's cosine comes from `cos~` of the centre
 and its sine from `sqrt~(1 - cos^2)`, so an absolute cosine error `dc` moves the pole angle `w` (radians per
 sample) by `dc / sin w`, a relative error `dc / (w sin w)`: about `1731 dc / w^2` cents. arm_cos_f32 (CMSIS-DSP's
 512-point table with linear interpolation) errs by up to 1.9e-5, so the resonance moves by 46 cents at 100 Hz,
