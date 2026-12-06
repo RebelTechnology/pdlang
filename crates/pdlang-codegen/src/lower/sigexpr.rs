@@ -1,4 +1,4 @@
-//! Cycle 137 (w2-sigexpr, D4 step 2): `expr~` in hvcc mode, lowered with hvcc's semantics through pdlang's own
+//! `expr~` in hvcc mode, lowered with hvcc's semantics through pdlang's own
 //! expr parser (`pdlang_front::expr`, [`Profile::HvccSignal`]) and IR emitter (D26: never hvcc's expr compiler).
 //!
 //! hvcc (the oracle in hvcc mode):
@@ -14,10 +14,10 @@
 //!
 //! The libm functions are `nobuiltin` calls to the target's libm (D-OP1, `libm_call_f32`), the exact ones LLVM
 //! intrinsics (`fabs`, `sqrt`, `floor`, `ceil`, `rint`, `round`, `trunc`, `copysign`, `minnum` / `maxnum` = `fminf` /
-//! `fmaxf`); no fast-math flag (C4). C's float -> int conversion `(int) x` of an operand outside the int range (UB in
+//! `fmaxf`); no fast-math flag. C's float -> int conversion `(int) x` of an operand outside the int range (UB in
 //! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
 //!
-//! libpd / pdlang mode (cycle 141, w1-pdsigexpr, D4 step 4b): vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
+//! libpd / pdlang mode: vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
 //! the section at the end of this file). A message-fed inlet is its Pd scalar, a `sig~` in front of it, and a `$f`
 //! read only as a vector operator's operand a `$v` ([`pd_sig_expr_inlets`], `sigexpr/inlets.rs`, before the checks);
 //! every other `$f` / `$i` control inlet and message connection is refused by name.
@@ -129,7 +129,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
             }
         }
     }
-    // Cycle 142 (w1-pdfexpr): the pd modes' fexpr~ boxes (hvcc mode keeps today's refusal of the class).
+    // The pd modes' fexpr~ boxes (hvcc mode keeps today's refusal of the class).
     if patch.compat.follows_pd() {
         check_pd_fexpr_boxes(patch)?;
     }
@@ -302,7 +302,7 @@ fn fact<'ctx>(
     )
 }
 
-/// Cycle 139: the factorial `x` (`(int) x`; <= 1 -> 1, > 34 -> inf) read from the private table `name`.
+/// The factorial `x` (`(int) x`; <= 1 -> 1, > 34 -> inf) read from the private table `name`.
 fn fact_tab<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -590,7 +590,7 @@ pub(super) fn eval_sig_expr<'ctx>(
     }
 }
 
-// ---- cycle 138 (w1-qexpr, D4 step 3): a control `expr` on the run-time control queue -------------------------------
+// ---- cycle 138: a control `expr` on the run-time control queue -------------------------------
 //
 // hvcc's control `expr` is ONE C++ expression with C's typing (`pdlang_front::expr::cfold`, its module doc): ints, floats and
 // doubles, the usual arithmetic conversions, `if` / `&&` / `||` on truth values, libm float functions. This emitter
@@ -989,7 +989,7 @@ impl<'a, 'ctx> CEm<'a, 'ctx> {
     }
 }
 
-/// Cycle 138 (w1-qexpr, D4 step 3): one hvcc control expression on the run-time control queue, `args[k]` the f32
+/// One hvcc control expression on the run-time control queue, `args[k]` the f32
 /// value of `args[k]` (`$f(k+1)` / `$i(k+1)`); the `float` hvcc's `evaluate` returns (`cfold::eval_rt` in IR).
 pub(super) fn emit_ctl_expr<'ctx>(
     e: &Ex,
@@ -1006,7 +1006,7 @@ pub(super) fn emit_ctl_expr<'ctx>(
     em.to_f32(v)
 }
 
-// ---- cycle 139 (w1-pdctlexpr, D4 step 4a): a pd-mode control `expr` on the run-time control queue -----------------
+// ---- cycle 139: a pd-mode control `expr` on the run-time control queue -----------------
 //
 // Vanilla Pd's x_vexp semantics (`pdlang_front::expr::pdfold`, its module doc): a value is a `long` (i64) or a `t_float`
 // (f32); the int-converting operators work on C `int`; the functions compute in double; floats compare as the
@@ -1023,7 +1023,7 @@ enum PdV<'ctx> {
 
 struct PEm<'a, 'ctx> {
     c: CEm<'a, 'ctx>,
-    /// Cycle 142 (fexpr~): a one-argument transcendental function of a FLOAT argument calls the float libm function
+    /// fexpr~: a one-argument transcendental function of a FLOAT argument calls the float libm function
     /// ([`pd_vec_float_fn`]), as x_vexp_fun.o's `FUNC_EVAL_UNARY` ET_FLT path does; `false` keeps control expr's
     /// double path (B-OP3: control expr's and expr~'s paths do not change).
     ff: bool,
@@ -1533,7 +1533,7 @@ impl<'a, 'ctx> PEm<'a, 'ctx> {
     }
 }
 
-/// Cycle 139 (w1-pdctlexpr, D4 step 4a): one pd-mode control expression on the run-time control queue, `args[k]` the
+/// One pd-mode control expression on the run-time control queue, `args[k]` the
 /// f32 last stored into inlet k+1; the `t_float` Pd's `expr_bang` outputs (`pdfold::eval_rt` in IR).
 pub(super) fn emit_pd_ctl_expr<'ctx>(
     e: &Ex,
@@ -1553,7 +1553,7 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
     em.to_f32(v)
 }
 
-// ---- cycle 141 (w1-pdsigexpr, D4 step 4b): `expr~` in libpd / pdlang mode, vanilla Pd's x_vexp ------------------
+// ---- cycle 141: `expr~` in libpd / pdlang mode, vanilla Pd's x_vexp ------------------
 //
 // Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c;
 // 35ea9b65:harness/evidence/pdsigexpr-cycle141/RESULTS.md lists every rule with its source line and check). `ex_eval` evaluates the tree once
@@ -1570,7 +1570,7 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
 // ET_VEC optr case). Outputs: each expression into its own buffer, copied out after all are computed when the box
 // has several (expr_perform, x_vexp_if.c:459-479): no input is overwritten before it is read.
 
-/// Cycle 141: the refusal of a message connection into an `expr~` inlet in libpd / pdlang mode.
+/// The refusal of a message connection into an `expr~` inlet in libpd / pdlang mode.
 pub(crate) const EXPR_SIG_PD_MESSAGE_REFUSAL: &str =
     "a message into an `expr~` inlet is not built in libpd / pdlang mode \
      (vanilla Pd turns a float into a `$v` inlet's scalar signal); feed the value through `sig~`";
@@ -1765,7 +1765,7 @@ impl<'a, 'ctx> VEm<'a, 'ctx> {
     }
 }
 
-/// Cycle 141 (w1-pdsigexpr, D4 step 4b): one pd-mode `expr~` expression (simplified by [`pd_simplify`]) for this
+/// One pd-mode `expr~` expression (simplified by [`pd_simplify`]) for this
 /// sample, `ins[k]` the element of inlet k+1's vector (`$v(k+1)`); the `t_float` Pd's expr_perform stores.
 pub(super) fn eval_pd_sig_expr<'ctx>(
     e: &Ex,
@@ -1794,7 +1794,7 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
     }
 }
 
-// ---- cycle 142 (w1-pdfexpr, D4 step 5): `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------
+// ---- cycle 142: `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------
 //
 // Pd 0.56-5's fexpr~ (pure-data f009fd8d; 35ea9b65:harness/evidence/pdfexpr-cycle142/RESULTS.md lists every rule with its source
 // line and probe). `expr_perform` (x_vexp_if.c:496-548) evaluates, per sample i and then per expression j in box order,
@@ -1807,8 +1807,7 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 // of the last `depth` values is the same thing at every sample of every block. Here every history leaf `(kind, N, m)`
 // (m samples back) becomes a `$f` argument of control expr's emitter ([`PEm`]): the ring words are loaded at the
 // sample's start, the expressions computed, then the inputs and results pushed into the rings. A one-argument
-// transcendental function of a float argument calls the FLOAT libm function (x_vexp_fun.o's ET_FLT path, `cbrtf`;
-// 35ea9b65:harness/evidence/pdsigexpr-cycle141/logs/x_vexp_fun-calls.txt). A float into an inlet that takes no
+// transcendental function of a float argument calls the FLOAT libm function (x_vexp_fun.o's ET_FLT path; `cbrtf`). A float into an inlet that takes no
 // signal is that inlet's value (a `sig~` in front of it, `sigexpr/inlets.rs`), and a `$f` / `$i` reads it
 // (`expr::boxes::pd_fexpr_box`). A message box of one constant `stop`, `start`, `clear [x# | y#]` or `set ...`
 // message into the left inlet ([`fexpr_meth_box`]) is Pd's method: the control crate turns it into carriers past the
@@ -1816,7 +1815,7 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 // `$f` / `$i` inlet that takes a signal, or whose number the box also reads as `$x` / `$y`, a method Pd only posts
 // about (`expr::boxes::FEXPR_PD_METHOD_REFUSAL`), every other message connection, an out-of-range index, `$yN` above
 // the expression count.
-/// Cycle 142: the checks of every pd-mode `fexpr~` box before any lowering ([`check_sig_expr_boxes`]'s for `expr~`).
+/// The checks of every pd-mode `fexpr~` box before any lowering ([`check_sig_expr_boxes`]'s for `expr~`).
 fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
     for n in patch
         .nodes
@@ -1898,7 +1897,7 @@ pub(super) fn fexpr_run_time_index_warning(ni: usize) -> pdlang_control::control
     )
 }
 
-/// Cycle 142: resolve the value on pd-mode `fexpr~` node `src`'s outlet `outlet` (every outlet's [`Signal::Fexpr`]
+/// Resolve the value on pd-mode `fexpr~` node `src`'s outlet `outlet` (every outlet's [`Signal::Fexpr`]
 /// carries the whole box: one evaluation per sample computes all of them).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn resolve_pd_fexpr(
@@ -2266,7 +2265,7 @@ fn pd_fexpr_clear<'ctx>(
     builder.build_store(seen, count).unwrap();
 }
 
-/// Cycle 142: one sample of a pd-mode `fexpr~` whose state slot is `base` ([`FexprBox::words`]), `ins[k]` inlet k+1's
+/// One sample of a pd-mode `fexpr~` whose state slot is `base` ([`FexprBox::words`]), `ins[k]` inlet k+1's
 /// sample: every expression's `t_float` in box order; the rings take this sample's inputs and outputs. With `meth`
 /// (its lowered methods, [`FxMeth`]) a `clear` zeroes the rings first ([`pd_fexpr_clear`]), then each other method
 /// writes them ([`pd_fexpr_act`], in carrier order: methods that arrive in one tick apply in that order, not in Pd's

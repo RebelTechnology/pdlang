@@ -1,4 +1,4 @@
-//! Cycle 158 (w2-passes, M8 part 3 step 3, O5 / O22): the front-end rewrite chain written once
+//! The front-end rewrite chain written once
 //! (`build::front_end_passes`). Its output equals the three chains it replaced (copied below verbatim from
 //! master f91522b6: `build_graph_module`'s, `queue_diag`'s and `queue_census`'s) on every loadable patch of
 //! harness/corpus.txt in all three modes, warnings included; the queue chains differ only on a `switch~` patch

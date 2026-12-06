@@ -138,7 +138,7 @@ pub(super) fn build_queue_fns<'ctx>(
             reent: Vec::new(),
         };
         let mut loc = std::collections::HashMap::new();
-        // Cycle 74 (w1-fm10): the shared form when the plan has one.
+        // The shared form when the plan has one.
         g.stmts(t.sbody.as_ref().unwrap_or(&t.body), &mut loc);
         builder.build_return(None).unwrap();
     }
@@ -148,7 +148,7 @@ pub(super) fn build_queue_fns<'ctx>(
     build_queue_run_hv(module, builder, q, lay, &tfns)
 }
 
-/// Cycle 121 (B115 part 1, hvcc mode): `pdlang_q_run(base, ctx, now)`, hvcc's `hv_processInline` message loop
+/// hvcc mode: `pdlang_q_run(base, ctx, now)`, hvcc's `hv_processInline` message loop
 /// (`while (mq_hasMessageBefore(&mq, nextBlock)) { node = mq_peek(&mq); node->sendMessage(...); mq_pop(&mq); }`):
 /// while the pending list's head is due (`ts <= now`), dispatch it with its `ts`, then unlink it and free it
 /// (`pdlang_q_unlink`, which finds the head at once); then `q_min` = the head's ts (-1 = none).
@@ -257,7 +257,7 @@ fn build_queue_run_hv<'ctx>(
             )
             .unwrap();
         if q.targets[k].host.is_some() {
-            // Cycle 54: the node held a host message: one fewer pending.
+            // The node held a host message: one fewer pending.
             let hp = qwc(builder, base, lay.hcnt, "hcp");
             let hv = builder.build_load(i32t, hp, "hc").unwrap().into_int_value();
             let hv = builder
@@ -274,7 +274,7 @@ fn build_queue_run_hv<'ctx>(
     rf
 }
 
-/// Cycle 122 (B115 part 2a, libpd / pdlang mode): `pdlang_q_run(base, ctx, now)` on the sorted list
+/// libpd / pdlang mode: `pdlang_q_run(base, ctx, now)` on the sorted list
 /// (`build_pd_list_fns`), Pd's `sched_tick` loop (`while (clock_setlist && clock_setlist->c_settime <
 /// next_sys_time)`, `m_sched.c:365-390`): while the head's Pd time `s < A`, set `cur = s`, clear its delay slot, run
 /// its body with ts = `now`, then unlink it; then `pmin` = the head's `s` (+inf when empty). The head is master's
@@ -322,13 +322,13 @@ fn build_queue_run_pd<'ctx>(
         .build_conditional_branch(none, bempty, bhave)
         .unwrap();
     builder.position_at_end(bempty);
-    // Cycle 123: the pd times are f64 Pd times, or i64 sample-clock units (queue_init.rs `qt_ty`).
+    // The pd times are f64 Pd times, or i64 sample-clock units (queue_init.rs `qt_ty`).
     qt_store(builder, minp, qt_none(llctx, lay));
     builder.build_return(None).unwrap();
     builder.position_at_end(bhave);
     let hs = qt_load(builder, qnode_s(builder, base, lay, h, "hsp"), lay, "hs");
     let a = qt_load(builder, qwc(builder, base, lay.pd + QP_A, "pap"), lay, "pa");
-    // Cycle 129 (B122, K4, the sample clock): a host target's node is due only once `s + eps < E`, the end of sample
+    // The sample clock: a host target's node is due only once `s + eps < E`, the end of sample
     // `now` (`control::sclock_sample_end`: `A - ((63 - (now & 63)) << k)`), checked in its case below; every node
     // needs `s < A` first (Pd's tick rule).
     let send = lay.sc.map(|_| {
@@ -340,7 +340,7 @@ fn build_queue_run_pd<'ctx>(
             .build_int_sub(i32t.const_int(63, false), lo, "nback")
             .unwrap();
         let back = builder.build_int_z_extend(back, i64t, "nback64").unwrap();
-        // Cycle 135: `(63 - (now & 63)) * us`, and the slack `us >> 7`.
+        // `(63 - (now & 63)) * us`, and the slack `us >> 7`.
         let us = qt_us(builder, base, lay);
         let back = builder.build_int_mul(back, us, "nbacks").unwrap();
         let e = builder
@@ -389,7 +389,7 @@ fn build_queue_run_pd<'ctx>(
     for (k, (_, bb)) in cases.iter().enumerate() {
         builder.position_at_end(*bb);
         if let (Some(e), true) = (send, q.targets[k].host.is_some()) {
-            // Cycle 129 (B122, K4): a host message waits for its own sample (and holds back what follows it).
+            // A host message waits for its own sample (and holds back what follows it).
             let ok = builder
                 .build_int_compare(IntPredicate::SLT, hs.into_int_value(), e, "hdue")
                 .unwrap();
@@ -605,9 +605,9 @@ struct QGen<'a, 'ctx> {
     q: &'a pdlang_control::control::QueuePlan,
     msk: &'a [f32],
     tfns: &'a [FunctionValue<'ctx>],
-    /// Cycle 74 (w1-fm10): the shared dispatch bodies' functions (`QueuePlan::procs`).
+    /// The shared dispatch bodies' functions (`QueuePlan::procs`).
     pfns: &'a [FunctionValue<'ctx>],
-    /// Cycle 104 (B105 step 1): the increment cells of pd-mode (`-fcompat=libpd`) phasor~s; empty in hvcc mode.
+    /// The increment cells of pd-mode (`-fcompat=libpd`) phasor~s; empty in hvcc mode.
     pd_cells: &'a [u32],
     /// The enclosing loops, innermost last: each one's header block and its carried locals' entry allocas.
     loops: std::cell::RefCell<
@@ -622,7 +622,7 @@ struct QGen<'a, 'ctx> {
 }
 
 impl<'a, 'ctx> QGen<'a, 'ctx> {
-    /// Cycle 73 (w1-fm9): read-only queue table `t` ([`pdlang_control::control::QueuePlan::tables`]) as a private constant
+    /// read-only queue table `t` ([`pdlang_control::control::QueuePlan::tables`]) as a private constant
     /// `[len x float]` global `pdlang_qtab<t>` holding its exact binary32 contents (created once per module).
     fn table_global(&self, t: u32) -> inkwell::values::GlobalValue<'ctx> {
         let name = format!("pdlang_qtab{}", t);
@@ -684,7 +684,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 
-    /// Cycle 109 (rule P): the ts a `print` reports. hvcc mode: the delivery sample. pd mode: Pd's logical time,
+    /// Rule P: the ts a `print` reports. hvcc mode: the delivery sample. pd mode: Pd's logical time,
     /// the dispatched node's `s` (the 4r word `cur`) as a sample ([`pd_print_ts_ir`] with the 4r word `TPT`).
     fn print_ts(&self) -> IntValue<'ctx> {
         if !self.q.pd {
@@ -692,7 +692,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
         let b = self.builder;
         if self.lay.sc.is_some() {
-            // Cycle 123 (sample clock): the sample of `cur`, `(u32)(cur >> k)`. Cycle 135: `(u32)((cur + eps) / us)`,
+            // Sample clock: the sample of `cur`, `(u32)(cur >> k)`. `(u32)((cur + eps) / us)`,
             // `eps = us >> 7` (`control::sclock_sample`; an i64 division, prints and host outputs only).
             let llctx = self.module.get_context();
             let i64t = llctx.i64_type();
@@ -724,7 +724,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         pd_print_ts_ir(self.module, b, cur, tpt, "prts")
     }
 
-    /// Cycle 137 (w1-pdline, D2): the dispatched node's pd time `cur` and a pd-mode control `line`'s time cell `w`
+    /// The dispatched node's pd time `cur` and a pd-mode control `line`'s time cell `w`
     /// (cells index), as `(cur, t)` (f64, or the sample clock's i64).
     fn pl_times(
         &self,
@@ -745,7 +745,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         (cur, t)
     }
 
-    /// Cycle 137: `x - y` of two pd times as an f64 (the sample clock's i64 difference converted).
+    /// `x - y` of two pd times as an f64 (the sample clock's i64 difference converted).
     fn pl_diff(
         &self,
         x: inkwell::values::BasicValueEnum<'ctx>,
@@ -765,7 +765,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 
-    /// Cycle 137: a pd-mode control `line`'s value at `cur` (cells from `c`), `control::pd_line_value`:
+    /// A pd-mode control `line`'s value at `cur` (cells from `c`), `control::pd_line_value`:
     /// `(float)((double)(float)(t - s) * inv * (cur - prev) + (double)s)`.
     ///
     /// Under `-fprecision=single` the same operations in binary32, `((t - s) * (float) inv) * (float) (cur -
@@ -839,7 +839,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         b.build_float_trunc(a, f32t, "pl.v").unwrap()
     }
 
-    /// Cycle 137: `clock_gettimesince(targettime)` in ms, `(cur - targettime) / 14112` (the sample clock: the i64
+    /// `clock_gettimesince(targettime)` in ms, `(cur - targettime) / 14112` (the sample clock: the i64
     /// difference over `14112 << k`, in double).
     fn pl_since(&self, c: usize) -> FloatValue<'ctx> {
         let b = self.builder;
@@ -966,12 +966,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             let y = self.v(y, loc);
                             self.bin(*op, x, y)
                         }
-                        // Cycle 60 (B69): every other control unop on a run-time value.
+                        // Every other control unop on a run-time value.
                         QE::Un(op, x) => {
                             let x = self.v(x, loc);
                             self.un(*op, x)
                         }
-                        // Cycle 54: hv_floor_f / hv_ceil_f = floorf / ceilf (llvm.floor / llvm.ceil).
+                        // hv_floor_f / hv_ceil_f = floorf / ceilf (llvm.floor / llvm.ceil).
                         QE::Floor(x) | QE::Ceil(x) => {
                             let x = self.v(x, loc);
                             let nm = if matches!(e, QE::Floor(_)) {
@@ -991,7 +991,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .expect("float")
                                 .into_float_value()
                         }
-                        // Cycle 63 (B54): cRandom_onMessage inlet 0 ([R4]) on the cell's u32 state.
+                        // cRandom_onMessage inlet 0 ([R4]) on the cell's u32 state.
                         QE::Rand(c) => {
                             let p = qwc(b, self.base, self.lay.cw(*c as usize), "rndp");
                             let st = b.build_load(i32t, p, "rnd.s").unwrap().into_int_value();
@@ -1016,22 +1016,22 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v")
                                 .unwrap()
                         }
-                        // Cycle 116 (w1-pdrandom, D2): Pd's random_bang (x_misc.c:67-77) on x_state (cell c, u32)
+                        // Pd's random_bang (x_misc.c:67-77) on x_state (cell c, u32)
                         // and x_f (cell c + 1, f32), `pdlang_control::control::pd_random_step` in IR. The range is
                         // trunc(x_f) for 1 <= x_f < 2^31, else 1 (gcc x86-64's cvttss2si gives INT_MIN out of
                         // range, which `n < 1` maps to 1); the product is in double, as Pd's.
-                        // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang2 (x_time.c:368-372, control::pd_timer_value):
+                        // Pd's timer_bang2 (x_time.c:368-372, control::pd_timer_value):
                         // (float)((cur - start) / 14112), start the f64 in cells c, c + 1 (pd-mode plans only).
-                        // Cycle 137 (w1-pdline, D2): a pd-mode control `line` (control::pd_line_value /
+                        // A pd-mode control `line` (control::pd_line_value /
                         // pd_line_done / pd_line_go).
                         QE::PdLineVal(c) => self.pl_value(*c as usize),
-                        // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` with hvcc's C typing.
+                        // A control `expr` with hvcc's C typing.
                         QE::Expr(e, xs) => {
                             let a: Vec<FloatValue<'ctx>> =
                                 xs.iter().map(|x| self.v(x, loc)).collect();
                             super::sigexpr::emit_ctl_expr(e, &a, self.module, b)
                         }
-                        // Cycle 139 (w1-pdctlexpr, D4 step 4a): a pd-mode control `expr` with Pd's x_vexp semantics.
+                        // A pd-mode control `expr` with Pd's x_vexp semantics.
                         QE::PdExpr(e, xs) => {
                             let a: Vec<FloatValue<'ctx>> =
                                 xs.iter().map(|x| self.v(x, loc)).collect();
@@ -1079,8 +1079,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .into_float_value()
                         }
                         QE::PdTimer(c) if self.lay.sc.is_some() => {
-                            // Cycle 123 (sample clock): `(float)(cur - start) / (per * 2^k)`, start the i64 in
-                            // cells c, c + 1. Cycle 135: `(float)(cur - start) / (float)(14112 << k)`
+                            // Sample clock: `(float)(cur - start) / (per * 2^k)`, start the i64 in
+                            // cells c, c + 1. `(float)(cur - start) / (float)(14112 << k)`
                             // (`control::sclock_timer_ms`).
                             let ms_unit = pdlang_control::control::sclock_ms_unit(
                                 self.lay.sc.expect("sclock"),
@@ -1215,7 +1215,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .into_int_value();
                             b.build_signed_int_to_float(nv, f32t, "prnd.v").unwrap()
                         }
-                        // Cycle 73 (w1-fm9): hTable_getBuffer(t)[(hv_uint32_t) f] of a read-only table: a
+                        // hTable_getBuffer(t)[(hv_uint32_t) f] of a read-only table: a
                         // private constant global (not state); reached only under QCond::TabIn (in range).
                         QE::TabRead(t, x) => {
                             let x = self.v(x, loc);
@@ -1235,7 +1235,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .unwrap();
                             b.build_load(f32t, p, "tab.v").unwrap().into_float_value()
                         }
-                        // Cycle 158 (w1-mtab): Pd's control-table index, `int n = f` (cvttss2si) clamped to 0 .. len - 1.
+                        // Pd's control-table index, `int n = f` (cvttss2si) clamped to 0 .. len - 1.
                         QE::PdIdx(len, x) => {
                             let x = self.v(x, loc);
                             let n = self.x86_cvtt(x);
@@ -1261,13 +1261,13 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .into_int_value();
                             b.build_signed_int_to_float(n, f32t, "pti.f").unwrap()
                         }
-                        // Cycle 158: a run-time-written table's point, cells base .. base + len (idx a PdIdx value;
+                        // A run-time-written table's point, cells base .. base + len (idx a PdIdx value;
                         // clamped again here so every input stays inside the block).
                         QE::CellAt(base, len, x) => {
                             let p = self.mtab_ptr(*base, *len, x, loc);
                             b.build_load(f32t, p, "mtab.v").unwrap().into_float_value()
                         }
-                        // Cycle 159 (w1-mtabrange): a loop over a run-time-written table's points.
+                        // A loop over a run-time-written table's points.
                         QE::CellRange(op, base, len, o, k) => {
                             let lenv = i32t.const_int(*len as u64, false);
                             self.cell_range(*op, *base, lenv, o, k, loc)
@@ -1325,11 +1325,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                     .into_float_value()
                             })
                         }
-                        // Cycle 163 (w1-arrq): `array quantile` / `array random`'s walk over a table's cells.
+                        // `array quantile` / `array random`'s walk over a table's cells.
                         QE::CellQuant(base, len, o, k, x) => {
                             self.cell_quant(*base, *len, o, k, x, loc)
                         }
-                        // Cycle 163: `array random`'s draw (`array_random_bang`, x_array.c:742-752): the u32 state
+                        // `array random`'s draw (`array_random_bang`, x_array.c:742-752): the u32 state
                         // step, then `(1./4294967296.0) * (double) x_state` rounded to f32. No fast-math flag.
                         QE::PdArrRand(c) => {
                             let p = qwc(b, self.base, self.lay.cw(*c as usize), "parnd.p");
@@ -1371,7 +1371,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 b.build_float_trunc(sc, f32t, "parnd.f").unwrap()
                             }
                         }
-                        // Cycle 162 (w1-ctltr4): Pd's control `tabread4` over a read-only table / the cells.
+                        // Pd's control `tabread4` over a read-only table / the cells.
                         QE::PdTab4(t, x) => {
                             let x = self.v(x, loc);
                             let g = self.table_global(*t).as_pointer_value();
@@ -1474,7 +1474,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             b.build_float_compare(FP::UNE, v, f32t.const_float(0.0), "nz")
                                 .unwrap()
                         }
-                        // Cycle 73 (w1-fm9): cTabread's guard, `f >= 0.0f && f < (float) len` (ordered: NaN false).
+                        // cTabread's guard, `f >= 0.0f && f < (float) len` (ordered: NaN false).
                         QCond::TabIn(v, len) => {
                             let v = self.v(v, loc);
                             let ge = b
@@ -1653,7 +1653,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                 }
                 QStmt::Sched { delay, target, pay } => {
                     let d = *delay as usize;
-                    // Cycle 125: the delay's pool (8 in hvcc mode).
+                    // The delay's pool (8 in hvcc mode).
                     let nslot = self.q.delays[d].slots as usize;
                     // the first free slot (nslot = none): unrolled over hvcc's 8, a loop over the pd-mode bitmap
                     let si = if self.q.pd {
@@ -1684,8 +1684,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let plist = self.q.pd;
                     {
                         let ok1 = ok1f();
-                        // Cycle 121 (B115 part 1, hvcc mode): hvcc's pool: a free node is the free list's head.
-                        // Cycle 122: pd mode's list shares the pool.
+                        // hvcc mode: hvcc's pool: a free node is the free list's head.
+                        // pd mode's list shares the pool.
                         let fr = self.ldi(self.lay.fr, "fr");
                         let ok2 = b
                             .build_int_compare(IntPredicate::SGE, fr, i32t.const_zero(), "ok2")
@@ -1719,7 +1719,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         }
                         b.position_at_end(bgo);
                         let kk = if plist {
-                            // Cycle 106 (rule X): the child's Pd time `cur + 14112 * (double) ms`.
+                            // Rule X: the child's Pd time `cur + 14112 * (double) ms`.
                             let msf = b
                                 .build_load(
                                     f32t,
@@ -1731,8 +1731,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             // A creation time unit (`control::pd_time_u`, `sclock_units_u`); 1.0 = none.
                             let unit = self.q.delays[d].unit;
                             let dl = match self.lay.sc {
-                                // Cycle 123 (sample clock): `cur + units(x)`, x the delay word's f32 samples.
-                                // Cycle 135: its ms, exact (`control::sclock_units`).
+                                // Sample clock: `cur + units(x)`, x the delay word's f32 samples.
+                                // Its ms, exact (`control::sclock_units`).
                                 Some(c) => qt_units_u(self.module, b, msf, unit, c, "pdu").into(),
                                 None => {
                                     let me = b.build_float_ext(msf, f64t, "pdmse").unwrap();
@@ -1807,8 +1807,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     }
                 }
                 QStmt::Clear(d) => {
-                    // Cycle 121 (hvcc mode): cDelay_clearAll: mq_removeMessage of every used slot's node.
-                    // Cycle 122: the same on pd mode's list.
+                    // hvcc mode: cDelay_clearAll: mq_removeMessage of every used slot's node.
+                    // The same on pd mode's list.
                     let d = *d as usize;
                     if self.q.pd {
                         pd_pool_clear(self.module, b, self.base, &self.lay, self.q, d);
@@ -1878,7 +1878,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             self.ldi(self.lay.msk + i, "msk")
                         }
                         pdlang_control::control::QV::L(_) if self.q.pd => {
-                            // Cycle 106 (pd mode): the f32 ms, clamped at 0 (NaN -> 0), held as its bits.
+                            // pd mode: the f32 ms, clamped at 0 (NaN -> 0), held as its bits.
                             let x = self.v(ms, loc);
                             let m = build_fp_binop_intrinsic(
                                 self.module,
@@ -1889,7 +1889,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 f32t.const_float(0.0),
                                 "pdmsm",
                             );
-                            // Cycle 123 (sample clock): the f32 samples `max(ms, 0) * per` instead. Cycle 135: the ms
+                            // Sample clock: the f32 samples `max(ms, 0) * per` instead. The ms
                             // in every pd mode.
                             b.build_bit_cast(m, i32t, "pdmsb").unwrap().into_int_value()
                         }
@@ -1935,7 +1935,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .unwrap();
                 }
                 QStmt::SetSamples { delay, v } if self.q.pd => {
-                    // Cycle 106 (pd mode): samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64; QMachine alike).
+                    // pd mode: samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64; QMachine alike).
                     let d = *delay as usize;
                     let x = self.v(v, loc);
                     let m = build_fp_binop_intrinsic(
@@ -1947,7 +1947,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         x,
                         "pdsmm",
                     );
-                    // Cycle 123 (sample clock): the delay word held the samples themselves. Cycle 135: the ms as in
+                    // Sample clock: the delay word held the samples themselves. The ms as in
                     // libpd mode (soft-double on Cortex-M4; no lowering emits SetSamples in a pd mode today).
                     let cf = {
                         let lo = b
@@ -2002,7 +2002,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .unwrap();
                 }
                 QStmt::SetInc { cell, f } => {
-                    // Cycle 59 (B67): sPhasor_k_updateFrequency HV_SIMD_NONE (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt
+                    // sPhasor_k_updateFrequency HV_SIMD_NONE (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt
                     // [S3]): step.s = (hv_int32_t)(f * (HV_PHASOR_2_32 / r)), r = the run-time sr
                     // (double), the product in double, C truncation (fptosi, as the static
                     // `freq_to_inc`); inc = step.s; the phase is kept.
@@ -2024,7 +2024,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     let scale = b
                         .build_float_div(f64t.const_float(4294967296.0), sr, "two32_over_sr")
                         .unwrap();
-                    // Cycle 105 (B105 step 2): in a pd-mode module (Pd's cosine table present) an
+                    // In a pd-mode module (Pd's cosine table present) an
                     // osc~'s cell takes the same pd step (`rt.rs` lists only phasor~ cells).
                     let pd_osc_cell = self.module.get_global(PD_COSTAB).is_some()
                         && self
@@ -2034,7 +2034,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             .any(|(n, c)| c == cell && !self.q.phasor_nodes.contains(n));
                     let inc = if pd_osc_cell {
                         // The bits above the low 11 of Pd's 2^-43-cycle step (kernels.rs
-                        // PD_OSC_WORDS). Cycle 126 (w1-pdoscmsg): in libpd mode the low 11 go to
+                        // PD_OSC_WORDS). In libpd mode the low 11 go to
                         // the next cell (QueuePlan::pd_osc_lo), so the step is Pd's whole step;
                         // pdlang mode's osc-1word step has none.
                         let (inc, lo) = freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x);
@@ -2047,7 +2047,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         }
                         inc
                     } else if self.pd_cells.contains(cell) {
-                        // Cycle 104: Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
+                        // Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
                         freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)
                     } else {
                         let xe = b.build_float_ext(x, f64t, "fe").unwrap();
@@ -2143,7 +2143,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "php"), bits)
                         .unwrap();
                 }
-                // Cycle 137 (w1-pdline, D2): a pd-mode control `line`'s state statements (control::QStmt docs).
+                // A pd-mode control `line`'s state statements (control::QStmt docs).
                 QStmt::PdLineRamp { cell, f } => {
                     use pdlang_control::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
                     let c = *cell as usize;
@@ -2320,8 +2320,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         }
                     }
                 }
-                // Cycle 117 (w2-pdmetro, D2): Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
-                // Cycle 123 (sample clock): the i64 `cur` in the same two cells.
+                // Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
+                // Sample clock: the i64 `cur` in the same two cells.
                 QStmt::PdTimerSet(c) => {
                     let cur = qt_load(
                         b,
@@ -2335,9 +2335,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         cur,
                     );
                 }
-                // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on the four
+                // sLine_onMessage HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on the four
                 // cells n (i32) x m t of a queue-driven line~.
-                // Cycle 107 (B105 step 3 part 3, rule L): line_tilde_float / line_tilde_stop (d_ctl.c:164-184)
+                // Rule L: line_tilde_float / line_tilde_stop (d_ctl.c:164-184)
                 // on a pd-mode line~'s seven cells (control::PdLine): ticksleft value inc target biginc f
                 // retarget. A ramp (ms > 0) sets target and retarget = nticks; a jump (no ms, ms <= 0, NaN)
                 // sets value = target = v, ticksleft = retarget = 0; the kernel's tick start does the rest.
@@ -2390,7 +2390,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 .unwrap()
                                 .into_int_value();
                             let (x1, tl1, rt1) = if self.lay.sc.is_some() && blk.is_none() {
-                                // Cycle 129 (B122, K4, pdlang mode): delivered mid-tick (`ts & 63 != 0`), a ramp
+                                // pdlang mode: delivered mid-tick (`ts & 63 != 0`), a ramp
                                 // starts at once (control::PdLine::msg_mid): from the current output `c`, `L = 64 n
                                 // - o` samples, `inc = (v - c) / L`, `biginc = 64 inc`, `f = c`, `value = c - o inc`.
                                 let incp = qwc(b, self.base, w + 2, "pdln.incp");
@@ -2488,7 +2488,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         .unwrap();
                     let region = self.q.line_blocks.iter().any(|(c, _)| *c == *cell);
                     let x = if self.lay.sc.is_some() && !region {
-                        // Cycle 129 (B122, K4, pdlang mode): mid-tick, hold the current output
+                        // pdlang mode: mid-tick, hold the current output
                         // (control::PdLine::stop_mid): `value = target = ticksleft ? f : target`.
                         let tl = b
                             .build_load(i32t, qwc(b, self.base, w, "pdls.tlp0"), "pdls.tl")
@@ -2778,9 +2778,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         hv_q_unlink(self.module, b, self.base, v);
     }
 
-    /// Cycle 63: `(int) hv_millisecondsToSamples(ms)` = `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate /
+    /// `(int) hv_millisecondsToSamples(ms)` = `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate /
     /// 1000.0)` with the run-time double sr (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [D3]), the QStmt::SetMs run-time arm.
-    /// Cycle 107: the sample rate (f64) from the layout's two `sr64` words.
+    /// The sample rate (f64) from the layout's two `sr64` words.
     fn ld_sr(&self, nm: &str) -> FloatValue<'ctx> {
         let b = self.builder;
         let llctx = self.module.get_context();
@@ -2890,7 +2890,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             B::Gte => cmp(FP::OGE),
             B::Eq => cmp(FP::OEQ),
             B::Neq => cmp(FP::UNE),
-            // Cycle 59 (B67, `mtof` on a run-time value): HvControlBinop.c:57 `(f > 0.0f) ?
+            // `mtof` on a run-time value: HvControlBinop.c:57 `(f > 0.0f) ?
             // hv_pow_f(f, k) : 0.0f`, hv_pow_f = libm `powf` (HvUtils.h:258; D-OP1: a nobuiltin libm
             // call, as the cyclone kernels). The call is evaluated unconditionally and selected away
             // for f <= 0 (powf has no side effect the patch can observe).
@@ -2901,7 +2901,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap()
                     .into_float_value()
             }
-            // Cycle 60 (B69): the rest of cBinop_perform_op (quotes queueops-cycle60 [B1] 30-58). hvcc's `(int) x` is
+            // The rest of cBinop_perform_op (quotes queueops-cycle60 [B1] 30-58). hvcc's `(int) x` is
             // C's conversion (undefined out of range); here LLVM's DEFINED `fptosi.sat` (NaN -> 0, saturating; the
             // emcc oracle's non-trapping conversion). The C traps of hvcc (`INT_MIN / -1`, `% (int) k` with
             // (int) k = 0 but k != 0) get a defined value instead of LLVM UB: no `sdiv` / `srem` by 0 or -1 is emitted.
@@ -3012,7 +3012,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 
-    /// Cycle 133 (w1-pdbinop): Pd 0.56-5's x_arithmetic.c binops (`control::pd_binop`, libpd / pdlang mode) as
+    /// Pd 0.56-5's x_arithmetic.c binops (`control::pd_binop`, libpd / pdlang mode) as
     /// libpd.a's x_arithmetic.o computes them, `control::rt_binop` op for op. `(int) x` is x86's `cvttss2si`
     /// ([`Self::x86_cvtt`]). No `sdiv` / `srem` by 0 or -1 is emitted (the divisor is `|n2|` with 0 -> 1).
     fn pd_bin(
@@ -3135,9 +3135,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 
-    /// Cycle 162 (w1-ctltr4, D5 / B88): Pd's control `tabread4` at `x` over a table of `len >= 4` points, `load(j)` the
+    /// Pd's control `tabread4` at `x` over a table of `len >= 4` points, `load(j)` the
     /// point `j` (an i32 in `0 .. len`): [`pdlang_control::control::pd_tabread4`]'s operations in its order, branch-free, with
-    /// no fast-math flag (libpd.a's `tabread4_float`, 35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis).
+    /// no fast-math flag (libpd.a's `tabread4_float`).
     /// Under `-fprecision=single` the double tail is binary32, in the same order. `n`: the table's length as a
     /// run-time i32 (`>= 4`) in place of `len` (a host-loaded `-resize` table's, [`pdlang_control::control::QE::Cell4L`]).
     fn tab4(
@@ -3265,7 +3265,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         b.build_float_trunc(r, f32t, "tr4.r").unwrap()
     }
 
-    /// Cycle 158 (w1-mtab): the word of point `idx` (a [`pdlang_control::control::QE::PdIdx`] value) of the run-time-written
+    /// The word of point `idx` (a [`pdlang_control::control::QE::PdIdx`] value) of the run-time-written
     /// table in cells `base .. base + len`: `fptosi.sat`, then an unsigned clamp to `len - 1` (defined for every f32).
     fn mtab_ptr(
         &self,
@@ -3437,10 +3437,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         b.position_at_end(done);
     }
 
-    /// Cycle 159 (w1-mtabrange, D5 / B88): a [`pdlang_control::control::QE::CellRange`]: a loop over the `k` points from point
+    /// A [`pdlang_control::control::QE::CellRange`]: a loop over the `k` points from point
     /// `o` of the run-time-written table in cells `base .. base + len` (`o` clamped to `0 .. len`, `k` to `0 .. len -
-    /// o`, so every load stays inside the run). `Sum`: libpd.a's `array_sum_bang` order (x_array.o,
-    /// 35ea9b65:harness/evidence/mtabrange-cycle159/x_array.dis; [`pdlang_control::control::pd_array_sum`]): up to 6 points in order
+    /// o`, so every load stays inside the run). `Sum`: libpd.a's `array_sum_bang` order (x_array.o; [`pdlang_control::control::pd_array_sum`]): up to 6 points in order
     /// from 0.0; more: two f64 lanes over groups of 4 (lane 0 points 0 + 2, lane 1 points 1 + 3; from -0.0 when the
     /// group count is 3 mod 4, else 0.0), lane 1 + lane 0, then the remaining points in order; the f64 sum rounded to
     /// f32. `Max` / `Min` (`MaxAt` / `MinAt` the index): from -1e30 / 1e30 and index -1, the index moves on a strictly
@@ -3648,9 +3647,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 
-    /// Cycle 163 (w1-arrq, D5): a [`pdlang_control::control::QE::CellQuant`]: `array_quantile_float` (x_array.c:697-715, the
-    /// order of libpd.a's x_array.o, 35ea9b65:harness/evidence/arrq-cycle163/x_array.dis;
-    /// [`pdlang_control::control::pd_array_quantile`]) over the `k` points from point `o` of the table in cells `base .. base +
+    /// A [`pdlang_control::control::QE::CellQuant`]: `array_quantile_float` (x_array.c:697-715; the order of libpd.a's x_array.o; [`pdlang_control::control::pd_array_quantile`]) over the `k` points from point `o` of the table in cells `base .. base +
     /// len` (`o`, `k` clamped as [`Self::cell_range`]'s): the f64 sum, in order, of the points `> 0`, times `(double)
     /// f`; then for `i` in `0 .. k - 1` a point `> 0` is subtracted and the walk stops when the sum is `< 0`. The value
     /// is `i` as f32. No fast-math flag. Under `-fprecision=single` the sum and the walk are binary32, in the
@@ -3784,7 +3781,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .unwrap()
     }
 
-    /// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (`control::x86_cvtt`): `fptosi.sat` inside the int range, INT_MIN
+    /// x86's `cvttss2si` (`control::x86_cvtt`): `fptosi.sat` inside the int range, INT_MIN
     /// for NaN or outside it.
     fn x86_cvtt(&self, x: FloatValue<'ctx>) -> inkwell::values::IntValue<'ctx> {
         use inkwell::FloatPredicate as FP;
@@ -3919,7 +3916,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .into_float_value()
     }
 
-    /// Cycle 60 (B69): `llvm.fptosi.sat.i32.f32` (defined for every f32: NaN -> 0, out of range saturates).
+    /// `llvm.fptosi.sat.i32.f32` (defined for every f32: NaN -> 0, out of range saturates).
     fn fptosi_sat(&self, x: FloatValue<'ctx>) -> inkwell::values::IntValue<'ctx> {
         let llctx = self.module.get_context();
         let i32t = llctx.i32_type();
@@ -3938,7 +3935,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .into_int_value()
     }
 
-    /// Cycle 60: a one-argument f32 LLVM intrinsic (`llvm.fabs.f32`, `llvm.sqrt.f32`, `llvm.floor.f32`, ...).
+    /// A one-argument f32 LLVM intrinsic (`llvm.fabs.f32`, `llvm.sqrt.f32`, `llvm.floor.f32`, ...).
     fn intr1(&self, nm: &str, x: FloatValue<'ctx>) -> FloatValue<'ctx> {
         let f32t = self.module.get_context().f32_type();
         let fty = f32t.fn_type(&[f32t.into()], false);
@@ -3955,12 +3952,12 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .into_float_value()
     }
 
-    /// Cycle 60 (B69): `cUnop_onMessage` (quotes queueops-cycle60 [U1] + [H1]) on a run-time f32, the ops
+    /// `cUnop_onMessage` (quotes queueops-cycle60 [U1] + [H1]) on a run-time f32, the ops
     /// `control::rt_unop` covers: the transcendental ones as `nobuiltin` calls to the target libm's `sinf cosf tanf
     /// atanf expf logf` (D-OP1: the functions hvcc's C calls), `fabsf sqrtf floorf ceilf` as the exact LLVM
     /// intrinsics (IEEE-exact, the same value as the libm call), `log2` / `log10` = `K * logf(f)` with hvcc's f32
     /// literals, `sqrt` / `log*` give 0 for f <= 0 (the call is evaluated and selected away, no observable effect),
-    /// `wrap` = `f - floorf(f)` (libs/pd/wrap.pd [L5]). No fast-math flag (C2).
+    /// `wrap` = `f - floorf(f)` (libs/pd/wrap.pd [L5]). No fast-math flag.
     fn un(&self, op: pdlang_control::control::UnOp, f: FloatValue<'ctx>) -> FloatValue<'ctx> {
         use inkwell::FloatPredicate as FP;
         use pdlang_control::control::UnOp as U;
@@ -4011,7 +4008,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             U::PdMtof | U::PdFtom | U::PdDbtopow | U::PdDbtorms | U::PdPowtodb | U::PdRmstodb => {
                 self.pd_acoustic(op, f)
             }
-            // Cycle 133 (w1-pdbinop): Pd's `[exp]` (`(double) f > 87.3365 ? 8.49975e37f : expf(f)`),
+            // Pd's `[exp]` (`(double) f > 87.3365 ? 8.49975e37f : expf(f)`),
             // `control::pd_logexp`.
             U::PdExp if single_precision() => {
                 // `-fprecision=single`: `(double) f > MAXLOG` as the float compare `f > m`, m the largest float
@@ -4047,9 +4044,9 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
     }
 
-    /// Cycle 127 (w1-pdmtof, D2): `control::pd_acoustic` on a run-time f32, Pd 0.56-5's x_acoustics as libpd.a
+    /// `control::pd_acoustic` on a run-time f32, Pd 0.56-5's x_acoustics as libpd.a
     /// computes it: the float compare / clamp, the arithmetic in double with the target libm's `exp` / `log`
-    /// (`nobuiltin`), `fptrunc` to float. Separate `fmul` / `fadd` (no contraction, C4).
+    /// (`nobuiltin`), `fptrunc` to float. Separate `fmul` / `fadd` (no contraction).
     ///
     /// Under `-fprecision=single` ([`crate::compile::lowering_precision`]) the formula is the signal objects'
     /// binary32 one, [`super::kernels::pd_acoustic_single_f32`]: x_acoustics.c's control forms are d_math.c's.

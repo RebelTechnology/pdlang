@@ -1,4 +1,4 @@
-//! Cycle 122 (w2-pdlop, D2): `lop~` and `hip~` under -fcompat=libpd / pdlang are Pd 0.56-5's `siglop_perf_scalar`
+//! `lop~` and `hip~` under -fcompat=libpd / pdlang are Pd 0.56-5's `siglop_perf_scalar`
 //! and `sighip_ft1` / `sighip_perform` (d_filter.c:38-196) as the reference libpd.a computes them (gcc -O3
 //! -ffast-math: maxss / minss clamps, `last * (1 - coef) + in * coef`, hip~'s coefficient in double and its normal in
 //! f32; 35ea9b65:harness/evidence/pdlop-cycle122/RESULTS.md), bit for bit: a Rust model of that code against the JIT of the
@@ -91,7 +91,7 @@ fn lop_model(x: &[f32], hz: impl Fn(usize) -> f32, sr: f32, flush: bool) -> Vec<
     let mut o = Vec::new();
     for (b, blk) in x.chunks(64).enumerate() {
         for (j, v) in blk.iter().enumerate() {
-            // Cycle 124: per sample (see `hip_model`).
+            // Per sample (see `hip_model`).
             let coef = lop_coef(hz(64 * b + j), sr);
             let fb = 1.0f32 - coef;
             last = last * fb + v * coef;
@@ -105,7 +105,7 @@ fn lop_model(x: &[f32], hz: impl Fn(usize) -> f32, sr: f32, flush: bool) -> Vec<
 }
 
 /// sighip_perform per 64-sample block with the cutoff `hz(sample)`.
-/// Cycle 124 (B115 part 2b-ii): `hz` is asked per sample (`hz(sample)`), so a cutoff can change inside a block (pdlang
+/// `hz` is asked per sample (`hz(sample)`), so a cutoff can change inside a block (pdlang
 /// mode's `sample-clock` delivers at the sample); a per-block cutoff is `|i| f(i / 64)`.
 fn hip_model(x: &[f32], hz: impl Fn(usize) -> f32, sr: f32, flush: bool) -> Vec<f32> {
     let mut last = 0f32;
@@ -194,7 +194,7 @@ fn pd_lop_hip_queue_cutoff_from_its_block() {
                      #X connect 5 0 6 0;\n#X connect 6 0 1 1;\n",
                     a, b
                 );
-                // Cycle 129 (B122, K4): both pd modes deliver the del at the start of the tick holding it (cycle 124's
+                // Both pd modes deliver the del at the start of the tick holding it (cycle 124's
                 // pdlang mode took its own sample, 4848 / 4454).
                 let at = 64 * blk;
                 let hz = |i: usize| if i >= at { b } else { a };
@@ -250,7 +250,7 @@ fn pd_lop_hip_flush_state_once_per_block() {
     }
 }
 
-/// hvcc mode keeps hvcc's lop~.pd / hip~.pd arithmetic (C3): its IR has no Pd lop~ / hip~ kernel; libpd's has.
+/// hvcc mode keeps hvcc's lop~.pd / hip~.pd arithmetic: its IR has no Pd lop~ / hip~ kernel; libpd's has.
 #[test]
 #[allow(clippy::let_and_return)]
 fn pd_lop_hip_only_in_pd_modes() {

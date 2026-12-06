@@ -136,7 +136,7 @@ fn jit_equals_reference_across_partitions_and_rates() {
     assert_eq!(run(&m, 48000.0, 4801, &[64]).len(), 2);
 }
 
-/// Cycle 60 (B69): the run-time binops / unops this cycle adds (mod % div << >> & | && || atan2, abs sin exp
+/// The run-time binops / unops this cycle adds (mod % div << >> & | && || atan2, abs sin exp
 /// log sqrt wrap ...): the JIT's IR equals the reference machine (`control::rt_binop` / `rt_unop`) for every
 /// host partition and two sample rates, on the cycle's own probes (each value a run-time counter).
 #[test]
@@ -161,14 +161,14 @@ fn jit_equals_reference_runtime_binops_unops() {
     }
 }
 
-/// Cycle 113 (w2-snapshot, D2): one host step of [`run_snap`]: process `n` samples (in the run's partition), or send
+/// One host step of [`run_snap`]: process `n` samples (in the run's partition), or send
 /// a bang to the host receiver `name` (`pdlang_send` to its input entry, no floats, no delay).
 enum Step {
     Process(usize),
     Bang(&'static str),
 }
 
-/// Cycle 113: the ctx module of `pd` in `mode` at 48 kHz, driven by `steps` with every `Process` split into
+/// The ctx module of `pd` in `mode` at 48 kHz, driven by `steps` with every `Process` split into
 /// `parts` host blocks; returns every print.
 fn run_snap(
     pd: &str,
@@ -223,12 +223,12 @@ fn run_snap(
     SEEN.with(|s| s.borrow().clone())
 }
 
-/// Cycle 113: a counter (`sig~ 1` into `rpole~`, its coefficient `sig~ 1` as a signal): sample n is n + 1, so a
+/// A counter (`sig~ 1` into `rpole~`, its coefficient `sig~ 1` as a signal): sample n is n + 1, so a
 /// `snapshot~` value v is the sample at index v - 1.
 const SNAP_COUNTER: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 rpole~;\n\
      #X obj 0 0 sig~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 1 1;\n#X connect 1 0 3 0;\n";
 
-/// Cycle 113 (w2-snapshot, D2): a queue-lowered `snapshot~` under libpd / pdlang returns the LAST sample of the tick
+/// A queue-lowered `snapshot~` under libpd / pdlang returns the LAST sample of the tick
 /// before the bang's tick start and prints it at once (Pd 0.56-5, `d_ctl.c:454-483`): `metro 10` at 48 kHz bangs at Pd
 /// time 0 / 480 / 960 / 1440 / 1920, delivered at ticks 0 / 448 / 960 / 1408 / 1920 (rule T), so the values are the
 /// initial 0, then the counter at 447 / 959 / 1407 / 1919. The print reports Pd's logical time (rule P). Every host
@@ -258,7 +258,7 @@ fn pd_snapshot_queue_bang_at_tick_start() {
             );
         }
     }
-    // hvcc mode (C3): the read at the bang's own sample, the float one sample later (counter at 480 = 481).
+    // hvcc mode: the read at the bang's own sample, the float one sample later (counter at 480 = 481).
     let h = run_snap(
         &pd,
         pdparse::CompatMode::Hvcc,
@@ -268,7 +268,7 @@ fn pd_snapshot_queue_bang_at_tick_start() {
     assert_eq!(h[1], (481, "S".to_string(), "481.0".to_string()));
 }
 
-/// Cycle 113: two `snapshot~`s banged in one tick (`t b b`, right outlet first) both return the same tick's last
+/// Two `snapshot~`s banged in one tick (`t b b`, right outlet first) both return the same tick's last
 /// sample, each printed at once in Pd's depth-first order (B before A).
 #[test]
 fn pd_snapshot_queue_two_in_one_tick() {
@@ -301,7 +301,7 @@ fn pd_snapshot_queue_two_in_one_tick() {
     }
 }
 
-/// Cycle 113: a host bang (`r B @hv_event`) sent between host blocks takes effect at the next tick start
+/// A host bang (`r B @hv_event`) sent between host blocks takes effect at the next tick start
 /// (research rule H: `64 * ceil(n0 / 64)`), where the `snapshot~` returns the sample before it: sent after 1024
 /// samples (host block 64) -> the counter at 1023; after 1056 (block 32) or 1036 (block 37), mid-tick -> at 1087.
 /// Pd's logical time then is the tick start (rule P), which the print reports.
@@ -313,7 +313,7 @@ fn pd_snapshot_queue_host_bang_mid_tick() {
         SNAP_COUNTER
     );
     for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
-        // Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): pdlang mode delivers the bang at its own sample
+        // `sample-clock`, a listed move: pdlang mode delivers the bang at its own sample
         // `n0` (the time between process calls is the samples processed), where the `snapshot~` (a DSP-tick source)
         // still returns the last sample of the last whole tick (the counter at 1023).
         let pdl = mode == pdparse::CompatMode::Pdlang;
@@ -349,7 +349,7 @@ fn pd_snapshot_queue_host_bang_mid_tick() {
     }
 }
 
-/// Cycle 114 (w2-sends, D2): the host-bang runs of the `;` / `list store` send tests: a bang to `go` after `n0` samples
+/// The host-bang runs of the `;` / `list store` send tests: a bang to `go` after `n0` samples
 /// in host blocks of `hb`, then 300 more samples; every print.
 fn run_sends(
     pd: &str,
@@ -365,7 +365,7 @@ fn run_sends(
     )
 }
 
-/// Cycle 114: (host block, frames before the bang, the tick start the bang takes effect at: rule H, `64 * ceil(n0 / 64)`).
+/// (host block, frames before the bang, the tick start the bang takes effect at: rule H, `64 * ceil(n0 / 64)`).
 /// 32 and 37 send in the middle of a tick.
 const SENDS_HB: [(usize, usize, u32); 4] = [
     (64, 1024, 1024),
@@ -374,7 +374,7 @@ const SENDS_HB: [(usize, usize, u32); 4] = [
     (37, 1036, 1088),
 ];
 
-/// Cycle 124 (B115 part 2b-ii, `sample-clock`, a listed move): the sample a host bang sent after `n0` samples takes
+/// `sample-clock`, a listed move: the sample a host bang sent after `n0` samples takes
 /// effect at: libpd mode's tick start `t` (rule H), pdlang mode's `n0` itself (the bang at its own sample).
 fn sends_at(mode: pdparse::CompatMode, n0: usize, t: u32) -> u32 {
     if mode == pdparse::CompatMode::Pdlang {
@@ -388,7 +388,7 @@ fn pr(ts: u32, l: &str, v: &str) -> (u32, String, String) {
     (ts, l.to_string(), v.to_string())
 }
 
-/// Cycle 114 (w2-sends, D2): under libpd / pdlang a message box's `;` parts are sent when the box is triggered
+/// Under libpd / pdlang a message box's `;` parts are sent when the box is triggered
 /// (`g_text.c:407-409`, `binbuf_eval`), in order, all in the trigger's tick: `t b b` fires its right outlet first, so
 /// `[; ra 1; rb 2(` sends ra then rb, and only then does the left outlet's `[; ra 3(` run. A host bang sent mid-tick
 /// (host blocks 32, 37) takes effect at the next tick start, with every send in that same tick.
@@ -412,7 +412,7 @@ fn pd_semi_sends_same_tick_in_order() {
     }
 }
 
-/// Cycle 114: a `;` send that triggers another `;` send runs it to the end first (depth-first): `[; ra 1; rb 2(` sends
+/// A `;` send that triggers another `;` send runs it to the end first (depth-first): `[; ra 1; rb 2(` sends
 /// `ra`, whose receiver's `[; rb 5(` prints B 5 before the box goes on to `rb 2`. A deferred (queued) send would print
 /// B 2 first.
 #[test]
@@ -435,9 +435,9 @@ fn pd_semi_send_depth_first() {
     }
 }
 
-/// Cycle 114: `list store`'s `send` delivers the stored list to the receiver at once (`x_list.c:373-397`), in the
+/// `list store`'s `send` delivers the stored list to the receiver at once (`x_list.c:373-397`), in the
 /// trigger's tick and in depth-first order with the `;` send beside it (`t b b`: right outlet, the `send`, first).
-/// hvcc mode does not lower a `list store` on the run-time queue at all (unchanged, C3).
+/// hvcc mode does not lower a `list store` on the run-time queue at all (unchanged).
 #[test]
 fn pd_list_store_send_same_tick() {
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X obj 0 0 t b b;\n\
@@ -462,11 +462,11 @@ fn pd_list_store_send_same_tick() {
     assert!(build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).is_err());
 }
 
-/// Cycle 140 (B111 step 1, K7): the block loop (IR block `blk.hdr`) was built in libpd mode only, for both ABIs: on a
+/// The block loop (IR block `blk.hdr`) was built in libpd mode only, for both ABIs: on a
 /// run-time queue plan (`metro` -> `snapshot~`) and on a static tick schedule (`del` -> `osc~`). Cycle 134's prototype
 /// (ported in a237ffc5) also took it in hvcc mode, where it delivered every message up to 63 samples early: the cause
 /// of the two snapshot~ test failures (their hvcc-mode assertions: the bang read the block start's sample, 449, not
-/// its own, 481). Cycle 141 (B111 step 2): gated on the mode passed in (`abi::block_loop_kind`, `CtlRt::mode`):
+/// its own, 481). Gated on the mode passed in (`abi::block_loop_kind`, `CtlRt::mode`):
 /// libpd and pdlang mode take it, hvcc mode does not.
 #[test]
 fn block_loop_libpd_mode_only() {

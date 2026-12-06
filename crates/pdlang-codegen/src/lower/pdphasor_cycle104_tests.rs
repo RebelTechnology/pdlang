@@ -1,4 +1,4 @@
-//! Cycle 104 (w1-compat, B105 step 1, docs/DESIGN-compat.md): the `-fcompat=libpd|hvcc` value and
+//! docs/DESIGN-compat.md: the `-fcompat=libpd|hvcc` value and
 //! `phasor~`'s Pd 0.56 step and output rounding in pd mode, against a reference that follows
 //! Pd's `d_osc.c` `phasor_perform` (a double phase offset by 3*2^19, `dphase += in * conv` with a
 //! float32 product, `out = tf.tf_d - UNITBIT32` stored to a float).
@@ -149,11 +149,11 @@ const CASES: &[(f32, f64)] = &[
 fn compat_value_parses() {
     assert_eq!(CompatMode::parse("libpd"), Some(CompatMode::Libpd));
     assert_eq!(CompatMode::parse("hvcc"), Some(CompatMode::Hvcc));
-    // Cycle 110 (D1 step 1): `pd` was renamed `libpd`.
+    // `pd` was renamed `libpd`.
     assert_eq!(CompatMode::parse("pd"), None);
     assert_eq!(CompatMode::parse("Pd"), None);
     assert_eq!(CompatMode::parse(""), None);
-    // Cycle 112 (D1): the default is pdlang.
+    // The default is pdlang.
     assert_eq!(CompatMode::default(), CompatMode::Pdlang);
     assert_eq!(Patch::default().compat, CompatMode::Pdlang);
 }
@@ -223,7 +223,7 @@ fn hvcc_mode_is_unchanged() {
     assert_ne!(pd, hv);
 }
 
-/// Cycle 112 (D1): a patch that never set the field is in pdlang mode, whose IR is libpd's (the deviation
+/// A patch that never set the field is in pdlang mode, whose IR is libpd's (the deviation
 /// table is empty); hvcc mode differs from it.
 #[test]
 fn default_ir_is_pdlang_ir() {
@@ -295,7 +295,7 @@ fn pd_mode_queue_phasor_equals_pd() {
     }
 }
 
-// Cycle 105: B105 step 2 moved osc~ to Pd's table in pd mode; its tests are in
+// B105 step 2 moved osc~ to Pd's table in pd mode; its tests are in
 // pdosc_cycle105_tests.rs (the cycle-104 `pd_mode_leaves_osc_alone` asserted the old rule).
 
 // ---- Cycle 109 (w2-phasorwide, B105 (y)): pd-mode phasor~ at any finite frequency ----
@@ -637,7 +637,7 @@ fn pd_step_is_pd_mode_only() {
         msg_phasor_pd("30000"),
     ] {
         let ctx = Context::create();
-        // Cycle 112 (D1): hvcc mode explicitly (the default is pdlang).
+        // hvcc mode explicitly (the default is pdlang).
         let mut p = pdparse::parse_patch_hvcc(&text).unwrap();
         let ir = |p: &Patch| {
             build_ctx_module_from_graph_opts(&ctx, "pdlang_graph", p, None, DEFAULT_MAX_SR)

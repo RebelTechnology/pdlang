@@ -1,4 +1,4 @@
-//! Cycle 155 (w1-switch, D5 / B-OP10 step 2): vanilla Pd's `switch~` without reblocking in libpd / pdlang mode
+//! Vanilla Pd's `switch~` without reblocking in libpd / pdlang mode
 //! (pure-data f009fd8d src/d_ugen.c:254-296, :301-338, src/g_io.c:667-676; `lower::switch`). A switched-off canvas
 //! outputs zeros and does not advance; a float switches it at a tick start; every shape pdlang does not build is refused
 //! with its own text naming `switch~`; hvcc mode keeps its B50 refusal. The renders against libpd:

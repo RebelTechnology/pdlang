@@ -30,7 +30,7 @@ pub(super) enum LogClass {
     Vector,
 }
 
-/// How one signal `r~`/`receive~` node resolves (cycle 23, D47).
+/// How one signal `r~`/`receive~` node resolves.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum ReadKind {
     /// hvcc's `__varread~f` runs AFTER the var's `__varwrite~f` in the same
@@ -46,7 +46,7 @@ pub(super) enum ReadKind {
     /// the `r~` sees the PREVIOUS sample (var zero-initialised by
     /// `sVarf_init(.., 0.0f, ..)`). Payload: the `s~` node that writes the var.
     Delayed(usize),
-    /// A `catch~` with >= 2 connected `throw~` (cycle 38). hvcc's
+    /// A `catch~` with >= 2 connected `throw~`. hvcc's
     /// `remap_send_receive` (HeavyGraph.py:573-598) gives the receive ONE
     /// `__add~f`: read(var0) on inlet 0, every other read on inlet 1, which
     /// `cascade_expansion` folds left: `r0 + ((r1 + r2) + r3) ..` (generated C,
@@ -54,23 +54,23 @@ pub(super) enum ReadKind {
     /// `(throw~ node, delayed)`: `delayed` iff the read of that throw's var is
     /// scheduled before its write (same rule as `Delayed`, per var).
     Mix(Vec<(usize, bool)>),
-    /// Cycle 125 (libpd / pdlang mode only, `SendRecvPlan::pd_reads`): Pd's DSP sort reaches the `r~` / `catch~`
+    /// libpd / pdlang mode only, `SendRecvPlan::pd_reads`: Pd's DSP sort reaches the `r~` / `catch~`
     /// before its writer, so it reads the writer's input of 64 samples earlier (the previous block; zero in the
     /// first block). Payload: the `s~` / `throw~` node. Lowered as a 64-sample ring per writer (`blocks`).
     Block(usize),
-    /// Cycle 125 (libpd / pdlang mode only): a `catch~` with >= 2 connected `throw~`: Pd's catch~ buffer, the left
+    /// libpd / pdlang mode only: a `catch~` with >= 2 connected `throw~`: Pd's catch~ buffer, the left
     /// fold `(t0 + t1) + ..` of the throws in the order they add into it (those Pd sorts after the catch~, from
     /// the previous block, then those sorted before it). Each element is `(throw~ node, previous block)`.
     PdSum(Vec<(usize, bool)>),
-    /// Cycle 132 (libpd / pdlang mode only, `SendRecvPlan::pd_reads`): Pd binds a duplicate `s~` / `catch~` name to
+    /// libpd / pdlang mode only, `SendRecvPlan::pd_reads`: Pd binds a duplicate `s~` / `catch~` name to
     /// the first-created object (`pd_findbyclass`, m_pd.c, "multiply defined"). A `catch~` that is not the first
     /// of its name gets no `throw~` and outputs zero; an `r~` whose first-created `s~` has no input reads zero.
     Zero,
-    /// Not lowerable (honest hard error when the `r~` is reached, C6).
+    /// Not lowerable (honest hard error when the `r~` is reached).
     Error(String),
 }
 
-/// Signal `s~`/`r~` resolution plan (cycle 23, D47), built ONCE per patch
+/// Signal `s~`/`r~` resolution plan, built ONCE per patch
 /// before the graph walk. It reproduces hvcc's semantics exactly as read from
 /// its sources AND its generated C (evidence section 1):
 ///
@@ -105,7 +105,7 @@ pub(super) struct SendRecvPlan {
     /// whose input is stored into the slot at the end of every sample. Interned
     /// lazily during resolution so an unreachable delayed `r~` costs nothing.
     pub(super) vars: std::cell::RefCell<Vec<usize>>,
-    /// Cycle 125 (libpd / pdlang mode): interned 64-sample block rings, first-encounter order: the `s~` / `throw~`
+    /// libpd / pdlang mode: interned 64-sample block rings, first-encounter order: the `s~` / `throw~`
     /// node whose input is stored into the ring at the end of every sample (read 64 samples later). Empty in hvcc
     /// mode and for every patch without a previous-block read, so no other IR changes.
     pub(super) blocks: std::cell::RefCell<Vec<usize>>,
@@ -116,24 +116,24 @@ pub(super) struct SendRecvPlan {
     /// The points each interned `tabsend~` ring holds at load, `(sender node, the table's points)`: the ring is seeded
     /// with the first `min(points, 64)` of them, so a receiver that runs before the first write sees Pd's table.
     pub(super) tab_seeds: std::cell::RefCell<Vec<(usize, std::rc::Rc<[f32]>)>>,
-    /// hvcc's effective per-inlet signal-connection order (cycle 25, R18): the
+    /// hvcc's effective per-inlet signal-connection order: the
     /// order `cascade_expansion` folds a fan-in in. Built with the plan because
     /// hvcc's `remap_send_receive` is one of the steps that permutes it.
     pub(super) inlet_order: InletOrder,
-    /// Fixed-delay `delwrite~` / `delread~` plan (cycle 32). Empty for every
+    /// Fixed-delay `delwrite~` / `delread~` plan. Empty for every
     /// patch without delay lines.
     pub(super) delay: DelayPlan,
-    /// The static loadbang event schedule (cycle 35, R26; `pdlang_control::control`).
+    /// The static loadbang event schedule (`pdlang_control::control`).
     /// `None` for every patch without control.
     pub(super) ctl: Option<ControlPlan>,
-    /// Cycle 61 (B66): `adc~` is lowered (ctx ABI only; the render ABI keeps its refusal text).
+    /// `adc~` is lowered (ctx ABI only; the render ABI keeps its refusal text).
     pub(super) adc_ok: bool,
-    /// Cycle 61: every reached `adc~` outlet `(memo key, input buffer index)`, first-encounter
+    /// Every reached `adc~` outlet `(memo key, input buffer index)`, first-encounter
     /// order; each is loaded at the start of every sample (`emit_block_loop`).
     pub(super) adc_used: std::cell::RefCell<Vec<(MemoKey, usize)>>,
-    /// Cycle 61: hvcc's numInputBuffers (`adc_num_inputs`); 0 = no `adc~` (or the render ABI).
+    /// hvcc's numInputBuffers (`adc_num_inputs`); 0 = no `adc~` (or the render ABI).
     pub(super) num_inputs: usize,
-    /// Cycle 132 (libpd / pdlang mode only): each `~` object's position in Pd's DSP chain (`delay::pd_dsp_order`), the
+    /// libpd / pdlang mode only: each `~` object's position in Pd's DSP chain (`delay::pd_dsp_order`), the
     /// order Pd adds the sources of a signal fan-in in. `None` in hvcc mode and where the sort model gives none.
     pub(super) pd_pos: Option<std::collections::HashMap<usize, usize>>,
     /// libpd / pdlang mode: each signal connection's (index in `Patch::edges`) position in the order Pd's DSP sort
@@ -166,8 +166,7 @@ impl std::fmt::Debug for ResolvedEdges {
 /// `InletOrder`). No supported object has an inlet this high.
 pub(super) const IDENT_REST_INLET: usize = 7;
 
-/// hvcc's effective order of the signal connections into every inlet (cycle 25,
-/// R18). Pd sums every signal connection into one inlet; hvcc makes that sum
+/// hvcc's effective order of the signal connections into every inlet. Pd sums every signal connection into one inlet; hvcc makes that sum
 /// explicit in `HeavyGraph.cascade_expansion` (HeavyGraph.py:646-688) as a
 /// LEFT FOLD of `__add~f` over `o.inlet_connections[i]`: `((c0 + c1) + c2) + ..`.
 /// f32 addition is commutative but NOT associative, so the ORDER of that list
@@ -284,7 +283,7 @@ impl InletOrder {
 
         // 3. reduce: binops in file order (dac~ and abstractions never permute).
         for n in &nodes {
-            // Cycle 61 (B66): HLangAdc.reduce replaces the adc by `__inlet` objects, appending
+            // HLangAdc.reduce replaces the adc by `__inlet` objects, appending
             // each connection at its destination inlet's end, outlet by outlet (quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
             // [V1] [V6]; measured on a fan-in, hvcc_gen_C.txt g5).
             if n.name == "adc~" {
@@ -300,7 +299,7 @@ impl InletOrder {
                 }
                 continue;
             }
-            // Cycle 99: + `pow~` (the same HLangBinop, quotes99 PW05; never an identity: PW07).
+            // + `pow~` (the same HLangBinop; never an identity: PW07).
             if !matches!(
                 n.name.as_str(),
                 "*~" | "+~" | "-~" | "/~" | "max~" | "min~" | "pow~"
@@ -351,9 +350,7 @@ impl InletOrder {
     }
 }
 
-/// hvcc's `HeavyGraph.fma_replacement` (cycle 26, R16; HeavyGraph.py:693-741,
-/// run by `prepare` at :459 AFTER `remap_send_receive` :444, `reduce` :451 and
-/// `cascade_expansion` :455). For every `__mul~f`, in the graph's object-dict
+/// hvcc's `HeavyGraph.fma_replacement` (HeavyGraph.py:693-741; run by `prepare` at :459 AFTER `remap_send_receive` :444; `reduce` :451 and `cascade_expansion` :455). For every `__mul~f`, in the graph's object-dict
 /// order, with exactly one connection on each inlet and exactly ONE outlet
 /// connection whose destination is an `__add~f` (either inlet) or an `__sub~f`
 /// at inlet 0, that destination itself having one connection per inlet and >= 1
@@ -364,8 +361,7 @@ impl InletOrder {
 ///
 /// * `__hv_fma_f` HV_SIMD_NONE = `hv_fma_f(a, b, c)` = `fmaf(a, b, c)`
 ///   (HvMath.h:738-761, HvUtils.h:259-263): ONE rounding. pdlang lowers it to
-///   the `llvm.fma.f32` intrinsic (the one osc~ already uses; NOT a fast-math /
-///   `contract` flag, C2). `fmaf(a,b,c) == fmaf(a,b,c')` for `c` on either add
+///   the `llvm.fma.f32` intrinsic (the one osc~ already uses; NOT a fast-math /   `contract` flag). `fmaf(a,b,c) == fmaf(a,b,c')` for `c` on either add
 ///   inlet (f32 addition commutes), so the inlet the mul fed is irrelevant.
 /// * `__hv_fms_f` HV_SIMD_NONE = `(bIn0 * bIn1) - bIn2` (HvMath.h:763-787):
 ///   TWO roundings, i.e. exactly today's `fmul` + `fsub` - so an fms rewrites
@@ -394,9 +390,9 @@ pub(super) struct FmaPlan {
     /// `fanin_add_key`) -> the `*~` node fused into it.
     fused: std::collections::HashMap<MemoKey, usize>,
     /// `*~` nodes whose hvcc behaviour on THIS shape is unverified: lowering one
-    /// is a hard error (C6), never a silent mismatch.
+    /// is a hard error, never a silent mismatch.
     errors: std::collections::HashMap<usize, String>,
-    /// Cycle 98: identity binops (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`, one left connection) that hvcc replaces by a
+    /// Identity binops (`+~ 0`, `-~ 0`, `*~ 1`, `/~ 1`, one left connection) that hvcc replaces by a
     /// pass-through of a `*~`'s connection (HP52, FM07, FM08). `apply` removes them from the tree, as hvcc removes
     /// them from the graph; only identities fed by a `*~` are listed, so no other patch's IR moves.
     unwrap: std::collections::HashSet<usize>,
@@ -417,7 +413,7 @@ enum FmaTarget {
     None,
 }
 
-/// One hvcc connection while [`HvReduce`] replays `HeavyGraph.reduce` on the signal binops (cycle 98).
+/// One hvcc connection while [`HvReduce`] replays `HeavyGraph.reduce` on the signal binops.
 #[derive(Clone, Debug)]
 struct HvConn {
     src: usize,
@@ -431,8 +427,7 @@ struct HvConn {
     alive: bool,
 }
 
-/// Cycle 98 (w2-fma, B-OP7; quotes `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10, hvcc's C measured in
-/// `hvcc_c98.txt`): the connections a `*~` has when `fma_replacement` counts them. hvcc's `reduce` walks the object dict in
+/// hvcc's C measured in `hvcc_c98.txt`: the connections a `*~` has when `fma_replacement` counts them. hvcc's `reduce` walks the object dict in
 /// insertion order (pd2hv's ordinal order, per graph) and, for each signal binop (`*~ +~ -~ /~ max~ min~`):
 ///
 /// * no outlet connection at that moment -> the object is removed with its connections (FM01-FM03), so the binop's feeders
@@ -552,10 +547,10 @@ type ApplyMemo =
 impl FmaPlan {
     pub(super) fn build(patch: &Patch, srp: &SendRecvPlan) -> FmaPlan {
         let mut plan = FmaPlan::default();
-        // Cycle 127 (D2, w2-pdfma): vanilla Pd has no fma_replacement, no reduce of identity binops and none of the
+        // Vanilla Pd has no fma_replacement, no reduce of identity binops and none of the
         // unverified-hvcc-shape errors: `*~` then `+~` round twice. Only hvcc mode replays hvcc here.
         // `+~ 0` / `*~ 1` are exact, so leaving them is output-safe.
-        // Cycle 129 (E3 answered, K5 / D-OP5): the split is faster on Cortex-M4 (llvm-mca 3.0 vs 5.0 cycles per
+        // E3 answered, K5 / D-OP5: the split is faster on Cortex-M4 (llvm-mca 3.0 vs 5.0 cycles per
         // pair), so pdlang mode splits too and the interim `fma-fuse` deviation is gone.
         if patch.compat.follows_pd() {
             return plan;
@@ -564,7 +559,7 @@ impl FmaPlan {
         let sim = HvReduce::build(patch, io);
         let mut nodes: Vec<&pdparse::Node> = patch.nodes.iter().collect();
         nodes.sort_by_key(|n| n.index);
-        // Cycle 165 (w1-hvtabwrite): an hvcc-mode `tabwrite~` is a sink too (libs/pd/tabwrite~.pd, a graph pd2hv keeps
+        // An hvcc-mode `tabwrite~` is a sink too (libs/pd/tabwrite~.pd, a graph pd2hv keeps
         // like delwrite~.pd, its `__tabwrite_stoppable~f` writing the table; the p165 probes' fma counts match hvcc's).
         let is_sink = |n: &pdparse::Node| {
             n.name == "dac~"
@@ -585,7 +580,7 @@ impl FmaPlan {
             if !is_mul {
                 continue;
             }
-            // Cycle 98: the connections hvcc has AFTER its reduce (dead binops removed, identities passed through).
+            // The connections hvcc has AFTER its reduce (dead binops removed, identities passed through).
             let outs = sim.outs(m.index);
             let mut unverified: Option<String> = None;
             for c in &outs {
@@ -723,7 +718,7 @@ impl FmaPlan {
     /// Rewrite a resolved tree: every planned `Add(key, Mul(m, a, b), c)` (mul
     /// on either side) becomes `Fma(key, a, b, c)`; a `*~` with an unverified
     /// shape is a hard error.
-    /// Cycle 98: remove the identity binops hvcc passes a `*~`'s connection through (`unwrap`): `x + 0`, `x - 0`,
+    /// Remove the identity binops hvcc passes a `*~`'s connection through (`unwrap`): `x + 0`, `x - 0`,
     /// `x * 1`, `x / 1` with a creation-arg scalar become `x`. Anything that is not exactly that shape is left alone.
     fn strip(&self, mut sig: Signal) -> Signal {
         loop {
@@ -780,7 +775,7 @@ impl FmaPlan {
             Signal::Add(key, l, r) => match self.fused.get(&key) {
                 None => Signal::Add(key, bx(l)?, br(r)?),
                 Some(&m) => {
-                    // The `*~` may reach the add through identity binops hvcc removed (cycle 98): look through them.
+                    // The `*~` may reach the add through identity binops hvcc removed: look through them.
                     let l = self.strip(Rc::unwrap_or_clone(l));
                     let r = match r {
                         BinRight::Signal(rs) => {

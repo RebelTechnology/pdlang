@@ -1,6 +1,4 @@
-//! Cycle 99 (w1-pow, BACKLOG B-OP7): `pow~`, the last vanilla signal binop, is lowered as hvcc lowers it (quotes
-//! `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18, hvcc's generated C for every probe in
-//! `35ea9b65:harness/evidence/pow-cycle99/hvcc_c99.txt`): the base on inlet 0, the exponent a creation argument or a signal on inlet 1,
+//! BACKLOG B-OP7: `pow~`, the last vanilla signal binop, is lowered as hvcc lowers it (hvcc's generated C for every probe in `35ea9b65:harness/evidence/pow-cycle99/hvcc_c99.txt`): the base on inlet 0, the exponent a creation argument or a signal on inlet 1,
 //! `llvm.pow.f32` (= libm `powf`, no guard on either operand), pd2hv's `var 0` for an unconnected left inlet, k = 0 for a
 //! missing / non-number argument (with hvcc's warning), a control message into either inlet through the message-driven
 //! `sig~`, a dead `pow~` removed by hv2ir, and a connection into a let `pow~` does not have refused.
@@ -186,7 +184,7 @@ fn symbol_argument_warns_like_pd2hv() {
     assert!(pdlang_control::control::binop_arg_warnings(&load("pw05_k_zero.pd")).is_empty());
 }
 
-/// pw08: a negative base with a fractional exponent is NaN, with no guard (quotes99 PW11 PW14): the samples where osc~ is
+/// pw08: a negative base with a fractional exponent is NaN, with no guard: the samples where osc~ is
 /// negative are NaN, the others are `powf(x, 0.5) * 0.5`.
 #[test]
 fn negative_base_fractional_exponent_is_nan() {
@@ -363,7 +361,7 @@ fn pd_modes_mul_into_the_base_is_x_times_0() {
     }
 }
 
-/// pw22: a `pow~` with no outlet connection is removed by hv2ir (quotes99 PW06); the `*~ 0.5` that fed it keeps its other consumer
+/// pw22: a `pow~` with no outlet connection is removed by hv2ir; the `*~ 0.5` that fed it keeps its other consumer
 /// and fuses into the `+~ 0.25` it reaches, so the module has no `llvm.pow.f32` and exactly the oscillators' and that one fma.
 #[test]
 fn dead_pow_is_removed() {

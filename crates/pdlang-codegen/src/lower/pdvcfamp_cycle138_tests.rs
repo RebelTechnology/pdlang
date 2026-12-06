@@ -1,4 +1,4 @@
-//! Cycle 138 (w3-vcfamp, B123): `vcf~`'s qinv / ampcorrect under -fcompat=libpd / pdlang are cached on q's bits in
+//! `vcf~`'s qinv / ampcorrect under -fcompat=libpd / pdlang are cached on q's bits in
 //! the slot ([`super::pd_vcf_qcoefs`], words 3-5 of [`super::PD_VCF_WORDS`]) instead of computed per sample. Every
 //! test renders a whole patch with the cached kernel and with master's per-sample kernel
 //! ([`super::PD_VCF_Q_PER_SAMPLE`]) and requires every output bit equal, in both pd modes and two host partitions.

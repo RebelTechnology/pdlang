@@ -251,7 +251,7 @@ fn pdprint_cycle109_timed_metro_delivery_kept() {
 
 #[test]
 fn pdprint_cycle109_deferred_list_store_send() {
-    // cycle 52's p52c probe. Cycle 114 (w2-sends, D2): in pd mode the `list store` sends are no longer deferred (Pd's
+    // cycle 52's p52c probe. In pd mode the `list store` sends are no longer deferred (Pd's
     // send is synchronous): each prints in its own instant, depth-first (F before P), with no deferred-event table.
     let pd = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -288,7 +288,7 @@ fn pdprint_cycle109_threshold_tick_end() {
     .unwrap();
     let (h, _) = run(&pd, CompatMode::Hvcc, 48000.0, 30 * 1024, &[1024]);
     let (p, _) = run(&pd, CompatMode::Libpd, 48000.0, 30 * 1024, &[1024]);
-    // Cycle 146 (w1-timedtick, K4): the timed plan delivers at the tick start in pd mode, so the `del 500` -> 1 and
+    // The timed plan delivers at the tick start in pd mode, so the `del 500` -> 1 and
     // its `del 1` -> 0 into `sig~` (samples 24000 and 24048, one tick) run at the same tick start and the signal never
     // crosses: only hvcc's first print (the 100 ms one) is Pd's (vanilla Pd prints `rest: bang` at 101.333 ms here,
     // 35ea9b65:harness/evidence/timedtick-cycle146/logs/thr.txt: line-exact).

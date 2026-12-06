@@ -1,4 +1,4 @@
-//! Cycle 164 (w2-sigtests, M8 O6): unit tests of src/lower/signal.rs.
+//! Unit tests of src/lower/signal.rs.
 //!
 //! Expected values come from the documented rules, not from the current output: the doc comments of signal.rs,
 //! hvcc's `libs/cyclone/*.pd` and `PdBinopObject.py` (the cyclone names and which abstraction ends in
@@ -54,7 +54,7 @@ fn kid_keys(sig: &Signal) -> Vec<usize> {
 // FilterKind
 // ---------------------------------------------------------------------------------------------------------------
 
-/// `is_composite`: "the lop~ / hip~ / bp~ composites with init-time coefficients (cycles 19-22)"; every other kind
+/// `is_composite`: "the lop~ / hip~ / bp~ composites with init-time coefficients"; every other kind
 /// (the cycle-28 user filters, the pd-mode kinds and the table slots) carries no k-rate constants.
 #[test]
 fn filter_kind_composites_are_lop_hip_bp() {
@@ -313,7 +313,7 @@ fn adc_node(args: &str) -> pdparse::Node {
 }
 
 /// hvcc's channel list: no argument = `[1, 2]`; else Python `int()` of every argument, so a leading `+` and leading
-/// zeros are integers; a channel outside 1..=64 and a non-integer are hard errors (C6), named by their text.
+/// zeros are integers; a channel outside 1..=64 and a non-integer are hard errors, named by their text.
 #[test]
 fn adc_channel_lists() {
     assert_eq!(adc_channels(&adc_node("")), Ok(vec![1, 2]));
@@ -873,7 +873,7 @@ fn table_readers_from_a_patch() {
     }
 }
 
-/// Cycle 177 (M8 O23 step 1): the predicates in `pdlang_control::cyclone_classes` (plain name tables, used by control)
+/// The predicates in `pdlang_control::cyclone_classes` (plain name tables, used by control)
 /// agree with this file's `cyclone_binop` / `cyclone_unop` (which carry the enums) on every name either side
 /// lists, in both spellings, and on names neither knows.
 #[test]

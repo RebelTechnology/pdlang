@@ -1,5 +1,5 @@
-//! Cycle 124 (w1-pdsample, B115 part 2b-ii, the `sample-clock` deviation) delivered every pdlang-mode message at its
-//! own sample. Cycle 129 (w1-hostclock, B122, operator decision K4) keeps that for host messages only: a host message
+//! Cycle 124 (the `sample-clock` deviation) delivered every pdlang-mode message at its
+//! own sample. Cycle 129 (operator decision K4) keeps that for host messages only: a host message
 //! sent between process calls with `delay_ms` = k samples in ms lands at offset k of the next buffer, while what the
 //! patch schedules itself (`del`, `metro`, `pipe`, `line`, the static schedule) runs at the start of the 64-sample
 //! tick that holds its time, as in libpd mode, on the sample clock (`control::SClock`): no period drift, and `timer`
@@ -290,7 +290,7 @@ const TIMER: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0
 
 /// `timer` reads the object's own time: loadbang resets it, `del 1.37` stops it. The del runs at the tick start that
 /// holds it (64 at 48 kHz, 0 at 44.1), but the reading is the clock time elapsed, `units(1.37) / (per 2^24)` in f32
-/// (1.37 within f32 rounding), not the tick start's 1.333 ms / 0 ms. Cycle 135: `units(1.37) / (14112 << 16)`.
+/// (1.37 within f32 rounding), not the tick start's 1.333 ms / 0 ms. `units(1.37) / (14112 << 16)`.
 #[test]
 fn timer_reads_its_own_time() {
     for (sr, at) in [(48000.0, 64usize), (44100.0, 0)] {

@@ -1,4 +1,4 @@
-//! Cycle 136 (w2-vcfint, B123): `vcf~`'s tabfudge (d_osc.h:164-169) in integer maths ([`pd_vcf_tabfudge_int`]) gives
+//! `vcf~`'s tabfudge (d_osc.h:164-169) in integer maths ([`pd_vcf_tabfudge_int`]) gives
 //! the same (table index, fraction) as cycle 120's double form ([`pd_vcf_tabfudge_f64`], Pd's code as written) for
 //! every non-negative non-NaN f32 `cfindx` (+inf included; the kernel's cfindx is never NaN). Checked three ways:
 //! a Rust model of each form, the JIT of each emitter, and whole `vcf~` patches against cycle 120's reference
@@ -344,7 +344,7 @@ fn pd_vcf_centre_sweep_matches_reference() {
 
 /// Bitwise equality except +0 against -0, which is counted: at a centre of exactly sr / 4 or sr / 2 a table
 /// value is 0 and the JIT's out2 and cycle 120's model disagree on a zero's sign at some samples, with the
-/// double tabfudge too (cycle 136, checked in a detached worktree of e3cf53b7; RESULTS.md).
+/// double tabfudge too (checked in a detached worktree of e3cf53b7; RESULTS.md).
 fn same_but_zero_sign(a: &[f32], b: &[f32], what: &str) -> usize {
     assert_eq!(a.len(), b.len(), "{}: length", what);
     let mut z = 0;

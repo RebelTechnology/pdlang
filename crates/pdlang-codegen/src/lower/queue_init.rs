@@ -9,7 +9,7 @@ use super::{
 use inkwell::values::{BasicValue, BasicValueEnum};
 
 // ===========================================================================
-// Cycle 46 (task 46.1, B19 step 9): the run-time control queue
+// Task 46.1: the run-time control queue
 // (control::QueuePlan; docs/STATE-ABI.md 4r, docs/DESIGN-control-runtime.md
 // section 14). One contiguous block of 4-byte words in ctx (an entry alloca in the
 // render ABI), internal functions `pdlang_q_run` (the per-sample head dispatch) and
@@ -52,7 +52,7 @@ pub(super) const HOST_LOAD_FN: &str = "pdlang_host_load";
 /// allocates), then the result into the read's cells (the return value, frames, rate, header size, channels, bytes
 /// per sample, big-endian flag, each an f32). A `-resize` table whose read returns 0 takes the host's buffer: its
 /// base-pointer word and its length cell (the table's readers load both). A failed read leaves it as it was, except
-/// that a read whose header was read (an empty file, B13) sets its length cells to 1, as Pd's resize to 1 point.
+/// that a read whose header was read (an empty file) sets its length cells to 1, as Pd's resize to 1 point.
 ///
 /// [`QueuePlan::host_loads`]: pdlang_control::control::QueuePlan::host_loads
 fn build_host_loads<'ctx>(
@@ -319,22 +319,22 @@ pub(super) struct QLayout {
     pub(super) sr: usize,
     pub(super) sr64: usize,
     pub(super) dummy: usize,
-    /// Cycle 54: `q_hcnt` (pending host messages), only with host targets (else == words).
+    /// `q_hcnt` (pending host messages), only with host targets (else == words).
     pub(super) hcnt: usize,
-    /// Cycle 64 (B70): the first word of the env~ region (== the pre-cycle-64 word count; empty without
+    /// The first word of the env~ region (== the pre-cycle-64 word count; empty without
     /// env~): per env~ in plan order `n` (i32), then `window` hanning weights, then `2 * window` buffer.
     env: usize,
-    /// Cycle 106 (pd mode, `QueuePlan::pd`): the first of the eight pd words, four f64 at `align 4`: the least
+    /// pd mode, `QueuePlan::pd`: the first of the eight pd words, four f64 at `align 4`: the least
     /// pending Pd time `pmin` (+inf = none), the dispatching node's Pd time `cur`, Pd's tick end `A` and `TPT`.
     /// In pd mode the `ts` region holds one f64 per node (two words), the `ds` words a delay's f32 ms and the `msk`
     /// words each constant's f32 ms. Equal to `words` in hvcc mode (no pd words).
     pub(super) pd: usize,
-    /// Cycle 121 (B115 part 1, hvcc mode; cycle 122 every mode): the head of the free list (hvcc's
+    /// hvcc mode; cycle 122 every mode: the head of the free list (hvcc's
     /// `HvMessageQueue` pool): the last word in hvcc mode, word 0 ([`QW_MIN`], which `pmin` replaces) in pd mode.
     /// Word [`QW_HEAD`] is the head of the time-sorted pending list and the `sq` region holds each node's next
     /// index (-1 = none) in whichever list holds it.
     pub(super) fr: usize,
-    /// Cycle 122 (B115 part 2a, pd mode): the last node `pdlang_q_ins` linked in while it is still pending (-1 =
+    /// pd mode: the last node `pdlang_q_ins` linked in while it is still pending (-1 =
     /// none), the scratch word `dummy`; equal to `words` in hvcc mode.
     pub(super) hint: usize,
     /// libpd / pdlang mode: the first word of the delay pools' used-slot bitmaps ([`um_word`]); equal to `words`
@@ -346,7 +346,7 @@ pub(super) struct QLayout {
     /// libpd / pdlang mode with a delay: the bitmaps and the node -> slot words exist.
     pub(super) pooled: bool,
     pub(super) words: usize,
-    /// Cycle 123 (B115 part 2b-i, [`pdlang_control::control::QueuePlan::sclock`]): pdlang mode's sample clock rule; `None` in
+    /// [`pdlang_control::control::QueuePlan::sclock`]: pdlang mode's sample clock rule; `None` in
     /// hvcc and libpd mode (see [`qt_ty`]).
     pub(super) sc: Option<pdlang_control::control::SClock>,
     /// The run-time tables that are their own ctx block (ctx ABI only; empty in the render ABI, whose queue block
@@ -355,19 +355,19 @@ pub(super) struct QLayout {
     pub(super) mt: Vec<MtBlock>,
 }
 
-/// Cycle 106: the pd words (see [`QLayout::pd`]).
+/// The pd words (see [`QLayout::pd`]).
 pub(super) const QP_MIN: usize = 0;
 pub(super) const QP_CUR: usize = 2;
 pub(super) const QP_A: usize = 4;
 pub(super) const QP_TPT: usize = 6;
-/// Cycle 135 (pdlang mode's sample clock only; the pd words grow from 8 to 12): `us` (u32, the clock units per
+/// pdlang mode's sample clock only; the pd words grow from 8 to 12: `us` (u32, the clock units per
 /// sample), Pd's tick's 32 fraction bits below the unit (u32, `control::SClockTick::frac`; its integer part is the
 /// `TPT` slot's i64) and the tick end `A`'s own 32 fraction bits (u32), then a pad word.
 pub(super) const QP_US: usize = 8;
 pub(super) const QP_TFRAC: usize = 9;
 pub(super) const QP_AFRAC: usize = 10;
 
-/// Cycle 64 (B70): the word offsets (n, hanning, buffer) of env~ `k` in the queue block.
+/// The word offsets (n, hanning, buffer) of env~ `k` in the queue block.
 fn env_words(
     q: &pdlang_control::control::QueuePlan,
     lay: &QLayout,
@@ -380,14 +380,14 @@ fn env_words(
     (w, w + 1, w + 1 + q.envs[k].window as usize)
 }
 
-/// Cycle 115 (w1-envthr, D2): the pd-mode env~ state, word offsets from its first word: `x_phase` (i32), `x_sumbuf`
+/// The pd-mode env~ state, word offsets from its first word: `x_phase` (i32), `x_sumbuf`
 /// (MAXOVERLAP 32 + 1 floats: Pd's `sump[0] = 0` may store one past the 32, into `x_f`), the tick's 64 input samples,
 /// then the Hanning window `x_buf` (window + INITVSTAKEN 64 floats, the tail zero), `d_ctl.c:599-650`.
 const PDENV_SUM: usize = 1;
 const PDENV_IN: usize = PDENV_SUM + 33;
 const PDENV_HAN: usize = PDENV_IN + 64;
 
-/// Cycle 115: the words of one env~'s state (hvcc mode: n, window weights, 2 * window buffer; pd mode: above).
+/// The words of one env~'s state (hvcc mode: n, window weights, 2 * window buffer; pd mode: above).
 fn env_size(q: &pdlang_control::control::QueuePlan, e: &pdlang_control::control::QEnv) -> usize {
     if q.pd {
         PDENV_HAN + e.window as usize + 64
@@ -396,7 +396,7 @@ fn env_size(q: &pdlang_control::control::QueuePlan, e: &pdlang_control::control:
     }
 }
 
-/// Cycle 125 (w2-pipebound): the word of slot `s` of delay `d`'s pool (pools in delay order, [`QDelay::slots`] each).
+/// The word of slot `s` of delay `d`'s pool (pools in delay order, [`QDelay::slots`] each).
 ///
 /// [`QDelay::slots`]: pdlang_control::control::QDelay::slots
 pub(super) fn sl_word(
@@ -427,7 +427,7 @@ pub(super) fn um_word(lay: &QLayout, q: &pdlang_control::control::QueuePlan, d: 
 }
 
 pub(super) const QW_MIN: usize = 0;
-/// Cycle 121 (hvcc mode; cycle 122 also libpd / pdlang mode, where it replaced the insertion counter `seq`): the
+/// hvcc mode; cycle 122 also libpd / pdlang mode; where it replaced the insertion counter `seq`: the
 /// head of the sorted pending list (-1 = empty).
 pub(super) const QW_HEAD: usize = 1;
 
@@ -440,13 +440,13 @@ impl QLayout {
         let p = q.max_pay as usize;
         let d = q.delays.len();
         let ts = 2;
-        // Cycle 106: pd mode holds an f64 Pd time per node (two words).
+        // pd mode holds an f64 Pd time per node (two words).
         let sq = ts + if q.pd { 2 * n } else { n };
         let tg = sq + n;
         let pay = tg + n;
         let ds = pay + n * p;
         let sl = ds + d;
-        // Cycle 125 (w2-pipebound): every delay's pool, in delay order (8 slots each in hvcc mode).
+        // Every delay's pool, in delay order (8 slots each in hvcc mode).
         let msk = sl + pdlang_control::control::delay_slot_base(&q.delays, d);
         let cells = msk + nmsk;
         // The run-time tables that are their own block (docs/DESIGN-memory.md 2.1's 1 KB rule), and every table a
@@ -480,7 +480,7 @@ impl QLayout {
         let env = words;
         let words = env + q.envs.iter().map(|e| env_size(q, e)).sum::<usize>();
         let pd = words;
-        // Cycle 135: pdlang mode's sample clock takes 4 more pd words (QP_US, QP_TFRAC, QP_AFRAC, a pad).
+        // pdlang mode's sample clock takes 4 more pd words (QP_US, QP_TFRAC, QP_AFRAC, a pad).
         let words = if q.pd && q.sclock {
             pd + 12
         } else if q.pd {
@@ -489,7 +489,7 @@ impl QLayout {
             words
         };
         let fr = words;
-        // Cycle 122: pd mode keeps the block's size: the free head takes word 0 (`q_min`, unused there: `pmin`
+        // pd mode keeps the block's size: the free head takes word 0 (`q_min`, unused there: `pmin`
         // replaces it) and the hint the scratch word (no branchless cancel left to sink).
         let (fr, words) = if q.pd { (QW_MIN, words) } else { (fr, fr + 1) };
         let hint = if q.pd { dummy } else { words };
@@ -588,7 +588,7 @@ pub(super) fn q_run<'ctx>(
     }
 }
 
-/// Cycle 123 (B115 part 2b-i, pdlang mode's sample clock, [`pdlang_control::control::SClock`]): with [`QLayout::sc`] the four
+/// pdlang mode's sample clock, [`pdlang_control::control::SClock`]: with [`QLayout::sc`] the four
 /// pd times (`pmin`, `cur`, `A`; each node's `s`) are i64 counts of clock units in the same two words (`align 4`), and
 /// the `TPT` slot's first word holds `per = (float)sr / 1000` (f32) instead of Pd's tick length (cycle 135: the i64
 /// integer part of Pd's tick in clock units, with [`QP_US`], [`QP_TFRAC`], [`QP_AFRAC`] after it). Without it they are
@@ -604,7 +604,7 @@ pub(super) fn qt_ty<'ctx>(
     }
 }
 
-/// Cycle 123: an `align 4` load of a pd time (see [`qt_ty`]).
+/// An `align 4` load of a pd time (see [`qt_ty`]).
 pub(super) fn qt_load<'ctx>(
     b: &Builder<'ctx>,
     p: PointerValue<'ctx>,
@@ -623,12 +623,12 @@ pub(super) fn qt_load<'ctx>(
     v
 }
 
-/// Cycle 123: an `align 4` store of a pd time.
+/// An `align 4` store of a pd time.
 pub(super) fn qt_store<'ctx>(b: &Builder<'ctx>, p: PointerValue<'ctx>, v: BasicValueEnum<'ctx>) {
     b.build_store(p, v).unwrap().set_alignment(4).unwrap();
 }
 
-/// Cycle 123: `x < y` (`lt`) or `x <= y` of two pd times (f64: ordered; i64: signed).
+/// `x < y` (`lt`) or `x <= y` of two pd times (f64: ordered; i64: signed).
 pub(super) fn qt_cmp<'ctx>(
     b: &Builder<'ctx>,
     lt: bool,
@@ -661,7 +661,7 @@ pub(super) fn qt_cmp<'ctx>(
     }
 }
 
-/// Cycle 123: `x + y` of two pd times.
+/// `x + y` of two pd times.
 pub(super) fn qt_add<'ctx>(
     b: &Builder<'ctx>,
     x: BasicValueEnum<'ctx>,
@@ -679,7 +679,7 @@ pub(super) fn qt_add<'ctx>(
     }
 }
 
-/// Cycle 123: no pending time (`pmin` of an empty queue): +inf, or `i64::MAX` with the sample clock.
+/// No pending time (`pmin` of an empty queue): +inf, or `i64::MAX` with the sample clock.
 pub(super) fn qt_none<'ctx>(
     llctx: inkwell::context::ContextRef<'ctx>,
     lay: &QLayout,
@@ -691,7 +691,7 @@ pub(super) fn qt_none<'ctx>(
     }
 }
 
-/// Cycle 123: time 0.
+/// Time 0.
 pub(super) fn qt_zero<'ctx>(
     llctx: inkwell::context::ContextRef<'ctx>,
     lay: &QLayout,
@@ -703,7 +703,7 @@ pub(super) fn qt_zero<'ctx>(
     }
 }
 
-/// Cycle 135 (sample clock): `us`, the clock units per sample (`control::sclock_us`, u32 in pd word [`QP_US`]), as
+/// Sample clock: `us`, the clock units per sample (`control::sclock_us`, u32 in pd word [`QP_US`]), as
 /// i64.
 pub(super) fn qt_us<'ctx>(
     b: &Builder<'ctx>,
@@ -722,7 +722,7 @@ pub(super) fn qt_us<'ctx>(
     b.build_int_z_extend(u, llctx.i64_type(), "qus64").unwrap()
 }
 
-/// Cycle 123 (sample clock): the clock units of a delay. Cycle 135: of the non-negative f32 ms `x` (NaN -> 0), as
+/// Sample clock: the clock units of a delay. Of the non-negative f32 ms `x` (NaN -> 0), as
 /// [`pdlang_control::control::sclock_units`]: `w = fptoui.sat.i32(x)`, `y = (x - (float)w) * 2^(k + 5)`, `w2 =
 /// fptoui.sat.i32(y)`, `f = fptoui.sat.i32((y - (float)w2) * 441 + 0.5)`, `zext w * (14112 << k) + zext w2 * 441 +
 /// zext f`. Only f32 and integer instructions (no soft-double, no 64-bit float conversion).
@@ -889,20 +889,19 @@ pub(super) struct QueueRt<'ctx> {
     /// `-fhost-gui`: the plan's symbol table (`QueuePlan::syms`) when an input entry takes a symbol atom:
     /// `pdlang_gui_input` looks it up there (`pdlang_q_symid`, shared with `pdlang_send`). Empty otherwise.
     pub(super) gui_syms: Vec<String>,
-    /// Cycle 58: the parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
+    /// The parameter descriptor (exported by the ctx ABI only, `pdlang_param_info`).
     pub(super) params: Vec<pdlang_control::control::HostParam>,
     /// The queue block's layout, for the word of a plan cell ([`QLayout::cw`]).
     pub(super) lay: QLayout,
-    /// Cycle 59: per queue-driven sig~: (its memo key, word of its f32 value cell); also a queue-driven pd-mode
+    /// Per queue-driven sig~: (its memo key, word of its f32 value cell); also a queue-driven pd-mode
     /// biquad~'s coefficient cells, under [`pd_bq_coef_key`](super::pd_bq_coef_key).
     pub(super) sig_words: Vec<(super::MemoKey, usize)>,
-    /// Cycle 59: per queue-driven osc~: (node, phase slot, word of its i32 increment cell). Cycle 126
-    /// (w1-pdoscmsg): then the word of the cell with the low 11 bits of Pd's step (libpd mode,
+    /// Per queue-driven osc~: (node, phase slot, word of its i32 increment cell). Cycle 126: then the word of the cell with the low 11 bits of Pd's step (libpd mode,
     /// `QueuePlan::pd_osc_lo`), `None` otherwise.
     pub(super) inc_words: Vec<(usize, usize, usize, Option<usize>)>,
-    /// Cycle 67 (w1-fm3): per queue-driven phasor~: (node, phase slot, word of its i32 increment cell).
+    /// Per queue-driven phasor~: (node, phase slot, word of its i32 increment cell).
     pub(super) phasor_words: Vec<(usize, usize, usize)>,
-    /// Cycle 63 (B70): per queue-driven line~: (node, word of its first cell n; then x m t).
+    /// Per queue-driven line~: (node, word of its first cell n; then x m t).
     pub(super) line_words: Vec<(usize, usize)>,
     /// libpd / pdlang mode: per queue-driven `line~` of a region (`QueuePlan::line_blocks`, not in `line_words`):
     /// (node, word of its first cell, the canvas's block `N`). The region's run steps it once a sample of the run.
@@ -911,29 +910,29 @@ pub(super) struct QueueRt<'ctx> {
     /// host does not expose): Pd's `line~` outputs its initial 0 for ever, a constant the block loop and a region's run
     /// seed.
     pub(super) zero_lines: Vec<usize>,
-    /// Cycle 63 (B70): per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
+    /// Per queue-driven bp~: (node, word of its first coefficient cell b0; then a1 a2).
     pub(super) bp_words: Vec<(usize, usize)>,
     /// Per `bp_words` entry: `None` for hvcc's bp~ (the queue writes its three coefficient cells); for a libpd /
     /// pdlang-mode bp~ (`FilterKind::PdBp`) `Some((filter slot, creation q))`: the signal side computes Pd's
     /// coefficients from the centre-frequency cell (`bp_words` word + 3) and the slot's `x_sr` each time it reads it.
     pub(super) bp_pd: Vec<Option<(usize, f32)>>,
-    /// Cycle 68 (w1-fm4, Rule D): per queue-driven lop~ / hip~: (filter slot, word of its gain cell; then b).
+    /// Per queue-driven lop~ / hip~: (filter slot, word of its gain cell; then b).
     pub(super) lop_words: Vec<(usize, usize)>,
-    /// Cycle 69 (w1-fm5): per queue-driven vcf~ q: (filter slot, word of its first cell qv; then invq, amp).
+    /// Per queue-driven vcf~ q: (filter slot, word of its first cell qv; then invq, amp).
     pub(super) vcf_words: Vec<(usize, usize)>,
-    /// Cycle 68 (w1-fm4, Rule E): per osc~ / phasor~ whose phase the queue sets: (phase slot, word of its value cell;
+    /// Per osc~ / phasor~ whose phase the queue sets: (phase slot, word of its value cell;
     /// then the pending flag, how the value becomes the slot's phase).
     pub(super) phase_words: Vec<(usize, usize, QPhase)>,
-    /// Cycle 147 (w2-tabwrite): per queue-driven pd-mode tabwrite~: (node, word of its onset cell; then the command).
+    /// Per queue-driven pd-mode tabwrite~: (node, word of its onset cell; then the command).
     pub(super) tabw_words: Vec<(usize, usize)>,
-    /// Cycle 149 (w1-tabplay): per queue-driven pd-mode tabplay~: (node, word of its onset cell; then the length and
+    /// Per queue-driven pd-mode tabplay~: (node, word of its onset cell; then the length and
     /// the command).
     pub(super) tabp_words: Vec<(usize, usize)>,
-    /// Cycle 151 (w1-taboscphase): per queue-driven pd-mode tabosc4~: (node, word of its phase cell; then the flag).
+    /// Per queue-driven pd-mode tabosc4~: (node, word of its phase cell; then the flag).
     pub(super) tabo_words: Vec<(usize, usize)>,
     /// Per queue-driven pd-mode delread~: (node, word of its delay cell; then the flag).
     pub(super) delr_words: Vec<(usize, usize)>,
-    /// Cycle 160 (w1-mtabsig, B88): per table a control object writes at run time (`QueuePlan::mtabs` order): (name,
+    /// Per table a control object writes at run time (`QueuePlan::mtabs` order): (name,
     /// word of its first point, points). A pd-mode `tabread~` / `tabread4~` over it reads these words; a table that
     /// is its own block ([`MtBlock`], word 0 here) is read from `mtab_blocks`.
     pub(super) mtab_words: Vec<(String, usize, usize)>,
@@ -942,16 +941,16 @@ pub(super) struct QueueRt<'ctx> {
     /// The names of the moved tables a signal reader reads (`eval::tabsig::mtab_buf` records each while the
     /// per-sample body is built): such a block's access class is SAMPLE, every other moved table's CONTROL.
     pub(super) mtab_read: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
-    /// Cycle 64 (B70): per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
+    /// Per env~ (plan order = hvcc's signal order): (node, its `pdlang_env<k>` kernel).
     pub(super) env_fns: Vec<(usize, FunctionValue<'ctx>)>,
-    /// Cycle 67 (w1-fm3, Rule C): per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
+    /// Per queue-lowered snapshot~ (plan order = hvcc's signal order): (node, its
     /// `pdlang_qsnap<k>` kernel).
     pub(super) snap_fns: Vec<(usize, FunctionValue<'ctx>)>,
-    /// Cycle 115 (w1-envthr, D2): per pd-mode queue-lowered threshold~ (plan order), its `pdlang_qthr<k>` kernel.
+    /// Per pd-mode queue-lowered threshold~ (plan order), its `pdlang_qthr<k>` kernel.
     pub(super) thr_fns: Vec<FunctionValue<'ctx>>,
     /// The parts of the pd-mode env~ / threshold~ / snapshot~ kernels a block loop's run calls apart.
     pub(super) pd_tick_parts: PdTickParts<'ctx>,
-    /// Cycle 150 (w1-tabplaydone): per done-connected pd-mode queue-driven tabplay~ (`QueuePlan::tabp_dones` order):
+    /// Per done-connected pd-mode queue-driven tabplay~ (`QueuePlan::tabp_dones` order):
     /// (node, its `pdlang_qtpdone<k>` kernel).
     pub(super) tabpd_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Per pd-mode queue-lowered `bang~` (`QueuePlan::bangs` order): (node, its `pdlang_qbang<k>` kernel).
@@ -959,9 +958,9 @@ pub(super) struct QueueRt<'ctx> {
     /// The clocks of the C external instances (`QueuePlan::ext_clocks`): a unit's `perform` sets them, and the tick loop
     /// queues their firing after the call (`queue_gen/ext.rs` `ext_clock_sync`).
     pub(super) ext_clocks: Vec<pdlang_control::control::QExtClock>,
-    /// Cycle 106 (pd mode): [`QLayout::pd`], the first pd word; `None` in hvcc mode.
+    /// pd mode: [`QLayout::pd`], the first pd word; `None` in hvcc mode.
     pub(super) pd: Option<usize>,
-    /// Cycle 123: [`QLayout::sc`], pdlang mode's sample clock (`None` in hvcc and libpd mode).
+    /// [`QLayout::sc`], pdlang mode's sample clock (`None` in hvcc and libpd mode).
     pub(super) sc: Option<pdlang_control::control::SClock>,
     /// `-fhost-gui`: the report `pdlang_process` calls at its end (`abi/hostgui.rs` `build_gui_report`), for a plan
     /// with display entries; `None` otherwise.
@@ -1019,7 +1018,7 @@ fn queue_ms_consts(q: &pdlang_control::control::QueuePlan) -> Vec<f32> {
     out
 }
 
-/// Cycle 69 (w1-fm5): does the run-time queue drive this vcf~'s q (inlet 2)?
+/// Does the run-time queue drive this vcf~'s q (inlet 2)?
 pub(super) fn q_vcf_driven(srp: &SendRecvPlan, node: usize) -> bool {
     srp.ctl
         .as_ref()
@@ -1028,7 +1027,7 @@ pub(super) fn q_vcf_driven(srp: &SendRecvPlan, node: usize) -> bool {
         .unwrap_or(false)
 }
 
-/// Cycle 68 (w1-fm4, Rule D): does the run-time queue drive this lop~ / hip~'s cutoff?
+/// Does the run-time queue drive this lop~ / hip~'s cutoff?
 pub(super) fn q_lop_driven(srp: &SendRecvPlan, node: usize) -> bool {
     srp.ctl
         .as_ref()
@@ -1037,7 +1036,7 @@ pub(super) fn q_lop_driven(srp: &SendRecvPlan, node: usize) -> bool {
         .unwrap_or(false)
 }
 
-/// Cycle 68 (w1-fm4, Rule E): does the run-time queue set this osc~'s phase?
+/// Does the run-time queue set this osc~'s phase?
 pub(super) fn q_phase_driven(srp: &SendRecvPlan, node: usize) -> bool {
     srp.ctl
         .as_ref()
@@ -1068,7 +1067,7 @@ pub(super) fn qwc<'ctx>(
     qw(b, base, i32t.const_int(idx as u64, false), nm)
 }
 
-/// Cycle 106 (pd mode): the `align 4` f64 at word `w` of the block.
+/// pd mode: the `align 4` f64 at word `w` of the block.
 pub(super) fn qf64<'ctx>(
     b: &Builder<'ctx>,
     base: PointerValue<'ctx>,
@@ -1078,7 +1077,7 @@ pub(super) fn qf64<'ctx>(
     qw(b, base, w, nm)
 }
 
-/// Cycle 106 (pd mode): node `k`'s Pd time slot (`ts + 2 k`).
+/// pd mode: node `k`'s Pd time slot (`ts + 2 k`).
 pub(super) fn qnode_s<'ctx>(
     b: &Builder<'ctx>,
     base: PointerValue<'ctx>,
@@ -1094,7 +1093,7 @@ pub(super) fn qnode_s<'ctx>(
     qf64(b, base, w, nm)
 }
 
-/// Cycle 106 (pd mode): Pd's time between ticks and during the signal computation of a tick, the last tick end `A`
+/// pd mode: Pd's time between ticks and during the signal computation of a tick, the last tick end `A`
 /// (`sched_tick` sets `pd_systime = next_sys_time` before `dsp_tick`, `m_sched.c:389`).
 pub(super) fn q_pd_now<'ctx>(
     b: &Builder<'ctx>,
@@ -1209,7 +1208,7 @@ pub(super) fn build_queue_init<'ctx>(
     let m1 = i32t.const_int(u32::MAX as u64, false);
     let plist = q.pd;
     {
-        // Cycle 121 (hvcc mode, HvMessageQueue): the pending list holds the loadbang node 0; nodes 1 .. n are the
+        // hvcc mode, HvMessageQueue: the pending list holds the loadbang node 0; nodes 1 .. n are the
         // free list in index order.
         st_i(QW_HEAD, i32t.const_zero(), "q.head");
         st_i(
@@ -1250,7 +1249,7 @@ pub(super) fn build_queue_init<'ctx>(
     pay0(!lay.pooled);
     nodes_init(builder, base, &lay, q.pd);
     pay0(lay.pooled);
-    // Cycle 123 (sample clock): a delay word holds its f32 samples `max(ms, 0) * per`. Cycle 135: its ms, as in libpd
+    // Sample clock: a delay word holds its f32 samples `max(ms, 0) * per`. Its ms, as in libpd
     // mode; the TPT slot's word 0 holds `us`, the clock units per sample (`control::sclock_us`: `(14112000 << k) /
     // fptoui.sat(sr)`, clamped to 1..=u32::MAX), computed here once.
     let us = lay.sc.map(|c| {
@@ -1300,7 +1299,7 @@ pub(super) fn build_queue_init<'ctx>(
         i32t.const_int(pdlang_control::control::pd_ms(ms).to_bits() as u64, false)
     };
     for (d, dl) in q.delays.iter().enumerate() {
-        // Cycle 106: pd mode keeps the delay's ms (f32 bits; Pd's time is computed per message, rule X).
+        // pd mode keeps the delay's ms (f32 bits; Pd's time is computed per message, rule X).
         let v = if q.pd {
             pd_x(dl.init_ms, "q.dx")
         } else {
@@ -1360,7 +1359,7 @@ pub(super) fn build_queue_init<'ctx>(
         }) {
             continue;
         }
-        // Cycle 63 (B54): a `__random` state cell holds a u32, written by its bits.
+        // A `__random` state cell holds a u32, written by its bits.
         let rand = q.rand_cells.contains(&(c as u32));
         // A moved table's point is stored in its own block.
         let p = match lay.mt_of(c as u32) {
@@ -1414,7 +1413,7 @@ pub(super) fn build_queue_init<'ctx>(
     }
     build_host_loads(module, builder, base, &lay, q, print_ctx, &mtab_blocks);
     if q.pd {
-        // Cycle 106 (rule T): pmin 0 (the loadbang node at s = 0), cur 0, A 0, TPT = (double)((float)64 /
+        // Rule T: pmin 0 (the loadbang node at s = 0), cur 0, A 0, TPT = (double)((float)64 /
         // (float)sr) * 14112000 (m_sched.c:21-24), the same arithmetic as the static schedule's (rt.rs).
         for (w, nm) in [(QP_MIN, "q.pmin"), (QP_CUR, "q.pcur"), (QP_A, "q.pa")] {
             qt_store(
@@ -1424,7 +1423,7 @@ pub(super) fn build_queue_init<'ctx>(
             );
         }
         if let Some(us) = us {
-            // Cycle 123 (sample clock): the TPT slot holds `per` (word 0) and 0 (word 1). Cycle 135: `us` in QP_US; the
+            // Sample clock: the TPT slot holds `per` (word 0) and 0 (word 1). `us` in QP_US; the
             // TPT slot and QP_TFRAC are set below.
             st_i(lay.pd + QP_US, us, "q.pusp");
             st_i(lay.pd + QP_AFRAC, i32t.const_zero(), "q.pafr");
@@ -1445,7 +1444,7 @@ pub(super) fn build_queue_init<'ctx>(
             )
             .unwrap();
         if let Some(c) = lay.sc {
-            // Cycle 135 (`control::sclock_tick`): Pd's tick in clock units, `t = TPT * 2^k`: the TPT slot holds
+            // `control::sclock_tick`: Pd's tick in clock units, `t = TPT * 2^k`: the TPT slot holds
             // `(i64) t`, QP_TFRAC `(u32)((t - (double)(i64) t) * 2^32)` (f64 at init only).
             let i64t = llctx.i64_type();
             let t = builder
@@ -1556,7 +1555,7 @@ pub(super) fn build_queue_init<'ctx>(
     } else {
         None
     };
-    // Cycle 64 (B70): per env~ its init (n = 0, the hanning weights) and its per-sample kernel.
+    // Per env~ its init (n = 0, the hanning weights) and its per-sample kernel.
     let mut env_fns = Vec::new();
     let mut env_inits = Vec::new();
     for k in 0..q.envs.len() {
@@ -1702,7 +1701,7 @@ pub(super) fn build_queue_init<'ctx>(
     }
 }
 
-/// Cycle 121 (B115 part 1, hvcc mode): hvcc's `HvMessageQueue` list operations on the queue block, as two internal
+/// hvcc mode: hvcc's `HvMessageQueue` list operations on the queue block, as two internal
 /// functions (the builder is left wherever it was; the caller restores it):
 /// - `i32 pdlang_q_ins(ptr base, i32 ts)`: take the free list's head `k` (one exists: the capacity bounds every
 ///   caller), set `ts[k]`, link it into the pending list after every node with `ts <= ts`
@@ -1717,7 +1716,7 @@ pub(super) fn build_hv_list_fns<'ctx>(
 ) {
     let llctx = module.get_context();
     // Both stay out of line: inlined at every delay slot of every `Clear` / `Sched` they cost FascinationMachineIII
-    // 9.4 KB of thumbv7em `.text` (29914 -> 39322; 35ea9b65:harness/evidence/hvqueue-cycle121/RESULTS.md).
+    // 9.4 KB of thumbv7em `.text` (29914 -> 39322).
     let noinline = || {
         llctx.create_enum_attribute(
             inkwell::attributes::Attribute::get_named_enum_kind_id("noinline"),
@@ -1888,7 +1887,7 @@ pub(super) fn build_hv_list_fns<'ctx>(
     builder.build_return(None).unwrap();
 }
 
-/// Cycle 122 (B115 part 2a, libpd / pdlang mode): the pd path's queue as a sorted list on the same pool as hvcc
+/// libpd / pdlang mode: the pd path's queue as a sorted list on the same pool as hvcc
 /// mode's ([`build_hv_list_fns`]), Pd's `clock_set` list (`m_sched.c`): nodes ordered by `(s, insertion)`. Two
 /// internal noinline functions:
 /// - `i32 pdlang_q_ins(ptr base, double s)`: take the free list's head `k`, set its Pd time `s`, link it in after
@@ -1913,7 +1912,7 @@ pub(super) fn build_pd_list_fns<'ctx>(
         )
     };
     let i32t = llctx.i32_type();
-    // Cycle 123: `s` is Pd's f64 time, or with the sample clock an i64 (qt_ty).
+    // `s` is Pd's f64 time, or with the sample clock an i64 (qt_ty).
     let tty = qt_ty(llctx, lay);
     let ptrt = llctx.ptr_type(AddressSpace::default());
     let m1 = i32t.const_int(u32::MAX as u64, false);
@@ -2145,7 +2144,7 @@ pub(super) fn build_pd_list_fns<'ctx>(
     builder.build_return(None).unwrap();
 }
 
-/// Cycle 122 (pd mode, [`build_pd_list_fns`]): `pdlang_q_ins(base, s)`: the new pending node's index.
+/// pd mode, [`build_pd_list_fns`]: `pdlang_q_ins(base, s)`: the new pending node's index.
 pub(super) fn pd_q_ins<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,
@@ -2182,7 +2181,7 @@ pub(super) fn pd_q_ins_host<'ctx>(
         .into_int_value()
 }
 
-/// Cycle 121 (hvcc mode): `pdlang_q_ins(base, ts)` (see [`build_hv_list_fns`]): the new pending node's index.
+/// hvcc mode: `pdlang_q_ins(base, ts)` (see [`build_hv_list_fns`]): the new pending node's index.
 pub(super) fn hv_q_ins<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,
@@ -2198,7 +2197,7 @@ pub(super) fn hv_q_ins<'ctx>(
         .into_int_value()
 }
 
-/// Cycle 121 (hvcc mode): queue a message for `target` at `ts` with the payload words `pay` (`pdlang_q_ins`, then
+/// hvcc mode: queue a message for `target` at `ts` with the payload words `pay` (`pdlang_q_ins`, then
 /// the node's target and payload); returns the node.
 pub(super) fn hv_q_push<'ctx>(
     module: &Module<'ctx>,
@@ -2236,7 +2235,7 @@ pub(super) fn hv_q_push<'ctx>(
     k
 }
 
-/// Cycle 121 (hvcc mode): `pdlang_q_unlink(base, k)` (see [`build_hv_list_fns`]).
+/// hvcc mode: `pdlang_q_unlink(base, k)` (see [`build_hv_list_fns`]).
 pub(super) fn hv_q_unlink<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,
@@ -2249,7 +2248,7 @@ pub(super) fn hv_q_unlink<'ctx>(
     b.build_call(f, &[base.into(), k.into()], "").unwrap();
 }
 
-/// Cycle 64 (B70): `pdlang_env_init<k>(base)`: sEnv_init HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E5]): n = 0;
+/// `pdlang_env_init<k>(base)`: sEnv_init HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E5]): n = 0;
 /// w_i = 0.5f * (1.0f - cosf((float)(2.0 * M_PI * i) / (float)(window - 1))) summed in float in index order,
 /// then w_i /= sum. `cosf` is the target libm's (nobuiltin, D-OP1), so each target matches its own oracle.
 fn build_env_init<'ctx>(
@@ -2314,7 +2313,7 @@ fn build_env_init<'ctx>(
         .unwrap();
     let a32 = builder.build_float_trunc(a64, f32t, "a32").unwrap();
     let den = f32t.const_float(((e.window as i64 - 1) as f32) as f64);
-    // Cycle 114 (w1-midend, B114): window 1 (env~ 0 / env~ -5 after the clamp) divides 0 by 0. hvcc does that 0/0 at
+    // Window 1 (env~ 0 / env~ -5 after the clamp) divides 0 by 0. hvcc does that 0/0 at
     // run time, so the weight is the target's default NaN (x86-64 and wasm32 under wasmtime: sign set, `-nan`).
     // LLVM may fold a constant 0/0 to a NaN of either sign, and the mid-end does (`+nan`); a volatile load of the
     // divisor keeps the division at run time on every target and at every level.
@@ -2395,7 +2394,7 @@ fn build_env_init<'ctx>(
     f
 }
 
-/// Cycle 115 (w1-envthr, D2): a call to the external libm double function `name` (`cos`, `log`), `nobuiltin` like
+/// A call to the external libm double function `name` (`cos`, `log`), `nobuiltin` like
 /// [`libm_call_f32`], so each target uses its own libm and LLVM does not fold it with the host's.
 fn libm_call_f64<'ctx>(
     module: &Module<'ctx>,
@@ -2431,16 +2430,16 @@ pub(super) fn pd_env_window_k_f32(npoints: usize) -> (f32, f32) {
     (r, 6.28318f32 * r)
 }
 
-/// Cycle 115 (w1-envthr, D2): the pd-mode env~ state word `w` of env~ `k` (see [`PDENV_SUM`]).
+/// The pd-mode env~ state word `w` of env~ `k` (see [`PDENV_SUM`]).
 fn pd_env_base(q: &pdlang_control::control::QueuePlan, lay: &QLayout, k: usize) -> usize {
     env_words(q, lay, k).0
 }
 
-/// Cycle 115 (w1-envthr, D2): `pdlang_env_init<k>(base)` in libpd / pdlang mode, Pd 0.56-5's `env_tilde_new`
+/// `pdlang_env_init<k>(base)` in libpd / pdlang mode, Pd 0.56-5's `env_tilde_new`
 /// (`d_ctl.c:621-650`) as libpd builds it (`-ffast-math -O3`, disassembled, RESULTS.md): `x_phase = 0`, `x_sumbuf` 0,
 /// `r = 1.0 / npoints`, `x_buf[i] = (float)((1.0 - cos((double) i * (6.28318 * r))) * r)` for i < npoints (the
 /// constant `2 * 3.14159` folded in double; gcc's reciprocal for `/ npoints`), then 64 zeros (INITVSTAKEN).
-/// `cos` is the target libm's (libpd on x86-64 calls glibc's vector `_ZGVbN2v_cos`, C6). Under `-fprecision=single`
+/// `cos` is the target libm's (libpd on x86-64 calls glibc's vector `_ZGVbN2v_cos`). Under `-fprecision=single`
 /// the window is the same form in binary32 ([`pd_env_window_k_f32`], `cosf`).
 fn build_pd_env_init<'ctx>(
     module: &Module<'ctx>,
@@ -2553,7 +2552,7 @@ fn build_pd_env_init<'ctx>(
     f
 }
 
-/// Cycle 115 (w1-envthr, D2): queue one message for `target` at Pd's current time `A` (pd mode): the first free node,
+/// Queue one message for `target` at Pd's current time `A` (pd mode): the first free node,
 /// the next insertion number, `npay` payload floats `pay`. A signal -> control clock set during `dsp_tick` (`env~`,
 /// `threshold~`: `clock_delay(x, 0)` when `pd_systime` is the tick end) runs at the next tick start.
 pub(super) fn pd_queue_now<'ctx>(
@@ -2567,7 +2566,7 @@ pub(super) fn pd_queue_now<'ctx>(
 ) {
     let llctx = f.get_type().get_context();
     let i32t = llctx.i32_type();
-    // Cycle 122: a sorted insert at `A` (after every pending node at or before it).
+    // A sorted insert at `A` (after every pending node at or before it).
     let s = q_pd_now(builder, base, lay);
     let kv = pd_q_ins(module, builder, base, s);
     let tgi = builder
@@ -2595,7 +2594,7 @@ pub(super) fn pd_queue_now<'ctx>(
     }
 }
 
-/// Cycle 115 (w1-envthr, D2): `pdlang_env<k>(base, x, ts)` in libpd / pdlang mode, called once per sample after its
+/// `pdlang_env<k>(base, x, ts)` in libpd / pdlang mode, called once per sample after its
 /// signal with `ts` = the sample + 1. It stores `x` into the tick's input; at the tick's last sample it runs Pd
 /// 0.56-5's `env_tilde_perform` for the 64-sample block (`d_ctl.c:654-690`) in the order libpd's build computes it
 /// (`-ffast-math -O3`, SSE: per window slot four lane sums `a_l += (in[63 - i] * in[63 - i]) * buf[count + i]` over
@@ -3015,7 +3014,7 @@ fn emit_pd_env_tick<'ctx>(
     builder.build_unconditional_branch(ret).unwrap();
 }
 
-/// Cycle 115 (w1-envthr, D2): `pdlang_qthr<k>(base, x, ts)`, Pd 0.56-5's `threshold_tilde_perform` (`d_ctl.c:804-840`)
+/// `pdlang_qthr<k>(base, x, ts)`, Pd 0.56-5's `threshold_tilde_perform` (`d_ctl.c:804-840`)
 /// one sample at a time (`ts` = the sample + 1). At a tick's first sample: if `x_deadwait > 0` it loses
 /// `x_msecpertick` (`(float)(64 * 1000.0 / sr)`, `threshold_tilde_dsp`) and the tick looks for no crossing; else it
 /// does. While it looks: high state and `x < lo`, or low state and `x >= hi`, flips the state, sets the dead time
@@ -3372,7 +3371,7 @@ fn build_pd_snap_end_kernel<'ctx>(
     f
 }
 
-/// Cycle 150 (w1-tabplaydone): `pdlang_qtpdone<k>(base, x, ts)` for a done-connected pd-mode `tabplay~`, called once
+/// `pdlang_qtpdone<k>(base, x, ts)` for a done-connected pd-mode `tabplay~`, called once
 /// per sample after its signal (`ts` = the sample + 1) with `x` != 0 when this sample's step reached the play's end
 /// (`phase + nxfer >= endphase` in Pd's `tabplay_tilde_perform`, d_array.c). That marks the fired cell; at the tick's
 /// last sample a marked cell is cleared and the clock (`clock_delay(x_clock, 0)` during `dsp_tick`) is queued at Pd's
@@ -3706,7 +3705,7 @@ fn build_print_kernel<'ctx>(
     f
 }
 
-/// Cycle 67 (w1-fm3, Rule C): `pdlang_qsnap<k>(base, x, ts)`: __hv_sample_f HV_SIMD_NONE (quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]): if
+/// `pdlang_qsnap<k>(base, x, ts)`: __hv_sample_f HV_SIMD_NONE (quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]): if
 /// the snapshot~'s armed cell is set, clear it and queue ONE float `x` (this sample's input) for its target at `ts`
 /// (= this sample + 1) with the next insertion number (equal-ts FIFO, [M1]) -- the same queue insertion as the env~
 /// kernel and `pdlang_q_push`. A snapshot~ holds at most one pending message (its capacity is reserved).
@@ -3810,7 +3809,7 @@ fn build_snap_kernel<'ctx>(
         return f;
     }
     if q.pd {
-        // Cycle 113 (w2-snapshot, D2): Pd's `snapshot_tilde_perform` (`d_ctl.c:454-463`, `:476` `s_vec + n - 1`)
+        // Pd's `snapshot_tilde_perform` (`d_ctl.c:454-463`, `:476` `s_vec + n - 1`)
         // stores the LAST sample of every 64-sample tick into the value cell; a bang outputs the cell at once
         // (qsim.rs `pd_snap_msg`), so this kernel never queues. `ts` is this sample + 1: the last sample of a tick
         // is the one with `ts & 63 == 0`.
@@ -3859,7 +3858,7 @@ fn build_snap_kernel<'ctx>(
     f
 }
 
-/// Cycle 64 (B70): `pdlang_env<k>(base, x, ts)`, sEnv_process HV_SIMD_NONE for ONE frame (quotes
+/// `pdlang_env<k>(base, x, ts)`, sEnv_process HV_SIMD_NONE for ONE frame (quotes
 /// 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E7] [E6]): buffer[n] = x * x; n += 1; at n >= window: sum = 0.0f; sum += h[i] * buffer[i]
 /// for i in index order (fmul then fadd, no contraction); dB = 4.342944819032518f * logf(sum) + 100.0f (target
 /// libm `logf`, nobuiltin), max(dB, 0) (`rms < 0.0f ? 0.0f : rms`); the message is queued as this env~'s
@@ -4354,13 +4353,12 @@ fn emit_q_push<'ctx>(
     let st = |w: IntValue<'ctx>, v: IntValue<'ctx>, nm: &str| {
         builder.build_store(qw(builder, base, w, nm), v).unwrap();
     };
-    // Cycle 121 (hvcc mode): a direct sorted insert (docs/STATE-ABI.md 'Host message input'). Cycle 122: pd mode's
+    // hvcc mode: a direct sorted insert (docs/STATE-ABI.md 'Host message input'). pd mode's
     // list the same, at Pd's time between ticks, the last tick end `A`, plus `clock_delay`'s `14112 * ms` in f64 (no
     // truncation). Where Pd applies a host message is not measured (DESIGN-pd-ticks 5).
     let k = if let Some(c) = lay.sc {
-        // Cycle 123 (sample clock): `A + units(max((float)delay_ms, 0) * per)`, no f64 compare or add. Cycle 129
-        // (B122, K4): from the next sample's start `A - ((-now & 63) << k)` (`control::sclock_now`), not the tick end.
-        // Cycle 135: `A - (-now & 63) * us + units(max((float)delay_ms, 0))`, the exact ms.
+        // Sample clock: `A + units(max((float)delay_ms, 0) * per)`, no f64 compare or add. Cycle 129: from the next sample's start `A - ((-now & 63) << k)` (`control::sclock_now`), not the tick end.
+        // `A - (-now & 63) * us + units(max((float)delay_ms, 0))`, the exact ms.
         let a = q_pd_now(builder, base, lay).into_int_value();
         let neg = builder.build_int_neg(now, "hnn").unwrap();
         let lo = builder
@@ -4538,7 +4536,7 @@ pub(super) fn emit_queue_delivery<'ctx>(
     builder.position_at_end(bdone);
 }
 
-/// Cycle 106 (pd mode, docs/DESIGN-pd-ticks.md rule T): per sample, before the sample: at a tick start (`now & 63 ==
+/// pd mode, docs/DESIGN-pd-ticks.md rule T: per sample, before the sample: at a tick start (`now & 63 ==
 /// 0`) `A += TPT` and, when `pmin < A`, `pdlang_q_run(base, ctx, now)` (which pops every node with `s < A`). At every
 /// other sample nothing is delivered. `pdw` is [`QLayout::pd`].
 fn emit_queue_delivery_pd<'ctx>(
@@ -4554,8 +4552,8 @@ fn emit_queue_delivery_pd<'ctx>(
     let bgo = ctx.append_basic_block(func, "q.go");
     let bdone = ctx.append_basic_block(func, "q.done");
     if q.sc.is_some() {
-        // Cycle 124 (B115 part 2b-ii, the sample clock): no tick gate, every sample is a step. Cycle 129 (B122, K4):
-        // still every sample (a host message is due at its own sample), `A` grows only at a tick start (below).
+        // The sample clock: no tick gate, every sample is a step.
+        // Still every sample (a host message is due at its own sample), `A` grows only at a tick start (below).
         builder.build_unconditional_branch(btick).unwrap();
     } else {
         let low = builder
@@ -4571,7 +4569,7 @@ fn emit_queue_delivery_pd<'ctx>(
     builder.position_at_end(btick);
     let ap = qwc(builder, q.base, pdw + QP_A, "q.pap");
     let due = if q.sc.is_some() {
-        // Cycle 123 (sample clock): `A += 64 << k` (i64), then `pmin < A` (signed). (Cycle 124 stepped `A` by one
+        // Sample clock: `A += 64 << k` (i64), then `pmin < A` (signed). (Cycle 124 stepped `A` by one
         // sample with rule P's slack; cycle 129 went back to the tick, below.)
         let i64t = ctx.i64_type();
         let ld = |p: PointerValue<'ctx>, nm: &str| {
@@ -4582,7 +4580,7 @@ fn emit_queue_delivery_pd<'ctx>(
                 .unwrap();
             v.into_int_value()
         };
-        // Cycle 129 (B122, K4): `A += 64 << k` at a tick start only (Pd's tick end again), then `pmin < A` at every
+        // `A += 64 << k` at a tick start only (Pd's tick end again), then `pmin < A` at every
         // sample; `pdlang_q_run` holds a host message back until its own sample (queue_gen.rs).
         let a = ld(ap, "q.pa");
         let low = builder
@@ -4591,7 +4589,7 @@ fn emit_queue_delivery_pd<'ctx>(
         let tick = builder
             .build_int_compare(IntPredicate::EQ, low, i32t.const_zero(), "q.tick")
             .unwrap();
-        // Cycle 135: `A += T` with the carry of A's 32 fraction bits (`control::SClockTick::advance`): T the TPT slot's
+        // `A += T` with the carry of A's 32 fraction bits (`control::SClockTick::advance`): T the TPT slot's
         // i64 and QP_TFRAC, A's fraction in QP_AFRAC (stored only at a tick start).
         let ti = ld(qwc(builder, q.base, pdw + QP_TPT, "q.ptptp"), "q.ptpt");
         let ld32 = |w: usize, nm: &str| {
@@ -4660,7 +4658,7 @@ fn emit_queue_delivery_pd<'ctx>(
     builder.position_at_end(bdone);
 }
 
-/// Cycle 141 (B111 step 2, K4, pdlang mode's block loop): the length of the run that starts at tick offset `low`
+/// pdlang mode's block loop: the length of the run that starts at tick offset `low`
 /// (i32, `now & 63`) after this sample's delivery, `rem` = `64 - low` at most. After `pdlang_q_run`, `pmin < A` holds
 /// only while the head is a host message waiting for its own sample (its `t<k>_wait`: `pmin` = its `s`); every other
 /// node with `s < A` was popped, and a node the run's samples queue (`env~`, `threshold~`: at `A`) is not due before

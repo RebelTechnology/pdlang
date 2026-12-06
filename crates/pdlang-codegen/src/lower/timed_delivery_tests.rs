@@ -42,7 +42,7 @@ fn run(pd: &str, sr: f64, total: usize, parts: &[usize]) -> Vec<(u32, String, St
     run_mode(pd, pdparse::CompatMode::Hvcc, sr, total, parts)
 }
 
-/// Cycle 113 (w2-snapshot): [`run`] in compatibility mode `mode`.
+/// [`run`] in compatibility mode `mode`.
 fn run_mode(
     pd: &str,
     mode: pdparse::CompatMode,
@@ -102,7 +102,7 @@ fn r(ts: u32, l: &str, a: &str) -> (u32, String, String) {
     (ts, l.to_string(), a.to_string())
 }
 
-/// Cycle 52: a `list store` `send` prints at the first sample of the NEXT host block,
+/// A `list store` `send` prints at the first sample of the NEXT host block,
 /// stamped with the start of the block it was sent in (hvcc's input queue): so, unlike every
 /// other timed event, the trace depends on the host's block partition, as hvcc's does.
 #[test]
@@ -140,7 +140,7 @@ fn deferred_list_store_send_delivery() {
     assert_eq!(v[3], r(7, "F", "5 8"), "1440 falls in the block [7, 1507)");
 }
 
-/// Cycle 114 (w2-sends, D2): the same p52c probe under libpd / pdlang. Pd's `list store` `send` calls `pd_list` on the
+/// The same p52c probe under libpd / pdlang. Pd's `list store` `send` calls `pd_list` on the
 /// receiver at once (`x_list.c:373-397`), so F prints in its trigger's instant and depth-first order, before P (the
 /// `t b b b b` outlet after it), and at the `del 30` (1440) the stored list is already `5 8`. Nothing waits for a
 /// block start, so every host partition gives the same prints (libpd agrees:
@@ -178,7 +178,7 @@ fn pd_list_store_send_synchronous_timed() {
     }
 }
 
-/// Cycle 53: test-inlet and test-threshold through the ctx ABI, at 48 kHz in 1024-sample
+/// test-inlet and test-threshold through the ctx ABI, at 48 kHz in 1024-sample
 /// blocks AND in irregular blocks (the signal -> control path is block-partition independent:
 /// every event is per sample under HV_SIMD_NONE), and test-threshold at 44.1 kHz (the dead
 /// time is `(int)(100 * sr / 1000)` = 4410 samples there).
@@ -216,7 +216,7 @@ fn sigctl_targets_delivery() {
     );
 }
 
-/// Cycle 56 (w1-cyclone): three `snapshot~`s banged in ONE instant read the cyclone ops'
+/// Three `snapshot~`s banged in ONE instant read the cyclone ops'
 /// HV_SIMD_NONE values (`bitand~` -7.3 & 11 = 9, `lessthan~` 2.5 < 2.3 = 0, `bitnot~` ~(-7) =
 /// 6) and print one sample later in hvcc's signal-function order (A, B, C: the order of their
 /// leaf prints); block-partition and sample-rate independent.
@@ -239,7 +239,7 @@ fn cyclone_ops_three_snapshots_one_instant() {
     assert_eq!(run(pd, 44100.0, 1024, &[1024]), want);
 }
 
-/// Cycle 57 (w1-cyclone2): six `snapshot~`s banged in ONE instant read the cyclone
+/// Six `snapshot~`s banged in ONE instant read the cyclone
 /// transcendental ops' libm values (= hvcc's HV_SIMD_NONE: sinf(1), atanhf(1) = inf ->
 /// __bitsafe~f 0, atan2f(-0, -0) = -pi, cartopol~ (-3, 4) = (5, atan2f(4, -3)), poltocar~
 /// (-2, 0.5) y = -2 * sinf(0.5)) and print one sample later in leaf order (A..F).
@@ -275,7 +275,7 @@ fn cyclone_trig_six_snapshots_one_instant() {
     assert_eq!(run(pd, 44100.0, 1024, &[1, 7, 64]), want);
 }
 
-/// Cycle 53: snapshot~ of phasor~ 375 (out = (n mod 128) / 128 exactly): one read for two
+/// snapshot~ of phasor~ 375 (out = (n mod 128) / 128 exactly): one read for two
 /// bangs at ts 0, +1 sample, FIFO behind a message queued earlier for the same sample, and
 /// a read at 1023 printed at the next block's first sample (probe p53a).
 #[test]
@@ -377,7 +377,7 @@ fn timed_ir_shape() {
     assert!(sz.contains("ret i32 48"), "{}", &sz[..sz.len().min(200)]);
 }
 
-/// Cycle 113 (w2-snapshot, D2): a counter (`sig~ 1` into `rpole~`, its coefficient `sig~ 1` as a signal): sample n is
+/// A counter (`sig~ 1` into `rpole~`, its coefficient `sig~ 1` as a signal): sample n is
 /// n + 1, so a `snapshot~` value v is the sample at index v - 1.
 const SNAP_COUNTER: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 rpole~;\n\
      #X obj 0 0 sig~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 1 1;\n#X connect 1 0 3 0;\n";
@@ -392,11 +392,11 @@ fn timed_plan(pd: &str, mode: pdparse::CompatMode) -> bool {
         .is_some()
 }
 
-/// Cycle 113 (w2-snapshot, D2): the timed static path's `snapshot~` under libpd / pdlang returns the LAST sample of the
+/// The timed static path's `snapshot~` under libpd / pdlang returns the LAST sample of the
 /// tick before the bang (Pd 0.56-5 `d_ctl.c:454-483`) and prints it at once, stamped with Pd's logical time (rule P):
 /// a bang at 0 returns the initial 0; `del 10` (Pd time 480, tick 448) the counter at 447; `del 30` (1440, tick
 /// 1408) the counter at 1407. The timed path delivers at hvcc's sample (480, mid-tick), where the cell still holds the
-/// previous tick's last sample. Every host partition gives the same prints; hvcc mode is unchanged (C3).
+/// previous tick's last sample. Every host partition gives the same prints; hvcc mode is unchanged.
 #[test]
 fn pd_snapshot_timed_bang_values() {
     let pd = format!(
@@ -424,7 +424,7 @@ fn pd_snapshot_timed_bang_values() {
     );
 }
 
-/// Cycle 113: two timed `snapshot~`s banged in one tick (`t b b`, right outlet first) both return the tick's last
+/// Two timed `snapshot~`s banged in one tick (`t b b`, right outlet first) both return the tick's last
 /// sample, printed at once in Pd's depth-first order (B before A).
 #[test]
 fn pd_snapshot_timed_two_in_one_tick() {
@@ -449,7 +449,7 @@ fn pd_snapshot_timed_two_in_one_tick() {
     }
 }
 
-/// Cycle 140 (B111 step 1, K7): the ctx module's IR for `pd` in `mode` (unoptimised, block names kept).
+/// The ctx module's IR for `pd` in `mode` (unoptimised, block names kept).
 // The binding drops the module's temporaries before `ctx` (a tail expression would outlive it).
 #[allow(clippy::let_and_return)]
 fn ctx_ir(pd: &str, mode: pdparse::CompatMode) -> String {
@@ -461,7 +461,7 @@ fn ctx_ir(pd: &str, mode: pdparse::CompatMode) -> String {
     s
 }
 
-/// Cycle 140: the right channel of the ctx module for `pd` in `mode`, `total` samples in `parts` chunks.
+/// The right channel of the ctx module for `pd` in `mode`, `total` samples in `parts` chunks.
 fn render_right(pd: &str, mode: pdparse::CompatMode, total: usize, parts: &[usize]) -> Vec<f32> {
     use inkwell::targets::{InitializationConfig, Target};
     use inkwell::OptimizationLevel;
@@ -499,8 +499,8 @@ fn render_right(pd: &str, mode: pdparse::CompatMode, total: usize, parts: &[usiz
     right
 }
 
-/// Cycle 140 (B111 step 1, K7): a timed plan keeps the per-sample loop in every mode. Cycle 146 (w1-timedtick, K4):
-/// a libpd / pdlang-mode `del 10` into `sig~` lands at the start of the tick that holds its time (448; until cycle 146
+/// A timed plan keeps the per-sample loop in every mode.
+/// A libpd / pdlang-mode `del 10` into `sig~` lands at the start of the tick that holds its time (448; until cycle 146
 /// at hvcc's own sample, 480, mid-tick), for every host partition.
 #[test]
 fn pd_timed_plan_keeps_per_sample_delivery() {

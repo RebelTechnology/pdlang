@@ -1,4 +1,4 @@
-//! Cycle 125 (w1-pdsendrecv, D2, library cause 8): under `-fcompat=libpd` / `pdlang` an `r~` / `catch~` that Pd's DSP
+//! Library cause 8: under `-fcompat=libpd` / `pdlang` an `r~` / `catch~` that Pd's DSP
 //! sort reaches before its `s~` / `throw~` reads the writer's PREVIOUS 64-sample block (`ReadKind::Block`); hvcc mode
 //! keeps hvcc's rules. Probes: `35ea9b65:harness/evidence/pdsendrecv-cycle125/`.
 
