@@ -1,8 +1,7 @@
-//! Cycle 132 (w3-pdrecvorder, D2): under libpd / pdlang a bus (a send, a `;` message, a host message) calls its
+//! Under libpd / pdlang a bus (a send, a `;` message, a host message) calls its
 //! receivers newest-created first, as Pd's `pd_bind` (m_pd.c: a new binding goes to the HEAD of the bind list), across
 //! sub-patches and abstraction instances: the reverse of the file's text order. hvcc mode keeps hvcc's order (deeper
-//! first, then instantiation; C3). The expected orders are vanilla Pd's prints in
-//! `35ea9b65:harness/evidence/pdrecvorder-cycle132/logs/` (probes r1-r4).
+//! first, then instantiation). The expected orders are vanilla Pd's prints (probes r1-r4).
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
@@ -46,7 +45,7 @@ const R2: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r2_
 const R3: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r3_abstraction.pd";
 const R4: &str = "crates/pdlang-control/testdata/pdrecvorder-cycle132/probes/r4_delivery.pd";
 
-/// One canvas (cycle 130's r1): Pd R3 R2 R1; hvcc mode keeps R1 R2 R3.
+/// One canvas (probe r1): Pd R3 R2 R1; hvcc mode keeps R1 R2 R3.
 #[test]
 fn r1_one_canvas() {
     for m in PD_MODES {
@@ -92,7 +91,7 @@ fn r3_abstractions() {
 #[test]
 fn r4_delivery() {
     // The `; x $1` part (pin 3) printed nothing on the queue's reference machine (`run_host`, libpd mode; cause not
-    // pinned), so it is left to the compiled probe (r4 in the evidence logs: Pd's R3 R2 R1, line-exact).
+    // pinned), so it is left to the compiled probe (r4: Pd's R3 R2 R1, line-exact).
     let sends = [("pin", 20.0), ("x", 5.0), ("y", 1.0)];
     let pd = [
         "Y2: 20", "R3: 120", "R2: 120", "R1: 120", "Y1: 20", "R3: 5", "R2: 5", "R1: 5", "Y2: 1",
@@ -105,7 +104,7 @@ fn r4_delivery() {
     assert_eq!(&hv[..5], ["Y1", "R1", "R2", "R3", "Y2"]);
 }
 
-/// The static schedule (plan.rs, `build_mode`; since cycle 94 `build` takes a patch with a bus on the run-time queue,
+/// The static schedule (plan.rs, `build_mode`; `build` takes a patch with a bus on the run-time queue,
 /// as control/tests.rs `bus_receivers_in_file_order` notes): a loadbang `s x` into receivers in the root and a
 /// sub-patch, newest first; hvcc mode deeper first, then file order.
 #[test]

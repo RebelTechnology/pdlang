@@ -4,7 +4,7 @@
 //! `list trim` each deliver `symbol ""`: `print` writes `symbol ` (a trailing space), `list trim` sends the selector
 //! `` (`print` writes `T: `) and `list length` counts one atom. Checked on the static loadbang schedule
 //! (`Sim::emit`) and on the run-time queue (`QSim::emit`); tests/cases/emptysym.mk checks the same shapes against
-//! libpd. hvcc mode keeps the bare one-atom `symbol` (C3).
+//! libpd. hvcc mode keeps the bare one-atom `symbol`.
 use super::pd_empty_symbol;
 use crate::control::qsim::pd_empty_symbol_q;
 use crate::control::*;

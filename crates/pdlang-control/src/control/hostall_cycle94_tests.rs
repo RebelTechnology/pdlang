@@ -1,6 +1,5 @@
-//! Cycle 94 (w1-hostall, BACKLOG B102, a wrong output on master): a connected plain `r NAME` that HAS an in-patch sender is a host
-//! receiver on the run-time queue too. Quotes: `35ea9b65:harness/evidence/hostall-cycle94/hvcc_quotes94.txt` (HA01-HA08) and
-//! `35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` (HR04 HR10 HR13). Probes with hvcc's own traces:
+//! A connected plain `r NAME` that HAS an in-patch sender is a host
+//! receiver on the run-time queue too. Probes with hvcc's own traces:
 //! `crates/pdlang-codegen/testdata/hostall-cycle94/probes/` (their rows are the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk`).
 
 use super::hvcc_test::parse_patch_file;
@@ -92,7 +91,7 @@ fn a_send_with_a_connected_right_inlet_stays_refused() {
     assert!(e.contains("right inlet of a control send"), "{}", e);
 }
 
-/// A `;` remote send is not lowered on the queue (B39), so a receive whose sender is a `;` part stays on the static schedule: no
+/// A `;` remote send is not lowered on the queue, so a receive whose sender is a `;` part stays on the static schedule: no
 /// host input, and the plan names the receive and the queue's cause (the compiler warns once per name on the ctx ABI).
 #[test]
 fn a_remote_sender_keeps_the_static_plan_and_is_named() {
@@ -111,7 +110,7 @@ fn a_remote_sender_keeps_the_static_plan_and_is_named() {
         "{}",
         cause
     );
-    // the static plan is the one it was: both prints in its schedule, no warning of D102 (the receive HAS a sender)
+    // the static plan is unchanged: both prints in its schedule, no never-fires warning (the receive HAS a sender)
     assert!(p.warnings.is_empty(), "{:?}", p.warnings);
 }
 
@@ -208,8 +207,8 @@ fn sent_receives_exposed_by_name_are_not_capped() {
 }
 
 /// A patch the queue could take only WITHOUT its sent receives (a queue bound: at most MAX_QUEUE_TARGETS = 256 targets; 51 unsent
-/// names need exactly 256 with the loadbang's, three sent ones would add 15) is built as it was before cycle 94: no patch that
-/// built is refused now, and the receives left out are named with the cause.
+/// names need exactly 256 with the loadbang's, three sent ones would add 15) is built without them: such a patch is
+/// not refused, and the receives left out are named with the cause.
 #[test]
 fn a_queue_bound_leaves_the_sent_names_out_not_the_patch() {
     let p = build(&pairs_patch(51, &plain_names(3))).unwrap().unwrap();

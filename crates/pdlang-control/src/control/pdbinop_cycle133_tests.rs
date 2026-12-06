@@ -1,8 +1,8 @@
-//! Cycle 133 (w1-pdbinop, G6): under libpd / pdlang the control binops / unops follow Pd 0.56-5's x_arithmetic.c
-//! (libpd.a's `-ffast-math` x_arithmetic.o, `35ea9b65:harness/evidence/pdbinop-cycle133/ref/`): `pow`, a bare `atan2`'s f2 =
+//! Under libpd / pdlang the control binops / unops follow Pd 0.56-5's x_arithmetic.c
+//! (libpd.a's `-ffast-math` x_arithmetic.o): `pow`, a bare `atan2`'s f2 =
 //! 0, `div` / `mod` on `|n2|` with the floor, `max` / `min` as `maxss` / `minss`, `&&` / `||` on `(int)`, `log`'s
 //! -1000, `exp`'s constant above 87.3365, and a list into any binop sets f2. Static and run-time-queue paths;
-//! hvcc mode unchanged (C3). The probes vs libpd are `35ea9b65:harness/evidence/pdbinop-cycle133/probes/`.
+//! hvcc mode unchanged.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
@@ -186,7 +186,7 @@ fn pd_static_and_runtime_agree() {
     assert!(binop_eval_raw(PdPow, -2.0, 1e10).is_err());
 }
 
-/// hvcc mode keeps hvcc's ops and values (C3).
+/// hvcc mode keeps hvcc's ops and values.
 #[test]
 fn hvcc_ops_unchanged() {
     use BinOp::*;

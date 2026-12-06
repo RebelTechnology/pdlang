@@ -17,7 +17,7 @@ fn desc(pd: &str) -> Vec<HostParam> {
     host_params(&parse_patch(pd).unwrap()).unwrap().unwrap().0
 }
 
-/// [P1]: defaults 0 / 1 / 0.5 / "float", overwritten in order; the range check is an ERROR.
+/// Defaults 0 / 1 / 0.5 / "float", overwritten in order; the range check is an ERROR.
 #[test]
 fn hv_param_attributes_and_range() {
     let a = attrs("r X @hv_param");
@@ -64,7 +64,7 @@ fn hv_param_attributes_and_range() {
     assert_eq!(decl("s X foo").unwrap(), None);
 }
 
-/// [P5]: replace_owl, `@raw` numbers, `@raw_*` keys, default (max - min) / 2, the order cases.
+/// Replace_owl, `@raw` numbers, `@raw_*` keys, default (max - min) / 2, the order cases.
 #[test]
 fn raw_and_owl_attributes() {
     let a = attrs("r Osc3 @owl C @owl_min 400 @owl_max 4000 @owl_default 800");
@@ -119,7 +119,7 @@ fn raw_and_owl_attributes() {
     assert!(decl("r X @owl 3").unwrap_err().contains("numeric `@raw`"));
 }
 
-/// [V3] [V6] [V7] [C1] [C2] [G4]: grouping, unconnected externs dropped, key order, capitals.
+/// Grouping, unconnected externs dropped, key order, capitals.
 #[test]
 fn descriptor_rules() {
     let h = |s| "#N canvas 0 0 100 100 10;\n".to_string() + s;
@@ -135,7 +135,7 @@ fn descriptor_rules() {
     let d = desc(&h("#X obj 0 0 r Z @hv_param;\n#X obj 0 0 print Z;\n#X obj 0 0 r Z @hv_param 0 2 1;\n#X obj 0 0 s Gone @hv_param;\n#X connect 0 0 1 0;\n"));
     assert_eq!(d.len(), 1);
     assert_eq!((d[0].name.as_str(), d[0].max), ("Z", 1.0));
-    // ... and its name is never checked ([V1]: HIrReceive is built for connected ones only)
+    // ... and its name is never checked (HIrReceive is built for connected ones only)
     assert!(host_params(&parse_patch(&h("#X obj 0 0 r a-b @hv_param;\n#X obj 0 0 r X @hv_param;\n#X obj 0 0 print p;\n#X connect 1 0 2 0;\n")).unwrap()).is_ok());
     // a plain `r Z` grouped with an extern `r Z @hv_param` is a host receiver; attrs of the extern
     let p = parse_patch(&h("#X obj 0 0 r Z;\n#X obj 0 0 r Z @hv_param 0 4 2;\n#X obj 0 0 print p;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n")).unwrap();
@@ -153,7 +153,7 @@ fn descriptor_rules() {
         "{}",
         e
     );
-    // no extern at all, or only cycle 55's MIDI output sends: None (every earlier patch unchanged)
+    // no extern at all, or only the MIDI output sends: None (every other patch unchanged)
     assert!(
         host_params(&parse_patch(&h("#X obj 0 0 r X;\n#X obj 0 0 s X;\n")).unwrap())
             .unwrap()

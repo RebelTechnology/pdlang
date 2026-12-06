@@ -1,6 +1,6 @@
-//! Cycle 95 (w1-ctlsig, BACKLOG B70): a control `phasor~` on the run-time queue takes control edges into its PHASE inlet 1 as well
-//! as its frequency inlet 0, from any queue route. Quotes: `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` (CS02: the form is
-//! chosen from inlet 0 alone; CS05: `sPhasor_k_onMessage` inlet 1 sets the phase after hvcc's wrap loops). Probes (hvcc native +
+//! A control `phasor~` on the run-time queue takes control edges into its PHASE inlet 1 as well
+//! as its frequency inlet 0, from any queue route (hvcc: the form is
+//! chosen from inlet 0 alone; `sPhasor_k_onMessage` inlet 1 sets the phase after hvcc's wrap loops). Probes (hvcc native +
 //! emcc checked first, then pdlang): the `hvfpar-c95*-hvcc` rows of `tests/cases/hvfpar.mk` (`tests/patches/hvfpar/`).
 
 use super::hvcc_test::parse_patch_file;
@@ -160,7 +160,7 @@ fn a_loadbang_phasor_stays_static() {
     assert!(plan.map(|p| p.queue.is_none()).unwrap_or(true));
 }
 
-// ---- clip~ with control edges into its threshold inlets (the further target; quotes CS20-CS23) ----
+// ---- clip~ with control edges into its threshold inlets (the further target) ----
 
 const CLIP_CTL: &str = "#X obj 0 0 phasor~ 300;\n#X obj 0 0 r Lo @hv_param -1 1 0;\n#X obj 0 0 r Hi @hv_param -1 1 1;\n\
                         #X obj 0 0 clip~ -0.4;\n#X obj 0 0 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 2;\n\

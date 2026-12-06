@@ -2,7 +2,7 @@
 //! byte-identical to libs/else/knob.pd at hvcc 6fa166d) and wires its GUI names from `arg_index`'s
 //! `"popmenu": (7, 6)` / `"else/popmenu": (7, 6)` (PdParser.py:573-576): the send name is argument 7, the receive name
 //! argument 6 (PdParser.py:579-587, `obj_args = line[5:]`). In libpd / pdlang mode both stay as written (ELSE's compiled
-//! object), so their "not lowered" refusal is unchanged. Probes: `844c83ab:harness/testdata/popmenu-cycle194/`.
+//! object), so their "not lowered" refusal is unchanged.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;

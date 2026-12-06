@@ -1,4 +1,4 @@
-//! Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule (hvcc's C semantics),
+//! Control `expr` on the static schedule (hvcc's C semantics),
 //! its outlet order in hvcc mode (pd2hv's reversed split) and the pd modes (Pd's `expr_bang`), and
 //! the refusals of what it does not lower yet. The vectors are hvcc's tests/test_control_expr.py
 //! (the `ctlexpr-test-*-hvcc` rows of tests/cases/ctlexpr.mk).
@@ -134,8 +134,7 @@ fn cold_inlets_store_and_a_bang_or_list_into_inlet_0_outputs() {
 
 #[test]
 fn a_nan_result_is_output_and_copysign_from_a_nan_stays_refused() {
-    // Cycle 143 (w1-exprnan, C1's NaN rule: a NaN equals any NaN): a NaN result reaches any receiver (cycle 136-142
-    // refused one a receiver could observe). Its print is NaN whatever its sign.
+    // The oracle's NaN rule (a NaN equals any NaN): a NaN result reaches any receiver. Its print is NaN whatever its sign.
     let lb = "#X obj 30 20 loadbang;\n#X msg 30 50 -1;\n#X obj 30 90 expr sqrt($f1);\n";
     let to_print = format!(
         "{}#X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
@@ -178,8 +177,8 @@ fn a_nan_result_is_output_and_copysign_from_a_nan_stays_refused() {
 
 #[test]
 fn what_the_static_fold_does_not_lower_is_refused_with_its_cause() {
-    // Cycle 138 (w1-qexpr, D4 step 3): an `expr` reached from a del dispatch or a metro is lowered on the run-time
-    // control queue now (src/control/ctlexpr_q_cycle138_tests.rs).
+    // An `expr` reached from a del dispatch or a metro is lowered on the run-time
+    // control queue (src/control/ctlexpr_q_cycle138_tests.rs).
     let del = "#X obj 30 20 loadbang;\n#X obj 30 50 del 10;\n#X obj 30 90 expr $f1 + 1;\n\
                #X obj 30 130 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     let metro = del.replace("del 10", "metro 10");
@@ -249,7 +248,7 @@ fn the_class_check_takes_a_valid_unconnected_expr_and_refuses_a_bad_one() {
         check_lowered_classes(&pt(&format!("{}{}{}", sig, extra, conn), CompatMode::Hvcc))
     };
     assert!(chk("#X obj 100 100 expr $f1+1;\n").is_ok());
-    // Cycle 140 (w1-ctlexprmerge): the class check is mode-aware: hvcc mode refuses `~` of a float (vanilla Pd
+    // The class check is mode-aware: hvcc mode refuses `~` of a float (vanilla Pd
     // accepts it) with check_expr_boxes's text; the pd modes accept it and refuse hvcc's `drem`.
     let e = chk("#X obj 100 100 expr ~$f1;\n").unwrap_err();
     assert!(e.contains("`~` needs int operands in C"), "{}", e);

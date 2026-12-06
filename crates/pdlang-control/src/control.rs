@@ -1,4 +1,4 @@
-//! pdlang's static loadbang event schedule (cycle 35, task 35.1, R26).
+//! pdlang's static loadbang event schedule.
 //!
 //! Spec: `docs/DESIGN-control.md` (hvcc file:line refs). For the control subset {`loadbang`, `msg`,
 //! `t`/`trigger`, `del`/`delay`, an input-less `bng`} driving `line~` and the
@@ -291,7 +291,7 @@ pub(in crate::control) use rule_t::{
 };
 mod t4;
 use t4::*;
-// Cycle 125 (w2-pipebound, B77): the pd-mode pending bound and pool size.
+// The pd-mode pending bound and pool size.
 mod pipebound;
 pub use pipebound::delay_slot_base;
 pub(in crate::control) use pipebound::pd_windows;
@@ -330,7 +330,7 @@ pub(crate) use hvinit::{
 };
 /// Vanilla Pd's `bag` in libpd / pdlang mode (x_midi.c), on the run-time queue.
 mod bag;
-/// Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` on the static schedule.
+/// Control `expr` on the static schedule.
 mod ctlexpr;
 /// Vanilla Pd's `poly` in libpd / pdlang mode (x_midi.c), on the run-time queue.
 mod poly;
@@ -340,13 +340,13 @@ mod samplerate;
 mod vu;
 pub(in crate::control) use ctlexpr::{check_expr_boxes, expr_connected_in, is_expr_obj};
 pub(crate) use ctlexpr::{expr_box_in, EXPR_QUEUE_REFUSAL};
-/// Cycle 107 (w1-linel): Pd's `line~` (rule L) for `-fcompat=libpd`.
+/// Pd's `line~` (rule L) for `-fcompat=libpd`.
 mod pdline;
 pub mod vline;
 pub use pdline::pd_line_is_ramp;
 pub use pdline::{line_block, pd_line_dtm_at, pd_line_nticks_at, LineBlock};
 pub use pdline::{pd_bigorsmall, pd_line_nticks, PdLine};
-/// Cycle 116 (w1-pdrandom, D2): Pd's `random` for `-fcompat=libpd` / `pdlang`.
+/// Pd's `random` for `-fcompat=libpd` / `pdlang`.
 mod pdrandom;
 pub use pdrandom::pd_array_random_init_state;
 pub use pdrandom::pd_array_random_step;
@@ -354,7 +354,7 @@ pub(crate) use pdrandom::pd_random_step;
 pub(crate) use pdrandom::{
     pd_atom_of, pd_random_init_state, pd_random_msg, pd_random_seed_of, PdAtom, PdRandomMsg,
 };
-/// Cycle 117 (w2-pdmetro, D2): Pd's `metro` and `timer` for `-fcompat=libpd` / `pdlang`.
+/// Pd's `metro` and `timer` for `-fcompat=libpd` / `pdlang`.
 mod pdmetro;
 #[cfg(test)]
 pub(crate) use pdmetro::pd_metro_period;
@@ -364,7 +364,7 @@ pub(crate) use pdmetro::pd_timer_value_u;
 pub(in crate::control) use pdmetro::{
     pd_clock_creation_unit, pd_metro_creation_ms, pd_metro_text, PD_TIMER_TEXT,
 };
-/// Cycle 137 (w1-pdline, D2): Pd's control `line` for `-fcompat=libpd` / `pdlang`.
+/// Pd's control `line` for `-fcompat=libpd` / `pdlang`.
 mod pdctlline;
 #[cfg(test)]
 pub(in crate::control) use classes::{LOWERED_CONTROL, LOWERED_SIGNAL};
@@ -395,7 +395,7 @@ pub(in crate::control) use rule_t::{fold_points, restart_walk};
 pub(in crate::control) use timed::{decide_le, dominated, le_constraint, R_FLOOR, SIGCTL_NEW};
 #[cfg(test)]
 mod delreadtime_cycle286_tests;
-/// Cycle 85 (w1-init): B95 / B58, the symbolatom text, `until <arg>`.
+/// hvcc's init receivers and loadbang priority arguments, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
 #[cfg(test)]
@@ -420,7 +420,7 @@ pub enum MAtom {
     Bang,
     /// The symbol `stop` (the only symbol line~ / del react to).
     Stop,
-    /// Cycle 39: any other symbol (`symbol`, `dog`, a naked `$`). Only accepted in
+    /// Any other symbol (`symbol`, `dog`, a naked `$`). Only accepted in
     /// a message box whose every path reaches a `print` (see `print_only_nodes`),
     /// so no other control target ever receives one.
     Sym(String),
@@ -438,7 +438,7 @@ pub(crate) enum BoxAtom {
 }
 
 /// A state update applied to a `line~` / `phasor~` cell (DESIGN-control 4.4-4.5),
-/// or (cycle 39) a `print` call.
+/// or a `print` call.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CtlOp {
     /// `line~` `<v> <ms>`: x = (n > 0) ? x + m : t; n = (int) ms2samples(ms);
@@ -452,10 +452,10 @@ pub enum CtlOp {
     PhasorFreq { node: usize, f: f32 },
     /// `phasor~` phase inlet: phase = (u32)(wrap01(p) * 2^32), folded here.
     PhasorPhase { node: usize, phase: u32 },
-    /// Cycle 36: a float into a message-driven `sig~` (`__var~f`,
+    /// A float into a message-driven `sig~` (`__var~f`,
     /// HvSignalVar.c:41-45 / 21-33 HV_SIMD_NONE): `v = msg_getFloat(m, 0)`.
     SigSet { node: usize, v: f32 },
-    /// Cycle 39: hvcc's `print` (`HLangPrint.py` -> `__print`, `ControlPrint.py:46-47`
+    /// hvcc's `print` (`HLangPrint.py` -> `__print`, `ControlPrint.py:46-47`
     /// `cPrint_onMessage(_c, m, "<label>")`): the host hook receives the label and
     /// the message atoms (compile-time constants). Emitted as a call to the
     /// imported `pdlang_host_print` (docs/STATE-ABI.md). At the loadbang instant
@@ -506,20 +506,20 @@ pub struct ControlPlan {
     pub lines: Vec<usize>,
     /// Every `phasor~` node with an incoming edge, and how it is driven.
     pub phasors: Vec<(usize, PhasorMode)>,
-    /// Cycle 36: every `osc~` with an incoming message edge (file order). Its
+    /// Every `osc~` with an incoming message edge (file order). Its
     /// inner phasor is `__phasor_k~f` (`libs/pd/osc~.pd`), driven by
     /// [`CtlOp::PhasorFreq`] / [`CtlOp::PhasorPhase`] exactly like a
     /// message-driven `phasor~`.
     pub oscs: Vec<usize>,
-    /// Cycle 36: every `sig~` with an incoming message edge (file order) and
+    /// Every `sig~` with an incoming message edge (file order) and
     /// its initial value (the creation arg, default 0), driven by
     /// [`CtlOp::SigSet`].
     pub sigs: Vec<(usize, f32)>,
-    /// Cycle 45: the timed class (`del` / `pipe` / `timer` dispatches reaching
+    /// The timed class (`del` / `pipe` / `timer` dispatches reaching
     /// `print`), docs/DESIGN-control-timed.md section 6 step 1. `None` on every
     /// patch the static schedule lowers (their plan, IR and bytes are unchanged).
     pub timed: Option<TimedPlan>,
-    /// Cycle 46: the run-time control queue (self-rearming delays: `metro`, control
+    /// The run-time control queue (self-rearming delays: `metro`, control
     /// `line`), docs/DESIGN-control-timed.md section 6 step 2. `None` on every patch
     /// an earlier path lowers (their plan, IR and bytes are unchanged).
     pub queue: Option<QueuePlan>,
@@ -527,23 +527,23 @@ pub struct ControlPlan {
     /// per signal binop whose argument is not a number (`binop-argument`). Reported by the lowering; never part of
     /// the emitted module.
     pub warnings: Vec<Warning>,
-    /// Cycle 94 (B102): the connected plain receives that HAVE an in-patch sender in a plan WITHOUT host input (the static or
+    /// The connected plain receives that HAVE an in-patch sender in a plan WITHOUT host input (the static or
     /// timed schedule: the run-time queue refused the patch): (first receive node of the name, name, the queue's cause). hvcc
     /// delivers a host message to such a receive; this plan exports no `pdlang_send`. One `warning:` per entry on the
     /// ctx ABI (printed by the lowering, stderr only; the emitted module is unaffected). Empty on every queue plan.
     pub no_host_input: Vec<(usize, String, String)>,
-    /// Cycle 53 (w1-sigctl): the signal -> control objects of a timed plan (`snapshot~`,
+    /// The signal -> control objects of a timed plan (`snapshot~`,
     /// `threshold~`); `None` on every other plan (unchanged IR).
     pub sigctl: Option<SigCtl>,
-    /// Cycle 105 (B105 step 3 part 1, docs/DESIGN-pd-ticks.md section 3 item 1): under `-fcompat=libpd`, the
+    /// docs/DESIGN-pd-ticks.md section 3 item 1: under `-fcompat=libpd`, the
     /// static schedule's dispatches in Pd's delivery order with their Pd times (rules X + O), delivered at
     /// 64-sample tick starts (rule T). `None` in hvcc mode and on every plan with a timed or queue part
-    /// (unchanged IR). Cycle 107: `Some` (empty) on a pd-mode plan with no dispatch too; its `line~`s
+    /// (unchanged IR). `Some` (empty) on a pd-mode plan with no dispatch too; its `line~`s
     /// take rule L (Pd's block ramp) whenever this is `Some`.
     pub pd_ticks: Option<PdTicks>,
 }
 
-/// Cycle 105: the pd-mode static schedule (docs/DESIGN-pd-ticks.md section 3 item 1). Per delivery rank:
+/// The pd-mode static schedule (docs/DESIGN-pd-ticks.md section 3 item 1). Per delivery rank:
 /// the dispatch's Pd time `s` (Pd units, 14112 per ms; sample-rate independent) and the dispatch index.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct PdTicks {
@@ -551,17 +551,17 @@ pub struct PdTicks {
     pub s: Vec<f64>,
     /// Per rank: the dispatch index into [`ControlPlan::dispatches`].
     pub ord: Vec<usize>,
-    /// Cycle 124 (B115 part 2b-ii, the `sample-clock` deviation, `-fcompat=pdlang`): the times are the sample clock's
+    /// The `sample-clock` deviation, `-fcompat=pdlang`: the times are the sample clock's
     /// ([`SClock`]: each child `s(parent) + units(max((float)ms, 0) * per)`, computed at init from the run-time sr),
     /// sorted at init by `(s, parent rank, dfs)` as `s` / `ord` above sort Pd's times, and each dispatch is delivered at
-    /// the start of the tick that holds its time (cycle 129, B122, operator decision K4: Pd's tick rule; cycle 124
-    /// delivered it at its own sample). `s` / `ord` then only fix the plan's Pd order for the tests.
+    /// the start of the tick that holds its time (Pd's tick rule). `s` / `ord` then only fix the plan's Pd order for
+    /// the tests.
     pub sclock: bool,
 }
 
 /// Classes that make a patch "have control" (engage this module).
 fn is_engaging(n: &Node) -> bool {
-    // Cycle 53: a signal -> control object engages the plan (its outlets are messages).
+    // A signal -> control object engages the plan (its outlets are messages).
     if n.kind == NodeKind::Object && crate::pdparse::is_sigctl_class(&n.name) {
         return true;
     }
@@ -618,15 +618,15 @@ pub fn is_control_only(patch: &Patch) -> bool {
             n.name == "msg"
                 || n.name == "text"
                 || (n.name == "restore" && !patch.nesting.is_empty())
-                // Cycle 50: an `#X array` graph's box (`#X restore x y graph`), in a file
-                // parsed flat (D3): its canvas holds only the array records.
+                // An `#X array` graph's box (`#X restore x y graph`), in a file
+                // parsed flat: its canvas holds only the array records.
                 || (n.name == "restore" && !patch.arrays.is_empty())
         }
-        // Cycle 47: an empty object box (`#X obj 110 77;`) with no connection is
+        // An empty object box (`#X obj 110 77;`) with no connection is
         // pd2hv's "null object placeholder" comment (PdParser.py, WARNING_EMPTY_OBJECT;
         // hvcc's test-null_object).
         NodeKind::Object if is_null_object(patch, n) => true,
-        // Cycle 50: a named, unconnected `table` declaration (hvcc's test-table) and a
+        // A named, unconnected `table` declaration (hvcc's test-table) and a
         // `tabread` / `tabwrite` of a declared table.
         NodeKind::Object if n.name == "table" => {
             !n.args.is_empty()
@@ -640,7 +640,7 @@ pub fn is_control_only(patch: &Patch) -> bool {
     })
 }
 
-/// Cycle 47: an object record with no class name and no connection (pd2hv turns it
+/// An object record with no class name and no connection (pd2hv turns it
 /// into a comment with a WARNING_EMPTY_OBJECT; pdlang prints no warning).
 pub(crate) fn is_null_object(patch: &Patch, n: &Node) -> bool {
     n.kind == NodeKind::Object
@@ -652,9 +652,9 @@ pub(crate) fn is_null_object(patch: &Patch, n: &Node) -> bool {
             .any(|e| e.src_node == n.index || e.dst_node == n.index)
 }
 
-/// Cycle 114 (w2-sends, rule D112): the front ends the control unit tests use, pinned to `-fcompat=hvcc`. Every
+/// The front ends the control unit tests use, pinned to `-fcompat=hvcc`. Every
 /// test here that checks an hvcc golden loads its patch through these (or `pdparse::parse_patch_hvcc`), never
-/// through the driver default (pdlang since D1).
+/// through the driver default (pdlang mode).
 #[cfg(test)]
 mod hvcc_test {
     use crate::pdparse::{hvcc_mode, ParseError, Patch};
@@ -674,16 +674,16 @@ mod hvcc_test {
 #[cfg(test)]
 mod tests;
 
-/// Cycle 181 (w1-fecrate, O23 crate-split prerequisite): the two S5 signal-subpatch refusal tests, moved here
-/// from `crates/pdlang-front/src/pdtree.rs` so the front end names no `crate::control` item even in test code.
+/// The two signal-subpatch refusal tests, here rather than in `crates/pdlang-front/src/pdtree.rs` so the front end
+/// names no `crate::control` item even in test code.
 #[cfg(test)]
 mod sigsub_cycle181_tests;
 
-/// Cycle 114 (w2-sends, D2): `lower_pd_sends` (Pd's synchronous `;` / `list store` sends in libpd / pdlang mode).
+/// `lower_pd_sends` (Pd's synchronous `;` / `list store` sends in libpd / pdlang mode).
 #[cfg(test)]
 mod pdsends_cycle114_tests;
 
-/// Cycle 154 (w1-value, D5): vanilla Pd's `value` / `v` in libpd / pdlang mode (`lower_pd_values`, the queue's cell).
+/// Vanilla Pd's `value` / `v` in libpd / pdlang mode (`lower_pd_values`, the queue's cell).
 #[cfg(test)]
 mod value_cycle154_tests;
 
@@ -692,31 +692,31 @@ mod value_cycle154_tests;
 #[cfg(test)]
 mod nametrap_tests;
 
-/// Cycle 157 (w1-arrayread, D5): vanilla Pd's reading `array` subcommands in libpd / pdlang mode (`QSim::pd_array_q`).
+/// Vanilla Pd's reading `array` subcommands in libpd / pdlang mode (`QSim::pd_array_q`).
 #[cfg(test)]
 mod array_cycle157_tests;
 
-/// Cycle 158 (w1-mtab, D5 / B88): tables written at run time in libpd / pdlang mode (`QSim::pd_tab_q`).
+/// Tables written at run time in libpd / pdlang mode (`QSim::pd_tab_q`).
 #[cfg(test)]
 mod mtab_cycle158_tests;
 
-/// Cycle 159 (w1-mtabrange, D5 / B88): `array sum` / `get` / `max` / `min` over a table written at run time
+/// `array sum` / `get` / `max` / `min` over a table written at run time
 /// (`QSim::pd_array_cells_q`, `QE::CellRange`).
 #[cfg(test)]
 mod mtabrange_cycle159_tests;
 
-/// Cycle 120 (w2-iemguiinit, D2): an iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
+/// An iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
 #[cfg(test)]
 mod iemguiinit_cycle120_tests;
 
-/// Cycle 45: the timed static class (DESIGN-control-timed section 6 step 1).
+/// The timed static class (DESIGN-control-timed section 6 step 1).
 #[cfg(test)]
 mod timed_tests;
 
 #[cfg(test)]
 mod queue_tests;
 
-// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the run-time queue's bounded loop statement at the plan level.
+// The run-time queue's bounded loop statement at the plan level.
 #[cfg(test)]
 mod qloop_tests;
 
@@ -724,52 +724,50 @@ mod qloop_tests;
 #[cfg(test)]
 mod qloop_real_tests;
 
-/// Cycle 47 (w2-ctlmisc): libs/pd `tgl` / `stripnote` / `random` / `makenote` from their
+/// libs/pd `tgl` / `stripnote` / `random` / `makenote` from their
 /// verbatim text, the empty object box, the shapes hvcc rejects (DESIGN-control-runtime
 /// section 15).
 #[cfg(test)]
 mod misc_tests;
 
-/// Cycle 48 (w2-ctlstrict): B50 (no silent drop of a box pdlang does not lower).
+/// No silent drop of a box pdlang does not lower.
 #[cfg(test)]
 mod strict_tests;
 
-/// Cycle 50 (w1-tables): control tables (B19 step 13), quotes
-/// 844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt.
+/// Control tables.
 #[cfg(test)]
 mod tables_tests;
 #[cfg(test)]
 mod tabw_cycle101_tests;
 
-/// Cycle 51 (B19 step 14): `desugar_gui`, rule by rule (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [G1]-[G18]).
+/// `desugar_gui`, rule by rule.
 #[cfg(test)]
 mod gui_tests;
 
-/// Cycle 52 (w1-hostrecv): D102 host-less receives, `list store` `send`, the `symbol` hash name.
+/// Host-less receives, `list store` `send`, the `symbol` hash name.
 #[cfg(test)]
 mod hostrecv_tests;
-// Cycle 93 (w1-hostr, B-OP7 (c)): a plain `r NAME` nothing sends to is a host receiver on the run-time queue.
+// A plain `r NAME` nothing sends to is a host receiver on the run-time queue.
 #[cfg(test)]
 mod hostall_cycle94_tests;
 #[cfg(test)]
 mod hostr_cycle93_tests;
 
-/// Cycle 53 (w1-sigctl): signal -> control (`snapshot~`, `threshold~`) on the timed path.
+/// Signal -> control (`snapshot~`, `threshold~`) on the timed path.
 #[cfg(test)]
 mod sigctl_tests;
 
 #[cfg(test)]
 mod midiin_tests;
 
-/// Cycle 55 (w1-midiout, B60 step 2): the MIDI output objects and the host output call.
+/// The MIDI output objects and the host output call.
 #[cfg(test)]
 mod midiout_tests;
 
 #[cfg(test)]
 mod cyclone_var_tests;
 
-/// Cycle 58 (w1-hvparam, B60 step 3): pd2hv's extern declaration rules (quotes [P1] [P3] [P5] [V1]-[V7]
-/// [C1] [C2] [G4] of crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt).
+/// pd2hv's extern declaration rules (quoted in crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt).
 #[cfg(test)]
 mod host_param_decl_tests;
 
@@ -778,8 +776,8 @@ mod binop_var_tests;
 #[cfg(test)]
 mod pdmtof_cycle127_tests;
 
-/// Cycle 63 (w1-fire1, B54 / B70): `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
-/// new queue entry's guards (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt).
+/// `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
+/// new queue entry's guards.
 #[cfg(test)]
 mod fire1_cycle63_tests;
 
@@ -789,13 +787,13 @@ mod fire2_cycle64_tests;
 #[cfg(test)]
 mod fm6_cycle70_tests;
 
-/// Cycle 72 (w1-fm8, BF-10 / BF-11): `t s` (hvcc's `__cast_s`) and a symbol into `pack`'s left inlet (a stored
-/// HASH, printed `0x%X`) on the static schedule, quotes fm8-cycle72 [C2] [C4] [P1]-[P4]; probes p72d-f.
+/// `t s` (hvcc's `__cast_s`) and a symbol into `pack`'s left inlet (a stored
+/// HASH, printed `0x%X`) on the static schedule; probes p72d-f.
 #[cfg(test)]
 mod fm8_cycle72_tests;
 
-/// Cycle 73 (w1-fm9, B-OP5 step 9): read-only `tabread` on the run-time queue
-/// (`harness/testdata/fm9-cycle73/hvcc_quotes.txt` [A1] [B1] [C3]-[C5] [S1]-[S4]).
+/// Read-only `tabread` on the run-time queue
+/// (`harness/testdata/fm9-cycle73/hvcc_quotes.txt`).
 #[cfg(test)]
 mod queue_tabread_tests;
 
@@ -804,55 +802,55 @@ mod queue_tabread_tests;
 #[cfg(test)]
 mod hvtabq_tests;
 
-/// Cycle 81 (w1-ctlbin, B78 BF-5 / BF-7 / BF-19): control binop creation args and a compile-time NaN into a
-/// comparison (`5d0d5ee1:harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt`).
+/// Control binop creation args and a compile-time NaN into a
+/// comparison.
 #[cfg(test)]
 mod binfull_cycle81_tests;
 
-/// Cycle 82 (w1-bp, B90): a list into bp~'s fc (element 1 = the cBinop_k's operand), hip~'s fc, and the refused
-/// lop~ / vcf~ lists (`5d0d5ee1:harness/testdata/bp-cycle82/hvcc_quotes82.txt` P01-P22).
+/// A list into bp~'s fc (element 1 = the cBinop_k's operand), hip~'s fc, and the refused
+/// lop~ / vcf~ lists.
 #[cfg(test)]
 mod bp_list_cycle82_tests;
 
-/// Cycle 82 (w1-bp, B78 BF-24): a control message into a plain-PdGraph [inlet~] is dropped with a warning, and an
-/// unconnected inlet 0 of rpole~ rzero~ rzero_rev~ bp~ lowers (quotes82 P23-P28, quotes12 F19-F22 F41).
+/// A control message into a plain-PdGraph [inlet~] is dropped with a warning, and an
+/// unconnected inlet 0 of rpole~ rzero~ rzero_rev~ bp~ lowers.
 #[cfg(test)]
 mod bf24_cycle82_tests;
 
-/// Cycle 83 (w1-lists, B91): a list into lop~'s cutoff / vcf~'s q (the stored cBinop k / moses threshold), and the
-/// static / `[metro]` routes into lop~ / hip~ (`5d0d5ee1:harness/testdata/lists-cycle83/hvcc_quotes83.txt` L01-L21).
+/// A list into lop~'s cutoff / vcf~'s q (the stored cBinop k / moses threshold), and the
+/// static / `[metro]` routes into lop~ / hip~.
 #[cfg(test)]
 mod lop_vcf_list_cycle83_tests;
 
-/// Cycle 83 (w1-lists, B78 BF-2 / BF-5): `-~` `/~` `max~` `min~`: an unconnected left inlet, a missing / non-number
-/// argument, a symbol-led message into the var (quotes83 L22-L27).
+/// `-~` `/~` `max~` `min~`: an unconnected left inlet, a missing / non-number
+/// argument, a symbol-led message into the var.
 #[cfg(test)]
 mod sigbinop_bf_cycle83_tests;
 
-/// Cycle 90 (w2-cyccmp, B78 BF-2 / BF-5 / BF-31): the same three families for the six cyclone comparisons
+/// The same three families for the six cyclone comparisons
 /// (`lessthan~` ... `notequals~`): an unconnected left inlet, a missing / non-number argument, an argument plus
-/// messages into the right inlet (hv2ir's `fc`), a symbol-led message into the var (quotes90 CY01-CY19).
+/// messages into the right inlet (hv2ir's `fc`), a symbol-led message into the var.
 #[cfg(test)]
 mod cyccmp_cycle90_tests;
 
-/// Cycle 87 (w1-midirecv): B98 (a `[r __hv_<midi>]` is a host receiver without a MIDI object), BF-29 (the MIDI input
-/// objects' extra creation args), B39's MIDI half (a `;` remote send to a MIDI input receiver name).
+/// A `[r __hv_<midi>]` is a host receiver without a MIDI object, the MIDI input
+/// objects' extra creation args, a `;` remote send to a MIDI input receiver name.
 #[cfg(test)]
 mod midirecv_cycle87_tests;
 
-/// Cycle 88 (w1-midisig): B99 (b), host MIDI I/O in a patch whose control part touches the signal graph.
+/// Host MIDI I/O in a patch whose control part touches the signal graph.
 #[cfg(test)]
 mod midisig_cycle88_tests;
 
-/// Cycle 89 (w2-midiout): B99 (a) `midiout` and B99 (c) a user `[s __hv_<x>out @hv_param]` of a list.
+/// `midiout` and a user `[s __hv_<x>out @hv_param]` of a list.
 #[cfg(test)]
 mod midiout_cycle89_tests;
 
-/// Cycle 95 (w1-ctlsig): B70, a control `phasor~` on the run-time queue with control edges into its phase inlet 1.
+/// A control `phasor~` on the run-time queue with control edges into its phase inlet 1.
 #[cfg(test)]
 mod ctlsig_cycle95_tests;
 
-/// Cycle 97 (w2-hpsig): B70 / B-OP7, control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
+/// Control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
 #[cfg(test)]
 mod hpsig_cycle97_tests;
 
@@ -864,24 +862,24 @@ mod clip_main_tests;
 #[cfg(test)]
 mod clipsnap_tests;
 
-/// Cycle 99 (w2-binsc): B-OP7 (e), a signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
+/// A signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
 #[cfg(test)]
 mod binsc_cycle99_tests;
 
-/// Cycle 100 (w2-qin): B-OP7, `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
-/// (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt` QI01-QI13; rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
+/// `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
+/// (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 #[cfg(test)]
 mod qin_cycle100_tests;
-// Cycle 105 (w2-ticks1, B105 step 3 part 1): Pd's message tick on the static schedule in pd mode.
+// Pd's message tick on the static schedule in pd mode.
 #[cfg(test)]
 mod pdticks_cycle105_tests;
-// Cycle 106 (w1-qticks, B105 step 3 part 2): Pd's message tick on the run-time queue in pd mode.
+// Pd's message tick on the run-time queue in pd mode.
 #[cfg(test)]
 mod pdqticks_cycle106_tests;
-// Cycle 108 (w2-pipebang, B105 (n)): `pipe` answers a bang with its stored float in pd mode.
+// `pipe` answers a bang with its stored float in pd mode.
 #[cfg(test)]
 mod pdpipe_cycle108_tests;
-// Cycle 122 (w3-tablelist, D2 library cause 4): a list sent to a table's name writes it in libpd / pdlang mode.
+// A list sent to a table's name writes it in libpd / pdlang mode.
 /// Pd's `garray` method messages to a table's name (`const`, the refused selectors) and the `[$0] -> [; $1-NAME(` box.
 #[cfg(test)]
 mod constmsg_tests;

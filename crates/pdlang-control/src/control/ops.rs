@@ -9,10 +9,10 @@ use super::{
 #[path = "pdlog_tests.rs"]
 mod pdlog_tests;
 
-/// Cycle 40: hvcc's control binops lowered on the static schedule
+/// hvcc's control binops lowered on the static schedule
 /// (`HLangBinop.py` -> `__add`/`__add_k` ..., `ControlBinop.py`, `HvControlBinop.c`),
 /// and `div` (`libs/pd/div.pd` -> `@hv_obj __intdiv \$1`, the same `cBinop`
-/// machinery with `HV_BINOP_INT_DIV`). Cycle 42: the rest of hvcc's control
+/// machinery with `HV_BINOP_INT_DIV`). The rest of hvcc's control
 /// `BinopType` reachable from a Pd spelling (pd2hv `PdBinopObject` +
 /// `HLangBinop.__HEAVY_DICT`, docs/DESIGN-control-runtime.md section 10), and
 /// `atan2` (`libs/pd/atan2.pd` -> `@hv_obj __atan2`).
@@ -51,8 +51,8 @@ pub enum BinOp {
     /// `atan2` (`libs/pd/atan2.pd`: both abstraction inlets wired, so always the
     /// stateful `__atan2`, `cBinop_init(.., 1.0f)` from heavy.ir.json `y` = 1).
     Atan2,
-    /// Cycle 133 (w1-pdbinop): Pd 0.56-5's x_arithmetic.c binops (libpd / pdlang mode only, [`pd_binop`]), as
-    /// libpd.a's `-ffast-math` x_arithmetic.o computes them (`35ea9b65:harness/evidence/pdbinop-cycle133/RESULTS.md`).
+    /// Pd 0.56-5's x_arithmetic.c binops (libpd / pdlang mode only, [`pd_binop`]), as
+    /// libpd.a's `-ffast-math` x_arithmetic.o computes them.
     /// `binop3_div_bang`: `n2 = |(int) f2|` (0 -> 1), `n1 = (int) f1`, `n1 < 0 ? n1 - (n2 - 1) : n1`, then `n1 / n2`
     /// (the floor of the quotient).
     PdIntDiv,
@@ -80,12 +80,12 @@ pub enum BinOp {
     PdLog,
 }
 
-/// Cycle 133 (w1-pdbinop): the op a binop evaluates with in libpd / pdlang mode (`pd` = `compat.follows_pd()`):
+/// The op a binop evaluates with in libpd / pdlang mode (`pd` = `compat.follows_pd()`):
 /// Pd's rule where x_arithmetic.c differs from hvcc's `cBinop_perform_op`, else `op` itself (`+ - * < <= > >= ==
 /// != % & | << >>` agree: `%` guards `n2 == 0` and `n2 == -1` with 0, which hvcc's `ik == 0 ? 0 : f % ik` gives
 /// too). `/` is kept as hvcc's: Pd's `binop1_div_bang` (`f2 == 0 or NaN ? f2 : f1 / f2`) differs only in giving
 /// -0 for a -0 divisor (hvcc +0), left as is so the range / bounds rules on `/` still apply. hvcc mode is
-/// unchanged (C3).
+/// unchanged.
 pub(crate) fn pd_binop(op: BinOp, pd: bool) -> BinOp {
     if !pd {
         return op;
@@ -111,7 +111,7 @@ pub(crate) fn pd_bang_swaps(op: BinOp) -> bool {
     matches!(op, BinOp::PdMax | BinOp::PdMin)
 }
 
-/// Cycle 133 (w1-pdbinop): the unop a unop evaluates with in libpd / pdlang mode: Pd's `exp` (a constant above
+/// The unop a unop evaluates with in libpd / pdlang mode: Pd's `exp` (a constant above
 /// 87.3365, no clamp operand); the others agree with hvcc's (`sqrt abs wrap sin cos atan` are the same expression
 /// in x_arithmetic.o; `tan`'s `cosf(f) == 0` guard is never true for a float). Pd's `log` is a binop there
 /// ([`BinOp::PdLog`], [`unop_of_mode`]).
@@ -122,7 +122,7 @@ pub(crate) fn pd_unop(op: UnOp, pd: bool) -> UnOp {
     }
 }
 
-/// Cycle 133 (w1-pdbinop): x86's `cvttss2si` (libpd.a's `(int) f`): truncation, `INT_MIN` for NaN or outside the
+/// x86's `cvttss2si` (libpd.a's `(int) f`): truncation, `INT_MIN` for NaN or outside the
 /// int range. The pd-mode run-time ops use it so they match the x86 libpd reference everywhere (C leaves it
 /// undefined; the compile-time path refuses those operands instead, [`c_int`]).
 pub(crate) fn x86_cvtt(x: f32) -> i32 {
@@ -133,7 +133,7 @@ pub(crate) fn x86_cvtt(x: f32) -> i32 {
     }
 }
 
-/// Cycle 133 (w1-pdbinop): `binop3_div_bang` on two ints (wrapping where x86 wraps; `n2` is never 0 or -1).
+/// `binop3_div_bang` on two ints (wrapping where x86 wraps; `n2` is never 0 or -1).
 pub(crate) fn pd_intdiv_i(n1: i32, n2: i32) -> i32 {
     let n2 = if n2 < 0 {
         n2.wrapping_neg()
@@ -150,7 +150,7 @@ pub(crate) fn pd_intdiv_i(n1: i32, n2: i32) -> i32 {
     n1.wrapping_div(n2)
 }
 
-/// Cycle 133 (w1-pdbinop): `binop3_mod_bang` on two ints.
+/// `binop3_mod_bang` on two ints.
 pub(crate) fn pd_mod_i(n1: i32, n2: i32) -> i32 {
     let n2 = if n2 < 0 {
         n2.wrapping_neg()
@@ -167,7 +167,7 @@ pub(crate) fn pd_mod_i(n1: i32, n2: i32) -> i32 {
     }
 }
 
-/// Cycle 133 (w1-pdbinop): `binop1_pow_bang`'s test (with `fi` = `(int) f2`): is `powf(f1, f2)` taken? The
+/// `binop1_pow_bang`'s test (with `fi` = `(int) f2`): is `powf(f1, f2)` taken? The
 /// comparisons are `comiss` (`je` is true for equal or unordered).
 pub(crate) fn pd_pow_takes(f1: f32, f2: f32, fi: i32) -> bool {
     if f1 == 0.0 || f1.is_nan() {
@@ -180,7 +180,7 @@ pub(crate) fn pd_pow_takes(f1: f32, f2: f32, fi: i32) -> bool {
     }
 }
 
-/// Cycle 133 (w1-pdbinop): `exp_float`'s constant above `MAXLOG` (`.LC3` of x_arithmetic.o, `expf(87.3365)` as
+/// `exp_float`'s constant above `MAXLOG` (`.LC3` of x_arithmetic.o, `expf(87.3365)` as
 /// Pd's float literal) and the `MAXLOG` it compares against in double (`.LC4`).
 pub const PD_EXP_MAX_BITS: u32 = 0x7e7f_fd34;
 pub const PD_MAXLOG_BITS: u64 = 0x4055_d589_374b_c6a8;
@@ -247,8 +247,7 @@ pub(crate) fn pd_log2(f1: f32, f2: f32) -> f32 {
 /// `self.__k = 0.0` when there is no arg and `to_hv` passes `{"k": self.__k}`
 /// EXPLICITLY, so heavy.lang.json's defaults (`/` 1, `mod` / `%` 1) are never
 /// used: hvcc generates `cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, ..)`
-/// for a bare `[/]` (cycle 42, evidence 35ea9b65:harness/evidence/ctlmath-cycle42.txt; the cycle-40 value 1
-/// for `/` was wrong). The two abstractions take theirs from the abstraction:
+/// for a bare `[/]`, not 1. The two abstractions take theirs from the abstraction:
 /// `libs/pd/div.pd` `@hv_arg \$1 k float 1 false`, `libs/pd/atan2.pd` a bare
 /// `@hv_obj __atan2` (heavy.ir.json `__atan2` `y` default 1).
 fn binop_default(op: BinOp) -> f32 {
@@ -264,11 +263,10 @@ pub(super) fn binop_always_stateful(op: BinOp) -> bool {
     matches!(op, BinOp::IntDiv | BinOp::Atan2)
 }
 
-/// Cycle 81 (B78 BF-5 / BF-7): the PdBinopObject binops whose creation args pdlang
-/// reads exactly as pd2hv does (quotes81 K01-K04): `k = float(obj_args[0])`, a
+/// The PdBinopObject binops whose creation args pdlang
+/// reads exactly as pd2hv does: `k = float(obj_args[0])`, a
 /// first arg that Python's `float()` rejects WARNS and gives `k = 0.0`, and every
-/// arg after the first is dropped. `min` / `max` keep their refusal (B41). Cycle 81
-/// checkpoint 2: batch 7's `& | && || << >>` (PdBinopObjects too, K02 / K03).
+/// arg after the first is dropped. `min` / `max` keep their refusal. `& | && || << >>` are PdBinopObjects too.
 pub(super) fn binop_args_pd2hv(op: BinOp) -> bool {
     use BinOp::*;
     matches!(
@@ -294,10 +292,10 @@ pub(super) fn binop_args_pd2hv(op: BinOp) -> bool {
     )
 }
 
-/// Cycle 81 (B78 BF-7): binops whose args after the first are dropped by hvcc: the
-/// PdBinopObject ones above (`obj_args[1:]` are never read, K03 / K04) and `div`
-/// (`libs/pd/div.pd` reads only `$1`, K07). A non-number `div` arg stays refused:
-/// hvcc rejects it (`__intdiv` cannot convert `k`, K08). Pd's `log` (pd modes only) reads its first arg as an
+/// Binops whose args after the first are dropped by hvcc: the
+/// PdBinopObject ones above (`obj_args[1:]` are never read) and `div`
+/// (`libs/pd/div.pd` reads only `$1`). A non-number `div` arg stays refused:
+/// hvcc rejects it (`__intdiv` cannot convert `k`). Pd's `log` (pd modes only) reads its first arg as an
 /// `A_DEFFLOAT` and drops the rest (`pd_typedmess` never checks for leftover args, src/m_class.c).
 fn binop_drops_extra_args(op: BinOp) -> bool {
     binop_args_pd2hv(op) || op == BinOp::IntDiv || op == BinOp::PdLog
@@ -320,7 +318,7 @@ pub(super) fn py_float_accepts(s: &str) -> Option<bool> {
     Some(unders_ok && t.replace('_', "").parse::<f64>().is_ok())
 }
 
-/// Cycle 81 (B78 BF-5): the non-number first creation arg hvcc's PdBinopObject
+/// The non-number first creation arg hvcc's PdBinopObject
 /// replaces with 0 (warning `"<arg>" cannot be resolved to a number. Defaulting to
 /// zero.`, K03), if this node has one.
 fn binop_bf5_arg(n: &Node, op: BinOp) -> Option<&str> {
@@ -333,8 +331,8 @@ fn binop_bf5_arg(n: &Node, op: BinOp) -> Option<&str> {
     }
 }
 
-/// Cycle 81 (B78 BF-5): hvcc's compile-time WARNING for a non-number binop arg
-/// (K03, K05: a warning, the build goes on), as a pdlang `binop-argument` warning.
+/// hvcc's compile-time WARNING for a non-number binop arg
+/// (K05: a warning, the build goes on), as a pdlang `binop-argument` warning.
 pub(crate) fn binop_arg_warning(n: &Node) -> Option<super::Warning> {
     if n.kind != NodeKind::Object {
         return None;
@@ -359,7 +357,7 @@ pub(crate) fn binop_arg_warning(n: &Node) -> Option<super::Warning> {
 /// `cBinop_k_onMessage(..., {float(k)}f, ...)` (`ControlBinop.py`).
 pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
     if op == BinOp::Atan2 {
-        // Cycle 81 (B78 BF-20): libs/pd/atan2.pd has no `\$1` (quotes81 K14): every
+        // libs/pd/atan2.pd has no `\$1`: every
         // creation arg is dropped, unread and unconverted (no warning); k = the
         // `__atan2` IR default 1.
         return Ok(binop_default(op));
@@ -380,7 +378,7 @@ pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
     }
 }
 
-/// Cycle 133 (w1-pdbinop): [`binop_arg`] in the mode `pd` (`compat.follows_pd()`): Pd's `atan2_new` takes no
+/// [`binop_arg`] in the mode `pd` (`compat.follows_pd()`): Pd's `atan2_new` takes no
 /// creation arg and starts with f2 = 0 (`movq $0, 0x30(%rbx)` zeroes f1 and f2), not hvcc's 1. Every other binop's
 /// creation arg is the same (`div` / `mod`'s 0 means 1 in both).
 pub(crate) fn binop_arg_mode(n: &Node, op: BinOp, pd: bool) -> Result<f32, String> {
@@ -465,7 +463,7 @@ pub(super) fn binop_nan_text(op: BinOp, f: f32, k: f32) -> String {
     )
 }
 
-/// Cycle 81 (B78 BF-19): the six comparisons. `(f OP k) ? 1.0f : 0.0f` is C-defined
+/// The six comparisons. `(f OP k) ? 1.0f : 0.0f` is C-defined
 /// for a NaN operand (an ordered comparison with a NaN is false, `==` false, `!=`
 /// true; quotes81 K10 / K11), so the result never depends on the NaN's sign / payload.
 /// Checkpoint 2: `&&` / `||` too (K13: they only test `== 0.0f`, false for a NaN, so
@@ -476,7 +474,7 @@ pub(super) fn binop_nan_insensitive(op: BinOp) -> bool {
 }
 
 /// [`binop_eval`] without the NaN-result refusal: `Ok(NaN)` where C's result is a NaN
-/// (the caller decides whether that NaN is observable, BF-19).
+/// (the caller decides whether that NaN is observable).
 pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
     let b = |c: bool| if c { 1.0f32 } else { 0.0 };
     let r = match op {
@@ -573,7 +571,7 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
                 f.atan2(k)
             }
         }
-        // Cycle 133 (w1-pdbinop): Pd's x_arithmetic.c ([`pd_binop`]); an `(int)` conversion C leaves undefined is
+        // Pd's x_arithmetic.c ([`pd_binop`]); an `(int)` conversion C leaves undefined is
         // refused as for hvcc's ops, and only the operands Pd's code converts are checked.
         BinOp::PdIntDiv => {
             let n2 = int_of(k, "div right operand")?;
@@ -639,7 +637,7 @@ pub(super) fn binop_eval_raw(op: BinOp, f: f32, k: f32) -> Result<f32, String> {
     Ok(r)
 }
 
-/// Cycle 42: hvcc's control unops (`HvControlUnop.c`, `ControlUnop.py`), each
+/// hvcc's control unops (`HvControlUnop.c`, `ControlUnop.py`), each
 /// reached from a Pd spelling: `abs sin cos tan atan log sqrt` are
 /// `libs/pd/<name>.pd` = `@hv_obj __<name>`; `exp` is `libs/pd/exp.pd` = `[min
 /// 87.3365]` (the constant `__min_k`) then `@hv_obj __exp`; `wrap` is
@@ -663,12 +661,12 @@ pub enum UnOp {
     Sqrt,
     /// `libs/pd/wrap.pd`: `x - floorf(x)` (the `[-]` binop, f32).
     Wrap,
-    /// Cycle 43: `__floor` / `__ceil` (`HV_UNOP_FLOOR` / `HV_UNOP_CEIL`,
+    /// `__floor` / `__ceil` (`HV_UNOP_FLOOR` / `HV_UNOP_CEIL`,
     /// HvControlUnop.c:42-43, `floorf` / `ceilf`), reached only inside
     /// `libs/pd/int.pd`.
     Floor,
     Ceil,
-    /// Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics functions (libpd mode / pdlang mode only, the
+    /// Pd 0.56-5's x_acoustics functions (libpd mode / pdlang mode only, the
     /// `PD_MTOF` ... primitives), [`pd_acoustic`].
     PdMtof,
     PdFtom,
@@ -676,11 +674,11 @@ pub enum UnOp {
     PdDbtorms,
     PdPowtodb,
     PdRmstodb,
-    /// Cycle 133 (w1-pdbinop): Pd's `exp_float`: `(double) f > 87.3365 ? 8.49975e37f : expf(f)` ([`PD_EXP_MAX_BITS`]).
+    /// Pd's `exp_float`: `(double) f > 87.3365 ? 8.49975e37f : expf(f)` ([`PD_EXP_MAX_BITS`]).
     PdExp,
 }
 
-/// Cycle 133 (w1-pdbinop): Pd's `[exp]` on a float (x_arithmetic.o's `exp_float`).
+/// Pd's `[exp]` on a float (x_arithmetic.o's `exp_float`).
 pub(crate) fn pd_logexp(op: UnOp, f: f32) -> f32 {
     match op {
         UnOp::PdExp => {
@@ -694,7 +692,7 @@ pub(crate) fn pd_logexp(op: UnOp, f: f32) -> f32 {
     }
 }
 
-/// Cycle 127 (w1-pdmtof): is `op` one of Pd's x_acoustics unops ([`pd_acoustic`])?
+/// Is `op` one of Pd's x_acoustics unops ([`pd_acoustic`])?
 #[cfg(test)]
 pub(crate) fn is_pd_acoustic(op: UnOp) -> bool {
     matches!(
@@ -708,8 +706,8 @@ pub(crate) fn is_pd_acoustic(op: UnOp) -> bool {
     )
 }
 
-/// Cycle 127 (w1-pdmtof): the double constants of libpd.a's `x_acoustics.o` (Pd 0.56-5, the `-ffast-math`
-/// build; `35ea9b65:harness/evidence/pdmtof-cycle127/RESULTS.md` section 1), as their bit patterns: mtof `0.0577622650`,
+/// The double constants of libpd.a's `x_acoustics.o` (Pd 0.56-5, the `-ffast-math`
+/// build;  section 1), as their bit patterns: mtof `0.0577622650`,
 /// `8.17579891564`; ftom `0.12231220585`, `17.3123405046`; powtodb / rmstodb `10/LOGTEN`, `20/LOGTEN`, the
 /// shared `100.0`; dbtopow / dbtorms `LOGTEN*0.1`, `LOGTEN*0.05`.
 pub mod pd_acoustic_k {
@@ -724,8 +722,8 @@ pub mod pd_acoustic_k {
     pub const DBTORMS_K: u64 = 0x3fbd_791c_5f88_8824;
 }
 
-/// Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics on a float, as libpd.a's `x_acoustics.o` computes it
-/// (disassembly in `35ea9b65:harness/evidence/pdmtof-cycle127/RESULTS.md`): float compares and clamps, the arithmetic in
+/// Pd 0.56-5's x_acoustics on a float, as libpd.a's `x_acoustics.o` computes it
+/// (disassembly): float compares and clamps, the arithmetic in
 /// double with libm `exp` / `log`, rounded once to float.
 /// - mtof: `f <= -1500` -> 0; else `x = f < 1499 ? f : 1499` (`minss`), `exp(A * (double)x) * B`.
 /// - ftom: `f > 0` ? `log(A * (double)f) * B` : -1500.
@@ -890,10 +888,10 @@ pub(crate) fn unop_eval(op: UnOp, f: f32) -> Result<f32, String> {
     Ok(r)
 }
 
-/// Cycle 42: a bare-number object box (`#X obj x y 1;`): pd2hv
+/// A bare-number object box (`#X obj x y 1;`): pd2hv
 /// `PdParser` `elif self.__is_float(obj_type)` -> `HeavyObject("__var",
 /// [float(obj_type)])` (`cVar_init_f(&o, {k}f)`, HvControlVar.c). `None` for any
-/// other class name (and for `inf` / `nan` text, B34).
+/// other class name (and for `inf` / `nan` text).
 pub(crate) fn float_obj_value(n: &Node) -> Option<f32> {
     if n.kind != NodeKind::Object || crate::pdparse::is_nonfinite_text(&n.name) {
         return None;
@@ -905,7 +903,7 @@ pub(crate) fn float_obj_value(n: &Node) -> Option<f32> {
     Some(c_float_literal(v))
 }
 
-/// Cycle 42: Pd's `bang` / `b` = `libs/pd/{bang,b}.pd` = `@hv_obj __cast_b`
+/// Pd's `bang` / `b` = `libs/pd/{bang,b}.pd` = `@hv_obj __cast_b`
 /// (`HV_CAST_BANG`: every message becomes a bang, HvControlCast.c:21-26).
 pub(super) fn is_bang_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && (n.name == "bang" || n.name == "b")

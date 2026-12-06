@@ -22,7 +22,7 @@ pub(super) enum TObj {
     Obj(String, Vec<Arg>),
     /// A message box (body tokens).
     Msg(Vec<String>),
-    /// Cycle 44: an object whose RAW body tokens matter (`print <label> ...`:
+    /// An object whose RAW body tokens matter (`print <label> ...`:
     /// `print_label` reads the first body token): class name + tokens.
     ObjBody(String, Vec<String>),
 }
@@ -124,9 +124,9 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                 &[(1, 0, 2, 0), (3, 0, 1, 0), (4, 0, 1, 1)],
             )
         }
-        // Cycle 49: libs/pd/symbol.pd = float.pd's shape: inlet(x13) -> `__var \$1` in 0,
+        // libs/pd/symbol.pd = float.pd's shape: inlet(x13) -> `__var \$1` in 0,
         // inlet(x124) -> in 1, one outlet. hvcc's `__var` arg is `value_type: auto`
-        // (heavy.ir.json): measured (5d0d5ee1:harness/testdata/abstractions2-cycle49/logs/symbol_hvcc_init.log)
+        // (heavy.ir.json): measured
         // `symbol 0` / `symbol 2.5` / a bare `symbol` -> cVar_init_f(k), `symbol foo`
         // -> cVar_init_s (HV_MSG_HASH). A numeric `symbol` is therefore `f` at run time.
         "symbol" => {
@@ -590,7 +590,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             }
             let k = vals.len();
             let mut objs: Vec<TObj> = (0..k).map(TObj::Inlet).collect();
-            // Cycle 44: a slot declared `s` / `symbol` keeps that marker as its arg
+            // A slot declared `s` / `symbol` keeps that marker as its arg
             // (its value is still 0.0, `Sim::prim` reads `as_num` -> 0.0); only such
             // a slot may store a symbol (test_pack_symbol, cPack_onMessage inlet j>0).
             let pargs: Vec<Arg> = vals
@@ -610,7 +610,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             conns.push((k, 0, k + 1, 0));
             Tmpl { objs, conns }
         }
-        // Cycle 44: libs/pd/list.pd = inlet(x55) -> `pd @hv_obj __list \$1` in 0,
+        // libs/pd/list.pd = inlet(x55) -> `pd @hv_obj __list \$1` in 0,
         // inlet(x192) -> in 1; its outlets 0/1/2 -> outlet x55 / x123 / x192. Only
         // `\$1` (`@hv_arg \$1 type string append false`) reaches `__list`.
         "list" => {
@@ -628,10 +628,10 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                         ),
                     ))
                 }
-                // Cycle 86 (B78 BF-28, quotes86 DL29 DL30): ir2c upper-cases the type, so `list APPEND` /
+                // ir2c upper-cases the type, so `list APPEND` /
                 // `list Split` are HV_LIST_APPEND / HV_LIST_SPLIT in hvcc's C: hvcc compiles them as `list
                 // append` / `list split`. Pd's list sub-selectors are lower case (batch 16: vanilla rejects these
-                // forms), so pdlang does not accept a case variant (G6).
+                // forms), so pdlang does not accept a case variant.
                 [Arg::Sym(s), ..]
                     if !LIST_TYPES.contains(&s.as_str())
                         && LIST_TYPES.contains(&s.to_lowercase().as_str()) =>
@@ -666,11 +666,11 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             };
             list_tmpl(vec![Arg::Sym(ty)])
         }
-        // Cycle 44: libs/pd/until.pd, object for object (file indices 0..18) and
+        // libs/pd/until.pd, object for object (file indices 0..18) and
         // connection for connection (file order). Inlets by x: obj 0 (x39) = 0,
         // obj 10 (x170) = 1; one outlet (obj 6).
         "until" => {
-            // Cycle 85 (un13): until.pd has no `$n` and no @hv_arg (quotes init-cycle85 J28-J30): hvcc parses
+            // un13: until.pd has no `$n` and no @hv_arg: hvcc parses
             // `[until 5]` as the same graph as `[until]`, so any creation args are ignored, as hvcc does.
             tmpl(
                 vec![
@@ -724,20 +724,20 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             )
         }
         // libs/pd/bng.pd: inlet -> `@hv_obj __cast_b` -> outlet (an input-less bng
-        // stays the inert cycle-35 source).
+        // stays the inert static source).
         "bng" if has_input => tmpl(
             vec![TObj::Inlet(0), o(HV_CAST_B, &[]), TObj::Outlet(0)],
             &[(0, 0, 1, 0), (1, 0, 2, 0)],
         ),
-        // Cycle 47: libs/pd/stripnote.pd, random.pd, makenote.pd, expanded from their
-        // VERBATIM text (`lib_template`, as the cycle-46 queue path does): `\$k` takes
+        // libs/pd/stripnote.pd, random.pd, makenote.pd, expanded from their
+        // VERBATIM text (`lib_template`, as the queue path does): `\$k` takes
         // the creation arg, else the `@hv_arg` default.
         "stripnote" | "random" | "makenote" => {
             let (src, defaults) = static_lib(&n.name).expect("a static lib");
             abs_args(n, defaults)?;
             heavy_lang_names(lib_template(src, n)?)?
         }
-        // Cycle 47: libs/pd/tgl.pd (`[f 1]` -> outlet, `[f 1]` -> `[== 0]` -> its cold
+        // libs/pd/tgl.pd (`[f 1]` -> outlet, `[f 1]` -> `[== 0]` -> its cold
         // inlet). pd2hv passes the GUI record's args to tgl.pd, which has no `\$k`, so
         // they are dropped (the send / receive names are checked by the caller).
         "tgl" if has_input => {
@@ -745,13 +745,13 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             bare.args.clear();
             heavy_lang_names(lib_template(LIB_TGL, &bare)?)?
         }
-        // Cycle 50 (B19 step 13): libs/pd/tabread.pd ([P9]), transcribed with the file's object
+        // libs/pd/tabread.pd, transcribed with the file's object
         // indices: 0 inlet, 1 outlet, 2 `@hv_obj __tabread $1`, 3 `route set`, 4 text,
         // 5 `@hv_obj system`, 6 `max 0`, 7 `t f b`, 8 `symbol $1`, 9 `min 0`,
         // 10 msg `table $1 length`, 11 `- 1`. Objects 8 -> 10 -> 5 (symbol, the message, system)
         // are ONE length source here (`__tablen`, at 8): a bang from `t`'s right outlet always
         // makes them output `(float) hTable_getLength` of the CREATION-ARG table ($1) at the
-        // message's timestamp ([C8]) and nothing else; 5 and 10 are skipped.
+        // message's timestamp and nothing else; 5 and 10 are skipped.
         "tabread" => {
             let t = Arg::Sym(table_ref(n).ok_or_else(|| cerr(n, "tabread: no table name"))?);
             tmpl(
@@ -783,7 +783,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                 ],
             )
         }
-        // Cycle 50: libs/pd/tabwrite.pd ([P10]): 0 inlet (x 12), 1 inlet (x 82), 2 outlet,
+        // libs/pd/tabwrite.pd: 0 inlet (x 12), 1 inlet (x 82), 2 outlet,
         // 3 `@hv_obj __tabwrite $1` (inlets by x: 142 -> 0, 206 -> 1, 257 -> 2), 4 `route set`,
         // 5 text. `__tabwrite` never sends (cTabwrite), so the outlet stays silent.
         "tabwrite" => {
@@ -883,7 +883,7 @@ fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
     tmpl(objs, &conns)
 }
 
-/// Cycle 116 (w1-pdrandom, D2): a user `random` under `-fcompat=libpd` / `pdlang` is Pd's object, one
+/// A user `random` under `-fcompat=libpd` / `pdlang` is Pd's object, one
 /// [`PD_RANDOM`] primitive between its two inlets and its outlet (every path: the static and timed expansion and
 /// the run-time queue's). Pd's creation arg is `A_DEFFLOAT` (`x_misc.c:93-94`): none is 0, extra args are ignored
 /// (`pd_typedmess`, `m_class.c:1094-1124`), a symbol is "bad arguments" (the object is not created: refused).
@@ -961,7 +961,7 @@ fn pd_unpack_typed_tmpl(n: &Node) -> Option<Tmpl> {
     Some(Tmpl { objs, conns })
 }
 
-/// Cycle 116 (w1-pdrandom): the expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
+/// The expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
 /// Pd's `random` there, [`expansion`] otherwise.
 pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, String> {
     if pd && n.kind == NodeKind::Object && n.name == "until" {
@@ -1026,7 +1026,7 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
         if let Some(prim) = pd_acoustic_prim(&n.name) {
             return Ok(Some(pd_acoustic_tmpl(prim)));
         }
-        // Cycle 138 (w2-pdctlfix, B105 C / D / E): Pd's tgl nonzero, stripnote's list velocity, clip_float.
+        // Pd's tgl nonzero, stripnote's list velocity, clip_float.
         match n.name.as_str() {
             "tgl" if has_input => return Ok(Some(pd_tgl_tmpl(pd_tgl_nonzero(n)))),
             "stripnote" => {
@@ -1112,8 +1112,8 @@ mod pduntil_static_tests;
 #[path = "pdint_tests.rs"]
 mod pdint_tests;
 
-/// Cycle 138 (w2-pdctlfix, B105 C): Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o,
-/// `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/g_toggle.dis`): arg 14 when the record has exactly 14 args and it is a
+/// Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o): arg 14 when the record has exactly 14
+/// args and it is a
 /// float, else 1; a 0 (or NaN) nonzero becomes 1.
 pub(super) fn pd_tgl_nonzero(n: &Node) -> f32 {
     match (n.args.len(), n.args.get(13)) {
@@ -1122,7 +1122,7 @@ pub(super) fn pd_tgl_nonzero(n: &Node) -> f32 {
     }
 }
 
-/// Cycle 138 (w2-pdctlfix, B105 C): a fed tgl under `-fcompat=libpd` / `pdlang` is Pd's `toggle_bang` /
+/// A fed tgl under `-fcompat=libpd` / `pdlang` is Pd's `toggle_bang` /
 /// `toggle_float` (g_toggle.o): a float sets `x_on` and is sent; a bang sets `x_on` to `x_nonzero` when `x_on` is 0
 /// or NaN (`comiss` unordered falls through), else to +0, and sends it. Objects: 0 inlet, 1 outlet,
 /// 2 `__switchcase bang`, 3 `[f 0]` (x_on, 0 at creation: an init-on tgl is lowered by `lower_iemgui_init` before
@@ -1159,8 +1159,8 @@ fn pd_tgl_tmpl(nz: f32) -> Tmpl {
     )
 }
 
-/// Cycle 138 (w2-pdctlfix, B105 E): a user `clip` under `-fcompat=libpd` / `pdlang` is Pd's (x_arithmetic.o
-/// `clip_new` / `clip_float` / `clip_bang`, `35ea9b65:harness/evidence/pdctlfix-cycle138/dis/x_arithmetic.dis`): two
+/// A user `clip` under `-fcompat=libpd` / `pdlang` is Pd's (x_arithmetic.o
+/// `clip_new` / `clip_float` / `clip_bang`): two
 /// `A_DEFFLOAT` args (lo, hi; a missing one is 0, extra ones are ignored, a symbol is "bad arguments"), passive
 /// float inlets for lo / hi, a float is stored and sent as `lo > f ? lo : minss(hi, f)` (= `hi < f ? hi : f`, a NaN
 /// passes), a bang sends the stored float the same way, and a list is distributed over the three inlets
@@ -1232,7 +1232,7 @@ fn pd_clip_tmpl(n: &Node) -> Result<Tmpl, String> {
     ))
 }
 
-/// Cycle 127 (w1-pdmtof, D2): the primitive of a Pd x_acoustics class (`mtof` ...) in libpd / pdlang mode.
+/// The primitive of a Pd x_acoustics class (`mtof` ...) in libpd / pdlang mode.
 pub(super) fn pd_acoustic_prim(name: &str) -> Option<&'static str> {
     Some(match name {
         "mtof" => PD_MTOF,
@@ -1245,7 +1245,7 @@ pub(super) fn pd_acoustic_prim(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Cycle 127 (w1-pdmtof, D2): a user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
+/// A user `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb` under
 /// `-fcompat=libpd` / `pdlang` is Pd's object (x_acoustics.c): one inlet, a float method only
 /// (`class_addfloat`), one outlet; the one unop primitive between them (every path: static, timed and the
 /// run-time queue's). Pd's `class_new` declares no creation args, so extra args are ignored (`pd_typedmess`).
@@ -1260,7 +1260,7 @@ fn pd_acoustic_tmpl(prim: &str) -> Tmpl {
     )
 }
 
-/// Cycle 47: the libs/pd abstractions the static / timed paths expand from their
+/// The libs/pd abstractions the static / timed paths expand from their
 /// verbatim text, with their `@hv_arg` defaults (the creation-arg check).
 fn static_lib(name: &str) -> Option<(&'static str, &'static [f64])> {
     Some(match name {
@@ -1274,7 +1274,7 @@ fn static_lib(name: &str) -> Option<(&'static str, &'static [f64])> {
     })
 }
 
-/// Cycle 47: a `pd @hv_obj <t>` sub-canvas names a HeavyLang object (hv2ir reduces
+/// A `pd @hv_obj <t>` sub-canvas names a HeavyLang object (hv2ir reduces
 /// it to an IR object): `floor` -> `__floor` (HLangUnop), `slice` -> `__slice`
 /// (HLangSlice), `random` -> `__random` (HLangRandom.reduce). IR names (`__...`)
 /// are kept as they are.
@@ -1292,7 +1292,7 @@ fn heavy_lang_names(mut t: Tmpl) -> Result<Tmpl, String> {
     Ok(t)
 }
 
-/// Cycle 47: a `tgl` record `tgl size init send receive label ...`: pd2hv reads the
+/// A `tgl` record `tgl size init send receive label ...`: pd2hv reads the
 /// send / receive names at args 2 / 3 (PdParser.py `arg_index` "tgl": (2, 3)) and
 /// treats only the literal `empty` as "no name".
 pub(super) fn tgl_names_empty(n: &Node) -> bool {
@@ -1300,8 +1300,8 @@ pub(super) fn tgl_names_empty(n: &Node) -> bool {
     name(2) && name(3)
 }
 
-/// Cycle 47: a GUI object lowered through its libs/pd abstraction: a `bng` (cycle 43)
-/// or a `tgl` (cycle 47) with an input and no send / receive name.
+/// A GUI object lowered through its libs/pd abstraction: a `bng`
+/// or a `tgl` with an input and no send / receive name.
 pub(super) fn is_fed_gui_lib(n: &Node, has_input: bool) -> bool {
     n.kind == NodeKind::Object
         && has_input

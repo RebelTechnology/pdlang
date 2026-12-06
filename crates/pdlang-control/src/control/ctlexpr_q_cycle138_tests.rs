@@ -1,4 +1,4 @@
-//! Cycle 138 (w1-qexpr, D4 step 3): control `expr` on the run-time control queue (QE::Expr): its inlet rules and
+//! Control `expr` on the run-time control queue (QE::Expr): its inlet rules and
 //! outlet order (hvcc mode: pd2hv's reversed split, each evaluated when the message reaches it; the pd modes: Pd's
 //! `expr_bang`), run on the queue's reference machine, the defined results of C's undefined cases at run time, the
 //! refusals of those cases on constants, and the routes that now take a patch to the queue. Every test here fails on
@@ -141,7 +141,7 @@ fn pd_outlet_order_evaluates_every_expression_then_outputs_last_to_first() {
             "{:?}",
             mode
         );
-        // Outlet 0 is output last (cycle 139: Pd evaluates expression k and outputs it before evaluating k-1), so
+        // Outlet 0 is output last (Pd evaluates expression k and outputs it before evaluating k-1), so
         // the feedback into $f2 reaches no expression of this message.
         assert_eq!(
             qprints(&multi_patch(true), mode),

@@ -43,10 +43,10 @@ fn v(s: &[&str]) -> Vec<String> {
     s.iter().map(|x| x.to_string()).collect()
 }
 
-/// Cycle 67 (w1-fm3 step 1): PARAM_SIGNAL_REFUSAL keeps its text and names the true cause after it.
+/// PARAM_SIGNAL_REFUSAL keeps its text and names the true cause after it.
 #[test]
 fn param_signal_refusal_names_the_failing_coupling() {
-    // Cycle 95 (w1-ctlsig, B70): a control `phasor~`'s phase inlet is a queue target now; the SIGNAL-rate form (an `osc~` into
+    // A control `phasor~`'s phase inlet is a queue target now; the SIGNAL-rate form (an `osc~` into
     // inlet 0, hvcc's `__phasor~f`) with a parameter into its phase inlet 1 is not lowered and keeps the refusal.
     let to_phasor = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r F @hv_param 0 1000 0;\n#X obj 10 20 osc~ 220;\n\
                          #X obj 10 40 phasor~;\n#X obj 10 70 dac~;\n#X connect 0 0 2 1;\n#X connect 1 0 2 0;\n\
@@ -61,7 +61,7 @@ fn param_signal_refusal_names_the_failing_coupling() {
         "{}",
         e
     );
-    // Cycle 68: `lop~`'s cutoff is a queue target now (Rule D); `phasor~`'s phase inlet is still refused.
+    // `lop~`'s cutoff is a queue target now (Rule D); `phasor~`'s phase inlet is still refused.
     let snap = "#N canvas 0 0 300 200 10;\n#X obj 10 10 r G @hv_param 0 1 0;\n#X obj 10 40 osc~ 220;\n\
                     #X obj 10 70 snapshot~;\n#X obj 10 100 print S;\n#X obj 100 40 dac~;\n#X obj 100 70 phasor~;\n\
                     #X connect 0 0 5 1;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 1 0 4 0;\n\
@@ -258,7 +258,7 @@ fn library_loadbang_tie_refused() {
     assert!(e.contains(LIB_LOADBANG_TIE_REFUSAL), "{}", e);
 }
 
-/// Cycle 49: several user loadbangs fire in hvcc's priority order `depth * 1000 -
+/// Several user loadbangs fire in hvcc's priority order `depth * 1000 -
 /// instance`, descending: the deeper canvas first, then text (instantiation) order at
 /// one depth (two sub-canvases), the root last.
 #[test]
@@ -280,7 +280,7 @@ fn several_loadbangs_hvcc_order() {
     );
 }
 
-/// Cycle 49: a loadbang creation arg is its receiver's priority. Cycle 85 (B58): it is ordered as hvcc
+/// A loadbang creation arg is its receiver's priority. It is ordered as hvcc
 /// orders it (an explicit 5 below the plain loadbang's 2000 - 2), no longer refused.
 #[test]
 fn loadbang_priority_arg_ordered_when_several() {
@@ -291,7 +291,7 @@ fn loadbang_priority_arg_ordered_when_several() {
     assert_eq!(prints(&two_plain), vec!["a: bang", "b: bang"]);
 }
 
-/// Cycle 49: a numeric `symbol` is libs/pd/symbol.pd's `__var` (cVar_init_f): bang
+/// A numeric `symbol` is libs/pd/symbol.pd's `__var` (cVar_init_f): bang
 /// outputs the stored number, the right inlet sets it; `symbol foo` (cVar_init_s,
 /// a hash) is refused.
 #[test]
@@ -341,7 +341,7 @@ fn hvcc_rejects_are_named() {
         "{}",
         e
     );
-    // `s` keeps its pre-cycle-47 text (hvcc has it; pdlang does not)
+    // `s` keeps its refusal text (hvcc has it; pdlang does not)
     let s = "#N canvas 0 0 100 100 10;\n#X obj 10 10 t s;\n";
     let e = build(s).unwrap_err();
     assert!(

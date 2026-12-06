@@ -789,7 +789,7 @@ fn hvcc_mode_is_unchanged() {
     }
 }
 
-/// The messages of the planner's probe zz-iemfs.pd (tests/patches/iemslot/iemslot_all.pd), with the value parts
+/// The messages of the probe zz-iemfs.pd (tests/patches/iemslot/iemslot_all.pd), with the value parts
 /// `a`, `b`, `c`: `symbol foo`, a float, `float foo`, `list <f>`, `list foo`, `list 1 2`, `symbol`, `list`.
 fn slots(a: &str, b: &str) -> String {
     format!(

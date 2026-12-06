@@ -1,5 +1,4 @@
-//! Cycle 88 (w1-midisig): B99 (b), host MIDI input / output in a patch whose control part touches the signal graph
-//! (quotes 35ea9b65:harness/evidence/midisig-cycle88/hvcc_quotes88.txt MS01-MS21). The audio parity is measured by
+//! Host MIDI input / output in a patch whose control part touches the signal graph. The audio parity is measured by
 //! the hvfmidi suite rows of the m88_ probes (tests/cases/hvfmidi.mk, vs hvcc's own C); these tests pin the
 //! plan the rule builds and the refusal texts.
 
@@ -132,7 +131,7 @@ fn midi_output_beside_a_signal_path_lowers() {
 
 /// Rule: a coupling the host-parameter path does not lower is refused with a TRUE text naming the MIDI node and the
 /// first failing edge (env~ signal -> control; bp~'s q inlet), and hvcc's own error comes first for a binop inlet
-/// fed by a signal AND a control edge (HLangBinop 'm', quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [V2]). Text priority: a MIDI input
+/// fed by a signal AND a control edge (HLangBinop 'm'). Text priority: a MIDI input
 /// object's text, else the user receiver's, else the output object's.
 #[test]
 fn midi_coupling_refusals_are_true() {
@@ -176,7 +175,7 @@ fn midi_coupling_refusals_are_true() {
         "{}",
         e
     );
-    // The texts no longer claim the queue is control-only (B99 (b)).
+    // The texts no longer claim the queue is control-only.
     for t in [
         MIDI_SIGNAL_REFUSAL,
         MIDI_RECV_SIGNAL_REFUSAL,
@@ -186,7 +185,7 @@ fn midi_coupling_refusals_are_true() {
     }
 }
 
-/// Rule: a DECOUPLED MIDI patch keeps cycle 54's plan (no signal cells, no queue-driven phasors).
+/// Rule: a DECOUPLED MIDI patch keeps the MIDI-only plan (no signal cells, no queue-driven phasors).
 #[test]
 fn decoupled_midi_plan_unchanged() {
     let p = build(

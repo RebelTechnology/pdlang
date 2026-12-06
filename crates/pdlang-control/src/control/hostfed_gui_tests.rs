@@ -358,7 +358,7 @@ fn a_send_equal_to_receive_float_gui_is_lowered_with_its_echo_in_the_pd_modes() 
 }
 
 /// libpd / pdlang mode: a GUI with no send name and no connection out has no effect whatever reaches its receive name: a
-/// comment that keeps the name (`GUI_DISPLAY_TAG`), for every value GUI class. hvcc mode keeps it (B26).
+/// comment that keeps the name (`GUI_DISPLAY_TAG`), for every value GUI class. hvcc mode keeps it.
 #[test]
 fn a_gui_with_no_send_name_and_no_output_is_a_display_comment_in_the_pd_modes() {
     for gui in [

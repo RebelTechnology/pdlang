@@ -1,6 +1,6 @@
-//! Cycle 117 (w2-pdmetro, D2): Pd's `metro` (`x_time.c:141-215`) and `timer` (`:350-405`) under `-fcompat=libpd` /
+//! Pd's `metro` (`x_time.c:141-215`) and `timer` (`:350-405`) under `-fcompat=libpd` /
 //! `pdlang`, against the reference machine (`QMachine`, pd variant) and the timed plan. hvcc mode is pinned to hvcc's
-//! `libs/pd/metro.pd` rule. The renders against libpd are in `35ea9b65:harness/evidence/pdmetro-cycle117/RESULTS.md`.
+//! `libs/pd/metro.pd` rule.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -34,11 +34,11 @@ fn metro_stamps(ms: f32, upto_ms: f64, sr: f64) -> Vec<u32> {
     out
 }
 
-/// Cycle 123: pdlang mode's bang times of the same metro on the sample clock (`SClock`): sums of the period's clock
+/// pdlang mode's bang times of the same metro on the sample clock (`SClock`): sums of the period's clock
 /// units, each reported as its sample with rule P's slack.
 fn sclock_stamps(ms: f32, upto_ms: f64, sr: f64) -> Vec<u32> {
     let c = sclock_rule();
-    // Cycle 135: the clock counts 2^-16 of Pd's unit; a sample is `us` units.
+    // The clock counts 2^-16 of Pd's unit; a sample is `us` units.
     let u = sclock_units(pd_ms(pd_metro_period(ms)), c);
     let us = sclock_us(sr, c);
     let end = (upto_ms * sr / 1000.0) as i64 * us;
@@ -94,7 +94,7 @@ fn pd_metro_period_rule_on_the_queue() {
                 let n = (0.05 * sr) as u64; // 50 ms
                 let got = stamps(&q.run(sr, n), "m");
                 let pd_want = metro_stamps(ms, 60.0, sr);
-                // Cycle 123 (sample clock, a listed move): pdlang mode's bang times, each within a sample of Pd's.
+                // Sample clock, a listed move: pdlang mode's bang times, each within a sample of Pd's.
                 let want = if mode == CompatMode::Pdlang {
                     let w = sclock_stamps(ms, 60.0, sr);
                     for (a, b) in w.iter().zip(&pd_want) {
@@ -221,8 +221,8 @@ fn pd_timer_on_the_queue() {
         assert_eq!(p[0], 0.0);
         let q = vals("q");
         if mode == CompatMode::Pdlang {
-            // Cycle 123 (sample clock, a listed move): `(float)(cur - start) / (per * 2^k)` on the clock units, within
-            // 1 ulp of f32 of Pd's double readings. Cycle 135: `(float)(cur - start) / (float)(14112 << k)`.
+            // Sample clock, a listed move: `(float)(cur - start) / (per * 2^k)` on the clock units, within
+            // 1 ulp of f32 of Pd's double readings. `(float)(cur - start) / (float)(14112 << k)`.
             let ulp1 = |a: f32, b: f32| (a - b).abs() <= b.abs().max(1.0) * f32::EPSILON;
             let c = sclock_rule();
             let unit = sclock_ms_unit(c) as f32;

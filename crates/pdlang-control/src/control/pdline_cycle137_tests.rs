@@ -1,7 +1,6 @@
-//! Cycle 137 (w1-pdline, D2): Pd 0.56-5's control `line` (`x_time.c`, `pdctlline.rs`) under `-fcompat=libpd` /
+//! Pd 0.56-5's control `line` (`x_time.c`, `pdctlline.rs`) under `-fcompat=libpd` /
 //! `pdlang` on the run-time queue, against an independent model of Pd's object and scheduler (double re-arm times,
-//! delivery at 64-sample tick starts). hvcc mode keeps hvcc's `libs/pd/line.pd`. Renders against libpd:
-//! `35ea9b65:harness/evidence/pdline-cycle137/RESULTS.md`.
+//! delivery at 64-sample tick starts). hvcc mode keeps hvcc's `libs/pd/line.pd`.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -51,7 +50,7 @@ fn patch(args: &str, events: &[(f32, &str)]) -> String {
     s + &conns
 }
 
-/// Pd 0.56-5's `line` (x_time.o, `35ea9b65:harness/evidence/fm3sr-cycle136/line_tick.dis`), in Pd time units, written from
+/// Pd 0.56-5's `line` (x_time.o), in Pd time units, written from
 /// the disassembly independently of `pdctlline.rs`: its clock re-arms in double.
 struct PdLine {
     t: f32,
@@ -218,7 +217,7 @@ fn check(args: &str, f: f32, grain: f32, events: &[(f32, &str)], ms: f64) {
                 "libpd {args} {events:?} at {sr}, output {i}: {g:?} vs Pd {w:?}"
             );
         }
-        // K4: pdlang mode equals libpd mode with no host offsets.
+        // pdlang mode keeps Pd's tick rule: it equals libpd mode with no host offsets.
         assert_eq!(
             pdl.iter()
                 .map(|(t, v)| (*t, v.to_bits()))
@@ -231,8 +230,8 @@ fn check(args: &str, f: f32, grain: f32, events: &[(f32, &str)], ms: f64) {
     }
 }
 
-/// DoD 1: `[line]` 0 -> 1 in 300 ms, grain 20: the value at 60 ms is Pd's `f32(0.2)` = 0.20000000298 (hvcc's
-/// float-slope line.pd: 0.20000001788, cycle 136 w4).
+/// `[line]` 0 -> 1 in 300 ms, grain 20: the value at 60 ms is Pd's `f32(0.2)` = 0.20000000298 (hvcc's
+/// float-slope line.pd: 0.20000001788).
 #[test]
 fn pd_line_ramp_60ms_is_pds() {
     let pd = patch(" 0 20", &[(0.0, "1 300")]);
@@ -333,7 +332,7 @@ fn pd_line_zero_ms_ramp_is_a_jump() {
     );
 }
 
-/// hvcc mode keeps hvcc's line.pd (C3): its float slope gives 0.20000001788 at 60 ms.
+/// hvcc mode keeps hvcc's line.pd: its float slope gives 0.20000001788 at 60 ms.
 #[test]
 fn hvcc_line_pinned() {
     let pd = patch(" 0 20", &[(0.0, "1 300")]);

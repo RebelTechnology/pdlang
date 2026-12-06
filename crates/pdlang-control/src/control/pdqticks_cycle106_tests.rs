@@ -1,8 +1,7 @@
-//! Cycle 106 (w1-qticks, B105 step 3 part 2; docs/DESIGN-pd-ticks.md section 3 item 2, "Step 2 as built"): Pd's
+//! docs/DESIGN-pd-ticks.md section 3 item 2, "Step 2 as built": Pd's
 //! 64-sample message tick on the RUN-TIME QUEUE under `-fcompat=libpd`. The queue's reference machine (`QMachine`, pd
 //! variant: Pd time `s` per node, `(s, insertion)` order, delivery only at tick starts) against the effect samples
-//! that cycle 105's reference functions predict (`pd_time` chains for rule X, `pd_effect` for rule T). The renders
-//! are in `35ea9b65:harness/evidence/pdqticks-cycle106/RESULTS.md`.
+//! that the static schedule's reference functions predict (`pd_time` chains for rule X, `pd_effect` for rule T).
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -200,7 +199,7 @@ fn pdqticks_cycle106_del_set_in_delivery() {
 
 #[test]
 fn pdqticks_cycle106_prints_at_tick_start() {
-    // Cycle 109 (rule P): a print is still DELIVERED at its tick start (only those with effect < 4800 run), but its
+    // Rule P: a print is still DELIVERED at its tick start (only those with effect < 4800 run), but its
     // ts is Pd's logical time `s` (pd_print_ts): 336 k for `metro 7` at 48 kHz, not the tick start.
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro 7;\n#X obj 30 90 print tick;\n\
 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";

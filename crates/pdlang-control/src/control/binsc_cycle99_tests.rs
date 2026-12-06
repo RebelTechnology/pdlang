@@ -1,10 +1,10 @@
-//! Cycle 99 (w2-binsc, BACKLOG B-OP7 (e)): a signal binop inlet reported as "signal AND control, hvcc rejects it" where hvcc compiles the
-//! patch. Quotes: `35ea9b65:harness/evidence/binsc-cycle99/hvcc_quotes99b.txt` (BC01-BC13 hvcc, PD01-PD04 pdlang's front end); the shapes of the
-//! three library patches (FmPerc, Kick_Drum, Dustbowl) in `35ea9b65:harness/evidence/binsc-cycle99/logs/shapes99b_*.txt`; hvcc builds of the probes
+//! A signal binop inlet reported as "signal AND control, hvcc rejects it" where hvcc compiles the
+//! patch: the shapes of the
+//! three library patches (FmPerc, Kick_Drum, Dustbowl); hvcc builds of the probes
 //! in `logs/hvcc_probes99b.txt`.
 //!
 //! Finding: none of the three has a mixed inlet in hvcc's graph. FmPerc and Kick_Drum are read FLAT by pdlang's front end (a control-only
-//! `pd` sub-patch in a file whose `~` objects are all in the root, D3), so sub-patch connect lines land on root nodes; Dustbowl feeds a
+//! `pd` sub-patch in a file whose `~` objects are all in the root, docs/DESIGN-parser.md's flat parse), so sub-patch connect lines land on root nodes; Dustbowl feeds a
 //! `+~` from a `pd @hv_obj __rpole~f` box (an hvcc IR object, a signal source) that pdlang counts as a control source. The gate that
 //! refuses them is unchanged (lowering needs the front end, `pdtree.rs`, or hvcc IR objects, `lower/**`: not this task's files); the
 //! TEXT is narrowed to what is true. A compile of the Dustbowl shape no longer gets that far: the loader refuses the `pd @hv_obj`
@@ -49,9 +49,9 @@ const IR_BOX: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r gate @hv_param 0
 const TRUE_MIX: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r gate @hv_param 0 1 0.5;\n#X obj 10 40 osc~ 300;\n#X obj 10 90 *~;\n\
 #X obj 10 130 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
 
-/// Cycle 100 (w1-d3): `FLAT_SUB` is no longer read flat (a control-only `pd` sub-patch in a file whose `~` objects are all in the root is
-/// flattened by the historical rule, docs/DESIGN-parser.md §2.18). The flat read stays for a sub-canvas the rule cannot take. Cycle 101
-/// (w1-sublets): a `graph` restore is flattened too now (§2.19), so the stand-in is a sub-canvas closed by a restore word that is neither
+/// `FLAT_SUB` is not read flat (a control-only `pd` sub-patch in a file whose `~` objects are all in the root is
+/// flattened by the historical rule, docs/DESIGN-parser.md §2.18). The flat read stays for a sub-canvas the rule cannot take.
+/// A `graph` restore is flattened too (§2.19), so the stand-in is a sub-canvas closed by a restore word that is neither
 /// `pd` nor `graph`.
 fn flat_sub_graph() -> String {
     FLAT_SUB.replace("#X restore 120 10 pd ctl;", "#X restore 120 10 other;")
@@ -59,7 +59,7 @@ fn flat_sub_graph() -> String {
 
 #[test]
 fn a_flat_read_sub_patch_does_not_get_hvccs_rejection_text() {
-    // cycle 100: the b05 miniature is flattened and lowers (hvcc compiles it)
+    // The b05 miniature is flattened and lowers (hvcc compiles it)
     assert!(
         ControlPlan::build(&lowered(FLAT_SUB)).is_ok(),
         "{:?}",
@@ -134,7 +134,7 @@ fn a_true_mix_in_a_faithful_graph_still_names_hvccs_rejection() {
 #[test]
 fn the_gate_is_unchanged_only_the_text_moves() {
     // pdlang's reading still flags all three; nothing the queue path refused is accepted now.
-    // (cycle 100: FLAT_SUB itself is flattened now, so the flat read is stood in by the `graph`-closed variant)
+    // (FLAT_SUB itself is flattened, so the flat read is stood in by the `graph`-closed variant)
     for t in [flat_sub_graph().as_str(), IR_BOX, TRUE_MIX] {
         let p = lowered(t);
         assert!(mixed_binop_inlet(&p).is_some(), "{}", t);
@@ -176,7 +176,7 @@ fn a_flattened_sub_patch_leaves_no_let_behind() {
         "{:?}",
         p.nodes.iter().map(|n| &n.name).collect::<Vec<_>>()
     );
-    // and the same shape with a `~` object in the root was the flat (D3) read the guard names; since cycle 100 it is flattened too
+    // and the same shape with a `~` object in the root is flattened too
     let s = t.replace(
         "#X obj 10 90 print;",
         "#X obj 10 90 print;\n#X obj 10 120 osc~ 100;",
@@ -184,7 +184,7 @@ fn a_flattened_sub_patch_leaves_no_let_behind() {
     let q = parse_patch_file("t.pd", &s).expect("parses");
     assert!(flat_subpatch_let(&q).is_none());
     // the flat read remains where the rule cannot take the sub-canvas (here: closed by a restore word that is neither `pd` nor
-    // `graph`; cycle 101 flattens a `graph` restore)
+    // `graph`; a `graph` restore is flattened)
     let g = s.replace("#X restore 10 40 pd ctl;", "#X restore 10 40 other;");
     let r = parse_patch_file("t.pd", &g).expect("parses");
     assert!(flat_subpatch_let(&r).is_some());

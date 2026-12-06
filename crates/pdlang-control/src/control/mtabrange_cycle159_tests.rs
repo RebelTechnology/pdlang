@@ -1,10 +1,9 @@
-//! Cycle 159 (w1-mtabrange, D5 / B-OP10 step 3 second half part 2, B88): `array sum` / `get` / `max` / `min`
+//! `array sum` / `get` / `max` / `min`
 //! (pure-data f009fd8d src/x_array.c:553-650, :778-840) over a table that a control `tabwrite` / `array set` writes
 //! at run time in libpd / pdlang mode: read from the table's queue cells (`QE::CellRange` loops, `QE::CellAt` for
 //! `get`; qsim.rs `QSim::pd_array_cells_q`). Run here through `desugar_gui` and `ControlPlan::build` on the queue's
 //! reference machine and through the JIT of the ctx module (reference == JIT sample for sample). libpd.a's summation
-//! order: 35ea9b65:harness/evidence/mtabrange-cycle159/x_array.dis. The renders against libpd:
-//! 35ea9b65:harness/evidence/mtabrange-cycle159/RESULTS.md.
+//! order.
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -162,7 +161,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
             "`array get` over table `tt`, written at run time, with a range of 300 points (more than the 255",
         ),
         (
-            // Cycle 160 (w1-mtabsig): `tabread4~` over a written table is built. Cycle 161 (w1-mtabosc): `tabplay~`
+            // `tabread4~` over a written table is built. `tabplay~`
             // too (lower eval/mtabosc_cycle161_tests.rs); a second writer `tabwrite~` keeps its refusal.
             written(
                 "#X obj 0 0 tabwrite~ tt;\n#X obj 0 0 dac~;\n#X obj 0 0 sig~ 1;\n",
@@ -171,7 +170,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
             "`tabwrite~` (node 8) may write it (a second writer",
         ),
         (
-            // Cycle 166 (w1-arrsize): a constant resize is lowered (arrsize_cycle166_tests.rs); a run-time one is not.
+            // A constant resize is lowered (arrsize_cycle166_tests.rs); a run-time one is not.
             written(
                 "#X obj 0 0 array size tt;\n",
                 "#X connect 6 0 8 0;\n#X connect 8 0 7 0;\n",
@@ -187,7 +186,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
             // the patch is refused.
             "`array sum` with a `symbol` naming `uu`, no table of the patch, into its table-name inlet 2",
         ),
-        // Cycle 163 (w1-arrq): `array quantile` / `array random` over a written table are lowered
+        // `array quantile` / `array random` over a written table are lowered
         // (arrq_cycle163_tests.rs).
     ];
     for m in PD_MODES {
@@ -200,7 +199,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
 
 #[test]
 fn a_read_only_table_keeps_its_constant_results() {
-    // Nothing writes `tt`: no queue cells for it and no loop (cycle 157's folded constants, section 49).
+    // Nothing writes `tt`: no queue cells for it and no loop (the folded constants, section 49).
     let body = "#N canvas 0 0 450 300 (subpatch) 0;\n#X array tt 4 float 1;\n#A 0 1 2 3 4;\n\
                 #X coords 0 1 4 -1 200 140 1 0 0;\n#X restore 0 0 graph;\n#X obj 0 0 loadbang;\n\
                 #X obj 0 0 metro 10;\n#X obj 0 0 array sum tt;\n#X obj 0 0 print s;\n\

@@ -1,4 +1,4 @@
-//! Class checks: hvcc's own rejections, signal sub-patches and the B50 no-silent-drop rule.
+//! Class checks: hvcc's own rejections, signal sub-patches and the no-silent-drop rule.
 
 use super::{
     bng_names_empty, cerr, expr_box_in, float_obj_value, is_expr_obj, is_null_object,
@@ -14,22 +14,22 @@ mod inert_tests;
 #[path = "sigsub_pd_msg_tests.rs"]
 mod sigsub_pd_msg_tests;
 
-/// Cycle 47: the marker of a diagnostic for a shape hvcc rejects at generation too
+/// The marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
 
-/// Cycle 62 (S5): a signal sub-patch with no signal object ([V14]; hvcc's `HeavyGraph.does_process_signal`).
+/// A signal sub-patch with no signal object (; hvcc's `HeavyGraph.does_process_signal`).
 pub(crate) const SIGSUB_ZERO_REFUSAL: &str =
     "this sub-patch holds no signal object (e.g. an `inlet~` wired \
      straight to an `outlet~`): hvcc leaves such a sub-graph out of the signal order \
      and its outlet~ delivers hvcc's zero buffer; pdlang does not \
      lower that silence";
-/// Cycle 62 (S5): an `outlet~` with nothing connected inside, read by the parent.
+/// An `outlet~` with nothing connected inside, read by the parent.
 pub(crate) const SIGSUB_EMPTY_OUTLET_REFUSAL: &str =
     "this sub-patch `outlet~` has no signal connection \
      inside its sub-patch: hvcc's parent reads its zero buffer there; pdlang does not lower that \
      silence";
-/// Cycle 62 (S5): a message through a kept signal let.
+/// A message through a kept signal let.
 pub(crate) const SIGSUB_MESSAGE_REFUSAL: &str =
     "a message through a signal sub-patch's `inlet~` / \
      `outlet~` is not lowered (only its signal connections are)";
@@ -39,14 +39,14 @@ pub(crate) const SIGSUB_PD_MIXED_MESSAGE_REFUSAL: &str =
     "under -fcompat=libpd or pdlang, a source that may send a float (the inlet's constant) or another message \
      (out of the `inlet~`'s right outlet) into this signal inlet, whose right outlet is connected, is not lowered: \
      which of the two each message is is not known at compile time";
-/// Cycle 62 (S5): a connection into an `inlet~` object from inside its own sub-patch.
+/// A connection into an `inlet~` object from inside its own sub-patch.
 pub(crate) const SIGSUB_INNER_INLET_REFUSAL: &str =
     "a connection into an `inlet~` object from inside its \
      own sub-patch is not lowered";
 
-/// Cycle 62 (S5): the signal classes whose result depends on the ORDER signal objects run in (a
+/// The signal classes whose result depends on the ORDER signal objects run in (a
 /// shared delay line, signal send / receive / throw / catch, a table read or written by signal):
-/// hvcc runs a sub-graph at its own place in its parent's signal order ([V12] [V13]), which S5 does
+/// hvcc runs a sub-graph at its own place in its parent's signal order, which S5 does
 /// not model, so one inside a signal sub-patch is refused.
 const SIGSUB_ORDER_CLASSES: &[&str] = &[
     "delwrite~",
@@ -68,14 +68,14 @@ const SIGSUB_ORDER_CLASSES: &[&str] = &[
     "tabsend~",
 ];
 
-/// Cycle 66 (B74 (b)): the delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
+/// The delay-line classes of [`SIGSUB_ORDER_CLASSES`] that ARE lowered inside a
 /// signal sub-patch: `lower` emits their reads and writes in hvcc's per-graph signal order
-/// (`lower::DelayPlan`, quotes 5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt) or refuses the shape with its cause.
+/// (`lower::DelayPlan`) or refuses the shape with its cause.
 pub const SIGSUB_DELAY_CLASSES: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
 
-/// Cycle 71 (B-OP5 step 7, B74 (b)): the signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE
+/// The signal send / receive classes of [`SIGSUB_ORDER_CLASSES`] that ARE
 /// lowered inside a signal sub-patch: `lower::SendRecvPlan` resolves each `r~` with hvcc's per-graph order of
-/// `__varread~f` against `__varwrite~f` (quotes fm7-cycle71 [R1]-[R13]) or refuses the shape with its cause.
+/// `__varread~f` against `__varwrite~f` or refuses the shape with its cause.
 pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 
 /// libpd / pdlang mode: the table classes the lowering orders itself, so they need no signal order of hvcc's inside a
@@ -158,7 +158,7 @@ fn sig_let_pd_name(name: &str) -> &'static str {
     }
 }
 
-/// Cycle 62 (B72 = B-OP3 S5): refuse, with its cause, every signal sub-patch shape the S5
+/// Refuse, with its cause, every signal sub-patch shape the S5
 /// flattening keeps but pdlang does not lower. A patch with no S5 let (every patch the historical
 /// front end parses) returns `Ok` at once, so no earlier diagnostic moves.
 pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
@@ -255,19 +255,19 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
                  patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class",
             ));
         }
-        // hvcc's `HeavyGraph.order_signal_objects` (B-OP3 S5).
+        // hvcc's `HeavyGraph.order_signal_objects`.
         return Err(cerr(
             n,
             "inside a signal sub-patch: hvcc runs a sub-graph at its own place in its parent's signal \
              order, which pdlang does not model for this order-dependent class",
         ));
     }
-    // Cycle 84 (B92): several `dac~` (also inside sub-patches) are summed in hvcc's order by
+    // Several `dac~` (also inside sub-patches) are summed in hvcc's order by
     // `lower::hv_dac_order` (refused there when the order is not proven).
     Ok(())
 }
 
-/// Cycle 47: shapes hvcc rejects at generation that no earlier pdlang check names
+/// Shapes hvcc rejects at generation that no earlier pdlang check names
 /// (hvcc's expect-error vectors test_top_level_lets, test_extern_names_capitals):
 /// - a top-level `inlet~` / `outlet~` (PdGraph.validate_configuration, `is_root`:
 ///   ERROR_NO_TOPLEVEL_SIGNAL_LETS, "Top-level graphs may not contain inlet~ or
@@ -277,7 +277,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
 ///   (compiler.py `check_extern_name_conflicts`: `v[0].upper() == u[0].upper()`).
 pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     for n in &patch.nodes {
-        // Cycle 62 (S5): a ROOT-canvas let also when the file is flattened (its nodes carry
+        // A ROOT-canvas let also when the file is flattened (its nodes carry
         // nesting depth 1); a sub-patch let is kept under its internal `@let` class.
         if n.kind == NodeKind::Object
             && (n.name == "inlet~" || n.name == "outlet~")
@@ -330,16 +330,15 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
-// ---- cycle 48 (w2-ctlstrict, B50): no box is dropped silently ----------------
+// ---- no box is dropped silently ----------------
 //
-// hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file, quotes in
-// 35ea9b65:harness/evidence/ctlstrict-cycle48/hvcc_quotes.txt): a user abstraction, then
+// hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file): a user abstraction, then
 // `libs/pd_converted`, `libs/heavy_converted`, `libs/pd`, `libs/heavy`, `libs/else`,
 // `libs/cyclone`, `libs/<sub>/`, then `__PD_CLASSES` (+ the PdBinopObject spellings),
 // then a float literal; anything else is `ERROR_UNKNOWN_OBJECT` ("Don't know how to
-// parse object ..."), connected or not. pdlang lowered only what its signal walk
+// parse object ..."), connected or not. pdlang lowers only what its signal walk
 // (from `dac~`) and its control plan reach, so an unconnected box of a class it does
-// not lower vanished (B50; cycle 47 test-loadbang printed a WRONG trace that way).
+// not lower would vanish (hvcc's test-loadbang would print a WRONG trace that way).
 
 /// The refusal of a pd-mode `vsnapshot~` the run-time queue does not lower: it reads the signal of its one inlet, so it
 /// needs a signal edge into inlet 0 (without one, a message into it would set the inlet's scalar, the signal it
@@ -369,7 +368,7 @@ pub(crate) const PRINT_LABEL_REFUSAL: &str =
     "a `print~` label of more than 64 bytes is not supported (the module posts its block \
      from a text buffer sized from the label)";
 
-/// The class marker of the B50 diagnostic.
+/// The class marker of the not-lowered diagnostic.
 pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang";
 
 /// pdlang's signal classes (the `lower::resolve_edge` arms + its sinks).
@@ -378,7 +377,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "phasor~",
     "line~",
     "sig~",
-    // Cycle 53: the signal -> control objects (timed path).
+    // The signal -> control objects (timed path).
     "snapshot~",
     "threshold~",
     "*~",
@@ -387,9 +386,9 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "/~",
     "max~",
     "min~",
-    // Cycle 99 (w1-pow, B-OP7): the vanilla signal binop `pow~` (lower's `Signal::Pow`, libm `powf`).
+    // The vanilla signal binop `pow~` (lower's `Signal::Pow`, libm `powf`).
     "pow~",
-    // Cycle 137 (w2-sigexpr, D4 step 2): hvcc-mode `expr~` (lower::sigexpr); refused in the pd modes.
+    // hvcc-mode `expr~` (lower::sigexpr); refused in the pd modes.
     "expr~",
     "clip~",
     "wrap~",
@@ -409,7 +408,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "samphold~",
     "cos~",
     "sqrt~",
-    // Cycle 168 (w2-rsqrt, B131): the reciprocal-sqrt kernels (lower's `RSqrtRaw` / `RSqrtPos`).
+    // The reciprocal-sqrt kernels (lower's `RSqrtRaw` / `RSqrtPos`).
     "rsqrt~",
     "q8_rsqrt~",
     "rpole~",
@@ -419,7 +418,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "cpole~",
     "czero~",
     "czero_rev~",
-    // Cycle 69 (w1-fm5): libs/pd/vcf~.pd (lower's `vcf~` composite).
+    // libs/pd/vcf~.pd (lower's `vcf~` composite).
     "vcf~",
     "r~",
     "receive~",
@@ -441,7 +440,7 @@ pub fn is_lowered_external(class: &str) -> bool {
     super::ext::is_ext_unit(class) || super::ext::is_ext_control(class)
 }
 
-/// Cycle 72 (w1-fm8): a class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
+/// A class pdlang lowers whose every outlet carries a SIGNAL (a [`LOWERED_SIGNAL`] class
 /// other than the sinks and the signal -> control objects `snapshot~` / `threshold~` / `env~`).
 pub fn is_signal_only_outlet_class(c: &str) -> bool {
     LOWERED_SIGNAL.contains(&c)
@@ -488,7 +487,7 @@ pub(super) const LOWERED_CONTROL: &[&str] = &[
     "min",
     "pow",
     "atan2",
-    // Cycle 136 (w1-ctlexpr, D4 step 1): control `expr` (ctlexpr.rs).
+    // Control `expr` (ctlexpr.rs).
     "expr",
     "abs",
     "sin",
@@ -534,7 +533,7 @@ pub(super) const LOWERED_CONTROL: &[&str] = &[
     "metro",
     "line",
     "tgl",
-    // Cycle 54: the MIDI input objects (libs/pd/<x>in.pd on the run-time queue path).
+    // The MIDI input objects (libs/pd/<x>in.pd on the run-time queue path).
     "notein",
     "ctlin",
     "bendin",
@@ -543,14 +542,14 @@ pub(super) const LOWERED_CONTROL: &[&str] = &[
     "polytouchin",
     "midiin",
     "midirealtimein",
-    // Cycle 55: the MIDI output objects (libs/pd/<x>out.pd on the run-time queue path).
+    // The MIDI output objects (libs/pd/<x>out.pd on the run-time queue path).
     "noteout",
     "ctlout",
     "bendout",
     "pgmout",
     "touchout",
     "polytouchout",
-    // Cycle 89 (B99 (a)): libs/pd/midiout.pd on the run-time queue path.
+    // libs/pd/midiout.pd on the run-time queue path.
     "midiout",
 ];
 
@@ -899,22 +898,22 @@ pub(crate) fn is_hv_bitsafe_class(class: &str) -> bool {
     matches!(class, "bitsafe~" | "cyclone/bitsafe~")
 }
 
-/// Cycle 48 (B50): refuse every node of `patch` whose class pdlang does not lower
+/// Refuse every node of `patch` whose class pdlang does not lower
 /// and whose box is not provably output-neutral in hvcc, wherever it sits
 /// (connected, unconnected, unreachable). Called by `lower` ONLY after every
-/// other check accepted the patch, so no refused patch changes its diagnostic (B26).
+/// other check accepted the patch, so no refused patch changes its diagnostic.
 /// ONE diagnostic, for the first such node in file order.
 pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
     check_lowered_classes_opts(patch, false)
 }
 
-/// `check_lowered_classes` with cycle 61's `adc~` (B66): `adc_ok` = the ctx ABI, which lowers
+/// `check_lowered_classes` with `adc~`: `adc_ok` = the ctx ABI, which lowers
 /// `adc~` (connected or not: an unconnected one still counts toward hvcc's input channels).
 pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
     check_lowered_classes_env(patch, adc_ok, false)
 }
 
-/// Cycle 64 (B70): [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
+/// [`check_lowered_classes_opts`]; `env_ok` = the run-time queue lowered this patch's `env~`s.
 ///
 /// A box this check would refuse never reaches it when it has no connection, no name and no effect without input:
 /// the front end's last pass dropped it (`desugar::drop_inert_boxes`, [`dropped_box`]).
@@ -958,14 +957,14 @@ pub(crate) fn check_node_class(
         if env_ok && n.kind == NodeKind::Object && n.name == "env~" {
             return Ok(());
         }
-        // Cycle 136 (w1-ctlexpr): a control `expr` is lowered when its box parses and type-checks (hvcc's C build
-        // fails otherwise), connected or not. Cycle 140: checked in the patch's mode (hvcc's or Pd's rules).
+        // A control `expr` is lowered when its box parses and type-checks (hvcc's C build
+        // fails otherwise), connected or not. Checked in the patch's mode (hvcc's or Pd's rules).
         if is_expr_obj(n) {
             expr_box_in(n, patch.compat.follows_pd())?;
             return Ok(());
         }
-        // Cycle 137 (w2-sigexpr, D4 step 2): an `expr~` is lowered in hvcc mode when its box parses and hvcc's
-        // expr~ build accepts it, connected or not. Cycle 141 (w1-pdsigexpr, D4 step 4b): libpd / pdlang mode lower
+        // An `expr~` is lowered in hvcc mode when its box parses and hvcc's
+        // expr~ build accepts it, connected or not. libpd / pdlang mode lower
         // it with vanilla Pd's semantics when `sigexpr::pd_sig_expr_box` accepts it.
         if n.kind == NodeKind::Object && n.name == "expr~" {
             if patch.compat.follows_pd() {
@@ -975,18 +974,18 @@ pub(crate) fn check_node_class(
             }
             return Ok(());
         }
-        // Cycle 142 (w1-pdfexpr, D4 step 5): libpd / pdlang mode lower `fexpr~` with vanilla Pd's semantics when
+        // libpd / pdlang mode lower `fexpr~` with vanilla Pd's semantics when
         // `sigexpr::pd_fexpr_box` accepts it; hvcc mode keeps the class refused (hvcc has no fexpr~).
         if n.kind == NodeKind::Object && n.name == "fexpr~" && patch.compat.follows_pd() {
             crate::expr::boxes::pd_fexpr_box(n)?;
             return Ok(());
         }
-        // Cycle 146 (w2-tabsig, D5 step 2b): libpd / pdlang mode lower `tabread~` / `tabread4~` over a read-only
+        // libpd / pdlang mode lower `tabread~` / `tabread4~` over a read-only
         // table; lower checks the table where the walk reaches the reader (eval/tabsig.rs `pd_table`). An unreached
         // reader computes nothing Pd outputs. hvcc mode keeps the class refused.
-        // Cycle 147 (w2-tabwrite): `tabwrite~` too; lower checks the writer and its table (eval/tabsig.rs).
-        // Cycle 148 (w1-tabosc): `tabosc4~` too (eval/tabsig.rs `pd_tabosc`).
-        // Cycle 149 (w1-tabplay): `tabplay~` too (eval/tabsig.rs `pd_tabplay`).
+        // `tabwrite~` too; lower checks the writer and its table (eval/tabsig.rs).
+        // `tabosc4~` too (eval/tabsig.rs `pd_tabosc`).
+        // `tabplay~` too (eval/tabsig.rs `pd_tabplay`).
         // `tabreceive~` too, over a read-only table or one `tabsend~` writes (eval/tabsig.rs `pd_tabrecv`), and the
         // `tabsend~` itself (eval/tabsig.rs `pd_tabsend`).
         if n.kind == NodeKind::Object
@@ -1050,7 +1049,7 @@ pub(crate) fn check_node_class(
         if super::poly::is_pd_poly_box(n) && patch.compat.follows_pd() {
             return Ok(());
         }
-        // Cycle 164 (w1-hvtabread, D7 step 3): hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
+        // hvcc mode lowers `tabread~` / `tabread4~` too; lower checks the reader
         // and its table where the walk reaches it (eval/tabsig.rs `hv_table`). And `tabosc4~`: lower's front end checks
         // it and splits off its `phasor~` (eval/tabsig.rs `expand_hv_tabosc`), the rest is a reader.
         if n.kind == NodeKind::Object
@@ -1058,7 +1057,7 @@ pub(crate) fn check_node_class(
         {
             return Ok(());
         }
-        // Cycle 165 (w1-hvtabwrite, D7 step 3): and `tabwrite~` (the queue drives a message-driven one, lower checks
+        // And `tabwrite~` (the queue drives a message-driven one, lower checks
         // the writer and its table, eval/tabsig.rs `hv_tabw_table`).
         if n.kind == NodeKind::Object && n.name == "tabwrite~" {
             return Ok(());
@@ -1101,14 +1100,14 @@ pub(crate) fn check_node_class(
             super::q_print_label(n).map_err(|why| cerr(n, &why))?;
             return Ok(());
         }
-        // Cycle 154 (w1-value, D5): libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
+        // libpd / pdlang mode lower `value` / `v` (and the generated `vcommon` receiver) on
         // the run-time queue, which refuses each shape it does not build by name; hvcc mode keeps the class refused.
         if (is_pd_value_box(n) || (n.kind == NodeKind::Object && n.name == PD_VCOMMON))
             && patch.compat.follows_pd()
         {
             return Ok(());
         }
-        // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode lower the reading `array` subcommands on the run-time
+        // libpd / pdlang mode lower the reading `array` subcommands on the run-time
         // queue, which refuses each shape it does not build by name (`pd_array_spec`); hvcc mode keeps the class
         // refused.
         if is_pd_array_box(n) && patch.compat.follows_pd() {
@@ -1132,8 +1131,8 @@ pub(crate) fn check_node_class(
         {
             return Ok(());
         }
-        // Cycle 158 (w1-mtab, D5 / B88): and a control `tabwrite` / `tabread` (`QSim::pd_tab_q`, `pd_mtab_init`, which
-        // refuse a box naming no table of the patch, an `array define` table included). Cycle 162: `tabread4` too.
+        // And a control `tabwrite` / `tabread` (`QSim::pd_tab_q`, `pd_mtab_init`, which
+        // refuse a box naming no table of the patch, an `array define` table included). `tabread4` too.
         if n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
             && patch.compat.follows_pd()
@@ -1156,7 +1155,7 @@ pub(crate) fn check_node_class(
                 format!("the `#X {}` record {}; {}", n.name, B50_NOT_LOWERED, hv)
             }
             NodeKind::Object if is_null_object(patch, n) => return Ok(()),
-            // Cycle 62 (S5): a kept sub-patch signal let (check_sig_subpatch refused its other uses).
+            // A kept sub-patch signal let (check_sig_subpatch refused its other uses).
             NodeKind::Object if crate::pdparse::is_sig_let(&n.name) => return Ok(()),
             NodeKind::Object => {
                 let c = n.name.as_str();
@@ -1165,7 +1164,7 @@ pub(crate) fn check_node_class(
                 if !gui_named
                     && (LOWERED_SIGNAL.contains(&c)
                         || LOWERED_CONTROL.contains(&c)
-                        // Cycle 56: the cyclone comparison / bitwise signal classes.
+                        // The cyclone comparison / bitwise signal classes.
                         || crate::cyclone_classes::is_cyclone_signal_class(c)
                         // hvcc mode: `bitsafe~` (the `__bitsafe~f` op of libs/cyclone/bitsafe~.pd).
                         || (!patch.compat.follows_pd() && is_hv_bitsafe_class(c))
@@ -1175,7 +1174,7 @@ pub(crate) fn check_node_class(
                 {
                     return Ok(());
                 }
-                // Cycle 50: a `tabread` / `tabwrite` of a declared table is lowered; one that
+                // A `tabread` / `tabwrite` of a declared table is lowered; one that
                 // names no table keeps this check's text (hvcc rejects it too: "Cannot find
                 // table named").
                 if is_table_obj(n) && table_resolves(n, &table_defs(patch).unwrap_or_default()) {

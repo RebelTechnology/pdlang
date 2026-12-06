@@ -1,12 +1,11 @@
-//! Cycle 89 (w2-midiout): B99 (a) `midiout` and B99 (c) a user `[s __hv_<x>out @hv_param]` of a list (quotes
-//! 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO01-MO17). The traces are hvcc's test_midi_out.cpp text for the
+//! `midiout` and a user `[s __hv_<x>out @hv_param]` of a list. The traces are hvcc's test_midi_out.cpp text for the
 //! same patch (the forms probes f87_mo*; pdlang's own matches are the hvfmidi suite rows, tests/cases/hvfmidi.mk, the
 //! host sends in the trace vs hvcc's own C). These tests pin the plan each
 //! rule builds and the text of every shape that stays refused.
 
 use super::midiin_tests::events;
 use super::*;
-// Cycle 112 (D1, rule D112): these tests check hvcc's output, so they parse in hvcc mode explicitly.
+// These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
 const HEAD: &str = "#N canvas 0 0 100 100 10;\n";
@@ -249,7 +248,7 @@ fn refusals_name_the_missing_shape() {
     );
     let e = err("#X obj 0 0 midiout;\n#X obj 0 30 loadbang;\n#X msg 0 60 foo;\n#X connect 1 0 2 0;\n#X connect 2 0 0 1;\n");
     assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
-    // The six other MIDI output objects keep BF-29's refusal of an extra creation argument (B78): not this cycle.
+    // The six other MIDI output objects keep BF-29's refusal of an extra creation argument: not this cycle.
     let e = err("#X obj 0 0 ctlout 1 2 3;\n");
     assert!(
         e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 2"),
@@ -258,7 +257,7 @@ fn refusals_name_the_missing_shape() {
     );
 }
 
-/// Rule (B99 (c), MO05 MO10, forms f87_no32 pt32 tc32 bd32 pg32 ct33): a user `[s __hv_<x>out @hv_param]` with no MIDI
+/// Rule (MO05 MO10, forms f87_no32 pt32 tc32 bd32 pg32 ct33): a user `[s __hv_<x>out @hv_param]` with no MIDI
 /// object is a host output call, a list of at least as many floats as the hook reads passes (it reads the first ones),
 /// a shorter one aborts hvcc's run and stays refused.
 #[test]
@@ -305,7 +304,7 @@ fn user_out_extern_send_of_a_list() {
     );
 }
 
-/// Rule (cycle 88's, MS20): `midiout` beside a signal path that nothing couples to is lowered like the other six
+/// Rule (MS20): `midiout` beside a signal path that nothing couples to is lowered like the other six
 /// objects; a signal -> control coupling is refused with the object's text and the failing edge (the same text a
 /// `noteout` gets), and a user extern send gets its own.
 #[test]

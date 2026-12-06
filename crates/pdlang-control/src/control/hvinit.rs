@@ -1,6 +1,6 @@
-//! Cycle 85 (B95, B58): hvcc's `__hv_init` receivers -- every `loadbang` (libs/pd/loadbang.pd = `[r __hv_init $1]`),
+//! hvcc's `__hv_init` receivers -- every `loadbang` (libs/pd/loadbang.pd = `[r __hv_init $1]`),
 //! every user `[r __hv_init]` / `[receive __hv_init]` and every library loadbang -- and the order the init bang
-//! reaches them. Quotes: `crates/pdlang-codegen/testdata/init-cycle85/hvcc_quotes85.txt` (J01-J30).
+//! reaches them. Quotes: `crates/pdlang-codegen/testdata/init-cycle85/hvcc_quotes85.txt`.
 //!
 //! hvcc's constructor schedules ONE bang to the receiver `__hv_init` (J22); its connections run in DESCENDING
 //! priority, equal priorities in registration (= parse) order (J20, J15-J19). A receiver's priority is an explicit
@@ -347,7 +347,7 @@ fn sends_to_hv_init(patch: &Patch, n: &Node) -> bool {
     false
 }
 
-/// The front-end rewrite of B95: every user control `[r __hv_init ...]` / `[receive __hv_init ...]` with an
+/// The front-end rewrite of a user init receiver: every user control `[r __hv_init ...]` / `[receive __hv_init ...]` with an
 /// outgoing connection (and none into it) becomes a `loadbang` node marked [`HV_INIT_RECV_MARK`] (its raw tokens
 /// kept after the mark), so every control path fires it with the init bang; the order is [`order_init`]'s. A
 /// patch with none is returned unchanged. Refused first: a send to `__hv_init`, an extern init receiver, a GUI

@@ -1,4 +1,4 @@
-//! Cycle 107 (w1-linel, B105 step 3 part 3; docs/DESIGN-pd-ticks.md section 1 rule L, section 3 item 5):
+//! docs/DESIGN-pd-ticks.md section 1 rule L, section 3 item 5:
 //! the reference model of Pd 0.56-5's `line~` under `-fcompat=libpd`, a copy of `d_ctl.c:92-124` (perform),
 //! `:164-184` (float / stop) and `:193` (`x_dspticktomsec`), in Pd's f32 arithmetic.
 //!
@@ -152,7 +152,7 @@ impl PdLine {
         self.retarget = 0;
     }
 
-    /// Cycle 129 (B122, K4, `-fcompat=pdlang`): the value the kernel outputs next, mid-tick: `f` during a ramp, else
+    /// `-fcompat=pdlang`: the value the kernel outputs next, mid-tick: `f` during a ramp, else
     /// `target`.
     pub(crate) fn current(&self) -> f32 {
         if self.ticksleft != 0 {
@@ -162,7 +162,7 @@ impl PdLine {
         }
     }
 
-    /// Cycle 129 (B122, K4, `-fcompat=pdlang`): a message delivered at offset `o` (1..=63) of a tick, before that
+    /// `-fcompat=pdlang`: a message delivered at offset `o` (1..=63) of a tick, before that
     /// sample (only a host message, or what its body schedules, is delivered mid-tick). A ramp starts at once from
     /// the current output `c` and reaches `v` at the end of its `n`-th tick (Pd's `nticks`), `L = 64 n - o` samples:
     /// `inc = (v - c) / L`, `biginc = 64 inc`, `f = c`, and `value = c - o inc`, so the kernel's tick-end
@@ -187,7 +187,7 @@ impl PdLine {
         }
     }
 
-    /// Cycle 129 (B122, K4): `line_tilde_stop` mid-tick holds the current output, not the last tick end's value.
+    /// `line_tilde_stop` mid-tick holds the current output, not the last tick end's value.
     pub fn stop_mid(&mut self) {
         let c = self.current();
         self.value = c;

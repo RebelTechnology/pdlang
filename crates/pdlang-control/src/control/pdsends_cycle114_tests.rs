@@ -1,4 +1,4 @@
-//! Cycle 114 (w2-sends, D2): `lower_pd_sends`, Pd's synchronous `;` and `list store` sends under libpd / pdlang
+//! `lower_pd_sends`, Pd's synchronous `;` and `list store` sends under libpd / pdlang
 //! (docs/RESEARCH-pd-host-timing.md section 1 'D'). The delivery itself is tested on the JIT
 //! (lower queue_delivery_tests / timed_delivery_tests); these check the rewrite and that hvcc mode is untouched.
 use super::*;
@@ -19,7 +19,7 @@ fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
         .collect()
 }
 
-/// hvcc mode (C3): desugar_gui leaves every `;` box and `list store` exactly as it was.
+/// hvcc mode: desugar_gui leaves every `;` box and `list store` exactly as it was.
 #[test]
 fn hvcc_mode_unchanged() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 1 \\; ra 2 \\; rb 3;\n\

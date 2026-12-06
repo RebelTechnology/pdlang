@@ -9,11 +9,10 @@ use super::{
 };
 
 // ---------------------------------------------------------------------------------------------
-// Cycle 51 (B19 step 14, D101): hvcc's GUI value objects, desugared the way pd2hv builds them
-// (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [G1]-[G12]).
+// hvcc's GUI value objects, desugared the way pd2hv builds them.
 // ---------------------------------------------------------------------------------------------
 
-/// PdParser.py `arg_index` [G1]: (class, send arg index, receive arg index) of the GUIs pd2hv
+/// PdParser.py `arg_index`: (class, send arg index, receive arg index) of the GUIs pd2hv
 /// wires to a `send` / `receive`. The index counts the atoms after the class name (pd2hv's
 /// `obj_args = line[5:]`, PdParser.py:355-357, read as `obj_args[send_index]` /
 /// `obj_args[recv_index]` at PdParser.py:579-587, hvcc 6fa166d). `popmenu` is the one class whose
@@ -31,7 +30,7 @@ pub(super) const GUI_NAME_ARGS: &[(&str, usize, usize)] = &[
 ];
 
 /// The classes whose library body is `inlet -> float 0 -> outlet` (libs/pd/nbx.pd, hsl.pd,
-/// vsl.pd, hradio.pd, vradio.pd, libs/else/knob.pd [G8] [G9], and libs/else/popmenu.pd, a
+/// vsl.pd, hradio.pd, vradio.pd, libs/else/knob.pd, and libs/else/popmenu.pd, a
 /// byte-identical copy of knob.pd at hvcc 6fa166d).
 pub(super) const GUI_FLOAT_LIBS: &[&str] =
     &["nbx", "hsl", "vsl", "hradio", "vradio", "knob", "popmenu"];
@@ -51,10 +50,10 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
     }
 }
 
-/// Cycle 56 (w1-cyclone): hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
+/// hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
 /// (`bitand~` `bitor~` `bitxor~` `bitnot~`, libs/cyclone/*.pd: `inlet~` -> `__bit_*~f` only). Its
-/// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`,
-/// `5d0d5ee1:harness/testdata/cyclone-cycle56/hvcc_gen_C.txt`), so the edge is dropped. A message box or an
+/// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`), so the edge is dropped. A
+/// message box or an
 /// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
 /// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
 /// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
@@ -108,7 +107,7 @@ pub fn drop_cyclone_bitwise_messages(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 92 (B84 (f), batch 19 ba29 bo29 bx29 bn23; quotes92 BN17-BN22): a connection into an inlet, or out of an outlet,
+/// Batch 19 ba29 bo29 bx29 bn23: a connection into an inlet, or out of an outlet,
 /// that a cyclone bitwise abstraction does not have. A graph (an abstraction instance) has exactly the inlets and outlets
 /// its `[inlet~]` / `[outlet~]` objects declare (BN19 BN20): `bitand~` `bitor~` `bitxor~` have two inlets (0, 1), `bitnot~`
 /// one (BN17 BN18), all one outlet. hv2ir's `add_connection` raises `connects to out-of-range let` on any connection beyond
@@ -159,7 +158,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
-/// Cycle 99 (w1-pow, quotes99 PW15; hvcc's C for pw33, `35ea9b65:harness/evidence/pow-cycle99/hvcc_c99.txt`): a connection into
+/// hvcc's C for pw33,: a connection into
 /// an inlet >= 2 of a `pow~`, or out of an outlet >= 1, hits hv2ir's `connects to out-of-range let` (a heavy `pow` has two
 /// inlets and one outlet; quotes92 BN22 for the check itself), so hvcc rejects the patch; pdlang refuses it too. Only
 /// `pow~` is checked here: master compiles the same connection on the other vanilla binops (`+~` ... `min~`, probe pw34), a
@@ -195,7 +194,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
 
 /// pd2hv resolves `else/knob` and `else/popmenu` through its sub-directory rule to libs/else/knob.pd and
 /// libs/else/popmenu.pd, the SAME files a plain `knob` / `popmenu` resolves to, with the same GUI send / receive
-/// argument indices (quotes86 DL31-DL35; PdParser.py:573-576 at hvcc 6fa166d): the box is a `knob` / `popmenu`.
+/// argument indices (PdParser.py:573-576 at hvcc 6fa166d): the box is a `knob` / `popmenu`.
 /// `else/knob` is renamed in every mode, `else/popmenu` in hvcc mode only (in libpd / pdlang mode it is ELSE's
 /// compiled object and keeps its own refusal, [`GUI_HVCC_ONLY`]). Renamed before every other rewrite; a patch
 /// without one is returned unchanged. In libpd / pdlang mode the result then goes through [`pd_class_aliases`]
@@ -415,8 +414,8 @@ fn after_file_serial(patch: &Patch) -> usize {
         .unwrap_or(0)
 }
 
-/// Cycle 87 (B39, its MIDI half): a message box's `;` remote messages to one of hvcc's 8 MIDI input receiver names,
-/// as pd2hv builds them (quotes 35ea9b65:harness/evidence/midirecv-cycle87/hvcc_quotes87.txt RV19-RV21): each remote part becomes a NEW message box (the part's
+/// Its MIDI half: a message box's `;` remote messages to one of hvcc's 8 MIDI input receiver names,
+/// as pd2hv builds them: each remote part becomes a NEW message box (the part's
 /// atoms) -> a NEW `[s <receiver>]`, and every connection into the ORIGINAL box's inlet 0 is copied, from its source's
 /// OUTLET 0, into the new box's inlet 0, after all the patch's own connections (they fire after them: RV22). The
 /// original box keeps its local message. Only a box whose remote parts ALL name a MIDI input receiver with a
@@ -517,9 +516,9 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 82 (w1-bp, B78 BF-24): the signal-only inlets of hvcc's plain-PdGraph filter abstractions (pd2hv loads
+/// The signal-only inlets of hvcc's plain-PdGraph filter abstractions (pd2hv loads
 /// them as plain PdGraphs, quotes12 F01 / quotes82 P23): every inlet of `rpole~` `rzero~` `rzero_rev~` (2) and
-/// `cpole~` `czero~` `czero_rev~` (4), and `bp~`'s inlet 0 (quotes82 P24-P27, P01). Each is a plain `[inlet~]`.
+/// `cpole~` `czero~` `czero_rev~` (4), and `bp~`'s inlet 0 (P01). Each is a plain `[inlet~]`.
 /// -> the number of such inlets, counted from inlet 0 (0 = the object has none).
 fn plain_signal_inlets(n: &Node) -> usize {
     if n.kind != NodeKind::Object {
@@ -529,9 +528,9 @@ fn plain_signal_inlets(n: &Node) -> usize {
         "rpole~" | "rzero~" | "rzero_rev~" => 2,
         "cpole~" | "czero~" | "czero_rev~" => 4,
         "bp~" => 1,
-        // Cycle 84 (B76 (e), quotes dac-cycle84 M26-M28): env~.pd's only inlet is a plain [inlet~].
+        // env~.pd's only inlet is a plain [inlet~].
         "env~" => 1,
-        // Cycle 86 (B78 BF-24, quotes86 DL01 DL05 DL06 DL14 DL18 DL22 DL24 DL25): samphold~.pd's two inlets,
+        // samphold~.pd's two inlets,
         // vd~.pd's / delread4~.pd's one, and vcf~.pd's `inlet~ in` / `inlet~ f` (its inlet 2 is `inlet q`).
         "samphold~" | "vcf~" => 2,
         "vd~" | "delread4~" => 1,
@@ -539,7 +538,7 @@ fn plain_signal_inlets(n: &Node) -> usize {
     }
 }
 
-/// Cycle 86 (B78 BF-24): the objects whose control-only plain `[inlet~]` is lowered as hvcc's ZERO buffer by an
+/// The objects whose control-only plain `[inlet~]` is lowered as hvcc's ZERO buffer by an
 /// inserted `sig~ 0` (quotes86 DL09-DL11: an inlet fed only by a message keeps its inner connections, which read
 /// zero). For `vcf~`'s inlet 1 this differs from an UNCONNECTED inlet, whose binop chain hv2ir removes (DL12, DL26);
 /// for the others the two give the same numbers (DL14-DL17, DL20, DL28), and the zero source is the same.
@@ -548,7 +547,7 @@ fn zero_buffer_inlet(n: &Node) -> bool {
         && matches!(n.name.as_str(), "samphold~" | "vd~" | "delread4~" | "vcf~")
 }
 
-/// Cycle 82 (w1-bp, B78 BF-24): a CONTROL message into a plain `[inlet~]` of those abstractions goes nowhere in
+/// A CONTROL message into a plain `[inlet~]` of those abstractions goes nowhere in
 /// hvcc: the graph inlet forwards a message only along its control outlet connections (F20 / quotes82 P28), and a
 /// plain `[inlet~]`'s inner connections are signal connections (F41), so the inner object reads the inlet's signal
 /// (the ZERO buffer when no signal is connected, F22). The edge is dropped, with the message chain that only fed it
@@ -574,7 +573,7 @@ pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
     } else {
         patch
     };
-    // Cycle 134 (w1-pdfiltcoef): in libpd / pdlang mode the six raw filters' control edges are Pd's scalar
+    // In libpd / pdlang mode the six raw filters' control edges are Pd's scalar
     // inlets ([`pd_filter_scalar_inlets`]), so none of them reaches the hvcc drop below.
     if patch.compat.follows_pd() && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some()) {
         let (p, mut warns) = pd_filter_scalar_inlets(patch);
@@ -1425,7 +1424,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 134 (w1-pdfiltcoef): the number of inlets of a Pd raw filter (`rpole~` `rzero~` `rzero_rev~`: 2;
+/// The number of inlets of a Pd raw filter (`rpole~` `rzero~` `rzero_rev~`: 2;
 /// `cpole~` `czero~` `czero_rev~`: 4), each a signal inlet with a scalar in Pd 0.56-5 (d_filter.c: inlet 0
 /// `CLASS_MAINSIGNALIN`, the others `inlet_new(.., &s_signal, &s_signal)`).
 fn pd_scalar_filter(n: &Node) -> Option<usize> {
@@ -1439,7 +1438,7 @@ fn pd_scalar_filter(n: &Node) -> Option<usize> {
     }
 }
 
-/// Cycle 134 (w1-pdfiltcoef): Pd's initial scalar of inlet `k` of a raw filter: the A_DEFFLOAT creation args
+/// Pd's initial scalar of inlet `k` of a raw filter: the A_DEFFLOAT creation args
 /// (`rpole~ a`: inlet 1; `cpole~ re im`: inlets 2 / 3; default 0) rounded once to a t_float, 0 for every other
 /// inlet (`x_f`). `None` for a non-number arg (its resolve error stands).
 fn pd_filter_scalar(n: &Node, k: usize) -> Option<f64> {
@@ -1461,9 +1460,9 @@ pub(super) fn ctl_outlet_class(patch: &Patch, n: &Node) -> bool {
         || (patch.compat.follows_pd() && n.name == "vsnapshot~")
 }
 
-/// Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode only): a control message into an inlet of `rpole~` `rzero~`
+/// libpd / pdlang mode only: a control message into an inlet of `rpole~` `rzero~`
 /// `rzero_rev~` `cpole~` `czero~` `czero_rev~` sets that inlet's Pd scalar, which the filter reads while the
-/// inlet has no signal connection (probes 35ea9b65:harness/evidence/pdfiltcoef-cycle134). So:
+/// inlet has no signal connection. So:
 /// * an inlet fed ONLY by control edges gets a message-driven `sig~ <scalar>` (the scalar's initial value,
 ///   [`pd_filter_scalar`]) whose signal outlet feeds it, and its control edges are re-pointed into the `sig~`
 ///   (appended in edge order, as [`insert_binop_vars`]); the static plan and the run-time queue drive that
@@ -1802,7 +1801,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
         p.edges.retain(|e| e.dst_node != i);
         p.nodes.retain(|x| x.index != i);
     }
-    // Cycle 86 (B78 BF-24): a zero-buffer inlet left with no (signal) edge gets a `sig~ 0`, in inlet order.
+    // A zero-buffer inlet left with no (signal) edge gets a `sig~ 0`, in inlet order.
     let mut zero_ins: Vec<(usize, usize)> = patch
         .edges
         .iter()
@@ -1845,8 +1844,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     (p, warns)
 }
 
-/// Cycle 57 (w1-cyclone2, B65 a): pd2hv's `PdBinopObject.validate_configuration` ([P2],
-/// `5d0d5ee1:harness/testdata/cyclone2-cycle57/hvcc_quotes.txt`) for the cyclone COMPARISON binops
+/// pd2hv's `PdBinopObject.validate_configuration` for the cyclone COMPARISON binops
 /// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an
 /// inserted `var 0` (= `sig~ 0`), every control connection into that inlet re-pointed at its
 /// inlet 0 and the var wired into the binop's inlet — the left inlet always, the right inlet
@@ -1855,7 +1853,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
 /// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
 /// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
 pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
-    // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv). Cycle 150 (w1-tabplaydone):
+    // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv).
     // so is a pd-mode `tabplay~`'s right (done) outlet.
     let sig_src = |e: &Edge| {
         patch
@@ -1900,7 +1898,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             args: vec![Arg::Num(0.0)],
             body: Vec::new(),
         });
-        // Cycle 90 (B78 BF-2, quotes90 CY11 CY16): sVarf_onMessage ignores a message whose element 0 is not a float,
+        // sVarf_onMessage ignores a message whose element 0 is not a float,
         // so a `symbol x` / `set 3` message box into the var does nothing: its edge is dropped (and the box, if it
         // fed nothing else, below). Every other control edge is re-pointed in place, in its order.
         let mut kept: Vec<Edge> = Vec::with_capacity(p.edges.len());
@@ -1930,7 +1928,7 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 83 / 90: remove the message boxes whose only job was feeding an edge that was dropped (a `symbol x` /
+/// Remove the message boxes whose only job was feeding an edge that was dropped (a `symbol x` /
 /// `set 3` box into a binop var), and, transitively, the message boxes that fed only those. A box that still feeds
 /// anything else, and every non-message node, stays.
 fn remove_dead_msgs(p: &mut Patch, mut dead: Vec<usize>) {
@@ -1953,8 +1951,8 @@ fn remove_dead_msgs(p: &mut Patch, mut dead: Vec<usize>) {
     }
 }
 
-/// Cycle 59 (B67 / B65 e): the VANILLA signal binops pd2hv's `PdBinopObject` covers (quotes
-/// 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1]: `+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep cycle 57's
+/// The VANILLA signal binops pd2hv's `PdBinopObject` covers
+/// (`+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep their own
 /// [`insert_cyclone_cmp_vars`]).
 pub(crate) const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
 
@@ -2005,24 +2003,23 @@ fn next_in_canvas(p: &Patch, canvas: usize, first: &mut usize) -> usize {
     next
 }
 
-/// Cycle 59 (B67 = B60 step 4, B65 e): pd2hv's control -> signal conversion at a VANILLA signal binop's
-/// inlet, BEFORE the control layer and the signal walk see the patch (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1] [P2]
-/// [V1] [V2]):
+/// pd2hv's control -> signal conversion at a VANILLA signal binop's
+/// inlet, BEFORE the control layer and the signal walk see the patch:
 /// * LEFT inlet fed ONLY by control connections -> a `var 0` (pdlang's message-driven `sig~ 0`, the same
-///   heavy `var` [P3]) whose signal outlet feeds the left inlet;
+///   heavy `var`) whose signal outlet feeds the left inlet;
 /// * RIGHT inlet of a binop WITHOUT a creation arg, fed only by control -> the same `var 0`;
-/// * RIGHT inlet of a binop WITH a numeric creation arg, fed only by control (hv2ir's `fc` [V2]:
+/// * RIGHT inlet of a binop WITH a numeric creation arg, fed only by control (hv2ir's `fc`:
 ///   `__var~f` k = the arg + `__varread~f` into inlet 1 of the two-signal op) -> a `sig~ <arg>` into the
 ///   right inlet and the arg removed from the binop (it becomes the two-signal `ff` op) — only when the
 ///   left inlet carries a signal (else the shape is left as it was);
 /// * the re-pointed control connections are APPENDED to the edge list (pd2hv appends the new connection
-///   and removes the old one, [P2]): that is the order hvcc's receivers fan out in (hvcc_gen_C.txt:
+///   and removes the old one): that is the order hvcc's receivers fan out in (hvcc_gen_C.txt:
 ///   HeavyTest's `r Osc1` calls `s Send1` before the var).
 ///
 /// An inlet with a mixed signal + control feed, an unconnected inlet, a non-numeric arg: unchanged (their
 /// earlier diagnostics stand). A patch with no such inlet is returned unchanged (byte-identical).
 pub fn insert_binop_vars(patch: &Patch) -> Patch {
-    // Cycle 83 (B78 BF-5, quotes83 L22): for `-~` `/~` `max~` `min~`, pd2hv's k is 0.0 when the first argument
+    // For `-~` `/~` `max~` `min~`, pd2hv's k is 0.0 when the first argument
     // is not a number (with its warning, [`binop_arg_warnings`]) and when there is no argument; with nothing on
     // the right inlet that is hv2ir's `f_` with `__var_k~f` 0 (L25): exactly `<op> 0`.
     let defaulted;
@@ -2050,13 +2047,13 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     };
     // (binop node, inlet, the var's init value, clear the binop's arg)
     let mut todo: Vec<(usize, usize, f64, bool)> = Vec::new();
-    // pd2hv's k of an arg-less binop is 0.0 ([P1] lines 126-133): an arg-less `+~` / `-~` with NOTHING
-    // on its right inlet is hv2ir's `f_` identity (k = 0, [V2] lines 101-126: one left connection
+    // pd2hv's k of an arg-less binop is 0.0: an arg-less `+~` / `-~` with NOTHING
+    // on its right inlet is hv2ir's `f_` identity (k = 0, lines 101-126: one left connection
     // passes through, several become `__add~f(c0, rest)`), i.e. exactly `+~ 0` / `-~ 0`.
     let mut zero_k: Vec<usize> = Vec::new();
     for n in &patch.nodes {
-        // Cycle 90: + the six cyclone comparisons (the same `PdBinopObject`, quotes90 CY01 CY02); their control-only
-        // inlets without a creation arg were already converted by `insert_cyclone_cmp_vars` (cycle 57).
+        // and the six cyclone comparisons (the same `PdBinopObject`); their control-only
+        // inlets without a creation arg were already converted by `insert_cyclone_cmp_vars`.
         let cmp = crate::cyclone_classes::is_cyclone_comparison(&n.name);
         // libpd / pdlang mode: the FFT-family block units (lower/unit.rs) take a float on a signal inlet as a
         // constant signal (Pd's `inlet_float` on a signal inlet: the main inlet 0, and the `inlet_new(.., &s_signal,
@@ -2091,9 +2088,9 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         // A unary class's scalar needs a source that may send a float ([`unary_meth_edge`] for the others).
         let left_ctl = ctl_only(&left)
             && (!pd_unary_sigscalar(&n.name) || left.iter().any(|e| !unary_meth_edge(patch, e)));
-        // Cycle 83 (B78 BF-5, quotes83 L22 L23): pd2hv inserts the `var 0` into a LEFT inlet with NO connection
+        // pd2hv inserts the `var 0` into a LEFT inlet with NO connection
         // too (`len(conns_left) == 0`): the left operand is 0 (`-~` `/~` `max~` `min~` only).
-        // Cycle 90: + the six cyclone comparisons (quotes90 CY02 CY08).
+        // and the six cyclone comparisons.
         let left_none = left.is_empty() && is_bf5_binop(&n.name);
         if left_ctl || left_none {
             todo.push((n.index, 0, 0.0, false));
@@ -2115,7 +2112,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             if n.args.is_empty() {
                 todo.push((n.index, 1, 0.0, false));
             } else if (n.args.len() == 1 || cmp) && !unit {
-                // Cycle 90 (B78 BF-31, quotes90 CY02 CY05): a comparison reads only obj_args[0] (an extra argument
+                // A comparison reads only obj_args[0] (an extra argument
                 // is ignored, batch 19 lt14), and an unconnected left inlet is pd2hv's `var 0`, a signal.
                 let left_sig = left_ctl
                     || left_none
@@ -2166,7 +2163,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
                 b.args.clear();
             }
         }
-        // [P2]: the var -> inlet connection first, then every re-pointed control connection, all
+        // The var -> inlet connection first, then every re-pointed control connection, all
         // appended (in the inlet's connection order); the old ones removed.
         let moved: Vec<Edge> = p
             .edges
@@ -2187,7 +2184,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             .map(|b| is_bf5_binop(&b.name))
             .unwrap_or(false);
         for e in moved {
-            // Cycle 83 (B78 BF-2, quotes83 L26): sVarf_onMessage ignores a message whose element 0 is not a
+            // sVarf_onMessage ignores a message whose element 0 is not a
             // float, so a `symbol x` / `set 3` message box into the var does nothing: its edge is dropped (and
             // the box, if it fed nothing else, below).
             if bf2 && patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
@@ -2220,7 +2217,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
 
 /// A `clip~` whose CONTROL inlets 1 (lower) / 2 (upper) take message edges. In libpd / pdlang mode each such inlet gets a
 /// message-driven `sig~` ([`pd_clip_cells`]) and the `clip~` stays, lowered as Pd's `CLIP_DO`, which takes its bounds in
-/// either order. In hvcc mode (quotes `35ea9b65:harness/evidence/ctlsig-cycle95/hvcc_quotes95.txt` CS20-CS23) it is
+/// either order. In hvcc mode it is
 /// hvcc's libs/pd/clip~.pd taken literally:
 /// `inlet~ -> [min~ $2] -> [max~ $1] -> outlet~`, inlet 1 into the RIGHT inlet of the `max~`, inlet 2 into the right inlet of the
 /// `min~`, `$1` = lower (default 0), `$2` = upper (default 1). Each of the two binops then has a creation argument AND control
@@ -2229,7 +2226,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
 /// (its outlet carries the clip~'s edges), the `min~` is appended. Only the shape hvcc builds and the queue can drive is rewritten:
 /// signal edges only into inlet 0 (at least one), control edges only into inlets 1 / 2, numeric or absent creation arguments;
 /// anything else (a `clip~` with no control edge, a signal into inlet 1 / 2, a control edge into inlet 0, a symbol argument) is
-/// returned unchanged and keeps its diagnostics (B26). A patch with no such `clip~` is returned unchanged.
+/// returned unchanged and keeps its diagnostics. A patch with no such `clip~` is returned unchanged.
 pub fn expand_clip_controls(patch: &Patch) -> Patch {
     let sig_src = |i: usize| {
         patch
@@ -2411,9 +2408,9 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
     p
 }
 
-/// Cycle 97 (w2-hpsig, TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`, quotes `35ea9b65:harness/evidence/hpsig-cycle97/
-/// hvcc_quotes97.txt` HP20-HP23): a `lop~` is a `PdLibSignalGraph`, whose `validate_configuration` adds a `var 0` in front of
-/// its inlet 0 when that inlet has CONTROL connections and no signal connection (HP21), and re-points the control connections
+/// A `lop~` (TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`) is a `PdLibSignalGraph`, whose `validate_configuration`
+/// adds a `var 0` in front of
+/// its inlet 0 when that inlet has CONTROL connections and no signal connection, and re-points the control connections
 /// to the var (appended, in the inlet's connection order). pdlang's message-driven `sig~ 0` is that var, so the rewrite is the
 /// one [`insert_binop_vars`] does for a signal binop's left inlet: the `sig~ 0` takes the control edges, a signal edge `sig~ ->
 /// lop~` replaces them. Only `lop~` is rewritten (its creation cutoff and inlet 1 are untouched; `hip~` and the other
@@ -2581,23 +2578,23 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 83 (B78 BF-2 / BF-5): the signal binops whose unconnected-inlet, non-number-argument and symbol-message
+/// The signal binops whose unconnected-inlet, non-number-argument and symbol-message
 /// forms pdlang lowers as pd2hv does.
-/// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]). Cycle 92 adds `+~` and `*~` (quotes92 BN01 BN02: the
-/// same `PdBinopObject` and the same hv2ir `ff` / `fc` / `f_` forms; `*~` with k = 0 is hv2ir's removed object, BN08).
-/// Cycle 99 (w1-pow, quotes99 PW01 PW02 PW05-PW07) adds `pow~`, the last vanilla binop (the same `PdBinopObject`, the same
+/// They are the six cyclone comparisons ([`is_bf5_binop`]), `+~` and `*~` (the
+/// same `PdBinopObject` and the same hv2ir `ff` / `fc` / `f_` forms; `*~` with k = 0 is hv2ir's removed object),
+/// and `pow~`, the last vanilla binop (the same `PdBinopObject`, the same
 /// `ff` / `fc` / `f_` forms, never an identity: `pow~ 1` is a real pow; never removed for k = 0: that is `*~` only) through
 /// [`is_bf5_binop`].
 pub(crate) const BF5_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
 
-/// Cycle 90 (B78 BF-2 / BF-5 / BF-31, quotes90 CY01 CY02): a signal binop that gets pd2hv's unconnected-left var,
+/// A signal binop that gets pd2hv's unconnected-left var,
 /// its k = 0 default, its symbol-message drop and the `fc` form: the four of [`BF5_SIG_BINOPS`] and the six cyclone
 /// comparisons (`lessthan~` ... and their `<~` / `cyclone/` spellings), which are the same pd2hv `PdBinopObject`.
 pub(crate) fn is_bf5_binop(name: &str) -> bool {
     BF5_SIG_BINOPS.contains(&name) || crate::cyclone_classes::is_cyclone_comparison(name)
 }
 
-/// Cycle 83 (BF-2, quotes83 L11 L26): a message box with ONE message whose element 0 is a symbol word (`symbol x`,
+/// A message box with ONE message whose element 0 is a symbol word (`symbol x`,
 /// `set 3`, `foo`; not a number, `bang`, `stop` or a `$N`): sVarf ignores it.
 pub(crate) fn symbol_led_msg(n: &Node) -> bool {
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
@@ -2621,7 +2618,7 @@ pub(crate) fn symbol_led_msg(n: &Node) -> bool {
     }
 }
 
-/// Cycle 83 (B78 BF-5, quotes83 L22): a first argument Python's `float()` rejects (so pd2hv warns and uses 0):
+/// A first argument Python's `float()` rejects (so pd2hv warns and uses 0):
 /// conservatively a token that starts with a letter and is not `inf` / `infinity` / `nan` (which `float()`
 /// accepts; hvcc then rejects them later, batch 10 sb29 / sb30).
 fn non_number_arg(a: &Arg) -> bool {
@@ -2638,8 +2635,8 @@ fn non_number_arg(a: &Arg) -> bool {
     }
 }
 
-/// Cycle 83 (B78 BF-5): a `-~` `/~` `max~` `min~` whose k pd2hv sets to 0: a non-number first argument, or no
-/// argument with NOTHING on the right inlet (a control-only right inlet keeps cycle 59's var).
+/// A `-~` `/~` `max~` `min~` whose k pd2hv sets to 0: a non-number first argument, or no
+/// argument with NOTHING on the right inlet (a control-only right inlet keeps its var).
 fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
     if n.kind != NodeKind::Object || !is_bf5_binop(&n.name) {
         return false;
@@ -2653,7 +2650,7 @@ fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
     }
 }
 
-/// Cycle 83 (B78 BF-5, quotes83 L22): pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~`
+/// pd2hv's warning for a non-number first argument of `-~` `/~` `max~` `min~`
 /// (`"<arg>" cannot be resolved to a number. Defaulting to zero.`), one per object, as `pdlang: warning:` lines
 /// ([`binop_arg_warnings_named`]'s).
 pub fn binop_arg_warnings(patch: &Patch) -> Vec<String> {
@@ -2868,22 +2865,22 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
         .collect()
 }
 
-/// Cycle 51: hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
+/// hvcc's GUI value objects, as pd2hv builds them, BEFORE the control layer sees the
 /// patch. A GUI whose hvcc reading is proven is rewritten; every other GUI is left exactly as it
-/// was, so its pre-cycle-51 refusal fires unchanged (B26).
-/// * `floatatom` ([G2]: libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
-///   initialises that `__var` to 0.0, measured in 5d0d5ee1:harness/testdata/gui-cycle51/hvcc_gen_C.txt) -> `f` (init 0).
-/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob`, and `popmenu` in hvcc mode ([G8] [G9]:
+/// was, so its refusal fires unchanged.
+/// * `floatatom` (libs/pd/floatatom.pd `inlet -> f $1 -> outlet`; hvcc's generated C
+///   initialises that `__var` to 0.0, measured) -> `f` (init 0).
+/// * `nbx` `hsl` `vsl` `hradio` `vradio` `knob`, and `popmenu` in hvcc mode (
 ///   `inlet -> float 0 -> outlet`; no limits, no init flag, no clamping) -> `float 0`.
-/// * `bng` / `tgl` keep their cycle-43 / cycle-47 library expansions; only their names are
+/// * `bng` / `tgl` keep their library expansions; only their names are
 ///   cleared here (the names become the `send` / `receive` below). So do the old dials `hdl` /
 ///   `vdl` in libpd / pdlang mode, whose body [`dial::lower_pd_dials`] lowers next.
 /// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
-///   `receive NAME` into its inlet 0 (`__create_send_recv` [G4]: added after every `#X connect`
+///   `receive NAME` into its inlet 0 (`__create_send_recv`: added after every `#X connect`
 ///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
-///   no name; a symbolatom's names are IGNORED by pd2hv ([G2]).
+///   no name; a symbolatom's names are IGNORED by pd2hv.
 /// * a GUI that is fed (an edge or a receive name) but has no outgoing connection and no send
-///   name is inert (its value is never read), and an unconnected `symbolatom` is inert ([G15]:
+///   name is inert (its value is never read), and an unconnected `symbolatom` is inert (
 ///   `symbol $1` = `symbol symbolatom`, a var nothing reads) -> a comment. A fully unconnected
 ///   floatatom / IEM GUI is not inert: it becomes its library body (`f` / `float 0`).
 ///
@@ -2903,7 +2900,7 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 ///   (a bang outputs, a float or `set` only stores) and a generated `send NAME`, beside the name's plain receives
 ///   (Pd's bind order orders them).
 ///
-/// Cycle 114 (w2-sends, D2): in libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
+/// In libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
 /// `;` and `list store` sends); hvcc mode is unchanged.
 ///
 /// Then, libpd / pdlang mode: the chains that never send on a headless device and the display chains, where they hold
@@ -3218,21 +3215,21 @@ fn symbolatom_hvcc(mut p: Patch) -> Patch {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Cycle 154 (w1-value, D5 / B-OP10 step 1): vanilla Pd's `value` / `v` in libpd / pdlang mode
+// Vanilla Pd's `value` / `v` in libpd / pdlang mode
 // (pure-data f009fd8d src/x_connective.c:1572-1708; docs/DESIGN-control-runtime.md section "value").
 // ---------------------------------------------------------------------------------------------
 
-/// Cycle 154: the hidden node that stands for Pd's `vcommon` of one name (its one arg): the float every `value <name>`
+/// The hidden node that stands for Pd's `vcommon` of one name (its one arg): the float every `value <name>`
 /// box shares, `pd_bind`-ed to the name, so a float sent to the name sets it (`vcommon_float`). [`lower_pd_values`]
 /// adds it behind a generated `[r <name>]`; the run-time queue (qsim.rs) stores a float into the name's cell.
 pub(crate) const PD_VCOMMON: &str = "@pd vcommon";
 
-/// Cycle 154: is `n` a `value` / `v` box?
+/// Is `n` a `value` / `v` box?
 pub(crate) fn is_pd_value_box(n: &Node) -> bool {
     n.kind == NodeKind::Object && matches!(n.name.as_str(), "value" | "v")
 }
 
-/// Cycle 154: the name of a `value <name>` box pdlang lowers (one plain symbol argument that is not a number), else
+/// The name of a `value <name>` box pdlang lowers (one plain symbol argument that is not a number), else
 /// `None` (the run-time queue refuses the box, [`pd_value_shape_refusal`]).
 pub(crate) fn pd_value_name(n: &Node) -> Option<String> {
     if !is_pd_value_box(n) {
@@ -3244,29 +3241,29 @@ pub(crate) fn pd_value_name(n: &Node) -> Option<String> {
     }
 }
 
-/// Cycle 154: a `value` / `v` box with no name: Pd gives it a right inlet (`symbol2`) that renames it at run time and
+/// A `value` / `v` box with no name: Pd gives it a right inlet (`symbol2`) that renames it at run time and
 /// it shares the empty-name variable until then.
 pub(crate) const PD_VALUE_RENAME_REFUSAL: &str =
     "a `value` with no name (Pd's right inlet renames it at run time, `value_symbol2`) is not lowered in libpd / \
      pdlang mode";
-/// Cycle 154: a `value` / `v` box whose arguments are not one plain symbol name.
+/// A `value` / `v` box whose arguments are not one plain symbol name.
 pub(crate) const PD_VALUE_ARGS_REFUSAL: &str =
     "a `value` whose arguments are not one plain symbol name (a number, a `$`, a quote or a second argument) is not \
      lowered in libpd / pdlang mode";
-/// Cycle 154: a connection into a named `value`'s right inlet (Pd gives a named box one inlet).
+/// A connection into a named `value`'s right inlet (Pd gives a named box one inlet).
 pub(crate) const PD_VALUE_INLET_REFUSAL: &str =
     "a connection into a named `value`'s inlet 1 (Pd gives a named `value` one inlet; only a box with no name has the \
      renaming right inlet) is not lowered in libpd / pdlang mode";
-/// Cycle 154: a `send <recv>` message into a `value` (Pd's `value_send`).
+/// A `send <recv>` message into a `value` (Pd's `value_send`).
 pub(crate) const PD_VALUE_SEND_REFUSAL: &str =
     "a `send` message into `value` (Pd's `value_send`, the value to a receive name) is not lowered in libpd / pdlang \
      mode";
-/// Cycle 154: a symbol, or a message with another selector (e.g. `symbol2`, the rename method), into a `value`.
+/// A symbol, or a message with another selector (e.g. `symbol2`, the rename method), into a `value`.
 pub(crate) const PD_VALUE_SYMBOL_REFUSAL: &str =
     "a symbol or a message with a selector other than bang / float / list into `value` (Pd has no method for it, or \
      `symbol2` renames the box at run time) is not lowered in libpd / pdlang mode";
 
-/// Cycle 154: why a `value` / `v` box is not lowered by its shape alone (no name, its arguments, a connection into
+/// Why a `value` / `v` box is not lowered by its shape alone (no name, its arguments, a connection into
 /// inlet 1), or `None`. The run-time queue and the pd-mode route check it for every box.
 pub(crate) fn pd_value_shape_refusal(patch: &Patch, n: &Node) -> Option<&'static str> {
     if !is_pd_value_box(n) {
@@ -3288,7 +3285,7 @@ pub(crate) fn pd_value_shape_refusal(patch: &Patch, n: &Node) -> Option<&'static
     None
 }
 
-/// Cycle 154: the node whose queue cell holds the float of `value` name `name`: the name's first-created box (Pd's
+/// The node whose queue cell holds the float of `value` name `name`: the name's first-created box (Pd's
 /// `value_get` creates the `vcommon` there), or `fallback` when no box has the name.
 pub(crate) fn pd_value_cell_node(patch: &Patch, name: &str, fallback: usize) -> usize {
     patch
@@ -3300,7 +3297,7 @@ pub(crate) fn pd_value_cell_node(patch: &Patch, name: &str, fallback: usize) -> 
         .unwrap_or(fallback)
 }
 
-/// Cycle 154 (w1-value): Pd's `vcommon` binding of each `value` name, for libpd / pdlang mode (desugar_gui's last step).
+/// Pd's `vcommon` binding of each `value` name, for libpd / pdlang mode (desugar_gui's last step).
 /// Every `value <name>` box shares ONE float per name (qsim.rs keys the cell on the name), so no rewrite is needed for
 /// that; but the `vcommon` is `pd_bind`-ed to the name when the FIRST box of that name is created (`value_get`,
 /// x_connective.c), so a float that an in-patch `[s <name>]` (or a `;` part, which `lower_pd_sends` made one) sends to
@@ -3365,10 +3362,10 @@ pub(crate) fn lower_pd_values(patch: &Patch) -> Patch {
     p
 }
 
-/// Cycle 120 (w2-iemguiinit, D2): the classes whose init flag [`lower_iemgui_init`] models.
+/// The classes whose init flag [`lower_iemgui_init`] models.
 const IEMGUI_INIT_CLASSES: &[&str] = &["hsl", "vsl", "tgl", "nbx", "hradio", "vradio"];
 
-/// Cycle 120 (w2-iemguiinit, D2): the value an iemgui record with the init flag sends from its outlet at load in Pd
+/// The value an iemgui record with the init flag sends from its outlet at load in Pd
 /// 0.56-5 (pure-data f009fd8d), or `None` when it sends nothing (init flag clear, or a record the class's `_new` does
 /// not read, so every field keeps its default and the flag is clear). `atom_getfloatarg` = the arg as `t_float`.
 /// * `hsl` / `vsl` (`g_slider.c` `slider_new` :672-760, `slider_check_range` :276-290, `slider_check_minmax` :292-315,
@@ -3506,11 +3503,11 @@ pub(crate) fn iemgui_init_value(n: &Node) -> Option<f32> {
     }
 }
 
-/// Cycle 120 (w2-iemguiinit, D2): libpd / pdlang mode only (hvcc's GUI libraries have no loadbang, so hvcc mode keeps
-/// dropping it, C3). An `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` with the init flag sends its saved value
+/// libpd / pdlang mode only (hvcc's GUI libraries have no loadbang, so hvcc mode keeps
+/// dropping it). An `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` with the init flag sends its saved value
 /// ([`iemgui_init_value`]) from its outlet when the patch loads, in Pd's `canvas_loadbang` order (`g_canvas.c:1138-1180`:
 /// the object is sent `loadbang` in its canvas's object loop, interleaved with that canvas's `[loadbang]`s in creation
-/// order). Cycle 131 (w2-pdtglinit): Pd sets the value when the GUI is created and at load sends its CURRENT value
+/// order). Pd sets the value when the GUI is created and at load sends its CURRENT value
 /// (an earlier `[loadbang]` may have changed it), so the body starts at the saved value and the init source sends
 /// what it holds: the GUI's node index becomes a NEW `loadbang` that bangs a `float <value>` body, or, for a `tgl`,
 /// sends a NEW mirror `[f <value>]` (set by the body's outlet) into the body (an `on` tgl body is tgl.pd inlined with
@@ -3584,7 +3581,7 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
                 t.0 = body;
             }
         }
-        // Cycle 131: the new nodes (and the body) share the GUI's nesting.
+        // The new nodes (and the body) share the GUI's nesting.
         let mut added = vec![body];
         if gui.name == "tgl" {
             // The body starts at the saved value: tgl.pd's `[f 1]` holds the value a bang sends next (`== 0` of the
@@ -3663,12 +3660,12 @@ pub(crate) fn lower_iemgui_init(patch: &Patch, p: &Patch) -> Patch {
     out
 }
 
-/// Cycle 114 (w2-sends): a box's (local tokens, [(receiver, message tokens)]).
+/// A box's (local tokens, [(receiver, message tokens)]).
 type PdRemoteParts = (Vec<String>, Vec<(String, Vec<String>)>);
-/// Cycle 114 (w2-sends): a constant `list store`'s (stored list, [(feeding box, receiver name)]).
+/// A constant `list store`'s (stored list, [(feeding box, receiver name)]).
 type PdListSends = (Vec<f64>, Vec<(usize, String)>);
 
-/// Cycle 114 (w2-sends, D2): the raw parts of a message box with `;` remote parts that [`lower_pd_sends`] rewrites:
+/// The raw parts of a message box with `;` remote parts that [`lower_pd_sends`] rewrites:
 /// (local tokens, [(receiver, message tokens)]), split as Pd's `binbuf_eval` reads the box: the tokens before the first
 /// `\;` are the local part (possibly empty: hvcc's [`split_msg`] then reads the first remote part as the local one, Pd
 /// does not). `None` for every box it leaves as it is: no remote part, a `;` glued to another token, a receiver name
@@ -3701,7 +3698,7 @@ fn pd_remote_parts(n: &Node) -> Option<PdRemoteParts> {
     Some((local, rem))
 }
 
-/// Cycle 114 (w2-sends, D2): a `list store` whose `send` [`lower_pd_sends`] rewrites: its stored list (the creation
+/// A `list store` whose `send` [`lower_pd_sends`] rewrites: its stored list (the creation
 /// args after `store`, all numbers, at least one) and, per message box feeding it, (box index, receiver name). `None`
 /// unless: every edge into it reaches inlet 0 from a message box whose body is exactly `send <name>` (a plain symbol,
 /// not a number) and whose ONLY outgoing edge is this one, and nothing leaves its outlets (only `send` ever reaches
@@ -3752,7 +3749,7 @@ fn num_token(v: f64) -> String {
     }
 }
 
-/// Cycle 114 (w2-sends, D2; docs/RESEARCH-pd-host-timing.md section 1 'D'): Pd's sends that hvcc mode defers or
+/// docs/RESEARCH-pd-host-timing.md section 1 'D': Pd's sends that hvcc mode defers or
 /// re-orders, as plain synchronous `[msg] -> [s <name>]` chains, for libpd / pdlang mode only.
 ///
 /// * A message box's `; recv msg` parts are `binbuf_eval`ed when the box is triggered (`g_text.c:407-409`): its local
@@ -3761,7 +3758,7 @@ fn num_token(v: f64) -> String {
 ///   the same incoming message) -> a NEW `[s <recv>]`, and every connection into the original box is copied, from the
 ///   SAME outlet, into the new boxes, placed right after that connection in the edge list (an outlet fires its
 ///   connections in edge order, as Pd's `obj_connect` appends them). hvcc mode instead wires the parts from outlet 0
-///   after every connection of the file (augment_remote), and the run-time queue refuses them (B39). A box whose local
+///   after every connection of the file (augment_remote), and the run-time queue refuses them. A box whose local
 ///   part is empty becomes its first remote part's box. A part whose receiver is a dollar symbol (`\; $1-tbl resize
 ///   $2`) is sent where the message names (`dollsym.rs`): its box is marked with the symbol and wired to one `[s NAME]`
 ///   per receive or table name the symbol can realise to. Under `-fhost-gui` a box the host can click
@@ -4002,7 +3999,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 }
                 None => continue,
             },
-            // [G2]: obj_args = the record from `floatatom` on, so receive = obj_args[8] =
+            // Obj_args = the record from `floatatom` on, so receive = obj_args[8] =
             // body[5], send = obj_args[9] = body[6] (body = the atoms after x y).
             (NodeKind::Placeholder, "floatatom") => {
                 let tok = |i: usize| n.body.get(i).map(|s| s.as_str());
@@ -4026,8 +4023,8 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             _ => continue,
         };
         let (send, recv) = names;
-        // An unnamed `bng` / `tgl` is not touched at all: its cycle-43 / cycle-47 path is kept
-        // exactly (B26; every already-passing vector holding one keeps its bytes).
+        // An unnamed `bng` / `tgl` is not touched at all: its library path is kept
+        // exactly (every already-passing vector holding one keeps its bytes).
         if matches!(n.name.as_str(), "bng" | "tgl") && send.is_none() && recv.is_none() {
             continue;
         }
@@ -4057,7 +4054,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         }
         // Inert: FED (an edge or a receive name) but its value never leaves (no outgoing
         // connection, no send name). A fully unconnected GUI is NOT inert: it becomes its lowered
-        // library body like any other box (B50: never dropped silently). Under `-fhost-gui` a listed box is never
+        // library body like any other box (never dropped silently). Under `-fhost-gui` a listed box is never
         // inert: the host reads its value.
         let inert = send.is_none()
             && !has_out(n.index)
@@ -4116,15 +4113,14 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 // A receive name with no in-patch sender is kept too when the GUI's value leaves
                 // it (an outgoing connection or a send name), whatever its output reaches: every value GUI (an IEM GUI, `bng`,
                 // `tgl`, `floatatom`) is then a host receiver. pd2hv adds the GUI's `receive`
-                // unconditionally (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt`
-                // QI10), and a receive nothing sends to is a host receiver on the run-time queue
+                // unconditionally, and a receive nothing sends to is a host receiver on the run-time queue
                 // (`plain_host_recvs_all`): the host value sets the GUI and outputs it as Pd
                 // does (`floatatom` stores and outputs it, src/g_text.c `gatom_float`; `tgl`
                 // outputs the float it is sent and toggles on a bang, src/g_toggle.c; `bng`
                 // bangs on anything, src/g_bang.c `bng_float`). On a path that is not the queue
                 // (the static schedule, the render ABI) the receive is a host-less one like a
                 // user `r NAME`, with its warning, or the patch keeps that path's refusal. A
-                // GUI whose value never leaves keeps its refusal (B26).
+                // GUI whose value never leaves keeps its refusal.
                 (senders.contains(r) || has_out(c.idx) || c.send.is_some())
                     && !plain_recv.contains(r)
                     && all_recv.iter().filter(|x| x.as_ref() == Some(r)).count() == 1
@@ -4202,8 +4198,8 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             recvs.push((c.idx, r.clone()));
         }
     }
-    // Cycle 52: each generated box records its GUI (class, node) in `body` (read only by the
-    // D102 warning, which names the GUI the user wrote).
+    // Each generated box records its GUI (class, node) in `body` (read only by the
+    // never-fires warning, which names the GUI the user wrote).
     let gui_class: HashMap<usize, String> = cands
         .iter()
         .filter_map(|c| patch.node(c.idx).map(|n| (c.idx, n.name.clone())))
@@ -4363,7 +4359,7 @@ pub(super) fn expand_values(
                 return None;
             }
             if n.name == "tgl" {
-                // Cycle 47: libs/pd/tgl.pd, like a fed bng.
+                // libs/pd/tgl.pd, like a fed bng.
                 return is_fed_gui_lib(n, has_input).then(|| (n.clone(), has_input));
             }
             if !(is_value_obj(n) || is_table_obj(n) || n.name == "bng") {
@@ -4565,7 +4561,7 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
 /// outlet, control buses) is a control object, and a `print` is among them —
 /// or the node has no input at all (inert; hvcc removes it). Every other value
 /// object (one that can reach a signal object, or a fed one whose output reaches
-/// no print) keeps its refusal, text unchanged (B26), except a
+/// no print) keeps its refusal, text unchanged, except a
 /// [`SIGNAL_LIFTED_VALUE_CLASSES`] object when `lift` is set: it is kept when it
 /// reaches a signal object and every value object it reaches is itself kept (a
 /// lifted object that reaches a refused one would only move the refusal's text).
@@ -4602,7 +4598,7 @@ pub(super) fn observable_values(
     };
     let is_fed = |n: &Node| patch.edges.iter().any(|e| e.dst_node == n.index);
     // The nodes this function judges: a value object, a declared table's reader / writer, a fed `bng` / `tgl`.
-    // Cycle 50: a `tabread` / `tabwrite` of a declared table is a value object here.
+    // A `tabread` / `tabwrite` of a declared table is a value object here.
     let judged = |n: &Node| {
         let fed = is_fed(n);
         is_value_obj(n)
@@ -4652,7 +4648,7 @@ pub(super) fn observable_values(
                 {
                     print = true;
                 }
-                // Cycle 56: a message into a timed `sig~` ends there (its value cell, an
+                // A message into a timed `sig~` ends there (its value cell, an
                 // action); what follows `sig~` is the signal graph, read back only through a
                 // `snapshot~` whose own control outlet is reached separately.
                 if sigctl && d.kind == NodeKind::Object && d.name == "sig~" {

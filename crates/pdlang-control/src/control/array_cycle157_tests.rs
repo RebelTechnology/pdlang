@@ -1,9 +1,9 @@
-//! Cycle 157 (w1-arrayread, D5 / B-OP10 step 3): vanilla Pd 0.56-5's reading `array` subcommands (pure-data f009fd8d
+//! Vanilla Pd 0.56-5's reading `array` subcommands (pure-data f009fd8d
 //! src/x_array.c) in libpd / pdlang mode: `array define` (a declaration), `array size` (a bang outputs the length),
 //! `array sum`, `array get`, `array max` and `array min` over a table nothing writes, on the run-time queue (qsim.rs
 //! `QSim::pd_array_q`), run here through `desugar_gui` and `ControlPlan::build` on the queue's reference machine.
 //! Every shape pdlang does not build is refused with its own text naming `array <subcommand>`; hvcc mode keeps its
-//! refusal. The renders against libpd: 35ea9b65:harness/evidence/array-cycle157/RESULTS.md.
+//! refusal.
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -184,7 +184,7 @@ fn a_metro_onset_and_a_count_message_read_at_run_time() {
 #[test]
 fn each_unbuilt_shape_is_refused_by_name() {
     let one = |obj: &str| pt(&load_read(obj, false), CompatMode::Pdlang);
-    // Cycle 163 (w1-arrq): `array quantile` / `array random` are lowered (arrq_cycle163_tests.rs).
+    // `array quantile` / `array random` are lowered (arrq_cycle163_tests.rs).
     let cases: [(Patch, &str); 6] = [
         (one("array set ta"), PD_ARRAY_SET_REFUSAL),
         (one("array define -k tb 4"), PD_ARRAY_KEEP_REFUSAL),
@@ -212,7 +212,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
     assert_eq!(w[0].name, super::warn::EXTRA_ARGUMENTS);
     assert_eq!(q.nodes, one("array sum ta 1 2").nodes);
     assert_eq!(qprints(&q, 64), qprints(&one("array sum ta 1 2"), 64));
-    // A float into `array size` resizes the table. Cycle 166 (w1-arrsize): a constant one is lowered
+    // A float into `array size` resizes the table. A constant one is lowered
     // (arrsize_cycle166_tests.rs); a run-time one (a host receiver) keeps the refusal.
     let body = format!(
         "{}#X obj 0 0 r pin;\n#X obj 0 0 array size ta;\n#X obj 0 0 print p;\n\
@@ -243,7 +243,7 @@ fn each_unbuilt_shape_is_refused_by_name() {
     );
     assert!(refusal(&pt(&body, CompatMode::Pdlang))
         .contains("`array get` with a run-time onset or count"));
-    // A table something writes (here a control `tabwrite`). Cycle 159 (w1-mtabrange, B88): built, read from the
+    // A table something writes (here a control `tabwrite`). Built, read from the
     // table's queue cells (mtabrange_cycle159_tests.rs).
     let body = format!(
         "{}#X obj 0 0 loadbang;\n#X obj 0 0 array sum ta;\n#X obj 0 0 print p;\n#X obj 0 0 tabwrite ta;\n\

@@ -14,7 +14,7 @@ fn plan(pd: &str) -> QueuePlan {
 fn err(pd: &str) -> String {
     ControlPlan::build(&parse_patch(pd).expect("parses")).expect_err("refused")
 }
-/// The reference trace in hvcc's test_midi_out.cpp sendHook text (quotes [D4]); a print as
+/// The reference trace in hvcc's test_midi_out.cpp sendHook text; a print as
 /// test_midi.cpp prints it.
 fn trace(q: &QueuePlan, ev: &str) -> Vec<String> {
     q.run_host(48000.0, &super::midiin_tests::events(ev))
@@ -55,7 +55,7 @@ fn trace(q: &QueuePlan, ev: &str) -> Vec<String> {
         .collect()
 }
 
-/// The send identities = hvcc's test_midi_out.cpp hashes (quotes [D3]).
+/// The send identities = hvcc's test_midi_out.cpp hashes.
 #[test]
 fn midi_out_send_hashes_are_hvccs() {
     let want = [
@@ -99,7 +99,7 @@ fn reference_matches_all_midi_out_goldens() {
     assert_eq!(n, 13);
 }
 
-/// The hook is called BEFORE the in-patch receivers of the extern send's name ([G1]), and between
+/// The hook is called BEFORE the in-patch receivers of the extern send's name, and between
 /// prints in dispatch order (probes p55c / p55d).
 #[test]
 fn host_send_order_vs_receive_and_print() {
@@ -119,15 +119,15 @@ fn host_send_order_vs_receive_and_print() {
     );
 }
 
-/// Refusals: `midiout`, a MIDI output object coupled to the signal graph (and cycle 54's text
+/// Refusals: `midiout`, a MIDI output object coupled to the signal graph (and the MIDI input refusal's text
 /// kept when a MIDI input object is present), extra creation args, a wrong-shape extern send;
 /// a plain `s x @hv_param` keeps its old refusal.
 #[test]
 fn midi_out_refusals() {
-    // Cycle 89 (B99 (a)): `midiout` is lowered (r55_01 `midiin` -> `midiout` is retired from corpus-errors; the
+    // `midiout` is lowered (r55_01 `midiin` -> `midiout` is retired from corpus-errors; the
     // forms f87_mo23 / mo24 are the same shape and MATCH hvcc). The tests of its rules are midiout_cycle89_tests.rs.
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X connect 0 0 1 0;\n");
-    // Cycle 88 (B99 (b)): r55_02 (noteout beside a msg -> osc~ frequency) and notein -> noteout + osc~ now lower;
+    // r55_02 (noteout beside a msg -> osc~ frequency) and notein -> noteout + osc~ now lower;
     // an env~ (signal -> control) coupling is refused with the object's text and the failing edge.
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 60 100;\n#X obj 0 60 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n");
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 noteout;\n#X obj 90 30 osc~;\n#X obj 90 60 dac~;\n#X connect 0 0 2 0;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n");
@@ -157,7 +157,7 @@ fn midi_out_refusals() {
         "{}",
         e
     );
-    // Cycle 58 (B60 step 3): a plain `s x @hv_param` is a host PARAMETER send now (a bang:
+    // A plain `s x @hv_param` is a host PARAMETER send now (a bang:
     // n = 0 atoms); its old "more than one argument" refusal is gone.
     let q = ControlPlan::build(&parse_patch("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 30 s x @hv_param;\n#X connect 0 0 1 0;\n").unwrap())
             .unwrap()

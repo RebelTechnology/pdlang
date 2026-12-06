@@ -1,9 +1,8 @@
-//! Cycle 108 (w2-pipebang, B105 (n); G6): `pipe` under `-fcompat=libpd` follows Pd 0.56-5's `pipe_list`
+//! `pipe` under `-fcompat=libpd` follows Pd 0.56-5's `pipe_list`
 //! (`x_time.c:563-616`): a bang sends the stored float (`pd_defaultbang` calls the list method with no atoms,
 //! `m_class.c:303-308`), a float or an all-float list stores atom 0 (atom 1 sets the delay first), `flush` sends
 //! the newest pending message first (`:618-621`), and the delay inlet takes a float only (`m_obj.c:247`, any other
-//! message is `inlet_wrong`). hvcc mode is unchanged (its `__delay` schedules a copy of the whole message). The
-//! renders against libpd are in `35ea9b65:harness/evidence/pdpipe-cycle108/RESULTS.md`.
+//! message is `inlet_wrong`). hvcc mode is unchanged (its `__delay` schedules a copy of the whole message).
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -238,7 +237,7 @@ fn trace(p: &TimedPlan, sr: f64, horizon: u64) -> Vec<(u32, String)> {
         .collect()
 }
 
-/// p4 on the TIMED path (prints; hvcc timing is kept there, PLAN D110): a float 3, a bang at 10 ms, a list `6 2`
+/// p4 on the TIMED path (prints; hvcc timing is kept there): a float 3, a bang at 10 ms, a list `6 2`
 /// at 20 ms. Pd prints 3, 3, 6 (`p4_pd_console.txt`); the list sets the delay to 2 ms first.
 #[test]
 fn pdpipe_timed_path() {

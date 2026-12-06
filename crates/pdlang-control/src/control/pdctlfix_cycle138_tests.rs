@@ -1,10 +1,10 @@
-//! Cycle 138 (w2-pdctlfix, B105): the libpd / pdlang-mode control fixes from cycle 137's audit
-//! (`35ea9b65:harness/evidence/pdlibaudit-cycle137/RESULTS.md` section 3 A-E): a delay / metro / timer creation tempo and unit
+//! The libpd / pdlang-mode control rules from an audit of the pd-mode library objects: a delay / metro / timer
+//! creation tempo and unit
 //! other than 1 ms and a `tempo` message are refused (plan.rs `check_pd_clock_units`), a fed tgl sends Pd's nonzero,
 //! stripnote stores a list's velocity 0, and clip is Pd's `clip_float` / `clip_bang` (lo > hi, NaN, -0, default
-//! args, bang, list). Each expected value is libpd 0.56-5's (the probes `35ea9b65:harness/evidence/pdctlfix-cycle138/`).
+//! args, bang, list). Each expected value is libpd 0.56-5's.
 //! The tests use only the plan / queue entry points and literal texts, so they also build on the parent commit,
-//! where each one fails (`35ea9b65:harness/evidence/pdctlfix-cycle138/RESULTS.md`, "Tests on the parent").
+//! where each one fails ("Tests on the parent").
 use crate::control::*;
 use crate::pdparse::CompatMode;
 

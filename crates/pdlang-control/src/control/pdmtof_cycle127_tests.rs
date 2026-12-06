@@ -1,6 +1,6 @@
-//! Cycle 127 (w1-pdmtof, D2): Pd 0.56-5's x_acoustics (`mtof ftom dbtopow dbtorms powtodb rmstodb`) under libpd /
+//! Pd 0.56-5's x_acoustics (`mtof ftom dbtopow dbtorms powtodb rmstodb`) under libpd /
 //! pdlang on the static and run-time-queue paths (`ops.rs` `pd_acoustic`); hvcc mode keeps hvcc's libs/pd
-//! abstractions (C3). The renders vs libpd (every probe inf in both modes) are `35ea9b65:harness/evidence/pdmtof-cycle127/` (its probe generator `844c83ab:harness/testdata/pdmtof-cycle127/gen_probes.py`).
+//! abstractions.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
@@ -66,7 +66,7 @@ fn same(a: f32, b: f32) -> bool {
 }
 
 /// The constants are the decimal literals of x_acoustics.c, rounded once to double (the disassembled `.rodata.cst8`
-/// of libpd.a's x_acoustics.o, `35ea9b65:harness/evidence/pdmtof-cycle127/RESULTS.md` section 1).
+/// of libpd.a's x_acoustics.o,  section 1).
 #[test]
 fn constants_are_x_acoustics_literals() {
     use pd_acoustic_k as K;
@@ -120,7 +120,7 @@ fn hv_mtof(m: f32) -> f32 {
 }
 
 /// mtof is Pd's double form, not hvcc's `440 * powf(2, (m - 69) / 12)`: 33.3 differs by one ulp (the drift of
-/// cause A of FascinationMachine II, 35ea9b65:harness/evidence/fm2diag-cycle126/RESULTS.md; probe s_mtof_2's right channel).
+/// cause A of FascinationMachine II,; probe s_mtof_2's right channel).
 #[test]
 fn mtof_is_not_hvcc_form() {
     let pd = pd_acoustic(UnOp::PdMtof, 33.3);
@@ -199,7 +199,7 @@ fn queue_body(obj: &str) -> String {
 }
 
 /// The run-time queue in libpd and pdlang mode: the value is a `QE::Un(Pd..)`, and the reference machine
-/// (`rt_unop`) gives `pd_acoustic` of each input; hvcc mode builds none (C3).
+/// (`rt_unop`) gives `pd_acoustic` of each input; hvcc mode builds none.
 #[test]
 fn queue_follows_pd() {
     for (obj, op) in OBJS {
@@ -238,7 +238,7 @@ fn queue_follows_pd() {
     }
 }
 
-/// hvcc mode (C3): the static path keeps hvcc's libs/pd abstraction (mtof = `440 * powf(2, (m - 69) / 12)`).
+/// hvcc mode: the static path keeps hvcc's libs/pd abstraction (mtof = `440 * powf(2, (m - 69) / 12)`).
 #[test]
 fn hvcc_mode_unchanged() {
     let got = static_prints(&pp(&static_body("mtof", &[33.3, 69.5]), CompatMode::Hvcc));

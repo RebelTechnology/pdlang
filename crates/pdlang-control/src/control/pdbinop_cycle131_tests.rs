@@ -1,8 +1,8 @@
-//! Cycle 131 (w1-pdbinoptrig, D2): under libpd / pdlang a bang into a control binop's left inlet sends `f1 op f2`
+//! Under libpd / pdlang a bang into a control binop's left inlet sends `f1 op f2`
 //! (Pd 0.56-5 x_arithmetic.c `binop1_bang`, f1 the last float the left inlet got, 0 at creation), and a
 //! `[trigger]`'s `f` outlet sends Pd's float for a non-float message (x_connective.c `trigger_list`: `argc ?
 //! atom_getfloat(argv) : 0`; `trigger_anything` sends nothing). Both on the static and run-time-queue paths; hvcc
-//! mode unchanged (C3). The probes vs libpd are `35ea9b65:harness/evidence/pdbinop-cycle131/`.
+//! mode unchanged.
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
 
@@ -69,7 +69,7 @@ fn k0(op: BinOp) -> f32 {
     }
 }
 
-/// Cycle 133 (w1-pdbinop): the pd-mode op and creation k (`pd_binop`; Pd's `atan2_new` starts with f2 = 0).
+/// The pd-mode op and creation k (`pd_binop`; Pd's `atan2_new` starts with f2 = 0).
 fn pd_op_k0(op: BinOp) -> (BinOp, f32) {
     let k = if op == BinOp::Atan2 { 0.0 } else { k0(op) };
     (pd_binop(op, true), k)
@@ -226,7 +226,7 @@ fn static_trigger_f_on_non_float() {
     assert_eq!(sim::pd_trigger_f(&[MAtom::Stop]), None);
 }
 
-/// Run-time queue: `metro 1 -> [t f]` sends 0 per tick (cycle 130's ADSR shape `[t f 0]` on a bang).
+/// Run-time queue: `metro 1 -> [t f]` sends 0 per tick (an ADSR's `[t f 0]` shape on a bang).
 #[test]
 fn queue_trigger_f_on_bang() {
     let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 1;\n#X obj 0 0 t f 0;\n#X obj 0 0 print F;\n\
@@ -245,7 +245,7 @@ fn queue_trigger_f_on_bang() {
     assert_eq!(qsim::pd_trigger_qf(&[QAtom::Sym("foo".into())]), None);
 }
 
-/// hvcc mode (C3): a bang into a binop is ignored and `[t f]` sends nothing on a bang, on both paths.
+/// hvcc mode: a bang into a binop is ignored and `[t f]` sends nothing on a bang, on both paths.
 #[test]
 fn hvcc_mode_unchanged() {
     for (obj, op) in KINDS {
