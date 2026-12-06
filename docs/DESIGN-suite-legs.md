@@ -15,7 +15,7 @@ marker file; a generator stays with the leg outside `tests/`.
 ## 1. The legs of `full`
 
 Wall time: the leg's own `wall time` line in a recent warm full gate on one host (blank: the leg prints none).
-"Moves": a task-probe checker; "stays": an end-to-end run DEL9 lets stay. Line numbers are those of the tree with
+"Moves": a task-probe checker; "stays": an end-to-end run the migration rule lets stay. Line numbers are those of the tree with
 section 5's steps 1-7 built; a row of a leg that is gone keeps the numbers of the tree before its step. The tiers
 outside `full`, and the `harness/` files, are section 7's.
 
@@ -27,7 +27,7 @@ outside `full`, and the `harness/` files, are section 7's.
 | `build_candidates`: ARM render emit + link (`:281-285`) | `render-emit-mul-arm` of `test-osc.pd` links with `harness/pdlang_render_shim.c` for the Cortex-M4F | `$PATCH` | | gone (step 3): `sweep_quick`'s ARM link of the same row | none |
 | `build_candidates`: ARM `.f64` count (`:286-294`) | no `.f64` or `<unknown>` instruction in that object, decoded for the Cortex-M7 | the ARM object | | gone (step 3): `harness/sweep.py:373` `arm_f64_count` on the same object; the suite's `fma` check on `-hvcc-thumbv7em` rows | none |
 | `build_candidates`: Cortex-M7 ctx link (`:296-309`) | the public driver's `-c --target=thumbv7em-none-eabihf -mcpu=cortex-m7` object links with `harness/pdlang_ctx_shim.c` (FPv5-D16, `:154`) and decodes with no `<unknown>` | `$PATCH` | | moved (section 5 step 3 built: `build_candidates` is the cargo build alone) | a CPU argument and a derived `-thumbv7em-m7` row; a decode check |
-| `example_run` (`:1336-1347`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | 4 | stays (decision D109: the `example` leg keeps them) | none |
+| `example_run` (`:1336-1347`) | the user guide's commands, the C host example vs the harness render, `docs/OBJECTS.md` vs its generator | `docs/USER-GUIDE.md`, `examples/` | 4 | stays (the `example` leg keeps them) | none |
 | `inexact_gate_run` (`:1254-1293`) | 7 specs (`:1253`) of the inexact flags: each library and FM row's render vs the row's default build, within its patch-level limit | the OWL library, FascinationMachine, the OWL map from `$PDLANG_OWLPROG_SRC` (`inexact_map`, `:1237-1244`) | 333 | moved (section 5 steps 6-7 built: the 7 probes are suite rows under every spec); the library and FM rows stay | none |
 | `sweep_quick` (`:269-281`) | every corpus row vs hvcc's native and emcc builds: native / wasm32 renders on the render and ctx ABIs, ARM links, fma counts, `.f64` | `harness/corpus.txt` (275 entries) | 48 | stays (the corpus) | none |
 | `pdcheck_run` x 2 modes (`:381-390`) | no corpus patch, nor any `hvrefused` patch, crashes pdlang on `-c`, `render-emit-mul`, `render-emit-ctx` | the corpora (`corpus.txt`, `corpus-negative.txt`: `harness/pdcheck.py:38`), `tests/patches/hvrefused/` | 6 each | stays | none |
@@ -255,7 +255,7 @@ and is worth it only when a pd-mode wasm32 fault is found that no hvcc-golden ro
 targets, and the one gate on the render ABI (`render-emit-mul*`), which no public build uses (`tests/README.md` "The
 forms sig leg in the suite"). The corpus itself is mostly task probes: of its 275 entries, 92 are suite patches
 (`tests/patches/vanobj/`), judged by the suite vs libpd already, and 172 are `harness/testdata/<topic>/` probes kept
-as corpus rows (section 7.3), the rest hvcc's verbatim tests and `@anchors`. DEL9 lets the corpus stay; a later step can drop the corpus lines that are suite patches
+as corpus rows (section 7.3), the rest hvcc's verbatim tests and `@anchors`. The migration rule lets the corpus stay; a later step can drop the corpus lines that are suite patches
 whose `-hvcc` rows hold the same bars (as the forms sig leg moved), shrinking the leg, but nothing of sweep.py
 moves.
 
@@ -826,9 +826,9 @@ acceptance is 7.7's. Its totals at that tree:
 
 | Tier or leg (`ci/run.sh`) | What it reads | Class | What the suite lacks to take it over |
 |---|---|---|---|
-| `quick` (`:183-243`): fmt, clippy, `cargo test`, the pdtree corpus driver, the layering guard, the self-tests (`:197-241`), `vanilla.py --render-check` (`:239-240`) | the tree; `harness/test_*.py`, `harness/inexact/test_leg.py`, `check_march_cpus.sh --self-test` | stays: unit tests and the self-tests of runners that stay; `test_control_model.py` (`:205-206`) leaves with the `model` tier (step 12), and `test_control_vectors.py` (`:203-204`) keeps only the parts of `control_vectors.py` that `fm_report.py:40` and `bench_pd.py:382` (now the loop repo's `pdlang-tools/bench/bench_pd.py`) import | none |
+| `quick` (`:183-243`): fmt, clippy, `cargo test`, the pdtree corpus driver, the layering guard, the self-tests (`:197-241`), `vanilla.py --render-check` (`:239-240`) | the tree; `harness/test_*.py`, `harness/inexact/test_leg.py`, `check_march_cpus.sh --self-test` | stays: unit tests and the self-tests of runners that stay; `test_control_model.py` (`:205-206`) leaves with the `model` tier (step 12), and `test_control_vectors.py` (`:203-204`) keeps only the parts of `control_vectors.py` that `fm_report.py:40` and `bench_pd.py:382` (now outside this repository, under `PDLANG_BENCH_SRC`) import | none |
 | the legs of `full` (`:283-300`) | section 1's table | stay: end-to-end (section 1, section 4) | none |
-| `bench` (`:306-317`) | `bench_pd.py`, `bench_fm.py` on a release build (moved since to the loop repo's `pdlang-tools/bench/`, Q1) | a measurement (G4), no probe and no verdict | a question (7.4, Q1), decided: the scripts moved, the tier runs them |
+| `bench` (`:306-317`) | `bench_pd.py`, `bench_fm.py` on a release build (moved since out of this repository, mounted from `PDLANG_BENCH_SRC`, Q1) | a measurement (hvcc-mode speed and `.text`), no probe and no verdict | a question (7.4, Q1), decided: the scripts moved, the tier runs them |
 | `sweep` (`:323-345`) | `harness/corpus.txt`, all geometries | the corpus, end-to-end: may stay | none |
 | `sweep-neg` (`:351-373`) | `harness/corpus-negative.txt` (65 lines; also `harness/pdcheck.py:38`'s default corpora, so `full`'s pdcheck compiles its patches) | a per-leg checker: task-probe variants (`<orig> => <variant>`, `expect=fail`) that the sweep's SNR bar must reject, run by no gate | nothing for pdlang's output; the bar it tests is the sweep's own (a question, Q3) |
 | `model` (`:619-709`) | `delay_model.py`, `control_model.py`, `control_timed_model.py` vs hvcc native + emcc; hvcc's `test-delwrite`, `test-line`, `test-phasor-*`; the probes `crates/pdlang-control/testdata/timedmodel/probes/` (`:679`) and `metro-pipe-probes/45/46` (`:686-689`) | a per-leg checker (a Python spec of hvcc, judged against hvcc) with task probes; no pdlang build | nothing: 7 of its 8 positive probes are `ctlprobe-*-hvcc` rows judged against hvcc's own C (`tests/cases/ctlprobe.mk:161-304`), `t4_loadbang_subpatch_depth` is not; the negative probe `n1` tests the model |
@@ -848,9 +848,9 @@ acceptance is 7.7's. Its totals at that tree:
 | inputs of `full`'s legs | `corpus.txt`, `corpus-negative.txt` (`pdcheck.py:38`), `plib/gate-patches.txt`, `plib/main-files.txt`, `midi_test_events.txt`, `inexact/limits.tsv`, the baselines the legs read (`pdref-pd.json` `:395`, `pdref-held-<mode>.json` `:398`, `deviations-pdlang.txt` `:426`, `plibpd-<mode>.json` `:469`, `fmpd-<mode>.json` `:514`, `plibpd-` / `fmpd-deviations-pdlang.txt` by name, `plibpd.py:693`, `fmpd.py:194`) | the runners | the corpus and its baselines: stay | none |
 | read by the tests and example legs | `forms/vanilla.py`, `forms/pd_classes.c`, `forms/vanilla-0.56-5.tsv` (`tests/tools/validate.py:622`, `pdtree.rs:2135`), `hvcc_scope.py` (`validate.py:571`), `pd_src.sh` (`tests/Makefile:71`), `gen_objects.py` (`examples/check_example.py:287`) | the suite and the example | generators of suite rows and docs: stay outside `tests/` (the migration rule) | none |
 | `quick` | `check_layers.py` (`:198`), `check_march_cpus.sh` (`:237`), the 20 self-tests `test_*.py` / `test_irdiff_mode.sh` / `inexact/test_leg.py` (`:200-236`; `test_plib.py` is `plib_gate_run`'s, `:1196`) | `quick` | the layering guard, the LLVM-bump check and the runners' self-tests: stay with their runners | none |
-| tier runners outside `full` | `delay_model.py`, `control_model.py`, `control_timed_model.py` (`model`), `ext_signal_check.py`, `ext_descgen_driver.c` (`cyclone-ext`), `bench_pd.py`, `bench_fm.py`, `bench_pd_driver.c` (`bench`; now the loop repo's `pdlang-tools/bench/`), `variants.py`, `variant-specs/` (`variants`; deleted, `git show 8549208c:harness/variants.py`) | 7.1's tiers | as their tier: the models go (step 12), the rest by Q1, Q2, Q4 | as 7.1 |
-| tools (a document and at most their self-test) | `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`, `aeabi_census.py`, `loop_census.py`, `ext_descgen.py` (the cyclone repo's `make check`), `wasm_candidate.sh`, `pdref-rows.txt` (the `pdref` tier's `--rows` example, `:1138`), `owl/` (9 files: the OWL pedal's dev-test tools, D6) | `AGENTS.md`, the docs | tools: may stay (no probe, no leg) | none |
-| documents only, nothing else | `bench.sh`, `bench_driver.c`, `bench_shim.c` (`docs/BENCH.md`; the `bench` tier runs `bench_pd.py` / `bench_fm.py`, now the loop repo's `pdlang-tools/bench/`, though `bench.sh:10` says the tier invokes it); `baselines/pdcheck-pd.json`, `baselines/pdref-hvcc.json` (`baselines/README.md` only); `forms/emcc_macros11.sh`, `forms/ctlvec-rows-b99.txt`, `forms/sweep-rows-b99.txt`, `forms/sweep-rows-tabw101.txt` (`sweep.py:63`, a docstring); `plib/INVENTORY.md` (`inventory.py`'s output) | nothing runs them | dead | none (step 8) |
+| tier runners outside `full` | `delay_model.py`, `control_model.py`, `control_timed_model.py` (`model`), `ext_signal_check.py`, `ext_descgen_driver.c` (`cyclone-ext`), `bench_pd.py`, `bench_fm.py`, `bench_pd_driver.c` (`bench`; now outside this repository, under `PDLANG_BENCH_SRC`), `variants.py`, `variant-specs/` (`variants`; deleted, `git show 8549208c:harness/variants.py`) | 7.1's tiers | as their tier: the models go (step 12), the rest by Q1, Q2, Q4 | as 7.1 |
+| tools (a document and at most their self-test) | `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`, `aeabi_census.py`, `loop_census.py`, `ext_descgen.py` (the cyclone repo's `make check`), `wasm_candidate.sh`, `pdref-rows.txt` (the `pdref` tier's `--rows` example, `:1138`), `owl/` (9 files: the OWL pedal's dev-test tools) | `AGENTS.md`, the docs | tools: may stay (no probe, no leg) | none |
+| documents only, nothing else | `bench.sh`, `bench_driver.c`, `bench_shim.c` (`docs/BENCH.md`; the `bench` tier runs `bench_pd.py` / `bench_fm.py`, now under `PDLANG_BENCH_SRC`, though `bench.sh:10` says the tier invokes it); `baselines/pdcheck-pd.json`, `baselines/pdref-hvcc.json` (`baselines/README.md` only); `forms/emcc_macros11.sh`, `forms/ctlvec-rows-b99.txt`, `forms/sweep-rows-b99.txt`, `forms/sweep-rows-tabw101.txt` (`sweep.py:63`, a docstring); `plib/INVENTORY.md` (`inventory.py`'s output) | nothing runs them | dead | none (step 8) |
 | the forms batches' apparatus | `forms/forms*.py`, `run_forms*.py`, `quotes*.py`, `midisim*.py` and their outputs `hvcc_quotes*.txt`, `mismatch*.txt`, `refused*.txt`, `accepts*.txt` (120 files; `docs/FORMS.md:3-11` names them) | each other and documents | dead generators of the forms tables and probes | none (step 9) |
 | the forms tables | `forms/<object>.{md,tsv}` (317) | `ci/where.py:113`, `docs/FORMS.md` | documentation data of a tool: may stay (no probe, no checker) | none |
 | `forms/probes/` | 3559 `.pd`: 48 named by unit tests (`crates/pdlang-codegen/src/lower/binop_tests.rs:88`, ...), every one by `irdiff_mode.sh:339`'s glob | the unit tests, irdiff | task probes (the 3511 no unit test reads); unit-test fixtures (48) | none (step 9 deleted the 3511; step 21 moved the 48 to `crates/*/testdata/forms-probes/probes/`, and the directory went) |
@@ -866,13 +866,13 @@ acceptance is 7.7's. Its totals at that tree:
 | a generator of a pasted table | `abstractions`: `gen_libcost.py` and its output `libcost.rs.txt` (the table at `pdtree.rs:774-781`; the rest of the entry went with step 10) | 2 | a tool: moved beside its table, to `crates/pdlang-front/testdata/` (step 18) | none |
 | `irdiff_mode.sh`'s probe glob and documents only | none: step 9 deleted the 19 `forms<N>-cycle<M>`; step 10 deleted 40 of its 45 and moved 11 probes into the `jbat` family; step 11 deleted 35 of its 37, moved 27 probes into the `jtop` family, the `owl-devtest` probes to `harness/owl/devtest/probes/` and the two fire patches to `research/wasm-compiler/fire/`, and kept `pdpipe` (a unit-test fixture, above) | 0 | | |
 
-### 7.4 Questions for the operator (the Curator raises them)
+### 7.4 Questions for the operator
 
-- **Q1 `bench`.** A measurement tier (G4 tracks speed and `.text`), no probe and no verdict. Recommendation: it
+- **Q1 `bench`.** A measurement tier (it tracks hvcc-mode speed and `.text`), no probe and no verdict. Recommendation: it
   stays as a tool tier outside `full`; only `bench.sh` / `bench_driver.c` / `bench_shim.c`, which it no longer runs,
-  go (step 8). Decided (the operator: bench and variants "move to the loop repo if still useful, else removed"):
-  the bench is still useful (G4 and D19 track hvcc-mode speed and thumbv7em `.text` with it), so `bench_pd.py`,
-  `bench_fm.py`, `bench_pd_driver.c` and `test_bench_pd.py` moved to the loop repo's `pdlang-tools/bench/`; the
+  go (step 8). Decided (bench and variants move out of this repository if still useful, else are removed):
+  the bench is still useful (hvcc-mode speed and thumbv7em `.text` are tracked with it), so `bench_pd.py`,
+  `bench_fm.py`, `bench_pd_driver.c` and `test_bench_pd.py` moved out of this repository; the
   `bench` tier stays, a thin runner of that directory, mounted read-only from `PDLANG_BENCH_SRC` (as `cyclone-ext`
   runs the pdlang-cyclone repo).
 - **Q2 `variants`.** A tool that pins a pd-mode cause with Pd-equivalent edits; its 6 specs and 2 logs in
@@ -916,7 +916,7 @@ Built: `harness/bench.sh`, `bench_driver.c`, `bench_shim.c`, `harness/baselines/
 `pdref-hvcc.json` are deleted; `docs/BENCH.md` and `harness/baselines/README.md` cite them as
 `git show 3539ec72:<path>`. The `harness/forms/` files (`emcc_macros11.sh`, `ctlvec-rows-b99.txt`,
 `sweep-rows-b99.txt`, `sweep-rows-tabw101.txt`) went with step 9. Under Q1 and Q2 as decided: the bench scripts
-moved to the loop repo's `pdlang-tools/bench/` (`ci/run.sh bench` runs them from the `PDLANG_BENCH_SRC` mount, its
+moved out of this repository (`ci/run.sh bench` runs them from the `PDLANG_BENCH_SRC` mount, its
 self-test first; `quick` no longer runs `test_bench_pd.py`), and the `variants` tier, `variants.py`,
 `test_variants.py` and `harness/variant-specs/` are deleted (`git show 8549208c:<path>`). No pdlang compile was
 removed (the two self-tests `quick` lost never run pdlang, and `full` runs neither tier), so no covdiff.
@@ -987,7 +987,7 @@ from `census.out`'s `tool` rows). Each holds probes, runners and their results; 
 but documents. Work: covdiff of their probes' compiles (the mode their runner compiled, else all three) against the
 suite; move the probes that reach unique lines (with their `.events`, the settings as row arguments); `git rm` the
 rest; fix documents that cite a deleted path as live (a cited result stays citable through git history:
-`git show <commit>:<path>`, as `AGENTS.md` does for `harness/evidence/`). Owned: those entries, the moved rows'
+`git show <commit>:<path>`, as `AGENTS.md` does for the old evidence). Owned: those entries, the moved rows'
 suite files, `docs/*.md` lines that cite them. DoD: as step 9 (no deleted probe in `irdiff_mode.sh --tag --all`, moved
 rows pass, covdiff 0 or explained, `gate worker`).
 
@@ -1347,7 +1347,7 @@ When steps 8-16 are done (13-15 as Q3 and Q4 decide):
   their wrappers (`pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `tests`, `example`,
   `inexact-gate`, `pdcheck`); the report-only end-to-end runs `sweep`, `pdref`, `plibpd`, `fm`, `plib`, `inexact`
   (the corpus, the Patch Library, FascinationMachine: the operator's rule lets them stay); `bench` as a
-  tool, the runner of the loop repo's `pdlang-tools/bench/` (Q1); `cyclone-ext` as the pin check, the arm pool checks
+  tool, the runner of the bench scripts under `PDLANG_BENCH_SRC` (Q1); `cyclone-ext` as the pin check, the arm pool checks
   and `make` calls (Q4). Gone: `model`, `ctlvec`, `sweep-neg`, `variants` (Q2), and `pd_leg_run` / `pd_leg_check` with `harness/ext_signal_check.py` (step 15).
 - `harness/`: the runners, libraries, shims and drivers of those runs (7.2's first two groups), their inputs (the
   corpus, `plib/`, `inexact/`, the baselines), the generators of suite rows and docs (`forms/vanilla.py`,
@@ -1371,7 +1371,7 @@ no gate runs as a checker; none is a task probe judged by a leg of its own.
 
 ### 7.7 Acceptance (points 2 and 4)
 
-The reading DEL9 is judged by, with steps 8-23 built.
+The reading the migration is judged by, with steps 8-23 built.
 
 Point 2, coverage (`make -C tests coverage-behaviour PD_SRC=...` and `make -C tests coverage-code`, the whole suite,
 in the CI container):
@@ -1411,7 +1411,7 @@ tiers are those 7.6 lists, and no other: `quick`, `full`, `bench`, `sweep`, `pdc
   `--self-test` in `quick`; the LLVM-bump check), and `inexact/limits.tsv` (`test_inexact.py:118` holds the suite's
   `INEXACT` rows to it).
 - a tool (1): `ext_descgen_driver.c`, `ext_descgen.py`'s host driver.
-- documents only (29): `owl/` (25: the OWL pedal's dev-test kit, D6, and its 16 `devtest/probes/pdev_*.pd`, which
+- documents only (29): `owl/` (25: the OWL pedal's dev-test kit, and its 16 `devtest/probes/pdev_*.pd`, which
   `owl/devtest/build.sh` builds for the pedal; no gate runs it, the operator does), the per-object form tables
   (`ci/where.py`'s data), `pdref-rows.txt` (the `pdref` tier's `--rows` example, named in the tier's comment,
   `ci/run.sh:777`), `wasm_candidate.sh` (`docs/TOOLCHAIN.md`'s tool), `plib/INVENTORY.md` (`plib/inventory.py`'s
