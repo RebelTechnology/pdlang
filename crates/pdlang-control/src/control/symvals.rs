@@ -1402,6 +1402,22 @@ impl<'a> QSim<'a> {
         )
     }
 
+    /// Pd's `"expected symbolic array name, got number instead"` (`arrayvec_set`, src/d_array.c) for a `set` with a
+    /// float argument into a signal reader: a print line at the `set`, and nothing else.
+    pub(super) fn pd_sig_tab_set_float(&mut self, out: &mut Vec<QStmt>) -> Result<(), String> {
+        let atoms = "expected symbolic array name, got number instead"
+            .split(' ')
+            .map(|s| QAtom::Sym(s.to_string()))
+            .collect();
+        self.push(
+            out,
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms,
+            },
+        )
+    }
+
     /// Cycle 208 (w1-sigtabname): a run-time `set <id>` into a `set`-re-targeted signal reader / writer (`tabread~` /
     /// `tabread4~` / `tabwrite~`), its selector cell `c`. The id selects the candidate's index in the box's
     /// deterministic candidate list (own at 0, [`super::pd_tab_set_names_rt`]'s `|_| true` order from 1): a

@@ -270,6 +270,19 @@ pub(in crate::lower) fn pd_table_w(
         let rt = pdlang_control::control::pd_tab_set_names_rt(patch, reader, &|_| true, false)?.1;
         let names = tabsel_candidates(patch, reader, tabsel_names)?;
         for cand in names.into_iter().filter(|c| *c != name) {
+            // The empty name: a constant `set` that binds no array (no argument, a float, or a name no table of
+            // the patch has; `pd_tab_names_impl`). Pd's reader then has no array and reads 0: a candidate with no
+            // points.
+            if cand.is_empty() {
+                alts.push(TabSig {
+                    interp: reader.name == "tabread4~",
+                    name: cand,
+                    data: Rc::from(Vec::new()),
+                    slot: None,
+                    alts: Vec::new(),
+                });
+                continue;
+            }
             let (cd, cs) = table_by_name(patch, reader, &cand, mtabs, tabsel_names)?;
             if cs.is_some() {
                 return Err(refuse(

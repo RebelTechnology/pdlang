@@ -2202,6 +2202,13 @@ pub fn pd_tab_set_names_rt(
     pd_tab_names_impl(patch, n, Some(rt_ok), resize_check)
 }
 
+/// The shared body of [`pd_tab_set_names`] and [`pd_tab_set_names_rt`]. A libpd / pdlang-mode signal reader
+/// (`tabread~` / `tabread4~`) also takes the constant `set` shapes that leave it with no array, as Pd's `arrayvec_set`
+/// (src/d_array.c) runs them: a `set` with no argument (Pd unsets the name, no post), a `set` with a float argument
+/// ("expected symbolic array name, got number instead", the name left empty) and a `set` naming no table of the patch
+/// ("NAME: no such array" at the `set`). Each puts the empty name `""` (Pd's `&s_`) among the candidates, once, where
+/// the first such `set` is: the queue's selector stores its index and the signal side reads 0 there while no array is
+/// bound (`tabread_tilde_perform`). The control readers, `tabwrite` and `tabwrite~` keep their refusals of those shapes.
 fn pd_tab_names_impl(
     patch: &Patch,
     n: &Node,
@@ -2213,8 +2220,16 @@ fn pd_tab_names_impl(
         _ => return Ok((Vec::new(), false)),
     };
     let refuse = |why: String| Err(cerr(n, &pd_reader_refusal(n, &why)));
+    let sig_reader = patch.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && matches!(n.name.as_str(), "tabread~" | "tabread4~");
     let mut out = vec![own];
     let mut rt = false;
+    let unset = |out: &mut Vec<String>| {
+        if !out.iter().any(|t| t.is_empty()) {
+            out.push(String::new());
+        }
+    };
     for e in patch
         .edges
         .iter()
@@ -2234,6 +2249,11 @@ fn pd_tab_names_impl(
                 continue;
             }
             match l.as_slice() {
+                [_] if sig_reader => unset(&mut out),
+                [_, x] if sig_reader && x.parse::<f64>().is_ok() => unset(&mut out),
+                [_, x] if sig_reader && plain_symbol(x) && !pd_table_defined(patch, x) => {
+                    unset(&mut out)
+                }
                 [_] => {
                     return refuse(format!(
                         "with a `set` with no argument (message box node {}; Pd: bad arguments for message `set`)",
