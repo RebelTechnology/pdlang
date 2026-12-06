@@ -2,7 +2,7 @@
 //! data model and the `expr` / `expr~` parser. It has no dependency, LLVM included; the root
 //! crate `pdlang` re-exports these modules under their old paths.
 
-/// Cycle 136 (w1-ctlexpr, D4 step 1): the `expr` / `expr~` parser and hvcc's control-expr C fold.
+/// The `expr` / `expr~` parser and hvcc's control-expr C fold.
 pub mod expr;
 pub mod pdlex;
 pub mod pdparse;

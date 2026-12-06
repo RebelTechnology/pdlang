@@ -1,4 +1,4 @@
-//! Cycle 139 (w1-pdctlexpr, D4 step 4a): vanilla Pd 0.56-5's control `expr` (`x_vexp.c`, `x_vexp_fun.c`,
+//! Vanilla Pd 0.56-5's control `expr` (`x_vexp.c`, `x_vexp_fun.c`,
 //! `x_vexp_if.c` at pure-data f009fd8d), evaluated at compile time for the libpd / pdlang modes. The oracle is the
 //! `-ffast-math` x86-64 `libpd.a`; every rule below is checked against its disassembly and a probe
 //! (35ea9b65:harness/evidence/pdctlexpr-cycle139/RESULTS.md).
@@ -68,7 +68,7 @@ impl PVal {
 /// The text of every pd-mode refusal of a construct this fold does not build.
 pub(crate) const PD_EXPR_NOT_BUILT: &str = "not built for vanilla Pd's control expr in this mode";
 
-/// Cycle 139: a parser diagnostic as the pd modes give it. The parser's refusals of what hvcc lacks (`$s`, tables,
+/// A parser diagnostic as the pd modes give it. The parser's refusals of what hvcc lacks (`$s`, tables,
 /// strings, stores, fexpr~'s variables, a bare symbol) name hvcc as their cause; in the pd modes they are constructs
 /// this fold does not build. Pd's own limits are its own (`EX_MAX_INLETS` is 100, as hvcc's; Pd: "Empty expression"
 /// is refused too).
@@ -645,7 +645,7 @@ fn call(e: &Ex, f: &str, xs: &[Ex], args: &[f32], cx: &mut PdCtx) -> Result<PVal
     Ok(PVal::F(r as f32))
 }
 
-/// Cycle 139: `e` at RUN TIME on the control queue's reference machine (pd modes): [`eval`]'s value as the
+/// `e` at RUN TIME on the control queue's reference machine (pd modes): [`eval`]'s value as the
 /// `t_float` Pd outputs. The x86 `idiv` traps get the defined results the queue's IR computes (`LONG_MIN / -1` is
 /// `LONG_MIN`, `x % -1` is 0).
 pub fn eval_rt(e: &Ex, args: &[f32]) -> f32 {
@@ -700,7 +700,7 @@ pub(crate) fn pty(e: &Ex) -> Option<PTy> {
 pub(crate) const PD_EXPR_IF_MIXED: &str = "an `if` whose branches have different types (an int and a float) inside an \
      expression is not built on the run-time control queue for vanilla Pd's expr (its type is the chosen branch's)";
 
-/// Cycle 139: the plan-time check of a pd-mode expression the run-time control queue lowers: every `if` below the
+/// The plan-time check of a pd-mode expression the run-time control queue lowers: every `if` below the
 /// top (or below a top-level `if`'s branches) has one static type.
 pub fn check_rt(e: &Ex) -> Result<(), ExprError> {
     fn inner(e: &Ex, top: bool) -> Result<(), ExprError> {

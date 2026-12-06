@@ -1,4 +1,4 @@
-//! Cycle 136 (w1-ctlexpr): the expr parser (both profiles) and the hvcc control-expr C fold.
+//! The expr parser (both profiles) and the hvcc control-expr C fold.
 
 use super::cfold::{eval, eval_f32, ty, CTy, CVal};
 use super::*;
@@ -422,7 +422,7 @@ fn undefined_c_and_build_failures_are_refused() {
 
 #[test]
 fn the_pd_fexpr_profile_reads_history_variables_and_their_index() {
-    // Cycle 142 (w1-pdfexpr): `$xN[e]` / `$yN[e]` with any index expression; `$x` / `$y` alone are `$x1` / `$y1`;
+    // `$xN[e]` / `$yN[e]` with any index expression; `$x` / `$y` alone are `$x1` / `$y1`;
     // the control profile's ladder (`7 / 2` stays two ints for the fold).
     let f = Profile::PdFexpr;
     assert_eq!(sx("$x1[-1] + $y2", f), "($x1[(-1)] + $y2)");
@@ -441,7 +441,7 @@ fn the_pd_fexpr_profile_reads_history_variables_and_their_index() {
 
 #[test]
 fn the_pd_fexpr_profile_refuses_x1_after_a_bare_y() {
-    // Cycle 143 (w3-fexprtype): Pd's lexer gives inlet 1 the type of a bare `$x` / `$y` unchecked and refuses a
+    // Pd's lexer gives inlet 1 the type of a bare `$x` / `$y` unchecked and refuses a
     // later `$x1` when it holds `$y`'s ("inlets can only have one type", x_vexp.c:1981-2007, 2074-2084), in text
     // order across the box's expressions. 35ea9b65:harness/evidence/fexprtype-cycle143/RESULTS.md.
     let f = Profile::PdFexpr;
@@ -475,7 +475,7 @@ fn the_pd_fexpr_profile_refuses_x1_after_a_bare_y() {
 
 #[test]
 fn the_pd_fexpr_profile_reports_inlet_1_typed_by_a_bare_y() {
-    // Cycle 144 (w2-fexprhist): the type Pd's lexer leaves on inlet 1 (`exp_var[0].ex_type`) is ET_YO exactly when
+    // The type Pd's lexer leaves on inlet 1 (`exp_var[0].ex_type`) is ET_YO exactly when
     // the box's last bare `$x` / bare `$y` / `$x1` is a bare `$y`. 35ea9b65:harness/evidence/fexprhist-cycle144/RESULTS.md.
     let f = Profile::PdFexpr;
     for (s, y) in [

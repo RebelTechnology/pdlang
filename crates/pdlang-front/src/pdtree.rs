@@ -1,9 +1,9 @@
 //! pdlang canvas-TREE Pd patch parser (cycle 46, BACKLOG B-OP3 step S2, `docs/DESIGN-parser.md` §2).
 //!
-//! **The production front end (cycle 47, B-OP3 S3).** Every `.pd` the `pdlang` binary reads goes
+//! **The production front end.** Every `.pd` the `pdlang` binary reads goes
 //! through [`parse_patch_file`]: [`PdFile::parse`] then [`PdFile::to_patch`] under [`PRODUCTION`]
 //! (`Compat::Hvcc` since S4: hvcc's ordinal rule and escaped spaces; S3 shipped `Compat::Pdparse`).
-//! S2 (cycle 46) proved `to_patch(Compat::Pdparse) == pdparse::parse_patch` on every reachable
+//! S2 proved `to_patch(Compat::Pdparse) == pdparse::parse_patch` on every reachable
 //! file before anything depended on it; the proof is the test `pdtree::tests::pdtree_corpus`
 //! (`cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`, in `ci/run.sh quick`).
 //! [`crate::pdparse::parse_patch`] stays: the control / lower unit tests call it.
@@ -675,7 +675,7 @@ pub(crate) enum Compat {
     /// numbered by hvcc's reading of the box-index rule, as pdparse numbers them.
     #[cfg(test)]
     Pdparse,
-    /// The production lowering (cycle 47, B-OP3 S4), every mode: nodes numbered by the tree's own
+    /// The production lowering, every mode: nodes numbered by the tree's own
     /// [`Reading`] of the box-index rule ([`boxindex::takes_node`]); D2 fixed — an escaped space
     /// keeps ONE atom (`bladie\ @hv_table` → `bladie @hv_table`, hvcc `split_line`). Everything
     /// else (raw escapes, the `, f N` rule, D3's flat parse of a non-flattenable multi-canvas
@@ -698,7 +698,7 @@ pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
     Ok(p)
 }
 
-/// Cycle 50 (B19 step 13): every `#X array` record of `f` (all canvases, FILE order) as pd2hv
+/// Every `#X array` record of `f` (all canvases, FILE order) as pd2hv
 /// reads it (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]): the name atom
 /// unescaped (an escaped space kept: `array1 @hv_table`), the size atom's text, and the values of
 /// every `#A` row of that array APPENDED in record order — hvcc checks that a row's start index
@@ -710,7 +710,7 @@ pub(crate) fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     let mut v: Vec<(usize, pdparse::ArrayDecl)> = Vec::new();
     for c in &f.canvases {
         for (ai, a) in c.arrays.iter().enumerate() {
-            // B59: finalize_array runs at the canvas's `#X restore` or at the next `#X array`
+            // finalize_array runs at the canvas's `#X restore` or at the next `#X array`
             // of the same canvas (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B2] [B3]).
             let finalized = c.restore.is_some() || ai + 1 < c.arrays.len();
             let rec = &f.records[a.rec];
@@ -744,7 +744,7 @@ pub(crate) fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
 /// parent is the root canvas, that owns nothing but its header, `#X array` records, their `#A` rows and
 /// `#X coords`? pd2hv reads it as a sub-graph holding only `table` objects (no pd ordinal, scope `public`, so
 /// registered in the ROOT graph whatever graph holds it, [A4] [A7] [B3]) and `#X coords` is `pass` [A5]: the
-/// sub-graph adds no object, no let and no connection, and its tables are the same tables the flat (D3) parse of
+/// sub-graph adds no object, no let and no connection, and its tables are the same tables the flat parse of
 /// an abstraction-free file already builds from [`array_decls`]. The control `pd` flattening of a file with a
 /// user abstraction accepts such a canvas (it flattens to nothing). Cycle 101: under Compat::Hvcc EVERY canvas
 /// holding an array, `#X coords` or closed by `graph` flattens (hvcc_quotes101.txt BE01-BE05); this predicate now
@@ -770,7 +770,7 @@ pub(crate) fn is_root_array_graph(f: &PdFile, c: &Canvas) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------
-// S6 part 1 (cycle 48, D96): user abstractions, `$0` / `$N`, `#X declare -path`.
+// User abstractions, `$0` / `$N`, `#X declare -path`.
 // Quotes: 5d0d5ee1:harness/testdata/abstractions-cycle48/hvcc_quotes.txt [A1]-[A24].
 // ---------------------------------------------------------------------------------------------
 
@@ -984,16 +984,16 @@ pub struct LoadInfo {
     /// The `$0` of every user-abstraction instance, in parse order (root = 1001 is not listed): hvcc's
     /// counter in hvcc mode, Pd's (the root + k for the k-th instance) in the pd modes.
     pub(crate) dollar_zeros: Vec<u32>,
-    /// Cycle 65: `#X coords` records dropped from inlined abstraction files (graph-on-parent is
+    /// `#X coords` records dropped from inlined abstraction files (graph-on-parent is
     /// display-only for hvcc, fm1-cycle65 [G1]).
     pub(crate) dropped_coords: usize,
-    /// Cycle 166 (B57): `pdlang: warning:` lines of the load (`libpd` / `pdlang` mode: every `#X connect`
+    /// `pdlang: warning:` lines of the load (`libpd` / `pdlang` mode: every `#X connect`
     /// dropped because a box, outlet or inlet it names does not exist, [`bad_connects`], and, cycle 167, every
     /// `#X connect` repeating an earlier one of its canvas, [`dup_connects`], and every `#X` record of a selector
     /// the canvas has no method for, [`boxindex::XRecord::NoMethod`]), in parse order per file.
     /// The loader prints nothing: its callers print these.
     pub warnings: Vec<String>,
-    /// Cycle 166 (B57): hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), clang-rendered. They are
+    /// hvcc mode's refusals of the same `#X connect`s (hvcc fails on them), clang-rendered. They are
     /// reported only when nothing else refuses the patch first (`compile::build` checks them after the lowering), so
     /// every diagnostic hvcc mode gave before for such a patch is unchanged.
     pub hvcc_refusals: Vec<String>,
@@ -1006,7 +1006,7 @@ pub struct LoadInfo {
 /// Classes whose `$` args are NOT resolved in the ROOT file in hvcc mode (the pre-S6 refusal stays): a signal
 /// delay-line name (corpus-errors row `herr33_h4_dollar`; what hvcc names the table then is not measured). libpd /
 /// pdlang mode resolves them like any arg.
-/// Cycle 49 (B56 first half): `print` LEFT this list -- its label is resolved like any arg, as
+/// `print` LEFT this list -- its label is resolved like any arg, as
 /// hvcc does (measured, ctlstrict-cycle48/logs/labels_hvcc.log: `print a\$1` -> `a0`,
 /// `print a\$0` -> `a1001` at the root).
 const DOLLAR_HELD: &[&str] = &["delwrite~", "delread~", "delread4~", "vd~"];
@@ -1209,7 +1209,7 @@ fn escaped_dollars(raw: &str) -> Vec<usize> {
     out
 }
 
-/// THE front end of the `pdlang` binary since cycle 48 (S6 part 1): [`parse_patch_file`], plus
+/// THE front end of the `pdlang` binary since cycle 48: [`parse_patch_file`], plus
 /// hvcc's abstraction loading and parse-time `$` resolution (DESIGN-parser §2.3 / §2.4):
 /// * every `#X obj` class is looked up as hvcc does ([A4] [A8]): `CLASS.pd` in the directory of
 ///   the file being parsed, then in every search path LAST ADDED FIRST (`search_paths[0]` = the
@@ -1261,7 +1261,7 @@ pub fn load_patch_file_mode(
     load_patch_file_include(path, text, compat, &[])
 }
 
-/// Cycle 165 (B132): [`load_patch_file_mode`] plus the command line's `-I <dir>` abstraction folders, in
+/// [`load_patch_file_mode`] plus the command line's `-I <dir>` abstraction folders, in
 /// command-line order (DESIGN-parser §2.20). A dir that is not a directory is ignored (clang, hvcc's
 /// `add_absolute_search_directory`, Pd's failed open). With no dir this is exactly [`load_patch_file_mode`].
 /// * hvcc mode follows hvcc's `-p` (`pd2hv.py` adds each before `graph_from_file` appends the root dir): the
@@ -1693,7 +1693,7 @@ fn load_with(
         .parent()
         .map(|d| d.to_path_buf())
         .unwrap_or_default();
-    // Cycle 165: hvcc's `-p` dirs precede the root dir in `search_paths` (§2.20); Pd's global path is
+    // hvcc's `-p` dirs precede the root dir in `search_paths` (§2.20); Pd's global path is
     // searched after everything else, in order (`global`).
     let (search, global) = if builtin_first {
         (vec![dir.clone()], include)
@@ -1754,7 +1754,7 @@ fn load_with(
             Ok(Some(p)) => p,
             Err(e) => return Err(LoadError::Parse(e)),
             Ok(None) => {
-                // Cycle 101 (B-OP7 (d)): under Compat::Hvcc an `#X array`, `#A`, `#X coords` or a `graph` canvas no
+                // Under Compat::Hvcc an `#X array`, `#A`, `#X coords` or a `graph` canvas no
                 // longer stops the flattening (hvcc_quotes101.txt BE01-BE05), so cycle 73's array-cause text is gone
                 // and this text names only what still does (pdtree.rs `legacy::nested`).
                 let (msg, at, file) = ex.first_abs.clone().expect("an instance");
@@ -1777,7 +1777,7 @@ fn load_with(
         vf.to_patch_ties(PRODUCTION, builtin_first)
             .map_err(LoadError::Parse)?
     };
-    // Cycle 50: the `#X array` records of the `$`-resolved file ([A16], [P3]).
+    // The `#X array` records of the `$`-resolved file ([A16], [P3]).
     patch.arrays = array_decls(&vf);
     ex.info.places = places::build(&patch, &vf, |ri| {
         by_offset.get(&vf.records[ri].start.offset).cloned()
@@ -1815,7 +1815,7 @@ pub(crate) fn hvcc_lib_cost(class: &str) -> Option<(u32, bool, &'static [&'stati
 }
 
 // ---------------------------------------------------------------------------------------------
-// Cycle 97 (w1-cli0, PLAN D108 / D57): what the public driver (`crates/pdlang-driver/src/driver/`) asks the
+// What the public driver (`crates/pdlang-driver/src/driver/`) asks the
 // front end BEFORE it lowers: which object classes does the file use that pdlang has never heard
 // of, and where is the object / connection a lowering message talks about. Nothing here is called
 // by `load_patch_file` or by the `render-emit-*` commands, so their output is unchanged.
@@ -2114,7 +2114,7 @@ pub fn signal_into_control(f: &PdFile, user_classes: &[String]) -> Vec<SignalInt
     out
 }
 
-/// Cycle 166 (B57): hvcc's lets of each of its library abstractions (`libs/pd/<class>.pd`'s root-canvas `inlet(~)` /
+/// hvcc's lets of each of its library abstractions (`libs/pd/<class>.pd`'s root-canvas `inlet(~)` /
 /// `outlet(~)` objects), generated from the pinned hvcc by crates/pdlang-front/testdata/badconn-cycle166/gen_hvlets.py.
 #[allow(unreachable_pub)] // the generated file declares `pub` items
 mod hvcc_liblets {
@@ -2129,7 +2129,7 @@ fn hvcc_lib_lets(class: &str) -> Option<(usize, usize)> {
         .map(|i| (t[i].1, t[i].2))
 }
 
-/// Cycle 166 (B57): vanilla Pd 0.56-5's inlet / outlet counts of every class it creates with no
+/// Vanilla Pd 0.56-5's inlet / outlet counts of every class it creates with no
 /// arguments, as measured in libpd by cycle 144's inventory (`harness/forms/vanilla-0.56-5.tsv`,
 /// its `inlets` / `outlets` columns; a two-word row such as `list split` is keyed by both words).
 const VANILLA_FORMS_TSV: &str = include_str!("../../../harness/forms/vanilla-0.56-5.tsv");
@@ -2220,7 +2220,7 @@ const PORTS_UNMODELLED: &[&str] = &[
     "scalar",
 ];
 
-/// Cycle 166 (B57): `(inlets, outlets)` of a vanilla Pd 0.56-5 box `class args...`, or `None` when it is not
+/// `(inlets, outlets)` of a vanilla Pd 0.56-5 box `class args...`, or `None` when it is not
 /// modelled (an unknown class: Pd gives a box it cannot create as many dummy lets as its connections need,
 /// `src/g_editor.c` `canvas_connect`). The no-argument counts are the inventory's ([`vanilla_port_table`]);
 /// the classes whose counts follow their arguments are modelled from Pd's constructors (`src/x_connective.c`
@@ -2310,7 +2310,7 @@ pub(crate) enum BadEnd {
     Inlet { class: String, have: usize },
 }
 
-/// Cycle 166 (B57): a `#X connect` that vanilla Pd 0.56-5 refuses at load (`canvas_connect`: "connection
+/// A `#X connect` that vanilla Pd 0.56-5 refuses at load (`canvas_connect`: "connection
 /// failed"; the patch still loads without it) because a box, an outlet or an inlet it names does not exist.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BadConnect {
@@ -2388,11 +2388,11 @@ fn canvas_lets(c: &Canvas) -> (usize, usize) {
     (count(&["inlet", "inlet~"]), count(&["outlet", "outlet~"]))
 }
 
-/// Cycle 166 (B57): what [`bad_connects`] learns of a class from the loader: `Some(lets)` when it is a user
+/// What [`bad_connects`] learns of a class from the loader: `Some(lets)` when it is a user
 /// abstraction (`Some(None)`: unreadable), `None` for any other class.
 pub(crate) type AbsLets = Option<Option<(usize, usize)>>;
 
-/// Cycle 166 (B57): every `#X connect` of `f` (all its canvases) that names a box, an outlet or an inlet that
+/// Every `#X connect` of `f` (all its canvases) that names a box, an outlet or an inlet that
 /// does not exist, as vanilla Pd 0.56-5 sees it (`canvas_connect`). `abstraction` gives the `(inlets, outlets)`
 /// of a class that is a user abstraction in this mode's lookup (`Some(None)`: an abstraction that cannot be
 /// read), `None` for any other class. A box whose counts are not modelled ([`vanilla_ports`], an atom box, an
@@ -2470,7 +2470,7 @@ pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) ->
     out
 }
 
-/// Cycle 167 (B57): a `#X connect` record that repeats an earlier one of the same canvas (same source, outlet,
+/// A `#X connect` record that repeats an earlier one of the same canvas (same source, outlet,
 /// sink and inlet). Vanilla Pd 0.56-5 refuses it at load (`canvas_connect`: `canvas_isconnected`, "io pair
 /// already connected", then "connection failed") and keeps the first; hvcc keeps both
 /// (35ea9b65:harness/evidence/dupconn-cycle167/RESULTS.md).
@@ -2496,7 +2496,7 @@ impl DupConnect {
     }
 }
 
-/// Cycle 167 (B57): every `#X connect` record of `f` (all its canvases) identical to an earlier one of its canvas,
+/// Every `#X connect` record of `f` (all its canvases) identical to an earlier one of its canvas,
 /// in parse order. `bad` are `f`'s [`bad_connects`]: a repeat of a refused connect is itself refused there (Pd
 /// finds no connection to repeat, and the same missing end), so it is never listed here. Only records read from
 /// the file are seen: an edge pdlang makes itself is never a repeat.
@@ -2695,7 +2695,7 @@ struct Expander {
     search: Vec<std::path::PathBuf>,
     /// The root file's dir: a `declare -path` is relative to it ([A15], DESIGN-parser §2.20).
     root_dir: std::path::PathBuf,
-    /// Cycle 165: `libpd` / `pdlang` mode's `-I` dirs, Pd's global search path: searched after `search`, in
+    /// `libpd` / `pdlang` mode's `-I` dirs, Pd's global search path: searched after `search`, in
     /// order (DESIGN-parser §2.20). Empty in hvcc mode (its `-I` dirs are in `search`).
     global: Vec<std::path::PathBuf>,
     /// Canonical paths of the files on the call stack (root first).
@@ -2706,7 +2706,7 @@ struct Expander {
     argdep: Option<String>,
     /// The first inlined instance: (`CLASS` (user abstraction FILE), its box, the file holding it).
     first_abs: Option<(String, Pos, String)>,
-    /// Cycle 145: `libpd` / `pdlang` mode's lookup ([`load_patch_file_mode`]): a name vanilla Pd creates is
+    /// `libpd` / `pdlang` mode's lookup ([`load_patch_file_mode`]): a name vanilla Pd creates is
     /// the built-in class, never a `NAME.pd`.
     builtin_first: bool,
     /// The abstraction boxes of the instance being expanded, from the root file down ([`Origin::chain`]).
@@ -2783,7 +2783,7 @@ impl Expander {
             })
     }
 
-    /// Cycle 166 (B57): for [`bad_connects`], the `(inlets, outlets)` of `class` when it is a user abstraction in
+    /// For [`bad_connects`], the `(inlets, outlets)` of `class` when it is a user abstraction in
     /// this mode's lookup (as [`Expander::expand`] decides it: `block~` and, in a pd mode, a vanilla class never
     /// are): its file's root-canvas `inlet` / `inlet~` and `outlet` / `outlet~` objects (`Some(None)`: unreadable).
     fn abs_ports(&self, local: &std::path::Path, class: &str) -> AbsLets {
@@ -2833,7 +2833,7 @@ impl Expander {
             .unwrap_or_default();
         let mut out = String::new();
         let mut changed = false;
-        // Cycle 166 (B57): a `#X connect` naming a box, outlet or inlet that does not exist. Pd drops it with
+        // A `#X connect` naming a box, outlet or inlet that does not exist. Pd drops it with
         // "connection failed" and loads the patch (`canvas_connect`): the pd modes drop it with a warning. hvcc
         // reports an error and fails (crates/pdlang-front/testdata/badconn-cycle166/runs/hvcc_verdict*.txt): hvcc mode refuses,
         // with hvcc's own lets for an hvcc library abstraction (`list` has 3 outlets there, Pd's `list append` one:
@@ -2890,7 +2890,7 @@ impl Expander {
                 );
             }
         }
-        // Cycle 167 (B57): a `#X connect` repeating an earlier one of its canvas. Pd refuses it ("io pair already
+        // A `#X connect` repeating an earlier one of its canvas. Pd refuses it ("io pair already
         // connected", then "connection failed") and keeps the first: the pd modes drop the repeat with a warning.
         // hvcc keeps both (35ea9b65:harness/evidence/dupconn-cycle167/runs/hvcc_*.txt): hvcc mode keeps both (C3).
         if self.builtin_first {
@@ -2963,7 +2963,7 @@ impl Expander {
                 && !self.builtin_first
                 && sel == Some("obj")
                 && w(4).map(|c| DOLLAR_HELD.contains(&c)).unwrap_or(false);
-            // Cycle 65 (B-OP5 step 1): `#X coords` (graph-on-parent) in any canvas of an inlined
+            // `#X coords` (graph-on-parent) in any canvas of an inlined
             // ABSTRACTION file is display-only for hvcc (fm1-cycle65/hvcc_quotes.txt [G1]: `pass`):
             // it is dropped from the inlined text, so the abstraction flattens as if it had none. It
             // takes no ordinal ([Q9]), so no index moves. The ROOT file's own records are untouched
@@ -3042,7 +3042,7 @@ impl Expander {
                 // for a self-recursion AND for a `print.pd` wrapper of the built-in `print`).
                 let found =
                     if self.builtin_first && crate::vanilla_classes::is_vanilla_class(&class) {
-                        // Cycle 145: Pd's built-in class wins over a same-named abstraction (pd modes)
+                        // Pd's built-in class wins over a same-named abstraction (pd modes)
                         None
                     } else {
                         self.find(&local, &class)
@@ -3170,7 +3170,7 @@ impl Expander {
     fn check_fallthrough(&mut self, f: &PdFile, pos: Pos, class: &str, fall: &[&str]) {
         for name in fall {
             if self.builtin_first && crate::vanilla_classes::is_vanilla_class(name) {
-                // Cycle 145: in a pd mode such a name is Pd's built-in, never the user's file
+                // In a pd mode such a name is Pd's built-in, never the user's file
                 continue;
             }
             if let Some(d) = self
@@ -3257,7 +3257,7 @@ impl Expander {
             text
         };
         let af = Rc::new(PdFile::parse_for(&fname, &text, self.builtin_first));
-        // Cycle 166 (B57): in a pd mode a connect to a missing box is dropped with a warning (`expand`), not refused.
+        // In a pd mode a connect to a missing box is dropped with a warning (`expand`), not refused.
         let es: Vec<String> = af
             .errors()
             .filter(|d| !(self.builtin_first && d.code == "connect-range"))
@@ -3459,9 +3459,9 @@ mod legacy {
     }
 
     /// The control `pd` flattening ONLY (S6: an inlined abstraction must flatten): `Ok(None)`
-    /// where pdparse's eligibility rule would fall back to the flat (D3) parse.
+    /// where pdparse's eligibility rule would fall back to the flat parse.
     ///
-    /// Cycle 73 (w1-fm9, B-OP5 step 9): this S6 path also accepts an ARRAY GRAPH of the root canvas
+    /// This S6 path also accepts an ARRAY GRAPH of the root canvas
     /// ([`is_root_array_graph`]): it is a child canvas like a `pd` one (one ordinal, its restore placeholder kept)
     /// that flattens to nothing; its `#X array` / `#A` / `#X coords` records no longer make the file
     /// unflattenable. The abstraction-free path ([`to_patch`], D3) is unchanged.
@@ -3486,7 +3486,7 @@ mod legacy {
         kids: Vec<usize>,
         depth: u32,
         flattenable: bool,
-        /// Cycle 62 (S5): a `~` object box made the historical rule refuse this canvas (kept apart
+        /// A `~` object box made the historical rule refuse this canvas (kept apart
         /// from `flattenable`, which is every OTHER reason: arrays, `#X coords`, `#A`).
         tilde: bool,
         opaque: bool,
@@ -3515,7 +3515,7 @@ mod legacy {
                 });
             }
         }
-        // Cycle 73: the canvases that are root array graphs (only with `array_graphs`, the S6 path).
+        // The canvases that are root array graphs (only with `array_graphs`, the S6 path).
         let agraph: Vec<bool> = f
             .canvases
             .iter()
@@ -3541,7 +3541,7 @@ mod legacy {
         // (the tables come from [`array_decls`], file-wide). Compat::Pdparse keeps pdparse's rule (the S2 proof).
         let hv_graphs = compat == Compat::Hvcc;
         let mut serial = 0usize;
-        // Cycle 53: a file with a signal -> control class flattens signal sub-canvases too.
+        // A file with a signal -> control class flattens signal sub-canvases too.
         let sigctl = pdparse::file_has_sigctl(raws.iter().map(|r| strip_width(r.trim())));
         for (ri, rec) in f.records.iter().enumerate() {
             let seg = strip_width(raws[ri].trim());
@@ -3582,7 +3582,7 @@ mod legacy {
                 Role::Restore(child) => {
                     let parent = owner_rec;
                     if (agraph[child] || hv_graphs) && toks.get(4) == Some(&"graph") {
-                        // Cycle 73: a root array graph is a child like a `pd` one ([A2] [A3]). Cycle 101 (B-OP7 (d)):
+                        // A root array graph is a child like a `pd` one ([A2] [A3]). Cycle 101 (B-OP7 (d)):
                         // under Compat::Hvcc every `graph` canvas, at any depth (hvcc_quotes101.txt BE01 BE02).
                         frames[parent].kids.push(child);
                     } else if toks.get(4) != Some(&"pd") {
@@ -3607,7 +3607,7 @@ mod legacy {
             if toks.first() == Some(&"#X") {
                 match toks.get(1).copied() {
                     Some("coords") | Some("array") => {
-                        // Cycle 73: not in a root array graph ([A4] [A5]: no ordinal, `pass`). Cycle 101: under
+                        // Not in a root array graph ([A4] [A5]: no ordinal, `pass`). Cycle 101: under
                         // Compat::Hvcc in no canvas (BE03 BE04: a public `table` with no ordinal; `pass`).
                         if fr.depth > 1 && !agraph[cur] && !hv_graphs {
                             fr.flattenable = false;
@@ -3630,7 +3630,7 @@ mod legacy {
                     }
                 }
             } else if toks.first() == Some(&"#A") && fr.depth > 1 && !agraph[cur] && !hv_graphs {
-                // Cycle 101: `#A` only extends the open table (BE05).
+                // `#A` only extends the open table (BE05).
                 fr.flattenable = false;
             }
             if owner_rec != cur {
@@ -3654,7 +3654,7 @@ mod legacy {
                 .iter()
                 .any(|fr| !fr.opaque && fr.depth > 1 && fr.tilde)
         {
-            // Cycle 62 (B72 = B-OP3 S5): a file the historical rule parses flat (D3) ONLY because a
+            // Cycle 62 (B72 = B-OP3 S5): a file the historical rule parses flat ONLY because a
             // SUB-canvas holds a `~` box takes the signal sub-patch flattening (hvcc's reading:
             // Compat::Hvcc only, so Compat::Pdparse stays pdparse::parse_patch, the S2 proof).
             true
@@ -3669,7 +3669,7 @@ mod legacy {
             return Ok(None);
         };
         let mut next_base = 0usize;
-        // Cycle 70 (w1-fm6): record the canvas tree for the snapshot~ order model also on the historical path, but
+        // Record the canvas tree for the snapshot~ order model also on the historical path, but
         // only where a queue snapshot~ can be (a file with a signal -> control object) and only for Compat::Hvcc:
         // every other historical patch stays equal to pdparse::parse_patch (S3 / S4, the pdtree_corpus driver).
         let tree = compat == Compat::Hvcc && sigctl;
@@ -3690,7 +3690,7 @@ mod legacy {
     }
 
     /// pdparse's `flatten_frame` (the splice is pdparse's [`pdparse::splice_child`], cycle 53; with
-    /// `s5`, cycle 62's [`pdparse::splice_child_s5`]). `tree` (cycle 70): fill `Patch::hv_tree` / `hv_outlets`
+    /// `s5`, cycle 62's [`pdparse::splice_child_s5`]). `tree`: fill `Patch::hv_tree` / `hv_outlets`
     /// on the historical path too.
     #[allow(clippy::too_many_arguments)]
     fn flatten_frame(
@@ -3797,7 +3797,7 @@ mod legacy {
                 v.into_iter().map(|p| p.1).collect()
             };
             if s5 {
-                // Cycle 62 (S5): `outlet` / `outlet~` share one x-ranked sequence too ([P5]); the
+                // `outlet` / `outlet~` share one x-ranked sequence too ([P5]); the
                 // signal lets are kept as identity nodes (pdparse::splice_child_s5).
                 let inlets = lets(&["inlet", "inlet~"]);
                 let outlets = lets(&["outlet", "outlet~"]);
@@ -3814,7 +3814,7 @@ mod legacy {
                         && n.name != "outlet~"
                         && !pdparse::is_sig_let(&n.name)
                 });
-                // Cycle 70 (w1-fm6): every CONTROL outlet of this child and what feeds it inside the child
+                // Every CONTROL outlet of this child and what feeds it inside the child
                 // (before the splice drops it): hvcc's `__outlet` leaf ([O8] [O9]).
                 for &o in outlets.iter().filter(|o| !is_sig(**o)) {
                     let srcs: Vec<usize> = cp
@@ -3831,7 +3831,7 @@ mod legacy {
                     &edges, &cp.edges, *r_node, &inlets, &outlets, &is_sig, pd_ties,
                 );
                 edges = spliced;
-                // Cycle 66 (B74 (b)): the canvas tree for hvcc's per-graph signal order (the child's
+                // The canvas tree for hvcc's per-graph signal order (the child's
                 // id, its parent's id, its ordinal = the restore node's local index in the parent).
                 out.canvases.insert(
                     cbase / pdparse::SUB_BASE,
@@ -3846,7 +3846,7 @@ mod legacy {
                 }
                 out.outlet_ranks
                     .extend(cp.outlet_ranks.iter().map(|(k, v)| (*k, *v)));
-                // Cycle 70: the same tree for the snapshot~ order model (both flattenings fill hv_tree).
+                // The same tree for the snapshot~ order model (both flattenings fill hv_tree).
                 out.hv_tree.insert(
                     cbase / pdparse::SUB_BASE,
                     (base / pdparse::SUB_BASE, *r_node - base),
@@ -3880,7 +3880,7 @@ mod legacy {
             }
             let inlets = lets(&["inlet", "inlet~"]);
             let outlets = lets(&["outlet"]);
-            // Cycle 70 (w1-fm6): the canvas tree and every (control) outlet with its in-canvas sources for the
+            // The canvas tree and every (control) outlet with its in-canvas sources for the
             // run-time-queue snapshot~ order model (`Patch::hv_tree` / `hv_outlets`): a sub-patch holding
             // snapshot~ but no `outlet~` takes THIS (historical, cycle 53) flattening, not S5. `canvases` stays
             // S5-only (the delay / s~ rules read it). `tree` = Compat::Hvcc and a signal -> control object in the
@@ -4014,9 +4014,9 @@ mod legacy {
                             } else {
                                 Vec::new()
                             };
-                            // Cycle 61: `adc~` keeps its raw channel tokens too (pdparse.rs).
-                            // Cycle 85 (B95 / B58): `loadbang` / `r __hv_init` too (pdparse).
-                            // Cycle 136 (w1-ctlexpr): `expr` keeps its raw atoms (hvcc's C text: `2` is an
+                            // `adc~` keeps its raw channel tokens too (pdparse.rs).
+                            // `loadbang` / `r __hv_init` too (pdparse).
+                            // `expr` keeps its raw atoms (hvcc's C text: `2` is an
                             // int literal, `2.0` a double; `\,` / `\;` / `$f1` as the file holds them).
                             let body = if (name == "dac~"
                                 || name == "adc~"
@@ -4153,7 +4153,7 @@ mod legacy {
 #[cfg(test)]
 mod abslookup_tests;
 
-/// Cycle 165 (B132): the `-I <dir>` abstraction folders per mode.
+/// The `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
 mod incpath_tests;
 
@@ -4161,11 +4161,11 @@ mod incpath_tests;
 #[cfg(test)]
 mod depth_tests;
 
-/// Cycle 166 (B57): a `#X connect` to a missing box, outlet or inlet.
+/// A `#X connect` to a missing box, outlet or inlet.
 #[cfg(test)]
 mod badconn_tests;
 
-/// Cycle 167 (B57): a `#X connect` repeating an earlier one of its canvas.
+/// A `#X connect` repeating an earlier one of its canvas.
 #[cfg(test)]
 mod dupconn_tests;
 
@@ -4438,7 +4438,7 @@ mod tests {
         );
     }
 
-    // ---- S6 part 1 (cycle 48): the abstraction loader ----
+    // ---- S6 part 1: the abstraction loader ----
 
     /// A fresh directory for one loader test (scratch, removed by the test).
     fn absdir(tag: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
@@ -4969,7 +4969,7 @@ mod tests {
                     "root.pd",
                     &format!("{}#X obj 0 0 loadbang;\n#X obj 7 9 sig;\n", C),
                 ),
-                // Cycle 62: S5 inlines a SIGNAL abstraction (root.pd above). Cycle 65: a GOP one
+                // S5 inlines a SIGNAL abstraction (root.pd above). Cycle 65: a GOP one
                 // (`#X coords`, display-only for hvcc, fm1-cycle65 [G1]) is inlined too; cycle 101: an
                 // ARRAY one too.
                 (
@@ -5027,11 +5027,11 @@ mod tests {
                 ),
             ],
         );
-        // Cycle 62 (S5): the signal abstraction is inlined; its outlet~ is a kept let.
+        // The signal abstraction is inlined; its outlet~ is a kept let.
         let (p, info) = load(&d, "root.pd").expect("S5 inlines a signal abstraction");
         assert_eq!(info.instances, 1);
         assert!(p.nodes.iter().any(|n| n.name == pdparse::SIG_LET_OUT));
-        // Cycle 65: the GOP abstraction is inlined, `#X coords` dropped (same patch as without it).
+        // The GOP abstraction is inlined, `#X coords` dropped (same patch as without it).
         let (p, info) = load(&d, "rootgop.pd").expect("cycle 65 inlines a GOP abstraction");
         assert_eq!((info.instances, info.dropped_coords), (1, 1));
         assert!(
@@ -5039,7 +5039,7 @@ mod tests {
             "{:?}",
             names(&p)
         );
-        // Cycle 101 (B-OP7 (d)): an ARRAY abstraction is inlined too (hvcc_quotes101.txt BE03: a public
+        // An ARRAY abstraction is inlined too (hvcc_quotes101.txt BE03: a public
         // `table` with no ordinal); its table is declared file-wide.
         let (p, info) = load(&d, "rootarr.pd").expect("cycle 101 inlines an array abstraction");
         assert_eq!(info.instances, 1);
@@ -5230,7 +5230,7 @@ mod tests {
         assert!(codes(&tree("")).contains(&"no-canvas"));
     }
 
-    /// S3 (cycle 47): the binary's entry point `parse_patch_file` == `parse_patch` on an accept
+    /// S3: the binary's entry point `parse_patch_file` == `parse_patch` on an accept
     /// case (a flattened control sub-patch) and on reject cases (same record number AND the
     /// same `Display` text `main.rs` prints after `PARSE FAILED: `). No D2 construct in them, so this
     /// holds under either profile; a `#X declare` file too (both number by hvcc's reading).
@@ -5331,7 +5331,7 @@ mod tests {
     }
 
     // ------------------------------------------------------------------------------------------
-    // The PORTABLE corpus driver (B47). Run in the container, from ANY worktree root:
+    // The PORTABLE corpus driver. Run in the container, from ANY worktree root:
     //   cargo test -p pdlang-front --lib -- --ignored pdtree_corpus --nocapture
     // It needs no manifest: hvcc `tests/pd/**` + `pd2hv/libs/**` under PDLANG_HVCC_SRC (default:
     // the path ci/container.sh mounts), the 3 corpora resolved against the worktree root, and the
@@ -5622,7 +5622,7 @@ mod tests {
         )
     }
 
-    /// Cycle 50 (B19 step 13): the binary's front end fills `Patch::arrays` from the tree — the
+    /// The binary's front end fills `Patch::arrays` from the tree — the
     /// name `$`-resolved (root `$0` = 1001, [A16]), an escaped space kept (`b @hv_table`), `#A`
     /// rows appended in record order (a row with a non-number skipped, [P5]); `to_patch` and
     /// `pdparse::parse_patch` leave it empty.
@@ -5654,7 +5654,7 @@ mod tests {
         assert!(pdparse::parse_patch(text).unwrap().arrays.is_empty());
     }
 
-    /// Cycle 100 (D3N, "D3 narrowed"): the files (path suffixes) `Compat::Hvcc` flattens that were read FLAT (D3) before,
+    /// Cycle 100 (D3N, "D3 narrowed"): the files (path suffixes) `Compat::Hvcc` flattens that were read FLAT before,
     /// because their `~` boxes are all in the root canvas and every sub-canvas is control-only. Measured by the driver on
     /// hvcc's `tests/pd` (293), `libs/` (142) and the three corpora: one file. `test-02-fire.pd` is refused by the lowering
     /// both before and after (`moses`: value computation), so it cannot be run against hvcc (docs/DESIGN-parser.md §2.18).
@@ -5677,7 +5677,7 @@ mod tests {
         f.canvases.first().is_some_and(tilde) && f.canvases.iter().skip(1).all(|c| !tilde(c))
     }
 
-    /// Cycle 101 (B-OP7 (d)): does `f` hold a sub-canvas that stopped the flattening before cycle 101 and no longer does
+    /// Does `f` hold a sub-canvas that stopped the flattening before cycle 101 and no longer does
     /// under Compat::Hvcc -- `#X coords` or an `#X array` (with its `#A` rows) in a depth > 1 canvas, or a canvas closed
     /// by `#X restore x y graph` (hvcc_quotes101.txt BE01-BE05)?
     fn g101_carrier(f: &PdFile) -> bool {
@@ -5687,7 +5687,7 @@ mod tests {
             .any(|c| c.coords.is_some() || !c.arrays.is_empty() || c.kind == CanvasKind::Graph)
     }
 
-    /// Cycle 101: the corpus files (path suffixes) the cycle-101 rule changes (G101 carriers in `corpus.txt` /
+    /// The corpus files (path suffixes) the cycle-101 rule changes (G101 carriers in `corpus.txt` /
     /// hvcc mode's expected refusals, `tests/cases/hvrefused.mk`). Each was run through the
     /// sweep against hvcc (or explained) in crates/pdlang-front/testdata/sublets-cycle101/ before it was pinned here.
     /// e73b and r50_03 keep their refusal text on master and the tip (logs/g101scan_r1.txt); s101_c2 is the cycle-101 row.
@@ -5778,21 +5778,21 @@ mod tests {
         let mut tree_err_files = 0usize;
         let mut diag_count: BTreeMap<String, usize> = BTreeMap::new();
         let mut bs_semi: Vec<String> = Vec::new();
-        // S4 (cycle 47): Compat::Hvcc vs Compat::Pdparse per file
+        // S4: Compat::Hvcc vs Compat::Pdparse per file
         let mut hv_differ: Vec<String> = Vec::new();
         let mut hv_labels: Vec<String> = Vec::new();
         let mut hv_reject_change: Vec<String> = Vec::new();
         let mut conns: Vec<String> = Vec::new();
         let mut d12_labels: Vec<String> = Vec::new();
-        // Cycle 62 (S5): files Compat::Pdparse parses flat (D3) that Compat::Hvcc flattens.
+        // Files Compat::Pdparse parses flat that Compat::Hvcc flattens.
         let mut s5_labels: Vec<String> = Vec::new();
         // Cycle 100 (D3N, D3 narrowed): the part of `s5_labels` whose `~` boxes are all in the ROOT canvas (a control-only
         // sub-patch, flattened by the historical rule since cycle 100).
         let mut d3n_labels: Vec<String> = Vec::new();
-        // Cycle 101 (B-OP7 (d)): files Compat::Pdparse parses flat (D3) that Compat::Hvcc flattens because `#X coords`, an
+        // Files Compat::Pdparse parses flat that Compat::Hvcc flattens because `#X coords`, an
         // array or a `graph` canvas no longer stops the flattening ([`g101_carrier`]).
         let mut g101_labels: Vec<String> = Vec::new();
-        // S6 part 1 (cycle 48): load_patch_file per file
+        // load_patch_file per file
         let mut s6_loaded: Vec<String> = Vec::new();
         let mut s6_resolved_only: Vec<String> = Vec::new();
         let mut s6_refused: Vec<String> = Vec::new();
@@ -5879,7 +5879,7 @@ mod tests {
                             && !ph.nesting.is_empty()
                             && g101_carrier(&f)
                         {
-                            // Cycle 101: kept apart from S5 / D3N (their pinned predictions stay as they were).
+                            // Kept apart from S5 / D3N (their pinned predictions stay as they were).
                             g101_labels.push(label.clone());
                         } else if f.canvases.len() > 1
                             && pa.nesting.is_empty()
@@ -5891,7 +5891,7 @@ mod tests {
                             }
                         }
                     }
-                    // Cycle 136 (w1-ctlexpr): Compat::Hvcc keeps an `expr` box's raw atoms in `body` (hvcc's C text);
+                    // Compat::Hvcc keeps an `expr` box's raw atoms in `body` (hvcc's C text);
                     // Compat::Pdparse, like pdparse, does not. That alone is not a carrier difference.
                     let h_cmp = h.clone().map(|mut p| {
                         for n in p
@@ -6064,7 +6064,7 @@ mod tests {
         ));
         d12_labels.sort();
         d12_labels.dedup();
-        // Compat::Hvcc differs on the D2 carriers, the S5 carriers (cycle 62) and the G101 carriers (cycle 101).
+        // Compat::Hvcc differs on the D2 carriers, the S5 carriers and the G101 carriers.
         let mut expect_hv: Vec<String> = d12_labels
             .iter()
             .chain(s5_labels.iter())
@@ -6184,7 +6184,7 @@ mod tests {
             hv_labels, expect_hv,
             "Compat::Hvcc must differ from Compat::Pdparse on exactly the D2 + S5 + G101 carriers"
         );
-        // Cycle 101: the corpus files the G101 rule changes are exactly the pinned ones (each swept against hvcc).
+        // The corpus files the G101 rule changes are exactly the pinned ones (each swept against hvcc).
         let mut g101_got: Vec<&str> = g101_labels
             .iter()
             .filter(|l| sets[*l].iter().any(|s| s.starts_with("corpus")))
@@ -6235,7 +6235,7 @@ mod tests {
             "load_patch_file != parse_patch_file on a file that loads nothing: {:?}",
             s6_mismatch
         );
-        // Cycle 73 (w1-fm9) kept ONE corpus row to be refused BY the loader (corpus-errors e73a_array_graph_in_pd_sub).
+        // Cycle 73 kept ONE corpus row to be refused BY the loader (corpus-errors e73a_array_graph_in_pd_sub).
         // Cycle 101 (B-OP7 (d)) retired it: that patch now loads, lowers and matches hvcc (its array graph nested in a
         // `pd` sub-canvas no longer stops the flattening), so no corpus file is touched by S6 any more, except the
         // probes of a root-file `$0` delay-line name, which hvcc mode now resolves (each swept against hvcc).
@@ -6420,7 +6420,7 @@ mod s5_cycle62_tests {
 }
 
 /// Cycle 100 (w1-d3, B-OP7 (e) part 2): a control-only `pd` sub-patch in a file whose `~` objects are all in the
-/// ROOT canvas is flattened by the historical rule under `Compat::Hvcc` instead of being read FLAT (D3). Quotes:
+/// ROOT canvas is flattened by the historical rule under `Compat::Hvcc` instead of being read FLAT. Quotes:
 /// `35ea9b65:harness/evidence/d3-cycle100/hvcc_quotes100.txt` (BD01-BD09, PE01-PE06) and cycle 99's BC06, BC07, BC10, BC11, BC13.
 #[cfg(test)]
 mod d3_cycle100_tests {
@@ -6650,7 +6650,7 @@ mod d3_cycle100_tests {
         }
     }
 
-    /// A `~` box in a SUB-canvas is still the S5 case (cycle 62), a file with no `~` box still the cycle-41 one.
+    /// A `~` box in a SUB-canvas is still the S5 case, a file with no `~` box still the cycle-41 one.
     #[test]
     fn s5_and_the_tilde_free_case_are_untouched() {
         let s5 = B05.replace("#X obj 10 40 f;", "#X obj 10 40 *~ 2;");
@@ -6706,7 +6706,7 @@ mod d3_cycle100_tests {
     }
 }
 
-/// Cycle 73 (w1-fm9, B-OP5 step 9): root `#X array` graphs in a file with a user abstraction
+/// Root `#X array` graphs in a file with a user abstraction
 /// (`harness/testdata/fm9-cycle73/hvcc_quotes.txt` [A2]-[A7]).
 #[cfg(test)]
 mod fm9_tests {
@@ -6832,8 +6832,8 @@ mod fm9_tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// Cycle 101 (B-OP7 (d)): on the abstraction-free path too a root array graph next to a `pd` sub-canvas no longer
-    /// sends the file to the flat (D3) parse under Compat::Hvcc (cycle 72 / 73 kept it flat): the sub-canvas is
+    /// On the abstraction-free path too a root array graph next to a `pd` sub-canvas no longer
+    /// sends the file to the flat parse under Compat::Hvcc (cycle 72 / 73 kept it flat): the sub-canvas is
     /// flattened, so `nesting` is filled, and the one table is still declared. Compat::Pdparse stays pdparse's.
     #[test]
     fn abstraction_free_file_flattens() {
@@ -6854,7 +6854,7 @@ mod fm9_tests {
 
 /// Cycle 101 (w1-sublets, B-OP7 (d), `35ea9b65:harness/evidence/sublets-cycle101/hvcc_quotes101.txt` BE01-BE09): a sub-canvas holding
 /// `#X coords`, an `#X array` / `#A`, or closed by `#X restore x y graph`, at any depth, no longer sends the file to the flat
-/// (D3) parse under Compat::Hvcc, so its `inlet~` / `outlet~` stay sub-patch lets (never root objects); Compat::Pdparse is
+///  parse under Compat::Hvcc, so its `inlet~` / `outlet~` stay sub-patch lets (never root objects); Compat::Pdparse is
 /// unchanged (the S2 proof). The probe files are the rows of `7b0a12d8:harness/forms/sweep-rows-sublets101.txt`.
 #[cfg(test)]
 mod sublets101_tests {
@@ -6914,7 +6914,7 @@ mod sublets101_tests {
     }
 }
 
-/// Cycle 97 (w1-cli0, D108): the object-class check and the position helpers of the public driver.
+/// The object-class check and the position helpers of the public driver.
 #[cfg(test)]
 mod cli97_tests {
     use super::*;

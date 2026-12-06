@@ -1,6 +1,6 @@
 //! pdlang command-line driver.
 //!
-//! The public interface is the clang-style driver in [`driver`] (cycle 97, PLAN D108):
+//! The public interface is the clang-style driver in [`driver`]:
 //!
 //! ```text
 //! pdlang [options] <file.pd>        # -c | -S | -emit-llvm, -o, --target=, -O<n>, -g, -MD, ...
@@ -104,13 +104,13 @@ fn run(args: &[String]) -> u8 {
 }
 
 /// `pdlang render-emit-{mul,ctx}[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]`
-/// Cycle 58: internal test commands (`pdlang dev ...`, the operator's CLI rule: they are not the
+/// Internal test commands (`pdlang dev ...`, the operator's CLI rule: they are not the
 /// public interface). `dev param-info <file.pd>`: the host-parameter descriptor the ctx module
 /// exports (`pdlang_param_info`, docs/STATE-ABI.md "Host parameters"), computed from the front
 /// end alone, one line per entry; floats as their IEEE-754 bits. Exit 0 (also with no
 /// parameter: one `#` line), 13 unreadable, 14 parse error, 15 refused (the diagnostic on stderr).
 fn dev(raw_args: &[String]) -> u8 {
-    // Cycle 165 (B132): `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
+    // `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
     let (args, include) = match split_include(raw_args) {
         Ok(v) => v,
         Err(e) => {
@@ -152,7 +152,7 @@ fn dev(raw_args: &[String]) -> u8 {
                     return 15;
                 }
             };
-            // Cycle 61 (B66): a patch with an `adc~` first prints hvcc's input channel count
+            // A patch with an `adc~` first prints hvcc's input channel count
             // (getNumInputChannels; param_hv_main.c / pdlang_param_shim.c `info` print the same line).
             match pdlang_codegen::lower::adc_num_inputs(&patch) {
                 Ok(0) => {}
@@ -180,7 +180,7 @@ fn dev(raw_args: &[String]) -> u8 {
             }
         }
         Some("queue-diag") => {
-            // Cycle 64: measurement only (844c83ab:harness/testdata/fire2-cycle64/fire_blockers64.py): the run-time queue's OWN verdict on a patch
+            // Measurement only (844c83ab:harness/testdata/fire2-cycle64/fire_blockers64.py): the run-time queue's OWN verdict on a patch
             // (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes.
             let (rest, seeds) = match split_seed_flag(args, "--random-seed") {
                 Ok(x) => x,
@@ -189,7 +189,7 @@ fn dev(raw_args: &[String]) -> u8 {
                     return EXIT_USAGE;
                 }
             };
-            // Cycle 112 (D1): `-fcompat=` as the render commands (default pdlang), so a caller that explains an
+            // `-fcompat=` as the render commands (default pdlang), so a caller that explains an
             // hvcc-mode emit (harness/plib/plib_report.py) asks in hvcc mode.
             let (rest, compat) = match split_compat(&rest) {
                 Ok(x) => x,
@@ -349,7 +349,7 @@ pub(crate) fn queue_verdict(
 }
 
 /// Remove every `-O0..-O3` from `args`; the last one is the mid-end level, else
-/// [`midend::DEFAULT_LEVEL`] (cycle 113, B114).
+/// [`midend::DEFAULT_LEVEL`].
 fn split_opt_level(args: &[String]) -> (Vec<String>, u8) {
     let mut level = midend::DEFAULT_LEVEL;
     let mut rest = Vec::with_capacity(args.len());
@@ -374,7 +374,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
-    // Cycle 63 (B54): the build's `random` seeds (internal option, beside --noise-seed).
+    // The build's `random` seeds (internal option, beside --noise-seed).
     let (args, random_seeds) = match split_seed_flag(&args, "--random-seed") {
         Ok(v) => v,
         Err(e) => {
@@ -382,7 +382,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
-    // Cycle 104 (B105 step 1): `-fcompat=libpd|hvcc`, anywhere in the argv, as the public driver.
+    // `-fcompat=libpd|hvcc`, anywhere in the argv, as the public driver.
     let (args, compat) = match split_compat(&args) {
         Ok(v) => v,
         Err(e) => {
@@ -390,9 +390,9 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return EXIT_USAGE;
         }
     };
-    // Cycle 113 (B114): `-O0..-O3`, anywhere in the argv, as the public driver; default -O2.
+    // `-O0..-O3`, anywhere in the argv, as the public driver; default -O2.
     let (args, opt) = split_opt_level(&args);
-    // Cycle 165 (B132): `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
+    // `-I <dir>` / `-I<dir>`, anywhere in the argv, as the public driver.
     let (args, include) = match split_include(&args) {
         Ok(v) => v,
         Err(e) => {
@@ -506,7 +506,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             return 13;
         }
     };
-    // Cycle 48 (B-OP3 S6 part 1): user abstractions inlined, `$0` / `$N` resolved as hvcc does;
+    // User abstractions inlined, `$0` / `$N` resolved as hvcc does;
     // a patch without either takes exactly `pdtree::parse_patch_file`'s path. Cycle 156 (M8 O4):
     // load -> build -> verify is `pdlang_codegen::compile::build`, shared with the driver.
     let req = compile::Request {
@@ -825,7 +825,7 @@ fn split_max_sample_rate(args: &[String], default: u32) -> Result<(Vec<String>, 
     Ok((out, sr.unwrap_or(default)))
 }
 
-/// Cycle 165 (B132): strip every `-I <dir>` / `-I<dir>` from the argv (the public driver's spelling, clang's);
+/// Strip every `-I <dir>` / `-I<dir>` from the argv (the public driver's spelling, clang's);
 /// the dirs in order. A `-I` with no value is a usage error.
 fn split_include(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> {
     let mut rest = Vec::with_capacity(args.len());
@@ -852,8 +852,8 @@ fn split_include(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> 
     Ok((rest, dirs))
 }
 
-/// Cycle 104 (B105 step 1): strip `-fcompat=<hvcc|libpd|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
-/// given at most once). Absent: `pdlang` (cycle 112, D1). A bad value or a repeat is a usage error naming it.
+/// Strip `-fcompat=<hvcc|libpd|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
+/// given at most once). Absent: `pdlang`. A bad value or a repeat is a usage error naming it.
 fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), String> {
     let mut rest = Vec::with_capacity(args.len());
     let mut compat: Option<pdparse::CompatMode> = None;
@@ -903,7 +903,7 @@ fn split_noise_seed(args: &[String]) -> Result<(Vec<String>, Option<Vec<i64>>), 
     split_seed_flag(args, "--noise-seed")
 }
 
-/// Cycle 63 (B54): strip `<flag> <s1[,s2..]>` (or `<flag>=<..>`) from the argv (`--noise-seed`,
+/// Strip `<flag> <s1[,s2..]>` (or `<flag>=<..>`) from the argv (`--noise-seed`,
 /// `--random-seed`). `--random-seed` takes the seeds hvcc's generated C passes to `cRandom_init` for
 /// each user `random` box, in file order (the harness reads them from hvcc's own C, never derives them).
 fn split_seed_flag(args: &[String], flag: &str) -> Result<(Vec<String>, Option<Vec<i64>>), String> {
@@ -950,7 +950,7 @@ mod tests {
             .collect()
     }
 
-    /// B35 (cycle 97, D108): the internal commands used wrongly (a missing argument, an unknown
+    /// The internal commands used wrongly (a missing argument, an unknown
     /// `dev` command) exit 2; the driver's command-line errors (no input, an option it does not
     /// know, a second input file, a deleted command name) exit 1; `--help` / `-h` / `--help-all` exit 0. None
     /// writes a file. Run in-process from a fresh, empty working directory (one test: the cwd is
@@ -1025,7 +1025,7 @@ mod tests {
         assert!(left.is_empty(), "usage paths wrote files: {:?}", left);
     }
 
-    /// Cycle 104 (B105 step 1): the render commands take `-fcompat=` anywhere, default pdlang (cycle 112),
+    /// The render commands take `-fcompat=` anywhere, default pdlang,
     /// a bad value or a repeat is a usage error (exit 2).
     #[test]
     fn fcompat_is_stripped_from_render_argv() {
@@ -1033,7 +1033,7 @@ mod tests {
         let (rest, c) = split_compat(&a).unwrap();
         assert_eq!(rest, argv(&["render-emit-mul", "x.pd", "y.o"]));
         assert_eq!(c, pdparse::CompatMode::Libpd);
-        // Cycle 111 (D1 step 2): pdlang, on both render commands.
+        // pdlang, on both render commands.
         for cmd in ["render-emit-mul", "render-emit-ctx"] {
             let (rest, c) = split_compat(&argv(&[cmd, "-fcompat=pdlang", "x.pd", "y.o"])).unwrap();
             assert_eq!(rest, argv(&[cmd, "x.pd", "y.o"]));
@@ -1045,7 +1045,7 @@ mod tests {
         assert!(e.contains("invalid value 'pdx' in '-fcompat=pdx'"), "{}", e);
         let e = split_compat(&argv(&["-fcompat=libpd", "-fcompat=hvcc"])).unwrap_err();
         assert!(e.contains("given more than once"), "{}", e);
-        // Cycle 110 (D1 step 1): the old spelling `pd` is refused and names `libpd`.
+        // The old spelling `pd` is refused and names `libpd`.
         let e = split_compat(&argv(&["render-emit-mul", "x.pd", "-fcompat=pd"])).unwrap_err();
         assert!(e.contains("it was renamed 'libpd'"), "{}", e);
         assert!(e.contains(driver::opts::COMPAT_VALUES_NOTE), "{}", e);
@@ -1075,7 +1075,7 @@ mod tests {
         assert_eq!(run(&argv(&["--version"])), 0);
     }
 
-    /// Cycle 63 (B54): `--random-seed` is stripped like `--noise-seed` (both forms), signed C ints, given once.
+    /// `--random-seed` is stripped like `--noise-seed` (both forms), signed C ints, given once.
     #[test]
     fn random_seed_flag_is_parsed_like_noise_seed() {
         let a = argv(&[

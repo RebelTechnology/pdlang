@@ -9,7 +9,7 @@
 #
 # Every row is on (none is `#off`): they need the displayed value (docs/DESIGN-host-gui.md section 6, G2), the user
 # action of the float boxes and the msg click (G3a), the bng, the old dials and a tgl with its init flag (G3b), and
-# the symbol and list boxes (G3c); phg_dead's rows check the `host-gui-box` warning (G4). ELSE's `knob` has no row: the GUI oracle does not load ELSE, so its user action
+# the symbol and list boxes (G3c); phg_dead's rows check the `host-gui-box` warning. ELSE's `knob` has no row: the GUI oracle does not load ELSE, so its user action
 # and value are judged by lower/abi/hostgui_tests.rs.
 #
 # What each golden's trace holds (docs/DESIGN-host-gui.md section 3; each patch's audio is silence):

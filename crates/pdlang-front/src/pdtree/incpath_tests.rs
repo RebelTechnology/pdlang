@@ -1,4 +1,4 @@
-//! Cycle 165 (B132): the command line's `-I <dir>` abstraction folders ([`load_patch_file_include`]). hvcc mode
+//! The command line's `-I <dir>` abstraction folders ([`load_patch_file_include`]). hvcc mode
 //! follows hvcc's `-p` (the dirs searched after the root dir, LAST FIRST); `libpd` / `pdlang` mode follows Pd's
 //! global search path (after every lookup of today, IN ORDER; a root `declare -path D` that is not a folder of the
 //! root dir is the first `-I` dir holding `D`). Measured on the same tree with the pinned hvcc and libpd:

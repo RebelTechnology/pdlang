@@ -1,4 +1,4 @@
-//! D4 step 1 (cycle 136, w1-ctlexpr): the `expr` / `expr~` box grammar of `docs/DESIGN-parser.md`
+//! D4 step 1: the `expr` / `expr~` box grammar of `docs/DESIGN-parser.md`
 //! section 3, parsed by hand-written precedence climbing (section 3.3) with the two precedence
 //! profiles of section 3.2 as DATA ([`level`]):
 //!
@@ -28,10 +28,10 @@ pub enum Profile {
     HvccSignal,
     /// Control `expr` (C's grammar over hvcc's names [H24]); also Pd's ladder [P3].
     Control,
-    /// Cycle 141: vanilla Pd's `expr~` (libpd / pdlang mode): x_vexp's one grammar, so [`Profile::Control`]'s ladder
+    /// Vanilla Pd's `expr~` (libpd / pdlang mode): x_vexp's one grammar, so [`Profile::Control`]'s ladder
     /// and literals, with `$v` signal variables.
     PdSignal,
-    /// Cycle 142 (w1-pdfexpr, D4 step 5): vanilla Pd's `fexpr~` (libpd / pdlang mode): [`Profile::PdSignal`]'s
+    /// Vanilla Pd's `fexpr~` (libpd / pdlang mode): [`Profile::PdSignal`]'s
     /// grammar with `$xN` / `$yN` (and `$x` / `$y` for `$x1` / `$y1`, x_vexp.c:1981-2012) and their index
     /// `$xN[e]` / `$yN[e]` ([`Ex::Var`]'s `idx`) in place of `$v` (Pd: "$v? works only for expr~").
     PdFexpr,
@@ -84,12 +84,12 @@ impl ExprError {
 /// The marker [`ExprError::render`] appends: `[expr-at <atom>:<offset>]`.
 pub(crate) const EXPR_AT: &str = "[expr-at ";
 
-/// Cycle 142: a `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1972-1980).
+/// A `$v` in an `fexpr~` (Pd's syntax error, x_vexp.c:1972-1980).
 pub const FEXPR_NO_V: &str =
     "`$v` (signal) variables work only in an `expr~` (vanilla Pd: \"$v? works only for \
      expr~\", a syntax error); an `fexpr~` reads its signal inlets as `$x`";
 
-/// Cycle 143: `$x1` after a bare `$y` in an `fexpr~`. Vanilla Pd's lexer gives inlet 1 the type of a bare `$y`
+/// `$x1` after a bare `$y` in an `fexpr~`. Vanilla Pd's lexer gives inlet 1 the type of a bare `$y`
 /// (ET_YO, x_vexp.c:1996-2007) and refuses a later `$x1` (ET_XI) for it (x_vexp.c:2074-2084).
 pub(crate) const FEXPR_ONE_TYPE: &str = "`$x1` after a bare `$y` (no number): vanilla Pd gives inlet 1 the type of the \
      bare `$y` and refuses the box (\"expr: syntax error: inlets can only have one type\"); write `$y1` for the \
@@ -264,7 +264,7 @@ pub enum Ex {
     Var {
         kind: VarKind,
         n: u32,
-        /// Cycle 142: the index expression of `$xN[e]` / `$yN[e]` ([`Profile::PdFexpr`] only), `None` for a bare
+        /// The index expression of `$xN[e]` / `$yN[e]` ([`Profile::PdFexpr`] only), `None` for a bare
         /// variable (Pd: `$xN` is `$xN[0]`, `$yN` is `$yN[-1]`).
         idx: Option<Box<Ex>>,
         loc: Loc,
@@ -566,7 +566,7 @@ fn lex(atoms: &[String], profile: Profile) -> Result<(Vec<(Tok, Loc)>, bool), Ex
                 let digits: String = cs[j + 1..e].iter().map(|x| x.0).collect();
                 let n: u32 = match digits.parse() {
                     Ok(n) if n >= 1 => n,
-                    // Cycle 142: Pd's `$x` / `$y` with no number is `$x1` / `$y1` (x_vexp.c:1981-2005).
+                    // Pd's `$x` / `$y` with no number is `$x1` / `$y1` (x_vexp.c:1981-2005).
                     _ if digits.is_empty()
                         && profile == Profile::PdFexpr
                         && matches!(k, VarKind::X | VarKind::Y) =>
@@ -846,7 +846,7 @@ impl<'t> P<'t> {
                              supported by hvcc",
                         ));
                     }
-                    // Cycle 142: `$xN[e]` / `$yN[e]`, the index any expression (Pd's eval_sigidx evaluates it).
+                    // `$xN[e]` / `$yN[e]`, the index any expression (Pd's eval_sigidx evaluates it).
                     let (_, open) = self.bump();
                     let e = self.expr()?;
                     let (t, l2) = self.bump();

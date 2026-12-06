@@ -65,7 +65,7 @@ pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     Ok(b)
 }
 
-/// Cycle 141: the refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode.
+/// The refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode.
 pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
      pdlang mode yet (vanilla Pd reads the float last sent to it at each block); feed the value through `sig~` and \
      read it as `$v`";
@@ -232,17 +232,17 @@ pub const FEXPR_PD_Y_INDEX_CURRENT: &str = "a constant `$y` history index betwee
      result being computed, which for this expression still holds the sample of 64 samples back, with the previous \
      one) is not built in libpd / pdlang mode; use an index of -1 or below";
 
-/// Cycle 142: the refusal of a constant history index outside the range this lowering builds.
+/// The refusal of a constant history index outside the range this lowering builds.
 pub const FEXPR_PD_INDEX_RANGE: &str = "an `fexpr~` history index outside -64..0 for `$x` or -64..-1 for `$y` \
      (vanilla Pd posts to its console and reads index 0 for a later `$x`, -1 for a later `$y`, the oldest sample \
      for an earlier one) is not built in libpd / pdlang mode";
 
-/// Cycle 142: the refusal of `$yN` with N above the box's expression count.
+/// The refusal of `$yN` with N above the box's expression count.
 pub const FEXPR_PD_Y_RANGE: &str =
     "`$yN` above the `fexpr~`'s expression count (vanilla Pd reads 0 and posts \
      \"not that many expr's\") is not built in libpd / pdlang mode";
 
-/// Cycle 142: the vector size whose history Pd's fexpr~ keeps (`exp_vsize`, Pd's 64-sample block).
+/// The vector size whose history Pd's fexpr~ keeps (`exp_vsize`, Pd's 64-sample block).
 pub const FEXPR_VSIZE: i64 = 64;
 
 /// The ring depth of a box with a run-time history index ([`FxLeaf::Run`]): Pd's current and previous 64-sample
@@ -264,7 +264,7 @@ pub enum FxLeaf {
     Run(VarKind, u32, Ex, usize),
 }
 
-/// Cycle 142: a pd-mode `fexpr~` box as this lowering builds it.
+/// A pd-mode `fexpr~` box as this lowering builds it.
 #[derive(Clone, Debug)]
 pub struct FexprBox {
     /// The expressions in box order, every history leaf replaced by `$f(L+1)`, `L` its index in `leaves`.
@@ -280,7 +280,7 @@ pub struct FexprBox {
     pub xr: Vec<u32>,
     /// The expressions (1-based) read as `$y`, in ring order after `xr`.
     pub yr: Vec<u32>,
-    /// Cycle 144: inlet 1 ends typed by a bare `$y` (Pd's ET_YO, [`expr::ExprBox::inlet1_y`]) and the box reads
+    /// Inlet 1 ends typed by a bare `$y` (Pd's ET_YO, [`expr::ExprBox::inlet1_y`]) and the box reads
     /// `$x1` back: Pd never saves inlet 1's block, so a `$x1[-m]` before the block start reads 0. The slot then
     /// has one more word after the rings, the sample's position in Pd's 64-sample block (i32, 0..63).
     pub x1_zero: bool,
@@ -466,7 +466,7 @@ pub fn pd_fexpr_control_inlets(n: &pdparse::Node) -> Vec<u32> {
     out
 }
 
-/// Cycle 142: parse an `fexpr~` box with vanilla Pd's grammar and check what this lowering builds. `Err` = the
+/// Parse an `fexpr~` box with vanilla Pd's grammar and check what this lowering builds. `Err` = the
 /// message (an `[expr-at A:O]` marker where the parser has a position).
 ///
 /// A `$fN` / `$iN` (N > 1) is inlet N's float: Pd's fexpr~ makes it a float-only proxy inlet (`src/x_vexp_if.c`

@@ -4,7 +4,7 @@
 //! `control` can become its own crate (`lower` depends on `control`, never the reverse); these tests need the whole
 //! graph, so they live in the root crate. The control-plane-only tests stay beside the code in `src/control/`.
 
-/// Cycle 163 (w1-arrq, D5 / B-OP10 step 3): `array quantile` / `array random` over a table, the reference machine
+/// `array quantile` / `array random` over a table, the reference machine
 /// against the JIT of the ctx module (the scalar models and the libpd traces stay in `src/control/arrq_cycle163_tests.rs`).
 mod arrq_cycle163 {
     use crate::control::*;
@@ -156,7 +156,7 @@ mod arrq_cycle163 {
     }
 }
 
-/// Cycle 162 (w1-ctltr4, D5 / B88): the control `tabread4`, the reference machine against the JIT of the ctx module
+/// The control `tabread4`, the reference machine against the JIT of the ctx module
 /// (the scalar model, the clamps and the hvcc refusal stay in `src/control/ctltr4_cycle162_tests.rs`).
 mod ctltr4_cycle162 {
     use crate::control::*;
@@ -318,7 +318,7 @@ mod ctltr4_cycle162 {
     }
 }
 
-/// Cycle 158 (w1-mtab, D5 / B-OP10 step 3 second half, B88): the run-time table written by a metro, the reference
+/// The run-time table written by a metro, the reference
 /// machine against the JIT of the ctx module (the rest stays in `src/control/mtab_cycle158_tests.rs`).
 mod mtab_cycle158 {
     use crate::control::*;
@@ -722,7 +722,7 @@ mod mtabrange_cycle159 {
     }
 }
 
-/// Cycle 134 (w1-pdfiltcoef): under `-fcompat=libpd` / `pdlang` a control float into an inlet of `rpole~` `rzero~`
+/// Under `-fcompat=libpd` / `pdlang` a control float into an inlet of `rpole~` `rzero~`
 /// `rzero_rev~` `cpole~` `czero~` `czero_rev~` sets Pd's scalar for that inlet (ignored while the inlet has a signal
 /// connection), and a list into `biquad~`'s left inlet sets its coefficients as Pd's `sigbiquad_list` (an unstable pole
 /// pair zeroes all five); Pd's `sigbiquad_perform` is the pd-mode kernel. hvcc mode is unchanged. Each pd-mode render is
@@ -1388,7 +1388,7 @@ mod sigset_cycle169 {
         // reader with no array): control/tabsetsig_tests.rs.
         let cases: Vec<(String, &str)> = vec![
             // A `set` whose argument is not one constant plain symbol: a `$1` fed a bang (Pd's `$1` -> 0, a float),
-            // then two atoms. Cycle 208 (w1-sigtabname): the signal reader now accepts a run-time `set $k` id, so a
+            // then two atoms. Cycle 208: the signal reader now accepts a run-time `set $k` id, so a
             // `set` that is neither one constant plain symbol nor a run-time id is refused at the queue dispatch
             // (qsim.rs `send_sig_tabsel`), naming the reader rather than the message box.
             (
@@ -1543,7 +1543,7 @@ mod tabwset_cycle170 {
             .map(|_| ())
     }
 
-    /// Regression (cycle 170): a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the
+    /// Regression: a `tabread~` reads a table (`tb`) that the `tabwrite~` `set`-re-targets, so resolving the
     /// reader's table walks back to the writer's own candidate list. Before the fix `tabw_set_writer` called `tabw_alts`,
     /// which called `table_of` -> `tabw_writer` -> `tabw_set_writer` for the same candidate and overflowed the stack. The
     /// reader is created after the writer (its own `phasor~` source), so Pd runs it before the writer in the DSP chain;
@@ -1659,7 +1659,7 @@ mod tabwsetrt {
 
     #[test]
     fn an_out_of_range_table_a_control_tabwrite_writes_no_longer_refuses() {
-        // Cycle 210 (w1-tabset-narrow): a control `tabwrite wrx` on a table OUTSIDE the `mod 3` id range (an id the
+        // A control `tabwrite wrx` on a table OUTSIDE the `mod 3` id range (an id the
         // counter never reaches). Before cycle 210 the writer's `tabw_alts` took `wrx` as a candidate and refused it
         // (a control-written candidate); now the narrowed list drops it, so the full graph (control plan + signal
         // module) lowers. The extra control tabwrite is unconnected (like a real patch's second writer).
@@ -1748,7 +1748,7 @@ mod bf24_cycle82 {
     }
 }
 
-/// Cycle 50 (B50): an unknown box anywhere in the patch is refused by the class check and, through the whole lowering,
+/// An unknown box anywhere in the patch is refused by the class check and, through the whole lowering,
 /// by `build_ctx_module_from_graph_seeded` (the class-check-only tests stay in `src/control/strict_tests.rs`).
 mod strict_tests {
     use crate::control::*;

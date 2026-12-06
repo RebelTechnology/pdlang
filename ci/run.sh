@@ -470,7 +470,7 @@ plibpd_gate () {
 # (-fcompat=<mode>), and compares against harness/baselines/fmpd-<mode>.json, with
 # harness/baselines/fmpd-deviations-<mode>.txt when it exists. FAILS when an unlisted row is below
 # its baseline by more than 0.1 dB (a row >= 90 dB in its baseline that stays >= 90 dB is held,
-# reported MOVED) or below 90 dB, a listed row is below 80 dB (K5), a row is an error, a baseline
+# reported MOVED) or below 90 dB, a listed row is below 80 dB, a row is an error, a baseline
 # row is missing or a row is not in the baseline, or the runner errors (rc 2, e.g. no
 # FascinationMachine corpus: PDLANG_FM_SRC). $3 replaces the baseline and $4 the deviations file:
 # TESTING ONLY (`ci/run.sh fmpd-gate --baseline FILE --deviations FILE`).

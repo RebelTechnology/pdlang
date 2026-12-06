@@ -31,7 +31,7 @@
 //!   (hvcc `RE_WIDTH = r", f \d+$"`); [`split_records`] strips it into [`Record::width`].
 //!
 //! Every token carries its [`Pos`] (byte offset, 1-based line, 1-based byte column) so the
-//! parser built on it can emit clang-style `file:line:col: error: ...` diagnostics (D57).
+//! parser built on it can emit clang-style `file:line:col: error: ...` diagnostics.
 //! The lexer never panics and never fails: malformed input becomes a [`Diag`].
 
 use std::fmt;
@@ -938,7 +938,7 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------------------
-    // The step-4 proof driver (cycle 45). Run in the container:
+    // The step-4 proof driver. Run in the container:
     //   cargo test --lib -- --ignored corpus_driver --nocapture
     // with PDLEX_MANIFEST (default crates/pdlang-front/testdata/parser-cycle45/manifest.tsv) and
     // PDLEX_REPORT (where to write the full report).
@@ -1004,7 +1004,7 @@ mod tests {
                         "obj" => {
                             let name = raw(4).unwrap_or_default();
                             let args = a.iter().skip(5).map(|t| raw_arg(t, src)).collect();
-                            // Cycle 85: `loadbang` / `r __hv_init` keep raw tokens (pdparse).
+                            // `loadbang` / `r __hv_init` keep raw tokens (pdparse).
                             let hv_init = pdparse::keeps_hv_init_raw(
                                 &name,
                                 a.get(5).map(|t| t.raw(src).into_owned()).as_deref(),

@@ -467,7 +467,7 @@ mod tests {
         assert_eq!(d.data[0][99].to_bits(), (99.0f32 / 128.0).to_bits());
     }
 
-    /// `psf_short`: the header promises 1000 frames, the file holds 400 (B12); `psf_empty`: 0 frames.
+    /// `psf_short`: the header promises 1000 frames, the file holds 400; `psf_empty`: 0 frames.
     #[test]
     fn short_and_empty_files() {
         let short: Vec<u8> = m16()[..800].to_vec();

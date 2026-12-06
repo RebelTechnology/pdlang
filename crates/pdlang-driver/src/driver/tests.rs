@@ -1121,7 +1121,7 @@ fn a_method_message_into_a_lowered_external_is_refused_with_the_class_named() {
     assert!(!d.files().contains(&"x.o".to_string()));
 }
 
-/// Cycle 137 (w2-sigexpr): `expr~` in hvcc mode. Cycle 141 (w1-pdsigexpr, D4 step 4b): the default (pdlang) mode and
+/// `expr~` in hvcc mode. Cycle 141: the default (pdlang) mode and
 /// libpd mode lower it too (vanilla Pd's x_vexp semantics), and refuse a `$f` control inlet of it by name.
 #[test]
 fn expr_tilde_lowers_in_the_pd_modes_and_refuses_a_control_inlet_by_name() {
@@ -1182,7 +1182,7 @@ fn a_signal_outlet_into_print_is_refused_and_a_message_into_a_signal_inlet_is_no
 
 #[test]
 fn a_bad_connection_points_at_its_connect_record() {
-    // Cycle 166 (B57): in hvcc mode a refusal the lowering gave before is unchanged (the pd modes drop this connect
+    // In hvcc mode a refusal the lowering gave before is unchanged (the pd modes drop this connect
     // with a warning: `a_bad_connection_is_dropped_with_a_warning...`); a bad connect nothing refused before (hvcc
     // fails on it: crates/pdlang-front/testdata/badconn-cycle166) is refused, pointing at its connect record.
     let d = Dir::new("conn");
@@ -1220,7 +1220,7 @@ fn a_bad_connection_points_at_its_connect_record() {
     assert!(d.files().iter().all(|f| f != "x.o"));
 }
 
-/// Cycle 166 (B57): in the pd modes (the default `pdlang` included) a `#X connect` to a missing box, outlet or
+/// In the pd modes (the default `pdlang` included) a `#X connect` to a missing box, outlet or
 /// inlet is dropped, as vanilla Pd drops it, with one `pdlang: warning:` line each naming the file, the record
 /// and what is missing; the object is the one of the patch without those connects.
 #[test]
@@ -1269,7 +1269,7 @@ fn a_bad_connection_is_dropped_with_a_warning_in_the_pd_modes() {
     }
 }
 
-/// Cycle 167 (B57): in the pd modes a `#X connect` repeating an earlier one is dropped, as vanilla Pd drops it,
+/// In the pd modes a `#X connect` repeating an earlier one is dropped, as vanilla Pd drops it,
 /// with one `pdlang: warning:` line naming the file, the record and the first record; the object is the one of
 /// the patch with one connect. hvcc mode keeps both (hvcc does), silently.
 #[test]
@@ -1782,7 +1782,7 @@ fn emit_header_names_the_target_of_the_compile() {
     }
 }
 
-/// Cycle 165 (B132): an `[osc~ <hz>] -> [outlet~]` abstraction at `<d>/<sub>/pinc_v.pd`; its path.
+/// An `[osc~ <hz>] -> [outlet~]` abstraction at `<d>/<sub>/pinc_v.pd`; its path.
 fn incpath_voice(d: &Dir, sub: &str, hz: u32) -> String {
     std::fs::create_dir_all(d.0.join(sub)).unwrap();
     d.write(
@@ -1794,7 +1794,7 @@ fn incpath_voice(d: &Dir, sub: &str, hz: u32) -> String {
     )
 }
 
-/// Cycle 165 (B132): `-I <dir>` and `-I<dir>` add abstraction folders; `-MD` lists the file found through
+/// `-I <dir>` and `-I<dir>` add abstraction folders; `-MD` lists the file found through
 /// them; a missing dir is ignored; with two dirs holding the same name hvcc mode takes the last, the pd modes
 /// the first (35ea9b65:harness/evidence/incpath-cycle165/RESULTS.md).
 #[test]
@@ -1838,7 +1838,7 @@ fn include_dirs_find_abstractions_and_the_depfile_lists_them() {
     );
 }
 
-/// Cycle 165 (B132): `-I` parses in both spellings, repeatable, in order; `--help` lists it.
+/// `-I` parses in both spellings, repeatable, in order; `--help` lists it.
 #[test]
 fn include_option_parses_and_is_in_help() {
     let v = argv(&["-I", "a", "-Ib", "x.pd", "-I", "c d"]);
@@ -3553,7 +3553,7 @@ fn soundfiler_row(d: &Dir) {
 }
 
 /// `-fembed-files` (and `--embed-file=` naming the same file): the read's table becomes the file's 1000 frames, Pd's
-/// floats (B11), in the object's constant table; the compile warns `soundfile-embedded` at the soundfiler, which
+/// floats, in the object's constant table; the compile warns `soundfile-embedded` at the soundfiler, which
 /// `-Wno-` silences and `-Werror=` makes the error. In both pd modes.
 #[test]
 fn an_embedded_read_fills_the_table_from_the_file() {

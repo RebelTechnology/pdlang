@@ -7,7 +7,7 @@
 //! * [`lower`]: the graph walk that lowers a parsed patch to LLVM IR
 //!   (`pdlang_render`, or the persistent-state ABI of docs/STATE-ABI.md);
 //! * [`control`]: the static control (message) schedule;
-//! * [`midend`]: the LLVM IR mid-end pipeline run before every emit (cycle 113, B114);
+//! * [`midend`]: the LLVM IR mid-end pipeline run before every emit;
 //! * the target setup and object emission for native, wasm32 and thumbv7em (Cortex-M4F).
 //!
 //! Cycle 186 (M8 O23 step 3): the codegen layer (`compile`, `lower`, `midend` and the target
@@ -29,7 +29,7 @@ pub use pdlang_control::{control, cyclone_classes};
 /// modules keep their old paths here.
 pub use pdlang_front::{expr, pdlex, pdparse, pdtree};
 
-/// Cycle 184 (w1-ctltestmove): the control-layer tests that lower a patch, moved out of `src/control/` so the control
+/// The control-layer tests that lower a patch, moved out of `src/control/` so the control
 /// layer's test code names neither `lower` nor `inkwell`.
 #[cfg(test)]
 mod control_lowering_cycle184_tests;

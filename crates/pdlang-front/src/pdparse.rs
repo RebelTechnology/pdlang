@@ -117,9 +117,9 @@ pub struct Node {
     /// Trailing creation args after the class (osc~'s freq, etc.). Captured for
     /// `Object` nodes; empty for `Placeholder` nodes (topology only).
     pub args: Vec<Arg>,
-    /// Cycle 35: the raw body tokens of an `#X msg` record (everything after
+    /// The raw body tokens of an `#X msg` record (everything after
     /// `x y`, e.g. `["1", "2000"]`, `["\\$1"]`), read by `crate::control`.
-    /// Cycle 36: also the raw arg tokens of a `dac~` object (hvcc's `int()`
+    /// Also the raw arg tokens of a `dac~` object (hvcc's `int()`
     /// channel parse). Empty for every other record.
     pub body: Vec<String>,
 }
@@ -144,19 +144,19 @@ pub struct Patch {
     /// line. A node-creating record is NEVER "ignored"; it always becomes a
     /// node (object or placeholder). A silent ignore is not acceptable (C6).
     pub(crate) ignored_records: usize,
-    /// Cycle 40 (B34): every `#X obj` creation-arg token that Rust's `f64` parse
+    /// Every `#X obj` creation-arg token that Rust's `f64` parse
     /// accepts but that is `inf` / `infinity` / `nan` TEXT (any case, signed):
     /// (node index, arg position, token). hvcc's pd2hv cannot convert such text
     /// to a float (`Cannot convert argument "None" into float.`), so
     /// [`check_nonfinite_args`] refuses it where hvcc expects a float.
     pub nonfinite_args: Vec<(usize, usize, String)>,
-    /// Cycle 41: for a patch with flattened `pd` sub-patches only (empty for a
+    /// For a patch with flattened `pd` sub-patches only (empty for a
     /// flat patch): per node index, (canvas depth — root 1, as hvcc's
     /// `PdGraph.get_depth` — and the node's position in FILE order). hvcc fires
     /// control receivers of one name deeper-first, then in instantiation order
     /// (`PdReceiveObject.to_hv` priority).
     pub nesting: std::collections::BTreeMap<usize, (u32, usize)>,
-    /// Cycle 66 (B74 (b)): filled ONLY by the S5 signal sub-patch flattening (empty for every other
+    /// Filled ONLY by the S5 signal sub-patch flattening (empty for every other
     /// patch): per flattened sub-canvas id `k` — its nodes have indices in `[k * SUB_BASE, (k + 1) *
     /// SUB_BASE)`, the root canvas is id 0 — `(parent canvas id, the sub-canvas's ordinal in its parent)`.
     /// hvcc keeps every sub-canvas as ONE graph object of its parent at that ordinal and orders each
@@ -167,31 +167,31 @@ pub struct Patch {
     /// pd modes, `canvas_resortoutlets` src/g_graph.c). Pd's DSP sort walks a box's outlets in that order
     /// (d_ugen.c `ugen_doit`); `lower::delay`'s DSP-order models read it.
     pub outlet_ranks: std::collections::BTreeMap<usize, usize>,
-    /// Cycle 70 (w1-fm6, B-OP5 step 6): filled ONLY by the Compat::Hvcc sub-patch flattening, S5 or historical (empty
+    /// Filled ONLY by the Compat::Hvcc sub-patch flattening, S5 or historical (empty
     /// for a flat patch): per CONTROL `outlet` of a flattened sub-canvas -- dropped from `nodes` by the splice, its index still
     /// `canvas base + ordinal` -- the nodes connected into it inside its canvas (connection order). hvcc keeps every
     /// such outlet as a `__outlet` object of its graph, a LEAF there whether the parent connects it or not (quotes
     /// fm6-cycle70 [O8] [O9] [O10]); `lower::HvGraphs` models it for the run-time-queue snapshot~ order.
     pub hv_outlets: std::collections::BTreeMap<usize, Vec<usize>>,
-    /// Cycle 70 (w1-fm6): the canvas tree of EITHER flattening (Compat::Hvcc front end only; empty for a flat patch):
+    /// The canvas tree of EITHER flattening (Compat::Hvcc front end only; empty for a flat patch):
     /// `canvases`' entries for S5, and the same `(parent id, ordinal)` for a sub-patch the historical (cycle 41 / 53)
     /// rule flattens -- e.g. one holding `snapshot~` but no `outlet~`. Read only by the snapshot~ order model;
     /// `canvases` keeps its S5-only meaning.
     pub hv_tree: std::collections::BTreeMap<usize, (usize, usize)>,
-    /// Cycle 50 (B19 step 13): every `#X array` declaration of the patch, in file order, as
+    /// Every `#X array` declaration of the patch, in file order, as
     /// hvcc's pd2hv reads it (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P1]-[P5]).
     /// Filled ONLY by the binary's front end (`pdtree::parse_patch_file` /
     /// `pdtree::load_patch_file`, which read the canvas tree); `parse_patch` and
     /// `pdtree::to_patch` leave it empty (an array is a record, not a node).
     pub arrays: Vec<ArrayDecl>,
-    /// Cycle 63 (B54): the build's `random` seeds -- the integers hvcc's generated C passes to
+    /// The build's `random` seeds -- the integers hvcc's generated C passes to
     /// `cRandom_init(&cRandom_<id>, <seed>)` for each user `random` box (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R2] [R3]),
     /// one per box in FILE order (the internal `render-emit-*` option `--random-seed s1[,s2..]`, read by
     /// the harness from hvcc's own C, as `--noise-seed`). `None` (every earlier path): no seed is known
     /// and an unseeded `random` output keeps its cycle-47 refusal.
     pub random_seeds: Option<Vec<i64>>,
     /// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): the `-fcompat=libpd|hvcc` switch, carried to
-    /// the lowering as one value. `Pdlang` is the default since cycle 112 (D1); `Hvcc` is the output
+    /// the lowering as one value. `Pdlang` is the default since cycle 112; `Hvcc` is the output
     /// every cycle before 104 produced.
     pub compat: CompatMode,
     /// `-fprecision=<double|single>` (docs/DESIGN-inexact.md section 5), carried to the lowering as
@@ -204,7 +204,7 @@ pub struct Patch {
     /// other patch. Pd's DSP-order model drops exactly these nodes (they are no Pd object), never a user's own
     /// `sig~ 0`. Every later rewrite clones the patch, so the list reaches the DSP-order walks.
     pub tabosc_scalar_sigs: Vec<usize>,
-    /// Cycle 155 (w1-switch, D5): per switched canvas id (the root is 0), the index of the hidden `sig~` that
+    /// Per switched canvas id (the root is 0), the index of the hidden `sig~` that
     /// `lower::switch::lower_switches` made of its `switch~` (libpd / pdlang mode); empty for every other patch.
     pub switched: std::collections::BTreeMap<usize, usize>,
     /// The canvas tree of a flattened patch (every flattening fills it; empty for a flat patch): per sub-canvas id
@@ -225,7 +225,7 @@ pub struct PdCanvas {
     pub abstraction: bool,
 }
 
-/// Cycle 104 (B105, PLAN D110): which reference a pd-vs-hvcc behaviour difference follows.
+/// Which reference a pd-vs-hvcc behaviour difference follows.
 /// The public driver's and the internal render commands' `-fcompat=libpd|hvcc`. Not the parser's
 /// `pdtree::Compat` (a separate, internal axis).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -239,7 +239,7 @@ pub enum CompatMode {
     /// Cycle 111 (D1 step 2, operator decision K2): libpd's kernels and rules, except the faster kernels
     /// listed in [`PDLANG_DEVIATIONS`] (each virtually indistinguishable from libpd, measured in
     /// docs/DESIGN-compat.md "pdlang-mode deviations"). Cycle 113: one deviation, `osc-1word`.
-    /// Cycle 112 (D1): the default (no `-fcompat=`).
+    /// The default (no `-fcompat=`).
     #[default]
     Pdlang,
 }
@@ -273,7 +273,7 @@ impl Precision {
     }
 }
 
-/// Cycle 111 (D1 step 2): one pdlang-mode deviation from libpd, a faster kernel that stays virtually
+/// One pdlang-mode deviation from libpd, a faster kernel that stays virtually
 /// indistinguishable from libpd. `name` is the deviation name used in docs/DESIGN-compat.md and in the
 /// pdref gate's deviations file (`<row> <deviation-name> <reason>`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -284,9 +284,9 @@ pub(crate) struct Deviation {
     pub(crate) kernel: &'static str,
 }
 
-/// Cycle 111 (D1 step 2): the one table of pdlang-mode deviations from libpd. A deviation is added
+/// The one table of pdlang-mode deviations from libpd. A deviation is added
 /// here as one entry and queried with [`CompatMode::deviates`].
-/// Cycle 113: `osc-1word` (operator decision K1, escalation E1 answered option B): osc~ keeps a
+/// `osc-1word` (operator decision K1, escalation E1 answered option B): osc~ keeps a
 /// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's table and lerp; it drifts
 /// below sr/512 (docs/DESIGN-compat.md "pdlang-mode deviations").
 /// Cycle 135 (operator decision K6, E5 answer (a)): `osc-1word` is chosen per `osc~` at compile time:
@@ -299,7 +299,7 @@ pub(crate) struct Deviation {
 /// Cycle 128 had an interim `fma-fuse` (`*~` -> `+~` fused as hvcc does); cycle 129 removed it (E3
 /// answered, K5 / D-OP5: Pd's split is faster on Cortex-M4, llvm-mca 3.0 vs 5.0 cycles,
 /// 35ea9b65:harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
-/// Cycle 139 (B125): `vd-float`: vd~ / delread4~'s interpolation in binary32 instead of Pd's double `1.-frac`
+/// `vd-float`: vd~ / delread4~'s interpolation in binary32 instead of Pd's double `1.-frac`
 /// term (docs/DESIGN-compat.md; 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md).
 /// `fft-float`: the block units `fft~` / `ifft~` / `rfft~` / `rifft~` transform in binary32 where Pd (and libpd mode) use double
 /// (docs/DESIGN-compat.md).
@@ -346,20 +346,20 @@ impl CompatMode {
         self == CompatMode::Hvcc
     }
 
-    /// Cycle 111 (D1 step 2): whether this mode follows vanilla Pd's kernels and rules (libpd and
+    /// Whether this mode follows vanilla Pd's kernels and rules (libpd and
     /// pdlang). Where pdlang departs from libpd, the site asks [`CompatMode::deviates`] as well.
     pub fn follows_pd(self) -> bool {
         matches!(self, CompatMode::Libpd | CompatMode::Pdlang)
     }
 
-    /// Cycle 111 (D1 step 2): whether the pdlang-mode deviation `name` is on in this mode: only in
+    /// Whether the pdlang-mode deviation `name` is on in this mode: only in
     /// pdlang mode and only if [`PDLANG_DEVIATIONS`] lists it (cycle 113: `osc-1word`).
     pub fn deviates(self, name: &str) -> bool {
         self == CompatMode::Pdlang && PDLANG_DEVIATIONS.iter().any(|d| d.name == name)
     }
 }
 
-/// Cycle 50: one `#X array NAME SIZE TYPE FLAG` record + its `#A` rows, as pd2hv reads it.
+/// One `#X array NAME SIZE TYPE FLAG` record + its `#A` rows, as pd2hv reads it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ArrayDecl {
     /// The `$`-resolved name atom, unescaped (`array1 @hv_table` from `array1\ @hv_table`).
@@ -372,7 +372,7 @@ pub struct ArrayDecl {
     pub values: Vec<String>,
     /// `file:line:col` of the `#X array` record (for diagnostics).
     pub at: String,
-    /// Cycle 51 (B59): pd2hv ran `finalize_array` on it — true iff its canvas is closed by a
+    /// pd2hv ran `finalize_array` on it — true iff its canvas is closed by a
     /// `#X restore` or a later `#X array` follows in the SAME canvas (PdParser `graph_from_canvas`
     /// keeps one `obj_array` per canvas and finalizes it only at those two records; a root-canvas
     /// array that is the last of its canvas is never finalized).
@@ -386,7 +386,7 @@ impl Patch {
     }
 }
 
-/// Cycle 85 (B95 / B58): an object whose raw arg tokens are kept in `body`: a `loadbang`
+/// An object whose raw arg tokens are kept in `body`: a `loadbang`
 /// (libs/pd/loadbang.pd passes its argument TEXT to `r __hv_init \$1`) and a control
 /// `r` / `receive` of the name `__hv_init` (pd2hv's PdReceiveObject takes int() of the
 /// argument string as the receiver's priority; quotes init-cycle85 J02, J06).
@@ -419,7 +419,7 @@ fn string_arg(class: &str, pos: usize) -> bool {
 /// Cycle 81 (B78 BF-7 / BF-20, 5d0d5ee1:harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt): arg positions
 /// hvcc never reads, so never converts: a control binop's args after the first (pd2hv
 /// PdBinopObject reads only `obj_args[0]`, K03; `div` reads only `$1`, K07) and every
-/// `atan2` arg (libs/pd/atan2.pd has no `$1`, K14). `min` / `max` are not listed (B41).
+/// `atan2` arg (libs/pd/atan2.pd has no `$1`, K14). `min` / `max` are not listed.
 fn unread_arg(class: &str, pos: usize) -> bool {
     match class {
         "atan2" => true,
@@ -429,7 +429,7 @@ fn unread_arg(class: &str, pos: usize) -> bool {
     }
 }
 
-/// Cycle 40 (B34): refuse `inf` / `nan` creation-arg TEXT where hvcc expects a
+/// Refuse `inf` / `nan` creation-arg TEXT where hvcc expects a
 /// float (hvcc fails at generation; numeric overflow such as `1e39` stays a
 /// number and is accepted).
 pub fn check_nonfinite_args(patch: &Patch) -> Result<(), String> {
@@ -493,7 +493,7 @@ pub(crate) fn strip_width(seg: &str) -> &str {
     seg
 }
 
-/// Cycle 41: split a patch's text into records at every `;` that is NOT escaped
+/// Split a patch's text into records at every `;` that is NOT escaped
 /// (`\;`). hvcc's `PdParser.get_pd_line` ends a record at a line ending in `;` but
 /// not `\;`, so a message box `hi hello \; param 1;` is ONE record whose body
 /// carries the `\;` token (`PdMessageObject` splits it into local / remote parts).
@@ -564,15 +564,15 @@ pub(crate) fn canvas_limit(depth: u32, count: usize) -> Option<String> {
     }
 }
 
-/// Cycle 53 (w1-sigctl): the signal -> control classes. A multi-canvas file that contains one of
+/// The signal -> control classes. A multi-canvas file that contains one of
 /// them as an object flattens a sub-canvas that holds signal objects too (its `inlet~` is spliced
-/// by [`splice_child`]); every other file keeps the historical eligibility rule (D3), so its parse
+/// by [`splice_child`]); every other file keeps the historical eligibility rule, so its parse
 /// is unchanged.
 pub fn is_sigctl_class(c: &str) -> bool {
     c == "snapshot~" || c == "threshold~"
 }
 
-/// Cycle 53: does any `#X obj` record of `segs` (raw record texts) name a [`is_sigctl_class`]?
+/// Does any `#X obj` record of `segs` (raw record texts) name a [`is_sigctl_class`]?
 pub(crate) fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
     segs.into_iter().any(|r| {
         let t: Vec<&str> = r.split_whitespace().collect();
@@ -582,7 +582,7 @@ pub(crate) fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
     })
 }
 
-/// Splice one flattened child canvas into its parent's edges (cycle 41 + cycle 53). `edges`: the
+/// Splice one flattened child canvas into its parent's edges. `edges`: the
 /// parent's edges; `cp_edges`: the child's own (already flattened) edges; `r_node`: the parent's
 /// restore node; `inlets` / `outlets`: the child's let objects in x order; `is_sig_inlet(i)`: is
 /// let object `i` an `inlet~`; `is_sig_src(i)`: does node `i` have a SIGNAL outlet 0. Returns the
@@ -735,7 +735,7 @@ pub(crate) fn splice_child(
     (new_edges, keep)
 }
 
-/// Cycle 53: is node `n` (of a patch being flattened) a SIGNAL source on outlet 0? A `~` object
+/// Is node `n` (of a patch being flattened) a SIGNAL source on outlet 0? A `~` object
 /// other than the signal -> control classes (whose outlets are messages) and `inlet~` (resolved by
 /// the parent, never a source here).
 pub fn sig_src_node(n: &Node) -> bool {
@@ -749,20 +749,20 @@ pub fn sig_src_node(n: &Node) -> bool {
 /// an identity signal node (hvcc keeps the sub-patch as a `__graph` whose inlet buffer IS the parent
 /// source's, quotes sigsub-cycle62 [V1] [V12]). A Pd token has no space, so no `#X obj` can spell it.
 pub const SIG_LET_IN: &str = "@let inlet~";
-/// Cycle 62: the kept sub-patch `outlet~` (its buffer IS the inner source's, [V12]).
+/// The kept sub-patch `outlet~` (its buffer IS the inner source's, [V12]).
 pub const SIG_LET_OUT: &str = "@let outlet~";
-/// Cycle 62: the `outlet~` of a sub-patch that holds NO signal object: hvcc leaves such a sub-graph
+/// The `outlet~` of a sub-patch that holds NO signal object: hvcc leaves such a sub-graph
 /// out of the parent's signal order ([V14] `HeavyGraph.does_process_signal`), so its outlet buffers
 /// stay hvcc's ZERO buffer. Kept as its own class so the lowering refuses any use of it (never
 /// lowered as silence). hvcc mode only: Pd runs such a sub-patch, so the pd modes keep a [`SIG_LET_OUT`].
 pub const SIG_LET_ZERO: &str = "@let outlet~ zero";
 
-/// Cycle 62: one of the S5 kept signal lets.
+/// One of the S5 kept signal lets.
 pub fn is_sig_let(name: &str) -> bool {
     name == SIG_LET_IN || name == SIG_LET_OUT || name == SIG_LET_ZERO
 }
 
-/// Cycle 62 (S5): the internal inlet index an edge INTO a kept `inlet~` from inside its own canvas
+/// The internal inlet index an edge INTO a kept `inlet~` from inside its own canvas
 /// is moved to (the parent's edges use inlet 0), so the lowering can refuse it by position.
 pub const SIG_LET_INNER_INLET: usize = 1;
 
@@ -1063,13 +1063,13 @@ struct Frame {
     kids: Vec<usize>,
     depth: u32,
     flattenable: bool,
-    /// Cycle 42: a `pd @hv_obj <type>` sub-patch: pd2hv returns a Heavy object
+    /// A `pd @hv_obj <type>` sub-patch: pd2hv returns a Heavy object
     /// of `<type>` and ignores its contents (`PdParser.py:302-320`), so this
     /// canvas is neither flattened nor checked.
     opaque: bool,
 }
 
-/// Cycle 42: the `pd @hv_obj <type>` sub-patches pdlang collapses to one node
+/// The `pd @hv_obj <type>` sub-patches pdlang collapses to one node
 /// (named `@hv_obj <type>`, a class no `#X obj` record can spell because a Pd
 /// token has no space): hvcc's `HLangUnop` control `log2` / `log10` (test-log2,
 /// test-log10). Any other `@hv_obj` keeps the historical flat parse here; the
@@ -1077,7 +1077,7 @@ struct Frame {
 /// (`pdtree::hv_ir_box`).
 pub(crate) const HV_OBJ_COLLAPSED: &[&str] = &["log2", "log10"];
 
-/// Cycle 41: flatten `pd <name>` sub-patches (`#N canvas` ... `#X restore x y pd
+/// Flatten `pd <name>` sub-patches (`#N canvas` ... `#X restore x y pd
 /// <name>`) into one graph the way hvcc's message dispatch sees them: an edge
 /// into the sub-patch's inlet k is replaced IN PLACE by the edges out of its k-th
 /// `inlet` object (inlets / outlets ordered by x position, `PdGraph` "set correct
@@ -1095,7 +1095,7 @@ fn parse_nested(text: &str) -> Result<Option<Patch>, ParseError> {
     if canvases < 2 {
         return Ok(None);
     }
-    // Cycle 53: a file with a signal -> control class flattens signal sub-canvases too.
+    // A file with a signal -> control class flattens signal sub-canvases too.
     let sigctl = file_has_sigctl(recs.iter().map(|r| strip_width(r.trim())));
     let mut frames: Vec<Frame> = Vec::new();
     let mut stack: Vec<usize> = Vec::new();
@@ -1401,14 +1401,14 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         } else {
                             Vec::new()
                         };
-                        // Cycle 36 (B24): a `dac~` keeps its raw arg tokens, because
+                        // A `dac~` keeps its raw arg tokens, because
                         // hvcc parses them with Python's `int()` (PdAudioIoObject.py:50),
                         // which refuses `2.0` / `1e0` that `f64` parsing would accept.
-                        // Cycle 39: `print` keeps its raw label token (hvcc's label is
+                        // `print` keeps its raw label token (hvcc's label is
                         // the arg TEXT: `print 1.50` prints `1.50:`).
-                        // Cycle 61 (B66): `adc~` keeps its raw channel tokens like `dac~`
+                        // `adc~` keeps its raw channel tokens like `dac~`
                         // (the same PdAudioIoObject int() parse, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [P2]).
-                        // Cycle 85 (B95 / B58): `loadbang` and `r` / `receive __hv_init` keep
+                        // `loadbang` and `r` / `receive __hv_init` keep
                         // their raw arg tokens too: hvcc's receiver priority is int() of the
                         // argument TEXT (quotes init-cycle85 J02, J06).
                         let body = if (name == "dac~"
@@ -1582,7 +1582,7 @@ pub fn dump(patch: &Patch) -> String {
 mod tests {
     use super::*;
 
-    /// Cycle 111 (D1 step 2): three modes; pdlang follows Pd like libpd, with an empty deviation table.
+    /// Three modes; pdlang follows Pd like libpd, with an empty deviation table.
     #[test]
     fn compat_modes_and_deviation_table() {
         assert_eq!(CompatMode::parse("hvcc"), Some(CompatMode::Hvcc));
@@ -1594,8 +1594,8 @@ mod tests {
         assert!(!CompatMode::Hvcc.follows_pd());
         assert!(CompatMode::Libpd.follows_pd());
         assert!(CompatMode::Pdlang.follows_pd());
-        // Cycle 113: one deviation, osc-1word (E1 option B), on only in pdlang mode.
-        // Cycle 124: and sample-clock (B115 part 2b-ii).
+        // One deviation, osc-1word (E1 option B), on only in pdlang mode.
+        // And sample-clock (B115 part 2b-ii).
         assert_eq!(
             PDLANG_DEVIATIONS,
             &[
@@ -1629,7 +1629,7 @@ mod tests {
         assert!(CompatMode::Pdlang.deviates("fft-float"));
         assert!(!CompatMode::Libpd.deviates("fft-float"));
         assert!(!CompatMode::Hvcc.deviates("fft-float"));
-        // Cycle 139 (B125): vd-float, on only in pdlang mode.
+        // Vd-float, on only in pdlang mode.
         assert!(CompatMode::Pdlang.deviates("vd-float"));
         assert!(!CompatMode::Libpd.deviates("vd-float"));
         assert!(!CompatMode::Hvcc.deviates("vd-float"));
@@ -1882,7 +1882,7 @@ mod tests {
         assert_eq!(p.ignored_records, 0, "a comment is a node, not ignored");
     }
 
-    /// Cycle 41: an escaped `\;` stays inside its message record.
+    /// An escaped `\;` stays inside its message record.
     #[test]
     fn escaped_semicolon_stays_in_msg() {
         let p =
@@ -1893,7 +1893,7 @@ mod tests {
         assert!(p.nesting.is_empty());
     }
 
-    /// Cycle 41: a control `pd` sub-patch is flattened (inlet edges spliced in
+    /// A control `pd` sub-patch is flattened (inlet edges spliced in
     /// place, x-sorted lets); a signal sub-patch keeps the historical flat parse.
     #[test]
     fn control_subpatch_flattened_signal_one_not() {
@@ -1924,7 +1924,7 @@ mod tests {
         assert_eq!(q, parse_flat(&sig).unwrap());
     }
 
-    /// Cycle 42: `pd @hv_obj log2` / `log10` collapse to ONE object node named
+    /// `pd @hv_obj log2` / `log10` collapse to ONE object node named
     /// `@hv_obj <type>` (pd2hv ignores the canvas contents); any other `@hv_obj`
     /// keeps the historical flat parse.
     #[test]
@@ -1967,7 +1967,7 @@ mod tests {
     }
 }
 
-/// Cycle 53 (w1-sigctl): a sub-patch `inlet~` (its signal outlet 0 and its control outlet 1).
+/// A sub-patch `inlet~` (its signal outlet 0 and its control outlet 1).
 #[cfg(test)]
 mod sigctl_front_tests {
     use super::*;
