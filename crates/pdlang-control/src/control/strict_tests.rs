@@ -1503,7 +1503,7 @@ fn bang_tilde_patch_the_queue_refuses_reports_the_queue_text() {
               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X obj 300 250 sig~ 0;\n#X obj 300 300 dac~;\n\
               #X connect 3 0 4 0;\n";
     let p = parse_patch(pd).expect("parses");
-    let queue = build_queue(&p).err().expect("the queue refuses");
+    let queue = build_queue(&p).expect_err("the queue refuses");
     assert!(
         queue.contains(QUEUE_ARGS_REFUSAL) && queue.contains("`metro` takes at most 1"),
         "{}",
