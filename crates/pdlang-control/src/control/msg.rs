@@ -55,8 +55,8 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     if n.kind == NodeKind::Placeholder {
         return match nm {
             "floatatom" => Some("a GUI atom is runtime / host input"),
-            // Batch 15 found the shared text FALSE for a symbolatom (hvcc wires no send / receive for it,
-            // quotes init-cycle85 J26 / J27): it is libs/pd [symbol $1], a symbol `__var`.
+            // The shared text is FALSE for a symbolatom (hvcc wires no send / receive for it):
+            // it is libs/pd [symbol $1], a symbol `__var`.
             "symbolatom" => Some(SYMBOLATOM_REFUSAL),
             "msg" | "text" | "restore" => None,
             _ => Some("not part of the static loadbang schedule"),
@@ -379,7 +379,7 @@ pub(crate) fn split_msg(n: &Node) -> Result<MsgSplit, String> {
 /// hvcc builds `biquad~` from libs/pd/biquad~.pd, where inlet 0's message fans through five `__slice`s into the five
 /// coefficient inlets of `__biquad_k~f`; both `cBinop_k_onMessage` (the `* -1` on a1/a2) and `sBiquad_k_onMessage`
 /// act only `if (msg_isFloat(m,0))`, so a message carrying no float leaves every coefficient at its loadbang-seeded
-/// creation-arg value (verified on hilbert~'s `clear`, loop evidence cycle222-worker1). Such an edge is a run-time
+/// creation-arg value (verified on hilbert~'s `clear`). Such an edge is a run-time
 /// no-op pdlang's static creation-arg fold already matches, so hvcc mode drops it (`plan.rs` accepts it; `resolve.rs`
 /// drops it from the biquad~ inlet-0 signal fold). A float / list message would change a coefficient at run time and
 /// stays refused; the pd modes keep PD_BIQUAD_SET_REFUSAL.
@@ -497,15 +497,15 @@ pub const MULTI_ARG_BUS_REFUSAL: &str =
 pub(super) const GUI_GEN_TAG: &str = "__gui";
 
 /// The control receives of one plan that have no in-patch `s` sender
-/// (first node per name, file order) and the refusal the first of them had before cycle 52.
+/// (first node per name, file order) and the static path's refusal of the first of them.
 #[derive(Default)]
 pub(super) struct HostLess {
     pub(super) recv: Vec<(usize, String)>,
     pub(super) legacy: Option<String>,
 }
 
-/// The diagnostics introduced by cycle 52 (reported as they are, never replaced by a
-/// host-less receive's pre-cycle-52 refusal).
+/// The `list store` send diagnostics (reported as they are, never replaced by a
+/// host-less receive's static-path refusal).
 pub(super) const C52_NEW: [&str; 2] = [LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL];
 
 /// `list store` `send` with a name element that is not a symbol (HvControlList.c cList_store_send).
@@ -767,8 +767,8 @@ pub(super) enum Cast {
     A,
     B,
     F,
-    /// hvcc's `__cast_s` (HLangSequence.reduce, cCast_onMessage HV_CAST_SYMBOL, quotes
-    /// fm8-cycle72). Only from [`trigger_casts_s`], i.e. a trigger whose every edge goes to a `print`.
+    /// hvcc's `__cast_s` (HLangSequence.reduce, cCast_onMessage HV_CAST_SYMBOL). Only from [`trigger_casts_s`], i.e.
+    /// a trigger whose every edge goes to a `print`.
     S,
 }
 
@@ -786,7 +786,7 @@ pub(super) fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, String> {
 
 /// Does trigger `n` have an `s` cast, and does every control edge out of it (at least one) go
 /// straight to inlet 0 of a `print`? Only then is `s` lowered: the symbol messages `__cast_s` makes (`bang`,
-/// `float`, or the incoming symbol message) reach nothing but a print hook, as cycle 39's symbol atoms.
+/// `float`, or the incoming symbol message) reach nothing but a print hook, as a print's symbol atoms do.
 pub(super) fn trigger_s_to_print(
     patch: &Patch,
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,

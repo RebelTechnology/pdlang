@@ -14,10 +14,10 @@
 //!
 //! libpd / pdlang mode: vanilla Pd's x_vexp semantics
 //! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
-//! output first, outlet k = expression k); the same inlet rules. Cycle 136-138 kept hvcc's C typing there.
+//! output first, outlet k = expression k); the same inlet rules.
 //!
-//! A NaN result is output like any other value (cycle 143, w1-exprnan, C1's NaN rule: a NaN equals
-//! any NaN); cycle 136-142 refused one whose sign a receiver could observe. `copysign` whose sign
+//! A NaN result is output like any other value (the oracle's NaN rule: a NaN equals
+//! any NaN). `copysign` whose sign
 //! source is a NaN stays refused by the fold. The control binops' NaN refusal is unchanged.
 //!
 //! An `expr` reached from a `del` dispatch, on the timed schedule
@@ -286,8 +286,8 @@ impl<'a> Sim<'a> {
             }
         } else {
             // hvcc: split object j (expression k-1-j) is outlet j, each evaluated when the message
-            // reaches it, in split order. Cycle 143 (w1-exprnan, C1's NaN rule: a NaN equals any NaN, whatever its
-            // sign or payload): a NaN result is output like any other value; `copysign` whose sign source is a NaN
+            // reaches it, in split order. A NaN result is output like any other value (the oracle's NaN rule: a NaN
+            // equals any NaN, whatever its sign or payload); `copysign` whose sign source is a NaN
             // stays refused by the fold (cfold), since its result is not a NaN.
             for j in 0..k {
                 let snap = self.expr_args[&node].clone();

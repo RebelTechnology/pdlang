@@ -1,4 +1,4 @@
-//! Class checks: hvcc's own rejections, signal sub-patches and the B50 no-silent-drop rule.
+//! Class checks: hvcc's own rejections, signal sub-patches and the no-silent-drop rule.
 
 use super::{
     bng_names_empty, cerr, expr_box_in, float_obj_value, is_expr_obj, is_null_object,
@@ -330,16 +330,15 @@ pub(crate) fn check_hvcc_rejects(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
-// ---- cycle 48: no box is dropped silently ----------------
+// ---- no box is dropped silently ----------------
 //
-// hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file, quotes in
-// ): a user abstraction, then
+// hvcc resolves EVERY `#X obj` box (PdParser.graph_from_file): a user abstraction, then
 // `libs/pd_converted`, `libs/heavy_converted`, `libs/pd`, `libs/heavy`, `libs/else`,
 // `libs/cyclone`, `libs/<sub>/`, then `__PD_CLASSES` (+ the PdBinopObject spellings),
 // then a float literal; anything else is `ERROR_UNKNOWN_OBJECT` ("Don't know how to
-// parse object ..."), connected or not. pdlang lowered only what its signal walk
+// parse object ..."), connected or not. pdlang lowers only what its signal walk
 // (from `dac~`) and its control plan reach, so an unconnected box of a class it does
-// not lower vanished (cycle 47 test-loadbang printed a WRONG trace that way).
+// not lower would vanish (hvcc's test-loadbang would print a WRONG trace that way).
 
 /// The refusal of a pd-mode `vsnapshot~` the run-time queue does not lower: it reads the signal of its one inlet, so it
 /// needs a signal edge into inlet 0 (without one, a message into it would set the inlet's scalar, the signal it
@@ -369,7 +368,7 @@ pub(crate) const PRINT_LABEL_REFUSAL: &str =
     "a `print~` label of more than 64 bytes is not supported (the module posts its block \
      from a text buffer sized from the label)";
 
-/// The class marker of the B50 diagnostic.
+/// The class marker of the not-lowered diagnostic.
 pub const B50_NOT_LOWERED: &str = "is not lowered by pdlang";
 
 /// pdlang's signal classes (the `lower::resolve_edge` arms + its sinks).
@@ -908,7 +907,7 @@ pub fn check_lowered_classes(patch: &Patch) -> Result<(), String> {
     check_lowered_classes_opts(patch, false)
 }
 
-/// `check_lowered_classes` with cycle 61's `adc~`: `adc_ok` = the ctx ABI, which lowers
+/// `check_lowered_classes` with `adc~`: `adc_ok` = the ctx ABI, which lowers
 /// `adc~` (connected or not: an unconnected one still counts toward hvcc's input channels).
 pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<(), String> {
     check_lowered_classes_env(patch, adc_ok, false)

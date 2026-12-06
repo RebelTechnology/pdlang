@@ -1,6 +1,6 @@
 //! hvcc's `__hv_init` receivers -- every `loadbang` (libs/pd/loadbang.pd = `[r __hv_init $1]`),
 //! every user `[r __hv_init]` / `[receive __hv_init]` and every library loadbang -- and the order the init bang
-//! reaches them. Quotes: `crates/pdlang-codegen/testdata/init-cycle85/hvcc_quotes85.txt` (J01-J30).
+//! reaches them. Quotes: `crates/pdlang-codegen/testdata/init-cycle85/hvcc_quotes85.txt`.
 //!
 //! hvcc's constructor schedules ONE bang to the receiver `__hv_init` (J22); its connections run in DESCENDING
 //! priority, equal priorities in registration (= parse) order (J20, J15-J19). A receiver's priority is an explicit

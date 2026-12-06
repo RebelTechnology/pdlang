@@ -247,8 +247,7 @@ pub(crate) fn pd_log2(f1: f32, f2: f32) -> f32 {
 /// `self.__k = 0.0` when there is no arg and `to_hv` passes `{"k": self.__k}`
 /// EXPLICITLY, so heavy.lang.json's defaults (`/` 1, `mod` / `%` 1) are never
 /// used: hvcc generates `cBinop_k_onMessage(_c, NULL, HV_BINOP_DIVIDE, 0.0f, ..)`
-/// for a bare `[/]` (cycle 42; the cycle-40 value 1
-/// for `/` was wrong). The two abstractions take theirs from the abstraction:
+/// for a bare `[/]`, not 1. The two abstractions take theirs from the abstraction:
 /// `libs/pd/div.pd` `@hv_arg \$1 k float 1 false`, `libs/pd/atan2.pd` a bare
 /// `@hv_obj __atan2` (heavy.ir.json `__atan2` `y` default 1).
 fn binop_default(op: BinOp) -> f32 {
@@ -267,8 +266,7 @@ pub(super) fn binop_always_stateful(op: BinOp) -> bool {
 /// The PdBinopObject binops whose creation args pdlang
 /// reads exactly as pd2hv does: `k = float(obj_args[0])`, a
 /// first arg that Python's `float()` rejects WARNS and gives `k = 0.0`, and every
-/// arg after the first is dropped. `min` / `max` keep their refusal. Cycle 81
-/// checkpoint 2: batch 7's `& | && || << >>` (PdBinopObjects too).
+/// arg after the first is dropped. `min` / `max` keep their refusal. `& | && || << >>` are PdBinopObjects too.
 pub(super) fn binop_args_pd2hv(op: BinOp) -> bool {
     use BinOp::*;
     matches!(

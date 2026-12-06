@@ -369,7 +369,7 @@ pub(super) const LIB_STRIPNOTE: &str = r#"#N canvas 648 404 450 300 12;
 #X connect 17 2 12 0;
 #X connect 18 0 8 1;
 "#;
-/// B105 D: stripnote under `-fcompat=libpd` / `pdlang`: [`LIB_STRIPNOTE`] plus
+/// Stripnote under `-fcompat=libpd` / `pdlang`: [`LIB_STRIPNOTE`] plus
 /// `#X connect 9 1 16 1;`, so a list's velocity reaches `[pack f f]`'s cold inlet whatever it is (0 too), as Pd's
 /// `obj_list` distributes a list into stripnote's inlets right to left and stores `x_velo` (x_midi.c's
 /// stripnote_float then drops a float while `x_velo` is 0). In stripnote.pd only a nonzero list velocity reached it
@@ -507,9 +507,9 @@ pub(super) const LIB_MAKENOTE: &str = r#"#N canvas 156 563 504 438 10;
 #X connect 21 2 5 0;
 "#;
 
-// ---- cycle 54: the MIDI input objects ------------------------------------------
+// ---- the MIDI input objects ------------------------------------------
 // hvcc's libs/pd/<x>in.pd, VERBATIM (crates/pdlang-codegen/testdata/midiin-cycle54/hvcc_quotes.txt). Each
-// receives on `r __hv_<x>in` (a HOST receiver,) and is expanded object for object by
+// receives on `r __hv_<x>in` (a HOST receiver) and is expanded object for object by
 // `lib_template` on the run-time queue path; `\$k` with no creation arg is 0.
 /// `hvcc/interpreters/pd2hv/libs/pd/notein.pd`, verbatim.
 pub(super) const LIB_NOTEIN: &str = r#"#N canvas 692 314 379 296 10;
@@ -843,10 +843,10 @@ pub(super) const LIB_MIDIREALTIMEIN: &str = r#"#N canvas 951 312 204 190 12;
 #X connect 4 0 3 0;
 "#;
 
-// hvcc's libs/pd/<x>out.pd, VERBATIM (crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt
-// ). Each ends in `s __hv_<x>out @hv_param`, an EXTERN send whose generated function calls the host's
+// hvcc's libs/pd/<x>out.pd, VERBATIM (crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt).
+// Each ends in `s __hv_<x>out @hv_param`, an EXTERN send whose generated function calls the host's
 // send hook synchronously; on the run-time queue path that send is a HOST OUTPUT call
-// (`QStmt::HostSend`, `pdlang_host_send`). `\$k` with no creation arg is 0 ( of cycle 54).
+// (`QStmt::HostSend`, `pdlang_host_send`). `\$k` with no creation arg is 0 (as for the MIDI input objects).
 /// `hvcc/interpreters/pd2hv/libs/pd/noteout.pd`, verbatim.
 pub(super) const LIB_NOTEOUT: &str = r#"#N canvas 734 290 278 331 10;
 #X obj 59 232 pack f f f;

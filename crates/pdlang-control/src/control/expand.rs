@@ -1026,7 +1026,7 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
         if let Some(prim) = pd_acoustic_prim(&n.name) {
             return Ok(Some(pd_acoustic_tmpl(prim)));
         }
-        // B105 C / D / E: Pd's tgl nonzero, stripnote's list velocity, clip_float.
+        // Pd's tgl nonzero, stripnote's list velocity, clip_float.
         match n.name.as_str() {
             "tgl" if has_input => return Ok(Some(pd_tgl_tmpl(pd_tgl_nonzero(n)))),
             "stripnote" => {
@@ -1112,8 +1112,8 @@ mod pduntil_static_tests;
 #[path = "pdint_tests.rs"]
 mod pdint_tests;
 
-/// B105 C: Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o,
-/// ): arg 14 when the record has exactly 14 args and it is a
+/// Pd's `x_nonzero` of a tgl record (`toggle_new`, libpd.a g_toggle.o): arg 14 when the record has exactly 14
+/// args and it is a
 /// float, else 1; a 0 (or NaN) nonzero becomes 1.
 pub(super) fn pd_tgl_nonzero(n: &Node) -> f32 {
     match (n.args.len(), n.args.get(13)) {
@@ -1122,7 +1122,7 @@ pub(super) fn pd_tgl_nonzero(n: &Node) -> f32 {
     }
 }
 
-/// B105 C: a fed tgl under `-fcompat=libpd` / `pdlang` is Pd's `toggle_bang` /
+/// A fed tgl under `-fcompat=libpd` / `pdlang` is Pd's `toggle_bang` /
 /// `toggle_float` (g_toggle.o): a float sets `x_on` and is sent; a bang sets `x_on` to `x_nonzero` when `x_on` is 0
 /// or NaN (`comiss` unordered falls through), else to +0, and sends it. Objects: 0 inlet, 1 outlet,
 /// 2 `__switchcase bang`, 3 `[f 0]` (x_on, 0 at creation: an init-on tgl is lowered by `lower_iemgui_init` before
@@ -1159,8 +1159,8 @@ fn pd_tgl_tmpl(nz: f32) -> Tmpl {
     )
 }
 
-/// B105 E: a user `clip` under `-fcompat=libpd` / `pdlang` is Pd's (x_arithmetic.o
-/// `clip_new` / `clip_float` / `clip_bang`,): two
+/// A user `clip` under `-fcompat=libpd` / `pdlang` is Pd's (x_arithmetic.o
+/// `clip_new` / `clip_float` / `clip_bang`): two
 /// `A_DEFFLOAT` args (lo, hi; a missing one is 0, extra ones are ignored, a symbol is "bad arguments"), passive
 /// float inlets for lo / hi, a float is stored and sent as `lo > f ? lo : minss(hi, f)` (= `hi < f ? hi : f`, a NaN
 /// passes), a bang sends the stored float the same way, and a list is distributed over the three inlets

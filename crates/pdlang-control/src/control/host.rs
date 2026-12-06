@@ -92,8 +92,7 @@ pub(crate) const QUEUE_VALUE_REFUSAL: &str =
 pub(crate) const PD_NBX_SET_REFUSAL: &str =
     "a `set` with no float into an `nbx`: Pd posts \"bad arguments for message 'set' to object 'nbx'\" and keeps the \
      value, and pdlang prints no console post";
-// Cycle 82's QUEUE_LOP_LIST_REFUSAL / QUEUE_VCF_LIST_REFUSAL are gone: a list into lop~'s cutoff /
-// vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold).
+// A list into lop~'s cutoff / vcf~'s q is lowered (hz2rad's stored cBinop k; moses' per-message threshold).
 /// A pd-mode `list <ty>`'s right inlet (`append`, `prepend`: the stored list; `split`: the split point, a float) whose
 /// message the queue cannot store: one that is not a constant from a message box only a `loadbang` feeds, into a
 /// list kept as a compile-time value (`qsim.rs` `LStore::Static`).
@@ -163,13 +162,13 @@ pub const HOST_NODES: u32 = 256;
 pub(crate) const MIDI_SIGNAL_REFUSAL: &str = "a MIDI input object in a patch whose control part meets the signal \
      graph through a coupling the run-time control queue does not lower (host MIDI input drives the signal \
      graph only through the couplings a host parameter does; hvcc accepts it)";
-/// The same for a patch whose only MIDI objects are output objects (cycle 88: the same rule).
+/// The same for a patch whose only MIDI objects are output objects (the same rule).
 pub(crate) const MIDI_OUT_SIGNAL_REFUSAL: &str = "a MIDI output object in a patch whose control part meets the signal \
      graph through a coupling the run-time control queue does not lower (a patch with host MIDI output \
      drives the signal graph only through the couplings a host parameter does; hvcc accepts it)";
 
 /// The same for a patch whose only MIDI object is a USER `s __hv_<x>out @hv_param` (no MIDI output
-/// object, so the text above would be false for it). The same rule as cycle 88's.
+/// object, so the text above would be false for it). The same rule.
 pub(crate) const MIDI_SEND_SIGNAL_REFUSAL: &str = "a user extern MIDI output send (`s __hv_<x>out @hv_param`) in a patch \
      whose control part meets the signal graph through a coupling the run-time control queue does not lower \
      (a patch with host MIDI output drives the signal graph only through the couplings a host parameter does; \
@@ -201,7 +200,7 @@ pub(crate) const HOST_RECV_SIGNAL_REFUSAL: &str = "a receive no object of the pa
      in a patch whose control part meets the signal graph through a coupling the run-time control queue does not lower \
      (host messages run on the run-time control queue; hvcc accepts it)";
 
-/// D102's proof rule, the negative half: can anything in `p` send to a name chosen at run time? A
+/// The no-sender proof rule, the negative half: can anything in `p` send to a name chosen at run time? A
 /// `list store` object (its `send` message hashes a symbol into a receiver name, HvControlList.c cList_store_send), an `s` /
 /// `send` whose right inlet is connected (the name then comes from a message). Judged on the patch BEFORE the queue expands
 /// its libs (an expanded `list store` is no longer recognisable).
@@ -209,7 +208,7 @@ pub(super) fn runtime_named_sender(p: &Patch) -> bool {
     p.nodes.iter().any(is_list_store) || send_right_inlet(p)
 }
 
-/// Is any `s` / `send` of `p` fed on its right inlet? hvcc REJECTS that connection (quotes hostall-cycle94 HA05:
+/// Is any `s` / `send` of `p` fed on its right inlet? hvcc REJECTS that connection (its error:
 /// "Connections to the right inlet of a send object are not supported"); the static path refuses it with its own text. A patch with
 /// one has no host receivers at all, so the run-time queue never takes it first and never accepts what hvcc rejects.
 pub(super) fn send_right_inlet(p: &Patch) -> bool {
@@ -222,13 +221,13 @@ pub(super) fn send_right_inlet(p: &Patch) -> bool {
 }
 
 /// The plain host receivers of `p`, as (first receive node of each name in file order, name): a
-/// connected `r` / `receive` with a plain name, no extern declaration, no MIDI input receiver name (those are cycle 54 /
-/// 87's), whose name NO object of the patch sends to. hvcc keeps every receiver with an outgoing connection as a receiver
+/// connected `r` / `receive` with a plain name, no extern declaration, no MIDI input receiver name (those are the
+/// MIDI path's), whose name NO object of the patch sends to. hvcc keeps every receiver with an outgoing connection as a receiver
 /// the host addresses by the hash of its name, extern or not (HR09-HR10), and drops one
 /// with no outgoing connection (HR03), so an unconnected `r` is no host receiver.
 ///
-/// D102's proof rule is unchanged: "no in-patch sender" must be PROVEN. A sender is any `s` / `send` with an incoming
-/// connection (hvcc removes one with none, quotes HR03's twin `HLangSend.reduce`), or a `;` remote part. Anything that can
+/// The no-sender proof rule: "no in-patch sender" must be PROVEN. A sender is any `s` / `send` with an incoming
+/// connection (hvcc removes one with none, `HLangSend.reduce`), or a `;` remote part. Anything that can
 /// send to a name chosen at run time makes every receive unproven, so this returns nothing and the receives stay refused:
 /// a `list store` object (its `send` message), an `s` whose right inlet is connected, an `s` whose name is not a plain
 /// symbol, a message box whose `;` parts cannot be read.
@@ -242,12 +241,12 @@ pub(super) fn plain_host_recvs(p: &Patch) -> Vec<(usize, String)> {
 }
 
 /// EVERY plain host receiver of `p`, as (first receive node of each name in file order, name, sent), where `sent`
-/// = a connected `s` / `send` or a `;` part of the patch sends to the name. hvcc's receiver switch does not look at senders
-/// , so a connected `r NAME` WITH an in-patch sender is host-addressable too; an in-patch
-/// send is a synchronous call (hostall-cycle94 HA01 HA02), a host message a queued one (HR16 HR17), so the host target runs the
+/// = a connected `s` / `send` or a `;` part of the patch sends to the name. hvcc's receiver switch does not look at
+/// senders, so a connected `r NAME` WITH an in-patch sender is host-addressable too; an in-patch
+/// send is a synchronous call, a host message a queued one, so the host target runs the
 /// receive's connections exactly as the in-patch send does, at the host message's own timestamp.
 ///
-/// D102's proof rule keeps its meaning for the receives it was about: a receive with NO in-patch sender is a host receiver only
+/// The no-sender proof rule holds for a receive with NO in-patch sender: it is a host receiver only
 /// when "no sender" is PROVEN (no `list store`, no `s` with a connected right inlet, every `s` / `;` name readable); a receive
 /// WITH a sender needs no proof, so it is returned whatever else the patch holds.
 ///
@@ -262,7 +261,7 @@ pub(super) fn plain_host_recvs_all(p: &Patch) -> Vec<(usize, String, bool)> {
         .collect()
 }
 
-/// The connected plain receives that nothing in `p` sends to (proven, D102's rule) and that the build does not expose to the
+/// The connected plain receives that nothing in `p` sends to (proven, the no-sender rule) and that the build does not expose to the
 /// host, as (first receive node of each name in file order, name): they never fire (`unexposed-receive`). Empty when every
 /// receive is exposed (the library default).
 fn unexposed_recvs(p: &Patch) -> Vec<(usize, String)> {
@@ -280,7 +279,7 @@ fn unexposed_recvs(p: &Patch) -> Vec<(usize, String)> {
 /// The receive names a pd-mode in-patch sender whose target is chosen at run time may reach, as Pd binds them: a
 /// message box's `;` part whose target holds a `$` (`binbuf_eval` reads the target from the incoming message), and a
 /// `text sequence -g` line (sent to the name its first symbol names). [`unexposed_recvs`] keeps such a receive: it
-/// fires in Pd. This is not D102's proof rule ([`connected_plain_recvs`]'s `sent`): it changes no host entry.
+/// fires in Pd. This is not the no-sender proof rule ([`connected_plain_recvs`]'s `sent`): it changes no host entry.
 ///
 /// The names are counted where the patch fixes them: a `$1` target fed only by `makefilename` boxes is a string one
 /// of their formats can make, a constant text's `-g` lines name their first symbols. Any other run-time target (a
@@ -726,7 +725,7 @@ fn recv_exposed(p: &Patch, i: usize, nm: &str, sent: bool) -> bool {
 
 /// Is `n` the generated `send` of a libpd / pdlang mode GUI whose send name is its receive name (`desugar_gui`: its
 /// generated `receive` of the same name tagged with the same GUI)? It sends to the name only what a bang to the name makes
-/// it send, so it is no sender of its own for D102's rule.
+/// it send, so it is no sender of its own for the no-sender rule.
 fn gui_echo_send(p: &Patch, n: &Node) -> bool {
     n.name == "send"
         && n.body.len() == 3
@@ -736,7 +735,7 @@ fn gui_echo_send(p: &Patch, n: &Node) -> bool {
             .any(|m| m.name == "receive" && m.body == n.body && m.args == n.args)
 }
 
-/// D102's receive rule on a name, under [`host_receives`]: can the host send to a receive of `nm` (`sent` = something in
+/// The host-receiver rule on a name, under [`host_receives`]: can the host send to a receive of `nm` (`sent` = something in
 /// the patch sends to `nm`, `gui` = the receive is a value GUI's receive name)? Always with `None` (every receive
 /// exposed); with `Some(names)` when `nm` is listed, or when it is a GUI's receive that nothing in the patch sends to.
 pub fn name_exposed(nm: &str, sent: bool, gui: bool) -> bool {
@@ -999,7 +998,7 @@ pub fn recv_names(p: &Patch) -> HashSet<String> {
         .collect()
 }
 
-/// [`plain_host_recvs_all`] before the exposure setting: every connected plain receive with D102's proof rule.
+/// [`plain_host_recvs_all`] before the exposure setting: every connected plain receive with the no-sender proof rule.
 fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     if send_right_inlet(p) {
         return Vec::new();
@@ -1047,9 +1046,9 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
 }
 
 /// How many receives that HAVE an in-patch sender one patch makes host receivers. Each costs five dispatch targets
-/// (a bang and 1..4 floats) with the receive's whole downstream body in each, about 700 B of code per name (measured with
-/// ); making all of a large patch's internal buses addressable is not small
-/// (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to larger: G4). The names over a limit are named
+/// (a bang and 1..4 floats) with the receive's whole downstream body in each, about 700 B of code per name; making all
+/// of a large patch's internal buses addressable is not small
+/// (FascinationMachine V: 18 `$0` buses, ARM `.text` +29 %, from smaller than hvcc to larger). The names over a limit are named
 /// in ONE warning and answered 0 by `pdlang_send`, like any name the plan cannot take. GLOBAL names (the buses a host is
 /// meant to address) get the larger share; a `$0`-derived name ("1002-vol": hvcc numbers `$0` from 1000, so it is private to its
 /// abstraction instance and the host must know the instance number) the smaller. A patch with up to this many of each (every probe,
@@ -1096,7 +1095,7 @@ pub(super) fn split_sent_host(sent: &[(usize, String)]) -> SentSplit {
     (admitted, left)
 }
 
-/// The separator before the run-time queue's own cause in a refusal that two paths share (cycles 46-93).
+/// The separator before the run-time queue's own cause in a refusal that two paths share.
 pub(super) const QUEUE_REFUSES_IT: &str = "; the run-time control queue refuses it: ";
 
 /// How a receive is named in a diagnostic: (class, node). A GUI's generated receive names the GUI
@@ -1111,8 +1110,8 @@ pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
     }
 }
 
-/// hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
-/// of crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt). `midiout` is the seventh
+/// hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quoted in
+/// crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt). `midiout` is the seventh
 /// (libs/pd/midiout.pd).
 pub(crate) const MIDI_OUT_CLASSES: [&str; 7] = [
     "noteout",
