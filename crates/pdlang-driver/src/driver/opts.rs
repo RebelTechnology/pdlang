@@ -73,7 +73,7 @@ pub(crate) struct Options {
     /// `--noise-seed` / `--random-seed`: the seeds hvcc's generated C passes to `cRandom_init`.
     pub(crate) noise_seeds: Option<Vec<i64>>,
     pub(crate) random_seeds: Option<Vec<i64>>,
-    /// `-fcompat=hvcc|libpd|pdlang` (B105, docs/DESIGN-compat.md); default `pdlang`.
+    /// `-fcompat=hvcc|libpd|pdlang` (docs/DESIGN-compat.md); default `pdlang`.
     pub(crate) compat: pdlang_front::pdparse::CompatMode,
     /// `-I <dir>` / `-I<dir>`: abstraction folders, in command-line order.
     pub(crate) include: Vec<String>,
@@ -1089,7 +1089,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         host_receive_all: false,
         noise_seeds: None,
         random_seeds: None,
-        compat: pdlang_front::pdparse::CompatMode::Pdlang, // cycle 112 (D1): the default
+        compat: pdlang_front::pdparse::CompatMode::Pdlang, // the default
         include: Vec::new(),
         ext_path: Vec::new(),
         embed_all: false,
@@ -1354,14 +1354,12 @@ mod tests {
         assert_eq!(o.output, None);
     }
 
-    /// `-fcompat=libpd|hvcc` (cycle 110: renamed from `pd`), default pdlang,
-    /// a bad value named.
+    /// `-fcompat=hvcc|libpd|pdlang`, default pdlang, a bad value named.
     #[test]
     fn fcompat_is_parsed() {
         use pdlang_front::pdparse::CompatMode;
-        assert_eq!(opts(&["x.pd"]).compat, CompatMode::Pdlang); // cycle 112 (D1)
+        assert_eq!(opts(&["x.pd"]).compat, CompatMode::Pdlang); // the default
         assert_eq!(opts(&["-fcompat=libpd", "x.pd"]).compat, CompatMode::Libpd);
-        // pdlang, a third mode; the default since cycle 112.
         assert_eq!(
             opts(&["-fcompat=pdlang", "x.pd"]).compat,
             CompatMode::Pdlang
@@ -1386,8 +1384,8 @@ mod tests {
     /// The old name of the libpd mode has no alias, so it is an unknown value like any other.
     #[test]
     fn fcompat_old_name_is_unknown() {
-        let e = p(&["-fcompat=pdlib", "x.pd"]).expect_err("refused"); // rename: keep (B121)
-        let want = "invalid value 'pdlib' in '-fcompat=pdlib'"; // rename: keep (B121)
+        let e = p(&["-fcompat=pdlib", "x.pd"]).expect_err("refused"); // rename: keep (the old name, no alias)
+        let want = "invalid value 'pdlib' in '-fcompat=pdlib'"; // rename: keep (the old name, no alias)
         assert_eq!(e.message, want);
         assert_eq!(e.notes, vec![COMPAT_VALUES_NOTE]);
     }

@@ -1,5 +1,5 @@
 //! hvcc mode's `bang~` under both host-receive rules. The compliance suite and the irdiff build every `-hvcc` row
-//! with `--host-receive-all` (decision D102), so a refusal only the public driver's default receive rule shows is
+//! with `--host-receive-all`, as every hvcc parity run builds, so a refusal only the public driver's default receive rule shows is
 //! invisible to them. Each suite root patch holding a `bang~` box that a `-hvcc` row of `tests/cases/*.mk` names is
 //! compiled here twice in hvcc mode, as `tests/tools/render.sh` builds a `-hvcc` row (`-fcompat=hvcc
 //! --host-receive-all -c`) and with the default rule (no receive flag): both give the same exit code and, when the

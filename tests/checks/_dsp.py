@@ -104,7 +104,7 @@ _NAN = re.compile(r"[-+]?nan(\([0-9A-Za-z_]*\))?", re.IGNORECASE)
 
 def same_text(a, b):
     """Two print lines' texts are equal: atom for atom (split at each space, so the spacing is compared too) the
-    same text, or both NaN atoms. C1 (GOALS.md): a NaN equals any NaN, whatever its sign or payload. Every other
+    same text, or both NaN atoms. A NaN equals any NaN, whatever its sign or payload. Every other
     atom is compared as text: `-nan` is not `-inf`, a symbol ending in `-nan` is a symbol."""
     if a == b:
         return True

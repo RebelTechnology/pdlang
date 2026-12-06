@@ -8,7 +8,7 @@
 #   make golden-check   manual: render every existing golden a second time and fail on any difference (e.g. after
 #                       a CI image change); ROWS=<pattern>: the goldens of the matching rows only
 #   make golden-wasm-check   manual: build hvcc's C of each hvcc golden with emscripten, run it under wasmtime (the
-#                       wasm oracle, decision D54) and fail on any golden it does not reproduce (audio byte for
+#                       wasm oracle) and fail on any golden it does not reproduce (audio byte for
 #                       byte, trace line-exact with a NaN equal to any NaN); ROWS=<pattern>: the hvcc goldens of
 #                       the matching rows only
 #

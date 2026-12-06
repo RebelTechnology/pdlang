@@ -453,8 +453,8 @@ fn default_output_is_named_after_the_input_in_the_current_directory() {
     );
 }
 
-/// Every -O level and -g is accepted silently. Without -O the driver optimises at -O2 (cycle 113,
-/// docs/CLI.md); -g changes nothing.
+/// Every -O level and -g is accepted silently. Without -O the driver optimises at -O2
+/// (docs/CLI.md); -g changes nothing.
 #[test]
 fn flags_are_accepted_silently() {
     let d = Dir::new("flags");
@@ -1121,7 +1121,7 @@ fn a_method_message_into_a_lowered_external_is_refused_with_the_class_named() {
     assert!(!d.files().contains(&"x.o".to_string()));
 }
 
-/// `expr~` in hvcc mode. Cycle 141: the default (pdlang) mode and
+/// `expr~` in hvcc mode. The default (pdlang) mode and
 /// libpd mode lower it too (vanilla Pd's x_vexp semantics), and refuse a `$f` control inlet of it by name.
 #[test]
 fn expr_tilde_lowers_in_the_pd_modes_and_refuses_a_control_inlet_by_name() {
@@ -3559,7 +3559,7 @@ fn soundfiler_row(d: &Dir) {
 fn an_embedded_read_fills_the_table_from_the_file() {
     let d = Dir::new("sfembed");
     soundfiler_row(&d);
-    // Pd's table after the read (B11: each 16-bit value / 32768, exact).
+    // Pd's table after the read (each 16-bit value / 32768, exact).
     let want: Vec<u32> = (0..1000)
         .map(|i| (((i % 200) - 100) as f32 * 256.0 / 32768.0).to_bits())
         .collect();

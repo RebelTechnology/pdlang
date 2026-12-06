@@ -281,7 +281,7 @@ fn dev(raw_args: &[String]) -> u8 {
             unexposed
                 .into_iter()
                 .for_each(pdlang_control::control::warn::emit);
-            // Cycle 67 (measurement only): `--all` lists EVERY refusal of the queue path (census).
+            // Measurement only: `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
                 for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
                     pdlang_control::control::with_max_pending_messages(pool_cap, || {
@@ -507,7 +507,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         }
     };
     // User abstractions inlined, `$0` / `$N` resolved as hvcc does;
-    // a patch without either takes exactly `pdtree::parse_patch_file`'s path. Cycle 156 (M8 O4):
+    // a patch without either takes exactly `pdtree::parse_patch_file`'s path.
     // load -> build -> verify is `pdlang_codegen::compile::build`, shared with the driver.
     let req = compile::Request {
         path: &pd,
@@ -535,7 +535,7 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
         host_receives: host_receives.as_deref(),
     };
     let ctx = Context::create();
-    // Between the load and the build: the load's warnings (cycle 167, B57: a dropped bad or repeated
+    // Between the load and the build: the load's warnings (a dropped bad or repeated
     // `#X connect`, on stderr as the driver prints them), then the parse dump.
     let dump = |patch: &pdparse::Patch, info: &pdtree::LoadInfo| -> Result<(), Infallible> {
         for w in &info.warnings {
@@ -852,7 +852,7 @@ fn split_include(args: &[String]) -> Result<(Vec<String>, Vec<String>), String> 
     Ok((rest, dirs))
 }
 
-/// Strip `-fcompat=<hvcc|libpd|pdlang>` (cycle 110: renamed from `pd`) from the argv (the public driver's spelling;
+/// Strip `-fcompat=<hvcc|libpd|pdlang>` from the argv (the public driver's spelling;
 /// given at most once). Absent: `pdlang`. A bad value or a repeat is a usage error naming it.
 fn split_compat(args: &[String]) -> Result<(Vec<String>, pdparse::CompatMode), String> {
     let mut rest = Vec::with_capacity(args.len());
@@ -1040,7 +1040,7 @@ mod tests {
             assert_eq!(c, pdparse::CompatMode::Pdlang);
         }
         let (_, c) = split_compat(&argv(&["render-emit-mul", "x.pd", "y.o"])).unwrap();
-        assert_eq!(c, pdparse::CompatMode::Pdlang); // cycle 112 (D1)
+        assert_eq!(c, pdparse::CompatMode::Pdlang); // the default
         let e = split_compat(&argv(&["render-emit-mul", "-fcompat=pdx"])).unwrap_err();
         assert!(e.contains("invalid value 'pdx' in '-fcompat=pdx'"), "{}", e);
         let e = split_compat(&argv(&["-fcompat=libpd", "-fcompat=hvcc"])).unwrap_err();

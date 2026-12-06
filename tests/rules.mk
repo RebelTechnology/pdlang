@@ -320,7 +320,7 @@ patch_param_info = $(PARAM_INFO.$*)
 
 # hvcc goldens: a -hvcc row whose prerequisite is its patch's hvcc golden (golden/hvcc<qualifiers>/<patch>.out) is
 # judged against mainline hvcc's own C (the hvcc oracle below) instead of the libpd golden. Its patch is then built
-# with --host-receive-all, as every hvcc parity run builds (decision D102); a -hvcc row against the libpd golden keeps
+# with --host-receive-all, as every hvcc parity run builds; a -hvcc row against the libpd golden keeps
 # the build it had. patch_hvcc_ref is 1 for such a patch (empty otherwise). The switch is read from the patch's row
 # file, so the row's output depends on it.
 HVCC_REF := $(patsubst %.out,%,$(notdir $(call hvcc_goldens,$(GOLDENS))))
@@ -699,7 +699,7 @@ endef
 $(foreach d,$(HVCC_DIRS),$(eval $(call hvcc_golden_rules,$(d),$(call golden_sr,$(d)),$(call golden_frames,$(d)),$(call \
     golden_sends,$(d)),$(call golden_info,$(d)))))
 
-# The wasm oracle (decision D54) for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
+# The wasm oracle for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
 # (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared with the native golden
 # the patch's wasm32 rows are judged against (below): the audio as the `exact` check compares it and the trace as the
 # `trace` check does (a NaN sample equals any NaN sample, a NaN atom any NaN atom, C1: hvcc's emcc build gives some

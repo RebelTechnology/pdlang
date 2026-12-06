@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""check_example.py -- what `ci/run.sh example` runs (cycle 98, task 98.1).
+"""check_example.py -- what `ci/run.sh example` runs.
 
-A user guide nobody ran is not done (C6). This script runs it:
+A user guide nobody ran is not done. This script runs it:
 
   1. GUIDE COMMANDS.  Every fenced block of docs/USER-GUIDE.md whose info string is
 

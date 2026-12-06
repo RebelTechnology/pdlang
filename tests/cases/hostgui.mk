@@ -7,9 +7,9 @@
 # their index in the canvas's gl_list, each box's value read from its struct after every tick, a display line after
 # each tick's console lines for each box whose value changed, every value box after the first tick).
 #
-# Every row is on (none is `#off`): they need the displayed value (docs/DESIGN-host-gui.md section 6, G2), the user
-# action of the float boxes and the msg click (G3a), the bng, the old dials and a tgl with its init flag (G3b), and
-# the symbol and list boxes (G3c); phg_dead's rows check the `host-gui-box` warning. ELSE's `knob` has no row: the GUI oracle does not load ELSE, so its user action
+# Every row is on (none is `#off`): they need the displayed value (docs/DESIGN-host-gui.md section 6), the user
+# action of the float boxes and the msg click, the bng, the old dials and a tgl with its init flag, and
+# the symbol and list boxes; phg_dead's rows check the `host-gui-box` warning. ELSE's `knob` has no row: the GUI oracle does not load ELSE, so its user action
 # and value are judged by lower/abi/hostgui_tests.rs.
 #
 # What each golden's trace holds (docs/DESIGN-host-gui.md section 3; each patch's audio is silence):

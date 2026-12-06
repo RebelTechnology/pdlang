@@ -2,7 +2,7 @@
 //! WAVE (PCM 16 / 24 bit, IEEE float 32, and `WAVE_FORMAT_EXTENSIBLE` around them) and AIFF / AIFF-C (16 / 24 bit,
 //! `NONE`, `sowt`, `fl32`), each read as Pd 0.56-5 reads it (`src/d_soundfile_wave.c` `wave_readheader`,
 //! `src/d_soundfile_aiff.c` `aiff_readheader`), with Pd's sample arithmetic (`soundfile_xferin_words`,
-//! `src/d_soundfile.c:539-640`, B11), so every float is the one Pd's table holds.
+//! `src/d_soundfile.c:539-640`), so every float is the one Pd's table holds.
 //!
 //! A header Pd cannot read gives Pd's `soundfile_strerror` text; a file Pd reads that pdlang does not embed yet (CAF,
 //! NeXT, 8-bit, 64-bit float) is named for the compile's refusal.
@@ -269,8 +269,8 @@ fn aiff(b: &[u8]) -> Result<Format, DecodeError> {
 #[cfg(test)]
 mod tests {
     //! The decoder on the probes' own files, `tests/tools/gen_sounds.py`'s, made here by
-    //! the same formulas: every value is the one libpd 0.56-5 printed for the probe (the loop's
-    //! `.10km/evidence/cycle293-worker3-lklr70jq/probes-libpd/<row>.txt`), compared as bits.
+    //! the same formulas: every value is the one libpd 0.56-5 printed for the probe, compared
+    //! as bits.
     use super::*;
 
     fn wav(nch: u16, bits: u16, sr: u32, data: &[u8], fmt: u16, promise: Option<u32>) -> Vec<u8> {
