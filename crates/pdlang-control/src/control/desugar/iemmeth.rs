@@ -60,8 +60,15 @@
 //!   posts reach libpd's print hook as `error: ...` lines) and no longer feeds the body; in a box with other parts
 //!   each rejected one becomes a marker message ([`POST_SEL`], one per post text) that the route sends to a NEW
 //!   message box of the post's words, into the print, so each post keeps its place among the box's messages. A
-//!   fixed-slot selector (`bang`, `float`, `symbol`, `list`, `pointer`) and a part decided by a token pdlang cannot
-//!   read for sure (a `$` argument, `inf`) are not read here.
+//!   part decided by a token pdlang cannot read for sure (a `$` argument, `inf`) is not read here.
+//! * the fixed slots `symbol`, `float` and `list` ([`pd_slot`], every class here but `bng`), read from a message box
+//!   that feeds nothing but the GUI (a box that also feeds another box keeps them as they were): `symbol ...` and
+//!   `list <symbol> ...` post `<class>: no method for 'symbol'` (an `nbx` drops them), `float <symbol>` posts the
+//!   message box's own refusal, `bad arguments for message 'float' to object 'messresponder'`, each as a rejected
+//!   message above; a bare `float` becomes `0`, `float <f> ...` and `list <f> ...` the float `f`, a bare `list` a
+//!   `bang`, so the body sees only floats and bangs. `bang` and `pointer` parts are not read (`bang ...` is a bang
+//!   already; a message box cannot hold a pointer), nor a `list <f>` into an `nbx` whose float method may not send.
+//!   A `float <symbol>` into any other box keeps its old result.
 //!
 //! Refused by name ([`IEMMETH_REFUSED`], raised by the class check, `classes::check_node_class`), with what Pd does:
 //! a slider's and an `nbx`'s `click` (after a slider sets and sends its value, both call `glist_grab`, which reads the
@@ -332,6 +339,81 @@ pub(crate) fn pd_post(class: &str, part: &[String]) -> Option<String> {
     None
 }
 
+/// What a fixed-slot part of a message box (`symbol ...`, `float ...`, `list ...`) does once it reaches a GUI.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Slot {
+    /// Pd posts this and nothing reaches the box's value.
+    Post(String),
+    /// Pd sends the box this message instead (a float or `bang`), which its body takes as Pd's method does.
+    Send(String),
+    /// Nothing happens.
+    Drop,
+}
+
+/// The post of the message box's own responder for `float <symbol>` (`messresponder`, `src/g_text.c` :1865-1871,
+/// its float method an `A_FLOAT` slot).
+const MESSRESPONDER_FLOAT: &str = "bad arguments for message 'float' to object 'messresponder'";
+
+/// What Pd does with fixed-slot part `part` (selector first) of a message box wired straight into GUI `class`, for
+/// every class [`pd_table`] reads (`bng` takes every message as a bang). The box sends each part to its responder
+/// (`messresponder`, `src/g_text.c` :380-405), which sends it on by the same slot, or rejects it first:
+/// * `float` with no argument is 0, with a number that number, with a symbol the responder's post
+///   [`MESSRESPONDER_FLOAT`] (`pd_typedmess` :1015-1034, `goto badarg`); more arguments are ignored.
+/// * `symbol ...`: none of these classes has a symbol method, so `pd_defaultsymbol` (`src/m_class.c` :354-368) sends
+///   it to the list method: an `nbx`'s (`my_numbox_list`, `src/g_numbox.c` :663-673) does nothing for a list whose
+///   first atom is no number; the others have none (`pd_defaultlist` :374-415: no symbol method, no anything
+///   method, so `obj_list`, `src/m_obj.c` :296-315, which sends the symbol back, `pd_defaultsymbol`, then the
+///   anything method `pd_defaultanything` :298-301), posting `<class>: no method for 'symbol'`.
+/// * `list` with no atom is a bang (`pd_defaultlist`, `my_numbox_list`); `list <f> ...` the float `f` (a single
+///   float reaches the float method, more atoms `obj_list`, which sends the first one to the box, the GUIs having
+///   no other inlet; an `nbx`'s list method sets `f` and sends, as its float method does unless the box's send
+///   name equals its receive name, `my_numbox_float` :514-519: then the part is not read); `list <symbol> ...` as
+///   `symbol <symbol>`.
+///
+/// `None` for another selector, and when a token pdlang cannot read for sure (a `$` argument, `inf`) decides it.
+pub(crate) fn pd_slot(patch: &Patch, g: &Node, part: &[String]) -> Option<Slot> {
+    let (name, _) = pd_table(&g.name)?;
+    let nbx = g.name == "nbx";
+    let no_symbol = || {
+        if nbx {
+            Slot::Drop
+        } else {
+            Slot::Post(format!("{name}: no method for 'symbol'"))
+        }
+    };
+    let first = part.get(1).map(|t| token(t));
+    match part.first()?.as_str() {
+        "symbol" => Some(no_symbol()),
+        "float" => match first {
+            None => Some(Slot::Send("0".to_string())),
+            Some(Tok::Num) => Some(Slot::Send(part[1].clone())),
+            Some(Tok::Sym) => Some(Slot::Post(MESSRESPONDER_FLOAT.to_string())),
+            Some(Tok::Unknown) => None,
+        },
+        "list" => match first {
+            None => Some(Slot::Send("bang".to_string())),
+            Some(Tok::Num) if nbx && nbx_in2out_off(patch, g) => None,
+            Some(Tok::Num) => Some(Slot::Send(part[1].clone())),
+            Some(Tok::Sym) => Some(no_symbol()),
+            Some(Tok::Unknown) => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether an `nbx`'s float method may not send (`x_put_in2out` off: its send name equals its receive name,
+/// `iemgui_verify_snd_ne_rcv`): its record's names are equal, or a message box sends it a `send` / `receive`.
+fn nbx_in2out_off(patch: &Patch, g: &Node) -> bool {
+    let (s, r) = record_names(g);
+    (s.is_some() && s == r)
+        || patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == g.index)
+            .filter_map(|e| patch.node(e.src_node))
+            .any(|m| m.name == "msg" && m.body.iter().any(|t| t == "send" || t == "receive"))
+}
+
 /// A number token or a `$N` (a message-time argument).
 fn number_like(t: &str) -> bool {
     t.parse::<f64>().is_ok()
@@ -462,7 +544,21 @@ fn read_gui(patch: &Patch, g: &Node) -> Result<Option<Vec<Part>>, &'static str> 
             }
         };
         for p in ps {
-            if let Some(text) = pd_post(&g.name, &p) {
+            let slot = pd_slot(patch, g, &p);
+            if slot.is_some() && !feeds_only(patch, m.index, g.index) {
+                // A fixed-slot part of a box that also feeds another box is left as it was.
+                continue;
+            }
+            let post = match slot {
+                Some(Slot::Post(text)) => Some(text),
+                Some(Slot::Send(_) | Slot::Drop) => {
+                    // Rewritten in the box (`lower_pd_iemgui_methods`), with no part of the plan.
+                    any = true;
+                    continue;
+                }
+                None => pd_post(&g.name, &p),
+            };
+            if let Some(text) = post {
                 // Only a box that feeds nothing else can send the marker in the part's place.
                 if !feeds_only(patch, m.index, g.index) {
                     return Ok(None);
@@ -872,7 +968,13 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
             let keep: Vec<Vec<String>> = ps
                 .into_iter()
                 .filter_map(|p| {
-                    if let Some(sel) = pd_post(&g.name, &p).and_then(|t| post_marker(&plan, &t)) {
+                    let post = match pd_slot(parsed, g, &p) {
+                        Some(Slot::Send(m)) => return Some(vec![m]),
+                        Some(Slot::Drop) => return None,
+                        Some(Slot::Post(t)) => Some(t),
+                        None => pd_post(&g.name, &p),
+                    };
+                    if let Some(sel) = post.and_then(|t| post_marker(&plan, &t)) {
                         return Some(vec![sel]);
                     }
                     match method(&g.name, &p[0]).map(|x| x.0) {
