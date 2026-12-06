@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 379
+Last updated: cycle 380
 
 ## Legend
 
@@ -490,6 +490,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
 | `int` / `i` as Pd's pdint_float (libpd / pdlang): a value in (-1, 0) or -0 gives +0, static schedule and run-time queue | PASS |
 | A synchronous message loop past Pd's 1000 nested outlet calls (libpd / pdlang, queue): `error: stack overflow`, the event's later sends dropped | PASS |
+| `--max-message-depth=<n>` sets that loop's limit, 1..1000 (libpd / pdlang); 128 on thumbv7em, else 1000; hvcc mode ignores it | PASS |
 | A duplicate `s~` / `catch~` name binds Pd's first-created object (a later `catch~` outputs zero); no `multiply defined` warning | PASS |
 | A signal fan-in sums in Pd's DSP order (newest source first): sub-patches, abstractions, into `snapshot~` `threshold~` `env~` | PASS |
 | Control binops / unops as Pd's x_arithmetic.c: `pow` `atan2` `div` `mod` `max` `min` `&&` `\|\|` `log` `exp`; a list sets f2 | PASS |
