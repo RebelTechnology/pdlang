@@ -451,7 +451,8 @@ sessions of about 100-150 tool calls (one session is about one cycle's worker).
 
 ### 3.2 The table
 
-Ordered by verdict and then rank; "do" items in the order a planner can schedule them (section 4).
+Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O28 from the re-measure on
+2efa0db5d); section 4 gives the order of what is left.
 
 | # | Opportunity (R source) | Value | Risk | Cost | Check | Files | Verdict |
 |---|---|---|---|---|---|---|---|
