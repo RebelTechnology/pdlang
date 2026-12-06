@@ -262,6 +262,6 @@ fn line_surplus_creation_args_are_ignored() {
         let plan = build(&text);
         assert!(plan.is_ok(), "line {}: {:?}", args, plan.err());
     }
-    // cycle 100 (w2-qin): `delay` joined `line` (qin_cycle100_tests: libs/pd/delay.pd writes `\$1` only)
-    assert_eq!(QUEUE_LINE_EXTRA_ARGS_IGNORED, ["line", "delay"]);
+    // `delay` (libs/pd/delay.pd writes `\$1` only) and `bang~` (libs/pd/bang~.pd writes no `\$k`) join `line`
+    assert_eq!(QUEUE_LINE_EXTRA_ARGS_IGNORED, ["line", "delay", "bang~"]);
 }
