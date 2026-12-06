@@ -883,7 +883,10 @@ impl ExtClass {
     }
 
     /// Load the descriptor `<dir>/<class>.desc` of each class of `names` from the first of `dirs` that has one, and
-    /// register it for every later lookup ([`ext_class`]) in this process. A dir that is not a directory, a descriptor
+    /// register it for every later lookup ([`ext_class`]) in this process. A dir has the descriptor only when one of its
+    /// entries is named `<class>.desc` exactly, byte for byte ([`desc_in_listing`]): on a case-insensitive filesystem
+    /// (macOS's default) opening `clip~.desc` would open cyclone's `Clip~.desc`, and vanilla's `clip~` box would load
+    /// another class's descriptor. A dir that is not a directory or cannot be listed, a descriptor
     /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
     /// error naming the file. A name `cyclone/<class>` is searched for as `<class>`; any other class name with a path
     /// separator, or one that starts with a dot, is not searched for. A
@@ -900,6 +903,8 @@ impl ExtClass {
         }
         let mut warnings = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
+        // each dir's entry names, read once, when the first name is searched for
+        let mut listings: Option<Vec<Vec<std::ffi::OsString>>> = None;
         for &name in names {
             // `cyclone/<class>` is the box the desugar renames to `<class>` once the class is known
             // (`desugar::cyclone_prefixed_external`): its descriptor is `<class>`'s
@@ -912,9 +917,18 @@ impl ExtClass {
                 continue;
             }
             seen.push(name);
+            if listings.is_none() {
+                listings = Some(
+                    dirs.iter()
+                        .map(|d| dir_listing(d))
+                        .collect::<Result<_, _>>()?,
+                );
+            }
             let Some(path) = dirs
                 .iter()
-                .map(|d| std::path::Path::new(d).join(format!("{}.desc", name)))
+                .zip(listings.iter().flatten())
+                .filter(|(_, l)| desc_in_listing(l, name))
+                .map(|(d, _)| std::path::Path::new(d).join(format!("{}.desc", name)))
                 .find(|p| p.is_file())
             else {
                 continue;
@@ -974,6 +988,23 @@ impl ExtClass {
     pub fn is_mixed(&self) -> bool {
         self.kind() == Ok(ExtKind::Mixed)
     }
+}
+
+/// The entry names of the `--ext-path` directory `dir`.
+fn dir_listing(dir: &str) -> Result<Vec<std::ffi::OsString>, String> {
+    let err = |e: std::io::Error| format!("cannot list the --ext-path directory '{}': {}", dir, e);
+    std::fs::read_dir(dir)
+        .map_err(err)?
+        .map(|e| e.map(|e| e.file_name()).map_err(err))
+        .collect()
+}
+
+/// Does `listing` (a directory's entry names) hold `<name>.desc`, compared byte for byte? The file system's own lookup
+/// is not asked, so a case-insensitive one finds the same descriptors as a case-sensitive one: `clip~` does not find
+/// `Clip~.desc`.
+pub(crate) fn desc_in_listing(listing: &[std::ffi::OsString], name: &str) -> bool {
+    let want = format!("{}.desc", name);
+    listing.iter().any(|f| f.as_os_str() == want.as_str())
 }
 
 /// Is `name` a class the lowering builds as a unit (a unit or a mixed class)?

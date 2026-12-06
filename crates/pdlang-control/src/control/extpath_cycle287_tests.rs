@@ -308,3 +308,71 @@ fn a_loaded_copy_of_a_built_in_descriptor_leaves_the_class_built_in() {
     assert!(ext_class("bob~").unwrap().is_built_in());
     assert!(ext_class("choice").unwrap().is_built_in());
 }
+
+/// cyclone's `Clip~` descriptor (pdlang-cyclone `descriptors/Clip~.desc`), the one class whose name differs from a
+/// vanilla class's (`clip~`) only in case.
+const CYCLONE_CLIP_DESC: &str = "\
+class              Clip~
+setup              Clip_tilde_setup
+library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/clip.c  licence BSD-3
+pd                 0.56-5 f009fd8d  shim 1
+creation           A_GIMME
+inlets             s s s
+outlets            s
+methods            signal dsp(!)
+size               64
+heap_ctor          const 0
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+inlet_scalars      1=arg0:0 2=arg1:0
+";
+
+/// A descriptor is found by its exact file name, compared with the directory's entry names, not by opening
+/// `<class>.desc`: on a case-insensitive file system (macOS's default) that open finds `Clip~.desc` for vanilla's
+/// `clip~`. A listing that holds only `Clip~.desc` stands for such a directory on any host.
+#[test]
+fn a_descriptor_is_found_by_its_exact_file_name_whatever_the_case_rule() {
+    let listing = vec![std::ffi::OsString::from("Clip~.desc")];
+    assert!(!desc_in_listing(&listing, "clip~"));
+    assert!(!desc_in_listing(&listing, "CLIP~"));
+    assert!(!desc_in_listing(&listing, "Clip"));
+    assert!(desc_in_listing(&listing, "Clip~"));
+    assert!(!desc_in_listing(&[], "Clip~"));
+}
+
+/// A patch with vanilla's `clip~` and cyclone's `Clip~`, with `--ext-path` a directory holding `Clip~.desc`, gets past
+/// the descriptor load in libpd mode (the class names of the patch's boxes, as `compile::build` hands them): `Clip~`
+/// loads its descriptor and is a lowered unit, `clip~` stays vanilla's built-in class, and the class check admits both.
+#[test]
+fn vanilla_clip_and_cyclone_clip_are_two_classes() {
+    let d = dir_with("clipcase", &[("Clip~.desc", CYCLONE_CLIP_DESC)]);
+    let body = "#N canvas 0 0 400 300 10;\n#X obj 10 10 osc~ 3;\n#X obj 10 40 clip~ -0.5 0.5;\n\
+                #X obj 100 40 Clip~ -0.5 0.5;\n#X obj 10 70 dac~;\n#X connect 0 0 1 0;\n\
+                #X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n";
+    let mut p = crate::pdtree::parse_patch_file("t.pd", body).expect("parses");
+    p.compat = CompatMode::Libpd;
+    let names: Vec<&str> = p
+        .nodes
+        .iter()
+        .filter(|n| n.kind == crate::pdparse::NodeKind::Object)
+        .map(|n| n.name.as_str())
+        .collect();
+    assert!(
+        names.contains(&"clip~") && names.contains(&"Clip~"),
+        "{:?}",
+        names
+    );
+    let w = ExtClass::load_ext_path(std::slice::from_ref(&d), &names).expect("loads");
+    assert!(w.is_empty(), "{:?}", w);
+    let c = ext_class("Clip~").expect("cyclone's class is loaded");
+    assert_eq!(c.setup, "Clip_tilde_setup");
+    assert!(c.is_unit() && !c.is_built_in());
+    assert!(ext_class("clip~").is_none());
+    assert!(!is_lowered_external("clip~"));
+    check_lowered_classes(&p).expect("both classes are known");
+    let boxes = super::super::ext_boxes(&p).expect("an instance");
+    assert_eq!(boxes.len(), 1);
+}

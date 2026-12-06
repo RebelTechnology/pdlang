@@ -619,6 +619,13 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `cyclone_prefixed_external` renames the box once the class is known), so a patch that writes only the prefixed name finds the descriptor; any other name with a path
   separator, or one that starts with a dot, is not searched for. libpd / pdlang mode only: hvcc mode loads nothing and
   refuses the class as before.
+- **The exact file name.** A descriptor is found by its exact file name, whatever the filesystem's case rule: each
+  directory is listed once per compile (`read_dir`; one that cannot be listed is an error naming it), and a dir holds
+  `<class>.desc` only when one of its entries has that name byte for byte (`desc_in_listing`). Opening
+  `<dir>/<class>.desc` directly would, on a case-insensitive filesystem (macOS's default APFS), give vanilla's `clip~`
+  cyclone's `Clip~.desc`, and the compile would stop on the `class` key check; with the listing `clip~` stays vanilla's
+  built-in class and `Clip~` loads its descriptor, each its own class (`extpath_cycle287_tests.rs`
+  `vanilla_clip_and_cyclone_clip_are_two_classes`; the listing test pins the macOS case on any host).
 - **The registry is the process's.** The control plan runs on a thread of its own (`ControlPlan::build`, a larger stack), so
   a thread-local table would not reach it; loaded descriptors go into one process-wide list that is never shrunk (the
   `&'static ExtClass` a lookup returns stays valid). The command-line driver compiles one patch per process; unit tests load
