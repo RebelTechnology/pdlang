@@ -264,7 +264,7 @@ fn tabosc_refusals_and_hvcc() {
                 continue;
             }
             if *why == "Pd runs the writer before its reader" {
-                // A float frequency over a written table now lowers readers first; this
+                // A float frequency over a written table lowers readers first; this
                 // patch is writer first in Pd's order (the tabosc4~ created before the writer's source), so the
                 // writer names it (the writer-order text; it was refused as "a table a `tabwrite~` writes").
                 assert!(

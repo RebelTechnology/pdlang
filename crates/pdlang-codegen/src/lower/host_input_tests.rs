@@ -382,7 +382,7 @@ fn jit_equals_reference_plain_host_receivers() {
             vec![
                 Ok((h("hostC"), 0.0, vec![9.0])),
                 Ok((h("hostC"), 0.5, vec![4.0])),
-                // The in-patch pair IS a host receiver (hvcc's switch ignores senders, quotes HR13): its
+                // The in-patch pair IS a host receiver (hvcc's switch ignores senders): its
                 // `P: 1` comes in send order at ts 0, between hostC's two messages (ts 0 and 24)
                 Ok((h("pair"), 0.0, vec![1.0])),
                 Err(64),
@@ -430,7 +430,7 @@ fn jit_equals_reference_plain_host_receivers() {
     }
 }
 
-/// A receive with NO outgoing connection is no host receiver (hvcc removes it, quotes HR03): the entry point and the
+/// A receive with NO outgoing connection is no host receiver (hvcc removes it): the entry point and the
 /// descriptor entry exist only for a connected one, and a render-ABI module never has them.
 #[test]
 fn plain_host_receiver_entry_point_only_when_connected() {

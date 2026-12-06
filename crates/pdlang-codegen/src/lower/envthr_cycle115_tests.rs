@@ -125,7 +125,7 @@ fn pd_env_into_control_next_tick() {
         for (k, (ts, v)) in es.iter().enumerate() {
             assert_eq!(*ts, 64 * (k as u32 + 1), "{}", ctx);
             // libpd prints 100 (`%g`); the binary32 sum of the 64 Hann weights is 100.00001 dB here
-            // Back to libpd's values in pdlang mode too (the del's step at its tick start 448).
+            // libpd's values in pdlang mode too (the del's step at its tick start 448).
             let want = if *ts < 512 { 0.0 } else { 100.0 };
             assert!((*v - want).abs() < 1e-4, "{} at {}: {}", ctx, ts, v);
         }
@@ -184,7 +184,7 @@ fn pd_env_period_longer_than_a_tick() {
     each(pd, 768, |got, ctx| {
         let ts: Vec<u32> = got.iter().map(|p| p.0).collect();
         assert_eq!(ts, vec![64, 192, 320, 448, 576, 704], "{}", ctx);
-        // libpd's values in pdlang mode too (the step at its tick start 448 again).
+        // libpd's values in pdlang mode too (the step at its tick start 448).
         let want = [77.4478f32, 87.5358, 87.9588, 87.9588, 91.9178, 93.9794];
         for (p, want) in got.iter().zip(want) {
             assert!(

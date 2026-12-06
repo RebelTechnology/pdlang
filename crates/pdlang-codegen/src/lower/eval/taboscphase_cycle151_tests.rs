@@ -270,7 +270,7 @@ fn phase_refusals_and_hvcc() {
                  #X connect 0 0 4 0;\n#X connect 4 0 6 0;\n#X connect 5 0 6 0;\n#X connect 0 0 8 0;\n\
                  #X connect 8 0 2 1;\n"
             ),
-            // A float frequency over a written table lowers readers first now; this
+            // A float frequency over a written table lowers readers first; this
             // patch is writer first in Pd's order (it was refused as "a table a `tabwrite~` writes").
             "Pd runs the writer before its reader (node 2) in the DSP chain",
         ),
