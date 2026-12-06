@@ -398,8 +398,9 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
 /// An hvcc-mode `tabosc4~` (after [`expand_hv_tabosc`], its `phasor~` the only edge into it) is checked here too, with
 /// its own refusal prefix ([`HV_TABOSC_REFUSAL`]) and at least 2 points.
 /// `cells`: the hvcc run-time queue holds the table in cells (its `QueuePlan::mtabs`, the tables control `tabwrite`
-/// boxes write, `bq_hv_mtab_init`); a `tabread~` / `tabread4~` then reads those cells (`mtab_buf`), as hvcc's
-/// `__tabread~if` reads the HvTable its `cTabwrite` writes, and those `tabwrite` boxes are no refused writers.
+/// boxes write, `bq_hv_mtab_init`); a `tabread~` / `tabread4~` / `tabosc4~` then reads those cells (`mtab_buf`), as
+/// hvcc's `__tabread~if` reads the HvTable its `cTabwrite` writes, and those `tabwrite` boxes are no refused writers.
+/// The table's size stays its declared one: hvcc's readers take it once, at load (a control `tabwrite` never resizes).
 pub(in crate::lower) fn hv_table(
     patch: &Patch,
     reader: &pdparse::Node,
@@ -465,7 +466,6 @@ pub(in crate::lower) fn hv_table(
             ),
         ));
     }
-    let cells = cells && matches!(reader.name.as_str(), "tabread~" | "tabread4~");
     hv_table_of(patch, reader, &name, cells)
 }
 
@@ -4142,9 +4142,12 @@ pub(in crate::lower) fn pd_tabplay(
         ));
     }
     // hvcc mode: the table as hvcc's own table and writer rules lower it (a message-driven `tabwrite~` writes a
-    // run-time slot, read from the writer's cells).
+    // run-time slot, read from the writer's cells). A table the hvcc queue holds in cells (control `tabwrite` boxes
+    // write it, `bq_hv_mtab_init`) is played from them (`mtab_buf`, by the table's name), as hvcc's `tabplay~` reads
+    // the HvTable its `cTabwrite` writes.
     if !patch.compat.follows_pd() {
-        let (data, writer) = hv_table_of(patch, src, &name, false)?;
+        let cells = mtabs.iter().any(|(t, _, _)| *t == name);
+        let (data, writer) = hv_table_of(patch, src, &name, cells)?;
         return Ok((data, writer.map(|w| (w, 0.0))));
     }
     // Cycle 161 (w1-mtabosc, B88): a table a control `tabwrite` / `array set` writes at run time is played from its

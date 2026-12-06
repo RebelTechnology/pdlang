@@ -32,14 +32,17 @@ pub(crate) const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolato
      which pdlang does not lower";
 
 /// Cycle 164 (w1-hvtabread, D7 step 3): the diagnostic prefix of every hvcc-mode `tabread~` / `tabread4~` refusal (the
-/// control layer's, `plan.rs`, and lower's, `lower/eval/tabsig.rs` `hv_table`).
+/// control layer's, `plan.rs`, and lower's, `lower/eval/tabsig.rs` `hv_table`), and of lower's hvcc-mode `tabplay~`
+/// refusals under hvcc's table rules (`pd_tabplay`). A table control `tabwrite` boxes alone write is no refused
+/// writer when the run-time queue holds it in cells, which the readers then read.
 pub const HV_TABREAD_REFUSAL: &str =
     "pdlang lowers `tabread~` / `tabread4~` in hvcc mode only over a patch table \
      nothing writes, with no message into the reader";
 
 /// The diagnostic prefix of every hvcc-mode `tabosc4~` refusal: the control layer's (`plan.rs`, a table a control
-/// object writes) and lower's (`lower/eval/tabsig.rs` `HV_TABOSC_REFUSAL`, the same text, which a lower unit test
-/// checks against this one).
+/// object writes, in a patch the run-time queue does not hold) and lower's (`lower/eval/tabsig.rs`
+/// `HV_TABOSC_REFUSAL`, the same text, which a lower unit test checks against this one). As for `tabread~`, a table
+/// control `tabwrite` boxes alone write is read from the queue's cells when the queue holds the patch.
 pub(super) const HV_TABOSC_REFUSAL: &str =
     "pdlang lowers `tabosc4~` in hvcc mode only as libs/pd/tabosc4~.pd builds it, over a patch table of at least \
      2 points that nothing writes or that one top-level `tabwrite~` writes, with no `set` into it";
