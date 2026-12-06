@@ -1,15 +1,15 @@
-# DESIGN — The block unit: one internal boundary for FFT objects and reblocked canvases in libpd / pdlang mode (spike; G6, DEL5)
+# DESIGN — The block unit: one internal boundary for FFT objects and reblocked canvases in libpd / pdlang mode (spike)
 
-Status: design and measurement only; no compiler file changed. hvcc mode is out of scope (hvcc has no FFT class,
+Scope: hvcc mode is out of scope (hvcc has no FFT class,
 `docs/HVCC-SCOPE.md`). Third-party externals are a non-goal here: section 2.6 only keeps the signal-edge part of the
 seam open for a unit whose body is code pdlang did not emit (`docs/PROPOSAL-EXTERNALS.md` reuses it later).
 
 **Sources and how every number was made.** pdlang files are at project main `6689185c`; Pd files are cited as
 `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`). Every cited line was opened. Measured with the
-census and probe scripts kept in the spike's evidence directory (named below): `census.py`, `census_summary.py`,
+spike's census and probe scripts: `census.py`, `census_summary.py`,
 `census_classes.py` (Python, no network), `fft/fftprobe.c` + `fft/build_fftprobe.sh` (C driver linked against the image's
 `/opt/libpd/lib/libpd.a`), `fft/armsize.sh` (arm-none-eabi-gcc 13, `-mcpu=cortex-m4 -mfpu=fpv4-sp-d16`), `latency/`
-(`pd_render_driver` against libpd), `refusals/` (pdlang's debug build). Unknowns are listed in section 7 (C6).
+(`pd_render_driver` against libpd), `refusals/` (pdlang's debug build). Unknowns are listed in section 7.
 
 ## 1. Census (measured)
 
@@ -273,7 +273,7 @@ patch with no timing class) run on its timed plan, which a cut tick does not car
 `threshold~` of the static control schedule"); `vsnapshot~` and `print~` keep their own refusals (section 8). A `bang~`'s
 clock is one of these last-segment kernels; a region's `bang~` queues only in a tick its region ran (BT5b10).
 
-### 2.3 Whole ticks, the host call and the K7 split
+### 2.3 Whole ticks, the host call and the host-message split
 
 A unit sees the whole tick: the 64 input samples of tick `t` are all needed before any output sample of tick `t` exists, so a
 zero-latency unit forces the tick to run as segments A, unit, B. What that means for the two places pdlang splits a tick:
@@ -289,13 +289,13 @@ zero-latency unit forces the tick to run as segments A, unit, B. What that means
   latency); from the first call of another `n` on, the input is collected into a 64-frame staging and a tick runs when its
   64 input frames are in, the output 64 frames late. A host message is delivered at the start of the next tick computed
   after the send, which with computing ahead is what the buffering libpd host does.
-- **K7 / K4 host messages (pdlang mode).** libpd mode delivers every message at a tick start, which a segmented tick
+- **Host messages (pdlang mode).** libpd mode delivers every message at a tick start, which a segmented tick
   matches. Pdlang mode (`docs/DESIGN-pd-ticks.md` "pdlang mode: host messages at their own sample") splits a run at a host
   message's sample (`abi.rs:343`). A split cannot be honoured across segments: a message delivered at sample `m` of segment A
   is visible to the consumers of segment B at samples `< m` too, because B runs after A has finished. What Pd does for a
   message arriving mid-tick is the tick-boundary rule (rule T, `docs/DESIGN-pd-ticks.md` section 1). So in a patch with a unit,
-  pdlang mode delivers host messages at the next tick start, as libpd mode does: a deviation row in `docs/DESIGN-compat.md`,
-  and a decision for the operator, who set K4 (host messages at their own sample): see section 7, question Q1. A unit does
+  pdlang mode delivers host messages at the next tick start, as libpd mode does: a deviation row in `docs/DESIGN-compat.md`
+  (section 7, question Q1). A unit does
   not run on a "split" tick: the run structure inside a segment is not observable by the unit.
 
 ### 2.4 The reblocked canvas is the same mechanism with a different body
@@ -422,7 +422,7 @@ the leg's bar is >= 120 dB with inf expected (below), not inf.
 dct / dst / thread code): Ooura float 15.3 KB, Ooura double 31.9 KB (and the soft-double runtime is not counted: Cortex-M4's FPU
 is single precision, so a double kernel is software arithmetic there), textbook radix-2 float + double together 0.9 KB
 (float 0.4 KB; the twiddles are a constant table: `4 N` bytes in flash for an `N`-point transform, `N` floats of cos and sin
-at `N / 2` each). Speed on Cortex-M4 is not measured (C6).
+at `N / 2` each). Speed on Cortex-M4 is not measured.
 
 **Modes.** `-fcompat=libpd` takes the double kernel (bit-equal to libpd); `-fcompat=pdlang` the float kernel (>= 135 dB
 measured, a row in `docs/DESIGN-compat.md`, the project's "faster kernels virtually indistinguishable from vanilla Pd"), except
@@ -459,7 +459,7 @@ The probes of the first FFT task and of the others are in section 6.
 - **`pub` surface not to widen.** Everything new is `pub(super)` or `pub(in crate::lower)`, as `switch.rs` and `tabsig.rs` do
   (`lower/eval/tabsig.rs:3818`): the crate's public API (`compile.rs`, `lib.rs`) and `Patch` / `ControlPlan` stay as they are.
   No exported symbol was added (BT6 left `pdlang_block_quantum` out: a unit patch takes any `n`).
-- **Ctx layout (D121, `docs/DESIGN-memory.md` 2.1 and 6).** `StateAlloc` (`lower/rt.rs:56`; `alloc_words` `:120`, `alloc_block_in`
+- **Ctx layout (`docs/DESIGN-memory.md` 2.1 and 6).** `StateAlloc` (`lower/rt.rs:56`; `alloc_words` `:120`, `alloc_block_in`
   `:253`, `finish` `:440`; `BLOCK_MIN_WORDS` = 256 words `:30`) puts a slot of 256 words or more in a block of its own:
   - taps and unit input / output vectors for a 64-point tick (64 words each): hot block (the 1 KB rule), SAMPLE class;
   - an `N`-point frame (`N >= 256`): its own SAMPLE block per vector (one write and one read per sample: `per_sample` 2 for
@@ -488,7 +488,7 @@ The probes of the first FFT task and of the others are in section 6.
 - **Files and who owns them.** Checked with `git grep` at `6689185c`: `lower/rt.rs`, `lower/build.rs`, `lower/abi.rs`,
   `lower/eval.rs`, `lower/eval/tabsig.rs`, `crates/pdlang-driver/src/driver/header.rs`, `docs/STATE-ABI.md` exist; the ctx-ABI tests
   are `lower/tests.rs`, `lower/delay/precision_tests.rs`, `lower/eval/tr4float_tests.rs` and
-  `crates/pdlang-driver/src/driver/tests.rs` (PLAN.md "Ctx blocks"). A codegen step owns those alone: **BT1** (the cut: `abi.rs`,
+  `crates/pdlang-driver/src/driver/tests.rs`. A codegen step owns those alone: **BT1** (the cut: `abi.rs`,
   `build.rs`, `rt.rs`, `eval.rs`, `signal.rs`, `STATE-ABI.md`) and **BT4** (the region: the rings) are codegen steps; **BT2** and
   **BT3** add classes through the new `lower/unit/fft.rs` and need, from the shared files, only a line each in
   `lower/resolve.rs` / `delay.rs` (class tables): they can run in a cycle with no other codegen step; **BT6** touched
@@ -498,7 +498,7 @@ The probes of the first FFT task and of the others are in section 6.
 
 Sizes are the spike's estimate (tool calls): none is measured. Each task: one topic, a Definition of Done of at most five
 items, probes named, the Pd rule it implements. Every task runs `python3 harness/check_layers.py`, `gate worker`, and, as a
-codegen step, `tests` (the table and vanilla-object rows) and `plibpd-gate` (PLAN.md "Ctx blocks").
+codegen step, `tests` (the table and vanilla-object rows) and `plibpd-gate`.
 
 **BT0 (independent of the seam, small, ~40 calls): refuse what is not built.** Two defects found while measuring (section 7, D1
 and D2): a reblocking `block~` in a non-switch canvas is silently accepted in libpd and pdlang mode, and a signal cycle
@@ -693,7 +693,7 @@ canvas's block length), and a `tabreceive~` copies `min(N', points)` points at e
 sees follows the whole patch's DSP sort (`src/d_ugen.c:1259-1334`: the canvas's objects newest first, each with no signal input
 starts a depth-first walk; a sub-canvas's chain is added where its box is scheduled, its `block~` prolog / epilog around it). The
 orders were run against libpd (`plibpd`, 48 kHz, 94 x 512 frames, a `phasor~ 10` ramp of 4800 frames as the sender's input so a
-sample's value names its frame; probes and decoder in the loop's evidence, `cycle280-worker1-68m7mgvz/order/`), each row at
+sample's value names its frame), each row at
 both creation orders. What each reader sees:
 - **One region, sender and receiver in its canvas** (`block~ 256`, table 512 points; rows `m1` .. `m6`): the sort is the canvas's
   own, so a receiver sorted before the sender copies the sample the sender stored at the PREVIOUS run (the table's loaded points
@@ -772,8 +772,8 @@ writer had not stored when the reader read it.
   `tests/cases/vanobj.mk`: 64, 200 and 1000 points, `tabread~` / `tabread4~`, a writer or a reader in a sub-patch, signal lets,
   two readers, a writer two sub-patches deep, a metro re-starting the writer, a `tabreceive~` over a read-only table in a sub-patch
   with lets). hvcc mode keeps its refusal byte for byte.
-- **Refused by name:** the writer sorted before its reader (`wsub_*_subafter`, `rsub_*_wafter`, ...), the pd-mode refusal of backlog `41da4592` /
-  B112 (a): the reader sees the whole tick's writes, which the per-sample body cannot produce. Not lifted for a sub-patch writer:
+- **Refused by name:** the writer sorted before its reader (`wsub_*_subafter`, `rsub_*_wafter`, ...), the pd-mode refusal:
+  the reader sees the whole tick's writes, which the per-sample body cannot produce. Not lifted for a sub-patch writer:
   the block-unit machinery has no body for a table writer (`unit_class` names the FFT family, a region and the C externals; a
   `tabwrite~` would need its own `UnitBody` and a staging of the tick's stores), so nothing was built at 120 dB. The text now adds, for a
   writer in a sub-patch, the measured order above. A `tabreceive~` over a table a `tabwrite~` writes in a sub-patch keeps its
@@ -796,11 +796,11 @@ first stopper of a corpus patch of the FFT reblocking work (J09.bandlimited, I03
   the tick's last sample, so a reader of the writer's slot at the sample's place in the tick (`Signal::TabRead` at the tick
   index, the memo's `TABRECV_TICK_KEY`) is exact for every `start` / `stop` / `bang` the queue delivers, a `metro` restart and a
   host bang included. `pd_tabrecv` returns the writer slot beside the sender; `tabw_writer` counts a `tabreceive~` among the
-  readers it orders. Refused with the cause named: the writer sorted before the receiver (the whole tick's writes, B112 (a)), a
+  readers it orders. Refused with the cause named: the writer sorted before the receiver (the whole tick's writes), a
   second writer, a `tabsend~` and a `tabwrite~` of one table, a `set` that re-targets the writer at the table or the receiver, a
   `tabwrite~` or a `tabreceive~` in a sub-patch, a receiver in a `block~` region, a table shorter than a block (Pd zero-pads the
   copy), a `tabwrite~` nothing starts.
-- **Probes:** prefix `p287`, `harness/testdata/clipctl-cycle282/` (`gen_probes.py`): rows `a` .. `h` for `clip~`, `i` .. `o` for the
+- **Probes:** prefix `p287`, `tests/patches/vanobj/` (`tests/cases/vanobj.mk`): rows `a` .. `h` for `clip~`, `i` .. `o` for the
   table; all inf dB with a line-exact trace in both pd modes. I03.resynthesis keeps a refusal: its `tabreceive~` objects are in a
   `block~ 512` region and its `tabwrite~` in a sub-patch.
 
@@ -889,7 +889,7 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   writers and the last segment the others), and `tabw_sample` commits the tick's staged stores at the segment's last sample, so
   the readers, evaluated in the last segment, see every store of the tick. A patch with such a writer and no unit is a cut tick
   of two segments; `bgm_units` builds it, so it is a ctx-ABI patch whose host calls of any length go through the staging
-  of every cut tick (2.3, BT6). Refused with the order text (`tabw_writer`, B112 (a)): readers on both sides of
+  of every cut tick (2.3, BT6). Refused with the order text (`tabw_writer`): readers on both sides of
   the writer, a reader of another class (`tabosc4~`, `tabplay~`) after it, and a writer whose own input reads a reader of
   an early writer's table (it would be evaluated in segment 0, before the stores). A `tabreceive~` reader and a patch that
   also holds a block unit build since BT5b12.
@@ -959,12 +959,10 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   `bs` 64 and its IR byte for byte. The allowed signal classes are the `switch~` set (`osc~ phasor~ noise~ sig~ *~ +~ -~ /~
   max~ min~`) with `lop~`, `vd~` / `delread4~` and `delwrite~` (`region::sub_tick_signal_ok`; BT5b16 adds `cos~`, `wrap~`,
   `samphold~` and `delread~`). An exact pd `osc~` there rounds its phase every `N` samples (BT5b26 "Below one tick").
-- **The control side** (a patch, not in this task's files: `control-vd-float.patch` in the cycle's evidence). Pd's `vd~` has a
-  main signal inlet, so a float into it is the delay (a constant signal); the control layer dropped every message into
-  `vd~` / `delread4~` in every mode (hvcc's behaviour: the plain `[inlet~]` of its abstraction), so a canvas with the corpus's
-  `inlet -> vd~` had a zero delay. In libpd / pdlang mode the message now reaches `insert_binop_vars` as it does for the
-  transforms: a message-driven `sig~` feeds the inlet. hvcc mode drops it as before. Without the patch the `p293` / `p294` rows
-  whose delay comes from a control `inlet` render a zero delay (lag N + 1) against libpd's.
+- **The control side** (`crates/pdlang-control/src/control/desugar.rs`). Pd's `vd~` has a
+  main signal inlet, so a float into it is the delay (a constant signal); hvcc mode drops every message into
+  `vd~` / `delread4~` (hvcc's behaviour: the plain `[inlet~]` of its abstraction). In libpd / pdlang mode the message
+  reaches `insert_binop_vars` as it does for the transforms: a message-driven `sig~` feeds the inlet.
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
   reads the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`, a transform, `dac~`: "reads the block length"); a signal
   object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
@@ -1235,7 +1233,7 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
 
   The `block~` of I04L, I05L and I06L now takes its size at load. What stands before `soundfiler`, and why:
   - I05L, I06L: `[r squelch] -> [expr 0.01*$f1*$f1] -> clip~` inlet 2 in the region. `squelch` is sent by a number box with a
-    receive name (I05: `squelch-set`; I06: none, but a plain `r squelch` is a host receiver, D102): a run-time control into a
+    receive name (I05: `squelch-set`; I06: none, but a plain `r squelch` is a host receiver): a run-time control into a
     region (BT5b5's live control in a region, not built).
   - I04L: `pd calculate-mask`'s mask loop (`bang~` -> counter -> `f` / `+` / `<` / two number boxes, `r make-mask`,
     `r mask-level`) is live control inside the region, the same; with it neutralised, its `tabsend~ $0-mask` keeps BT5b2's text
@@ -1253,8 +1251,8 @@ hvcc-mode patch as it is, and the queue's `nbx` rule reads only pd-mode origins)
   - I04L, I07L: `bang~` beside output~'s `\; pd dsp 1` (in `pd set-gain`, fired by the volume at load: not a dead box). Pd's
     `glob_dsp` (src/g_canvas.c:1530, `int newstate = atom_getfloat(argv)`) starts the computation only when it is off, and a
     compiled patch's is on from its first block with nothing to turn it off, so a box that sends `pd` only `dsp N` with N's
-    integer part not 0 changes nothing. That lift is built and tested in a patch the Curator applies (it changes
-    `lower/build/bangtilde_tests.rs`, whose `dsp 1` case would then build); with it I04L's and I07L's `bang~` rows go.
+    integer part not 0 changes nothing. That lift is built and tested (`lower/build/bangtilde_tests.rs`, its `dsp 1`
+    case); with it I04L's and I07L's `bang~` rows go.
   - I07L: its Hann table is resized from the host-set window size, so it stays "written at run time".
 
   **Next blocker.** `soundfiler` (docs/DESIGN-soundfiler.md) for every patch, and before it live control in a region (BT5b5):
@@ -1290,7 +1288,7 @@ root measures the same (a `bp~` gap, not the region).
 
 *BT5b12 (I05L and I06L render: the early writer before a region's `tabreceive~` readers, beside block units).* Lifted in
 libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (in `pd hann-window`, created after
-`pd fft-analysis`) is the writer Pd runs first; the region's two `tabreceive~` read its table (backlog `41da4592`, B112 (a)).
+`pd fft-analysis`) is the writer Pd runs first; the region's two `tabreceive~` read its table.
 - **The order, measured (BT5b4b).** Pd's region copies its table as it stood when its chain runs; with the writer's chain
   first (its boxes, or its sub-patch box, created after the region and the region's carrier), the run at the writer's first
   tick already holds that tick's 64 points (`rf_*` / `wf_*` of BT5b4b: tick 96 shows the first 64 points; with the region
@@ -1335,7 +1333,7 @@ read-windows rows are gone (`snapshot~` and a no-argument `select` are now their
 *BT5b14 (I07L: the load-time block size under the default receive rule, `lrshift~` in a region).* Lifted in libpd and
 pdlang mode (`docs/DESIGN-region-control.md` section 5, seam "I07L's load-time block size"); hvcc mode unchanged (no
 region). The fold of BT5b5 (`unit/loadfix.rs`) counts a GUI receiving the bus name as a host source only when the build
-exposes the name (`pdlang_control::control::name_exposed`, D102's rule shared with `host.rs`): with an in-patch sender,
+exposes the name (`pdlang_control::control::name_exposed`, the rule shared with `host.rs`): with an in-patch sender,
 only under `--host-receive-all` or when `--host-receive` names it. An IEM GUI still counts as a sender (its send and
 receive atoms are not told apart). `lrshift~` in a region is an emitted unit (`UnitBody::Shift`, `unit/lrshift.rs`): Pd's
 `lrshift_tilde_dsp` clamp to `[-N, N]` and its left / right copy over the window; the box stays a shim instance created
@@ -1419,7 +1417,7 @@ delay `samplerate~` sets at load (`1000 / sr` ms).
   the `psub_osc64` control: BT5b26 "Below one tick"). Unit tests: the lag against the source's formula for N = 1 .. 64
   and both orders, the rendered lag of both orders at N = 1 .. 32 and 0, 3 and 24 samples, each class's samples under
   `block~ 1`, `8`, `32` equal to `block~ 64`'s, and `an_exact_osc_below_one_tick_rounds_once_a_canvas_block`.
-  The corpus operator beside its driver (`q1_op1fb`, the planner's probe in the cycle's evidence): inf dB, trace line-exact,
+  The corpus operator beside its driver (`q1_op1fb`): inf dB, trace line-exact,
   both pd modes. `plibpd-gate` and the block-unit rows PASS (0 rows moved); release irdiffs vs the base: hvcc `differing=0`,
   libpd and pdlang `--sel 'block~'` `differing-outside-new=0`, `lifted=0` (no irdiff row holds these classes in a canvas below
   one tick).
@@ -1564,7 +1562,7 @@ signal sub-patch order text in a sub-patch).
   and the `array` readers of the table, a signal reader other than `tabreceive~` beside it, and the static schedule (a
   `loadbang` reader builds on the run-time queue, reading the load-time points). A root `tabsend~` in a patch with a
   block unit keeps the cut tick's "table writers or `tabreceive~`" refusal.
-- **Measured.** The planner's four probes (`pts_root`, `pts_blk`, `pts_loop`, `pts_out`): inf dB, traces line-exact, both
+- **Measured.** The four probes (`pts_root`, `pts_blk`, `pts_loop`, `pts_out`): inf dB, traces line-exact, both
   pd modes. `tests/cases/tabsendread.mk` (`make -C tests validate check`, both pd modes, `exact` + `trace` each, 22 rows
   pass): the root over 64, 200 (its first 66 points filled at load) and 40 points, `1e-25` / `1e25` inputs stored as 0
   and `1e-15` kept, a `loadbang` reader before the first run, a `$0` name read in a sub-patch; `block~ 256 4 1` with a
@@ -1616,7 +1614,7 @@ libpd and pdlang mode; hvcc mode unchanged (hvcc's `table` has no receiver).
   sends a message to it"); a run-time `const` from a box other than a `[const ...(` message box ("a `const` sent at run
   time to table `tl` is not lowered ..."). Before, a `const` / `normalize` into a load-time table a
   control `tabread` reads was dropped silently (the reader kept the load points).
-- **Measured.** The planner's probes `pcm_*` (both pd modes): `pcm_plainr`, `pcm_ldc`, `pcm_root`, `pcm_sconst`,
+- **Measured.** The probes `pcm_*` (both pd modes): `pcm_plainr`, `pcm_ldc`, `pcm_root`, `pcm_sconst`,
   `pcm_blk`, `pcm_ctl`, `pcm_ctlrv`, `pcm_plain`, `pcm_dolblk` compile and render inf dB / >= 90 dB with traces line-exact
   vs libpd; `pcm_plainn` and `pcm_ldn` are refused naming `normalize`; `pcm_plainl` (a run-time list into a load-time
   table) keeps its `garray_list` refusal and `pcm_dol` its plain-sub-patch `tabsend~` refusal. `tests/cases/constmsg.mk`
@@ -1865,7 +1863,7 @@ pdlang mode; hvcc mode unchanged (it never reads `block~`).
   resampling only, not its overlap (`src/d_ugen.c` 222-240), so it reports the patch's rate in such a canvas.
 - **What is built.** `region::check` no longer refuses the two classes; `region::rate_factor` is the overlap of the region
   holding a node (1 elsewhere). A constant pd-mode `osc~` / `phasor~` takes its init-time step from `sr * O`
-  (`build.rs` `bgm_osc_steps`, value `osc_canvas_sr`), and pdlang mode's 1-word rule (K6, `pd_osc_1word_exact`) is checked
+  (`build.rs` `bgm_osc_steps`, value `osc_canvas_sr`), and pdlang mode's 1-word rule (`pd_osc_1word_exact`) is checked
   at `max_sr * O`. A signal-frequency one (through the canvas's `inlet~`) multiplies its per-sample scale by `1 / O` in the
   region's run (`region::emit`, `reg.oscN_conv`): Pd's `(float)(1 / (sr * O))` is exactly the root's scale times `1 / O`
   (a power of two), and the ctx keeps one scale per mode, so the region scales it where it reads it. An exact pd `osc~` of
@@ -1950,24 +1948,16 @@ messages in a unit patch deliver at the tick start (decision Q1). `pdlang_block_
 unit patch takes any `n`. Rows: `tests/cases/hostblock.mk`, every `blockunit.mk` row without host events and a region, an
 overlap, a C-external, an `adc~` and a host-event row, at host blocks of 37, 32 and 480 frames in both pd modes. Codegen step.
 
-Order: BT0 first or alongside BT1 (no shared file except `switch.rs` / `classes.rs`); BT1 -> BT2 -> BT3 (close the five FFT rows,
-G6); BT4 needs BT1 only; BT5 needs BT3 and BT4; BT6 needs BT1 and is needed before any unit patch runs on a host with a block size
+Order: BT0 first or alongside BT1 (no shared file except `switch.rs` / `classes.rs`); BT1 -> BT2 -> BT3 (close the five FFT rows);
+BT4 needs BT1 only; BT5 needs BT3 and BT4; BT6 needs BT1 and is needed before any unit patch runs on a host with a block size
 other than a multiple of 64 (OWL's block size for a pdlang-built patch was not measured here, U2).
-
-**Is the FFT cluster worth the seam?** Go, staged, with a limit. Costs: BT1 is the one expensive step (a refactor of the
-tick driver whose safety net is the 0-row irdiff); BT2 + BT3 close 5 rows of the forms table (G6) and unlock no recorded library
-patch (0 of the 127 ELSE boxes are at the default block except 4 in help files; OWL and FascinationMachine have none). The
-reblocked canvas (BT4, BT5) is what the 13 recorded boxes sit in, and even then each ELSE abstraction needs `lrshift~`, `expr~`,
-`bang~` or other classes that are not lowered (section 1). The alternatives are worse: a special-cased `fft~` with its own
-buffers duplicates the tap mechanism BT4 needs; refusing FFT forever contradicts C5. Recommendation: schedule BT0, BT1, BT2, BT3;
-hold BT4 and later until the Planner decides how much of ELSE's phase-vocoder family G6 should cover.
 
 ## 7. Questions, unknowns and defects found
 
-- **Q1 (for the operator, via the Planner).** In pdlang mode a patch with an FFT unit (or any block unit) delivers host messages at
-  the tick start, not at their own sample (2.3): the K4 sample-accurate rule cannot hold across segments. The alternative is to
-  refuse every host message in a patch with a unit (not recommended) or to keep K4 and give up zero latency. Default adopted
-  in this design: tick-start delivery, listed as a pdlang-mode deviation.
+- **Q1.** In pdlang mode a patch with an FFT unit (or any block unit) delivers host messages at the tick start, not at
+  their own sample (2.3): pdlang mode's sample-accurate host-message rule cannot hold across segments. The alternative is
+  to refuse every host message in a patch with a unit (not recommended) or to keep sample-accurate host messages and give
+  up zero latency. Adopted: tick-start delivery, listed as a pdlang-mode deviation.
 - **D1 (defect, measured).** `block~ 256` in a sub-patch (`refusals/pblock256.pd`: `osc~ -> pd{inlet~ -> outlet~, block~ 256} ->
   dac~`) lowers without a diagnostic in libpd and pdlang mode (`render-emit-ctx` exit 0, `refusals/run.out`) and renders
   **-2.74 dB** against libpd (`refusals/pdref_run.out`; libpd's output starts 192 frames late, section 2.4). The `block~` box is
@@ -1988,7 +1978,7 @@ hold BT4 and later until the Planner decides how much of ELSE's phase-vocoder fa
   order) and drops no node.
 - **U6.** The census counts boxes by text; an FFT class typed with a `$1`-built name or created by a message is not seen.
 
-## 8. Control-side units: `print~`, `bang~`, `vsnapshot~` (spike; G6, DEL5)
+## 8. Control-side units: `print~`, `bang~`, `vsnapshot~` (spike)
 
 Status: design and measurement only; no compiler file changed. Three vanilla classes act on the control side at a tick
 (`print~` posts the tick's samples, `bang~` bangs once per tick, `vsnapshot~` reads a stored block at a message's offset).
@@ -2149,19 +2139,19 @@ None is a block unit (8.3). `print~` is the only one that needs a new host-facin
   Pd's DSP order (`pd_dsp_order_tab`, applied to the `print~` call slots only), so they post last created first. The cells
   are not initialised (the stage is filled before it is read). A signal-only `print~` builds (it never posts), one with
   neither a signal nor a message is refused.
-- **The host hook** (operator decision E1). The existing hook `pdlang_host_print(ctx, label, ts, atoms, n)` is formatted by
+- **The host hook** (E1, 8.6). The existing hook `pdlang_host_print(ctx, label, ts, atoms, n)` is formatted by
   the host as `label: atoms`, with `%g` for a float (`harness/pdlang_param_shim.c`): no label-less row and no `%.4g` with two
   spaces. A line-exact trace needs `print~`'s nine lines, so there is one new host-defined import, **`void
   pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s)`**, declared on first use like `pdlang_host_print` (a
   patch without `print~` gains no import and no host breaks) and never prefixed (STATE-ABI hooks rule). The module builds the
-  nine lines in its own text buffer (K8: no allocation) and the host only emits them; the harness shims print each line as
+  nine lines in its own text buffer (no allocation) and the host only emits them; the harness shims print each line as
   `[@ <ms>] <line>`. The printf-like fallback (the host formats a float array) is not used.
   - **In-module formatter, measured.** The compiler emitted no text formatter before: the control `print` path
     (`print_call_args`) hands the host atoms and the host formats them (`%g`, above), so a `%.4g` kernel in IR is new code.
     `lower/fmt_g.rs` builds it (`fmt_g4_fn`, called by the `print~` kernel): an internal `i32 (ptr dst, float v)` that writes glibc's
     `snprintf("%.4g", (double)v)` text, no NUL, at most 10 bytes. Exact integer arithmetic only (a 160-bit big number in five
     32-bit limbs, 14 shift-subtract steps, round half to even on the exact binary value), no `double`, no libc / libm, no
-    division wider than 32 bits, no allocation; its one constant is the 56-byte table of `5^0 .. 5^13`. Measured (cycle 259):
+    division wider than 32 bits, no allocation; its one constant is the 56-byte table of `5^0 .. 5^13`. Measured:
     all 2^32 bit patterns (NaNs included) equal glibc's text byte for byte, 0 mismatches in 434.6 s on 4 threads
     (`cargo test -p pdlang-codegen --release fmt_g4_exhaustive -- --ignored`). The -O2 function holds no `double`, calls
     only integer intrinsics that lower inline (`llvm.abs.i32`, `llvm.fshl.i32`, `llvm.umin.i32`, `llvm.usub.with.overflow.i32`),
@@ -2210,10 +2200,10 @@ triggered; a patch holding both a block unit and one of these classes is refused
 calls only in the last segment) is a possible later step, needed only for a patch that combines them with `fft~` or a reblocked
 canvas (ELSE's `pvoc.live~` is one: `bang~` inside `block~`); it would then take Q1's tick-start rule.
 
-Host messages in pdlang mode (operator decision K4: sample-accurate): `bang~` and `print~` need nothing (`print~`'s armed
+Host messages in pdlang mode (sample-accurate): `bang~` and `print~` need nothing (`print~`'s armed
 count is read at the tick's last sample, so a bang at sample `m` of tick `k` prints at tick `k`'s end; libpd delivers the same
 host bang at a boundary its host block decides, so the print can fall in the same tick (host block 512, `pk_host`) or a tick
-later (host block 37), the K4 effect `docs/DESIGN-compat.md` already lists for every host message). `vsnapshot~` is the one
+later (host block 37), the effect `docs/DESIGN-compat.md` lists for every host message). `vsnapshot~` is the one
 object whose output depends on the message's sample: E2.
 
 ### 8.4 Relation to `QStmt::ExtCall` (`docs/DESIGN-externals.md` 1.2, 2.6, 2.7)
@@ -2223,7 +2213,7 @@ Two designs, one shared primitive. The primitive is **a perform-time clock queue
 the externals design names for `clock_delay(c, 0)` from `perform` (`peakamp~`, DE7), plus the rule that a node with no signal
 edge is still instantiated and ordered (2.5). CT1 builds exactly that and nothing else. What CT1 does **not** share: `QStmt::ExtCall`,
 the callback table and the shim, which belong to a method called from the queue and an outlet that re-enters it; `bang~`'s
-body is the existing propagation of a bang. So the control seam of DEL8 (DE5) is unaffected by CT1-CT3, and the first DEL8
+body is the existing propagation of a bang. So the control seam of the externals design (DE5) is unaffected by CT1-CT3, and the first externals
 compiler task (DE3, the signal seam) reuses nothing of them; DE7 (clocks) shrinks, because the slot, the clock-at-`A` call and
 the signal-less ordering already exist and are tested. Nothing in this section depends on the externals design being built.
 
@@ -2248,14 +2238,14 @@ codegen files of 8.2 "Files", `docs/STATE-ABI.md` (one queue node per `bang~`), 
 hvcc mode keeps its lowering unchanged; (2) every probe inf dB / silent with a line-exact trace in both pd modes at host blocks
 64, 512, 37; (3) the kernel's order against `env~`, `threshold~` and a second `bang~` in one tick is Pd's; (4) a `bang~` in a
 patch with a block unit, in a reblocked canvas or beside a `; pd dsp` message is refused by a text naming it; (5) `gate worker`,
-the form row and `STATUS.md` moved, irdiff hvcc 0 rows. Probes (`p<n>`): `a_first` (751 bangs), `b_loadbang`, `c_snaptab` (the
+the form row and `docs/STATUS.md` moved, irdiff hvcc 0 rows. Probes (`p<n>`): `a_first` (751 bangs), `b_loadbang`, `c_snaptab` (the
 sixth bang: snapshot~ and tabwrite~), `d_two` (b2 before b1), `e_envorder` (bang~ and `env~` created in both orders),
 `f_throrder` (with `threshold~`), `g_del` (bang~ into `del 0` and `del 1`), `h_hostblock` (the same patch at host blocks 37 / 480),
 `i_unit` (refused with an `rfft~`), `j_block` (refused in `block~ 256`).
 
 **CT2 (~130 calls): `vsnapshot~`.** Pd rule `d_ctl.c:510-594`, `m_sched.c:147-159`. Owned: the control and codegen files of its
 "Files" list, `docs/DESIGN-compat.md` (the pdlang-mode host-index row, if E2 is answered "formula"), `docs/STATE-ABI.md` (128
-queue cells per `vsnapshot~`), `STATUS.md`, `OBJECTS.md`, `vanilla-0.56-5.tsv` (row 187), probes, `ci/run.sh`. DoD: (1) a `bang`
+queue cells per `vsnapshot~`), `docs/STATUS.md`, `OBJECTS.md`, `vanilla-0.56-5.tsv` (row 187), probes, `ci/run.sh`. DoD: (1) a `bang`
 into `vsnapshot~` (inlet 0 signal, outlet a float) lowered on the queue in both pd modes, the timed path refused by name;
 (2) `check_vsnap_rule`-style unit test: the `QE` against Pd's arithmetic over the 1003-line `metro 1` set at 48 kHz and a 44.1 kHz
 set (binary32 `sr / 1000` is inexact there), 0 mismatches; (3) every probe inf dB with a line-exact trace in both pd modes,
@@ -2265,7 +2255,7 @@ other than a bang that is not a float); (5) `gate worker`, irdiff hvcc 0 rows, `
 (a float into the signal inlet), `i_44k` (44.1 kHz), `j_hostoffset` (host bangs at 1061 / 1100 / 2112 / 3172, host blocks 37 / 480).
 
 **CT3 (~110 calls): `print~`. Done:** built as 8.2 describes, with the string hook `pdlang_host_print_str` (E1 answered yes). Pd rule `d_misc.c:11-85`. Owned: as `print~`'s "Files" list, `docs/STATE-ABI.md` (the new
-hook, the count cell, the 64-word stage), `docs/USER-GUIDE.md` (a host that links a patch with `print~`), `STATUS.md`,
+hook, the count cell, the 64-word stage), `docs/USER-GUIDE.md` (a host that links a patch with `print~`), `docs/STATUS.md`,
 `OBJECTS.md`, `vanilla-0.56-5.tsv` (row 233), probes, `ci/run.sh`. DoD: (1) `print~` (bang, float, named, unnamed) lowered in both pd
 modes, hvcc mode keeps the refusal; (2) the shim and `examples/` define the hook and format `name:` plus rows of 8 `%.4g` with two
 spaces; every probe's trace line-exact vs libpd in both pd modes; (3) the kernel posts after the control lines of its tick and in
@@ -2278,13 +2268,13 @@ recorded one (`pvoc.live~`) also needs BT4, BT5 and `expr~`. Revisit with BT5.
 
 What stays refused, and why: multichannel `print~`; all three in a block-unit patch, a reblocked canvas or a `switch~` canvas. Value: `bang~` 17 boxes in 11 ELSE files (3
 abstractions, which also need `block~` / FFT: `bang~` alone lowers none), `vsnapshot~` 7 boxes in 3 tutorial files, OWL and
-FascinationMachine none of the three (`census3.out`). The three close three DEL5 rows; CT1 is the cheap one and the pathfinder for DE7.
+FascinationMachine none of the three (`census3.out`). The three close three rows of the vanilla inventory (`harness/forms/vanilla-0.56-5.tsv`); CT1 is the cheap one and the pathfinder for DE7.
 
 ### 8.6 Decisions and unknowns
 
-- **E1 (operator, via the Curator).** A host hook for `print~` (8.2): a new host-defined import, or refuse by design.
-  Answered: the import, as a string hook (`pdlang_host_print_str`), the module formatting the text. Built (CT3).
-- **E2 (operator).** `vsnapshot~` for a host message in pdlang mode: the index of the message's own sample (K4's rule applied to
+- **E1.** A host hook for `print~` (8.2): a new host-defined import, or refuse by design. Decided: the import, as a
+  string hook (`pdlang_host_print_str`), the module formatting the text. Built (CT3).
+- **E2.** `vsnapshot~` for a host message in pdlang mode: the index of the message's own sample (the sample-accurate rule applied to
   Pd's formula, one code path, a deviation row) or index 0 (libpd's value, not sample-accurate). Recommendation: the formula.
 - **U7.** All measurements are 48 kHz; `x_sampspermsec` is binary32 (`d_ctl.c:559`), inexact at 44.1 kHz, so CT2's 44.1 kHz set
   is the check. **Unrun:** 44.1 and 32 kHz; `print~` / `vsnapshot~` / `bang~` in `switch~` and reblocked canvases (only `bang~` in
