@@ -1265,9 +1265,15 @@ pub(super) const PD_LIB_POLYTOUCHOUT: &str = r#"#N canvas 259 393 278 331 10;
 /// `outmidi_byte`, at f009fd8d). The byte is `(int)` and 0..255. The port is Pd's `x_portno >= 1 ? (int)(x_portno - 1)
 /// : 0` clamped to 0..4095 (`[- 1]` -> `[clip 0 4095]` -> `[i]`), computed when the port is stored (the argument at
 /// load, then each float into the port inlet, which sends nothing) and held in the `pack`'s cold inlet. A `[route
-/// float]` passes each head atom that is a float and drops a symbol one, as `midiout_list` skips it; the `[route list
-/// float]` at the data inlet drops a message with a symbol selector (`symbol foo`, whose one atom Pd skips, and `foo 1`,
-/// which has no method in Pd).
+/// float]` passes each head atom that is a float and drops a symbol one, as `midiout_list` skips it.
+///
+/// The `[route list float bang symbol]` at the data inlet drops a `bang` (Pd's list method with no atoms) and a `symbol
+/// foo` (one symbol atom, skipped) with no post; any other selector (`foo 1`, `foo`) has no method in Pd, which posts
+/// `midiout: no method for 'foo'` through `pd_defaultanything` (src/m_class.c): the reject outlet's `[list split 1]`
+/// takes the selector, `[makefilename '%s']` quotes it, and `[print error]` posts Pd's text (an `error: ...` console
+/// line). The port is Pd's `floatinlet_new`, whose class has a float method only: a `bang` or a `symbol` there posts
+/// `inlet: expected 'float' but got '<sel>'` (`inlet_wrong`, src/m_obj.c) and leaves the port; the `[route bang
+/// symbol]` before the `[f \$1]` posts it, and passes everything else to the store.
 pub(super) const PD_LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
 #X obj 56 22 inlet data;
 #X obj 160 22 inlet port;
@@ -1284,10 +1290,26 @@ pub(super) const PD_LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
 #X obj 160 110 - 1;
 #X obj 160 140 clip 0 4095;
 #X obj 160 165 i;
-#X obj 56 36 route list float;
+#X obj 56 36 route list float bang symbol;
+#X obj 260 50 list split 1;
+#X obj 260 80 makefilename '%s';
+#X msg 260 110 midiout: no method for \$1;
+#X obj 260 140 print error;
+#X obj 160 36 route bang symbol;
+#X msg 300 60 inlet: expected 'float' but got 'bang';
+#X msg 300 90 inlet: expected 'float' but got 'symbol';
 #X connect 0 0 15 0;
 #X connect 15 0 5 0;
 #X connect 15 1 5 0;
+#X connect 15 4 16 0;
+#X connect 16 0 17 0;
+#X connect 17 0 18 0;
+#X connect 18 0 19 0;
+#X connect 20 0 21 0;
+#X connect 20 1 22 0;
+#X connect 20 2 4 0;
+#X connect 21 0 19 0;
+#X connect 22 0 19 0;
 #X connect 5 1 6 0;
 #X connect 6 0 8 0;
 #X connect 8 0 9 0;
@@ -1296,7 +1318,7 @@ pub(super) const PD_LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
 #X connect 11 0 2 0;
 #X connect 5 0 7 0;
 #X connect 7 1 5 0;
-#X connect 1 0 4 0;
+#X connect 1 0 20 0;
 #X connect 3 0 4 0;
 #X connect 4 0 12 0;
 #X connect 12 0 13 0;

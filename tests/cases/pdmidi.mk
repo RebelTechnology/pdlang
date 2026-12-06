@@ -36,6 +36,11 @@
 # - pmido_trunc: negative fractions (-0.5 -> 0), each range's ends and a value past them, a list of bytes into
 #   midiout, channels 0, 16, 17 and past 65536 (65555 -> 65522: the port clamps to 4095, the low four bits stay),
 #   on the load and again on the run-time queue.
+# - pmido_sym: messages midiout has no method for, `foo 1` and `bar` (Pd posts `midiout: no method for 'foo'`, an
+#   `error: ...` console line), and a `symbol foo` and a `bang` (its list method with one symbol atom, skipped, and
+#   with none: no post), then a float that still sends, on the load and on the run-time queue.
+# - pmido_psym: a `symbol foo` and a `bang` into the port inlet between two bytes: Pd's float inlet posts `inlet:
+#   expected 'float' but got 'symbol'` (and `'bang'`) and keeps the port (port 2 is 1 for both bytes).
 
 HOST_MIDI.pmido_note := 1
 pmido_note-libpd pmido_note-pdlang: golden/libpd-midi/pmido_note.out
@@ -79,5 +84,15 @@ pmido_trunc-libpd pmido_trunc-pdlang: golden/libpd-midi/pmido_trunc.out
 
 HOST_MIDI.pmido_port := 1
 pmido_port-libpd pmido_port-pdlang: golden/libpd-midi/pmido_port.out
+	exact $@ $^
+	trace $@ $^
+
+HOST_MIDI.pmido_sym := 1
+pmido_sym-libpd pmido_sym-pdlang: golden/libpd-midi/pmido_sym.out
+	exact $@ $^
+	trace $@ $^
+
+HOST_MIDI.pmido_psym := 1
+pmido_psym-libpd pmido_psym-pdlang: golden/libpd-midi/pmido_psym.out
 	exact $@ $^
 	trace $@ $^

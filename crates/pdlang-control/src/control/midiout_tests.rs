@@ -431,14 +431,96 @@ fn pd_midiout_sends_the_port_with_each_byte() {
     );
 }
 
+/// The host sends and prints of `pd` in `mode` at load, in order: a send as `sends_in` writes it, a print as
+/// `<label>: <atoms>` (Pd's console line; a `pd_error` post is an `error: ...` line). The port send is left out.
+fn lines_in(mode: crate::pdparse::CompatMode, pd: &str) -> Vec<String> {
+    let mut p = crate::pdparse::parse_patch(pd).expect("parses");
+    p.compat = mode;
+    let q = ControlPlan::build(&p)
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a queue plan");
+    q.run_host(48000.0, &super::midiin_tests::events("process 1\n"))
+        .0
+        .into_iter()
+        .filter_map(|(_, l, a)| {
+            let s: Vec<String> = a
+                .iter()
+                .map(|x| match x {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    TVal::Bang => "bang".into(),
+                })
+                .collect();
+            match l.strip_prefix(HOST_SEND_LABEL) {
+                Some("165707e4") => None,
+                Some(h) => Some(format!("{h}: {}", s.join(" "))),
+                None => Some(format!("{l}: {}", s.join(" "))),
+            }
+        })
+        .collect()
+}
+
+/// `lines_in` in both pd modes, which must agree.
+fn pd_lines(pd: &str) -> Vec<String> {
+    let libpd = lines_in(crate::pdparse::CompatMode::Libpd, pd);
+    assert_eq!(
+        libpd,
+        lines_in(crate::pdparse::CompatMode::Pdlang, pd),
+        "{pd}"
+    );
+    libpd
+}
+
 /// A message with a symbol selector into the pd modes' midiout sends nothing, as in Pd: a `symbol foo` reaches
-/// `midiout_list` as one symbol atom, which it skips, and `foo 1` has no method (Pd posts "midiout: no method for
-/// 'foo'", which pdlang does not); a float after them still sends.
+/// `midiout_list` as one symbol atom, which it skips, and a `bang` is the list method with no atoms (no post); `foo 1`
+/// and `foo` have no method, and Pd posts `midiout: no method for 'foo'` (`pd_defaultanything`, src/m_class.c), as
+/// pdlang does; a float after them still sends.
 #[test]
-fn pd_midiout_sends_nothing_for_a_symbol_selector() {
+fn pd_midiout_posts_no_method_for_a_symbol_selector() {
     let pd = at_load(
         "midiout",
-        &[(0, "symbol foo"), (0, "foo 1"), (0, "foo"), (0, "5")],
+        &[
+            (0, "symbol foo"),
+            (0, "foo 1"),
+            (0, "bang"),
+            (0, "bar"),
+            (0, "5"),
+        ],
     );
-    assert_eq!(pd_sends(&pd), ["6511de55: 5 0"]);
+    assert_eq!(
+        pd_lines(&pd),
+        [
+            "error: midiout: no method for 'foo'",
+            "error: midiout: no method for 'bar'",
+            "6511de55: 5 0"
+        ]
+    );
+}
+
+/// The pd modes' midiout port inlet is Pd's float inlet (`floatinlet_new`, src/m_obj.c): a `symbol foo` or a `bang`
+/// there posts `inlet: expected 'float' but got '<sel>'` (`inlet_wrong`) and leaves the port, so the byte after it
+/// keeps port 2's value (1).
+#[test]
+fn pd_midiout_port_posts_inlet_wrong_and_keeps_the_port() {
+    let pd = at_load(
+        "midiout",
+        &[
+            (1, "2"),
+            (0, "60"),
+            (1, "symbol foo"),
+            (1, "bang"),
+            (0, "61"),
+        ],
+    );
+    assert_eq!(
+        pd_lines(&pd),
+        [
+            "6511de55: 60 1",
+            "error: inlet: expected 'float' but got 'symbol'",
+            "error: inlet: expected 'float' but got 'bang'",
+            "6511de55: 61 1"
+        ]
+    );
 }

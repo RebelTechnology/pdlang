@@ -218,6 +218,10 @@ pub(super) fn lib_template_opts(src: &str, n: &Node, zero_default: bool) -> Resu
                     let x: i64 = t[2].parse().unwrap_or(0);
                     lets.push((objs.len(), x, name == "inlet"));
                     objs.push(TObj::Skip); // replaced below
+                } else if name == "print" {
+                    // A `print`'s label is its body's first token (`print_label`); the pd modes' midiout posts
+                    // Pd's errors through a `[print error]`.
+                    objs.push(TObj::ObjBody(name.to_string(), t[5..].to_vec()));
                 } else {
                     objs.push(TObj::Obj(name.to_string(), resolve(&t[5..])?));
                 }
