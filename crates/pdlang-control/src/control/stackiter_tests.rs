@@ -1,7 +1,8 @@
 //! Pd's limit on nested outlet calls (`STACKITER`, src/m_obj.c :357-387, :572-583) on the run-time queue's
 //! synchronous message loops in the pd modes (docs/DESIGN-control-runtime.md 100.3 "Pd's depth limit, exactly",
 //! 100.4 S5): the outlet call that would be an event's 1000th nested one sets Pd's `overflow`, and until the event's
-//! outermost outlet call returns every outlet call posts `error: stack overflow` and delivers nothing. Run on the
+//! outermost outlet call returns every outlet call posts `error: stack overflow` and delivers nothing; under
+//! `--max-message-depth=<n>` (`with_max_message_depth`) the same at the `n`-th. Run on the
 //! reference machine; the suite's rows `msgloop-deep` and `msgloop-deept` check the same patches' IR against libpd.
 use super::super::*;
 use crate::pdparse::CompatMode;
@@ -21,14 +22,26 @@ fn row(name: &str) -> String {
 }
 
 /// The queue plan of `p` (`ControlPlan::build` as the driver runs it, every plain receive a host input), on a thread
-/// of `CTL_STACK_BYTES`.
+/// of `CTL_STACK_BYTES`, at the default limit.
 fn queue(p: &Patch) -> Result<QueuePlan, String> {
+    queue_at(p, None)
+}
+
+/// [`queue`] with the limit `depth` set as the driver sets `--max-message-depth` (around the build, on the thread
+/// that calls `ControlPlan::build`, which builds on a thread of its own); `None`: nothing set.
+fn queue_at(p: &Patch, depth: Option<u32>) -> Result<QueuePlan, String> {
     std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(CTL_STACK_BYTES)
             .spawn_scoped(s, || {
-                ControlPlan::build(&desugar_gui(p))
-                    .map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))
+                let build = || {
+                    ControlPlan::build(&desugar_gui(p))
+                        .map(|c| c.expect("engaged").queue.expect("a run-time queue plan"))
+                };
+                match depth {
+                    Some(n) => with_max_message_depth(n, build),
+                    None => build(),
+                }
             })
             .expect("spawns")
             .join()
@@ -134,7 +147,16 @@ fn a_procedure_past_the_limit_stops_with_a_post_per_call() {
 /// loops over `outlet_bang`), so its loop keeps no count and no test of the limit.
 #[test]
 fn a_counted_until_of_2000_is_not_cut() {
-    let text = "#N canvas 0 0 600 400 10;\n\
+    for mode in PD_MODES {
+        let q = queue(&patch(UNTIL_2000, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert!(plan_any(&q, &is_loop), "{:?}: no loop", mode);
+        assert!(!plan_any(&q, &is_post), "{:?}: a test of the limit", mode);
+        assert_eq!(bangs(&q, &["go"]), ["end: 1999"], "{:?}", mode);
+    }
+}
+
+/// `[r go]` -> `[2000(` -> `[until]` counting a `[f]` / `[+ 1]` pair, `[moses 1999]` printing the last count.
+const UNTIL_2000: &str = "#N canvas 0 0 600 400 10;\n\
         #X obj 20 20 r go;\n\
         #X msg 20 50 2000;\n\
         #X obj 20 80 until;\n\
@@ -149,13 +171,6 @@ fn a_counted_until_of_2000_is_not_cut() {
         #X connect 4 0 3 1;\n\
         #X connect 3 0 5 0;\n\
         #X connect 5 1 6 0;\n";
-    for mode in PD_MODES {
-        let q = queue(&patch(text, mode)).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
-        assert!(plan_any(&q, &is_loop), "{:?}: no loop", mode);
-        assert!(!plan_any(&q, &is_post), "{:?}: a test of the limit", mode);
-        assert_eq!(bangs(&q, &["go"]), ["end: 1999"], "{:?}", mode);
-    }
-}
 
 /// A re-entry that never stops (msgloop-deepn: `[f]` -> `[+ 1]` back into `[f]`, each count first stored in a
 /// second `[f]`) ends at Pd's limit with one post instead of recursing without end: `[f]` outputs count `v` at
@@ -166,5 +181,68 @@ fn a_reentry_that_never_stops_ends_at_the_limit() {
         let q = queue(&patch(&row("msgloop-deepn"), mode))
             .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         assert_eq!(bangs(&q, &["go", "show"]), [POST, "val: 498"], "{:?}", mode);
+    }
+}
+
+/// The four patches above under `--max-message-depth=<lim>` (the thumbv7em default 128, an odd 65, and Pd's 1000):
+/// the outlet call that would be the event's `lim`-th nested one fails as Pd's 1000th does, so each stops where Pd's
+/// rule (`stackcount_add`, src/m_obj.c :368-374) puts it at that count. Counting `[r]`'s outlet as call 1:
+/// - msgloop-deep: `[f]` outputs `v` at call 3 + 3v, `[+ 1]` at 4 + 3v, `[moses]` at 5 + 3v; under 900 the loop to
+///   300 overflows too, so `go2` posts once and `[print done300]` never prints.
+/// - msgloop-deept: `[f]` outputs `v` at 3 + 4v, the `[t b f f]`'s three outlets at 4 + 4v, `[+ 1]` at 5 + 4v,
+///   `[moses]` at 6 + 4v. At 128 = 4 + 4 * 31 the `[t]`'s right outlet fails at level 31 (val 30; its three outlets
+///   and the 31 levels below post: 34); at 65 = 5 + 4 * 15 `[+ 1]` fails at level 15 after the `[t]` stored 15 (that
+///   call and the level's left outlet post, then the 15 levels below: 17).
+/// - msgloop-deepn: `[f]` outputs `v` (stored first) at 3 + 2v, `[+ 1]` at 4 + 2v. At 128 = 4 + 2 * 62 `[+ 1]` fails
+///   after 62 is stored; at 65 = 3 + 2 * 31 `[f]`'s output of 31 fails, so 30 is the last stored.
+/// - the counted `until` of 2000 holds no test of the limit, and runs whole at any limit.
+#[test]
+fn max_message_depth_moves_the_limit() {
+    let deept = |posts: usize, val: u32| {
+        let mut w = vec![POST.to_string(); posts];
+        w.push(format!("val: {}", val));
+        w
+    };
+    let deep_short = [POST, "last600: bang", POST, POST, "last600: bang"].map(String::from);
+    let deep_pd = [POST, "last600: bang", "done300: 300", POST, "last600: bang"].map(String::from);
+    let cases: [(u32, [String; 5], Vec<String>, u32); 3] = [
+        (128, deep_short.clone(), deept(34, 30), 62),
+        (65, deep_short, deept(17, 15), 30),
+        (1000, deep_pd, deept(252, 248), 498),
+    ];
+    for (lim, deep, deept, deepn) in cases {
+        for mode in PD_MODES {
+            let at = |p: &Patch| {
+                queue_at(p, Some(lim)).unwrap_or_else(|e| panic!("{} {:?}: {}", lim, mode, e))
+            };
+            let q = at(&patch(&row("msgloop-deep"), mode));
+            assert_eq!(
+                bangs(&q, &["go", "go2", "go"]),
+                deep,
+                "deep {} {:?}",
+                lim,
+                mode
+            );
+            let q = at(&patch(&row("msgloop-deept"), mode));
+            assert_eq!(
+                bangs(&q, &["go", "show"]),
+                deept,
+                "deept {} {:?}",
+                lim,
+                mode
+            );
+            let q = at(&patch(&row("msgloop-deepn"), mode));
+            let want = [POST.to_string(), format!("val: {}", deepn)];
+            assert_eq!(bangs(&q, &["go", "show"]), want, "deepn {} {:?}", lim, mode);
+            let q = at(&patch(UNTIL_2000, mode));
+            assert!(!plan_any(&q, &is_post), "until {} {:?}", lim, mode);
+            assert_eq!(
+                bangs(&q, &["go"]),
+                ["end: 1999"],
+                "until {} {:?}",
+                lim,
+                mode
+            );
+        }
     }
 }
