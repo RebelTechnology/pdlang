@@ -393,9 +393,9 @@ pub(super) fn gate_root(
 }
 
 #[cfg(test)]
-#[path = "switch_cycle155_tests.rs"]
-mod switch_cycle155_tests;
+#[path = "switch_tests.rs"]
+mod switch_tests;
 
 #[cfg(test)]
-#[path = "switch/blocksafe_cycle242_tests.rs"]
-mod blocksafe_cycle242_tests;
+#[path = "switch/blocksafe_tests.rs"]
+mod blocksafe_tests;

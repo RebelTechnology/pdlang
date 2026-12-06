@@ -2901,7 +2901,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .unwrap()
                     .into_float_value()
             }
-            // The rest of cBinop_perform_op (quotes queueops-cycle60 [B1] 30-58). hvcc's `(int) x` is
+            // The rest of cBinop_perform_op (quotes queueops [B1] 30-58). hvcc's `(int) x` is
             // C's conversion (undefined out of range); here LLVM's DEFINED `fptosi.sat` (NaN -> 0, saturating; the
             // emcc oracle's non-trapping conversion). The C traps of hvcc (`INT_MIN / -1`, `% (int) k` with
             // (int) k = 0 but k != 0) get a defined value instead of LLVM UB: no `sdiv` / `srem` by 0 or -1 is emitted.
@@ -3952,7 +3952,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .into_float_value()
     }
 
-    /// `cUnop_onMessage` (quotes queueops-cycle60 [U1] + [H1]) on a run-time f32, the ops
+    /// `cUnop_onMessage` (quotes queueops [U1] + [H1]) on a run-time f32, the ops
     /// `control::rt_unop` covers: the transcendental ones as `nobuiltin` calls to the target libm's `sinf cosf tanf
     /// atanf expf logf` (the functions hvcc's C calls), `fabsf sqrtf floorf ceilf` as the exact LLVM
     /// intrinsics (IEEE-exact, the same value as the libm call), `log2` / `log10` = `K * logf(f)` with hvcc's f32

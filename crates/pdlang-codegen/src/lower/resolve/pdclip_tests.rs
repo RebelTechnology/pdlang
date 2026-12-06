@@ -6,7 +6,7 @@
 //! (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p334*`) and, for a NaN and signed zeros, its `p348` rows
 //! (`tests/patches/vanobj/p348*`).
 
-use crate::lower::pdosc_cycle105_tests::ir;
+use crate::lower::pdosc_tests::ir;
 use crate::lower::*;
 use inkwell::context::Context;
 use pdlang_front::pdparse::CompatMode;

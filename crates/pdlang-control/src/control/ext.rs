@@ -1023,5 +1023,5 @@ pub(crate) fn is_ext_mixed(name: &str) -> bool {
 }
 
 #[cfg(test)]
-#[path = "extpath_cycle287_tests.rs"]
-mod extpath_cycle287_tests;
+#[path = "extpath_tests.rs"]
+mod extpath_tests;

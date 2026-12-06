@@ -1,11 +1,11 @@
 //! The pd modes' exact `osc~` in tick runs (`eval::PD_TICK_RUN_KEY`): on the root canvas its samples take no block
 //! count and no rounding, and the run that ends a tick does Pd's block-end wrap of its phase
 //! (`kernels::pd_osc_tick_round`, d_osc.h:121-125); a cut tick and a switched canvas keep the per-sample count. The
-//! output is Pd's bit for bit (`pdosc_cycle105_tests::pd_osc_ref_phase`, the model the per-sample kernel matched)
+//! output is Pd's bit for bit (`pdosc_tests::pd_osc_ref_phase`, the model the per-sample kernel matched)
 //! for a signal frequency (at and above sr/2 too) and a constant one, both pd modes, both loops (the sample loop's
 //! own tick-run header, and the block loop of a patch with a control plan), every split of the samples into host
 //! calls, and with phase messages at a tick start and, in pdlang mode, inside a tick.
-use super::super::pdosc_cycle105_tests::{assert_bits, pd_osc_ref_phase};
+use super::super::pdosc_tests::{assert_bits, pd_osc_ref_phase};
 use super::super::*;
 use super::hdrtick_tests::sites_where;
 use super::noalias_tests::{ctx_module, m7_o2};

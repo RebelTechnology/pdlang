@@ -250,7 +250,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
 const DAC_SUM_INLET: usize = 5;
 
 /// Every `(dac~ node, inlet)` WITH a connection, per output channel (L = 0, R = 1), in hvcc's
-/// order of their `__add~f` objects (quotes `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt`). Two
+/// order of their `__add~f` objects (quotes `crates/pdlang-codegen/testdata/dac/hvcc_quotes84.txt`). Two
 /// adds into one buffer commute bit for bit (`s2 + (s1 + 0)`), so their order is only decided (`hv_dac_order`, refused when not
 /// proven) for a channel with three or more. A dac~ with nothing connected adds nothing.
 /// libpd / pdlang mode: Pd's order ([`pd_dac_order`]) instead of hvcc's.
@@ -429,8 +429,8 @@ pub(super) fn no_checks(_: &Patch) -> Result<(), String> {
 }
 
 #[cfg(test)]
-#[path = "passes_cycle158_tests.rs"]
-mod passes_cycle158_tests;
+#[path = "passes_tests.rs"]
+mod passes_tests;
 
 #[cfg(test)]
 #[path = "build/hvbang_tests.rs"]
@@ -1606,7 +1606,7 @@ fn bgm_sigctl(
     // the model does not prove takes the plan-index tie order with an `unproven-signal-order` warning
     // (`hv_snap_order`). Every other patch: plan order (identity, same IR).
     // (`hv_tree`: S5 or historical flattening -- a sub-patch with snapshot~ and no outlet~ is historical, and its
-    // plan order is NOT hvcc's order in general: probes p70a-c, `harness/testdata/fm6-cycle70/`.)
+    // plan order is NOT hvcc's order in general: probes p70a-c, `harness/testdata/fm6/`.)
     let qsnap_order: Vec<usize> = if qsnap_nodes.len() >= 2 && !patch.hv_tree.is_empty() {
         hv_snap_order(patch, &qsnap_nodes)?
     } else {

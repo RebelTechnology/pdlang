@@ -681,29 +681,29 @@ mod queue_delivery_tests;
 
 // env~ / threshold~ -> control under -fcompat=libpd / pdlang (Pd's rule S), JIT.
 #[cfg(test)]
-mod envthr_cycle115_tests;
+mod envthr_tests;
 
 // vcf~ under -fcompat=libpd / pdlang is Pd's sigvcf_perform, bit for bit.
 #[cfg(test)]
-mod pdsendrecv_cycle125_tests;
+mod pdsendrecv_tests;
 // Duplicate s~ / catch~ names and signal fan-in order under -fcompat=libpd / pdlang.
 #[cfg(test)]
-mod pdsigdup_cycle132_tests;
+mod pdsigdup_tests;
 // snapshot~ / threshold~ / env~ fan-in and nested fan-in in Pd's DSP chain order.
 #[cfg(test)]
-mod pdsnapfanin_cycle133_tests;
+mod pdsnapfanin_tests;
 #[cfg(test)]
-mod pdvcf_cycle120_tests;
+mod pdvcf_tests;
 
 // hvcc mode's HvMessageQueue (pool, free list, sorted list), JIT vs reference.
 #[cfg(test)]
-mod hvqueue_cycle121_tests;
+mod hvqueue_tests;
 #[cfg(test)]
-mod pdclock_cycle123_tests;
+mod pdclock_tests;
 #[cfg(test)]
-mod pdqueue_cycle122_tests;
+mod pdqueue_tests;
 #[cfg(test)]
-mod pdsample_cycle124_tests;
+mod pdsample_tests;
 
 // The host message-input entry point, JIT vs the reference machine.
 #[cfg(test)]
@@ -722,114 +722,114 @@ mod param_signal_tests;
 
 /// `adc~` on the ctx ABI.
 #[cfg(test)]
-mod adc_cycle61_tests;
+mod adc_tests;
 
 #[cfg(test)]
-mod env_cycle64_tests;
+mod env_tests;
 
 /// Delay lines inside a signal sub-patch in hvcc's per-graph signal order.
 #[cfg(test)]
-mod fm2_cycle66_tests;
+mod fm2_tests;
 
 #[cfg(test)]
-mod fm6_cycle70_tests;
+mod fm6_tests;
 
 /// Signal `s~` / `r~` inside a signal sub-patch in hvcc's per-graph order
-/// (quotes `crates/pdlang-codegen/testdata/fm7-cycle71/hvcc_quotes.txt` [R1]-[R13]).
+/// (quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` [R1]-[R13]).
 #[cfg(test)]
-mod fm7_cycle71_tests;
+mod fm7_tests;
 
 /// A SIGNAL edge into `delread~`'s inlet 0 (hvcc's control `inlet delay-ms`) is
-/// dropped, the delay staying at its creation argument (probes `harness/testdata/fm8-cycle72/`).
+/// dropped, the delay staying at its creation argument (probes `harness/testdata/fm8/`).
 #[cfg(test)]
-mod fm8_cycle72_tests;
+mod fm8_tests;
 
 /// Several `dac~` summed into the shared output buffers in hvcc's order (quotes
-/// `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt`; probes in its `probes/`).
+/// `crates/pdlang-codegen/testdata/dac/hvcc_quotes84.txt`; probes in its `probes/`).
 #[cfg(test)]
-mod multi_dac_cycle84_tests;
+mod multi_dac_tests;
 
 /// Zero-buffer inlets of samphold~ vd~ delread4~ vcf~, `else/knob`,
-/// the `list APPEND` text (probes `crates/pdlang-codegen/testdata/delay-cycle86/probes/`).
+/// the `list APPEND` text (probes `crates/pdlang-codegen/testdata/delay/probes/`).
 #[cfg(test)]
-mod inletzero_cycle86_tests;
+mod inletzero_tests;
 
 /// `bitand~` `bitor~` `bitxor~` `bitnot~`: creation arguments are unused,
 /// an unconnected or message-only inlet reads hvcc's ZERO buffer.
 #[cfg(test)]
-mod cycbit_cycle91_tests;
+mod cycbit_tests;
 
 /// `+~` `*~` unconnected-left / `foo` / non-float-message forms, the deleted
 /// `*~`, and the out-of-range lets of the cyclone bitwise objects.
 #[cfg(test)]
-mod binop_cycle92_tests;
+mod binop_tests;
 
 /// `FmaPlan` replays hvcc's `reduce` (dead binops removed in object order, identity binops passed
 /// through) before it counts a `*~`'s outlet connections (suite rows `hvfsig-f[a-h]*` of `tests/cases/hvfsig.mk`).
 #[cfg(test)]
-mod fma_cycle98_tests;
+mod fma_tests;
 
 /// `pow~` lowered as hvcc lowers it (`Signal::Pow`, `llvm.pow.f32` = libm `powf`; suite rows
 /// `hvfsig-pw*` of `tests/cases/hvfsig.mk`).
 #[cfg(test)]
-mod pow_cycle99_tests;
+mod pow_tests;
 
 /// `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (suite rows
 /// `hvfsig-ds*` of `tests/cases/hvfsig.mk`).
 #[cfg(test)]
-mod delsr_cycle96_tests;
+mod delsr_tests;
 
 /// `adc~` beside a control `env~` / a `metro`-driven `lop~`, and an IEM value GUI with a receive name, on the run-time
 /// queue path (suite rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 #[cfg(test)]
-mod qin_cycle100_tests;
+mod qin_tests;
 
 /// threshold~'s last-sample bang waits for the next process() call; env~'s plain
 /// inlet~ drops messages and an env~ with no input reads zeros (quotes
-/// `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt`).
+/// `crates/pdlang-codegen/testdata/dac/hvcc_quotes84.txt`).
 #[cfg(test)]
-mod threshold_env_cycle84_tests;
+mod threshold_env_tests;
 
 /// `-fcompat=libpd|hvcc` and `phasor~`'s Pd step and output rounding
 /// (docs/DESIGN-compat.md).
 #[cfg(test)]
-mod pdphasor_cycle104_tests;
+mod pdphasor_tests;
 
 /// `osc~` / `cos~` on Pd's 2048-point cosine table under
 /// `-fcompat=libpd` (docs/DESIGN-compat.md "Step 2").
 #[cfg(test)]
-mod pdosc_cycle105_tests;
+mod pdosc_tests;
 
 /// No hvcc `*~` -> `+~` fma fusion in libpd / pdlang mode (Pd's two roundings).
 #[cfg(test)]
-mod pdfma_cycle127_tests;
+mod pdfma_tests;
 /// A message-driven `osc~` frequency on the run-time queue is Pd's whole
 /// step in libpd mode.
 #[cfg(test)]
-mod pdoscmsg_cycle126_tests;
+mod pdoscmsg_tests;
 
 /// `noise~` on Pd 0.56-5's generator and seeding under
 /// `-fcompat=libpd` (docs/DESIGN-compat.md "Step 5").
 #[cfg(test)]
-mod pdnoise_cycle106_tests;
+mod pdnoise_tests;
 
 /// `line~` rule L (Pd's block ramp) under `-fcompat=libpd`
 /// (docs/DESIGN-pd-ticks.md "Step 3 as built").
 #[cfg(test)]
-mod pdline_cycle107_tests;
+mod pdline_tests;
 /// Rule P, a pd-mode `print` reports Pd's logical time
 /// (docs/DESIGN-pd-ticks.md "`print` time as built").
 #[cfg(test)]
-mod pdprint_cycle109_tests;
+mod pdprint_tests;
 
 // lop~ / hip~ under -fcompat=libpd / pdlang are Pd's siglop / sighip, bit for bit.
 #[cfg(test)]
-mod pdlop_cycle122_tests;
+mod pdlop_tests;
 
 // Signal mtof~ / ftom~ / dbtopow~ / dbtorms~ / powtodb~ / rmstodb~ under
 // -fcompat=libpd / pdlang are Pd's d_math.c perform routines, bit for bit.
 #[cfg(test)]
-mod pdsigmtof_cycle129_tests;
+mod pdsigmtof_tests;
 
 // The queue loop (`QStmt::Loop` / `QStmt::Recur`) lowered to IR, on hand-built plans.
 #[cfg(test)]

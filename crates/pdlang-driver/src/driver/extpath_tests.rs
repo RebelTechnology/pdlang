@@ -7,10 +7,10 @@
 
 use super::*;
 
-/// `harness/testdata/extpath-cycle287/descriptors`, the dir holding `loop~.desc`.
+/// `harness/testdata/extpath/descriptors`, the dir holding `loop~.desc`.
 fn descriptors() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../harness/testdata/extpath-cycle287/descriptors")
+        .join("../../harness/testdata/extpath/descriptors")
         .to_string_lossy()
         .to_string()
 }

@@ -365,9 +365,9 @@ fn places_follow_the_rule() {
 }
 
 /// The files of this repository whose invalid connections are in the file itself, not in the count: the deliberate
-/// bad-connection probes (`badconn-cycle166`), and a hand-written probe that connects its last box as box 8 of 8
+/// bad-connection probes (`badconn`), and a hand-written probe that connects its last box as box 8 of 8
 /// (Pd drops both connections: "connection failed"). Neither holds a record the readings number differently.
-const EXPECT_INVALID: &str = "badconn-cycle166:pdpipe-cycle108/probes/p1_bang_2slot.pd";
+const EXPECT_INVALID: &str = "badconn:pdpipe/probes/p1_bang_2slot.pd";
 
 /// One corpus's counts for [`boxindex_corpus`].
 #[derive(Default)]

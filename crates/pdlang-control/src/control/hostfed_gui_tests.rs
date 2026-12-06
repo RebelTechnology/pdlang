@@ -2,7 +2,7 @@
 //! `tgl`, `bng` and the IEM value GUIs become their library body behind a generated `receive`, whatever their output
 //! reaches; a `symbolatom` / `listbox` receive nothing sends to never fires, with a `host-symbol-receive` warning. The
 //! rows vs libpd: the compliance suite's p310 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p310*`); the same shapes
-//! vs hvcc through `harness/param_vectors.py` (goldens: `harness/testdata/simvalue-cycle285/goldens/`).
+//! vs hvcc through `harness/param_vectors.py` (goldens: `harness/testdata/simvalue/goldens/`).
 
 use super::*;
 use crate::control::{hv_hash_str, warn, ControlPlan};

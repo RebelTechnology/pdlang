@@ -1097,8 +1097,8 @@ pub(super) fn pd_until_tmpl() -> Tmpl {
 }
 
 #[cfg(test)]
-#[path = "pdctlfix_cycle138_tests.rs"]
-mod pdctlfix_cycle138_tests;
+#[path = "pdctlfix_tests.rs"]
+mod pdctlfix_tests;
 
 #[cfg(test)]
 #[path = "listprep_cl0_tests.rs"]

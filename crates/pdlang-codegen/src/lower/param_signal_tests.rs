@@ -66,10 +66,7 @@ fn a_patch_without_the_coupling_has_no_queue_signal_reads() {
 /// range), and the queue drives a `sig~` / `osc~` with NO host parameter in the patch (j44's shape).
 #[test]
 fn runtime_unops_call_libm_and_int_ops_use_fptosi_sat() {
-    let dir = format!(
-        "{}/testdata/queueops-cycle60/probes",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let dir = format!("{}/testdata/queueops/probes", env!("CARGO_MANIFEST_DIR"));
     let rd = |s: &str| std::fs::read_to_string(format!("{}/{}.pd", dir, s)).unwrap();
     let e = ir(&rd("p60e_witch_ramp_sin_into_sig"));
     assert!(e.contains("call float @sinf(") && e.contains("nobuiltin"));

@@ -5,8 +5,8 @@
 //! unit) keeps the per-sample kernels, and so do the env~ and threshold~ of a patch whose order list also holds a
 //! `bang~` (its clock is queued at the tick's last sample too). The prints are those of the per-sample kernels, line
 //! for line, for every split of the samples into host calls (the per-sample kernels' own values against libpd:
-//! `envthr_cycle115_tests`).
-use super::super::envthr_cycle115_tests::run;
+//! `envthr_tests`).
+use super::super::envthr_tests::run;
 use super::super::*;
 use super::noalias_tests::ctx_module;
 use pdlang_front::pdparse::CompatMode;
@@ -166,7 +166,7 @@ fn the_split_snapshot_prints_the_last_sample_of_the_tick_before() {
 /// The split kernels print what the per-sample kernels print (the same patch with a `bang~`, whose clock keeps
 /// env~'s and threshold~'s per-sample kernels), line for line, for every split of the samples into host calls: env~
 /// windows of a tick, of several ticks and of a period over a tick; threshold~ with whole-tick dead times, with a
-/// crossing in a tick's first and last samples, and beside an env~ (a state message: `envthr_cycle115_tests`, whose
+/// crossing in a tick's first and last samples, and beside an env~ (a state message: `envthr_tests`, whose
 /// patches run in the block loop too).
 #[test]
 fn the_split_kernels_print_what_the_per_sample_kernels_print() {

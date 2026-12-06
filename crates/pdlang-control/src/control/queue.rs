@@ -76,7 +76,7 @@ pub enum QE {
     /// Side-effecting, as [`QE::Rand`].
     PdRand(u32),
     /// `hTable_getBuffer(table)[(hv_uint32_t) f]` of READ-ONLY table `t`
-    /// ([`QueuePlan::tables`]; quotes fm9-cycle73 [C2] [C4]). Only reached under a [`QCond::TabIn`] of the same
+    /// ([`QueuePlan::tables`]; quotes fm9 [C2] [C4]). Only reached under a [`QCond::TabIn`] of the same
     /// value and table length, so the index is in range.
     TabRead(u32, QV),
     /// Pd's `timer_bang2` (`x_time.c:368-372`, [`super::pd_timer_value`]) in a pd-mode plan:
@@ -1006,7 +1006,7 @@ pub struct QueuePlan {
     /// expanded abstraction, `QueuePlan::hv_bang`).
     pub bangs: Vec<QBang>,
     /// The control tables a run-time `__tabread` reads, as their exact binary32
-    /// contents (hTable_initWithData / hTable_init, quotes fm9-cycle73 [C1] [C2]). READ-ONLY: a queue plan holds a
+    /// contents (hTable_initWithData / hTable_init, quotes fm9 [C1] [C2]). READ-ONLY: a queue plan holds a
     /// table only when no dispatch writes or re-targets it (a `tabwrite`, a `set`, keep their refusals), so the
     /// IR emits each as a private constant global, not state (docs/STATE-ABI.md unchanged). Empty on every
     /// earlier plan.
@@ -1297,7 +1297,7 @@ pub(crate) fn sclock_sample_end(a: i64, now: u32, us: i64) -> i64 {
     a - ((63 - (now & 63)) as i64) * us
 }
 
-/// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
+/// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops [B1],
 /// HvControlBinop.c:24-61): f32, `/` is `k != 0 ? f / k : 0`, max / min are `fmaxf` / `fminf` (LLVM `maxnum` /
 /// `minnum`), comparisons give 1.0f / 0.0f. Every other op, as the run-time IR computes it.
 /// hvcc's `(int) f` is C's float -> int conversion, undefined outside the int range; the IR uses LLVM's defined
@@ -1420,7 +1420,7 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
     }
 }
 
-/// `cUnop_onMessage` (quotes queueops-cycle60 [U1], HvControlUnop.c:19-51) on a run-time f32, as the
+/// `cUnop_onMessage` (quotes queueops [U1], HvControlUnop.c:19-51) on a run-time f32, as the
 /// run-time IR computes it (libm `sinf cosf tanf atanf expf logf`); `Exp` here is the inner `__exp` (the
 /// `[min 87.3365]` of libs/pd/exp.pd [L6] is a `QE::Bin(Min, ..)` before it), `Wrap` is libs/pd/wrap.pd's
 /// `x - floorf(x)` [L5].
@@ -2908,15 +2908,15 @@ mod qrunbound_tests;
 
 // The control `tabread4` (reference machine and IR).
 #[cfg(test)]
-#[path = "ctltr4_cycle162_tests.rs"]
-mod ctltr4_cycle162_tests;
+#[path = "ctltr4_tests.rs"]
+mod ctltr4_tests;
 
 // `array quantile` / `array random` (reference machine and IR).
 #[cfg(test)]
-#[path = "arrq_cycle163_tests.rs"]
-mod arrq_cycle163_tests;
+#[path = "arrq_tests.rs"]
+mod arrq_tests;
 
 // The sample clock against Pd's double clock at every rate (reference machine and IR).
 #[cfg(test)]
-#[path = "sclk441_cycle135_tests.rs"]
-mod sclk441_cycle135_tests;
+#[path = "sclk441_tests.rs"]
+mod sclk441_tests;

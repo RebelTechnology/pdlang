@@ -4,8 +4,8 @@
 # message and location, and the `test result:` lines. The full log is kept under
 # $SCRATCH_DIR/logs/. Run it from the root of your worktree.
 #   ci/test.sh                          # the whole unit-test suite
-#   ci/test.sh qin_cycle100             # tests whose name contains the filter
-#   ci/test.sh qin_cycle100 pdtree      # tests whose name contains either filter, in one cargo run
+#   ci/test.sh qin                      # tests whose name contains the filter
+#   ci/test.sh qin pdtree               # tests whose name contains either filter, in one cargo run
 #   ci/test.sh --lib control::queue     # the library's tests under a path
 #   ci/test.sh -p pdlang-front pdtree   # cargo options keep their values; the rest are filters
 #   ci/test.sh -- --ignored pdtree      # args after -- go to the test binary

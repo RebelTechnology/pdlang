@@ -13,7 +13,7 @@
 //! start's phase message fails `phase_messages_are_pds_at_the_next_tick_start`. Renormalising `x_phase` at every run
 //! end is no mutant: nothing reads `x_phase` before the tick's last run end rewrites it.
 use super::super::eval::tabsig::tabosc_ref_tick;
-use super::super::pdosc_cycle105_tests::assert_bits;
+use super::super::pdosc_tests::assert_bits;
 use super::super::*;
 use super::hdrtick_tests::sites_where;
 use super::noalias_tests::{ctx_module, m7_o2};

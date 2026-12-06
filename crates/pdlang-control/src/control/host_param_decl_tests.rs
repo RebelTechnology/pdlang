@@ -176,7 +176,7 @@ fn owl_target_descriptors() {
     let root = env!("CARGO_MANIFEST_DIR");
     let rd = |f: &str| {
         std::fs::read_to_string(format!(
-            "{}/../pdlang-codegen/testdata/hvparam-cycle58/owl/{}",
+            "{}/../pdlang-codegen/testdata/hvparam/owl/{}",
             root, f
         ))
         .unwrap()

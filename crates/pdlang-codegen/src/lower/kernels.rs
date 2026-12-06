@@ -1531,7 +1531,7 @@ fn copysign_f32<'ctx>(
 /// (already an integer) passes through. A zero result may be +0 where `rint` gives -0
 /// (`rint(-0.3)`); the conversion maps both to 0, so the integer equals `fptosi(rint(v))` wherever
 /// that is defined (|rint(v)| below 2^31 resp. 2^63). No fast-math flags: LLVM must not
-/// reassociate the add and subtract. Proven on every f32 in pdosc_cycle105_tests.rs.
+/// reassociate the add and subtract. Proven on every f32 in pdosc_tests.rs.
 pub(super) fn lrint_f32<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -2310,9 +2310,9 @@ pub(super) fn entry_alloca<'ctx, T: inkwell::types::BasicType<'ctx>>(
 }
 
 #[cfg(test)]
-#[path = "pdvcfint_cycle136_tests.rs"]
-mod pdvcfint_cycle136_tests;
+#[path = "pdvcfint_tests.rs"]
+mod pdvcfint_tests;
 
 #[cfg(test)]
-#[path = "pdvcfamp_cycle138_tests.rs"]
-mod pdvcfamp_cycle138_tests;
+#[path = "pdvcfamp_tests.rs"]
+mod pdvcfamp_tests;

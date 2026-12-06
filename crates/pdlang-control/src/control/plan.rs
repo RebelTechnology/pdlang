@@ -249,7 +249,7 @@ impl ControlPlan {
         // loadbang node (hvinit::lower_hv_init) is load-bearing here, NOT a no-op: `ControlPlan::build`
         // is also called on a raw parsed patch (control::tests, driver::diag), which has not been
         // through lower's `front_end_passes`; without this the receiver never fires (the
-        // hvinit_cycle85_tests fail: a `[r __hv_init]` gives [] instead of its bang).
+        // hvinit_tests fail: a `[r __hv_init]` gives [] instead of its bang).
         // On the graph path the patch has had it applied once already, and lower_hv_init is
         // idempotent (lower_hv_init_is_idempotent_on_corpus), so the re-run is a safe second pass.
         let lowered = lower_hv_init(patch)?;
@@ -593,7 +593,7 @@ impl ControlPlan {
         }
         // A patch holding a plain `r NAME` that NOTHING in it sends to (docs/DESIGN-control-runtime.md section 20,
         // `plain_host_recvs`) goes to the run-time queue FIRST, like a MIDI or a host-parameter patch: hvcc keeps every
-        // connected receiver and the host addresses it by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR10),
+        // connected receiver and the host addresses it by the hash of its name, extern or not (quotes hostr HR03-HR10),
         // so the receive is a HOST receiver (`pdlang_send`), not one that never fires. A patch the queue does not take
         // keeps the flow below unchanged (its inert lowering, or its refusal) and, if that is a refusal, names the
         // queue's cause after it (the receive alone is not the whole story).
@@ -777,7 +777,7 @@ impl ControlPlan {
                     // A patch with NO host parameter whose run-time control (a `metro`, `del`,
                     // control `line`, ...) reaches the signal graph only through the queue targets is lowered
                     // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
-                    // queueops-cycle60 [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
+                    // queueops [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
                     // run-time timing; every other refusal keeps its text.
                     if e.contains(STATIC_RUNTIME_TIMED_REFUSAL) && coupled_queue_eligible_c62(patch)
                     {
@@ -1544,7 +1544,7 @@ impl ControlPlan {
         // Several user loadbangs (sub-canvases, abstraction
         // instances) are lowered in hvcc's order. Each loadbang is libs/pd/loadbang.pd =
         // `r __hv_init \$1` (+ `@hv_arg \$1 priority int 0`). A creation arg
-        // SETS the receiver's priority (int of its text, quotes init-cycle85 J02 / J06) and is
+        // SETS the receiver's priority (int of its text, quotes init J02 / J06) and is
         // ordered by hvinit::order_init below; a user `r __hv_init` is one more init
         // receiver (rewritten into a marked loadbang node by hvinit::lower_hv_init).
         if loadbangs.len() > 1 {
@@ -2577,7 +2577,7 @@ pub(super) fn midi_signal_plan(
 /// A receive's place in Pd's creation order, for the libpd / pdlang bus order. Pd's
 /// `pd_bind` puts a new binding at the HEAD of the name's bind list, so a send, a `;` message or a host message calls
 /// the receivers newest-created first: the REVERSE of creation order, whatever the canvas depth (probes r1-r4,
-/// `crates/pdlang-control/testdata/pdrecvorder-cycle132/`). Pd creates the objects in the file's text order, a sub-patch's and an
+/// `crates/pdlang-control/testdata/pdrecvorder/`). Pd creates the objects in the file's text order, a sub-patch's and an
 /// inlined abstraction instance's contents at their place in it, which is `Patch::nesting`'s serial (a flat patch has
 /// none and its node index is the file order). A GUI's generated receive (desugar_gui's body tag) binds where its GUI
 /// is created.

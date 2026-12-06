@@ -754,9 +754,9 @@ fm () {
 # param_vectors.hvcc_seeds.
 FM_GATE_PATCHES=(FascinationMachineI.pd FascinationMachineII.pd FascinationMachineIII.pd FascinationMachineIV.pd
                  FascinationMachineV.pd)
-FM_GATE_ROWS=("FascinationMachineI.pd:$HARNESS/testdata/fm10-cycle74" "FascinationMachineII.pd:$HARNESS/testdata/fm12-cycle76"
-              "FascinationMachineIII.pd:$HARNESS/testdata/fm6-cycle70" "FascinationMachineIV.pd:$HARNESS/testdata/fm9-cycle73"
-              "FascinationMachineV.pd:$HARNESS/testdata/fm8-cycle72")
+FM_GATE_ROWS=("FascinationMachineI.pd:$HARNESS/testdata/fm10" "FascinationMachineII.pd:$HARNESS/testdata/fm12"
+              "FascinationMachineIII.pd:$HARNESS/testdata/fm6" "FascinationMachineIV.pd:$HARNESS/testdata/fm9"
+              "FascinationMachineV.pd:$HARNESS/testdata/fm8")
 fm_gate_run () {
   local bin="$1" t0 rc=0 r g ev
   t0=$(date +%s)

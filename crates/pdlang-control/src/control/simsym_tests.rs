@@ -390,7 +390,7 @@ fn list_led_boxes_print_and_unpack_as_pd() {
     );
 }
 
-/// The lifted classes' messages on the static schedule's own plan (the public build's), as `simpack_cycle292_tests`
+/// The lifted classes' messages on the static schedule's own plan (the public build's), as `simpack_tests`
 /// reads them: every float set into a `sig~`, in order.
 fn pd_sigs(body: &str) -> Vec<f32> {
     let mut out = None;

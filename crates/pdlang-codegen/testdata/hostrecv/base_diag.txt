@@ -1,0 +1,25 @@
+## harness/corpus.txt: 160 files, 0 with RECV / LS / SYM
+## corpus-errors (master): 156 files, 13 with RECV / LS / SYM
+  rc  15 harness/testdata/line-cycle35/herr/h04_host_r.pd [RECV(foo)] | GRAPH LOWERING FAILED: control: `r` (node 10): runtime / host input is outside the static loadbang schedule
+  rc  15 harness/testdata/line-cycle35/herr/h15_bng_receive.pd [RECV(foo)] | GRAPH LOWERING FAILED: control: `bng` (node 10): a bng with a send/receive name is runtime host input / control output
+  rc  15 harness/testdata/print/herr/e02_print_host_r.pd [RECV(foo)] | GRAPH LOWERING FAILED: control: `r` (node 1): runtime / host input is outside the static loadbang schedule
+  rc  15 harness/testdata/ctllist-cycle44/herr/e05_list_store_send.pd [LS] | GRAPH LOWERING FAILED: control: `@hv __list` (node 6): `list store`: the `send` message (hvcc's `hv_sendMessageToReceiver` enqueues the stored list on the input message queue for a later block, a runtime-timed dispatch) is not sup
+  rc  15 harness/testdata/ctllist-cycle44/herr/e06_store_insert_uaf.pd [LS] | GRAPH LOWERING FAILED: control: `@hv __list` (node 26): `list store`: `insert` rebuilds the stored list while it keeps a symbol copied in by the right inlet: hvcc frees the old buffer that symbol's string lives in (use-after-free;
+  rc  15 harness/testdata/ctllist-cycle44/herr/e09_store_get_no_index.pd [LS] | GRAPH LOWERING FAILED: control: `@hv __list` (node 7): `list store`: the `get` index: hvcc reads `msg_getFloat(m, 1)` past the end of a 1-element message (undefined), so it is not supported (inside `list`, node 4)
+  rc  15 harness/testdata/ctllist-cycle44/herr/e10_store_set_negative_index.pd [LS] | GRAPH LOWERING FAILED: control: `@hv __list` (node 7): `list store`: `set` at index -1: hvcc writes before the start of the stored list (undefined), so it is not supported (inside `list`, node 5)
+  rc  15 harness/testdata/ctllist-cycle44/herr/e12_store_set_fed_by_list.pd [LS] | GRAPH LOWERING FAILED: control: `@hv __list` (node 9): `list store`: `set` stores a symbol that may come from another list object's buffer (hvcc copies only the pointer; that buffer can be freed later), so it is not supported (ins
+  rc  15 crates/pdlang-codegen/testdata/ctlqueue/herr/q46_r03_host_receiver.pd [RECV(host)] | GRAPH LOWERING FAILED: control: `metro` (node 1): needs hvcc's run-time message queue (a periodic `metro`, a control `line`, or a `del` / `pipe` whose output re-arms its own left inlet): not lowered yet (the static timed table cov
+  rc  15 harness/testdata/ctlmisc-cycle47/herr/m47_r07_extern_event_capitals.pd [RECV(Go) RECV(gO)] | GRAPH LOWERING FAILED: control: conflicting input event names `Go` and `gO` (extern names become capitalised enums; capital letters may not be the only difference): hvcc rejects it too
+  rc  15 crates/pdlang-control/testdata/ctlstrict/herr/s48_r05_named_tgl_unconnected.pd [RECV(rcv)] | GRAPH LOWERING FAILED: control: `tgl` (node 2): a `tgl` with a send / receive name is not lowered by pdlang (an unconnected or unreachable box is not dropped silently); hvcc knows the class (libs/pd/tgl.pd)
+  rc  15 harness/testdata/abstractions2-cycle49/herr/r49_02_symbol_word_arg.pd [SYM(foo)] | GRAPH LOWERING FAILED: control: `symbol` (node 1): a `symbol` whose creation arg is a symbol: hvcc's `__var` stores it as a hash (cVar_init_s, HV_MSG_HASH) and outputs that hash, which pdlang does not lower, so it is not supported
+  rc  15 harness/testdata/gui-cycle51/herr/r51_04_gui_recv_host_input.pd [RECV(knob_in)] | GRAPH LOWERING FAILED: control: `vsl` (node 1): runtime / host input is outside the static loadbang schedule
+## harness/corpus-negative.txt: 28 files, 0 with RECV / LS / SYM
+## hvcc tests/pd/**: 293 files, 8 with RECV / LS / SYM
+  rc  15 tests/pd/control/test-extern_names_capitals.pd [RECV(1_test) RECV(1_Test)] | GRAPH LOWERING FAILED: control: conflicting input parameter names `1_Test` and `1_test` (extern names become capitalised enums; capital letters may not be the only difference): hvcc rejects it too
+  rc  15 tests/pd/control/test-gui-send-receive.pd [RECV(nine_s)] | GRAPH LOWERING FAILED: control: `r` (node 40): runtime / host input is outside the static loadbang schedule
+  rc   0 tests/pd/control/test-list_store.pd [LS] | 
+  rc  15 tests/pd/control/test-list_store2.pd [LS SYM(\$0-x) RECV(\$0-x) RECV(foo)] | GRAPH LOWERING FAILED: control: `r` (node 16): runtime / host input is outside the static loadbang schedule
+  rc   0 tests/pd/control/test-list_store3.pd [LS LS LS] | 
+  rc   0 tests/pd/control/test-route.pd [RECV(\$0-pitch)] | 
+  rc   0 tests/pd/control/test-top_level_dollar_args.pd [SYM(\$2)] | 
+  rc  15 tests/pd/guerilla/parts/filterit_bp.pd [RECV(f3) RECV(s1)] | /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/guerilla/parts/filterit_bp.pd:11:1: error: `gg_snapshot` (user abstraction `/work/crew/workspace/owl-hvcc-migration/upstream/hv

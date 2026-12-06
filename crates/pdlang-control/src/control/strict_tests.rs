@@ -241,7 +241,7 @@ fn b48_timing_bound_metro_fed_pipe() {
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     // A metro period written at run time (row s48_r11): not a constant period.
     let r11 = std::fs::read_to_string(format!(
-        "{}/testdata/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
+        "{}/testdata/ctlstrict/herr/s48_r11_pipe_metro_period_changed.pd",
         env!("CARGO_MANIFEST_DIR")
     ));
     // It is not the timing bound's, but Rule R bounds it: pipe 2 ms vs the periods 5 ms
@@ -261,7 +261,7 @@ fn b48_timing_bound_metro_fed_pipe() {
 
 fn fm11_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/testdata/fm11-cycle75/probes/{}.pd",
+        "{}/testdata/fm11/probes/{}.pd",
         env!("CARGO_MANIFEST_DIR"),
         stem
     ))
@@ -487,11 +487,7 @@ fn b77_rule_p_exclusive_pairs_unit() {
 }
 
 fn fm12_probe(stem: &str) -> Option<String> {
-    std::fs::read_to_string(format!(
-        "{}/harness/testdata/fm12-cycle76/probes/{}.pd",
-        EV, stem
-    ))
-    .ok()
+    std::fs::read_to_string(format!("{}/harness/testdata/fm12/probes/{}.pd", EV, stem)).ok()
 }
 
 /// `pipe_bound` with Rule I's internal switch set for this test thread only.
@@ -695,7 +691,7 @@ fn b77_rule_i_interval_soundness_brute_force() {
 
 fn fm13_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/testdata/fm13-cycle77/probes/{}.pd",
+        "{}/testdata/fm13/probes/{}.pd",
         env!("CARGO_MANIFEST_DIR"),
         stem
     ))
@@ -711,7 +707,7 @@ fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, String> {
     r
 }
 
-/// Rule T on its probes (fm13-cycle77/design.txt): refused OFF; ON p77a (T1: a
+/// Rule T on its probes (fm13/design.txt): refused OFF; ON p77a (T1: a
 /// restartable del, 30 ms vs pipe 50) bound 2, p77b (T2: a timer quotient / 4 sets the del, vs pipe 100) bound 3, both
 /// plans record the sample-rate floor; the negative n77 (a pipe feeder that never clears) refused ON and OFF. A plan Rule I
 /// admits (p76a) records no floor.
@@ -937,14 +933,14 @@ fn b77_rule_t_elapsed_and_window_brute_force() {
 
 fn fm14_probe(stem: &str) -> Option<String> {
     std::fs::read_to_string(format!(
-        "{}/testdata/fm14-cycle78/probes/{}.pd",
+        "{}/testdata/fm14/probes/{}.pd",
         env!("CARGO_MANIFEST_DIR"),
         stem
     ))
     .ok()
 }
 
-/// T4 on its probes (fm14-cycle78/design.txt): refused OFF; ON p78a (the direct
+/// T4 on its probes (fm14/design.txt): refused OFF; ON p78a (the direct
 /// `sel` gate: 5 dispatches per reset, 1 reset per 50 ms window -> ceil(10 / 4)) bound 3, p78b (swinger4's spigot
 /// gate, R <= 8 from a host range -> ceil(16 / 4)) bound 4, both record the sample-rate floor (a metro spaces the resets);
 /// the negative n78 (40 per burst, 10 pass the gate at one ts; hvcc aborts) and nj77 refused ON and OFF.
@@ -967,7 +963,7 @@ fn b78_t4_probe_bounds() {
         }
     }
     let nj77 = std::fs::read_to_string(format!(
-        "{}/testdata/judge-probes-cycle77/probes/nj77_ts0_timer_zero_del_burst.pd",
+        "{}/testdata/timer-pipe-probes/probes/nj77_ts0_timer_zero_del_burst.pd",
         env!("CARGO_MANIFEST_DIR")
     ))
     .ok();
@@ -1384,7 +1380,7 @@ fn samplerate_lowered_in_hvcc_mode() {
 /// hvcc mode lowers `bang~` (libs/pd/bang~.pd: `[loadbang]` and `[r __hv_bang~]` into its outlet) on the run-time
 /// queue: the class check passes it, the plan is a queue plan whose `__hv_bang~` is a host target (a bang), which
 /// the module posts after every process() call (the per-call trace is pinned by the codegen JIT test
-/// `lower/build/hvbang_tests.rs` and the paramvec probes under crates/pdlang-codegen/testdata/bang-cycle220/), and the load bang
+/// `lower/build/hvbang_tests.rs` and the paramvec probes under crates/pdlang-codegen/testdata/bang/), and the load bang
 /// fires at the loadbang instant, before a user loadbang (deeper first). A `bang~` beside a `samplerate~` lowers too.
 /// The pd modes lower it as Pd's per-tick clock instead (a queue kernel, no bang at load); `env~` / `snapshot~` /
 /// `threshold~` / `sig2float~` keep their hvcc-mode refusals where no route takes them, with the same texts.

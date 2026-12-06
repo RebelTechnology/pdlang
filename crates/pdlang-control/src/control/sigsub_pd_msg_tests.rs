@@ -1,6 +1,6 @@
 //! libpd / pdlang mode: messages into a signal sub-patch's inlet as Pd delivers them (`pdparse::pd_sig_let_messages`,
 //! src/m_obj.c `inlet_float` / `inlet_fwd`, src/g_io.c `vinlet_fwd`), an `outlet~` with nothing inside, and a
-//! sub-patch with no signal object. hvcc mode keeps the S5 refusals (`sigsub_cycle181_tests` and the last test here).
+//! sub-patch with no signal object. hvcc mode keeps the S5 refusals (`sigsub_tests` and the last test here).
 use crate::control::{
     check_sig_subpatch, ControlPlan, CtlOp, MAtom, SIGSUB_EMPTY_OUTLET_REFUSAL,
     SIGSUB_INNER_INLET_REFUSAL, SIGSUB_MESSAGE_REFUSAL, SIGSUB_PD_MIXED_MESSAGE_REFUSAL,

@@ -1,6 +1,6 @@
 //! `tabreceive~` in the control layer (libpd / pdlang mode; the signal side is lowered in codegen, eval/tabsig.rs
-//! `pd_tabrecv`, tested in `crates/pdlang-codegen/src/lower/eval/tabreceive_cycle239_tests.rs` and, through the whole
-//! graph, in src/control_lowering_cycle184_tests.rs). The class check lets the box through in the pd modes; a message
+//! `pd_tabrecv`, tested in `crates/pdlang-codegen/src/lower/eval/tabreceive_tests.rs` and, through the whole
+//! graph, in src/control_lowering_tests.rs). The class check lets the box through in the pd modes; a message
 //! into it, a table a control object writes and a table `array size` resizes each name `tabreceive~`; a table named
 //! like a non-finite number is a symbol; hvcc mode is not changed.
 use super::super::*;

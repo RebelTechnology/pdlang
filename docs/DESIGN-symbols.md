@@ -321,7 +321,7 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
   - **Part 1 (done).** docs/DESIGN-control-runtime.md section 67; `control/makefilename.rs`'s module doc. Pd's
     `_formatscan` (one conversion, `%%`, the accept type per letter, `l`) and glibc's strings for `d i c o u x X f F
     e E g G s` with flags, width, precision and `h` / `hh` / `l` / `ll`, pinned against the image's glibc
-    (`crates/pdlang-control/testdata/mkfn-cycle197/glibc_rows.tsv`, from `glibc_rows.c`); Pd's float / symbol / bang methods (a
+    (`crates/pdlang-control/testdata/mkfn/glibc_rows.tsv`, from `glibc_rows.c`); Pd's float / symbol / bang methods (a
     float clamped and truncated, `%s` of a float its `%g`, a symbol into a number conversion 0, NONE and a bang into
     `%s` the format itself, an empty string nothing, a list its first atom). A constant input is a constant
     message; a run-time float into an integer conversion, and a run-time id into `%s`, a lookup over the domain the

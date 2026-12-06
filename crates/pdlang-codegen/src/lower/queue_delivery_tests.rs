@@ -112,7 +112,7 @@ const HV: &str =
 #[test]
 fn jit_equals_reference_across_partitions_and_rates() {
     let q5 = format!(
-        "{}/testdata/ctlqueue-cycle46/probes/q5_free_metros_counter_line.pd",
+        "{}/testdata/ctlqueue/probes/q5_free_metros_counter_line.pd",
         env!("CARGO_MANIFEST_DIR")
     );
     for (pd, total) in [
@@ -148,7 +148,7 @@ fn jit_equals_reference_runtime_binops_unops() {
         "q46_r05_runtime_unop",
     ] {
         let pd = read(&format!(
-            "{}/testdata/queueops-cycle60/probes/{}.pd",
+            "{}/testdata/queueops/probes/{}.pd",
             env!("CARGO_MANIFEST_DIR"),
             stem
         ));
@@ -469,7 +469,7 @@ fn pd_list_store_send_same_tick() {
 /// libpd and pdlang mode take it, hvcc mode does not.
 #[test]
 fn block_loop_libpd_mode_only() {
-    use super::pdosc_cycle105_tests::ir;
+    use super::pdosc_tests::ir;
     let queue = format!(
         "{}#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 snapshot~;\n#X obj 0 0 print S;\n\
          #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 1 0 6 0;\n#X connect 6 0 7 0;\n",

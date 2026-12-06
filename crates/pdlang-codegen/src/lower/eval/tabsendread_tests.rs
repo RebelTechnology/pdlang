@@ -6,7 +6,7 @@
 //! once it stored it, while a point past `min(N, points)` keeps its load-time value. The reference machine does not
 //! model a signal object's stores (`tests/cases/tabsendread.mk` judges the values against libpd); the shapes still not
 //! built keep a refusal naming them; hvcc mode keeps its refusal.
-use super::tabreceive_cycle239_tests::{array, points, pp, refusal, MODES};
+use super::tabreceive_tests::{array, points, pp, refusal, MODES};
 use crate::lower::*;
 
 /// dac~ channels 0 and 1 of `p` over `n` samples (48 kHz, host blocks of 64).

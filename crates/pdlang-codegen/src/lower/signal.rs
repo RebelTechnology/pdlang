@@ -556,13 +556,13 @@ pub(super) enum Signal {
     /// (float)(2^32/sr); the creation arg is unused), so per sample:
     /// `p = bits((phase>>9)|0x3F800000) - 1.0f; phase += (int)(in * f2sc);`
     /// then EXACTLY the constant osc~'s cosine stage (`osc_sample`, 2 fma).
-    /// Evidence: `harness/testdata/oscsig-cycle42/hvcc_quotes.txt`.
+    /// Evidence: `harness/testdata/oscsig/hvcc_quotes.txt`.
     OscSig(MemoKey, usize, Rc<Signal>),
     /// hvcc's `samphold~` — `(node index, filter slot, x, control)`.
     /// `libs/pd/samphold~.pd`: right `inlet~` (control c) -> `__del1~f` and ->
     /// `__lt~f` inlet 0, `__del1~f` -> `__lt~f` inlet 1, `__lt~f` -> inlet 1 of
     /// `__samphold~f`, left `inlet~` (x) -> its inlet 0. Generated C
-    /// (`harness/testdata/sigbr-cycle38/hvcc_process_samphold_mtof.txt`): `__hv_del1_f(c) -> d`,
+    /// (`harness/testdata/sigbr/hvcc_process_samphold_mtof.txt`): `__hv_del1_f(c) -> d`,
     /// `__hv_lt_f(c, d)`, `__hv_samphold_f(x, lt)`. HV_SIMD_NONE: del1 `d = o->x;
     /// o->x = c` (HvSignalDel1.h), lt `(c < d) ? 1.0f : 0.0f` (HvMath.h:643),
     /// samphold `if (lt != 0.0f) o->s = x; out = o->s` (HvSignalSamphold.h);
@@ -1104,7 +1104,7 @@ impl Signal {
 }
 
 #[cfg(test)]
-mod signal_cycle164_tests;
+mod signal_tests;
 
 #[cfg(test)]
 mod hv_bitsafe_tests;

@@ -498,7 +498,7 @@ impl SendRecvPlan {
     }
 
     /// Resolve every `r~` of a patch with an `s~` / `r~` inside a signal
-    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). A read and
+    /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7 [R1]-[R13]). A read and
     /// its one connected `s~` in one canvas: `var_read_first` (several names in a canvas take hvcc's remap order as
     /// modelled, with an `unproven-signal-order` warning in hvcc mode). hvcc mode also orders a read whose sends are in
     /// another graph (the root among them), and a `catch~` of several throws, by `cross_graph_read`, and a send whose

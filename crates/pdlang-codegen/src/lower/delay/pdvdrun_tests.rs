@@ -6,7 +6,7 @@
 //! through host buffers of 64, 37 and 1 samples. Each is checked bit for bit against the port of Pd's block code
 //! (`pdvdguard_tests::pd_ref_n`) on the same input and delay signal.
 
-use super::pdvd_cycle117_tests::tree;
+use super::pdvd_tests::tree;
 use super::pdvdguard_tests::{diffs, pd_ref_n};
 use super::*;
 use crate::lower::*;

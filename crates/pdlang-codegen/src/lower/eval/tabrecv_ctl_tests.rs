@@ -5,7 +5,7 @@
 //! past the table's end. The JIT of the ctx module against that model on the table's contents as the queue's reference
 //! machine holds them (`QueuePlan::run_cell`); a reblocked canvas's receiver lowers; the shapes still not built keep a
 //! refusal naming them; hvcc mode keeps its refusal.
-use super::tabreceive_cycle239_tests::{assert_bits, pp, refusal, MODES};
+use super::tabreceive_tests::{assert_bits, pp, refusal, MODES};
 use crate::lower::*;
 
 /// `tabreceive~ tt` (node 0) into both `dac~` channels (node 1); a metro (1 ms, not a multiple of a tick) counter `c`

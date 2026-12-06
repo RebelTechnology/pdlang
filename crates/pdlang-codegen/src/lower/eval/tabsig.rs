@@ -5432,12 +5432,12 @@ pub(in crate::lower) fn tabrecv_sample<'ctx>(
 mod arrsizesig_tests;
 
 #[cfg(test)]
-#[path = "tabreceive_cycle239_tests.rs"]
-mod tabreceive_cycle239_tests;
+#[path = "tabreceive_tests.rs"]
+mod tabreceive_tests;
 
 #[cfg(test)]
-#[path = "tabsend_cycle240_tests.rs"]
-mod tabsend_cycle240_tests;
+#[path = "tabsend_tests.rs"]
+mod tabsend_tests;
 
 #[cfg(test)]
 #[path = "tabrecv_written_tests.rs"]
@@ -5452,8 +5452,8 @@ mod tabrecv_ctl_tests;
 mod tabsendread_tests;
 
 #[cfg(test)]
-#[path = "setreach_cycle292_tests.rs"]
-mod setreach_cycle292_tests;
+#[path = "setreach_tests.rs"]
+mod setreach_tests;
 
 #[cfg(test)]
 #[path = "tr4clamp_tests.rs"]

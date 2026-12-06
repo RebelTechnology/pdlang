@@ -1,6 +1,6 @@
 //! `tabsend~` in the control layer (libpd / pdlang mode; the signal side is lowered in codegen, eval/tabsig.rs
-//! `pd_tabsend`, tested in `crates/pdlang-codegen/src/lower/eval/tabsend_cycle240_tests.rs` and, through the whole
-//! graph, in src/control_lowering_cycle184_tests.rs). The class check lets the box through in the pd modes; a message
+//! `pd_tabsend`, tested in `crates/pdlang-codegen/src/lower/eval/tabsend_tests.rs` and, through the whole
+//! graph, in src/control_lowering_tests.rs). The class check lets the box through in the pd modes; a message
 //! into it, a table a control object writes and a table `array size` resizes each name `tabsend~`; a table named like
 //! a non-finite number is a symbol; hvcc mode is not changed.
 use super::super::*;

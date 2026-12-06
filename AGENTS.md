@@ -228,5 +228,5 @@ Tests, probes and evidence:
   object's output is not modelled there).
 - A `docs/STATUS.md` row fits 160 characters.
 - A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's `f32` / `f64`
-  maths (e.g. `cbrt`) can differ by an ulp (`crates/pdlang-codegen/src/lower/fexpr_pd_cycle142_tests.rs`,
+  maths (e.g. `cbrt`) can differ by an ulp (`crates/pdlang-codegen/src/lower/fexpr_pd_tests.rs`,
   `each_sample_is_typed_as_pds_control_expr`).

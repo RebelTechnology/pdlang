@@ -458,10 +458,10 @@ mod tests {
     use pdlang_front::pdparse::{self, CompatMode};
 
     /// The descriptors the tests load with `--ext-path`'s loader: classes of the shapes the lowering builds, named
-    /// `pfx...` so no other test's class is one of them (harness/testdata/extpath-cycle287/fixtures/README.txt).
+    /// `pfx...` so no other test's class is one of them (harness/testdata/extpath/fixtures/README.txt).
     const FIXTURES: &str = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../harness/testdata/extpath-cycle287/fixtures"
+        "/../../harness/testdata/extpath/fixtures"
     );
 
     /// The fixture unit classes these tests read, the built-in ones after them: every class the lowering builds as a

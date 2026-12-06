@@ -946,7 +946,7 @@ pub(super) fn eval_node<'ctx>(
         }
         Signal::VdRead(_, k, input) => {
             // `vd~` / `delread4~` — hvcc's `libs/pd/vd~.pd` as
-            // its GENERATED process() runs it on HV_SIMD_NONE (`harness/testdata/vd-cycle33/`),
+            // its GENERATED process() runs it on HV_SIMD_NONE (`harness/testdata/vd/`),
             // op for op, f32 unless noted:
             //   H    = (float) table->head        __hv_tabhead_f (u32 -> f32)
             //   a0   = H + -1.0f                  __hv_var_k_f_r(-1) ; __hv_add_f
@@ -2908,7 +2908,7 @@ pub(super) fn pd_cfilt_step<'ctx>(
 }
 
 #[cfg(test)]
-mod pdcpole_cycle124_tests;
+mod pdcpole_tests;
 // libpd / pdlang mode: the filters' lowered left-inlet methods ([`PD_SIGMETH_MD`]).
 #[cfg(test)]
 mod sigmeth_tests;
@@ -2927,28 +2927,28 @@ mod hvtabosc_tests;
 #[cfg(test)]
 mod hvtabplay_tests;
 #[cfg(test)]
-mod hvtabread_cycle164_tests;
+mod hvtabread_tests;
 #[cfg(test)]
-mod hvtabwrite_cycle165_tests;
+mod hvtabwrite_tests;
 #[cfg(test)]
-mod mtabosc_cycle161_tests;
+mod mtabosc_tests;
 #[cfg(test)]
-mod mtabsig_cycle160_tests;
+mod mtabsig_tests;
 #[cfg(test)]
-mod tabosc_cycle148_tests;
+mod tabosc_tests;
 #[cfg(test)]
-mod taboscmark_cycle153_tests;
+mod taboscmark_tests;
 #[cfg(test)]
-mod taboscphase_cycle151_tests;
+mod taboscphase_tests;
 #[cfg(test)]
-mod taboscwritten_cycle152_tests;
+mod taboscwritten_tests;
 #[cfg(test)]
-mod tabplay_cycle149_tests;
+mod tabplay_tests;
 #[cfg(test)]
-mod tabplaydone_cycle150_tests;
+mod tabplaydone_tests;
 #[cfg(test)]
-mod tabsig_cycle146_tests;
+mod tabsig_tests;
 #[cfg(test)]
-mod tabwrite_cycle147_tests;
+mod tabwrite_tests;
 #[cfg(test)]
-mod tr4float_cycle159_tests;
+mod tr4float_tests;

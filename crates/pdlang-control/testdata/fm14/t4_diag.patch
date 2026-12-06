@@ -1,0 +1,66 @@
+diff --git a/Project/src/control.rs b/Project/src/control.rs
+index df4b718..3e20e7f 100644
+--- a/Project/src/control.rs
++++ b/Project/src/control.rs
+@@ -17413,6 +17413,61 @@ fn timing_bound_feeder_why(
+     if m == xd {
+         return Err("X feeds itself".into());
+     }
++    // ---- DIAGNOSTIC ONLY (fm14/t4_diag.patch, never committed to Project/src) ----
++    if std::env::var("PDLANG_T4_DIAG").is_ok() {
++        fn dump(b: &[QStmt], ind: usize, loads: &mut Vec<u32>) {
++            for s in b {
++                match s {
++                    QStmt::If(c, a, e) => {
++                        eprintln!("T4DIAG {}If {:?}", "  ".repeat(ind), c);
++                        dump(a, ind + 1, loads);
++                        eprintln!("T4DIAG {}else", "  ".repeat(ind));
++                        dump(e, ind + 1, loads);
++                        eprintln!("T4DIAG {}end", "  ".repeat(ind));
++                    }
++                    _ => {
++                        if let QStmt::Let(_, QE::Load(c)) = s {
++                            loads.push(*c);
++                        }
++                        eprintln!("T4DIAG {}{:?}", "  ".repeat(ind), s);
++                    }
++                }
++            }
++        }
++        eprintln!("T4DIAG x=d{} m=d{} delays: {:?}", xd, m, delays.iter().enumerate().map(|(i, d)| (i, d.origin, d.init_ms)).collect::<Vec<_>>());
++        for (ti, t) in targets.iter().enumerate() {
++            if t.delay == Some(m) || sched_count(&t.body, m) > 0 || sched_count(&t.body, xd) > 0 {
++                eprintln!("T4DIAG == target t{} delay={:?} host={:?} env={:?} npay={}", ti, t.delay, t.host, t.env, t.npay);
++                let mut loads = Vec::new();
++                dump(&t.body, 1, &mut loads);
++                loads.sort();
++                loads.dedup();
++                let inits: Vec<String> = loads.iter().map(|c| format!("c{}={}", c, cells[*c as usize])).collect();
++                eprintln!("T4DIAG init of loaded cells: {}", inits.join(" "));
++            }
++        }
++        // every target that stores any cell loaded by M's bodies
++        let mut mloads = HashSet::new();
++        for t in targets.iter().filter(|t| t.delay == Some(m)) {
++            let mut all = Vec::new();
++            walk_stmts(&t.body, true, &mut all);
++            for (s, _) in all {
++                if let QStmt::Let(_, QE::Load(c)) = s {
++                    mloads.insert(*c);
++                }
++            }
++        }
++        for (ti, t) in targets.iter().enumerate() {
++            let mut all = Vec::new();
++            walk_stmts(&t.body, true, &mut all);
++            let mut st: Vec<u32> = all.iter().filter_map(|(s, _)| if let QStmt::Store(c, _) = s { if mloads.contains(c) { Some(*c) } else { None } } else { None }).collect();
++            st.sort();
++            st.dedup();
++            if !st.is_empty() {
++                eprintln!("T4DIAG stores of M-loaded cells in t{} (delay={:?} host={:?}): {:?}", ti, t.delay, t.host, st);
++            }
++        }
++    }
+     for (ti, t) in targets.iter().enumerate() {
+         let own_m = t.delay == Some(m);
+         let mut all = Vec::new();

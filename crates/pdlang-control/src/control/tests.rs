@@ -698,7 +698,7 @@ fn bus_receivers_in_file_order() {
             #X obj 0 0 print B;\n#X obj 0 0 print C;\n#X connect 0 0 1 0;\n\
             #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
     // The STATIC schedule's order (`plan` takes this patch on the run-time queue, where `x` is a host
-    // receiver; the queue's order is proven by `hostall_cycle94_tests`).
+    // receiver; the queue's order is proven by `hostall_tests`).
     let p = plan_static(pd).unwrap().unwrap();
     assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
     // an `s` with no receiver is a no-op; an `r` with no sender never fires
@@ -773,7 +773,7 @@ fn ctlmsg_refusals() {
 
 /// Every new `cBinop_perform_op` case, values derived from HvControlBinop.c:24-61.
 #[test]
-fn binop_eval_cycle42_ops_match_hvcc_c() {
+fn binop_eval_ops_match_hvcc_c() {
     use BinOp::*;
     let ev = |op, f, k| binop_eval(op, f, k).unwrap();
     // HV_BINOP_MOD_BIPOLAR: (float)((int)f % (int)k), ik == 0 -> 0
@@ -911,7 +911,7 @@ fn number_object_and_comparison_fanout() {
 /// other args, so `[3 4]` (the retired row ctl42_e12) and `[-3 junk]` (a `$1 junk` class
 /// after substitution) behave as `[3]` / `[-3]`.
 #[test]
-fn fm1_cycle65_number_class_args_dropped() {
+fn fm1_number_class_args_dropped() {
     let p = plan(&format!(
         "{}#X obj 0 0 t b b;\n#X msg 0 0 4;\n#X obj 0 0 3 4;\n#X obj 0 0 -3 junk;\n\
              #X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 1 1 4 0;\n#X connect 1 0 2 0;\n\

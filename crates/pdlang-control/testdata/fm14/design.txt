@@ -1,0 +1,121 @@
+# cycle 78 (w1-fm14): MEASUREMENT + DESIGN -- T4, a per-burst COUNTING bound for FascinationMachine II's pipe #2, behind
+# the SAME internal switch as Rules I / T (PDLANG_ASSUME_PARAM_RANGE=1). B-OP5 step 14 = B77 (a). Written and committed
+# BEFORE any implementation commit and before any run on a modified tree (DoD a), except the measurement-only diagnostic
+# t4_diag.patch (a DETACHED scratch worktree of master c0590ae, never committed to src -- the cycle-76 range_diag /
+# cycle-77 t_diag precedent; it only PRINTS the queue program).
+# Inputs: logs/hvII78.log (hvcc's own II, per burst, 3 events files x 3 sample rates), logs/hvsearch78_{48000,8000}.log
+# (600 random in-range inputs), logs/t4_diag_II.log (the queue program the proof sees), logs/hvcc_quotes78.txt [Q1]-[Q8],
+# fm13/design.txt (Rule T: T0-T3), DESIGN-control-runtime sections 40-42.
+
+## 1. Measurement (hvcc's own II, mainline, native gcc, no NDEBUG; instrumented copies of HvControlDelay.c and
+##    HvControlIf.c in scratch only; reference build untouched)
+Identification (every run): d7 = phoreo's `del` (init 1000 ms, the only __delay scheduled with 0 samples); pipe2 =
+swinger4 #2's `pipe` (every delay in [62.5, 137.5] ms); the pipe SPIGOT = the `__if` whose inlet-0 message directly
+precedes every pipe2 schedule (swinger4's `spigot 0`). A BURST = a ts with >= 2 d7 schedules.
+  events file (sr)                      bursts  max len  max reached  max opened  pipe2 peak  max in a 137.5 ms window
+                                                         spigot                               pipe2 / d7 / spigot msgs
+  fm12 II.events (48000)          6       15        14           3           3            3 / 15 / 14
+  fm11 II.inrange30s (48000)     46        9         8           2           2            2 /  9 /  8
+  fm14 II.adv78 (48000)                  69       15        14           3           3            3 / 15 / 14
+  fm12 II.events (16000)         19        9         8           2           2            2 /  9 /  8
+  fm11 II.inrange30s (16000)     69        9         8           2           2            2 /  9 /  8
+  fm14 II.adv78 (16000)                 105       15        14           3           3            3 / 15 / 14
+  fm12 II.events (8000)          37        9         8           2           2            2 /  9 /  8
+  fm11 II.inrange30s (8000)     136        9         8           2           2            2 /  9 /  8
+  fm14 II.adv78 (8000)                  210       15        14           3           3            3 / 15 / 14
+(II.adv78 = mk_events78.py: fm11's in-range Tempo pattern -- metro at its shortest period 250 ms, pipe2 at its longest
+delay 137.5 ms between ticks -- plus Intensity = 1, i.e. phoreo's `repetitions` = 14, the largest in range.)
+The gate pattern, e.g. the 15-long burst at 1000 ms (48 kHz): DDDgDgDGDgDgDgDGDgDgDgDGDgDgg -- D = a d7 schedule, g / G =
+the pipe spigot closed / OPEN: 14 burst members reach swinger4 #2, exactly every 4th passes (members 3, 7, 11); one
+member reaches the spigot per d7 dispatch. A burst's length is 2 (the trigger's two restarts) + (repetitions - 1).
+Random search (hvsearch78.py, seeded, 300 trials x 6 s at 48 kHz + 300 at 8 kHz, Tempo / Transposition / Intensity
+moved 2..40 times to random in-range values): pipe2 peak histogram {1: 1, 2: 84, 3: 194, 4: 9} at 48 kHz and {2: 83,
+3: 174, 4: 1} at 8 kHz (plus 12 / 42 trials, `-1` in the logs, where no __delay matched pipe2's delay range -- pipe2 never
+scheduled, or its delays left [62.5, 137.5] ms as identified; the abort check covers them: no __delay of any trial
+exceeded 8); 0 aborts; the largest peak seen is 4. No in-range input found
+reaches 9 (the search is evidence, not a proof; the proof is below).
+
+## 2. II's queue program, as the proof sees it (logs/t4_diag_II.log; delay / cell numbers of this build)
+  X = d2 (pipe2, swinger4 #2's `pipe`, node 3145747), init 0 ms; Sched(d2) ONLY in t5 = d7's dispatch, on 64 paths,
+      each inside swinger4 #2's copy on that path; its delay is written only by the Tempo host bodies (SetMs, Rule I:
+      [62.5, 137.5] ms in range).
+  M = d7 (phoreo's `del 1000`). t5 starts: L1 = Load(270) + 1; Store(270, L1); L3 = Lte(L1, Load(88)); Store(271,
+      Neq(L3, 0)); If NonZero(Load(271)) { Clear(7); Sched(7) } -- phoreo's repetition counter C = c270, R = c88
+      (`repetitions` = int(intensity * 6 + 8), Rule I: [8, 14] in range, init 0 / loadbang 8).
+  The resets: t0 (target 0) and t4 (= d0's dispatch, the swing metro P) on phoreo's input path: Store(270, K(0));
+      Store(270, K(1)); then the guarded Sched(7) and an unguarded Clear(7); Sched(7). No other body stores c270 or
+      schedules d7 (t4diag "stores of M-loaded cells").
+  The gate (swinger4 #2, inside t5 on every path): L = Load(311) + 1; Store(311, L); P = ModBi(L, K(4)); If BitsEq(P,
+      "symbol") {} else { If BitsEq(P, 3.0f) { Store(312, 0); Store(313, 1) } else { Store(312, 1); Store(313, 0) } };
+      If NonZero(Load(313)) { Sched(d2) }. G = c311, stored only in t5 (one increment per path).
+
+## 3. Why the earlier rules stop (measured, cycle 77): Rule T's T3 -- d7's delay is 0 ms after phoreo's ts-0 timer
+## measurement (Dmin(d7) = 0), so no SPACING argument bounds d7's dispatches; the burst exists at every sr.
+
+## 4. T4 (this cycle) for a delay X every earlier rule refused -- switch ON only, LAST in the chain (after Rule T)
+A COUNTING proof: the number of M dispatches between two RESETS is bounded by a counter, resets are spaced by a metro,
+and a modulo counter lets at most 1 in m of consecutive dispatches send into X.
+ T4.0 FEEDER: exactly one feeding delay M != X; Sched(X) ONLY in M's dispatch bodies (not in target 0, not elsewhere);
+      no flush reaches X or M (Rule T's T0 checks); M restartable (T1: every Sched(M) follows a Clear(M) on its path,
+      so at most one M message is pending and dispatches form a chain: the message dispatched next was scheduled after
+      the previous dispatch or by a reset).
+ T4.1 THE PATH WALK (M's bodies). A forward walk of each flat M body with a per-path abstract state, both arms of an
+      undecided `If` walked and JOINED: per local an abstract value (K = a point, Old(c) = c's value at body entry,
+      Inc(c) = Old(c) + 1, Phase(g, m) = ModBi(Inc(g), K(m)) with m an integer constant, Bool(lit) = a 0 / 1 value equal
+      to the truth of a literal, Top); per cell stored on the path its value (Stored(v) / MaybeStored after a join of
+      stored and not stored; INDICATOR join: a cell holding K(nonzero) on an If's then-arm and K(0) on its else-arm
+      holds Bool(the If's literal) after it, and Bool(not literal) for the reverse); the asserted literals (an arm of
+      NonZero(Bool(l)) / BitsEq(Phase, v) asserts its literal; a join keeps the common ones). Literals: Le(c, rhi) =
+      "Inc(c) <= R" from Lte(Inc(c), R) / Gte(R, Inc(c)) / Lt(Inc(c), R), rhi = R's largest value (Rule I's pass-1
+      interval of that local, finite); Hit(g, m, v) = "BitsEq(Phase(g, m), bits(v)) holds", v an integer with |v| < |m|,
+      v != -0.0. Decided conditions prune: NonZero / BitsEq of a point; BitsEq(Phase, h) whose float is not such an
+      integer has an UNREACHABLE then-arm (ModBi of an int is an exactly converted int: [Q5]); BitsEq(Bool, h) with h
+      neither bits(0.0) nor bits(1.0) likewise. A pruned arm is sound: no run reaches it.
+      Requirements: every Sched(M) in an M body has an asserted Le(C, rhi) AND C's cell holds Stored(Inc(C)) there
+      (the one C of every such Sched); every Store into C or into the gate counter G in an M body is Store(c, Inc(c)) and
+      at most one per path (no store of c before it on any path); every Sched(X) is counted per path (c_x = the most on
+      one path); if EVERY Sched(X) has an asserted Hit(G, m, v) of one (G, m, v) with G holding Stored(Inc(G)), the
+      gate holds.
+ T4.2 THE RESETS. Every other body that stores C or schedules M is target 0 or a dispatch body of ONE delay P; there
+      every store into C is a constant K(k) (k integer, |k| <= 2^20) and every Sched(M) follows a store into C on its
+      path; kmin = the smallest value C can hold at the END of such a body on a path that stored it. No body stores G
+      outside M's bodies. C and G are plain Store cells (not signal-written, not host-loaded: not range-wild); their
+      inits are integers with |init| <= 2^20 (C) / 2^24 (G).
+ T4.3 COUNT PER RESET. Between two consecutive reset events (executions of target 0 / P bodies), at most
+      J = max(1, floor(rhi) - kmin + 1) M dispatches: after a reset C = k0 >= kmin; the first dispatch may be the one the
+      reset (or an earlier body) armed; dispatch j >= 2 exists only if dispatch j-1 re-armed, which needs Inc(C) =
+      k0 + j - 1 <= R <= rhi (each earlier dispatch incremented C exactly once: the increment precedes its guarded
+      Sched); C's values are exact integers (|.| < 2^23). No M dispatch precedes the first reset (target 0 is one).
+ T4.4 RESETS PER WINDOW. A message sent into X at s with delay D is pending during [s, s + D], D <= W = X's largest
+      delay in samples (hi_x = the largest of X's init and every SetMs write's pass-1 hi, finite, NaN-free; W <= hi_x r
+      (1 + 1e-9), [Q2] / cycle 77 [T6]). If target 0 is the only reset body, a window holds <= 1 reset event. Else P must
+      satisfy Rule T's T2 conditions on P (restartable; every write of P's delay metro.pd's form max(B * S, 1) with B's
+      pass-1 interval finite, NaN-free, lo_B > 0; target 0 writes it at top level before its first top-level Sched(P)):
+      P's dispatches are >= Pmin >= max(1, floor(lo_B r (1 - 1e-5))) samples apart and the first is >= Pmin after
+      ts 0 (target 0's event), so a CLOSED window of length W holds n_e <= floor(rho) + 1 reset events, rho = hi_x r
+      (1 + 1e-9) / (lo_B r (1 - 1e-5) - 1), which DECREASES in r: evaluated at r_F = 8 (sr >= 8 kHz, B62's floor, the
+      same T3 policy point as Rule T; recorded in QueuePlan::sr_floor); the denominator must be >= 1.
+ T4.5 BOUND. The M dispatches in a window lie in <= n_e + 1 inter-reset intervals: N <= (n_e + 1) J. G is incremented
+      at most once per M dispatch and nowhere else, so the increments in a window are consecutive values g, g+1, ...
+      (exact integers up to 2^24; f32 saturates there: fl(2^24 + 1) = 2^24, and T4 REFUSES if ModBi(2^24, m) has v's
+      bits, i.e. if a saturated counter would hit every time); a Hit needs Inc(G) == v (mod |m|) ([Q5]: (int) g % m == v
+      implies g == v mod m), so at most ceil(N / |m|) of them hit. Every Sched(X) happens at an M dispatch and carries
+      the Hit of THAT dispatch's increment:
+        pending(X) <= c_x * ceil(N / |m|)   (gate holds)        pending(X) <= c_x * N   (no gate)
+      Accepted iff <= 8. Never admits a patch whose in-range behaviour exceeds 8 at any sr >= F (every step above is an
+      upper bound of every such run; the ranges enter only through Rule I's pass-1 seeds -- E1's assumption -- and the
+      sample rate only through T4.4's rho).
+ Assumptions beyond those already behind the switch: NONE new. T4 uses (a) the declared host ranges (E1; here
+ repetitions <= 14 and the metro period >= 250 ms, pipe2's delay <= 137.5 ms), (b) the 8 kHz floor of Rule T (only
+ for rho); the counters' f32 exactness is checked, not assumed.
+
+## 5. Prediction for II (switch ON; to be measured): Rule T refuses d2 as in cycle 77, then T4: M = d7, C = c270,
+## rhi = 14 (Rule I's interval of Load(88) in t5, if its pass-1 interval is [0 or 8, 14]), kmin = 1, J = 14, P = d0 with
+## lo_B = 250 ms, hi_x = 137.5 ms -> rho = 1100 (1 + 1e-9) / (1999.98 - 1) = 0.55 -> n_e = 1 -> N = 28; the gate G =
+## c311, m = 4, v = 3; c_x = 1 -> bound ceil(28 / 4) = 7 <= 8: d2 ADMITTED. Then II's NEXT blocker, or its parity line,
+## is unknown until measured (other delays may need a proof; the emit may hit another limit).
+
+## 6. Probes (probes/GOLDENS.md, goldens written first): p78a (direct sel gate, bound 3), p78b (swinger4's indicator
+## gate, R from a host range, bound 4), n78 (NEGATIVE: 10 of a 40-burst pass the gate at one ts, hvcc aborts; T4: 20 > 8,
+## refused). Judge 77's nj77 (a ts-0 timer -> del 0 -> 12 re-arms, no reset of its counter on the metro path) stays
+## refused: its tick path schedules the del without storing the counter (T4.2 fails).

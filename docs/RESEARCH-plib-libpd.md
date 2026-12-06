@@ -162,7 +162,7 @@ are the targets.
     **Done (cycle 131, w1-pdbinoptrig):** probes a1 and a2 line-exact in both modes; _LICH_ADSR_envelope -7.32 -> inf
     in both modes (`35ea9b65:harness/evidence/pdbinop-cycle131/RESULTS.md`).
 11. (cause 12, 1 row) An init GUI starts at its saved value and sends its current value at load:
-    `src/control/desugar.rs` `lower_iemgui_init` (line 1180) and `src/control/iemguiinit_cycle120_tests.rs`. Gate:
+    `src/control/desugar.rs` `lower_iemgui_init` (line 1180) and `src/control/iemguiinit_tests.rs`. Gate:
     probe t1; Liches_Brew_v1 >= 113 dB libpd, >= 87 dB pdlang (`osc-1word`, K5); the cycle-120 iemgui probes unchanged.
 12. (cause 11, 1 row, the widest) A bus calls its receivers newest first: `src/control/plan.rs` (bus receivers, `rank`,
     lines ~871-900) and `src/control/build_queue.rs` (~lines 485-500). First probe cross-canvas and abstraction

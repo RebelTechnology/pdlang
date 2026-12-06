@@ -37,27 +37,27 @@ use pdlang_front::expr::Profile;
 use pdlang_front::expr::{self, BinOp, Ex, Lit, UnOp as XUn, VarKind};
 
 #[cfg(test)]
-#[path = "sigexpr_cycle137_tests.rs"]
-mod sigexpr_cycle137_tests;
+#[path = "sigexpr_tests.rs"]
+mod sigexpr_tests;
 
 #[cfg(test)]
-#[path = "sigexpr_pd_cycle141_tests.rs"]
-mod sigexpr_pd_cycle141_tests;
+#[path = "sigexpr_pd_tests.rs"]
+mod sigexpr_pd_tests;
 
 #[cfg(test)]
-#[path = "fexpr_pd_cycle142_tests.rs"]
-mod fexpr_pd_cycle142_tests;
+#[path = "fexpr_pd_tests.rs"]
+mod fexpr_pd_tests;
 
 #[cfg(test)]
-#[path = "fexpr_pd_cycle144_tests.rs"]
-mod fexpr_pd_cycle144_tests;
+#[path = "fexpr_pd_yo_tests.rs"]
+mod fexpr_pd_yo_tests;
 
 #[cfg(test)]
 #[path = "fxidx_tests.rs"]
 mod fxidx_tests;
 
 #[cfg(test)]
-mod sigexpr_cycle157_tests;
+mod ctl_expr_emit_tests;
 
 #[cfg(test)]
 mod fxmeth_tests;

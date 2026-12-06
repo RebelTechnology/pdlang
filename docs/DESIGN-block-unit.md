@@ -487,7 +487,7 @@ The probes of the first FFT task and of the others are in section 6.
   producer's value).
 - **Files and who owns them.** Checked with `git grep` at `6689185c`: `lower/rt.rs`, `lower/build.rs`, `lower/abi.rs`,
   `lower/eval.rs`, `lower/eval/tabsig.rs`, `crates/pdlang-driver/src/driver/header.rs`, `docs/STATE-ABI.md` exist; the ctx-ABI tests
-  are `lower/tests.rs`, `lower/delay/precision_tests.rs`, `lower/eval/tr4float_cycle159_tests.rs` and
+  are `lower/tests.rs`, `lower/delay/precision_tests.rs`, `lower/eval/tr4float_tests.rs` and
   `crates/pdlang-driver/src/driver/tests.rs` (PLAN.md "Ctx blocks"). A codegen step owns those alone: **BT1** (the cut: `abi.rs`,
   `build.rs`, `rt.rs`, `eval.rs`, `signal.rs`, `STATE-ABI.md`) and **BT4** (the region: the rings) are codegen steps; **BT2** and
   **BT3** add classes through the new `lower/unit/fft.rs` and need, from the shared files, only a line each in
@@ -897,7 +897,7 @@ sub-patches no one fires (`pd graph` holds `pd fft`, a `block~ 512` canvas endin
   dropped canvas in `p290k` (J09's `pd g { pd fft }` shape, the unfired atoms and `tabread` beside it); the unfired cluster in a
   live `block~ 256` canvas in `p290l` (atoms and a `tabread`) and `p290m` (a `bng -> msg -> bng` chain); `p290e` adds the writer
   nothing starts. Unit tests: `unit/dead_tests.rs` (the dead set, the three removals, what a live source keeps refused) and
-  `eval/tabreceive_cycle239_tests.rs` (the early writer's render, readers on both sides, a block unit beside it).
+  `eval/tabreceive_tests.rs` (the early writer's render, readers on both sides, a block unit beside it).
 - **A defect found on the way.** `insert_binop_vars` numbered the `sig~` it puts in front of a control-fed binop inlet one past the
   highest index of the whole patch, which in a patch with sub-patches is another canvas's range: J09's `* 0.4 -> /~` var then
   sorted as a box of `pd graph` and the order model found a loop through it. In libpd / pdlang mode with sub-patches the var of a
@@ -1315,7 +1315,7 @@ libpd and pdlang mode; hvcc mode unchanged. I05L's and I06L's Hann `tabwrite~` (
   `p323m` .. `p323t` in `tests/cases/blockunit.mk` (I05L's two windows around `rfft~ -> rifft~`, the Hann writer created after the
   region, `block~` 1024 4, 512 2, 2048 4, 256 1, 512 1, 1024 1, 1024 2, 2048 2; line-exact, libpd
   323.6 dB .. inf, pdlang 137.9-139.3 dB), also refused by the base. Unit tests:
-  `eval/tabreceive_cycle239_tests.rs` (a block unit beside an early `tabread~` reader; the two segment-0 refusals),
+  `eval/tabreceive_tests.rs` (a block unit beside an early `tabread~` reader; the two segment-0 refusals),
   `eval/tabrecv_written_tests.rs` (a root receiver after its writer; receivers on both sides), `unit/region_tests.rs`.
 - **Measured** (plibpd, 94 x 512 frames, `-fembed-files`): I05L, the unedited copy, **128.85 dB** (libpd) and **117.27 dB**
   (pdlang mode), line-exact; I06L **126.71 dB** / **119.81 dB** on a copy whose `[loadbang] -> [level 1(` reaches
@@ -1406,7 +1406,7 @@ delay `samplerate~` sets at load (`1000 / sr` ms).
   `PdRead::bs` carries the table's `DelayTable::bs` (`N`) into the reader's clamp at init (`pd_head_ir`) and at a queue
   message's tick-start re-seek (`pd_delread_apply`; Pd delivers messages between ticks, before the canvas's first run of the
   tick, as at the root): `delay::pd_delay_samples_bs`. Every other canvas keeps `bs` 64 and its IR.
-- **Stays refused**, each with a unit test (`unit/subtick_tests.rs`, `delay/delreadq_cycle286_tests.rs`): a `delread~` with no
+- **Stays refused**, each with a unit test (`unit/subtick_tests.rs`, `delay/delreadq_tests.rs`): a `delread~` with no
   `delwrite~` of the canvas ("no `delwrite~` of the canvas writes"), a line also named outside the canvas (a `delread~` outside
   reading it: "name one delay line"), the classes that read the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`,
   transforms, `dac~`), and a `vd~` Pd sorts after its writer (BT5b4d).
@@ -1718,7 +1718,7 @@ whose recorded signal is the output of the `block~ 4096 4` region of `[pd pvoclo
   reader inside a region of a level below `L + 1` ("is in the region of `block~` (node N), which a cut tick runs before
   the writer's stores"); a `vd~` of segment `L + 1` reached through the writer's input names that segment
   (`unit::early_vds`).
-- **Unit tests** (`lower/eval/tabreceive_cycle239_tests.rs`, all refused by the base): the identity unit into the writer
+- **Unit tests** (`lower/eval/tabreceive_tests.rs`, all refused by the base): the identity unit into the writer
   (the reader sees the tick's `2 j / 64` from tick 0, bit-exact), euclidean_patterns1's seam at `block~` 256 2 and
   1024 4 (the reader, reading point `j` at sample `j`, equals the region's output bit for bit), and the two refusals.
 - **Probes** (`tests/cases/ewunit.mk`, `tests/patches/ewunit/`, prefix `pew`): 8 patches, 16 rows, both pd modes,

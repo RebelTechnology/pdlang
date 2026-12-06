@@ -1158,7 +1158,7 @@ pub(super) struct ThrRt<'ctx> {
     pub(super) tk: PointerValue<'ctx>,
     pub(super) rk: PointerValue<'ctx>,
     /// A bang computed at a process() call's LAST sample, held for the next call (quotes
-    /// dac-cycle84 M19 M23): 0 = none, k + 1 = outlet k (i32), and its timestamp (i32).
+    /// dac M19 M23): 0 = none, k + 1 = outlet k (i32), and its timestamp (i32).
     pub(super) pend: PointerValue<'ctx>,
     pub(super) pts: PointerValue<'ctx>,
     pub(super) t_val: f32,
@@ -3490,8 +3490,8 @@ pub(super) fn build_ctl_rt<'ctx>(
 
 // The timed plan's tick-start delivery in the pd modes.
 #[cfg(test)]
-#[path = "pdtimed_cycle146_tests.rs"]
-mod pdtimed_cycle146_tests;
+#[path = "pdtimed_tests.rs"]
+mod pdtimed_tests;
 
 // The ctx's block layout (`StateAlloc`): blocks, offsets, the written-table split.
 #[cfg(test)]

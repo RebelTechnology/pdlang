@@ -408,7 +408,7 @@ what the shim does not provide (files, the GUI, threads), naming the symbol. The
 methods, the object size and the heap; the file is named `<class>.desc`. Then compile with the folder and read the header:
 
 ```sh gate
-pdlang -c --ext-path=harness/testdata/extpath-cycle287/descriptors -emit-header tests/patches/extpath/p301a_float_window.pd -o "$OUT/loop.o"
+pdlang -c --ext-path=harness/testdata/extpath/descriptors -emit-header tests/patches/extpath/p301a_float_window.pd -o "$OUT/loop.o"
 grep -E 'loop' "$OUT/loop.h"
 ```
 

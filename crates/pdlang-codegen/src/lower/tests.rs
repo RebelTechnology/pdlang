@@ -4637,7 +4637,7 @@ fn fma_fanin_and_chain() {
 }
 
 /// A `*~` into an identity pass-through `+~ 0` is lowered as hvcc does (hvcc re-routes the connection before fma_replacement): the identity disappears, the `*~` fuses into the `+~` behind it, ONE rounding. Shapes that are still
-/// unverified are refused in `fma_cycle98_tests`.
+/// unverified are refused in `fma_tests`.
 #[test]
 fn fma_identity_passthrough_is_lowered_and_fuses() {
     let ctx = Context::create();
@@ -6289,8 +6289,8 @@ fn delay_hard_errors() {
         )
     };
     // A SIGNAL edge into delread~ inlet 0 (`sig~` -> `delread~`) is dropped as hvcc drops it
-    // (quotes fm8-cycle72 [D2]-[D7]): it lowers; every other edge into delread~ keeps "incoming edge"
-    // (fm8_cycle72_tests::delread_other_edges_keep_refusal).
+    // (quotes fm8 [D2]-[D7]): it lowers; every other edge into delread~ keeps "incoming edge"
+    // (fm8_tests::delread_other_edges_keep_refusal).
     assert!(delay_build(
         &base("delwrite~ a 10", "delread~ a 5", "#X connect 0 0 2 0;\n"),
         &[],
@@ -6318,7 +6318,7 @@ fn delay_hard_errors() {
     assert!(err(&base("delwrite~ 3 10", "delread~ 3 5", "")).contains("numeric table name"));
     assert!(err(&base("delwrite~ a 10 1", "delread~ a 5", "")).contains("exactly two"));
     assert!(err(&base("delwrite~", "delread~ a 5", "")).contains("no table name"));
-    // vd~ / delread4~ with an unconnected delay-time inlet lowers (d = 0; lower/inletzero_cycle86_tests.rs renders it)
+    // vd~ / delread4~ with an unconnected delay-time inlet lowers (d = 0; lower/inletzero_tests.rs renders it)
     for r in ["vd~ a", "delread4~ a"] {
         assert!(delay_build(&base("delwrite~ a 10", r, ""), &[], false, DEFAULT_MAX_SR).is_ok());
     }
@@ -6356,7 +6356,7 @@ fn delay_hard_errors() {
                   #X obj 10 160 r~ x;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
                   #X connect 0 0 4 0;\n#X connect 5 0 3 1;\n";
     // Lowered in hvcc's order (the delay-line writes are kept leaves, before every var write;
-    // tests in lower/delsr_cycle96_tests.rs)
+    // tests in lower/delsr_tests.rs)
     assert!(delay_build(sr, &[], false, DEFAULT_MAX_SR).is_ok());
 }
 
@@ -7555,7 +7555,7 @@ fn samphold_jit_bit_exact_vs_hvcc_kernel() {
     assert!(held > 2, "the control must wrap several times");
 }
 
-/// samphold~ shapes outside the proven scope are hard errors (new messages). An unconnected inlet (ZERO) and creation arguments (unused) lower; see lower/inletzero_cycle86_tests.rs.
+/// samphold~ shapes outside the proven scope are hard errors (new messages). An unconnected inlet (ZERO) and creation arguments (unused) lower; see lower/inletzero_tests.rs.
 #[test]
 fn samphold_out_of_scope_is_error() {
     let h = "#N canvas 0 0 1 1 10;\n";
