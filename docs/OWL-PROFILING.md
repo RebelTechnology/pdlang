@@ -2239,3 +2239,136 @@ ci/container.sh run sh probe_init.sh $SCRATCH_DIR/pinit tests/patches/hostabi/ph
 
 The scripts, the per-patch log and table (`owl/measure_owl.log`, `owl/sum_owl.txt`) and `owl/probe_init.log` are in
 the loop's `.10km/evidence/cycle354-worker1-qyh79eja/`.
+
+## 29. Desktop Sampler in pdlang mode: the idle `tabwrite~` stages a write every sample (static, pdlang `9a45ec42`, M4 and M7)
+
+The operator's Genius run of 2026-12-06 (OWL3; "M4" is the OWL2 build run on the H7; cycles per block of 128
+frames, pdlang `12245d8d`) has pdlang mode's Desktop Sampler (`Desktop_Sampler/sampletest.pd`, the Patch Library's
+row 51) at 7,381 on the M7 against hvcc 0.17.3's 4,021 (+84%), and 8,028 against 5,770 on M4 code (+39%). The
+patch is small: `line~` (a `1 100` ramp from the push button) into `*~ 4800` into `tabread~ sampler` into both
+`dac~` channels, and `adc~` left + right into a `tabwrite~ sampler` that only an unconnected `start` message box
+starts. On the pedal nothing sends `start`, so the writer is idle in every sample: hvcc's and Pd's writer do
+nothing then (Pd's `tabwrite_tilde_perform` tests `phase < endphase` once per tick; hvcc's
+`__hv_tabwrite_stoppable_f` a load, a compare and a branch per sample).
+
+**Method.** Section 27's: each mode built as OwlProgram's `pdlang.mk` (e4d9ccd) builds it (`pdlang -c -O2
+-fcompat=<mode> -fmath=host -fprecision=single --host-receive=Channel-A,...,Channel-Push -Wno-unused-host-receive
+--target=thumbv7em-none-eabihf -mcpu=<cpu>`), for hvcc, libpd and pdlang mode on both CPUs. The 6 objects of
+`12245d8d` (the device's) and of `9a45ec42` are byte-identical. Counts: the per-sample loop census
+(`harness/loop_census.py --receives device`, section 14.1), llvm-mca (`-iterations=100`) of the per-sample loop of
+the llc assembly of the same `-O2` IR, and the OwlProgram links (`make PLATFORM=OWL2|OWL3 HEAVY=sampletest` with
+hvcc 0.17.3 and the c2owl patch; `make PDLANG=sampletest PDLANGMODE=<mode>`), whose loops are traced one sample
+(section 27's `trace.py`, every callee in place of its `bl`, no message pending) and fed to llvm-mca. pdlang's
+process function is a tick loop: a tick header (the queue and host-message checks, each object's tick-start
+state), the per-sample run, a run tail, and at the tick's end `tabwrite~`'s commit loop (64 slots, unrolled 16).
+A block's estimate is two ticks of header + 64 samples + tail + commit, each part's llvm-mca cycles.
+
+### 29.1 The static model holds for pdlang mode; the device's hvcc build inlines its libm clamps
+
+| Build (cycles per block of 128) | M7 instructions / sample | M7 mca | M4 instructions / sample | M4 mca | Device M7 / M4 |
+|---|---|---|---|---|---|
+| pdlang mode: loop 57 (51.0 mca M7, 58.0 M4), tick header 110 / 126, tail 26 / 24, commit 4 x 84 a tick | 57 + 7.4 (a tick's share) | 7,201 | 57 + 7.6 | 8,689 | 7,381 / 8,028 |
+| hvcc 0.17.3, OwlProgram's flags (`-fno-builtin`: `fminf`, `fmaxf` called, each through two `__fpclassifyf`) | 75 + 24 branches | 11,267 | 77 + 24 branches | 10,497 | 4,021 / 5,770 |
+| hvcc 0.17.3 with `-fbuiltin` (a variant: the clamps inline; gcc versions the loop on an empty queue) | 28 + 1 branch | 3,587 | 33 + 1 branch | 4,481 | - |
+
+The model is within 2.5% of the device on pdlang's M7 build and 8% on its M4 build (`logs/blocks.txt`). The
+OwlProgram-flag hvcc build cannot be the one the pedal ran: on the in-order M4 a sample of it executes 77
+instructions and 24 branches, where the device spends 45 cycles a sample. The `-fbuiltin` build fits both CPUs (28
+and 35 mca cycles a sample, before the block's queue and wrapper work, against the device's 31.4 and 45.1). So the
+reference here is hvcc's loop with `fminf` / `fmaxf` inline (section 27.1's `vcf~` showed the same mismatch; its
+device check 1 settles both). Either way the hvcc loop holds 3 instructions for the idle writer.
+
+### 29.2 What the pdlang-mode sample holds (H1: the idle writer, confirmed)
+
+The `-O2` IR's per-sample loop, 51 instructions, by value names: `tabwrite~` 19 (its inlet's sum of the two
+`adc~` channels; the phase loaded, tested against 4800, converted, its `+ 1` selected and stored back; Pd's
+`PD_BIGORSMALL` test of the sample; the staged index and value stored at the sample's place in the tick:
+`%tabw0_ph0` ... `store float %tabw0_v`), `adc~` 4 (both inputs loaded only for the writer), `tabread~` 8 (x86's
+`cvttss2si` range test, Pd's two clamps, the load), `dac~` 5, `line~` 4, `*~` 1, the sample clock 4 (`%ctl_now.v`
+loaded, incremented and stored every sample), the loop 6. In the asm (57) the writer and its inputs are 26
+instructions (two `vcmp` / `vmrs` pairs, two IT blocks, a `vsel`, a spill reload, three stores) and the clock 3; the
+commit loop adds 84 instructions per 16 slots each tick (5.25 a sample: a load, a compare and a predicated
+copy per slot, every slot -1 when idle). The writer stages because Pd's readers of a table run before its writer
+in a tick (`tabsig.rs` `tabw_sample`'s comment): a sample's write must reach the table only after the tick.
+
+The clock is in memory because of the staging: the staged stores index the ctx's block-0 region by the run's
+sample index, and they share block 0's alias scope with the clock word (ctx + 528) and the phase (ctx + 0), so LICM
+cannot promote either. H1 holds: the idle `tabwrite~` and what it keeps in memory are 29 of the 57 asm instructions
+and the whole commit loop. H2 does not: hvcc mode (8,094 / 10,376 on the device) runs another loop (73 / 69 IR / asm
+a sample, 54 / 53 every sample), whose `tabwrite~` is hvcc's per-sample branch; its excess is the per-sample queue
+test (10 IR instructions) and kernel state in memory (8 loads, 6 stores a sample), the subject of hvcc mode's block
+processing item, not the staging. libpd mode is pdlang mode with 2 more instructions (59). H3 does not hold: the
+sample loop has no call and no f64 value. The linked process function's calls are off the sample path:
+`__aeabi_uldivmod` (twice, a host message's wait), `pdlang_q_unlink` and `pdlang_host_print` (a delivery), and on
+the M4 `__truncdfsf2` (`line~`'s message-time `fptrunc` in the dispatch) and newlib's `truncf`, once a tick in the
+header (`tabwrite~`'s start offset; FPv4 has no `vrintz`; inside the header's 144 cycles above).
+
+### 29.3 The cause, and the candidate fixes (hand-edited IR, measured)
+
+The gap is the pd modes' `tabwrite~` staging its write in every sample whether it records or not, and the tick's
+commit of 64 staged slots. Each candidate below is a hand edit of pdlang mode's `-O2` IR (`var/`), run again
+through `opt -O2 -unroll-count=1` (so the pass the edit enables runs, and a loop it shrinks is not unrolled where
+the base is not) and `llc -O2` per CPU; the base IR through the same steps is 52 / 56 mca (M7 / M4) against the
+object's 51 / 58. The block figure takes the linked object's header, tail and commit cycles and the variant's loop.
+
+| Variant (pdlang mode) | M7 loop instr / mca | M4 loop instr / mca | Commit | Block M7 / M4 (mca) |
+|---|---|---|---|---|
+| base (the unedited IR, same steps) | 56 / 52 | 55 / 56 | each tick | 7,329 / 8,433 |
+| F2: the clock and phase words in a scope of their own | 51 / 47 | 52 / 52 | each tick | 6,689 / 7,921 |
+| F3: `tabread~`'s index by `fptoui.sat` | 50 / 48 | 49 / 50 | each tick | 6,817 / 7,665 |
+| F1: an idle writer's run (no staging; a clean tick not committed) | 26 / 29 | 27 / 27 | none | 3,969 / 3,793 |
+| F1 + F3 | 21 / 27 | 22 / 22 | none | 3,713 / 3,153 |
+
+Against hvcc 0.17.3 on the device (4,021 / 5,770), F1 alone brings pdlang mode level on the M7 (-1%) and 34% below
+on the M4; with F3, 8% and 45% below. F1 is the fix that closes the gap; F2 and F3 are smaller and independent.
+(Left to `opt -O2`'s unroller, F1 + F3's 21-instruction loop is unrolled 4 times: 13 mca cycles a sample on the
+M7, `var/out_unrolled/`; pdlang's build does not unroll today's loop, and whether its mid-end would unroll the
+smaller one is not measured.)
+
+- **F1, an idle writer's run** (`lower/eval/tabsig.rs` `tabw_sample`, `lower/abi.rs` the block loop's run and its
+  `tabw.end` commit). Within a run no message arrives (a run ends at each due host message, and the queue's
+  messages land at the tick start), so a writer idle at the run's start (phase >= its table's length, after the
+  tick's command is decoded) stays idle to its end. The run's body is emitted twice, every pd-mode `tabwrite~` idle
+  or not, chosen once a run; the idle copy holds no writer code (and loads no `adc~` that feeds only a writer). The
+  commit then needs to know which slots hold a staged write: a tick flag the recording copy sets, the commit
+  skipped while it is clear and clearing it, and an idle run in a flagged tick (recording started or stopped mid-tick)
+  writing -1 over its slots (one `memset` of 4 bytes a sample; not measured, it runs only in such a tick). The
+  output is unchanged in every case: an idle writer writes nothing in Pd, and a committed slot of -1 stores
+  nothing. Kept semantics: exact (bit-identical), both pd modes.
+- **F2, the ctx scalars' own alias scope** (`lower/abi.rs`, the scopes of the ctx ABI's blocks, section 15). Giving
+  the staging slots (or the ctx's scalar words) a scope of their own lets LICM keep the clock and the writer's phase
+  in registers over the run: 5 asm instructions and 4-5 mca cycles a sample (M7), in every tick, recording or not.
+  A recording writer keeps that gain where F1 has none. Exact: metadata only.
+- **F3, `tabread~`'s index** (`lower/eval/tabsig.rs` `tabsig_sample_len`, the non-interpolating path). Section 19's
+  argument for `tabread4~` holds here: `llvm.fptoui.sat.i32.f32` read as signed, then Pd's `smax 0` / `umin max`,
+  gives the index x86's `cvttss2si` and Pd's clamps give for every input (NaN and x < 1: 0; [2^31, 2^32) negative
+  as signed: 0; above, -1: 0), so the `vabs`, `vcmp`, `vmrs` and IT block go. Checked against the kernel's form on
+  1,531,188 f32 patterns (every special, each power of two's neighbours, a stride over the bit space, random)
+  times six table lengths: 0 mismatches (`var/tabread_index_check.txt`). Exact, both pd modes.
+
+What stays after F1 + F3 (21 instructions a sample on the M7): `line~`'s per-sample choice of ramp or target
+(`cmp` / `vseleq` on a run-invariant test, 2; loop unswitching would take it), `dac~`'s `+ 0.0` (Pd's sum into a
+zeroed buffer: `-0.0` becomes `+0.0`) and two stores, the index's two clamps and load, and the loop. No fix is
+made here: the device re-measure is the operator's (D16), after F1 (with F2 and F3 if taken) lands.
+
+```sh
+# the three modes' objects, IR, llc loops and mca (the image, the pdlang worktree); 12245d8d's into a second dir
+ci/container.sh run sh <ev>/static/measure.sh <pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
+ci/container.sh run python3 harness/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
+# hvcc's per-file gcc object; the OwlProgram links (hvcc, hvcc-builtin, the three pdlang modes); the traces
+ci/container.sh run sh harness/owl/hvcc_owl_ref.sh <sampletest.pd> $SCRATCH_DIR/m/hv_ds
+ci/container.sh run sh <ev>/static/hvgcc.sh $SCRATCH_DIR/m/hv_ds/Source <OwlProgram> sampletest $SCRATCH_DIR/m/hvgcc_ds
+ci/container.sh run sh <ev>/static/owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> sampletest $SCRATCH_DIR/m/ob hvcc pdlang-pdlang pdlang-hvcc pdlang-libpd [hvcc-builtin]
+ci/container.sh run sh <ev>/static/traces.sh $SCRATCH_DIR/m/ob <ev>/static $SCRATCH_DIR/m/tr
+# the IR variants, and the tabread~ index check
+ci/container.sh run env OPTFLAGS=-unroll-count=1 sh <ev>/var/run.sh <ev>/var <ev>/static/loops.py $SCRATCH_DIR/var/out1 base alias tabread idle idle_tabread
+python3 -I <ev>/var/tabread_index_check.py
+# the per-block estimates of 29.1 and 29.3
+python3 -I <ev>/static/blocks.py <ev>/static/owl <ev>/var/out1
+```
+
+`<ev>` is the loop's `.10km/evidence/cycle384-worker4-ea0k8i62/`: the scripts; each build's object, IR, loop and
+llvm-mca output (`static/base/`); the censuses (`static/census/`); hvcc's gcc object and sources
+(`static/hvgcc_ds/`); the linked patches' disassembly and the traces (`static/owl/`); the IR variants and their
+outputs (`var/`, `var/out1/`; `var/out_unrolled/` without `-unroll-count=1`); the logs, with the `12245d8d` object
+comparison (`logs/objects_12245d8d_vs_head.txt`).
