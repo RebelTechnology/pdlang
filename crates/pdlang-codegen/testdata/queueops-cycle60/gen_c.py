@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""gen_c.py (cycle 60, w1-queueops): run MAINLINE hvcc on witch-template.pd (the verbatim OWL copy of cycle 58), on the
-judge's j44 (byte copy in probes/) and on j44b (= j44 + one connected, never-sent `r Dummy @hv_param`), and print what
+"""gen_c.py: run MAINLINE hvcc on witch-template.pd (the verbatim OWL copy in hvparam-cycle58/owl/), on
+j44 (byte copy in probes/) and on j44b (= j44 + one connected, never-sent `r Dummy @hv_param`), and print what
 hvcc itself generates. Run INSIDE the pinned image from the repo root:
 
-  SCRATCH_DIR=$SCRATCH_DIR/w1-queueops bash ci/container.sh run \\
+  SCRATCH_DIR=$SCRATCH_DIR/queueops bash ci/container.sh run \\
       python3 crates/pdlang-codegen/testdata/queueops-cycle60/gen_c.py > crates/pdlang-codegen/testdata/queueops-cycle60/hvcc_gen_C.txt
 
 For each patch: hvcc's notifications per stage; the constructor; every generated message function that calls

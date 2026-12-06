@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gen85.py -- writes cycle 85 w1-init's control probes (stems p85_*, abstractions p85x_*) and their goldens into
+"""gen85.py -- writes the `__hv_init` / loadbang-priority control probes (stems p85_*, abstractions p85x_*) and their goldens into
 this directory. Every golden is derived BY HAND from the quotes in ../hvcc_quotes85.txt before any run (the
 derivation is the `why` text of each row, also written to PREDICTED.txt): the init bang reaches every `__hv_init`
 receiver (J22-J24) in DESCENDING priority (J20), priority = an explicit non-zero int() argument (J02) or
@@ -49,7 +49,7 @@ ABS = {
 
 # (stem, patch text, golden lines or None, kind, why)
 ROWS = [
-    # ---------------- B95: user [r __hv_init] ----------------
+    # ---------------- user [r __hv_init] ----------------
     ("p85_hv02", HEAD + obj(20, 20, "r __hv_init") + obj(150, 20, "print oR") + obj(280, 20, "loadbang")
      + obj(410, 20, "print o0") + con(0, 1) + con(2, 3),
      ["o0: bang", "oR: bang"], "it",
@@ -128,7 +128,7 @@ ROWS = [
     ("p85_hv16", HEAD + obj(20, 20, "r __hv_init @hv_param") + obj(150, 20, "print oR") + con(0, 1),
      None, "refuse",
      "an extern (`@hv_param`) __hv_init receiver: not modelled (refused)"),
-    # ---------------- B58: loadbang priority arguments ----------------
+    # ---------------- loadbang priority arguments ----------------
     ("p85_lb20", HEAD + obj(20, 20, "loadbang") + obj(150, 20, "print o0") + obj(280, 20, "p85x_lbarg 5 oA")
      + con(0, 1),
      ["o0: bang", "oA: bang"], "it",

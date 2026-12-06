@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""probes91.py -- cycle 91's OWN probes for the four cyclone bitwise objects (w1-cycbit, BACKLOG B78 BF-7 / BF-24 / BF-25).
+"""probes91.py -- probes for the four cyclone bitwise objects.
 
-Batch 19's 32 / 32 / 32 / 24 forms per object (harness/forms/forms19.py, rendered against hvcc in cycle 88) are re-run by
+Batch 19's 32 / 32 / 32 / 24 forms per object (harness/forms/forms19.py, rendered against hvcc) are re-run by
 phaseA.sh / phaseB.sh. This script adds shapes the batch did not have, each with an expected signal written from the quoted
 hvcc code (hvcc_quotes91.txt BTxx, forms19's f32 kernels) and checked against hvcc native (gcc) AND hvcc emcc BEFORE any
 pdlang run (phase A); then pdlang through harness/sweep.py --patches (phase B: native mul/ctx, wasm mul/ctx vs hvcc native +

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_gen_C.txt (cycle 53, w1-sigctl): the lines of the C hvcc GENERATES for the
-cycle-53 target vectors test-inlet and test-threshold (hvcc run through
+"""Regenerate hvcc_gen_C.txt: the lines of the C hvcc GENERATES for the
+target vectors test-inlet and test-threshold (hvcc run through
 harness/control_vectors.run_hvcc).
 
 Usage (from the worktree root, inside the pinned container):

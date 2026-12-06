@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_quotes.txt (cycle 58, w1-hvparam: host PARAMETERS -- `@hv_param` / `@hv_event`
-receives and sends, the `@raw` / deprecated `@owl` attributes, hvcc's parameter metadata; B60 step 3).
+"""Regenerate hvcc_quotes.txt (host PARAMETERS -- `@hv_param` / `@hv_event`
+receives and sends, the `@raw` / deprecated `@owl` attributes, hvcc's parameter metadata).
 
 Usage: python3 quotes.py [HVCC_ROOT] > hvcc_quotes.txt
-Prints the hvcc source lines the cycle-58 work relies on, verbatim with line numbers.
+Prints the hvcc source lines the host-parameter lowering relies on, verbatim with line numbers.
 Each block is (tag, file, first, last, why, anchor). A block whose first line no longer contains
 its anchor text is reported as STALE (a moved hvcc pin is caught); exit 1 then.
 (midiout-cycle55/quotes.py shape.) hvcc's GENERATED C of the probes and its own result on the

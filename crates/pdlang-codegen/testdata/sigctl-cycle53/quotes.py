@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_quotes.txt (cycle 53, w1-sigctl: signal -> control: `snapshot~`, the control half
+"""Regenerate hvcc_quotes.txt (signal -> control: `snapshot~`, the control half
 of a sub-patch `inlet~`, `threshold~`).
 
 Usage: python3 quotes.py [HVCC_ROOT] > hvcc_quotes.txt
-Prints the hvcc source lines the cycle-53 work relies on, verbatim with line numbers.
+Prints the hvcc source lines the signal -> control lowering relies on, verbatim with line numbers.
 Each block is (tag, file, first, last, why, anchor). A block whose first line no longer contains
 its anchor text is reported as STALE (a moved hvcc pin is caught); exit 1 then.
 (hostrecv-cycle52/quotes.py shape.) The GENERATED C of the two target vectors is in

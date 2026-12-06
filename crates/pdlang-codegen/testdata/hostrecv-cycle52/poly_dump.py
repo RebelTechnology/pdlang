@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 52 (w1-hostrecv, B52): regenerate hvcc_poly_pd.txt — hvcc's libs/pd/poly.pd quoted WHOLE
+"""Regenerate hvcc_poly_pd.txt — hvcc's libs/pd/poly.pd quoted WHOLE
 (verbatim, line numbers) with an inventory: its canvases (nesting), its object classes and
 counts, and the shapes the pdlang lowering would need. Usage: python3 poly_dump.py [HVCC_ROOT]
 """

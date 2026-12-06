@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_gen_C.txt (cycle 52, w1-hostrecv): the lines of the C hvcc GENERATES for the
-cycle-52 target vectors test-gui-send-receive, test-list_store2, test-poly (hvcc run through
+"""Regenerate hvcc_gen_C.txt: the lines of the C hvcc GENERATES for the
+target vectors test-gui-send-receive, test-list_store2, test-poly (hvcc run through
 harness/control_vectors.run_hvcc).
 
 Usage (from the worktree root, inside the pinned container):

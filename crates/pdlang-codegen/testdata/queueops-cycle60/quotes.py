@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_quotes.txt (cycle 60, w1-queueops: B69 -- (a) run-time control into the signal graph WITHOUT a host
+"""Regenerate hvcc_quotes.txt ((a) run-time control into the signal graph WITHOUT a host
 parameter, (b) every hvcc ControlBinop / ControlUnop evaluated on the run-time control queue).
 
 Usage: python3 quotes.py [HVCC_ROOT] > hvcc_quotes.txt
-Prints the hvcc source lines the cycle-60 work relies on, verbatim with line numbers. Each block is (tag, file, first,
+Prints the hvcc source lines the queue's operators rely on, verbatim with line numbers. Each block is (tag, file, first,
 last, why, anchor). A block whose first line no longer contains its anchor text is reported as STALE (a moved hvcc pin
 is caught); exit 1 then. (paramsig-cycle59/quotes.py shape.) Block X1 is a deterministic GREP (every line of hv2ir /
 ir2c that mentions `extern`), the evidence that nothing but the receive / send / table / metadata code depends on an

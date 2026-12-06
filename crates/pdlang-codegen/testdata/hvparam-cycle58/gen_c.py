@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""gen_c.py (cycle 58, w1-hvparam): run MAINLINE hvcc on the cycle's target patches and two small
+"""gen_c.py: run MAINLINE hvcc on the host-parameter target patches and two small
 probes, and print what hvcc itself makes of their host parameters. Run INSIDE the pinned image:
 
-  SCRATCH_DIR=$SCRATCH_DIR/w1-hvparam bash ci/container.sh run \
+  SCRATCH_DIR=$SCRATCH_DIR/hvparam bash ci/container.sh run \
       python3 crates/pdlang-codegen/testdata/hvparam-cycle58/gen_c.py > crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_gen_C.txt
 
 For each patch: hvcc's notifications per stage (control_vectors.run_hvcc = hvcc.compile_dataflow, the

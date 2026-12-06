@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Regenerate hvcc_quotes.txt (cycle 71, w1-fm7): the hvcc code that decides
-(a) B79: how hvcc's generated `__switchcase` treats a leading `symbol` selector (`[symbol stop(` into `[delay]`),
+"""Regenerate hvcc_quotes.txt: the hvcc code that decides
+(a) how hvcc's generated `__switchcase` treats a leading `symbol` selector (`[symbol stop(` into `[delay]`),
     and which libs/pd abstractions route a message through a `__switchcase` (the audit list), with the connections
     into each switchcase computed from the abstraction text (so an unconnected switchcase -- threshold~ -- shows);
 (b) step 4: how hvcc orders a signal `s~` / `r~` pair (remap_send_receive's `__varwrite~f` / `__varread~f`) inside a
@@ -24,7 +24,7 @@ G = "hvcc/generators/ir2c/"
 S = G + "static/"
 
 BLOCKS = [
-    # --- (a) B79: the generated switchcase ------------------------------------------------------------------------
+    # --- (a) the generated switchcase -----------------------------------------------------------------------------
     ("W1", G + "ControlSwitchcase.py", 48, 104,
      "get_C_impl: msgIndex = 0; if element 0 hashes to \"symbol\" then msgIndex = 1; (route + first case `float`: a "
      "lone float goes to case 0 wrapped); then switch on msg_getHash(m, msgIndex): the first matching case's outlet "

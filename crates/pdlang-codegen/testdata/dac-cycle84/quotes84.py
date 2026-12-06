@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""quotes84.py -- the hvcc source quotes behind cycle 84's w1-dac work (BACKLOG B92: several [dac~] objects summed
-into the shared output buffers; B93: threshold~'s bang made at a process() call's last sample; B76 (e): env~'s plain
-[inlet~] with a message and with no signal).
+"""quotes84.py -- the hvcc source quotes behind several [dac~] objects summed into the shared output buffers,
+threshold~'s bang made at a process() call's last sample, and env~'s plain [inlet~] with a message and with no signal.
 
 Same method as harness/forms/quotes.py and harness/testdata/lists-cycle83/quotes83.py: each quote is a (file, first
 line, last line) range of mainline hvcc plus a substring that MUST occur inside the range (a shifted line number fails

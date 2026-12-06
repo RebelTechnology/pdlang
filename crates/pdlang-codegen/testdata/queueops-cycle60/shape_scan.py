@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""shape_scan.py (cycle 60, w1-queueops): the input of predicted.txt. A STATIC flat scan of every .pd a corpus list names
-and of hvcc tests/pd/** for the shapes this cycle's change touches, joined with the refusal text the BASE binary
+"""shape_scan.py: the input of predicted.txt. A STATIC flat scan of every .pd a corpus list names
+and of hvcc tests/pd/** for the run-time control couplings into the signal graph, joined with the refusal text the BASE binary
 (master f2a3ad7, debug) prints today for `render-emit-ctx` (no new binary is run: this is not a compare-bin).
 
 Shape flags (the file's own records, depth-1 canvas only; abstractions and sub-patches are NOT expanded: approximate):
   C  a control -> signal coupling (an edge from a control object into a signal object) in a patch with NO host parameter
-  K  every coupling lands on a cycle-59 queue target: `sig~` inlet 0 (no signal on it), `osc~` (no signal on inlet 0),
+  K  every coupling lands on a queue target: `sig~` inlet 0 (no signal on it), `osc~` (no signal on inlet 0),
      or a vanilla signal binop inlet fed only by control (pd2hv's var / hv2ir's fc); and no signal -> control edge
   T  a run-time control source: metro / del / delay / line (control) / pipe / timer / a MIDI input / a host parameter
   B  a control binop the queue did not evaluate before (mod % div << >> & | && || atan2) next to a T source
@@ -13,7 +13,7 @@ Shape flags (the file's own records, depth-1 canvas only; abstractions and sub-p
 Prediction rule (written BEFORE the implementation is run):
   * C+K and the base refusal is the static path's -> the patch now takes the run-time queue; it compiles (rc 0) unless
     the queue refuses something else, then the refusal text is the old one + "; the run-time control queue refuses
-    it: ..." (the cycle-46 pattern, B26) or the old text unchanged;
+    it: ..." or the old text unchanged;
   * a base refusal naming QUEUE_BINOP_REFUSAL / QUEUE_UNOP_REFUSAL -> the op is now evaluated: rc 0 or the NEXT refusal;
   * everything else: unchanged.
 Run inside the image from the repo root:  python3 crates/pdlang-codegen/testdata/queueops-cycle60/shape_scan.py <BASE_PDLANG> <SCRATCH>

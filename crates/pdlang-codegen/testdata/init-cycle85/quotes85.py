@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""quotes85.py -- the hvcc source quotes behind cycle 85's w1-init work (BACKLOG B95: a user [r __hv_init] gets the
-init bang as hvcc delivers it; B58: loadbang priority arguments; the batch-15 FALSE symbolatom text; `until <arg>`).
+"""quotes85.py -- the hvcc source quotes behind a user [r __hv_init] getting the init bang as hvcc delivers it,
+loadbang priority arguments, the batch-15 FALSE symbolatom text and `until <arg>`.
 
 Same method as crates/pdlang-codegen/testdata/dac-cycle84/quotes84.py: each quote is a (file, first line, last line) range of
 mainline hvcc plus a substring that MUST occur inside the range (a shifted line number fails loudly instead of quoting

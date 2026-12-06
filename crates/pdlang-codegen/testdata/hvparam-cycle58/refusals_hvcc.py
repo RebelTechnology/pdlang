@@ -1,4 +1,4 @@
-"""Cycle 58 (w1-hvparam): hvcc's verdict on each new refusal shape (herr/r58_*.pd) (midiout-cycle55/refusals_hvcc.py
+"""hvcc's verdict on each new refusal shape (herr/r58_*.pd) (midiout-cycle55/refusals_hvcc.py
 shape) + the extern attributes hvcc records, under PYTHONHASHSEED 0..5 (r58_05: parse_pd_raw_args walks a set, [P5]).
 Run inside the image from the repo root: python3 crates/pdlang-codegen/testdata/hvparam-cycle58/refusals_hvcc.py <SCRATCH>"""
 import json

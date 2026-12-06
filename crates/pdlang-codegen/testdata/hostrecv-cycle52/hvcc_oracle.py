@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cycle 52 (w1-hostrecv): is hvcc's OWN output for a patch trustworthy? (B43 check)
+"""Is hvcc's OWN output for a patch trustworthy?
 
 Builds hvcc's C for each patch (harness/control_vectors.run_hvcc), runs it native (gcc,
 HV_SIMD_NONE) and through emcc + wasmtime (control_vectors.hvcc_emcc_trace), and compares both

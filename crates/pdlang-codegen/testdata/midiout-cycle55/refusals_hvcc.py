@@ -1,4 +1,4 @@
-"""Cycle 55 (w1-midiout): hvcc's verdict on each new refusal shape (herr/r55_*.pd) (midiin-cycle54/refusals_hvcc.py shape).
+"""hvcc's verdict on each new refusal shape (herr/r55_*.pd) (midiin-cycle54/refusals_hvcc.py shape).
 Run inside the image from the repo root: python3 crates/pdlang-codegen/testdata/midiout-cycle55/refusals_hvcc.py <SCRATCH>"""
 import sys
 from pathlib import Path
