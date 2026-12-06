@@ -440,7 +440,11 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `HVCC_TARGET=wasm32`; `oracle/hvcc_wasm_stdio.h` gives its renderer the standard streams for files, which
   STANDALONE_WASM's libc cannot open), runs it under wasmtime and fails on any golden it does not reproduce, the audio
   as `exact` compares it and the trace as `trace` does (a NaN sample equals any NaN sample, a NaN atom any NaN atom,
-  C1), and on any descriptor (`.info`) it does not write byte for byte: all 4313 hvcc goldens (45 of
+  C1), and on any descriptor (`.info`) it does not write byte for byte. The counts below are the reading of a whole
+  run of 2026-12-03, when the rows held 4313 hvcc goldens; they hold 4499 now (`make validate`'s `hvcc goldens`
+  count, 9 with an emcc golden): 169 of 18 families the list does not name (92 of `cases/vanobj.mk`, 10 of
+  `cases/hvphase.mk`, 8 of `cases/msgloop.mk`, 7 of `cases/inexact.mk`, ...) and 17 more of three it names
+  (`tabsighv.mk` 59, `ctlprobe.mk` 155, `hvsignal.mk` 15), not read by a whole run since. All 4313 hvcc goldens (45 of
   `cases/tabsighv.mk`, 60 of `cases/ctlexpr.mk`, 53 of `cases/sigexpr.mk`, 101 of `cases/ctlvec.mk`, 154 of
   `cases/ctlprobe.mk`, 4 of `cases/ctlabs.mk`, 26 of `cases/hvcyclone.mk`, 41 of `cases/hvmidi.mk`, 45 of
   `cases/hvparam.mk`, 149 of `cases/hvctl.mk`, 70 of `cases/hvfpar.mk`, 405 of `cases/hvfmidi.mk`, 1749 of
@@ -633,7 +637,8 @@ row lists are gone. Each bar sweep.py held on a row, and what holds it here:
   lowering lines (the render block loop, `entry_alloca`'s state slots) are the covdiff's gap; the corpus sweep and
   pdref still build it.
 - wasm32 renders >= 90 dB vs hvcc's emcc build: the derived `-hvcc-wasm32` row, `exact` vs the native golden, with
-  `golden-wasm-check` holding that hvcc's emcc build reproduces that golden (1177 of the 1181 byte for byte,
+  `golden-wasm-check` holding that hvcc's emcc build reproduces that golden (in the run of 2026-12-03 above, whose
+  1181 `hvfsig` goldens are the tree's: 1177 of the 1181 byte for byte,
   `hvfsig-f81_cp19` and `-f83_da18` but for their NaN samples' signs, `hvfsig-pw03_k_frac` and `-pw08_neg_base` by
   their own emcc goldens, above, and each of pdlang's wasm32 renders equals its native one byte for byte).
 - hvcc's own intra-cluster (several hvcc builds agree): the oracle's bar, not pdlang's; a golden is two hvcc builds'

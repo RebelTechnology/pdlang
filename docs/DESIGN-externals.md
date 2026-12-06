@@ -1020,8 +1020,9 @@ the five as unknown classes with the text it printed before. Evidence is the shi
 the C and in the unit alike, so the comparison counts a sample that is NaN in both as equal), not libpd: the `externals-pd` rows
 against libpd running the real cyclone C are the next task. A non-float message into an inlet is refused naming the class. Name
 resolution: the five are not Pd's own classes, so a `<class>.pd` on `-I` is inlined in place of the C class (the loader's order
-for every non-vanilla name; a vanilla class such as `lrshift~` is never inlined). Not built: a unit inside a `[pd sub]` is
-checked only for its calls (unit test), since `ext_signal_check.py`'s probe parser compares top-level boxes only.
+for every non-vanilla name; a vanilla class such as `lrshift~` is never inlined). A unit inside a `[pd sub]` is checked for
+its calls by a unit test and for its audio by the cyclone repository's suite rows against libpd running the C
+(`p256zu_subpatch`, `degrade~` in a sub-patch; the family `docs/DESIGN-suite-legs.md` 7.5 step 15 describes).
 
 *Built (cycle 252).* A creation argument a class gives a signal inlet as its scalar is recorded and lowered (DE10b), and ten more
 cyclone classes lower in libpd and pdlang mode (17 in all): `maximum~ minimum~ rdiv~ rminus~ modulo~ Pow~ downsamp~ Clip~ thresh~
@@ -1032,8 +1033,8 @@ the factor at 1 or more); `control/ext.rs` validates it (an inlet past the lets,
 types or not a float, a repeated inlet, a malformed or non-finite number: one unit test each); `ext_unit_inlets`
 (`lower/unit/ext.rs`) gives an inlet nothing reaches a constant `sig~` of its scalar when that is not 0, and starts the `sig~` a
 float message drives at it, so a signal or a float that arrives replaces it (2.4). The module calls the shim for nothing new. The
-host driver (`ext_descgen_driver.c`) starts an unconnected signal inlet at the scalar the shim kept, so the shim-hosted reference of
-the signal check (`harness/ext_signal_check.py`) is given the same argument. Evidence is the shim-hosted C (`cyclone-ext`'s signal check, rows `p255_*`: 21 rows per mode, each inf dB: the
+host driver (`ext_descgen_driver.c`, `ext_descgen.py`'s) starts an unconnected signal inlet at the scalar the shim kept, so a
+shim-hosted run of the C is given the same argument. Evidence is the shim-hosted C (`cyclone-ext`'s signal check, rows `p255_*`: 21 rows per mode, each inf dB: the
 argument alone, none, a signal into the second inlet over the argument, a float message over it, two classes in series, a
 class's own clamp or default, an unconnected main inlet), not libpd: the `externals-pd` rows against libpd running the real cyclone
 C are the next task. A symbol creation argument is still refused (`Clip~ 1 foo`); `degrade~`'s and `Clip~`'s `A_GIMME` takes
@@ -1047,9 +1048,9 @@ patch with one box of every lowered class creates 18 of each, and the 16-slot ta
 full`. `sizeof(struct shim)` is 231,984 bytes (was 165,552). Evidence is the shim-hosted C (`cyclone-ext`'s signal check, rows `p257_*`: both outlets of
 `zerox~` with no argument, `0.5`, `-2` and `0` (the class's default volume) on `osc~` and `noise~`, a source that starts negative,
 stays positive or is held at 0, `zerox~` after `delta~` and before `trunc~`, and one row with a box of every lowered class summed
-into one wet inlet), not libpd: the `externals-pd` rows for the cyclone classes against libpd are a later task. `ext_signal_check.py`
-taps the outlet a connection names and adds several connections into the wet inlet in Pd's DSP-sort order (a left fold; another
-order differs by a few ulp), keeping one host driver per class.
+into one wet inlet), not libpd: the `externals-pd` rows for the cyclone classes against libpd are a later task. The `p257_*`
+probes are now rows of the cyclone repository's suite family, judged `exact` and `trace` against libpd running the C
+(`docs/DESIGN-suite-legs.md` 7.5 step 15), which sums several connections into one inlet in its own DSP-sort order.
 
 *Built (cycle 259).* Eight cyclone audio classes lower through the signal seam in libpd and pdlang mode, 28 in `PD_LOWERED_EXTERNALS`
 and 29 C externals with `choice`: `onepole~ lores~ reson~ phaseshift~ deltaclip~ round~ cross~ triangle~` (every let a signal, one
@@ -1071,8 +1072,8 @@ without a signal reference) against the shim-hosted C, and `externals-pd` rows `
 signal or a float into the other inlets, a host float mid-run, a source that stops so the filters' state carries over ticks, `cross~`
 at each outlet, series, after `lrshift~ 5`, a host frequency, a `[pd sub]`) vs libpd running the real C, every row audible, inf dB in
 both modes with a line-exact trace. `reson~`, `deltaclip~` and `cross~` with no argument have a silent wet channel (their defaults are
-0): the dry channel keeps those rows audible. `ext_signal_check.py` links a control-only class a probe holds and requires one probe
-that holds every lowered class. All 29 classes build for native, wasm32 and thumbv7em.
+0): the dry channel keeps those rows audible. The cyclone repository's `scripts/gen_suite.py` requires every class the manifest
+gives the kind `signal`, `mixed` or `control` to be created by a row (`docs/DESIGN-suite-legs.md` 7.5 step 15). All 29 classes build for native, wasm32 and thumbv7em.
 
 *Built (cycle 261).* Nine cyclone control classes lower on the run-time queue in libpd and pdlang mode, the second batch of the
 control seam after `choice`: `acos asin acosh asinh atanh cosh sinh rdiv rminus` (`PD_LOWERED_CONTROL_EXTERNALS` holds ten, 38 C

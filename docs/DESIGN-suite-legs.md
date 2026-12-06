@@ -775,14 +775,15 @@ abstraction the pd modes lower the class through. Each patch sends from its load
 `[r pin]` starts (its `.events` file bangs `pin`), so the later sends run on the run-time queue. With integer values
 in MIDI's ranges the sends equal Pd's (`exact` and `trace`: `pmido_note`, `pmido_ctl`, `pmido_poly`, `pmido_two`);
 `midiout`'s rows compare each byte with its port (`trace`: the pd modes send `<byte> <port>` per byte, as the oracle
-prints libpd's midibyte hook; `pmido_port` covers the port's argument and inlet shapes and a skipped symbol atom). Two rows are negative (`trace-differs`), their differences measured: a list into `midiout` is three
-byte lines in Pd and one list send in pdlang (`pmido_rawlist`), and a fractional or out-of-range value is truncated
-and clipped by Pd and sent unchanged by pdlang (`pmido_clip`: noteout 60.7 / velocity 200 sends `60.7 200 0` where Pd
-sends `60 127 0`; ctlout -5, bendout 9000, pgmout 200, touchout 3.5, polytouchout -1, midiout 300 likewise). The
-reading is 538 of 791 cells, 68.0% (18 cells over 7 golden renders): `noteout`, `ctlout`, `polytouchout` `0:float`
-`1:*` `2:*`; `bendout`, `pgmout`, `touchout` `0:float` `1:*`; `midiout` `0:float` `0:list` `1:*`. Left out: none of
-the classes' cells; `midiout`'s `0:list` and every class's out-of-range values are covered by the negative rows
-only.
+prints libpd's midibyte hook; `pmido_port` covers the port's argument and inlet shapes and a skipped symbol atom). The
+pd modes expand each class to their own copy of hvcc's abstraction with Pd's rule (`tests/cases/pdmidi.mk`'s header),
+so the rows of lists and of values out of range are `exact` and `trace` rows too: a list into `midiout` is three byte
+lines, as Pd sends it (`pmido_rawlist`); a fractional or out-of-range value is truncated and clamped as Pd does
+(`pmido_clip`: noteout 60.7 / velocity 200 sends `60 127 0`; ctlout -5, bendout 9000, pgmout 200, touchout 3.5,
+polytouchout -1, midiout 300 likewise); `pmido_trunc` adds negative fractions, each range's ends and a value past
+them, and channels past 65536. The reading when the family was built was 538 of 791 cells, 68.0% (18 cells over 7
+golden renders): `noteout`, `ctlout`, `polytouchout` `0:float` `1:*` `2:*`; `bendout`, `pgmout`, `touchout`
+`0:float` `1:*`; `midiout` `0:float` `0:list` `1:*`. Left out: none of the classes' cells.
 
 ## 7. What is left for acceptance point 4
 
@@ -805,7 +806,9 @@ docstring, a baseline's row key). A reader that is itself a `harness/` file pass
 its self-test runs passes on `tool`); a file inside a `harness/testdata/` entry reads only when a line names that
 file, so a runner or log left in an entry whose events or probes a leg reads reads nothing. Each item's group is its
 best class: `full` > `quick` > `self-test` > tier > tool > doc > none. The script and its output are the evidence of
-this section (the Worker's evidence dir: `census.py`, `census.out`). Its totals at this tree:
+this section (the Worker's evidence dir: `census.py`, `census.out`). The totals below and the tables of 7.1-7.3 are
+the reading at the tree of step 7, before steps 8-23 moved or deleted most of what they count; the reading at
+acceptance is 7.7's. Its totals at that tree:
 
 - `harness/` outside `testdata/`: 232 items: 59 read by a leg of `full`, 2 by `quick` itself (`check_layers.py`,
   `forms/probes/` through the unit tests), 32 by a self-test only (the 20 self-tests `quick` runs and the 12 tools and tier runners they test), 4 by a
@@ -1365,3 +1368,61 @@ When steps 8-16 are done (13-15 as Q3 and Q4 decide):
 Each may stay because it is an end-to-end run (or its runner, library or input) over the corpus, the Patch Library
 or FascinationMachine, a generator of the suite or of a document, a unit test's or a self-test's input, or a tool
 no gate runs as a checker; none is a task probe judged by a leg of its own.
+
+### 7.7 Acceptance (points 2 and 4)
+
+The reading DEL9 is judged by, with steps 8-23 built.
+
+Point 2, coverage (`make -C tests coverage-behaviour PD_SRC=...` and `make -C tests coverage-code`, the whole suite,
+in the CI container):
+
+    coverage behaviour: 634 of 791 cells of 210 in-scope objects, 80.2% (target 80%)
+    coverage code: 83791 of 96876 lines of pdlang's sources, 86.5% (target 80%)
+
+Both are over the target; behaviour by 2 cells (632 is 79.9%). The code reading's rows ran with `OWL_HOSTMATH`
+unset (the tests leg builds the OWL map first, `ci/run.sh` `inexact_map`; `coverage-code` does not), so the 35
+`-fmathowl` / `-fsingleowl` rows' 56 checks failed before a compile (`OWL_HOSTMATH is unset`, the row's log): the
+reading lacks the lines only those builds reach, and every other row's checks passed.
+
+Point 4, the census (section 7's script, with three fixes: a file under `crates/*/testdata/` is classed by what reads
+it, as a `harness/testdata/` file is, not as `crates/` code, which had classed seven `harness/testdata/` entries
+`quick` through two moved fixtures' `irdiff_hvcc.sh` scripts; a path a reader builds is resolved as it builds it:
+`fmpd.py:194` and `plibpd.py:643`'s `f"...-deviations-{mode}.txt"`, `test_inexact.py:118`'s `HERE / "inexact" /
+"limits.tsv"`, `owl/devtest/build.sh:31`'s `$HERE/probes`; a path joined with `os.path.join(HERE, "testdata",
+"<entry>")`, `test_ext_descgen.py:21`):
+
+    TOTAL harness: 116 nodes: full 59, quick 1, selftest 25, tier 0, tool 1, doc 29, none 1
+    TOTAL testdata: 47 nodes: full 40, quick 0, selftest 5, tier 0, tool 2, doc 0, none 0
+
+`harness/` outside `testdata/` is 432 files in 116 nodes (the 317 per-object form tables one node). `ci/run.sh`'s
+tiers are those 7.6 lists, and no other: `quick`, `full`, `bench`, `sweep`, `pdcheck`, `pdref`, `pdref-gate`,
+`plibpd`, `plibpd-gate`, `fmpd-gate`, `tests`, `cyclone-ext` (the pin check, `make check`, the arm pool checks and
+`make suite` in the cyclone repository), `fm`, `fm-gate`, `plib`, `plib-gate`, `inexact`, `inexact-gate`,
+`example`. What stays, and why (each group a class 7.6 allows):
+
+- read by a leg of `full` (59 `harness/` nodes): the runners, libraries, shims and drivers of the end-to-end runs,
+  their inputs (the corpus, `plib/`, `inexact/`, the baselines), the generators of suite rows and docs
+  (`forms/vanilla.py`, `forms/pd_classes.c`, `forms/vanilla-0.56-5.tsv`, `hvcc_scope.py`, `gen_objects.py`,
+  `pd_src.sh`) and `harness/README.md`, `baselines/README.md`.
+- `quick` (1): `check_layers.py`, the layering guard.
+- a self-test of `quick` (25): the 17 self-tests (`test_*.py`, `test_irdiff_mode.sh`, `inexact/test_leg.py`) and
+  what only they run: the tools `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`, `aeabi_census.py`,
+  `loop_census.py`, `ext_descgen.py` (the cyclone repository's `make check`), `check_march_cpus.sh` (its
+  `--self-test` in `quick`; the LLVM-bump check), and `inexact/limits.tsv` (`test_inexact.py:118` holds the suite's
+  `INEXACT` rows to it).
+- a tool (1): `ext_descgen_driver.c`, `ext_descgen.py`'s host driver.
+- documents only (29): `owl/` (25: the OWL pedal's dev-test kit, D6, and its 16 `devtest/probes/pdev_*.pd`, which
+  `owl/devtest/build.sh` builds for the pedal; no gate runs it, the operator does), the per-object form tables
+  (`ci/where.py`'s data), `pdref-rows.txt` (the `pdref` tier's `--rows` example, named in the tier's comment,
+  `ci/run.sh:777`), `wasm_candidate.sh` (`docs/TOOLCHAIN.md`'s tool), `plib/INVENTORY.md` (`plib/inventory.py`'s
+  output, generated).
+- none (1): `plib/README.md`, the `plib/` runner's documentation (a README is not matched by its basename).
+- `harness/testdata/` (47 entries): 40 corpus and leg entries; 5 self-test fixtures (`aeabi-census`,
+  `loop-census`, `externals-desc`, `plibtrace-cycle155`, `vfma-cycle91`); 2 probe entries of the `pdref` tier
+  (`judge-probes-cycle98`, `-102`, `pdref-rows.txt:10-23`), which the census classes `tool` through
+  `irdiff_mode.sh:339`'s probe glob, `pdref-rows.txt` having no reader but the tier's comment.
+
+Left: no task probe and no per-leg checker; nothing was deleted. Two readings rest on a document rather than a line
+that runs: the `pdref` tier's two probe entries, through `pdref-rows.txt` (7.3 keeps them as the report-only tier's
+example rows), and the OWL dev-test probes, through the operator's `owl/devtest/build.sh`. The script and its output
+are the Worker's evidence (`census.py`, `census.out`), with the coverage logs (`cov-behaviour.log`, `cov-code.log`).
