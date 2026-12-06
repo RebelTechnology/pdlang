@@ -402,7 +402,8 @@ entry with that hash; one whose hash no entry has is skipped, as hvcc drops it, 
 and OWL shims and the bench driver (each `send <hash>` line to the index of the input entry with that hash, so their
 Python drivers still write hashes) and `examples/host-c/main.c`. Measured: OWL-PROFILING section 26, "H2b1".
 H2b2 is split in three. **H2b2-out (built)** is the output half and the ABI number: every MIDI output send name of the
-expanded patch (`__hv_noteout`, ..., `__hv_midiout`, `__hv_midioutport`, a MIDI output object's or a user's
+expanded patch (`__hv_noteout`, ..., `__hv_midiout`, `__hv_midioutport` (hvcc mode only: the pd modes' `midiout` passes
+its port with each byte, `__hv_midiout` `<byte> <port>`, STATE-ABI.md "MIDI sends"), a MIDI output object's or a user's
 `s __hv_<x>out @hv_param`) has a type-5 entry, placed after the type-4 entries in byte order of the name (not merged
 with them: input and output entries stay two lists; hvcc's entries and the type-4 ones keep their indices; STATE-ABI.md
 "Host parameters"), and `pdlang_host_send(ctx, send, ts_samples, atoms, n)` passes the index of the send's output entry

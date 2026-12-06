@@ -340,9 +340,9 @@ fn host_send_import_only_when_needed() {
 }
 
 /// Cycle 89 (w2-midiout, B99 (a) + (c); quotes 35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt MO02 MO05 MO10): the
-/// JIT's host output calls of `midiout` (the data message as it arrives: a float, a list of 3 bytes, a bang = no floats; the
-/// port at init and on its inlet; a MIDI thru) and of a USER send of a LONGER list equal the reference machine's, for block
-/// partitions 1024 and 1,7,64,480,13; and the calls themselves are the ones the rule names.
+/// JIT's host output calls of `midiout` (a float, a list of 3 bytes, a bang; a port argument and a port inlet; a MIDI thru)
+/// and of a USER send of a LONGER list equal the reference machine's, for block partitions 1024 and 1,7,64,480,13; and the
+/// calls themselves are the ones each mode's rule names.
 #[test]
 fn jit_equals_reference_midiout_and_user_sends() {
     let h_data = 0x6511_DE55u32;
@@ -382,32 +382,34 @@ fn jit_equals_reference_midiout_and_user_sends() {
         assert_eq!(jit(pd, &ev, &[1, 7, 64, 480, 13]), want, "{}", what);
     }
     // The first case, call by call (the order among the init-instant calls is hvcc's init order, not pinned here): in
-    // hvcc mode the data message as it arrives (the list whole, the bang with no floats); in the pd modes one call per
-    // float atom and none for the bang, as Pd's `midiout_list` sends a byte per atom.
+    // hvcc mode the data message as it arrives (the list whole, the bang with no floats) and the port 2 on its own send
+    // at init; in the pd modes one `<byte> <port>` call per float atom (port 2 is 1, Pd's `x_portno - 1`), none for the
+    // bang and no port send, as Pd's `midiout_list` passes the port with each byte.
     let (_, pd, evs) = &cases[0];
-    let data_of = |mode| {
-        let got = jit_mode(pd, mode, &events(evs), &[1024]);
-        let data: Vec<Vec<f32>> = got
-            .iter()
-            .filter(|c| c.1 == h_data)
-            .map(|c| c.2.clone())
-            .collect();
-        let port: Vec<Vec<f32>> = got
-            .iter()
-            .filter(|c| c.1 == h_port)
-            .map(|c| c.2.clone())
-            .collect();
-        assert_eq!(port, [vec![2.0]]);
-        data
+    let calls_of = |mode, h| {
+        jit_mode(pd, mode, &events(evs), &[1024])
+            .into_iter()
+            .filter(|c| c.1 == h)
+            .map(|c| c.2)
+            .collect::<Vec<Vec<f32>>>()
     };
     assert_eq!(
-        data_of(pdparse::CompatMode::Hvcc),
+        calls_of(pdparse::CompatMode::Hvcc, h_data),
         [vec![144.0, 60.0, 100.0], vec![7.0], Vec::<f32>::new()]
     );
-    assert_eq!(
-        data_of(pdparse::CompatMode::Pdlang),
-        [vec![144.0], vec![60.0], vec![100.0], vec![7.0]]
-    );
+    assert_eq!(calls_of(pdparse::CompatMode::Hvcc, h_port), [vec![2.0]]);
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        assert_eq!(
+            calls_of(mode, h_data),
+            [
+                vec![144.0, 1.0],
+                vec![60.0, 1.0],
+                vec![100.0, 1.0],
+                vec![7.0, 1.0]
+            ]
+        );
+        assert!(calls_of(mode, h_port).is_empty());
+    }
     // The last case: the whole 4-float list reaches the host (the test hook reads the first 3).
     let (_, pd, evs) = &cases[3];
     let got = jit(pd, &events(evs), &[1024]);
@@ -438,15 +440,15 @@ fn host_send_import_for_midiout_and_user_sends() {
             .map(|(n, _, t)| (n, t))
             .collect::<Vec<_>>()
     };
-    // the `midiin` receiver's "receive in" entry, then the `midiout` sends' "send out" entries
+    // the `midiin` receiver's "receive in" entry, then the `midiout` send's "send out" entry: the pd modes (this parse's
+    // default) pass the port with each byte, so `midiout` has no `__hv_midioutport` send there
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X connect 0 0 1 0;\n");
     assert!(m.get_function("pdlang_host_send").is_some());
     assert_eq!(
         entries(&m),
         [
             ("__hv_midiin".to_string(), 4),
-            ("__hv_midiout".to_string(), 5),
-            ("__hv_midioutport".to_string(), 5)
+            ("__hv_midiout".to_string(), 5)
         ]
     );
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 144;\n#X obj 0 60 s __hv_midiout @hv_param;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n");

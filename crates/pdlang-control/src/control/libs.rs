@@ -1260,29 +1260,46 @@ pub(super) const PD_LIB_POLYTOUCHOUT: &str = r#"#N canvas 259 393 278 331 10;
 #X connect 9 1 12 0;
 #X connect 9 2 2 0;
 "#;
-/// midiout in the pd modes ([`LIB_MIDIOUT`] with each float atom of the data sent as one byte, `(int)` and 0..255).
+/// midiout in the pd modes: each float atom of the data is one `__hv_midiout` message `<byte> <port>`, as Pd calls
+/// libpd's midibyte hook once per float atom with the port (src/x_midi.c `midiout_list`, src/s_libpdmidi.c
+/// `outmidi_byte`, at f009fd8d). The byte is `(int)` and 0..255. The port is Pd's `x_portno >= 1 ? (int)(x_portno - 1)
+/// : 0` clamped to 0..4095 (`[- 1]` -> `[clip 0 4095]` -> `[i]`), computed when the port is stored (the argument at
+/// load, then each float into the port inlet, which sends nothing) and held in the `pack`'s cold inlet. A `[route
+/// float]` passes each head atom that is a float and drops a symbol one, as `midiout_list` skips it; the `[route list
+/// float]` at the data inlet drops a message with a symbol selector (`symbol foo`, whose one atom Pd skips, and `foo 1`,
+/// which has no method in Pd).
 pub(super) const PD_LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
-#X obj 56 62 inlet data;
-#X obj 140 63 inlet port;
-#X obj 56 190 s __hv_midiout @hv_param;
-#X obj 140 161 s __hv_midioutport @hv_param;
-#X text 33 28 data packed in message;
-#X obj 152 95 loadbang;
-#X obj 140 130 f \$1;
-#X text 223 66 port is on separate Heavy send;
-#X obj 56 90 t a a;
-#X obj 90 115 list split 1;
-#X obj 20 115 list split 1;
+#X obj 56 22 inlet data;
+#X obj 160 22 inlet port;
+#X obj 56 250 s __hv_midiout @hv_param;
+#X obj 180 50 loadbang;
+#X obj 160 80 f \$1;
+#X obj 56 50 t a a;
+#X obj 90 80 list split 1;
+#X obj 20 80 list split 1;
+#X obj 90 110 route float;
 #X obj 90 140 clip 0 255;
 #X obj 90 165 i;
-#X connect 0 0 8 0;
-#X connect 8 1 9 0;
-#X connect 9 0 11 0;
-#X connect 11 0 12 0;
-#X connect 12 0 2 0;
-#X connect 8 0 10 0;
-#X connect 10 1 8 0;
-#X connect 1 0 6 0;
-#X connect 5 0 6 0;
-#X connect 6 0 3 0;
+#X obj 90 220 pack f f;
+#X obj 160 110 - 1;
+#X obj 160 140 clip 0 4095;
+#X obj 160 165 i;
+#X obj 56 36 route list float;
+#X connect 0 0 15 0;
+#X connect 15 0 5 0;
+#X connect 15 1 5 0;
+#X connect 5 1 6 0;
+#X connect 6 0 8 0;
+#X connect 8 0 9 0;
+#X connect 9 0 10 0;
+#X connect 10 0 11 0;
+#X connect 11 0 2 0;
+#X connect 5 0 7 0;
+#X connect 7 1 5 0;
+#X connect 1 0 4 0;
+#X connect 3 0 4 0;
+#X connect 4 0 12 0;
+#X connect 12 0 13 0;
+#X connect 13 0 14 0;
+#X connect 14 0 11 1;
 "#;

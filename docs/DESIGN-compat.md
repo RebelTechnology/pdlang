@@ -469,12 +469,14 @@ modes expand their own copies (`control/libs.rs` `PD_LIB_NOTEOUT` ...), which se
 truncated toward zero and clamped, a pitch, velocity, controller, value, touch or program to 0..127, a bend + 8192 to
 0..16383 (the abstraction's form of the hook's -8192..8191), a byte to 0..255; a program `(int)(program - 1)`; the channel
 `(int)(channel - 1)`, 0 below 0, past 65535 the hook's port field clamped to 4095 (65520 plus the channel's low four
-bits). `midiout` sends one byte per float atom of a list, in order, and nothing for a bang. What still differs from Pd:
-`midiout`'s port goes on its own send, `__hv_midioutport` (at load and on each port float), where Pd passes it with each
-byte (rows `pmido_raw`, `pmido_rawlist`, `pmido_clip`, `pmido_trunc`: `trace-extra`); a list holding a symbol into
-`midiout` is refused at compile time, where Pd skips the symbol atom. Pinned by rows `pmido_*` (`tests/cases/pdmidi.mk`,
-against the MIDI oracle), `control/midiout_tests.rs` `pd_<class>_truncates_and_clamps`,
-`pd_midiout_sends_bytes_truncated_and_clamped` and `pd_midiout_refuses_a_symbol_atom`, and `lower/host_output_tests.rs`
+bits). `midiout` sends one `__hv_midiout` message `<byte> <port>` per float atom of a list, in order, as Pd passes the
+port with each byte: the port is `(int)(port - 1)`, 0 below 1, clamped to 0..4095 (the argument, or the last float
+into the port inlet, which sends nothing); a symbol atom of a list is skipped, and a bang or a message with a symbol
+selector (`symbol foo`, `foo 1`) sends nothing (Pd posts "no method" for `foo 1`; pdlang posts nothing). hvcc mode keeps
+hvcc's port send, `__hv_midioutport`. Pinned by rows `pmido_*` (`tests/cases/pdmidi.mk`, against the MIDI oracle, which
+prints the midibyte hook's port), `control/midiout_tests.rs` `pd_<class>_truncates_and_clamps`,
+`pd_midiout_sends_bytes_truncated_and_clamped`, `pd_midiout_sends_the_port_with_each_byte`,
+`pd_midiout_skips_a_symbol_atom` and `pd_midiout_sends_nothing_for_a_symbol_selector`, and `lower/host_output_tests.rs`
 `jit_equals_reference_midiout_and_user_sends`.
 
 ## A float into the main inlet of a signal class with no float method (both pd modes)

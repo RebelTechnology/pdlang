@@ -1359,7 +1359,8 @@ thumbv7em: the firmware).
 - **When declared.** ONLY in a module whose run-time queue plan calls it: a patch holding `noteout` `ctlout` `bendout`
   `pgmout` `touchout` or `polytouchout`, whose libs/pd text ends in `s __hv_<x>out @hv_param` (pd2hv: an extern send, [P1]).
   *Cycle 89 (B99 (a) + (c)):* also a patch holding `midiout` (libs/pd/midiout.pd: `s __hv_midiout @hv_param` fed directly by
-  the data inlet, `s __hv_midioutport @hv_param` fed by `[f $1]`), and a patch holding a USER `s __hv_<x>out @hv_param` with no
+  the data inlet, `s __hv_midioutport @hv_param` fed by `[f $1]`; the pd modes' copy, `control/libs.rs` `PD_LIB_MIDIOUT`, has
+  only the `__hv_midiout` send, the port passed with each byte), and a patch holding a USER `s __hv_<x>out @hv_param` with no
   MIDI object (hvcc's generated function calls the send hook for any extern send, quotes
   `35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt` MO10), and a patch with a plain `[s NAME]` / `[send NAME]`
   or a `;` part to a name `--host-send=NAME` lists ("Host output from a `--host-send` name" under "Host parameters").
@@ -1373,7 +1374,8 @@ thumbv7em: the firmware).
   (`info.hash`, `hv_string_to_hash`: `__hv_noteout` 0x0D1D4AC2, `__hv_ctlout`
   0xE5E2A040, `__hv_polytouchout` 0xD5ACA9D1, `__hv_pgmout` 0x8753E39E, `__hv_touchout` 0x476D4387, `__hv_bendout`
   0xE8458013 (= test_midi_out.cpp's `HV_HASH_*OUT`, [D3]; unit test `midi_out_send_hashes_are_hvccs`); cycle 89: `__hv_midiout`
-  0x6511DE55 (the raw MIDI byte message) and `__hv_midioutport` 0x165707E4 (the port; hvcc's test hook has no case for it)),
+  0x6511DE55 (the raw MIDI byte message) and `__hv_midioutport` 0x165707E4 (the port, hvcc mode only; hvcc's test hook has no
+  case for it)),
   which is what hvcc's hook is given. A host that dispatches on its output names looks their indices up once after
   `pdlang_init` and switches on the index. `ts_samples` = the
   message's timestamp (cPack_onMessage stamps its output with the incoming message's ts, [G2]). `atoms[0..n)` = the message's
@@ -1385,6 +1387,10 @@ thumbv7em: the firmware).
   fixed sends is at least what the hook reads (a LONGER list passes whole, the hook reads its first floats; a shorter one is
   refused: hvcc aborts on an hv_assert), and for `__hv_midiout` / `__hv_midioutport` any `n >= 1` (a list of bytes is ONE call; the
   test hook prints element 0 only), or **`n = 0` = a bang** (the hook reads 0, MO07). A symbol or a mixed message is never passed.
+  In the pd modes `midiout` calls `__hv_midiout` once per float atom of its data with `n = 2`, `<byte> <port>`, what libpd's
+  midibyte hook gets (src/x_midi.c `midiout_list`, src/s_libpdmidi.c `outmidi_byte` at f009fd8d): the byte `(int)` and
+  0..255, the port `(int)(port - 1)`, 0 below 1, clamped to 0..4095; a bang, a symbol atom and a message with a symbol
+  selector send nothing, and there is no `__hv_midioutport` call or entry.
 - **When called.** Synchronously from the dispatch, at the point hvcc's generated `cSend_*_sendMessage` calls the hook:
   BEFORE the in-patch receivers of the same name ([G1], probe p55d) and in dispatch order relative to `print` calls
   (probe p55c), from `pdlang_process` (or `pdlang_init` for the loadbang instant, as a print would).

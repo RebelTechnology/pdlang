@@ -23,11 +23,11 @@
  *   programchange  __hv_pgmout        program channel           (Pd's 0-based program, the abstraction's [- 1])
  *   aftertouch     __hv_touchout      value channel
  *   pitchbend      __hv_bendout       value+8192 channel        (the abstraction's [+ 8192])
- *   midibyte       __hv_midiout       byte
+ *   midibyte       __hv_midiout       byte port                 (the hook's port, 0-based)
  * The channel is the hook's, 0-based with the port in its high bits, as the abstraction's [- 1] -> [max] gives it.
- * A midibyte line has no port: the abstraction sends the port on its own (__hv_midioutport, at load and on each port
- * inlet float), a call Pd's output path has no counterpart for. For integer values in MIDI's ranges each line is the
- * one pdlang's host send prints; the abstractions neither truncate nor clip, so another value differs.
+ * pdlang's pd modes send the midibyte port with each byte as Pd does (libs.rs PD_LIB_MIDIOUT); hvcc's own midiout
+ * sends it apart, on __hv_midioutport. The pd modes' abstractions truncate and clip each value as the hooks do, so
+ * each line is the one pdlang's host send prints.
  */
 #define main libpd_render_main
 #include "libpd_render.c"
@@ -64,9 +64,8 @@ static void midi_pitchbend(int channel, int value) {
 }
 
 static void midi_byte(int port, int byte) {
-  (void)port;
   send_head("__hv_midiout");
-  fprintf(g_trace, " %d\n", byte);
+  fprintf(g_trace, " %d %d\n", byte, port);
 }
 
 int main(int argc, char **argv) {

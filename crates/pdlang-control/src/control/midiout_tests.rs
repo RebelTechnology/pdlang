@@ -342,8 +342,9 @@ fn pd_polytouchout_truncates_and_clamps() {
     assert_eq!(pd_sends(&pd), ["d5aca9d1: 127 0 0", "d5aca9d1: 0 127 0"]);
 }
 
-/// The pd modes' midiout: one byte per float atom, in order (Pd's `midiout_list`), each truncated and clamped to
-/// 0..255; a bang sends nothing. hvcc mode passes the message whole.
+/// The pd modes' midiout: one `<byte> <port>` message per float atom, in order (Pd's `midiout_list`), each byte
+/// truncated and clamped to 0..255, the port 0 with no argument; a bang sends nothing. hvcc mode passes the message
+/// whole.
 #[test]
 fn pd_midiout_sends_bytes_truncated_and_clamped() {
     let pd = at_load(
@@ -359,16 +360,16 @@ fn pd_midiout_sends_bytes_truncated_and_clamped() {
     assert_eq!(
         pd_sends(&pd),
         [
-            "6511de55: 144",
-            "6511de55: 60",
-            "6511de55: 100",
-            "6511de55: 255",
-            "6511de55: 0",
-            "6511de55: 0",
-            "6511de55: 255",
-            "6511de55: 0",
-            "6511de55: 255",
-            "6511de55: 1",
+            "6511de55: 144 0",
+            "6511de55: 60 0",
+            "6511de55: 100 0",
+            "6511de55: 255 0",
+            "6511de55: 0 0",
+            "6511de55: 0 0",
+            "6511de55: 255 0",
+            "6511de55: 0 0",
+            "6511de55: 255 0",
+            "6511de55: 1 0",
         ]
     );
     // hvcc mode (which refuses a `list`-selector message into the send) passes a message of floats whole.
@@ -379,21 +380,65 @@ fn pd_midiout_sends_bytes_truncated_and_clamped() {
     );
 }
 
-/// A list holding a symbol into the pd modes' midiout stays refused (Pd would skip the symbol atom and send the
-/// float ones): the symbol reaches a value object of the expansion, which the run-time queue does not lower.
+/// A list holding a symbol into the pd modes' midiout sends its float atoms and skips the symbol one, as Pd's
+/// `midiout_list` does; the port argument 3 is port 2.
 #[test]
-fn pd_midiout_refuses_a_symbol_atom() {
-    let pd = at_load("midiout", &[(0, "list 144 foo 100")]);
-    for mode in [
-        crate::pdparse::CompatMode::Libpd,
-        crate::pdparse::CompatMode::Pdlang,
-    ] {
-        let mut p = crate::pdparse::parse_patch(&pd).expect("parses");
-        p.compat = mode;
-        let e = ControlPlan::build(&p).expect_err("refused");
-        assert!(
-            e.contains("a symbol stored by a value object") && e.contains("inside `midiout`"),
-            "{e}"
-        );
-    }
+fn pd_midiout_skips_a_symbol_atom() {
+    let pd = at_load("midiout 3", &[(0, "list 144 foo 100")]);
+    assert_eq!(pd_sends(&pd), ["6511de55: 144 2", "6511de55: 100 2"]);
+}
+
+/// The pd modes' midiout port, as libpd's midibyte hook gets it: `x_portno >= 1 ? (int)(x_portno - 1) : 0` clamped to
+/// 0..4095, the argument stored as 1 when it is 0 or below (src/x_midi.c `midiout_new`, src/s_libpdmidi.c
+/// `outmidi_byte`); a float into the port inlet stores it and sends nothing. The pairs are the ones the suite's
+/// pmido_port row measures in libpd, plus a port past 4095 and one in (1, 2).
+#[test]
+fn pd_midiout_sends_the_port_with_each_byte() {
+    let pd = at_load(
+        "midiout",
+        &[
+            (0, "1"),
+            (1, "2"),
+            (0, "2.7"),
+            (1, "3.6"),
+            (0, "0"),
+            (1, "0"),
+            (0, "5000"),
+            (1, "5000"),
+            (0, "5"),
+            (1, "1.5"),
+            (0, "6"),
+        ],
+    );
+    assert_eq!(
+        pd_sends(&pd),
+        [
+            "6511de55: 1 0",
+            "6511de55: 2 1",
+            "6511de55: 0 2",
+            "6511de55: 255 0",
+            "6511de55: 5 4095",
+            "6511de55: 6 0",
+        ]
+    );
+    assert_eq!(
+        pd_sends(&at_load("midiout 3", &[(0, "7")])),
+        ["6511de55: 7 2"]
+    );
+    assert_eq!(
+        pd_sends(&at_load("midiout -2", &[(0, "9")])),
+        ["6511de55: 9 0"]
+    );
+}
+
+/// A message with a symbol selector into the pd modes' midiout sends nothing, as in Pd: a `symbol foo` reaches
+/// `midiout_list` as one symbol atom, which it skips, and `foo 1` has no method (Pd posts "midiout: no method for
+/// 'foo'", which pdlang does not); a float after them still sends.
+#[test]
+fn pd_midiout_sends_nothing_for_a_symbol_selector() {
+    let pd = at_load(
+        "midiout",
+        &[(0, "symbol foo"), (0, "foo 1"), (0, "foo"), (0, "5")],
+    );
+    assert_eq!(pd_sends(&pd), ["6511de55: 5 0"]);
 }
