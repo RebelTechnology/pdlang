@@ -1,4 +1,4 @@
-# Counted `until` loops a host starts in hvcc mode (docs/DESIGN-control-runtime.md section 100.5). hvcc mode expands
+# Counted `until` loops a host starts in hvcc mode (docs/DESIGN-control-runtime.md section 86). hvcc mode expands
 # `until` into hvcc's `libs/pd/until.pd`, whose counter re-enters with a run-time float; the run-time queue builds it
 # as one counted loop. Each patch's `[r go @hv_param 0 1 0]` (the only receives hvcc's build takes host events into)
 # takes bangs and floats from the host into a `[4(` -> `[until]`: hvuntil-plain prints each of the loop's bangs,
