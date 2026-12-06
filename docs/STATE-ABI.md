@@ -1,11 +1,10 @@
-# pdlang persistent-state ABI (cycle 24, Plan D48 / risk R13)
+# pdlang persistent-state ABI
 
 `pdlang_render(out, sr, bs, nblk)` renders ALL blocks in ONE call, with every state
 cell an `alloca` in its entry block. A real host (OWL firmware, a wasm AudioWorklet,
 a DAW plugin) calls a process function **per block** and owns the state between
-calls. This ABI adds that, **additively**: `pdlang_render`, its subcommands and every
-anchor's IR/object are byte-identical to before (proof:
-`35ea9b65:harness/evidence/state-abi-cycle24-native.txt`).
+calls. This ABI adds that, **additively**: it leaves `pdlang_render`, its subcommands and every
+anchor's IR/object byte-identical.
 
 ## Entry points (C-callable, every target)
 
@@ -13,8 +12,8 @@ anchor's IR/object are byte-identical to before (proof:
 int32_t pdlang_ctx_size(void);                         /* bytes to allocate, a multiple of 16, >= 16 */
 void    pdlang_init(void *ctx, double sr);             /* initialise EVERY state cell + k-rate constant */
 void    pdlang_process(void *ctx, float *const *out, int32_t n); /* ONE block: out[0] = L, out[1] = R, n floats each */
-/* cycle 203 (DESIGN-memory.md B2), host-placed blocks: the block table and the per-block init. In EVERY ctx
-   module (operator decision Q1a). pdlang_init(ctx) is now a wrapper that fills blocks[i] = ctx + offset_i (the
+/* host-placed blocks (DESIGN-memory.md): the block table and the per-block init. In EVERY ctx
+   module. pdlang_init(ctx) is a wrapper that fills blocks[i] = ctx + offset_i (the
    back-to-back offsets, block-table order) and calls pdlang_init_blocks, so a single-tier host is unchanged: */
 int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);  /* the block table; returns the count */
 void    pdlang_init_blocks(void *const *blocks, double sr);  /* blocks[i] = block i's base (its size/align/offset from the table) */
@@ -25,7 +24,7 @@ int32_t pdlang_ctx_max_sr(void);                       /* Hz the delay lines are
    a static inline wrapper over it, no ABI symbol): */
 int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms, const pdlang_atom *atoms, int32_t n);
 int32_t pdlang_param_info(int32_t index, pdlang_param_info_t *info);  /* the host parameters ("Host parameters") */
-/* cycle 55, IMPORTED (declared, never defined) only by a patch with a MIDI output object or (cycle 89) a user
+/* IMPORTED (declared, never defined) only by a patch with a MIDI output object or a user
    `s __hv_<x>out @hv_param`, or an extern parameter send (see "Host output"); `send` = the send's pdlang_param_info
    index: */
 void    pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
@@ -161,7 +160,7 @@ their messages are exactly `render-emit-mul`'s (same `build_graph_module` front 
 `--noise-seed` has the same meaning: hvcc's per-build `cRandom_init` seeds, baked
 into `pdlang_init` at compile time.
 
-## Symbol prefix (`--symbol-prefix=<id>`, cycle 216)
+## Symbol prefix (`--symbol-prefix=<id>`)
 
 By default the entry points above have exactly these names, the same in every object. The driver's
 `--symbol-prefix=<id>` prepends `<id>` to the names of the entry points the object **defines** — the
@@ -193,27 +192,27 @@ always matches the object it describes.
    are irrelevant (the shims pre-fill it with `0xA5` garbage to prove it).
 3. **`sr` is fixed per init.** Every k-rate constant (osc~/phasor~ increment, lop~
    k/b, hip~ b/g, bp~ b0/a1/a2) is computed once from `sr` in `pdlang_init`
-   (biquad~'s coefficients do not depend on `sr`: they are literals, cycle 31). To change
+   (biquad~'s coefficients do not depend on `sr`: they are literals). To change
    the sample rate, call `pdlang_init` again: this also RESETS all state (phases,
    filter memories, noise~ LCG, s~/r~ vars) to the patch's initial state.
 4. **`n >= 1`.** Any block size, and it may vary call to call: the output is
    bit-identical to `pdlang_render` for every partition of the same sample stream
    (evidence (b)). `n` is zero-extended (as `pdlang_render`'s `bs`), so `n <= 0` is
    undefined. `out[0]` and `out[1]` must each hold `n` floats ("The channel buffers").
-   Cycle 140 (B111 step 1, operator decision K7): in libpd mode (`-fcompat=libpd`) a patch whose control plan has a
+   In libpd mode (`-fcompat=libpd`) a patch whose control plan has a
    libpd run-time queue or a libpd static tick schedule (and no timed plan) runs a block loop: control is delivered
    only at the absolute tick starts 0, 64, 128, ... counted from `pdlang_init` (the ctx's sample clock, not the start
    of a call), and the samples of a tick run with the message-written values loaded once. A call of any length
    `n` still works and gives the same output for every partition: a call that starts or ends inside a tick runs
    that tick's remaining or first samples and delivers nothing until the next absolute tick start. A host whose calls
    are multiples of 64 (OWL) never splits a tick. hvcc mode, and every other libpd-mode plan, keep the
-   per-sample loop and its contract unchanged (`35ea9b65:harness/evidence/libpdblock-cycle140/RESULTS.md`).
-   Cycle 141 (B111 step 2, K7, K4): pdlang mode (the default) runs per block too, for a plan with a sample-clock
+   per-sample loop and its contract.
+   pdlang mode (the default) runs per block too, for a plan with a sample-clock
    run-time queue or a sample-clock static schedule (and no timed plan): the patch's own messages at the absolute
    tick starts, a host message (`pdlang_send`) at its own sample, so a tick's samples run in at most a few
    runs, split where a waiting host message is due. The output is the per-sample loop's, bit for bit, for every
    partition: a call of any length works, and `delay_ms` keeps its meaning (offset k of the next buffer). A timed
-   plan keeps the per-sample loop (`35ea9b65:harness/evidence/pdlangblock-cycle141/RESULTS.md`).
+   plan keeps the per-sample loop.
 5. **Not thread-safe per ctx.** Distinct ctxs are fully independent (any number,
    any interleaving, any threads); one ctx must not be used by two calls at once.
 
@@ -238,7 +237,7 @@ is the end of the last block (at least 16). So the slot orders below are the hot
 delay ring `delT_buf`, a `pdfexprI_st` of 256 words or more, a large control table `tabT_buf`, ...) moved after it. A
 module with no such slot has the single hot block, the layout below unchanged.
 
-**Host-placed blocks (cycle 203, DESIGN-memory.md 2.3, 3.1, 3.2; B2).** A tiered host may place each block where it
+**Host-placed blocks (DESIGN-memory.md 2.3, 3.1, 3.2).** A tiered host may place each block where it
 wants. `pdlang_block_info(index, info)` reports the block table (`info == NULL` returns the count, an out-of-range
 index leaves `info` untouched, as `pdlang_param_info`): per block `{const char *name; uint32_t size; uint32_t align;
 int32_t access; uint32_t per_sample; uint32_t offset}`, with `align` 16, `access` `PDLANG_ACCESS_SAMPLE` (0) or
@@ -254,21 +253,21 @@ every target, `align 4`): `pdlang_init_blocks` stores `blocks[i]` there and init
 `pdlang_process` / `pdlang_send` / the queue functions load it once and address the block from it. A single-tier
 host keeps calling `pdlang_ctx_size` / `pdlang_init(ctx)`: `pdlang_init` fills a stack array `blocks[i] = ctx +
 offset_i` and calls `pdlang_init_blocks`, so the output is bit-identical to a flat ctx. The block API is in EVERY ctx
-module (operator Q1a), so a module with one block exports it with a one-entry table. Lifetime rules 1-5 hold per block
+module, so a module with one block exports it with a one-entry table. Lifetime rules 1-5 hold per block
 (the host owns and frees each; the 0xA5 garbage rule holds per block).
 
 | order | slots | type | per |
 |---|---|---|---|
 | 1 | `phase_l`, `phase_r`, `phaseN` | i32 | osc~ / phasor~ (first-encounter order) |
 | 2 | `lopI_ym` / `hipI_ym`, `hipI_x1` / `bpI_xm1`, `_xm2`, `_ym1`, `_ym2` | f32 | lop~ / hip~ / bp~ (intern order) |
-| 2 (cont.) | `rpoleI_ym` / `rzeroI_x1` (cycle 28); `biquadI_xm1`, `_xm2`, `_ym1`, `_ym2` / `cpoleI_ymr`, `cpoleI_ymi` / `czeroI_xa`, `czeroI_xb` / `czrevI_xa`, `czrevI_xb` (cycle 31) | f32 | rpole~ / rzero~ / rzero_rev~; biquad~ / cpole~ / czero~ / czero_rev~ — same filter table, same intern order |
+| 2 (cont.) | `rpoleI_ym` / `rzeroI_x1`; `biquadI_xm1`, `_xm2`, `_ym1`, `_ym2` / `cpoleI_ymr`, `cpoleI_ymi` / `czeroI_xa`, `czeroI_xb` / `czrevI_xa`, `czrevI_xb` | f32 | rpole~ / rzero~ / rzero_rev~; biquad~ / cpole~ / czero~ / czero_rev~ — same filter table, same intern order |
 | 3 | `noiseI_x` | i32 | noise~ (LCG state, folded seed) |
-| 2 (cont.) | `sampholdI_x1`, `sampholdI_s` (cycle 38) | f32 | samphold~ — same filter table, same intern order |
-| 4 | `srvarI` | f32 | delayed s~/r~ (or, cycle 38, throw~/catch~) one-sample var |
+| 2 (cont.) | `sampholdI_x1`, `sampholdI_s` | f32 | samphold~ — same filter table, same intern order |
+| 4 | `srvarI` | f32 | delayed s~/r~ (or throw~/catch~) one-sample var |
 | 5 | `oscI_inc` | i32 | osc~ / phasor~ increment |
 | 6 | `filtI_k`? `filtI_b` `filtI_g`? `filtI_b0`? `filtI_a2`? | f32 | lop~ (k, b) / hip~ (b, g) / bp~ (a1 as `b`, b0, a2) |
 
-**Cycle 32 (additive): delay lines.** Only in a patch with a reached `delread~`, these
+**Delay lines.** Only in a patch with a reached `delread~`, these
 slots follow group 4 (s~/r~ vars) and precede group 5, and one k-rate slot follows group 6:
 
 | order | slots | type | per |
@@ -326,7 +325,7 @@ two functions for every object).
 raises its value. The version of the whole ABI is `PDLANG_CTX_ABI` in `pdlang.h` ("The C headers" above). There is no
 run-time version function.
 
-## Delay lines and the compile-time max sample rate (cycle 32, Plan D62 Option A)
+## Delay lines and the compile-time max sample rate
 
 ```c
 int32_t pdlang_ctx_max_sr(void);   /* Hz; INT32_MAX in a module without a delwrite~/delread~ */
@@ -340,7 +339,7 @@ samples (hvcc's float32 init chain, `docs/DESIGN-delay.md` §1), which grows wit
 while `pdlang_ctx_size(void)` has no `sr`. So the capacity is fixed at compile time:
 `cap = size(max_sr)`, with `max_sr` set by the internal emit option
 `--max-sample-rate=<hz>` on the `render-emit-*` subcommands (defaults: **96000** for
-native and wasm32, **48000** for thumbv7em; not a public CLI flag, D57). `size` is
+native and wasm32, **48000** for thumbv7em; not a public CLI flag). `size` is
 monotone in `sr` (every f32 op is), so every `sr <= pdlang_ctx_max_sr()` fits and gives
 hvcc's exact table and delays. `pdlang_ctx_size()` keeps its signature and includes the
 buffers at `max_sr`; it is still a whole number of 16-byte units.
@@ -352,18 +351,18 @@ table to its capacity: `size = min(max(ceilf(n), 1), cap)` and each reader's
 delays are shortened to fit (`trunc(D) >= size` gives a read head equal to the write
 head). The same clamps make a non-finite, zero or negative `sr` safe (size 1 or `cap`).
 For every `sr <= max_sr` the clamps are the identity. Hosts that need a higher rate
-recompile with a larger `--max-sample-rate` (Option B, a runtime-sized ctx, is not
+recompile with a larger `--max-sample-rate` (a runtime-sized ctx is not
 implemented). Unit test: `delay_sr_above_max_is_clamped_in_bounds` (guard bytes after
 `pdlang_ctx_size()` untouched for sr 96000 > 48000, 1e9, ±inf, NaN, 0, −48000).
 
 The render ABI (`pdlang_render`) uses the same `cap`: its buffer is an internal
 zero-initialised module global (`@pdlang_delT_buf`, `[cap + 1 x float]`, re-zeroed at
-every call) — not a stack array (R23: up to `4·cap` bytes would not fit a wasm32 or
+every call) — not a stack array (up to `4·cap` bytes would not fit a wasm32 or
 Cortex-M stack). So a render module with a delay line is not re-entrant; ctx modules
-still define no globals. Modules without delay lines are byte-identical to before (no
-new slot, global, symbol or `memset`; 47 anchors × 6 subcommands, `.ll` + `.o`).
+still define no globals. Modules without delay lines have no delay slot, global, symbol or
+`memset`.
 
-**Cycle 31 (additive).** The four new filters add only zero-initialised state cells to
+**`biquad~`, `cpole~`, `czero~`, `czero_rev~`.** These four filters add only zero-initialised state cells to
 group 2 (one filter-table entry each, so `I` is the shared filter index):
 `biquad~` = hvcc `SignalBiquad_k` NONE (`xm1 xm2 ym1 ym2`), `cpole~` = `SignalCPole`
 NONE (`ymr ymi`), `czero~` / `czero_rev~` = two `SignalDel1` (`x` of the real input a,
@@ -373,7 +372,7 @@ a1 = `$1 * -1`, a2 = `$2 * -1`) and are compile-time f32 literals in
 `pdlang_process`, exactly as in `pdlang_render`; the complex filters' coefficients are
 per-sample signals. Every patch without these objects keeps its layout and bytes.
 
-**Cycle 38 (additive).** `samphold~` adds two zero-initialised group-2 cells (one
+**`samphold~`, `throw~` / `catch~`.** `samphold~` adds two zero-initialised group-2 cells (one
 filter-table entry, `I` = the shared filter index): `x1` = the control's hvcc `SignalDel1`
 `x` (`sDel1_init` 0.0f), then `s` = `SignalSamphold::s` (`sSamphold_init` 0.0f). No
 group-6 slot. `throw~`/`catch~` reuse the group-4 `srvarI` cell, one per throw~ whose
@@ -382,7 +381,7 @@ first-encounter order, exactly like a delayed s~/r~; a current-sample catch~ (al
 or sum) has no state. `mtof~` / `dbtopow~` / `dbtorms~` are stateless. Every patch
 without these objects keeps its layout and bytes.
 
-**Cycle 35 (additive): the static loadbang event schedule** (`crates/pdlang-control/src/control/`,
+**The static loadbang event schedule** (`crates/pdlang-control/src/control/`,
 `docs/DESIGN-control.md` §8). Only in a patch with control (a `msg` / `loadbang` / `t` /
 `del` / `bng` / `line~`, or an edge into a `phasor~`), the state cells (4e-4j) follow
 the delay-line cells (4d) and precede group 5, and the k-rate slots (8, 9) follow group 7
@@ -408,18 +407,16 @@ dispatch rank, then insertion order — an unrolled O(D²) selection, D ≤ 64),
 sample: deliver every rank with `ctl_sts[ev] <= now` (a `switch` on `ctl_ord[ev]`),
 then the `line~` / message-`phasor~` kernels, the signal graph, `now += 1`. All of it
 lives in ctx, so any host block partition renders the same samples (proven with
-`PDLANG_CTX_PARTITION=1,7,64,480,13`, `35ea9b65:harness/evidence/line-cycle35.txt`). No f64 in
+`PDLANG_CTX_PARTITION=1,7,64,480,13`). No f64 in
 `pdlang_process` (ARM: soft-double calls only in `pdlang_init`). The render ABI keeps
 the same cells as `entry` allocas (`ctl_sts` / `ctl_ord` as `[D x i32]`). Examples:
 verbatim test-line.pd = now, ev, 2+2 table words, 4 line~ cells, 2 ramp lengths = 12
 slots = **48** bytes; test-phasor-signal.pd / test-phasor-control.pd = **48**; probe
-p2 (depth-2 chain) and p6 = **64**. Every patch without control keeps its IR and
-`pdlang_ctx_size()` (`--compare-bin` 101 patches × 6 subcommands, 1212 files identical).
+p2 (depth-2 chain) and p6 = **64**.
 
-**Cycle 36 (additive): message-driven `sig~` / `osc~`** (`docs/DESIGN-control.md` §9).
+**Message-driven `sig~` / `osc~`** (`docs/DESIGN-control.md` §9).
 Only in a control patch that has a `sig~` or `osc~` receiving a schedule message, two
-cell groups are appended right after 4j (so every cycle-35 control patch keeps its
-layout and bytes, `--compare-bin` corpus + both cycle-35 control corpora identical):
+cell groups are appended right after 4j (so a control patch without them keeps the layout above):
 
 | order | slots | type | per |
 |---|---|---|---|
@@ -432,15 +429,15 @@ f32 store. Per sample both groups are read after the due dispatches (osc~ = the
 unchanged osc~ kernel with the cell's increment; sig~ = a load). The render ABI holds
 the same cells as `entry` allocas.
 
-**Cycle 45 (additive): the timed print-event table** (`control::TimedPlan`, docs/DESIGN-control-runtime.md section 13).
+**The timed print-event table** (`control::TimedPlan`, docs/DESIGN-control-runtime.md section 13).
 Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispatch reaching `print`), these cells follow
-4l (every earlier patch keeps its layout and bytes; `--compare-bin` 0 differing):
+4l:
 
 | order | slots | type | per |
 |---|---|---|---|
 | 4m | `tev_next` | i32 | next undelivered event |
 | 4n | `tev_n` | i32 | events in the leaf `pdlang_init` chose for the run-time sr |
-| 4o | `tev_ts` | i32 x cap | per event: its delivery sample (u32 samples; hvcc mode: its message timestamp; libpd / pdlang mode, cycle 146: the first sample of the 64-sample tick that holds its Pd time) |
+| 4o | `tev_ts` | i32 x cap | per event: its delivery sample (u32 samples; hvcc mode: its message timestamp; libpd / pdlang mode: the first sample of the 64-sample tick that holds its Pd time) |
 | 4p | `tev_tpl` | i32 x cap | per event: its print template (label + atoms in rodata) |
 | 4q | `tev_f` | f32 x cap*nf | per event: its `timer` values (only if some template has one; nf = the most per template) |
 
@@ -453,20 +450,19 @@ Only in a control patch the TIMED path lowers (a `del` / `pipe` / `timer` dispat
 `ts` is never reached is never printed (unit test `process_time_delivery_and_horizon`). The render ABI holds the same
 cells as `entry` allocas and passes a NULL ctx. Example: test-pipe.pd = now, ev + 2 + 3 + 3 = 10 slots = **48** bytes.
 
-**Cycle 146 (w1-timedtick, K4): the pd modes' delivery sample.** Under `-fcompat=libpd` / `pdlang` (`TEvent::pd` set)
+**The pd modes' delivery sample.** Under `-fcompat=libpd` / `pdlang` (`TEvent::pd` set)
 `pdlang_init` stores in 4o, instead of hvcc's sample, the first sample `64 k` of the tick `k` that holds the event's Pd
 time `s` (Pd's tick rule: everything a patch schedules runs at the start of its tick, `m_sched.c` `sched_tick`). libpd
 mode: the tick with `A_k <= s < A_(k+1)`, Pd's f64 tick ends (`A_(k+1) = A_k + TPT`, TPT the binary32 tick of
 `control::pd_tpt`), counted at init by the internal function `pdlang_tev_pd_tick` (`control::pd_effect`). pdlang mode
 (`sample-clock`): the tick holding `s * 2^16` units on the sample clock's tick (`control::SClockTick::holding`, as the
 static schedule's ranks). The delivery test `ts <= now`, the event order, the decision tree, the `timer` values and
-the print stamps (`tev_pts`, rule P) are unchanged, and so is the layout (no cell added). hvcc mode is unchanged (same
-IR). The deferred events (4qa-4qe) keep their delivery rule.
+the print stamps (`tev_pts`, rule P) are hvcc mode's, and so is the layout (no cell added). The deferred events (4qa-4qe) keep their delivery rule.
 
-**Cycle 52 (additive): the deferred (`list store` `send`) events** (`control::TimedPlan::deferred`, DESIGN-control-runtime
+**The deferred (`list store` `send`) events** (`control::TimedPlan::deferred`, DESIGN-control-runtime
 section 20). Only in a timed plan whose simulation made a `list store` `send` reach a `receive` -> `print`, these cells
-follow 4q (allocated after 4q, before the decision tree's stores; every other plan has an EMPTY `deferred` and keeps its
-layout and bytes, `--compare-bin` 0 differing):
+follow 4q (allocated after 4q, before the decision tree's stores; every other plan has an EMPTY `deferred` and none of
+these cells):
 
 | order | slots | type | per |
 |---|---|---|---|
@@ -484,11 +480,10 @@ stamped `blockStartTimestamp`, drained at the start of the next `process()`). **
 block partition, exactly as hvcc's do** (unit test `deferred_list_store_send_delivery`: blocks of 1024, 1000, and
 7 / 1500 samples); an event sent in the last processed block is never printed.
 
-**Cycle 53 (additive): the signal -> control cells** (`control::SigCtl`, DESIGN-control-runtime section 21). Only in a timed
+**The signal -> control cells** (`control::SigCtl`, DESIGN-control-runtime section 21). Only in a timed
 plan of a patch with a `snapshot~` and / or a `threshold~` (`ControlPlan::sigctl` is `Some`), these cells follow every
-earlier timed cell (after 4q and 4qa-4qe, allocated after the decision tree's stores); every other plan keeps its layout
-and bytes (`--compare-bin` vs `2036e2b`: corpus 2388 / 0 differing, corpus-errors 942 / 0, negative 336 / 0). A
-message-driven `sig~` of such a plan uses its existing cycle-36 value cell (`ksig<i>_v`), now also written by the
+earlier timed cell (after 4q and 4qa-4qe, allocated after the decision tree's stores); every other plan has none of
+them. A message-driven `sig~` of such a plan uses its 4l value cell (`ksig<i>_v`), also written by the
 timed table's actions.
 
 | order | slots | type | per |
@@ -499,24 +494,23 @@ timed table's actions.
 | 4qi | `thr_cnt` | i32 | (`threshold~` only) `debounceCounter` (0 at init) |
 | 4qj | `thr_tk` | i32 | (`threshold~` only) `(int)(tDeb * sr / 1000.0)` in double, computed once by `pdlang_init` |
 | 4qk | `thr_rk` | i32 | (`threshold~` only) `(int)(rDeb * sr / 1000.0)` |
-| 4ql | `thr_pend` | i32 | (printing `threshold~` only, cycle 84) 0, or outlet + 1 of a bang made at the LAST sample of a `pdlang_process` call, held for the next call (0 at init) |
-| 4qm | `thr_pts` | i32 | (printing `threshold~` only, cycle 84) the held bang's sample timestamp; the next call prints it, stamped 4qm, before its first sample's timed delivery |
+| 4ql | `thr_pend` | i32 | (printing `threshold~` only) 0, or outlet + 1 of a bang made at the LAST sample of a `pdlang_process` call, held for the next call (0 at init) |
+| 4qm | `thr_pts` | i32 | (printing `threshold~` only) the held bang's sample timestamp; the next call prints it, stamped 4qm, before its first sample's timed delivery |
 
-A timed template is now a print OR an action (`TimedPlan::acts`, empty on every earlier plan): delivered like a print
+A timed template is a print OR an action (`TimedPlan::acts`, empty in every other plan): delivered like a print
 (before the sample, table order), an action stores a `sig~` value, sets 4qh := (v != 0) ? 1 : 0 and 4qi := 0
 (`threshold~`'s right inlet), or sets 4qf := 1. After the sample's signal, `pdlang_process` evaluates the
 `snapshot~` input (if 4qf: 4qg := that sample, then 4qf := 0) and runs `__hv_schmitt_f` on the `threshold~` input
 (4qh / 4qi), calling `pdlang_host_print(ctx, label, now, [bang], 1)` for each print an outlet's bang reaches. No call
 depends on the host's block partition (unit test `sigctl_targets_delivery`: blocks of 1024 and 7 / 1500 / 64).
 
-**Cycle 56 (additive): several `snapshot~`s; timed plans below the sample-rate floor** (DESIGN-control-runtime section 24).
+**Several `snapshot~`s; timed plans below the sample-rate floor** (DESIGN-control-runtime section 24).
 A plan with K root `snapshot~`s allocates K (4qf, 4qg) pairs, in `SigCtl::snaps` order (hvcc's signal-function order),
 where the cells 4qf / 4qg stood; a `TAtom::Snap(k)` atom reads pair k's 4qg, a `TAct::SnapArm(k)` action sets pair k's
-4qf. With K = 1 the layout is exactly cycle 53's (one pair, same position; `--compare-bin` vs `e5d2920`: corpus 2388 / 0,
-master corpus-errors 1026 identical + the retired r53_01 x 6, negative 336 / 0). After the sample's signal,
+4qf. With K = 1 the layout is the table's above (one pair, same position). After the sample's signal,
 `pdlang_process` services the pairs in that order.
 
-*Timed plans below the sample-rate floor (B62, defined, never out of bounds).* A timed tree that the unrestricted
+*Timed plans below the sample-rate floor (defined, never out of bounds).* A timed tree that the unrestricted
 exploration cannot tabulate (more than 64 sample-rate-dependent orderings) is built again assuming `sr >=
 TIMED_SR_FLOOR_HZ` (8000 Hz); the plan records it (`TimedPlan::sr_floor`). `pdlang_init` still evaluates every remaining
 guard on the run-time u32 sums. For `sr >= 8000` the trace is hvcc's. Below it, two timestamps that only tie (or invert by
@@ -524,10 +518,10 @@ the one-sample `snapshot~` term) at such a rate keep the order they have at 8 kH
 hvcc's (as for `sr > pdlang_ctx_max_sr()`), every table index stays in bounds. Every plan the unrestricted exploration
 tabulates has `sr_floor = None` and is unchanged. Unit test `b62_floor_only_when_unrestricted_tree_is_too_large`.
 
-**Cycle 46 (additive): the run-time control queue** (`control::QueuePlan`, docs/DESIGN-control-runtime.md section 14).
+**The run-time control queue** (`control::QueuePlan`, docs/DESIGN-control-runtime.md section 14).
 Only in a control patch the RUN-TIME QUEUE path lowers (a self-rearming delay: `metro`, control `line`, a `del` /
 `pipe` re-arming its own left inlet), ONE block of 4-byte words follows the cells of 4a-4l (such a patch has no 4m-4q
-table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differing):
+table):
 
 | order | words | type | per |
 |---|---|---|---|
@@ -536,24 +530,24 @@ table; every earlier patch keeps its layout and bytes, `--compare-bin` 0 differi
 | words | type | content |
 |---|---|---|
 | 0 | u32 | `q_min`: a lower bound of the earliest queued ts (`0xFFFFFFFF` = empty); `pdlang_process` calls the dispatcher only when `q_min <= now` |
-| 1 | i32 | `q_head`, the first node of the pending list (`-1` = empty; hvcc mode since cycle 121, libpd / pdlang mode since cycle 122, where it replaced `q_seq`, the next insertion number) |
+| 1 | i32 | `q_head`, the first node of the pending list (`-1` = empty) |
 | N | u32 | `ts` per queue node (the message's timestamp, samples) |
-| N | i32 | `next` per node, the next node in its list (pending or free; `-1` = none; libpd / pdlang mode before cycle 122: `seq` per node) |
+| N | i32 | `next` per node, the next node in its list (pending or free; `-1` = none) |
 | N | i32 | `tgt` per node: the dispatch target (0 = the loadbang); meaningful only while the node is pending |
 | N x P | f32 | the payload floats per node (P = the most floats of any scheduled message) |
 | D | u32 | per `__delay`: its delay in samples (`cDelay_init`'s `hv_millisecondsToSamples` at the run-time sr) |
-| S | i32 | per `__delay`, in delay order: its slots, the node index or `-1`. hvcc mode: 8 each (`HvControlDelay.h:20`), S = 8 x D. libpd / pdlang mode (cycle 125): `max(8, bound)` each, the proven pending bound (at most the pool cap: 256 by default, `--max-pending-messages=<n>`, docs/CLI.md), so S = 8 x D unless a delay's bound is above 8; a capped pool (`delay-pool-cap`) holds exactly the cap, below 8 too |
+| S | i32 | per `__delay`, in delay order: its slots, the node index or `-1`. hvcc mode: 8 each (`HvControlDelay.h:20`), S = 8 x D. libpd / pdlang mode: `max(8, bound)` each, the proven pending bound (at most the pool cap: 256 by default, `--max-pending-messages=<n>`, docs/CLI.md), so S = 8 x D unless a delay's bound is above 8; a capped pool (`delay-pool-cap`) holds exactly the cap, below 8 too |
 | K | u32 | the samples of each distinct CONSTANT ms a dispatch sets as a delay (computed once by init) |
 | C | f32 | the state cells: `__var` values, stateful binop `k`s, `__if` `k`s (init = their creation values); a run-time table's points (ctx ABI: only a table of fewer than 256 points; a larger one's points are its own block, `mtab_<name>`, and the cells after it move down by its points) |
 | 1 | f32 | `(float) sr` (`system samplerate`) |
 | 2 | u32 | the bits of the f64 `sr` (lo, hi): a run-time ms -> samples conversion in f64 |
-| 1 | i32 | scratch (a branchless cancel's sink); libpd / pdlang mode since cycle 122: `q_hint`, the node `pdlang_q_ins` linked in last while it is still pending (`-1` = none) |
-| 1 | i32 | hvcc mode only (cycle 121), the LAST word of the block (after `q_hcnt` and the env~ words): `q_free`, the first node of the free list (`-1` = none). libpd / pdlang mode (cycle 122) keep `q_free` in word 0 instead (below) |
+| 1 | i32 | scratch (a branchless cancel's sink); libpd / pdlang mode: `q_hint`, the node `pdlang_q_ins` linked in last while it is still pending (`-1` = none) |
+| 1 | i32 | hvcc mode only, the LAST word of the block (after `q_hcnt` and the env~ words): `q_free`, the first node of the free list (`-1` = none). libpd / pdlang mode keep `q_free` in word 0 instead (below) |
 | U | u32 | libpd / pdlang mode only, after the pd words: per `__delay`, in delay order, its used-slot bitmap of `ceil(slots / 32)` words (bit `s % 32` of word `s / 32` set while slot `s` holds a node; the bits past the last slot always set). A schedule takes the lowest free slot from it (docs/DESIGN-delay.md section 11, "The pool as data") |
 | N | i32 | libpd / pdlang mode only: per node, the slot of its delay's pool it was last scheduled into (0 at init); a dispatch frees that slot when it still holds the node |
 | 2 x M | ptr | ctx ABI, after every other word: per run-time table of 256 points or more (M of them, plan order), its block's base-pointer word (two words, `align 4`); `pdlang_init_blocks` stores the block's base there and the queue functions load it |
 
-**hvcc mode's queue is hvcc's `HvMessageQueue` (cycle 121, B115 part 1).** A pool of the N nodes, a free list and a
+**hvcc mode's queue is hvcc's `HvMessageQueue`.** A pool of the N nodes, a free list and a
 pending list sorted by `ts`, linked through `next`: `pdlang_init` puts node 0 (the loadbang) alone on the pending list
 and nodes 1 .. N-1 on the free list in index order. `pdlang_q_ins(block, ts)` takes the free list's head, sets its
 `ts` and links it after every pending node with `ts <=` its own (`mq_addMessageByTimestamp`: FIFO on equal times,
@@ -563,8 +557,7 @@ delay's `stop` / retrigger (`cDelay_clearAll`), a flushed node after its body, a
 (`mq_pop`, found at the head). `pdlang_q_run` then pops from the head instead of scanning: while the head is due it
 clears the head's delay slot, calls its body with its own `ts` and unlinks it; else it stores the head's `ts` (or
 `-1`) as `q_min`. A new message costs O(1) for the node plus a walk over the pending nodes due no later than it, a
-pop O(1), a delay's clear a walk to the node; every master operation was O(N) (a first-free scan, a smallest-`(ts,
-seq)` scan per pop). libpd / pdlang mode use the same pool and list since cycle 122 (section "libpd mode: the run-time
+pop O(1), a delay's clear a walk to the node. libpd / pdlang mode use the same pool and list (section "libpd mode: the run-time
 queue on Pd's 64-sample tick" below).
 
 `N = S + 1 + F` (S = the slots above, D = `__delay` objects, F = delays some dispatch flushes): every queued message
@@ -575,7 +568,7 @@ body, `QDelay::bound`; DESIGN-control-runtime.md section 46) or refuses the patc
 run time. `pdlang_init` stores every word (node 0 = hvcc's ctor bang @ ts 0 to `__hv_init`; the
 rest free; slots `-1`; delays and constant-ms samples from the run-time sr, f64 math in init) and prints NOTHING.
 `pdlang_process`, per sample before the sample, runs `pdlang_q_run(block, ctx, now)` when `q_min <= now`: it
-repeatedly takes the smallest `(ts, seq)` node (hvcc mode since cycle 121: the pending list's head, above); if its ts is later than `now` it stores it as `q_min` and returns;
+repeatedly takes the pending list's head (above); if its ts is later than `now` it stores it as `q_min` and returns;
 else it clears that node's delay slot, calls the target's body (`pdlang_q_t<k>(block, ctx, ts, payload)`, the
 message's OWN ts) and frees the node (`mq_pop` after `sendMessage`). A body evaluates hvcc's graph from the
 delay's outlet in f32 (state cells read and written in place), calls `pdlang_host_print(ctx, label, ts, atoms, n)`,
@@ -584,23 +577,22 @@ partition gives the same calls (unit test `queue_delivery_tests`). The render AB
 `[W x i32]` alloca and passes a NULL ctx. A run-time ms (a computed float into a `del` / `pipe` right inlet) is
 converted in f64 inside the dispatch (ARM: soft-double calls there). Examples (measured from the emitted IR):
 test-metro.pd: D = 2, N = 17, W = **81** words, `pdlang_ctx_size()` = **336**; test-line.pd: W = **157**,
-**640** bytes. (Cycle 121, hvcc mode: W is one more, `q_free`; the ctx sizes 336 / 640 / 7280 of test-metro, test-line
-and test-notein are unchanged, measured by `35ea9b65:harness/evidence/hvqueue-cycle121/ctx_sizes.sh`.)
+**640** bytes. (hvcc mode: W is one more, `q_free`, within the same ctx sizes 336 / 640 / 7280 of test-metro, test-line
+and test-notein.)
 
-**Cycle 50 (additive): control tables** (`control::table_defs`, docs/DESIGN-control-runtime.md section 18). Only in
+**Control tables** (`control::table_defs`, docs/DESIGN-control-runtime.md section 18). Only in
 a patch that USES control tables (`control::uses_control_tables`: a `tabread` / `tabwrite` box or an `#X array`
 record), one slot per declared table (a `table NAME [SIZE [@hv_table]]` object or an `#X array` record) follows
 EVERY other slot of the module (4a-4r and the k-rate constants), in declaration order (`#X array` records in
-file order, then `table` objects in node order); every earlier patch keeps its layout and bytes (`--compare-bin` vs
-`19b1314`: corpus 2388 / 0, corpus-errors 864 / 0, corpus-negative 336 / 0 differing):
+file order, then `table` objects in node order):
 
 | order | words | type | per |
 |---|---|---|---|
 | 4s | `tabT_buf` | f32 x `len` | one control table: hvcc's `HvTable` buffer (`hTable_getLength` = `hTable_getSize` = `len` under HV_SIMD_NONE) |
 
 * **Size.** `len` is hvcc's: an `#X array` with `n` `#A` values = `n` when `n > 0` (HLangTable), after pd2hv's
-  `finalize_array` appended `max(SIZE, n) - SIZE` zeros to an array it finalizes (cycle 51, B59:
-  DESIGN-control-runtime §18), else `int(SIZE)`; a `table` object = its integer SIZE, 0 when absent. A zero-length table gets NO slot.
+  `finalize_array` appended `max(SIZE, n) - SIZE` zeros to an array it finalizes
+  (DESIGN-control-runtime §18), else `int(SIZE)`; a `table` object = its integer SIZE, 0 when absent. A zero-length table gets NO slot.
   At most 2^20 floats per table (4 MiB), else refused (r50_08). No SIMD padding and no mirror word: nothing pdlang
   emits reads past `len` (hvcc allocates `size + HV_N_SIMD`; under HV_SIMD_NONE `size == len`).
 * **Alignment.** 4 bytes (the slot grid). hvcc's SIMD buffer alignment is not needed: no vector load touches a table.
@@ -613,15 +605,15 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   from the static or timed schedule is FOLDED at compile time on a copy of the same contents (its reads become
   print atoms), and a table reached from the run-time queue (`metro`) or by a signal object (`tabwrite~`, and
   `tabosc4~` in hvcc mode) is refused; hvcc mode's `tabplay~` reads the table as Pd's class does (`hv_table_of`).
-  Cycle 164 (w1-hvtabread): an hvcc-mode `tabread~` / `tabread4~`
+  An hvcc-mode `tabread~` / `tabread4~`
   over a table nothing writes reads a private constant copy of hvcc's table (these contents, `table_defs`), not these
   words; one over a table a control `tabwrite` writes is refused. In libpd / pdlang mode a read-only table
   (nothing in the patch writes, loads or sends to it) is read by `tabread~` / `tabread4~` / `tabosc4~` / `tabplay~` from a
   private constant copy of the
   table as vanilla Pd sizes it (`lower/eval/tabsig.rs`), not from these words. So the ctx copy is hvcc's state at
   `hv_<name>_new` (before the loadbang), not after the compile-time writes. There is no host API (`hv_table_get` /
-  `@hv_table` accessors) this cycle.
-* **Cycle 147 (w2-tabwrite, additive): a written table in libpd / pdlang mode.** A table a message-driven `tabwrite~`
+  `@hv_table` accessors).
+* **A written table in libpd / pdlang mode.** A table a message-driven `tabwrite~`
   writes (one writer, every `tabread~` / `tabread4~` of it run before the writer in Pd's DSP order,
   `lower/eval/tabsig.rs` `tabw_writer`) gets a run-time copy of its own, in a filter slot (`FilterKind::PdTab`, keyed
   by the writer, allocated with the other filter slots, so it sits where they do, not after 4s): `130 + n` 4-byte words
@@ -641,7 +633,7 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   1 `start` / `bang`, 2 `stop`), both 0 at init; a tick's last message wins, and the signal side sets
   `phase = onset > 0 ? trunc(onset) : 0` (start) or MAX_PHASE (stop) and clears the command. A writer that takes no
   message never records: its table stays read-only (the constant copy, no slot).
-* **Cycle 148 (w1-tabosc, additive): `tabosc4~` in libpd / pdlang mode.** Each `tabosc4~` gets one filter slot
+* **`tabosc4~` in libpd / pdlang mode.** Each `tabosc4~` gets one filter slot
   (`FilterKind::PdTabOsc`, keyed by its node, allocated with the other filter slots) of 6 4-byte words
   (`lower/eval/tabsig.rs` `TABOSC_*`): words 0-1 Pd's `x_phase` (f64, init 0: `pd_new` zeroes the object), words 2-3
   the running `dphase` of the tick (f64, recomputed from `x_phase` at each tick start, init 0), word 4 the sample's
@@ -649,8 +641,8 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   `tabosc4_tilde_dsp` does). After a tick's last sample `x_phase` is renormalised as d_osc.c does. A read-only table is
   read from its private constant copy, a table a message-driven `tabwrite~` writes (readers first) from words 130- of
   the writer's `PdTab` slot. f64 words are accessed with `align 4`. Render ABI: the same words in an entry-block
-  alloca. Cycle 151: the phase inlet takes queue cells (below); `set` is refused.
-* **Cycle 151 (w1-taboscphase, additive): `tabosc4~`'s phase inlet in libpd / pdlang mode.** A `tabosc4~` with a
+  alloca. The phase inlet takes queue cells (below); `set` is refused.
+* **`tabosc4~`'s phase inlet in libpd / pdlang mode.** A `tabosc4~` with a
   control edge into inlet 1 (Pd's float inlet `ft1`) takes the run-time queue route (4r) and gets two queue cells
   (`QueuePlan::tabo_cells`, allocated after the `tabwrite~` and `tabplay~` cells and before the `sig~` cells): the
   phase (f32, Pd's t_float) and a pending flag (0 none, 1 set), both 0 at init. A float (or a list whose first atom is
@@ -659,8 +651,8 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   `x_phase` (`tabosc4_tilde_ft1`), over the previous tick's renormalised value, and clears the flag; on any other
   sample the flag waits. So the last phase before a tick start wins, as in Pd, where messages run between ticks and the
   perform reads `x_phase` only at the tick start. In pdlang mode a host message delivered mid-tick at its own sample
-  (K4) therefore takes effect at the next tick start. The filter slot is unchanged (6 words).
-* **Cycle 149 (w1-tabplay, additive): `tabplay~` in libpd / pdlang mode.** Each `tabplay~` a signal tree reaches gets
+  therefore takes effect at the next tick start. The filter slot is unchanged (6 words).
+* **`tabplay~` in libpd / pdlang mode.** Each `tabplay~` a signal tree reaches gets
   one filter slot (`FilterKind::PdTabPlay`, keyed by its node, allocated with the other filter slots) of 2 4-byte words
   (`lower/eval/tabsig.rs` `TABPLAY_*`): word 0 Pd's `d_phase` (i32, init 0x7fffffff: not playing, as
   `tabplay_tilde_new`), word 1 Pd's `x_limit` (i32, init 0). Each sample it outputs `table[phase]` and advances `phase`
@@ -673,7 +665,7 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   (64-bit truncation, `start < 0 -> 0`, `limit = length > 0 ? (int)(start + length) : 0x7fffffff`, `phase = start`;
   an onset of 2^31 or more, where Pd reads outside the array, leaves it silent) or `_stop` (`phase = 0x7fffffff`) and
   clears the command. A player that takes no message never plays (no cells).
-* **Cycle 150 (w1-tabplaydone, additive): `tabplay~`'s right (done) outlet in libpd / pdlang mode.** A message-driven
+* **`tabplay~`'s right (done) outlet in libpd / pdlang mode.** A message-driven
   player whose right outlet is connected (`QueuePlan::tabp_dones`) gets one more queue cell, the fired mark (f32, 0 at
   init), appended after every earlier cell (after the `threshold~` cells), and one queue target, the bang out of
   outlet 1 (`tabplay_tilde_tick`). Each sample its kernel `pdlang_qtpdone<k>` (after the sample's signal, in Pd's DSP
@@ -726,9 +718,9 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   Pd's table as loaded. Render ABI: the same ring as an internal global, re-seeded at every call. No new block-table
   entry: the ring is the existing hot-block `srblk<I>_buf` class (docs/DESIGN-memory.md, the hot block's row).
 * **Unused tables.** A patch whose `table` objects nothing reads or writes (hvcc's test-table: one `table hello
-  256`) gets no slot: nothing could observe it, and every such earlier patch keeps its bytes.
-* **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table, cycle 33) keeps its delay-line
-  slot only (no second copy: test-vd.pd's bytes are unchanged).
+  256`) gets no slot: nothing could observe it.
+* **Delay tables.** A `table del-NAME` the delay-line plan owns (a bare vd~ table) keeps its delay-line
+  slot only (no second copy).
 * **Render ABI.** `pdlang_render` holds no table storage (nothing reads it at run time); its print trace is the same
   folded trace.
 
@@ -736,7 +728,7 @@ Example (measured from the emitted IR): test-tabread.pd = 2 earlier words + `tab
 byte offset 8 = 20 B -> `pdlang_ctx_size()` = **32**. Unit test `ctx_control_table_storage_init` runs `pdlang_init` on
 a 0xA5 ctx and reads the words back.
 
-`dac~` channel arguments (B24, cycle 36) change no state: they only select which dac~
+`dac~` channel arguments change no state: they only select which dac~
 inlet feeds pdlang's L / R output channel. The output stays two channels (`out[0]` = L, `out[1]` = R); a
 `dac~ 1` patch (one channel in hvcc) writes `+0.0` on R.
 
@@ -825,7 +817,7 @@ class in `pdlang_block_info`):
 
   The suite renders rows at host blocks 37, 32 and 480 (`tests/cases/hostblock.mk`).
 - **Host messages in pdlang mode** reach a unit patch at the start of the next tick, as in libpd mode: the run split at a
-  host message's own sample (K4) is not taken, because the segments after the first would see it at earlier samples.
+  host message's own sample is not taken, because the segments after the first would see it at earlier samples.
 - **Not carried yet** (the lowering refuses the patch naming the first it finds; `bgm_units` in
   `crates/pdlang-codegen/src/lower/build.rs`): the render ABI, a one-sample `s~` / `r~` variable, table writers and a
   `tabreceive~` over a table a `tabsend~` writes, the static control schedule's `snapshot~` / `threshold~`, a signal ->
@@ -882,8 +874,7 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
   likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `svf~`, which has four outlets: 16
   boxes use 64 entries and the 17th is refused at 68; `peak` and `trough` have three: 21 boxes use 63 and the 22nd is refused
-  at 66, and two-outlet classes fill it with 32 instances exactly). Before the check a 33rd instance was a run-time `no such class` post and an inert box
-  (the host's `pdlang_ext_failed()` counted it), and a 33rd class `class table full`. The lets are counted from the
+  at 66, and two-outlet classes fill it with 32 instances exactly). The lets are counted from the
   descriptors' `inlets` / `outlets` lines (`externals/descriptors/<class>.desc`), which the constructor's own calls
   produced. Moving the state into the ctx is a later step.
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
@@ -964,7 +955,7 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   numbered in creation order) is one state cell of the queue (`QueuePlan::ext_clocks`, appended after the cells that exist
   without it) holding the clock's pending node's index plus one as an f32 (0 = not set), one dispatch target that fires
   the clock, and two queue nodes in the capacity (the pending one, and the running one while its callback sets the clock
-  again); a patch with no external clock has none of them, and its layout and IR are as before. Three more shim entries
+  again); a patch with no external clock has none of them. Three more shim entries
   carry the clock path, all called only in a patch with such a box: `pdlang_ext_set_systime(double units)` before each
   `perform` (the tick end `A` in Pd time units) and each call or firing (the dispatched node's time), so `clock_delay` reads
   Pd's logical time; `pdlang_ext_clock_take(int inst, int n)` after each of them, which returns -1 when the external did not
@@ -987,14 +978,14 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   `pdlang_process` loads it once per call. A store/load round trip is exact.
 - `pdlang_process` runs the SAME per-sample body (`emit_block_loop`, shared with the
   render path) with `block_base = 0`, `bs = n`. No arithmetic is added or reordered;
-  0 fast-math flags (C2).
+  0 fast-math flags.
 
 ## ARM (thumbv7em-none-eabihf, cortex-m4): hard-float ABI, FPv4-SP-D16
 
 `render-emit-ctx-arm` (and `render-emit-mul-arm`) emit through
 `lib.rs` `emit_arm_object` = `emit_object_for_triple(.., ARM_TRIPLE
-"thumbv7em-none-eabihf", ARM_CPU "cortex-m4", ARM_FEATURES "+vfp4d16sp")`. Since
-cycle 25 (R17) the object is a true **Cortex-M4F** object:
+"thumbv7em-none-eabihf", ARM_CPU "cortex-m4", ARM_FEATURES "+vfp4d16sp")`. The
+object is a true **Cortex-M4F** object:
 
 - **AAPCS-VFP (hard-float) calling convention**: `sr` (double) arrives in `d0`
   (`pdlang_init`: `vmov rX, rY, d0`), `out` in `r0`, `n` in `r1`; the object
@@ -1004,23 +995,20 @@ cycle 25 (R17) the object is a true **Cortex-M4F** object:
   references. The k-rate f64 math in `pdlang_init` (`2^32/sr`, the coefficient
   formulas) is lowered by LLVM to libgcc soft-double calls (`__aeabi_ddiv`,
   `__aeabi_dmul`, `__aeabi_d2iz`, `__aeabi_d2f`) — IEEE-754 correctly-rounded, i.e.
-  the same values the VFPv4-D32 instructions produced. The per-sample loop is
-  f32-only and unchanged.
+  the same values as VFPv4-D32 double instructions. The per-sample loop is
+  f32-only.
 
 Link with the OWL flags: `arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb
 -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs <host.c> <obj> -lm` (`-lm`
 because patches with bp~/hip~/lop~ call `cosf`/`fminf` etc. at init).
 
-Root cause of the pre-cycle-25 soft-float objects (fixed): LLVM's `Triple`
-constructor parses an UN-normalized string positionally (arch-vendor-OS-env), so
-`thumbv7em-none-eabihf` had environment = Unknown, `isTargetHardFloat()` was false
-and the TargetMachine defaulted to `FloatABI::Soft`. `emit_object_for_triple` now
-normalizes the triple (as `llc -mtriple` does) to `thumbv7em-none-unknown-eabihf`;
-the module is stamped with that normalized string (the only `.ll` change). And
-LLVM's `+vfp4` feature means VFPv4-**D32 with double precision**, which a
-Cortex-M4F lacks; `+vfp4d16sp` (= the cortex-m4 default FPU) is correct. Native and
-wasm bytes are unaffected (`wasm32-unknown-unknown` is already normalized).
-Not run on hardware or an emulator (D16; no `qemu-system-arm` here).
+LLVM's `Triple` constructor parses an UN-normalized string positionally (arch-vendor-OS-env),
+so `emit_object_for_triple` normalizes the triple (as `llc -mtriple` does) to
+`thumbv7em-none-unknown-eabihf`, whose environment gives the hard-float ABI; the module is
+stamped with that normalized string (`wasm32-unknown-unknown` is already normalized).
+LLVM's `+vfp4` feature means VFPv4-**D32 with double precision**, which a Cortex-M4F
+lacks; `+vfp4d16sp` (= the cortex-m4 default FPU) is its FPU.
+Not run on hardware or an emulator (no `qemu-system-arm` here).
 
 ## Maths imports: `-fmath=host`
 
@@ -1045,7 +1033,7 @@ never call the host. `pdlang.h` declares every import; `-emit-header` lists each
 undefined, so a link without them fails with the names. `examples/host-c/hostmath_libm.c` defines every one as its libm
 function (the output is then the default build's, byte for byte: the `-fmathhost` rows of `tests/cases/hostmath.mk`).
 
-## Control output: the `pdlang_host_print` import (cycle 39, task 39.1)
+## Control output: the `pdlang_host_print` import
 
 A module whose static control schedule contains a `print` (hvcc `HLangPrint.py` → `__print`,
 `ControlPrint.py:46-47` `cPrint_onMessage(_c, m, "<label>")`) DECLARES — never defines —
@@ -1056,9 +1044,8 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
                        const pdlang_atom *atoms, int32_t n);
 ```
 
-- **Additive.** The declaration (and its rodata) is emitted ONLY when a `print` op exists; every
-  other module is byte-identical (cycle-39 `--compare-bin`: 0 differing on 17 corpora,
-  `35ea9b65:harness/evidence/print-cycle39/logs/compare-bin.log`). `pdlang_init` / `pdlang_process` keep their
+- **Additive.** The declaration (and its rodata) is emitted ONLY when a `print` op exists; no
+  other module has them. `pdlang_init` / `pdlang_process` keep their
   signatures; the host resolves the symbol at link time (native: the host object; wasm32: the shim,
   linked by wasi-sdk, so it is not an import of the final wasm module; thumbv7em: the firmware).
 - **Arguments.** `ctx` = the pointer the host passed to `pdlang_init` (ctx ABI) or NULL (the
@@ -1070,7 +1057,7 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   atom whose `s` points into the plan's symbol table, private rodata `pdlang_qsyms` (its strings) and `pdlang_qsymoff`
   (one `u32` offset per id), emitted only when such a symbol is printed: no ctx word. The struct is laid out by LLVM's data layout = the target's C ABI
   (16 bytes on x86-64, 12 on wasm32 / thumbv7em). `ts_samples` = hvcc's message timestamp; today
-  always 0 (see scope). Under `-fcompat=libpd` (cycle 109) every path's `ts_samples` is instead Pd's logical time while
+  always 0 (see scope). Under `-fcompat=libpd` every path's `ts_samples` is instead Pd's logical time while
   the print runs, `floor(s * 64 / TPT + 2^-7)` (docs/DESIGN-pd-ticks.md "`print` time as built"; the timed path
   keeps it in the libpd-mode-only per-event tables `tev_pts` / `tdv_pts`), not the delivery sample.
 - **When.** From `pdlang_init`, for the loadbang instant, in hvcc's synchronous depth-first dispatch
@@ -1092,16 +1079,16 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   reports the queue's text (the static schedule's plan holds no `bang~`). A patch with a `print`
   op may also have a `dac~` with no connected inlet; without one (or a host send) that `dac~` is
   refused (`no-output`).
-- **Cycle 40 (B34):** `inf` / `infinity` / `nan` creation-argument TEXT (any case, signed) where
+- **Non-finite argument text:** `inf` / `infinity` / `nan` creation-argument TEXT (any case, signed) where
   hvcc expects a float is refused before lowering (`pdparse::check_nonfinite_args`; hvcc fails at
   generation). Numeric overflow (`1e39` -> +inf) is a number and stays accepted (`s3_b34_overflow_ok`).
-- **Cycle 45:** a `print` reached from a `del` / `pipe` / `timer` dispatch is lowered by the timed
+- **Timed prints:** a `print` reached from a `del` / `pipe` / `timer` dispatch is lowered by the timed
   path (cells 4m-4q above): called from `pdlang_process` with the message's own `ts_samples`, not from
-  `pdlang_init` (cycle 146: in the pd modes at the start of the tick holding its Pd time, reporting rule P's stamp). `herr39_e01` / `herr39_e05` are retired (their traces MATCH hvcc).
-- **Cycle 52:** a `print` behind a `receive` that a `list store` `send` reaches is called at the first sample of the
+  `pdlang_init` (in the pd modes at the start of the tick holding its Pd time, reporting rule P's stamp).
+- **Deferred prints:** a `print` behind a `receive` that a `list store` `send` reaches is called at the first sample of the
   NEXT block with the start of the block the send was made in as its `ts` (cells 4qa-4qe): the only print whose
   calls depend on the host's block size (hvcc's do too).
-- **Cycle 46:** a `print` reached from a run-time-queue dispatch (`metro`, control `line`, a self-rearming
+- **Run-time queue prints:** a `print` reached from a run-time-queue dispatch (`metro`, control `line`, a self-rearming
   `del` / `pipe`; cell group 4r) is called from `pdlang_process` with the message's own `ts_samples`; its float
   atoms are run-time f32 values (an entry-block `pdlang_atom` array filled per call).
 - **The static schedule's dispatches (libpd / pdlang mode):** a `print` a scheduled `del` bang or a control
@@ -1110,9 +1097,9 @@ void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples,
   (rule P: libpd mode the sample of its Pd time, pdlang mode of its sample-clock time), set at init in one i32 state
   cell per dispatch that prints (`ctl_pts<d>`; docs/DESIGN-control-runtime.md, the static schedule's print rule).
 - **Scope (refused, hard errors):** a `print` reached from a scheduled `del` bang in an hvcc-mode patch the
-  timed path does not lower (cycle 39 text, e.g. a dispatch that also drives a signal object), a label with `$`, backslash or quote
+  timed path does not lower (e.g. a dispatch that also drives a signal object), a label with `$`, backslash or quote
   (`herr39_e04`), a symbol atom in a message box that can reach anything but a `print`
-  (`herr39_e03`, the pre-cycle-39 text), and everything the static schedule already refused.
+  (`herr39_e03`), and everything the static schedule already refused.
 - **Known gap:** the signal sweep's render shims do not define the hook, so a print + signal patch
   is not a `harness/corpus.txt` row (its link would fail); its trace and its audio are gated by the
   compliance suite's row `ctlprobe-p3_order_width_dac-hvcc` (`tests/cases/ctlprobe.mk`, `trace` and `exact` vs
@@ -1127,7 +1114,7 @@ void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
 ```
 
 - **Additive.** The declaration, `pdlang_fmt_g4` (the internal `%.4g` formatter) and the kernel exist only in a module
-  with a `print~`; every other module is unchanged. A host defines the hook only to link a patch that uses
+  with a `print~`; no other module has them. A host defines the hook only to link a patch that uses
   `print~`. hvcc mode lowers no `print~` (hvcc rejects the class). The name is never prefixed (`--symbol-prefix`).
 - **Arguments.** `ctx` is the pointer the host passed to `pdlang_init`. `ts_samples` is the sample count of the tick's
   end (`64 (k + 1)` for the tick `k`), in the unit of `pdlang_host_print`'s `ts_samples`; at 48 kHz the first tick's
@@ -1154,7 +1141,7 @@ void pdlang_host_print_str(void *ctx, uint32_t ts_samples, const char *s);
   (`-O2`, a hook that only counts); an unarmed `print~` adds the stage store and the tick-end test to each sample:
   about 18 ns per 64-sample tick (71 against 53 ns for a `phasor~ -> dac~` patch).
 
-## Host message input: `pdlang_send` (cycle 54, B60 step 1; by descriptor index since host ABI 2)
+## Host message input: `pdlang_send` (by descriptor index since host ABI 2)
 
 ```c
 int32_t pdlang_send(void *ctx, int32_t receiver, double delay_ms,
@@ -1186,8 +1173,8 @@ input: there a host receiver never fires.
 - **Timestamp:** `ts = now + (uint32_t)(max(0, delay_ms) * (sr / 1000.0))`, f64, with `now` = the samples processed
   so far = hvcc's `blockStartTimestamp` between `process` calls [Q1] (a NaN / huge delay is C UB in hvcc; pdlang's
   `fptoui` is not characterised).
-- **Queue order:** the message becomes a node of the run-time control queue (4r) with the next insertion number (hvcc
-  mode since cycle 121: inserted directly into the sorted pending list after every node due no later, `pdlang_q_ins`;
+- **Queue order:** the message becomes a node of the run-time control queue (4r) (inserted
+  directly into the sorted pending list after every node due no later, `pdlang_q_ins`;
   hvcc's `HvLightPipe` buffer is not built: draining it at the next `process` would insert the same nodes in the same
   order, after a copy, so the direct insert is the same order with less work), so it runs at its `ts`, FIFO behind every message already queued for that ts — hvcc drains its input queue into `mq`
   at the start of the next `process()` and `mq_addMessageByTimestamp` is FIFO on ties [Q4] [Q6]; nothing runs between a
@@ -1213,7 +1200,7 @@ input: there a host receiver never fires.
   bang: at `--host-atoms=float` only for an `@hv_event` or a plain receiver, at `all` for every receiver, as Pd's
   `[r NAME]` passes one on and hvcc's `hv_sendBangToReceiver` sends one, unless the receiver's bang arm does not compile, which is then left out
   and answered 0, DESIGN-host-abi.md section 2), the entry of a receive
-  hvcc delivers to but this plan could not make a host target (cycle 94, "Receives that HAVE an in-patch sender" below),
+  hvcc delivers to but this plan could not make a host target ("Receives that HAVE an in-patch sender" below),
   and when `K` host messages are already pending, `K` = `--max-host-pending` (256 by default, `HOST_NODES`; unit
   test `max_host_pending_bounds_the_pending_host_messages`, row `phab_pend` at `K` = 4 in every mode) (hvcc returns false when its 11 KB input ring buffer is
   full; the capacities differ). hvcc's `1` for a hash no receiver has (it queues the message and drops it at the drain,
@@ -1240,11 +1227,9 @@ message is sent to the index of its receiver's entry (`notein`: the floats note,
 `__hv_notein`). Every host in the tree sends through `pdlang_send`: the suite's `tests/host.c` (an event by name to its
 entry's index, an event by hvcc hash to the index of the input entry with that hash, one whose hash no entry has skipped
 and counted on stderr, as hvcc drops it), `harness/pdlang_param_shim.c`, `harness/pdlang_midi_shim.c`,
-`harness/owl/pdlang_owl_shim.c` and the loop repo's `pdlang-tools/bench/bench_pd_driver.c` (each `send <hash>` line to the index of the input entry
-with that hash, looked up in the descriptor's hash field, so their Python drivers still write hashes; the bench driver
-once after `pdlang_init`, outside its clock) and `examples/host-c/main.c` (by the index of its `Freq` entry, once through
-`pdlang_send` and once through the `pdlang_send_message` wrapper). The OWL wrapper (`PdlangPatch.cpp`, the operator's,
-D6) does the same lookup for `Channel-A` / `Channel-B` (`harness/owl/README.md`).
+`harness/owl/pdlang_owl_shim.c` (each `send <hash>` line to the index of the input entry
+with that hash, looked up in the descriptor's hash field, so their Python drivers write hashes) and `examples/host-c/main.c` (by the index of its `Freq` entry, once through
+`pdlang_send` and once through the `pdlang_send_message` wrapper). The OWL wrapper (`PdlangPatch.cpp`) does the same lookup for `Channel-A` / `Channel-B` (`harness/owl/README.md`).
 
 **Layout (cell group 4r, additive).** In a queue patch with host targets the node count is `N = S + 1 + F +
 K` (S = the delay slots, 8 x D in hvcc mode; `K` = `--max-host-pending`, 256 by default), the payload width `P >= M + 1`
@@ -1258,23 +1243,21 @@ receiver that takes one), each arm the message sent into the receives; `pdlang_s
 index-table word, which also gives the counts the target has an arm for (0 for another), and stores the header. Example (measured from the
 emitted IR, hvcc mode): verbatim `test-notein.pd` (`tests/patches/hvmidi/hvmidi-test-notein.pd`, D = 0): N = 257, P = 5, 2
 dispatch targets (the loadbang + `__hv_notein`), `pdlang_ctx_size()` = **8304** (7280 with a target per float count and
-P = 4). hvcc mode (cycle 121) adds `q_free` as the block's last word; libpd / pdlang mode
-(cycle 122) keep their block size (`q_free` and `q_hint` reuse two words); the 256 host nodes are still reserved in N
-and `q_hcnt` still bounds them (the
+P = 4). hvcc mode adds `q_free` as the block's last word; libpd / pdlang mode
+keep `q_free` and `q_hint` in two words of the block; the 256 host nodes are reserved in N
+and `q_hcnt` bounds them (the
 257th pending send returns 0; unit tests `hvqueue_tests::host_limit_and_pool_reuse` and
 `pdqueue_tests::host_limit_and_pool_reuse`). libpd / pdlang mode's direct insert is `pdlang_q_ins` at Pd's
-time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pending, the host receivers) are unchanged.
-pdlang mode (cycle 123) inserts at the sample-clock time `A + units(max((float)delay_ms, 0) * per)` ("libpd mode: the
-run-time queue" below, its pdlang-mode item; cycle 135: `units(max((float)delay_ms, 0))`, the exact ms); the API and its
-limits are the same.
+time `A + 14112 * max(0, delay_ms)`; the limits (1-4 floats or a bang, 256 pending, the host receivers) are hvcc mode's.
+pdlang mode inserts at the sample-clock time `A + units(max((float)delay_ms, 0))`, the exact ms ("libpd mode: the
+run-time queue" below, its pdlang-mode item); the API and its limits are the same.
 
-**pdlang mode: sample accuracy for host messages only (operator decision K4; cycle 124, B115 part 2b-ii, and cycle
-129, B122; the `sample-clock` deviation).** A host message is sample-accurate: it is set at the sample-clock time of
+**pdlang mode: sample accuracy for host messages only (the `sample-clock` deviation).** A host message is sample-accurate: it is set at the sample-clock time of
 the next sample to be processed plus its delay, `now + units(max((float)delay_ms, 0) * per)` (`now` = the samples
 processed so far), and is delivered at its own sample. A host stamps a message with its position k in the buffer being
 processed (the sample a control event belongs to) by sending it after that `pdlang_process` returns with `delay_ms = k *
 1000 / sr` (k samples in ms, as a double): it takes effect at offset k of the next buffer, exactly (the 1/128-sample
-slack absorbs the f32 rounding of `delay_ms * per`; cycle 135: of the f32 `delay_ms`). The latency is fixed, one buffer: samples are computed up to
+slack absorbs the f32 rounding of `delay_ms`). The latency is fixed, one buffer: samples are computed up to
 offset k without the message, the message is delivered, processing goes on to the next message's offset or the
 buffer's end. Messages at one offset keep their send order. `delay_ms = 0` is offset 0 (the next buffer's first
 sample). Everything the patch schedules itself (`del`, `metro`, `pipe`, `line`, feedback loops, the static schedule)
@@ -1285,15 +1268,15 @@ order). A host `line~` ramp starts at its offset (`control::PdLine::msg_mid`: fr
 target at the end of its `nticks`-th tick); a `line~` message delivered at a tick start keeps rule L. So with offsets
 of zero on tick-aligned buffers pdlang mode's timing is libpd mode's: a host that wants libpd's timing passes, as each
 message's offset, libpd mode's delivery sample relative to the buffer (the start of the tick that holds the message's
-time). Unit tests `pdsample_tests` (cycle 129: host offsets k = 0, 1, 63, 64, 100 of a 256-sample buffer,
+time). Unit tests `pdsample_tests` (host offsets k = 0, 1, 63, 64, 100 of a 256-sample buffer,
 `del`, `metro` over 1100 periods, `pipe`, `line`, `timer`, the static schedule, what a host body schedules, the
 `line~` ramp; 48 and 44.1 kHz, every host block size 256 / 64 / 37 / 1). libpd mode keeps Pd's rule: `A` is the last
 tick end and delivery is at tick starts (a message at k lands at the start of the tick holding `A + k`). hvcc mode:
 hvcc's own sample delivery (`blockStartTimestamp + samples(delay_ms)`).
 
-**Plain host receivers: a `r NAME` that nothing in the patch sends to (cycle 93, B-OP7 (c)).** hvcc keeps EVERY receive that has
+**Plain host receivers: a `r NAME` that nothing in the patch sends to.** hvcc keeps EVERY receive that has
 an outgoing connection as a receiver the host addresses by the hash of its name, `@hv_param` / `@hv_event` or not (quotes
-`35ea9b65:harness/evidence/hostr-cycle93/hvcc_quotes93.txt` HR01-HR05, HR09, HR10); `getParameterInfo` lists only the externed ones (HR11).
+HR01-HR05, HR09, HR10); `getParameterInfo` lists only the externed ones (HR11).
 **Which plain receives are exposed** (this paragraph and the next describe the exposed ones): in the public driver and the
 `render-emit-*` commands only the names `--host-receive=<name>,...` lists, or every connected one with `--host-receive-all`
 (hvcc's and libpd's rule, and the library's default); a value GUI's generated receive with no in-patch sender always is. Any other plain
@@ -1305,32 +1288,31 @@ entry of type 4 ("Host parameters": hvcc's getParameterInfo lists none, `pdlang_
 host receivers are plain ones has entries); no extra cell. The receives of one name are one receiver whose connections run in
 hvcc's priority order (deeper first, same level in file order, HR02 HR04). Which receives: a connected `r` / `receive` (or a GUI's
 generated `receive`, `5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt` G7) with a plain name that is no extern and no MIDI input name. For a receive NOTHING sends to (this
-paragraph's subject; cycle 94 added the ones with a sender, below) D102's proof rule must hold: **no object can send to a name chosen
+paragraph's subject; the ones with a sender are below) a proof rule must hold: **no object can send to a name chosen
 at run time** (no `list store`, no `s` whose right inlet is connected, no `s` with a name pdlang cannot read) and **no connected `s`
 or `;` part of the patch sends to that name**. A receive with NO outgoing
-connection is no receiver in hvcc (HR03) and cannot do anything: it is accepted as inert (it was refused as "host input"). The patch
+connection is no receiver in hvcc (HR03) and cannot do anything: it is accepted as inert. The patch
 takes the run-time queue path when that path lowers it (with or without a signal graph: the host-parameter path's couplings, `osc~`
-frequency, `sig~`, binop vars, `line~`, ...); otherwise it keeps the flow it had (D102's inert lowering with a warning, or its
-refusal, now followed by the queue's own cause: `; the run-time control queue refuses it: <cause>`).
+frequency, `sig~`, binop vars, `line~`, ...); otherwise it takes another control path (the inert lowering with a warning, or a
+refusal, followed by the queue's own cause: `; the run-time control queue refuses it: <cause>`).
 Recorded limits: **(1)** what a receiver takes is "What a receiver takes" above: floats up to `--max-host-atoms`, the bang,
 and at `--host-atoms=all` symbols and selectors (pd modes) or typed element lists into `[print]` receivers (hvcc mode);
 any other message answers 0 (hvcc's `hv_sendSymbolToReceiver` / `hv_sendMessageToReceiverV` deliver more). **(2)**
 `pdlang_render` has no host input: there such a receive never fires, and the build prints one `warning:` per name
 saying so (stderr only; the bytes are the same without it).
-Probes with hvcc's own traces and audio: the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk` (11 rows); 11 of the 16 OWL library patches that had
-this receive as their only run-time-queue blocker now MATCH hvcc (`35ea9b65:harness/evidence/hostr-cycle93/plib/`).
+Probes with hvcc's own traces and audio: the `hvfpar-p93*-hvcc` rows of `tests/cases/hvfpar.mk` (11 rows).
 
-**Receives that HAVE an in-patch sender (cycle 94, B102).** hvcc's receiver switch ignores senders (quotes `hostr`
+**Receives that HAVE an in-patch sender.** hvcc's receiver switch ignores senders (quotes `hostr`
 HR04 HR10 HR13), so a host message to `r NAME` reaches it although an `s NAME` or a `;` part of the patch also sends to it:
-judge 93's j93e (`loadbang -> 4 -> s hostM`, `r hostM -> print P`, a host 2 to `hostM`) prints `P: 4`, `P: 2` in hvcc and printed
-only `P: 4` in pdlang before cycle 94, with the host call reporting success. Now every exposed connected `r` (plain name,
+the probe j93e (`loadbang -> 4 -> s hostM`, `r hostM -> print P`, a host 2 to `hostM`) prints `P: 4`, `P: 2` in hvcc.
+Every exposed connected `r` (plain name,
 no extern, no MIDI input name) is a host receiver with the same target, type-4 entry, timestamp and queue order as above, whether or not
 anything sends to it, when it is exposed (above). The in-patch `s` is a synchronous call into the receivers' code and the host message a queued one stamped
 `now + delay`, so at one timestamp a host message runs after the nodes already queued for it and before those queued later
-(FIFO on ties; quotes `35ea9b65:harness/evidence/hostall-cycle94/hvcc_quotes94.txt` HA01-HA04), and the constructor's loadbang runs
+(FIFO on ties; quotes HA01-HA04), and the constructor's loadbang runs
 before a host message of ts 0. A patch with such a receive takes the run-time queue plan FIRST when the queue accepts it (so a
 static patch with an `s` / `r` pair gains the queueing `pdlang_send` and the queue layout: `docs/DESIGN-modules.md`). **No
-silent success:** (a) a plan the queue does not take (a `;` remote send, B39; a queue bound) stays on the static or timed
+silent success:** (a) a plan the queue does not take (a `;` remote send; a queue bound) stays on the static or timed
 schedule, so the name has no entry and `pdlang_send` is the stub (every call answers 0), and the compiler warns, once
 per receive name, on the ctx ABI; (b) a queue plan built WITHOUT the sent names (a bound: more dispatch targets or statements) exports the function and
 **returns 0** for the entry of each name left out (hvcc delivers; the reference machine answers 0 for its hash, never the 1 of
@@ -1339,17 +1321,16 @@ looks at the hash, HA08) has no index to send to. An `s` whose right inlet is co
 an hvcc error (HA05) and keeps its refusal. **A limit:** each such receive costs five dispatch targets with its whole body (~0.7 KB of
 code; a first host receiver costs the ~9 KB queue runtime), so a patch makes at most 8 GLOBAL names and 2 `$0`-derived
 (instance-private, "1002-x") names that have an in-patch sender host receivers, in file order (`SENT_HOST_GLOBAL_MAX`,
-`SENT_HOST_LOCAL_MAX` in `control/host.rs`); the rest are case (b) above (one warning per cause, answered 0). FascinationMachine V,
-with all of its 18 internal buses admitted, grew from 38096 to 49136 B ARM `.text` (hvcc 44860). The limit holds under
+`SENT_HOST_LOCAL_MAX` in `control/host.rs`); the rest are case (b) above (one warning per cause, answered 0). The limit holds under
 `--host-receive-all` only, where nobody chose the names; a receive the user exposed by name (`--host-receive=NAME`) is
 admitted whatever the count, and only the queue's own bounds (`MAX_QUEUE_TARGETS`, `MAX_QUEUE_STMTS`) can leave it out,
 with their cause (docs/DESIGN-host-abi.md section 7; unit test `sent_receives_exposed_by_name_are_not_capped`).
 FascinationMachine V's thumbv7em object `.text` with this rule: hvcc mode 19242 B with no plain
 receive exposed, 20036 B under `--host-receive-all` (3 of its 17 sent names admitted), 22496 B with all 17 named; pdlang mode
-35182 / 36976 / 41232 B (the loop's evidence `cycle352-worker1-r2ltdimm/fmv/`). Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
+35182 / 36976 / 41232 B. Probes: the `hvfpar-h94*-hvcc` rows of `tests/cases/hvfpar.mk` (8 trace / audio rows; the `;`
 sender h94g is the documented exception, a warning and no entry point).
 
-## Host output: the `pdlang_host_send` import (cycle 55, B60 step 2)
+## Host output: the `pdlang_host_send` import
 
 ```c
 void pdlang_host_send(void *ctx, int32_t send, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n);
@@ -1362,11 +1343,11 @@ thumbv7em: the firmware).
 
 - **When declared.** ONLY in a module whose run-time queue plan calls it: a patch holding `noteout` `ctlout` `bendout`
   `pgmout` `touchout` or `polytouchout`, whose libs/pd text ends in `s __hv_<x>out @hv_param` (pd2hv: an extern send, [P1]).
-  *Cycle 89 (B99 (a) + (c)):* also a patch holding `midiout` (libs/pd/midiout.pd: `s __hv_midiout @hv_param` fed directly by
+  Also a patch holding `midiout` (libs/pd/midiout.pd: `s __hv_midiout @hv_param` fed directly by
   the data inlet, `s __hv_midioutport @hv_param` fed by `[f $1]`; the pd modes' copy, `control/libs.rs` `PD_LIB_MIDIOUT`, has
   only the `__hv_midiout` send, the port passed with each byte), and a patch holding a USER `s __hv_<x>out @hv_param` with no
-  MIDI object (hvcc's generated function calls the send hook for any extern send, quotes
-  `35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt` MO10), and a patch with a plain `[s NAME]` / `[send NAME]`
+  MIDI object (hvcc's generated function calls the send hook for any extern send, quote
+  MO10), and a patch with a plain `[s NAME]` / `[send NAME]`
   or a `;` part to a name `--host-send=NAME` lists ("Host output from a `--host-send` name" under "Host parameters").
   No other module declares it, so its host need not define it (every object defines every entry point, but declares
   a hook, which the host defines, only where it calls it). Both ABIs
@@ -1377,7 +1358,7 @@ thumbv7em: the firmware).
   has one output entry, so the index names the send; `pdlang_param_info(send, &info)` gives its name and hvcc's hash of it
   (`info.hash`, `hv_string_to_hash`: `__hv_noteout` 0x0D1D4AC2, `__hv_ctlout`
   0xE5E2A040, `__hv_polytouchout` 0xD5ACA9D1, `__hv_pgmout` 0x8753E39E, `__hv_touchout` 0x476D4387, `__hv_bendout`
-  0xE8458013 (= test_midi_out.cpp's `HV_HASH_*OUT`, [D3]; unit test `midi_out_send_hashes_are_hvccs`); cycle 89: `__hv_midiout`
+  0xE8458013 (= test_midi_out.cpp's `HV_HASH_*OUT`, [D3]; unit test `midi_out_send_hashes_are_hvccs`); `__hv_midiout`
   0x6511DE55 (the raw MIDI byte message) and `__hv_midioutport` 0x165707E4 (the port, hvcc mode only; hvcc's test hook has no
   case for it)),
   which is what hvcc's hook is given. A host that dispatches on its output names looks their indices up once after
@@ -1407,15 +1388,15 @@ thumbv7em: the firmware).
   has no host receiver, so its `pdlang_send` is the stub and it has no `q_hcnt` word (unit test
   `host_send_import_only_when_needed`), but its `pdlang_param_info` lists its type-5 entries.
 - **Scope (refused).** A MIDI output object in a patch whose control part touches the signal graph through a coupling the
-  host-parameter path does not lower (cycle 88: r55_02 itself is lowered, see "Run-time control into the signal graph" below);
-  creation args beyond the abstraction's `\$k` (r55_03; cycle 89: `midiout 3 5` reads 3 and is lowered, as the MIDI input objects'
+  host-parameter path does not lower (r55_02 itself is lowered, see "Run-time control into the signal graph" below);
+  creation args beyond the abstraction's `\$k` (r55_03; `midiout 3 5` reads 3 and is lowered, as the MIDI input objects'
   extra arguments are, BF-29; a non-number creation argument stays refused); a message into a `s __hv_<x>out @hv_param` with fewer
-  floats than the hook reads or a non-float element (r55_04; cycle 89: HOST_SEND_SHAPE_REFUSAL), a symbol or a mixed message into
+  floats than the hook reads or a non-float element (r55_04, HOST_SEND_SHAPE_REFUSAL), a symbol or a mixed message into
   `__hv_midiout` / `__hv_midioutport` (HOST_SEND_ANY_SHAPE_REFUSAL), a symbol stored by `midiout`'s `[f $1]` (a symbol into the
-  port inlet: QUEUE_VALUE_REFUSAL, hvcc mode only; the pd modes post Pd's error and keep the port). *Cycle 89:* `midiout` and both sends are LOWERED (MIDIOUT_REFUSAL and r55_01 are gone), and
-  neither `__hv_midiout` nor `__hv_midioutport` is a host parameter any more (hvcc filters them from its out parameters like the
+  port inlet: QUEUE_VALUE_REFUSAL, hvcc mode only; the pd modes post Pd's error and keep the port). `midiout` and both sends are LOWERED, and
+  neither `__hv_midiout` nor `__hv_midioutport` is a host parameter (hvcc filters them from its out parameters like the
   other six, MO15): like them, each has a type-5 entry, never a type-1 one. Any other `s <name> @hv_param` is a host
-  parameter send (until cycle 58 it kept an earlier refusal; "Host parameters" below).
+  parameter send ("Host parameters" below).
 
 ## Sound files: the `pdlang_host_load` import (libpd / pdlang mode)
 
@@ -1428,7 +1409,7 @@ int32_t pdlang_host_load(void *ctx, const char *dir, const char *name, uint32_t 
 ```
 
 A load-time `soundfiler read` that is not embedded (`--embed-file`, `-fembed-files`) is made by the host. Only an
-object that holds one imports the hook (every other object is unchanged), the header (`include/pdlang.h`,
+object that holds one imports the hook (no other object declares it), the header (`include/pdlang.h`,
 `-emit-header`) declares it and its two structs, and `--symbol-prefix` never prefixes them: the host defines the hook,
 and `ctx` tells coexisting objects apart. docs/DESIGN-soundfiler.md sections 2-4 have the design.
 
@@ -1459,7 +1440,7 @@ and `ctx` tells coexisting objects apart. docs/DESIGN-soundfiler.md sections 2-4
   `PDLANG_FILE_DIR` the row's folder.
 - **Render ABI.** A `-resize` host read is refused there (no blocks); the ctx ABI builds it.
 
-## Host parameters: `pdlang_param_info`, extern receives and sends (cycle 58, B60 step 3)
+## Host parameters: `pdlang_param_info`, extern receives and sends
 
 ```c
 typedef struct {
@@ -1491,8 +1472,8 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   so `@owl Bowl` gives raw `Braw`) set raw = the next token, min / max / default from the up to three numbers after it, or from
   `@raw_min` / `@raw_max` / `@raw_default`; a default never given is `(max - min) / 2` (NOT the midpoint); `@raw` / `@owl` force
   the kind to "param" and are not range-checked (witch-template's `Rate @owl E 4000 10 1000` has min 4000 > max 10). The MIDI
-  output abstractions' `s __hv_<x>out @hv_param` stay cycle 55's ("Host output" above; hvcc filters them from its out
-  parameters too, [C2]; cycle 89: that now includes `__hv_midiout` and `__hv_midioutport`).
+  output abstractions' `s __hv_<x>out @hv_param` are MIDI output sends ("Host output" above; hvcc filters them from its out
+  parameters too, [C2], `__hv_midiout` and `__hv_midioutport` included).
 - **Which entries, in what order.** hvcc drops a receive with no outgoing connection and a send with no incoming one before
   anything else ([V6] [V7]); the rest: entries `0 .. k-1` = the extern RECEIVERS in hvcc's key order (all receives of one name
   grouped, [V3]; the key is the name with a `_` before a leading digit, [V4]; params and events interleaved, as
@@ -1519,8 +1500,7 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   (`tests/checks/param-info`, `harness/param_vectors.py` `hvcc_view_of_info`), so pdlang's own entries leave them
   unchanged. A MIDI output send keeps its type-5 entry in every mode, hvcc mode included: hvcc's own extern metadata
   lists no MIDI output send among its out parameters (hvcc/compiler.py `generate_extern_info` applies
-  `filter_midi_from_out_parameters` to every `__hv_<x>out` name `count_midi_objects` finds; quoted as MO15 in
-  `35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt`), so with the type-5 lines dropped pdlang's descriptor
+  `filter_midi_from_out_parameters` to every `__hv_<x>out` name `count_midi_objects` finds; quoted as MO15), so with the type-5 lines dropped pdlang's descriptor
   is hvcc's. The suite's hvcc oracle (`tests/oracle/hvcc_meta.py`, the out entries of hvcc's golden `.info`) applies the
   same filter; `harness/param_vectors.py` `write_meta` (the harness legs' hvcc metadata, part of the hvcc reference
   store's code key) still lists every `@hv_param` send. **The hash field** of every entry stays: it is informational
@@ -1529,7 +1509,7 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   a `send <hash>` line, the reference machine's traces label a send by it).
 - **Values.** `min` / `max` / `def` = hvcc's `{{v.attributes.min}}f` (the Python float's repr read as a C float literal,
   `c_float_literal`); an event (in or out) carries 0 / 0 / 0 as getParameterInfo does. Measured equal to hvcc's metadata
-  field by field (floats as IEEE-754 bits) on every cycle-58 probe and both OWL targets (`harness/param_vectors.py`
+  field by field (floats as IEEE-754 bits) on every host-parameter probe and both OWL targets (`harness/param_vectors.py`
   columns descN / descW / descD). Every mode reads the declarations and builds the descriptor by these rules.
 - **Arguments.** `info == NULL`: only the count. `index` in range: the entry (pointers to module constants, valid for the
   module's lifetime). Out of range: hvcc's `"invalid parameter index"`, hash 0, type 0, 0 / 0 / 0, `raw` = `vtype` = "".
@@ -1539,7 +1519,7 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   **`n = 0` = a bang** (hvcc's `hv_sendBangToReceiver`, [H2] [H3]); `n = 0` to a float-only receiver returns 0. hvcc never
   sends a parameter's default at init ([G3]: the constructor schedules only the loadbang) and never clamps a host value to
   [min, max] (metadata only; probe p58a sends 12 to a max-10 receiver and both print 12). The same timestamps, queue order and
-  results as cycle 54; an unconnected extern receive is a target that dispatches to nothing (hvcc: queued and dropped).
+  results as "Host message input"; an unconnected extern receive is a target that dispatches to nothing (hvcc: queued and dropped).
 - **Host output from an extern send** = `pdlang_host_send(ctx, send, ts, atoms, n)` ("Host output"): called synchronously
   BEFORE the in-patch receivers of the name ([G2], probe p58b), with `send` the index of the send's type-1 / type-3 entry and
   `n` = 1..=4 float atoms or **`n = 0` = a bang**; any other message (a symbol, 5+ floats) is refused
@@ -1553,11 +1533,11 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   Unit tests `host_send_flag_calls_the_hook_with_the_names_entry` (hvcc and pdlang mode), driver
   `host_send_names_a_plain_send_and_an_unused_name_warns`; row `phab_hsend` (libpd and pdlang mode, the libpd oracle
   binding the names, `tests/oracle/libpd_render.c --sends`).
-- **Layout.** As cycle 54's host input (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
+- **Layout.** As the host input's (cell group 4r with `q_hcnt`) whenever the patch has an extern receive; an
   `@hv_event` name adds one bang target. No cell is added for the descriptor (constants) or for a send.
 - **Scope (refused).** A host parameter in a patch whose control part has an edge to or from a signal object
-  (PARAM_SIGNAL_REFUSAL, r58_01: both OWL targets stop here, hvcc accepts) — **cycle 59: except the couplings of
-  "Run-time control into the signal graph" below** (r58_01 is retired); shapes hvcc REJECTS, with hvcc's cause (default
+  (PARAM_SIGNAL_REFUSAL, r58_01: both OWL targets stop here, hvcc accepts) — **except the couplings of
+  "Run-time control into the signal graph" below**; shapes hvcc REJECTS, with hvcc's cause (default
   outside [min, max] r58_03, conflicting attributes r58_02 or kinds r58_09 of one receiver name, a `@raw_*` key without a
   value r58_07, a name outside [A-Za-z0-9_] r58_08, names differing only in case); shapes pdlang does not reproduce, the
   cause named (PARAM_SHAPE_REFUSAL): a non-numeric min / max / default (hvcc warns and keeps the values read so far, r58_06),
@@ -1567,7 +1547,7 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   texts name pdlang's host-parameter rule (its table holds finite numbers, a symbol type and one entry per send name)
   and what Pd does with the box (a plain `receive` / `send` that ignores its further arguments; a numeric name is a box
   Pd does not create), never hvcc's handling.
-- **Host parameter ranges are a host contract (cycle 79, w1-fm15; ESCALATE E1 answered A by the operator, 2026-11-01).**
+- **Host parameter ranges are a host contract.**
   The declared range of a host parameter -- the `min max` of `@hv_param` / `@owl` (PARAMETER_IN entries of
   `pdlang_param_info`) -- is a CONTRACT on the host: it sends only floats in [min, max] to that receiver. The compiler's
   compile-time proofs rely on it: the run-time queue's pending bounds (a `pipe` / `del` delay, a `metro` period, a burst
@@ -1575,34 +1555,13 @@ every other module's is the stub of 0 entries (returns 0, never writes `info`; "
   in its declared range, by DEFAULT. A float OUTSIDE the declared range is UNDEFINED BEHAVIOUR, as in hvcc: hvcc does not
   clamp either, and its build may abort (`hv_assert`, `HvControlDelay.c:61`, a 9th pending message in a `__delay`; what
   pdlang's emitted code then does is not specified and not measured). **No clamping is emitted**; the ABI (every entry
-  point, layout and descriptor above) and the emitted code are UNCHANGED by the contract -- it only decides which patches
-  are admitted (byte-identical output for every patch that compiled before, fm15-cycle79 compare-bin). The sample-rate
-  floor still applies and is NOT part of this contract (the operator did not decide it): Rules T / T4 are proven only for
-  sr >= 8000 Hz (`TIMED_SR_FLOOR_HZ`, `QueuePlan::sr_floor`, below). An INTERNAL, measurement-only opt-out, the compiler's
-  environment variable `PDLANG_ASSUME_PARAM_RANGE=0`, restores the pre-cycle-79 behaviour (no range assumption: such
-  patches are refused); it is not a flag and not part of this ABI. The history below (cycles 76-78) is kept as written;
-  "the switch ON" there is the default since cycle 79.
-- **The declared range before the contract (cycle 76, w1-fm12; ESCALATE E1 then open).** pdlang, like hvcc, accepts any float a
-  host sends. An INTERNAL, default-off switch, the environment variable `PDLANG_ASSUME_PARAM_RANGE=1` read by the compiler
-  (not a flag, not part of this ABI, not in the emitted code), lets the run-time queue's pending proof assume that every
-  float sent to a PARAMETER_IN receiver lies in its declared [min, max] (DESIGN-control-runtime section 41, Rule I). It only
-  decides whether a patch is ADMITTED: the emitted code and every layout above are the same either way, and nothing is
-  clamped. For a patch admitted only under the switch, out-of-range input is outside the proof: the pending bound may not
-  hold (what pdlang's queue then does is not measured), and hvcc's own build may abort there, as FascinationMachine II's
-  does. It stays a measurement aid until the operator answers E1.
-  *Cycle 77 (w1-fm13), the same switch, Rule T (DESIGN-control-runtime section 42):* with it ON the proof may also admit a
-  delay fed by a RESTARTABLE `del` (every schedule after a clear) whose delay may come from a `timer` measurement; Rule T's
-  bound is proven only for sr >= `TIMED_SR_FLOOR_HZ` (8000 Hz, B62's floor, "Timed plans below the sample-rate floor"),
-  and the plan records it (`QueuePlan::sr_floor`, not read by the IR: no layout or code change; None on every other plan).
-  Below that rate the pending bound is not proven: a schedule that finds the delay's 8 slots (or the queue) full is
-  dropped by the emitted guard (defined, never out of bounds), where hvcc's build trips hv_assert. Like the range, the
-  floor is not a contract while E1 is open.
-  *Cycle 78 (w1-fm14), the same switch, T4 (DESIGN-control-runtime section 43):* with it ON the proof may also admit a
-  delay whose feeder `del` re-arms itself in BURSTS (a 0-sample delay included) when a counter reset by target 0 / a metro
-  bounds each burst and a `% m` / `sel` counter gates the sends (FascinationMachine II's phoreo + swinger4). T4 uses the
-  same two assumptions and nothing else: the declared ranges (here the burst length and the metro period) and, when a
-  metro spaces the resets, the same 8000 Hz floor (recorded in `QueuePlan::sr_floor` as for Rule T). No layout or code
-  change; the default (switch OFF) is unchanged.
+  point, layout and descriptor above) and the emitted code are the same with or without the contract -- it only decides which patches
+  are admitted. The sample-rate
+  floor applies and is NOT part of this contract: Rules T / T4 are proven only for
+  sr >= 8000 Hz (`TIMED_SR_FLOOR_HZ`, `QueuePlan::sr_floor`, below); below that rate the pending bound is not proven: a schedule
+  that finds the delay's 8 slots (or the queue) full is dropped by the emitted guard (defined, never out of bounds). An INTERNAL, measurement-only opt-out, the compiler's
+  environment variable `PDLANG_ASSUME_PARAM_RANGE=0`, drops the range assumption (such
+  patches are refused); it is not a flag and not part of this ABI.
 
 ## Host GUI table: `pdlang_box_count`, `pdlang_box_info` (`-fhost-gui`, libpd / pdlang mode)
 
