@@ -45,7 +45,7 @@ fn names(p: &Patch) -> Vec<&str> {
 fn hvcc_mode_lowers_the_poly_box_from_the_embedded_body() {
     let dir = scratch_dir("embedded");
     let p = load(&dir, POLY, CompatMode::Hvcc, &[]).expect("loads");
-    // The box is the body of hvcc's poly.pd now: its voice tables are in the patch, the `poly` class is not.
+    // The box is the body of hvcc's poly.pd: its voice tables are in the patch, the `poly` class is not.
     assert!(!names(&p).contains(&"poly"), "{:?}", names(&p));
     assert_eq!(names(&p).iter().filter(|n| **n == "table").count(), 3);
     assert!(

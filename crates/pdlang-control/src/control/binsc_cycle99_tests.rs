@@ -6,9 +6,8 @@
 //! Finding: none of the three has a mixed inlet in hvcc's graph. FmPerc and Kick_Drum are read FLAT by pdlang's front end (a control-only
 //! `pd` sub-patch in a file whose `~` objects are all in the root, docs/DESIGN-parser.md's flat parse), so sub-patch connect lines land on root nodes; Dustbowl feeds a
 //! `+~` from a `pd @hv_obj __rpole~f` box (an hvcc IR object, a signal source) that pdlang counts as a control source. The gate that
-//! refuses them is unchanged (lowering needs the front end, `pdtree.rs`, or hvcc IR objects, `lower/**`: not this task's files); the
-//! TEXT is narrowed to what is true. A compile of the Dustbowl shape no longer gets that far: the loader refuses the `pd @hv_obj`
-//! box itself, an hvcc IR object (`pdtree::hv_ir_box`).
+//! refuses them stays, its TEXT narrowed to what is true. A compile of the Dustbowl shape stops before it: the loader refuses
+//! the `pd @hv_obj` box itself, an hvcc IR object (`pdtree::hv_ir_box`).
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
@@ -133,7 +132,7 @@ fn a_true_mix_in_a_faithful_graph_still_names_hvccs_rejection() {
 
 #[test]
 fn the_gate_is_unchanged_only_the_text_moves() {
-    // pdlang's reading still flags all three; nothing the queue path refused is accepted now.
+    // pdlang's reading flags all three; the queue path accepts none of them.
     // (FLAT_SUB itself is flattened, so the flat read is stood in by the `graph`-closed variant)
     for t in [flat_sub_graph().as_str(), IR_BOX, TRUE_MIX] {
         let p = lowered(t);

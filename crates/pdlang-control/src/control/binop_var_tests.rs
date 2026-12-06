@@ -183,7 +183,7 @@ fn a_parameter_into_phasor_frequency_sets_its_increment() {
     let p = parse_patch(&pd).unwrap();
     assert!(q_phasor_target(&p, p.node(1).unwrap()));
     // A control edge into the PHASE inlet 1 keeps the phasor~ a queue target (hvcc picks the form from
-    // inlet 0 alone CS02); it also has phase cells now.
+    // inlet 0 alone CS02); it also has phase cells.
     let ph = parse_patch(&pd.replace("connect 0 0 1 0", "connect 0 0 1 1")).unwrap();
     assert!(q_phasor_target(&ph, ph.node(1).unwrap()));
     assert!(q_has_phase_edge(&ph, ph.node(1).unwrap()));

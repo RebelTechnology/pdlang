@@ -4,11 +4,10 @@
 //!
 //! * the queue's interval analysis bounds an input it can bound (a counter into a `makefilename`) even when the
 //!   same patch writes a `text` with `text insert`. The write copies line slots (a dynamic-index `StoreAt`, then a
-//!   plain `Store` / `Load` shift); before the fix those cells drove the queue's interval analysis (Rule I,
-//!   `range_facts`) into a widening oscillation that never settled, so the rule gave up and every `makefilename`
-//!   input went open -- the bounded counter was refused with
-//!   [`super::symvals::makefilename::PD_MKFN_OPEN_REFUSAL`]. The `StoreAt` spans are wild now (range.rs), so the
-//!   analysis settles and the counter keeps its bound.
+//!   plain `Store` / `Load` shift). The `StoreAt` spans are wild (range.rs), so those cells cannot drive the queue's
+//!   interval analysis (Rule I, `range_facts`) into a widening oscillation that never settles (the rule would give
+//!   up, every `makefilename` input go open and the bounded counter be refused with
+//!   [`super::symvals::makefilename::PD_MKFN_OPEN_REFUSAL`]): the analysis settles and the counter keeps its bound.
 //! * the plan routing (plan.rs) runs the `text` and `makefilename` branches for a name-switch patch too, so a
 //!   `text` client's own shape refusal names the `text`, not a misleading reason.
 //!
@@ -125,7 +124,7 @@ fn a_genuinely_open_makefilename_input_is_still_refused() {
 
 /// The ordering half of the trap: a patch with a name switch (a nameless `send`) AND a
 /// `text` client whose shape is refused must get the `text` client's own refusal, not a reason that describes the
-/// switch. plan.rs runs the `text` branch before the `pd_name_switches` fallthrough now. Here a `text set` is fed
+/// switch. plan.rs runs the `text` branch before the `pd_name_switches` fallthrough. Here a `text set` is fed
 /// a float on its field-number inlet (its third), which `text set` does not lower.
 #[test]
 fn a_name_switch_with_a_bad_text_client_names_the_text() {

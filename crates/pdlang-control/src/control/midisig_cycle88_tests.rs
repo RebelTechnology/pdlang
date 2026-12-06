@@ -175,7 +175,7 @@ fn midi_coupling_refusals_are_true() {
         "{}",
         e
     );
-    // The texts no longer claim the queue is control-only.
+    // No text claims the queue is control-only.
     for t in [
         MIDI_SIGNAL_REFUSAL,
         MIDI_RECV_SIGNAL_REFUSAL,

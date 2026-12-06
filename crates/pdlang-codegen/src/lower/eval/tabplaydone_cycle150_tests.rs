@@ -279,7 +279,7 @@ fn tabplay_done_model_ticks() {
     assert_eq!(first(&r), Some(4));
 }
 
-/// Judge 148's j148a / j148b (a `tabosc4~` at a float frequency into a `delwrite~`, the `delread~` created after /
+/// The probes j148a / j148b (a `tabosc4~` at a float frequency into a `delwrite~`, the `delread~` created after /
 /// before it) lower in both pd modes; the reader created after the writer in Pd's sort reads the writer's tick (the
 /// minimum delay 0), the one created before reads a tick later (64 samples): here the first non-zero sample.
 #[test]

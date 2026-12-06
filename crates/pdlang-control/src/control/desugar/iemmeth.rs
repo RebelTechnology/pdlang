@@ -4,7 +4,7 @@
 //! [`super::desugar_gui`] lowers an IEM GUI as its value (a `float` body for `hsl` `vsl` `nbx` `hradio` `vradio`,
 //! Pd's toggle for `tgl`, a bang for `bng`, the graph of [`super::dial`] for `hdl` / `vdl`), which takes floats and
 //! bangs only. A message box wired straight into the GUI's inlet whose message's selector is one of the class's
-//! methods below is read here; the edge from the box then goes to a NEW `[route <the selectors>]` whose last
+//! methods below is read here; the edge from the box then goes to a new `[route <the selectors>]` whose last
 //! (reject) outlet feeds the body, so every other message reaches the body as before. Per selector (Pd 0.56-5 at
 //! f009fd8d, every class at compatibility level >= 46, where a slider, `nbx` and radio send the float they hold
 //! unclipped):
@@ -33,7 +33,7 @@
 //! * `loadbang` (no argument: `LB_LOAD`): with the init flag set the box sends what it holds (`slider_loadbang`,
 //!   `my_numbox_loadbang`, `radio_loadbang`, `bng_loadbang`): a bang into the body; without it nothing.
 //! * a `tgl`'s `click` (five numbers, `A_FLOAT` each): `toggle_click` is `toggle_bang` (`src/g_toggle.c` :233), so
-//!   the part becomes a bang (through a NEW `[t b]` when the box also feeds another box). A `bng`'s `click` and
+//!   the part becomes a bang (through a new `[t b]` when the box also feeds another box). A `bng`'s `click` and
 //!   every other message into a `bng` are a bang already (`src/g_bang.c` :264-290): nothing is read here.
 //! * an `nbx`'s `motion dx dy [up]` in linear mode for good (the record's and no `log` message), from a message box
 //!   of numbers that feeds only the box (`src/g_numbox.c` `my_numbox_motion` :435-450): a non-zero `up` returns at
@@ -43,12 +43,12 @@
 //! * an `nbx`'s `range min max` (two numbers) in linear mode for good (`my_numbox_range` :547,
 //!   `my_numbox_check_minmax` :329): the range `motion` clips to, and the held value clipped to it and set, no
 //!   output. An `nbx`'s `log` (`my_numbox_log` :588) with no `range` message: the record's range adjusted as log
-//!   mode adjusts it, the held value clipped to it and set, no output. Both read the held value from a NEW `[f]`
+//!   mode adjusts it, the held value clipped to it and set, no output. Both read the held value from a new `[f]`
 //!   mirror that takes every value the body sends or is set to.
 //! * `send NAME` / `receive NAME` (`src/g_all_guis.c` `iemgui_send` / `iemgui_receive`, `empty` = none): each name
-//!   the box may send to (the record's and each `send` message's) gets a NEW `[spigot]` on the body's outlet into a
+//!   the box may send to (the record's and each `send` message's) gets a new `[spigot]` on the body's outlet into a
 //!   `[send NAME]`, open only for the record's name, and each `send` message closes every spigot but its name's (a
-//!   NEW `[route NAME ...]` on the route's outlet, `[0(` / `[1(` boxes into the spigots); a receive name likewise
+//!   new `[route NAME ...]` on the route's outlet, `[0(` / `[1(` boxes into the spigots); a receive name likewise
 //!   gets a `[receive NAME]` through a spigot into the route.
 //! * a message Pd rejects ([`pd_post`], read against the class's whole method table, not only the methods above,
 //!   for every class here but `bng`; the old dials are radios): a selector with no method posts `<class>: no method
@@ -56,9 +56,9 @@
 //!   or symbol `A_FLOAT`, a symbol `A_DEFFLOAT`, a number `A_DEFSYM`, any `A_CANT`) post `bad arguments for message
 //!   '<sel>' to object '<class>'` (`pd_typedmess` :1160-1162), `<class>` being the class Pd made (`hsl` for `vsl`,
 //!   `hradio` for `vradio`, `hdl`, `vdl`); the box is not changed. Read only from a message box that feeds nothing
-//!   but the GUI: a box whose parts are all rejected sends the posts' words into a NEW `[print error]` (Pd's error
-//!   posts reach libpd's print hook as `error: ...` lines) and no longer feeds the body; in a box with other parts
-//!   each rejected one becomes a marker message ([`POST_SEL`], one per post text) that the route sends to a NEW
+//!   but the GUI: a box whose parts are all rejected sends the posts' words into a new `[print error]` (Pd's error
+//!   posts reach libpd's print hook as `error: ...` lines) and does not feed the body; in a box with other parts
+//!   each rejected one becomes a marker message ([`POST_SEL`], one per post text) that the route sends to a new
 //!   message box of the post's words, into the print, so each post keeps its place among the box's messages. A
 //!   part decided by a token pdlang cannot read for sure (a `$` argument, `inf`) is not read here.
 //! * the fixed slots `symbol`, `float` and `list` ([`pd_slot`], every class here but `bng`), read from a message box
@@ -1095,7 +1095,7 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
             match meth {
                 Meth::Nop | Meth::Init | Meth::Refuse(_) => {}
                 Meth::Post => {
-                    // The marker's bang sends a NEW box holding the post into the `error` print.
+                    // The marker's bang sends a new box holding the post into the `error` print.
                     let text = plan
                         .iter()
                         .find(|p| p.sel == *sel)
@@ -1301,7 +1301,7 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
     out
 }
 
-/// A NEW `[print error]`: Pd's error posts enter libpd's print hook as a print with the label `error`.
+/// A new `[print error]`: Pd's error posts enter libpd's print hook as a print with the label `error`.
 fn error_print(out: &mut Patch, bld: &mut Builder) -> usize {
     // The label is read from the box's text (its body), as for a parsed `[print error]`.
     bld.obj(

@@ -77,7 +77,7 @@ fn port_counts_follow_pd_and_its_arguments() {
     assert_eq!(v("pbc_no_such_class", &[]), None);
 }
 
-/// j165c (judge 165): a connect to no object 6 and one from `osc~`'s missing outlet 3.
+/// j165c: a connect to no object 6 and one from `osc~`'s missing outlet 3.
 #[test]
 fn j165c_has_a_missing_box_and_a_missing_outlet() {
     let s = format!(

@@ -225,7 +225,7 @@ fn symbol_led_messages_into_a_comparison_var_are_dropped() {
 }
 
 /// CY09 (batch 19 ids 11 12): a message into a comparison (or vanilla binop) inlet that also has a signal connection is
-/// a shape hvcc REJECTS; the refusal now says so instead of calling the object "signal-only".
+/// a shape hvcc REJECTS; the refusal says so, not that the object is "signal-only".
 #[test]
 fn a_message_into_a_mixed_binop_inlet_names_the_hvcc_rejection() {
     for (o, inlet) in [

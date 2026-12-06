@@ -415,8 +415,8 @@ fn after_file_serial(patch: &Patch) -> usize {
 }
 
 /// Its MIDI half: a message box's `;` remote messages to one of hvcc's 8 MIDI input receiver names,
-/// as pd2hv builds them: each remote part becomes a NEW message box (the part's
-/// atoms) -> a NEW `[s <receiver>]`, and every connection into the ORIGINAL box's inlet 0 is copied, from its source's
+/// as pd2hv builds them: each remote part becomes a new message box (the part's
+/// atoms) -> a new `[s <receiver>]`, and every connection into the ORIGINAL box's inlet 0 is copied, from its source's
 /// OUTLET 0, into the new box's inlet 0, after all the patch's own connections (they fire after them: RV22). The
 /// original box keeps its local message. Only a box whose remote parts ALL name a MIDI input receiver with a
 /// non-empty message and whose local part is not empty is rewritten (every other `;` shape is unchanged: the queue
@@ -1851,7 +1851,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
 /// only when the binop has no creation arg (with an arg it is the `k` of the `_k` form). The new
 /// `sig~` takes the next free node index (pd2hv `add_object` appends it) and its binop's nesting.
 /// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
-/// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
+/// binop (`*~` ...). A patch without such an inlet is returned unchanged.
 pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
     // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv).
     // so is a pd-mode `tabplay~`'s right (done) outlet.
@@ -2875,7 +2875,7 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// * `bng` / `tgl` keep their library expansions; only their names are
 ///   cleared here (the names become the `send` / `receive` below). So do the old dials `hdl` /
 ///   `vdl` in libpd / pdlang mode, whose body [`dial::lower_pd_dials`] lowers next.
-/// * a send name -> a NEW `send NAME` fed from the GUI's outlet 0, a receive name -> a NEW
+/// * a send name -> a new `send NAME` fed from the GUI's outlet 0, a receive name -> a new
 ///   `receive NAME` into its inlet 0 (`__create_send_recv`: added after every `#X connect`
 ///   of the canvas, all sends first, then all receives, each in object order). `empty` / `-` =
 ///   no name; a symbolatom's names are IGNORED by pd2hv.
@@ -3509,8 +3509,8 @@ pub(crate) fn iemgui_init_value(n: &Node) -> Option<f32> {
 /// the object is sent `loadbang` in its canvas's object loop, interleaved with that canvas's `[loadbang]`s in creation
 /// order). Pd sets the value when the GUI is created and at load sends its CURRENT value
 /// (an earlier `[loadbang]` may have changed it), so the body starts at the saved value and the init source sends
-/// what it holds: the GUI's node index becomes a NEW `loadbang` that bangs a `float <value>` body, or, for a `tgl`,
-/// sends a NEW mirror `[f <value>]` (set by the body's outlet) into the body (an `on` tgl body is tgl.pd inlined with
+/// what it holds: the GUI's node index becomes a new `loadbang` that bangs a `float <value>` body, or, for a `tgl`,
+/// sends a new mirror `[f <value>]` (set by the body's outlet) into the body (an `on` tgl body is tgl.pd inlined with
 /// `[f 0]`). The body moves to a new index with every edge and its `nesting`. The
 /// `loadbang` keeps the GUI's index and nesting, so the init receivers' order (`hvinit::pd_init_order`: Pd's
 /// load-time walk, each canvas's boxes in file order) places it exactly where the GUI is. `patch` is the parsed
@@ -3754,8 +3754,8 @@ fn num_token(v: f64) -> String {
 ///
 /// * A message box's `; recv msg` parts are `binbuf_eval`ed when the box is triggered (`g_text.c:407-409`): its local
 ///   part goes to its outlet first (depth-first), then each remote part, in order, to its receiver; all before the
-///   next connection of the upstream outlet fires. So each remote part becomes a NEW box (its atoms, `$N` read from
-///   the same incoming message) -> a NEW `[s <recv>]`, and every connection into the original box is copied, from the
+///   next connection of the upstream outlet fires. So each remote part becomes a new box (its atoms, `$N` read from
+///   the same incoming message) -> a new `[s <recv>]`, and every connection into the original box is copied, from the
 ///   SAME outlet, into the new boxes, placed right after that connection in the edge list (an outlet fires its
 ///   connections in edge order, as Pd's `obj_connect` appends them). hvcc mode instead wires the parts from outlet 0
 ///   after every connection of the file (augment_remote), and the run-time queue refuses them. A box whose local
@@ -3767,7 +3767,7 @@ fn num_token(v: f64) -> String {
 ///   `with_gui_sources`), which no copied connection would carry to the other parts.
 /// * `list store`'s `send <name>` calls `pd_list` on the receiver at once (`x_list.c:373-397`); for the shape
 ///   [`pd_list_store_sends`] accepts (a constant stored list) each `[send <name>(` box becomes a box holding the stored
-///   list -> a NEW `[s <name>]`, and the `list store` becomes a comment. hvcc mode delivers that send at the next
+///   list -> a new `[s <name>]`, and the `list store` becomes a comment. hvcc mode delivers that send at the next
 ///   block start (timed path, `emit_deferred_delivery`).
 ///
 /// A new node takes its original's sub-patch depth (`nesting`, after every file object, as lower_midi_remote_sends

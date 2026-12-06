@@ -331,7 +331,7 @@ fn else_knob_is_knob() {
     }
 }
 
-/// BF-28 (DL29 DL30): `list APPEND` / `list Split` stay refused, now with the true cause (hvcc upper-cases the
+/// BF-28 (DL29 DL30): `list APPEND` / `list Split` stay refused, with the true cause (hvcc upper-cases the
 /// type; Pd's sub-selectors are lower case).
 #[test]
 fn list_type_case_variants_are_refused_with_the_true_text() {

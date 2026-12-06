@@ -947,7 +947,7 @@ fn fm14_probe(stem: &str) -> Option<String> {
 /// T4 on its probes (fm14-cycle78/design.txt): refused OFF; ON p78a (the direct
 /// `sel` gate: 5 dispatches per reset, 1 reset per 50 ms window -> ceil(10 / 4)) bound 3, p78b (swinger4's spigot
 /// gate, R <= 8 from a host range -> ceil(16 / 4)) bound 4, both record the sample-rate floor (a metro spaces the resets);
-/// the negative n78 (40 per burst, 10 pass the gate at one ts; hvcc aborts) and judge 77's nj77 refused ON and OFF.
+/// the negative n78 (40 per burst, 10 pass the gate at one ts; hvcc aborts) and nj77 refused ON and OFF.
 #[test]
 fn b78_t4_probe_bounds() {
     for (stem, origin, b) in [

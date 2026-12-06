@@ -2587,7 +2587,7 @@ fn a_header_named_pdlang_h_is_refused() {
 }
 
 /// A patch with externals: the header names each class with its setup symbol and the library, and declares every
-/// `pdlang_ext_*` import the object makes (`-emit-header` used to refuse the object for them).
+/// `pdlang_ext_*` import the object makes.
 #[test]
 fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_imports() {
     let d = Dir::new("header_ext");

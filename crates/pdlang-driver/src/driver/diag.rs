@@ -724,7 +724,7 @@ fn user_segment(seg: &str, w: &Where) -> String {
                     .find(|(_, _, _, m)| w.places.contains_key(m))
                     .cloned()
                 {
-                    // The box the expansion replaced: the note is the reference now.
+                    // The box the expansion replaced: the note is the reference.
                     let mut out = String::new();
                     let mut at = h.end;
                     for (s, e, _, _) in notes.iter().filter(|n| n.3 == m) {

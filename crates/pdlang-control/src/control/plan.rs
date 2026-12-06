@@ -596,7 +596,7 @@ impl ControlPlan {
         // connected receiver and the host addresses it by the hash of its name, extern or not (quotes hostr-cycle93 HR03-HR10),
         // so the receive is a HOST receiver (`pdlang_send`), not one that never fires. A patch the queue does not take
         // keeps the flow below unchanged (its inert lowering, or its refusal) and, if that is a refusal, names the
-        // queue's cause after it (the old text blamed the receive, which is no longer the whole story).
+        // queue's cause after it (the receive alone is not the whole story).
         let hostless = plain_host_recvs_all(patch);
         if let Some((first, _, _)) = hostless.first() {
             let attempt = if midi_decoupled(patch) {
@@ -755,10 +755,10 @@ impl ControlPlan {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
-        // The static path first, unchanged. Only a patch it
+        // The static path first. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
-        // timed path refuses with one of its NEW diagnostics (no corpus-errors row moves).
+        // timed path refuses with one of its own diagnostics (`is_new_timed_refusal`).
         match Self::build_mode_lift(patch, false, lift) {
             Ok(p) => Ok(p),
             Err(e) => {
@@ -826,7 +826,7 @@ impl ControlPlan {
                     // `env~` (signal -> control) on the run-time queue. Only a patch with a
                     // connected env~ whose every coupling the queue lowers reaches it; the static text stays the
                     // prefix and the queue's / class check's true cause is appended (the static text names env~,
-                    // which is no longer the cause).
+                    // which is not the cause).
                     if c64_queue_entry(patch) {
                         if let Err(ce) = check_lowered_classes_env(patch, true, true) {
                             return Err(format!(
@@ -2919,9 +2919,6 @@ pub(crate) const PD_ARRAY_COUPLING_REFUSAL: &str =
     "a patch with an `array` box is lowered on the run-time queue in libpd / pdlang mode, which does not lower this \
      message into a signal object";
 
-/// The plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
-/// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
-/// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
 /// Does `patch` send to a table's name (a `send` or a message box's `; NAME...`), the loadbang
 /// `garray_list` form?
 fn pd_sends_to_table(patch: &Patch) -> bool {
@@ -2940,6 +2937,9 @@ fn pd_sends_to_table(patch: &Patch) -> bool {
     })
 }
 
+/// The plan of a libpd / pdlang-mode patch with a message-driven `tabwrite~`:
+/// the run-time queue (its host parameters checked first, as the host-parameter entry does), when every message into
+/// a signal object reaches a queue signal target or a `tabwrite~`'s inlet 0.
 fn tabw_queue_plan(patch: &Patch) -> Result<Option<ControlPlan>, String> {
     if has_host_param(patch) {
         host_params(patch)?;

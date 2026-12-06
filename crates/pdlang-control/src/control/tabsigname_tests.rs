@@ -223,7 +223,7 @@ fn an_unbound_id_into_the_writer_posts_no_such_array_once_at_the_set() {
 
 // The narrowed candidate list. A `set $k` box fed an id of a bounded range names only
 // the declared tables that range reaches; a declared table outside it (here one a control `tabwrite` writes) is not
-// a candidate, so the box no longer refuses for it. The narrowed list is `QueuePlan::tabsel_names`, the single
+// a candidate, so the box does not refuse for it. The narrowed list is `QueuePlan::tabsel_names`, the single
 // source of truth the queue's selector indices and codegen's `alts` both read.
 
 /// The narrowed candidate list the plan carries for box `node`.

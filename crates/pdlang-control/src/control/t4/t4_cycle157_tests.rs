@@ -1437,7 +1437,7 @@ fn t4_p78a_period_interval_each_condition() {
     let (q, r) = p78a(CompatMode::Hvcc);
     let id = p78_ids(&q);
     let p = id.p;
-    // a host body writes P in metro.pd's form from a NEW cell c whose init is NaN and which that body stores with
+    // a host body writes P in metro.pd's form from a new cell c whose init is NaN and which that body stores with
     // 100 T + 200: a non-target-0 load reads c's global interval, [200, 300] and NaN
     let host = q
         .targets

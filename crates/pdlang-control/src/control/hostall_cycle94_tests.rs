@@ -13,7 +13,7 @@ fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     ControlPlan::build(&desugar_gui(&pp(text)))
 }
 
-/// Judge 93's j93e: `loadbang -> 4 -> s hostM`, `r hostM -> print P`.
+/// The probe j93e: `loadbang -> 4 -> s hostM`, `r hostM -> print P`.
 const J93E: &str = "#X obj 0 0 loadbang;\n#X msg 0 0 4;\n#X obj 0 0 s hostM;\n#X obj 0 0 r hostM;\n#X obj 0 0 print P;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
 

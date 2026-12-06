@@ -30,7 +30,7 @@ fn canvases_recorded_by_the_s5_flattening() {
     let p = parse(SUB_READ_FIRST);
     assert_eq!(p.canvases.get(&1), Some(&(0, 1)));
     assert_eq!(p.canvases.len(), 1);
-    // A flat patch records none (every pre-cycle-66 Patch is unchanged).
+    // A flat patch records none.
     let flat = parse(
         "#N canvas 0 0 100 100 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n",
     );
@@ -66,8 +66,8 @@ fn hv_order_cross_coupled() {
 }
 
 /// A delay line in a sub-patch AND a signal send in the patch: an unconnected `s~` builds (it shares no signal path
-/// with the delay line), so does a signal table writer; a `tabosc4~` is refused with the cycle-66 cause. The S5 check
-/// no longer refuses the delay classes themselves, still `s~` inside a sub-patch.
+/// with the delay line), so does a signal table writer; a `tabosc4~` is refused ("a delay line inside a signal
+/// sub-patch AND ..."). The S5 check (`check_sig_subpatch`) passes a delay line inside a sub-patch.
 #[test]
 fn hv_mode_refusals() {
     let mixed = SUB_READ_FIRST.replace(

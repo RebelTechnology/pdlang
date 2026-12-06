@@ -1421,7 +1421,7 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
 }
 
 /// `cUnop_onMessage` (quotes queueops-cycle60 [U1], HvControlUnop.c:19-51) on a run-time f32, as the
-/// run-time IR computes it (libm `sinf cosf tanf atanf expf logf`, D-OP1); `Exp` here is the inner `__exp` (the
+/// run-time IR computes it (libm `sinf cosf tanf atanf expf logf`); `Exp` here is the inner `__exp` (the
 /// `[min 87.3365]` of libs/pd/exp.pd [L6] is a `QE::Bin(Min, ..)` before it), `Wrap` is libs/pd/wrap.pd's
 /// `x - floorf(x)` [L5].
 pub(crate) fn rt_unop(op: UnOp, f: f32) -> f32 {

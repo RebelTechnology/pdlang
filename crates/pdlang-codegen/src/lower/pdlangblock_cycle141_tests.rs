@@ -5,7 +5,7 @@
 //! delivers at that sample. Host messages at offsets 0, 1, 37 and 63 of a block (sent at a block start and mid-tick)
 //! and two in one block give, for host buffers of 64, 37 and 1 samples (and 256), the queue's reference machine's
 //! output bit for bit (`QueuePlan::run_host_cell`, the machine master's per-sample loop matched in
-//! `pdsample_cycle124_tests`), each message at its own sample. Declared from `abi.rs` (lower.rs is not this task's).
+//! `pdsample_cycle124_tests`), each message at its own sample. Declared from `abi.rs`.
 use super::super::*;
 use pdlang_front::pdparse::CompatMode;
 

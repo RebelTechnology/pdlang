@@ -128,7 +128,7 @@ fn assert_none(what: &str, r: (u64, Vec<String>)) {
     );
 }
 
-/// The literal answers of the task's list (each also equal to glibc's).
+/// Literal cases, each answer also equal to glibc's.
 #[test]
 fn fmt_g4_specials_and_literals() {
     let cases: &[(f32, &str)] = &[

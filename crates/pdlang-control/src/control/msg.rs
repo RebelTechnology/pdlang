@@ -63,9 +63,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
         };
     }
     Some(match nm {
-        // `adc~` left this list: it is a signal source (no control inlet or outlet in
+        // `adc~` is not in this list: it is a signal source (no control inlet or outlet in
         // hvcc), lowered by lower on the ctx ABI; the render ABI refuses it
-        // there ("driven by `adc~`"), so a control patch containing one no longer fails here.
+        // there ("driven by `adc~`"), so a control patch containing one does not fail here.
         "r" | "receive" | "inlet" | "notein" | "ctlin" | "bendin" | "pgmin" | "touchin" | "key"
         | "keyup" | "hslider" | "vslider" | "hsl" | "vsl" | "nbx" | "tgl" | "toggle" | "hradio"
         | "vradio" | "knob" => "runtime / host input is outside the static loadbang schedule",
@@ -576,7 +576,7 @@ pub(super) fn is_recv_obj(n: &Node) -> bool {
 
 /// hvcc's `PdParser.__create_send_recv` (pd2hv/PdParser.py): for every
 /// message box with remote (`;`) parts, in graph order, and for each remote part
-/// in order, a NEW message box (the part's tokens) and a NEW `send <receiver>`
+/// in order, a new message box (the part's tokens) and a new `send <receiver>`
 /// are added, the new box is connected from every upstream object of the
 /// original box (`for conn in conns["0"]: g.add_parsed_connection(up_index, 0,
 /// msg_index, 0)` — always OUTLET 0 of the upstream object) and to the send.

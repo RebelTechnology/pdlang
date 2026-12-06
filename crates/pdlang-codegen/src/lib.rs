@@ -36,7 +36,7 @@ pub fn init_all_targets() {
 /// `Triple` constructor parses the 3-component string positionally
 /// (arch-vendor-OS), so `eabihf` lands in the OS slot, the environment is
 /// Unknown, `ARMBaseTargetMachine::isTargetHardFloat()` is false and LLVM
-/// silently picks the SOFT-float calling convention (the cycle-24 defect).
+/// silently picks the SOFT-float calling convention.
 pub const ARM_TRIPLE: &str = "thumbv7em-none-eabihf";
 /// Cortex-M4 (the OWL MCU).
 pub const ARM_CPU: &str = "cortex-m4";

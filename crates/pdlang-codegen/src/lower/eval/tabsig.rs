@@ -1121,7 +1121,7 @@ pub(in crate::lower) fn tabw_alts(
         // writes is impossible (its own table was filtered out).
         // The candidate must be a read-only patch table: `table_of` refuses any run-time writer or addresser of it
         // (another `tabwrite~`, a control `tabwrite` / `array`, a `send` / `qlist`). A candidate the writer itself
-        // writes is impossible (its own table was filtered out), BUT `table_of` now reports THIS writer as the
+        // writes is impossible (its own table was filtered out), BUT `table_of` reports THIS writer as the
         // candidate's `set`-writer (`tabw_set_writer` points a reader of the candidate back at this slot); that
         // self-reference is expected, not a two-writer conflict, so accept `cw == this writer`.
         let (cd, cw) = table_of(patch, writer, &cand, tabsel_names).map_err(|_| {
@@ -3219,7 +3219,7 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
 /// table (`resolve.rs` `resolve_hv_tabread`). The phasor is the one in libs/pd/phasor~.pd (`@hv_obj phasor`, frequency
 /// 0 by default, signal-rate `__phasor~f` when a signal reaches inlet 0, else `__phasor_k~f`), so this hvcc-mode front-end
 /// pass splits each `tabosc4~` into a `phasor~` (no argument) that takes every edge into the `tabosc4~`, inlet for
-/// inlet, and the `tabosc4~` node, which keeps its index and outlet and now reads the table at the phasor's output
+/// inlet, and the `tabosc4~` node, which keeps its index and outlet and reads the table at the phasor's output
 /// (its one inlet edge). The `phasor~` takes the next free ordinal of the `tabosc4~`'s canvas: hvcc runs the
 /// abstraction's body at the `tabosc4~`'s place, after the parents of its inlets, which is where its order puts both.
 /// The shapes not lowered are refused here, naming the `tabosc4~` ([`HV_TABOSC_REFUSAL`]); the table is checked where
@@ -3442,7 +3442,7 @@ pub(in crate::lower) fn pd_tabosc(
                     .map(|s| s.name == "msg" && s.body.first().map(|t| t == "set").unwrap_or(false))
                     .unwrap_or(false)
             };
-            // A float alone reaches inlet 0 through the inserted `sig~` now on a written
+            // A float alone reaches inlet 0 through the inserted `sig~` on a written
             // table too (`tabosc_scalar_inlets`), so a message edge left here sits beside a `set` or a signal.
             let set = if is_set(e.src_node) {
                 Some(e.src_node)

@@ -266,7 +266,7 @@ fn probe(p: &str) -> (String, String) {
     )
 }
 
-/// Every cycle-58 probe, in hvcc and pdlang mode: the JIT's prints + host sends (each send labelled by the hash of
+/// Every probe of [`PROBES`], in hvcc and pdlang mode: the JIT's prints + host sends (each send labelled by the hash of
 /// the output entry its index names, [`send_hook`]) and send results equal the reference machine, for block
 /// partitions 1024 and 1,7,64,480,13; a bang (n = 0) reaches an @hv_event receiver; n = 0 to a float-only receiver
 /// and 5 floats are refused (0).

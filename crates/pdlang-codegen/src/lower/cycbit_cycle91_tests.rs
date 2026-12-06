@@ -378,8 +378,8 @@ fn two_instances_with_zero_inlets_sum() {
     );
 }
 
-/// Refusals that remain TRUE: a bitwise object still needs its OWN signal wiring to exist; the removed texts ("has
-/// creation args ... pdlang does not model", "no connection into node N inlet M") no longer come from these four.
+/// The refusals these four keep are TRUE: a bitwise object needs its OWN signal wiring to exist; they never give
+/// the texts "has creation args ... pdlang does not model" or "no connection into node N inlet M".
 #[test]
 fn old_refusals_are_gone() {
     for rel in [

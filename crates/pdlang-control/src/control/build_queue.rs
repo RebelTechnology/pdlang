@@ -807,9 +807,9 @@ fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, String> {
 
 // ---- build_queue_with's phases ---------------------------------------------------------
 //
-// `build_queue_with` was one ~1150-line function; it is now the sequence of its phases, each a function below in the
-// order it runs (docs/ARCHITECTURE.md O7). Every statement keeps its order within its phase, so every refusal is tried
-// in the same order and every cell, target and table is allocated in the same order.
+// `build_queue_with` is the sequence of its phases, each a function below in the order it runs (docs/ARCHITECTURE.md
+// O7). The order of the statements within and across the phases is the order every refusal is tried and every cell,
+// target and table is allocated in.
 
 /// The expansion's per-node meta (`queue_libs::expand_queue`: canvas depth, serial key).
 type BqMeta = HashMap<usize, (u32, Vec<usize>)>;

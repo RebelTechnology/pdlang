@@ -285,7 +285,6 @@ fn two_outlets(xp: u32, xs: u32) -> String {
 }
 
 /// Pd's sort walks a box's outlets in outlet order: the writer on outlet 0 runs before the `vd~` on outlet 1.
-/// pdlang used to try both orders and refuse, as they disagree.
 #[test]
 fn box_outlets_are_walked_in_outlet_order() {
     for mode in PD_MODES {

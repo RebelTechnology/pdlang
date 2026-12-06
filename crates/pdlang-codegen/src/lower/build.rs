@@ -23,9 +23,8 @@ use pdlang_control::control::warn::{self, Warning};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
-/// THE PARSED GRAPH — the single lowering pass that replaces the two cycle-10
-/// chain builders. It finds the `dac~`, resolves the `Signal` feeding each of
-/// its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
+/// THE PARSED GRAPH — the single lowering pass. It finds the `dac~`, resolves the
+/// `Signal` feeding each of its inlets (0 = L, 1 = R) from the parsed edges, allocates one phase slot per
 /// `osc~` in first-encounter order, and in the inner loop evaluates each inlet's
 /// signal and stores it. Scope: `osc~`/`sig~`/`*~`/`+~`/`-~`/`/~`/`dac~` (both
 /// scalar and two-signal binops; `sig~` a constant source); any other object or
@@ -1576,7 +1575,7 @@ fn bgm_sigctl(
         .map(|q| q.envs.iter().map(|e| e.node).collect())
         .unwrap_or_default();
     // In pd modes an env~ fan-in is summed in Pd's DSP chain order, as threshold~'s; hvcc
-    // mode keeps the cycle-53 refusal.
+    // mode refuses it.
     let env_fanin = srp
         .ctl
         .as_ref()
@@ -2622,7 +2621,7 @@ fn bgm_osc_slots<'ctx>(
         })
         .unwrap_or_default();
     // A signal-frequency osc~'s inner `__phasor~f` shares the
-    // same f2sc (`sPhasor_init`); appended, so cycle-35 slots are unchanged.
+    // same f2sc (`sPhasor_init`); appended, so the other slots keep their indices.
     for (i, (ni, _)) in oscs_order.iter().enumerate() {
         if osc_signal_driven(patch, *ni) && !sig_slots.contains(&i) {
             sig_slots.push(i);
@@ -2694,7 +2693,7 @@ fn bgm_filters<'ctx>(
         let any_lop = lops_order.iter().any(|(_, _, k)| *k == FilterKind::Lop);
         let zero = f32t.const_float(0.0);
         let one = f32t.const_float(1.0);
-        // The cycle-28 user filters (rpole~/rzero~/rzero_rev~) need no prefix:
+        // The user filters (rpole~/rzero~/rzero_rev~) need no prefix:
         // a module whose filters are ALL user filters emits none (`None`).
         let prefix = if !lops_order.iter().any(|(_, _, k)| k.is_composite()) {
             None

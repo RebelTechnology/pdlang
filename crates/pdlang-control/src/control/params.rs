@@ -1048,8 +1048,8 @@ pub(super) fn pd_sigctl_src(s: &Node) -> bool {
     s.kind == NodeKind::Object && matches!(s.name.as_str(), "env~" | "threshold~")
 }
 
-/// The cycle-59..62 queue signal targets (`sig~`, `osc~`), kept so that a patch only the
-/// cycle-63 targets make eligible keeps its earlier refusal text when the queue refuses it.
+/// The narrow queue signal targets (`sig~`, `osc~`), kept apart from the full set ([`q_sig_target`]) so that a
+/// patch only the full set makes eligible keeps the narrow set's refusal text when the queue refuses it.
 pub(super) fn q_sig_target_c62(p: &Patch, n: &Node) -> bool {
     if n.kind != NodeKind::Object || !matches!(n.name.as_str(), "sig~" | "osc~") {
         return false;
@@ -1091,7 +1091,7 @@ pub(super) fn param_coupling_ok(patch: &Patch) -> bool {
     param_coupling_with(patch, q_sig_target)
 }
 
-/// [`param_coupling_ok`] with the cycle-59..62 targets only.
+/// [`param_coupling_ok`] with the narrow targets ([`q_sig_target_c62`]) only.
 pub(super) fn param_coupling_ok_c62(patch: &Patch) -> bool {
     param_coupling_with(patch, q_sig_target_c62)
 }
@@ -1273,19 +1273,19 @@ pub(super) const STATIC_RUNTIME_TIMED_REFUSAL: &str =
     "a periodic / runtime-timed control object is outside the static loadbang schedule";
 
 /// A patch with no host parameter / MIDI object whose control part IS coupled to the signal graph,
-/// and only through the cycle-59 run-time queue targets ([`param_coupling_ok`]; no signal -> control edge, no binop
+/// and only through the run-time queue targets ([`param_coupling_ok`]; no signal -> control edge, no binop
 /// inlet fed by a signal and a control edge).
 fn coupled_queue_eligible(patch: &Patch) -> bool {
     !midi_decoupled(patch) && param_coupling_ok(patch) && mixed_binop_inlet(patch).is_none()
 }
 
-/// [`coupled_queue_eligible`] with the cycle-59..62 targets only.
+/// [`coupled_queue_eligible`] with the narrow targets ([`q_sig_target_c62`]) only.
 pub(super) fn coupled_queue_eligible_c62(patch: &Patch) -> bool {
     !midi_decoupled(patch) && param_coupling_ok_c62(patch) && mixed_binop_inlet(patch).is_none()
 }
 
-/// A coupled patch the static path refused that the run-time queue may now lower: it
-/// is queue-eligible with the cycle-63 targets and has a queue-driven `line~` / `bp~` centre frequency, or
+/// A coupled patch the static path refused that the run-time queue may lower: it is queue-eligible with the
+/// full target set ([`q_sig_target`]) and has a queue-driven `line~` / `bp~` centre frequency, or
 /// a `random` (every box has a seed, supplied or default: [`random_seed_map`]). A queue error keeps the static
 /// text unchanged.
 pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
@@ -1300,7 +1300,7 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
                 .any(|n| n.kind == NodeKind::Object && n.name == "random")
             // Rule I: a `vcf~` q driven on ANY control route (a delay's output, a loadbang
             // msg, ...), not only a host parameter: hvcc runs the same q chain whatever sends the message
-            // (judge probe j69b).
+            // (probe j69b).
             || patch.nodes.iter().any(|n| q_vcf_target(patch, n))
             // A `lop~` / `hip~` cutoff driven on ANY control route (a delay's output, a `[metro]`,
             // ...), as vcf~ above: hvcc runs the same libs/pd chain whatever sends the message.
@@ -1580,8 +1580,8 @@ pub(crate) fn pd_thr_args(n: &Node) -> Result<[f32; 4], String> {
 }
 
 /// A coupled patch the static path refused, with at least one `env~` and every `env~` a
-/// [`q_env_source`], whose every other coupling is a cycle-63 queue target. Patches without a connected `env~`
-/// never take this entry (their routes and texts are unchanged); a queue error keeps the static text.
+/// [`q_env_source`], whose every other coupling is a queue target ([`q_sig_target`]). Patches without a
+/// connected `env~` never take this entry (their routes and texts are unchanged); a queue error keeps the static text.
 pub(super) fn c64_queue_entry(patch: &Patch) -> bool {
     let envs: Vec<&Node> = patch
         .nodes

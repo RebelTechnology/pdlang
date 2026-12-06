@@ -177,7 +177,7 @@ fn control_edges_into_the_bounds_compose_with_the_main_inlet_rewrite() {
     let clip = clip_index(&main);
     // After the main-inlet rewrite the bound's control edge is still on inlet 1 ...
     assert_eq!(into(&main, clip, 1).len(), 1);
-    // ... and `expand_clip_controls` (run next) now gives the bound its own message-driven `sig~` (the pd modes keep the
+    // ... and `expand_clip_controls` (run next) gives the bound its own message-driven `sig~` (the pd modes keep the
     // `clip~`), which it leaves alone otherwise.
     let alone = expand_clip_controls(&p);
     assert_eq!(alone, p);

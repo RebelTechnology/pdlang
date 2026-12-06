@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::{HashMap, HashSet};
 
-/// Node ids around the canvas stride (`SUB_BASE` = 2^20) and the 32-bit sign bit, where the packed keys used to meet.
+/// Node ids around the canvas stride (`SUB_BASE` = 2^20) and the 32-bit sign bit, where packed keys could collide.
 const NODES: [usize; 7] = [
     0,
     1,

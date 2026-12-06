@@ -37,7 +37,7 @@ fn hv_outlets_recorded() {
 
 /// Rule G: the outlet leaves decide. p70a: outlet object 5 (sig~ 7's snapshot~) is the first leaf;
 /// p70b: the same one level up (`pd Y` before `pd X` inside `pd outer`); p70c: an UNCONNECTED outlet (object 6,
-/// via `+ 1`) puts sig~ 3's snapshot~ first -- the cycle-66 delay model refuses that shape (its `+ 1` leaf).
+/// via `+ 1`) puts sig~ 3's snapshot~ first -- the delay model refuses that shape (its `+ 1` leaf).
 #[test]
 fn snap_order_follows_outlet_leaves() {
     let hv = |pd: &str| {
@@ -84,7 +84,7 @@ fn delay_texts_unchanged() {
             "`snapshot~` inside the sub-patch sends a message out of it on the path of a delay-line read / write: \
              hvcc's leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not model"
         );
-    // p70a's chronos-free shape without the `+ 1`: the cycle-66 "same" text for a leaf of unknown class.
+    // p70a's chronos-free shape without the `+ 1`: the "same" text for a leaf of unknown class.
     let q = parse(
             "#N canvas 0 0 450 300 10;\n#N canvas 0 0 400 300 s 0;\n#X obj 10 10 sig~ 3;\n#X obj 10 60 snapshot~;\n\
              #X obj 200 10 sig~ 7;\n#X obj 200 60 snapshot~;\n#X obj 200 90 + 1;\n#X connect 0 0 1 0;\n\

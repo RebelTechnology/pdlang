@@ -59,7 +59,7 @@ fn assert_block_refusal(e: &str, node: usize, sig: &str, sig_node: usize) {
 #[test]
 fn a_reblocking_subpatch_over_the_stateless_signal_classes_is_a_region() {
     // p242a (`inlet~ -> outlet~` under `block~ 256`) and p242c (`block~ 512 4`) are reblocked canvases of the classes a
-    // region lowers (`unit/region.rs`), no longer refused.
+    // region lowers (`unit/region.rs`): both lower.
     for mode in PD_MODES {
         lower(A, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         lower(C, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));

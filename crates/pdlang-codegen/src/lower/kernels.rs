@@ -1055,7 +1055,7 @@ pub(super) fn pd_osc_period(module: &Module<'_>, node: usize) -> u64 {
 /// An f32 of magnitude >= 2^34 (|f| >= sr/512) is a multiple of 2^11: no low 11 bits, and hvcc's
 /// truncation equals Pd's rounding. Checked with both the f64 and the f32 reciprocal of max_sr
 /// (an f32-sr entry point rounds it in f32), and below 2^62 so the init-time i64 conversion is
-/// exact. A host running above max_sr may see the cycle-113 drift on such a slot.
+/// exact. A host running above max_sr may see the 1-word step drift from Pd's on such a slot.
 pub(crate) fn pd_osc_1word_exact(freq: f64, max_sr: u32) -> bool {
     let f = freq as f32;
     let two43 = 2.0f32.powi(43);
@@ -1194,7 +1194,7 @@ pub(super) fn pd_osc_split_sig<'ctx>(
 /// `osc-1word` ([`PD_OSC1_MD`]): hvcc's osc~ step `(int)(in * f2sc)` in 2^-32 cycles,
 /// from `x43 = in * f2sc * 2^11` (exact scales): truncation toward zero of `q = x43 / 2^11`
 /// through i64, mod 2^32. Only a constant slot's init calls it
-/// ([`freq_to_inc_pd_osc1`]); the cycle-113 per-sample form went with the signal-driven 1-word path.
+/// ([`freq_to_inc_pd_osc1`]).
 fn pd_osc1_inc<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -1212,7 +1212,7 @@ fn pd_osc1_inc<'ctx>(
 }
 
 /// The init-time `inc` of a 1-word constant `osc~` slot ([`pd_osc_1word_exact`]),
-/// the cycle-113 1-word step at frequency `f` (its `steplo` is 0).
+/// the 1-word step at frequency `f` (its `steplo` is 0).
 pub(super) fn freq_to_inc_pd_osc1<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -1620,8 +1620,8 @@ pub(super) fn pd_conv32<'ctx>(
 /// frequency; Pd's double phase takes any step, and its low 32 mantissa bits are the step mod
 /// 2^32 while the phase stays in UNITBIT32's binade, docs/DESIGN-compat.md "above sr/2"), one form
 /// for the per-sample signal-rate step and the init / message-time increment, call-free and with
-/// no 64-bit conversion (the cycle-104 per-sample form converted straight to i32, which overflows
-/// at |f| >= sr/2; the message form went through i64, a libcall on thumbv7em):
+/// no 64-bit conversion (a straight conversion to i32 overflows at |f| >= sr/2, and one through
+/// i64 is a libcall on thumbv7em):
 ///   m = (x + C) - C, C = 1.5 * 2^55: x rounded to a multiple of 2^32 (nearest, ties to even), exact
 ///     for |x| <= 2^54 (x + C then lies in [2^55, 2^56], where the f32 unit is 2^32);
 ///   r = x - m in [-2^31, 2^31], exact (|x| < 2^31 gives m = 0 and r = x; otherwise both are

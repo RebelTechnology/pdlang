@@ -284,7 +284,7 @@ pub(super) enum Signal {
     /// This is parity-matching hvcc, NOT an invented guard — a plain fdiv
     /// would diverge wherever the divisor sample crosses zero. No new kernel.
     Div(MemoKey, Rc<Signal>, BinRight),
-    /// A `max~` node — a comparison-min/max binop, a genuinely NEW lowering KIND
+    /// A `max~` node — a comparison-min/max binop
     /// (not arithmetic). `(source node index, left signal, right operand)`. Same
     /// operand shape as `Mul`/`Add` (left inlet 0 a signal; right a scalar
     /// creation-arg `max~ <k>` or a second signal on inlet 1). Lowered to a call
@@ -757,8 +757,7 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
 
 /// Measurement only, `pdlang dev queue-diag --all`: [`pdlang_control::control::queue_census`] after the same
 /// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line
-/// (a refusal of the rewrites themselves is the one line). Renamed from `queue_census`, so the
-/// two functions no longer share a name.
+/// (a refusal of the rewrites themselves is the one line).
 pub fn queue_refusal_census(patch: &Patch) -> Vec<String> {
     match super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {}) {
         Ok(p) => pdlang_control::control::queue_census(&p),
