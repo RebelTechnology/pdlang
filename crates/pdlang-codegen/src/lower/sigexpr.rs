@@ -1805,8 +1805,10 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 // (m samples back) becomes a `$f` argument of control expr's emitter ([`PEm`]): the ring words are loaded at the
 // sample's start, the expressions computed, then the inputs and results pushed into the rings. A one-argument
 // transcendental function of a float argument calls the FLOAT libm function (x_vexp_fun.o's ET_FLT path, `cbrtf`;
-// 35ea9b65:harness/evidence/pdsigexpr-cycle141/logs/x_vexp_fun-calls.txt). Refused by name: control inlets, message
-// connections, a non-constant / fractional / out-of-range index, `$yN` above the expression count.
+// 35ea9b65:harness/evidence/pdsigexpr-cycle141/logs/x_vexp_fun-calls.txt). A float into an inlet that takes no
+// signal is that inlet's value (a `sig~` in front of it, `sigexpr/inlets.rs`), and a `$f` / `$i` reads it
+// (`expr::boxes::pd_fexpr_box`). Refused by name: a `$f` / `$i` inlet that takes a signal, or whose number the box
+// also reads as `$x` / `$y`, every other message connection, an out-of-range index, `$yN` above the expression count.
 /// Cycle 142: the checks of every pd-mode `fexpr~` box before any lowering ([`check_sig_expr_boxes`]'s for `expr~`).
 fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
     for n in patch
@@ -1815,7 +1817,20 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
         .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "fexpr~")
     {
         let b = pd_fexpr_box(n)?;
+        let ctl = pd_fexpr_control_inlets(n);
         for e in &patch.edges {
+            // A `$f` / `$i` inlet takes floats only: what reaches it is the `sig~` the inlet rewrite inserted
+            // (`sigexpr/inlets.rs`); any other signal is refused (Pd does not connect a signal to its float inlet).
+            if e.dst_node == n.index
+                && ctl.contains(&(e.dst_inlet as u32 + 1))
+                && !is_message_source(patch, e.src_node)
+                && !patch.tabosc_scalar_sigs.contains(&e.src_node)
+            {
+                return Err(format!(
+                    "`fexpr~` (node {}): a signal connection into inlet {} (from node {}): {}",
+                    n.index, e.dst_inlet, e.src_node, FEXPR_PD_CONTROL_INLET
+                ));
+            }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
                 return Err(format!(
                     "`fexpr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \

@@ -1163,12 +1163,22 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   with constant indices only keeps its IR. Pd's console post when a run-time index leaves the history ("input vector
   index > 0", "input vector index < -VectorSize", "bad output index", once until the next DSP start) is not made:
   each such box gets the `fexpr-run-time-index` warning (docs/CLI.md "Warnings").
+* **Floats into inlets** (`lower/sigexpr/inlets.rs`, `pd_fexpr_box`). A float into a `$x` inlet, the main one included,
+  is the inlet's scalar (`CLASS_MAINSIGNALIN`, `inlet_new(..., &s_signal, &s_signal)`: x_vexp_if.c 392-399, 895), copied
+  into its vector at every block; a `$fN` / `$iN` (N > 1) inlet is a float-only proxy (372-378) storing the float as
+  `ex_flt` or the `long` `ex_int` (a C conversion toward zero; 134-146), 0 until one arrives (330), which `ex_eval`
+  reads at every sample as an ET_FLT / ET_INT scalar (x_vexp.c 1160-1188). Either way the box reads the float at every
+  sample of each block after it arrives: each inlet whose edges are all float-only messages gets a `sig~ 0` in front of
+  it (the pass `expr~` uses, before every check), and a `$fN` / `$iN` is the history leaf `$xN` 0 samples back, read
+  with its own kind (an `$i` argument is control `expr`'s `long`, so `$i2 / 2` stays a long division; `int($x2)` would
+  not: Pd's `int` of a float stays a float). An unfed `$f` / `$i` inlet reads the zero vector. The box text is unchanged.
 * **Refused in the pd modes, each named**: a constant index outside the range above, integral or fractional
   (`FEXPR_PD_INDEX_RANGE`: Pd posts and substitutes), a constant `$y` index in (-1, 0) (`FEXPR_PD_Y_INDEX_CURRENT`: Pd
   blends the current slot, which a run-time index reads as above), `$yN` above the expression count
-  (`FEXPR_PD_Y_RANGE`: Pd reads 0), a `$f` / `$i` inlet (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), any
-  message connection, so `set` / `clear` / `start` / `stop` and a float into an inlet (`FEXPR_PD_MESSAGE_REFUSAL`),
-  and §3.7's `$s` / tables / strings / `drem` / unary `+`.
+  (`FEXPR_PD_Y_RANGE`: Pd reads 0), a `$f` / `$i` inlet the box also reads as `$x` or `$y` of the same number, or that a
+  signal or a message other than a float reaches (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), every other
+  message connection: `set` / `clear` / `start` / `stop`, a bang, a symbol or a list, and a float into an inlet that
+  also takes a signal (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` / unary `+`.
 * **Measured** (the compliance test suite's `tests/cases/fexpr.mk` and `tests/cases/fxidx.mk`, run by `ci/run.sh
   tests`, a gated leg of `full`): the 19 p142-p144 patches' audio bit-identical to libpd in both pd modes, 18 traces
   identical; `p142c_x64`'s trace differs only by the console posts Pd's `cal_sigidx` makes for index -64 (its value is
@@ -1176,6 +1186,10 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   inlet 1 typed by a bare `$y`, and leaving the history: an `$x` below -64 and above 0, a `$y` below -64, at 0 and
   above, and in (-1, 0)) bit-identical in both pd modes, the in-range traces identical and `fxidx_oob`'s differing
   only by Pd's posts; `lower/fxidx_tests.rs` checks each rule against `cal_sigidx` written out over Pd's buffers.
+  `tests/cases/fxctl.mk`: 5 patches of floats into inlets (`$f2` and `$i3` from receives beside a `$y` box, floats into
+  `$x` inlets, the main one included, and into a box reading its own `$y`, unfed `$f` / `$i`, `$i` of positive and
+  negative values and one past the int range in long division and modulo, a loadbang-fed `$f`) audio bit-identical and
+  traces identical in both pd modes; a `clear` stays a `refused` row.
 
 ## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
 

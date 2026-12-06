@@ -1,4 +1,4 @@
-//! libpd / pdlang mode: the message-fed inlets of an `expr~` as vanilla Pd reads them.
+//! libpd / pdlang mode: the message-fed inlets of an `expr~` or `fexpr~` as vanilla Pd reads them.
 //!
 //! Pd's `expr~` makes each `$vN` inlet with `inlet_new(..., &s_signal, &s_signal)` (`src/x_vexp_if.c` 391-399) and
 //! its first with `CLASS_MAINSIGNALIN` (883): a float sent to one is that inlet's scalar (`inlet_float` stores
@@ -18,6 +18,16 @@
 //! `if` condition, a function argument, a unary operand), a `$i`, a signal into a `$f` inlet, an inlet that takes both
 //! signals and messages or a message other than a float (`unit::region::sends_non_float`), and hvcc mode keep the box
 //! as it is (and its refusal).
+//!
+//! `fexpr~` is made the same way (`src/x_vexp_if.c` 392-399, `CLASS_MAINSIGNALIN` at 895): a float into one of its
+//! `$x` inlets (the main one included) is that inlet's scalar, copied into its vector at every block. A `$fN` / `$iN`
+//! inlet is a float-only proxy (372-378) whose float `ex_eval` reads at every sample (`src/x_vexp.c` 1160-1188); an
+//! `fexpr~` evaluates one scalar `ex_eval` per sample, so the value is the float's at every sample of each block
+//! after it arrives, the `sig~`'s output: each inlet whose edges are all float-only messages gets one, and
+//! `expr::boxes::pd_fexpr_box` reads a `$f` / `$i` as that inlet's current sample (an `$i` truncated to Pd's `long`
+//! toward zero; an unfed inlet reads 0, Pd's initial value, `src/x_vexp_if.c` 330). The box text is unchanged. A
+//! `$f` / `$i` inlet that takes a signal or a message other than a float, or whose number the box also reads as `$x`
+//! / `$y`, and an `fexpr~` inlet that takes signals and messages, keep the box as it is (and its refusal).
 
 use super::super::unit::region::sends_non_float;
 use super::super::Patch;
@@ -166,8 +176,59 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
     (!f_inlets.is_empty() || !sigs.is_empty()).then_some((f_inlets, sigs))
 }
 
-/// libpd / pdlang mode: each `expr~` inlet that takes messages only, as its Pd scalar (module docs): a `$fN` read only
-/// as a vector operator's operand becomes `$vN`, and each such inlet with message edges gets a `sig~ 0` in front of it
+/// What [`pd_sig_expr_inlets`] does to one `fexpr~`: the inlets (0-based) that get a `sig~`; `None` leaves the box
+/// unchanged. Every inlet whose edges are all float-only messages gets one, whether the box reads it as `$x` or as
+/// `$f` / `$i` (both are the float's value at every sample of the blocks after it, module docs); a box with a `$f`
+/// / `$i` inlet another kind of edge reaches, or whose number the box also reads as `$x` / `$y`, is unchanged (and
+/// refused by the `fexpr~` checks).
+fn plan_fexpr(patch: &Patch, n: &pdparse::Node) -> Option<Vec<usize>> {
+    let b = expr::parse_box(&atoms(n), Profile::PdFexpr).ok()?;
+    let mut vs = Vec::new();
+    b.exprs.iter().for_each(|e| var_kinds(e, &mut vs));
+    let into = |k: usize| -> Vec<&Edge> {
+        patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == k)
+            .collect()
+    };
+    let messages_only = |k: usize| {
+        into(k).iter().all(|e| {
+            is_message_source(patch, e.src_node)
+                && patch
+                    .node(e.src_node)
+                    .is_some_and(|s| !sends_non_float(s, e.src_outlet))
+        })
+    };
+    // `var_kinds` gives inlet numbers 0-based; a `$yN` names expression N, here only to find a `$f` / `$i` of the
+    // same number.
+    let has = |k: usize, kinds: &[VarKind]| vs.iter().any(|(i, kd)| *i == k && kinds.contains(kd));
+    let top = vs
+        .iter()
+        .filter(|(_, kd)| *kd != VarKind::Y)
+        .map(|(i, _)| i + 1)
+        .max()
+        .unwrap_or(1);
+    let mut sigs = Vec::new();
+    for k in 0..top {
+        let fed = !into(k).is_empty();
+        if has(k, &[VarKind::F, VarKind::I]) {
+            if k == 0 || has(k, &[VarKind::X, VarKind::Y]) || !messages_only(k) {
+                return None;
+            }
+            if fed {
+                sigs.push(k);
+            }
+        } else if (k == 0 || has(k, &[VarKind::X])) && fed && messages_only(k) {
+            sigs.push(k);
+        }
+    }
+    (!sigs.is_empty()).then_some(sigs)
+}
+
+/// libpd / pdlang mode: each `expr~` / `fexpr~` inlet that takes messages only, as its Pd scalar (module docs): an
+/// `expr~`'s `$fN` read only as a vector operator's operand becomes `$vN` (an `fexpr~`'s text is unchanged, its
+/// `$f` / `$i` read the inlet's sample), and each such inlet with message edges gets a `sig~ 0` in front of it
 /// (its message edges re-pointed into the `sig~` in edge order; listed in `Patch::tabosc_scalar_sigs`, which Pd's
 /// DSP-order model drops). The `sig~` takes its box's canvas's next free index, so an `expr~` of a region has it in
 /// its region. Every other box, and hvcc mode, is unchanged.
@@ -178,8 +239,12 @@ pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
     let todo: Vec<(usize, Vec<usize>, Vec<usize>)> = patch
         .nodes
         .iter()
-        .filter(|n| n.kind == NodeKind::Object && n.name == "expr~")
-        .filter_map(|n| plan(patch, n).map(|(f, s)| (n.index, f, s)))
+        .filter(|n| n.kind == NodeKind::Object)
+        .filter_map(|n| match n.name.as_str() {
+            "expr~" => plan(patch, n).map(|(f, s)| (n.index, f, s)),
+            "fexpr~" => plan_fexpr(patch, n).map(|s| (n.index, Vec::new(), s)),
+            _ => None,
+        })
         .collect();
     if todo.is_empty() {
         return patch.clone();

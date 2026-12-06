@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 phasor~ 120;
+#X obj 120 20 r k;
+#X obj 20 80 fexpr~ \$x1 * 0.001 + \$i2 / 2 + \$i2 % 3;
+#X obj 300 80 fexpr~ \$x1 + \$i2 * 0.5 + \$y1 * 0.25;
+#X obj 20 140 dac~;
+#X connect 0 0 2 0;
+#X connect 1 0 2 1;
+#X connect 0 0 3 0;
+#X connect 1 0 3 1;
+#X connect 2 0 4 0;
+#X connect 3 0 4 1;

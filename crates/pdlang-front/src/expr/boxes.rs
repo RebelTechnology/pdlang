@@ -211,14 +211,18 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     Ok(b)
 }
 
-/// Cycle 142: the refusal of a `$f` / `$i` (control) inlet of an `fexpr~` in libpd / pdlang mode.
-pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` is not built in libpd / \
-     pdlang mode yet (vanilla Pd reads the float last sent to it at each sample); feed the value through `sig~` and \
-     read it as `$x`";
+/// The refusal of a `$f` / `$i` (control) inlet of an `fexpr~` in libpd / pdlang mode that this lowering does not
+/// build: one the box also reads as `$x` or `$y` of the same number, or one a signal or a message other than a float
+/// reaches.
+pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `fexpr~` that the box also reads as \
+     `$x` or `$y` of the same number, or that takes a signal or a message other than a float, is not built in libpd \
+     / pdlang mode";
 
-/// Cycle 142: the refusal of a message connection into an `fexpr~` inlet in libpd / pdlang mode.
+/// The refusal of a message connection into an `fexpr~` inlet in libpd / pdlang mode that this lowering does not
+/// build (a float into an inlet that takes no signal is that inlet's value, `lower/sigexpr/inlets.rs`).
 pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` / `clear` / `start` / \
-     `stop` methods, or a float into an inlet) is not built in libpd / pdlang mode; feed values through `sig~`";
+     `stop` methods, any message but a float, or a float into an inlet that also takes a signal) is not built in \
+     libpd / pdlang mode; feed values through `sig~`";
 
 /// The refusal of a constant `$y` history index strictly between -1 and 0.
 pub const FEXPR_PD_Y_INDEX_CURRENT: &str = "a constant `$y` history index between -1 and 0 (vanilla Pd blends the \
@@ -394,6 +398,25 @@ fn fexpr_rewrite(
                     loc: *loc,
                 }
             }
+            // A `$fN` / `$iN` (N > 1) reads inlet N's current sample, typed ET_FLT / ET_INT as Pd's `ET_FI` /
+            // `ET_II` arms read the float last sent to the inlet (`pd_fexpr_box`'s docs); the replacement keeps the
+            // kind, so control expr's emitter reads an `$i` argument as the `long` Pd stores.
+            VarKind::F | VarKind::I if *n > 1 && idx.is_none() => {
+                let leaf = FxLeaf::At(VarKind::X, *n, 0);
+                let li = match leaves.iter().position(|l| *l == leaf) {
+                    Some(i) => i,
+                    None => {
+                        leaves.push(leaf);
+                        leaves.len() - 1
+                    }
+                };
+                Ex::Var {
+                    kind: *kind,
+                    n: li as u32 + 1,
+                    idx: None,
+                    loc: *loc,
+                }
+            }
             VarKind::F | VarKind::I => {
                 return Err(expr::ExprError::at(*loc, FEXPR_PD_CONTROL_INLET))
             }
@@ -423,8 +446,34 @@ fn fexpr_rewrite(
     })
 }
 
+/// The inlets (1-based, ascending) an `fexpr~` box reads as `$fN` / `$iN`; empty when the box does not parse.
+pub fn pd_fexpr_control_inlets(n: &pdparse::Node) -> Vec<u32> {
+    let Ok(b) = expr::parse_box(&pd_atoms(n), Profile::PdFexpr) else {
+        return Vec::new();
+    };
+    let mut vs = Vec::new();
+    b.exprs.iter().for_each(|e| e.vars(&mut vs));
+    let mut out: Vec<u32> = vs
+        .iter()
+        .filter(|v| matches!(v.0, VarKind::F | VarKind::I))
+        .map(|v| v.1)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// Cycle 142: parse an `fexpr~` box with vanilla Pd's grammar and check what this lowering builds. `Err` = the
 /// message (an `[expr-at A:O]` marker where the parser has a position).
+///
+/// A `$fN` / `$iN` (N > 1) is inlet N's float: Pd's fexpr~ makes it a float-only proxy inlet (`src/x_vexp_if.c`
+/// 372-378) whose `exprproxy_float` stores the float as `ex_flt` or, for `$i`, as the `long` `ex_int` (134-146, a
+/// C conversion toward zero), zero until one arrives (330), and `ex_eval` reads it at every sample as an `ET_FLT` /
+/// `ET_INT` scalar (`src/x_vexp.c` 1160-1188). The value a float sets is read from the next DSP tick on, the same at
+/// every sample of the block: inlet N's current sample when a `sig~` holding the float feeds it, which is how the
+/// lowering builds it (`lower/sigexpr/inlets.rs` inserts the `sig~`; an unfed inlet reads the zero vector). So each
+/// becomes the history leaf `$xN` (0 samples back) read with its own kind: an `$i` argument is the emitter's `long`
+/// of the float. The `$f` / `$i` cases the lowering refuses are [`FEXPR_PD_CONTROL_INLET`]'s.
 pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
     use crate::expr::pdfold;
     let at = |e: &expr::ExprError| {
@@ -447,6 +496,19 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
             "`fexpr~` (node {}) has {} expressions: pdlang lowers at most 127",
             n.index, ne
         ));
+    }
+    // A `$f` / `$i` inlet the box also reads as `$x` (Pd: "inlets can only have one type") or whose number it also
+    // reads as `$y` stays refused.
+    let mut vs = Vec::new();
+    b.exprs.iter().for_each(|e| e.vars(&mut vs));
+    for &(kind, num, loc) in &vs {
+        if matches!(kind, VarKind::F | VarKind::I)
+            && vs
+                .iter()
+                .any(|&(k, m, _)| m == num && matches!(k, VarKind::X | VarKind::Y))
+        {
+            return Err(at(&expr::ExprError::at(loc, FEXPR_PD_CONTROL_INLET)));
+        }
     }
     let mut leaves = Vec::new();
     let mut exprs = Vec::with_capacity(ne);

@@ -6,7 +6,7 @@ reproduces every status before accepting the cycle (C6). Evidence and commentary
 Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
 "the compliance matrix".)
 
-Last updated: cycle 376
+Last updated: cycle 377
 
 ## Legend
 
@@ -518,7 +518,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `drem`, Pd's functions hvcc lacks | refused |
 | `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
 | `fexpr~` in libpd / pdlang mode: a fractional or run-time `$x` / `$y` index as Pd's eval_sigidx / cal_sigidx (128-sample history) | PASS |
-| `fexpr~` in libpd / pdlang mode: a constant out-of-range index or `$y` index in (-1, 0), `$y` past the last expression, `$f` / `$i`, messages | refused |
+| `fexpr~` in libpd / pdlang mode: floats into `$x` / `$f` / `$i` inlets, read from the next block on (`$i` as a long), unfed ones 0 | PASS |
+| `fexpr~` in libpd / pdlang mode: a constant out-of-range index or `$y` index in (-1, 0), `$y` past the last expression, methods | refused |
 | `fexpr~` in libpd / pdlang mode: `$x1` after a bare `$y`, refused as vanilla Pd refuses it ("inlets can only have one type") | PASS |
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
