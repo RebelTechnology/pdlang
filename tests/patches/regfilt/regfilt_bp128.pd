@@ -1,0 +1,14 @@
+#N canvas 0 0 450 300 12;
+#X obj 10 10 noise~;
+#N canvas 0 0 450 300 s128 0;
+#X obj 10 10 inlet~;
+#X obj 10 50 bp~ 1000 5;
+#X obj 10 90 outlet~;
+#X obj 130 50 block~ 128;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X restore 130 10 pd s128;
+#X obj 250 50 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 0 2 1;

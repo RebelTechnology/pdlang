@@ -22,3 +22,40 @@ regfilt_series-libpd regfilt_series-pdlang: golden/libpd/regfilt_series.out
 regfilt_flush-libpd regfilt_flush-pdlang: golden/libpd/regfilt_flush.out
 	exact $@ $^
 	trace $@ $^
+
+# The other filters, noise in: bp~ in block~ 128, vcf~ with an osc~-swept centre (both outlets) in block~ 256, slop~
+# in block~ 128, rpole~ -> rzero~ -> rzero_rev~ in block~ 256, cpole~ -> czero~ -> czero_rev~ (both outlets) in
+# block~ 128, biquad~ in block~ 256, samphold~ on a phasor~ in block~ 128.
+regfilt_bp128-libpd regfilt_bp128-pdlang: golden/libpd/regfilt_bp128.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_vcf256-libpd regfilt_vcf256-pdlang: golden/libpd/regfilt_vcf256.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_slop128-libpd regfilt_slop128-pdlang: golden/libpd/regfilt_slop128.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_rpole256-libpd regfilt_rpole256-pdlang: golden/libpd/regfilt_rpole256.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_cpole128-libpd regfilt_cpole128-pdlang: golden/libpd/regfilt_cpole128.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_biquad256-libpd regfilt_biquad256-pdlang: golden/libpd/regfilt_biquad256.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_samphold128-libpd regfilt_samphold128-pdlang: golden/libpd/regfilt_samphold128.out
+	exact $@ $^
+	trace $@ $^
+
+# The filters that take no coefficient from the rate (rpole~, biquad~, samphold~) in a canvas of overlap 2 (block~ 256
+# 2): Pd runs them over 256 samples every 128, the outputs overlap-added.
+regfilt_overlap2-libpd regfilt_overlap2-pdlang: golden/libpd/regfilt_overlap2.out
+	exact $@ $^
+	trace $@ $^
