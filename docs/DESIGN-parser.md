@@ -802,12 +802,12 @@ table.
 ### 3.3 Technique: hand-written precedence climbing (Pratt), not an LALR(1) generator
 
 * **Error messages.** Precedence climbing knows, at every failure, the operator it is parsing and the token it expected
-  ("expected `)` to close the call to `atan2` opened at 4:18"); errors carry the atom's file:line:col (D57). An LALR(1)
+  ("expected `)` to close the call to `atan2` opened at 4:18"); errors carry the atom's file:line:col. An LALR(1)
   generator (lalrpop) reports "unexpected token, expected one of [...]" over its terminal set unless every error state is
   hand-annotated; good messages need extra grammar work there.
 * **Maintainability.** The grammar is ~10 levels of one rule shape; the precedence profile is a TABLE (§3.2), so supporting
   both hvcc's and Pd's ladder is a data change, not a second grammar. A generator adds a build-time code-generation step and
-  a new crate dependency (`Cargo.toml` is pinned and not this worker's; adding one is a Curator decision). The RESEARCH note
+  a new crate dependency (`Cargo.toml` is pinned). The RESEARCH note
   (Part C.2/C.4) names hand-written Pratt as the always-viable fallback; it also says `pest` is "already a pdlang
   dependency" — **measured false**: `Cargo.toml` depends on `inkwell` only. That removes the note's main reason to
   prefer `pest` (no new dependency), so the fallback becomes the choice; C.5 Q1 (does `pest`'s PrattParser reproduce hvcc's
@@ -820,7 +820,7 @@ table.
   (`#N canvas` push, `#X restore` pop) — a loop over `pdlex::Record`s (RESEARCH Part C.4: "a small hand-written record
   lexer fits better than a full PEG").
 
-### 3.4 Built (cycle 136, D4 step 1): the parser and control `expr` on the static schedule
+### 3.4 Built (S8 step 1): the parser and control `expr` on the static schedule
 
 * **Parser** (crates/pdlang-front/src/expr.rs): §3.2's grammar by precedence climbing, the two profiles as the `level()` table
   (`Profile::HvccSignal` for `expr~`, `Profile::Control` for control `expr` / Pd). The lexer runs over the box's raw atoms
@@ -847,23 +847,23 @@ table.
   largest variable (at least 1), a `\;` box is split into one object per expression in REVERSED order (outlet j carries
   expression n-1-j; the split objects fire j = 0, 1, ...), `cExpr_onMessage`'s inlet rules. Only the static loadbang
   instant folds an `expr`: one reached from a `del` dispatch, on the timed schedule or in a patch only the run-time
-  queue lowers is lowered on the run-time control queue since cycle 138 (§3.6).
-* **libpd / pdlang mode** (operator decision K2: where Pd's rule is not built yet the pd modes keep hvcc's): the same
+  queue lowers is lowered on the run-time control queue (§3.6).
+* **libpd / pdlang mode** (where Pd's rule is not built the pd modes keep hvcc's): the same
   fold, typing and refusals; only a multi-expression box's outlets follow Pd (`expr_bang`: every expression evaluated,
   then outlet k = expression k from the last outlet to the first). Pd's own `x_vexp` semantics (its number and integer
-  rules, `$s`, tables, strings, its function set) are **D4 step 4**; `expr~` (step 2, hvcc mode since cycle 137: §3.5),
-  the run-time queue (step 3, cycle 138: §3.6) and `fexpr~` (step 5) are later steps.
+  rules, `$s`, tables, strings, its function set) are §3.7; `expr~` is §3.5 and §3.8,
+  the run-time queue §3.6 and `fexpr~` §3.9.
 * **Measured**: 40 of hvcc's 47 run vectors (48 methods, `test_complex_expr2` commented out upstream) line-exact
-  native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN (since gated, C1's NaN rule).
-  `35ea9b65:harness/evidence/ctlexpr-cycle136/RESULTS.md` holds every command and row. All 47 are now the
+  native + wasm vs the golden and hvcc, ARM links; the 7 left out print a NaN (gated since, by the NaN rule).
+  All 47 are the
   `ctlexpr-test-*-hvcc` rows of the compliance suite's `tests/cases/ctlexpr.mk` (the `tests` leg of `full`), each
   line-exact vs hvcc's own C (HV_SIMD_NONE, gcc; the hvcc goldens of `tests/README.md`), natively and as a wasm32
   render, and linked for thumbv7em.
 
-### 3.5 Built (cycle 137, D4 step 2): `expr~` in hvcc mode
+### 3.5 Built (S8 step 2): `expr~` in hvcc mode
 
 * **Lowering** (`crates/pdlang-codegen/src/lower/sigexpr.rs`): `expr~` is a signal node of the per-sample walk, `Signal::Expr(key, the
-  outlet's expression, the box's inlet signals)`, evaluated by `eval_sig_expr` from the parsed tree (D26: pdlang's own
+  outlet's expression, the box's inlet signals)`, evaluated by `eval_sig_expr` from the parsed tree (pdlang's own
   parser and IR emitter). hvcc's semantics: pd2hv splits a `\;` box into one `__expr~` per expression NOT reversed
   (outlet j = expression j), each with the box's inlet count; every `$vN` / `$fN` is input buffer N-1, a SIGNAL (an
   unconnected inlet is the zero buffer). Each operator / function is HvMath.h's `HV_SIMD_NONE` `__hv_<op>_f` in binary32:
@@ -872,21 +872,20 @@ table.
   operators on C's `(int)` (x86's INT_MIN for a NaN or out-of-range operand, the shift count mod 32), `int` / `trunc`
   as `__hv_cast_fi_expr` (`rintf` below zero, `floorf` above), `modf` as `fmodf(x, 1)`, `imodf` as `truncf`, `fact` as
   its float loop (a constant table), `ldexp` with C's `(int)` exponent. Libm functions are `nobuiltin` calls to the
-  target's libm (D-OP1), exact ones LLVM intrinsics; no fast-math flag (C4).
-* **Refused, each named**: `expr~` in libpd / pdlang mode until cycle 141 (§3.8), `$i` and `drem`
+  target's libm, exact ones LLVM intrinsics; no fast-math flag.
+* **Refused, each named** (libpd / pdlang mode: §3.8): `$i` and `drem`
   (hvcc's expr~ build fails), a message connection into an inlet (hvcc's C generator fails: `SignalExpr` has no
   `get_C_onMessage`), a let the box does not have. `fexpr~` keeps its "unsupported object class" text in hvcc mode
-  (the pd modes lower it since cycle 142, §3.9).
+  (the pd modes lower it, §3.9).
 * **Measured**: 43 of the 50 methods of hvcc's `tests/test_signal_expr.py` (48 run) line-exact native + wasm vs the
-  golden and hvcc, ARM links, plus 4 probes and one negative; the 7 left out and their causes, every command and row:
-  `35ea9b65:harness/evidence/sigexpr-cycle137/RESULTS.md`. Cycle 138: `test_isnan` joins them (its `expr log(-1)` is
+  golden and hvcc, ARM links, plus 4 probes and one negative; with `test_isnan` (its `expr log(-1)` is
   fired from a `del`, §3.6): 44 of 50. All 48 run methods (and `test-add`, which no method runs) and the 4 `p137`
-  probes are now the `-hvcc` rows of the compliance suite's `tests/cases/sigexpr.mk` (the `tests` leg of `full`), each
+  probes are the `-hvcc` rows of the compliance suite's `tests/cases/sigexpr.mk` (the `tests` leg of `full`), each
   rendered from the tapped copy (a `dac~` on every `expr~` outlet), its audio exact and its trace line-exact vs hvcc's
   own C (HV_SIMD_NONE, gcc; the hvcc goldens of `tests/README.md`), natively and as a wasm32 render, and linked for
   thumbv7em; `p137_outlets-hvcc` also holds that the outlets print in hvcc's order, not control `expr`'s reversed one.
 
-### 3.6 Built (cycle 138, D4 step 3): control `expr` on the run-time control queue
+### 3.6 Built (S8 step 3): control `expr` on the run-time control queue
 
 * **Lowering**: a control `expr` reached from a `del` / `metro` dispatch, or in a patch the run-time queue lowers, is a
   queue expression `QE::Expr(expression, values)` (`crates/pdlang-control/src/control/queue.rs`): the box's `args` are f32 state cells, one
@@ -895,8 +894,7 @@ table.
   emitted where the message reaches it (`QSim::expr_q`, `crates/pdlang-control/src/control/ctlexpr.rs`): in hvcc mode split object j
   (expression n-1-j) is evaluated and output before split object j+1 is reached (an outlet fed back into a cold inlet
   reaches the later split objects: `tests/patches/ctlexpr/p138h_feedback.pd`); in libpd / pdlang mode
-  every expression is evaluated first, then output from the last outlet (K2: hvcc's values, Pd's outlet order; cycle
-  139 replaces both in the pd modes with Pd's semantics, §3.7). The IR
+  the box takes Pd's semantics (§3.7). The IR
   (`emit_ctl_expr`, `crates/pdlang-codegen/src/lower/sigexpr.rs`) computes hvcc's C typing exactly as the fold (§3.4): ints, floats and
   doubles with the usual arithmetic conversions, comparisons / `!` / `&&` / `||` as ints, `if` in the common type, the
   libm float functions as `nobuiltin` calls to the target libm (the exact ones as LLVM intrinsics), `drem` as
@@ -920,11 +918,11 @@ table.
   `tests/cases/sigexpr.mk`), each vs hvcc's own C, native, wasm32 and a thumbv7em link; no OWL library patch and no
   `harness/corpus.txt` row holds an `expr`. Commands and rows: `35ea9b65:harness/evidence/qexpr-cycle138/RESULTS.md`.
 
-### 3.7 Built (cycle 139, D4 step 4a): control `expr` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
+### 3.7 Built (S8 step 4a): control `expr` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 
 The oracle is vanilla Pd 0.56-5 (pure-data f009fd8d: `x_vexp.c`, `x_vexp.h`, `x_vexp_fun.c`, `x_vexp_if.c`) as the
 image's `-ffast-math` x86-64 `/opt/libpd/lib/libpd.a` computes it; every rule is checked against that object code and a
-probe (`35ea9b65:harness/evidence/pdctlexpr-cycle139/RESULTS.md`: excerpts, disassembly, probes). The parser (§3.2, `Profile::Control`)
+probe. The parser (§3.2, `Profile::Control`)
 is unchanged; `crates/pdlang-front/src/expr/pdfold.rs` evaluates its tree as Pd does, on the static fold (`Sim::expr_obj`) and, as
 `QE::PdExpr`, on the run-time queue (`emit_pd_ctl_expr` in `crates/pdlang-codegen/src/lower/sigexpr.rs`; `pdfold::eval_rt` on the
 reference machine). hvcc mode is unchanged (§3.4, §3.6).
@@ -964,10 +962,10 @@ reference machine). hvcc mode is unchanged (§3.4, §3.6).
   7 were refused for an observable NaN); 24 of the 26 p139 probes (static and queue) identical; the two `p139k_dz`
   rows (`p139k_dz`, `p139qk_dz`) differ only by Pd's divide-by-zero console post (`trace-except`, `tests/deviations.tsv`).
 
-### 3.8 Built (cycle 141, D4 step 4b): `expr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
+### 3.8 Built (S8 step 4b): `expr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 
-The oracle and its source are §3.7's; the rules, each with its source line and object-code / probe check:
-`35ea9b65:harness/evidence/pdsigexpr-cycle141/RESULTS.md`. The box parses with `Profile::PdSignal` (Pd's one x_vexp grammar:
+The oracle and its source are §3.7's; each rule is checked against its source line and the object code or a probe.
+The box parses with `Profile::PdSignal` (Pd's one x_vexp grammar:
 §3.2's control ladder and literals, with `$v`), over Pd's `%g` atoms; lowered per sample by
 `sigexpr::eval_pd_sig_expr` (`Signal::Expr`'s `ExprSem::Pd`).
 
@@ -996,11 +994,11 @@ The oracle and its source are §3.7's; the rules, each with its source line and 
   `trace-except`), and every row's audio bit-identical (a NaN equal to any NaN) but five held by `snr` at 142-219 dB
   (test-cbrt, test-exp, test-expm1, test-log10, test-sqrt: ulp-level sample differences).
 
-### 3.9 Built (cycle 142, D4 step 5): `fexpr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
+### 3.9 Built (S8 step 5): `fexpr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 
 hvcc has no `fexpr~`: hvcc mode keeps the class refused (`unsupported object class 'fexpr~'`), and pdlang mode has no
-`fexpr~` deviation (libpd mode's behaviour exactly). The rules, each with its Pd source line and probe:
-`35ea9b65:harness/evidence/pdfexpr-cycle142/RESULTS.md`. The box parses with `Profile::PdFexpr` (§3.8's grammar with `$xN` /
+`fexpr~` deviation (libpd mode's behaviour exactly). Each rule is checked against its Pd source line and a probe.
+The box parses with `Profile::PdFexpr` (§3.8's grammar with `$xN` /
 `$yN`, `$x` / `$y` for `$x1` / `$y1`, and an index `$xN[e]` / `$yN[e]`: `Ex::Var`'s `idx`; a `$v` is Pd's syntax error),
 over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history leaf to a `$f` argument of control
 `expr`'s emitter; `Signal::Fexpr` (one per outlet, the whole box in each) is computed once per sample by
@@ -1010,7 +1008,7 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   order, each as ONE scalar `ex_eval`: control `expr`'s typing (§3.7: longs, Pd's int-converting operators, the fast-math
   NaN rules), its int or float result stored as a `t_float`. A one-argument transcendental function of a FLOAT argument
   is the float libm function (x_vexp_fun.o's `FUNC_EVAL_UNARY` ET_FLT path: `cbrtf`, `sinf`, ...; control `expr` keeps
-  its double path, B-OP3); an int argument keeps the double function.
+  its double path); an int argument keeps the double function.
 * **History.** `$xN` is the current input sample, `$yN` expression N's previous output; `$xN[k]` / `$yN[k]` read k
   samples back, from the current block or Pd's saved previous one (zero at start; `cal_sigidx`). With Pd's 64-sample
   vector and an integer -64 <= k <= 0 (`$x`) or -64 <= k <= -1 (`$y`) that is a continuous delay, so each box keeps a ring
@@ -1096,7 +1094,7 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   negative values and one past the int range in long division and modulo, a loadbang-fed `$f`) audio bit-identical and
   traces identical in both pd modes; a `clear` stays a `refused` row.
 
-## 4. Migration plan (each step separately proven; B-OP3's gate everywhere)
+## 4. Migration plan (each step separately proven; the standing gate everywhere)
 
 Standing gate for every step: `ci/run.sh full` EXIT 0; no sweep row loses its parity result; `--compare-bin` vs the step's
 base on `corpus.txt` / `corpus-errors.txt` / `corpus-negative.txt` with every differing file PREDICTED (by this inventory)
@@ -1105,15 +1103,15 @@ bench).
 
 | step | what | gate (beyond the standing one) | unlocks |
 |---|---|---|---|
-| S1 (cycle 45, done) | `pdlex` tokenizer + this design | 0 panics over 764 files; = Python port per file; differential vs pdparse explained | — |
-| S2 (cycle 46, done) | tree parser `PdFile` + `to_patch(Compat::Pdparse)`, NOT wired in | `to_patch == parse_patch` (struct equality) on all reachable files (765: 0 different), D1–D3 reproduced (6 / 2 / 112) | — |
-| S3 (cycle 47, done) | switch the binary (`main.rs`, its only parse) to the tree front end in `Compat::Pdparse` | compare-bin **0 differing** on the 3 corpora (2388 / 768 / 336); `full` EXIT 0 | positions available for diagnostics |
-| S4 (cycle 47, done) | hvcc ordinal rule + escaped spaces (fix D1, D2) as production; user-abstraction guard | predicted set committed first; compare-bin 0; Hvcc ≠ Pdparse on exactly the 8 carriers; = hvcc's reading 8 / 8 | test_subpatch MATCH; prerequisite for test_route, test_float, test_dollar_arg, test_loadbang, test_declare |
-| S5 (cycle 62, done for signal sub-patches; see §2.14) | signal sub-patch flattening (`inlet~` / `outlet~` in `pd` sub-canvases, nested; signal user abstractions fall out) | predicted set first; compare-bin 0 / 0 / 0, rc scan 0; Hvcc ≠ Pdparse on the 8 D1/D2 + 2 S5 carriers; probes MATCH | j48, 5 own probes + 4 sweep rows MATCH; hvcc's fire patches reach their control blockers. LEFT: arrays / `#X coords` / graphs in sub-canvases (root-only `~` + control sub-patches: cycle 100, §2.18) |
-| S6 part 1 (cycle 48, done) | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), inlined + flattened (control only) | predicted set first; compare-bin 0; vectors MATCH 7/7 + ARM; shadowing probe (local `mtof.pd`) as hvcc | MEASURED: test_declare, test_local_search, test_dollar_arg, test_route MATCH; test_loadbang / test_top_level_dollar_args / test_variable_args wait on `control.rs` |
+| S1 (done) | `pdlex` tokenizer + this design | 0 panics over 764 files; = Python port per file; differential vs pdparse explained | — |
+| S2 (done) | tree parser `PdFile` + `to_patch(Compat::Pdparse)`, NOT wired in | `to_patch == parse_patch` (struct equality) on all reachable files (765: 0 different), D1–D3 reproduced (6 / 2 / 112) | — |
+| S3 (done) | switch the binary (`main.rs`, its only parse) to the tree front end in `Compat::Pdparse` | compare-bin **0 differing** on the 3 corpora (2388 / 768 / 336); `full` EXIT 0 | positions available for diagnostics |
+| S4 (done) | hvcc ordinal rule + escaped spaces (fix D1, D2) as production; user-abstraction guard | predicted set committed first; compare-bin 0; Hvcc ≠ Pdparse on exactly the 8 carriers; = hvcc's reading 8 / 8 | test_subpatch MATCH; prerequisite for test_route, test_float, test_dollar_arg, test_loadbang, test_declare |
+| S5 (done for signal sub-patches; see §2.14) | signal sub-patch flattening (`inlet~` / `outlet~` in `pd` sub-canvases, nested; signal user abstractions fall out) | predicted set first; compare-bin 0 / 0 / 0, rc scan 0; Hvcc ≠ Pdparse on the 8 D1/D2 + 2 S5 carriers; probes MATCH | j48, 5 own probes + 4 sweep rows MATCH; hvcc's fire patches reach their control blockers. LEFT: arrays / `#X coords` / graphs in sub-canvases (root-only `~` + control sub-patches: §2.18; §2.19) |
+| S6 part 1 (done) | user abstractions (local dir, `declare -path`, hvcc order §2.3), `$0` counter and `$N` substitution (§2.4), inlined + flattened (control only) | predicted set first; compare-bin 0; vectors MATCH 7/7 + ARM; shadowing probe (local `mtof.pd`) as hvcc | MEASURED: test_declare, test_local_search, test_dollar_arg, test_route MATCH; test_loadbang / test_top_level_dollar_args / test_variable_args wait on `control.rs` |
 | S6 part 2 | signal abstractions (needs S5), `@hv_arg` defaults, `floatatom` via its abstraction, lifting the `DOLLAR_HELD` hold | as S6 part 1 | test_list_store2, signal_expr / signal_cyclone tests (`t_delays*`), guerilla |
-| S7 (Phase 4a, D57) | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first (D57) | DevX scenarios |
-| S8 (Phase 5, D26; step 1 done cycle 136, §3.4; step 2 cycle 137, §3.5; step 3 cycle 138, §3.6; step 4 cycles 139 / 141, §3.7 / §3.8; step 5 cycle 142, §3.9) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity. Step 1: the parser (both profiles) and control `expr` on the static schedule in hvcc mode (the pd modes keep hvcc's rule, K2); step 2 `expr~`, step 3 the run-time queue, step 4 Pd's semantics in the pd modes, step 5 `fexpr~` | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle; step 1: `ci/run.sh ctlexpr` 40 of 47 | 76 + 79 corpus boxes (all parse) |
+| S7 | clang-style diagnostics from the tree's positions (`-fdiagnostics-format=json`) | DevX suite baseline first | DevX scenarios |
+| S8 (done: step 1 §3.4, step 2 §3.5, step 3 §3.6, step 4 §3.7 / §3.8, step 5 §3.9) | `expr` / `expr~` parser of §3 + lowering; `fexpr~` only beyond hvcc parity. Step 1: the parser (both profiles) and control `expr` on the static schedule in hvcc mode (the pd modes keep hvcc's rule); step 2 `expr~`, step 3 the run-time queue, step 4 Pd's semantics in the pd modes, step 5 `fexpr~` | `test_control_expr.py` / `test_signal_expr.py` vectors under the SNR oracle; step 1: `ci/run.sh ctlexpr` 40 of 47 | 76 + 79 corpus boxes (all parse) |
 
 The unlock column is the expected prerequisite set read from each vector's constructs (inventory carriers); whether a vector
 then MATCHES is measured when that step runs, not claimed here.
@@ -1127,12 +1125,12 @@ then MATCHES is measured when that step runs, not claimed here.
   discards.
 * Pd quotes are from Pd `master` 75381de (2026-10-29), not a pinned Pd release; `binbuf_text` has been stable for years but
   a later Pd could differ.
-* Parts 3–4 beyond S6 part 1 are design; Part 2 has the tree, `Compat::Pdparse` (S2), `Compat::Hvcc` (S4, shipping) and
-  the abstraction loader (S6 part 1): no expr parser yet. The loader resolves paths relative to the path as given on the
+* Part 2 has the tree, `Compat::Pdparse` (S2), `Compat::Hvcc` (S4, shipping) and
+  the abstraction loader (S6 part 1); Part 3's `expr` parser is built (§3.4-§3.9). The loader resolves paths relative to the path as given on the
   command line (hvcc joins a relative `-path` onto `search_paths[0]` a second time, so with a RELATIVE root path hvcc's own
   declare lookup goes wrong — pdlang uses the root's directory once); a `ParseError` from the inlined (virtual) text carries
   virtual record numbers (none seen); `HVCC_LIB_COST` is valid for the pinned hvcc only (regenerate with `gen_libcost.py`
-  on a new pin); `@hv_arg` abstractions are refused unless their defaults are root-canvas optional `int`s (a SIGNAL abstraction is inlined since cycle 62 where the S5 rule
-  holds, §2.14; a GOP one since cycle 65, an array one since cycle 101, §2.19). `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
+  on a new pin); `@hv_arg` abstractions are refused unless their defaults are root-canvas optional `int`s (a SIGNAL abstraction is inlined where the S5 rule
+  holds, §2.14; a GOP one too, §2.15, and an array one, §2.19). `Compat::Hvcc`'s escaped-space rule is applied to the trimmed record
   text, so a record ending in `\ ` (0 in the corpus) loses that space as before. The S2 proof covers the files the container mounts; the 3 OwlProgram files were
-  not run in cycle 46 (cycle 45 tokenized a scratch snapshot of them).
+  not run through it (§0's tokenizer run read a scratch snapshot of them).
