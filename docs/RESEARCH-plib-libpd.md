@@ -40,7 +40,7 @@ With R1 fixed, the baselines at 9c5e2200 (`harness/baselines/plibpd-<mode>.json`
    _LICH_Margot_Chorus 154.93 (trace: host-send times, cause 6), Granular_Delay 150.26, Cloud_Delay 0.01 and
    PD_Phaser 0.69 dB. The last two are a new cause, 8.
 2. **`lop~` keeps hvcc's arithmetic (2 pinned, 3 more use it).** pdlang computes `y = x*k - (k-1)*y1` with
-   `k = fc * 6.28319 / sr` (hvcc's lop~.pd, `src/lower/build.rs` `FilterKind::Lop`) in every mode. Pd's
+   `k = fc * 6.28319 / sr` (hvcc's lop~.pd, `crates/pdlang-codegen/src/lower/build.rs` `FilterKind::Lop`) in every mode. Pd's
    `siglop_perf_scalar` (d_filter.c:170-196) computes `coef * in + (1 - coef) * last`, `coef = hz * (float)(2 * 3.14159 / sr)`
    clamped to [0, 1], `PD_BIGORSMALL` flush per block; the signal-cutoff path is `siglop_perf_vector` (d_filter.c:198-222).
    A few-ulp error per sample: 115.79 dB on noise (probe p5), but a slow `lop~` that sets an oscillator's frequency turns
@@ -86,7 +86,7 @@ With R1 fixed, the baselines at 9c5e2200 (`harness/baselines/plibpd-<mode>.json`
    block in every pd mode. Cloud_Delay's `r~ dry` and PD_Phaser's `r~ output1` / `r~ output2` are created after
    their `adc~`: 0.01 / 0.69 dB; with every `r~` created first (Pd then reads the current block) 126.98 / 92.14 dB.
    Probe s1 -2.89 dB, s2 inf.
-   **Fixed** (`ReadKind::Block`, src/lower/sendrecv.rs `pd_reads`, Pd's order by `pd_writer_first`; a
+   **Fixed** (`ReadKind::Block`, `crates/pdlang-codegen/src/lower/sendrecv.rs` `pd_reads`, Pd's order by `pd_writer_first`; a
    `catch~` the same way): probes s1-s4 and the throw~ / catch~ probes t1-t4 inf in libpd and pdlang mode; driven,
    both modes: Cloud_Delay 0.01 -> 128.51 dB, PD_Phaser 0.69 -> 93.04 dB (and Fascination_V 83.33 -> 129.13 dB in
    libpd mode, 83.31 -> 125.76 dB in pdlang mode).
@@ -137,7 +137,7 @@ frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
    pdref covers the library patches, and give the render shim the host-send hook (the 2 link failures).
 7. Re-measure all 45 driven after 1-4 and pin what is left (cause 6), including the trace timing differences.
 8. Pd's `s~` / `r~` order in libpd / pdlang mode (cause 8): an `r~` that Pd's sort walks before its `s~` reads the
-   previous block (src/lower/sendrecv.rs, the same sort as `pd_writer_first`). Gate: probe s1 inf; Cloud_Delay and
+   previous block (`crates/pdlang-codegen/src/lower/sendrecv.rs`, the same sort as `pd_writer_first`). Gate: probe s1 inf; Cloud_Delay and
    PD_Phaser driven >= 90 dB (their r~-first variants are 126.98 / 92.14 dB). Done: 128.51 / 93.04 dB.
 
 Order: 1, 2, 3, 4 are small and independent (different kernels; 1 moves the most patches), 6 can run beside them
@@ -150,20 +150,20 @@ both modes plus its rows driven (`ci/run.sh plibpd --rows`), then `ci/gate.sh pl
 are the targets.
 
 9. (cause 10, 2 rows) A control binop keeps f1 and a bang into its left inlet sends `f1 op f2` (`binop1_bang`):
-   `src/control/sim.rs` `binop` (line 145) and `src/control/qsim.rs` `binop` (line 1405), the left cell in the
-   stateful sets (`src/control/plan.rs:943`, `src/control/build_queue.rs:583`). Gate: probe f1; Filtremolo >= 147 /
+   `crates/pdlang-control/src/control/sim.rs` `binop` (line 639) and `crates/pdlang-control/src/control/qsim.rs` `binop` (line 5402), the left cell in the
+   stateful sets (`crates/pdlang-control/src/control/plan.rs`, `crates/pdlang-control/src/control/build_queue.rs`). Gate: probe f1; Filtremolo >= 147 /
    118 dB, 5_oscillator >= 147 / 102 dB.
    **Done:** probe f1 line-exact in both modes; Filtremolo 5.35 -> 147.62 libpd / 118.32
    pdlang, 5_oscillator 19.24 -> 147.03 / 102.12 dB.
-10. (cause 9, 1 row) A non-float message into `[trigger]` sends 0 from an `f` outlet: `src/control/sim.rs` and
-    `src/control/qsim.rs` (`Cast::F`, lines ~1281 / ~1279). Gate: probe a1; _LICH_ADSR_envelope inf.
+10. (cause 9, 1 row) A non-float message into `[trigger]` sends 0 from an `f` outlet: `crates/pdlang-control/src/control/sim.rs` and
+    `crates/pdlang-control/src/control/qsim.rs` (`Cast::F`). Gate: probe a1; _LICH_ADSR_envelope inf.
     **Done:** probes a1 and a2 line-exact in both modes; _LICH_ADSR_envelope -7.32 -> inf
     in both modes.
 11. (cause 12, 1 row) An init GUI starts at its saved value and sends its current value at load:
-    `src/control/desugar.rs` `lower_iemgui_init` (line 1180) and `src/control/iemguiinit_tests.rs`. Gate:
+    `crates/pdlang-control/src/control/desugar.rs` `lower_iemgui_init` (line 3520) and `crates/pdlang-control/src/control/iemguiinit_tests.rs`. Gate:
     probe t1; Liches_Brew_v1 >= 113 dB libpd, >= 87 dB pdlang (`osc-1word`); the earlier iemgui probes unchanged.
-12. (cause 11, 1 row, the widest) A bus calls its receivers newest first: `src/control/plan.rs` (bus receivers, `rank`,
-    lines ~871-900) and `src/control/build_queue.rs` (~lines 485-500). First probe cross-canvas and abstraction
+12. (cause 11, 1 row, the widest) A bus calls its receivers newest first: `crates/pdlang-control/src/control/plan.rs` (bus receivers, `rank`)
+    and `crates/pdlang-control/src/control/build_queue.rs`. First probe cross-canvas and abstraction
     orders against Pd (only one canvas is measured). Every multi-receiver bus in a pd-mode patch is affected, so
     `full` (all pdref / plibpd / FM legs) must show no row falling. Gate: probe r1; Fascination_I inf / >= 109 dB; the
     7 trace-differing library rows re-checked (cause 6).
