@@ -1,19 +1,12 @@
 # pdlang — DESIGN: the Pd front end (tokenizer, canvas-tree parser, `expr` grammar, migration)
 
-> **Status:** design, cycle 45 (`w2-parser`, BACKLOG B-OP3 first half, Plan D90); cycle 46 (`w2-parsetree`, S2, D92): Part 2's
-> tree parser and its `Compat::Pdparse` adapter IMPLEMENTED and proven (`crates/pdlang-front/src/pdtree.rs`, §2.7). **Cycle 47
-> (`w1-parsefront`, S3 + S4, D94): the tree IS the shipping front end** — `main.rs` reads every `.pd` through
-> `pdtree::parse_patch_file` (S3, `Compat::Pdparse`, compare-bin 0), then `Compat::Hvcc` (D1 + D2 fixed) became the
-> production profile (S4); a user-abstraction guard keeps patches hvcc would resolve to a `CLASS.pd` refused (§2.8).
-> **Cycle 48 (`w1-abstractions`, S6 part 1, D96): user abstractions are LOADED** — hvcc's lookup order, `$0` counter
-> and parse-time `$N` resolution, each instance inlined as a sub-canvas and flattened through its `inlet` / `outlet`
-> boxes by the existing control `pd` flattening (`pdtree::load_patch_file`, §2.9); the cycle-47 guard is gone,
-> replaced by positioned refusals for exactly what is not modelled. Parts 3–4 beyond S6 part 1 are design only.
-> **Evidence:** `35ea9b65:harness/evidence/parser-cycle45/` — `inventory.py` → `inventory.txt` / `counts.json` / `manifest.tsv`
-> (the measured construct inventory), `expr_inventory.py` → `expr_inventory.txt`, `driver_report.txt` (the tokenizer run
-> over every file + the differential against `pdparse`), `hvcc_quotes.txt` (every hvcc / Pd source line this design relies
-> on, quoted verbatim with line numbers; cited below as `[H6]`, `[P1]` …). Summary: `35ea9b65:harness/evidence/parser-cycle45.txt`.
-> **Honesty (C6):** every count below was measured by those scripts on 2026-10-29; anything not measured is marked.
+> **Status:** the canvas-tree parser (`crates/pdlang-front/src/pdtree.rs`) is the shipping front end: `main.rs` reads
+> every `.pd` through `pdtree::parse_patch_file` in the production profile `Compat::Hvcc` (§2.8). User abstractions are
+> LOADED — hvcc's lookup order, `$0` counter and parse-time `$N` resolution, each instance inlined as a sub-canvas and
+> flattened through its `inlet` / `outlet` boxes by the control `pd` flattening (`pdtree::load_patch_file`, §2.9), with
+> positioned refusals for exactly what is not modelled. The `expr` grammar of Part 3 is built (§3.4-§3.9).
+> **Sources:** the hvcc / Pd source lines this design relies on are quoted verbatim with line numbers and cited below as
+> `[H6]`, `[P1]` …. Every count below was measured by the design's inventory scripts; anything not measured is marked.
 
 ## 0. What the front end has to read (measured)
 
@@ -39,7 +32,7 @@ reads these too) and the OwlProgram / owl-patches `.pd` files (3, from a scratch
 | abstraction refs: local dir / `declare -path` | 306 / 5 | 119 / 5 | hvcc-tests alone: 79 local (`016-osc`, `t_delays*`, `gg_snapshot`, `abs/*`, …) |
 | refs that resolve into hvcc `libs/` (`pd`/`.`/`else`) | 2770 / 24 / 1 | 615 / 10 / 1 | hvcc implements `osc~`, `print`, `loadbang`, … as `libs/pd/*.pd` abstractions |
 | floats with an exponent | 50 | 31 | |
-| `inf` / `nan` TEXT | 7 | 7 | the B34 refusal rows `ctlbinop/herr/e06`–`e12` |
+| `inf` / `nan` TEXT | 7 | 7 | the non-finite-argument refusal rows `ctlbinop/herr/e06`–`e12` |
 | records spanning physical lines | 76 | 43 | |
 | CRLF files / tabs / non-ASCII / 2 records on one line / double spaces | 2 / 0 / 0 / 0 / 0 | | CRLF: `guerilla/016-osc.pd`, `guerilla/016_delay.pd` |
 | `expr` / `expr~` / `fexpr~` boxes | 76 / 79 / 0 | | `expr_inventory.txt`; no `$s`, tables, `$x`/`$y`, `?:`, exponent or hex literals |
@@ -66,7 +59,7 @@ The tokenizer implements Pd's own `binbuf_text` [P1] plus the dollar / separator
   (hvcc `RE_WIDTH = r", f \d+$"` [H1]). Any other unescaped `,` inside a record is kept and warned (`inner-comma`; 0 in the
   corpus).
 * **Positions**: every token has (byte offset, 1-based line, 1-based byte column); diagnostics render as clang's
-  `file:line:col: error: message` (D57). Codes: `unterminated-record` (error), `dangling-escape` (error),
+  `file:line:col: error: message`. Codes: `unterminated-record` (error), `dangling-escape` (error),
   `unescaped-dollar`, `empty-record`, `inner-comma`, `long-atom` (warnings). The lexer never panics and never fails.
 * `MAXPDSTRING` (1000): Pd silently splits a longer atom; pdlex keeps it whole and warns (`long-atom`; 0 in the corpus).
 
@@ -78,9 +71,9 @@ The tokenizer implements Pd's own `binbuf_text` [P1] plus the dollar / separator
 | splits on ONE space (`(?<!\\)\ `): double spaces give empty tokens; tabs never split | whitespace runs | 0 double spaces, 0 tabs | Pd rule |
 | an unterminated last line is silently DROPPED | still evaluated | 0 files | error `unterminated-record` |
 | `\$N` substituted by `str.replace(r"\$m", …)` over `set(findall)` — `\$1` is a prefix of `\$10` [H17] | atom-level | 0 atoms carry both `$1` and `$1x` | atom-level substitution (correct) |
-| `inf` / `nan` text: `float()` accepts it — as an object CLASS it becomes a `__var` [H12]; as an arg it fails at generation (B34) | symbol | 7 (the B34 rows) | symbol; the parser keeps `check_nonfinite_args`' per-position refusal |
+| `inf` / `nan` text: `float()` accepts it — as an object CLASS it becomes a `__var` [H12]; as an arg it fails at generation | symbol | 7 (the refusal rows) | symbol; the parser keeps `check_nonfinite_args`' per-position refusal |
 
-### 1.3 Proof (cycle 45, `cargo test --lib -- --ignored corpus_driver`, in the container)
+### 1.3 Proof (`cargo test --lib -- --ignored corpus_driver`, in the container)
 
 `files=764 records=18035 tokens=133232 (semis=18035) panics=0 py_lex_mismatch=0`: every file tokenizes; records / atoms /
 semis / commas equal, per file, an independent Python port of `binbuf_text` (`inventory.py`). Lexical diagnostics: 2, both
@@ -92,7 +85,7 @@ token class and per escape (`unit_tests.log`).
 
 ### 2.1 Data model
 
-As implemented in cycle 46 (`pdtree.rs`; names as in the code, abstractions are S6 and not modelled yet):
+As implemented (`pdtree.rs`; names as in the code):
 
 ```text
 PdFile   { path, src, reading: Pd | Hvcc (§2.22), records: Vec<Rec>, canvases: Vec<Canvas> (canvases[0] = root, then header order), diags: Vec<Diag> }
@@ -109,7 +102,7 @@ The tree is built LENIENTLY: malformed nesting / records are positioned `Diag`s 
 `unsupported-chunk`, `bad-record`, `restore-mismatch`, `unclosed-canvas`, `missing-xy`, `bad-connect`, `connect-range`,
 `unknown-record`, `unknown-chunk`; warnings `orphan-width`, `orphan-array-data`, and in Pd's reading an `unknown-record` of
 a selector the canvas has no method for, §2.22), rendered clang-style by `PdFile::check`,
-because the adapter must reproduce `parse_patch` on files pdparse accepts flat. The cycle-45 sketch below is the target
+because the adapter must reproduce `parse_patch` on files pdparse accepts flat. The design sketch below is the target
 shape S6 extends (`Abstraction{file, args, dollar_zero}`):
 
 ```text
@@ -134,15 +127,15 @@ expressions becomes K objects but keeps ONE ordinal, its outlets remapped [H12],
 Unknown `#X <sel>` is an hvcc error ("Don't know how to parse line"), so the tree keeps it as a positioned error.
 
 This is hvcc's reading of the box-index rule; Pd's reading and the one function every path asks are §2.22. `pdparse`
-once gave `#X declare` and `#X f` an ordinal (§2.6 D1); it numbers by hvcc's reading now.
+numbers by hvcc's reading too (§2.6 D1).
 
 ### 2.3 Abstractions and search paths — hvcc's order, quoted
 
 For `#X obj x y CLASS args…` after `$`-resolution of CLASS and args [H8], pd2hv tries, IN THIS ORDER [H9]–[H12]:
 1. **an abstraction** `CLASS.pd` in the directory of the file being parsed (the abstraction's own dir, not the root's),
    then in every declared search path, **last added first** (`reversed(self.search_paths)`, [H4]); `search_paths[0]` is
-   the root patch's dir [H5]. Meant to be skipped if that file is already on the call stack ([H19]) — **measured
-   cycle 48: that guard never fires in the pinned hvcc** (`PdGraph.__init__` overwrites `_PdGraph__pd_path` with
+   the root patch's dir [H5]. Meant to be skipped if that file is already on the call stack ([H19]) — **measured:
+   that guard never fires in the pinned hvcc** (`PdGraph.__init__` overwrites `_PdGraph__pd_path` with
    `Path()`, `5d0d5ee1:harness/testdata/abstractions-cycle48/hvcc_quotes.txt` [A25]); a recursive abstraction (and a wrapper `print.pd` that uses
    `print`) recurses until Python's limit and hvcc reports an error (`recursion_check.py`). `block~` is ignored BEFORE
    this step ([A7]).
@@ -160,7 +153,7 @@ per mode: §2.20.
 
 Every step that ends in `graph_from_file` (1, 4–8, and `floatatom` / `symbolatom`) advances hvcc's `$0` counter, nested
 library files included; `.hv.json` (2, 3) does not (pdlang counts so in hvcc mode only; libpd and pdlang mode count as
-Pd, the root and each user-abstraction instance, §2.9). pdlang rule (cycle 48 as built, §2.9): step 1 exactly as hvcc
+Pd, the root and each user-abstraction instance, §2.9). pdlang rule (as built, §2.9): step 1 exactly as hvcc
 (recursion REFUSED, as hvcc fails on it), inlined into the parent rather than kept as a `Canvas{kind: Abstraction}`; steps 2–10 map to
 pdlang's NATIVE object table (pdlang lowers `osc~` / `print` / … itself; it never loads hvcc's `libs/`), with one
 constraint: a class hvcc resolves through `libs/` that pdlang does not implement must get the same refusal it gets today.
@@ -173,7 +166,7 @@ The parser records which step resolved each class so a diagnostic can say "`foo`
   before each `graph_from_file`, [H2] [H5]) — depth-first parse order, root first. A sub-patch inherits its parent's
   `graph_args` (same `$0`) [H6]. **Every library abstraction instance is a `graph_from_file` too** (`f`, `print`,
   `loadbang`, `declare` (a dummy), `metro` = 5 with its nested files …), so a user abstraction's `$0` depends on how
-  many library instances precede it. pdlang reproduces the counter exactly (cycle 48: `HVCC_LIB_COST`, measured by
+  many library instances precede it. pdlang reproduces the counter exactly (`HVCC_LIB_COST`, measured by
   running hvcc's own parser per class, `gen_libcost.py`; cross-checked against hvcc on every hvcc test that loads an
   abstraction, 8 / 8, `hvcc_dollar0_check.py`): `$0-name` sends / receives become e.g. `1003-name`, and a printed
   `f \$0` shows the number.
@@ -190,27 +183,26 @@ The parser records which step resolved each class so a diagnostic can say "`foo`
 
 ### 2.5 Replacing `pdparse::parse_patch` without moving any IR
 
-**As built (cycle 47 S3):** the binary's only parse is `pdtree::parse_patch_file(path, text)` = `PdFile::parse` +
+**As built (S3):** the binary's only parse is `pdtree::parse_patch_file(path, text)` = `PdFile::parse` +
 `to_patch(PRODUCTION)`; a rejected file returns pdparse's `ParseError` (same record number and text), printed by `main.rs`
 as before (`PARSE FAILED: …`, rc 14). There are no `pdlang dev` subcommands; the
-control / lower / lib unit tests still call `pdparse::parse_patch` (test-only paths, not the binary; `lower.rs` /
-`control.rs` are not w1's files; cycle 157 removed the dead `lower::build_module_from_text`, M8 O2). `pdparse.rs` is
-untouched and stays the `Patch` data model; since cycle 157 (M8 O3) `pdtree`'s `legacy` lowering calls its
+control / lower / lib unit tests still call `pdparse::parse_patch` (test-only paths, not the binary). `pdparse.rs`
+stays the `Patch` data model; `pdtree`'s `legacy` lowering calls its
 `strip_width` / `split_records` (`pub(crate)`) in place of its own byte-identical copies.
 
 Every consumer (`main.rs:138`, `lower`, `control`) reads `pdparse::Patch { nodes, edges, ignored_records, nonfinite_args,
 nesting }`. The new front end produces the tree, then an adapter `PdFile::to_patch(Compat)` builds that same `Patch`:
-* `Compat::Pdparse` reproduces today's `Patch` bit for bit — including the three defects below, the cycle-41 control `pd`
+* `Compat::Pdparse` reproduces today's `Patch` bit for bit — including the three defects below, the control `pd`
   flattening (`SUB_BASE * k + local` indices, inlets / outlets x-sorted as [H18], edges re-routed through them), the
-  cycle-42 `@hv_obj log2 / log10` collapse, `body` raw tokens for `msg` / `dac~` / `print` (cycle 61: and `adc~`, whose
-  channel args hvcc parses with the same `int()`; changed in BOTH front ends, so the equality below is kept), and the
+  `@hv_obj log2 / log10` collapse, `body` raw tokens for `msg` / `dac~` / `print` / `adc~` (whose
+  channel args hvcc parses with the same `int()`, in BOTH front ends, so the equality below holds), and the
   `f64` arg rule.
   Its gate is STRUCTURAL: `to_patch(Compat::Pdparse) == parse_patch()` on all 764 manifest files (the differential driver
   of §1.3 already checks the record / atom half of this on every file), then `--compare-bin` 0 differing.
 * `Compat::Hvcc` is the target: hvcc's ordinal rule (§2.2), escaped spaces kept, one ordinal space per canvas.
 No IR builder changes in the switch step; the flattening code moves from `pdparse.rs` into the adapter unchanged.
 
-### 2.6 `pdparse` defects found by the differential (D1 / D2 FIXED in the shipping front end by S4, cycle 47, §2.8; D1 fixed in `pdparse.rs` too by the box-index rule, §2.22)
+### 2.6 `pdparse` defects found by the differential (D1 / D2 FIXED in the shipping front end by S4, §2.8; D1 fixed in `pdparse.rs` too by the box-index rule, §2.22)
 
 pdparse accepts all 764 files. Of its 758 flat parses, 756 are identical to pdlex's record / atom split under pdparse's own
 node rule; its 6 flattened parses have identical node multisets. Every difference:
@@ -227,17 +219,17 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   `#X connect` lines are read as root edges. 112 accepted files: 99 in hvcc `libs/`, 13 hvcc tests, **0 in the three
   corpora** (the one nested `corpus-errors` patch is one of the 6 pdparse flattens). Documented as out of scope in
   `pdparse.rs`; measured here so the switch knows its size; no gated row reaches it.
-  **Narrowed under `Compat::Hvcc` since** cycle 62 (S5: a `~` box in a sub-canvas, §2.14) **and cycle 100 (a control-only
-  sub-patch in a file whose `~` boxes are all in the ROOT canvas, §2.18)**; `Compat::Pdparse` keeps D3 whole (the S2 proof).
+  **Narrowed under `Compat::Hvcc`** by S5 (a `~` box in a sub-canvas, §2.14) **and for a control-only
+  sub-patch in a file whose `~` boxes are all in the ROOT canvas (§2.18)**; `Compat::Pdparse` keeps D3 whole (the S2 proof).
   What stays flat under `Compat::Hvcc`: a sub-canvas the flatten rule cannot take (a `pd @hv_obj <type>` other than `log2` /
-  `log10`, a restore other than `pd` / `graph`, an unclosed canvas); since cycle 101 (§2.19) `#X array` / `#X coords` / `#A`
-  below the root and a `graph` restore no longer stop it. The counts of this paragraph are the cycle-45 `Compat::Pdparse`
-  view; the cycle-100 counts under `Compat::Hvcc` are in §2.18, the cycle-101 ones in §2.19.
+  `log10`, a restore other than `pd` / `graph`, an unclosed canvas); `#X array` / `#X coords` / `#A`
+  below the root and a `graph` restore do not stop it (§2.19). The counts of this paragraph are the `Compat::Pdparse`
+  view; the counts under `Compat::Hvcc` are in §2.18 and §2.19.
 * Classification (not a defect): 7 `inf` / `nan` / `Infinity` / `NaN` args are `Arg::Num` in pdparse (Rust's `f64` parse)
-  and symbols in Pd; `check_nonfinite_args` refuses them where hvcc does (B34), so the end result agrees. Every other
+  and symbols in Pd; `check_nonfinite_args` refuses them where hvcc does, so the end result agrees. Every other
   obj-arg atom classifies identically under both rules (Pd's float set is a subset of Rust's).
 
-### 2.7 S2 as built and measured (cycle 46)
+### 2.7 S2 as built and measured
 
 * **The adapter** `PdFile::to_patch(Compat::Pdparse)`: the canvas structure (which record opens / closes / belongs to which
   canvas, children in restore order, depths) is the TREE's; each record's CONTENT is pdparse's legacy view of the record's
@@ -256,51 +248,33 @@ node rule; its 6 flattened parses have identical node multisets. Every differenc
   the mounted hvcc root, the worktree's 3 corpora and the working-tree `const TEST_*_PD` anchors — cross-checked against
   `sweep.parse_corpus`: same 342 corpus files, the 40 anchor texts byte-identical): 765 distinct files (hvcc tests 293,
   hvcc libs 142, corpus 199 / corpus-errors 126 / corpus-negative 56 entries), 17 978 records, **0 panics**,
-  parse_patch accepts 765; `to_patch == parse_patch` **identical 763 + 2 identical bitwise** (the 2 B34 `nan` rows,
+  parse_patch accepts 765; `to_patch == parse_patch` **identical 763 + 2 identical bitwise** (the 2 non-finite `nan` rows,
   where `==` is false because NaN != NaN — parse_patch vs itself too), **different 0**; parse_patch deterministic.
-  Carriers equal cycle 45's: **D1 6** (5 flat: test-declare, test-dollar_arg, test-float, test-loadbang, test-route; +
+  Carriers: **D1 6** (5 flat: test-declare, test-dollar_arg, test-float, test-loadbang, test-route; +
   test-subpatch flattened), **D2 2** (test-extern_table, test-tabwrite_hv_table), **D3 112** (99 hvcc libs + 13 hvcc tests);
   0 of each in the 3 corpora. The tree itself reports 0 errors on all 765 files (2 `unescaped-dollar` lexer warnings in the
   intended `e_dollar` probe): under the hvcc ordinal rule every connect of every file resolves. A mutant (pdparse's
   `declare` treated as a non-node) is caught: different = 5. OwlProgram: NOT RUN (not mounted).
-* **Cycle 47:** the same driver also lowers every file under `Compat::Hvcc` and asserts it differs from `Compat::Pdparse` on
+* **`Compat::Hvcc`:** the same driver also lowers every file under `Compat::Hvcc` and asserts it differs from `Compat::Pdparse` on
   exactly the driver's own D1 + D2 carrier set with no accept / reject change (769 files: 8, as predicted — §2.8); it is
-  the `quick`-tier fold (`ci/run.sh` runs `cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`), so S4's carrier set is now gated.
+  the `quick`-tier fold (`ci/run.sh` runs `cargo test -p pdlang-front --lib -- --ignored pdtree_corpus`), so S4's carrier set is gated.
 
-### 2.8 S3 + S4 as built and measured (cycle 47)
+### 2.8 S3 + S4 as built and measured
 
 * **S3** (`8d90c0f`): `pdtree::parse_patch_file` + `pdtree::PRODUCTION = Compat::Pdparse`, `main.rs` switched. compare-bin vs a
-  debug build of the cycle base `727bbef` (temporary detached worktree, removed): `corpus.txt` 199 patches 2388 identical / 0
+  debug build of `727bbef`: `corpus.txt` 199 patches 2388 identical / 0
   differing / 0 emit errors; `corpus-errors.txt` 128 / 768 / 0 / 0 (diagnostic text compared on every expect-error emit);
   `corpus-negative.txt` 28 / 336 / 0 / 0. `ci/run.sh full` EXIT 0 on `8d90c0f`.
-* **S4 `Compat::Hvcc`** (`9f82e3f`), hvcc's `split_line` + `pd_obj_counter` (quotes `35ea9b65:harness/evidence/parsefront-cycle47/hvcc_quotes.txt`
+* **S4 `Compat::Hvcc`** (`9f82e3f`), hvcc's `split_line` + `pd_obj_counter` (quotes
   [Q1]–[Q12]): `#X declare` / `#X f` are non-node records (counted in `ignored_records`, like `#X coords`), in the flat loop
   and in the flattening meta alike; atoms split only on NON-escaped whitespace, then `\ ` → ` ` (`bladie\ @hv_table` →
   one arg `bladie @hv_table`); every other escape stays raw (`\$1`, `\,`), the `, f N` rule, D3's flat parse and the
   control flattening are `Pdparse`'s. **Production** (`408d4fa`): `PRODUCTION = Compat::Hvcc`.
-* **Predicted first** (`f83bd9d`, `35ea9b65:harness/evidence/parsefront-cycle47/predicted.txt`, before any S4 run): compare-bin 0 on the 3 corpora;
-  Hvcc ≠ Pdparse on exactly the 8 D1 / D2 carriers, each with its node / edge change. **Measured:** compare-bin vs the S3
-  build 2388/0, 768/0, 336/0 (0 differing: as predicted); the driver (`pdtree_corpus`, now also `Compat::Hvcc` vs
-  `Compat::Pdparse` per file, asserting the set = the driver's own D1 + D2 carrier set and no accept / reject change):
-  769 files, different 8 = the 8 predicted (test-declare −2 `declare`; test-dollar_arg / -float / -loadbang / -route −1
-  `declare`, every edge naming the next box; test-subpatch −1 `f`, edges unchanged; test-extern_table /
-  -tabwrite_hv_table 2 boxes `X\|@hv_table` → `X @hv_table`), 0 in the corpora, accept / reject changed 0.
-* **hvcc's own reading** (`35ea9b65:harness/evidence/parsefront-cycle47/hvcc_crosscheck.py`, hvcc `PdParser().graph_from_file` in the container's hvcc
-  venv; endpoints named by their source record at the object's (x, y), hvcc's line reader; control sub-patches flattened
-  through inlet / outlet let index as pdlang does): **Compat::Hvcc's resolved connections = hvcc's on 8 / 8** (0 hvcc
-  errors, 0 naming ambiguities); Compat::Pdparse's differ on the 6 predicted (4 D1 files with connects, 2 D2 files) and
-  agree on test-declare (no connects) and test-subpatch (harmless `#X f`).
-* **Behaviour change outside the corpora** (all 293 hvcc tests, both ctx and mul emits, vs the S3 build): two files changed
-  rc 15 → 0 under S4 — `test-subpatch` (was refused only because of the `#X f` placeholder) now **MATCHES all 7 columns +
-  ARM** (`control_vectors.py --only test_subpatch`); `test-loadbang` (was refused only because of its `#X declare`
-  placeholder) was then ACCEPTED WITH WRONG OUTPUT (only `main: bang`; the golden's `abs: bang` comes from the
-  `abs_loadbang` abstraction, which pdlang silently dropped as an unconnected box). **Guard** (`923c864`):
-  `pdtree::user_abstractions` — a `#X obj` whose class has `CLASS.pd` in the patch's directory or a root
-  `#X declare -path` directory (hvcc search step 1, §2.3) is refused, rc 15, positioned clang-form error naming the file
-  and the declare. Measured: compare-bin vs S3 still 2388/0, 768/0, 336/0; over the 293 hvcc tests the only rc change vs
-  S3 is test-subpatch; no accepted hvcc test has a class resolving to a user abstraction.
+* **Measured:** compare-bin vs the S3 build 2388/0, 768/0, 336/0 on the 3 corpora; `Compat::Hvcc` differs from
+  `Compat::Pdparse` on exactly the 8 D1 / D2 carriers, and its resolved connections are hvcc's own reading
+  (`PdParser().graph_from_file`) on all 8.
 
-### 2.9 S6 part 1 as built and measured (cycle 48)
+### 2.9 S6 part 1 as built and measured
 
 **Entry point.** `main.rs` calls `pdtree::load_patch_file(path, text)` (→ `Patch`, or `LoadError::Parse` = rc 14 with
 pdparse's text as before, or `LoadError::Refused` = rc 15 with positioned clang-form diagnostics). It first runs
@@ -334,9 +308,9 @@ not one plain atom (space, backslash, `$`, `;`, `,`); a user `NAME.pd` in a sear
 library abstraction looks up outside its own dir (it would change that library: the `HVCC_LIB_COST` fall-through list);
 a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`). **Ownership hold:** the args of
 `delwrite~`, `delread~`, `delread4~`, `vd~` are NOT resolved (`DOLLAR_HELD`), so their pre-S6 `$` refusal stays (row
-`herr33_h4_dollar`). (Cycle 48 also held `print`; cycle 49 lifted that half, §2.10.)
+`herr33_h4_dollar`). `print` is not held (§2.10).
 
-**Measured** (pinned image; evidence `35ea9b65:harness/evidence/abstractions-cycle48.txt`):
+**Measured** (pinned image):
 * Targets: test_declare, test_local_search, test_dollar_arg **MATCH all 7 columns + ARM**; test_route (not a named
   target) also MATCHES. test_loadbang / test_top_level_dollar_args / test_variable_args load and resolve but are refused
   by `control.rs` (more than one loadbang; a `symbol 0` value object; control tables) — `control.rs` work.
@@ -344,33 +318,27 @@ a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`).
   a symbol arg as a send name, a missing `$4` → 0), p48c (a local `mtof.pd` shadows the built-in), p48d (`declare -path a`
   then `b`: `b` wins; a printed `f \$0` = 1003 = hvcc's counter after a `loadbang`) MATCH all 7 columns + ARM, first run;
   the reversed-golden negative n48 is rejected.
-* compare-bin vs a debug build of the cycle base `d6b1a62`: corpus 2388 / 0, corpus-errors 816 / 0, corpus-negative
+* compare-bin vs a debug build of `d6b1a62`: corpus 2388 / 0, corpus-errors 816 / 0, corpus-negative
   336 / 0 (predicted 0). rc scan over hvcc `tests/pd/**` (293 × 2 emits): 10 changes = 5 files 15 → 0 (test-declare,
   test-dollar_arg, test-local-search, test-route, `abs/load_another.pd` run as a root). `pdtree_corpus` driver: 8 files
   load ≥ 1 abstraction, 9 resolve `$` only, 137 refused by the loader (hvcc's own library files read as roots, and hvcc
   tests whose local abstractions hold signal objects), **0 of each in the 3 corpora**, every other file ==
   `parse_patch_file` (623, mismatch 0). hvcc's own `$0` per instance = pdlang's on all 8 loading files.
 
-### 2.10 S6 landed on master's B50, and the `print` hold lifted (cycle 49)
+### 2.10 The `print` box's args are resolved
 
-**Landing.** `cycle48/w1-abstractions` (tip `1593e59`) merged with no conflict onto master `8f0a4a3` (B50's
-`control::check_lowered_classes` runs on the Patch the loader returns, so both apply). Predicted first
-(`5d0d5ee1:harness/testdata/abstractions2-cycle49/predicted_merge.txt`), then measured vs a debug build of `8f0a4a3`: compare-bin
-corpus 2388 / 0, corpus-errors 864 / 0, corpus-negative 336 / 0; rc scan 10 changes = the 5 cycle-48 files (all
-predicted); `ci/run.sh full` EXIT 0 on the merge code.
-
-**`print` left `DOLLAR_HELD` (B56 first half).** A `print` box's args are resolved like any `#X obj` arg ([D2] of
+**`print` is not `DOLLAR_HELD`.** A `print` box's args are resolved like any `#X obj` arg ([D2] of
 `5d0d5ee1:harness/testdata/abstractions2-cycle49/hvcc_quotes.txt`: class AND args go through `__resolve_object_args`), so its RAW first token, the
 label control.rs reads (`print_label`), is hvcc's: `print a\$0` at the root -> `a1001`, `print a\$1` -> `a0`
 (measured by hvcc, `ctlstrict/logs/labels_hvcc.log`), and in an abstraction instance `a<its $0>` (probe q49c:
 two instances print `a1003` / `a1005`, = hvcc's counter after `loadbang` (+1) and each instance's own `print` (+1)). The
-delay-line names stay held (what hvcc names that table: not measured). Row `herr39_e04_print_label_dollar` is retired:
-its patch, copied with a golden (`probes/e04c49_print_label_dollar0`), MATCHES (`1001-x: bang`).
+delay-line names stay held (what hvcc names that table: not measured). The probe
+`probes/e04c49_print_label_dollar0` MATCHES (`1001-x: bang`).
 
-### 2.11 `#X array` records reach the Patch (cycle 50, B19 step 13)
+### 2.11 `#X array` records reach the Patch
 
 An `#X array` + its `#A` rows are records, not nodes (they take no ordinal, `[H6]`), so `Patch::nodes` / `edges`
-never held them. Cycle 50 adds `Patch::arrays: Vec<ArrayDecl>` (`pdparse.rs`), filled ONLY by the binary's front end:
+never hold them. `Patch::arrays: Vec<ArrayDecl>` (`pdparse.rs`) does, filled ONLY by the binary's front end:
 `pdtree::parse_patch_file` and `pdtree::load_patch_file` call `array_decls` on the canvas tree they lowered (the
 `$`-resolved virtual file when the expander resolved anything, so `\$0-array2` at the root is `1001-array2`, [A16]).
 Per array, in FILE order across all canvases: the name atom unescaped (`array1\ @hv_table` -> `array1 @hv_table`, the
@@ -379,12 +347,12 @@ pd2hv checks that a row's start index is a number and then IGNORES it, and skips
 number (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) — plus the record's `file:line:col`.
 `PdFile::to_patch` (either `Compat`) and `pdparse::parse_patch` leave `arrays` empty, so the S2 proof (`to_patch(Pdparse)
 == parse_patch`), the S4 carrier set (`bits_eq` compares nodes / edges / nesting, not `arrays`) and S6's
-`load_patch_file == parse_patch_file` on a file that loads nothing (both fill it from the same tree) are unchanged
+`load_patch_file == parse_patch_file` on a file that loads nothing (both fill it from the same tree) hold
 (driver in `ci/run.sh quick`). An array inside a user abstraction is still refused (the flattening's S5 rule). Unit test
 `pdtree::tests::array_records_reach_the_patch`. What the records MEAN (sizes, values, names) is `control::table_defs`
 (DESIGN-control-runtime §18).
 
-### 2.12 Array finalize and the GUI atom records (cycle 51, B59 + B19 step 14)
+### 2.12 Array finalize and the GUI atom records
 
 * **`ArrayDecl::finalized`** (`pdtree::array_decls`): pd2hv's `graph_from_canvas` holds ONE `obj_array` per canvas and
   runs `finalize_array` only at that canvas's `#X restore` or when a later `#X array` starts in the same canvas
@@ -392,21 +360,21 @@ number (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) �
   which has no restore) is never finalized. `array_decls` records exactly that per array (`c.restore.is_some() ||` a
   later array of the canvas); `control::table_defs` applies it (DESIGN-control-runtime §18). Measured: g51d (root
   arrays) MATCH with hvcc agreeing.
-* **`#X floatatom` / `#X symbolatom`** stay Placeholder nodes (they take an ordinal, `[H6]`), but now carry their atoms
+* **`#X floatatom` / `#X symbolatom`** stay Placeholder nodes (they take an ordinal, `[H6]`), but carry their atoms
   after `x y` in `Node::body` (`width lower upper label_pos label receive send ...`) in `pdparse::parse_patch` and in the
   pdtree legacy lowering alike (either `Compat`), so the S2 proof and the S4 carrier set are unchanged (driver:
   different=0, S4 = the 8 carriers). pd2hv strips a trailing `, f N` width before splitting [G3] (`strip_width`,
   already). `pdparse::dump` does not print `body`, so the CLI dump is unchanged. The meaning (receive = body[5], send =
   body[6], `-` = none) is `control::desugar_gui` (DESIGN-control-runtime §19).
 
-### 2.13 Signal sub-patches with an `inlet~` (cycle 53, B19 step 16)
+### 2.13 Signal sub-patches with an `inlet~`
 
 * **Gate.** `pdparse::file_has_sigctl`: only a file with a `snapshot~` / `threshold~` `#X obj` lets a sub-canvas that holds
   `~` objects stay flattenable (not `outlet~`); every other file keeps D3 (a signal sub-patch parsed flat), so no other
-  parse changes (compare-bin vs `2036e2b`: 0 differing on every corpus; unit test `gate_keeps_d3_elsewhere`).
+  parse changes (unit test `gate_keeps_d3_elsewhere`).
 * **Lets.** `inlet` and `inlet~` share ONE x-ordered let sequence (pd2hv `PdGraph.add_object`, quote [L2]).
 * **Splice** (`pdparse::splice_child`, used by `pdparse` and `pdtree::legacy` alike, so the S2 proof holds): a plain
-  `inlet` is the cycle-41 rule, byte for byte. An `inlet~` [L1 L3]: a SIGNAL edge into the sub-patch's inlet k goes to the
+  `inlet` is the control `pd` flattening's rule, byte for byte. An `inlet~` [L1 L3]: a SIGNAL edge into the sub-patch's inlet k goes to the
   `inlet~`'s outlet-0 edges; a MESSAGE (from the parent, or into the `inlet~` object itself from inside: test-inlet's
   `test2`) goes to its outlet-1 edges (outlet 1 is always `-->`), in connect order. The `inlet~` node is dropped.
 * **Not modelled:** a message into an `inlet~` with NO incident signal whose outlet 0 is wired. A plain reading of
@@ -414,7 +382,7 @@ number (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) �
   1's print fires). The splice keeps the `inlet~` with the edge into it, and the control layer refuses it, positioned
   (corpus-errors r53_08). `outlet~` in a sub-canvas keeps D3.
 
-### 2.14 S5: signal sub-patches (cycle 62, B72 = B-OP3 S5, as built and measured)
+### 2.14 S5: signal sub-patches (as built and measured)
 
 Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
 
@@ -426,13 +394,13 @@ Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated
   [V10]; an inlet the parent does not feed loses its inner connections [V7]. **A sub-graph with no signal object** (an
   `inlet~` wired straight to an `outlet~`) is not in its parent's signal order, so its outlet stays hvcc's ZERO buffer
   [V14] (measured, `logs/diag_passthru.log`).
-* **Gate (byte identity by construction).** `pdtree::legacy::nested` keeps the historical rule (cycle 41 / 53) for every
+* **Gate (byte identity by construction).** `pdtree::legacy::nested` keeps the control flattening's rule (§2.13) for every
   file it already flattens or parses flat. ONLY a file that falls back to the flat D3 parse because a SUB-canvas holds a
   `~` box, and is otherwise flattenable, takes S5 — and only under `Compat::Hvcc` (the shipping profile), so
   `Compat::Pdparse` stays `pdparse::parse_patch` (the S2 proof). The `pdtree_corpus` driver asserts Hvcc ≠ Pdparse on
   exactly the D1 + D2 + S5 carriers and that no S5 carrier is in the corpora (measured: 2 S5 carriers, hvcc's
   `speed/test-00-fire.pd` / `test-01-fire.pd`; static scan `shape_scan62.py` agrees).
-* **Splice** (`pdparse::splice_child_s5`): a plain `inlet` / `outlet` is the cycle-41 rule; a signal let is KEPT as an
+* **Splice** (`pdparse::splice_child_s5`): a plain `inlet` / `outlet` is the control flattening's rule; a signal let is KEPT as an
   internal identity node `@let inlet~` / `@let outlet~` (a class no `#X obj` can spell): the parent's edges into / out of
   the box at that let are rewired IN PLACE, so the let's own inlet list is exactly hvcc's (and `InletOrder`'s reduce
   moves stay per graph); `lower::resolve_edge` passes the let's folded fan-in through (no arithmetic). fma fusion
@@ -444,15 +412,10 @@ Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated
   (r62_02) — a message through a signal let (r62_03), an order-dependent class inside a signal sub-patch (`delwrite~`
   family, `s~` / `r~` / `throw~` / `catch~`, `tab*~`: hvcc runs a sub-graph at its place in the parent's signal order,
   r62_04), a `dac~` inside one in a patch with more than two `dac~`. A ROOT `inlet~` / `outlet~` keeps
-  ERROR_NO_TOPLEVEL_SIGNAL_LETS (now keyed on nesting depth ≤ 1, so it also covers a flattened file: hvcc's
-  `guerilla/parts/filterit_bp.pd` now gets that text, hvcc's own verdict for a root patch).
-* **Measured.** compare-bin vs `4616cad`: corpus 2388 / 0 differing, corpus-errors 1134 / 0, negative 336 / 0; rc scan
-  293 files / 0; text scan: 6 changes (rc 15 → 15) in test-00-fire / test-01-fire / filterit_bp, all predicted /
-  ADDENDUM 1. j48 + p62a / c / d / e / f MATCH native + wasm (aN / aW inf); n62 rejected; sweep s62a–d 4 / 4 inf.
-* **Left for S5 / later:** D3 stayed (until cycle 100, §2.18) for a multi-canvas file whose `~` boxes are ONLY on the root
-  with control sub-patches (not a signal sub-patch; general flattening there moves gated control vectors, not attempted),
-  and stays for sub-canvases with arrays / `#X coords` / graph restores; the ZERO-buffer shapes and the order classes above
-  are refused, not lowered; messages through signal lets are refused.
+  ERROR_NO_TOPLEVEL_SIGNAL_LETS (keyed on nesting depth ≤ 1, so it also covers a flattened file: hvcc's
+  `guerilla/parts/filterit_bp.pd` gets that text, hvcc's own verdict for a root patch).
+* **Left:** the ZERO-buffer shapes and the order classes above are refused, not lowered; messages through signal lets
+  are refused. D3's other cases: §2.18, §2.19.
 
 ### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes (cycle 65, B-OP5, as built and measured)
 
