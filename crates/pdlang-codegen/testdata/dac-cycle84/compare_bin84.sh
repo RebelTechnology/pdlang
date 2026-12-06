@@ -4,10 +4,10 @@
 # harness/corpus-errors.txt, harness/corpus-negative.txt (sweep.py --compare-bin: .o + .ll byte identity on the emit
 # subcommands, refusals by rc + diagnostic text) + the rc scan over hvcc tests/pd/** (paramsig-cycle59/rcscan.py,
 # read-only). The method of harness/testdata/lists-cycle83/compare_bin83.sh. Run INSIDE the image from the worktree root:
-#   bash harness/testdata/dac-cycle84/compare_bin84.sh <BASE_BIN> <SCRATCH>
+#   bash crates/pdlang-codegen/testdata/dac-cycle84/compare_bin84.sh <BASE_BIN> <SCRATCH>
 set -u
 BASE=$1; S=$2
-E=harness/testdata/dac-cycle84
+E=crates/pdlang-codegen/testdata/dac-cycle84
 mkdir -p "$E/logs" "$S"
 unset PDLANG_ASSUME_PARAM_RANGE
 ( cd Project && CARGO_TARGET_DIR="$S/target_new" cargo build -q ) || { echo "new build failed"; exit 1; }

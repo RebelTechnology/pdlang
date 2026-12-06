@@ -749,7 +749,7 @@ mod fm7_cycle71_tests;
 mod fm8_cycle72_tests;
 
 /// Cycle 84 (w1-dac, B92): several `dac~` summed into the shared output buffers in hvcc's order (quotes
-/// `harness/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17; probes dac-cycle84/probes, herr).
+/// `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17; probes dac-cycle84/probes, herr).
 #[cfg(test)]
 mod multi_dac_cycle84_tests;
 

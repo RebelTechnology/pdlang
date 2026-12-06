@@ -1,6 +1,6 @@
 #!/bin/bash
 # cycle 85 (w1-init): FascinationMachine I-V with master's pdlang and this branch's, then a code comparison of the
-# emitted objects (the method of harness/testdata/dac-cycle84/fm84.sh: objdump -d without raw bytes, the header lines
+# emitted objects (the method of crates/pdlang-codegen/testdata/dac-cycle84/fm84.sh: objdump -d without raw bytes, the header lines
 # dropped, md5; .text sizes). Inside the image, from the worktree root:
 #   bash crates/pdlang-codegen/testdata/init-cycle85/fm85.sh <MASTER_BIN> <NEW_BIN> <SCRATCH>
 set -u

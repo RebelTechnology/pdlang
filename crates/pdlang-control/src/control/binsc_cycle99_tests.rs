@@ -31,7 +31,7 @@ fn err_of(text: &str) -> String {
     ControlPlan::build(&lowered(text)).expect_err("refused")
 }
 
-/// harness/testdata/binsc-cycle99/probes/f99b_b05.pd: FmPerc / Kick_Drum's shape. The root holds `osc~` and `*~`; a control-only
+/// crates/pdlang-control/testdata/binsc-cycle99/probes/f99b_b05.pd: FmPerc / Kick_Drum's shape. The root holds `osc~` and `*~`; a control-only
 /// `pd ctl` sub-patch (`inlet` -> `f` -> `outlet`, one connect line `0 0 2 0` in its own numbering) is read flat, so that line is the
 /// root edge `r gate` -> `*~` inlet 0, next to the real `osc~` -> `*~` inlet 0. hvcc compiles it (logs/hvcc_probes99b.txt).
 const FLAT_SUB: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 r gate @hv_param 0 1 0.5;\n#X obj 10 40 osc~ 300;\n#X obj 10 90 *~;\n\
@@ -82,12 +82,12 @@ fn the_loader_refuses_the_hv_obj_box_at_the_box() {
     let probes = [
         (IR_BOX, "t.pd:5:19", "__neg~f"),
         (
-            include_str!("../../../../harness/testdata/binsc-cycle99/probes/f99b_c01.pd"),
+            include_str!("../../testdata/binsc-cycle99/probes/f99b_c01.pd"),
             "t.pd:5:19",
             "__neg~f",
         ),
         (
-            include_str!("../../../../harness/testdata/binsc-cycle99/probes/f99b_c02.pd"),
+            include_str!("../../testdata/binsc-cycle99/probes/f99b_c02.pd"),
             "t.pd:6:19",
             "__rpole~f",
         ),

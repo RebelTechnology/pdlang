@@ -1,10 +1,10 @@
 #!/bin/bash
 # cycle 84 (w1-dac): the B92 ctx-ABI rows (param_vectors.py --probe-audio). Phase A = hvcc columns only (no
 # --pdlang: the goldens are checked on hvcc native + emcc first), phase B = with pdlang. Inside the image, from the
-# worktree root:  bash harness/testdata/dac-cycle84/run_par.sh <A|B> <PDLANG_BIN> <SCRATCH>
+# worktree root:  bash crates/pdlang-codegen/testdata/dac-cycle84/run_par.sh <A|B> <PDLANG_BIN> <SCRATCH>
 set -u
 PH=$1; BIN=$2; S=$3
-P=harness/testdata/dac-cycle84/par
+P=crates/pdlang-codegen/testdata/dac-cycle84/par
 ulimit -c 0
 if [ "$PH" = A ]; then
   python3 harness/param_vectors.py --scratch "$S/paramA" --jobs 2 \

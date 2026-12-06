@@ -4,7 +4,7 @@
 //! `samphold~` / `vd~` / `delread4~` / `vcf~`'s inlet 0 reads ZERO, `samphold~`'s creation arguments are unused, and
 //! `else/knob` is `knob` (quotes `35ea9b65:harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35; probes batch 13
 //! `crates/pdlang-codegen/testdata/forms-probes/probes/f82_*`, batch 16 `f85_kn*` (the ones named below; the batches' others are at
-//! `3539ec72:harness/forms/probes/`), own `harness/testdata/delay-cycle86/probes/p86_*`).
+//! `3539ec72:harness/forms/probes/`), own `crates/pdlang-codegen/testdata/delay-cycle86/probes/p86_*`).
 
 use super::*;
 
@@ -71,8 +71,14 @@ fn samphold_zero_inlets_render_silence() {
             env!("CARGO_MANIFEST_DIR"),
             "/testdata/forms-probes/probes/f82_sh08.pd"
         ),
-        "harness/testdata/delay-cycle86/probes/p86_sh03.pd",
-        "harness/testdata/delay-cycle86/probes/p86_sh04.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/delay-cycle86/probes/p86_sh03.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/delay-cycle86/probes/p86_sh04.pd"
+        ),
     ] {
         // hvcc's rule: libpd / pdlang mode take a float into a signal inlet as its Pd scalar (below).
         let mut p = load(rel);
@@ -195,8 +201,14 @@ fn vcf_zero_input_renders_silence() {
             env!("CARGO_MANIFEST_DIR"),
             "/testdata/forms-probes/probes/f82_vc20.pd"
         ),
-        "harness/testdata/delay-cycle86/probes/p86_vc03.pd",
-        "harness/testdata/delay-cycle86/probes/p86_vc04.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/delay-cycle86/probes/p86_vc03.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/delay-cycle86/probes/p86_vc04.pd"
+        ),
     ] {
         // hvcc's rule for vc20: libpd / pdlang mode take its `0.5` as inlet 0's Pd scalar (below).
         let mut p = load(rel);
@@ -233,7 +245,10 @@ fn vcf_zero_input_renders_silence() {
 #[test]
 fn vcf_control_only_centre_is_the_zero_buffer() {
     // hvcc's rule (D112: pinned to -fcompat=hvcc; cycle 120: Pd's vcf~ has no 1e-05 centre clamp, below)
-    let mut p = load("harness/testdata/delay-cycle86/probes/p86_vc01.pd");
+    let mut p = load(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/delay-cycle86/probes/p86_vc01.pd"
+    ));
     p.compat = pdlang_front::pdparse::CompatMode::Hvcc;
     let (q, _) = pdlang_control::control::drop_plain_inlet_messages(&p);
     let ins: Vec<&pdparse::Node> = q

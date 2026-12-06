@@ -1,9 +1,9 @@
 #!/bin/bash
 # cycle 84 (w1-dac): the B92 signal probes on hvcc native + emcc vs pdlang native + wasm (mul, ctx) + ARM link.
-# Inside the image, from the worktree root:  bash harness/testdata/dac-cycle84/run_b92.sh <PDLANG_BIN> <SCRATCH>
+# Inside the image, from the worktree root:  bash crates/pdlang-codegen/testdata/dac-cycle84/run_b92.sh <PDLANG_BIN> <SCRATCH>
 set -u
 BIN=$1; S=$2
-E=harness/testdata/dac-cycle84
+E=crates/pdlang-codegen/testdata/dac-cycle84
 P=$E/probes
 F=harness/forms/probes
 C=harness/testdata/forms14-cycle83/char

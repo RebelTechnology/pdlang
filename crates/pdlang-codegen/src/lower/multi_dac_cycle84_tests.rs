@@ -1,10 +1,10 @@
 //! Cycle 84 (w1-dac, B92): several `dac~` objects add into the shared output buffers in hvcc's order
-//! (quotes `harness/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17).
+//! (quotes `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17).
 
 use super::*;
 
 fn load(rel: &str) -> Patch {
-    load_in("harness/testdata/dac-cycle84", rel)
+    load_in("crates/pdlang-codegen/testdata/dac-cycle84", rel)
 }
 
 /// The probe `rel` in `dir` (relative to the repository root).

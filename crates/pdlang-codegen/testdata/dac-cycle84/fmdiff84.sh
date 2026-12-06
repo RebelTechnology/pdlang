@@ -2,7 +2,7 @@
 # cycle 84 (w1-dac): explain fm84.sh's code differences (the method of harness/testdata/lists-cycle83/fmdiff83.sh).
 # Per FascinationMachine and object: the line counts of the two disassemblies (master vs this branch, addresses
 # stripped), the number of changed lines, and the changed lines themselves (first 12). Inside the image, from the
-# worktree root:   bash harness/testdata/dac-cycle84/fmdiff84.sh <SCRATCH>
+# worktree root:   bash crates/pdlang-codegen/testdata/dac-cycle84/fmdiff84.sh <SCRATCH>
 set -u
 S=$1
 dis() {

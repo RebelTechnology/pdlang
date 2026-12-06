@@ -7,10 +7,10 @@ hvcc code (hvcc_quotes91.txt BTxx, forms19's f32 kernels) and checked against hv
 pdlang run (phase A); then pdlang through harness/sweep.py --patches (phase B: native mul/ctx, wasm mul/ctx vs hvcc native +
 emcc, ARM link). It reuses run_forms19.py's phase A / phase B (not edited) with this cycle's probe and evidence dirs.
 
-  python3 harness/testdata/cycbit-cycle91/probes91.py --gen
-  python3 harness/testdata/cycbit-cycle91/probes91.py --phase-a --scratch S         # inside the container
-  python3 harness/testdata/cycbit-cycle91/probes91.py --phase-b BIN --scratch S     # inside the container
-  python3 harness/testdata/cycbit-cycle91/probes91.py --list
+  python3 crates/pdlang-codegen/testdata/cycbit-cycle91/probes91.py --gen
+  python3 crates/pdlang-codegen/testdata/cycbit-cycle91/probes91.py --phase-a --scratch S         # inside the container
+  python3 crates/pdlang-codegen/testdata/cycbit-cycle91/probes91.py --phase-b BIN --scratch S     # inside the container
+  python3 crates/pdlang-codegen/testdata/cycbit-cycle91/probes91.py --list
 
 Probe stems are `f91_<id>`. Geometry = the sweep's 48000 Hz / 480 / 100 blocks. Stdlib only (plus the harness).
 """
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent.parent
+ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / "harness" / "forms"))
 sys.path.insert(0, str(ROOT / "harness"))
 import forms19 as F  # noqa: E402

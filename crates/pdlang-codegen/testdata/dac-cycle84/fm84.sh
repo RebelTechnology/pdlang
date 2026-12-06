@@ -2,7 +2,7 @@
 # cycle 84 (w1-dac): FascinationMachine I-V with master's pdlang and this branch's, then a code comparison of the
 # emitted objects (the method of harness/testdata/lists-cycle83/fm83.sh: objdump -d without raw bytes, the header
 # lines dropped, md5; .text sizes). Inside the image, from the worktree root:
-#   bash harness/testdata/dac-cycle84/fm84.sh <MASTER_BIN> <NEW_BIN> <SCRATCH>
+#   bash crates/pdlang-codegen/testdata/dac-cycle84/fm84.sh <MASTER_BIN> <NEW_BIN> <SCRATCH>
 set -u
 MB=$1; NB=$2; S=$3
 H=harness

@@ -5689,7 +5689,7 @@ mod tests {
 
     /// Cycle 101: the corpus files (path suffixes) the cycle-101 rule changes (G101 carriers in `corpus.txt` /
     /// hvcc mode's expected refusals, `tests/cases/hvrefused.mk`). Each was run through the
-    /// sweep against hvcc (or explained) in harness/testdata/sublets-cycle101/ before it was pinned here.
+    /// sweep against hvcc (or explained) in crates/pdlang-front/testdata/sublets-cycle101/ before it was pinned here.
     /// e73b and r50_03 keep their refusal text on master and the tip (logs/g101scan_r1.txt); s101_c2 is the cycle-101 row.
     const G101_CORPUS_CARRIERS: &[&str] = &[
         "tests/patches/hvrefused/e73b_queue_set_other_table.pd",
@@ -6860,11 +6860,11 @@ mod fm9_tests {
 mod sublets101_tests {
     use super::*;
 
-    const A: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_a.pd");
-    const B: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_b.pd");
-    const C: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_c.pd");
+    const A: &str = include_str!("../testdata/sublets-cycle101/probes/s101_a.pd");
+    const B: &str = include_str!("../testdata/sublets-cycle101/probes/s101_b.pd");
+    const C: &str = include_str!("../testdata/sublets-cycle101/probes/s101_c.pd");
     const C2: &str = include_str!("../../../tests/patches/hvrefused/s101_c2.pd");
-    const D: &str = include_str!("../../../harness/testdata/sublets-cycle101/probes/s101_d.pd");
+    const D: &str = include_str!("../testdata/sublets-cycle101/probes/s101_d.pd");
 
     /// No plain `inlet~` / `outlet~` survives at canvas depth 1 (or without a nesting record, the flat read).
     fn no_root_signal_lets(p: &Patch) -> bool {

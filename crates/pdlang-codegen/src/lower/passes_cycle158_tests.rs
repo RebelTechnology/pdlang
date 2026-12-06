@@ -121,8 +121,8 @@ const CARRIER_DIRS: &[(&str, &str)] = &[
     ("tests/patches/vanobj", "p341"),
     ("tests/patches/tabsig", "p148"),
     ("crates/pdlang-codegen/testdata/init-cycle85/ctl", ""),
-    ("harness/testdata/binop-cycle92/probes", ""),
-    ("harness/testdata/cycbit-cycle91/probes", ""),
+    ("crates/pdlang-codegen/testdata/binop-cycle92/probes", ""),
+    ("crates/pdlang-codegen/testdata/cycbit-cycle91/probes", ""),
     (
         "crates/pdlang-codegen/testdata/judge-probes-cycle82/probes",
         "",

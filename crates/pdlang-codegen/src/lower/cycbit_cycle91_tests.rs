@@ -3,7 +3,7 @@
 //! unused), and an inlet with no signal connection (never connected, or fed only by a message, which is dropped) reads
 //! hvcc's ZERO buffer: `x OP 0`, `0 OP y`, `0 OP 0`, `~0 = -1`. Quotes
 //! `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt` BT01-BT23; probes batch 19 `crates/pdlang-codegen/testdata/forms-probes/probes/f88_b[aoxn]*` (the ones
-//! named below; the batch's others are the compliance suite's `tests/patches/hvfsig/hvfsig-f88_b*.pd`) and own `harness/testdata/cycbit-cycle91/probes/f91_cb*`; every expected signal below was also measured on hvcc native and
+//! named below; the batch's others are the compliance suite's `tests/patches/hvfsig/hvfsig-f88_b*.pd`) and own `crates/pdlang-codegen/testdata/cycbit-cycle91/probes/f91_cb*`; every expected signal below was also measured on hvcc native and
 //! emcc (`own/hvcc_check.txt`, `forms/hvcc_check.txt`).
 
 use super::*;
@@ -121,10 +121,22 @@ fn creation_args_are_unused() {
             env!("CARGO_MANIFEST_DIR"),
             "/testdata/forms-probes/probes/f88_bn17.pd"
         ),
-        "harness/testdata/cycbit-cycle91/probes/f91_cb01.pd",
-        "harness/testdata/cycbit-cycle91/probes/f91_cb02.pd",
-        "harness/testdata/cycbit-cycle91/probes/f91_cb03.pd",
-        "harness/testdata/cycbit-cycle91/probes/f91_cb04.pd",
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb01.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb02.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb03.pd"
+        ),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb04.pd"
+        ),
     ] {
         let with = load(rel);
         let mut without = with.clone();
@@ -269,8 +281,20 @@ fn control_only_inlet_reads_zero() {
         255.0,
     );
     // own: `bitand~ 3` with a message-only right inlet (cb15), `bitor~ 3` with a message-only left one (cb16)
-    left_const("harness/testdata/cycbit-cycle91/probes/f91_cb15.pd", 0.0);
-    left_const("harness/testdata/cycbit-cycle91/probes/f91_cb16.pd", 255.0);
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb15.pd"
+        ),
+        0.0,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb16.pd"
+        ),
+        255.0,
+    );
 }
 
 /// BT13: the pruning recurses into a nested graph. A `[pd sub]` whose inlet~ has nothing connected outside feeds ZERO to
@@ -278,9 +302,27 @@ fn control_only_inlet_reads_zero() {
 /// inlet is dropped (cb10).
 #[test]
 fn unconnected_inlet_in_a_sub_patch_reads_zero() {
-    left_is("harness/testdata/cycbit-cycle91/probes/f91_cb08.pd", trunc);
-    left_const("harness/testdata/cycbit-cycle91/probes/f91_cb09.pd", -1.0);
-    left_const("harness/testdata/cycbit-cycle91/probes/f91_cb10.pd", 0.0);
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb08.pd"
+        ),
+        trunc,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb09.pd"
+        ),
+        -1.0,
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb10.pd"
+        ),
+        0.0,
+    );
 }
 
 /// A bitwise output with an unconnected inlet feeds other objects like any signal (cb06 `bitor~ -> lessthan~ 0`, cb07
@@ -288,30 +330,52 @@ fn unconnected_inlet_in_a_sub_patch_reads_zero() {
 /// into the `bitnot~`: -1 & 255).
 #[test]
 fn zero_inlet_outputs_feed_other_objects() {
-    left_is("harness/testdata/cycbit-cycle91/probes/f91_cb06.pd", |x| {
-        if trunc(x) < 0.0 {
-            1.0
-        } else {
-            0.0
-        }
-    });
-    left_is("harness/testdata/cycbit-cycle91/probes/f91_cb07.pd", |x| {
-        if x > 0.0 {
-            1.0
-        } else {
-            0.0
-        }
-    });
-    left_const("harness/testdata/cycbit-cycle91/probes/f91_cb12.pd", 255.0);
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb06.pd"
+        ),
+        |x| {
+            if trunc(x) < 0.0 {
+                1.0
+            } else {
+                0.0
+            }
+        },
+    );
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb07.pd"
+        ),
+        |x| {
+            if x > 0.0 {
+                1.0
+            } else {
+                0.0
+            }
+        },
+    );
+    left_const(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb12.pd"
+        ),
+        255.0,
+    );
 }
 
 /// The two zero inlets of two different instances are independent values (cb11: `bitor~` + `bitxor~`, both with the
 /// right inlet unconnected, summed: 2 * (float) (int) x).
 #[test]
 fn two_instances_with_zero_inlets_sum() {
-    left_is("harness/testdata/cycbit-cycle91/probes/f91_cb11.pd", |x| {
-        trunc(x) + trunc(x)
-    });
+    left_is(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/testdata/cycbit-cycle91/probes/f91_cb11.pd"
+        ),
+        |x| trunc(x) + trunc(x),
+    );
 }
 
 /// Refusals that remain TRUE: a bitwise object still needs its OWN signal wiring to exist; the removed texts ("has

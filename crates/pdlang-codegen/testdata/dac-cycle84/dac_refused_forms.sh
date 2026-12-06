@@ -1,7 +1,7 @@
 #!/bin/bash
 # cycle 84 (w1-dac): the batch-14 dac~ forms that are not MATCH (da05 da06 da07 da08 da09 da10 da11 da14 da16 da19),
 # master's vs this branch's pdlang (rc + diagnostic of render-emit-ctx). Inside the image, from the worktree root:
-#   bash harness/testdata/dac-cycle84/dac_refused_forms.sh <BASE_BIN> <NEW_BIN> <SCRATCH>
+#   bash crates/pdlang-codegen/testdata/dac-cycle84/dac_refused_forms.sh <BASE_BIN> <NEW_BIN> <SCRATCH>
 set -u
 BASE=$1; NEW=$2; S=$3
 mkdir -p "$S/drf"

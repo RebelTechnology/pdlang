@@ -10,10 +10,10 @@ into the right inlet); phase B then shows pdlang refusing it.
 
 It reuses run_forms19.py's phase A / phase B (not edited) with this cycle's probe dir and evidence dir.
 
-  python3 harness/testdata/binop-cycle92/probes92.py --gen
-  python3 harness/testdata/binop-cycle92/probes92.py --phase-a --scratch S         # inside the container
-  python3 harness/testdata/binop-cycle92/probes92.py --phase-b BIN --scratch S     # inside the container
-  python3 harness/testdata/binop-cycle92/probes92.py --list
+  python3 crates/pdlang-codegen/testdata/binop-cycle92/probes92.py --gen
+  python3 crates/pdlang-codegen/testdata/binop-cycle92/probes92.py --phase-a --scratch S         # inside the container
+  python3 crates/pdlang-codegen/testdata/binop-cycle92/probes92.py --phase-b BIN --scratch S     # inside the container
+  python3 crates/pdlang-codegen/testdata/binop-cycle92/probes92.py --list
 
 Probe stems are `f92_<id>`. Geometry = the sweep's 48000 Hz / 480 / 100 blocks. Stdlib only (plus the harness).
 """
@@ -24,7 +24,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent.parent
+ROOT = HERE.parents[3]
 sys.path.insert(0, str(ROOT / "harness" / "forms"))
 sys.path.insert(0, str(ROOT / "harness"))
 import forms19 as F  # noqa: E402
