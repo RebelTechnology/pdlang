@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cycle 115 (w1-envthr, D2): `env~` / `threshold~` -> control probes (Pd's rule S), vanilla Pd (libpd) vs pdlang in
-hvcc / libpd / pdlang mode. A copy of harness/testdata/pdsends-cycle114/run.py (same renders, other probes), with
+hvcc / libpd / pdlang mode. A copy of crates/pdlang-codegen/testdata/pdsends-cycle114/run.py (same renders, other probes), with
 --out honoured.
 
 Run inside the build container from the repo root, after `cargo build` (CARGO_TARGET_DIR as ci/run.sh sets it):

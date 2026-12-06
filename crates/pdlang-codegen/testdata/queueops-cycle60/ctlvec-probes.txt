@@ -1,0 +1,5 @@
+# ctlvec-probes.txt (cycle 60, w1-queueops): NO control_vectors.py probe rows this cycle. Every control-only probe (p60b,
+# p60c, p60d, q46_r05, n60) is a param_vectors.py `--probe` / `--probe-fail` row in paramvec-rows.txt (the cycle-59
+# precedent: q46_r06 / r57_03 are `--probe` rows there), because param_vectors runs the same trace oracle (hvcc native
+# gcc + emcc vs the hand-written golden, pdlang native + wasm, ARM link) AND checks the descriptor of a patch with no
+# host parameter (empty, as hvcc's).

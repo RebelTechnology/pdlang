@@ -148,8 +148,8 @@ fn jit_equals_reference_runtime_binops_unops() {
         "q46_r05_runtime_unop",
     ] {
         let pd = read(&format!(
-            "{}/harness/testdata/queueops-cycle60/probes/{}.pd",
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+            "{}/testdata/queueops-cycle60/probes/{}.pd",
+            env!("CARGO_MANIFEST_DIR"),
             stem
         ));
         for sr in [48000.0, 44100.0] {

@@ -1731,7 +1731,7 @@ before the compare-bin; logs). As built and measured:
 
 ## 28. Run-time control into the signal graph without a host parameter; every control binop / unop on the run-time queue (cycle 60, B69)
 
-Quotes (regenerating, stale 0): `harness/testdata/queueops-cycle60/hvcc_quotes.txt` ([B1] [B2] HvControlBinop.c, [U1]
+Quotes (regenerating, stale 0): `crates/pdlang-codegen/testdata/queueops-cycle60/hvcc_quotes.txt` ([B1] [B2] HvControlBinop.c, [U1]
 HvControlUnop.c, [H1] HvUtils.h's libm macros, [M1]-[M5] pd2hv / hv2ir / ir2c name maps, [L1]-[L8] the libs/pd unop
 abstractions, [X1] every hv2ir / ir2c line that mentions an extern); hvcc's own C of witch-template.pd, j44 and j44b:
 `hvcc_gen_C.txt` (gen_c.py).

@@ -1,0 +1,8 @@
+# h94f (cycle 94, B102): the same tie with the del queued FIRST. A host bang to the unsent `r go` starts `del 4` (192 samples at
+# 48 kHz) in the first block, so the del's node (ts 192) is in mq from block 1 on. After a 96-sample block the host sends
+# `tick 9` with delay 2 ms: ts = blockStartTimestamp 96 + 96 = 192, moved onto mq at the start of block 2 (HR16 HR17), AFTER the
+# del's node (FIFO on ties, HR18, HA03). So the del's bang (through the in-patch `s tick`, HA01) prints first, then the host's 9.
+send go 0
+process 96
+send tick 2 9
+process 192

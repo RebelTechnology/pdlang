@@ -399,8 +399,8 @@ harness/testdata/paramsig-cycle59/herr/r59_04_param_mixed_inlet.pd as r59_04_par
 # tried (every coupling is a queue target) and refuses with its cause after the static text (the cycle-46 pattern).
 # r60_02: an in-patch metro counter into phasor~'s frequency: phasor~ is not a queue target (the cycle-59 increment cell
 # is osc~'s; r59_02 is the parameter twin), so the static text alone. Retired: q46_r05 (above).
-# RETIRED cycle 68 (lowered + MATCH: fm4-cycle68/retired/r60_01_metro_to_osc_phase.pd (queue osc~ constant phase, audio)): harness/testdata/queueops-cycle60/herr/r60_01_metro_to_osc_phase.pd as r60_01_metro_to_osc_phase expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule; the run-time control queue refuses it: control: `osc~` \(node 3\): a run-time message into the phase inlet of `osc~` is not lowered/
-harness/testdata/queueops-cycle60/herr/r60_02_metro_to_phasor.pd as r60_02_metro_to_phasor expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule/
+# RETIRED cycle 68 (lowered + MATCH: fm4-cycle68/retired/r60_01_metro_to_osc_phase.pd (queue osc~ constant phase, audio)): crates/pdlang-codegen/testdata/queueops-cycle60/herr/r60_01_metro_to_osc_phase.pd as r60_01_metro_to_osc_phase expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule; the run-time control queue refuses it: control: `osc~` \(node 3\): a run-time message into the phase inlet of `osc~` is not lowered/
+crates/pdlang-codegen/testdata/queueops-cycle60/herr/r60_02_metro_to_phasor.pd as r60_02_metro_to_phasor expect=error:/control: `metro` \(node 1\): a periodic / runtime-timed control object is outside the static loadbang schedule/
 
 # --- cycle 61 (w1-adc: B66, audio input adc~ on the host-owned ABI) -----------------------------------------------
 # r61_01 = probe p61b (adc~ into `*~ 2`'s var, loadbang -> del 1 -> 0.5, + `print D` of the del's bang). NOT an adc~

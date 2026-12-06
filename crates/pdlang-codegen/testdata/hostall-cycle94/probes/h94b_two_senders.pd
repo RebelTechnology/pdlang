@@ -1,0 +1,17 @@
+#N canvas 0 0 500 300 10;
+#X obj 10 10 loadbang;
+#X msg 10 40 4;
+#X obj 10 70 s q;
+#X obj 150 10 r go;
+#X obj 150 40 + 100;
+#X obj 150 70 s q;
+#X obj 300 10 r q;
+#X obj 300 40 print Q1;
+#X obj 400 10 r q;
+#X obj 400 40 print Q2;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;
+#X connect 6 0 7 0;
+#X connect 8 0 9 0;

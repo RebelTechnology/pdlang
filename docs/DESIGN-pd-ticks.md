@@ -416,7 +416,7 @@ What changed (libpd and pdlang mode only; hvcc mode emits master's IR):
   at the next tick start, rule H).
 - **Timed path, a changing stored list** (`control/sim.rs`, `Some("send")`): the print events are ordinary events of
   the send's instant instead of `deferred` ones, so no `tdv_*` table is emitted. Gated by `PD_LS_SEND_SYNC` (false on
-  the branch; `harness/testdata/pdsends-cycle114/pdprint109-sync.patch` sets it and updates
+  the branch; `crates/pdlang-codegen/testdata/pdsends-cycle114/pdprint109-sync.patch` sets it and updates
   `lower/pdprint_cycle109_tests.rs`, which pinned the deferral).
 
 Tests: `lower/queue_delivery_tests.rs` `pd_semi_sends_same_tick_in_order`, `pd_semi_send_depth_first`,

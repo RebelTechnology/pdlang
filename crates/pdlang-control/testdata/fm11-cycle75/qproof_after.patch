@@ -1,0 +1,49 @@
+diff --git a/Project/src/control.rs b/Project/src/control.rs
+index 0a25ff8..12f4672 100644
+--- a/Project/src/control.rs
++++ b/Project/src/control.rs
+@@ -15888,6 +15888,21 @@ fn timing_bound_rel(
+             feeders.insert(t.delay?);
+         }
+     }
++    // MEASUREMENT ONLY (qproof_after.patch): per target that schedules X, (target, sched_count, sched_count_ps).
++    if std::env::var("PDLANG_QPROOF").is_ok() {
++        eprintln!(
++            "QPROOF-AFTER rule R x=d{} feeders={:?} counts(target, sched_count, sched_count_ps)={:?} pairs={}",
++            xd,
++            feeders,
++            targets
++                .iter()
++                .enumerate()
++                .filter(|(_, t)| sched_count(&t.body, xd) > 0)
++                .map(|(i, t)| (i, sched_count(&t.body, xd), sched_count_ps(&t.body, xd, pairs)))
++                .collect::<Vec<_>>(),
++            pairs.len() / 2
++        );
++    }
+     if feeders.len() != 1 {
+         return None;
+     }
+@@ -16023,6 +16038,22 @@ fn timing_bound_rel(
+         }
+     }
+     let strict = ratio <= (1.0 - REL_MARGIN) / 2.0;
++    if std::env::var("PDLANG_QPROOF").is_ok() {
++        eprintln!(
++            "QPROOF-AFTER rule R x=d{} m=d{} R1-R3 hold: ratio {} strict {} c0 {} c {}",
++            xd,
++            m,
++            ratio,
++            strict,
++            sched_count_ps(&targets[0].body, xd, pairs),
++            targets
++                .iter()
++                .filter(|t| t.delay == Some(m))
++                .map(|t| sched_count_ps(&t.body, xd, pairs))
++                .max()
++                .unwrap_or(0)
++        );
++    }
+     let c0 = sched_count_ps(&targets[0].body, xd, pairs);
+     let c = targets
+         .iter()

@@ -268,7 +268,7 @@ Each instance with its sites on 044c6bf6 (`P2/dup_sites.txt`, section named in b
   and the two warning outputs a `warn` callback called where the `eprintln!` loops were (the graph walk prints, the
   queue reports drop). D1c measured (`lower_hv_init_is_idempotent_on_corpus`, `src/lower/passes_cycle158_tests.rs`;
   every corpus.txt row and probe, three modes): `lower_hv_init` of its own output is always a no-op, but of the pass
-  list's output it is not on one probe, `harness/testdata/init-cycle85/ctl/p85_hv15.pd` in libpd and pdlang mode:
+  list's output it is not on one probe, `crates/pdlang-codegen/testdata/init-cycle85/ctl/p85_hv15.pd` in libpd and pdlang mode:
   `desugar_gui` turns the message box's `; __hv_init bang` into an `s` the first run never saw, and the re-run in
   `ControlPlan::build` is what refuses the patch (`control: \`s\` (node 5): a send to \`__hv_init\` ...`, rc 15;
   hvcc mode accepts it). So the re-run is load-bearing and stays; the plan.rs comment "a no-op there" is wrong

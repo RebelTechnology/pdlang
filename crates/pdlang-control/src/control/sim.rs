@@ -257,7 +257,7 @@ pub(super) fn loop_analysis_texts() -> Vec<(&'static str, String)> {
 /// Cycle 114 (w2-sends, D2): on the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
 /// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
 /// because src/lower/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
-/// harness/testdata/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
+/// crates/pdlang-codegen/testdata/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
 pub const PD_LS_SEND_SYNC: bool = true;
 /// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows
 /// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
