@@ -1,4 +1,4 @@
-//! Cycle 133 (w2-pdsnapfanin, D2): under `-fcompat=libpd` / `pdlang`, the signal fan-in into a queue-lowered
+//! Under `-fcompat=libpd` / `pdlang`, the signal fan-in into a queue-lowered
 //! `snapshot~` / `threshold~` / `env~` is summed in Pd's DSP chain order (`resolve::pd_fanin_order`), and Pd's chain
 //! order is known for nested patches too (`delay::pd_dsp_order`: each canvas sorted on its own, a sub-canvas's chain
 //! added where its box is scheduled). hvcc mode keeps hvcc's rules. Probes and Pd's values:

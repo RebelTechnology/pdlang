@@ -1,6 +1,6 @@
-//! Cycle 100 (w2-qin, BACKLOG B-OP7): the signal-graph side of `adc~` beside a control `env~` / a `metro`-driven `lop~` and of an IEM value
+//! The signal-graph side of `adc~` beside a control `env~` / a `metro`-driven `lop~` and of an IEM value
 //! GUI with a receive name on the run-time queue path. The control-plan side is `control::qin_cycle100_tests`. Probes:
-//! `844c83ab:harness/testdata/qin-cycle100/probes/q100*.pd` (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`, `7b0a12d8:harness/forms/sweep-rows-qin100.txt`).
+//! `844c83ab:harness/testdata/qin-cycle100/probes/q100*.pd` (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 
 use super::*;
 

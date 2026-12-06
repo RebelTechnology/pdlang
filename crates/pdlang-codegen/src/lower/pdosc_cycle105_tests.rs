@@ -1,4 +1,4 @@
-//! Cycle 105 (w1-osctab, B105 step 2, docs/DESIGN-compat.md "Step 2"): `osc~` and `cos~` on Pd
+//! docs/DESIGN-compat.md "Step 2": `osc~` and `cos~` on Pd
 //! 0.56's 2048-point cosine table under `-fcompat=libpd`, against references that follow Pd's
 //! `d_osc.c` / `d_osc.h` (`cos_maketable`, OSCPERF with its double phase in table units offset by
 //! 3*2^19, COSPERF with `(double)(in * 2048.f)`), and hvcc mode unchanged.
@@ -215,8 +215,8 @@ fn hvcc_mode_ir_has_no_table_and_the_default_has_it() {
     let osc = to_dac(&["osc~ 440", "dac~"], &[(0, 1)]);
     let cos = to_dac(&["phasor~ 110", "cos~", "dac~"], &[(0, 1), (1, 2)]);
     for text in [&osc, &cos] {
-        // Cycle 112 (D1): the default is pdlang now, a vanilla-Pd mode, so the default carries Pd's
-        // table and hvcc mode does not. Cycle 113: pdlang's osc~ is the 1-word deviation
+        // The default is pdlang, a vanilla-Pd mode, so the default carries Pd's
+        // table and hvcc mode does not. pdlang's osc~ is the 1-word deviation
         // (osc-1word), so only the cos~ patch's pdlang IR is libpd's.
         let p = pdparse::parse_patch(text).unwrap();
         assert_eq!(p.compat, CompatMode::Pdlang);
@@ -321,8 +321,8 @@ fn pd_mode_cos_constants() {
     }
 }
 
-/// Message-driven frequency on the static schedule (`loadbang -> [f( -> osc~`): Pd's table and,
-/// cycle 106, Pd's step (`rt.rs` `RtOp::OscFreq` stores the pd (inc, steplo)): bit-identical
+/// Message-driven frequency on the static schedule (`loadbang -> [f( -> osc~`): Pd's table and
+/// Pd's step (`rt.rs` `RtOp::OscFreq` stores the pd (inc, steplo)): bit-identical
 /// to Pd over 1 s.
 #[test]
 fn pd_mode_message_osc_reads_the_table() {
@@ -339,8 +339,8 @@ fn pd_mode_message_osc_reads_the_table() {
     }
 }
 
-/// Cycle 106: a frequency set after a `del` on the static schedule (`loadbang -> [f0( -> osc~`,
-/// `loadbang -> del 13.3 -> [f1( -> osc~`, judge probe j105c's shape): Pd delivers the clock
+/// A frequency set after a `del` on the static schedule (`loadbang -> [f0( -> osc~`,
+/// `loadbang -> del 13.3 -> [f1( -> osc~`, probe j105c's shape): Pd delivers the clock
 /// before the DSP block it falls in (block `floor(t / 64)`), and the phase carries on (no reset).
 /// Bit-identical to Pd over 1 s.
 #[test]
@@ -400,14 +400,14 @@ fn pd_mode_queue_osc_matches_pd() {
         let n = 64 * 750;
         let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
         let want = pd_osc_ref(&|_| f, sr, n);
-        // Cycle 126 (w1-pdoscmsg): the queue sets Pd's whole step (its low 11 bits too): Pd's bits.
+        // The queue sets Pd's whole step (its low 11 bits too): Pd's bits.
         assert_bits(&got, &want, &format!("metro [{}( -> osc~ @{}", f, sr));
     }
 }
 
 /// FM (`osc~ 3 -> *~ 200 -> +~ 440 -> osc~`, the shape of corpus row o2_fm): bit-identical to Pd's
-/// osc~ kernels and Pd's carrier input: cycle 127 (w2-pdfma) dropped hvcc's `*~` -> `+~` fusion
-/// (plans.rs FmaPlan) in libpd mode, so the carrier is `m * 200` then `+ 440`, two roundings, as Pd.
+/// osc~ kernels and Pd's carrier input: libpd mode does not replay hvcc's `*~` -> `+~` fusion
+/// (plans.rs FmaPlan), so the carrier is `m * 200` then `+ 440`, two roundings, as Pd.
 #[test]
 fn pd_mode_fm_osc_matches_pd() {
     let text = to_dac(
@@ -417,10 +417,10 @@ fn pd_mode_fm_osc_matches_pd() {
     let (sr, n) = (48000.0, 64 * 750);
     let got = left(&jit(&text, CompatMode::Libpd, sr, n / 64));
     let m = pd_osc_ref(&|_| 3.0, sr, n);
-    // Cycle 127 (w2-pdfma): Pd's `*~` then `+~`, two roundings (no hvcc fma_replacement in libpd mode).
+    // Pd's `*~` then `+~`, two roundings (no hvcc fma_replacement in libpd mode).
     let want = pd_osc_ref(&|i| m[i] * 200.0 + 440.0, sr, n);
     assert_bits(&got, &want, "osc~ 3 FM");
-    // Cycle 129 (E3 answered, `fma-fuse` removed): pdlang mode splits too. Cycle 135 (K6): both
+    // pdlang mode splits too. Both
     // oscillators are exact there (osc~ 3 is below sr/512, the carrier signal-driven), so pdlang mode
     // is Pd's bit for bit as well.
     let got = left(&jit(&text, CompatMode::Pdlang, sr, n / 64));
@@ -439,7 +439,7 @@ fn pd_mode_synthetic_fma_key_is_not_a_cos_root() {
     assert!(pd.contains(kernels::PD_COSTAB));
 }
 
-// ---- Cycle 108 (w3-osccost): the call-free fptosi(rint) of pd mode's phase grids ----
+// ---- the call-free fptosi(rint) of pd mode's phase grids ----
 
 /// Which emitted rounding a [`rint_jit`] runs.
 #[derive(Clone, Copy, Debug)]
@@ -849,7 +849,7 @@ fn signal_split_is_pds_rounded_step() {
     }
 }
 
-// ---- Cycle 113 (w1-osc1word): pdlang mode's first deviation, osc-1word (K1, E1 option B) ----
+// ---- pdlang mode's deviation osc-1word (docs/DESIGN-compat.md) ----
 
 /// The 1-word osc~ written out independently of the code under test: hvcc's uint32 phase and
 /// step `(int)(in * f2sc)` (f2sc = Pd's `(float)(1/sr) * 2^32`, truncation toward zero, mod 2^32),
@@ -871,7 +871,7 @@ fn osc1_ref(inp: &dyn Fn(usize) -> f32, sr: f64, n: usize) -> Vec<f32> {
     out
 }
 
-/// Cycle 135 (K6): the IR. pdlang mode makes an `osc~` 1-word (module metadata naming the node, the
+/// The IR. pdlang mode makes an `osc~` 1-word (module metadata naming the node, the
 /// 1-word step with no block-end rounding) only for a constant |f| >= max_sr/512 with an empty left
 /// inlet; every other `osc~` gets libpd mode's 4-word step (its 11 low bits, `pdosc_lo2`). libpd and
 /// hvcc mode have no flag.
@@ -934,7 +934,7 @@ fn osc1word_ir_is_per_slot() {
     assert!(!ir(&ph, CompatMode::Pdlang).contains(kernels::PD_OSC1_MD));
 }
 
-/// Cycle 135 (K6 (ii)): phase messages into a 1-word osc~'s right inlet (static schedule: loadbang and a
+/// Phase messages into a 1-word osc~'s right inlet (static schedule: loadbang and a
 /// `delay`) keep it libpd mode's bit for bit; the slot stays 1-word.
 #[test]
 fn osc1word_phase_message_is_libpd() {
@@ -955,7 +955,7 @@ fn osc1word_phase_message_is_libpd() {
     assert_bits(&a, &b, "osc~ 440 with phase messages");
 }
 
-/// Cycle 135 (K6): the compile-time condition. Pd's step at max_sr has no bits below 2^-32 cycles
+/// The compile-time condition. Pd's step at max_sr has no bits below 2^-32 cycles
 /// exactly when |f32 step| >= 2^34 (|f| >= max_sr/512).
 #[test]
 fn osc1word_condition_is_sr_over_512_at_max_sr() {
@@ -987,7 +987,7 @@ fn osc1word_condition_is_sr_over_512_at_max_sr() {
     }
 }
 
-/// Cycle 135 (K6): constant, signal-rate, static-schedule message and run-time-queue frequency, above
+/// Constant, signal-rate, static-schedule message and run-time-queue frequency, above
 /// and below sr/512: pdlang's osc~ is Pd's (the independent reference) bit for bit over 1 s, and a
 /// 1-word constant slot is also the 1-word reference (the two agree there).
 #[test]
@@ -1033,8 +1033,8 @@ fn osc_matches_pd_in_every_shape() {
     }
 }
 
-/// Cycle 135 (K6): pdlang mode's osc~ is libpd mode's bit for bit at every frequency and in every
-/// shape, the low ones included (cycles 113-134 drifted there: `osc-1word` was module-wide).
+/// pdlang mode's osc~ is libpd mode's bit for bit at every frequency and in every
+/// shape, the low ones included.
 #[test]
 fn pdlang_osc_is_libpd_at_every_frequency() {
     let n = 64 * 750;

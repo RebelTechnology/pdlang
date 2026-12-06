@@ -421,7 +421,7 @@ fn a_unit_patch_takes_host_messages_at_the_tick_start() {
         assert_eq!(changes(&tap), vec![(holds, 1.0)], "libpd, unit, k {}", k);
         let (_, tap) = run_events(HOST_PLAIN, CompatMode::Libpd, &evs);
         assert_eq!(changes(&tap), vec![(holds, 1.0)], "libpd, plain, k {}", k);
-        // without the unit, pdlang mode delivers at the message's own sample (the K4 rule the unit gives up)
+        // without the unit, pdlang mode delivers a host message at its own sample (the rule the unit gives up)
         let (_, plain) = run_events(HOST_PLAIN, CompatMode::Pdlang, &evs);
         assert_eq!(
             changes(&plain),

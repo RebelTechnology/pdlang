@@ -5,22 +5,18 @@ use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Pat
 use std::rc::Rc;
 
 // ===========================================================================
-// Cycle 11 (Phase 3 CONSOLIDATION) — ONE graph-walking lowering pass.
+// ONE graph-walking lowering pass.
 //
-// Cycle 10 added the first breadth object `*~` as a SECOND standalone builder
-// parallel to the osc~/dac~ builder, each walking a FIXED chain. Cycle 11 pays
-// that debt down: `build_module_from_graph` lowers whatever the parse gives —
-// node by node, inlet by inlet from the parsed edges — so `osc~`, `*~` and
-// `dac~` are driven from ONE path (the fixed per-chain `build_mul_module_*`
-// builders are DELETED). The two-signal `*~` form (`osc~ * osc~`, a hard error
-// in cycle 10) now works as a natural consequence of the graph walk.
+// `build_module_from_graph` lowers whatever the parse gives — node by node,
+// inlet by inlet from the parsed edges — so `osc~`, `*~` and `dac~` are driven
+// from ONE path. The two-signal `*~` form (`osc~ * osc~`) is a natural
+// consequence of the graph walk.
 //
 // It reuses the EXISTING kernels only: `osc_sample` (byte-identical phasor+poly
-// math, two true FMAs) and the plain `build_float_mul` (0 fast-math, C2). NO new
+// math, two true FMAs) and the plain `build_float_mul` (0 fast-math). NO new
 // DSP kernel is invented; NO fast-math flags. For `test-osc.pd` the walk emits
-// the IR of the original hand-built osc~/dac~ builder (deleted in cycle 43; its
-// output is the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render*` refs, checked byte for
-// byte by `crate::render_refs_tests`).
+// the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render*` refs, checked byte for
+// byte by `crate::render_refs_tests`.
 // ===========================================================================
 
 /// One `osc~` instance resolved from the parse: its node index, its frequency
@@ -31,28 +27,28 @@ pub(super) struct OscInstance<'ctx> {
     pub(super) node_index: usize,
     pub(super) phase_ptr: PointerValue<'ctx>,
     pub(super) inc: IntValue<'ctx>,
-    /// Cycle 35: a signal-rate `phasor~` (`__phasor~f`) slot's
+    /// A signal-rate `phasor~` (`__phasor~f`) slot's
     /// `f2sc = (float)(2^32 / sr)` (`sPhasor_init`); `None` for every other slot.
     pub(super) f2sc: Option<FloatValue<'ctx>>,
-    /// Cycle 104 (B105 step 1): a `phasor~` or (cycle 105) `osc~` slot under `-fcompat=libpd`
+    /// A `phasor~` or `osc~` slot under `-fcompat=libpd`
     /// (docs/DESIGN-compat.md). A `phasor~` slot takes Pd's step and output rounding: its `inc`
     /// is Pd's and its `f2sc` is `pd_conv32`. An `osc~` slot holds `PD_OSC_WORDS` (kernels.rs) words on
     /// Pd's 2^-43-cycle grid: its `inc` is the step above the low 11 bits, which live in word 2
-    /// (set at init and, cycle 106, by a static-schedule frequency message, `RtOp::OscFreq`).
+    /// (set at init and, by a static-schedule frequency message, `RtOp::OscFreq`).
     /// `false` in hvcc mode.
     pub(super) pd: bool,
 }
 
-/// Which hardcoded filter composite a state slot belongs to (cycle 20, D44).
+/// Which hardcoded filter composite a state slot belongs to.
 /// Both share the internal `RPole`; `hip~` additionally owns a one-sample delay
 /// (`RZero`) and a k-rate output gain.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum FilterKind {
-    /// `lop~ <f>` (cycle 19): `RPole(x * k)`, `b = k - 1`.
+    /// `lop~ <f>`: `RPole(x * k)`, `b = k - 1`.
     Lop,
-    /// `hip~ <f>` (cycle 20): `RZero(RPole(x)) * g`, `b = -c`, `g = (c + 1) * 0.5`.
+    /// `hip~ <f>`: `RZero(RPole(x)) * g`, `b = -c`, `g = (c + 1) * 0.5`.
     Hip,
-    /// `bp~ <fc> <q>` (cycle 22, D46): `Biquad(x)` = hvcc `__biquad_k~f` with the
+    /// `bp~ <fc> <q>`: `Biquad(x)` = hvcc `__biquad_k~f` with the
     /// folded loadbang coefficients b0, a1, a2 (b1 = b2 = 0). State and
     /// coefficients live in `FilterInstance::bq`.
     Bp,
@@ -63,50 +59,50 @@ pub(super) enum FilterKind {
     /// `a1` / `a2` = gain / coef1 / coef2 (`b1` / `b2` unused). `k` is the DSP rate as an f32 (`x_sr`), from which a
     /// queue-driven bp~ recomputes its coefficients from its centre-frequency cell.
     PdBp,
-    /// User-facing `rpole~` (cycle 28): one zeroed f32 `ym` cell (`ym_ptr`), a
+    /// User-facing `rpole~`: one zeroed f32 `ym` cell (`ym_ptr`), a
     /// per-SAMPLE signal coefficient (`Signal::RPoleSig`), no init constants.
     RPoleSig,
-    /// User-facing `rzero~` (cycle 28): one zeroed f32 delay cell (`ym_ptr`).
+    /// User-facing `rzero~`: one zeroed f32 delay cell (`ym_ptr`).
     RZeroSig,
-    /// User-facing `rzero_rev~` (cycle 28): one zeroed f32 delay cell (`ym_ptr`).
+    /// User-facing `rzero_rev~`: one zeroed f32 delay cell (`ym_ptr`).
     RZeroRevSig,
-    /// User-facing `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>` (cycle 31): hvcc's
+    /// User-facing `biquad~ <fb1> <fb2> <ff1> <ff2> <ff3>`: hvcc's
     /// `__biquad_k~f` with CREATION-ARG coefficients (`biquad_args`), four zeroed
     /// cells in `FilterInstance::bq`, coefficients compile-time constants.
     BiquadArgs,
-    /// Cycle 134 (w1-pdfiltcoef): `biquad~` in libpd / pdlang mode: Pd 0.56-5's `sigbiquad_perform` (direct form II
+    /// `biquad~` in libpd / pdlang mode: Pd 0.56-5's `sigbiquad_perform` (direct form II
     /// with the `PD_BIGORSMALL` flush of `w`), the same four cells (`xm1` = Pd's `x_last`, `xm2` = `x_prev`; `ym1` /
     /// `ym2` unused) and `bq` holding Pd's own coefficients (`a1` = fb1, `a2` = fb2, `b0..b2` = ff1..ff3), creation
     /// args through `sigbiquad_list`; a queue-driven one reads its five cells instead (`pd_bq_coef_key`).
     PdBiquad,
-    /// User-facing `cpole~` (cycle 31): hvcc `SignalCPole` — two zeroed f32
+    /// User-facing `cpole~`: hvcc `SignalCPole` — two zeroed f32
     /// cells `ymr` (`ym_ptr`) and `ymi` (`x1_ptr`), no init constants.
     CPole,
-    /// User-facing `czero~` (cycle 31): two zeroed `__del1~f` cells — of the
+    /// User-facing `czero~`: two zeroed `__del1~f` cells — of the
     /// real input a (`ym_ptr`) and the imaginary input b (`x1_ptr`).
     CZero,
-    /// User-facing `czero_rev~` (cycle 31): the same two `__del1~f` cells.
+    /// User-facing `czero_rev~`: the same two `__del1~f` cells.
     CZeroRev,
-    /// `samphold~` (cycle 38): two zeroed f32 cells — the control's `__del1~f`
+    /// `samphold~`: two zeroed f32 cells — the control's `__del1~f`
     /// `x` (`ym_ptr`) and `SignalSamphold::s` (`x1_ptr`). No init constants.
     Samphold,
-    /// Cycle 69 (w1-fm5): `vcf~ <q>` (libs/pd/vcf~.pd, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): the inner `@hv_obj __cpole~f`
+    /// `vcf~ <q>` (libs/pd/vcf~.pd, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): the inner `@hv_obj __cpole~f`
     /// (two zeroed cells `ymr` / `ymi`, NO `*~ -1` on its coefficient inlets, [V2] [V3]) plus the four k-rate
     /// values `FilterInstance::vc` = [min~ right (q or -1), *~ invq (1/q or -1), *~ ampcorrect, 6.28319 / sr].
     Vcf,
-    /// Cycle 120 (w1-pdvcf, D2): `vcf~ <q>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigvcf_perform`
+    /// `vcf~ <q>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigvcf_perform`
     /// (d_osc.h:131-192), one kernel (`kernels::pd_vcf_coefs` plus the recurrence in eval.rs). One slot of three
     /// words: re (`ym_ptr`), im, and the sample count in Pd's 64-sample block (the `PD_BIGORSMALL` state flush runs
     /// once per block, d_osc.h:185-188). `FilterInstance::vc[0]` is the creation q (no clamp, d_osc.c:308-321) and
     /// `k` is Pd's `c_isr = 6.28318f / sr` (d_osc.c:332); a queue-driven q's cell 0 holds the q sigvcf_ft1 stored.
     PdVcf,
-    /// Cycle 122 (w2-pdlop, D2): `lop~ <f>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `siglop_perf_scalar`
+    /// `lop~ <f>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `siglop_perf_scalar`
     /// (d_filter.c:170-196, `Signal::RPole`): `last = coef * in + (1 - coef) * last`, the `PD_BIGORSMALL` flush of
     /// `last` after each 64-sample block. One slot of [`PD_FILT_WORDS`] words: `last` (`ym_ptr`) and the sample
     /// count in Pd's block. A constant cutoff's `k` is `coef` and `g` is `1 - coef`; a queue-driven one's `k` is
     /// `x_conversion` and its cutoff (the scalar inlet's value) is read from the queue's cell every sample.
     PdLop,
-    /// Cycle 122 (w2-pdlop): `hip~ <f>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sighip_ft1` /
+    /// `hip~ <f>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sighip_ft1` /
     /// `sighip_perform` (d_filter.c:38-111, `Signal::HipGain` straight on the input): `new = in + coef * last`,
     /// `out = normal * (new - last)`, the block-end flush, and `out = in` with `last = 0` when `coef >= 1`.
     /// The [`PD_FILT_WORDS`] slot of `PdLop`. A constant cutoff's `k` is `coef` and `g` is `normal`; a queue-driven
@@ -125,58 +121,57 @@ pub(super) enum FilterKind {
     /// `x_conversion = (2 * 3.14159) / sr`, taken once at dsp time. The creation argument is the cutoff's scalar, unused
     /// while a signal is connected.
     PdLopSig,
-    /// Cycle 124 (w3-pdcpole, D2): `rpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigrpole_perform`
+    /// `rpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigrpole_perform`
     /// (`Signal::RPoleSig`): `last = last * coef + in`, the `PD_BIGORSMALL` flush of `last` after each 64-sample
     /// block. The [`PD_FILT_WORDS`] slot of `PdLop` (`ym_ptr`), no init constants.
     PdRPole,
-    /// Cycle 124 (w3-pdcpole, D2): `cpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigcpole_perform`
+    /// `cpole~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigcpole_perform`
     /// (`Signal::CFilt`), the `PD_BIGORSMALL` flush of both state words after each 64-sample block. One slot of
     /// [`PD_CFILT_WORDS`] words: `lastre` (`ym_ptr`), `lastim` (`x1_ptr`) and the sample count in Pd's block.
     PdCPole,
-    /// Cycle 124 (w3-pdcpole, D2): `czero~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigczero_perform`
+    /// `czero~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigczero_perform`
     /// (no flush): the two zeroed cells of `CZero` (`lastre` = the previous re input, `lastim` the previous im).
     PdCZero,
-    /// Cycle 124 (w3-pdcpole, D2): `czero_rev~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's
+    /// `czero_rev~` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's
     /// `sigczero_rev_perform` (no flush), the two cells of `CZero`.
     PdCZeroRev,
-    /// Cycle 142 (w1-pdfexpr, D4 step 5): a libpd / pdlang-mode `fexpr~` (`Signal::Fexpr`): one slot of
+    /// A libpd / pdlang-mode `fexpr~` (`Signal::Fexpr`): one slot of
     /// `sigexpr::FexprBox::words` words, zeroed at init: 0 = the ring position (i32), then one ring of the box's
     /// history depth per `$x` inlet and `$y` expression it reads (f32). No constants, no flush.
     PdFexpr,
-    /// Cycle 147 (w2-tabwrite, D5 step 2b): the run-time copy of a libpd / pdlang-mode table a message-driven
+    /// The run-time copy of a libpd / pdlang-mode table a message-driven
     /// `tabwrite~` writes (keyed by the writer's node): one slot of `eval::tabsig::TABW_BUF + n` words (the
     /// writer's phase, its place in Pd's tick, the tick's staged writes, then the table's `n` points). Its readers
-    /// read it (`Signal::TabRead`), the writer records into it (`eval::tabsig::tabw_sample`). Cycle 165 (w1-hvtabwrite):
-    /// an hvcc-mode writer's table takes the same slot (word 0 its head, the points from `TABW_BUF`; the tick and
+    /// read it (`Signal::TabRead`), the writer records into it (`eval::tabsig::tabw_sample`).
+    /// An hvcc-mode writer's table takes the same slot (word 0 its head, the points from `TABW_BUF`; the tick and
     /// staged words unused), recorded by `eval::tabsig::hv_tabw_sample`.
     PdTab,
-    /// Cycle 148 (w1-tabosc, D5 step 2b): a libpd / pdlang-mode `tabosc4~` (`Signal::TabOsc`): one slot of
+    /// A libpd / pdlang-mode `tabosc4~` (`Signal::TabOsc`): one slot of
     /// `eval::tabsig::TABOSC_WORDS` words (Pd's `x_phase`, the running `dphase`, the place in Pd's tick, `x_conv`),
     /// zeroed at init, then `x_conv = 1.0f / sr`.
     PdTabOsc,
-    /// Cycle 149 (w1-tabplay, D5 step 2b): a libpd / pdlang-mode `tabplay~` (`Signal::TabPlay`): one slot of
+    /// A libpd / pdlang-mode `tabplay~` (`Signal::TabPlay`): one slot of
     /// `eval::tabsig::TABPLAY_WORDS` words (Pd's `d_phase` and `x_limit`, i32), the phase 0x7fffffff (not playing)
     /// and the limit 0 at init, as `tabplay_tilde_new`.
     PdTabPlay,
 }
 
-/// Cycle 122 (w2-pdlop): the words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in
+/// The words of a pd-mode `lop~` / `hip~` slot: 0 = `last` (f32), 1 = the sample count in
 /// Pd's 64-sample block (i32, 0..63).
 pub(super) const PD_FILT_WORDS: usize = 2;
 
-/// Cycle 124 (w3-pdcpole): the words of a pd-mode `cpole~` slot (`FilterKind::PdCPole`): 0 = `lastre`, 1 = `lastim`
+/// The words of a pd-mode `cpole~` slot (`FilterKind::PdCPole`): 0 = `lastre`, 1 = `lastim`
 /// (f32), 2 = the sample count in Pd's 64-sample block (i32, 0..63).
 pub(super) const PD_CFILT_WORDS: usize = 3;
 
 impl FilterKind {
-    /// The lop~ / hip~ / bp~ composites with init-time coefficients (cycles
-    /// 19-22). The cycle-28 user filters carry no k-rate constants.
+    /// The lop~ / hip~ / bp~ composites with init-time coefficients. The user filters (`rpole~`, ...) carry no k-rate constants.
     pub(super) fn is_composite(self) -> bool {
         matches!(self, FilterKind::Lop | FilterKind::Hip | FilterKind::Bp)
     }
 }
 
-/// The per-`bp~` biquad (cycle 22, D46): hvcc `SignalBiquad_k` HV_SIMD_NONE —
+/// The per-`bp~` biquad: hvcc `SignalBiquad_k` HV_SIMD_NONE —
 /// four zero-initialised f32 state slots (`sBiquad_k_init`: xm1 = xm2 = ym1 =
 /// ym2 = 0) and the five coefficients, read every sample by
 /// `y = b0*x + b1*xm1 + b2*xm2 - a1*ym1 - a2*ym2`.
@@ -192,9 +187,9 @@ pub(super) struct BiquadState<'ctx> {
     pub(super) a2: FloatValue<'ctx>,
 }
 
-/// One filter-composite instance (`lop~` cycle 19, D43; `hip~` cycle 20, D44).
-/// All state is alloca'd in the entry block in ONE place (PLAN R13: keep state
-/// allocation centralised), zeroed, and persists across blocks for the render:
+/// One filter-composite instance (`lop~`, `hip~`).
+/// All state is alloca'd in the entry block in ONE place (state allocation
+/// is kept centralised), zeroed, and persists across blocks for the render:
 /// - `ym_ptr`: the RPole feedback slot (hvcc `sRPole_init` `ym = 0.0f`);
 /// - `x1_ptr`: hip~ only — the one-sample-delay slot of hvcc's `rzero~`
 ///   (`pd @hv_obj __del1~f`, `sDel1_init` `x = 0.0f`).
@@ -211,11 +206,11 @@ pub(super) struct FilterInstance<'ctx> {
     pub(super) b: FloatValue<'ctx>,
     pub(super) x1_ptr: Option<PointerValue<'ctx>>,
     pub(super) g: Option<FloatValue<'ctx>>,
-    /// bp~ only (cycle 22): the biquad's four state slots + five coefficients.
+    /// bp~ only: the biquad's four state slots + five coefficients.
     /// For a bp~ slot `ym_ptr` is the same cell as `bq.ym1` and `b` is `bq.a1`
     /// (kept so the shared table stays one shape; the Biquad eval reads `bq`).
     pub(super) bq: Option<BiquadState<'ctx>>,
-    /// Cycle 69 (w1-fm5): vcf~ only — its three COMPILE-TIME k-rate values [min~ right, *~ invq, *~ ampcorrect]
+    /// vcf~ only — its three COMPILE-TIME k-rate values [min~ right, *~ invq, *~ ampcorrect]
     /// (f32 constants folded from the creation q, `vcf_q_values`); the sr-dependent `6.28319 / sr` is `k`
     /// (persisted to a ctx slot like every init-time value). See `FilterKind::Vcf`, `vcf_coef_key`.
     pub(super) vc: Option<[FloatValue<'ctx>; 3]>,
@@ -260,7 +255,7 @@ pub(super) enum Signal {
     /// unlike `osc~` it has NO phase accumulator (no per-sample state). It just
     /// emits its creation-arg constant (no-arg default 0.0, matching hvcc's
     /// `sig~`/`__var_k~f`) on every sample as a plain `ConstantFP` — no kernel
-    /// call, no arithmetic, 0 fast-math (C2). It is a leaf like `osc~` but
+    /// call, no arithmetic, 0 fast-math. It is a leaf like `osc~` but
     /// constant, so it can feed a `dac~` inlet directly OR be the second signal
     /// of a binop (resolved through the same `resolve_signal` path).
     Sig(MemoKey, f32),
@@ -270,24 +265,23 @@ pub(super) enum Signal {
     /// A `+~` node — the sibling binop of `*~`. `(source node index, left
     /// signal, right operand)`. Same shape as `Mul`: left is always a signal,
     /// right is a scalar creation-arg (`+~ <k>`) or a second signal (two-signal
-    /// `+~`). Lowered to a plain `fadd` (0 fast-math, C2), not a new kernel.
+    /// `+~`). Lowered to a plain `fadd` (0 fast-math), not a new kernel.
     Add(MemoKey, Rc<Signal>, BinRight),
     /// A `-~` node — the non-commutative sibling binop. `(source node index,
     /// left signal, right operand)`. Same shape as `Mul`/`Add`: left (inlet 0)
     /// is always a signal, right is a scalar creation-arg (`-~ <k>`) or a second
-    /// signal on inlet 1 (two-signal `-~`). Lowered to a plain `fsub` (0
-    /// fast-math, C2) — `left - right`; ORDER matters (a − b ≠ b − a). This
+    /// signal on inlet 1 (two-signal `-~`). Lowered to a plain `fsub` (0 fast-math) — `left - right`; ORDER matters (a − b ≠ b − a). This
     /// matches hvcc's `__hv_sub_f` (`bIn0 - bIn1`), no new kernel.
     Sub(MemoKey, Rc<Signal>, BinRight),
     /// A `/~` node — the non-commutative sibling binop. `(source node index,
     /// left signal, right operand)`. Same shape as `Mul`/`Add`/`Sub`: left
     /// (inlet 0) a signal, right a scalar creation-arg (`/~ <k>`) or a second
-    /// signal on inlet 1. Lowered to a plain `fdiv` (0 fast-math, C2) —
+    /// signal on inlet 1. Lowered to a plain `fdiv` (0 fast-math) —
     /// `left / right`, ORDER matters — WRAPPED in a divide-by-zero guard
     /// `right == 0 ? 0 : left/right` to MATCH hvcc's `__hv_div_f` scalar path
     /// (`(bIn1 != 0.0f) ? (bIn0/bIn1) : 0.0f`, compiled `-DHV_SIMD_NONE` by the
     /// harness; the SIMD paths produce the identical 0-on-zero value via a mask).
-    /// This is parity-matching hvcc (C1), NOT an invented guard — a plain fdiv
+    /// This is parity-matching hvcc, NOT an invented guard — a plain fdiv
     /// would diverge wherever the divisor sample crosses zero. No new kernel.
     Div(MemoKey, Rc<Signal>, BinRight),
     /// A `max~` node — a comparison-min/max binop, a genuinely NEW lowering KIND
@@ -300,7 +294,7 @@ pub(super) enum Signal {
     /// (`HvUtils.h`). `llvm.maxnum.f32` is the exact LLVM equivalent of `fmaxf`:
     /// it returns the non-NaN operand when one argument is NaN (and the standard
     /// says −0 < +0 for the ordering), which a naive `fcmp ogt`+`select` does NOT
-    /// (it propagates NaN and mishandles signed zero). C1 = match hvcc, so the
+    /// (it propagates NaN and mishandles signed zero). hvcc mode matches hvcc, so the
     /// intrinsic, not a compare-select. Commutative (`max(a,b)==max(b,a)`), 0
     /// fast-math, no new kernel.
     Max(MemoKey, Rc<Signal>, BinRight),
@@ -317,20 +311,20 @@ pub(super) enum Signal {
     /// scalar right operand (the creation argument, or nothing on the inlet) `l > k ? l : k` (the scalar's). Lowered to
     /// that `fcmp ogt` and `select`: Pd's value for a NaN and a signed zero, with no libm call on any target (the M4F
     /// has no min / max instruction, so `llvm.maxnum.f32` is newlib's `fmaxf` there). No fast-math flag in libpd
-    /// mode (C2). The last field is pdlang mode's `minmax-nm` deviation: `nnan nsz` on the compare and the select, so
+    /// mode. The last field is pdlang mode's `minmax-nm` deviation: `nnan nsz` on the compare and the select, so
     /// LLVM may pick the target's own min / max instruction (Cortex-M7 `vmaxnm`); it then differs from Pd only for a
     /// NaN or a signed zero.
     PdMax(MemoKey, Rc<Signal>, BinRight, bool),
     /// libpd / pdlang mode: a vanilla `min~`, as [`Signal::PdMax`] with `fcmp olt` (`min_perf8` / `scalarmin_perf8`):
     /// two signals `r < l ? r : l`, a scalar right operand `l < k ? l : k`. The last field is `minmax-nm`, as `PdMax`'s.
     PdMin(MemoKey, Rc<Signal>, BinRight, bool),
-    /// Cycle 99 (w1-pow, B-OP7; quotes `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18): a `pow~` node.
+    /// A `pow~` node.
     /// `(source node index, left signal = the base, right operand = the exponent)`: the same operand shape as `Max` / `Min`
     /// (left inlet 0 a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1). pd2hv's `pow~` is heavy `pow`
     /// (PW01), hv2ir's `__pow~f` (PW05-PW07), and on `HV_SIMD_NONE` `__hv_pow_f` is `*bOut = hv_pow_f(bIn0, bIn1)` =
     /// libm `powf(a, b)` with NO guard on either operand (PW11 PW12; the CONTROL `pow` is the one with `(f > 0) ? .. : 0`,
-    /// PW14). Lowered to the `llvm.pow.f32` intrinsic (D-OP1: libm / LLVM intrinsics, never hvcc's own approximation), which
-    /// is a `powf` call in every object. 0 fast-math (C2), no new kernel. NOT commutative.
+    /// PW14). Lowered to the `llvm.pow.f32` intrinsic (libm / LLVM intrinsics, never hvcc's own approximation), which
+    /// is a `powf` call in every object. 0 fast-math, no new kernel. NOT commutative.
     Pow(MemoKey, Rc<Signal>, BinRight),
     /// libpd / pdlang mode only (hvcc has no `log~`): vanilla Pd 0.56-5's signal `log~` (`src/d_arithmetic.c`
     /// `log_tilde_perform`, `log_tilde_perform_scalar`). `(source node index, left signal = the value, right operand
@@ -342,7 +336,7 @@ pub(super) enum Signal {
     /// [`Signal::Pow`]. Lowered by `kernels::pd_pow_tilde_f32`: Pd's guard (`0 ^ negative` and a negative base to a
     /// non-integer exponent give 0) around a double `pow` rounded once to float. hvcc mode keeps [`Signal::Pow`].
     PdPow(MemoKey, Rc<Signal>, BinRight),
-    /// Cycle 56 (w1-cyclone): hvcc's cyclone comparison binops (`PdBinopObject
+    /// hvcc's cyclone comparison binops (`PdBinopObject
     /// __PD_HEAVY_DICT_CYCLONE`: `lessthan~` `<~` ... `notequals~`, also spelled
     /// `cyclone/…`) and the cyclone bitwise abstractions (`libs/cyclone/bitand~.pd` =
     /// `__bit_and~f`, `bitor~` = `__bit_or~f`, `bitxor~` = `__exc_or~f`). `(source node
@@ -351,14 +345,14 @@ pub(super) enum Signal {
     /// C's unordered-or-not-equal) and `(float) ((int) a OP (int) b)` (fptosi, the
     /// integer op, sitofp). 0 fast-math, no new kernel.
     Cmp(MemoKey, CmpOp, Rc<Signal>, BinRight),
-    /// Cycle 56: `libs/cyclone/bitnot~.pd` = `__bit_not~f`: `(float) ~((int) x)`.
+    /// `libs/cyclone/bitnot~.pd` = `__bit_not~f`: `(float) ~((int) x)`.
     BitNot(MemoKey, Rc<Signal>),
-    /// Cycle 57 (w1-cyclone2): hvcc's `__atan2~f` — `(memo key, left = inlet 0, right =
+    /// hvcc's `__atan2~f` — `(memo key, left = inlet 0, right =
     /// inlet 1)`. HV_SIMD_NONE (HvMath.h:236, HvUtils.h:250) `atan2f(bIn0, bIn1)`: a
-    /// `nobuiltin` call to the target libm's `atan2f` (D-OP1). `libs/cyclone/atan2~.pd`
+    /// `nobuiltin` call to the target libm's `atan2f`. `libs/cyclone/atan2~.pd`
     /// passes its left inlet~ to inlet 0; `cartopol~.pd` passes `(im, re)`.
     Atan2(MemoKey, Rc<Signal>, Rc<Signal>),
-    /// A standalone `phasor~ <f>` node (cycle 17, D41) — a constant-frequency
+    /// A standalone `phasor~ <f>` node — a constant-frequency
     /// SOURCE: `(source node index, phase-slot index)`. hvcc reduces a
     /// `phasor~` with nothing on inlet 0 to `__phasor_k~f` (`HLangPhasor.py`),
     /// whose `HV_SIMD_NONE` kernel (`HvSignalPhasor.h`) is
@@ -368,7 +362,7 @@ pub(super) enum Signal {
     /// owns its own uint32 phase slot (interned in the same per-node slot table
     /// as `osc~`), and emits the ramp WITHOUT osc~'s polynomial (`phasor_sample`).
     Phasor(MemoKey, usize),
-    /// An INTERNAL unary floor (cycle 18, D42) — `(memo key, input signal)`.
+    /// An INTERNAL unary floor — `(memo key, input signal)`.
     /// NOT a user-facing object: it exists only as the inner node of the
     /// hardcoded `wrap~` composite, mirroring hvcc's `wrap~.pd` body
     /// `pd @hv_obj __floor~f`. hvcc's `__floor~f` (`SignalMath.py` →
@@ -376,9 +370,9 @@ pub(super) enum Signal {
     /// `hv_floor_f(bIn)` = `floorf` (`HvMath.h`, `HvUtils.h`). Lowered to a call
     /// to the `llvm.floor.f32` intrinsic — the exact LLVM equivalent of `floorf`
     /// — NOT an `fptosi`/`sitofp` round-trip (wrong toward −∞ for negatives and
-    /// out of range for |x| ≥ 2^31). 0 fast-math (C2).
+    /// out of range for |x| ≥ 2^31). 0 fast-math.
     Floor(MemoKey, Rc<Signal>),
-    /// An INTERNAL stateful one-pole IIR (cycle 19, D43) — `(lop~ node index,
+    /// An INTERNAL stateful one-pole IIR — `(lop~ node index,
     /// lop slot index, input signal)`. NOT a user-facing object (`rpole~` in a
     /// patch is still an unknown driver): it exists only as the body of the
     /// hardcoded `lop~` composite, mirroring hvcc's `lop~.pd` signal path
@@ -390,12 +384,12 @@ pub(super) enum Signal {
     /// *bOut;`, `sRPole_init` `ym = 0.0f`), with `k`/`b = k - 1` computed ONCE
     /// in the entry block from the runtime sample rate (`FilterInstance`). pdlang's
     /// first per-sample FEEDBACK kernel: one f32 state slot per lop~ node, one
-    /// load + one store per sample, plain `fmul`/`fsub` (no fma, 0 fast-math, C2).
-    /// Cycle 20 (D44): REUSED by `hip~`, whose RPole input is the RAW x
+    /// load + one store per sample, plain `fmul`/`fsub` (no fma, 0 fast-math).
+    /// REUSED by `hip~`, whose RPole input is the RAW x
     /// (`FilterInstance::k == None`, no pre-multiply) with `b = -c`; the memo
     /// key is then a synthetic `hip_inner_key` (the hip~ index is the gain's).
     RPole(MemoKey, usize, Rc<Signal>),
-    /// An INTERNAL fused `rzero~` with `a = 1` (cycle 20, D44) — `(memo key,
+    /// An INTERNAL fused `rzero~` with `a = 1` — `(memo key,
     /// filter slot index, input signal)`. NOT user-facing (`rzero~` in a patch
     /// is still an unknown driver). hvcc's `rzero~.pd` is
     /// `x -> -~ left; x -> pd @hv_obj __del1~f -> *~ (right = sig~ 1) -> -~ right`,
@@ -406,22 +400,22 @@ pub(super) enum Signal {
     /// every non-signalling input (and gcc -O2 folds it), so it is omitted. One
     /// f32 slot per hip~, one load + one store per sample, plain `fsub`.
     RZero(MemoKey, usize, Rc<Signal>),
-    /// The `hip~` OUTPUT node (cycle 20, D44) — `(hip~ node index, filter slot
+    /// The `hip~` OUTPUT node — `(hip~ node index, filter slot
     /// index, input signal)`: the abstraction's final `*~` whose right inlet is
     /// the init-time constant gain `g = (c + 1) * 0.5` read every sample
     /// (`__hv_varread_f` + `__hv_mul_f(z, g)`), i.e. `out = z * g`. Plain fmul.
     HipGain(MemoKey, usize, Rc<Signal>),
-    /// A `noise~` SOURCE (cycle 21, D45) — `(noise~ node index, noise slot
+    /// A `noise~` SOURCE — `(noise~ node index, noise slot
     /// index)`. hvcc's `noise~.pd` body is `var x (int) -> __mul~i (16807) ->
     /// __cast~if -> __mul~f (4.65661e-10) -> outlet~`, with the `__mul~i` output
-    /// also written back by `vario x`. HV_SIMD_NONE (generated C, evidence sec 1):
+    /// also written back by `vario x`. HV_SIMD_NONE (generated C):
     ///   s = varread(x); s = s * 16807 (int, wraps); out = (float)s * 4.65661e-10f;
     ///   varwrite(x, s)
     /// so the FIRST output sample already uses the post-multiply state. One i32
     /// state slot per noise~, initialised to `hv_noise_init_state(seed)` (the
     /// folded loadbang `random` chain, in effect from sample 0).
     Noise(MemoKey, usize),
-    /// An INTERNAL control-coefficient biquad (cycle 22, D46) — `(bp~ node
+    /// An INTERNAL control-coefficient biquad — `(bp~ node
     /// index, filter slot index, input signal)`. NOT user-facing (`biquad~` in a
     /// patch is still an unknown driver): it is the body of the hardcoded `bp~`
     /// composite, mirroring hvcc's `bp~.pd` `inlet~ -> pd @hv_obj biquad ->
@@ -429,10 +423,9 @@ pub(super) enum Signal {
     /// coefficient inlets control-rate). `__hv_biquad_k_f` HV_SIMD_NONE:
     ///   y = b0*x + b1*xm1 + b2*xm2 - a1*ym1 - a2*ym2;
     ///   xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y;
-    /// evaluated left-to-right in f32 (plain fmul/fadd/fsub, no fma, 0
-    /// fast-math, C2). Four f32 state slots per bp~, coefficients folded at init.
+    /// evaluated left-to-right in f32 (plain fmul/fadd/fsub, no fma, 0 fast-math). Four f32 state slots per bp~, coefficients folded at init.
     Biquad(MemoKey, usize, Rc<Signal>),
-    /// A DELAYED signal `r~` read (cycle 23, D47) — `(r~ node index, var slot)`.
+    /// A DELAYED signal `r~` read — `(r~ node index, var slot)`.
     /// hvcc schedules this `__varread~f` before the var's `__varwrite~f` in the
     /// same sample (see `SendRecvPlan`), so it yields the value the `s~` input
     /// had on the PREVIOUS sample (slot zero-initialised, `sVarf_init(.., 0.0f)`).
@@ -444,12 +437,12 @@ pub(super) enum Signal {
     /// One output port of a block unit (`lower/unit.rs`): `(unit node index, port)`. A leaf: the segment that reads it
     /// loads `unit<K>_out<P>[tick]` at the sample start and seeds the memo under [`unit_out_key`].
     UnitOut(usize, usize),
-    /// hvcc's `__fma~f` (cycle 26, R16; see `FmaPlan`) — `(add memo key, a, b,
+    /// hvcc's `__fma~f` (see `FmaPlan`) — `(add memo key, a, b,
     /// c)` = `fmaf(a, b, c)`: a `*~` (`a` times `b`, `b` a scalar arg or a
     /// signal) fused into the `__add~f` it alone feeds, `c` that add's other
     /// input (a signal, or the `+~ k` scalar). Lowered to ONE `llvm.fma.f32`
     /// call (one rounding, = HV_SIMD_NONE `hv_fma_f` = `fmaf`), never a
-    /// fast-math / `contract` flag (C2). Memoised under the ADD's key.
+    /// fast-math / `contract` flag. Memoised under the ADD's key.
     Fma(MemoKey, Rc<Signal>, BinRight, BinRight),
     /// libpd / pdlang mode: a vanilla `clip~` whose bounds may be in either order — `(node index, input, lower, upper)`,
     /// each bound its creation argument or the value cell of the message-driven `sig~` that takes the floats sent to
@@ -461,7 +454,7 @@ pub(super) enum Signal {
     /// The last field is pdlang mode's `minmax-nm` deviation (`nnan nsz` on both compares and selects), as
     /// [`Signal::PdMax`]'s.
     PdClip(MemoKey, Rc<Signal>, BinRight, BinRight, bool),
-    /// hvcc's SignalMath unary objects (cycle 27) — `(memo key, op, input)`.
+    /// hvcc's SignalMath unary objects — `(memo key, op, input)`.
     /// `abs~` / `exp~` / `q8_sqrt~` are pd2hv one-object abstractions
     /// (`libs/pd/abs~.pd:5` `pd @hv_obj __abs~f`, `exp~.pd:7` `__exp~f`,
     /// `q8_sqrt~.pd:7` `__sqrt~f`; HLangUnop.py:42-44). HV_SIMD_NONE
@@ -469,9 +462,9 @@ pub(super) enum Signal {
     /// = `sqrtf` / `fabsf` / `expf` (HvUtils.h:251-253), confirmed as
     /// `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` calls in hvcc's generated
     /// `process()`. Lowered to `llvm.fabs.f32` / `llvm.exp.f32` (target libm
-    /// `expf`) / `llvm.sqrt.f32`, 0 fast-math (C2). Also `cos~`'s inner `abs~`.
+    /// `expf`) / `llvm.sqrt.f32`, 0 fast-math. Also `cos~`'s inner `abs~`.
     Unary(MemoKey, UnOp, Rc<Signal>),
-    /// hvcc's `sqrt~` (cycle 28) — `(sqrt~ node index, input)`. NOT `q8_sqrt~`:
+    /// hvcc's `sqrt~` — `(sqrt~ node index, input)`. NOT `q8_sqrt~`:
     /// `libs/pd/sqrt~.pd` is `x -> pd @hv_obj __gt~f (right = sig~ 0)`,
     /// `x -> pd @hv_obj __sqrt~f`, both into `pd @hv_obj __and~f` (left = the
     /// comparison, right = the root). hvcc emits the `@hv_obj` kernels and NOT
@@ -481,28 +474,28 @@ pub(super) enum Signal {
     /// `and`: `(gt == 0 || s == 0) ? 0.0f : (gt == 1 ? s : ..)` — a SELECT on a
     /// 1.0/0.0 mask, NOT a bitwise and (only the SIMD paths use an all-ones bit
     /// mask). Lowered as `fcmp ogt x, 0`, `llvm.sqrt.f32`, `fcmp oeq s, 0`,
-    /// `select(gt && !(s == 0), s, +0.0)`, 0 fast-math (C2).
+    /// `select(gt && !(s == 0), s, +0.0)`, 0 fast-math.
     SqrtPos(MemoKey, Rc<Signal>),
-    /// hvcc's `q8_rsqrt~` (cycle 168, B131) — `(node index, input)`. UNMASKED
+    /// hvcc's `q8_rsqrt~` — `(node index, input)`. UNMASKED
     /// reciprocal square root: `libs/pd/q8_rsqrt~.pd` is a single
     /// `pd @hv_obj __rsqrt~f`, HV_SIMD_NONE `__hv_rsqrt_f(x) = 1.0f/hv_sqrt_f(x)`
     /// = `1.0f/sqrtf(x)` (HvMath.h:277-287, HvUtils.h `hv_sqrt_f`=`sqrtf`). No
     /// guard: +inf at 0, NaN for a negative (hvcc does not mask it). Lowered as
-    /// `llvm.sqrt.f32` then `fdiv 1.0, s`, 0 fast-math (C2). NOT the compat<55
+    /// `llvm.sqrt.f32` then `fdiv 1.0, s`, 0 fast-math. NOT the compat<55
     /// table approximation; pd modes use the masked `RSqrtPos` instead (Pd's
     /// `sigrsqrt` is ONE class guarding `f<=0`).
     RSqrtRaw(MemoKey, Rc<Signal>),
     /// hvcc's masked `rsqrt~` AND vanilla Pd's `rsqrt~` / `q8_rsqrt~` in the pd
-    /// modes (cycle 168, B131) — `(node index, input)`. `libs/pd/rsqrt~.pd` is
+    /// modes — `(node index, input)`. `libs/pd/rsqrt~.pd` is
     /// masked exactly like `sqrt~.pd` but over `__rsqrt~f`: `gt = __gt~f(x, 0)`,
     /// `r = __rsqrt~f(x) = 1/sqrtf(x)`, `out = __and~f(gt, r)` =
     /// `(gt==0 || r==0) ? 0 : r`. Pd's `sigrsqrt_perform` (d_math.c, compat>=55)
     /// is `f <= 0 ? 0 : 1./sqrt(f)` — the same partition (`x>0 ? r : 0`), so the
     /// pd modes use this masked form for both creator names. Lowered as
     /// `fcmp ogt x, 0`, `llvm.sqrt.f32`, `fdiv 1.0, s`, `fcmp une r, 0`,
-    /// `select(gt && r!=0, r, +0.0)`, 0 fast-math (C2), like `Signal::SqrtPos`.
+    /// `select(gt && r!=0, r, +0.0)`, 0 fast-math, like `Signal::SqrtPos`.
     RSqrtPos(MemoKey, Rc<Signal>),
-    /// hvcc's user-facing `rpole~` (cycle 28) — `(rpole~ node index, own state
+    /// hvcc's user-facing `rpole~` — `(rpole~ node index, own state
     /// slot, x, coefficient)`. `libs/pd/rpole~.pd`: left `inlet~` (x) ->
     /// `pd @hv_obj __rpole~f` inlet 0; right `inlet~` (a) -> `*~ -1` -> inlet 1.
     /// Generated C: `__hv_neg_f(a)` (HV_SIMD_NONE `bIn * -1.0f`) then
@@ -511,7 +504,7 @@ pub(super) enum Signal {
     /// buffer straight into inlet 1 (no neg): `coef == None` => `b = +0.0`.
     /// The creation arg is ignored (measured). Plain fmul/fsub, 0 fast-math.
     RPoleSig(MemoKey, usize, Rc<Signal>, Option<Rc<Signal>>),
-    /// hvcc's user-facing `rzero~` / `rzero_rev~` (cycle 28) — `(node index,
+    /// hvcc's user-facing `rzero~` / `rzero_rev~` — `(node index,
     /// own delay slot, x, coefficient, reversed)`. `__hv_del1_f` NONE:
     /// `d = o->x; o->x = x` (`x = 0` at init). `rzero~.pd`: `z = x - d * a`;
     /// `rzero_rev~.pd`: `z = d - x * a` (`__hv_mul_f` then `__hv_sub_f`, no fms:
@@ -519,8 +512,7 @@ pub(super) enum Signal {
     /// hvcc drops the `*~` (and so the `-~`'s right operand): rzero~ outputs `x`,
     /// rzero_rev~ outputs `d` (generated C). Creation arg ignored (measured).
     RZeroSig(MemoKey, usize, Rc<Signal>, Option<Rc<Signal>>, bool),
-    /// hvcc's user-facing complex filters `cpole~` / `czero~` / `czero_rev~`
-    /// (cycle 31) — `(memo key, node index, own state slot, kind, outlet,
+    /// hvcc's user-facing complex filters `cpole~` / `czero~` / `czero_rev~` — `(memo key, node index, own state slot, kind, outlet,
     /// inputs)`. TWO outlets (0 = real, 1 = imaginary) computed together: the
     /// memo key is the node index for outlet 0 and `cfilt_out1_key(node)` for
     /// outlet 1, and evaluating either stores BOTH in the per-sample memo (one
@@ -535,29 +527,29 @@ pub(super) enum Signal {
         usize,
         Vec<Option<Signal>>,
     ),
-    /// A fixed-delay `delread~` (cycle 32) — `(delread~ node index, index into
+    /// A fixed-delay `delread~` — `(delread~ node index, index into
     /// the delay plan's `used` readers)`. Like a delayed `r~` it is loaded from
     /// its table at a fixed point of each sample (before or after the table's
     /// write, per `DelayReader::read_first`) and pre-seeded into the memo.
     DelRead(MemoKey, usize),
-    /// A variable-delay `vd~` / `delread4~` (cycle 33, B14) — `(node index,
+    /// A variable-delay `vd~` / `delread4~` — `(node index,
     /// index into the delay plan's `used_vd`, delay-time signal in ms)`. hvcc's
     /// `libs/pd/vd~.pd` op chain on the `delwrite~` table, evaluated where the
     /// graph walk reaches it (so a vd~ in its own writer's input chain reads
     /// before the write, every other vd~ after it — hvcc's schedule). See
     /// `eval_node`.
     VdRead(MemoKey, usize, Rc<Signal>),
-    /// A control-driven source (cycle 35, R26; `pdlang_control::control`) — `(node
+    /// A control-driven source (`pdlang_control::control`) — `(node
     /// index)`: a `line~`, or a message-driven `phasor~` (`__phasor_k~f` with a
     /// mutable increment cell). Neither reads a signal, so its sample is
     /// computed at the start of each sample, right after that sample's due
     /// control events (`emit_block_loop`), and pre-seeded into the memo.
     Ctl(MemoKey),
-    /// hvcc's signal-rate `phasor~` (cycle 35) — `(node index, phase slot,
+    /// hvcc's signal-rate `phasor~` — `(node index, phase slot,
     /// frequency signal)`: `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107)
     /// `out = bits((phase >> 9) | 0x3F800000) - 1.0f; phase += (int)(in * f2sc)`.
     PhasorSig(MemoKey, usize, Rc<Signal>),
-    /// Cycle 42 (B38): an `osc~` with a SIGNAL on its frequency inlet 0 —
+    /// An `osc~` with a SIGNAL on its frequency inlet 0 —
     /// `(node index, phase slot, frequency signal)`. hvcc's `libs/pd/osc~.pd`
     /// is `@hv_obj phasor` + the cosine stage; HLangPhasor.reduce picks the
     /// signal-input `__phasor~f` (`sPhasor_init`: phase 0, f2sc =
@@ -566,35 +558,35 @@ pub(super) enum Signal {
     /// then EXACTLY the constant osc~'s cosine stage (`osc_sample`, 2 fma).
     /// Evidence: `harness/testdata/oscsig-cycle42/hvcc_quotes.txt`.
     OscSig(MemoKey, usize, Rc<Signal>),
-    /// hvcc's `samphold~` (cycle 38) — `(node index, filter slot, x, control)`.
+    /// hvcc's `samphold~` — `(node index, filter slot, x, control)`.
     /// `libs/pd/samphold~.pd`: right `inlet~` (control c) -> `__del1~f` and ->
     /// `__lt~f` inlet 0, `__del1~f` -> `__lt~f` inlet 1, `__lt~f` -> inlet 1 of
-    /// `__samphold~f`, left `inlet~` (x) -> its inlet 0. Generated C (evidence
-    /// `sigbr-cycle38/hvcc_process_samphold_mtof.txt`): `__hv_del1_f(c) -> d`,
+    /// `__samphold~f`, left `inlet~` (x) -> its inlet 0. Generated C
+    /// (`harness/testdata/sigbr-cycle38/hvcc_process_samphold_mtof.txt`): `__hv_del1_f(c) -> d`,
     /// `__hv_lt_f(c, d)`, `__hv_samphold_f(x, lt)`. HV_SIMD_NONE: del1 `d = o->x;
     /// o->x = c` (HvSignalDel1.h), lt `(c < d) ? 1.0f : 0.0f` (HvMath.h:643),
     /// samphold `if (lt != 0.0f) o->s = x; out = o->s` (HvSignalSamphold.h);
     /// `sDel1_init` x = 0, `sSamphold_init` s = 0. Lowered as one `fcmp olt` + a
     /// `select` (identical for every input incl. NaN), two zeroed f32 cells.
     Samphold(MemoKey, usize, Rc<Signal>, Rc<Signal>),
-    /// Cycle 61 (B66): an `adc~` outlet — `(memo key, input buffer index)`. hvcc's HLangAdc
+    /// An `adc~` outlet — `(memo key, input buffer index)`. hvcc's HLangAdc
     /// reduces outlet k to a `__inlet` whose buffer is `("input", channels[k] - 1)` (quotes
     /// 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [V1]) and the generated process() loads EVERY input buffer of the sample
     /// with `__hv_load_f(inputBuffers[i]+n, ..)` = `*bOut = *bIn` on HV_SIMD_NONE ([C2] [C5])
     /// before any output is stored. Lowered (ctx ABI only, `pdlang_process_in`) as one f32
     /// load of `in[c * n + i]` at the START of each sample, pre-seeded into the memo.
     Adc(MemoKey, usize),
-    /// Cycle 69 (w1-fm5): one k-rate value of a `vcf~` — `(filter slot, j)`: j = 0 min~ right (q or -1), 1 *~
+    /// One k-rate value of a `vcf~` — `(filter slot, j)`: j = 0 min~ right (q or -1), 1 *~
     /// invq, 2 *~ ampcorrect (the creation q's folded constants, `FilterInstance::vc`, or the run-time queue's
     /// cells pre-seeded under `vcf_coef_key` after the sample's due messages), 3 = 6.28319 / sr
     /// (`FilterInstance::k`). Memo key `vcf_coef_key(slot, j)`.
     VcfCoef(usize, usize),
-    /// Cycle 137 (w2-sigexpr, D4 step 2): one outlet of an `expr~` -- `(memo key, the outlet's expression, the box's
+    /// One outlet of an `expr~` -- `(memo key, the outlet's expression, the box's
     /// inlet signals in inlet order, whose semantics)`. Outlet 0 keeps the node index, outlet j >= 1
     /// `sigexpr_out_key`. Lowered per sample by `sigexpr::eval_sig_expr` (hvcc's HV_SIMD_NONE `__hv_*_f`, hvcc mode)
-    /// or, cycle 141 (w1-pdsigexpr, D4 step 4b), `sigexpr::eval_pd_sig_expr` (vanilla Pd's x_vexp, the pd modes).
+    /// or `sigexpr::eval_pd_sig_expr` (vanilla Pd's x_vexp, the pd modes).
     Expr(MemoKey, Box<pdlang_front::expr::Ex>, Vec<Signal>, ExprSem),
-    /// Cycle 142 (w1-pdfexpr, D4 step 5): one outlet of a libpd / pdlang-mode `fexpr~` -- `(memo key, node index,
+    /// One outlet of a libpd / pdlang-mode `fexpr~` -- `(memo key, node index,
     /// filter slot (`FilterKind::PdFexpr`, its rings), the outlet, the whole box, the box's inlet signals in inlet
     /// order)`. Outlet 0 keeps the node index, outlet j >= 1 `sigexpr_out_key`; one evaluation per sample
     /// (`sigexpr::eval_pd_fexpr`) computes every outlet and memoises the others under their keys.
@@ -606,10 +598,10 @@ pub(super) enum Signal {
         Box<super::sigexpr::FexprBox>,
         Vec<Signal>,
     ),
-    /// Cycle 146 (w2-tabsig, D5 step 2b): a libpd / pdlang-mode `tabread~` / `tabread4~` over a read-only table --
+    /// A libpd / pdlang-mode `tabread~` / `tabread4~` over a read-only table --
     /// `(node index, the reader and its table, index signal, onset signal (`tabread4~` only))`. Lowered per sample by
-    /// `eval::tabsig::tabsig_sample` (vanilla Pd's d_array.c as libpd.a computes it). Later cycles read a written
-    /// table's run-time slot or queue cells with it too (`TabSig::slot`, `tabsig::mtab_buf`). Cycle 164 / 165: hvcc mode
+    /// `eval::tabsig::tabsig_sample` (vanilla Pd's d_array.c as libpd.a computes it). It also reads a written
+    /// table's run-time slot or queue cells (`TabSig::slot`, `tabsig::mtab_buf`). hvcc mode
     /// uses it as the integral-index read of its libs/pd graphs (resolve.rs `resolve_hv_tabread`, no onset), over a
     /// read-only table or the slot an hvcc-mode `tabwrite~` writes.
     TabRead(
@@ -618,11 +610,11 @@ pub(super) enum Signal {
         Rc<Signal>,
         Option<Rc<Signal>>,
     ),
-    /// Cycle 148 (w1-tabosc, D5 step 2b): a libpd / pdlang-mode `tabosc4~` -- `(node index, its state slot
+    /// A libpd / pdlang-mode `tabosc4~` -- `(node index, its state slot
     /// (`FilterKind::PdTabOsc`), its table, frequency signal)`. Lowered per sample by `eval::tabsig::tabosc_sample`
     /// (vanilla Pd's d_osc.c as libpd.a computes it).
     TabOsc(MemoKey, usize, Box<super::eval::TabSig>, Rc<Signal>),
-    /// Cycle 149 (w1-tabplay, D5 step 2b): a libpd / pdlang-mode `tabplay~` -- `(node index, its state slot
+    /// A libpd / pdlang-mode `tabplay~` -- `(node index, its state slot
     /// (`FilterKind::PdTabPlay`), its table)`. A leaf: its messages arrive through the queue's cells; lowered per
     /// sample by `eval::tabsig::tabplay_sample` (vanilla Pd's d_array.c as libpd.a computes it).
     TabPlay(MemoKey, usize, Box<super::eval::TabSig>),
@@ -632,13 +624,13 @@ pub(super) enum Signal {
     /// index is the memo's `TABRECV_TICK_KEY` cell). A leaf unless a `tabsend~` that runs before it in Pd's DSP order
     /// writes the table ([`TabFeed::Direct`], only in a canvas of 64).
     TabRecv(MemoKey, Box<super::eval::TabSig>, TabFeed, usize),
-    /// Cycle 155 (w1-switch, D5): one output of a `switch~` canvas -- `(memo key: the `outlet~` let's node index, or
+    /// One output of a `switch~` canvas -- `(memo key: the `outlet~` let's node index, or
     /// `switch::root_gate_key(channel)` on the root canvas, the canvas's whole gate)`. Lowered by `eval_node`: every
     /// exit of the gate in one branch taken while its flag is non-zero, 0.0 otherwise (`lower::switch`).
     Gate(MemoKey, Box<GateSpec>),
 }
 
-/// Cycle 155 (w1-switch): a switched canvas's gate (`lower::switch::gate_spec`).
+/// A switched canvas's gate (`lower::switch::gate_spec`).
 #[derive(Clone)]
 pub(super) struct GateSpec {
     /// The canvas id (root 0).
@@ -651,7 +643,7 @@ pub(super) struct GateSpec {
     pub(crate) inputs: Vec<Signal>,
 }
 
-/// Cycle 141 (w1-pdsigexpr): whose `expr~` semantics a [`Signal::Expr`] carries.
+/// Whose `expr~` semantics a [`Signal::Expr`] carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExprSem {
     /// hvcc's expr~ (hvcc mode).
@@ -671,9 +663,9 @@ pub(crate) fn pd_io_channel(tok: &str) -> i64 {
     }
 }
 
-/// Cycle 61 (B66): hvcc's `adc~` channel list (pd2hv PdAudioIoObject.to_hv, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
+/// hvcc's `adc~` channel list (pd2hv PdAudioIoObject.to_hv, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
 /// [P2]): no creation arg = `[1, 2]`, else Python `int()` of every arg. Outlet k reads channel
-/// `channels[k]` (one-indexed). Hard errors (C6): a non-integer arg (hvcc's int() raises), a
+/// `channels[k]` (one-indexed). Hard errors: a non-integer arg (hvcc's int() raises), a
 /// channel outside 1..=64 (channel 0 makes hvcc index input buffer -1; > 64 is unverified).
 /// The pd modes' list is [`adc_channels_mode`]'s.
 pub(crate) fn adc_channels(n: &pdparse::Node) -> Result<Vec<usize>, String> {
@@ -731,13 +723,13 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
         .collect()
 }
 
-/// Cycle 61 (B66): hvcc's `numInputBuffers` = `max(input_channel_set)` over EVERY `adc~` of the
+/// hvcc's `numInputBuffers` = `max(input_channel_set)` over EVERY `adc~` of the
 /// patch, connected or not (quotes [V2] [V4]; measured: an unconnected `adc~ 4` gives 4,
 /// hvcc_gen_C.txt g4). 0 without an `adc~`.
-/// Cycle 64 (measurement only, `pdlang dev queue-diag`): the run-time queue's own verdict on `patch` after the
-/// front-end rewrites `build_graph_module` applies first ([`front_end_passes`], cycle 158: `lower_switches`
+/// Measurement only, `pdlang dev queue-diag`: the run-time queue's own verdict on `patch` after the
+/// front-end rewrites `build_graph_module` applies first ([`front_end_passes`]: `lower_switches`
 /// included, the graph walk's checks and warnings not), and the class check with env~ admitted; the route a real
-/// emit takes may report a different (earlier) text (B26).
+/// emit takes may report a different (earlier) text.
 pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
     pdlang_control::control::check_lowered_classes_env(&p, true, true)?;
@@ -749,7 +741,7 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
             e
         }
     })?;
-    // Cycle 74 (w1-fm10): + the dispatch program's flat / shared statement counts and its shared bodies.
+    // + the dispatch program's flat / shared statement counts and its shared bodies.
     let (flat, shared) = q.program_sizes();
     Ok(format!(
         "targets {} delays {} envs {} capacity {} flat-stmts {} shared-stmts {} procs {}",
@@ -763,9 +755,9 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     ))
 }
 
-/// Cycle 67 (measurement only, `pdlang dev queue-diag --all`): [`pdlang_control::control::queue_census`] after the same
+/// Measurement only, `pdlang dev queue-diag --all`: [`pdlang_control::control::queue_census`] after the same
 /// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line
-/// (a refusal of the rewrites themselves is the one line). Cycle 158 (O22): renamed from `queue_census`, so the
+/// (a refusal of the rewrites themselves is the one line). Renamed from `queue_census`, so the
 /// two functions no longer share a name.
 pub fn queue_refusal_census(patch: &Patch) -> Vec<String> {
     match super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {}) {
@@ -784,21 +776,21 @@ pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
     Ok(m)
 }
 
-/// The SignalMath unary op of a `Signal::Unary` (cycle 27).
+/// The SignalMath unary op of a `Signal::Unary`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum UnOp {
     Abs,
     Exp,
     Sqrt,
-    /// hvcc's `__log2~f` (cycle 41, B33; `HvMath.h:75-102` HV_SIMD_NONE):
+    /// hvcc's `__log2~f` (`HvMath.h:75-102` HV_SIMD_NONE):
     /// `1.442695040888963f * logf(x)`, a libm `logf` CALL (natural log) then
     /// one binary32 multiply. Lowered by `log2_f32`, NOT an intrinsic.
     Log2,
-    /// Cycle 57 (w1-cyclone2): the cyclone transcendental ops (`libs/cyclone/<name>~.pd` =
+    /// The cyclone transcendental ops (`libs/cyclone/<name>~.pd` =
     /// `__sin~f` .. `__atanh~f`). HV_SIMD_NONE (HvMath.h:104-262) = `hv_<op>_f` = the libm
     /// float function (HvUtils.h:238-249: `sinf cosf tanf asinf acosf atanf sinhf coshf tanhf
     /// asinhf acoshf atanhf`): NO hvcc approximation. Lowered as a `nobuiltin` call to the
-    /// SAME libm function of the target (`libm_call_f32`, D-OP1), never constant-folded with
+    /// SAME libm function of the target (`libm_call_f32`), never constant-folded with
     /// the host's maths. `Cos` is cyclone's `__cos~f` (libm `cosf`), NOT vanilla `cos~`'s
     /// polynomial (`cos_expansion`).
     Sin,
@@ -813,13 +805,12 @@ pub(super) enum UnOp {
     Asinh,
     Acosh,
     Atanh,
-    /// Cycle 57: hvcc's `__bitsafe~f` (HvMath.h:1156-1168, HV_SIMD_NONE): `isnan(x) ||
+    /// hvcc's `__bitsafe~f` (HvMath.h:1156-1168, HV_SIMD_NONE): `isnan(x) ||
     /// isinf(x) ? 0.0f : x` — lowered as `fabs(x) < +inf ? x : +0.0` (ordered `olt`: false
     /// exactly for NaN and +-inf), no libm call.
     Bitsafe,
-    /// Cycle 129 (w3-pdsigmtof, D2): vanilla Pd 0.56-5's signal `mtof~` .. `rmstodb~` (d_math.c), the
-    /// libpd and pdlang mode form of each, as libpd.a's `d_math.o` computes it
-    /// (`35ea9b65:harness/evidence/pdsigmtof-cycle129/RESULTS.md`): a float compare / clamp, the arithmetic in
+    /// Vanilla Pd 0.56-5's signal `mtof~` .. `rmstodb~` (d_math.c), the
+    /// libpd and pdlang mode form of each, as libpd.a's `d_math.o` computes it: a float compare / clamp, the arithmetic in
     /// double with the target libm's `exp` / `log`, rounded once to float. Lowered by
     /// `kernels::pd_acoustic_f32`; hvcc mode keeps hvcc's `libs/pd` bodies (the ops above).
     PdMtof,
@@ -833,7 +824,7 @@ pub(super) enum UnOp {
 impl UnOp {
     /// The LLVM intrinsic = hvcc's HV_SIMD_NONE libm function (see `Unary`).
     /// `Log2` has none: it is a `nobuiltin` call to the target's `logf`
-    /// (`log2_f32`), so this returns the libm symbol name for it. Cycle 57: the
+    /// (`log2_f32`), so this returns the libm symbol name for it. the
     /// cyclone transcendental ops return their libm symbol (`libm_call_f32`);
     /// `Bitsafe` is a compare + select (it returns the fabs intrinsic it uses).
     pub(super) fn intrinsic(self) -> &'static str {
@@ -855,13 +846,13 @@ impl UnOp {
             UnOp::Acosh => "acoshf",
             UnOp::Atanh => "atanhf",
             UnOp::Bitsafe => "llvm.fabs.f32",
-            // Cycle 129: the double libm function each Pd form calls (`pd_acoustic_f32`).
+            // The double libm function each Pd form calls (`pd_acoustic_f32`).
             UnOp::PdMtof | UnOp::PdDbtopow | UnOp::PdDbtorms => "exp",
             UnOp::PdFtom | UnOp::PdPowtodb | UnOp::PdRmstodb => "log",
         }
     }
 
-    /// Cycle 57: a cyclone transcendental op lowered as a libm call.
+    /// A cyclone transcendental op lowered as a libm call.
     pub(super) fn is_libm(self) -> bool {
         !matches!(
             self,
@@ -869,7 +860,7 @@ impl UnOp {
         ) && !self.is_pd_acoustic()
     }
 
-    /// Cycle 129: one of vanilla Pd's signal `mtof~` family (`pd_acoustic_f32`).
+    /// One of vanilla Pd's signal `mtof~` family (`pd_acoustic_f32`).
     pub(super) fn is_pd_acoustic(self) -> bool {
         matches!(
             self,
@@ -883,7 +874,7 @@ impl UnOp {
     }
 }
 
-/// Cycle 57 (w1-cyclone2): the one-inlet cyclone transcendental abstractions
+/// The one-inlet cyclone transcendental abstractions
 /// (`libs/cyclone/<name>~.pd`, quotes [L1]-[L12]): `(heavy op, followed by __bitsafe~f)`.
 /// pd2hv finds a bare name in `libs/cyclone/` (no `libs/pd` / `libs/else` file has these
 /// names, measured) and `cyclone/<name>~` through `libs/<sub>/` ([P3]).
@@ -913,11 +904,11 @@ pub(super) fn is_cyclone_bitsafe(name: &str) -> bool {
     name.strip_prefix("cyclone/").unwrap_or(name) == "bitsafe~"
 }
 
-// Cycle 57: the multi-inlet cyclone transcendental abstractions ([L13]-[L15]): `is_cyclone_trig2`,
-// moved to `pdlang_control::cyclone_classes` in cycle 177.
+// The multi-inlet cyclone transcendental abstractions ([L13]-[L15]): `is_cyclone_trig2`,
+// in `pdlang_control::cyclone_classes`.
 pub(crate) use pdlang_control::cyclone_classes::is_cyclone_trig2;
 
-/// Cycle 56 (w1-cyclone): the cyclone comparison / bitwise signal ops (`Signal::Cmp`).
+/// The cyclone comparison / bitwise signal ops (`Signal::Cmp`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum CmpOp {
     Gt,
@@ -931,7 +922,7 @@ pub(super) enum CmpOp {
     BitXor,
 }
 
-/// Cycle 56: the binary cyclone signal class of `name` (pd2hv `PdBinopObject
+/// The binary cyclone signal class of `name` (pd2hv `PdBinopObject
 /// __PD_HEAVY_DICT_CYCLONE`, bare and `cyclone/` spellings; and the `libs/cyclone`
 /// bitwise abstractions, found by pd2hv as `libs/cyclone/<name>.pd` or, spelled
 /// `cyclone/<name>`, as `libs/cyclone/<name>.pd` through `libs/<sub>/`). `true` = a
@@ -952,7 +943,7 @@ pub(super) fn cyclone_binop(name: &str) -> Option<(CmpOp, bool)> {
     })
 }
 
-// Cycle 177 (M8 O23): `is_cyclone_bitnot`, `is_cyclone_bitwise`, `is_cyclone_signal_class` and
+// `is_cyclone_bitnot`, `is_cyclone_bitwise`, `is_cyclone_signal_class` and
 // `is_cyclone_comparison` moved to `pdlang_control::cyclone_classes` (control calls them too).
 pub(crate) use pdlang_control::cyclone_classes::is_cyclone_bitnot;
 #[cfg(test)]
@@ -961,7 +952,7 @@ pub(crate) use pdlang_control::cyclone_classes::{
 };
 
 impl Signal {
-    /// Cycle 66: the direct sub-trees of this node (every operand, in no particular order).
+    /// The direct sub-trees of this node (every operand, in no particular order).
     pub(super) fn kids(&self) -> Vec<&Signal> {
         fn br(r: &BinRight) -> Option<&Signal> {
             match r {
@@ -1045,7 +1036,7 @@ impl Signal {
         go(self, &mut std::collections::HashSet::new(), f)
     }
 
-    /// Cycle 66: the sub-tree whose memo key is `node` (depth-first), if any.
+    /// The sub-tree whose memo key is `node` (depth-first), if any.
     pub(super) fn find(&self, key: MemoKey) -> Option<&Signal> {
         let mut found = None;
         self.visit_once(&mut |s| {

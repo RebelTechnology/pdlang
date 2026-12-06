@@ -1,7 +1,7 @@
-//! Cycle 123 (w2-pdrpole, D2 library cause 5): the creation argument of `rpole~` / `rzero~` / `rzero_rev~`.
+//! The creation argument of `rpole~` / `rzero~` / `rzero_rev~` in the pd modes.
 //! Pd 0.56-5's sigrpole_new / sigrzero_new / sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT argument into the
 //! coefficient signal inlet's scalar, which a signal connection into inlet 1 replaces. hvcc has no `@hv_arg`, so in
-//! hvcc mode the argument is ignored (coefficient 0, C3). Probes vs libpd: `35ea9b65:harness/evidence/pdrpole-cycle123/`.
+//! hvcc mode the argument is ignored (coefficient 0).
 
 use crate::lower::*;
 use inkwell::context::Context;
@@ -156,7 +156,7 @@ fn no_argument_is_coefficient_zero_in_every_mode() {
 
 #[test]
 fn hvcc_mode_ignores_the_argument() {
-    // hvcc has no @hv_arg for these three: `<name> 0.5` renders exactly like `<name>` (coefficient 0, C3).
+    // hvcc has no @hv_arg for these three: `<name> 0.5` renders exactly like `<name>` (coefficient 0).
     for name in NAMES {
         let with = jit_left(
             &filt_patch(&format!("{} 0.5", name), None),

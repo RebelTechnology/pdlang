@@ -746,7 +746,7 @@ fn dsp_order_knows_log_and_slop_sources() {
 }
 
 /// `phasor~ 5 -> *~ 24 -> -~ 4` into three sources that all feed one `*~ 0.001` (dac left) and one `clip~ -3 3 -> *~ 0.25`
-/// (dac right): the Curator's `pj235a_fan3` shape, where the base's sum order differed in the `clip~` path.
+/// (dac right): the `pj235a_fan3` shape, where the edge order's sum differs in the `clip~` path.
 fn fan3_patch(classes: [&str; 3]) -> String {
     let mut p = Pd::default();
     let ph = p.obj("phasor~ 5");
@@ -794,7 +794,7 @@ fn pd_log(x: f32, base: f32) -> f32 {
 
 /// Three `log~` into one inlet add in Pd's DSP-chain order, not the order the edges were made: the sum of the three
 /// outputs is bit-equal to `(l2 + l3) + l1` of the patch's creation order (what libpd renders for this patch: the
-/// p236 probe `p236o_log3` and the Curator's `pj235a_fan3` are inf dB vs libpd), and the edge order `(l1 + l2) + l3`
+/// p236 probe `p236o_log3` and `pj235a_fan3` are inf dB vs libpd), and the edge order `(l1 + l2) + l3`
 /// differs from it somewhere in the run (so the test tells the two apart).
 #[test]
 fn fan_in_of_three_log_sums_in_pds_order() {

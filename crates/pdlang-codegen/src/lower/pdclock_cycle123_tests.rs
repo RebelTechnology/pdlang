@@ -1,4 +1,4 @@
-//! Cycle 123 (w1-pdclock, B115 part 2b-i): pdlang mode's run-time queue keeps its times as integer sample-clock units
+//! pdlang mode's run-time queue keeps its times as integer sample-clock units
 //! (`control::SClock`: an i64 count of 2^-k samples) instead of Pd's f64 time, with the same delivery at Pd's 64-sample
 //! tick starts. The JIT of the ctx module against the reference machine (`QueuePlan::run_host`), plus the times each
 //! test pins by hand from the clock rule: equal-time FIFO with the loadbang first, a metro whose period is not a whole
@@ -146,7 +146,7 @@ fn rule() -> SClock {
     sclock_rule()
 }
 
-/// Cycle 135: the clock units of one sample at SR.
+/// The clock units of one sample at SR.
 fn us() -> i64 {
     sclock_us(SR, rule())
 }
@@ -207,7 +207,7 @@ fn equal_time_fifo_loadbang_first() {
     ];
     let (p, _) = check(ORDER, &ev);
     let hs: Vec<_> = p.iter().filter(|x| x.1 == "h").cloned().collect();
-    // Cycle 124 (B115 part 2b-ii, a listed move): the time between process calls is the samples processed (100),
+    // A listed move: the time between process calls is the samples processed (100),
     // not the last tick end (128), and each is delivered at that sample.
     assert_eq!(
         hs,
@@ -246,7 +246,7 @@ fn sub_sample_metro_period() {
     assert_eq!(want[500].0, 8880); // 500 * 17.76
 }
 
-/// A host message with a delay is at `A + delay`. Cycle 124 (B115 part 2b-ii): sent after 100 samples, `A` is 100 (the
+/// A host message with a delay is at `A + delay`. Sent after 100 samples, `A` is 100 (the
 /// samples processed, no longer the tick end 128) and each message is delivered at its own sample: 0.5 ms (24 samples)
 /// at 124, 1.5 ms (72) at 172, 1.3333 ms (64.0 samples to f32 rounding, a hair off the boundary) at 164.
 #[test]
@@ -261,7 +261,7 @@ fn host_delay_crosses_a_tick() {
     ];
     let (p, rc) = check(pd, &ev);
     assert_eq!(rc, vec![1, 1, 1]);
-    // Cycle 124 (B115 part 2b-ii, a listed move): `A` between process calls is the samples processed (100), and
+    // A listed move: `A` between process calls is the samples processed (100), and
     // each message is delivered at its own sample: 124, 100 + 64.0 = 164, 172.
     let a = 100 * us();
     let s2 = a + units((4.0f64 / 3.0) as f32);

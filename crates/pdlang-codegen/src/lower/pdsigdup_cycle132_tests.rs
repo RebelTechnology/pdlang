@@ -1,7 +1,7 @@
-//! Cycle 132 (w2-pdsigdup, D2, pdref causes B and C): under `-fcompat=libpd` / `pdlang`, a duplicate `s~` / `catch~`
+//! Under `-fcompat=libpd` / `pdlang`, a duplicate `s~` / `catch~`
 //! name binds the first-created object (`ReadKind::Zero` for the reads left with nothing), and a signal fan-in is
-//! summed in Pd's DSP chain order (newest-created source first). hvcc mode keeps hvcc's rules. Probes:
-//! `35ea9b65:harness/evidence/pdreflow-cycle131/probes/b*.pd`, `c*.pd`; results `crates/pdlang-codegen/testdata/pdsigdup-cycle132/`.
+//! summed in Pd's DSP chain order (newest-created source first). hvcc mode keeps hvcc's rules. Results:
+//! `crates/pdlang-codegen/testdata/pdsigdup-cycle132/`.
 
 use super::*;
 use inkwell::context::Context;

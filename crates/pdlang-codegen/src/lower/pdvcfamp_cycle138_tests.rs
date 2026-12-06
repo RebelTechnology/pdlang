@@ -1,4 +1,4 @@
-//! Cycle 138 (w3-vcfamp, B123): `vcf~`'s qinv / ampcorrect under -fcompat=libpd / pdlang are cached on q's bits in
+//! `vcf~`'s qinv / ampcorrect under -fcompat=libpd / pdlang are cached on q's bits in
 //! the slot ([`super::pd_vcf_qcoefs`], words 3-5 of [`super::PD_VCF_WORDS`]) instead of computed per sample. Every
 //! test renders a whole patch with the cached kernel and with master's per-sample kernel
 //! ([`super::PD_VCF_Q_PER_SAMPLE`]) and requires every output bit equal, in both pd modes and two host partitions.
@@ -8,7 +8,7 @@ use crate::lower::*;
 const PARTS: [usize; 2] = [64, 37];
 
 /// in1 = phasor~ 300 * 0.2 (node 1), in2 = phasor~ 5 * 4000 + 100 (node 4): a positive centre (100 to 4100 Hz), so
-/// qinv reaches the output (cycle 120's centre is negative over these renders: cf = 0 hides qinv).
+/// qinv reaches the output (a negative centre would give cf = 0, which hides qinv).
 const HEAD: &str = "#N canvas 0 0 100 100 10;\n#X obj 0 0 phasor~ 300;\n#X obj 0 0 *~ 0.2;\n\
                     #X obj 0 0 phasor~ 5;\n#X obj 0 0 *~ 4000;\n#X obj 0 0 +~ 100;\n\
                     #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";

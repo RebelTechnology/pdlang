@@ -1,7 +1,7 @@
-//! Cycle 141 (w2-pdlangblock, B111 step 2, operator decision K7): pdlang mode's block loop. The ctx ABI's
-//! `pdlang_process` takes the block header `blk.hdr` in pdlang mode (as libpd mode since cycle 140), with the host
+//! pdlang mode's block loop. The ctx ABI's
+//! `pdlang_process` takes the block header `blk.hdr` in pdlang mode (as in libpd mode), with the host
 //! split `blk.hwait` (`queue_init::emit_pdlang_host_run`): a run ends at the tick end, the buffer end or the sample
-//! where a waiting host message is due (K4), and the header delivers at every run start what the per-sample loop
+//! where a waiting host message is due, and the header delivers at every run start what the per-sample loop
 //! delivers at that sample. Host messages at offsets 0, 1, 37 and 63 of a block (sent at a block start and mid-tick)
 //! and two in one block give, for host buffers of 64, 37 and 1 samples (and 256), the queue's reference machine's
 //! output bit for bit (`QueuePlan::run_host_cell`, the machine master's per-sample loop matched in
@@ -202,8 +202,7 @@ fn host_messages_among_metro_ticks() {
         ev.push(send(sr, 12.0, 2000.0));
         ev.push(Err(640));
         let got = check(METRO, sr, &ev, 4);
-        // A host message holds back the patch nodes queued after it (K4, `pdsample_cycle124_tests::
-        // patch_node_waits_for_an_earlier_host_message`), so some metro counts land mid-tick with it, at its sample,
+        // A host message holds back the patch nodes queued after it (`pdsample_cycle124_tests:: patch_node_waits_for_an_earlier_host_message`), so some metro counts land mid-tick with it, at its sample,
         // and overwrite its value there: the reference machine decides; here, that mid-tick runs happen.
         let mid = changes(&got).iter().filter(|(i, _)| i % 64 != 0).count();
         assert!(mid >= 4, "sr {}: {} mid-tick changes", sr, mid);

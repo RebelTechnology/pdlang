@@ -1,4 +1,4 @@
-//! Cycle 157 (w4-tests2, M8 O6): unit tests of src/lower/sigexpr.rs's run-time control-expression emitters.
+//! Unit tests of src/lower/sigexpr.rs's run-time control-expression emitters.
 //!
 //! `emit_ctl_expr` (hvcc mode) is documented to compute exactly `cfold::eval_rt` (the run-time control queue's
 //! reference machine, docs/DESIGN-parser.md "control expr at run time": int `+ - *` wrap, int `/` `%` by 0 give 0,

@@ -1,4 +1,4 @@
-//! Cycle 122 (w1-pdqueue, B115 part 2a): libpd and pdlang mode's run-time queue is a sorted list on hvcc mode's node
+//! libpd and pdlang mode's run-time queue is a sorted list on hvcc mode's node
 //! pool (Pd's `clock_set` list: nodes in `(s, insertion)` order, a free list, pop from the head, unlink for a cleared
 //! delay or a flushed node) with a last-inserted hint for equal-time inserts. The JIT of the ctx module against the
 //! reference machine (`QueuePlan::run_host`, which models Pd's scheduler independently) in both pd modes, plus the
@@ -284,7 +284,7 @@ fn delay_clear_from_the_middle_and_retrigger() {
     assert_eq!(ts, vec![192 + 240, 192 + 480, 192 + 720]);
 }
 
-/// loadbang sends 1 into `pipe 50` (one pending node: Pd mode refuses a flush with more than one, cycle 108) and
+/// loadbang sends 1 into `pipe 50` (one pending node: Pd mode refuses a flush with more than one) and
 /// sets `del 10`, whose `flush` outputs it at 10 ms and unlinks it: nothing more at 50 ms. `del 5` -> `stop`
 /// clears `del 20` before it fires. The pipe feeds a sig~ (so the patch has a run-time queue) and a print.
 const FLUSH: &str = "#N canvas 0 0 450 300 12;

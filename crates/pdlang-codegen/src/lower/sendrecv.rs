@@ -79,7 +79,7 @@ impl SendRecvPlan {
                     ))
                 }
             };
-            // Structural checks (hard errors, C6).
+            // Structural checks (hard errors).
             for e in &patch.edges {
                 if e.src_node == n.index && is_send {
                     return Err(format!(
@@ -109,7 +109,7 @@ impl SendRecvPlan {
                     ));
                 }
             }
-            // Several connections into a signal send (cycle 25, R18): hvcc moves
+            // Several connections into a signal send: hvcc moves
             // them all onto the `__varwrite~f` (remap_send_receive, order
             // preserved) and `cascade_expansion` sums them; the sum is lowered
             // by `resolve_signal(s~, 0)` like any other fan-in.
@@ -122,7 +122,7 @@ impl SendRecvPlan {
         if objs.is_empty() {
             return Ok(plan);
         }
-        // Cycle 71 (w1-fm7, B-OP5 step 7): an s~ / r~ inside a signal sub-patch takes hvcc's per-graph order
+        // An s~ / r~ inside a signal sub-patch takes hvcc's per-graph order
         // (`sub_graph_reads`); every other patch keeps the historical rules below unchanged.
         // In libpd / pdlang mode the reference is Pd, not hvcc's per-graph order: `pd_reads` decides every read with a
         // connected writer by Pd's DSP sort, so a shape the hvcc model refuses takes the rules below instead (each read
@@ -140,7 +140,7 @@ impl SendRecvPlan {
                 Err(_) => plan.reads = saved,
             }
         }
-        // Cycle 96 (w2-delsr, B15, quotes96 VS05-VS15): a patch with delay lines AND signal sends / receives at its root is
+        // A patch with delay lines AND signal sends / receives at its root is
         // lowered. In hvcc's root dict the kept graphs (every `delwrite~` / `delread~` / `vd~` instance) come first, then
         // the var objects `remap_send_receive` appends, then the objects reduce re-adds (dac~, binops): the delay-line
         // WRITES (kept leaves) run before every `__varwrite~f`, so a read reached by a kept leaf is the previous
@@ -194,7 +194,7 @@ impl SendRecvPlan {
         };
         // The leaves that reach a read: `(a kept leaf reaches it, position in `writes` of the first var write whose
         // chain does)`. Without delay lines: the historical rule (var writes only). With delay lines: the leaf classes
-        // of `HvGraphs::var_reach` (cycle 96); an unmodelled leaf is the read's own error.
+        // of `HvGraphs::var_reach`; an unmodelled leaf is the read's own error.
         let hg = HvGraphs::delay(patch);
         let reach = |ri: usize| -> Result<(bool, Option<usize>), String> {
             if !delay_on {
@@ -240,7 +240,7 @@ impl SendRecvPlan {
             // does is `s`'s own or an earlier one.
             let delayed = |s: usize| kept || matches!(first, Some(j) if write_pos[&s] >= j);
             if is_catch {
-                // Cycle 38: catch~ = hvcc's receive in the `thrwctch_sig_`
+                // catch~ = hvcc's receive in the `thrwctch_sig_`
                 // namespace. 1 throw: exactly the r~ rule. >= 2 throws: one
                 // `__add~f` per catch~ over per-throw reads, each read delayed iff
                 // the earliest write whose chain contains the catch~ is at or
@@ -327,14 +327,14 @@ impl SendRecvPlan {
         out
     }
 
-    /// Cycle 125 (w1-pdsendrecv, D2, library cause 8): under `-fcompat=libpd` / `pdlang`, an `r~` / `receive~` with ONE
+    /// Under `-fcompat=libpd` / `pdlang`, an `r~` / `receive~` with ONE
     /// connected `s~` and every `catch~` with a connected `throw~` follow Pd 0.56-5 instead of hvcc. Pd's `s~` copies
     /// its input into a per-name block buffer (`sigsend_perform`, d_global.c) and `r~` copies that buffer out
     /// (`sigreceive_perform`); `throw~` adds its input into the `catch~` buffer (`sigthrow_perform`) and `catch~` outputs
     /// and clears it (`sigcatch_perform`). The `r~` / `catch~` has no signal inlet, so it is a source of Pd's DSP sort
     /// (`pd_writer_first`, delay.rs): when the sort reaches it before the writer, it reads the writer's PREVIOUS
     /// 64-sample block (zero in the first one, `ReadKind::Block`), otherwise the current block. A shape the sort model
-    /// cannot decide becomes that read's own error, never a guessed order. Cycle 132: a name with 2+ `s~` or 2+
+    /// cannot decide becomes that read's own error, never a guessed order. A name with 2+ `s~` or 2+
     /// `catch~` binds the first-created one, as Pd does (`ReadKind::Zero` for the reads that get nothing). A read with
     /// no connected writer of its name reads zero, as in Pd (`sigreceive_perform` with no sender, or an `s~` /
     /// `throw~` whose input is zero; `catch~`'s buffer with nothing added), with an `unsent-receive` warning
@@ -362,7 +362,7 @@ impl SendRecvPlan {
                 .or_else(|| nm.strip_prefix("thrwctch_sig_"))
                 .unwrap_or(nm);
             let is_catch = cls == "catch~";
-            // Cycle 132 (w2-pdsigdup, cause B): a name with 2+ `s~` (for an `r~`) or 2+ `catch~` is "multiply
+            // A name with 2+ `s~` (for an `r~`) or 2+ `catch~` is "multiply
             // defined" in Pd, and `pd_findbyclass` (m_pd.c) binds the first-created object: the bind list runs newest
             // first and the last match wins. Creation order is node order inside one canvas.
             let dups: Vec<usize> = objs
@@ -497,7 +497,7 @@ impl SendRecvPlan {
         }
     }
 
-    /// Cycle 71 (w1-fm7, B-OP5 step 7, B74 (b)): resolve every `r~` of a patch with an `s~` / `r~` inside a signal
+    /// Resolve every `r~` of a patch with an `s~` / `r~` inside a signal
     /// sub-patch by hvcc's per-graph order (`HvGraphs::var_read_first`, quotes fm7-cycle71 [R1]-[R13]). A read and
     /// its one connected `s~` in one canvas: `var_read_first` (several names in a canvas take hvcc's remap order as
     /// modelled, with an `unproven-signal-order` warning in hvcc mode). hvcc mode also orders a read whose sends are in
@@ -770,7 +770,7 @@ impl SendRecvPlan {
         }
     }
 
-    /// Cycle 125: intern the 64-sample block ring written by `s~` / `throw~` node `s`.
+    /// Intern the 64-sample block ring written by `s~` / `throw~` node `s`.
     pub(super) fn block_slot(&self, s: usize) -> usize {
         let mut v = self.blocks.borrow_mut();
         match v.iter().position(|x| *x == s) {

@@ -1,4 +1,4 @@
-//! Cycle 141 (w1-pdsigexpr, D4 step 4b): `expr~` in libpd / pdlang mode with vanilla Pd's x_vexp semantics
+//! `expr~` in libpd / pdlang mode with vanilla Pd's x_vexp semantics
 //! (sigexpr.rs, its last section), checked in the JIT: a scalar subtree typed as Pd's control expr (an int `/`), a
 //! vector operand's element-wise float rules, the int-converting operators, an `if` with a scalar or a vector
 //! condition, the top-level broadcast, several outlets, and the pd-mode refusals.
@@ -193,7 +193,7 @@ fn pd_mode_refusals_name_their_cause() {
         );
         let e = refusal(&p);
         assert!(e.contains(sigexpr::EXPR_SIG_PD_MESSAGE_REFUSAL), "{}", e);
-        // Cycle 142 (w1-pdfexpr): `fexpr~` is lowered in the pd modes (fexpr_pd_cycle142_tests.rs).
+        // `fexpr~` is lowered in the pd modes (fexpr_pd_cycle142_tests.rs).
         let p = from_text(
             "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 4;\n#X obj 20 100 fexpr~ $x1 * 2;\n#X obj 20 200 dac~;\n\
              #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",

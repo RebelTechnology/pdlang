@@ -1,4 +1,4 @@
-//! Cycle 155 (w1-switch, D5 / B-OP10 step 2): vanilla Pd's `switch~` WITHOUT reblocking, in libpd and pdlang mode.
+//! Vanilla Pd's `switch~` WITHOUT reblocking, in libpd and pdlang mode.
 //!
 //! Pd 0.56-5's rule (pure-data f009fd8d, `docs/DESIGN-control-runtime.md` section "switch~"): a `switch~` is a
 //! `block~` with `x_switched` set and `x_switchon` 0 (`src/d_ugen.c:254-261`): its canvas starts OFF. A float turns it
@@ -15,7 +15,7 @@
 //! pdlang lowers it as follows. [`lower_switches`] checks every shape it builds (refusing the rest by name) and turns
 //! each `switch~` box into a hidden `sig~` with no argument (initial value 0: off): every control path into it (the
 //! static loadbang schedule, the run-time queue, a host receive) then sets that cell with Pd's timing for a float into
-//! a `sig~` -- the next tick start in libpd mode, the host offset for a host message in pdlang mode (K4). The resolver
+//! a `sig~` -- the next tick start in libpd mode, the host offset for a host message in pdlang mode. The resolver
 //! wraps each signal `outlet~` of a switched canvas (and the root canvas's `dac~` channels) in a [`Signal::Gate`]; its
 //! lowering (`eval.rs`) evaluates the canvas's outputs in a branch taken while the cell is non-zero, and 0.0 otherwise,
 //! so a switched-off canvas neither outputs nor advances. A bang is no different from Pd only where nothing can see it:
@@ -38,7 +38,7 @@ pub(super) const SWITCH_SIGNAL_OK: &[&str] = &[
 /// runs outside the gate), and a bang into the canvas's `switch~` would advance it ([`bang_safe`]).
 const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~"];
 
-/// A reblocking `switch~` waits on B112 (c).
+/// A reblocking `switch~` is refused: it is not lowered yet.
 pub(crate) const SWITCH_ARGS_REFUSAL: &str =
     "a `switch~` that reblocks (a block size other than 64, an overlap other than \
      1, resampling or an offset) is not built";

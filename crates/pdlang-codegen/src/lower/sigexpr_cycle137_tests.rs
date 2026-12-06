@@ -1,4 +1,4 @@
-//! Cycle 137 (w2-sigexpr, D4 step 2): `expr~` in hvcc mode (sigexpr.rs), checked in the JIT against a Rust model of
+//! `expr~` in hvcc mode (sigexpr.rs), checked in the JIT against a Rust model of
 //! hvcc's HV_SIMD_NONE `__hv_*_f` (HvMath.h / HvUtils.h): every operator level of the HvccSignal profile, every function
 //! hvcc's expr~ has, `$v` / `$f` inlets, the outlet order, and the refusals (each pd mode, `$i`, `drem`, a message
 //! inlet, a let the box does not have).
@@ -311,7 +311,7 @@ fn two_outlets_of_one_box_keep_their_own_values() {
 
 #[test]
 fn refusals_name_their_cause() {
-    // Cycle 141 (w1-pdsigexpr): the pd modes lower a box Pd accepts (no refusal), and refuse a `$f` control inlet by
+    // The pd modes lower a box Pd accepts (no refusal), and refuse a `$f` control inlet by
     // name, in the lowering and in the class check of an unconnected box.
     let body = "$v1 * 2";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
@@ -353,7 +353,7 @@ fn refusals_name_their_cause() {
          #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
     ));
     assert!(e.contains("inlet 1 is connected"), "{}", e);
-    // A message into an inlet: hvcc's C generator fails (35ea9b65:harness/evidence/sigexpr-cycle137/logs/hvcc-msginlet.log).
+    // A message into an inlet: hvcc's C generator fails.
     let path = format!(
         "{}/crates/pdlang-codegen/testdata/sigexpr-cycle137/probes/p137_msginlet.pd",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../..")
@@ -365,7 +365,7 @@ fn refusals_name_their_cause() {
     let e = refusal(&p);
     assert!(e.contains(sigexpr::EXPR_SIG_MESSAGE_REFUSAL), "{}", e);
     assert!(e.contains("inlet 1"), "{}", e);
-    // `fexpr~` stays refused in hvcc mode with today's text; cycle 142 (w1-pdfexpr) lowers it in the pd modes.
+    // `fexpr~` is refused in hvcc mode with this text; the pd modes lower it.
     for mode in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
         let mut p = from_text(
             "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ 4;\n#X obj 20 100 fexpr~ $x1 * 2;\n#X obj 20 200 dac~;\n\

@@ -1,4 +1,4 @@
-//! Cycle 84 (w1-dac, B92): several `dac~` objects add into the shared output buffers in hvcc's order
+//! Several `dac~` objects add into the shared output buffers in hvcc's order
 //! (quotes `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17).
 
 use super::*;
@@ -62,11 +62,11 @@ fn lr(rel: &str) -> (f32, f32) {
 /// probes/PREDICTED.txt and equals hvcc's render (sweep: 0 differing samples, logs/b92_sweep.log).
 #[test]
 fn several_dacs_sum_in_hvcc_order() {
-    // three root dac~: the replaced adds run in the dacs' file order (M07 M10)
+    // three root dac~: the replaced adds run in the dacs' file order
     assert_eq!(lr("probes/d84_three_assoc.pd"), (0.0, 1.0));
-    // a [pd sub] that is a kept LEAF runs before the root dac~s (M07 M10)
+    // a [pd sub] that is a kept LEAF runs before the root dac~s
     assert_eq!(lr("probes/d84_three_sub.pd"), (0.0, 0.0));
-    // a [pd sub] feeding a root dac~ runs inside that dac~'s parent order (M11)
+    // a [pd sub] feeding a root dac~ runs inside that dac~'s parent order
     assert_eq!(lr("probes/d84_three_subout.pd"), (1.0, 0.0));
     // abstraction instances are kept leaves too
     assert_eq!(lr("probes/d84_abs.pd"), (1.0, 1.0));
