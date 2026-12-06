@@ -70,7 +70,7 @@ pub(super) fn resolve_signal(
 /// `(dst_node, list_inlet)` (a real inlet, or `IDENT_REST_INLET`), summed as
 /// hvcc's `cascade_expansion` left fold of `__add~f` in hvcc's order
 /// (`InletOrder`): `((c0 + c1) + c2) + ..`, each add a plain `fadd` (0 fast-math) with a synthetic memo key. A single connection takes the
-/// pre-cycle-25 path unchanged (byte-identical IR). `dst_inlet` is the inlet
+/// single-connection path unchanged (byte-identical IR). `dst_inlet` is the inlet
 /// named in errors.
 #[allow(clippy::too_many_arguments)]
 fn resolve_fanin(
@@ -367,7 +367,7 @@ fn resolve_ident_split(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    // pd modes, cause C: vanilla Pd has no identity-binop split; the left inlet is one fan-in summed in
+    // pd modes: vanilla Pd has no identity-binop split; the left inlet is one fan-in summed in
     // chain order, and `+ 0` / `- 0` / `* 1` / `/ 1` leave it unchanged.
     let mut all = srp.inlet_order.edges(src.index, 0).to_vec();
     all.extend_from_slice(srp.inlet_order.edges(src.index, IDENT_REST_INLET));
@@ -433,9 +433,9 @@ pub(super) fn resolve_edge(
     // A `*~` whose k is 0 with nothing on its right inlet (`*~ 0`, `*~`, `*~ foo`)
     // is REMOVED by hv2ir together with its connections: its destination loses the connection. Into a `dac~` that is
     // silence; into the RIGHT inlet of `+~` `-~` `/~` `max~` `min~` `pow~` it leaves a right inlet with no connection, i.e.
-    // `<op> 0` (`max~` / `-~` / `+~` with a `+0` operand, `/~` guarded to 0, `pow~` x ^ +0 = 1: cycle 99 pw26, hvcc's C is
-    // `__hv_zero_f` as the exponent). Into a LEFT inlet it removes the destination in turn
-    // (BN05), into anything else the effect is not modelled: refused, never a wrong output (master computed `x * 0` there,
+    // `<op> 0` (`max~` / `-~` / `+~` with a `+0` operand, `/~` guarded to 0, `pow~` x ^ +0 = 1: hvcc's C has
+    // `__hv_zero_f` as the exponent). Into a LEFT inlet it removes the destination in turn,
+    // into anything else the effect is not modelled: refused, never a wrong output (`x * 0` there would give
     // 0 * inf = NaN and `+~ 3` = 3 where hvcc outputs 0). The value is +0 whatever the removed node's input is.
     // libpd / pdlang mode: vanilla Pd keeps the box, and its unconnected right inlet reads 0 (d_arithmetic.c `times_new`),
     // so the output is `x * 0` (-0 for a negative x, NaN for a non-finite one). The single connection into a `dac~` or a
@@ -811,8 +811,8 @@ fn resolve_osc(
     let freq = arg_f32(freq) as f64;
     // hvcc's osc~ (libs/pd/osc~.pd) is `@hv_obj phasor` + the
     // cosine polynomial. A SIGNAL into either inlet (signal-rate
-    // `__phasor~f` frequency, or a signal phase) was silently ignored
-    // before cycle 36; it is now a hard error. A message edge is the
+    // `__phasor~f` frequency, or a signal phase) is a hard error, never
+    // silently ignored. A message edge is the
     // static schedule's (`pdlang_control::control`), any other incoming edge too.
     let msg_driven = srp
         .ctl
@@ -1113,8 +1113,8 @@ fn resolve_sig(patch: &Patch, src: &pdparse::Node, srp: &SendRecvPlan) -> Result
     // recurses into `resolve_signal` on inlet 1, reaching this arm).
     //
     // hvcc's sig~ (pd2hv/libs/pd/sig~.pd) has ONE CONTROL `inlet`
-    // (runtime value); any connection into it is out of scope and was
-    // silently ignored before cycle 25 — now an honest hard error.
+    // (runtime value); any connection into it is out of scope: an honest
+    // hard error, never silently ignored.
     // A sig~ driven by the static loadbang schedule
     // (`pdlang_control::control`) is hvcc's `__var~f` + `__varread~f`
     // (HLangVar.py:41-52): its value cell is pre-seeded each sample.
@@ -1179,7 +1179,7 @@ fn resolve_noise(
 ) -> Result<Signal, String> {
     // `noise~` is hvcc's fifth COMPOSITE abstraction and the
     // first with an INTEGER state. hvcc's real body (pd2hv/libs/pd/noise~.pd),
-    // VERIFIED incl. hvcc's generated C (evidence section 1):
+    // VERIFIED incl. hvcc's generated C:
     //   control: loadbang -> random 8.38861e+06 -> msg `$1 1` -> var x (int)
     //            inlet ("set state") -> the same msg
     //   signal:  var x -> __mul~i (16807) -> __cast~if -> __mul~f
@@ -1205,7 +1205,7 @@ fn resolve_noise(
     // Creation args are IGNORED, matching hvcc: noise~.pd declares no
     // `@hv_arg` and uses no `$N`; hvcc was MEASURED to emit the identical
     // seed + process body for `noise~ 5` / `noise~ 3 7` as for `noise~`
-    // (cycle-21 evidence section 3). So `src.args` is not read.
+    // So `src.args` is not read.
     let slot = match noises_order.iter().position(|ni| *ni == src.index) {
         Some(i) => i,
         None => {
@@ -1801,8 +1801,7 @@ fn resolve_slop(
     ))
 }
 
-/// hvcc's `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd; quotes
-/// in 35ea9b65:harness/evidence/hvtabread-cycle164/RESULTS.md) over a table nothing writes, `n` = its hvcc length (the
+/// hvcc's `tabread~` / `tabread4~` (libs/pd/tabread~.pd, tabread4~.pd) over a table nothing writes, `n` = its hvcc length (the
 /// loadbang `table $1 size` query, `hTable_getSize` = the length under HV_SIMD_NONE):
 /// * `tabread~`: `min~` (n - 1) -> `max~ 0` -> `__cast~fi` -> `__tabread~if`: `b[(int) fmaxf(fminf(x, n - 1), 0)]`.
 /// * `tabread4~`: `min~` (n - 2) -> `max~ 0` = c; `__floor~f` = f; `__cast~fi` = i; `__tabread~if` at i (a) and at
@@ -2213,7 +2212,7 @@ fn resolve_range(
     match src.name.as_str() {
         "clip~" => {
             // `clip~` is hvcc's first COMPOSITE abstraction. It is
-            // NOT a new lowering kind: it EXPANDS to the two proven cycle-15
+            // NOT a new lowering kind: it EXPANDS to the two proven `min~` / `max~`
             // comparison arms. hvcc's real body (pd2hv/libs/pd/clip~.pd) is
             //     inlet~ -> min~ $2 -> max~ $1 -> outlet~
             // with `@hv_arg $1 lower_threshold float 0` and
@@ -2225,7 +2224,7 @@ fn resolve_range(
             // pd modes build Pd's own `CLIP_DO` (`Signal::PdClip`) instead (below).
             //
             // Only the hardcoded clip~ expansion — NO general sub-canvas /
-            // abstraction / $N / inlet-outlet loader (D40 scope guard).
+            // abstraction / $N / inlet-outlet loader.
             //
             // The two CONTROL inlets (1 = lower, 2 = upper) retune the bounds at run time. The front end rewrites the
             // shape it can drive (`expand_clip_controls`): in hvcc mode into the `min~` / `max~` pair, in the pd modes
@@ -2252,7 +2251,7 @@ fn resolve_range(
             let bound = |i: usize, default: f64, what: &str| -> Result<f64, String> {
                 match src.args.get(i) {
                     None => Ok(default),
-                    // B27: hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal.
+                    // hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal.
                     Some(a) => a.as_num().map(|v| arg_f32(v) as f64).ok_or_else(|| {
                         format!("clip~ (node {}) {} arg is not a number", src.index, what)
                     }),
@@ -2337,7 +2336,7 @@ fn resolve_range(
             // i.e. wrap(x) = x - floor(x): the SAME input fans into the floor AND
             // the LEFT (minuend) inlet of a two-signal `-~`. Lowered as the
             // hardcoded expansion `Sub(wrap, input, Floor(inner, input))` — NO
-            // general abstraction loader (D42 scope guard).
+            // general abstraction loader.
             //
             // The abstraction has exactly ONE inlet (`inlet~`), so an edge into
             // any other wrap~ inlet is an honest hard error.
@@ -2355,7 +2354,7 @@ fn resolve_range(
             // Creation args are IGNORED, matching hvcc: wrap~.pd declares no
             // `@hv_arg` and uses no `$N`, and hvcc was MEASURED to compile
             // `wrap~ 5` / `wrap~ 3 7` and render them identically (inf dB) to a
-            // no-arg `wrap~` (cycle-18 evidence §3). So `src.args` is not read.
+            // no-arg `wrap~`. So `src.args` is not read.
             //
             // The input is resolved ONCE; the tree is cloned into both uses, but
             // evaluation is memoised by the input's node index, so it is LOWERED
@@ -2393,7 +2392,7 @@ fn resolve_simple_filter(
         "lop~" => {
             // `lop~ <f>` is hvcc's third COMPOSITE abstraction and
             // the first STATEFUL one. hvcc's real body (pd2hv/libs/pd/lop~.pd),
-            // VERIFIED (evidence §1):
+            // VERIFIED:
             //   @hv_arg $1 fc float 22050
             //   control: loadbang -> t a a -> f $1 -> pd hz2rad -> clip 0 1 -> t a a
             //     hz2rad = fc * (6.28319 / samplerate~)   (all f32 control binops)
@@ -2485,7 +2484,7 @@ fn resolve_simple_filter(
         "hip~" => {
             // `hip~ <f>` is hvcc's fourth COMPOSITE abstraction and
             // the second STATEFUL one. hvcc's real body (pd2hv/libs/pd/hip~.pd),
-            // VERIFIED incl. hvcc's generated C (evidence §1):
+            // VERIFIED incl. hvcc's generated C:
             //   @hv_arg $1 fc float 0
             //   control: loadbang -> t a a: right (first) -> samplerate~ -> `/` right;
             //     left -> f $1 -> max 1 -> * 6.28319 -> `/`  => w = (max(fc,1)*6.28319)/sr
@@ -2560,7 +2559,7 @@ fn resolve_simple_filter(
         "bp~" => {
             // `bp~ <fc> <q>` is hvcc's sixth COMPOSITE abstraction.
             // hvcc's real body (pd2hv/libs/pd/bp~.pd) + its generated C for
-            // verbatim test-bp.pd, VERIFIED (evidence section 1):
+            // verbatim test-bp.pd, VERIFIED:
             //   @hv_arg $1 fc float 22050 ; @hv_arg $2 q float 1
             //   signal: inlet~ -> pd @hv_obj biquad (inlet 0) -> outlet~
             //   control (loadbang, folded): b0 -> biquad inlet 1, a1 -> inlet 4,
@@ -2645,7 +2644,7 @@ fn resolve_math(
             // hvcc SignalMath unary abstractions (see `Signal::Unary`):
             // `inlet~ -> pd @hv_obj __abs~f|__exp~f|__sqrt~f -> outlet~`. ONE
             // signal inlet (0); no `@hv_arg` / `$N`, so creation args are ignored
-            // (hvcc measured: `abs~ 5` == `abs~`, evidence section 1). An edge
+            // (hvcc measured: `abs~ 5` == `abs~`). An edge
             // into any other inlet is a hard error. Fan-in into inlet 0 is
             // the generic cascade (`resolve_signal`).
             unop_inlet_check(patch, src)?;
@@ -2671,7 +2670,7 @@ fn resolve_math(
             //   mtof~:    x *~ 0.057762265046662 -> exp~ -> *~ 8.175798915643707
             //   dbtopow~: x -~ 100 -> *~ 0.230258509299405 -> exp~
             //   dbtorms~: x -~ 100 -> *~ 0.115129254649702 -> exp~
-            // Generated C (evidence sigbr-cycle38/hvcc_process_samphold_mtof.txt):
+            // Generated C (harness/testdata/sigbr-cycle38/hvcc_process_samphold_mtof.txt):
             // `__hv_var_k_f(.., 0.057762265046662f ..); __hv_mul_f; __hv_exp_f;
             // __hv_mul_f(.., 8.175798915643707f)` and `__hv_sub_f(x, 100.0f);
             // __hv_mul_f(.., 0.230258509299405f); __hv_exp_f` — no fma inside (no
@@ -2732,7 +2731,7 @@ fn resolve_math(
             //   ftom~:    max~ 0 -> *~ 0.122312205855086 -> __log2~f -> *~ 12
             //   powtodb~: max~ 0 -> __log2~f -> *~ 3.010299956639812 -> +~ 100 -> max~ 0
             //   rmstodb~: max~ 0 -> __log2~f -> *~ 6.020599913279624 -> +~ 100 -> max~ 0
-            // hvcc's generated process() (shimlog2-cycle40/log2/hvcc_process_ops.txt)
+            // hvcc's generated process()
             // fuses the internal `*~ k` -> `+~ 100` of powtodb~ / rmstodb~ into ONE
             // `__hv_fma_f(log2, k, 100)`; ftom~'s `*~ 12` stays a mul (no add follows
             // inside the body, and none across the `__graph` boundary — as mtof~).
@@ -2875,7 +2874,7 @@ fn resolve_math(
             Ok(Signal::SqrtPos(node_key(src.index), Rc::new(input)))
         }
         "rsqrt~" | "q8_rsqrt~" => {
-            // B131. Pd's `sigrsqrt` is ONE class (both creator
+            // Pd's `sigrsqrt` is ONE class (both creator
             // names, d_math.c @ f009fd8d): at compat>=55 `f <= 0 ? 0 : 1/sqrt(f)`.
             // hvcc splits the two: `q8_rsqrt~.pd` is a bare `__rsqrt~f`
             // (unmasked `1/sqrtf(x)`), `rsqrt~.pd` is masked like `sqrt~.pd`

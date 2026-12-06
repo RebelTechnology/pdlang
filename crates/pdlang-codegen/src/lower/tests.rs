@@ -1,18 +1,15 @@
 use super::*;
 
-// ===================== CYCLE 15: max~ and min~ =========================
+// ===================== helpers =========================
 
 fn build_from_text<'c>(ctx: &'c Context, name: &str, text: &str) -> Module<'c> {
     let patch = pdparse::parse_patch_hvcc(text).expect("patch must parse");
     build_module_from_graph(ctx, name, &patch).expect("graph must lower")
 }
 
-/// Byte-identity anchor for `test-osc.pd` (replaces the cycle-11 comparison
-/// with the hand-built osc~/dac~ builder, deleted in cycle 43): the graph
-/// walk, emitted to wasm32 exactly as `render-emit-mul-wasm` does, prints
-/// the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render_wasm.ll` byte for byte.
-/// That ref was re-baselined in cycle 43 from the hand-built builder's
-/// output with only the module name changed.
+/// Byte-identity anchor for `test-osc.pd`: the graph walk, emitted to wasm32
+/// exactly as `render-emit-mul-wasm` does, prints the committed
+/// `crates/pdlang-codegen/testdata/render-refs/pdlang_render_wasm.ll` byte for byte.
 #[test]
 fn graph_walk_test_osc_matches_committed_wasm_ref() {
     crate::init_all_targets();
@@ -31,7 +28,7 @@ fn graph_walk_test_osc_matches_committed_wasm_ref() {
 
 /// `*~` is recognised by the parser as a lowerable `NodeKind::Object` with
 /// its scalar creation arg, and the graph walk lowers the scalar-`*~` chain
-/// from the parse (C6: the numbers come from the patch, not literals).
+/// from the parse (the numbers come from the patch, not literals).
 #[test]
 fn scalar_mul_lowers_from_parse() {
     let ctx = Context::create();
@@ -65,9 +62,8 @@ fn scalar_mul_lowers_from_parse() {
     assert_eq!(f.count_params(), 4);
 }
 
-/// CYCLE 11 CAPABILITY: the two-signal `*~` (`osc~ * osc~`, no scalar arg) —
-/// a hard error in cycle 10 — now lowers through the graph walk to valid IR.
-/// Two oscillators (two phase slots) feed the two signal inlets of `*~`, and
+/// The two-signal `*~` (`osc~ * osc~`, no scalar arg) lowers through the graph
+/// walk to valid IR. Two oscillators (two phase slots) feed the two signal inlets of `*~`, and
 /// their product reaches dac~.
 #[test]
 fn two_signal_mul_lowers_through_graph_walk() {
@@ -94,7 +90,7 @@ fn two_signal_mul_lowers_through_graph_walk() {
     assert_eq!(f.count_params(), 4);
 }
 
-/// C2: every path the single pass emits carries ZERO fast-math flags — the
+/// Every path the single pass emits carries ZERO fast-math flags — the
 /// `*~` is the plain `build_float_mul`, the osc~ kernel the existing true-FMA
 /// one. Checked on BOTH the scalar and the two-signal forms.
 #[test]
@@ -151,7 +147,7 @@ fn graph_walk_has_no_fast_math() {
     }
 }
 
-/// The scalar is LIVE in codegen (C6 negative control): changing the `*~`
+/// The scalar is LIVE in codegen (negative control): changing the `*~`
 /// scalar MUST change the emitted IR. If the scalar were ignored this would
 /// wrongly stay identical.
 #[test]
@@ -188,7 +184,7 @@ fn two_signal_differs_from_scalar() {
     );
 }
 
-/// CYCLE 12 CAPABILITY: `+~` is lowered through the graph walk and emits a
+/// `+~` is lowered through the graph walk and emits a
 /// plain `fadd` (the sibling of `*~`'s fmul), 0 fast-math. Checked on both
 /// the scalar `+~ 0.5` and the two-signal `osc~ + osc~` forms.
 #[test]
@@ -273,7 +269,7 @@ fn add_differs_from_mul() {
     assert!(mul.contains("fmul float"));
 }
 
-/// The `+~` scalar is LIVE in codegen (C6 negative control): changing the
+/// The `+~` scalar is LIVE in codegen (negative control): changing the
 /// `+~` scalar MUST change the emitted IR.
 #[test]
 fn add_scalar_is_live_in_codegen() {
@@ -291,9 +287,9 @@ fn add_scalar_is_live_in_codegen() {
     );
 }
 
-// ===================== CYCLE 13: -~ and /~ =============================
+// ===================== -~ and /~ =============================
 
-/// CYCLE 13 CAPABILITY: `-~` lowers through the graph walk and emits a plain
+/// `-~` lowers through the graph walk and emits a plain
 /// `fsub` (the non-commutative sibling of `*~`/`+~`), 0 fast-math. Checked
 /// on both the scalar `-~ 0.5` and the two-signal `osc~ - osc~` forms.
 #[test]
@@ -337,7 +333,7 @@ fn sub_emits_fsub_through_graph_walk() {
     }
 }
 
-/// CYCLE 13 CAPABILITY: `/~` lowers through the graph walk and emits a plain
+/// `/~` lowers through the graph walk and emits a plain
 /// `fdiv` WRAPPED in hvcc's divide-by-zero guard (an `fcmp oeq … 0` + a
 /// `select`), 0 fast-math. Checked on scalar `/~ 2.0` and two-signal forms.
 #[test]
@@ -484,7 +480,7 @@ fn div_has_hvcc_divide_by_zero_guard() {
     );
 }
 
-/// The `-~`/`/~` scalars are LIVE in codegen (C6 negative control): changing
+/// The `-~`/`/~` scalars are LIVE in codegen (negative control): changing
 /// the creation arg MUST change the emitted IR.
 #[test]
 fn sub_div_scalars_are_live_in_codegen() {
@@ -510,7 +506,7 @@ fn sub_div_scalars_are_live_in_codegen() {
 
 /// An arg-less `-~` is pd2hv's k = 0.0 (844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1]), hv2ir's `f_` identity
 /// ([V2]): it lowers exactly as `-~ 0`. An arg-less `/~` with nothing
-/// on inlet 1 is k = 0 too (`f_`: `__div~f` with `__var_k~f` 0): it lowers exactly as `/~ 0` (before: refused).
+/// on inlet 1 is k = 0 too (`f_`: `__div~f` with `__var_k~f` 0): it lowers exactly as `/~ 0`.
 #[test]
 fn sub_div_with_no_second_operand_is_error() {
     let ctx = Context::create();
@@ -539,7 +535,7 @@ fn sub_div_with_no_second_operand_is_error() {
 }
 
 /// An arg-less `+~` with nothing on inlet 1 is pd2hv's k = 0.0 (844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [P1]),
-/// hv2ir's `f_` identity ([V2] lines 101-126): it lowers exactly as `+~ 0` (before cycle 59: refused).
+/// hv2ir's `f_` identity ([V2] lines 101-126): it lowers exactly as `+~ 0`.
 #[test]
 fn add_with_no_second_operand_is_error() {
     // osc~ 440 -> +~ (no arg), second inlet left unfed.
@@ -585,9 +581,9 @@ fn mul_with_no_second_operand_is_k_zero() {
     assert_eq!(ir(pd), ir(&pd.replace("*~;", "*~ 0;")));
 }
 
-// ===================== CYCLE 14: sig~ ==================================
+// ===================== sig~ ==================================
 
-/// CYCLE 14 CAPABILITY: `sig~` lowers through the graph walk as a constant
+/// `sig~` lowers through the graph walk as a constant
 /// SOURCE — it emits a plain `ConstantFP` (`float 2.5e-01` for `sig~ 0.25`),
 /// NOT a kernel call, NOT an arithmetic op, and carries NO phase accumulator
 /// (unlike `osc~`). A pure `sig~ → dac~` chain has NO `%phase` slot and no
@@ -669,7 +665,7 @@ fn sig_no_arg_defaults_to_zero() {
     );
 }
 
-/// CYCLE 14 KEY BAR: a `sig~` output feeds a binop inlet and resolves as the
+/// A `sig~` output feeds a binop inlet and resolves as the
 /// SECOND SIGNAL — exactly as a second `osc~` does. In `osc~ 440 * sig~ 0.5`,
 /// the `*~` is a two-signal `fmul` whose right operand is the `sig~`
 /// constant (0.5), NOT a scalar creation arg folded into the `*~`. The `*~`
@@ -745,7 +741,7 @@ fn sig_is_distinct_from_osc() {
     assert!(osc_ir.contains("%phase") && osc_ir.contains("call float @llvm.fma.f32"));
 }
 
-/// C2: the sig~ paths carry ZERO fast-math flags (a plain ConstantFP has no
+/// The sig~ paths carry ZERO fast-math flags (a plain ConstantFP has no
 /// flags; the sig~-into-binop path keeps the plain fmul + true-FMA osc~).
 #[test]
 fn sig_has_no_fast_math() {
@@ -765,11 +761,11 @@ fn sig_has_no_fast_math() {
     }
 }
 
-// ===================== CYCLE 15: max~ and min~ =========================
+// ===================== max~ and min~ =========================
 
-/// CYCLE 15 CAPABILITY: `max~` lowers through the graph walk to a call to the
+/// `max~` lowers through the graph walk to a call to the
 /// `llvm.maxnum.f32` intrinsic (= hvcc's `fmaxf`), NOT an `fcmp`+`select` or
-/// an arithmetic op (C1 match-hvcc). Checked on both the scalar `max~ 0` and
+/// an arithmetic op (as hvcc). Checked on both the scalar `max~ 0` and
 /// the two-signal `osc~ max~ osc~` forms.
 #[test]
 fn max_emits_maxnum_through_graph_walk() {
@@ -785,7 +781,7 @@ fn max_emits_maxnum_through_graph_walk() {
     );
     // it is NOT an fcmp+select and NOT an arithmetic op. (The osc~
     // kernel itself legitimately uses fsub/fmul/fadd for the phasor+poly
-    // math; the C1 risk is the max~ node being lowered as a compare-select
+    // math; the risk is the max~ node being lowered as a compare-select
     // instead of the intrinsic, so that is what we forbid.)
     assert!(
         !scalar_ir.contains("fcmp ogt") && !scalar_ir.contains("fcmp olt"),
@@ -818,7 +814,7 @@ fn max_emits_maxnum_through_graph_walk() {
     }
 }
 
-/// CYCLE 15 CAPABILITY: `min~` lowers to a call to `llvm.minnum.f32`
+/// `min~` lowers to a call to `llvm.minnum.f32`
 /// (= hvcc's `fminf`), NOT an `fcmp`+`select` or arithmetic. Checked on
 /// the scalar `min~ 0` and the two-signal forms.
 #[test]
@@ -930,7 +926,7 @@ fn minmax_distinct_from_arithmetic() {
 
 /// A `max~` / `min~` with no argument and nothing on inlet 1 is pd2hv's
 /// k = 0 (hv2ir `f_`: `__max~f` / `__min~f` with `__var_k~f` 0): it lowers exactly as `max~ 0` / `min~ 0`, and so
-/// does a non-number argument (before cycle 83: refused). `*~` / `+~` too (before: refused).
+/// does a non-number argument. `*~` / `+~` too.
 #[test]
 fn minmax_with_no_second_operand_is_error() {
     let ctx = Context::create();
@@ -971,7 +967,7 @@ fn minmax_with_no_second_operand_is_error() {
     }
 }
 
-// ===================== CYCLE 16: clip~ (composite) =====================
+// ===================== clip~ (composite) =====================
 
 /// `sig~ <k> → clip~ <args> → dac~` (both inlets).
 fn sig_clip_pd(k: &str, clip_args: &str) -> String {
@@ -1003,9 +999,9 @@ fn jit_render(m: &Module, bs: usize) -> Vec<f32> {
     out
 }
 
-/// CYCLE 16 CAPABILITY: `clip~ <lo> <hi>` expands to a min~-INSIDE-max~
+/// `clip~ <lo> <hi>` expands to a min~-INSIDE-max~
 /// composite — hvcc's clip~.pd order `max(min(x, hi), lo)` — reusing the
-/// cycle-15 intrinsics. The `llvm.maxnum.f32` call's first operand is the
+/// `min~` / `max~` intrinsics. The `llvm.maxnum.f32` call's first operand is the
 /// `llvm.minnum.f32` result (`%min`), and the bounds sit on the right arms.
 #[test]
 fn clip_emits_min_inside_max() {
@@ -1104,7 +1100,7 @@ fn clip_clamps_known_inputs() {
     }
 }
 
-/// C2 + no new intrinsic: clip~ IR carries ZERO fast-math flags and declares
+/// No fast-math, no new intrinsic: clip~ IR carries ZERO fast-math flags and declares
 /// nothing beyond the existing llvm.fma / llvm.fabs / llvm.maxnum / llvm.minnum.
 #[test]
 fn clip_has_no_fast_math_and_no_new_intrinsic() {
@@ -1122,7 +1118,7 @@ fn clip_has_no_fast_math_and_no_new_intrinsic() {
             );
         }
         // fma + fabs are the pre-existing osc~ kernel; maxnum/minnum the
-        // cycle-15 comparison arms clip~ reuses. Anything else is new.
+        // `min~` / `max~` comparison arms clip~ reuses. Anything else is new.
         for decl in ir.lines().filter(|l| l.starts_with("declare")) {
             assert!(
                 decl.contains("@llvm.fma.f32")
@@ -1159,7 +1155,7 @@ fn clip_out_of_scope_is_error() {
     assert!(err.contains("not a number"), "{}", err);
 }
 
-// ---------------- cycle 17: standalone phasor~ <f> ----------------
+// ---------------- standalone phasor~ <f> ----------------
 
 /// `phasor~ <args> → dac~` (both inlets).
 fn phasor_pd(args: &str) -> String {
@@ -1332,7 +1328,7 @@ fn phasor_out_of_scope_is_error() {
     assert!(err.contains("not a number"), "{}", err);
 }
 
-/// C2: phasor~ IR carries ZERO fast-math flags and declares nothing new.
+/// phasor~ IR carries ZERO fast-math flags and declares nothing new.
 #[test]
 fn phasor_has_no_fast_math() {
     let ctx = Context::create();
@@ -1364,7 +1360,7 @@ fn phasor_has_no_fast_math() {
     }
 }
 
-// ---------------- cycle 18: wrap~ composite x - floor(x) ----------------
+// ---------------- wrap~ composite x - floor(x) ----------------
 
 /// `sig~ <k> → wrap~<args> → dac~` (both inlets).
 fn sig_wrap_pd(k: &str, wrap_args: &str) -> String {
@@ -1526,8 +1522,8 @@ fn wrap_jit_bit_exact_on_boundaries() {
 
 /// Out-of-scope wrap~ input is an honest hard error: hvcc's wrap~.pd
 /// has a single `inlet~`, so any edge into inlet >= 1 is refused. Creation
-/// args, by contrast, are IGNORED exactly as hvcc ignores them (measured in
-/// the cycle-18 evidence): `wrap~ 5` emits the same IR as `wrap~`.
+/// args, by contrast, are IGNORED exactly as hvcc ignores them (measured):
+/// `wrap~ 5` emits the same IR as `wrap~`.
 #[test]
 fn wrap_out_of_scope_is_error_and_args_ignored() {
     let ctx = Context::create();
@@ -1563,7 +1559,7 @@ fn wrap_out_of_scope_is_error_and_args_ignored() {
     }
 }
 
-/// C2 + minimal surface: wrap~ IR carries ZERO fast-math flags and declares
+/// Minimal surface: wrap~ IR carries ZERO fast-math flags and declares
 /// nothing beyond llvm.fma (always declared by the pass) and llvm.floor.
 #[test]
 fn wrap_has_no_fast_math() {
@@ -1605,7 +1601,7 @@ fn wrap_has_no_fast_math() {
     assert!(!osc.contains("llvm.floor"), "{}", osc);
 }
 
-// ---------------- cycle 19: lop~ <f> over an internal stateful RPole ----------------
+// ---------------- lop~ <f> over an internal stateful RPole ----------------
 
 /// `osc~ 440 → lop~<args> → dac~` (both inlets).
 fn osc_lop_pd(lop_args: &str) -> String {
@@ -1672,7 +1668,7 @@ fn split_lr(out: &[f32], bs: usize) -> (Vec<f32>, Vec<f32>) {
     (l, r)
 }
 
-/// CYCLE 19 CAPABILITY: lop~ lowers to exactly ONE state load + ONE state
+/// lop~ lowers to exactly ONE state load + ONE state
 /// store per sample, `fmul` (x*k), `fmul` (b*ym), `fsub` — no fma on the
 /// rpole path — with k/b computed ONCE in the entry block from the runtime sr.
 #[test]
@@ -1902,9 +1898,9 @@ fn lop_out_of_scope_is_error() {
     let patch = pdparse::parse_patch_hvcc(none).expect("parses");
     // An unconnected signal inlet reads hvcc's zero buffer (resolve.rs `HV_ZERO_INLET_CLASSES`).
     assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
-    // rpole~ is a user object since cycle 28 and cpole~ since cycle 31 (its
-    // creation args ignored); vcf~ since cycle 69, but not with its centre-frequency
-    // inlet 1 unconnected (an unverified hvcc reduction, refused by name).
+    // rpole~ and cpole~ are user objects (their creation args ignored); so is vcf~,
+    // but not with its centre-frequency inlet 1 unconnected (an unverified hvcc
+    // reduction, refused by name).
     let rp = osc_lop_pd(" 440").replace("lop~ 440", "cpole~ 0.5");
     let patch = pdparse::parse_patch_hvcc(&rp).expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
@@ -1985,7 +1981,7 @@ fn vd_name_ignores_args_after_the_name() {
     assert!(one("vd~").unwrap_err().contains("no table name"));
 }
 
-/// C2 + minimal surface: lop~ IR carries ZERO fast-math flags and declares
+/// Minimal surface: lop~ IR carries ZERO fast-math flags and declares
 /// nothing beyond llvm.fma/fabs (osc~) and llvm.minnum/maxnum (k clip); a
 /// lop~-free module (test-osc.pd) gets no lop code and no minnum/maxnum.
 #[test]
@@ -2033,7 +2029,7 @@ fn lop_has_no_fast_math() {
     );
 }
 
-// ---- cycle 20: hip~ <f> = RZero(RPole(x, b = -c)) * g --------------
+// ---- hip~ <f> = RZero(RPole(x, b = -c)) * g --------------
 
 /// `osc~ 440 → hip~<args> → dac~` (both inlets).
 fn osc_hip_pd(hip_args: &str) -> String {
@@ -2072,7 +2068,7 @@ fn hvcc_hip_ref(fc: f32, input: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-/// CYCLE 20 CAPABILITY: hip~ lowers to the RPole (raw x, no pre-multiply)
+/// hip~ lowers to the RPole (raw x, no pre-multiply)
 /// and the internal Del1 — exactly ONE load + ONE store per sample of EACH
 /// slot — then `fsub` (rzero) and `fmul` by g; coefficients computed ONCE in
 /// the entry block from the runtime sr in hvcc's f32 order; no fma.
@@ -2336,8 +2332,8 @@ fn hip_out_of_scope_is_error() {
     let patch = pdparse::parse_patch_hvcc(none).expect("parses");
     // An unconnected signal inlet reads hvcc's zero buffer (resolve.rs `HV_ZERO_INLET_CLASSES`).
     assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
-    // rzero~ is a user object since cycle 28; czero~ since cycle 31, but only
-    // with all four signal inlets connected (this shape is a hard error).
+    // rzero~ is a user object; so is czero~, but only with all four signal
+    // inlets connected (this shape is a hard error).
     let rz = osc_hip_pd(" 440").replace("hip~ 440", "czero~ 1");
     let patch = pdparse::parse_patch_hvcc(&rz).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
@@ -2349,7 +2345,7 @@ fn hip_out_of_scope_is_error() {
 }
 
 /// lop~ + hip~ in one module (band-pass by composition): bit-exact vs the
-/// composed hvcc references; the lop~ keeps its cycle-19 prefix/names and the
+/// composed hvcc references; the lop~ keeps its own prefix/names and the
 /// slots are distinct (lop0, hip1).
 #[test]
 fn lop_into_hip_bandpass_bit_exact() {
@@ -2381,9 +2377,9 @@ fn lop_into_hip_bandpass_bit_exact() {
     }
 }
 
-/// C2 + minimal surface for hip~: ZERO fast-math flags; declarations only
+/// Minimal surface for hip~: ZERO fast-math flags; declarations only
 /// llvm.fma/fabs (osc~) + llvm.minnum/maxnum; lop~-only modules carry no hip~
-/// code (their IR is byte-identical to master — evidence §6) and test-osc.pd
+/// code and test-osc.pd
 /// carries neither.
 #[test]
 fn hip_has_no_fast_math() {
@@ -2433,7 +2429,7 @@ fn hip_has_no_fast_math() {
 
 /// Seed -> folded init, produced by compiling hvcc's chain VERBATIM in C
 /// (HvControlRandom.c arithmetic, `* 8388610.0f`, `floorf`, `(int)`) with
-/// gcc -O2 (cycle-21 evidence section 2, `hv_init_ref.c`). Independent of the
+/// gcc -O2 (`hv_init_ref.c`). Independent of the
 /// Rust implementation under test.
 const HVCC_C_INIT_TABLE: [(i64, i32); 10] = [
     (-1570393612, 6762049),
@@ -2687,8 +2683,8 @@ fn noise_inlet_edge_is_error_and_args_ignored() {
     }
 }
 
-/// C2: no fast-math in any noise~ module; and the noise~ change leaves every
-/// noise-free anchor free of noise code (lop~/hip~/test-osc unchanged shape).
+/// No fast-math in any noise~ module, and every noise-free anchor is free of
+/// noise code (lop~/hip~/test-osc unchanged shape).
 #[test]
 fn noise_has_no_fast_math_and_anchors_untouched() {
     let ctx = Context::create();
@@ -2716,11 +2712,11 @@ fn noise_has_no_fast_math_and_anchors_untouched() {
     }
 }
 
-// ---- cycle 22: bp~ <fc> <q> over an internal biquad (__biquad_k~f) ----
+// ---- bp~ <fc> <q> over an internal biquad (__biquad_k~f) ----
 
 /// hvcc's bp~ loadbang chain compiled VERBATIM in C (`hv_bp_ref.c`, gcc -O2,
-/// glibc cosf/powf, values through `volatile` so nothing is constant-folded;
-/// cycle-22 evidence section 2): `(fc, q, sr, b0, a1, a2)` as raw f32 bits.
+/// glibc cosf/powf, values through `volatile` so nothing is constant-folded):
+/// `(fc, q, sr, b0, a1, a2)` as raw f32 bits.
 /// Independent of the Rust/IR code under test. Includes min-1 clipping rows
 /// (22050/1, 20000/0.5), q <= 0 (-> max 0.001) and non-48k rates. The SAME
 /// table compiled for wasm32-wasi (wasi-libc cosf) printed identical bits.
@@ -2898,7 +2894,7 @@ fn bp_jit_bit_exact_vs_hvcc_recurrence_over_blocks() {
     }
 }
 
-/// CYCLE 22 CAPABILITY: bp~ lowers to four zero-initialised f32 cells, the
+/// bp~ lowers to four zero-initialised f32 cells, the
 /// init chain (cos via llvm.cos.f32, min/max intrinsics), and per sample
 /// exactly four loads + four stores of its cells, five fmul, two fadd, two
 /// fsub in hvcc's order — no fma on the biquad path, no fast-math.
@@ -3045,7 +3041,7 @@ fn bp_out_of_scope_is_error() {
             err
         );
     }
-    // biquad~ is a user object since cycle 31 (creation-arg coefficients).
+    // biquad~ is a user object (creation-arg coefficients).
     let patch = pdparse::parse_patch_hvcc(&src_bp_pd("osc~ 440", " 1 2").replace("bp~", "biquad~"))
         .expect("parses");
     assert!(build_module_from_graph(&ctx, "m", &patch).is_ok());
@@ -3072,7 +3068,7 @@ fn bp_anchors_untouched() {
 }
 
 // ---------------------------------------------------------------------
-// CYCLE 23: signal s~/r~ (+ send~/receive~) with hvcc's var semantics.
+// Signal s~/r~ (+ send~/receive~) with hvcc's var semantics.
 // ---------------------------------------------------------------------
 
 /// `phasor~ 100 -> s~ a; r~ a -> *~ 0.5 -> s~ b; r~ b -> dac~ L`. With
@@ -3272,7 +3268,7 @@ fn sendrecv_out_of_scope_is_error() {
             ("#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n", "no connected s~"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 r~ m;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 4 0 5 0;\n", "3 connected s~"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 r~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 dac~;\n#X obj 0 0 *~ 0.5;\n#X connect 0 0 1 0;\n#X connect 2 0 5 0;\n#X connect 5 0 3 0;\n#X connect 5 0 4 0;\n", "2 sends"),
-            // (R18: s~ fan-in is now SUMMED like hvcc; not an error — see `fanin_*` tests; the former "more than one incoming" case is gone.)
+            // (s~ fan-in is SUMMED like hvcc, not an error: see the `fanin_*` tests.)
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n", "inlet 1 is connected"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n", "outgoing edge"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n", "no connected inlet"),
@@ -3290,7 +3286,7 @@ fn sendrecv_out_of_scope_is_error() {
     }
 }
 
-/// C2: no fast-math flags on any s~/r~ shape (alias, delayed, feedback, sum).
+/// No fast-math flags on any s~/r~ shape (alias, delayed, feedback, sum).
 #[test]
 fn sendrecv_has_no_fast_math() {
     let ctx = Context::create();
@@ -3312,8 +3308,7 @@ fn sendrecv_has_no_fast_math() {
     }
 }
 
-/// Prior anchors carry no s~/r~ state (full byte-identity vs master a98aed1
-/// is checked by cmp in 35ea9b65:harness/evidence/send-receive-cycle23-native.txt).
+/// The anchors without s~/r~ carry no s~/r~ state.
 #[test]
 fn sendrecv_anchors_untouched() {
     let ctx = Context::create();
@@ -3323,7 +3318,7 @@ fn sendrecv_anchors_untouched() {
     }
 }
 
-// ---- cycle 24: persistent-state ABI ---------------------------
+// ---- persistent-state ABI ---------------------------
 
 fn build_ctx_from_text<'c>(ctx: &'c Context, text: &str, seeds: &[i64]) -> Module<'c> {
     let patch = pdparse::parse_patch_hvcc(text).expect("patch must parse");
@@ -3479,7 +3474,7 @@ fn ctx_control_table_storage_init() {
         rest[..rest.find('\n').unwrap()].trim().parse().unwrap()
     };
     let (o0, o1) = (off("tab0_buf"), off("tab1_buf"));
-    // B59: `#X array a 4` with 3 `#A` values is finalized at its restore and
+    // `#X array a 4` with 3 `#A` values is finalized at its restore and
     // extended by max(4, 3) - 4 = 0 zeros; HLangTable then sets length = 3 values
     // (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B6]), so tab0 is 3 words, not 4.
     assert_eq!(o1, o0 + 12, "tab1 follows tab0's 3 words");
@@ -3625,7 +3620,7 @@ fn ctx_instances_independent_and_reinit_resets() {
     assert_eq!(bits(&oa), bits(&solo), "re-init did not reset the ctx");
 }
 
-/// C2: zero fast-math flags in every ctx module the sweep builds.
+/// Zero fast-math flags in every ctx module the sweep builds.
 #[test]
 fn ctx_module_has_no_fast_math() {
     let ctx = Context::create();
@@ -3648,19 +3643,11 @@ fn ctx_module_has_no_fast_math() {
     }
 }
 
-/// The render (alloca) path IR is UNCHANGED by the cycle-24 refactor: the
-/// `pdlang_graph` module of every TEST_*_PD anchor, emitted to a native object
-/// and THEN printed exactly as `render-emit-mul` does (emission sets the
-/// datalayout and codegen-prepare folds the empty latch blocks), hashes
-/// (FNV-1a 64) to the `.ll` master fd07f25's `render-emit-mul` wrote for it
-/// (noise seeds 1..k, as in the cycle-24 evidence cmp). B6/R24:
-/// RE-BASELINED once to LLVM 23.1.4 / inkwell 0.11 (opaque pointers, new
-/// attribute + constant printing); parity of every anchor re-proven vs hvcc
-/// in `35ea9b65:harness/evidence/toolchain-cycle29.txt`.
-/// RE-BASELINED once more — the ONLY IR changes are the dac~ accumulation
-/// `%dac_l/%dac_r = fadd float s, 0.0` and the `%i` alloca moved to `entry`
-/// (every hunk classified by `harness/testdata/outfix-cycle34/classify_ll.py`;
-/// old hashes reproduced from the master 7d5979d binary by `anchor_hashes.py`).
+/// The render (alloca) path IR is pinned: the `pdlang_graph` module of every
+/// TEST_*_PD anchor, emitted to a native object and THEN printed exactly as
+/// `render-emit-mul` does (emission sets the datalayout and codegen-prepare
+/// folds the empty latch blocks), hashes (FNV-1a 64, noise seeds 1..k) to the
+/// pinned value, taken on LLVM 23.1.4 / inkwell 0.11.
 #[test]
 fn render_path_ir_unchanged_by_ctx_refactor() {
     fn fnv1a(b: &[u8]) -> u64 {
@@ -4100,9 +4087,8 @@ fn fanin_unverified_shapes_are_errors() {
 }
 
 /// A single connection takes the unchanged path: no `+ 0`, no fold, the
-/// SAME IR as before (the 47-anchor .ll/.o cmp sweep vs 39631b0 is in
-/// 35ea9b65:harness/evidence/fanin-cycle25-native.txt); here: a 1-edge inlet emits NO fold add
-/// while a k-edge inlet emits exactly k - 1 (the fold), plus — since cycle 34 — the ONE dac~ output accumulation `fadd s, 0.0` of the connected
+/// same IR as with no fan-in handling; here: a 1-edge inlet emits NO fold add
+/// while a k-edge inlet emits exactly k - 1 (the fold), plus the ONE dac~ output accumulation `fadd s, 0.0` of the connected
 /// channel (inlet 1 is unconnected: no add there), nothing else. (test-osc's
 /// own byte-identity is `graph_walk_test_osc_matches_committed_wasm_ref`.)
 #[test]
@@ -4124,9 +4110,9 @@ fn fanin_single_edge_ir_unchanged() {
     }
 }
 
-/// MUTANT helper (cycle 34 tests): replace every use of the dac~ output
-/// accumulation `%dac_l` / `%dac_r` in function `f` by its operand 0 (the raw
-/// signal) and erase it, i.e. the pre-cycle-34 lowering `O = s`.
+/// MUTANT helper: replace every use of the dac~ output accumulation
+/// `%dac_l` / `%dac_r` in function `f` by its operand 0 (the raw signal) and
+/// erase it, i.e. a lowering `O = s` without the accumulation.
 fn strip_dac_accumulation(m: &Module, f: &str) -> usize {
     use inkwell::values::BasicValue;
     let func = m.get_function(f).expect("function");
@@ -4151,7 +4137,7 @@ fn strip_dac_accumulation(m: &Module, f: &str) -> usize {
     n
 }
 
-/// R27: hvcc's dac~ is `__add~f(s, O)` with `O` zeroed per block
+/// hvcc's dac~ is `__add~f(s, O)` with `O` zeroed per block
 /// (HLangDac.py:41-56, Heavy_NAME.cpp:230-233), so a channel stores `s + 0.0f`
 /// and an UNCONNECTED channel stores the zeroed buffer `+0.0`. A runtime
 /// `-0.0` (`phasor~ 0` -> `*~ -1` = `__neg~f`) into dac~ inlet 0 only: L is
@@ -4204,7 +4190,7 @@ fn dac_signed_zero_and_unconnected_channel() {
     }
 }
 
-/// R27: the dac~ accumulation comes AFTER hvcc's fan-in fold
+/// The dac~ accumulation comes AFTER hvcc's fan-in fold
 /// (`cascade_expansion` folds the inlet's connections into ONE signal, which
 /// HLangDac's `__add~f` takes on inlet 0: `fold(c0..ck) + O`, never
 /// `((O + c0) + c1)..`). IR: the stored value is `%dac_l = fadd <last fold
@@ -4280,7 +4266,7 @@ fn dac_fanin_fold_then_accumulate_in_hvcc_order() {
     }
 }
 
-// ---- cycle 26: hvcc fma_replacement -> llvm.fma.f32 ----------------
+// ---- hvcc fma_replacement -> llvm.fma.f32 ----------------
 
 /// A patch from `(object, ...)` + `(src, outlet, dst, inlet)` lists.
 fn fma_pd(objs: &[String], conns: &[(usize, usize, usize, usize)]) -> String {
@@ -4650,7 +4636,7 @@ fn fma_fanin_and_chain() {
     );
 }
 
-/// A `*~` into an identity pass-through `+~ 0` is lowered as hvcc does since cycle 98 (hvcc re-routes the connection before fma_replacement; the shape was a hard error until then): the identity disappears, the `*~` fuses into the `+~` behind it, ONE rounding. Shapes that are still
+/// A `*~` into an identity pass-through `+~ 0` is lowered as hvcc does (hvcc re-routes the connection before fma_replacement): the identity disappears, the `*~` fuses into the `+~` behind it, ONE rounding. Shapes that are still
 /// unverified are refused in `fma_cycle98_tests`.
 #[test]
 fn fma_identity_passthrough_is_lowered_and_fuses() {
@@ -4688,7 +4674,7 @@ fn fma_identity_passthrough_is_lowered_and_fuses() {
     );
 }
 
-// ============ cycle 27: abs~ / exp~ / q8_sqrt~ + cos~ composite ============
+// ============ abs~ / exp~ / q8_sqrt~ + cos~ composite ============
 
 /// `<src> -> <obj> -> dac~` (both inlets).
 /// The parsed `sig~ k` constant is `k` itself, sign of zero included (read
@@ -5041,7 +5027,7 @@ fn cos_jit_matches_hvcc_body() {
     }
 }
 
-/// Fan-in into the new inlets (cycle 25 cascade) works: abs~ of two sig~
+/// Fan-in into these inlets (the fan-in cascade) works: abs~ of two sig~
 /// sums |a + b|; a `*~` in a cos~ inlet fan-in fuses into the cascade add
 /// exactly as hvcc does (generated C: 2 + 1 `__hv_fma_f`).
 #[test]
@@ -5121,7 +5107,7 @@ fn unops_hard_errors_and_args_ignored() {
     }
 }
 
-// ============ cycle 28: sqrt~ + rpole~ / rzero~ / rzero_rev~ ============
+// ============ sqrt~ + rpole~ / rzero~ / rzero_rev~ ============
 
 /// hvcc's sqrt~ HV_SIMD_NONE op-for-op: `__hv_gt_f(x, 0)` (1.0 / 0.0),
 /// `__hv_sqrt_f` (sqrtf), `__hv_and_f` (`gt == 0 || s == 0 ? 0 : gt == 1 ? s`).
@@ -5362,7 +5348,7 @@ fn rfilt_jit_match_hvcc_across_blocks() {
 }
 
 /// Unverified shapes are hard errors: sqrt~ inlet 1, a filter's inlet
-/// 2, sqrt~ with no input (a filter with no input lowers since cycle 82). Creation args are ignored (hvcc measured: `rpole~ 0.9` with
+/// 2, sqrt~ with no input (a filter with no input lowers). Creation args are ignored (hvcc measured: `rpole~ 0.9` with
 /// nothing on inlet 1 renders like `rpole~`).
 #[test]
 fn sqrt_rfilt_hard_errors_and_args_ignored() {
@@ -5398,8 +5384,8 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
                  #X connect 0 0 1 0;\n",
             obj
         );
-        // An unconnected inlet 0 of rpole~ / rzero~ / rzero_rev~ now lowers as hvcc's ZERO
-        // buffer (Q23; forms rp11 rz09 rr09 MATCH hvcc; 5d0d5ee1:harness/testdata/bp-cycle82/bf24/);
+        // An unconnected inlet 0 of rpole~ / rzero~ / rzero_rev~ lowers as hvcc's ZERO
+        // buffer (forms rp11 rz09 rr09 MATCH hvcc; 5d0d5ee1:harness/testdata/bp-cycle82/bf24/);
         // sqrt~ with no input stays a hard error.
         let none_res =
             build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&none).unwrap());
@@ -5414,7 +5400,7 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
     }
 }
 
-// ============ cycle 168: rsqrt~ / q8_rsqrt~ ============
+// ============ rsqrt~ / q8_rsqrt~ ============
 
 /// Pd's `sigrsqrt_perform` (d_math.c @ f009fd8d, compat>=55): the masked form
 /// `f <= 0 ? 0 : 1./sqrt(f)`, used in libpd / pdlang mode for BOTH names and in
@@ -5640,7 +5626,7 @@ fn rsqrt_inlet1_hard_error_and_args_ignored() {
     }
 }
 
-// ===== cycle 31: biquad~ + cpole~ / czero~ / czero_rev~ (signal-only) =====
+// ===== biquad~ + cpole~ / czero~ / czero_rev~ (signal-only) =====
 
 /// Left channel of a block-major render, as one stream.
 fn left_of(v: &[f32], bs: usize, nblk: usize) -> Vec<f32> {
@@ -6122,7 +6108,7 @@ fn cfilt_absent_from_unrelated_anchors() {
     }
 }
 
-// ---- cycle 32: delwrite~ / delread~ (fixed delay), ctx ABI Option A ----
+// ---- delwrite~ / delread~ (fixed delay), ctx ABI Option A ----
 
 /// hvcc's verbatim tests/pd/signal/test-delwrite.pd (byte-faithful).
 const DELAY_VERBATIM_PD: &str = "#N canvas 54 274 254 151 10;\n\
@@ -6303,7 +6289,7 @@ fn delay_hard_errors() {
         )
     };
     // A SIGNAL edge into delread~ inlet 0 (`sig~` -> `delread~`) is dropped as hvcc drops it
-    // (quotes fm8-cycle72 [D2]-[D7]): it lowers now; every other edge into delread~ keeps "incoming edge"
+    // (quotes fm8-cycle72 [D2]-[D7]): it lowers; every other edge into delread~ keeps "incoming edge"
     // (fm8_cycle72_tests::delread_other_edges_keep_refusal).
     assert!(delay_build(
         &base("delwrite~ a 10", "delread~ a 5", "#X connect 0 0 2 0;\n"),
@@ -6332,7 +6318,7 @@ fn delay_hard_errors() {
     assert!(err(&base("delwrite~ 3 10", "delread~ 3 5", "")).contains("numeric table name"));
     assert!(err(&base("delwrite~ a 10 1", "delread~ a 5", "")).contains("exactly two"));
     assert!(err(&base("delwrite~", "delread~ a 5", "")).contains("no table name"));
-    // vd~ / delread4~ with an unconnected delay-time inlet: refused in cycle 33, lowered since cycle 86 (quotes86 DL20: d = 0; lower/inletzero_cycle86_tests.rs renders it)
+    // vd~ / delread4~ with an unconnected delay-time inlet lowers (d = 0; lower/inletzero_cycle86_tests.rs renders it)
     for r in ["vd~ a", "delread4~ a"] {
         assert!(delay_build(&base("delwrite~ a 10", r, ""), &[], false, DEFAULT_MAX_SR).is_ok());
     }
@@ -6358,7 +6344,7 @@ fn delay_hard_errors() {
     let lone = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                     #X obj 10 100 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n";
     assert!(err(lone).contains("has no delread~"));
-    // cascaded delay lines: refused until cycle 95, now lowered in hvcc's per-graph order (probe dc06 = this patch, MATCH vs hvcc native + emcc)
+    // cascaded delay lines: lowered in hvcc's per-graph order (probe dc06 = this patch, MATCH vs hvcc native + emcc)
     let casc = "#N canvas 0 0 300 200 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10 40 delwrite~ a 10;\n\
                     #X obj 10 70 delread~ a 5;\n#X obj 10 100 delwrite~ b 10;\n\
                     #X obj 10 130 delread~ b 5;\n#X obj 10 160 dac~;\n#X connect 0 0 1 0;\n\
@@ -6370,7 +6356,7 @@ fn delay_hard_errors() {
                   #X obj 10 160 r~ x;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
                   #X connect 0 0 4 0;\n#X connect 5 0 3 1;\n";
     // Lowered in hvcc's order (the delay-line writes are kept leaves, before every var write;
-    // own rows 7b0a12d8:harness/forms/sweep-rows-delsr.txt, tests in lower/delsr_cycle96_tests.rs)
+    // tests in lower/delsr_cycle96_tests.rs)
     assert!(delay_build(sr, &[], false, DEFAULT_MAX_SR).is_ok());
 }
 
@@ -6530,7 +6516,7 @@ fn delay_buffer_not_an_alloca() {
     assert!(!c.contains("@pdlang_del0_buf") && c.contains("define i32 @pdlang_ctx_max_sr()"));
 }
 
-// ---- cycle 33: vd~ / delread4~ (variable delay) ----
+// ---- vd~ / delread4~ (variable delay) ----
 
 /// sig~ 0.5 -> delwrite~ a <wms> ; sig~ <ms> -> <obj> a -> dac~ L ; sig~ -> dac~ R.
 fn vd_sig_pd(obj: &str, wms: &str, ms: &str) -> String {
@@ -6653,7 +6639,7 @@ fn vd_hard_errors() {
         )
     };
     let wired = |vd: &str, extra: &str| mk(vd, &format!("#X connect 2 0 3 0;\n{}", extra));
-    // unconnected delay-time inlet: lowered since cycle 86 (d = 0)
+    // unconnected delay-time inlet: lowered (d = 0)
     assert!(delay_build(&mk("vd~ a", ""), &[], false, DEFAULT_MAX_SR).is_ok());
     // no delwrite~ of that name (and no table)
     assert!(err(&wired("vd~ b", "")).contains("no delwrite~"));
@@ -6662,7 +6648,7 @@ fn vd_hard_errors() {
     assert!(err(&wired("vd~ 3", "")).contains("numeric table name"));
     assert!(err(&wired("vd~", "")).contains("no table name"));
     // An arg after the name is ignored, as hvcc's vd~.pd reads only $1 (quotes
-    // 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [VD1]); it used to be the "exactly one arg" hard error.
+    // 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [VD1]).
     assert!(delay_build(&wired("vd~ a 5", ""), &[], false, DEFAULT_MAX_SR).is_ok());
     // fan-in into the delay-time inlet
     assert!(err(&wired("vd~ a", "#X connect 0 0 3 0;\n")).contains("fan-in"));
@@ -6706,13 +6692,13 @@ fn vd_hard_errors() {
     assert!(err(&bare("table del-n 10.5", "")).contains("integer size"));
     assert!(err(&bare("table del-n", "")).contains("integer size"));
     assert!(err(&bare("table del-n 10", "#X connect 4 0 3 0;\n")).contains("is connected"));
-    // vd~ + signal s~/r~ in one patch: refused by the cycle-32 rule until cycle 96, now lowered in hvcc's order
+    // vd~ + signal s~/r~ in one patch: lowered in hvcc's order
     let sr = wired(
         "vd~ a",
         "#X obj 300 10 s~ q;\n#X obj 300 40 r~ q;\n#X connect 0 0 5 0;\n",
     );
     assert!(delay_build(&sr, &[], false, DEFAULT_MAX_SR).is_ok());
-    // cycle-32 errors still hold with a vd~ present: read > write
+    // the fixed-delay errors still hold with a vd~ present: read > write
     let rw = wired(
         "vd~ a",
         "#X obj 300 40 delread~ a 20;\n#X connect 5 0 4 1;\n",
@@ -6945,7 +6931,7 @@ fn ctl_phasor_shapes_ctx_equals_render() {
     }
 }
 
-// ---- cycle 36: dac~ channel args + sig~/osc~ messages ----
+// ---- dac~ channel args + sig~/osc~ messages ----
 
 fn pd36(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
     let mut s = String::from("#N canvas 0 0 400 400 10;\n");
@@ -7132,7 +7118,7 @@ fn ctl_osc_messages_lower() {
     assert_ne!(p[0], b[0], "phase reset applied before sample 0");
 }
 
-/// Cycle 42 reference model of a signal-frequency osc~ (hvcc
+/// Reference model of a signal-frequency osc~ (hvcc
 /// `__hv_phasor_f` + the osc~.pd cosine stage, HV_SIMD_NONE), one channel:
 /// constant input `f` (a `sig~`), initial phase bits `ph0`, sr 48000.
 fn osc_sig_model(f: f32, ph0: u32, n: usize) -> Vec<u32> {
@@ -7191,7 +7177,7 @@ fn osc_signal_freq_ir_shape() {
         &["sig~ 1000", "osc~", "dac~"],
         &[(0, 0, 1, 0), (1, 0, 2, 0)],
     );
-    // Rule D112: hvcc's IR shape, so hvcc mode explicitly.
+    // hvcc's IR shape, so hvcc mode explicitly (the default mode is pdlang).
     let m = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap()).unwrap();
     let ll = m.print_to_string().to_string();
     assert!(
@@ -7261,7 +7247,7 @@ fn ctl_sig_osc_hard_errors() {
     assert!(build_module_from_graph(&ctx, "e", &p).is_ok());
 }
 
-// ---- cycle 37 (docs/DESIGN-args.md): creation args as hvcc's C literal ----
+// ---- creation args as hvcc's C literal (docs/DESIGN-args.md) ----
 
 /// `1 + 2^-24` is an exact binary32 MIDPOINT. Its shortest f64 repr
 /// `1.0000000596046448` is ABOVE the midpoint, so hvcc's C literal
@@ -7345,7 +7331,7 @@ fn midpoint_arg_is_not_ties_to_even() {
 }
 
 /// `osc~ 440.1`: the phase increment is `(i32)((double)440.1f * (2^32/sr))`
-/// (hvcc `sPhasor_k_updateFrequency`), NOT from the f64 440.1 (cycle-36 f1).
+/// (hvcc `sPhasor_k_updateFrequency`), NOT from the f64 440.1.
 #[test]
 fn osc_frac_freq_increment_from_f32_literal() {
     let t = ARGX_TEMPLATES[0].1;
@@ -7357,7 +7343,7 @@ fn osc_frac_freq_increment_from_f32_literal() {
         want,
         ir
     );
-    // The cycle-36 defect: the raw f64 440.1 (0x407B81999999999A) as the factor.
+    // The defect this pins: the raw f64 440.1 (0x407B81999999999A) as the factor.
     assert!(
         !ir.contains("0x407B81999999999A"),
         "f64 440.1 must not reach the IR"
@@ -7384,7 +7370,7 @@ fn delay_ms_args_lower_as_c_float_literals() {
     assert_eq!(ms.to_bits(), 0x3F80_0001);
 }
 
-// ---- cycle 38: throw~/catch~, samphold~, the mtof~ family ----
+// ---- throw~/catch~, samphold~, the mtof~ family ----
 
 /// A 1-throw `throw~ a`/`catch~ a` patch lowers to the SAME IR as the
 /// `s~ a`/`r~ a` spelling (hvcc: same send/receive objects, other prefix).

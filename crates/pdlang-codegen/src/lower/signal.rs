@@ -5,22 +5,18 @@ use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Pat
 use std::rc::Rc;
 
 // ===========================================================================
-// Cycle 11 (Phase 3 CONSOLIDATION) — ONE graph-walking lowering pass.
+// ONE graph-walking lowering pass.
 //
-// Cycle 10 added the first breadth object `*~` as a SECOND standalone builder
-// parallel to the osc~/dac~ builder, each walking a FIXED chain. Cycle 11 pays
-// that debt down: `build_module_from_graph` lowers whatever the parse gives —
-// node by node, inlet by inlet from the parsed edges — so `osc~`, `*~` and
-// `dac~` are driven from ONE path (the fixed per-chain `build_mul_module_*`
-// builders are DELETED). The two-signal `*~` form (`osc~ * osc~`, a hard error
-// in cycle 10) now works as a natural consequence of the graph walk.
+// `build_module_from_graph` lowers whatever the parse gives — node by node,
+// inlet by inlet from the parsed edges — so `osc~`, `*~` and `dac~` are driven
+// from ONE path. The two-signal `*~` form (`osc~ * osc~`) is a natural
+// consequence of the graph walk.
 //
 // It reuses the EXISTING kernels only: `osc_sample` (byte-identical phasor+poly
 // math, two true FMAs) and the plain `build_float_mul` (0 fast-math). NO new
 // DSP kernel is invented; NO fast-math flags. For `test-osc.pd` the walk emits
-// the IR of the original hand-built osc~/dac~ builder (deleted in cycle 43; its
-// output is the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render*` refs, checked byte for
-// byte by `crate::render_refs_tests`).
+// the committed `crates/pdlang-codegen/testdata/render-refs/pdlang_render*` refs, checked byte for
+// byte by `crate::render_refs_tests`.
 // ===========================================================================
 
 /// One `osc~` instance resolved from the parse: its node index, its frequency
@@ -169,7 +165,7 @@ pub(super) const PD_FILT_WORDS: usize = 2;
 pub(super) const PD_CFILT_WORDS: usize = 3;
 
 impl FilterKind {
-    /// The lop~ / hip~ / bp~ composites with init-time coefficients. The cycle-28 user filters carry no k-rate constants.
+    /// The lop~ / hip~ / bp~ composites with init-time coefficients. The user filters (`rpole~`, ...) carry no k-rate constants.
     pub(super) fn is_composite(self) -> bool {
         matches!(self, FilterKind::Lop | FilterKind::Hip | FilterKind::Bp)
     }
@@ -191,9 +187,9 @@ pub(super) struct BiquadState<'ctx> {
     pub(super) a2: FloatValue<'ctx>,
 }
 
-/// One filter-composite instance (`lop~` cycle 19; `hip~` cycle 20).
-/// All state is alloca'd in the entry block in ONE place (PLAN R13: keep state
-/// allocation centralised), zeroed, and persists across blocks for the render:
+/// One filter-composite instance (`lop~`, `hip~`).
+/// All state is alloca'd in the entry block in ONE place (state allocation
+/// is kept centralised), zeroed, and persists across blocks for the render:
 /// - `ym_ptr`: the RPole feedback slot (hvcc `sRPole_init` `ym = 0.0f`);
 /// - `x1_ptr`: hip~ only — the one-sample-delay slot of hvcc's `rzero~`
 ///   (`pd @hv_obj __del1~f`, `sDel1_init` `x = 0.0f`).
@@ -298,7 +294,7 @@ pub(super) enum Signal {
     /// (`HvUtils.h`). `llvm.maxnum.f32` is the exact LLVM equivalent of `fmaxf`:
     /// it returns the non-NaN operand when one argument is NaN (and the standard
     /// says −0 < +0 for the ordering), which a naive `fcmp ogt`+`select` does NOT
-    /// (it propagates NaN and mishandles signed zero). C1 = match hvcc, so the
+    /// (it propagates NaN and mishandles signed zero). hvcc mode matches hvcc, so the
     /// intrinsic, not a compare-select. Commutative (`max(a,b)==max(b,a)`), 0
     /// fast-math, no new kernel.
     Max(MemoKey, Rc<Signal>, BinRight),
@@ -588,7 +584,7 @@ pub(super) enum Signal {
     /// One outlet of an `expr~` -- `(memo key, the outlet's expression, the box's
     /// inlet signals in inlet order, whose semantics)`. Outlet 0 keeps the node index, outlet j >= 1
     /// `sigexpr_out_key`. Lowered per sample by `sigexpr::eval_sig_expr` (hvcc's HV_SIMD_NONE `__hv_*_f`, hvcc mode)
-    /// or, cycle 141, `sigexpr::eval_pd_sig_expr` (vanilla Pd's x_vexp, the pd modes).
+    /// or `sigexpr::eval_pd_sig_expr` (vanilla Pd's x_vexp, the pd modes).
     Expr(MemoKey, Box<pdlang_front::expr::Ex>, Vec<Signal>, ExprSem),
     /// One outlet of a libpd / pdlang-mode `fexpr~` -- `(memo key, node index,
     /// filter slot (`FilterKind::PdFexpr`, its rings), the outlet, the whole box, the box's inlet signals in inlet
@@ -604,8 +600,8 @@ pub(super) enum Signal {
     ),
     /// A libpd / pdlang-mode `tabread~` / `tabread4~` over a read-only table --
     /// `(node index, the reader and its table, index signal, onset signal (`tabread4~` only))`. Lowered per sample by
-    /// `eval::tabsig::tabsig_sample` (vanilla Pd's d_array.c as libpd.a computes it). Later cycles read a written
-    /// table's run-time slot or queue cells with it too (`TabSig::slot`, `tabsig::mtab_buf`). Cycle 164 / 165: hvcc mode
+    /// `eval::tabsig::tabsig_sample` (vanilla Pd's d_array.c as libpd.a computes it). It also reads a written
+    /// table's run-time slot or queue cells (`TabSig::slot`, `tabsig::mtab_buf`). hvcc mode
     /// uses it as the integral-index read of its libs/pd graphs (resolve.rs `resolve_hv_tabread`, no onset), over a
     /// read-only table or the slot an hvcc-mode `tabwrite~` writes.
     TabRead(
@@ -731,7 +727,7 @@ pub(super) fn adc_channels_mode(n: &pdparse::Node, pd: bool) -> Result<Vec<usize
 /// patch, connected or not (quotes [V2] [V4]; measured: an unconnected `adc~ 4` gives 4,
 /// hvcc_gen_C.txt g4). 0 without an `adc~`.
 /// Measurement only, `pdlang dev queue-diag`: the run-time queue's own verdict on `patch` after the
-/// front-end rewrites `build_graph_module` applies first ([`front_end_passes`], cycle 158: `lower_switches`
+/// front-end rewrites `build_graph_module` applies first ([`front_end_passes`]: `lower_switches`
 /// included, the graph walk's checks and warnings not), and the class check with env~ admitted; the route a real
 /// emit takes may report a different (earlier) text.
 pub fn queue_diag(patch: &Patch) -> Result<String, String> {
@@ -909,7 +905,7 @@ pub(super) fn is_cyclone_bitsafe(name: &str) -> bool {
 }
 
 // The multi-inlet cyclone transcendental abstractions ([L13]-[L15]): `is_cyclone_trig2`,
-// moved to `pdlang_control::cyclone_classes` in cycle 177.
+// in `pdlang_control::cyclone_classes`.
 pub(crate) use pdlang_control::cyclone_classes::is_cyclone_trig2;
 
 /// The cyclone comparison / bitwise signal ops (`Signal::Cmp`).

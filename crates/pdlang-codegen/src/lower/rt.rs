@@ -3062,7 +3062,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             (node, slot, p)
         })
         .collect();
-    // Appended after every cycle-35 cell: additive layout: the
+    // Appended after every static-schedule cell: additive layout: the
     // message-driven osc~ increment cells (initial value = the arg's increment,
     // exactly as the constant osc~), then the sig~ value cells (= the arg).
     let kosc: Vec<(usize, usize, PointerValue)> = cp

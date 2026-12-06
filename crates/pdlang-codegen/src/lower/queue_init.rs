@@ -321,7 +321,7 @@ pub(super) struct QLayout {
     pub(super) dummy: usize,
     /// `q_hcnt` (pending host messages), only with host targets (else == words).
     pub(super) hcnt: usize,
-    /// The first word of the env~ region (== the pre-cycle-64 word count; empty without
+    /// The first word of the env~ region (== the word count without env~; empty without
     /// env~): per env~ in plan order `n` (i32), then `window` hanning weights, then `2 * window` buffer.
     env: usize,
     /// pd mode, `QueuePlan::pd`: the first of the eight pd words, four f64 at `align 4`: the least
