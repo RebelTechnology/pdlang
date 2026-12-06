@@ -127,7 +127,7 @@ const P64A: &str = "#N canvas 0 0 400 300 10;\n#X obj 10 10 sig~ 0.5;\n#X obj 10
                         #X obj 10 90 print E;\n#X obj 120 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
                         #X connect 0 0 3 0;\n";
 
-/// [Q1] [Q2]: the stamp is the process() call's START + 1 (blocks of 1000: 1001, 1001, 2001, 2001; blocks of 1:
+/// The stamp is the process() call's START + 1 (blocks of 1000: 1001, 1001, 2001, 2001; blocks of 1:
 /// the completing frame + 1), the value equals the f32 reference, a message queued in the LAST frame of the
 /// render does not run inside it.
 #[test]
@@ -156,7 +156,7 @@ fn env_stamp_is_block_start_plus_one() {
     assert_eq!(pe.len(), 3);
 }
 
-/// [E5] window / period args on a ramp (p64b's class) and an env~ value driving a queue sig~ (p64c's class): the
+/// Window / period args on a ramp (p64b's class) and an env~ value driving a queue sig~ (p64c's class): the
 /// sig~ takes the value from the frame after the window completes; partitions agree.
 #[test]
 fn env_args_ramp_and_sig_target() {

@@ -15,7 +15,7 @@ fn parse(pd: &str) -> Patch {
 
 const B: usize = pdparse::SUB_BASE;
 
-/// The S5 flattening records every control outlet of a sub-canvas with its in-canvas sources ([O8] [O9]),
+/// The S5 flattening records every control outlet of a sub-canvas with its in-canvas sources,
 /// connected in the parent (p70a's two) or not (p70c's outlet 2, fed by `+ 1`); a flat patch records none.
 #[test]
 fn hv_outlets_recorded() {
@@ -35,7 +35,7 @@ fn hv_outlets_recorded() {
     assert!(flat.hv_outlets.is_empty());
 }
 
-/// Rule G ([O1]-[O10]): the outlet leaves decide. p70a: outlet object 5 (sig~ 7's snapshot~) is the first leaf;
+/// Rule G: the outlet leaves decide. p70a: outlet object 5 (sig~ 7's snapshot~) is the first leaf;
 /// p70b: the same one level up (`pd Y` before `pd X` inside `pd outer`); p70c: an UNCONNECTED outlet (object 6,
 /// via `+ 1`) puts sig~ 3's snapshot~ first -- the cycle-66 delay model refuses that shape (its `+ 1` leaf).
 #[test]

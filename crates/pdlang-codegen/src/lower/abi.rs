@@ -554,8 +554,8 @@ pub(super) fn emit_block_loop<'ctx>(
             .all(|s| matches!(s, SigCtl::Thr(_) | SigCtl::Env(_)));
     // Each split snapshot~'s last input in the run (an entry alloca, a register after mem2reg), by snapshot~.
     let mut snap_last: Vec<(usize, PointerValue<'ctx>)> = Vec::new();
-    // An env~ message's stamp is the process() call's START + 1 ([Q1]:
-    // hv_getCurrentSample = blockStartTimestamp), read once before the frame loop.
+    // An env~ message's stamp is the process() call's START + 1
+    // (hv_getCurrentSample = blockStartTimestamp), read once before the frame loop.
     let env_ts: Option<IntValue<'ctx>> = match ctl {
         Some(cl)
             if cl
@@ -1386,7 +1386,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         cache.insert(node_key(*node), f32t.const_float(0.0));
                     }
                     // A queue-driven bp~'s coefficients, read after this sample's due messages
-                    // ([Q1], [B5]: __hv_biquad_k_f reads them from the struct every sample).
+                    // (__hv_biquad_k_f reads them from the struct every sample).
                     // A pd-mode bp~'s are Pd's coefficients from its centre-frequency cell (q_bp_coefs).
                     for (k, (node, w)) in q.bp_words.iter().enumerate() {
                         let v = if blk_on {
@@ -1964,7 +1964,7 @@ pub(super) fn emit_block_loop<'ctx>(
             store_at(builder, f32t, out_r, idx_r, sample_r);
         }
         // The signal -> control objects, after this sample's messages and its
-        // signal [O1]: hvcc runs __hv_sample_f / __hv_schmitt_f in the chunk's signal functions.
+        // signal: hvcc runs __hv_sample_f / __hv_schmitt_f in the chunk's signal functions.
         if let (Some(cl), Some(now_v)) = (ctl, now_cur) {
             if let Some((t, sc)) = cl
                 .timed
@@ -1984,7 +1984,7 @@ pub(super) fn emit_block_loop<'ctx>(
                 };
                 // Every `snapshot~`, in hvcc's signal-function order (SigCtl::snaps).
                 for (k, (arm, vp)) in sc.snap.iter().copied().enumerate() {
-                    // __hv_sample_f [N2]: an armed read stores this sample and resets the slot.
+                    // __hv_sample_f: an armed read stores this sample and resets the slot.
                     let v = input(&g.sig_snap[k], &mut cache);
                     if sc.pd_snap {
                         // Pd's `snapshot_tilde_perform` (`d_ctl.c:454-463`, `:476`) stores
@@ -2030,7 +2030,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     builder.build_store(arm, i32t.const_zero()).unwrap();
                 }
                 if let Some(th) = &sc.thr {
-                    // __hv_schmitt_f, HV_SIMD_NONE [T4]: the counter decrements first; a triggered
+                    // __hv_schmitt_f, HV_SIMD_NONE: the counter decrements first; a triggered
                     // schmitt below rVal (counter 0) rests -> outlet 1, an idle one at or above tVal
                     // triggers -> outlet 0; the bang is stamped with this sample.
                     let val = input(g.sig_thr, &mut cache);
@@ -2182,8 +2182,8 @@ pub(super) fn emit_block_loop<'ctx>(
             }
         }
         // Each queue-lowered env~ after this sample's signal (sEnv_process among the signal
-        // functions, [E7]), in hvcc's signal order; a completed window queues its message (dispatched before
-        // the NEXT sample, [Q2]).
+        // functions), in hvcc's signal order; a completed window queues its message (dispatched before
+        // the NEXT sample).
         if let (Some(cl), Some(ts)) = (ctl, env_ts) {
             // Pd mode calls its env~ kernels below, with the threshold~ ones.
             if let Some(q) = cl.queue.as_ref().filter(|q| q.pd.is_none()) {

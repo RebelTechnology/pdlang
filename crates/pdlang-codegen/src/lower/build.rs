@@ -3224,7 +3224,7 @@ fn bgm_filt_user<'ctx>(
         FilterKind::Vcf => {
             // vcf~. Its own sr prefix (no other filter's
             // IR moves): kw = (sr_f != 0) ? 6.28319f / sr_f : 0 (the loadbang `/` of msg `6.28319 $1`
-            // <- samplerate~, cBinop DIVIDE [V10]); the q chain's three values are compile-time
+            // <- samplerate~, cBinop DIVIDE); the q chain's three values are compile-time
             // constants (`control::vcf_q_values`); then `sCPole_init` ymr = ymi = 0.0f.
             let sr_f = builder
                 .build_float_trunc(sr, f32t, &format!("vcf{}_srf", i))
