@@ -851,6 +851,15 @@ here). New hvcc quotes: `35ea9b65:harness/evidence/ctlqueue-cycle46/hvcc_C_quote
 (`build_queue`, `QueuePlan`, `QSim`, the reference machine `QMachine`), `crates/pdlang-codegen/src/lower/` (`build_queue_init`,
 `build_queue_fns`, `emit_queue_delivery`). Layout: `docs/STATE-ABI.md` 4r.
 
+**The reference machine's run bound.** hvcc mode builds loops hvcc's own C never leaves either (a `[f]` x `[+ 1]` fed
+back into the `[f]`'s left inlet, an `until` counting to 1e+30 past the 2^24 its `[f]` x `[+ 1]` sticks at, a float sent back
+into a running `until` at every step); the pd modes stop the same patches at Pd's stack limit in the plan itself. So that a
+unit test meeting such a plan fails at once instead of running forever, `QMachine` (only tests run it) counts, per dispatch
+(one queue node's message with every delay it flushes), the `QStmt::Loop` iterations and the `QStmt::CallSelf` nesting:
+past `REF_LOOP_STEPS` (2^22) iterations or `REF_CALL_DEPTH` (2^12) nested calls it panics with `REF_RUN_UNBOUNDED`
+("the queue's reference machine stopped an unbounded run: the patch loops without end in one message dispatch ..."),
+naming the target. Every test's largest dispatch runs 2001 iterations and 498 nested calls. The compiled code is unchanged.
+
 **When.** Only a patch the cycle-45 timed path refuses with "needs hvcc's run-time message queue" (TIMED_QUEUE_REFUSAL: a
 `metro`, a control `line`, a `del` / `pipe` whose output reaches its own left inlet) tries the queue. Every patch the static
 or the timed path lowers keeps its plan, IR and bytes (`--compare-bin` vs the cycle base: corpus 2388 / 0 differing,
