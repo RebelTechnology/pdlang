@@ -633,6 +633,10 @@ file order, then `table` objects in node order); every earlier patch keeps its l
   sample the 64 staged writes are committed, so a reader sees a tick's writes from the next tick on, as in Pd (whose
   readers run first). The readers read words 130- of the slot instead of the constant copy. Render ABI: the same
   layout in an internal global, re-initialised at every call.
+  In the block loop (a writer no `set` re-targets) the run's place in the tick gives a sample's place; off a cut tick
+  (a patch with no block unit) word 1 is then the tick's mark instead (i32, init 0): 1 once a run of the tick recorded (`phase < n` at the run's start, after its
+  command). A run whose writers are all idle stages nothing, and only a marked tick commits; the commit then sets
+  words 2-65 back to -1 and the mark to 0, so every tick starts with no staged write. The layout and size are as above.
   Run-time queue (4r): two cells per writer (`QueuePlan::tabw_cells`), the `start` onset and a pending command (0 none,
   1 `start` / `bang`, 2 `stop`), both 0 at init; a tick's last message wins, and the signal side sets
   `phase = onset > 0 ? trunc(onset) : 0` (start) or MAX_PHASE (stop) and clears the command. A writer that takes no

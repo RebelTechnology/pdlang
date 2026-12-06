@@ -85,8 +85,9 @@ pub(in crate::lower) struct TabWAlt {
 }
 
 /// Cycle 147: the words of a `FilterKind::PdTab` slot: 0 the writer's phase (f32, Pd's `d_phase`; any value >= the
-/// table's size is MAX_PHASE, not recording), 1 the sample's index in Pd's 64-sample tick (i32), then the tick's
-/// staged writes, 64 indices (i32, -1: none) and 64 values (f32), then the table's points.
+/// table's size is MAX_PHASE, not recording), 1 the sample's index in Pd's 64-sample tick (i32; for a writer the
+/// block loop steps by runs, the tick's mark instead: [`tabw_run_rec`]), then the tick's staged writes, 64 indices
+/// (i32, -1: none) and 64 values (f32), then the table's points.
 pub(in crate::lower) const TABW_PH: usize = 0;
 pub(in crate::lower) const TABW_TICK: usize = 1;
 pub(in crate::lower) const TABW_IDX: usize = 2;
@@ -1995,6 +1996,35 @@ fn tr4_split_f32<'ctx>(
     (i, fr, low)
 }
 
+/// The pd modes' `tabread~` index of an f32 `x` before Pd's clamps (`if (index < 0) index = 0; else if (index >
+/// maxindex) index = maxindex`): `fptoui.sat(x)` read as signed. x86's `cvttss2si` gives trunc(x) for |x| < 2^31 and
+/// INT_MIN for NaN and |x| >= 2^31; the saturating form gives trunc(x) for 0 <= x < 2^31, 0 for NaN and x < 1, and
+/// for x >= 2^31 an unsigned value of 2^31 or more (UINT_MAX from 2^32 up), negative as signed. Where the two
+/// differ, both are negative or 0, which the first clamp takes to 0, so the clamped index is the same for every f32
+/// (checked on 1,531,188 patterns x 6 table lengths, docs/OWL-PROFILING.md 29.3). On ARM it is the `vcvt` alone: no
+/// range compare, `vmrs` or INT_MIN select per sample.
+fn tabread_index<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    x: FloatValue<'ctx>,
+) -> IntValue<'ctx> {
+    let sat = module
+        .get_function("llvm.fptoui.sat.i32.f32")
+        .unwrap_or_else(|| {
+            let ty = i32t.fn_type(&[f32t.into()], false);
+            module.add_function("llvm.fptoui.sat.i32.f32", ty, None)
+        });
+    builder
+        .build_call(sat, &[x.into()], "tr_i")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("a value")
+        .into_int_value()
+}
+
 fn load_at<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -2026,7 +2056,13 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
     use inkwell::FloatPredicate as F;
     // A table `array size` resizes at run time is read at its current length.
     let len = mtab_len(builder, qrt, t);
-    let own = tabsig_sample_len(module, builder, f32t, i32t, t, x, onset, buf, len);
+    // hvcc mode's reader: a `hv.` table, or a table hvcc's queue holds in cells (its plain name; the pd modes' queue
+    // has its Pd-time part, `QueueRt::pd`).
+    let hv_cells = |t: &TabSig| {
+        qrt.is_some_and(|q| q.pd.is_none() && q.mtab_words.iter().any(|(n, _, _)| *n == t.name))
+    };
+    let hv = hv_named(t) || hv_cells(t);
+    let own = tabsig_sample_mode(module, builder, f32t, i32t, t, x, onset, buf, len, hv);
     if t.alts.is_empty() {
         return own;
     }
@@ -2047,7 +2083,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
         let vk = if a.data.is_empty() {
             f32t.const_zero()
         } else {
-            tabsig_sample_len(
+            tabsig_sample_mode(
                 module,
                 builder,
                 f32t,
@@ -2057,6 +2093,7 @@ pub(in crate::lower) fn tabsig_read_sel<'ctx>(
                 onset,
                 mtab_buf(builder, qrt, a),
                 mtab_len(builder, qrt, a),
+                hv_named(a) || hv_cells(a),
             )
         };
         let hit = builder
@@ -2094,7 +2131,9 @@ pub(in crate::lower) fn tabsig_sample<'ctx>(
 }
 
 /// [`tabsig_sample`] over a table whose current length is `len` (an i32 from 1 to `t.data`'s length, [`mtab_len`]);
-/// `None`: `t.data`'s length. The points from `len` up are never read.
+/// `None`: `t.data`'s length. The points from `len` up are never read. (The unit tests' entry; the lowering calls
+/// [`tabsig_read_sel`], which also tells hvcc mode's readers by the queue.)
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabsig_sample_len<'ctx>(
     module: &Module<'ctx>,
@@ -2106,6 +2145,33 @@ pub(in crate::lower) fn tabsig_sample_len<'ctx>(
     onset: Option<FloatValue<'ctx>>,
     buf: Option<PointerValue<'ctx>>,
     len: Option<IntValue<'ctx>>,
+) -> FloatValue<'ctx> {
+    let hv = hv_named(t);
+    tabsig_sample_mode(module, builder, f32t, i32t, t, x, onset, buf, len, hv)
+}
+
+/// Whether `t` is the table of an hvcc-mode reader by its name: resolve.rs `resolve_hv_tabread` names a table nothing
+/// writes at run time, or one an hvcc-mode `tabwrite~` writes, `hv.<name>`. (A table control `tabwrite` boxes write
+/// keeps its own name: [`tabsig_read_sel`] tells it by the queue.)
+fn hv_named(t: &TabSig) -> bool {
+    t.name.starts_with("hv.")
+}
+
+/// [`tabsig_sample_len`], `hv` saying whether the reader is hvcc mode's integral read, whose IR keeps x86's
+/// conversion (C3: hvcc mode's IR moves only for a parity fix); the pd modes' `tabread~` index takes the saturating
+/// conversion ([`tabread_index`]).
+#[allow(clippy::too_many_arguments)]
+fn tabsig_sample_mode<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    t: &TabSig,
+    x: FloatValue<'ctx>,
+    onset: Option<FloatValue<'ctx>>,
+    buf: Option<PointerValue<'ctx>>,
+    len: Option<IntValue<'ctx>>,
+    hv: bool,
 ) -> FloatValue<'ctx> {
     use inkwell::IntPredicate as I;
     let n = t.data.len() as u64;
@@ -2119,8 +2185,13 @@ pub(in crate::lower) fn tabsig_sample_len<'ctx>(
     if !t.interp {
         let g = buf.unwrap_or_else(|| table_global(module, f32t, t));
         let max = less(1, "tr_max");
-        // `int index = *in` (cvttss2si; f32 has no value in (-2^31 - 1, -2^31)).
-        let i = cvtt_i32(builder, i32t, x, -2147483649.0, "tr");
+        // `int index = *in` (cvttss2si; f32 has no value in (-2^31 - 1, -2^31)); the pd modes' saturating form
+        // gives the same index once clamped ([`tabread_index`]).
+        let i = if hv {
+            cvtt_i32(builder, i32t, x, -2147483649.0, "tr")
+        } else {
+            tabread_index(module, builder, f32t, i32t, x)
+        };
         let neg = builder
             .build_int_compare(I::SLT, i, i32t.const_zero(), "tr_neg")
             .unwrap();
@@ -2471,7 +2542,8 @@ pub(in crate::lower) fn tabw_sample_sel<'ctx>(
 /// `pts` is the word of the first point from `pts_base` (B2: the points block's base for a split written
 /// table, else `base`); `pts_base` is `None` when the points follow the header in `base` (unchanged IR).
 /// `place` is the sample's place in the tick when the caller knows it (the block loop's runs, which never cross a
-/// tick): the write is staged there and the caller commits the tick ([`tabw_commit`]) after the run that ends it.
+/// tick): the write is staged there and the caller commits the tick ([`tabw_run_commit`]; [`tabw_commit`] in a cut tick's first segment) after
+/// the run that ends it.
 /// `None`: the slot's own counter (TABW_TICK) gives the place and the tick's last sample commits.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn tabw_sample<'ctx>(
@@ -2666,6 +2738,121 @@ pub(in crate::lower) fn tabw_apply<'ctx>(
         .into_float_value();
     let ph1 = tabw_decode(module, builder, ph0, cp, nm);
     builder.build_store(php, ph1).unwrap();
+}
+
+/// A block loop's run header, after the run's command ([`tabw_apply`]): whether the pd-mode `tabwrite~` in the slot
+/// at `base` (a table of `n` points) records in this run (Pd's `phase < endphase`). No message reaches it inside a
+/// run, and only recording moves the phase, so a writer idle at the run's start stays idle to its end, and the block
+/// loop runs a run with every such writer idle on a copy of the body that holds no writer code. A recording run
+/// marks the tick (word [`TABW_TICK`], which a writer stepped by runs keeps no counter in): only a marked tick has
+/// staged writes to commit ([`tabw_run_commit`]).
+pub(in crate::lower) fn tabw_run_rec<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    n: u64,
+    nm: &str,
+) -> IntValue<'ctx> {
+    use inkwell::FloatPredicate as F;
+    let llctx = module.get_context();
+    let f32t = llctx.f32_type();
+    let i32t = llctx.i32_type();
+    let word = |w: usize, s: &str| {
+        tabw_word(
+            builder,
+            i32t,
+            base,
+            i32t.const_int(w as u64, false),
+            &format!("{}_{}", nm, s),
+        )
+    };
+    let ph = builder
+        .build_load(f32t, word(TABW_PH, "hphp"), &format!("{}_hph", nm))
+        .unwrap()
+        .into_float_value();
+    let rec = builder
+        .build_float_compare(
+            F::OLT,
+            ph,
+            f32t.const_float(n as f64),
+            &format!("{}_hrec", nm),
+        )
+        .unwrap();
+    let mp = word(TABW_TICK, "hmkp");
+    let mk = builder
+        .build_load(i32t, mp, &format!("{}_hmk", nm))
+        .unwrap()
+        .into_int_value();
+    let mk1 = builder
+        .build_select(rec, i32t.const_int(1, false), mk, &format!("{}_hmk1", nm))
+        .unwrap();
+    builder.build_store(mp, mk1).unwrap();
+    rec
+}
+
+/// The commit of a pd-mode `tabwrite~` stepped by runs ([`tabw_run_rec`]) after a run that ends a tick (`tend`): only
+/// a tick a recording run marked commits, through [`tabw_commit`]; then every staged index is set back to -1 and the
+/// mark cleared, so each tick starts with no staged write (the slot's init sets them so) and a run that does not
+/// record need not touch its places in the tick. An unmarked tick commits nothing.
+#[allow(clippy::too_many_arguments)]
+pub(in crate::lower) fn tabw_run_commit<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    base: PointerValue<'ctx>,
+    pts: u64,
+    pts_base: Option<PointerValue<'ctx>>,
+    tend: IntValue<'ctx>,
+    nm: &str,
+) {
+    use inkwell::IntPredicate as I;
+    let llctx = module.get_context();
+    let i32t = llctx.i32_type();
+    let word = |w: usize, s: &str| {
+        tabw_word(
+            builder,
+            i32t,
+            base,
+            i32t.const_int(w as u64, false),
+            &format!("{}_{}", nm, s),
+        )
+    };
+    let mp = word(TABW_TICK, "emkp");
+    let mk = builder
+        .build_load(i32t, mp, &format!("{}_emk", nm))
+        .unwrap()
+        .into_int_value();
+    let marked = builder
+        .build_int_compare(I::NE, mk, i32t.const_zero(), &format!("{}_emarked", nm))
+        .unwrap();
+    let due = builder
+        .build_and(tend, marked, &format!("{}_edue", nm))
+        .unwrap();
+    let bdo = llctx.append_basic_block(func, &format!("{}.rcommit", nm));
+    let bnext = llctx.append_basic_block(func, &format!("{}.rcend", nm));
+    builder.build_conditional_branch(due, bdo, bnext).unwrap();
+    builder.position_at_end(bdo);
+    tabw_commit(
+        module,
+        builder,
+        func,
+        base,
+        pts,
+        pts_base,
+        llctx.bool_type().const_all_ones(),
+        nm,
+    );
+    builder
+        .build_memset(
+            word(TABW_IDX, "eidxp"),
+            4,
+            llctx.i8_type().const_all_ones(),
+            i32t.const_int(64 * 4, false),
+        )
+        .unwrap();
+    builder.build_store(mp, i32t.const_zero()).unwrap();
+    builder.build_unconditional_branch(bnext).unwrap();
+    builder.position_at_end(bnext);
 }
 
 /// When `due`: commit the 64 writes a pd-mode `tabwrite~` staged in its slot at `base` over a tick (index -1:

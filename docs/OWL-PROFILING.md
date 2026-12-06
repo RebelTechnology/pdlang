@@ -2372,3 +2372,71 @@ llvm-mca output (`static/base/`); the censuses (`static/census/`); hvcc's gcc ob
 (`static/hvgcc_ds/`); the linked patches' disassembly and the traces (`static/owl/`); the IR variants and their
 outputs (`var/`, `var/out1/`; `var/out_unrolled/` without `-unroll-count=1`); the logs, with the `12245d8d` object
 comparison (`logs/objects_12245d8d_vs_head.txt`).
+
+### 29.4 F1 and F3 built: the idle writer's run and `tabread~`'s index (static, base `2efa0db5` -> this change)
+
+F1 and F3 of 29.3 are built in both pd modes (`lower/abi.rs` the block loop, `lower/eval/tabsig.rs`); F2 is not.
+The block loop's run header tests each pd-mode `tabwrite~` once (phase < its table's length) and marks the tick in
+the slot's word 1 when one records; a picker block (`%i.pick`) enters the recording copy of the body (`%i.body`)
+or the idle copy (`%i.body.idle`, no writer code; the writer's input is still evaluated). The run's end commits
+only a marked tick, then resets the 64 staged indices to -1 and the mark to 0, so a later idle run in any tick
+finds its slots clear and writes nothing (STATE-ABI.md, the block-loop mark). A patch without a pd-mode
+`tabwrite~` emits the loop as before. `tabread~`'s index is `llvm.fptoui.sat` in the pd modes; hvcc mode's readers
+keep `cvttss2si`'s form, so hvcc mode's IR does not move. Measured with 29's method on the branch's release build
+against the base's, the same flags and `sampletest.pd`.
+
+**The loop census** (`harness/loop_census.py --receives device`; IR / asm instructions a sample):
+
+| Mode | M7 base | M7 branch | M4 base | M4 branch |
+|---|---|---|---|---|
+| hvcc | 73 / 69 | 73 / 69 | 73 / 73 | 73 / 73 |
+| libpd | 51 / 59 | 73 / 74 (`i.body:1,i.body.idle:1`) | 51 / 59 | 73 / 74 (two loops) |
+| pdlang | 51 / 57 | 73 / 74 (`i.body:1,i.body.idle:1`) | 51 / 57 | 73 / 74 (two loops) |
+
+The census sums every loop it finds headed by an `i.body*` block, so on the branch it adds the two copies, of which
+a run executes one: its pd-mode rows are not a per-sample cost. Each copy alone, from the llc assembly
+(`static/idle.sh`, `static/loopby.py`; llvm-mca `-iterations=100`, cycles a sample):
+
+| pdlang mode (libpd mode) | M7 loop instr / mca | M4 loop instr / mca | run header (`%blk.hdr` loop) M7 / M4 instr |
+|---|---|---|---|
+| base: the one loop | 57 (59) / 51.02 | 57 (59) / 58.01 (61.01) | 180 (136) / 202 (154) |
+| branch: recording copy | 52 (52) / 51.02 (50.02) | 51 (51) / 51.01 (52.01) | 217 (159) / 238 (178) |
+| branch: idle copy | 22 (22) / 27.02 | 23 (23) / 24.01 | (the same header) |
+
+The idle copy is 29.3's F1 + F3 variant on the M7 (22 against 21 instructions, 27 mca) and 2 cycles better on the
+M4. The recording copy has F3's gain in instructions (52 / 51 against 57) and on the M4 in cycles (51 against
+58); on the M7 its cycles do not move. The header grows by 37 instructions on the M7 (36 on the M4), most of them on
+the commit's rare path (the reset's `__aeabi_memset4` call); the per-run additions are about 10: the record test
+(`vcmp`, `vmrs`, branch), the mark's load, select and store, and the commit's mark test (load, compare, branch).
+
+**The block estimate** (cycles per block of 128, two ticks; 29.1's linked header, tail and commit cycles, M7 106.02
++ 21.02 + 52.02 per 16 slots, M4 144.01 + 24.01 + 116.01, with the branch's loop; the header's ~10 added
+instructions a run are not counted):
+
+| pdlang mode | M7 | M4 |
+|---|---|---|
+| base (29.1) | 7,201 | 8,689 |
+| branch, idle writer (the pedal: no commit) | 2 x (127.04 + 64 x 27.02) = 3,713 | 2 x (168.02 + 64 x 24.01) = 3,409 |
+| branch, recording writer (commit every tick) | 2 x (127.04 + 64 x 51.02 + 4 x 52.02) = 7,201 | 2 x (168.02 + 64 x 51.01 + 4 x 116.01) = 7,793 |
+| hvcc 0.17.3 on the device | 4,021 | 5,770 |
+
+On the pedal the idle writer's block is estimated 48% below the base on the M7 and 61% below on the M4, and 8% and
+41% below hvcc 0.17.3's device figures. **.text** (`pdlang_process` object, `measure.sh`): pdlang mode 3,992 ->
+4,136 bytes on the M7 (+144), 4,148 -> 4,320 on the M4 (+172); libpd mode 3,640 -> 3,832 (+192) and 3,788 ->
+3,900 (+112); hvcc mode 1,904 / 1,988, unchanged. The device re-measure stays the operator's (D16).
+
+```sh
+# both trees' release builds; the objects, IR, llc loops and mca (the image, the pdlang worktree)
+ci/container.sh run sh <ev384>/static/measure.sh <base pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
+ci/container.sh run sh <ev384>/static/measure.sh <branch pdlang> $SCRATCH_DIR/m/br <copy of sampletest.pd>
+# each copy's loop and the run header's size
+ci/container.sh run sh <ev>/static/idle.sh $SCRATCH_DIR/m/base
+ci/container.sh run sh <ev>/static/idle.sh $SCRATCH_DIR/m/br
+# the census, per CPU, per tree
+ci/container.sh run python3 harness/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc_<tree>_<cpu> --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
+```
+
+`<ev384>` is 29.3's evidence directory; `<ev>` is `.10km/evidence/cycle385-worker1-1yxx7hv0/`: `static/base/` and
+`static/br/` (each build's object, IR, loops and mca, with the idle copy's `*.idle.loop.s` and `*.idle.mca`),
+`static/{base,br}_idle.txt`, `static/{base,br}.txt`, the censuses (`static/lc_{base,br}_cortex-m{7,4}/`) and the
+scripts.
