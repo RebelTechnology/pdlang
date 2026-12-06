@@ -430,3 +430,15 @@ fn pd_midiout_sends_the_port_with_each_byte() {
         ["6511de55: 9 0"]
     );
 }
+
+/// A message with a symbol selector into the pd modes' midiout sends nothing, as in Pd: a `symbol foo` reaches
+/// `midiout_list` as one symbol atom, which it skips, and `foo 1` has no method (Pd posts "midiout: no method for
+/// 'foo'", which pdlang does not); a float after them still sends.
+#[test]
+fn pd_midiout_sends_nothing_for_a_symbol_selector() {
+    let pd = at_load(
+        "midiout",
+        &[(0, "symbol foo"), (0, "foo 1"), (0, "foo"), (0, "5")],
+    );
+    assert_eq!(pd_sends(&pd), ["6511de55: 5 0"]);
+}

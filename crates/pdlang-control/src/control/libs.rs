@@ -1265,7 +1265,9 @@ pub(super) const PD_LIB_POLYTOUCHOUT: &str = r#"#N canvas 259 393 278 331 10;
 /// `outmidi_byte`, at f009fd8d). The byte is `(int)` and 0..255. The port is Pd's `x_portno >= 1 ? (int)(x_portno - 1)
 /// : 0` clamped to 0..4095 (`[- 1]` -> `[clip 0 4095]` -> `[i]`), computed when the port is stored (the argument at
 /// load, then each float into the port inlet, which sends nothing) and held in the `pack`'s cold inlet. A `[route
-/// float]` passes each head atom that is a float and drops a symbol one, as `midiout_list` skips it.
+/// float]` passes each head atom that is a float and drops a symbol one, as `midiout_list` skips it; the `[route list
+/// float]` at the data inlet drops a message with a symbol selector (`symbol foo`, whose one atom Pd skips, and `foo 1`,
+/// which has no method in Pd).
 pub(super) const PD_LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
 #X obj 56 22 inlet data;
 #X obj 160 22 inlet port;
@@ -1282,7 +1284,10 @@ pub(super) const PD_LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
 #X obj 160 110 - 1;
 #X obj 160 140 clip 0 4095;
 #X obj 160 165 i;
-#X connect 0 0 5 0;
+#X obj 56 36 route list float;
+#X connect 0 0 15 0;
+#X connect 15 0 5 0;
+#X connect 15 1 5 0;
 #X connect 5 1 6 0;
 #X connect 6 0 8 0;
 #X connect 8 0 9 0;
