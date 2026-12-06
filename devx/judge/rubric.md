@@ -4,7 +4,7 @@ Source: `docs/PROPOSAL-DEVX-SUITE.md` section 5. The 1, 3 and 5 anchors are the 
 anchors are interpolated here: a 2 is "closer to the 1 anchor than to the 3 anchor", a 4 is "closer to the 5 anchor than to
 the 3 anchor", with the concrete markers below. The judge scores whole numbers 1 to 5 per dimension, with evidence.
 
-Who scores: the separate DevX judge (PLAN E1, proposal section 10.1). Not the loop judge, not the engineer who built the
+Who scores: the separate DevX judge (proposal section 10.1). Not a reviewer of pdlang's code, not the developer who built the
 suite. The deterministic half (exit codes, mentions, artifact checks, counts) is scored by `run_devx.py` and is NOT repeated here.
 
 ## Dimensions
@@ -129,5 +129,5 @@ Can the tool be driven from make, CI and editors.
 
 ## What this rubric does not cover
 
-Integration scenarios (B01 to B05) are not in suite v0 and B03 (embedded integration) is N/A by the operator's decision
-(proposal section 10.4). Held-out scenarios belong to the operator and are not in this repository.
+Integration scenarios (B01 to B05) are not in suite v0 and B03 (embedded integration) is N/A
+(proposal section 10.4). Held-out scenarios belong to the suite's maintainer and are not in this repository.

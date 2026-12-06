@@ -1,6 +1,6 @@
 {
-  "status": "provisional: operator to confirm",
-  "proposed_by": "w1-devx0 (cycle 96), the engineer who built suite v0. These are NOT hand-scored by a human yet. The operator confirms or replaces them; until then a judge run's calibration check is advisory.",
+  "status": "provisional: maintainer to confirm",
+  "proposed_by": "the developer who built suite v0. These are NOT hand-scored by a human yet. The suite's maintainer confirms or replaces them; until then a judge run's calibration check is advisory.",
   "anchors": "devx/judge/rubric.md",
   "scores": {
     "CAL-1": {"localisation": 5, "cause_fix": 5, "verbosity": 5, "patcher_vocabulary": 5},

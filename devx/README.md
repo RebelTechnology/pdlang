@@ -1,9 +1,9 @@
 # devx: the pdlang developer-experience suite (v0)
 
-Design: `docs/PROPOSAL-DEVX-SUITE.md` (PLAN D57, D107; adopted for Phase 4a). This directory is suite v0: the runner, the
+Design: `docs/PROPOSAL-DEVX-SUITE.md`. This directory is suite v0: the runner, the
 rubric, the judge prompt, the calibration set, and 12 scenarios (A01, A02, A07, A08, C01 to C06, D01, D05). It measures how
 pleasant and efficient pdlang is to use, next to hvcc (Python to C to cc), clang (the convention reference) and Pd vanilla
-(N/A until Phase 4b).
+(N/A: not installed in the image).
 
 Two halves:
 
@@ -12,9 +12,9 @@ Two halves:
   machine-readable errors. A failed check is a finding, not a test failure. The C (diagnostics) scenarios check no line
   length (`max_line_length` stays for other uses): pdlang prints each message whole on its line and each note as a fact
   of its own, wrapping only on a terminal (docs/CLI.md "Diagnostics").
-- **Judged half**, scored by the separate DevX judge (PLAN escalation E1, proposal section 10.1): discoverability, effort,
+- **Judged half**, scored by the separate DevX judge (proposal section 10.1): discoverability, effort,
   localisation, cause and fix, verbosity, patcher vocabulary, runtime traceability, scriptability. The runner never scores
-  these: reports show `pending (E1)`.
+  these: reports show `pending (judge)`.
 
 ## Run it
 
@@ -26,7 +26,7 @@ python3 devx/run_devx.py run                    # builds pdlang (cargo build int
 python3 devx/run_devx.py run --only C02 D01     # scenario ids or prefixes
 python3 devx/run_devx.py run --tools pdlang,hvcc --no-build
 # output: $SCRATCH_DIR/devx-run/<run-id>/<scenario>/<tool>/{transcript.json,transcript.txt,work/}, run.json, report.{json,md}
-python3 devx/run_devx.py report <run-dir> devx/reports/DEVX-<name> [--observed <md>] [--publish devx/reports/<dir>]
+python3 devx/run_devx.py report <run-dir> <out>/DEVX-<name> [--observed <md>] [--publish <out>/<dir>]
 python3 devx/run_devx.py judge-packet <run-dir> <out-dir> [--seed S]      # blinded packets + LABEL-KEY.json
 python3 devx/run_devx.py aggregate <samples-dir> [--packets <out-dir>]    # median, spread flag, calibration flag
 python3 devx/run_devx.py calibration <run-dir> <out-dir>                  # rewrite CAL-*.txt from judge/calibration/sources.json
@@ -35,7 +35,7 @@ bash ci/container.sh run python3 -m unittest discover -s devx -p 'test_run_devx.
 
 The host's `python3` is 3.7: `run` only re-executes itself inside the container (Python 3.12). The other sub-commands read the
 scenario files (`tomllib`, Python 3.11+), so run them in the container too:
-`bash ci/container.sh run python3 devx/run_devx.py report <run-dir> devx/reports/DEVX-<name>`.
+`bash ci/container.sh run python3 devx/run_devx.py report <run-dir> <out>/DEVX-<name>`.
 
 ## Layout
 
@@ -49,9 +49,8 @@ devx/
   judge/rubric.md        the 8 dimensions, anchors 1 to 5, scoring rules
   judge/judge_prompt.md  the instruction set of one judge sample, the JSON schema, the 3-sample procedure
   judge/calibration/     CAL-1..3.txt (blinded reference transcripts), reference-scores.json (provisional),
-                         sources.json (OPERATOR ONLY: which tool each one is)
+                         sources.json (MAINTAINER ONLY: which tool each one is)
   scenarios/<group>/<id>/scenario.toml + patches + C analogues + Makefiles
-  reports/               DEVX-<name>.md/.json and the transcripts they came from
 ```
 
 ## scenario.toml
@@ -98,12 +97,12 @@ Also: `artifact_exists`, `artifact_absent`, `artifact_format` (`glob`, `format` 
    in `docs_allowed`, then the checks. Add a C analogue for clang only where it is a fair convention reference.
 3. `bash ci/container.sh run python3 -m unittest discover -s devx -p 'test_run_devx.py'` (it loads every scenario), then
    `python3 devx/run_devx.py run --only <id>`.
-4. Held-out scenarios belong to the operator and live outside this repository (proposal section 10.2). Do not add any.
+4. Held-out scenarios belong to the suite's maintainer and live outside this repository (proposal section 10.2). Do not add any.
 
-## Running the judged half (E1)
+## Running the judged half
 
 See `judge/judge_prompt.md`: `judge-packet`, three fresh judge sessions per scenario, `aggregate --packets`. The reference scores
-for the calibration set are `provisional: operator to confirm`.
+for the calibration set are `provisional: maintainer to confirm`.
 
 ## Limits of v0
 

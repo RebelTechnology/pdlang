@@ -551,12 +551,12 @@ expect = 139
             trs = [json.loads(json.dumps(rd.serialise(rd.run_tool(scn, t, out, bin_dir)))) for t in ("pdlang", "pd-vanilla")]
             rep = rd.build_report({"run_id": "r", "versions": {}}, trs, {scn["id"]: scn})
             rows = {r["tool"]: r for r in rep["rows"]}
-            self.assertEqual(rows["pdlang"]["judged"], {"effort": "pending (E1)"})
+            self.assertEqual(rows["pdlang"]["judged"], {"effort": "pending (judge)"})
             self.assertEqual(rows["pd-vanilla"]["judged"], {"effort": "N/A"})
             self.assertEqual(rows["pd-vanilla"]["summary"]["status"], "n/a")
-            self.assertIn("pending (E1)", rep["judged_status"])
+            self.assertIn("pending (judge)", rep["judged_status"])
             md = rd.render_markdown(rep, {scn["id"]: scn})
-            self.assertIn("effort = pending (E1)", md)
+            self.assertIn("effort = pending (judge)", md)
             self.assertIn("N/A", md)
             self.assertNotRegex(md, r"effort = [1-5]")
 

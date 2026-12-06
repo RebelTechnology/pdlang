@@ -81,17 +81,17 @@ Rules the aggregator enforces (a sample that breaks them is rejected and must be
 - `overall` is an integer 1 to 5; `suggestions` has at most three entries; `impact` and `effort` are `high` / `medium` / `low`.
 - `calibration` has all three reference ids.
 
-## Procedure around the judge (run by the operator or the DevX judge role, not by the judge)
+## Procedure around the judge (run by the suite's maintainer, not by the judge)
 
 1. **Three independent samples per scenario.** Start three fresh judge sessions, each with this prompt, the rubric, the
    calibration set and the same packet. Each writes `<samples-dir>/<scenario-id>.s1.json`, `.s2.json`, `.s3.json`.
    No sample sees another.
 2. **Median and spread.** `python3 devx/run_devx.py aggregate <samples-dir>` takes, per tool label, per dimension, the median of
    the (up to) three scores, and the spread = max - min. A spread above 1 sets `flag: true` on that dimension: the median is
-   reported but marked unstable, and the scenario goes to the operator's list.
+   reported but marked unstable, and the scenario goes to the maintainer's list.
 3. **Calibration check.** The aggregator compares each sample's calibration scores with
    `devx/judge/calibration/reference-scores.json`. A deviation above one point on any dimension flags that sample (and the run).
-   The reference scores in this repository are **provisional: operator to confirm**.
-4. **Un-blinding.** Only after aggregation, the operator maps labels to tools with `LABEL-KEY.json`.
-5. **Report.** The judged dimensions replace the `pending (E1)` cells of `devx/reports/DEVX-<rc>.md/.json`; the suggestions are
-   merged into one ranked improvement list (impact first, then low effort), which the loop judge triages into BACKLOG.
+   The reference scores in this repository are **provisional: maintainer to confirm**.
+4. **Un-blinding.** Only after aggregation, the maintainer maps labels to tools with `LABEL-KEY.json`.
+5. **Report.** The judged dimensions replace the `pending (judge)` cells of `<out>/DEVX-<rc>.md/.json`; the suggestions are
+   merged into one ranked improvement list (impact first, then low effort), which is triaged into the project's backlog.
