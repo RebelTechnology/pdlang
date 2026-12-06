@@ -1073,7 +1073,7 @@ pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
 }
 
 /// Cycle 55 (B60 step 2): hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quotes
-/// [L1]-[L6] of harness/testdata/midiout-cycle55/hvcc_quotes.txt). Cycle 89 (B99 (a)): `midiout` is the seventh
+/// [L1]-[L6] of crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt). Cycle 89 (B99 (a)): `midiout` is the seventh
 /// (libs/pd/midiout.pd, quotes89 MO02).
 pub(crate) const MIDI_OUT_CLASSES: [&str; 7] = [
     "noteout",

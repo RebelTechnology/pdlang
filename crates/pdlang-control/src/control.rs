@@ -769,7 +769,7 @@ mod midiout_tests;
 mod cyclone_var_tests;
 
 /// Cycle 58 (w1-hvparam, B60 step 3): pd2hv's extern declaration rules (quotes [P1] [P3] [P5] [V1]-[V7]
-/// [C1] [C2] [G4] of harness/testdata/hvparam-cycle58/hvcc_quotes.txt).
+/// [C1] [C2] [G4] of crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt).
 #[cfg(test)]
 mod host_param_decl_tests;
 
