@@ -1911,6 +1911,39 @@ pdlang mode; hvcc mode unchanged (it never reads `block~`).
   `unit/subtick_tests.rs` `an_exact_osc_below_one_tick_rounds_once_a_canvas_block` (`osc~ 1.1` at N = 1 .. 32 and
   the `block~ 64` control against Pd's perform loop written out, in one call and in 37-frame host blocks).
 
+*Per-sample filters in a reblocked canvas.* Lifted in libpd and pdlang mode; hvcc mode is unchanged. The region set
+(`region_signal_ok`) takes `REGION_FILTERS` (`unit/region.rs`): `lop~`, `hip~`, `bp~`, `vcf~`, `slop~`, `rpole~`, `rzero~`,
+`rzero_rev~`, `cpole~`, `czero~`, `czero_rev~`, `biquad~` and `samphold~`. Pd's perform routine of each is one loop over the
+canvas's block length `n` with its state in the object (`src/d_filter.c` 52-81, 170-222, 325-351, 410-435, 523-543, 599-618,
+672-690, 744-762, 824-854, 917-944, 1007-1036, 1106-1155; `sigvcf_perform`, `src/d_osc.h` 131-192): nothing reads `n` but the
+loop count, so the region's inner loop runs each through `eval_node` as at the root, `N` samples a run, the state in its
+filter slot carried across runs. Two things depend on the canvas:
+- **The block-end flush.** `lop~`, `hip~`, `bp~`, `vcf~`, `slop~`, `rpole~` and `cpole~` flush a `PD_BIGORSMALL` state to 0
+  after the block's last sample (`biquad~` flushes per sample; `samphold~`, `rzero~`, `rzero_rev~`, `czero~`, `czero_rev~` have
+  no flush). The pd kernels count 64 samples for it, so the region's run sets each such slot's block count to `64 - N` at its
+  start (`Body::filt_slots`, `filt_count_word`, as `Body::osc_slots` does for `osc~`'s rounding): the flush falls after the
+  run's `N`th sample. The state layout is unchanged.
+- **The rate.** `lop~`, `hip~`, `bp~`, `vcf~` and `slop~` take a coefficient from `sp[0]->s_sr` at DSP time (`siglop_dsp`,
+  `sighip_dsp`, `sigbp_dsp`, `slop_tilde_dsp` in `src/d_filter.c`, `sigvcf_dsp` in `src/d_osc.c` 330-336): at overlap 1 the
+  patch's rate, which their lowering takes; at overlap `O > 1` Pd runs the canvas at `O` times it (`src/d_ugen.c` 1143), which
+  is not built for them: refused by name (`REGION_RATE_FILTERS`, "`lop~` (node N) inside a `block~` canvas of overlap 2 is not
+  built"). The other eight take no rate and lower at every overlap.
+
+Still refused, by the region's existing text ("a float or message into `lop~` ... inside the reblocked canvas"): a run-time
+float or method (`clear`, `set`, `ft1`, a `bp~` / `vcf~` q) into a filter of the region. Pd reads `lop~`'s scalar cutoff at the
+canvas's next run (`siglop_perf_scalar`) and `hip~` / `bp~`'s `ft1` coefficient is read there too, so it would be exact if the
+region's run read the queue's coefficient cells (`lop_coef_key`, which the root and the cut-tick loops seed in `abi.rs`, the
+region's `seed_ctl` does not), and the filter's method carriers. Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
+both pd modes, every one refused by the base): `regfilt_lop128` (noise into `lop~ 500` at `block~ 128`), `regfilt_hip256`,
+`regfilt_series` (`lop~ -> hip~` beside an `osc~` at `block~ 256`), `regfilt_flush` (a pulse into `lop~` and `rpole~ 0.5` at
+`block~ 512`: 620 output samples below 1e-18 between the pulses, where the flush point shows), `regfilt_bp128`,
+`regfilt_vcf256` (an `osc~`-swept centre, both outlets), `regfilt_slop128`, `regfilt_rpole256` (`rpole~ -> rzero~ ->
+rzero_rev~`), `regfilt_cpole128` (`cpole~ -> czero~ -> czero_rev~`, both outlets), `regfilt_biquad256`,
+`regfilt_samphold128` (on a `phasor~`), `regfilt_overlap2` (`rpole~`, `biquad~`, `samphold~` at `block~ 256 2`). Unit
+tests: `unit/regionfilt_tests.rs` (each class lowers; the rate classes refused at overlap 2, the others lowered; `rpole~ 1`
+summing 1e-30 at `block~ 256` climbs to 256e-30 between flushes, once every 256 samples; a float into a region `lop~` keeps
+its refusal).
+
 **BT6 (~100 calls): ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule. Built.** The
 staging of 2.3 (`lower/unit.rs` `Stage`, `emit_tick_loop`; unit tests `lower/unit/hostblock_tests.rs`); pdlang-mode host
 messages in a unit patch deliver at the tick start (decision Q1). `pdlang_block_quantum()` is not built: no host needs it, a
