@@ -1091,7 +1091,7 @@ pub(crate) fn is_pd_array_box(n: &Node) -> bool {
 /// The common tail of every `array` refusal.
 pub(crate) const PD_ARRAY_NOT_LOWERED: &str = "is not lowered in libpd / pdlang mode";
 
-/// `array set` writes a table at run time. `array set` is lowered; this is now the
+/// `array set` writes a table at run time. `array set` is lowered; this is the
 /// refusal of its one box shape that Pd itself does not build, a connection from its outlet.
 pub(crate) const PD_ARRAY_SET_REFUSAL: &str =
     "`array set` with a connection from its outlet (Pd's `array set` has no outlet: Pd fails the connection and posts \
@@ -1102,7 +1102,7 @@ pub(crate) const PD_ARRAY_SET_REFUSAL: &str =
 pub(crate) const PD_ARRAY_WALK_MSG_REFUSAL: &str = "a message other than a float into `array quantile`'s inlet 0, a bang, a \
      float or a constant `seed f` into `array random`'s inlet 0, or a float into an onset or count inlet";
 /// A float into `array size` resizes its table. A constant one is lowered; this is
-/// now the refusal of a resize value that may not be a finite compile-time constant.
+/// the refusal of a resize value that may not be a finite compile-time constant.
 pub(crate) const PD_ARRAY_RESIZE_REFUSAL: &str =
     "a float into `array size` that may not be a finite compile-time constant (it resizes its table, \
      `garray_resize_long`; only a message box of one number into inlet 0 is lowered) is not lowered in libpd / \
@@ -1548,8 +1548,8 @@ fn pd_array_data_skip(
             )))
         }
     };
-    // libpd / pdlang mode's control `tabread` reads Pd's contents too (`QSim::pd_tab_q`);
-    // the cycle-157 check against hvcc's contents (`table_defs`) is gone.
+    // libpd / pdlang mode's control `tabread` reads Pd's contents too (`QSim::pd_tab_q`), not hvcc's
+    // (`table_defs`).
     Ok(data)
 }
 

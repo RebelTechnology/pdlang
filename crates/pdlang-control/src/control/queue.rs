@@ -1475,8 +1475,7 @@ pub(crate) fn rt_unop(op: UnOp, f: f32) -> f32 {
     }
 }
 
-/// Every control binop is evaluated on the run-time queue (was: + - * / max min pow and the
-/// comparisons). Kept as a function so the one call site reads as before.
+/// Every control binop is evaluated on the run-time queue. Kept as a function for its one call site.
 pub(super) fn rt_binop_ok(_op: BinOp) -> bool {
     true
 }

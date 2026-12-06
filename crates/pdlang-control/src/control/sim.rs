@@ -1977,7 +1977,7 @@ impl<'a> Sim<'a> {
                         // i, msg_getHash(m, i))` (quotes fm8-cycle72 [P1] [P2]): the element is stored as a HASH,
                         // which hvcc's print renders `0x%X` ([P4]). Lowered only when every successor of the pack
                         // is print-only (the stored hash then reaches nothing but a print hook, printed as its
-                        // text); a cycle-52 hash atom keeps the refusal.
+                        // text); any other hash atom keeps the refusal.
                         a @ (MAtom::Sym(_) | MAtom::Stop)
                             if hash_atom(a).is_none() && self.successors_print_only(node) =>
                         {

@@ -151,7 +151,7 @@ fn adc_beside_a_control_env_is_a_queue_plan() {
     check_lowered_classes_env(&p, true, true).expect("the ctx ABI lowers adc~");
 }
 
-/// q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff (the cycle-63 queue entry).
+/// q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff (the queue-target entry).
 #[test]
 fn adc_beside_a_metro_driven_lop_is_a_queue_plan() {
     let text = "#N canvas 0 0 500 300 10;\n#X obj 10 10 adc~;\n#X obj 10 90 lop~ 1000;\n#X obj 10 150 dac~;\n#X obj 150 10 loadbang;\n\

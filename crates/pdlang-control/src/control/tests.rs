@@ -159,7 +159,7 @@ fn non_control_patch_is_not_engaged() {
 fn section5_hard_errors() {
     let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 160 line~;\n\
                     #X obj 10 190 dac~ 1;\n#X connect 1 0 2 0;\n";
-    // The STATIC path's own diagnostics (unchanged); the public build now lowers several of these
+    // The STATIC path's own diagnostics; the public build lowers several of these
     // line~-fed shapes on the run-time queue (their corpus-errors twins are retired, MATCH hvcc).
     let err = |extra: &str| plan_static(&format!("{}{}", head, extra)).unwrap_err();
     // value object: `f` into a queue-driven line~ lowers on the queue (= retired rows
@@ -743,7 +743,7 @@ fn ctlmsg_refusals() {
     ))
     .unwrap_err();
     assert!(e.contains("connected to its own inlet"), "{}", e);
-    // `,` message reached from a del dispatch: the pre-cycle-41 text
+    // `,` message reached from a del dispatch: the static schedule's text
     let e = plan_static(&format!(
         "{}#X obj 0 0 del 1;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
              #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
@@ -951,8 +951,8 @@ fn exp_clamp_list_and_wrap_and_bang_obj() {
     );
 }
 
-/// pd2hv passes `k = 0.0` for a binop with no creation arg (the cycle-40
-/// default 1 for `/` was not hvcc's; `pow` 6^0 = 1); atan2 starts at 1 (heavy.ir.json).
+/// pd2hv passes `k = 0.0` for a binop with no creation arg (a default 1 for `/`
+/// is not hvcc's; `pow` 6^0 = 1); atan2 starts at 1 (heavy.ir.json).
 #[test]
 fn no_arg_binop_defaults_are_pd2hv_zero() {
     for (cls, want) in [
@@ -1002,7 +1002,7 @@ fn ctlmath_refusals() {
     };
     let e = one("sqrt 2", "4").unwrap_err();
     assert!(e.contains("a control unop takes no creation arg"), "{}", e);
-    // `atan2 2` is no longer refused: hvcc ignores the arg (k = 1), as pdlang now does.
+    // `atan2 2` is not refused: hvcc ignores the arg (k = 1), as pdlang does.
     let p = one("atan2 2", "4").unwrap().unwrap();
     assert_eq!(prints(&p), vec![format!("print: {}", 4.0f32.atan2(1.0))]);
     let e = one("mod 0.5", "3").unwrap_err();
@@ -1341,7 +1341,7 @@ fn value_objects_outside_print_keep_old_refusals() {
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 swap;\n\
             #X msg 0 0 1;\n#X obj 0 0 print;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n";
     assert_eq!(prints(&plan(pd).unwrap().unwrap()), vec!["print: 1"]);
-    // a fed bng that reaches no print keeps its cycle-35 refusal
+    // a fed bng that reaches no print keeps its refusal
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n\
             #X obj 0 0 bng 15 250 50 0 empty empty empty 17 7 0 10 -262144 -1 -1;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
@@ -1593,7 +1593,7 @@ fn pack_symbol_slots() {
     assert_eq!(r.unwrap(), vec!["P: 3 bla", "P: 3 bla"]);
     let r = vplan("pack 100 s", &[("symbol bla", 1), ("10", 0)], &["P"]);
     assert_eq!(r.unwrap(), vec!["P: 10 bla"]);
-    // an `f` slot keeps the cycle-43 refusal text (row herr43_e03)
+    // an `f` slot keeps its refusal text (row herr43_e03)
     let e = vplan("pack f f", &[("symbol x", 1)], &["P"]).unwrap_err();
     assert!(
         e.contains("a symbol into `pack` (hvcc stores a hash"),
@@ -1638,7 +1638,7 @@ fn list_not_observed_through_print_keeps_old_refusal() {
              #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         HEAD42
     );
-    // The queue now drives `line~`; a bang into `until`'s left inlet sends nothing (its `t f b`
+    // The queue drives `line~`; a bang into `until`'s left inlet sends nothing (its `t f b`
     // drops it, as the static model above), so the line~ is never set: the patch lowers on the queue.
     assert!(plan(&pd).unwrap().unwrap().queue.is_some());
 }

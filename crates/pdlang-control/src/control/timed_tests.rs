@@ -287,7 +287,7 @@ fn decide_le_rules() {
 /// diagnostic; a timer into a binop and the other timed-only forms are refused.
 #[test]
 fn timed_refusals() {
-    // What needs the run-time queue now lowers there (queue_tests).
+    // What needs the run-time queue lowers there (queue_tests).
     for f in ["test-metro.pd", "test-line.pd"] {
         let p = ControlPlan::build(&parse_patch(&up(f)).unwrap())
             .unwrap()

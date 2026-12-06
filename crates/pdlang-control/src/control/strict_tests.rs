@@ -16,8 +16,8 @@ fn chk(head: &str, extra: &str, conn: &str) -> Result<(), String> {
 fn b50_hvcc_known_but_not_lowered_names_hvcc_class() {
     for (extra, src) in [
         ("#X obj 100 100 tabread tt;", "libs/pd/tabread"),
-        // `snapshot~` is lowered now (timed path). `bang~` is lowered in hvcc mode on the run-time queue.
-        // Control `expr` is lowered now. hvcc-mode `expr~` too;
+        // `snapshot~` is lowered (timed path). `bang~` is lowered in hvcc mode on the run-time queue.
+        // Control `expr` is lowered, hvcc-mode `expr~` too;
         // `adc~` outside the ctx ABI is still hvcc-known only.
         ("#X obj 100 100 adc~;", "PdParser.__PD_CLASSES"),
         ("#X obj 100 100 lorenz~;", "libs/heavy/lorenz~"),
@@ -236,7 +236,7 @@ fn b48_timing_bound_metro_fed_pipe() {
     assert_eq!(pipe_bound(&metro_pipe("4", "8"), 2), Ok(6));
     // pipe 0: window 1.
     assert_eq!(pipe_bound(&metro_pipe("5", "0"), 2), Ok(2));
-    // pipe 9 behind metro 2 (row s48_r10): 1 + 9 > 8 -> the cycle-46 refusal.
+    // pipe 9 behind metro 2 (row s48_r10): 1 + 9 > 8 -> the counting refusal.
     let e = pipe_bound(&metro_pipe("2", "9"), 2).unwrap_err();
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     // A metro period written at run time (row s48_r11): not a constant period.
@@ -244,7 +244,7 @@ fn b48_timing_bound_metro_fed_pipe() {
         "{}/testdata/ctlstrict-cycle48/herr/s48_r11_pipe_metro_period_changed.pd",
         env!("CARGO_MANIFEST_DIR")
     ));
-    // It is not the cycle-48 rule's, but Rule R bounds it: pipe 2 ms vs the periods 5 ms
+    // It is not the timing bound's, but Rule R bounds it: pipe 2 ms vs the periods 5 ms
     // (loadbang) and 3 ms (the del's message), ratio 2/3 >= 1/2 -> c0 + 2c = 3.
     if let Ok(pd) = r11 {
         assert_eq!(pipe_bound(&pd, 2), Ok(3));
@@ -268,7 +268,7 @@ fn fm11_probe(stem: &str) -> Option<String> {
     .ok()
 }
 
-/// Rule R and Rule P on the cycle's probes (DESIGN-control-runtime section 40).
+/// Rule R and Rule P on their probes (DESIGN-control-runtime section 40).
 #[test]
 fn b77_rule_r_and_p_probe_bounds() {
     // p75a: pipe 4 ms behind a metro whose period goes 10 -> 12 ms at run time: ratio 0.4 < 1/2 (strict),
@@ -277,7 +277,7 @@ fn b77_rule_r_and_p_probe_bounds() {
         assert_eq!(pipe_bound(&pd, 7), Ok(6));
     }
     // p75b: an exclusive spigot pair in front of the pipe: 4 messages per tick on one path (8 path-insensitive),
-    // the cycle-48 window 1 -> c0 + c = 8.
+    // the timing bound's window 1 -> c0 + c = 8.
     if let Some(pd) = fm11_probe("p75b_pair_gated_pipe") {
         assert_eq!(pipe_bound(&pd, 18), Ok(8));
     }
@@ -535,7 +535,7 @@ fn e1_default_bounds_rule_i_probes() {
     }
 }
 
-/// Rule I on the cycle's probes -- refused with the switch OFF, bounded ON
+/// Rule I on its probes -- refused with the switch OFF, bounded ON
 /// (design.txt: x' / alpha 9 / 10, 8 / 10, 6 / 10 -> window 2 -> c0 + 2c = 3); the negative stays refused ON.
 #[test]
 fn b77_rule_i_probe_bounds() {
@@ -711,7 +711,7 @@ fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, String> {
     r
 }
 
-/// Rule T on the cycle's probes (fm13-cycle77/design.txt): refused OFF; ON p77a (T1: a
+/// Rule T on its probes (fm13-cycle77/design.txt): refused OFF; ON p77a (T1: a
 /// restartable del, 30 ms vs pipe 50) bound 2, p77b (T2: a timer quotient / 4 sets the del, vs pipe 100) bound 3, both
 /// plans record the sample-rate floor; the negative n77 (a pipe feeder that never clears) refused ON and OFF. A plan Rule I
 /// admits (p76a) records no floor.
@@ -944,7 +944,7 @@ fn fm14_probe(stem: &str) -> Option<String> {
     .ok()
 }
 
-/// T4 on the cycle's probes (fm14-cycle78/design.txt): refused OFF; ON p78a (the direct
+/// T4 on its probes (fm14-cycle78/design.txt): refused OFF; ON p78a (the direct
 /// `sel` gate: 5 dispatches per reset, 1 reset per 50 ms window -> ceil(10 / 4)) bound 3, p78b (swinger4's spigot
 /// gate, R <= 8 from a host range -> ceil(16 / 4)) bound 4, both record the sample-rate floor (a metro spaces the resets);
 /// the negative n78 (40 per burst, 10 pass the gate at one ts; hvcc aborts) and judge 77's nj77 refused ON and OFF.

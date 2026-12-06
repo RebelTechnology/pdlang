@@ -32,8 +32,8 @@ pub(super) const RANGE_ANALYSIS: &str =
 //
 // ---- the declared range is a HOST CONTRACT
 // (docs/STATE-ABI.md "Host parameter ranges are a host contract") and Rules I / T / T4 run BY DEFAULT. The variable
-// survives only as an INTERNAL, measurement-only OPT-OUT: PDLANG_ASSUME_PARAM_RANGE=0 restores the pre-cycle-79
-// behaviour (no range assumption). Not a public flag; any other value, or unset, = the default (ON). Emitted code is
+// is only an INTERNAL, measurement-only OPT-OUT: PDLANG_ASSUME_PARAM_RANGE=0 turns the range assumption
+// off. Not a public flag; any other value, or unset, = the default (ON). Emitted code is
 // unchanged for every patch that compiled before; the 8 kHz sample-rate floor (QueuePlan::sr_floor) is unchanged.
 
 /// The INTERNAL opt-out of the range contract (measurement only; not a public flag, not part of the ABI).

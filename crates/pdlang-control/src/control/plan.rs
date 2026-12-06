@@ -567,8 +567,8 @@ impl ControlPlan {
                     .unwrap_or_else(|| "(no failing coupling found)".to_string());
                 return Err(param_signal_refusal_with(n, &cause));
             }
-            // A coupling only the cycle-63 targets (`line~`, `bp~`'s centre frequency) allow:
-            // a queue refusal reports the cycle-58 / 59 text unchanged.
+            // A coupling only the queue targets (`line~`, `bp~`'s centre frequency) allow:
+            // a queue refusal reports the host-parameter coupling text unchanged.
             if !param_coupling_ok_c62(patch) {
                 // `adc~` is lowered on the ctx ABI, the only ABI with host parameters, as in the plain-host
                 // receiver flow; lower runs the class check again with the ABI's own answer, so the render ABI
@@ -755,7 +755,7 @@ impl ControlPlan {
                 return Ok(Some(queue_plan_with_signal_cells(patch, q)));
             }
         }
-        // The static (cycle-35..44) path first, unchanged. Only a patch it
+        // The static path first, unchanged. Only a patch it
         // refuses AND whose control part is timed and decoupled from the signal
         // graph tries the timed path; the static diagnostic is kept unless the
         // timed path refuses with one of its NEW diagnostics (no corpus-errors row moves).
@@ -775,7 +775,7 @@ impl ControlPlan {
                 }
                 if !timed_eligible(patch) {
                     // A patch with NO host parameter whose run-time control (a `metro`, `del`,
-                    // control `line`, ...) reaches the signal graph only through the cycle-59 queue targets is lowered
+                    // control `line`, ...) reaches the signal graph only through the queue targets is lowered
                     // on the run-time queue exactly as a host-parameter patch is (hvcc lowers both the same: quotes
                     // queueops-cycle60 [X1], hvcc_gen_C.txt j44 vs j44b). Only a patch the STATIC path refused for its
                     // run-time timing; every other refusal keeps its text.
@@ -790,7 +790,7 @@ impl ControlPlan {
                             Err(_) => Err(e),
                         };
                     }
-                    // A coupled patch the static path refused that the queue may now
+                    // A coupled patch the static path refused that the queue may
                     // lower (a queue-driven `line~` / `bp~` centre frequency, or `random` with the build's
                     // seeds); any queue error keeps the static text unchanged.
                     if c63_queue_entry(patch) {
@@ -889,9 +889,9 @@ impl ControlPlan {
 
     /// One mode (static / timed) of the plan. A control receive with no
     /// in-patch sender is lowered as one that never fires (see [`HostLess`]); if the patch is
-    /// refused anyway after such a receive was accepted, the receive's pre-cycle-52 refusal is
+    /// refused anyway after such a receive was accepted, the receive's own refusal is
     /// reported instead (no corpus-errors row moves), unless the refusal is one of the
-    /// cycle-52 diagnostics ([`C52_NEW`]).
+    /// diagnostics in [`C52_NEW`].
     #[cfg(test)]
     pub(super) fn build_mode(patch: &Patch, timed: bool) -> Result<Option<ControlPlan>, String> {
         Self::build_mode_lift(patch, timed, false)
@@ -1047,7 +1047,7 @@ impl ControlPlan {
         let aug = symhash_rewrite(aug);
         // Splice in every lowered value object's expansion; the others
         // (and every fed `bng` not observed through `print`) stay as they are, so
-        // their pre-cycle-43 diagnostics fire below unchanged.
+        // their diagnostics fire below unchanged.
         let skip: HashSet<usize> = aug
             .nodes
             .iter()
@@ -1322,7 +1322,7 @@ impl ControlPlan {
             // hvcc fails at generation on a control object
             // connected to its own inlet (hv2ir `HeavyLangObject.py`
             // `replace_connection`: ValueError ... is not in list). A `del`
-            // feeding itself keeps its pre-cycle-41 self-retrigger refusal
+            // feeding itself keeps its self-retrigger refusal
             // (row herr35_h10_self_retrigger).
             return Err(cerr(
                 s,
@@ -1581,7 +1581,7 @@ impl ControlPlan {
         };
         // The depth of the canvas HOLDING each init receiver's `r` (J03 / J04): a
         // loadbang's is one deeper than the loadbang (inside loadbang.pd), a user `r __hv_init`'s
-        // is its own canvas. For loadbangs this is lb_depth + 1 everywhere (the cycle-47 / 49
+        // is its own canvas. For loadbangs this is lb_depth + 1 everywhere (the loadbang order
         // comparisons below are unchanged).
         let rdepth = |n: &Node| {
             if is_hv_init_recv(n) {
@@ -1765,7 +1765,7 @@ impl ControlPlan {
             }
         }
         // A `,` / `;` message whose output can reach a signal object (line~,
-        // phasor~, sig~, osc~) keeps the pre-cycle-41 refusal (TASKS 41.2 item 1). A path through a control `line`
+        // phasor~, sig~, osc~) keeps its refusal. A path through a control `line`
         // the static schedule models (the pd modes; any `line` here is one, `bmc_prescan`) does not count: the line
         // takes the parts in order at the loadbang instant, as Pd's. On the build that models the lifted classes
         // (`line_static`) a message into a scalar input does not count either: a `sig~`, or an `osc~` / `phasor~`
@@ -1916,7 +1916,7 @@ impl ControlPlan {
         let (snaps, thrs) = (of("snapshot~"), of("threshold~"));
         // Several `snapshot~`s on the root canvas are ordered as hvcc's signal
         // functions (`snapshot_signal_order`); a nested one next to another, or a second
-        // `threshold~`, keeps the cycle-53 refusal.
+        // `threshold~`, keeps its refusal.
         let nested = |n: &&Node| n.index >= NESTED_INDEX_BASE;
         if (snaps.len() > 1 && snaps.iter().any(nested)) || thrs.len() > 1 {
             return Err(cerr(
@@ -2563,7 +2563,7 @@ pub(super) fn midi_signal_plan(
         return Err(refuse(&cause));
     }
     if !param_coupling_ok_c62(patch) {
-        // A coupling only the cycle-63..70 targets allow: the class check first, as the host-parameter path.
+        // A coupling only the queue targets allow: the class check first, as the host-parameter path.
         // `adc_ok` is true for a plain host receiver (it only exists on the ctx ABI, which lowers `adc~`; lower runs
         // the class check again with the ABI's own answer, so the render ABI still refuses an `adc~` with its text).
         return match check_lowered_classes_opts(patch, adc_ok).and_then(|_| build_queue(patch)) {

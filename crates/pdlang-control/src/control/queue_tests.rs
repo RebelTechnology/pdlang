@@ -112,8 +112,7 @@ fn share74_negative_differs() {
     assert_ne!(lines(&q, 48000.0, 1024), g);
 }
 
-/// A queue patch with no send reached from two places keeps the flat plan exactly (no proc, no sbody): its IR is
-/// the pre-cycle-74 IR.
+/// A queue patch with no send reached from two places keeps the flat plan exactly (no proc, no sbody).
 #[test]
 fn share74_no_repeated_send_keeps_flat_plan() {
     let q = qplan(
@@ -202,7 +201,7 @@ fn fmt_g_matches_printf() {
     assert_eq!(fmt_g(1.5e-5), "1.5e-05");
 }
 
-/// The four cycle-46 targets: the reference run of the plan equals hvcc's golden
+/// The four hvcc test patches below: the reference run of the plan equals hvcc's golden
 /// (test_metro 100 x 1024 samples; the others 1 x 1024).
 #[test]
 fn targets_match_goldens() {
@@ -276,7 +275,7 @@ fn rearm_and_capacity() {
 }
 
 /// A `pipe` fed by a metro can accumulate without bound: it keeps hvcc's 8-slot pool, decided at compile time (a
-/// full pool drops, never a run-time overflow); flushed, it is refused, keeping the cycle-45 text as the prefix.
+/// full pool drops, never a run-time overflow); flushed, it is refused, keeping the static text as the prefix.
 #[test]
 fn capacity_refused_at_compile_time() {
     let pd = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 metro 1;\n\

@@ -314,7 +314,7 @@ fn the_narrowed_reader_list_drops_an_out_of_range_table() {
 #[test]
 fn a_box_with_only_constant_sets_keeps_every_declared_table() {
     // No run-time `set $k` box: the id analysis has no range to narrow by, so the narrowed list is still every
-    // declared table (own first) — the pre-cycle-210 behaviour the constant-`set` path relies on.
+    // declared table (own first), which the constant-`set` path relies on.
     let body =
         "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X msg 0 0 set pn1;\n#X obj 0 0 phasor~ 30;\n\
          #X obj 0 0 *~ 2;\n#X obj 0 0 tabread~ pn;\n#X obj 0 0 *~ 0.01;\n#X obj 0 0 dac~;\n\

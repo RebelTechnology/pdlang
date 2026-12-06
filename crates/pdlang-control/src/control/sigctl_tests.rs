@@ -25,7 +25,7 @@ fn one_sample_term_comparisons() {
     );
     // 1 sample vs 5 ms: not provable for every r: a fork.
     assert_eq!(decide_le(&[S], &[5.0], &[]).2, None);
-    // le_constraint without the term is the cycle-45 formula.
+    // le_constraint without the term is the plain formula.
     const E: f64 = 1e-9;
     assert_eq!(
         le_constraint(&[2.0], &[3.0], true),
@@ -197,7 +197,7 @@ fn snapshot_signal_order_follows_leaves() {
     );
 }
 
-/// A `snapshot~` inside a sub-canvas next to another keeps the cycle-53 refusal.
+/// A `snapshot~` inside a sub-canvas next to another keeps its refusal.
 #[test]
 fn nested_second_snapshot_refused() {
     let e = build(

@@ -7190,7 +7190,7 @@ impl<'a> QSim<'a> {
     }
 
     /// A message `msg` sent by `n` to the name of table `nm` (libpd / pdlang mode), as Pd's `garray` methods run it
-    /// (prims.rs, "Pd's `garray` method messages"): `true` when it is lowered here, `false` when the cycle-122 list
+    /// (prims.rs, "Pd's `garray` method messages"): `true` when it is lowered here, `false` when the `garray_list`
     /// path (or nothing: a bang, a float, a symbol) takes it.
     /// - `const [g]`: into a run-time-written table ([`QSim::mtab`]) a [`QStmt::Fill`] of its cells with `g` (0 with
     ///   none); into a load-time table at load, folded into its contents (as a list is); else refused.
