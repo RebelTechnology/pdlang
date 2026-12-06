@@ -3650,7 +3650,10 @@ fn num_token(v: f64) -> String {
 ///   after every connection of the file (augment_remote), and the run-time queue refuses them (B39). A box whose local
 ///   part is empty becomes its first remote part's box. A part whose receiver is a dollar symbol (`\; $1-tbl resize
 ///   $2`) is sent where the message names (`dollsym.rs`): its box is marked with the symbol and wired to one `[s NAME]`
-///   per receive or table name the symbol can realise to.
+///   per receive or table name the symbol can realise to. Under `-fhost-gui` a box the host can click
+///   ([`super::host::clickable_msg_box`]) that has such new boxes instead becomes a `[t a ...]` at its own node, into
+///   its first part's new box and then each remote part's box: the click enters the box's node (`hostgui.rs`
+///   `with_gui_sources`), which no copied connection would carry to the other parts.
 /// * `list store`'s `send <name>` calls `pd_list` on the receiver at once (`x_list.c:373-397`); for the shape
 ///   [`pd_list_store_sends`] accepts (a constant stored list) each `[send <name>(` box becomes a box holding the stored
 ///   list -> a NEW `[s <name>]`, and the `list store` becomes a comment. hvcc mode delivers that send at the next
@@ -3769,9 +3772,45 @@ pub(crate) fn lower_pd_sends(patch: &Patch) -> Patch {
             wire(&mut p, &mut next, n.index, mi, r);
             new_boxes.push(mi);
         }
-        if !new_boxes.is_empty() {
-            heads.insert(n.index, new_boxes);
+        if new_boxes.is_empty() {
+            continue;
         }
+        if super::host::clickable_msg_box(n.index) {
+            // The host clicks the box at its own node (`hostgui::with_gui_sources`), so the box becomes a fan-out that
+            // runs every part in Pd's order from whatever enters it, a click too: a `[t a ...]` (one outlet per part,
+            // fired right to left) into the first part's new box (which takes the box's outgoing wires and dollar
+            // mark) and then into each remote part's box.
+            let first = next;
+            next += 1;
+            let (args, body) = (p.nodes[k].args.clone(), p.nodes[k].body.clone());
+            p.nodes.push(Node {
+                index: first,
+                kind: NodeKind::Placeholder,
+                name: "msg".to_string(),
+                args,
+                body,
+            });
+            nest_new(&mut p, n.index, first);
+            for e in p.edges.iter_mut().filter(|e| e.src_node == n.index) {
+                e.src_node = first;
+            }
+            let parts: Vec<usize> = std::iter::once(first).chain(new_boxes).collect();
+            let t = &mut p.nodes[k];
+            t.kind = NodeKind::Object;
+            t.name = "t".to_string();
+            t.args = vec![Arg::Sym("a".to_string()); parts.len()];
+            t.body.clear();
+            for (i, &b) in parts.iter().enumerate() {
+                p.edges.push(Edge {
+                    src_node: n.index,
+                    src_outlet: parts.len() - 1 - i,
+                    dst_node: b,
+                    dst_inlet: 0,
+                });
+            }
+            continue;
+        }
+        heads.insert(n.index, new_boxes);
     }
     if !heads.is_empty() {
         let mut edges = Vec::with_capacity(p.edges.len());

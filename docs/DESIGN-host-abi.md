@@ -279,12 +279,16 @@ no use of its name: it never sends (Pd has no message for it to pass on), so it 
 the patch on the run-time queue; a fed and an unfed send of one name use it. A send that only a message box nothing
 feeds connects into (`[1( -> [s x]`) is unfed the same way. A message box's `;` part follows the same rule: it is a
 use only when the box can send, when a connection enters the box or, in libpd / pdlang mode under `-fhost-gui`, when
-the box is a listed `msg` box the host can click (`pdlang_box_click`, DESIGN-host-gui.md). An unconnected
+the box is a listed `msg` box the host can click (`pdlang_box_click`, DESIGN-host-gui.md). A click runs the whole
+box as Pd's `message_click` does: its local part out of its outlet, then each `;` part in order to its receiver, so
+the click of an unconnected `[0 \; x 1(` sends `1` to `x`. An unconnected
 `[; x 1(` without `-fhost-gui` is no use of `x`. In hvcc mode a box whose text starts with `;` (`[; x 1(`) has no
 `;` part at all: hvcc's `PdMessageObject` drops the empty part before the `;` and reads `x 1` as the box's local
 message, which goes out of its outlet and to no name, so even a fed one is no use; `[0 \; x 1(` has a `;` part to
 `x` there. A name no send of the patch uses warns
-(`unused-host-send`, as `unused-host-receive`); an empty name is the same error as `--host-receive`'s. A send whose
+(`unused-host-send`, as `unused-host-receive`): `no message reaches the patch's sends to this name` when the patch
+has a plain send or a `;` part to it that cannot send, `no send of the patch has this name` when it has none; an
+empty name is the same error as `--host-receive`'s. A send whose
 messages the queue cannot represent at the hook (a run-time-length list longer than N) is refused at compile time
 with the send's name. `pdlang_host_send` passes the same atoms `pdlang_host_print` does (a symbol's `s` points into
 the plan's table or the pool).
@@ -300,9 +304,14 @@ hook stay with the hook's atom types (H5 or later). Such a patch goes to the run
 prints each message in `host.c --sends`'s form), `phab_hsunfed` (an unfed `[s x]`: no hook, the warning) and
 `phab_hsfed` (`[loadbang] -> [s x]`, audio only: the oracle binds the names after the patch loads, so its golden
 misses a load-time send), `phab_hsmsgu` (an unconnected `[; x 1(`: no hook, the warning) and `phab_hsmsgf`
-(`[loadbang] -> [; x 1(`, audio only, as `phab_hsfed`); hvcc mode by the unit tests
+(`[loadbang] -> [; x 1(`, audio only, as `phab_hsfed`), `phab_hsgui` (`-fhost-gui` too: two clicks of an
+unconnected `[0 \; x 1 \; x 2(`, each `L: 0` then the hook and the in-patch receive of `1`, then of `2`, vs libpd's
+GUI oracle with the name bound, `libpd_gui --sends`). Under `-fhost-gui` a listed `msg` box with `;` parts is, in
+libpd / pdlang mode, a `[t a ...]` at its node into each part's box (`desugar::lower_pd_sends`), the click's entry
+(`hostgui.rs` `with_gui_sources`), so the click reaches every part. The unit tests
+`host_send_a_clicked_box_sends_each_part` (libpd, pdlang); hvcc mode by
 `host_send_flag_calls_the_hook_with_the_names_entry` (index, ts, atoms), `host_send_an_unfed_send_is_no_use` and
-`host_send_a_message_box_counts_only_when_it_can_send` (every mode), no hvcc golden (hvcc has no such flag). Not yet:
+`host_send_a_message_box_counts_only_when_it_can_send` (every mode, with the warning's two texts), no hvcc golden (hvcc has no such flag). Not yet:
 in hvcc mode a fed box with a `;` part to a listed name (`[loadbang] -> [0 \; x 1(`) is a use, so the flag puts the
 patch on the run-time queue, which refuses hvcc mode's `;` remote sends (``a `;` remote send on the run-time control
 queue path is not lowered``); without the flag it builds on the static schedule.

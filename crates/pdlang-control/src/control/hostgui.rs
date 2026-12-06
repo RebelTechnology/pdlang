@@ -655,7 +655,11 @@ pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
             } else {
                 "float"
             };
-            p.node(node).filter(|n| n.name == value).map(|n| n.index)
+            // A `msg` box with `;` parts is the `[t a ...]` fan-out `desugar::lower_pd_sends` made of it, which runs
+            // its parts in order.
+            p.node(node)
+                .filter(|n| n.name == value || (b.cls == "msg" && n.name == "t"))
+                .map(|n| n.index)
         };
         let Some(entry) = entry else {
             continue;
