@@ -1,9 +1,9 @@
 //! pdlang native Pd patch parser — Phase 3.
 //!
-//! This is pdlang's OWN (Rust) `.pd` patch parser, the parser half of charter
-//! G3 (a real compiler, not the hvcc Python pipeline). It is still deliberately
+//! This is pdlang's OWN (Rust) `.pd` patch parser (a real compiler, not the hvcc
+//! Python pipeline). It is still deliberately
 //! scoped — it RECOGNISES and LOWERS only `osc~`/`dac~` (the `test-osc.pd`
-//! slice) — but as of cycle 9 its **node-index TOPOLOGY** is correct for the
+//! slice) — but its **node-index TOPOLOGY** is correct for the
 //! general Pd rule, not just the all-`#X obj` subset. The honest test of the
 //! slice remains that it DRIVES codegen: `lower::build_graph_module` builds the
 //! signal graph from THIS parse, not from hard-coded literals.
@@ -63,8 +63,8 @@
 //! tokens, or implement multi-physical-line record joining beyond the `;` split.
 //! A record that is positively malformed for a type we fully parse (an
 //! `#X connect` without four integer fields) is a hard `ParseError` — we never
-//! silently mis-parse a record we claim to support (C6). Widening lowering and
-//! nesting is later-cycle work (brief §8 / Plan D4), gated by the parity oracle.
+//! silently mis-parse a record we claim to support. Widening lowering and
+//! nesting is gated by the parity oracle.
 
 use crate::pdtree::boxindex::{takes_node, Reading};
 use std::fmt;
@@ -91,7 +91,7 @@ impl Arg {
 /// object (`#X obj <class>`, the only kind this slice lowers) from a node that
 /// merely holds its ordinal for correct `#X connect` resolution. A placeholder
 /// is a REAL node in the topology (it occupies an index) that pdlang does not
-/// (yet) lower — never a silently skipped record (C6).
+/// (yet) lower — never a silently skipped record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
     /// An `#X obj …` object box. `name` is its class (possibly empty for a bare
@@ -142,7 +142,7 @@ pub struct Patch {
     /// Count of records tolerated-but-ignored because they are explicitly NOT
     /// nodes (`#X coords`, `#X array`, `#A` rows) — for the honest coverage
     /// line. A node-creating record is NEVER "ignored"; it always becomes a
-    /// node (object or placeholder). A silent ignore is not acceptable (C6).
+    /// node (object or placeholder). A silent ignore is not acceptable.
     pub(crate) ignored_records: usize,
     /// Every `#X obj` creation-arg token that Rust's `f64` parse
     /// accepts but that is `inf` / `infinity` / `nan` TEXT (any case, signed):
@@ -174,7 +174,7 @@ pub struct Patch {
     /// fm6-cycle70 [O8] [O9] [O10]); `lower::HvGraphs` models it for the run-time-queue snapshot~ order.
     pub hv_outlets: std::collections::BTreeMap<usize, Vec<usize>>,
     /// The canvas tree of EITHER flattening (Compat::Hvcc front end only; empty for a flat patch):
-    /// `canvases`' entries for S5, and the same `(parent id, ordinal)` for a sub-patch the historical (cycle 41 / 53)
+    /// `canvases`' entries for S5, and the same `(parent id, ordinal)` for a sub-patch the historical
     /// rule flattens -- e.g. one holding `snapshot~` but no `outlet~`. Read only by the snapshot~ order model;
     /// `canvases` keeps its S5-only meaning.
     pub hv_tree: std::collections::BTreeMap<usize, (usize, usize)>,
@@ -190,9 +190,8 @@ pub struct Patch {
     /// the harness from hvcc's own C, as `--noise-seed`). `None` (every earlier path): no seed is known
     /// and an unseeded `random` output keeps its cycle-47 refusal.
     pub random_seeds: Option<Vec<i64>>,
-    /// Cycle 104 (B105 step 1, docs/DESIGN-compat.md): the `-fcompat=libpd|hvcc` switch, carried to
-    /// the lowering as one value. `Pdlang` is the default since cycle 112; `Hvcc` is the output
-    /// every cycle before 104 produced.
+    /// The `-fcompat=hvcc|libpd|pdlang` switch (docs/DESIGN-compat.md), carried to the lowering as
+    /// one value. `Pdlang` is the default.
     pub compat: CompatMode,
     /// `-fprecision=<double|single>` (docs/DESIGN-inexact.md section 5), carried to the lowering as
     /// `compat` is: the floating-point width of the maths the pd modes compute in double as Pd does.
@@ -231,14 +230,12 @@ pub struct PdCanvas {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CompatMode {
     /// hvcc's kernels and rules: the hvcc parity gate's reference (every hvcc gate passes
-    /// `-fcompat=hvcc` explicitly, rule D112).
+    /// `-fcompat=hvcc` explicitly).
     Hvcc,
-    /// Vanilla Pd 0.56-5's kernels and rules, exactly (operator decision K2; cycle 110 renamed it
-    /// from `Pd`, `-fcompat=pd`).
+    /// Vanilla Pd 0.56-5's kernels and rules, exactly.
     Libpd,
-    /// Cycle 111 (D1 step 2, operator decision K2): libpd's kernels and rules, except the faster kernels
-    /// listed in [`PDLANG_DEVIATIONS`] (each virtually indistinguishable from libpd, measured in
-    /// docs/DESIGN-compat.md "pdlang-mode deviations"). Cycle 113: one deviation, `osc-1word`.
+    /// libpd's kernels and rules, except the faster kernels listed in [`PDLANG_DEVIATIONS`] (each
+    /// virtually indistinguishable from libpd, measured in docs/DESIGN-compat.md "pdlang-mode deviations").
     /// The default (no `-fcompat=`).
     #[default]
     Pdlang,
@@ -286,21 +283,18 @@ pub(crate) struct Deviation {
 
 /// The one table of pdlang-mode deviations from libpd. A deviation is added
 /// here as one entry and queried with [`CompatMode::deviates`].
-/// `osc-1word` (operator decision K1, escalation E1 answered option B): osc~ keeps a
-/// 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's table and lerp; it drifts
-/// below sr/512 (docs/DESIGN-compat.md "pdlang-mode deviations").
-/// Cycle 135 (operator decision K6, E5 answer (a)): `osc-1word` is chosen per `osc~` at compile time:
+/// `osc-1word`: osc~ keeps a 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's
+/// table and lerp (docs/DESIGN-compat.md "pdlang-mode deviations"), chosen per `osc~` at compile time:
 /// the 1-word kernel only for a constant |f| >= max_sr/512 `osc~` with nothing in its left inlet (its
 /// step has no bits below 2^-32 cycles there, so it is Pd's exactly at every sr up to
-/// `--max-sample-rate`); every other `osc~` runs libpd mode's exact kernel. It no longer drifts.
-/// Cycle 124 (B115 part 2b-ii): `sample-clock` (cycle 123's clock, now listed): the run-time queue's and the
+/// `--max-sample-rate`); every other `osc~` runs libpd mode's exact kernel, so it does not drift.
+/// `sample-clock`: the run-time queue's and the
 /// static schedule's times are i64 counts of 2^-24 samples, and each message is delivered at its own sample
 /// (no 64-sample tick gate; env~ / threshold~ / snapshot~ outputs keep their tick timing).
-/// Cycle 128 had an interim `fma-fuse` (`*~` -> `+~` fused as hvcc does); cycle 129 removed it (E3
-/// answered, K5 / D-OP5: Pd's split is faster on Cortex-M4, llvm-mca 3.0 vs 5.0 cycles,
-/// 35ea9b65:harness/evidence/pdfma-cycle127/RESULTS.md), so pdlang mode rounds `*~` then `+~` as Pd does.
+/// pdlang mode rounds `*~` then `+~` as Pd does: Pd's split is faster than a fused `*~` -> `+~` on
+/// Cortex-M4 (llvm-mca 3.0 vs 5.0 cycles).
 /// `vd-float`: vd~ / delread4~'s interpolation in binary32 instead of Pd's double `1.-frac`
-/// term (docs/DESIGN-compat.md; 35ea9b65:harness/evidence/vdfloat-cycle139/RESULTS.md).
+/// term (docs/DESIGN-compat.md).
 /// `fft-float`: the block units `fft~` / `ifft~` / `rfft~` / `rifft~` transform in binary32 where Pd (and libpd mode) use double
 /// (docs/DESIGN-compat.md).
 /// `minmax-nm`: `max~` / `min~` / `clip~` keep Pd's compare-and-select with `nnan nsz` on the compares and selects, so
@@ -353,7 +347,7 @@ impl CompatMode {
     }
 
     /// Whether the pdlang-mode deviation `name` is on in this mode: only in
-    /// pdlang mode and only if [`PDLANG_DEVIATIONS`] lists it (cycle 113: `osc-1word`).
+    /// pdlang mode and only if [`PDLANG_DEVIATIONS`] lists it.
     pub fn deviates(self, name: &str) -> bool {
         self == CompatMode::Pdlang && PDLANG_DEVIATIONS.iter().any(|d| d.name == name)
     }
@@ -416,7 +410,7 @@ fn string_arg(class: &str, pos: usize) -> bool {
     }
 }
 
-/// Cycle 81 (B78 BF-7 / BF-20, 5d0d5ee1:harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt): arg positions
+/// Arg positions (quotes: 5d0d5ee1:harness/testdata/ctlbin-cycle81/hvcc_quotes81.txt)
 /// hvcc never reads, so never converts: a control binop's args after the first (pd2hv
 /// PdBinopObject reads only `obj_args[0]`, K03; `div` reads only `$1`, K07) and every
 /// `atan2` arg (libs/pd/atan2.pd has no `$1`, K14). `min` / `max` are not listed.
@@ -451,7 +445,7 @@ pub fn check_nonfinite_args(patch: &Patch) -> Result<(), String> {
 }
 
 /// A parse failure. Carries the 1-based record number and a reason — we fail
-/// loudly rather than mis-parse a record type we claim to support (C6).
+/// loudly rather than mis-parse a record type we claim to support.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParseError {
     pub record: usize,
@@ -482,7 +476,7 @@ impl std::error::Error for ParseError {}
 /// hvcc's `RE_WIDTH = re.compile(r", f \d+$")` (`PdParser.py:63`, applied in
 /// `split_line:129` to every record before tokenising): Pd's box-width suffix
 /// (`#X obj 15 10 loadbang, f 13`, `#X msg 15 33 hello, f 9`) is dropped.
-/// Cycle 39 (test-width.pd). A record without the suffix is returned unchanged.
+/// (test-width.pd). A record without the suffix is returned unchanged.
 pub(crate) fn strip_width(seg: &str) -> &str {
     if let Some(pos) = seg.rfind(", f ") {
         let tail = &seg[pos + 4..];
@@ -512,13 +506,13 @@ pub(crate) fn split_records(text: &str) -> Vec<&str> {
     out
 }
 
-/// Cycle 112 (D1, rule D112): [`parse_patch`] pinned to hvcc mode, for the unit tests that check hvcc's
-/// output (the default is pdlang since D1, so an hvcc-parity test names hvcc explicitly).
+/// [`parse_patch`] pinned to hvcc mode, for the unit tests that check hvcc's output (the default is
+/// pdlang, so an hvcc-parity test names hvcc explicitly).
 pub fn parse_patch_hvcc(text: &str) -> Result<Patch, ParseError> {
     parse_patch(text).map(hvcc_mode)
 }
 
-/// Cycle 112 (D1, rule D112): `p` in hvcc mode, for the unit tests that load a patch file and check hvcc's output.
+/// `p` in hvcc mode, for the unit tests that load a patch file and check hvcc's output.
 pub fn hvcc_mode(mut p: Patch) -> Patch {
     p.compat = CompatMode::Hvcc;
     p
@@ -590,7 +584,7 @@ pub(crate) fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
 ///
 /// A plain `inlet` is the cycle-41 rule, unchanged: an edge into the sub-patch's inlet k is
 /// replaced in place by the edges out of its k-th let object; an inner edge INTO a plain `inlet`
-/// object is kept as it is. An `inlet~` (cycle 53, hvcc HIrInlet [L1-L3]): its outlet 1 is a
+/// object is kept as it is. An `inlet~` (hvcc HIrInlet [L1-L3]): its outlet 1 is a
 /// CONTROL outlet. When the parent connects a signal into inlet k, outlet 0 is a signal outlet: a
 /// signal edge goes to outlet 0's edges and a message (into inlet k from the parent, or into the
 /// `inlet~` object itself from inside the child) to outlet 1's edges, in the child's connect order.
@@ -745,7 +739,7 @@ pub fn sig_src_node(n: &Node) -> bool {
         && n.name != "inlet~"
 }
 
-/// Cycle 62 (B72 = B-OP3 S5): the internal class of a sub-patch `inlet~` the S5 flattening KEEPS as
+/// The internal class of a sub-patch `inlet~` the S5 flattening KEEPS as
 /// an identity signal node (hvcc keeps the sub-patch as a `__graph` whose inlet buffer IS the parent
 /// source's, quotes sigsub-cycle62 [V1] [V12]). A Pd token has no space, so no `#X obj` can spell it.
 pub const SIG_LET_IN: &str = "@let inlet~";
@@ -766,7 +760,7 @@ pub fn is_sig_let(name: &str) -> bool {
 /// is moved to (the parent's edges use inlet 0), so the lowering can refuse it by position.
 pub const SIG_LET_INNER_INLET: usize = 1;
 
-/// Cycle 62 (B72 = B-OP3 S5): splice one flattened child canvas that holds signal lets into its
+/// The S5 flattening: splice one flattened child canvas that holds signal lets into its
 /// parent's edges. `inlets` / `outlets`: the child's let objects, `inlet` + `inlet~` x-ranked in ONE
 /// sequence and `outlet` + `outlet~` in another (pd2hv `PdGraph.add_object`, [P5]); `is_sig(i)`: is
 /// let object `i` an `inlet~` / `outlet~`. Returns (the new parent edge list, the let objects to drop).
@@ -1307,7 +1301,7 @@ fn parse_flat(text: &str) -> Result<Patch, ParseError> {
     parse_flat_opts(text, false)
 }
 
-/// `nested`: the canvas records of a flattened patch (cycle 42: a `#X restore x y
+/// `nested`: the canvas records of a flattened patch (a `#X restore x y
 /// pd @hv_obj <type>` record of [`HV_OBJ_COLLAPSED`] becomes the OBJECT node
 /// `@hv_obj <type>`; in a flat parse it stays a `restore` placeholder).
 fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
@@ -1315,7 +1309,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
     let mut node_index: usize = 0;
     let mut saw_canvas = false;
 
-    // Records are ';'-terminated. Split on every unescaped ';' (cycle 41: an
+    // Records are ';'-terminated. Split on every unescaped ';' (an
     // escaped `\;` inside a message box stays in its record, as hvcc's
     // `get_pd_line`), trim each segment; a segment that is empty after trimming
     // (e.g. the tail after the final ';') is not a record.
@@ -1486,7 +1480,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         // read (`listbox`, `scalar`, ...). We do not lower
                         // any of these yet, so they are kept as TRACKED
                         // PLACEHOLDER nodes (raw kind, empty args) — never
-                        // silently skipped (C6). This is what makes a later
+                        // silently skipped. This is what makes a later
                         // `#X connect` resolve to the correct endpoints in a
                         // mixed-node patch.
                         patch.nodes.push(Node {
@@ -1589,13 +1583,12 @@ mod tests {
         assert_eq!(CompatMode::parse("libpd"), Some(CompatMode::Libpd));
         assert_eq!(CompatMode::parse("pdlang"), Some(CompatMode::Pdlang));
         assert_eq!(CompatMode::parse("pd"), None);
-        assert_eq!(CompatMode::parse("pdlib"), None); // rename: keep (B121: the old name, no alias)
-        assert_eq!(CompatMode::default(), CompatMode::Pdlang); // cycle 112 (D1)
+        assert_eq!(CompatMode::parse("pdlib"), None); // rename: keep (the old name, no alias)
+        assert_eq!(CompatMode::default(), CompatMode::Pdlang);
         assert!(!CompatMode::Hvcc.follows_pd());
         assert!(CompatMode::Libpd.follows_pd());
         assert!(CompatMode::Pdlang.follows_pd());
-        // One deviation, osc-1word (E1 option B), on only in pdlang mode.
-        // And sample-clock (B115 part 2b-ii).
+        // The deviations, each on only in pdlang mode.
         assert_eq!(
             PDLANG_DEVIATIONS,
             &[
@@ -1629,11 +1622,11 @@ mod tests {
         assert!(CompatMode::Pdlang.deviates("fft-float"));
         assert!(!CompatMode::Libpd.deviates("fft-float"));
         assert!(!CompatMode::Hvcc.deviates("fft-float"));
-        // Vd-float, on only in pdlang mode.
+        // vd-float, on only in pdlang mode.
         assert!(CompatMode::Pdlang.deviates("vd-float"));
         assert!(!CompatMode::Libpd.deviates("vd-float"));
         assert!(!CompatMode::Hvcc.deviates("vd-float"));
-        // Cycle 129 (E3 answered): fma-fuse removed; no mode deviates by it.
+        // fma-fuse is no deviation: no mode deviates by it.
         for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
             assert!(!m.deviates("fma-fuse"));
         }
@@ -1726,7 +1719,7 @@ mod tests {
     }
 
     /// A `#X connect` with a non-integer field is a hard error (we never
-    /// silently mis-parse a record type we support — C6).
+    /// silently mis-parse a record type we support).
     #[test]
     fn rejects_malformed_connect() {
         let bad = "#N canvas 0 0 1 1 10;\n#X obj 0 0 dac~;\n#X connect 0 x 0 0;\n";
@@ -2036,7 +2029,7 @@ mod sigctl_front_tests {
         );
     }
 
-    /// A file without a signal -> control class keeps D3 (a signal sub-patch parsed flat).
+    /// A file without a signal -> control class keeps the flat parse of a signal sub-patch.
     #[test]
     fn gate_keeps_d3_elsewhere() {
         let t = SUB.replace("snapshot~", "osc~");
