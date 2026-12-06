@@ -8,8 +8,7 @@ For each object it prints:
   * source     the non-test Rust files that name it as a string ("lop~"), with the
                line numbers of the first matches (a `"lop~" =>` match arm first);
   * tests      the unit-test modules that mention it, with counts;
-  * harness    its form inventory (harness/forms/<name>.md / .tsv), and how many
-               rows of corpus.txt use a patch that contains
+  * corpus     how many rows of corpus.txt use a patch that contains
                the object, and how many patches of hvcc mode's expected refusals
                (tests/patches/hvrefused/) contain it;
   * docs       the docs/DESIGN-*.md and other docs that mention it, with counts.
@@ -106,24 +105,6 @@ def doc_hits(obj):
     return hits
 
 
-def forms_files(obj):
-    base = obj.rstrip("~")
-    names = {base, base.replace("~", "")}
-    found = []
-    for p in sorted((ROOT / "harness" / "forms").glob("*.md")):
-        if p.stem in names:
-            found.append(rel(p))
-            tsv = p.with_suffix(".tsv")
-            if tsv.exists():
-                found.append(rel(tsv))
-    if not found:  # e.g. `+~` -> binop_add.md: find it by its title line
-        for p in sorted((ROOT / "harness" / "forms").glob("*.md")):
-            head = p.read_text(errors="replace").split("\n", 1)[0]
-            if f"`{obj}`" in head:
-                found.append(rel(p))
-    return found
-
-
 def report(obj):
     print(f"== {obj}")
     rows = table_rows(ROOT / "docs" / "STATUS.md", obj) + table_rows(ROOT / "docs" / "OBJECTS.md", obj)
@@ -139,8 +120,6 @@ def report(obj):
     if tests:
         shown = ", ".join(f"{p.rsplit('/', 1)[-1]} {n}" for n, p in tests[:6])
         print(f"tests    {shown}{f', +{len(tests) - 6} more' if len(tests) > 6 else ''}")
-    ff = forms_files(obj)
-    print(f"forms    {' '.join(ff) if ff else '(no form inventory)'}")
     print(f"corpus   {'; '.join(corpus_counts(obj))}  (rows whose patch contains [{obj}])")
     dh = doc_hits(obj)
     if dh:
