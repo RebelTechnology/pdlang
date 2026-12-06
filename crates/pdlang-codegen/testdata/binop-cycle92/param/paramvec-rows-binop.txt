@@ -1,0 +1,5 @@
+# cycle 92 (w1-binop): the two host-parameter rows (audio columns vs hvcc native + emcc, trace golden, audio spot golden) that
+# PASS on this branch and were refused by master (rc 15, B60 step 3 text). Not folded into gate.py by the worker (the par rows
+# file list is the judge's); run with: harness/testdata/binop-cycle92/paramrun92.sh. For the judge to fold into gate.py's par leg.
+--probe-audio harness/testdata/binop-cycle92/param/p92_a_addmul_param.pd
+--probe-audio harness/testdata/binop-cycle92/param/p92_b_mulfoo_param.pd

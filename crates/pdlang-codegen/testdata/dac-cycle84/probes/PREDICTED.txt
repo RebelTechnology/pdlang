@@ -1,0 +1,21 @@
+# B92 probes (cycle 84, w1-dac), predicted from quotes84 BEFORE any run. Every probe: hvcc native + emcc vs pdlang
+# native + wasm (mul and ctx), sweep.py --patches. The 1e8 / 1 / -1e8 constants make the f32 sum ORDER visible:
+# 1e8 + 1 rounds to 1e8, so (1e8 + 1) - 1e8 = 0 but (1e8 - 1e8) + 1 = 1.
+d84_two_one_ch.pd   two dac~, each with both inlets connected (osc~ / phasor~ products crossed): L = R = a + b
+                    (two adds per channel: commutative, M15 M16)
+d84_sub_root.pd     a root dac~ (phasor~ * 0.4 -> L) + a dac~ inside [pd sub] (osc~ * 0.25 -> L and R):
+                    L = sum, R = osc part
+d84_mixed_args.pd   `dac~ 1` (L), `dac~ 2` (R), `dac~` (both), `dac~ 2 1` (swapped): 3 adds into L and 3 into R in
+                    file order (all root, M07 M10); values osc~/phasor~ products
+d84_three_assoc.pd  three root dac~ (file order 3, 4, 5): L = (1e8, 1, -1e8) in that order -> 0; R = (-1e8, 1e8, 1)
+                    -> 1 (M07: the replaced adds run in the dacs' dict order)
+d84_three_sub.pd    root dac~ 1e8, root dac~ -1e8, and [pd sub] (a kept LEAF graph, M07 M10) with dac~ <- 1: the sub
+                    runs FIRST: (1, 1e8, -1e8) -> L = 0 (file order would give 1)
+d84_three_subout.pd root dac~ A <- 1e8 (ordinal 1), [pd sub] (dac~ <- -1e8 inside, outlet~ <- 1) -> root dac~ B
+                    (ordinal 3): the sub is NOT a leaf, it runs inside B's parent order (M11): (1e8, -1e8, 1) -> L = 1
+                    (sub last would give 0)
+d84_abs.pd          root dac~ <- 1e8 (ordinal 1), abstraction d84dacab -1e8 (ordinal 2, kept leaf, its dac~ inlet 0),
+                    root dac~ <- 1 on both inlets (ordinal 4), d84dacab 0.5 (ordinal 5): L order abs2, abs5, dac1,
+                    dac4: (-1e8, 0.5, 1e8, 1) -> L = 1; R = 1 (file order would give L = 1.5)
+d84_unconn_mid.pd   four dac~: #2 <- osc~ 300 (L), #3 unconnected, #4 <- osc~ 700 on R only, #5 <- sig~ 0.125 L and
+                    osc~ 700 R: L = osc300 + 0.125, R = osc700 + osc700
