@@ -8,7 +8,7 @@ The design of `PDLANG_CTX_ABI 2`: one general host message call into the patch (
 which steps are built (H0, H1, H2a and H2b1: `pdlang_send` beside `pdlang_send_message`; H2b2-out: `pdlang_host_send`
 by index and `PDLANG_CTX_ABI 2`; H2b2-rm: `pdlang_send_message` removed from the ABI, section 1's wrapper in its place;
 H3a part (1): the pd modes' bang into every receiver and the kind mask; H3a parts (2)-(3) and H3b; H4 parts (a)-(c):
-`--max-host-pending`, `--host-send` and the `SENT_HOST_*` change). The size and cost numbers are static (no hardware, D16) and come from docs/OWL-PROFILING.md section 26,
+`--max-host-pending`, `--host-send` and the `SENT_HOST_*` change). The size and cost numbers are static (no hardware) and come from docs/OWL-PROFILING.md section 26,
 which measured today's per-count dispatch against a prototype of the one-path dispatch on the 54 gated OWL library
 patches.
 
@@ -236,8 +236,8 @@ and button per block (PdlangPatch.cpp, `ab2fbcc2`), so `--max-host-pending=16` w
 - an atom of type 2 names a symbol the patch does not know (no entry in the plan's symbol table, `QueuePlan::syms`).
   The lookup is a binary search over the table's strings sorted at compile time (rodata, only in a plan that has a
   symbol table); the queue then holds the id. Until the run-time symbol pool lands (DESIGN-symbols.md section 5, step
-  **S6** "open symbols"; the loop's records call it S2) an unknown host symbol is refused; then it takes the pool's
-  rules (an overflow id, posted once: ESC14 Q2);
+  **S6** "open symbols") an unknown host symbol is refused; then it takes the pool's
+  rules (an overflow id, posted once);
 - the receiver has no method for the message's kind: a per-receiver kind mask in rodata (bang / float / list / symbol /
   each selector it takes), checked before the node is taken. Pd itself accepts such a message and its box posts "no
   method for ..." at delivery; answering 0 at the call tells the host at once and costs no code in the body. A
@@ -250,7 +250,7 @@ takes `n` floats, `n` = 0 the bang; the call checks `n <= 4`, then the bit, befo
 counts the table packed (`target | span << 16 | lo << 24`, which hvcc mode keeps, so its IR is unchanged). A receiver
 whose bang arm was left out (section 2) has bit 16 clear. That 0 is a deviation from libpd wherever Pd would have
 taken the bang: Pd delivers it and the box posts "no method for 'bang'" (or handles it), pdlang answers 0 at the call
-and runs nothing (the DESIGN-compat.md text is this step's patch, beside the task's evidence). At `--host-atoms=float`
+and runs nothing. At `--host-atoms=float`
 no receiver has an added arm, so bit 16 is set only for an `@hv_event` receiver (and the other receivers that took a
 bang before H3a), and a bang, symbol or selector call into any other answers 0 by the mask. In a plan with a symbol
 or selector arm (`--host-atoms=all`, section 2) a message whose atom 0 is a symbol is matched instead in a second
@@ -339,7 +339,7 @@ before; a plan the admitted receivers make too big is built again without them, 
 none exposed), pdlang mode 41232 B (36976, 35182). Unit test `hostall_tests`
 `sent_receives_exposed_by_name_are_not_capped`; the `hvfpar-h94*-hvcc` rows (`--host-receive-all`) keep their caps.
 
-## 8. What `-fhost-gui` (478a4fad) reuses
+## 8. What `-fhost-gui` reuses
 
 `-fhost-gui` exposes every GUI and message box by box index with `pdlang_gui_input(ctx, index, delay_ms, atoms, n)`,
 `pdlang_box_click(ctx, index, delay_ms)` and the `pdlang_host_gui(ctx, index, ts, atoms, n)` import. It reuses: the
@@ -356,9 +356,8 @@ box index (section 5) and the steps G0-G4 (section 6).
 
 ## 9. Build plan
 
-Each step is one Worker task of about 100-150 tool calls. The 108 tracked files that name `pdlang_send_message` or
-`pdlang_host_send` (main 19c04b2a, `git grep -l`) fall into the groups each step lists. The issue's DONE WHEN rows
-(tests/ host events, each against libpd in libpd and pdlang mode and hvcc's API in hvcc mode) are added where named.
+Each step's rows (tests/ host events, each against libpd in libpd and pdlang mode and hvcc's API in hvcc mode) are
+added where named.
 
 **H0 (built).** Host events with atoms in the test suite: `tests/events.h` reads a
 `<frame>[+<delay ms>] msg <receive> <atom>...` line of 1..16 typed atoms `f:<v>` / `s:<sym>` / `b` (a leading `s:` atom
@@ -393,12 +392,12 @@ index, `PDLANG_CTX_ABI 2`, the type-4 MIDI input and type-5 entries, the O(1) in
 inline wrapper. Files: `lower/abi.rs` (the entry point, section 5), `lower/build.rs`, `compile.rs`, `lower.rs`,
 `crates/pdlang-control/src/control/params.rs` / `libs.rs` / `desugar.rs`, `crates/pdlang-driver/src/driver/header.rs`
 (and `include/pdlang.h` regenerated), `opts.rs`, `driver/tests.rs`, `lib.rs`; the shims `harness/pdlang_param_shim.c`,
-`pdlang_midi_shim.c`, `pdlang_render_shim.c`, `harness/owl/pdlang_owl_shim.c`, the bench driver (now the loop repo's
-`pdlang-tools/bench/bench_pd_driver.c`); `tests/host.c`; `examples/host-c/`. Rows: the existing host-event rows unchanged through the new call; new rows float,
+`pdlang_midi_shim.c`, `pdlang_render_shim.c`, `harness/owl/pdlang_owl_shim.c`, the bench driver
+(the bench scripts' `bench_pd_driver.c`); `tests/host.c`; `examples/host-c/`. Rows: the existing host-event rows unchanged through the new call; new rows float,
 bang, index out of range (0), a `$0` receive in two instances. The historical `harness/testdata/*/corpus-errors.master*.txt`
 and the `harness/testdata/<topic>-cycleNN/` probes that only mention the old names in comments or quotes stay as they
 are (they record what was measured then). Probably two tasks: H2a the compiler and header, H2b the shims, examples and
-the harness's Python drivers (`harness/midi_vectors.py`, the loop repo's `pdlang-tools/bench/bench_pd.py`, `test_plib.py`, `aeabi_census.py`,
+the harness's Python drivers (`harness/midi_vectors.py`, the bench scripts' `bench_pd.py`, `test_plib.py`, `aeabi_census.py`,
 `harness/forms/*`).
 
 H2 is split into two steps. **H2a (built)** is additive: every module that exports `pdlang_send_message` also exports
@@ -419,7 +418,7 @@ from Pd's; the `$0` instance names below settle them).
 
 H2b is split in two as well. **H2b1 (built)** is additive too, with `pdlang_send_message` exported and unchanged and
 `PDLANG_CTX_ABI` 1: every host receiver has a type-4 entry, the MIDI input names (`__hv_notein`, ...) included, merged
-into the type-4 entries in byte order of the name (STATE-ABI.md "Host parameters"), so a MIDI-input-only module now
+into the type-4 entries in byte order of the name (STATE-ABI.md "Host parameters"), so a MIDI-input-only module
 exports `pdlang_param_info` and `pdlang_send` reaches every host receiver by index. The index table's 16-bit target
 field is checked against `MAX_QUEUE_TARGETS` (a static assertion in `control/params.rs`, an assert where the table is
 packed). Every C host in the tree sends through `pdlang_send`: `tests/host.c` (a `0x<hash>` event goes to the input
@@ -448,15 +447,14 @@ DESIGN-control-runtime.md) calls `pdlang_q_push` with the `__hv_bang~` target ch
 `pdlang_q_push` is the one queueing function. The JIT and driver tests send through `pdlang_send` (a hash event goes to
 the input entry with that hash; hvcc's answer 1 for a hash no receiver has has no index, so those events left the tests
 that had them), and `hr_target` finds a host receiver by its descriptor entry's word in `pdlang_send`'s index table.
-Decisions (Planner 347): a MIDI output send keeps its type-5 entry in every mode, since hvcc's own extern metadata
-drops the MIDI output sends from its out parameters (hvcc/compiler.py `filter_midi_from_out_parameters`; MO15 in
-`35ea9b65:harness/evidence/midiout-cycle89/hvcc_quotes89.txt`): the suite's hvcc oracle (`tests/oracle/hvcc_meta.py`)
+Decisions: a MIDI output send keeps its type-5 entry in every mode, since hvcc's own extern metadata
+drops the MIDI output sends from its out parameters (hvcc/compiler.py `filter_midi_from_out_parameters`): the suite's hvcc oracle (`tests/oracle/hvcc_meta.py`)
 applies that filter too, and `cases/hostabi.mk`'s `phab_midiout` row checks the descriptor of a patch with MIDI output
 and parameters against hvcc's (`harness/param_vectors.py` `write_meta`, part of the hvcc reference store's code key,
 keeps listing them); `PDLANG_CTX_ABI` stays 2 (ABI 2 has not been released); the descriptor's `hash` field stays,
-informational; the Python drivers (the loop repo's `pdlang-tools/bench/bench_pd.py`, `harness/aeabi_census.py`, `harness/owl/devtest/devtest.py`)
+informational; the Python drivers (the bench scripts' `bench_pd.py`, `harness/aeabi_census.py`, `harness/owl/devtest/devtest.py`)
 keep writing hashes, which their C hosts map to an index through `pdlang_param_info`. Measured: OWL-PROFILING section 26,
-"H2b2-rm". The OwlProgram wrapper (`PdlangPatch.cpp`, D6) is the operator's to move to `pdlang_send` by index
+"H2b2-rm". The OwlProgram wrapper (`PdlangPatch.cpp`) is outside this tree and moves to `pdlang_send` by index
 (`harness/owl/README.md`).
 
 **The `$0` instance names (built).** libpd and pdlang mode count `$0` as Pd does (section 4): the root 1001, each
@@ -475,7 +473,7 @@ class, lists up to N in the pd modes and hvcc mode. Rows (the rest of DONE WHEN)
 
 H3 is split in two: **H3a**, the pd modes (libpd, pdlang), and **H3b**, hvcc mode's typed elements (a bang among other
 atoms, `phab_hvbang`; an hvcc-mode bang into a non-`@hv_event` receiver) and, in every mode, a symbol after the first
-atom (`1 x 2`, `foo 1 bar`). Lists longer than 4 and `--max-host-atoms` stay H4's. Decisions (Planner 349): hvcc
+atom (`1 x 2`, `foo 1 bar`). Lists longer than 4 and `--max-host-atoms` stay H4's. Decisions: hvcc
 mode's IR and output stay identical in H3a; a symbol atom is looked up in the plan's static symbol table
 (`QueuePlan::syms`), a string not in it or any symbol in a plan with no table answering 0 until S6; one arm per message
 kind a receiver's first-hop boxes take, built only when it compiles, never a compile refusal (section 2); the kind mask
@@ -490,12 +488,12 @@ patches (at most +11.2%, addi_seq; summed +0.82%), and parts (2) and (3) more (s
 `pdlang_send` from about 140 B to about 700 B with the symbol lookup). OWL's hosts (PdlangPatch.cpp, the OWL shim) send
 its parameter receivers floats only, so those arms are code no OWL host reaches: hence the flag below.
 
-**H3a parts (2) and (3) (built), behind `--host-atoms=float|all`.** The operator's decision (ESC48): one build-wide
+**H3a parts (2) and (3) (built), behind `--host-atoms=float|all`.** The decision: one build-wide
 flag, no per-receiver attribute; the default `all`, because a Pd receive accepts any message, which pd-editor and libpd
 compatibility expect. `all` is part (1) plus parts (2) and (3) (sections 2, 3 and 5; rows `phab_h3sym`,
 `phab_h3route`, `phab_h3notab`); `float` builds a receiver what it was before H3a, its floats, and a bang only as an
 `@hv_event` receiver, with part (1)'s kind mask in the index table (row `phab_h3float`). An OWL build passes
-`--host-atoms=float`; putting it in OwlProgram's build is the operator's change (D6; `harness/owl/README.md`).
+`--host-atoms=float`; OwlProgram's build is outside this tree (`harness/owl/README.md`).
 Measured (OWL-PROFILING section 26, "H3a"): the 54 gated patches' pdlang-mode M4 `.text` at `float` against the build
 before H3a, and at `all`. **Next:** H3b (hvcc mode's typed elements, and a symbol after the first atom in every mode).
 
@@ -515,7 +513,7 @@ lists past 4 atoms. **Next:** H4 (`--max-host-atoms`, `--host-send`, `--max-host
 `SENT_HOST_*` change of section 7: `opts.rs`, `control/host.rs`, `control/build_queue.rs`, `docs/CLI.md`,
 `docs/DESIGN-compat.md`; rows for a `--host-send` output in each mode and a full pending cap.
 
-**H4 parts (a)-(c) (built).** Decisions (Planner 352): each flag one value for the whole build, carried onto the
+**H4 parts (a)-(c) (built).** Decisions: each flag one value for the whole build, carried onto the
 control-plan thread with the host settings (`control/host.rs` `HostOpts`, `with_host_opts`), taken by the public driver,
 the render commands and `dev queue-diag`; at every default no mode's object moves. (a) `--max-host-pending=K`, 1..=65535,
 default 256 (section 3; row `phab_pend` in every mode, the suite's `HOST_PENDING` argument). (b) `--host-send=<name>,...`
@@ -523,22 +521,10 @@ default 256 (section 3; row `phab_pend` in every mode, the suite's `HOST_PENDING
 `HOST_SEND` argument, the libpd oracle binding the names; hvcc mode by unit test). (c) no per-name cap for a receive
 exposed by name, 8 / 2 kept for `--host-receive-all` (section 7). Measured: OWL-PROFILING.md section 26, "H4".
 
-**Queue init as loops (built, before part (d)).** `pdlang_init_blocks` set each queue node with code per node (its
-time, next link and target, one store each, and every payload word), so with `--max-host-pending`'s 256 host nodes the
-init was most of a small patch's code. Now node 0 (the loadbang node) is set straight-line and nodes 1..n in one loop
+**Queue init as loops (built, before part (d)).** Node 0 (the loadbang node) is set straight-line and nodes 1..n in one loop
 in every mode (`queue_init.rs` `nodes_init`, a loop the optimiser may not unroll, `counted_loop`; the free list's
-last link is a select in the loop), so the code no longer grows with the node count; no layout, size or behaviour
-moves (decision, Planner 353). `pdlang_init_blocks` on thumbv7em for `phab_list6` at `--max-host-pending=256` / `16`,
-before -> after: hvcc 3236 / 228 -> 152 / 120 B, libpd 2868 / 348 -> 244 / 212 B, pdlang 3100 / 572 -> 476 / 452 B
-(no new libc call: the objects' undefined symbols are a subset of before). The 54 gated OWL patches' summed M4 object
-`.text` at the defaults, base (99806477) -> after: hvcc 564507 -> 388271 B (-31.2%; every patch smaller, by 2708 B
-(Kick_Drum, -37.5%) to 4312 B (TralfamadorianDelay), median -3096 B; 5_oscillator 7877 -> 4717), libpd 874446 -> 795646 B
-(-9.0%; 31 patches smaller, median -2364 B, at most -2624 B, FmDroneDelay), pdlang 906838 -> 826086 B (-8.9%; 31
-smaller, median -2592 B, at most -2640 B, Wavefolder -34.6%). The 23 pd-mode patches that do not move have a delay,
-whose pooled plan already set nodes 1..n in a loop. No patch grows (node 0's payload words are set after the loop in a
-pooled plan, as before, and before it otherwise, the smaller code each way). Per patch: OWL-PROFILING.md section 26,
-"Queue init as loops"; the loop's `.10km/evidence/cycle353-worker1-pka0acy4/h4d1/` (`probe_init.sh`, `measure_owl.sh`,
-`sum_owl1.txt`). Gates: `tests`, `plibpd-gate`, `fmpd-gate` PASS with main's verdicts.
+last link is a select in the loop), so the code does not grow with the node count; no layout, size or behaviour
+moves. Per patch: OWL-PROFILING.md section 26, "Queue init as loops".
 
 **H4 part (d) (built): `--max-host-atoms=N`**, an integer 1..=12, default 4, one value for the build in every mode
 (`control/host.rs` `HostOpts::max_atoms`, carried onto the control-plan thread with the other host settings; the public
@@ -547,34 +533,26 @@ header in word N, `QTarget::host_hdr_word`; `QueuePlan::host_atoms`), its float 
 floats, and `pdlang_send` answers 0 for `n > N`; the target budget charges N slots a receiver (one per count, as
 before). Past 4 a symbol atom 0's id is in word 0 (section 3). At the default every object is the build's before the
 flag: the 54 OWL patches' thumbv7em objects and the `tests/patches/hostabi/` patches' native objects are byte-identical
-in every mode (225 objects, `cmp`, the loop's `.10km/evidence/cycle353-worker1-pka0acy4/h4d2/cmp_objs.sh`). Rows:
+in every mode (225 objects, `cmp`). Rows:
 `phab_list6` at `HOST_MAX_ATOMS.phab_list6 := 8` in every mode (two 6-float `msg` and one 6-float `list`, exact and
 trace), `phab_list6d` (the same patch at the default: its 6-atom events `!`, its 4-, 2- and 3-float events printed);
 unit tests `max_host_atoms_is_parsed` (`driver/opts.rs`) and `max_host_atoms_takes_a_selector_past_4_atoms`
 (`lower/abi/send_index_tests.rs`: `foo` with 5 floats and `set` with 7 into `[route set foo]` at N = 8, the arms found by
 header and word 0's id). Not built: a symbol after the first atom past 4 atoms and hvcc mode's longer typed element
-lists (their arm counts grow exponentially with the length; a run-time-length list method would lift it). **Next:** H5.
+lists (their arm counts grow exponentially with the length; a run-time-length list method would lift it).
 
-**H5 (last).** The documents: docs/STATE-ABI.md's two host sections rewritten for ABI 2 (another task's file this
-cycle), `docs/USER-GUIDE.md`, `docs/CLI.md`, `docs/DESIGN-control-runtime.md`'s host notes, `ci/README.md`; the
-OwlProgram wrapper's patch for the operator (D6: `PdlangPatch.cpp` stores the index, calls `pdlang_send`, matches
-`hostSend` on the index) in that step's evidence.
-
-**H5 (built), with every entry point in every object (operator request 4dd86ff3).** Every ctx object defines the ten
+**H5 (built), with every entry point in every object.** Every ctx object defines the ten
 entry points of `include/pdlang.h` in every mode and target and under `--symbol-prefix`; one the patch does not use
 is a stub (STATE-ABI.md "Entry points": `pdlang_num_inputs` 0, `pdlang_ctx_max_sr` `INT32_MAX` without a delay line,
 `pdlang_send` refusing every call, `pdlang_param_info` of 0 entries, `pdlang_process_in` of a patch without `adc~`
 calling `pdlang_process`, `pdlang_process` of one with `adc~` running `pdlang_process_in` on silence), so a host
 declares them plainly and links any patch: the weak fallbacks are gone from `tests/host.c` and the param, MIDI and
-OWL shims (the loop repo's `pdlang-tools/bench/bench_pd_driver.c` keeps its weak `pdlang_send` / `pdlang_param_info`: it also builds hvcc's
+OWL shims (the bench scripts' `bench_pd_driver.c` keeps its weak `pdlang_send` / `pdlang_param_info`: it also builds hvcc's
 engine). No signature changed, so `PDLANG_CTX_ABI` stays 2. `pdlang_init` calls `pdlang_init_blocks` without
 inlining it (a `noinline` call site), so an object holds the block init once (OWL-PROFILING.md "pdlang_init calls
 pdlang_init_blocks"). STATE-ABI.md's "Host message input" and "Host output", the user guide and CLI.md describe ABI 2
 throughout (index addressing, `pdlang_atom`, `--host-atoms`, `--max-host-atoms`, `--max-host-pending`, `--host-send`).
-The OwlProgram wrapper's patch (`PdlangPatch.cpp`: the index through `pdlang_param_info`, `pdlang_send`, `hostSend`
-by the send's index, no weak fallbacks and no ABI 1 declarations) is in the loop's evidence for the operator (D6).
 
-Order: H0 -> H1 -> H2 -> H3 -> H4 -> H5; H0 and H4's flag parsing beside the seam. The operator decides before H1
-removes the per-count targets only if a device measurement contradicts section 26's static result (the general path
-costs fewer instructions per 1-float message and 2.6-4.8% less summed `.text` on the 54 patches, smaller on 48 to 54
-of them per mode and CPU; what it costs is about 1 KB of ctx).
+The general path costs fewer instructions per 1-float message than the per-count targets and 2.6-4.8% less summed
+`.text` on the 54 patches, smaller on 48 to 54 of them per mode and CPU; what it costs is about 1 KB of ctx
+(OWL-PROFILING.md section 26).

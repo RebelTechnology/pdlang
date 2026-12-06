@@ -2,10 +2,10 @@
 
 How the one host-owned ctx (`docs/STATE-ABI.md`) is split into blocks that a host with tiered memory can place one by
 one, what the ABI looks like, where the code changes, what it buys on the measured patches, and the build steps.
-Background and the operator's prototype: `docs/RESEARCH-memory.md` section 4 and `844c83ab:harness/testdata/owl-math/RESULTS.md`
+Background and the prototype: `docs/RESEARCH-memory.md` section 4 and `844c83ab:harness/testdata/owl-math/RESULTS.md`
 section 4 (one delay buffer moved to its own block: 3300 -> 900 cycles/sample on OWL Genius, output bit-identical).
-Every code site below is named as it is at project commit e9cd8f9e. The measurements (section 5) and their scripts are
-in the loop repo's `evidence/cycle199/w4-memdesign/` (`ctxsplit.py`, `summarize.py`, `table.md`, `probe/`).
+Every code site below is named as it is at project commit e9cd8f9e. The measurements (section 5) were made with the
+scripts `ctxsplit.py`, `summarize.py` and `probe/`, which also wrote `table.md`.
 
 ## 1. Today
 
@@ -51,8 +51,8 @@ Rules:
   their table block, so the per-sample header traffic stays in fast memory even when a 562 KB looper table does not.
 - **One block per buffer, not per class.** Two 375 KB delays are two blocks, so a first-fit heap can put one in D1
   and the other in SDRAM (FascinationMachine I-V, section 5).
-- **A future block of the same kind.** The run-time symbol pool and written texts of `docs/DESIGN-symbols.md` (ESC14,
-  loop PLAN.md K8: all modes static, caps at compile time) are queue-side state touched per message: the pool
+- **A future block of the same kind.** The run-time symbol pool and written texts of `docs/DESIGN-symbols.md` (all
+  modes static, caps at compile time) are queue-side state touched per message: the pool
   (`P * L / 4 + P` words, 17 KB at P 256, L 64) is a control-class block of its own; a written text's `2 C + 2` words
   join the hot block under 1 KB and are a table-class block above it.
 
@@ -77,7 +77,7 @@ the hot block**, allocated (as a hot slot) when the block is created:
   it in that word and uses it as the block's base for the rest of init (the memset / memcpy that initialise it);
 - `pdlang_process`, `pdlang_send` and the queue functions load the word once, where `pdlang_process` derives
   its slot pointers today (`emit_ctx_process`'s `pp`), and address the block from it with the same constant offsets
-  and computed indices as now. The queue functions get the hot pointer already (`pdlang_q_run(block, ctx, now)`, the
+  and computed indices. The queue functions get the hot pointer already (`pdlang_q_run(block, ctx, now)`, the
   print ctx), so a run-time table moved out of `q_state` is reached through the same word.
 
 Two strides meet here and are easy to confuse: a block's base in the ctx is a **byte offset** (`ctx + offset_i`;
@@ -87,7 +87,7 @@ Two strides meet here and are easy to confuse: a block's base in the ctx is a **
 The alternative is one extra argument per block on every entry point. Measured on thumbv7em (cortex-m4) asm of
 `pdlang_process`: pdlang's own `-O0` IR, rewritten by `probe/split_ir.py` (only the moved slots' base changes), then
 `opt -passes='default<O2>'` and `llc -mcpu=cortex-m4` (`probe/run_probe.sh`, log `probe/probe.log`; the unrewritten
-`base` reproduces pdlang's own `-O2` instruction count exactly on the probe `pmem_split.pd`, the operator's shape:
+`base` reproduces pdlang's own `-O2` instruction count exactly on the probe `pmem_split.pd`, the prototype's shape:
 16 x `osc~ -> lop~ -> *~` and a 3000 ms delay):
 
 | Case (mode, moved slots) | base | header word | header + packed hot block | argument |
@@ -104,7 +104,7 @@ pipeline (`midend.rs`: no SLP, its `simplifycfg` options) gives a different coun
 down by its size, i.e. the hot block of 2.2; it removes the `movw` addresses of 1.)
 - The header word costs one `ldr` per moved block per `pdlang_process` call and, in the largest function, register
   pressure (+1.5% instructions: spills of the extra base); the argument form costs the same (+68), so arguments buy
-  nothing. Packing the hot block first more than pays for it (-2%). The operator's prototype measured 786 vs 787
+  nothing. Packing the hot block first more than pays for it (-2%). The prototype measured 786 vs 787
   instructions and no cycle cost on the device.
 - So: **a pointer word per block in the hot block**, with the hot block packed first. Every entry point keeps its
   signature.
@@ -132,7 +132,7 @@ int32_t pdlang_block_info(int32_t index, pdlang_block_info_t *info);   /* return
 The form is `pdlang_param_info`'s (STATE-ABI "Host parameters"): `info == NULL` gives the count; an index out of range
 leaves `info` untouched; the strings are module constants. Block 0 is always hot; every other block follows by
 descending `per_sample`, ties smallest-first (the block number is `blocks[i]`'s index in `pdlang_init_blocks`, a
-stated contract, operator decision Q1/Q2). The enum has no `PDLANG_ACCESS_INIT` (operator Q2): a large hvcc-mode
+stated contract, decisions Q1/Q2 of section 7). The enum has no `PDLANG_ACCESS_INIT` (question Q2): a large hvcc-mode
 control table written by init only is reported as a `SAMPLE` block with `per_sample` 0 until B7 drops it. The table is
 the source of truth for sizes; `per_sample` is an estimate (the compiler counts the readers and writers of the block
 in the per-sample body) to rank blocks, never a contract.
@@ -188,7 +188,7 @@ knowledge of the memory map in pdlang. OWL Genius and Pedal differ only in the h
 | No allocation inside the object | kept | broken in spirit: init calls out to allocate, and a re-init (new sr) allocates again unless the callback caches | kept, but by globals: one instance per program, contrary to "no globals" (STATE-ABI rule 1) |
 | Single-tier host | unchanged (`pdlang_init(ctx)`) | must supply an allocator, or a default one is linked | unchanged only for the device it was built for |
 | OWL Pedal vs Genius | same object | same object | two objects |
-| Tools (memory report, `-MD`-style metadata, device-ergonomics item 79f22480) | the table is the report | none without a dry run | the map |
+| Tools (memory report, `-MD`-style metadata) | the table is the report | none without a dry run | the map |
 | Cost | ~100 B of rodata/text for the table; one `ldr` per moved block per call | the same plus the callback's error path (a NULL block) | none at run time; a build per device |
 
 The callback form is a ten-line host helper over the block table (walk the table, call the allocator, call
@@ -229,7 +229,7 @@ At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" 
 | `delay.rs` | `pd_size_ir`, `pd_head_ir`, `pd_vd_ir` | Pd's delay size / head in init, vd~'s read through `v.buf` | unchanged (they get the buffer pointer) |
 | `build.rs` (doc comment near line 97), `docs/STATE-ABI.md` | the ctx ABI's documentation | | the block table section, the per-block layout |
 | `crates/pdlang-driver/src/driver/header.rs` | `generate` | the C header of the exports | 3.4 |
-| host side: `examples/host-c/main.c`, `harness/pdlang_ctx_shim.c`, `harness/pdlang_param_shim.c`, `harness/pdlang_print_shim.c`, `harness/pdlang_midi_shim.c`, `harness/pdlang_ctx_shim_wasm.c`, the loop repo's `pdlang-tools/bench/bench_pd_driver.c`, `harness/owl/pdlang_owl_shim.c`, `devx/hosts/host_pdlang.c` | allocate `pdlang_ctx_size()` and call `pdlang_init` | unchanged (wrapper); one shim gains a block-placing mode for the self-check (B2), the OWL shim allocates per block (B6) |
+| host side: `examples/host-c/main.c`, `harness/pdlang_ctx_shim.c`, `harness/pdlang_param_shim.c`, `harness/pdlang_print_shim.c`, `harness/pdlang_midi_shim.c`, `harness/pdlang_ctx_shim_wasm.c`, the bench scripts' `bench_pd_driver.c`, `harness/owl/pdlang_owl_shim.c`, `devx/hosts/host_pdlang.c` | allocate `pdlang_ctx_size()` and call `pdlang_init` | unchanged (wrapper); one shim gains a block-placing mode for the self-check (B2), the OWL shim allocates per block (B6) |
 
 ## 5. Measurements
 
@@ -242,8 +242,8 @@ also exactly the rows of `harness/baselines/plibpd-*.json`), FascinationMachine 
 
 Each cell: `ctx today -> hot+control [+ n large blocks: their total]`; `!` = today's ctx does not fit DTCM (80 KB);
 `(init ..)` = init-only tables under 1 KB; `x` = the mode refuses the patch. K = 1024 bytes. The `owl` column is the
-measured build's `-fcompat=owl`, a mode the compiler no longer has (equal to the `hvcc` column on every row but `_Lich_Melsputter`); the OWL
-build is now `pdlang` or `hvcc` mode with the device flags (DESIGN-compat.md "The OWL target and the device flags").
+measured build's `-fcompat=owl`, a mode the compiler does not have (equal to the `hvcc` column on every row but `_Lich_Melsputter`); the OWL
+build is `pdlang` or `hvcc` mode with the device flags (DESIGN-compat.md "The OWL target and the device flags").
 
 | row | gate | hvcc | libpd | pdlang | owl |
 |---|---|---|---|---|---|
@@ -345,7 +345,7 @@ Grost), table readers inside signal sub-patches (ChiptuneGroovebox, `_Lich_Rande
 shapes (`_Lich_Polysequencer`, Karl_bird_generator, Fascination_II, Quad_LFO, EggBeater, quadsine, Dustbowl,
 SlowCollapse).
 
-**OWL Genius placement** (`summarize.py` `place`: the operator's first-fit heap over an EMPTY heap: ITCM 56K, DTCM
+**OWL Genius placement** (`summarize.py` `place`: a first-fit heap over an EMPTY heap: ITCM 56K, DTCM
 80K, D1 512K, SDRAM 8M; the firmware's own allocations are not modelled; hot, then control, then the large blocks
 smallest first, init last). pdlang mode, every row whose ctx does not fit ITCM today (hvcc mode: `table.md`):
 
@@ -393,7 +393,7 @@ Findings:
 
 ## 6. Build steps
 
-Each is one Worker task; each keeps the output bit-identical in every mode (checked by the full gate: the pdref,
+Each step keeps the output bit-identical in every mode (checked by the full gate: the pdref,
 plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a release `irdiff_mode.sh` per mode.
 
 - **B1. Block classes in the allocator, back-to-back in the one ctx (no ABI change).** `StateAlloc` gets a block id
@@ -409,15 +409,7 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   when unsplit) instead of `TABW_BUF`, which B2 replaces with the points block's base. Unit tests
   `lower/rt/layout_tests.rs` (a delay, a pd-mode and an hvcc-mode `tabwrite~` looper, fexpr~, an hvcc-mode control
   table, a queue patch with a 1 KB+ `q_state`; each ctx module also renders the render module's output bit for bit
-  with guard bytes after the ctx). Release `irdiff_mode.sh` vs master, default rows (1731 rows, 6962 comparisons
-  per mode): hvcc 157 differing (53 rows), libpd and pdlang 200 each (67 rows); every differing row has a slot of
-  1 KB or more other than `q_state` and every row without one is identical (checked from each row's slot list; 2
-  pd-mode rows with one are identical, their only large slot allocated last after a 16-aligned hot end). The
-  lowering's own IR (`-O0`) of those rows differs only in ctx offsets, `pdlang_ctx_size`, and, on a row with a split
-  written table, its points slot's pointer, its zeroing memset split in two and the points index constant; the
-  optimised IR also in what LLVM derives from the offsets (`initializes` ranges, merged memsets, thumbv7em's split
-  GEPs of offsets past 4095). pdref, plibpd and fmpd gates: 0 rows moved. Evidence: the loop repo's
-  `evidence/cycle202/w1-blocks/RESULTS.md`.
+  with guard bytes after the ctx).
 - **B2. Base pointer words, `pdlang_init_blocks`, `pdlang_block_info`.** The hot pointer words of 2.3, `pdlang_init`
   as the wrapper, the table of 3.1. Check: a unit test that places the blocks of a delay patch, a looper and a queue
   patch in separate buffers (reverse order, gaps, 0xA5 guard bytes around each) and renders bit-identical output to
@@ -450,16 +442,6 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   `tabplay~` loops and stops over; each placed in separate guarded
   buffers in reverse order and rendered bit for bit vs `pdlang_init(ctx)` over the `PDLANG_CTX_PARTITION` shapes
   `[64]`, `[1,7,64,480,13]`, `[1]`, `[13,1,7]`, whole-block, every guard intact; the block-table self-check).
-  Release `irdiff_mode.sh` vs master, default rows (1744 rows, 7014 comparisons per mode): the render kinds are
-  byte-identical (`mul` / `muls`: 0 differing in every mode — the render ABI `pdlang_render` is untouched); every ctx
-  module changes (`drv` / `ctx` / `arm` all differing on 1244 hvcc / 1485 pd-mode rows), each by the new exported
-  `pdlang_init_blocks` / `pdlang_block_info` and the `pdlang_init` wrapper, plus, on a row with a block (a 1 KB+
-  slot), the base-pointer-word loads and stores (a single-hot-block row has none: `test-osc.pd.ctx` differs only in
-  the three functions, its init body byte-identical). The lowering's own IR of a 1 KB+ row loads each block's base
-  once from its hot pointer word and addresses the block from it; the optimised IR also in what LLVM derives from the
-  indirection. Evidence: the loop repo's `evidence/cycle203/w1-blocks-b2/` (the three `irdiff_*.log`). The eval.rs
-  reader change (three lines, `lops[s].ym_ptr` -> `lops[s].pts_ptr.unwrap_or(lops[s].ym_ptr)`) ships as
-  `eval.rs-nonowned.patch` (eval.rs was not in the task's owned files).
 - **B3. Run-time tables out of the queue block.** `QueuePlan::mtabs` cells become table blocks (`mtab_buf`, the
   queue's `StoreAt` / `CellAt` through the hot word). Check: the vanilla-object and table rows of `tests` keep inf dB
   and their traces; B2's placement test on a run-time-table probe.
@@ -474,7 +456,7 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   moved table before it, so the queue block shrinks by the moved points and the words after a moved table move
   down. The render ABI and a ctx module with no such table keep the old layout (`QLayout::mt` empty, `cw(c) = cells +
   c`, no instruction added). A table of fewer than 256 points and an `array size` length cell stay queue cells. The
-  access class is decided once the per-sample body is built (so `StateAlloc::finish` now runs after
+  access class is decided once the per-sample body is built (so `StateAlloc::finish` runs after
   `pdlang_process`'s body): `eval::tabsig::mtab_buf` records each moved table a signal reader (`tabread~`,
   `tabread4~`, `tabosc4~`, `tabplay~`) reads; such a block is SAMPLE with `per_sample` 1, every other moved table
   CONTROL (`PDLANG_ACCESS_CONTROL`) with `per_sample` 0, so it sorts after the SAMPLE blocks. `pdlang_block_info`
@@ -487,19 +469,11 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   table is its own block, the small one stays in `q_state`, and the ctx module renders the render module's output
   bit for bit); both fail on the parent commit, where the table's 4096 bytes are inside `q_state`. The table and
   vanilla-object rows pass (their run-time-table probes with 259 to 1024 points among them), and plibpd moves 0 rows in
-  both pd modes. Release `irdiff_mode.sh` vs 0ee6cb52, default rows (1752 rows, 7046 comparisons per mode): hvcc 0
-  differing (no run-time table in hvcc mode); libpd and pdlang 18 differing each, `drv` / `ctx` / `arm` of exactly
-  the 6 rows with a run-time table of 256 points or more (`p159g_long`, `p160g_big`, `p161a_float`,
-  `p161e_playdone`, `p161f_start`, `p161g_list`); the render kinds (`mul` / `muls`) 0 differing in every mode. A
-  differing row's IR differs by the block-table entry, the base-pointer word's store in `pdlang_init_blocks` and its
-  loads, the init stores of the points into the block, and the queue-block words after the moved cells (offsets
-  down by the table's points). Evidence: the loop repo's `evidence/cycle205/w1-blocks-b3/` (the three
-  `irdiff_*.log`). lower/queue_gen.rs (the queue code's cell words and run-time-table accesses) was changed with it
-  although outside the task's owned files.
+  both pd modes.
 - **B4. Header, documentation and a host example.** `-emit-header` (3.4), `docs/STATE-ABI.md` "Blocks",
   `docs/USER-GUIDE.md`, and `examples/host-c/` placing each block with its own allocation (and the allocator helper of
   3.5), checked against the one-ctx run in the example's gate leg.
-  **Done (cycle 206, w1-blocks-b4).** `header.rs` `block_sizes` reads each block's size from the constants of the
+  **Done.** `header.rs` `block_sizes` reads each block's size from the constants of the
   module's own `pdlang_block_info` (so the defines equal what the function returns), and `generate` writes
   `PDLANG_BLOCKS_ABI 1`, `PDLANG_NUM_BLOCKS` and `PDLANG_BLOCK_<i>_SIZE` only when the module defines
   `pdlang_block_info` (no render-ABI header has them). Test
@@ -507,27 +481,25 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
   blocks, 4096 bytes for each table block; a module without the function: no defines). `examples/host-c/main.c` has
   `place_blocks` (hot, control, SAMPLE smallest first, one `aligned_alloc` each) and `-DPDLANG_HOST_ONE_CTX` for the
   flat form; `examples/check_example.py` builds both and compares the audio and stdout. STATE-ABI.md "Blocks" and the
-  user guide's "The ABI from the host's side" describe it. No codegen file changed, so no release irdiff.
+  user guide's "The ABI from the host's side" describe it.
 - **B5 (only if a measured patch needs it). The queue's node pool as a control block.** `QLayout`'s node regions
   leave the hot block (the head words, cells and pd words stay). Check: as B2, on the host-parameter rows.
 - **B6. OWL host.** `harness/owl/pdlang_owl_shim.c` and the OwlProgram wrapper allocate hot, control, then the
   SAMPLE blocks smallest first; the device kit (`harness/owl/devtest/build.sh`) rebuilt. Check: the kit's native
-  renders unchanged; the operator measures FascinationMachine I-V, MonoLooper and Cloud_Delay cycles per sample on
-  the device (D6).
-  **Done.** `pdlang_owl_shim.c` now places each ctx block with its own allocation: a
+  renders unchanged; FascinationMachine I-V, MonoLooper and Cloud_Delay cycles per sample are measured on the device.
+  **Done.** `pdlang_owl_shim.c` places each ctx block with its own allocation: a
   `place_blocks` helper (modelled on `examples/host-c/main.c`'s, hot block first, then CONTROL, then SAMPLE
   smallest-first) reads `pdlang_block_info`, `aligned_alloc`s each block, fills it with 0xA5 and calls
   `pdlang_init_blocks`; `blocks[0]` (the hot block) is the ctx every other call takes. `-DPDLANG_HOST_ONE_CTX` keeps
   the flat `pdlang_ctx_size` + `pdlang_init(ctx)` form as the bit-identical reference. The `test_plib.py` `OwlDrive`
   fake gained `pdlang_block_info` (one 16-byte hot block) and `pdlang_init_blocks`, so the shim links and drives it
   with the trace and audio unchanged (`harness/test_plib.py`, 19 tests pass). `harness/owl/README.md` section 3 and
-  the device-link recipe tell the operator the `PdlangPatch.hpp` wrapper allocates each block from
+  the device-link recipe say the `PdlangPatch.hpp` wrapper allocates each block from
   `pdlang_block_info` (hot first, in DTCM) and calls `pdlang_init_blocks`. Verified against a real 3-block module (a
   1024-point run-time table: hot + two 4096-byte table blocks): the block-placing drive renders byte-identical trace
   and audio to the `-DPDLANG_HOST_ONE_CTX` flat drive, and the device kit's 30 native references are sha256-identical
-  to the base build (`build.sh` drives them through `pdlang_param_shim.c`, not the OWL shim, so it was unchanged). No
-  codegen file changed, so no release irdiff. Left to the operator: the device render and the FascinationMachine I-V /
-  MonoLooper / Cloud_Delay cycles-per-sample measurement (D6).
+  to the base build (`build.sh` drives them through `pdlang_param_shim.c`, not the OWL shim, so it was unchanged). The device render and the FascinationMachine I-V / MonoLooper / Cloud_Delay
+  cycles-per-sample measurement are not part of this step.
 - **B7. Init-only tables** per the answer to Q2. **B8.** The symbol pool and written texts of DESIGN-symbols.md as
   blocks (2.1), when those steps land.
 
@@ -541,16 +513,16 @@ globals, keeps single-tier hosts and their output as they are, gives tools the m
 load per block per call (2.3; the packed hot block more than pays it back in the largest function). The allocator
 callback is a host helper over the table; the compile-time map ties an object to one firmware.
 
-Questions for the operator:
+Questions:
 - **Q1. Always export the block API?** (a) `pdlang_block_info` / `pdlang_init_blocks` in every ctx module (one block
   for a small patch: uniform host code, ~100 B more per module, every module's IR changes); (b) only when a module has
   more than one block (every small module byte-identical; a host links them weak).
   Recommendation: (a), for one OWL wrapper with no weak symbols. (Decided (a); every other entry point followed:
-  every ctx object now defines every entry point of `pdlang.h`, a stub where the patch does not use it, STATE-ABI.md
+  every ctx object defines every entry point of `pdlang.h`, a stub where the patch does not use it, STATE-ABI.md
   "Entry points".)
 - **Q2. The hvcc-mode control tables nothing reads** (`tab<T>_buf`, 96 KB in `_Lich_TanhOD...`): (a) keep them as
   init blocks (for a future host table API, `hv_table_get`); (b) drop them (smaller ctx, no observable change today).
-  Recommendation: (b) now; a host table API brings them back as blocks when it lands.
+  Recommendation: (b); a host table API would bring them back as blocks.
 - **Q3. A run-time ABI version** (`int32_t pdlang_abi_version(void)`) beside the header macro? Recommendation: not for
   this additive change; when the first incompatible change comes.
 - **Q4. The 1 KB threshold:** fixed, or an option (`-fblock-min=`)? Recommendation: fixed until a measured host needs

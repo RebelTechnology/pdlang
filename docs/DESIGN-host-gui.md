@@ -13,9 +13,8 @@ built. The host's contract is docs/STATE-ABI.md "Host GUI table" and "Host GUI i
 docs/USER-GUIDE.md "An editor host"; what the build does less than Pd, docs/DESIGN-compat.md "Host GUI boxes".
 
 Every Pd behaviour below is cited as `src/<file>.c:<line>` of Pd 0.56-5 at f009fd8d (`sh harness/pd_src.sh`). The
-oracle mechanism of section 5 was probed in libpd in the CI image: the driver, its patch and its log are in the loop's
-`.10km/evidence/cycle356-worker3-mlpmirzd/probe/` (`probe_gui.c`, `phg_probe.pd`, `probe.log`; `g_all_guis.h` is the
-copy of Pd's header the driver compiles against). Size numbers are estimates from docs/OWL-PROFILING.md section 26
+oracle mechanism of section 5 was probed in libpd in the CI image (the driver `probe_gui.c`, compiled against a copy of
+Pd's `g_all_guis.h`, and its patch `phg_probe.pd`). Size numbers are estimates from docs/OWL-PROFILING.md section 26
 (ABI 2's static measurements), not measurements of this mode: the steps of section 6 measure their own.
 
 ## 1. The flag and its modes; what runs only under it
@@ -72,7 +71,7 @@ unchanged by `cmp` of objects (as docs/DESIGN-host-abi.md section 9 H4 part (d) 
 `cls` is the canonical name (the aliases are pdlang's `pd_class_aliases` renames, `control/desugar.rs`), so a host
 needs one name per class. The old dials keep their own names, `hdl` / `vdl`, not `hradio` / `vradio`: Pd makes them
 as radios (their Pd class is `hradio`) but with `x_compat` set they output `<index> <0|1>` pairs
-(`src/g_radio.c:371-399`), not a radio's float, so a host treats them apart. Not listed (the operator's answer to Q3):
+(`src/g_radio.c:371-399`), not a radio's float, so a host treats them apart. Not listed (the answer to Q3):
 `cnv` (no value), boxes inside a `clone` instance, graphs and arrays (a table read is a later request), comments,
 every other object. IN is bit 0 (`PDLANG_BOX_IN 1`), OUT bit 1 (`PDLANG_BOX_OUT 2`).
 
@@ -202,12 +201,12 @@ order. A host's trace (section 5) therefore prints a block's console lines, then
 `neverfire::never_fires` (`control/desugar.rs`, `control/desugar/neverfire.rs`) take the listed set and leave its
 boxes and every chain fed from them (a listed IN box is a live source: the host feeds it). So an unconnected `tgl`
 keeps its index and its cell, and its input sets and echoes it; a display chain (`r x -> nbx`) is kept and reports.
-A listed box pdlang cannot lower in the mode (a STATUS.md "subset" form, e.g. a `listbox` or `symbolatom` feature the
+A listed box pdlang cannot lower in the mode (a docs/STATUS.md "subset" form, e.g. a `listbox` or `symbolatom` feature the
 queue refuses) is lowered, refused or dropped as without the flag. When the build succeeds, each listed box left with
 no input target although listed IN, or no display entry although listed OUT, gets the `host-gui-box` warning naming
 its table index, its id and what the host cannot do (`lower/abi/hostgui.rs` `dead_box_warnings`, from the plan's
 `QueuePlan::gui_in` and `QueuePlan::gui`; docs/CLI.md "Warnings"), so a host is told before it addresses a box that
-does nothing; `-Werror=host-gui-box` makes it an error for a strict host (the operator's answer to Q6: a warning, not
+does nothing; `-Werror=host-gui-box` makes it an error for a strict host (the answer to Q6: a warning, not
 a compile error). A build that is refused shows its refusal only (`compile.rs` keeps the warning only for a lowering
 that succeeds). Unlisted boxes are dropped as today. Without the flag nothing changes.
 
@@ -307,7 +306,7 @@ tick. `knob` has no oracle in this step (its rows need ELSE loaded into libpd).
 
 ## 6. Build plan
 
-Each step is one Worker task of about 100-150 tool calls. Rows go in `tests/cases/hostgui.mk` with probes in
+Rows go in `tests/cases/hostgui.mk` with probes in
 `tests/patches/hostgui/` (`phg_*`), each exact and trace against libpd in libpd and pdlang mode, rows `#off` until the
 step that makes them pass. Order: G0 -> G1 -> G2 -> G3 -> G4.
 
@@ -328,8 +327,7 @@ The plan as written before the build:
   `include/pdlang.h`, `crates/pdlang-control/src/control/host.rs` (`HostOpts`), a new
   `crates/pdlang-control/src/control/hostgui.rs` (the listed set and table; its tests in `control/hostgui/`),
   `crates/pdlang-codegen/src/lower/abi.rs` (the two entry points and the table), `docs/CLI.md` (the flag's row),
-  `docs/STATE-ABI.md` (a "Host GUI table" section), the driver's tests for the flag. The Planner checks each file's
-  owner in the cycle before copying.
+  `docs/STATE-ABI.md` (a "Host GUI table" section), the driver's tests for the flag.
 - DoD: (1) a unit test on a probe with a root GUI, a comment between two boxes, a `[pd sub]` holding a GUI, a
   graph-on-parent sub-patch holding one, and two instances of one abstraction holding a `tgl` and a `msg`: the table's
   ids, classes and flags equal the hand-counted list (and Pd's `#X connect` indices of the probe); (2) hvcc mode
@@ -344,7 +342,7 @@ the GUI oracle `tests/oracle/libpd_gui.c` with `tests/oracle/g_all_guis.h` (Pd's
 `lower/abi/hostgui.rs`). The probes are `tests/patches/hostgui/phg_*` (19 patches and the abstraction `phg_inst`),
 their rows `tests/cases/hostgui.mk`, each `-libpd` / `-pdlang` with `exact` and `trace`, all `#off`; the file's head
 says what each golden's trace holds. The goldens were rendered twice (identical) and read against section 3, which
-they confirmed except where the notes above now say what Pd does (`vu` below -100 dB, the atom boxes' first value).
+they confirmed except where the notes above say what Pd does (`vu` below -100 dB, the atom boxes' first value).
 Without the flag no object moved (the 22 `tests/patches/hostabi/` patches in libpd and pdlang mode); with it only the
 patches holding an `hdl` / `vdl` changed. Today pdlang refuses 9 of the 20 probe files even without the flag (an
 unconnected `tgl`: "runtime / host input is outside the static loadbang schedule"; `vu`'s peak inlet: "a message `vu`
@@ -379,10 +377,10 @@ Rows on: `phg_chain`, `phg_set`, `phg_vu` (libpd and pdlang, exact and trace); e
 The unit tests: `control/hostgui/hostgui_tests.rs`, `lower/abi/hostgui_tests.rs`
 (`the_report_is_one_call_per_changed_box_in_index_order`). Without the flag the objects are unchanged (the 22
 `tests/patches/hostabi/` and 19 `phg_*` patches in libpd and pdlang mode: every object both sides build is the same,
-`phg_vu` now builds: a bang into `vu`'s right inlet is Pd's `inlet_wrong` post).
+`phg_vu` builds: a bang into `vu`'s right inlet is Pd's `inlet_wrong` post).
 
 Measured cost (thumbv7em, `-fhost-gui` against the same patch without it; `.text` as `arm-none-eabi-size` counts it,
-the rodata tables included; the loop's `.10km/evidence/cycle359-worker1-tztx3zwp/cost/`):
+the rodata tables included):
 
 | patch | mode | listed / reported | ctx bytes | `.text` bytes |
 |---|---|---|---|---|
@@ -431,7 +429,7 @@ reported nor takes input), and every G3b class. The unit test: `lower/abi/hostgu
 22 `tests/patches/hostabi/` and 19 `phg_*` patches in libpd and pdlang mode).
 
 Measured cost (thumbv7em, `-fhost-gui` on G2's build and on G3a's of the same patch; `.text` as `arm-none-eabi-size`
-counts it, rodata included; the loop's `.10km/evidence/cycle360-worker1-3jpqbc8z/cost/`):
+counts it, rodata included):
 
 | patch | mode | IN boxes with a target | ctx bytes | `.text` bytes |
 |---|---|---|---|---|
@@ -474,7 +472,7 @@ unchanged (the 22 `tests/patches/hostabi/` and 19 `phg_*` patches in libpd and p
 build is the same); with it only `phg_bng`, `phg_hdl`, `phg_vdl` and `phg_tgl` changed.
 
 Measured cost (thumbv7em, `-fhost-gui` on G3a's build and on G3b's of the same patch; `.text` as `arm-none-eabi-size`
-counts it, rodata included; the loop's `.10km/evidence/cycle361-worker1-77uid03r/cost.log`, `cost3.sh`):
+counts it, rodata included):
 
 | patch | mode | ctx bytes | `.text` bytes |
 |---|---|---|---|
@@ -525,8 +523,7 @@ the symbols its events send (a loadbang's `symbol ...` messages into a `[symbol]
 sides build is the same); with it only `phg_atoms` changed.
 
 Measured cost (thumbv7em, `-fhost-gui --host-receive-all` on G3b's build and on G3c's of the same patch; `.text` as
-`arm-none-eabi-size` counts it, rodata included; the loop's `.10km/evidence/cycle363-worker1-h66b12ij/`, `cost.sh`,
-`cost.log`, `cost2.log`):
+`arm-none-eabi-size` counts it, rodata included):
 
 | patch | mode | IN boxes with a target | ctx bytes | `.text` bytes |
 |---|---|---|---|---|
@@ -555,11 +552,10 @@ without the flag an irdiff `--all` against the step's base differs in 0 comparis
 6048 among them) and in pdlang mode (24029; 6036); a wasm32 build (`--target=wasm32 -fhost-gui`, `tests/host.c
 -DHOST_GUI` linked by wasi-sdk's clang, run under wasmtime with the `.gui` events) of `phg_hsl`, `phg_atoms` and
 `phg_bng` in both pd modes writes the native row's output byte for byte and passes `exact` and `trace` against the
-GUI golden (the loop's `.10km/evidence/cycle364-worker2-nukz3lw5/`: `ird_libpd.log`, `ird_pdlang.log`,
-`wasm/wasm_gui.sh`, `wasm/wasm_gui.log`). The suite runs the GUI rows natively only (`tools/render.sh`: a `HOST_GUI`
+GUI golden. The suite runs the GUI rows natively only (`tools/render.sh`: a `HOST_GUI`
 row is not derived for wasm32).
 
-**Open questions for the operator** (filed as ESC52; the operator answered Q1: the value the outlet carries; Q3:
+**Design questions and their answers** (Q1: the value the outlet carries; Q3:
 `hdl` / `vdl` and ELSE's `knob` listed, `clone` instances' boxes and `cnv` not; Q4: as drafted; Q5: the first call
 reports every value box; Q6: a named warning, not an error. Sections 2-4 follow the answers):
 - Q1. The value reported for a slider and a radio: the value the box outputs on a bang (`x_fval`: not clipped by an
@@ -576,15 +572,15 @@ reports every value box; Q6: a named warning, not an error. Sections 2-4 follow 
 - Q5. The first `pdlang_process` reports every value box once (the state after the loadbang), so the host needs no
   read call; or a `pdlang_box_value(ctx, index, ...)` read call instead.
 - Q6. A listed box pdlang cannot lower in the mode: a compile error under the flag (the host would address a dead
-  box), or the warning-and-drop of a build without it? The operator's answer: "NOT a compile error: a listed box pdlang
+  box), or the warning-and-drop of a build without it? The answer: "NOT a compile error: a listed box pdlang
   cannot lower is a warning (named, -Werror=<name> for strict hosts) unless addressing the dead box would break the
-  patch." Built in G4 as the `host-gui-box` warning (section 4, "`-Wdropped-box` and `-Wnever-fires` under the flag").
+  patch." Built as the `host-gui-box` warning (section 4, "`-Wdropped-box` and `-Wnever-fires` under the flag").
 
 ## 7. Without the flag: named GUIs with no output of their own
 
 A build without `-fhost-gui` reads a GUI's send and receive names as boxes (`desugar_gui`,
 `crates/pdlang-control/src/control/desugar.rs`): its body behind a generated `receive` and before a generated `send`, and
-a value GUI's receive name nothing sends to is a host entry (the host-fed GUI rule, D102: `host::recv_exposed`). In
+a value GUI's receive name nothing sends to is a host entry (the host-fed GUI rule: `host::recv_exposed`). In
 libpd / pdlang mode two named shapes that hvcc mode refuses are lowered as Pd runs them, beside the name's plain
 `[r NAME]` boxes (Pd's bind order orders a GUI's receive among them where the GUI is created, `plan::pd_bind_serial`).
 rjlib's `pd/soundoutput.pd` (`hsl ... $0-vol $0-vol ...` beside `[r $0-vol]`) holds the first; the suite's
