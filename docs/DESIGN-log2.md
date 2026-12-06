@@ -112,7 +112,7 @@ declare float @logf(float)                                   ; target libm, reso
   rounded: on 35 067 132 inputs it differs from round-to-binary32(double `log`) on **6 874** (§4, identical on all
   three libms). A compile-time fold that used a correctly rounded log would disagree on exactly those. (Whether LLVM 23's
   folder actually differs on any of them is **not measured**; `nobuiltin` removes the question.)
-- No fast-math flags (C2). `logf(+0) = −inf`, `logf(<0) = NaN`, `logf(NaN) = NaN` come from libm, as in hvcc. After
+- No fast-math flags. `logf(+0) = −inf`, `logf(<0) = NaN`, `logf(NaN) = NaN` come from libm, as in hvcc. After
   `max~ 0` the input is never negative (fmaxf(NaN, 0) = 0). So `ftom~(x ≤ 0) = −inf` (hvcc's `ftom~` has no Pd-vanilla
   `−1500` floor: 398 of the 96 000 `m1` samples are −inf in hvcc's own render), and `powtodb~` / `rmstodb~(x ≤ 0) =
   max(−inf·k + 100, 0) = 0`.
