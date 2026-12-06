@@ -1,33 +1,31 @@
 # pdlang — Project Status
 
 An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.py`) pdlang
-covers, per object. The change that moves an object's status updates its row; the Curator
-reproduces every status before accepting the cycle (C6). Evidence and commentary live in the
-Curator's rulings and `35ea9b65:harness/evidence/`, not here. (Formerly `docs/COMPLIANCE-MATRIX.md`,
-"the compliance matrix".)
+covers, per object. A change that moves an object's status edits its row in the same commit
+(protocol at the end). Evidence and commentary do not go here.
 
-Last updated: cycle 385
+Last updated: 2026-12-06
 
 ## Legend
 
-Parser (G3):
+Parser:
 - `none` — not lowered; a patch using it is refused.
 - `static` — handled only through the compile-time loadbang schedule (no runtime messages).
 - `subset` — the forms in tested patches are lowered; every other form is refused with a hard error.
 - `full` — every form hvcc accepts.
 
-Native / Wasm (G1), against hvcc built natively (gcc) and with emcc (D54):
+Native / Wasm, against hvcc built natively (gcc) and with emcc:
 - `inf` — bit-identical. `<N> dB` — passes at ≥ 90 dB. `FAIL <N> dB` — below the bar.
-- `libm <N> dB` — passes the C1 libm bar (libm maths instead of hvcc's approximation).
+- `libm <N> dB` — passes the libm bar (libm maths instead of hvcc's approximation).
 - `trace` — control output (print trace) line-exact against hvcc's golden.
 - `FAIL trace` — a lowered form compiles but its control output differs from hvcc's golden.
 - `via audio` — checked only through the signal output it drives.
 - `pd only` — lowered in libpd / pdlang mode and checked against vanilla Pd there; refused in hvcc mode (hvcc has no
   such object, or pdlang does not lower hvcc's form yet), except `tabplay~`, which hvcc mode lowers as Pd's class (a
-  vanilla row, D124: `docs/DESIGN-compat.md`) and judges against libpd.
+  vanilla row of `docs/DESIGN-compat.md`) and judges against libpd.
 - `—` — not lowered.
 
-ARM (thumbv7em) is emitted and linked only (D16); every gated sweep row checks the link.
+ARM (thumbv7em) is emitted and linked only; every gated sweep row checks the link.
 
 An object is compliant when Parser is `full` and both Native and Wasm pass.
 
@@ -486,8 +484,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A pd-mode `vd~` that reads its tick's samples in a cut tick's segment 0: its line written there (writer reads no unit) | PASS |
 | That `vd~` when its line's writer reads a unit, another `vd~` of the line is later, or it is in a later segment | refused |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
-| `osc~` in pdlang mode: 1-word only for a constant \|f\| >= max_sr/512 with an empty left inlet, else Pd's step (K6) | PASS |
-| `*~` -> `+~` as Pd's in libpd and pdlang mode: two float roundings (cycle 129: `fma-fuse` removed; hvcc fuses) | PASS |
+| `osc~` in pdlang mode: 1-word only for a constant \|f\| >= max_sr/512 with an empty left inlet, else Pd's step (`osc-1word`) | PASS |
+| `*~` -> `+~` as Pd's in libpd and pdlang mode: two float roundings, no fused multiply-add (hvcc fuses) | PASS |
 | `sample-clock` (pdlang mode): a host message at its own sample; `del` `metro` `pipe` `line` on Pd's tick rule, integer sample clock | PASS |
 | A control binop keeps its left operand; a bang into its left inlet sends `f1 op f2`, static and run-time | PASS |
 | `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
@@ -558,7 +556,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabplay~` as Pd's d_array.c: `bang` / float / list `onset length` / `stop`, x86 truncation, the limit, a written table read first | PASS |
 | `tabplay~` right (done) outlet in libpd / pdlang mode: a bang at the next tick start after a play ends, none after `stop` | PASS |
 | `tabplay~` in libpd / pdlang mode: `set`, a signal in, writer first, a sub-patch, many names, an outlet past the right one | refused |
-| `tabplay~` in hvcc mode as Pd's class (D124): messages and done bang at tick starts, over hvcc's tables; 12 rows >= 90 dB vs libpd | PASS |
+| `tabplay~` in hvcc mode as Pd's class (`docs/DESIGN-compat.md`): messages and done bang at tick starts, over hvcc's tables; 12 rows >= 90 dB vs libpd | PASS |
 | `tabreceive~` as Pd's d_array.c over a read-only table: the first min(points, 64) each tick, zeros after, no argument zeros, split ticks | PASS |
 | `tabreceive~` over a read-only table in a `block~ N` canvas: the first min(points, N) each window, zeros after, a plain canvas beside it reads 64 | PASS |
 | `tabreceive~` over a read-only table in a signal sub-patch of a patch with no `tabsend~`: the first min(points, 64) each tick | PASS |
@@ -700,8 +698,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc verbatim `tests/test_signal_expr.py` vectors passing native + wasm (trace) | 48 of 50 (48 run) |
 | hvcc `tests/pd/control_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 47 of 48 (47 run) |
 | hvcc `tests/pd/signal_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 45 of 50 (48 run) |
-| hvcc `tests/pd/control_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace, D116) | 47 of 48 (47 run) |
-| hvcc `tests/pd/signal_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace, D116) | 48 of 50 (48 run) |
+| hvcc `tests/pd/control_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace) | 47 of 48 (47 run) |
+| hvcc `tests/pd/signal_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace) | 48 of 50 (48 run) |
 | hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 15 of 16 |
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
@@ -712,15 +710,17 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 
 ## Maintenance protocol
 
-1. A change edits the rows whose status its evidence moved, and adds a row when an object is
-   first touched. The Curator reproduces each changed row before accepting the cycle (C6).
-2. Set "Last updated" to the current cycle. That one line is the only history in this file.
+1. A change edits the rows whose status its measurement moved, and adds a row when an object is
+   first touched, in the same commit, and regenerates `docs/OBJECTS.md`
+   (`python3 harness/gen_objects.py > docs/OBJECTS.md`); `ci/run.sh example` fails when they disagree.
+2. Set the "Last updated:" line to the date of the change (`Last updated: YYYY-MM-DD`);
+   `harness/gen_objects.py` copies its value into `docs/OBJECTS.md`'s header and stops on a file
+   without the line. That one line is the only history in this file.
 3. Cells hold legend values or a short role, nothing else: no notes, numbers of patches,
-   cycle references, explanations or retained old text. Keep every table row under
+   dates, explanations or retained old text. Keep every table row under
    160 characters.
-4. Narrative, evidence and per-cycle detail go in your PROGRESS ruling and
-   `35ea9b65:harness/evidence/`; known limitations go in BACKLOG.md; risks in PLAN.md.
-5. A regression is `FAIL <N> dB` in the cell (never a silent downgrade to `none`); its
-   hypothesis goes in the ruling and a PLAN risk.
+4. Narrative, evidence and measurements do not go here: a design and its measured numbers go in
+   the `docs/DESIGN-*.md` page of its subject (a pdlang-mode deviation in `docs/DESIGN-compat.md`).
+5. A regression is `FAIL <N> dB` in the cell (never a silent downgrade to `none`).
 6. Derive the Rollup counts from the tables every time you edit them.
 7. The row set follows hvcc `core/hv2ir/HLang*.py`; reconcile it when hvcc moves.
