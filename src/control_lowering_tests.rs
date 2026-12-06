@@ -5,7 +5,7 @@
 
 /// `array quantile` / `array random` over a table, the reference machine
 /// against the JIT of the ctx module (the scalar models and the libpd traces stay in `src/control/arrq_tests.rs`).
-mod arrq_cycle163 {
+mod arrq {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -157,7 +157,7 @@ mod arrq_cycle163 {
 
 /// The control `tabread4`, the reference machine against the JIT of the ctx module
 /// (the scalar model, the clamps and the hvcc refusal stay in `src/control/ctltr4_tests.rs`).
-mod ctltr4_cycle162 {
+mod ctltr4 {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -319,7 +319,7 @@ mod ctltr4_cycle162 {
 
 /// The run-time table written by a metro, the reference
 /// machine against the JIT of the ctx module (the rest stays in `src/control/mtab_tests.rs`).
-mod mtab_cycle158 {
+mod mtab {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -451,7 +451,7 @@ mod mtab_cycle158 {
 /// `array sum` / `get` / `max` / `min` over a
 /// table a metro writes, reference machine == JIT sample for sample (the rest stays in
 /// `src/control/mtabrange_tests.rs`).
-mod mtabrange_cycle159 {
+mod mtabrange {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -728,7 +728,7 @@ mod mtabrange_cycle159 {
 /// checked bit for bit against an equivalent creation-arg patch (whose kernels match libpd) or a model of
 /// Pd's kernel, on the static (loadbang-only) path and on the run-time queue path (a patch with a `[r]`). Every test
 /// renders through the JIT, so the whole file is here.
-mod pdfiltcoef_cycle134 {
+mod pdfiltcoef {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -1060,7 +1060,7 @@ mod pdfiltcoef_cycle134 {
 /// pdlang mode's sample clock follows Pd's tick rule at every rate; the
 /// IR check, the JIT of the ctx module against the reference machine at every rate (the reference-machine checks stay
 /// in `src/control/sclk441_tests.rs`).
-mod sclk441_cycle135 {
+mod sclk441 {
     use crate::control::*;
     use crate::pdparse::{parse_patch, CompatMode};
 
@@ -1223,7 +1223,7 @@ mod sclk441_cycle135 {
 /// the selector cell names sample for sample, and every shape not built is refused with a text naming the box (the
 /// refusal falls through to the whole lowering). The selector-cell and candidate-list checks stay in
 /// `src/control/sigset_tests.rs`.
-mod sigset_cycle169 {
+mod sigset {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -1455,7 +1455,7 @@ mod sigset_cycle169 {
 /// re-targets the writer in libpd / pdlang mode. The two checks that fall through to the whole lowering (the
 /// informative refusal of a `set` naming no table, and the reader over a re-targeted table, which must lower with no
 /// recursion) moved here; the control-plan checks stay in `src/control/tabwset_tests.rs`.
-mod tabwset_cycle170 {
+mod tabwset {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -1700,7 +1700,7 @@ mod tabwsetrt {
 
 /// The end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
 /// is checked in `src/control/bf24_tests.rs`).
-mod bf24_cycle82 {
+mod bf24 {
     use crate::pdparse::parse_patch_hvcc as parse_patch;
 
     const H: &str = "#N canvas 0 0 400 300 10;\n";
@@ -1832,7 +1832,7 @@ mod strict_tests {
 
 /// `vu` in libpd / pdlang mode (crates/pdlang-control/src/control/vu.rs): a `vu` between two objects through the whole
 /// lowering, the reference machine against the JIT of the ctx module; hvcc mode keeps the class refused.
-mod vu_cycle237 {
+mod vu {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -1981,7 +1981,7 @@ mod vu_cycle237 {
 /// `samplerate~` in libpd / pdlang mode (crates/pdlang-control/src/control/samplerate.rs): one between two objects
 /// through the whole lowering, the reference machine against the JIT of the ctx module, at the host's rate and with
 /// the up- and down-sampling of a `block~` / `switch~` around it; hvcc mode keeps its own route.
-mod samplerate_cycle238 {
+mod samplerate {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -2129,7 +2129,7 @@ mod samplerate_cycle238 {
 /// `tabreceive~` over a read-only table (pd modes) in a patch the control layer lowers: a run-time queue drives its
 /// gain, a message into it is refused by name, hvcc mode keeps its refusal (the codegen-only tests are in
 /// `crates/pdlang-codegen/src/lower/eval/tabreceive_tests.rs`).
-mod tabreceive_cycle239 {
+mod tabreceive {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;
@@ -2290,7 +2290,7 @@ mod tabreceive_cycle239 {
 /// `tabsend~` over a table only `tabreceive~` reads (pd modes) in a patch the control layer lowers: a run-time queue
 /// drives the sender's input sample by sample, in both DSP orders; a message into it is refused by name, hvcc mode keeps
 /// its refusal (the codegen-only tests are in `crates/pdlang-codegen/src/lower/eval/tabsend_tests.rs`).
-mod tabsend_cycle240 {
+mod tabsend {
     use crate::control::*;
     use crate::pdparse::CompatMode;
     use crate::pdparse::Patch;

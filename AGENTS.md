@@ -42,7 +42,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Every target is emitted through pdlang's own inkwell `TargetMachine`; clang only for non-DSP shims.
 - Use your own `SCRATCH_DIR` (10km's `gate` sets it; parallel runs in one scratch collide). Builds and logs go there,
   never in the tree.
-- Comments and doc comments describe the current code: no loop references (cycles, sessions and task names, loop ids, the loop's documents and evidence) and no change history; the Curator rejects a diff that adds them.
+- Comments and doc comments describe the current code: no loop references (cycles, sessions and task names, loop ids, the loop's documents and evidence) and no change history; the Curator rejects a diff that adds them. The quick tier's `ci/commentlint.py` fails on the loop references it can tell from the text (its docstring lists them and the files it skips).
 - `cargo fmt`, clippy with no warnings. Read logs through the gate summaries and `grep`, never `cat` a whole log.
 - The backlog is the loop's open issues (`msm issue list`), summarised in the loop repo's `BACKLOG.md`; this repo has none.
 
