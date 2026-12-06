@@ -39,8 +39,16 @@ impl Drop for Cwd {
 
 /// Compile `file` of `d` with `flags` and `--host-receive-all`, from inside `d`: the exit code and standard error.
 fn compile(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
+    let mut all = flags.to_vec();
+    all.push("--host-receive-all");
+    compile_as(d, &all, file)
+}
+
+/// Compile `file` of `d` with `flags` only (the default receive rule), from inside `d`: the exit code and standard
+/// error.
+fn compile_as(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
     let mut args: Vec<String> = flags.iter().map(|s| s.to_string()).collect();
-    args.extend(["--host-receive-all", "-c", file, "-o", "o.o"].map(str::to_string));
+    args.extend(["-c", file, "-o", "o.o"].map(str::to_string));
     let (mut o, mut e) = (Vec::new(), Vec::new());
     let rc = {
         let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
@@ -308,4 +316,145 @@ fn sig_before_tabread_help() {
             class
         );
     }
+}
+
+/// hvcc mode refuses a `[select]` / `[sel]` with no argument: the help says to write `[select 0]` (Pd's reading of
+/// the box), which builds in hvcc mode; the pd modes build the box as it is. A `select` with an argument refused for
+/// another reason (two equal cases) gets no such help.
+#[test]
+fn select_no_argument_help() {
+    let d = Dir::new("sel");
+    let patch = |sel: &str| {
+        format!(
+            "#N canvas 0 0 450 300 10;\n#X obj 10 10 r knob @owl A;\n#X obj 10 40 {};\n#X obj 10 70 print t;\n\
+             #X obj 200 10 osc~ 440;\n#X obj 200 40 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 3 0 4 0;\n",
+            sel
+        )
+    };
+    for class in ["select", "sel"] {
+        d.write("psel.pd", &patch(class));
+        let help = format!(
+            "write [{} 0] here: Pd's `{}` with no argument matches 0",
+            class, class
+        );
+        let (rc, err) = compile(&d, &["-fcompat=hvcc"], "psel.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", err);
+        assert!(err.contains("[bad-argument]"), "{}", err);
+        assert_eq!(
+            helps(&err),
+            [
+                format!("psel.pd:3:14: help: {}", help),
+                "psel.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang"
+                    .to_string()
+            ],
+            "{}",
+            err
+        );
+        let (_, json) = compile(
+            &d,
+            &["-fcompat=hvcc", "-fdiagnostics-format=json"],
+            "psel.pd",
+        );
+        assert_eq!(
+            json_help(&json),
+            format!(
+                "[\"{}\",\"this patch builds with -fcompat=libpd or -fcompat=pdlang\"]",
+                help
+            ),
+            "{}",
+            json
+        );
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+            assert_eq!(
+                compile(&d, &[mode], "psel.pd"),
+                (0, String::new()),
+                "{}",
+                mode
+            );
+        }
+        d.write("psel_e.pd", &patch(&format!("{} 0", class)));
+        assert_eq!(
+            compile(&d, &["-fcompat=hvcc"], "psel_e.pd"),
+            (0, String::new()),
+            "{}",
+            class
+        );
+    }
+    d.write("psel.pd", &patch("select 1 1"));
+    let (rc, err) = compile(&d, &["-fcompat=hvcc"], "psel.pd");
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert!(!err.contains("write ["), "{}", err);
+}
+
+/// A patch whose receive has no sender (an OWL patch's `[r Channel-A]`, a host parameter by its name) and that is
+/// refused with the default receive rule, its receive left unexposed: the first error says it builds with
+/// `--host-receive-all`, in each mode, and with the flag it builds. A refused patch that the flag does not build (a
+/// second refusal), a compile with the warnings off and a compile that had the flag get no such help.
+#[test]
+fn host_receive_all_help() {
+    let d = Dir::new("hra");
+    let patch = |gui: &str, sink: &str| {
+        format!(
+            "#N canvas 0 0 450 300 10;\n#X obj 10 10 r Channel-A;\n#X obj 10 40 {};\n#X obj 10 70 * 400;\n\
+             #X obj 10 100 osc~;\n#X obj 10 130 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            gui, sink
+        )
+    };
+    let hsl = "hsl 128 15 0 1 0 0 empty empty empty -2 -8 0 10 -262144 -1 -1 0 1";
+    let tgl = "tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1";
+    let help = "this patch builds with --host-receive-all, which makes every plain receive a host input (the \
+                receives the -Wunexposed-receive warnings name never fire without it)";
+    for gui in [hsl, tgl] {
+        d.write("phr.pd", &patch(gui, "dac~"));
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang", "-fcompat=hvcc"] {
+            let (rc, err) = compile_as(&d, &[mode], "phr.pd");
+            assert_eq!(rc, EXIT_ERROR, "{} {}", mode, err);
+            assert!(err.contains("[-Wunexposed-receive]"), "{} {}", mode, err);
+            assert_eq!(
+                helps(&err),
+                [format!("phr.pd:5:15: help: {}", help)],
+                "{} {}",
+                mode,
+                err
+            );
+            let (_, json) = compile_as(&d, &[mode, "-fdiagnostics-format=json"], "phr.pd");
+            assert_eq!(
+                json_help(&json),
+                format!("[\"{}\"]", help),
+                "{} {}",
+                mode,
+                json
+            );
+            // The compile the help names.
+            assert_eq!(
+                compile(&d, &[mode], "phr.pd"),
+                (0, String::new()),
+                "{}",
+                mode
+            );
+        }
+    }
+    // The flag does not build a patch with another refusal: hvcc mode's `delwrite~` with no reader.
+    d.write(
+        "phr_u.pd",
+        &format!(
+            "{}#X obj 100 130 delwrite~ dl 100;\n#X connect 3 0 5 0;\n",
+            patch(hsl, "dac~")
+        ),
+    );
+    let (rc, err) = compile_as(&d, &["-fcompat=hvcc"], "phr_u.pd");
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert!(err.contains("[-Wunexposed-receive]"), "{}", err);
+    assert!(err.contains("[delay-line]"), "{}", err);
+    assert!(!err.contains("--host-receive-all"), "{}", err);
+    // A compile that has the flag already is refused with no such help.
+    let (rc, err) = compile(&d, &["-fcompat=hvcc"], "phr_u.pd");
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert!(!err.contains("--host-receive-all"), "{}", err);
+    // The help points at the warnings: with them off (`-Wno-unexposed-receive`) it is not given.
+    let (rc, err) = compile_as(&d, &["-fcompat=libpd", "-Wno-unexposed-receive"], "phr.pd");
+    assert_eq!(rc, EXIT_ERROR, "{}", err);
+    assert!(!err.contains("--host-receive-all"), "{}", err);
 }
