@@ -396,6 +396,31 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &str, w: &Where) 
 /// (`harness/blockers.py`'s `art?:no-input`).
 const NO_INPUT: [&str; 2] = ["no connected inlet", "no signal on inlet"];
 
+/// The text of a refusal that says a `delwrite~`'s table has no reader (`lower/delay.rs` `build_unread`), and the
+/// classes that read a delay line by its first argument: once every reader of the table was neutralised, the writer
+/// is refused for their absence alone.
+const UNREAD: &str = "has no delread~ / vd~";
+const DELAY_READERS: [&str; 3] = ["delread~", "delread4~", "vd~"];
+
+/// Whether `msg` says a `delwrite~`'s table has no reader ([`UNREAD`]) and one of the boxes `gone` read that table.
+fn readers_gone(msg: &str, gone: &[usize], patch: &pdlang_front::pdparse::Patch) -> bool {
+    if !msg.contains(UNREAD) {
+        return false;
+    }
+    let Some(table) = msg
+        .split_once("table `")
+        .and_then(|(_, rest)| rest.split_once('`'))
+        .map(|(t, _)| t)
+    else {
+        return false;
+    };
+    patch.nodes.iter().any(|b| {
+        gone.contains(&b.index)
+            && DELAY_READERS.contains(&b.name.as_str())
+            && matches!(b.args.first(), Some(pdlang_front::pdparse::Arg::Sym(s)) if s == table)
+    })
+}
+
 /// The classes that set the block size of their canvas: neutralising one runs its region at the parent's block size.
 const REBLOCK: [&str; 2] = ["block~", "switch~"];
 
@@ -450,8 +475,9 @@ fn below(patch: &pdlang_front::pdparse::Patch, w: &Where, n: usize, g: usize) ->
 
 /// Whether the later refusal `msg` of box `n` may be an artefact of the boxes `gone` already neutralised in the
 /// loaded `patch` (`harness/blockers.py`'s `art?` labels): the box has an input edge from a neutralised box, the text
-/// names a neutralised node, the text says the box has no input, or the box is in or below a canvas whose `block~` /
-/// `switch~` was neutralised. The rule may hide a real refusal, never invent one.
+/// names a neutralised node, the text says the box has no input, the box is in or below a canvas whose `block~` /
+/// `switch~` was neutralised, or the text says a `delwrite~`'s table has no reader and a neutralised box read it
+/// ([`readers_gone`]). The rule may hide a real refusal, never invent one.
 fn artefact(
     msg: &str,
     n: usize,
@@ -473,7 +499,7 @@ fn artefact(
             .is_some_and(|p| REBLOCK.contains(&p.class.as_str()))
             && below(patch, w, n, g)
     });
-    fed || names || no_input || blk_off
+    fed || names || no_input || blk_off || readers_gone(msg, gone, patch)
 }
 
 /// The refusals after the first lowering refusal in `ds`: build the patch again with every refused box neutralised
@@ -795,8 +821,9 @@ fn parse_failure(file: &str, tree: &PdFile, record: usize, reason: &str) -> Diag
     }
 }
 
-/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line, its code the
-/// rule the message names ([`codes::assign`]).
+/// A loader refusal (already `file:line:col: error: message`) as a diagnostic with its source line (also of an
+/// abstraction's file) and, for a record of a sub-patch, a note naming its sub-patch path; its code the rule the
+/// message names ([`codes::assign`]).
 fn refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
     codes::assign(loader_refusal(file, tree, s))
 }
@@ -815,10 +842,15 @@ fn loader_refusal(file: &str, tree: &PdFile, s: &str) -> Diagnostic {
         (Some(m), Some(l), Some(c), Some(p)) => {
             let mut d = Diagnostic::error(p, "refused", m);
             d.pos = Some((l, c));
-            if p == file {
-                d.source_line = tree.source_line(l).map(|x| x.to_string());
+            d.source_line = if p == file {
+                tree.source_line(l).map(|x| x.to_string())
+            } else {
+                diag::file_source_line(p, l)
+            };
+            match diag::record_canvas_note(p, file, tree, l) {
+                Some(n) => d.note(n),
+                None => d,
             }
-            d
         }
         _ => Diagnostic::error(file, "refused", s),
     }
@@ -873,14 +905,15 @@ fn user_classes(info: &LoadInfo) -> Vec<String> {
     out
 }
 
-/// Where a box is, for a note: `object N at canvas position (x, y)`.
-fn box_at(ordinal: usize, canvas: usize, x: Option<f64>, y: Option<f64>) -> String {
+/// Where a box of canvas `canvas` of `tree` is, for a note: `object N at canvas position (x, y)`, then its sub-patch
+/// path for a box of a sub-patch (` in the sub-patch [pd a] / [pd b]`).
+fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Option<f64>) -> String {
     format!(
-        "object {}{} at canvas position ({}, {})",
+        "object {} at canvas position ({}, {}){}",
         ordinal,
-        if canvas == 0 { "" } else { " of a sub-patch" },
         x.unwrap_or(0.0),
-        y.unwrap_or(0.0)
+        y.unwrap_or(0.0),
+        diag::in_path(&diag::canvas_path_of(tree, canvas))
     )
 }
 
@@ -935,7 +968,7 @@ fn class_diagnostics(
             if let Some(s) = &u.suggestion {
                 d = d.note(format!("did you mean '{}'?", s));
             }
-            d.note(box_at(u.ordinal, u.canvas, u.x, u.y))
+            d.note(box_at(tree, u.ordinal, u.canvas, u.x, u.y))
         })
         .collect()
 }
@@ -957,7 +990,7 @@ fn signal_diagnostics(file: &str, tree: &PdFile, user: &[String]) -> Vec<Diagnos
             .note(format!(
                 "[{}] takes messages, not signals: {}",
                 s.dst_text,
-                box_at(s.dst, s.canvas, s.dst_x, s.dst_y)
+                box_at(tree, s.dst, s.canvas, s.dst_x, s.dst_y)
             ))
             .note("convert the signal with [snapshot~] or [env~] first, or remove the connection")
         })
