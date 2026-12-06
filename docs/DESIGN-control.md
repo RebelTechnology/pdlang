@@ -183,10 +183,18 @@ Evidence: `35ea9b65:harness/evidence/dacargs-cycle36.txt` (+ `dacargs-cycle36/`)
   Generated C confirmed: `dac~ 2` → 2 buffers, `O0` only zeroed, inlet 0 added into `O1`; `dac~ 2 1` →
   inlet 0 into `O1`, inlet 1 into `O0`. pdlang (`lower::dac_channel_map`) feeds L / R from the inlet whose
   arg is 1 / 2, keeping the cycle-34 `s + 0.0f` accumulation and the cascade fan-in order of that inlet.
-  The no-arg, `dac~ 1` and `dac~ 1 2` maps are the identity (IR byte-identical). Hard errors: a channel
-  outside 1..2, a non-integer arg (`2.0`, `left`: hvcc's `int()` refuses them too), two inlets on one
-  channel (`dac~ 1 1`: the order of the two adds into one buffer is not verified), an edge into an inlet
-  the args do not create.
+  The no-arg, `dac~ 1` and `dac~ 1 2` maps are the identity (IR byte-identical). Several inlets on one
+  channel (`dac~ 1 1`) each add into it, in every mode. hvcc mode: hard errors for a channel outside 1..2,
+  a non-integer arg (`2.0`, `left`: hvcc's `int()` refuses them too), and an edge into an inlet the args do
+  not create; three or more adds into one channel take hvcc's order (`hv_dac_order`; two adds commute bit
+  for bit), refused where it is not proven (two adds of one `dac~` are a Python set in hvcc). libpd / pdlang
+  mode reads an arg as Pd does (src/d_dac.c `dac_new` / `adc_new`: the atom's float truncated toward 0, a
+  symbol 0, so `2.0` is 2, `2.5` 2, `left` 0): a `dac~` inlet whose channel is below 1 writes nothing and an
+  `adc~` outlet whose channel is below 1 is zero, as Pd skips a channel outside the device's (`dac_dsp`,
+  `adc_dsp`); a `dac~` channel above 2 stays a hard error (pdlang renders stereo), and so does an `adc~`
+  channel above 64 or its multichannel `-m` form. Three or more adds into one channel run in Pd's order:
+  the `dac~`s in Pd's DSP chain order (`lower::delay::pd_dsp_order`), each one's inlets in inlet order;
+  a patch whose chain order pdlang does not model is refused (`tests/cases/pdio.mk`).
 - **`sig~` messages.** hvcc: `libs/pd/sig~.pd` (`@hv_obj var $1`), `HLangVar.py:41-52` (a control inlet
   connection → `__var~f` + `__varread~f`), `HvSignalVar.c:41-45` (`sVarf_onMessage`: a float element 0 sets
   the value; bang / symbols ignored; a second element only matters for SIMD builds), `:31-32`
