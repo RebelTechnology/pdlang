@@ -262,6 +262,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `until` (libpd / pdlang) as Pd's on the static schedule and the run-time queue: a count truncated (below 0: none), a bang until stopped | PASS |
 | `until`, every mode: a counted loop that writes cells (counter, `random` seed, table) beside timed delays | PASS |
 | A message loop re-entering a box before it has finished, every mode: a counter reset, a metro restart, a float into a running `until` | PASS |
+| `until` in hvcc mode (hvcc's `until.pd`): a counted loop a host starts, on the run-time queue, beside a counter or a `delay` | PASS |
+| A patch with no `dac~`, every mode: compiles silent with its prints and host sends, or reports its own located refusal | PASS |
 | A bang into an `until` nothing in the patch stops (libpd / pdlang, queue): refused, as Pd would loop about 4 billion times | PASS |
 | A run-time-queue counter re-seeded from `random` (libpd / pdlang): a `select` case or comparison its value cannot reach is not generated | PASS |
 | A fed `tgl` on the run-time queue as libs/pd tgl.pd (`f 1` → `== 0` store) | PASS |
@@ -378,6 +380,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
 | The IEM GUIs' editor methods (`color` `delta` `pos` `size` `label*` `orientation`) and `vu`'s: no output, as Pd's | PASS |
 | A wired message box sends an IEM GUI a message Pd rejects (a symbol for a float, no method): Pd's error post, the GUI unchanged | PASS |
+| A wired message box's `symbol`, `float <symbol>` or `list` part into an IEM GUI: Pd's post, or the message Pd turns it into | PASS |
 | `biquad~` as Pd's `sigbiquad_list`: a missing creation-arg coefficient is 0 (hvcc mode keeps ff1's default 1) | PASS |
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
@@ -678,7 +681,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | hvcc `tests/pd/signal_expr` vectors line-exact vs libpd in libpd and pdlang mode (trace) | 45 of 50 (48 run) |
 | hvcc `tests/pd/control_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace, D116) | 47 of 48 (47 run) |
 | hvcc `tests/pd/signal_expr` vectors >= 90 dB by value vs libpd in libpd and pdlang mode (trace, D116) | 48 of 50 (48 run) |
-| hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 12 |
+| hvcc verbatim `tests/pd/signal/*.pd` passing native + wasm | 15 of 16 |
 | hvcc verbatim `tests/pd/speed/*.pd` passing native + wasm (audio) | 9 of 10 |
 | OwlProgram patches passing native + wasm (audio + trace) | 3 |
 | FascinationMachine patches passing native + wasm | 5 of 5 |
