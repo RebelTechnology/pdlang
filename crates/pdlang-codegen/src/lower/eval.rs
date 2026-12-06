@@ -21,7 +21,7 @@ use super::{
 /// the existing kernels: `osc_sample` for `osc~`, plain `build_float_mul` for
 /// `*~`, plain `build_float_add` for `+~`, plain `build_float_sub` for `-~`,
 /// plain `build_float_div` for `/~` (the last WRAPPED in hvcc's divide-by-zero
-/// guard) — all 0 fast-math, C2. Pure codegen — no new kernel.
+/// guard) — all 0 fast-math. Pure codegen — no new kernel.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn eval_node<'ctx>(
     sig: &Signal,
@@ -73,7 +73,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::Sig(_, k) => {
             // `sig~`: a plain `ConstantFP` — the creation-arg constant, the same
             // value on every sample (and every channel). NO kernel call, NO
-            // arithmetic op, 0 fast-math (C2). This is the whole lowering: a
+            // arithmetic op, 0 fast-math. This is the whole lowering: a
             // leaf constant source. hvcc's `sig~` fills the output block with
             // the same constant (`__var_k~f` with step=0, or `__hv_zero_f` when
             // k=0), so an f32 `const_float` per sample matches it exactly.
@@ -98,7 +98,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::Add(_, left, right) => {
-            // `+~`: a plain `fadd float` (0 fast-math, C2) — the sibling of the
+            // `+~`: a plain `fadd float` (0 fast-math) — the sibling of the
             // `*~` plain fmul. Two signals, or signal×scalar, exactly like `*~`.
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
@@ -118,7 +118,7 @@ pub(super) fn eval_node<'ctx>(
             }
         }
         Signal::Sub(_, left, right) => {
-            // `-~`: a plain `fsub float` (0 fast-math, C2) — `left - right`.
+            // `-~`: a plain `fsub float` (0 fast-math) — `left - right`.
             // NON-COMMUTATIVE: `l` is the LEFT operand (inlet 0, minuend), the
             // scalar/second-signal the RIGHT (subtrahend). Matches hvcc's
             // `__hv_sub_f` (`bIn0 - bIn1`). No new kernel.
@@ -176,14 +176,14 @@ pub(super) fn eval_node<'ctx>(
             builder.build_float_mul(l, recip, "pdover").unwrap()
         }
         Signal::Div(_, left, right) => {
-            // `/~`: a plain `fdiv float` (0 fast-math, C2) — `left / right`,
+            // `/~`: a plain `fdiv float` (0 fast-math) — `left / right`,
             // NON-COMMUTATIVE (`l` = inlet 0 dividend, right = divisor) — WRAPPED
             // in hvcc's divide-by-zero guard. hvcc's `__hv_div_f` scalar path
             // (`-DHV_SIMD_NONE`, what the harness compiles) is
             // `(bIn1 != 0.0f) ? (bIn0/bIn1) : 0.0f`, so a bare fdiv would diverge
             // wherever the divisor sample (an osc~ output) crosses zero. We MATCH
             // hvcc: `is_zero = (right == 0); result = select(is_zero, 0.0, l/right)`
-            // (C1 parity — matching hvcc, not inventing a guard it lacks).
+            // (parity — matching hvcc, not inventing a guard it lacks).
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -210,7 +210,7 @@ pub(super) fn eval_node<'ctx>(
             // `max~`: a call to the `llvm.maxnum.f32` intrinsic — the LLVM
             // equivalent of hvcc's `fmaxf` (`__hv_max_f` → `hv_max_f` → `fmaxf`,
             // `HV_SIMD_NONE`). NOT an `fcmp ogt`+`select` (which propagates NaN
-            // and mishandles signed zero, diverging from `fmaxf`). C1 = match
+            // and mishandles signed zero, diverging from `fmaxf`): match
             // hvcc. Commutative, but keep `l` = inlet 0, `r` = arg/inlet 1 for
             // provenance. 0 fast-math, no new kernel.
             let l = eval_node(
@@ -287,7 +287,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::Min(_, left, right) => {
             // `min~`: a call to the `llvm.minnum.f32` intrinsic — the LLVM
             // equivalent of hvcc's `fminf` (`__hv_min_f` → `hv_min_f` → `fminf`,
-            // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`. C1 = match hvcc.
+            // `HV_SIMD_NONE`). NOT an `fcmp olt`+`select`: match hvcc.
             // Commutative, 0 fast-math, no new kernel.
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
@@ -303,7 +303,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::PdMax(_, left, right, nm) | Signal::PdMin(_, left, right, nm) => {
             // libpd's `max~` / `min~` (`Signal::PdMax`): one ordered compare and a select, its operands ordered as
             // libpd's `-ffast-math` `maxps` / `minps`: two signals `r > l ? r : l` (`r < l` for min~), a scalar right
-            // operand `l > k ? l : k`. No libm call. No fast-math flag in libpd mode (C2); pdlang mode's `minmax-nm`
+            // operand `l > k ? l : k`. No libm call. No fast-math flag in libpd mode; pdlang mode's `minmax-nm`
             // (`nm`) marks the compare and the select `nnan nsz`.
             let is_max = matches!(sig, Signal::PdMax(..));
             let l = eval_node(
@@ -397,7 +397,7 @@ pub(super) fn eval_node<'ctx>(
             //   g = x * k;  y = g - b * ym;  ym = y;
             // `x * k` keeps hvcc's operand order (`__hv_mul_f(signal, k)`), and
             // `b * ym` is `bIn1 * o->ym`. Plain fmul/fmul/fsub — NO fma
-            // contraction and NO fast-math flags (C2): hvcc's C is compiled at
+            // contraction and NO fast-math flags: hvcc's C is compiled at
             // -O2 -std=c11/c++11 (ISO => -ffp-contract=off) on baseline x86-64.
             // Exactly ONE load and ONE store of this lop~'s state slot per
             // sample; the whole node is memoised by the lop~ index, so a fanned
@@ -483,7 +483,7 @@ pub(super) fn eval_node<'ctx>(
                 }
             };
             let g = match l.k {
-                // Cycle 68 (w1-fm4, Rule D): a queue-driven lop~ reads k (and b below) loaded this sample.
+                // Rule D: a queue-driven lop~ reads k (and b below) loaded this sample.
                 Some(k) => {
                     let k = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(k);
                     builder.build_float_mul(x, k, &format!("{}_g", p)).unwrap()
@@ -565,7 +565,7 @@ pub(super) fn eval_node<'ctx>(
             let g = lops[*slot]
                 .g
                 .expect("HipGain slot must be a hip~ slot with a gain");
-            // Cycle 68 (w1-fm4, Rule D): a queue-driven hip~ reads g loaded this sample.
+            // Rule D: a queue-driven hip~ reads g loaded this sample.
             let g = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(g);
             builder.build_float_mul(z, g, "hip_out").unwrap()
         }
@@ -575,7 +575,7 @@ pub(super) fn eval_node<'ctx>(
             // `__hv_cast_if` = `(float) bIn` (`sitofp`, round-to-nearest),
             // `__hv_mul_f` by the k-rate constant 4.65661e-10f; then `vario`
             // writes the multiplied state back. ONE load + ONE store per sample
-            // (memoised by node index). No fast-math, no fma (C2).
+            // (memoised by node index). No fast-math, no fma.
             let x = noises[*slot];
             // libpd / pdlang mode: a lowered `seed` (its carriers; the seen count is word 1 of the state).
             if let Some(n) = key.as_node() {
@@ -586,7 +586,7 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_int_value();
             if module.get_global_metadata_size(PD_NOISE_MD) > 0 {
-                // Cycle 106 (B105 step 5, -fcompat=libpd): Pd's d_osc.c noise_perform (lines 392-396):
+                // -fcompat=libpd: Pd's d_osc.c noise_perform (lines 392-396):
                 //   out = (float)((val & 0x7fffffff) - 0x40000000) * 2^-30   (sitofp rounds to nearest)
                 //   val = val * 435898247 + 382842987                        (int, wrapping)
                 // The sample is taken from the state BEFORE the update (hvcc's after it).
@@ -633,7 +633,7 @@ pub(super) fn eval_node<'ctx>(
             //   y = ((((b0*x + b1*xm1) + b2*xm2) - a1*ym1) - a2*ym2)
             //   xm2 = xm1; xm1 = x; ym2 = ym1; ym1 = y;
             // Five plain fmul, two fadd, two fsub — NO fma contraction, NO
-            // fast-math flags (C2; hvcc's C is -O2 ISO => -ffp-contract=off).
+            // fast-math flags (hvcc's C is -O2 ISO => -ffp-contract=off).
             // Exactly four loads + four stores of this bp~'s cells per sample;
             // the node is memoised by the bp~ index, so a fanned bp~ updates once.
             let x = eval_node(
@@ -712,7 +712,7 @@ pub(super) fn eval_node<'ctx>(
         }
         Signal::Ctl(ni) => {
             // Computed after the sample's due control events and pre-seeded into
-            // `cache` (emit_block_loop, cycle 35); reaching here is a compiler bug.
+            // `cache` (emit_block_loop); reaching here is a compiler bug.
             unreachable!(
                 "control-driven node {} must be pre-seeded in the sample",
                 ni
@@ -744,14 +744,14 @@ pub(super) fn eval_node<'ctx>(
             //   x = (|p - 0.5| - 0.25) * 2pi; x2 = x*x; x3 = x*x2; x5 = x3*x2;
             //   s = fma(x3, c3, x); s = fma(x5, c5, s)
             // A SEPARATE emitter from osc_sample / PhasorSig (value names `oss_`)
-            // so no existing patch's IR moves. 2 llvm.fma.f32, 0 fast-math (C2).
+            // so no other patch's IR moves. 2 llvm.fma.f32, 0 fast-math.
             let fin = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-frequency osc~ slot has f2sc");
             if o.pd {
-                // Cycle 105 (B105 step 2, -fcompat=libpd): Pd's osc~ (d_osc.h OSCPERF): out = the
+                // -fcompat=libpd: Pd's osc~ (d_osc.h OSCPERF): out = the
                 // table lerp at the phase; phase += in * conv on the 2^-32 grid (step 1's rule;
                 // f2sc is pd_conv32 on a pd slot).
                 // The step is on Pd's 2^-43-cycle grid (kernels.rs PD_OSC_WORDS): x43 = (in * f2sc)
@@ -836,7 +836,7 @@ pub(super) fn eval_node<'ctx>(
             let o = &oscs[*i];
             let f2sc = o.f2sc.expect("signal-rate phasor~ slot has f2sc");
             if o.pd {
-                // Cycle 104 (B105 step 1, -fcompat=libpd): Pd's d_osc.c phasor_perform: out = the
+                // -fcompat=libpd: Pd's d_osc.c phasor_perform: out = the
                 // phase rounded to the nearest float; dphase += in * conv, rounded to the 2^-32 grid.
                 let phase = builder
                     .build_load(i32t, o.phase_ptr, "pdphs_phase")
@@ -946,8 +946,8 @@ pub(super) fn eval_node<'ctx>(
         }
         Signal::VdRead(_, k, input) => {
             // `vd~` / `delread4~` — hvcc's `libs/pd/vd~.pd` as
-            // its GENERATED process() runs it on HV_SIMD_NONE (evidence
-            // 35ea9b65:harness/evidence/vd-cycle33.txt §1), op for op, f32 unless noted:
+            // its GENERATED process() runs it on HV_SIMD_NONE (`harness/testdata/vd-cycle33/`),
+            // op for op, f32 unless noted:
             //   H    = (float) table->head        __hv_tabhead_f (u32 -> f32)
             //   a0   = H + -1.0f                  __hv_var_k_f_r(-1) ; __hv_add_f
             //   d    = in * s1k                   __hv_mul_f (ms -> samples)
@@ -963,7 +963,7 @@ pub(super) fn eval_node<'ctx>(
             // always, init clamps), so it is a select. 0 <= i <= size - 1 because
             // 0 <= H <= size and 0 <= d <= size - 1, so i + 1 <= size (the mirror
             // slot). Plain IEEE ops + llvm.{minnum,maxnum,floor,fma}.f32, 0
-            // fast-math (C2).
+            // fast-math.
             let din = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -1059,7 +1059,7 @@ pub(super) fn eval_node<'ctx>(
         Signal::Fma(..)
             if module.get_global(PD_COSTAB).is_some() && cos_expansion_input(sig).is_some() =>
         {
-            // Cycle 105 (B105 step 2, -fcompat=libpd): a vanilla cos~ (the root of
+            // -fcompat=libpd: a vanilla cos~ (the root of
             // `cos_expansion`) is Pd's table lookup of its input, not hvcc's series.
             let input = cos_expansion_input(sig).expect("checked by the guard");
             let x = eval_node(
@@ -1069,7 +1069,7 @@ pub(super) fn eval_node<'ctx>(
         }
         Signal::Fma(_, a, b, c) => {
             // hvcc `__hv_fma_f` HV_SIMD_NONE = `fmaf(a, b, c)` (one rounding):
-            // the `llvm.fma.f32` intrinsic, no fast-math flag (C2).
+            // the `llvm.fma.f32` intrinsic, no fast-math flag.
             let la = eval_node(
                 a, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -1096,7 +1096,7 @@ pub(super) fn eval_node<'ctx>(
         }
         Signal::PdClip(_, x, lo, hi, nm) => {
             // libpd's `clip_perform` (`-ffast-math`): `lo <= f ? (f < hi ? f : hi) : lo`, two ordered compares (a NaN
-            // input gives `lo`), no fast-math flag in libpd mode (C2); pdlang mode's `minmax-nm` (`nm`) marks both
+            // input gives `lo`), no fast-math flag in libpd mode; pdlang mode's `minmax-nm` (`nm`) marks both
             // compares and selects `nnan nsz`.
             let f = eval_node(
                 x, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
@@ -1162,7 +1162,7 @@ pub(super) fn eval_node<'ctx>(
         }
         Signal::Unary(_, op, input) => {
             // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
-            // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math (C2).
+            // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math.
             let x = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -1247,7 +1247,7 @@ pub(super) fn eval_node<'ctx>(
             // A constant +-0 onset (an unconnected inlet 1 is `Signal::Sig(_, 0.0)`)
             // is passed as no onset, which `tabsig_sample` splits in f32 (bit-exact); any other onset keeps the
             // double split. hvcc mode's tabread4~ reaches here only as its two integral reads (resolve.rs
-            // `resolve_hv_tabread`, cycle 164), with no onset.
+            // `resolve_hv_tabread`), with no onset.
             let ov = match onset.as_deref() {
                 None => None,
                 Some(Signal::Sig(_, k)) if *k == 0.0 => None,
@@ -1685,7 +1685,7 @@ pub(super) fn eval_node<'ctx>(
                 }
                 FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
                     // Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
-                    // computes them (`objdump -d d_filter.o`; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md):
+                    // computes them (`objdump -d d_filter.o`):
                     // ins = [nextre, nextim, coefre, coefim], all set in pd modes (resolve).
                     let g = |j: usize| v[j].expect("pd cpole~ / czero~ inputs are set (resolve)");
                     // cpole~'s one [`PD_CFILT_WORDS`] slot: lastim is word 1 (czero~'s are two cells).
@@ -1727,7 +1727,7 @@ pub(super) fn eval_node<'ctx>(
                     //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
                     //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
                     // vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
-                    // (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1] [V2]).
+                    // (hvcc's libs/pd/vcf~.pd).
                     let zero = f32t.const_float(0.0);
                     let raw = *kind == FilterKind::Vcf;
                     let neg = |a: Option<FloatValue<'ctx>>, n: &str| match a {
@@ -2320,7 +2320,7 @@ pub(super) fn pd_hip_step<'ctx>(
 }
 
 /// One sample of Pd 0.56-5's `sigbiquad_perform` (d_filter.c) as the `-ffast-math` libpd.a
-/// computes it (35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md section 1; f32, no fma):
+/// computes it (f32, no fma):
 ///   w = (in + fb1 * last) + fb2 * prev
 ///   PD_BIGORSMALL(w): out = ff2 * last + ff3 * prev, w = 0;  else: out = (ff3 * prev + ff2 * last) + ff1 * w
 ///   prev = last; last = w
@@ -2792,7 +2792,7 @@ pub(super) fn pd_cfilt_bigorsmall<'ctx>(
 
 /// One sample of Pd 0.56-5's `sigcpole_perform` / `sigczero_perform` /
 /// `sigczero_rev_perform` (d_filter.c) as the `-ffast-math` libpd.a computes it (its `mulss` / `addss` / `subss`
-/// order, f32, no fma; 35ea9b65:harness/evidence/pdcpole-cycle124/RESULTS.md). `x = [nextre, nextim, coefre, coefim]`,
+/// order, f32, no fma). `x = [nextre, nextim, coefre, coefim]`,
 /// `lr` / `li` the state loaded from `c0` / `c1`. Returns (outre, outim):
 ///   cpole~:     re = (nextre + lr*cr) - li*ci;   im = (lr*ci + li*cr) + nextim;   last = out, and after the
 ///               64th sample of each block a `PD_BIGORSMALL` last is stored as 0 (count in word 2 of `c0`);
