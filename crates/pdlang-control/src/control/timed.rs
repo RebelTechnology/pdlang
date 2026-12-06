@@ -71,6 +71,23 @@ pub(crate) const TIMED_TS_REFUSAL: &str = "a timed message whose timestamp can r
      (hvcc's 32-bit sample timestamps wrap) is not supported";
 pub(crate) const TIMED_MS_REFUSAL: &str = "a non-finite delay time on the timed path (hvcc's \
      conversion of it to a sample count is undefined) is not supported";
+/// [`TIMED_TS_REFUSAL`] in libpd / pdlang mode: Pd's clock (`m_sched.c` `clock_set`, a double) has no bound, but the
+/// timed table's delivery samples are u32 (docs/STATE-ABI.md 4o). It keeps the fragment "sample timestamps wrap" the
+/// driver's `hvcc-undefined` rule names.
+pub(crate) const TIMED_TS_PD_REFUSAL: &str = "a timed message whose timestamp can reach 2^32 \
+     samples is not supported (Pd's clock has no such bound, but the static timed table's 32-bit sample timestamps \
+     wrap there, about 6.2 hours at 192 kHz)";
+/// A NaN `del` / `delay` time in libpd / pdlang mode: Pd keeps it (`delay_ft1` clamps only `g < 0`), and `clock_set`
+/// puts a NaN time at the head of the clock list (no `<=` holds), where `sched_tick`'s `c_settime < next_sys_time`
+/// never holds either: no clock of the patch fires again.
+pub(crate) const TIMED_MS_NAN_PD_REFUSAL: &str = "a NaN delay time on the timed path is not \
+     supported (Pd puts that clock at the head of its clock list, where it holds back every later clock; the static \
+     timed table does not model that)";
+/// An infinite `pipe` (or `makenote`) delay in libpd / pdlang mode: Pd's hang never falls due, but a `flush` still
+/// sends it (`x_time.c` `pipe_flush`), so it cannot be dropped like an infinite `del`.
+pub(crate) const TIMED_PIPE_INF_PD_REFUSAL: &str = "an infinite `pipe` delay on the timed path is \
+     not supported (Pd keeps the message pending, never due, and a `flush` still sends it; the static timed table \
+     holds only messages that fall due)";
 pub(crate) const TIMED_TIMER_OUT: &str =
     "a `timer` output that reaches anything but a `print` inlet \
      directly is not lowered (its value is computed at init from the run-time sample rate)";
@@ -85,13 +102,16 @@ pub(crate) const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to
      holds) and needs the run-time queue";
 pub(crate) const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
-const TIMED_NEW: [&str; 13] = [
+const TIMED_NEW: [&str; 16] = [
     // Cycle 108 (w2-pipebang): pd mode's `pipe` (never produced in hvcc mode).
     PD_PIPE_MSG_REFUSAL,
     TIMED_QUEUE_REFUSAL,
     TIMED_FLUSH_REFUSAL,
     TIMED_TS_REFUSAL,
     TIMED_MS_REFUSAL,
+    TIMED_TS_PD_REFUSAL,
+    TIMED_MS_NAN_PD_REFUSAL,
+    TIMED_PIPE_INF_PD_REFUSAL,
     TIMED_TIMER_OUT,
     TIMED_TIMER_ARGS,
     TIMED_PIPE_ARGS,
@@ -367,6 +387,26 @@ pub(super) fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), String> {
     Ok(())
 }
 
+/// [`timed_ms_ok`] by the patch's mode. hvcc mode refuses every non-finite time. libpd / pdlang mode takes Pd's:
+/// a `del` / `delay` clamps a negative time to 0 (`x_time.c` `delay_ft1`; -inf too) and an infinite one never falls
+/// due (`clock_set` at +inf, which `sched_tick` never reaches: [`Sim::tschedule`] drops it), but a NaN one stops the
+/// clock list ([`TIMED_MS_NAN_PD_REFUSAL`]); a `pipe` / `makenote` hang takes `deltime >= 0 ? deltime : 0` (`x_time.c`
+/// `pipe_list`, `x_midi.c` `makenote_float`: NaN and -inf are 0), and an infinite one stays pending for `flush`
+/// ([`TIMED_PIPE_INF_PD_REFUSAL`]).
+pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), String> {
+    if !patch.compat.follows_pd() {
+        return timed_ms_ok(n, ms);
+    }
+    if matches!(n.name.as_str(), "del" | "delay") {
+        if ms.is_nan() {
+            return Err(cerr(n, TIMED_MS_NAN_PD_REFUSAL));
+        }
+    } else if ms == f32::INFINITY {
+        return Err(cerr(n, TIMED_PIPE_INF_PD_REFUSAL));
+    }
+    Ok(())
+}
+
 /// A `del` / `pipe` whose output can reach its own LEFT inlet (through any control
 /// path or bus) re-arms itself: an unbounded event stream (DESIGN-control-timed
 /// section 2). Refused with the run-time-queue diagnostic.
@@ -425,6 +465,15 @@ fn ts_total_ms(t: &[f32]) -> f64 {
     t.iter()
         .map(|x| if is_one_sample(*x) { 1.0 } else { *x as f64 })
         .sum()
+}
+
+/// The refusal of a timestamp past [`TIMED_MAX_TOTAL_MS`], by the patch's mode.
+fn ts_refusal(patch: &Patch) -> &'static str {
+    if patch.compat.follows_pd() {
+        TIMED_TS_PD_REFUSAL
+    } else {
+        TIMED_TS_REFUSAL
+    }
 }
 
 /// Cycle 53: `t` + one sample.
@@ -896,7 +945,7 @@ impl<'a> Sim<'a> {
             }
             (0, [MAtom::F(a), rest @ ..]) if rest.iter().all(|x| matches!(x, MAtom::F(_))) => {
                 if let Some(MAtom::F(ms)) = rest.first() {
-                    timed_ms_ok(n, *ms)?;
+                    timed_ms_ok_m(self.patch, n, *ms)?;
                     self.tdelay(n)?.ms = *ms;
                 }
                 self.tdelay(n)?.stored = *a;
@@ -904,7 +953,7 @@ impl<'a> Sim<'a> {
             }
             (0, _) => Err(cerr(n, PD_PIPE_MSG_REFUSAL)),
             (1, [MAtom::F(v)]) => {
-                timed_ms_ok(n, *v)?;
+                timed_ms_ok_m(self.patch, n, *v)?;
                 self.tdelay(n)?.ms = *v;
                 Ok(())
             }
@@ -939,7 +988,12 @@ impl<'a> Sim<'a> {
             let d = self.tdelay(n)?;
             (d.ms, d.unit)
         };
-        timed_ms_ok(n, ms)?;
+        timed_ms_ok_m(self.patch, n, ms)?;
+        if ms == f32::INFINITY {
+            // libpd / pdlang mode's `del` (the only class `timed_ms_ok_m` passes +inf for): Pd's clock is set to +inf,
+            // after every finite clock, and never fires; the caller has already unset the earlier one.
+            return Ok(());
+        }
         let free = self.tdelay(n)?.slots.iter().position(|s| s.is_none());
         let slot = match free {
             Some(i) => i,
@@ -967,7 +1021,7 @@ impl<'a> Sim<'a> {
         };
         let ts = ts_push(&self.tq().now, eff);
         if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
-            return Err(cerr(n, TIMED_TS_REFUSAL));
+            return Err(cerr(n, ts_refusal(self.patch)));
         }
         let pd = super::pd_time_u(self.tq().now_pd, ms, unit);
         let st = self.tq();
@@ -1055,14 +1109,14 @@ impl<'a> Sim<'a> {
                             return Ok(true);
                         }
                         if let Some(MAtom::F(v)) = msg.first() {
-                            timed_ms_ok(n, *v)?;
+                            timed_ms_ok_m(self.patch, n, *v)?;
                             self.tdelay(n)?.ms = *v;
                         }
                         self.tschedule(n, &[MAtom::Bang])?;
                     }
                     1 => {
                         if let Some(MAtom::F(v)) = msg.first() {
-                            timed_ms_ok(n, *v)?;
+                            timed_ms_ok_m(self.patch, n, *v)?;
                             self.tdelay(n)?.ms = *v;
                         }
                     }
@@ -1082,7 +1136,7 @@ impl<'a> Sim<'a> {
                     (0, Some(MAtom::Sym(s))) if s == "clear" => self.tclear(n)?,
                     (0, _) => self.tschedule(n, msg)?,
                     (1, Some(MAtom::F(v))) => {
-                        timed_ms_ok(n, *v)?;
+                        timed_ms_ok_m(self.patch, n, *v)?;
                         self.tdelay(n)?.ms = *v;
                     }
                     (1, _) => {}
@@ -1249,6 +1303,7 @@ impl<'a> Sim<'a> {
     /// Pop + dispatch one queue node (Heavy_NAME.cpp process: `sendMessage` of the
     /// node's object; `__delay`'s first clears its executing slot).
     fn tdispatch(&mut self, qi: usize) -> Result<(), String> {
+        let tsr = ts_refusal(self.patch);
         let node = self.tq().q[qi].clone();
         let dn = self.node(node.delay)?;
         let st = self.tq();
@@ -1284,7 +1339,7 @@ impl<'a> Sim<'a> {
                 });
                 let ts = ts_push_sample(&node.ts);
                 if ts_total_ms(&ts) >= TIMED_MAX_TOTAL_MS {
-                    return Err(cerr(dn, TIMED_TS_REFUSAL));
+                    return Err(cerr(dn, tsr));
                 }
                 st.seq += 1;
                 let seq = st.seq;

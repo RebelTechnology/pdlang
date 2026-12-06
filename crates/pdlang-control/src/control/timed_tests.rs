@@ -441,3 +441,80 @@ fn full_delay_drops_in_hvcc_and_keeps_in_pd() {
         assert!(p.capped.is_empty());
     }
 }
+
+/// The compliance suite's `pdtimed` patch `name` (`tests/patches/pdtimed/`, also its rows).
+fn pdtimed(name: &str) -> String {
+    std::fs::read_to_string(format!(
+        "{}/tests/patches/pdtimed/{}",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        name
+    ))
+    .expect("pdtimed patch")
+}
+
+/// The delay-time limits of the timed path by mode. hvcc mode refuses every non-finite time and a timestamp that can
+/// reach 2^32 samples with hvcc's reasons; libpd / pdlang mode takes Pd's `delay` (a +inf time never fires, -inf is
+/// 0, NaN is refused) and `pipe` (NaN and -inf are 0, +inf is refused) and gives the 2^32 bound the timed table's
+/// own reason.
+#[test]
+fn timed_delay_limits_by_mode() {
+    use super::timed::{
+        timed_ms_ok_m, TIMED_MS_NAN_PD_REFUSAL, TIMED_PIPE_INF_PD_REFUSAL, TIMED_TS_PD_REFUSAL,
+    };
+    use crate::pdparse::CompatMode;
+    let build_in = |pd: &str, m: CompatMode| {
+        let mut p = crate::pdparse::parse_patch(pd).expect("parses");
+        p.compat = m;
+        ControlPlan::build(&p)
+    };
+    let ts = pdtimed("pdtimed_tsbound.pd");
+    let inf = pdtimed("pdtimed_delinfmsg.pd");
+    let pipe = pdtimed("pdtimed_pipeinf.pd");
+    let e = build_in(&ts, CompatMode::Hvcc).unwrap_err();
+    assert!(e.contains(TIMED_TS_REFUSAL), "{}", e);
+    let e = build_in(&inf, CompatMode::Hvcc).unwrap_err();
+    assert!(e.contains(TIMED_MS_REFUSAL), "{}", e);
+    assert!(build_in(&pipe, CompatMode::Hvcc).is_ok());
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = build_in(&ts, m).unwrap_err();
+        assert!(
+            e.contains(TIMED_TS_PD_REFUSAL) && !e.contains("hvcc"),
+            "{:?}: {}",
+            m,
+            e
+        );
+        let e = build_in(&pipe, m).unwrap_err();
+        assert!(e.contains(TIMED_PIPE_INF_PD_REFUSAL), "{:?}: {}", m, e);
+        // The `1e+39` message never fires, nor do the two bangs that re-arm it; the `7` at 40 ms fires at 47 ms.
+        let p = tplan_in(&inf, m);
+        let got: Vec<(u32, String)> = tr(&p, 48000.0, 48000)
+            .into_iter()
+            .map(|(t, l, _)| (t, l))
+            .collect();
+        let want: Vec<(u32, String)> = [(240, "a"), (1920, "b"), (2256, "x")]
+            .iter()
+            .map(|(t, l)| (*t, l.to_string()))
+            .collect();
+        assert_eq!(got, want, "{:?}", m);
+    }
+    let pd = crate::pdparse::parse_patch(&inf).unwrap();
+    let mut hv = pd.clone();
+    hv.compat = CompatMode::Hvcc;
+    let del = pd.nodes.iter().find(|n| n.name == "del").unwrap();
+    let mut pipe_n = del.clone();
+    pipe_n.name = "pipe".to_string();
+    for ms in [f32::INFINITY, f32::NEG_INFINITY, f32::NAN] {
+        for n in [del, &pipe_n] {
+            let e = timed_ms_ok_m(&hv, n, ms).unwrap_err();
+            assert!(e.contains(TIMED_MS_REFUSAL), "{} {}: {}", n.name, ms, e);
+        }
+    }
+    assert!(timed_ms_ok_m(&pd, del, f32::INFINITY).is_ok());
+    assert!(timed_ms_ok_m(&pd, del, f32::NEG_INFINITY).is_ok());
+    let e = timed_ms_ok_m(&pd, del, f32::NAN).unwrap_err();
+    assert!(e.contains(TIMED_MS_NAN_PD_REFUSAL), "{}", e);
+    assert!(timed_ms_ok_m(&pd, &pipe_n, f32::NAN).is_ok());
+    assert!(timed_ms_ok_m(&pd, &pipe_n, f32::NEG_INFINITY).is_ok());
+    let e = timed_ms_ok_m(&pd, &pipe_n, f32::INFINITY).unwrap_err();
+    assert!(e.contains(TIMED_PIPE_INF_PD_REFUSAL), "{}", e);
+}
