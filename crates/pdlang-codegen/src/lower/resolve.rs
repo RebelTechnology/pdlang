@@ -3295,7 +3295,7 @@ fn resolve_vcf(
     //   omr  = m * invq                      *~ (14), right = 1 / q or -1
     //   negr = omr - 1                       -~ (16), right = sig~ 1
     //   re   = (in * omr) * amp              *~ (20), *~ (21), right = ampcorrect
-    //   c    = cosf(cf)                      @hv_obj __cos~f (34): libm, D-OP1
+    //   c    = cosf(cf)                      @hv_obj __cos~f (34): libm
     //   s    = sqrt~(1 - c * c)              *~ (24) square, -~ (25), libs/pd sqrt~ (masked)
     //   __cpole~f(re, ZERO, negr * c, negr * s)   NO `*~ -1` (unlike the user cpole~, [V2])
     // outlet 0 = the real output, outlet 1 = the imaginary one. qv / invq / amp come from the creation q

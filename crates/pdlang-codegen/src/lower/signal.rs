@@ -323,7 +323,7 @@ pub(super) enum Signal {
     /// (left inlet 0 a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1). pd2hv's `pow~` is heavy `pow`
     /// (PW01), hv2ir's `__pow~f` (PW05-PW07), and on `HV_SIMD_NONE` `__hv_pow_f` is `*bOut = hv_pow_f(bIn0, bIn1)` =
     /// libm `powf(a, b)` with NO guard on either operand (PW11 PW12; the CONTROL `pow` is the one with `(f > 0) ? .. : 0`,
-    /// PW14). Lowered to the `llvm.pow.f32` intrinsic (D-OP1: libm / LLVM intrinsics, never hvcc's own approximation), which
+    /// PW14). Lowered to the `llvm.pow.f32` intrinsic (libm / LLVM intrinsics, never hvcc's own approximation), which
     /// is a `powf` call in every object. 0 fast-math, no new kernel. NOT commutative.
     Pow(MemoKey, Rc<Signal>, BinRight),
     /// libpd / pdlang mode only (hvcc has no `log~`): vanilla Pd 0.56-5's signal `log~` (`src/d_arithmetic.c`
@@ -349,7 +349,7 @@ pub(super) enum Signal {
     BitNot(MemoKey, Rc<Signal>),
     /// hvcc's `__atan2~f` — `(memo key, left = inlet 0, right =
     /// inlet 1)`. HV_SIMD_NONE (HvMath.h:236, HvUtils.h:250) `atan2f(bIn0, bIn1)`: a
-    /// `nobuiltin` call to the target libm's `atan2f` (D-OP1). `libs/cyclone/atan2~.pd`
+    /// `nobuiltin` call to the target libm's `atan2f`. `libs/cyclone/atan2~.pd`
     /// passes its left inlet~ to inlet 0; `cartopol~.pd` passes `(im, re)`.
     Atan2(MemoKey, Rc<Signal>, Rc<Signal>),
     /// A standalone `phasor~ <f>` node — a constant-frequency
@@ -790,7 +790,7 @@ pub(super) enum UnOp {
     /// `__sin~f` .. `__atanh~f`). HV_SIMD_NONE (HvMath.h:104-262) = `hv_<op>_f` = the libm
     /// float function (HvUtils.h:238-249: `sinf cosf tanf asinf acosf atanf sinhf coshf tanhf
     /// asinhf acoshf atanhf`): NO hvcc approximation. Lowered as a `nobuiltin` call to the
-    /// SAME libm function of the target (`libm_call_f32`, D-OP1), never constant-folded with
+    /// SAME libm function of the target (`libm_call_f32`), never constant-folded with
     /// the host's maths. `Cos` is cyclone's `__cos~f` (libm `cosf`), NOT vanilla `cos~`'s
     /// polynomial (`cos_expansion`).
     Sin,

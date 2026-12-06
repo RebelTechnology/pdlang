@@ -7,7 +7,7 @@ use super::{
     PointerValue, QPhase, QueueRt, Signal,
 };
 
-/// Which state ABI a graph module is emitted for (Plan D48 / R13).
+/// Which state ABI a graph module is emitted for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum StateAbi {
     /// `pdlang_render(out, sr, bs, nblk)`: every state cell is an entry-block
@@ -44,7 +44,7 @@ pub(super) struct Slot<'ctx> {
     pub(super) words: usize,
 }
 
-/// The ONE state allocator (PLAN R13): every per-object state cell is created
+/// The ONE state allocator: every per-object state cell is created
 /// through `alloc`, so the render ABI gets the historical entry-block `alloca`
 /// (same type, same name => byte-identical IR) and the ctx ABI gets a slot in
 /// the host-owned context.
@@ -484,7 +484,7 @@ impl<'ctx> StateAlloc<'ctx> {
         }
     }
 
-    /// A pointer to `n` consecutive 4-byte cells of type `ty` (cycle 35: the
+    /// A pointer to `n` consecutive 4-byte cells of type `ty` (e.g. the
     /// control schedule's `sts` / `ord` tables): an entry-block `[n x ty]`
     /// alloca in the render ABI, one `n`-word slot in the ctx ABI.
     pub(super) fn alloc_array(
@@ -611,7 +611,7 @@ pub(super) struct DelayRt<'ctx> {
     /// (`PdRead::queued`), whose head [`super::delay::pd_delread_apply`] re-seeks at a tick start.
     pub(super) pd_qrd: Vec<Option<super::delay::PdRead>>,
     /// Per used table: the resolved signal feeding its `delwrite~` (`None` for
-    /// a bare vd~ table, cycle 33: never written).
+    /// a bare vd~ table, never written).
     pub(super) inputs: Vec<Option<Signal>>,
     /// vd~. Per used table (empty without vd~): `Some((table head
     /// cell, SZ, SZ - 1))` when a vd~ reads the table.
@@ -990,7 +990,7 @@ pub(super) fn pd_sclock_tick_ir<'ctx>(
     (ti, tf)
 }
 
-/// Cycle 135 (static schedule), cycle 146 (timed plan): the first sample of the tick `n` that holds sample-clock time
+/// The static schedule's and the timed plan's first sample of the tick `n` that holds sample-clock time
 /// `s` (i64) on Pd's tick `(ti, tf)` ([`pd_sclock_tick_ir`]; `control::SClockTick::holding`): `n = s / (ti + 1)`,
 /// plus one when `end(n + 1) = (n + 1) * ti + (((n + 1) * tf) >> 32) <= s`; returns `n * 64` as i32.
 pub(super) fn pd_tick_start_ir<'ctx>(
@@ -3237,9 +3237,9 @@ pub(super) fn build_ctl_rt<'ctx>(
     // In pd mode the order and the times are the compile-time table above (none of this).
     // `sample-clock`, [`pdlang_control::control::PdTicks::sclock`]: pdlang mode takes this path
     // with the sample clock's i64 times (`s(parent) + units(max(ms, 0) * per)`, `per = (float)sr / 1000`, the queue's
-    // arithmetic; cycle 135: `s(parent) + units(max(ms, 0))`, exact compile-time constants), the same `(s, parent
+    // arithmetic, or `s(parent) + units(max(ms, 0))`, exact compile-time constants), the same `(s, parent
     // rank, dfs)` sort, and stores in `sts` the start of the tick that holds each
-    // rank's time (K4: Pd's tick rule; cycle 124 stored its own sample), delivered by the hvcc-mode
+    // rank's time (Pd's tick rule), delivered by the hvcc-mode
     // compare `sts <= now`.
     let nsort = if pd_rt.is_some() || sc_tbl { 0 } else { nd };
     let sc = cp

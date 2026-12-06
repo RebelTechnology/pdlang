@@ -237,7 +237,7 @@ pub(in crate::lower) fn load_only(p: &Patch) -> HashSet<usize> {
                         .map(|x| x.index)
                         .collect();
                     // A GUI's receive is a host entry only when the build exposes its name: with a sender in
-                    // the patch, only under `--host-receive-all` or when it is named (D102's rule).
+                    // the patch, only under `--host-receive-all` or when it is named.
                     let host = || name_exposed(nm, !s.is_empty(), true);
                     fed(&s, &set)
                         && !p.nodes.iter().any(|o| {

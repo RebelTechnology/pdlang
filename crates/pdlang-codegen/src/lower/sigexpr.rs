@@ -1,5 +1,5 @@
 //! `expr~` in hvcc mode, lowered with hvcc's semantics through pdlang's own
-//! expr parser (`pdlang_front::expr`, [`Profile::HvccSignal`]) and IR emitter (D26: never hvcc's expr compiler).
+//! expr parser (`pdlang_front::expr`, [`Profile::HvccSignal`]) and IR emitter (never hvcc's expr compiler).
 //!
 //! hvcc (the oracle in hvcc mode):
 //! * pd2hv `PdParser` splits the box at `\;` into one `__expr~` object per expression, NOT reversed (only control
@@ -12,7 +12,7 @@
 //!   sample, in binary32, the libm float function where HvUtils.h names one (`hv_sin_f` = `sinf`, ...). A literal is
 //!   `__hv_var_k_f` / `__hv_var_k_i` = the C literal converted to float; unary minus is `0.0f - x`.
 //!
-//! The libm functions are `nobuiltin` calls to the target's libm (D-OP1, `libm_call_f32`), the exact ones LLVM
+//! The libm functions are `nobuiltin` calls to the target's libm (`libm_call_f32`), the exact ones LLVM
 //! intrinsics (`fabs`, `sqrt`, `floor`, `ceil`, `rint`, `round`, `trunc`, `copysign`, `minnum` / `maxnum` = `fminf` /
 //! `fmaxf`); no fast-math flag. C's float -> int conversion `(int) x` of an operand outside the int range (UB in
 //! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
@@ -590,7 +590,7 @@ pub(super) fn eval_sig_expr<'ctx>(
     }
 }
 
-// ---- cycle 138: a control `expr` on the run-time control queue -------------------------------
+// ---- a control `expr` on the run-time control queue -------------------------------
 //
 // hvcc's control `expr` is ONE C++ expression with C's typing (`pdlang_front::expr::cfold`, its module doc): ints, floats and
 // doubles, the usual arithmetic conversions, `if` / `&&` / `||` on truth values, libm float functions. This emitter
@@ -1006,7 +1006,7 @@ pub(super) fn emit_ctl_expr<'ctx>(
     em.to_f32(v)
 }
 
-// ---- cycle 139: a pd-mode control `expr` on the run-time control queue -----------------
+// ---- a pd-mode control `expr` on the run-time control queue -----------------
 //
 // Vanilla Pd's x_vexp semantics (`pdlang_front::expr::pdfold`, its module doc): a value is a `long` (i64) or a `t_float`
 // (f32); the int-converting operators work on C `int`; the functions compute in double; floats compare as the
@@ -1025,7 +1025,7 @@ struct PEm<'a, 'ctx> {
     c: CEm<'a, 'ctx>,
     /// fexpr~: a one-argument transcendental function of a FLOAT argument calls the float libm function
     /// ([`pd_vec_float_fn`]), as x_vexp_fun.o's `FUNC_EVAL_UNARY` ET_FLT path does; `false` keeps control expr's
-    /// double path (B-OP3: control expr's and expr~'s paths do not change).
+    /// double path.
     ff: bool,
 }
 
@@ -1553,10 +1553,9 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
     em.to_f32(v)
 }
 
-// ---- cycle 141: `expr~` in libpd / pdlang mode, vanilla Pd's x_vexp ------------------
+// ---- `expr~` in libpd / pdlang mode, vanilla Pd's x_vexp ------------------
 //
-// Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c;
-// 35ea9b65:harness/evidence/pdsigexpr-cycle141/RESULTS.md lists every rule with its source line and check). `ex_eval` evaluates the tree once
+// Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c). `ex_eval` evaluates the tree once
 // per block into temporaries whose type starts as 0 (x_vexp.c:1118), so a subtree with no `$v` is a SCALAR: it is
 // evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`), and, since a pd-mode expr~ here has no
 // control inlet, it is a constant this module folds at plan time. A subtree with a `$v` (ET_VI) is a VECTOR of
@@ -1620,7 +1619,7 @@ pub(super) fn pd_top_scalar(e: &Ex) -> f32 {
 
 /// The float libm function libpd.a's `-ffast-math` build calls for Pd function `f` of a float element (the one-argument
 /// `FUNC_EVAL_UNARY(..., (double), optr, 1)` functions gcc narrows: x_vexp_fun.o calls `<f>f` and libmvec
-/// `_ZGVbN4v_<f>f`, never the double function, for a float operand; 35ea9b65:harness/evidence/pdsigexpr-cycle141/logs).
+/// `_ZGVbN4v_<f>f`, never the double function, for a float operand).
 fn pd_vec_float_fn(f: &str) -> Option<&'static str> {
     Some(match f {
         "exp" => "expf",
@@ -1794,10 +1793,9 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
     }
 }
 
-// ---- cycle 142: `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------
+// ---- `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------
 //
-// Pd 0.56-5's fexpr~ (pure-data f009fd8d; 35ea9b65:harness/evidence/pdfexpr-cycle142/RESULTS.md lists every rule with its source
-// line and probe). `expr_perform` (x_vexp_if.c:496-548) evaluates, per sample i and then per expression j in box order,
+// Pd 0.56-5's fexpr~ (pure-data f009fd8d). `expr_perform` (x_vexp_if.c:496-548) evaluates, per sample i and then per expression j in box order,
 // ONE scalar `ex_eval` (`res.ex_type = 0`: control expr's typing, an ET_INT or ET_FLT result stored as `t_float`) into
 // `exp_tmpres[j][i]`; after the block it copies the inputs, then the results, into the previous-block buffers. `$xN`
 // alone is `$xN[0]`, the current input sample (ET_XI0, x_vexp.c:1230-1240); `$yN` alone is `$yN[-1]`, expression N's

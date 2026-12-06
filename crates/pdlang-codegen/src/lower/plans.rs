@@ -50,7 +50,7 @@ pub(super) enum ReadKind {
     /// `remap_send_receive` (HeavyGraph.py:573-598) gives the receive ONE
     /// `__add~f`: read(var0) on inlet 0, every other read on inlet 1, which
     /// `cascade_expansion` folds left: `r0 + ((r1 + r2) + r3) ..` (generated C,
-    /// evidence `sigbr-cycle38/hvcc_process_throw_catch.txt`). Each element is
+    /// `harness/testdata/sigbr-cycle38/hvcc_process_throw_catch.txt`). Each element is
     /// `(throw~ node, delayed)`: `delayed` iff the read of that throw's var is
     /// scheduled before its write (same rule as `Delayed`, per var).
     Mix(Vec<(usize, bool)>),
@@ -195,8 +195,7 @@ pub(super) const IDENT_REST_INLET: usize = 7;
 ///    on inlet 1 (`IDENT_REST_INLET` here), so its value is `c0 + fold(rest)`.
 ///
 /// Verified in hvcc's GENERATED C for 3- and 4-edge fan-in in non-sorted
-/// connect order with mixed-magnitude sources (evidence
-/// `35ea9b65:harness/evidence/fanin-cycle25-native.txt` section 1) and by inf dB renders.
+/// connect order with mixed-magnitude sources and by inf dB renders.
 #[derive(Debug, Default)]
 pub(super) struct InletOrder {
     /// (dst node, inlet) -> indices into `patch.edges`, in hvcc's order.
@@ -356,8 +355,7 @@ impl InletOrder {
 /// at inlet 0, that destination itself having one connection per inlet and >= 1
 /// outlet connection, hvcc builds `__fma~f` / `__fms~f` (inlets: mul-in0,
 /// mul-in1, the add's OTHER input) and deletes the mul and the add. Verified
-/// against hvcc's GENERATED C (`35ea9b65:harness/evidence/fma-cycle26-native.txt`
-/// section 1):
+/// against hvcc's GENERATED C:
 ///
 /// * `__hv_fma_f` HV_SIMD_NONE = `hv_fma_f(a, b, c)` = `fmaf(a, b, c)`
 ///   (HvMath.h:738-761, HvUtils.h:259-263): ONE rounding. pdlang lowers it to
@@ -550,8 +548,8 @@ impl FmaPlan {
         // Vanilla Pd has no fma_replacement, no reduce of identity binops and none of the
         // unverified-hvcc-shape errors: `*~` then `+~` round twice. Only hvcc mode replays hvcc here.
         // `+~ 0` / `*~ 1` are exact, so leaving them is output-safe.
-        // E3 answered, K5 / D-OP5: the split is faster on Cortex-M4 (llvm-mca 3.0 vs 5.0 cycles per
-        // pair), so pdlang mode splits too and the interim `fma-fuse` deviation is gone.
+        // The split is faster on Cortex-M4 (llvm-mca 3.0 vs 5.0 cycles per pair), so pdlang mode
+        // splits too.
         if patch.compat.follows_pd() {
             return plan;
         }
@@ -687,7 +685,7 @@ impl FmaPlan {
             return FmaTarget::None;
         };
         // Only the SIGNAL connections of the inlet are summed by cascade_expansion (`cc = [c ... if c.is_signal]`, hvcc
-        // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang. Cycle 98 (fe01, _LICH_Margot_Chorus).
+        // HeavyGraph.py:655): a `snapshot~` inlet 0 also takes the control bang.
         let list = Self::signal_edges(patch, io, e.dst_node, li);
         if list.len() > 1 {
             // A cascade `__add~f`: c0 and c1 share the first add (key j = 1).

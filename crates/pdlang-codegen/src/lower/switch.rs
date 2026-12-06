@@ -38,7 +38,7 @@ pub(super) const SWITCH_SIGNAL_OK: &[&str] = &[
 /// runs outside the gate), and a bang into the canvas's `switch~` would advance it ([`bang_safe`]).
 const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~"];
 
-/// A reblocking `switch~` waits on B112 (c).
+/// A reblocking `switch~` is refused: it is not lowered yet.
 pub(crate) const SWITCH_ARGS_REFUSAL: &str =
     "a `switch~` that reblocks (a block size other than 64, an overlap other than \
      1, resampling or an offset) is not built";

@@ -61,7 +61,7 @@ fn a_patch_without_the_coupling_has_no_queue_signal_reads() {
     assert!(!s.contains("qsig.v") && !s.contains("qosc_inc.v") && !s.contains("q.oscinc"));
 }
 
-/// A run-time `sin` / `exp` / `atan2` is ONE nobuiltin libm call each (D-OP1, no LLVM sin / exp
+/// A run-time `sin` / `exp` / `atan2` is ONE nobuiltin libm call each (no LLVM sin / exp
 /// intrinsic); the int ops convert with the defined `llvm.fptosi.sat` (never a bare `fptosi`, poison out of
 /// range), and the queue drives a `sig~` / `osc~` with NO host parameter in the patch (j44's shape).
 #[test]

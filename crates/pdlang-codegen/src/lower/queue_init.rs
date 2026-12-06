@@ -9,7 +9,7 @@ use super::{
 use inkwell::values::{BasicValue, BasicValueEnum};
 
 // ===========================================================================
-// Task 46.1: the run-time control queue
+// The run-time control queue
 // (control::QueuePlan; docs/STATE-ABI.md 4r, docs/DESIGN-control-runtime.md
 // section 14). One contiguous block of 4-byte words in ctx (an entry alloca in the
 // render ABI), internal functions `pdlang_q_run` (the per-sample head dispatch) and
@@ -219,7 +219,7 @@ fn build_host_loads<'ctx>(
         let bone = llctx.append_basic_block(func, &format!("hl{}.one", k));
         let bend = llctx.append_basic_block(func, &format!("hl{}.end", k));
         builder.build_conditional_branch(ok, bset, bfail).unwrap();
-        // B13: a failed read whose header was read (channels != 0) is an empty file, for which Pd resizes each
+        // A failed read whose header was read (channels != 0) is an empty file, for which Pd resizes each
         // table to 1 point (`garray_resize_long` clamps 0 to 1) and keeps its point 0: the length cells become 1,
         // the points stay where they are. A failed host allocation reads the same here (Pd keeps the old size).
         builder.position_at_end(bfail);
@@ -329,7 +329,7 @@ pub(super) struct QLayout {
     /// In pd mode the `ts` region holds one f64 per node (two words), the `ds` words a delay's f32 ms and the `msk`
     /// words each constant's f32 ms. Equal to `words` in hvcc mode (no pd words).
     pub(super) pd: usize,
-    /// hvcc mode; cycle 122 every mode: the head of the free list (hvcc's
+    /// Every mode: the head of the free list (hvcc's
     /// `HvMessageQueue` pool): the last word in hvcc mode, word 0 ([`QW_MIN`], which `pmin` replaces) in pd mode.
     /// Word [`QW_HEAD`] is the head of the time-sorted pending list and the `sq` region holds each node's next
     /// index (-1 = none) in whichever list holds it.
@@ -427,8 +427,7 @@ pub(super) fn um_word(lay: &QLayout, q: &pdlang_control::control::QueuePlan, d: 
 }
 
 pub(super) const QW_MIN: usize = 0;
-/// hvcc mode; cycle 122 also libpd / pdlang mode; where it replaced the insertion counter `seq`: the
-/// head of the sorted pending list (-1 = empty).
+/// Every mode: the head of the sorted pending list (-1 = empty).
 pub(super) const QW_HEAD: usize = 1;
 
 impl QLayout {
@@ -590,9 +589,9 @@ pub(super) fn q_run<'ctx>(
 
 /// pdlang mode's sample clock, [`pdlang_control::control::SClock`]: with [`QLayout::sc`] the four
 /// pd times (`pmin`, `cur`, `A`; each node's `s`) are i64 counts of clock units in the same two words (`align 4`), and
-/// the `TPT` slot's first word holds `per = (float)sr / 1000` (f32) instead of Pd's tick length (cycle 135: the i64
+/// the `TPT` slot's first word holds `per = (float)sr / 1000` (f32) instead of Pd's tick length (the i64
 /// integer part of Pd's tick in clock units, with [`QP_US`], [`QP_TFRAC`], [`QP_AFRAC`] after it). Without it they are
-/// Pd's f64 times, as before. `qt_*` build either form.
+/// Pd's f64 times. `qt_*` build either form.
 pub(super) fn qt_ty<'ctx>(
     llctx: inkwell::context::ContextRef<'ctx>,
     lay: &QLayout,
@@ -896,8 +895,8 @@ pub(super) struct QueueRt<'ctx> {
     /// Per queue-driven sig~: (its memo key, word of its f32 value cell); also a queue-driven pd-mode
     /// biquad~'s coefficient cells, under [`pd_bq_coef_key`](super::pd_bq_coef_key).
     pub(super) sig_words: Vec<(super::MemoKey, usize)>,
-    /// Per queue-driven osc~: (node, phase slot, word of its i32 increment cell). Cycle 126: then the word of the cell with the low 11 bits of Pd's step (libpd mode,
-    /// `QueuePlan::pd_osc_lo`), `None` otherwise.
+    /// Per queue-driven osc~: (node, phase slot, word of its i32 increment cell, then the word of the cell with the
+    /// low 11 bits of Pd's step: `Some` in libpd mode, `QueuePlan::pd_osc_lo`, `None` otherwise).
     pub(super) inc_words: Vec<(usize, usize, usize, Option<usize>)>,
     /// Per queue-driven phasor~: (node, phase slot, word of its i32 increment cell).
     pub(super) phasor_words: Vec<(usize, usize, usize)>,
@@ -2250,7 +2249,7 @@ pub(super) fn hv_q_unlink<'ctx>(
 
 /// `pdlang_env_init<k>(base)`: sEnv_init HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E5]): n = 0;
 /// w_i = 0.5f * (1.0f - cosf((float)(2.0 * M_PI * i) / (float)(window - 1))) summed in float in index order,
-/// then w_i /= sum. `cosf` is the target libm's (nobuiltin, D-OP1), so each target matches its own oracle.
+/// then w_i /= sum. `cosf` is the target libm's (nobuiltin), so each target matches its own oracle.
 fn build_env_init<'ctx>(
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
@@ -3852,7 +3851,7 @@ fn build_snap_kernel<'ctx>(
     builder.build_return(None).unwrap();
     builder.position_at_end(bsend);
     builder.build_store(ap, f32t.const_float(0.0)).unwrap();
-    // queue it (cycle 121: hvcc's sorted list; one node per snapshot~ is reserved in the capacity)
+    // queue it (hvcc's sorted list; one node per snapshot~ is reserved in the capacity)
     hv_q_push(module, builder, base, lay, ts, s.target, &[x.into()]);
     builder.build_return(None).unwrap();
     f
@@ -4000,7 +3999,7 @@ fn build_env_kernel<'ctx>(
         .build_select(neg, f32t.const_float(0.0), db1, "db")
         .unwrap()
         .into_float_value();
-    // queue it (cycle 121: hvcc's sorted list; env nodes are reserved in the capacity, one per env~)
+    // queue it (hvcc's sorted list; env nodes are reserved in the capacity, one per env~)
     hv_q_push(module, builder, base, lay, ts, e.target, &[db.into()]);
     let zero = i32t.const_zero();
     let one = i32t.const_int(1, false);
@@ -4357,7 +4356,8 @@ fn emit_q_push<'ctx>(
     // list the same, at Pd's time between ticks, the last tick end `A`, plus `clock_delay`'s `14112 * ms` in f64 (no
     // truncation). Where Pd applies a host message is not measured (DESIGN-pd-ticks 5).
     let k = if let Some(c) = lay.sc {
-        // Sample clock: `A + units(max((float)delay_ms, 0) * per)`, no f64 compare or add. Cycle 129: from the next sample's start `A - ((-now & 63) << k)` (`control::sclock_now`), not the tick end.
+        // Sample clock: `A + units(max((float)delay_ms, 0) * per)`, no f64 compare or add, from the next sample's
+        // start `A - ((-now & 63) << k)` (`control::sclock_now`), not the tick end.
         // `A - (-now & 63) * us + units(max((float)delay_ms, 0))`, the exact ms.
         let a = q_pd_now(builder, base, lay).into_int_value();
         let neg = builder.build_int_neg(now, "hnn").unwrap();
@@ -4569,8 +4569,7 @@ fn emit_queue_delivery_pd<'ctx>(
     builder.position_at_end(btick);
     let ap = qwc(builder, q.base, pdw + QP_A, "q.pap");
     let due = if q.sc.is_some() {
-        // Sample clock: `A += 64 << k` (i64), then `pmin < A` (signed). (Cycle 124 stepped `A` by one
-        // sample with rule P's slack; cycle 129 went back to the tick, below.)
+        // Sample clock: `A += 64 << k` (i64), then `pmin < A` (signed).
         let i64t = ctx.i64_type();
         let ld = |p: PointerValue<'ctx>, nm: &str| {
             let v = builder.build_load(i64t, p, nm).unwrap();

@@ -67,7 +67,7 @@ pub(super) fn build_queue_fns<'ctx>(
     let tfns: Vec<FunctionValue> = (0..q.targets.len())
         .map(|k| module.add_function(&format!("pdlang_q_t{}", k), tty, Some(Linkage::Internal)))
         .collect();
-    // Cycle 74 (w1-fm10, B77 (b)): one internal function per shared dispatch body, `void pdlang_q_p<j>(ptr base, ptr
+    // One internal function per shared dispatch body, `void pdlang_q_p<j>(ptr base, ptr
     // ctx, i32 ts, float x nparams)` (docs/DESIGN-control-runtime.md section 39). None on a plan without procs.
     let pfns: Vec<FunctionValue> = q
         .procs
@@ -2593,7 +2593,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     b.build_store(mp, f32t.const_float(0.0)).unwrap();
                     b.build_store(tp, xs).unwrap();
                 }
-                // Cycle 74 (w1-fm10, B77 (b)): a shared dispatch body, called with the dispatch's ts.
+                // A shared dispatch body, called with the dispatch's ts.
                 QStmt::Call { proc, args } => {
                     let mut av: Vec<inkwell::values::BasicMetadataValueEnum> =
                         vec![self.base.into(), self.pctx.into(), self.ts.into()];
@@ -2891,7 +2891,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             B::Eq => cmp(FP::OEQ),
             B::Neq => cmp(FP::UNE),
             // `mtof` on a run-time value: HvControlBinop.c:57 `(f > 0.0f) ?
-            // hv_pow_f(f, k) : 0.0f`, hv_pow_f = libm `powf` (HvUtils.h:258; D-OP1: a nobuiltin libm
+            // hv_pow_f(f, k) : 0.0f`, hv_pow_f = libm `powf` (HvUtils.h:258; a nobuiltin libm
             // call, as the cyclone kernels). The call is evaluated unconditionally and selected away
             // for f <= 0 (powf has no side effect the patch can observe).
             B::Pow => {
@@ -3954,7 +3954,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
 
     /// `cUnop_onMessage` (quotes queueops-cycle60 [U1] + [H1]) on a run-time f32, the ops
     /// `control::rt_unop` covers: the transcendental ones as `nobuiltin` calls to the target libm's `sinf cosf tanf
-    /// atanf expf logf` (D-OP1: the functions hvcc's C calls), `fabsf sqrtf floorf ceilf` as the exact LLVM
+    /// atanf expf logf` (the functions hvcc's C calls), `fabsf sqrtf floorf ceilf` as the exact LLVM
     /// intrinsics (IEEE-exact, the same value as the libm call), `log2` / `log10` = `K * logf(f)` with hvcc's f32
     /// literals, `sqrt` / `log*` give 0 for f <= 0 (the call is evaluated and selected away, no observable effect),
     /// `wrap` = `f - floorf(f)` (libs/pd/wrap.pd [L5]). No fast-math flag.

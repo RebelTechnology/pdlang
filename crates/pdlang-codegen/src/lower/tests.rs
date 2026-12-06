@@ -4698,7 +4698,7 @@ fn assert_sig_round_trip(id: &[f32], k: f32) {
     );
 }
 
-/// D-OP1: every cyclone transcendental op is ONE `nobuiltin` call to
+/// Every cyclone transcendental op is ONE `nobuiltin` call to
 /// the libm float function hvcc's HV_SIMD_NONE C calls (HvUtils.h:238-250), never an LLVM
 /// math intrinsic and never vanilla cos~'s polynomial; asin~ / acos~ / acosh~ / atanh~ add
 /// `__bitsafe~f` as `fabs(x) < inf ? x : 0` (fcmp olt + select, no call).
