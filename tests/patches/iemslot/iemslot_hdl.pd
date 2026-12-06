@@ -1,0 +1,14 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r go;
+#X msg 20 50 symbol foo \, 5 \, float foo \, list 2 \, list foo \, list 6 1 \, symbol \, list \, float;
+#X obj 20 90 hdl 15 1 0 8 empty empty empty 0 -8 0 10 -262144 -1 -1 0;
+#X obj 20 130 print dial;
+#X obj 300 20 osc~ 440;
+#X obj 300 60 *~ 0.1;
+#X obj 300 100 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;
+#X connect 5 0 6 0;
+#X connect 5 0 6 1;
