@@ -373,6 +373,15 @@ holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work 
     that one list. Unlike the control readers, the signal readers post `error: NAME: no such array` once at
     the `set` (Pd's `arrayvec_set` -> `arrayvec_testvec`, d_array.c) and then read 0, not on each sample. Probes:
     the eight p208 rows and the p210 rows (the narrowing) of `tests/cases/vanobj.mk`; unit tests: `control/tabsigname_tests.rs`. docs/DESIGN-control-runtime.md section 71.
+    The constant `set`s that leave a signal reader with no array are built as Pd's `arrayvec_set` runs them: a `set`
+    naming no table of the patch (`error: NAME: no such array` at the `set`), a `set` with no argument (no post) and a
+    `set` with a float argument (`error: expected symbolic array name, got number instead`). Each puts the empty name
+    (Pd's `&s_`) among the reader's candidates once, where the first such `set` is (prims.rs `pd_tab_names_impl`);
+    the queue's `set` arms store its index and post (qsim.rs `send_sig_tabsel`), and codegen gives that candidate no
+    points, so the reader reads 0 until a later `set` names a table (`[set zzz, set tsb(` posts, then reads `tsb`). A
+    float `set` into a reader a `set $k` also re-targets stays refused (the float may be a run-time `$k`), as do a
+    `set` of two or more names, the same `set`s into the control readers and `tabwrite~`, and hvcc mode. Probes: the
+    nine rows of `tests/cases/tabset.mk` (on load and from the queue); unit tests: `control/tabsetsig_tests.rs`.
     **Built too: the signal writer `tabwrite~`** (`eval/tabsig.rs` `tabw_alts` / `tabw_sample_sel`). A run-time
     `set $k` re-targets it the same way: one `PdTab` slot per declared table of the narrowed candidate list
     (`QueuePlan::tabsel_names`, the queue's selector indices), and the sentinel `names.len()` records nothing after

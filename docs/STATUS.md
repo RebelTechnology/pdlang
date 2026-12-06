@@ -527,9 +527,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
 | `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
-| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first beside an earlier reader, a float `set`, many names | refused |
+| `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first beside an earlier reader, many names | refused |
 | `tabread~` `tabread4~` as Pd's tabread_tilde_set: a constant `set NAME` re-targets the reader among the patch's tables, from the next block | PASS |
 | `tabread~` `tabread4~` as Pd's arrayvec_set: a run-time `set $k` re-targets the reader; an id no table binds posts no such array once, then reads 0 | PASS |
+| `tabread~` `tabread4~` as Pd's arrayvec_set: a `set` naming no table, a bare `set`, a `set <float>` post as Pd does, then read 0 | PASS |
 | A float into `tabread4~`'s onset inlet in libpd / pdlang mode (static schedule or run-time queue): its Pd scalar, a message-driven `sig~` | PASS |
 | `tabwrite~` as Pd's d_array.c: `bang` / `start` / `stop`, staged per tick, read back by `tabread~` / `tabread4~` run before it | PASS |
 | `tabwrite~` as Pd's tabwrite_tilde_set: a constant `set NAME` re-targets the writer among the patch's tables, from the next block | PASS |
