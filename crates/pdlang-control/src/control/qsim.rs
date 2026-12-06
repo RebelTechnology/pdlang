@@ -4490,14 +4490,18 @@ impl<'a> QSim<'a> {
                 // narrows its declared-table candidates (`pd_sig_tab_names`); a constant `set` among such boxes still
                 // names a table of the list.
                 let (names, rt) = self.pd_sig_tab_names(node, n)?;
+                // The index that reads 0: the empty name a constant `set` that binds no array put in the list
+                // (`pd_tab_names_impl`), else the sentinel past the list a run-time `set $k` re-targeted reader has.
+                let unset = names.iter().position(|t| t.is_empty());
                 match names.iter().position(|t| t == x) {
                     Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
-                    // A reader a run-time `set $k` re-targets has the empty sentinel last; a constant `set` naming no
-                    // declared table is Pd's "no such array" at the set, then reads 0 (cycle 208, w1-sigtabname). A
-                    // candidate that IS a declared table but not in `names` (reached another way) stays refused.
-                    None if rt && !pd_table_defined(self.p, x) => {
+                    // A `set` naming no declared table is Pd's "no such array" at the set, then reads 0 (cycle 208,
+                    // w1-sigtabname). A candidate that IS a declared table but not in `names` (reached another way)
+                    // stays refused.
+                    None if (rt || unset.is_some()) && !pd_table_defined(self.p, x) => {
                         self.pd_tab_no_array(x, out)?;
-                        self.push(out, QStmt::Store(c, QV::K(names.len() as f32)))
+                        let i = unset.unwrap_or(names.len());
+                        self.push(out, QStmt::Store(c, QV::K(i as f32)))
                     }
                     None => Err(cerr(
                         n,
@@ -4514,6 +4518,28 @@ impl<'a> QSim<'a> {
             // posts "no such array" and selects the empty sentinel (the signal side then reads 0).
             (0, [QAtom::Sym(s), QAtom::Id(v)]) if s == "set" => {
                 self.pd_sig_tab_set_rt(node, n, &v.clone(), c, out)
+            }
+            // A constant `set` with no argument or a float argument into a reader (`pd_tab_names_impl` put the empty
+            // name in its list): Pd's `arrayvec_set` leaves the name empty, posting "expected symbolic array name,
+            // got number instead" for the float; the reader then reads 0. A float into a reader a `set $k` also
+            // re-targets may come from a run-time `$k` (not lowered): refused there.
+            (0, [QAtom::Sym(s)]) | (0, [QAtom::Sym(s), QAtom::F(_)]) if s == "set" => {
+                let (names, rt) = self.pd_sig_tab_names(node, n)?;
+                match names.iter().position(|t| t.is_empty()) {
+                    Some(i) if msg.len() == 1 || !rt => {
+                        if msg.len() == 2 {
+                            self.pd_sig_tab_set_float(out)?;
+                        }
+                        self.push(out, QStmt::Store(c, QV::K(i as f32)))
+                    }
+                    _ => Err(cerr(
+                        n,
+                        &pd_reader_refusal(
+                            n,
+                            "with a `set` whose argument is not one constant plain symbol",
+                        ),
+                    )),
+                }
             }
             // A `set` whose argument is not one constant plain symbol nor a run-time id (a float from a `$1` fed a
             // bang / number, or several atoms): Pd's `arrayvec_set` wants a symbolic name; not lowered.

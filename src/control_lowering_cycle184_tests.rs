@@ -1384,12 +1384,9 @@ mod sigset_cycle169 {
     /// Every shape not built is refused, its text naming the box (the reader or the message box).
     #[test]
     fn each_unbuilt_shape_is_refused_naming_the_box() {
+        // A `set` with no argument and a `set` naming no table of the patch are built (the reader then reads 0, Pd's
+        // reader with no array): control/tabsetsig_tests.rs.
         let cases: Vec<(String, &str)> = vec![
-            // A `set` with no argument.
-            (
-                patch("tabread~", "#X msg 0 0 set;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
-                "with a `set` with no argument (message box node 11",
-            ),
             // A `set` whose argument is not one constant plain symbol: a `$1` fed a bang (Pd's `$1` -> 0, a float),
             // then two atoms. Cycle 208 (w1-sigtabname): the signal reader now accepts a run-time `set $k` id, so a
             // `set` that is neither one constant plain symbol nor a run-time id is refused at the queue dispatch
@@ -1401,11 +1398,6 @@ mod sigset_cycle169 {
             (
                 patch("tabread~", "#X msg 0 0 set ta tb;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
                 "`tabread~` with a `set` whose argument is not one constant plain symbol",
-            ),
-            // A `set` naming no table of the patch.
-            (
-                patch("tabread4~", "#X msg 0 0 set nosuch;\n", "#X connect 3 0 11 0;\n#X connect 11 0 1 0;\n"),
-                "with a `set` naming `nosuch`, no table of the patch (message box node 11",
             ),
             // A candidate table that `array size` resizes.
             (

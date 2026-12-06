@@ -73,6 +73,10 @@ mod tabname_tests;
 mod tabsigname_tests;
 
 #[cfg(test)]
+#[path = "tabsetsig_tests.rs"]
+mod tabsetsig_tests;
+
+#[cfg(test)]
 #[path = "sendname_tests.rs"]
 mod sendname_tests;
 
@@ -1391,6 +1395,22 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let atoms = [&format!("{}:", name), "no", "such", "array"]
             .iter()
+            .map(|s| QAtom::Sym(s.to_string()))
+            .collect();
+        self.push(
+            out,
+            QStmt::Print {
+                label: "error".to_string(),
+                atoms,
+            },
+        )
+    }
+
+    /// Pd's `"expected symbolic array name, got number instead"` (`arrayvec_set`, src/d_array.c) for a `set` with a
+    /// float argument into a signal reader: a print line at the `set`, and nothing else.
+    pub(super) fn pd_sig_tab_set_float(&mut self, out: &mut Vec<QStmt>) -> Result<(), String> {
+        let atoms = "expected symbolic array name, got number instead"
+            .split(' ')
             .map(|s| QAtom::Sym(s.to_string()))
             .collect();
         self.push(
