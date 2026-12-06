@@ -60,8 +60,15 @@
 //!   posts reach libpd's print hook as `error: ...` lines) and no longer feeds the body; in a box with other parts
 //!   each rejected one becomes a marker message ([`POST_SEL`], one per post text) that the route sends to a NEW
 //!   message box of the post's words, into the print, so each post keeps its place among the box's messages. A
-//!   fixed-slot selector (`bang`, `float`, `symbol`, `list`, `pointer`) and a part decided by a token pdlang cannot
-//!   read for sure (a `$` argument, `inf`) are not read here.
+//!   part decided by a token pdlang cannot read for sure (a `$` argument, `inf`) is not read here.
+//! * the fixed slots `symbol`, `float` and `list` ([`pd_slot`], every class here but `bng`), read from a message box
+//!   that feeds nothing but the GUI (a box that also feeds another box keeps them as they were): `symbol ...` and
+//!   `list <symbol> ...` post `<class>: no method for 'symbol'` (an `nbx` drops them), `float <symbol>` posts the
+//!   message box's own refusal, `bad arguments for message 'float' to object 'messresponder'`, each as a rejected
+//!   message above; a bare `float` becomes `0`, `float <f> ...` and `list <f> ...` the float `f`, a bare `list` a
+//!   `bang`, so the body sees only floats and bangs. `bang` and `pointer` parts are not read (`bang ...` is a bang
+//!   already; a message box cannot hold a pointer), nor a `list <f>` into an `nbx` whose float method may not send.
+//!   A `float <symbol>` into any other box keeps its old result.
 //!
 //! Refused by name ([`IEMMETH_REFUSED`], raised by the class check, `classes::check_node_class`), with what Pd does:
 //! a slider's and an `nbx`'s `click` (after a slider sets and sends its value, both call `glist_grab`, which reads the
@@ -404,9 +411,7 @@ fn nbx_in2out_off(patch: &Patch, g: &Node) -> bool {
             .iter()
             .filter(|e| e.dst_node == g.index)
             .filter_map(|e| patch.node(e.src_node))
-            .any(|m| {
-                m.name == "msg" && m.body.iter().any(|t| t == "send" || t == "receive")
-            })
+            .any(|m| m.name == "msg" && m.body.iter().any(|t| t == "send" || t == "receive"))
 }
 
 /// A number token or a `$N` (a message-time argument).

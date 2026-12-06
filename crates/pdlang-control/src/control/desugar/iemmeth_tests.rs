@@ -835,15 +835,29 @@ fn fixed_slot_parts_are_pds() {
     // fixed-slot box prints as the box of the floats and the bang they are, with the posts in their places.
     for gui in [hdl, vdl] {
         let p = queue_prints(gui, NBX, &[&slots("3", "2")]);
-        let posts: Vec<usize> = (0..p.len()).filter(|&i| p[i].starts_with("error:")).collect();
+        let posts: Vec<usize> = (0..p.len())
+            .filter(|&i| p[i].starts_with("error:"))
+            .collect();
         let nm = no_method("symbol", "hradio");
         let got: Vec<&String> = posts.iter().map(|&i| &p[i]).collect();
         assert_eq!(got, vec![&nm, &mess(), &nm, &nm], "{gui}");
-        let rest: Vec<String> = p.iter().filter(|l| !l.starts_with("error:")).cloned().collect();
-        assert_eq!(rest, queue_prints(gui, NBX, &["3 \\, 2 \\, 1 \\, bang"]), "{gui}");
+        let rest: Vec<String> = p
+            .iter()
+            .filter(|l| !l.starts_with("error:"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            rest,
+            queue_prints(gui, NBX, &["3 \\, 2 \\, 1 \\, bang"]),
+            "{gui}"
+        );
         assert!(rest.len() > 4 && posts[0] == 0, "{gui}: {p:?}");
     }
-    let p = queue_prints(TGL, NBX, &[&slots("1", "0"), &format!("2 {}", slots("12", "7"))]);
+    let p = queue_prints(
+        TGL,
+        NBX,
+        &[&slots("1", "0"), &format!("2 {}", slots("12", "7"))],
+    );
     let nm = no_method("symbol", "tgl");
     assert_eq!(
         p,
@@ -869,7 +883,17 @@ fn fixed_slot_parts_are_pds() {
 /// them into the error print, and one of `symbol` parts into an `nbx` is gone.
 #[test]
 fn fixed_slot_rewrites_and_drops() {
-    let p = queue_prints(HSL, NBX, &["7", "float", "float 3 x", "list 4 y", "2 symbol a \\, list b"]);
+    let p = queue_prints(
+        HSL,
+        NBX,
+        &[
+            "7",
+            "float",
+            "float 3 x",
+            "list 4 y",
+            "2 symbol a \\, list b",
+        ],
+    );
     assert_eq!(p, vec!["G: 7", "G: 0", "G: 3", "G: 4"]);
     let src = format!(
         "{HEAD}#X msg 20 50 symbol foo \\, float x;\n#X obj 20 80 {HSL};\n#X obj 20 110 print G;\n\
@@ -912,7 +936,11 @@ fn fixed_slots_pdlang_cannot_read_are_kept() {
             .find(|n| n.name == "msg")
             .expect("msg")
             .index;
-        assert_eq!(p.node(m).expect("msg").body, parsed.node(m).expect("msg").body, "{msg}");
+        assert_eq!(
+            p.node(m).expect("msg").body,
+            parsed.node(m).expect("msg").body,
+            "{msg}"
+        );
     }
 }
 
@@ -928,8 +956,14 @@ fn pd_slot_reads_only_sure_tokens() {
     assert_eq!(pd_slot(&parsed, g, &s("list foo 1")), nm);
     assert_eq!(pd_slot(&parsed, g, &s("list inf")), None);
     assert_eq!(pd_slot(&parsed, g, &s("float \\$2")), None);
-    assert_eq!(pd_slot(&parsed, g, &s("list")), Some(Slot::Send("bang".to_string())));
-    assert_eq!(pd_slot(&parsed, g, &s("float")), Some(Slot::Send("0".to_string())));
+    assert_eq!(
+        pd_slot(&parsed, g, &s("list")),
+        Some(Slot::Send("bang".to_string()))
+    );
+    assert_eq!(
+        pd_slot(&parsed, g, &s("float")),
+        Some(Slot::Send("0".to_string()))
+    );
     assert_eq!(pd_slot(&parsed, g, &s("bang 1")), None);
     assert_eq!(pd_slot(&parsed, g, &s("set 1")), None);
 }
