@@ -1,6 +1,7 @@
 //! The libpd / pdlang-mode run-time queue builds a `snapshot~` in a patch that also has an `env~`, and Pd's `until`
-//! (`x_connective.c` `until_float` / `until_bang` / `until_bang2`) as one run-time loop; hvcc mode keeps both
-//! refusals. The renders against libpd are the compliance suite's `p333` rows (`tests/cases/vanobj.mk`).
+//! (`x_connective.c` `until_float` / `until_bang` / `until_bang2`) as one run-time loop; hvcc mode keeps the
+//! `snapshot~` refusal and builds a counted `until` (hvcc's `until.pd`) on the queue too. The renders against libpd
+//! are the compliance suite's `p333` rows (`tests/cases/vanobj.mk`), against hvcc its `hvuntil` rows.
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
