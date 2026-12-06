@@ -1,7 +1,6 @@
-//! Cycle 184 (w1-ctltestmove, M8 B-OP8, O23 step-2 prerequisite): the control-layer tests that lower a patch through
-//! `crate::lower` (and JIT it with inkwell), moved here from `src/control/*_tests.rs` verbatim, one sub-module per
-//! source file with the helpers they call. The control layer's test code now names neither `lower` nor `inkwell`, so
-//! `control` can become its own crate (`lower` depends on `control`, never the reverse); these tests need the whole
+//! The control-layer tests that lower a patch through `crate::lower` (and JIT it with inkwell), one sub-module per
+//! control source file with the helpers they call. The control layer's test code names neither `lower` nor `inkwell`,
+//! as `control` is its own crate (`lower` depends on `control`, never the reverse); these tests need the whole
 //! graph, so they live in the root crate. The control-plane-only tests stay beside the code in `src/control/`.
 
 /// `array quantile` / `array random` over a table, the reference machine
@@ -449,7 +448,7 @@ mod mtab_cycle158 {
     }
 }
 
-/// Cycle 159 (w1-mtabrange, D5 / B-OP10 step 3 second half part 2, B88): `array sum` / `get` / `max` / `min` over a
+/// `array sum` / `get` / `max` / `min` over a
 /// table a metro writes, reference machine == JIT sample for sample (the rest stays in
 /// `src/control/mtabrange_cycle159_tests.rs`).
 mod mtabrange_cycle159 {
@@ -726,10 +725,9 @@ mod mtabrange_cycle159 {
 /// `rzero_rev~` `cpole~` `czero~` `czero_rev~` sets Pd's scalar for that inlet (ignored while the inlet has a signal
 /// connection), and a list into `biquad~`'s left inlet sets its coefficients as Pd's `sigbiquad_list` (an unstable pole
 /// pair zeroes all five); Pd's `sigbiquad_perform` is the pd-mode kernel. hvcc mode is unchanged. Each pd-mode render is
-/// checked bit for bit against an equivalent creation-arg patch (whose kernels match libpd, cycles 123 / 124) or a model of
-/// Pd's kernel, on the static (loadbang-only) path and on the run-time queue path (a patch with a `[r]`). The renders vs
-/// libpd are in `35ea9b65:harness/evidence/pdfiltcoef-cycle134/RESULTS.md`. Every test renders through the JIT, so the whole
-/// file moved here from `src/control/pdfiltcoef_cycle134_tests.rs`.
+/// checked bit for bit against an equivalent creation-arg patch (whose kernels match libpd) or a model of
+/// Pd's kernel, on the static (loadbang-only) path and on the run-time queue path (a patch with a `[r]`). Every test
+/// renders through the JIT, so the whole file is here.
 mod pdfiltcoef_cycle134 {
     use crate::control::*;
     use crate::pdparse::CompatMode;
@@ -1059,7 +1057,7 @@ mod pdfiltcoef_cycle134 {
     }
 }
 
-/// Cycle 135 (w2-sclk441, operator decision K4): pdlang mode's sample clock follows Pd's tick rule at every rate; the
+/// pdlang mode's sample clock follows Pd's tick rule at every rate; the
 /// IR check, the JIT of the ctx module against the reference machine at every rate (the reference-machine checks stay
 /// in `src/control/sclk441_cycle135_tests.rs`).
 mod sclk441_cycle135 {
@@ -1220,7 +1218,7 @@ mod sclk441_cycle135 {
     }
 }
 
-/// Cycle 169 (w1-sigset, D5 / B-OP10 step 3d, second part): a constant `set NAME` from a message box wired to a signal
+/// A constant `set NAME` from a message box wired to a signal
 /// `tabread~` / `tabread4~`'s inlet 0 re-targets it in libpd / pdlang mode. The JIT of the ctx module reads the table
 /// the selector cell names sample for sample, and every shape not built is refused with a text naming the box (the
 /// refusal falls through to the whole lowering). The selector-cell and candidate-list checks stay in
@@ -1388,7 +1386,7 @@ mod sigset_cycle169 {
         // reader with no array): control/tabsetsig_tests.rs.
         let cases: Vec<(String, &str)> = vec![
             // A `set` whose argument is not one constant plain symbol: a `$1` fed a bang (Pd's `$1` -> 0, a float),
-            // then two atoms. Cycle 208: the signal reader now accepts a run-time `set $k` id, so a
+            // then two atoms. The signal reader accepts a run-time `set $k` id, so a
             // `set` that is neither one constant plain symbol nor a run-time id is refused at the queue dispatch
             // (qsim.rs `send_sig_tabsel`), naming the reader rather than the message box.
             (
@@ -1453,7 +1451,7 @@ mod sigset_cycle169 {
     }
 }
 
-/// Cycle 170 (w1-tabwset, D5 / B-OP10 step 3d, writer half): a constant `set NAME` into inlet 0 of a `tabwrite~`
+/// A constant `set NAME` into inlet 0 of a `tabwrite~`
 /// re-targets the writer in libpd / pdlang mode. The two checks that fall through to the whole lowering (the
 /// informative refusal of a `set` naming no table, and the reader over a re-targeted table, which must lower with no
 /// recursion) moved here; the control-plan checks stay in `src/control/tabwset_cycle170_tests.rs`.
@@ -1660,8 +1658,8 @@ mod tabwsetrt {
     #[test]
     fn an_out_of_range_table_a_control_tabwrite_writes_no_longer_refuses() {
         // A control `tabwrite wrx` on a table OUTSIDE the `mod 3` id range (an id the
-        // counter never reaches). Before cycle 210 the writer's `tabw_alts` took `wrx` as a candidate and refused it
-        // (a control-written candidate); now the narrowed list drops it, so the full graph (control plan + signal
+        // counter never reaches). The writer's narrowed `tabw_alts` list does not take `wrx` as a
+        // (control-written, refused) candidate, so the full graph (control plan + signal
         // module) lowers. The extra control tabwrite is unconnected (like a real patch's second writer).
         let extra = "#X obj 0 0 tabwrite wrx;\n".to_string() + &table("wrx", 4);
         for mode in PD_MODES {
@@ -1700,7 +1698,7 @@ mod tabwsetrt {
     }
 }
 
-/// Cycle 82 (w1-bp, B78 BF-24): the end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
+/// The end-to-end lowering check of the dropped plain-`inlet~` messages (the drop itself
 /// is checked in `src/control/bf24_cycle82_tests.rs`).
 mod bf24_cycle82 {
     use crate::pdparse::parse_patch_hvcc as parse_patch;

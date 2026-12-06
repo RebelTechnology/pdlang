@@ -1,4 +1,4 @@
-//! D4 step 1: the `expr` / `expr~` box grammar of `docs/DESIGN-parser.md`
+//! The `expr` / `expr~` box grammar of `docs/DESIGN-parser.md`
 //! section 3, parsed by hand-written precedence climbing (section 3.3) with the two precedence
 //! profiles of section 3.2 as DATA ([`level`]):
 //!
@@ -408,7 +408,7 @@ pub(crate) const FUNCS: &[(&str, usize)] = &[
 pub struct ExprBox {
     pub exprs: Vec<Ex>,
     pub inlets: usize,
-    /// Cycle 144 ([`Profile::PdFexpr`] only, else false): Pd's lexer leaves inlet 1 typed ET_YO, i.e. the box's
+    /// [`Profile::PdFexpr`] only, else false: Pd's lexer leaves inlet 1 typed ET_YO, i.e. the box's
     /// last bare `$x` / bare `$y` / `$x1` is a bare `$y` (x_vexp.c:1981-2007, 2074-2084). `expr_perform` then never
     /// saves inlet 1's block (x_vexp_if.c:540-542 copy only ET_XI inlets), so a `$x1[-k]` reaching before the
     /// block start reads the calloc'ed buffer: 0 (x_vexp_if.c:428-433, x_vexp.c:1811-1824).
@@ -476,7 +476,7 @@ fn join(atoms: &[String]) -> Vec<(char, Loc)> {
     out
 }
 
-/// The tokens, and (cycle 144, [`Profile::PdFexpr`]) the type Pd's lexer leaves on inlet 1 ([`ExprBox::inlet1_y`]).
+/// The tokens, and ([`Profile::PdFexpr`]) the type Pd's lexer leaves on inlet 1 ([`ExprBox::inlet1_y`]).
 fn lex(atoms: &[String], profile: Profile) -> Result<(Vec<(Tok, Loc)>, bool), ExprError> {
     let cs = join(atoms);
     let end = cs
@@ -488,7 +488,7 @@ fn lex(atoms: &[String], profile: Profile) -> Result<(Vec<(Tok, Loc)>, bool), Ex
         .unwrap_or(Loc { atom: 0, off: 0 });
     let mut out = Vec::new();
     let mut i = 0;
-    // Cycle 143 ([`Profile::PdFexpr`]): the type Pd's lexer has recorded for inlet 1 so far, in text order
+    // [`Profile::PdFexpr`]: the type Pd's lexer has recorded for inlet 1 so far, in text order
     // across every expression of the box (`exp_var[0].ex_type`): a bare `$x` / `$y` sets it unchecked, `$x1`
     // sets it when unset and is refused when it is `$y`'s (x_vexp.c:1981-2007, 2074-2084).
     let mut inlet1: Option<VarKind> = None;

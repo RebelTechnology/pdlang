@@ -1,6 +1,5 @@
-//! Cycle 177 (M8 O23 step 1): the box checks of `expr~` and `fexpr~` (parse the box, gate what the
-//! lowering builds), moved byte-for-byte from `lower/sigexpr.rs` so the control layer can call them
-//! without naming `lower`. They use only `crate::expr` and `pdparse`; the emitters stay in `lower`.
+//! The box checks of `expr~` and `fexpr~` (parse the box, gate what the lowering builds), kept
+//! out of `lower` so the control layer can call them without naming `lower`. They use only `crate::expr` and `pdparse`; the emitters stay in `lower`.
 
 use crate::expr::{self, Ex, ExprBox, Profile, UnOp as XUn, VarKind};
 use crate::pdparse;
@@ -71,7 +70,7 @@ pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an
      read it as `$v`";
 
 /// The box's atoms as vanilla Pd's expr~ reads them (`binbuf_gettext`: a number atom is `%g` of its t_float), as
-/// control `expr` does in the pd modes (cycle 139, `control::ctlexpr::expr_atoms_pd`).
+/// control `expr` does in the pd modes (`control::ctlexpr::expr_atoms_pd`).
 fn pd_atoms(n: &pdparse::Node) -> Vec<String> {
     use crate::expr::pdfold::{fmt_g, pd_float_atom};
     if !n.body.is_empty() {
@@ -288,7 +287,7 @@ pub struct FexprBox {
 
 impl FexprBox {
     /// The words of the box's state slot: 0 = the ring position (i32, 0..depth-1), then each ring's `depth` f32s,
-    /// then (cycle 144, [`FexprBox::x1_zero`], or a run-time index) the block position.
+    /// then (with [`FexprBox::x1_zero`] or a run-time index) the block position.
     pub fn words(&self) -> usize {
         1 + self.depth * (self.xr.len() + self.yr.len()) + self.has_blk() as usize
     }

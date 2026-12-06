@@ -213,7 +213,7 @@ fn int_only(e: &Ex, op: &str, t: CTy) -> ExprError {
     )
 }
 
-/// C's `(int) x` where it is defined; `Err` (naming `what`) where it is not. At run time (`rt`, cycle 138) the
+/// C's `(int) x` where it is defined; `Err` (naming `what`) where it is not. At run time (`rt`) the
 /// undefined cases give INT_MIN (x86's `cvttss2si` / `cvttsd2si`, what hvcc's native build computes).
 fn c_int(e: &Ex, v: CVal, what: &str, rt: bool) -> Result<i32, ExprError> {
     let d = match v {

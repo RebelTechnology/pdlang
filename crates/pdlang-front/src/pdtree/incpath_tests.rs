@@ -232,7 +232,7 @@ fn declare_path_relative_to_include_in_pd_modes_only() {
 }
 
 /// hvcc's library abstraction `abs` looks `inlet` up in the user's search paths first: an `inlet.pd` in a `-I`
-/// dir is refused in hvcc mode like one beside the patch (cycle 145's rule); a pd mode takes the built-in.
+/// dir is refused in hvcc mode like one beside the patch; a pd mode takes the built-in.
 #[test]
 fn library_fallthrough_sees_include_dirs() {
     let d = dir(
