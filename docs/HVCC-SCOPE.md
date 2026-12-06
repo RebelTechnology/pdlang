@@ -317,7 +317,7 @@ crash under HV_SIMD_SSE_FMA / AVX; pdlang's hvcc mode compares with HV_SIMD_NONE
    `ctlvec-test-poly-hvcc`).
    `symbolatom` is done: in hvcc mode it is
    libs/pd/symbolatom.pd's `__var` started as hash(`symbolatom`), lowered toward print-only successors
-   (`harness/forms/symbolatom.md`; the suite rows `hvctl-psa_load-hvcc` and `hvctl-psa_arith-hvcc`). `else/popmenu` is done
+   (the suite rows `hvctl-psa_load-hvcc` and `hvctl-psa_arith-hvcc`). `else/popmenu` is done
    (section 2).
 6. **Gate the census**: done. The census rows are the compliance suite's `hvscope` rows (`tests/cases/hvscope.mk`,
    run by the `tests` leg of `full`), each compared with hvcc's own C, so a row that moves is seen; the scope's acceptance

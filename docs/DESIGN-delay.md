@@ -120,7 +120,7 @@ The task that built the hvcc-mode delay lines of sections 1-5.
 
 ## 8. Cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
 
-Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
+Own rows: no rows file (the sweep of these shapes measured 28 rows,
 all inf native + wasm). Tests: `lower/delsr_tests.rs`.
 
 **Cascaded lines.** The fallback in `DelayPlan::build` (a cascade or cross-coupling the rules of sections 1-5 refuse
