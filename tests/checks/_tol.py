@@ -6,7 +6,7 @@ the checks import nothing outside tests/checks/; harness/test_inexact.py holds t
 renders. Per channel, of the candidate `cand` against the reference `ref`:
 
   ser_min_db   the sample-wise SNR in dB, ser(): +inf for equal channels; a NaN equals any NaN and an infinity only
-               itself, and any other non-finite position makes it -inf (the suite's C1 rule, _dsp.finite_pairs)
+               itself, and any other non-finite position makes it -inf (the suite's non-finite rule, _dsp.finite_pairs)
   max_abs      the largest |ref - cand| (inf when a non-finite sample does not match)
   max_rel      the largest |ref - cand| / |ref| over the finite samples with |ref| >= FLOOR (1e-3, -60 dB) times the
                channel's peak |ref|, so a zero crossing does not make a huge ratio; None for a silent reference

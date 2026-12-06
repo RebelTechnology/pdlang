@@ -1025,7 +1025,7 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
             &mut cl,
         );
     }
-    // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (C4: the pd modes' kernels rely on
+    // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (the pd modes' kernels rely on
     // IEEE semantics); elsewhere the flag is reported unused, in clang's words.
     if let (Some(flag), false) = (&o.finite_math, o.compat.follows_hvcc()) {
         promoted |= command_line_warning(

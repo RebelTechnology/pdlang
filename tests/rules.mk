@@ -702,7 +702,7 @@ $(foreach d,$(HVCC_DIRS),$(eval $(call hvcc_golden_rules,$(d),$(call golden_sr,$
 # The wasm oracle for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
 # (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared with the native golden
 # the patch's wasm32 rows are judged against (below): the audio as the `exact` check compares it and the trace as the
-# `trace` check does (a NaN sample equals any NaN sample, a NaN atom any NaN atom, C1: hvcc's emcc build gives some
+# `trace` check does (a NaN sample equals any NaN sample, a NaN atom any NaN atom: hvcc's emcc build gives some
 # NaNs the other sign). Manual, as golden-check: `make golden-wasm-check`.
 #
 # A WASM_GOLDEN patch (its argument `WASM_GOLDEN.<patch> := 1`) is one whose emcc build hvcc renders otherwise than

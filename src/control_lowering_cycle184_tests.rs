@@ -1125,8 +1125,8 @@ mod sclk441_cycle135 {
 
     /// Two metros from loadbang write 1 (`metro A`) and 2 (`metro B`) into one `sig~` (node 5). At a common time `T` Pd runs
     /// them FIFO: B (set at `T - B`, earlier) then A, so the tick shows A's 1 (no later message in that tick: both periods
-    /// exceed the 2.9 ms tick of 22.05 kHz). The old clock put A a few units before B at 44.1 kHz for these pairs
-    /// (`35ea9b65:harness/evidence/sclk441-cycle135/tie_pairs.py`).
+    /// exceed the 2.9 ms tick of 22.05 kHz). These pairs are ones where a clock less exact than Pd's puts A a few
+    /// units before B at 44.1 kHz.
     fn two_metro_patch(a: f32, b: f32) -> String {
         format!(
             "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro {a};\n#X obj 130 60 metro {b};\n\

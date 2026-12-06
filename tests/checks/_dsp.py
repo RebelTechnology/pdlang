@@ -73,7 +73,7 @@ def audio(path):
 
 
 def finite_pairs(x, y):
-    """C1 for audio (as harness/sweep.py snr_x): a NaN sample equals any NaN sample, whatever its sign or payload;
+    """The non-finite rule for audio (as harness/sweep.py snr_x): a NaN sample equals any NaN sample, whatever its sign or payload;
     an infinity equals only itself. -> (x', y', mismatches, first): x' / y' the samples where both sides are finite,
     mismatches the count of positions where a non-finite sample is not matched so, first the first one's index."""
     fx, fy, bad, first = [], [], 0, None

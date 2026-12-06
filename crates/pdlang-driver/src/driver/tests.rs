@@ -1796,7 +1796,7 @@ fn incpath_voice(d: &Dir, sub: &str, hz: u32) -> String {
 
 /// `-I <dir>` and `-I<dir>` add abstraction folders; `-MD` lists the file found through
 /// them; a missing dir is ignored; with two dirs holding the same name hvcc mode takes the last, the pd modes
-/// the first (35ea9b65:harness/evidence/incpath-cycle165/RESULTS.md).
+/// the first (measured with the pinned hvcc and libpd).
 #[test]
 fn include_dirs_find_abstractions_and_the_depfile_lists_them() {
     let d = Dir::new("incpath");

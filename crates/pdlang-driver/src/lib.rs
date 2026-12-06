@@ -104,7 +104,7 @@ fn run(args: &[String]) -> u8 {
 }
 
 /// `pdlang render-emit-{mul,ctx}[-wasm|-arm] <file.pd> <out.o> [out.ll] [options]`
-/// Internal test commands (`pdlang dev ...`, the operator's CLI rule: they are not the
+/// Internal test commands (`pdlang dev ...`: they are not the
 /// public interface). `dev param-info <file.pd>`: the host-parameter descriptor the ctx module
 /// exports (`pdlang_param_info`, docs/STATE-ABI.md "Host parameters"), computed from the front
 /// end alone, one line per entry; floats as their IEEE-754 bits. Exit 0 (also with no

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """snr <row> <out> <golden> <dB>: signal-to-error ratio against the golden, worst channel, at least <dB>. A NaN
-sample equals any NaN sample and an infinity only itself (C1, _dsp.finite_pairs): the ratio is over the samples
+sample equals any NaN sample and an infinity only itself (_dsp.finite_pairs): the ratio is over the samples
 finite on both sides, and any other non-finite sample fails the check."""
 import math
 import _dsp

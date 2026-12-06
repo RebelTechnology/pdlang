@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """trace <row> <out> <golden>: the print lines are identical in text, order and time (to the printed 0.001 ms); a NaN
-atom equals any NaN atom (C1, _dsp.same_text)."""
+atom equals any NaN atom (_dsp.same_text)."""
 import _dsp
 name, row, (out, gold), _ = _dsp.args(2, 0)
 a, g = _dsp.trace(out), _dsp.trace(gold)

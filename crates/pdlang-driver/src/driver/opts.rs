@@ -87,7 +87,7 @@ pub(crate) struct Options {
     pub(crate) embed_files: Vec<String>,
     /// `-ffast-math` / `-ffinite-math-only`, the last of them and their `-fno-*` forms winning: the
     /// flag that turned it on, `None` = off. Its one effect: in hvcc mode the maxnum / minnum
-    /// calls get `nnan` (C4, `pdlang_codegen::compile::mark_minmax_nnan`).
+    /// calls get `nnan` (`pdlang_codegen::compile::mark_minmax_nnan`).
     /// [`Options::finite_math_only`] is the resolved state.
     pub(crate) finite_math: Option<String>,
     /// `-fmath=host` (the last `-fmath=` wins; default `libm`): the transcendental maths calls

@@ -2470,8 +2470,7 @@ pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) ->
 
 /// A `#X connect` record that repeats an earlier one of the same canvas (same source, outlet,
 /// sink and inlet). Vanilla Pd 0.56-5 refuses it at load (`canvas_connect`: `canvas_isconnected`, "io pair
-/// already connected", then "connection failed") and keeps the first; hvcc keeps both
-/// (35ea9b65:harness/evidence/dupconn-cycle167/RESULTS.md).
+/// already connected", then "connection failed") and keeps the first; hvcc keeps both.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DupConnect {
     /// The repeated `#X connect` record (index into [`PdFile::records`]).
@@ -2890,7 +2889,7 @@ impl Expander {
         }
         // A `#X connect` repeating an earlier one of its canvas. Pd refuses it ("io pair already
         // connected", then "connection failed") and keeps the first: the pd modes drop the repeat with a warning.
-        // hvcc keeps both (35ea9b65:harness/evidence/dupconn-cycle167/runs/hvcc_*.txt): hvcc mode keeps both (C3).
+        // hvcc keeps both: hvcc mode keeps both.
         if self.builtin_first {
             for d in dup_connects(f, &bad) {
                 warns.push((
@@ -4870,7 +4869,7 @@ mod tests {
         }
     }
 
-    /// hvcc mode keeps hvcc's order: a stable sort by x, equal x in file order (C3).
+    /// hvcc mode keeps hvcc's order: a stable sort by x, equal x in file order.
     #[test]
     fn hvcc_mode_keeps_equal_x_lets_in_file_order() {
         use crate::pdparse::CompatMode::Hvcc;
