@@ -4043,8 +4043,9 @@ fn host_send_names_a_plain_send_and_an_unused_name_warns() {
 }
 
 /// `--host-send` and a send nothing feeds, in each mode: an unfed `[s x]` is no use of `x` (it never sends), so the
-/// name warns `unused-host-send` once and the IR equals the build without the flag (no entry, hook or run-time
-/// queue); a `[loadbang] -> [s x]` calls the hook with no warning; a fed and an unfed `[s x]` together use the name.
+/// name warns `unused-host-send` once, saying no message reaches the sends of the name, and the IR equals the build
+/// without the flag (no entry, hook or run-time queue); a `[loadbang] -> [s x]` calls the hook with no warning; a fed
+/// and an unfed `[s x]` together use the name.
 #[test]
 fn host_send_an_unfed_send_is_no_use() {
     let d = Dir::new("hs_unfed");
@@ -4057,7 +4058,7 @@ fn host_send_an_unfed_send_is_no_use() {
         "#X obj 30 30 loadbang;\n#X obj 30 60 s x;\n#X obj 100 60 s x;\n#X connect 0 0 1 0;\n",
         3,
     );
-    let warn = "hr.pd: warning: --host-send 'x' is not used: no send of the patch has this name \
+    let warn = "hr.pd: warning: --host-send 'x' is not used: no message reaches the patch's sends to this name \
                 [-Wunused-host-send]"
         .to_string();
     for mode in ["-fcompat=pdlang", "-fcompat=libpd", "-fcompat=hvcc"] {
@@ -4087,11 +4088,12 @@ fn host_send_an_unfed_send_is_no_use() {
 }
 
 /// `--host-send` and a message box nothing feeds, in each mode: its `;` part to `x` never sends, so the name warns
-/// `unused-host-send` once and the IR equals the build without the flag; the same for an `[s x]` only such a box
-/// feeds (`[1( -> [s x]`). A box starting with `;` (`[; x 1(`) and one with a local part (`[0 \; x 1(`) both: hvcc
-/// mode reads the first as a local message `x 1`, so only the second has a `;` part there. In libpd / pdlang mode
-/// under `-fhost-gui` the host can click the box (`pdlang_box_click`), so its `;` part is a use and calls the hook.
-/// The fed forms are uses.
+/// `unused-host-send` once, saying no message reaches the sends of the name, and the IR equals the build without the
+/// flag; the same for an `[s x]` only such a box feeds (`[1( -> [s x]`). A box starting with `;` (`[; x 1(`) and one
+/// with a local part (`[0 \; x 1(`) both: hvcc mode reads the first as a local message `x 1`, so only the second has
+/// a `;` part there, and the first's warning says the patch has no send of the name. In libpd / pdlang mode under
+/// `-fhost-gui` the host can click the box (`pdlang_box_click`), so its `;` part is a use and calls the hook. The fed
+/// forms are uses.
 #[test]
 fn host_send_a_message_box_counts_only_when_it_can_send() {
     let d = Dir::new("hs_msgunfed");
@@ -4101,16 +4103,26 @@ fn host_send_a_message_box_counts_only_when_it_can_send() {
         "#X msg 30 30 1;\n#X obj 30 60 s x;\n#X connect 0 0 1 0;\n",
         2,
     );
-    let warn = "hr.pd: warning: --host-send 'x' is not used: no send of the patch has this name \
-                [-Wunused-host-send]"
-        .to_string();
+    let warn = |why: &str| {
+        format!(
+            "hr.pd: warning: --host-send 'x' is not used: {} [-Wunused-host-send]",
+            why
+        )
+    };
+    let unreached = warn("no message reaches the patch's sends to this name");
+    let none = warn("no send of the patch has this name");
     for mode in ["-fcompat=pdlang", "-fcompat=libpd", "-fcompat=hvcc"] {
         for text in [&semi, &local, &chain] {
             let (rc, err, plain) = hr_ir(&d, text, &[mode]);
             assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
             let (rc, err, ir) = hr_ir(&d, text, &[mode, "--host-send=x"]);
             assert_eq!(rc, 0, "{}", mode);
-            assert_eq!(joined(&err), vec![warn.clone()], "{}: {}", mode, text);
+            let want = if mode == "-fcompat=hvcc" && text == &semi {
+                &none
+            } else {
+                &unreached
+            };
+            assert_eq!(joined(&err), vec![want.clone()], "{}: {}", mode, text);
             assert_eq!(ir, plain, "{}: the IR moved with the flag: {}", mode, text);
         }
     }
@@ -4143,7 +4155,7 @@ fn host_send_a_message_box_counts_only_when_it_can_send() {
             let (rc, err, ir) = hr_ir(&d, text, &[mode, "--host-send=x"]);
             if mode == "-fcompat=hvcc" && text == &semi {
                 assert_eq!(rc, 0);
-                assert!(err.contains("[-Wunused-host-send]"), "{}", err);
+                assert_eq!(joined(&err), vec![none.clone()]);
                 assert!(!ir.contains("@pdlang_host_send("));
                 continue;
             }
@@ -4155,6 +4167,36 @@ fn host_send_a_message_box_counts_only_when_it_can_send() {
                 ir
             );
             assert!(ir.contains("c\"x\\00\""), "{}: the entry's name", mode);
+        }
+    }
+}
+
+/// `--host-send=x -fhost-gui` in libpd / pdlang mode and a message box nothing feeds with a local part and `;` parts
+/// to `x` (`[0 \; x 1(`, `[0 \; x 1 \; x 2(`, and `[; x 1 \; x 2(` with two parts and no local one): the host's click
+/// (`pdlang_box_click`) runs every part, as Pd's `message_click` does, so the name is used (no warning) and its hook
+/// is called. The click's order and values are the suite's phab_hsgui row (tests/cases/hostabi.mk).
+#[test]
+fn host_send_a_clicked_box_sends_each_part() {
+    let d = Dir::new("hs_msgclick");
+    let boxes = ["0 \\; x 1", "0 \\; x 1 \\; x 2", "\\; x 1 \\; x 2"];
+    for mode in ["-fcompat=pdlang", "-fcompat=libpd"] {
+        for b in boxes {
+            let text = hr_patch(&format!("#X msg 30 30 {};\n", b), 1);
+            let (rc, err, ir) = hr_ir(&d, &text, &[mode, "--host-send=x", "-fhost-gui"]);
+            assert_eq!((rc, err.as_str()), (0, ""), "{}: {}", mode, b);
+            assert!(
+                ir.contains("call void @pdlang_host_send("),
+                "{}: {}: {}",
+                mode,
+                b,
+                ir
+            );
+            assert!(
+                ir.contains("c\"x\\00\""),
+                "{}: {}: the entry's name",
+                mode,
+                b
+            );
         }
     }
 }

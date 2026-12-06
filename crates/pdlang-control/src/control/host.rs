@@ -654,16 +654,32 @@ pub(crate) fn clickable_msg_box(node: usize) -> bool {
 }
 
 /// The `--host-send` names `names` that no send of `p` uses (a fed plain send, an extern send, a `;` part of a box that
-/// can send), each once, in command-line order: the `unused-host-send` warnings.
-pub fn unused_host_sends(p: &Patch, names: &[String]) -> Vec<String> {
+/// can send), each once, in command-line order: the `unused-host-send` warnings. Each with whether `p` has sends of
+/// that name that cannot send (a plain send no message reaches, a `;` part of a box that cannot send), which the
+/// warning names, or none at all.
+pub fn unused_host_sends(p: &Patch, names: &[String]) -> Vec<(String, bool)> {
     let (plain, ext) = send_names(p);
-    let mut out: Vec<String> = Vec::new();
+    let mut out: Vec<(String, bool)> = Vec::new();
     for nm in names {
-        if !plain.contains(nm) && !ext.contains(nm) && !out.contains(nm) {
-            out.push(nm.clone());
+        if !plain.contains(nm) && !ext.contains(nm) && !out.iter().any(|(n, _)| n == nm) {
+            out.push((nm.clone(), has_send_named(p, nm)));
         }
     }
     out
+}
+
+/// Has `p` a plain send to `nm` (`[s nm]` / `[send nm]`), or a message box a `;` part to `nm` (the mode's split),
+/// whether or not it can send?
+fn has_send_named(p: &Patch, nm: &str) -> bool {
+    p.nodes.iter().any(|n| {
+        if is_send_obj(n) {
+            matches!(n.args.first(), Some(Arg::Sym(s)) if s == nm)
+        } else {
+            is_seq_msg(n)
+                && super::msg::split_msg_in(p.compat, n)
+                    .is_ok_and(|sp| sp.remote.iter().any(|(r, _)| r == nm))
+        }
+    })
 }
 
 thread_local! {

@@ -556,7 +556,8 @@ pub fn build<'ctx, E>(
     if let Some(names) = req.host_receives {
         warn_unused_host_receives(&patch, names);
     }
-    // `--host-send` names (the build's thread setting, `with_host_opts`) no send of the patch uses.
+    // `--host-send` names (the build's thread setting, `with_host_opts`) no send of the patch uses: either the patch
+    // has sends of the name that nothing makes send, or none.
     let sends = pdlang_control::control::host_opts().sends;
     let unused = if sends.is_empty() {
         Vec::new()
@@ -564,14 +565,16 @@ pub fn build<'ctx, E>(
         let desugared = pdlang_control::control::desugar_gui(&patch);
         pdlang_control::control::unused_host_sends(&desugared, &sends)
     };
-    for nm in unused {
+    for (nm, has_sends) in unused {
+        let why = if has_sends {
+            "no message reaches the patch's sends to this name"
+        } else {
+            "no send of the patch has this name"
+        };
         warn::emit(Warning::new(
             warn::UNUSED_HOST_SEND,
             None,
-            format!(
-                "--host-send '{}' is not used: no send of the patch has this name",
-                nm
-            ),
+            format!("--host-send '{}' is not used: {}", nm, why),
         ));
     }
     if req.finite_math_only && req.compat.follows_hvcc() {
