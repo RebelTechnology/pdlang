@@ -13,12 +13,10 @@ found wrong objects on the patches with sub-patches, because the lowering's memo
 keys are structured now (section 5a), and those patches build identical objects.
 
 The first measurement (sections 2 and 3 as the spike left them, the "spike" columns of section 4) was on pdlang
-`ed054a21` plus the spike's commits; its logs are in the loop's evidence dir `.10km/evidence/cycle325-worker3-il4daomq/`
-(`measure.log`, `objdiff.log`, `llvm-build.log`, `clean-build.log`). The re-measurement with structured memo keys (section
-4's main columns, section 5a) is on pdlang `f59c6b0a`; its logs are in `.10km/evidence/cycle327-worker1-bbz8zg6l/`
-(`measure.log`, `wasm-llvm.log`, `wasm-pdlang.log`). The recipe was last run whole (`build.sh all` from an empty
+`ed054a21` plus the spike's commits. The re-measurement with structured memo keys (section
+4's main columns, section 5a) is on pdlang `f59c6b0a`. The recipe was last run whole (`build.sh all` from an empty
 scratch, then `measure.sh` with 3 runs) on pdlang `1d5094af`, with the driver's command thread in the tree:
-`.10km/evidence/cycle361-worker4-1t95bpo7/` (`wasm-build.log`, `wasm-measure.log`): the same verdicts as section 4
+the same verdicts as section 4
 (every object identical to the native compiler's but `p141a_nan` in hvcc mode, section 5b), `pdlang.wasm` 26,584,403
 bytes (7,334,398 brotli).
 
@@ -86,7 +84,7 @@ section). `gzip -9` is the image's gzip. Brotli is Node's zlib at quality 11 wit
 | **total** | **26,038,767** | **9,992,588** | **7,188,258** |
 
 Against the bar (15 MB compressed): **yes**, with 7.8 MB of headroom with brotli and 5.0 MB with gzip. For scale, the
-native release binary is 145.8 MB, but it carries every LLVM backend. The planner's guess of 20-40 MB raw for a
+native release binary is 145.8 MB, but it carries every LLVM backend. The estimate of 20-40 MB raw for a
 WebAssembly-only MinSizeRel build holds (26.0 MB). How much of the module is the `-O2` mid-end and how much is the
 backend was not measured (the module has no names section).
 
@@ -123,7 +121,7 @@ now (section 5a).
 two inputs of `rev1-final $0 $0-del10 9 1509.27`, its outputs to `dac~`, plus a `test-11-obj-bp` instance). Its two
 abstractions are verbatim copies of `tests/patches/hvscope/rev1-final.pd` (45 boxes: Pd extra's
 `rev1~` final stage, with its arguments as `rev1~.pd` line 26 passes them) and
-`tests/patches/hvctl/hvctl-test-11-obj-bp.pd` (hvcc's `tests/pd/speed/test-11-obj-bp.pd`; 52 boxes: 50 `bp~`), so 101 boxes in all. The planner's
+`tests/patches/hvctl/hvctl-test-11-obj-bp.pd` (hvcc's `tests/pd/speed/test-11-obj-bp.pd`; 52 boxes: 50 `bp~`), so 101 boxes in all. The first
 candidates did not fit: only four in-tree patches have 80 or more boxes. The 97-box `rev2~.pd` is refused under a
 wrapper (`dbtorms`: "value computation is not modelled by the static loadbang schedule"), and the fire patches have
 154 and 174 boxes.
@@ -155,7 +153,7 @@ The spike's own times (`ed054a21`, its `measure.log`) for the rows it built righ
 rows were faster because their objects were wrong (22-34 % smaller).
 
 Against the bar (under 500 ms for a 100-object patch, median after a warm-up): **yes**. It is 137 ms in pdlang mode and
-97 ms in hvcc mode, 3.7x and 5.2x inside the bar, and 1.6-1.9x the native time (the planner guessed 1.5-3x and
+97 ms in hvcc mode, 3.7x and 5.2x inside the bar, and 1.6-1.9x the native time (the estimate was 1.5-3x and
 150-300 ms). The cold first compile on a fresh instance is slower: 458-533 ms for the measured patch. V8 starts on its
 baseline (Liftoff) code and tiers up to TurboFan in the background, so the first compile in a page lands near the bar.
 A page that compiles one throwaway patch at load, or uses V8's code cache for the module, avoids that.
@@ -183,8 +181,8 @@ The fix (operator decision 2026-11-29) is a key type that names what it caches, 
 equal only when their family and every field are, on any host. The nesting serial the desugaring gives an added box is
 one past the patch's own largest serial (`control/desugar.rs` `after_file_serial`), not `2^40 + index`. Only cache
 identity changed, not the order the lowering emits IR in: the release irdiffs of every mode against the parent
-(`--all`, 5487 rows, 22018 comparisons each) are `differing=0` for hvcc, libpd and pdlang mode
-(`.10km/evidence/cycle327-worker1-bbz8zg6l/irdiff_*.log`). The wasm-hosted compiler now builds both fire patches in
+(`--all`, 5487 rows, 22018 comparisons each) are `differing=0` for hvcc, libpd and pdlang mode.
+The wasm-hosted compiler builds both fire patches in
 both modes, each object byte-identical to the native one (section 4).
 
 ### 5b. LLVM folds invalid FP operations on a wasm host (objects differ; the outputs are likely equivalent)
