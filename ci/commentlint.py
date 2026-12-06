@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Comment lint: no development-process references in the comments of the project's sources.
+
+  python3 ci/commentlint.py [--root DIR] [PATH...]
+
+Comments and doc comments describe the current code (AGENTS.md section 3). This lint reads only comment text and
+fails on references to the process that produced the code rather than to the code itself: development iterations
+and the agents' roles and task names, the planning documents' decision and milestone ids, and the planning
+documents themselves. PATHs (files or directories, relative to the root; default: SCOPE below) are walked on disk;
+the root defaults to this script's repository.
+
+Comment text read:
+  .rs           `//`, `///`, `//!` and nested `/* */`; string literals (raw strings too) and char literals skipped
+  .c / .h       `//` and `/* */`; string and char literals skipped
+  .py, or a file whose first line names python: `#` comments and docstrings (a string standing as a statement)
+  other text    the part of a line from a `#` that starts a word and stands outside quotes (.sh, .mk, Makefile, ...)
+  data files    (FORMATS_WITHOUT_COMMENTS) not read
+Code, string literals and identifiers are never read: a module or folder named after a topic and a number is no
+comment.
+
+Categories (each match fails the lint):
+  cycle   the word `cycle` / `cycles` followed by a number (`cycle 12`, `Cycle-24`, `cycle123`) or `pre-cycle`;
+          not a number glued to a name (`fm9-cycle73`), which is a path
+  task    an agent's role or task name: `w1-topic`, `Worker 2`, `worker3`, `Curator`, `Planner`, `Judge 148`,
+          `judge probe`, `this task`, `the task's`
+  id      a decision, escalation, deliverable, goal, constraint-key, backlog or milestone id standing alone
+          (`D12`, `D-OP3`, `ESC2`, `DEL4`, `G3`, `K2`, `B-OP1`, `B105`, `M19`); not a bracketed quote label `[D2]`,
+          not either end of a label range `D1-D3`, not a CPU or FPU name (`Cortex-M4`, `M7`, `M4F`, `FPv5-D16`),
+          and not a label the LABELS table gives to the file
+  doc     a planning document by name (`PLAN.md`, `GOALS.md`, `PROGRESS.md`, `BACKLOG.md`, `TASKS.md`), the
+          planning repository, its evidence folders or its state folder
+
+Prints one `path:line: category: text` line per match (the comment text, cut to 160 characters), then
+`commentlint: files=<n> comment-lines=<c> hard=<h>`. Exit 0 iff h=0; 2 on a bad argument.
+"""
+import io
+import os
+import re
+import sys
+import tokenize
+
+# The roots the quick tier checks. harness/ is the next root to add: some of its comments are part of the hvcc
+# reference store's keys, and editing them re-keys the store, so they are cleaned with that re-key.
+SCOPE = ["crates", "src", "ci", "examples", "tests"]
+
+# Files the lint does not read, each with its reason: (path or folder prefix ending in `/`, or a glob over one
+# folder's file names as `folder/*.ext`, reason).
+SKIP = [
+    ("tests/oracle/", "the oracle's sources are in every golden's cache key: a comment edit re-renders every golden"),
+    ("tests/input.h", "a prerequisite of every golden, so in every golden's cache key"),
+    ("tests/events.h", "a prerequisite of every golden, so in every golden's cache key"),
+    ("tests/cases/*.mk", "the row files are in their goldens' cache keys"),
+    ("ci/commentlint.py", "this lint: its own docstring and patterns spell out what it rejects"),
+    ("ci/test_commentlint.py", "the lint's self-test: it describes the cases it plants"),
+]
+
+# Folders never walked: build output and caches, by name anywhere, and the suite's output folders by path.
+PRUNE = {".git", "target", "__pycache__"}
+PRUNE_PATHS = {"tests/build", "tests/golden"}
+
+# Files that hold no comments the lint reads (data, patches, documents, renders).
+FORMATS_WITHOUT_COMMENTS = (".md", ".pd", ".out", ".txt", ".tsv", ".json", ".ll", ".patch", ".wav", ".f32", ".events",
+                            ".lcov", ".o", ".a", ".so", ".wasm", ".bin", ".png", ".svg", ".trace", ".info")
+
+HARD = [
+    ("cycle", re.compile(r"(?<![\w-])(?:[Cc]ycles?|CYCLES?)[ -]?\d+|\bpre-cycle\b")),
+    ("task", re.compile(r"\bw\d+-[a-z][\w-]*|\b[Ww]orker ?\d+\b|\b[Ww]orker\d|\b[Cc]urator\b|\b[Pp]lanner\b"
+                        r"|\b[Jj]udges? ?\d+|\b[Jj]udge probe|\b[Tt]his task\b|\b[Tt]he task's")),
+    ("id", re.compile(r"(?<![\w\[-])(?:D\d{1,3}|D-OP\d+|ESC\d+|DEL\d+[ab]?|G[1-9]|K[1-8]|B-?OP\d+|B\d{2,3}"
+                      r"|M(?![47]F?\b)\d{1,2})(?![\w\]-])")),
+    ("doc", re.compile(r"\b(?:PLAN|GOALS|PROGRESS|BACKLOG|TASKS)\.md\b|\bloop repo\b|evidence/cycle|\.10km/")),
+]
+
+# Labels that look like ids but are defined by a document the file cites: (path, regex, where they are defined).
+# An `id` match lying inside such a label is not a finding.
+LABELS = [
+    ("crates/pdlang-front/src/pdtree.rs", re.compile(r"\bD[1-3]N?\b"), "docs/DESIGN-parser.md defects D1-D3"),
+    ("crates/pdlang-front/src/pdparse.rs", re.compile(r"\bD[1-3]N?\b"), "docs/DESIGN-parser.md defects D1-D3"),
+    ("crates/pdlang-control/src/control/soundfiler_tests.rs", re.compile(r"\bB\d{1,2}\b"),
+     "docs/DESIGN-soundfiler.md behaviours B1-..."),
+    ("crates/pdlang-control/src/control/soundfiler.rs", re.compile(r"\bB\d{1,2}\b"),
+     "docs/DESIGN-soundfiler.md behaviours B1-..."),
+    ("crates/pdlang-codegen/src/lower/rt.rs", re.compile(r"\bM\d{2}\b"),
+     "the quotes M01-M32 of crates/pdlang-codegen/testdata/dac/hvcc_quotes84.txt"),
+    ("crates/pdlang-codegen/src/lower/threshold_env_tests.rs", re.compile(r"\bM\d{2}\b"),
+     "the quotes M01-M32 of crates/pdlang-codegen/testdata/dac/hvcc_quotes84.txt"),
+    ("crates/pdlang-codegen/src/lib.rs", re.compile(r"\bD(?:16|32)\b"), "FPU register counts"),
+]
+
+
+def skipped(path):
+    for pat, _ in SKIP:
+        if pat.endswith("/"):
+            if path.startswith(pat):
+                return True
+        elif "/*" in pat:
+            folder, ext = pat.split("/*", 1)
+            if os.path.dirname(path) == folder and path.endswith(ext):
+                return True
+        elif path == pat:
+            return True
+    return False
+
+
+def label_spans(path, text):
+    return [m.span() for p, rx, _ in LABELS if path == p for m in rx.finditer(text)]
+
+
+def c_comments(src, rust):
+    """(line, text) of every comment in Rust (`rust`: nested block comments, raw strings) or C source."""
+    out, i, n, line = [], 0, len(src), 1
+    while i < n:
+        c = src[i]
+        if c == "\n":
+            line += 1
+            i += 1
+        elif src.startswith("//", i):
+            j = src.find("\n", i)
+            j = n if j < 0 else j
+            out.append((line, src[i:j]))
+            i = j
+        elif src.startswith("/*", i):
+            depth, j = 1, i + 2
+            while j < n and depth:
+                if rust and src.startswith("/*", j):
+                    depth, j = depth + 1, j + 2
+                elif src.startswith("*/", j):
+                    depth, j = depth - 1, j + 2
+                else:
+                    j += 1
+            for k, part in enumerate(src[i:j].split("\n")):
+                out.append((line + k, part))
+            line += src.count("\n", i, j)
+            i = j
+        elif rust and re.match(r'b?r#*"', src[i:i + 8]) and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == "_")):
+            m = re.match(r'b?r(#*)"', src[i:])
+            close = '"' + m.group(1)
+            e = src.find(close, i + m.end())
+            e = n if e < 0 else e + len(close)
+            line += src.count("\n", i, e)
+            i = e
+        elif c == '"':
+            j = i + 1
+            while j < n and src[j] != '"':
+                j += 2 if src[j] == "\\" else 1
+            line += src.count("\n", i, j + 1)
+            i = j + 1
+        elif c == "'":
+            # a char literal ('x', '\n', '\''); otherwise a Rust lifetime, skipped as one character
+            if i + 2 < n and src[i + 1] == "\\":
+                j = src.find("'", i + 2 if src[i + 2] != "'" else i + 3)
+                i = n if j < 0 else j + 1
+            elif i + 2 < n and src[i + 2] == "'" and src[i + 1] != "\n":
+                i += 3
+            else:
+                i += 1
+        else:
+            i += 1
+    return out
+
+
+def py_comments(src):
+    """(line, text) of every `#` comment and docstring-position string in Python source."""
+    out = []
+    prev = tokenize.NEWLINE
+    for t in tokenize.generate_tokens(io.StringIO(src).readline):
+        if t.type == tokenize.COMMENT:
+            out.append((t.start[0], t.string))
+        elif t.type == tokenize.STRING and prev in (tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.NL,
+                                                    tokenize.ENCODING):
+            for k, part in enumerate(t.string.split("\n")):
+                out.append((t.start[0] + k, part))
+        if t.type not in (tokenize.COMMENT, tokenize.NL):
+            prev = t.type
+    return out
+
+
+def hash_comments(src):
+    """(line, text) of the `#` part of each line, a `#` that starts a word outside quotes (shell, make)."""
+    out = []
+    for ln, line in enumerate(src.splitlines(), 1):
+        q = None
+        for k, ch in enumerate(line):
+            if q:
+                if ch == q and line[k - 1] != "\\":
+                    q = None
+            elif ch in "'\"":
+                q = ch
+            elif ch == "#" and (k == 0 or line[k - 1].isspace()):
+                out.append((ln, line[k:]))
+                break
+    return out
+
+
+def comments(path, src):
+    if path.endswith(".rs"):
+        return c_comments(src, True)
+    if path.endswith((".c", ".h")):
+        return c_comments(src, False)
+    first = src.split("\n", 1)[0]
+    if path.endswith(".py") or (first.startswith("#!") and "python" in first):
+        try:
+            return py_comments(src)
+        except (tokenize.TokenError, IndentationError, SyntaxError):
+            return hash_comments(src)
+    if path.endswith(FORMATS_WITHOUT_COMMENTS):
+        return []
+    return hash_comments(src)
+
+
+def findings(path, src):
+    """(line, category, text) of every match in the comments of one file's source."""
+    out = []
+    for ln, text in comments(path, src):
+        labels = label_spans(path, text)
+        for name, rx in HARD:
+            for m in rx.finditer(text):
+                if name == "id" and any(a <= m.start() and m.end() <= b for a, b in labels):
+                    continue
+                out.append((ln, name, text.strip()[:160]))
+    return out
+
+
+def files_under(root, paths):
+    for p in paths:
+        full = os.path.join(root, p)
+        if os.path.isfile(full):
+            yield p
+            continue
+        for dp, dns, fns in os.walk(full):
+            rel_dp = os.path.relpath(dp, root).replace(os.sep, "/")
+            dns[:] = sorted(d for d in dns if d not in PRUNE and f"{rel_dp}/{d}" not in PRUNE_PATHS)
+            for f in sorted(fns):
+                yield os.path.relpath(os.path.join(dp, f), root).replace(os.sep, "/")
+
+
+def run(root, paths, out=sys.stdout):
+    """Lint PATHs under root; print the findings and the summary, return the number of findings."""
+    nf = ncl = hard = 0
+    for rel in files_under(root, paths):
+        if skipped(rel) or rel.endswith(FORMATS_WITHOUT_COMMENTS):
+            continue
+        try:
+            with open(os.path.join(root, rel), encoding="utf-8") as fh:
+                src = fh.read()
+        except (UnicodeDecodeError, OSError):
+            continue
+        nf += 1
+        ncl += len({ln for ln, text in comments(rel, src) if text.strip()})
+        for ln, name, text in findings(rel, src):
+            hard += 1
+            print(f"{rel}:{ln}: {name}: {text}", file=out)
+    print(f"commentlint: files={nf} comment-lines={ncl} hard={hard}", file=out)
+    return hard
+
+
+def main(argv):
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    paths = []
+    it = iter(argv)
+    for a in it:
+        if a == "--root":
+            root = next(it, None)
+            if root is None:
+                print("commentlint: --root needs a directory", file=sys.stderr)
+                return 2
+        elif a.startswith("-"):
+            print(__doc__, file=sys.stderr)
+            return 2
+        else:
+            paths.append(a)
+    for p in paths:
+        if not os.path.exists(os.path.join(root, p)):
+            print(f"commentlint: {p}: no such file or directory under {root}", file=sys.stderr)
+            return 2
+    return 0 if run(root, paths or [p for p in SCOPE if os.path.exists(os.path.join(root, p))]) == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

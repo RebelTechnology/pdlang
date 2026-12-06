@@ -548,7 +548,7 @@ fn resolve_edge_class(
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     // The class is matched once, here, in the walk's arm order with every guard; each
-    // family function below holds its arms' bodies unchanged (docs/ARCHITECTURE.md section 4 lists the families).
+    // family function below holds its arms' bodies unchanged (docs/ARCHITECTURE.md section 1.3 lists the families).
     match src.name.as_str() {
         // A pd-mode `vline~` the run-time queue drives: its perform runs on its queue cells each sample
         // (`emit_block_loop`, eval/vline.rs), seeded into the memo as a queue `line~` is.

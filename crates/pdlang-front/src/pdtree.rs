@@ -6291,7 +6291,7 @@ mod tests {
 /// S5: the signal sub-patch flattening, rule by rule
 /// (quotes harness/testdata/sigsub/hvcc_quotes.txt).
 #[cfg(test)]
-mod s5_cycle62_tests {
+mod s5_tests {
     use super::*;
     use crate::pdparse::{SIG_LET_IN, SIG_LET_OUT};
 
@@ -6418,7 +6418,7 @@ mod s5_cycle62_tests {
 /// ROOT canvas is flattened by the historical rule under `Compat::Hvcc` instead of being read FLAT (hvcc's quotes
 /// BD01-BD09, PE01-PE06, BC06, BC07, BC10, BC11, BC13).
 #[cfg(test)]
-mod d3_cycle100_tests {
+mod d3_tests {
     use super::*;
     use crate::pdparse::SUB_BASE;
 
