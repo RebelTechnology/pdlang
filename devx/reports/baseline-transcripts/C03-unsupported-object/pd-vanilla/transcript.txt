@@ -1,7 +1,0 @@
-# scenario: C03-unsupported-object    tool: pd-vanilla    persona: P1
-# task: c03_expr.pd uses [expr~ $v1*2], an object that exists in vanilla Pure Data. Compile it for the native
-target. If it fails, say whether the patch is wrong or the compiler is lacking something, and say where.
-You know Pure Data well; you know the command line only a little. A second patch, c03_fft.pd ([fft~]),
-is tried afterwards.
-# docs the user may consult: 
-# N/A (not installed; Phase 4b libpd)

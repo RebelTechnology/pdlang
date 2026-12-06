@@ -1,8 +1,0 @@
-# scenario: A02-three-targets    tool: pd-vanilla    persona: P2
-# task: You have a patch, a02_voice.pd (osc~ 220 into lop~ 1000, scaled by 0.1, to both dac~ channels). Build it
-as (1) a native object plus whatever header the C host needs, (2) a WebAssembly (wasm32) object, and
-(3) an object for a Cortex-M4F with hardware float (thumbv7em, hard-float ABI). Use only the tool's
---help and the target toolchains you already know. Stop when the three objects exist. Report the
-commands you typed.
-# docs the user may consult: 
-# N/A (not installed; Phase 4b libpd)

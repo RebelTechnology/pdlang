@@ -1,8 +1,0 @@
-# scenario: D01-non-finite-output    tool: pd-vanilla    persona: P1
-# task: d01_overflow.pd multiplies [osc~ 440] by 100 and feeds the result to [exp~]. You build the patch, run it
-in your own application (a block-rendering host the suite supplies), and the output is not a clean sound.
-Find out which object first produced a NaN or inf, using only what the tool gives you. You know Pure Data
-well; you know C and the command line only a little. A second patch, d01_div0.pd (osc~ 440 divided by
-phasor~ 100 with [/~], where the phasor is exactly 0 at the start of every cycle), is run afterwards.
-# docs the user may consult: 
-# N/A (not installed; Phase 4b libpd)
