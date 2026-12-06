@@ -1,7 +1,8 @@
 #!/bin/bash
 # MEASUREMENT ONLY. The FULL flat bodies of every queue target that schedules FascinationMachine II's
 # refused delay (pipe #2) or its feeder (phoreo's `del`, d7), or that d7 dispatches, through the diagnostic t4_diag.patch
-# (never committed to the source; applied to a DETACHED scratch worktree), plus every target that stores a cell d7's bodies load. Switch ON (Rule T is where it is).
+# (never committed to the source; applied to a DETACHED scratch worktree), plus every target that stores a cell d7's
+# bodies load. Switch ON (Rule T is where it is).
 # Run INSIDE the image from this worktree root:
 #   bash crates/pdlang-control/testdata/fm14-cycle78/t4_diag.sh <DIAG_BIN> <SCRATCH>
 # Output: stdout.
