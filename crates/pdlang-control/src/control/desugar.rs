@@ -593,9 +593,10 @@ pub(crate) const SIGMETH_TAG: &str = "__sigmeth";
 /// `clear` of `rpole~` `rzero~` `rzero_rev~` (`src/d_filter.c` 643 715 788) and `cpole~` `czero~` `czero_rev~`
 /// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372), `vcf~`'s `ft1`
 /// (`src/d_osc.c` 362), `hip~`'s `ft1` and `clear` (`src/d_filter.c` 134 136), `lop~`'s `clear` (239), and the
-/// `ft1` (the phase) of `osc~` and `phasor~` (`src/d_osc.c` 284 132), and `fexpr~`'s `stop`, `start` and `clear`
-/// (`src/x_vexp_if.c` 657 665 788; its inlet count is its largest `$x`, [`fexpr_meth_box`] the boxes lowered). Each
-/// is (the class's Pd inlets, its carriers, the method names).
+/// `ft1` (the phase) of `osc~` and `phasor~` (`src/d_osc.c` 284 132), and `fexpr~`'s `stop`, `start`, `clear` and
+/// `set` (`src/x_vexp_if.c` 657 665 686 788; its inlet count is its largest `$x`, [`fexpr_meth_box`] the boxes
+/// lowered; its carriers are the two shared ones, and one more per distinct `clear x#` / `clear y#` / `set` method,
+/// [`SigMethRole::FxAct`]). Each is (the class's Pd inlets, its carriers, the method names).
 fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
     if n.kind != NodeKind::Object {
         return None;
@@ -616,23 +617,29 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "fexpr~" => (
             pdlang_front::expr::boxes::pd_fexpr_box(n).ok()?.inlets,
             2,
-            &["stop", "start", "clear"],
+            &["stop", "start", "clear", "set"],
         ),
         _ => return None,
     })
 }
 
-/// The method a message box sends into an `fexpr~`'s left inlet when pdlang lowers it there: a box holding just
-/// `stop`, `start` or `clear` (Pd's `expr_stop`, `expr_start`, and `fexpr_tilde_clear` with no argument). Every
-/// other message into an `fexpr~` stays refused (`expr::boxes::FEXPR_PD_MESSAGE_REFUSAL`).
-pub(crate) fn fexpr_meth_box(n: &Node) -> Option<&'static str> {
-    if n.kind != NodeKind::Placeholder || n.name != "msg" {
-        return None;
-    }
-    match n.body.as_slice() {
-        [t] => ["stop", "start", "clear"].into_iter().find(|m| m == t),
-        _ => None,
-    }
+/// The method message box `n` sends into the left inlet of `fexpr~` node `fx` when pdlang lowers it there
+/// (`expr::boxes::pd_fexpr_meth`'s `Ok`: one constant `stop`, `start`, `clear [x# | y#]` or `set ...` message).
+/// Every other message into an `fexpr~` stays refused (`expr::boxes::FEXPR_PD_MESSAGE_REFUSAL`, or
+/// `FEXPR_PD_METHOD_REFUSAL` for a method Pd only posts about).
+pub(crate) use pdlang_front::expr::boxes::FexprMeth;
+
+pub(crate) fn fexpr_meth_box(n: &Node, fx: &Node) -> Option<FexprMeth> {
+    pdlang_front::expr::boxes::pd_fexpr_meth(n, fx)?.ok()
+}
+
+/// Whether `fexpr~` method `m` gets a carrier of its own (`SigMethRole::FxAct`): every method but `stop`, `start`,
+/// bare `clear` (the shared `FxStop` / `FxClear`) and a bare `set` (nothing to do).
+pub(crate) fn fexpr_act(m: &FexprMeth) -> bool {
+    !matches!(
+        m,
+        FexprMeth::Stop | FexprMeth::Start | FexprMeth::Clear | FexprMeth::Nop
+    )
 }
 
 /// What a carrier [`pd_sigmeth_inlets`] added to a filter holds; the carrier feeds the filter's inlet `nin + r`
@@ -649,6 +656,9 @@ pub(crate) fn fexpr_meth_box(n: &Node) -> Option<&'static str> {
 /// its `clear` messages; the kernel zeroes its state (`c_x`) when the count changes. `fexpr~`'s `FxStop` (r 0) holds
 /// its stop flag (`stop` 1, `start` 0; Pd's `EF_STOP`): while it is set the kernel outputs zeros and keeps its history
 /// as it was. Its `FxClear` (r 1) counts its `clear` messages; the kernel zeroes every history ring when it changes.
+/// Each `FxAct(k)` (r 2 + k) counts the messages of one constant `clear x#` / `clear y#` / `set ...` method (all the
+/// boxes wired into it send the same, [`fexpr_act`]); the kernel applies that method, whose values it reads from the
+/// boxes, when the count changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SigMethRole {
     RawGen(bool),
@@ -671,6 +681,7 @@ pub(crate) enum SigMethRole {
     SeedVal,
     FxStop,
     FxClear,
+    FxAct(usize),
 }
 
 impl SigMethRole {
@@ -701,7 +712,11 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
         .find_map(|e| {
             let d = patch.node(e.dst_node)?;
             let (nin, nc, _) = sigmeth_class(d)?;
-            let r = e.dst_inlet.checked_sub(nin).filter(|r| *r < nc)?;
+            // An `fexpr~`'s carriers past its two shared ones are its `FxAct`s, as many as it has methods.
+            let r = e
+                .dst_inlet
+                .checked_sub(nin)
+                .filter(|r| *r < nc || d.name == "fexpr~")?;
             Some(match (d.name.as_str(), r) {
                 ("samphold~", 0) => SigMethRole::SetGen,
                 ("samphold~", 1) => SigMethRole::SetVal,
@@ -719,7 +734,8 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("noise~", 0) => SigMethRole::SeedGen,
                 ("noise~", _) => SigMethRole::SeedVal,
                 ("fexpr~", 0) => SigMethRole::FxStop,
-                ("fexpr~", _) => SigMethRole::FxClear,
+                ("fexpr~", 1) => SigMethRole::FxClear,
+                ("fexpr~", r) => SigMethRole::FxAct(r - 2),
                 ("vcf~" | "osc~" | "phasor~" | "threshold~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
@@ -821,11 +837,14 @@ pub(crate) fn sigmeth_act(
         (SlopVal, "set") | (SeedVal, "seed") => {
             (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
         }
-        // `fexpr~`'s `stop` / `start` take no argument (Pd drops any); `clear` with an argument clears one buffer,
-        // which is not lowered (no box sends it, [`fexpr_meth_box`]).
+        // `fexpr~`'s `stop` / `start` take no argument (Pd drops any); `clear` with an argument clears one buffer, its
+        // own `FxAct`'s method, as is each `set`: only the boxes of that one method reach an `FxAct`
+        // ([`pd_sigmeth_inlets`]), so it counts each.
         (FxStop, "stop") => Some(SigMethAct::Const(1.0)),
         (FxStop, "start") => Some(SigMethAct::Const(0.0)),
         (FxClear, "clear") => (arg(1) == MethArg::Missing).then_some(SigMethAct::Inc),
+        (FxAct(_), "clear") => (arg(1) != MethArg::Missing).then_some(SigMethAct::Inc),
+        (FxAct(_), "set") => Some(SigMethAct::Inc),
         _ => None,
     }
 }
@@ -1104,7 +1123,8 @@ pub(crate) fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
 ///   inlet 2), into whose inlet 0 every control edge into the cutoff inlet 1 is re-pointed and into whose inlet 1 each
 ///   such box is wired; a `hip~` / `lop~` with a box naming `clear` gets a count carrier (`ClearGen`, inlet 3 / 2).
 /// * An `fexpr~` with a box of [`fexpr_meth_box`] into its left inlet gets the carriers that box writes (`FxStop`,
-///   `FxClear`, past its `nin` inlets), and the box's edge into the inlet is re-pointed into them.
+///   `FxClear`, then one `FxAct` per distinct other method, past its `nin` inlets), and the box's edge into the inlet
+///   is re-pointed into them.
 ///
 /// Every other patch is returned unchanged.
 pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
@@ -1311,21 +1331,42 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 }
             }
             "fexpr~" => {
-                // Only the boxes of [`fexpr_meth_box`], each re-pointed from the left inlet into the carriers its
+                // Only the boxes of [`fexpr_meth_box`], each re-pointed from the left inlet into the carrier its
                 // method writes: `FxStop` (inlet `nin`) for `stop` / `start`, `FxClear` (inlet `nin + 1`) for
-                // `clear`.
-                let boxes: Vec<(&Edge, &str)> = patch
+                // `clear`, and one `FxAct` (inlet `nin + 2 + k`) per distinct other method, k in the order of the
+                // boxes' first edges. A bare `set` (Pd returns at once) loses its edge and writes nothing.
+                let boxes: Vec<(&Edge, FexprMeth)> = patch
                     .edges
                     .iter()
                     .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
-                    .filter_map(|e| Some((e, fexpr_meth_box(patch.node(e.src_node)?)?)))
+                    .filter_map(|e| Some((e, fexpr_meth_box(patch.node(e.src_node)?, n)?)))
                     .collect();
-                for (r, ms) in [(0, ["stop", "start"]), (1, ["clear", "clear"])] {
-                    let from: Vec<&Edge> = boxes
+                let mut acts: Vec<&FexprMeth> = Vec::new();
+                for (_, m) in &boxes {
+                    if fexpr_act(m) && !acts.contains(&m) {
+                        acts.push(m);
+                    }
+                }
+                let groups: Vec<(usize, Vec<&Edge>)> = [
+                    (0, vec![FexprMeth::Stop, FexprMeth::Start]),
+                    (1, vec![FexprMeth::Clear]),
+                ]
+                .into_iter()
+                .chain(
+                    acts.iter()
+                        .enumerate()
+                        .map(|(k, m)| (2 + k, vec![(*m).clone()])),
+                )
+                .map(|(r, ms)| {
+                    let from = boxes
                         .iter()
                         .filter(|(_, m)| ms.contains(m))
                         .map(|(e, _)| *e)
                         .collect();
+                    (r, from)
+                })
+                .collect();
+                for (r, from) in groups {
                     if from.is_empty() {
                         continue;
                     }

@@ -1,0 +1,18 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 osc~ 220;
+#X obj 20 80 fexpr~ \$x1[-2]*0.5 + \$y1*0.9;
+#X obj 20 140 dac~;
+#X obj 200 20 r pin;
+#X obj 200 50 metro 10;
+#X msg 200 80 clear y1;
+#X obj 300 50 metro 23;
+#X msg 300 80 clear x;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 0 0 2 1;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;
+#X connect 5 0 1 0;
+#X connect 3 0 6 0;
+#X connect 6 0 7 0;
+#X connect 7 0 1 0;

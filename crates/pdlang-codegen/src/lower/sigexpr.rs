@@ -1810,11 +1810,12 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
 // transcendental function of a float argument calls the FLOAT libm function (x_vexp_fun.o's ET_FLT path, `cbrtf`;
 // 35ea9b65:harness/evidence/pdsigexpr-cycle141/logs/x_vexp_fun-calls.txt). A float into an inlet that takes no
 // signal is that inlet's value (a `sig~` in front of it, `sigexpr/inlets.rs`), and a `$f` / `$i` reads it
-// (`expr::boxes::pd_fexpr_box`). A message box of one bare `stop`, `start` or `clear` into the left inlet
-// ([`fexpr_meth_box`]) is Pd's method: the control crate turns it into carriers past the box's inlets (its
-// `desugar::pd_sigmeth_inlets`), which [`eval_pd_fexpr`] reads ([`FxMeth`]). Refused by name: a `$f` / `$i` inlet
-// that takes a signal, or whose number the box also reads as `$x` / `$y`, every other message connection, an
-// out-of-range index, `$yN` above the expression count.
+// (`expr::boxes::pd_fexpr_box`). A message box of one constant `stop`, `start`, `clear [x# | y#]` or `set ...`
+// message into the left inlet ([`fexpr_meth_box`]) is Pd's method: the control crate turns it into carriers past the
+// box's inlets (its `desugar::pd_sigmeth_inlets`), which [`eval_pd_fexpr`] reads ([`FxMeth`]). Refused by name: a
+// `$f` / `$i` inlet that takes a signal, or whose number the box also reads as `$x` / `$y`, a method Pd only posts
+// about (`expr::boxes::FEXPR_PD_METHOD_REFUSAL`), every other message connection, an out-of-range index, `$yN` above
+// the expression count.
 /// Cycle 142: the checks of every pd-mode `fexpr~` box before any lowering ([`check_sig_expr_boxes`]'s for `expr~`).
 fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
     for n in patch
@@ -1824,13 +1825,22 @@ fn check_pd_fexpr_boxes(patch: &Patch) -> Result<(), String> {
     {
         let b = pd_fexpr_box(n)?;
         let ctl = pd_fexpr_control_inlets(n);
-        // A lowered method (`stop`, `start`, `clear`) into the left inlet, or the carrier it becomes, is no message
-        // connection.
+        // A lowered method into the left inlet, or the carrier it becomes, is no message connection; a method Pd only
+        // posts about is refused by its own text.
         let lowered = |e: &pdparse::Edge| {
             super::resolve::sigmeth_edge(patch, e)
-                || (e.dst_inlet == 0 && patch.node(e.src_node).is_some_and(fexpr_meth_box))
+                || (e.dst_inlet == 0
+                    && patch.node(e.src_node).is_some_and(|m| fexpr_meth_box(m, n)))
         };
         for e in patch.edges.iter().filter(|e| !lowered(e)) {
+            if e.dst_node == n.index && e.dst_inlet == 0 {
+                if let Some(Err(why)) = patch.node(e.src_node).and_then(|m| pd_fexpr_meth(m, n)) {
+                    return Err(format!(
+                        "`fexpr~` (node {}): a message connection into inlet 0 (from node {}): {}",
+                        n.index, e.src_node, why
+                    ));
+                }
+            }
             // A `$f` / `$i` inlet takes floats only: what reaches it is the `sig~` the inlet rewrite inserted
             // (`sigexpr/inlets.rs`); any other signal is refused (Pd does not connect a signal to its float inlet).
             if e.dst_node == n.index
@@ -1940,10 +1950,12 @@ pub(super) fn resolve_pd_fexpr(
             Signal::Sig(zero_inlet_key(src.index), 0.0)
         });
     }
-    // The lowered methods' carriers ([`FxMeth`]), both after the inlets when either is there (a missing one reads 0:
-    // never stopped, no `clear`).
+    // The lowered methods' carriers ([`FxMeth`]): the two shared ones after the inlets when any carrier is there (a
+    // missing one reads 0: never stopped, no `clear`), then each `FxAct` carrier with its method's constants
+    // ([`pd_fexpr_act_ins`]).
     let cs = super::resolve::sigmeth_carriers(patch, src.index, b.inlets, 2);
-    if cs.iter().any(Option::is_some) {
+    let acts = pd_fexpr_act_carriers(patch, src.index, b.inlets);
+    if cs.iter().any(Option::is_some) || !acts.is_empty() {
         for (r, c) in cs.iter().enumerate() {
             ins.push(match c {
                 Some(_) => resolve_signal(
@@ -1957,6 +1969,18 @@ pub(super) fn resolve_pd_fexpr(
                 )?,
                 None => Signal::Sig(zero_inlet_key(src.index), 0.0),
             });
+        }
+        for (k, (_, m)) in acts.iter().enumerate() {
+            ins.push(resolve_signal(
+                patch,
+                src.index,
+                b.inlets + 2 + k,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?);
+            ins.extend(pd_fexpr_act_ins(src.index, m));
         }
     }
     let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -1981,27 +2005,215 @@ pub(super) fn resolve_pd_fexpr(
     ))
 }
 
-/// Whether node `n` is a message box of one bare `stop`, `start` or `clear`: the methods into an `fexpr~`'s left inlet
-/// that the control crate lowers (its `desugar::fexpr_meth_box`, which this must agree with).
-fn fexpr_meth_box(n: &pdparse::Node) -> bool {
-    n.kind == pdparse::NodeKind::Placeholder
-        && n.name == "msg"
-        && matches!(n.body.as_slice(), [t] if matches!(t.as_str(), "stop" | "start" | "clear"))
+/// The method message box `m` sends into the left inlet of pd-mode `fexpr~` node `fx` when the control crate lowers it
+/// there (`expr::boxes::pd_fexpr_meth`'s `Ok`, as its `desugar::fexpr_meth_box`).
+fn fexpr_meth_box(m: &pdparse::Node, fx: &pdparse::Node) -> bool {
+    matches!(pd_fexpr_meth(m, fx), Some(Ok(_)))
 }
 
 /// This sample's values of a pd-mode `fexpr~`'s lowered methods (their carriers, the inputs after its inlets in
-/// [`Signal::Fexpr`]): `stop`, the stop flag (`stop` 1, `start` 0: Pd's `EF_STOP`), and `clear`, the count of its
-/// `clear` messages. The box's slot then has one more word after [`FexprBox::words`], the count last applied.
+/// [`Signal::Fexpr`]): `stop`, the stop flag (`stop` 1, `start` 0: Pd's `EF_STOP`), `clear`, the count of its
+/// `clear` messages, and `acts`, each `clear x#` / `clear y#` / `set ...` method's count with the method. The box's
+/// slot then has one more word after [`FexprBox::words`] per count, the count last applied (`clear`'s first).
 pub(super) struct FxMeth<'ctx> {
     pub(super) stop: FloatValue<'ctx>,
     pub(super) clear: FloatValue<'ctx>,
+    pub(super) acts: Vec<(FloatValue<'ctx>, FexprMeth)>,
 }
 
-/// The words of pd-mode `fexpr~` node `ni`'s state slot: [`FexprBox::words`], and one more (the `clear` count last
-/// applied, [`FxMeth`]) when a lowered method's carrier feeds it.
+/// The methods of the `FxAct` carriers of pd-mode `fexpr~` node `ni` (`nin` inlets), in carrier order (inlet `nin + 2`
+/// on, as long as a carrier feeds the next one): each carrier's node and its method, read from a message box wired
+/// into it (every box wired into one carrier sends the same method, `desugar::pd_sigmeth_inlets`).
+fn pd_fexpr_act_carriers(patch: &Patch, ni: usize, nin: usize) -> Vec<(usize, FexprMeth)> {
+    let Some(fx) = patch.node(ni) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    while let Some(Some(c)) =
+        super::resolve::sigmeth_carriers(patch, ni, nin + 2 + out.len(), 1).first()
+    {
+        let m = patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == *c)
+            .find_map(|e| pd_fexpr_meth(patch.node(e.src_node)?, fx)?.ok());
+        match m {
+            Some(m) => out.push((*c, m)),
+            None => break,
+        }
+    }
+    out
+}
+
+/// The words of pd-mode `fexpr~` node `ni`'s state slot: [`FexprBox::words`], and, when a lowered method's carrier
+/// feeds it, one more per count ([`FxMeth`]): `clear`'s, then each `FxAct`'s.
 pub(super) fn pd_fexpr_slot_words(patch: &Patch, ni: usize, b: &FexprBox) -> usize {
     let cs = super::resolve::sigmeth_carriers(patch, ni, b.inlets, 2);
-    b.words() + cs.iter().any(Option::is_some) as usize
+    let acts = pd_fexpr_act_carriers(patch, ni, b.inlets).len();
+    b.words() + (cs.iter().any(Option::is_some) || acts > 0) as usize + acts
+}
+
+/// The constant inputs that follow an `FxAct` carrier in a [`Signal::Fexpr`]'s inputs and give its method
+/// ([`pd_fexpr_acts`] reads them back): the kind (1 `clear x#`, 2 `clear y#`, 3 `set v...`, 4 `set x#`, 5 `set y#`),
+/// the number, the value count, then the values. [`Signal::Fexpr`] holds the box as the front end parses it, so the
+/// methods, which the patch's carriers give, travel with its inputs; a constant `Signal::Sig` is never evaluated into
+/// an instruction.
+fn pd_fexpr_act_ins(ni: usize, m: &FexprMeth) -> Vec<Signal> {
+    let (kind, num, vals): (f32, u32, &[f32]) = match m {
+        FexprMeth::ClearX(n) => (1.0, *n, &[]),
+        FexprMeth::ClearY(n) => (2.0, *n, &[]),
+        FexprMeth::SetFirst(v) => (3.0, 0, v),
+        FexprMeth::SetX(n, v) => (4.0, *n, v),
+        FexprMeth::SetY(n, v) => (5.0, *n, v),
+        FexprMeth::Stop | FexprMeth::Start | FexprMeth::Clear | FexprMeth::Nop => {
+            unreachable!("only a `clear x#` / `clear y#` / `set` method has an FxAct carrier")
+        }
+    };
+    let k = |v: f32| Signal::Sig(zero_inlet_key(ni), v);
+    [kind, num as f32, vals.len() as f32]
+        .into_iter()
+        .chain(vals.iter().copied())
+        .map(k)
+        .collect()
+}
+
+/// The `FxAct` methods of a [`Signal::Fexpr`]'s inputs past its inlets and two shared carriers (`data`: each carrier
+/// followed by [`pd_fexpr_act_ins`]'s constants): each carrier's index in `data` and its method.
+pub(super) fn pd_fexpr_acts(data: &[Signal]) -> Vec<(usize, FexprMeth)> {
+    let k = |i: usize| match data.get(i) {
+        Some(Signal::Sig(_, v)) => *v,
+        _ => unreachable!("an FxAct carrier is followed by its method's constants"),
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let (kind, num, nv) = (k(i + 1), k(i + 2) as u32, k(i + 3) as usize);
+        let vals: Vec<f32> = (0..nv).map(|j| k(i + 4 + j)).collect();
+        let m = match kind as u32 {
+            1 => FexprMeth::ClearX(num),
+            2 => FexprMeth::ClearY(num),
+            3 => FexprMeth::SetFirst(vals),
+            4 => FexprMeth::SetX(num, vals),
+            _ => FexprMeth::SetY(num, vals),
+        };
+        out.push((i, m));
+        i += 4 + nv;
+    }
+    out
+}
+
+/// Pd's `fexpr_tilde_clear x#` / `y#` and `fexpr_tilde_set` (`src/x_vexp_if.c` 686-853), before the sample reads its
+/// history: when count `k`'s value differs from the one last applied (the slot's word `words() + 1 + k`, 0 at init),
+/// method `m` writes the rings and the word takes the count. Pd's previous-block buffer of a vector (`exp_p_var` of an
+/// inlet, `exp_p_res` of an expression) is the ring's last 64 samples at a tick's first sample, where a message's
+/// effect starts: `clear` zeroes the vector's ring, and `set`'s value `i` (0-based), Pd's `p[vsize - 1 - i]`, is the
+/// ring word `i + 1` samples back. A vector the box never reads back has no ring, and a value further back than the
+/// ring is never read: neither is written.
+fn pd_fexpr_act<'ctx>(
+    b: &FexprBox,
+    base: PointerValue<'ctx>,
+    k: usize,
+    count: FloatValue<'ctx>,
+    m: &FexprMeth,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+) {
+    let c = module.get_context();
+    let (f32t, i32t) = (c.f32_type(), c.i32_type());
+    let at = |w: IntValue<'ctx>, n: &str| unsafe {
+        builder.build_in_bounds_gep(i32t, base, &[w], n).unwrap()
+    };
+    let cw = |w: usize| i32t.const_int(w as u64, false);
+    let seen = at(cw(b.words() + 1 + k), "fx_aseenp");
+    let d = b.depth;
+    let ring = |x: bool, n: u32| {
+        if x {
+            b.xr.iter().position(|&j| j == n)
+        } else {
+            b.yr.iter().position(|&j| j == n).map(|p| b.xr.len() + p)
+        }
+    };
+    // (ring, `Some(samples back - 1, value)` for a write, `None` to zero the ring).
+    let mut ops: Vec<(usize, Option<(usize, f32)>)> = Vec::new();
+    let mut set = |r: Option<usize>, vals: &[f32]| {
+        if let Some(r) = r {
+            ops.extend(
+                vals.iter()
+                    .take(d)
+                    .enumerate()
+                    .map(|(i, v)| (r, Some((i, *v)))),
+            );
+        }
+    };
+    match m {
+        FexprMeth::ClearX(n) => ops.extend(ring(true, *n).map(|r| (r, None))),
+        FexprMeth::ClearY(n) => ops.extend(ring(false, *n).map(|r| (r, None))),
+        FexprMeth::SetFirst(v) => {
+            for (j, v) in v.iter().enumerate() {
+                set(ring(false, j as u32 + 1), std::slice::from_ref(v));
+            }
+        }
+        FexprMeth::SetX(n, v) => set(ring(true, *n), v),
+        FexprMeth::SetY(n, v) => set(ring(false, *n), v),
+        FexprMeth::Stop | FexprMeth::Start | FexprMeth::Clear | FexprMeth::Nop => {}
+    }
+    if !ops.is_empty() {
+        let s = builder
+            .build_load(f32t, seen, "fx_aseen")
+            .unwrap()
+            .into_float_value();
+        let new = builder
+            .build_float_compare(P::UNE, count, s, "fx_anew")
+            .unwrap();
+        let func = builder
+            .get_insert_block()
+            .and_then(|bb| bb.get_parent())
+            .expect("an fexpr~ is lowered inside a function");
+        let b_act = c.append_basic_block(func, "fx.act");
+        let b_end = c.append_basic_block(func, "fx.acted");
+        builder.build_conditional_branch(new, b_act, b_end).unwrap();
+        builder.position_at_end(b_act);
+        let pos = builder
+            .build_load(i32t, base, "fx_apos")
+            .unwrap()
+            .into_int_value();
+        for (r, op) in ops {
+            let ring0 = 1 + r * d;
+            match op {
+                None => {
+                    builder
+                        .build_memset(
+                            at(cw(ring0), "fx_aring"),
+                            4,
+                            c.i8_type().const_zero(),
+                            cw(d * 4),
+                        )
+                        .unwrap();
+                }
+                Some((i, v)) => {
+                    // (pos - 1 - i) mod d, with pos in 0..d and i < d.
+                    let raw = builder
+                        .build_int_add(pos, cw(d - 1 - i), "fx_araw")
+                        .unwrap();
+                    let wrap = builder
+                        .build_int_compare(IntPredicate::UGE, raw, cw(d), "fx_awrap")
+                        .unwrap();
+                    let sub = builder.build_int_sub(raw, cw(d), "fx_asub").unwrap();
+                    let p = builder
+                        .build_select(wrap, sub, raw, "fx_ap")
+                        .unwrap()
+                        .into_int_value();
+                    let w = builder.build_int_add(p, cw(ring0), "fx_aw").unwrap();
+                    builder
+                        .build_store(at(w, "fx_awp"), f32t.const_float(v as f64))
+                        .unwrap();
+                }
+            }
+        }
+        builder.build_unconditional_branch(b_end).unwrap();
+        builder.position_at_end(b_end);
+    }
+    builder.build_store(seen, count).unwrap();
 }
 
 /// Pd's `fexpr_tilde_clear` with no argument, before the sample reads its history: when the `clear` count differs from
@@ -2056,7 +2268,9 @@ fn pd_fexpr_clear<'ctx>(
 
 /// Cycle 142: one sample of a pd-mode `fexpr~` whose state slot is `base` ([`FexprBox::words`]), `ins[k]` inlet k+1's
 /// sample: every expression's `t_float` in box order; the rings take this sample's inputs and outputs. With `meth`
-/// (its lowered methods, [`FxMeth`]) a `clear` zeroes the rings first ([`pd_fexpr_clear`]), and while the stop flag
+/// (its lowered methods, [`FxMeth`]) a `clear` zeroes the rings first ([`pd_fexpr_clear`]), then each other method
+/// writes them ([`pd_fexpr_act`], in carrier order: methods that arrive in one tick apply in that order, not in Pd's
+/// arrival order), and while the stop flag
 /// is set every output is 0 and the rings, the ring position and the block position keep their words, as Pd's
 /// `expr_perform` returns before it computes or saves anything (`src/x_vexp_if.c` 456-460). Pd checks the flag once
 /// per 64-sample block and a message changes it between blocks, so a flag read at every sample is the same thing.
@@ -2072,6 +2286,9 @@ pub(super) fn eval_pd_fexpr<'ctx>(
     let (f32t, i32t) = (c.f32_type(), c.i32_type());
     if let Some(m) = &meth {
         pd_fexpr_clear(b, base, m.clear, module, builder);
+        for (k, (count, a)) in m.acts.iter().enumerate() {
+            pd_fexpr_act(b, base, k, *count, a, module, builder);
+        }
     }
     let stopped = meth.as_ref().map(|m| {
         builder

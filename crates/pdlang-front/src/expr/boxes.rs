@@ -220,10 +220,12 @@ pub const FEXPR_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `f
 
 /// The refusal of a message connection into an `fexpr~` inlet in libpd / pdlang mode that this lowering does not
 /// build (a float into an inlet that takes no signal is that inlet's value, `lower/sigexpr/inlets.rs`; a message box
-/// of one bare `stop`, `start` or `clear` into the left inlet is Pd's method, `lower/sigexpr.rs` `FxMeth`).
-pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (its `set` method, `clear` with an \
-     argument, any other message but a float or a box of one bare `stop` / `start` / `clear` into the left inlet, or \
-     a float into an inlet that also takes a signal) is not built in libpd / pdlang mode; feed values through `sig~`";
+/// of one constant `stop`, `start`, `clear` or `set` message into the left inlet is Pd's method, [`pd_fexpr_meth`]
+/// and `lower/sigexpr.rs` `FxMeth`).
+pub const FEXPR_PD_MESSAGE_REFUSAL: &str = "a message into an `fexpr~` inlet (a method sent by anything but a \
+     message box of one constant `stop` / `start` / `clear` / `set` message into the left inlet, any other message \
+     but a float, or a float into an inlet that also takes a signal) is not built in libpd / pdlang mode; feed values \
+     through `sig~`";
 
 /// The refusal of a constant `$y` history index strictly between -1 and 0.
 pub const FEXPR_PD_Y_INDEX_CURRENT: &str = "a constant `$y` history index between -1 and 0 (vanilla Pd blends the \
@@ -550,4 +552,156 @@ pub fn pd_fexpr_box(n: &pdparse::Node) -> Result<FexprBox, String> {
         yr,
         x1_zero,
     })
+}
+
+/// A method message into a pd-mode `fexpr~`'s left inlet that the lowering builds ([`pd_fexpr_meth`]): Pd's
+/// `expr_stop`, `expr_start`, `fexpr_tilde_clear` and `fexpr_tilde_set` (`src/x_vexp_if.c` 657-853 at f009fd8d).
+/// Inlet and expression numbers are 1-based.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FexprMeth {
+    Stop,
+    Start,
+    /// `clear`: every previous-block buffer zeroed.
+    Clear,
+    /// `clear x#`: inlet #'s previous block zeroed.
+    ClearX(u32),
+    /// `clear y#`: expression #'s previous results zeroed.
+    ClearY(u32),
+    /// `set v1 v2 ...`: `$y(i+1)[-1]` = v(i+1) for each value, at most one per expression.
+    SetFirst(Vec<f32>),
+    /// `set x# v1 v2 ...`: `$x#[-(i+1)]` = v(i+1), at most 64 values.
+    SetX(u32, Vec<f32>),
+    /// `set y# v1 v2 ...`: `$y#[-(i+1)]` = v(i+1), at most 64 values.
+    SetY(u32, Vec<f32>),
+    /// `set` alone: Pd returns at once.
+    Nop,
+}
+
+/// The start of the refusal of an `fexpr~` method message that vanilla Pd only posts about and ignores
+/// ([`pd_fexpr_meth`]'s `Err`): the message, Pd's post, then " is not built in libpd / pdlang mode".
+pub const FEXPR_PD_METHOD_REFUSAL: &str =
+    "an `fexpr~` method message that vanilla Pd ignores with a post";
+
+/// The method of message box `msg` into the left inlet of pd-mode `fexpr~` node `fx`: `None` when `msg` is no box of
+/// one message of constant atoms whose selector is `stop`, `start`, `clear` or `set` (a `$`, `,` or `;` in it: no
+/// constant message); `Some(Err)` for one Pd only posts about ([`FEXPR_PD_METHOD_REFUSAL`]): `clear` with more than
+/// one argument or with a float or a name other than `x` / `y` [digits], a vector number of 0, `x#` on an inlet that
+/// takes no signal (no `$x#` in the box, or inlet 1 typed by a bare `$y`), `y#` past the expressions, `set` with
+/// no value after `x#` / `y#`, more values than the 64-sample vector or, for `set v...`, than the expressions.
+/// `stop` / `start` / `clear` are lowered only as one bare word; a value that is no float atom is 0, as Pd's
+/// `atom_getfloatarg` reads it.
+pub fn pd_fexpr_meth(msg: &pdparse::Node, fx: &pdparse::Node) -> Option<Result<FexprMeth, String>> {
+    if msg.kind != pdparse::NodeKind::Placeholder || msg.name != "msg" {
+        return None;
+    }
+    let t = &msg.body;
+    if t.iter().any(|s| s.contains(['$', ',', ';'])) {
+        return None;
+    }
+    let sel = t.first()?.as_str();
+    let rest = &t[1..];
+    match (sel, rest) {
+        ("stop", []) => return Some(Ok(FexprMeth::Stop)),
+        ("start", []) => return Some(Ok(FexprMeth::Start)),
+        ("clear", []) => return Some(Ok(FexprMeth::Clear)),
+        ("set", []) => return Some(Ok(FexprMeth::Nop)),
+        ("clear" | "set", _) => {}
+        _ => return None,
+    }
+    let b = expr::parse_box(&pd_atoms(fx), Profile::PdFexpr).ok()?;
+    let nexpr = b.exprs.len();
+    let mut vs = Vec::new();
+    b.exprs.iter().for_each(|e| e.vars(&mut vs));
+    let refuse = |post: &str| {
+        Some(Err(format!(
+            "{} (`{}`: Pd posts \"{}\") is not built in libpd / pdlang mode",
+            FEXPR_PD_METHOD_REFUSAL,
+            t.join(" "),
+            post
+        )))
+    };
+    let val = |s: &String| expr::pdfold::pd_float_atom(s).map_or(0.0, |v| v as f32);
+    let what = if sel == "clear" {
+        "fexpr~.clear"
+    } else {
+        "fexpr~.set"
+    };
+    if sel == "clear" && rest.len() > 1 {
+        return refuse("fexpr~ usage: 'clear' or 'clear {xy}[#]'");
+    }
+    let name = &rest[0];
+    if expr::pdfold::pd_float_atom(name).is_some() {
+        if sel == "clear" {
+            return refuse("fexpr~ usage: 'clear' or 'clear {xy}[#]'");
+        }
+        if rest.len() > nexpr {
+            return refuse(&format!("fexpr~.set: only {} outlets available", nexpr));
+        }
+        return Some(Ok(FexprMeth::SetFirst(rest.iter().map(val).collect())));
+    }
+    let x = match name.chars().next() {
+        Some('x') => true,
+        Some('y') => false,
+        _ if sel == "clear" => return refuse("fexpr~ usage: 'clear' or 'clear {xy}[#]'"),
+        _ => return refuse("fexpr~: set val ..."),
+    };
+    let digits = &name[1..];
+    let num = if digits.is_empty() {
+        1
+    } else if digits.bytes().all(|c| c.is_ascii_digit()) {
+        match digits.parse::<u32>() {
+            Ok(0) => {
+                return refuse(&format!(
+                    "{}: bad {} {} vector number",
+                    what,
+                    sel,
+                    if x { "x" } else { "y" }
+                ))
+            }
+            Ok(k) => k,
+            Err(_) => return refuse(&format!("{}: no more than 100 inlets", what)),
+        }
+    } else {
+        // Pd reads the number with `atoi` (a trailing word ignored, a sign taken): not built.
+        return refuse(&format!("{}: bad vector number `{}`", what, name));
+    };
+    if x {
+        if num >= 100 {
+            return refuse(&format!("{}: no more than 100 inlets", what));
+        }
+        let signal =
+            vs.iter().any(|v| v.0 == VarKind::X && v.1 == num) && !(num == 1 && b.inlet1_y);
+        if !signal {
+            let w = if sel == "clear" {
+                "fexpr~-clear"
+            } else {
+                "fexpr~-set"
+            };
+            return refuse(&format!("{}: no signal at inlet {}", w, num));
+        }
+    } else if num as usize > nexpr {
+        return refuse(&format!("{}: only {} outlets", what, nexpr));
+    }
+    if sel == "clear" {
+        return Some(Ok(if x {
+            FexprMeth::ClearX(num)
+        } else {
+            FexprMeth::ClearY(num)
+        }));
+    }
+    let vals: Vec<f32> = rest[1..].iter().map(val).collect();
+    if vals.is_empty() {
+        return refuse("fexpr~-set: no argument to set");
+    }
+    if vals.len() > FEXPR_VSIZE as usize {
+        return refuse(&format!(
+            "fexpr~.set: {} set values larger than vector size(64)",
+            vals.len()
+        ));
+    }
+    Some(Ok(if x {
+        FexprMeth::SetX(num, vals)
+    } else {
+        FexprMeth::SetY(num, vals)
+    }))
 }

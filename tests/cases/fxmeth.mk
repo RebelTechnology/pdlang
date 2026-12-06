@@ -19,3 +19,20 @@ fxmeth_ss-libpd fxmeth_ss-pdlang: golden/libpd/fxmeth_ss.out
 fxmeth_clear-libpd fxmeth_clear-pdlang: golden/libpd/fxmeth_clear.out
 	exact $@ $^
 	trace $@ $^
+
+# `clear y1` and `clear x` (one buffer each, src/x_vexp_if.c 820-850) from two metros into fxmeth_clear's box
+# (fxmeth_clearxy.events).
+fxmeth_clearxy-libpd fxmeth_clearxy-pdlang: golden/libpd/fxmeth_clearxy.out
+	exact $@ $^
+	trace $@ $^
+
+# `set 0.5 0.25` at load (each expression's `$y[-1]`) and `set y1 0.25 0.5` (`$y1[-1]`, `$y1[-2]`) from a metro into
+# a two-expression box reading `$y1[-1]`, `$y1[-2]` and `$y2[-1]` (src/x_vexp_if.c 686-781; fxmeth_set.events).
+fxmeth_set-libpd fxmeth_set-pdlang: golden/libpd/fxmeth_set.out
+	exact $@ $^
+	trace $@ $^
+
+# `set x1 1 2 3` at load into a box reading `$x1[-3]` and `$x1[-1]` (the static schedule).
+fxmeth_setx-libpd fxmeth_setx-pdlang: golden/libpd/fxmeth_setx.out
+	exact $@ $^
+	trace $@ $^
