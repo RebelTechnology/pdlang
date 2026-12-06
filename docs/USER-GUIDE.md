@@ -49,8 +49,8 @@ the device flags ("Compiling for the OWL" below). The commands in this guide use
   supported, even when vanilla Pd has it (the project's plan is to widen to vanilla Pd later);
 * a compiler for every form of the expression objects yet: in libpd / pdlang mode (the default) `expr`, `expr~` and
   `fexpr~` follow vanilla Pd's semantics, in hvcc mode `expr` and `expr~` follow hvcc's and `fexpr~` is refused (hvcc has
-  none); symbols, tables, strings, `fexpr~`'s `$f` / `$i` inlets and its messages but a bare `stop` / `start` /
-  `clear` into its left inlet, and a constant `fexpr~` history
+  none); symbols, tables, strings, `fexpr~`'s `$f` / `$i` inlets and its messages but a message box of one constant
+  `stop` / `start` / `clear` / `set` message into its left inlet, and a constant `fexpr~` history
   index outside the history Pd keeps are refused in every mode;
 * able to compile every patch: [OBJECTS.md](OBJECTS.md) lists what works. **A patch pdlang cannot compile is refused with an
   error that names the object and the line, and nothing is written. The project's rule is that it never produces a wrong

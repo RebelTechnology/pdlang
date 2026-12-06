@@ -1185,14 +1185,34 @@ over Pd's `%g` atoms; `sigexpr::pd_fexpr_box` checks it and lowers every history
   `exp_tmpres`, which `clear` does not zero, while the ring it reads here is zeroed (no suite row reaches it).
   Measured: `tests/cases/fxmeth.mk` (`stop` at load, `stop` / `start` and `clear` from a metro) and `fxctl_clear`
   (a host-fired `clear`), audio and trace exact vs libpd in both pd modes.
+* **`clear x#` / `clear y#` and `set`** (`fexpr_tilde_clear` 788-853, `fexpr_tilde_set` 686-781): a message box of
+  one message of constant atoms into the left inlet, `clear x#`, `clear y#` (`x` / `y` alone is 1), `set v1 v2 ...`
+  (expression i's `$y[-1]` = v(i+1)), `set x# v1 v2 ...` or `set y# v1 v2 ...` (`$x#` / `$y#` 1, 2, ... samples back
+  = v1, v2, ...), is Pd's method; `expr::boxes::pd_fexpr_meth` reads it (a value that is no float atom is 0, as
+  `atom_getfloatarg` reads it) and a bare `set` does nothing, as Pd's returns at once. Each distinct method gets a
+  count carrier of its own, `FxAct(k)`, past the two above (in the order of the boxes' first edges); the values stay
+  in the box, and the lowering reads them from the box wired into the carrier. When a count changes, at a tick's first
+  sample, `eval_pd_fexpr` (`pd_fexpr_act`) writes that method into the rings: Pd's previous-block buffer of a vector
+  is the ring's last 64 samples there, so `clear` zeroes the vector's ring and `set`'s value i (Pd's
+  `p[vsize - 1 - i]`) is the ring word i + 1 samples back. A vector the box never reads back has no ring and a value
+  further back than the ring is never read: neither is written. Methods that arrive in one tick apply in carrier
+  order (bare `clear` first, then each `FxAct`), not in Pd's arrival order: only two methods on one vector in one
+  tick can tell. Each count has a slot word, the count last applied. Measured: `fxmeth_clearxy` (`clear y1` and
+  `clear x` from two metros), `fxmeth_set` (`set v1 v2` at load and `set y1 ...` from a metro into a two-expression
+  box) and `fxmeth_setx` (`set x1 1 2 3` at load, the static schedule), audio and trace exact vs libpd in both pd
+  modes.
 * **Refused in the pd modes, each named**: a constant index outside the range above, integral or fractional
   (`FEXPR_PD_INDEX_RANGE`: Pd posts and substitutes), a constant `$y` index in (-1, 0) (`FEXPR_PD_Y_INDEX_CURRENT`: Pd
   blends the current slot, which a run-time index reads as above), `$yN` above the expression count
   (`FEXPR_PD_Y_RANGE`: Pd reads 0), a `$f` / `$i` inlet the box also reads as `$x` or `$y` of the same number, or that a
-  signal or a message other than a float reaches (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), every other
-  message connection: `set`, `clear x#` / `clear y#`, any other box or source of a method (a `stop` from a receive,
-  a box of several messages), a bang, a symbol or a list, and a float into an inlet that also takes a signal
-  (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` / unary `+`.
+  signal or a message other than a float reaches (`FEXPR_PD_CONTROL_INLET`), `$v` (`expr::FEXPR_NO_V`), a method Pd
+  only posts about and ignores (`FEXPR_PD_METHOD_REFUSAL`, naming the message and Pd's post: `clear` with more than one
+  argument or a float or a name other than `x` / `y` [digits], a vector number of 0 or one Pd reads with `atoi` from
+  other text, `x#` on an inlet that takes no signal, `y#` past the expressions, `set x#` / `set y#` with no value or
+  more than 64, `set v...` with more values than expressions), every other message connection: a method with a `$`
+  argument, any other box or source of a method (a `stop` from a receive, a box of several messages), a bang, a symbol
+  or a list, and a float into an inlet that also takes a signal (`FEXPR_PD_MESSAGE_REFUSAL`), and §3.7's `$s` /
+  tables / strings / `drem` / unary `+`.
 * **Measured** (the compliance test suite's `tests/cases/fexpr.mk` and `tests/cases/fxidx.mk`, run by `ci/run.sh
   tests`, a gated leg of `full`): the 19 p142-p144 patches' audio bit-identical to libpd in both pd modes, 18 traces
   identical; `p142c_x64`'s trace differs only by the console posts Pd's `cal_sigidx` makes for index -64 (its value is

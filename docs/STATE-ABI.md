@@ -2000,9 +2000,12 @@ inlet and expression it reads back: `1 + 128 * (X + Y) + 1` words. Each sample l
 every expression, stores this sample's inputs and results at the position and advances it (mod depth). The rings
 span process calls of any length: they hold samples, not Pd's blocks.
 
-A box with a lowered `stop` / `start` / `clear` into its left inlet (docs/DESIGN-parser.md §3.9) has one more word
-after those, an f32: the count of `clear` messages last applied (0 at init). The stop flag and the count are
-carrier `sig~` cells of their own; while the flag is set the box's words keep their values.
+A box with a lowered method into its left inlet (`stop`, `start`, `clear`, `clear x#` / `clear y#`, `set`:
+docs/DESIGN-parser.md §3.9) has more f32 words after those: the count of bare `clear` messages last applied, then one
+per distinct `clear x#` / `clear y#` / `set` method, its count last applied (each 0 at init). The stop flag and the
+counts are carrier `sig~` cells of their own; while the flag is set the box's words keep their values. A changed
+count applies its method to the rings at that sample (a tick's first): `clear` zeroes a ring, `set`'s value i goes
+to the ring word `(position - 1 - i) mod depth`.
 
 ## Tables written at run time in libpd / pdlang mode (cycle 158, w1-mtab, D5 / B88)
 
