@@ -20,12 +20,12 @@ use super::{
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
 
-// ---- cycle 58: host PARAMETERS ----------------------------------
+// ---- host PARAMETERS ----------------------------------
 //
 // hvcc's extern receives / sends (quotes: crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt):
 // `r <name> @hv_param [min max default type]` / `@hv_event`, and the `@raw` / deprecated `@owl`
 // attributes. A patch holding one goes to the run-time queue path (as a MIDI
-// patch, cycles 54 / 55): an extern receive is a HOST receiver addressed by the index of its
+// patch does): an extern receive is a HOST receiver addressed by the index of its
 // descriptor entry (`pdlang_send`), an extern send calls the host output hook (`pdlang_host_send`),
 // and the module exports a descriptor (`pdlang_param_info`, docs/STATE-ABI.md "Host
 // parameters") with the values hvcc's metadata carries.
@@ -119,9 +119,8 @@ fn extern_name_ok(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// pd2hv's extern declaration of a control `r` / `receive` / `s` / `send` (
-/// ). `Ok(None)`: not an extern (a plain bus, or a shape the bus code refuses as
-/// before). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
+/// pd2hv's extern declaration of a control `r` / `receive` / `s` / `send`. `Ok(None)`: not an extern (a plain
+/// bus, or a shape the bus code refuses). `Ok(Some((kind, attrs)))`: exactly the extern / attributes pd2hv records. `Err`: a
 /// shape hvcc REJECTS (its error, `HVCC_REJECTS`) or one pdlang does not reproduce (the cause
 /// named, `PARAM_SHAPE_REFUSAL`). Every mode reads it so.
 pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>, String> {
@@ -408,8 +407,8 @@ fn extern_key(name: &str) -> String {
 }
 
 /// The host parameters of `patch` (its extern receives and sends; the MIDI output
-/// abstractions' `s __hv_<x>out @hv_param` are cycle 55's and not listed, as hvcc filters them
-/// from its out parameters,). `Ok(None)`: no extern at all. Grouping: every receive
+/// abstractions' `s __hv_<x>out @hv_param` belong to the MIDI path and are not listed, as hvcc filters them
+/// from its out parameters). `Ok(None)`: no extern at all. Grouping: every receive
 /// of a name is one receiver whose extern is the group's one non-None kind (two kinds: hvcc's
 /// ERROR) and whose attributes are its first non-empty dict (another, different, non-empty one:
 /// hvcc's ERROR). Sends of one name must agree too (hvcc keeps one of them in its metadata,
@@ -429,7 +428,7 @@ pub fn host_params(
     let mut recv: Vec<(String, Option<(ExternKind, ExternAttrs)>, &Node)> = Vec::new();
     let mut send: Vec<(String, (ExternKind, ExternAttrs), &Node)> = Vec::new();
     // Names + kinds of EVERY extern receive (connected or not): each is a host receiver, so the queue
-    // accepts it (an unconnected one dispatches to nothing, as hvcc drops a message to it,).
+    // accepts it (an unconnected one dispatches to nothing, as hvcc drops a message to it).
     let mut all_recv: BTreeMap<String, ExternKind> = BTreeMap::new();
     let mut send_hash: HashMap<usize, u32> = HashMap::new();
     let mut any = false;
@@ -443,7 +442,7 @@ pub fn host_params(
             continue;
         }
         if is_send_obj(n) && host_send_of(n).is_some() {
-            continue; // cycle 55's MIDI output sends
+            continue; // the MIDI output sends
         }
         let d = extern_decl(n)?;
         let Some(Arg::Sym(nm)) = n.args.first() else {
@@ -716,7 +715,7 @@ pub(super) fn midi_lib(name: &str, pd: bool) -> Option<&'static str> {
         "polytouchin" => LIB_POLYTOUCHIN,
         "midiin" => LIB_MIDIIN,
         "midirealtimein" => LIB_MIDIREALTIMEIN,
-        // The MIDI output objects (cycle 89: and `midiout`).
+        // The MIDI output objects (and `midiout`).
         "midiout" => LIB_MIDIOUT,
         "noteout" => LIB_NOTEOUT,
         "ctlout" => LIB_CTLOUT,
@@ -802,7 +801,7 @@ pub(super) fn mixed_binop_inlet(p: &Patch) -> Option<&Node> {
 }
 
 /// pdlang's front end reads a `pd` sub-patch FLAT when the file's `~` objects are all in the root
-/// canvas (docs/DESIGN-parser.md 2.6 D3; pdtree.rs `legacy::nested`): the sub-patch's objects take root node
+/// canvas (docs/DESIGN-parser.md 2.6, the flat parse; pdtree.rs `legacy::nested`): the sub-patch's objects take root node
 /// numbers and its `#X connect` lines are read as root connections. A mixed inlet found in such a graph can come from those
 /// misread lines (FmPerc `fmperc.pd` and Kick_Drum `Kick.pd`: hvcc, which numbers each canvas on its own, BC10 BC13, sees no mixed
 /// inlet and compiles both, logs/shapes99b_*.txt), so [`MIXED_INLET_REFUSAL`]'s claim "hvcc rejects it" is not made for them.
@@ -857,8 +856,8 @@ pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> String {
 }
 
 /// Is `n` a signal object the run-time queue writes: a `sig~` (incl. pd2hv's inserted
-/// binop var,) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
-/// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`,)?
+/// binop var) with a CONTROL edge into inlet 0 and no signal edge, or an `osc~` with a control
+/// edge into inlet 0 or 1 and NO signal on its frequency inlet 0 (its inner phasor is `__phasor_k~f`)?
 pub(super) fn q_sig_target(p: &Patch, n: &Node) -> bool {
     q_sig_target_c62(p, n)
         || q_line_target(p, n)
@@ -987,9 +986,9 @@ pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
 }
 
 /// Rule E: an osc~ the queue drives that has a CONTROL edge into its phase inlet 1 (either
-/// [`q_osc_phase_target`] or the k-rate frequency target of cycle 59 with a phase edge). A
-/// queue-driven `phasor~` ([`q_phasor_target`]) with a control edge into its phase inlet 1 is the same shape (quotes
-///  CS05: `sPhasor_k_onMessage` inlet 1 is `sPhasor_k_updatePhase`).
+/// [`q_osc_phase_target`] or the k-rate frequency target with a phase edge). A
+/// queue-driven `phasor~` ([`q_phasor_target`]) with a control edge into its phase inlet 1 is the same shape
+/// (`sPhasor_k_onMessage` inlet 1 is `sPhasor_k_updatePhase`).
 pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
     n.kind == NodeKind::Object
         && matches!(n.name.as_str(), "osc~" | "phasor~")
@@ -1002,7 +1001,7 @@ pub(super) fn q_has_phase_edge(p: &Patch, n: &Node) -> bool {
 
 /// A `phasor~` whose every incoming edge is a CONTROL edge into its
 /// frequency inlet 0 (at least one): HLangPhasor's `__phasor_k~f`, its increment driven by the queue exactly as an
-/// osc~'s frequency (sPhasor_k_updateFrequency). B70 CS02 CS05: the
+/// osc~'s frequency (sPhasor_k_updateFrequency). The
 /// phase inlet 1 may take control edges too (HLangPhasor picks the form from inlet 0 alone; `sPhasor_k_onMessage` inlet
 /// 1 sets the phase), and a `phasor~` with control edges into inlet 1 ONLY keeps its creation frequency. A SIGNAL edge
 /// into either inlet, or any edge into another inlet, still makes it no target.
@@ -1314,7 +1313,7 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             // `sPhasor_k_onMessage` whatever sends the message ( CS02 CS05). A queue error keeps
             // the static text, as for the other entries.
             || patch.nodes.iter().any(|n| q_phasor_target(patch, n))
-            // w2-hpsig HP20 HP21: a `lop~` whose inlet 0 is fed by a message-driven `sig~`
+            // A `lop~` whose inlet 0 is fed by a message-driven `sig~`
             // (the var PdLibSignalGraph puts in front of it; TralfamadorianDelay): hvcc runs the same `sVarf_onMessage`
             // whatever sends the message.
             || patch.nodes.iter().any(|n| q_lop_input_var(patch, n)))
@@ -1325,7 +1324,7 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             && mixed_binop_inlet(patch).is_none()
             && param_coupling_ok_c67(patch)
             && patch.nodes.iter().any(expr_connected_in(patch)))
-        // w2-hpsig HP16 HP17: a `sig~` var set by a queue-lowered `snapshot~`
+        // A `sig~` var set by a queue-lowered `snapshot~`
         // (_LICH_2LFO_GATER). The snapshot~ is armed by a control edge (a `metro`, ...), which the plain coupling check
         // does not admit; the host-parameter path's own check ([`param_coupling_ok_c67`]) does.
         || c97_snap_sig_entry(patch)
@@ -1414,8 +1413,8 @@ fn q_env_source(p: &Patch, n: &Node) -> bool {
 }
 
 /// `env~`'s window / period as hvcc builds them: libs/pd/env~.pd's `@hv_arg $1 windowSize float
-/// 1024` / `$2 period float 512`, ir2c's `int(...)` (Python truncation,), then sEnv_init's
-/// HV_SIMD_NONE clamps (: window <= 1 -> 1; period <= 1 -> 1, period > window -> window).
+/// 1024` / `$2 period float 512`, ir2c's `int(...)` (Python truncation), then sEnv_init's
+/// HV_SIMD_NONE clamps (window <= 1 -> 1; period <= 1 -> 1, period > window -> window).
 pub fn env_args(n: &Node) -> Result<(u32, u32), String> {
     let arg = |k: usize, d: f64| -> Result<f64, String> {
         match n.args.get(k) {
@@ -1629,8 +1628,8 @@ pub(crate) fn random_boxes(patch: &Patch) -> Vec<usize> {
 /// default `pd_random_init_state(k)`, the state Pd's k-th `random` starts at in a fresh process. A list longer than
 /// the box count is an error naming both counts; a shorter one seeds the first boxes.
 ///
-/// hvcc mode: the seed goes through `cRandom_init` (`state = seed != 0 ? seed : 1`, an int into a hv_uint32_t,
-/// ); a supplied seed outside C's int is an error. hvcc itself draws a fresh seed per
+/// hvcc mode: the seed goes through `cRandom_init` (`state = seed != 0 ? seed : 1`, an int into a hv_uint32_t);
+/// a supplied seed outside C's int is an error. hvcc itself draws a fresh seed per
 /// build, so the default stands in for that draw; it is below 2^31 (`makeseed` masks it), so it fits the int.
 ///
 /// `-fcompat=libpd` / `pdlang`: the seed is box k's raw `x_state`, as Pd's `seed` sets it (an int or unsigned
@@ -1702,8 +1701,8 @@ pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> Contr
 
 /// Rule H: on the run-time queue, every `phasor~` whose frequency inlet 0 takes only SIGNAL
 /// edges (>= 1) and whose phase inlet 1 takes nothing is hvcc's signal-rate `__phasor~f` (HLangPhasor.reduce,
-/// format `f_`, quotes fm6-cycle70) -- the same `PhasorMode::Signal` lower has lowered on the static path since
-/// cycle 35 (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). Node order.
+/// format `f_`) -- the same `PhasorMode::Signal` lower lowers on the static path
+/// (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). Node order.
 pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
     patch
         .nodes
@@ -1731,7 +1730,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
 const QUEUE_NEW: [&str; 32] = [
     // A `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
-    // Cycle 87.
+    // A user MIDI receive coupled to the signal graph.
     MIDI_RECV_SIGNAL_REFUSAL,
     PARAM_SIGNAL_REFUSAL,
     QUEUE_OSC_PHASE_REFUSAL,

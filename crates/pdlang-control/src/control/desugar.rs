@@ -53,8 +53,8 @@ fn gui_name(a: Option<&str>, none: &str) -> Result<Option<String>, ()> {
 
 /// hvcc's handling of a MESSAGE into a cyclone bitwise abstraction
 /// (`bitand~` `bitor~` `bitxor~` `bitnot~`, libs/cyclone/*.pd: `inlet~` -> `__bit_*~f` only). Its
-/// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`,
-/// ), so the edge is dropped. A message box or an
+/// generated C builds such a message and sends it nowhere (test-bit-and's `mode $1`), so the edge is dropped. A
+/// message box or an
 /// unnamed radio (`vradio` / `hradio`, every name `empty`) whose EVERY outgoing edge led only to
 /// such dropped edges then has no effect at all and is removed with its incoming edges, repeatedly
 /// (test-bit-and's `1` -> `vradio` -> `mode $1`). A patch without such an edge is returned unchanged.
@@ -1845,8 +1845,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     (p, warns)
 }
 
-/// pd2hv's `PdBinopObject.validate_configuration` (,
-/// ) for the cyclone COMPARISON binops
+/// pd2hv's `PdBinopObject.validate_configuration` for the cyclone COMPARISON binops
 /// (`>~` `greaterthan~` ... `notequals~`): an inlet fed ONLY by control connections gets an
 /// inserted `var 0` (= `sig~ 0`), every control connection into that inlet re-pointed at its
 /// inlet 0 and the var wired into the binop's inlet — the left inlet always, the right inlet
@@ -1953,8 +1952,8 @@ fn remove_dead_msgs(p: &mut Patch, mut dead: Vec<usize>) {
     }
 }
 
-/// The VANILLA signal binops pd2hv's `PdBinopObject` covers (quotes
-/// `+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep cycle 57's
+/// The VANILLA signal binops pd2hv's `PdBinopObject` covers
+/// (`+~ -~ *~ /~ max~ min~ pow~`; the cyclone comparisons keep their own
 /// [`insert_cyclone_cmp_vars`]).
 pub(crate) const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
 
@@ -2006,8 +2005,7 @@ fn next_in_canvas(p: &Patch, canvas: usize, first: &mut usize) -> usize {
 }
 
 /// pd2hv's control -> signal conversion at a VANILLA signal binop's
-/// inlet, BEFORE the control layer and the signal walk see the patch (
-/// ):
+/// inlet, BEFORE the control layer and the signal walk see the patch:
 /// * LEFT inlet fed ONLY by control connections -> a `var 0` (pdlang's message-driven `sig~ 0`, the same
 ///   heavy `var`) whose signal outlet feeds the left inlet;
 /// * RIGHT inlet of a binop WITHOUT a creation arg, fed only by control -> the same `var 0`;
@@ -2016,7 +2014,7 @@ fn next_in_canvas(p: &Patch, canvas: usize, first: &mut usize) -> usize {
 ///   right inlet and the arg removed from the binop (it becomes the two-signal `ff` op) — only when the
 ///   left inlet carries a signal (else the shape is left as it was);
 /// * the re-pointed control connections are APPENDED to the edge list (pd2hv appends the new connection
-///   and removes the old one,): that is the order hvcc's receivers fan out in (hvcc_gen_C.txt:
+///   and removes the old one): that is the order hvcc's receivers fan out in (hvcc_gen_C.txt:
 ///   HeavyTest's `r Osc1` calls `s Send1` before the var).
 ///
 /// An inlet with a mixed signal + control feed, an unconnected inlet, a non-numeric arg: unchanged (their
@@ -2055,7 +2053,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     // passes through, several become `__add~f(c0, rest)`), i.e. exactly `+~ 0` / `-~ 0`.
     let mut zero_k: Vec<usize> = Vec::new();
     for n in &patch.nodes {
-        // + the six cyclone comparisons (the same `PdBinopObject`); their control-only
+        // and the six cyclone comparisons (the same `PdBinopObject`); their control-only
         // inlets without a creation arg were already converted by `insert_cyclone_cmp_vars`.
         let cmp = crate::cyclone_classes::is_cyclone_comparison(&n.name);
         // libpd / pdlang mode: the FFT-family block units (lower/unit.rs) take a float on a signal inlet as a
@@ -2093,7 +2091,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             && (!pd_unary_sigscalar(&n.name) || left.iter().any(|e| !unary_meth_edge(patch, e)));
         // pd2hv inserts the `var 0` into a LEFT inlet with NO connection
         // too (`len(conns_left) == 0`): the left operand is 0 (`-~` `/~` `max~` `min~` only).
-        // + the six cyclone comparisons.
+        // and the six cyclone comparisons.
         let left_none = left.is_empty() && is_bf5_binop(&n.name);
         if left_ctl || left_none {
             todo.push((n.index, 0, 0.0, false));
@@ -2411,9 +2409,9 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
     p
 }
 
-/// Cycle 97 (w2-hpsig, TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`
-/// hvcc_quotes97.txt` HP20-HP23): a `lop~` is a `PdLibSignalGraph`, whose `validate_configuration` adds a `var 0` in front of
-/// its inlet 0 when that inlet has CONTROL connections and no signal connection (HP21), and re-points the control connections
+/// A `lop~` (TralfamadorianDelay's `r Orbit1Length -> lop~ 0.6`) is a `PdLibSignalGraph`, whose `validate_configuration`
+/// adds a `var 0` in front of
+/// its inlet 0 when that inlet has CONTROL connections and no signal connection, and re-points the control connections
 /// to the var (appended, in the inlet's connection order). pdlang's message-driven `sig~ 0` is that var, so the rewrite is the
 /// one [`insert_binop_vars`] does for a signal binop's left inlet: the `sig~ 0` takes the control edges, a signal edge `sig~ ->
 /// lop~` replaces them. Only `lop~` is rewritten (its creation cutoff and inlet 1 are untouched; `hip~` and the other
@@ -2583,9 +2581,9 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
 
 /// The signal binops whose unconnected-inlet, non-number-argument and symbol-message
 /// forms pdlang lowers as pd2hv does.
-/// Cycle 90 adds the six cyclone comparisons ([`is_bf5_binop`]). Cycle 92 adds `+~` and `*~` (quotes92 BN01 BN02: the
-/// same `PdBinopObject` and the same hv2ir `ff` / `fc` / `f_` forms; `*~` with k = 0 is hv2ir's removed object, BN08).
-/// Cycle 99 adds `pow~`, the last vanilla binop (the same `PdBinopObject`, the same
+/// They are the six cyclone comparisons ([`is_bf5_binop`]), `+~` and `*~` (the
+/// same `PdBinopObject` and the same hv2ir `ff` / `fc` / `f_` forms; `*~` with k = 0 is hv2ir's removed object),
+/// and `pow~`, the last vanilla binop (the same `PdBinopObject`, the same
 /// `ff` / `fc` / `f_` forms, never an identity: `pow~ 1` is a real pow; never removed for k = 0: that is `*~` only) through
 /// [`is_bf5_binop`].
 pub(crate) const BF5_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~", "min~", "pow~"];
@@ -2639,7 +2637,7 @@ fn non_number_arg(a: &Arg) -> bool {
 }
 
 /// A `-~` `/~` `max~` `min~` whose k pd2hv sets to 0: a non-number first argument, or no
-/// argument with NOTHING on the right inlet (a control-only right inlet keeps cycle 59's var).
+/// argument with NOTHING on the right inlet (a control-only right inlet keeps its var).
 fn bf5_zero_arg(p: &Patch, n: &Node) -> bool {
     if n.kind != NodeKind::Object || !is_bf5_binop(&n.name) {
         return false;
@@ -4057,7 +4055,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         }
         // Inert: FED (an edge or a receive name) but its value never leaves (no outgoing
         // connection, no send name). A fully unconnected GUI is NOT inert: it becomes its lowered
-        // library body like any other box (B50: never dropped silently). Under `-fhost-gui` a listed box is never
+        // library body like any other box (never dropped silently). Under `-fhost-gui` a listed box is never
         // inert: the host reads its value.
         let inert = send.is_none()
             && !has_out(n.index)
@@ -4203,7 +4201,7 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         }
     }
     // Each generated box records its GUI (class, node) in `body` (read only by the
-    // D102 warning, which names the GUI the user wrote).
+    // never-fires warning, which names the GUI the user wrote).
     let gui_class: HashMap<usize, String> = cands
         .iter()
         .filter_map(|c| patch.node(c.idx).map(|n| (c.idx, n.name.clone())))

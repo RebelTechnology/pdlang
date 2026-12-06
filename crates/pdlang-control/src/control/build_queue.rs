@@ -31,7 +31,7 @@ use super::{
 #[path = "qsize_causes_tests.rs"]
 mod qsize_causes_tests;
 
-// ---- cycle 74: shared dispatch bodies --------------------------------------------------------
+// ---- shared dispatch bodies --------------------------------------------------------
 //
 // docs/DESIGN-control-runtime.md section 39, harness/testdata/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO
 // mode) generated every (node, inlet, message) send once, as a proc, and a `Call` at each site. `share_plan` keeps a
@@ -668,7 +668,7 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
         .collect();
     let none = |_: usize| false;
     if !outlined.iter().any(|x| *x) {
-        // No shared body: the flat program, bounded exactly as before cycle 74.
+        // No shared body: the flat program, bounded as the flat pass bounds it.
         if s0.nstmt > MAX_QUEUE_STMTS {
             let sizes: Vec<usize> = s0.targets.iter().map(|t| qsize(&t.body)).collect();
             return Err(stmts_refusal(s0, &sizes, &[], s0.nstmt));
@@ -762,10 +762,10 @@ fn share_plan(s0: &QSim, s1: &QSim, o0: PassSide, o1: PassSide) -> Result<Shared
 /// Build the run-time queue plan of a control-only timed patch that the
 /// cycle-45 static timed path refused with TIMED_QUEUE_REFUSAL.
 pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
-    // A control `expr` is lowered on the queue (QE::Expr; cycle 136 refused it here).
+    // A control `expr` is lowered on the queue (QE::Expr).
     // The receives that HAVE an in-patch sender are host receivers too. If that makes the build fail (more
     // dispatch targets or statements than the queue bounds allow, a refusal in the larger dispatch program), the plan is built
-    // as it was before cycle 94 -- no patch that built then is refused now -- and the receives left out are recorded
+    // without them -- such a patch is not refused -- and the receives left out are recorded
     // (`QueuePlan::no_host_input`): the compiler warns, and the send function answers 0 for their hashes, never 1.
     // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
     // is admitted per patch under `--host-receive-all` (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in
@@ -805,7 +805,7 @@ fn build_queue_hosts(patch: &Patch, cap: bool) -> Result<QueuePlan, String> {
     }
 }
 
-// ---- cycle 161: build_queue_with's phases ---------------------------------------------------------
+// ---- build_queue_with's phases ---------------------------------------------------------
 //
 // `build_queue_with` was one ~1150-line function; it is now the sequence of its phases, each a function below in the
 // order it runs (docs/ARCHITECTURE.md O7). Every statement keeps its order within its phase, so every refusal is tried
@@ -883,8 +883,8 @@ fn build_queue_with(
     sent: &mut Vec<(usize, String)>,
     cap: bool,
 ) -> Result<QueuePlan, String> {
-    // MIDI half: a `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]
-    // ( RV19-RV21); every other `;` shape is unchanged.
+    // A `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]; every other `;` shape is
+    // unchanged.
     let lowered = lower_midi_remote_sends(patch);
     let patch = &lowered;
     bq_prechecks(patch)?;
@@ -1036,8 +1036,8 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
     let rank = |i: usize| bq_rank(meta, i);
     let mut send_name: HashMap<usize, String> = HashMap::new();
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
-    // Every `s __hv_<x>out @hv_param` (the MIDI output abstractions' extern sends, quotes
-    // ) is a host output call. `midiout` (expanded above from its libs/pd text) is one of
+    // Every `s __hv_<x>out @hv_param` (the MIDI output abstractions' extern sends) is a host output call. `midiout`
+    // (expanded above from its libs/pd text) is one of
     // those abstractions, and `__hv_midiout` / `__hv_midioutport` are two more such sends.
     let mut host_send: HashMap<usize, (u32, u32)> = HashMap::new();
     // The host parameters (extern receives / sends) of the expanded patch.
@@ -1112,8 +1112,7 @@ fn bq_host_recvs(
     } = b;
     // In a patch with a MIDI input object, every receive of one of hvcc's
     // MIDI input receiver names is a HOST receiver (a type-4 descriptor entry, addressed by its index, `pdlang_send`).
-    // With or without a MIDI input object (hvcc's receiver set keys on the receiver names, quotes
-    //  RV01-RV05).
+    // With or without a MIDI input object (hvcc's receiver set keys on the receiver names).
     let midi = patch
         .nodes
         .iter()
@@ -1137,11 +1136,11 @@ fn bq_host_recvs(
         .filter(|(_, k)| *k == ExternKind::Event)
         .map(|(nm, _)| nm.clone())
         .collect();
-    // A plain `r NAME` that nothing in the patch sends to (D102's proof rule, `plain_host_recvs`) is a
-    // HOST receiver too: hvcc keeps every connected receiver and a host addresses it by the hash of its name (quotes hostr-cycle93
-    // HR03-HR10), whether or not it is an extern. It takes the floats (1..=4) and a bang, as an `@hv_event` does (HR14 HR15).
+    // A plain `r NAME` that nothing in the patch sends to (the no-sender proof rule, `plain_host_recvs`) is a
+    // HOST receiver too: hvcc keeps every connected receiver and a host addresses it by the hash of its name,
+    // whether or not it is an extern. It takes the floats (1..=4) and a bang, as an `@hv_event` does.
     let mut plain_host: Vec<(usize, String)> = Vec::new();
-    // D102's proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`).
+    // The no-sender proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`).
     let unproven = runtime_named_sender(patch);
     // A receive WITH an in-patch sender is a host receiver too (hvcc's switch ignores senders, HR04 HR10 HR13;
     // the host target runs the receive's connections as the in-patch `s` does, at the message's timestamp, HA01-HA03). It is
@@ -2014,8 +2013,8 @@ fn bq_probe_cells<'q>(
     sim: &mut QSim<'q>,
 ) -> Result<(Vec<&'q Node>, Vec<&'q Node>, Vec<(usize, u32)>), String> {
     let p = sim.p;
-    // Rule C: each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init
-    // ), appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
+    // Rule C: each queue-lowered snapshot~'s armed cell (0 = __HV_SAMPLE_NULL, sSample_init),
+    // appended after every earlier cell. A snapshot~ the queue does not lower keeps its refusal.
     let snap_nodes: Vec<&Node> = p.nodes.iter().filter(|n| q_snap_node(p, n)).collect();
     // (A `vsnapshot~` queues nothing, so no order against an `env~` is in question.) Only hvcc mode refuses: a pd-mode
     // `snapshot~` has no armed store (a message loads its value cell and outputs in the same body, Pd's
@@ -2235,9 +2234,9 @@ fn bq_host_targets(
 ) -> Result<(), String> {
     // One HOST target per host receiver (docs/DESIGN-host-abi.md section 2): the message goes out of every receiver
     // of the name, in the bus order (as an in-patch `s`), at the message's own ts (Heavy_NAME.cpp
-    // scheduleMessageForReceiver,). The body reads the message header (payload word `QTarget::host_hdr_word`)
+    // scheduleMessageForReceiver). The body reads the message header (payload word `QTarget::host_hdr_word`)
     // and branches on it to one arm per message the receiver takes: 1 float first (the common message), then lists
-    // of 2..=N floats, then a bang for an `@hv_event` receiver (hv_sendBangToReceiver,).
+    // of 2..=N floats, then a bang for an `@hv_event` receiver (hv_sendBangToReceiver).
     // Each arm is the message sent into the receives, so a list reaches each first-hop box as that class's own list
     // method (the queue's per-class model, `QSim::emit`); a continuation two arms share is outlined by the
     // shared-body pass like any other.
@@ -3086,7 +3085,7 @@ fn bq_delay_bounds(
     let lw = super::bounds::loop_writes(targets);
     let unknown = BqUnknown::new(targets, &sim.cells, ext, &gates, &lw.cells());
     // Rule I's declared ranges (receiver hash -> [min, max] of every PARAMETER_IN entry with a
-    // finite range); The default (the host contract), None only under the internal opt-out
+    // finite range); the default (the host contract), None only under the internal opt-out
     // PDLANG_ASSUME_PARAM_RANGE=0 (Rule I is not called).
     let ranges: Option<HashMap<u32, (f32, f32)>> = if assume_param_range() {
         Some(bq_param_ranges(params))
@@ -3562,7 +3561,7 @@ fn bq_plan(
         sr_floor,
         // Pd mode's tick delivery on the run-time queue.
         pd: patch.compat.follows_pd(),
-        // pdlang mode's integer sample clock. 2b-ii: the listed deviation
+        // pdlang mode's integer sample clock: the listed deviation
         // `sample-clock`. Pd's tick delivery on that clock, a host message at its own sample.
         sclock: patch.compat.deviates("sample-clock"),
         pd_osc_lo: pd_osc_lo_mode(patch),
@@ -3578,7 +3577,7 @@ fn bq_plan(
 }
 
 /// Whether a queue-driven `osc~` carries Pd's whole 2^-43-cycle step: libpd
-/// mode and (K6: a message-driven `osc~` is exact) pdlang mode; hvcc mode has no low bits.
+/// mode and (a message-driven `osc~` is exact) pdlang mode; hvcc mode has no low bits.
 fn pd_osc_lo_mode(patch: &Patch) -> bool {
     patch.compat.follows_pd()
 }
@@ -3950,7 +3949,7 @@ pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
     if n.name == "tabwrite~" {
         // A `tabwrite~` re-targeted by at least one `set` box on inlet 0 (its other edges are its
         // commands, checked by the writer path). A `set` box naming no real alternative table (an invalid or own-only
-        // name) is not a re-target: it falls through to the writer path's existing `set` refusal. Cycle 208
+        // name) is not a re-target: it falls through to the writer path's existing `set` refusal.
         // A run-time `set $k` re-targets it too (`pd_tab_set_names_rt`: `rt` true, or more than one
         // name).
         let has_box = p

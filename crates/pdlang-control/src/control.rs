@@ -1,4 +1,4 @@
-//! pdlang's static loadbang event schedule (task 35.1, R26).
+//! pdlang's static loadbang event schedule.
 //!
 //! Spec: `docs/DESIGN-control.md` (hvcc file:line refs). For the control subset {`loadbang`, `msg`,
 //! `t`/`trigger`, `del`/`delay`, an input-less `bng`} driving `line~` and the
@@ -395,7 +395,7 @@ pub(in crate::control) use rule_t::{fold_points, restart_walk};
 pub(in crate::control) use timed::{decide_le, dominated, le_constraint, R_FLOOR, SIGCTL_NEW};
 #[cfg(test)]
 mod delreadtime_cycle286_tests;
-/// B95 / B58, the symbolatom text, `until <arg>`.
+/// hvcc's init receivers and loadbang priority arguments, the symbolatom text, `until <arg>`.
 #[cfg(test)]
 mod hvinit_cycle85_tests;
 #[cfg(test)]
@@ -554,8 +554,8 @@ pub struct PdTicks {
     /// The `sample-clock` deviation, `-fcompat=pdlang`: the times are the sample clock's
     /// ([`SClock`]: each child `s(parent) + units(max((float)ms, 0) * per)`, computed at init from the run-time sr),
     /// sorted at init by `(s, parent rank, dfs)` as `s` / `ord` above sort Pd's times, and each dispatch is delivered at
-    /// the start of the tick that holds its time (cycle 129, B122, operator decision K4: Pd's tick rule; cycle 124
-    /// delivered it at its own sample). `s` / `ord` then only fix the plan's Pd order for the tests.
+    /// the start of the tick that holds its time (Pd's tick rule). `s` / `ord` then only fix the plan's Pd order for
+    /// the tests.
     pub sclock: bool,
 }
 
@@ -654,7 +654,7 @@ pub(crate) fn is_null_object(patch: &Patch, n: &Node) -> bool {
 
 /// The front ends the control unit tests use, pinned to `-fcompat=hvcc`. Every
 /// test here that checks an hvcc golden loads its patch through these (or `pdparse::parse_patch_hvcc`), never
-/// through the driver default (pdlang since D1).
+/// through the driver default (pdlang mode).
 #[cfg(test)]
 mod hvcc_test {
     use crate::pdparse::{hvcc_mode, ParseError, Patch};
@@ -674,8 +674,8 @@ mod hvcc_test {
 #[cfg(test)]
 mod tests;
 
-/// O23 crate-split prerequisite: the two S5 signal-subpatch refusal tests, moved here
-/// from `crates/pdlang-front/src/pdtree.rs` so the front end names no `crate::control` item even in test code.
+/// The two signal-subpatch refusal tests, here rather than in `crates/pdlang-front/src/pdtree.rs` so the front end
+/// names no `crate::control` item even in test code.
 #[cfg(test)]
 mod sigsub_cycle181_tests;
 
@@ -730,12 +730,11 @@ mod qloop_real_tests;
 #[cfg(test)]
 mod misc_tests;
 
-/// B50 (no silent drop of a box pdlang does not lower).
+/// No silent drop of a box pdlang does not lower.
 #[cfg(test)]
 mod strict_tests;
 
-/// Control tables, quotes
-/// .
+/// Control tables.
 #[cfg(test)]
 mod tables_tests;
 #[cfg(test)]
@@ -745,7 +744,7 @@ mod tabw_cycle101_tests;
 #[cfg(test)]
 mod gui_tests;
 
-/// D102 host-less receives, `list store` `send`, the `symbol` hash name.
+/// Host-less receives, `list store` `send`, the `symbol` hash name.
 #[cfg(test)]
 mod hostrecv_tests;
 // A plain `r NAME` nothing sends to is a host receiver on the run-time queue.
@@ -768,8 +767,7 @@ mod midiout_tests;
 #[cfg(test)]
 mod cyclone_var_tests;
 
-/// pd2hv's extern declaration rules (quotes
-/// of crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt).
+/// pd2hv's extern declaration rules (quoted in crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt).
 #[cfg(test)]
 mod host_param_decl_tests;
 
@@ -790,7 +788,7 @@ mod fire2_cycle64_tests;
 mod fm6_cycle70_tests;
 
 /// `t s` (hvcc's `__cast_s`) and a symbol into `pack`'s left inlet (a stored
-/// HASH, printed `0x%X`) on the static schedule, quotes fm8-cycle72; probes p72d-f.
+/// HASH, printed `0x%X`) on the static schedule; probes p72d-f.
 #[cfg(test)]
 mod fm8_cycle72_tests;
 
@@ -835,24 +833,24 @@ mod sigbinop_bf_cycle83_tests;
 #[cfg(test)]
 mod cyccmp_cycle90_tests;
 
-/// B98 (a `[r __hv_<midi>]` is a host receiver without a MIDI object), BF-29 (the MIDI input
-/// objects' extra creation args), B39's MIDI half (a `;` remote send to a MIDI input receiver name).
+/// A `[r __hv_<midi>]` is a host receiver without a MIDI object, the MIDI input
+/// objects' extra creation args, a `;` remote send to a MIDI input receiver name.
 #[cfg(test)]
 mod midirecv_cycle87_tests;
 
-/// B99 (b), host MIDI I/O in a patch whose control part touches the signal graph.
+/// Host MIDI I/O in a patch whose control part touches the signal graph.
 #[cfg(test)]
 mod midisig_cycle88_tests;
 
-/// B99 (a) `midiout` and B99 (c) a user `[s __hv_<x>out @hv_param]` of a list.
+/// `midiout` and a user `[s __hv_<x>out @hv_param]` of a list.
 #[cfg(test)]
 mod midiout_cycle89_tests;
 
-/// B70, a control `phasor~` on the run-time queue with control edges into its phase inlet 1.
+/// A control `phasor~` on the run-time queue with control edges into its phase inlet 1.
 #[cfg(test)]
 mod ctlsig_cycle95_tests;
 
-/// B70 / B-OP7, control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
+/// Control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
 #[cfg(test)]
 mod hpsig_cycle97_tests;
 
@@ -864,12 +862,12 @@ mod clip_main_tests;
 #[cfg(test)]
 mod clipsnap_tests;
 
-/// B-OP7 (e), a signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
+/// A signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
 #[cfg(test)]
 mod binsc_cycle99_tests;
 
-/// B-OP7, `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
-/// ( QI01-QI13; rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
+/// `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
+/// (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 #[cfg(test)]
 mod qin_cycle100_tests;
 // Pd's message tick on the static schedule in pd mode.
@@ -881,7 +879,7 @@ mod pdqticks_cycle106_tests;
 // `pipe` answers a bang with its stored float in pd mode.
 #[cfg(test)]
 mod pdpipe_cycle108_tests;
-// D2 library cause 4: a list sent to a table's name writes it in libpd / pdlang mode.
+// A list sent to a table's name writes it in libpd / pdlang mode.
 /// Pd's `garray` method messages to a table's name (`const`, the refused selectors) and the `[$0] -> [; $1-NAME(` box.
 #[cfg(test)]
 mod constmsg_tests;
