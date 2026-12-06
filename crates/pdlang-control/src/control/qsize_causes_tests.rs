@@ -432,10 +432,12 @@ fn an_until_nothing_stops_is_refused_in_the_pd_modes_and_builds_in_hvcc_mode() {
             m
         );
     }
-    // hvcc mode keeps hvcc's `until`: no such refusal, and the patch builds.
-    assert!(!refusal(&pd, CompatMode::Hvcc).contains("a bang starts a loop"));
+    // hvcc mode keeps hvcc's `until`: no such refusal, and the patch builds on the run-time queue.
     let hv = hvcc_mode(parse_patch(&pd).expect("parses"));
-    assert!(ControlPlan::build(&hv).is_ok());
+    assert!(matches!(
+        ControlPlan::build(&hv),
+        Ok(Some(ControlPlan { queue: Some(_), .. }))
+    ));
     // Behind a `[t b]` the bang is the same.
     let tb = patch(
         &objs(&[
@@ -580,8 +582,15 @@ fn no_loop_text_names_an_analysis_a_file_or_an_internal_box() {
             "obj 10 40 metro 100",
             "obj 10 70 f",
             "obj 10 100 + 1",
+            "obj 10 130 print fb",
         ]),
-        &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0), (3, 0, 2, 0)],
+        &[
+            (0, 0, 1, 0),
+            (1, 0, 2, 0),
+            (2, 0, 3, 0),
+            (3, 0, 2, 0),
+            (2, 0, 4, 0),
+        ],
     );
     texts.push(refusal(&feedback, CompatMode::Hvcc));
     texts.push(refusal(&karlk_piped(), CompatMode::Libpd));
