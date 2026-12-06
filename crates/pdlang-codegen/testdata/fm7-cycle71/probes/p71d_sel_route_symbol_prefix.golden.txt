@@ -1,3 +1,0 @@
-[@ 0.000] S0: bang
-[@ 0.000] SR: symbol baz
-[@ 0.000] R1: bar

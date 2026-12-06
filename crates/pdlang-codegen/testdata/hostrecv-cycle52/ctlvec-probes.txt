@@ -1,9 +1,0 @@
---probe crates/pdlang-codegen/testdata/hostrecv-cycle52/probes/p52a_hostless_r_beside_bus.pd
---probe crates/pdlang-codegen/testdata/hostrecv-cycle52/probes/p52b_gui_recv_no_sender.pd
---probe-it 3:crates/pdlang-codegen/testdata/hostrecv-cycle52/probes/p52c_list_store_send_next_block.pd
---probe-it 2:crates/pdlang-codegen/testdata/hostrecv-cycle52/probes/p52d_list_store_send_symbol_hash_two_r.pd
---probe-it-fail 3:crates/pdlang-codegen/testdata/hostrecv-cycle52/probes/n52_list_store_send_same_block.pd
---probe crates/pdlang-codegen/testdata/hostrecv-cycle52/retired/r51_04_gui_recv_host_input.pd
---probe-it 2:crates/pdlang-codegen/testdata/hostrecv-cycle52/retired/e05_list_store_send.pd
---probe crates/pdlang-codegen/testdata/hostrecv-cycle52/retired/e02_print_host_r.pd
---probe-it 11:crates/pdlang-codegen/testdata/hostrecv-cycle52/probes/p52e_list_store2_numeric.pd

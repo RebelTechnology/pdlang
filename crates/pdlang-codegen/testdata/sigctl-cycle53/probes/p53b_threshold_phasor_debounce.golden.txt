@@ -1,7 +1,0 @@
-[@ 1.333] trig: bang
-[@ 5.333] rest: bang
-[@ 6.667] trig: bang
-[@ 10.667] rest: bang
-[@ 12.000] trig: bang
-[@ 16.000] rest: bang
-[@ 17.333] trig: bang

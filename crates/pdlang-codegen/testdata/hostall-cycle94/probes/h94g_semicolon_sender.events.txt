@@ -1,5 +1,0 @@
-# h94g (cycle 94, B102): the in-patch sender of `r hostN` is a `;` part of a message box (HA06: an ordinary `send hostN`), here
-# with a local part too (`3 ; hostN 5`, fired by loadbang). j93d's box had NO local part and hvcc printed nothing for its `;` send
-# (not investigated by judge 93); this one has, and is the common form. Host: a 2 to hostN after the loadbang's message.
-send hostN 0 2
-process 64

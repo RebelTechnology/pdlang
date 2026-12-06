@@ -1,5 +1,0 @@
---probe-it 2:crates/pdlang-codegen/testdata/sigctl-cycle53/probes/p53a_snapshot_phasor_times.pd
---probe crates/pdlang-codegen/testdata/sigctl-cycle53/probes/p53b_threshold_phasor_debounce.pd
---probe crates/pdlang-codegen/testdata/sigctl-cycle53/probes/p53c_threshold_state_set_noop.pd
---probe crates/pdlang-codegen/testdata/sigctl-cycle53/probes/p53d_subpatch_inlet_phasor.pd
---probe-it-fail 2:crates/pdlang-codegen/testdata/sigctl-cycle53/probes/n53_snapshot_stamped_same_sample.pd

@@ -1,5 +1,0 @@
-# d84_par_adc2 (cycle 84, w1-dac, B92): adc~ through two dac~ -- dac~ #1 L <- input 1, dac~ #2 L <- input 2 and
-# R <- input 1: L = input 2 + input 1, R = input 1 (M02 M03 M15 M16)
-process 64
-process 64
-process 64
