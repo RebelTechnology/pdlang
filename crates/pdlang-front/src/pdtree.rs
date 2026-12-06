@@ -5096,7 +5096,7 @@ mod tests {
     /// number = a bare-number box, a symbol = that class); a `pd` sub-canvas inside an abstraction
     /// shares its instance's `$0`.
     #[test]
-    fn fm1_cycle65_gop_dollar_class_subcanvas() {
+    fn fm1_gop_dollar_class_subcanvas() {
         let gop = "#X coords 0 -1 1 1 115 80 1 0 0;\n";
         let body = "#X obj 0 0 inlet;\n#X obj 0 30 + 1;\n#X obj 0 60 outlet;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";

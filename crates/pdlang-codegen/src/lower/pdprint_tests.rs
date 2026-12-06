@@ -132,7 +132,7 @@ const DELFRAC: &str = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj
 #X connect 5 0 6 0;\n";
 
 #[test]
-fn pdprint_cycle109_reference_rule() {
+fn pdprint_reference_rule() {
     // A tick start reports 64 k (the slack absorbs A's f64 accumulation and the binary32 tick), at every rate of
     // Pd's tpt table; 10 ms is 480 at 48 kHz (research h12 `del 10`), 10.3 ms is floor(494.4...).
     for sr in [
@@ -157,7 +157,7 @@ fn pdprint_cycle109_reference_rule() {
 }
 
 #[test]
-fn pdprint_cycle109_queue_metro() {
+fn pdprint_queue_metro() {
     // `metro 7.7` (a loadbang metro is a queue plan): JIT == reference, ts = Pd's accumulated time; delivery is
     // unchanged (the k-th print still runs at the tick start of its time: the horizon cuts the same prints).
     let cp = ControlPlan::build(&patch(METRO, CompatMode::Libpd))
@@ -199,7 +199,7 @@ fn pdprint_cycle109_queue_metro() {
 }
 
 #[test]
-fn pdprint_cycle109_timed_fractional_delays() {
+fn pdprint_timed_fractional_delays() {
     // A loadbang -> del chain (the timed path): Pd's exact times 10.3 ms and 10.3 + 7.45 ms.
     let cp = ControlPlan::build(&patch(DELFRAC, CompatMode::Libpd))
         .unwrap()
@@ -236,7 +236,7 @@ fn pdprint_cycle109_timed_fractional_delays() {
 }
 
 #[test]
-fn pdprint_cycle109_timed_metro_delivery_kept() {
+fn pdprint_timed_metro_delivery_kept() {
     // Delivery stays hvcc's on the timed path: an event whose Pd time is past hvcc's ts is still printed at hvcc's
     // sample (block 64: printed in the block holding hvcc's ts), only its stamp changes. 4 ms chained 3 times at
     // 44.1 kHz: hvcc 176 * 3 = 528; Pd 529.2 -> 529.
@@ -250,7 +250,7 @@ fn pdprint_cycle109_timed_metro_delivery_kept() {
 }
 
 #[test]
-fn pdprint_cycle109_deferred_list_store_send() {
+fn pdprint_deferred_list_store_send() {
     // The p52c probe. In pd mode the `list store` sends are not deferred (Pd's
     // send is synchronous): each prints in its own instant, depth-first (F before P), with no deferred-event table.
     let pd = std::fs::read_to_string(concat!(
@@ -278,7 +278,7 @@ fn pdprint_cycle109_deferred_list_store_send() {
 }
 
 #[test]
-fn pdprint_cycle109_threshold_tick_end() {
+fn pdprint_threshold_tick_end() {
     // test-threshold: hvcc stamps the crossing sample; pd mode Pd's time, the end of the crossing's tick (the
     // 0-delay clock set during dsp_tick runs at A_(k+1), research rule S).
     let pd = std::fs::read_to_string(concat!(
@@ -302,7 +302,7 @@ fn pdprint_cycle109_threshold_tick_end() {
 }
 
 #[test]
-fn pdprint_cycle109_static_schedule_loadbang() {
+fn pdprint_static_schedule_loadbang() {
     // The static schedule prints only at the loadbang instant (sim.rs refuses a print after a del), Pd time 0:
     // ts 0 in both modes, with pd mode's tick table present (a del 10.3 -> sig~ dispatch).
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 t b b;\n#X obj 30 90 print l;\n\

@@ -88,7 +88,7 @@ fn metro_case(ms: &str, msf: f32, sr: f64, n: usize) {
 }
 
 #[test]
-fn pdqticks_cycle106_t04_metro7() {
+fn pdqticks_t04_metro7() {
     // t04: metro 7 @48k, 20 blocks of 480 (the host block plays no part in the model: delivery is per tick).
     metro_case("7", 7.0, 48000.0, 9600);
     // and at 44.1 kHz, a long run (TPT is not a whole number of samples' worth of Pd time there).
@@ -96,13 +96,13 @@ fn pdqticks_cycle106_t04_metro7() {
 }
 
 #[test]
-fn pdqticks_cycle106_t20_metro7_01() {
+fn pdqticks_t20_metro7_01() {
     // t20: metro 7.01 @48k (150 blocks of 480): hvcc's truncated re-arm drifts; Pd's exact time does not.
     metro_case("7.01", 7.01, 48000.0, 72000);
 }
 
 #[test]
-fn pdqticks_cycle106_hvcc_mode_unchanged() {
+fn pdqticks_hvcc_mode_unchanged() {
     // The same plan in hvcc mode keeps hvcc's per-sample delivery: metro 7 @48k changes at 336 k exactly.
     let q = queue(&METRO.replace("MS", "7"), CompatMode::Hvcc);
     let c = sig_cell(&q, 4);
@@ -117,7 +117,7 @@ const PIPE: &str = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X msg 30
 #X connect 3 0 4 0;\n#X connect 3 0 4 1;\n";
 
 #[test]
-fn pdqticks_cycle106_pipe() {
+fn pdqticks_pipe() {
     // t05 (pipe 10, 1) and f02 (pipe 12.7, 0.5): the queue's pipe at its Pd time, delivered at the tick start.
     for (ms, msf, v, sr, want) in [
         ("10", 10.0f32, 1.0f32, 48000.0, 448u32),
@@ -143,7 +143,7 @@ fn pdqticks_cycle106_pipe() {
 }
 
 #[test]
-fn pdqticks_cycle106_t06_two_in_one_tick() {
+fn pdqticks_t06_two_in_one_tick() {
     // t06's shape on the queue: `pipe 10` -> 1 and `pipe 10.4` -> 2 both fall in tick 7 (Pd times 141120 and
     // 146764.8, both < A_8 = 150528 @48k): both run at sample 448, in time order, so the cell shows 2 from there on
     // and is never 1 (rule O). (t06 itself, two `del`s, is on the static schedule: step 1.)
@@ -162,7 +162,7 @@ fn pdqticks_cycle106_t06_two_in_one_tick() {
 }
 
 #[test]
-fn pdqticks_cycle106_del_set_in_delivery() {
+fn pdqticks_del_set_in_delivery() {
     // A `del 3.3` set from inside each `metro 5` delivery, chained into a `del 0`, bumping a counter into a sig~:
     // metro bang k at m_k (re-armed from its own exact time), the del at pd_time(m_k, 3.3) -- from the metro node's
     // exact Pd time, not from the tick start (rule X) -- and the `del 0` at that same time, set inside the del's
@@ -198,7 +198,7 @@ fn pdqticks_cycle106_del_set_in_delivery() {
 }
 
 #[test]
-fn pdqticks_cycle106_prints_at_tick_start() {
+fn pdqticks_prints_at_tick_start() {
     // Rule P: a print is still DELIVERED at its tick start (only those with effect < 4800 run), but its
     // ts is Pd's logical time `s` (pd_print_ts): 336 k for `metro 7` at 48 kHz, not the tick start.
     let pd = "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro 7;\n#X obj 30 90 print tick;\n\

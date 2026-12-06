@@ -18,7 +18,7 @@ fn one(ms: f32, sr: f64) -> u32 {
 }
 
 #[test]
-fn pdticks_cycle105_section1_table() {
+fn pdticks_section1_table() {
     // t01: del 10 @48k -> 448, @44.1k -> 384.
     assert_eq!(one(10.0, 48000.0), 448);
     assert_eq!(one(10.0, 44100.0), 384);
@@ -40,7 +40,7 @@ fn pdticks_cycle105_section1_table() {
 }
 
 #[test]
-fn pdticks_cycle105_tpt_matches_pd() {
+fn pdticks_tpt_matches_pd() {
     // Pd's own values, printed with %.17g (round-trips binary64): exact equality.
     let txt = include_str!("../../testdata/pdticks-tpt/tpt.txt");
     let mut n = 0;
@@ -65,7 +65,7 @@ fn pdticks_cycle105_tpt_matches_pd() {
 }
 
 #[test]
-fn pdticks_cycle105_metro_chain_accumulates_exactly() {
+fn pdticks_metro_chain_accumulates_exactly() {
     // Rule X: re-arming adds 14112 * ms in f64 from the clock's own time (t20's metro 7.01, by hand).
     let m = 7.01f32;
     let mut s = 0.0;
@@ -81,7 +81,7 @@ fn pdticks_cycle105_metro_chain_accumulates_exactly() {
 }
 
 #[test]
-fn pdticks_cycle105_plan_orders_by_pd_time() {
+fn pdticks_plan_orders_by_pd_time() {
     // t21: del 10.31 -> 1, del 10.30 -> 2 (hvcc: both at sample 494, FIFO, final 2; Pd: 10.30 first, final 1).
     let pd = include_str!("../../testdata/pdticks/probes/t21_sig_sametrunc.pd");
     let h = plan(pd, CompatMode::Hvcc);
@@ -110,7 +110,7 @@ fn hvcc_first(h: &ControlPlan, ord: &[usize]) -> f32 {
 }
 
 #[test]
-fn pdticks_cycle105_chain_and_ties_follow_set_order() {
+fn pdticks_chain_and_ties_follow_set_order() {
     // A del chain (each child at parent s + 14112 ms) and two zero delays set by one propagation.
     let pd = "#N canvas 0 0 100 100 10;\n\
               #X obj 10 10 loadbang;\n\

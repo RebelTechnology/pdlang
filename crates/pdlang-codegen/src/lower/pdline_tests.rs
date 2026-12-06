@@ -91,7 +91,7 @@ fn bigorsmall_matches_m_pd_h() {
 }
 
 #[test]
-fn model_matches_cycle103_line_model() {
+fn model_matches_line_model() {
     let r = |ms: f32, sr: f64, n: usize| model(sr, n, 0.0, &[Ev::Ramp(0, 1.0, ms)]);
     assert_bits(&r(100.0, 48000.0, 6400), &d!("c103_r100_48"), "100 ms @48k");
     assert_bits(
