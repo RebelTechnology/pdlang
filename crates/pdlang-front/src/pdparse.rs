@@ -187,8 +187,8 @@ pub struct Patch {
     /// The build's `random` seeds -- the integers hvcc's generated C passes to
     /// `cRandom_init(&cRandom_<id>, <seed>)` for each user `random` box (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R2] [R3]),
     /// one per box in FILE order (the internal `render-emit-*` option `--random-seed s1[,s2..]`, read by
-    /// the harness from hvcc's own C, as `--noise-seed`). `None` (every earlier path): no seed is known
-    /// and an unseeded `random` output keeps its cycle-47 refusal.
+    /// the harness from hvcc's own C, as `--noise-seed`). `None`: no seed is known
+    /// and an unseeded `random` output is refused.
     pub random_seeds: Option<Vec<i64>>,
     /// The `-fcompat=hvcc|libpd|pdlang` switch (docs/DESIGN-compat.md), carried to the lowering as
     /// one value. `Pdlang` is the default.
@@ -582,7 +582,7 @@ pub(crate) fn file_has_sigctl<'a>(segs: impl Iterator<Item = &'a str>) -> bool {
 /// let object `i` an `inlet~`; `is_sig_src(i)`: does node `i` have a SIGNAL outlet 0. Returns the
 /// new parent edge list (the child's edges appended after the parent's, as before).
 ///
-/// A plain `inlet` is the cycle-41 rule, unchanged: an edge into the sub-patch's inlet k is
+/// A plain `inlet` is the control flattening's rule, unchanged: an edge into the sub-patch's inlet k is
 /// replaced in place by the edges out of its k-th let object; an inner edge INTO a plain `inlet`
 /// object is kept as it is. An `inlet~` (hvcc HIrInlet [L1-L3]): its outlet 1 is a
 /// CONTROL outlet. When the parent connects a signal into inlet k, outlet 0 is a signal outlet: a
@@ -765,7 +765,7 @@ pub const SIG_LET_INNER_INLET: usize = 1;
 /// sequence and `outlet` + `outlet~` in another (pd2hv `PdGraph.add_object`, [P5]); `is_sig(i)`: is
 /// let object `i` an `inlet~` / `outlet~`. Returns (the new parent edge list, the let objects to drop).
 ///
-/// * A plain `inlet` / `outlet` is the cycle-41 rule (as [`splice_child`] without `inlet~`): an edge
+/// * A plain `inlet` / `outlet` is the control flattening's rule (as [`splice_child`] without `inlet~`): an edge
 ///   into the box's inlet k is replaced IN PLACE by the edges out of the k-th let; the child's edges
 ///   into a plain `outlet` j are replaced by the parent's edges out of the box's outlet j (appended
 ///   with the child's edges); an inner edge into a plain `inlet` object is kept as it is.
@@ -1668,7 +1668,7 @@ mod tests {
 
     /// DoD: parse test-osc.pd into the expected nodes (dac~ idx 0, osc~440 idx 1,
     /// osc~880 idx 2) and the two connections. This all-`#X obj` patch must be
-    /// UNCHANGED by the cycle-9 index-rule correction (the corrected rule gives
+    /// the same under the all-`#X obj` index rule and the general one (both give
     /// identical indices because every node here is an `#X obj`).
     #[test]
     fn parses_test_osc_nodes_and_edges() {
@@ -1762,8 +1762,8 @@ mod tests {
     /// index 2 — and the `#X connect 3 0 2 0` / `#X connect 4 0 2 1` below would
     /// reference nodes 3 and 4 that DO NOT EXIST (only 0,1,2 were created),
     /// i.e. the old rule MIS-RESOLVES this patch. So this test genuinely
-    /// exercises the index shift and would FAIL under the pre-cycle-9 rule
-    /// (verified: it panics "5 nodes: left 3 right 5" under the old rule).
+    /// exercises the index shift and would FAIL under an all-`#X obj` rule
+    /// (it panics "5 nodes: left 3 right 5" there).
     #[test]
     fn mixed_node_patch_wires_correctly_under_index_shift() {
         let pd = "#N canvas 0 0 400 300 10;\n\

@@ -1415,7 +1415,7 @@ mod sigset_cycle169 {
                 ),
                 "which a `tabwrite~` writes (a re-targeted reader over a `tabwrite~` table is not built)",
             ),
-            // A float into the reader, from a message box (the cycle-168 coupling text), and a `set` relayed by a `t a`.
+            // A float into the reader, from a message box (the coupling text), and a `set` relayed by a `t a`.
             (
                 patch(
                     "tabread~",
@@ -1772,7 +1772,7 @@ mod strict_tests {
 
     #[test]
     fn b50_unknown_box_anywhere_is_refused() {
-        // The judge's cycle-47 reproducer: an unconnected unknown box beside a working chain.
+        // The reproducer: an unconnected unknown box beside a working chain.
         let e = chk(CHAIN, "#X obj 100 100 foobarxyz 3;", CHAIN_CONN).unwrap_err();
         assert!(
             e.starts_with("control: `foobarxyz` (node 3): class `foobarxyz`"),
