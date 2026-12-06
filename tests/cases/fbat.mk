@@ -675,8 +675,9 @@ fbat-f85_bg09-libpd fbat-f85_bg09-pdlang: golden/libpd/fbat-f85_bg09.out
 	exact $@ $^
 	trace $@ $^
 
-fbat-f85_bg09-hvcc:
-	refused $@ $^ '`bang~` (object 0): creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path: `bang~` takes at most 0 creation arg(s) in hvcc'"'"'s libs/pd/bang~.pd'
+fbat-f85_bg09-hvcc: golden/hvcc/fbat-f85_bg09.out
+	exact $@ $^
+	trace $@ $^
 
 # f85_kn13: [knob 50 0 127]
 fbat-f85_kn13-libpd fbat-f85_kn13-pdlang:

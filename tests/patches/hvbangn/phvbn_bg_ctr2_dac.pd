@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 bang~ 5 7;
+#X obj 20 60 f;
+#X obj 60 60 + 1;
+#X obj 20 100 print c;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 1 1;
+#X connect 1 0 3 0;
+#X obj 300 250 osc~ 440;
+#X obj 300 300 dac~;
+#X connect 4 0 5 0;
