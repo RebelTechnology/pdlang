@@ -35,7 +35,7 @@ use super::super::queue_init::qwc;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
     emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, Builder, Context,
-    IntPredicate, IntValue, OscInstance, Patch, PointerValue, Signal,
+    FilterInstance, FilterKind, IntPredicate, IntValue, OscInstance, Patch, PointerValue, Signal,
 };
 use super::fft::{elem, for_range, load_f, store_f};
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
@@ -52,9 +52,11 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// receiver reads its sender's window of the same run or of the previous one); [`check`] refuses a pair across the
 /// region's edge. `cos~` is Pd's per-sample table lookup with no state and no use of the rate or the block length
 /// (`src/d_osc.c` 159-170, `src/d_osc.h` 22-47), so it runs in a canvas of any overlap; `abs~` is a per-sample
-/// `fabs` with neither (`abs_tilde_perform`, `src/d_math.c` 802-836).
+/// `fabs` with neither (`abs_tilde_perform`, `src/d_math.c` 802-836). The per-sample filters of [`REGION_FILTERS`] run
+/// their Pd loop over the canvas's `N` samples with their state carried across runs ([`Body::filt_slots`]).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
+        || REGION_FILTERS.contains(&name)
         || matches!(
             name,
             "cos~"
@@ -75,6 +77,37 @@ pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
                 | "r~"
         )
 }
+
+/// The per-sample filters a region holds. Pd's perform routine of each is one loop over the canvas's block length `n`
+/// with its state in the object (`src/d_filter.c`: `sighip_perform` 52-81, `siglop_perf_scalar` / `_vector` 170-222,
+/// `sigbp_perform` 325-351, `sigbiquad_perform` 410-435, `sigsamphold_perform` 523-543, `sigrpole_perform` 599-618,
+/// `sigrzero_perform` 672-690, `sigrzero_rev_perform` 744-762, `sigcpole_perform` 824-854, `sigczero_perform` 917-944,
+/// `sigczero_rev_perform` 1007-1036, `slop_tilde_perform` 1106-1155; `sigvcf_perform`, `src/d_osc.h` 131-192): nothing
+/// reads `n` but the loop count, so in a region each runs as at the root, over `N` samples a run. The ones with a
+/// `PD_BIGORSMALL` flush of their state at the block's end (all but `biquad~`, which flushes per sample, `samphold~`,
+/// `rzero~`, `rzero_rev~`, `czero~` and `czero_rev~`, which have none) flush after the run's `N`th sample
+/// ([`Body::filt_slots`]). The classes of [`REGION_RATE_FILTERS`] also take a coefficient from the canvas's rate.
+pub(in crate::lower) const REGION_FILTERS: &[&str] = &[
+    "lop~",
+    "hip~",
+    "bp~",
+    "vcf~",
+    "slop~",
+    "rpole~",
+    "rzero~",
+    "rzero_rev~",
+    "cpole~",
+    "czero~",
+    "czero_rev~",
+    "biquad~",
+    "samphold~",
+];
+
+/// The filters of [`REGION_FILTERS`] whose coefficient Pd takes from the canvas's sample rate `sp[0]->s_sr` at DSP
+/// time (`siglop_dsp` 224-230, `sighip_dsp` 113-120, `sigbp_dsp` 353-360, `slop_tilde_dsp` 1157-1163 in
+/// `src/d_filter.c`; `sigvcf_dsp`, `src/d_osc.c` 330-336). At overlap 1 that is the patch's rate, which their lowering
+/// takes; a canvas with a larger overlap runs at `O` times it, which is not built for them ([`check`]).
+pub(in crate::lower) const REGION_RATE_FILTERS: &[&str] = &["lop~", "hip~", "bp~", "vcf~", "slop~"];
 
 /// A `send~` / `s~` (`true`) or `receive~` / `r~` (`false`) box and the name it binds (empty for none, as Pd's
 /// `A_DEFSYM`); `None` for every other box, and for a name that is not one symbol.
@@ -817,8 +850,25 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     if c == 0 {
         return Ok(());
     }
-    let (n, _) = params(b)?;
+    let (n, period) = params(b)?;
     sendrecv_refusal(p, b, c, n)?;
+    // A filter whose coefficient Pd takes from the canvas's rate runs at `O` times the patch's rate in a canvas with an
+    // overlap `O` above 1, which its lowering (the patch's rate) does not take.
+    let overlap = n / (period * TICK as usize);
+    if let Some(f) = signal
+        .iter()
+        .filter(|s| overlap > 1 && REGION_RATE_FILTERS.contains(&s.name.as_str()))
+        .min_by_key(|s| s.index)
+    {
+        return Err(err(
+            b,
+            &format!(
+                "`{}` (node {}) inside a `block~` canvas of overlap {} is not built (Pd takes its coefficient from the \
+                 canvas's sample rate, {} times the patch's)",
+                f.name, f.index, overlap, overlap
+            ),
+        ));
+    }
     // A transform runs over the canvas's block length: Pd posts "fft: blocksize (N) not a power of 2" and outputs zeros
     // for any other (`src/d_fft.c:110-119`, `:206-214`), which is not built.
     if let Some(f) = signal
@@ -1314,6 +1364,11 @@ pub(in crate::lower) struct Body {
     /// not after every 64 samples of the run. (`phasor~` keeps its phase on Pd's 2^-32-cycle grid across a block, with
     /// no rounding at its end: `src/d_osc.c` 87-112.)
     osc_slots: Vec<usize>,
+    /// The filter slots of the graph's filters ([`REGION_FILTERS`]). Pd flushes a pd filter's `PD_BIGORSMALL` state at
+    /// the end of each block of the canvas, once per `N` samples; [`emit`] sets the block count of each slot that has one
+    /// ([`filt_count_word`]) to `64 - N` at each run's start, so the flush after its 64th counted sample falls after the
+    /// run's last sample and not after every 64 samples of the run.
+    filt_slots: Vec<usize>,
 }
 
 /// The [`Signal::Ctl`] leaves of `sig`, into `out`.
@@ -1415,7 +1470,7 @@ impl Body {
                         || s.tap_stores.iter().any(|(g, _)| holds_tabrecv(g))
                 })
             });
-        let (mut rate_slots, mut osc_slots) = (Vec::new(), Vec::new());
+        let (mut rate_slots, mut osc_slots, mut filt_slots) = (Vec::new(), Vec::new(), Vec::new());
         let mut all: Vec<&Signal> = trees.iter().collect();
         all.extend(tab_rings.iter().map(|r| &r.store));
         all.extend(stores.iter().map(|(_, s)| s));
@@ -1427,6 +1482,7 @@ impl Body {
         }
         for g in all {
             rate_slots_of(g, &mut rate_slots, &mut osc_slots);
+            filt_slots_of(g, &mut filt_slots);
         }
         // At overlap 1 the canvas runs at the patch's rate: the step scale stays (`1 / O` is 1).
         if sh.overlap() == 1 {
@@ -1497,6 +1553,7 @@ impl Body {
             overlap: sh.overlap(),
             rate_slots,
             osc_slots,
+            filt_slots,
         })
     }
 }
@@ -1517,6 +1574,48 @@ fn rate_slots_of(sig: &Signal, sig_out: &mut Vec<usize>, osc_out: &mut Vec<usize
         }
         true
     });
+}
+
+/// The filter slots in `sig` of its filter nodes, into `out` (each kind's block count, if any: [`filt_count_word`]).
+fn filt_slots_of(sig: &Signal, out: &mut Vec<usize>) {
+    sig.visit_once(&mut |s| {
+        let slot = match s {
+            Signal::RPole(_, i, _)
+            | Signal::HipGain(_, i, _)
+            | Signal::RPoleSig(_, i, ..)
+            | Signal::Biquad(_, i, _)
+            | Signal::CFilt(_, _, i, ..) => Some(*i),
+            _ => None,
+        };
+        if let Some(i) = slot {
+            if !out.contains(&i) {
+                out.push(i);
+            }
+        }
+        true
+    });
+}
+
+/// The i32 word of a pd filter slot that counts the samples of Pd's block for the block-end `PD_BIGORSMALL` flush
+/// (`eval.rs`: word 1 of a [`super::super::PD_FILT_WORDS`] slot, word 2 of a `cpole~` / `vcf~` one, `bp~`'s count
+/// cell); `None` for a slot without one (an hvcc-mode filter, `biquad~`, `rzero~`, ...).
+fn filt_count_word<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    f: &FilterInstance<'ctx>,
+) -> Option<PointerValue<'ctx>> {
+    match f.kind {
+        FilterKind::PdLop
+        | FilterKind::PdLopSig
+        | FilterKind::PdHip
+        | FilterKind::PdRPole
+        | FilterKind::PdSlop => Some(pd_osc_word(builder, i32t, f.ym_ptr, 1, "reg.filt.cnt")),
+        FilterKind::PdCPole | FilterKind::PdVcf => {
+            Some(pd_osc_word(builder, i32t, f.ym_ptr, 2, "reg.filt.cnt"))
+        }
+        FilterKind::PdBp => f.bq.as_ref().map(|q| q.ym1),
+        _ => None,
+    }
 }
 
 /// Seed the memo with the window sample `s`'s index, the place `tabreceive~` reads its table at.
@@ -1623,6 +1722,13 @@ pub(in crate::lower) fn emit<'ctx>(
         let o = &env.oscs[i];
         if o.pd && !pd_osc_1word_node(env.module, o.node_index) {
             let cp = pd_osc_word(builder, i32t, o.phase_ptr, 3, "reg.osc.cnt");
+            let start = i32t.const_int((TICK as i64 - n as i64) as u64, true);
+            builder.build_store(cp, start).unwrap();
+        }
+    }
+    // Pd's block-end flush of a pd filter's state falls after the run's `N`th sample ([`Body::filt_slots`]).
+    for &i in &body.filt_slots {
+        if let Some(cp) = filt_count_word(builder, i32t, &env.lops[i]) {
             let start = i32t.const_int((TICK as i64 - n as i64) as u64, true);
             builder.build_store(cp, start).unwrap();
         }
