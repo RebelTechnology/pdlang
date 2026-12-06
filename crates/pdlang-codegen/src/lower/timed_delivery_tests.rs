@@ -144,8 +144,8 @@ fn deferred_list_store_send_delivery() {
 /// receiver at once (`x_list.c:373-397`), so F prints in its trigger's instant and depth-first order, before P (the
 /// `t b b b b` outlet after it), and at the `del 30` (1440) the stored list is already `5 8`. Nothing waits for a
 /// block start, so every host partition gives the same prints (libpd agrees:
-/// crates/pdlang-codegen/testdata/pdsends/results.txt, p52c rows). Checked only once `control::PD_LS_SEND_SYNC` is on
-/// (crates/pdlang-codegen/testdata/pdsends/pdprint109-sync.patch); while it is off the send keeps hvcc's next-block deferral.
+/// crates/pdlang-codegen/testdata/pdsends/results.txt, p52c rows). Skipped if `control::PD_LS_SEND_SYNC` is
+/// off, where the send keeps hvcc's next-block deferral.
 #[test]
 fn pd_list_store_send_synchronous_timed() {
     if !pdlang_control::control::PD_LS_SEND_SYNC {
