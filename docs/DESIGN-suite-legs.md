@@ -1377,7 +1377,12 @@ Point 2, coverage (`make -C tests coverage-behaviour PD_SRC=...` and `make -C te
 in the CI container):
 
     coverage behaviour: 634 of 791 cells of 210 in-scope objects, 80.2% (target 80%)
-    CODECOV
+    coverage code: 83791 of 96876 lines of pdlang's sources, 86.5% (target 80%)
+
+Both are over the target; behaviour by 2 cells (632 is 79.9%). The code reading's rows ran with `OWL_HOSTMATH`
+unset (the tests leg builds the OWL map first, `ci/run.sh` `inexact_map`; `coverage-code` does not), so the 35
+`-fmathowl` / `-fsingleowl` rows' 56 checks failed before a compile (`OWL_HOSTMATH is unset`, the row's log): the
+reading lacks the lines only those builds reach, and every other row's checks passed.
 
 Point 4, the census (section 7's script, with three fixes: a file under `crates/*/testdata/` is classed by what reads
 it, as a `harness/testdata/` file is, not as `crates/` code, which had classed seven `harness/testdata/` entries
