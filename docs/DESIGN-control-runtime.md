@@ -4684,13 +4684,19 @@ loop stays unrolled:
   hvcc mode trips first on a longer loop through `metro`'s immediate output and `change` (`targets` 26 / 25, `todo`
   4 / 3, `rand_cells` 3 / 2 block the rollback).
 
-The minimal form of the first shape is also wrong today in a way that hides behind it: a metro-driven `[3(` ->
-`[until]` -> `[print]` fails with "internal: the shared run-time queue dispatch program differs from the flat one" (base
-and branch), and with a `[random 2]` in the body it is the depth cause, entered 40 times. The internal error's cause
-(measured by printing both canonical bodies): until.pd's counter re-enters `t f f` with a run-time float, so pass 0 (no
-memo) unrolls to `MAX_DEPTH`, marks the header `widen` and retries with the float bound to a fresh local (`+ -0.0`),
-while pass 1 meets its own busy memo key first, marks the header `flat` only and retries without that binding: the two
-loops carry different locals. hvcc mode keeps this; libpd / pdlang mode no longer uses until.pd on the queue (section 87).
+The minimal form of the first shape, a metro- or host-driven `[3(` -> `[until]` -> `[print]`, builds in every mode.
+hvcc mode expands `until` into hvcc's `until.pd`, whose counter re-enters `t f f` with a run-time float (measured by
+printing both canonical bodies): pass 0 (no memo) unrolls to `MAX_DEPTH`, marks the header `widen` and retries with the
+float bound to a fresh local (`+ -0.0`), while pass 1 meets its own busy memo key first and marks the header `flat`
+only. Pass 1 binds the float for a `flat` header as pass 0 does for a `widen` one (`qsim.rs`, the widened retry), in
+every mode, so the two passes' loops carry the same locals and the shared program equals the flat one; the pd modes,
+whose `until` is not until.pd on the queue (section 87), took that binding already. The compliance suite's
+`tests/cases/hvuntil.mk` rows build such loops from `[r go @hv_param 0 1 0]` and match hvcc's C exactly, trace
+line-exact: `[4(` -> `until` -> `print` (hvuntil-plain), a `[f]` x `[+ 1]` counter body (hvuntil-fctr) and the counter
+beside a `[delay 10]` the loop's bangs restart (hvuntil-delonly). A counter body that sends into a `[pipe 10]`
+(hvuntil-pipe) is refused with the pd modes' loop text (its pending messages are not bounded in a loop). A host-driven
+`[3(` -> `until` -> `[random 2]` -> `print` now builds in hvcc mode too (`queue: OK`; not rendered against hvcc); the
+metro-driven one with a `[random 2]` stopped at the depth cause, entered 40 times, when measured before this fix.
 
 **What a fix takes** (measured only where stated; none of it raises a limit):
 

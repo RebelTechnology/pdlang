@@ -2058,10 +2058,11 @@ impl<'a> QSim<'a> {
             if !(me.widen || me.flat) || at.outer_marked || !self.loop_rollback_keyed(&snap, true) {
                 return Ok(Some(Err(e)));
             }
-            // Pass 0 forms a loop only through `widen`, which binds the message's floats to new locals; in the pd
-            // modes pass 1 binds them too where its memo found the re-entry first (`flat`), as its program must be
-            // pass 0's (a procedure re-entered with a run-time float, now that every procedure builds there).
-            let widen = me.widen || (me.flat && self.p.compat.follows_pd());
+            // Pass 0 forms a loop only through `widen`, which binds the message's floats to new locals; pass 1 binds
+            // them too where its memo found the re-entry first (`flat`), as its program must be pass 0's (a
+            // procedure re-entered with a run-time float: a pd-mode `until`'s counter, or hvcc's `until.pd`
+            // abstraction, whose counter re-enters the same way).
+            let widen = me.widen || me.flat;
             // In the pd modes a widened header outside an `until` re-enters through user boxes' outlets, so it
             // counts them from its first generation (generated again, a loop that made a target or a delay would
             // not roll back).
