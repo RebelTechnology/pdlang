@@ -1,4 +1,4 @@
-# DESIGN — Live control in a region: messages into and out of a reblocked canvas in libpd / pdlang mode (G6, DEL5)
+# DESIGN — Live control in a region: messages into and out of a reblocked canvas in libpd / pdlang mode
 
 A *region* is a sub-canvas whose `block~ N [overlap]` reblocks it (`docs/DESIGN-block-unit.md` 2.4): pdlang lowers it as
 one block unit whose inner graph runs over `N` samples every `P = N / (64 overlap)` ticks. *Live control* is any
@@ -7,8 +7,7 @@ leaves them (`bang~`). It is the first refusal of three FFT corpus patches (I04 
 timbre.stamp) and the second of the fourth (I07 phase vocoder), in both pd modes. hvcc mode has no region (the region
 checks run in pd mode only, `crates/pdlang-codegen/src/lower/switch.rs:216`) and is untouched by everything below.
 
-Evidence: `$LOOP_ROOT/.10km/evidence/cycle294-worker2-5xf7z2ju/` (`libpd/` the probe results, `census/` the
-`blockers.py` runs). Pd's source is cited at f009fd8d, pdlang's at the base of this document (main 58a9cf1f).
+Pd's source is cited at f009fd8d, pdlang's at the base of this document (main 58a9cf1f).
 
 ## 1. Pd's behaviour (measured)
 
@@ -96,14 +95,13 @@ by name (section 3).
 
 ### 1(e) The census: every live-control form of I04L-I07L
 
-`harness/blockers.py` on the planner's copies (`mkcopies.sh`: each patch with `[loadbang] -> [level 1(` into its
+`harness/blockers.py` on copies of the patches (each patch with `[loadbang] -> [level 1(` into its
 `output~`), `-I` Pd's `extra/`, a release build of 58a9cf1f, each region kept (`loadfix` applied): libpd and pdlang mode
-give the same rows (`census/blk_libpd.txt`, `blk_pdlang.txt`, json beside them; the planner's census is reproduced row
-for row). The forms, read from the patches (node = canvas `* 1048576 +` box):
+give the same rows. The forms, read from the patches (node = canvas `* 1048576 +` box):
 
 | patch | box (node) | fed by | writes | the kernel reads it |
 |---|---|---|---|---|
-| I04L | `r mask-level -> *~` (1048577) inlet 1, `pd fft-analysis` | host (`r`, D102); the root number box's clickable `0` / `15` | a scalar inlet | yes, per run |
+| I04L | `r mask-level -> *~` (1048577) inlet 1, `pd fft-analysis` | host (`r`, a host receiver under the default receive rule); the root number box's clickable `0` / `15` | a scalar inlet | yes, per run |
 | I04L | `r make-mask -> t b f -> [0( / / / floatatom -> <` (2097165 ...) in `pd calculate-mask` | host (`r`), the root's clickable `[; make-mask 2000(` | control state only (`<`'s limit, `f`) | no |
 | I04L | `bang~` (2097156) `-> spigot -> f / + 1 -> t f f -> < -> spigot, sel 0 -> [0(` and `+ 1 -> expr 1/$f1 -> floatatom` into `*~` (2097161) inlet 1 | `bang~` of the region, once a run | a scalar inlet (the running mean's weight) | yes |
 | I04L | `r window-msec -> / 4 -> floatatom`, `/` | load (`pd hann-window`'s `s window-msec`) | control only | no |
@@ -112,7 +110,7 @@ for row). The forms, read from the patches (node = canvas `* 1048576 +` box):
 | I05L | `r window-size -> [set $1 4( -> block~`; `-> expr 2/(3*$f1) -> *~ 0` inlet 1 | load (folded) | block size; a scalar | at build |
 | I06L | `r squelch -> expr` (1048595) `-> clip~` (1048592) inlet 2 | the root number box (send `squelch`) set to 30 by `[loadbang] -> [30(`; host by `r squelch` | a scalar inlet | yes |
 | I06L | the `window-size` pair of I05L | load (folded) | block size; a scalar | at build |
-| I07L | `r window-size -> [set $1 4( -> block~` (1048600) | `[loadbang] -> [; window-size 2048 ...(`; the root number box whose receive name is `window-size` is a host entry only under `--host-receive-all` or `--host-receive=window-size` (ESC41 B') | the block size | at build: folded to `2048 4` under the default receive rule, else refused |
+| I07L | `r window-size -> [set $1 4( -> block~` (1048600) | `[loadbang] -> [; window-size 2048 ...(`; the root number box whose receive name is `window-size` is a host entry only under `--host-receive-all` or `--host-receive=window-size` (the default receive rule, section 6 Q1) | the block size | at build: folded to `2048 4` under the default receive rule, else refused |
 | I07L | `r window-size -> expr 2/(3*$f1) -> *~` (1048588) inlet 1; `r lock -> *~` (1048620, 1048621) inlet 1 | load and host; host | scalar inlets | yes |
 | I07L | read-windows `bang~` (2097158) `-> f` (location) `-> + / * ... -> -` (2097213) `-> tabread4~` (2097201, 2097202) inlet 1 | `bang~`, once a run; `r speed`, `r location`, `r transpo`, `r auto`, `r rewind` (host) | a table point (the onset) | yes |
 | I07L | read-windows `- -> b -> f -> pack f f -> [0 \, $1 $2( -> line~` (2097159) `-> tabread4~` index, `-~` | `bang~`, once a run | a `line~` target and ramp | yes |
@@ -187,7 +185,7 @@ in which its region ran.
    (from node 2097213 into inlet 1)"), a `set` through `pd_sigset_box`.
 
 Nothing changes in the ring arithmetic of 2.4 or in hvcc mode. The static loadbang schedule keeps refusing a region with
-live control (a host receive sends a patch to the run-time queue, D102, and every corpus patch here is on the queue for its
+live control (a host receive sends a patch to the run-time queue, and every corpus patch here is on the queue for its
 message-driven `tabwrite~` anyway).
 
 ## 3. Refusals kept, and warnings
@@ -218,8 +216,7 @@ adds no `-W` name (`docs/CLI.md` "Warnings").
 
 ## 4. The rows that pin it
 
-plibpd rows (`harness/plibpd.py`, both pd modes, inf dB and line-exact the bar), named `prc_*` until the Curator assigns
-`p<digits>` prefixes. plibpd sends host events only at its 512-frame block starts, so a row takes them from row `c`'s
+plibpd rows (`harness/plibpd.py`, both pd modes, inf dB and line-exact the bar), named `prc_*`. plibpd sends host events only at its 512-frame block starts, so a row takes them from row `c`'s
 offsets (512 = before tick 8, 1536 = tick 24) as `send NAME 0 v` lines after the 1st and 3rd `process 512`; the `b` rows
 (100, 700) stay libpd-only references of the rule.
 
@@ -374,11 +371,11 @@ I05L and I06L compile in both pd modes; I07L's rows 1-5 are unchanged and its Ha
 run-time `s` to its table (node 9437200, the `resize` from the host-set window size) instead of the order text.
 
 **Seam: I07L's load-time block size and `lrshift~` in a region.** *Done* (docs/DESIGN-block-unit.md BT5b14), libpd /
-pdlang mode; hvcc mode unchanged. Operator decision ESC41 (B'): under the default receive rule (D102) a value GUI's
+pdlang mode; hvcc mode unchanged. Under the default receive rule (section 6, Q1) a value GUI's
 receive that the patch also sends to is no host entry, so I07L's root number box receiving `window-size` is a readout,
 the click-only `[512(` .. `[4096(` boxes never fire (`unit/dead.rs`), and `pd fft-analysis`'s `block~` takes the
-load-time `set 2048 4` with no warning (`unit/loadfix.rs`, which asks `pdlang_control::control::name_exposed`, D102's
-rule, whether a GUI's receive is a host source). Under `--host-receive-all`, or with `--host-receive=window-size`, the
+load-time `set 2048 4` with no warning (`unit/loadfix.rs`, which asks `pdlang_control::control::name_exposed`, the
+receive rule, whether a GUI's receive is a host source). Under `--host-receive-all`, or with `--host-receive=window-size`, the
 `block~` keeps its message and its refusal text (the queue's `tabwrite~` coupling). `lrshift~` inside a region runs Pd's
 kernel (`extra/lrshift~/lrshift~.c`) over the canvas's block length as an emitted unit (`unit/lrshift.rs`); at the root
 it stays the shim-run external. Rows `p331a` .. `p331r` (`tests/cases/vanobj.mk`: the
@@ -407,7 +404,7 @@ run-time `soundfiler read`), then it compiles.
 | I06L | none | none (`-fembed-files`): compiles, as I05L; a copy with `output~`'s level connected is >= 90 dB vs libpd | - |
 | I07L | `soundfiler` only (seam "a `send~` / `receive~` pair in a region": the pair in `pd fft-analysis` builds) | the run-time `soundfiler read` in `pd insample` (row 1), then compiles | `soundfiler` (docs/DESIGN-soundfiler.md) |
 
-Order by patches moved: step 1 (I05L, I06L to `soundfiler`), then `sf-embed` and the Hann-writer order (B112 (a)) with
+Order by patches moved: step 1 (I05L, I06L to `soundfiler`), then `sf-embed` and the Hann-writer order with
 the run-time `resize` (both needed by I05L and I06L), then `adc~` beside a unit; step 2 then step 3 move I04L and I07L
 only as far as their own later rows.
 
@@ -418,8 +415,7 @@ also comes from the number box whose receive name is `window-size` (`I07.phase.v
 resize the canvas at run time to any size. Options: (A) keep refusing (I07L never renders); (B) compile for the
 load-time size and ignore a run-time `window-size` (a `-W` warning at compile time: not Pd's behaviour once a host
 sends it); (C) build a set of sizes named at compile time (an option) and switch at run time (rings and transforms per
-size). Recommendation: A for now; B only if the operator accepts a documented deviation for a size the host never
-changes. *Decided* (ESC41, B'): under the default receive rule the number box is no host entry (the patch sends to its
+size). *Decided* (option B'): under the default receive rule the number box is no host entry (the patch sends to its
 receive name), so the load-time size is Pd's behaviour, with no deviation; `--host-receive-all` keeps A (section 5,
 seam "I07L's load-time block size").
 
