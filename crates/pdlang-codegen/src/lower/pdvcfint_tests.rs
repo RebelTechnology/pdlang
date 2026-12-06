@@ -4,7 +4,7 @@
 //! a Rust model of each form, the JIT of each emitter, and whole `vcf~` patches against the double form's reference
 //! model over a sweep of centre frequencies. The exhaustive runs (all 2^31 non-negative patterns, and every u32
 //! low word for the fraction's conversion) are `#[ignore]`d: run them in release
-//! (`ci/test.sh --release pdvcfint_cycle136 -- --ignored`).
+//! (`ci/test.sh --release pdvcfint_tests -- --ignored`).
 use super::*;
 use crate::lower::pdvcf_tests as c120;
 use crate::lower::*;
