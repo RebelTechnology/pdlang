@@ -226,9 +226,10 @@ fn pd_mode_refusals_name_their_cause() {
             assert!(e.contains(want), "{:?} {}: {}", mode, body, e);
             assert!(e.contains("`fexpr~` (node 2)"), "{}", e);
         }
-        // A message into an inlet: a method such as `clear`, a bang, or a float into an inlet that also takes a
-        // signal (a float alone is the inlet's value: sigexpr/inlets_tests.rs).
-        for (msg, sig) in [("clear", false), ("bang", false), ("4", true)] {
+        // A message into an inlet: a method not lowered such as `clear x1` (a bare `clear`, `stop` and `start` are:
+        // sigexpr/fxmeth_tests.rs), a bang, or a float into an inlet that also takes a signal (a float alone is the
+        // inlet's value: sigexpr/inlets_tests.rs).
+        for (msg, sig) in [("clear x1", false), ("bang", false), ("4", true)] {
             let p = from_text(
                 &format!(
                     "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 {};\n\
