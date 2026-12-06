@@ -1,6 +1,6 @@
 //! pdlang codegen layer: the IR lowering ([`lower`]: the graph walk that
 //! lowers a parsed patch to LLVM IR, `pdlang_render` or the persistent-state ABI of docs/STATE-ABI.md),
-//! the LLVM IR mid-end pipeline run before every emit ([`midend`], cycle 113, B114), the
+//! the LLVM IR mid-end pipeline run before every emit ([`midend`]), the
 //! load -> build -> verify sequence both CLI halves call ([`compile`]), and (this module) target setup
 //! and object emission for native, wasm32 and thumbv7em (Cortex-M4F, or the M7: [`ARM_CPUS`]) through pdlang's own inkwell
 //! `TargetMachine`s. It depends on the front end (`crates/pdlang-front`) and the control layer
@@ -92,14 +92,14 @@ pub fn emit_arm_object_cpu(
 }
 
 /// Emit `module` to an object file at `out` for an ARBITRARY triple, via
-/// pdlang's OWN inkwell `TargetMachine` (charter G3/D8 — NOT clang). The module
+/// pdlang's OWN inkwell `TargetMachine` (NOT clang). The module
 /// is stamped with the target's triple + data layout first, so pointer size and
 /// alignment are correct for the target (e.g. 32-bit pointers on wasm32). The
 /// SAME `module` (e.g. a `build_module_from_graph` result) can thus be emitted for native and
 /// wasm32 with only the triple/CPU/features changing — the one-IR-many-targets
 /// mechanism. The triple is NORMALIZED first (as `llc -mtriple` does):
 /// the TargetMachine derives float ABI etc. from the parsed environment, which
-/// a non-normalized `arch-vendor-env` string loses (R17). Already-normalized
+/// a non-normalized `arch-vendor-env` string loses. Already-normalized
 /// triples (e.g. `wasm32-unknown-unknown`) are unchanged by this. Returns the
 /// normalized triple string used. Runs no mid-end (-O0, see [`emit_native_object`]).
 pub fn emit_object_for_triple(
@@ -140,11 +140,8 @@ pub fn emit_object_for_triple_opt(
     module.set_triple(&triple);
     module.set_data_layout(&tm.get_target_data().get_data_layout());
     // wasm32 has no fused f32 op, so `llvm.fma.f32` lowers to a call to the
-    // libc `fmaf`. Cycles 27-29 replaced it with a private IR helper because
-    // wasi-sdk-12's musl `fmaf` mis-rounded (R20); wasi-sdk 34's `fmaf` is
-    // correctly rounded (cycle 30, B5: 0 mismatches vs glibc on 6,500,002
-    // triples, 35ea9b65:harness/evidence/fmaf-wasi34-cycle30/), so the intrinsic is
-    // emitted as-is on every target.
+    // libc `fmaf`. wasi-sdk 34's `fmaf` is correctly rounded (0 mismatches vs
+    // glibc on 6,500,002 triples), so the intrinsic is emitted as-is on every target.
     midend::run(module, &tm, opt)?;
     tm.write_to_file(module, FileType::Object, out)
         .map_err(|e| e.to_string())?;
@@ -280,7 +277,7 @@ pub fn emit_native_object_cpu(
             &triple,
             &cpu_name,
             &features,
-            // cycle 6b (D24 option c): backend OptimizationLevel::Aggressive governs
+            // Backend OptimizationLevel::Aggressive governs
             // SelectionDAG / instruction selection only. The IR mid-end is
             // `midend::run` below. Native emit path only; the
             // wasm/ARM path (emit_object_for_triple) stays at Default.
@@ -317,7 +314,7 @@ mod tests {
         build_module_from_graph(ctx, name, &patch).expect("test-osc.pd lowers")
     }
 
-    /// G3/C4: the test-osc module must be valid LLVM IR (verifier-clean).
+    /// The test-osc module must be valid LLVM IR (verifier-clean).
     #[test]
     fn test_osc_module_verifies() {
         let ctx = Context::create();
@@ -341,10 +338,10 @@ mod tests {
         assert_eq!(f.count_params(), 4, "pdlang_render must take 4 params");
     }
 
-    /// Charter C2: fast-math is opt-in per kernel, NEVER global. The osc~
+    /// Fast-math is opt-in per kernel, NEVER global. The osc~
     /// kernel must carry ZERO fast-math flags in its emitted IR — the automated
     /// guard against a global `-ffast-math` creeping in (it would silently break
-    /// G1 parity).
+    /// hvcc parity).
     #[test]
     fn test_osc_has_no_fast_math() {
         let ctx = Context::create();
@@ -423,7 +420,7 @@ mod tests {
     /// Asserts the AAPCS build attributes LLVM records for the TargetMachine it
     /// actually used: Tag_ABI_VFP_args (28) = 1 "VFP registers" (hard-float CC),
     /// Tag_FP_arch (10) = 6 "VFPv4-D16", Tag_ABI_HardFP_use (27) = 1 "SP only".
-    /// The cycle-24 emission (un-normalized triple + `+vfp4`) has NO tag 28 and
+    /// An emission with an un-normalized triple and `+vfp4` has NO tag 28 and
     /// Tag_FP_arch = 5 (VFPv4, D32 + double precision) — this test fails on it.
     #[test]
     fn arm_object_is_hard_float_fpv4_sp_d16() {
@@ -494,9 +491,8 @@ mod tests {
         );
     }
 
-    /// wasm32 and ARM keep `llvm.fma.f32` unchanged (the
-    /// cycle-27 helper is gone); the wasm32 object imports libc `fmaf`, and
-    /// no fast-math flag appears (C2).
+    /// wasm32 and ARM keep `llvm.fma.f32` unchanged (no private helper);
+    /// the wasm32 object imports libc `fmaf`, and no fast-math flag appears.
     #[test]
     fn wasm32_and_arm_keep_llvm_fma() {
         init_all_targets();

@@ -1,4 +1,4 @@
-//! Cycle 156 (M8 part 3 step 2, docs/ARCHITECTURE.md O4 / D2): the compile sequence the two
+//! The compile sequence (docs/ARCHITECTURE.md O4) the two
 //! command-line halves share, load -> build -> verify ([`build`]) and the object emit
 //! ([`emit_object`]).
 //!
@@ -68,7 +68,7 @@ pub struct Request<'a> {
     pub abi: Abi,
     /// The `-I <dir>` abstraction folders, in command-line order (empty: today's lookup).
     pub include: &'a [String],
-    /// The fast-math state (C4: the user's `-ffast-math` / `-ffinite-math-only`): in hvcc mode
+    /// The fast-math state (the user's `-ffast-math` / `-ffinite-math-only`): in hvcc mode
     /// every `llvm.maxnum.f32` / `llvm.minnum.f32` call gets the `nnan` flag
     /// ([`mark_minmax_nnan`]); the pd modes ignore it.
     pub finite_math_only: bool,

@@ -2,8 +2,7 @@
 //!
 //! This is the first actual *compilation* in pdlang: it builds the graph for
 //! `test-osc.pd` (two phasor+polynomial oscillators into a stereo dac~) and
-//! emits the DSP hot loop as LLVM IR via inkwell. No generated C, no Python
-//! .
+//! emits the DSP hot loop as LLVM IR via inkwell. No generated C, no Python.
 //!
 //! The graph walk (`build_module_from_graph` and its `_seeded` / `_opts` / ctx
 //! variants) lowers whatever the parse (`pdlang_front::pdparse`) gives: every number in
@@ -13,7 +12,7 @@
 //! The recipe is a faithful reproduction of hvcc's generated C for this patch
 //! (see `docs/SLICE0-OSC-NOTES.md` for the cited derivation): an integer-phase
 //! phasor bit-trick + a 5th-order polynomial sine evaluated with two true FMAs.
-//! Fast-math is OFF (charter C2) — parity first.
+//! Fast-math is OFF — parity first.
 //!
 //! Emitted C signature of the render entry (called by the thin Rust/C shim):
 //!   void pdlang_render(float *out, double sr, int blockSize, int numBlocks);
@@ -93,12 +92,12 @@ const TWO_PI: f64 = 6.283185307179586;
 const C3: f64 = -0.166666666666667; // -1/6
 const C5: f64 = 0.007833333333333; // tuned minimax-ish x^5 coeff
 /// hvcc's `lop~.pd` hz2rad literal (`msg 6.28319 $1` → `msg_setFloat(m, 0,
-/// 6.28319f)`). Deliberately NOT `TAU`: parity (C1) needs hvcc's exact
+/// 6.28319f)`). Deliberately NOT `TAU`: parity needs hvcc's exact
 /// 6-significant-digit constant, which differs from 2π in the 6th digit.
 #[allow(clippy::approx_constant)]
 const HV_LOP_TWO_PI: f64 = 6.28319;
 /// hvcc `bp~.pd` q floor (`max 0.001` → `cBinop_k_onMessage(.., HV_BINOP_MAX,
-/// 0.001f, ..)`), cycle 22.
+/// 0.001f, ..)`).
 const HV_BP_Q_MIN: f32 = 0.001;
 
 /// hvcc `noise~` constants, VERIFIED against hvcc's sources and
@@ -140,7 +139,7 @@ pub fn hv_noise_init_state(seed: i64) -> i32 {
     scaled as i32
 }
 
-/// Cycle 106 (B105 step 5, `-fcompat=libpd`; docs/DESIGN-compat.md "Step 5"): Pd 0.56-5's `noise~`
+/// `-fcompat=libpd` (docs/DESIGN-compat.md "Step 5"): Pd 0.56-5's `noise~`
 /// (src/d_osc.c:365-420). Per sample `out = (float)((val & 0x7fffffff) - 0x40000000) * 2^-30`,
 /// then `val = val * 435898247 + 382842987` (int, wrapping). Each `noise_new` seeds
 /// `x_val = (init *= 1319)` from one process-wide `static int init = 307`.
@@ -198,10 +197,9 @@ const TEST_MUL_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 1 0 2 0;\n\
     #X connect 1 0 2 1;\n";
 
-/// The NEW cycle-11 two-signal `*~` patch: `osc~ 440 → *~ ← osc~ 110`, the
+/// The two-signal `*~` patch: `osc~ 440 → *~ ← osc~ 110`, the
 /// product to both dac~ inlets. The `*~` has NO creation arg — both its
-/// inlets are signals. This is the form cycle 10 rejected as a hard error;
-/// the graph walk expresses it naturally. hvcc compiles the same patch.
+/// inlets are signals; the graph walk expresses it naturally. hvcc compiles the same patch.
 #[cfg(test)]
 const TEST_MUL2_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X obj 23 21 osc~ 440;\n\
@@ -722,16 +720,14 @@ mod host_param_tests;
 #[cfg(test)]
 mod param_signal_tests;
 
-/// `adc~` on the ctx ABI (quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt).
+/// `adc~` on the ctx ABI.
 #[cfg(test)]
 mod adc_cycle61_tests;
 
 #[cfg(test)]
 mod env_cycle64_tests;
 
-/// Delay lines inside a signal sub-patch in hvcc's per-graph signal order
-/// (quotes 5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt; probes 5d0d5ee1:harness/testdata/fm2-cycle66/probes
-/// p66a-f, n66).
+/// Delay lines inside a signal sub-patch in hvcc's per-graph signal order.
 #[cfg(test)]
 mod fm2_cycle66_tests;
 
@@ -744,57 +740,53 @@ mod fm6_cycle70_tests;
 mod fm7_cycle71_tests;
 
 /// A SIGNAL edge into `delread~`'s inlet 0 (hvcc's control `inlet delay-ms`) is
-/// dropped, the delay staying at its creation argument (quotes fm8-cycle72 [D1]-[D7]); probes p72a-c, row e72a.
+/// dropped, the delay staying at its creation argument (probes `harness/testdata/fm8-cycle72/`).
 #[cfg(test)]
 mod fm8_cycle72_tests;
 
 /// Several `dac~` summed into the shared output buffers in hvcc's order (quotes
-/// `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt` M01-M17; probes dac-cycle84/probes, herr).
+/// `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt`; probes in its `probes/`).
 #[cfg(test)]
 mod multi_dac_cycle84_tests;
 
-/// zero-buffer inlets of samphold~ vd~ delread4~ vcf~, `else/knob`,
-/// the `list APPEND` text (quotes `35ea9b65:harness/evidence/delay-cycle86/hvcc_quotes86.txt` DL01-DL35).
+/// Zero-buffer inlets of samphold~ vd~ delread4~ vcf~, `else/knob`,
+/// the `list APPEND` text (probes `crates/pdlang-codegen/testdata/delay-cycle86/probes/`).
 #[cfg(test)]
 mod inletzero_cycle86_tests;
 
 /// `bitand~` `bitor~` `bitxor~` `bitnot~`: creation arguments are unused,
-/// an unconnected or message-only inlet reads hvcc's ZERO buffer (quotes `35ea9b65:harness/evidence/cycbit-cycle91/hvcc_quotes91.txt`
-/// BT01-BT23).
+/// an unconnected or message-only inlet reads hvcc's ZERO buffer.
 #[cfg(test)]
 mod cycbit_cycle91_tests;
 
 /// `+~` `*~` unconnected-left / `foo` / non-float-message forms, the deleted
-/// `*~`, and the out-of-range lets of the cyclone bitwise objects (quotes `35ea9b65:harness/evidence/binop-cycle92/hvcc_quotes92.txt`
-/// BN01-BN22).
+/// `*~`, and the out-of-range lets of the cyclone bitwise objects.
 #[cfg(test)]
 mod binop_cycle92_tests;
 
 /// `FmaPlan` replays hvcc's `reduce` (dead binops removed in object order, identity binops passed
-/// through) before it counts a `*~`'s outlet connections (quotes `35ea9b65:harness/evidence/fma-cycle98/hvcc_quotes98.txt` FM01-FM10;
-/// hvcc's C for 38 probes in `hvcc_c98.txt`; own rows `7b0a12d8:harness/forms/sweep-rows-fma98.txt`).
+/// through) before it counts a `*~`'s outlet connections (suite rows `hvfsig-f[a-h]*` of `tests/cases/hvfsig.mk`).
 #[cfg(test)]
 mod fma_cycle98_tests;
 
-/// `pow~` lowered as hvcc lowers it (`Signal::Pow`, `llvm.pow.f32` = libm `powf`; quotes
-/// `35ea9b65:harness/evidence/pow-cycle99/hvcc_quotes99.txt` PW01-PW18; hvcc's C for 33 probes in `hvcc_c99.txt`; own rows
-/// `7b0a12d8:harness/forms/sweep-rows-pow99.txt`).
+/// `pow~` lowered as hvcc lowers it (`Signal::Pow`, `llvm.pow.f32` = libm `powf`; suite rows
+/// `hvfsig-pw*` of `tests/cases/hvfsig.mk`).
 #[cfg(test)]
 mod pow_cycle99_tests;
 
-/// `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (quotes
-/// `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` VS01-VS22; own rows `7b0a12d8:harness/forms/sweep-rows-delsr.txt`).
+/// `s~` / `r~` / `throw~` / `catch~` beside delay lines, cascaded lines with them (suite rows
+/// `hvfsig-ds*` of `tests/cases/hvfsig.mk`).
 #[cfg(test)]
 mod delsr_cycle96_tests;
 
 /// `adc~` beside a control `env~` / a `metro`-driven `lop~`, and an IEM value GUI with a receive name, on the run-time
-/// queue path (quotes `35ea9b65:harness/evidence/qin-cycle100/hvcc_quotes100b.txt`; own rows: the `hvfpar-q100*-hvcc` rows of `tests/cases/hvfpar.mk`,
-/// `sweep-rows-qin100.txt`).
+/// queue path (suite rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 #[cfg(test)]
 mod qin_cycle100_tests;
 
 /// threshold~'s last-sample bang waits for the next process() call; env~'s plain
-/// inlet~ drops messages and an env~ with no input reads zeros (quotes dac-cycle84 M18-M32).
+/// inlet~ drops messages and an env~ with no input reads zeros (quotes
+/// `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt`).
 #[cfg(test)]
 mod threshold_env_cycle84_tests;
 
