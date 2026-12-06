@@ -353,13 +353,13 @@ fn hv_tabosc_control_written_table_is_refused_with_the_same_text() {
 }
 
 /// hvcc mode: a `tabosc4~` over a table a control `tabwrite` writes reads the run-time queue's cells of the table, as
-/// hvcc's `__tabread~if`s read the HvTable its `cTabwrite` writes. At 0 Hz (no inlet connected) the reader reads point 0
-/// exactly (`fmaf(b[1] - b[0], 0, b[0])`). A metro (1 ms = 48 samples) counter `c` stores `0.25 c` at point 0: each
-/// write is read from its delivery on, and the load value 0.37 never (the loadbang's write of 0 comes first; rows
-/// tests/cases/hvtabo.mk vs hvcc's C), whichever of the metro and the reader comes first in box order. A
-/// `[delay 1] -> [0(` in place of the metro and the counter, with no message into a signal object, needs the queue for
-/// the table's cells alone, whose entry (plan.rs `build_static_family`) takes a `tabread~` / `tabread4~` refusal only:
-/// refused.
+/// hvcc's `__tabread~if`s read the HvTable its `cTabwrite` writes. At 0 Hz (no inlet connected) the reader reads
+/// point 0 exactly (`fmaf(b[1] - b[0], 0, b[0])`). A metro (1 ms = 48 samples) counter `c` stores `0.25 c` at point
+/// 0: each write is read from its delivery on, and the load value 0.37 never (the loadbang's write of 0 comes first;
+/// rows tests/cases/hvtabo.mk vs hvcc's C), whichever of the metro and the reader comes first in box order. A
+/// `[loadbang] -> [delay 1] -> [0(` writer in place of the metro counter, with no message into a signal object, needs
+/// the queue for the table's cells alone, whose entry (plan.rs `build_static_family`) takes a `tabread~` /
+/// `tabread4~` refusal only: refused.
 #[test]
 fn hv_tabosc_reads_the_cells_a_control_tabwrite_writes() {
     let text = |timer: &str| {
@@ -374,10 +374,16 @@ fn hv_tabosc_reads_the_cells_a_control_tabwrite_writes() {
     let got = run(&text("metro 1"));
     let want: Vec<f32> = (0..N).map(|s| 0.25 * (s / 48) as f32).collect();
     assert_bits(&got, &want, "metro 1");
-    let e = refusal(&text("delay 1").replace("#X obj 0 0 f;", "#X msg 0 0 0;"));
+    let del = format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 delay 1;\n#X msg 0 0 0;\n#X obj 0 0 tabwrite t;\n\
+         #X obj 0 0 tabosc4~ t;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+         #X connect 4 0 5 0;\n{}",
+        array_decl("t", &[0.37, -0.81])
+    );
+    let e = refusal(&del);
     assert!(
         e.contains(&format!(
-            "`tabosc4~` (node 6): {HV_TABOSC_REFUSAL}: table `t`: a control `tabwrite` writes it"
+            "`tabosc4~` (node 4): {HV_TABOSC_REFUSAL}: table `t`: a control `tabwrite` writes it"
         )),
         "{e}"
     );
