@@ -36,7 +36,7 @@ fn an_unconnected_left_inlet_gets_a_zero_var() {
             .iter()
             .any(|e| e.dst_node == 0 && e.dst_inlet == 1 && e.src_node == 1));
     }
-    // (`+~` / `*~` joined the loop above in cycle 92, `pow~` in cycle 99: BF5_SIG_BINOPS holds all seven.)
+    // (BF5_SIG_BINOPS holds all seven, `+~` / `*~` / `pow~` included.)
 }
 
 /// L22 L25: no argument and nothing on the right inlet -> k = 0; a non-number argument -> k = 0 with pd2hv's

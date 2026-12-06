@@ -255,9 +255,7 @@ pub(super) fn loop_analysis_texts() -> Vec<(&'static str, String)> {
 }
 
 /// On the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
-/// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
-/// because src/lower/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
-/// crates/pdlang-codegen/testdata/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
+/// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral.
 pub const PD_LS_SEND_SYNC: bool = true;
 /// The synchronous message depth the STATIC / TIMED compile-time simulation follows
 /// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
@@ -289,7 +287,7 @@ impl Drop for SendPathEntry {
 /// only what the recursion touches). A debug build's `send` -> `send_inner` -> `emit` frames
 /// at [`MAX_DEPTH_SIM`] levels need far more than a default 8 MiB main-thread stack.
 pub(super) const CTL_STACK_BYTES: usize = 1 << 30;
-/// Upper bound on compile-time message deliveries (cycle 40: fan-out can grow
+/// Upper bound on compile-time message deliveries (fan-out can grow
 /// a trigger tree exponentially).
 pub(crate) const MAX_SENDS: usize = 100_000;
 /// The words of the [`MAX_SENDS`] refusal a pd-mode `until` names itself in (`Sim::pd_until`).
@@ -1483,7 +1481,7 @@ impl<'a> Sim<'a> {
                  block, a run-time-timed dispatch this schedule does not build) is not supported"
                     .to_string(),
             )),
-            // Cycle 52, timed path: cList_store_send (HvControlList.c:376-386): element 1 a
+            // Timed path: cList_store_send (HvControlList.c:376-386): element 1 a
             // symbol -> its hash; `untrim(o->list)` to that receiver with delay 0 =
             // `blockStartTimestamp` into the INPUT queue (HeavyContext.cpp:114-136), drained at
             // the start of the NEXT process() call (Heavy_NAME.cpp:178-187), before any message

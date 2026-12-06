@@ -195,7 +195,7 @@ fn a_host_message_to_a_receive_sets_the_value() {
         let (prints, rcs) = q.run_host(48000.0, &ev);
         assert!(rcs.iter().all(|r| *r != 0), "{:?}", rcs);
         // The pd modes apply a host message at the start of the next 64-sample tick (samples 64 and 128 here, the
-        // host timing of DESIGN-pd-ticks / K4, not `value`'s), so the metro reads 7.5 from sample 96 and 3 from 144.
+        // host timing of docs/DESIGN-pd-ticks.md, not `value`'s), so the metro reads 7.5 from sample 96 and 3 from 144.
         assert_eq!(
             fmt(prints),
             vec!["@0 h: 0", "@48 h: 0", "@96 h: 7.5", "@144 h: 3"],

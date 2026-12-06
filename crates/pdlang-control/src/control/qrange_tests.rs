@@ -166,8 +166,7 @@ fn comparisons_with_one_outcome_are_decided() {
     assert_eq!(r.nonzero(), None);
 }
 
-/// Pd 0.56-5's console for `msgfold-chip` with a bang into `[r go]` at each of 94 blocks (libpd's trace: the loop
-/// repo's evidence `cycle366-worker5-3nz8oo2r/probes/traces/pmsgloop_chip.pd.trace.txt`, 116 lines).
+/// Pd 0.56-5's console for `msgfold-chip` with a bang into `[r go]` at each of 94 blocks (libpd's trace, 116 lines).
 const CHIP_PD: &str = "0 1 2 3 4 5 6 7 8 9 10 11 6 6 12 7 8 9 10 11 5 5 12 6 7 8 9 10 11 6 6 12 7 8 9 10 11 4 4 12 \
      5 6 7 8 9 10 11 5 5 12 6 7 8 9 10 11 6 6 12 7 8 9 10 11 1 1 12 2 3 4 5 6 7 8 9 10 11 6 6 12 7 8 9 10 11 8 8 12 9 \
      10 11 0 0 12 1 2 3 4 5 6 7 8 9 10 11 0 0 12 1 2 3 4 5 6 7 8";

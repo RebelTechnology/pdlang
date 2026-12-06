@@ -30,7 +30,7 @@ pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
 // docs/DESIGN-control-timed.md section 6 step 1 (judged against hvcc's own C by the
 // `ctlprobe-*-hvcc` rows, tests/cases/ctlprobe.mk).
 // A control part that has `del` / `pipe` / `timer` dispatches reaching `print` (and
-// the value objects folded since cycle 39-44), with no self-rearming delay and no
+// the folded value objects), with no self-rearming delay and no
 // coupling to the signal graph, has a FINITE message history rooted at the
 // loadbang. Every message VALUE is a compile-time constant except `timer`'s
 // (`(float) ts` / `samplerate`), but every TIMESTAMP is a sum of
@@ -553,7 +553,7 @@ pub struct ThrPlan {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct SigCtl {
     /// The `snapshot~` nodes, in hvcc's signal-function order (their values feed
-    /// `TAtom::Snap(k)` print atoms only). At most one; cycle 56: several, all on the
+    /// `TAtom::Snap(k)` print atoms only). Several, all on the
     /// root canvas.
     pub snaps: Vec<usize>,
     pub thr: Option<ThrPlan>,
@@ -785,7 +785,7 @@ struct TNode {
 /// What a timed queue node is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum TNodeKind {
-    /// A delay's message (every node before cycle 53).
+    /// A delay's message.
     Msg,
     /// The end of the signal chunk of sample ts, where `__hv_sample_f` reads `snapshot~`'s input
     /// [O1 N2]: sorts after EVERY message of the same ts (its seq is >= SNAP_SEQ), so it runs once
@@ -828,7 +828,8 @@ pub(super) struct TState {
     /// Delays whose flush is running (a re-entry is refused).
     flushing: HashSet<usize>,
     dispatches: usize,
-    /// Every receiver name a `list store` `send` used (D102's proof).
+    /// Every receiver name a `list store` `send` used (the proof that a receive has an in-patch sender,
+    /// docs/DESIGN-control-runtime.md section 20).
     pub(super) ls_sent: std::collections::BTreeSet<String>,
     /// The pending `snapshot~` read node (hvcc's single `o->i`, [N3]). One
     /// per `snapshot~` node (its own sSample slot).

@@ -41,7 +41,7 @@ fn table_defs_read_as_hvcc() {
     let d = table_defs(&p).expect("accepted");
     let names: Vec<&str> = d.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["a", "b", "c", "d"]);
-    // B59: declared 4 + 2 values -> extended by max(4, 2) - 4 = 0 -> [1 2] length 2;
+    // Declared 4 + 2 values -> extended by max(4, 2) - 4 = 0 -> [1 2] length 2;
     // declared 1 + 3 values -> extended by 3 - 1 = 2 zeros -> [5 6 7 0 0] length 5.
     assert_eq!((d[0].len, d[0].init.clone()), (2, vec![1.0, 2.0]));
     assert_eq!((d[1].len, d[1].is_extern), (5, true));
@@ -56,7 +56,7 @@ fn table_defs_read_as_hvcc() {
     assert_eq!(table_defs(&q).unwrap()[0].init[0], -0.528575f32);
 }
 
-/// B59: pd2hv finalizes an array only at its canvas's `#X restore` or at the next
+/// pd2hv finalizes an array only at its canvas's `#X restore` or at the next
 /// `#X array` of the same canvas; a finalized array is extended by `max(d, n) - d` zeros and
 /// its length is then the number of values (j23: d 3 + 4 values -> length 5; d 5 + 2 -> 2). A
 /// ROOT-canvas array that is the last of its canvas is never finalized: length = n.
@@ -105,7 +105,7 @@ fn table_defs_refusals() {
                      #X restore 10 10 graph;\n",
     );
     assert!(inf.starts_with("t.pd:3:1: control table `a`") && inf.contains("not finite"));
-    // a nameless `table` is left to B50 (unchanged text), not refused here
+    // a nameless `table` is left to the unlowered-box check (unchanged text), not refused here
     assert_eq!(
         table_defs(&pp("#N canvas 0 0 100 100 10;\n#X obj 10 10 table;\n")),
         Ok(vec![])
@@ -197,7 +197,7 @@ fn tabwrite_index_rules_and_read_back() {
 }
 
 /// Refusals inside the simulation name the user's box; a missing / argless table keeps or
-/// names hvcc's verdict (B26: a tabread of an undeclared table keeps its pre-cycle-50 text).
+/// names hvcc's verdict (a tabread of an undeclared table keeps its own text).
 #[test]
 fn table_simulation_refusals() {
     let base = "#N canvas 0 0 100 100 10;\n#X obj 10 10 table w1 5;\n#X obj 10 10 table w2 2;\n\

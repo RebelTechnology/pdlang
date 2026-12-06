@@ -236,7 +236,7 @@ fn tabsel(q: &QueuePlan, node: usize) -> Vec<String> {
 }
 
 /// [`writer_patch`] plus an out-of-range declared table `pnx` that a control `tabwrite pnx` writes (an id the
-/// `mod 3` counter never reaches). Before cycle 210 its presence refused the writer.
+/// `mod 3` counter never reaches). Its presence does not refuse the writer.
 fn writer_patch_oor(mode: CompatMode) -> Patch {
     let mut body =
         "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 3;\n\
@@ -260,7 +260,7 @@ fn the_narrowed_writer_list_drops_an_out_of_range_table() {
         let p = writer_patch_oor(m);
         let n = p.node(10).expect("the writer");
         assert_eq!(n.name, "tabwrite~");
-        // The plan lowers (before cycle 210 `pnx` refused it) and its candidate list is own + the id range's
+        // The plan lowers and its candidate list is own + the id range's
         // tables, `pnx` excluded: the same order codegen's `tabw_alts` enumerates its slots in.
         let q = queue(&p);
         assert_eq!(

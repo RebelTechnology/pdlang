@@ -59,7 +59,7 @@ pub struct Decoded {
     /// The frames the header promises after the skipped ones (`sf_bytelimit / sf_bytesperframe`, B9).
     pub frames: u64,
     /// Per channel, the frames the file holds after the skipped ones, at most [`Decoded::frames`] (fewer for a
-    /// truncated file, B12), each converted to a float as Pd converts it.
+    /// truncated file), each converted to a float as Pd converts it.
     pub data: Vec<Vec<f32>>,
 }
 
@@ -712,7 +712,7 @@ fn atom_text(a: &A) -> String {
 }
 
 /// Parse a read, or the refusal of one pdlang does not embed (`write`, `-ascii`, `-raw`, a type flag pdlang does not
-/// read, Pd's usage error B14).
+/// read, Pd's usage error).
 fn parse_read(n: &Node, atoms: &[A]) -> Result<ReadSpec, String> {
     match atoms.first() {
         Some(A::S(s)) if s == "read" => {}

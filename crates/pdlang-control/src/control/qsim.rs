@@ -1718,7 +1718,7 @@ impl<'a> QSim<'a> {
         if self.memo.is_none() || host_sf {
             return self.send_plain(node, inlet, msg, out, depth);
         }
-        // Cycle 74, pass 2: the send's exact key; its run-time floats become the parameters.
+        // Pass 2: the send's exact key; its run-time floats become the parameters.
         let mut args: Vec<u32> = Vec::new();
         let mut param = |l: &u32| match args.iter().position(|x| x == l) {
             Some(i) => i as u32,
@@ -2742,8 +2742,7 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && super::symvals::makefilename::is_pd_mkfn_box(n) {
             return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
         }
-        // libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c). Cycle 162
-        // : and `tabread4`.
+        // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
         if self.p.compat.follows_pd()
             && n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
@@ -4487,7 +4486,7 @@ impl<'a> QSim<'a> {
         self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
     }
 
-    /// Cycle 169 / cycle 170, D5 step 3d, libpd / pdlang mode: a message into a
+    /// In libpd / pdlang mode: a message into a
     /// `set`-re-targeted `tabread~` / `tabread4~` reader or a `tabwrite~` writer ([`q_tabsel_target`]). A constant
     /// `set NAME` into inlet 0 (the message boxes wired there hold nothing else, [`pd_sigset_box`]) stores NAME's index
     /// among [`pd_tab_set_names_rt`] (0: the object's own) in the selector cell; `tabread_tilde_set` / `tabwrite_tilde_set`
@@ -4526,8 +4525,8 @@ impl<'a> QSim<'a> {
                 let unset = names.iter().position(|t| t.is_empty());
                 match names.iter().position(|t| t == x) {
                     Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
-                    // A `set` naming no declared table is Pd's "no such array" at the set, then reads 0 (cycle 208,
-                    // w1-sigtabname). A candidate that IS a declared table but not in `names` (reached another way)
+                    // A `set` naming no declared table is Pd's "no such array" at the set, then reads 0.
+                    // A candidate that IS a declared table but not in `names` (reached another way)
                     // stays refused.
                     None if (rt || unset.is_some()) && !pd_table_defined(self.p, x) => {
                         self.pd_tab_no_array(x, out)?;
@@ -4719,7 +4718,7 @@ impl<'a> QSim<'a> {
             let thr = k2.clone().unwrap_or(QV::K(c_float_literal(1e-05)));
             if let (QV::K(qk), QV::K(tk), QV::K(pk)) = (&q, &thr, &k2.clone().unwrap_or(QV::K(2.0)))
             {
-                // all constants: the chain folded at compile time (cycle 69's fold, with the list's operands)
+                // all constants: the chain folded at compile time (with the list's operands)
                 let v = if rt_binop(BinOp::Gte, *qk, *tk) != 0.0 {
                     let s = rt_binop(BinOp::Add, *qk, *pk);
                     let d = rt_binop(BinOp::Div, 2.0, s);
@@ -5241,7 +5240,7 @@ impl<'a> QSim<'a> {
                     return self.pd_send_switch(node, n, inlet, msg, out, depth);
                 }
                 // An extern MIDI output send calls the host's hook FIRST, then the
-                // in-patch receivers of its name (ControlSend.get_C_impl, quotes [G1]).
+                // in-patch receivers of its name (hvcc's ControlSend.get_C_impl).
                 if let Some((hash, k)) = self.host_send.get(&node).cloned() {
                     let fl: Option<Vec<QV>> = msg
                         .iter()
@@ -5268,7 +5267,7 @@ impl<'a> QSim<'a> {
                             _ => return Err(cerr(n, HOST_SEND_ANY_SHAPE_REFUSAL)),
                         }
                     } else {
-                        // The hook reads `k` fixed float indices; cycle 89: a list of at
+                        // The hook reads `k` fixed float indices; a list of at
                         // least `k` floats is the same call (it reads the first `k`; quotes89 MO05 MO10), a
                         // shorter one aborts hvcc's run (MO08 MO09) and stays refused.
                         match fl {
@@ -5279,7 +5278,7 @@ impl<'a> QSim<'a> {
                         }
                     }
                 }
-                // An extern PARAMETER send calls the hook first too ([G2]),
+                // An extern PARAMETER send calls the hook first too,
                 // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
                 if let Some(hash) = self.param_send.get(&node).cloned() {
                     if !self.param_host_send(hash, msg, out)? {
@@ -6584,8 +6583,8 @@ impl<'a> QSim<'a> {
 }
 
 /// A `set` into a libpd / pdlang-mode control `tabwrite` / `tabread` naming another table
-/// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time). Cycle 167
-/// : a constant `set` from a message box wired to the box's inlet 0 is lowered ([`QSim::pd_tab_set`]);
+/// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time). A constant
+/// `set` from a message box wired to the box's inlet 0 is lowered ([`QSim::pd_tab_set`]);
 /// this is the refusal of one that reaches it any other way (a relay, a `send`), or into `tabwrite`'s inlet 1.
 pub(crate) const PD_TAB_SET_REFUSAL: &str =
     "a `set` naming another table (it re-targets the box at run time) that does not come \
@@ -6723,7 +6722,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The cells of run-time-written table `name` (first cell, all its points: a resized table's
-    /// capacity), made the first time it is reached; cycle 166: a resized table's length cell after them.
+    /// capacity), made the first time it is reached; a resized table's length cell after them.
     fn mtab_cells(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
         if let Some(t) = self.mtab_of.get(name) {
             return Ok(*t);
@@ -7046,7 +7045,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// [`QSim::pd_tab_q`] over table `t` (the box's current one; cycle 167: a parameter).
+    /// [`QSim::pd_tab_q`] over table `t` (the box's current one, a parameter).
     #[allow(clippy::too_many_arguments)]
     fn pd_tab_q_one(
         &mut self,
@@ -7141,8 +7140,8 @@ impl<'a> QSim<'a> {
             let v = self.let_(out, QE::CellAt(base, len, i))?;
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
         }
-        // A table only a loadbang list fills (cycle 122's `garray_list` fold: `s NAME` / `; NAME ...`) reads its
-        // folded contents, as master's spliced hvcc `tabread` did; a read of the run-time copy registers it
+        // A table only a loadbang list fills (the `garray_list` fold: `s NAME` / `; NAME ...`) reads its
+        // folded contents, as the spliced hvcc `tabread` does; a read of the run-time copy registers it
         // (`tab_idx`), so a list written after it is refused (PD_TABLIST_READ_REFUSAL).
         let (data, folded) = match pd_table_contents(self.p, n, &t) {
             Ok(d) => (d, false),
@@ -7301,7 +7300,7 @@ impl<'a> QSim<'a> {
             return Ok(true);
         }
         if !mtab && self.init_gen && !self.tab_idx.contains_key(nm) {
-            // A load-time `const` before any read (cycle 122's fold, as a list's): the table's contents from the first
+            // A load-time `const` before any read (the `garray_list` fold, as a list's): the table's contents from the first
             // tick. After a read at load the fold would change what that read saw: refused below with a run-time one.
             if let Some(t) = self.tab_defs.get_mut(nm) {
                 t.iter_mut().for_each(|p| *p = g);
@@ -7654,7 +7653,8 @@ impl<'a> QSim<'a> {
     }
 
     /// The current length of table `name`, which a host-loaded `soundfiler read -resize` sizes: its length cell (the
-    /// declared size before the read, the host's point count after one that returns 0, 1 after B13's failure: never
+    /// declared size before the read, the host's point count after one that returns 0, 1 after a failed `-resize` of
+    /// an empty file: never
     /// 0), and the table's first cell (the base of its block, whose points are then the host's buffer).
     fn pd_host_len(
         &mut self,
@@ -7765,8 +7765,8 @@ impl<'a> QSim<'a> {
 
     /// The range `array_rangeop_getrange` (x_array.c:553-593) selects over a table of `len`
     /// points held in cells, as two values: a creation onset and count fold; a run-time one (in the box's cells `c`,
-    /// `c + 1`) is clamped into the scratch cells (`pd_array_index`), and the count is cut at `len - onset`. Cycle 163
-    /// : shared with `array quantile` / `array random`.
+    /// `c + 1`) is clamped into the scratch cells (`pd_array_index`), and the count is cut at `len - onset`. Shared
+    /// with `array quantile` / `array random`.
     #[allow(clippy::too_many_arguments)]
     fn pd_array_range_q(
         &mut self,

@@ -144,7 +144,7 @@ fn hvcc_mode_counts_no_run_time_target() {
 
 #[test]
 fn the_reach_leaves_every_host_entry_as_it_was() {
-    // D102: which receives are host entries does not move under either receive rule.
+    // Which receives are host entries does not move under either receive rule.
     for m in PD_MODES {
         let p = semi_from_pack(&["foo", "bar"], m);
         for rule in [None, Some(Vec::new()), Some(vec!["foo".to_string()])] {

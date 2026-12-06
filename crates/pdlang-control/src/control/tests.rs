@@ -162,7 +162,7 @@ fn section5_hard_errors() {
     // The STATIC path's own diagnostics (unchanged); the public build now lowers several of these
     // line~-fed shapes on the run-time queue (their corpus-errors twins are retired, MATCH hvcc).
     let err = |extra: &str| plan_static(&format!("{}{}", head, extra)).unwrap_err();
-    // value object: cycle 63 -- `f` into a queue-driven line~ lowers on the queue (= retired rows
+    // value object: `f` into a queue-driven line~ lowers on the queue (= retired rows
     // herr35_h02_value_f / qe1_float_obj, MATCH hvcc); so does a metro (= herr35_h01_metro)
     let ok = |extra: &str| {
         plan(&format!("{}{}", head, extra))
@@ -177,7 +177,7 @@ fn section5_hard_errors() {
     assert!(ok(
         "#X obj 50 50 metro 100;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n"
     ));
-    // control out (cycle 39: `print` is lowered; cycle 41: `s` is an internal
+    // control out (`print` is lowered; `s` is an internal
     // bus; `outlet` keeps the refusal)
     let e = err("#X obj 50 50 outlet;\n#X connect 0 0 3 0;\n");
     assert!(e.contains("control output"), "{}", e);
@@ -195,7 +195,7 @@ fn section5_hard_errors() {
     // symbol other than stop
     let e = err("#X msg 50 50 set 3;\n#X connect 0 0 3 0;\n#X connect 3 0 1 0;\n");
     assert!(e.contains("symbols other than `stop`"), "{}", e);
-    // control fan-out (cycle 40: lowered in file order; a binop reached
+    // control fan-out (lowered in file order; a binop reached
     // from a del dispatch keeps a refusal)
     let e = err(
         "#X obj 50 50 del 5;\n#X obj 50 80 + 1;\n#X connect 0 0 3 0;\n\
@@ -206,8 +206,8 @@ fn section5_hard_errors() {
         "{}",
         e
     );
-    // > 1 loadbang (cycle 49: lowered in hvcc's order; cycle 85 (B58): a priority arg is ordered as hvcc
-    // orders it, no longer refused)
+    // > 1 loadbang (lowered in hvcc's order; a priority arg is ordered as hvcc
+    // orders it)
     assert!(plan_static(&format!("{}{}", head, "#X obj 50 50 loadbang 3;\n")).is_ok());
     // self-retriggering del
     let e = err(
@@ -215,7 +215,7 @@ fn section5_hard_errors() {
                      #X connect 3 0 4 0;\n#X connect 4 0 3 0;\n#X connect 4 1 1 0;\n",
     );
     assert!(e.contains("self-retriggering"), "{}", e);
-    // message into a signal-only object (cycle 36: osc~ / sig~ now take
+    // message into a signal-only object (osc~ / sig~ take
     // schedule messages, so the example target is abs~)
     let e = err("#X obj 50 50 abs~;\n#X msg 50 80 3;\n#X connect 0 0 4 0;\n\
                      #X connect 4 0 3 0;\n");
@@ -375,7 +375,7 @@ fn bare_trigger_is_t_b_b() {
 #[test]
 fn print_refusals() {
     let head = "#N canvas 0 0 300 300 10;\n#X obj 10 10 loadbang;\n";
-    // symbol into a t whose other outlet reaches line~: cycle 63 -- line~ is a queue target and ignores
+    // symbol into a t whose other outlet reaches line~: line~ is a queue target and ignores
     // a symbol (sLine_onMessage), so the patch lowers on the queue (= retired row herr39_e03, MATCH hvcc)
     let q = plan(&format!(
         "{}#X msg 0 0 symbol a;\n#X obj 0 0 t a a;\n#X obj 0 0 print;\n#X obj 0 0 line~;\n\
@@ -699,12 +699,12 @@ fn bus_receivers_in_file_order() {
             #X obj 200 0 r x;\n#X obj 300 0 r x;\n#X obj 250 0 r x;\n#X obj 0 0 print A;\n\
             #X obj 0 0 print B;\n#X obj 0 0 print C;\n#X connect 0 0 1 0;\n\
             #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
-    // The STATIC schedule's order (cycle 94, B102: `plan` now takes this patch on the run-time queue, where `x` is a host
+    // The STATIC schedule's order (`plan` takes this patch on the run-time queue, where `x` is a host
     // receiver; the queue's order is proven by `hostall_cycle94_tests`).
     let p = plan_static(pd).unwrap().unwrap();
     assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
-    // an `s` with no receiver is a no-op; cycle 52: an `r` with no sender never fires
-    // (lowered, one warning; it was refused as host input before). It is a host receiver of a
+    // an `s` with no receiver is a no-op; an `r` with no sender never fires
+    // (lowered, one warning). It is a host receiver of a
     // run-time queue plan (no warning, nothing in the static schedule).
     let pd = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 s nobody;\n\
             #X obj 0 0 r foo;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
@@ -727,12 +727,12 @@ fn subpatch_depth_first_and_inlet_x_order() {
             #X connect 2 0 3 0;\n#X restore 400 40 pd sub2;\n#X obj 400 100 print O;\n\
             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 0;\n#X connect 3 0 5 0;\n\
             #X connect 3 0 6 0;\n#X connect 5 0 8 1;\n#X connect 6 0 8 0;\n#X connect 8 0 9 0;\n";
-    // The static schedule (B102: `w` has a sender, so `plan` takes the patch on the run-time queue).
+    // The static schedule (`w` has a sender, so `plan` takes the patch on the run-time queue).
     let p = plan_static(pd).unwrap().unwrap();
     assert_eq!(prints(&p), vec!["SUB: bang", "TOP: bang", "O: 6"]);
 }
 
-/// B37 and the cycle-41 refusals.
+/// A control self-connection and the control-message refusals.
 #[test]
 fn ctlmsg_refusals() {
     let head = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n";
@@ -1327,8 +1327,8 @@ fn conversions_fold_in_f32() {
 
 #[test]
 fn value_objects_outside_print_keep_old_refusals() {
-    // into a signal object: cycle 63 -- a queue-driven line~ now takes it on the run-time queue (=
-    // retired row herr35_qe1_float_obj, MATCH hvcc); before, the pre-cycle-43 text
+    // into a signal object: a queue-driven line~ takes it on the run-time queue (=
+    // retired row herr35_qe1_float_obj, MATCH hvcc)
     let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 f 3;\n\
             #X obj 0 0 line~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
             #X connect 2 0 3 0;\n";

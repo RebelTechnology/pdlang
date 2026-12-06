@@ -306,7 +306,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             }
             init.push(c_float_literal(x));
         }
-        // B59 (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B4]): finalize_array, when it runs,
+        // pd2hv's finalize_array, when it runs,
         // sets size = max(declared, n) but EXTENDS the values by `max(declared, n) - declared`
         // zeros (not up to the size); HLangTable then sets the length to the NUMBER OF VALUES when
         // there are any, else keeps the size. declared 3 + 4 values -> [v v v v 0] length 5;
@@ -367,7 +367,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
                     at, TABLE_REFUSAL
                 ))
             }
-            // A nameless `table` keeps its pre-cycle-50 refusal (B50: \"except as an
+            // A nameless `table` keeps its own refusal (\"except as an
             // unconnected box with a name\"; pd2hv: ERROR_MISSING_REQUIRED_ARGUMENT).
             None => continue,
         };
@@ -413,7 +413,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
 }
 
 /// Does the `tabread` / `tabwrite` `n` name a table of `defs` with at least one
-/// element? (One that does not keeps its pre-cycle-50 refusal, B26; hvcc rejects a missing
+/// element? (One that does not keeps its own refusal; hvcc rejects a missing
 /// table too: "Cannot find table named ...".)
 pub(super) fn table_resolves(n: &Node, defs: &[TableDef]) -> bool {
     match table_ref(n) {
@@ -1407,9 +1407,9 @@ pub(crate) fn pd_array_args(n: &Node) -> Result<(PdArrayOp, String, f32, f32), S
 /// exactly one `#X array` (Pd's size: `(int)SIZE`, 100 when <= 0; its `#A` values from point 0, the rest 0), `table
 /// NAME [SIZE]` (`(int)SIZE` zeros, 100 when < 1 or absent) or `array define NAME [SIZE]` (the same rule) of the
 /// patch, that nothing writes or addresses (a `tabwrite` / `tabwrite~` / `tabsend~` / `soundfiler` naming it, a
-/// message box naming it, a `send` to it: a written table, B88, is a later step).
+/// message box naming it, a `send` to it).
 /// A table a control `tabwrite` / `array set` writes ([`pd_ctl_writer_table`]) is accepted
-/// when `writable` (the reader is `array define`, `array size` or `array set`; cycle 159 (w1-mtabrange): every
+/// when `writable` (the reader is `array define`, `array size` or `array set`; every
 /// `array` box, the range operations reading its cells); its contents are then the load-time ones the run-time cells
 /// start from.
 fn pd_array_data(
@@ -1567,7 +1567,7 @@ pub(crate) fn pd_table_contents(
 }
 
 /// Is table `name` written by no object (`tabwrite`, `array set`, `tabwrite~`, `tabsend~`, `soundfiler`),
-/// so that only a list sent to its name (a `send` or a message box, cycle 122's loadbang `garray_list` fold) fills it?
+/// so that only a list sent to its name (a `send` or a message box, the loadbang `garray_list` fold) fills it?
 pub(crate) fn pd_table_list_written_only(patch: &Patch, name: &str) -> bool {
     !patch.nodes.iter().any(|m| {
         m.kind == NodeKind::Object
@@ -1628,7 +1628,7 @@ pub(crate) fn pd_array_onset_dyn(patch: &Patch, n: &Node) -> bool {
         .any(|e| e.dst_node == n.index && e.dst_inlet == 0 && !pd_bang_only_src(patch, e))
 }
 
-/// Does a message reach the count (inlet 1) of range operation `n`? Cycle 158: `array set` has no count
+/// Does a message reach the count (inlet 1) of range operation `n`? `array set` has no count
 /// inlet (`nin` 0).
 pub(crate) fn pd_array_count_dyn(patch: &Patch, n: &Node) -> bool {
     let op = pd_array_sub(n).map(|(op, _)| op);
@@ -2087,7 +2087,7 @@ pub(crate) fn pd_table_defined(patch: &Patch, name: &str) -> bool {
     })
 }
 
-/// May message box `m` write table `name` (cycle 158's token rule: a body token is the name), other than
+/// May message box `m` write table `name` (a body token is the name), other than
 /// as the argument of a local `set NAME` message (which re-targets a table box and writes nothing) or of a box of
 /// `symbol` messages into `array` name inlets ([`pd_arrname_box`], which re-target those boxes)?
 fn pd_msg_may_write(patch: &Patch, m: &Node, name: &str) -> bool {
@@ -2110,7 +2110,7 @@ fn pd_msg_may_write(patch: &Patch, m: &Node, name: &str) -> bool {
     }
 }
 
-/// Cycle 169 / cycle 170: is message box `m` a box of constant `set` messages (every local
+/// Is message box `m` a box of constant `set` messages (every local
 /// message starts with `set`, no remote part) whose every connection goes into inlet 0 of a signal table object that
 /// a `set` re-targets — a `tabread~` / `tabread4~` reader or a `tabwrite~` writer? Such a box
 /// re-targets those objects ([`pd_tab_set_names`] reads its names) and sends them nothing else. A box may target a
@@ -2338,7 +2338,7 @@ pub(crate) fn pd_reader_refusal(n: &Node, why: &str) -> String {
 }
 
 /// The signal-rate and control classes that read a table by name and are not built over a table written
-/// at run time (the signal readers are part 2 of B88). `tabread~` / `tabread4~` are built
+/// at run time. `tabread~` / `tabread4~` are built
 /// (they read the table's queue cells, lower eval/tabsig.rs `mtab_buf`). `tabosc4~` /
 /// `tabplay~` too. The control `tabread4` (it reads the cells, `QE::Cell4`). `tabreceive~`
 /// is built too: it copies the table's current points each tick of its canvas from the cells (lower eval/tabsig.rs
@@ -2435,7 +2435,7 @@ pub fn pd_mtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
     Ok(out)
 }
 
-/// [`pd_mtab_init`]'s entry for table `name`, written at run time by box `n` (cycle 167: split out).
+/// [`pd_mtab_init`]'s entry for table `name`, written at run time by box `n`.
 fn pd_mtab_add(
     patch: &Patch,
     n: &Node,

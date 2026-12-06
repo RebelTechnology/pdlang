@@ -1,12 +1,12 @@
 //! pdlang mode's sample clock follows Pd's tick rule at every rate. What
 //! the patch schedules itself runs at the start of the 64-sample tick that holds its Pd time, and two Pd times that
 //! are equal stay equal (FIFO), as in libpd mode. Pd's clock (`m_sched.c`) is exact: 14112 units per ms in double, a
-//! tick `64 * 14112000 / sr` units. Cycles 123-134 counted 2^-24 samples from the f32 `ms * ((float)sr / 1000)`,
-//! inexact at 44.1 kHz: a metro whose bang lands on a tick start ran a tick early, and FascinationMachineII's
-//! `del 0.75` / `metro 1` tie at 8 ms ran in the wrong order (35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md).
+//! tick `64 * 14112000 / sr` units. A count of 2^-24 samples from the f32 `ms * ((float)sr / 1000)` would be
+//! inexact at 44.1 kHz: a metro whose bang lands on a tick start would run a tick early, and FascinationMachineII's
+//! `del 0.75` / `metro 1` tie at 8 ms in the wrong order.
 //!
-//! Only interfaces that predate cycle 135 are used here (the reference machine `QueuePlan::run_cell`, the JIT of the
-//! ctx module, and the Pd-time functions of rule T), so the same file runs on the old code.
+//! Only the reference machine `QueuePlan::run_cell`, the JIT of the ctx module and the Pd-time functions of rule T
+//! are used here.
 
 use crate::control::*;
 use crate::pdparse::{parse_patch, CompatMode};

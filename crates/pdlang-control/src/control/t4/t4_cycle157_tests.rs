@@ -759,7 +759,7 @@ fn err_of(q: &QueuePlan, r: &HashMap<u32, (f32, f32)>) -> String {
     t4(q, r, None).expect_err("T4 refuses")
 }
 
-/// T4.5 on p78a, hvcc mode (GOLDENS.md / section 43 item 4: bound 3, the B62 floor recorded): C counts to R = 5 from
+/// T4.5 on p78a, hvcc mode (GOLDENS.md / section 43 item 4: bound 3, the sample-rate floor recorded): C counts to R = 5 from
 /// the resets' kmin = 1 -> J = 5; P's period >= 200 ms, X <= 50 ms -> rho = 400 (1 + 1e-9) / (1600 (1 - 1e-5) - 1) =
 /// 0.25 -> n_e = 1 -> N = 10; the gate `% 4` -> ceil(10 / 4) = 3, one Sched(X) per path.
 #[test]

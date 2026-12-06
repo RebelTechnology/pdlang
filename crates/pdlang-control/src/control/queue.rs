@@ -201,8 +201,8 @@ pub enum QStmt {
         label: String,
         atoms: Vec<QAtom>,
     },
-    /// An extern send's `getSendHook(_c, name, hash, m)` (ControlSend.py,
-    /// quotes [G1]): `pdlang_host_send(ctx, hash, ts, floats, n)` with the dispatch's ts.
+    /// An extern send's `getSendHook(_c, name, hash, m)` (hvcc's ControlSend.py):
+    /// `pdlang_host_send(ctx, hash, ts, floats, n)` with the dispatch's ts.
     HostSend {
         hash: u32,
         atoms: Vec<QV>,
@@ -975,7 +975,7 @@ pub struct QueuePlan {
     /// set), both 0 at init. A float stores the phase and the flag (the last one before a tick start wins). At the next
     /// 64-sample tick start (the sample whose tick index is 0), before its signal, the signal side sets Pd's `x_phase`
     /// to the phase (f32 -> f64, Pd's `tabosc4_tilde_ft1`) and clears the flag (lower/eval/tabsig.rs
-    /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its K4 offset) waits for that tick start.
+    /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its sample offset) waits for that tick start.
     /// Empty on every earlier plan and in hvcc mode.
     pub tabo_cells: Vec<(usize, u32)>,
     /// The queue-driven `delread~`s (a control edge into the delay-time inlet 0,
@@ -1025,7 +1025,7 @@ pub struct QueuePlan {
     /// None) when no (node, inlet, message) send is reached from two places: the plan is then the flat one.
     pub procs: Vec<QProc>,
     /// Some(TIMED_SR_FLOOR_HZ) when a delay's pending bound was
-    /// proven by Rule T, which holds for sr >= that floor (B62's; docs/STATE-ABI.md "Host parameters"); None on every
+    /// proven by Rule T, which holds for sr >= that floor (docs/STATE-ABI.md "Host parameters"); None on every
     /// other plan. Not read by the IR (no layout or code change). Also set when T4 proved a bound
     /// whose resets a metro spaces (design.txt T4.4).
     pub(crate) sr_floor: Option<f64>,
@@ -1145,14 +1145,14 @@ impl QueuePlan {
     }
 }
 
-/// pdlang mode's queue clock, an i64 time with no f64 arithmetic. Cycle 135 (w2-sclk441,
-/// K4): the unit is `2^-frac_bits` of Pd's own time unit (`m_sched.c`: [`super::PD_UNITS_PER_MS`] = 14112 per ms), so
+/// pdlang mode's queue clock, an i64 time with no f64 arithmetic. The unit is `2^-frac_bits` of Pd's own time unit
+/// (`m_sched.c`: [`super::PD_UNITS_PER_MS`] = 14112 per ms), so
 /// a delay of `ms` is exact ([`sclock_units`]: `ms * (14112 << frac_bits)` from the f32's integer and fraction parts),
 /// and so is a sample at every rate that divides `14112000 << frac_bits` (22.05, 44.1, 48, 88.2, 96 kHz and more):
 /// `us` units ([`sclock_us`], set at init from the run-time sr). The tick end `A` grows by `64 * us` per tick, so the
 /// tick delivery is Pd's (every node with `s < A` at the tick start, FIFO on equal times) and two Pd times that are
-/// equal stay equal. (Cycles 123-134 counted `2^-24` samples from the f32 `ms * ((float)sr / 1000)`, inexact at
-/// 44.1 kHz: 35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md.)
+/// equal stay equal. (A count of `2^-24` samples from the f32 `ms * ((float)sr / 1000)` would be inexact at
+/// 44.1 kHz.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SClock {
     /// Fraction bits kept below Pd's time unit.
@@ -1258,7 +1258,7 @@ pub fn sclock_units_u(x: f32, unit: f32, c: SClock) -> i64 {
 }
 
 /// The slack a pdlang-mode `print` adds before taking the sample of a clock time, rule P's
-/// [`super::PD_PRINT_EPS`] (1/128 sample): cycle 135, `us >> 7` clock units.
+/// [`super::PD_PRINT_EPS`] (1/128 sample): `us >> 7` clock units.
 pub fn sclock_print_eps(us: i64) -> i64 {
     us >> 7
 }
@@ -1346,7 +1346,6 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
                 0.0
             }
         }
-        // Cycle 60, [B1] 30-58.
         BinOp::IntDiv => match i(k) {
             0 => 0.0,
             ik => i(f).wrapping_div(ik) as f32,
@@ -1812,7 +1811,7 @@ pub(super) struct QMachine<'a> {
     trace: Option<(usize, Vec<f32>)>,
     /// The sample clock's rule. With it every pd time above (`ps`, `pmin`, `pa`,
     /// `ptpt`, `pcur`) is an integer count of clock units held exactly in the f64 (exact below 2^53 units, 2.7 hours;
-    /// tests stay below). `pms` holds each delay's ms as in libpd mode (cycles 123-134: its f32 samples).
+    /// tests stay below). `pms` holds each delay's ms as in libpd mode.
     sc: Option<SClock>,
     /// The clock units per sample ([`sclock_us`]), Pd's tick ([`sclock_tick`]) and the tick end's 32 fraction
     /// bits below the unit (`pa` holds the units).
@@ -1925,7 +1924,7 @@ impl<'a> QMachine<'a> {
             depth: 0,
         };
         if m.sc.is_some() {
-            // Pd's 64-sample tick again (cycle 124 stepped one sample). Pd's own
+            // Pd's 64-sample tick. Pd's own
             // binary32 tick ([`sclock_tick`], advanced in `before_sample_pd`; `ptpt` unused).
             m.ptpt = m.ptk.int as f64;
         }
@@ -2717,7 +2716,7 @@ impl<'a> QMachine<'a> {
                     }
                 }
                 QStmt::SetMs { delay, ms } => {
-                    // The ms in every pd mode (cycles 123-134: its f32 samples with the sample clock).
+                    // The ms in every pd mode.
                     self.pms[*delay as usize] = pd_ms(Self::val(loc, ms));
                     self.dsamp[*delay as usize] = ms2samples(Self::val(loc, ms), self.sr)
                 }

@@ -23,9 +23,9 @@ pub(super) const RANGE_ANALYSIS: &str =
 
 // ---- Rule I -- the pending bound under the DECLARED parameter range ------
 //
-// docs/DESIGN-control-runtime.md section 41, harness/testdata/fm12-cycle76/design.txt. Cycles 76-78: INTERNAL and default
-// OFF (only with PDLANG_ASSUME_PARAM_RANGE=1); since cycle 79 the DEFAULT (see below). Only where the count and the
-// cycle-48 / Rule R bounds all refused. An interval analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
+// docs/DESIGN-control-runtime.md section 41, harness/testdata/fm12-cycle76/design.txt. The DEFAULT (see below). Only
+// where the count and the timing (docs/DESIGN-control-runtime.md section 16) / Rule R bounds all refused. An interval
+// analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
 // receivers with a finite declared [min, max] (the assumption under test: hvcc does not clamp them), then section 14a's
 // window bound with X's largest delay and M's smallest period taken from the intervals.
 
@@ -45,7 +45,7 @@ thread_local! {
     pub(super) static RANGE_SWITCH_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Does this process assume the declared host-parameter ranges (Rules I / T / T4)? Cycle 79: yes unless the internal
+/// Does this process assume the declared host-parameter ranges (Rules I / T / T4)? Yes unless the internal
 /// opt-out `PDLANG_ASSUME_PARAM_RANGE=0` is set.
 pub(crate) fn assume_param_range() -> bool {
     #[cfg(test)]

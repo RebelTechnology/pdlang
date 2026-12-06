@@ -1294,7 +1294,7 @@ impl<'a> QSim<'a> {
         n: &Node,
     ) -> Result<(Vec<String>, bool), String> {
         let rt = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?.1;
-        // A box with only constant `set`s keeps every declared table, as before cycle 210 (the id analysis has no
+        // A box with only constant `set`s keeps every declared table (the id analysis has no
         // range to narrow it by): its narrowing is `None`.
         let span = if rt { self.tab_name_range(node) } else { None };
         let in_range = |syms: &SymTab, s: &str| match span {

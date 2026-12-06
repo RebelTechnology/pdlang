@@ -226,7 +226,7 @@ fn pipe_bound(pd: &str, origin: usize) -> Result<u32, String> {
         .bound)
 }
 
-/// B48: a pipe fed by a constant-period metro gets the timing bound
+/// A pipe fed by a constant-period metro gets the timing bound
 /// c0 + c * (max(0, ceil(2 x / p) - 1) + 1) (x pipe ms, p metro ms).
 #[test]
 fn b48_timing_bound_metro_fed_pipe() {
@@ -292,7 +292,7 @@ fn b77_rule_r_and_p_probe_bounds() {
     }
 }
 
-/// Rule R's arithmetic (design.txt): with hvcc's exact conversions ([D2] [D5] [M1]) Dx = ms2samples(f32(t * s))
+/// Rule R's arithmetic (design.txt): with hvcc's exact conversions Dx = ms2samples(f32(t * s))
 /// and Dm = (u32) fmaxf(0, fmaxf(f32(t * f32(f32(sr) / 1000)), 1)), Dx <= Dm for s <= 1 - 1e-5 and Dx < Dm for
 /// s <= (1 - 1e-5) / 2, for every t and sr with t * sr / 1000 < 2^32 (the C conversions' defined range).
 #[test]
@@ -713,7 +713,7 @@ fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, String> {
 
 /// Rule T on the cycle's probes (fm13-cycle77/design.txt): refused OFF; ON p77a (T1: a
 /// restartable del, 30 ms vs pipe 50) bound 2, p77b (T2: a timer quotient / 4 sets the del, vs pipe 100) bound 3, both
-/// plans record the B62 floor; the negative n77 (a pipe feeder that never clears) refused ON and OFF. A plan Rule I
+/// plans record the sample-rate floor; the negative n77 (a pipe feeder that never clears) refused ON and OFF. A plan Rule I
 /// admits (p76a) records no floor.
 #[test]
 fn b77_rule_t_probe_bounds() {
@@ -854,7 +854,7 @@ fn b77_rule_t_decide_and_fold() {
     assert_eq!((lt.lo, lt.hi), (1.0, 1.0));
 }
 
-/// T2 + T3's arithmetic against hvcc's exact conversions ([T3] [T4] [T6], [M1]), brute force over sr in [8 kHz,
+/// T2 + T3's arithmetic against hvcc's exact conversions, brute force over sr in [8 kHz,
 /// 192 kHz]: (a) a metro period written as max(fl(B * S), 1) samples is >= floor(lo_B r (1 - 1e-5)); (b) for two
 /// timestamps N >= T + Pmin below 2^32, hvcc's `timer` quotient ((float) N - (float) T) / ((float) sr / 1000) is >=
 /// q_lo; (c) for M writes v >= v_lo and X delays x <= hi_x, floor(Dx / Dm) + 1 <= floor(rho) + 1 (the ratio at the
@@ -946,7 +946,7 @@ fn fm14_probe(stem: &str) -> Option<String> {
 
 /// T4 on the cycle's probes (fm14-cycle78/design.txt): refused OFF; ON p78a (the direct
 /// `sel` gate: 5 dispatches per reset, 1 reset per 50 ms window -> ceil(10 / 4)) bound 3, p78b (swinger4's spigot
-/// gate, R <= 8 from a host range -> ceil(16 / 4)) bound 4, both record the B62 floor (a metro spaces the resets);
+/// gate, R <= 8 from a host range -> ceil(16 / 4)) bound 4, both record the sample-rate floor (a metro spaces the resets);
 /// the negative n78 (40 per burst, 10 pass the gate at one ts; hvcc aborts) and judge 77's nj77 refused ON and OFF.
 #[test]
 fn b78_t4_probe_bounds() {
@@ -1261,7 +1261,7 @@ fn b78_t4_counting_brute_force() {
     assert!(n > 100_000, "checked {}", n);
 }
 
-/// B48: the timing argument's window bound holds for every sr (brute force over the
+/// The timing argument's window bound holds for every sr (brute force over the
 /// exact hvcc sample arithmetic for the shapes above, sr 1 Hz .. 192 kHz).
 #[test]
 fn b48_window_holds_for_every_sample_rate() {
@@ -1294,7 +1294,7 @@ fn b48_window_holds_for_every_sample_rate() {
     }
 }
 
-/// B51: the print label hvcc prints (its C string literal reading of the token).
+/// The print label hvcc prints (its C string literal reading of the token).
 #[test]
 fn b51_print_labels() {
     for (tok, want) in [

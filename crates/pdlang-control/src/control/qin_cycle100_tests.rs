@@ -55,7 +55,7 @@ const NBX: &str =
 const HRADIO: &str = "hradio 15 1 0 8 empty knob100 empty 0 -8 0 10 #fcfcfc #000000 #000000 0";
 
 /// quadsine's sliders: a value GUI with a receive name nothing sends to, whose output reaches a signal object, is no longer kept as a
-/// refused `hsl` (desugar_gui, cycle 52's D102 rule): it is `float 0` plus the `receive` pd2hv adds (QI05 QI09 QI10), and that receive is a
+/// refused `hsl` (desugar_gui; docs/DESIGN-control-runtime.md section 20): it is `float 0` plus the `receive` pd2hv adds, and that receive is a
 /// host receiver on the run-time queue (a bang and 1..4 floats, hvcc's hash of the name).
 #[test]
 fn a_value_gui_receive_that_reaches_a_signal_object_is_a_host_receiver() {
@@ -134,7 +134,7 @@ fn an_unnamed_value_gui_is_unchanged() {
 }
 
 /// q100g: an `adc~` beside a control `env~` (jrp-encrypter / jrp-harm-reso reduced). The plan is the run-time queue; the class check with
-/// `adc_ok = false` (the render ABI) still refuses the `adc~`, with the B50 text.
+/// `adc_ok = false` (the render ABI) still refuses the `adc~`, with the unlowered-box text.
 const ADC_ENV: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 adc~;\n#X obj 10 120 env~ 64 32;\n#X obj 10 160 f;\n#X obj 120 10 r Go;\n\
 #X obj 10 200 / 100;\n#X obj 10 260 *~;\n#X obj 10 300 dac~;\n#X obj 200 160 hsl 128 15 0 1 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;\n\
 #X obj 200 200 + 0.5;\n#X connect 0 0 1 0;\n#X connect 0 0 5 0;\n#X connect 1 0 2 1;\n#X connect 3 0 2 0;\n#X connect 2 0 4 0;\n#X connect 4 0 5 1;\n\
