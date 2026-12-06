@@ -13,7 +13,7 @@ The rules:
 - fma count (fma_count_error): the `llvm.fma.f32` calls of the row's lowering (its IR at -O0) equal hvcc's
   `__hv_fma_f` calls in Heavy_heavy.c*; where hvcc keeps fmas on signal chains that reach no output (hvcc_dead_fmas,
   a backward liveness pass over process()'s signal section), pdlang's count lies in [live, all].
-- fast-math (D113, C4; c4_errors): no fast-math flag and no unsafe-fp function attribute in the -O0 IR; none of
+- fast-math (C4; c4_errors): no fast-math flag and no unsafe-fp function attribute in the -O0 IR; none of
   reassoc / contract / afn / arcp / fast and no unsafe-fp attribute in the -O2 IR (nnan / ninf / nsz that LLVM
   infers from proven facts are allowed there).
 - ARM (arm_fma_check, ir_surviving_fmas): the object's `vfma.f32` count equals the fmas left in its -O2 IR after
@@ -54,7 +54,7 @@ def fp_attr_lines(ll):
 
 
 def c4_errors(lab, ll0, ll2):
-    """D113 on one build: `ll0` its -O0 IR, `ll2` its -O2 IR -> the error texts (none: a pass)."""
+    """The fast-math check on one build: `ll0` its -O0 IR, `ll2` its -O2 IR -> the error texts (none: a pass)."""
     out = []
     n0 = fp_flag_lines(ll0) + fp_attr_lines(ll0)
     n2 = fp_flag_lines(ll2, FM_O2_BANNED) + fp_attr_lines(ll2)
@@ -294,7 +294,7 @@ def self_test():
         if got is None or part not in got:
             fails.append(f"{what}: {part!r} not in {got!r}")
 
-    # fast-math (D113)
+    # fast-math
     eq("O0 clean", c4_errors("x", "  %a = fadd float %b, %c\n", ""), [])
     eq("O0 nnan", len(c4_errors("x", "  %a = fadd nnan float %b, %c\n", "")), 1)
     eq("O0 call flag", len(c4_errors("x", "  %a = call fast float @llvm.sqrt.f32(float %b)\n", "")), 1)

@@ -4,7 +4,7 @@
 //! `m_sched.c` `sched_tick`), and in hvcc mode at hvcc's own sample `(u32)(ms * sr / 1000)`, mid-tick.
 //! `del 2 / 4 / 6` into `sig~` at 48 kHz: hvcc 96 / 192 / 288, the pd modes 64 / 192 / 256; at 44.1 kHz hvcc
 //! 88 / 176 / 264, the pd modes 64 / 128 / 256. Every host buffer size gives the same output. Declared from
-//! `rt.rs` (lower.rs is not this task's).
+//! `rt.rs`.
 use super::super::*;
 use pdlang_front::pdparse::CompatMode;
 

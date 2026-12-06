@@ -55,7 +55,7 @@ fn kid_keys(sig: &Signal) -> Vec<usize> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// `is_composite`: "the lop~ / hip~ / bp~ composites with init-time coefficients"; every other kind
-/// (the cycle-28 user filters, the pd-mode kinds and the table slots) carries no k-rate constants.
+/// (the user filters `rpole~` / `rzero~` / `rzero_rev~`, the pd-mode kinds and the table slots) carries no k-rate constants.
 #[test]
 fn filter_kind_composites_are_lop_hip_bp() {
     use FilterKind::*;

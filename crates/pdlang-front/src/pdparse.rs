@@ -1742,9 +1742,9 @@ mod tests {
         assert_eq!(p.ignored_records, 1);
     }
 
-    /// CYCLE 9 — the core correctness test. A MIXED-node patch declares a
+    /// The core correctness test. A MIXED-node patch declares a
     /// `#X msg` and a `#X floatatom` BEFORE the osc~/dac~ objects, so the osc~
-    /// and dac~ objects sit at HIGHER indices than they would under the old
+    /// and dac~ objects sit at HIGHER indices than they would under an
     /// `#X obj`-only counting rule. The `#X connect` records must resolve to the
     /// correct osc~→dac~ endpoints under the corrected (all-node-creating) rule.
     ///

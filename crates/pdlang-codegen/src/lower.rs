@@ -185,9 +185,9 @@ pub(crate) const TEST_OSC_PD: &str = "#N canvas 643 316 211 81 10;\n\
     #X connect 1 0 0 0;\n\
     #X connect 2 0 0 1;\n";
 
-/// The cycle-10 scalar-`*~` patch: `osc~ 440 → *~ 0.5 → dac~` (both dac~
+/// The scalar-`*~` patch: `osc~ 440 → *~ 0.5 → dac~` (both dac~
 /// inlets fed by the `*~`). hvcc compiles the SAME patch as the parity
-/// reference. Now lowered through the single graph-walking pass.
+/// reference.
 #[cfg(test)]
 const TEST_MUL_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X obj 23 21 osc~ 440;\n\
@@ -211,7 +211,7 @@ const TEST_MUL2_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 2 0 3 0;\n\
     #X connect 2 0 3 1;\n";
 
-/// The cycle-12 scalar-`+~` patch: `osc~ 440 → +~ 0.5 → dac~` (both dac~
+/// The scalar-`+~` patch: `osc~ 440 → +~ 0.5 → dac~` (both dac~
 /// inlets fed by the `+~`). The sibling of `TEST_MUL_PD`; a plain `fadd`
 /// with a constant. hvcc compiles the SAME patch as the parity reference.
 #[cfg(test)]
@@ -223,7 +223,7 @@ const TEST_ADD_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 1 0 2 0;\n\
     #X connect 1 0 2 1;\n";
 
-/// The cycle-12 two-signal `+~` patch: `osc~ 440 → +~ ← osc~ 110`, the sum
+/// The two-signal `+~` patch: `osc~ 440 → +~ ← osc~ 110`, the sum
 /// to both dac~ inlets. The sibling of `TEST_MUL2_PD`: the `+~` has NO
 /// creation arg — both its inlets are signals — so it lowers to a plain
 /// `fadd` of two oscillator samples. hvcc compiles the same patch.
@@ -238,7 +238,7 @@ const TEST_ADD2_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 2 0 3 0;\n\
     #X connect 2 0 3 1;\n";
 
-/// The cycle-13 scalar-`-~` patch: `osc~ 440 → -~ 0.5 → dac~`. The
+/// The scalar-`-~` patch: `osc~ 440 → -~ 0.5 → dac~`. The
 /// NON-COMMUTATIVE sibling of `TEST_ADD_PD`; a plain `fsub` with a constant
 /// (`osc − 0.5`, NOT `0.5 − osc`). hvcc compiles the SAME patch.
 #[cfg(test)]
@@ -250,7 +250,7 @@ const TEST_SUB_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 1 0 2 0;\n\
     #X connect 1 0 2 1;\n";
 
-/// The cycle-13 two-signal `-~` patch: `osc~ 440 − osc~ 110 → dac~`. The
+/// The two-signal `-~` patch: `osc~ 440 − osc~ 110 → dac~`. The
 /// `-~` has NO creation arg — both inlets are signals — so it lowers to a
 /// plain `fsub` of two oscillator samples. ORDER matters: inlet 0 (osc~ 440)
 /// is the minuend, inlet 1 (osc~ 110) the subtrahend. hvcc compiles it.
@@ -265,7 +265,7 @@ const TEST_SUB2_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 2 0 3 0;\n\
     #X connect 2 0 3 1;\n";
 
-/// The cycle-13 scalar-`/~` patch: `osc~ 440 → /~ 2.0 → dac~`. The
+/// The scalar-`/~` patch: `osc~ 440 → /~ 2.0 → dac~`. The
 /// NON-COMMUTATIVE sibling; a plain guarded `fdiv` (`osc / 2.0`). The
 /// constant divisor 2.0 is never zero, so the divide-by-zero guard is inert
 /// here but present. hvcc compiles the SAME patch.
@@ -278,7 +278,7 @@ const TEST_DIV_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 1 0 2 0;\n\
     #X connect 1 0 2 1;\n";
 
-/// The cycle-13 two-signal `/~` patch: `osc~ 440 / osc~ 110 → dac~`. Both
+/// The two-signal `/~` patch: `osc~ 440 / osc~ 110 → dac~`. Both
 /// inlets are signals — a plain guarded `fdiv` of two oscillator samples.
 /// ORDER matters: inlet 0 (osc~ 440) is the dividend, inlet 1 (osc~ 110) the
 /// divisor. The divisor osc~ 110 CROSSES ZERO, so the divide-by-zero guard
@@ -294,7 +294,7 @@ const TEST_DIV2_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 2 0 3 0;\n\
     #X connect 2 0 3 1;\n";
 
-/// The cycle-14 `sig~ → dac~` patch: `sig~ 0.25 → dac~` (a constant 0.25 to
+/// The `sig~ → dac~` patch: `sig~ 0.25 → dac~` (a constant 0.25 to
 /// BOTH output channels). `sig~` is a SOURCE node with NO signal inlet and
 /// NO phase accumulator — just the creation-arg constant. hvcc compiles the
 /// SAME patch (`sig~`/`__var_k~f`) as the parity reference.
@@ -305,7 +305,7 @@ const TEST_SIG_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 0 0 1 0;\n\
     #X connect 0 0 1 1;\n";
 
-/// The cycle-14 `sig~`-into-a-binop patch: `osc~ 440 × sig~ 0.5 → dac~`. The
+/// The `sig~`-into-a-binop patch: `osc~ 440 × sig~ 0.5 → dac~`. The
 /// signal-×-signal `*~` where ONE operand (inlet 1) is a `sig~` source
 /// instead of a scalar creation arg — proving `sig~` genuinely composes as a
 /// signal source into another signal object's inlet, resolved as the "second
@@ -332,7 +332,7 @@ const TEST_SIG_NOARG_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 0 0 1 0;\n\
     #X connect 0 0 1 1;\n";
 
-/// The NEW cycle-15 two-signal `max~` patch: `osc~ 440 max~ osc~ 110 → dac~`
+/// The two-signal `max~` patch: `osc~ 440 max~ osc~ 110 → dac~`
 /// (the per-sample maximum of two oscillators to both dac~ inlets). The
 /// `max~` has NO creation arg — both its inlets are signals — so it lowers to
 /// a two-operand `llvm.maxnum.f32` call. hvcc compiles the SAME patch
@@ -348,7 +348,7 @@ const TEST_MAX2_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 2 0 3 0;\n\
     #X connect 2 0 3 1;\n";
 
-/// The NEW cycle-15 two-signal `min~` patch: `osc~ 440 min~ osc~ 110 → dac~`.
+/// The two-signal `min~` patch: `osc~ 440 min~ osc~ 110 → dac~`.
 /// The sibling of `TEST_MAX2_PD`; lowers to a two-operand `llvm.minnum.f32`
 /// call. hvcc compiles the SAME patch (`min~` → `fminf`).
 #[cfg(test)]
@@ -362,7 +362,7 @@ const TEST_MIN2_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 2 0 3 0;\n\
     #X connect 2 0 3 1;\n";
 
-/// The NEW cycle-15 scalar `max~ 0` patch: `osc~ 440 → max~ 0 → dac~`, a
+/// The scalar `max~ 0` patch: `osc~ 440 → max~ 0 → dac~`, a
 /// half-wave rectifier (clamp the oscillator at 0 from below). hvcc compiles
 /// the SAME patch (`max~ 0` → `__max~f`/`SignalMath` max with the scalar 0).
 #[cfg(test)]
@@ -374,7 +374,7 @@ const TEST_MAX_SCALAR_PD: &str = "#N canvas 0 0 300 200 10;\n\
     #X connect 1 0 2 0;\n\
     #X connect 1 0 2 1;\n";
 
-/// The NEW cycle-15 scalar `min~ 0` patch: `osc~ 440 → min~ 0 → dac~`, the
+/// The scalar `min~ 0` patch: `osc~ 440 → min~ 0 → dac~`, the
 /// sibling clamp (clamp the oscillator at 0 from above). hvcc compiles it.
 #[cfg(test)]
 const TEST_MIN_SCALAR_PD: &str = "#N canvas 0 0 300 200 10;\n\

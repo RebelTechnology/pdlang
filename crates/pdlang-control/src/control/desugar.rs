@@ -1851,7 +1851,7 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
 /// only when the binop has no creation arg (with an arg it is the `k` of the `_k` form). The new
 /// `sig~` takes the next free node index (pd2hv `add_object` appends it) and its binop's nesting.
 /// An inlet with NO connection is left alone (pdlang still refuses it), as is every vanilla
-/// binop (`*~` ...: not this task's scope). A patch without such an inlet is returned unchanged.
+/// binop (`*~` ...). A patch without such an inlet is returned unchanged.
 pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
     // A `snapshot~` / `threshold~` / `env~` outlet is a CONTROL outlet (`-->` in pd2hv).
     // so is a pd-mode `tabplay~`'s right (done) outlet.

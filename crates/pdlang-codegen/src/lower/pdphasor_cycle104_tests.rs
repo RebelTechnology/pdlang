@@ -612,8 +612,8 @@ fn pd_mode_phasor_fm_by_phasor_equals_pd() {
     }
 }
 
-/// The block-level reference agrees with the cycle-104 per-sample-wrap reference below sr/2 (so
-/// both describe the same Pd code where the old one applies).
+/// The block-level reference agrees with the per-sample-wrap reference below sr/2 (so
+/// both describe the same Pd code where the wrap one applies).
 #[test]
 fn pd_block_ref_matches_wrap_ref_below_nyquist() {
     for &(f, sr) in CASES {

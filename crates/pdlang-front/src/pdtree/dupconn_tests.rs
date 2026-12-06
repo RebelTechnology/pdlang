@@ -10,7 +10,7 @@ use crate::pdparse::CompatMode;
 const C: &str = "#N canvas 0 0 450 300 10;\n";
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
-/// j166d (judge 166): `osc~ 220 -> *~ 0.2` connected twice, then `*~` to both `dac~` channels; `extra` follows.
+/// j166d: `osc~ 220 -> *~ 0.2` connected twice, then `*~` to both `dac~` channels; `extra` follows.
 fn j166d(twice: bool, extra: &str) -> String {
     format!(
         "{}#X obj 20 20 osc~ 220;\n#X obj 20 20 *~ 0.2;\n#X obj 20 20 dac~;\n#X connect 0 0 1 0;\n{}\

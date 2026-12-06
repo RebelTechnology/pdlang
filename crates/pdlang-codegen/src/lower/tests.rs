@@ -1310,7 +1310,7 @@ fn phasor_out_of_scope_is_error() {
                        #X connect 1 0 2 0;\n\
                        #X connect 1 0 2 1;\n";
     let patch = pdparse::parse_patch_hvcc(sig_in0).expect("parses");
-    let m = build_module_from_graph(&ctx, "m", &patch).expect("__phasor~f lowers (cycle 35)");
+    let m = build_module_from_graph(&ctx, "m", &patch).expect("__phasor~f lowers");
     let ll = m.print_to_string().to_string();
     assert!(ll.contains("phs_f2sc") && ll.contains("phs_step"), "{}", ll);
     let reset_in1 = "#N canvas 0 0 300 200 10;\n\
@@ -1507,7 +1507,7 @@ fn wrap_jit_bit_exact_on_boundaries() {
             );
         }
     }
-    // The task's named DC cases: 2 -> 0, -1.25 -> 0.75.
+    // Two DC cases: 2 -> 0, -1.25 -> 0.75.
     let ctx = Context::create();
     assert_eq!(
         jit_render(&build_from_text(&ctx, "w2", &sig_wrap_pd("2", "")), 4)[0],
@@ -3707,7 +3707,7 @@ fn render_path_ir_unchanged_by_ctx_refactor() {
         assert_eq!(
             fnv1a(ir.as_bytes()),
             *want,
-            "anchor #{} render IR changed vs the cycle-34 (R27 + B3) re-baseline:\n{}",
+            "anchor #{} render IR changed vs its pinned hash:\n{}",
             i,
             ir
         );
@@ -4660,7 +4660,7 @@ fn fma_identity_passthrough_is_lowered_and_fuses() {
         ],
     );
     let m = build_module_from_graph(&ctx, "e", &pdparse::parse_patch_hvcc(&pd).unwrap())
-        .expect("lowers since cycle 98");
+        .expect("lowers");
     let ir = m.print_to_string().to_string();
     assert_eq!(fma_calls(&ir), 1, "{}", ir);
     assert!(
