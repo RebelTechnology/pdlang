@@ -114,7 +114,7 @@ fn array_get_follows_the_host_length() {
         let g7 = gets(&plan(&p, &[("a", pts(7, 30.0))]));
         assert_eq!(g7[1], "g1: 30 31 32 33");
         assert_eq!(g7[2], "g2: 35 36");
-        // A 1-point file (B13's length too): one point, a float.
+        // A 1-point file (an empty file's length under `-resize` too): one point, a float.
         let g1 = gets(&plan(&p, &[("a", pts(1, 40.0))]));
         assert_eq!(g1[1], "g1: 40");
     }

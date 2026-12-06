@@ -60,26 +60,26 @@ pub enum QE {
     Now,
     /// Float `i` of the dispatched message's payload.
     Pay(u32),
-    /// Cycle 54: `hv_floor_f` / `hv_ceil_f` (HvControlUnop.c:42-43, `__floor` / `__ceil` of
+    /// `hv_floor_f` / `hv_ceil_f` (HvControlUnop.c:42-43, `__floor` / `__ceil` of
     /// libs/pd/int.pd) on a run-time value.
     Floor(QV),
     Ceil(QV),
-    /// Cycle 60 (B69): any other control unop on a run-time value ([`rt_unop`]).
+    /// Any other control unop on a run-time value ([`rt_unop`]).
     Un(UnOp, QV),
-    /// Cycle 63 (B54): one `cRandom_onMessage` inlet-0 step on the u32 state held (as bits) in state cell
-    /// `c` (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R4]): `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
+    /// One `cRandom_onMessage` inlet-0 step on the u32 state held (as bits) in state cell
+    /// `c`: `state = (u32)((u64 state * 279470273) % 4294967291)`, stored
     /// back; the value is `(float)(state >> 9) * 0.00000011920929f`. Side-effecting: evaluated exactly
     /// once, where the dispatch reaches it (as every `Let`).
     Rand(u32),
-    /// Cycle 116 (w1-pdrandom, D2): Pd's `random_bang` (x_misc.c:67-77, [`pd_random_step`]) on cell `c` (`x_state`, u32 bits)
+    /// Pd's `random_bang` (x_misc.c:67-77, [`pd_random_step`]) on cell `c` (`x_state`, u32 bits)
     /// and `c + 1` (`x_f`, f32): the state advances and is stored back; the value is the drawn integer as f32.
     /// Side-effecting, as [`QE::Rand`].
     PdRand(u32),
-    /// Cycle 73 (w1-fm9, B-OP5 step 9): `hTable_getBuffer(table)[(hv_uint32_t) f]` of READ-ONLY table `t`
+    /// `hTable_getBuffer(table)[(hv_uint32_t) f]` of READ-ONLY table `t`
     /// ([`QueuePlan::tables`]; quotes fm9-cycle73 [C2] [C4]). Only reached under a [`QCond::TabIn`] of the same
     /// value and table length, so the index is in range.
     TabRead(u32, QV),
-    /// Cycle 117 (w2-pdmetro, D2): Pd's `timer_bang2` (`x_time.c:368-372`, [`super::pd_timer_value`]) in a pd-mode plan:
+    /// Pd's `timer_bang2` (`x_time.c:368-372`, [`super::pd_timer_value`]) in a pd-mode plan:
     /// `(float)((cur - start) / 14112)`, `cur` the dispatched node's Pd time and `start` the f64 held in cells `c`,
     /// `c + 1` (low, high word of its bits; [`QStmt::PdTimerSet`]).
     PdTimer(u32),
@@ -88,46 +88,46 @@ pub enum QE {
     /// x_time) * x_sampspermsec)` clamped to the block ([`pd_vsnap_index`], [`pd_vsnap_index_sc`]), `x_time` the f64
     /// (or, with the sample clock, i64) in the two cells at [`VSNAP_XT`] and `cur` the dispatched node's Pd time. Pure.
     PdVSnap(u32),
-    /// Cycle 137 (w1-pdline, D2): a pd-mode control `line`'s value at the dispatched node's Pd time `cur` (cells from
+    /// A pd-mode control `line`'s value at the dispatched node's Pd time `cur` (cells from
     /// `c`, [`super::PL_TARGET`] ..): `(float)((double)(float)(t - s) * inv * (cur - prev) + (double)s)`
     /// ([`super::pd_line_value`]; `line_tick`, `line_float`).
     PdLineVal(u32),
-    /// Cycle 137: 1.0 when `line_tick`'s segment is over, `clock_gettimesince(targettime) > -1e-9`
+    /// 1.0 when `line_tick`'s segment is over, `clock_gettimesince(targettime) > -1e-9`
     /// ([`super::pd_line_done`]), else 0.0.
     PdLineDone(u32),
-    /// Cycle 137: `line_tick`'s `msectogo` (`(targettime - cur)` in ms) as the f32 at or above it
+    /// `line_tick`'s `msectogo` (`(targettime - cur)` in ms) as the f32 at or above it
     /// ([`super::pd_line_go`]); read only when not done.
     PdLineGo(u32),
-    /// Cycle 138 (w1-qexpr, D4 step 3): one hvcc control `expr` expression evaluated at run time with hvcc's C typing
+    /// One hvcc control `expr` expression evaluated at run time with hvcc's C typing
     /// ([`crate::expr::cfold`]); the values are `args[0..]` (`$f1` / `$i1` = value 0, ...), each a [`QE::Load`] of the
     /// box's args cell. The undefined C cases get the defined results of [`crate::expr::cfold::eval_rt`].
     Expr(Box<crate::expr::Ex>, Vec<QV>),
-    /// Cycle 139 (w1-pdctlexpr, D4 step 4a): one control `expr` expression in the pd modes, with vanilla Pd's
+    /// One control `expr` expression in the pd modes, with vanilla Pd's
     /// x_vexp semantics ([`crate::expr::pdfold`]); the values as [`QE::Expr`]'s.
     PdExpr(Box<crate::expr::Ex>, Vec<QV>),
-    /// Cycle 158 (w1-mtab, D5 / B88): Pd's control-table index (`d_array.c:817-819` `tabread_float`, `:937-941`
+    /// Pd's control-table index (`d_array.c:817-819` `tabread_float`, `:937-941`
     /// `tabwrite_float`) for a table of `len >= 1` points: `int n = f` (x86's `cvttss2si`, [`super::x86_cvtt`]: INT_MIN
     /// for NaN and outside the int range), then `n < 0` -> 0, `n >= len` -> `len - 1`; the value is `n` as f32 (exact).
     PdIdx(u32, QV),
-    /// Cycle 158: point `idx` of the run-time-written table held in the cells `base .. base + len`
+    /// Point `idx` of the run-time-written table held in the cells `base.. base + len`
     /// ([`QueuePlan::mtabs`]); `idx` is a [`QE::PdIdx`] value (in range: the IR also clamps it to `len - 1`).
     CellAt(u32, u32, QV),
-    /// Cycle 159 (w1-mtabrange, D5 / B88): a range operation of `array` over the run-time-written table held in the
+    /// A range operation of `array` over the run-time-written table held in the
     /// cells `base .. base + len`: the `k` points from point `o` (`o`, `k` the clamped integer values of
     /// `array_rangeop_getrange`, `o` in `0 .. len`, `k` in `0 .. len - o`; the IR clamps both again). A loop over the
     /// cells at run time ([`CellOp`], [`cell_range_value`]).
     CellRange(CellOp, u32, u32, QV, QV),
-    /// Cycle 162 (w1-ctltr4, D5 / B88): Pd's control `tabread4` (`d_array.c:855-889` `tabread4_float`, libpd.a's
+    /// Pd's control `tabread4` (`d_array.c:855-889` `tabread4_float`, libpd.a's
     /// order: [`pd_tabread4`]) at the float `f` over READ-ONLY table `t` ([`QueuePlan::tables`], at least 4 points).
     /// Every input reads inside the table (the IR clamps the point to `1 .. len - 3`).
     PdTab4(u32, QV),
-    /// Cycle 162: [`QE::PdTab4`] over the run-time-written table held in the cells `base .. base + len` (`len >= 4`).
+    /// [`QE::PdTab4`] over the run-time-written table held in the cells `base.. base + len` (`len >= 4`).
     Cell4(u32, u32, QV),
-    /// Cycle 163 (w1-arrq, D5): `array quantile`'s walk ([`super::pd_array_quantile`], x_array.c:697-715) over the `k`
+    /// `array quantile`'s walk ([`super::pd_array_quantile`], x_array.c:697-715) over the `k`
     /// points from point `o` of the table held in the cells `base .. base + len` (a run-time-written table's, or a
     /// box's copy of a read-only one), at the float `f`; `o`, `k` as [`QE::CellRange`]'s. The value is the index.
     CellQuant(u32, u32, QV, QV, QV),
-    /// Cycle 163: `array random`'s draw ([`super::pd_array_random_step`]) on cell `c` (`x_state`, u32 bits): the
+    /// `array random`'s draw ([`super::pd_array_random_step`]) on cell `c` (`x_state`, u32 bits): the
     /// state advances and is stored back; the value is the quantile's f. Side-effecting, as [`QE::Rand`].
     PdArrRand(u32),
     /// The control `tabread` (`tabread_float`, `d_array.c:804-821`) at the float `f` over the table at `base` whose
@@ -144,7 +144,7 @@ pub enum QE {
     Cell4L(u32, QV, QV),
 }
 
-/// Cycle 159 (w1-mtabrange): what a [`QE::CellRange`] computes over its points: `array sum`'s float (libpd.a's
+/// What a [`QE::CellRange`] computes over its points: `array sum`'s float (libpd.a's
 /// summation order, [`super::pd_array_sum`]), or `array max` / `array min`'s value or index outlet
 /// ([`super::pd_array_extreme`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,7 +156,7 @@ pub enum CellOp {
     MinAt,
 }
 
-/// Cycle 159 (w1-mtabrange): the onset and count of a [`QE::CellRange`] over a table of `len` points, clamped as the
+/// The onset and count of a [`QE::CellRange`] over a table of `len` points, clamped as the
 /// IR clamps them (a value that is not an integer in range never reaches it: `pd_array_index` computes both).
 pub(crate) fn cell_range_bounds(len: u32, o: f32, k: f32) -> (usize, usize) {
     let o = (o as u32).min(len);
@@ -164,7 +164,7 @@ pub(crate) fn cell_range_bounds(len: u32, o: f32, k: f32) -> (usize, usize) {
     (o as usize, k as usize)
 }
 
-/// Cycle 159 (w1-mtabrange): the value of a [`QE::CellRange`] of operation `op` over the points `d` (a run-time-written
+/// The value of a [`QE::CellRange`] of operation `op` over the points `d` (a run-time-written
 /// table's cells), from `o`, `k` points.
 pub fn cell_range_value(op: CellOp, d: &[f32], o: f32, k: f32) -> f32 {
     let (o, k) = cell_range_bounds(d.len() as u32, o, k);
@@ -184,7 +184,7 @@ pub enum QCond {
     BitsEq(QV, u32),
     /// `v != 0.0f`.
     NonZero(QV),
-    /// Cycle 73 (w1-fm9): cTabread_onMessage's guard on a float ([C4]: `f >= 0.0f` and
+    /// cTabread_onMessage's guard on a float ([C4]: `f >= 0.0f` and
     /// `(hv_uint32_t) f < hTable_getSize`) for a table of `len` floats (HV_SIMD_NONE: size == length):
     /// `f >= 0.0f && f < (float) len` (equal for every f below 2^32, the cast's defined range; NaN: false).
     TabIn(QV, u32),
@@ -201,8 +201,8 @@ pub enum QStmt {
         label: String,
         atoms: Vec<QAtom>,
     },
-    /// Cycle 55 (B60 step 2): an extern send's `getSendHook()(_c, name, hash, m)` (ControlSend.py,
-    /// quotes [G1]): `pdlang_host_send(ctx, hash, ts, floats, n)` with the dispatch's ts.
+    /// An extern send's `getSendHook(_c, name, hash, m)` (hvcc's ControlSend.py):
+    /// `pdlang_host_send(ctx, hash, ts, floats, n)` with the dispatch's ts.
     HostSend {
         hash: u32,
         atoms: Vec<QV>,
@@ -229,15 +229,15 @@ pub enum QStmt {
         delay: u32,
         v: QV,
     },
-    /// Cycle 59 (B67): a float into the frequency inlet of a message-driven `osc~` (its inner
-    /// `__phasor_k~f`, quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt [S3] [S4]): the i32 increment held in state cell `cell`
+    /// A float into the frequency inlet of a message-driven `osc~` (its inner
+    /// `__phasor_k~f`): the i32 increment held in state cell `cell`
     /// becomes `(hv_int32_t)(f * (2^32 / sr))` with the product in DOUBLE and the run-time sr; the phase
     /// is kept. (A float into a message-driven `sig~` is a plain [`QStmt::Store`] into its cell, [S1].)
     SetInc {
         cell: u32,
         f: QV,
     },
-    /// Cycle 63 (B70): `sLine_onMessage` HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on a queue-driven
+    /// `sLine_onMessage` HV_SIMD_NONE on a queue-driven
     /// `line~` whose state is the four cells `cell..cell+3` = n (i32 bits), x, m, t. `ms: Some` = a ramp:
     /// `x = (n > 0) ? x + m : t; n = (int) hv_millisecondsToSamples(ms); m = (v - x) / (float) n; t = v`;
     /// `ms: None` = a jump: `n = 0; x = v; m = 0; t = v`.
@@ -246,12 +246,12 @@ pub enum QStmt {
         v: QV,
         ms: Option<QV>,
     },
-    /// Cycle 63 (B70): `stop`: `x = (n > 0) ? x + m : t; n = 0; m = 0; t = x` ([L4]).
-    /// Cycle 107 (rule L): in a pd-mode plan (`QueuePlan::pd`) both act on the seven cells of
+    /// `stop`: `x = (n > 0) ? x + m: t; n = 0; m = 0; t = x` ([L4]).
+    /// In a pd-mode plan (`QueuePlan::pd`) both act on the seven cells of
     /// [`crate::control::PdLine`] instead (`line_words`): `LineSet` with `ms > 0` sets target and
     /// retarget = nticks, otherwise (and with no ms) the jump; `LineStop` is `line_tilde_stop`.
     LineStop(u32),
-    /// Cycle 63 (B54): a compile-time u32 written into a cell as BITS (a `seed` into `__random`).
+    /// A compile-time u32 written into a cell as BITS (a `seed` into `__random`).
     SetBits {
         cell: u32,
         bits: u32,
@@ -271,10 +271,10 @@ pub enum QStmt {
         cell: u32,
         f: QV,
     },
-    /// Cycle 117 (w2-pdmetro, D2): Pd's `timer_bang` (`x_time.c:362-366`) in a pd-mode plan: the dispatched node's Pd
+    /// Pd's `timer_bang` (`x_time.c:362-366`) in a pd-mode plan: the dispatched node's Pd
     /// time `cur` (f64) into cells `c` (low word of its bits) and `c + 1` (high word).
     PdTimerSet(u32),
-    /// Cycle 137 (w1-pdline, D2): the state part of a pd-mode control `line`'s ramp (`line_float`, `0x1fda-0x2006`;
+    /// The state part of a pd-mode control `line`'s ramp (`line_float`, `0x1fda-0x2006`;
     /// cells from `cell`): `setval` = `targetval` if `cur > targettime`, else the value at `cur`
     /// ([`super::pd_line_value`]); `prevtime = cur`; `targettime = cur + in1` (libpd mode `cur + 14112 * (double)
     /// in1`, `clock_getsystimeafter`; pdlang mode `cur + sclock_units(in1)`); `targetval = f`.
@@ -282,10 +282,10 @@ pub enum QStmt {
         cell: u32,
         f: QV,
     },
-    /// Cycle 137: `x_1overtimediff = 1.0 / (targettime - cur)` (`line_float` `0x20d1-0x20fb`, f64, in the clock's
+    /// `x_1overtimediff = 1.0 / (targettime - cur)` (`line_float` `0x20d1-0x20fb`, f64, in the clock's
     /// units).
     PdLineInv(u32),
-    /// Cycle 137: `line_stop`'s state (compatibility >= 48, `0x190-0x1f9`): `setval` = `targetval` if `cur >=
+    /// `line_stop`'s state (compatibility >= 48, `0x190-0x1f9`): `setval` = `targetval` if `cur >=
     /// targettime`, else the value at `cur`; then `targetval = setval` (the clock is unset by a `Clear`).
     PdLineStop(u32),
     /// A pd-mode `vline~`'s method on its cells from `cell` (a box of `cap` segments, [`crate::control::vline`]):
@@ -296,14 +296,14 @@ pub enum QStmt {
         cap: u32,
         f: Option<QV>,
     },
-    /// Cycle 74 (w1-fm10, B77 (b)): run shared dispatch body [`QueuePlan::procs`]`[proc]` to completion here, its
+    /// Run shared dispatch body [`QueuePlan::procs`]`[proc]` to completion here, its
     /// parameter `i` = `args[i]` (docs/DESIGN-control-runtime.md section 39). Only in [`QTarget::sbody`] and in
     /// the procs; never in a flat [`QTarget::body`].
     Call {
         proc: u32,
         args: Vec<QV>,
     },
-    /// Cycle 158 (w1-mtab, D5 / B88): store `v` into point `idx` of the run-time-written table in the cells `base ..
+    /// Store `v` into point `idx` of the run-time-written table in the cells `base..
     /// base + len` ([`QueuePlan::mtabs`]); `idx` as in [`QE::CellAt`].
     StoreAt {
         base: u32,
@@ -329,7 +329,7 @@ pub enum QStmt {
         len: u32,
         f: QV,
     },
-    /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): a bounded tail-recursive loop (poly.pd's `pd count`
+    /// A bounded tail-recursive loop (poly.pd's `pd count`
     /// through a `spigot`, hvcc's C recursion). `carried` names the loop's carried-value locals (the message floats
     /// the recursion re-sends, the count); the body runs the loop iteration. A path that reaches a [`QStmt::Recur`]
     /// rebinds the carried locals and jumps to the loop header; a path with no `Recur` falls out and ends the loop.
@@ -342,7 +342,7 @@ pub enum QStmt {
         carried: Vec<u32>,
         body: Vec<QStmt>,
     },
-    /// Cycle 225: jump to the enclosing [`QStmt::Loop`]'s header, rebinding its `carried` locals to `vals` (new
+    /// Jump to the enclosing [`QStmt::Loop`]'s header, rebinding its `carried` locals to `vals` (new
     /// counts). Sound only in TAIL position on its path (no statement runs after it up to the loop header); the
     /// simulator proves that before emitting one ([`QSim::body_tail_recur_ok`]). The walk stops the current body
     /// after it (it never falls out of the loop on a `Recur` path).
@@ -458,7 +458,7 @@ pub trait ExtHost {
     }
 }
 
-/// Cycle 74 (w1-fm10, B77 (b)): one shared dispatch body -- the statements of one (node, inlet, message) send, with
+/// One shared dispatch body -- the statements of one (node, inlet, message) send, with
 /// the message's run-time floats as parameters (locals `0..nparams`), called from every place that sends it (as
 /// hvcc's one `_sendMessage` function per object). Holds no state: state lives in the cells.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -483,7 +483,7 @@ pub(crate) enum QShape {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct QTarget {
     pub delay: Option<u32>,
-    /// Cycle 54 (B60 step 1): a HOST target: the receiver's hvcc hash (what hvcc's `hv_sendMessageToReceiver`
+    /// A HOST target: the receiver's hvcc hash (what hvcc's `hv_sendMessageToReceiver`
     /// addresses, and the reference machine's host events), the target of its descriptor entry's index
     /// (`pdlang_send`); its shape is `npay` floats.
     pub host: Option<u32>,
@@ -491,10 +491,10 @@ pub struct QTarget {
     pub npay: u32,
     pub(crate) nlocals: u32,
     pub body: Vec<QStmt>,
-    /// Cycle 64 (B70): an `env~` OUTLET target: the index into [`QueuePlan::envs`] whose message
-    /// (one float, the dB value, quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E6]) the signal loop schedules.
+    /// An `env~` OUTLET target: the index into [`QueuePlan::envs`] whose message
+    /// (one float, the dB value) the signal loop schedules.
     pub(crate) env: Option<u32>,
-    /// Cycle 74 (w1-fm10, B77 (b)): the SHARED form of `body` (with [`QStmt::Call`]s into [`QueuePlan::procs`]) and
+    /// The SHARED form of `body` (with [`QStmt::Call`]s into [`QueuePlan::procs`]) and
     /// its local count; what the IR and the reference machine run. None = no shared body is used by this plan
     /// (then `body` is run, as before). `body` stays the FLAT program every analysis reads.
     pub sbody: Option<Vec<QStmt>>,
@@ -629,7 +629,7 @@ impl QTarget {
     }
 }
 
-/// Cycle 64 (B70): one `env~` (libs/pd/env~.pd = heavy `__env~f`, quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E1]-[E7]) whose
+/// One `env~` (libs/pd/env~.pd = heavy `__env~f`) whose
 /// output message enters the run-time queue: its window / period after sEnv_init's HV_SIMD_NONE clamps
 /// ([E5]) and its dispatch target (the outlet's propagation, [Q4]). The signal loop owns its state
 /// (`n`, the hanning weights, the 2 * window buffer, in the queue block after every other word).
@@ -641,7 +641,7 @@ pub struct QEnv {
     pub target: u32,
 }
 
-/// Cycle 67 (w1-fm3, Rule C): one queue-lowered `snapshot~` (quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]), in hvcc's signal order:
+/// One queue-lowered `snapshot~`, in hvcc's signal order:
 /// its armed cell (f32 word, 0 = __HV_SAMPLE_NULL) and the target its queued float runs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QSnap {
@@ -705,14 +705,14 @@ pub fn pd_vsnap_index(elapsed: f64, sr: f64) -> usize {
 
 /// [`pd_vsnap_index`] with pdlang mode's sample clock: the index is the sample of the message's own time inside the
 /// tick, `(elapsed + eps) / us` ([`sclock_sample`], rule P's slack), so a host message delivered at its own sample
-/// (K4) reads the previous tick's block at that offset whatever the tick end's rounding.
+///  reads the previous tick's block at that offset whatever the tick end's rounding.
 pub fn pd_vsnap_index_sc(elapsed: i64, us: i64) -> usize {
     (elapsed + sclock_print_eps(us))
         .div_euclid(us)
         .clamp(0, VSNAP_N as i64 - 1) as usize
 }
 
-/// Cycle 115 (w1-envthr, D2): one queue-lowered `threshold~` (libpd / pdlang mode only), Pd 0.56-5's
+/// One queue-lowered `threshold~` (libpd / pdlang mode only), Pd 0.56-5's
 /// `threshold_tilde_perform` (`d_ctl.c:736-860`): its [`THR_CELLS`] f32 state cells from `cell` ([`THR_STATE`] ..
 /// [`THR_FIRED`]) and the target its clock runs (`threshold_tilde_tick`: a bang out of outlet 0 if the state is
 /// high, else out of outlet 1, read when the clock runs).
@@ -723,7 +723,7 @@ pub struct QThr {
     pub target: u32,
 }
 
-/// Cycle 150 (w1-tabplaydone, libpd / pdlang mode): a queue-driven `tabplay~` whose right outlet is connected. Pd's
+/// A queue-driven `tabplay~` whose right outlet is connected. Pd's
 /// `tabplay_tilde_perform` (d_array.c) calls `clock_delay(x_clock, 0)` in the tick its play reaches its end, and the
 /// clock's `tabplay_tilde_tick` bangs the right outlet at the next tick start. `cell`: one f32 queue cell, set by the
 /// signal side in that tick and cleared when the clock is queued at the tick's last sample (lower/queue_init.rs
@@ -746,7 +746,7 @@ pub struct QBang {
     pub target: u32,
 }
 
-/// Cycle 115: the `threshold~` cells, offsets from [`QThr::cell`]: `x_state` (0 / 1), `x_hithresh`, `x_lothresh`,
+/// The `threshold~` cells, offsets from [`QThr::cell`]: `x_state` (0 / 1), `x_hithresh`, `x_lothresh`,
 /// `x_hideadtime`, `x_lodeadtime`, `x_deadwait` (ms), and whether this tick still looks for a crossing.
 pub const THR_STATE: u32 = 0;
 pub const THR_HI: u32 = 1;
@@ -755,7 +755,7 @@ pub const THR_HIDEAD: u32 = 3;
 pub const THR_LODEAD: u32 = 4;
 pub const THR_WAIT: u32 = 5;
 pub const THR_ACTIVE: u32 = 6;
-/// Cycle 115: a crossing in this tick sets it; the clock is queued at the tick's last sample, in Pd's DSP order
+/// A crossing in this tick sets it; the clock is queued at the tick's last sample, in Pd's DSP order
 /// among the tick's `env~` / `threshold~` clocks (all set during `dsp_tick`).
 pub const THR_FIRED: u32 = 7;
 pub(crate) const THR_CELLS: u32 = 8;
@@ -774,7 +774,7 @@ pub struct QDelay {
     /// Proven upper bound on its pending messages (<= 8 in hvcc mode; <= the pool cap in libpd / pdlang mode,
     /// [`super::pd_delay_slots_max`]).
     pub(crate) bound: u32,
-    /// Cycle 125 (w2-pipebound): the slots of its pool ([`delay_slot_count`]: 8 in hvcc mode, `max(8, bound)` in pd
+    /// The slots of its pool ([`delay_slot_count`]: 8 in hvcc mode, `max(8, bound)` in pd
     /// modes; exactly the cap for a capped pool). The queue block holds them in delay order (docs/STATE-ABI.md 4r).
     pub slots: u32,
     /// Some dispatch flushes it.
@@ -869,7 +869,7 @@ impl QueuePlan {
     }
 }
 
-/// Cycle 46 (task 46.1, B19 step 9): hvcc's message queue AT RUN TIME
+/// hvcc's message queue AT RUN TIME
 /// (docs/DESIGN-control-timed.md sections 2-3 and 6 step 2,
 /// docs/DESIGN-control-runtime.md section 14, docs/STATE-ABI.md 4r).
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -883,7 +883,7 @@ pub struct QueuePlan {
     pub capacity: u32,
     /// The most payload floats of any target.
     pub max_pay: u32,
-    /// Cycle 54: queue nodes reserved for host messages (0 = no host target: the layout and IR
+    /// Queue nodes reserved for host messages (0 = no host target: the layout and IR
     /// of every earlier queue patch are unchanged).
     pub host_nodes: u32,
     /// The exported parameter descriptor (`pdlang_param_info`): hvcc's entries (extern receives, out parameters, out
@@ -895,28 +895,28 @@ pub struct QueuePlan {
     /// name, and has a type-4 entry in `params` (hvcc's getParameterInfo lists externs only). Only the render ABI reads this
     /// list (a warning: it has no host input); no layout or code depends on it.
     pub plain_host: Vec<(usize, String)>,
-    /// Cycle 94 (B102): receives that HAVE an in-patch sender and that hvcc therefore also addresses by hash, but that this
+    /// Receives that HAVE an in-patch sender and that hvcc therefore also addresses by hash, but that this
     /// plan could NOT make host targets because the larger dispatch program broke a queue bound (the plan was built without
     /// them): (first receive of the name in the user's patch, name, the cause). `pdlang_send` answers 0 for their
     /// entries, the reference machine for their hashes (never 1: hvcc delivers), and the compiler warns once per name on the ctx ABI. Empty for every plan where all
     /// of them are host targets (no layout or code depends on it beyond that answer).
     pub no_host_input: Vec<(usize, String, String)>,
-    /// Cycle 59 (B67): the message-driven `sig~` (incl. pd2hv's inserted binop vars) the queue writes,
+    /// The message-driven `sig~` (incl. pd2hv's inserted binop vars) the queue writes,
     /// as (node, state cell): the cell holds the f32 value the signal loop reads each sample (after
     /// that sample's due messages, [Q2]); its init value is the sig~'s arg. Empty on every earlier
     /// queue plan (unchanged layout and IR).
     pub sig_cells: Vec<(usize, u32)>,
-    /// Cycle 59 (B67): the message-driven `osc~` (control on its frequency inlet) the queue drives, as
+    /// The message-driven `osc~` (control on its frequency inlet) the queue drives, as
     /// (node, state cell): the cell holds the i32 phase increment (init: the creation arg's, written by
     /// the signal lowering's init). Empty on every earlier queue plan.
     pub osc_cells: Vec<(usize, u32)>,
-    /// Cycle 67 (w1-fm3): the nodes of `osc_cells` that are a `phasor~` (`__phasor_k~f`, no cosine stage); the
+    /// The nodes of `osc_cells` that are a `phasor~` (`__phasor_k~f`, no cosine stage); the
     /// cell is the same i32 increment. Empty on every earlier queue plan.
     pub phasor_nodes: Vec<usize>,
-    /// Cycle 63 (B54): the state cells that hold a `__random`'s u32 state as BITS (their init value is
+    /// The state cells that hold a `__random`'s u32 state as BITS (their init value is
     /// written by bits, never through a float constant). Empty on every earlier queue plan.
     pub rand_cells: Vec<u32>,
-    /// Cycle 63 (B70): the queue-driven `line~` as (node, first of its four cells n x m t, all zero at
+    /// The queue-driven `line~` as (node, first of its four cells n x m t, all zero at
     /// init = sLine_init [L3]); the signal loop runs `__hv_line_f` on them each sample after the due
     /// messages. Empty on every earlier queue plan.
     pub line_cells: Vec<(usize, u32)>,
@@ -927,37 +927,37 @@ pub struct QueuePlan {
     /// libpd / pdlang mode: each queue-driven `vline~` as (node, first cell, segment cap), node order; the signal
     /// loop runs its perform on the cells each sample after the due messages ([`crate::control::vline`]).
     pub vline_cells: Vec<(usize, u32, u32)>,
-    /// Cycle 63 (B70): the `bp~` whose centre frequency the queue sets, as (node, first of its three
+    /// The `bp~` whose centre frequency the queue sets, as (node, first of its three
     /// coefficient cells b0 a1 a2; their init values are written by the signal lowering's init from the
     /// loadbang chain); the biquad reads them each sample. Empty on every earlier queue plan.
     pub bp_cells: Vec<(usize, u32)>,
-    /// Cycle 64 (B70): the `env~`s whose message enters the queue, in hvcc's signal-function order
+    /// The `env~`s whose message enters the queue, in hvcc's signal-function order
     /// ([Q5]: their equal-stamp messages are FIFO in that order). Empty on every earlier queue plan.
     pub envs: Vec<QEnv>,
-    /// Cycle 67 (w1-fm3, Rule C): the queue-lowered `snapshot~`s, in hvcc's signal-function order. Empty on every
+    /// The queue-lowered `snapshot~`s, in hvcc's signal-function order. Empty on every
     /// earlier queue plan.
     pub snaps: Vec<QSnap>,
-    /// Cycle 115 (w1-envthr, D2): the queue-lowered `threshold~`s (libpd / pdlang mode), in signal order. Empty on
+    /// The queue-lowered `threshold~`s (libpd / pdlang mode), in signal order. Empty on
     /// every earlier plan and in hvcc mode.
     pub thrs: Vec<QThr>,
-    /// Cycle 68 (w1-fm4, Rule D): the queue-driven `lop~` / `hip~` cutoff, as (node, first of its three cells gain b
+    /// The queue-driven `lop~` / `hip~` cutoff, as (node, first of its three cells gain b
     /// fc: lop~'s k / hip~'s g, the rpole coefficient, the stored cutoff). gain and b start at the loadbang chain's
     /// values (written by the signal lowering's init); the filter reads them each sample. Empty on every earlier plan.
     pub lop_cells: Vec<(usize, u32)>,
-    /// Cycle 68 (w1-fm4, Rule E): the `osc~`s whose phase the queue sets, as (node, first of its two cells: the u32
+    /// The `osc~`s whose phase the queue sets, as (node, first of its two cells: the u32
     /// phase as bits, a pending flag); each sample, after its due messages, a set flag copies the bits into the
     /// oscillator's phase and clears. Empty on every earlier plan.
     pub phase_cells: Vec<(usize, u32)>,
-    /// Cycle 69 (w1-fm5): the queue-driven `vcf~` q, as (node, first of its four cells: min~ right, invq, ampcorrect,
+    /// The queue-driven `vcf~` q, as (node, first of its four cells: min~ right, invq, ampcorrect,
     /// the stored q), initialised to the creation q's folded chain; the signal reads the first three each sample
     /// after its due messages. Empty on every earlier plan.
     pub vcf_cells: Vec<(usize, u32)>,
-    /// Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode): the queue-driven `biquad~` coefficients, as (node, first of its
+    /// The queue-driven `biquad~` coefficients, as (node, first of its
     /// five cells fb1 fb2 ff1 ff2 ff3, Pd's `x_fb1` .. `x_ff3`), initialised to `sigbiquad_list` of the creation args;
     /// each list into the left inlet stores them ([`crate::control::pd_biquad_list`]); the signal reads all five each
     /// sample after its due messages. Empty on every earlier plan and in hvcc mode.
     pub biquad_cells: Vec<(usize, u32)>,
-    /// Cycle 147 (w2-tabwrite, libpd / pdlang mode): the queue-driven `tabwrite~`s, as (node, first of its two cells:
+    /// The queue-driven `tabwrite~`s, as (node, first of its two cells:
     /// the `start` onset and a pending command, 0 none, 1 start (`bang` = `start 0`), 2 `stop`), both 0 at init. Each
     /// sample, after its due messages, the signal side applies a pending command to the writer's phase
     /// (`tabwrite_tilde_start` / `_stop`, d_array.c) and clears it (lower/eval/tabsig.rs). Empty on every earlier
@@ -970,12 +970,12 @@ pub struct QueuePlan {
     /// d_array.c) and clears it (lower/eval/tabsig.rs `tabplay_apply`; at a 64-sample tick start only). Empty on every
     /// earlier plan.
     pub tabp_cells: Vec<(usize, u32)>,
-    /// Cycle 151 (w1-taboscphase, libpd / pdlang mode): the queue-driven `tabosc4~`s (a control edge into the phase
+    /// The queue-driven `tabosc4~`s (a control edge into the phase
     /// inlet), as (node, first of its two cells: the phase a float sets (Pd's t_float) and a pending flag, 0 none, 1
     /// set), both 0 at init. A float stores the phase and the flag (the last one before a tick start wins). At the next
     /// 64-sample tick start (the sample whose tick index is 0), before its signal, the signal side sets Pd's `x_phase`
     /// to the phase (f32 -> f64, Pd's `tabosc4_tilde_ft1`) and clears the flag (lower/eval/tabsig.rs
-    /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its K4 offset) waits for that tick start.
+    /// `tabosc_apply`); a flag set mid-tick (a pdlang-mode host message at its sample offset) waits for that tick start.
     /// Empty on every earlier plan and in hvcc mode.
     pub tabo_cells: Vec<(usize, u32)>,
     /// The queue-driven `delread~`s (a control edge into the delay-time inlet 0,
@@ -989,7 +989,7 @@ pub struct QueuePlan {
     /// message's own sample, before its signal, the signal side re-seeks the reader from the table's write head as
     /// hvcc's libs/pd/delread~.pd does and clears the flag (lower/delay.rs `hv_delread_apply`).
     pub delr_cells: Vec<(usize, u32)>,
-    /// Cycle 210 (w1-tabset-narrow, libpd / pdlang mode): the narrowed candidate list of each `set`-re-targeted
+    /// The narrowed candidate list of each `set`-re-targeted
     /// signal table object (a `tabread~` / `tabread4~` reader or a `tabwrite~` writer), as (node, the ordered names:
     /// own at 0, then the constant-`set` names, then the declared tables the queue's id analysis reaches). It is the
     /// single source of truth for the selector indices (control/symvals.rs `pd_sig_tab_names`) and codegen's `alts`
@@ -997,7 +997,7 @@ pub struct QueuePlan {
     /// signal side never diverge. A run-time `set $k` box fed a symbol id narrows the list to that id range; a box
     /// with only constant `set`s holds every declared table. Empty on every earlier plan and in hvcc mode.
     pub tabsel_names: Vec<(usize, Vec<String>)>,
-    /// Cycle 150 (w1-tabplaydone, libpd / pdlang mode): the queue-driven `tabplay~`s whose right (done) outlet is
+    /// The queue-driven `tabplay~`s whose right (done) outlet is
     /// connected, in node order: each one's fired cell and the target its clock runs (`tabplay_tilde_tick`: a bang out
     /// of outlet 1). Empty on every earlier plan and in hvcc mode.
     pub tabp_dones: Vec<QTabDone>,
@@ -1005,13 +1005,13 @@ pub struct QueuePlan {
     /// queued at every tick's last sample. Empty on every earlier plan and in hvcc mode (its `bang~` is the
     /// expanded abstraction, `QueuePlan::hv_bang`).
     pub bangs: Vec<QBang>,
-    /// Cycle 73 (w1-fm9, B-OP5 step 9): the control tables a run-time `__tabread` reads, as their exact binary32
+    /// The control tables a run-time `__tabread` reads, as their exact binary32
     /// contents (hTable_initWithData / hTable_init, quotes fm9-cycle73 [C1] [C2]). READ-ONLY: a queue plan holds a
     /// table only when no dispatch writes or re-targets it (a `tabwrite`, a `set`, keep their refusals), so the
     /// IR emits each as a private constant global, not state (docs/STATE-ABI.md unchanged). Empty on every
     /// earlier plan.
     pub tables: Vec<Vec<f32>>,
-    /// Cycle 158 (w1-mtab, libpd / pdlang mode, B88): the tables control objects write at run time (`tabwrite`, `array
+    /// The tables control objects write at run time (`tabwrite`, `array
     /// set`), as (name, first cell, points): each is the run of [`QueuePlan::cells`] from its first cell, initialised
     /// to Pd's load-time contents, read by [`QE::CellAt`] and written by [`QStmt::StoreAt`]. A table `array size`
     /// resizes at run time is followed by its length cell, `(pd_mtab_len_key(name), cell, 1)`. Empty on every earlier
@@ -1021,25 +1021,25 @@ pub struct QueuePlan {
     /// order: `pdlang_init` calls `pdlang_host_load` for each, after the cells are set, and the init target sends the
     /// result out of the box's outlets. Empty for every patch without one (no import, unchanged IR).
     pub host_loads: Vec<QHostLoad>,
-    /// Cycle 74 (w1-fm10, B77 (b)): the shared dispatch bodies the targets' `sbody` call. Empty (and every `sbody`
+    /// The shared dispatch bodies the targets' `sbody` call. Empty (and every `sbody`
     /// None) when no (node, inlet, message) send is reached from two places: the plan is then the flat one.
     pub procs: Vec<QProc>,
-    /// Cycle 77 (w1-fm13, Rule T, internal switch ON only): Some(TIMED_SR_FLOOR_HZ) when a delay's pending bound was
-    /// proven by Rule T, which holds for sr >= that floor (B62's; docs/STATE-ABI.md "Host parameters"); None on every
-    /// other plan. Not read by the IR (no layout or code change). Cycle 78 (w1-fm14): also set when T4 proved a bound
+    /// Some(TIMED_SR_FLOOR_HZ) when a delay's pending bound was
+    /// proven by Rule T, which holds for sr >= that floor (docs/STATE-ABI.md "Host parameters"); None on every
+    /// other plan. Not read by the IR (no layout or code change). Also set when T4 proved a bound
     /// whose resets a metro spaces (design.txt T4.4).
     pub(crate) sr_floor: Option<f64>,
-    /// Cycle 106 (B105 step 3 part 2, docs/DESIGN-pd-ticks.md section 3 item 2): `-fcompat=libpd`. A node's time is Pd's
+    /// `-fcompat=libpd`. A node's time is Pd's
     /// time `s` (f64, [`crate::control::PD_UNITS_PER_MS`] per ms; a delay's child is `s + 14112 * (f64) ms`, never
     /// truncated), nodes run in `(s, insertion)` order, and delivery happens only at 64-sample tick starts (`now & 63
     /// == 0`: `A += TPT`, then every node with `s < A`). A delay holds its ms (f32), not samples. `false` in hvcc mode
     /// (unchanged layout and IR).
     pub pd: bool,
-    /// Cycle 123 (B115 part 2b-i, `-fcompat=pdlang` only; implies [`QueuePlan::pd`]): the queue's times are integer
+    /// The queue's times are integer
     /// sample counts ([`SClock`]) instead of Pd's f64 time: the same 64-sample tick delivery, no f64 queue time.
-    /// Cycle 129 (B122, K4): plus a host message at its own sample (`QMachine::before_sample_pd`).
+    /// Plus a host message at its own sample (`QMachine::before_sample_pd`).
     pub sclock: bool,
-    /// Cycle 126 (w1-pdoscmsg, `-fcompat=libpd` only): every `osc~` of [`QueuePlan::osc_cells`] (not a
+    /// Every `osc~` of [`QueuePlan::osc_cells`] (not a
     /// `phasor~`) has a second cell after its increment cell, the low 11 bits of Pd's 2^-43-cycle step
     /// (lower kernels.rs `PD_OSC_WORDS` word 2), so a run-time frequency message sets Pd's whole step.
     /// `false` in hvcc and pdlang mode (unchanged layout and IR).
@@ -1145,36 +1145,36 @@ impl QueuePlan {
     }
 }
 
-/// Cycle 123 (B115 part 2b-i): pdlang mode's queue clock, an i64 time with no f64 arithmetic. Cycle 135 (w2-sclk441,
-/// K4): the unit is `2^-frac_bits` of Pd's own time unit (`m_sched.c`: [`super::PD_UNITS_PER_MS`] = 14112 per ms), so
+/// pdlang mode's queue clock, an i64 time with no f64 arithmetic. The unit is `2^-frac_bits` of Pd's own time unit
+/// (`m_sched.c`: [`super::PD_UNITS_PER_MS`] = 14112 per ms), so
 /// a delay of `ms` is exact ([`sclock_units`]: `ms * (14112 << frac_bits)` from the f32's integer and fraction parts),
 /// and so is a sample at every rate that divides `14112000 << frac_bits` (22.05, 44.1, 48, 88.2, 96 kHz and more):
 /// `us` units ([`sclock_us`], set at init from the run-time sr). The tick end `A` grows by `64 * us` per tick, so the
 /// tick delivery is Pd's (every node with `s < A` at the tick start, FIFO on equal times) and two Pd times that are
-/// equal stay equal. (Cycles 123-134 counted `2^-24` samples from the f32 `ms * ((float)sr / 1000)`, inexact at
-/// 44.1 kHz: 35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md.)
+/// equal stay equal. (A count of `2^-24` samples from the f32 `ms * ((float)sr / 1000)` would be inexact at
+/// 44.1 kHz.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SClock {
     /// Fraction bits kept below Pd's time unit.
     pub frac_bits: u32,
 }
 
-/// Cycle 123: the clock rule pdlang mode builds. Cycle 135: 16 fraction bits below Pd's unit (a ms is `441 << 21`
+/// The clock rule pdlang mode builds. 16 fraction bits below Pd's unit (a ms is `441 << 21`
 /// units, exact in f32), so an f32 ms with at most 21 fraction bits converts exactly; an i64 spans 2^63 / (14112 <<
 /// 16) ms = 115 days.
 pub const fn sclock_rule() -> SClock {
     SClock { frac_bits: 16 }
 }
 
-/// Cycle 135: Pd's time units per second (`TIMEUNITPERSECOND`, `32 * 441000`).
+/// Pd's time units per second (`TIMEUNITPERSECOND`, `32 * 441000`).
 pub const PD_UNITS_PER_SEC: u64 = 14_112_000;
 
-/// Cycle 135: the clock units of one ms, `14112 << k` (= `441 << (k + 5)`).
+/// The clock units of one ms, `14112 << k` (= `441 << (k + 5)`).
 pub const fn sclock_ms_unit(c: SClock) -> i64 {
     14112i64 << c.frac_bits
 }
 
-/// Cycle 135: the clock units of one sample at `sr`, `(14112000 << k) / (u32) sr` (integer division, at init; exact at
+/// The clock units of one sample at `sr`, `(14112000 << k) / (u32) sr` (integer division, at init; exact at
 /// every rate dividing `14112000 << k`), clamped to `1..=u32::MAX` (it is stored in a 32-bit word): a host message's
 /// offset and a print's sample. (Pd's tick is not `64 * us`: [`sclock_tick`].)
 pub fn sclock_us(sr: f64, c: SClock) -> i64 {
@@ -1182,7 +1182,7 @@ pub fn sclock_us(sr: f64, c: SClock) -> i64 {
     ((PD_UNITS_PER_SEC << c.frac_bits) / s).clamp(1, u32::MAX as u64) as i64
 }
 
-/// Cycle 135: Pd's tick length in clock units, libpd mode's [`super::pd_tpt`] (`m_sched.c`: `(double)((float)64 /
+/// Pd's tick length in clock units, libpd mode's [`super::pd_tpt`] (`m_sched.c`: `(double)((float)64 /
 /// (float)sr) * 14112000`, a binary32 quotient, so a hair off `64 * 14112000 / sr`: 20479.9996 units at 44.1 kHz)
 /// times `2^k`, as an integer part and 32 more fraction bits. The tick end grows by it per tick with a carry
 /// ([`SClockTick::advance`]), so after `n` ticks it is `n * T` to 2^-32 units (Pd adds `TPT` in f64), with no f64 per
@@ -1227,7 +1227,7 @@ impl SClockTick {
     }
 }
 
-/// Cycle 123: [`SClock`]'s conversion of a delay. Cycle 135: the clock units of a non-negative f32 ms `x` (NaN -> 0),
+/// [`SClock`]'s conversion of a delay. The clock units of a non-negative f32 ms `x` (NaN -> 0),
 /// `x * (14112 << k)` rounded to the unit, as the IR computes it with f32 and integer instructions only: `w =
 /// fptoui.sat.i32(x)`, `y = (x - (float)w) * 2^(k + 5)` (both exact), `w2 = fptoui.sat.i32(y)`, `f =
 /// fptoui.sat.i32((y - (float)w2) * 441 + 0.5)`, `w * (14112 << k) + w2 * 441 + f`. Exact unless `x` has more than
@@ -1257,18 +1257,18 @@ pub fn sclock_units_u(x: f32, unit: f32, c: SClock) -> i64 {
     v.floor() as i64
 }
 
-/// Cycle 123: the slack a pdlang-mode `print` adds before taking the sample of a clock time, rule P's
-/// [`super::PD_PRINT_EPS`] (1/128 sample): cycle 135, `us >> 7` clock units.
+/// The slack a pdlang-mode `print` adds before taking the sample of a clock time, rule P's
+/// [`super::PD_PRINT_EPS`] (1/128 sample): `us >> 7` clock units.
 pub fn sclock_print_eps(us: i64) -> i64 {
     us >> 7
 }
 
-/// Cycle 135: the sample a `print` / host output reports for clock time `s`, `(u32)((s + eps) / us)` (rule P).
+/// The sample a `print` / host output reports for clock time `s`, `(u32)((s + eps) / us)` (rule P).
 pub fn sclock_sample(s: i64, us: i64) -> u32 {
     ((s + sclock_print_eps(us)) / us) as u32
 }
 
-/// Cycle 135: `timer`'s reading of a clock difference `d`, `(float)d / (float)(14112 << k)` in f32 (Pd: `(float)(d /
+/// `timer`'s reading of a clock difference `d`, `(float)d / (float)(14112 << k)` in f32 (Pd: `(float)(d /
 /// 14112)` in double; equal when `d` holds at most 24 significant bits, e.g. any whole or dyadic ms).
 pub fn sclock_timer_ms(d: i64, c: SClock) -> f32 {
     d as f32 / sclock_ms_unit(c) as f32
@@ -1284,14 +1284,14 @@ pub fn sclock_timer_ms_u(d: i64, unit: f32, c: SClock) -> f32 {
     (d as f64 / (sclock_ms_unit(c) as f64 * unit as f64)) as f32
 }
 
-/// Cycle 129 (B122, K4): the clock time of the start of sample `now` (the samples processed so far, between process
+/// The clock time of the start of sample `now` (the samples processed so far, between process
 /// calls) from the tick end `a`: `a - (-now & 63) * us`. At a tick start not yet opened `a` is `now`'s own time;
 /// inside a tick `a` is that tick's end. (`now` wraps at 2^32, a multiple of 64, so `now & 63` stays right.)
 pub(crate) fn sclock_now(a: i64, now: u32, us: i64) -> i64 {
     a - ((now.wrapping_neg() & 63) as i64) * us
 }
 
-/// Cycle 129 (B122, K4): the clock time of the end of sample `now` during the tick whose end is `a` (the tick has
+/// The clock time of the end of sample `now` during the tick whose end is `a` (the tick has
 /// been opened): `a - (63 - (now & 63)) * us`. A host message is due at `now` when `s + eps` is below it.
 pub(crate) fn sclock_sample_end(a: i64, now: u32, us: i64) -> i64 {
     a - ((63 - (now & 63)) as i64) * us
@@ -1299,12 +1299,12 @@ pub(crate) fn sclock_sample_end(a: i64, now: u32, us: i64) -> i64 {
 
 /// hvcc's `cBinop_perform_op` for every op the run-time dispatch evaluates (quotes queueops-cycle60 [B1],
 /// HvControlBinop.c:24-61): f32, `/` is `k != 0 ? f / k : 0`, max / min are `fmaxf` / `fminf` (LLVM `maxnum` /
-/// `minnum`), comparisons give 1.0f / 0.0f. Cycle 60 (B69): every other op, as the run-time IR computes it.
+/// `minnum`), comparisons give 1.0f / 0.0f. Every other op, as the run-time IR computes it.
 /// hvcc's `(int) f` is C's float -> int conversion, undefined outside the int range; the IR uses LLVM's defined
 /// `fptosi.sat` there (= Rust's saturating `as i32`: NaN -> 0), the emcc oracle's non-trapping wasm conversion; a
 /// `% 0`-shaped C division by zero (`mod k` with 0 < |k| < 1, or `INT_MIN / -1`) is a C trap in hvcc and is
 /// given a defined value here (0, or the wrapping result) -- never reached by a row with a valid oracle.
-/// Cycle 107 (B105 step 3 part 3): the cells of one queue-driven `line~`: hvcc's four (n x m t), or in
+/// The cells of one queue-driven `line~`: hvcc's four (n x m t), or in
 /// pd mode Pd's seven (ticksleft, value, inc, target, biginc, f, retarget; [`crate::control::PdLine`]).
 /// Queue statements read only the first four (`LineStop` reads value); the last three are written only by
 /// `LineSet` / `LineStop` and the signal kernel.
@@ -1338,7 +1338,7 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
         BinOp::Gte => b(f >= k),
         BinOp::Eq => b(f == k),
         BinOp::Neq => b(f != k),
-        // Cycle 59 (B67): HvControlBinop.c:57, hv_pow_f = powf (the run-time IR calls libm `powf`).
+        // HvControlBinop.c:57, hv_pow_f = powf (the run-time IR calls libm `powf`).
         BinOp::Pow => {
             if f > 0.0 {
                 f.powf(k)
@@ -1346,7 +1346,6 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
                 0.0
             }
         }
-        // Cycle 60 (B69), [B1] 30-58.
         BinOp::IntDiv => match i(k) {
             0 => 0.0,
             ik => i(f).wrapping_div(ik) as f32,
@@ -1383,7 +1382,7 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
                 f.atan2(k)
             }
         }
-        // Cycle 133 (w1-pdbinop): Pd's x_arithmetic.c (libpd / pdlang mode, `pd_binop`), as the run-time IR computes
+        // Pd's x_arithmetic.c (libpd / pdlang mode, `pd_binop`), as the run-time IR computes
         // it; `(int) x` is x86's `cvttss2si` (`x86_cvtt`: INT_MIN for NaN / out of range), as libpd.a's.
         BinOp::PdIntDiv => pd_intdiv_i(x86_cvtt(f), x86_cvtt(k)) as f32,
         BinOp::PdModUni => pd_mod_i(x86_cvtt(f), x86_cvtt(k)) as f32,
@@ -1421,7 +1420,7 @@ pub(crate) fn rt_binop(op: BinOp, f: f32, k: f32) -> f32 {
     }
 }
 
-/// Cycle 60 (B69): `cUnop_onMessage` (quotes queueops-cycle60 [U1], HvControlUnop.c:19-51) on a run-time f32, as the
+/// `cUnop_onMessage` (quotes queueops-cycle60 [U1], HvControlUnop.c:19-51) on a run-time f32, as the
 /// run-time IR computes it (libm `sinf cosf tanf atanf expf logf`, D-OP1); `Exp` here is the inner `__exp` (the
 /// `[min 87.3365]` of libs/pd/exp.pd [L6] is a `QE::Bin(Min, ..)` before it), `Wrap` is libs/pd/wrap.pd's
 /// `x - floorf(x)` [L5].
@@ -1464,20 +1463,19 @@ pub(crate) fn rt_unop(op: UnOp, f: f32) -> f32 {
         UnOp::Wrap => f - f.floor(),
         UnOp::Floor => f.floor(),
         UnOp::Ceil => f.ceil(),
-        // Cycle 127 (w1-pdmtof): Pd's x_acoustics (libm `exp` / `log` in double).
+        // Pd's x_acoustics (libm `exp` / `log` in double).
         UnOp::PdMtof
         | UnOp::PdFtom
         | UnOp::PdDbtopow
         | UnOp::PdDbtorms
         | UnOp::PdPowtodb
         | UnOp::PdRmstodb => pd_acoustic(op, f),
-        // Cycle 133 (w1-pdbinop): Pd's `[exp]` (libpd / pdlang mode).
+        // Pd's `[exp]` (libpd / pdlang mode).
         UnOp::PdExp => pd_logexp(op, f),
     }
 }
 
-/// Cycle 60 (B69): every control binop is evaluated on the run-time queue (was: + - * / max min pow and the
-/// comparisons). Kept as a function so the one call site reads as before.
+/// Every control binop is evaluated on the run-time queue. Kept as a function for its one call site.
 pub(super) fn rt_binop_ok(_op: BinOp) -> bool {
     true
 }
@@ -1490,7 +1488,7 @@ pub fn samples_of(v: f32) -> u32 {
 }
 
 impl QueuePlan {
-    /// Cycle 55: does some dispatch call the host output hook (`pdlang_host_send`)?
+    /// Does some dispatch call the host output hook (`pdlang_host_send`)?
     pub fn has_host_send(&self) -> bool {
         fn any(b: &[QStmt]) -> bool {
             b.iter().any(|s| match s {
@@ -1643,7 +1641,7 @@ impl QueuePlan {
         m.prints
     }
 
-    /// Cycle 74 (w1-fm10): [`QueuePlan::run`] on the FLAT bodies (the cross-check of the shared form).
+    /// [`QueuePlan::run`] on the FLAT bodies (the cross-check of the shared form).
     #[cfg(test)]
     pub(crate) fn run_flat(&self, sr: f64, samples: u64) -> Vec<(u32, String, Vec<TVal>)> {
         let mut m = QMachine::new(self, sr);
@@ -1654,12 +1652,12 @@ impl QueuePlan {
         m.prints
     }
 
-    /// Cycle 74 (w1-fm10): the number of shared bodies the IR emits as functions.
+    /// The number of shared bodies the IR emits as functions.
     pub fn n_procs(&self) -> usize {
         self.procs.len()
     }
 
-    /// Cycle 74 (w1-fm10, measurement): (flat statements, shared statements) of the dispatch program -- every target's
+    /// (flat statements, shared statements) of the dispatch program -- every target's
     /// flat body; every target's emitted body (`sbody`, else `body`) plus every proc (an If = 1 + arms, a Call = 1).
     pub fn program_sizes(&self) -> (usize, usize) {
         let flat = self.targets.iter().map(|t| qsize(&t.body)).sum();
@@ -1672,7 +1670,7 @@ impl QueuePlan {
         (flat, shared)
     }
 
-    /// Cycle 54: the reference run of a host event list (`Ok((hash, delay_ms, floats))` = a host message to the
+    /// The reference run of a host event list (`Ok((hash, delay_ms, floats))` = a host message to the
     /// receiver of that hash between blocks, `Err(n)` = a `pdlang_process` of n samples).
     #[allow(clippy::type_complexity)]
     pub fn run_host(
@@ -1714,7 +1712,7 @@ impl QueuePlan {
 
     /// The largest number of queue nodes in use at any time during `samples`
     /// samples (a unit-test probe of the capacity bound).
-    /// Cycle 106: the value of state cell `cell` after each of the first `samples` samples' deliveries (the value the
+    /// The value of state cell `cell` after each of the first `samples` samples' deliveries (the value the
     /// signal loop reads at that sample), and the prints. Both modes ([`QueuePlan::pd`] picks the machine).
     #[allow(clippy::type_complexity)]
     pub fn run_cell(
@@ -1731,7 +1729,7 @@ impl QueuePlan {
         (m.trace.take().map(|t| t.1).unwrap_or_default(), m.prints)
     }
 
-    /// Cycle 124 (B115 part 2b-ii): [`QueuePlan::run_cell`] driven by a host event list ([`QueuePlan::run_host`]): the
+    /// [`QueuePlan::run_cell`] driven by a host event list ([`QueuePlan::run_host`]): the
     /// value of `cell` after each sample's deliveries, and the send results.
     pub fn run_host_cell(&self, sr: f64, events: &[HostEvent], cell: u32) -> (Vec<f32>, Vec<i32>) {
         let mut m = QMachine::new(self, sr);
@@ -1789,37 +1787,37 @@ pub(super) struct QMachine<'a> {
     tgt: Vec<i32>,
     pay: Vec<Vec<f32>>,
     dsamp: Vec<u32>,
-    /// Cycle 125: each delay's pool ([`QDelay::slots`]).
+    /// Each delay's pool ([`QDelay::slots`]).
     slots: Vec<Vec<i32>>,
     pub(super) cells: Vec<f32>,
     prints: Vec<(u32, String, Vec<TVal>)>,
     max_used: u32,
-    /// Cycle 54: queue nodes holding a pending host message.
+    /// Queue nodes holding a pending host message.
     hcnt: u32,
-    /// Cycle 74 (w1-fm10): run the FLAT bodies even where a shared one exists (a unit-test cross-check only).
+    /// Run the FLAT bodies even where a shared one exists (a unit-test cross-check only).
     flat: bool,
-    /// Cycle 106 (pd mode, [`QueuePlan::pd`]): per node its Pd time `s`.
+    /// Per node its Pd time `s`.
     ps: Vec<f64>,
-    /// Cycle 106: per delay its ms (f32, clamped at 0 when set), as the IR's delay word holds it in pd mode.
+    /// Per delay its ms (f32, clamped at 0 when set), as the IR's delay word holds it in pd mode.
     pms: Vec<f32>,
-    /// Cycle 106: the least pending `s` (+inf = none), Pd's tick end `A` and `TPT` ([`super::pd_tpt`]).
+    /// The least pending `s` (+inf = none), Pd's tick end `A` and `TPT` ([`super::pd_tpt`]).
     pmin: f64,
     pa: f64,
     ptpt: f64,
-    /// Cycle 106: the Pd time of the node being dispatched (a `Sched`'s parent time; a flush keeps it).
+    /// The Pd time of the node being dispatched (a `Sched`'s parent time; a flush keeps it).
     pcur: f64,
-    /// Cycle 106: an optional per-sample trace of one cell (after the sample's deliveries), for the unit tests.
+    /// An optional per-sample trace of one cell (after the sample's deliveries), for the unit tests.
     trace: Option<(usize, Vec<f32>)>,
-    /// Cycle 123 ([`QueuePlan::sclock`]): the sample clock's rule. With it every pd time above (`ps`, `pmin`, `pa`,
+    /// The sample clock's rule. With it every pd time above (`ps`, `pmin`, `pa`,
     /// `ptpt`, `pcur`) is an integer count of clock units held exactly in the f64 (exact below 2^53 units, 2.7 hours;
-    /// tests stay below). Cycle 135: `pms` holds each delay's ms as in libpd mode (cycles 123-134: its f32 samples).
+    /// tests stay below). `pms` holds each delay's ms as in libpd mode.
     sc: Option<SClock>,
-    /// Cycle 135: the clock units per sample ([`sclock_us`]), Pd's tick ([`sclock_tick`]) and the tick end's 32 fraction
+    /// The clock units per sample ([`sclock_us`]), Pd's tick ([`sclock_tick`]) and the tick end's 32 fraction
     /// bits below the unit (`pa` holds the units).
     us: i64,
     ptk: SClockTick,
     pfrac: u32,
-    /// Cycle 225 (w1-poly-loop-plan): the pending [`QStmt::Recur`] signal. Set when the walk hits a `Recur` inside a
+    /// The pending [`QStmt::Recur`] signal. Set when the walk hits a `Recur` inside a
     /// [`QStmt::Loop`]: the new carried-local values. While it is `Some`, every walk unwinds (no statement after the
     /// `Recur` runs, through nested `If` arms) up to the enclosing `Loop`, which rebinds the carried locals and
     /// restarts its body. `None` on every plan without a loop (unchanged behaviour).
@@ -1838,7 +1836,7 @@ pub(super) struct QMachine<'a> {
     depth: u32,
 }
 
-/// Cycle 106 (pd mode): a delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
+/// A delay's ms as the IR holds it: `max(ms, 0)` (`llvm.maxnum`: NaN -> 0), as Pd's
 /// `delay_ft` / `clock_delay` (`x_time.c`, `m_sched.c:113-119`) never schedule into the past.
 pub fn pd_ms(ms: f32) -> f32 {
     if ms > 0.0 {
@@ -1849,7 +1847,7 @@ pub fn pd_ms(ms: f32) -> f32 {
 }
 
 impl<'a> QMachine<'a> {
-    /// Cycle 137 (w1-pdline): the 64-bit word in cells `c`, `c + 1` (low word first).
+    /// The 64-bit word in cells `c`, `c + 1` (low word first).
     fn pl_word(&self, c: usize) -> u64 {
         self.cells[c].to_bits() as u64 | ((self.cells[c + 1].to_bits() as u64) << 32)
     }
@@ -1859,7 +1857,7 @@ impl<'a> QMachine<'a> {
         self.cells[c + 1] = f32::from_bits((w >> 32) as u32);
     }
 
-    /// Cycle 137: a pd-mode control `line`'s value at `cur` ([`QE::PdLineVal`]).
+    /// A pd-mode control `line`'s value at `cur` ([`QE::PdLineVal`]).
     fn pl_value(&self, c: usize) -> f32 {
         let p = self.pl_word(c + PL_PREV as usize);
         let d = match self.sc {
@@ -1874,7 +1872,7 @@ impl<'a> QMachine<'a> {
         )
     }
 
-    /// Cycle 137: `clock_gettimesince(targettime)`, `(cur - targettime)` in ms (pdlang mode: the i64 difference over
+    /// `clock_gettimesince(targettime)`, `(cur - targettime)` in ms (pdlang mode: the i64 difference over
     /// the clock's ms, in double).
     fn pl_since(&self, c: usize) -> f64 {
         let w = self.pl_word(c + PL_TTIME as usize);
@@ -1925,7 +1923,7 @@ impl<'a> QMachine<'a> {
             depth: 0,
         };
         if m.sc.is_some() {
-            // Cycle 129 (B122, K4): Pd's 64-sample tick again (cycle 124 stepped one sample). Cycle 135: Pd's own
+            // Pd's 64-sample tick. Pd's own
             // binary32 tick ([`sclock_tick`], advanced in `before_sample_pd`; `ptpt` unused).
             m.ptpt = m.ptk.int as f64;
         }
@@ -1933,7 +1931,7 @@ impl<'a> QMachine<'a> {
         m
     }
 
-    /// Cycle 107 (rule L): the pd-mode line~ whose seven cells start at `c`.
+    /// The pd-mode line~ whose seven cells start at `c`.
     fn pd_line(&self, c: usize) -> super::PdLine {
         let w = &self.cells[c..c + line_words(true) as usize];
         super::PdLine {
@@ -2008,11 +2006,11 @@ impl<'a> QMachine<'a> {
         }
     }
 
-    /// Cycle 106 (pd mode, docs/DESIGN-pd-ticks.md rules T + X + O): Pd's `sched_tick` (`m_sched.c:365-390`). Only at a
+    /// Pd's `sched_tick` (`m_sched.c:365-390`). Only at a
     /// tick start (`now & 63 == 0`): `A += TPT`, then pop the least `(s, insertion)` node while `s < A`, re-reading the
     /// minimum after each body (a node set inside the tick also runs). A dispatch's ts is the delivery sample `now`.
     ///
-    /// Cycle 129 (B122, operator decision K4, the sample clock): `A += 64 << k` only at a tick start, as above, but the
+    /// `A += 64 << k` only at a tick start, as above, but the
     /// pop runs at every sample: a node of a host target (a host message) is due only once its own sample is reached,
     /// `s + eps < E` with `E` the end of the current sample ([`sclock_sample_end`], rule P's slack); every other node
     /// is due when `s < A` (Pd's tick rule). So a host message lands at its offset, a node the patch scheduled runs at
@@ -2025,7 +2023,7 @@ impl<'a> QMachine<'a> {
         }
         if now & 63 == 0 {
             if self.sc.is_some() {
-                // Cycle 135: `A += T` with the fraction's carry ([`SClockTick::advance`]).
+                // `A += T` with the fraction's carry ([`SClockTick::advance`]).
                 let (a, f) = self.ptk.advance(self.pa as i64, self.pfrac);
                 self.pa = a as f64;
                 self.pfrac = f;
@@ -2135,7 +2133,7 @@ impl<'a> QMachine<'a> {
         }
     }
 
-    /// Cycle 54: hvcc's `hv_sendMessageToReceiver(ctx, hash, delay_ms, f, n)` between process calls, `now` =
+    /// hvcc's `hv_sendMessageToReceiver(ctx, hash, delay_ms, f, n)` between process calls, `now` =
     /// the samples processed so far (hvcc's blockStartTimestamp). Returns hvcc's result, which `pdlang_send` gives for
     /// the receiver's entry (a hash no receiver has, 1 here, has no entry to send to).
     fn host_send(&mut self, now: u32, hash: u32, delay_ms: f64, f: &[f32]) -> i32 {
@@ -2157,12 +2155,12 @@ impl<'a> QMachine<'a> {
             .expect("a free node (host_nodes reserved)");
         let ts = now.wrapping_add((delay_ms.max(0.0) * (self.sr / 1000.0)) as u32);
         if self.p.pd {
-            // Cycle 106: Pd's time between ticks is the last tick end `A` (`m_sched.c:389`); the delay as Pd's
+            // Pd's time between ticks is the last tick end `A` (`m_sched.c:389`); the delay as Pd's
             // `clock_delay` (f64, not truncated). Where Pd applies a host message is not measured (DESIGN-pd-ticks 5).
             let s = match self.sc {
-                // Cycle 123: `A + units(max((float)delay_ms, 0) * per)`. Cycle 129 (B122, K4): from the next
+                // `A + units(max((float)delay_ms, 0) * per)`. From the next
                 // sample's start ([`sclock_now`]) instead of the tick end `A`, so the message lands at its offset.
-                // Cycle 135: `units(max((float)delay_ms, 0))`, the exact ms.
+                // `units(max((float)delay_ms, 0))`, the exact ms.
                 Some(c) => {
                     (sclock_now(self.pa as i64, now, self.us)
                         + sclock_units(pd_ms(delay_ms as f32), c)) as f64
@@ -2262,7 +2260,7 @@ impl<'a> QMachine<'a> {
 
     fn exec(&mut self, t: usize, ts: u32, pay: &[f32]) {
         let tg = &self.p.targets[t];
-        // Cycle 74 (w1-fm10): the shared form when the plan has one (what the IR runs).
+        // The shared form when the plan has one (what the IR runs).
         let (body, nl) = match (&tg.sbody, self.flat) {
             (Some(b), false) => (b, tg.snlocals),
             _ => (&tg.body, tg.nlocals),
@@ -2280,7 +2278,7 @@ impl<'a> QMachine<'a> {
 
     pub(super) fn walk(&mut self, body: &'a [QStmt], ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
         for s in body {
-            // Cycle 225: a pending `Recur` unwinds every enclosing body up to its `Loop` (no statement after the
+            // A pending `Recur` unwinds every enclosing body up to its `Loop` (no statement after the
             // recursive send runs). `None` on every plan without a loop, so the branch is free there.
             if self.recur.is_some() {
                 return;
@@ -2334,7 +2332,7 @@ impl<'a> QMachine<'a> {
                             let i = (Self::val(loc, a) as u32).min(len.saturating_sub(1));
                             self.cells[(*base + i) as usize]
                         }
-                        // Cycle 162 (w1-ctltr4): Pd's control `tabread4`.
+                        // Pd's control `tabread4`.
                         QE::PdTab4(t, a) => {
                             pd_tabread4(&self.p.tables[*t as usize], Self::val(loc, a))
                         }
@@ -2342,7 +2340,7 @@ impl<'a> QMachine<'a> {
                             &self.cells[*base as usize..(*base + *len) as usize],
                             Self::val(loc, a),
                         ),
-                        // Cycle 159 (w1-mtabrange): `array sum` / `max` / `min` over a run-time-written table.
+                        // `array sum` / `max` / `min` over a run-time-written table.
                         QE::CellRange(op, base, len, o, k) => cell_range_value(
                             *op,
                             &self.cells[*base as usize..(*base + *len) as usize],
@@ -2371,7 +2369,7 @@ impl<'a> QMachine<'a> {
                                 Self::val(loc, a),
                             )
                         }
-                        // Cycle 163 (w1-arrq): `array quantile` / `array random`'s walk and draw.
+                        // `array quantile` / `array random`'s walk and draw.
                         QE::CellQuant(base, len, o, k, f) => {
                             let d = &self.cells[*base as usize..(*base + *len) as usize];
                             let (o, k) =
@@ -2388,8 +2386,8 @@ impl<'a> QMachine<'a> {
                             let hi = self.cells[*c as usize + 1].to_bits() as u64;
                             let unit = self.p.timer_unit(*c);
                             match self.sc {
-                                // Cycle 123: `(float)(cur - start) / (per * 2^k)`, start the i64 in the cells.
-                                // Cycle 135: `(float)(cur - start) / (float)(14112 << k)` ([`sclock_timer_ms`]).
+                                // `(float)(cur - start) / (per * 2^k)`, start the i64 in the cells.
+                                // `(float)(cur - start) / (float)(14112 << k)` ([`sclock_timer_ms`]).
                                 Some(c) => {
                                     let d = self.pcur as i64 - (lo | (hi << 32)) as i64;
                                     sclock_timer_ms_u(d, unit, c)
@@ -2505,7 +2503,7 @@ impl<'a> QMachine<'a> {
                     }
                 }
                 QStmt::PdTimerSet(c) => {
-                    // Cycle 123 (sample clock): the i64 `cur` itself.
+                    // The i64 `cur` itself.
                     let b = match self.sc {
                         Some(_) => self.pcur as i64 as u64,
                         None => self.pcur.to_bits(),
@@ -2513,14 +2511,14 @@ impl<'a> QMachine<'a> {
                     self.cells[*c as usize] = f32::from_bits(b as u32);
                     self.cells[*c as usize + 1] = f32::from_bits((b >> 32) as u32);
                 }
-                // Cycle 63 (B70): sLine_onMessage HV_SIMD_NONE ([L4]); n is kept as the cell's i32 bits.
-                // Cycle 107 (rule L): the pd-mode line~'s seven cells (ticksleft and retarget as i32 bits).
+                // sLine_onMessage HV_SIMD_NONE ([L4]); n is kept as the cell's i32 bits.
+                // The pd-mode line~'s seven cells (ticksleft and retarget as i32 bits).
                 QStmt::LineSet { cell, v, ms } if self.p.pd => {
                     let c = *cell as usize;
                     let mut l = self.pd_line(c);
                     let (v, ms) = (Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)));
                     // A region's `line~` counts its ramp in runs of its canvas (a patch with a region delivers only
-                    // at a tick start). Cycle 129 (B122, K4): pdlang mode, delivered mid-tick: the ramp starts here.
+                    // at a tick start). pdlang mode, delivered mid-tick: the ramp starts here.
                     if let Some((_, b)) = self.p.line_blocks.iter().find(|(c0, _)| *c0 == *cell) {
                         l.msg_at(v, ms, self.sr, *b);
                     } else if self.sc.is_some() && ts & 63 != 0 {
@@ -2573,7 +2571,7 @@ impl<'a> QMachine<'a> {
                     self.cells[c + 2] = 0.0;
                     self.cells[c + 3] = x;
                 }
-                // Cycle 59: the osc~ increment, kept as the cell's bits (the IR stores an i32 there).
+                // The osc~ increment, kept as the cell's bits (the IR stores an i32 there).
                 QStmt::SetInc { cell, f } => {
                     let inc = (Self::val(loc, f) as f64 * (4294967296.0 / self.sr)) as i32;
                     self.cells[*cell as usize] = f32::from_bits(inc as u32);
@@ -2601,9 +2599,9 @@ impl<'a> QMachine<'a> {
                             }
                         })
                         .collect();
-                    // Cycle 109 (rule P): pd mode reports Pd's logical time, the dispatched node's `s`.
+                    // pd mode reports Pd's logical time, the dispatched node's `s`.
                     let pts = if self.sc.is_some() {
-                        // Cycle 123: the sample of `cur` with rule P's slack. Cycle 135: `(cur + eps) / us`.
+                        // The sample of `cur` with rule P's slack. `(cur + eps) / us`.
                         sclock_sample(self.pcur as i64, self.us)
                     } else if self.p.pd {
                         super::pd_print_ts(self.pcur, self.sr)
@@ -2612,7 +2610,7 @@ impl<'a> QMachine<'a> {
                     };
                     self.prints.push((pts, label.clone(), v));
                 }
-                // Cycle 55: the host output call, in the same trace (its order vs print matters).
+                // The host output call, in the same trace (its order vs print matters).
                 QStmt::HostSend { hash, atoms } => {
                     let v = atoms.iter().map(|x| TVal::F(Self::val(loc, x))).collect();
                     // Both pd modes report the node's own logical time, as a print does (Pd keeps a message's time).
@@ -2666,7 +2664,7 @@ impl<'a> QMachine<'a> {
                     };
                     let nts = ts.wrapping_add(self.dsamp[d]);
                     if self.p.pd {
-                        // Cycle 106 (rule X): the child's Pd time from the dispatching node's own `s`.
+                        // The child's Pd time from the dispatching node's own `s`.
                         let unit = self.p.delays[d].unit;
                         let s = match self.sc {
                             Some(c) => self.pcur + sclock_units_u(self.pms[d], unit, c) as f64,
@@ -2717,19 +2715,19 @@ impl<'a> QMachine<'a> {
                     }
                 }
                 QStmt::SetMs { delay, ms } => {
-                    // Cycle 135: the ms in every pd mode (cycles 123-134: its f32 samples with the sample clock).
+                    // The ms in every pd mode.
                     self.pms[*delay as usize] = pd_ms(Self::val(loc, ms));
                     self.dsamp[*delay as usize] = ms2samples(Self::val(loc, ms), self.sr)
                 }
                 QStmt::SetSamples { delay, v } => {
-                    // Cycle 106 (pd mode): samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product). Cycle 135:
+                    // Samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product).
                     // the sample clock alike (the delay word holds ms again).
                     let x = Self::val(loc, v);
                     self.pms[*delay as usize] =
                         pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32);
                     self.dsamp[*delay as usize] = samples_of(x)
                 }
-                // Cycle 74 (w1-fm10): a shared body, run to completion here with the dispatch's ts.
+                // A shared body, run to completion here with the dispatch's ts.
                 QStmt::Call { proc, args } => {
                     let pr = &self.p.procs[*proc as usize];
                     let mut l2 = vec![0.0f32; pr.nlocals as usize];
@@ -2738,7 +2736,7 @@ impl<'a> QMachine<'a> {
                     }
                     self.walk(&pr.body, ts, pay, &mut l2);
                 }
-                // Cycle 158 (w1-mtab): a run-time-written table's point.
+                // A run-time-written table's point.
                 QStmt::StoreAt { base, len, idx, v } => {
                     let i = (Self::val(loc, idx) as u32).min(len.saturating_sub(1));
                     self.cells[(*base + i) as usize] = Self::val(loc, v);
@@ -2755,7 +2753,7 @@ impl<'a> QMachine<'a> {
                         f,
                     );
                 }
-                // Cycle 225 (w1-poly-loop-plan): a bounded tail-recursive loop. Run the body; a `Recur` on a path
+                // A bounded tail-recursive loop. Run the body; a `Recur` on a path
                 // sets `self.recur` with the new carried values and unwinds back to here (no statement after it
                 // runs). Rebind the carried locals and run the body again; a path with no `Recur` falls out (the
                 // body ends with `self.recur` None) and the loop ends. The carried values flow as locals, never
@@ -2776,7 +2774,7 @@ impl<'a> QMachine<'a> {
                         None => break,
                     }
                 },
-                // Cycle 225: jump to the enclosing `Loop`'s header. Evaluate the new carried values against the
+                // Jump to the enclosing `Loop`'s header. Evaluate the new carried values against the
                 // current locals FIRST (a `Recur(count - 1)` reads the current count), then raise the signal; the
                 // `for` loop's guard above stops this body, and every enclosing walk unwinds to the `Loop`.
                 QStmt::Recur(vals) => {
@@ -2860,7 +2858,7 @@ impl<'a> QMachine<'a> {
     }
 }
 
-/// Cycle 158 (w1-mtab, D5 / B88): Pd's control-table index, `tabread_float` / `tabwrite_float` (pure-data f009fd8d
+/// Pd's control-table index, `tabread_float` / `tabwrite_float` (pure-data f009fd8d
 /// `src/d_array.c:817-819`, `:937-941`): `int n = f` as libpd's x86-64 build converts it (`cvttss2si`, INT_MIN for NaN
 /// and outside the int range), then clamped to `0 .. len - 1` (`len >= 1`; 0 for `len == 0`).
 pub(crate) fn pd_tab_index(len: u32, f: f32) -> u32 {
@@ -2874,9 +2872,9 @@ pub(crate) fn pd_tab_index(len: u32, f: f32) -> u32 {
     }
 }
 
-/// Cycle 162 (w1-ctltr4, D5 / B88): Pd 0.56-5's control `tabread4` at `f` over the points `d` (pure-data f009fd8d
+/// Pd 0.56-5's control `tabread4` at `f` over the points `d` (pure-data f009fd8d
 /// `src/d_array.c:855-889` `tabread4_float`), in the order and types of the `-ffast-math` libpd.a
-/// (`35ea9b65:harness/evidence/ctltr4-cycle162/tabread4_float.dis`): fewer than 4 points output 0; `f <= 1` (ordered) outputs
+/// (its disassembly): fewer than 4 points output 0; `f <= 1` (ordered) outputs
 /// point 1; `f >= (float)(n - 2)` point `n - 2`; else `i = (int)f` (`cvttss2si`), `frac = f - (float)i`, `a b c d` =
 /// points `i - 1 .. i + 2`, `cminusb = c - b` and, in f32, `t = (((a - d) + cminusb * 3) * frac - (a + a)) + (b * 3 -
 /// d)` (fast-math moved the C's minus inside), then in f64 `w = (1 - frac) * (double)0.1666667f` and the value
@@ -2908,17 +2906,17 @@ pub fn pd_tabread4(d: &[f32], f: f32) -> f32 {
 #[path = "qrunbound_tests.rs"]
 mod qrunbound_tests;
 
-// Cycle 162 (w1-ctltr4, D5 / B88): the control `tabread4` (reference machine and IR).
+// The control `tabread4` (reference machine and IR).
 #[cfg(test)]
 #[path = "ctltr4_cycle162_tests.rs"]
 mod ctltr4_cycle162_tests;
 
-// Cycle 163 (w1-arrq, D5): `array quantile` / `array random` (reference machine and IR).
+// `array quantile` / `array random` (reference machine and IR).
 #[cfg(test)]
 #[path = "arrq_cycle163_tests.rs"]
 mod arrq_cycle163_tests;
 
-// Cycle 135 (w2-sclk441, K4): the sample clock against Pd's double clock at every rate (reference machine and IR).
+// The sample clock against Pd's double clock at every rate (reference machine and IR).
 #[cfg(test)]
 #[path = "sclk441_cycle135_tests.rs"]
 mod sclk441_cycle135_tests;

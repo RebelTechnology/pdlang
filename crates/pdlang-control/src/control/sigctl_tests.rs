@@ -1,7 +1,7 @@
 use super::hvcc_test::parse_patch_file;
 use super::*;
 
-/// hvcc mode (rule D112): these tests check hvcc's signal -> control rules; cycle 113's libpd / pdlang `snapshot~`
+/// hvcc mode: these tests check hvcc's signal -> control rules; the libpd / pdlang `snapshot~`
 /// is tested in lower/timed_delivery_tests.rs.
 fn build(text: &str) -> Result<Option<ControlPlan>, String> {
     let p =
@@ -25,7 +25,7 @@ fn one_sample_term_comparisons() {
     );
     // 1 sample vs 5 ms: not provable for every r: a fork.
     assert_eq!(decide_le(&[S], &[5.0], &[]).2, None);
-    // le_constraint without the term is the cycle-45 formula.
+    // le_constraint without the term is the plain formula.
     const E: f64 = 1e-9;
     assert_eq!(
         le_constraint(&[2.0], &[3.0], true),
@@ -166,7 +166,7 @@ fn sigctl_refusals() {
     assert!(!SIGCTL_NEW.iter().any(|t| e.contains(t)), "{}", e);
 }
 
-/// Cycle 56: several root `snapshot~`s are ordered as hvcc's signal functions: leaves (no
+/// Several root `snapshot~`s are ordered as hvcc's signal functions: leaves (no
 /// outgoing edge) in node order, each walked parents-first. Print `B` (node 2) comes before
 /// print `A` (node 5), so snapshot~ 6 (feeding B) is first although it is later in the file.
 #[test]
@@ -197,7 +197,7 @@ fn snapshot_signal_order_follows_leaves() {
     );
 }
 
-/// Cycle 56: a `snapshot~` inside a sub-canvas next to another keeps the cycle-53 refusal.
+/// A `snapshot~` inside a sub-canvas next to another keeps its refusal.
 #[test]
 fn nested_second_snapshot_refused() {
     let e = build(
@@ -212,7 +212,7 @@ fn nested_second_snapshot_refused() {
     assert!(e.contains(SIGCTL_MANY_REFUSAL), "{}", e);
 }
 
-/// Cycle 56 (B62): five loadbang-fired `del`s in an order whose ties at a very low sample rate
+/// Five loadbang-fired `del`s in an order whose ties at a very low sample rate
 /// fork the tree past MAX_TIMED_LEAVES lower under the sample-rate floor; four keep the
 /// unrestricted tree (`sr_floor` None, no plan that lowered before changes).
 #[test]
@@ -252,7 +252,7 @@ fn b62_floor_only_when_unrestricted_tree_is_too_large() {
     );
 }
 
-/// Cycle 56: a message into a cyclone bitwise abstraction is dropped (hvcc sends it nowhere),
+/// A message into a cyclone bitwise abstraction is dropped (hvcc sends it nowhere),
 /// with the message box / unnamed radio chain that only fed it; any other patch is unchanged.
 #[test]
 fn cyclone_bitwise_messages_dropped() {

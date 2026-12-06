@@ -231,7 +231,7 @@ fn a_second_sender_nothing_feeds_is_no_read() {
     assert_eq!(reads[0].file, "x.wav");
 }
 
-/// A sender a `metro` feeds may send a read after load: the host read is refused by name (B16).
+/// A sender a `metro` feeds may send a read after load: the host read is refused by name.
 #[test]
 fn a_run_time_sender_keeps_the_run_time_refusal() {
     let e = load(

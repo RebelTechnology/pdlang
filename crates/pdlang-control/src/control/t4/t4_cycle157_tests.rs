@@ -1,4 +1,4 @@
-//! Cycle 157 (w4-tests2, M8 O6): unit tests of T4 (`src/control/t4.rs`), the per-burst counting bound. Expected
+//! Unit tests of T4 (`src/control/t4.rs`), the per-burst counting bound. Expected
 //! values come from the documented rule: docs/DESIGN-control-runtime.md section 43 and
 //! crates/pdlang-control/testdata/fm14-cycle78/design.txt (T4.0-T4.5); the pd-mode window count from src/control/pipebound.rs's
 //! module doc (section 46). The whole-rule tests start from probe p78a's queue program (fm14-cycle78/probes, bound 3)
@@ -759,7 +759,7 @@ fn err_of(q: &QueuePlan, r: &HashMap<u32, (f32, f32)>) -> String {
     t4(q, r, None).expect_err("T4 refuses")
 }
 
-/// T4.5 on p78a, hvcc mode (GOLDENS.md / section 43 item 4: bound 3, the B62 floor recorded): C counts to R = 5 from
+/// T4.5 on p78a, hvcc mode (GOLDENS.md / section 43 item 4: bound 3, the sample-rate floor recorded): C counts to R = 5 from
 /// the resets' kmin = 1 -> J = 5; P's period >= 200 ms, X <= 50 ms -> rho = 400 (1 + 1e-9) / (1600 (1 - 1e-5) - 1) =
 /// 0.25 -> n_e = 1 -> N = 10; the gate `% 4` -> ceil(10 / 4) = 3, one Sched(X) per path.
 #[test]
@@ -1234,7 +1234,7 @@ fn t4_p78a_window_refusals() {
     );
 }
 
-/// The pd modes (cycle 125, pipebound.rs): P's period in ms from its creation value (200) and its feasible writes
+/// The pd modes (pipebound.rs): P's period in ms from its creation value (200) and its feasible writes
 /// ([200, 300]); X's creation delay 50 ms, never written. libpd: floor(50 / 200) + 1 = 1 dispatch of P per window;
 /// pdlang (`sample-clock`): floor((50 * 8 + 2) / (200 * 8 - 1)) + 1 = 1. So N = (1 + 1) 5 = 10 -> ceil(10 / 4) = 3 as
 /// in hvcc mode; the floor is recorded only with the sample clock. The pd cap is PD_DELAY_SLOTS_MAX (256).
@@ -1304,7 +1304,7 @@ fn t4_p78a_pd_modes() {
     }
 }
 
-// ---- tests added for the branch run's missed mutants (35ea9b65:harness/evidence/tests-cycle157/RESULTS.md) -----------------
+// ---- edge cases of the T4 walk ---------------------------------------------------------------------------------------
 
 /// `Bool == k` for k != 0 is not the literal's negation: a 0 / 1 of unknown truth (only `== 0` negates).
 #[test]
@@ -1527,7 +1527,7 @@ fn t4_p78a_target0_period_write() {
     assert_eq!(err_of(&b, &r), want);
 }
 
-/// T4.4's margins (35ea9b65:harness/evidence/tests-cycle157/margin_search.py): P's period 0.25 ms gives den = 2 (1 - 1e-5) - 1
+/// T4.4's margins: P's period 0.25 ms gives den = 2 (1 - 1e-5) - 1
 /// < 1 (refused); lo_b = f32(0.3), hi_x = f32 0.5249910354614258: rho = hi_x 8 (1 + 1e-9) / (lo_b 8 (1 - 1e-5) - 1)
 /// is just above 3 (n_e = 4 -> N = 25 -> ceil(25 / 4) = 7), the numerator's margin decides it.
 #[test]

@@ -1,10 +1,9 @@
-//! Cycle 167 (w1-tabset, D5 / B-OP10 step 3d): a constant `set NAME` re-targets a libpd / pdlang-mode control
+//! A constant `set NAME` re-targets a libpd / pdlang-mode control
 //! `tabread` / `tabread4` / `tabwrite` (pure-data f009fd8d src/d_array.c:823 / :891 / :946 store the name; every float
 //! looks the table up again, :804 / :855 / :924). The tables a box can take are its own and every table a `set` in a
 //! message box wired to its inlet 0 names (`pd_tab_set_names`); a cell holds the current one and each float dispatches
 //! on it (qsim.rs `QSim::pd_tab_q`). Run here through `desugar_gui` and `ControlPlan::build` on the queue's reference
-//! machine. Every shape not built is refused with a text naming the box; hvcc mode is unchanged. The renders against
-//! libpd: 35ea9b65:harness/evidence/tabset-cycle167/RESULTS.md.
+//! machine. Every shape not built is refused with a text naming the box; hvcc mode is unchanged.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;
@@ -289,8 +288,7 @@ fn the_box_tables_are_its_own_then_each_set_name_once() {
 
 #[test]
 fn hvcc_mode_is_unchanged() {
-    // hvcc mode never reaches the pd-mode table code (`QSim::pd_tab_q`): the patch lowers as on master 26be44fd (hvcc's
-    // own `tabread` handles `set`); its IR is checked unchanged by the hvcc irdiff (RESULTS.md).
+    // hvcc mode never reaches the pd-mode table code (`QSim::pd_tab_q`): hvcc's own `tabread` handles `set`.
     let body = seq(&TR, &[("set tb", 4, 0), ("1", 4, 0)], &[(4, 0, 5, 0)]);
     assert!(build(&pt(&body, CompatMode::Hvcc)).is_ok());
 }

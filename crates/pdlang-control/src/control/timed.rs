@@ -9,7 +9,7 @@ use super::{
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the TIMED static class runs on the pre-queue control
+/// The TIMED static class runs on the pre-queue control
 /// schedule ([`Sim`], a `Patch`), BEFORE the run-time queue's bodies exist, so it never meets a [`QStmt::Loop`] in
 /// the real pipeline. For symmetry with the other flat-body analyses (work point 3) it still REFUSES a body holding a
 /// loop with its own name, exercised by a hand-built test plan: TIMED's symbolic-timestamp decision tree has no
@@ -25,12 +25,12 @@ pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
 }
 
 // ===========================================================================
-// Cycle 45 (task 45.1, B19 step 8): the TIMED static class.
+// The TIMED static class.
 //
 // docs/DESIGN-control-timed.md section 6 step 1 (judged against hvcc's own C by the
 // `ctlprobe-*-hvcc` rows, tests/cases/ctlprobe.mk).
 // A control part that has `del` / `pipe` / `timer` dispatches reaching `print` (and
-// the value objects folded since cycle 39-44), with no self-rearming delay and no
+// the folded value objects), with no self-rearming delay and no
 // coupling to the signal graph, has a FINITE message history rooted at the
 // loadbang. Every message VALUE is a compile-time constant except `timer`'s
 // (`(float) ts` / `samplerate`), but every TIMESTAMP is a sum of
@@ -103,7 +103,7 @@ pub(crate) const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to
 pub(crate) const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
 const TIMED_NEW: [&str; 16] = [
-    // Cycle 108 (w2-pipebang): pd mode's `pipe` (never produced in hvcc mode).
+    // pd mode's `pipe` (never produced in hvcc mode).
     PD_PIPE_MSG_REFUSAL,
     TIMED_QUEUE_REFUSAL,
     TIMED_FLUSH_REFUSAL,
@@ -117,7 +117,7 @@ const TIMED_NEW: [&str; 16] = [
     TIMED_PIPE_ARGS,
     TIMED_BOUND_REFUSAL,
     TIMED_INLET_REFUSAL,
-    // Cycle 47: reported from the timed path too (makenote / random in a timed patch).
+    // Reported from the timed path too (makenote / random in a timed patch).
     RANDOM_SEED_REFUSAL,
     RANDOM_SEED_RANGE_REFUSAL,
     LIB_LOADBANG_TIE_REFUSAL,
@@ -131,22 +131,22 @@ pub(crate) const RANDOM_SEED_REFUSAL: &str =
      its state: hvcc seeds every `__random` at compile time with Python's unseeded \
      `random.uniform(-2147483647, 2147483648)`, a different value on every \
      build, so that output cannot be reproduced";
-/// Cycle 47: `o->state = (hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40) is
+/// `o->state = (hv_uint32_t) msg_getFloat(m, 0)` (HvControlRandom.c:40) is
 /// undefined in C unless the float's integral part fits a `hv_uint32_t`.
 pub(crate) const RANDOM_SEED_RANGE_REFUSAL: &str =
     "a `random` seed whose conversion to hvcc's 32-bit unsigned state \
      is undefined in C (NaN, or not in (-1, 2^32)), so it is not supported";
-/// Cycle 49: `symbol <word>` initialises hvcc's `__var` with `cVar_init_s` (a hash).
+/// `symbol <word>` initialises hvcc's `__var` with `cVar_init_s` (a hash).
 pub(crate) const SYMBOL_HASH_ARG_REFUSAL: &str =
     "a `symbol` whose creation arg is a symbol: hvcc's \
      `__var` stores it as a hash and outputs that hash, which pdlang \
      does not lower, so it is not supported (a numeric arg is lowered)";
-/// Cycle 49: hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
+/// hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
 pub(crate) const LOADBANG_1000_REFUSAL: &str =
     "several loadbangs in a patch of 1000 or more objects: \
      hvcc's receiver priority `depth * 1000 - instance` may then order a shallower loadbang first, \
      which pdlang does not model, so it is not supported";
-/// Cycle 47: a libs/pd abstraction's loadbang at the user loadbang's canvas depth.
+/// A libs/pd abstraction's loadbang at the user loadbang's canvas depth.
 pub(crate) const LIB_LOADBANG_TIE_REFUSAL: &str =
     "its libs/pd abstraction has a loadbang at the same \
      canvas depth as the patch's own loadbang: hvcc orders the two by pd2hv's receiver instance \
@@ -163,19 +163,19 @@ fn is_timed_obj(n: &Node) -> bool {
         && matches!(
             n.name.as_str(),
             "del" | "delay" | "pipe" | "timer" | "metro" | "line"
-                // Cycle 47: libs/pd/makenote.pd contains a `pipe`.
+                // libs/pd/makenote.pd contains a `pipe`.
                 | "makenote"
         )
 }
 
-/// Cycle 45: a patch the timed path may lower: it has a timed object and its
+/// A patch the timed path may lower: it has a timed object and its
 /// control part is DECOUPLED from the signal graph (no edge between a signal
 /// object and a control object, either way), as the model's control-only subset.
-/// Cycle 52: a `list store` makes a patch a candidate too (its `send` is lowered only on
+/// A `list store` makes a patch a candidate too (its `send` is lowered only on
 /// the timed path, whose events can be deferred to the next process() call).
 pub(super) fn timed_eligible(patch: &Patch) -> bool {
     let sigctl = has_sigctl(patch);
-    // Cycle 138 (w1-qexpr, D4 step 3): the timed model does not lower a control `expr` (QSim::expr_q on the run-time
+    // The timed model does not lower a control `expr` (QSim::expr_q on the run-time
     // queue does); a signal-coupled patch with a connected one is left to the coupled queue entry (c63_queue_entry),
     // which keeps the queue's message-driven `sig~` cells. A decoupled one still takes the timed path's queue fallback.
     if sigctl && patch.nodes.iter().any(expr_connected_in(patch)) {
@@ -193,13 +193,13 @@ pub(super) fn timed_eligible(patch: &Patch) -> bool {
         .edges
         .iter()
         .all(|e| match (patch.node(e.src_node), patch.node(e.dst_node)) {
-            // Cycle 97 (w2-hpsig, quotes 35ea9b65:harness/evidence/hpsig-cycle97/hvcc_quotes97.txt HP16 HP17): a `snapshot~` whose float sets a `sig~` var is a message
+            // A `snapshot~` whose float sets a `sig~` var is a message
             // into the signal graph (scheduled for the next sample); the timed model has no such coupling, the run-time
             // queue lowers it. (Without this guard the edge counted as signal -> signal and was dropped.)
             (Some(s), Some(d)) if s.name == "snapshot~" && d.name == "sig~" => false,
             (Some(s), Some(d)) => {
                 is_signal_obj(s) == is_signal_obj(d)
-                    // Cycle 53: the signal -> control coupling (and only it): a message into a
+                    // The signal -> control coupling (and only it): a message into a
                     // `sig~` / `snapshot~` / `threshold~`, a signal -> control object's message outlet.
                     || (sigctl
                         && !is_signal_obj(s)
@@ -210,7 +210,7 @@ pub(super) fn timed_eligible(patch: &Patch) -> bool {
         })
 }
 
-/// Cycle 53: `threshold~`'s creation args as `sSchmitt_init` stores them [T1 T3]: `$1..$4` =
+/// `threshold~`'s creation args as `sSchmitt_init` stores them [T1 T3]: `$1..$4` =
 /// trigValue, trigDebounce, restValue, restDebounce (`@hv_arg` default 0, C float literals);
 /// the dead times clamped `>= 0`. A dead time whose `(int)(deb * sr / 1000)` overflows an int at
 /// 192 kHz is C UB in hvcc: refused.
@@ -238,11 +238,11 @@ pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), String> {
     Ok((v[0], t_deb, v[2], r_deb))
 }
 
-/// Cycle 56: the first node index of a flattened sub-canvas (pdparse `SUB_BASE`): a node below
+/// The first node index of a flattened sub-canvas (pdparse `SUB_BASE`): a node below
 /// it is on the root canvas.
 pub(super) const NESTED_INDEX_BASE: usize = crate::pdparse::SUB_BASE;
 
-/// Cycle 56 (w1-cyclone): hvcc's order of the `snapshot~` signal functions [N4]. hv2ir
+/// hvcc's order of the `snapshot~` signal functions [N4]. hv2ir
 /// `HeavyGraph.order_signal_objects`: for every LEAF of the graph (an object with no outgoing
 /// connection) in object order, `get_parent_order` = a post-order walk over each inlet's
 /// connections (inlet order, connection order), each object placed once; `__hv_sample_f` runs
@@ -296,7 +296,7 @@ pub(super) fn snapshot_signal_order(patch: &Patch, snaps: &[&Node]) -> Vec<usize
     order
 }
 
-/// Cycle 53: does the patch hold a signal -> control object (`snapshot~`, `threshold~`)?
+/// Does the patch hold a signal -> control object (`snapshot~`, `threshold~`)?
 pub(super) fn has_sigctl(patch: &Patch) -> bool {
     patch
         .nodes
@@ -304,13 +304,13 @@ pub(super) fn has_sigctl(patch: &Patch) -> bool {
         .any(|n| n.kind == NodeKind::Object && crate::pdparse::is_sigctl_class(&n.name))
 }
 
-/// Cycle 70 (w1-fm6): a q message into `vcf~`'s control inlet 2 outside the run-time control queue.
+/// A q message into `vcf~`'s control inlet 2 outside the run-time control queue.
 pub(crate) const VCF_Q_STATIC_REFUSAL: &str =
     "the q inlet of `vcf~` is a control inlet (libs/pd vcf~.pd `inlet \
      q`); pdlang lowers a q message only on the run-time control queue, not on the static \
      loadbang schedule";
 
-/// Cycle 53: the NEW diagnostics of the signal -> control objects (reported as they are, B26).
+/// The NEW diagnostics of the signal -> control objects (reported as they are).
 pub(crate) const SIGCTL_MANY_REFUSAL: &str =
     "more than one `snapshot~` / more than one `threshold~` in a \
      patch: the order of their outputs within one sample follows hvcc's signal-function order, \
@@ -348,7 +348,7 @@ pub(super) fn refused_reason_m(n: &Node, timed: bool) -> Option<&'static str> {
     if timed && n.kind == NodeKind::Object {
         match n.name.as_str() {
             "pipe" | "timer" => return None,
-            // Cycle 53: lowered on the timed path (only a patch timed_eligible admits reaches it).
+            // Lowered on the timed path (only a patch timed_eligible admits reaches it).
             "snapshot~" | "threshold~" => return None,
             "metro" | "line" => return Some(TIMED_QUEUE_REFUSAL),
             _ => {}
@@ -450,7 +450,7 @@ pub(super) fn check_self_rearming(
 /// expression is ts 0). A delay of `ms <= 0` contributes 0 samples and no term.
 pub(crate) type TsExpr = Vec<f32>;
 
-/// Cycle 53: the term of a [`TsExpr`] that is exactly ONE SAMPLE at every sample rate (hvcc's
+/// The term of a [`TsExpr`] that is exactly ONE SAMPLE at every sample rate (hvcc's
 /// `snapshot~` output, `(i + HV_N_SIMD) & ~mask` = i + 1 under HV_SIMD_NONE [N2]). Every real ms
 /// term is > 0, so this negative value is never a delay; it sorts first.
 pub const TS_ONE_SAMPLE: f32 = -1.0;
@@ -476,7 +476,7 @@ fn ts_refusal(patch: &Patch) -> &'static str {
     }
 }
 
-/// Cycle 53: `t` + one sample.
+/// `t` + one sample.
 fn ts_push_sample(t: &TsExpr) -> TsExpr {
     let mut v = t.clone();
     v.insert(0, TS_ONE_SAMPLE);
@@ -507,12 +507,12 @@ fn ts_push(t: &TsExpr, ms: f32) -> TsExpr {
 pub enum TAtom {
     C(MAtom),
     Timer(usize),
-    /// Cycle 53: the value `snapshot~` read (its ctx cell, written at the end of the read sample).
-    /// Cycle 56: the cell of the k-th `snapshot~` of `SigCtl::snaps`.
+    /// The value `snapshot~` read (its ctx cell, written at the end of the read sample).
+    /// The cell of the k-th `snapshot~` of `SigCtl::snaps`.
     Snap(usize),
 }
 
-/// Cycle 53 (w1-sigctl): what a timed template DOES when its event is delivered (before the
+/// What a timed template DOES when its event is delivered (before the
 /// sample, like a print). `Print` for every template of a plan without a signal -> control class.
 #[derive(Clone, Debug, PartialEq)]
 pub enum TAct {
@@ -525,14 +525,14 @@ pub enum TAct {
     SchmittState { v: f32 },
     /// The `snapshot~` read at THIS sample (`__hv_sample_f` after the chunk's messages, [N2]):
     /// arm it; the per-sample code stores the input sample into the snap cell and disarms.
-    /// Cycle 56: of the k-th `snapshot~` of `SigCtl::snaps`.
+    /// Of the k-th `snapshot~` of `SigCtl::snaps`.
     SnapArm(usize),
-    /// Cycle 113 (w2-snapshot, D2): under -fcompat=libpd / pdlang, `set v` into the k-th `snapshot~`
+    /// Under -fcompat=libpd / pdlang, `set v` into the k-th `snapshot~`
     /// (`snapshot_tilde_set`, `d_ctl.c:485-494`): its value cell := v.
     SnapSet { k: usize, v: f32 },
 }
 
-/// Cycle 53: `threshold~` = libs/pd/threshold~.pd = `__schmitt~f $1 $2 $3 $4` [T1]: the creation
+/// `threshold~` = libs/pd/threshold~.pd = `__schmitt~f $1 $2 $3 $4` [T1]: the creation
 /// args as sSchmitt_init stores them [T3] and, per outlet (0 trigger, 1 rest), the print labels a
 /// bang out of it reaches (through bng's `__cast_b`), in hvcc's call order.
 #[derive(Clone, Debug, PartialEq)]
@@ -543,21 +543,21 @@ pub struct ThrPlan {
     pub r_val: f32,
     pub r_deb: f32,
     pub outs: [Vec<String>; 2],
-    /// Cycle 109 (rule P, `patch.compat`): under -fcompat=libpd a bang's print reports Pd's logical time, the end of
+    /// Under -fcompat=libpd a bang's print reports Pd's logical time, the end of
     /// the tick that computed the crossing (`threshold_tilde_tick` runs from a 0-delay clock set during
     /// `dsp_tick`, `d_ctl.c:797-840`, `m_sched.c:386-389`).
     pub pd: bool,
 }
 
-/// Cycle 53: the signal -> control objects of a timed plan (at most one of each).
+/// The signal -> control objects of a timed plan (at most one of each).
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct SigCtl {
     /// The `snapshot~` nodes, in hvcc's signal-function order (their values feed
-    /// `TAtom::Snap(k)` print atoms only). Cycle 53: at most one; cycle 56: several, all on the
+    /// `TAtom::Snap(k)` print atoms only). Several, all on the
     /// root canvas.
     pub snaps: Vec<usize>,
     pub thr: Option<ThrPlan>,
-    /// Cycle 113 (w2-snapshot, D2): under -fcompat=libpd / pdlang (`patch.compat`), each snapshot~'s value cell
+    /// Under -fcompat=libpd / pdlang (`patch.compat`), each snapshot~'s value cell
     /// holds the last sample of the last computed tick (Pd's `snapshot_tilde_perform`) and a bang reads it at once.
     pub pd: bool,
 }
@@ -567,7 +567,7 @@ pub struct SigCtl {
 #[derive(Clone, Debug, PartialEq)]
 pub struct TEvent {
     pub ts: TsExpr,
-    /// Cycle 109 (rule P): under `-fcompat=libpd`, the event's Pd time `s` (Pd time units, [`super::pd_time`] summed
+    /// Under `-fcompat=libpd`, the event's Pd time `s` (Pd time units, [`super::pd_time`] summed
     /// in delivery order from 0), whose sample [`super::pd_print_ts`] a print reports. `None` in hvcc mode.
     pub pd: Option<f64>,
     pub tpl: usize,
@@ -591,17 +591,17 @@ pub enum TTree {
 pub struct TimedPlan {
     pub templates: Vec<(String, Vec<TAtom>)>,
     pub leaves: Vec<Vec<TEvent>>,
-    /// Cycle 52: per leaf, the DEFERRED print events (a `list store` `send` reaching a
+    /// Per leaf, the DEFERRED print events (a `list store` `send` reaching a
     /// receive -> `print`), in send order: hvcc delivers each at the start of the process()
     /// call AFTER the one its `ts` falls in, stamped with the start of that earlier call
     /// (docs/DESIGN-control-runtime.md section 20). EMPTY (no leaf at all) on every plan
     /// without one, so their IR is unchanged.
     pub deferred: Vec<Vec<TEvent>>,
     pub tree: TTree,
-    /// Cycle 53: per template, its action (aligned with `templates`); EMPTY on every plan without a
+    /// Per template, its action (aligned with `templates`); EMPTY on every plan without a
     /// signal -> control class (all prints, unchanged IR).
     pub acts: Vec<TAct>,
-    /// Cycle 56 (B62): `Some(hz)` when the tree was built under the sample-rate floor
+    /// `Some(hz)` when the tree was built under the sample-rate floor
     /// [`TIMED_SR_FLOOR_HZ`] (the unrestricted tree exceeded [`MAX_TIMED_LEAVES`]); `None` on every
     /// plan the unrestricted exploration tabulates (unchanged trees and IR).
     pub(crate) sr_floor: Option<f64>,
@@ -645,7 +645,7 @@ impl TimedPlan {
         self.leaves.iter().any(|l| !l.is_empty())
     }
 
-    /// Cycle 53: template `k`'s action (`Print` on every plan without a signal -> control class).
+    /// Template `k`'s action (`Print` on every plan without a signal -> control class).
     pub(crate) fn act(&self, k: usize) -> TAct {
         self.acts.get(k).cloned().unwrap_or(TAct::Print)
     }
@@ -700,7 +700,7 @@ impl TimedPlan {
                     TAtom::Snap(_) => TVal::S("<snapshot~>".into()),
                 })
                 .collect();
-            // Cycle 109 (rule P): delivered at hvcc's `ts`, reported at Pd's logical time in pd mode.
+            // Delivered at hvcc's `ts`, reported at Pd's logical time in pd mode.
             let rts = ev.pd.map(|s| super::pd_print_ts(s, sr)).unwrap_or(ts);
             out.push((rts, label.clone(), vals));
         }
@@ -749,28 +749,28 @@ pub(super) enum RawAtom {
         now: TsExpr,
         start: Option<TsExpr>,
     },
-    /// Cycle 53: `snapshot~`'s run-time value. Cycle 56: of the k-th `snapshot~` (SigCtl::snaps).
+    /// `snapshot~`'s run-time value. Of the k-th `snapshot~` (SigCtl::snaps).
     Snap(usize),
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct RawEv {
     pub(super) ts: TsExpr,
-    /// Cycle 109 (rule P): the Pd time of the message that produced it (Pd time units).
+    /// The Pd time of the message that produced it (Pd time units).
     pub(super) pd: f64,
     pub(super) label: String,
     pub(super) atoms: Vec<RawAtom>,
-    /// Cycle 52: a print reached through `list store` `send` (delivered at the start of the
+    /// A print reached through `list store` `send` (delivered at the start of the
     /// next process() call, stamped with the start of the call it was sent in).
     pub(super) deferred: bool,
-    /// Cycle 53: a signal-cell action instead of a print (`TAct::Print` for a print).
+    /// A signal-cell action instead of a print (`TAct::Print` for a print).
     pub(super) act: TAct,
 }
 
 #[derive(Clone, Debug)]
 struct TNode {
     ts: TsExpr,
-    /// Cycle 109 (rule P): its Pd time `s` (`pd_time(parent, ms)`, `m_sched.c:113-119`).
+    /// Its Pd time `s` (`pd_time(parent, ms)`, `m_sched.c:113-119`).
     pd: f64,
     /// Insertion order (FIFO on equal timestamps).
     seq: u64,
@@ -778,14 +778,14 @@ struct TNode {
     delay: usize,
     msg: Vec<MAtom>,
     live: bool,
-    /// Cycle 53: a `snapshot~` queue node instead of a delay's message (`TNodeKind::Msg` else).
+    /// A `snapshot~` queue node instead of a delay's message (`TNodeKind::Msg` else).
     kind: TNodeKind,
 }
 
-/// Cycle 53: what a timed queue node is.
+/// What a timed queue node is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum TNodeKind {
-    /// A delay's message (every node before cycle 53).
+    /// A delay's message.
     Msg,
     /// The end of the signal chunk of sample ts, where `__hv_sample_f` reads `snapshot~`'s input
     /// [O1 N2]: sorts after EVERY message of the same ts (its seq is >= SNAP_SEQ), so it runs once
@@ -795,7 +795,7 @@ enum TNodeKind {
     SnapOut,
 }
 
-/// Cycle 53: the seq base of a `TNodeKind::SnapRead` node (above every message's seq).
+/// The seq base of a `TNodeKind::SnapRead` node (above every message's seq).
 const SNAP_SEQ: u64 = 1 << 62;
 
 #[derive(Clone, Debug)]
@@ -807,7 +807,7 @@ struct TDelay {
     /// The pending messages' queue nodes by slot. hvcc mode: hvcc's 8 (`__HV_DELAY_MAX_MESSAGES`); the pd modes
     /// start with 8 and add one whenever all are taken (Pd's `pipe` keeps any number).
     slots: Vec<Option<usize>>,
-    /// Cycle 108 (w2-pipebang): a pd-mode `pipe`'s stored float (`pipe_new`: 0, `x_time.c:458-463`).
+    /// A pd-mode `pipe`'s stored float (`pipe_new`: 0, `x_time.c:458-463`).
     stored: f32,
 }
 
@@ -815,22 +815,23 @@ struct TDelay {
 #[derive(Clone, Debug, Default)]
 pub(super) struct TState {
     pub(super) now: TsExpr,
-    /// Cycle 109 (rule P): the Pd time of the node being dispatched (0 at the loadbang instant).
+    /// The Pd time of the node being dispatched (0 at the loadbang instant).
     pub(super) now_pd: f64,
     q: Vec<TNode>,
     seq: u64,
     delays: HashMap<usize, TDelay>,
     /// Per `timer`: the start timestamp (`[-]`'s stored k; absent = 0).
     timers: HashMap<usize, TsExpr>,
-    /// Cycle 117 (w2-pdmetro): per `timer`, the Pd time of its last left-inlet message (absent = 0, `timer_new`).
+    /// Per `timer`, the Pd time of its last left-inlet message (absent = 0, `timer_new`).
     timers_pd: HashMap<usize, f64>,
     pub(super) events: Vec<RawEv>,
     /// Delays whose flush is running (a re-entry is refused).
     flushing: HashSet<usize>,
     dispatches: usize,
-    /// Cycle 52: every receiver name a `list store` `send` used (D102's proof).
+    /// Every receiver name a `list store` `send` used (the proof that a receive has an in-patch sender,
+    /// docs/DESIGN-control-runtime.md section 20).
     pub(super) ls_sent: std::collections::BTreeSet<String>,
-    /// Cycle 53: the pending `snapshot~` read node (hvcc's single `o->i`, [N3]). Cycle 56: one
+    /// The pending `snapshot~` read node (hvcc's single `o->i`, [N3]). One
     /// per `snapshot~` node (its own sSample slot).
     snap_pending: HashMap<usize, usize>,
     /// hvcc mode: the boxes (user box -> class) whose `__delay` dropped a schedule on this path.
@@ -856,7 +857,7 @@ impl<'a> Sim<'a> {
         }))
     }
 
-    /// Cycle 113 (w2-snapshot, D2): a message into `snapshot~` under -fcompat=libpd / pdlang. Pd 0.56-5
+    /// A message into `snapshot~` under -fcompat=libpd / pdlang. Pd 0.56-5
     /// (`d_ctl.c:454-500`): the perform routine stores the LAST sample of every tick into the value (the snap value
     /// cell, written by the per-sample code at `now & 63 == 63`); a bang outputs it at once, so each receiver's print
     /// is an event at the bang's own time, in outlet order (no read node, no one-sample term). `set` stores its first
@@ -904,7 +905,7 @@ impl<'a> Sim<'a> {
         Ok(true)
     }
 
-    /// Cycle 108 (w2-pipebang, B105 (n)): a user `pipe` under `-fcompat=libpd` takes Pd's `pipe_list` (`x_time.c`);
+    /// A user `pipe` under `-fcompat=libpd` takes Pd's `pipe_list` (`x_time.c`);
     /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
     fn pd_pipe(&self, n: &Node) -> bool {
         self.patch.compat.follows_pd()
@@ -926,7 +927,7 @@ impl<'a> Sim<'a> {
                     .is_some_and(|(_, c)| c == "makenote"))
     }
 
-    /// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe` (see qsim.rs `pd_pipe_msg` for the rule and its
+    /// A message into a pd-mode `pipe` (see qsim.rs `pd_pipe_msg` for the rule and its
     /// Pd source lines): a bang schedules the stored float; a float or an all-float list stores atom 0 (atom 1
     /// first sets the delay) and schedules it; `flush` sends the newest first; inlet 1 takes a float only.
     fn pd_pipe_send(
@@ -1051,7 +1052,7 @@ impl<'a> Sim<'a> {
         self.tq().flushing.insert(n.index);
         let mut order: Vec<usize> = (0..self.tdelay(n)?.slots.len()).collect();
         if self.pd_flush_newest_first(n) {
-            // Cycle 108 (w2-pipebang): Pd's `pipe_flush` (`x_time.c:618-621`) ticks the head of its hang list, the
+            // Pd's `pipe_flush` (`x_time.c:618-621`) ticks the head of its hang list, the
             // NEWEST pending message first (`pipe_list` pushes at the head, `:610-611`).
             let slots = self.tdelay(n)?.slots.clone();
             let st = self.tq.as_ref().expect("timed state");
@@ -1102,7 +1103,7 @@ impl<'a> Sim<'a> {
                 // bang. Inlet 1 -> `__delay` inlet 1 (a float sets the ms).
                 match inlet {
                     0 => {
-                        // Cycle 71 (B79): the switchcase skips a leading `symbol` ([W1] [W5]).
+                        // The switchcase skips a leading `symbol` ([W1] [W5]).
                         let stop = del_is_stop(n, msg)?;
                         self.tclear(n)?;
                         if stop {
@@ -1149,7 +1150,7 @@ impl<'a> Sim<'a> {
                 // `[-]`'s cold inlet: start = (float) ts. Inlet 1 (any) -> [t a a]:
                 // `samplerate` -> `[/ 1000]` -> `[/]` k, then `currentTime` -> `[-]`
                 // hot -> `[/]` hot -> outlet: ((float) now - start) / (sr / 1000).
-                // Cycle 117 (w2-pdmetro, D2): under -fcompat=libpd / pdlang, Pd's `timer` (`x_time.c:362-372`):
+                // Under -fcompat=libpd / pdlang, Pd's `timer` (`x_time.c:362-372`):
                 // the start is the logical time of the message (`now_pd`, 0 at creation) and the value is
                 // `pd_timer_value`, known at compile time (Pd times do not depend on sr).
                 let pdm = self.patch.compat.follows_pd();
@@ -1196,7 +1197,7 @@ impl<'a> Sim<'a> {
                 }
                 Ok(true)
             }
-            // Cycle 53 (w1-sigctl): the messages into the signal -> control objects and `sig~`.
+            // The messages into the signal -> control objects and `sig~`.
             "snapshot~" if self.sigctl => {
                 // libs/pd/snapshot~.pd: the one mixed inlet's messages go to __sample~f inlet 1
                 // [N1]; sSample_onMessage stores the message's timestamp in its ONE slot whatever
@@ -1210,14 +1211,14 @@ impl<'a> Sim<'a> {
                     return self.pd_snap_msg(n, msg);
                 }
                 if !self.tq().snap_pending.contains_key(&n.index) {
-                    // Cycle 56: several `snapshot~`s read at the end of the SAME chunk run in
+                    // Several `snapshot~`s read at the end of the SAME chunk run in
                     // hvcc's signal-function order (their `__hv_sample_f` calls, [N4]); each
                     // schedules its float in that order. The read node's seq is SNAP_SEQ plus
                     // that position, so equal-ts reads pop in signal order, after every message.
                     let k = self.snap_k.get(&n.index).copied().unwrap_or(0) as u64;
                     let now = self.tq().now.clone();
                     let st = self.tq();
-                    st.seq += 1; // unchanged numbering of every later message (cycle 53)
+                    st.seq += 1; // unchanged numbering of every later message
                     let seq = SNAP_SEQ + k;
                     let pd = st.now_pd;
                     st.q.push(TNode {
@@ -1323,7 +1324,7 @@ impl<'a> Sim<'a> {
         }
         match node.kind {
             TNodeKind::Msg => {}
-            // Cycle 53: the end of chunk `ts`: __hv_sample_f reads this sample and schedules its
+            // The end of chunk `ts`: __hv_sample_f reads this sample and schedules its
             // float at ts + 1 sample, after every message already queued for that ts [N2 O1].
             TNodeKind::SnapRead => {
                 let k = self.snap_k.get(&node.delay).copied().unwrap_or(0);
@@ -1403,7 +1404,7 @@ pub(super) fn decide_le(
     if xc.is_empty() {
         return (xc, yc, Some(true));
     }
-    // Cycle 53: only one-sample terms left on both sides: a comparison of two constants.
+    // Only one-sample terms left on both sides: a comparison of two constants.
     if xc.iter().chain(yc.iter()).all(|v| is_one_sample(*v)) {
         return (xc.clone(), yc.clone(), Some(xc.len() <= yc.len()));
     }
@@ -1441,7 +1442,7 @@ pub(super) fn dominated(x: &[f32], y: &[f32]) -> bool {
     if x.len() > y.len() {
         return false;
     }
-    // Cycle 53: a one-sample term in x (after cancelling) is not <= any one ms term at every sr.
+    // A one-sample term in x (after cancelling) is not <= any one ms term at every sr.
     // In y it is a term >= 0 (1 sample), which the pairing below never needs.
     if x.iter().any(|v| is_one_sample(*v)) {
         return false;
@@ -1458,7 +1459,7 @@ pub(super) fn dominated(x: &[f32], y: &[f32]) -> bool {
 /// (two double roundings) and `s = floor(v)` in `(v - 1, v]`:
 /// `sum x <= sum y` needs `Mx r (1-e) - kx < My r (1+e)`; `sum x >= sum y + 1`
 /// needs `Mx r (1+e) > My r (1-e) - ky + 1`. Sound (never excludes a real r).
-/// Cycle 53: a one-sample term (`TS_ONE_SAMPLE`) is an exact constant 1: with `cx` / `cy` of them,
+/// A one-sample term (`TS_ONE_SAMPLE`) is an exact constant 1: with `cx` / `cy` of them,
 /// `sum x <= sum y` needs `Mx r (1-e) - kx + cx < My r (1+e) + cy` and `sum x >= sum y + 1` needs
 /// `Mx r (1+e) + cx > My r (1-e) - ky + cy + 1` (`kx` / `ky` count only the real terms).
 pub(super) fn le_constraint(x: &[f32], y: &[f32], le: bool) -> (f64, f64, bool) {
@@ -1521,7 +1522,7 @@ fn feasible(lo: f64, hi: f64, c: &(f64, f64, bool)) -> bool {
 struct TAcc {
     leaves: Vec<Vec<RawEv>>,
     forks: usize,
-    /// Cycle 52: the union over every leaf of the names `list store` `send` used.
+    /// The union over every leaf of the names `list store` `send` used.
     ls_sent: std::collections::BTreeSet<String>,
     /// The union over every leaf of the boxes whose `__delay` dropped a schedule (hvcc mode).
     capped: std::collections::BTreeMap<usize, String>,
@@ -1593,7 +1594,7 @@ fn explore(
     }
 }
 
-/// Cycle 56 (B62): the sample-rate floor of a timed tree that the unrestricted exploration could
+/// The sample-rate floor of a timed tree that the unrestricted exploration could
 /// not tabulate. Every ordering of two timestamps that can only tie (or invert by the one-sample
 /// `snapshot~` term) below this rate is decided as at every rate >= it; the tree's guards still
 /// compare the run-time sums. docs/STATE-ABI.md "Timed plans below the sample-rate floor".
@@ -1606,7 +1607,7 @@ thread_local! {
 
 /// Run hvcc's queue from the loadbang instant (already propagated into `sim`)
 /// to exhaustion on every sample-rate-dependent ordering; collect the templates.
-/// Cycle 56 (B62): a tree too large to tabulate for every sr > 0 is explored again under the
+/// A tree too large to tabulate for every sr > 0 is explored again under the
 /// sample-rate floor [`TIMED_SR_FLOOR_HZ`]; every tree the unrestricted exploration tabulates is
 /// kept exactly (no plan that lowered before changes).
 pub(super) fn explore_timed(
@@ -1627,7 +1628,7 @@ pub(super) fn explore_timed(
 }
 
 fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
-    // Cycle 109 (rule P): the Pd times are kept only under -fcompat=libpd (hvcc mode: the same plan as before).
+    // The Pd times are kept only under -fcompat=libpd (hvcc mode: the same plan as before).
     let pdm = sim.patch.compat.follows_pd();
     let mut acc = TAcc {
         leaves: Vec::new(),
@@ -1658,7 +1659,7 @@ fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<S
                 })
                 .collect();
             let key = (r.label.clone(), atoms);
-            // Cycle 53: a template is (label, atoms, action).
+            // A template is (label, atoms, action).
             let tpl =
                 match (0..templates.len()).position(|i| templates[i] == key && acts[i] == r.act) {
                     Some(i) => i,

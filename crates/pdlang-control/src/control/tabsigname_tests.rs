@@ -2,7 +2,7 @@
 //! libpd / pdlang mode (qsim.rs `send_sig_tabsel` / symvals.rs `pd_sig_tab_set_rt`; docs/DESIGN-control-runtime.md
 //! section 71). The queue side: the box is a `q_tabsel_target`, its candidate list is deterministic
 //! (`pd_tab_set_names_rt` with every table, narrowed to the id analysis's range by `pd_sig_tab_names` since cycle
-//! 210 (w1-tabset-narrow) and carried to codegen on `QueuePlan::tabsel_names`), the `set $k` switch stores the
+//! 210 and carried to codegen on `QueuePlan::tabsel_names`), the `set $k` switch stores the
 //! candidate's index in the selector cell,
 //! and an id no declared table binds posts `error: NAME: no such array` once at the `set` (not per sample, unlike
 //! the control reader) and then the object reads 0. The refusals that stay: an open id range
@@ -221,7 +221,7 @@ fn an_unbound_id_into_the_writer_posts_no_such_array_once_at_the_set() {
     }
 }
 
-// Cycle 210 (w1-tabset-narrow): the narrowed candidate list. A `set $k` box fed an id of a bounded range names only
+// The narrowed candidate list. A `set $k` box fed an id of a bounded range names only
 // the declared tables that range reaches; a declared table outside it (here one a control `tabwrite` writes) is not
 // a candidate, so the box no longer refuses for it. The narrowed list is `QueuePlan::tabsel_names`, the single
 // source of truth the queue's selector indices and codegen's `alts` both read.
@@ -236,7 +236,7 @@ fn tabsel(q: &QueuePlan, node: usize) -> Vec<String> {
 }
 
 /// [`writer_patch`] plus an out-of-range declared table `pnx` that a control `tabwrite pnx` writes (an id the
-/// `mod 3` counter never reaches). Before cycle 210 its presence refused the writer.
+/// `mod 3` counter never reaches). Its presence does not refuse the writer.
 fn writer_patch_oor(mode: CompatMode) -> Patch {
     let mut body =
         "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 3;\n\
@@ -260,7 +260,7 @@ fn the_narrowed_writer_list_drops_an_out_of_range_table() {
         let p = writer_patch_oor(m);
         let n = p.node(10).expect("the writer");
         assert_eq!(n.name, "tabwrite~");
-        // The plan lowers (before cycle 210 `pnx` refused it) and its candidate list is own + the id range's
+        // The plan lowers and its candidate list is own + the id range's
         // tables, `pnx` excluded: the same order codegen's `tabw_alts` enumerates its slots in.
         let q = queue(&p);
         assert_eq!(
@@ -314,7 +314,7 @@ fn the_narrowed_reader_list_drops_an_out_of_range_table() {
 #[test]
 fn a_box_with_only_constant_sets_keeps_every_declared_table() {
     // No run-time `set $k` box: the id analysis has no range to narrow by, so the narrowed list is still every
-    // declared table (own first) — the pre-cycle-210 behaviour the constant-`set` path relies on.
+    // declared table (own first), which the constant-`set` path relies on.
     let body =
         "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X msg 0 0 set pn1;\n#X obj 0 0 phasor~ 30;\n\
          #X obj 0 0 *~ 2;\n#X obj 0 0 tabread~ pn;\n#X obj 0 0 *~ 0.01;\n#X obj 0 0 dac~;\n\

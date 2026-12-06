@@ -1,6 +1,6 @@
-//! Cycle 125 (w2-pipebound, D2, B77): the pd-mode pending bound and pool size ([`super::pipebound`],
-//! docs/DESIGN-control-runtime.md section 46). Each test below fails on master 83be8a6a: master refuses every delay
-//! whose bound is above 8 in every mode, reads no ms period in Rule I / T4, and has one refusal text.
+//! The pd-mode pending bound and pool size ([`super::pipebound`],
+//! docs/DESIGN-control-runtime.md section 46): a delay whose bound is above 8, the ms period Rule I / T4 read, and
+//! the refusal texts.
 
 use super::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -48,7 +48,7 @@ fn hvcc_capped(pd: &str, origin: usize) {
 }
 
 /// A pipe 95 behind a metro 10 holds 10 messages in Pd: pd modes size its pool to the proven bound (above 8), hvcc
-/// mode keeps hvcc's 8 slots (C3).
+/// mode keeps hvcc's 8 slots.
 #[test]
 fn pd_modes_size_a_pool_above_eight() {
     let pd = metro_pipe("10", "95");

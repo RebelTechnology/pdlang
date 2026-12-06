@@ -1,4 +1,4 @@
-//! Cycle 156 (w3-tests, M8 O6): unit tests of `Iv` and the Rule I walk (`range_wild_cells`, `range_walk`).
+//! Unit tests of `Iv` and the Rule I walk (`range_wild_cells`, `range_walk`).
 //!
 //! Every expected value follows the rule written at the code: `Iv`'s doc (`nan` = the value may be NaN; lo > hi = no
 //! non-NaN value), `Iv::corners` (the extremes over a box are the f32-rounded corners, exactly what `rt_binop`

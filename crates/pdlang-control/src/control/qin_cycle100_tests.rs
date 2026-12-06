@@ -1,8 +1,7 @@
-//! Cycle 100 (w2-qin, BACKLOG B-OP7): `adc~`, an IEM value GUI with a receive name, and extra `delay` creation arguments on the run-time
+//! `adc~`, an IEM value GUI with a receive name, and extra `delay` creation arguments on the run-time
 //! queue path -- the three things behind the "`float` ... value computation is not modelled by the static loadbang schedule; the run-time
-//! control queue refuses it: ..." refusals of quadsine, jrp-encrypter and jrp-harm-reso. Quotes `35ea9b65:harness/evidence/qin-cycle100/
-//! hvcc_quotes100b.txt` (QI01-QI13); the shapes `35ea9b65:harness/evidence/qin-cycle100/logs/shapes100_*.txt`; the probes
-//! `844c83ab:harness/testdata/qin-cycle100/probes/q100*.pd` (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk` and `7b0a12d8:harness/forms/sweep-rows-qin100.txt`).
+//! control queue refuses it: ..." refusals of quadsine, jrp-encrypter and jrp-harm-reso. The probes are the rows
+//! `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`.
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
@@ -55,8 +54,8 @@ const NBX: &str =
 const HRADIO: &str = "hradio 15 1 0 8 empty knob100 empty 0 -8 0 10 #fcfcfc #000000 #000000 0";
 
 /// quadsine's sliders: a value GUI with a receive name nothing sends to, whose output reaches a signal object, is no longer kept as a
-/// refused `hsl` (desugar_gui, cycle 52's D102 rule): it is `float 0` plus the `receive` pd2hv adds (QI05 QI09 QI10), and that receive is a
-/// host receiver on the run-time queue (a bang and 1..4 floats, hvcc's hash of the name; cycle 93).
+/// refused `hsl` (desugar_gui; docs/DESIGN-control-runtime.md section 20): it is `float 0` plus the `receive` pd2hv adds, and that receive is a
+/// host receiver on the run-time queue (a bang and 1..4 floats, hvcc's hash of the name).
 #[test]
 fn a_value_gui_receive_that_reaches_a_signal_object_is_a_host_receiver() {
     for rec in [HSL, VSL, NBX, HRADIO] {
@@ -100,7 +99,7 @@ fn a_value_gui_with_both_names_is_lowered_with_a_send_and_a_receive() {
     assert_eq!(host_targets(&q, "rname"), 5);
 }
 
-/// Kept as they were (B26): two value GUIs that share one receive name (the receiver order of the generated receives is not
+/// Kept as they were: two value GUIs that share one receive name (the receiver order of the generated receives is not
 /// modelled). A `bng` / `tgl` with a receive name whose output reaches a signal object is a host receiver like an IEM GUI
 /// (hostfed_gui_tests).
 #[test]
@@ -134,7 +133,7 @@ fn an_unnamed_value_gui_is_unchanged() {
 }
 
 /// q100g: an `adc~` beside a control `env~` (jrp-encrypter / jrp-harm-reso reduced). The plan is the run-time queue; the class check with
-/// `adc_ok = false` (the render ABI) still refuses the `adc~`, with the B50 text.
+/// `adc_ok = false` (the render ABI) still refuses the `adc~`, with the unlowered-box text.
 const ADC_ENV: &str = "#N canvas 0 0 600 400 10;\n#X obj 10 10 adc~;\n#X obj 10 120 env~ 64 32;\n#X obj 10 160 f;\n#X obj 120 10 r Go;\n\
 #X obj 10 200 / 100;\n#X obj 10 260 *~;\n#X obj 10 300 dac~;\n#X obj 200 160 hsl 128 15 0 1 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;\n\
 #X obj 200 200 + 0.5;\n#X connect 0 0 1 0;\n#X connect 0 0 5 0;\n#X connect 1 0 2 1;\n#X connect 3 0 2 0;\n#X connect 2 0 4 0;\n#X connect 4 0 5 1;\n\
@@ -152,7 +151,7 @@ fn adc_beside_a_control_env_is_a_queue_plan() {
     check_lowered_classes_env(&p, true, true).expect("the ctx ABI lowers adc~");
 }
 
-/// q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff (the cycle-63 queue entry).
+/// q100h: an `adc~` beside a host-less `metro` counter driving a `lop~` cutoff (the queue-target entry).
 #[test]
 fn adc_beside_a_metro_driven_lop_is_a_queue_plan() {
     let text = "#N canvas 0 0 500 300 10;\n#X obj 10 10 adc~;\n#X obj 10 90 lop~ 1000;\n#X obj 10 150 dac~;\n#X obj 150 10 loadbang;\n\

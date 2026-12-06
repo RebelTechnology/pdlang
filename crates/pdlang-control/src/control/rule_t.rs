@@ -6,7 +6,7 @@ use super::{
     QDelay, QStmt, QTarget, RangeFacts, UnOp, HV_DELAY_SLOTS, QE, QV, TIMED_SR_FLOOR_HZ,
 };
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. Rule T's
+/// REFUSES a plan body holding a [`QStmt::Loop`]. Rule T's
 /// elapsed-time / restartable-feeder walk assumes a finite straight-line / branching body; a run-time-counted loop
 /// has no bounded restart schedule, so it refuses (never treating the body as run once). Test-only: a real plan
 /// reaches Rule T only through `bq_timing_bound`, on the copy of the plan in which the cells a loop writes are unknown
@@ -20,10 +20,10 @@ pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
     })
 }
 
-// ---- cycle 77 (w1-fm13, B77 (a)): Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------
+// ---- Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------
 //
 // docs/DESIGN-control-runtime.md section 42, crates/pdlang-control/testdata/fm13-cycle77/design.txt. Used ONLY by Rule T (switch ON);
-// Rule I's own analysis (pass 1) runs range_walk with `tw = None`, exactly as in cycle 76.
+// Rule I's own analysis (pass 1) runs range_walk with `tw = None`.
 
 /// The cells stored before on SOME path / on EVERY path of a body, after one `If` arm.
 pub(super) type PathSets = (HashSet<u32>, HashSet<u32>);
@@ -170,7 +170,7 @@ fn zero_signs(x: f32) -> Vec<f32> {
 /// The exact value of a binop whose operands are both non-NaN finite POINTS (every sign of a zero tried, joined); None =
 /// not points (the ordinary transfer applies). Only the ops whose run-time IR is exactly rt_binop (no libm call).
 pub(super) fn fold_points(op: BinOp, a: &QV, b: &QV, loc: &HashMap<u32, Iv>) -> Option<Iv> {
-    // Cycle 133 (w1-pdbinop): Pd's pow / atan2 / log call libm too.
+    // Pd's pow / atan2 / log call libm too.
     if matches!(
         op,
         BinOp::Pow | BinOp::Atan2 | BinOp::PdPow | BinOp::PdAtan2 | BinOp::PdLog
@@ -270,7 +270,7 @@ pub(crate) fn range_facts(
     range_facts_ex(targets, cells, ext, ranges, None)
 }
 
-/// [`range_facts`], or (cycle 77, `cfg` Some) Rule T's PASS 2: the same analysis with T2's elapsed-time seeds and the
+/// [`range_facts`], or (`cfg` Some) Rule T's PASS 2: the same analysis with T2's elapsed-time seeds and the
 /// constant arms walked alone ([`TWalk`]).
 fn range_facts_ex(
     targets: &[QTarget],
@@ -536,7 +536,7 @@ pub(super) fn range_writes(
 }
 
 /// Rule I (see above, design.txt I1-I5): the pending bound of delay `x` from the declared-range intervals, if it holds.
-/// Cycle 125: `pd` = Some(sample clock) in libpd / pdlang mode: M's period in ms, the phase split and the pd-mode cap
+/// `pd` = Some(sample clock) in libpd / pdlang mode: M's period in ms, the phase split and the pd-mode cap
 /// ([`super::pipebound`]); None = hvcc mode, unchanged.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn timing_bound_range(
@@ -604,7 +604,7 @@ pub(super) fn timing_bound_range(
     }
     let facts = range_facts(targets, cells, ext, ranges)?;
     if let Some(sclock) = pd {
-        // Cycle 125 (w2-pipebound): pd mode's period in ms, feasible writes only, the phase split (pipebound.rs).
+        // pd mode's period in ms, feasible writes only, the phase split (pipebound.rs).
         let wild = range_wild_cells(targets, ext);
         let w = pd_windows(targets, delays, &facts.loc, &wild, xd, m, sclock).ok()?;
         let c0 = sched_count_ps(&targets[0].body, xd, pairs) as f64;
@@ -719,8 +719,8 @@ pub(super) fn timing_bound_range(
     }
 }
 
-// ---- cycle 77 (w1-fm13, B77 (a)): Rule T -- a RESTARTABLE feeder (T1) with a `timer` elapsed-time bound (T2), proven
-// for sr >= TIMED_SR_FLOOR_HZ (T3, B62's floor) ----------------------------------------------------------------------
+// ---- Rule T -- a RESTARTABLE feeder (T1) with a `timer` elapsed-time bound (T2), proven
+// for sr >= TIMED_SR_FLOOR_HZ (T3) -----------------------------------------------------------------------------------
 //
 // docs/DESIGN-control-runtime.md section 42, crates/pdlang-control/testdata/fm13-cycle77/design.txt. Switch ON only (it is reached
 // through Rule I's declared ranges), LAST in the chain, only for a delay every earlier rule refused.

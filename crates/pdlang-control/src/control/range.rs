@@ -5,7 +5,7 @@ use super::{
     QTarget, TWalk, QE, QV,
 };
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. Rule I's
+/// REFUSES a plan body holding a [`QStmt::Loop`]. Rule I's
 /// interval analysis ([`range_walk`]) joins over a finite branching body; a run-time-counted loop has no fixed
 /// iteration count, so its range facts would be unsound, and it refuses (never treating the body as run once).
 /// Test-only: a real plan reaches Rule I only through `bq_timing_bound` and the pd-mode `makefilename` domains, both
@@ -21,20 +21,20 @@ pub(super) fn range_loop_refusal(body: &[QStmt]) -> Option<String> {
 pub(super) const RANGE_ANALYSIS: &str =
     "range analysis (each value's range from the parameters' declared ranges)";
 
-// ---- cycle 76 (w1-fm12, B77 (a), ESCALATE E1): Rule I -- the pending bound under the DECLARED parameter range ------
+// ---- Rule I -- the pending bound under the DECLARED parameter range ------
 //
-// docs/DESIGN-control-runtime.md section 41, harness/testdata/fm12-cycle76/design.txt. Cycles 76-78: INTERNAL and default
-// OFF (only with PDLANG_ASSUME_PARAM_RANGE=1); since cycle 79 the DEFAULT (see below). Only where the count and the
-// cycle-48 / Rule R bounds all refused. An interval analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
+// docs/DESIGN-control-runtime.md section 41, harness/testdata/fm12-cycle76/design.txt. The DEFAULT (see below). Only
+// where the count and the timing (docs/DESIGN-control-runtime.md section 16) / Rule R bounds all refused. An interval
+// analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
 // receivers with a finite declared [min, max] (the assumption under test: hvcc does not clamp them), then section 14a's
 // window bound with X's largest delay and M's smallest period taken from the intervals.
 
 //
-// ---- cycle 79 (w1-fm15, E1 answered A, DESIGN-control-runtime section 44): the declared range is a HOST CONTRACT
+// ---- the declared range is a HOST CONTRACT
 // (docs/STATE-ABI.md "Host parameter ranges are a host contract") and Rules I / T / T4 run BY DEFAULT. The variable
-// survives only as an INTERNAL, measurement-only OPT-OUT: PDLANG_ASSUME_PARAM_RANGE=0 restores the pre-cycle-79
-// behaviour (no range assumption). Not a public flag; any other value, or unset, = the default (ON). Emitted code is
-// unchanged for every patch that compiled before; the 8 kHz sample-rate floor (QueuePlan::sr_floor, B62) is unchanged.
+// is only an INTERNAL, measurement-only OPT-OUT: PDLANG_ASSUME_PARAM_RANGE=0 turns the range assumption
+// off. Not a public flag; any other value, or unset, = the default (ON). Emitted code is
+// unchanged for every patch that compiled before; the 8 kHz sample-rate floor (QueuePlan::sr_floor) is unchanged.
 
 /// The INTERNAL opt-out of the range contract (measurement only; not a public flag, not part of the ABI).
 pub(crate) const ASSUME_PARAM_RANGE_ENV: &str = "PDLANG_ASSUME_PARAM_RANGE";
@@ -45,7 +45,7 @@ thread_local! {
     pub(super) static RANGE_SWITCH_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
-/// Does this process assume the declared host-parameter ranges (Rules I / T / T4)? Cycle 79: yes unless the internal
+/// Does this process assume the declared host-parameter ranges (Rules I / T / T4)? Yes unless the internal
 /// opt-out `PDLANG_ASSUME_PARAM_RANGE=0` is set.
 pub(crate) fn assume_param_range() -> bool {
     #[cfg(test)]
@@ -295,7 +295,7 @@ pub(super) fn range_walk(
     for s in body {
         match s {
             QStmt::Let(l, e) => {
-                // Cycle 77 (Rule T, pass 2 only): T2's elapsed-time seed, the exact fold of point operands.
+                // T2's elapsed-time seed, the exact fold of point operands.
                 if let Some(w) = tw.as_mut() {
                     if let Some(v) = w.on_let(*l, e, loc) {
                         loc.insert(*l, v);
@@ -332,26 +332,26 @@ pub(super) fn range_walk(
                         }
                     }
                     QE::Rand(_) => Iv::range(0.0, 1.0),
-                    // Cycle 116 (w1-pdrandom): Pd's draw is an integer in [0, range - 1], range < 2^31.
+                    // Pd's draw is an integer in [0, range - 1], range < 2^31.
                     QE::PdRand(_) => Iv::range(0.0, 2_147_483_647.0),
                     QE::Un(..) | QE::TabRead(..) | QE::PdTimer(_) | QE::PdVSnap(_) => Iv::TOP,
-                    // Cycle 137 (w1-pdline): a pd-mode control `line`'s value and re-arm ms; its done flag.
+                    // A pd-mode control `line`'s value and re-arm ms; its done flag.
                     QE::PdLineVal(_) | QE::PdLineGo(_) => Iv::TOP,
                     QE::PdLineDone(_) => Iv::range(0.0, 1.0),
-                    // Cycle 138 (w1-qexpr): a control `expr`'s value (any float, NaN included).
+                    // A control `expr`'s value (any float, NaN included).
                     QE::Expr(..) | QE::PdExpr(..) => Iv::TOP,
-                    // Cycle 158 (w1-mtab): Pd's clamped table index; a run-time-written table's point (any float).
+                    // Pd's clamped table index; a run-time-written table's point (any float).
                     QE::PdIdx(n, _) => Iv::range(0.0, ((*n).max(1) - 1) as f64),
                     QE::CellAt(..) => Iv::TOP,
-                    // Cycle 159 (w1-mtabrange): `array sum` / `max` / `min` over a run-time-written table: any
+                    // `array sum` / `max` / `min` over a run-time-written table: any
                     // float; the index outlet -1 (no point) .. len - 1.
                     QE::CellRange(CellOp::MaxAt | CellOp::MinAt, _, n, _, _) => {
                         Iv::range(-1.0, ((*n).max(1) - 1) as f64)
                     }
                     QE::CellRange(..) => Iv::TOP,
-                    // Cycle 162 (w1-ctltr4): the control `tabread4`'s value (any float).
+                    // The control `tabread4`'s value (any float).
                     QE::PdTab4(..) | QE::Cell4(..) => Iv::TOP,
-                    // Cycle 163 (w1-arrq): `array quantile`'s index (0 .. len - 1) and `array random`'s f in [0, 1].
+                    // `array quantile`'s index (0.. len - 1) and `array random`'s f in [0, 1].
                     QE::CellQuant(_, n, _, _, _) => Iv::range(0.0, ((*n).max(1) - 1) as f64),
                     QE::PdArrRand(_) => Iv::range(0.0, 1.0),
                     // The readers of a table whose length is a run-time value: any float; the index outlet -1 (no
@@ -390,7 +390,7 @@ pub(super) fn range_walk(
             }
             QStmt::Flush(_) if t0.is_some() => return Err(()),
             QStmt::If(c, a, b) => {
-                // Cycle 77 (Rule T, pass 2 only): an `If` decided for every value of its operand's interval walks only
+                // An `If` decided for every value of its operand's interval walks only
                 // the taken arm; the path facts of the arms are kept apart and met afterwards.
                 let dec = match tw.as_ref() {
                     Some(_) => decide_cond(c, loc),

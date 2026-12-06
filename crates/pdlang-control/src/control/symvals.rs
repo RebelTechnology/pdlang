@@ -870,7 +870,7 @@ impl<'a> QSim<'a> {
                 && n.kind == NodeKind::Object
                 && matches!(nm, "tabread" | "tabread4" | "tabwrite")
                 && self.p.compat.follows_pd())
-            // a signal table reader's `set <id>` (cycle 208, w1-sigtabname; its selector switch, `pd_sig_tab_set_rt`)
+            // a signal table reader's `set <id>` (its selector switch, `pd_sig_tab_set_rt`)
             || (inlet == 0
                 && self.p.compat.follows_pd()
                 && super::build_queue::q_tabsel_target(self.p, n))
@@ -1255,7 +1255,7 @@ pub(crate) struct TabRt {
 }
 
 impl<'a> QSim<'a> {
-    /// Cycle 210 (w1-tabset-narrow): the id range a `set`-re-targeted table box `node`'s run-time name can take,
+    /// The id range a `set`-re-targeted table box `node`'s run-time name can take,
     /// resolved for a candidate narrowing: `None` every declared table is a candidate (a probe generation, or no
     /// `set $k` site sends the box an id); `Some((a, b))` the analysis's id range (`(1, 0)`, empty, when the range
     /// is open: the `set` that carries the id then refuses). The single place the control readers, the signal
@@ -1280,7 +1280,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 210 (w1-tabset-narrow): the narrowed candidate list of a `set`-re-targeted pd-mode signal table object
+    /// The narrowed candidate list of a `set`-re-targeted pd-mode signal table object
     /// `n` (a `tabread~` / `tabread4~` reader or a `tabwrite~` writer), computed once and cached in
     /// [`QSim::tabsel_names`]: its own table at 0, then every constant-`set NAME`, then the declared tables the id
     /// analysis's range reaches (`pd_tab_set_names_rt`'s order under the in-range predicate). A run-time `set $k`
@@ -1294,7 +1294,7 @@ impl<'a> QSim<'a> {
         n: &Node,
     ) -> Result<(Vec<String>, bool), String> {
         let rt = super::pd_tab_set_names_rt(self.p, n, &|_| true, false)?.1;
-        // A box with only constant `set`s keeps every declared table, as before cycle 210 (the id analysis has no
+        // A box with only constant `set`s keeps every declared table (the id analysis has no
         // range to narrow it by): its narrowing is `None`.
         let span = if rt { self.tab_name_range(node) } else { None };
         let in_range = |syms: &SymTab, s: &str| match span {
@@ -1422,7 +1422,7 @@ impl<'a> QSim<'a> {
         )
     }
 
-    /// Cycle 208 (w1-sigtabname): a run-time `set <id>` into a `set`-re-targeted signal reader / writer (`tabread~` /
+    /// A run-time `set <id>` into a `set`-re-targeted signal reader / writer (`tabread~` /
     /// `tabread4~` / `tabwrite~`), its selector cell `c`. The id selects the candidate's index in the box's
     /// deterministic candidate list (own at 0, [`super::pd_tab_set_names_rt`]'s `|_| true` order from 1): a
     /// `QCond::BitsEq` chain on the id, each case storing the index. Pd's `arrayvec_set` looks the name up at the

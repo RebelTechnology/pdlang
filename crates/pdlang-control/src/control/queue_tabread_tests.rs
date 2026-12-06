@@ -23,7 +23,7 @@ fn floats(q: &QueuePlan, samples: u64) -> Vec<(u32, f32)> {
         .collect()
 }
 
-/// p73b's shape in one file: metro 10 -> counter -> `tabread tb` ([7 8 9 0], B59): the clamp
+/// p73b's shape in one file: metro 10 -> counter -> `tabread tb` ([7 8 9 0]): the clamp
 /// of tabread.pd, then buffer[x]; one read-only table in the plan, read at run time.
 #[test]
 fn metro_counter_reads_constant_table() {
@@ -65,7 +65,8 @@ fn set_own_table_noop_other_refused() {
 }
 
 /// A patch with a control `tabwrite` of the table its queue `tabread` reads builds in hvcc mode (the table lives in
-/// queue cells, `hvtabq_tests.rs`); a ROOT-canvas array that is the last of its canvas is never finalized (B59: [7 8 9]).
+/// queue cells, `hvtabq_tests.rs`); a ROOT-canvas array that is the last of its canvas is never finalized by pd2hv
+/// ([7 8 9]).
 #[test]
 fn tabwrite_of_the_read_table_builds_constant_index_folds() {
     let w = format!("{}{}#X obj 200 200 tabwrite tb;\n{}", HEAD, ARR, WIRES);

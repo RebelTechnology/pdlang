@@ -1,5 +1,5 @@
-//! The control side of hvcc-mode `tabwrite~` (quotes `35ea9b65:harness/evidence/tabw-cycle101/hvcc_quotes101b.txt`),
-//! and the control table objects keep their text unchanged (B26).
+//! The control side of hvcc-mode `tabwrite~`,
+//! and the control table objects keep their text unchanged.
 use super::hvcc_test::parse_patch_file;
 use super::*;
 
@@ -7,7 +7,7 @@ fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", text).expect("parses")
 }
 
-/// A `loadbang` bang into a `tabwrite~` (probe t101_start0's control part). Cycle 165 (w1-hvtabwrite, D7 step 3): hvcc
+/// A `loadbang` bang into a `tabwrite~` (probe t101_start0's control part). hvcc
 /// mode lowers it on the run-time queue (libs/pd/tabwrite~.pd's control part, `QSim::send_hv_tabw`): one writer's
 /// cells, no signal-table text.
 #[test]
@@ -24,7 +24,7 @@ fn tabwrite_sig_from_loadbang_has_true_text() {
 }
 
 /// The three library patches' shape (a host `r` -> `sel` bang and a `stop` message into `tabwrite~`
-/// inlet 0, beside its signal input). Cycle 165: lowered on the queue too; a `set` into it keeps a refusal with
+/// inlet 0, beside its signal input). Lowered on the queue too; a `set` into it keeps a refusal with
 /// its own text (HV_TABW_SET_REFUSAL), naming the `tabwrite~`.
 #[test]
 fn tabwrite_sig_from_host_receive_still_refused() {
@@ -43,7 +43,7 @@ fn tabwrite_sig_from_host_receive_still_refused() {
     assert!(e.contains(HV_TABW_SET_REFUSAL), "{e}");
 }
 
-/// The control table objects keep the shared text (B26).
+/// The control table objects keep the shared text.
 #[test]
 fn control_tables_keep_their_text() {
     let none = "#N canvas 0 0 100 100 10;\n#X obj 10 10 loadbang;\n#X msg 10 10 1;\n\

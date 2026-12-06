@@ -61,7 +61,7 @@ pub(super) const QUEUE_MSG_SET_SHAPE_REFUSAL: &str = "a `set` message into a mes
      queue only with as many floats as the box holds (another count, a symbol or no atom changes the box's shape at run \
      time)";
 
-/// Cycle 82 (B90, quotes82 P05 P06): a message's element 1 when it is a FLOAT -- what hvcc's cBinop / cBinop_k
+/// A message's element 1 when it is a FLOAT -- what hvcc's cBinop / cBinop_k
 /// read as the right operand of a list into the left inlet (`msg_isFloat(m, 1)`). A single float, a bang or a
 /// non-float element 1 gives None.
 pub(super) fn list_operand(msg: &[QAtom]) -> Option<QV> {
@@ -234,23 +234,23 @@ pub(super) struct QSim<'a> {
     pub(super) pos: HashMap<usize, usize>,
     pub(super) out: HashMap<(usize, usize), Vec<(usize, usize)>>,
     pub(super) send_name: HashMap<usize, String>,
-    /// Cycle 55: the extern MIDI output sends: node -> (hvcc hash, float count).
+    /// The extern MIDI output sends: node -> (hvcc hash, float count).
     pub(super) host_send: HashMap<usize, (u32, u32)>,
-    /// Cycle 58: the extern PARAMETER sends: node -> hvcc hash (1..=4 floats or a bang).
+    /// The extern PARAMETER sends: node -> hvcc hash (1..=4 floats or a bang).
     pub(super) param_send: HashMap<usize, u32>,
     /// The `--host-send` names a plain send uses -> hvcc hash: a message sent to such a name calls the host output
     /// hook first, as an extern parameter send's does ([`QSim::send_to_name`]).
     pub(super) named_send: std::collections::BTreeMap<String, u32>,
     pub(super) bus: HashMap<String, Vec<usize>>,
     pub(super) stateful: HashSet<usize>,
-    /// Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, the binops whose left inlet may get a bang (they keep
+    /// libpd / pdlang mode, the binops whose left inlet may get a bang (they keep
     /// Pd's `x_f1`), and each one's `x_f1` cell once allocated (0 at creation).
     pub(super) pd_f1: HashSet<usize>,
     pub(super) pd_f1_cell: HashMap<usize, u32>,
     pub(super) origin: SynOrigin,
     pub(super) cells: Vec<f32>,
     pub(super) cell_of: HashMap<usize, u32>,
-    /// Cycle 54: `__pack`'s element cells, per (node, element).
+    /// `__pack`'s element cells, per (node, element).
     pub(super) pack_cells: HashMap<(usize, usize), u32>,
     /// A pd-mode `list prepend` / `append`'s stored list, or a `list split`'s point (one float), as of the code
     /// generated so far (absent = not touched yet: from its creation atoms), and the ones a left-inlet dispatch has
@@ -260,7 +260,7 @@ pub(super) struct QSim<'a> {
     /// libpd / pdlang mode, per message box asked about so far: its state cells (one per atom) when a `set` may
     /// replace its atoms on the run-time queue, `None` when not ([`QSim::pd_msg_cells`]).
     pub(super) msg_cells: HashMap<usize, Option<Vec<u32>>>,
-    /// Cycle 138 (w1-qexpr): each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
+    /// Each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
     pub(super) expr_cells: HashMap<usize, u32>,
     /// Each `vu`'s first state cell (`x_fr`; `x_fp` follows it), -101 at creation (vu.rs).
     pub(super) pd_vu_cell: HashMap<usize, u32>,
@@ -273,21 +273,21 @@ pub(super) struct QSim<'a> {
     pub(super) todo: Vec<u32>,
     pub(super) nloc: u32,
     pub(super) nstmt: usize,
-    /// Cycle 59 (B67): message-driven `sig~` node -> its value cell; frequency-driven `osc~` -> its
+    /// Message-driven `sig~` node -> its value cell; frequency-driven `osc~` -> its
     /// increment cell.
     pub(super) sig_cell: HashMap<usize, u32>,
     pub(super) osc_cell: HashMap<usize, u32>,
-    /// Cycle 63 (B54): user `random` box -> its build-seeded initial state ([`random_seed_map`]).
+    /// User `random` box -> its build-seeded initial state ([`random_seed_map`]).
     pub(super) rand_init: HashMap<usize, u32>,
-    /// Cycle 63: the cells holding a `__random` state as bits.
+    /// The cells holding a `__random` state as bits.
     pub(super) rand_cells: Vec<u32>,
-    /// Cycle 117 (w2-pdmetro): each pd-mode `timer`'s first cell (its f64 start in two cells).
+    /// Each pd-mode `timer`'s first cell (its f64 start in two cells).
     pub(super) pdtimer_cells: Vec<u32>,
     /// Each pd-mode `timer` with a creation time unit other than 1.0: (its first cell, the unit).
     pub(super) pdtimer_units: Vec<(u32, f32)>,
-    /// Cycle 137 (w1-pdline): each pd-mode control `line`'s first cell (its [`PD_LINE_CELLS`] cells).
+    /// Each pd-mode control `line`'s first cell (its [`PD_LINE_CELLS`] cells).
     pub(super) pdline_cells: Vec<u32>,
-    /// Cycle 63 (B70): queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
+    /// Queue-driven `line~` -> its first state cell; `bp~` -> (first coefficient cell, its
     /// q clamped as the loadbang chain's `[max 0.001]`, quotes [B1]).
     pub(super) line_cell: HashMap<usize, u32>,
     /// A pd-mode queue-driven `line~` with an edge into its right inlet -> its `x_inletvalue` cell (the ramp time
@@ -296,56 +296,56 @@ pub(super) struct QSim<'a> {
     /// A pd-mode queue-driven `vline~` -> (its first cell, its segment cap) ([`super::vline`]).
     pub(super) vline_cell: HashMap<usize, (u32, u32)>,
     pub(super) bp_cell: HashMap<usize, (u32, f32)>,
-    /// Cycle 67 (w1-fm3, Rule C): queue-lowered `snapshot~` -> its armed cell.
+    /// Queue-lowered `snapshot~` -> its armed cell.
     pub(super) snap_cell: HashMap<usize, u32>,
-    /// Cycle 115 (w1-envthr, D2): queue-lowered `threshold~` (pd mode) -> its first cell ([`super::queue::QThr`]).
+    /// Queue-lowered `threshold~` (pd mode) -> its first cell ([`super::queue::QThr`]).
     pub(super) thr_cell: HashMap<usize, u32>,
-    /// Cycle 115: the pd-mode threshold~ plan entries built with this sim (pass 0's are the plan's).
+    /// The pd-mode threshold~ plan entries built with this sim (pass 0's are the plan's).
     pub(super) thr_plan: Vec<super::queue::QThr>,
-    /// Cycle 150 (w1-tabplaydone): the done-connected pd-mode tabplay~ plan entries built with this sim.
+    /// The done-connected pd-mode tabplay~ plan entries built with this sim.
     pub(super) tabpd_plan: Vec<super::queue::QTabDone>,
     /// The pd-mode `bang~` plan entries built with this sim.
     pub(super) bangs_plan: Vec<super::queue::QBang>,
     /// The clocks of the C external boxes built with this sim ([`super::QueuePlan::ext_clocks`]).
     pub(super) ext_clock_plan: Vec<super::queue::QExtClock>,
-    /// Cycle 68 (w1-fm4, Rule D): queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
+    /// Queue-driven `lop~` / `hip~` -> its first cell (gain, b, fc).
     pub(super) lop_cell: HashMap<usize, u32>,
-    /// Cycle 68 (w1-fm4, Rule E): an `osc~` whose phase the queue sets -> its first cell (bits, flag).
+    /// An `osc~` whose phase the queue sets -> its first cell (bits, flag).
     pub(super) phase_cell: HashMap<usize, u32>,
-    /// Cycle 69 (w1-fm5): a queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
+    /// A queue-driven `vcf~` q -> its first cell (qv, invq, amp, the stored q).
     pub(super) vcf_cell: HashMap<usize, u32>,
-    /// Cycle 134 (w1-pdfiltcoef): a queue-driven pd-mode `biquad~` -> its first cell (fb1 fb2 ff1 ff2 ff3).
+    /// A queue-driven pd-mode `biquad~` -> its first cell (fb1 fb2 ff1 ff2 ff3).
     pub(super) biquad_cell: HashMap<usize, u32>,
-    /// Cycle 147 (w2-tabwrite): a queue-driven pd-mode `tabwrite~` -> its first cell (onset, pending command).
+    /// A queue-driven pd-mode `tabwrite~` -> its first cell (onset, pending command).
     pub(super) tabw_cell: HashMap<usize, u32>,
-    /// Cycle 149 (w1-tabplay): a queue-driven pd-mode `tabplay~` -> its first cell (onset, length, pending command).
+    /// A queue-driven pd-mode `tabplay~` -> its first cell (onset, length, pending command).
     pub(super) tabp_cell: HashMap<usize, u32>,
-    /// Cycle 151 (w1-taboscphase): a queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
+    /// A queue-driven pd-mode `tabosc4~` -> its first cell (phase, pending flag).
     pub(super) tabo_cell: HashMap<usize, u32>,
     /// A queue-driven pd-mode `delread~` -> its first cell (delay in ms, pending flag).
     pub(super) delr_cell: HashMap<usize, u32>,
-    /// Cycle 169 (w1-sigset): per `set`-re-targeted pd-mode `tabread~` / `tabread4~` ([`q_tabsel_target`]): its
+    /// Per `set`-re-targeted pd-mode `tabread~` / `tabread4~` ([`q_tabsel_target`]): its
     /// selector cell (0 its own table, `k + 1` candidate `k`).
     pub(super) tabsel_cell: HashMap<usize, u32>,
-    /// Cycle 210 (w1-tabset-narrow): per `set`-re-targeted pd-mode signal table object (a reader or a `tabwrite~`):
+    /// Per `set`-re-targeted pd-mode signal table object (a reader or a `tabwrite~`):
     /// its narrowed candidate list, the single source of truth the selector indices and codegen's `alts` both read
     /// (own at 0, then the constant-`set` names, then the declared tables the id analysis's range reaches). A
     /// run-time `set $k` box fed a symbol id narrows it to the id range; a box with only constant `set`s holds every
     /// declared table, as before. Carried to codegen on [`super::QueuePlan::tabsel_names`].
     pub(super) tabsel_names: HashMap<usize, Vec<String>>,
-    /// Cycle 157 (w1-arrayread): a pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
+    /// A pd-mode `array` range operation -> its first cell (`x_onset`, `x_n`, then the
     /// clamped onset and count the dispatch computes, [`QSim::pd_array_q`]).
     pub(super) arr_cell: HashMap<usize, u32>,
-    /// Cycle 157: each pd-mode `array` box resolved on the patch before the queue expansion (`pd_array_spec`), with
+    /// Each pd-mode `array` box resolved on the patch before the queue expansion (`pd_array_spec`), with
     /// whether a float may reach its onset (inlet 0) and its count (inlet 1): one spec per table a constant `symbol`
     /// into its name inlet can point it at (`pd_array_specs`, its own first).
     pub(super) arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)>,
-    /// Cycle 73 (w1-fm9): every control table of the patch ([`table_defs`]) by name, and the ones a run-time
+    /// Every control table of the patch ([`table_defs`]) by name, and the ones a run-time
     /// `__tabread` reads (name -> index into `tables`, the plan's read-only [`QueuePlan::tables`]).
     pub(super) tab_defs: HashMap<String, Vec<f32>>,
     pub(super) tab_idx: HashMap<String, u32>,
     pub(super) tables: Vec<Vec<f32>>,
-    /// Cycle 158 (w1-mtab, D5 / B88): each run-time-written table's Pd load-time contents (`pd_mtab_init`), the cells
+    /// Each run-time-written table's Pd load-time contents (`pd_mtab_init`), the cells
     /// it is given when first reached (name -> first cell, points), the plan's [`QueuePlan::mtabs`] in that order (a
     /// resized table's length cell after it, under `pd_mtab_len_key`), and each `tabwrite`'s index cell (`x_ft1`, 0
     /// at creation).
@@ -355,20 +355,20 @@ pub(super) struct QSim<'a> {
     pub(super) mtab_ix: HashMap<usize, u32>,
     /// Each control `tabread4`'s value cell over a table a host-loaded `-resize` read sizes ([`QSim::pd_tab_host_q`]).
     pub(super) host_tab_v: HashMap<usize, u32>,
-    /// Cycle 166 (w1-arrsize, D5): the tables `array size` resizes at run time (`pd_resize_lens`, computed when first
+    /// The tables `array size` resizes at run time (`pd_resize_lens`, computed when first
     /// needed), each one's length cell (name -> cell, its load length at start), and the length the reader being
     /// generated runs at (set by [`QSim::pd_by_len`] for each length the table can take; cleared by a resize).
     pub(super) mtab_rsz: Option<HashMap<String, PdResize>>,
     pub(super) mtab_lc: HashMap<String, u32>,
     pub(super) mtab_ovr: HashMap<String, u32>,
-    /// Cycle 167 (w1-tabset, D5): each pd-mode control `tabread` / `tabread4` / `tabwrite` a constant `set` can
+    /// Each pd-mode control `tabread` / `tabread4` / `tabwrite` a constant `set` can
     /// re-target -> its current-table cell (the index into its tables, 0 = its own at creation) and those tables
     /// (`pd_tab_set_names`); a box with one table has none.
     pub(super) tab_sel: HashMap<usize, (Option<u32>, Vec<String>)>,
     /// Each such box a run-time `set $k` re-targets -> the table-name ids that select its tables: (symbol id, index
     /// into its `tab_sel` names); the names past `nreal` are ids' strings no declared table binds ("no such array").
     pub(super) tab_rt: HashMap<usize, super::symvals::TabRt>,
-    /// Cycle 163 (w1-arrq, D5): each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
+    /// Each pd-mode `array random` -> its `x_state` cell (u32 bits), and each read-only table
     /// an `array quantile` / `array random` walks -> the cells of its copy (first cell, points).
     pub(super) arr_rand: HashMap<usize, u32>,
     pub(super) arr_copy: HashMap<String, (u32, u32)>,
@@ -381,16 +381,16 @@ pub(super) struct QSim<'a> {
     /// Each `text` client whose name inlet is fed ([`super::symvals::text::text_rt_name_inlet`]) -> the texts it can
     /// name, the ids that select them and its current-text cell (`QSim::pd_text_rt_init`).
     pub(super) txt_rt: HashMap<usize, super::symvals::text::TxRt>,
-    /// Cycle 74 (w1-fm10, B77 (b)): the statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
+    /// The statement bound of this pass (MAX_QUEUE_FLAT_STMTS for both passes; the
     /// shared program's own bound is checked by [`share_plan`]).
     pub(super) stmt_max: usize,
-    /// Cycle 74 (w1-fm10): pass 2 (MEMO mode): each (node, inlet, message) send is generated once, as a proc.
+    /// Pass 2 (MEMO mode): each (node, inlet, message) send is generated once, as a proc.
     pub(super) memo: Option<QMemo>,
-    /// Cycle 108 (w2-pipebang, B105 (n)): under `-fcompat=libpd`, the delays that are a user `pipe` (Pd's `pipe_list`,
+    /// Under `-fcompat=libpd`, the delays that are a user `pipe` (Pd's `pipe_list`,
     /// `x_time.c:563-616`: a bang sends the stored float, a float or list stores before it is scheduled). Empty in
     /// hvcc mode.
     pub(super) pd_pipe: HashSet<u32>,
-    /// Cycle 122 (w3-tablelist): `true` while the init target (the loadbang chain) is generated: only there is a
+    /// `true` while the init target (the loadbang chain) is generated: only there is a
     /// list sent to a table's name (libpd / pdlang, Pd's `garray_list`) folded into the table's contents.
     pub(super) init_gen: bool,
     /// The host-loaded reads reached in the init target ([`QueuePlan::host_loads`]), and per host-loaded `soundfiler`
@@ -446,7 +446,7 @@ fn pd_atom_string_sym(s: &str) -> String {
     o
 }
 
-/// Cycle 122 (w3-tablelist): a queue message sent to a table's name as Pd's `garray_list` sees it: `None` when it
+/// A queue message sent to a table's name as Pd's `garray_list` sees it: `None` when it
 /// writes nothing (a bang, one atom, another selector); otherwise its atoms, the start index first, `None` for a
 /// run-time value (a symbol element reads as 0, `atom_getfloat`).
 fn q_table_list_atoms(msg: &[QAtom]) -> Option<Vec<Option<f32>>> {
@@ -469,19 +469,19 @@ fn q_table_list_atoms(msg: &[QAtom]) -> Option<Vec<Option<f32>>> {
     )
 }
 
-/// Cycle 108 (w2-pipebang): a message into a pd-mode `pipe`'s left inlet that is not a bang, a float, a list of
+/// A message into a pd-mode `pipe`'s left inlet that is not a bang, a float, a list of
 /// floats, `flush` or `clear`.
 pub(crate) const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=libpd or pdlang, a message into `pipe`'s left inlet other than a bang, a \
      float, a list of floats, `flush` or `clear` (Pd stores a symbol as 0 and refuses any other selector) is not \
      lowered";
 
-/// Cycle 108 (w2-pipebang): a pd-mode `pipe` that is flushed while more than one message may be pending (Pd's
+/// A pd-mode `pipe` that is flushed while more than one message may be pending (Pd's
 /// `pipe_flush` sends the newest first, `x_time.c:618-621`; the queue flushes in hvcc's slot order).
 pub(crate) const PD_PIPE_FLUSH_REFUSAL: &str =
     "under -fcompat=libpd or pdlang, a `flush` into a `pipe` that may hold more than one \
      pending message (Pd sends the newest first, hvcc's queue in slot order) is not lowered";
 
-/// Cycle 74 (w1-fm10, B77 (b)): one atom of a send's EXACT key: a bang, a symbol, a constant float's bits, or a run-time
+/// One atom of a send's EXACT key: a bang, a symbol, a constant float's bits, or a run-time
 /// float as the index of its first occurrence among the message's run-time floats (a proc parameter).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum QKAtom {
@@ -494,7 +494,7 @@ enum QKAtom {
     IK(u32),
 }
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): one send key active on the current path ([`QSim::active`]):
+/// One send key active on the current path ([`QSim::active`]):
 /// its (node, inlet) and the message's shape key (constant atoms by value, run-time floats by their position, as a
 /// proc key), so a re-entry with the same control shape is recognised as the loop header. `abs` is the same key
 /// with every float atom, constant or run-time, as one wildcard ([`abs_shape_key`]); `widen` marks an entry that
@@ -771,7 +771,7 @@ pub(super) struct LoopSnap {
 /// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
 type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
 
-/// Cycle 74 (w1-fm10): pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
+/// Pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
 /// the procs, and which are being built. The epoch keeps a body generated before the init target replaced a
 /// list's stored list from being reused after it (the body holds the old list as constants). A key holds one proc per
 /// set of answers its generation read about the code before it (`assume`, [`qrange`]): a send reuses the first whose
@@ -805,7 +805,7 @@ impl QMemo {
     }
 }
 
-/// Cycle 73 (w1-fm9, B-OP5 step 9): a `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
+/// A `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
 /// run-time queue: the read-only table lowering does not re-target a table at run time.
 pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
      queue (it re-targets the table at run time) is not lowered (the queue lowers `tabread` of its own read-only \
@@ -828,7 +828,7 @@ pub(crate) const PRINT_MSG_REFUSAL: &str =
 pub(crate) const VSNAP_MSG_REFUSAL: &str = "`vsnapshot~` takes `bang` (and a float, the signal inlet's scalar) only: \
      a symbol or any other message has no method (Pd reports an error), which pdlang does not model";
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): is every [`QStmt::Recur`] in `body` in TAIL position --
+/// Is every [`QStmt::Recur`] in `body` in TAIL position --
 /// the last thing that runs on its path up to the loop header? A `Recur` jumps to the loop header, so a statement
 /// that would run after it (later in a sequence, or in the sequence that encloses an `If` whose arm recurs) makes
 /// the recursion non-tail: hvcc's C recursion would run that code AFTER the recursive call returns, which a bounded
@@ -866,7 +866,7 @@ pub(super) fn body_tail_recur_ok(body: &[QStmt]) -> bool {
     true
 }
 
-/// Cycle 225: does `body` hold a [`QStmt::Recur`] on some path (through `If` arms, not into a nested `Loop`)?
+/// Does `body` hold a [`QStmt::Recur`] on some path (through `If` arms, not into a nested `Loop`)?
 pub(super) fn body_has_recur(body: &[QStmt]) -> bool {
     body.iter().any(|s| match s {
         QStmt::Recur(_) => true,
@@ -876,7 +876,7 @@ pub(super) fn body_has_recur(body: &[QStmt]) -> bool {
     })
 }
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the CONTROL shape of a message for loop-header recognition
+/// The CONTROL shape of a message for loop-header recognition
 /// ([`QSim::send_loop`]): constant atoms by their bits, run-time floats / ids by the position of their first
 /// occurrence among the message's run-time values (so two sends with the same control shape but different counts in
 /// the same local slots match). Mirrors the proc-key encoding of [`QSim::send`].
@@ -1042,7 +1042,7 @@ impl<'a> QSim<'a> {
         c
     }
 
-    /// Cycle 131 (w1-pdbinoptrig): a pd-mode binop's `x_f1` cell (0 at creation, Pd's `binop_new`).
+    /// A pd-mode binop's `x_f1` cell (0 at creation, Pd's `binop_new`).
     fn pd_f1_cell(&mut self, node: usize) -> u32 {
         if let Some(c) = self.pd_f1_cell.get(&node) {
             return *c;
@@ -1053,7 +1053,7 @@ impl<'a> QSim<'a> {
         c
     }
 
-    /// Cycle 133 (w1-pdbinop): may a message with a float element 1 (a list) reach binop `node`'s left inlet? A
+    /// May a message with a float element 1 (a list) reach binop `node`'s left inlet? A
     /// static over-approximation from the patch alone (so asking it in any order gives the same answer): true unless
     /// every source of inlet 0 sends only floats or bangs (a binop / unop / number object, a one-atom message box, a
     /// `trigger` outlet cast `f` or `b`, a float-only class).
@@ -1180,7 +1180,7 @@ impl<'a> QSim<'a> {
         self.let_(out, QE::Bin(op, a, b))
     }
 
-    /// Cycle 63 (B70): libs/pd/bp~.pd's coefficient chain (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [B1]) on a run-time fc, in
+    /// libs/pd/bp~.pd's coefficient chain on a run-time fc, in
     /// hvcc's message order and f32 ops (the same formulas lower's `bp_coeffs_ir` folds at init; `pow 2`
     /// is the queue's run-time `pow`, hvcc's `powf` call [B1]):
     ///   omega = (fc * 6.28319f) / sr;  c2 = cosf(omega) * 2;  onemr = fminf(omega / qq, 1);
@@ -1196,7 +1196,7 @@ impl<'a> QSim<'a> {
         qq: f32,
         kmul: Option<QV>,
     ) -> Result<(QV, QV, QV), String> {
-        // Cycle 82 (B90): `kmul` = a list's float element 1, the cBinop_k's operand in place of 6.28319 (P05).
+        // `kmul` = a list's float element 1, the cBinop_k's operand in place of 6.28319 (P05).
         let k = kmul.unwrap_or(QV::K(6.28319f64 as f32));
         let fcx = self.bin(n, out, BinOp::Mul, fc, k)?;
         let sr = self.let_(out, QE::Sr)?;
@@ -1219,8 +1219,8 @@ impl<'a> QSim<'a> {
         Ok((b0, a1, a2))
     }
 
-    /// Cycle 68 (w1-fm4, Rule D): libs/pd lop~.pd / hip~.pd's cutoff chain (quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1] [L2] [L3], the
-    /// queue's cBinop ops [B1]-[B3]) on a run-time fc, in hvcc's f32 order -- the same ops lower folds at init for a
+    /// libs/pd lop~.pd / hip~.pd's cutoff chain (the
+    /// queue's cBinop ops) on a run-time fc, in hvcc's f32 order -- the same ops lower folds at init for a
     /// constant lop~ / hip~. Returns (gain, b):
     ///   lop~: w = 6.28319 / sr;  k = max(min(fc * w, 1), 0);  (k, k - 1)
     ///   hip~: w = (max(fc, 1) * 6.28319) / sr;  c = max(min(1 - w, 1), 0);  ((c + 1) * 0.5, c * -1)
@@ -1236,7 +1236,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(QV, QV), String> {
         let two_pi = QV::K(6.28319f64 as f32);
         if !hip {
-            // Cycle 83 (B91): `kmax` is hz2rad's stored k (the caller loads cell c + 3: init 6.28319 / sr, or the
+            // `kmax` is hz2rad's stored k (the caller loads cell c + 3: init 6.28319 / sr, or the
             // last list's float element 1, quotes83 L04 L14).
             let w = match kmax {
                 Some(k) => k,
@@ -1251,7 +1251,7 @@ impl<'a> QSim<'a> {
             let b = self.bin(n, out, BinOp::Sub, k.clone(), QV::K(1.0))?;
             return Ok((k, b));
         }
-        // Cycle 82 (B90 audit, quotes82 P16 P17): hip~'s `[max 1]` is a cBinop_k: a list's float element 1 is its
+        // hip~'s `[max 1]` is a cBinop_k: a list's float element 1 is its
         // operand for this message (P05).
         let sr = self.let_(out, QE::Sr)?;
         let fce = self.bin(n, out, BinOp::Max, fc, kmax.unwrap_or(QV::K(1.0)))?;
@@ -1266,7 +1266,7 @@ impl<'a> QSim<'a> {
         Ok((g, b))
     }
 
-    /// Cycle 68 (w1-fm4, Rule E): a message into a queue osc~'s or phasor~'s phase inlet ([O4] [O5]). In hvcc mode
+    /// A message into a queue osc~'s or phasor~'s phase inlet ([O4] [O5]). In hvcc mode
     /// element 0 a float sets the phase word in cell `c` and the pending flag `c + 1`: a CONSTANT as the bits of
     /// `phasor_phase_bits` (hvcc's f32 wrap loops, then (u32)(p * 2^32) in double; phase 0 where that C is
     /// undefined), a run-time value as a [`QStmt::HvPhase`] (the same conversion, computed at run time); a bang /
@@ -1306,7 +1306,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 113 (w2-snapshot, D2): a message into a queue-lowered `snapshot~` under -fcompat=libpd / pdlang. Pd 0.56-5
+    /// A message into a queue-lowered `snapshot~` under -fcompat=libpd / pdlang. Pd 0.56-5
     /// (`d_ctl.c:454-500`): the perform routine stores the LAST sample of every tick into the value (here cell `c`,
     /// written by `pdlang_qsnap<k>` at the tick's last sample); a bang outputs the value at once (`outlet_list`, one
     /// float), `set` stores its first atom as a float (none: 0); a float or a list is the main signal inlet's scalar
@@ -1385,7 +1385,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 115 (w1-envthr, D2): a message into a queue-lowered `threshold~` (cells from `c`, [`super::queue::QThr`]),
+    /// A message into a queue-lowered `threshold~` (cells from `c`, [`super::queue::QThr`]),
     /// Pd 0.56-5 `d_ctl.c:777-795`. Inlet 1 (`ft1`): a float sets `x_state = (f != 0)` and `x_deadwait = 0`. Inlet 0:
     /// `set hi hideadtime lo lodeadtime` (missing atoms 0; `lo > hi` -> `lo = hi`), constants only; a float is the
     /// main signal inlet's scalar, unused beside the signal the queue requires (no effect). Any other message has no
@@ -1718,7 +1718,7 @@ impl<'a> QSim<'a> {
         if self.memo.is_none() || host_sf {
             return self.send_plain(node, inlet, msg, out, depth);
         }
-        // Cycle 74 (w1-fm10, B77 (b)), pass 2: the send's exact key; its run-time floats become the parameters.
+        // Pass 2: the send's exact key; its run-time floats become the parameters.
         let mut args: Vec<u32> = Vec::new();
         let mut param = |l: &u32| match args.iter().position(|x| x == l) {
             Some(i) => i as u32,
@@ -1817,7 +1817,7 @@ impl<'a> QSim<'a> {
                     .collect();
                 let saved = self.nloc;
                 self.nloc = args.len() as u32;
-                // Cycle 166 (w1-arrsize): a proc is called from every place that sends its key, so no table length a
+                // A proc is called from every place that sends its key, so no table length a
                 // caller's branch fixed (`pd_by_len`) holds inside it.
                 let ovr = std::mem::take(&mut self.mtab_ovr);
                 let mut body = Vec::new();
@@ -1892,7 +1892,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        // Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the synchronous-loop path. ON for every real patch
+        // The synchronous-loop path. ON for every real patch
         // ([`loops_on`]), but [`QSim::send_loop`] forms a loop only for the WIDENED poly counting-loop shape and
         // returns `Ok(None)` for everything else, so a finite, exactly-unrollable recursion (`until`) falls through
         // to the unchanged `send_inner` below and keeps its unrolled program. A unit test can force the path off.
@@ -1905,7 +1905,7 @@ impl<'a> QSim<'a> {
         self.send_plain_err(node, r)
     }
 
-    /// Cycle 225: the diagnostic rewrite shared by [`QSim::send_plain`] and its loop path -- only a diagnostic
+    /// The diagnostic rewrite shared by [`QSim::send_plain`] and its loop path -- only a diagnostic
     /// raised BY this synthetic node names the user's object. The flat-statement refusal ([`QSim::push`], which
     /// knows no box) is named here first, at the innermost box being lowered when it tripped.
     fn send_plain_err(&self, node: usize, r: Result<(), String>) -> Result<(), String> {
@@ -1940,7 +1940,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): the tail-recursive synchronous loop (poly.pd's `pd
+    /// The tail-recursive synchronous loop (poly.pd's `pd
     /// count` through a `spigot`). Returns `Ok(None)` when this send is not loop-related (the caller falls through to
     /// the plain `send_inner`). Returns `Ok(Some(r))` when it handled the send: either it emitted a widened
     /// [`QStmt::Loop`], OR the send is a finite, exactly-unrollable recursion (the vanilla `until`) whose exact
@@ -2608,7 +2608,7 @@ impl<'a> QSim<'a> {
         true
     }
 
-    /// A message into `node`'s `inlet`: the dispatcher. Cycle 160 (w2-sendinner, M8 O7): it tests each object family
+    /// A message into `node`'s `inlet`: the dispatcher. It tests each object family
     /// once, in the order the single function tested its arms, and calls the family function that holds those arms
     /// unchanged (docs/ARCHITECTURE.md 1.3). A family function re-tests its own arms in file order and ends in
     /// `unreachable!`; `send_sig_source` is called from three places, as its arms were.
@@ -2689,7 +2689,7 @@ impl<'a> QSim<'a> {
             return self.send_msg_box(node, n, msg, out, depth);
         }
         let nm = n.name.as_str();
-        // Cycle 138 (w1-qexpr, D4 step 3): a control `expr` (src/control/ctlexpr.rs `QSim::expr_q`).
+        // A control `expr` (src/control/ctlexpr.rs `QSim::expr_q`).
         if is_expr_obj(n) {
             return self.expr_q(n, inlet, msg, out, depth);
         }
@@ -2730,7 +2730,7 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && super::samplerate::is_pd_samplerate_box(n) {
             return self.pd_samplerate_q(node, n, inlet, msg, out, depth);
         }
-        // Cycle 157 (w1-arrayread, D5): libpd / pdlang mode's reading `array` subcommands (x_array.c).
+        // libpd / pdlang mode's reading `array` subcommands (x_array.c).
         if self.p.compat.follows_pd() && is_pd_array_box(n) {
             return self.pd_array_q(node, n, inlet, msg, out, depth);
         }
@@ -2742,8 +2742,7 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && super::symvals::makefilename::is_pd_mkfn_box(n) {
             return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
         }
-        // Cycle 158 (w1-mtab, D5 / B88): libpd / pdlang mode's control `tabwrite` and `tabread` (d_array.c). Cycle 162
-        // (w1-ctltr4): and `tabread4`.
+        // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
         if self.p.compat.follows_pd()
             && n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
@@ -3126,7 +3125,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let nm = n.name.as_str();
-        // Cycle 154 (w1-value, D5): libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
+        // libpd / pdlang mode `value <name>` / `v <name>` (x_connective.c `value_bang`,
         // `value_float`, `pd_defaultlist`) and the name's generated `vcommon` receiver (`vcommon_float`): one cell per
         // NAME, 0 at creation, held by the name's first-created box.
         // libpd / pdlang mode: a nameless `value` whose name inlet is connected (symvals.rs).
@@ -3279,7 +3278,7 @@ impl<'a> QSim<'a> {
             if inlet > 1 {
                 return Err(cerr(n, &format!("`__var` has no inlet {}", inlet)));
             }
-            // Cycle 65 ([D3]): a number class's extra args are dropped, as pd2hv does.
+            // A number class's extra args are dropped, as pd2hv does.
             let init = if nm == HV_VAR {
                 c_float_literal(num(0))
             } else {
@@ -3450,7 +3449,7 @@ impl<'a> QSim<'a> {
                 _ => return Ok(()), // cSystem_onMessage: `else return;`
             }
         }
-        // Cycle 54: libs/pd/int.pd's `__floor` / `__ceil` (HvControlUnop.c:42-43) on a run-time
+        // libs/pd/int.pd's `__floor` / `__ceil` (HvControlUnop.c:42-43) on a run-time
         // float; a bang / symbol: cUnop_onMessage acts on floats only.
         if nm == HV_FLOOR || nm == HV_CEIL {
             let v = match &first_f {
@@ -3470,7 +3469,7 @@ impl<'a> QSim<'a> {
             };
             return self.emit(node, 0, &[QAtom::F(r)], out, depth);
         }
-        // Cycle 54: `__pack` (cPack_onMessage, HvControlPack.c:39-67) with run-time floats: one
+        // `__pack` (cPack_onMessage, HvControlPack.c:39-67) with run-time floats: one
         // state cell per element (init = the creation values); inlet 0 stores elements
         // min(N, len)-1 .. 0 that are floats (a bang is skipped) and sends every element; inlet j > 0
         // stores a float at j. A symbol (hvcc stores a hash) is refused.
@@ -3511,9 +3510,9 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => Ok(()),
             };
         }
-        // `__random` (cRandom_onMessage, quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [R4]) with its box's seeded state (supplied or
+        // `__random` (cRandom_onMessage) with its box's seeded state (supplied or
         // default, `random_seed_map`) in a cell (as bits). A `__random` with no user box behind it has no seed
-        // and is refused (QUEUE_OBJ_REFUSAL, B26).
+        // and is refused (QUEUE_OBJ_REFUSAL).
         if nm == HV_RANDOM {
             let org = self.origin.get(&node).map(|o| o.0).unwrap_or(node);
             let init = match self.rand_init.get(&org) {
@@ -3900,11 +3899,11 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let nm = n.name.as_str();
-        // Cycle 116 (w1-pdrandom, D2): Pd's `random` (`pdrandom.rs`) on the queue: two cells, `x_state` (u32 bits,
+        // Pd's `random` (`pdrandom.rs`) on the queue: two cells, `x_state` (u32 bits,
         // one of `rand_cells`) and `x_f` (f32) right after it; its state starts at the box's `random_seed_map` entry.
         // A constant `seed` is a `SetBits` of Pd's converted state, a run-time one a `PdSeed` (the conversion at run
         // time); a run-time range is stored.
-        // Cycle 117 (w2-pdmetro, D2): Pd's `timer` (`pdmetro.rs`) on the queue: inlet 0 (any message; Pd's only
+        // Pd's `timer` (`pdmetro.rs`) on the queue: inlet 0 (any message; Pd's only
         // method there is bang) is `timer_bang`, inlet 1 `timer_bang2`; the start is an f64 in two cells (0 =
         // `timer_new`'s logical time 0).
         if nm == PD_TIMER {
@@ -3936,7 +3935,7 @@ impl<'a> QSim<'a> {
                 _ => Err(cerr(n, &format!("`timer` has no inlet {}", inlet))),
             };
         }
-        // Cycle 137 (w1-pdline, D2): Pd's control `line` (`pdctlline.rs`) on the queue: [`PD_LINE_CELLS`] cells
+        // Pd's control `line` (`pdctlline.rs`) on the queue: [`PD_LINE_CELLS`] cells
         // from `line_new`'s arguments (the primitive's own two), its clock the `__delay` its outlets 1 / 2 feed.
         if nm == PD_LINE {
             let c = match self.cell_of.get(&node) {
@@ -4164,7 +4163,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        // Cycle 63 (B70): a message into a queue-driven `bp~`'s centre-frequency inlet: libs/pd/bp~.pd's
+        // A message into a queue-driven `bp~`'s centre-frequency inlet: libs/pd/bp~.pd's
         // `[f $1]` (stores a float, outputs it; a bang outputs the stored value) then the coefficient chain
         // ([B1]) with the creation q and the loadbang's sample rate, in hvcc's f32 order; the three biquad
         // coefficients land in their cells ([B3]: HV_SIMD_NONE computes nothing else).
@@ -4195,7 +4194,7 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
                 QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
-            // Cycle 82 (B90, quotes82 P01-P05 P10): `[f $1]` stores element 0 and forwards the WHOLE list; the
+            // `[f $1]` stores element 0 and forwards the WHOLE list; the
             // cBinop_k `[* 6.28319]` takes a FLOAT element 1 as its operand for this message only (nothing
             // persists: a later float / bang uses 6.28319 again). A bang outputs one float (no element 1).
             let kmul = list_operand(msg);
@@ -4204,10 +4203,10 @@ impl<'a> QSim<'a> {
             self.push(out, QStmt::Store(c + 1, a1))?;
             return self.push(out, QStmt::Store(c, b0));
         }
-        // Cycle 68 (w1-fm4, Rule D): a message into a queue-driven `lop~` / `hip~`'s cutoff inlet: the abstraction's
+        // A message into a queue-driven `lop~` / `hip~`'s cutoff inlet: the abstraction's
         // `[f $1]` (a float stores and continues, a bang continues with the stored fc), then its coefficient chain
-        // (quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1] [L2]) in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
-        // land in their cells (the __var~f values [V1] the filter reads every sample [R2]).
+        // in hvcc's f32 order; the gain (lop~ k / hip~ g) and the rpole coefficient
+        // land in their cells (the __var~f values the filter reads every sample).
         if let Some(c) = self.lop_cell.get(&node).cloned() {
             if inlet != 1 {
                 return Err(cerr(
@@ -4224,8 +4223,8 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => self.let_(out, QE::Load(fcell))?,
                 QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
-            // Cycle 82 (B90 audit): a list's float element 1. hip~: the cBinop_k `[max 1]`'s operand (P16 P17, P05).
-            // Cycle 83 (B91, quotes83 L04 L12 L14): lop~: hz2rad's right-connected `[*]` (a cBinop) STORES it as
+            // A list's float element 1. hip~: the cBinop_k `[max 1]`'s operand (P16 P17, P05).
+            // lop~: hz2rad's right-connected `[*]` (a cBinop) STORES it as
             // its k (cell c + 3, init 6.28319 / sr) BEFORE multiplying; every later float / bang uses the stored k.
             let k2 = list_operand(msg);
             let k2 = if n.name == "lop~" {
@@ -4248,8 +4247,8 @@ impl<'a> QSim<'a> {
         unreachable!("send_sig_simple_filter: no bp~ / lop~ cell")
     }
 
-    /// Cycle 165 (w1-hvtabwrite, D7 step 3): a message into an hvcc-mode queue-driven `tabwrite~`: the control part of
-    /// hvcc's libs/pd/tabwrite~.pd (quotes in 35ea9b65:harness/evidence/hvtabwrite-cycle165/RESULTS.md section 1). Inlet 0
+    /// A message into an hvcc-mode queue-driven `tabwrite~`: the control part of
+    /// hvcc's libs/pd/tabwrite~.pd. Inlet 0
     /// (the `inlet~ -~>`) goes to `__switchcase start stop set`: `start` with no argument (`slice 1 1`'s right outlet,
     /// `[0(`) or `start F` (its left outlet, F) and every other message (the default case, `[0(`: a bang, a float, a
     /// `clear`, ...) give the onset; `stop` is `[stop(`; `set` is refused. The onset goes to `__tabwrite_stoppable~f`'s
@@ -4356,7 +4355,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        // Cycle 149 (w1-tabplay, libpd / pdlang mode): a message into a queue-driven `tabplay~` (d_array.c): the list
+        // A message into a queue-driven `tabplay~` (d_array.c): the list
         // method `tabplay_tilde_list` (a `bang` is the empty list, a float a one-atom list; atom k a missing or symbol
         // atom: 0) stores its onset and length and the pending command 1; `stop` stores 2 (the last one of a sample
         // wins, as each method overwrites `d_phase`); the signal side does Pd's int conversions. `set` and every
@@ -4388,7 +4387,7 @@ impl<'a> QSim<'a> {
             self.push(out, QStmt::Store(c + 1, arg(1)))?;
             return self.push(out, QStmt::Store(c + 2, QV::K(1.0)));
         }
-        // Cycle 151 (w1-taboscphase, libpd / pdlang mode): a float into a queue-driven `tabosc4~`'s phase inlet (Pd's
+        // A float into a queue-driven `tabosc4~`'s phase inlet (Pd's
         // `inlet_new(.., &s_float, gensym("ft1"))`, d_osc.c `tabosc4_tilde_ft1`: `x_phase = f`) stores the phase and
         // the pending flag; the signal side applies it at the next tick start (the last one before it wins). A list
         // (or a `float` / `list` message) whose first atom is a float is that float (m_obj.c `inlet_list` passes it
@@ -4412,7 +4411,7 @@ impl<'a> QSim<'a> {
             self.push(out, QStmt::Store(c, f))?;
             return self.push(out, QStmt::Store(c + 1, QV::K(1.0)));
         }
-        // Cycle 147 (w2-tabwrite, libpd / pdlang mode): a message into a queue-driven `tabwrite~` (d_array.c):
+        // A message into a queue-driven `tabwrite~` (d_array.c):
         // `bang` is `tabwrite_tilde_start(x, 0)`, `start [f]` stores the onset (A_DEFFLOAT: none is 0), `stop` sets
         // the phase to MAX_PHASE. Each stores the pending command in cell c + 1 (1 start, 2 stop; the last one of a
         // tick wins, as each method overwrites `d_phase`); the signal side turns the onset into `f > 0 ? (int)f : 0`.
@@ -4487,7 +4486,7 @@ impl<'a> QSim<'a> {
         self.push(out, QStmt::Store(c + 1, QV::K(1.0)))
     }
 
-    /// Cycle 169 (w1-sigset) / cycle 170 (w1-tabwset), D5 step 3d, libpd / pdlang mode: a message into a
+    /// In libpd / pdlang mode: a message into a
     /// `set`-re-targeted `tabread~` / `tabread4~` reader or a `tabwrite~` writer ([`q_tabsel_target`]). A constant
     /// `set NAME` into inlet 0 (the message boxes wired there hold nothing else, [`pd_sigset_box`]) stores NAME's index
     /// among [`pd_tab_set_names_rt`] (0: the object's own) in the selector cell; `tabread_tilde_set` / `tabwrite_tilde_set`
@@ -4501,7 +4500,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        // Cycle 170: a `tabwrite~` also carries its start/stop cells (`tabw_cell`); a non-`set` message is its
+        // A `tabwrite~` also carries its start/stop cells (`tabw_cell`); a non-`set` message is its
         // command, handled by `send_sig_table`.
         let is_set = matches!(msg, [QAtom::Sym(s), ..] if s == "set");
         if self.tabw_cell.contains_key(&node) && !is_set {
@@ -4526,8 +4525,8 @@ impl<'a> QSim<'a> {
                 let unset = names.iter().position(|t| t.is_empty());
                 match names.iter().position(|t| t == x) {
                     Some(i) => self.push(out, QStmt::Store(c, QV::K(i as f32))),
-                    // A `set` naming no declared table is Pd's "no such array" at the set, then reads 0 (cycle 208,
-                    // w1-sigtabname). A candidate that IS a declared table but not in `names` (reached another way)
+                    // A `set` naming no declared table is Pd's "no such array" at the set, then reads 0.
+                    // A candidate that IS a declared table but not in `names` (reached another way)
                     // stays refused.
                     None if (rt || unset.is_some()) && !pd_table_defined(self.p, x) => {
                         self.pd_tab_no_array(x, out)?;
@@ -4544,7 +4543,7 @@ impl<'a> QSim<'a> {
                     )),
                 }
             }
-            // Cycle 208 (w1-sigtabname): a run-time `set $k` (a `set $1` box fed a symbol id): the id selects the
+            // A run-time `set $k` (a `set $1` box fed a symbol id): the id selects the
             // candidate's index in the selector cell (symvals.rs `pd_sig_tab_set_rt`); an id no declared table binds
             // posts "no such array" and selects the empty sentinel (the signal side then reads 0).
             (0, [QAtom::Sym(s), QAtom::Id(v)]) if s == "set" => {
@@ -4594,7 +4593,7 @@ impl<'a> QSim<'a> {
         msg: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        // Cycle 134 (w1-pdfiltcoef, libpd / pdlang mode): a message into a queue-driven `biquad~`'s left inlet. A float
+        // A message into a queue-driven `biquad~`'s left inlet. A float
         // is Pd's input scalar (CLASS_MAINSIGNALIN), unused while a signal is connected (q_biquad_target): nothing. A
         // list of two or more atoms (or a bang: an empty list, pd_defaultbang) is `sigbiquad_list`: element k (a
         // missing or symbol atom: 0) is coefficient k, then Pd's stability test; five stores. `set` / `clear`
@@ -4664,7 +4663,7 @@ impl<'a> QSim<'a> {
             self.push(&mut hi, QStmt::If(QCond::NonZero(e), s2, z2))?;
             return self.push(out, QStmt::If(QCond::NonZero(neg), lo, hi));
         }
-        // Cycle 69 (w1-fm5): a message into a queue-driven `vcf~`'s q inlet 2 (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): its `[f $1]`
+        // A message into a queue-driven `vcf~`'s q inlet 2: its `[f $1]`
         // (a float stores and continues, a bang continues with the stored q, a symbol is refused), then `[moses
         // 1e-05]` and the invq / ampcorrect chains in hvcc's f32 order (`vcf_q_values`, here as queue ops); the
         // three values land in their cells (the __var~f values [V11] the signal reads every sample).
@@ -4676,7 +4675,7 @@ impl<'a> QSim<'a> {
                 ));
             }
             if self.p.compat.follows_pd() {
-                // Cycle 120 (w1-pdvcf, D2): Pd's vcf~ q inlet is `inlet_new(.., gensym("float"), gensym("ft1"))`
+                // Pd's vcf~ q inlet is `inlet_new(.., gensym("float"), gensym("ft1"))`
                 // (d_osc.c:312): a float or a list's float element 0 calls sigvcf_ft1 (d_osc.c:323-328: `f < 0 ->
                 // 0`, `f > BIGFLOAT (1e19) -> BIGFLOAT`, then `c_q = f`); a bang is inlet_wrong (m_obj.c:100-110,
                 // nothing changes); a symbol is refused as before. Only cell 0 (`c_q`) is written.
@@ -4710,7 +4709,7 @@ impl<'a> QSim<'a> {
                 QAtom::Bang => self.let_(out, QE::Load(c + 3))?,
                 QAtom::Sym(_) | QAtom::Id(_) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
             };
-            // Cycle 83 (B91, quotes83 L05 L19 L20 L28): `[f $1]` forwards the WHOLE list into `[moses 1e-05]`.
+            // `[f $1]` forwards the WHOLE list into `[moses 1e-05]`.
             // moses' inlet 1 is unconnected in vcf~.pd, so hv2ir prunes it (L28) and `[>= $1]` is a cBinop_k: a
             // float element 1 is the threshold for THIS message only (else 1e-05); `__if` forwards the whole list,
             // so the cBinop_k `[+ 2]` takes element 1 as its operand too (`[1 $1(` and min~'s var take element 0).
@@ -4719,7 +4718,7 @@ impl<'a> QSim<'a> {
             let thr = k2.clone().unwrap_or(QV::K(c_float_literal(1e-05)));
             if let (QV::K(qk), QV::K(tk), QV::K(pk)) = (&q, &thr, &k2.clone().unwrap_or(QV::K(2.0)))
             {
-                // all constants: the chain folded at compile time (cycle 69's fold, with the list's operands)
+                // all constants: the chain folded at compile time (with the list's operands)
                 let v = if rt_binop(BinOp::Gte, *qk, *tk) != 0.0 {
                     let s = rt_binop(BinOp::Add, *qk, *pk);
                     let d = rt_binop(BinOp::Div, 2.0, s);
@@ -4980,8 +4979,8 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         first_f: Option<QV>,
     ) -> Result<(), String> {
-        // Cycle 63 (B70): a message into a queue-driven `line~` (sLine_onMessage ignores the inlet, quotes
-        // 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L1] [L4]): `<v> <ms>` a ramp, `<v>` (or a float and a non-float) a jump, `stop`.
+        // A message into a queue-driven `line~` (sLine_onMessage ignores the inlet): `<v> <ms>` a ramp, `<v>` (or a
+        // float and a non-float) a jump, `stop`.
         if let Some(c) = self.line_cell.get(&node).cloned() {
             if inlet > 1 {
                 return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
@@ -5010,7 +5009,7 @@ impl<'a> QSim<'a> {
                 _ => Ok(()), // a bang / another symbol: neither branch of sLine_onMessage
             };
         }
-        // Cycle 68 (w1-fm4, Rule E (a)): a message into a signal-frequency osc~'s phase inlet (sPhasor_onMessage
+        // A message into a signal-frequency osc~'s phase inlet (sPhasor_onMessage
         // inlet 1, [O4]); its frequency inlet carries only signals, so nothing else reaches it here.
         if !self.osc_cell.contains_key(&node) {
             if let Some(c) = self.phase_cell.get(&node).cloned() {
@@ -5023,7 +5022,7 @@ impl<'a> QSim<'a> {
                 return self.phase_msg(out, msg, c);
             }
         }
-        // Cycle 59 (B67): a message into a message-driven `sig~` (incl. pd2hv's inserted binop var):
+        // A message into a message-driven `sig~` (incl. pd2hv's inserted binop var):
         // sVarf_onMessage [S1] HV_SIMD_NONE `v = msg_getFloat(m, 0)` iff element 0 is a float (a bang /
         // symbol is ignored). Into the frequency inlet of an `osc~`: sPhasor_k_onMessage [S4] inlet 0,
         // floats only, the increment from the run-time sr [S3].
@@ -5049,7 +5048,7 @@ impl<'a> QSim<'a> {
         }
         if let Some(c) = self.osc_cell.get(&node).cloned() {
             if inlet != 0 {
-                // Cycle 68 (w1-fm4, Rule E (b)): sPhasor_k_onMessage inlet 1 ([O5]) on a k-rate osc~ with phase cells.
+                // sPhasor_k_onMessage inlet 1 ([O5]) on a k-rate osc~ with phase cells.
                 if inlet == 1 {
                     if let Some(pc) = self.phase_cell.get(&node).cloned() {
                         return self.phase_msg(out, msg, pc);
@@ -5076,11 +5075,11 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        // Cycle 115 (w1-envthr, D2): a message into a queue-lowered threshold~ (libpd / pdlang mode).
+        // A message into a queue-lowered threshold~ (libpd / pdlang mode).
         if let Some(c) = self.thr_cell.get(&node).cloned() {
             return self.pd_thr_msg(n.index, c, inlet, msg, out);
         }
-        // Cycle 67 (w1-fm3, Rule C): sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
+        // sSample_onMessage [S2]: ANY message arms a queue-lowered snapshot~.
         if let Some(c) = self.snap_cell.get(&node).cloned() {
             if self.p.compat.follows_pd() {
                 if n.name == "vsnapshot~" {
@@ -5121,14 +5120,14 @@ impl<'a> QSim<'a> {
                         &format!("a control unop has one inlet in hvcc (no inlet {})", inlet),
                     ));
                 }
-                // Cycle 133 (w1-pdbinop): libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
+                // libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
                 let op = pd_unop(op, self.p.compat.follows_pd());
                 let f0 = match &first_f {
                     Some(v) => v.clone(),
                     None => return Ok(()),
                 };
                 // A constant: folded at compile time exactly as before (unop_eval, its refusals).
-                // Cycle 60 (B69): a run-time value is evaluated on the queue ([U1] [L5] [L6], rt_unop).
+                // A run-time value is evaluated on the queue ([U1] [L5] [L6], rt_unop).
                 let f0k = match &f0 {
                     QV::K(v) => Some(*v),
                     QV::L(_) => None,
@@ -5200,8 +5199,8 @@ impl<'a> QSim<'a> {
                         // hvcc mode: trigger_casts never yields `s` (the queue keeps its refusal).
                         Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
                         Cast::F => {
-                            // Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, Pd's `trigger_list` float outlet
-                            // (`pd_trigger_qf`); hvcc mode sends only a float (C3).
+                            // libpd / pdlang mode, Pd's `trigger_list` float outlet
+                            // (`pd_trigger_qf`); hvcc mode sends only a float.
                             let f = if self.p.compat.follows_pd() {
                                 pd_trigger_qf(msg)
                             } else {
@@ -5240,8 +5239,8 @@ impl<'a> QSim<'a> {
                 if self.p.compat.follows_pd() && super::symvals::is_pd_send_switch(self.p, n) {
                     return self.pd_send_switch(node, n, inlet, msg, out, depth);
                 }
-                // Cycle 55: an extern MIDI output send calls the host's hook FIRST, then the
-                // in-patch receivers of its name (ControlSend.get_C_impl, quotes [G1]).
+                // An extern MIDI output send calls the host's hook FIRST, then the
+                // in-patch receivers of its name (hvcc's ControlSend.get_C_impl).
                 if let Some((hash, k)) = self.host_send.get(&node).cloned() {
                     let fl: Option<Vec<QV>> = msg
                         .iter()
@@ -5251,7 +5250,7 @@ impl<'a> QSim<'a> {
                         })
                         .collect();
                     if k == HOST_SEND_ANY {
-                        // Cycle 89 (B99 (a), quotes89 MO02 MO10): `midiout`'s sends take the message as it
+                        // `midiout`'s sends take the message as it
                         // arrives. The hook reads element 0 as a float (MO05, MO08): a list of floats passes whole,
                         // a bang reads 0 (MO07: the host gets no float); a symbol or a mixed message is refused.
                         match (fl, msg) {
@@ -5268,7 +5267,7 @@ impl<'a> QSim<'a> {
                             _ => return Err(cerr(n, HOST_SEND_ANY_SHAPE_REFUSAL)),
                         }
                     } else {
-                        // Cycle 55: the hook reads `k` fixed float indices; cycle 89 (B99 (c)): a list of at
+                        // The hook reads `k` fixed float indices; a list of at
                         // least `k` floats is the same call (it reads the first `k`; quotes89 MO05 MO10), a
                         // shorter one aborts hvcc's run (MO08 MO09) and stays refused.
                         match fl {
@@ -5279,7 +5278,7 @@ impl<'a> QSim<'a> {
                         }
                     }
                 }
-                // Cycle 58 (B60 step 3): an extern PARAMETER send calls the hook first too ([G2]),
+                // An extern PARAMETER send calls the hook first too,
                 // with 1..=4 floats (n floats) or a bang (n = 0, docs/STATE-ABI.md "Host output").
                 if let Some(hash) = self.param_send.get(&node).cloned() {
                     if !self.param_host_send(hash, msg, out)? {
@@ -5368,7 +5367,7 @@ impl<'a> QSim<'a> {
             // list into a run-time-written table writes its cells; any other selector into a table something reads is
             // refused by name.
             if !self.pd_garray_method_q(n, nm, msg, unordered, out)? {
-                // Cycle 122 (w3-tablelist): a list sent to a table's name is Pd's `garray_list`. A list of constants
+                // A list sent to a table's name is Pd's `garray_list`. A list of constants
                 // in the loadbang chain is folded into the table's contents (the run-time copy is taken at its first
                 // run-time read, after init); any other form is refused.
                 if let Some(atoms) = q_table_list_atoms(msg) {
@@ -5412,9 +5411,9 @@ impl<'a> QSim<'a> {
         let node = n.index;
         let pd = self.p.compat.follows_pd();
         let k0 = binop_arg_mode(n, op, pd)?;
-        // Cycle 133 (w1-pdbinop): libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`).
+        // libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`).
         let op = pd_binop(op, pd);
-        // Cycle 133 (w1-pdbinop): in Pd every binop has its right inlet, so a list's element 1 sets f2 (`obj_list`)
+        // In Pd every binop has its right inlet, so a list's element 1 sets f2 (`obj_list`)
         // even with nothing connected there: a pd-mode binop a list can reach keeps an f2 cell ([`Self::pd_list_in`]).
         let stateful = self.stateful.contains(&node) || (pd && self.pd_list_in(node));
         let norm;
@@ -5429,9 +5428,9 @@ impl<'a> QSim<'a> {
         } else {
             msg
         };
-        // Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, Pd's `binop1_bang` (x_arithmetic.c): a bang into the
+        // libpd / pdlang mode, Pd's `binop1_bang` (x_arithmetic.c): a bang into the
         // left inlet sends `f1 op f2`; `binop1_float` stores f1 first. Only `pd_f1` binops (a bang can reach
-        // them) keep the f1 cell; hvcc mode ignores the bang (C3).
+        // them) keep the f1 cell; hvcc mode ignores the bang.
         let pdf1 = self.pd_f1.contains(&node);
         if inlet == 0 && matches!(msg[0], QAtom::Bang) && self.p.compat.follows_pd() {
             if !pdf1 {
@@ -5643,7 +5642,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 137 (w1-pdline, D2): a message into a pd-mode control `line` ([`PD_LINE`], cells from `c`;
+    /// A message into a pd-mode control `line` ([`PD_LINE`], cells from `c`;
     /// `pdctlline.rs`). Inlet 0: a float is `line_float`; `stop` is `line_stop`; `set f` is `line_set` (`A_FLOAT`:
     /// without a float Pd reports "bad arguments", no call); a list (or `list` / `float` selector) of two or more atoms is `obj_list` (`m_obj.c`): atom 1
     /// into inlet 1, atom 2 into inlet 2, then atom 0 (a float) into `line_float`; a bang, an empty list, a symbol
@@ -5748,7 +5747,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 137 (w1-pdline): `line_float(f)` (`0x1fa0`) on a pd-mode control `line`.
+    /// `line_float(f)` (`0x1fa0`) on a pd-mode control `line`.
     fn pd_line_float(
         &mut self,
         node: usize,
@@ -5794,7 +5793,7 @@ impl<'a> QSim<'a> {
         self.push(out, QStmt::If(QCond::NonZero(ramp), a, b))
     }
 
-    /// Cycle 137 (w1-pdline): `if (x_grain <= 0) x_grain = 20; clock_delay(x_grain < ms ? x_grain : ms)` (`minsd`,
+    /// `if (x_grain <= 0) x_grain = 20; clock_delay(x_grain < ms ? x_grain: ms)` (`minsd`,
     /// [`BinOp::PdMin`] with the grain as its left operand, so a NaN ms gives the ms): the ms into the clock's inlet 1,
     /// then `clear` and a bang into its inlet 0 (one pending tick).
     fn pd_line_arm(
@@ -5890,7 +5889,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 108 (w2-pipebang, B105 (n)): a message into a pd-mode `pipe` (one float slot; Pd 0.56-5 `x_time.c`).
+    /// A message into a pd-mode `pipe` (one float slot; Pd 0.56-5 `x_time.c`).
     /// The slot's stored float is the state cell of the `__delay` node (init 0, `pipe_new` `:459-464`).
     /// Inlet 0: a bang is `pipe_list` with no atoms (`pd_defaultbang`, `m_class.c:303-308`): the stored float is
     /// scheduled. A float, or a list whose atoms are all floats, stores atom 0 (`:580-598`); a second atom sets the
@@ -6056,9 +6055,9 @@ fn sched_delays(body: &[QStmt], out: &mut Vec<u32>) {
     }
 }
 
-/// Cycle 131 (w1-pdbinoptrig): the run-time form of [`super::sim::pd_trigger_f`]: what a libpd / pdlang-mode
+/// The run-time form of [`super::sim::pd_trigger_f`]: what a libpd / pdlang-mode
 /// `[trigger]`'s `f` outlet sends for `msg` (`None`: nothing, Pd's `trigger_anything`).
-/// Cycle 133 (w1-pdbinop): a message into a pd-mode binop as Pd's binop methods see it (`binop1_bang` /
+/// A message into a pd-mode binop as Pd's binop methods see it (`binop1_bang` /
 /// `binop1_float`, `pd_defaultlist` -> `obj_list`): `list a b ..` is the list `a b ..` (an empty one a bang), `float
 /// a ..` the float `a` (no f2), `bang ..` a bang. None = Pd sends nothing (a list or float whose first atom is a
 /// symbol: "no method for symbol" / a bad float arg).
@@ -6098,14 +6097,14 @@ pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
     }
 }
 
-/// Cycle 157 (w1-arrayread): a message into a built `array` box that is neither a bang nor a float (inlet 0), nor a
+/// A message into a built `array` box that is neither a bang nor a float (inlet 0), nor a
 /// float (a range operation's count inlet 1): a symbol, another selector, or a list Pd spreads over the inlets.
 pub(crate) const PD_ARRAY_MSG_REFUSAL: &str =
     "a message other than a bang or a float into inlet 0, or a float into the count inlet 1 (a symbol, another \
      selector, or a list of several atoms that Pd spreads over the inlets)";
 
 impl<'a> QSim<'a> {
-    /// Cycle 157: register a constant table of the plan under `key` (a name no patch table can have) and its index.
+    /// Register a constant table of the plan under `key` (a name no patch table can have) and its index.
     pub(super) fn pd_array_table(&mut self, key: String, data: Vec<f32>) -> u32 {
         if let Some(i) = self.tab_idx.get(&key) {
             return *i;
@@ -6116,7 +6115,7 @@ impl<'a> QSim<'a> {
         i
     }
 
-    /// Cycle 157: the clamped index of raw cell `raw` into scratch cell `t`, then its value: the onset (`count =
+    /// The clamped index of raw cell `raw` into scratch cell `t`, then its value: the onset (`count =
     /// false`: `(int) x_onset` clamped to 0 .. len, 0 for NaN and every value outside the int range) or the count's
     /// class (`count = true`: `len` for `x_n < 0`, else `(int) x_n` cut at `len`, 0 for NaN and outside the int range).
     fn pd_array_index(
@@ -6148,7 +6147,7 @@ impl<'a> QSim<'a> {
         self.let_(out, QE::Load(t))
     }
 
-    /// Cycle 157 (w1-arrayread, D5 / B-OP10 step 3): a message into a libpd / pdlang-mode `array` box (Pd 0.56-5
+    /// A message into a libpd / pdlang-mode `array` box (Pd 0.56-5
     /// x_array.c), its shape checked first (`pd_array_spec`). `array define`: a bang (its outlet is unconnected) does
     /// nothing; any other message is refused. `array size`: a bang outputs the table's length; a float (a resize) is
     /// refused. A range operation (`sum`, `get`, `max`, `min`): a bang runs it, a float into inlet 0 sets `x_onset`
@@ -6401,7 +6400,7 @@ impl<'a> QSim<'a> {
         })
     }
 
-    /// Cycle 157: [`QSim::pd_array_q`] at the table's current length.
+    /// [`QSim::pd_array_q`] at the table's current length.
     #[allow(clippy::too_many_arguments)]
     fn pd_array_q_at(
         &mut self,
@@ -6416,7 +6415,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let spec = spec.clone();
-        // Cycle 163 (w1-arrq): `array quantile` / `array random` walk the table's cells.
+        // `array quantile` / `array random` walk the table's cells.
         if spec.op.is_walk() {
             return self.pd_array_walk_q(node, n, inlet, msg, &spec, odyn, cdyn, out, depth);
         }
@@ -6441,7 +6440,7 @@ impl<'a> QSim<'a> {
             PdArrayOp::Size => {
                 return match (inlet, body) {
                     (0, Some(None)) => {
-                        // Cycle 166 (w1-arrsize): the length cell of a table resized at run time.
+                        // The length cell of a table resized at run time.
                         let v = self.pd_len_value(n, &spec.table, len, out)?;
                         self.emit(node, 0, &[QAtom::F(v)], out, depth)
                     }
@@ -6481,7 +6480,7 @@ impl<'a> QSim<'a> {
             }
             _ => return refuse(PD_ARRAY_MSG_REFUSAL),
         }
-        // Cycle 159 (w1-mtabrange, B88): a table written at run time is read from its cells.
+        // A table written at run time is read from its cells.
         if self.mtab_init.contains_key(&spec.table) {
             return self.pd_array_cells_q(node, n, &spec, odyn, cdyn, c, out, depth);
         }
@@ -6583,21 +6582,21 @@ impl<'a> QSim<'a> {
     }
 }
 
-/// Cycle 158 (w1-mtab, B88): a `set` into a libpd / pdlang-mode control `tabwrite` / `tabread` naming another table
-/// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time). Cycle 167
-/// (w1-tabset): a constant `set` from a message box wired to the box's inlet 0 is lowered ([`QSim::pd_tab_set`]);
+/// A `set` into a libpd / pdlang-mode control `tabwrite` / `tabread` naming another table
+/// (`tabwrite_set` / `tabread_set`, d_array.c:823-826, :946-949: the box is re-targeted at run time). A constant
+/// `set` from a message box wired to the box's inlet 0 is lowered ([`QSim::pd_tab_set`]);
 /// this is the refusal of one that reaches it any other way (a relay, a `send`), or into `tabwrite`'s inlet 1.
 pub(crate) const PD_TAB_SET_REFUSAL: &str =
     "a `set` naming another table (it re-targets the box at run time) that does not come \
      from a message box wired to its inlet 0 is not lowered in libpd / pdlang mode";
 
-/// Cycle 158: a message into a pd-mode `array set` other than a bang, a float or a list into inlet 0, or a float into
+/// A message into a pd-mode `array set` other than a bang, a float or a list into inlet 0, or a float into
 /// its onset inlet 1.
 pub(crate) const PD_ARRAY_SET_MSG_REFUSAL: &str =
     "a message other than a bang, a float or a list into inlet 0, or a float \
      into the onset inlet 1";
 
-/// Cycle 158: the floats of a list-like message as Pd's `obj_list` / `array_set_list` sees them: `None` for a
+/// The floats of a list-like message as Pd's `obj_list` / `array_set_list` sees them: `None` for a
 /// selector that is not `bang`, `float` or `list` (a bare symbol, another method). A symbol element reads as 0
 /// (`atom_getfloatarg`).
 fn pd_list_floats(msg: &[QAtom]) -> Option<Vec<QV>> {
@@ -6679,8 +6678,8 @@ impl<'a> QSim<'a> {
         super::soundfiler::host_resized(self.p, name)
     }
 
-    /// Cycle 158 (w1-mtab, B88): the cells of run-time-written table `name` (first cell, points), given its Pd
-    /// load-time contents (`pd_mtab_init`) the first time it is reached. Cycle 166 (w1-arrsize): a table resized at
+    /// The cells of run-time-written table `name` (first cell, points), given its Pd
+    /// load-time contents (`pd_mtab_init`) the first time it is reached. A table resized at
     /// run time has the points of the length the reader being generated runs at ([`QSim::pd_by_len`]).
     fn mtab(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
         let (base, cap) = self.mtab_cells(n, name)?;
@@ -6710,7 +6709,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 166 (w1-arrsize): the table `array size` resizes at run time named `name`, if it is one (libpd / pdlang
+    /// The table `array size` resizes at run time named `name`, if it is one (libpd / pdlang
     /// mode: a run-time-written table).
     fn resize_of(&mut self, name: &str) -> Result<Option<PdResize>, String> {
         if !self.mtab_init.contains_key(name) {
@@ -6722,8 +6721,8 @@ impl<'a> QSim<'a> {
         Ok(self.mtab_rsz.as_ref().and_then(|m| m.get(name)).cloned())
     }
 
-    /// Cycle 158: the cells of run-time-written table `name` (first cell, all its points: a resized table's
-    /// capacity), made the first time it is reached; cycle 166: a resized table's length cell after them.
+    /// The cells of run-time-written table `name` (first cell, all its points: a resized table's
+    /// capacity), made the first time it is reached; a resized table's length cell after them.
     fn mtab_cells(&mut self, n: &Node, name: &str) -> Result<(u32, u32), String> {
         if let Some(t) = self.mtab_of.get(name) {
             return Ok(*t);
@@ -6763,7 +6762,7 @@ impl<'a> QSim<'a> {
         Ok((base, len))
     }
 
-    /// Cycle 166 (w1-arrsize, D5): the current length of table `name` read by an `array size` bang: its length cell
+    /// The current length of table `name` read by an `array size` bang: its length cell
     /// when `array size` resizes it at run time, else `len`.
     fn pd_len_value(
         &mut self,
@@ -6780,7 +6779,7 @@ impl<'a> QSim<'a> {
         self.let_(out, QE::Load(lc))
     }
 
-    /// Cycle 166 (w1-arrsize, D5): `garray_resize_long` (pure-data f009fd8d src/g_array.c:1327) of table `name` by
+    /// `garray_resize_long` (pure-data f009fd8d src/g_array.c:1327) of table `name` by
     /// the constant float `f` (`pd_resize_lens` checked every resize value is one): the length cell becomes
     /// `pd_resize_len(f)`, and the cells from it to the capacity are zeroed (so a later grow finds the zeros
     /// `array_resize`'s `word_initvec` writes: every writer is cut at the length, so those cells stay 0).
@@ -6820,7 +6819,7 @@ impl<'a> QSim<'a> {
         Ok(())
     }
 
-    /// Cycle 166 (w1-arrsize, D5): generate `body` (a control reader or writer of table `name`) once per length the
+    /// Generate `body` (a control reader or writer of table `name`) once per length the
     /// table can take when `array size` resizes it at run time, each under a branch on its length cell, with
     /// [`QSim::mtab`] giving that length; else once. A reader inside `body`'s output branches again (a resize may
     /// come between); every reader computes its values before it emits.
@@ -6864,7 +6863,7 @@ impl<'a> QSim<'a> {
         Ok(())
     }
 
-    /// Cycle 158 (w1-mtab, D5 / B88): a message into a libpd / pdlang-mode control `tabwrite NAME` or `tabread NAME`
+    /// A message into a libpd / pdlang-mode control `tabwrite NAME` or `tabread NAME`
     /// (pure-data f009fd8d src/d_array.c). `tabwrite`: inlet 1 stores the float `x_ft1` (a cell, 0 at creation,
     /// `tabwrite_new`); a float into inlet 0 writes it at point `(int) x_ft1` clamped to `0 .. n - 1`
     /// (`tabwrite_float`, :924-944); a list of two floats sets `x_ft1` from element 1 first (`obj_list`, right to
@@ -6872,7 +6871,7 @@ impl<'a> QSim<'a> {
     /// table's cells when it is written at run time, else of its read-only constant table (hvcc's contents,
     /// [`QueuePlan::tables`]); `npoints == 0` outputs 0. A `set` of the box's own table is a no-op; of another table
     /// it is refused ([`PD_TAB_SET_REFUSAL`]). Any other message into `tabread` makes Pd post "no method" and output
-    /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it). Cycle 162 (w1-ctltr4): `tabread4` as
+    /// nothing: nothing is lowered for it (as hvcc's tabread.pd drops it). `tabread4` as
     /// `tabread`, its value [`pd_tabread4`] (`QE::Cell4` over the cells, `QE::PdTab4` over a read-only table).
     pub(super) fn pd_tab_q(
         &mut self,
@@ -6883,7 +6882,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        // Cycle 167 (w1-tabset, D5): a box a constant `set` can re-target holds its current table in a cell; a `set`
+        // A box a constant `set` can re-target holds its current table in a cell; a `set`
         // into inlet 0 stores it, a float there dispatches on it (one branch per table, [`QSim::pd_tab_sel`]).
         let (cell, names) = self.pd_tab_sel(node, n)?;
         let nreal = self.tab_rt.get(&node).map_or(names.len(), |r| r.nreal);
@@ -6934,7 +6933,7 @@ impl<'a> QSim<'a> {
         Ok(())
     }
 
-    /// Cycle 167 (w1-tabset, D5): control table box `n`'s tables ([`pd_tab_set_names`]: its own first) and, when
+    /// Control table box `n`'s tables ([`pd_tab_set_names`]: its own first) and, when
     /// there are more than one, its current-table cell (0, its own, at creation), made the first time it is reached.
     fn pd_tab_sel(&mut self, node: usize, n: &Node) -> Result<(Option<u32>, Vec<String>), String> {
         if let Some(s) = self.tab_sel.get(&node) {
@@ -6952,7 +6951,7 @@ impl<'a> QSim<'a> {
         Ok((cell, names))
     }
 
-    /// Cycle 167 (w1-tabset, D5): a `set` (atoms `rest`) into inlet 0 of control table box `n`, whose tables are
+    /// A `set` (atoms `rest`) into inlet 0 of control table box `n`, whose tables are
     /// `names` (current-table cell `cell` when more than one): `tabread_set` / `tabread4_set` / `tabwrite_set` store
     /// the name (d_array.c:823, :891, :946). The box's own table with no cell is a no-op; a `set` that is not one
     /// constant plain symbol, names no table of the patch, or names a table that is not one of `names` (it reached
@@ -7046,7 +7045,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 158: [`QSim::pd_tab_q`] over table `t` (the box's current one; cycle 167: a parameter).
+    /// [`QSim::pd_tab_q`] over table `t` (the box's current one, a parameter).
     #[allow(clippy::too_many_arguments)]
     fn pd_tab_q_one(
         &mut self,
@@ -7058,7 +7057,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        // Cycle 166 (w1-arrsize): over a table resized at run time, once per length it can take.
+        // Over a table resized at run time, once per length it can take.
         match t {
             Some(t) => self.pd_by_len(n, &t.clone(), out, |s, o| {
                 s.pd_tab_q_at(node, n, &t, inlet, msg, o, depth)
@@ -7070,7 +7069,7 @@ impl<'a> QSim<'a> {
         }
     }
 
-    /// Cycle 158: [`QSim::pd_tab_q`] at the table's current length.
+    /// [`QSim::pd_tab_q`] at the table's current length.
     #[allow(clippy::too_many_arguments)]
     fn pd_tab_q_at(
         &mut self,
@@ -7121,7 +7120,7 @@ impl<'a> QSim<'a> {
             Some([f, ..]) if inlet == 0 => f.clone(),
             _ => return Ok(()),
         };
-        // Cycle 162 (w1-ctltr4, D5 / B88): `tabread4` (`tabread4_float`, [`pd_tabread4`]; one inlet, as `tabread`).
+        // `tabread4` (`tabread4_float`, [`pd_tabread4`]; one inlet, as `tabread`).
         let four = n.name == "tabread4";
         if self.host_resized(&t) {
             let v = self.pd_tab_host_q(node, n, &t, four, f, out)?;
@@ -7141,8 +7140,8 @@ impl<'a> QSim<'a> {
             let v = self.let_(out, QE::CellAt(base, len, i))?;
             return self.emit(node, 0, &[QAtom::F(v)], out, depth);
         }
-        // A table only a loadbang list fills (cycle 122's `garray_list` fold: `s NAME` / `; NAME ...`) reads its
-        // folded contents, as master's spliced hvcc `tabread` did; a read of the run-time copy registers it
+        // A table only a loadbang list fills (the `garray_list` fold: `s NAME` / `; NAME ...`) reads its
+        // folded contents, as the spliced hvcc `tabread` does; a read of the run-time copy registers it
         // (`tab_idx`), so a list written after it is refused (PD_TABLIST_READ_REFUSAL).
         let (data, folded) = match pd_table_contents(self.p, n, &t) {
             Ok(d) => (d, false),
@@ -7191,7 +7190,7 @@ impl<'a> QSim<'a> {
     }
 
     /// A message `msg` sent by `n` to the name of table `nm` (libpd / pdlang mode), as Pd's `garray` methods run it
-    /// (prims.rs, "Pd's `garray` method messages"): `true` when it is lowered here, `false` when the cycle-122 list
+    /// (prims.rs, "Pd's `garray` method messages"): `true` when it is lowered here, `false` when the `garray_list`
     /// path (or nothing: a bang, a float, a symbol) takes it.
     /// - `const [g]`: into a run-time-written table ([`QSim::mtab`]) a [`QStmt::Fill`] of its cells with `g` (0 with
     ///   none); into a load-time table at load, folded into its contents (as a list is); else refused.
@@ -7301,7 +7300,7 @@ impl<'a> QSim<'a> {
             return Ok(true);
         }
         if !mtab && self.init_gen && !self.tab_idx.contains_key(nm) {
-            // A load-time `const` before any read (cycle 122's fold, as a list's): the table's contents from the first
+            // A load-time `const` before any read (the `garray_list` fold, as a list's): the table's contents from the first
             // tick. After a read at load the fold would change what that read saw: refused below with a run-time one.
             if let Some(t) = self.tab_defs.get_mut(nm) {
                 t.iter_mut().for_each(|p| *p = g);
@@ -7399,7 +7398,7 @@ impl<'a> QSim<'a> {
         Ok(true)
     }
 
-    /// Cycle 158: `tabwrite_float`'s store of `v` at the clamped `(int) x_ft1` (cell `ix`).
+    /// `tabwrite_float`'s store of `v` at the clamped `(int) x_ft1` (cell `ix`).
     fn pd_tabwrite_at(
         &mut self,
         out: &mut Vec<QStmt>,
@@ -7421,7 +7420,7 @@ impl<'a> QSim<'a> {
         )
     }
 
-    /// Cycle 158 (w1-mtab, D5 / B88): a message into a libpd / pdlang-mode `array set NAME [ONSET [N]]`
+    /// A message into a libpd / pdlang-mode `array set NAME [ONSET [N]]`
     /// (`array_set_list`, x_array.c:670-683, with `array_rangeop_getrange`, :553-593). Inlet 1 stores the float
     /// `x_onset` (a cell, the creation onset; only when something is connected there). A bang, a float or a list into
     /// inlet 0 writes its atoms (a symbol atom as 0, `atom_getfloatarg`) from the onset `(int) x_onset` clamped to `0
@@ -7509,7 +7508,7 @@ impl<'a> QSim<'a> {
 }
 
 impl<'a> QSim<'a> {
-    /// Cycle 159 (w1-mtabrange, D5 / B88): `array sum` / `get` / `max` / `min` over a table a control `tabwrite` /
+    /// `array sum` / `get` / `max` / `min` over a table a control `tabwrite` /
     /// `array set` writes at run time (its cells, [`QSim::mtab`]), after `pd_array_q` handled the message (an onset /
     /// count float is in the box's cells `c`, `c + 1`). The range is `array_rangeop_getrange`'s (x_array.c:553-593):
     /// a creation onset and count fold; a run-time one is clamped into the scratch cells (`pd_array_index`), and the
@@ -7545,7 +7544,7 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, "a run-time `array get` range (internal)"));
             }
             let (o, k) = pd_array_range(len, spec.onset, spec.count);
-            // Cycle 166 (w1-arrsize): over a resized table, at each length it can take (`pd_array_spec` checked the
+            // Over a resized table, at each length it can take (`pd_array_spec` checked the
             // load length).
             if k == 0 {
                 return Err(cerr(
@@ -7654,7 +7653,8 @@ impl<'a> QSim<'a> {
     }
 
     /// The current length of table `name`, which a host-loaded `soundfiler read -resize` sizes: its length cell (the
-    /// declared size before the read, the host's point count after one that returns 0, 1 after B13's failure: never
+    /// declared size before the read, the host's point count after one that returns 0, 1 after a failed `-resize` of
+    /// an empty file: never
     /// 0), and the table's first cell (the base of its block, whose points are then the host's buffer).
     fn pd_host_len(
         &mut self,
@@ -7763,10 +7763,10 @@ impl<'a> QSim<'a> {
         self.let_(out, QE::Load(vc))
     }
 
-    /// Cycle 159 (w1-mtabrange): the range `array_rangeop_getrange` (x_array.c:553-593) selects over a table of `len`
+    /// The range `array_rangeop_getrange` (x_array.c:553-593) selects over a table of `len`
     /// points held in cells, as two values: a creation onset and count fold; a run-time one (in the box's cells `c`,
-    /// `c + 1`) is clamped into the scratch cells (`pd_array_index`), and the count is cut at `len - onset`. Cycle 163
-    /// (w1-arrq): shared with `array quantile` / `array random`.
+    /// `c + 1`) is clamped into the scratch cells (`pd_array_index`), and the count is cut at `len - onset`. Shared
+    /// with `array quantile` / `array random`.
     #[allow(clippy::too_many_arguments)]
     fn pd_array_range_q(
         &mut self,
@@ -7799,7 +7799,7 @@ impl<'a> QSim<'a> {
         Ok((o, k))
     }
 
-    /// Cycle 163 (w1-arrq, D5 / B-OP10 step 3): a message into a libpd / pdlang-mode `array quantile` or `array
+    /// A message into a libpd / pdlang-mode `array quantile` or `array
     /// random` (pure-data f009fd8d src/x_array.c:687-756), its shape checked by `pd_array_spec`. Both walk the table's
     /// cells ([`QE::CellQuant`]): a run-time-written table's ([`QSim::mtab`]), else a copy of the read-only table
     /// made the first time a walk reaches it. `quantile`: a float into inlet 0 outputs the walk's index at it; a float

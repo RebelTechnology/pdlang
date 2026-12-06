@@ -1,11 +1,11 @@
-//! Cycle 169 (w1-sigset, D5 / B-OP10 step 3d, second part): a constant `set NAME` from a message box wired to a signal
+//! A constant `set NAME` from a message box wired to a signal
 //! `tabread~` / `tabread4~`'s inlet 0 re-targets it in libpd / pdlang mode (pure-data f009fd8d src/d_array.c
 //! `tabread_tilde_set` / `tabread4_tilde_set` look the table up at the `set`). The reader's tables are its own and each
 //! table such a `set` names (`pd_tab_set_names`); the queue gives it one selector cell (`q_tabsel_target`, in
 //! `QueuePlan::tabo_cells`) holding 0 (its own table) or the table's position in that list, and the sample loop picks the
 //! table by it (lower eval/tabsig.rs `tabsig_read_sel`). Here: the cell follows the `set`s on the queue's reference
 //! machine, the JIT of the ctx module reads the table the cell names sample for sample, and every shape not built is
-//! refused with a text naming the box. The renders against libpd: 35ea9b65:harness/evidence/sigset-cycle169/RESULTS.md.
+//! refused with a text naming the box.
 use super::*;
 use crate::control::*;
 use crate::pdparse::CompatMode;

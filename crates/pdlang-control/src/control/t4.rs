@@ -10,7 +10,7 @@ use super::{
 #[cfg(test)]
 mod t4_cycle157_tests;
 
-/// Cycle 225 (w1-poly-loop-plan, B131 shape A step A1): REFUSES a plan body holding a [`QStmt::Loop`]. T4's
+/// REFUSES a plan body holding a [`QStmt::Loop`]. T4's
 /// per-burst counting walk ([`T4Walk::walk`]) assumes a finite branching body with no run-time-counted loop; a loop
 /// whose trip count is a host value would make its reset-counter bound unsound, so it refuses (never treating the
 /// body as run once). Test-only: a real plan reaches T4 only through `bq_timing_bound`, on the copy of the plan in
@@ -23,7 +23,7 @@ pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
     })
 }
 
-// ---- cycle 78 (w1-fm14, B77 (a)): T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
+// ---- T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
 // between resets, a metro spaces the resets, a modulo counter gates the sends), proven for sr >= TIMED_SR_FLOOR_HZ ------
 //
 // docs/DESIGN-control-runtime.md section 43, crates/pdlang-control/testdata/fm14-cycle78/design.txt (T4.0-T4.5). Switch ON only (it is
@@ -156,16 +156,16 @@ impl T4Walk<'_> {
             QE::Bin(_, a, b) => dep(a) || dep(b),
             QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) | QE::TabRead(_, a) => dep(a),
             QE::Expr(_, xs) | QE::PdExpr(_, xs) => xs.iter().any(dep),
-            // Cycle 158 (w1-mtab): Pd's clamped index; a run-time-written table's point, which a `StoreAt` earlier on
+            // Pd's clamped index; a run-time-written table's point, which a `StoreAt` earlier on
             // the path may have changed.
             QE::PdIdx(_, a) => dep(a),
             QE::CellAt(..) => true,
-            // Cycle 159 (w1-mtabrange): a loop over a run-time-written table's points (as `CellAt`).
+            // A loop over a run-time-written table's points (as `CellAt`).
             QE::CellRange(..) => true,
-            // Cycle 162 (w1-ctltr4): the control `tabread4` (over cells: as `CellAt`).
+            // The control `tabread4` (over cells: as `CellAt`).
             QE::PdTab4(_, a) => dep(a),
             QE::Cell4(..) => true,
-            // Cycle 163 (w1-arrq): `array quantile`'s walk over the cells (as `CellRange`).
+            // `array quantile`'s walk over the cells (as `CellRange`).
             QE::CellQuant(..) => true,
             // The readers of a table whose length is a run-time value (as `CellAt`).
             QE::CellAtL(..) | QE::CellRangeL(..) | QE::Cell4L(..) => true,
@@ -214,7 +214,7 @@ impl T4Walk<'_> {
                     {
                         T4V::Bool(*l, !*p)
                     }
-                    // Cycle 133 (w1-pdbinop): Pd's pow / atan2 / log call libm too (target libm, not folded).
+                    // Pd's pow / atan2 / log call libm too (target libm, not folded).
                     (op, T4V::K(x), T4V::K(y))
                         if !matches!(
                             op,
@@ -493,7 +493,7 @@ impl T4Walk<'_> {
                         st.env.insert(cell + i, T4Cell::Stored(T4V::Top));
                     }
                 }
-                // Cycle 137 (w1-pdline): a pd-mode control `line`'s non-Store writes.
+                // A pd-mode control `line`'s non-Store writes.
                 QStmt::PdLineRamp { cell: c, .. } | QStmt::PdLineInv(c) | QStmt::PdLineStop(c) => {
                     for cell in *c..c + PD_LINE_CELLS {
                         if self.tracked.contains(&cell) {
@@ -564,7 +564,7 @@ pub(super) fn t4_reset_walk(
 }
 
 /// T4 for delay `x` (design.txt T4.0-T4.5): Ok((bound, needs the sr floor)) or Err(the first condition that fails).
-/// Cycle 125: `pd` = Some(sample clock) in libpd / pdlang mode (the reset metro's period in ms, the phase split and
+/// `pd` = Some(sample clock) in libpd / pdlang mode (the reset metro's period in ms, the phase split and
 /// the pd-mode cap, [`super::pipebound`]); None = hvcc mode, unchanged.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn timing_bound_count_why(
@@ -781,7 +781,7 @@ pub(super) fn timing_bound_count_why(
         }
     };
     if let Some(sclock) = pd {
-        // Cycle 125 (w2-pipebound): pd mode. P's period in ms from its creation value and its feasible writes, the
+        // pd mode. P's period in ms from its creation value and its feasible writes, the
         // phase split (pipebound.rs); one window per phase, each counted as T4.5 counts its one window.
         let n_es: Vec<f64> = match p {
             None => vec![1.0],

@@ -84,51 +84,51 @@ pub(super) struct DelSt {
 pub(super) struct Sim<'a> {
     pub(super) patch: &'a Patch,
     /// Every control receiver of (node, outlet), in `#X connect` FILE order —
-    /// hvcc's call order (cycle 40, docs/DESIGN-control-runtime.md section 6).
+    /// hvcc's call order (docs/DESIGN-control-runtime.md section 6).
     pub(super) out: HashMap<(usize, usize), Vec<(usize, usize)>>,
-    /// Cycle 41: each control send's bus name.
+    /// Each control send's bus name.
     pub(super) send_name: HashMap<usize, String>,
-    /// Cycle 41: per bus name, its receivers in hvcc's call order (file order).
+    /// Per bus name, its receivers in hvcc's call order (file order).
     pub(super) bus: HashMap<String, Vec<usize>>,
-    /// Cycle 41: `,` / `;` message boxes (and those built from `;` parts) ->
+    /// `,` / `;` message boxes (and those built from `;` parts) ->
     /// the original message box.
     pub(super) seq_origin: HashMap<usize, usize>,
-    /// Cycle 40: each control binop's stored right operand `k` (`cBinop_init`).
+    /// Each control binop's stored right operand `k` (`cBinop_init`).
     pub(super) binop_k: HashMap<usize, f32>,
-    /// Cycle 40: binops with a connected right inlet (hvcc's stateful `__add`
+    /// binops with a connected right inlet (hvcc's stateful `__add`
     /// form, `cBinop_onMessage`); the rest are the `__add_k` constant form
     /// (`cBinop_k_onMessage`: a list's 2nd element is used, NOT stored).
     pub(super) binop_stateful: HashSet<usize>,
-    /// Cycle 131 (w1-pdbinoptrig): libpd / pdlang mode, each control binop's left operand `x_f1` (Pd's
+    /// libpd / pdlang mode, each control binop's left operand `x_f1` (Pd's
     /// `binop1_float` stores it; a bang reuses it). Empty in hvcc mode.
     pub(super) pd_binop_f1: HashMap<usize, f32>,
-    /// Cycle 42: each bare-number object's stored value (`__var`, `cVar_init_f`); in the pd modes also, under its
+    /// Each bare-number object's stored value (`__var`, `cVar_init_f`); in the pd modes also, under its
     /// `__switchcase`'s node, the case a one-case `sel` / `route`'s right inlet stored (`pd_set_case`).
     pub(super) var_val: HashMap<usize, f32>,
-    /// Cycle 43: each `__if`'s `k` (`cIf_init(&o, k != 0)`).
+    /// Each `__if`'s `k` (`cIf_init(&o, k != 0)`).
     pub(super) if_k: HashMap<usize, bool>,
-    /// Cycle 43: each `__pack`'s stored message (`cPack_init` floats).
+    /// Each `__pack`'s stored message (`cPack_init` floats).
     pub(super) pack_vals: HashMap<usize, Vec<MAtom>>,
-    /// Cycle 44: each `__list`'s `o->list` (`cList_init`: a lone bang).
+    /// Each `__list`'s `o->list` (`cList_init`: a lone bang).
     pub(super) lists: HashMap<usize, Vec<MAtom>>,
     /// Each `__random`'s `o->state` once a draw or a `seed` set it (absent: its box's entry in `rand_init`).
     pub(super) rand_state: HashMap<usize, u32>,
     /// Each user `random` box's initial state ([`random_seed_map`] of the patch as given: the `--random-seed`
     /// value or the default, one per box): an output before any `seed` starts from it.
     pub(super) rand_init: HashMap<usize, u32>,
-    /// Cycle 116 (w1-pdrandom): each pd-mode `random`'s `x_f` once a message set it (absent: the creation arg).
+    /// Each pd-mode `random`'s `x_f` once a message set it (absent: the creation arg).
     pub(super) pd_rand_f: HashMap<usize, f32>,
-    /// Cycle 44: per `list store`, which elements of `o->list` are symbols whose
+    /// Per `list store`, which elements of `o->list` are symbols whose
     /// STRINGS live in `o->list`'s own buffer (the cold inlet's `msg_copy`); a
     /// rebuild that keeps one of them reads freed memory in hvcc.
     pub(super) list_deep: HashMap<usize, Vec<bool>>,
-    /// Cycle 44: `__list` nodes whose output is being propagated right now (their
+    /// `__list` nodes whose output is being propagated right now (their
     /// outgoing message may point into `o->list`).
     pub(super) list_active: HashSet<usize>,
-    /// Cycle 44: (node, inlet) reachable from a `__list` outlet (its symbols may
+    /// (node, inlet) reachable from a `__list` outlet (its symbols may
     /// point into a list object's buffer): a pointer store there is refused.
     pub(super) list_fed: HashSet<(usize, usize)>,
-    /// Cycle 43: per synthetic node of the value-object expansion, the user's
+    /// Per synthetic node of the value-object expansion, the user's
     /// node it came from (named in its diagnostics).
     pub(super) syn_origin: HashMap<usize, (usize, String)>,
     /// The user's value objects of a `SIGNAL_LIFTED_VALUE_CLASSES` class that reach a signal object
@@ -137,30 +137,30 @@ pub(super) struct Sim<'a> {
     pub(super) lifted: HashSet<usize>,
     /// Messages delivered so far (a fan-out blow-up guard).
     pub(super) sends: usize,
-    /// Cycle 39: message boxes whose every path reaches a `print` (symbols allowed).
+    /// Message boxes whose every path reaches a `print` (symbols allowed).
     pub(super) print_only: HashSet<usize>,
     pub(super) phasor_mode: HashMap<usize, PhasorMode>,
     pub(super) dels: HashMap<usize, DelSt>,
     pub(super) disp: Vec<(Dispatch, bool)>,
     pub(super) next_dfs: HashMap<Option<usize>, u32>,
-    /// Cycle 45: the timed class (`docs/DESIGN-control-timed.md` section 6 step 1):
+    /// The timed class (`docs/DESIGN-control-timed.md` section 6 step 1):
     /// hvcc's message queue simulated at compile time with symbolic timestamps.
-    /// `None` on the static (cycle-35) path, so nothing there changes.
+    /// `None` on the static path, so nothing there changes.
     pub(super) tq: Option<TState>,
-    /// Cycle 50 (B19 step 13): every control table's contents, by name (`table_defs`), as the
+    /// Every control table's contents, by name (`table_defs`), as the
     /// compile-time simulation reads and writes them; per `__tabread` / `__tabwrite` its
     /// current table (`None` = hvcc's NULL after a `set` naming no table) and per
     /// `__tabwrite` its index `x` (cTabwrite_init: 0).
     pub(super) tables: HashMap<String, Vec<f32>>,
     pub(super) tab_cur: HashMap<usize, Option<String>>,
     pub(super) tab_x: HashMap<usize, u32>,
-    /// Cycle 53: the timed path lowers `sig~` / `snapshot~` / `threshold~` messages (a patch with
+    /// The timed path lowers `sig~` / `snapshot~` / `threshold~` messages (a patch with
     /// a signal -> control object); `false` everywhere else.
     pub(super) sigctl: bool,
-    /// Cycle 56: per `snapshot~` node, its position in hvcc's signal-function order (the index
+    /// Per `snapshot~` node, its position in hvcc's signal-function order (the index
     /// of its `TAtom::Snap` / `TAct::SnapArm` cell); empty everywhere else.
     pub(super) snap_k: HashMap<usize, usize>,
-    /// Cycle 136 (w1-ctlexpr): each control `expr`'s `args` (`ControlExpr::args`, 0.0f at init).
+    /// Each control `expr`'s `args` (`ControlExpr::args`, 0.0f at init).
     pub(super) expr_args: HashMap<usize, Vec<f32>>,
     /// libpd / pdlang mode: each filter method's generation carrier's count (`desugar::SigMethRole`; absent: 0).
     pub(super) meth_gen: HashMap<usize, f32>,
@@ -254,12 +254,10 @@ pub(super) fn loop_analysis_texts() -> Vec<(&'static str, String)> {
         .collect()
 }
 
-/// Cycle 114 (w2-sends, D2): on the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
-/// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral. `false` on the w2-sends branch only
-/// because src/lower/pdprint_cycle109_tests.rs (not w2's file) pins the old deferral;
-/// crates/pdlang-codegen/testdata/pdsends-cycle114/pdprint109-sync.patch flips this to `true` and updates that test.
+/// On the timed path, a `list store` `send` under libpd / pdlang prints in its trigger's
+/// instant (Pd's synchronous `pd_list`) instead of hvcc's next-block deferral.
 pub const PD_LS_SEND_SYNC: bool = true;
-/// Cycle 50: the synchronous message depth the STATIC / TIMED compile-time simulation follows
+/// The synchronous message depth the STATIC / TIMED compile-time simulation follows
 /// (hvcc's own recursion runs on the C stack; test-array's 100-step `f` / `+ 1` / `sel 100` loop
 /// through `tabread` is deeper than [`MAX_DEPTH`]). The run-time queue path keeps [`MAX_DEPTH`].
 const MAX_DEPTH_SIM: usize = 4096;
@@ -285,11 +283,11 @@ impl Drop for SendPathEntry {
         SEND_PATH.with(|p| p.borrow_mut().pop());
     }
 }
-/// Cycle 50: the stack of the thread [`ControlPlan::build`] runs on (virtual; Linux commits
+/// The stack of the thread [`ControlPlan::build`] runs on (virtual; Linux commits
 /// only what the recursion touches). A debug build's `send` -> `send_inner` -> `emit` frames
 /// at [`MAX_DEPTH_SIM`] levels need far more than a default 8 MiB main-thread stack.
 pub(super) const CTL_STACK_BYTES: usize = 1 << 30;
-/// Upper bound on compile-time message deliveries (cycle 40: fan-out can grow
+/// Upper bound on compile-time message deliveries (fan-out can grow
 /// a trigger tree exponentially).
 pub(crate) const MAX_SENDS: usize = 100_000;
 /// The words of the [`MAX_SENDS`] refusal a pd-mode `until` names itself in (`Sim::pd_until`).
@@ -630,7 +628,7 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
-    /// Cycle 40: `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c):
+    /// `cBinop_onMessage` / `cBinop_k_onMessage` (HvControlBinop.c):
     /// inlet 0, element 0 a float: (stateful) `if (msg_isFloat(m, 1)) o->k =
     /// msg_getFloat(m, 1)` then output `op(m[0], o->k)`; (constant `_k` form)
     /// output `op(m[0], msg_isFloat(m, 1) ? m[1] : k)`. Inlet 1, element 0 a
@@ -660,7 +658,7 @@ impl<'a> Sim<'a> {
         let pd = self.patch.compat.follows_pd();
         let k0 = binop_arg_mode(n, op, pd)?;
         let k = *self.binop_k.entry(node).or_insert(k0);
-        // Cycle 133 (w1-pdbinop): libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`), on the
+        // libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`), on the
         // message as Pd's binop methods see it (`pd_binop_msg`).
         let op = pd_binop(op, pd);
         let norm;
@@ -675,8 +673,8 @@ impl<'a> Sim<'a> {
         } else {
             msg
         };
-        // Cycle 131 (w1-pdbinoptrig): Pd's `binop1_bang` (x_arithmetic.c) sends `f1 op f2`, f1 the last float
-        // the left inlet got (0 at creation). hvcc ignores the bang (C3: hvcc mode unchanged).
+        // Pd's `binop1_bang` (x_arithmetic.c) sends `f1 op f2`, f1 the last float
+        // the left inlet got (0 at creation). hvcc ignores the bang.
         if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Bang)) {
             let f1 = self.pd_binop_f1.get(&node).copied().unwrap_or(0.0);
             let (a, b) = if super::ops::pd_bang_swaps(op) {
@@ -703,7 +701,7 @@ impl<'a> Sim<'a> {
                     Some(MAtom::F(v)) => Some(*v),
                     _ => None,
                 };
-                // Cycle 133 (w1-pdbinop): in Pd every binop has its right inlet (`floatinlet_new(&x_f2)`), so a list's
+                // In Pd every binop has its right inlet (`floatinlet_new(&x_f2)`), so a list's
                 // element 1 is stored in f2 (`obj_list`) even with no connection; hvcc's constant-k form only uses it.
                 let kk = if self.binop_stateful.contains(&node) || pd {
                     if let Some(v) = second {
@@ -727,7 +725,7 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Cycle 81 (B78 BF-19): may a compile-time NaN result of control binop `node` be
+    /// May a compile-time NaN result of control binop `node` be
     /// emitted? Only when its outlet has at least one receiver and EVERY receiver is
     /// a NaN-insensitive binop ([`binop_nan_insensitive`]: the six comparisons, `&&`,
     /// `||`; either inlet): each turns the NaN into exactly 0 or 1 as C does (quotes81
@@ -747,7 +745,7 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Cycle 42: `cUnop_onMessage` (HvControlUnop.c:19-51): element 0 a float ->
+    /// `cUnop_onMessage` (HvControlUnop.c:19-51): element 0 a float ->
     /// output `op(m[0])`; anything else is ignored. `exp` is `libs/pd/exp.pd`:
     /// first its `[min 87.3365]` (`cBinop_k_onMessage`: the k is a list's 2nd
     /// element if it is a float), then `__exp`; `wrap` is `libs/pd/wrap.pd`
@@ -780,7 +778,7 @@ impl<'a> Sim<'a> {
             Some(MAtom::F(v)) => *v,
             _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
         };
-        // Cycle 133 (w1-pdbinop): libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
+        // libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
         let op = pd_unop(op, self.patch.compat.follows_pd());
         let x = if op == UnOp::Exp {
             let kk = match msg.get(1) {
@@ -803,7 +801,7 @@ impl<'a> Sim<'a> {
         self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
     }
 
-    /// Cycle 42: a bare-number object = hvcc's `__var` (HvControlVar.c:35-80):
+    /// A bare-number object = hvcc's `__var` (HvControlVar.c:35-80):
     /// inlet 0 bang -> output the stored float; a float (element 0) -> store it
     /// and send the WHOLE message on; inlet 1 float -> store. A symbol would be
     /// stored as a hash (not modelled: refused); anything else is ignored.
@@ -825,7 +823,7 @@ impl<'a> Sim<'a> {
                  loadbang instant folds its stored value)",
             ));
         }
-        // Cycle 65 (fm1-cycle65 [D3]): pd2hv makes `__var` with ONE arg float(class) and DROPS the
+        // pd2hv makes `__var` with ONE arg float(class) and DROPS the
         // box's other args (`[3 4]`, `[\$1 junk]` -> `__var 3`), so they are ignored here too.
         if inlet > 1 {
             return Err(cerr(n, &format!("a number object has no inlet {}", inlet)));
@@ -852,7 +850,7 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Deliver `msg` to (`node`, `inlet`). Cycle 43: a diagnostic raised BY a
+    /// Deliver `msg` to (`node`, `inlet`). A diagnostic raised BY a
     /// synthetic node of the value-object expansion names the user's object it
     /// came from.
     fn send(
@@ -1109,13 +1107,13 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Cycle 44: is every control successor of `node` print-only (symbol-safe)?
+    /// Is every control successor of `node` print-only (symbol-safe)?
     fn successors_print_only(&self, node: usize) -> bool {
         let d = ctl_succ(self.patch, &self.out, &self.send_name, &self.bus, node);
         d.iter().all(|x| self.print_only.contains(x))
     }
 
-    /// Cycle 44: `cList_onMessage` (HvControlList.c:391-510), op for op, at the
+    /// `cList_onMessage` (HvControlList.c:391-510), op for op, at the
     /// loadbang instant. `o->list` starts as a lone bang (`cList_init`).
     #[allow(clippy::too_many_arguments)]
     fn list_msg(
@@ -1260,7 +1258,7 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Cycle 44: `emit` from a `__list`, marking it active (its message may point
+    /// `emit` from a `__list`, marking it active (its message may point
     /// into its stored list) for the whole propagation.
     fn lemit(
         &mut self,
@@ -1277,7 +1275,7 @@ impl<'a> Sim<'a> {
         r
     }
 
-    /// Cycle 44: `list store` inlet 0 (HvControlList.c:409-474 + the store
+    /// `list store` inlet 0 (HvControlList.c:409-474 + the store
     /// handlers :236-386).
     #[allow(clippy::too_many_arguments)]
     fn list_store(
@@ -1301,7 +1299,7 @@ impl<'a> Sim<'a> {
         let ne = m1.len();
         let list_len = st.len() as i64;
         let cmd = m1.first().and_then(sym_of).map(|s| s.to_string());
-        // Cycle 52: a hash atom (HV_SYMHASH) is lowered only as a `send` name (element 1).
+        // A hash atom (HV_SYMHASH) is lowered only as a `send` name (element 1).
         if let Some((i, (sn, _))) = msg
             .iter()
             .enumerate()
@@ -1483,7 +1481,7 @@ impl<'a> Sim<'a> {
                  block, a run-time-timed dispatch this schedule does not build) is not supported"
                     .to_string(),
             )),
-            // Cycle 52, timed path: cList_store_send (HvControlList.c:376-386): element 1 a
+            // Timed path: cList_store_send (HvControlList.c:376-386): element 1 a
             // symbol -> its hash; `untrim(o->list)` to that receiver with delay 0 =
             // `blockStartTimestamp` into the INPUT queue (HeavyContext.cpp:114-136), drained at
             // the start of the NEXT process() call (Heavy_NAME.cpp:178-187), before any message
@@ -1502,7 +1500,7 @@ impl<'a> Sim<'a> {
                 };
                 let out = list_untrim(&st);
                 let now = self.tq().now.clone();
-                // Cycle 114 (w2-sends, D2): Pd's `list_store_send` calls `pd_list` on the receiver at once
+                // Pd's `list_store_send` calls `pd_list` on the receiver at once
                 // (`x_list.c:373-397`), so under libpd / pdlang each print is an ordinary event of this instant, in
                 // depth-first order; hvcc mode keeps the deferral above.
                 let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.follows_pd());
@@ -1537,14 +1535,14 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// Cycle 43: the heavy primitives of the value-object expansion
+    /// The heavy primitives of the value-object expansion
     /// (`HvControlVar.c`, `HvControlIf.c`, the generated `cSwitchcase_*`,
     /// `HvControlSlice.c`, `HvControlPack.c`, `HV_CAST_BANG`), at the loadbang
     /// instant only. `Ok(false)`: not a primitive.
     #[allow(clippy::too_many_arguments)]
-    /// Cycle 50 (B19 step 13): `__tabread` / `__tabwrite` op for op (HvControlTabread.c /
-    /// HvControlTabwrite.c, quotes [C6] [C7]) and tabread.pd's length source ([P9] [C8]),
-    /// folded on the compile-time copy of the tables (HV_SIMD_NONE: size == length, [C5]).
+    /// `__tabread` / `__tabwrite` op for op (HvControlTabread.c /
+    /// HvControlTabwrite.c) and tabread.pd's length source,
+    /// folded on the compile-time copy of the tables (HV_SIMD_NONE: size == length).
     #[allow(clippy::too_many_arguments)]
     fn table_prim(
         &mut self,
@@ -1765,7 +1763,7 @@ impl<'a> Sim<'a> {
             return Ok(true);
         }
         if nm == HV_SYMHASH {
-            // Cycle 52: cVar_onMessage inlet 0 bang with `o->e` = HV_MSG_HASH (cVar_init_s):
+            // cVar_onMessage inlet 0 bang with `o->e` = HV_MSG_HASH (cVar_init_s):
             // `msg_initWithHash(n, ts, o->e.data.h)` on outlet 0. Anything else would change
             // the var (a float / symbol is stored): not lowered.
             let w = match n.args.first() {
@@ -1975,11 +1973,11 @@ impl<'a> Sim<'a> {
                         MAtom::F(v) => {
                             self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v)
                         }
-                        // Cycle 72 (w1-fm8, BF-11): `case HV_MSG_SYMBOL: case HV_MSG_HASH: msg_setHash(o->msg,
+                        // `case HV_MSG_SYMBOL: case HV_MSG_HASH: msg_setHash(o->msg,
                         // i, msg_getHash(m, i))` (quotes fm8-cycle72 [P1] [P2]): the element is stored as a HASH,
                         // which hvcc's print renders `0x%X` ([P4]). Lowered only when every successor of the pack
                         // is print-only (the stored hash then reaches nothing but a print hook, printed as its
-                        // text); a cycle-52 hash atom keeps the refusal.
+                        // text); any other hash atom keeps the refusal.
                         a @ (MAtom::Sym(_) | MAtom::Stop)
                             if hash_atom(a).is_none() && self.successors_print_only(node) =>
                         {
@@ -1997,7 +1995,7 @@ impl<'a> Sim<'a> {
                     Some(MAtom::F(v)) => {
                         self.pack_vals.get_mut(&node).expect("pack")[inlet] = MAtom::F(*v)
                     }
-                    // Cycle 44 (test_pack_symbol): `msg_setSymbol(o->msg, letIn,
+                    // `msg_setSymbol(o->msg, letIn,
                     // msg_getSymbol(m, 1))` — accepted only into a slot declared `s` /
                     // `symbol`, when element 1 exists and is a symbol (else hvcc reads
                     // past the end / a float's bits), and the pack's every successor
@@ -2046,7 +2044,7 @@ impl<'a> Sim<'a> {
             self.emit(node, 0, &[MAtom::Bang], cur, ops, depth)?;
             Ok(true)
         } else if nm == HV_RANDOM {
-            // Cycle 47: cRandom_onMessage (HvControlRandom.c:27-46). Inlet 0, any
+            // cRandom_onMessage (HvControlRandom.c:27-46). Inlet 0, any
             // message: state = (u32)((u64 state * 279470273) % 4294967291), out
             // `(float)(state >> 9) * 0.00000011920929f`. Inlet 1, element 0 a float:
             // state = (hv_uint32_t) f. hvcc's initial state is a compile-time Python
@@ -2082,7 +2080,7 @@ impl<'a> Sim<'a> {
                 _ => Err(cerr(n, &format!("`__random` has no inlet {}", inlet))),
             }
         } else if nm == PD_RANDOM {
-            // Cycle 116 (w1-pdrandom, D2): Pd's `random` (x_misc.c:57-89, `pdrandom.rs`). Its state starts at the
+            // Pd's `random` (x_misc.c:57-89, `pdrandom.rs`). Its state starts at the
             // box's `random_seed_map` entry (every box has one in the pd modes), its range at the creation arg.
             let pm: Vec<PdAtom<f32>> = msg.iter().map(pd_atom_of).collect();
             let st0 = match self.rand_state.get(&node) {
@@ -2363,7 +2361,7 @@ impl<'a> Sim<'a> {
                 msg
             };
             if let Some(org) = self.seq_origin.get(&node).copied() {
-                // Cycle 41: hvcc's `cMsg_*_sendMessage` builds and sends each local
+                // hvcc's `cMsg_*_sendMessage` builds and sends each local
                 // part in order (ControlMessage.get_C_impl: per part
                 // `msg_init(m, len, msg_getTimestamp(n))`, `msg_setElementToFrom(m,
                 // i, n, k-1)` for `$k`, then every receiver), at an instant that folds
@@ -2435,7 +2433,7 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             "s" | "send" => {
-                // Cycle 41: `cSend_*_sendMessage` calls the grouped receiver,
+                // `cSend_*_sendMessage` calls the grouped receiver,
                 // which calls every receiver's connections in hvcc's order.
                 // The pd modes' lifted build (`line_static`) also routes a send a scheduled dispatch (a `del` bang, a
                 // modelled `line`'s grain tick) reaches, `[s NAME]` and a `;` part alike: Pd's `send_float` /
@@ -2464,7 +2462,7 @@ impl<'a> Sim<'a> {
                 {
                     return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL));
                 }
-                // Cycle 122 (w3-tablelist): under libpd / pdlang a list sent to a table's name is Pd's
+                // Under libpd / pdlang a list sent to a table's name is Pd's
                 // `garray_list`, folded into the simulation's copy of the table.
                 if self.patch.compat.follows_pd() {
                     let nm = self.send_name.get(&node).cloned().unwrap_or_default();
@@ -2579,7 +2577,7 @@ impl<'a> Sim<'a> {
                         Ok(())
                     }
                     0 => {
-                        // Cycle 71 (B79): delay.pd's `__switchcase stop` skips a leading `symbol`
+                        // delay.pd's `__switchcase stop` skips a leading `symbol`
                         // (`[symbol stop(` takes the stop case); a lone `symbol` is refused.
                         let stop = del_is_stop(n, msg)?;
                         let st = self.dels.get_mut(&node).expect("del state");
@@ -2775,7 +2773,7 @@ impl<'a> Sim<'a> {
     }
 }
 
-/// Cycle 44: every (node, inlet) a message out of a `__list` (other than `list
+/// Every (node, inlet) a message out of a `__list` (other than `list
 /// length`, which outputs a fresh float) can reach through any control path
 /// (edges in `#X connect` order, control buses).
 pub(super) fn list_fed_inlets(
@@ -2816,7 +2814,7 @@ pub(super) fn list_fed_inlets(
     seen
 }
 
-/// Cycle 39: the `msg` / `t` nodes whose EVERY outgoing control edge leads (via
+/// The `msg` / `t` nodes whose EVERY outgoing control edge leads (via
 /// further such nodes) to a `print`, with at least one edge — the only places a
 /// symbol atom may travel. Least fixpoint, so a message loop is never included.
 pub(super) fn print_only_nodes(
@@ -2827,11 +2825,11 @@ pub(super) fn print_only_nodes(
     seq_origin: &HashMap<usize, usize>,
     timed: bool,
 ) -> HashSet<usize> {
-    // Cycle 53: on the timed path of a patch with a signal -> control object, `snapshot~` (any
+    // On the timed path of a patch with a signal -> control object, `snapshot~` (any
     // message only stores its timestamp [N2]), `threshold~` (inlet 0: always a no-op; inlet 1:
     // `msg_isFloat` [T3]) and `sig~` (`msg_isFloat` [O2]) never pass a symbol on.
     let sigctl = timed && has_sigctl(patch);
-    // Cycle 40: a control binop is a symbol sink too (`msg_isFloat(m, 0)` false:
+    // A control binop is a symbol sink too (`msg_isFloat(m, 0)` false:
     // the message is dropped on either inlet), and it only ever outputs floats.
     let mut good: HashSet<usize> = patch
         .nodes
@@ -2840,35 +2838,35 @@ pub(super) fn print_only_nodes(
             n.kind == NodeKind::Object
                 && (n.name == "print"
                     || binop_of(&n.name).is_some()
-                    // Cycle 136: `expr` stores only floats (cExpr_onMessage) and outputs floats.
+                    // `expr` stores only floats (cExpr_onMessage) and outputs floats.
                     || n.name == "expr"
-                    // Cycle 42: unops drop a symbol (`msg_isFloat(m, 0)` false; exp's
+                    // unops drop a symbol (`msg_isFloat(m, 0)` false; exp's
                     // `[min]` and wrap's `__cast_f` too) and `bang` turns it into a bang.
                     || unop_of(&n.name).is_some()
                     || is_bang_obj(n)
-                    // Cycle 43: `__cast_b` turns a symbol into a bang; `__var` and
+                    // `__cast_b` turns a symbol into a bang; `__var` and
                     // `__pack` refuse a symbol at fold time (their inlet 1+ never
                     // forward), so a symbol cannot pass them silently.
                     || n.name == HV_CAST_B
                     || n.name == HV_PACK
                     || n.name == HV_UNUSED_INLET
-                    // Cycle 44: `list length` outputs only a float.
+                    // `list length` outputs only a float.
                     || (n.name == HV_LIST
                         && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "length"))
-                    // Cycle 45 (timed path): `del` takes any symbol (`stop` clears, any
+                    // `del` takes any symbol (`stop` clears, any
                     // other is the default case: a bang), `timer` replaces any message.
                     || (timed && matches!(n.name.as_str(), "del" | "delay" | "timer"))
-                    // Cycle 47: `__random` outputs a fresh float on inlet 0 (any
+                    // `__random` outputs a fresh float on inlet 0 (any
                     // message) and ignores a non-float on inlet 1 (`msg_isFloat`).
                     || n.name == HV_RANDOM
-                    // Cycle 116 (w1-pdrandom): Pd's `random` takes `seed` and ignores other symbols; it
+                    // Pd's `random` takes `seed` and ignores other symbols; it
                     // outputs only floats.
                     || n.name == PD_RANDOM
                     // A pd-mode `until` refuses a symbol by name (`Sim::pd_until`) and outputs only bangs.
                     || n.name == PD_UNTIL
                     // A pd-mode `list fromsymbol` takes a symbol and outputs only floats.
                     || n.name == PD_LIST_FROMSYM
-                    // Cycle 50: `__tabread` drops a non-float on inlet 0 and takes a symbol on
+                    // `__tabread` drops a non-float on inlet 0 and takes a symbol on
                     // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
                     // inlet 2 and never sends; the length source outputs one float.
                     || n.name == HV_TABREAD
@@ -2886,11 +2884,11 @@ pub(super) fn print_only_nodes(
     loop {
         let mut grew = false;
         for n in &patch.nodes {
-            // Cycle 41: control sends / receives relay too; a send with no
+            // Control sends / receives relay too; a send with no
             // receiver, a receive with no connection and a `,` / `;` box whose
             // local output is unconnected drop the message (vacuously print-only).
             let bus_obj = is_send_obj(n) || is_recv_obj(n);
-            // Cycle 43: `__var` (forwards a list whose 2nd+ element may be a
+            // `__var` (forwards a list whose 2nd+ element may be a
             // symbol), `__if`, `__switchcase` and `__slice` forward the message.
             let relay = (n.kind == NodeKind::Placeholder && n.name == "msg")
                 || (n.kind == NodeKind::Object && (n.name == "t" || n.name == "trigger"))
@@ -2901,11 +2899,11 @@ pub(super) fn print_only_nodes(
                         || n.name == HV_IF
                         || n.name.starts_with(HV_SWITCH)
                         || n.name == HV_SLICE
-                        // Cycle 44: `__list` forwards (and tags) symbols.
+                        // `__list` forwards (and tags) symbols.
                         || n.name == HV_LIST
                         // A pd-mode `list tosymbol` outputs a symbol.
                         || n.name == PD_LIST_TOSYM
-                        // Cycle 45 (timed path): `pipe` schedules a copy of the whole
+                        // `pipe` schedules a copy of the whole
                         // message (`flush` / `clear` are its commands).
                         || (timed && n.name == "pipe")));
             if !relay || good.contains(&n.index) {
@@ -2927,12 +2925,11 @@ pub(super) fn print_only_nodes(
     }
 }
 
-/// Cycle 131 (w1-pdbinoptrig): what a libpd / pdlang-mode `[trigger]`'s `f` outlet sends for `msg` (Pd 0.56-5
+/// What a libpd / pdlang-mode `[trigger]`'s `f` outlet sends for `msg` (Pd 0.56-5
 /// x_connective.c). A bang, a float, a `symbol` or a `list` message goes to `trigger_list`, whose float outlet
 /// sends `argc ? atom_getfloat(argv) : 0` (a symbol atom gives 0); any other selector goes to
-/// `trigger_anything`, which sends nothing from a float outlet (`None`). Checked by probe
-/// (35ea9b65:harness/evidence/pdbinop-cycle131/probes/).
-/// Cycle 133 (w1-pdbinop): the static-path twin of `qsim::pd_binop_qmsg`: a message into a pd-mode binop as Pd's
+/// `trigger_anything`, which sends nothing from a float outlet (`None`).
+/// The static-path twin of `qsim::pd_binop_qmsg`: a message into a pd-mode binop as Pd's
 /// binop methods see it (`list a b ..` -> `a b ..`, an empty list a bang, `float a ..` -> `a`, `bang` a bang).
 pub(super) fn pd_binop_msg(msg: &[MAtom]) -> Option<Vec<MAtom>> {
     match msg.first().and_then(sym_of) {

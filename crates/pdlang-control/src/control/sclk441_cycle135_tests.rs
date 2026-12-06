@@ -1,12 +1,12 @@
-//! Cycle 135 (w2-sclk441, operator decision K4): pdlang mode's sample clock follows Pd's tick rule at every rate. What
+//! pdlang mode's sample clock follows Pd's tick rule at every rate. What
 //! the patch schedules itself runs at the start of the 64-sample tick that holds its Pd time, and two Pd times that
 //! are equal stay equal (FIFO), as in libpd mode. Pd's clock (`m_sched.c`) is exact: 14112 units per ms in double, a
-//! tick `64 * 14112000 / sr` units. Cycles 123-134 counted 2^-24 samples from the f32 `ms * ((float)sr / 1000)`,
-//! inexact at 44.1 kHz: a metro whose bang lands on a tick start ran a tick early, and FascinationMachineII's
-//! `del 0.75` / `metro 1` tie at 8 ms ran in the wrong order (35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md).
+//! tick `64 * 14112000 / sr` units. A count of 2^-24 samples from the f32 `ms * ((float)sr / 1000)` would be
+//! inexact at 44.1 kHz: a metro whose bang lands on a tick start would run a tick early, and FascinationMachineII's
+//! `del 0.75` / `metro 1` tie at 8 ms in the wrong order.
 //!
-//! Only interfaces that predate cycle 135 are used here (the reference machine `QueuePlan::run_cell`, the JIT of the
-//! ctx module, and the Pd-time functions of rule T), so the same file runs on the old code.
+//! Only the reference machine `QueuePlan::run_cell`, the JIT of the ctx module and the Pd-time functions of rule T
+//! are used here.
 
 use crate::control::*;
 use crate::pdparse::{parse_patch, CompatMode};
@@ -143,8 +143,8 @@ const TIES: [(f32, f32); 4] = [(3.0, 0.75), (1.0, 0.25), (5.0, 1.25), (8.0, 0.5)
 
 /// Two metros from loadbang write 1 (`metro A`) and 2 (`metro B`) into one `sig~` (node 5). At a common time `T` Pd runs
 /// them FIFO: B (set at `T - B`, earlier) then A, so the tick shows A's 1 (no later message in that tick: both periods
-/// exceed the 2.9 ms tick of 22.05 kHz). The old clock put A a few units before B at 44.1 kHz for these pairs
-/// (`35ea9b65:harness/evidence/sclk441-cycle135/tie_pairs.py`).
+/// exceed the 2.9 ms tick of 22.05 kHz). A count of 2^-24 samples puts A a few units before B at 44.1 kHz for these
+/// pairs.
 fn two_metro_patch(a: f32, b: f32) -> String {
     format!(
         "#N canvas 0 0 600 400 12;\n#X obj 30 30 loadbang;\n#X obj 30 60 metro {a};\n#X obj 130 60 metro {b};\n\
