@@ -1,12 +1,11 @@
 # FascinationMachine I-IV in `libpd` mode vs the libpd library: causes and fix order
 
-Cycle 116 diagnosis (w2-fmpd) at master 656fd7de; evidence, commands and Pd 0.56-5 source lines:
-`35ea9b65:harness/evidence/fmpd-cycle116/RESULTS.md`. Bench (1 s): I / II / III / IV = 6.0 / 0.0 / 22.0 / 15.0 dB. The four
-patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` (w1-pdrandom) does not affect them.
+Diagnosed at master 656fd7de. Bench (1 s): I / II / III / IV = 6.0 / 0.0 / 22.0 / 15.0 dB. The four
+patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` in the pd modes does not affect them.
 
 ## Causes, by cost
 
-1. **`vd~` keeps hvcc's rule (B105).** Pd clamps the delay to >= 1.00001 samples and, when the `vd~` sorts before
+1. **`vd~` keeps hvcc's rule.** Pd clamps the delay to >= 1.00001 samples and, when the `vd~` sorts before
    its `delwrite~`, reads from the previous block (`x_zerodel`): a 0 ms `vd~` echoes after 65 samples. pdlang reads
    0 samples back, and in that order puts a fixed delay one sample late. All four patches run their ping-pong
    delays (`pingpong2vd~` / `pingpong2vdhp~`) at 0 ms in the bench (no host Tempo). This alone is the whole 1 s
@@ -14,9 +13,8 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
    start-up transient. A moving delay (`line~` into `vd~`) is a further 45-82 dB gap, off the bench path.
 2. **`metro` keeps hvcc's metro.pd (new).** No argument means 1000 ms in pdlang and 1 ms in Pd; a period <= 0 is one
    sample in pdlang and 1 ms in Pd (`metro_ft1`). FM II's sequencer runs on a bare `metro`, so pdlang plays nothing.
-3. **`pipe` pending bound (B77 / B105).** Once FM II's clock is 1 ms, the run-time queue cannot prove <= 8 pending
-   messages on swinger4's `pipe 0` and refuses the patch. **Fixed in cycle 125** (w2-pipebound,
-   DESIGN-control-runtime section 46): pd modes size each pool to its proven bound (3 and 14 here); Pd holds at
+3. **`pipe` pending bound.** Once FM II's clock is 1 ms, the run-time queue cannot prove <= 8 pending
+   messages on swinger4's `pipe 0` and refuses the patch. **Fixed** (DESIGN-control-runtime section 46): pd modes size each pool to its proven bound (3 and 14 here); Pd holds at
    most 4 (measured).
 4. **`timer` has block resolution (new).** hvcc's timer.pd reads the block time; Pd's reads the logical time of the
    clock. FM II's phoreo divides a measured interval into repeats, so its notes drift (32 vs 36 samples).
@@ -40,20 +38,19 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
 4. iemgui init: emit the saved value of `hsl` / `vsl` (and check `tgl`, `nbx`, `hradio`, `vradio`) at load, in Pd's
    load order (before `[loadbang]`s of the same canvas). Probe `h1`.
 5. The `pipe` bound for FM II's swinger4 (a `pipe 0` behind a 1 ms metro): prove it or lift the 8-slot limit in pd
-   modes (B77). Then re-measure FM II end to end. Done in cycle 125 (below).
+   modes. Then re-measure FM II end to end. Done (below).
 6. Pd's control `line` arithmetic (double, from the segment start) in pd modes, then re-measure FM I / III over
-   4 s and pin what is left (I after 2.0 s, the one-pole kernel rounding). Done in cycle 137 (below).
+   4 s and pin what is left (I after 2.0 s, the one-pole kernel rounding). Done (below).
 
 Order: 1 first (largest, unblocks three patches); 2-5 together unblock FM II (2 and 3 are small, 4 and 5 medium);
 6 only matters for renders past 1 s.
 
-## FascinationMachine II end to end (cycle 125)
+## FascinationMachine II end to end
 
-Measured at cycle125/w2-pipebound (master 83be8a6a + the pipe bound); evidence and commands:
-`35ea9b65:harness/evidence/pipebound-cycle125/RESULTS.md`. FM II now compiles in libpd and pdlang mode.
+Measured at master 83be8a6a + the pipe bound. FM II compiles in libpd and pdlang mode.
 
 - **libpd mode:** 94.26 / 94.20 dB at 1 s, 81.58 / 81.53 dB at 4 s (bench, no host events). With host Tempo
-  events that make the pipes hold messages (4 s): 65.0 dB (Tempo 0) and 64.0 dB (cycle 78's adversarial
+  events that make the pipes hold messages (4 s): 65.0 dB (Tempo 0) and 64.0 dB (an adversarial
   schedule). The pipe is not the gap: the swinger4 pipes' in / out print trace equals Pd's line for line in all
   cases. The first difference is at sample 111 (2.3 ms, |d| > 1e-7; > 1e-5 at 362 ms; never > 1e-3), and the
   SNR falls smoothly (105 dB in the first 0.25 s, 77 dB at 4 s): the shape of a precision drift, not of an event.
@@ -63,12 +60,12 @@ Measured at cycle125/w2-pipebound (master 83be8a6a + the pipe bound); evidence a
   and the control `line` arithmetic (cause 6) feed it. Pin it with a probe of fmperc~ alone.
 - **pdlang mode:** 1.13 / 1.37 dB at 1 and 4 s: pdlang mode renders silence for the first 64 samples where Pd
   starts at sample 0, and stays apart. The same numbers come from master with both swinger4s replaced by `spigot 1`
-  (no `pipe`), so it is not this change; the probable cause is the `sample-clock` deviation (open with the operator,
-  E2), which delivers FM II's 1 ms clock at its own sample. Not pinned.
+  (no `pipe`), so it is not this change; the probable cause is the `sample-clock` deviation (an open question),
+  which delivers FM II's 1 ms clock at its own sample. Not pinned.
 
-### Cycle 126: both gaps pinned (w2-fm2diag)
+### Both gaps pinned
 
-Measured at master 86bfa228; evidence and commands: `35ea9b65:harness/evidence/fm2diag-cycle126/RESULTS.md`.
+Measured at master 86bfa228.
 
 - **libpd mode: fmperc~'s modulator `osc~`.** One fmperc~ per channel under FM II's own triggers is the same gap
   (92.88 / 93.94 dB at 1 s, 81.13 / 82.06 at 4 s); a stand-alone fmperc~ with notes >= 48 is not (113 dB, no
@@ -76,8 +73,8 @@ Measured at master 86bfa228; evidence and commands: `35ea9b65:harness/evidence/f
   is the modulator `osc~` (about 16 Hz: FM II's notes are near MIDI 0), 92.87 / 93.76 dB. Two causes:
   (A) `mtof` is hvcc's `440 * pow(2, (m - 69) / 12)` in float (`src/control/expand.rs`), 1 ulp from Pd's
   `8.17579891564 * exp(0.0577622650 * m)` in double (the reference libpd.a's `mtof`); (B) the run-time queue's
-  `osc~` step keeps the init frequency's low 11 bits (`src/lower/queue_gen.rs`, `freq_to_inc_pd_osc`), cycle 126
-  w1-pdoscmsg's task. A `sig~` before the `osc~` (Pd's output unchanged, byte-identical) gives B's fix: FM II
+  `osc~` step keeps the init frequency's low 11 bits (`src/lower/queue_gen.rs`, `freq_to_inc_pd_osc`; fixed since,
+  `docs/RESEARCH-plib-libpd.md` cause 3). A `sig~` before the `osc~` (Pd's output unchanged, byte-identical) gives B's fix: FM II
   109.09 / 109.00 dB at 1 s, 96.62 / 96.51 at 4 s; with `mtof` equalised as well, 136.84 / 142.82 dB at 4 s, flat,
   the modulator inf. The flat rest (137-147 dB) is in the carrier path and not pinned.
 - **pdlang mode: `sample-clock`, and `line~` rule L under it.** The first fmperc~ note is an in-patch clock message
@@ -89,15 +86,14 @@ Measured at master 86bfa228; evidence and commands: `35ea9b65:harness/evidence/f
   1.37). `osc-1word` costs nothing today (the queue-driven `osc~` already drops the same bits) but will once B is
   fixed: with `mtof` equalised, the 1-word step gives 92.07 / 91.99 dB at 1 s and 79.32 / 79.26 at 4 s.
 
-Proposed fixes (one engineer task each; files in RESULTS.md section 3): A, Pd's `mtof` (and a check of `ftom`,
-`dbtopow`, `dbtorms`, `powtodb`, `rmstodb`) in libpd / pdlang mode; B, w1-pdoscmsg (this cycle); C, only on the
-operator's answer to E2, a pdlang-mode `line~` that starts at its message's own sample; D, after B, list FM II under
+Proposed fixes (one engineer task each): A, Pd's `mtof` (and a check of `ftom`,
+`dbtopow`, `dbtorms`, `powtodb`, `rmstodb`) in libpd / pdlang mode; B, the queue's `osc~` step; C, only if the
+`sample-clock` question is answered that way, a pdlang-mode `line~` that starts at its message's own sample; D, after B, list FM II under
 `osc-1word` in `docs/DESIGN-compat.md` with its measured numbers. Order: B, A, then D; C if asked.
 
 ## FascinationMachine V
 
-Cycle 118 diagnosis (w3-fmv) at master f61fa87e, and at master + Pd's `metro` / `timer` (cycle117/w2-pdmetro with
-its queue-timer patch); evidence and commands: `35ea9b65:harness/evidence/fmv-cycle118/RESULTS.md`. Bench (1 s):
+Diagnosed at master f61fa87e, and at master + Pd's `metro` / `timer` (with its queue-timer patch). Bench (1 s):
 11.44 / 11.19 dB in libpd and pdlang mode, 4.94 / 4.76 dB at 4 s, the same on both builds. The whole gap is in
 birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose inputs are bit-exact or ~87 dB.
 
@@ -133,9 +129,9 @@ birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose in
 Order: 1, then 2. FM V needs nothing from the FM I-IV fixes above (its `metro` has an argument and it has no
 `vd~`, `timer` or `pipe`).
 
-### Cycle 120: fix 1 done, re-measured (w1-pdvcf)
+### Fix 1 done, re-measured
 
-Fix 1 and 2 done in cycle 120 (evidence and commands: `35ea9b65:harness/evidence/pdvcf-cycle120/RESULTS.md`). `vcf~` in
+Fix 1 and 2 are done. `vcf~` in
 libpd / pdlang mode is Pd's `sigvcf_perform` as the reference libpd.a computes it: libpd's Makefile builds Pd
 with gcc `-O3 -ffast-math`, which reorders `ampcorrect * oneminusr * f1` to `(f1 * ampcorrect) * oneminusr`,
 turns both clamps into `maxss` and splits a q <= 0 loop off (`out1 = in * ampcorrect`, `out2 = 0`); the
@@ -148,21 +144,20 @@ FM V vs the libpd library (dB, ch0 / ch1; was 11.44 / 11.19 at 1 s):
 | libpd | 124.77 / 130.63 | 126.09 / 131.94 |
 | pdlang | 122.41 / 124.56 | 123.64 / 125.79 |
 
-Residue (cause 3), located at 1 s in libpd mode (`35ea9b65:harness/evidence/fmv-cycle118/run.sh` variants): it is NOT in
+Residue (cause 3), located at 1 s in libpd mode (tap variants): it is NOT in
 any `vcf~`. Outer vcf~ input `t_vcfin` 118.51 dB, the same with tweetypie's two vcf~s bypassed (`t_vcfin+tw_noq`
 118.63) and with only the first (`t_vcfin+tw_vcfa` 118.64); its output `t_vcfout` 124.77 dB = the bench. It is
 in the `line~` ramps that drive tweetypie: tap `t_line1` (birds.pd's top-level `line~`, node 1, after
 `[$1 300(`) 143.74 / 149.91 dB, first |d| > 1e-3 at sample 10692; taps `t_in0`, `t_in1`, `t_in3`-`t_in5`,
 `t_line45` 136-144 dB; `t_in2` (no line~) inf. Master c961f6a3 gives the same numbers (`t_line1`,
-`t_vcfin+tw_ring`, `t_vcfin+tw_noq`), so it predates this fix; cycle 118 measured these taps inf at f61fa87e,
-before Pd's `metro` (cycle 118 w1-pdmetro) merged, so the messages into those `line~`s are the next place to
+`t_vcfin+tw_ring`, `t_vcfin+tw_noq`), so it predates this fix; these taps were inf at f61fa87e,
+before Pd's `metro` was built, so the messages into those `line~`s are the next place to
 look (not measured here). pdlang mode's extra 2-6 dB is osc-1word (tweetypie's osc~s; not measured here).
 
-## Cycle 137: cause 6 fixed (w1-pdline)
+## Cause 6 fixed
 
 Proposed fix 6 is built: in libpd and pdlang mode a control `line` is Pd's object (`src/control/pdctlline.rs`, the
-`__pd_line` queue primitive and a `__delay` clock); hvcc mode keeps hvcc's line.pd. Evidence and commands:
-`35ea9b65:harness/evidence/pdline-cycle137/RESULTS.md`.
+`__pd_line` queue primitive and a `__delay` clock); hvcc mode keeps hvcc's line.pd.
 
 - FascinationMachine III over 2.2 s, both pd modes: **inf at 22.05, 44.1, 48 and 96 kHz** (master: 14.67, 15.66,
   25.23, 18.84 dB). The gate now has a 3 s FM III row (`FascinationMachineIII@3s`, inf in both baselines).

@@ -1,18 +1,17 @@
-# pd vs hvcc kernels: why vanilla Pd differs (cycle 103, B105 step 1)
+# pd vs hvcc kernels: why vanilla Pd differs
 
 Research only; no compiler change. On every row below, hvcc == pdlang (inf dB), so each gap is between
 hvcc's kernel (which pdlang copies) and Pd's. Sources: Pd 0.56-5 (pure-data `f009fd8d`, archive sha256
 `29ad07f1…` checked), hvcc at `../owl-hvcc-migration/upstream/hvcc/hvcc/` (`generators/ir2c/static/`, abbreviated
-`static/`, and `interpreters/pd2hv/libs/pd/`, abbreviated `libs/`). Evidence: `35ea9b65:harness/evidence/pdkernels-cycle103/`
-(`RESULTS.md` has the commands). Each cause was confirmed by a standalone C model of both kernels. Where the model
+`static/`, and `interpreters/pd2hv/libs/pd/`, abbreviated `libs/`). Each cause was confirmed by a standalone C model of both kernels. Where the model
 is marked "bit for bit", its output equals the real libpd and hvcc renders sample for sample (inf dB, `models.txt`).
 
-Classes: **A** = a behaviour difference (an hvcc choice, approximation or defect) that B105's pd / hvcc switch must
+Classes: **A** = a behaviour difference (an hvcc choice, approximation or defect) that the pd / hvcc mode switch must
 cover; **B** = float rounding or evaluation order, not a behaviour; **C** = unknown.
 
 ## Summary
 
-| measured gap (cycle 102) | cause | status | class |
+| measured gap (the first pdref measurement) | cause | status | class |
 |---|---|---|---|
 | `phasor~ 300` @48 kHz 17.24 dB (138 @44.1 kHz) | the phase step is rounded differently: Pd float32 rounded to nearest, hvcc truncated toward zero | confirmed, bit for bit; sweep 52 / 52 | A |
 | `osc~` 66.28-67.99 dB | hvcc's 5th-order polynomial (66.55 dB from a true cosine) vs Pd's 2048-point table (121.3 dB from it) | confirmed (to 0.01 dB) | A |
@@ -70,9 +69,9 @@ sample for sample.
   Pd, which are the libpd numbers, and `cos~` 117.42 dB (= k_cos110). With Pd's own phase driving hvcc's polynomial
   the result is still 66.56 dB, so the `osc~` gap is the polynomial alone; the phase is negligible next to it.
 - **libpd mode sketch:** Pd's table plus linear interpolation for both objects: 8.2 KB of floats (built at init into
-  RAM, or as rodata; on OWL flash it counts against G4's `.text`). Per sample: an index, two loads and one
-  multiply-add, about what the polynomial costs. This replaces the polynomial that D-OP1 says to keep. B105 asks for
-  exactly that under the pd switch, but the operator should confirm that the hvcc mode keeps the polynomial.
+  RAM, or as rodata; on OWL flash it counts against hvcc mode's `.text` bar). Per sample: an index, two loads and one
+  multiply-add, about what the polynomial costs. This replaces the polynomial in the pd modes only;
+  hvcc mode keeps the polynomial.
 
 ## line~ (A) and message timing (A)
 
@@ -120,20 +119,20 @@ sample for sample.
 
 ## Not covered
 
-- `noise~`: a different generator (cycle 102, -3 dB). A for the switch, not studied here.
+- `noise~`: a different generator (-3 dB). A for the switch, not studied here.
 - The full j2 chain (`phasor~ → cos~ → hip~`, 111.14 dB) was not modelled as one chain; its two parts were.
 
-## What B105 needs (the A list)
+## What the pd / hvcc mode switch needs (the A list)
 
 1. `phasor~` (and `osc~`'s phase): Pd's step rounding and output rounding. This is the largest effect: down to
    ~9 dB at common frequencies.
-2. `osc~` / `cos~`: Pd's 2048-point table with linear interpolation instead of hvcc's polynomials. Ask the operator
-   about D-OP1 for the hvcc mode.
+2. `osc~` / `cos~`: Pd's 2048-point table with linear interpolation instead of hvcc's polynomials, in the pd
+   modes (hvcc mode keeps them).
 3. Message timing: control messages take effect at 64-sample tick starts. `line~` ramps over whole 64-sample blocks
    from the next tick.
 4. `delread~`: round-half-up delays, a full-length delay reachable, Pd's minimum delay (0 / 64). libpd mode should
    also accept 0 ms, which pdlang refuses today.
-5. `noise~`: Pd's generator (from cycle 102).
+5. `noise~`: Pd's generator.
 
 Plan impact: none of the gaps is in libpd's build, so the pd reference stands as built. Item 3 is not a kernel
-choice: it is a scheduler rule for the control plan, and the largest structural part of B105.
+choice: it is a scheduler rule for the control plan, and the largest structural part of the switch.
