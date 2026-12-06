@@ -84,7 +84,7 @@ an automated harness.
    oracle already consumes.
 3. **Three-way SNR cluster:** extend the oracle to cluster {vanilla-Pd, hvcc, pdlang}.
    Report the pairwise SNRs:
-   - `snr(pd, pdlang)` — **the new ground-truth validation** (the headline for G1).
+   - `snr(pd, pdlang)` — **the new ground-truth validation** (the headline result).
    - `snr(pd, hvcc)` — characterizes how far hvcc itself drifts from Pd (informative:
      if this is low, a pdlang-vs-hvcc `inf dB` does NOT prove pdlang matches Pd).
    - `snr(hvcc, pdlang)` — the existing gate, kept.
@@ -94,7 +94,7 @@ an automated harness.
 4. **Benchmark:** add a `pd` column to `ci/run.sh bench` / `BENCH-HISTORY.md` —
    cycles/sample for the libpd renderer alongside hvcc and pdlang, same clock method.
    This answers "is pdlang faster than *Pd itself*", the comparison a Pd user actually
-   cares about (G4), not just faster than hvcc's generated C.
+   cares about, not just faster than hvcc's generated C.
 
 ## 4. Honest caveats / open questions for the Phase-4 spike
 
@@ -123,9 +123,10 @@ driver calls `hv_processInline`), giving a ground-truth `snr(pd, pdlang)` valida
 and a `pd`-vs-`pdlang` cycles/sample number — with `pd -nogui -nrt` + `writesf~` as a
 cross-check. BSD-3, deterministic-by-SNR-cluster, Phase-4 scope only.
 
-## Status (cycle 102)
+## Status
 
-Phase 4b step 1 is built; it is **report-only** and gates nothing.
+The libpd reference renderer and its report are built; `ci/gate.sh pdref-gate` gates pdlang vs libpd per mode
+(`harness/baselines/pdref-pd.json`).
 
 - **Pins:** libpd **0.16.1** (`ba0dc632…`) with vanilla Pd **0.56-5** (`f009fd8d…`, the commit libpd 0.16.1's
   `pure-data` submodule points at), two sha256-checked archives, built static float32 with libpd's default
@@ -137,9 +138,4 @@ Phase 4b step 1 is built; it is **report-only** and gates nothing.
   **750** ticks, not 1500.
 - **Report:** `harness/pdref.py` prints `snr(pd,pdlang)`, `snr(pd,hvcc)`, `snr(hvcc,pdlang)` per channel,
   native target only (the first-named render is the reference). Command, inside the image from the repo root:
-  `python3 harness/pdref.py --bin $CARGO_TARGET_DIR/debug/pdlang --rows 35ea9b65:harness/evidence/libpd-cycle102/rows.txt`.
-- **First rows and numbers:** `35ea9b65:harness/evidence/libpd-cycle102/RESULTS.md` (8 rows, B104's j98d / j98e
-  included).
-- **Not done:** gate wiring (`ci/run.sh`), the `pd` column in `ci/run.sh bench`, wasm / Cortex-M targets, a
-  pd stability (N-rebuild) check, FascinationMachine and OWL library runs, and any noise~ seed alignment (Pd's
-  `noise~` has its own generator, so noise rows compare different random streams).
+  `python3 harness/pdref.py --bin $CARGO_TARGET_DIR/debug/pdlang [--rows FILE]`.

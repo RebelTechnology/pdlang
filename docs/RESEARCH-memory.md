@@ -1,7 +1,7 @@
 # pdlang research: memory model (static ctx, fixed pools, host-placed blocks)
 
 How pdlang manages run-time state, how the reference compilers (hvcc, Faust, Cmajor) manage theirs, and the rules that
-follow. Written 2026-11-17 (operator design session) from the ESC13/ESC14 discussion and the OWL testing in
+follow. Written 2026-11-17 from a design discussion of run-time symbols and `text` storage and the OWL testing in
 `844c83ab:harness/testdata/owl-math/` (summary there).
 
 ## 1. pdlang today
@@ -17,7 +17,7 @@ would be dynamic in Pd is made compile-time instead:
 - A `text`'s line **shapes** (the type vector of each line) are a finite set the compiler computes, so per-line width
   is bounded by the widest known shape — no per-line size cap is needed. The run-time-unbounded dimensions are the
   **line count** per text and the **byte storage** of run-time-created symbols; those get configurable compile-time
-  caps (ESC14: Q1 line-count cap, Q2 symbol pool P*L, Q3 TEXT_SHAPE_CAP as a code-size bound).
+  caps (a line-count cap, a symbol pool P*L, TEXT_SHAPE_CAP as a code-size bound).
 - The message queue is fixed-size; a queued message carries floats (`QV`) and compile-time symbol ids (`QAtom::Id`).
 
 ## 2. The reference compilers
@@ -61,16 +61,16 @@ firmware", `docs/RESEARCH-architecture.md` 1.3). The language omits run-time dyn
 3. **Constant symbols as rodata ids** — better than hvcc's raw pointers, same zero-allocation property.
 4. **Run-time symbols / text** are the one area no reference compiler solves (none supports `text`). pdlang bounds
    them with configurable caps and refuses the genuinely unbounded cases (run-time-length messages, run-time `%g`),
-   each deferred to a backlog item if a measured patch needs it (ESC14).
+   each deferred until a measured patch needs it.
 
 ## 4. Host-placed blocks (the one extension beyond "one fixed ctx")
 
 OWL testing (`844c83ab:harness/testdata/owl-math/`) showed the single-ctx model is all-or-nothing on tiered memory: a ctx
 larger than the fast region lands entirely in slow SDRAM, including hot per-sample state, costing 3-5x on
-delay/table-heavy patches. The extension (backlog item "Memory layout: split the ctx into blocks the host can place",
-5f589be6) groups ctx state into blocks by access class (hot per-sample first; each large delay line / table its own
+delay/table-heavy patches. The extension (split the ctx into blocks the host can place)
+groups ctx state into blocks by access class (hot per-sample first; each large delay line / table its own
 block), exports a block table (size, alignment, access estimate), and lets the host place each block. Single-tier
 hosts allocate the blocks back-to-back and behave as today. This keeps every property of section 1 (caller-owned, no
 globals, no internal allocation) and changes only placement, so output stays bit-exact. It is the mechanism the
-ESC14 symbol-pool / text storage would use to live outside the hot ctx.
+symbol-pool / text storage would use to live outside the hot ctx.
 The design (block model, ABI, code sites, per-patch measurements, build steps): `docs/DESIGN-memory.md`.
