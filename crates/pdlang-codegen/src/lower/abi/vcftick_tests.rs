@@ -1,10 +1,10 @@
 //! The pd modes' `vcf~` in tick runs (`eval::PD_TICK_RUN_KEY`): on the root canvas its samples store the unflushed
 //! state and take no block count (`kernels::pd_vcf_step`'s `run`), and the run that ends a tick flushes the stored
 //! re / im (`PD_BIGORSMALL`, d_osc.h:185-188), as for a pd `cpole~`; a cut tick keeps the per-sample count (a
-//! `vcf~` in a `switch~` canvas is refused, so none runs switched). The output is Pd's bit for bit (`pdvcf_cycle120_tests::model`) in the block loop of a patch with
+//! `vcf~` in a `switch~` canvas is refused, so none runs switched). The output is Pd's bit for bit (`pdvcf_tests::model`) in the block loop of a patch with
 //! a control plan, for every split of the samples into host calls (the sample loop's own tick-run header is
-//! `pdvcf_cycle120_tests::pd_vcf_flushes_state_once_per_block`).
-use super::super::pdvcf_cycle120_tests::{model, run, same, MODES};
+//! `pdvcf_tests::pd_vcf_flushes_state_once_per_block`).
+use super::super::pdvcf_tests::{model, run, same, MODES};
 use super::super::*;
 use super::noalias_tests::ctx_module;
 use pdlang_front::pdparse::CompatMode;

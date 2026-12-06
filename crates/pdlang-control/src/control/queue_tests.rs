@@ -77,7 +77,7 @@ fn lines_flat(q: &QueuePlan, sr: f64, samples: u64) -> Vec<String> {
         .collect()
 }
 
-/// The probes of harness/testdata/fm10-cycle74/probes: their hand-written goldens (= hvcc native + emcc, phase A)
+/// The probes of harness/testdata/fm10/probes: their hand-written goldens (= hvcc native + emcc, phase A)
 /// from the SHARED program and from the flat one; each probe's receiver is reached from two places, so the plan
 /// has at least one outlined body.
 #[test]
@@ -87,8 +87,8 @@ fn share74_probes_match_goldens_shared_and_flat() {
         "p74b_tbb_same_send_twice",
         "p74c_del_metro_shared_body_rearm",
     ] {
-        let q = qplan(&read(&ev(&format!("fm10-cycle74/probes/{}.pd", stem))));
-        let g: Vec<String> = read(&ev(&format!("fm10-cycle74/probes/{}.golden.txt", stem)))
+        let q = qplan(&read(&ev(&format!("fm10/probes/{}.pd", stem))));
+        let g: Vec<String> = read(&ev(&format!("fm10/probes/{}.golden.txt", stem)))
             .lines()
             .map(|s| s.to_string())
             .collect();
@@ -104,8 +104,8 @@ fn share74_probes_match_goldens_shared_and_flat() {
 #[test]
 fn share74_negative_differs() {
     let stem = "n74_tbb_shared_body_state_not_kept";
-    let q = qplan(&read(&ev(&format!("fm10-cycle74/probes/{}.pd", stem))));
-    let g: Vec<String> = read(&ev(&format!("fm10-cycle74/probes/{}.golden.txt", stem)))
+    let q = qplan(&read(&ev(&format!("fm10/probes/{}.pd", stem))));
+    let g: Vec<String> = read(&ev(&format!("fm10/probes/{}.golden.txt", stem)))
         .lines()
         .map(|s| s.to_string())
         .collect();
@@ -217,13 +217,13 @@ fn targets_match_goldens() {
             1,
         ),
         (
-            td("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.pd"),
-            td("timedmodel-cycle44/probes/t2_metro_stopped_by_del_timer.golden.txt"),
+            td("timedmodel/probes/t2_metro_stopped_by_del_timer.pd"),
+            td("timedmodel/probes/t2_metro_stopped_by_del_timer.golden.txt"),
             1,
         ),
         (
-            td("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd"),
-            td("judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.golden.txt"),
+            td("metro-pipe-probes/probes/j12_metro_stop_pipe_del_trunc.pd"),
+            td("metro-pipe-probes/probes/j12_metro_stop_pipe_del_trunc.golden.txt"),
             1,
         ),
     ] {
@@ -293,7 +293,7 @@ fn capacity_refused_at_compile_time() {
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     // 2 pending (j12's `7 \, 8` into `pipe 3`) is fine
     let q = qplan(&read(&td(
-        "judge-probes-cycle44/probes/j12_metro_stop_pipe_del_trunc.pd",
+        "metro-pipe-probes/probes/j12_metro_stop_pipe_del_trunc.pd",
     )));
     assert!(q.delays.iter().any(|d| d.bound == 2));
 }

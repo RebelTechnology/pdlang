@@ -171,7 +171,7 @@ pub struct Patch {
     /// for a flat patch): per CONTROL `outlet` of a flattened sub-canvas -- dropped from `nodes` by the splice, its index still
     /// `canvas base + ordinal` -- the nodes connected into it inside its canvas (connection order). hvcc keeps every
     /// such outlet as a `__outlet` object of its graph, a LEAF there whether the parent connects it or not (quotes
-    /// fm6-cycle70 [O8] [O9] [O10]); `lower::HvGraphs` models it for the run-time-queue snapshot~ order.
+    /// fm6 [O8] [O9] [O10]); `lower::HvGraphs` models it for the run-time-queue snapshot~ order.
     pub hv_outlets: std::collections::BTreeMap<usize, Vec<usize>>,
     /// The canvas tree of EITHER flattening (Compat::Hvcc front end only; empty for a flat patch):
     /// `canvases`' entries for S5, and the same `(parent id, ordinal)` for a sub-patch the historical
@@ -383,7 +383,7 @@ impl Patch {
 /// An object whose raw arg tokens are kept in `body`: a `loadbang`
 /// (libs/pd/loadbang.pd passes its argument TEXT to `r __hv_init \$1`) and a control
 /// `r` / `receive` of the name `__hv_init` (pd2hv's PdReceiveObject takes int() of the
-/// argument string as the receiver's priority; quotes init-cycle85 J02, J06).
+/// argument string as the receiver's priority; quotes init J02, J06).
 pub(crate) fn keeps_hv_init_raw(name: &str, first_arg: Option<&str>) -> bool {
     name == "loadbang" || (matches!(name, "r" | "receive") && first_arg == Some("__hv_init"))
 }
@@ -741,7 +741,7 @@ pub fn sig_src_node(n: &Node) -> bool {
 
 /// The internal class of a sub-patch `inlet~` the S5 flattening KEEPS as
 /// an identity signal node (hvcc keeps the sub-patch as a `__graph` whose inlet buffer IS the parent
-/// source's, quotes sigsub-cycle62 [V1] [V12]). A Pd token has no space, so no `#X obj` can spell it.
+/// source's, quotes sigsub [V1] [V12]). A Pd token has no space, so no `#X obj` can spell it.
 pub const SIG_LET_IN: &str = "@let inlet~";
 /// The kept sub-patch `outlet~` (its buffer IS the inner source's, [V12]).
 pub const SIG_LET_OUT: &str = "@let outlet~";
@@ -1404,7 +1404,7 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                         // (the same PdAudioIoObject int() parse, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [P2]).
                         // `loadbang` and `r` / `receive __hv_init` keep
                         // their raw arg tokens too: hvcc's receiver priority is int() of the
-                        // argument TEXT (quotes init-cycle85 J02, J06).
+                        // argument TEXT (quotes init J02, J06).
                         let body = if (name == "dac~"
                             || name == "adc~"
                             || name == "print"

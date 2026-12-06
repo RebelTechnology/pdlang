@@ -4880,8 +4880,8 @@ fn mark_process_aliasing<'ctx>(
 pub(super) mod hostgui;
 
 #[cfg(test)]
-#[path = "pdlangblock_cycle141_tests.rs"]
-mod pdlangblock_cycle141_tests;
+#[path = "pdlangblock_tests.rs"]
+mod pdlangblock_tests;
 
 #[cfg(test)]
 #[path = "vreadseed_tests.rs"]

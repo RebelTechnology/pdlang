@@ -171,7 +171,7 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 2. Expand `ftom~` / `powtodb~` / `rmstodb~` by hvcc's abstraction bodies (§2), so hvcc's own mul+add→fma fusion
    reproduces (`powtodb~` / `rmstodb~`: 1 fma each; `ftom~`: 0).
 3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
-   (`harness/corpus-errors.txt:95-97`, patches `harness/testdata/sigbr-cycle38/herr/e0{3,4,5}_*.pd`), replacing them
+   (`harness/corpus-errors.txt:95-97`, patches `harness/testdata/sigbr/herr/e0{3,4,5}_*.pd`), replacing them
    with a still-refused shape under a new diagnostic per the B26 contract. Add sweep rows (the two probes here are
    ready: `log2/m1_ftom_ramp.pd`, `log2/m2_powtodb_rmstodb.pd`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the B30 non-finite rule already scores matching −inf).
@@ -190,9 +190,9 @@ Evidence: `35ea9b65:harness/evidence/log2-cycle41.txt` (index) and `35ea9b65:har
 - **`__log2~f`** = `UnOp::Log2` in `crates/pdlang-codegen/src/lower/` (`log2_f32`, `kernels.rs`): `declare float @logf(float)` (external), ONE call per
   `__log2~f` carrying the call-site attribute `nobuiltin`, then `fmul float f0x3FB8AA3B, %logf` (constant first, `LOG2_K =
   f32::from_bits(0x3FB8_AA3B)`; a unit test parses hvcc's literal `1.442695040888963` and checks the bits). No `llvm.log*`,
-  no `log2f`, no fast-math flag. Same IR on native / wasm32 / thumbv7em (`log2-cycle41/ir_quotes.txt`). The linked
+  no `log2f`, no fast-math flag. Same IR on native / wasm32 / thumbv7em (`log2/ir_quotes.txt`). The linked
   objects resolve it from the target libc: native `logf@GLIBC_2.27`; wasm wasi-libc `logf` (defined in the linked
-  module); ARM newlib `logf` + `__ieee754_logf` (`log2-cycle41/arm_link_symbols.txt`).
+  module); ARM newlib `logf` + `__ieee754_logf` (`log2/arm_link_symbols.txt`).
 - **Abstractions**, §2 / §3 op for op: `ftom~` = `maxnum(x,0)` → `fmul 0x3DFA7ED2` → log2 → `fmul 12` (0 fma);
   `powtodb~` / `rmstodb~` = `maxnum(x,0)` → log2 → `llvm.fma(log2, k, 100)` → `maxnum(·,0)` (1 fma each, = hvcc's
   `__hv_fma_f`). No fusion across the abstraction boundary (as `mtof~`): `l8_chain` (`ftom~ → +~ 0.25`) keeps hvcc's count.
@@ -204,7 +204,7 @@ Evidence: `35ea9b65:harness/evidence/log2-cycle41.txt` (index) and `35ea9b65:har
 - **Still refused** (new diagnostics, `log2_family_checks`; B26 rows `herr41_e01`–`e03` replace `herr38_e03`–`e05`):
   a creation argument (hvcc ACCEPTS `ftom~ 5` and ignores it, its process() is the bare body — measured, not lowered),
   an edge into inlet 1 (hvcc REFUSES it: `connects to out-of-range let`), and no signal into inlet 0 (hvcc feeds its
-  ZERO buffer straight into `__hv_log2_f`, dropping the `max~ 0` — measured, not lowered). `log2-cycle41/herr/hvcc_on_refusals.txt`.
+  ZERO buffer straight into `__hv_log2_f`, dropping the `max~ 0` — measured, not lowered). `log2/herr/hvcc_on_refusals.txt`.
 - **ARM newlib `logf` agreement (R15): UNKNOWN** (no ARM run, D16): the image has no newlib source and no `qemu-arm`, so
   newlib's fdlibm `__ieee754_logf` cannot be run on the host. Per the core-library rule nothing is worked around; ARM
   rows are link-only as before.

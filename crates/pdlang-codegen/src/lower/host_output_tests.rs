@@ -251,7 +251,7 @@ fn jit_equals_reference_host_output() {
     assert_eq!(cases.len(), 13);
     for p in ["p55a_two_outs_one_instant", "p55b_noteout_from_del"] {
         let b = format!(
-            "{}/testdata/midiout-cycle55/probes/{}",
+            "{}/testdata/midiout/probes/{}",
             env!("CARGO_MANIFEST_DIR"),
             p
         );

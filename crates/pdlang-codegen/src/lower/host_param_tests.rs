@@ -256,7 +256,7 @@ const PROBES: [&str; 6] = [
 
 fn probe(p: &str) -> (String, String) {
     let b = format!(
-        "{}/testdata/hvparam-cycle58/probes/{}",
+        "{}/testdata/hvparam/probes/{}",
         env!("CARGO_MANIFEST_DIR"),
         p
     );

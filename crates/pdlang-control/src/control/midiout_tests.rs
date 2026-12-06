@@ -125,7 +125,7 @@ fn host_send_order_vs_receive_and_print() {
 #[test]
 fn midi_out_refusals() {
     // `midiout` is lowered (r55_01 `midiin` -> `midiout` is retired from corpus-errors; the
-    // forms f87_mo23 / mo24 are the same shape and MATCH hvcc). The tests of its rules are midiout_cycle89_tests.rs.
+    // forms f87_mo23 / mo24 are the same shape and MATCH hvcc). The tests of its rules are midiout_hv_tests.rs.
     let _ = plan("#N canvas 0 0 100 100 10;\n#X obj 0 0 midiin;\n#X obj 0 30 midiout;\n#X connect 0 0 1 0;\n");
     // r55_02 (noteout beside a msg -> osc~ frequency) and notein -> noteout + osc~ lower;
     // an env~ (signal -> control) coupling is refused with the object's text and the failing edge.

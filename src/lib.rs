@@ -32,4 +32,4 @@ pub use pdlang_front::{expr, pdlex, pdparse, pdtree};
 /// The control-layer tests that lower a patch, moved out of `src/control/` so the control
 /// layer's test code names neither `lower` nor `inkwell`.
 #[cfg(test)]
-mod control_lowering_cycle184_tests;
+mod control_lowering_tests;

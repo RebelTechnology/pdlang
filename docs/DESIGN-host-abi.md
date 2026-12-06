@@ -336,7 +336,7 @@ cost).
 before; a plan the admitted receivers make too big is built again without them, each left out with the queue's cause
 (`build_queue_hosts`). Measured, FascinationMachine V's thumbv7em object `.text` with all 17 of its sent buses named
 (`--host-receive=1001-intensity,1002-artic-r,...`): hvcc mode 22496 B (20036 under `--host-receive-all`, 19242 with
-none exposed), pdlang mode 41232 B (36976, 35182). Unit test `hostall_cycle94_tests`
+none exposed), pdlang mode 41232 B (36976, 35182). Unit test `hostall_tests`
 `sent_receives_exposed_by_name_are_not_capped`; the `hvfpar-h94*-hvcc` rows (`--host-receive-all`) keep their caps.
 
 ## 8. What `-fhost-gui` (478a4fad) reuses
@@ -373,8 +373,8 @@ unchanged: the header word and payload of section 3 with floats and bang only, t
 methods with a run-time length (section 2), host-reachable cold inlets as cells. Files: `control/build_queue.rs`,
 `control/qsim.rs`, `control/host.rs`, `control/queue.rs`, `control/plan.rs`, `lower/queue_init.rs`,
 `lower/queue_gen.rs`, and the ~25 JIT unit tests in `crates/pdlang-codegen/src/lower/` that send host messages
-(`host_input_tests.rs`, `host_param_tests.rs`, `hvqueue_cycle121_tests.rs`, `pdqueue_cycle122_tests.rs`,
-`pdsample_cycle124_tests.rs`, ...), whose expectations must not move. Gates: `quick`, `full`'s plib / plibpd /
+(`host_input_tests.rs`, `host_param_tests.rs`, `hvqueue_tests.rs`, `pdqueue_tests.rs`,
+`pdsample_tests.rs`, ...), whose expectations must not move. Gates: `quick`, `full`'s plib / plibpd /
 fmpd / pdref legs unchanged; irdiff in every mode differs only in rows with host receivers (named); the M4 / M7
 `.text` table of OWL-PROFILING section 26 re-measured (the step's own AFTER numbers).
 

@@ -4,7 +4,7 @@
 //! Unconnected, it is DC 1 (cos 0) in the pd modes. In pdlang mode a bare `osc~` runs the exact kernel
 //! (`osc-1word` needs a constant |f| >= max_sr/512 with an empty left inlet).
 
-use crate::lower::pdosc_cycle105_tests::{ir, jit, left};
+use crate::lower::pdosc_tests::{ir, jit, left};
 use crate::lower::*;
 use inkwell::context::Context;
 use pdlang_front::pdparse::CompatMode;

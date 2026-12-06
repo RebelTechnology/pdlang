@@ -7,7 +7,7 @@
 //! it is libpd mode's unflagged form. The gated rows against libpd are the compliance suite's `tests/cases/maxnm.mk`.
 
 use crate::compile::{self, Target};
-use crate::lower::pdosc_cycle105_tests::ir;
+use crate::lower::pdosc_tests::ir;
 use pdlang_front::pdparse::CompatMode;
 
 /// `osc~ 220` (and `osc~ 330` into inlet 1 when `two`) `-> <obj> -> dac~` (both channels).

@@ -33,16 +33,16 @@ use super::{
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
 
 #[cfg(test)]
-#[path = "ctlexpr_cycle136_tests.rs"]
-mod ctlexpr_cycle136_tests;
+#[path = "ctlexpr_tests.rs"]
+mod ctlexpr_tests;
 
 #[cfg(test)]
-#[path = "ctlexpr_q_cycle138_tests.rs"]
-mod ctlexpr_q_cycle138_tests;
+#[path = "ctlexpr_q_tests.rs"]
+mod ctlexpr_q_tests;
 
 #[cfg(test)]
-#[path = "ctlexpr_pd_cycle139_tests.rs"]
-mod ctlexpr_pd_cycle139_tests;
+#[path = "ctlexpr_pd_tests.rs"]
+mod ctlexpr_pd_tests;
 
 /// The refusal of an `expr` the static loadbang fold does not reach. It is raised
 /// with [`TIMED_QUEUE_REFUSAL`]'s text after it, so the timed path's caller takes the patch to the run-time control

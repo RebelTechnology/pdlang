@@ -1,0 +1,332 @@
+# hvcc's own result on the cycle-58 targets + probes (gen_c.py; do not edit by hand)
+# hvcc: /opt/hvcc-venv/bin/python  tests: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests
+
+==== test-extern_names_capitals: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-extern_names_capitals.pd
+stage pd2hv: has_error=False
+stage hv2ir: has_error=False
+stage hvcc: has_error=True
+  ERROR EMPTY: Conflicting input parameter names '_1_Test' and '_1_test', make sure that capital letters are not the only difference.
+stage ir2c: has_error=False
+stage ir2c_perf: has_error=False
+seed-stable (PYTHONHASHSEED 0/1/2 give the same externs): True
+IR extern receivers:
+  _1_Test: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "type": "float"}, "display": "1_Test", "extern": "param", "hash": "0x36DD2148"}
+  _1_test: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "type": "float"}, "display": "1_test", "extern": "param", "hash": "0xA9855A"}
+IR extern sends:
+Heavy_heavy.h parameter enums:
+    HV_HEAVY_PARAM_IN__1_TEST = 0x36DD2148, // 1_Test
+    HV_HEAVY_PARAM_IN__1_TEST = 0xA9855A, // 1_test
+  } Hv_heavy_ParameterIn;
+Heavy_heavy.cpp getParameterInfo:
+  int Heavy_heavy::getParameterInfo(int index, HvParameterInfo *info) {
+    if (info != nullptr) {
+      switch (index) {
+        case 0: {
+          info->name = "1_Test";
+          info->hash = 0x36DD2148;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 1: {
+          info->name = "1_test";
+          info->hash = 0xA9855A;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        default: {
+          info->name = "invalid parameter index";
+          info->hash = 0;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 0.0f;
+          info->defaultVal = 0.0f;
+          break;
+        }
+      }
+    }
+    return 2;
+  }
+
+==== HeavyTest: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/owl/HeavyTest.pd
+stage pd2hv: has_error=False
+stage hv2ir: has_error=False
+stage ir2c: has_error=False
+stage ir2c_perf: has_error=False
+seed-stable (PYTHONHASHSEED 0/1/2 give the same externs): True
+IR extern receivers:
+  Osc1: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "A"}, "display": "Osc1", "extern": "param", "hash": "0x7841FAAB"}
+  Osc2: {"attributes": {"default": 0.5, "max": 0.75, "min": 0.25, "raw": "B"}, "display": "Osc2", "extern": "param", "hash": "0x465CD313"}
+  Osc3: {"attributes": {"default": 800.0, "max": 4000.0, "min": 400.0, "raw": "C"}, "display": "Osc3", "extern": "param", "hash": "0x13F3AB70"}
+IR extern sends:
+  {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "F"}, "display": "Send1", "extern": "param", "hash": "0xC924F731", "name": "Send1"}
+  {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "G"}, "display": "Send2", "extern": "param", "hash": "0x6E9B1C8D", "name": "Send2"}
+Heavy_heavy.h parameter enums:
+    HV_HEAVY_PARAM_IN_OSC1 = 0x7841FAAB, // Osc1
+    HV_HEAVY_PARAM_IN_OSC2 = 0x465CD313, // Osc2
+    HV_HEAVY_PARAM_IN_OSC3 = 0x13F3AB70, // Osc3
+  } Hv_heavy_ParameterIn;
+    HV_HEAVY_PARAM_OUT_SEND1 = 0xC924F731, // Send1
+    HV_HEAVY_PARAM_OUT_SEND2 = 0x6E9B1C8D, // Send2
+  } Hv_heavy_ParameterOut;
+Heavy_heavy.cpp getParameterInfo:
+  int Heavy_heavy::getParameterInfo(int index, HvParameterInfo *info) {
+    if (info != nullptr) {
+      switch (index) {
+        case 0: {
+          info->name = "Osc1";
+          info->hash = 0x7841FAAB;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 1: {
+          info->name = "Osc2";
+          info->hash = 0x465CD313;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.25f;
+          info->maxVal = 0.75f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 2: {
+          info->name = "Osc3";
+          info->hash = 0x13F3AB70;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 400.0f;
+          info->maxVal = 4000.0f;
+          info->defaultVal = 800.0f;
+          break;
+        }
+        default: {
+          info->name = "invalid parameter index";
+          info->hash = 0;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 0.0f;
+          info->defaultVal = 0.0f;
+          break;
+        }
+      }
+    }
+    return 3;
+  }
+
+==== witch-template: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/owl/witch-template.pd
+stage pd2hv: has_error=False
+stage hv2ir: has_error=False
+stage ir2c: has_error=False
+stage ir2c_perf: has_error=False
+seed-stable (PYTHONHASHSEED 0/1/2 give the same externs): True
+IR extern receivers:
+  Button2: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "B2"}, "display": "Button2", "extern": "param", "hash": "0x3FE62CA"}
+  Button3: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "B3"}, "display": "Button3", "extern": "param", "hash": "0x5A2BA728"}
+  GainL: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "A"}, "display": "GainL", "extern": "param", "hash": "0xA987D13C"}
+  GainR: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "B"}, "display": "GainR", "extern": "param", "hash": "0xA6892699"}
+  Osc: {"attributes": {"default": 60.0, "max": 100.0, "min": 40.0, "raw": "C"}, "display": "Osc", "extern": "param", "hash": "0xD71EB4D8"}
+  OscGain: {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "D"}, "display": "OscGain", "extern": "param", "hash": "0x43C499E7"}
+  Rate: {"attributes": {"default": 1000.0, "max": 10.0, "min": 4000.0, "raw": "E"}, "display": "Rate", "extern": "param", "hash": "0xC09CC12B"}
+IR extern sends:
+  {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "B5"}, "display": "Button5", "extern": "param", "hash": "0x32D53404", "name": "Button5"}
+  {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "B6"}, "display": "Button6", "extern": "param", "hash": "0x6C2EF00A", "name": "Button6"}
+  {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "raw": "G"}, "display": "Ramp", "extern": "param", "hash": "0x77B87CEF", "name": "Ramp"}
+  {"attributes": {"default": 0.0, "max": 1.0, "min": -1.0, "raw": "F"}, "display": "Sine", "extern": "param", "hash": "0xA99A7A35", "name": "Sine"}
+Heavy_heavy.h parameter enums:
+    HV_HEAVY_PARAM_IN_BUTTON2 = 0x3FE62CA, // Button2
+    HV_HEAVY_PARAM_IN_BUTTON3 = 0x5A2BA728, // Button3
+    HV_HEAVY_PARAM_IN_GAINL = 0xA987D13C, // GainL
+    HV_HEAVY_PARAM_IN_GAINR = 0xA6892699, // GainR
+    HV_HEAVY_PARAM_IN_OSC = 0xD71EB4D8, // Osc
+    HV_HEAVY_PARAM_IN_OSCGAIN = 0x43C499E7, // OscGain
+    HV_HEAVY_PARAM_IN_RATE = 0xC09CC12B, // Rate
+  } Hv_heavy_ParameterIn;
+    HV_HEAVY_PARAM_OUT_BUTTON5 = 0x32D53404, // Button5
+    HV_HEAVY_PARAM_OUT_BUTTON6 = 0x6C2EF00A, // Button6
+    HV_HEAVY_PARAM_OUT_RAMP = 0x77B87CEF, // Ramp
+    HV_HEAVY_PARAM_OUT_SINE = 0xA99A7A35, // Sine
+  } Hv_heavy_ParameterOut;
+Heavy_heavy.cpp getParameterInfo:
+  int Heavy_heavy::getParameterInfo(int index, HvParameterInfo *info) {
+    if (info != nullptr) {
+      switch (index) {
+        case 0: {
+          info->name = "Button2";
+          info->hash = 0x3FE62CA;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 1: {
+          info->name = "Button3";
+          info->hash = 0x5A2BA728;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 2: {
+          info->name = "GainL";
+          info->hash = 0xA987D13C;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 3: {
+          info->name = "GainR";
+          info->hash = 0xA6892699;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 4: {
+          info->name = "Osc";
+          info->hash = 0xD71EB4D8;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 40.0f;
+          info->maxVal = 100.0f;
+          info->defaultVal = 60.0f;
+          break;
+        }
+        case 5: {
+          info->name = "OscGain";
+          info->hash = 0x43C499E7;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 1.0f;
+          info->defaultVal = 0.5f;
+          break;
+        }
+        case 6: {
+          info->name = "Rate";
+          info->hash = 0xC09CC12B;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 4000.0f;
+          info->maxVal = 10.0f;
+          info->defaultVal = 1000.0f;
+          break;
+        }
+        default: {
+          info->name = "invalid parameter index";
+          info->hash = 0;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 0.0f;
+          info->defaultVal = 0.0f;
+          break;
+        }
+      }
+    }
+    return 7;
+  }
+
+==== g58_recv: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/gen/g58_recv.pd
+stage pd2hv: has_error=False
+stage hv2ir: has_error=False
+stage ir2c: has_error=False
+stage ir2c_perf: has_error=False
+seed-stable (PYTHONHASHSEED 0/1/2 give the same externs): True
+IR extern receivers:
+  Cutoff: {"attributes": {"default": 440.0, "max": 2000.0, "min": 20.0, "type": "float"}, "display": "Cutoff", "extern": "param", "hash": "0x1DEC0007"}
+IR extern sends:
+Heavy_heavy.h parameter enums:
+    HV_HEAVY_PARAM_IN_CUTOFF = 0x1DEC0007, // Cutoff
+  } Hv_heavy_ParameterIn;
+Heavy_heavy.cpp getParameterInfo:
+  int Heavy_heavy::getParameterInfo(int index, HvParameterInfo *info) {
+    if (info != nullptr) {
+      switch (index) {
+        case 0: {
+          info->name = "Cutoff";
+          info->hash = 0x1DEC0007;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 20.0f;
+          info->maxVal = 2000.0f;
+          info->defaultVal = 440.0f;
+          break;
+        }
+        default: {
+          info->name = "invalid parameter index";
+          info->hash = 0;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 0.0f;
+          info->defaultVal = 0.0f;
+          break;
+        }
+      }
+    }
+    return 1;
+  }
+Heavy_heavy.cpp cReceive_uukbhQbE_sendMessage:
+  void Heavy_heavy::cReceive_uukbhQbE_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+    cPrint_onMessage(_c, m, "P");
+  }
+Heavy_heavy.cpp constructor:
+  Heavy_heavy::Heavy_heavy(double sampleRate, int poolKb, int inQueueKb, int outQueueKb)
+      : HeavyContext(sampleRate, poolKb, inQueueKb, outQueueKb) {
+    
+  }
+
+==== g58_send: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/gen/g58_send.pd
+stage pd2hv: has_error=False
+stage hv2ir: has_error=False
+stage ir2c: has_error=False
+stage ir2c_perf: has_error=False
+seed-stable (PYTHONHASHSEED 0/1/2 give the same externs): True
+IR extern receivers:
+IR extern sends:
+  {"attributes": {"default": 0.5, "max": 1.0, "min": 0.0, "type": "float"}, "display": "Level", "extern": "param", "hash": "0x3D02EA21", "name": "Level"}
+Heavy_heavy.h parameter enums:
+    HV_HEAVY_PARAM_OUT_LEVEL = 0x3D02EA21, // Level
+  } Hv_heavy_ParameterOut;
+Heavy_heavy.cpp getParameterInfo:
+  int Heavy_heavy::getParameterInfo(int index, HvParameterInfo *info) {
+    if (info != nullptr) {
+      switch (index) {
+        default: {
+          info->name = "invalid parameter index";
+          info->hash = 0;
+          info->type = HvParameterType::HV_PARAM_TYPE_PARAMETER_IN;
+          info->minVal = 0.0f;
+          info->maxVal = 0.0f;
+          info->defaultVal = 0.0f;
+          break;
+        }
+      }
+    }
+    return 0;
+  }
+Heavy_heavy.cpp cReceive_5Nwrki9m_sendMessage:
+  void Heavy_heavy::cReceive_5Nwrki9m_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+    cPrint_onMessage(_c, m, "L");
+  }
+Heavy_heavy.cpp cReceive_mvEsOrL4_sendMessage:
+  void Heavy_heavy::cReceive_mvEsOrL4_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+    cMsg_659znJb1_sendMessage(_c, 0, m);
+  }
+Heavy_heavy.cpp cSend_2ufKoUA4_sendMessage:
+  void Heavy_heavy::cSend_2ufKoUA4_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
+    if (_c->getSendHook() != nullptr) _c->getSendHook()(_c, "Level", 0x3D02EA21, m);
+    cReceive_5Nwrki9m_sendMessage(_c, 0, m);
+  }
+Heavy_heavy.cpp constructor:
+  Heavy_heavy::Heavy_heavy(double sampleRate, int poolKb, int inQueueKb, int outQueueKb)
+      : HeavyContext(sampleRate, poolKb, inQueueKb, outQueueKb) {
+    
+    // schedule a message to trigger all loadbangs via the __hv_init receiver
+    scheduleMessageForReceiver(0xCE5CC65B, msg_initWithBang(HV_MESSAGE_ON_STACK(1), 0));
+  }

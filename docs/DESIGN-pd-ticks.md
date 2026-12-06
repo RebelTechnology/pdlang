@@ -213,7 +213,7 @@ Evidence: `35ea9b65:harness/evidence/pdqticks-cycle106/RESULTS.md`. Section 6 st
   then `A += TPT` and it pops the least `(s, insertion)` node while `s < A`, re-scanning after each body. A `Sched`
   sets its child at `pd_time(cur, ms)` (rule X: `metro` and every re-arm count from the node's own exact time; a flush
   keeps the flusher's `cur`). A body's ts is the delivery sample `now`, so a print's ts and `system currentTime` are the
-  sample the message runs at. `run_cell` traces one cell per sample for the tests (`control/pdqticks_cycle106_tests.rs`).
+  sample the message runs at. `run_cell` traces one cell per sample for the tests (`control/pdqticks_tests.rs`).
 - `lower/queue_init.rs`, `queue_gen.rs`: the 4r block in libpd mode (`docs/STATE-ABI.md`, "the run-time queue on Pd's
   64-sample tick"): an f64 `s` per node in place of the u32 ts, f32 ms in the delay and constant-ms words, and eight
   words at the end (`pmin`, `cur`, `A`, `TPT`). `pdlang_q_run` has a pd form (`build_queue_run_pd`); `QStmt::Sched`
@@ -243,7 +243,7 @@ Evidence: `35ea9b65:harness/evidence/pdline-cycle107/RESULTS.md`. Section 6 step
 - `control/pdline.rs`: the reference model `PdLine` (seven cells: ticksleft, value, inc, target, biginc, f, retarget),
   `pd_line_nticks(ms, sr)` (`(int)((float) ms * ((float) sr / 64000))`, at least 1), `pd_line_is_ramp` (`ms > 0`) and
   `pd_bigorsmall` (`m_pd.h:940-945`). `PdLine::sample(now)` is the kernel one sample at a time. Unit tests
-  (`lower/pdline_cycle107_tests.rs`) check it bit for bit against a C copy of `d_ctl.c`
+  (`lower/pdline_tests.rs`) check it bit for bit against a C copy of `d_ctl.c`
   (`35ea9b65:harness/evidence/pdline-cycle107/pdline_model.c`, ten scripted cases: 100 ms at 48 / 44.1 kHz, 10.5 ms, two ramps
   in one tick, a jump, a stop mid-ramp, a denormal start value, a ramp to a tiny target, 1 ms at 32 kHz, retargets
   every 7 ms) and against cycle 103's `line_model.c`.
@@ -416,12 +416,12 @@ What changed (libpd and pdlang mode only; hvcc mode emits master's IR):
   at the next tick start, rule H).
 - **Timed path, a changing stored list** (`control/sim.rs`, `Some("send")`): the print events are ordinary events of
   the send's instant instead of `deferred` ones, so no `tdv_*` table is emitted. Gated by `PD_LS_SEND_SYNC` (false on
-  the branch; `crates/pdlang-codegen/testdata/pdsends-cycle114/pdprint109-sync.patch` sets it and updates
-  `lower/pdprint_cycle109_tests.rs`, which pinned the deferral).
+  the branch; `crates/pdlang-codegen/testdata/pdsends/pdprint109-sync.patch` sets it and updates
+  `lower/pdprint_tests.rs`, which pinned the deferral).
 
 Tests: `lower/queue_delivery_tests.rs` `pd_semi_sends_same_tick_in_order`, `pd_semi_send_depth_first`,
 `pd_list_store_send_same_tick` (host blocks 64 / 512 / 32 / 37); `lower/timed_delivery_tests.rs`
-`pd_list_store_send_synchronous_timed` (with the patch); `control/pdsends_cycle114_tests.rs` (the rewrite; hvcc mode
+`pd_list_store_send_synchronous_timed` (with the patch); `control/pdsends_tests.rs` (the rewrite; hvcc mode
 unchanged).
 
 Limits (C6): a `list store` whose list changes is still refused on the run-time queue, and one whose receiver feeds
@@ -479,7 +479,7 @@ threshold~'s state runs before that tick's threshold~ clock, as in Pd (FIFO by s
 
 Pd 0.56-5 (`d_delay.c`, `d_ugen.c`, `g_canvas.c` at pure-data `f009fd8d`). Evidence, probes and commands:
 `35ea9b65:harness/evidence/pdvd-cycle117/RESULTS.md`; code: `crates/pdlang-codegen/src/lower/delay.rs` (`pd_writer_first`, `pd_canvas_sort`,
-`pd_vd_ir`), tests `crates/pdlang-codegen/src/lower/delay/pdvd_cycle117_tests.rs`.
+`pd_vd_ir`), tests `crates/pdlang-codegen/src/lower/delay/pdvd_tests.rs`.
 
 **The order model.** A delay reader (`delread~`, `vd~`, `delread4~`) gets `x_zerodel` = 0 when its `delwrite~`'s
 `dsp` already ran in this DSP sort, else the block size (d_delay.c:284-285, 407-408). The sort number is one counter
@@ -522,7 +522,7 @@ sub-patch can differ (not measured). A multichannel `delwrite~` / `vd~` is not l
 
 Pd 0.56-5 (`g_canvas.c`, `g_slider.c`, `g_toggle.c`, `g_numbox.c`, `g_radio.c` at pure-data `f009fd8d`). Evidence,
 probes and commands: `35ea9b65:harness/evidence/iemguiinit-cycle120/RESULTS.md`; code: `crates/pdlang-control/src/control/desugar.rs`
-(`iemgui_init_value`, `lower_iemgui_init`), tests `crates/pdlang-control/src/control/iemguiinit_cycle120_tests.rs`.
+(`iemgui_init_value`, `lower_iemgui_init`), tests `crates/pdlang-control/src/control/iemguiinit_tests.rs`.
 
 **What Pd does.** When a patch loads, Pd sends `loadbang` to every object that has the method (`canvas_loadbang`,
 g_canvas.c:1138-1180). An `hsl` / `vsl` / `tgl` / `nbx` / `hradio` / `vradio` whose init flag is set (bit 0 of its
@@ -594,8 +594,8 @@ History: cycle 124 delivered every message at its own sample; cycle 129 replaced
   start (rule S), and `snapshot~` returns the last sample of the last whole tick. A patch-scheduled `lop~` / `hip~`
   cutoff takes effect from its tick, as in libpd mode.
 - Measured: `35ea9b65:harness/evidence/pdhost-cycle129/RESULTS.md` ("The rule as built"); unit tests
-  `crates/pdlang-codegen/src/lower/pdsample_cycle124_tests.rs` (rewritten in cycle 129). Cycle 135's clock:
-  `35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md`, unit tests `crates/pdlang-control/src/control/sclk441_cycle135_tests.rs` (`metro` / `del`
+  `crates/pdlang-codegen/src/lower/pdsample_tests.rs` (rewritten in cycle 129). Cycle 135's clock:
+  `35ea9b65:harness/evidence/sclk441-cycle135/RESULTS.md`, unit tests `crates/pdlang-control/src/control/sclk441_tests.rs` (`metro` / `del`
   / two-metro ties against Pd's double clock and libpd mode at 22.05-96 kHz, reference machine and JIT).
 
 ## Control `line` as built (cycle 137, w1-pdline, D2)
@@ -640,7 +640,7 @@ Pd changes it at 256 (31.75 dB, `35ea9b65:harness/evidence/exprleg-cycle145/RESU
 - Unchanged: the deferred `list store` sends (4qa-4qe) keep their delivery rule; `threshold~`'s bangs keep rule S.
 - `block_loop_kind` still excludes timed plans (`lower/abi.rs`). Whether they could take the block loop now:
   `35ea9b65:harness/evidence/timedtick-cycle146/RESULTS.md`.
-- Unit tests: `crates/pdlang-codegen/src/lower/pdtimed_cycle146_tests.rs` (`del 2 / 4 / 6` into `sig~` with a `snapshot~`, 48 and
+- Unit tests: `crates/pdlang-codegen/src/lower/pdtimed_tests.rs` (`del 2 / 4 / 6` into `sig~` with a `snapshot~`, 48 and
   44.1 kHz, host buffers 64 / 37 / 1 / 512: the pd modes at 64 / 192 / 256 and 64 / 128 / 256, hvcc at its own sample).
 
 Limits (C6): the pdlang-mode time is `round(s * 2^16)` of the f64 `s`, exact for every sum of delays whose ms has at

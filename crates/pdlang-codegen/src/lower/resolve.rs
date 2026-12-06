@@ -2670,7 +2670,7 @@ fn resolve_math(
             //   mtof~:    x *~ 0.057762265046662 -> exp~ -> *~ 8.175798915643707
             //   dbtopow~: x -~ 100 -> *~ 0.230258509299405 -> exp~
             //   dbtorms~: x -~ 100 -> *~ 0.115129254649702 -> exp~
-            // Generated C (harness/testdata/sigbr-cycle38/hvcc_process_samphold_mtof.txt):
+            // Generated C (harness/testdata/sigbr/hvcc_process_samphold_mtof.txt):
             // `__hv_var_k_f(.., 0.057762265046662f ..); __hv_mul_f; __hv_exp_f;
             // __hv_mul_f(.., 8.175798915643707f)` and `__hv_sub_f(x, 100.0f);
             // __hv_mul_f(.., 0.230258509299405f); __hv_exp_f` — no fma inside (no
@@ -3848,7 +3848,7 @@ fn resolve_cyclone(
 }
 
 /// A kept sub-patch `inlet~` / `outlet~` is a buffer pass-through
-/// (hvcc's `__graph` let, quotes sigsub-cycle62 [V12]): its value is its OWN inlet list folded
+/// (hvcc's `__graph` let, quotes sigsub [V12]): its value is its OWN inlet list folded
 /// as hvcc's `cascade_expansion` does ([V10]; the parent's connections into a sub-patch inlet,
 /// the child's into an outlet), no arithmetic of its own. In hvcc mode every shape hvcc gives its
 /// zero buffer, and every message through a let, is refused before lowering
@@ -3919,7 +3919,7 @@ fn resolve_sig_let(
 }
 
 #[cfg(test)]
-mod pdrpole_cycle123_tests;
+mod pdrpole_tests;
 
 /// A bare `osc~` (no creation argument) in every mode (`resolve_osc`).
 #[cfg(test)]

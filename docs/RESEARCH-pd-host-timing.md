@@ -134,7 +134,7 @@ depth-first (Pd's `binbuf_eval`; a box with no local part sends nothing to its o
 remote part as the local one); (b) a `list store` with a constant stored list fed only by `[send <name>(` boxes into
 those boxes holding the list -> `[s name]` (Pd's `list_store_send`). On the timed path, a `list store` whose list
 changes (`set`, right inlet; probe p52c) prints in its trigger's instant instead of at the next block start, behind
-`control::PD_LS_SEND_SYNC` (off on the w2-sends branch; `crates/pdlang-codegen/testdata/pdsends-cycle114/pdprint109-sync.patch` turns
+`control::PD_LS_SEND_SYNC` (off on the w2-sends branch; `crates/pdlang-codegen/testdata/pdsends/pdprint109-sync.patch` turns
 it on and updates the cycle-109 test that pinned the deferral). Measured vs libpd (48 kHz, host blocks 64 / 512 / 32 /
 37): h09, h10, d1 (`metro` -> `[; ry $1(`), d2 (a 2-element stored list), d3 (two `;` sends, one triggering another),
 d4 (`t b b` into two `;` boxes, from outlet 1 too), and p52c with the patch: inf on every channel, prints in Pd's order

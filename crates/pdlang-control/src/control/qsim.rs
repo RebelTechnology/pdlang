@@ -805,7 +805,7 @@ impl QMemo {
     }
 }
 
-/// A `set` (a symbol on `__tabread` inlet 1, quotes fm9-cycle73 [C3] [C4]) on the
+/// A `set` (a symbol on `__tabread` inlet 1, quotes fm9 [C3] [C4]) on the
 /// run-time queue: the read-only table lowering does not re-target a table at run time.
 pub(crate) const QUEUE_TABSET_REFUSAL: &str = "a `set` naming another table into `tabread` on the run-time control \
      queue (it re-targets the table at run time) is not lowered (the queue lowers `tabread` of its own read-only \
@@ -4012,7 +4012,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let nm = n.name.as_str();
-        // libs/pd/tabread.pd on the run-time queue ([`queue_tabread`], quotes fm9-cycle73 [C3] [C4]). `__tablen`
+        // libs/pd/tabread.pd on the run-time queue ([`queue_tabread`], quotes fm9 [C3] [C4]). `__tablen`
         // (tabread.pd's `symbol $1` -> `table $1 length` -> system) outputs `(float) hTable_getLength` of the
         // creation-arg table; `__tabread` inlet 0: a float f >= 0 with (hv_uint32_t) f < size outputs buffer[f],
         // anything else nothing; inlet 1 (`set`): its own table is a no-op, another table (a run-time re-target) is
@@ -7981,12 +7981,12 @@ impl<'a> QSim<'a> {
 }
 
 #[cfg(test)]
-#[path = "atomset_cycle292_tests.rs"]
-mod atomset_cycle292_tests;
+#[path = "atomset_tests.rs"]
+mod atomset_tests;
 
 #[cfg(test)]
-#[path = "nbxset_cycle293_tests.rs"]
-mod nbxset_cycle293_tests;
+#[path = "nbxset_tests.rs"]
+mod nbxset_tests;
 
 #[cfg(test)]
 #[path = "msgset_tests.rs"]

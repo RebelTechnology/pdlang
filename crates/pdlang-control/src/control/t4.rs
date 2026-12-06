@@ -8,7 +8,7 @@ use super::{
 };
 
 #[cfg(test)]
-mod t4_cycle157_tests;
+mod t4_tests;
 
 /// REFUSES a plan body holding a [`QStmt::Loop`]. T4's
 /// per-burst counting walk ([`T4Walk::walk`]) assumes a finite branching body with no run-time-counted loop; a loop
@@ -26,7 +26,7 @@ pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
 // ---- T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
 // between resets, a metro spaces the resets, a modulo counter gates the sends), proven for sr >= TIMED_SR_FLOOR_HZ ------
 //
-// docs/DESIGN-control-runtime.md section 43, crates/pdlang-control/testdata/fm14-cycle78/design.txt (T4.0-T4.5). Switch ON only (it is
+// docs/DESIGN-control-runtime.md section 43, crates/pdlang-control/testdata/fm14/design.txt (T4.0-T4.5). Switch ON only (it is
 // reached through Rule I's declared ranges), LAST in the chain, only for a delay every earlier rule (Rule T included)
 // refused.
 

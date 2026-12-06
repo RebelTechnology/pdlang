@@ -25,14 +25,14 @@ fn ev(name: &str) -> String {
         .expect("evidence patch")
 }
 
-/// A probe of `fm7-cycle71`, a fixture of pdlang-codegen (whose `lower/fm7_cycle71_tests.rs` reads it too).
+/// A probe of `fm7`, a fixture of pdlang-codegen (whose `lower/fm7_tests.rs` reads it too).
 fn fm7(name: &str) -> String {
     std::fs::read_to_string(format!(
-        "{}/../pdlang-codegen/testdata/fm7-cycle71/probes/{}",
+        "{}/../pdlang-codegen/testdata/fm7/probes/{}",
         env!("CARGO_MANIFEST_DIR"),
         name
     ))
-    .expect("fm7-cycle71 probe")
+    .expect("fm7 probe")
 }
 
 /// The compliance suite's hvcc-mode refusal patch `name` (`tests/patches/hvrefused/`, also its `refused` rows).
@@ -155,7 +155,7 @@ fn event_table_test_delay() {
 /// during the first one runs after all three (probe t1).
 #[test]
 fn fifo_ties_t1() {
-    let p = tplan(&ev("timedmodel-cycle44/probes/t1_del_same_sample_fifo.pd"));
+    let p = tplan(&ev("timedmodel/probes/t1_del_same_sample_fifo.pd"));
     assert_eq!(
         tr(&p, 48000.0, 1024),
         vec![
@@ -179,7 +179,7 @@ fn ms_to_samples_truncation_and_sr_dependent_order() {
     assert_eq!(ms2samples(-3.0, 48000.0), 0);
     assert_eq!(ts_eval(&[5.0, 5.0], 44100.0), 440);
     assert_eq!(ts_eval(&[10.0], 44100.0), 441);
-    let p = tplan(&ev("ctltimed-cycle45/probes/c6_sr_dependent_order.pd"));
+    let p = tplan(&ev("ctltimed/probes/c6_sr_dependent_order.pd"));
     assert!(p.leaves.len() >= 2, "the order is sr-dependent: a guard");
     assert_eq!(
         tr(&p, 48000.0, 1024),
@@ -204,9 +204,7 @@ fn ms_to_samples_truncation_and_sr_dependent_order() {
 /// re-stamped to now), a right-inlet change before a re-trigger.
 #[test]
 fn cancellation_retrigger_stop_clear_flush() {
-    let c1 = tplan(&ev(
-        "ctltimed-cycle45/probes/c1_del_retrigger_rightinlet.pd",
-    ));
+    let c1 = tplan(&ev("ctltimed/probes/c1_del_retrigger_rightinlet.pd"));
     assert_eq!(
         tr(&c1, 48000.0, 1024),
         vec![
@@ -215,9 +213,7 @@ fn cancellation_retrigger_stop_clear_flush() {
             row(672, "print", "A")
         ]
     );
-    let t3 = tplan(&ev(
-        "timedmodel-cycle44/probes/t3_pipe_pending_flush_slots.pd",
-    ));
+    let t3 = tplan(&ev("timedmodel/probes/t3_pipe_pending_flush_slots.pd"));
     assert_eq!(
         tr(&t3, 48000.0, 1024),
         vec![
@@ -227,7 +223,7 @@ fn cancellation_retrigger_stop_clear_flush() {
             row(288, "print", "5")
         ]
     );
-    let c2 = tplan(&ev("ctltimed-cycle45/probes/c2_pipe_clear_between.pd"));
+    let c2 = tplan(&ev("ctltimed/probes/c2_pipe_clear_between.pd"));
     assert_eq!(
         tr(&c2, 48000.0, 100 * 1024),
         vec![
@@ -295,7 +291,7 @@ fn timed_refusals() {
         assert!(p.timed.is_none() && p.queue.is_some(), "{}", f);
     }
     for f in ["r03_self_rearming_del.pd", "r05_flush_reenters_pipe.pd"] {
-        let pd = ev(&format!("ctltimed-cycle45/herr/{}", f));
+        let pd = ev(&format!("ctltimed/herr/{}", f));
         let p = ControlPlan::build(&parse_patch(&pd).unwrap())
             .unwrap()
             .unwrap();
@@ -315,7 +311,7 @@ fn timed_refusals() {
 }
 
 /// The retired corpus-errors shapes (and a `,` message in a dispatch) lower on
-/// the timed path with the trace hvcc printed (ctltimed-cycle45/retired/*.golden.txt).
+/// the timed path with the trace hvcc printed (ctltimed/retired/*.golden.txt).
 #[test]
 fn retired_shapes_lower() {
     for (f, want) in [
@@ -352,7 +348,7 @@ fn retired_shapes_lower() {
             vec![row(48, "print", "1"), row(48, "print", "2")],
         ),
     ] {
-        let p = tplan(&ev(&format!("ctltimed-cycle45/{}", f)));
+        let p = tplan(&ev(&format!("ctltimed/{}", f)));
         assert_eq!(tr(&p, 48000.0, 1024), want, "{}", f);
     }
 }
@@ -391,7 +387,7 @@ fn tplan_in(pd: &str, compat: crate::pdparse::CompatMode) -> TimedPlan {
 #[test]
 fn full_delay_drops_in_hvcc_and_keeps_in_pd() {
     use crate::pdparse::CompatMode;
-    let r04 = ev("ctltimed-cycle45/herr/r04_nine_pending_pipe.pd");
+    let r04 = ev("ctltimed/herr/r04_nine_pending_pipe.pd");
     let pi22 = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/testdata/forms-probes/probes/f72_pi22.pd"

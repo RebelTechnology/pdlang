@@ -13,7 +13,7 @@
 //!
 //! The strings are glibc's `sprintf` ([`mkfn_float`], [`mkfn_symbol`], [`mkfn_bang`]; the conversions, flags,
 //! width, precision and `h` / `hh` / `l` / `ll` lengths formatted here as glibc does, pinned against the image's
-//! glibc by `crates/pdlang-control/testdata/mkfn-cycle197/glibc_rows.tsv`). Every string is made by the compiler:
+//! glibc by `crates/pdlang-control/testdata/mkfn/glibc_rows.tsv`). Every string is made by the compiler:
 //!
 //! * a constant input (a float, a symbol, a bang; a creation argument is one) is the constant `symbol` message of
 //!   its string;

@@ -180,7 +180,7 @@ fn jit_equals_reference_host_input() {
         "p54d_touch_int",
     ] {
         let b = format!(
-            "{}/testdata/midiin-cycle54/probes/{}",
+            "{}/testdata/midiin/probes/{}",
             env!("CARGO_MANIFEST_DIR"),
             p
         );
@@ -340,7 +340,7 @@ fn jit_equals_reference_plain_host_receivers() {
     let h = |n: &str| pdlang_control::control::hv_hash_str(n);
     let probe = |n: &str| {
         std::fs::read_to_string(format!(
-            "{}/crates/pdlang-codegen/testdata/hostr-cycle93/probes/{}.pd",
+            "{}/crates/pdlang-codegen/testdata/hostr/probes/{}.pd",
             root, n
         ))
         .unwrap()
@@ -511,10 +511,7 @@ fn golden_lines(text: &str) -> Vec<(u32, String, String)> {
 /// hash with no receiver has no input entry to send to (the reference answers 1: hvcc queues it and drops it, quote HA08).
 #[test]
 fn jit_equals_reference_and_hvcc_for_sent_host_receivers() {
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/testdata/hostall-cycle94/probes"
-    );
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/hostall/probes");
     for (stem, name) in [
         ("h94a_sent_name", "hostM"),
         ("h94b_two_senders", "q"),

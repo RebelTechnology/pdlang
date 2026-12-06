@@ -9,7 +9,7 @@
 //! (`PD_TAB_NAME_OPEN_REFUSAL`) and `pd_tab_set_names`' own `set $k` refusal (the non-run-time helper). The
 //! per-sample read and its 0-for-unknown are the p208 rows of the compliance test suite (tests/cases/vanobj.mk),
 //! the writer's per-sample write its p209 rows; the writer's full-graph lowering is tested in
-//! src/control_lowering_cycle184_tests.rs (`tabwsetrt`), which links the codegen.
+//! src/control_lowering_tests.rs (`tabwsetrt`), which links the codegen.
 use super::super::*;
 use super::*;
 use crate::pdparse::CompatMode;
@@ -353,7 +353,7 @@ fn an_in_range_table_another_tabwrite_tilde_writes_stays_refused() {
         body += &table("pn", [1, 2, 3]);
         // The control plan lowers (the queue builds the selector); codegen's reader `alts` refuse the pn1 candidate
         // `tabwrite~` writes. The refusal lives in the codegen, tested full-graph in
-        // src/control_lowering_cycle184_tests.rs; here the queue still plans the box with pn1 in its narrowed list.
+        // src/control_lowering_tests.rs; here the queue still plans the box with pn1 in its narrowed list.
         let p = pt(&body, m);
         let n = p.node(10).expect("the reader");
         let q = queue(&p);

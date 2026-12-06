@@ -198,7 +198,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
     `compiles` and `refused`.
   - `EXT_PATH.<patch> := <folder>`: a patch with a class pdlang has no built-in descriptor for (Pd's `loop~`, the
     `cases/extpath.mk` rows), the descriptor folder relative to `ROOT_DIR`, the repository root by default
-    (`harness/testdata/extpath-cycle287/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
+    (`harness/testdata/extpath/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
     folder>` and links the class's C as for a built-in external (above). Only pdlang's side reads it: libpd carries
     the class itself, or an `ORACLE_C` argument links it into the oracle. Per patch, not per family, so a row of any
     family can load a descriptor. `make validate` fails on a value that is not one folder under `ROOT_DIR`.

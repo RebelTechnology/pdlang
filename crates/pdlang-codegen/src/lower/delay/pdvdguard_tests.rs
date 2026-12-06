@@ -6,7 +6,7 @@
 //! port of Pd 0.56-5's `sigdelwrite_perform` + `sigvd_perform` (`src/d_delay.c` at f009fd8d, lines 125-170 and
 //! 342-391) at the canvas's block length, through the ctx ABI at host blocks of 64, 512 and 37 samples.
 
-use super::pdvd_cycle117_tests::{bits, pd_interp, tree, vd_patch};
+use super::pdvd_tests::{bits, pd_interp, tree, vd_patch};
 use super::*;
 use crate::lower::*;
 use inkwell::context::Context;
@@ -50,7 +50,7 @@ fn render(text: &str, mode: CompatMode, sr: f64, n: usize, call: usize) -> (Vec<
 /// Pd's `sigdelwrite_perform` + `sigvd_perform` at block length `n` (`x_vecsize`, the canvas's block): the line `x`
 /// written by a `delwrite~ <wms>` (`c_n = pd_cn_bs`, 4 guard samples before the ring), read by a vd~ with delay
 /// `dms` (ms per sample) that Pd runs after (`writer_first`) or before the writer in each block. At `n` = 64 this
-/// is `pdvd_cycle117_tests::pd_ref_in`.
+/// is `pdvd_tests::pd_ref_in`.
 pub(super) fn pd_ref_n(
     x: &[f32],
     dms: &[f32],
@@ -167,7 +167,7 @@ fn the_reference_at_block_64_is_cycle_117s() {
     for wf in [false, true] {
         for compat in MODES {
             let a = pd_ref_n(&x, &dms, 48000.0, 1.0, wf, compat, 64);
-            let b = super::pdvd_cycle117_tests::pd_ref_in(&x, &dms, 48000.0, 1.0, wf, compat);
+            let b = super::pdvd_tests::pd_ref_in(&x, &dms, 48000.0, 1.0, wf, compat);
             assert_eq!(bits(&a), bits(&b));
         }
     }
@@ -199,7 +199,7 @@ fn reader_first_window_across_the_ring_end_matches_pd() {
 #[test]
 fn writer_first_window_across_the_ring_end_matches_pd() {
     // the writer first: delsamps = 48 * ms, limit 48 (1 ms); the sweep stays below the band (delsamps < 47: Pd's newer
-    // slot there is x[t + 63], `pdvdband_cycle132_tests` `writer_first_band_differs_only_at_tick_zero`)
+    // slot there is x[t + 63], `pdvdband_tests` `writer_first_band_differs_only_at_tick_zero`)
     for mode in MODES {
         check_root(1.0, &sweep("7", 0.48, 0.49), true, 48000.0, mode, 64 * 120);
         // 44.1 k: limit 44 (0.998 ms), the band from 0.975 ms

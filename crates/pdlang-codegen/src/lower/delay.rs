@@ -91,7 +91,7 @@ pub(super) struct DelayReader {
 /// the read head equals the write head): hvcc's `order_signal_objects` puts
 /// every `__tabwrite~f` (a leaf) with its not-yet-ordered input chain before the
 /// readers that are not in that chain. Measured in hvcc's GENERATED `process()`
-/// (`harness/testdata/delay-cycle32/`): write-then-read for the
+/// (`harness/testdata/delay/`): write-then-read for the
 /// verbatim patch, for a `delread~` placed BEFORE the `delwrite~` in file order,
 /// for two readers, and read-then-write when the reader feeds its own writer
 /// (feedback). Shapes whose order was NOT verified are hard errors: a reader in
@@ -845,7 +845,7 @@ pub(super) fn pd_dsp_walk(patch: &Patch) -> Option<PdDspWalk> {
 /// objects, kept signal lets and child boxes, newest first, a child box being ONE object whose signal connections are
 /// those into its `inlet~` lets and out of its `outlet~` lets. When the sort schedules a box, the child canvas's own
 /// chain is added there (`canvas_dsp` -> `canvas_dodsp` from the box's `dsp` method); inside it an `inlet~` is a
-/// source. Measured: probes `crates/pdlang-codegen/testdata/pdsnapfanin-cycle133/probes/n*.pd`. `None` when a `~` object or let
+/// source. Measured: probes `crates/pdlang-codegen/testdata/pdsnapfanin/probes/n*.pd`. `None` when a `~` object or let
 /// lies in a canvas outside the tree, a signal edge comes from a class pdlang does not know as signal-only, or a box
 /// has 2+ connected signal outlets whose outlet numbers are not known (a box's outlets are walked in outlet order,
 /// `Patch::outlet_ranks`, which the S5 flattening fills). An `inlet~` the
@@ -1844,7 +1844,7 @@ pub(super) fn pd_vd_ir<'ctx>(
 /// An edge from a SIGNAL outlet into `delread~`'s inlet 0 (its
 /// `inlet delay-ms`, a control inlet in hvcc's libs/pd/delread~.pd) carries nothing in hvcc: the
 /// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, quotes
-/// `harness/testdata/fm8-cycle72/hvcc_quotes.txt`) and
+/// `harness/testdata/fm8/hvcc_quotes.txt`) and
 /// the signal buffer it is given is read by no object (the generated C computes the source and drops the
 /// buffer, measured on `d72a`). Vanilla Pd refuses to make a signal -> control connection (the edge is
 /// dropped at load), so both leave the delay at its creation argument. True only for a source pdlang knows
@@ -2668,7 +2668,7 @@ impl DelayPlan {
         use std::collections::HashSet;
         let ancestors = |start: usize| Self::build_ancestors(patch, start);
         // vd~: hvcc's order verified (generated process(),
-        // `harness/testdata/vd-cycle33/`) for a vd~ outside every writer's input chain (read
+        // `harness/testdata/vd/`) for a vd~ outside every writer's input chain (read
         // after all writes) and for a vd~ in ITS OWN writer's chain (feedback:
         // read before the write). A vd~ in another table's writer chain, or a
         // vd~ whose delay-time chain contains a delay-line read, is unverified.
@@ -2831,15 +2831,15 @@ impl DelayPlan {
 
 // Signal fan-in into `delwrite~`.
 #[cfg(test)]
-mod fanin_cycle95_tests;
+mod fanin_tests;
 #[cfg(test)]
-mod pddelay_cycle105_tests;
+mod pddelay_tests;
 // Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
-mod pdvd_cycle117_tests;
+mod pdvd_tests;
 // Pd's vd~ at the last sample below its clamp.
 #[cfg(test)]
-mod pdvdband_cycle132_tests;
+mod pdvdband_tests;
 // A pd-mode vd~ over its guarded ring at the ring's edges (`PD_VD_GUARD`).
 #[cfg(test)]
 mod pdvdguard_tests;
@@ -2848,18 +2848,18 @@ mod pdvdguard_tests;
 mod pdvdrun_tests;
 
 #[cfg(test)]
-mod pdvdfloat_cycle139_tests;
+mod pdvdfloat_tests;
 // A control message into a pd-mode delread~'s delay-time inlet (the run-time queue).
 #[cfg(test)]
-mod delreadq_cycle286_tests;
+mod delreadq_tests;
 // The capped delay pool, root `$0` delay-line names and order-free table readers (pd modes).
 #[cfg(test)]
 mod precision_tests;
 #[cfg(test)]
-mod sprayloops_cycle287_tests;
+mod sprayloops_tests;
 // Pd's DSP order in place of hvcc's per-graph refusals in the pd modes; sub-patch box outlet ranks.
 #[cfg(test)]
-mod pdorder_cycle288_tests;
+mod pdorder_tests;
 // A signal table writer beside a delay line inside a sub-patch, in Pd's order (pd modes).
 #[cfg(test)]
 mod tabwrite_order_tests;
@@ -2868,7 +2868,7 @@ mod tabwrite_order_tests;
 mod tabdel_hv_tests;
 // An adc~ in Pd's delay-read order.
 #[cfg(test)]
-mod pdadc_cycle123_tests;
+mod pdadc_tests;
 // A delay line's feedback through `send~` / `receive~`, and a control-fed `lop~`'s `sig~ 0`, in Pd's order (pd modes).
 #[cfg(test)]
 mod sendfb_tests;

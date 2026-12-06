@@ -301,11 +301,11 @@ pub(crate) use pipebound::{
 pub use pipebound::{with_max_pending_messages, PD_DELAY_SLOTS_FLAG_MAX, PD_DELAY_SLOTS_MAX};
 pub(crate) mod build_queue;
 #[cfg(test)]
-mod pipebound_cycle125_tests;
+mod pipebound_tests;
 // The pd-mode capped delay pool (`delay-pool-cap`): a delay no rule bounds keeps the pool cap
 // (`pd_delay_slots_max`, `--max-pending-messages`) and drops.
 #[cfg(test)]
-mod sprayloops_cycle287_tests;
+mod sprayloops_tests;
 pub use build_queue::q_tabsel_target;
 pub use build_queue::{
     build_queue, pd_ctl_edge, q_hv_tabw_target, q_tabosc_target, q_tabplay_target, q_tabw_target,
@@ -394,22 +394,22 @@ pub(in crate::control) use rule_t::{fold_points, restart_walk};
 #[cfg(test)]
 pub(in crate::control) use timed::{decide_le, dominated, le_constraint, R_FLOOR, SIGCTL_NEW};
 #[cfg(test)]
-mod delreadtime_cycle286_tests;
+mod delreadtime_tests;
 /// hvcc's init receivers and loadbang priority arguments, the symbolatom text, `until <arg>`.
 #[cfg(test)]
-mod hvinit_cycle85_tests;
+mod hvinit_tests;
 #[cfg(test)]
-mod pdbinop_cycle131_tests;
+mod pdbinop_bang_tests;
 #[cfg(test)]
-mod pdbinop_cycle133_tests;
+mod pdbinop_ops_tests;
 #[cfg(test)]
-mod pdline_cycle137_tests;
+mod pdline_tests;
 #[cfg(test)]
-mod pdmetro_cycle117_tests;
+mod pdmetro_tests;
 #[cfg(test)]
-mod pdrandom_cycle116_tests;
+mod pdrandom_tests;
 #[cfg(test)]
-mod pdrecvorder_cycle132_tests;
+mod pdrecvorder_tests;
 
 /// One compile-time message atom.
 #[derive(Clone, Debug, PartialEq)]
@@ -677,15 +677,15 @@ mod tests;
 /// The two signal-subpatch refusal tests, here rather than in `crates/pdlang-front/src/pdtree.rs` so the front end
 /// names no `crate::control` item even in test code.
 #[cfg(test)]
-mod sigsub_cycle181_tests;
+mod sigsub_tests;
 
 /// `lower_pd_sends` (Pd's synchronous `;` / `list store` sends in libpd / pdlang mode).
 #[cfg(test)]
-mod pdsends_cycle114_tests;
+mod pdsends_tests;
 
 /// Vanilla Pd's `value` / `v` in libpd / pdlang mode (`lower_pd_values`, the queue's cell).
 #[cfg(test)]
-mod value_cycle154_tests;
+mod value_tests;
 
 /// The fed-name ordering trap in the pd-mode plan routing (a name switch together with a
 /// `text` client or a `makefilename` in one patch).
@@ -694,20 +694,20 @@ mod nametrap_tests;
 
 /// Vanilla Pd's reading `array` subcommands in libpd / pdlang mode (`QSim::pd_array_q`).
 #[cfg(test)]
-mod array_cycle157_tests;
+mod array_tests;
 
 /// Tables written at run time in libpd / pdlang mode (`QSim::pd_tab_q`).
 #[cfg(test)]
-mod mtab_cycle158_tests;
+mod mtab_tests;
 
 /// `array sum` / `get` / `max` / `min` over a table written at run time
 /// (`QSim::pd_array_cells_q`, `QE::CellRange`).
 #[cfg(test)]
-mod mtabrange_cycle159_tests;
+mod mtabrange_tests;
 
 /// An iemgui's init output at load in libpd / pdlang mode (`lower_iemgui_init`).
 #[cfg(test)]
-mod iemguiinit_cycle120_tests;
+mod iemguiinit_tests;
 
 /// The timed static class (DESIGN-control-timed section 6 step 1).
 #[cfg(test)]
@@ -738,7 +738,7 @@ mod strict_tests;
 #[cfg(test)]
 mod tables_tests;
 #[cfg(test)]
-mod tabw_cycle101_tests;
+mod tabw_tests;
 
 /// `desugar_gui`, rule by rule.
 #[cfg(test)]
@@ -749,9 +749,9 @@ mod gui_tests;
 mod hostrecv_tests;
 // A plain `r NAME` nothing sends to is a host receiver on the run-time queue.
 #[cfg(test)]
-mod hostall_cycle94_tests;
+mod hostall_tests;
 #[cfg(test)]
-mod hostr_cycle93_tests;
+mod hostr_tests;
 
 /// Signal -> control (`snapshot~`, `threshold~`) on the timed path.
 #[cfg(test)]
@@ -767,33 +767,33 @@ mod midiout_tests;
 #[cfg(test)]
 mod cyclone_var_tests;
 
-/// pd2hv's extern declaration rules (quoted in crates/pdlang-codegen/testdata/hvparam-cycle58/hvcc_quotes.txt).
+/// pd2hv's extern declaration rules (quoted in crates/pdlang-codegen/testdata/hvparam/hvcc_quotes.txt).
 #[cfg(test)]
 mod host_param_decl_tests;
 
 #[cfg(test)]
 mod binop_var_tests;
 #[cfg(test)]
-mod pdmtof_cycle127_tests;
+mod pdmtof_tests;
 
 /// `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency, the
 /// new queue entry's guards.
 #[cfg(test)]
-mod fire1_cycle63_tests;
+mod fire1_tests;
 
 #[cfg(test)]
-mod fire2_cycle64_tests;
+mod fire2_tests;
 
 #[cfg(test)]
-mod fm6_cycle70_tests;
+mod fm6_tests;
 
 /// `t s` (hvcc's `__cast_s`) and a symbol into `pack`'s left inlet (a stored
 /// HASH, printed `0x%X`) on the static schedule; probes p72d-f.
 #[cfg(test)]
-mod fm8_cycle72_tests;
+mod fm8_tests;
 
 /// Read-only `tabread` on the run-time queue
-/// (`harness/testdata/fm9-cycle73/hvcc_quotes.txt`).
+/// (`harness/testdata/fm9/hvcc_quotes.txt`).
 #[cfg(test)]
 mod queue_tabread_tests;
 
@@ -805,54 +805,54 @@ mod hvtabq_tests;
 /// Control binop creation args and a compile-time NaN into a
 /// comparison.
 #[cfg(test)]
-mod binfull_cycle81_tests;
+mod binfull_tests;
 
 /// A list into bp~'s fc (element 1 = the cBinop_k's operand), hip~'s fc, and the refused
 /// lop~ / vcf~ lists.
 #[cfg(test)]
-mod bp_list_cycle82_tests;
+mod bp_list_tests;
 
 /// A control message into a plain-PdGraph [inlet~] is dropped with a warning, and an
 /// unconnected inlet 0 of rpole~ rzero~ rzero_rev~ bp~ lowers.
 #[cfg(test)]
-mod bf24_cycle82_tests;
+mod bf24_tests;
 
 /// A list into lop~'s cutoff / vcf~'s q (the stored cBinop k / moses threshold), and the
 /// static / `[metro]` routes into lop~ / hip~.
 #[cfg(test)]
-mod lop_vcf_list_cycle83_tests;
+mod lop_vcf_list_tests;
 
 /// `-~` `/~` `max~` `min~`: an unconnected left inlet, a missing / non-number
 /// argument, a symbol-led message into the var.
 #[cfg(test)]
-mod sigbinop_bf_cycle83_tests;
+mod sigbinop_bf_tests;
 
 /// The same three families for the six cyclone comparisons
 /// (`lessthan~` ... `notequals~`): an unconnected left inlet, a missing / non-number argument, an argument plus
 /// messages into the right inlet (hv2ir's `fc`), a symbol-led message into the var.
 #[cfg(test)]
-mod cyccmp_cycle90_tests;
+mod cyccmp_tests;
 
 /// A `[r __hv_<midi>]` is a host receiver without a MIDI object, the MIDI input
 /// objects' extra creation args, a `;` remote send to a MIDI input receiver name.
 #[cfg(test)]
-mod midirecv_cycle87_tests;
+mod midirecv_tests;
 
 /// Host MIDI I/O in a patch whose control part touches the signal graph.
 #[cfg(test)]
-mod midisig_cycle88_tests;
+mod midisig_tests;
 
 /// `midiout` and a user `[s __hv_<x>out @hv_param]` of a list.
 #[cfg(test)]
-mod midiout_cycle89_tests;
+mod midiout_hv_tests;
 
 /// A control `phasor~` on the run-time queue with control edges into its phase inlet 1.
 #[cfg(test)]
-mod ctlsig_cycle95_tests;
+mod ctlsig_tests;
 
 /// Control edges into a `lop~` inlet 0, a `sig~` var set by a `snapshot~`, and `line`'s surplus args.
 #[cfg(test)]
-mod hpsig_cycle97_tests;
+mod hpsig_tests;
 
 /// libpd / pdlang mode: a float into `clip~`'s main inlet 0 (`expand_clip_main_controls`).
 #[cfg(test)]
@@ -864,21 +864,21 @@ mod clipsnap_tests;
 
 /// A signal binop inlet fed by a signal AND a control edge where hvcc compiles the patch.
 #[cfg(test)]
-mod binsc_cycle99_tests;
+mod binsc_tests;
 
 /// `adc~`, an IEM value GUI with a receive name and extra `delay` creation arguments on the run-time queue path
 /// (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 #[cfg(test)]
-mod qin_cycle100_tests;
+mod qin_tests;
 // Pd's message tick on the static schedule in pd mode.
 #[cfg(test)]
-mod pdticks_cycle105_tests;
+mod pdticks_tests;
 // Pd's message tick on the run-time queue in pd mode.
 #[cfg(test)]
-mod pdqticks_cycle106_tests;
+mod pdqticks_tests;
 // `pipe` answers a bang with its stored float in pd mode.
 #[cfg(test)]
-mod pdpipe_cycle108_tests;
+mod pdpipe_tests;
 // A list sent to a table's name writes it in libpd / pdlang mode.
 /// Pd's `garray` method messages to a table's name (`const`, the refused selectors) and the `[$0] -> [; $1-NAME(` box.
 #[cfg(test)]
@@ -887,13 +887,13 @@ mod constmsg_tests;
 #[cfg(test)]
 mod named_warnings_tests;
 #[cfg(test)]
-mod pdtablelist_cycle122_tests;
+mod pdtablelist_tests;
 /// Value computation a scheduled `del` bang reaches, folded at the dispatch (libpd / pdlang mode).
 #[cfg(test)]
 mod simdeldval_tests;
 /// `f` / `float` / `i` / `int` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
-mod simvalue_cycle285_tests;
+mod simvalue_tests;
 /// The pd-mode run-time queue: a `snapshot~` beside an `env~`, and `until`.
 #[cfg(test)]
 mod snapenv_until_tests;

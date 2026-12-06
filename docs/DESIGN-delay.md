@@ -129,7 +129,7 @@ agrees; ARM emit + hard-float link; 0 fast-math; ctx size == 4·(size_at_max_sr+
 ## 8. Cycle 96 (w2-delsr, B15): cascaded lines at the root, and `s~` / `r~` / `throw~` / `catch~` beside delay lines
 
 Quotes: `35ea9b65:harness/evidence/delsr-cycle96/hvcc_quotes96.txt` (VS01-VS22). Own rows: `harness/forms/sweep-rows-delsr.txt` (28 rows,
-all inf native + wasm). Tests: `lower/delsr_cycle96_tests.rs`.
+all inf native + wasm). Tests: `lower/delsr_tests.rs`.
 
 **Cascaded lines.** The cycle-95 fallback in `DelayPlan::build` (a cascade or cross-coupling the cycle-32 rules refuse is ordered by
 `hv_delay_seq`, hvcc's per-graph order) is no longer gated on a fan-in `delwrite~`; the two assertions that pinned plain cascades as
@@ -428,16 +428,16 @@ Measured: the p300 rows (each reader class, a reader and a writer in an abstract
 root's line beside an abstraction's own `$0-d` line, two lines, `d$0x`, a message-set delay, a root `$1-d` with no root
 argument), inf dB and line-exact. The root's other `$N` resolve by the same rule as every root atom (`0` past the
 arguments), so the hvcc-only rows' shapes now build in the pd modes (irdiff `lifted`: the forms probe f82_dw08, now `tests/patches/fbat/fbat-f82_dw08.pd`,
-`judge-probes-cycle33/herr/h4_dollar.pd`).
+`clamp-ctl-probes/herr/h4_dollar.pd`).
 
 **The irdiffs** (`--sel 'pipe|delwrite~|delread~|vd~'`, base 71ad976f): hvcc `differing-outside-new=0`; libpd and pdlang
 `--allow-lift` each `new-rows=28 differing-new=68 lifted=32 differing-outside-new=0`. The 32 lifted comparisons are 8
 patches x 4 kinds, the same in both pd modes: the two `$` names above (base: `delwrite~ (object 1) table name ... contains
 `$``), and six probes whose `pipe` no rule bounds, now capped with one warning each (base: `pipe` (object 8 / 13 / 17):
 the queue's 64-message text, or `metro` (object 2): "needs hvcc's run-time message queue ..." with the queue's pipe text):
-`fm11-cycle75/probes/n75_tempo_pipe_ten_periods.pd`, `p75c_runtime_tempo_pipe_metro.pd`,
-`fm13-cycle77/probes/n77_pipe_feeder_no_clear.pd`, `p77b_timer_del_pipe.pd`,
-`judge-probes-cycle77/probes/j77a_timer_pipe_delay.pd`, `nj77_ts0_timer_zero_del_burst.pd`.
+`fm11/probes/n75_tempo_pipe_ten_periods.pd`, `p75c_runtime_tempo_pipe_metro.pd`,
+`fm13/probes/n77_pipe_feeder_no_clear.pd`, `p77b_timer_del_pipe.pd`,
+`timer-pipe-probes/probes/j77a_timer_pipe_delay.pd`, `nj77_ts0_timer_zero_del_burst.pd`.
 
 **Step 4, the box outlet ranks: done in section 12.** `pd_writer_first` decides a reader's `zerodel` by Pd's DSP sort of
 the lowest common canvas. A sub-patch box is one object there, its signal outlets walked in outlet order (`ugen_doit`);
@@ -521,7 +521,7 @@ whole, then its sub-canvases' as their boxes are scheduled: every connection int
 holding that inlet, so the list orders one fan-in's connections as Pd adds them); `SendRecvPlan::pd_walk` holds it and
 `resolve::pd_fanin_order` sorts a fan-in by it, in both pd modes only (hvcc mode keeps `InletOrder`). A box's outlets are
 walked in outlet order (`Patch::outlet_ranks`), so a sub-patch box with two `outlet~` behaves as an object with two
-outlets. Measured: `harness/testdata/sigsub-cycle62/probes/{n62_fanin_wrong_order,p62b_fanin_inlet_fanout,
+outlets. Measured: `harness/testdata/sigsub/probes/{n62_fanin_wrong_order,p62b_fanin_inlet_fanout,
 p62e_fanin_inlet_fanout}.pd` (input 0 into `*~ 1048576` and `*~ -1048576`, both and input 1 into one `[pd mix]` inlet~:
 Pd's `(b + a) + y` is y exactly) went from 37.08 dB to inf vs libpd in both pd modes, traces line-exact; the
 `tests/cases/fanin.mk` rows (those three, a sub-patch box's two `outlet~` as the sources, the shape two canvases down)
@@ -603,10 +603,10 @@ that row rising from 64.58 dB vs libpd to inf (libpd mode) and 164.19 dB (pdlang
   Every row was refused in both pd modes before this change (p304 with the hvcc texts above, p305 with "pdlang does not
   know their order", "too many orders" or the catch~'s undecided read); the p304 rows stay refused in hvcc mode.
 - `fmpd-gate` PASS in both pd modes, FascinationMachineIV@1s 146.53 dB -> inf; `plibpd-gate` PASS, 0 fell.
-- unit tests `lower/delay/pdorder_cycle288_tests.rs`: each lifted shape builds in both pd modes and keeps its hvcc text.
+- unit tests `lower/delay/pdorder_tests.rs`: each lifted shape builds in both pd modes and keeps its hvcc text.
 - irdiffs vs the base (release builds, the default rows and the delay / send / table / `snapshot~` / `outlet~` selector):
-  hvcc mode identical outside the new probe rows. In both pd modes 2 rows are lifted (`delsr-cycle96` ds24,
-  `fm7-cycle71` e71b; inf dB vs libpd) and 12 rows that compiled before move: FascinationMachine I-V (inf dB vs libpd,
+  hvcc mode identical outside the new probe rows. In both pd modes 2 rows are lifted (`delsr` ds24,
+  `fm7` e71b; inf dB vs libpd) and 12 rows that compiled before move: FascinationMachine I-V (inf dB vs libpd,
   IV up from 146.53 dB; for I / II / V the box outlet ranks together with the desugared-var placement move them), the six
   cycle-70 nested `snapshot~` probes (the plan order; driven by a `metro` they stay line-exact vs libpd before and after)
   and `tests/cases/vanobj.mk`'s p294g (inf dB before and after).
@@ -625,7 +625,7 @@ sprayloops (the FFT corpus) now passes every delay-order check and stops at a bl
 512 4`, beside the `env~` couplings `dev queue-diag --all` lists). clickstrings1 now passes its `tabreceive~` and stops at
 `` `tabsend~` (node 2097190): inside a signal sub-patch, under -fcompat=libpd or pdlang: its place in Pd's DSP sort against
 the patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class`` (a `tabsend~` in a plain
-sub-patch; lifting it also moves `lower/eval/tabsend_cycle240_tests.rs`).
+sub-patch; lifting it also moves `lower/eval/tabsend_tests.rs`).
 
 clickstrings1's run-time-queue blockers, both pd modes: its two `snapshot~` beside an `env~` and its root `until` (an
 unrolled loop past the depth cap) are lifted (docs/DESIGN-control-runtime.md section 87); `dev queue-diag --all` gives
@@ -703,7 +703,7 @@ parent's args (`graph_from_canvas`), so `\$0-x` names one table, the same at the
 An abstraction's `\$0-x` was already resolved per instance: two instances keep two lines (`s6_guard_narrowed`).
 
 **Measured** (release builds, the loop's `.10km/evidence/cycle300-worker2-s5vdnra4/`):
-- probes `harness/testdata/hvorder-cycle300/probes/` p325a-h (`gen_probes.py`): a sub-patch `delwrite~` / `vd~` with
+- probes `harness/testdata/hvorder/probes/` p325a-h (`gen_probes.py`): a sub-patch `delwrite~` / `vd~` with
   `catch~` feeding it and `throw~` fed by it, the same with `r~` / `s~`, the two creation orders of the bus objects and of
   the delay-line objects, a feedback loop through `throw~` / `catch~`, quadsine's unconnected pair, and a `$0` line at
   the root and in a sub-patch: `ci/probe.sh` every row inf dB vs hvcc, native and wasm.
@@ -754,7 +754,7 @@ address, the guard copy when the offset goes below index 0. The interpolation is
 later in time, which in pdlang's ring is 2 (`PD_RING_EXTRA`) indices further back. With the reader first those reads
 are at `a - 4` and `a - 5`, still inside the guard, chosen per sample by one compare each; with the writer first Pd's
 sample there is `x[t + 63]`, which a per-sample body has not computed, so that order reads the in-time sample (the known
-deviation of `pdvdband_cycle132_tests` `writer_first_band_differs_only_at_tick_zero`).
+deviation of `pdvdband_tests` `writer_first_band_differs_only_at_tick_zero`).
 
 **The tick index.** `fn` needs the sample's index `t` in Pd's 64-sample tick, kept across calls in one state cell
 (`pdvd_tick`). Off a cut tick the sample loop holds `fn = 63 - t` itself in a register: `63 - t` of the cell at the

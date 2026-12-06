@@ -1,0 +1,225 @@
+diff --git a/Project/src/control.rs b/Project/src/control.rs
+index 20a7a38..240d962 100644
+--- a/Project/src/control.rs
++++ b/Project/src/control.rs
+@@ -15472,6 +15472,204 @@ fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize) -> bool {
+     })
+ }
+ 
++// ---- cycle 75 (w1-fm11) MEASUREMENT ONLY (qproof.patch, never committed to src): the pending proof's view --------
++pub fn qproof_dump(targets: &[QTarget], cells: &[f32], delays: &[QDelay], hi: &[u32], tag: &str) {
++    if std::env::var("PDLANG_QPROOF").is_err() {
++        return;
++    }
++    fn has_sched(b: &[QStmt], d: u32) -> bool {
++        b.iter().any(|s| match s {
++            QStmt::Sched { delay, .. } => *delay == d,
++            QStmt::If(_, a, c) => has_sched(a, d) || has_sched(c, d),
++            _ => false,
++        })
++    }
++    fn tree(b: &[QStmt], d: u32, ind: usize, lets: &HashMap<u32, QE>, out: &mut Vec<String>, gates: &mut Vec<u32>) {
++        for s in b {
++            match s {
++                QStmt::Sched { delay, target, .. } if *delay == d => {
++                    out.push(format!("{}Sched(d{} -> t{})", " ".repeat(ind), delay, target))
++                }
++                QStmt::If(c, a, e) if has_sched(a, d) || has_sched(e, d) => {
++                    let cs = match c {
++                        QCond::NonZero(QV::L(l)) => match lets.get(l) {
++                            Some(QE::Load(cc)) => {
++                                gates.push(*cc);
++                                format!("NonZero(Load c{})", cc)
++                            }
++                            Some(e) => format!("NonZero(L{}={:?})", l, e),
++                            None => format!("NonZero(L{})", l),
++                        },
++                        c => format!("{:?}", c),
++                    };
++                    out.push(format!(
++                        "{}If {} [then sc={} else sc={}]",
++                        " ".repeat(ind),
++                        cs,
++                        sched_count(a, d),
++                        sched_count(e, d)
++                    ));
++                    out.push(format!("{} then:", " ".repeat(ind)));
++                    tree(a, d, ind + 2, lets, out, gates);
++                    out.push(format!("{} else:", " ".repeat(ind)));
++                    tree(e, d, ind + 2, lets, out, gates);
++                }
++                _ => {}
++            }
++        }
++    }
++    fn lets_of(b: &[QStmt], m: &mut HashMap<u32, QE>) {
++        for s in b {
++            match s {
++                QStmt::Let(l, e) => {
++                    m.insert(*l, e.clone());
++                }
++                QStmt::If(_, a, c) => {
++                    lets_of(a, m);
++                    lets_of(c, m);
++                }
++                _ => {}
++            }
++        }
++    }
++    fn stores(b: &[QStmt], c: u32, lets: &HashMap<u32, QE>, path: &str, out: &mut Vec<String>) {
++        for (i, s) in b.iter().enumerate() {
++            match s {
++                QStmt::Store(cc, v) if *cc == c => {
++                    let vd = match v {
++                        QV::L(l) => format!("L{}={:?}", l, lets.get(l)),
++                        k => format!("{:?}", k),
++                    };
++                    let prev = if i > 0 { format!("{:?}", b[i - 1]) } else { "-".into() };
++                    let next = b.get(i + 1).map(|x| format!("{:?}", x)).unwrap_or("-".into());
++                    let cut = |x: String| x.chars().take(90).collect::<String>();
++                    out.push(format!("    {} @{}: Store c{} <- {} | prev {} | next {}", path, i, c, vd, cut(prev), cut(next)));
++                }
++                QStmt::If(_, a, e) => {
++                    stores(a, c, lets, &format!("{}.{}t", path, i), out);
++                    stores(e, c, lets, &format!("{}.{}e", path, i), out);
++                }
++                _ => {}
++            }
++        }
++    }
++    eprintln!("QPROOF[{}] delays={} targets={} cells={}", tag, delays.len(), targets.len(), cells.len());
++    if let Ok(b) = std::env::var("PDLANG_QPROOF_BODY") {
++        let v: Vec<usize> = b.split(',').filter_map(|x| x.parse().ok()).collect();
++        if v.len() == 3 {
++            if let Some(t) = targets.get(v[0]) {
++                for i in v[1]..v[2].min(t.body.len()) {
++                    let s = format!("{:?}", t.body[i]);
++                    eprintln!("QBODY t{} @{}: {}", v[0], i, s.chars().take(300).collect::<String>());
++                }
++            }
++        }
++    }
++    for (d, dl) in delays.iter().enumerate() {
++        let du = d as u32;
++        let mut row = format!(
++            "QPROOF delay d{} origin={} init_ms={} hi={}",
++            d,
++            dl.origin,
++            dl.init_ms,
++            hi.get(d).copied().unwrap_or(0)
++        );
++        for (ti, t) in targets.iter().enumerate() {
++            let sc = sched_count(&t.body, du);
++            let mut all = Vec::new();
++            walk_stmts(&t.body, true, &mut all);
++            let (mut ms, mut sm, mut fl, mut cl) = (0, 0, 0, 0);
++            for (s, top) in all {
++                match s {
++                    QStmt::SetMs { delay, .. } if *delay == du => ms += if top { 1 } else { 100 },
++                    QStmt::SetSamples { delay, .. } if *delay == du => sm += if top { 1 } else { 100 },
++                    QStmt::Flush(e) if *e == du => fl += 1,
++                    QStmt::Clear(e) if *e == du => cl += 1,
++                    _ => {}
++                }
++            }
++            if sc + ms + sm + fl + cl > 0 {
++                row += &format!(
++                    " | t{}(dl={:?} host={:?} env={:?}): sched={} setms={} setsamp={} flush={} clear={}",
++                    ti, t.delay, t.host.map(|h| format!("{:08x}", h)), t.env, sc, ms, sm, fl, cl
++                );
++            }
++        }
++        eprintln!("{}", row);
++    }
++    if let Ok(w) = std::env::var("PDLANG_QPROOF") {
++        for d in w.split(',').filter_map(|x| x.parse::<u32>().ok()) {
++            let mut gates = Vec::new();
++            for (ti, t) in targets.iter().enumerate() {
++                if !has_sched(&t.body, d) {
++                    continue;
++                }
++                let mut lets = HashMap::new();
++                lets_of(&t.body, &mut lets);
++                let mut out = Vec::new();
++                tree(&t.body, d, 2, &lets, &mut out, &mut gates);
++                eprintln!("QPROOF tree d{} in t{} (sched_count {}):", d, ti, sched_count(&t.body, d));
++                for l in out {
++                    eprintln!("{}", l);
++                }
++            }
++            gates.sort_unstable();
++            gates.dedup();
++            for c in gates {
++                eprintln!("QPROOF gate c{} init={}", c, cells.get(c as usize).copied().unwrap_or(f32::NAN));
++                for (ti, t) in targets.iter().enumerate() {
++                    let mut lets = HashMap::new();
++                    lets_of(&t.body, &mut lets);
++                    let mut out = Vec::new();
++                    stores(&t.body, c, &lets, &format!("t{}", ti), &mut out);
++                    for l in out {
++                        eprintln!("{}", l);
++                    }
++                }
++            }
++            // The ms values written into delay d and every SetSamples, with their local definitions.
++            for (ti, t) in targets.iter().enumerate() {
++                let mut lets = HashMap::new();
++                lets_of(&t.body, &mut lets);
++                let mut all = Vec::new();
++                walk_stmts(&t.body, true, &mut all);
++                for (s, top) in all {
++                    let (dd, v, kind) = match s {
++                        QStmt::SetMs { delay, ms } => (*delay, ms, "SetMs"),
++                        QStmt::SetSamples { delay, v } => (*delay, v, "SetSamples"),
++                        _ => continue,
++                    };
++                    let mut chain = Vec::new();
++                    let mut stack = vec![v.clone()];
++                    let mut seen = HashSet::new();
++                    while let Some(cur) = stack.pop() {
++                        if chain.len() > 24 {
++                            break;
++                        }
++                        if let QV::L(l) = &cur {
++                            if !seen.insert(*l) {
++                                continue;
++                            }
++                            if let Some(e) = lets.get(l) {
++                                chain.push(format!("L{}={:?}", l, e));
++                                match e {
++                                    QE::Bin(_, a, b) => {
++                                        stack.push(a.clone());
++                                        stack.push(b.clone());
++                                    }
++                                    QE::Floor(a) | QE::Ceil(a) | QE::Un(_, a) => stack.push(a.clone()),
++                                    _ => {}
++                                }
++                            }
++                        }
++                    }
++                    eprintln!("QPROOF write t{} top={} {} d{} <- {:?} :: {}", ti, top, kind, dd, v, chain.join(" ; "));
++                }
++            }
++        }
++    }
++}
++
+ // ---- cycle 74 (w1-fm10, B77 (b)): shared dispatch bodies --------------------------------------------------------
+ //
+ // docs/DESIGN-control-runtime.md section 39, harness/testdata/fm10/design.txt. Pass 1 of build_queue (MEMO
+@@ -16423,6 +16621,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+                         continue 'proof;
+                     }
+                 }
++                qproof_dump(&targets, &sim.cells, &delays, &hi, &format!("REFUSE d{}", d));
+                 let n = patch.node(delays[d].origin).expect("delay origin");
+                 return Err(cerr(n, QUEUE_SLOTS_REFUSAL));
+             }
+@@ -16440,6 +16639,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
+     for (d, b) in bound.iter().enumerate() {
+         delays[d].bound = *b;
+     }
++    qproof_dump(&targets, &sim.cells, &delays, &bound, "OK");
+     let nflush = delays.iter().filter(|d| d.flushed).count();
+     let host_nodes = if targets.iter().any(|t| t.host.is_some()) {
+         HOST_NODES

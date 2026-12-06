@@ -1,6 +1,6 @@
 //! Tests of the external class table: the built-in descriptors, the validator's refusals, the size rules and the
 //! creation-argument check. A class of another shape is a fixture descriptor
-//! (`harness/testdata/extpath-cycle287/fixtures/pfx*.desc`), loaded like a `--ext-path` one: the registry is the
+//! (`harness/testdata/extpath/fixtures/pfx*.desc`), loaded like a `--ext-path` one: the registry is the
 //! process's, and no other test uses the `pfx` names.
 
 use super::*;
@@ -8,7 +8,7 @@ use super::*;
 /// The fixture descriptors' directory.
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath-cycle287/fixtures"
+    "/../../harness/testdata/extpath/fixtures"
 );
 
 /// The text of the descriptor of `class`: a built-in one, or a fixture.

@@ -1,7 +1,7 @@
 # DESIGN — hvcc's control layer for loadbang-driven patches (cycle 33, task 33.3, R26)
 
 Status: design + executable model (cycle 33); **implemented in cycle 35 (section 8)**; cycle 36 additions in section 9. Model: `harness/control_model.py` (deleted with the `ci/run.sh model` tier; readable as `git show 3539ec72:harness/control_model.py`).
-Evidence: `35ea9b65:harness/evidence/control-model-cycle33.txt` (+ `control-model-cycle33/`).
+Evidence: `35ea9b65:harness/evidence/control-model-cycle33.txt` (+ `control-model/`).
 Paths are under `upstream/hvcc/hvcc/`; `static/` = `generators/ir2c/static/`. All on the `HV_SIMD_NONE`
 build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.
 
@@ -122,7 +122,7 @@ time, offsets in `pdlang_init`, per-sample application in render + ctx on three 
 - [ ] Verbatim `test-line.pd`, `test-phasor-signal.pd`, `test-phasor-control.pd` at ≥ 3 geometries (incl. 44100/37 and
       a bs-1 row): native render + ctx 0 differing vs native hvcc; wasm render + ctx 0 differing vs emcc; ARM emit +
       hard-float link (0 `.f64` in the per-sample loop; f64 only in `pdlang_init`'s ms→samples); fma == hvcc; 0 fast-math.
-- [ ] The 7 probes in `harness/testdata/control-model-cycle33/` (or a stated, hard-erroring subset, e.g. p2's depth-2
+- [ ] The 7 probes in `harness/testdata/control-model/` (or a stated, hard-erroring subset, e.g. p2's depth-2
       chain) × the same geometries, same bar; and pdlang == `harness/control_model.py` on every row.
 - [ ] Discrimination: a `del` +1-sample and a `t`-order mutant of pdlang's output differ (< 90 dB) on ≥ 2 probes.
 - [ ] Hard errors of §5 unit-tested; ctx layout additive (every pre-existing anchor's IR byte-identical, `--compare-bin`
@@ -175,7 +175,7 @@ Evidence: `35ea9b65:harness/evidence/line-cycle35.txt`.
 
 ## 9. Implemented (cycle 36, task 36.1) — `dac~` channel args + `sig~` / `osc~` messages
 
-Evidence: `35ea9b65:harness/evidence/dacargs-cycle36.txt` (+ `dacargs-cycle36/`). Layout: `docs/STATE-ABI.md` (cycle 36).
+Evidence: `35ea9b65:harness/evidence/dacargs-cycle36.txt` (+ `dacargs/`). Layout: `docs/STATE-ABI.md` (cycle 36).
 
 - **`dac~` args (B24).** hvcc: `PdAudioIoObject.py:47-51` (args parsed with `int()`; none = `[1, 2]`),
   `HLangDac.py:37` (one inlet per arg), `HLangDac.py:46-50` (inlet i → one `__add~f` into output buffer
@@ -217,5 +217,5 @@ Evidence: `35ea9b65:harness/evidence/dacargs-cycle36.txt` (+ `dacargs-cycle36/`)
 - **Unchanged / still open:** a signal-rate osc~ or sig~ input, runtime messages, more than 2 output
   channels. Found, NOT fixed (out of this task): a constant `osc~` arg that is not exactly representable in
   f32 (e.g. `osc~ 440.1`) uses the f64 arg for its increment while hvcc uses the `440.1f` literal —
-  90.85 dB, 47 723 / 96 000 differing samples (`dacargs-cycle36/f1_osc_fracarg_finding.txt`); a
+  90.85 dB, 47 723 / 96 000 differing samples (`dacargs/f1_osc_fracarg_finding.txt`); a
   message-driven osc~ starts from the same arg increment, so the same applies to its initial frequency.

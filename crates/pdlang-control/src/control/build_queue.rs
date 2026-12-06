@@ -33,7 +33,7 @@ mod qsize_causes_tests;
 
 // ---- shared dispatch bodies --------------------------------------------------------
 //
-// docs/DESIGN-control-runtime.md section 39, harness/testdata/fm10-cycle74/design.txt. Pass 1 of build_queue (MEMO
+// docs/DESIGN-control-runtime.md section 39, harness/testdata/fm10/design.txt. Pass 1 of build_queue (MEMO
 // mode) generated every (node, inlet, message) send once, as a proc, and a `Call` at each site. `share_plan` keeps a
 // proc as a function (OUTLINED) iff it has >= 2 call sites and its flat size is >= OUTLINE_MIN_STMTS, inlines every other
 // call back (locals renamed into the caller), and CHECKS that expanding every call gives pass 0's flat bodies (up to
@@ -770,7 +770,7 @@ pub fn build_queue(patch: &Patch) -> Result<QueuePlan, String> {
     // A host target costs code (five dispatch targets per name, ~700 B each name), so only `split_sent_host`'s share of these names
     // is admitted per patch under `--host-receive-all` (SENT_HOST_GLOBAL_MAX global names, SENT_HOST_LOCAL_MAX `$0`-derived ones, in
     // file order); the others are left out the same way (named, answered 0). A name exposed by `--host-receive=NAME` is not capped. Measured: FascinationMachine V grows by 29 % on ARM with every one of its 18
-    // internal `$0` buses admitted (crates/pdlang-codegen/testdata/hostall-cycle94/).
+    // internal `$0` buses admitted (crates/pdlang-codegen/testdata/hostall/).
     //
     // The capped delay pool (`delay-pool-cap`: the pool cap in the pd modes, hvcc's 8 in hvcc mode) is the last
     // resort: the plan is first built with every delay's pool proven, as above, so no patch that built without a

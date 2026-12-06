@@ -2,7 +2,7 @@
 //! `pd_random_init_state(k)` in every mode, exactly as if that value had been listed; in hvcc mode it goes through
 //! `cRandom_init`. A shorter list seeds the first boxes and defaults the rest; a longer list is an error naming both
 //! counts. The `noise~` side of the rule is pinned in `crates/pdlang-codegen/src/lower/tests.rs` and
-//! `pdnoise_cycle106_tests.rs` (the control crate has no signal render).
+//! `pdnoise_tests.rs` (the control crate has no signal render).
 use super::*;
 use crate::control::{random_step, CtlOp, MAtom};
 use crate::pdparse::{parse_patch, CompatMode};

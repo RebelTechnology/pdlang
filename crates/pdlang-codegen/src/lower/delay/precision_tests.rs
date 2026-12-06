@@ -7,7 +7,7 @@
 //! functions of their inputs. The IR of each kernel holds no double operation under the flag (but `x_sr`'s product,
 //! once per init in `pdlang_init`); hvcc mode's IR is the same with the flag and without, and the default build's
 //! kernels are the double ones.
-use super::pdvd_cycle117_tests::{bits, pd_interp, vd_patch};
+use super::pdvd_tests::{bits, pd_interp, vd_patch};
 use super::*;
 use crate::compile::{build, with_lowering_precision, Abi, Precision, Request};
 use crate::lower::eval::tabsig::tabsig_ref;
@@ -178,7 +178,7 @@ fn cvt(x: f32) -> i32 {
 // vd~ / delread4~
 
 /// Pd's `sigdelwrite_perform` + `sigvd_perform` under `-fprecision=single`: Pd's `x_sr` and the binary32
-/// interpolation (`pdvd_cycle117_tests::pd_ref_in` with that change).
+/// interpolation (`pdvd_tests::pd_ref_in` with that change).
 fn vd_single_ref(x: &[f32], dms: &[f32], sr: f32, wms: f32, writer_first: bool) -> Vec<f32> {
     let n = 64usize;
     let nsamps = pd_cn_at(sr, wms) as usize;

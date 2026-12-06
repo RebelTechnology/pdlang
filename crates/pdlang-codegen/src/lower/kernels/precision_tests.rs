@@ -3,7 +3,7 @@
 //! `compile::build` makes with `Precision::Single` equals the formula written out here in Rust's f32 (glibc's
 //! `expf` / `logf`) bit for bit, at every branch edge and on a dense ramp, in both pd modes. The IR holds one
 //! `nobuiltin` float `expf` / `logf` call per object and none of the double kernel's conversions; with `-fmath=host` that call is
-//! `pdlang_expf` / `pdlang_logf`. The default build's kernel is `pdsigmtof_cycle129_tests.rs`'s (unchanged);
+//! `pdlang_expf` / `pdlang_logf`. The default build's kernel is `pdsigmtof_tests.rs`'s (unchanged);
 //! hvcc mode's IR is the same with the flag and without.
 use super::*;
 use crate::compile::{build, lowering_precision, with_lowering_precision, Abi, Precision, Request};

@@ -50,7 +50,7 @@ pub(super) enum ReadKind {
     /// `remap_send_receive` (HeavyGraph.py:573-598) gives the receive ONE
     /// `__add~f`: read(var0) on inlet 0, every other read on inlet 1, which
     /// `cascade_expansion` folds left: `r0 + ((r1 + r2) + r3) ..` (generated C,
-    /// `harness/testdata/sigbr-cycle38/hvcc_process_throw_catch.txt`). Each element is
+    /// `harness/testdata/sigbr/hvcc_process_throw_catch.txt`). Each element is
     /// `(throw~ node, delayed)`: `delayed` iff the read of that throw's var is
     /// scheduled before its write (same rule as `Delayed`, per var).
     Mix(Vec<(usize, bool)>),

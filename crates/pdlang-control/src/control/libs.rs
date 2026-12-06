@@ -508,7 +508,7 @@ pub(super) const LIB_MAKENOTE: &str = r#"#N canvas 156 563 504 438 10;
 "#;
 
 // ---- the MIDI input objects ------------------------------------------
-// hvcc's libs/pd/<x>in.pd, VERBATIM (crates/pdlang-codegen/testdata/midiin-cycle54/hvcc_quotes.txt). Each
+// hvcc's libs/pd/<x>in.pd, VERBATIM (crates/pdlang-codegen/testdata/midiin/hvcc_quotes.txt). Each
 // receives on `r __hv_<x>in` (a HOST receiver) and is expanded object for object by
 // `lib_template` on the run-time queue path; `\$k` with no creation arg is 0.
 /// `hvcc/interpreters/pd2hv/libs/pd/notein.pd`, verbatim.
@@ -843,7 +843,7 @@ pub(super) const LIB_MIDIREALTIMEIN: &str = r#"#N canvas 951 312 204 190 12;
 #X connect 4 0 3 0;
 "#;
 
-// hvcc's libs/pd/<x>out.pd, VERBATIM (crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt).
+// hvcc's libs/pd/<x>out.pd, VERBATIM (crates/pdlang-codegen/testdata/midiout/hvcc_quotes.txt).
 // Each ends in `s __hv_<x>out @hv_param`, an EXTERN send whose generated function calls the host's
 // send hook synchronously; on the run-time queue path that send is a HOST OUTPUT call
 // (`QStmt::HostSend`, `pdlang_host_send`). `\$k` with no creation arg is 0 (as for the MIDI input objects).

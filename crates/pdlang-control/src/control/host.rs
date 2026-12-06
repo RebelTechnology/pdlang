@@ -1111,7 +1111,7 @@ pub fn recv_label(patch: &Patch, i: usize) -> (String, String) {
 }
 
 /// hvcc's MIDI output objects pdlang lowers (libs/pd/<x>out.pd, quoted in
-/// crates/pdlang-codegen/testdata/midiout-cycle55/hvcc_quotes.txt). `midiout` is the seventh
+/// crates/pdlang-codegen/testdata/midiout/hvcc_quotes.txt). `midiout` is the seventh
 /// (libs/pd/midiout.pd).
 pub(crate) const MIDI_OUT_CLASSES: [&str; 7] = [
     "noteout",

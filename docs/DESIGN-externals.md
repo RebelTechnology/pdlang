@@ -534,7 +534,7 @@ table the init code stores holds the internal function `pdlang_q_ext_emit(base, 
 here: the callee is an external's C, which cannot name an internal LLVM function.
 
 The files a statement change touches (`git grep -ln 'QStmt::StoreAt\|QE::CellAt' crates`): `lower/queue_gen.rs`,
-`control/{bounds,build_queue,qsim,queue,range,t4,text}.rs` and the test file `mtabrange_cycle159_tests.rs`; with `QueuePlan`
+`control/{bounds,build_queue,qsim,queue,range,t4,text}.rs` and the test file `mtabrange_tests.rs`; with `QueuePlan`
 fields, also `control.rs`, `lower/abi.rs`, `lower/build.rs`, `lower/queue_init.rs` (the `tabp_dones` users).
 
 ### 2.7 Clocks, and messages an external emits from `perform`
@@ -624,12 +624,12 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `<class>.desc` only when one of its entries has that name byte for byte (`desc_in_listing`). Opening
   `<dir>/<class>.desc` directly would, on a case-insensitive filesystem (macOS's default APFS), give vanilla's `clip~`
   cyclone's `Clip~.desc`, and the compile would stop on the `class` key check; with the listing `clip~` stays vanilla's
-  built-in class and `Clip~` loads its descriptor, each its own class (`extpath_cycle287_tests.rs`
+  built-in class and `Clip~` loads its descriptor, each its own class (`extpath_tests.rs`
   `vanilla_clip_and_cyclone_clip_are_two_classes`; the listing test pins the macOS case on any host).
 - **The registry is the process's.** The control plan runs on a thread of its own (`ControlPlan::build`, a larger stack), so
   a thread-local table would not reach it; loaded descriptors go into one process-wide list that is never shrunk (the
   `&'static ExtClass` a lookup returns stays valid). The command-line driver compiles one patch per process; unit tests load
-  classes under names no other test uses: the fixture descriptors `harness/testdata/extpath-cycle287/fixtures/pfx*.desc`
+  classes under names no other test uses: the fixture descriptors `harness/testdata/extpath/fixtures/pfx*.desc`
   (one per shape the lowering builds: a signal unit with inlet scalars, a mixed unit with and without a clock, control
   classes with forwarding and float inlets, list outlets of one and two atoms; no C defines them, the tests read the IR,
   the queue plan and the header) or descriptors a test writes to a temp dir.
@@ -639,7 +639,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   what it sends reaches the patch only as messages (`avg~`, `peakamp~`). A class that sends from `perform`, or that has a
   clock and a signal outlet, is not lowered: its load is an error. `externals/descriptors/` holds the embedded descriptors
   byte for byte, and they derive `bob~` and `lrshift~` units and `choice` a control class (a unit test,
-  `extpath_cycle287_tests.rs`). No reader uses a class list: every one asks the descriptor (`ExtClass::is_unit`,
+  `extpath_tests.rs`). No reader uses a class list: every one asks the descriptor (`ExtClass::is_unit`,
   `is_control`, `is_mixed`; `control/build_queue.rs` `pd_ctl_outlet`, `lower/delay.rs` `ctl_outlet`, `lower/resolve.rs`),
   and the harness reads the kind a library manifest gives (`harness/ext_descgen.py` `MANIFEST` for the core's classes).
 - **Errors.** A `<dir>` that is not a directory, in every mode (`the --ext-path directory '<dir>' does not exist or is not
@@ -656,7 +656,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   holds the shim (docs/USER-GUIDE.md, "Your own external").
 - **The test external.** Pd's `extra/loop~/loop~.c`, vendored unmodified as `externals/src/pd/loop~.c` (a PROVENANCE line)
   but in neither `externals/descriptors/` nor `externals/build.sh`; its descriptor is
-  `harness/testdata/extpath-cycle287/descriptors/loop~.desc`, written by `ext_descgen.py --class 'loop~' --setup
+  `harness/testdata/extpath/descriptors/loop~.desc`, written by `ext_descgen.py --class 'loop~' --setup
   loop_tilde_setup --src externals/src/pd/loop~.c` (`test_ext_descgen.py` checks it byte for byte). The 12 `p301` patches
   of the suite's `tests/cases/extpath.mk` (`tests/patches/extpath/`) render it bit for bit as libpd does (`exact`) with a
   line-exact trace in both pd modes.
@@ -875,7 +875,7 @@ message (the lowering refuses a message other than a float into a lowered class'
 **DE5 (~150): the control seam and `choice`.** Needs DE3 (the block layout) and DE4 (the leg). Pd rule: `src/m_class.c:298-390`
 (default methods), `src/m_obj.c:601-610` (`outlet_float` depth first). Owned: `control/queue.rs`, `qsim.rs`, `build_queue.rs`,
 `bounds.rs`, `range.rs`, `t4.rs`, `text.rs`, `control/ext_q.rs` (new), `control.rs`, `lower/queue_gen.rs`, `lower/queue_init.rs`,
-`lower/queue_gen/ext.rs` (new), `lower/build.rs`, `mtabrange_cycle159_tests.rs` (the new arm). First step: read `bq_passes` and
+`lower/queue_gen/ext.rs` (new), `lower/build.rs`, `mtabrange_tests.rs` (the new arm). First step: read `bq_passes` and
 make the arm visible to pass 0 (1.2). DoD: (1) `QStmt::ExtCall`, `QExt`, `QTarget::ext_clock` as 2.6; every `match` on `QStmt`
 handles it; (2) `choice`: `add`, list, `clear`, `print`, the heap cap row; >= 8 rows in the leg; (3) a downstream with a `[delay]`
 and two outlets keeps Pd's depth-first order (a probe with `[print]` in both orders); (4) re-entrancy refused by name; (5) the

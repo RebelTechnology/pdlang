@@ -3,7 +3,7 @@
 //! These predicates were in `lower/signal.rs`, where `control/` called them: a `control -> lower`
 //! use. They hold the name tables as plain data (no `lower` enum), so both layers may use them.
 //! `lower/signal.rs` keeps `cyclone_binop` / `cyclone_unop`, which carry the `CmpOp` / `UnOp` enums;
-//! `predicates_agree_with_lowers_tables` (`lower/signal/signal_cycle164_tests.rs`) checks that the
+//! `predicates_agree_with_lowers_tables` (`lower/signal/signal_tests.rs`) checks that the
 //! two sides agree on every name.
 
 /// A cyclone name is its bare spelling or `cyclone/<name>` (pd2hv finds `libs/cyclone/<name>.pd`

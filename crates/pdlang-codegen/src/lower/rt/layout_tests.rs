@@ -296,7 +296,7 @@ fn looper_table_points_are_their_own_block() {
 }
 
 /// hvcc mode: a counter (`sig~ 1` -> `rpole~ 1`) recorded from a loadbang by `tabwrite~ t` into `table t 1000`, read
-/// back by `tabread~ t` at the counter minus one (eval/hvtabwrite_cycle165_tests.rs's patch).
+/// back by `tabread~ t` at the counter minus one (eval/hvtabwrite_tests.rs's patch).
 const HV_LOOPER: &str = "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 rpole~ 1;\n#X obj 0 0 -~ 1;\n\
 #X obj 0 0 tabread~ t;\n#X obj 0 0 tabwrite~ t;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 table t 1000;\n\
 #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n#X connect 1 0 4 0;\n#X connect 2 0 3 0;\n\

@@ -264,7 +264,7 @@ fn sub_patch_shapes_keep_their_refusals() {
 
 fn load_probe(name: &str) -> Patch {
     let path = format!(
-        "{}/crates/pdlang-control/testdata/hvtabqabs-cycle230/probes/{}",
+        "{}/crates/pdlang-control/testdata/hvtabqabs/probes/{}",
         concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
         name
     );

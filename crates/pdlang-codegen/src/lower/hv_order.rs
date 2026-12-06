@@ -184,7 +184,7 @@ impl<'p> HvGraphs<'p> {
         }
     }
     /// The order of the `__add~f` objects of several `dac~`s (quotes
-    /// `crates/pdlang-codegen/testdata/dac-cycle84/hvcc_quotes84.txt`): the snapshot~ model (control outlets
+    /// `crates/pdlang-codegen/testdata/dac/hvcc_quotes84.txt`): the snapshot~ model (control outlets
     /// modelled), with the dac~ words.
     pub(super) fn dac(patch: &'p Patch) -> Self {
         HvGraphs {
@@ -447,7 +447,7 @@ impl<'p> HvGraphs<'p> {
 
     /// Does hvcc run the `__varread~f` of `r~` node `r` BEFORE the
     /// `__varwrite~f` of `s~` node `s` (both in ONE sub-canvas `g`)? Quotes
-    /// `crates/pdlang-codegen/testdata/fm7-cycle71/hvcc_quotes.txt`: remap_send_receive
+    /// `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt`: remap_send_receive
     /// [R5] (before reduce [R4]) removes the s~ / r~ and add_object's the var objects at the END of `g`'s dict
     /// [R8]: after every kept object ([R9]: graphs, IR objects incl. `outlet~` [R13]), before every object reduce
     /// replaces (dac~ / adc~ / the HLang binops, [R9]). Leaves in dict order, parents depth-first [R10]-[R12]; the

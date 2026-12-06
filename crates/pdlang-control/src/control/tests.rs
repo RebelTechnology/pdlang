@@ -698,7 +698,7 @@ fn bus_receivers_in_file_order() {
             #X obj 0 0 print B;\n#X obj 0 0 print C;\n#X connect 0 0 1 0;\n\
             #X connect 4 0 7 0;\n#X connect 3 0 6 0;\n#X connect 2 0 5 0;\n";
     // The STATIC schedule's order (`plan` takes this patch on the run-time queue, where `x` is a host
-    // receiver; the queue's order is proven by `hostall_cycle94_tests`).
+    // receiver; the queue's order is proven by `hostall_tests`).
     let p = plan_static(pd).unwrap().unwrap();
     assert_eq!(prints(&p), vec!["A: bang", "B: bang", "C: bang"]);
     // an `s` with no receiver is a no-op; an `r` with no sender never fires

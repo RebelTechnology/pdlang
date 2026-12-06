@@ -751,7 +751,7 @@ pub(crate) fn atom_hash(a: &MAtom) -> u32 {
 }
 
 /// A lone `symbol` atom into `del` / `delay`: hvcc's switchcase reads element 1 of a 1-element message
-/// (`hv_assert(i < msg_getNumElements(m))` in msg_getHash, quotes fm7-cycle71 [W2]; hvcc's reference build aborts).
+/// (`hv_assert(i < msg_getNumElements(m))` in msg_getHash, quotes fm7 [W2]; hvcc's reference build aborts).
 pub(crate) const DEL_LONE_SYMBOL_REFUSAL: &str =
     "a lone `symbol` atom into `del` / `delay`: hvcc reads element 1 of a 1-element message \
      (past its end: hvcc's build stops on an assertion)";
@@ -763,7 +763,7 @@ pub(crate) const SWITCH_LONE_SYMBOL_REFUSAL: &str =
      (past its end: undefined)";
 
 /// The element hvcc's generated `__switchcase` switches on (ControlSwitchcase.get_C_impl, quotes
-/// fm7-cycle71 [W1]): element 1 when element 0 hashes to "symbol" (a `symbol` symbol, or a float whose bits are that
+/// fm7 [W1]): element 1 when element 0 hashes to "symbol" (a `symbol` symbol, or a float whose bits are that
 /// hash), else element 0. `None` for an empty message; `Some(None)` for a lone `symbol` (hvcc asserts, [W2]).
 pub(crate) fn switchcase_key(msg: &[MAtom]) -> Option<Option<&MAtom>> {
     let first = msg.first()?;
@@ -3139,8 +3139,8 @@ pub(crate) fn pd_resize_lens(patch: &Patch) -> Result<HashMap<String, PdResize>,
 #[path = "arrname_tests.rs"]
 mod arrname_tests;
 #[cfg(test)]
-#[path = "arrsize_cycle166_tests.rs"]
-mod arrsize_cycle166_tests;
+#[path = "arrsize_tests.rs"]
+mod arrsize_tests;
 #[cfg(test)]
 #[path = "arrsizesig_tests.rs"]
 mod arrsizesig_tests;
@@ -3149,8 +3149,8 @@ mod arrsizesig_tests;
 #[path = "nestwrite_tests.rs"]
 mod nestwrite_tests;
 #[cfg(test)]
-#[path = "sigset_cycle169_tests.rs"]
-mod sigset_cycle169_tests;
+#[path = "sigset_tests.rs"]
+mod sigset_tests;
 #[cfg(test)]
 #[path = "tabreceive_tests.rs"]
 mod tabreceive_tests;
@@ -3161,8 +3161,8 @@ mod tabsend_tests;
 #[path = "tabsendread_tests.rs"]
 mod tabsendread_tests;
 #[cfg(test)]
-#[path = "tabset_cycle167_tests.rs"]
-mod tabset_cycle167_tests;
+#[path = "tabset_tests.rs"]
+mod tabset_tests;
 #[cfg(test)]
-#[path = "tabwset_cycle170_tests.rs"]
-mod tabwset_cycle170_tests;
+#[path = "tabwset_tests.rs"]
+mod tabwset_tests;

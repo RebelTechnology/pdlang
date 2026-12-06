@@ -1974,7 +1974,7 @@ impl<'a> Sim<'a> {
                             self.pack_vals.get_mut(&node).expect("pack")[i] = MAtom::F(*v)
                         }
                         // `case HV_MSG_SYMBOL: case HV_MSG_HASH: msg_setHash(o->msg,
-                        // i, msg_getHash(m, i))` (quotes fm8-cycle72 [P1] [P2]): the element is stored as a HASH,
+                        // i, msg_getHash(m, i))` (quotes fm8 [P1] [P2]): the element is stored as a HASH,
                         // which hvcc's print renders `0x%X` ([P4]). Lowered only when every successor of the pack
                         // is print-only (the stored hash then reaches nothing but a print hook, printed as its
                         // text); any other hash atom keeps the refusal.
@@ -2968,8 +2968,8 @@ pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
 
 /// `sel` / `select` / `route` / `spigot` / `moses` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
-#[path = "simflow_cycle286_tests.rs"]
-mod simflow_cycle286_tests;
+#[path = "simflow_tests.rs"]
+mod simflow_tests;
 
 /// A bang into `sel` / `select` in the pd modes: Pd's post, on the static schedule and the run-time queue.
 #[cfg(test)]
@@ -2994,19 +2994,19 @@ mod simdepth_tests;
 /// `clip`, the six acoustics classes, `change` and `swap` whose output reaches a signal object, on the static
 /// loadbang schedule.
 #[cfg(test)]
-#[path = "simscalar_cycle287_tests.rs"]
-mod simscalar_cycle287_tests;
+#[path = "simscalar_tests.rs"]
+mod simscalar_tests;
 
 /// `pack` and `unpack` with float slots whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
-#[path = "simpack_cycle292_tests.rs"]
-mod simpack_cycle292_tests;
+#[path = "simpack_tests.rs"]
+mod simpack_tests;
 
 /// `list append` / `prepend` / `split` / `trim` / `length` whose output reaches a signal object, on the static
 /// loadbang schedule.
 #[cfg(test)]
-#[path = "simlist_cycle293_tests.rs"]
-mod simlist_cycle293_tests;
+#[path = "simlist_tests.rs"]
+mod simlist_tests;
 
 /// Symbol values on the static loadbang schedule in the pd modes: `symbol`, `pack` with symbol slots, message boxes
 /// holding symbols, `trigger` and `$k`, lists led by `list` into `print` and `unpack` (symbol slots too), each

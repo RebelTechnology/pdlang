@@ -1,7 +1,7 @@
 //! A C external on the run-time queue (`ext_q.rs`): the method a message calls, the outlet arms that run its downstream
 //! depth first, the refusals, run on the reference machine with a scripted external (no C). The renders against libpd
 //! running the real `choice` are the `p259` rows of the compliance suite (`tests/cases/externals.mk`). The classes
-//! other than Pd's `extra/` ones are the fixture descriptors (`harness/testdata/extpath-cycle287/fixtures/pfx*.desc`),
+//! other than Pd's `extra/` ones are the fixture descriptors (`harness/testdata/extpath/fixtures/pfx*.desc`),
 //! each the shape of a class the lowering builds, loaded as `--ext-path` loads them: the registry is the process's, and
 //! no other test uses the names.
 use super::super::*;
@@ -16,7 +16,7 @@ const H: &str = "#N canvas 0 0 400 300 10;\n";
 /// The fixture descriptors' directory.
 const FIXTURES: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../harness/testdata/extpath-cycle287/fixtures"
+    "/../../harness/testdata/extpath/fixtures"
 );
 
 /// Register every fixture descriptor (once per process).

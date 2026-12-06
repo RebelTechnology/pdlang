@@ -6,7 +6,7 @@
 //! sample's place in the tick, which the writer's staged writes leave unchanged until the tick's end. A receiver sorted
 //! after the writer sees the whole tick's writes (the early writer of a cut tick). Every shape not lowered keeps a
 //! refusal that names the cause.
-use super::tabreceive_cycle239_tests::{array, assert_bits, points, pp, refusal, run, MODES};
+use super::tabreceive_tests::{array, assert_bits, points, pp, refusal, run, MODES};
 use crate::lower::*;
 
 /// The patch: `loadbang` (node 0) and `phasor~ 750` (node 1, one ramp per tick: sample `j` holds `j / 64`) into

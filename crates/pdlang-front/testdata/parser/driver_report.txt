@@ -1,0 +1,146 @@
+# pdlex corpus driver (cycle 45) -- tokenizer proof + differential vs pdparse
+manifest: /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/Project/../crates/pdlang-front/testdata/parser/manifest.tsv
+lex: files=764 records=18035 tokens=133232 (semis=18035) panics=0 py_lex_mismatch=0 missing=0
+token kinds: {"comma": 47, "dollar": 210, "dollsym": 81, "esc-comma": 70, "esc-semi": 16, "float": 65674, "semi": 18035, "symbol": 49099}
+diagnostics: 2 {"unescaped-dollar": 2}
+  /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/harness/testdata/clamp-line-probes/herr/e_dollar.pd:3:22: warning: unescaped `$1` in a patch file: Pd expands it when the FILE is loaded (Pd saves argument references as `\$N`)
+  /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/harness/testdata/clamp-line-probes/herr/e_dollar.pd:4:21: warning: unescaped `$1` in a patch file: Pd expands it when the FILE is loaded (Pd saves argument references as `\$N`)
+differential: pdparse accepts 764 / 764 files (rejects 0)
+  flat parses: identical=756 different=2
+  flattened (pdparse nesting): node-multiset identical=6 different=0
+  pdparse FLAT parse of a multi-canvas file (sub-canvas nodes share the root ordinal): 112
+  ordinal divergence vs hvcc (`#X declare` / `#X f` counted as nodes): 5 file(s)
+  obj-arg classification divergence (pdparse f64 rule vs Pd's float rule): 5 distinct
+    num-vs-sym `-Infinity` (pdparse Num, Pd symbol) x1  e.g. /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/harness/testdata/ctlbinop/herr/e11_b34_clip_Infinity.pd
+    num-vs-sym `-inf` (pdparse Num, Pd symbol) x1  e.g. /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/harness/testdata/ctlbinop/herr/e08_b34_mul_neginf.pd
+    num-vs-sym `NaN` (pdparse Num, Pd symbol) x1  e.g. /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/harness/testdata/ctlbinop/herr/e10_b34_ctl_plus_NaN.pd
+    num-vs-sym `inf` (pdparse Num, Pd symbol) x3  e.g. /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/harness/testdata/ctlbinop/herr/e06_b34_sig_inf.pd
+    num-vs-sym `nan` (pdparse Num, Pd symbol) x1  e.g. /work/crew/workspace/pdlang-worktrees/cycle45-w2-parser/harness/testdata/ctlbinop/herr/e07_b34_osc_nan.pd
+## flat differences
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-extern_table.pd
+    node 9: pdlex PNode { kind: Object, name: "tabwrite", args: [Sym("bladie\\ @hv_table")], body: [] } vs pdparse Node { index: 9, kind: Object, name: "tabwrite", args: [Sym("bladie\\"), Sym("@hv_table")], body: [] }
+    node 10: pdlex PNode { kind: Object, name: "tabread", args: [Sym("bladie\\ @hv_table")], body: [] } vs pdparse Node { index: 10, kind: Object, name: "tabread", args: [Sym("bladie\\"), Sym("@hv_table")], body: [] }
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-tabwrite_hv_table.pd
+    node 21: pdlex PNode { kind: Object, name: "tabwrite", args: [Sym("array1\\ @hv_table")], body: [] } vs pdparse Node { index: 21, kind: Object, name: "tabwrite", args: [Sym("array1\\"), Sym("@hv_table")], body: [] }
+    node 22: pdlex PNode { kind: Object, name: "tabread", args: [Sym("array1\\ @hv_table")], body: [] } vs pdparse Node { index: 22, kind: Object, name: "tabread", args: [Sym("array1\\"), Sym("@hv_table")], body: [] }
+## flattened differences
+## pdparse flat parse of multi-canvas files
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/acosh~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/acos~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/asinh~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/asin~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/atan2~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/atanh~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/atan~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/bitand~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/bitnot~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/bitor~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/bitsafe~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/bitxor~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/cartopol~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/cosh~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/cosx~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/poltocar~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/sinh~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/sinx~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/tanh~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/cyclone/tanx~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/heavy/conv~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/heavy/lorenz~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/heavy/pdnam~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/abs.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/abs~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/atan.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/atan2.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/b.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/bang.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/biquad~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/bng.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/bp~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/change.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/cos.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/cpole~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/czero_rev~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/czero~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/dbtopow.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/dbtorms.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/delay.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/delread4~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/delread~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/delwrite~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/div.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/env~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/exp.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/exp~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/f.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/float.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/ftom.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/ftom~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/hip~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/int.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/line~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/list.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/log.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/lop~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/metro.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/moses.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/noise~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/osc~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/phasor~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/pipe.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/powtodb.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/powtodb~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/print.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/q8_rsqrt~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/q8_sqrt~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/random.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/rmstodb.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/rmstodb~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/rpole~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/rsqrt~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/rzero_rev~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/rzero~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/samphold~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/samplerate~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/sig~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/sin.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/snapshot~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/spigot.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/sqrt.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/sqrt~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/swap.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/symbol.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tabosc4~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tabplay~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tabread.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tabread4~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tabread~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tabwrite.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tabwrite~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/tan.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/threshold~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/timer.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/vcf~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/vd~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/wrap.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd/wrap~.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-array.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-array_long.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-extern_table.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-inlet.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-tabread.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-tabread_no_args.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-tabwrite.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-tabwrite_hv_table.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/guerilla/016_main_perfomance_tst.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/guerilla/parts/tablestuff.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/speed/test-00-fire.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/speed/test-01-fire.pd
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/speed/test-02-fire.pd
+## ordinal divergence vs hvcc
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-declare.pd: pdparse counts [(0, "declare"), (1, "declare")] as node(s); 0 edge(s) reference a later ordinal
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-dollar_arg.pd: pdparse counts [(0, "declare")] as node(s); 6 edge(s) reference a later ordinal
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-float.pd: pdparse counts [(0, "declare")] as node(s); 16 edge(s) reference a later ordinal
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-loadbang.pd: pdparse counts [(0, "declare")] as node(s); 1 edge(s) reference a later ordinal
+/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-route.pd: pdparse counts [(0, "declare")] as node(s); 10 edge(s) reference a later ordinal
+## pdparse rejects
