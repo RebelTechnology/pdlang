@@ -1151,6 +1151,23 @@ fn a_float_into_a_main_inlet_is_its_scalar() {
         assert!(w.is_empty(), "{:?}", w);
         assert!(q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
         assert!(sigs_into_0(&insert_binop_vars(&q)).is_empty());
+        // A bang (an empty list, `biquad~`'s coefficients) or a list into `biquad~` keeps its edge.
+        for src in ["loadbang", "msg 0.1 0.2 0.3 0.4 0.5", "msg "] {
+            let p = pm(
+                &["biquad~ 0.5 0 1 0 0", "loadbang", src, "dac~"],
+                &[(1, 0, 2, 0), (2, 0, 0, 0), (0, 0, 3, 0)],
+                mode,
+            );
+            let (q, w) = drop_plain_inlet_messages_named(&p);
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, src, w);
+            let r = insert_binop_vars(&q);
+            assert!(
+                r.edges.iter().any(|e| e.src_node == 2 && e.dst_node == 0),
+                "{:?} {}",
+                mode,
+                src
+            );
+        }
     }
     for (obj, _) in MAINSIG {
         let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, false, CompatMode::Hvcc));

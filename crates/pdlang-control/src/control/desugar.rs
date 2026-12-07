@@ -1626,28 +1626,24 @@ fn unary_float_src(patch: &Patch, d: &Node, src: usize) -> bool {
         && !(d.name == "biquad~" && src_sends_list(patch, src))
 }
 
-/// Whether control node `src` may send a list of two or more atoms: a message box with such a message (a number
-/// followed by more atoms, a `list` selector or a `$` word), or a box that may send anything ([`passes_anything`]).
+/// Whether control node `src` may send a list (`biquad~`'s coefficients): anything but a message box whose messages
+/// are each one number or `float` and one number. A bang is an empty list (`pd_defaultbang`), so every object (a
+/// `loadbang`, a `metro`, ...) and an empty message may send one.
 fn src_sends_list(patch: &Patch, src: usize) -> bool {
     let Some(n) = patch.node(src) else {
         return true;
     };
-    if n.kind == NodeKind::Object {
-        return passes_anything(n);
-    }
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
         return true;
     }
     let Ok(sp) = super::msg::split_msg_in(patch.compat, n) else {
         return true;
     };
-    sp.local
-        .iter()
-        .any(|m| match m.first().map(|t| t.as_str()) {
-            Some(t) if t.starts_with('$') || t == "list" => true,
-            Some(t) if t.parse::<f64>().is_ok() => m.len() > 1,
-            _ => false,
-        })
+    !sp.local.iter().all(|m| match m.as_slice() {
+        [t] => t.parse::<f64>().is_ok(),
+        [f, t] => f == "float" && t.parse::<f64>().is_ok(),
+        _ => false,
+    })
 }
 
 /// The objects whose inlet 0 is `CLASS_MAINSIGNALIN` in Pd 0.56-5 and promoted to a signal there (`src/d_ugen.c`
