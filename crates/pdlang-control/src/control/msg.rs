@@ -682,13 +682,28 @@ pub(crate) const SEQ_REFUSAL: &str =
 
 /// `$N` substitution of one message (part): hvcc's `msg_setElementToFrom(m, i, n, N-1)`. A dollar symbol (the pd
 /// modes) is realised from the same message (Pd's `binbuf_eval`, `src/m_binbuf.c` ~738-747).
-pub(super) fn substitute(n: &Node, body: &[BoxAtom], msg: &[MAtom]) -> Result<Vec<MAtom>, String> {
+///
+/// A `$k` past the message's atoms: hvcc stops its run there, so hvcc mode (`pd` false) refuses it. Pd's
+/// `binbuf_eval` (case `A_DOLLAR`, ~722-737) posts `error: $k: argument number out of range` for a message box and
+/// uses the float 0, so with `pd` the atom is 0 and `k` is returned, one entry per such atom in the message's
+/// order, for the caller to post ([`pd_range_words`]) before it sends the message.
+pub(super) fn substitute(
+    n: &Node,
+    body: &[BoxAtom],
+    msg: &[MAtom],
+    pd: bool,
+) -> Result<(Vec<MAtom>, Vec<usize>), String> {
     let mut m = Vec::with_capacity(body.len());
+    let mut past = Vec::new();
     for a in body {
         match a {
             BoxAtom::Lit(x) => m.push(x.clone()),
             BoxAtom::Dollar(k) => match msg.get(k - 1) {
                 Some(x) => m.push(x.clone()),
+                None if pd => {
+                    past.push(*k);
+                    m.push(MAtom::F(0.0));
+                }
                 None => {
                     return Err(cerr(
                         n,
@@ -711,7 +726,16 @@ pub(super) fn substitute(n: &Node, body: &[BoxAtom], msg: &[MAtom]) -> Result<Ve
             },
         }
     }
-    Ok(m)
+    Ok((m, past))
+}
+
+/// The words of Pd's post for a message box's `$k` past its message (`binbuf_eval`'s
+/// `"$%d: argument number out of range"`), as an `error` print's atoms.
+pub(crate) fn pd_range_words(k: usize) -> Vec<String> {
+    format!("${}: argument number out of range", k)
+        .split(' ')
+        .map(str::to_string)
+        .collect()
 }
 
 /// The control successors of `node`: its outlet receivers, or (a send) the
