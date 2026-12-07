@@ -3,7 +3,8 @@
 //! one of Pd's nested outlet calls, so Pd recurses until its limit (`STACKITER`, src/m_obj.c :357-387), posts
 //! `error: stack overflow` once (`outlet_stackerror`, :570-572) and unwinds: one post per metro tick. The pd modes'
 //! queue plan tests the limit in the loop and does the same on the reference machine (libpd's trace: a post at 0,
-//! 400 and 800 ms of the suite's 48128 frames at 48 kHz).
+//! 400 and 800 ms of the suite's 48128 frames at 48 kHz). hvcc fails at generation on the patch, and hvcc mode
+//! refuses it.
 use super::super::*;
 use crate::pdparse::CompatMode;
 
@@ -66,7 +67,10 @@ fn is_post(s: &QStmt) -> bool {
 fn a_hot_inlet_self_loop_stops_at_pds_limit() {
     for mode in PD_MODES {
         let q = queue(&patch(mode));
-        let looped = q.targets.iter().any(|t| any(&t.body, &|s| matches!(s, QStmt::Loop { .. })));
+        let looped = q
+            .targets
+            .iter()
+            .any(|t| any(&t.body, &|s| matches!(s, QStmt::Loop { .. })));
         assert!(looped, "{:?}: the self-connection forms a loop", mode);
         let posts = q.targets.iter().any(|t| any(&t.body, &is_post));
         assert!(posts, "{:?}: the loop tests Pd's limit and posts", mode);
@@ -93,4 +97,17 @@ fn a_hot_inlet_self_loop_stops_at_pds_limit() {
         ];
         assert_eq!(got, want, "{:?}", mode);
     }
+}
+
+/// hvcc mode refuses the patch with hvcc's reason: hvcc fails at generation on a control self-connection (its
+/// hv2ir raises ValueError in `remove_connection`), as the static schedule and an expanded box's refusal say.
+#[test]
+fn hvcc_mode_refuses_the_self_connection_as_hvcc_fails() {
+    let p = patch(CompatMode::Hvcc);
+    let e = big(|| build_queue(&desugar_gui(&p))).expect_err("refused");
+    assert_eq!(
+        e,
+        "control: `+` (node 3): is connected to its own inlet (outlet 0 -> inlet 0): hvcc fails at generation on a \
+         control self-connection, so it is not supported"
+    );
 }
