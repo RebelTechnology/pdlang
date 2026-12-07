@@ -279,3 +279,80 @@ fn optimised_in_place_run_matches_separate_buffers() {
     assert_eq!(bits(&runs[1]), bits(&runs[0]));
     assert!(runs[0].iter().any(|x| *x != 0.0));
 }
+
+/// `[adc~] -> [tabwrite~ pst]` started by `[r pin] -> [t b]`, `[sig~ 3] -> [tabread~ pst] -> [dac~]`: the writer's
+/// slot (phase, staged writes, points) is in the ctx beside the queue's sample clock.
+const PTABW: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n\
+    #X obj 20 80 table pst 200;\n#X obj 20 110 r pin;\n#X obj 20 140 t b;\n#X obj 20 170 tabwrite~ pst;\n\
+    #X obj 20 200 sig~ 3;\n#X obj 20 230 tabread~ pst;\n#X connect 0 0 5 0;\n#X connect 3 0 4 0;\n\
+    #X connect 4 0 5 0;\n#X connect 6 0 7 0;\n#X connect 7 0 1 0;\n#X connect 7 0 1 1;\n";
+
+/// The pd modes: a `tabwrite~`'s staged writes have their own scope (the sample's stores and the commit's loads),
+/// so on thumbv7em -O2 the recording copy of the sample loop keeps no block-0 access: the clock and the writer's
+/// phase stay in registers across a run; what remains is audio, the table read and the two staged stores. hvcc
+/// mode's writer stages nothing and its module has no such scope.
+#[test]
+fn tabwrite_staged_writes_have_their_own_scope() {
+    let f = "pdlang_process_in";
+    for mode in MODES {
+        let c = Context::create();
+        let o0 = ctx_module(&c, PTABW, mode, DEFAULT_MAX_SR)
+            .print_to_string()
+            .to_string();
+        let ir = m7_o2(PTABW, mode);
+        if mode == CompatMode::Hvcc {
+            for t in [&o0, &ir] {
+                assert!(!t.contains(".staged\""), "hvcc: a staged scope\n{}", t);
+            }
+            continue;
+        }
+        let staged = format!("!alias.scope {},", scope_list(&o0, f, "staged"));
+        let with = |pat: &str| -> Vec<&str> { o0.lines().filter(|l| l.contains(pat)).collect() };
+        for pat in [
+            "ptr %tabw0_sip,",
+            "ptr %tabw0_svp,",
+            "%tabw0_csi = load ",
+            "%tabw0_csv = load ",
+        ] {
+            let ls = with(pat);
+            assert!(!ls.is_empty(), "{:?}: no `{}`\n{}", mode, pat, o0);
+            assert!(
+                ls.iter().all(|l| l.contains(&staged)),
+                "{:?}: `{}` not staged:\n{}",
+                mode,
+                pat,
+                ls.join("\n")
+            );
+        }
+        // The phase's own load and store stay in block 0.
+        let b0 = format!("!alias.scope {},", scope_list(&o0, f, "block0"));
+        let ph = with("%tabw0_ph0 = load ");
+        assert!(
+            !ph.is_empty() && ph.iter().all(|l| l.contains(&b0)),
+            "{:?}: {:?}",
+            mode,
+            ph
+        );
+
+        let b0 = format!("!alias.scope {},", scope_list(&ir, f, "block0"));
+        let staged = format!("!alias.scope {},", scope_list(&ir, f, "staged"));
+        let acc = loop_accesses(&ir, f);
+        assert!(
+            acc.iter().all(|l| !l.contains(&b0)),
+            "{:?}: a block-0 access in the recording loop:\n{}",
+            mode,
+            acc.join("\n")
+        );
+        let st = acc.iter().filter(|l| l.contains(&staged)).count();
+        assert!(
+            st > 0
+                && acc
+                    .iter()
+                    .all(|l| !l.contains("%ctl_now") && !l.contains("%tabw0_ph")),
+            "{:?}: {} staged accesses\n{}",
+            mode,
+            st,
+            acc.join("\n")
+        );
+    }
+}
