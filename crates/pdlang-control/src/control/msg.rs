@@ -794,6 +794,10 @@ pub(super) enum Cast {
     /// hvcc's `__cast_s` (HLangSequence.reduce, cCast_onMessage HV_CAST_SYMBOL). Only from [`trigger_casts_s`], i.e.
     /// a trigger whose every edge goes to a `print`.
     S,
+    /// Pd's list outlet (`TR_LIST`, src/x_connective.c `trigger_new` line 1021): `trigger_list` sends the incoming
+    /// atoms with `outlet_list` (line 1059), `trigger_anything` posts instead (line 1074). Only from
+    /// [`trigger_casts_pd`] (libpd / pdlang mode); hvcc mode refuses `l`.
+    L,
 }
 
 /// The refusal text of a `t s` pdlang does not lower (row herr35_h18, text kept).
@@ -806,6 +810,83 @@ pub(super) fn trigger_casts(n: &Node) -> Result<Vec<Cast>, String> {
 /// [`trigger_casts`] with the `s` cast accepted ([`Cast::S`]).
 pub(super) fn trigger_casts_s(n: &Node) -> Result<Vec<Cast>, String> {
     trigger_casts_opt(n, true)
+}
+
+/// The casts of a libpd / pdlang-mode `trigger` as Pd's `trigger_new` reads them (src/x_connective.c lines
+/// 993-1037): by the first character of each symbol argument, a float argument `f`. `a`, `b`, `f` and `l`
+/// ([`Cast::L`]) are taken, `s` when `s_ok` (else [`TRIGGER_S_REFUSAL`]); a pointer outlet `p` and a character Pd
+/// does not know are refused with Pd's reason.
+pub(super) fn trigger_casts_pd(n: &Node, s_ok: bool) -> Result<Vec<Cast>, String> {
+    if n.args.is_empty() {
+        return Ok(vec![Cast::B, Cast::B]);
+    }
+    n.args
+        .iter()
+        .map(|a| match a {
+            Arg::Num(_) => Ok(Cast::F),
+            Arg::Sym(s) => match s.chars().next() {
+                Some('a') => Ok(Cast::A),
+                Some('b') => Ok(Cast::B),
+                Some('f') => Ok(Cast::F),
+                Some('l') => Ok(Cast::L),
+                Some('s') if s_ok => Ok(Cast::S),
+                Some('s') => Err(cerr(n, TRIGGER_S_REFUSAL)),
+                Some('p') => Err(cerr(n, &trigger_pointer_refusal(s))),
+                _ => Err(cerr(n, &trigger_bad_type_refusal(s))),
+            },
+        })
+        .collect()
+}
+
+/// [`trigger_casts_pd`] in libpd / pdlang mode (`pd`), else [`trigger_casts`] (hvcc mode).
+pub(super) fn trigger_casts_mode(n: &Node, pd: bool) -> Result<Vec<Cast>, String> {
+    if pd {
+        trigger_casts_pd(n, false)
+    } else {
+        trigger_casts(n)
+    }
+}
+
+/// The pd modes' refusal of a pointer outlet (Pd's `TR_POINTER`, src/x_connective.c line 1015: it sends only a
+/// pointer, and `trigger_list` posts "trigger: bad pointer" for any other message, lines 1052-1056).
+fn trigger_pointer_refusal(arg: &str) -> String {
+    format!(
+        "trigger cast `{}` (a pointer outlet) is not supported: pdlang has no pointers (vanilla Pd's pointer \
+         outlet sends only a pointer and posts \"trigger: bad pointer\" for any other message)",
+        arg
+    )
+}
+
+/// The pd modes' refusal of a cast Pd does not know (src/x_connective.c lines 1030-1034: `trigger_new` posts
+/// "trigger: <arg>: bad type" and makes the outlet a float outlet).
+fn trigger_bad_type_refusal(arg: &str) -> String {
+    format!(
+        "trigger cast `{}` is not supported (vanilla Pd posts \"trigger: {}: bad type\" when it creates the \
+         box and makes that outlet a float outlet; only a, b, f, l, s)",
+        arg, arg
+    )
+}
+
+/// What a pd-mode `trigger`'s `l` outlet ([`Cast::L`]) does with a message (`super::sim::pd_trigger_l`,
+/// `super::qsim::pd_trigger_ql`).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PdTrigL<T> {
+    /// `trigger_list`'s `outlet_list`: the message a `[list <atoms>(` box sends for the atoms.
+    List(Vec<T>),
+    /// `trigger_anything`: Pd posts [`pd_trigger_any_words`] and sends nothing.
+    Generic,
+    /// A `float` message whose argument is not a float: Pd's `pd_typedmess` posts a bad-arguments error before the
+    /// trigger runs (src/m_class.c line 1031).
+    BadArg,
+}
+
+/// The words of Pd's post for a message whose selector is not bang, float, symbol or list into a `trigger`
+/// outlet other than `b` / `a` (`trigger_anything`, src/x_connective.c line 1074), one post per such outlet.
+pub(super) fn pd_trigger_any_words() -> Vec<String> {
+    "trigger: generic messages can only be converted to 'b' or 'a'"
+        .split(' ')
+        .map(str::to_string)
+        .collect()
 }
 
 /// Does trigger `n` have an `s` cast, and does every control edge out of it (at least one) go

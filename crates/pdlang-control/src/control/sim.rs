@@ -1,11 +1,11 @@
 //! The static schedule: the compile-time message simulation `Sim` (loadbang / del dispatches).
 
-use super::msg::SYMBOLATOM_REFUSAL;
+use super::msg::{PdTrigL, SYMBOLATOM_REFUSAL};
 use super::prims::{
     list_initial, pd_no_symbol_class, pd_nomethod_words, HV_SYMATOM, PD_LIST_FROMSYM,
     PD_LIST_TOSYM, PD_UNTIL,
 };
-use super::symvals::{pd_bang_post_words, pd_no_bang_entry};
+use super::symvals::{pd_bang_post_words, pd_no_bang_entry, PD_TRIGGER_L_BADARG_REFUSAL};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
     binop_of, binop_of_mode, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args,
@@ -2619,7 +2619,8 @@ impl<'a> Sim<'a> {
         self.emit(node, 0, &m, cur, ops, depth)
     }
 
-    /// `trigger` off the pd modes' static schedule: each outlet right to left, its cast of the message.
+    /// `trigger` off the pd modes' static schedule (hvcc mode, and the pd modes' timed path, where an `l` outlet is
+    /// Pd's): each outlet right to left, its cast of the message.
     fn send_trigger(
         &mut self,
         n: &'a Node,
@@ -2629,7 +2630,10 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        let casts = if trigger_s_to_print(self.patch, &self.out, n) {
+        let to_print = trigger_s_to_print(self.patch, &self.out, n);
+        let casts = if self.patch.compat.follows_pd() {
+            super::msg::trigger_casts_pd(n, to_print)?
+        } else if to_print {
             trigger_casts_s(n)?
         } else {
             trigger_casts(n)?
@@ -2638,6 +2642,8 @@ impl<'a> Sim<'a> {
             match casts[k] {
                 Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
                 Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
+                // Only from `trigger_casts_pd` (the pd modes' timed path).
+                Cast::L => self.pd_trigger_l_out(n, k, msg, cur, ops, depth)?,
                 Cast::F => {
                     let f = if self.patch.compat.follows_pd() {
                         pd_trigger_f(msg)
@@ -3293,6 +3299,37 @@ pub(super) fn pd_trigger_f(msg: &[MAtom]) -> Option<f32> {
     }
 }
 
+/// What a libpd / pdlang-mode `trigger`'s `l` outlet does with `msg` (src/x_connective.c). A bang, a float, a
+/// `symbol` message and a list reach `trigger_list` (lines 1039-1062, through `trigger_bang` / `trigger_float` /
+/// `trigger_symbol`, lines 1078-1102, as 0 / 1-atom lists), whose `outlet_list` sends the atoms as a list: the
+/// message a `[list <atoms>(` box sends ([`pd_box_msg`]): a bang the empty list, `5` the list `5`, `symbol foo`
+/// the list `foo`. Any other selector is `trigger_anything` (line 1074).
+pub(super) fn pd_trigger_l(msg: &[MAtom]) -> PdTrigL<MAtom> {
+    let atoms = match msg {
+        [] | [MAtom::Bang, ..] => Vec::new(),
+        [MAtom::F(_), ..] => msg.to_vec(),
+        [a, rest @ ..] => match sym_of(a) {
+            Some("bang") => Vec::new(),
+            Some("list") => rest.to_vec(),
+            // `pd_typedmess` (src/m_class.c lines 1015-1062): `float` with no argument is 0; `symbol` without a
+            // symbol argument the empty symbol.
+            Some("float") => match rest.first() {
+                None => vec![MAtom::F(0.0)],
+                Some(MAtom::F(v)) => vec![MAtom::F(*v)],
+                Some(_) => return PdTrigL::BadArg,
+            },
+            Some("symbol") => match rest.first() {
+                Some(x) if is_sym(x) => vec![x.clone()],
+                _ => vec![MAtom::Sym(String::new())],
+            },
+            _ => return PdTrigL::Generic,
+        },
+    };
+    let mut m = vec![MAtom::Sym("list".to_string())];
+    m.extend(atoms);
+    PdTrigL::List(pd_box_msg(m))
+}
+
 /// `sel` / `select` / `route` / `spigot` / `moses` whose output reaches a signal object, on the static loadbang schedule.
 #[cfg(test)]
 #[path = "simflow_tests.rs"]
@@ -3848,7 +3885,7 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let node = n.index;
-        let casts = trigger_casts_s(n)?;
+        let casts = super::msg::trigger_casts_pd(n, true)?;
         let f = pd_trigger_f(msg);
         let list_like = f.is_some();
         let any_refusal = || cerr(n, super::symvals::PD_TRIGGER_ANY_REFUSAL);
@@ -3881,9 +3918,36 @@ impl<'a> Sim<'a> {
                     };
                     self.emit(node, k, &sym_msg(s), cur, ops, depth)?;
                 }
+                Cast::L => self.pd_trigger_l_out(n, k, msg, cur, ops, depth)?,
             }
         }
         Ok(())
+    }
+
+    /// A pd-mode `trigger`'s `l` outlet `k` on `msg` ([`pd_trigger_l`]), on the static schedule and the timed path:
+    /// the list it sends, or Pd's `trigger_anything` post ([`Self::pd_error_post`]: nothing is sent).
+    fn pd_trigger_l_out(
+        &mut self,
+        n: &'a Node,
+        k: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        match pd_trigger_l(msg) {
+            PdTrigL::List(m) => self.emit(n.index, k, &m, cur, ops, depth),
+            PdTrigL::Generic => {
+                let refusal = format!(
+                    "a message other than a bang, float, symbol or list into a `trigger` `l` outlet from a \
+                     scheduled del bang (vanilla Pd posts \"{}\" at that time) is not modelled by the static \
+                     schedule",
+                    super::msg::pd_trigger_any_words().join(" ")
+                );
+                self.pd_error_post(n, super::msg::pd_trigger_any_words(), refusal, cur, ops)
+            }
+            PdTrigL::BadArg => Err(cerr(n, PD_TRIGGER_L_BADARG_REFUSAL)),
+        }
     }
 
     /// A `;` part whose destination is the dollar symbol `pat` (libpd / pdlang mode, `lower_pd_sends`): Pd's

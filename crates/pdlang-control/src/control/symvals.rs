@@ -144,6 +144,12 @@ pub(crate) const PD_TRIGGER_S_REFUSAL: &str =
     "a message other than a bang, float, symbol or list into a `trigger` with an `s` outlet (vanilla Pd posts \
      \"generic messages can only be converted to 'b' or 'a'\") is not lowered";
 
+/// A `float` message whose argument is not a float into a `trigger` with an `l` outlet (Pd's `pd_typedmess` posts
+/// a bad-arguments error, src/m_class.c line 1031, and the trigger does not run).
+pub(crate) const PD_TRIGGER_L_BADARG_REFUSAL: &str =
+    "a `float` message whose argument is not a float into a `trigger` with an `l` outlet (vanilla Pd posts \
+     \"Bad arguments for message 'float' to object 'trigger'\") is not lowered";
+
 /// A `pack` with a symbol slot whose other arguments are not `f`, `s` or numbers (Pd posts "bad type"; a pointer
 /// slot `p` holds a pointer, which the queue has none of).
 pub(crate) const PD_PACK_ARG_REFUSAL: &str =
