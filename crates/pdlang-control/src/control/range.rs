@@ -23,7 +23,7 @@ pub(super) const RANGE_ANALYSIS: &str =
 
 // ---- Rule I -- the pending bound under the DECLARED parameter range ------
 //
-// docs/DESIGN-control-runtime.md section 41, harness/testdata/fm12/design.txt. The DEFAULT (see below). Only
+// docs/DESIGN-control-runtime.md section 41. The DEFAULT (see below). Only
 // where the count and the timing (docs/DESIGN-control-runtime.md section 16) / Rule R bounds all refused. An interval
 // analysis whose ONLY bounded non-constant sources are the payloads of host targets of PARAMETER_IN
 // receivers with a finite declared [min, max] (the assumption under test: hvcc does not clamp them), then section 14a's

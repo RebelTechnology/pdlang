@@ -1349,7 +1349,7 @@ its path and bytes. In the compile-time simulation:
   after).
 
 **Measured:** test_inlet and test_threshold (120 iterations) MATCH all 7 columns
-+ ARM; probes p53a-d MATCH, negative n53 rejected; compare-bin and the rc scan = `predicted.txt` (4 rc changes: the two
++ ARM; probes p53a-d MATCH, negative n53 rejected; compare-bin and the rc scan = `crates/pdlang-codegen/testdata/sigctl/predicted.txt` (4 rc changes: the two
 targets x 2). Unit tests (JIT) at 48 kHz in 1024 and 7 / 1500 / 64-sample blocks and test-threshold at 44.1 kHz (dead
 time 4410 samples).
 
@@ -1511,7 +1511,7 @@ loadbang schedule" because the timed path refused first:
 (`logs/targets_first_run.log`); probes p56a (arg vs signal right inlet, a message-driven `sig~` set at 0 and 1 ms), p56b
 (bitwise on -3.7 / 6.9 / 1000000.5: -1, -5, 2, -1e+06, 1e+06), p56c (two `snapshot~`s per instant, six dels scheduled out of
 ms order), p56d (retired r53_01) MATCH with hvN = hvE = G (goldens hand-written first), n56 rejected; j30 MATCH. compare-bin
-and the rc scan = `predicted.txt` (14 rc changes: the 7 targets x 2). Unit tests: `cyclone_ops_three_snapshots_one_instant`
+and the rc scan = `5d0d5ee1:harness/testdata/cyclone-cycle56/predicted.txt` (14 rc changes: the 7 targets x 2). Unit tests: `cyclone_ops_three_snapshots_one_instant`
 (JIT, 48 / 44.1 kHz, blocks 1024 and 1 / 7 / 64), `snapshot_signal_order_follows_leaves`, `nested_second_snapshot_refused`,
 `b62_floor_only_when_unrestricted_tree_is_too_large`, `cyclone_bitwise_messages_dropped`.
 
@@ -1566,7 +1566,7 @@ added by the first row that needs it). No glibc vs wasi-libc vs emcc difference 
 atanh~ 2 = NaN and atanh~ 1 = inf -> 0 through `__bitsafe~f`, atan2~ (-0, -0) = -pi, asinh~ 0.5; five `snapshot~`s in one
 instant), p57c (cartopol~ + poltocar~ both outlets in one instant, twice), p57d (`lessthaneq~ 2.5` with a control-only left
 inlet) MATCH with hvN = hvE = G, goldens hand-written first; n57 (cosx~ 0.25 with vanilla cos~'s value 0) rejected. compare-bin
-and the rc scan = `predicted.txt` (10 rc changes: the 5 targets x 2). Unit tests: `cyclone_trig_libm_calls_ir_shape`,
+and the rc scan = `5d0d5ee1:harness/testdata/cyclone2-cycle57/predicted.txt` (10 rc changes: the 5 targets x 2). Unit tests: `cyclone_trig_libm_calls_ir_shape`,
 `cyclone_atan2_cartopol_poltocar_ir_shape`, `cyclone_trig_refusals`, `cyclone_trig_six_snapshots_one_instant` (JIT, 48 /
 44.1 kHz, blocks 1024 and 1 / 7 / 64), `control_only_comparison_inlets_get_a_sig`, `signal_fed_or_absent_inlets_unchanged`.
 
@@ -2144,7 +2144,7 @@ Code:
 `control::QSim::send` (memo mode), `share_plan`, `QStmt::Call`, `QProc`, `QTarget::sbody`, `QMachine`;
 `lower::build_queue_fns` / `QGen`.
 
-1. **The problem, measured** (baseline on master 71d6018 with a scratch-only instrumentation, `qstat.patch`). Section
+1. **The problem, measured** (baseline on master 71d6018 with a scratch-only instrumentation, `b27467672:harness/testdata/fm10/qstat.patch`). Section
    14's dispatch bodies are fully unrolled: every path of a message is emitted again. FascinationMachine I: 74 194 send
    calls reach only 861 distinct EXACT keys (node, inlet, the atoms with their constant bits), i.e. 98.8 % regenerate a
    subtree already generated with the same message; the repetition is a power-of-two fan-out (spigot `__if` levels
@@ -2181,7 +2181,7 @@ Code:
 Code: `crates/pdlang-control/src/control/` -- `exclusive_pairs`, `sched_count_ps` (Rule P), `timing_bound_rel` + `RelCtx` (Rule R),
 called from `build_queue`'s pending fixed point; `timing_bound` (section 14a) takes Rule P's counts.
 
-1. **What failed (measured on master 3ae8fe1, `baseline.sh` + the never-committed `qproof.patch`).** FascinationMachine II's
+1. **What failed (measured on master 3ae8fe1, `b27467672:crates/pdlang-control/testdata/fm11/baseline.sh` + the scratch-only `b27467672:crates/pdlang-control/testdata/fm11/qproof.patch`).** FascinationMachine II's
    two swinger4 `pipe`s were refused by the run-time queue's pending proof for two reasons. (a) PATH-INSENSITIVITY: the
    metro dispatch reaches each pipe through five levels of sibling `If NonZero(Load a) / If NonZero(Load b)` pairs whose
    cells are always stored together as `a = (x == 0) != 0`, `b = x != 0`; `sched_count` / `pend_walk` add both siblings:
@@ -2255,14 +2255,14 @@ analysis), `sr_cells` / `range_writes`, `timing_bound_range` (Rule I), called LA
    hi_x / 1000 (+1e-6) and alpha = lo_m / 1000 (-1e-5): pending(X) <= c0 + c * (max(0, ceil(2 x' / alpha) - 1) + 1) for
    every sr > 0 (c0 / c = Rule P's counts), accepted iff <= 8. It never admits a patch whose IN-RANGE behaviour exceeds 8:
    for any run whose host values all lie in their declared ranges the intervals cover every delay and period it uses, and
-   the window argument bounds its pending count by the formula (design.txt).
+   the window argument bounds its pending count by the formula (`b27467672:harness/testdata/fm12/design.txt`).
 5. **What II would need beyond the range (analysis, not built).** T1 a restartable feeder (every Sched(d7) preceded by
    Clear(d7): one pending, consecutive dispatches >= the current delay apart); T2 an elapsed-time lower bound for `timer`
    (a stored ts loaded in a LATER metro dispatch is >= the metro's minimum period old; needs a path check and a target-0
    constant walk so the first load follows a store); T3 at a very low sample rate the spacing argument itself fails (d7's
    delay in samples is about floor(Dm / 4) of the metro's Dm, 0 once 250 ms * sr / 1000 < 4, i.e. below ~16 Hz), so a
    bound "for every sr > 0" needs a sample-rate floor as well. Measured on hvcc's own II with in-range events at 1 Hz ..
-   48 kHz (`hvII76.py`, `logs/hvII76.log`): it never aborts; pipe #2 peaks at 2-3 pending (4 at 16 Hz) -- consistent with
+   48 kHz (`b27467672:harness/testdata/fm12/hvII76.py`, `logs/hvII76.log`): it never aborts; pipe #2 peaks at 2-3 pending (4 at 16 Hz) -- consistent with
    a small true bound, but no proof exists yet.
 6. **Limits.** Rule I knows one feeder, SetMs writes for X and metro-form writes for M; it assumes every float sent to a
    parameter receiver (also in a 2..4-float list) is in range. Out-of-range input is outside the proof; pdlang does not
@@ -2313,8 +2313,8 @@ Code: `crates/pdlang-control/src/control/` -- `T4Lit` / `T4V` / `T4Cell` / `T4St
 path walk), `t4_reset_walk`, `timing_bound_count_why` (T4), called LAST in `build_queue`'s pending fixed point after
 section 42's Rule T, only with `PDLANG_ASSUME_PARAM_RANGE=1`; `QueuePlan::sr_floor` when a metro spaces the resets.
 
-1. **Measured first (hvcc's own II).** `hvII78.py` (instrumented HvControlDelay.c / HvControlIf.c copies in scratch) on
-   the two in-range event files of sections 40 / 41 and an adversarial in-range one (`II.adv78`: the metro at its shortest
+1. **Measured first (hvcc's own II).** `b27467672:crates/pdlang-control/testdata/fm14/hvII78.py` (instrumented HvControlDelay.c / HvControlIf.c copies in scratch) on
+   the two in-range event files of sections 40 / 41 and an adversarial in-range one (`b27467672:crates/pdlang-control/testdata/fm14/II.adv78.events.txt`: the metro at its shortest
    period, pipe #2 at its longest delay, `repetitions` = 14), at 48 / 16 / 8 kHz: phoreo's `del` (d7) bursts are up to 15
    schedules at one ts (2 trigger restarts + repetitions - 1 re-arms); swinger4 #2's pipe spigot is reached once per d7
    dispatch and opens on exactly every 4th (`DDDgDgDGDgDgDgDG...`); pipe #2 peaks at 3 (at most 3 schedules in any 137.5 ms
@@ -2343,16 +2343,16 @@ section 42's Rule T, only with `PDLANG_ASSUME_PARAM_RANGE=1`; `QueuePlan::sr_flo
    counter, R_hi = 14, kmin = 1 -> J = 14; P = the swing metro, lo_B = 250 ms, hi_x = 137.5 ms -> rho 0.55, n_e = 1 ->
    N = 28; G = swinger4 #2's counter, m = 4 -> ceil(28 / 4) = 7). Every other delay was already proven; all three emits
    succeed. `ci/run.sh fm` ON then stops at the HARNESS: `param_vectors.hvcc_seeds` cannot map the two `noise~` (one in each
-   `fmperc~` instance: same (kind, range) class) and pdlang refuses without seeds (`logs/fm_on.log`). `parityII78.py` maps
+   `fmperc~` instance: same (kind, range) class) and pdlang refuses without seeds (`logs/fm_on.log`). `b27467672:crates/pdlang-control/testdata/fm14/parityII78.py` maps
    them from hvcc's own C (each instance's constructor block holds its distinguishing creation args) and runs fm_report's
    parity row unchanged otherwise: **PARITY MATCH natH descN arm=OK aN=inf wasmE aW=inf** on all three in-range event
    files; the swapped seeds (control) MISMATCH at 16.6 / 19.9 / 18.2 dB (`logs/parityII78*.log`). Informative bench
-   (bench71, 11 reps, `logs/bench78_II.log`): pdlang 201.7 ns/sample vs hvcc -O2 112.7 (ratio 1.79, pdlang SLOWER), bytes
+   (`b27467672:crates/pdlang-codegen/testdata/fm7/bench71.py`, 11 reps, `logs/bench78_II.log`): pdlang 201.7 ns/sample vs hvcc -O2 112.7 (ratio 1.79, pdlang SLOWER), bytes
    identical; ARM `.text` pdlang 78 812 B vs hvcc 60 468 B (1.30). Not gated (the default does not change before E1).
 5. **Limits.** T4 knows one reset counter (constant resets in target 0 / one metro's bodies, one `+ 1` per dispatch, a `<=`
    / `<` guard), one modulo gate counter (`% m` against an integer, through a `sel` arm or spigot cells set by it), M bodies
    without flushes or calls; the per-path state set is capped (512, then joined). The bound holds for sr >= 8 kHz when a
-   metro spaces the resets. The fm harness does not map repeated-abstraction seeds (B-item proposed): `parityII78.py`'s
+   metro spaces the resets. The fm harness does not map repeated-abstraction seeds (B-item proposed): `b27467672:crates/pdlang-control/testdata/fm14/parityII78.py`'s
    mapping is II-specific (it reads the two `fmperc~` instances' creation args).
 
 ## 44. The declared host-parameter range becomes the DEFAULT: a host contract

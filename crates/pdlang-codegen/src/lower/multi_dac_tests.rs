@@ -58,8 +58,8 @@ fn lr(rel: &str) -> (f32, f32) {
     (l, r)
 }
 
-/// The f32 sum ORDER is visible with 1e8 / 1 / -1e8 (1e8 + 1 rounds to 1e8). Every value below was predicted in
-/// probes/PREDICTED.txt and equals hvcc's render (sweep: 0 differing samples, logs/b92_sweep.log).
+/// The f32 sum ORDER is visible with 1e8 / 1 / -1e8 (1e8 + 1 rounds to 1e8). Every value below is hvcc's render
+/// of the probe (its add order of the dacs' signals).
 #[test]
 fn several_dacs_sum_in_hvcc_order() {
     // three root dac~: the replaced adds run in the dacs' file order

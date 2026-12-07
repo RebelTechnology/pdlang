@@ -1027,7 +1027,7 @@ pub struct QueuePlan {
     /// Some(TIMED_SR_FLOOR_HZ) when a delay's pending bound was
     /// proven by Rule T, which holds for sr >= that floor (docs/STATE-ABI.md "Host parameters"); None on every
     /// other plan. Not read by the IR (no layout or code change). Also set when T4 proved a bound
-    /// whose resets a metro spaces (design.txt T4.4).
+    /// whose resets a metro spaces (docs/DESIGN-control-runtime.md section 43).
     pub(crate) sr_floor: Option<f64>,
     /// `-fcompat=libpd`. A node's time is Pd's
     /// time `s` (f64, [`crate::control::PD_UNITS_PER_MS`] per ms; a delay's child is `s + 14112 * (f64) ms`, never

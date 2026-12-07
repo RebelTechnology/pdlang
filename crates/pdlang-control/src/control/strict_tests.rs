@@ -292,7 +292,7 @@ fn b77_rule_r_and_p_probe_bounds() {
     }
 }
 
-/// Rule R's arithmetic (design.txt): with hvcc's exact conversions Dx = ms2samples(f32(t * s))
+/// Rule R's arithmetic (docs/DESIGN-control-runtime.md section 40, R3): with hvcc's exact conversions Dx = ms2samples(f32(t * s))
 /// and Dm = (u32) fmaxf(0, fmaxf(f32(t * f32(f32(sr) / 1000)), 1)), Dx <= Dm for s <= 1 - 1e-5 and Dx < Dm for
 /// s <= (1 - 1e-5) / 2, for every t and sr with t * sr / 1000 < 2^32 (the C conversions' defined range).
 #[test]
@@ -532,7 +532,7 @@ fn e1_default_bounds_rule_i_probes() {
 }
 
 /// Rule I on its probes -- refused with the switch OFF, bounded ON
-/// (design.txt: x' / alpha 9 / 10, 8 / 10, 6 / 10 -> window 2 -> c0 + 2c = 3); the negative stays refused ON.
+/// (section 41's window: x' / alpha 9 / 10, 8 / 10, 6 / 10 ms -> window 2 -> c0 + 2c = 3); the negative stays refused ON.
 #[test]
 fn b77_rule_i_probe_bounds() {
     for stem in [
@@ -707,7 +707,7 @@ fn qplan_sw(pd: &str, on: bool) -> Result<QueuePlan, String> {
     r
 }
 
-/// Rule T on its probes (fm13/design.txt): refused OFF; ON p77a (T1: a
+/// Rule T on its probes (docs/DESIGN-control-runtime.md section 42): refused OFF; ON p77a (T1: a
 /// restartable del, 30 ms vs pipe 50) bound 2, p77b (T2: a timer quotient / 4 sets the del, vs pipe 100) bound 3, both
 /// plans record the sample-rate floor; the negative n77 (a pipe feeder that never clears) refused ON and OFF. A plan Rule I
 /// admits (p76a) records no floor.
@@ -940,7 +940,7 @@ fn fm14_probe(stem: &str) -> Option<String> {
     .ok()
 }
 
-/// T4 on its probes (fm14/design.txt): refused OFF; ON p78a (the direct
+/// T4 on its probes (docs/DESIGN-control-runtime.md section 43): refused OFF; ON p78a (the direct
 /// `sel` gate: 5 dispatches per reset, 1 reset per 50 ms window -> ceil(10 / 4)) bound 3, p78b (swinger4's spigot
 /// gate, R <= 8 from a host range -> ceil(16 / 4)) bound 4, both record the sample-rate floor (a metro spaces the resets);
 /// the negative n78 (40 per burst, 10 pass the gate at one ts; hvcc aborts) and nj77 refused ON and OFF.
