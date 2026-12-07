@@ -952,8 +952,7 @@ impl<'a> QSim<'a> {
                     let v = self.sym_qv(&a);
                     return self.push(out, QStmt::Store(c, v));
                 }
-                let got =
-                    inlet_wrong_sel(msg).ok_or_else(|| cerr(n, PD_ROUTE1_SYM_MSG_REFUSAL))?;
+                let got = inlet_wrong_sel(msg).ok_or_else(|| cerr(n, PD_ROUTE1_SYM_MSG_REFUSAL))?;
                 self.push(out, pd_inlet_wrong_qpost("symbol", &got))
             }
             0 => {
@@ -961,7 +960,10 @@ impl<'a> QSim<'a> {
                     PdRouteKey::Nothing => return Ok(()),
                     PdRouteKey::RunTimeSel => {
                         let QAtom::Id(v) = &msg[0] else {
-                            return Err(cerr(n, "a run-time selector that is not an id (internal)"));
+                            return Err(cerr(
+                                n,
+                                "a run-time selector that is not an id (internal)",
+                            ));
                         };
                         // `route_anything`: the rest (`outlet_anything` when a symbol leads it, else
                         // `outlet_list`, a bang when it is empty), or the whole message.
