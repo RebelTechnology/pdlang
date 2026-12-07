@@ -2223,6 +2223,49 @@ fn bq_host_selectors(sim: &QSim, user: &Patch, rs: &[usize]) -> Vec<String> {
 /// them holds a symbol after its first atom, and each arm with atom 0's symbol id.
 type WideSelGroup = (u32, bool, Vec<(u32, Vec<QStmt>)>);
 
+/// What every host receiver's target is built with ([`bq_host_targets`]).
+struct HostCfg {
+    /// The pd modes at `--host-atoms=all`: Pd's other host messages.
+    pd: bool,
+    /// hvcc mode at `--host-atoms=all`: the typed element lists.
+    hv: bool,
+    /// `--max-host-atoms=N`.
+    na: u32,
+    /// Past 4 atoms: a symbol-led message's header holds no id.
+    wide: bool,
+    /// The most atoms of a message with a symbol after its first atom, and of a typed element list.
+    mixed: usize,
+    /// `-fhost-gui`: a receiver's bang arm that does not build is left out ([`bq_host_count_arms`]).
+    gui: bool,
+}
+
+/// One host receiver ([`bq_host_target`]): its name and the receives of the name in the bus order.
+struct HostRecv<'a> {
+    name: &'a str,
+    rs: Vec<usize>,
+}
+
+/// One host receiver's arms as they are built ([`bq_host_target`]).
+#[derive(Default)]
+struct HostArms {
+    /// The arms of the header chain ([`bq_host_chain`]), in the order they are tested.
+    arms: Vec<(u32, Vec<QStmt>)>,
+    /// The arms of a message holding a symbol after a float or after a selector's float, or (hvcc mode) a typed
+    /// element list: tested one after another after the chain, so a receiver with many of them does not nest its
+    /// dispatch as deep.
+    flat: Vec<(u32, Vec<QStmt>)>,
+    /// Past 4 atoms (`wide`): the symbol-led arms by header ([`bq_host_wide_arms`]).
+    wsel: Vec<WideSelGroup>,
+}
+
+/// An optional arm that built ([`bq_host_opt_arm`]).
+enum HostOptArm {
+    /// The arm of this header.
+    Arm(u32, Vec<QStmt>),
+    /// Past 4 atoms, a selector's arm: its header, atom 0's symbol id and the arm.
+    Wide(u32, u32, Vec<QStmt>),
+}
+
 /// Targets 1: one HOST target per host receiver. `kinds` (the pd modes at `--host-atoms=all` only): each receiver also takes a bang, a
 /// `symbol S` and its selectors where they compile ([`build_queue_with`] builds without them if the plan then fails).
 fn bq_host_targets(
@@ -2258,273 +2301,361 @@ fn bq_host_targets(
     // most min(N, HOST_MAX_FLOATS) atoms (their arms grow as 2^n and 3^n). Past 4 (`wide`) a symbol-led message's
     // header holds no id: the arms sharing a header are one arm of it, an `If` chain on payload word 0, atom 0's id
     // (`QTarget::host_sels`).
-    let pd = kinds && sim.p.compat.follows_pd();
-    let hv = kinds && !sim.p.compat.follows_pd();
     let na = super::host_opts().max_atoms;
-    let wide = na > HOST_MAX_FLOATS;
-    let mixed = na.min(HOST_MAX_FLOATS) as usize;
-    // `-fhost-gui`: a receiver's bang arm that does not build is left out, as an optional arm is (`pdlang_send`
-    // answers 0 for the bang), so a display patch whose receives feed boxes that refuse a bang still builds; without the
-    // flag it refuses the plan, as it always has.
-    let gui = !super::host::displayed_gui_nodes().is_empty();
+    let cfg = HostCfg {
+        pd: kinds && sim.p.compat.follows_pd(),
+        hv: kinds && !sim.p.compat.follows_pd(),
+        na,
+        wide: na > HOST_MAX_FLOATS,
+        mixed: na.min(HOST_MAX_FLOATS) as usize,
+        gui: !super::host::displayed_gui_nodes().is_empty(),
+    };
     for name in host_names {
-        let mut bang = host_events.contains(name);
-        // the receiver's budget charge (`QSim::targets_full`): one slot per count it takes
-        if sim.targets_used() + na as usize + usize::from(bang) > MAX_QUEUE_TARGETS {
-            return Err(format!(
-                "control: host receiver `{}`: {}",
-                name, QUEUE_TARGETS_REFUSAL
-            ));
-        }
-        let h = hv_hash_str(name);
-        let rs = sim.bus.get(name).cloned().unwrap_or_default();
-        let mut counts: Vec<u32> = (1..=na).collect();
-        if bang {
-            counts.push(0);
-        }
-        sim.nloc = 0;
-        let hdr = sim.nloc;
-        sim.nloc += 1;
-        let mut arms: Vec<(u32, Vec<QStmt>)> = Vec::new();
-        // The arms of a message holding a symbol after a float or after a selector's float, or (hvcc mode) a typed
-        // element list: tested one after another after the chain (below), so a receiver with many of them does
-        // not nest its dispatch as deep.
-        let mut flat: Vec<(u32, Vec<QStmt>)> = Vec::new();
-        // Past 4 atoms (`wide`): the symbol-led arms by header: (header, any of them late, (atom 0's id, arm)...).
-        let mut wsel: Vec<WideSelGroup> = Vec::new();
-        for k in counts {
-            let atoms: Vec<HostAtom> = if k == 0 {
-                vec![HostAtom::Bang]
-            } else {
-                (0..k).map(HostAtom::F).collect()
-            };
-            if k == 0 && gui {
-                let saved = sim.clone();
-                match bq_host_arm(sim, &rs, &atoms) {
-                    Ok(a) => arms.push((QTarget::host_header(k), a)),
-                    Err(_) => {
-                        *sim = saved;
-                        bang = false;
-                    }
-                }
-                continue;
-            }
-            arms.push((QTarget::host_header(k), bq_host_arm(sim, &rs, &atoms)?));
-        }
-        if pd || hv {
-            let mut opt: Vec<HostOpt> = Vec::new();
-            if !bang {
-                opt.push(HostOpt::Bang);
-            }
-            // A symbol atom reaches the first-hop boxes as a run-time symbol: only boxes that lower one may take it
-            // (the dispatcher's own first test, `QSim::send_inner`), so no copy is made for a receiver whose boxes
-            // cannot.
-            let takes_id = rs.iter().all(|r| {
-                sim.out.get(&(*r, 0)).is_none_or(|v| {
-                    v.iter()
-                        .all(|(d, i)| sim.p.node(*d).is_some_and(|n| sim.takes_sym_id(n, *i)))
-                })
-            });
-            if pd {
-                if takes_id && na >= 2 {
-                    opt.push(HostOpt::Sel("symbol".to_string(), vec![2]));
-                }
-                let sels = bq_host_selectors(sim, user, &rs);
-                for s in &sels {
-                    for k in 0..na {
-                        opt.push(HostOpt::Sel(s.clone(), vec![1; k as usize]));
-                    }
-                }
-                // A symbol after the first atom: a list led by a float (`1 x 2`), and a selector's arguments
-                // (`foo 1 bar`); its id travels in its own payload word.
-                if takes_id {
-                    for len in 2..=mixed {
-                        for rest in host_kind_seqs(len - 1, &[1, 2]) {
-                            if rest.contains(&2) {
-                                opt.push(HostOpt::List(std::iter::once(1).chain(rest).collect()));
-                            }
-                        }
-                    }
-                    for s in &sels {
-                        for k in 1..mixed {
-                            for rest in host_kind_seqs(k, &[1, 2]) {
-                                if rest.contains(&2) {
-                                    opt.push(HostOpt::Sel(s.clone(), rest));
-                                }
-                            }
-                        }
-                    }
-                }
-            } else if takes_id && bq_hv_reads_whole(sim, &rs) {
-                // hvcc mode: every typed element list of 1..=min(N, 4) elements that is not floats only or
-                // the bang, as `cReceive` passes it on (docs/DESIGN-host-abi.md section 2), for a receiver whose
-                // first-hop boxes all read the whole message. The symbols a host may send are the ones the patch's
-                // message boxes name.
-                bq_hv_host_syms(sim, user);
-                for len in 1..=mixed {
-                    for kinds in host_kind_seqs(len, &[0, 1, 2]) {
-                        if kinds.iter().any(|k| *k != 1) && kinds != [0] {
-                            opt.push(HostOpt::List(kinds));
-                        }
-                    }
-                }
-            }
-            for o in opt {
-                let saved = sim.clone();
-                let late = match &o {
-                    HostOpt::Bang => false,
-                    HostOpt::Sel(s, rest) => s != "symbol" && rest.contains(&2),
-                    HostOpt::List(_) => true,
-                };
-                let r = match o {
-                    HostOpt::List(kinds) => {
-                        let atoms: Vec<HostAtom> = kinds
-                            .iter()
-                            .zip(0u32..)
-                            .map(|(k, j)| match k {
-                                0 => HostAtom::Bang,
-                                1 => HostAtom::F(j),
-                                _ => HostAtom::Id(j),
-                            })
-                            .collect();
-                        bq_host_arm(sim, &rs, &atoms)
-                            .map(|a| (QTarget::host_sym_header(&kinds, 0), a))
-                    }
-                    HostOpt::Bang => {
-                        let r = bq_host_arm(sim, &rs, &[HostAtom::Bang]);
-                        #[cfg(test)]
-                        let r = r.and_then(|a| {
-                            let fail = HOST_BANG_FAIL_TEST
-                                .with(|c| c.borrow().as_deref() == Some(name.as_str()));
-                            if fail {
-                                Err("a test fault".to_string())
-                            } else {
-                                Ok(a)
-                            }
-                        });
-                        r.map(|a| (QTarget::host_header(0), a))
-                    }
-                    HostOpt::Sel(s, rest) => {
-                        let id = sim.syms.intern(&s);
-                        let kinds: Vec<u32> =
-                            std::iter::once(2).chain(rest.iter().copied()).collect();
-                        let mut atoms = vec![HostAtom::Sym(s)];
-                        atoms.extend(rest.iter().zip(1u32..).map(|(k, j)| {
-                            if *k == 2 {
-                                HostAtom::Id(j)
-                            } else {
-                                HostAtom::F(j)
-                            }
-                        }));
-                        if wide {
-                            // the id in word 0, the arm in its header's group (below)
-                            match bq_host_arm(sim, &rs, &atoms) {
-                                Ok(a) => {
-                                    let hk = QTarget::host_sym_header(&kinds, 0);
-                                    match wsel.iter_mut().find(|g| g.0 == hk) {
-                                        Some(g) => {
-                                            g.1 |= late;
-                                            g.2.push((id, a));
-                                        }
-                                        None => wsel.push((hk, late, vec![(id, a)])),
-                                    }
-                                    continue;
-                                }
-                                Err(e) => Err(e),
-                            }
-                        } else if id >= HOST_SEL_ID_MAX {
-                            Err(String::new())
-                        } else {
-                            bq_host_arm(sim, &rs, &atoms)
-                                .map(|a| (QTarget::host_sym_header(&kinds, id), a))
-                        }
-                    }
-                };
-                match r {
-                    Ok(a) if late => flat.push(a),
-                    Ok(a) => arms.push(a),
-                    Err(_) => *sim = saved,
-                }
-            }
-        }
-        // Past 4 atoms: each header's symbol-led arms as one arm of it, an `If` chain on atom 0's id (word 0), the
-        // last arm its final `else` (`QTarget::host_arm_sel`); with a symbol after the first atom in any of them, the
-        // group is tested after the chain as `flat` arms are.
-        let mut host_sels: Vec<(u32, u32)> = Vec::new();
-        if !wsel.is_empty() {
-            let w0 = sim.nloc;
-            sim.nloc += 1;
-            for (hk, late, mut grp) in wsel {
-                host_sels.extend(grp.iter().map(|(id, _)| (hk, *id)));
-                let (_, mut c) = grp.pop().expect("a group's arm");
-                while let Some((id, a)) = grp.pop() {
-                    c = vec![QStmt::If(
-                        QCond::BitsEq(QV::L(w0), (id as f32).to_bits()),
-                        a,
-                        c,
-                    )];
-                }
-                let mut a = vec![QStmt::Let(w0, QE::Pay(0))];
-                a.extend(c);
-                if late {
-                    flat.push((hk, a));
-                } else {
-                    arms.push((hk, a));
-                }
-            }
-        }
-        let host_hdrs: Vec<u32> = arms.iter().chain(&flat).map(|(k, _)| *k).collect();
-        // The arms as an `If` chain on the header's bits; the last arm is the chain's final `else` (the send
-        // queues only a message the target takes, `QTarget::host_takes_hdr`). With `flat` arms the last chain arm
-        // is tested too, and its `else` is the `flat` arms in groups, one after another (`QTarget::host_arm_hdr`).
-        let mut chain = match arms.pop() {
-            Some((k, a)) if !flat.is_empty() => {
-                // groups of HOST_ARM_GROUP arms, each its own chain run one after another: with one group its
-                // last arm is the final `else`; with more, every group's last arm is tested with an empty `else`
-                // (the statements after a group run whichever arm it took)
-                let ng = flat.len().div_ceil(HOST_ARM_GROUP);
-                let mut tail = Vec::new();
-                let mut it = flat.into_iter();
-                for _ in 0..ng {
-                    let mut grp: Vec<(u32, Vec<QStmt>)> =
-                        it.by_ref().take(HOST_ARM_GROUP).collect();
-                    let (kl, al) = grp.pop().expect("a group's arm");
-                    let mut c = if ng == 1 {
-                        al
-                    } else {
-                        vec![QStmt::If(QCond::BitsEq(QV::L(hdr), kl), al, Vec::new())]
-                    };
-                    while let Some((f, b)) = grp.pop() {
-                        c = vec![QStmt::If(QCond::BitsEq(QV::L(hdr), f), b, c)];
-                    }
-                    tail.extend(c);
-                }
-                vec![QStmt::If(QCond::BitsEq(QV::L(hdr), k), a, tail)]
-            }
-            Some((_, a)) => a,
-            None => Vec::new(),
-        };
-        while let Some((k, a)) = arms.pop() {
-            chain = vec![QStmt::If(QCond::BitsEq(QV::L(hdr), k), a, chain)];
-        }
-        // the header after the N atom words (`QTarget::host_hdr_word`)
-        let mut body = vec![QStmt::Let(hdr, QE::Pay(na))];
-        body.extend(chain);
-        sim.targets.push(QTarget {
-            delay: None,
-            host: Some(h),
-            shape: vec![QShape::F; na as usize],
-            npay: na,
-            host_bang: bang,
-            host_hdrs,
-            host_sels,
-            nlocals: sim.nloc,
-            body,
-            env: None,
-            ..QTarget::default()
-        });
+        bq_host_target(sim, user, &cfg, name, host_events.contains(name))?;
     }
     Ok(())
+}
+
+/// One host receiver's HOST target ([`bq_host_targets`]): its arms per count, then its optional arms, then past 4
+/// atoms its selector groups, dispatched on the header ([`bq_host_chain`]). `bang`: an `@hv_event` receiver.
+fn bq_host_target(
+    sim: &mut QSim,
+    user: &Patch,
+    cfg: &HostCfg,
+    name: &str,
+    bang: bool,
+) -> Result<(), String> {
+    // the receiver's budget charge (`QSim::targets_full`): one slot per count it takes
+    if sim.targets_used() + cfg.na as usize + usize::from(bang) > MAX_QUEUE_TARGETS {
+        return Err(format!(
+            "control: host receiver `{}`: {}",
+            name, QUEUE_TARGETS_REFUSAL
+        ));
+    }
+    let recv = HostRecv {
+        name,
+        rs: sim.bus.get(name).cloned().unwrap_or_default(),
+    };
+    let h = hv_hash_str(recv.name);
+    sim.nloc = 0;
+    let hdr = sim.nloc;
+    sim.nloc += 1;
+    let mut ha = HostArms::default();
+    let bang = bq_host_count_arms(sim, cfg, &recv.rs, bang, &mut ha.arms)?;
+    if cfg.pd || cfg.hv {
+        for o in bq_host_opts(sim, user, cfg, &recv.rs, bang) {
+            bq_host_opt_arm(sim, cfg, &recv, o, &mut ha);
+        }
+    }
+    let host_sels = bq_host_wide_arms(sim, &mut ha);
+    let host_hdrs: Vec<u32> = ha.arms.iter().chain(&ha.flat).map(|(k, _)| *k).collect();
+    let chain = bq_host_chain(hdr, ha.arms, ha.flat);
+    // the header after the N atom words (`QTarget::host_hdr_word`)
+    let mut body = vec![QStmt::Let(hdr, QE::Pay(cfg.na))];
+    body.extend(chain);
+    sim.targets.push(QTarget {
+        delay: None,
+        host: Some(h),
+        shape: vec![QShape::F; cfg.na as usize],
+        npay: cfg.na,
+        host_bang: bang,
+        host_hdrs,
+        host_sels,
+        nlocals: sim.nloc,
+        body,
+        env: None,
+        ..QTarget::default()
+    });
+    Ok(())
+}
+
+/// A host receiver's arm per count ([`bq_host_target`]): 1 float, then lists of 2..=N floats, then the bang of an
+/// `@hv_event` receiver (`bang`). Returns whether the receiver takes the bang: with `-fhost-gui` a bang arm that does
+/// not build is left out, as an optional arm is (`pdlang_send` answers 0 for the bang), so a display patch whose
+/// receives feed boxes that refuse a bang still builds; without the flag it refuses the plan.
+fn bq_host_count_arms(
+    sim: &mut QSim,
+    cfg: &HostCfg,
+    rs: &[usize],
+    mut bang: bool,
+    arms: &mut Vec<(u32, Vec<QStmt>)>,
+) -> Result<bool, String> {
+    let mut counts: Vec<u32> = (1..=cfg.na).collect();
+    if bang {
+        counts.push(0);
+    }
+    for k in counts {
+        let atoms: Vec<HostAtom> = if k == 0 {
+            vec![HostAtom::Bang]
+        } else {
+            (0..k).map(HostAtom::F).collect()
+        };
+        if k == 0 && cfg.gui {
+            let saved = sim.clone();
+            match bq_host_arm(sim, rs, &atoms) {
+                Ok(a) => arms.push((QTarget::host_header(k), a)),
+                Err(_) => {
+                    *sim = saved;
+                    bang = false;
+                }
+            }
+            continue;
+        }
+        arms.push((QTarget::host_header(k), bq_host_arm(sim, rs, &atoms)?));
+    }
+    Ok(bang)
+}
+
+/// The optional arms a host receiver is tried with ([`bq_host_opt_arm`]), in the order they are built: the bang
+/// where it takes none, then the pd modes' ([`bq_host_pd_opts`]) or hvcc mode's typed element lists.
+fn bq_host_opts(
+    sim: &mut QSim,
+    user: &Patch,
+    cfg: &HostCfg,
+    rs: &[usize],
+    bang: bool,
+) -> Vec<HostOpt> {
+    let mut opt: Vec<HostOpt> = Vec::new();
+    if !bang {
+        opt.push(HostOpt::Bang);
+    }
+    // A symbol atom reaches the first-hop boxes as a run-time symbol: only boxes that lower one may take it
+    // (the dispatcher's own first test, `QSim::send_inner`), so no copy is made for a receiver whose boxes
+    // cannot.
+    let takes_id = rs.iter().all(|r| {
+        sim.out.get(&(*r, 0)).is_none_or(|v| {
+            v.iter()
+                .all(|(d, i)| sim.p.node(*d).is_some_and(|n| sim.takes_sym_id(n, *i)))
+        })
+    });
+    if cfg.pd {
+        bq_host_pd_opts(sim, user, cfg, rs, takes_id, &mut opt);
+    } else if takes_id && bq_hv_reads_whole(sim, rs) {
+        // hvcc mode: every typed element list of 1..=min(N, 4) elements that is not floats only or
+        // the bang, as `cReceive` passes it on (docs/DESIGN-host-abi.md section 2), for a receiver whose
+        // first-hop boxes all read the whole message. The symbols a host may send are the ones the patch's
+        // message boxes name.
+        bq_hv_host_syms(sim, user);
+        for len in 1..=cfg.mixed {
+            for kinds in host_kind_seqs(len, &[0, 1, 2]) {
+                if kinds.iter().any(|k| *k != 1) && kinds != [0] {
+                    opt.push(HostOpt::List(kinds));
+                }
+            }
+        }
+    }
+    opt
+}
+
+/// The pd modes' optional arms of a host receiver ([`bq_host_opts`]): `symbol S` and each selector of
+/// [`bq_host_selectors`] alone and with 1..=N-1 floats, then, where its first-hop boxes take a run-time symbol
+/// (`takes_id`), the messages with a symbol after the first atom.
+fn bq_host_pd_opts(
+    sim: &QSim,
+    user: &Patch,
+    cfg: &HostCfg,
+    rs: &[usize],
+    takes_id: bool,
+    opt: &mut Vec<HostOpt>,
+) {
+    if takes_id && cfg.na >= 2 {
+        opt.push(HostOpt::Sel("symbol".to_string(), vec![2]));
+    }
+    let sels = bq_host_selectors(sim, user, rs);
+    for s in &sels {
+        for k in 0..cfg.na {
+            opt.push(HostOpt::Sel(s.clone(), vec![1; k as usize]));
+        }
+    }
+    if !takes_id {
+        return;
+    }
+    // A symbol after the first atom: a list led by a float (`1 x 2`), and a selector's arguments
+    // (`foo 1 bar`); its id travels in its own payload word.
+    for len in 2..=cfg.mixed {
+        for rest in host_kind_seqs(len - 1, &[1, 2]) {
+            if rest.contains(&2) {
+                opt.push(HostOpt::List(std::iter::once(1).chain(rest).collect()));
+            }
+        }
+    }
+    for s in &sels {
+        for k in 1..cfg.mixed {
+            for rest in host_kind_seqs(k, &[1, 2]) {
+                if rest.contains(&2) {
+                    opt.push(HostOpt::Sel(s.clone(), rest));
+                }
+            }
+        }
+    }
+}
+
+/// One optional arm of a host receiver ([`bq_host_opts`]), tried on a copy of the sim: filed in `ha` when it builds
+/// (a message with a symbol after its first atom among the `flat` arms, past 4 atoms a selector's arm in its
+/// header's group), left out with the sim restored when it fails.
+fn bq_host_opt_arm(sim: &mut QSim, cfg: &HostCfg, recv: &HostRecv, o: HostOpt, ha: &mut HostArms) {
+    let saved = sim.clone();
+    let late = match &o {
+        HostOpt::Bang => false,
+        HostOpt::Sel(s, rest) => s != "symbol" && rest.contains(&2),
+        HostOpt::List(_) => true,
+    };
+    let r = match o {
+        HostOpt::List(kinds) => bq_host_list_arm(sim, &recv.rs, &kinds),
+        HostOpt::Bang => bq_host_bang_arm(sim, recv),
+        HostOpt::Sel(s, rest) => bq_host_sel_arm(sim, cfg, &recv.rs, s, &rest),
+    };
+    match r {
+        Ok(HostOptArm::Wide(hk, id, a)) => match ha.wsel.iter_mut().find(|g| g.0 == hk) {
+            Some(g) => {
+                g.1 |= late;
+                g.2.push((id, a));
+            }
+            None => ha.wsel.push((hk, late, vec![(id, a)])),
+        },
+        Ok(HostOptArm::Arm(k, a)) if late => ha.flat.push((k, a)),
+        Ok(HostOptArm::Arm(k, a)) => ha.arms.push((k, a)),
+        Err(_) => *sim = saved,
+    }
+}
+
+/// A message of these kinds from payload word 0 ([`HostOpt::List`]).
+fn bq_host_list_arm(sim: &mut QSim, rs: &[usize], kinds: &[u32]) -> Result<HostOptArm, String> {
+    let atoms: Vec<HostAtom> = kinds
+        .iter()
+        .zip(0u32..)
+        .map(|(k, j)| match k {
+            0 => HostAtom::Bang,
+            1 => HostAtom::F(j),
+            _ => HostAtom::Id(j),
+        })
+        .collect();
+    bq_host_arm(sim, rs, &atoms).map(|a| HostOptArm::Arm(QTarget::host_sym_header(kinds, 0), a))
+}
+
+/// The bang of a receiver that has no `@hv_event` bang ([`HostOpt::Bang`]).
+fn bq_host_bang_arm(sim: &mut QSim, recv: &HostRecv) -> Result<HostOptArm, String> {
+    let r = bq_host_arm(sim, &recv.rs, &[HostAtom::Bang]);
+    #[cfg(test)]
+    let r = r.and_then(|a| {
+        let fail = HOST_BANG_FAIL_TEST.with(|c| c.borrow().as_deref() == Some(recv.name));
+        if fail {
+            Err("a test fault".to_string())
+        } else {
+            Ok(a)
+        }
+    });
+    r.map(|a| HostOptArm::Arm(QTarget::host_header(0), a))
+}
+
+/// A constant selector `s`, then payload words of the kinds `rest` ([`HostOpt::Sel`]). Its id is interned first;
+/// below 4 atoms it is in the header, and an id at or past `HOST_SEL_ID_MAX` fails the arm.
+fn bq_host_sel_arm(
+    sim: &mut QSim,
+    cfg: &HostCfg,
+    rs: &[usize],
+    s: String,
+    rest: &[u32],
+) -> Result<HostOptArm, String> {
+    let id = sim.syms.intern(&s);
+    let kinds: Vec<u32> = std::iter::once(2).chain(rest.iter().copied()).collect();
+    let mut atoms = vec![HostAtom::Sym(s)];
+    atoms.extend(rest.iter().zip(1u32..).map(|(k, j)| {
+        if *k == 2 {
+            HostAtom::Id(j)
+        } else {
+            HostAtom::F(j)
+        }
+    }));
+    if cfg.wide {
+        // the id in word 0, the arm in its header's group ([`bq_host_wide_arms`])
+        bq_host_arm(sim, rs, &atoms)
+            .map(|a| HostOptArm::Wide(QTarget::host_sym_header(&kinds, 0), id, a))
+    } else if id >= HOST_SEL_ID_MAX {
+        Err(String::new())
+    } else {
+        bq_host_arm(sim, rs, &atoms)
+            .map(|a| HostOptArm::Arm(QTarget::host_sym_header(&kinds, id), a))
+    }
+}
+
+/// Past 4 atoms: each header's symbol-led arms as one arm of it, an `If` chain on atom 0's id (word 0), the
+/// last arm its final `else` (`QTarget::host_arm_sel`); with a symbol after the first atom in any of them, the
+/// group is tested after the chain as `flat` arms are. Returns the target's `host_sels`.
+fn bq_host_wide_arms(sim: &mut QSim, ha: &mut HostArms) -> Vec<(u32, u32)> {
+    let mut host_sels: Vec<(u32, u32)> = Vec::new();
+    if ha.wsel.is_empty() {
+        return host_sels;
+    }
+    let w0 = sim.nloc;
+    sim.nloc += 1;
+    for (hk, late, mut grp) in std::mem::take(&mut ha.wsel) {
+        host_sels.extend(grp.iter().map(|(id, _)| (hk, *id)));
+        let (_, mut c) = grp.pop().expect("a group's arm");
+        while let Some((id, a)) = grp.pop() {
+            c = vec![QStmt::If(
+                QCond::BitsEq(QV::L(w0), (id as f32).to_bits()),
+                a,
+                c,
+            )];
+        }
+        let mut a = vec![QStmt::Let(w0, QE::Pay(0))];
+        a.extend(c);
+        if late {
+            ha.flat.push((hk, a));
+        } else {
+            ha.arms.push((hk, a));
+        }
+    }
+    host_sels
+}
+
+/// The arms as an `If` chain on the header's bits (local `hdr`); the last arm is the chain's final `else` (the send
+/// queues only a message the target takes, `QTarget::host_takes_hdr`). With `flat` arms the last chain arm is
+/// tested too, and its `else` is the `flat` arms in groups ([`bq_host_flat_tail`], `QTarget::host_arm_hdr`).
+fn bq_host_chain(
+    hdr: u32,
+    mut arms: Vec<(u32, Vec<QStmt>)>,
+    flat: Vec<(u32, Vec<QStmt>)>,
+) -> Vec<QStmt> {
+    let mut chain = match arms.pop() {
+        Some((k, a)) if !flat.is_empty() => {
+            vec![QStmt::If(
+                QCond::BitsEq(QV::L(hdr), k),
+                a,
+                bq_host_flat_tail(hdr, flat),
+            )]
+        }
+        Some((_, a)) => a,
+        None => Vec::new(),
+    };
+    while let Some((k, a)) = arms.pop() {
+        chain = vec![QStmt::If(QCond::BitsEq(QV::L(hdr), k), a, chain)];
+    }
+    chain
+}
+
+/// The `flat` arms ([`bq_host_chain`]) in groups of HOST_ARM_GROUP arms, each its own chain run one after another:
+/// with one group its last arm is the final `else`; with more, every group's last arm is tested with an empty `else`
+/// (the statements after a group run whichever arm it took).
+fn bq_host_flat_tail(hdr: u32, flat: Vec<(u32, Vec<QStmt>)>) -> Vec<QStmt> {
+    let ng = flat.len().div_ceil(HOST_ARM_GROUP);
+    let mut tail = Vec::new();
+    let mut it = flat.into_iter();
+    for _ in 0..ng {
+        let mut grp: Vec<(u32, Vec<QStmt>)> = it.by_ref().take(HOST_ARM_GROUP).collect();
+        let (kl, al) = grp.pop().expect("a group's arm");
+        let mut c = if ng == 1 {
+            al
+        } else {
+            vec![QStmt::If(QCond::BitsEq(QV::L(hdr), kl), al, Vec::new())]
+        };
+        while let Some((f, b)) = grp.pop() {
+            c = vec![QStmt::If(QCond::BitsEq(QV::L(hdr), f), b, c)];
+        }
+        tail.extend(c);
+    }
+    tail
 }
 
 /// Targets 2: one target per `env~`, in hvcc's signal order; returns the plan's env~ entries.
