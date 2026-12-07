@@ -5554,6 +5554,14 @@ impl<'a> QSim<'a> {
         }
         // The pd modes switch on element 0 otherwise: a float is a float, whatever its bits.
         if pd && !matches!(msg[0], QAtom::Id(_)) {
+            // A run-time float then a run-time symbol into `route`: a matched case sends the symbol as the
+            // selector (`route_list`'s `outlet_anything`), which the queue does not lower.
+            if route
+                && matches!(msg[0], QAtom::F(QV::L(_)))
+                && matches!(msg.get(1), Some(QAtom::Id(_)))
+            {
+                return Err(cerr(n, QUEUE_SYMID_ROUTE_REFUSAL));
+            }
             return self.switch_at(n, msg, 0, route, out, depth);
         }
         let hsym = hv_hash_str(SYMBOL_HASH_NOTE);
