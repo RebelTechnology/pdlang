@@ -96,7 +96,9 @@ quick sweep of `full`) and the **control route**
 route** (`param_vectors.hvcc_param_ref` for every probe / fail / audio / audiofail row, `hvcc_desc_ref` for the
 descriptor-only rows: `harness/param_vectors.py` runs, forms `par`, and `harness/midi_vectors.py`'s `--audio-probe` /
 `--audio-out-probe` rows),
-the **midi route** (`midi_vectors.hvcc_midi_ref`: `harness/midi_vectors.py` runs) and the **FascinationMachine report**
+the **midi route** (`midi_vectors.hvcc_midi_ref`: `harness/midi_vectors.py` runs, among them `full`'s `midi-gate` leg,
+`midi_vectors.py --midi-out --gate` on hvcc's `test_midi.py` and `test_midi_out.py` vectors, so a verify run of
+`full` or of `midi-gate` rebuilds and checks every midi entry those vectors use) and the **FascinationMachine report**
 (`fm_report.hvcc_probe_ref` for hvcc's verdict + seeds, `hvcc_param_ref` for the parity row: `fm-gate`, `fm`).
 Not cached: `control_vectors.py` run by hand (hvcc's side of `tests/test_control.py`) and
 `midi_vectors.py --verbatim` (it needs hvcc's C dir).
@@ -162,7 +164,7 @@ The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
   (`python3 harness/refcache.py summary <stats file> --by-kind` adds the per-kind split; the stats file is
   `$SCRATCH_DIR/refcache-stats.<pid>`, one line per event, appended by every harness process).
 - **The cold check.** After any hvcc, toolchain, image, harness or shim change, and from time to time:
-  `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `cyclone`). Every cached
+  `PDLANG_REFCACHE=verify bash ci/run.sh full` (or `sweep`, `cyclone`, `midi-gate`). Every cached
   reference is rebuilt from scratch and compared with the store; exit non-zero names the key of any difference.
   Then the store is wrong: remove the named `entries/<key>` (or the whole store) and find out why before trusting
   any cached run. A store that has never been verified after a toolchain change is not evidence.
