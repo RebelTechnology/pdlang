@@ -12,7 +12,7 @@ worktree you are gating.
 | `ci/probe.sh <rows-file \| patch.pd>... [-- sweep.py args]` | Builds the debug `pdlang` and runs `harness/sweep.py` on just those rows (pdlang vs hvcc, native + wasm, N=1 / emcc N=1). Exit 3 on a build failure. |
 | `ci/where.sh <object>...` | Where a Pd object lives in pdlang: its status row, source lines, tests, corpus rows, docs (`ci/where.py`). Reads only. |
 | `ci/container.sh build \| run <cmd>... \| shell \| image-id` | Builds the image (tag `$PDLANG_IMAGE`) / runs a command in it / opens a shell / prints the image ID. |
-| `ci/logsum.py <log> [--max N]` | The log summariser `gate.sh`, `test.sh` and `probe.sh` use; `--self-test` runs in `quick`. Past N lines (default 60) it cuts the middle of the summary, but keeps every gated leg's per-mode total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd` `moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`) and every line holding `wall time` (each leg's time, e.g. `tests wall time: 578 s`) in log order, so a `full` run's summary holds the same totals as the single-leg tiers' and every leg's wall time. |
+| `ci/logsum.py <log> [--max N]` | The log summariser `gate.sh`, `test.sh` and `probe.sh` use; `--self-test` runs in `quick`. Past N lines (default 60) it cuts the middle of the summary, but keeps every gated leg's per-mode total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd` `moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the midi gate's `# midi rows=`) and every line holding `wall time` (each leg's time, e.g. `tests wall time: 578 s`) in log order, so a `full` run's summary holds the same totals as the single-leg tiers' and every leg's wall time. |
 
 `quick` does not build the debug `pdlang` that a probe or a `harness/pdref.py` run needs: run
 `ci/container.sh run cargo build` first (or any tier that builds it).
@@ -99,6 +99,7 @@ starts with `cargo build` (debug; `bench` builds release). A tier marked
 | `inexact [--spec SPEC] [--rows FILE] [leg.py args]` | Report-only: the tolerance leg of the inexact build flags (`harness/inexact/leg.py`, `docs/DESIGN-inexact.md` section 4) on any spec, e.g. `libpd+fprecision=single`: the OWL map from `PDLANG_OWLPROG_SRC`, then each OWL library row with a maths call (a `pdlang_*` import under `fmath=host`; under `fprecision=single` also a row whose object the flag changes) and FascinationMachine row rendered under SPEC (default `pdlang+fmath=host`) and its mode's default build, judged by `tolerance.py` against the patch-level limits (a `--rows` probe: its kernels' limits; the inexact probes are `tests` rows, `tests/cases/inexact.mk`); fails on a row FAIL / ERROR / NO-IMPORT / LIBM-LEFT. `--owl-tables fallback` / `--err-scale K` run the negative control (not the device's map: every row whose import reaches its output must FAIL), `--libm powf,...` sends imports to libm. | no | ~30 s per spec warm |
 | `inexact-gate` | The inexact leg of `full`: `leg.py --gate` on `pdlang+fmath=host`, `libpd+fmath=host`, `hvcc+fmath=host`, `pdlang+fprecision=single`, `libpd+fprecision=single`, `pdlang+fprecision=single+fmath=host` and `libpd+fprecision=single+fmath=host`; also fails on a library / FM row without a patch-level limit that is not one of leg.py's `REPORT_ONLY`. Without `PDLANG_OWLPROG_SRC` there is no OWL map, so it skips the `fmath=host` specs (naming them) but still runs the two `fprecision=single` specs that need no map. It builds and uses the release `pdlang` (`cargo build --release`; its objects are the debug build's byte for byte, its compiles about 6 times faster), whatever binary `full` built. Each row line ends with the row's `(compile .. s, render .. s, compare .. s)`, and an `inexact (<spec>): leg N s ...` line per spec gives the spec's wall time and each phase summed over its rows. | yes | ~190 s warm (+ ~40 s for a release build into a target dir that has only the debug one) |
 | `fm-gate`, `plib-gate [plib_report.py args]` | The FascinationMachine / OWL library parity legs vs hvcc. | yes | not timed here |
+| `midi-gate` | The MIDI vector leg of `full` (below): `harness/midi_vectors.py --midi-out --gate` with the debug `pdlang`, work in `$SCRATCH_DIR/pdlang_midi_gate/`; its `# midi rows=26 pass=26 ... bad=0 wall=...` line is the total. | yes | ~7 s warm (store and debug build warm), ~45 s with `PDLANG_REFCACHE=verify` |
 | `example` | The user-guide leg. | yes | |
 | `pdref [pdref.py args]` | Report: vanilla Pd (libpd, rendered `--n-pd` times, default 2) vs hvcc vs pdlang, native, per row of `harness/corpus.txt` (`--rows FILE` to replace it) at the sweep's geometries: per-channel SNRs, the intra-Pd SNR (`pd-unstable` below 90 dB), a band summary, and a lag / first-difference report for rows below 90 dB. `--pdlang-arg ARG` (repeatable) adds ARG to pdlang's argv, e.g. `--pdlang-arg=-fcompat=libpd`; without it pdlang renders in its default mode. Renders kept under `$SCRATCH_DIR/pdlang_pdref/<row>/`. Exit ≠ 0 only on a runner error. | no | long on the whole corpus |
 | `plibpd [plibpd.py args]` | Report: the driven OWL library leg's renders for any rows / mode (default `--mode libpd`); with `--baseline` it lists each moved row and fails like the gate. | no | |
@@ -148,7 +149,7 @@ In order, each leg failing the tier:
    `test-osc.pd` vs hvcc's C on native, wasm32 and thumbv7em: the rows of `tests/cases/hvsignal.mk`, and
    every box vanilla Pd 0.56-5 creates compiled per mode as `harness/forms/vanilla-0.56-5.tsv` says: the rows of
    `tests/cases/vanilla.mk`, below),
-   `fm-gate`, `plib-gate` (below).
+   `fm-gate`, `midi-gate`, `plib-gate` (below).
 
 ### Legs vs hvcc
 
@@ -195,6 +196,15 @@ In order, each leg failing the tier:
   `harness/param_vectors.py` remains the tool for a new hvcc-mode trace probe (`AGENTS.md` section 5).
 - **fm-gate**: FascinationMachine I-V, each with its committed parameter events, must stay
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
+- **midi-gate**: hvcc's `tests/test_midi.py` and `tests/test_midi_out.py` vectors (the 26 methods hvcc's own tests
+  run; its `@SkipTest` `test_midiin` / `test_midiout` are not passes there either) driven by host MIDI input, the
+  committed event list `harness/midi_test_events.txt`: `harness/midi_vectors.py --midi-out --gate`, pdlang native and
+  wasm32 vs the golden and vs hvcc's build (native + emcc, from the reference store's midi route `midi-ref`), and the
+  thumbv7em link. Every row must be `PASS`; `--gate` also fails an `ORACLE-BLOCKED` row (hvcc's build, or its stored
+  reference, disagreeing with the golden), which the runner alone reports without failing. This is the leg that
+  reads the midi route, so `PDLANG_REFCACHE=verify` on `full` (or on `midi-gate` alone) verifies every midi entry
+  (docs/TOOLCHAIN.md "The hvcc reference store"). The same vectors' `tests/cases/hvmidi.mk` rows run in the tests leg
+  through the suite's own hvcc oracle, not the store.
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
   verdict; a newly matching patch is reported (`--gate-all`), never a failure.
 - The per-object form probes' rows vs hvcc are rows of the tests leg: every passing signal row is
