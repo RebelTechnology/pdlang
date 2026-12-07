@@ -4729,12 +4729,19 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    vanilla Pd answers with ... is not modelled by the static schedule"); on the run-time queue `QSim::pd_dollar_posts`
    pushes the posts and pads the arguments with 0 (a `-fhost-gui` click into a box with a `$2` is one such message).
    hvcc mode keeps the refusal "`$N` beyond the incoming K-atom message (hvcc stops its run there)" (C3). A dollar
-   symbol out of range keeps its own refusal (item 2). Not modelled: a bang into the box, which Pd's `message_bang`
-   (`src/g_text.c` ~407-410) evaluates with no atoms (its `$1` posts and is 0); both routes read the bang as the
-   message's one atom, so its `$1` is a bang. Tests: `control/msgrange_tests.rs` (at load, two atoms, a `,`
-   box, a `del` dispatch on each static build and the timed path, a `metro` on the queue, hvcc mode) and
-   `tests/cases/msgrange.mk` (`pmr_*`: the same shapes, `exact` + `trace` vs libpd in both pd modes; hvcc mode's
-   refusal).
+   symbol out of range keeps its own refusal (item 2). A bang into the box is a message of no atoms, as Pd's
+   `message_bang` (`src/g_text.c` ~407-410) evaluates it, so each of its `$k` posts and is 0: `pd_dollar_args`
+   (sim.rs, symvals.rs) maps a bang to no atoms on the static schedule and on the queue (a plain box and a box with
+   a `;` target `$k`), and the timed path does the same for a bang. A constant `;` target (`[; x $1 7(`, desugar.rs
+   `lower_pd_sends`) is a plain box into an `[s x]`, so it posts and sends `0 7`. A `;` target `$k` past the
+   message's atoms (every `$k` target, for a bang) keeps the refusal "a message box `;` target `$k` whose argument
+   is not a symbol, or past the incoming message's atoms ... is not lowered" (Pd posts `$k: not enough arguments
+   supplied` and skips that part), before any part is built. hvcc mode reads the bang as its message's one atom
+   (its `$1` is the bang, a `$2` keeps the refusal above). Tests: `control/msgrange_tests.rs` (at load, two atoms,
+   a `,` box, a `del` dispatch on each static build and the timed path, a `metro` on the queue, hvcc mode; a bang at
+   load, from a `del`, from a `metro`, into a `;` box at load and on the queue, into a `;` target `$k`) and
+   `tests/cases/msgrange.mk` (`pmr_*`), `tests/cases/bangmsg.mk` (`pbm_*`) (the same shapes, `exact` + `trace` vs
+   libpd in both pd modes; hvcc mode's refusal, the `;` target `$1`'s refusal).
 
 ## 95. A control send at a scheduled dispatch, libpd / pdlang mode
 

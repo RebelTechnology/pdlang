@@ -36,7 +36,7 @@
 //!   `list` selector when the first slot is a symbol; one symbol slot is `symbol x`).
 //! * a message box's `$k` ([`pd_dollar_args`]): argument k of a symbol message or of a message holding a run-time
 //!   symbol, its selector dropped (`message_symbol` / `message_list`, src/g_text.c), so `$1` of `symbol x` is `x`
-//!   and `[$1 ...(` makes the symbol the next message's selector.
+//!   and `[$1 ...(` makes the symbol the next message's selector; a bang names no atom (`message_bang`).
 //! * `print`: the id's string as a `type 2` atom (the IR reads it from the table).
 //! * passed on unchanged by a `spigot` (`__if`), a `send` and the case outlets of a `sel`.
 //! * `makefilename` (symvals/makefilename.rs): `%s` of an id from a finite set is a lookup of the formatted
