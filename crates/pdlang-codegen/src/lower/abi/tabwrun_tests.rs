@@ -137,7 +137,7 @@ fn pd_tabwrite_decode_and_tick_are_outside_the_sample_loop() {
 }
 
 /// The blocks of `func` in the unoptimised IR `ir`, each with its lines and its successors (`label %x` operands).
-fn func_cfg(
+pub(super) fn func_cfg(
     ir: &str,
     func: &str,
 ) -> std::collections::BTreeMap<String, (Vec<String>, Vec<String>)> {

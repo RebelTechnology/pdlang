@@ -776,20 +776,38 @@ fn eval_hip<'ctx>(
                     .as_ref()
                     .and_then(|cs| carrier_value(cache, cs.first().copied().flatten()));
                 let k = l.k.expect("pd hip~ slot has k");
-                let (coef, normal) = match fc_c.or(cache.get(&lop_coef_key(*slot, 1)).copied()) {
-                    Some(hz) => {
+                // A run copy whose header found the coefficient below 1 (`hip_fast_key`) steps the filter alone with
+                // the header's coefficient and gain; any other sample tests `coef < 1` itself and records the
+                // cutoff its coefficient is made from (`hip_step_key`, `hip_cut_key`) for the run's header.
+                let fast = cache
+                    .get(&hip_fast_key(*slot, 0))
+                    .copied()
+                    .zip(cache.get(&hip_fast_key(*slot, 1)).copied());
+                let hz = fc_c.or(cache.get(&lop_coef_key(*slot, 1)).copied());
+                let (coef, normal) = match (fast, hz) {
+                    (Some(cn), _) => cn,
+                    (None, Some(hz)) => {
                         let c = pd_hip_coef(builder, f32t, hz, k, "pdhip_coef");
                         (c, pd_hip_normal(builder, f32t, c, "pdhip_normal"))
                     }
-                    None => (k, l.g.expect("constant pd hip~ slot has normal")),
+                    (None, None) => (k, l.g.expect("constant pd hip~ slot has normal")),
                 };
+                if fast.is_none() {
+                    cache.insert(hip_step_key(*slot), k);
+                    if let Some(hz) = hz {
+                        cache.insert(hip_cut_key(*slot), hz);
+                    }
+                }
                 if let Some(n) = sig.memo_key().as_node() {
                     sigmeth_clear(
                         module, builder, f32t, i32t, cache, n, 1, l.ym_ptr, "pdhip_m",
                     );
                 }
                 let run = pd_tick_run(cache);
-                let y = pd_hip_step(builder, f32t, i32t, l.ym_ptr, z, coef, normal, run);
+                let y = match fast {
+                    Some(_) => pd_hip_step_lt1(builder, f32t, i32t, l.ym_ptr, z, coef, normal, run),
+                    None => pd_hip_step(builder, f32t, i32t, l.ym_ptr, z, coef, normal, run),
+                };
                 if run {
                     cache.insert(pd_tick_run_slot_key(*slot), y);
                 }
@@ -3049,6 +3067,71 @@ pub(super) fn pd_hip_step<'ctx>(
         .into_float_value();
     pd_filt_store(builder, f32t, i32t, base, next, "pdhip", run);
     out
+}
+
+/// One sample of Pd 0.56-5's hip~ where its coefficient is known to be below 1 for the whole run (`sighip_perform`'s
+/// first loop, d_filter.c:62-71, which Pd picks once per block): `new = coef * last + in`,
+/// `out = (new - last) * normal`, `last = new`, the same operations as [`pd_hip_step`]'s filter branch. Then the
+/// block-end flush.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_hip_step_lt1<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    base: PointerValue<'ctx>,
+    x: FloatValue<'ctx>,
+    coef: FloatValue<'ctx>,
+    normal: FloatValue<'ctx>,
+    run: bool,
+) -> FloatValue<'ctx> {
+    let last = builder
+        .build_load(f32t, base, "pdhip_last")
+        .unwrap()
+        .into_float_value();
+    let p = builder.build_float_mul(coef, last, "pdhip_p").unwrap();
+    let new = builder.build_float_add(p, x, "pdhip_new").unwrap();
+    let d = builder.build_float_sub(new, last, "pdhip_d").unwrap();
+    let o = builder.build_float_mul(d, normal, "pdhip_o").unwrap();
+    pd_filt_store(builder, f32t, i32t, base, new, "pdhip", run);
+    o
+}
+
+/// A pd-mode `hip~`'s coefficient and gain for a run, from what a sample of the run recorded in `cache`
+/// ([`hip_step_key`], [`hip_cut_key`]): the cutoff's coefficient and `normal` (as the sample computes them), or the
+/// slot's init-time constants. `None` when the sample did not step the slot.
+pub(super) fn pd_hip_run_coef<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    lops: &[FilterInstance<'ctx>],
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
+    slot: usize,
+) -> Option<(FloatValue<'ctx>, FloatValue<'ctx>)> {
+    let k = *cache.get(&hip_step_key(slot))?;
+    Some(match cache.get(&hip_cut_key(slot)) {
+        Some(&hz) => {
+            let c = pd_hip_coef(builder, f32t, hz, k, &format!("pdhip{}_rcoef", slot));
+            (
+                c,
+                pd_hip_normal(builder, f32t, c, &format!("pdhip{}_rnormal", slot)),
+            )
+        }
+        None => (k, lops[slot].g.expect("constant pd hip~ slot has normal")),
+    })
+}
+
+/// The pd-mode `hip~` slots a sample stepped with its per-sample test ([`hip_step_key`]), by slot.
+pub(super) fn pd_hip_step_slots(
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'_>>,
+) -> Vec<usize> {
+    let mut v: Vec<usize> = cache
+        .keys()
+        .filter_map(|k| match k {
+            MemoKey::HipStep { slot } => Some(*slot as usize),
+            _ => None,
+        })
+        .collect();
+    v.sort_unstable();
+    v
 }
 
 /// One sample of Pd 0.56-5's `sigbiquad_perform` (d_filter.c) as the `-ffast-math` libpd.a

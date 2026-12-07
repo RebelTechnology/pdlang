@@ -27,19 +27,20 @@ fn probe(obj: &str, pin: Option<usize>, extra: &str) -> String {
     s
 }
 
-/// (name, patch, whether it splits): each filter with a tick-end step, in each loop.
-fn probes() -> Vec<(String, String, bool)> {
+/// (name, patch, how many runs split): each filter with a tick-end step, in each loop.
+fn probes() -> Vec<(String, String, usize)> {
     let objs = [
-        ("lop~ 500", 1, "", true),
-        ("hip~ 500", 1, "", true),
-        ("rpole~ 0.9", 1, "", true),
-        ("cpole~ 0.9 0", 2, "", true),
-        ("slop~ 1000 0.5 0.5 0.5 0.5", 1, "", true),
-        ("bp~ 1000 10", 1, "", true),
+        ("lop~ 500", 1, "", 1),
+        // hip~'s two run copies (`coef < 1` and the per-sample test), each split
+        ("hip~ 500", 1, "", 2),
+        ("rpole~ 0.9", 1, "", 1),
+        ("cpole~ 0.9 0", 2, "", 1),
+        ("slop~ 1000 0.5 0.5 0.5 0.5", 1, "", 1),
+        ("bp~ 1000 10", 1, "", 1),
         // the exact osc~'s block-end phase rounding (the input its frequency, `pin` its phase)
-        ("osc~", 1, "", true),
+        ("osc~", 1, "", 1),
         // vcf~'s centre inlet is wired too; its body is over the limit
-        ("vcf~ 2", 2, "#X connect 0 0 3 1;\n", false),
+        ("vcf~ 2", 2, "#X connect 0 0 3 1;\n", 0),
     ];
     let mut v = Vec::new();
     for (obj, inlet, extra, splits) in objs {
@@ -154,12 +155,21 @@ fn a_split_run_renders_as_the_unsplit_one() {
             let base = build();
             let split = build();
             let n = crate::midend::split_tick_runs(&split);
-            assert_eq!(n, usize::from(splits), "{name} {mode:?}: runs split");
+            assert_eq!(n, splits, "{name} {mode:?}: runs split");
             split
                 .verify()
                 .unwrap_or_else(|e| panic!("{name} {mode:?}: {e}"));
             let ir = split.print_to_string().to_string();
-            assert_eq!(ir.contains("i.body.part:"), splits, "{name} {mode:?}\n{ir}");
+            assert_eq!(
+                ir.contains("i.body.part:"),
+                splits > 0,
+                "{name} {mode:?}\n{ir}"
+            );
+            assert_eq!(
+                ir.contains("i.body.hip.part:"),
+                splits == 2,
+                "{name} {mode:?}\n{ir}"
+            );
             let o2 = build();
             o2.set_triple(&tm.get_triple());
             o2.set_data_layout(&tm.get_target_data().get_data_layout());
