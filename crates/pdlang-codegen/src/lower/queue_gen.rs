@@ -912,21 +912,14 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             .is_some()
     }
 
+    /// Lower a body's statements in order: one `match` on the statement, each arm calling the function of its
+    /// family (the pd modes' `LineSet` and `LineStop` arms before hvcc's, by the same guard).
     fn stmts(
         &self,
         body: &[pdlang_control::control::QStmt],
         loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
     ) {
-        use inkwell::FloatPredicate as FP;
-        use pdlang_control::control::{QAtom, QCond, QStmt, QE};
-        let b = self.builder;
-        let llctx = self.module.get_context();
-        let i32t = llctx.i32_type();
-        let i64t = llctx.i64_type();
-        let f32t = llctx.f32_type();
-        let f64t = llctx.f64_type();
-        let ptrt = llctx.ptr_type(AddressSpace::default());
-        let m1 = i32t.const_int(u32::MAX as u64, false);
+        use pdlang_control::control::QStmt;
         for s in body {
             assert!(
                 !self.terminated(),
@@ -934,716 +927,791 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             );
             match s {
                 QStmt::Let(i, e) => {
-                    let v = match e {
-                        QE::Load(c) => b
-                            .build_load(
-                                f32t,
-                                qwc(b, self.base, self.lay.cw(*c as usize), "cellp"),
-                                "cell",
-                            )
-                            .unwrap()
-                            .into_float_value(),
-                        QE::Sr => b
-                            .build_load(f32t, qwc(b, self.base, self.lay.sr, "srp"), "sr")
-                            .unwrap()
-                            .into_float_value(),
-                        QE::Now => b.build_unsigned_int_to_float(self.ts, f32t, "now").unwrap(),
-                        QE::Pay(j) => {
-                            // SAFETY: j < npay <= max_pay, inside the node's payload.
-                            let p = unsafe {
-                                b.build_in_bounds_gep(
-                                    i32t,
-                                    self.pay,
-                                    &[i32t.const_int(*j as u64, false)],
-                                    "payj",
-                                )
-                            }
-                            .unwrap();
-                            b.build_load(f32t, p, "pay").unwrap().into_float_value()
-                        }
-                        QE::Bin(op, x, y) => {
-                            let x = self.v(x, loc);
-                            let y = self.v(y, loc);
-                            self.bin(*op, x, y)
-                        }
-                        // Every other control unop on a run-time value.
-                        QE::Un(op, x) => {
-                            let x = self.v(x, loc);
-                            self.un(*op, x)
-                        }
-                        // hv_floor_f / hv_ceil_f = floorf / ceilf (llvm.floor / llvm.ceil).
-                        QE::Floor(x) | QE::Ceil(x) => {
-                            let x = self.v(x, loc);
-                            let nm = if matches!(e, QE::Floor(_)) {
-                                "llvm.floor.f32"
-                            } else {
-                                "llvm.ceil.f32"
-                            };
-                            let fty = f32t.fn_type(&[f32t.into()], false);
-                            let f = self
-                                .module
-                                .get_function(nm)
-                                .unwrap_or_else(|| self.module.add_function(nm, fty, None));
-                            b.build_call(f, &[x.into()], "fl")
-                                .unwrap()
-                                .try_as_basic_value()
-                                .basic()
-                                .expect("float")
-                                .into_float_value()
-                        }
-                        // cRandom_onMessage inlet 0 ([R4]) on the cell's u32 state.
-                        QE::Rand(c) => {
-                            let p = qwc(b, self.base, self.lay.cw(*c as usize), "rndp");
-                            let st = b.build_load(i32t, p, "rnd.s").unwrap().into_int_value();
-                            let s64 = b.build_int_z_extend(st, i64t, "rnd.s64").unwrap();
-                            let pr = b
-                                .build_int_mul(s64, i64t.const_int(279_470_273, false), "rnd.mul")
-                                .unwrap();
-                            let r = b
-                                .build_int_unsigned_rem(
-                                    pr,
-                                    i64t.const_int(4_294_967_291, false),
-                                    "rnd.rem",
-                                )
-                                .unwrap();
-                            let s = b.build_int_truncate(r, i32t, "rnd.new").unwrap();
-                            b.build_store(p, s).unwrap();
-                            let sh = b
-                                .build_right_shift(s, i32t.const_int(9, false), false, "rnd.sh")
-                                .unwrap();
-                            let fl = b.build_unsigned_int_to_float(sh, f32t, "rnd.f").unwrap();
-                            let k = pdlang_control::control::c_float_literal(0.000_000_119_209_29);
-                            b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v")
-                                .unwrap()
-                        }
-                        // Pd's random_bang (x_misc.c:67-77) on x_state (cell c, u32)
-                        // and x_f (cell c + 1, f32), `pdlang_control::control::pd_random_step` in IR. The range is
-                        // trunc(x_f) for 1 <= x_f < 2^31, else 1 (gcc x86-64's cvttss2si gives INT_MIN out of
-                        // range, which `n < 1` maps to 1); the product is in double, as Pd's.
-                        // Pd's timer_bang2 (x_time.c:368-372, control::pd_timer_value):
-                        // (float)((cur - start) / 14112), start the f64 in cells c, c + 1 (pd-mode plans only).
-                        // A pd-mode control `line` (control::pd_line_value /
-                        // pd_line_done / pd_line_go).
-                        QE::PdLineVal(c) => self.pl_value(*c as usize),
-                        // A control `expr` with hvcc's C typing.
-                        QE::Expr(e, xs) => {
-                            let a: Vec<FloatValue<'ctx>> =
-                                xs.iter().map(|x| self.v(x, loc)).collect();
-                            super::sigexpr::emit_ctl_expr(e, &a, self.module, b)
-                        }
-                        // A pd-mode control `expr` with Pd's x_vexp semantics.
-                        QE::PdExpr(e, xs) => {
-                            let a: Vec<FloatValue<'ctx>> =
-                                xs.iter().map(|x| self.v(x, loc)).collect();
-                            super::sigexpr::emit_pd_ctl_expr(e, &a, self.module, b)
-                        }
-                        QE::PdLineDone(c) => {
-                            let since = self.pl_since(*c as usize);
-                            let done = b
-                                .build_float_compare(
-                                    FP::OGT,
-                                    since,
-                                    f64t.const_float(pdlang_control::control::PD_LINE_DONE_SINCE),
-                                    "pl.done",
-                                )
-                                .unwrap();
-                            b.build_select(
-                                done,
-                                f32t.const_float(1.0),
-                                f32t.const_float(0.0),
-                                "pl.donef",
-                            )
-                            .unwrap()
-                            .into_float_value()
-                        }
-                        QE::PdLineGo(c) => {
-                            // msectogo = -since, rounded to the f32 at or above it (positive here).
-                            let since = self.pl_since(*c as usize);
-                            let x = b.build_float_neg(since, "pl.go").unwrap();
-                            let f = b.build_float_trunc(x, f32t, "pl.gof").unwrap();
-                            let fe = b.build_float_ext(f, f64t, "pl.goe").unwrap();
-                            let lt = b.build_float_compare(FP::OLT, fe, x, "pl.golt").unwrap();
-                            let fb = b
-                                .build_bit_cast(f, i32t, "pl.gob")
-                                .unwrap()
-                                .into_int_value();
-                            let up = b
-                                .build_int_add(fb, i32t.const_int(1, false), "pl.goub")
-                                .unwrap();
-                            let upf = b
-                                .build_bit_cast(up, f32t, "pl.gou")
-                                .unwrap()
-                                .into_float_value();
-                            b.build_select(lt, upf, f, "pl.gov")
-                                .unwrap()
-                                .into_float_value()
-                        }
-                        QE::PdTimer(c) if self.lay.sc.is_some() => {
-                            // Sample clock: `(float)(cur - start) / (per * 2^k)`, start the i64 in
-                            // cells c, c + 1. `(float)(cur - start) / (float)(14112 << k)`
-                            // (`control::sclock_timer_ms`).
-                            let ms_unit = pdlang_control::control::sclock_ms_unit(
-                                self.lay.sc.expect("sclock"),
-                            );
-                            let cur = qt_load(
-                                b,
-                                qwc(b, self.base, self.lay.pd + QP_CUR, "ptm.curp"),
-                                &self.lay,
-                                "ptm.cur",
-                            )
-                            .into_int_value();
-                            let st = qt_load(
-                                b,
-                                qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
-                                &self.lay,
-                                "ptm.s",
-                            )
-                            .into_int_value();
-                            let d = b.build_int_sub(cur, st, "ptm.d").unwrap();
-                            let unit = self.q.timer_unit(*c);
-                            if unit == 1.0 {
-                                let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
-                                b.build_float_div(df, f32t.const_float(ms_unit as f64), "ptm.v")
-                                    .unwrap()
-                            } else {
-                                // A creation time unit: `(double) d / (ms_unit * unit)`, as an f32
-                                // (`control::sclock_timer_ms_u`).
-                                let f64t = self.module.get_context().f64_type();
-                                let df = b.build_signed_int_to_float(d, f64t, "ptm.df").unwrap();
-                                let q = b
-                                    .build_float_div(
-                                        df,
-                                        f64t.const_float(ms_unit as f64 * unit as f64),
-                                        "ptm.q",
-                                    )
-                                    .unwrap();
-                                b.build_float_trunc(q, f32t, "ptm.v").unwrap()
-                            }
-                        }
-                        QE::PdTimer(c) => {
-                            let cur = load_f64(
-                                b,
-                                qwc(b, self.base, self.lay.pd + QP_CUR, "ptm.curp"),
-                                "ptm.cur",
-                            );
-                            let st = load_f64(
-                                b,
-                                qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
-                                "ptm.s",
-                            );
-                            let d = b.build_float_sub(cur, st, "ptm.d").unwrap();
-                            let q = b
-                                .build_float_div(
-                                    d,
-                                    self.module.get_context().f64_type().const_float(
-                                        pdlang_control::control::PD_UNITS_PER_MS
-                                            * self.q.timer_unit(*c) as f64,
-                                    ),
-                                    "ptm.q",
-                                )
-                                .unwrap();
-                            b.build_float_trunc(q, f32t, "ptm.v").unwrap()
-                        }
-                        QE::PdVSnap(c) => self.pd_vsnap(*c),
-                        QE::PdRand(c) => {
-                            let p = qwc(b, self.base, self.lay.cw(*c as usize), "prnd.p");
-                            let pf = qwc(b, self.base, self.lay.cw(*c as usize) + 1, "prnd.pf");
-                            let st = b.build_load(i32t, p, "prnd.s").unwrap().into_int_value();
-                            let xf = b.build_load(f32t, pf, "prnd.f").unwrap().into_float_value();
-                            let ge1 = b
-                                .build_float_compare(
-                                    inkwell::FloatPredicate::OGE,
-                                    xf,
-                                    f32t.const_float(1.0),
-                                    "prnd.ge1",
-                                )
-                                .unwrap();
-                            let lt = b
-                                .build_float_compare(
-                                    inkwell::FloatPredicate::OLT,
-                                    xf,
-                                    f32t.const_float(2_147_483_648.0),
-                                    "prnd.lt",
-                                )
-                                .unwrap();
-                            let ok = b.build_and(ge1, lt, "prnd.ok").unwrap();
-                            // Clamp first so fptosi never sees an out-of-range value (poison).
-                            let xs = b
-                                .build_select(ok, xf, f32t.const_float(1.0), "prnd.xs")
-                                .unwrap()
-                                .into_float_value();
-                            let range =
-                                b.build_float_to_signed_int(xs, i32t, "prnd.range").unwrap();
-                            let s = b
-                                .build_int_add(
-                                    b.build_int_mul(
-                                        st,
-                                        i32t.const_int(472_940_017, false),
-                                        "prnd.m",
-                                    )
-                                    .unwrap(),
-                                    i32t.const_int(832_416_023, false),
-                                    "prnd.new",
-                                )
-                                .unwrap();
-                            b.build_store(p, s).unwrap();
-                            let rd = b.build_signed_int_to_float(range, f64t, "prnd.rd").unwrap();
-                            let sd = b.build_unsigned_int_to_float(s, f64t, "prnd.sd").unwrap();
-                            let pr = b.build_float_mul(rd, sd, "prnd.pr").unwrap();
-                            let sc = b
-                                .build_float_mul(
-                                    pr,
-                                    f64t.const_float(1.0 / 4_294_967_296.0),
-                                    "prnd.sc",
-                                )
-                                .unwrap();
-                            let nv = b.build_float_to_signed_int(sc, i32t, "prnd.nv").unwrap();
-                            let over = b
-                                .build_int_compare(
-                                    inkwell::IntPredicate::SGE,
-                                    nv,
-                                    range,
-                                    "prnd.over",
-                                )
-                                .unwrap();
-                            let rm1 = b
-                                .build_int_sub(range, i32t.const_int(1, false), "prnd.rm1")
-                                .unwrap();
-                            let nv = b
-                                .build_select(over, rm1, nv, "prnd.cl")
-                                .unwrap()
-                                .into_int_value();
-                            b.build_signed_int_to_float(nv, f32t, "prnd.v").unwrap()
-                        }
-                        // hTable_getBuffer(t)[(hv_uint32_t) f] of a read-only table: a
-                        // private constant global (not state); reached only under QCond::TabIn (in range).
-                        QE::TabRead(t, x) => {
-                            let x = self.v(x, loc);
-                            let g = self.table_global(*t);
-                            let ix = b.build_float_to_unsigned_int(x, i32t, "tab.i").unwrap();
-                            let len = self.q.tables[*t as usize].len() as u64;
-                            let aty = f32t.array_type(len as u32);
-                            // SAFETY: ix < len (the TabIn guard), inside the global.
-                            let p = unsafe {
-                                b.build_in_bounds_gep(
-                                    aty,
-                                    g.as_pointer_value(),
-                                    &[i32t.const_zero(), ix],
-                                    "tab.p",
-                                )
-                            }
-                            .unwrap();
-                            b.build_load(f32t, p, "tab.v").unwrap().into_float_value()
-                        }
-                        // Pd's control-table index, `int n = f` (cvttss2si) clamped to 0 .. len - 1.
-                        QE::PdIdx(len, x) => {
-                            let x = self.v(x, loc);
-                            let n = self.x86_cvtt(x);
-                            let top = i32t.const_int((*len).max(1) as u64 - 1, false);
-                            let neg = b
-                                .build_int_compare(
-                                    IntPredicate::SLT,
-                                    n,
-                                    i32t.const_zero(),
-                                    "pti.neg",
-                                )
-                                .unwrap();
-                            let over = b
-                                .build_int_compare(IntPredicate::SGT, n, top, "pti.over")
-                                .unwrap();
-                            let n = b
-                                .build_select(over, top, n, "pti.hi")
-                                .unwrap()
-                                .into_int_value();
-                            let n = b
-                                .build_select(neg, i32t.const_zero(), n, "pti.lo")
-                                .unwrap()
-                                .into_int_value();
-                            b.build_signed_int_to_float(n, f32t, "pti.f").unwrap()
-                        }
-                        // A run-time-written table's point, cells base .. base + len (idx a PdIdx value;
-                        // clamped again here so every input stays inside the block).
-                        QE::CellAt(base, len, x) => {
-                            let p = self.mtab_ptr(*base, *len, x, loc);
-                            b.build_load(f32t, p, "mtab.v").unwrap().into_float_value()
-                        }
-                        // A loop over a run-time-written table's points.
-                        QE::CellRange(op, base, len, o, k) => {
-                            let lenv = i32t.const_int(*len as u64, false);
-                            self.cell_range(*op, *base, lenv, o, k, loc)
-                        }
-                        // A host-loaded `-resize` table's readers: as `CellAt` / `CellRange` / `Cell4`, the length
-                        // the run-time value `n` (its length cell), the points the host's buffer (the block's base).
-                        QE::CellAtL(base, n, x) => {
-                            let n = self.fptosi_sat(self.v(n, loc));
-                            let i = self.x86_cvtt(self.v(x, loc));
-                            let top = b
-                                .build_int_sub(n, i32t.const_int(1, false), "ptl.top")
-                                .unwrap();
-                            let over = b
-                                .build_int_compare(IntPredicate::SGT, i, top, "ptl.over")
-                                .unwrap();
-                            let i = b
-                                .build_select(over, top, i, "ptl.hi")
-                                .unwrap()
-                                .into_int_value();
-                            let neg = b
-                                .build_int_compare(
-                                    IntPredicate::SLT,
-                                    i,
-                                    i32t.const_zero(),
-                                    "ptl.neg",
-                                )
-                                .unwrap();
-                            let i = b
-                                .build_select(neg, i32t.const_zero(), i, "ptl.lo")
-                                .unwrap()
-                                .into_int_value();
-                            let (rb, w0) = q_run(b, self.base, &self.lay, *base, "ptl.b");
-                            let w = b
-                                .build_int_add(i, i32t.const_int(w0 as u64, false), "ptl.w")
-                                .unwrap();
-                            b.build_load(f32t, qw(b, rb, w, "ptl.p"), "ptl.v")
-                                .unwrap()
-                                .into_float_value()
-                        }
-                        QE::CellRangeL(op, base, n, o, k) => {
-                            let lenv = self.fptosi_sat(self.v(n, loc));
-                            self.cell_range(*op, *base, lenv, o, k, loc)
-                        }
-                        QE::Cell4L(base, n, x) => {
-                            let n = self.fptosi_sat(self.v(n, loc));
-                            let x = self.v(x, loc);
-                            let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4l.b");
-                            let w0 = w0 as u64;
-                            self.tab4(0, Some(n), x, &|j| {
-                                let w = b
-                                    .build_int_add(j, i32t.const_int(w0, false), "tr4l.w")
-                                    .unwrap();
-                                b.build_load(f32t, qw(b, rb, w, "tr4l.p"), "tr4l.v")
-                                    .unwrap()
-                                    .into_float_value()
-                            })
-                        }
-                        // `array quantile` / `array random`'s walk over a table's cells.
-                        QE::CellQuant(base, len, o, k, x) => {
-                            self.cell_quant(*base, *len, o, k, x, loc)
-                        }
-                        // `array random`'s draw (`array_random_bang`, x_array.c:742-752): the u32 state
-                        // step, then `(1./4294967296.0) * (double) x_state` rounded to f32. No fast-math flag.
-                        QE::PdArrRand(c) => {
-                            let p = qwc(b, self.base, self.lay.cw(*c as usize), "parnd.p");
-                            let st = b.build_load(i32t, p, "parnd.s").unwrap().into_int_value();
-                            let s = b
-                                .build_int_add(
-                                    b.build_int_mul(
-                                        st,
-                                        i32t.const_int(472_940_017, false),
-                                        "parnd.m",
-                                    )
-                                    .unwrap(),
-                                    i32t.const_int(832_416_023, false),
-                                    "parnd.new",
-                                )
-                                .unwrap();
-                            b.build_store(p, s).unwrap();
-                            if single_precision() {
-                                // `-fprecision=single`: `(float) x_state * 2^-32f`, the same value (a scaling by a
-                                // power of two commutes with the rounding to float).
-                                let sf =
-                                    b.build_unsigned_int_to_float(s, f32t, "parnd.sf").unwrap();
-                                b.build_float_mul(
-                                    f32t.const_float(1.0 / 4_294_967_296.0),
-                                    sf,
-                                    "parnd.f",
-                                )
-                                .unwrap()
-                            } else {
-                                let sd =
-                                    b.build_unsigned_int_to_float(s, f64t, "parnd.sd").unwrap();
-                                let sc = b
-                                    .build_float_mul(
-                                        f64t.const_float(1.0 / 4_294_967_296.0),
-                                        sd,
-                                        "parnd.sc",
-                                    )
-                                    .unwrap();
-                                b.build_float_trunc(sc, f32t, "parnd.f").unwrap()
-                            }
-                        }
-                        // Pd's control `tabread4` over a read-only table / the cells.
-                        QE::PdTab4(t, x) => {
-                            let x = self.v(x, loc);
-                            let g = self.table_global(*t).as_pointer_value();
-                            let len = self.q.tables[*t as usize].len() as u32;
-                            let aty = f32t.array_type(len);
-                            self.tab4(len, None, x, &|j| {
-                                // SAFETY: tab4 passes j in 0 .. len.
-                                let p = unsafe {
-                                    b.build_in_bounds_gep(aty, g, &[i32t.const_zero(), j], "tr4c.p")
-                                }
-                                .unwrap();
-                                b.build_load(f32t, p, "tr4c.v").unwrap().into_float_value()
-                            })
-                        }
-                        QE::Cell4(base, len, x) => {
-                            let x = self.v(x, loc);
-                            let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4m.b");
-                            let w0 = w0 as u64;
-                            self.tab4(*len, None, x, &|j| {
-                                let w = b
-                                    .build_int_add(j, i32t.const_int(w0, false), "tr4m.w")
-                                    .unwrap();
-                                let p = qw(b, rb, w, "tr4m.p");
-                                b.build_load(f32t, p, "tr4m.v").unwrap().into_float_value()
-                            })
-                        }
-                    };
+                    let v = self.let_value(e, loc);
                     loc.insert(*i, v);
                 }
-                QStmt::Store(c, v) => {
-                    let v = self.v(v, loc);
-                    let cp = qwc(b, self.base, self.lay.cw(*c as usize), "cellp");
-                    // `-fhost-gui`: a listed box's value cell keeps the ts of its last change (docs/DESIGN-host-gui.md
-                    // section 4): the old bits, read before the store, against the new.
-                    let gui = self.q.gui_of_cell(*c).map(|g| {
-                        let old = b.build_load(i32t, cp, "gui.old").unwrap().into_int_value();
-                        (g.ts, old)
-                    });
-                    b.build_store(cp, v).unwrap();
-                    if let Some((tsc, old)) = gui {
-                        let new = b
-                            .build_bit_cast(v, i32t, "gui.new")
-                            .unwrap()
-                            .into_int_value();
-                        let ne = b
-                            .build_int_compare(IntPredicate::NE, old, new, "gui.ne")
+                QStmt::Store(..)
+                | QStmt::StoreAt { .. }
+                | QStmt::Fill { .. }
+                | QStmt::Normalize { .. } => self.stmt_store(s, loc),
+                QStmt::If(..) => self.stmt_if(s, loc),
+                QStmt::Print { .. } => self.stmt_print(s, loc),
+                QStmt::HostSend { .. } => self.stmt_host_send(s, loc),
+                QStmt::Sched { .. } => self.stmt_sched(s, loc),
+                QStmt::Clear(_) | QStmt::Flush(_) => self.stmt_clear_flush(s),
+                QStmt::SetMs { .. } => self.stmt_set_ms(s, loc),
+                QStmt::SetSamples { .. } => self.stmt_set_samples(s, loc),
+                QStmt::SetInc { .. } | QStmt::SetBits { .. } => self.stmt_set_inc(s, loc),
+                QStmt::PdSeed { .. } | QStmt::HvPhase { .. } => self.stmt_phase(s, loc),
+                QStmt::PdLineRamp { .. } | QStmt::PdLineInv(_) | QStmt::PdLineStop(_) => {
+                    self.stmt_pd_line(s, loc)
+                }
+                QStmt::PdVline { .. } => self.stmt_pd_vline(s, loc),
+                QStmt::PdTimerSet(_) => self.stmt_pd_timer_set(s),
+                QStmt::LineSet { .. } if self.q.pd => self.stmt_pd_line_set(s, loc),
+                QStmt::LineStop(_) if self.q.pd => self.stmt_pd_line_stop(s),
+                QStmt::LineSet { .. } | QStmt::LineStop(_) => self.stmt_hv_line(s, loc),
+                QStmt::Call { .. } | QStmt::Loop { .. } => self.stmt_call_loop(s, loc),
+                QStmt::ExtCall { .. } | QStmt::Reentrant { .. } | QStmt::CallSelf { .. } => {
+                    self.stmt_reentrant(s, loc)
+                }
+                QStmt::Recur(_) => self.stmt_recur(s, loc),
+            }
+        }
+    }
+
+    /// A `Let`'s value: the loads, arithmetic and `random` draws here, the other readers in the `let_*` function of
+    /// their family.
+    fn let_value(
+        &self,
+        e: &pdlang_control::control::QE,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
+        use pdlang_control::control::QE;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let i64t = llctx.i64_type();
+        let f32t = llctx.f32_type();
+        match e {
+            QE::Load(c) => b
+                .build_load(
+                    f32t,
+                    qwc(b, self.base, self.lay.cw(*c as usize), "cellp"),
+                    "cell",
+                )
+                .unwrap()
+                .into_float_value(),
+            QE::Sr => b
+                .build_load(f32t, qwc(b, self.base, self.lay.sr, "srp"), "sr")
+                .unwrap()
+                .into_float_value(),
+            QE::Now => b.build_unsigned_int_to_float(self.ts, f32t, "now").unwrap(),
+            QE::Pay(j) => {
+                // SAFETY: j < npay <= max_pay, inside the node's payload.
+                let p = unsafe {
+                    b.build_in_bounds_gep(
+                        i32t,
+                        self.pay,
+                        &[i32t.const_int(*j as u64, false)],
+                        "payj",
+                    )
+                }
+                .unwrap();
+                b.build_load(f32t, p, "pay").unwrap().into_float_value()
+            }
+            QE::Bin(op, x, y) => {
+                let x = self.v(x, loc);
+                let y = self.v(y, loc);
+                self.bin(*op, x, y)
+            }
+            // Every other control unop on a run-time value.
+            QE::Un(op, x) => {
+                let x = self.v(x, loc);
+                self.un(*op, x)
+            }
+            // hv_floor_f / hv_ceil_f = floorf / ceilf (llvm.floor / llvm.ceil).
+            QE::Floor(x) | QE::Ceil(x) => {
+                let x = self.v(x, loc);
+                let nm = if matches!(e, QE::Floor(_)) {
+                    "llvm.floor.f32"
+                } else {
+                    "llvm.ceil.f32"
+                };
+                let fty = f32t.fn_type(&[f32t.into()], false);
+                let f = self
+                    .module
+                    .get_function(nm)
+                    .unwrap_or_else(|| self.module.add_function(nm, fty, None));
+                b.build_call(f, &[x.into()], "fl")
+                    .unwrap()
+                    .try_as_basic_value()
+                    .basic()
+                    .expect("float")
+                    .into_float_value()
+            }
+            // cRandom_onMessage inlet 0 ([R4]) on the cell's u32 state.
+            QE::Rand(c) => {
+                let p = qwc(b, self.base, self.lay.cw(*c as usize), "rndp");
+                let st = b.build_load(i32t, p, "rnd.s").unwrap().into_int_value();
+                let s64 = b.build_int_z_extend(st, i64t, "rnd.s64").unwrap();
+                let pr = b
+                    .build_int_mul(s64, i64t.const_int(279_470_273, false), "rnd.mul")
+                    .unwrap();
+                let r = b
+                    .build_int_unsigned_rem(pr, i64t.const_int(4_294_967_291, false), "rnd.rem")
+                    .unwrap();
+                let s = b.build_int_truncate(r, i32t, "rnd.new").unwrap();
+                b.build_store(p, s).unwrap();
+                let sh = b
+                    .build_right_shift(s, i32t.const_int(9, false), false, "rnd.sh")
+                    .unwrap();
+                let fl = b.build_unsigned_int_to_float(sh, f32t, "rnd.f").unwrap();
+                let k = pdlang_control::control::c_float_literal(0.000_000_119_209_29);
+                b.build_float_mul(fl, f32t.const_float(k as f64), "rnd.v")
+                    .unwrap()
+            }
+            QE::PdLineVal(_)
+            | QE::Expr(..)
+            | QE::PdExpr(..)
+            | QE::PdLineDone(_)
+            | QE::PdLineGo(_) => self.let_line_expr(e, loc),
+            QE::PdTimer(_) | QE::PdVSnap(_) => self.let_clock(e),
+            QE::PdRand(_) => self.let_pd_rand(e),
+            QE::TabRead(..) | QE::PdIdx(..) | QE::CellAt(..) | QE::CellRange(..) => {
+                self.let_tab(e, loc)
+            }
+            QE::CellAtL(..) | QE::CellRangeL(..) | QE::Cell4L(..) | QE::CellQuant(..) => {
+                self.let_cells_l(e, loc)
+            }
+            QE::PdArrRand(_) | QE::PdTab4(..) | QE::Cell4(..) => self.let_tab4(e, loc),
+        }
+    }
+
+    /// A `Let`'s pd-mode control `line` reader or control `expr`.
+    fn let_line_expr(
+        &self,
+        e: &pdlang_control::control::QE,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
+        use inkwell::FloatPredicate as FP;
+        use pdlang_control::control::QE;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match e {
+            // A pd-mode control `line` (control::pd_line_value /
+            // pd_line_done / pd_line_go).
+            QE::PdLineVal(c) => self.pl_value(*c as usize),
+            // A control `expr` with hvcc's C typing.
+            QE::Expr(e, xs) => {
+                let a: Vec<FloatValue<'ctx>> = xs.iter().map(|x| self.v(x, loc)).collect();
+                super::sigexpr::emit_ctl_expr(e, &a, self.module, b)
+            }
+            // A pd-mode control `expr` with Pd's x_vexp semantics.
+            QE::PdExpr(e, xs) => {
+                let a: Vec<FloatValue<'ctx>> = xs.iter().map(|x| self.v(x, loc)).collect();
+                super::sigexpr::emit_pd_ctl_expr(e, &a, self.module, b)
+            }
+            QE::PdLineDone(c) => {
+                let since = self.pl_since(*c as usize);
+                let done = b
+                    .build_float_compare(
+                        FP::OGT,
+                        since,
+                        f64t.const_float(pdlang_control::control::PD_LINE_DONE_SINCE),
+                        "pl.done",
+                    )
+                    .unwrap();
+                b.build_select(
+                    done,
+                    f32t.const_float(1.0),
+                    f32t.const_float(0.0),
+                    "pl.donef",
+                )
+                .unwrap()
+                .into_float_value()
+            }
+            QE::PdLineGo(c) => {
+                // msectogo = -since, rounded to the f32 at or above it (positive here).
+                let since = self.pl_since(*c as usize);
+                let x = b.build_float_neg(since, "pl.go").unwrap();
+                let f = b.build_float_trunc(x, f32t, "pl.gof").unwrap();
+                let fe = b.build_float_ext(f, f64t, "pl.goe").unwrap();
+                let lt = b.build_float_compare(FP::OLT, fe, x, "pl.golt").unwrap();
+                let fb = b
+                    .build_bit_cast(f, i32t, "pl.gob")
+                    .unwrap()
+                    .into_int_value();
+                let up = b
+                    .build_int_add(fb, i32t.const_int(1, false), "pl.goub")
+                    .unwrap();
+                let upf = b
+                    .build_bit_cast(up, f32t, "pl.gou")
+                    .unwrap()
+                    .into_float_value();
+                b.build_select(lt, upf, f, "pl.gov")
+                    .unwrap()
+                    .into_float_value()
+            }
+            _ => unreachable!("let_line_expr: a pd control line reader or expr"),
+        }
+    }
+
+    /// A `Let`'s clock reader: a pd-mode `timer`'s elapsed time, a `vsnapshot~`.
+    fn let_clock(&self, e: &pdlang_control::control::QE) -> FloatValue<'ctx> {
+        use pdlang_control::control::QE;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let f32t = llctx.f32_type();
+        match e {
+            // Pd's timer_bang2 (x_time.c:368-372, control::pd_timer_value):
+            // (float)((cur - start) / 14112), start the f64 in cells c, c + 1 (pd-mode plans only).
+            QE::PdTimer(c) if self.lay.sc.is_some() => {
+                // Sample clock: `(float)(cur - start) / (per * 2^k)`, start the i64 in
+                // cells c, c + 1. `(float)(cur - start) / (float)(14112 << k)`
+                // (`control::sclock_timer_ms`).
+                let ms_unit = pdlang_control::control::sclock_ms_unit(self.lay.sc.expect("sclock"));
+                let cur = qt_load(
+                    b,
+                    qwc(b, self.base, self.lay.pd + QP_CUR, "ptm.curp"),
+                    &self.lay,
+                    "ptm.cur",
+                )
+                .into_int_value();
+                let st = qt_load(
+                    b,
+                    qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
+                    &self.lay,
+                    "ptm.s",
+                )
+                .into_int_value();
+                let d = b.build_int_sub(cur, st, "ptm.d").unwrap();
+                let unit = self.q.timer_unit(*c);
+                if unit == 1.0 {
+                    let df = b.build_signed_int_to_float(d, f32t, "ptm.df").unwrap();
+                    b.build_float_div(df, f32t.const_float(ms_unit as f64), "ptm.v")
+                        .unwrap()
+                } else {
+                    // A creation time unit: `(double) d / (ms_unit * unit)`, as an f32
+                    // (`control::sclock_timer_ms_u`).
+                    let f64t = self.module.get_context().f64_type();
+                    let df = b.build_signed_int_to_float(d, f64t, "ptm.df").unwrap();
+                    let q = b
+                        .build_float_div(
+                            df,
+                            f64t.const_float(ms_unit as f64 * unit as f64),
+                            "ptm.q",
+                        )
+                        .unwrap();
+                    b.build_float_trunc(q, f32t, "ptm.v").unwrap()
+                }
+            }
+            QE::PdTimer(c) => {
+                let cur = load_f64(
+                    b,
+                    qwc(b, self.base, self.lay.pd + QP_CUR, "ptm.curp"),
+                    "ptm.cur",
+                );
+                let st = load_f64(
+                    b,
+                    qwc(b, self.base, self.lay.cw(*c as usize), "ptm.sp"),
+                    "ptm.s",
+                );
+                let d = b.build_float_sub(cur, st, "ptm.d").unwrap();
+                let q = b
+                    .build_float_div(
+                        d,
+                        self.module.get_context().f64_type().const_float(
+                            pdlang_control::control::PD_UNITS_PER_MS * self.q.timer_unit(*c) as f64,
+                        ),
+                        "ptm.q",
+                    )
+                    .unwrap();
+                b.build_float_trunc(q, f32t, "ptm.v").unwrap()
+            }
+            QE::PdVSnap(c) => self.pd_vsnap(*c),
+            _ => unreachable!("let_clock: a timer or vsnapshot~ reader"),
+        }
+    }
+
+    /// A `Let`'s Pd `random` draw.
+    fn let_pd_rand(&self, e: &pdlang_control::control::QE) -> FloatValue<'ctx> {
+        use pdlang_control::control::QE;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match e {
+            // Pd's random_bang (x_misc.c:67-77) on x_state (cell c, u32)
+            // and x_f (cell c + 1, f32), `pdlang_control::control::pd_random_step` in IR. The range is
+            // trunc(x_f) for 1 <= x_f < 2^31, else 1 (gcc x86-64's cvttss2si gives INT_MIN out of
+            // range, which `n < 1` maps to 1); the product is in double, as Pd's.
+            QE::PdRand(c) => {
+                let p = qwc(b, self.base, self.lay.cw(*c as usize), "prnd.p");
+                let pf = qwc(b, self.base, self.lay.cw(*c as usize) + 1, "prnd.pf");
+                let st = b.build_load(i32t, p, "prnd.s").unwrap().into_int_value();
+                let xf = b.build_load(f32t, pf, "prnd.f").unwrap().into_float_value();
+                let ge1 = b
+                    .build_float_compare(
+                        inkwell::FloatPredicate::OGE,
+                        xf,
+                        f32t.const_float(1.0),
+                        "prnd.ge1",
+                    )
+                    .unwrap();
+                let lt = b
+                    .build_float_compare(
+                        inkwell::FloatPredicate::OLT,
+                        xf,
+                        f32t.const_float(2_147_483_648.0),
+                        "prnd.lt",
+                    )
+                    .unwrap();
+                let ok = b.build_and(ge1, lt, "prnd.ok").unwrap();
+                // Clamp first so fptosi never sees an out-of-range value (poison).
+                let xs = b
+                    .build_select(ok, xf, f32t.const_float(1.0), "prnd.xs")
+                    .unwrap()
+                    .into_float_value();
+                let range = b.build_float_to_signed_int(xs, i32t, "prnd.range").unwrap();
+                let s = b
+                    .build_int_add(
+                        b.build_int_mul(st, i32t.const_int(472_940_017, false), "prnd.m")
+                            .unwrap(),
+                        i32t.const_int(832_416_023, false),
+                        "prnd.new",
+                    )
+                    .unwrap();
+                b.build_store(p, s).unwrap();
+                let rd = b.build_signed_int_to_float(range, f64t, "prnd.rd").unwrap();
+                let sd = b.build_unsigned_int_to_float(s, f64t, "prnd.sd").unwrap();
+                let pr = b.build_float_mul(rd, sd, "prnd.pr").unwrap();
+                let sc = b
+                    .build_float_mul(pr, f64t.const_float(1.0 / 4_294_967_296.0), "prnd.sc")
+                    .unwrap();
+                let nv = b.build_float_to_signed_int(sc, i32t, "prnd.nv").unwrap();
+                let over = b
+                    .build_int_compare(inkwell::IntPredicate::SGE, nv, range, "prnd.over")
+                    .unwrap();
+                let rm1 = b
+                    .build_int_sub(range, i32t.const_int(1, false), "prnd.rm1")
+                    .unwrap();
+                let nv = b
+                    .build_select(over, rm1, nv, "prnd.cl")
+                    .unwrap()
+                    .into_int_value();
+                b.build_signed_int_to_float(nv, f32t, "prnd.v").unwrap()
+            }
+            _ => unreachable!("let_pd_rand: a Pd random draw"),
+        }
+    }
+
+    /// A `Let`'s table reader: a read-only table's point, Pd's table index, a cell's point or range.
+    fn let_tab(
+        &self,
+        e: &pdlang_control::control::QE,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
+        use pdlang_control::control::QE;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        match e {
+            // hTable_getBuffer(t)[(hv_uint32_t) f] of a read-only table: a
+            // private constant global (not state); reached only under QCond::TabIn (in range).
+            QE::TabRead(t, x) => {
+                let x = self.v(x, loc);
+                let g = self.table_global(*t);
+                let ix = b.build_float_to_unsigned_int(x, i32t, "tab.i").unwrap();
+                let len = self.q.tables[*t as usize].len() as u64;
+                let aty = f32t.array_type(len as u32);
+                // SAFETY: ix < len (the TabIn guard), inside the global.
+                let p = unsafe {
+                    b.build_in_bounds_gep(
+                        aty,
+                        g.as_pointer_value(),
+                        &[i32t.const_zero(), ix],
+                        "tab.p",
+                    )
+                }
+                .unwrap();
+                b.build_load(f32t, p, "tab.v").unwrap().into_float_value()
+            }
+            // Pd's control-table index, `int n = f` (cvttss2si) clamped to 0 .. len - 1.
+            QE::PdIdx(len, x) => {
+                let x = self.v(x, loc);
+                let n = self.x86_cvtt(x);
+                let top = i32t.const_int((*len).max(1) as u64 - 1, false);
+                let neg = b
+                    .build_int_compare(IntPredicate::SLT, n, i32t.const_zero(), "pti.neg")
+                    .unwrap();
+                let over = b
+                    .build_int_compare(IntPredicate::SGT, n, top, "pti.over")
+                    .unwrap();
+                let n = b
+                    .build_select(over, top, n, "pti.hi")
+                    .unwrap()
+                    .into_int_value();
+                let n = b
+                    .build_select(neg, i32t.const_zero(), n, "pti.lo")
+                    .unwrap()
+                    .into_int_value();
+                b.build_signed_int_to_float(n, f32t, "pti.f").unwrap()
+            }
+            // A run-time-written table's point, cells base .. base + len (idx a PdIdx value;
+            // clamped again here so every input stays inside the block).
+            QE::CellAt(base, len, x) => {
+                let p = self.mtab_ptr(*base, *len, x, loc);
+                b.build_load(f32t, p, "mtab.v").unwrap().into_float_value()
+            }
+            // A loop over a run-time-written table's points.
+            QE::CellRange(op, base, len, o, k) => {
+                let lenv = i32t.const_int(*len as u64, false);
+                self.cell_range(*op, *base, lenv, o, k, loc)
+            }
+            _ => unreachable!("let_tab: a table or cell reader"),
+        }
+    }
+
+    /// A `Let`'s reader of a host-loaded `-resize` table (a point, a range, a 4-point read) or `array quantile` /
+    /// `array random`'s walk over a table's cells.
+    fn let_cells_l(
+        &self,
+        e: &pdlang_control::control::QE,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
+        use pdlang_control::control::QE;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        match e {
+            // A host-loaded `-resize` table's readers: as `CellAt` / `CellRange` / `Cell4`, the length
+            // the run-time value `n` (its length cell), the points the host's buffer (the block's base).
+            QE::CellAtL(base, n, x) => {
+                let n = self.fptosi_sat(self.v(n, loc));
+                let i = self.x86_cvtt(self.v(x, loc));
+                let top = b
+                    .build_int_sub(n, i32t.const_int(1, false), "ptl.top")
+                    .unwrap();
+                let over = b
+                    .build_int_compare(IntPredicate::SGT, i, top, "ptl.over")
+                    .unwrap();
+                let i = b
+                    .build_select(over, top, i, "ptl.hi")
+                    .unwrap()
+                    .into_int_value();
+                let neg = b
+                    .build_int_compare(IntPredicate::SLT, i, i32t.const_zero(), "ptl.neg")
+                    .unwrap();
+                let i = b
+                    .build_select(neg, i32t.const_zero(), i, "ptl.lo")
+                    .unwrap()
+                    .into_int_value();
+                let (rb, w0) = q_run(b, self.base, &self.lay, *base, "ptl.b");
+                let w = b
+                    .build_int_add(i, i32t.const_int(w0 as u64, false), "ptl.w")
+                    .unwrap();
+                b.build_load(f32t, qw(b, rb, w, "ptl.p"), "ptl.v")
+                    .unwrap()
+                    .into_float_value()
+            }
+            QE::CellRangeL(op, base, n, o, k) => {
+                let lenv = self.fptosi_sat(self.v(n, loc));
+                self.cell_range(*op, *base, lenv, o, k, loc)
+            }
+            QE::Cell4L(base, n, x) => {
+                let n = self.fptosi_sat(self.v(n, loc));
+                let x = self.v(x, loc);
+                let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4l.b");
+                let w0 = w0 as u64;
+                self.tab4(0, Some(n), x, &|j| {
+                    let w = b
+                        .build_int_add(j, i32t.const_int(w0, false), "tr4l.w")
+                        .unwrap();
+                    b.build_load(f32t, qw(b, rb, w, "tr4l.p"), "tr4l.v")
+                        .unwrap()
+                        .into_float_value()
+                })
+            }
+            // `array quantile` / `array random`'s walk over a table's cells.
+            QE::CellQuant(base, len, o, k, x) => self.cell_quant(*base, *len, o, k, x, loc),
+            _ => unreachable!("let_cells_l: a resizable table's reader or array quantile"),
+        }
+    }
+
+    /// A `Let`'s `array random` draw or 4-point table read (Pd's `tabread4`).
+    fn let_tab4(
+        &self,
+        e: &pdlang_control::control::QE,
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> FloatValue<'ctx> {
+        use pdlang_control::control::QE;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match e {
+            // `array random`'s draw (`array_random_bang`, x_array.c:742-752): the u32 state
+            // step, then `(1./4294967296.0) * (double) x_state` rounded to f32. No fast-math flag.
+            QE::PdArrRand(c) => {
+                let p = qwc(b, self.base, self.lay.cw(*c as usize), "parnd.p");
+                let st = b.build_load(i32t, p, "parnd.s").unwrap().into_int_value();
+                let s = b
+                    .build_int_add(
+                        b.build_int_mul(st, i32t.const_int(472_940_017, false), "parnd.m")
+                            .unwrap(),
+                        i32t.const_int(832_416_023, false),
+                        "parnd.new",
+                    )
+                    .unwrap();
+                b.build_store(p, s).unwrap();
+                if single_precision() {
+                    // `-fprecision=single`: `(float) x_state * 2^-32f`, the same value (a scaling by a
+                    // power of two commutes with the rounding to float).
+                    let sf = b.build_unsigned_int_to_float(s, f32t, "parnd.sf").unwrap();
+                    b.build_float_mul(f32t.const_float(1.0 / 4_294_967_296.0), sf, "parnd.f")
+                        .unwrap()
+                } else {
+                    let sd = b.build_unsigned_int_to_float(s, f64t, "parnd.sd").unwrap();
+                    let sc = b
+                        .build_float_mul(f64t.const_float(1.0 / 4_294_967_296.0), sd, "parnd.sc")
+                        .unwrap();
+                    b.build_float_trunc(sc, f32t, "parnd.f").unwrap()
+                }
+            }
+            // Pd's control `tabread4` over a read-only table / the cells.
+            QE::PdTab4(t, x) => {
+                let x = self.v(x, loc);
+                let g = self.table_global(*t).as_pointer_value();
+                let len = self.q.tables[*t as usize].len() as u32;
+                let aty = f32t.array_type(len);
+                self.tab4(len, None, x, &|j| {
+                    // SAFETY: tab4 passes j in 0 .. len.
+                    let p =
+                        unsafe { b.build_in_bounds_gep(aty, g, &[i32t.const_zero(), j], "tr4c.p") }
                             .unwrap();
-                        let tp = qwc(b, self.base, self.lay.cw(tsc as usize), "gui.tsp");
-                        let prev = b.build_load(i32t, tp, "gui.prev").unwrap().into_int_value();
-                        let pts = self.print_ts();
-                        let ts = b.build_select(ne, pts, prev, "gui.ts").unwrap();
-                        b.build_store(tp, ts).unwrap();
-                    }
-                    // An hvcc-mode `tabwrite~`'s command: its value cell becomes the head the command sets, so the
-                    // sample loop only tests the flag (eval/tabsig.rs `hv_tabw_sample`).
-                    let hv_tabw_val = (!self.q.pd)
-                        .then(|| {
-                            self.q
-                                .tabw_cells
-                                .iter()
-                                .find(|(_, w)| *w + pdlang_control::control::HV_TABW_CMD == *c)
-                        })
-                        .flatten()
-                        .map(|(_, w)| *w + pdlang_control::control::HV_TABW_VAL);
-                    if let Some(vc) = hv_tabw_val {
-                        let vp = qwc(b, self.base, self.lay.cw(vc as usize), "hvtabw_vp");
-                        let val = b
-                            .build_load(f32t, vp, "hvtabw_v")
-                            .unwrap()
-                            .into_float_value();
-                        let h = super::eval::tabsig::hv_tabw_decode(self.module, b, v, val);
-                        b.build_store(vp, h).unwrap();
-                    }
-                }
-                QStmt::StoreAt { base, len, idx, v } => {
-                    let v = self.v(v, loc);
-                    let p = self.mtab_ptr(*base, *len, idx, loc);
-                    b.build_store(p, v).unwrap();
-                }
-                QStmt::Fill { base, len, v } => {
-                    let v = self.v(v, loc);
-                    self.mtab_fill(*base, *len, v);
-                }
-                QStmt::Normalize { base, len, f } => self.mtab_normalize(*base, *len, f, loc),
-                QStmt::If(c, x, y) => {
-                    let cond = match c {
-                        QCond::BitsEq(v, h) => {
-                            let v = self.v(v, loc);
-                            let bits = b.build_bit_cast(v, i32t, "bits").unwrap().into_int_value();
-                            b.build_int_compare(
-                                IntPredicate::EQ,
-                                bits,
-                                i32t.const_int(*h as u64, false),
-                                "beq",
-                            )
-                            .unwrap()
-                        }
-                        QCond::NonZero(v) => {
-                            let v = self.v(v, loc);
-                            b.build_float_compare(FP::UNE, v, f32t.const_float(0.0), "nz")
-                                .unwrap()
-                        }
-                        // cTabread's guard, `f >= 0.0f && f < (float) len` (ordered: NaN false).
-                        QCond::TabIn(v, len) => {
-                            let v = self.v(v, loc);
-                            let ge = b
-                                .build_float_compare(FP::OGE, v, f32t.const_float(0.0), "tab.ge")
-                                .unwrap();
-                            let lt = b
-                                .build_float_compare(
-                                    FP::OLT,
-                                    v,
-                                    f32t.const_float(*len as f64),
-                                    "tab.lt",
-                                )
-                                .unwrap();
-                            b.build_and(ge, lt, "tab.in").unwrap()
-                        }
-                    };
-                    let bt = llctx.append_basic_block(self.f, "if.t");
-                    let be = llctx.append_basic_block(self.f, "if.e");
-                    let bm = llctx.append_basic_block(self.f, "if.m");
-                    b.build_conditional_branch(cond, bt, be).unwrap();
-                    b.position_at_end(bt);
-                    let mut lt = loc.clone();
-                    self.stmts(x, &mut lt);
-                    // An arm that ended in a `Recur` already branched back to its loop header.
-                    if !self.terminated() {
-                        b.build_unconditional_branch(bm).unwrap();
-                    }
-                    b.position_at_end(be);
-                    let mut le = loc.clone();
-                    self.stmts(y, &mut le);
-                    if !self.terminated() {
-                        b.build_unconditional_branch(bm).unwrap();
-                    }
-                    b.position_at_end(bm);
-                }
-                QStmt::Print { label, atoms } => {
-                    let consts: Option<Vec<pdlang_control::control::MAtom>> = atoms
-                        .iter()
-                        .map(|a| match a {
-                            QAtom::Bang => Some(pdlang_control::control::MAtom::Bang),
-                            QAtom::Sym(s) => Some(pdlang_control::control::MAtom::Sym(s.clone())),
-                            QAtom::F(pdlang_control::control::QV::K(v)) => {
-                                Some(pdlang_control::control::MAtom::F(*v))
-                            }
-                            QAtom::F(_) | QAtom::Id(pdlang_control::control::QV::L(_)) => None,
-                            QAtom::Id(pdlang_control::control::QV::K(k)) => {
-                                Some(pdlang_control::control::MAtom::Sym(
-                                    self.q.syms[*k as usize].clone(),
-                                ))
-                            }
-                        })
-                        .collect();
+                    b.build_load(f32t, p, "tr4c.v").unwrap().into_float_value()
+                })
+            }
+            QE::Cell4(base, len, x) => {
+                let x = self.v(x, loc);
+                let (rb, w0) = q_run(b, self.base, &self.lay, *base, "tr4m.b");
+                let w0 = w0 as u64;
+                self.tab4(*len, None, x, &|j| {
+                    let w = b
+                        .build_int_add(j, i32t.const_int(w0, false), "tr4m.w")
+                        .unwrap();
+                    let p = qw(b, rb, w, "tr4m.p");
+                    b.build_load(f32t, p, "tr4m.v").unwrap().into_float_value()
+                })
+            }
+            _ => unreachable!("let_tab4: array random or a 4-point read"),
+        }
+    }
+
+    /// A cell store: a cell, a run-time table's point, fill and normalize.
+    fn stmt_store(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        match s {
+            QStmt::Store(c, v) => {
+                let v = self.v(v, loc);
+                let cp = qwc(b, self.base, self.lay.cw(*c as usize), "cellp");
+                // `-fhost-gui`: a listed box's value cell keeps the ts of its last change (docs/DESIGN-host-gui.md
+                // section 4): the old bits, read before the store, against the new.
+                let gui = self.q.gui_of_cell(*c).map(|g| {
+                    let old = b.build_load(i32t, cp, "gui.old").unwrap().into_int_value();
+                    (g.ts, old)
+                });
+                b.build_store(cp, v).unwrap();
+                if let Some((tsc, old)) = gui {
+                    let new = b
+                        .build_bit_cast(v, i32t, "gui.new")
+                        .unwrap()
+                        .into_int_value();
+                    let ne = b
+                        .build_int_compare(IntPredicate::NE, old, new, "gui.ne")
+                        .unwrap();
+                    let tp = qwc(b, self.base, self.lay.cw(tsc as usize), "gui.tsp");
+                    let prev = b.build_load(i32t, tp, "gui.prev").unwrap().into_int_value();
                     let pts = self.print_ts();
-                    if let Some(c) = consts {
-                        let (f, lab, arr, n) = print_call_args(self.module, label, &c);
-                        b.build_call(
-                            f,
-                            &[
-                                self.pctx.into(),
-                                lab.into(),
-                                pts.into(),
-                                arr.into(),
-                                i32t.const_int(n as u64, false).into(),
-                            ],
-                            "",
-                        )
-                        .unwrap();
-                    } else {
-                        let (f, lab, _, _) = print_call_args(self.module, label, &[]);
-                        let st_ty =
-                            llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
-                        let arr_ty = st_ty.array_type(atoms.len() as u32);
-                        let arr = entry_alloca(b, arr_ty, "q.atoms");
-                        for (i, a) in atoms.iter().enumerate() {
-                            let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
-                            // SAFETY: i < atoms.len(), inside the alloca.
-                            let ep = unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.ap") }
-                                .unwrap();
-                            let (ty, fv, sp) = match a {
-                                QAtom::Bang => (0u64, f32t.const_float(0.0), ptrt.const_null()),
-                                QAtom::Sym(s) => {
-                                    (2, f32t.const_float(0.0), timed_cstr(self.module, s))
-                                }
-                                QAtom::F(v) => (1, self.v(v, loc), ptrt.const_null()),
-                                QAtom::Id(v) => {
-                                    (2, f32t.const_float(0.0), self.sym_ptr(self.v(v, loc)))
-                                }
-                            };
-                            let p0 = b.build_struct_gep(st_ty, ep, 0, "q.a0").unwrap();
-                            b.build_store(p0, i32t.const_int(ty, false)).unwrap();
-                            let p1 = b.build_struct_gep(st_ty, ep, 1, "q.a1").unwrap();
-                            b.build_store(p1, fv).unwrap();
-                            let p2 = b.build_struct_gep(st_ty, ep, 2, "q.a2").unwrap();
-                            b.build_store(p2, sp).unwrap();
-                        }
-                        b.build_call(
-                            f,
-                            &[
-                                self.pctx.into(),
-                                lab.into(),
-                                pts.into(),
-                                arr.into(),
-                                i32t.const_int(atoms.len() as u64, false).into(),
-                            ],
-                            "",
-                        )
-                        .unwrap();
-                    }
+                    let ts = b.build_select(ne, pts, prev, "gui.ts").unwrap();
+                    b.build_store(tp, ts).unwrap();
                 }
-                // `pdlang_host_send(ctx, send, ts, atoms, n)` (docs/STATE-ABI.md "Host output"), hvcc's extern
-                // send `getSendHook()(_c, name, hash, m)`, called synchronously from the dispatch (quotes [G1]).
-                // `send` is the index of the send's descriptor entry (type 1 or 3 for an extern parameter send,
-                // 5 for a MIDI output send or a `--host-send` name; a name has one output entry), each atom a float
-                // (`pdlang_atom` type
-                // 1; a bang is n = 0). The import is declared on first use, so a module without such a send has
-                // no new symbol.
-                QStmt::HostSend { hash, atoms } => {
-                    let send = self
-                        .q
-                        .params
-                        .iter()
-                        .position(|p| p.hash == *hash && matches!(p.ptype, 1 | 3 | 5))
-                        .unwrap_or_else(|| {
-                            panic!("host send 0x{hash:08x} has no output entry in the descriptor")
-                        });
-                    let f = self
-                        .module
-                        .get_function("pdlang_host_send")
-                        .unwrap_or_else(|| {
-                            let ty = llctx.void_type().fn_type(
-                                &[
-                                    ptrt.into(),
-                                    i32t.into(),
-                                    i32t.into(),
-                                    ptrt.into(),
-                                    i32t.into(),
-                                ],
-                                false,
-                            );
-                            self.module.add_function(
-                                "pdlang_host_send",
-                                ty,
-                                Some(Linkage::External),
-                            )
-                        });
-                    let st_ty = llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
-                    let arr_ty = st_ty.array_type(atoms.len() as u32);
-                    let arr = entry_alloca(b, arr_ty, "q.out");
-                    for (i, a) in atoms.iter().enumerate() {
-                        let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
-                        // SAFETY: i < atoms.len(), inside the alloca.
-                        let ep =
-                            unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.op") }.unwrap();
-                        let p0 = b.build_struct_gep(st_ty, ep, 0, "q.o0").unwrap();
-                        b.build_store(p0, i32t.const_int(1, false)).unwrap();
-                        let p1 = b.build_struct_gep(st_ty, ep, 1, "q.o1").unwrap();
-                        b.build_store(p1, self.v(a, loc)).unwrap();
-                        let p2 = b.build_struct_gep(st_ty, ep, 2, "q.o2").unwrap();
-                        b.build_store(p2, ptrt.const_null()).unwrap();
+                // An hvcc-mode `tabwrite~`'s command: its value cell becomes the head the command sets, so the
+                // sample loop only tests the flag (eval/tabsig.rs `hv_tabw_sample`).
+                let hv_tabw_val = (!self.q.pd)
+                    .then(|| {
+                        self.q
+                            .tabw_cells
+                            .iter()
+                            .find(|(_, w)| *w + pdlang_control::control::HV_TABW_CMD == *c)
+                    })
+                    .flatten()
+                    .map(|(_, w)| *w + pdlang_control::control::HV_TABW_VAL);
+                if let Some(vc) = hv_tabw_val {
+                    let vp = qwc(b, self.base, self.lay.cw(vc as usize), "hvtabw_vp");
+                    let val = b
+                        .build_load(f32t, vp, "hvtabw_v")
+                        .unwrap()
+                        .into_float_value();
+                    let h = super::eval::tabsig::hv_tabw_decode(self.module, b, v, val);
+                    b.build_store(vp, h).unwrap();
+                }
+            }
+            QStmt::StoreAt { base, len, idx, v } => {
+                let v = self.v(v, loc);
+                let p = self.mtab_ptr(*base, *len, idx, loc);
+                b.build_store(p, v).unwrap();
+            }
+            QStmt::Fill { base, len, v } => {
+                let v = self.v(v, loc);
+                self.mtab_fill(*base, *len, v);
+            }
+            QStmt::Normalize { base, len, f } => self.mtab_normalize(*base, *len, f, loc),
+            _ => unreachable!("stmt_store: a cell or table store"),
+        }
+    }
+
+    /// An `If`: both branches' bodies lowered, joined after.
+    fn stmt_if(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use inkwell::FloatPredicate as FP;
+        use pdlang_control::control::{QCond, QStmt};
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        match s {
+            QStmt::If(c, x, y) => {
+                let cond = match c {
+                    QCond::BitsEq(v, h) => {
+                        let v = self.v(v, loc);
+                        let bits = b.build_bit_cast(v, i32t, "bits").unwrap().into_int_value();
+                        b.build_int_compare(
+                            IntPredicate::EQ,
+                            bits,
+                            i32t.const_int(*h as u64, false),
+                            "beq",
+                        )
+                        .unwrap()
                     }
-                    // In both pd modes the send's time is the node's own logical time, as a print reports it (Pd
-                    // keeps a message's time), not the tick start it is delivered at; hvcc mode's is `self.ts`.
-                    let hts = self.print_ts();
+                    QCond::NonZero(v) => {
+                        let v = self.v(v, loc);
+                        b.build_float_compare(FP::UNE, v, f32t.const_float(0.0), "nz")
+                            .unwrap()
+                    }
+                    // cTabread's guard, `f >= 0.0f && f < (float) len` (ordered: NaN false).
+                    QCond::TabIn(v, len) => {
+                        let v = self.v(v, loc);
+                        let ge = b
+                            .build_float_compare(FP::OGE, v, f32t.const_float(0.0), "tab.ge")
+                            .unwrap();
+                        let lt = b
+                            .build_float_compare(
+                                FP::OLT,
+                                v,
+                                f32t.const_float(*len as f64),
+                                "tab.lt",
+                            )
+                            .unwrap();
+                        b.build_and(ge, lt, "tab.in").unwrap()
+                    }
+                };
+                let bt = llctx.append_basic_block(self.f, "if.t");
+                let be = llctx.append_basic_block(self.f, "if.e");
+                let bm = llctx.append_basic_block(self.f, "if.m");
+                b.build_conditional_branch(cond, bt, be).unwrap();
+                b.position_at_end(bt);
+                let mut lt = loc.clone();
+                self.stmts(x, &mut lt);
+                // An arm that ended in a `Recur` already branched back to its loop header.
+                if !self.terminated() {
+                    b.build_unconditional_branch(bm).unwrap();
+                }
+                b.position_at_end(be);
+                let mut le = loc.clone();
+                self.stmts(y, &mut le);
+                if !self.terminated() {
+                    b.build_unconditional_branch(bm).unwrap();
+                }
+                b.position_at_end(bm);
+            }
+            _ => unreachable!("stmt_if: an If"),
+        }
+    }
+
+    /// A `print`'s call of the host's print hook.
+    fn stmt_print(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::{QAtom, QStmt};
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let ptrt = llctx.ptr_type(AddressSpace::default());
+        match s {
+            QStmt::Print { label, atoms } => {
+                let consts: Option<Vec<pdlang_control::control::MAtom>> = atoms
+                    .iter()
+                    .map(|a| match a {
+                        QAtom::Bang => Some(pdlang_control::control::MAtom::Bang),
+                        QAtom::Sym(s) => Some(pdlang_control::control::MAtom::Sym(s.clone())),
+                        QAtom::F(pdlang_control::control::QV::K(v)) => {
+                            Some(pdlang_control::control::MAtom::F(*v))
+                        }
+                        QAtom::F(_) | QAtom::Id(pdlang_control::control::QV::L(_)) => None,
+                        QAtom::Id(pdlang_control::control::QV::K(k)) => Some(
+                            pdlang_control::control::MAtom::Sym(self.q.syms[*k as usize].clone()),
+                        ),
+                    })
+                    .collect();
+                let pts = self.print_ts();
+                if let Some(c) = consts {
+                    let (f, lab, arr, n) = print_call_args(self.module, label, &c);
                     b.build_call(
                         f,
                         &[
                             self.pctx.into(),
-                            i32t.const_int(send as u64, false).into(),
-                            hts.into(),
+                            lab.into(),
+                            pts.into(),
+                            arr.into(),
+                            i32t.const_int(n as u64, false).into(),
+                        ],
+                        "",
+                    )
+                    .unwrap();
+                } else {
+                    let (f, lab, _, _) = print_call_args(self.module, label, &[]);
+                    let st_ty = llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+                    let arr_ty = st_ty.array_type(atoms.len() as u32);
+                    let arr = entry_alloca(b, arr_ty, "q.atoms");
+                    for (i, a) in atoms.iter().enumerate() {
+                        let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
+                        // SAFETY: i < atoms.len(), inside the alloca.
+                        let ep =
+                            unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.ap") }.unwrap();
+                        let (ty, fv, sp) = match a {
+                            QAtom::Bang => (0u64, f32t.const_float(0.0), ptrt.const_null()),
+                            QAtom::Sym(s) => (2, f32t.const_float(0.0), timed_cstr(self.module, s)),
+                            QAtom::F(v) => (1, self.v(v, loc), ptrt.const_null()),
+                            QAtom::Id(v) => {
+                                (2, f32t.const_float(0.0), self.sym_ptr(self.v(v, loc)))
+                            }
+                        };
+                        let p0 = b.build_struct_gep(st_ty, ep, 0, "q.a0").unwrap();
+                        b.build_store(p0, i32t.const_int(ty, false)).unwrap();
+                        let p1 = b.build_struct_gep(st_ty, ep, 1, "q.a1").unwrap();
+                        b.build_store(p1, fv).unwrap();
+                        let p2 = b.build_struct_gep(st_ty, ep, 2, "q.a2").unwrap();
+                        b.build_store(p2, sp).unwrap();
+                    }
+                    b.build_call(
+                        f,
+                        &[
+                            self.pctx.into(),
+                            lab.into(),
+                            pts.into(),
                             arr.into(),
                             i32t.const_int(atoms.len() as u64, false).into(),
                         ],
@@ -1651,1074 +1719,1383 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     )
                     .unwrap();
                 }
-                QStmt::Sched { delay, target, pay } => {
-                    let d = *delay as usize;
-                    // The delay's pool (8 in hvcc mode).
-                    let nslot = self.q.delays[d].slots as usize;
-                    // the first free slot (nslot = none): unrolled over hvcc's 8, a loop over the pd-mode bitmap
-                    let si = if self.q.pd {
-                        pd_pool_find_free(self.module, b, self.base, &self.lay, self.q, d)
-                    } else {
-                        let mut si = i32t.const_int(nslot as u64, false);
-                        for s in (0..nslot).rev() {
-                            let v = self.ldi(sl_word(&self.lay, self.q, d, s), "sl");
-                            let free = b
-                                .build_int_compare(IntPredicate::SLT, v, i32t.const_zero(), "free")
-                                .unwrap();
-                            si = b
-                                .build_select(free, i32t.const_int(s as u64, false), si, "si")
-                                .unwrap()
-                                .into_int_value();
-                        }
-                        si
-                    };
-                    let ok1f = || {
-                        b.build_int_compare(
-                            IntPredicate::ULT,
-                            si,
-                            i32t.const_int(nslot as u64, false),
-                            "ok1",
-                        )
-                        .unwrap()
-                    };
-                    let plist = self.q.pd;
-                    {
-                        let ok1 = ok1f();
-                        // hvcc mode: hvcc's pool: a free node is the free list's head.
-                        // pd mode's list shares the pool.
-                        let fr = self.ldi(self.lay.fr, "fr");
-                        let ok2 = b
-                            .build_int_compare(IntPredicate::SGE, fr, i32t.const_zero(), "ok2")
-                            .unwrap();
-                        let ok = b.build_and(ok1, ok2, "ok").unwrap();
-                        let bgo = llctx.append_basic_block(self.f, "sched");
-                        let bm = llctx.append_basic_block(self.f, "sched.end");
-                        // A full queue / delay is excluded at compile time (QDelay::bound), except a capped pool
-                        // (`delay-pool-cap`): there the schedule is dropped and, in the pd modes, the box's first drop
-                        // posts; hvcc mode's capped pool (`QDelay::silent_cap`) takes the silent branch below.
-                        let dl = &self.q.delays[d];
-                        if let Some((cell, _)) = &dl.capped {
-                            let bdrop = llctx.append_basic_block(self.f, "sched.drop");
-                            b.build_conditional_branch(ok, bgo, bdrop).unwrap();
-                            b.position_at_end(bdrop);
-                            // A local id no dispatch body uses: the posted cell's value.
-                            let k = u32::MAX;
-                            let drop = [
-                                pdlang_control::control::QStmt::Let(
-                                    k,
-                                    pdlang_control::control::QE::Load(*cell),
-                                ),
-                                dl.cap_drop_post(pdlang_control::control::QV::L(k))
-                                    .expect("capped"),
-                            ];
-                            let mut ld = loc.clone();
-                            self.stmts(&drop, &mut ld);
-                            b.build_unconditional_branch(bm).unwrap();
-                        } else {
-                            b.build_conditional_branch(ok, bgo, bm).unwrap();
-                        }
-                        b.position_at_end(bgo);
-                        let kk = if plist {
-                            // Rule X: the child's Pd time `cur + 14112 * (double) ms`.
-                            let msf = b
-                                .build_load(
-                                    f32t,
-                                    qwc(b, self.base, self.lay.ds + d, "pdmsp"),
-                                    "pdms",
-                                )
-                                .unwrap()
-                                .into_float_value();
-                            // A creation time unit (`control::pd_time_u`, `sclock_units_u`); 1.0 = none.
-                            let unit = self.q.delays[d].unit;
-                            let dl = match self.lay.sc {
-                                // Sample clock: `cur + units(x)`, x the delay word's f32 samples.
-                                // Its ms, exact (`control::sclock_units`).
-                                Some(c) => qt_units_u(self.module, b, msf, unit, c, "pdu").into(),
-                                None => {
-                                    let me = b.build_float_ext(msf, f64t, "pdmse").unwrap();
-                                    b.build_float_mul(
-                                        me,
-                                        f64t.const_float(
-                                            unit as f64 * pdlang_control::control::PD_UNITS_PER_MS,
-                                        ),
-                                        "pdd",
-                                    )
-                                    .unwrap()
-                                    .into()
-                                }
-                            };
-                            let cur = qt_load(
-                                b,
-                                qwc(b, self.base, self.lay.pd + QP_CUR, "pdcurp"),
-                                &self.lay,
-                                "pdcur",
-                            );
-                            let ns = qt_add(b, cur, dl, "pds");
-                            let pv: Vec<FloatValue> = pay.iter().map(|v| self.v(v, loc)).collect();
-                            let kk = pd_q_ins(self.module, b, self.base, ns);
-                            let tgi = b
-                                .build_int_add(i32t.const_int(self.lay.tg as u64, false), kk, "tgi")
-                                .unwrap();
-                            b.build_store(
-                                qw(b, self.base, tgi, "tgp"),
-                                i32t.const_int(*target as u64, false),
-                            )
-                            .unwrap();
-                            let pbase = b
-                                .build_int_add(
-                                    i32t.const_int(self.lay.pay as u64, false),
-                                    b.build_int_mul(
-                                        kk,
-                                        i32t.const_int(self.lay.p as u64, false),
-                                        "pm",
-                                    )
-                                    .unwrap(),
-                                    "pb",
-                                )
-                                .unwrap();
-                            for (j, v) in pv.iter().enumerate() {
-                                let pi = b
-                                    .build_int_add(pbase, i32t.const_int(j as u64, false), "pj")
-                                    .unwrap();
-                                b.build_store(qw(b, self.base, pi, "payk"), *v).unwrap();
-                            }
-                            kk
-                        } else {
-                            let ds = self.ldi(self.lay.ds + d, "ds");
-                            let nts = b.build_int_add(self.ts, ds, "nts").unwrap();
-                            let pv: Vec<inkwell::values::BasicValueEnum> =
-                                pay.iter().map(|v| self.v(v, loc).into()).collect();
-                            hv_q_push(self.module, b, self.base, &self.lay, nts, *target, &pv)
-                        };
-                        if plist {
-                            pd_pool_take(b, self.base, &self.lay, self.q, d, si, kk);
-                        } else {
-                            let slidx = b
-                                .build_int_add(
-                                    i32t.const_int(sl_word(&self.lay, self.q, d, 0) as u64, false),
-                                    si,
-                                    "sli",
-                                )
-                                .unwrap();
-                            b.build_store(qw(b, self.base, slidx, "slk"), kk).unwrap();
-                        }
-                        b.build_unconditional_branch(bm).unwrap();
-                        b.position_at_end(bm);
-                    }
+            }
+            _ => unreachable!("stmt_print: a Print"),
+        }
+    }
+
+    /// A host send's call of `pdlang_host_send`.
+    fn stmt_host_send(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let ptrt = llctx.ptr_type(AddressSpace::default());
+        match s {
+            // `pdlang_host_send(ctx, send, ts, atoms, n)` (docs/STATE-ABI.md "Host output"), hvcc's extern
+            // send `getSendHook()(_c, name, hash, m)`, called synchronously from the dispatch (quotes [G1]).
+            // `send` is the index of the send's descriptor entry (type 1 or 3 for an extern parameter send,
+            // 5 for a MIDI output send or a `--host-send` name; a name has one output entry), each atom a float
+            // (`pdlang_atom` type
+            // 1; a bang is n = 0). The import is declared on first use, so a module without such a send has
+            // no new symbol.
+            QStmt::HostSend { hash, atoms } => {
+                let send = self
+                    .q
+                    .params
+                    .iter()
+                    .position(|p| p.hash == *hash && matches!(p.ptype, 1 | 3 | 5))
+                    .unwrap_or_else(|| {
+                        panic!("host send 0x{hash:08x} has no output entry in the descriptor")
+                    });
+                let f = self
+                    .module
+                    .get_function("pdlang_host_send")
+                    .unwrap_or_else(|| {
+                        let ty = llctx.void_type().fn_type(
+                            &[
+                                ptrt.into(),
+                                i32t.into(),
+                                i32t.into(),
+                                ptrt.into(),
+                                i32t.into(),
+                            ],
+                            false,
+                        );
+                        self.module
+                            .add_function("pdlang_host_send", ty, Some(Linkage::External))
+                    });
+                let st_ty = llctx.struct_type(&[i32t.into(), f32t.into(), ptrt.into()], false);
+                let arr_ty = st_ty.array_type(atoms.len() as u32);
+                let arr = entry_alloca(b, arr_ty, "q.out");
+                for (i, a) in atoms.iter().enumerate() {
+                    let idx = [i32t.const_zero(), i32t.const_int(i as u64, false)];
+                    // SAFETY: i < atoms.len(), inside the alloca.
+                    let ep = unsafe { b.build_in_bounds_gep(arr_ty, arr, &idx, "q.op") }.unwrap();
+                    let p0 = b.build_struct_gep(st_ty, ep, 0, "q.o0").unwrap();
+                    b.build_store(p0, i32t.const_int(1, false)).unwrap();
+                    let p1 = b.build_struct_gep(st_ty, ep, 1, "q.o1").unwrap();
+                    b.build_store(p1, self.v(a, loc)).unwrap();
+                    let p2 = b.build_struct_gep(st_ty, ep, 2, "q.o2").unwrap();
+                    b.build_store(p2, ptrt.const_null()).unwrap();
                 }
-                QStmt::Clear(d) => {
-                    // hvcc mode: cDelay_clearAll: mq_removeMessage of every used slot's node.
-                    // The same on pd mode's list.
-                    let d = *d as usize;
-                    if self.q.pd {
-                        pd_pool_clear(self.module, b, self.base, &self.lay, self.q, d);
-                        continue;
-                    }
-                    for s in 0..self.q.delays[d].slots as usize {
-                        let w = sl_word(&self.lay, self.q, d, s);
-                        let v = self.ldi(w, "sl");
-                        let used = b
-                            .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "used")
+                // In both pd modes the send's time is the node's own logical time, as a print reports it (Pd
+                // keeps a message's time), not the tick start it is delivered at; hvcc mode's is `self.ts`.
+                let hts = self.print_ts();
+                b.build_call(
+                    f,
+                    &[
+                        self.pctx.into(),
+                        i32t.const_int(send as u64, false).into(),
+                        hts.into(),
+                        arr.into(),
+                        i32t.const_int(atoms.len() as u64, false).into(),
+                    ],
+                    "",
+                )
+                .unwrap();
+            }
+            _ => unreachable!("stmt_host_send: a HostSend"),
+        }
+    }
+
+    /// A `Sched`: a free slot of the delay's pool, the drop of a capped pool, the message's node
+    /// ([`Self::sched_node`]) and its slot.
+    fn stmt_sched(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        match s {
+            QStmt::Sched { delay, target, pay } => {
+                let d = *delay as usize;
+                // The delay's pool (8 in hvcc mode).
+                let nslot = self.q.delays[d].slots as usize;
+                // the first free slot (nslot = none): unrolled over hvcc's 8, a loop over the pd-mode bitmap
+                let si = if self.q.pd {
+                    pd_pool_find_free(self.module, b, self.base, &self.lay, self.q, d)
+                } else {
+                    let mut si = i32t.const_int(nslot as u64, false);
+                    for s in (0..nslot).rev() {
+                        let v = self.ldi(sl_word(&self.lay, self.q, d, s), "sl");
+                        let free = b
+                            .build_int_compare(IntPredicate::SLT, v, i32t.const_zero(), "free")
                             .unwrap();
-                        let bgo = llctx.append_basic_block(self.f, "clr");
-                        let bm = llctx.append_basic_block(self.f, "clr.end");
-                        b.build_conditional_branch(used, bgo, bm).unwrap();
-                        b.position_at_end(bgo);
-                        hv_q_unlink(self.module, b, self.base, v);
-                        b.build_store(qwc(b, self.base, w, "slp"), m1).unwrap();
-                        b.build_unconditional_branch(bm).unwrap();
-                        b.position_at_end(bm);
-                    }
-                }
-                QStmt::Flush(d) => {
-                    let d = *d as usize;
-                    let tks: Vec<usize> = (0..self.q.targets.len())
-                        .filter(|k| self.q.targets[*k].delay == Some(d as u32))
-                        .collect();
-                    if self.q.pd {
-                        // The same walk as a loop: each used slot's message, in slot order.
-                        pd_pool_flush(b, self.base, &self.lay, self.q, d, |v| {
-                            self.flush_one(&tks, v)
-                        });
-                        continue;
-                    }
-                    let nslot = self.q.delays[d].slots as usize;
-                    for s in 0..nslot {
-                        let w = sl_word(&self.lay, self.q, d, s);
-                        let v = self.ldi(w, "fsl");
-                        let used = b
-                            .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "fused")
-                            .unwrap();
-                        let bgo = llctx.append_basic_block(self.f, "flush");
-                        let bm = llctx.append_basic_block(self.f, "flush.end");
-                        b.build_conditional_branch(used, bgo, bm).unwrap();
-                        b.position_at_end(bgo);
-                        b.build_store(qwc(b, self.base, w, "fslp"), m1).unwrap();
-                        self.flush_one(&tks, v);
-                        b.build_unconditional_branch(bm).unwrap();
-                        b.position_at_end(bm);
-                    }
-                    for s in 0..nslot {
-                        b.build_store(
-                            qwc(b, self.base, sl_word(&self.lay, self.q, d, s), "fclr"),
-                            m1,
-                        )
-                        .unwrap();
-                    }
-                }
-                QStmt::SetMs { delay, ms } => {
-                    let d = *delay as usize;
-                    let v = match ms {
-                        pdlang_control::control::QV::K(x) => {
-                            let i = self
-                                .msk
-                                .iter()
-                                .position(|m| m.to_bits() == x.to_bits())
-                                .expect("ms const");
-                            self.ldi(self.lay.msk + i, "msk")
-                        }
-                        pdlang_control::control::QV::L(_) if self.q.pd => {
-                            // pd mode: the f32 ms, clamped at 0 (NaN -> 0), held as its bits.
-                            let x = self.v(ms, loc);
-                            let m = build_fp_binop_intrinsic(
-                                self.module,
-                                b,
-                                f32t,
-                                "llvm.maxnum.f32",
-                                x,
-                                f32t.const_float(0.0),
-                                "pdmsm",
-                            );
-                            // Sample clock: the f32 samples `max(ms, 0) * per` instead. The ms
-                            // in every pd mode.
-                            b.build_bit_cast(m, i32t, "pdmsb").unwrap().into_int_value()
-                        }
-                        pdlang_control::control::QV::L(_) => {
-                            // (hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0), sr as f64
-                            let x = self.v(ms, loc);
-                            let m = build_fp_binop_intrinsic(
-                                self.module,
-                                b,
-                                f32t,
-                                "llvm.maxnum.f32",
-                                x,
-                                f32t.const_float(0.0),
-                                "msm",
-                            );
-                            let lo = b
-                                .build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64")
-                                .unwrap();
-                            let hi = b
-                                .build_int_z_extend(
-                                    self.ldi(self.lay.sr64 + 1, "srhi"),
-                                    i64t,
-                                    "srhi64",
-                                )
-                                .unwrap();
-                            let hs = b
-                                .build_left_shift(hi, i64t.const_int(32, false), "srhs")
-                                .unwrap();
-                            let bits = b.build_or(hs, lo, "srbits").unwrap();
-                            let sr = b
-                                .build_bit_cast(bits, f64t, "sr64")
-                                .unwrap()
-                                .into_float_value();
-                            let me = b.build_float_ext(m, f64t, "mse").unwrap();
-                            let a = b.build_float_mul(me, sr, "msr").unwrap();
-                            let c = b
-                                .build_float_div(a, f64t.const_float(1000.0), "ms")
-                                .unwrap();
-                            b.build_float_to_unsigned_int(c, i32t, "smp").unwrap()
-                        }
-                    };
-                    b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), v)
-                        .unwrap();
-                }
-                QStmt::SetSamples { delay, v } if self.q.pd => {
-                    // pd mode: samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64; QMachine alike).
-                    let d = *delay as usize;
-                    let x = self.v(v, loc);
-                    let m = build_fp_binop_intrinsic(
-                        self.module,
-                        b,
-                        f32t,
-                        "llvm.maxnum.f32",
-                        f32t.const_float(0.0),
-                        x,
-                        "pdsmm",
-                    );
-                    // Sample clock: the delay word held the samples themselves. The ms as in
-                    // libpd mode (soft-double on Cortex-M4; no lowering emits SetSamples in a pd mode today).
-                    let cf = {
-                        let lo = b
-                            .build_int_z_extend(self.ldi(self.lay.sr64, "pdsrlo"), i64t, "pdsrlo64")
-                            .unwrap();
-                        let hi = b
-                            .build_int_z_extend(
-                                self.ldi(self.lay.sr64 + 1, "pdsrhi"),
-                                i64t,
-                                "pdsrhi64",
-                            )
-                            .unwrap();
-                        let hs = b
-                            .build_left_shift(hi, i64t.const_int(32, false), "pdsrhs")
-                            .unwrap();
-                        let bits = b.build_or(hs, lo, "pdsrbits").unwrap();
-                        let sr = b
-                            .build_bit_cast(bits, f64t, "pdsr64")
+                        si = b
+                            .build_select(free, i32t.const_int(s as u64, false), si, "si")
                             .unwrap()
-                            .into_float_value();
-                        let me = b.build_float_ext(m, f64t, "pdsme").unwrap();
-                        let a = b
-                            .build_float_mul(me, f64t.const_float(1000.0), "pdsk")
-                            .unwrap();
-                        let c = b.build_float_div(a, sr, "pdsms").unwrap();
-                        b.build_float_trunc(c, f32t, "pdsmf").unwrap()
-                    };
-                    b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), cf)
+                            .into_int_value();
+                    }
+                    si
+                };
+                let ok1f = || {
+                    b.build_int_compare(
+                        IntPredicate::ULT,
+                        si,
+                        i32t.const_int(nslot as u64, false),
+                        "ok1",
+                    )
+                    .unwrap()
+                };
+                let plist = self.q.pd;
+                {
+                    let ok1 = ok1f();
+                    // hvcc mode: hvcc's pool: a free node is the free list's head.
+                    // pd mode's list shares the pool.
+                    let fr = self.ldi(self.lay.fr, "fr");
+                    let ok2 = b
+                        .build_int_compare(IntPredicate::SGE, fr, i32t.const_zero(), "ok2")
                         .unwrap();
-                }
-                QStmt::SetSamples { delay, v } => {
-                    let d = *delay as usize;
-                    let s = match v {
-                        pdlang_control::control::QV::K(x) => {
-                            i32t.const_int(pdlang_control::control::samples_of(*x) as u64, false)
-                        }
-                        pdlang_control::control::QV::L(_) => {
-                            let x = self.v(v, loc);
-                            let m = build_fp_binop_intrinsic(
-                                self.module,
-                                b,
-                                f32t,
-                                "llvm.maxnum.f32",
-                                f32t.const_float(0.0),
-                                x,
-                                "smm",
-                            );
-                            b.build_float_to_unsigned_int(m, i32t, "smpi").unwrap()
-                        }
-                    };
-                    b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), s)
-                        .unwrap();
-                }
-                QStmt::SetInc { cell, f } => {
-                    // sPhasor_k_updateFrequency HV_SIMD_NONE (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt
-                    // [S3]): step.s = (hv_int32_t)(f * (HV_PHASOR_2_32 / r)), r = the run-time sr
-                    // (double), the product in double, C truncation (fptosi, as the static
-                    // `freq_to_inc`); inc = step.s; the phase is kept.
-                    let x = self.v(f, loc);
-                    let lo = b
-                        .build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64")
-                        .unwrap();
-                    let hi = b
-                        .build_int_z_extend(self.ldi(self.lay.sr64 + 1, "srhi"), i64t, "srhi64")
-                        .unwrap();
-                    let hs = b
-                        .build_left_shift(hi, i64t.const_int(32, false), "srhs")
-                        .unwrap();
-                    let bits = b.build_or(hs, lo, "srbits").unwrap();
-                    let sr = b
-                        .build_bit_cast(bits, f64t, "sr64")
-                        .unwrap()
-                        .into_float_value();
-                    let scale = b
-                        .build_float_div(f64t.const_float(4294967296.0), sr, "two32_over_sr")
-                        .unwrap();
-                    // In a pd-mode module (Pd's cosine table present) an
-                    // osc~'s cell takes the same pd step (`rt.rs` lists only phasor~ cells).
-                    let pd_osc_cell = self.module.get_global(PD_COSTAB).is_some()
-                        && self
-                            .q
-                            .osc_cells
-                            .iter()
-                            .any(|(n, c)| c == cell && !self.q.phasor_nodes.contains(n));
-                    let inc = if pd_osc_cell {
-                        // The bits above the low 11 of Pd's 2^-43-cycle step (kernels.rs
-                        // PD_OSC_WORDS). In libpd mode the low 11 go to
-                        // the next cell (QueuePlan::pd_osc_lo), so the step is Pd's whole step;
-                        // pdlang mode's osc-1word step has none.
-                        let (inc, lo) = freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x);
-                        if self.q.pd_osc_lo {
-                            b.build_store(
-                                qwc(b, self.base, self.lay.cw(*cell as usize) + 1, "inclop"),
-                                lo,
+                    let ok = b.build_and(ok1, ok2, "ok").unwrap();
+                    let bgo = llctx.append_basic_block(self.f, "sched");
+                    let bm = llctx.append_basic_block(self.f, "sched.end");
+                    // A full queue / delay is excluded at compile time (QDelay::bound), except a capped pool
+                    // (`delay-pool-cap`): there the schedule is dropped and, in the pd modes, the box's first drop
+                    // posts; hvcc mode's capped pool (`QDelay::silent_cap`) takes the silent branch below.
+                    let dl = &self.q.delays[d];
+                    if let Some((cell, _)) = &dl.capped {
+                        let bdrop = llctx.append_basic_block(self.f, "sched.drop");
+                        b.build_conditional_branch(ok, bgo, bdrop).unwrap();
+                        b.position_at_end(bdrop);
+                        // A local id no dispatch body uses: the posted cell's value.
+                        let k = u32::MAX;
+                        let drop = [
+                            pdlang_control::control::QStmt::Let(
+                                k,
+                                pdlang_control::control::QE::Load(*cell),
+                            ),
+                            dl.cap_drop_post(pdlang_control::control::QV::L(k))
+                                .expect("capped"),
+                        ];
+                        let mut ld = loc.clone();
+                        self.stmts(&drop, &mut ld);
+                        b.build_unconditional_branch(bm).unwrap();
+                    } else {
+                        b.build_conditional_branch(ok, bgo, bm).unwrap();
+                    }
+                    b.position_at_end(bgo);
+                    let kk = self.sched_node(d, target, pay, loc);
+                    if plist {
+                        pd_pool_take(b, self.base, &self.lay, self.q, d, si, kk);
+                    } else {
+                        let slidx = b
+                            .build_int_add(
+                                i32t.const_int(sl_word(&self.lay, self.q, d, 0) as u64, false),
+                                si,
+                                "sli",
                             )
                             .unwrap();
-                        }
-                        inc
-                    } else if self.pd_cells.contains(cell) {
-                        // Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
-                        freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)
-                    } else {
-                        let xe = b.build_float_ext(x, f64t, "fe").unwrap();
-                        let prod = b.build_float_mul(xe, scale, "freq_scaled").unwrap();
-                        b.build_float_to_signed_int(prod, i32t, "inc").unwrap()
-                    };
-                    b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "incp"), inc)
-                        .unwrap();
+                        b.build_store(qw(b, self.base, slidx, "slk"), kk).unwrap();
+                    }
+                    b.build_unconditional_branch(bm).unwrap();
+                    b.position_at_end(bm);
                 }
-                QStmt::SetBits { cell, bits } => {
+            }
+            _ => unreachable!("stmt_sched: a Sched"),
+        }
+    }
+
+    /// A `Sched`'s message node, inserted: in the pd modes at the child's Pd time with the target and payload
+    /// stored in it, in hvcc mode pushed on hvcc's queue at `ts` plus the delay's samples.
+    fn sched_node(
+        &self,
+        d: usize,
+        target: &u32,
+        pay: &[pdlang_control::control::QV],
+        loc: &std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) -> IntValue<'ctx> {
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        let plist = self.q.pd;
+        if plist {
+            // Rule X: the child's Pd time `cur + 14112 * (double) ms`.
+            let msf = b
+                .build_load(f32t, qwc(b, self.base, self.lay.ds + d, "pdmsp"), "pdms")
+                .unwrap()
+                .into_float_value();
+            // A creation time unit (`control::pd_time_u`, `sclock_units_u`); 1.0 = none.
+            let unit = self.q.delays[d].unit;
+            let dl = match self.lay.sc {
+                // Sample clock: `cur + units(x)`, x the delay word's f32 samples.
+                // Its ms, exact (`control::sclock_units`).
+                Some(c) => qt_units_u(self.module, b, msf, unit, c, "pdu").into(),
+                None => {
+                    let me = b.build_float_ext(msf, f64t, "pdmse").unwrap();
+                    b.build_float_mul(
+                        me,
+                        f64t.const_float(unit as f64 * pdlang_control::control::PD_UNITS_PER_MS),
+                        "pdd",
+                    )
+                    .unwrap()
+                    .into()
+                }
+            };
+            let cur = qt_load(
+                b,
+                qwc(b, self.base, self.lay.pd + QP_CUR, "pdcurp"),
+                &self.lay,
+                "pdcur",
+            );
+            let ns = qt_add(b, cur, dl, "pds");
+            let pv: Vec<FloatValue> = pay.iter().map(|v| self.v(v, loc)).collect();
+            let kk = pd_q_ins(self.module, b, self.base, ns);
+            let tgi = b
+                .build_int_add(i32t.const_int(self.lay.tg as u64, false), kk, "tgi")
+                .unwrap();
+            b.build_store(
+                qw(b, self.base, tgi, "tgp"),
+                i32t.const_int(*target as u64, false),
+            )
+            .unwrap();
+            let pbase = b
+                .build_int_add(
+                    i32t.const_int(self.lay.pay as u64, false),
+                    b.build_int_mul(kk, i32t.const_int(self.lay.p as u64, false), "pm")
+                        .unwrap(),
+                    "pb",
+                )
+                .unwrap();
+            for (j, v) in pv.iter().enumerate() {
+                let pi = b
+                    .build_int_add(pbase, i32t.const_int(j as u64, false), "pj")
+                    .unwrap();
+                b.build_store(qw(b, self.base, pi, "payk"), *v).unwrap();
+            }
+            kk
+        } else {
+            let ds = self.ldi(self.lay.ds + d, "ds");
+            let nts = b.build_int_add(self.ts, ds, "nts").unwrap();
+            let pv: Vec<inkwell::values::BasicValueEnum> =
+                pay.iter().map(|v| self.v(v, loc).into()).collect();
+            hv_q_push(self.module, b, self.base, &self.lay, nts, *target, &pv)
+        }
+    }
+
+    /// A delay's `Clear` (every pending message removed) or `Flush` (every pending message run now, in order).
+    fn stmt_clear_flush(&self, s: &pdlang_control::control::QStmt) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let m1 = i32t.const_int(u32::MAX as u64, false);
+        match s {
+            QStmt::Clear(d) => {
+                // hvcc mode: cDelay_clearAll: mq_removeMessage of every used slot's node.
+                // The same on pd mode's list.
+                let d = *d as usize;
+                if self.q.pd {
+                    pd_pool_clear(self.module, b, self.base, &self.lay, self.q, d);
+                    return;
+                }
+                for s in 0..self.q.delays[d].slots as usize {
+                    let w = sl_word(&self.lay, self.q, d, s);
+                    let v = self.ldi(w, "sl");
+                    let used = b
+                        .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "used")
+                        .unwrap();
+                    let bgo = llctx.append_basic_block(self.f, "clr");
+                    let bm = llctx.append_basic_block(self.f, "clr.end");
+                    b.build_conditional_branch(used, bgo, bm).unwrap();
+                    b.position_at_end(bgo);
+                    hv_q_unlink(self.module, b, self.base, v);
+                    b.build_store(qwc(b, self.base, w, "slp"), m1).unwrap();
+                    b.build_unconditional_branch(bm).unwrap();
+                    b.position_at_end(bm);
+                }
+            }
+            QStmt::Flush(d) => {
+                let d = *d as usize;
+                let tks: Vec<usize> = (0..self.q.targets.len())
+                    .filter(|k| self.q.targets[*k].delay == Some(d as u32))
+                    .collect();
+                if self.q.pd {
+                    // The same walk as a loop: each used slot's message, in slot order.
+                    pd_pool_flush(b, self.base, &self.lay, self.q, d, |v| {
+                        self.flush_one(&tks, v)
+                    });
+                    return;
+                }
+                let nslot = self.q.delays[d].slots as usize;
+                for s in 0..nslot {
+                    let w = sl_word(&self.lay, self.q, d, s);
+                    let v = self.ldi(w, "fsl");
+                    let used = b
+                        .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "fused")
+                        .unwrap();
+                    let bgo = llctx.append_basic_block(self.f, "flush");
+                    let bm = llctx.append_basic_block(self.f, "flush.end");
+                    b.build_conditional_branch(used, bgo, bm).unwrap();
+                    b.position_at_end(bgo);
+                    b.build_store(qwc(b, self.base, w, "fslp"), m1).unwrap();
+                    self.flush_one(&tks, v);
+                    b.build_unconditional_branch(bm).unwrap();
+                    b.position_at_end(bm);
+                }
+                for s in 0..nslot {
                     b.build_store(
-                        qwc(b, self.base, self.lay.cw(*cell as usize), "bitsp"),
-                        i32t.const_int(*bits as u64, false),
+                        qwc(b, self.base, sl_word(&self.lay, self.q, d, s), "fclr"),
+                        m1,
                     )
                     .unwrap();
                 }
-                // Pd's `random_seed` / `array_random_seed` (`x_state = f`): gcc's 64-bit truncation keeps the low 32
-                // bits, and NaN or |f| >= 2^63 gives 0x8000000000000000 (low half 0). LLVM's fptosi is poison
-                // outside i64's range, so a value the ordered compare rejects (NaN included) is replaced by 0.0
-                // before it.
-                QStmt::PdSeed { cell, f } => {
-                    let x = self.v(f, loc);
-                    let ax = self.intr1("llvm.fabs.f32", x);
-                    let ok = b
-                        .build_float_compare(
-                            inkwell::FloatPredicate::OLT,
-                            ax,
-                            f32t.const_float(9_223_372_036_854_775_808.0),
-                            "seedok",
-                        )
-                        .unwrap();
-                    let xs = b
-                        .build_select(ok, x, f32t.const_float(0.0), "seedx")
-                        .unwrap()
-                        .into_float_value();
-                    let w = b.build_float_to_signed_int(xs, i64t, "seed64").unwrap();
-                    let s = b.build_int_truncate(w, i32t, "seed32").unwrap();
-                    b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "seedp"), s)
-                        .unwrap();
-                }
-                // hvcc's phase-inlet wrap `while (p < 0.0f) p += 1.0f; while (p > 1.0f) p -= 1.0f;` in its closed
-                // form (`pdlang_control::control::phasor_phase_bits`): `p - floor(p)` for p < 0, `(p - ceil(p)) + 1`
-                // for p > 1, each one f32 rounding; then `(u32)(p * 2^32)` in double. A NaN, an infinity or
-                // |p| >= 2^24, and a product of exactly 2^32 (a wrap ending at 1.0), give 0, so no fptoui is out of
-                // range.
-                QStmt::HvPhase { cell, f } => {
-                    let x = self.v(f, loc);
-                    let zero = f32t.const_float(0.0);
-                    let one = f32t.const_float(1.0);
-                    let ax = self.intr1("llvm.fabs.f32", x);
-                    let small = b
-                        .build_float_compare(
-                            inkwell::FloatPredicate::OLT,
-                            ax,
-                            f32t.const_float(16_777_216.0),
-                            "phok",
-                        )
-                        .unwrap();
-                    let fl = self.intr1("llvm.floor.f32", x);
-                    let neg = b.build_float_sub(x, fl, "phneg").unwrap();
-                    let ce = self.intr1("llvm.ceil.f32", x);
-                    let pf = b.build_float_sub(x, ce, "phfrac").unwrap();
-                    let pos = b.build_float_add(pf, one, "phpos").unwrap();
-                    let lt0 = b
-                        .build_float_compare(inkwell::FloatPredicate::OLT, x, zero, "phlt0")
-                        .unwrap();
-                    let gt1 = b
-                        .build_float_compare(inkwell::FloatPredicate::OGT, x, one, "phgt1")
-                        .unwrap();
-                    let w = b
-                        .build_select(gt1, pos, x, "phw1")
-                        .unwrap()
-                        .into_float_value();
-                    let w = b
-                        .build_select(lt0, neg, w, "phw0")
-                        .unwrap()
-                        .into_float_value();
-                    let w = b
-                        .build_select(small, w, zero, "phw")
-                        .unwrap()
-                        .into_float_value();
-                    let we = b.build_float_ext(w, f64t, "phwe").unwrap();
-                    let two32 = f64t.const_float(4_294_967_296.0);
-                    let u = b.build_float_mul(we, two32, "phu").unwrap();
-                    let fits = b
-                        .build_float_compare(inkwell::FloatPredicate::OLT, u, two32, "phfits")
-                        .unwrap();
-                    let u = b
-                        .build_select(fits, u, f64t.const_float(0.0), "phu0")
-                        .unwrap()
-                        .into_float_value();
-                    let bits = b.build_float_to_unsigned_int(u, i32t, "phbits").unwrap();
-                    b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "php"), bits)
-                        .unwrap();
-                }
-                // A pd-mode control `line`'s state statements (control::QStmt docs).
-                QStmt::PdLineRamp { cell, f } => {
-                    use pdlang_control::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
-                    let c = *cell as usize;
-                    let f = self.v(f, loc);
-                    let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
-                    let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "plr.tt");
-                    let past = qt_cmp(b, true, tt, cur, "plr.past");
-                    let t = b
-                        .build_load(f32t, w(PL_TARGET, "plr.tp"), "plr.t")
-                        .unwrap()
-                        .into_float_value();
-                    let val = self.pl_value(c);
-                    let s = b
-                        .build_select(past, t, val, "plr.s")
-                        .unwrap()
-                        .into_float_value();
-                    b.build_store(w(PL_SET, "plr.sp"), s).unwrap();
-                    let in1 = b
-                        .build_load(f32t, w(PL_IN1, "plr.i1p"), "plr.i1")
-                        .unwrap()
-                        .into_float_value();
-                    let dl: inkwell::values::BasicValueEnum = match self.lay.sc {
-                        Some(k) => qt_units(self.module, b, in1, k, "plr.u").into(),
-                        None => {
-                            let e = b.build_float_ext(in1, f64t, "plr.i1d").unwrap();
-                            b.build_float_mul(
-                                f64t.const_float(pdlang_control::control::PD_UNITS_PER_MS),
-                                e,
-                                "plr.dl",
-                            )
-                            .unwrap()
-                            .into()
-                        }
-                    };
-                    let nt = qt_add(b, cur, dl, "plr.nt");
-                    qt_store(b, w(PL_PREV, "plr.pp"), cur);
-                    qt_store(b, w(PL_TTIME, "plr.ttp"), nt);
-                    b.build_store(w(PL_TARGET, "plr.tp2"), f).unwrap();
-                }
-                QStmt::PdLineInv(cell) => {
-                    let c = *cell as usize;
-                    let (cur, tt) =
-                        self.pl_times(c + pdlang_control::control::PL_TTIME as usize, "pli.tt");
-                    let d = self.pl_diff(tt, cur);
-                    let inv = b
-                        .build_float_div(f64t.const_float(1.0), d, "pli.inv")
-                        .unwrap();
-                    store_f64(
-                        b,
-                        qwc(
+            }
+            _ => unreachable!("stmt_clear_flush: a Clear or Flush"),
+        }
+    }
+
+    /// A delay's time in ms (`SetMs`), as the delay word its `Sched` reads.
+    fn stmt_set_ms(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let i64t = llctx.i64_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match s {
+            QStmt::SetMs { delay, ms } => {
+                let d = *delay as usize;
+                let v = match ms {
+                    pdlang_control::control::QV::K(x) => {
+                        let i = self
+                            .msk
+                            .iter()
+                            .position(|m| m.to_bits() == x.to_bits())
+                            .expect("ms const");
+                        self.ldi(self.lay.msk + i, "msk")
+                    }
+                    pdlang_control::control::QV::L(_) if self.q.pd => {
+                        // pd mode: the f32 ms, clamped at 0 (NaN -> 0), held as its bits.
+                        let x = self.v(ms, loc);
+                        let m = build_fp_binop_intrinsic(
+                            self.module,
                             b,
-                            self.base,
-                            self.lay.cw(c) + pdlang_control::control::PL_INV as usize,
-                            "pli.p",
-                        ),
-                        inv,
-                    );
-                }
-                QStmt::PdLineStop(cell) => {
-                    use pdlang_control::control::{PL_SET, PL_TARGET, PL_TTIME};
-                    let c = *cell as usize;
-                    let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
-                    let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "pls.tt");
-                    let over = qt_cmp(b, false, tt, cur, "pls.over");
-                    let t = b
-                        .build_load(f32t, w(PL_TARGET, "pls.tp"), "pls.t")
-                        .unwrap()
-                        .into_float_value();
-                    let val = self.pl_value(c);
-                    let s = b
-                        .build_select(over, t, val, "pls.s")
-                        .unwrap()
-                        .into_float_value();
-                    b.build_store(w(PL_SET, "pls.sp"), s).unwrap();
-                    b.build_store(w(PL_TARGET, "pls.tp2"), s).unwrap();
-                }
-                // A pd-mode `vline~`'s float / stop (d_ctl.c:310-385, eval/vline.rs) on its cells. The float's time is
-                // `clock_gettimesince(x_referencetime)`, the box made at time 0: `cur / 14112` (the sample clock's i64
-                // over `14112 << k`). A segment dropped at the cap posts once per box.
-                QStmt::PdVline { cell, cap, f } => {
-                    use pdlang_control::control::vline as vl;
-                    let cp = qwc(b, self.base, self.lay.cw(*cell as usize), "vl.cp");
-                    match f {
-                        None => {
-                            let sf = super::eval::vline::vline_stop_fn(self.module);
-                            b.build_call(sf, &[cp.into()], "").unwrap();
-                        }
-                        Some(fv) => {
-                            let cur = qt_load(
-                                b,
-                                qwc(b, self.base, self.lay.pd + QP_CUR, "vl.curp"),
-                                &self.lay,
-                                "vl.cur",
-                            );
-                            let (curd, unit) = match self.lay.sc {
-                                Some(k) => (
-                                    b.build_signed_int_to_float(
-                                        cur.into_int_value(),
-                                        f64t,
-                                        "vl.curd",
-                                    )
-                                    .unwrap(),
-                                    pdlang_control::control::sclock_ms_unit(k) as f64,
-                                ),
-                                None => (
-                                    cur.into_float_value(),
-                                    pdlang_control::control::PD_UNITS_PER_MS,
-                                ),
-                            };
-                            let now = b
-                                .build_float_div(curd, f64t.const_float(unit), "vl.now")
-                                .unwrap();
-                            let ff = super::eval::vline::vline_float_fn(self.module);
-                            let dropped = b
-                                .build_call(
-                                    ff,
-                                    &[
-                                        cp.into(),
-                                        i32t.const_int(*cap as u64, false).into(),
-                                        self.v(fv, loc).into(),
-                                        now.into(),
-                                    ],
-                                    "vl.drop",
-                                )
-                                .unwrap()
-                                .try_as_basic_value()
-                                .basic()
-                                .expect("i1")
-                                .into_int_value();
-                            let ovp = qwc(
-                                b,
-                                self.base,
-                                self.lay.cw((*cell + vl::VL_OVF) as usize),
-                                "vl.ovp",
-                            );
-                            let ov = b.build_load(i32t, ovp, "vl.ov").unwrap().into_int_value();
-                            let first = b
-                                .build_int_compare(
-                                    IntPredicate::EQ,
-                                    ov,
-                                    i32t.const_zero(),
-                                    "vl.first",
-                                )
-                                .unwrap();
-                            let post = b.build_and(dropped, first, "vl.post").unwrap();
-                            let func = b.get_insert_block().unwrap().get_parent().unwrap();
-                            let bpost = llctx.append_basic_block(func, "vl.postb");
-                            let bcont = llctx.append_basic_block(func, "vl.cont");
-                            b.build_conditional_branch(post, bpost, bcont).unwrap();
-                            b.position_at_end(bpost);
-                            b.build_store(ovp, i32t.const_int(1, false)).unwrap();
-                            let consts: Vec<pdlang_control::control::MAtom> =
-                                vl::VLINE_OVERFLOW_TEXT
-                                    .iter()
-                                    .map(|s| pdlang_control::control::MAtom::Sym(s.to_string()))
-                                    .collect();
-                            let pts = self.print_ts();
-                            let (pf, lab, arr, n) =
-                                print_call_args(self.module, vl::VLINE_OVERFLOW_LABEL, &consts);
-                            b.build_call(
-                                pf,
-                                &[
-                                    self.pctx.into(),
-                                    lab.into(),
-                                    pts.into(),
-                                    arr.into(),
-                                    i32t.const_int(n as u64, false).into(),
-                                ],
-                                "",
-                            )
-                            .unwrap();
-                            b.build_unconditional_branch(bcont).unwrap();
-                            b.position_at_end(bcont);
-                        }
+                            f32t,
+                            "llvm.maxnum.f32",
+                            x,
+                            f32t.const_float(0.0),
+                            "pdmsm",
+                        );
+                        // Sample clock: the f32 samples `max(ms, 0) * per` instead. The ms
+                        // in every pd mode.
+                        b.build_bit_cast(m, i32t, "pdmsb").unwrap().into_int_value()
                     }
-                }
-                // Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
-                // Sample clock: the i64 `cur` in the same two cells.
-                QStmt::PdTimerSet(c) => {
-                    let cur = qt_load(
-                        b,
-                        qwc(b, self.base, self.lay.pd + QP_CUR, "ptms.curp"),
-                        &self.lay,
-                        "ptms.cur",
-                    );
-                    qt_store(
-                        b,
-                        qwc(b, self.base, self.lay.cw(*c as usize), "ptms.sp"),
-                        cur,
-                    );
-                }
-                // sLine_onMessage HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on the four
-                // cells n (i32) x m t of a queue-driven line~.
-                // Rule L: line_tilde_float / line_tilde_stop (d_ctl.c:164-184)
-                // on a pd-mode line~'s seven cells (control::PdLine): ticksleft value inc target biginc f
-                // retarget. A ramp (ms > 0) sets target and retarget = nticks; a jump (no ms, ms <= 0, NaN)
-                // sets value = target = v, ticksleft = retarget = 0; the kernel's tick start does the rest.
-                QStmt::LineSet { cell, v, ms } if self.q.pd => {
-                    let w = self.lay.cw(*cell as usize);
-                    let v = self.v(v, loc);
-                    let tlp = qwc(b, self.base, w, "pdln.tlp");
-                    let vp = qwc(b, self.base, w + 1, "pdln.vp");
-                    let tp = qwc(b, self.base, w + 3, "pdln.tp");
-                    let rtp = qwc(b, self.base, w + 6, "pdln.rtp");
-                    // A region's `line~` counts its ramp in runs of its canvas; a patch with a region delivers only at
-                    // a tick start, so it takes no mid-tick ramp.
-                    let blk = self
+                    pdlang_control::control::QV::L(_) => {
+                        // (hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate / 1000.0), sr as f64
+                        let x = self.v(ms, loc);
+                        let m = build_fp_binop_intrinsic(
+                            self.module,
+                            b,
+                            f32t,
+                            "llvm.maxnum.f32",
+                            x,
+                            f32t.const_float(0.0),
+                            "msm",
+                        );
+                        let lo = b
+                            .build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64")
+                            .unwrap();
+                        let hi = b
+                            .build_int_z_extend(self.ldi(self.lay.sr64 + 1, "srhi"), i64t, "srhi64")
+                            .unwrap();
+                        let hs = b
+                            .build_left_shift(hi, i64t.const_int(32, false), "srhs")
+                            .unwrap();
+                        let bits = b.build_or(hs, lo, "srbits").unwrap();
+                        let sr = b
+                            .build_bit_cast(bits, f64t, "sr64")
+                            .unwrap()
+                            .into_float_value();
+                        let me = b.build_float_ext(m, f64t, "mse").unwrap();
+                        let a = b.build_float_mul(me, sr, "msr").unwrap();
+                        let c = b
+                            .build_float_div(a, f64t.const_float(1000.0), "ms")
+                            .unwrap();
+                        b.build_float_to_unsigned_int(c, i32t, "smp").unwrap()
+                    }
+                };
+                b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), v)
+                    .unwrap();
+            }
+            _ => unreachable!("stmt_set_ms: a SetMs"),
+        }
+    }
+
+    /// A delay's time in samples (`SetSamples`): the pd modes' arm before hvcc's, by its guard.
+    fn stmt_set_samples(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let i64t = llctx.i64_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match s {
+            QStmt::SetSamples { delay, v } if self.q.pd => {
+                // pd mode: samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64; QMachine alike).
+                let d = *delay as usize;
+                let x = self.v(v, loc);
+                let m = build_fp_binop_intrinsic(
+                    self.module,
+                    b,
+                    f32t,
+                    "llvm.maxnum.f32",
+                    f32t.const_float(0.0),
+                    x,
+                    "pdsmm",
+                );
+                // Sample clock: the delay word held the samples themselves. The ms as in
+                // libpd mode (soft-double on Cortex-M4; no lowering emits SetSamples in a pd mode today).
+                let cf = {
+                    let lo = b
+                        .build_int_z_extend(self.ldi(self.lay.sr64, "pdsrlo"), i64t, "pdsrlo64")
+                        .unwrap();
+                    let hi = b
+                        .build_int_z_extend(self.ldi(self.lay.sr64 + 1, "pdsrhi"), i64t, "pdsrhi64")
+                        .unwrap();
+                    let hs = b
+                        .build_left_shift(hi, i64t.const_int(32, false), "pdsrhs")
+                        .unwrap();
+                    let bits = b.build_or(hs, lo, "pdsrbits").unwrap();
+                    let sr = b
+                        .build_bit_cast(bits, f64t, "pdsr64")
+                        .unwrap()
+                        .into_float_value();
+                    let me = b.build_float_ext(m, f64t, "pdsme").unwrap();
+                    let a = b
+                        .build_float_mul(me, f64t.const_float(1000.0), "pdsk")
+                        .unwrap();
+                    let c = b.build_float_div(a, sr, "pdsms").unwrap();
+                    b.build_float_trunc(c, f32t, "pdsmf").unwrap()
+                };
+                b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), cf)
+                    .unwrap();
+            }
+            QStmt::SetSamples { delay, v } => {
+                let d = *delay as usize;
+                let s = match v {
+                    pdlang_control::control::QV::K(x) => {
+                        i32t.const_int(pdlang_control::control::samples_of(*x) as u64, false)
+                    }
+                    pdlang_control::control::QV::L(_) => {
+                        let x = self.v(v, loc);
+                        let m = build_fp_binop_intrinsic(
+                            self.module,
+                            b,
+                            f32t,
+                            "llvm.maxnum.f32",
+                            f32t.const_float(0.0),
+                            x,
+                            "smm",
+                        );
+                        b.build_float_to_unsigned_int(m, i32t, "smpi").unwrap()
+                    }
+                };
+                b.build_store(qwc(b, self.base, self.lay.ds + d, "dsp"), s)
+                    .unwrap();
+            }
+            _ => unreachable!("stmt_set_samples: a SetSamples"),
+        }
+    }
+
+    /// hvcc's `phasor~` increment from a frequency (`SetInc`), a cell's compile-time bits (`SetBits`).
+    fn stmt_set_inc(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let i64t = llctx.i64_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match s {
+            QStmt::SetInc { cell, f } => {
+                // sPhasor_k_updateFrequency HV_SIMD_NONE (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt
+                // [S3]): step.s = (hv_int32_t)(f * (HV_PHASOR_2_32 / r)), r = the run-time sr
+                // (double), the product in double, C truncation (fptosi, as the static
+                // `freq_to_inc`); inc = step.s; the phase is kept.
+                let x = self.v(f, loc);
+                let lo = b
+                    .build_int_z_extend(self.ldi(self.lay.sr64, "srlo"), i64t, "srlo64")
+                    .unwrap();
+                let hi = b
+                    .build_int_z_extend(self.ldi(self.lay.sr64 + 1, "srhi"), i64t, "srhi64")
+                    .unwrap();
+                let hs = b
+                    .build_left_shift(hi, i64t.const_int(32, false), "srhs")
+                    .unwrap();
+                let bits = b.build_or(hs, lo, "srbits").unwrap();
+                let sr = b
+                    .build_bit_cast(bits, f64t, "sr64")
+                    .unwrap()
+                    .into_float_value();
+                let scale = b
+                    .build_float_div(f64t.const_float(4294967296.0), sr, "two32_over_sr")
+                    .unwrap();
+                // In a pd-mode module (Pd's cosine table present) an
+                // osc~'s cell takes the same pd step (`rt.rs` lists only phasor~ cells).
+                let pd_osc_cell = self.module.get_global(PD_COSTAB).is_some()
+                    && self
                         .q
-                        .line_blocks
+                        .osc_cells
                         .iter()
-                        .find(|(c, _)| *c == *cell)
-                        .map(|x| x.1);
-                    match ms {
-                        Some(ms) => {
-                            let msv = self.v(ms, loc);
-                            let sr = self.ld_sr("pdln");
-                            let nt = match blk {
-                                Some(blk) => {
-                                    pd_nticks_val_at_ir(self.module, b, sr, msv, blk, "pdln")
-                                }
-                                None => pd_nticks_val_ir(self.module, b, sr, msv, "pdln"),
-                            };
-                            let ramp = b
-                                .build_float_compare(
-                                    inkwell::FloatPredicate::OGT,
-                                    msv,
-                                    f32t.const_float(0.0),
-                                    "pdln.ramp",
-                                )
-                                .unwrap();
-                            // ramp: target = v, retarget = nticks; jump: value = target = v, both counts 0.
-                            let x = b.build_load(f32t, vp, "pdln.v").unwrap().into_float_value();
-                            let tl = b.build_load(i32t, tlp, "pdln.tl").unwrap().into_int_value();
-                            let x1 = b
-                                .build_select(ramp, x, v, "pdln.v1")
-                                .unwrap()
-                                .into_float_value();
-                            let tl1 = b
-                                .build_select(ramp, tl, i32t.const_zero(), "pdln.tl1")
-                                .unwrap()
-                                .into_int_value();
-                            let rt1 = b
-                                .build_select(ramp, nt, i32t.const_zero(), "pdln.rt1")
-                                .unwrap()
-                                .into_int_value();
-                            let (x1, tl1, rt1) = if self.lay.sc.is_some() && blk.is_none() {
-                                // pdlang mode: delivered mid-tick (`ts & 63 != 0`), a ramp
-                                // starts at once (control::PdLine::msg_mid): from the current output `c`, `L = 64 n
-                                // - o` samples, `inc = (v - c) / L`, `biginc = 64 inc`, `f = c`, `value = c - o inc`.
-                                let incp = qwc(b, self.base, w + 2, "pdln.incp");
-                                let bip = qwc(b, self.base, w + 4, "pdln.bip");
-                                let fp = qwc(b, self.base, w + 5, "pdln.fp");
-                                let o = b
-                                    .build_and(self.ts, i32t.const_int(63, false), "pdln.o")
-                                    .unwrap();
-                                let mid = b
-                                    .build_int_compare(
-                                        IntPredicate::NE,
-                                        o,
-                                        i32t.const_zero(),
-                                        "pdln.mid",
-                                    )
-                                    .unwrap();
-                                let mr = b.build_and(mid, ramp, "pdln.mr").unwrap();
-                                let t0 = b
-                                    .build_load(f32t, tp, "pdln.t0")
-                                    .unwrap()
-                                    .into_float_value();
-                                let f0 = b
-                                    .build_load(f32t, fp, "pdln.f0")
-                                    .unwrap()
-                                    .into_float_value();
-                                let inc0 = b
-                                    .build_load(f32t, incp, "pdln.inc0")
-                                    .unwrap()
-                                    .into_float_value();
-                                let bi0 = b
-                                    .build_load(f32t, bip, "pdln.bi0")
-                                    .unwrap()
-                                    .into_float_value();
-                                let run = b
-                                    .build_int_compare(
-                                        IntPredicate::NE,
-                                        tl,
-                                        i32t.const_zero(),
-                                        "pdln.run",
-                                    )
-                                    .unwrap();
-                                let c = b
-                                    .build_select(run, f0, t0, "pdln.c")
-                                    .unwrap()
-                                    .into_float_value();
-                                let of = b.build_unsigned_int_to_float(o, f32t, "pdln.of").unwrap();
-                                let nf = b.build_signed_int_to_float(nt, f32t, "pdln.nf").unwrap();
-                                let n64 = b
-                                    .build_float_mul(nf, f32t.const_float(64.0), "pdln.n64")
-                                    .unwrap();
-                                let l = b.build_float_sub(n64, of, "pdln.l").unwrap();
-                                let d = b.build_float_sub(v, c, "pdln.d").unwrap();
-                                let inc = b.build_float_div(d, l, "pdln.inc").unwrap();
-                                let bi = b
-                                    .build_float_mul(f32t.const_float(64.0), inc, "pdln.bi")
-                                    .unwrap();
-                                let oi = b.build_float_mul(of, inc, "pdln.oi").unwrap();
-                                let val = b.build_float_sub(c, oi, "pdln.val").unwrap();
-                                let sel = |n: FloatValue<'ctx>, old: FloatValue<'ctx>, nm: &str| {
-                                    b.build_select(mr, n, old, nm).unwrap().into_float_value()
-                                };
-                                b.build_store(incp, sel(inc, inc0, "pdln.inc1")).unwrap();
-                                b.build_store(bip, sel(bi, bi0, "pdln.bi1")).unwrap();
-                                b.build_store(fp, sel(c, f0, "pdln.f1")).unwrap();
-                                let x2 = sel(val, x1, "pdln.v2");
-                                let tl2 = b
-                                    .build_select(mr, nt, tl1, "pdln.tl2")
-                                    .unwrap()
-                                    .into_int_value();
-                                let rt2 = b
-                                    .build_select(mr, i32t.const_zero(), rt1, "pdln.rt2")
-                                    .unwrap()
-                                    .into_int_value();
-                                (x2, tl2, rt2)
-                            } else {
-                                (x1, tl1, rt1)
-                            };
-                            b.build_store(tp, v).unwrap();
-                            b.build_store(vp, x1).unwrap();
-                            b.build_store(tlp, tl1).unwrap();
-                            b.build_store(rtp, rt1).unwrap();
-                        }
-                        None => {
-                            b.build_store(tp, v).unwrap();
-                            b.build_store(vp, v).unwrap();
-                            b.build_store(tlp, i32t.const_zero()).unwrap();
-                            b.build_store(rtp, i32t.const_zero()).unwrap();
-                        }
+                        .any(|(n, c)| c == cell && !self.q.phasor_nodes.contains(n));
+                let inc = if pd_osc_cell {
+                    // The bits above the low 11 of Pd's 2^-43-cycle step (kernels.rs
+                    // PD_OSC_WORDS). In libpd mode the low 11 go to
+                    // the next cell (QueuePlan::pd_osc_lo), so the step is Pd's whole step;
+                    // pdlang mode's osc-1word step has none.
+                    let (inc, lo) = freq_to_inc_pd_osc(self.module, b, f32t, i32t, sr, x);
+                    if self.q.pd_osc_lo {
+                        b.build_store(
+                            qwc(b, self.base, self.lay.cw(*cell as usize) + 1, "inclop"),
+                            lo,
+                        )
+                        .unwrap();
                     }
-                }
-                QStmt::LineStop(cell) if self.q.pd => {
-                    let w = self.lay.cw(*cell as usize);
-                    let x = b
-                        .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
-                        .unwrap();
-                    let region = self.q.line_blocks.iter().any(|(c, _)| *c == *cell);
-                    let x = if self.lay.sc.is_some() && !region {
-                        // pdlang mode: mid-tick, hold the current output
-                        // (control::PdLine::stop_mid): `value = target = ticksleft ? f : target`.
-                        let tl = b
-                            .build_load(i32t, qwc(b, self.base, w, "pdls.tlp0"), "pdls.tl")
-                            .unwrap()
-                            .into_int_value();
-                        let f0 = b
-                            .build_load(f32t, qwc(b, self.base, w + 5, "pdls.fp"), "pdls.f")
-                            .unwrap()
-                            .into_float_value();
-                        let t0 = b
-                            .build_load(f32t, qwc(b, self.base, w + 3, "pdls.tp0"), "pdls.t")
-                            .unwrap()
-                            .into_float_value();
-                        let run = b
-                            .build_int_compare(IntPredicate::NE, tl, i32t.const_zero(), "pdls.run")
-                            .unwrap();
-                        let c = b.build_select(run, f0, t0, "pdls.c").unwrap();
-                        let o = b
-                            .build_and(self.ts, i32t.const_int(63, false), "pdls.o")
-                            .unwrap();
-                        let mid = b
-                            .build_int_compare(IntPredicate::NE, o, i32t.const_zero(), "pdls.mid")
-                            .unwrap();
-                        let x = b.build_select(mid, c, x, "pdls.x").unwrap();
-                        b.build_store(qwc(b, self.base, w + 1, "pdls.vp1"), x)
-                            .unwrap();
-                        x
-                    } else {
-                        x
-                    };
-                    b.build_store(qwc(b, self.base, w + 3, "pdls.tp"), x)
-                        .unwrap();
-                    b.build_store(qwc(b, self.base, w, "pdls.tlp"), i32t.const_zero())
-                        .unwrap();
-                    b.build_store(qwc(b, self.base, w + 6, "pdls.rtp"), i32t.const_zero())
-                        .unwrap();
-                }
-                QStmt::LineSet { cell, v, ms } => {
-                    let w = self.lay.cw(*cell as usize);
-                    let v = self.v(v, loc);
-                    let np = qwc(b, self.base, w, "ln.np");
-                    let xp = qwc(b, self.base, w + 1, "ln.xp");
-                    let mp = qwc(b, self.base, w + 2, "ln.mp");
-                    let tp = qwc(b, self.base, w + 3, "ln.tp");
-                    match ms {
-                        Some(ms) => {
-                            let msv = self.v(ms, loc);
-                            let ns = self.ms_samples(msv);
-                            let n_old = b.build_load(i32t, np, "ln.n").unwrap().into_int_value();
-                            let x = b.build_load(f32t, xp, "ln.x").unwrap().into_float_value();
-                            let m = b.build_load(f32t, mp, "ln.m").unwrap().into_float_value();
-                            let t = b.build_load(f32t, tp, "ln.t").unwrap().into_float_value();
-                            let gt = b
-                                .build_int_compare(
-                                    IntPredicate::SGT,
-                                    n_old,
-                                    i32t.const_zero(),
-                                    "ln.gt",
-                                )
-                                .unwrap();
-                            let xm = b.build_float_add(x, m, "ln.xm").unwrap();
-                            let xn = b
-                                .build_select(gt, xm, t, "ln.xn")
-                                .unwrap()
-                                .into_float_value();
-                            b.build_store(np, ns).unwrap();
-                            b.build_store(xp, xn).unwrap();
-                            let nf = b.build_signed_int_to_float(ns, f32t, "ln.nf").unwrap();
-                            let d = b.build_float_sub(v, xn, "ln.d").unwrap();
-                            let mm = b.build_float_div(d, nf, "ln.mm").unwrap();
-                            b.build_store(mp, mm).unwrap();
-                            b.build_store(tp, v).unwrap();
-                        }
-                        None => {
-                            b.build_store(np, i32t.const_zero()).unwrap();
-                            b.build_store(xp, v).unwrap();
-                            b.build_store(mp, f32t.const_float(0.0)).unwrap();
-                            b.build_store(tp, v).unwrap();
-                        }
-                    }
-                }
-                QStmt::LineStop(cell) => {
-                    let w = self.lay.cw(*cell as usize);
-                    let np = qwc(b, self.base, w, "ls.np");
-                    let xp = qwc(b, self.base, w + 1, "ls.xp");
-                    let mp = qwc(b, self.base, w + 2, "ls.mp");
-                    let tp = qwc(b, self.base, w + 3, "ls.tp");
-                    let n_old = b.build_load(i32t, np, "ls.n").unwrap().into_int_value();
-                    let x = b.build_load(f32t, xp, "ls.x").unwrap().into_float_value();
-                    let m = b.build_load(f32t, mp, "ls.m").unwrap().into_float_value();
-                    let t = b.build_load(f32t, tp, "ls.t").unwrap().into_float_value();
-                    let gt = b
-                        .build_int_compare(IntPredicate::SGT, n_old, i32t.const_zero(), "ls.gt")
-                        .unwrap();
-                    let xm = b.build_float_add(x, m, "ls.xm").unwrap();
-                    let xs = b
-                        .build_select(gt, xm, t, "ls.xs")
+                    inc
+                } else if self.pd_cells.contains(cell) {
+                    // Pd's step, rint((float)(f * (float)(1/sr)) * 2^32) mod 2^32.
+                    freq_to_inc_pd(self.module, b, f32t, i32t, sr, x)
+                } else {
+                    let xe = b.build_float_ext(x, f64t, "fe").unwrap();
+                    let prod = b.build_float_mul(xe, scale, "freq_scaled").unwrap();
+                    b.build_float_to_signed_int(prod, i32t, "inc").unwrap()
+                };
+                b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "incp"), inc)
+                    .unwrap();
+            }
+            QStmt::SetBits { cell, bits } => {
+                b.build_store(
+                    qwc(b, self.base, self.lay.cw(*cell as usize), "bitsp"),
+                    i32t.const_int(*bits as u64, false),
+                )
+                .unwrap();
+            }
+            _ => unreachable!("stmt_set_inc: a SetInc or SetBits"),
+        }
+    }
+
+    /// A state cell set from a run-time float: Pd's `random` seed (`PdSeed`), hvcc's `phasor~` phase (`HvPhase`).
+    fn stmt_phase(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let i64t = llctx.i64_type();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match s {
+            // Pd's `random_seed` / `array_random_seed` (`x_state = f`): gcc's 64-bit truncation keeps the low 32
+            // bits, and NaN or |f| >= 2^63 gives 0x8000000000000000 (low half 0). LLVM's fptosi is poison
+            // outside i64's range, so a value the ordered compare rejects (NaN included) is replaced by 0.0
+            // before it.
+            QStmt::PdSeed { cell, f } => {
+                let x = self.v(f, loc);
+                let ax = self.intr1("llvm.fabs.f32", x);
+                let ok = b
+                    .build_float_compare(
+                        inkwell::FloatPredicate::OLT,
+                        ax,
+                        f32t.const_float(9_223_372_036_854_775_808.0),
+                        "seedok",
+                    )
+                    .unwrap();
+                let xs = b
+                    .build_select(ok, x, f32t.const_float(0.0), "seedx")
+                    .unwrap()
+                    .into_float_value();
+                let w = b.build_float_to_signed_int(xs, i64t, "seed64").unwrap();
+                let s = b.build_int_truncate(w, i32t, "seed32").unwrap();
+                b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "seedp"), s)
+                    .unwrap();
+            }
+            // hvcc's phase-inlet wrap `while (p < 0.0f) p += 1.0f; while (p > 1.0f) p -= 1.0f;` in its closed
+            // form (`pdlang_control::control::phasor_phase_bits`): `p - floor(p)` for p < 0, `(p - ceil(p)) + 1`
+            // for p > 1, each one f32 rounding; then `(u32)(p * 2^32)` in double. A NaN, an infinity or
+            // |p| >= 2^24, and a product of exactly 2^32 (a wrap ending at 1.0), give 0, so no fptoui is out of
+            // range.
+            QStmt::HvPhase { cell, f } => {
+                let x = self.v(f, loc);
+                let zero = f32t.const_float(0.0);
+                let one = f32t.const_float(1.0);
+                let ax = self.intr1("llvm.fabs.f32", x);
+                let small = b
+                    .build_float_compare(
+                        inkwell::FloatPredicate::OLT,
+                        ax,
+                        f32t.const_float(16_777_216.0),
+                        "phok",
+                    )
+                    .unwrap();
+                let fl = self.intr1("llvm.floor.f32", x);
+                let neg = b.build_float_sub(x, fl, "phneg").unwrap();
+                let ce = self.intr1("llvm.ceil.f32", x);
+                let pf = b.build_float_sub(x, ce, "phfrac").unwrap();
+                let pos = b.build_float_add(pf, one, "phpos").unwrap();
+                let lt0 = b
+                    .build_float_compare(inkwell::FloatPredicate::OLT, x, zero, "phlt0")
+                    .unwrap();
+                let gt1 = b
+                    .build_float_compare(inkwell::FloatPredicate::OGT, x, one, "phgt1")
+                    .unwrap();
+                let w = b
+                    .build_select(gt1, pos, x, "phw1")
+                    .unwrap()
+                    .into_float_value();
+                let w = b
+                    .build_select(lt0, neg, w, "phw0")
+                    .unwrap()
+                    .into_float_value();
+                let w = b
+                    .build_select(small, w, zero, "phw")
+                    .unwrap()
+                    .into_float_value();
+                let we = b.build_float_ext(w, f64t, "phwe").unwrap();
+                let two32 = f64t.const_float(4_294_967_296.0);
+                let u = b.build_float_mul(we, two32, "phu").unwrap();
+                let fits = b
+                    .build_float_compare(inkwell::FloatPredicate::OLT, u, two32, "phfits")
+                    .unwrap();
+                let u = b
+                    .build_select(fits, u, f64t.const_float(0.0), "phu0")
+                    .unwrap()
+                    .into_float_value();
+                let bits = b.build_float_to_unsigned_int(u, i32t, "phbits").unwrap();
+                b.build_store(qwc(b, self.base, self.lay.cw(*cell as usize), "php"), bits)
+                    .unwrap();
+            }
+            _ => unreachable!("stmt_phase: a PdSeed or HvPhase"),
+        }
+    }
+
+    /// A pd-mode control `line`'s ramp, its inverse and its stop.
+    fn stmt_pd_line(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let f32t = llctx.f32_type();
+        let f64t = llctx.f64_type();
+        match s {
+            // A pd-mode control `line`'s state statements (control::QStmt docs).
+            QStmt::PdLineRamp { cell, f } => {
+                use pdlang_control::control::{PL_IN1, PL_PREV, PL_SET, PL_TARGET, PL_TTIME};
+                let c = *cell as usize;
+                let f = self.v(f, loc);
+                let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
+                let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "plr.tt");
+                let past = qt_cmp(b, true, tt, cur, "plr.past");
+                let t = b
+                    .build_load(f32t, w(PL_TARGET, "plr.tp"), "plr.t")
+                    .unwrap()
+                    .into_float_value();
+                let val = self.pl_value(c);
+                let s = b
+                    .build_select(past, t, val, "plr.s")
+                    .unwrap()
+                    .into_float_value();
+                b.build_store(w(PL_SET, "plr.sp"), s).unwrap();
+                let in1 = b
+                    .build_load(f32t, w(PL_IN1, "plr.i1p"), "plr.i1")
+                    .unwrap()
+                    .into_float_value();
+                let dl: inkwell::values::BasicValueEnum = match self.lay.sc {
+                    Some(k) => qt_units(self.module, b, in1, k, "plr.u").into(),
+                    None => {
+                        let e = b.build_float_ext(in1, f64t, "plr.i1d").unwrap();
+                        b.build_float_mul(
+                            f64t.const_float(pdlang_control::control::PD_UNITS_PER_MS),
+                            e,
+                            "plr.dl",
+                        )
                         .unwrap()
-                        .into_float_value();
-                    b.build_store(np, i32t.const_zero()).unwrap();
-                    b.build_store(xp, xs).unwrap();
-                    b.build_store(mp, f32t.const_float(0.0)).unwrap();
-                    b.build_store(tp, xs).unwrap();
-                }
-                // A shared dispatch body, called with the dispatch's ts.
-                QStmt::Call { proc, args } => {
-                    let mut av: Vec<inkwell::values::BasicMetadataValueEnum> =
-                        vec![self.base.into(), self.pctx.into(), self.ts.into()];
-                    av.extend(
-                        args.iter()
-                            .map(|a| -> inkwell::values::BasicMetadataValueEnum {
-                                self.v(a, loc).into()
-                            }),
-                    );
-                    b.build_call(self.pfns[*proc as usize], &av, "").unwrap();
-                }
-                // A loop: each carried local lives in an entry-block alloca (mem2reg promotes it), is loaded at the
-                // header for the body, and is rebound by a `Recur` (a store, then a branch back to the header). A
-                // body path with no `Recur` branches to the exit block, where each carried local is reloaded: after
-                // the loop it holds the value of the last iteration, as in the reference machine.
-                QStmt::Loop { carried, body } => {
-                    let slots: Vec<PointerValue<'ctx>> = carried
-                        .iter()
-                        .map(|c| {
-                            let p = entry_alloca(b, f32t, "lp.c");
-                            let v = *loc
-                                .get(c)
-                                .expect("a loop's carried local is defined before the loop");
-                            b.build_store(p, v).unwrap();
-                            p
-                        })
-                        .collect();
-                    let bh = llctx.append_basic_block(self.f, "lp.h");
-                    let bx = llctx.append_basic_block(self.f, "lp.x");
-                    b.build_unconditional_branch(bh).unwrap();
-                    b.position_at_end(bh);
-                    let mut lb = loc.clone();
-                    for (c, p) in carried.iter().zip(&slots) {
-                        let v = b.build_load(f32t, *p, "lp.v").unwrap().into_float_value();
-                        lb.insert(*c, v);
+                        .into()
                     }
-                    self.loops.borrow_mut().push((bh, slots.clone()));
-                    self.stmts(body, &mut lb);
-                    self.loops.borrow_mut().pop();
-                    if !self.terminated() {
-                        b.build_unconditional_branch(bx).unwrap();
+                };
+                let nt = qt_add(b, cur, dl, "plr.nt");
+                qt_store(b, w(PL_PREV, "plr.pp"), cur);
+                qt_store(b, w(PL_TTIME, "plr.ttp"), nt);
+                b.build_store(w(PL_TARGET, "plr.tp2"), f).unwrap();
+            }
+            QStmt::PdLineInv(cell) => {
+                let c = *cell as usize;
+                let (cur, tt) =
+                    self.pl_times(c + pdlang_control::control::PL_TTIME as usize, "pli.tt");
+                let d = self.pl_diff(tt, cur);
+                let inv = b
+                    .build_float_div(f64t.const_float(1.0), d, "pli.inv")
+                    .unwrap();
+                store_f64(
+                    b,
+                    qwc(
+                        b,
+                        self.base,
+                        self.lay.cw(c) + pdlang_control::control::PL_INV as usize,
+                        "pli.p",
+                    ),
+                    inv,
+                );
+            }
+            QStmt::PdLineStop(cell) => {
+                use pdlang_control::control::{PL_SET, PL_TARGET, PL_TTIME};
+                let c = *cell as usize;
+                let w = |k: u32, nm: &str| qwc(b, self.base, self.lay.cw(c) + k as usize, nm);
+                let (cur, tt) = self.pl_times(c + PL_TTIME as usize, "pls.tt");
+                let over = qt_cmp(b, false, tt, cur, "pls.over");
+                let t = b
+                    .build_load(f32t, w(PL_TARGET, "pls.tp"), "pls.t")
+                    .unwrap()
+                    .into_float_value();
+                let val = self.pl_value(c);
+                let s = b
+                    .build_select(over, t, val, "pls.s")
+                    .unwrap()
+                    .into_float_value();
+                b.build_store(w(PL_SET, "pls.sp"), s).unwrap();
+                b.build_store(w(PL_TARGET, "pls.tp2"), s).unwrap();
+            }
+            _ => unreachable!("stmt_pd_line: a pd control line statement"),
+        }
+    }
+
+    /// A pd-mode `vline~`'s float or stop; a float's dropped segment posts in [`Self::pd_vline_post`].
+    fn stmt_pd_vline(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f64t = llctx.f64_type();
+        match s {
+            // A pd-mode `vline~`'s float / stop (d_ctl.c:310-385, eval/vline.rs) on its cells. The float's time is
+            // `clock_gettimesince(x_referencetime)`, the box made at time 0: `cur / 14112` (the sample clock's i64
+            // over `14112 << k`). A segment dropped at the cap posts once per box.
+            QStmt::PdVline { cell, cap, f } => {
+                let cp = qwc(b, self.base, self.lay.cw(*cell as usize), "vl.cp");
+                match f {
+                    None => {
+                        let sf = super::eval::vline::vline_stop_fn(self.module);
+                        b.build_call(sf, &[cp.into()], "").unwrap();
                     }
-                    b.position_at_end(bx);
-                    for (c, p) in carried.iter().zip(&slots) {
-                        let v = b.build_load(f32t, *p, "lp.r").unwrap().into_float_value();
-                        loc.insert(*c, v);
+                    Some(fv) => {
+                        let cur = qt_load(
+                            b,
+                            qwc(b, self.base, self.lay.pd + QP_CUR, "vl.curp"),
+                            &self.lay,
+                            "vl.cur",
+                        );
+                        let (curd, unit) = match self.lay.sc {
+                            Some(k) => (
+                                b.build_signed_int_to_float(cur.into_int_value(), f64t, "vl.curd")
+                                    .unwrap(),
+                                pdlang_control::control::sclock_ms_unit(k) as f64,
+                            ),
+                            None => (
+                                cur.into_float_value(),
+                                pdlang_control::control::PD_UNITS_PER_MS,
+                            ),
+                        };
+                        let now = b
+                            .build_float_div(curd, f64t.const_float(unit), "vl.now")
+                            .unwrap();
+                        let ff = super::eval::vline::vline_float_fn(self.module);
+                        let dropped = b
+                            .build_call(
+                                ff,
+                                &[
+                                    cp.into(),
+                                    i32t.const_int(*cap as u64, false).into(),
+                                    self.v(fv, loc).into(),
+                                    now.into(),
+                                ],
+                                "vl.drop",
+                            )
+                            .unwrap()
+                            .try_as_basic_value()
+                            .basic()
+                            .expect("i1")
+                            .into_int_value();
+                        self.pd_vline_post(cell, dropped);
                     }
-                }
-                QStmt::ExtCall {
-                    inst,
-                    method,
-                    args,
-                    arms,
-                } => self.ext_call(*inst, *method, args, arms, loc),
-                // A re-entrant procedure: its body is an internal function `void pdlang_q_r<n>(ptr base, ptr ctx,
-                // i32 ts, float x params)`, called here with the parameters' values and at each `CallSelf`. Its
-                // locals are the function's own, so a nested call leaves the caller's as they were.
-                QStmt::Reentrant { params, body } => {
-                    let pf = self.reent_fn(params.len());
-                    let back = b.get_insert_block().expect("a block");
-                    b.position_at_end(llctx.append_basic_block(pf, "entry"));
-                    let mut reent = self.reent.clone();
-                    reent.push(pf);
-                    let g = QGen {
-                        module: self.module,
-                        builder: b,
-                        f: pf,
-                        base: pf.get_nth_param(0).unwrap().into_pointer_value(),
-                        pctx: pf.get_nth_param(1).unwrap().into_pointer_value(),
-                        ts: pf.get_nth_param(2).unwrap().into_int_value(),
-                        // a procedure is a send's body, which never reads a payload
-                        pay: ptrt.const_null(),
-                        lay: self.lay.clone(),
-                        q: self.q,
-                        msk: self.msk,
-                        tfns: self.tfns,
-                        pfns: self.pfns,
-                        pd_cells: self.pd_cells,
-                        loops: Default::default(),
-                        reent,
-                    };
-                    let mut pl = std::collections::HashMap::new();
-                    for (i, p) in params.iter().enumerate() {
-                        let v = pf.get_nth_param(3 + i as u32).unwrap().into_float_value();
-                        pl.insert(*p, v);
-                    }
-                    g.stmts(body, &mut pl);
-                    if !g.terminated() {
-                        b.build_return(None).unwrap();
-                    }
-                    b.position_at_end(back);
-                    let args: Vec<pdlang_control::control::QV> = params
-                        .iter()
-                        .map(|p| pdlang_control::control::QV::L(*p))
-                        .collect();
-                    self.call_reent(pf, &args, loc);
-                }
-                QStmt::CallSelf { proc, args } => {
-                    let at = self
-                        .reent
-                        .len()
-                        .checked_sub(1 + *proc as usize)
-                        .expect("a CallSelf inside its Reentrant (internal)");
-                    self.call_reent(self.reent[at], args, loc);
-                }
-                QStmt::Recur(vals) => {
-                    let (bh, slots) = self
-                        .loops
-                        .borrow()
-                        .last()
-                        .cloned()
-                        .expect("a Recur is inside a Loop (internal)");
-                    assert_eq!(
-                        vals.len(),
-                        slots.len(),
-                        "a Recur rebinds every carried local of its Loop (internal)"
-                    );
-                    // Every value is read before any is stored: a new count may read another carried local.
-                    let nv: Vec<FloatValue<'ctx>> = vals.iter().map(|x| self.v(x, loc)).collect();
-                    for (p, v) in slots.iter().zip(nv) {
-                        b.build_store(*p, v).unwrap();
-                    }
-                    b.build_unconditional_branch(bh).unwrap();
                 }
             }
+            _ => unreachable!("stmt_pd_vline: a PdVline"),
+        }
+    }
+
+    /// A pd-mode `vline~` float's overflow post: once per box, when the float `dropped` a segment at the cap.
+    fn pd_vline_post(&self, cell: &u32, dropped: IntValue<'ctx>) {
+        use pdlang_control::control::vline as vl;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let ovp = qwc(
+            b,
+            self.base,
+            self.lay.cw((*cell + vl::VL_OVF) as usize),
+            "vl.ovp",
+        );
+        let ov = b.build_load(i32t, ovp, "vl.ov").unwrap().into_int_value();
+        let first = b
+            .build_int_compare(IntPredicate::EQ, ov, i32t.const_zero(), "vl.first")
+            .unwrap();
+        let post = b.build_and(dropped, first, "vl.post").unwrap();
+        let func = b.get_insert_block().unwrap().get_parent().unwrap();
+        let bpost = llctx.append_basic_block(func, "vl.postb");
+        let bcont = llctx.append_basic_block(func, "vl.cont");
+        b.build_conditional_branch(post, bpost, bcont).unwrap();
+        b.position_at_end(bpost);
+        b.build_store(ovp, i32t.const_int(1, false)).unwrap();
+        let consts: Vec<pdlang_control::control::MAtom> = vl::VLINE_OVERFLOW_TEXT
+            .iter()
+            .map(|s| pdlang_control::control::MAtom::Sym(s.to_string()))
+            .collect();
+        let pts = self.print_ts();
+        let (pf, lab, arr, n) = print_call_args(self.module, vl::VLINE_OVERFLOW_LABEL, &consts);
+        b.build_call(
+            pf,
+            &[
+                self.pctx.into(),
+                lab.into(),
+                pts.into(),
+                arr.into(),
+                i32t.const_int(n as u64, false).into(),
+            ],
+            "",
+        )
+        .unwrap();
+        b.build_unconditional_branch(bcont).unwrap();
+        b.position_at_end(bcont);
+    }
+
+    /// A pd-mode `timer`'s start (`PdTimerSet`).
+    fn stmt_pd_timer_set(&self, s: &pdlang_control::control::QStmt) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        match s {
+            // Pd's timer_bang (x_time.c:362-366): cells c, c + 1 = cur (f64).
+            // Sample clock: the i64 `cur` in the same two cells.
+            QStmt::PdTimerSet(c) => {
+                let cur = qt_load(
+                    b,
+                    qwc(b, self.base, self.lay.pd + QP_CUR, "ptms.curp"),
+                    &self.lay,
+                    "ptms.cur",
+                );
+                qt_store(
+                    b,
+                    qwc(b, self.base, self.lay.cw(*c as usize), "ptms.sp"),
+                    cur,
+                );
+            }
+            _ => unreachable!("stmt_pd_timer_set: a PdTimerSet"),
+        }
+    }
+
+    /// A pd-mode `line~`'s float (`LineSet`); a ramp delivered mid-tick in pdlang mode starts in
+    /// [`Self::pd_line_mid`].
+    fn stmt_pd_line_set(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        match s {
+            // Rule L: line_tilde_float / line_tilde_stop (d_ctl.c:164-184)
+            // on a pd-mode line~'s seven cells (control::PdLine): ticksleft value inc target biginc f
+            // retarget. A ramp (ms > 0) sets target and retarget = nticks; a jump (no ms, ms <= 0, NaN)
+            // sets value = target = v, ticksleft = retarget = 0; the kernel's tick start does the rest.
+            QStmt::LineSet { cell, v, ms } if self.q.pd => {
+                let w = self.lay.cw(*cell as usize);
+                let v = self.v(v, loc);
+                let tlp = qwc(b, self.base, w, "pdln.tlp");
+                let vp = qwc(b, self.base, w + 1, "pdln.vp");
+                let tp = qwc(b, self.base, w + 3, "pdln.tp");
+                let rtp = qwc(b, self.base, w + 6, "pdln.rtp");
+                // A region's `line~` counts its ramp in runs of its canvas; a patch with a region delivers only at
+                // a tick start, so it takes no mid-tick ramp.
+                let blk = self
+                    .q
+                    .line_blocks
+                    .iter()
+                    .find(|(c, _)| *c == *cell)
+                    .map(|x| x.1);
+                match ms {
+                    Some(ms) => {
+                        let msv = self.v(ms, loc);
+                        let sr = self.ld_sr("pdln");
+                        let nt = match blk {
+                            Some(blk) => pd_nticks_val_at_ir(self.module, b, sr, msv, blk, "pdln"),
+                            None => pd_nticks_val_ir(self.module, b, sr, msv, "pdln"),
+                        };
+                        let ramp = b
+                            .build_float_compare(
+                                inkwell::FloatPredicate::OGT,
+                                msv,
+                                f32t.const_float(0.0),
+                                "pdln.ramp",
+                            )
+                            .unwrap();
+                        // ramp: target = v, retarget = nticks; jump: value = target = v, both counts 0.
+                        let x = b.build_load(f32t, vp, "pdln.v").unwrap().into_float_value();
+                        let tl = b.build_load(i32t, tlp, "pdln.tl").unwrap().into_int_value();
+                        let x1 = b
+                            .build_select(ramp, x, v, "pdln.v1")
+                            .unwrap()
+                            .into_float_value();
+                        let tl1 = b
+                            .build_select(ramp, tl, i32t.const_zero(), "pdln.tl1")
+                            .unwrap()
+                            .into_int_value();
+                        let rt1 = b
+                            .build_select(ramp, nt, i32t.const_zero(), "pdln.rt1")
+                            .unwrap()
+                            .into_int_value();
+                        let (x1, tl1, rt1) = if self.lay.sc.is_some() && blk.is_none() {
+                            self.pd_line_mid(w, tp, v, ramp, (nt, tl), (x1, tl1, rt1))
+                        } else {
+                            (x1, tl1, rt1)
+                        };
+                        b.build_store(tp, v).unwrap();
+                        b.build_store(vp, x1).unwrap();
+                        b.build_store(tlp, tl1).unwrap();
+                        b.build_store(rtp, rt1).unwrap();
+                    }
+                    None => {
+                        b.build_store(tp, v).unwrap();
+                        b.build_store(vp, v).unwrap();
+                        b.build_store(tlp, i32t.const_zero()).unwrap();
+                        b.build_store(rtp, i32t.const_zero()).unwrap();
+                    }
+                }
+            }
+            _ => unreachable!("stmt_pd_line_set: a pd-mode LineSet"),
+        }
+    }
+
+    /// A pd-mode `line~` ramp's new value, ticksleft and retarget in pdlang mode, where a float can arrive mid-tick:
+    /// `(x1, tl1, rt1)` (the tick-start rule's) unless this is a ramp delivered mid-tick, whose inc, biginc and f it
+    /// also stores in the `line~`'s cells from word `w` (`tp` its target, `nt` its ticks, `tl` its ticksleft).
+    fn pd_line_mid(
+        &self,
+        w: usize,
+        tp: PointerValue<'ctx>,
+        v: FloatValue<'ctx>,
+        ramp: IntValue<'ctx>,
+        (nt, tl): (IntValue<'ctx>, IntValue<'ctx>),
+        (x1, tl1, rt1): (FloatValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>),
+    ) -> (FloatValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>) {
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        // pdlang mode: delivered mid-tick (`ts & 63 != 0`), a ramp
+        // starts at once (control::PdLine::msg_mid): from the current output `c`, `L = 64 n
+        // - o` samples, `inc = (v - c) / L`, `biginc = 64 inc`, `f = c`, `value = c - o inc`.
+        let incp = qwc(b, self.base, w + 2, "pdln.incp");
+        let bip = qwc(b, self.base, w + 4, "pdln.bip");
+        let fp = qwc(b, self.base, w + 5, "pdln.fp");
+        let o = b
+            .build_and(self.ts, i32t.const_int(63, false), "pdln.o")
+            .unwrap();
+        let mid = b
+            .build_int_compare(IntPredicate::NE, o, i32t.const_zero(), "pdln.mid")
+            .unwrap();
+        let mr = b.build_and(mid, ramp, "pdln.mr").unwrap();
+        let t0 = b
+            .build_load(f32t, tp, "pdln.t0")
+            .unwrap()
+            .into_float_value();
+        let f0 = b
+            .build_load(f32t, fp, "pdln.f0")
+            .unwrap()
+            .into_float_value();
+        let inc0 = b
+            .build_load(f32t, incp, "pdln.inc0")
+            .unwrap()
+            .into_float_value();
+        let bi0 = b
+            .build_load(f32t, bip, "pdln.bi0")
+            .unwrap()
+            .into_float_value();
+        let run = b
+            .build_int_compare(IntPredicate::NE, tl, i32t.const_zero(), "pdln.run")
+            .unwrap();
+        let c = b
+            .build_select(run, f0, t0, "pdln.c")
+            .unwrap()
+            .into_float_value();
+        let of = b.build_unsigned_int_to_float(o, f32t, "pdln.of").unwrap();
+        let nf = b.build_signed_int_to_float(nt, f32t, "pdln.nf").unwrap();
+        let n64 = b
+            .build_float_mul(nf, f32t.const_float(64.0), "pdln.n64")
+            .unwrap();
+        let l = b.build_float_sub(n64, of, "pdln.l").unwrap();
+        let d = b.build_float_sub(v, c, "pdln.d").unwrap();
+        let inc = b.build_float_div(d, l, "pdln.inc").unwrap();
+        let bi = b
+            .build_float_mul(f32t.const_float(64.0), inc, "pdln.bi")
+            .unwrap();
+        let oi = b.build_float_mul(of, inc, "pdln.oi").unwrap();
+        let val = b.build_float_sub(c, oi, "pdln.val").unwrap();
+        let sel = |n: FloatValue<'ctx>, old: FloatValue<'ctx>, nm: &str| {
+            b.build_select(mr, n, old, nm).unwrap().into_float_value()
+        };
+        b.build_store(incp, sel(inc, inc0, "pdln.inc1")).unwrap();
+        b.build_store(bip, sel(bi, bi0, "pdln.bi1")).unwrap();
+        b.build_store(fp, sel(c, f0, "pdln.f1")).unwrap();
+        let x2 = sel(val, x1, "pdln.v2");
+        let tl2 = b
+            .build_select(mr, nt, tl1, "pdln.tl2")
+            .unwrap()
+            .into_int_value();
+        let rt2 = b
+            .build_select(mr, i32t.const_zero(), rt1, "pdln.rt2")
+            .unwrap()
+            .into_int_value();
+        (x2, tl2, rt2)
+    }
+
+    /// A pd-mode `line~`'s stop (`LineStop`).
+    fn stmt_pd_line_stop(&self, s: &pdlang_control::control::QStmt) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        match s {
+            QStmt::LineStop(cell) if self.q.pd => {
+                let w = self.lay.cw(*cell as usize);
+                let x = b
+                    .build_load(f32t, qwc(b, self.base, w + 1, "pdls.vp"), "pdls.v")
+                    .unwrap();
+                let region = self.q.line_blocks.iter().any(|(c, _)| *c == *cell);
+                let x = if self.lay.sc.is_some() && !region {
+                    // pdlang mode: mid-tick, hold the current output
+                    // (control::PdLine::stop_mid): `value = target = ticksleft ? f : target`.
+                    let tl = b
+                        .build_load(i32t, qwc(b, self.base, w, "pdls.tlp0"), "pdls.tl")
+                        .unwrap()
+                        .into_int_value();
+                    let f0 = b
+                        .build_load(f32t, qwc(b, self.base, w + 5, "pdls.fp"), "pdls.f")
+                        .unwrap()
+                        .into_float_value();
+                    let t0 = b
+                        .build_load(f32t, qwc(b, self.base, w + 3, "pdls.tp0"), "pdls.t")
+                        .unwrap()
+                        .into_float_value();
+                    let run = b
+                        .build_int_compare(IntPredicate::NE, tl, i32t.const_zero(), "pdls.run")
+                        .unwrap();
+                    let c = b.build_select(run, f0, t0, "pdls.c").unwrap();
+                    let o = b
+                        .build_and(self.ts, i32t.const_int(63, false), "pdls.o")
+                        .unwrap();
+                    let mid = b
+                        .build_int_compare(IntPredicate::NE, o, i32t.const_zero(), "pdls.mid")
+                        .unwrap();
+                    let x = b.build_select(mid, c, x, "pdls.x").unwrap();
+                    b.build_store(qwc(b, self.base, w + 1, "pdls.vp1"), x)
+                        .unwrap();
+                    x
+                } else {
+                    x
+                };
+                b.build_store(qwc(b, self.base, w + 3, "pdls.tp"), x)
+                    .unwrap();
+                b.build_store(qwc(b, self.base, w, "pdls.tlp"), i32t.const_zero())
+                    .unwrap();
+                b.build_store(qwc(b, self.base, w + 6, "pdls.rtp"), i32t.const_zero())
+                    .unwrap();
+            }
+            _ => unreachable!("stmt_pd_line_stop: a pd-mode LineStop"),
+        }
+    }
+
+    /// hvcc's `line~` float (`LineSet`) and stop (`LineStop`).
+    fn stmt_hv_line(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let i32t = llctx.i32_type();
+        let f32t = llctx.f32_type();
+        match s {
+            // sLine_onMessage HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on the four
+            // cells n (i32) x m t of a queue-driven line~.
+            QStmt::LineSet { cell, v, ms } => {
+                let w = self.lay.cw(*cell as usize);
+                let v = self.v(v, loc);
+                let np = qwc(b, self.base, w, "ln.np");
+                let xp = qwc(b, self.base, w + 1, "ln.xp");
+                let mp = qwc(b, self.base, w + 2, "ln.mp");
+                let tp = qwc(b, self.base, w + 3, "ln.tp");
+                match ms {
+                    Some(ms) => {
+                        let msv = self.v(ms, loc);
+                        let ns = self.ms_samples(msv);
+                        let n_old = b.build_load(i32t, np, "ln.n").unwrap().into_int_value();
+                        let x = b.build_load(f32t, xp, "ln.x").unwrap().into_float_value();
+                        let m = b.build_load(f32t, mp, "ln.m").unwrap().into_float_value();
+                        let t = b.build_load(f32t, tp, "ln.t").unwrap().into_float_value();
+                        let gt = b
+                            .build_int_compare(IntPredicate::SGT, n_old, i32t.const_zero(), "ln.gt")
+                            .unwrap();
+                        let xm = b.build_float_add(x, m, "ln.xm").unwrap();
+                        let xn = b
+                            .build_select(gt, xm, t, "ln.xn")
+                            .unwrap()
+                            .into_float_value();
+                        b.build_store(np, ns).unwrap();
+                        b.build_store(xp, xn).unwrap();
+                        let nf = b.build_signed_int_to_float(ns, f32t, "ln.nf").unwrap();
+                        let d = b.build_float_sub(v, xn, "ln.d").unwrap();
+                        let mm = b.build_float_div(d, nf, "ln.mm").unwrap();
+                        b.build_store(mp, mm).unwrap();
+                        b.build_store(tp, v).unwrap();
+                    }
+                    None => {
+                        b.build_store(np, i32t.const_zero()).unwrap();
+                        b.build_store(xp, v).unwrap();
+                        b.build_store(mp, f32t.const_float(0.0)).unwrap();
+                        b.build_store(tp, v).unwrap();
+                    }
+                }
+            }
+            QStmt::LineStop(cell) => {
+                let w = self.lay.cw(*cell as usize);
+                let np = qwc(b, self.base, w, "ls.np");
+                let xp = qwc(b, self.base, w + 1, "ls.xp");
+                let mp = qwc(b, self.base, w + 2, "ls.mp");
+                let tp = qwc(b, self.base, w + 3, "ls.tp");
+                let n_old = b.build_load(i32t, np, "ls.n").unwrap().into_int_value();
+                let x = b.build_load(f32t, xp, "ls.x").unwrap().into_float_value();
+                let m = b.build_load(f32t, mp, "ls.m").unwrap().into_float_value();
+                let t = b.build_load(f32t, tp, "ls.t").unwrap().into_float_value();
+                let gt = b
+                    .build_int_compare(IntPredicate::SGT, n_old, i32t.const_zero(), "ls.gt")
+                    .unwrap();
+                let xm = b.build_float_add(x, m, "ls.xm").unwrap();
+                let xs = b
+                    .build_select(gt, xm, t, "ls.xs")
+                    .unwrap()
+                    .into_float_value();
+                b.build_store(np, i32t.const_zero()).unwrap();
+                b.build_store(xp, xs).unwrap();
+                b.build_store(mp, f32t.const_float(0.0)).unwrap();
+                b.build_store(tp, xs).unwrap();
+            }
+            _ => unreachable!("stmt_hv_line: an hvcc LineSet or LineStop"),
+        }
+    }
+
+    /// A shared dispatch body's call (`Call`) and a loop over a body (`Loop`).
+    fn stmt_call_loop(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let f32t = llctx.f32_type();
+        match s {
+            // A shared dispatch body, called with the dispatch's ts.
+            QStmt::Call { proc, args } => {
+                let mut av: Vec<inkwell::values::BasicMetadataValueEnum> =
+                    vec![self.base.into(), self.pctx.into(), self.ts.into()];
+                av.extend(
+                    args.iter()
+                        .map(|a| -> inkwell::values::BasicMetadataValueEnum {
+                            self.v(a, loc).into()
+                        }),
+                );
+                b.build_call(self.pfns[*proc as usize], &av, "").unwrap();
+            }
+            // A loop: each carried local lives in an entry-block alloca (mem2reg promotes it), is loaded at the
+            // header for the body, and is rebound by a `Recur` (a store, then a branch back to the header). A
+            // body path with no `Recur` branches to the exit block, where each carried local is reloaded: after
+            // the loop it holds the value of the last iteration, as in the reference machine.
+            QStmt::Loop { carried, body } => {
+                let slots: Vec<PointerValue<'ctx>> = carried
+                    .iter()
+                    .map(|c| {
+                        let p = entry_alloca(b, f32t, "lp.c");
+                        let v = *loc
+                            .get(c)
+                            .expect("a loop's carried local is defined before the loop");
+                        b.build_store(p, v).unwrap();
+                        p
+                    })
+                    .collect();
+                let bh = llctx.append_basic_block(self.f, "lp.h");
+                let bx = llctx.append_basic_block(self.f, "lp.x");
+                b.build_unconditional_branch(bh).unwrap();
+                b.position_at_end(bh);
+                let mut lb = loc.clone();
+                for (c, p) in carried.iter().zip(&slots) {
+                    let v = b.build_load(f32t, *p, "lp.v").unwrap().into_float_value();
+                    lb.insert(*c, v);
+                }
+                self.loops.borrow_mut().push((bh, slots.clone()));
+                self.stmts(body, &mut lb);
+                self.loops.borrow_mut().pop();
+                if !self.terminated() {
+                    b.build_unconditional_branch(bx).unwrap();
+                }
+                b.position_at_end(bx);
+                for (c, p) in carried.iter().zip(&slots) {
+                    let v = b.build_load(f32t, *p, "lp.r").unwrap().into_float_value();
+                    loc.insert(*c, v);
+                }
+            }
+            _ => unreachable!("stmt_call_loop: a Call or Loop"),
+        }
+    }
+
+    /// A C external's method (`ExtCall`), a re-entrant procedure (`Reentrant`) and its recursive call (`CallSelf`).
+    fn stmt_reentrant(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        let llctx = self.module.get_context();
+        let ptrt = llctx.ptr_type(AddressSpace::default());
+        match s {
+            QStmt::ExtCall {
+                inst,
+                method,
+                args,
+                arms,
+            } => self.ext_call(*inst, *method, args, arms, loc),
+            // A re-entrant procedure: its body is an internal function `void pdlang_q_r<n>(ptr base, ptr ctx,
+            // i32 ts, float x params)`, called here with the parameters' values and at each `CallSelf`. Its
+            // locals are the function's own, so a nested call leaves the caller's as they were.
+            QStmt::Reentrant { params, body } => {
+                let pf = self.reent_fn(params.len());
+                let back = b.get_insert_block().expect("a block");
+                b.position_at_end(llctx.append_basic_block(pf, "entry"));
+                let mut reent = self.reent.clone();
+                reent.push(pf);
+                let g = QGen {
+                    module: self.module,
+                    builder: b,
+                    f: pf,
+                    base: pf.get_nth_param(0).unwrap().into_pointer_value(),
+                    pctx: pf.get_nth_param(1).unwrap().into_pointer_value(),
+                    ts: pf.get_nth_param(2).unwrap().into_int_value(),
+                    // a procedure is a send's body, which never reads a payload
+                    pay: ptrt.const_null(),
+                    lay: self.lay.clone(),
+                    q: self.q,
+                    msk: self.msk,
+                    tfns: self.tfns,
+                    pfns: self.pfns,
+                    pd_cells: self.pd_cells,
+                    loops: Default::default(),
+                    reent,
+                };
+                let mut pl = std::collections::HashMap::new();
+                for (i, p) in params.iter().enumerate() {
+                    let v = pf.get_nth_param(3 + i as u32).unwrap().into_float_value();
+                    pl.insert(*p, v);
+                }
+                g.stmts(body, &mut pl);
+                if !g.terminated() {
+                    b.build_return(None).unwrap();
+                }
+                b.position_at_end(back);
+                let args: Vec<pdlang_control::control::QV> = params
+                    .iter()
+                    .map(|p| pdlang_control::control::QV::L(*p))
+                    .collect();
+                self.call_reent(pf, &args, loc);
+            }
+            QStmt::CallSelf { proc, args } => {
+                let at = self
+                    .reent
+                    .len()
+                    .checked_sub(1 + *proc as usize)
+                    .expect("a CallSelf inside its Reentrant (internal)");
+                self.call_reent(self.reent[at], args, loc);
+            }
+            _ => unreachable!("stmt_reentrant: an ExtCall, Reentrant or CallSelf"),
+        }
+    }
+
+    /// A `Recur`: its `Loop`'s carried locals rebound, then the branch back to the loop's header.
+    fn stmt_recur(
+        &self,
+        s: &pdlang_control::control::QStmt,
+        loc: &mut std::collections::HashMap<u32, FloatValue<'ctx>>,
+    ) {
+        use pdlang_control::control::QStmt;
+        let b = self.builder;
+        match s {
+            QStmt::Recur(vals) => {
+                let (bh, slots) = self
+                    .loops
+                    .borrow()
+                    .last()
+                    .cloned()
+                    .expect("a Recur is inside a Loop (internal)");
+                assert_eq!(
+                    vals.len(),
+                    slots.len(),
+                    "a Recur rebinds every carried local of its Loop (internal)"
+                );
+                // Every value is read before any is stored: a new count may read another carried local.
+                let nv: Vec<FloatValue<'ctx>> = vals.iter().map(|x| self.v(x, loc)).collect();
+                for (p, v) in slots.iter().zip(nv) {
+                    b.build_store(*p, v).unwrap();
+                }
+                b.build_unconditional_branch(bh).unwrap();
+            }
+            _ => unreachable!("stmt_recur: a Recur"),
         }
     }
 
