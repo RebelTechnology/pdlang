@@ -19,7 +19,7 @@ use super::{BiquadState, DeferredRt, PdTickRt, QPhase, SigCtlRt, CTX_SLOT_BYTES,
 /// A queue-driven bp~'s three coefficient values at word `w` of the queue (`bp_words`): hvcc's bp~ (`pd = None`)
 /// loads its three cells; Pd's (`Some((slot, q))`, `QueueRt::bp_pd`) computes `sigbp_docoef`'s gain / coef1 / coef2
 /// from its centre-frequency cell (word `w + 3`), the creation q and the slot's `x_sr`.
-fn q_bp_coefs<'ctx>(
+pub(super) fn q_bp_coefs<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     q: &QueueRt<'ctx>,

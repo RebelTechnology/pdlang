@@ -1492,11 +1492,19 @@ the canvas:
   reads that word, as `osc~` / `phasor~` take their step. The other eight take no rate. All thirteen lower at every overlap.
   hvcc mode builds no region: its filters keep the patch's rate.
 
-Still refused, by the region's existing text ("a float or message into `lop~` ... inside the reblocked canvas"): a run-time
-float or method (`clear`, `set`, `ft1`, a `bp~` / `vcf~` q) into a filter of the region. Pd reads `lop~`'s scalar cutoff at the
-canvas's next run (`siglop_perf_scalar`) and `hip~` / `bp~`'s `ft1` coefficient is read there too, so it would be exact if the
-region's run read the queue's coefficient cells (`lop_coef_key`, which the root and the cut-tick loops seed in `abi.rs`, the
-region's `seed_ctl` does not), and the filter's method carriers. Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
+A float into `lop~` / `hip~`'s cutoff (inlet 1) or `bp~`'s centre / q (inlets 1 / 2), with no signal into that inlet, builds in
+both pd modes, from the run-time queue and at load (`region.rs` `filter_coef_inlet`). Pd reads `lop~`'s scalar cutoff once a
+run (`siglop_perf_scalar`, `src/d_filter.c` 169-193) and computes `hip~` / `bp~`'s coefficients when the float arrives
+(`sighip_ft1` 41-50, `sigbp_ft1` / `sigbp_ft2` 310-320) from the canvas's rate, so the filter takes the value at the canvas's
+next run. The region's run reads the same cells the root's loop does (`abi.rs`): `seed_ctl` seeds `lop_coef_key` from the
+queue's `lop_words` and `bp_coef_key` from `bp_words` for the body's filter slots, and the value carriers of the body's
+filters' method inlets (`bp~`'s q, `eval.rs` `sigmeth_md`), from the queue's words or the static schedule's cells; the slot's
+rate-derived word already holds the canvas's rate. Rows: `tests/cases/regfctl.mk` (`rfc_*`, `exact` + `trace` vs libpd in both
+pd modes: `lop~` from the queue at `block~ 128` and `block~ 128 2`, at load at `block~ 128`, `hip~` at `block~ 256`, `bp~`'s
+centre at `block~ 128` and its q at `block~ 128 2`). Still refused, by the region's existing text ("a float or message into
+`lop~` ... inside the reblocked canvas"): a method (`clear`, `set`) or a float into a filter's left inlet, a non-float message
+into a coefficient inlet, a coefficient inlet a signal also reaches, and every float into another region filter (`vcf~`'s q,
+`slop~`'s inlets, `rpole~`'s coefficient). Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
 both pd modes): `regfilt_lop128` (noise into `lop~ 500` at `block~ 128`), `regfilt_hip256`, `regfilt_series` (`lop~ -> hip~`
 beside an `osc~` at `block~ 256`), `regfilt_flush` (a pulse into `lop~` and `rpole~ 0.5` at `block~ 512`: output samples below
 1e-18 between the pulses, where the flush point shows), `regfilt_bp128`, `regfilt_vcf256` (an `osc~`-swept centre, both
@@ -1507,7 +1515,8 @@ czero_rev~`, both outlets), `regfilt_biquad256`, `regfilt_samphold128` (on a `ph
 `block~ 256 2`, and `regfilt_x4` (`lop~ -> hip~ -> bp~` beside a swept `vcf~ -> slop~` at `block~ 512 4`). Unit tests:
 `unit/regionfilt_tests.rs` (each class lowers at overlap 1, 2 and 4; `lop~ 500` at `block~ 256 2` renders as
 `*~ c -> rpole~ 1-c` with `c` Pd's coefficient at twice the patch's rate; `rpole~ 1` summing 1e-30 at `block~ 256` climbs to 256e-30 between flushes, once every 256 samples; a
-float into a region `lop~` keeps its refusal).
+float into a region `lop~`, `hip~` or `bp~` builds and one into `rpole~` keeps its refusal; `unit/regionctl_tests.rs` pins the
+shapes that build and the ones still refused).
 
 **BT6: ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging of 2.3
 (`lower/unit.rs` `Stage`, `emit_tick_loop`; unit tests `lower/unit/hostblock_tests.rs`); pdlang-mode host messages in a unit

@@ -29,13 +29,15 @@
 //! there, after every read of the run. A `send~` / `receive~` pair of one region is the same: Pd's `send~` stores one
 //! block of the canvas and its `receive~` copies it ([`region_receive`]).
 
+use super::super::eval::sigmeth_md;
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::memo::*;
 use super::super::queue_init::qwc;
 use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
 use super::super::{
-    emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, Builder, Context,
-    FilterInstance, FilterKind, IntPredicate, IntValue, OscInstance, Patch, PointerValue, Signal,
+    emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, q_bp_coefs,
+    Builder, Context, FilterInstance, FilterKind, IntPredicate, IntValue, OscInstance, Patch,
+    PointerValue, Signal,
 };
 use super::fft::{elem, for_range, load_f, store_f};
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
@@ -699,6 +701,22 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
     }
 }
 
+/// Is inlet `inlet` of the filter `d` one whose float sets a coefficient the region's run reads from the queue's cells:
+/// `lop~` / `hip~`'s cutoff (inlet 1) and `bp~`'s centre and q (inlets 1, 2), with no signal into the inlet. Pd reads
+/// `lop~`'s scalar once a run (`siglop_perf_scalar`, `src/d_filter.c` 169-193) and computes `hip~` / `bp~`'s
+/// coefficients when the float arrives (`sighip_ft1` 41-50, `sigbp_ft1` / `sigbp_ft2` 310-320) from the canvas's rate,
+/// so a float sent in any tick takes effect at the canvas's next run.
+fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+    let ok = match d.name.as_str() {
+        "lop~" | "hip~" => inlet == 1,
+        "bp~" => matches!(inlet, 1 | 2),
+        _ => false,
+    };
+    ok && !p.edges.iter().any(|e| {
+        e.dst_node == d.index && e.dst_inlet == inlet && p.node(e.src_node).is_some_and(is_signal)
+    })
+}
+
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
 /// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
 /// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`.
@@ -931,7 +949,8 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         }
         // A control box inside the canvas runs when a message reaches it, as at the root (Pd's reblocking changes only
         // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
-        // cell the region's run reads carries it ([`scalar_cell_inlet`]), when it is a `line~`'s (the queue writes
+        // cell the region's run reads carries it ([`scalar_cell_inlet`]; a filter's coefficient cells,
+        // [`filter_coef_inlet`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
         // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
         // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
@@ -942,6 +961,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
                 e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet)
             }
             "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
+            "lop~" | "hip~" | "bp~" if filter_coef_inlet(p, d, e.dst_inlet) => {
+                !sends_non_float(s, e.src_outlet)
+            }
             _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
         };
         if within(p, canvas_of(d.index), c)
@@ -1350,6 +1372,10 @@ pub(in crate::lower) struct Body {
     /// ([`filt_count_word`]) to `64 - N` at each run's start, so the flush after its 64th counted sample falls after the
     /// run's last sample and not after every 64 samples of the run.
     filt_slots: Vec<usize>,
+    /// The filter nodes of [`Body::filt_slots`]. A float into a filter's method inlet (`bp~`'s q) reaches its kernel
+    /// through a value carrier the kernel looks up by node (`eval.rs` `sigmeth_md`), not a leaf of the graph:
+    /// [`seed_ctl`] seeds those carriers too.
+    filt_nodes: Vec<usize>,
 }
 
 /// The [`Signal::Ctl`] leaves of `sig`, into `out`.
@@ -1384,12 +1410,20 @@ fn seed_ctl<'ctx>(
             .unwrap()
             .into_float_value()
     };
+    // The value carriers of the body's filters' method inlets ([`Body::filt_nodes`]).
+    let carriers: Vec<usize> = body
+        .filt_nodes
+        .iter()
+        .filter_map(|n| sigmeth_md(env.module, *n))
+        .flat_map(|(cs, _)| cs.into_iter().flatten())
+        .collect();
+    let seeded = |n: &usize| body.ctl.contains(n) || carriers.contains(n);
     // A run-time queue plan keeps the values in the queue's state words, a static one in its own cells.
     if let Some(q) = &cl.queue {
         for (node, w) in q
             .sig_words
             .iter()
-            .filter(|(n, _)| n.as_node().is_some_and(|n| body.ctl.contains(&n)))
+            .filter(|(n, _)| n.as_node().is_some_and(|n| seeded(&n)))
         {
             cache.insert(*node, ld(qwc(env.builder, q.base, *w, "reg.qsig.p")));
         }
@@ -1405,8 +1439,33 @@ fn seed_ctl<'ctx>(
         for node in q.zero_lines.iter().filter(|n| body.ctl.contains(n)) {
             cache.insert(node_key(*node), f32t.const_float(0.0));
         }
+        // A queue-driven `lop~` / `hip~`'s stored cutoff and a `bp~`'s coefficients from its centre-frequency cell,
+        // as the root's loop reads them (`abi.rs`); the queue writes them at a tick's start, so the run takes the
+        // value of the latest message, as Pd's next run of the canvas does.
+        for (slot, w) in q
+            .lop_words
+            .iter()
+            .filter(|(s, _)| body.filt_slots.contains(s))
+        {
+            for j in 0..2 {
+                cache.insert(
+                    lop_coef_key(*slot, j),
+                    ld(qwc(env.builder, q.base, *w + j, "reg.qlop.p")),
+                );
+            }
+        }
+        for (k, (node, w)) in q.bp_words.iter().enumerate() {
+            if !q.bp_pd[k].is_some_and(|(s, _)| body.filt_slots.contains(&s)) {
+                continue;
+            }
+            let nm = ("reg.qbp.p", "reg.qbp");
+            let v = q_bp_coefs(env.builder, f32t, q, env.lops, *w, q.bp_pd[k], nm);
+            for (j, v) in v.into_iter().enumerate() {
+                cache.insert(bp_coef_key(*node, j), v);
+            }
+        }
     }
-    for (node, vp) in cl.sigs.iter().filter(|(n, _)| body.ctl.contains(n)) {
+    for (node, vp) in cl.sigs.iter().filter(|(n, _)| seeded(n)) {
         cache.insert(node_key(*node), ld(*vp));
     }
 }
@@ -1452,6 +1511,7 @@ impl Body {
                 })
             });
         let (mut rate_slots, mut osc_slots, mut filt_slots) = (Vec::new(), Vec::new(), Vec::new());
+        let mut filt_nodes = Vec::new();
         let mut all: Vec<&Signal> = trees.iter().collect();
         all.extend(tab_rings.iter().map(|r| &r.store));
         all.extend(stores.iter().map(|(_, s)| s));
@@ -1463,7 +1523,7 @@ impl Body {
         }
         for g in all {
             rate_slots_of(g, &mut rate_slots, &mut osc_slots);
-            filt_slots_of(g, &mut filt_slots);
+            filt_slots_of(g, &mut filt_slots, &mut filt_nodes);
         }
         // At overlap 1 the canvas runs at the patch's rate: the step scale stays (`1 / O` is 1).
         if sh.overlap() == 1 {
@@ -1535,6 +1595,7 @@ impl Body {
             rate_slots,
             osc_slots,
             filt_slots,
+            filt_nodes,
         })
     }
 }
@@ -1557,8 +1618,9 @@ fn rate_slots_of(sig: &Signal, sig_out: &mut Vec<usize>, osc_out: &mut Vec<usize
     });
 }
 
-/// The filter slots in `sig` of its filter nodes, into `out` (each kind's block count, if any: [`filt_count_word`]).
-fn filt_slots_of(sig: &Signal, out: &mut Vec<usize>) {
+/// The filter slots in `sig` of its filter nodes, into `out` (each kind's block count, if any: [`filt_count_word`]),
+/// and those filter nodes, into `nodes`.
+fn filt_slots_of(sig: &Signal, out: &mut Vec<usize>, nodes: &mut Vec<usize>) {
     sig.visit_once(&mut |s| {
         let slot = match s {
             Signal::RPole(_, i, _)
@@ -1571,6 +1633,11 @@ fn filt_slots_of(sig: &Signal, out: &mut Vec<usize>) {
         if let Some(i) = slot {
             if !out.contains(&i) {
                 out.push(i);
+            }
+            if let Some(n) = s.memo_key().as_node() {
+                if !nodes.contains(&n) {
+                    nodes.push(n);
+                }
             }
         }
         true

@@ -160,15 +160,20 @@ fn a_filters_block_end_flush_falls_after_the_runs_last_sample() {
 }
 
 #[test]
-fn a_float_into_a_region_filter_keeps_its_refusal() {
-    // A host float into a region filter's cutoff (a `lop~`'s scalar inlet, a `hip~` / `bp~`'s `ft1`): the region's run
-    // does not read the queue's coefficient cells, so the region's message text stands.
+fn a_float_into_a_region_filter_builds_only_through_a_coefficient_cell() {
+    // A host float into a region filter's inlet 1: a `lop~`'s scalar cutoff and a `hip~` / `bp~`'s `ft1` build (the
+    // region's run reads the queue's coefficient cells); `rpole~`'s coefficient inlet has no such cell, so the region's
+    // message text stands.
     for mode in MODES {
         for class in ["lop~", "hip~", "bp~", "rpole~"] {
             let t = text("0.5", &boxtext(class), "block~ 128").replace(
                 "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore",
                 "#X obj 200 10 r fq;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 4 0 1 1;\n#X restore",
             );
+            if class != "rpole~" {
+                assert_eq!(lower(&t, mode).err(), None, "{class}");
+                continue;
+            }
             let e = lower(&t, mode).expect_err("refused");
             assert!(e.contains("`block~` (node"), "{class}: {e}");
             assert!(

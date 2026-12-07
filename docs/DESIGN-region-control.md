@@ -150,7 +150,9 @@ in which its region ran.
    is not built", control boxes included: `expr`, `f`, `+`, `floatatom` in I04-I06 are refused for being in the canvas,
    though Pd runs them as at the root (F1). The check keeps only edges whose destination is a *signal* object of the
    canvas, and of those refuses what no cell carries: a message into a signal object's inlet other than the scalar
-   inlets of the binops, `clip~`'s bounds, and later `tabread4~`'s onset and `set`; a message into `osc~` / `phasor~`
+   inlets of the binops, `clip~`'s bounds, later `tabread4~`'s onset and `set`, and a float into `lop~` / `hip~`'s cutoff
+   or `bp~`'s centre / q (their coefficient cells, which `seed_ctl` seeds into the run's memo as the root's loop does,
+   `docs/DESIGN-block-unit.md` section 6, "Per-sample filters in a reblocked canvas"); a message into `osc~` / `phasor~`
    (their phase inlets are state, not a scalar); a non-float message into a scalar inlet (Pd's "no method" error).
 2. **The `sig~` var's canvas** (`desugar.rs:1052-1061`). A root binop's var takes the next free root index; a sub-patch
    binop's takes one past the highest index of the whole patch (`first`), which `canvas_of` (`region.rs:150`, `index /
@@ -201,7 +203,10 @@ Kept, by name (text unchanged unless marked new):
   (measured on `prc_bang_128_4`, `census/prb_libpd.txt`).
 - A message into a region's signal object that no cell carries (item 1 of 2.2): the existing text, with the
   destination now always a signal object: "`block~` (node B): a float or message into `X` (node N) inside the reblocked
-  canvas is not built (its kernel runs at the canvas's block size, which the message's tick does not reach)".
+  canvas is not built (its kernel runs at the canvas's block size, which the message's tick does not reach)". Of the
+  region filters, a float into `lop~` / `hip~`'s cutoff and `bp~`'s centre / q builds (rows `tests/cases/regfctl.mk`);
+  `clear` / `set`, a float into a filter's left inlet, `vcf~`'s q, `slop~`'s inlets and `rpole~`'s coefficient keep this
+  text (`unit/regionctl_tests.rs`).
 - New: a signal -> control object other than `bang~` in a region (`snapshot~`, `env~`, `threshold~`, `vsnapshot~`,
   `print~`): "`block~` (node B): `X` (node N) inside the reblocked canvas sends to control once a run, which is not built
   for this class". `line~` and `tabread4~` build since step 3.
