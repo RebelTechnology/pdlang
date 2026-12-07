@@ -321,8 +321,8 @@ The profiling tools the LLVM tool review adopted (`docs/RESEARCH-llvm-tools.md`)
 on real builds. The project does not ship those scripts (`s1_mca.sh`, ...): each line below gives the commands one ran; run from the
 worktree root with `SCRATCH_DIR` set, in the image (`ci/container.sh run sh <script>`) unless marked host. In
 the lines below `<pdlang>` is a release pdlang, `M4` is `-mtriple=thumbv7em-none-eabihf -mcpu=cortex-m4` and
-`$PIPE` is `PIPELINE_O2` from `crates/pdlang-codegen/src/midend.rs`. The checks (verify / lint, llvm-diff, sanitizers, coverage) are in
-`docs/JUDGING.md` section 8.
+`$PIPE` is `PIPELINE_O2` from `crates/pdlang-codegen/src/midend.rs`. The checks on a change (verify / lint, llvm-diff,
+sanitizers, compiler coverage, the mid-end's pipeline text) close this section.
 
 **On OWL (a device run; hvcc reference: `harness/owl/README.md`): the DWT cycle counter.** In the OwlProgram wrapper, once:
 `CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk; DWT->CYCCNT = 0; DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;`; around the
@@ -373,6 +373,35 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
 **Compile time.** `s1_timepasses.sh`: `opt M4 -passes="$PIPE" -disable-output -time-passes p.O0.ll` (the mid-end, by
 pass), `-time-trace -time-trace-file=t.json` (Chrome trace), `llc M4 -O2 -filetype=obj -time-passes p.bc` (the code
 generator). fm1 pdlang mode, thumbv7em: 655 ms in all, mid-end 0.21 s, code generation 0.34 s.
+
+**Checks on a change (optional, by kind of change).** None is a gate leg. Run them on pdlang's output for the
+change's own patches and probes, in the image (`ci/container.sh run ...`). The scripts that ran them on real builds
+are in git history, `git show 844c83ab:harness/testdata/llvm-tools/<file>` (`README.md`: their order and inputs).
+- IR verifier and lint (any lowering or kernel change; `s3_verify.sh`): `opt -passes=verify,lint -disable-output
+  p.ll` on each emitted `-O0` / `-O2` module. It must exit 0 with no lint line; the check reports a null store and a
+  division by zero.
+- llvm-diff (when `harness/irdiff_mode.sh` reports a DIFF; `s3_diff.sh`): `llvm-diff base.ll branch.ll` says
+  whether the difference is only renaming (rc=0) and where the first structural change is. Triage only: irdiff's
+  compare stays the check.
+- ASan and MSan on a native patch build (a change to the state layout, `pdlang_init`, the run-time queue's cells or
+  any indexed memory access; `s4_san.sh`): add the attribute to every defined function, build with the sanitizer and
+  run `prof_host.c` with it: `sed '/^define/ s/ {$/ sanitize_address {/' p.O2.ll > a.ll`, `clang -O1
+  -fsanitize=address -Wno-override-module -c a.ll -o a.o`, `clang -O1 -g -fsanitize=address prof_host.c a.o -lm -o
+  h`, `./h 2000` (and the same with `sanitize_memory` / `-fsanitize=memory`). It must exit 0 with no report; `./h 10
+  64 48000 64` (a state 64 bytes short) must report a heap-buffer-overflow, which shows the build is instrumented.
+  x86-64 host only.
+- Compiler coverage (a change that adds compiler code its probes should reach; `s4_cov.sh`):
+  `LLVM_PROFILE_FILE=$SCRATCH_DIR/cov-build-%p.profraw RUSTFLAGS="-C instrument-coverage"
+  CARGO_TARGET_DIR=$SCRATCH_DIR/t_cov cargo build --release` in the image (without `LLVM_PROFILE_FILE` the
+  instrumented build scripts leave `default_*.profraw` files in the tree root), run that pdlang on the change's
+  probes with `LLVM_PROFILE_FILE=$SCRATCH_DIR/cov/%p.profraw`, then `llvm-profdata merge -sparse -o c.profdata
+  $SCRATCH_DIR/cov/*.profraw` and `llvm-cov show <that pdlang> -instr-profile=c.profdata
+  crates/<crate>/src/<changed file>.rs`: lines with count 0 are code no probe ran, a finding to report, not a
+  failure by itself. The compliance suite's own reading over every row is `make -C tests coverage-code`
+  (`tests/README.md` "Coverage, and moving a gate leg into the suite").
+- The mid-end's pipeline text (a change to `crates/pdlang-codegen/src/midend.rs` or an LLVM pin): regenerate and
+  compare with `crates/pdlang-codegen/testdata/midend/gen_pipelines.sh` (`opt -print-pipeline-passes`;
+  `s2_pipeline.sh` compares `default<O2>` with pdlang's O2).
 
 ## 9. The soft-double census (static, pdlang 3e309732)
 

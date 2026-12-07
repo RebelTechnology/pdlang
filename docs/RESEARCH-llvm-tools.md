@@ -1,7 +1,7 @@
 # LLVM tools: research
 
 Status: the review is done. Adopted tools have their commands in
-`docs/OWL-PROFILING.md` section 7 (profiling) and `docs/JUDGING.md` section 8 (checks).
+`docs/OWL-PROFILING.md` section 7 (profiling, and the checks on a change at its end).
 
 ## Verdicts
 
@@ -27,12 +27,12 @@ Sections 1 and 4:
 | IR profile (`pgo-instr-gen`) + llvm-profdata | yes | adopt (counts) | block counts of a patch, one-off (`s1_pgo.sh`) |
 | PGO of emitted patch code | yes | later | -10/-11% ns/frame on the host, but OWL has no way to collect a profile |
 | Cortex-M4 DWT cycle counter | on OWL | later, needs a run on the pedal | recipe only (`docs/OWL-PROFILING.md` §7) |
-| ASan on patch IR + host | yes | adopt | a check (`docs/JUDGING.md` §8): 6/6 clean, the short-state control caught |
+| ASan on patch IR + host | yes | adopt | a check (`docs/OWL-PROFILING.md` §7): 6/6 clean, the short-state control caught |
 | MSan on patch IR + host | yes | adopt | with ASan: 6/6 clean on an uninitialised state |
 | TSan | yes | no | the state ABI is one state per thread; nothing to race |
 | UBSan (C host, shims) | yes | no gate | C only; the host-c example is clean; 10 of 16 shims build with it |
 | Rust sanitizers on the compiler | nightly only | no | `-Z` options are refused by the pinned stable 1.99.1 |
-| llvm-cov on the compiler (`-C instrument-coverage`) | yes (stable rustc) | adopt | one-off check (`docs/JUDGING.md` §8): 32.6% of lines run by 18 compiles |
+| llvm-cov on the compiler (`-C instrument-coverage`) | yes (stable rustc) | adopt | one-off check (`docs/OWL-PROFILING.md` §7): 32.6% of lines run by 18 compiles |
 | llvm-cov on emitted patches | yes | no | pdlang emits no coverage mapping; the IR block counts above stand in |
 | cargo-fuzz / libFuzzer on the parser | no (cargo-fuzz), runtime yes | no (for now) | needs nightly; a black-box CLI fuzz ran instead (`s4_fuzz.sh`) |
 | differential fuzzing against libpd | - | later | design below, not built |
@@ -477,7 +477,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
     the flags: not tried.
   - The Rust compiler: `rustc -Zsanitizer=address` on the pinned 1.99.1: "the option `Z` is only accepted on the
     nightly compiler".
-- Verdict: ASan + MSan on patch IR, adopt as a check (`docs/JUDGING.md` §8) for changes that move the state layout,
+- Verdict: ASan + MSan on patch IR, adopt as a check (`docs/OWL-PROFILING.md` §7) for changes that move the state layout,
   `pdlang_init` or the run-time queue's cells: seconds per patch, and the control shows it reports. A gate leg over
   the OWL library is proposed (backlog suggestion), not added. TSan: no (nothing to race). UBSan: no gate (the shims
   are test scaffolding, as section 3's clang-tidy verdict; a sanitized shim build is a harness change). Rust
@@ -499,7 +499,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   Emitted patches: `llvm-cov report` on s1_pgo.sh's IR-instrumented fm1: "no coverage data found": pdlang emits no
   coverage mapping (it has no source locations, as section 2's remarks show). The IR block counts stand in:
   `llvm-profdata show --counts --function=pdlang_process`: 120 counters, 21 of them zero over 3 x 20000 blocks.
-- Verdict: compiler coverage, adopt as a one-off check (`docs/JUDGING.md` §8): "does the change's own probe set run
+- Verdict: compiler coverage, adopt as a one-off check (`docs/OWL-PROFILING.md` §7): "does the change's own probe set run
   the code it adds" is answerable in a minute, per file and line. A report-only coverage leg over the unit tests and
   the corpus is a backlog suggestion. llvm-cov on emitted patches: no (no mapping); the IR counts recipe
   (`s1_pgo.sh`) answers "which branches of a patch ran".
@@ -531,6 +531,6 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
 ## Output
 
 - Findings in this file, one section per tool group, with a short table of verdicts at the top.
-- Adopted tools get a recorded command in `docs/OWL-PROFILING.md` (profiling) or `docs/JUDGING.md` (checks), and
+- Adopted tools get a recorded command in `docs/OWL-PROFILING.md` section 7 (profiling and checks), and
   a backlog item for each change they need (image, gate, bench script).
 - No compiler or gate behaviour changes as part of the review.
