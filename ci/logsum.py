@@ -13,14 +13,16 @@ Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 `SWEEP PASS`, `test result:`), every line holding `wall time` (each leg's time), a report-only pdref run's band counts, the gated
 pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd) tallies,
 its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING / ROSE / LEFT_INF rows, the test suite's
-(`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, every failing cargo test name, the `failures:`
+(`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, the midi gate leg's `# midi rows=`
+total and its rows that are not PASS, every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
 lines; a log with no verdict line shows only its last 15 non-empty lines.
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
-`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`) and each wall-time line, kept in log order.
+`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=` total) and each wall-time
+line, kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
 import gzip
@@ -43,13 +45,15 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      r"^fmpd moved \(\S+\): \d+ row\(s\) changed vs |"
                      r"^fmpd gate \(\S+\): \d+ failure|"
                      # the compliance test suite's leg (make -C tests validate check): its totals
-                     r"^validate: \d+ rows, |^check: \d+ passed, )")
+                     r"^validate: \d+ rows, |^check: \d+ passed, |"
+                     # the midi gate leg (harness/midi_vectors.py): its row total
+                     r"^# midi rows=\d+ )")
 # a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals, the
 # test suite's validate and check totals): kept outside the cap, since a Definition of Done cites them and a
 # `full` run's summary is longer than it
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
                    r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
-                   r"^validate: \d+ rows, |^check: \d+ passed, ")
+                   r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ ")
 # any leg's wall-time line (`tests wall time: 578 s`, `plibpd gate wall time (libpd): 24 s`, `# wall time 253 s
 # of work`): kept, and kept outside the cap like a total line, so the summary holds every leg's time
 WALL = re.compile(r"wall time")
@@ -69,6 +73,10 @@ PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISS
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")
+# a harness/midi_vectors.py row (`<row> <exp> <8 columns> <result> <wall_s> <detail>`, an optional ninth column
+# hvT=N) whose result is not PASS / EXPECTED-FAIL ok; ORACLE-BLOCKED is kept too, since the midi gate fails on it
+MIDI_ROW = re.compile(r"^\S+ +(pass|fail) +(\S+ +){8,9}(FAIL|ERROR|ORACLE-BLOCKED|UNEXPECTED PASS|EVENTS-MISMATCH|"
+                      r"HVCC-OK) +\d")
 
 
 def lines_of(path):
@@ -103,7 +111,7 @@ def summarise(lines, cap=60, drop_empty=False):
         if PDCHECK.match(ln) or PDREF_ROW.match(ln):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
         elif (VERDICT.search(ln) or WALL.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln)
-              or SUITE_ROW.match(ln)):
+              or SUITE_ROW.match(ln) or MIDI_ROW.match(ln)):
             out.append(ln[:200])
         elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # any tier's `RESULT ...` line
             out.append(ln[:300])
@@ -262,6 +270,32 @@ def self_test():
           "FAIL p142c_x64-pdlang trace : line 3:", "MISSING osc-sweep-hvcc snr",
           "check: 92 passed, 1 failed, 1 missing", "tests wall time: 3 s"],
          ["gcc -O2", "make[1]"]),
+        ("the midi gate leg: its total, its bad and oracle-blocked rows and time; its passing rows and header not",
+         summarise(["=== midi gate: harness/midi_vectors.py --midi-out --gate ===",
+                    "midi_vectors: 26 row(s); pdlang=/s/pdlang; events=/e.txt; cc=gcc; emcc=True; verbatim=False",
+                    "row                                exp  hvN=G  hvE=G  natG   natH   wasmG  wasmE  wasmH  arm    "
+                    "result            wall_s  detail",
+                    "test_notein                        pass MATCH  MATCH  MATCH  MATCH  MATCH  MATCH  MATCH  OK     "
+                    "PASS                 5.2  lines G=58 hvN=58",
+                    "test_ctlin                         pass MATCH  MATCH  DIFF   DIFF   MATCH  MATCH  MATCH  OK     "
+                    "FAIL                 5.2  lines G=41 hvN=41 [natG] line 3",
+                    "test_pgmin                         pass DIFF   MATCH  MATCH  DIFF   MATCH  MATCH  DIFF   OK     "
+                    "ORACLE-BLOCKED       4.3  lines G=10 hvN=9 [hvN=G] line 9",
+                    "test_touchin                       pass -      -      -      -      -      -      -      -      "
+                    "ERROR                0.1  test_touchin.golden.txt missing",
+                    "# midi rows=26 pass=23 expected_fail_ok=0 oracle_blocked=1 hvcc_ok=0 bad=3 wall=30.6s",
+                    "midi gate wall time: 33 s",
+                    "CI FAIL: midi gate: a MIDI vector row is not PASS, or a runner error (midi_vectors.py rc=1; rows above)"]),
+         ["test_ctlin ", "test_pgmin ", "test_touchin ",
+          "# midi rows=26 pass=23 expected_fail_ok=0 oracle_blocked=1 hvcc_ok=0 bad=3 wall=30.6s",
+          "midi gate wall time: 33 s", "CI FAIL: midi gate"],
+         ["test_notein", "midi_vectors: 26 row(s)", "result            wall_s"]),
+        ("a passing midi gate leg: its total, time and verdict",
+         summarise(["test_notein                        pass MATCH  MATCH  MATCH  MATCH  MATCH  MATCH  MATCH  OK     "
+                    "PASS                 5.2  lines G=58 hvN=58",
+                    "# midi rows=26 pass=26 expected_fail_ok=0 oracle_blocked=0 hvcc_ok=0 bad=0 wall=30.6s",
+                    "midi gate wall time: 33 s", "midi gate: PASS (hvcc's test_midi.py + test_midi_out.py vectors)"]),
+         ["# midi rows=26 pass=26", "midi gate wall time: 33 s", "midi gate: PASS"], ["test_notein"]),
         ("--drop-empty-results: six results of which one passes give that one line",
          summarise(empty_results[:2] + [passing] + empty_results[2:5], drop_empty=True),
          [passing], ["0 passed"]),
