@@ -91,7 +91,7 @@ part 2 (the non-test files hold 152,029 lines), so the counts rose although ever
 | `emit_block_loop` | `crates/pdlang-codegen/src/lower/abi.rs:382` | **715 / 398 / 2,373**; 394 / 191 / 1,384 at part 2 | 209 / 2,053 (part 2: 126 / 1,212) | block processing |
 | `Sim::send_inner` | `crates/pdlang-control/src/control/sim.rs:2217` | **286 / 193 / 559** (not in part 2's table); 16 / 33 / 67 after its split (O27), 288 / 197 / 564 before it | 46 / 499; under both after its split | new objects |
 | `lower_pd_iemgui_methods` | `crates/pdlang-control/src/control/desugar/iemmeth.rs:874` | **203 / 156 / 429** (new since part 2); 7 / 8 / 23 after its split (O27) | 47 / 400; under both after its split | new objects (GUI methods) |
-| `eval_node` | `crates/pdlang-codegen/src/lower/eval.rs:26` | **200 / 233 / 1,795**; 97 / 145 / 1,204, 11 parameters at part 2 | 82 / 1,490 (part 2: 40 / 982) | new objects (8 of 10) |
+| `eval_node` | `crates/pdlang-codegen/src/lower/eval.rs:26` | **200 / 233 / 1,795**; 2 / 26 / 73 after its split (O27), 200 / 234 / 1,798 before it; 97 / 145 / 1,204, 11 parameters at part 2 | 82 / 1,490 (part 2: 40 / 982); under both after its split | new objects (8 of 10) |
 | `bq_host_targets` | `crates/pdlang-control/src/control/build_queue.rs:2229` | **195 / 85 / 301**; 22 / 10 / 53 at its split; 2 / 5 / 47 after its own split (O27) | 44 / 239 | new objects |
 | `QMachine::walk` | `crates/pdlang-control/src/control/queue.rs:2281` | **194 / 162 / 580** (not in part 2's table) | 60 / 532 | new objects |
 | `QGen::stmts` | `crates/pdlang-codegen/src/lower/queue_gen.rs:915` | **166 / 168 / 1,809**; 101 / 104 / 1,248 at part 2 | 55 / 1,677 (part 2: 35 / 1,166) | new objects |
@@ -107,7 +107,7 @@ Bold: 2efa0db5d (rca; in the clippy cells "under" = not flagged). The seven O7 f
 added dispatcher arms. The new top of the list is the code no split has touched: `emit_block_loop` (about doubled
 since part 2), `Sim::send_inner` (the static simulator's twin of the split `QSim::send_inner`, 1.5 D6-D9; split
 since, its paragraph below),
-`eval_node`, `QGen::stmts`, `QMachine::walk`, and two functions the split left as family functions and new objects then grew,
+`eval_node` (split since, its paragraph below), `QGen::stmts`, `QMachine::walk`, and two functions the split left as family functions and new objects then grew,
 `bq_host_targets` (cog 22 -> 195) and `lower_pd_iemgui_methods` (both split since, their paragraphs below). Next on rca's list: `Sim::prim` 159,
 `timing_bound_count_why` (`t4.rs`) 139, `pd_sigmeth_inlets` (`desugar.rs`) 136, `pdtree` `expand` 132.
 
@@ -186,6 +186,30 @@ Every statement keeps its order, so new nodes take the same indices and edges ar
 / 40, `insert_gate` 2 / 5 / 11, `push_edge` 0 / 1 / 8. None is over clippy's `cognitive_complexity` or
 `too_many_lines` and none needs an `allow`. A new method's wiring goes in `wire_sel`'s `match` (one line calling
 its own function when it is more than a few edges), its rewrite of the message box in `kept_parts`.
+
+`eval_node` (O27, `lower/eval.rs`), the per-sample lowering of a `Signal` tree, is split the same way: the
+dispatcher keeps its signature (its callers in `abi.rs` and `unit/region.rs` are unchanged), the memo lookup, one
+`match` on the variant that calls the variant's family function, and the memo store. The arguments it passes down
+unchanged travel as `EvalCx`, which each family function unpacks into the old names, so every arm's body, its
+guards (`/~`'s scalar class, a pd `vd~`, libpd's `cos~` table) and its recursive `eval_node` calls are as they were.
+Each family function holds its arms in the old order and ends in `unreachable!`; an arm's early `return` (pd `lop~`,
+`hip~`, `noise~`, `osc~` / `phasor~` of a signal, `rpole~`) has already stored its value, and the dispatcher's store
+of the same value changes nothing. rca cog / cyc / lines of each (the dispatcher 2 / 26 / 73, 200 / 234 / 1,798
+before the split): `eval_sources` (`osc~`, `phasor~`, `sig~`) 3 / 6 / 54, `eval_arith` (`*~`, `+~`, `-~`) 7 / 11 /
+81, `eval_div` 9 / 10 / 88, `eval_minmax_cmp` (hvcc's `max~` / `min~`, compares, bitwise) 15 / 23 / 115,
+`eval_pow_log` (pd `max~` / `min~`, `pow~`, `log~`, the inner floor) 14 / 19 / 116, `eval_rpole` (`lop~`) 14 / 10
+/ 89 and its `rpole_prefix` (the value-name prefix and the kinds lowered elsewhere) 1 / 12 / 45, `eval_hip` 12 /
+12 / 88, `eval_noise` 5 / 5 / 75, `eval_biquad` (`bp~`, `biquad~`) 14 / 11 / 96, `eval_seeded` (the pre-seeded
+nodes, vcf~'s cells) 4 / 7 / 40, `eval_osc_sig` 6 / 6 / 111, `eval_phasor_sig` 3 / 4 / 74, `eval_samphold` 3 / 5 /
+79, `eval_vd` 1 / 6 / 124, `eval_var_fma` (a unit's state read and output, `fma`) 5 / 11 / 75, `eval_clip` 15 / 14 /
+87, `eval_expr` (unary objects, `expr~`, `fexpr~`) 11 / 16 / 100, `eval_tab` (`tabread~` and kin, `tabosc4~`,
+`tabplay~`) 12 / 19 / 107, `eval_tab_recv` 6 / 7 / 70, `eval_gate` 7 / 9 / 77, `eval_sqrt` (`atan2~`, the square
+roots) 1 / 6 / 90, `eval_rpole_sig` 11 / 9 / 87, `eval_rzero_sig` 8 / 9 / 55, `eval_cfilt` (the complex filters)
+11 / 17 / 93 and its per-kind `cfilt_pd_slop` 1 / 4 / 49, `cfilt_pd_cfilt` (Pd's `cpole~` / `czero~`) 6 / 7 / 59,
+`cfilt_cpole` 2 / 8 / 43, `cfilt_czero` 2 / 5 / 64, which take the sample's operands as `CFiltIn`. None is over
+clippy's `cognitive_complexity` or `too_many_lines`, and none adds an `allow` (the dispatcher keeps its
+`too_many_arguments`). A new signal object's arm goes in its family function and the dispatcher's `match` names its
+variant.
 
 `build_queue_with` (O7) is the sequence of its phases, each a function in the same file in the order
 it runs (it is one long sequence, not one match, so the split is by phase; every statement keeps its order within
@@ -498,7 +522,7 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 | O24 | `ci/run.sh` split by tier (1.9) | low for the refactor's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later, last: `ci/run.sh` is 1,026 lines (part 2: 2,025; its probe legs moved into the compliance suite, `tests/README.md`), still one file on 2efa0db5d, and every gate change edits it |
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, 1.5 D6-D9) | medium for new objects | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `crates/pdlang-control/src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for this refactor |
 | O26 | cargo-machete / cargo-udeps as a gate (R3.7) | none (1 dependency) | - | - | - | - | **no** |
-| O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **doing**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); `Sim::send_inner` done (a dispatcher and fourteen functions, its paragraph in 1.3; cog 288 -> 16, largest `send_bus` 25, none over clippy's bounds); `lower_pd_iemgui_methods` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 203 -> 7, largest `wire_route` 16, none over clippy's bounds); `eval_node`, `QMachine::walk` and `QGen::stmts` still to do, each when no new-object work holds the file (section 4) |
+| O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **doing**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); `Sim::send_inner` done (a dispatcher and fourteen functions, its paragraph in 1.3; cog 288 -> 16, largest `send_bus` 25, none over clippy's bounds); `lower_pd_iemgui_methods` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 203 -> 7, largest `wire_route` 16, none over clippy's bounds); `eval_node` done (a dispatcher and twenty-nine functions, its paragraph in 1.3; cog 200 -> 2, largest `eval_minmax_cmp` and `eval_clip` 15, none over clippy's bounds); `QMachine::walk` and `QGen::stmts` still to do, each when no new-object work holds the file (section 4) |
 | O28 | Narrow the control and codegen crates' `pub` surface to what the other crates use: lower every `pub` to `pub(crate)` and raise back what the workspace build names, as section 4's control pass did | medium: the crate boundary says what each crate offers; `unreachable_pub` cannot see a `pub` item another crate could use but does not | none in output (visibility only); wide but mechanical, driven by the compiler | 1 per crate | all-targets workspace build and clippy clean; release irdiff identical not needed if only visibility changes (the diff says so) | every non-test file of `crates/pdlang-control/src/` (713 `pub` lines on 2efa0db5d), then `crates/pdlang-codegen/src/` (89) | **do** (section 4: first, as it shares no file with a new object's arm body) |
 
 ## 4. Order of the steps left, and the steps built
@@ -509,9 +533,9 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
    first: visibility only, so output cannot move, and it edits declarations, never an arm's body, so it can run beside
    new-object work; each later step then sees each crate's real boundary. Its shape is the control pass described at the end
    of this section, carried to every item.
-2. **O27, the next hot functions**, one per step, each when no new-object work holds its file: `eval_node` next,
-   then `QMachine::walk`, `QGen::stmts`; `bq_host_targets` (O7's paragraph), `Sim::send_inner` and
-   `lower_pd_iemgui_methods` (their paragraphs in 1.3) are split. `emit_block_loop` stays with block processing (O12).
+2. **O27, the next hot functions**, one per step, each when no new-object work holds its file: `QMachine::walk`
+   next, then `QGen::stmts`; `bq_host_targets` (O7's paragraph), `Sim::send_inner`, `lower_pd_iemgui_methods` and
+   `eval_node` (their paragraphs in 1.3) are split. `emit_block_loop` stays with block processing (O12).
 3. **O9, then O11**: the plan built before lowering and passed in, then one settings value; both change the
    builders' signatures, so one after the other.
 4. **O15's classification** (docs only, any cycle), then **O17** with the first of **O14** (one error family per
