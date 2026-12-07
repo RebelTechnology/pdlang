@@ -258,7 +258,8 @@ fn each_unbuilt_shape_is_refused_naming_the_box() {
         ),
         (
             one("symbol 3"),
-            "`array sum` with a `symbol` whose argument is not one constant plain symbol into its table-name inlet 2",
+            "`array sum` with a `symbol` whose first argument is a number into its table-name inlet 2 (message box \
+             node 6; Pd reads it as the empty symbol",
         ),
         (
             one("symbol \\$1"),

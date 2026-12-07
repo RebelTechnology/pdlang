@@ -131,6 +131,19 @@ fn a_bare_symbol_is_delivered_with_the_empty_symbol_in_the_pd_modes() {
         Some(vec![s("symbol"), s("")])
     );
     assert_eq!(pd_empty_symbol(false, &[s("symbol")]), None);
+    // A float first argument is the empty symbol too (`[symbol 5(`, `[symbol $1(` fed a float); a symbol or the
+    // word `bang` is not.
+    let f = MAtom::F(5.0);
+    assert_eq!(
+        pd_empty_symbol(true, &[s("symbol"), f.clone()]),
+        Some(vec![s("symbol"), s("")])
+    );
+    assert_eq!(
+        pd_empty_symbol(true, &[s("symbol"), f.clone(), s("x")]),
+        Some(vec![s("symbol"), s("")])
+    );
+    assert_eq!(pd_empty_symbol(false, &[s("symbol"), f]), None);
+    assert_eq!(pd_empty_symbol(true, &[s("symbol"), MAtom::Bang]), None);
     let q = |x: &str| QAtom::Sym(x.to_string());
     assert_eq!(
         pd_empty_symbol_q(true, &[q("symbol")]),
@@ -138,6 +151,14 @@ fn a_bare_symbol_is_delivered_with_the_empty_symbol_in_the_pd_modes() {
     );
     assert_eq!(pd_empty_symbol_q(false, &[q("symbol")]), None);
     assert_eq!(pd_empty_symbol_q(true, &[q("symbol"), q("x")]), None);
+    let qf = QAtom::F(QV::K(3.0));
+    assert_eq!(
+        pd_empty_symbol_q(true, &[q("symbol"), qf.clone()]),
+        Some(vec![q("symbol"), q("")])
+    );
+    assert_eq!(pd_empty_symbol_q(false, &[q("symbol"), qf]), None);
+    let id = QAtom::Id(QV::K(1.0));
+    assert_eq!(pd_empty_symbol_q(true, &[q("symbol"), id]), None);
 }
 
 #[test]

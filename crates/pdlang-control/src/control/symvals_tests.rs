@@ -294,12 +294,6 @@ fn a_symbol_cell_refuses_what_vanilla_pd_does_not_create_or_posts_about() {
             m,
         ));
         assert!(e.contains(PD_SYMBOL_IN1_REFUSAL), "{:?}: {}", m, e);
-        // `symbol 5` as a message: Pd's A_SYMBOL method posts "bad arguments".
-        let e = refusal(&cell_patch(
-            "#X msg 0 0 symbol 5;\n#X connect 2 0 15 0;\n#X connect 15 0 3 0;\n",
-            m,
-        ));
-        assert!(e.contains(PD_SYMBOL_MSG_REFUSAL), "{:?}: {}", m, e);
         // A nonzero number as the creation argument: Pd does not create the box.
         let p = pt(
             "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 symbol 5;\n#X obj 0 0 print s;\n\
@@ -308,6 +302,39 @@ fn a_symbol_cell_refuses_what_vanilla_pd_does_not_create_or_posts_about() {
         );
         let e = refusal(&p);
         assert!(e.contains(PD_SYMBOL_ARG_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
+#[test]
+fn a_symbol_message_with_a_float_argument_stores_the_empty_symbol_in_either_inlet() {
+    // Pd's `pd_typedmess` gives the symbol method the empty symbol unless the first argument is a symbol. On each
+    // tick the right inlet first stores `foo`, then `t b b`'s left outlet sends `symbol 5` (connected first) and
+    // bangs the cell.
+    let print = "#X obj 0 0 print o;\n#X connect 3 0 16 0;\n";
+    let left = format!(
+        "#X msg 0 0 symbol 5;\n{}#X connect 2 0 15 0;\n#X connect 15 0 3 0;\n",
+        print
+    );
+    for pr in cell_prints(&left, 25) {
+        assert_eq!(
+            pr[..4],
+            ["o: symbol ", "o: symbol ", "o: symbol ", "o: symbol "]
+        );
+    }
+    let right = format!(
+        "#X msg 0 0 symbol 5;\n{}#X connect 2 0 15 0;\n#X connect 15 0 3 1;\n",
+        print
+    );
+    for pr in cell_prints(&right, 25) {
+        assert_eq!(pr[..2], ["o: symbol ", "o: symbol "]);
+    }
+    // The word `bang` as the argument is not carried as a symbol: still refused.
+    for m in PD_MODES {
+        let e = refusal(&cell_patch(
+            "#X msg 0 0 symbol bang;\n#X connect 2 0 15 0;\n#X connect 15 0 3 0;\n",
+            m,
+        ));
+        assert!(e.contains(PD_SYMBOL_MSG_REFUSAL), "{:?}: {}", m, e);
     }
 }
 
