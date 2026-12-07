@@ -529,8 +529,11 @@ refused; it is measured for twenty-one, which are lifted:
   (`pd_defaultlist`, `obj_list`), on the print-only schedule and the queue, where hvcc's `__var` sends the whole message on; so
   do the value GUIs `desugar_gui` makes a `float` cell of (`hsl`, `vsl`, `nbx`, `hradio`, a float atom: `hslider_list`,
   `my_numbox_list`, `gatom_list`, ...; rows p332l .. p332r), while a `tgl` keeps its own path (its list output already matches): a host message of 2 to 4 floats through `[f]` into a one-case `sel` whose right inlet is connected
-  (`PD_SEL1`) is one float, and lowers (it was the `PD_SEL1_MSG_REFUSAL` of a list); a list straight into that `sel` keeps the
-  refusal, as does a right-inlet atom of the wrong type.
+  (`PD_SEL1`) is one float, and lowers (it was the `PD_SEL1_MSG_REFUSAL` of a list). A list of none or 2 or more atoms straight into
+  that `sel` is Pd's `obj_list` (`sel1` has no list method, `pd_defaultlist`; src/m_obj.c): atom 1 into the right inlet
+  (stored, or that inlet's "inlet: expected" post), the atoms past it dropped, then atom 0 into the left inlet; an empty
+  list is a bang, the "select: no method for 'bang'" post (row `rs1_sl`, `tests/cases/rsym1.mk`). A message with another
+  selector into that left inlet keeps the refusal.
   `clip`, `mtof`, `ftom`, `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap` (probes p302 / p303): the schedule
   computes each value at compile time, in the pd modes as Pd's x_acoustics.c does (double, the image's glibc `exp` / `log`, then a
   float: `ops::pd_acoustic`, the same primitive the run-time queue runs; `mtof` gives 0 at or below -1500 and clamps above 1499,

@@ -490,10 +490,10 @@ fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
             "#X obj 0 0 pack s p;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
             PD_PACK_ARG_REFUSAL,
         ),
-        // A two-float list into a one-argument `sel` with its right inlet connected (a bang there is Pd's post:
-        // selbang_tests.rs).
+        // A message of another selector into a one-argument `sel` with its right inlet connected (a bang there is
+        // Pd's post: selbang_tests.rs; a list is `obj_list`'s: `pd_sel1_list_spreads_over_the_inlets`).
         (
-            "#X msg 0 0 1 2;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
+            "#X msg 0 0 foo 2;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
              #X connect 15 0 16 0;\n#X connect 3 0 16 1;\n#X connect 16 0 17 0;\n",
             PD_SEL1_MSG_REFUSAL,
         ),
@@ -575,5 +575,32 @@ fn pd_symbol_route1_sets_routes_and_posts() {
             "{:?}",
             mode
         );
+    }
+}
+
+/// A host list into a one-argument `sel 3` whose right inlet is wired: Pd's `obj_list` (src/m_obj.c) sends atom 1 into
+/// the right inlet, drops the atoms past it, then sends atom 0 into the left inlet.
+#[test]
+fn pd_sel1_list_spreads_over_the_inlets() {
+    let b = "#X obj 10 10 r go;\n#X obj 100 10 r k;\n#X obj 10 40 sel 3;\n#X obj 10 70 print A;\n\
+             #X obj 100 70 print B;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n\
+             #X connect 2 1 4 0;\n";
+    for mode in PD_MODES {
+        let q = queue(&pt(b, mode));
+        for (list, want) in [
+            (vec![3.0, 5.0], "B"),
+            (vec![5.0, 5.0], "A"),
+            (vec![1.0, 2.0, 1.0], "B"),
+        ] {
+            let events: Vec<HostEvent> =
+                vec![Err(64), Ok((hv_hash_str("go"), 0.0, list.clone())), Err(64)];
+            let got: Vec<String> = q
+                .run_host(48000.0, &events)
+                .0
+                .into_iter()
+                .map(|(_, l, _)| l)
+                .collect();
+            assert_eq!(got, [want], "{:?} {:?}", mode, list);
+        }
     }
 }

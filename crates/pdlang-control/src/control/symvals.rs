@@ -156,8 +156,8 @@ pub(crate) const PD_PACK_MSG_REFUSAL: &str =
     "a message into a `pack` with a symbol slot whose atom does not match the slot it sets (vanilla Pd posts \
      \"wrong type\" or \"inlet: expected\"), or a selector it has no method for, is not lowered";
 
-/// A message into a one-argument `sel` that is neither a float, a symbol nor a bang (Pd's `sel1` has no other
-/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`]), or into its right inlet one of the other type than its
+/// A message into a one-argument `sel` that is neither a float, a symbol, a bang nor a list (Pd's `sel1` has no other
+/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`], a list `obj_list`'s), or into its right inlet one of the other type than its
 /// argument whose selector is a run-time symbol (any other is Pd's "inlet: expected" post).
 pub(crate) const PD_SEL1_MSG_REFUSAL: &str =
     "a message into a one-argument `sel` with a connected right inlet that is not a float or symbol, or into that \
@@ -796,10 +796,33 @@ impl<'a> QSim<'a> {
                 self.push(out, QStmt::Store(c, v))
             }
             0 => {
-                // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; any
-                // other message neither a float nor a symbol stays refused.
+                // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; a
+                // message with another selector stays refused.
                 if matches!(msg, [QAtom::Bang]) {
                     return self.push(out, pd_sel_bang_qpost());
+                }
+                // A list of none or 2 or more atoms: `sel1` has no list method, so `pd_defaultlist` hands it to
+                // `obj_list` (src/m_obj.c at f009fd8d): an empty list is a bang (`pd_emptylist`, the post above);
+                // otherwise atom 1 goes into the right inlet (`pd_float` / `pd_symbol`, the atoms past it dropped),
+                // then atom 0 into the left inlet.
+                let list: Option<&[QAtom]> = match msg {
+                    [QAtom::Sym(s)] if s == "list" => Some(&[]),
+                    [QAtom::Sym(s), rest @ ..] if s == "list" && rest.len() >= 2 => Some(rest),
+                    [QAtom::F(_), _, ..] => Some(msg),
+                    _ => None,
+                };
+                if let Some(atoms) = list {
+                    let [a0, a1, ..] = atoms else {
+                        return self.push(out, pd_sel_bang_qpost());
+                    };
+                    let one = |a: &QAtom| match a {
+                        QAtom::F(v) => vec![QAtom::F(v.clone())],
+                        QAtom::Bang => vec![QAtom::Sym("symbol".into()), QAtom::Sym("bang".into())],
+                        a => vec![QAtom::Sym("symbol".into()), a.clone()],
+                    };
+                    let (m0, m1) = (one(a0), one(a1));
+                    self.pd_sel1_q(node, n, 1, &m1, out, depth)?;
+                    return self.pd_sel1_q(node, n, 0, &m0, out, depth);
                 }
                 // `sel1_float` / `sel1_symbol`: a bang on a match, else the message on the reject outlet.
                 let (v, rej, is_f) = match (f, s) {

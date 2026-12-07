@@ -18,3 +18,12 @@ rs1_q-libpd rs1_q-pdlang: golden/libpd/rs1_q.out
 rs1_r-libpd rs1_r-pdlang: golden/libpd/rs1_r.out
 	exact $@ $^
 	trace $@ $^
+
+# A list into the left inlet of a one-argument `sel` whose right inlet is wired (`sel 3`, `sel a`): `sel1` has no list
+# method, so `pd_defaultlist` hands a list of none or 2 or more atoms to `obj_list` (src/m_obj.c): atom 1 into the
+# right inlet (a float or symbol inlet, the other type its "inlet: expected" post), the atoms past it dropped, then
+# atom 0 into the left; an empty list is a bang, the "select: no method for 'bang'" post. Host lists of floats and
+# message-box lists of symbols.
+rs1_sl-libpd rs1_sl-pdlang: golden/libpd/rs1_sl.out
+	exact $@ $^
+	trace $@ $^
