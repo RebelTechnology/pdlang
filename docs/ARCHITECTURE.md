@@ -89,7 +89,7 @@ part 2 (the non-test files hold 152,029 lines), so the counts rose although ever
 | Function | file:line (2efa0db5d) | cog / cyc / lines (rca) | clippy cog / lines | Who changes it |
 |---|---|---|---|---|
 | `emit_block_loop` | `crates/pdlang-codegen/src/lower/abi.rs:382` | **715 / 398 / 2,373**; 394 / 191 / 1,384 at part 2 | 209 / 2,053 (part 2: 126 / 1,212) | block processing |
-| `Sim::send_inner` | `crates/pdlang-control/src/control/sim.rs:2217` | **286 / 193 / 559** (not in part 2's table) | 46 / 499 | new objects |
+| `Sim::send_inner` | `crates/pdlang-control/src/control/sim.rs:2217` | **286 / 193 / 559** (not in part 2's table); 16 / 33 / 67 after its split (O27), 288 / 197 / 564 before it | 46 / 499; under both after its split | new objects |
 | `lower_pd_iemgui_methods` | `crates/pdlang-control/src/control/desugar/iemmeth.rs:874` | **203 / 156 / 429** (new since part 2) | 47 / 400 | new objects (GUI methods) |
 | `eval_node` | `crates/pdlang-codegen/src/lower/eval.rs:26` | **200 / 233 / 1,795**; 97 / 145 / 1,204, 11 parameters at part 2 | 82 / 1,490 (part 2: 40 / 982) | new objects (8 of 10) |
 | `bq_host_targets` | `crates/pdlang-control/src/control/build_queue.rs:2229` | **195 / 85 / 301**; 22 / 10 / 53 at its split; 2 / 5 / 47 after its own split (O27) | 44 / 239 | new objects |
@@ -105,7 +105,8 @@ part 2 (the non-test files hold 152,029 lines), so the counts rose although ever
 Bold: 2efa0db5d (rca; in the clippy cells "under" = not flagged). The seven O7 functions stay split: none is back over clippy's
 `cognitive_complexity`, but `QSim::send_inner` and `build_graph_module_inner` have grown past 100 lines again as new objects
 added dispatcher arms. The new top of the list is the code no split has touched: `emit_block_loop` (about doubled
-since part 2), `Sim::send_inner` (the static simulator's twin of the split `QSim::send_inner`, 1.5 D6-D9),
+since part 2), `Sim::send_inner` (the static simulator's twin of the split `QSim::send_inner`, 1.5 D6-D9; split
+since, its paragraph below),
 `eval_node`, `QGen::stmts`, `QMachine::walk`, and two functions the split left as family functions and new objects then grew,
 `bq_host_targets` (cog 22 -> 195) and `lower_pd_iemgui_methods`. Next on rca's list: `Sim::prim` 159,
 `timing_bound_count_why` (`t4.rs`) 139, `pd_sigmeth_inlets` (`desugar.rs`) 136, `pdtree` `expand` 132.
@@ -152,6 +153,25 @@ phase, `tabwrite~`) 21 / 50 / 95, `send_sig_raw_filter` (`biquad~`, `vcf~`'s q) 
 `send_sig_probe` (`threshold~`, `snapshot~`) 4 / 4 / 22, `send_arith` (control binops and unops) 34 / 21 / 62,
 `send_flow` (`trigger`, `print`, `send`, and the last refusal) 70 / 56 / 150. A new object's arm goes in its family
 and gets one dispatcher test.
+
+`Sim::send_inner` (O27), the static simulator's twin, is split the same way: the dispatcher keeps the depth and
+message-count refusals, the primitives (`Sim::prim`), the embedded `soundfiler read` and value-object tests, the
+message box test and the timed path's `timed_send`, then one `match` on the class in the old arm order with every
+guard (control `line` on the lifted build, the pd modes' static `trigger` and the last refusal stay in it), each arm
+calling the function that holds its old body. Every statement keeps its order, so refusals are tried and ops
+emitted in the old order. rca cog / cyc / lines of each (`sim.rs`, same file; the dispatcher 16 / 33 / 67, 288 /
+197 / 564 before the split): `sim_depth_err` (the loop or depth refusal) 2 / 5 / 24, `send_pd_entry` (the pd modes'
+checks before the primitives: a further inlet's method by name, a bang into a class with no bang method, a lifted
+class's refusals, a symbol into a box not ready for one) 18 / 23 / 52, `send_embedded_read` (an embedded
+`soundfiler read`) 2 / 5 / 23, `send_value_obj` (control `expr`, binops, unops, `float`, `bang`; it re-tests its
+arms and ends in `unreachable!`) 7 / 8 / 35, `send_msg_box` (a message box) 24 / 27 / 71, `send_trigger` (`trigger`
+off the pd modes' static schedule) 19 / 18 / 40, `send_bus` (`send`) 25 / 22 / 76 and its `send_garray_method` (a
+table's `const`, `normalize` and other methods; its two outer tests are early returns) 23 / 20 / 52, `send_del` 15
+/ 17 / 74, `send_line_tilde` 3 / 7 / 27, `send_phasor` 5 / 9 / 39, `send_sig` 13 / 18 / 48, `send_osc` 5 / 7 / 34,
+`send_print` 6 / 7 / 33. None is over clippy's `cognitive_complexity` or `too_many_lines`, and none needs an
+`allow`: each takes at most six arguments besides `self`, and one that would need more reads its node again. A new
+object's arm goes in the dispatcher's `match` as one line calling its own function, or, for a value object, in
+`send_value_obj` and the dispatcher's test.
 
 `build_queue_with` (O7) is the sequence of its phases, each a function in the same file in the order
 it runs (it is one long sequence, not one match, so the split is by phase; every statement keeps its order within
@@ -464,7 +484,7 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 | O24 | `ci/run.sh` split by tier (1.9) | low for the refactor's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later, last: `ci/run.sh` is 1,026 lines (part 2: 2,025; its probe legs moved into the compliance suite, `tests/README.md`), still one file on 2efa0db5d, and every gate change edits it |
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, 1.5 D6-D9) | medium for new objects | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `crates/pdlang-control/src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for this refactor |
 | O26 | cargo-machete / cargo-udeps as a gate (R3.7) | none (1 dependency) | - | - | - | - | **no** |
-| O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **doing**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); the other five still to do, each when no new-object work holds the file (section 4) |
+| O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **doing**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); `Sim::send_inner` done (a dispatcher and fourteen functions, its paragraph in 1.3; cog 288 -> 16, largest `send_bus` 25, none over clippy's bounds); `eval_node`, `QMachine::walk`, `QGen::stmts` and `lower_pd_iemgui_methods` still to do, each when no new-object work holds the file (section 4) |
 | O28 | Narrow the control and codegen crates' `pub` surface to what the other crates use: lower every `pub` to `pub(crate)` and raise back what the workspace build names, as section 4's control pass did | medium: the crate boundary says what each crate offers; `unreachable_pub` cannot see a `pub` item another crate could use but does not | none in output (visibility only); wide but mechanical, driven by the compiler | 1 per crate | all-targets workspace build and clippy clean; release irdiff identical not needed if only visibility changes (the diff says so) | every non-test file of `crates/pdlang-control/src/` (713 `pub` lines on 2efa0db5d), then `crates/pdlang-codegen/src/` (89) | **do** (section 4: first, as it shares no file with a new object's arm body) |
 
 ## 4. Order of the steps left, and the steps built
@@ -475,10 +495,9 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
    first: visibility only, so output cannot move, and it edits declarations, never an arm's body, so it can run beside
    new-object work; each later step then sees each crate's real boundary. Its shape is the control pass described at the end
    of this section, carried to every item.
-2. **O27, the next hot functions**, one per step, each when no new-object work holds its file: `Sim::send_inner`
-   first (the largest outside block processing), then `eval_node`, `QMachine::walk`, `QGen::stmts`,
-   `lower_pd_iemgui_methods`; `bq_host_targets` is split (O7's paragraph). `emit_block_loop` stays with block
-   processing (O12).
+2. **O27, the next hot functions**, one per step, each when no new-object work holds its file: `eval_node` next,
+   then `QMachine::walk`, `QGen::stmts`, `lower_pd_iemgui_methods`; `bq_host_targets` (O7's paragraph) and
+   `Sim::send_inner` (its paragraph in 1.3) are split. `emit_block_loop` stays with block processing (O12).
 3. **O9, then O11**: the plan built before lowering and passed in, then one settings value; both change the
    builders' signatures, so one after the other.
 4. **O15's classification** (docs only, any cycle), then **O17** with the first of **O14** (one error family per
