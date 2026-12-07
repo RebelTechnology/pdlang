@@ -3036,3 +3036,74 @@ ci/container.sh run bash harness/irdiff_mode.sh <libpd|pdlang> $SCRATCH_DIR/pdla
 
 `<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `meas/` (`model.txt`, the census,
 mca and block logs) and the irdiff logs.
+
+## 34. The pd modes' double `osc~` / `phasor~` phase carried in a register over a run on the Cortex-M7 (static, pdlang `842c915d3` -> this change, M7 and M4)
+
+**What changed.** Section 32's double form still kept the phase in the slot's 32-bit words: every sample loaded word
+0 and word 1, built the double (`0x42880000 | w0 >> 21` over `w0 << 11 | w1`), added the step, split the sum back
+and stored both words, about 7 integer instructions and 2 `vmov` an `osc~` sample. Now, on a target with a
+double-precision FPU only, a run carries the double itself (`eval::pd_phase_run_slots`): the run's start
+(`ph.start`, after the header's deliveries) builds it once from the words into an entry alloca (a register after
+mem2reg), each sample reads the output off its bits (the table index is the high word's low 11 bits, the fraction
+the low word: `kernels::pd_osc_run_sample_f64`) and adds the step, and the run's end (`ph.end`, before the tick-run
+end's rounding, `pd_osc_tick_round`) splits it into the words (`kernels::pd_phase_run_store`). A signal-frequency
+pd `phasor~` does the same with its `0x43380000` double (`pd_phasor_run_sample_f64`; its run end stores the low
+word, Pd's block-end `x_phase`). This holds only where no write to the words comes inside a run, as section 33's
+`line~` run state: a signal-frequency exact `osc~` in a block loop (its header delivers every message, a phase
+message among them) or in the tick runs of a loop with no control plan, and a `phasor~` in a block loop. A
+message-driven or constant frequency, a switched canvas, a canvas below one tick and a cut tick keep section 32's
+per-sample form. The sum is the same double add, so within its binade (a run's steps below 255 cycles in all for an
+`osc~`, Pd's own bound for a tick's `dphase`) every sample and every stored word is the per-sample form's bit for
+bit: the carried sum and the rebuilt one differ by whole cycles, an even number of grid units, so each add rounds
+alike. `lower/abi/phasedbl_tests.rs` renders both forms on the JIT (both pd modes, both loops, host calls of 1 to
+768 frames, phase messages mid-run, an `osc~` frequency-modulating another beside a `phasor~` and a `lop~`) and
+compares output and every ctx byte after each call; `a_run_carries_the_double_phase` reads the lowering's IR. A
+mutant that skips the run-end store fails four of its tests. Native, wasm32 and the M4 keep the 32-bit form: their IR
+does not move.
+
+**Registers.** FmDronePoly runs four `osc~` together: the M7's loop keeps their doubles live but spills two of them
+(two `vstr` / `vldr` pairs of d-registers a sample, `[sp]`), still a net saving. A double slot (a STATE-ABI change
+for every reader of `kernels::PD_OSC_WORDS`) was measured first as a scratch build whose samples load and store the
+double through the slot: LLVM promotes it to registers over the loop (the slots do not alias), the same shape with
+four spill pairs a sample, 402.02 cycles a FmDronePoly pdlang sample (410.02 here) and 217.02 a complexoscV2 one
+(206.03 here). It does not win, so it is not built.
+
+**The loop census** (IR / asm a sample, base -> this change; hvcc mode and every M4 build do not move, the M4's `-O2`
+IR byte for byte): FmDronePoly M7 pdlang 366 / 427 -> 314 / 359, libpd 376 / 428 -> 324 / 370; complexoscV2 M7
+pdlang 195 / 181 -> 173 / 160, libpd 219 / 227 -> 197 / 202.
+
+**The block** (pdlang mode, llvm-mca cycles, section 31's model; base -> this change):
+
+| Path | FmDronePoly M7 | complexoscV2 M7 |
+|---|---|---|
+| a sample (llc's loop) | 438.02 -> 410.02 (427 -> 365 instructions) | 218.02 -> 206.03 (181 -> 159) |
+| a call | 48.00 -> 45.00 | 46.02 -> 41.02 |
+| a run (header and tail, no message) | 204.02 -> 238.02 | 69.02 -> 95.02 |
+| a tick end (the flush) | 69.02 -> 68.02 | 29.02 -> 31.02 |
+| block of 32: the model | 14,303 -> 13,438 | 7,106 -> 6,745 |
+| block of 64 | 28,354 -> 26,592 | 14,097 -> 13,353 |
+| block of 128 | 56,661 -> 53,140 | 28,149 -> 26,665 |
+| gap to hvcc mode at 32 | +2,367 -> +1,501 (hvcc 11,937) | -897 -> -1,259 (hvcc 8,004) |
+
+So a block of 32 drops by 865 cycles on FmDronePoly (6.0%, 37% of its gap to hvcc mode; the samples 28 cycles each,
+less the run's start and end, 34 cycles a run) and by 361 on complexoscV2 (5.1%). libpd mode's FmDronePoly sample
+444.02 -> 408.02 (435 -> 367 instructions). The M4 has no double form: its numbers are section 33's. `.text` M7:
+FmDronePoly pdlang 16,008 (`pdlang_process` 8,400) -> 16,224 (8,612), libpd 14,424 (7,960) unchanged in size;
+complexoscV2 pdlang 31,088 (4,516) -> 30,880 (4,312), libpd 31,128 (4,632) -> 30,920 (4,424). A release irdiff
+reads `differing=0` in hvcc, libpd and pdlang mode (default rows: native IR has no double form); `plibpd-gate` and
+`fmpd-gate` on a measurement build whose native target takes the double form (a scratch commit) move no row in
+either mode. Left for the operator's device re-measure: FmDronePoly's and complexoscV2's cycles on the Lich3's M7
+against this model, and whether the two d-register spill pairs cost there what llvm-mca says.
+
+```sh
+# base release from a worktree of 842c915d3, branch release (own target dirs), copied; section 31's scripts, with
+# blocks.sh's complexoscV2 run path taking ph.end where llc merged tr.end into it (<ev>/lich/blocks2.sh)
+cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
+ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
+ci/container.sh run sh <ev>/lich/blocks2.sh $SCRATCH_DIR/mca_<base|var> $SCRATCH_DIR/blk2_<base|var>
+ci/container.sh run python3 -I <ev>/lich/model.py $SCRATCH_DIR/mca_base.log $SCRATCH_DIR/mca_var.log \
+  $SCRATCH_DIR/blk2_base.log $SCRATCH_DIR/blk2_var.log 32 64 128
+```
+
+`<ev>` is this measurement's work directory: `lich_all.sh`, `lich/`, `meas/` (`model2.txt` the model above, the
+census, mca and block logs), `dslot/` (the double-slot measurement), the gate and irdiff logs.
