@@ -1103,8 +1103,14 @@ impl<'a> Sim<'a> {
                 // bang. Inlet 1 -> `__delay` inlet 1 (a float sets the ms).
                 match inlet {
                     0 => {
-                        // The switchcase skips a leading `symbol` ([W1] [W5]).
-                        let stop = del_is_stop(n, msg)?;
+                        let pd = self.patch.compat.follows_pd();
+                        // The pd modes: a `symbol` message is Pd's post (`delay` has no symbol method).
+                        if pd && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol") {
+                            self.pd_nomethod_post(n, "delay", "symbol", None, &mut Vec::new())?;
+                            return Ok(true);
+                        }
+                        // hvcc mode: the switchcase skips a leading `symbol` ([W1] [W5]).
+                        let stop = del_is_stop(n, msg, pd)?;
                         self.tclear(n)?;
                         if stop {
                             return Ok(true);
