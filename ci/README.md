@@ -428,6 +428,17 @@ machine.
   followed by each side's first `error:` line, and the base-tree line reads `... differing-new=<k>
   lifted=<l> moved=<j> differing-outside-new=<m>`. Both are changed output to be read, never skipped; a
   refusal whose exit code changed stays in m, and without the flag both are ordinary `DIFF`s.
+  Two stderr filters (either form, any mode) apply to both sides before every stderr compare; IR and exit
+  codes are compared as without them. `--drop-warning NAME` (repeatable, a `docs/CLI.md` "Warnings" name)
+  drops that warning's diagnostic blocks (its `warning:` line holding `[-W<NAME>]`, source, caret and
+  `note:` lines) and its share of the closing count lines: `<w> warning(s)[ and <e> error(s)] generated.`
+  counts w less the dropped names' counts and the `note: <k> -W<name>, ...` line loses their entries (each
+  line goes when nothing is left in it); the render kinds' unnamed `pdlang: warning:` lines are never
+  dropped. `--drop-mode-help` drops the driver's `<file>: help: this patch builds with -fcompat=...` lines,
+  the help under a refusal that another mode builds (a pd-mode lift adds one to a patch hvcc mode still
+  refuses: its hvcc-mode irdiff reads `differing=0` with the flag). Each prints a closing line,
+  `drop-warning <names>: identical-once-dropped=<k>` / `drop-mode-help: identical-once-dropped=<k>`: k of
+  the identical comparisons whose stderr differed without that drop.
   `bash harness/irdiff_mode.sh --tag [--sel REGEX
   | --all] PATCH...` prints only the tags (any host, no pdlang). `--modes A,B` compares two mode specs
   (`mode[+flag...]`) on one pdlang: a flag is `-f<flag>` (`hvcc+fast-math`), the inexact flags keep their
