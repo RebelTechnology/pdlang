@@ -1662,6 +1662,17 @@ As built and measured:
    osc~ phase message from the queue; `phasor~` / `line~` / other signal objects driven by the queue; signal -> control on
    the queue (snapshot~, r59_05); MIDI patches coupled to the signal graph (r54_01, unchanged path); run-time `mod` and
    control unops (`sin`, ...); the static path's bare message-driven `osc~`; ARM link only (R15).
+9. **A list into a main signal inlet (libpd / pdlang).** A message box whose messages are lists of numbers or dollar
+   arguments (`0.25 0.5`, `list $1 2`), or a `pack` of float arguments, into the left inlet of a vanilla signal binop
+   (`+~ -~ *~ /~ max~ min~ pow~`), `dac~` or `log~` with no signal on that inlet: Pd's `pd_defaultlist` hands the list to
+   `obj_list` (src/m_obj.c:296-315), which sends atoms 2.. to inlets 1.. in order, then atom 1 to the main inlet's scalar,
+   the atoms past the last inlet dropped. `control::desugar::spread_main_lists`, the first step of `insert_binop_vars`,
+   puts a hidden `unpack f f ...` (one `f` per inlet) in the edge's place, outlet k into inlet k, and no outlet into a
+   signal inlet a signal feeds (Pd sets a scalar there it does not read); `insert_binop_vars` then lowers each inlet's
+   float as that inlet's scalar or argument. The static loadbang schedule does not model `unpack`'s output, so such a
+   patch builds on the run-time queue. Left as they were: a box that may send a symbol atom or a method, a signal also on
+   the main inlet (a `log~` keeps its refusal by name), and the other multi-inlet `CLASS_MAINSIGNALIN` classes (`lop~ hip~
+   vcf~ samphold~ bp~ fft~`, not measured). Rows: tests/cases/mainsig.mk `pms_k_list` .. `pms_r_pack`.
 
 ## 28. Run-time control into the signal graph without a host parameter; every control binop / unop on the run-time queue
 

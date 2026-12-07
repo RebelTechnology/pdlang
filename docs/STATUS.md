@@ -395,7 +395,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `mtof~` `ftom~` `dbtopow~` `dbtorms~` `powtodb~` `rmstodb~` as Pd's: the control objects' clamps and branches, `exp` / `log` in double, rounded once | PASS |
 | `log~` as Pd's: -1000 at <= 0, `log` in double, a float multiplier for a scalar base, `logf` for a signal base of 1 or <= 0 | PASS |
 | `log~` with a scalar left operand (a float or nothing) as Pd's reverse scalar (-1000 at base <= 1 or value < 0) and two-scalar forms | PASS |
-| A list of two or more atoms into `log~`'s left inlet (libpd / pdlang; Pd spreads it over the value and base inlets) | refused |
+| A list of numbers into the left inlet of a signal binop, `dac~` or `log~` spread over its inlets as Pd's `obj_list` (libpd / pdlang) | PASS |
 | `pow~` as Pd's: 0 to a negative power and a negative base to a non-integer power are 0; `pow` in double, rounded once | PASS |
 | `slop~` as Pd's: clamped increments and limits, both slews, the block-end state flush; `set` lowered; a `log~` / `slop~` fan-in sums in DSP order | PASS |
 | `lop~` with a signal cutoff as Pd's: a clamped coefficient per sample, a float beside the signal ignored, the block-end flush; hvcc refuses | PASS |
@@ -625,7 +625,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `samphold~` in a region (libpd / pdlang), any overlap: Pd's sample and hold over the canvas's N samples | PASS |
 | `lop~` `hip~` `bp~` `vcf~` `slop~` in a region of overlap 2 / 4 (libpd / pdlang): coefficients at the canvas's rate, O times the patch's | PASS |
 | A float into a region `lop~` / `hip~` cutoff or `bp~` centre / q (libpd / pdlang), from the queue or at load: from the next run | PASS |
-| `clear` / `set` or a left-inlet float into a region filter, `vcf~`'s q, `slop~`'s inlets, `rpole~`'s coefficient in a region | refused |
+| A float into a region `vcf~` q or `rpole~` / `rzero~` coefficient, a `[clear(` into a region `lop~` / `hip~` (libpd / pdlang): from the next run | PASS |
+| `set`, `bp~`'s `clear` or a left-inlet float into a region filter, `slop~`'s inlets, `rzero_rev~`'s coefficient in a region | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~` larger than N, a `switch~` or another reblocking `block~` in a sub-patch | refused |
@@ -657,6 +658,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A run-time symbol (libpd / pdlang): an id into a static table, held by `symbol`, compared by `sel`, printed, through `t b` `t f` `spigot` `s` | PASS |
 | A run-time symbol (libpd / pdlang) through `t s` `t a`, `pack s`, a `$1` message box, `route` (also a run-time selector) | PASS |
 | `$1` of a constant `symbol x`, `route` on a symbol message, a one-argument `sel`'s right inlet (libpd / pdlang), as Pd's | PASS |
+| The float of hvcc's "symbol" hash and a bare `symbol` into `del` / `sel` / `route` / `swap` (libpd / pdlang): Pd's; `del` / `swap` post no method | PASS |
 | A run-time symbol (libpd / pdlang) into `unpack`, `f`, a float `pack` slot, or a run-time selector into `sel` / `t f` | refused |
 | `text get` `text size` as Pd's x_text.c over a read-only `text define -k`: lines, fields, out-of-range lines, a shape dispatch | PASS |
 | `text tolist`, `text search` (keys, relations, `range`), `text sequence` (`-g`, `-w`, `line` `step` `bang`) over a read-only text | PASS |
