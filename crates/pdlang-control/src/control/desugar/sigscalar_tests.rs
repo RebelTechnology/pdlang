@@ -1107,8 +1107,8 @@ fn sigs_into_0(r: &Patch) -> Vec<&Node> {
 
 /// A float into the main inlet of `env~`, `log~ <base>`, `biquad~` and the sinks with no signal there is its Pd scalar
 /// in the pd modes; beside a signal it is ignored, with its warning. hvcc mode: `env~` drops it as before (hvcc's
-/// plain `[inlet~]`), the others keep the edge (the control plan refuses it). An argument-less `log~` keeps the edge
-/// in every mode (Pd does not promote its left scalar).
+/// plain `[inlet~]`), the others keep the edge (the control plan refuses it). An argument-less `log~` takes it through
+/// a `sig~` in the pd modes too ([`pd_log_noarg`]).
 #[test]
 fn a_float_into_a_main_inlet_is_its_scalar() {
     for mode in PD_MODES {
@@ -1147,10 +1147,15 @@ fn a_float_into_a_main_inlet_is_its_scalar() {
             assert!(!q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
             assert!(sigs_into_0(&insert_binop_vars(&q)).is_empty(), "{}", obj);
         }
+        // An argument-less `log~` (not promoted: its scalar is the reverse / two-scalar operand) takes the float
+        // through a `sig~` too, unmarked while nothing is on its right inlet.
         let (q, w) = drop_plain_inlet_messages_named(&pp("log~", 0, false, mode));
         assert!(w.is_empty(), "{:?}", w);
         assert!(q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
-        assert!(sigs_into_0(&insert_binop_vars(&q)).is_empty());
+        let r = insert_binop_vars(&q);
+        assert_eq!(sigs_into_0(&r).len(), 1, "{:?}", mode);
+        assert!(!r.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+        assert!(r.node(0).unwrap().args.is_empty());
         // A bang (an empty list, `biquad~`'s coefficients) or a list into `biquad~` keeps its edge.
         for src in ["loadbang", "msg 0.1 0.2 0.3 0.4 0.5", "msg "] {
             let p = pm(
@@ -1226,5 +1231,149 @@ fn a_method_into_a_sink_keeps_its_edge() {
                 obj
             );
         }
+    }
+}
+
+/// An argument-less `log~` whose left inlet takes floats over a signal on its right inlet is marked
+/// [`PD_LOG_MSG_VALUE`] (Pd's reverse scalar form), its `sig~` in front of inlet 0; over a message-only or empty right
+/// inlet it is left unmarked (the two-scalar form). A list of two or more atoms into a `log~`'s left inlet keeps its
+/// edge, with or without an argument, and the control plan refuses it by name; hvcc mode keeps every edge.
+#[test]
+fn log_left_scalar_forms() {
+    // [log~ <arg>] (0), [osc~ 3] (1), [loadbang] (2), [msg <m>( (3), [dac~] (4), [msg 2( (5); `right`: what feeds
+    // inlet 1 (1: the osc~, 5: the message, none).
+    let p = |arg: &str, m: &str, right: Option<usize>, mode: CompatMode| {
+        let mut conns = vec![(2, 0, 3, 0), (3, 0, 0, 0), (0, 0, 4, 0), (2, 0, 5, 0)];
+        if let Some(s) = right {
+            conns.push((s, 0, 0, 1));
+        }
+        let obj = format!("log~{arg}");
+        let msg = format!("msg {m}");
+        pm(
+            &[&obj, "osc~ 3", "loadbang", &msg, "dac~", "msg 2"],
+            &conns,
+            mode,
+        )
+    };
+    let marked = |r: &Patch| matches!(r.node(0).unwrap().args.first(), Some(Arg::Sym(s)) if s == PD_LOG_MSG_VALUE);
+    for mode in PD_MODES {
+        for (right, mark) in [(Some(1), true), (Some(5), false), (None, false)] {
+            let (q, _) = drop_plain_inlet_messages_named(&p("", "3", right, mode));
+            let r = insert_binop_vars(&q);
+            assert_eq!(marked(&r), mark, "{:?} right {:?}", mode, right);
+            let v = r
+                .nodes
+                .iter()
+                .find(|n| n.name == "sig~" && n.index > 5)
+                .expect("a sig~");
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == 3 && e.dst_node == v.index));
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == v.index && e.dst_node == 0 && e.dst_inlet == 0));
+            // the base stays as it was (`pdlang-codegen`'s `pd_log_tilde_inlets` reads it)
+            assert_eq!(
+                r.edges
+                    .iter()
+                    .any(|e| e.dst_node == 0 && e.dst_inlet == 1 && Some(e.src_node) == right),
+                right.is_some()
+            );
+            // (a message base is the lowering's own rewrite, after this desugar)
+            if right != Some(5) {
+                let _ = planned(&p("", "3", right, mode));
+            }
+        }
+        for (arg, m) in [
+            (" 2", "8 4"),
+            ("", "8 4"),
+            (" 2", "list 8 4"),
+            ("", "\\$1 4"),
+        ] {
+            let (q, _) = drop_plain_inlet_messages_named(&p(arg, m, None, mode));
+            let r = insert_binop_vars(&q);
+            assert!(
+                r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0),
+                "{:?} log~{} [{}(",
+                mode,
+                arg,
+                m
+            );
+            let e = plan_err(&r);
+            assert!(
+                e.contains("a list of two or more atoms into `log~`'s value inlet"),
+                "{:?}: {}",
+                mode,
+                e
+            );
+        }
+        // a one-atom list is a float
+        let (q, _) = drop_plain_inlet_messages_named(&p(" 2", "list 8", None, mode));
+        assert!(!insert_binop_vars(&q)
+            .edges
+            .iter()
+            .any(|e| e.src_node == 3 && e.dst_node == 0));
+    }
+    let (q, _) = drop_plain_inlet_messages_named(&p("", "3", Some(1), CompatMode::Hvcc));
+    let r = insert_binop_vars(&q);
+    assert!(r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+    assert!(!marked(&r));
+}
+
+/// A float into `dac~`'s inlet 1, and into inlet 2 of `dac~ 1 2 2`, with no signal there is that inlet's Pd scalar in
+/// the pd modes (a `sig~`, the plan builds); beside a signal it is ignored, with its warning; hvcc mode keeps the
+/// edge (the control plan refuses it with the signal-only-object text).
+#[test]
+fn a_float_into_a_dac_inlet_is_its_scalar() {
+    // [dac~ <args>] (0), [osc~ 300] (1) -> inlet 0, [loadbang] (2) -> [msg 0.25( (3) -> inlet `k`; `mixed`: the osc~
+    // into inlet `k` too.
+    let p = |obj: &str, k: usize, mixed: bool, mode: CompatMode| {
+        let mut conns = vec![(1, 0, 0, 0), (2, 0, 3, 0), (3, 0, 0, k)];
+        if mixed {
+            conns.push((1, 0, 0, k));
+        }
+        pm(&[obj, "osc~ 300", "loadbang", "msg 0.25"], &conns, mode)
+    };
+    for mode in PD_MODES {
+        for (obj, k) in [("dac~", 1), ("dac~ 1 2 2", 2), ("dac~ 1 2 2", 1)] {
+            let (q, w) = drop_plain_inlet_messages_named(&p(obj, k, false, mode));
+            assert!(w.is_empty(), "{:?} {} {}: {:?}", mode, obj, k, w);
+            let r = insert_binop_vars(&q);
+            let v = r
+                .nodes
+                .iter()
+                .find(|n| n.name == "sig~" && n.index > 3)
+                .expect("a sig~");
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == 3 && e.dst_node == v.index));
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == v.index && e.dst_node == 0 && e.dst_inlet == k));
+            assert!(!r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+            let _ = planned(&p(obj, k, false, mode));
+            let (q, w) = drop_plain_inlet_messages_named(&p(obj, k, true, mode));
+            assert_eq!(w.len(), 1, "{:?} {} {}: {:?}", mode, obj, k, w);
+            assert!(w[0].line().contains("is ignored, as in Pd"), "{:?}", w);
+            assert!(!q.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+        }
+    }
+    let (q, w) = drop_plain_inlet_messages_named(&p("dac~", 1, false, CompatMode::Hvcc));
+    assert!(w.is_empty(), "{:?}", w);
+    let r = insert_binop_vars(&q);
+    assert!(r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0));
+    let e = plan_err(&r);
+    assert!(e.contains("signal-only object `dac~`"), "{}", e);
+}
+
+/// The control plan's refusal of `r` (after the GUI desugar).
+fn plan_err(r: &Patch) -> String {
+    match super::super::ControlPlan::build(&desugar_gui(r)) {
+        Err(e) => e,
+        Ok(_) => panic!("the control plan builds"),
     }
 }

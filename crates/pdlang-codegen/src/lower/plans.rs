@@ -17,8 +17,8 @@ pub(super) enum BinRight {
     Signal(Rc<Signal>),
 }
 
-/// Which of vanilla Pd's two `log~` perform routines a `Signal::LogBin` is (`src/d_arithmetic.c`): the class follows
-/// the base's inlet, not its value.
+/// Which of vanilla Pd's three `log~` perform routines a `Signal::LogBin` is (`src/d_arithmetic.c`): the class follows
+/// the inlets' shapes, not their values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum LogClass {
     /// `log_tilde_perform_scalar`: the base is a float that is constant over the block, the creation argument
@@ -28,6 +28,10 @@ pub(super) enum LogClass {
     /// `log_tilde_perform`: a signal is connected to the right inlet, the base is read per sample and the result is
     /// `log(value) / log(base)`, or `log(value)` for a base that is 1 or at most 0.
     Vector,
+    /// `log_tilde_perform_reversescalar`: an argument-less `log~` whose value is its main inlet's scalar (nothing
+    /// connected, or the float last sent there, a message-driven `sig~`) over a signal base read per sample: -1000 for
+    /// a base at most 1 or a value below 0, else `log(value) / log(base)` (a value 0 gives -inf).
+    Reverse,
 }
 
 /// How one signal `r~`/`receive~` node resolves.

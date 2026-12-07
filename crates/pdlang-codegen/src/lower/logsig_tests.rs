@@ -1,8 +1,9 @@
 //! Vanilla Pd 0.56-5's signal `log~` in libpd / pdlang mode (`Signal::LogBin`, `kernels::pd_log_tilde_f32`;
-//! `src/d_arithmetic.c` `log_tilde_perform` / `log_tilde_perform_scalar`): it lowers in both pd modes and is refused in hvcc mode
-//! with the walk's unknown-class text; the IR of each class (the double `log` call, the `-1000` select, the multiplier
-//! select, the `g == 1 || g <= 0` select); the JIT's values equal Pd's formulas bit for bit (the host's glibc `log` /
-//! `logf`); the refused forms and the two flags (`-fprecision=single`, `-fmath=host`).
+//! `src/d_arithmetic.c` `log_tilde_perform` / `log_tilde_perform_scalar` / `log_tilde_perform_reversescalar`): it lowers
+//! in both pd modes and is refused in hvcc mode with the walk's unknown-class text; the IR of each class (the double
+//! `log` call, the `-1000` select, the multiplier select, the `g == 1 || g <= 0` select); the JIT's values equal Pd's
+//! formulas bit for bit (the host's glibc `log` / `logf`), a scalar left operand included; the refused forms and the
+//! two flags (`-fprecision=single`, `-fmath=host`).
 use crate::compile::{build, Abi, Failure, Precision, Request};
 use inkwell::context::Context;
 use pdlang_front::pdparse::CompatMode;
@@ -474,36 +475,166 @@ fn argument_and_right_signal_is_refused() {
     }
 }
 
-/// Pd's `log_tilde_perform_reversescalar` (no signal on the left inlet, a signal base) and the scalar-over-scalar form:
-/// refused naming the form, never approximated.
+/// Pd's `log_tilde_perform_reversescalar` for one sample (`scalarin` the value, `base` the signal sample): `base <= 1`
+/// -> -1000, `scalarin < 0` (Pd's `scalarin <- 0`) -> -1000, else `log(scalarin) / log(base)` in double (libpd.a:
+/// `log` / `divsd`), so a value 0 gives -inf.
+fn pd_reverse(x: f32, g: f32) -> f32 {
+    if g <= 1.0 || x < 0.0 {
+        -1000.0
+    } else {
+        (f64::from(x).ln() / f64::from(g).ln()) as f32
+    }
+}
+
+/// `sig~ g -> log~ <right>`, `loadbang -> (msg x) -> log~ <left>`, `log~ -> dac~ left`: the value is the main inlet's
+/// scalar (the desugar's message-driven `sig~`) over a signal base.
+fn rev_msg_patch(x: &str, g: &str) -> String {
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ {g};\n#X obj 0 0 log~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n\
+         #X msg 0 0 {x};\n#X connect 0 0 1 1;\n#X connect 3 0 4 0;\n#X connect 4 0 1 0;\n#X connect 1 0 2 0;\n"
+    )
+}
+
+/// `sig~ g -> log~ <right>`, nothing on the left inlet, `log~ -> dac~ left`.
+fn rev_none_patch(g: &str) -> String {
+    format!(
+        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ {g};\n#X obj 0 0 log~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 1;\n\
+         #X connect 1 0 2 0;\n"
+    )
+}
+
+/// The reverse scalar class: a float on the left inlet of an argument-less `log~` (or nothing there, the scalar 0)
+/// over a signal base equals Pd's formula bit for bit, -inf for a value 0 over a base above 1 included. A `sig~` of the
+/// same value there is the vector class (the formulas differ for a base in (0, 1) and for a value 0).
 #[test]
-fn reverse_and_scalar_value_forms_are_refused() {
-    // a signal base, the left inlet unconnected
-    let reverse = "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 4;\n#X obj 0 0 log~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 1;\n\
-                   #X connect 1 0 2 0;\n";
-    // the same with a message on the left inlet
-    let msg_left = "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 4;\n#X obj 0 0 log~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n\
-                    #X msg 0 0 8;\n#X connect 0 0 1 1;\n#X connect 3 0 4 0;\n#X connect 4 0 1 0;\n#X connect 1 0 2 0;\n";
-    // nothing on the left inlet, an argument
-    let scalar =
-        "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~ 2;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n";
+fn reverse_scalar_values() {
+    let mut told_apart = 0;
     for mode in PD_MODES {
-        let e = refusal(reverse, mode);
-        assert!(
-            e.contains("log~") && e.contains("log_tilde_perform_reversescalar"),
-            "{mode:?}: {e}"
-        );
-        let e = refusal(scalar, mode);
-        assert!(
-            e.contains("no signal on its left inlet") && e.contains("scalar-value"),
-            "{mode:?}: {e}"
-        );
-        // A message on the left inlet is not a signal either: refused by the existing signal-only-object text.
-        let e = refusal(msg_left, mode);
-        assert!(
-            e.contains("message edge from `msg`") && e.contains("signal-only object `log~`"),
-            "{mode:?}: {e}"
-        );
+        for g in ["0.5", "1", "2", "-3", "0", "10", "1.0000001", "1e30"] {
+            for x in ["-1", "0", "3", "-0", "0.25", "1", "1e-30", "3e38"] {
+                let (xf, gf): (f32, f32) = (x.parse().unwrap(), g.parse().unwrap());
+                let want = pd_reverse(xf, gf);
+                let (l, _) = run(&rev_msg_patch(x, g), mode, Precision::Double, 128);
+                assert!(
+                    l.iter().all(|v| same(*v, want)),
+                    "{mode:?} reverse x={x} g={g}: got {:?} want {want:?}",
+                    &l[..2]
+                );
+                if want.to_bits() != pd_vector(xf, gf).to_bits() {
+                    told_apart += 1;
+                }
+            }
+            let want = pd_reverse(0.0, g.parse().unwrap());
+            let (l, _) = run(&rev_none_patch(g), mode, Precision::Double, 128);
+            assert!(
+                l.iter().all(|v| same(*v, want)),
+                "{mode:?} reverse, left unconnected, g={g}: got {:?} want {want:?}",
+                &l[..2]
+            );
+        }
+    }
+    assert!(pd_reverse(0.0, 2.0) == f32::NEG_INFINITY);
+    assert!(
+        told_apart > 0,
+        "no case separates the reverse and vector classes"
+    );
+}
+
+/// `-fprecision=single`: the reverse class is `logf(x) / logf(g)` in float under the same two tests.
+#[test]
+fn reverse_scalar_single() {
+    for mode in PD_MODES {
+        for g in ["0.5", "1", "2", "10", "1.0000001"] {
+            for x in ["-1", "0", "3", "0.25"] {
+                let (xf, gf): (f32, f32) = (x.parse().unwrap(), g.parse().unwrap());
+                let want = if gf <= 1.0 || xf < 0.0 {
+                    -1000.0
+                } else {
+                    xf.ln() / gf.ln()
+                };
+                let (l, _) = run(&rev_msg_patch(x, g), mode, Precision::Single, 64);
+                assert!(
+                    l.iter().all(|v| same(*v, want)),
+                    "{mode:?} single x={x} g={g}: {:?} want {want:?}",
+                    &l[..2]
+                );
+            }
+        }
+    }
+}
+
+/// Pd's two-scalar form (a float on the left inlet of an argument-less `log~`, nothing or a float on its right
+/// inlet: `log_tilde_perform_scalar` on one sample, copied over the block) and nothing on the left inlet over a scalar
+/// base (the argument-less box with nothing on either inlet, `log~ 2`): the scalar class, -1000 for the scalar 0.
+#[test]
+fn two_scalar_and_left_unconnected_forms() {
+    let two = |x: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X msg 0 0 {x};\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 0 0;\n#X connect 0 0 1 0;\n"
+        )
+    };
+    let two_base = |x: &str, base: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~;\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X msg 0 0 {x};\n\
+             #X msg 0 0 {base};\n#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 0 0;\n\
+             #X connect 4 0 0 1;\n#X connect 0 0 1 0;\n"
+        )
+    };
+    let none = |arg: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~{arg};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n"
+        )
+    };
+    for mode in PD_MODES {
+        for x in ["-1", "0", "3", "8", "0.5"] {
+            let xf: f32 = x.parse().unwrap();
+            let (l, _) = run(&two(x), mode, Precision::Double, 128);
+            assert!(
+                l.iter().all(|v| same(*v, pd_scalar(xf, 0.0))),
+                "{mode:?} two x={x}"
+            );
+            for base in ["2", "0.25", "1", "0", "-2", "10"] {
+                let want = pd_scalar(xf, base.parse().unwrap());
+                let (l, _) = run(&two_base(x, base), mode, Precision::Double, 128);
+                assert!(
+                    l.iter().all(|v| same(*v, want)),
+                    "{mode:?} two x={x} base {base}: {:?} want {want:?}",
+                    &l[..2]
+                );
+            }
+        }
+        for arg in ["", " 2", " 0.5"] {
+            let (l, _) = run(&none(arg), mode, Precision::Double, 128);
+            assert!(
+                l.iter().all(|v| same(*v, -1000.0)),
+                "{mode:?} log~{arg}, nothing on its left inlet"
+            );
+        }
+    }
+}
+
+/// A list of two or more atoms into the left inlet of a `log~` (Pd's `obj_list` spreads it over the value and base
+/// inlets) is refused by name in the pd modes, with or without an argument; one atom is the float.
+#[test]
+fn list_into_the_value_inlet_is_refused() {
+    let patch = |arg: &str, m: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~{arg};\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X msg 0 0 {m};\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 0 0;\n#X connect 0 0 1 0;\n"
+        )
+    };
+    for mode in PD_MODES {
+        for (arg, m) in [(" 2", "8 4"), ("", "8 4"), (" 2", "list 8 4")] {
+            let e = refusal(&patch(arg, m), mode);
+            assert!(
+                e.contains("a list of two or more atoms into `log~`'s value inlet"),
+                "{mode:?} log~{arg} [{m}(: {e}"
+            );
+        }
+        // one atom: the float, through the left inlet's `sig~`
+        let (l, _) = run(&patch(" 2", "8"), mode, Precision::Double, 64);
+        assert!(l.iter().all(|v| same(*v, pd_scalar(8.0, 2.0))), "{mode:?}");
     }
 }
 

@@ -2065,6 +2065,8 @@ pub(super) enum LogBase<'ctx> {
     Scalar(FloatValue<'ctx>),
     /// A signal on the right inlet, read per sample.
     Vector(FloatValue<'ctx>),
+    /// A signal base read per sample under a value that is the main inlet's scalar (`LogClass::Reverse`).
+    Reverse(FloatValue<'ctx>),
 }
 
 /// The multiplier of Pd's `log_tilde_perform_scalar` for a base known at lowering, `(base > 0 && base != 1) ? 1. /
@@ -2088,6 +2090,9 @@ fn log_tilde_const_mult(k: f32, single: bool) -> f32 {
 ///   `log(x) / log(g)` in double.
 /// - [`LogBase::Scalar`] / [`LogBase::Const`] (`log_tilde_perform_scalar`): the multiplier is a float,
 ///   `(g > 0 && g != 1) ? (float) (1. / log(g)) : 1`; the result is `log(x) * multiplier`.
+/// - [`LogBase::Reverse`] (`log_tilde_perform_reversescalar`, `x` the value scalar): `g <= 1` -> -1000, else `x < 0`
+///   (Pd's `scalarin <- 0`) -> -1000, else `log(x) / log(g)` in double, so a value 0 gives -inf (a NaN base or value
+///   passes both tests and reaches `log`). The `x <= 0` rule of the other classes does not apply.
 ///
 /// A constant base's multiplier is computed at lowering ([`log_tilde_const_mult`]), so the `-fmath=host` import
 /// replaces only the per-sample `log`. Under `-fprecision=single` ([`crate::compile::lowering_precision`]) every
@@ -2166,6 +2171,13 @@ pub(super) fn pd_log_tilde_f32<'ctx>(
                 libm_call_f32(module, b, f32t, "logf", &[x])
             };
             sel(plain, plain_v, q)
+        }
+        LogBase::Reverse(g) => {
+            let q = to_f32(b.build_float_div(lx, log_of(g), "pdlg_rq").unwrap());
+            let low = b
+                .build_or(cmp(FP::OLE, g, 1.0), cmp(FP::OLT, x, 0.0), "pdlg_rl")
+                .unwrap();
+            return sel(low, kf(-1000.0), q);
         }
     };
     sel(cmp(FP::OLE, x, 0.0), kf(-1000.0), out)

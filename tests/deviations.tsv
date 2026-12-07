@@ -226,6 +226,8 @@ pqtick_d-libpd	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, 
 pqtick_d-pdlang	snr	libpd's expr~ vector loop calls glibc libmvec _ZGVbN4v_tanf, pdlang the scalar tanf, and libpd's -ffast-math vector /~ (over_perf8) is rcpps and one Newton step, pdlang a division: ulps on most samples	tests/cases/qtick.mk
 pmorf_e_fftsel-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 pmr_a_load-hvcc	refused	hvcc mode refuses a message box's `$k` past its incoming message's atoms: hvcc stops its run there (Pd posts and uses 0)	tests/cases/msgrange.mk
+pms_k_list-libpd	refused	a list of two or more atoms into `log~ 2`'s left inlet is not lowered: Pd's `obj_list` sends its second atom to the base inlet and its first to the value	tests/cases/mainsig.mk
+pms_k_list-pdlang	refused	a list of two or more atoms into `log~ 2`'s left inlet is not lowered: Pd's `obj_list` sends its second atom to the base inlet and its first to the value	tests/cases/mainsig.mk
 ptimbre_d_nbxfft-libpd	snr	a reblocked transform's results that cancel to near zero round to other binary32 neighbours than Pd's	tests/cases/timbre.mk
 ptimbre_d_nbxfft-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 prsorder_c_writefirst-libpd	refused	a load-time tabwrite before the table's load-time resize: the table is not sized from the resize, and its second writer is refused	docs/DESIGN-block-unit.md (BT5b25)
