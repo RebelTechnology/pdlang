@@ -1,10 +1,11 @@
 //! A float into a reblocked canvas (a region, `lower/unit/region.rs`), libpd / pdlang mode: the control boxes of the
 //! canvas build as at the root, a float into a binop's scalar inlet or `clip~`'s bounds builds through a value cell
-//! of the canvas, a float into `lop~` / `hip~`'s cutoff or `bp~`'s centre / q through the filter's coefficient cells,
-//! and every other message into a signal object keeps its refusal text
+//! of the canvas, a float into `lop~` / `hip~`'s cutoff, `bp~`'s centre / q or `vcf~`'s q through the filter's
+//! coefficient cells, a float into `rpole~` / `rzero~`'s coefficient inlet through its value cell, a `[clear(` into
+//! `lop~` / `hip~` through its count carrier, and every other message into a signal object keeps its refusal text
 //! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
 //! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
-//! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, and `tests/cases/regfctl.mk`'s for the filters.
+//! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, and `tests/cases/regfctl.mk`'s and `regfmeth.mk`'s for the filters.
 use super::super::super::switch::BLOCK_REBLOCK_REFUSAL;
 use super::super::super::*;
 use super::canvas_of;
@@ -185,16 +186,26 @@ fn a_float_into_a_filter_coefficient_inlet_in_a_region_builds() {
 fn a_filter_message_no_coefficient_cell_carries_keeps_its_refusal() {
     let x = SUB_BASE + 3;
     let rows = [
-        // `lop~`'s `clear` (a method into its left inlet) and a float into its left inlet
+        // a float into `lop~`'s left inlet, and a receive into it (it may send `clear` or anything else)
+        ("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n#X connect 3 0 1 0;\n#X connect 4 0 3 0;\n".to_string(), "lop~"),
+        (format!("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 0;\n", THROUGH), "lop~"),
+        // `bp~`'s `clear` (the pd modes do not lower it, at the root either) and a `clear` with an argument into `hip~`
         (
             format!(
-                "#X obj 10 40 lop~ 500;\n#X msg 100 40 clear;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
+                "#X obj 10 40 bp~ 800 3;\n#X msg 100 40 clear;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
                  #X connect 4 0 3 0;\n",
                 THROUGH
             ),
-            "lop~",
+            "bp~",
         ),
-        ("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n#X connect 3 0 1 0;\n#X connect 4 0 3 0;\n".to_string(), "lop~"),
+        (
+            format!(
+                "#X obj 10 40 hip~ 50;\n#X msg 100 40 clear 1;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
+                 #X connect 4 0 3 0;\n",
+                THROUGH
+            ),
+            "hip~",
+        ),
         // a `set` message into `hip~`'s cutoff inlet
         (
             format!(
@@ -209,13 +220,51 @@ fn a_filter_message_no_coefficient_cell_carries_keeps_its_refusal() {
             format!("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n#X connect 0 0 3 1;\n", THROUGH),
             "lop~",
         ),
-        // `vcf~`'s q and `slop~`'s cutoff
-        (format!("#X obj 10 40 vcf~ 3;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 2;\n", THROUGH), "vcf~"),
+        // a `set` message into `vcf~`'s q inlet, `slop~`'s cutoff, `rzero_rev~`'s coefficient
+        (
+            format!(
+                "#X obj 10 40 vcf~ 3;\n#X msg 100 40 set 3;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
+                 #X connect 4 0 3 2;\n",
+                THROUGH
+            ),
+            "vcf~",
+        ),
         (format!("#X obj 10 40 slop~;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH), "slop~"),
+        (format!("#X obj 10 40 rzero_rev~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH), "rzero_rev~"),
     ];
     for mode in MODES {
         for (inner, class) in &rows {
             assert_msg_refusal(&region(inner, ""), mode, class, x);
+        }
+    }
+}
+
+#[test]
+fn a_filter_method_or_scalar_in_a_region_builds() {
+    // `vcf~`'s q (its stored `ft1` value), `rpole~` / `rzero~`'s coefficient inlet (the inlet's scalar) and a `[clear(`
+    // into `lop~` / `hip~`'s left inlet (their state's reset), each from a receive.
+    let clear = |class: &str| {
+        format!(
+            "#X obj 10 40 {};\n#X msg 100 40 clear;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n#X connect 4 0 3 0;\n",
+            class, THROUGH
+        )
+    };
+    let rows = [
+        format!("#X obj 10 40 vcf~ 3;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 2;\n", THROUGH),
+        format!("#X obj 10 40 rpole~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
+        format!("#X obj 10 40 rzero~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
+        clear("lop~ 500"),
+        clear("hip~ 50"),
+    ];
+    for mode in MODES {
+        for inner in &rows {
+            assert_eq!(
+                lower(&region(inner, ""), mode),
+                Ok(()),
+                "{:?}: {}",
+                mode,
+                inner
+            );
         }
     }
 }
