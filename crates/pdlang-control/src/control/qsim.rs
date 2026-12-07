@@ -7,8 +7,8 @@ use super::host::{
 use super::prims::{PD_LIST_FROMSYM, PD_LIST_SYM_QUEUE_REFUSAL, PD_LIST_TOSYM};
 use super::symvals::{
     pd_bang_qpost, pd_no_bang_box_q, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost,
-    pd_sel_has_method, pd_sel_nomethod_qpost, PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL,
-    PD_TRIGGER_ANY_REFUSAL,
+    pd_sel_has_method, pd_sel_list_q, pd_sel_nomethod_qpost, PD_ROUTE1, PD_SEL1,
+    PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
 };
 use super::{
     binop_arg_mode, binop_eval, binop_of, binop_of_mode, c_float_literal, case_hash, cerr,
@@ -5525,6 +5525,24 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let route = n.name.ends_with(" route");
+        // A list into a pd-mode `sel` / `select` is its first atom, the empty list a bang ([`pd_sel_list_q`]);
+        // `route` keeps its own list rule (it has a list method).
+        let sel_list;
+        let msg = match (!route && self.p.compat.follows_pd())
+            .then(|| self.origin.get(&n.index))
+            .flatten()
+        {
+            Some((_, c)) if c == "sel" || c == "select" => {
+                match pd_sel_list_q(msg, n.args.len() >= 2) {
+                    Some(m) => {
+                        sel_list = m;
+                        &sel_list[..]
+                    }
+                    None => msg,
+                }
+            }
+            _ => msg,
+        };
         // libpd / pdlang mode: Pd's `route` on a symbol message or a run-time selector (symvals.rs); `sel` has no
         // method for a run-time selector.
         if self.p.compat.follows_pd() {

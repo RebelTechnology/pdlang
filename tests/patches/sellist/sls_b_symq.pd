@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r pin;
+#X msg 20 50 list foo \, list 2 \, list \, list foo bar \, list 2 foo \, list bar 2 \, symbol foo \, list baz 1 \, 5 foo;
+#X obj 20 80 sel foo bar;
+#X obj 20 110 print Q0;
+#X obj 20 140 print Q1;
+#X obj 20 170 print Q2;
+#X obj 20 200 osc~ 440;
+#X obj 20 230 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 2 0 3 0;
+#X connect 2 1 4 0;
+#X connect 2 2 5 0;
+#X connect 6 0 7 0;

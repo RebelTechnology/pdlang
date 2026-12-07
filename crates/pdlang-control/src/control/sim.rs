@@ -387,6 +387,31 @@ pub(super) fn pd_sel_nomethod_sel(msg: &[MAtom]) -> Option<String> {
     (!super::symvals::pd_sel_has_method(sel)).then(|| sel.to_string())
 }
 
+/// The message a list `msg` delivers to a pd-mode multi-case `sel` / `select` (`sel2_class`, src/x_connective.c
+/// `select_setup`: a float and a symbol method only, no inlet past the first). `pd_defaultlist` (src/m_class.c)
+/// gives one atom to the float or symbol method and the rest to `obj_list` (src/m_obj.c), which sends the atoms after
+/// the first to inlets the class does not have and the first to its float or symbol method; the empty list falls
+/// through `pd_emptylist` to the `no method for 'bang'` post. So a list is its first atom, a float or `symbol s`,
+/// and the empty list is a bang ([`super::symvals::PD_SEL_BANG_POST`]). A one-case box (`sel1_class`) has a right
+/// inlet, which `obj_list` gives the second atom: `multi` false keeps a list of two or more atoms unchanged. `None`:
+/// unchanged.
+pub(super) fn pd_sel_list(msg: &[MAtom], multi: bool) -> Option<Vec<MAtom>> {
+    let atoms = match msg.first() {
+        Some(MAtom::Sym(s)) if s == "list" => msg.len() - 1,
+        _ => msg.len(),
+    };
+    if atoms >= 2 && !multi {
+        return None;
+    }
+    match msg {
+        [MAtom::Sym(s)] if s == "list" => Some(vec![MAtom::Bang]),
+        [MAtom::Sym(s), MAtom::F(x), ..] if s == "list" => Some(vec![MAtom::F(*x)]),
+        [MAtom::Sym(s), a, ..] if s == "list" && is_sym(a) => Some(sym_msg(a.clone())),
+        [MAtom::F(x), _, ..] => Some(vec![MAtom::F(*x)]),
+        _ => None,
+    }
+}
+
 /// Pd's `list fromsymbol` (src/x_list.c `list_fromsymbol_symbol`) on `msg`: the bytes of the symbol's name as floats
 /// (`(unsigned char) s_name[n]`, `strlen` of them: the empty symbol gives the empty list). The class has only a
 /// symbol method, which a `symbol s` message and a list led by a symbol reach (`pd_defaultlist`: one symbol atom;
@@ -1859,6 +1884,22 @@ impl<'a> Sim<'a> {
             }
             let route = nm.ends_with(" route");
             let k = n.args.len();
+            // A list into a pd-mode multi-case `sel` / `select` is its first atom, the empty list a bang
+            // ([`pd_sel_list`]); `route` keeps its own list rule (it has a list method).
+            let sel_list;
+            let msg = match (!route && self.patch.compat.follows_pd())
+                .then(|| self.syn_origin.get(&node))
+                .flatten()
+            {
+                Some((_, c)) if c == "sel" || c == "select" => match pd_sel_list(msg, k >= 2) {
+                    Some(m) => {
+                        sel_list = m;
+                        &sel_list[..]
+                    }
+                    None => msg,
+                },
+                _ => msg,
+            };
             // A symbol `route` in the pd modes is Pd's (prims.rs `pd_route_types`): by type and selector.
             if route
                 && self.patch.compat.follows_pd()
@@ -3319,6 +3360,13 @@ mod routetype_tests;
 #[cfg(test)]
 #[path = "selmix_tests.rs"]
 mod selmix_tests;
+
+/// A list into a multi-case `sel` / `select` in the pd modes (its first atom; the empty list Pd's bang post) on the
+/// run-time queue, the static schedule and the timed path, against libpd's trace; hvcc mode keeps hvcc's
+/// `__switchcase`.
+#[cfg(test)]
+#[path = "sellist_tests.rs"]
+mod sellist_tests;
 
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
