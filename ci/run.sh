@@ -445,7 +445,7 @@ plibpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, te
   rc=$?
   echo "plibpd gate wall time ($mode): $(( $(date +%s) - t0 )) s"
   [ $rc -eq 2 ] && fail "plibpd gate ($mode): runner error (plibpd.py rc=2)"
-  [ $rc -eq 0 ] || fail "plibpd gate ($mode): a row fell below 90 dB / lost its silence, a trace stopped being line-exact, a row became an error or is missing (plibpd.py rc=$rc; FELL / TRACE / NEWERR / MISSING rows above)"
+  [ $rc -eq 0 ] || fail "plibpd gate ($mode): a row fell below 90 dB / lost its silence, a trace stopped being line-exact, a row became an error or is missing, or a passing row moved to or from inf dB (plibpd.py rc=$rc; FELL / TRACE / NEWERR / MISSING / ROSE / LEFT_INF rows above)"
   echo "plibpd gate ($mode): PASS"
 }
 
