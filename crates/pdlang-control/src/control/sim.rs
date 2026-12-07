@@ -2373,8 +2373,7 @@ impl<'a> Sim<'a> {
                 }
                 for part in split_msg(n)?.local {
                     let body = super::msg::parse_msg_tokens_pd(on, &part, allow, pd)?;
-                    let (mut m, past) =
-                        substitute(on, &body, msg, self.patch.compat.follows_pd())?;
+                    let (mut m, past) = substitute(on, &body, msg, self.patch.compat.follows_pd())?;
                     self.pd_range_posts(on, msg.len(), past, cur, ops)?;
                     if pd {
                         m = pd_box_msg(m);
