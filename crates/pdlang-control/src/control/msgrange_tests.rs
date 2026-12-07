@@ -250,3 +250,202 @@ fn hvcc_mode_keeps_its_refusal() {
     };
     assert!(e.contains(&hvcc_refusal(3, 2, 1)), "{e}");
 }
+
+// A bang into a message box: Pd's `message_bang` (src/g_text.c) calls `binbuf_eval` with no atoms, so in the pd
+// modes each `$k` of the box is past the message (posted, 0); hvcc's bang is a 1-atom message whose `$1` is the
+// bang. The suite's rows: `tests/cases/bangmsg.mk`.
+
+/// The queue's trace over `frames` at 48 kHz: `frame label: atoms`.
+fn queue_trace(body: &str, m: CompatMode, frames: u64) -> Vec<String> {
+    queue_run(plan(body, m), frames)
+}
+
+fn queue_run(pl: ControlPlan, frames: u64) -> Vec<String> {
+    pl.queue
+        .expect("a queue plan")
+        .run(48000.0, frames)
+        .into_iter()
+        .map(|(t, l, v)| {
+            format!(
+                "{t} {l}: {}",
+                v.iter().map(tval_text).collect::<Vec<_>>().join(" ")
+            )
+        })
+        .collect()
+}
+
+/// `loadbang` -> `[$1 5(` -> `[print a]`.
+fn bang_load() -> String {
+    with_tone(
+        &[
+            "#X obj 0 0 loadbang;",
+            "#X msg 0 0 \\$1 5;",
+            "#X obj 0 0 print a;",
+        ],
+        &[(0, 0, 1, 0), (1, 0, 2, 0)],
+    )
+}
+
+#[test]
+fn a_bang_at_load_hands_the_box_no_atoms() {
+    for m in PD_MODES {
+        assert_eq!(
+            static_prints(&plan(&bang_load(), m)),
+            [post(1), "a: 0 5".to_string()],
+            "{m:?}"
+        );
+    }
+    // hvcc mode: the bang is the message's one atom.
+    assert_eq!(
+        static_prints(&plan(&bang_load(), CompatMode::Hvcc)),
+        ["a: bang 5".to_string()]
+    );
+}
+
+/// `loadbang` -> `[del 100]` -> `[$1(` -> `[print b]`.
+fn bang_del() -> String {
+    with_tone(
+        &[
+            "#X obj 0 0 loadbang;",
+            "#X obj 0 0 del 100;",
+            "#X msg 0 0 \\$1;",
+            "#X obj 0 0 print b;",
+        ],
+        &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0)],
+    )
+}
+
+#[test]
+fn a_del_bang_hands_the_box_no_atoms_on_the_lifted_and_timed_paths() {
+    for m in PD_MODES {
+        let p = insert_binop_vars(&parsed(&bang_del(), m));
+        let pl = ControlPlan::build_mode_lift(&p, false, true)
+            .expect("lowers")
+            .expect("engaged");
+        assert_eq!(static_prints(&pl), [post(1), "b: 0".to_string()], "{m:?}");
+        let t = ControlPlan::build_mode_lift(&p, true, false)
+            .expect("lowers")
+            .expect("engaged");
+        let tr: Vec<(u32, String, String)> = t
+            .timed
+            .as_ref()
+            .expect("a timed plan")
+            .trace_at(48000.0, 48000)
+            .into_iter()
+            .map(|(ts, l, v)| (ts, l, v.iter().map(tval_text).collect::<Vec<_>>().join(" ")))
+            .collect();
+        assert_eq!(
+            tr,
+            [
+                (
+                    4800,
+                    "error".to_string(),
+                    "$1: argument number out of range".to_string()
+                ),
+                (4800, "b".to_string(), "0".to_string()),
+            ],
+            "{m:?}"
+        );
+    }
+}
+
+/// `loadbang` -> `[metro 300]`; each bang into `[foo $1 $2(` -> `[print c]`.
+fn bang_metro() -> String {
+    with_tone(
+        &[
+            "#X obj 0 0 loadbang;",
+            "#X obj 0 0 metro 300;",
+            "#X msg 0 0 foo \\$1 \\$2;",
+            "#X obj 0 0 print c;",
+        ],
+        &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0)],
+    )
+}
+
+#[test]
+fn on_the_queue_a_bang_hands_the_box_no_atoms() {
+    for m in PD_MODES {
+        let tick = |t: u32| {
+            vec![
+                format!("{t} {}", post(1)),
+                format!("{t} {}", post(2)),
+                format!("{t} c: foo 0 0"),
+            ]
+        };
+        let want: Vec<String> = [0, 14400].into_iter().flat_map(tick).collect();
+        assert_eq!(queue_trace(&bang_metro(), m, 48 * 400), want, "{m:?}");
+    }
+    // hvcc mode: `$2` is past the bang's one atom, refused as before.
+    let e = match build_queue(&parsed(&bang_metro(), CompatMode::Hvcc)) {
+        Err(e) => e,
+        Ok(_) => panic!("expected the queue's refusal"),
+    };
+    assert!(e.contains(&hvcc_refusal(2, 2, 1)), "{e}");
+}
+
+/// `loadbang` (or a `metro 300` it starts, with `metro`) -> `[; x <msg>(`, `[r x]` -> `[print d]`.
+fn bang_semi(msg: &str, metro: bool) -> String {
+    let mut boxes = vec!["#X obj 0 0 loadbang;"];
+    let mut wires = vec![];
+    if metro {
+        boxes.push("#X obj 0 0 metro 300;");
+        wires.push((0, 0, 1, 0));
+    }
+    let m = boxes.len();
+    let text = format!("#X msg 0 0 {msg};");
+    boxes.push(&text);
+    boxes.extend(["#X obj 0 0 r x;", "#X obj 0 0 print d;"]);
+    wires.push((m - 1, 0, m, 0));
+    wires.push((m + 1, 0, m + 2, 0));
+    with_tone(&boxes, &wires)
+}
+
+#[test]
+fn a_bang_into_a_semicolon_box_hands_its_messages_no_atoms() {
+    // The driver's desugaring makes each constant `;` target a `[s x]` (desugar.rs `lower_pd_sends`); the box builds
+    // on the run-time queue.
+    let semi = |msg: &str, metro: bool, m: CompatMode| {
+        ControlPlan::build(&desugar_gui(&parsed(&bang_semi(msg, metro), m)))
+            .expect("lowers")
+            .expect("engaged")
+    };
+    for m in PD_MODES {
+        assert_eq!(
+            queue_run(semi("\\; x \\$1 7", false, m), 48 * 400),
+            [format!("0 {}", post(1)), "0 d: 0 7".to_string()],
+            "{m:?}"
+        );
+        let tick = |t: u32| {
+            vec![
+                format!("{t} {}", post(1)),
+                format!("{t} d: 0"),
+                format!("{t} {}", post(2)),
+                format!("{t} d: 0 3"),
+            ]
+        };
+        let want: Vec<String> = [0, 14400].into_iter().flat_map(tick).collect();
+        assert_eq!(
+            queue_run(semi("\\; x \\$1 \\, \\$2 3", true, m), 48 * 400),
+            want,
+            "{m:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bang_into_a_dollar_target_box_is_refused_by_name() {
+    // Pd posts "$1: not enough arguments supplied" and skips the part; the local `$1` is reached first, but the
+    // refusal names the target.
+    for msg in ["\\; \\$1 5", "\\$1 \\; \\$1 5"] {
+        for m in PD_MODES {
+            let e = match build_queue(&desugar_gui(&parsed(&bang_semi(msg, true), m))) {
+                Err(e) => e,
+                Ok(_) => panic!("{m:?} {msg}: expected the queue's refusal"),
+            };
+            assert!(
+                e.contains(super::symvals::PD_SEMI_DEST_REFUSAL),
+                "{m:?} {msg}: {e}"
+            );
+        }
+    }
+}

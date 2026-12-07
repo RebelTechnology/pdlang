@@ -2352,11 +2352,14 @@ impl<'a> Sim<'a> {
                     return self.emit(node, 0, &pd_box_msg(atoms), cur, ops, depth);
                 }
             }
-            // Pd's `message_*` methods hand `binbuf_eval` the atoms without the selector.
+            // Pd's `message_*` methods hand `binbuf_eval` the atoms without the selector, and `message_bang` none
+            // (also on the pd modes' timed path, which takes no symbol message).
             let args;
             let msg: &[MAtom] = if pd {
                 args = pd_dollar_args(msg);
                 &args
+            } else if self.patch.compat.follows_pd() && matches!(msg, [MAtom::Bang]) {
+                &[]
             } else {
                 msg
             };
@@ -3152,10 +3155,11 @@ pub(super) fn pd_sym_sink_refusal(class: &str) -> String {
 
 /// The atoms a pd-mode message box's `$k` names: `message_symbol` / `message_list` (src/g_text.c) hand
 /// `binbuf_eval` a symbol message's argument (the empty symbol for a bare `symbol`) and the atoms of a list or of a
-/// message with another selector, without the selector. A bang, a float, a list led by a float and a `stop` message
-/// keep their atoms.
+/// message with another selector, without the selector; `message_bang` hands it no atoms. A float, a list led by a
+/// float and a `stop` message keep their atoms.
 pub(super) fn pd_dollar_args(msg: &[MAtom]) -> Vec<MAtom> {
     match msg {
+        [MAtom::Bang] => Vec::new(),
         [MAtom::Sym(s)] if s == "symbol" => vec![MAtom::Sym(String::new())],
         [MAtom::Sym(s), x, ..] if s == "symbol" => vec![x.clone()],
         [a @ MAtom::Sym(_), rest @ ..] if hash_atom(a).is_none() => rest.to_vec(),

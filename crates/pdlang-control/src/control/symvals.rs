@@ -362,12 +362,13 @@ fn pd_symbol_in1(msg: &[QAtom]) -> Result<SymIn, &'static str> {
 
 /// The atoms a pd-mode message box's `$k` names (module doc): `message_symbol` / `message_list` (src/g_text.c) pass
 /// `binbuf_eval` a symbol message's argument, and a list's or another selector's atoms without the selector (its
-/// anything method is `message_list`). The selector is dropped for a `symbol` or `list` message and for any message
-/// holding a run-time symbol; any other message keeps hvcc's indexing of its atoms (equal to Pd's for a float and a
-/// list of floats).
+/// anything method is `message_list`), and `message_bang` passes none. The selector is dropped for a `symbol` or
+/// `list` message and for any message holding a run-time symbol; any other message keeps hvcc's indexing of its
+/// atoms (equal to Pd's for a float and a list of floats).
 pub(super) fn pd_dollar_args(msg: &[QAtom]) -> &[QAtom] {
     let has_id = msg.iter().any(|a| matches!(a, QAtom::Id(_)));
     match msg {
+        [QAtom::Bang] => &[],
         [QAtom::Sym(s), rest @ ..] if s == "symbol" || s == "list" => rest,
         [QAtom::Sym(_) | QAtom::Id(_), rest @ ..] if has_id => rest,
         _ => msg,
@@ -1706,6 +1707,13 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let (local, rem) = parts;
         let args = pd_dollar_args(msg).to_vec();
+        // A `$k` target past the message's atoms (any, for a bang) is refused whichever part reaches it first.
+        if rem
+            .iter()
+            .any(|(to, _)| matches!(to, SemiTo::Arg(k) if *k > args.len()))
+        {
+            return Err(cerr(n, PD_SEMI_DEST_REFUSAL));
+        }
         for part in &local {
             let m = self.box_atoms(n, part, &args)?;
             self.emit(node, 0, &m, out, depth)?;
