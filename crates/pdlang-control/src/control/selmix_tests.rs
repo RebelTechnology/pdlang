@@ -259,6 +259,23 @@ fn a_selector_select_has_no_method_for_is_pds_post_on_the_static_schedule() {
 }
 
 #[test]
+fn a_selector_into_a_one_case_sel_with_its_right_inlet_wired_posts_on_the_queue() {
+    // `[5(` into the right inlet of `sel 3` (its queue primitive, Pd's `floatinlet_new`), then `[foo 1(` into the
+    // left: the post, nothing sent; then `[5(` there: a hit. Two ticks of a metro the delay stops.
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 500;\n#X msg 0 0 stop;\n#X obj 0 0 delay 700;\n\
+                #X obj 0 0 t b b b;\n#X msg 0 0 5;\n#X msg 0 0 foo 1;\n#X msg 0 0 5;\n#X obj 0 0 sel 3;\n\
+                #X obj 0 0 print O0;\n#X obj 0 0 print O1;\n#X connect 0 0 1 0;\n#X connect 0 0 3 0;\n\
+                #X connect 3 0 2 0;\n#X connect 2 0 1 0;\n#X connect 1 0 4 0;\n#X connect 4 2 5 0;\n\
+                #X connect 5 0 8 1;\n#X connect 4 1 6 0;\n#X connect 6 0 8 0;\n#X connect 4 0 7 0;\n\
+                #X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 8 1 10 0;\n";
+    let want = ["error: select: no method for 'foo'", "O0: bang"];
+    for m in PD {
+        let twice: Vec<&str> = want.iter().chain(want.iter()).copied().collect();
+        assert_eq!(queue_prints(body, m), twice, "{:?}", m);
+    }
+}
+
+#[test]
 fn hvcc_mode_switches_a_selector_into_sel_on_its_hash() {
     let got = static_prints(&fan("sel foo", &["foo"], 2, false), CompatMode::Hvcc).expect("builds");
     assert_eq!(got, vec!["O0: bang".to_string()]);
