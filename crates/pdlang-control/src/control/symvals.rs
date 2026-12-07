@@ -1312,7 +1312,9 @@ pub(crate) fn pd_semi_parts(n: &Node) -> Option<SemiParts> {
                 dollar = true;
                 SemiTo::Arg(k)
             }
-            _ if super::plain_symbol(r) && r.parse::<f64>().is_err() => SemiTo::Name(r.clone()),
+            _ if super::plain_symbol(r) && pdlang_front::pdlex::pd_float_text(r).is_none() => {
+                SemiTo::Name(r.clone())
+            }
             _ => return None,
         };
         rem.push((to, msgs(m)));

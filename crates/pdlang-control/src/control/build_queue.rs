@@ -2,6 +2,7 @@
 
 use super::host::{QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL};
 use super::hvinit::pd_init_order;
+use pdlang_front::pdlex::{atom_float, pd_float_text};
 use super::symvals::makefilename::{
     is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
 };
@@ -2912,7 +2913,7 @@ pub(crate) fn q_bang_node(p: &Patch, n: &Node) -> bool {
 fn pd_dsp_sender(p: &Patch, n: &Node) -> bool {
     let dsp_on = |m: &[String]| {
         matches!(m, [d, v] if d == "dsp"
-            && v.parse::<f32>().is_ok_and(|x| x.abs() >= 1.0 && x.abs() < 2147483648.0))
+            && atom_float(p.compat, v).is_some_and(|x| x.abs() >= 1.0 && x.abs() < 2147483648.0))
     };
     match n.kind {
         NodeKind::Placeholder => {
@@ -4065,7 +4066,8 @@ fn hv_delread_ms0(n: &Node) -> f32 {
 }
 
 /// A box a queue-driven `delread~` may take messages from: anything but a message box with a constant part that is
-/// no float (a number, `float` / `list` then a number, or a `$k` are taken).
+/// no float (a number, `float` / `list` then a number, or a `$k` are taken). Read in the pd modes only, so a number is
+/// Pd's float atom ([`pd_float_text`]: `inf` and `+5` are symbols).
 fn delread_msg_ok(s: &Node) -> bool {
     if s.kind != NodeKind::Placeholder || s.name != "msg" {
         return true;
@@ -4074,7 +4076,7 @@ fn delread_msg_ok(s: &Node) -> bool {
         return true;
     };
     sp.local.iter().all(|part| {
-        let atom_ok = |t: &str| t.starts_with('$') || t.parse::<f32>().is_ok();
+        let atom_ok = |t: &str| t.starts_with('$') || pd_float_text(t).is_some();
         match part.first().map(String::as_str) {
             None | Some("bang") => false,
             Some("float") | Some("list") => part.get(1).map(|t| atom_ok(t)).unwrap_or(false),
