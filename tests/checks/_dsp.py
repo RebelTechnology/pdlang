@@ -4,11 +4,12 @@ Standard library only. A check is a pure function of its files and arguments: no
 
 Command line of every check:  <check> <row> <output.out> [<golden.out>] [args ...]
 It writes results/<row>.<check> (or, with RESULTS=-, stdout) with one line, "PASS|FAIL <measured> <op> <threshold>[ <detail>]",
-and exits 0 whether the check passed or failed. Exit 2 is a usage error (a suite error).
+and exits 0 whether the check passed or failed. Exit 2 is a usage error (a suite error). A render that ran past
+RENDER_TIMEOUT (tools/render.sh's `render-timeout <limit>` line in its .log) fails every check (timed_out).
 
 `python3 _dsp.py --self-test` tests the trace compares (same_text, same_value), the lines trace-except and trace-extra
-leave out (without), the audio NaN rule (finite_pairs) and the refused / warned match of a wrapped diagnostic
-(wrapped_has); the `tests` gate leg runs it.
+leave out (without), the audio NaN rule (finite_pairs), the refused / warned match of a wrapped diagnostic
+(wrapped_has) and a timed-out render's failure (timed_out); the `tests` gate leg runs it.
 """
 import cmath
 import math
@@ -39,7 +40,26 @@ def args(min_files, nparams):
         usage(f"needs {min_files} .out file(s), got {len(files)}")
     if len(params) != nparams:
         usage(f"needs {nparams} parameter(s), got {len(params)}: {params}")
+    timed_out(name, row, files)
     return name, row, files, params
+
+
+# The line tools/render.sh adds to a render's .log when the compiled patch ran past RENDER_TIMEOUT and was killed.
+_TIMEOUT = re.compile(r"^render-timeout (\S+)$", re.MULTILINE)
+
+
+def timed_out(name, row, files):
+    """Fail the check (result, which exits) when a render among `files` (.out paths) timed out: its .log beside it
+    holds tools/render.sh's `render-timeout <limit>` line, so its empty audio and trace are no result. Every check
+    that reads its files through args() calls it; a check that parses its own arguments calls it itself."""
+    for f in files:
+        log = f[:-len(".out")] + ".log"
+        if os.path.isfile(log):
+            with open(log) as g:
+                m = _TIMEOUT.search(g.read())
+            if m:
+                result(name, row, False, f"render-timeout: {os.path.basename(f)[:-len('.out')]} ran past the "
+                       f"{m.group(1)} s limit (RENDER_TIMEOUT) and was killed")
 
 
 def num(s):
@@ -212,20 +232,27 @@ def spectrum_db(x):
     return [db(abs(c) ** 2) for c in f[: n // 2 + 1]]
 
 
-def _run_check(check, log, text):
-    """Run the check script `check` (beside this file) on a row whose .log is `log` -> "PASS" / "FAIL" (or its
-    output when it printed no result line)."""
+def _run_check(check, log, *params, gold=False, line=False):
+    """Run the check script `check` (beside this file) on a row whose .log is `log`, with `params` after its .out
+    (and an empty golden with `gold`) -> "PASS" / "FAIL", or with `line` the whole result line (or its output when
+    it printed no result line)."""
     import subprocess
     import tempfile
     with tempfile.TemporaryDirectory() as t:
         out = os.path.join(t, "r.out")
         open(out, "wb").close()
+        outs = [out]
+        if gold:
+            outs.append(os.path.join(t, "g.out"))
+            open(outs[-1], "wb").close()
         with open(os.path.join(t, "r.log"), "w") as f:
             f.write(log)
         p = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), check), "r",
-                            out, text], capture_output=True, text=True, env={**os.environ, "RESULTS": "-"})
-    got = p.stdout.split(": ", 1)[-1].split(" ", 1)[0]
-    return got if got in ("PASS", "FAIL") else p.stdout + p.stderr
+                            *outs, *params], capture_output=True, text=True, env={**os.environ, "RESULTS": "-"})
+    got = p.stdout.split(": ", 1)[-1].strip()
+    if got.split(" ", 1)[0] not in ("PASS", "FAIL"):
+        return p.stdout + p.stderr
+    return got if line else got.split(" ", 1)[0]
 
 
 def self_test():
@@ -311,6 +338,18 @@ def self_test():
         ("refused: a terminal's break inside a word", _run_check("refused", refused_log.replace("SIGNAL_LETS",
          "SIG\n" + " " * 20 + "NAL_LETS"), "(ERROR_NO_TOPLEVEL_SIGNAL_LETS)"), "PASS"),
         ("warned: a terminal's break is not a warning line", _run_check("warned", term_log, "no array name"), "FAIL"),
+    ]
+    # A render tools/render.sh killed at RENDER_TIMEOUT: every check fails naming the limit, whatever the compile did.
+    hung_log = warned_log + "render-timeout 10\n"
+    hung = "FAIL render-timeout: r ran past the 10 s limit (RENDER_TIMEOUT) and was killed"
+    cases += [
+        ("timeout: warned", _run_check("warned", hung_log, "with no array name has no effect", line=True), hung),
+        ("timeout: refused", _run_check("refused", hung_log, "tabread", line=True), hung),
+        ("timeout: compiles", _run_check("compiles", hung_log, line=True), hung),
+        ("timeout: compiles without it", _run_check("compiles", warned_log), "PASS"),
+        ("timeout: exact", _run_check("exact", hung_log, gold=True, line=True), hung),
+        ("timeout: exact without it", _run_check("exact", warned_log, gold=True), "PASS"),
+        ("timeout: trace", _run_check("trace", hung_log, gold=True, line=True), hung),
     ]
     bad = [name for name, got, want in cases if (bool(got) if isinstance(want, bool) else got) != want]
     for name in bad:

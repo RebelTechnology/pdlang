@@ -20,6 +20,14 @@ CI image change), `golden-wasm-check` (manual: each hvcc golden against hvcc's e
 golden, `REF=golden/hvcc<qualifiers>/<patch>.out` for an hvcc one, printed, nothing recorded), `coverage` (behaviour and code coverage, each with an 80% target), `clean` and `realclean`. Builds and results go to `tests/build/`, goldens to `tests/golden/`;
 neither is tracked; `make clean` keeps the goldens, `make realclean` removes them too.
 
+Each run of a row's compiled patch (`tools/render.sh`: the native exe or the wasm32 module under wasmtime, its
+`--info` run too) has a wall-clock limit, `RENDER_TIMEOUT=<seconds>` (default 300; `make check RENDER_TIMEOUT=60`).
+A run past it is killed (`timeout -k`: the process itself, KILL after a 5 s grace), the row's `.log` gets a
+`render-timeout <limit>` line after the compiler's `pdlang-rc N`, its audio and trace are left empty, and every
+check of the row fails with `FAIL render-timeout: <row> ran past the <limit> s limit (RENDER_TIMEOUT) and was
+killed` (`checks/_dsp.py` `timed_out`); `make check` goes on with the other rows. The limit is a recipe variable,
+in no golden's prerequisites: setting it re-keys no golden.
+
 - `cases/*.mk`: the rows, one file per object family. One rule per patch; its targets are `<patch>-<mode>` for each
   mode (`libpd`, `pdlang`, `hvcc`) the checks apply to, its prerequisite is the golden, and each recipe line is one
   check with its threshold. A mode that needs other checks (a deviation) gets its own rule for that patch. The
