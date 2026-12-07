@@ -86,6 +86,30 @@ fn unsent_receive_warning(patch: &Patch, i: usize, name: &str, why: &str) -> sup
     )
 }
 
+/// The `-Wunsent-receive` warnings, naming the queue's refusal `cause`, for the host receivers of `hostless`
+/// ([`plain_host_recvs_all`]) nothing sends to that `have` holds no such warning for: the run-time queue refused the
+/// patch, so a plan of the static family keeps them inert.
+fn unsent_recv_warnings(
+    patch: &Patch,
+    hostless: &[(usize, String, bool)],
+    have: &[super::Warning],
+    cause: &str,
+) -> Vec<super::Warning> {
+    let why = unsent_queue_refuses(cause);
+    hostless
+        .iter()
+        .filter(|(_, _, sent)| !*sent)
+        .filter_map(|(i, name, _)| {
+            let w = unsent_receive_warning(patch, *i, name, &why);
+            let said = format!("receive `{}` ", name);
+            let had = have.iter().any(|h| {
+                h.name == super::warn::UNSENT_RECEIVE && h.node == w.node && h.text.contains(&said)
+            });
+            (!had).then_some(w)
+        })
+        .collect()
+}
+
 impl ControlPlan {
     /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
@@ -640,6 +664,11 @@ impl ControlPlan {
                                     );
                                 }
                             }
+                            // An exposed receive nothing sends to that the static schedule keeps inert without
+                            // its own warning gets one too.
+                            let missing =
+                                unsent_recv_warnings(patch, &hostless, &plan.warnings, &cause);
+                            plan.warnings.extend(missing);
                             plan.no_host_input = hostless
                                 .iter()
                                 .filter(|(_, _, sent)| *sent)
@@ -647,30 +676,14 @@ impl ControlPlan {
                                 .collect();
                             Ok(Some(plan))
                         }
-                        // An unstopped pd-mode `until` the queue refuses, in a patch with no control the static
-                        // schedule builds: the receives nothing sends to are inert all the same (the loop never
-                        // starts), and a plan holding only their warnings says why. Any other refusal there keeps the
-                        // patch's lowering with no plan and no warning.
-                        Ok(None)
-                            if unsent
-                                && cause.contains(super::host::PD_UNTIL_UNSTOPPED_REFUSAL) =>
-                        {
-                            Ok(Some(ControlPlan {
-                                warnings: hostless
-                                    .iter()
-                                    .filter(|(_, _, sent)| !*sent)
-                                    .map(|(i, name, _)| {
-                                        unsent_receive_warning(
-                                            patch,
-                                            *i,
-                                            name,
-                                            &unsent_queue_refuses(&cause),
-                                        )
-                                    })
-                                    .collect(),
-                                ..ControlPlan::default()
-                            }))
-                        }
+                        // The static schedule builds no control at all (an unstopped pd-mode `until`, which never
+                        // starts; a timer chain only the queue builds, such as `r pin -> metro -> f` with a control
+                        // self-connection in hvcc mode): the receives nothing sends to are inert all the same, and a
+                        // plan holding only their warnings says why. The lowering is the same as with no plan.
+                        Ok(None) if unsent => Ok(Some(ControlPlan {
+                            warnings: unsent_recv_warnings(patch, &hostless, &[], &cause),
+                            ..ControlPlan::default()
+                        })),
                         other => other,
                     };
                 }
