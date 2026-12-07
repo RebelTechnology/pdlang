@@ -3527,6 +3527,8 @@ pub(super) fn emit_ctx_process<'ctx>(
     let f32ptr = ctx.ptr_type(AddressSpace::default());
     let i8ptr = ctx.ptr_type(AddressSpace::default());
     let voidt = ctx.void_type();
+    // The staged-write accesses other functions recorded: only the process function's are scoped.
+    super::eval::tabsig::take_staged();
 
     // 1. k-rate constants -> ctx slots (in pdlang_init).
     let store_const = |v: inkwell::values::BasicValueEnum<'ctx>, name: &str| -> usize {
@@ -4108,7 +4110,8 @@ pub(super) fn emit_ctx_process<'ctx>(
             .unwrap();
     }
     builder.build_return(None).unwrap();
-    mark_process_aliasing(ctx, pf, &block_base, &chans);
+    let staged = super::eval::tabsig::take_staged();
+    mark_process_aliasing(ctx, pf, &block_base, &chans, &staged);
     // Order the block table by each block's estimated per-sample 4-byte accesses (docs/DESIGN-memory.md 2.2,
     // 3.1) and give each non-hot block its exposed index, then the layout is final.
     let mtab_read: Vec<String> = ctl
@@ -4950,6 +4953,16 @@ fn emit_send_pd_atoms<'ctx>(
 ///   only from channel pointers, gets its scope as `!alias.scope` and every other scope as `!noalias`. An access
 ///   whose address may come from anything else (a pointer loaded from state, a global, an argument array) is
 ///   left untagged, so it may alias everything, as before.
+/// - One more scope, `staged`, when `pf` holds a pd-mode `tabwrite~`: the accesses `staged` lists (raw value
+///   handles, eval/tabsig.rs `take_staged`), the loads and stores of the staged writes (a slot's 64 indices and 64
+///   values, addressed by the sample's place in the tick), take it whatever block holds the slot, and are apart
+///   from every other scope, the slot's own block's included. Sound because nothing else in `pf` that carries a
+///   scope addresses a staged word: the slot's other accesses are its phase and tick words (constant words) and its
+///   points (from word `pts`, at an index the readers clamp to the table and the commit takes from a staged index in
+///   `0..n`), every other object's addresses stay inside its own slot, and the commit's `memset` back to -1 (a call)
+///   carries no scope. So the words a sample reads and writes at fixed offsets (the clock, the writer's phase) stay
+///   in registers across a run, which a staged store in one scope with them would prevent. A function without a
+///   pd-mode writer gets no such scope: its metadata is unchanged.
 ///
 /// The scopes are named after the function's symbol (its `entry_sym` prefix included), so two patches' modules
 /// linked into one never share one. Code inlined into `pf` later (the queue functions) carries no scope and
@@ -4959,9 +4972,10 @@ fn mark_process_aliasing<'ctx>(
     pf: FunctionValue<'ctx>,
     block_base: &[PointerValue<'ctx>],
     chans: &[PointerValue<'ctx>],
+    staged: &[usize],
 ) {
     use inkwell::attributes::{Attribute, AttributeLoc};
-    use inkwell::values::{BasicValueEnum, InstructionOpcode, MetadataValue, Operand};
+    use inkwell::values::{AsValueRef, BasicValueEnum, InstructionOpcode, MetadataValue, Operand};
     use std::collections::{HashMap, HashSet};
 
     let noalias = Attribute::get_named_enum_kind_id("noalias");
@@ -4978,19 +4992,23 @@ fn mark_process_aliasing<'ctx>(
             domain.into(),
         ])
     };
-    // Class b < nb: state block b; class nb: the audio channel buffers.
+    // Class b < nb: state block b; class nb: the audio channel buffers; class nb + 1 (only with staged accesses):
+    // the staged writes.
     let nb = block_base.len();
+    let staged: HashSet<usize> = staged.iter().copied().collect();
+    let last = if staged.is_empty() { nb } else { nb + 1 };
     let scopes: Vec<MetadataValue> = (0..nb)
         .map(|b| scope(&format!("block{b}")))
         .chain(std::iter::once(scope("audio")))
+        .chain((last > nb).then(|| scope("staged")))
         .collect();
     let list = |cs: &mut dyn Iterator<Item = usize>| -> MetadataValue<'ctx> {
         let v: Vec<_> = cs.map(|c| scopes[c].into()).collect();
         ctx.metadata_node(&v)
     };
-    let own: Vec<MetadataValue> = (0..=nb).map(|c| list(&mut std::iter::once(c))).collect();
-    let others: Vec<MetadataValue> = (0..=nb)
-        .map(|c| list(&mut (0..=nb).filter(|&o| o != c)))
+    let own: Vec<MetadataValue> = (0..=last).map(|c| list(&mut std::iter::once(c))).collect();
+    let others: Vec<MetadataValue> = (0..=last)
+        .map(|c| list(&mut (0..=last).filter(|&o| o != c)))
         .collect();
     let scope_kind = ctx.get_kind_id("alias.scope");
     let noalias_kind = ctx.get_kind_id("noalias");
@@ -5052,7 +5070,11 @@ fn mark_process_aliasing<'ctx>(
             let Some(Operand::Value(p)) = inst.get_operand(addr) else {
                 continue;
             };
-            let c = *memo.entry(p).or_insert_with(|| classify(p));
+            let c = if staged.contains(&(inst.as_value_ref() as usize)) {
+                Some(nb + 1)
+            } else {
+                *memo.entry(p).or_insert_with(|| classify(p))
+            };
             if let Some(c) = c {
                 inst.set_metadata(own[c], scope_kind).unwrap();
                 inst.set_metadata(others[c], noalias_kind).unwrap();

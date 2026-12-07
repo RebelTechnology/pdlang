@@ -94,6 +94,27 @@ pub(in crate::lower) const TABW_IDX: usize = 2;
 pub(in crate::lower) const TABW_VAL: usize = TABW_IDX + 64;
 pub(in crate::lower) const TABW_BUF: usize = TABW_VAL + 64;
 
+thread_local! {
+    /// The loads and stores of the staged writes (words [`TABW_IDX`] to [`TABW_BUF`] of a slot) emitted since the
+    /// last [`take_staged`], as raw LLVM value handles: the ctx ABI gives them their own alias scope
+    /// (abi.rs `mark_process_aliasing`).
+    static STAGED: std::cell::RefCell<Vec<usize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Records `i`, a load or store of a staged word, for [`take_staged`].
+fn note_staged(i: inkwell::values::InstructionValue<'_>) {
+    use inkwell::values::AsValueRef;
+    STAGED.with(|s| s.borrow_mut().push(i.as_value_ref() as usize));
+}
+
+/// The staged-word accesses recorded since the last call (the list is emptied). The ctx ABI takes it before it
+/// emits its process function, dropping what other functions recorded, and again after, for that function's.
+/// Only these instructions address the staged words, apart from [`tabw_run_commit`]'s `memset` and the slot's
+/// initialisation in `pdlang_init`.
+pub(in crate::lower) fn take_staged() -> Vec<usize> {
+    STAGED.with(|s| std::mem::take(&mut *s.borrow_mut()))
+}
+
 /// The phase a stopped (or never started) writer holds (Pd's MAX_PHASE, here 2^31: above every size).
 pub(in crate::lower) const TABW_STOPPED: f32 = 2147483648.0;
 
@@ -2629,8 +2650,8 @@ pub(in crate::lower) fn tabw_sample<'ctx>(
             .unwrap();
         tabw_word(builder, i32t, base, j, &format!("{}_{}p", nm, s))
     };
-    builder.build_store(off(TABW_IDX, "si"), idx).unwrap();
-    builder.build_store(off(TABW_VAL, "sv"), v).unwrap();
+    note_staged(builder.build_store(off(TABW_IDX, "si"), idx).unwrap());
+    note_staged(builder.build_store(off(TABW_VAL, "sv"), v).unwrap());
     let Some(tkp) = tkp else {
         return;
     };
@@ -2898,6 +2919,7 @@ pub(in crate::lower) fn tabw_commit<'ctx>(
         )
         .unwrap()
         .into_int_value();
+    note_staged(si.as_instruction().expect("a load"));
     let has = builder
         .build_int_compare(I::SGE, si, i32t.const_zero(), &format!("{}_chas", nm))
         .unwrap();
@@ -2918,6 +2940,7 @@ pub(in crate::lower) fn tabw_commit<'ctx>(
         )
         .unwrap()
         .into_float_value();
+    note_staged(sv.as_instruction().expect("a load"));
     let bi = builder
         .build_int_add(si, i32t.const_int(pts, false), &format!("{}_cbi", nm))
         .unwrap();

@@ -297,7 +297,7 @@ fn host_model(input: &[f32], ev: &[(usize, f32)], idx: usize) -> Vec<f32> {
 /// Recording that starts and stops inside a tick (pdlang mode delivers a host message at its own sample, so an idle
 /// run and a recording run share a tick, in either order), stops at the table's end inside a run, and restarts at a
 /// tick start, over host calls of several lengths: the reader's output is the model's bit for bit at indices
-/// across the tick edges and the table, in both pd modes.
+/// across the tick edges and the table, in both pd modes, unoptimised and at -O2.
 #[test]
 fn pd_writer_mixed_ticks_equal_the_model() {
     std::thread::Builder::new()
@@ -320,9 +320,29 @@ fn mixed_ticks() {
     let mut s37 = vec![37usize; 24];
     s37.push(TOTAL - 37 * 24);
     let splits: [&[usize]; 3] = [&[64; 14], &s37, &[1, 63, 100, 28, 5, 699]];
+    use inkwell::targets::{CodeModel, RelocMode, Target, TargetMachine};
     inkwell::targets::Target::initialize_native(&inkwell::targets::InitializationConfig::default())
         .expect("native");
-    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+    crate::init_all_targets();
+    let triple = TargetMachine::get_default_triple();
+    let tm = Target::from_triple(&triple)
+        .unwrap()
+        .create_target_machine(
+            &triple,
+            &TargetMachine::get_host_cpu_name().to_string(),
+            &TargetMachine::get_host_cpu_features().to_string(),
+            inkwell::OptimizationLevel::Default,
+            RelocMode::PIC,
+            CodeModel::JITDefault,
+        )
+        .unwrap();
+    // Unoptimised, and through the -O2 mid-end, which moves state across the staged writes on their alias scope.
+    for (mode, o2) in [
+        (CompatMode::Libpd, false),
+        (CompatMode::Pdlang, false),
+        (CompatMode::Libpd, true),
+        (CompatMode::Pdlang, true),
+    ] {
         for idx in [0usize, 27, 63, 64, 130, 199] {
             let c = inkwell::context::Context::create();
             let m = pdlang_control::control::with_host_receives(
@@ -337,6 +357,11 @@ fn mixed_ticks() {
                 },
             );
             m.verify().expect("verifies");
+            if o2 {
+                m.set_triple(&triple);
+                m.set_data_layout(&tm.get_target_data().get_data_layout());
+                crate::midend::run(&m, &tm, 2).expect("O2");
+            }
             let ee = m
                 .create_jit_execution_engine(inkwell::OptimizationLevel::None)
                 .expect("jit");
@@ -376,8 +401,9 @@ fn mixed_ticks() {
                 assert_eq!(
                     bits(&l),
                     bits(&want),
-                    "{:?} idx {} split {:?}: first difference at {:?}, landed {:?}",
+                    "{:?} -O2 {} idx {} split {:?}: first difference at {:?}, landed {:?}",
                     mode,
+                    o2,
                     idx,
                     split,
                     first,
