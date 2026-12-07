@@ -1255,4 +1255,73 @@ mod tests {
         assert!(!all.contains("@pdlang_send_message("));
         assert!(!send_stub(&named) && entry(&named));
     }
+
+    /// `split_opt_level` removes every `-O0..-O3` wherever it stands and keeps the last one's level (`-O0` too);
+    /// without one the level is the mid-end's default, and any other `-O` word stays in the argv.
+    #[test]
+    fn split_opt_level_takes_the_last_level() {
+        let (rest, o) = split_opt_level(&argv(&["render-emit-ctx", "x.pd", "-O0", "y.o"]));
+        assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(o, 0);
+        let (rest, o) = split_opt_level(&argv(&["-O3", "render-emit-ctx", "x.pd", "y.o", "-O0"]));
+        assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(o, 0, "the last -O wins");
+        let (_, o) = split_opt_level(&argv(&["render-emit-ctx", "-O0", "x.pd", "-O1", "y.o"]));
+        assert_eq!(o, 1, "the last -O wins");
+        let (rest, o) = split_opt_level(&argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(rest, argv(&["render-emit-ctx", "x.pd", "y.o"]));
+        assert_eq!(o, midend::DEFAULT_LEVEL);
+        let (rest, o) = split_opt_level(&argv(&["render-emit-ctx", "x.pd", "-O4", "-Os", "y.o"]));
+        assert_eq!(
+            rest,
+            argv(&["render-emit-ctx", "x.pd", "-O4", "-Os", "y.o"])
+        );
+        assert_eq!(o, midend::DEFAULT_LEVEL);
+    }
+
+    /// `render-emit-ctx ... -O0` writes the lowering's IR unoptimised: its scalar `alloca`s stay, where the default
+    /// `-O2` promotes them (and a later `-O0` overrides an earlier `-O2`).
+    #[test]
+    fn split_opt_level_o0_render_keeps_the_allocas() {
+        let base = std::env::var_os("SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = base.join(format!("pdlang_cli_opt_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pd = dir.join("p.pd");
+        std::fs::write(
+            &pd,
+            "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 60 lop~ 900;\n#X obj 30 90 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+        )
+        .unwrap();
+        let ll = |flags: &[&str]| -> String {
+            let o = dir.join("x.o");
+            let l = dir.join("x.ll");
+            let mut a = vec![
+                "render-emit-ctx",
+                pd.to_str().unwrap(),
+                o.to_str().unwrap(),
+                l.to_str().unwrap(),
+            ];
+            a.extend_from_slice(flags);
+            assert_eq!(run(&argv(&a)), 0, "{:?}", flags);
+            std::fs::read_to_string(&l).unwrap()
+        };
+        // Scalar allocas (a loop counter): an array alloca (the block pointers `pdlang_process` passes) stays at -O2.
+        let allocas = |ir: &str| {
+            ir.lines()
+                .filter(|l| l.contains(" = alloca ") && !l.contains(" = alloca ["))
+                .count()
+        };
+        let o0 = ll(&["-O0"]);
+        let o2_then_o0 = ll(&["-O2", "-O0"]);
+        let o2 = ll(&["-O2"]);
+        let default = ll(&[]);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(allocas(&o0) > 0, "-O0 keeps the allocas:\n{o0}");
+        assert_eq!(allocas(&o2_then_o0), allocas(&o0));
+        assert_eq!(allocas(&o2), 0, "-O2 promotes the allocas:\n{o2}");
+        assert_eq!(allocas(&default), 0, "the default is -O2:\n{default}");
+    }
 }

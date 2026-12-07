@@ -1,7 +1,7 @@
-//! [`super::map_jit_symbols`] on the patch shapes that crashed a JIT test with a SIGSEGV when a test left the
-//! `pdlang_host_print` import unmapped: a loadbang into message boxes and a `print` in hvcc mode (the print runs
-//! inside `pdlang_init`), and `[sel 1 0]` fed by a host receive in the pd modes (a bang posts Pd's "select: no
-//! method for 'bang'" error through the print hook).
+//! [`super::map_jit_symbols`] on two patch shapes whose modules import `pdlang_host_print` (a JIT run with the
+//! import unmapped SIGSEGVs in `pdlang_init`): a loadbang into message boxes and a `print` in hvcc mode (the print
+//! runs inside `pdlang_init`), and `[sel 1 0]` fed by a host receive in the pd modes (a bang posts Pd's "select: no
+//! method for 'bang'" error through the print hook; `pdlang_init` calls no hook).
 use super::{jit_engine, take_host_calls, HostAtom, HostCall, PlanarProc};
 use crate::lower::build_ctx_module_from_graph_seeded;
 use crate::lower::test_send::HostSend;
@@ -43,7 +43,10 @@ fn jitsym_loadbang_msg_print_hvcc() {
     let patch = pdlang_front::pdparse::parse_patch_hvcc(LOADBANG_MSG).unwrap();
     let m = build_ctx_module_from_graph_seeded(&c, "t", &patch, None).expect("lowers");
     m.verify().expect("verifies");
-    assert!(m.get_function("pdlang_host_print").is_some(), "imports the print hook");
+    assert!(
+        m.get_function("pdlang_host_print").is_some(),
+        "imports the print hook"
+    );
     let ee = jit_engine(&m);
     let pr = PlanarProc::get(&ee).expect("pdlang_process");
     take_host_calls();
@@ -79,7 +82,10 @@ fn sel_run(mode: CompatMode) {
         )
     });
     m.verify().expect("verifies");
-    assert!(m.get_function("pdlang_host_print").is_some(), "{mode:?}: imports the print hook");
+    assert!(
+        m.get_function("pdlang_host_print").is_some(),
+        "{mode:?}: imports the print hook"
+    );
     let ee = jit_engine(&m);
     let pr = PlanarProc::get(&ee).expect("pdlang_process");
     let send = HostSend::get(&ee).expect("pdlang_send");
@@ -99,7 +105,11 @@ fn sel_run(mode: CompatMode) {
             _ => None,
         };
         if let Some(fl) = msg {
-            assert_eq!(unsafe { send.send(cp, rec, 0.0, fl) }, 1, "{mode:?}: queued");
+            assert_eq!(
+                unsafe { send.send(cp, rec, 0.0, fl) },
+                1,
+                "{mode:?}: queued"
+            );
         }
         let mut out = vec![0f32; 2 * n];
         unsafe { pr.call(cp, out.as_mut_ptr(), n as i32) };
@@ -113,7 +123,13 @@ fn sel_run(mode: CompatMode) {
         prints,
         vec![(
             "error",
-            &[sym("select:"), sym("no"), sym("method"), sym("for"), sym("'bang'")][..]
+            &[
+                sym("select:"),
+                sym("no"),
+                sym("method"),
+                sym("for"),
+                sym("'bang'")
+            ][..]
         )],
         "{mode:?}: {calls:?}"
     );
@@ -139,7 +155,9 @@ fn jitsym_sel_bang_error_print_pdlang() {
 /// A declaration the helper cannot resolve (here the loadbang patch's print import, renamed so it is no host hook)
 /// is a panic naming it, not a call to address 0.
 #[test]
-#[should_panic(expected = "JIT module declares [\"pdlang_jitsym_unknown\"], which is neither a host hook")]
+#[should_panic(
+    expected = "JIT module declares [\"pdlang_jitsym_unknown\"], which is neither a host hook"
+)]
 fn jitsym_unmapped_declaration_panics() {
     let c = Context::create();
     let patch = pdlang_front::pdparse::parse_patch_hvcc(LOADBANG_MSG).unwrap();

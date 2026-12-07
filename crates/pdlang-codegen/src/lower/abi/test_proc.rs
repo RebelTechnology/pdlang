@@ -285,8 +285,10 @@ fn host_hook(name: &str) -> Option<usize> {
     })
 }
 
-/// Map every function `m` declares but does not define, so a JIT run calls no unresolved symbol: MCJIT links a
-/// declaration it cannot resolve at address 0 without an error, and the first call of it is a SIGSEGV. Each host
+/// Map every function `m` declares but does not define, so a JIT run calls no unresolved symbol. MCJIT reports no
+/// error for a called declaration it cannot resolve: the symbol's address is 0 and the object's other external
+/// calls are left unlinked too, so the run SIGSEGVs at its first external call (a `memset` the lowering's
+/// `llvm.memset` becomes, in `pdlang_init`), even when the unresolved call is never reached. Each host
 /// hook (`pdlang_host_print`, `_print_str`, `_send`, `_gui`, `_load`) gets its recording hook ([`take_host_calls`]),
 /// each `-fmath=host` import `pdlang_<f>` libm's `<f>` from this process; an LLVM intrinsic (`llvm.*`) and a symbol
 /// this process defines (libm's `ldexpf`, ...) stay as they are. Any other declaration panics, naming it. Returns
