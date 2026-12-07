@@ -1,9 +1,9 @@
 //! pdlang's Pd FILE tokenizer (`docs/DESIGN-parser.md` §1).
 //!
-//! **Not wired in.** No emit path and no `main.rs` code calls this module; it exists so the
-//! design's tokenizer can be proven over every `.pd` the project reads (and differentially
-//! against [`crate::pdparse`]) before any front-end switch. The proof is the ignored test
-//! `pdlex::tests::corpus_driver` (`cargo test -- --ignored corpus_driver`).
+//! The tokenizer is proven over every `.pd` the project reads (and differentially against
+//! [`crate::pdparse`]) by the ignored test `pdlex::tests::corpus_driver`
+//! (`cargo test -- --ignored corpus_driver`). Its float rule is also every reader's test of an
+//! atom's text: [`pd_float_text`], and [`atom_float`] per compatibility mode.
 //!
 //! ## The rules (Pd's own, `src/m_binbuf.c` `binbuf_text` + `binbuf_restore`)
 //!
@@ -151,8 +151,7 @@ fn is_ws(c: u8) -> bool {
 
 /// Pd's float state machine (`binbuf_text`), run over a whole value. `true` iff it ends in
 /// an accepting state (2, 4, 5 or 8).
-#[cfg(test)]
-pub(crate) fn is_pd_float(s: &[u8]) -> bool {
+fn float_accepts(s: &[u8]) -> bool {
     let mut st: i8 = 0;
     for &c in s {
         st = float_step(st, c);
@@ -160,6 +159,40 @@ pub(crate) fn is_pd_float(s: &[u8]) -> bool {
             return false;
         }
     }
+    float_accepting(st)
+}
+
+#[cfg(test)]
+pub(crate) fn is_pd_float(s: &[u8]) -> bool {
+    float_accepts(s)
+}
+
+/// Whether an atom's text is a Pd float atom, and its value (`atof`): `binbuf_text`'s float state machine
+/// (src/m_binbuf.c:90-174), the one the lexer runs, over the whole text. `-?` then digits with an optional `.` and
+/// digits, or `.` and digits, then an optional exponent `[eE][+-]?digits`; so `1.`, `.5`, `1e39` (inf) are numbers and
+/// `+5`, `inf`, `nan`, `1e`, `0x10` are symbols.
+pub fn pd_float_text(t: &str) -> Option<f64> {
+    if float_accepts(t.as_bytes()) {
+        // The machine accepts only ASCII digits, `.`, `e` / `E` and signs, which Rust's parse reads as `atof` does.
+        t.parse::<f64>().ok()
+    } else {
+        None
+    }
+}
+
+/// A message atom's number in `compat`: Pd's rule ([`pd_float_text`]) in the pd modes, where `inf`, `nan`,
+/// `infinity` (any case, optional sign) and `+5` are symbols; Rust's parse in hvcc mode, which reads them as numbers
+/// as hvcc's Python `float()` does.
+pub fn atom_float(compat: crate::pdparse::CompatMode, t: &str) -> Option<f64> {
+    if compat.follows_pd() {
+        pd_float_text(t)
+    } else {
+        t.parse::<f64>().ok()
+    }
+}
+
+/// Whether a state of [`float_step`] accepts (2, 4, 5 or 8).
+fn float_accepting(st: i8) -> bool {
     matches!(st, 2 | 4 | 5 | 8)
 }
 
@@ -321,7 +354,7 @@ pub(crate) fn lex(src: &[u8]) -> Lexed {
                 break;
             }
         }
-        let accepting = matches!(st, 2 | 4 | 5 | 8);
+        let accepting = float_accepting(st);
         let text = String::from_utf8_lossy(&buf).into_owned();
         let kind = if accepting {
             // The state machine only accepts ASCII digits / . / e / sign, so this parses.
@@ -617,6 +650,61 @@ mod tests {
             assert_eq!(ts[0].kind, Kind::Symbol, "{}", s);
             assert_eq!(ts[0].text, s);
             assert!(!is_pd_float(s.as_bytes()), "{}", s);
+        }
+    }
+
+    #[test]
+    fn pd_float_atoms_follow_binbuf_text() {
+        for (s, v) in [
+            ("7", 7.0),
+            ("-7", -7.0),
+            ("2.0", 2.0),
+            ("5.", 5.0),
+            (".5", 0.5),
+            ("-.5", -0.5),
+            ("1e+10", 1e10),
+            ("1E5", 1e5),
+            ("2.5e-3", 2.5e-3),
+            ("1.e5", 1e5),
+            ("1e39", 1e39),
+        ] {
+            assert_eq!(pd_float_text(s), Some(v), "{}", s);
+        }
+        let z = pd_float_text("-0").unwrap();
+        assert!(z == 0.0 && z.is_sign_negative());
+        for s in [
+            "+5", "+.5", "0x10", "inf", "-Infinity", "NaN", "nan", "1e", "-", ".", "$f1", "7.0/2",
+            "1e+",
+        ] {
+            assert_eq!(pd_float_text(s), None, "{}", s);
+        }
+    }
+
+    #[test]
+    fn atom_float_is_pd_s_rule_in_the_pd_modes_and_rust_s_in_hvcc_mode() {
+        use crate::pdparse::CompatMode;
+        let pd_modes = [CompatMode::Libpd, CompatMode::Pdlang];
+        for s in ["inf", "-Infinity", "NaN", "+.5", "+5"] {
+            for m in pd_modes {
+                assert_eq!(atom_float(m, s), None, "{} {:?}", s, m);
+            }
+        }
+        let hv = |s: &str| atom_float(CompatMode::Hvcc, s);
+        assert_eq!(hv("inf"), Some(f64::INFINITY));
+        assert_eq!(hv("-Infinity"), Some(f64::NEG_INFINITY));
+        assert!(hv("NaN").unwrap().is_nan());
+        assert_eq!(hv("+.5"), Some(0.5));
+        assert_eq!(hv("+5"), Some(5.0));
+        // `1e39` is finite as an f64; it overflows to inf only where it is stored as a t_float.
+        for (s, v) in [("1.e5", 1e5), ("1e39", 1e39), ("2", 2.0)] {
+            for m in pd_modes.into_iter().chain([CompatMode::Hvcc]) {
+                assert_eq!(atom_float(m, s), Some(v), "{} {:?}", s, m);
+            }
+        }
+        for m in pd_modes.into_iter().chain([CompatMode::Hvcc]) {
+            let z = atom_float(m, "-0").unwrap();
+            assert!(z == 0.0 && z.is_sign_negative(), "{:?}", m);
+            assert_eq!(atom_float(m, "1e"), None, "{:?}", m);
         }
     }
 

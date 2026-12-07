@@ -1,4 +1,4 @@
-//! The pure parts of [`super`]: Pd's `%g` atom text, its float-atom recognition, the
+//! The pure parts of [`super`]: Pd's `%g` atom text, the
 //! literal typing, the conversions and libpd's vectorised `ex_dofact` order.
 use super::*;
 
@@ -18,20 +18,6 @@ fn fmt_g_is_c_percent_g() {
     ];
     for (x, want) in cases {
         assert_eq!(fmt_g(x), want, "{}", x);
-    }
-}
-
-#[test]
-fn pd_float_atoms_follow_binbuf_text() {
-    for s in [
-        "7", "-7", "2.0", "5.", ".5", "-.5", "1e+10", "1E5", "2.5e-3",
-    ] {
-        assert!(pd_float_atom(s).is_some(), "{}", s);
-    }
-    for s in [
-        "+5", "0x10", "inf", "nan", "1e", "-", ".", "$f1", "7.0/2", "1e+",
-    ] {
-        assert!(pd_float_atom(s).is_none(), "{}", s);
     }
 }
 
