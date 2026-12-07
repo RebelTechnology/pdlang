@@ -404,14 +404,39 @@ fn a_float_beside_a_signal_warns_as_a_float() {
             w[0].text
         );
         assert_eq!(carriers(&q).len(), 2);
-        let (_, w) = drop_plain_inlet_messages_named(&meth("bp~ 1000 5", "clear", mode));
+        // A message pdlang does not lower is named.
+        let (_, w) = drop_plain_inlet_messages_named(&meth("bp~ 1000 5", "foo", mode));
         assert!(
             w[0].text.contains(
-                "a `clear` message into signal inlet 0 of `bp~` is not lowered and is ignored"
+                "a `foo` message into signal inlet 0 of `bp~` is not lowered and is ignored"
             ),
             "{}",
             w[0].text
         );
+    }
+}
+
+/// libpd / pdlang mode: a `clear` into `bp~` / `vcf~` beside a signal gets one count carrier (`ClearGen`, their last
+/// carrier: inlet 5 / 3), fed by the box, with no warning and no fc / q carrier or `ft1` route.
+#[test]
+fn a_clear_into_bp_or_vcf_gets_its_count_carrier() {
+    for mode in PD_MODES {
+        for (obj, into) in [("bp~ 1000 5", 5), ("vcf~ 2", 3)] {
+            let (q, w) = drop_plain_inlet_messages_named(&meth(obj, "clear", mode));
+            assert!(w.is_empty(), "{:?}", w);
+            let cs = carriers(&q);
+            assert_eq!(cs.len(), 1, "{}", obj);
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| e.src_node == 3 && e.dst_node == cs[0].index && e.dst_inlet == 0));
+            assert!(q
+                .edges
+                .iter()
+                .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == into));
+            assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::ClearGen));
+            assert!(!q.nodes.iter().any(|n| n.name == "route"));
+        }
     }
 }
 
