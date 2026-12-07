@@ -1483,7 +1483,8 @@ impl ControlPlan {
                     s.name, s.index, d.index, PD_DELWRITE_CLEAR_REFUSAL
                 ));
             }
-            // libpd / pdlang mode: a list into a `log~`'s value inlet, which the desugar leaves on the box.
+            // libpd / pdlang mode: a list into a `log~`'s value inlet that the desugar does not spread over its inlets
+            // (`desugar::spread_main_lists`: a box that may send a symbol atom, a signal on the value inlet).
             if patch.compat.follows_pd()
                 && d.name == "log~"
                 && e.dst_inlet == 0

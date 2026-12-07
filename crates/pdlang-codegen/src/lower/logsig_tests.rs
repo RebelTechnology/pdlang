@@ -614,23 +614,45 @@ fn two_scalar_and_left_unconnected_forms() {
     }
 }
 
-/// A list of two or more atoms into the left inlet of a `log~` (Pd's `obj_list` spreads it over the value and base
-/// inlets) is refused by name in the pd modes, with or without an argument; one atom is the float.
+/// A list of two or more atoms into the left inlet of a `log~` is spread over the value and base inlets in the pd
+/// modes, with or without an argument, as Pd's `obj_list` does: it renders as its second atom into the right inlet and
+/// its first into the left, the atoms past the base dropped; one atom is the float.
 #[test]
-fn list_into_the_value_inlet_is_refused() {
+fn list_into_the_value_inlet_is_spread() {
     let patch = |arg: &str, m: &str| {
         format!(
             "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~{arg};\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X msg 0 0 {m};\n\
              #X connect 2 0 3 0;\n#X connect 3 0 0 0;\n#X connect 0 0 1 0;\n"
         )
     };
+    let apart = |arg: &str, x: &str, base: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#X obj 0 0 log~{arg};\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X msg 0 0 {x};\n\
+             #X msg 0 0 {base};\n#X connect 2 0 4 0;\n#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n\
+             #X connect 4 0 0 1;\n#X connect 0 0 1 0;\n"
+        )
+    };
     for mode in PD_MODES {
-        for (arg, m) in [(" 2", "8 4"), ("", "8 4"), (" 2", "list 8 4")] {
-            let e = refusal(&patch(arg, m), mode);
+        for (arg, m) in [
+            (" 2", "8 4"),
+            ("", "8 4"),
+            (" 2", "list 8 4"),
+            ("", "8 4 7 9"),
+        ] {
+            let (l, _) = run(&patch(arg, m), mode, Precision::Double, 128);
+            let (want, _) = run(&apart(arg, "8", "4"), mode, Precision::Double, 128);
             assert!(
-                e.contains("a list of two or more atoms into `log~`'s value inlet"),
-                "{mode:?} log~{arg} [{m}(: {e}"
+                l.iter().zip(&want).all(|(v, w)| same(*v, *w)),
+                "{mode:?} log~{arg} [{m}(: {:?} want {:?}",
+                &l[..2],
+                &want[..2]
             );
+            if arg.is_empty() {
+                assert!(
+                    l.iter().all(|v| same(*v, pd_scalar(8.0, 4.0))),
+                    "{mode:?} [{m}("
+                );
+            }
         }
         // one atom: the float, through the left inlet's `sig~`
         let (l, _) = run(&patch(" 2", "8"), mode, Precision::Double, 64);

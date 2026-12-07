@@ -760,3 +760,67 @@ fn run_time_mod_and_sin_lower_on_the_queue() {
         .iter()
         .any(|(s, _)| matches!(s, QStmt::Let(_, QE::Un(UnOp::Sin, QV::L(_))))));
 }
+
+/// libpd / pdlang mode: a message box's list into the left inlet of a binop or `dac~` takes a hidden `unpack f f` in
+/// its edge's place (the fan-out order kept), outlet k into inlet k: `unpack` sends right to left, so the inlets 1..
+/// take their atoms before the left inlet, Pd's `obj_list` order. No outlet goes to a signal inlet a signal feeds; a
+/// one-atom box, a box that may send a symbol atom and hvcc mode are left as they are.
+#[test]
+fn a_list_into_a_main_signal_inlet_is_spread_over_the_inlets() {
+    use super::desugar::spread_main_lists;
+    // [loadbang] (0) -> [0.25 0.5 7( (1) -> [+~ 3] (2), [dac~ 1 2] (3), [+~] (5) with [osc~ 9] (4) on its right;
+    // [msg 0.25( (6) and [msg 1 foo( (7) -> [*~] (8).
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 loadbang;\n#X msg 0 0 0.25 0.5 7;\n#X obj 0 0 +~ 3;\n\
+              #X obj 0 0 dac~ 1 2;\n#X obj 0 0 osc~ 9;\n#X obj 0 0 +~;\n#X msg 0 0 0.25;\n#X msg 0 0 1 foo;\n\
+              #X obj 0 0 *~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 3 0;\n#X connect 4 0 5 1;\n\
+              #X connect 1 0 5 0;\n#X connect 0 0 6 0;\n#X connect 6 0 8 0;\n#X connect 0 0 7 0;\n\
+              #X connect 7 0 8 0;\n";
+    for mode in [CompatMode::Pdlang, CompatMode::Libpd] {
+        let mut p = parse_patch(pd).unwrap();
+        p.compat = mode;
+        let q = spread_main_lists(&p);
+        let (u1, u2, u3) = (9, 10, 11);
+        for u in [u1, u2, u3] {
+            let n = q.node(u).expect("an unpack");
+            assert_eq!(
+                (n.name.as_str(), n.args.clone()),
+                ("unpack", vec![Arg::Sym("f".into()); 2]),
+                "{mode:?}"
+            );
+        }
+        assert_eq!(
+            q.edges,
+            vec![
+                e(0, 0, 1, 0),
+                e(1, 0, u1, 0),
+                e(1, 0, u2, 0),
+                e(4, 0, 5, 1),
+                e(1, 0, u3, 0),
+                e(0, 0, 6, 0),
+                e(6, 0, 8, 0),
+                e(0, 0, 7, 0),
+                e(7, 0, 8, 0),
+                e(u1, 0, 2, 0),
+                e(u1, 1, 2, 1),
+                e(u2, 0, 3, 0),
+                e(u2, 1, 3, 1),
+                e(u3, 0, 5, 0),
+            ],
+            "{mode:?}"
+        );
+        // `+~ 3`'s right inlet then takes the 0.5 as its argument (hv2ir's `fc` var, its `sig~ 3`), its left inlet a
+        // `sig~ 0` fed by the unpack's outlet 0.
+        let r = insert_binop_vars(&p);
+        let var_into = |inlet: usize| {
+            r.edges
+                .iter()
+                .find(|x| x.dst_node == 2 && x.dst_inlet == inlet)
+                .map(|x| x.src_node)
+                .expect("a var")
+        };
+        assert!(r.edges.contains(&e(u1, 0, var_into(0), 0)), "{mode:?}");
+        assert!(r.edges.contains(&e(u1, 1, var_into(1), 0)), "{mode:?}");
+    }
+    let p = parse_patch(pd).unwrap();
+    assert_eq!(spread_main_lists(&p), p);
+}
