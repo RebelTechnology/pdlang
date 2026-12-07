@@ -1,6 +1,7 @@
 //! The pd modes' exact `osc~` and `phasor~` of a signal frequency stepped with Pd's double add
-//! (`compile::lowering_has_double_fpu`, the Cortex-M7: `kernels::pd_osc_step_f64`, `kernels::pd_phase_add_f64`)
-//! against the 32-bit form every other target keeps (`kernels::pd_osc_split_sig`, `kernels::pd_step`): both forms
+//! (`compile::lowering_has_double_fpu`, the Cortex-M7: `kernels::pd_osc_step_f64`, `kernels::pd_phase_add_f64`,
+//! and where a run carries the double phase in a register, `kernels::pd_osc_run_sample_f64`,
+//! `kernels::pd_phasor_run_sample_f64`, `eval::pd_phase_run_slots`) against the 32-bit form every other target keeps (`kernels::pd_osc_split_sig`, `kernels::pd_step`): both forms
 //! built on the JIT, the query forced each way around the build, give the same output and the same state (every byte
 //! of the ctx, the phase words with it) after every host call, bit for bit, over a sweep of signal frequencies
 //! (negative, 0, very small, sr/2 and above), in both pd modes and in both loops (the sample loop's tick runs, and the
@@ -231,6 +232,101 @@ fn only_the_double_form_adds_in_double() {
                 mode,
                 on
             );
+        }
+    }
+}
+
+/// In a block loop (a patch with a host receive) and in the tick runs of a loop with no control plan, a signal
+/// `osc~`'s run carries its double phase (`kernels::pd_osc_run_sample_f64`): the samples neither load nor rebuild
+/// the phase words (`pd_osc_step_f64`'s `pdosd_` values), the run's start and end do (`ph.start`, `ph.end`). A
+/// `phasor~` carries it in a block loop only (`kernels::pd_phasor_run_sample_f64`); with no control plan it keeps the
+/// per-sample double add (`pdphd`). The 32-bit form has neither.
+#[test]
+fn a_run_carries_the_double_phase() {
+    let plain = |class: &str| {
+        format!(
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n#X obj 20 110 {};\n\
+             #X connect 0 0 2 0;\n#X connect 2 0 1 0;\n#X connect 2 0 1 1;\n",
+            class
+        )
+    };
+    for (class, run, step) in [
+        ("osc~", "pdosr_sum", "pdosd_"),
+        ("phasor~", "pdphr_sum", "pdphd"),
+    ] {
+        for mode in PD_MODES {
+            for (text, recv) in [
+                (
+                    patch(class, None, Some("ph")),
+                    Some(recvs(None, Some("ph"))),
+                ),
+                (plain(class), None),
+            ] {
+                // The lowering's own IR, its block and value names whole.
+                let ir = |double: bool| {
+                    with_double_fpu(double, || {
+                        pdlang_control::control::with_host_receives(recv.clone(), || {
+                            let c = Context::create();
+                            let m = ctx_module(&c, &text, mode, DEFAULT_MAX_SR);
+                            m.verify().expect("verifies");
+                            m.print_to_string().to_string()
+                        })
+                    })
+                };
+                let (off, on) = (ir(false), ir(true));
+                let what = format!("{} {:?} receives {:?}", class, mode, recv.is_some());
+                assert!(
+                    !off.contains(run) && !off.contains("ph.start"),
+                    "{}\n{}",
+                    what,
+                    off
+                );
+                let carried = recv.is_some() || class == "osc~";
+                assert_eq!(on.contains(run), carried, "{}\n{}", what, on);
+                assert_eq!(on.contains(step), !carried, "{}\n{}", what, on);
+                assert_eq!(on.contains("ph.start"), carried, "{}\n{}", what, on);
+                assert_eq!(on.contains("ph.end"), carried, "{}\n{}", what, on);
+            }
+        }
+    }
+}
+
+/// Several carried phases in one run, beside a `lop~` (whose block count gives a loop with no control plan its place
+/// in the tick): an `osc~` frequency-modulating another (negative frequencies too), a `phasor~`, and, with a host
+/// receive, phase messages into the modulated `osc~` inside runs. Both forms alike, output and state.
+#[test]
+fn several_carried_phases_in_one_run_alike_in_both_forms() {
+    let sr = 48000.0;
+    let input = freq_input(TOTAL);
+    for ph in [None, Some("ph")] {
+        let mut text = String::from(
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n#X obj 20 80 r idle;\n\
+             #X obj 20 110 osc~;\n#X obj 20 140 *~ 2000;\n#X obj 20 170 osc~;\n#X obj 120 110 phasor~;\n\
+             #X obj 20 200 lop~ 1000;\n#X obj 20 230 +~;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n\
+             #X connect 4 0 5 0;\n#X connect 0 0 6 0;\n#X connect 5 0 7 0;\n#X connect 7 0 8 0;\n\
+             #X connect 6 0 8 1;\n#X connect 8 0 1 0;\n#X connect 3 0 1 1;\n",
+        );
+        if let Some(p) = ph {
+            text = text.replace("r idle", &format!("r {}", p));
+            text.push_str("#X connect 2 0 5 1;\n");
+        }
+        let rv = recvs(None, ph);
+        let steps = [
+            Ok(293),
+            Err(("ph", 37, 0.25)),
+            Ok(307),
+            Err(("ph", 5, 0.6)),
+            Ok(TOTAL - 600),
+        ];
+        let steps: &[Result<usize, (&str, usize, f32)>] = match ph {
+            Some(_) => &steps,
+            None => &[Ok(TOTAL)],
+        };
+        for mode in PD_MODES {
+            for split in splits() {
+                let what = format!("phase {:?} {:?} split {:?}", ph, mode, split);
+                both(&text, mode, &rv, sr, &input, steps, &split, &what);
+            }
         }
     }
 }

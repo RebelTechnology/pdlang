@@ -531,6 +531,30 @@ pub(super) fn emit_block_loop<'ctx>(
     // With a block loop, the `tabosc4~`s' run start: a block between the header and the body, filled once the body
     // has shown which of them step in runs.
     let tr_start = (tabo_run && blk_b.is_some()).then(|| ctx.append_basic_block(func, "tr.start"));
+    // On a target with a double-precision FPU, a signal-frequency exact pd `osc~` stepped in tick runs, and in a
+    // block loop a signal-frequency pd `phasor~`, carry their double phase over a run (`eval::pd_phase_run_slots`):
+    // in a slot each (an entry alloca, a register after mem2reg) that the run's start (`ph.start`, between the
+    // run's header and its body, filled once the body has shown which slots step so) loads from the slot's words and
+    // the run's end (`ph.end`, before the tick-run end's rounding) stores back. Only where no write to the words
+    // comes inside a run: a block loop, whose header delivers every message, or a loop with no control plan.
+    let ph_slots: Vec<(usize, PointerValue<'ctx>)> =
+        if !cut && (blk_b.is_some() || (tr_on && ctl.is_none())) {
+            super::eval::pd_phase_run_slots(module, oscs)
+                .into_iter()
+                .map(|s| {
+                    let nm = format!("ph{}.d", s);
+                    let a = if in_entry {
+                        builder.build_alloca(ctx.f64_type(), &nm).unwrap()
+                    } else {
+                        entry_alloca(builder, ctx.f64_type(), &nm)
+                    };
+                    (s, a)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let ph_start = (!ph_slots.is_empty()).then(|| ctx.append_basic_block(func, "ph.start"));
     // A pd-mode `vd~` / `delread4~` reads `fn = 63 - t`, `t` the sample's index in the tick (`DelayRt::pd_tick`'s
     // cell). Off a cut tick the loop keeps `fn` itself in a slot (a register after mem2reg): `63 - t` of the cell at
     // the call's first sample, stepped down by 1 mod 64 after each sample (as the cell steps up), and written back to
@@ -925,7 +949,7 @@ pub(super) fn emit_block_loop<'ctx>(
             run_pos_end = Some((low, jend));
         }
         builder
-            .build_unconditional_branch(tr_start.or(run_pick).unwrap_or(ibody))
+            .build_unconditional_branch(ph_start.or(tr_start).or(run_pick).unwrap_or(ibody))
             .unwrap();
     } else {
         let to = tr_hdr.unwrap_or(ibody);
@@ -1009,6 +1033,16 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         if tabo_run {
             cache.insert(super::eval::PD_TABOSC_RUN_KEY, f32t.const_zero());
+        }
+        for (s, a) in &ph_slots {
+            let d = builder
+                .build_load(ctx.f64_type(), *a, &format!("ph{}.v", s))
+                .unwrap()
+                .into_float_value();
+            cache.insert(pd_phase_run_key(*s), d);
+        }
+        if !ph_slots.is_empty() && blk_on {
+            cache.insert(super::eval::PD_PHASOR_RUN_KEY, f32t.const_zero());
         }
         if let (true, Some((_, hs))) = (hip_copy, &hip_run) {
             for &(s, c, n) in hs.iter() {
@@ -2688,6 +2722,24 @@ pub(super) fn emit_block_loop<'ctx>(
             }
             _ => {}
         }
+        // `ph_slots`: a slot whose object stepped the double keeps the next one; an unread seed goes.
+        for (s, a) in &ph_slots {
+            let seed = cache.remove(&pd_phase_run_key(*s));
+            match cache.get(&pd_phase_run_next_key(*s)) {
+                Some(next) => {
+                    builder.build_store(*a, *next).unwrap();
+                }
+                None => {
+                    if let Some(i) = seed.and_then(|v| v.as_instruction()) {
+                        assert!(
+                            i.get_first_use().is_none(),
+                            "a carried phase read without its next value"
+                        );
+                        i.erase_from_basic_block();
+                    }
+                }
+            }
+        }
         builder.build_unconditional_branch(latch_bb).unwrap();
         copy_caches.push(cache);
         copy_counters.push(i_cur);
@@ -2814,6 +2866,29 @@ pub(super) fn emit_block_loop<'ctx>(
             .build_unconditional_branch(run_pick.unwrap_or(ibody))
             .unwrap();
     }
+    // The `ph_slots` the body stepped in double, by slot, each with whether it is an exact `osc~` (one that also
+    // stepped in the tick run) or a `phasor~`.
+    let ph_used: Vec<(usize, PointerValue<'ctx>, bool)> = ph_slots
+        .iter()
+        .filter(|(s, _)| cache.contains_key(&pd_phase_run_next_key(*s)))
+        .map(|(s, a)| (*s, *a, tr_oscs.contains(s)))
+        .collect();
+    if let Some(ps) = ph_start {
+        builder.position_at_end(ps);
+        for (s, a, osc) in &ph_used {
+            let d = super::pd_phase_run_load(
+                builder,
+                i32t,
+                oscs[*s].phase_ptr,
+                *osc,
+                &format!("ph{}.ld", s),
+            );
+            builder.build_store(*a, d).unwrap();
+        }
+        builder
+            .build_unconditional_branch(tr_start.or(run_pick).unwrap_or(ibody))
+            .unwrap();
+    }
     if let Some(th) = tr_hdr {
         // No block loop: the run ends at the tick's end (the first filter's count, else the first osc~'s, else the
         // first tabosc4~'s, says where the run starts in it) or at the call's end, whichever comes first.
@@ -2854,7 +2929,7 @@ pub(super) fn emit_block_loop<'ctx>(
             run_pos_end = Some((pos, jend));
         }
         builder
-            .build_unconditional_branch(run_pick.unwrap_or(ibody))
+            .build_unconditional_branch(ph_start.or(run_pick).unwrap_or(ibody))
             .unwrap();
     }
     if tr_slots.is_empty() && tr_oscs.is_empty() && tr_tabos.is_empty() {
@@ -2871,6 +2946,31 @@ pub(super) fn emit_block_loop<'ctx>(
     // After a tick run: the run-end block, else the loop check.
     let run_end = run_pos_end.map(|_| ctx.append_basic_block(func, "tr.end"));
     let mut after = run_end.unwrap_or(icheck);
+    // The run's end of each `ph_used` slot: its words from the run's last double phase, before the tick-run end
+    // rounds an `osc~`'s phase.
+    if !ph_used.is_empty() {
+        let bt = ctx.append_basic_block(func, "ph.end");
+        let next = after;
+        after = bt;
+        let cur = builder.get_insert_block().expect("a block");
+        builder.position_at_end(bt);
+        for (s, a, osc) in &ph_used {
+            let d = builder
+                .build_load(ctx.f64_type(), *a, &format!("ph{}.e", s))
+                .unwrap()
+                .into_float_value();
+            super::pd_phase_run_store(
+                builder,
+                i32t,
+                oscs[*s].phase_ptr,
+                d,
+                *osc,
+                &format!("ph{}.st", s),
+            );
+        }
+        builder.build_unconditional_branch(next).unwrap();
+        builder.position_at_end(cur);
+    }
     // The block loop's run end: each pd-mode `tabwrite~` the run stepped (`tabw_run`) commits the writes it staged
     // over a tick when the run ends that tick, then on to the tick-run end or the loop check.
     let tabw_ends: Vec<(usize, &super::eval::TabW)> = g

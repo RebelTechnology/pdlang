@@ -1409,6 +1409,201 @@ pub(super) fn pd_phase_add_f64<'ctx>(
     (nlo, nhi)
 }
 
+/// The double whose bit pattern is `hi` over `lo`.
+fn f64_of_words<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    hi: IntValue<'ctx>,
+    lo: IntValue<'ctx>,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let c = i32t.get_context();
+    let i64t = c.i64_type();
+    let h64 = builder
+        .build_int_z_extend(hi, i64t, &format!("{}_h64", name))
+        .unwrap();
+    let hs = builder
+        .build_left_shift(h64, i64t.const_int(32, false), &format!("{}_hs", name))
+        .unwrap();
+    let l64 = builder
+        .build_int_z_extend(lo, i64t, &format!("{}_l64", name))
+        .unwrap();
+    let bits = builder
+        .build_or(hs, l64, &format!("{}_bits", name))
+        .unwrap();
+    builder
+        .build_bit_cast(bits, c.f64_type(), &format!("{}_d", name))
+        .unwrap()
+        .into_float_value()
+}
+
+/// The (low, high) 32-bit words of the double `d`'s bit pattern.
+fn words_of_f64<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    d: FloatValue<'ctx>,
+    name: &str,
+) -> (IntValue<'ctx>, IntValue<'ctx>) {
+    let i64t = i32t.get_context().i64_type();
+    let nb = builder
+        .build_bit_cast(d, i64t, &format!("{}_nb", name))
+        .unwrap()
+        .into_int_value();
+    let lo = builder
+        .build_int_truncate(nb, i32t, &format!("{}_lo", name))
+        .unwrap();
+    let nbh = builder
+        .build_right_shift(
+            nb,
+            i64t.const_int(32, false),
+            false,
+            &format!("{}_nbh", name),
+        )
+        .unwrap();
+    let hi = builder
+        .build_int_truncate(nbh, i32t, &format!("{}_hi", name))
+        .unwrap();
+    (lo, hi)
+}
+
+/// The double phase a run carries for a pd osc slot at `phase_ptr` on a target with a double-precision FPU
+/// (`abi::emit_block_loop`), read from the slot's words at the run's start: for an exact `osc~` (`osc`) the double of
+/// [`pd_osc_step_f64`], `0x42880000 | word 0 >> 21` over `word 0 << 11 | word 1` (2^-43 cycles a unit), for a
+/// `phasor~` that of its signal step, `0x43380000` over word 0 (2^-32 cycles a unit). Each sample of the run then
+/// adds its step to it as Pd adds it to its `dphase` ([`pd_osc_run_sample_f64`], [`pd_phasor_run_sample_f64`]), with
+/// no store and no rebuild, and the run's end stores it back ([`pd_phase_run_store`]). Within the double's binade
+/// (a run's steps below 255 cycles in all for an `osc~`, 2^19 for a `phasor~`) the sum keeps the unit and each add
+/// rounds as the per-sample form's does (the two sums differ by whole cycles, a multiple of an even number of
+/// units), so the samples and the stored words are bit for bit the per-sample form's.
+pub(super) fn pd_phase_run_load<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    osc: bool,
+    name: &str,
+) -> FloatValue<'ctx> {
+    let hi0 = builder
+        .build_load(i32t, phase_ptr, &format!("{}_w0", name))
+        .unwrap()
+        .into_int_value();
+    if !osc {
+        return f64_of_words(builder, i32t, i32t.const_int(0x4338_0000, false), hi0, name);
+    }
+    let lop = pd_osc_word(builder, i32t, phase_ptr, 1, &format!("{}_w1p", name));
+    let lo0 = builder
+        .build_load(i32t, lop, &format!("{}_w1", name))
+        .unwrap()
+        .into_int_value();
+    let top = builder
+        .build_right_shift(
+            hi0,
+            i32t.const_int(21, false),
+            false,
+            &format!("{}_top", name),
+        )
+        .unwrap();
+    let dhi = builder
+        .build_or(
+            top,
+            i32t.const_int(0x4288_0000, false),
+            &format!("{}_dhi", name),
+        )
+        .unwrap();
+    let his = builder
+        .build_left_shift(hi0, i32t.const_int(11, false), &format!("{}_his", name))
+        .unwrap();
+    let dlo = builder
+        .build_or(his, lo0, &format!("{}_dlo", name))
+        .unwrap();
+    f64_of_words(builder, i32t, dhi, dlo, name)
+}
+
+/// The run's end of [`pd_phase_run_load`]: the slot's words from the run's last double phase `d`, an exact `osc~`'s
+/// word 0 and word 1 (as [`pd_osc_step_f64`] splits its sum), a `phasor~`'s word 0 (the low word: Pd's block-end
+/// `x_phase`, the phase less its whole cycles). An `osc~`'s tick-end rounding follows where the run ends a tick
+/// (`abi::emit_tick_run_end`, [`pd_osc_tick_round`]).
+pub(super) fn pd_phase_run_store<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    d: FloatValue<'ctx>,
+    osc: bool,
+    name: &str,
+) {
+    let (nlo, nhi) = words_of_f64(builder, i32t, d, name);
+    if !osc {
+        builder.build_store(phase_ptr, nlo).unwrap();
+        return;
+    }
+    let lo2 = builder
+        .build_and(nlo, i32t.const_int(2047, false), &format!("{}_lo2", name))
+        .unwrap();
+    let nl = builder
+        .build_right_shift(
+            nlo,
+            i32t.const_int(11, false),
+            false,
+            &format!("{}_nl", name),
+        )
+        .unwrap();
+    let nh = builder
+        .build_left_shift(nhi, i32t.const_int(21, false), &format!("{}_nh", name))
+        .unwrap();
+    let next = builder.build_or(nl, nh, &format!("{}_next", name)).unwrap();
+    let lop = pd_osc_word(builder, i32t, phase_ptr, 1, &format!("{}_w1p", name));
+    builder.build_store(phase_ptr, next).unwrap();
+    builder.build_store(lop, lo2).unwrap();
+}
+
+/// One sample of an exact pd `osc~` of a signal frequency whose run carries its double phase `d`
+/// ([`pd_phase_run_load`]): [`pd_osc_out`] at the phase, read off the double's bits (the table index is the high
+/// word's low 11 bits, the 32 bits below it the low word), and the next double phase, `d` plus the step `q_in`
+/// (2^-32 cycles, f32) extended exactly; returns (output, next).
+pub(super) fn pd_osc_run_sample_f64<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    d: FloatValue<'ctx>,
+    q_in: FloatValue<'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let (lo, hi) = words_of_f64(builder, i32t, d, "pdosr");
+    let idx = builder
+        .build_and(hi, i32t.const_int(2047, false), "pdosr_idx")
+        .unwrap();
+    let frf = builder
+        .build_unsigned_int_to_float(lo, f32t, "pdosr_frf")
+        .unwrap();
+    let frac = builder
+        .build_float_mul(frf, f32t.const_float(2.0f64.powi(-32)), "pdosr_frac")
+        .unwrap();
+    let out = pd_tab_lerp(module, builder, f32t, i32t, idx, frac);
+    let s = builder
+        .build_float_ext(q_in, d.get_type(), "pdosr_s")
+        .unwrap();
+    let next = builder.build_float_add(d, s, "pdosr_sum").unwrap();
+    (out, next)
+}
+
+/// One sample of a pd `phasor~` of a signal frequency whose run carries its double phase `d`
+/// ([`pd_phase_run_load`]): [`pd_phase_out`] of the double's low word, and `d` plus the step `q_in` (2^-32 cycles,
+/// f32) extended exactly; returns (output, next).
+pub(super) fn pd_phasor_run_sample_f64<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    d: FloatValue<'ctx>,
+    q_in: FloatValue<'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let (lo, _) = words_of_f64(builder, i32t, d, "pdphr");
+    let out = pd_phase_out(builder, f32t, lo);
+    let s = builder
+        .build_float_ext(q_in, d.get_type(), "pdphr_s")
+        .unwrap();
+    let next = builder.build_float_add(d, s, "pdphr_sum").unwrap();
+    (out, next)
+}
+
 /// Store an exact pd `osc~` slot's next phase (`next`, word 0, and `lo2`, word 1; [`PD_OSC_WORDS`]) after a
 /// sample: as it is in a tick run (`run`), else with the block count advanced and Pd's block-end wrap after the
 /// `period`th sample of a block.

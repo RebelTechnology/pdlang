@@ -1097,7 +1097,14 @@ fn eval_osc_sig<'ctx>(
                 // A signal-driven osc~ is always exact.
                 let run = pd_osc_runs(module, cache, false, o.node_index);
                 let period = pd_osc_period(module, o.node_index);
-                let out = if crate::compile::lowering_has_double_fpu() {
+                let carried = cache.get(&pd_phase_run_key(*i)).copied().filter(|_| run);
+                let out = if let Some(d) = carried {
+                    // The run carries the double phase (`pd_phase_run_slots`): no load, rebuild or store.
+                    let (out, next) =
+                        super::pd_osc_run_sample_f64(module, builder, f32t, i32t, d, xs);
+                    cache.insert(pd_phase_run_next_key(*i), next);
+                    out
+                } else if crate::compile::lowering_has_double_fpu() {
                     // A double-precision FPU: Pd's double add of the step (kernels.rs `pd_osc_step_f64`).
                     super::pd_osc_step_f64(
                         module,
@@ -1213,6 +1220,18 @@ fn eval_phasor_sig<'ctx>(
             if o.pd {
                 // -fcompat=libpd: Pd's d_osc.c phasor_perform: out = the
                 // phase rounded to the nearest float; dphase += in * conv, rounded to the 2^-32 grid.
+                let carried = cache
+                    .get(&pd_phase_run_key(*i))
+                    .copied()
+                    .filter(|_| cache.contains_key(&PD_PHASOR_RUN_KEY));
+                if let Some(d) = carried {
+                    // The run carries the double phase (`pd_phase_run_slots`): no load, rebuild or store.
+                    let xs = builder.build_float_mul(x, f2sc, "pdphs_x").unwrap();
+                    let (out, next) = super::pd_phasor_run_sample_f64(builder, f32t, i32t, d, xs);
+                    cache.insert(pd_phase_run_next_key(*i), next);
+                    cache.insert(sig.memo_key(), out);
+                    return out;
+                }
                 let phase = builder
                     .build_load(i32t, o.phase_ptr, "pdphs_phase")
                     .unwrap()
@@ -1977,8 +1996,10 @@ fn eval_gate<'ctx>(
             builder.build_conditional_branch(on, b_on, b_end).unwrap();
             builder.position_at_end(b_on);
             // A filter in the canvas runs only while it is on, so its block count is not the loop's place in the
-            // tick: it counts and flushes per sample ([`PD_TICK_RUN_KEY`] off inside the branch).
+            // tick: it counts and flushes per sample ([`PD_TICK_RUN_KEY`] off inside the branch). A `phasor~` in it
+            // steps its words, as a sample it skips leaves them ([`PD_PHASOR_RUN_KEY`] off too).
             let tick_run = cache.remove(&PD_TICK_RUN_KEY);
+            let phasor_run = cache.remove(&PD_PHASOR_RUN_KEY);
             let before: std::collections::HashSet<MemoKey> = cache.keys().copied().collect();
             let vals: Vec<(MemoKey, FloatValue<'ctx>)> = g
                 .exits
@@ -1996,6 +2017,9 @@ fn eval_gate<'ctx>(
             cache.retain(|k, _| before.contains(k));
             if let Some(v) = tick_run {
                 cache.insert(PD_TICK_RUN_KEY, v);
+            }
+            if let Some(v) = phasor_run {
+                cache.insert(PD_PHASOR_RUN_KEY, v);
             }
             for (k, v) in vals {
                 let phi = builder.build_phi(f32t, "sw.out").unwrap();
@@ -2660,6 +2684,34 @@ pub(super) fn pd_tick_run_tabosc(key: MemoKey, v: FloatValue<'_>) -> Option<(usi
 /// every message that reaches the object before the run's first sample (a block loop, whose header delivers them,
 /// or a loop with no run-time queue).
 pub(super) const PD_TABOSC_RUN_KEY: MemoKey = MemoKey::TaboscRun;
+
+/// A run that carries a pd osc slot's double phase in a register, on a target with a double-precision FPU
+/// (`compile::lowering_has_double_fpu`). `abi::emit_block_loop` seeds each sample with [`pd_phase_run_key`]`(slot)`,
+/// the slot's double phase at the sample's start (`kernels::pd_phase_run_load`, an entry alloca's value: a register
+/// after mem2reg), where a run's start sees every write to the slot's words before the run's first sample and none
+/// comes inside the run: a block loop (its header delivers every message, a phase message among them) or a loop with
+/// no control plan, never a cut tick. A signal-frequency exact `osc~` that steps in the tick run ([`pd_osc_runs`])
+/// and, in a block loop ([`PD_PHASOR_RUN_KEY`]), a signal-frequency pd `phasor~` then step the double
+/// (`kernels::pd_osc_run_sample_f64`, `kernels::pd_phasor_run_sample_f64`) and record the next one under
+/// [`pd_phase_run_next_key`]`(slot)`, which the loop keeps for the next sample; the run's end stores the slot's
+/// words from it (`kernels::pd_phase_run_store`) before an `osc~`'s tick-end rounding. Every other `osc~` and
+/// `phasor~` (a message-driven or constant frequency, a switched canvas, a canvas below one tick) steps its words.
+/// Returns the slots that may carry one, by slot (the pd slots that are not 1-word); none off such a target.
+pub(super) fn pd_phase_run_slots(module: &Module<'_>, oscs: &[OscInstance<'_>]) -> Vec<usize> {
+    if !crate::compile::lowering_has_double_fpu() {
+        return Vec::new();
+    }
+    oscs.iter()
+        .enumerate()
+        .filter(|(_, o)| o.pd && !pd_osc_1word_node(module, o.node_index))
+        .map(|(s, _)| s)
+        .collect()
+}
+
+/// Present when a signal-frequency pd `phasor~` may carry its double phase over a run ([`pd_phase_run_slots`]): only in a
+/// block loop, whose runs all end in the loop's run end (a loop with no block loop has runs only where a filter, an
+/// `osc~` or a `tabosc4~` counts its place in the tick).
+pub(super) const PD_PHASOR_RUN_KEY: MemoKey = MemoKey::PhasorRun;
 
 /// Name of the module named metadata listing (one string node each) the `/~` boxes of Pd's scalar class in a libpd /
 /// pdlang module: `over_new` (`src/d_arithmetic.c`) makes a `/~` with any creation argument the scalar class, whose

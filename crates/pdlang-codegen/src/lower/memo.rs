@@ -102,6 +102,13 @@ pub(crate) enum MemoKey {
     TickRunTabosc { slot: u32 },
     /// Present when a pd-mode `tabosc4~` of a fixed-length table may step in tick runs.
     TaboscRun,
+    /// The double phase of a pd osc slot that a run carries (an f64 value: the phase at the sample's start), seeded
+    /// by a loop whose runs keep the phase in a register (`abi::emit_block_loop`, `eval::PD_PHASE_RUN`).
+    PhaseRun { slot: u32 },
+    /// The double phase after the sample's step of a slot seeded with [`MemoKey::PhaseRun`] (an f64 value).
+    PhaseRunNext { slot: u32 },
+    /// Present when a pd `phasor~` slot may carry its double phase over a run ([`MemoKey::PhaseRun`]).
+    PhasorRun,
     /// A pd-mode `hip~` slot the sample stepped with its per-sample `coef < 1` test (its value is the slot's `k`).
     HipStep { slot: u32 },
     /// The cutoff in Hz such a `hip~` slot's coefficient was made from this sample (a queue cell's or a carrier's),
@@ -304,6 +311,14 @@ pub(crate) fn pd_tick_run_osc_key(slot: usize) -> MemoKey {
 /// [`MemoKey::TickRunTabosc`].
 pub(crate) fn pd_tick_run_tabosc_key(slot: usize) -> MemoKey {
     MemoKey::TickRunTabosc { slot: small(slot) }
+}
+/// [`MemoKey::PhaseRun`].
+pub(crate) fn pd_phase_run_key(slot: usize) -> MemoKey {
+    MemoKey::PhaseRun { slot: small(slot) }
+}
+/// [`MemoKey::PhaseRunNext`].
+pub(crate) fn pd_phase_run_next_key(slot: usize) -> MemoKey {
+    MemoKey::PhaseRunNext { slot: small(slot) }
 }
 /// [`MemoKey::HipStep`].
 pub(crate) fn hip_step_key(slot: usize) -> MemoKey {

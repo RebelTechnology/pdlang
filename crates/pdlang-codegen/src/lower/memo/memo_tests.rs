@@ -45,6 +45,8 @@ fn families() -> Vec<Family> {
         ("tick_run_slot", 1, |a, _, _| pd_tick_run_slot_key(a)),
         ("tick_run_osc", 1, |a, _, _| pd_tick_run_osc_key(a)),
         ("tick_run_tabosc", 1, |a, _, _| pd_tick_run_tabosc_key(a)),
+        ("phase_run", 1, |a, _, _| pd_phase_run_key(a)),
+        ("phase_run_next", 1, |a, _, _| pd_phase_run_next_key(a)),
     ]
 }
 
@@ -106,7 +108,12 @@ fn keys_of_different_families_are_distinct() {
         .count()
         * NODES.len();
     assert_eq!(all.len(), n - repeats);
-    for flag in [MemoKey::TabrecvTick, MemoKey::TickRun, MemoKey::TaboscRun] {
+    for flag in [
+        MemoKey::TabrecvTick,
+        MemoKey::TickRun,
+        MemoKey::TaboscRun,
+        MemoKey::PhasorRun,
+    ] {
         assert!(all.insert(flag), "{flag:?}");
     }
 }
