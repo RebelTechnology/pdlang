@@ -2212,6 +2212,10 @@ impl<'a> Sim<'a> {
         Ok(())
     }
 
+    /// A message into `node`'s `inlet`: the dispatcher. Its checks (the depth and message-count refusals, the pd
+    /// modes' entry posts and refusals), the primitives, then one test per object family in the order the single
+    /// function tested its arms, each calling the family function that holds those arms unchanged
+    /// (docs/ARCHITECTURE.md 1.3); `send_value_obj` re-tests its own arms in file order and ends in `unreachable!`.
     fn send_inner(
         &mut self,
         node: usize,
@@ -2223,28 +2227,7 @@ impl<'a> Sim<'a> {
     ) -> Result<(), String> {
         let n = self.node(node)?;
         if depth > MAX_DEPTH_SIM {
-            // a loop re-enters an object whose send is still in progress; a deep chain passes each object once
-            let sim = self as *const Self as usize;
-            let looped = SEND_PATH.with(|p| {
-                let mut nodes: Vec<usize> = p
-                    .borrow()
-                    .iter()
-                    .filter(|&&(s, _)| s == sim)
-                    .map(|&(_, k)| k)
-                    .collect();
-                let all = nodes.len();
-                nodes.sort_unstable();
-                nodes.dedup();
-                nodes.len() < all
-            });
-            return Err(cerr(
-                n,
-                &if looped {
-                    SIM_LOOP_REFUSAL.to_string()
-                } else {
-                    sim_depth_refusal()
-                },
-            ));
+            return Err(self.sim_depth_err(n));
         }
         self.sends += 1;
         if self.sends > MAX_SENDS {
@@ -2257,12 +2240,100 @@ impl<'a> Sim<'a> {
                 ),
             ));
         }
+        if self.send_pd_entry(node, inlet, msg, cur, ops, depth)? {
+            return Ok(());
+        }
+        if self.prim(n, inlet, msg, cur, ops, depth)? {
+            return Ok(());
+        }
+        if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
+            return self.send_embedded_read(n, node, rd, cur, ops, depth);
+        }
+        let pd = self.patch.compat.follows_pd();
+        if n.kind == NodeKind::Object
+            && (is_expr_obj(n)
+                || binop_of_mode(&n.name, pd).is_some()
+                || unop_of_mode(&n.name, pd).is_some()
+                || float_obj_value(n).is_some()
+                || is_bang_obj(n))
+        {
+            return self.send_value_obj(node, inlet, msg, cur, ops, depth);
+        }
+        if n.kind == NodeKind::Placeholder && n.name == "msg" {
+            return self.send_msg_box(node, inlet, msg, cur, ops, depth);
+        }
+        if self.tq.is_some() && self.timed_send(n, inlet, msg, depth)? {
+            return Ok(());
+        }
+        match n.name.as_str() {
+            "line" if self.line_static => self.pd_line_send(n, node, inlet, msg, cur, ops, depth),
+            "t" | "trigger" if self.pd_static() => self.pd_trigger(n, msg, cur, ops, depth),
+            "t" | "trigger" => self.send_trigger(n, node, msg, cur, ops, depth),
+            "s" | "send" => self.send_bus(n, node, msg, cur, ops, depth),
+            "del" | "delay" => self.send_del(n, node, inlet, msg, cur),
+            "line~" => self.send_line_tilde(n, node, inlet, msg, ops),
+            "phasor~" => self.send_phasor(n, node, inlet, msg, ops),
+            "sig~" => self.send_sig(node, inlet, msg, ops),
+            "osc~" => self.send_osc(n, node, inlet, msg, ops),
+            "print" => self.send_print(n, inlet, msg, cur, ops),
+            _ => Err(cerr(
+                n,
+                "receives a control message but is not a supported control target (msg, t, \
+                 del, line~, phasor~)",
+            )),
+        }
+    }
+
+    /// The refusal of a send past [`MAX_DEPTH_SIM`] levels: a loop's when the send path holds a node twice, the
+    /// depth's otherwise.
+    fn sim_depth_err(&self, n: &Node) -> String {
+        // a loop re-enters an object whose send is still in progress; a deep chain passes each object once
+        let sim = self as *const Self as usize;
+        let looped = SEND_PATH.with(|p| {
+            let mut nodes: Vec<usize> = p
+                .borrow()
+                .iter()
+                .filter(|&&(s, _)| s == sim)
+                .map(|&(_, k)| k)
+                .collect();
+            let all = nodes.len();
+            nodes.sort_unstable();
+            nodes.dedup();
+            nodes.len() < all
+        });
+        cerr(
+            n,
+            &if looped {
+                SIM_LOOP_REFUSAL.to_string()
+            } else {
+                sim_depth_refusal()
+            },
+        )
+    }
+
+    /// The pd modes' checks before the primitives: a further inlet's method by name, a bang into a class with no
+    /// bang method, a lifted class's refusals and a symbol into a box not ready for one. `Ok(true)`: the message was
+    /// taken (sent on or posted).
+    fn send_pd_entry(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<bool, String> {
+        let n = self.node(node)?;
         // A further inlet's method sent by name into the left inlet (`[ft1 20(` into `delay`) is that inlet's message.
         if inlet == 0 && n.kind == NodeKind::Object && self.patch.compat.follows_pd() {
             match super::msg::pd_inlet_method_m(&n.name, msg) {
-                Some(Ok(m)) => return self.send_inner(node, 1, &[m], cur, ops, depth),
+                Some(Ok(m)) => {
+                    return self
+                        .send_inner(node, 1, &[m], cur, ops, depth)
+                        .map(|()| true)
+                }
                 // A lone `ft1` or a symbol argument: Pd's "bad arguments" post, nothing sent.
-                Some(Err(words)) => return self.pd_badarg_post(n, words, cur, ops),
+                Some(Err(words)) => return self.pd_badarg_post(n, words, cur, ops).map(|()| true),
                 None => {}
             }
         }
@@ -2272,7 +2343,7 @@ impl<'a> Sim<'a> {
             if let Some((_, c)) = self.syn_origin.get(&node) {
                 if pd_no_bang_entry(c, &n.name) {
                     let c = c.clone();
-                    return self.pd_bang_post(n, &c, cur, ops);
+                    return self.pd_bang_post(n, &c, cur, ops).map(|()| true);
                 }
             }
         }
@@ -2293,488 +2364,590 @@ impl<'a> Sim<'a> {
                 .map_or(n.name.as_str(), |(_, c)| c.as_str());
             return Err(cerr(n, &pd_sym_sink_refusal(class)));
         }
-        if self.prim(n, inlet, msg, cur, ops, depth)? {
-            return Ok(());
+        Ok(false)
+    }
+
+    /// An embedded `soundfiler read` (soundfiler.rs): Pd's posts, then the info list, then the frames.
+    fn send_embedded_read(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        rd: super::soundfiler::EmbeddedRead,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() {
+            return Err(cerr(n, super::soundfiler::SF_RUNTIME_REFUSAL));
         }
-        if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
-            // An embedded `soundfiler read` (soundfiler.rs): Pd's posts, then the info list, then the frames.
-            if cur.is_some() {
-                return Err(cerr(n, super::soundfiler::SF_RUNTIME_REFUSAL));
-            }
-            for (label, words) in rd.posts {
-                ops.push(CtlOp::Print {
-                    label,
-                    atoms: words.into_iter().map(MAtom::Sym).collect(),
-                });
-            }
-            let mut info: Vec<MAtom> = rd.info.iter().map(|v| MAtom::F(*v as f32)).collect();
-            info.push(MAtom::Sym(rd.endian));
-            self.emit(node, 1, &info, cur, ops, depth)?;
-            return self.emit(node, 0, &[MAtom::F(rd.frames as f32)], cur, ops, depth);
+        for (label, words) in rd.posts {
+            ops.push(CtlOp::Print {
+                label,
+                atoms: words.into_iter().map(MAtom::Sym).collect(),
+            });
         }
-        if n.kind == NodeKind::Object {
-            if is_expr_obj(n) {
-                return self.expr_obj(n, inlet, msg, cur, ops, depth);
-            }
-            let pd = self.patch.compat.follows_pd();
-            if let Some(op) = binop_of_mode(&n.name, pd) {
-                return self.binop(n, op, inlet, msg, cur, ops, depth);
-            }
-            if let Some(op) = unop_of_mode(&n.name, pd) {
-                return self.unop(n, op, inlet, msg, cur, ops, depth);
-            }
-            if let Some(v) = float_obj_value(n) {
-                return self.float_var(n, v, inlet, msg, cur, ops, depth);
-            }
-            if is_bang_obj(n) {
-                // `HV_CAST_BANG`: any message on its one inlet becomes a bang.
-                if inlet != 0 {
-                    return Err(cerr(
-                        n,
-                        &format!("`bang` has one inlet (no inlet {})", inlet),
-                    ));
-                }
-                return self.emit(node, 0, &[MAtom::Bang], cur, ops, depth);
-            }
+        let mut info: Vec<MAtom> = rd.info.iter().map(|v| MAtom::F(*v as f32)).collect();
+        info.push(MAtom::Sym(rd.endian));
+        self.emit(node, 1, &info, cur, ops, depth)?;
+        self.emit(node, 0, &[MAtom::F(rd.frames as f32)], cur, ops, depth)
+    }
+
+    /// The value objects: a control `expr`, the control binops and unops, `float` and `bang`.
+    fn send_value_obj(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let n = self.node(node)?;
+        if is_expr_obj(n) {
+            return self.expr_obj(n, inlet, msg, cur, ops, depth);
         }
-        if n.kind == NodeKind::Placeholder && n.name == "msg" {
-            let pd = self.pd_static();
-            let allow = pd || self.print_only.contains(&node);
-            if pd {
-                if self.pd_msg_method(n, node, inlet, msg)? {
+        let pd = self.patch.compat.follows_pd();
+        if let Some(op) = binop_of_mode(&n.name, pd) {
+            return self.binop(n, op, inlet, msg, cur, ops, depth);
+        }
+        if let Some(op) = unop_of_mode(&n.name, pd) {
+            return self.unop(n, op, inlet, msg, cur, ops, depth);
+        }
+        if let Some(v) = float_obj_value(n) {
+            return self.float_var(n, v, inlet, msg, cur, ops, depth);
+        }
+        if is_bang_obj(n) {
+            // `HV_CAST_BANG`: any message on its one inlet becomes a bang.
+            if inlet != 0 {
+                return Err(cerr(
+                    n,
+                    &format!("`bang` has one inlet (no inlet {})", inlet),
+                ));
+            }
+            return self.emit(node, 0, &[MAtom::Bang], cur, ops, depth);
+        }
+        unreachable!("send_value_obj: not a value object")
+    }
+
+    /// A message box: its pd-mode methods and `set` contents, each `;`-free part of a box a `;` split, or its body,
+    /// the `$k` from the incoming message.
+    fn send_msg_box(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let n = self.node(node)?;
+        let pd = self.pd_static();
+        let allow = pd || self.print_only.contains(&node);
+        if pd {
+            if self.pd_msg_method(n, node, inlet, msg)? {
+                return Ok(());
+            }
+            if let Some(atoms) = self.msg_set.get(&node).cloned() {
+                // A box `set` emptied sends nothing (`binbuf_eval` of an empty binbuf).
+                if atoms.is_empty() {
                     return Ok(());
                 }
-                if let Some(atoms) = self.msg_set.get(&node).cloned() {
-                    // A box `set` emptied sends nothing (`binbuf_eval` of an empty binbuf).
-                    if atoms.is_empty() {
-                        return Ok(());
+                return self.emit(node, 0, &pd_box_msg(atoms), cur, ops, depth);
+            }
+        }
+        // Pd's `message_*` methods hand `binbuf_eval` the atoms without the selector, and `message_bang` none
+        // (also on the pd modes' timed path, which takes no symbol message).
+        let args;
+        let msg: &[MAtom] = if pd {
+            args = pd_dollar_args(msg);
+            &args
+        } else if self.patch.compat.follows_pd() && matches!(msg, [MAtom::Bang]) {
+            &[]
+        } else {
+            msg
+        };
+        if let Some(org) = self.seq_origin.get(&node).copied() {
+            // hvcc's `cMsg_*_sendMessage` builds and sends each local
+            // part in order (ControlMessage.get_C_impl: per part
+            // `msg_init(m, len, msg_getTimestamp(n))`, `msg_setElementToFrom(m,
+            // i, n, k-1)` for `$k`, then every receiver), at an instant that folds
+            // it (`folds_at`: the loadbang instant; a scheduled dispatch in the pd modes'
+            // lifted build).
+            let on = self.node(org)?;
+            if !self.folds_at(cur) {
+                return Err(cerr(on, SEQ_REFUSAL));
+            }
+            for part in split_msg(n)?.local {
+                let body = super::msg::parse_msg_tokens_pd(on, &part, allow, pd)?;
+                let (mut m, past) = substitute(on, &body, msg, self.patch.compat.follows_pd())?;
+                self.pd_range_posts(on, msg.len(), past, cur, ops)?;
+                if pd {
+                    m = pd_box_msg(m);
+                }
+                self.emit(node, 0, &m, cur, ops, depth)?;
+            }
+            return Ok(());
+        }
+        let body = super::msg::parse_msg_body_pd(n, allow, pd)?;
+        let (mut m, past) = substitute(n, &body, msg, self.patch.compat.follows_pd())?;
+        self.pd_range_posts(n, msg.len(), past, cur, ops)?;
+        if m.is_empty() {
+            return Err(cerr(n, "an empty message box is not supported"));
+        }
+        if pd {
+            m = pd_box_msg(m);
+        }
+        if let Some(pat) = super::dollsym::pd_dollsym_dest(n) {
+            return self.pd_dollsym_send(n, node, pat, msg, &m, cur, ops, depth);
+        }
+        self.emit(node, 0, &m, cur, ops, depth)
+    }
+
+    /// `trigger` off the pd modes' static schedule: each outlet right to left, its cast of the message.
+    fn send_trigger(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let casts = if trigger_s_to_print(self.patch, &self.out, n) {
+            trigger_casts_s(n)?
+        } else {
+            trigger_casts(n)?
+        };
+        for k in (0..casts.len()).rev() {
+            match casts[k] {
+                Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
+                Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
+                Cast::F => {
+                    let f = if self.patch.compat.follows_pd() {
+                        pd_trigger_f(msg)
+                    } else {
+                        match msg.first() {
+                            Some(MAtom::F(v)) => Some(*v),
+                            _ => None,
+                        }
+                    };
+                    if let Some(v) = f {
+                        self.emit(node, k, &[MAtom::F(v)], cur, ops, depth)?;
                     }
-                    return self.emit(node, 0, &pd_box_msg(atoms), cur, ops, depth);
+                }
+                Cast::S => {
+                    if let Some(w) = cast_s(msg) {
+                        self.emit(node, k, &w, cur, ops, depth)?;
+                    }
                 }
             }
-            // Pd's `message_*` methods hand `binbuf_eval` the atoms without the selector, and `message_bang` none
-            // (also on the pd modes' timed path, which takes no symbol message).
-            let args;
-            let msg: &[MAtom] = if pd {
-                args = pd_dollar_args(msg);
-                &args
-            } else if self.patch.compat.follows_pd() && matches!(msg, [MAtom::Bang]) {
-                &[]
-            } else {
-                msg
-            };
-            if let Some(org) = self.seq_origin.get(&node).copied() {
-                // hvcc's `cMsg_*_sendMessage` builds and sends each local
-                // part in order (ControlMessage.get_C_impl: per part
-                // `msg_init(m, len, msg_getTimestamp(n))`, `msg_setElementToFrom(m,
-                // i, n, k-1)` for `$k`, then every receiver), at an instant that folds
-                // it (`folds_at`: the loadbang instant; a scheduled dispatch in the pd modes'
-                // lifted build).
-                let on = self.node(org)?;
-                if !self.folds_at(cur) {
-                    return Err(cerr(on, SEQ_REFUSAL));
+        }
+        Ok(())
+    }
+
+    /// `send`: every receiver of the name, in hvcc's order; under libpd / pdlang a table's name also takes Pd's
+    /// `garray` methods, between the receivers bound before and after the table.
+    fn send_bus(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        // `cSend_*_sendMessage` calls the grouped receiver,
+        // which calls every receiver's connections in hvcc's order.
+        // The pd modes' lifted build (`line_static`) also routes a send a scheduled dispatch (a `del` bang, a
+        // modelled `line`'s grain tick) reaches, `[s NAME]` and a `;` part alike: Pd's `send_float` /
+        // `binbuf_eval` call what the name is bound to at once (`pd_typedmess`, src/m_pd.c `bindlist_*`), so
+        // the receives take the message at the dispatch's instant, in the order the loadbang instant uses,
+        // and what they reach folds there (`folds_at`). A send to a table's name at a dispatch stays
+        // refused: the static schedule writes a table's contents at load only.
+        if cur.is_some() && !self.line_static {
+            return Err(cerr(
+                n,
+                "a control send reached from a scheduled del bang is not supported (only \
+                         the loadbang instant routes control buses)",
+            ));
+        }
+        let rs = self
+            .send_name
+            .get(&node)
+            .and_then(|nm| self.bus.get(nm))
+            .cloned()
+            .unwrap_or_default();
+        if cur.is_some()
+            && self
+                .send_name
+                .get(&node)
+                .is_some_and(|nm| self.tables.contains_key(nm))
+        {
+            return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL));
+        }
+        // Under libpd / pdlang a list sent to a table's name is Pd's
+        // `garray_list`, folded into the simulation's copy of the table.
+        if self.patch.compat.follows_pd() {
+            let nm = self.send_name.get(&node).cloned().unwrap_or_default();
+            if self.tables.contains_key(&nm) {
+                // Pd's bind order (docs/DESIGN-control-runtime.md, "A name bound by a table and receives"):
+                // the receivers created after the table first, then the table's method, then the rest. A
+                // table whose place is not known keeps the receivers' order, and a write to it is refused.
+                let split = if rs.is_empty() {
+                    Some(0)
+                } else {
+                    let key = |i: usize| super::plan::pd_bind_serial(self.patch, i);
+                    super::plan::pd_table_bind_split(self.patch, &nm, &rs, key)
+                };
+                let unordered = split.is_none();
+                let k = split.unwrap_or(0);
+                for r in &rs[..k] {
+                    self.emit(*r, 0, msg, cur, ops, depth)?;
                 }
-                for part in split_msg(n)?.local {
-                    let body = super::msg::parse_msg_tokens_pd(on, &part, allow, pd)?;
-                    let (mut m, past) = substitute(on, &body, msg, self.patch.compat.follows_pd())?;
-                    self.pd_range_posts(on, msg.len(), past, cur, ops)?;
-                    if pd {
-                        m = pd_box_msg(m);
+                self.send_garray_method(n, &nm, msg, unordered)?;
+                if let Some((first, vals)) = pd_table_list_atoms(msg) {
+                    if unordered {
+                        return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
                     }
-                    self.emit(node, 0, &m, cur, ops, depth)?;
+                    let t = self.tables.get_mut(&nm).expect("table");
+                    pd_garray_list(t, first, &vals).map_err(|w| cerr(n, w))?;
+                }
+                for r in &rs[k..] {
+                    self.emit(*r, 0, msg, cur, ops, depth)?;
                 }
                 return Ok(());
             }
-            let body = super::msg::parse_msg_body_pd(n, allow, pd)?;
-            let (mut m, past) = substitute(n, &body, msg, self.patch.compat.follows_pd())?;
-            self.pd_range_posts(n, msg.len(), past, cur, ops)?;
-            if m.is_empty() {
-                return Err(cerr(n, "an empty message box is not supported"));
-            }
-            if pd {
-                m = pd_box_msg(m);
-            }
-            if let Some(pat) = super::dollsym::pd_dollsym_dest(n) {
-                return self.pd_dollsym_send(n, node, pat, msg, &m, cur, ops, depth);
-            }
-            return self.emit(node, 0, &m, cur, ops, depth);
         }
-        if self.tq.is_some() && self.timed_send(n, inlet, msg, depth)? {
+        for r in rs {
+            self.emit(r, 0, msg, cur, ops, depth)?;
+        }
+        Ok(())
+    }
+
+    /// Pd's other `garray` methods into the table `nm` (prims.rs, "Pd's `garray` method messages"): a load-time
+    /// `const [g]` sets every point, a load-time `normalize [f]` scales them (`pd_garray_normalize`); any other
+    /// selector into a table something reads is refused. `unordered`: the table's place among the name's receivers
+    /// is not known, so a write to it is refused.
+    fn send_garray_method(
+        &mut self,
+        n: &Node,
+        nm: &str,
+        msg: &[MAtom],
+        unordered: bool,
+    ) -> Result<(), String> {
+        let (sel, args) = match msg {
+            [MAtom::Sym(sel), args @ ..] => (sel, args),
+            _ => return Ok(()),
+        };
+        if matches!(sel.as_str(), "list" | "float" | "bang" | "symbol") {
             return Ok(());
         }
-        match n.name.as_str() {
-            "line" if self.line_static => self.pd_line_send(n, node, inlet, msg, cur, ops, depth),
-            "t" | "trigger" if self.pd_static() => self.pd_trigger(n, msg, cur, ops, depth),
-            "t" | "trigger" => {
-                let casts = if trigger_s_to_print(self.patch, &self.out, n) {
-                    trigger_casts_s(n)?
-                } else {
-                    trigger_casts(n)?
+        if sel == "normalize" {
+            if pd_table_read(self.patch, nm) {
+                let f = match args {
+                    [] => 0.0,
+                    [MAtom::F(f)] => *f,
+                    _ => return Err(cerr(n, &super::pd_normalize_arg_refusal(nm))),
                 };
-                for k in (0..casts.len()).rev() {
-                    match casts[k] {
-                        Cast::A => self.emit(node, k, msg, cur, ops, depth)?,
-                        Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
-                        Cast::F => {
-                            let f = if self.patch.compat.follows_pd() {
-                                pd_trigger_f(msg)
-                            } else {
-                                match msg.first() {
-                                    Some(MAtom::F(v)) => Some(*v),
-                                    _ => None,
-                                }
-                            };
-                            if let Some(v) = f {
-                                self.emit(node, k, &[MAtom::F(v)], cur, ops, depth)?;
-                            }
-                        }
-                        Cast::S => {
-                            if let Some(w) = cast_s(msg) {
-                                self.emit(node, k, &w, cur, ops, depth)?;
-                            }
-                        }
-                    }
+                if unordered {
+                    return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
                 }
-                Ok(())
+                let t = self.tables.get_mut(nm).expect("table");
+                super::pd_garray_normalize(t, f);
             }
-            "s" | "send" => {
-                // `cSend_*_sendMessage` calls the grouped receiver,
-                // which calls every receiver's connections in hvcc's order.
-                // The pd modes' lifted build (`line_static`) also routes a send a scheduled dispatch (a `del` bang, a
-                // modelled `line`'s grain tick) reaches, `[s NAME]` and a `;` part alike: Pd's `send_float` /
-                // `binbuf_eval` call what the name is bound to at once (`pd_typedmess`, src/m_pd.c `bindlist_*`), so
-                // the receives take the message at the dispatch's instant, in the order the loadbang instant uses,
-                // and what they reach folds there (`folds_at`). A send to a table's name at a dispatch stays
-                // refused: the static schedule writes a table's contents at load only.
-                if cur.is_some() && !self.line_static {
-                    return Err(cerr(
-                        n,
-                        "a control send reached from a scheduled del bang is not supported (only \
-                         the loadbang instant routes control buses)",
-                    ));
-                }
-                let rs = self
-                    .send_name
-                    .get(&node)
-                    .and_then(|nm| self.bus.get(nm))
-                    .cloned()
-                    .unwrap_or_default();
-                if cur.is_some()
-                    && self
-                        .send_name
-                        .get(&node)
-                        .is_some_and(|nm| self.tables.contains_key(nm))
-                {
-                    return Err(cerr(n, PD_TABLIST_RUNTIME_REFUSAL));
-                }
-                // Under libpd / pdlang a list sent to a table's name is Pd's
-                // `garray_list`, folded into the simulation's copy of the table.
-                if self.patch.compat.follows_pd() {
-                    let nm = self.send_name.get(&node).cloned().unwrap_or_default();
-                    if self.tables.contains_key(&nm) {
-                        // Pd's bind order (docs/DESIGN-control-runtime.md, "A name bound by a table and receives"):
-                        // the receivers created after the table first, then the table's method, then the rest. A
-                        // table whose place is not known keeps the receivers' order, and a write to it is refused.
-                        let split = if rs.is_empty() {
-                            Some(0)
-                        } else {
-                            let key = |i: usize| super::plan::pd_bind_serial(self.patch, i);
-                            super::plan::pd_table_bind_split(self.patch, &nm, &rs, key)
-                        };
-                        let unordered = split.is_none();
-                        let k = split.unwrap_or(0);
-                        for r in &rs[..k] {
-                            self.emit(*r, 0, msg, cur, ops, depth)?;
-                        }
-                        // Pd's other `garray` methods (prims.rs, "Pd's `garray` method messages"): a load-time
-                        // `const [g]` sets every point, a load-time `normalize [f]` scales them
-                        // (`pd_garray_normalize`); any other selector into a table something reads is refused.
-                        if let [MAtom::Sym(sel), args @ ..] = msg {
-                            if !matches!(sel.as_str(), "list" | "float" | "bang" | "symbol") {
-                                if sel == "normalize" {
-                                    if pd_table_read(self.patch, &nm) {
-                                        let f = match args {
-                                            [] => 0.0,
-                                            [MAtom::F(f)] => *f,
-                                            _ => {
-                                                return Err(cerr(
-                                                    n,
-                                                    &super::pd_normalize_arg_refusal(&nm),
-                                                ))
-                                            }
-                                        };
-                                        if unordered {
-                                            return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
-                                        }
-                                        let t = self.tables.get_mut(&nm).expect("table");
-                                        super::pd_garray_normalize(t, f);
-                                    }
-                                } else if sel != "const" {
-                                    if pd_table_read(self.patch, &nm) {
-                                        let fs: Vec<Option<f32>> = args
-                                            .iter()
-                                            .map(|a| match a {
-                                                MAtom::F(f) => Some(*f),
-                                                _ => None,
-                                            })
-                                            .collect();
-                                        return Err(cerr(
-                                            n,
-                                            &super::pd_garray_refusal_of(sel, &nm, &fs),
-                                        ));
-                                    }
-                                } else {
-                                    if unordered {
-                                        return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
-                                    }
-                                    let g = match args {
-                                        [] => 0.0,
-                                        [MAtom::F(g)] => *g,
-                                        _ => return Err(cerr(n, PD_TABCONST_ARG_REFUSAL)),
-                                    };
-                                    let t = self.tables.get_mut(&nm).expect("table");
-                                    t.iter_mut().for_each(|p| *p = g);
-                                }
-                            }
-                        }
-                        if let Some((first, vals)) = pd_table_list_atoms(msg) {
-                            if unordered {
-                                return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
-                            }
-                            let t = self.tables.get_mut(&nm).expect("table");
-                            pd_garray_list(t, first, &vals).map_err(|w| cerr(n, w))?;
-                        }
-                        for r in &rs[k..] {
-                            self.emit(*r, 0, msg, cur, ops, depth)?;
-                        }
-                        return Ok(());
-                    }
-                }
-                for r in rs {
-                    self.emit(r, 0, msg, cur, ops, depth)?;
-                }
-                Ok(())
+        } else if sel != "const" {
+            if pd_table_read(self.patch, nm) {
+                let fs: Vec<Option<f32>> = args
+                    .iter()
+                    .map(|a| match a {
+                        MAtom::F(f) => Some(*f),
+                        _ => None,
+                    })
+                    .collect();
+                return Err(cerr(n, &super::pd_garray_refusal_of(sel, nm, &fs)));
             }
-            "del" | "delay" => {
-                let (init_ms, unit) = del_args(self.patch, n)?;
-                let st = self.dels.entry(node).or_insert_with(|| DelSt {
-                    ms: init_ms,
-                    unit,
-                    ..DelSt::default()
-                });
-                match st.owner {
-                    None => st.owner = Some(cur),
-                    Some(o) if o == cur => {}
-                    Some(_) => {
-                        return Err(cerr(
-                            n,
-                            "a del reached from more than one scheduled instant (a self-\
+        } else {
+            if unordered {
+                return Err(cerr(n, PD_TABLIST_ORDER_REFUSAL));
+            }
+            let g = match args {
+                [] => 0.0,
+                [MAtom::F(g)] => *g,
+                _ => return Err(cerr(n, PD_TABCONST_ARG_REFUSAL)),
+            };
+            let t = self.tables.get_mut(nm).expect("table");
+            t.iter_mut().for_each(|p| *p = g);
+        }
+        Ok(())
+    }
+
+    /// `delay`: a bang (or a float, its new time) schedules one dispatch and cancels the pending one, `stop`
+    /// cancels; a float on inlet 1 sets the time. A `del` reached from two scheduled instants is refused.
+    fn send_del(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+    ) -> Result<(), String> {
+        let (init_ms, unit) = del_args(self.patch, n)?;
+        let st = self.dels.entry(node).or_insert_with(|| DelSt {
+            ms: init_ms,
+            unit,
+            ..DelSt::default()
+        });
+        match st.owner {
+            None => st.owner = Some(cur),
+            Some(o) if o == cur => {}
+            Some(_) => {
+                return Err(cerr(
+                    n,
+                    "a del reached from more than one scheduled instant (a self-\
                              retriggering del / metro-like loop, or a del re-armed by a later \
                              del) is outside the static schedule",
-                        ))
-                    }
-                }
-                match inlet {
-                    1 => {
-                        if let Some(MAtom::F(v)) = msg.first() {
-                            st.ms = *v;
-                        }
-                        Ok(())
-                    }
-                    0 => {
-                        // delay.pd's `__switchcase stop` skips a leading `symbol`
-                        // (`[symbol stop(` takes the stop case); a lone `symbol` is refused.
-                        let stop = del_is_stop(n, msg)?;
-                        let st = self.dels.get_mut(&node).expect("del state");
-                        if let Some(p) = st.pending.take() {
-                            self.disp[p].1 = true; // cancelled (hv_cancelMessage)
-                        }
-                        if stop {
-                            return Ok(());
-                        }
-                        if let Some(MAtom::F(v)) = msg.first() {
-                            st.ms = *v;
-                        }
-                        let (ms, unit) = (st.ms, st.unit);
-                        let dfs = self.next_dfs.entry(cur).or_insert(0);
-                        let d = Dispatch {
-                            parent: cur,
-                            dfs: *dfs,
-                            del_node: node,
-                            ms,
-                            unit,
-                            ops: Vec::new(),
-                        };
-                        *dfs += 1;
-                        self.disp.push((d, false));
-                        let id = self.disp.len() - 1;
-                        self.dels.get_mut(&node).expect("del state").pending = Some(id);
-                        let cap = if self.pd_lines.is_empty() {
-                            MAX_DISPATCHES
-                        } else {
-                            MAX_LINE_DISPATCHES
-                        };
-                        if self.disp.len() > cap * 4 {
-                            return Err(cerr(n, "too many scheduled del bangs"));
-                        }
-                        Ok(())
-                    }
-                    _ => Err(cerr(n, &format!("del inlet {} is not supported", inlet))),
-                }
+                ))
             }
-            "line~" => {
-                if inlet > 1 {
-                    return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
-                }
-                if self.patch.compat.follows_pd() {
-                    return self.pd_line_tilde(node, inlet, msg, ops);
-                }
-                // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
-                match (msg.first(), msg.get(1)) {
-                    (Some(MAtom::F(v)), Some(MAtom::F(ms))) => ops.push(CtlOp::LineRamp {
-                        node,
-                        v: *v,
-                        ms: *ms,
-                    }),
-                    (Some(MAtom::F(v)), _) => ops.push(CtlOp::LineJump { node, v: *v }),
-                    (Some(MAtom::Stop), _) => ops.push(CtlOp::LineStop { node }),
-                    _ => {} // a bang: msg_isFloat and compareSymbol(stop) both false
+        }
+        match inlet {
+            1 => {
+                if let Some(MAtom::F(v)) = msg.first() {
+                    st.ms = *v;
                 }
                 Ok(())
             }
-            "phasor~" => {
-                let mode = *self
-                    .phasor_mode
-                    .get(&node)
-                    .expect("phasor~ with an edge has a mode");
-                let v = match msg.first() {
-                    Some(MAtom::F(v)) => *v,
-                    _ => return Ok(()), // msg_isFloat false: ignored
-                };
-                match (inlet, mode) {
-                    (1, _) => {
-                        // hvcc mode lowers every phase (phase 0 where hvcc's C is undefined, `phasor_phase_bits`);
-                        // the pd modes keep the refusal of those.
-                        if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
-                            return Err(cerr(
-                                n,
-                                &format!(
-                                    "phase {} wraps to a value whose (uint32)(p * 2^32) is \
-                                     undefined in C (non-finite or exactly 1.0)",
-                                    v
-                                ),
-                            ));
-                        }
-                        let phase = phasor_phase_bits(v);
-                        ops.push(CtlOp::PhasorPhase { node, phase });
-                    }
-                    (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq { node, f: v }),
-                    (0, PhasorMode::Signal) => unreachable!("rejected by validate"),
-                    _ => return Err(cerr(n, &format!("phasor~ has no inlet {}", inlet))),
+            0 => {
+                // delay.pd's `__switchcase stop` skips a leading `symbol`
+                // (`[symbol stop(` takes the stop case); a lone `symbol` is refused.
+                let stop = del_is_stop(n, msg)?;
+                let st = self.dels.get_mut(&node).expect("del state");
+                if let Some(p) = st.pending.take() {
+                    self.disp[p].1 = true; // cancelled (hv_cancelMessage)
                 }
-                Ok(())
-            }
-            "sig~" => {
-                // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's
-                // value (a generation carrier the next count), never a float; `bp~`'s take a float on inlet 0 and
-                // the methods on inlet 1.
-                let role = super::desugar::sigmeth_role(self.patch, node)
-                    .filter(|r| !(r.takes_floats() && inlet == 0));
-                if let Some(role) = role {
-                    use super::desugar::{sigmeth_act, sigmeth_next_gen, MethArg, SigMethAct};
-                    // A box's `stop` word is its own atom (`fexpr~`'s `stop` method).
-                    let sel = match msg.first() {
-                        Some(MAtom::Sym(s)) => s.as_str(),
-                        Some(MAtom::Stop) => "stop",
-                        _ => return Ok(()),
-                    };
-                    let arg = |i: usize| match msg.get(i) {
-                        None => MethArg::Missing,
-                        Some(MAtom::F(_)) => MethArg::Num,
-                        Some(_) => MethArg::Sym,
-                    };
-                    let v = match sigmeth_act(role, sel, arg) {
-                        None => return Ok(()),
-                        Some(SigMethAct::Const(v)) => v,
-                        Some(SigMethAct::Arg(i)) => match msg.get(i) {
-                            Some(MAtom::F(v)) => *v,
-                            _ => unreachable!("sigmeth_act reads a float atom"),
-                        },
-                        Some(SigMethAct::Inc) => {
-                            let g = self.meth_gen.entry(node).or_insert(0.0);
-                            *g = sigmeth_next_gen(*g);
-                            *g
-                        }
-                    };
-                    ops.push(CtlOp::SigSet { node, v });
+                if stop {
                     return Ok(());
                 }
-                // sVarf_onMessage (HvSignalVar.c:41-45): only a float element 0
-                // updates `v` (HV_SIMD_NONE `o->v = k`, :31-32); bang / stop ignored.
                 if let Some(MAtom::F(v)) = msg.first() {
-                    ops.push(CtlOp::SigSet { node, v: *v });
+                    st.ms = *v;
                 }
-                Ok(())
-            }
-            "osc~" => {
-                // libs/pd/osc~.pd: inlet 0 (`-~>`) -> @hv_obj phasor inlet 0, inlet
-                // `phase` -> inlet 1; with no signal on inlet 0 it is hvcc's
-                // `__phasor_k~f`, so the ops are the control phasor~'s.
-                let v = match msg.first() {
-                    Some(MAtom::F(v)) => *v,
-                    _ => return Ok(()), // msg_isFloat false: ignored
+                let (ms, unit) = (st.ms, st.unit);
+                let dfs = self.next_dfs.entry(cur).or_insert(0);
+                let d = Dispatch {
+                    parent: cur,
+                    dfs: *dfs,
+                    del_node: node,
+                    ms,
+                    unit,
+                    ops: Vec::new(),
                 };
-                match inlet {
-                    0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
-                    _ => {
-                        if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
-                            return Err(cerr(
-                                n,
-                                &format!(
-                                    "osc~ phase {} wraps to a value whose (uint32)(p * 2^32) \
-                                     is undefined in C (non-finite or exactly 1.0)",
-                                    v
-                                ),
-                            ));
-                        }
-                        let phase = phasor_phase_bits(v);
-                        ops.push(CtlOp::PhasorPhase { node, phase });
-                    }
+                *dfs += 1;
+                self.disp.push((d, false));
+                let id = self.disp.len() - 1;
+                self.dels.get_mut(&node).expect("del state").pending = Some(id);
+                let cap = if self.pd_lines.is_empty() {
+                    MAX_DISPATCHES
+                } else {
+                    MAX_LINE_DISPATCHES
+                };
+                if self.disp.len() > cap * 4 {
+                    return Err(cerr(n, "too many scheduled del bangs"));
                 }
                 Ok(())
             }
-            "print" => {
-                // libpd / pdlang mode, on the build that models the lifted classes (the one a patch no route
-                // takes gets): a print a scheduled dispatch reaches (a `del` bang, a control `line`'s grain tick)
-                // is an op of that dispatch, printed at the dispatch's Pd time as Pd's print is. Every earlier
-                // build keeps the refusal, so a patch another route takes keeps it; hvcc mode keeps it too.
-                if cur.is_some() && !(self.line_static && self.pd_static()) {
+            _ => Err(cerr(n, &format!("del inlet {} is not supported", inlet))),
+        }
+    }
+
+    /// `line~`: the pd modes' ramp (`pd_line_tilde`), hvcc's `sLine_onMessage` otherwise.
+    fn send_line_tilde(
+        &mut self,
+        n: &Node,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        if inlet > 1 {
+            return Err(cerr(n, &format!("line~ has no inlet {}", inlet)));
+        }
+        if self.patch.compat.follows_pd() {
+            return self.pd_line_tilde(node, inlet, msg, ops);
+        }
+        // sLine_onMessage ignores letIn (HvSignalLine.c:44-46).
+        match (msg.first(), msg.get(1)) {
+            (Some(MAtom::F(v)), Some(MAtom::F(ms))) => ops.push(CtlOp::LineRamp {
+                node,
+                v: *v,
+                ms: *ms,
+            }),
+            (Some(MAtom::F(v)), _) => ops.push(CtlOp::LineJump { node, v: *v }),
+            (Some(MAtom::Stop), _) => ops.push(CtlOp::LineStop { node }),
+            _ => {} // a bang: msg_isFloat and compareSymbol(stop) both false
+        }
+        Ok(())
+    }
+
+    /// `phasor~`: a float on inlet 0 sets a control phasor's frequency, one on inlet 1 its phase.
+    fn send_phasor(
+        &mut self,
+        n: &Node,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        let mode = *self
+            .phasor_mode
+            .get(&node)
+            .expect("phasor~ with an edge has a mode");
+        let v = match msg.first() {
+            Some(MAtom::F(v)) => *v,
+            _ => return Ok(()), // msg_isFloat false: ignored
+        };
+        match (inlet, mode) {
+            (1, _) => {
+                // hvcc mode lowers every phase (phase 0 where hvcc's C is undefined, `phasor_phase_bits`);
+                // the pd modes keep the refusal of those.
+                if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
                     return Err(cerr(
                         n,
-                        "a `print` reached from a scheduled del bang is not supported (only the \
-                         loadbang instant is printed; its runtime timestamp is not modelled)",
+                        &format!(
+                            "phase {} wraps to a value whose (uint32)(p * 2^32) is \
+                                     undefined in C (non-finite or exactly 1.0)",
+                            v
+                        ),
                     ));
                 }
-                if inlet != 0 {
-                    return Err(cerr(n, &format!("print has no inlet {}", inlet)));
-                }
-                let atoms = if self.patch.compat.follows_pd() {
-                    pd_print_msg(msg.to_vec())
-                } else {
-                    msg.to_vec()
-                };
-                ops.push(CtlOp::Print {
-                    label: print_label(n)?,
-                    atoms,
-                });
-                Ok(())
+                let phase = phasor_phase_bits(v);
+                ops.push(CtlOp::PhasorPhase { node, phase });
             }
-            _ => Err(cerr(
-                n,
-                "receives a control message but is not a supported control target (msg, t, \
-                 del, line~, phasor~)",
-            )),
+            (0, PhasorMode::Control) => ops.push(CtlOp::PhasorFreq { node, f: v }),
+            (0, PhasorMode::Signal) => unreachable!("rejected by validate"),
+            _ => return Err(cerr(n, &format!("phasor~ has no inlet {}", inlet))),
         }
+        Ok(())
+    }
+
+    /// `sig~`: a float sets its value; a filter method's carrier takes the method's value.
+    fn send_sig(
+        &mut self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        // libpd / pdlang mode: a filter method's carrier (`desugar::pd_sigmeth_inlets`) takes the method's
+        // value (a generation carrier the next count), never a float; `bp~`'s take a float on inlet 0 and
+        // the methods on inlet 1.
+        let role = super::desugar::sigmeth_role(self.patch, node)
+            .filter(|r| !(r.takes_floats() && inlet == 0));
+        if let Some(role) = role {
+            use super::desugar::{sigmeth_act, sigmeth_next_gen, MethArg, SigMethAct};
+            // A box's `stop` word is its own atom (`fexpr~`'s `stop` method).
+            let sel = match msg.first() {
+                Some(MAtom::Sym(s)) => s.as_str(),
+                Some(MAtom::Stop) => "stop",
+                _ => return Ok(()),
+            };
+            let arg = |i: usize| match msg.get(i) {
+                None => MethArg::Missing,
+                Some(MAtom::F(_)) => MethArg::Num,
+                Some(_) => MethArg::Sym,
+            };
+            let v = match sigmeth_act(role, sel, arg) {
+                None => return Ok(()),
+                Some(SigMethAct::Const(v)) => v,
+                Some(SigMethAct::Arg(i)) => match msg.get(i) {
+                    Some(MAtom::F(v)) => *v,
+                    _ => unreachable!("sigmeth_act reads a float atom"),
+                },
+                Some(SigMethAct::Inc) => {
+                    let g = self.meth_gen.entry(node).or_insert(0.0);
+                    *g = sigmeth_next_gen(*g);
+                    *g
+                }
+            };
+            ops.push(CtlOp::SigSet { node, v });
+            return Ok(());
+        }
+        // sVarf_onMessage (HvSignalVar.c:41-45): only a float element 0
+        // updates `v` (HV_SIMD_NONE `o->v = k`, :31-32); bang / stop ignored.
+        if let Some(MAtom::F(v)) = msg.first() {
+            ops.push(CtlOp::SigSet { node, v: *v });
+        }
+        Ok(())
+    }
+
+    /// `osc~` with no signal on inlet 0: a float sets its frequency, one on the phase inlet its phase.
+    fn send_osc(
+        &mut self,
+        n: &Node,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        // libs/pd/osc~.pd: inlet 0 (`-~>`) -> @hv_obj phasor inlet 0, inlet
+        // `phase` -> inlet 1; with no signal on inlet 0 it is hvcc's
+        // `__phasor_k~f`, so the ops are the control phasor~'s.
+        let v = match msg.first() {
+            Some(MAtom::F(v)) => *v,
+            _ => return Ok(()), // msg_isFloat false: ignored
+        };
+        match inlet {
+            0 => ops.push(CtlOp::PhasorFreq { node, f: v }),
+            _ => {
+                if self.patch.compat.follows_pd() && !phasor_phase_defined(v) {
+                    return Err(cerr(
+                        n,
+                        &format!(
+                            "osc~ phase {} wraps to a value whose (uint32)(p * 2^32) \
+                                     is undefined in C (non-finite or exactly 1.0)",
+                            v
+                        ),
+                    ));
+                }
+                let phase = phasor_phase_bits(v);
+                ops.push(CtlOp::PhasorPhase { node, phase });
+            }
+        }
+        Ok(())
+    }
+
+    /// `print`: the message as a print op at the loadbang instant, or at a scheduled dispatch's on the build that
+    /// models the lifted classes.
+    fn send_print(
+        &mut self,
+        n: &Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        // libpd / pdlang mode, on the build that models the lifted classes (the one a patch no route
+        // takes gets): a print a scheduled dispatch reaches (a `del` bang, a control `line`'s grain tick)
+        // is an op of that dispatch, printed at the dispatch's Pd time as Pd's print is. Every earlier
+        // build keeps the refusal, so a patch another route takes keeps it; hvcc mode keeps it too.
+        if cur.is_some() && !(self.line_static && self.pd_static()) {
+            return Err(cerr(
+                n,
+                "a `print` reached from a scheduled del bang is not supported (only the \
+                         loadbang instant is printed; its runtime timestamp is not modelled)",
+            ));
+        }
+        if inlet != 0 {
+            return Err(cerr(n, &format!("print has no inlet {}", inlet)));
+        }
+        let atoms = if self.patch.compat.follows_pd() {
+            pd_print_msg(msg.to_vec())
+        } else {
+            msg.to_vec()
+        };
+        ops.push(CtlOp::Print {
+            label: print_label(n)?,
+            atoms,
+        });
+        Ok(())
     }
 }
 
