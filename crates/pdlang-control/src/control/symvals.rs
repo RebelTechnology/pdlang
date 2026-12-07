@@ -181,6 +181,26 @@ pub(crate) fn pd_sel_bang_qpost() -> QStmt {
     }
 }
 
+/// Does Pd's `select` take a message of selector `sel` without its `no method` post? Both select classes have a float
+/// and a symbol method only (`select_setup`, src/x_connective.c), and a `list` reaches them through
+/// `pd_defaultlist`; every other selector falls to `pd_defaultanything` (src/m_class.c), which posts
+/// `select: no method for '<sel>'` and sends nothing.
+pub(crate) fn pd_sel_has_method(sel: &str) -> bool {
+    matches!(sel, "float" | "symbol" | "list")
+}
+
+/// Pd's `select: no method for '<sel>'` post for a selector [`pd_sel_has_method`] refuses, as the run-time queue's
+/// `error` print.
+pub(crate) fn pd_sel_nomethod_qpost(sel: &str) -> QStmt {
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: super::prims::pd_nomethod_words("select", sel)
+            .into_iter()
+            .map(QAtom::Sym)
+            .collect(),
+    }
+}
+
 /// Is `node_name`, a node of the expansion of a user `class` box, the node that box's left inlet feeds, for a class
 /// the pd modes answer a bang with Pd's post (`<class>: no method for 'bang'`, [`pd_bang_post_words`]) and nothing
 /// sent? `moses`'s `t a a` (Pd's `moses_class` has only a float method, src/x_connective.c `moses_setup`, where

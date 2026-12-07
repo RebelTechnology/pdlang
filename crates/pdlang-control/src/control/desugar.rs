@@ -337,6 +337,41 @@ pub(crate) const PD_BARE_CONTROL: &[(&str, &str)] = &[
     ("unpack", "0 0"),
 ];
 
+/// The cases a `sel` / `select` box of 2 or more arguments, or a `route` box, holds in libpd / pdlang mode when its
+/// arguments mix floats and symbols (Pd 0.56-5, src/x_connective.c `select_new` :456-499, `route_new` :648-678):
+/// the box takes its first argument's type and reads every case as that type, `atom_getfloatarg` (a symbol is 0) or
+/// `atom_getsymbolarg` (a float is the empty symbol). `None` when nothing changes: another class, one `sel`
+/// argument (Pd's one-case `select` keeps its argument's own type), arguments of one type, or a symbol argument
+/// holding a `$` (its type is known only once it is substituted).
+pub(crate) fn pd_typed_cases(class: &str, args: &[Arg]) -> Option<Vec<Arg>> {
+    let min = match class {
+        "sel" | "select" => 2,
+        "route" => 1,
+        _ => return None,
+    };
+    if args.len() < min
+        || args
+            .iter()
+            .any(|a| matches!(a, Arg::Sym(s) if s.contains('$')))
+    {
+        return None;
+    }
+    let float_box = matches!(args.first(), Some(Arg::Num(_)));
+    let mixed = args.iter().any(|a| matches!(a, Arg::Num(_)) != float_box);
+    if !mixed {
+        return None;
+    }
+    Some(
+        args.iter()
+            .map(|a| match a {
+                Arg::Sym(_) if float_box => Arg::Num(0.0),
+                Arg::Num(_) if !float_box => Arg::Sym(String::new()),
+                a => a.clone(),
+            })
+            .collect(),
+    )
+}
+
 /// The static loadbang schedule's refusal of an `hdl` / `vdl` box, in every mode: hvcc mode never lowers one, and a
 /// libpd / pdlang mode box left there is one [`dial::lower_pd_dials`] does not lower (its record, its names or its
 /// cells; the refusal does not say which).
@@ -353,8 +388,9 @@ pub(crate) mod trace;
 /// libpd / pdlang mode: every box of a vanilla Pd alias ([`PD_CLASS_ALIASES`]) takes its target's class name, and an
 /// iemgui box with no creation arguments (`tgl` `hsl` `vsl` `nbx` `hradio` `vradio` `hdl` `vdl`, after the renaming) takes the
 /// record of Pd's defaults ([`PD_BARE_IEMGUI`]), and a `sel` / `select` / `route` / `unpack` with none takes the
-/// arguments Pd gives it ([`PD_BARE_CONTROL`]), so every later rewrite sees the box Pd creates. A patch without one is
-/// returned unchanged.
+/// arguments Pd gives it ([`PD_BARE_CONTROL`]), and one whose arguments mix floats and symbols takes them typed by its
+/// first ([`pd_typed_cases`]), so every later rewrite sees the box Pd creates. A patch without one is returned
+/// unchanged.
 pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
     // `samplerate~` is a control object: renamed before any pass takes its `~` for a signal object, with the
     // canvas factor of the `block~` / `switch~` boxes around it (samplerate.rs).
@@ -380,7 +416,14 @@ pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
             .find(|(c, _)| *c == name)
             .map(|(_, r)| *r)
     };
-    let touched = |n: &Node| target(n).is_some() || bare(&n.name, n).is_some();
+    let typed = |name: &str, n: &Node| -> Option<Vec<Arg>> {
+        if n.kind != NodeKind::Object {
+            return None;
+        }
+        pd_typed_cases(name, &n.args)
+    };
+    let touched =
+        |n: &Node| target(n).is_some() || bare(&n.name, n).is_some() || typed(&n.name, n).is_some();
     if !patch.nodes.iter().any(touched) {
         return patch.clone();
     }
@@ -388,6 +431,9 @@ pub(crate) fn pd_class_aliases(patch: &Patch) -> Patch {
     for n in p.nodes.iter_mut() {
         if let Some(t) = target(n) {
             n.name = t.to_string();
+        }
+        if let Some(args) = typed(&n.name.clone(), n) {
+            n.args = args;
         }
         if let Some(rec) = bare(&n.name.clone(), n) {
             n.args = rec

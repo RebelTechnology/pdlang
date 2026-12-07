@@ -477,69 +477,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
                 ],
             )
         }
-        // PdSelectObject.to_hv / PdRouteObject.to_hv: inlet -> __switchcase; case i ->
-        // `__cast_b` (select) or `slice 1 -1` (both slice outlets, route) -> outlet i;
-        // the default outlet N -> outlet N; an unconnected right inlet (hvcc: "The
-        // right inlet of select/route is not supported. It will not do anything.").
-        "sel" | "select" | "route" => {
-            // On the compile path a box with no argument reaches here in hvcc mode only: the pd modes' front end
-            // writes in Pd's `0` first (`desugar::PD_BARE_CONTROL`).
-            if n.args.is_empty() {
-                return Err(cerr(
-                    n,
-                    &format!(
-                        "`{}` needs at least one argument (hvcc: \"At least one argument is \
-                         required.\")",
-                        n.name
-                    ),
-                ));
-            }
-            let mut seen = HashSet::new();
-            for a in &n.args {
-                if !seen.insert(case_hash(n, a)?) {
-                    return Err(cerr(
-                        n,
-                        &format!(
-                            "`{}` has two cases with the same hash (hvcc: \"All arguments ... must \
-                             be unique\", or a duplicate C `case` label)",
-                            n.name
-                        ),
-                    ));
-                }
-            }
-            let route = n.name == "route";
-            let k = n.args.len();
-            let mut objs = vec![
-                TObj::Inlet(0),
-                TObj::Inlet(1),
-                TObj::Obj(HV_SWITCH.to_string(), n.args.clone()),
-                TObj::Outlet(k),
-            ];
-            if route {
-                // the switchcase knows it is a route (the `float` special case)
-                objs[2] = TObj::Obj(format!("{} route", HV_SWITCH), n.args.clone());
-            }
-            let mut conns = vec![(0, 0, 2, 0), (2, k, 3, 0)];
-            // hvcc warns ("The right inlet of select is not supported. It will not do
-            // anything.") and the message goes nowhere: a sink stands for it.
-            objs.push(o(HV_UNUSED_INLET, &[]));
-            conns.push((1, 0, objs.len() - 1, 0));
-            for i in 0..k {
-                let x = objs.len();
-                if route {
-                    objs.push(o(HV_SLICE, &[1.0, -1.0]));
-                } else {
-                    objs.push(o(HV_CAST_B, &[]));
-                }
-                objs.push(TObj::Outlet(i));
-                conns.push((2, i, x, 0));
-                conns.push((x, 0, x + 1, 0));
-                if route {
-                    conns.push((x, 1, x + 1, 0));
-                }
-            }
-            Tmpl { objs, conns }
-        }
+        "sel" | "select" | "route" => sel_route_tmpl(n, true)?,
         // PdUnpackObject.to_hv: for i in reversed(range(N)): slice i 1 (inlet ->
         // slice_i, slice_i -> outlet i), so the inlet fans out to slice N-1 first.
         "unpack" => {
@@ -961,6 +899,71 @@ fn pd_unpack_typed_tmpl(n: &Node) -> Option<Tmpl> {
     Some(Tmpl { objs, conns })
 }
 
+/// PdSelectObject.to_hv / PdRouteObject.to_hv: inlet -> __switchcase; case i -> `__cast_b` (select) or `slice 1 -1`
+/// (both slice outlets, route) -> outlet i; the default outlet N -> outlet N; an unconnected right inlet (hvcc: "The
+/// right inlet of select/route is not supported. It will not do anything."). `unique`: refuse two cases of one hash,
+/// as hvcc does; the pd modes accept them, Pd's `select` / `route` taking the first case that matches (the later
+/// one's outlet never fires).
+fn sel_route_tmpl(n: &Node, unique: bool) -> Result<Tmpl, String> {
+    // On the compile path a box with no argument reaches here in hvcc mode only: the pd modes' front end
+    // writes in Pd's `0` first (`desugar::PD_BARE_CONTROL`).
+    if n.args.is_empty() {
+        return Err(cerr(
+            n,
+            &format!(
+                "`{}` needs at least one argument (hvcc: \"At least one argument is \
+                 required.\")",
+                n.name
+            ),
+        ));
+    }
+    let mut seen = HashSet::new();
+    for a in &n.args {
+        if !seen.insert(case_hash(n, a)?) && unique {
+            return Err(cerr(
+                n,
+                &format!(
+                    "`{}` has two cases with the same hash (hvcc: \"All arguments ... must \
+                     be unique\", or a duplicate C `case` label)",
+                    n.name
+                ),
+            ));
+        }
+    }
+    let route = n.name == "route";
+    let k = n.args.len();
+    let mut objs = vec![
+        TObj::Inlet(0),
+        TObj::Inlet(1),
+        TObj::Obj(HV_SWITCH.to_string(), n.args.clone()),
+        TObj::Outlet(k),
+    ];
+    if route {
+        // the switchcase knows it is a route (the `float` special case)
+        objs[2] = TObj::Obj(format!("{} route", HV_SWITCH), n.args.clone());
+    }
+    let mut conns = vec![(0, 0, 2, 0), (2, k, 3, 0)];
+    // hvcc warns ("The right inlet of select is not supported. It will not do
+    // anything.") and the message goes nowhere: a sink stands for it.
+    objs.push(o(HV_UNUSED_INLET, &[]));
+    conns.push((1, 0, objs.len() - 1, 0));
+    for i in 0..k {
+        let x = objs.len();
+        if route {
+            objs.push(o(HV_SLICE, &[1.0, -1.0]));
+        } else {
+            objs.push(o(HV_CAST_B, &[]));
+        }
+        objs.push(TObj::Outlet(i));
+        conns.push((2, i, x, 0));
+        conns.push((x, 0, x + 1, 0));
+        if route {
+            conns.push((x, 1, x + 1, 0));
+        }
+    }
+    Ok(Tmpl { objs, conns })
+}
+
 /// The expansion of a value object on a patch of mode `pd` (`Patch::compat.follows_pd()`):
 /// Pd's `random` there, [`expansion`] otherwise.
 pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Option<Tmpl>, String> {
@@ -969,6 +972,9 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     }
     if pd && n.kind == NodeKind::Object && n.name == "random" {
         return pd_random_tmpl(n).map(Some);
+    }
+    if pd && n.kind == NodeKind::Object && matches!(n.name.as_str(), "sel" | "select" | "route") {
+        return sel_route_tmpl(n, false).map(Some);
     }
     if pd && n.kind == NodeKind::Object && n.name == "int" {
         return Ok(Some(int_tmpl(abs_args(n, &[0.0])?[0], true)));
