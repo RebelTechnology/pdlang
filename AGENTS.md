@@ -1,7 +1,7 @@
 # pdlang — AGENTS.md
 
-The project's standing context for anyone working in this repository. Every
-Worker reads all of it. How to build, test and get a change accepted in more
+The project's standing context for anyone working in this repository: read all
+of it before a change. How to build, test and get a change accepted in more
 detail: `CONTRIBUTING.md`; how a change is verified: `docs/JUDGING.md`.
 
 ## 1. What this project is
@@ -22,10 +22,10 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - hvcc mode no slower and no larger (`.text`) than hvcc; libpd / pdlang speed is tracked, not a bar.
 - Maintainable and verifiable: gated, reproducible (pinned container), documented.
 - Vanilla Pd compliance: every patch vanilla accepts, matching the libpd library in `libpd` / `pdlang` mode.
-- C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; `libpd` / `pdlang` mode vs the libpd library).
-- C2 every change passes the gates. C3 hvcc-mode output moves only for a measured hvcc-parity fix.
-- C4 no fast-math unless a kernel or the user's `-ffast-math` opts in. C5 never refuse a form forever because hvcc lacks it.
-- C6 honesty: only measured results count; unknowns are reported as unknown.
+- Oracle per target and per mode, never bitwise (hvcc mode vs hvcc; `libpd` / `pdlang` mode vs the libpd library).
+- Every change passes the gates. hvcc-mode output moves only for a measured hvcc-parity fix.
+- No fast-math unless a kernel or the user's `-ffast-math` opts in. Never refuse a form forever because hvcc lacks it.
+- Honesty: only measured results count; unknowns are reported as unknown.
 
 ## 3. Project rules
 
@@ -161,7 +161,7 @@ References and parity:
 - A change that adds pd-mode queue cells runs `bash ci/gate.sh fmpd-gate` right after its first queue change.
 - hvcc's test patches are in the hvcc checkout's `tests/pd`; never search the whole filesystem (`find /`).
 - The cyclone / ELSE sources (`/work/pd-libs/{pd-cyclone,pd-else}`) are not in the container but are readable,
-  read-only, from a Worker's host shell: a task that needs a box-level census reads that path and discloses it in the report
+  read-only, from the host shell: a task that needs a box-level census reads that path and discloses it in the report
   (no committed census holds box text).
 
 Tests, probes and evidence:
