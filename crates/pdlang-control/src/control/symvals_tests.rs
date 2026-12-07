@@ -490,10 +490,11 @@ fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
             "#X obj 0 0 pack s p;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
             PD_PACK_ARG_REFUSAL,
         ),
-        // A message of another selector into a one-argument `sel` with its right inlet connected (a bang there is
-        // Pd's post: selbang_tests.rs; a list is `obj_list`'s: `pd_sel1_list_spreads_over_the_inlets`).
+        // A `float` message of a symbol into a one-argument `sel` with its right inlet connected (a bang or another
+        // selector there is Pd's post: selbang_tests.rs, selmix_tests.rs; a list is `obj_list`'s:
+        // `pd_sel1_list_spreads_over_the_inlets`).
         (
-            "#X msg 0 0 foo 2;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
+            "#X msg 0 0 float foo;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
              #X connect 15 0 16 0;\n#X connect 3 0 16 1;\n#X connect 16 0 17 0;\n",
             PD_SEL1_MSG_REFUSAL,
         ),

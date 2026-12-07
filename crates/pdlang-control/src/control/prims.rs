@@ -843,6 +843,9 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
             Ok((*v as f32).to_bits())
         }
         Arg::Sym(s) if s == "bang" => Ok(0xFFFF_FFFF),
+        // the empty symbol: a float case of a symbol-typed box in the pd modes (`desugar::pd_typed_cases`), which a
+        // bare `symbol` message matches
+        Arg::Sym(s) if s.is_empty() => Ok(hv_hash_str(s)),
         Arg::Sym(s) if py_float_ambiguous(s) => Err(cerr(
             n,
             &format!(

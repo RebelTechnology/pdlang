@@ -156,9 +156,11 @@ pub(crate) const PD_PACK_MSG_REFUSAL: &str =
     "a message into a `pack` with a symbol slot whose atom does not match the slot it sets (vanilla Pd posts \
      \"wrong type\" or \"inlet: expected\"), or a selector it has no method for, is not lowered";
 
-/// A message into a one-argument `sel` that is neither a float, a symbol, a bang nor a list (Pd's `sel1` has no other
-/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`], a list `obj_list`'s), or into its right inlet one of the other type than its
-/// argument whose selector is a run-time symbol (any other is Pd's "inlet: expected" post).
+/// A message into a one-argument `sel` that is neither a float, a symbol, a bang, a list nor a constant selector (Pd's
+/// `sel1` has no other method; a bang is Pd's post, [`PD_SEL_BANG_POST`], another selector [`pd_sel_nomethod_qpost`],
+/// a list `obj_list`'s): a run-time selector, or a `float` / `symbol` message whose argument is of the other type; or
+/// into its right inlet one of the other type than its argument whose selector is a run-time symbol (any other is
+/// Pd's "inlet: expected" post).
 pub(crate) const PD_SEL1_MSG_REFUSAL: &str =
     "a message into a one-argument `sel` with a connected right inlet that is not a float or symbol, or into that \
      right inlet one that does not match the argument's type and whose selector is a run-time symbol (vanilla Pd \
@@ -177,6 +179,26 @@ pub(crate) fn pd_sel_bang_qpost() -> QStmt {
         atoms: PD_SEL_BANG_POST
             .iter()
             .map(|w| QAtom::Sym(w.to_string()))
+            .collect(),
+    }
+}
+
+/// Does Pd's `select` take a message of selector `sel` without its `no method` post? Both select classes have a float
+/// and a symbol method only (`select_setup`, src/x_connective.c), and a `list` reaches them through
+/// `pd_defaultlist`; every other selector falls to `pd_defaultanything` (src/m_class.c), which posts
+/// `select: no method for '<sel>'` and sends nothing.
+pub(crate) fn pd_sel_has_method(sel: &str) -> bool {
+    matches!(sel, "float" | "symbol" | "list")
+}
+
+/// Pd's `select: no method for '<sel>'` post for a selector [`pd_sel_has_method`] refuses, as the run-time queue's
+/// `error` print.
+pub(crate) fn pd_sel_nomethod_qpost(sel: &str) -> QStmt {
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: super::prims::pd_nomethod_words("select", sel)
+            .into_iter()
+            .map(QAtom::Sym)
             .collect(),
     }
 }
@@ -796,10 +818,15 @@ impl<'a> QSim<'a> {
                 self.push(out, QStmt::Store(c, v))
             }
             0 => {
-                // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; a
-                // message with another selector stays refused.
+                // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; so is
+                // any selector but `float`, `symbol` and `list` ([`pd_sel_nomethod_qpost`]).
                 if matches!(msg, [QAtom::Bang]) {
                     return self.push(out, pd_sel_bang_qpost());
+                }
+                if let Some(QAtom::Sym(s)) = msg.first() {
+                    if !pd_sel_has_method(s) {
+                        return self.push(out, pd_sel_nomethod_qpost(s));
+                    }
                 }
                 // A list of none or 2 or more atoms: `sel1` has no list method, so `pd_defaultlist` hands it to
                 // `obj_list` (src/m_obj.c at f009fd8d): an empty list is a bang (`pd_emptylist`, the post above);

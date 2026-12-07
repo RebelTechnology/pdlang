@@ -374,6 +374,19 @@ fn pd_no_method_sel(msg: &[MAtom]) -> String {
     }
 }
 
+/// The selector of `msg` when it is one Pd's `select` has no method for (`select_setup`, src/x_connective.c: both
+/// classes have a float and a symbol method; a list reaches them through `pd_defaultlist`), which Pd answers with its
+/// `select: no method for '<sel>'` post ([`super::symvals::pd_sel_has_method`]); `None` for a bang (its own post,
+/// [`super::symvals::PD_SEL_BANG_POST`]), a float, a `float`, `symbol` or `list` selector.
+pub(super) fn pd_sel_nomethod_sel(msg: &[MAtom]) -> Option<String> {
+    let sel = match msg.first()? {
+        MAtom::Sym(s) => s.as_str(),
+        MAtom::Stop => "stop",
+        MAtom::Bang | MAtom::F(_) => return None,
+    };
+    (!super::symvals::pd_sel_has_method(sel)).then(|| sel.to_string())
+}
+
 /// Pd's `list fromsymbol` (src/x_list.c `list_fromsymbol_symbol`) on `msg`: the bytes of the symbol's name as floats
 /// (`(unsigned char) s_name[n]`, `strlen` of them: the empty symbol gives the empty list). The class has only a
 /// symbol method, which a `symbol s` message and a list led by a symbol reach (`pd_defaultlist`: one symbol atom;
@@ -1865,6 +1878,17 @@ impl<'a> Sim<'a> {
                 self.pd_bang_post(n, "select", cur, ops)?;
                 return Ok(true);
             }
+            // Any selector other than `float`, `symbol` and `list` into a pd-mode `sel` / `select`: Pd's post, and
+            // nothing is sent ([`pd_sel_nomethod_sel`]; hvcc's switchcase compares the selector's hash).
+            if !route
+                && self.patch.compat.follows_pd()
+                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select")
+            {
+                if let Some(sel) = pd_sel_nomethod_sel(msg) {
+                    self.pd_nomethod_post(n, "select", &sel, cur, ops)?;
+                    return Ok(true);
+                }
+            }
             let first = match msg.first() {
                 Some(a) => a,
                 None => return Ok(true),
@@ -3288,6 +3312,13 @@ mod emptysym_tests;
 #[cfg(test)]
 #[path = "routetype_tests.rs"]
 mod routetype_tests;
+
+/// A `sel` / `select` / `route` in the pd modes typed by its first argument, with duplicate cases (the first one
+/// matching), and Pd's `no method` post for a selector `select` has no method for, on both paths, against libpd's
+/// trace; hvcc mode keeps hvcc's `__switchcase` and its refusal of a duplicate case hash.
+#[cfg(test)]
+#[path = "selmix_tests.rs"]
+mod selmix_tests;
 
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
