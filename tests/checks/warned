@@ -19,7 +19,7 @@ if len(files) > 2:
     _dsp.usage(f"needs the row's .out and at most its golden, got {files}")
 out = files[0]
 log = open(out[:-len(".out")] + ".log").read()
-rc = int(log.rsplit("pdlang-rc ", 1)[1])
+rc = int(log.rsplit("pdlang-rc ", 1)[1].split()[0])
 if rc != 0:
     first = log.strip().splitlines()[0] if log.strip() else ""
     _dsp.result(name, row, False, f"refused (rc {rc}): {first!r}")

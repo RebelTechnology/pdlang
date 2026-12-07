@@ -15,7 +15,7 @@ PREFIX = re.compile(r"^(?:.*?:\d+:\d+|.*?): (?:error|warning|note): ")
 
 name, row, (out,), (text,) = _dsp.args(1, 1)
 log = open(out[:-len(".out")] + ".log").read()
-rc = int(log.rsplit("pdlang-rc ", 1)[1])
+rc = int(log.rsplit("pdlang-rc ", 1)[1].split()[0])
 if rc == 0:
     _dsp.result(name, row, False, "compiled (rc 0)")
 diag = [PREFIX.sub("", line) for line in log.splitlines() if PREFIX.match(line)]

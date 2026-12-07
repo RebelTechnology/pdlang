@@ -344,8 +344,11 @@ host-thumbv7em-m7.o: $(HOST_SRC)
 host-gui.o: $(HOST_SRC) $(TESTS)/gui_events.h
 	$(CC) -O2 -Wall -DHOST_GUI -c $< -o $@
 
-render_env = RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) SR=$(patch_sr) FRAMES=$(patch_frames) \
-    HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
+# render_env: tools/render.sh's settings of the row's patch, and RENDER_TIMEOUT (`make check RENDER_TIMEOUT=<s>`; empty:
+# render.sh's default, 300), the wall-clock limit of each run of the compiled patch. A recipe variable only, in no
+# golden's prerequisites, so no golden's cache key depends on it.
+render_env = RENDER_TIMEOUT=$(RENDER_TIMEOUT) RECEIVE_ALL=$(patch_receive_all) EXT_PATH=$(patch_ext_path) \
+    SR=$(patch_sr) FRAMES=$(patch_frames) HOST_SENDS=$(patch_host_sends) PARAM_INFO=$(patch_param_info) HOST_ATOMS=$(patch_host_atoms) \
     HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
     IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui) WERROR='$(patch_werror)' \
     COMPILE_ONLY=$(patch_compile_only) HOST_MIDI=$(patch_host_midi) ORACLE_C='$(patch_oracle_c)' \

@@ -44,6 +44,11 @@
 # wasm32 link with -lsetjmp (the shim's longjmp), the thumbv7em build with the OWL device flags (-fmath=host
 # -fprecision=single) and -emit-header (<name-mode>.h), linked with -Wl,--gc-sections; a thumbv7em build also writes
 # the header of the patch's native build, <name-mode>.native.h (the `header` check reads both).
+# RENDER_TIMEOUT (rules.mk, default 300) is the wall-clock limit in seconds of each run of the compiled patch (the
+# native exe and the wasm32 module, the --info run too): a run past it is killed (`timeout -k`: TERM, then KILL
+# after a grace; the process itself, not only this shell), `render-timeout <limit>` follows the compiler's lines in
+# .log, the audio and trace are left empty and the render exits 0, a result as a refused compile: every check of
+# the row then fails naming the limit (checks/_dsp.py), and the other rows go on.
 mode=$1 pd=$2 out=$3 events=$4
 base=${out%.out}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -239,14 +244,28 @@ if printf '%s\n' "$undef" | grep -qx 'pdlang_host_load'; then
   ext="$ext $base.soundfile.o"
 fi
 filedir=$(cd "$(dirname "$pd")" && pwd)
+limit=${RENDER_TIMEOUT:-300}
+# limited <command> ...: run the compiled patch under the limit; past it (timeout's 124, or 137 after the KILL)
+# record the timeout and stop with an empty render. Otherwise its exit code.
+limited() {
+  timeout -k 5 "$limit" "$@"
+  lrc=$?
+  if [ "$lrc" -eq 124 ] || [ "$lrc" -eq 137 ]; then
+    echo "render-timeout $limit" >> "$base.log"
+    : > "$base.trace"
+    : > "$out"
+    exit 0
+  fi
+  return "$lrc"
+}
 case $target in
   native)
     # shellcheck disable=SC2086
     $tcc "$base.o" $ext "$host" -lm -o "$base.exe" || exit 1
     if [ -n "$info" ]; then
-      "./$base.exe" --info "$base.info" || exit 1
+      limited "./$base.exe" --info "$base.info" || exit 1
     fi
-    PDLANG_FILE_DIR=$filedir "./$base.exe" $sends "$out" "$base.trace" "$SR" "$FRAMES" $events ;;
+    limited env PDLANG_FILE_DIR="$filedir" "./$base.exe" $sends "$out" "$base.trace" "$SR" "$FRAMES" $events ;;
   wasm32)
     # shellcheck disable=SC2086
     $tcc "$base.o" $ext "$host" -lm -o "$base.wasm" || exit 1
@@ -257,9 +276,9 @@ case $target in
     case $base in /*) abase=$base ;; *) abase=$here/$base ;; esac
     case $events in /*|'') aev=$events ;; *) aev=$here/$events ;; esac
     if [ -n "$info" ]; then
-      "$WASMTIME" run --dir / "$base.wasm" --info "$abase.info" || exit 1
+      limited "$WASMTIME" run --dir / "$base.wasm" --info "$abase.info" || exit 1
     fi
-    "$WASMTIME" run --dir / --env "PDLANG_FILE_DIR=$filedir" "$base.wasm" $sends "$aout" "$abase.trace" "$SR" \
+    limited "$WASMTIME" run --dir / --env "PDLANG_FILE_DIR=$filedir" "$base.wasm" $sends "$aout" "$abase.trace" "$SR" \
       "$FRAMES" $aev ;;
   thumbv7em)
     : > "$base.trace"
