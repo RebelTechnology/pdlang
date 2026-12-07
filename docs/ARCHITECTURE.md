@@ -92,7 +92,7 @@ part 2 (the non-test files hold 152,029 lines), so the counts rose although ever
 | `Sim::send_inner` | `crates/pdlang-control/src/control/sim.rs:2217` | **286 / 193 / 559** (not in part 2's table) | 46 / 499 | new objects |
 | `lower_pd_iemgui_methods` | `crates/pdlang-control/src/control/desugar/iemmeth.rs:874` | **203 / 156 / 429** (new since part 2) | 47 / 400 | new objects (GUI methods) |
 | `eval_node` | `crates/pdlang-codegen/src/lower/eval.rs:26` | **200 / 233 / 1,795**; 97 / 145 / 1,204, 11 parameters at part 2 | 82 / 1,490 (part 2: 40 / 982) | new objects (8 of 10) |
-| `bq_host_targets` | `crates/pdlang-control/src/control/build_queue.rs:2229` | **195 / 85 / 301**; 22 / 10 / 53 at its split | 44 / 239 | new objects |
+| `bq_host_targets` | `crates/pdlang-control/src/control/build_queue.rs:2229` | **195 / 85 / 301**; 22 / 10 / 53 at its split; 2 / 5 / 47 after its own split (O27) | 44 / 239 | new objects |
 | `QMachine::walk` | `crates/pdlang-control/src/control/queue.rs:2281` | **194 / 162 / 580** (not in part 2's table) | 60 / 532 | new objects |
 | `QGen::stmts` | `crates/pdlang-codegen/src/lower/queue_gen.rs:915` | **166 / 168 / 1,809**; 101 / 104 / 1,248 at part 2 | 55 / 1,677 (part 2: 35 / 1,166) | new objects |
 | `QSim::send_inner` | `crates/pdlang-control/src/control/qsim.rs:2615` | **93 / 112 / 222**; 36 / 54 / 98 after its split; 400 / 436 / 1,057 before it | under 25 / 195 | new objects (5 of 10) |
@@ -167,12 +167,21 @@ tables, `array` specs, `mtab_init`) 5 / 10 / 38; the generation `bq_passes` (the
 `bq_table_cells` (`tabwrite~` `tabplay~` `tabosc4~`) 9 / 7 / 30, `bq_sig_cells` (`line~`, an `osc~`'s phase, `sig~`,
 k-rate `osc~` / `phasor~`) 19 / 12 / 58, `bq_filter_cells` (`bp~`, `lop~` / `hip~`) 22 / 17 / 56, `bq_coef_cells`
 (`vcf~`, `biquad~`) 15 / 11 / 45, `bq_probe_cells` (`snapshot~`, `threshold~`, `tabplay~` done) 5 / 12 / 44, and its
-targets `bq_init_target` 1 / 3 / 12, `bq_host_targets` 22 / 10 / 53, `bq_env_targets` 11 / 10 / 48,
+targets `bq_init_target` 1 / 3 / 12, `bq_host_targets` (below), `bq_env_targets` 11 / 10 / 48,
 `bq_snap_targets` 3 / 4 / 33, `bq_thr_targets` 3 / 5 / 36, `bq_tabpd_targets` 3 / 4 / 28, `bq_delay_bodies` 6 / 8 /
 34; the plan `bq_finish` (flush refusal) 7 / 9 / 53, `bq_ext_cells` 24 / 21 / 65, `bq_delay_bounds` (the bound fixed
-point, slots) 65 / 44 / 147, `bq_timing_bound` (the timing-rule ladder) 16 / 16 / 49, `bq_plan` 2 / 18 / 95. A new
-queue object's cells go in its family's cells function, its targets beside the other target functions, a new timing
-rule in `bq_timing_bound`.
+point, slots) 65 / 44 / 147, `bq_timing_bound` (the timing-rule ladder) 16 / 16 / 49, `bq_plan` 2 / 18 / 95.
+`bq_host_targets` (22 / 10 / 53 at this split, 195 / 85 / 301 once the host message kinds had grown its arms) is
+split in its turn (O27) as the loop over the host receivers, 2 / 5 / 47, each receiver's target built in the old
+order by `bq_host_target` 5 / 7 / 50 (shared state in `HostCfg`, `HostRecv`, `HostArms`): its arms per count
+`bq_host_count_arms` (floats, the `@hv_event` bang) 11 / 9 / 32, the optional arms in build order `bq_host_opts` (the
+bang, hvcc mode's typed element lists) 14 / 14 / 38 and `bq_host_pd_opts` (`symbol S`, selectors, a symbol after the
+first atom) 22 / 13 / 39, each tried on a copy of the sim by `bq_host_opt_arm` 6 / 16 / 25 through
+`bq_host_list_arm` 2 / 6 / 12, `bq_host_bang_arm` 3 / 5 / 13 and `bq_host_sel_arm` 6 / 7 / 28, then past 4 atoms the
+selector groups `bq_host_wide_arms` 7 / 6 / 27, and the dispatch on the header `bq_host_chain` 2 / 6 / 21 with its
+`flat` groups `bq_host_flat_tail` 6 / 4 / 19. A new queue object's cells go in its family's cells function, its
+targets beside the other target functions, a new timing rule in `bq_timing_bound`, a new host message kind in
+`bq_host_opts` / `bq_host_pd_opts` with its arm builder beside `bq_host_sel_arm`.
 
 `build_graph_module_inner` (O7) is the sequence of its phases too, each a function in the same file
 in the order it runs (split in place as `build_queue_with`: every statement keeps its order within its phase, so
@@ -455,7 +464,7 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 | O24 | `ci/run.sh` split by tier (1.9) | low for the refactor's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later, last: `ci/run.sh` is 1,026 lines (part 2: 2,025; its probe legs moved into the compliance suite, `tests/README.md`), still one file on 2efa0db5d, and every gate change edits it |
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, 1.5 D6-D9) | medium for new objects | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `crates/pdlang-control/src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for this refactor |
 | O26 | cargo-machete / cargo-udeps as a gate (R3.7) | none (1 dependency) | - | - | - | - | **no** |
-| O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **do** (each when no new-object work holds the file; section 4) |
+| O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **doing**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); the other five still to do, each when no new-object work holds the file (section 4) |
 | O28 | Narrow the control and codegen crates' `pub` surface to what the other crates use: lower every `pub` to `pub(crate)` and raise back what the workspace build names, as section 4's control pass did | medium: the crate boundary says what each crate offers; `unreachable_pub` cannot see a `pub` item another crate could use but does not | none in output (visibility only); wide but mechanical, driven by the compiler | 1 per crate | all-targets workspace build and clippy clean; release irdiff identical not needed if only visibility changes (the diff says so) | every non-test file of `crates/pdlang-control/src/` (713 `pub` lines on 2efa0db5d), then `crates/pdlang-codegen/src/` (89) | **do** (section 4: first, as it shares no file with a new object's arm body) |
 
 ## 4. Order of the steps left, and the steps built
@@ -467,8 +476,9 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
    new-object work; each later step then sees each crate's real boundary. Its shape is the control pass described at the end
    of this section, carried to every item.
 2. **O27, the next hot functions**, one per step, each when no new-object work holds its file: `Sim::send_inner`
-   first (the largest outside block processing), then `eval_node`, `bq_host_targets`, `QMachine::walk`, `QGen::stmts`,
-   `lower_pd_iemgui_methods`. `emit_block_loop` stays with block processing (O12).
+   first (the largest outside block processing), then `eval_node`, `QMachine::walk`, `QGen::stmts`,
+   `lower_pd_iemgui_methods`; `bq_host_targets` is split (O7's paragraph). `emit_block_loop` stays with block
+   processing (O12).
 3. **O9, then O11**: the plan built before lowering and passed in, then one settings value; both change the
    builders' signatures, so one after the other.
 4. **O15's classification** (docs only, any cycle), then **O17** with the first of **O14** (one error family per
