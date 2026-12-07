@@ -59,3 +59,40 @@ regfilt_samphold128-libpd regfilt_samphold128-pdlang: golden/libpd/regfilt_samph
 regfilt_overlap2-libpd regfilt_overlap2-pdlang: golden/libpd/regfilt_overlap2.out
 	exact $@ $^
 	trace $@ $^
+
+# The filters whose coefficient Pd takes from the canvas's sample rate (`siglop_dsp`, `sighip_dsp`, `sigbp_dsp`,
+# `slop_tilde_dsp` in src/d_filter.c, `sigvcf_dsp` in src/d_osc.c) in a canvas of overlap O, which runs at O times the
+# patch's rate (src/d_ugen.c 1143), noise in: lop~, hip~, bp~, vcf~ (a constant centre, then an osc~-swept one) and
+# slop~ in block~ 256 2; a lop~ with an osc~-swept signal cutoff in block~ 256 2; lop~ -> hip~ -> bp~ beside a swept
+# vcf~ -> slop~ in block~ 512 4.
+regfilt_lopx2-libpd regfilt_lopx2-pdlang: golden/libpd/regfilt_lopx2.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_hipx2-libpd regfilt_hipx2-pdlang: golden/libpd/regfilt_hipx2.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_bpx2-libpd regfilt_bpx2-pdlang: golden/libpd/regfilt_bpx2.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_vcfx2-libpd regfilt_vcfx2-pdlang: golden/libpd/regfilt_vcfx2.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_vcfswx2-libpd regfilt_vcfswx2-pdlang: golden/libpd/regfilt_vcfswx2.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_slopx2-libpd regfilt_slopx2-pdlang: golden/libpd/regfilt_slopx2.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_lopsigx2-libpd regfilt_lopsigx2-pdlang: golden/libpd/regfilt_lopsigx2.out
+	exact $@ $^
+	trace $@ $^
+
+regfilt_x4-libpd regfilt_x4-pdlang: golden/libpd/regfilt_x4.out
+	exact $@ $^
+	trace $@ $^
