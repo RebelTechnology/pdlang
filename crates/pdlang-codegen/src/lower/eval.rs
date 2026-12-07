@@ -42,7 +42,95 @@ pub(super) fn eval_node<'ctx>(
     if let Some(v) = cache.get(&sig.memo_key()) {
         return *v;
     }
+    let cx = EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    };
+    // One family function per group of variants, in the order of their arms. A family's early `return`
+    // has already stored its value under `sig.memo_key()`; storing the same value again here changes nothing.
     let val = match sig {
+        Signal::Osc(..) | Signal::Phasor(..) | Signal::Sig(..) => eval_sources(sig, cx, cache),
+        Signal::Mul(..) | Signal::Add(..) | Signal::Sub(..) => eval_arith(sig, cx, cache),
+        Signal::Div(..) => eval_div(sig, cx, cache),
+        Signal::Max(..) | Signal::Cmp(..) | Signal::BitNot(..) | Signal::Min(..) => {
+            eval_minmax_cmp(sig, cx, cache)
+        }
+        Signal::PdMax(..)
+        | Signal::PdMin(..)
+        | Signal::Pow(..)
+        | Signal::PdPow(..)
+        | Signal::LogBin(..)
+        | Signal::Floor(..) => eval_pow_log(sig, cx, cache),
+        Signal::RPole(..) => eval_rpole(sig, cx, cache),
+        Signal::RZero(..) | Signal::HipGain(..) => eval_hip(sig, cx, cache),
+        Signal::Noise(..) => eval_noise(sig, cx, cache),
+        Signal::Biquad(..) => eval_biquad(sig, cx, cache),
+        Signal::DelRead(..) | Signal::Ctl(..) | Signal::Adc(..) | Signal::VcfCoef(..) => {
+            eval_seeded(sig, cx)
+        }
+        Signal::OscSig(..) => eval_osc_sig(sig, cx, cache),
+        Signal::PhasorSig(..) => eval_phasor_sig(sig, cx, cache),
+        Signal::Samphold(..) => eval_samphold(sig, cx, cache),
+        Signal::VdRead(..) => eval_vd(sig, cx, cache),
+        Signal::VarRead(..) | Signal::UnitOut(..) | Signal::Fma(..) => eval_var_fma(sig, cx, cache),
+        Signal::PdClip(..) => eval_clip(sig, cx, cache),
+        Signal::Unary(..) | Signal::Expr(..) | Signal::Fexpr(..) => eval_expr(sig, cx, cache),
+        Signal::TabRead(..) | Signal::TabOsc(..) | Signal::TabPlay(..) => eval_tab(sig, cx, cache),
+        Signal::TabRecv(..) => eval_tab_recv(sig, cx, cache),
+        Signal::Gate(..) => eval_gate(sig, cx, cache),
+        Signal::Atan2(..) | Signal::SqrtPos(..) | Signal::RSqrtRaw(..) | Signal::RSqrtPos(..) => {
+            eval_sqrt(sig, cx, cache)
+        }
+        Signal::RPoleSig(..) => eval_rpole_sig(sig, cx, cache),
+        Signal::RZeroSig(..) => eval_rzero_sig(sig, cx, cache),
+        Signal::CFilt(..) => eval_cfilt(sig, cx, cache),
+    };
+    cache.insert(sig.memo_key(), val);
+    val
+}
+
+/// The arguments `eval_node` passes down unchanged to every node it lowers, for its family functions.
+#[derive(Clone, Copy)]
+struct EvalCx<'a, 'ctx> {
+    module: &'a Module<'ctx>,
+    builder: &'a Builder<'ctx>,
+    fma_fn: inkwell::values::FunctionValue<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    oscs: &'a [OscInstance<'ctx>],
+    lops: &'a [FilterInstance<'ctx>],
+    noises: &'a [PointerValue<'ctx>],
+    vds: &'a [VdInst<'ctx>],
+    qrt: Option<&'a QueueRt<'ctx>>,
+}
+
+/// The memo of one sample's lowered nodes (`eval_node`'s `cache`).
+type EvalCache<'ctx> = std::collections::HashMap<MemoKey, FloatValue<'ctx>>;
+
+/// `osc~` and `phasor~` of a constant frequency, `sig~`.
+fn eval_sources<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        ..
+    } = cx;
+    match sig {
         Signal::Osc(_, i) => {
             let o = &oscs[*i];
             // A constant pdlang-mode slot may be 1-word (kernels.rs PD_OSC1_MD).
@@ -79,6 +167,29 @@ pub(super) fn eval_node<'ctx>(
             // k=0), so an f32 `const_float` per sample matches it exactly.
             f32t.const_float(*k as f64)
         }
+        _ => unreachable!("eval_sources lowers osc~, phasor~ and sig~"),
+    }
+}
+
+/// `*~`, `+~`, `-~`.
+fn eval_arith<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Mul(_, left, right) => {
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
@@ -139,6 +250,29 @@ pub(super) fn eval_node<'ctx>(
                 }
             }
         }
+        _ => unreachable!("eval_arith lowers *~, +~ and -~"),
+    }
+}
+
+/// `/~`: Pd's scalar class in the pd modes, hvcc's guarded divide otherwise.
+fn eval_div<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Div(key, left, right) if pd_div_scalar_node(module, *key) => {
             // libpd / pdlang mode, a `/~` of Pd's scalar class ([`PD_DIV_SCALAR_MD`]): `scalarover_perform`
             // (`src/d_arithmetic.c`) takes the reciprocal of the float `g` once (`if (f) f = 1./f;`, rounded to
@@ -206,6 +340,29 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
+        _ => unreachable!("eval_div lowers /~"),
+    }
+}
+
+/// hvcc's `max~` / `min~` and its comparison and bitwise binops.
+fn eval_minmax_cmp<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Max(_, left, right) => {
             // `max~`: a call to the `llvm.maxnum.f32` intrinsic — the LLVM
             // equivalent of hvcc's `fmaxf` (`__hv_max_f` → `hv_max_f` → `fmaxf`,
@@ -300,6 +457,29 @@ pub(super) fn eval_node<'ctx>(
             };
             build_fp_binop_intrinsic(module, builder, f32t, "llvm.minnum.f32", l, r, "min")
         }
+        _ => unreachable!("eval_minmax_cmp lowers max~, min~, the comparisons and bitwise binops"),
+    }
+}
+
+/// The pd modes' `max~` / `min~`, `pow~` (both forms), `log~` and the internal floor.
+fn eval_pow_log<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::PdMax(_, left, right, nm) | Signal::PdMin(_, left, right, nm) => {
             // libpd's `max~` / `min~` (`Signal::PdMax`): one ordered compare and a select, its operands ordered as
             // libpd's `-ffast-math` `maxps` / `minps`: two signals `r > l ? r : l` (`r < l` for min~), a scalar right
@@ -395,6 +575,29 @@ pub(super) fn eval_node<'ctx>(
             );
             floor_f32(module, builder, f32t, x)
         }
+        _ => unreachable!("eval_pow_log lowers pd max~ / min~, pow~, log~ and floor"),
+    }
+}
+
+/// `lop~` and hip~'s inner one-pole (hvcc's `__hv_rpole_f`, Pd's lop~).
+fn eval_rpole<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::RPole(_, slot, input) => {
             // lop~ = `*~ k` folded into hvcc's `__hv_rpole_f` (HV_SIMD_NONE):
             //   g = x * k;  y = g - b * ym;  ym = y;
@@ -442,49 +645,7 @@ pub(super) fn eval_node<'ctx>(
             // lop~ folds its `*~ k` here (`k = Some`); hip~'s RPole input is the
             // raw x (`k = None`, hvcc wires inlet~ straight into __rpole~f). SSA
             // names keep lop~'s `lop_*` so its emitted IR is byte-identical.
-            let p = match l.kind {
-                FilterKind::Lop => "lop",
-                FilterKind::Hip => "hip",
-                FilterKind::Bp | FilterKind::PdBp => {
-                    unreachable!("bp~ slots are lowered by Signal::Biquad")
-                }
-                FilterKind::RPoleSig
-                | FilterKind::RZeroSig
-                | FilterKind::RZeroRevSig
-                | FilterKind::PdRPole => {
-                    unreachable!("user rpole~/rzero~ slots are lowered by RPoleSig/RZeroSig")
-                }
-                FilterKind::BiquadArgs
-                | FilterKind::PdBiquad
-                | FilterKind::CPole
-                | FilterKind::CZero
-                | FilterKind::CZeroRev
-                | FilterKind::PdCPole
-                | FilterKind::PdCZero
-                | FilterKind::PdCZeroRev
-                | FilterKind::Vcf
-                | FilterKind::PdVcf
-                | FilterKind::PdSlop
-                | FilterKind::PdLopSig => {
-                    unreachable!(
-                        "biquad~/cpole~/czero~/vcf~/slop~/signal-cutoff lop~ slots are lowered by Biquad/CFilt"
-                    )
-                }
-                FilterKind::Samphold => {
-                    unreachable!("samphold~ slots are lowered by Signal::Samphold")
-                }
-                FilterKind::PdFexpr => unreachable!("fexpr~ slots are lowered by Signal::Fexpr"),
-                FilterKind::PdTab => unreachable!("table slots are read by Signal::TabRead"),
-                FilterKind::PdTabOsc => {
-                    unreachable!("tabosc4~ slots are lowered by Signal::TabOsc")
-                }
-                FilterKind::PdTabPlay => {
-                    unreachable!("tabplay~ slots are lowered by Signal::TabPlay")
-                }
-                FilterKind::PdLop | FilterKind::PdHip => {
-                    unreachable!("pd lop~ is lowered above; pd hip~ by Signal::HipGain")
-                }
-            };
+            let p = rpole_prefix(l.kind);
             let g = match l.k {
                 // Rule D: a queue-driven lop~ reads k (and b below) loaded this sample.
                 Some(k) => {
@@ -505,6 +666,76 @@ pub(super) fn eval_node<'ctx>(
             builder.build_store(l.ym_ptr, y).unwrap();
             y
         }
+        _ => unreachable!("eval_rpole lowers lop~'s one-pole"),
+    }
+}
+
+/// The value-name prefix of an hvcc-mode one-pole's slot: `lop~`'s or hip~'s.
+fn rpole_prefix(kind: FilterKind) -> &'static str {
+    match kind {
+        FilterKind::Lop => "lop",
+        FilterKind::Hip => "hip",
+        FilterKind::Bp | FilterKind::PdBp => {
+            unreachable!("bp~ slots are lowered by Signal::Biquad")
+        }
+        FilterKind::RPoleSig
+        | FilterKind::RZeroSig
+        | FilterKind::RZeroRevSig
+        | FilterKind::PdRPole => {
+            unreachable!("user rpole~/rzero~ slots are lowered by RPoleSig/RZeroSig")
+        }
+        FilterKind::BiquadArgs
+        | FilterKind::PdBiquad
+        | FilterKind::CPole
+        | FilterKind::CZero
+        | FilterKind::CZeroRev
+        | FilterKind::PdCPole
+        | FilterKind::PdCZero
+        | FilterKind::PdCZeroRev
+        | FilterKind::Vcf
+        | FilterKind::PdVcf
+        | FilterKind::PdSlop
+        | FilterKind::PdLopSig => {
+            unreachable!(
+                        "biquad~/cpole~/czero~/vcf~/slop~/signal-cutoff lop~ slots are lowered by Biquad/CFilt"
+                    )
+        }
+        FilterKind::Samphold => {
+            unreachable!("samphold~ slots are lowered by Signal::Samphold")
+        }
+        FilterKind::PdFexpr => unreachable!("fexpr~ slots are lowered by Signal::Fexpr"),
+        FilterKind::PdTab => unreachable!("table slots are read by Signal::TabRead"),
+        FilterKind::PdTabOsc => {
+            unreachable!("tabosc4~ slots are lowered by Signal::TabOsc")
+        }
+        FilterKind::PdTabPlay => {
+            unreachable!("tabplay~ slots are lowered by Signal::TabPlay")
+        }
+        FilterKind::PdLop | FilterKind::PdHip => {
+            unreachable!("pd lop~ is lowered above; pd hip~ by Signal::HipGain")
+        }
+    }
+}
+
+/// hip~'s inner `rzero~` and its output gain (Pd's hip~ in the pd modes).
+fn eval_hip<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::RZero(_, slot, input) => {
             // hip~'s inner `rzero~` (a = 1), hvcc `__hv_del1_f` HV_SIMD_NONE:
             //   d = o->x; o->x = x;  then  z = x - d * 1.0f
@@ -572,6 +803,25 @@ pub(super) fn eval_node<'ctx>(
             let g = cache.get(&lop_coef_key(*slot, 0)).copied().unwrap_or(g);
             builder.build_float_mul(z, g, "hip_out").unwrap()
         }
+        _ => unreachable!("eval_hip lowers hip~'s rzero~ and gain"),
+    }
+}
+
+/// `noise~`: Pd's generator in the pd modes, hvcc's LCG otherwise.
+fn eval_noise<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        f32t,
+        i32t,
+        noises,
+        ..
+    } = cx;
+    match sig {
         Signal::Noise(key, slot) => {
             // hvcc noise~ (HV_SIMD_NONE): `__hv_mul_i` = `bIn0 * bIn1` on `int`
             // (wrapping two's-complement — a plain LLVM `mul`, no nsw/nuw),
@@ -630,6 +880,29 @@ pub(super) fn eval_node<'ctx>(
                 .build_float_mul(f, f32t.const_float(HV_NOISE_OUT_SCALE as f64), "noise_out")
                 .unwrap()
         }
+        _ => unreachable!("eval_noise lowers noise~"),
+    }
+}
+
+/// `bp~` and `biquad~` (the pd modes' kernels, or hvcc's `__hv_biquad_k_f`).
+fn eval_biquad<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Biquad(key, slot, input) => {
             let ni = &key.expect_node();
             // bp~ = hvcc `__hv_biquad_k_f` HV_SIMD_NONE, C left-to-right:
@@ -705,6 +978,14 @@ pub(super) fn eval_node<'ctx>(
                 y
             }
         }
+        _ => unreachable!("eval_biquad lowers bp~ and biquad~"),
+    }
+}
+
+/// The nodes the sample loop pre-seeds (`delread~`, control-driven nodes, `adc~`) and a vcf~'s constant cells.
+fn eval_seeded<'ctx>(sig: &Signal, cx: EvalCx<'_, 'ctx>) -> FloatValue<'ctx> {
+    let EvalCx { lops, .. } = cx;
+    match sig {
         Signal::DelRead(ni, k) => {
             // Loaded at its fixed point of the sample and pre-seeded into
             // `cache` (emit_block_loop); reaching here is a compiler bug.
@@ -739,6 +1020,29 @@ pub(super) fn eval_node<'ctx>(
                 f.vc.expect("vcf~ slot has its q constants")[*j]
             }
         }
+        _ => unreachable!("eval_seeded lowers the pre-seeded nodes and vcf~'s cells"),
+    }
+}
+
+/// `osc~` of a signal frequency.
+fn eval_osc_sig<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::OscSig(_, i, input) => {
             // osc~ with a signal frequency = hvcc's `__hv_phasor_f`
             // (HvSignalPhasor.h:102-107, HV_SIMD_NONE) followed by the osc~.pd
@@ -829,6 +1133,29 @@ pub(super) fn eval_node<'ctx>(
             let s1 = fma(x3, f32t.const_float(C3), x, "oss_s1");
             fma(x5, f32t.const_float(C5), s1, "oss_s2")
         }
+        _ => unreachable!("eval_osc_sig lowers a signal-frequency osc~"),
+    }
+}
+
+/// `phasor~` of a signal frequency.
+fn eval_phasor_sig<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::PhasorSig(_, i, input) => {
             // `__hv_phasor_f` HV_SIMD_NONE (HvSignalPhasor.h:102-107), in order:
             //   uphase.u = (phase >> 9) | 0x3F800000; out = uphase.f - 1.0f;
@@ -882,6 +1209,29 @@ pub(super) fn eval_node<'ctx>(
             builder.build_store(o.phase_ptr, next).unwrap();
             out
         }
+        _ => unreachable!("eval_phasor_sig lowers a signal-frequency phasor~"),
+    }
+}
+
+/// `samphold~`.
+fn eval_samphold<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Samphold(skey, slot, x, ctl) => {
             // samphold~, hvcc HV_SIMD_NONE in its generated order:
             //   d = del1.x; del1.x = c;            __hv_del1_f(c)
@@ -940,6 +1290,29 @@ pub(super) fn eval_node<'ctx>(
             builder.build_store(s_ptr, s).unwrap();
             s
         }
+        _ => unreachable!("eval_samphold lowers samphold~"),
+    }
+}
+
+/// `vd~` / `delread4~`: Pd's `sigvd_perform` in the pd modes, hvcc's `vd~.pd` otherwise.
+fn eval_vd<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::VdRead(_, k, input) if vds[*k].pd.is_some() => {
             // A pd-mode vd~ is Pd's `sigvd_perform` (delay.rs `pd_vd_ir`).
             let din = eval_node(
@@ -1043,6 +1416,29 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
+        _ => unreachable!("eval_vd lowers vd~"),
+    }
+}
+
+/// A unit's state read and output, and `fma` (Pd's cos~ table in libpd mode).
+fn eval_var_fma<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::VarRead(ni, slot) => {
             // Delayed r~ reads are loaded ONCE at the start of each sample and
             // pre-seeded into `cache` (build_module_from_graph_seeded), so the
@@ -1097,6 +1493,29 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
+        _ => unreachable!("eval_var_fma lowers a state read, a unit output and fma"),
+    }
+}
+
+/// The pd modes' `clip~`.
+fn eval_clip<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::PdClip(_, x, lo, hi, nm) => {
             // libpd's `clip_perform` (`-ffast-math`): `lo <= f ? (f < hi ? f : hi) : lo`, two ordered compares (a NaN
             // input gives `lo`), no fast-math flag in libpd mode; pdlang mode's `minmax-nm` (`nm`) marks both
@@ -1163,6 +1582,29 @@ pub(super) fn eval_node<'ctx>(
             }
             v
         }
+        _ => unreachable!("eval_clip lowers pd clip~"),
+    }
+}
+
+/// The unary maths objects, `expr~` and `fexpr~`.
+fn eval_expr<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Unary(_, op, input) => {
             // hvcc `__hv_abs_f` / `__hv_exp_f` / `__hv_sqrt_f` HV_SIMD_NONE =
             // fabsf / expf / sqrtf: one intrinsic call, 0 fast-math.
@@ -1242,6 +1684,29 @@ pub(super) fn eval_node<'ctx>(
             cache.insert(node_key(*ni), outs[0]);
             outs[*outlet]
         }
+        _ => unreachable!("eval_expr lowers the unary objects, expr~ and fexpr~"),
+    }
+}
+
+/// The table readers: `tabread~` and kin, `tabosc4~`, `tabplay~`.
+fn eval_tab<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::TabRead(ni, t, x, onset) => {
             // Pd's tabread~ / tabread4~ over a read-only table (eval/tabsig.rs).
             let xv = eval_node(
@@ -1328,6 +1793,29 @@ pub(super) fn eval_node<'ctx>(
             };
             tabsig::tabplay_sample(module, builder, t, lops[*slot].ym_ptr, buf)
         }
+        _ => unreachable!("eval_tab lowers the table readers"),
+    }
+}
+
+/// `tabreceive~`.
+fn eval_tab_recv<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::TabRecv(key, t, feed, cap) => {
             let ni = &key.expect_node();
             // Pd's tabreceive~ (eval/tabsig.rs `tabrecv_sample`): the sample's index in the block, seeded into the memo
@@ -1377,6 +1865,29 @@ pub(super) fn eval_node<'ctx>(
                 }
             }
         }
+        _ => unreachable!("eval_tab_recv lowers tabreceive~"),
+    }
+}
+
+/// A switched sub-graph's gate.
+fn eval_gate<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Gate(_, g) => {
             // Pd's `block_prolog` skips a switched-off canvas (d_ugen.c:306-307) and its
             // outlet~s give zeros (g_io.c:671-676). The flag and the canvas's inputs first (they dominate the branch),
@@ -1433,6 +1944,29 @@ pub(super) fn eval_node<'ctx>(
                 .get(&sig.memo_key())
                 .expect("the gate's own exit is one of its exits")
         }
+        _ => unreachable!("eval_gate lowers a gate"),
+    }
+}
+
+/// `atan2~` and the square roots.
+fn eval_sqrt<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::Atan2(_, left, right) => {
             // hvcc __hv_atan2_f NONE = atan2f(bIn0, bIn1), the target libm's.
             let l = eval_node(
@@ -1502,6 +2036,29 @@ pub(super) fn eval_node<'ctx>(
                 .unwrap()
                 .into_float_value()
         }
+        _ => unreachable!("eval_sqrt lowers atan2~ and the square roots"),
+    }
+}
+
+/// The user's `rpole~` (Pd's in the pd modes, hvcc's `__hv_rpole_f` otherwise).
+fn eval_rpole_sig<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::RPoleSig(rkey, slot, input, coef) => {
             // hvcc rpole~ (HV_SIMD_NONE): `b = a * -1.0f` (`__hv_neg_f`; the ZERO
             // buffer when inlet 1 is unconnected), `y = x - b * ym; ym = y`.
@@ -1568,6 +2125,29 @@ pub(super) fn eval_node<'ctx>(
             builder.build_store(ym_ptr, y).unwrap();
             y
         }
+        _ => unreachable!("eval_rpole_sig lowers rpole~"),
+    }
+}
+
+/// The user's `rzero~` / `rzero_rev~`.
+fn eval_rzero_sig<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::RZeroSig(rkey, slot, input, coef, rev) => {
             // hvcc rzero~ / rzero_rev~ (HV_SIMD_NONE): `d = o->x; o->x = x;`
             //   rzero~:     z = x - d * a        (unconnected a: z = x)
@@ -1602,6 +2182,30 @@ pub(super) fn eval_node<'ctx>(
                 None => keep,
             }
         }
+        _ => unreachable!("eval_rzero_sig lowers rzero~"),
+    }
+}
+
+/// The complex one-pole / one-zero filters and the filters lowered with them (`cpole~`, `czero~`, `czero_rev~`,
+/// `vcf~`, `slop~`, a signal-cutoff `lop~`).
+fn eval_cfilt<'ctx>(
+    sig: &Signal,
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+) -> FloatValue<'ctx> {
+    let EvalCx {
+        module,
+        builder,
+        fma_fn,
+        f32t,
+        i32t,
+        oscs,
+        lops,
+        noises,
+        vds,
+        qrt,
+    } = cx;
+    match sig {
         Signal::CFilt(_, ni, slot, kind, outlet, ins) => {
             // cpole~ / czero~ / czero_rev~, hvcc HV_SIMD_NONE, op for
             // op as in hvcc's generated C (evidence section 1). Both outlets are
@@ -1619,18 +2223,14 @@ pub(super) fn eval_node<'ctx>(
             let run = pd_tick_run(cache);
             let c0 = f.ym_ptr;
             let c1 = f.x1_ptr.expect("complex filter slot has two cells");
-            let ld = |p: PointerValue<'ctx>, n: &str| {
-                builder.build_load(f32t, p, n).unwrap().into_float_value()
-            };
-            let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
-            let fma = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, c: FloatValue<'ctx>, n: &str| {
-                builder
-                    .build_call(fma_fn, &[a.into(), b.into(), c.into()], n)
-                    .unwrap()
-                    .try_as_basic_value()
-                    .basic()
-                    .unwrap()
-                    .into_float_value()
+            let p = CFiltIn {
+                ni,
+                kind,
+                f,
+                v: &v,
+                c0,
+                c1,
+                run,
             };
             let (re, im) = match kind {
                 FilterKind::PdVcf => {
@@ -1638,41 +2238,7 @@ pub(super) fn eval_node<'ctx>(
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
                     pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0, run)
                 }
-                FilterKind::PdSlop => {
-                    // Pd's slop_tilde_perform; ins = the six signal inlets (resolve), one output.
-                    let g = |j: usize| v[j].expect("pd slop~ inputs are set (resolve)");
-                    let coef = f.k.expect("pd slop~ slot has k");
-                    // A lowered `set` (`slop_tilde_set`: `x_last` takes its value carrier; the seen count is word 2).
-                    if let Some((cs, _)) = sigmeth_md(module, *ni) {
-                        let at = |r: usize| cs.get(r).copied().flatten();
-                        let seen = pd_osc_word(
-                            builder,
-                            i32t,
-                            c0,
-                            super::PD_FILT_WORDS as u64,
-                            "pdslop_seenp",
-                        );
-                        sigmeth_apply(
-                            builder,
-                            f32t,
-                            cache,
-                            at(0),
-                            seen,
-                            &[(at(1), c0)],
-                            "pdslop_m",
-                        );
-                    }
-                    let y = pd_slop_step(
-                        builder,
-                        f32t,
-                        i32t,
-                        c0,
-                        coef,
-                        [g(0), g(1), g(2), g(3), g(4), g(5)],
-                        run,
-                    );
-                    (y, y)
-                }
+                FilterKind::PdSlop => cfilt_pd_slop(cx, cache, p),
                 FilterKind::PdLopSig => {
                     // Pd's siglop_perf_vector; ins = [input, cutoff signal] (resolve), one output. The coefficient is
                     // formed per sample from the cutoff, as the scalar kernel forms its block's.
@@ -1687,115 +2253,10 @@ pub(super) fn eval_node<'ctx>(
                     (y, y)
                 }
                 FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
-                    // Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
-                    // computes them (`objdump -d d_filter.o`):
-                    // ins = [nextre, nextim, coefre, coefim], all set in pd modes (resolve).
-                    let g = |j: usize| v[j].expect("pd cpole~ / czero~ inputs are set (resolve)");
-                    // cpole~'s one [`PD_CFILT_WORDS`] slot: lastim is word 1 (czero~'s are two cells).
-                    let c1 = if *kind == FilterKind::PdCPole {
-                        pd_osc_word(builder, i32t, c0, 1, "pdcp_imp")
-                    } else {
-                        c1
-                    };
-                    // A lowered `set` / `clear` (its carriers): the seen count is cpole~'s slot word 3, czero~'s
-                    // word 1 of its second cell.
-                    if let Some((cs, _)) = sigmeth_md(module, *ni) {
-                        let seen = if *kind == FilterKind::PdCPole {
-                            pd_osc_word(builder, i32t, c0, 3, "pdcf_seenp")
-                        } else {
-                            let im = f.x1_ptr.expect("complex filter slot has two cells");
-                            pd_osc_word(builder, i32t, im, 1, "pdcf_seenp")
-                        };
-                        let at = |r: usize| cs.get(r).copied().flatten();
-                        sigmeth_apply(
-                            builder,
-                            f32t,
-                            cache,
-                            at(0),
-                            seen,
-                            &[(at(1), c0), (at(2), c1)],
-                            "pdcf_m",
-                        );
-                    }
-                    let (nr, ni, cr, ci) = (g(0), g(1), g(2), g(3));
-                    let lr = ld(c0, "pdcf_lr");
-                    let li = ld(c1, "pdcf_li");
-                    let x = [nr, ni, cr, ci];
-                    pd_cfilt_step(builder, f32t, i32t, *kind, c0, c1, x, lr, li, run)
+                    cfilt_pd_cfilt(cx, cache, p)
                 }
-                FilterKind::CPole | FilterKind::Vcf => {
-                    // __hv_neg_f (`* -1.0f`) on each CONNECTED coefficient inlet,
-                    // hvcc's ZERO buffer (+0.0, no neg) on an unconnected one, then
-                    // __hv_cpole_f (HvSignalCPole.h, NONE):
-                    //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
-                    //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
-                    // vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
-                    // (hvcc's libs/pd/vcf~.pd).
-                    let zero = f32t.const_float(0.0);
-                    let raw = *kind == FilterKind::Vcf;
-                    let neg = |a: Option<FloatValue<'ctx>>, n: &str| match a {
-                        Some(a) if raw => a,
-                        Some(a) => mul(a, f32t.const_float(-1.0), n),
-                        None => zero,
-                    };
-                    let xr = v[0].expect("cpole~ inlet 0 is connected (resolve)");
-                    let xi = v[1].unwrap_or(zero);
-                    let b2 = neg(v[2], "cpole_b2");
-                    let b3 = neg(v[3], "cpole_b3");
-                    let ymr = ld(c0, "cpole_ymr");
-                    let ymi = ld(c1, "cpole_ymi");
-                    let p0 = mul(b2, ymr, "cpole_p0");
-                    let p1 = mul(b3, ymi, "cpole_p1");
-                    let dr = builder.build_float_sub(p0, p1, "cpole_dr").unwrap();
-                    let yr = builder.build_float_sub(xr, dr, "cpole_yr").unwrap();
-                    let p2 = mul(b2, ymi, "cpole_p2");
-                    let p3 = mul(b3, ymr, "cpole_p3");
-                    let di = builder.build_float_add(p2, p3, "cpole_di").unwrap();
-                    let yi = builder.build_float_sub(xi, di, "cpole_yi").unwrap();
-                    builder.build_store(c0, yr).unwrap();
-                    builder.build_store(c1, yi).unwrap();
-                    (yr, yi)
-                }
-                FilterKind::CZero | FilterKind::CZeroRev => {
-                    let a = v[0].expect("czero~ inlets connected (resolve)");
-                    let b = v[1].expect("czero~ inlets connected (resolve)");
-                    let c = v[2].expect("czero~ inlets connected (resolve)");
-                    let d = v[3].expect("czero~ inlets connected (resolve)");
-                    // __hv_del1_f (NONE): `out = o->x; o->x = in` (x = 0 at init),
-                    // on a (cell 0, `e`) and on b (cell 1, `f`).
-                    let ea = ld(c0, "czero_ea");
-                    builder.build_store(c0, a).unwrap();
-                    let eb = ld(c1, "czero_eb");
-                    builder.build_store(c1, b).unwrap();
-                    if *kind == FilterKind::CZero {
-                        // libs/pd/czero~.pd + generated C (fma_replacement fuses the
-                        // lower-index `*~` 12 = eb*c into `+~` 14; `*~` 3 = d*eb into
-                        // `-~` 11 inlet 0 is __hv_fms_f = two roundings):
-                        //   im = b - fmaf(eb, c, ea*d)
-                        //   re = a + ((d*eb) - (ea*c))
-                        let p = mul(ea, d, "czero_p");
-                        let s = fma(eb, c, p, "czero_s");
-                        let im = builder.build_float_sub(b, s, "czero_im").unwrap();
-                        let q = mul(ea, c, "czero_q");
-                        let m = mul(d, eb, "czero_m");
-                        let t = builder.build_float_sub(m, q, "czero_t").unwrap();
-                        let re = builder.build_float_add(a, t, "czero_re").unwrap();
-                        (re, im)
-                    } else {
-                        // libs/pd/czero_rev~.pd + generated C (`*~` 12 = a*d fuses
-                        // into `+~` 15; `*~` 10 = a*c into `-~` 9 inlet 0 = fms):
-                        //   im = eb - fmaf(a, d, b*c)
-                        //   re = ea - ((a*c) - (b*d))
-                        let p = mul(b, c, "czrev_p");
-                        let s = fma(a, d, p, "czrev_s");
-                        let im = builder.build_float_sub(eb, s, "czrev_im").unwrap();
-                        let q = mul(b, d, "czrev_q");
-                        let m = mul(a, c, "czrev_m");
-                        let t = builder.build_float_sub(m, q, "czrev_t").unwrap();
-                        let re = builder.build_float_sub(ea, t, "czrev_re").unwrap();
-                        (re, im)
-                    }
-                }
+                FilterKind::CPole | FilterKind::Vcf => cfilt_cpole(cx, p),
+                FilterKind::CZero | FilterKind::CZeroRev => cfilt_czero(cx, p),
                 _ => unreachable!("CFilt slot kind is cpole~/czero~/czero_rev~"),
             };
             if run
@@ -1817,9 +2278,243 @@ pub(super) fn eval_node<'ctx>(
                 im
             }
         }
+        _ => unreachable!("eval_cfilt lowers the complex filters"),
+    }
+}
+
+/// One `Signal::CFilt` sample's node, slot, lowered inputs and state cells, for [`eval_cfilt`]'s per-kind functions.
+#[derive(Clone, Copy)]
+struct CFiltIn<'a, 'ctx> {
+    ni: &'a usize,
+    kind: &'a FilterKind,
+    f: &'a FilterInstance<'ctx>,
+    v: &'a [Option<FloatValue<'ctx>>],
+    c0: PointerValue<'ctx>,
+    c1: PointerValue<'ctx>,
+    run: bool,
+}
+
+/// Pd's `slop~` (`slop_tilde_perform`).
+fn cfilt_pd_slop<'ctx>(
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+    p: CFiltIn<'_, 'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let EvalCx {
+        module,
+        builder,
+        f32t,
+        i32t,
+        ..
+    } = cx;
+    let CFiltIn {
+        ni, f, v, c0, run, ..
+    } = p;
+    // Pd's slop_tilde_perform; ins = the six signal inlets (resolve), one output.
+    let g = |j: usize| v[j].expect("pd slop~ inputs are set (resolve)");
+    let coef = f.k.expect("pd slop~ slot has k");
+    // A lowered `set` (`slop_tilde_set`: `x_last` takes its value carrier; the seen count is word 2).
+    if let Some((cs, _)) = sigmeth_md(module, *ni) {
+        let at = |r: usize| cs.get(r).copied().flatten();
+        let seen = pd_osc_word(
+            builder,
+            i32t,
+            c0,
+            super::PD_FILT_WORDS as u64,
+            "pdslop_seenp",
+        );
+        sigmeth_apply(
+            builder,
+            f32t,
+            cache,
+            at(0),
+            seen,
+            &[(at(1), c0)],
+            "pdslop_m",
+        );
+    }
+    let y = pd_slop_step(
+        builder,
+        f32t,
+        i32t,
+        c0,
+        coef,
+        [g(0), g(1), g(2), g(3), g(4), g(5)],
+        run,
+    );
+    (y, y)
+}
+
+/// Pd's `cpole~`, `czero~` and `czero_rev~`.
+fn cfilt_pd_cfilt<'ctx>(
+    cx: EvalCx<'_, 'ctx>,
+    cache: &mut EvalCache<'ctx>,
+    p: CFiltIn<'_, 'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let EvalCx {
+        module,
+        builder,
+        f32t,
+        i32t,
+        ..
+    } = cx;
+    let CFiltIn {
+        ni,
+        kind,
+        f,
+        v,
+        c0,
+        c1,
+        run,
+    } = p;
+    let ld =
+        |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();
+    // Pd 0.56-5's kernels (d_filter.c) as the -ffast-math libpd.a
+    // computes them (`objdump -d d_filter.o`):
+    // ins = [nextre, nextim, coefre, coefim], all set in pd modes (resolve).
+    let g = |j: usize| v[j].expect("pd cpole~ / czero~ inputs are set (resolve)");
+    // cpole~'s one [`PD_CFILT_WORDS`] slot: lastim is word 1 (czero~'s are two cells).
+    let c1 = if *kind == FilterKind::PdCPole {
+        pd_osc_word(builder, i32t, c0, 1, "pdcp_imp")
+    } else {
+        c1
     };
-    cache.insert(sig.memo_key(), val);
-    val
+    // A lowered `set` / `clear` (its carriers): the seen count is cpole~'s slot word 3, czero~'s
+    // word 1 of its second cell.
+    if let Some((cs, _)) = sigmeth_md(module, *ni) {
+        let seen = if *kind == FilterKind::PdCPole {
+            pd_osc_word(builder, i32t, c0, 3, "pdcf_seenp")
+        } else {
+            let im = f.x1_ptr.expect("complex filter slot has two cells");
+            pd_osc_word(builder, i32t, im, 1, "pdcf_seenp")
+        };
+        let at = |r: usize| cs.get(r).copied().flatten();
+        sigmeth_apply(
+            builder,
+            f32t,
+            cache,
+            at(0),
+            seen,
+            &[(at(1), c0), (at(2), c1)],
+            "pdcf_m",
+        );
+    }
+    let (nr, ni, cr, ci) = (g(0), g(1), g(2), g(3));
+    let lr = ld(c0, "pdcf_lr");
+    let li = ld(c1, "pdcf_li");
+    let x = [nr, ni, cr, ci];
+    pd_cfilt_step(builder, f32t, i32t, *kind, c0, c1, x, lr, li, run)
+}
+
+/// hvcc's `cpole~` (`__hv_cpole_f`) and vcf~'s inner `__cpole~f`.
+fn cfilt_cpole<'ctx>(
+    cx: EvalCx<'_, 'ctx>,
+    p: CFiltIn<'_, 'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let EvalCx { builder, f32t, .. } = cx;
+    let CFiltIn {
+        kind, v, c0, c1, ..
+    } = p;
+    let ld =
+        |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();
+    let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
+    // __hv_neg_f (`* -1.0f`) on each CONNECTED coefficient inlet,
+    // hvcc's ZERO buffer (+0.0, no neg) on an unconnected one, then
+    // __hv_cpole_f (HvSignalCPole.h, NONE):
+    //   yr = xr - (b2*ymr - b3*ymi);  yi = xi - (b2*ymi + b3*ymr);
+    //   ymr = yr; ymi = yi;     (ymr = ymi = 0 at sCPole_init)
+    // vcf~'s inner `@hv_obj __cpole~f` takes its coefficients with NO neg
+    // (hvcc's libs/pd/vcf~.pd).
+    let zero = f32t.const_float(0.0);
+    let raw = *kind == FilterKind::Vcf;
+    let neg = |a: Option<FloatValue<'ctx>>, n: &str| match a {
+        Some(a) if raw => a,
+        Some(a) => mul(a, f32t.const_float(-1.0), n),
+        None => zero,
+    };
+    let xr = v[0].expect("cpole~ inlet 0 is connected (resolve)");
+    let xi = v[1].unwrap_or(zero);
+    let b2 = neg(v[2], "cpole_b2");
+    let b3 = neg(v[3], "cpole_b3");
+    let ymr = ld(c0, "cpole_ymr");
+    let ymi = ld(c1, "cpole_ymi");
+    let p0 = mul(b2, ymr, "cpole_p0");
+    let p1 = mul(b3, ymi, "cpole_p1");
+    let dr = builder.build_float_sub(p0, p1, "cpole_dr").unwrap();
+    let yr = builder.build_float_sub(xr, dr, "cpole_yr").unwrap();
+    let p2 = mul(b2, ymi, "cpole_p2");
+    let p3 = mul(b3, ymr, "cpole_p3");
+    let di = builder.build_float_add(p2, p3, "cpole_di").unwrap();
+    let yi = builder.build_float_sub(xi, di, "cpole_yi").unwrap();
+    builder.build_store(c0, yr).unwrap();
+    builder.build_store(c1, yi).unwrap();
+    (yr, yi)
+}
+
+/// hvcc's `czero~` and `czero_rev~` (their abstractions' generated C).
+fn cfilt_czero<'ctx>(
+    cx: EvalCx<'_, 'ctx>,
+    p: CFiltIn<'_, 'ctx>,
+) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
+    let EvalCx {
+        builder,
+        fma_fn,
+        f32t,
+        ..
+    } = cx;
+    let CFiltIn {
+        kind, v, c0, c1, ..
+    } = p;
+    let ld =
+        |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();
+    let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
+    let fma = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, c: FloatValue<'ctx>, n: &str| {
+        builder
+            .build_call(fma_fn, &[a.into(), b.into(), c.into()], n)
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .unwrap()
+            .into_float_value()
+    };
+    let a = v[0].expect("czero~ inlets connected (resolve)");
+    let b = v[1].expect("czero~ inlets connected (resolve)");
+    let c = v[2].expect("czero~ inlets connected (resolve)");
+    let d = v[3].expect("czero~ inlets connected (resolve)");
+    // __hv_del1_f (NONE): `out = o->x; o->x = in` (x = 0 at init),
+    // on a (cell 0, `e`) and on b (cell 1, `f`).
+    let ea = ld(c0, "czero_ea");
+    builder.build_store(c0, a).unwrap();
+    let eb = ld(c1, "czero_eb");
+    builder.build_store(c1, b).unwrap();
+    if *kind == FilterKind::CZero {
+        // libs/pd/czero~.pd + generated C (fma_replacement fuses the
+        // lower-index `*~` 12 = eb*c into `+~` 14; `*~` 3 = d*eb into
+        // `-~` 11 inlet 0 is __hv_fms_f = two roundings):
+        //   im = b - fmaf(eb, c, ea*d)
+        //   re = a + ((d*eb) - (ea*c))
+        let p = mul(ea, d, "czero_p");
+        let s = fma(eb, c, p, "czero_s");
+        let im = builder.build_float_sub(b, s, "czero_im").unwrap();
+        let q = mul(ea, c, "czero_q");
+        let m = mul(d, eb, "czero_m");
+        let t = builder.build_float_sub(m, q, "czero_t").unwrap();
+        let re = builder.build_float_add(a, t, "czero_re").unwrap();
+        (re, im)
+    } else {
+        // libs/pd/czero_rev~.pd + generated C (`*~` 12 = a*d fuses
+        // into `+~` 15; `*~` 10 = a*c into `-~` 9 inlet 0 = fms):
+        //   im = eb - fmaf(a, d, b*c)
+        //   re = ea - ((a*c) - (b*d))
+        let p = mul(b, c, "czrev_p");
+        let s = fma(a, d, p, "czrev_s");
+        let im = builder.build_float_sub(eb, s, "czrev_im").unwrap();
+        let q = mul(b, d, "czrev_q");
+        let m = mul(a, c, "czrev_m");
+        let t = builder.build_float_sub(m, q, "czrev_t").unwrap();
+        let re = builder.build_float_sub(ea, t, "czrev_re").unwrap();
+        (re, im)
+    }
 }
 
 /// Pd's `2 * 3.14159` (d_filter.c:43, 226), a C double.
