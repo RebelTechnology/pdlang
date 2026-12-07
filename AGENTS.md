@@ -10,18 +10,18 @@ pdlang is a native, LLVM-backed compiler for Pure Data (`.pd`) patches, written 
 Rust (inkwell), emitting native, wasm32 and Cortex-M (OWL) code from one IR in
 place of hvcc's Python-to-C pipeline. "Correct" depends on the compatibility mode
 (`-fcompat=`): `hvcc` matches hvcc's output, `libpd` matches vanilla Pd 0.56-5
-(the libpd library) exactly, `pdlang` (the default from D1) is `libpd` mode with faster
+(the libpd library) exactly, `pdlang` (the default mode) is `libpd` mode with faster
 kernels that are virtually indistinguishable from vanilla Pd, each listed in `docs/DESIGN-compat.md`.
 Everything is measured by the SNR-cluster oracle, never assumed.
 
-## 2. Goals and constraints (a summary; the loop repo's `GOALS.md` is authoritative)
+## 2. Goals and constraints
 
-- G1 parity: hvcc mode matches hvcc (>= 90 dB SNR cluster; libm bar for libm maths).
-- G2 three targets from one IR: native, wasm32, Cortex-M (ARM: Workers emit and link; the operator runs the pedal, D6).
-- G3 a real compiler: LLVM IR hot path, Rust parser; no Python or generated C in the shipping path.
-- G4 hvcc mode no slower and no larger (`.text`) than hvcc; libpd / pdlang speed is tracked, not a bar.
-- G5 maintainable and verifiable: gated, reproducible (pinned container), documented.
-- G6 vanilla Pd compliance: every patch vanilla accepts, matching the libpd library in `libpd` / `pdlang` mode.
+- Parity: hvcc mode matches hvcc (>= 90 dB SNR cluster; libm bar for libm maths).
+- Three targets from one IR: native, wasm32, Cortex-M (ARM: a change emits and links the Cortex-M build; no one runs hardware in a change, device runs are separate).
+- A real compiler: LLVM IR hot path, Rust parser; no Python or generated C in the shipping path.
+- hvcc mode no slower and no larger (`.text`) than hvcc; libpd / pdlang speed is tracked, not a bar.
+- Maintainable and verifiable: gated, reproducible (pinned container), documented.
+- Vanilla Pd compliance: every patch vanilla accepts, matching the libpd library in `libpd` / `pdlang` mode.
 - C1 oracle per target and per mode, never bitwise (hvcc mode vs hvcc; `libpd` / `pdlang` mode vs the libpd library).
 - C2 every change passes the gates. C3 hvcc-mode output moves only for a measured hvcc-parity fix.
 - C4 no fast-math unless a kernel or the user's `-ffast-math` opts in. C5 never refuse a form forever because hvcc lacks it.
@@ -34,7 +34,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   also needs spectrum and phase very close (`harness/pdref.py --spectrum`) and its row in `docs/DESIGN-compat.md`.
 - A unit test's fixtures (the probes, dumps and expected outputs only `cargo test` reads) live in its crate's
   `crates/<crate>/testdata/<topic>/`; `harness/testdata/<topic>/` holds only what a corpus, gate leg, self-test or
-  the `pdref` tier reads (`docs/DESIGN-suite-legs.md` 7.6). Evidence (results, logs, measurements) goes in the loop's evidence dir, never the project tree, and is cited by path.
+  the `pdref` tier reads (`docs/DESIGN-suite-legs.md` 7.6). Evidence (results, logs, measurements) goes outside the project tree (never committed), cited by path.
 - A change that moves an object's status edits its row in `docs/STATUS.md` (protocol at its end) and regenerates
   `docs/OBJECTS.md` (`python3 harness/gen_objects.py > docs/OBJECTS.md`) in the same commit; `full` fails if they disagree.
 - Diagnostics are an interface: do not change an existing error text unless the task says so. The driver follows clang conventions.
@@ -42,9 +42,8 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Every target is emitted through pdlang's own inkwell `TargetMachine`; clang only for non-DSP shims.
 - Use your own `SCRATCH_DIR` (10km's `gate` sets it; parallel runs in one scratch collide). Builds and logs go there,
   never in the tree.
-- Comments and doc comments describe the current code: no loop references (cycles, sessions and task names, loop ids, the loop's documents and evidence) and no change history; the Curator rejects a diff that adds them. The quick tier's `ci/commentlint.py` fails on the loop references it can tell from the text (its docstring lists them and the files it skips).
+- Comments and doc comments describe the current code: no references to the process that produced the code (development iterations, agents' roles and task names, planning ids, planning documents and evidence) and no change history; review rejects a diff that adds them. The quick tier's `ci/commentlint.py` fails on the process references it can tell from the text (its docstring lists them and the files it skips).
 - `cargo fmt`, clippy with no warnings. Read logs through the gate summaries and `grep`, never `cat` a whole log.
-- The backlog is the loop's open issues (`msm issue list`), summarised in the loop repo's `BACKLOG.md`; this repo has none.
 
 ## 4. Layout
 
@@ -64,7 +63,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   tier reads (probes, rows, expected outputs, committed references); a unit test's fixtures are in its crate's
   `testdata/` (section 3). Earlier evidence is history: `git show 35ea9b65:harness/evidence/<path>`.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
-  the target layering and the ranked refactor steps, M8), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
+  the target layering and the ranked refactor steps), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
   `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.
 - `examples/` — a C host for a compiled patch; the user guide's commands are checked against it.
 - `devx/` — the developer-experience suite (report-only).
@@ -85,15 +84,15 @@ files and baselines.
 |---|---|---|
 | The quick gate (run before you report done); it does NOT build the debug `pdlang` a probe runner or pdref needs (`ci/container.sh run cargo build` or `pdref-gate` first) | `bash ci/gate.sh quick` | ~1 min |
 | The debug / release `pdlang` (into `$SCRATCH_DIR/pdlang_cargo_target/{debug,release}/pdlang`, the gates' target dir, unless you set `CARGO_TARGET_DIR`) | `ci/container.sh run cargo build [--release]` | seconds warm; ~15 s for a release build into an empty target dir |
-| The full gate (the Curator runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm |
-| The compliance test suite (`tests/README.md`): every row's checks (`check`, exit 1 on a FAIL; also the gate tier `bash ci/gate.sh tests`, a leg of `full`; every row renders natively, and each hvcc-golden row also runs as `<row>-wasm32`, pdlang's wasm32 build linked with `tests/host.c` by wasi-sdk's clang and run under wasmtime against the same golden, and `<row>-thumbv7em`, its thumbv7em build linked by `arm-none-eabi-gcc`, never run, the check `link`; `golden-wasm-check`: each hvcc golden against hvcc's emcc build under wasmtime, D54), one check on one row printed (`try`), behaviour and code coverage (`coverage`, or `coverage-behaviour` / `coverage-code`; `coverage-code` also writes `$BUILD/cov/pdlang.lcov` for `tests/tools/coverage.py covdiff`) | `ci/container.sh run make -C tests validate check GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" ROWS='<pattern> ...' PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg -j4` (the gate's golden cache, `tests/README.md` "Golden cache": without it every golden renders again, 85-90 min for the whole suite under load; `ROWS='p301* %-hvcc'`: only the rows matching one of the shell patterns, and their goldens: name the rows your change touches, the Curator's full gate runs the rest); `... make -C tests try ROW=<row> CHECK="<check> [args]" [REF=<file.out>] PDLANG=... BUILD=... GOLDEN=...` (REF: default the row's libpd golden; GOLDEN is the goldens' dir); `... make -C tests coverage BUILD=... GOLDEN=...` (Pd's source: `tests/README.md`) | check: seconds; coverage-code: ~30 s instrumented build, then the rows |
+| The full gate (the reviewer runs it; you only if your DoD asks) | `bash ci/gate.sh full` | ~11 min warm |
+| The compliance test suite (`tests/README.md`): every row's checks (`check`, exit 1 on a FAIL; also the gate tier `bash ci/gate.sh tests`, a leg of `full`; every row renders natively, and each hvcc-golden row also runs as `<row>-wasm32`, pdlang's wasm32 build linked with `tests/host.c` by wasi-sdk's clang and run under wasmtime against the same golden, and `<row>-thumbv7em`, its thumbv7em build linked by `arm-none-eabi-gcc`, never run, the check `link`; `golden-wasm-check`: each hvcc golden against hvcc's emcc build under wasmtime), one check on one row printed (`try`), behaviour and code coverage (`coverage`, or `coverage-behaviour` / `coverage-code`; `coverage-code` also writes `$BUILD/cov/pdlang.lcov` for `tests/tools/coverage.py covdiff`) | `ci/container.sh run make -C tests validate check GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" ROWS='<pattern> ...' PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg -j4` (the gate's golden cache, `tests/README.md` "Golden cache": without it every golden renders again, 85-90 min for the whole suite under load; `ROWS='p301* %-hvcc'`: only the rows matching one of the shell patterns, and their goldens: name the rows your change touches, the full gate runs the rest); `... make -C tests try ROW=<row> CHECK="<check> [args]" [REF=<file.out>] PDLANG=... BUILD=... GOLDEN=...` (REF: default the row's libpd golden; GOLDEN is the goldens' dir); `... make -C tests coverage BUILD=... GOLDEN=...` (Pd's source: `tests/README.md`) | check: seconds; coverage-code: ~30 s instrumented build, then the rows |
 | Unit tests, failures only; several filters run the tests matching any of them in one cargo run (passed after `--`, so cargo options such as `--lib` / `-p PKG` still go first); a filter that matches no test prints `error: no test matched '<filter>'` and exits 4 | `bash ci/test.sh [cargo options] [filter...] [-- test-binary args]` | under a minute warm |
 | pdlang vs hvcc on a few patches, native + wasm | `bash ci/probe.sh <rows-file \| patch.pd>...` | seconds to minutes |
 | pdlang vs vanilla Pd (libpd), gated per mode (`full`'s pdref leg vs `harness/baselines/pdref-pd.json`); alone, per-mode JSON under `$SCRATCH_DIR/pdlang_pdref_gate/` | `bash ci/gate.sh pdref-gate` | ~3 min with a cargo build, 10-12 s per mode warm |
 | One row's every channel, for still-low rows (the summary bands by the worst channel) | `python3 harness/pdref_baseline.py --baseline <B.json> --current <C.json> --mode <mode> --list-still-low` | seconds |
 | pdlang vs vanilla Pd, a report (no verdict) on any rows or mode | `bash ci/gate.sh pdref [--pdlang-arg=-fcompat=<mode>] [--rows FILE]` | long on the whole corpus; `--rows` for a subset |
 | libpd-mode crash check | `bash ci/gate.sh pdcheck` | minutes |
-| Benchmark (a number, not a gate; the scripts are the loop repo's `pdlang-tools/bench`) | `PDLANG_BENCH_SRC="$(realpath ../loop/pdlang-tools/bench)" bash ci/gate.sh bench` | minutes |
+| Benchmark (a number, not a gate; the benchmark scripts, mounted from `PDLANG_BENCH_SRC`: the project does not ship them, `ci/README.md` "Inputs") | `PDLANG_BENCH_SRC=<bench scripts dir> bash ci/gate.sh bench` | minutes |
 | A mode's IR unchanged vs the base (both pdlang built first) or, on ONE pdlang, mode spec A's IR vs B's (`mode[+flag...]`, `hvcc+fast-math` = `-fcompat=hvcc -ffast-math`; a flag skips the render kinds, counted `skipped=`). IR equal once each function's local value names are renumbered (LLVM names new values differently run to run) is identical, counted `same-names=`; a row with a `<stem>.default-receive` marker renders without `--host-receive-all`, as plibpd builds it. The rows include the compliance suite's (`tests/tools/irrows.py`: each patch a `tests/cases/*.mk` row names, once, as `tests/patches/<family>/<patch>.pd`, when its rows run in the mode compared; no abstraction), compared on the driver kinds only (`drv`, `arm`) with `tests/tools/render.sh`'s flags (its receive rule, `--ext-path`; a `sigexpr` / `soundfiler` row from the suite's tap / sf copy); a `suite: rows=<k> comparisons=<c> differing=<d>` line follows the summary. `--base-tree DIR` (one-mode form; a worktree of the base commit) marks the rows DIR lacks as new (`tag=new`), each listed and compared whatever `--sel` or the default selection (a new suite or probe row holding no selected class included); a `base-tree DIR: new-rows=<n> differing-new=<k> differing-outside-new=<m>` line follows the summary, exit 0 iff m=0: a task that adds probes states its DoD as `differing-outside-new=0`. `--allow-lift` (with `--base-tree`, never hvcc mode) also marks a comparison the base refused and the branch compiles as `tag=lifted` and counts it apart, and a comparison both sides refuse with the same non-zero exit code and IR but another stderr (the refusal moved to the next refused box) as `tag=moved`, its DIFF line followed by each side's first `error:` line (`... differing-new=<k> lifted=<l> moved=<j> differing-outside-new=<m>`; a row the branch newly refuses, or refuses with another exit code, stays in m): only a task that lowers a refused form expects any, and its lifted and moved rows are read, not skipped. Either form: `--keep-names` also writes each side's `-O0` driver IR with the lowering's value names to `<out>/names/<key>.{base,new}.ll` for a census by IR shape (compared with nothing; the counts do not change; a `keep-names` line follows); `--drop-warning NAME` (repeatable, a docs/CLI.md "Warnings" name) drops that warning's diagnostic blocks (its `warning:` line, source and caret lines, `note:` lines, holding `[-W<NAME>]`) from both sides' stderr before the compare, the render kinds' unnamed `pdlang: warning:` lines never (`drop-warning <names>: identical-once-dropped=<k>` follows) | `ci/container.sh run bash harness/irdiff_mode.sh <mode> <base> <branch> [out] [--sel 'cpole~\|rpole~' \| --all] [--base-tree DIR [--allow-lift]] [--keep-names] [--drop-warning NAME]...`; `... irdiff_mode.sh --modes <A>,<B> <pdlang> [out] [--sel ... \| --all] [--keep-names] [--drop-warning NAME]...` | release builds, hvcc mode: ~12 min default rows, ~27 min `--all` |
 | Which differing rows hold a selected object: the tags (`tag=own\|abs\|none`) alone. A name matches after an optional library prefix (`--sel popmenu` selects `else/popmenu`) | `bash harness/irdiff_mode.sh --tag [--sel REGEX \| --all] PATCH...` | seconds, any host |
 | Write a probe `.pd` from a spec (`LABEL: obj TEXT [@X,Y]` per box, `#A RECORD` below a box for its data record, e.g. a `text define -k`'s contents; `LABEL: array NAME SIZE` for a table, its `#A 0 v...` filling it at load; `LABEL: sub NAME [ARGS] {` ... `}` for a `[pd NAME]` sub-patch with its own boxes and wires inside, nested blocks allowed, its `inlet` / `inlet~` / `outlet` / `outlet~` boxes its ports in Pd's order (by x, equal x in reverse file order), a port also named by that box's label (`s:in2`); `LABEL:OUT -> LABEL:IN` per wire, written in the block of the canvas holding both ends; `RAW: RECORD` for a record the other forms do not write, as given, e.g. `#X declare -path abs`, `#N struct`, `#X scalar`, `#X f 12`, taking a box index exactly where Pd's rule does (docs/DESIGN-parser.md 2.22: `#X scalar` and a raw `#X obj` do, `#X declare` / `#X f` / `#N struct` do not), `LABEL: raw RECORD` to wire one that does), never `#X connect` by hand; a `$1` in a box is written `\$1`, a `,` / `;` in a box ` \, ` / ` \; ` (`m: msg 1 2, 3 4` is two messages), as Pd saves them; errors name an unknown label, a wire across canvases, an unclosed block or a port past a class's or a sub-patch's outlets / inlets. Section 6's probe rules hold | `python3 harness/mkprobe.py SPEC -o p<topic>_x.pd` (format: `--help`) | instant, any host |
@@ -160,7 +159,7 @@ References and parity:
 - A pd-mode kernel change checks `bash ci/gate.sh plibpd-gate` (`harness/plibpd.py --baseline`, both pd modes), and stops
   blocked with a fallen row pinned (a gated row, or a row that was >= 90 dB, now below it). Never retake a baseline to hide a fall.
 - A change that adds pd-mode queue cells runs `bash ci/gate.sh fmpd-gate` right after its first queue change.
-- hvcc's test patches are in the hvcc checkout's `tests/pd` (`HVCC_TESTS` in the loop repo's `pdlang-tools/bench/bench_pd.py`); never search the whole filesystem (`find /`).
+- hvcc's test patches are in the hvcc checkout's `tests/pd`; never search the whole filesystem (`find /`).
 - The cyclone / ELSE sources (`/work/pd-libs/{pd-cyclone,pd-else}`) are not in the container but are readable,
   read-only, from a Worker's host shell: a task that needs a box-level census reads that path and discloses it in the report
   (no committed census holds box text).
@@ -199,8 +198,7 @@ Tests, probes and evidence:
   A loadbang-only `env~ -> sig~` probe (and, in hvcc mode, a loadbang-only `line -> sig~`) is refused by the static
   route although the queue builds it (`dev queue-diag`: `queue: OK`); the pd modes build a loadbang-only `line` into a
   signal object on the static schedule (`tests/cases/linestatic.mk`). An unconnected `[r pin]` sends neither to the queue; `[r pin] -> [print]` sends the `line`
-  probe, and only an `[r pin]` feeding a `sig~` sends the `env~` probe, in both pd modes (measured: the loop repo's
-  `evidence/cycle201/w3-owlharn/rpin/`). So a queue probe (a `metro`, `pipe`, ... probe) connects its `[r pin]` (e.g. into
+  probe, and only an `[r pin]` feeding a `sig~` sends the `env~` probe, in both pd modes (measured). So a queue probe (a `metro`, `pipe`, ... probe) connects its `[r pin]` (e.g. into
   the `metro`): with an unconnected one the public build reports the static route's `r` refusal although `dev queue-diag`
   says `queue: OK`.
 - The `render-emit-*` commands take their paths positionally, `render-emit-ctx <in.pd> <out.o> [<out.ll>] [flags]`

@@ -370,7 +370,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   probes without a host parameter (the queue into prints and signals, `env~`, GOP and `$N` abstractions, delay lines
   in signal sub-patches), each golden's trace over the frames the probe's event list ran equal to its hand-written
   trace line for line, but where a `random` draw depends on the seed or an `env~` print is stamped by the host call's
-  size; the `-hvcc` rows of `cases/hvfpar.mk`: the form inventory's host-parameter and host-receiver probes (plain
+  size; the `-hvcc` rows of `cases/hvfpar.mk`: the per-object form host-parameter and host-receiver probes (plain
   receives and GUI receive names addressed by hvcc's hash of the name, `$0` names, `adc~`), each golden's trace over
   the frames the probe's event list ran equal to its hand-written trace line for line, but where a `random` draw
   depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hvfmidi.mk`: the form
@@ -379,7 +379,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   `[s __hv_<x>out @hv_param]` list, the host sends in the trace; MIDI input and output beside a signal path), each
   golden's trace over the frames the probe's event list ran equal to its hand-written trace line for line (a host
   send as hvcc's test_midi_out.cpp hook prints it, which leaves out `__hv_midioutport`); the `-hvcc` rows of
-  `cases/hvfctl.mk`: the form inventory's print probes of every batch (`delay`, `metro`, `pipe`, `timer`,
+  `cases/hvfctl.mk`: the per-object form print probes of every batch (`delay`, `metro`, `pipe`, `timer`,
   control `line`, `pack` / `unpack`, `route` / `select`, `trigger`, `spigot`, `random`, `send` / `receive`, the
   control binops, the comparisons, the bitwise / logical binops, the unops, the unit conversions, `makenote` /
   `stripnote`, `snapshot~` / `env~` / `threshold~`, the control tables, the GUI value objects, `loadbang`, `until`,
@@ -387,7 +387,7 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   golden's trace over the frames the probe's hand-written trace covered (1 to 100 blocks of 1024; the two longer
   than FRAMES render that long, their `-f<N>` goldens) equal to it line for line, but for 27 `env~` / `threshold~` /
   `list store` probes whose prints hvcc times by its process() call (the hand traces ran 1024-frame calls), and 10
-  probes judged by hvcc alone; the `-hvcc` rows of `cases/hvfsig.mk`: the form inventory's signal probes of batches
+  probes judged by hvcc alone; the `-hvcc` rows of `cases/hvfsig.mk`: the per-object form signal probes of batches
   1, 3, 4 and 10-19 and of their follow-up lists (`osc~`, `phasor~`, `*~`, `+~`, `lop~`, `line~`, `sig~`, `hip~`,
   `noise~`, `-~`, `/~`, `max~`, `min~`, `clip~`, `wrap~`, `abs~`, `sqrt~`, `exp~`, `cos~`, `mtof~`, `ftom~`,
   `dbtopow~`, `dbtorms~`, `powtodb~`, `rmstodb~`, `bp~`, `biquad~`, `rpole~`, `rzero~`, `rzero_rev~`, `cpole~`,
@@ -623,7 +623,7 @@ path):
 
 ## The forms sig leg in the suite
 
-The forms gate's last leg, `sig` (`harness/sweep.py --quick` over the form inventory's passing signal rows), is
+The forms gate's last leg, `sig` (`harness/sweep.py --quick` over the per-object form probes' passing signal rows), is
 `cases/hvfsig.mk`'s `-hvcc` rows (batches 1, 3, 4 and 10-19 and their follow-up lists, 1181 rows); the leg and its
 row lists are gone. Each bar sweep.py held on a row, and what holds it here:
 

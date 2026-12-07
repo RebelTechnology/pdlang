@@ -162,7 +162,7 @@ In order, each leg failing the tier:
   and `test_midi_out.py` vectors (all but `test_midiin` and `test_midiout`, which hvcc's own tests skip) and
   pdlang's MIDI probes, host MIDI input through the `__hv_<x>in` receivers (an event by hvcc's hash, sent by
   `tests/host.c` with `pdlang_send` to the index of the descriptor entry with that hash) and host MIDI output in the
-  trace (`pdlang_host_send` by the send's entry index vs hvcc's send hook), those of `tests/cases/hvmidi.mk`; the form inventory's MIDI probes
+  trace (`pdlang_host_send` by the send's entry index vs hvcc's send hook), those of `tests/cases/hvmidi.mk`; the per-object form MIDI probes
   (each MIDI input and output object with and without arguments, `[r __hv_<x>in]` alone, a user
   `[s __hv_<x>out @hv_param]` list, in sub-patches and abstractions, and MIDI beside a signal path) are the `-hvcc`
   rows of `tests/cases/hvfmidi.mk`, and its print probes (`delay`, `metro`, `pipe`, `timer`,
@@ -188,7 +188,7 @@ In order, each leg failing the tier:
   outlet order in sub-patches, `s~` / `r~` in a signal sub-patch, `line` into `delread~`, a root-graph queue `sig~`
   in an abstraction), host parameters with a declared range into `pipe` / `metro` / `delay` times, `sr~` and
   `bang~` prints, symbol atoms, poly.pd's counting loops, hvcc's control tables (also in `$0` abstractions and
-  across canvases) and hvcc's `poly` box are the `-hvcc` rows of `tests/cases/hvctl.mk`; the form inventory's
+  across canvases) and hvcc's `poly` box are the `-hvcc` rows of `tests/cases/hvctl.mk`; the per-object form
   host-parameter and host-receiver probes (`random` at load, `adc~` channels, host parameters into signal objects,
   plain and GUI receives the host addresses, `$0` names, every output channel written, `adc~` / value GUIs /
   `delay` arguments on the queue) are the `-hvcc` rows of `tests/cases/hvfpar.mk`.
@@ -197,7 +197,7 @@ In order, each leg failing the tier:
   `PARITY MATCH` (native + wasm vs hvcc native + emcc, trace + descriptor, ARM link).
 - **plib-gate**: every patch of `harness/plib/gate-patches.txt` keeps its `MATCH` / `MATCH-SILENT`
   verdict; a newly matching patch is reported (`--gate-all`), never a failure.
-- The per-object form inventory's rows vs hvcc are rows of the tests leg: every passing signal row is
+- The per-object form probes' rows vs hvcc are rows of the tests leg: every passing signal row is
   `tests/cases/hvfsig.mk`'s, with the `fma` check (`tests/README.md` "The forms sig leg in the suite"), the
   host-parameter rows `tests/cases/hvfpar.mk`'s, the MIDI rows `tests/cases/hvfmidi.mk`'s and every ctl row (the
   print probes of every batch) `tests/cases/hvfctl.mk`'s (above).
