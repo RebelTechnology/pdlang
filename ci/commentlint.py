@@ -53,7 +53,7 @@ import sys
 import tokenize
 
 # The roots the quick tier checks.
-SCOPE = ["crates", "src", "ci", "examples", "tests", "harness"]
+SCOPE = ["crates", "src", "ci", "examples", "tests", "harness", "devx"]
 
 STORE_FILE = "in the hvcc reference store's keys as a whole file: a comment edit re-keys the store"
 STORE_FUNC = "in the hvcc reference store's keys by inspect.getsource: a comment edit re-keys the store"

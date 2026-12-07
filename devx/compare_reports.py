@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compare two DevX suite reports (devx/reports/DEVX-*.json): the parity-floor view of PLAN D108.
+"""Compare two DevX suite reports (<out>/DEVX-*.json): the parity-floor view.
 
-    python3 devx/compare_reports.py devx/reports/DEVX-baseline.json <run-dir>/report.json devx/reports/DEVX-c97 \
-        [--reasons devx/reports/c97-reasons.json]
+    python3 devx/compare_reports.py <out>/DEVX-baseline.json <run-dir>/report.json <out>/DEVX-<name> \
+        [--reasons <out>/<name>-reasons.json]
 
 Reads the baseline report and a later one; writes `<out>.json` (the later report plus a `comparison` object)
 and `<out>.md` (the later run's markdown report, taken from `report.md` beside the later report.json, plus a
@@ -11,19 +11,19 @@ check results that the two reports hold.
 
 The section lists
 
-1. D108 (1), the parity floor: the checks hvcc passed and pdlang failed in the BASELINE (17 in cycle 96),
+1. the parity floor: the checks hvcc passed and pdlang failed in the BASELINE,
    one by one with their result now, and the checks hvcc passes and pdlang fails in the later run;
 2. the pass / fail / n/a totals per scenario group (A, C, D), both runs, pdlang and hvcc;
 3. every check that is WORSE for pdlang than in the baseline (pass -> fail), each with the reason from the
    `--reasons` file ({"<scenario>/<check>": "<why>"}); a check without a reason is printed as `NO REASON GIVEN`;
-4. D108 (2), the fundamentals, as the checks they are made of.
+4. the fundamentals, as the checks they are made of.
 """
 import argparse
 import json
 import sys
 from pathlib import Path
 
-# D108 (2): fundamental -> the (scenario, check) results that must all pass for pdlang.
+# Fundamental -> the (scenario, check) results that must all pass for pdlang.
 FUNDAMENTALS = [
     ("`--help` exits 0 and prints on stdout",
      [("A01-first-contact", "help_exits_zero"), ("A01-first-contact", "help_on_stdout")]),
@@ -128,9 +128,9 @@ def _fmt_totals(t):
 
 
 def render(cmp, base_id, new_id):
-    L = ["", "## Parity floor against the baseline (PLAN D108)", "",
-         f"Baseline run `{base_id}`, this run `{new_id}`. Results are the deterministic checks only; the judged half is pending (E1).", "",
-         "### D108 (1): the checks hvcc passed and pdlang failed in the baseline", "",
+    L = ["", "## Parity floor against the baseline", "",
+         f"Baseline run `{base_id}`, this run `{new_id}`. Results are the deterministic checks only; the judged half is pending (judge).", "",
+         "### The checks hvcc passed and pdlang failed in the baseline", "",
          "| # | Scenario | Check | Baseline pdlang | hvcc (baseline) | pdlang now | hvcc now |", "|---|---|---|---|---|---|---|"]
     for i, r in enumerate(cmp["parity_floor_baseline"], 1):
         L.append(f"| {i} | {r['scenario']} | {r['check']} | {r['baseline_pdlang']} | {r['baseline_hvcc']} | {r['now_pdlang']} | {r['now_hvcc']} |")
@@ -162,7 +162,7 @@ def render(cmp, base_id, new_id):
             L.append(f"| {r['scenario']} | {r['check']} | {r['baseline']} | {r['now']} | {r['hvcc_now']} | {r['reason']} |")
     else:
         L.append("None.")
-    L += ["", "### D108 (2): the fundamentals", "", "| Fundamental | Result | Checks |", "|---|---|---|"]
+    L += ["", "### The fundamentals", "", "| Fundamental | Result | Checks |", "|---|---|---|"]
     for f in cmp["fundamentals"]:
         bad = [f"{c['scenario']}/{c['check']}={c['result']}" for c in f["checks"] if c["result"] != "pass"]
         L.append(f"| {f['fundamental']} | {'pass' if f['pass'] else 'FAIL'} | "
@@ -174,7 +174,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("baseline")
     ap.add_argument("new")
-    ap.add_argument("out", help="output stem, e.g. devx/reports/DEVX-c97")
+    ap.add_argument("out", help="output stem, e.g. <out>/DEVX-<name>")
     ap.add_argument("--reasons", help="JSON {\"<scenario>/<check>\": \"<why>\"} for the checks that got worse")
     a = ap.parse_args(argv)
     base = json.loads(Path(a.baseline).read_text())

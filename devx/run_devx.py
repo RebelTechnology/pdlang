@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""pdlang DevX suite runner (PLAN D57, docs/PROPOSAL-DEVX-SUITE.md, suite v0).
+"""pdlang DevX suite runner (docs/PROPOSAL-DEVX-SUITE.md, suite v0).
 
 What it does
   run          run scenarios for pdlang / hvcc / clang inside the pinned build container (re-executes itself
                through ci/container.sh, which it never edits), capture a full transcript per (scenario, tool)
                and apply the scenario's DETERMINISTIC checks. Pd vanilla is recorded as N/A (not installed).
-  report       build devx/reports-style DEVX-<name>.json + .md from a run directory. Judged dimensions are
-               written as "pending (E1)": the runner never scores them.
+  report       build <out>/DEVX-<name>.json + .md from a run directory. Judged dimensions are
+               written as "pending (judge)": the runner never scores them.
   judge-packet write blinded per-scenario packets (Tool A/B/C labels, paths and tool names redacted) for the
                separate DevX judge, plus the label key (which the judge must not see).
   aggregate    median of the judge's samples per dimension, spread flag (> 1), calibration-deviation flag.
@@ -35,9 +35,9 @@ from pathlib import Path
 DEVX_DIR = Path(__file__).resolve().parent
 REPO_ROOT = DEVX_DIR.parent
 
-# Tools the runner knows. pd-vanilla is always N/A in v0 (not in the image; Phase 4b libpd).
+# Tools the runner knows. pd-vanilla is always N/A in v0 (no Pd executable in the image).
 KNOWN_TOOLS = ("pdlang", "hvcc", "clang", "pd-vanilla")
-PD_VANILLA_NA = "N/A (not installed; Phase 4b libpd)"
+PD_VANILLA_NA = "N/A (not installed)"
 # Which streams carry a tool's DIAGNOSTICS. pdlang prints a parse dump (and the .ll) on stdout, which is
 # not a diagnostic; hvcc prints its errors on stdout and Python tracebacks on stderr; clang uses stderr.
 DEFAULT_DIAG_STREAMS = {
@@ -685,13 +685,13 @@ def build_report(meta: dict, trs: list[dict], scenarios: dict[str, dict]) -> dic
         entry = {
             "scenario": tr["scenario"], "tool": tr["tool"], "summary": summarise_tool(tr),
             "checks": tr["checks"],
-            "judged": {d: "pending (E1)" for d in scn.get("judged", [])} if tr["status"] == "ran"
+            "judged": {d: "pending (judge)" for d in scn.get("judged", [])} if tr["status"] == "ran"
             else {d: "N/A" for d in scn.get("judged", [])},
         }
         if tr["status"] == "ran":
             entry["decisive_first_line"] = first_diag_line(tr)
         rows.append(entry)
-    return {"suite": "devx-v0", "meta": meta, "judged_status": "pending (E1): scored by the separate DevX judge",
+    return {"suite": "devx-v0", "meta": meta, "judged_status": "pending (judge): scored by the separate DevX judge",
             "rows": rows}
 
 
@@ -710,8 +710,8 @@ def render_markdown(report: dict, scenarios: dict[str, dict], observed: str = ""
          else f"# DevX suite v0: deterministic results (run `{m['run_id']}`)", "",
          f"Run `{m['run_id']}`; pdlang tip `{v.get('git_head', '?')}`; {v.get('pdlang', '?')}; {v.get('hvcc', '?')}; "
          f"{v.get('clang', '?')}; image `{v.get('image', '?')}`.", "",
-         "Judged dimensions are **pending (E1)**: the separate DevX judge scores them. Nothing below is a judged score. "
-         "Pd vanilla is **N/A (not installed; Phase 4b libpd)**. clang is a convention reference run on an analogous "
+         "Judged dimensions are **pending (judge)**: the separate DevX judge scores them. Nothing below is a judged score. "
+         "Pd vanilla is **N/A (not installed)**. clang is a convention reference run on an analogous "
          "C task, not a patch compiler.", "",
          "## Deterministic results per scenario and tool", "",
          "| Scenario | pdlang | hvcc | clang (reference) | Pd vanilla |", "|---|---|---|---|---|"]
@@ -754,7 +754,7 @@ def render_markdown(report: dict, scenarios: dict[str, dict], observed: str = ""
         L += ["; ".join(s_line), ""]
         judged = scn.get("judged", [])
         if judged:
-            L += ["Judged dimensions: " + ", ".join(f"{d} = pending (E1)" for d in judged), ""]
+            L += ["Judged dimensions: " + ", ".join(f"{d} = pending (judge)" for d in judged), ""]
     if observed:
         L += [observed.rstrip(), ""]
     return "\n".join(L) + "\n"
@@ -975,7 +975,7 @@ def cmd_aggregate(args) -> int:
                 cal_flags.append(dict(f, scenario=s["scenario_id"], sample=s.get("sample")))
     out = {"scenarios": result, "calibration_flags": cal_flags, "rejected_samples": rejected,
            "samples_per_scenario": {k: len(v) for k, v in by_scn.items()},
-           "calibration_reference": "provisional: operator to confirm"}
+           "calibration_reference": "provisional: maintainer to confirm"}
     print(json.dumps(out, indent=1))
     return 0
 
@@ -1024,7 +1024,7 @@ def main(argv: list[str] | None = None) -> int:
     r.set_defaults(fn=cmd_run)
     rp = sub.add_parser("report", help="build DEVX-<name>.json/.md from a run dir")
     rp.add_argument("run_dir")
-    rp.add_argument("dest", help="path stem, e.g. devx/reports/DEVX-baseline")
+    rp.add_argument("dest", help="path stem, e.g. <out>/DEVX-baseline")
     rp.add_argument("--observed", help="markdown file appended as the 'Observed today' section")
     rp.add_argument("--publish", help="copy transcript.json/.txt of every (scenario, tool) here")
     rp.set_defaults(fn=cmd_report)

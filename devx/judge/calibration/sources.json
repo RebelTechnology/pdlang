@@ -1,6 +1,6 @@
 {
-  "note": "OPERATOR ONLY: which (scenario, tool) each calibration transcript is. Do not give this file to the judge; give only CAL-*.txt (regenerate them with: python3 devx/run_devx.py calibration <run-dir> devx/judge/calibration).",
-  "source_run": "baseline (devx/reports/baseline-transcripts)",
+  "note": "MAINTAINER ONLY: which (scenario, tool) each calibration transcript is. Do not give this file to the judge; give only CAL-*.txt (regenerate them with: python3 devx/run_devx.py calibration <run-dir> devx/judge/calibration).",
+  "source_run": "baseline (the transcripts of the baseline run, as `run_devx.py report --publish` copies them)",
   "sources": {
     "CAL-1": {"scenario": "C02-unknown-object", "tool": "clang", "dims": ["localisation", "cause_fix", "verbosity", "patcher_vocabulary"]},
     "CAL-2": {"scenario": "C05-bad-connection", "tool": "hvcc", "steps": ["build"],

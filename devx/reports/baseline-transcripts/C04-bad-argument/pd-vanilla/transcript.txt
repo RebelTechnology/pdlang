@@ -1,6 +1,0 @@
-# scenario: C04-bad-argument    tool: pd-vanilla    persona: P1
-# task: c04_badarg.pd has [lop~ abc]: the cutoff frequency is not a number. Compile it for the native target.
-Say whether the tool accepted it; if it refused, find the problem, say what is wrong and where. You know
-Pure Data well; you know the command line only a little.
-# docs the user may consult: 
-# N/A (not installed; Phase 4b libpd)

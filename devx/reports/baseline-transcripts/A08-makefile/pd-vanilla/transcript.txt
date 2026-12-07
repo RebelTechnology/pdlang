@@ -1,8 +1,0 @@
-# scenario: A08-makefile    tool: pd-vanilla    persona: P2
-# task: Put the build of a08_synth.pd into a Makefile (Makefile.<tool> is the one you wrote; make -f selects it).
-Check what a make user cares about: the build works and is quiet, a second `make` does nothing, editing
-the patch rebuilds, the same input gives the same object, a broken patch stops make, the tool's error
-exit code is 1 like clang's, the tool can write a dependency file (-MD -MF) so make tracks the patch, and
-it can print errors in a machine-readable form. Use only the tool's --help.
-# docs the user may consult: 
-# N/A (not installed; Phase 4b libpd)

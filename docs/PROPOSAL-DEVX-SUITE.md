@@ -1,10 +1,10 @@
 # PROPOSAL — pdlang Developer-Experience (DevX) test suite
 
-**Status: ADOPTED for Phase 4a (DevX) — PLAN D57, operator 2026-10-28. Do not schedule it before Phase 4a opens.**
+**Status: adopted. Suite v0 is in `devx/` (`devx/README.md`).**
 
 ## 1. Purpose
 
-The parity gates (G1) show that pdlang produces the *right* audio. They say nothing about whether pdlang is *pleasant and
+The parity gates show that pdlang produces the *right* audio. They say nothing about whether pdlang is *pleasant and
 efficient to use*. The DevX suite measures that. It runs on every **major release candidate**, uses an **LLM judge** for the
 qualitative parts, and compares pdlang against **hvcc**, **clang** and **Pd vanilla** on the same tasks.
 
@@ -24,19 +24,19 @@ It answers four questions:
   only what needs judgement: clarity, verbosity, actionability, discoverability, comparison with other tools. It must quote
   evidence from the transcript for every score.
 - **Comparative.** Every scenario that makes sense for another tool is also run through hvcc (Python → C → cc), Pd vanilla
-  (console messages; for diagnostics only) and clang. **clang is the reference standard** for CLI and diagnostic conventions
-  (operator rule): where pdlang differs from clang without a Pd-specific reason, that counts against it, even if it matches
+  (console messages; for diagnostics only) and clang. **clang is the reference standard** for CLI and diagnostic conventions:
+  where pdlang differs from clang without a Pd-specific reason, that counts against it, even if it matches
   hvcc. hvcc is the baseline for *effort* (how much work the end-to-end workflow takes), not for conventions. The judge
   scores pdlang *relative* to these baselines, not in a vacuum.
-- **Reproducible.** Runs happen inside the pinned build container (BACKLOG B6). Each scenario is fixed data (patch files +
+- **Reproducible.** Runs happen inside the pinned build container (`ci/container.sh`). Each scenario is fixed data (patch files +
   task text + ground truth) and the runner captures a full transcript (commands, stdout, stderr, exit codes, wall time,
   artifacts).
-- **Anti-gaming.** The loop must not tune pdlang to the test. A **held-out** set (about 40% of the diagnostics and runtime
-  scenarios) lives outside the repo, owned by the operator, and is never shown to workers. Visible and held-out scores are
+- **Anti-gaming.** pdlang must not be tuned to the test. A **held-out** set (about 40% of the diagnostics and runtime
+  scenarios) lives outside the repo, owned by the suite's maintainer, and is never shown to contributors. Visible and held-out scores are
   reported side by side; a large gap is a finding in itself.
 - **Advisory first.** For the first two RCs the suite produces a report and a ranked improvement list, but does not gate. It
   then becomes a gate against *regression* only: no dimension may fall by more than one point versus the previous RC without
-  an operator sign-off.
+  the maintainer's sign-off.
 
 ## 3. Layout
 
@@ -54,9 +54,10 @@ devx/
         scenario.toml        persona, task text, tools to compare, deterministic checks, ground truth
         *.pd                 patch files (main + abstractions)
         host/                optional C / JS / firmware host code for integration tasks
-  reports/
-    DEVX-<rc>.md             human report;  DEVX-<rc>.json  machine-readable scores
 ```
+
+A run's reports are written outside the tree: `<out>/DEVX-<rc>.md` (human report) and `<out>/DEVX-<rc>.json`
+(machine-readable scores).
 
 `scenario.toml` example (diagnostics):
 
@@ -157,76 +158,39 @@ and an effort estimate. The report merges these into a single ranked improvement
 
 ## 6. Judging protocol
 
-- **Independent judge:** a separate wake or model from the loop's own judge, with no access to pdlang's source code, only to
+- **Independent judge:** a separate model run, not a reviewer of pdlang's code, with no access to pdlang's source code, only to
   transcripts, scenario files and the rubric (so it judges experience, not intent).
 - **Blind labels:** transcripts are shown as Tool A/B/C where the tool's identity isn't obvious from the output. (pdlang's
   name in its own messages is redacted; the comparison itself is not.)
 - **Calibration:** each run first scores the three calibration transcripts. If the judge deviates by more than one point on
   any dimension, the run is flagged.
 - **Variance control:** 3 independent judge samples per scenario; report the median and flag any spread above 1.
-- **Output:** JSON per scenario (scores, quoted evidence, suggestions) → `reports/DEVX-<rc>.json`; plus a markdown report
+- **Output:** JSON per scenario (scores, quoted evidence, suggestions) → `<out>/DEVX-<rc>.json`; plus a markdown report
   with a score table, the change versus the previous RC, visible-vs-held-out comparison, and the ranked improvement list.
 
-## 7. Integration with the loop and release process
+## 7. Integration with the release process
 
-- Runs at each **major release candidate** (the RELEASES process), and on demand by the operator. Not every cycle: cost, and
+- Runs at each **major release candidate**, and on demand by the suite's maintainer. Not on every change: cost, and
   it would encourage tuning to the test.
-- The ranked improvement list becomes **backlog input**: the loop judge triages suggestions into BACKLOG (or schedules
-  high-impact, low-effort items) like any other finding.
-- Gate policy as described in §2: advisory for two RCs, then a regression gate with operator sign-off.
+- The ranked improvement list becomes **backlog input**: its suggestions are triaged into the project's backlog (high-impact,
+  low-effort items first) like any other finding.
+- Gate policy as described in §2: advisory for two RCs, then a regression gate with the maintainer's sign-off.
 
 ## 8. Enabling work (prerequisites; pdlang's current state)
 
-Today pdlang has only internal test subcommands (`render-emit-mul`, `render-emit-ctx-wasm`, …). Parse errors say
-`record N`, lowering errors say `node N`, with no file name, object text or coordinates. There's no abstraction or multi-file
-support and no debug info. The first run will score low; that is the point, because it turns DevX into a measurable roadmap.
-The minimum to make the suite meaningful:
-1. A user-facing CLI that **follows clang's conventions** (operator rule: choose clang over hvcc wherever they differ):
-   ```
-   pdlang -c main.pd -o main.o                       # compile to an object (native host triple by default)
-   pdlang -c main.pd --target=wasm32-wasi -o main.o  # cross-compile, clang-style triples
-   pdlang -c main.pd --target=thumbv7em-none-eabihf -mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -O2 -o main.o
-   pdlang -S -emit-llvm main.pd -o main.ll           # emit textual IR, like clang
-   pdlang -c main.pd -I lib/ -I ~/pd-abstractions    # abstraction search path (Pd's [declare -path])
-   pdlang -c main.pd -g -O0 -MD -MF main.d           # debug info + depfile for make/ninja incremental builds
-   pdlang -c main.pd -Werror -fdiagnostics-format=json
-   pdlang --version ; pdlang -v ...                  # -v prints the sub-steps, like clang -v
-   ```
-   Output names default the way clang's do (`main.pd` → `main.o` with `-c`). Exit codes match clang's (0 success, 1 error).
-   The internal subcommands (`render-emit-mul`, `render-emit-ctx-wasm`, …) move behind `pdlang dev …`.
-2. Diagnostics in **clang's format**, so editors, IDEs and CI log parsers work unchanged:
-   ```
-   lib/env.pd:7:1: error: connection into inlet 2 of 'lop~ 2000', which has inlets 0..1
-   #X connect 3 0 4 2;
-   ^~~~~~~~~~~~~~~~~~~
-   lib/env.pd:5:1: note: 'lop~ 2000' is object #4, at (120, 85) on canvas 'env.pd'
-   main.pd:12:1: note: in instance 2 of abstraction 'voice' (main.pd -> voice.pd -> env.pd)
-   1 error generated.
-   ```
-   `line:col` is the physical location of the offending record in the `.pd` file. Each diagnostic carries the Pd object index,
-   class + args, canvas coordinates and instance path, and has a `-fdiagnostics-format=json` form. Warning groups and
-   `-Werror` work like clang's (e.g. `-Wunsupported-object`, `-Wunconnected-inlet`).
-3. Then: abstractions / `[declare]` (scenarios A03–A05, C07, C10–C11); debug info mapping code back to patch objects (D06);
-   a debug-build finiteness check and a probe mode (D01, D07).
-
-Runner + rubric + the A and C scenarios can be built before items 2–3 exist; they will simply record the current behaviour.
+The suite scores the command line and the diagnostics pdlang has; both follow clang's conventions (§2), and `docs/CLI.md`
+lists the options, the exit codes and the diagnostic format. The scenarios that need what suite v0 does not cover
+(A03–A06, C07–C12, D02–D04, D06, D07) are listed in `devx/README.md` "Limits of v0".
 
 ## 9. Rollout
 
-1. **Suite v0:** runner, rubric, judge prompt, calibration set, scenarios A01–A02, A07–A08, C01–C06, D01, D05. Baseline
-   report against today's pdlang + hvcc + Pd vanilla.
-2. **Suite v1:** multi-file and integration scenarios once abstractions land; held-out set created by the operator.
-3. **Suite v2:** runtime-debugging scenarios once debug info exists; regression gate switched on.
+**Suite v0** (`devx/`) holds the runner, rubric, judge prompt, calibration set and scenarios A01–A02, A07–A08, C01–C06,
+D01, D05. The other scenarios of §4 are not in v0.
 
-## 10. Operator decisions (answered 2026-10-28)
+## 10. Decisions
 
-1. **DevX judge is separate** from the loop judge (its own role or model, with no source access), as recommended.
-2. **The operator (user) curates the held-out scenarios**, stored outside the repo. The loop never authors, reads or tunes
+1. **DevX judge is separate** from any reviewer of pdlang's code (its own role or model, with no source access).
+2. **The suite's maintainer curates the held-out scenarios**, stored outside the repo. Contributors never author, read or tune
    against them.
-3. **Do not schedule the clang-style CLI or the structured diagnostics (§8 items 1–2) yet.** They wait until the suite has
-   produced a baseline report on the current pdlang; that baseline then drives the work. (The clang-conventions rule for any
-   CLI work that does happen stays in force.)
-4. **The embedded integration target (B03: OWL firmware vs a generic Cortex-M host) is on hold** until pdlang is a baseline
-   working compiler. B03 is scored N/A until then.
-
-Adopted 2026-10-28 (PLAN D57): suite v0 is scheduled as part of Phase 4a (DevX).
+3. **Any CLI work follows clang's conventions** (§2).
+4. **The embedded integration target (B03: OWL firmware vs a generic Cortex-M host) is scored N/A.**
