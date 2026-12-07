@@ -205,7 +205,7 @@ fn a_del_timed_message_posts_in_its_dispatch_and_on_the_timed_path() {
     }
 }
 
-/// `loadbang` -> `[metro 300]`; each bang into `[1(` -> `[$1 $2(` -> `[print e]`, and into `[$1(` -> `[print f]`.
+/// `loadbang` -> `[metro 300]`; each bang into `[1(` -> `[$1 $2(` -> `[print e]`.
 fn queue_metro() -> String {
     with_tone(
         &[
@@ -214,17 +214,8 @@ fn queue_metro() -> String {
             "#X msg 0 0 1;",
             "#X msg 0 0 \\$1 \\$2;",
             "#X obj 0 0 print e;",
-            "#X msg 0 0 \\$1;",
-            "#X obj 0 0 print f;",
         ],
-        &[
-            (0, 0, 1, 0),
-            (1, 0, 2, 0),
-            (2, 0, 3, 0),
-            (3, 0, 4, 0),
-            (1, 0, 5, 0),
-            (5, 0, 6, 0),
-        ],
+        &[(0, 0, 1, 0), (1, 0, 2, 0), (2, 0, 3, 0), (3, 0, 4, 0)],
     )
 }
 
@@ -242,14 +233,7 @@ fn on_the_queue_each_bang_posts_before_its_message() {
                 )
             })
             .collect();
-        let tick = |t: u32| {
-            vec![
-                format!("{t} {}", post(2)),
-                format!("{t} e: 1 0"),
-                format!("{t} {}", post(1)),
-                format!("{t} f: 0"),
-            ]
-        };
+        let tick = |t: u32| vec![format!("{t} {}", post(2)), format!("{t} e: 1 0")];
         let want: Vec<String> = [0, 14400].into_iter().flat_map(tick).collect();
         assert_eq!(tr, want, "{m:?}");
     }

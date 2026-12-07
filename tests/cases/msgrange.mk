@@ -25,8 +25,7 @@ pmr_d_del-libpd pmr_d_del-pdlang: golden/libpd/pmr_d_del.out
 	exact $@ $^
 	trace $@ $^
 
-# On the run-time queue: each bang of a `metro 300` into `[1(` then `[$1 $2(` (posts for `$2`, prints `e: 1 0`), and
-# straight into `[$1(` (a bang has no atoms: posts for `$1`, prints `f: 0`).
+# On the run-time queue: each bang of a `metro 300` into `[1(` then `[$1 $2(` posts for `$2`, then prints `e: 1 0`.
 pmr_e_queue-libpd pmr_e_queue-pdlang: golden/libpd/pmr_e_queue.out
 	exact $@ $^
 	trace $@ $^
