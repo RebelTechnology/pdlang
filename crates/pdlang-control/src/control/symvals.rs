@@ -19,14 +19,16 @@
 //!   argument of such a box is the empty symbol, `atom_getsymbolarg`); a box whose first argument is a float rejects
 //!   every symbol. The reject outlet passes the id on (`outlet_symbol`). A one-argument box with its right inlet
 //!   connected is [`PD_SEL1`]: a cell holding the compared float or id, set by that inlet (`floatinlet_new` /
-//!   `symbolinlet_new` in `select_new`), compared with one run-time `==`; a message of the other type rejects.
+//!   `symbolinlet_new` in `select_new`), compared at run time: two ids by `==`, two floats as libpd's `-ffast-math`
+//!   `==` (a NaN on either side matches, [`QSim::pd_case_ne`]); a message of the other type rejects.
 //! * `route` ([`QSim::pd_route_sym`]): a message whose selector is a run-time symbol is `route_anything`: the
 //!   selector against each symbol argument, a case sending the rest (its `__slice`), the reject outlet the whole
 //!   message. A symbol message (constant or run-time) is `route_list` with one symbol atom (`route` has no symbol
 //!   method, `pd_defaultsymbol`): it matches a `symbol` argument and is sent as `symbol x`, else it is rejected.
 //!   A one-argument float box with its right inlet connected is [`PD_ROUTE1`] ([`QSim::pd_route1_q`]): a cell
 //!   holding the case, set by that inlet (`floatinlet_new` in `route_new`), compared with the first float of a list
-//!   by one run-time `==`; a match sends the rest (a bang when none is left), any other message is rejected whole.
+//!   as libpd's `-ffast-math` `==` compares (a NaN on either side matches); a match sends the rest (a bang when
+//!   none is left), any other message is rejected whole.
 //! * `trigger`: an `s` outlet sends `atom_getsymbol` of the first atom (`trigger_list`: a float is `float`, no atom
 //!   `symbol`), an `a` outlet the message; bang and float outlets as for any message (a symbol reads as 0,
 //!   `atom_getfloat`). A message with another selector converts only to `a` and `b` (`trigger_anything`).
@@ -742,17 +744,26 @@ impl<'a> QSim<'a> {
                 };
                 if is_f != sym {
                     // A message that can never equal the case the cell holds here, or always does, takes one outlet
-                    // (`qrange`).
+                    // (`qrange`). A float misses only when it is ordered below or above the case: a NaN on either
+                    // side matches ([`QSim::pd_case_ne`]).
                     use super::qsim::qrange::{decide_cmp, RQ};
+                    use super::BinOp;
                     let (rv, rc) = (self.rng_v(out, &v), self.rng(out, RQ::Cell(c)));
-                    match decide_cmp(super::BinOp::Eq, &rv, &rc) {
-                        Some(true) if rv.varies() || rc.varies() => {
-                            return self.emit(node, 0, &[QAtom::Bang], out, depth)
+                    let miss = if is_f {
+                        [BinOp::Lt, BinOp::Gt]
+                            .iter()
+                            .any(|op| decide_cmp(*op, &rv, &rc) == Some(true))
+                    } else {
+                        decide_cmp(BinOp::Eq, &rv, &rc) == Some(false)
+                    };
+                    let hit = decide_cmp(BinOp::Eq, &rv, &rc) == Some(true);
+                    if rv.varies() || rc.varies() {
+                        if hit {
+                            return self.emit(node, 0, &[QAtom::Bang], out, depth);
                         }
-                        Some(false) if rv.varies() || rc.varies() => {
-                            return self.emit(node, 1, &rej, out, depth)
+                        if miss {
+                            return self.emit(node, 1, &rej, out, depth);
                         }
-                        _ => {}
                     }
                 }
                 let mut b = Vec::new();
@@ -765,9 +776,14 @@ impl<'a> QSim<'a> {
                     return Ok(());
                 }
                 let k = self.let_(out, QE::Load(c))?;
-                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
                 let mut a = Vec::new();
                 self.emit(node, 0, &[QAtom::Bang], &mut a, depth)?;
+                if is_f {
+                    let ne = self.pd_case_ne(out, v, k)?;
+                    return self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a));
+                }
+                // Two symbol ids are equal exactly when the symbols are (module doc).
+                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
             }
             _ => Err(cerr(n, &format!("`sel` has no inlet {}", inlet))),
@@ -827,11 +843,22 @@ impl<'a> QSim<'a> {
                 let mut b = Vec::new();
                 self.emit(node, 1, atoms, &mut b, depth)?;
                 let k = self.let_(out, QE::Load(c))?;
-                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
-                self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
+                let ne = self.pd_case_ne(out, v, k)?;
+                self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a))
             }
             _ => Err(cerr(n, &format!("`route` has no inlet {}", inlet))),
         }
+    }
+
+    /// The test that a float `v` misses the case `k` of a one-case float `sel` / `route` ([`PD_SEL1`],
+    /// [`PD_ROUTE1`]), as libpd compares: `sel1_float`'s and `route_list`'s `==` (src/x_connective.c at f009fd8d)
+    /// is `comiss` and `je` alone in its `-ffast-math` build, true for an unordered compare, so a NaN on either side
+    /// matches; a miss is `v < k || v > k`, which is also false for -0 against 0.
+    fn pd_case_ne(&mut self, out: &mut Vec<QStmt>, v: QV, k: QV) -> Result<QV, String> {
+        use super::BinOp;
+        let lt = self.let_(out, QE::Bin(BinOp::Lt, v.clone(), k.clone()))?;
+        let gt = self.let_(out, QE::Bin(BinOp::Gt, v, k))?;
+        self.let_(out, QE::Bin(BinOp::LogOr, lt, gt))
     }
 
     /// May a message holding a run-time symbol reach inlet `inlet` of `n`? (Checked before any object's dispatch, so

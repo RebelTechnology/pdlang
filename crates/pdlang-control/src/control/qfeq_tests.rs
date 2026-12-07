@@ -135,6 +135,52 @@ fn pd_nan_takes_the_first_case() {
 }
 
 #[test]
+fn pd_wired_one_case_box_compares_as_libpd() {
+    // `[r k] -> [* 1]` into the right inlet of a one-case float `sel` / `route` (`__pd_sel1` / `__pd_route1`) and
+    // `[r go] -> [* 1]` into its left inlet (a `* 1` passes -0 and a NaN as they are and sends only floats): host
+    // floats set the case, then one goes into the left inlet. libpd's `-ffast-math` `==` matches -0 with 0 and a NaN
+    // on either side.
+    for mode in PD_MODES {
+        for bx in ["sel 0", "route 0"] {
+            let b = format!(
+                "#X obj 10 10 r go;\n#X obj 10 30 * 1;\n#X obj 100 10 r k;\n#X obj 100 30 * 1;\n\
+                 #X obj 10 60 {};\n#X obj 10 90 print A;\n#X obj 100 90 print B;\n#X connect 0 0 1 0;\n\
+                 #X connect 2 0 3 0;\n#X connect 1 0 4 0;\n#X connect 3 0 4 1;\n#X connect 4 0 5 0;\n\
+                 #X connect 4 1 6 0;\n",
+                bx
+            );
+            let p = pt(&b, mode);
+            let q = build_queue(&p).unwrap();
+            let nan = f32::NAN;
+            for (k, v, want) in [
+                (0.0, -0.0, "A"),
+                (-0.0, 0.0, "A"),
+                (0.0, nan, "A"),
+                (nan, 1.0, "A"),
+                (nan, nan, "A"),
+                (3.0, 3.0, "A"),
+                (0.0, 1.0, "B"),
+                (1.0, -1.0, "B"),
+            ] {
+                let events: Vec<HostEvent> = vec![
+                    Err(512),
+                    Ok((hv_hash_str("k"), 0.0, vec![k])),
+                    Ok((hv_hash_str("go"), 0.0, vec![v])),
+                    Err(512),
+                ];
+                let got: Vec<String> = q
+                    .run_host(48000.0, &events)
+                    .0
+                    .into_iter()
+                    .map(|(_, l, _)| l)
+                    .collect();
+                assert_eq!(got, [want], "{} {:?}: case {} float {}", bx, mode, k, v);
+            }
+        }
+    }
+}
+
+#[test]
 fn hvcc_plan_compares_bits() {
     for (bx, n) in [("sel 0", 2), ("route 0", 2), ("sel 0 1", 3)] {
         let p = pt(&body(bx, n), CompatMode::Hvcc);
