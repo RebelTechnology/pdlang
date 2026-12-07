@@ -372,13 +372,6 @@ pub(super) enum OutBufs<'ctx> {
     Split(PointerValue<'ctx>, PointerValue<'ctx>),
 }
 
-/// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
-/// L and R where `out` says ([`OutBufs`]). Shared by the render ABI (inside its
-/// block loop) and the ctx ABI's `pdlang_process` (block_base = 0) so the
-/// per-sample lowering is ONE piece of code. `inp` is the ctx ABI's input
-/// channel pointers (`in[c]`, loaded in the entry block), indexed by channel.
-/// Leaves the builder positioned at the (empty) `i.end` block.
-#[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
 /// `emit_block_loop`'s `hip_dup` test, at the builder's place in the run's `i.pick`: from the memos of the copies that
 /// test `coef < 1` per sample (`caches`), each pd-mode `hip~` they step with its coefficient and gain for the run
 /// (`eval::pd_hip_run_coef`), and whether every such coefficient is below 1. `None` (no `hip~` copy) when they step no
@@ -436,6 +429,17 @@ fn hip_run_test<'ctx>(
     test.map(|t| (t, hs))
 }
 
+/// Emit `for (i = 0; i < bs; ++i) { L, R, s~ var writes }` into `func`, writing
+/// L and R where `out` says ([`OutBufs`]). Shared by the render ABI (inside its
+/// block loop) and the ctx ABI's `pdlang_process` (block_base = 0) so the
+/// per-sample lowering is ONE piece of code. `inp` is the ctx ABI's input
+/// channel pointers (`in[c]`, loaded in the entry block), indexed by channel.
+/// Leaves the builder positioned at the (empty) `i.end` block.
+#[allow(
+    clippy::too_many_arguments,
+    clippy::needless_range_loop,
+    clippy::type_complexity
+)]
 pub(super) fn emit_block_loop<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -2688,20 +2692,40 @@ pub(super) fn emit_block_loop<'ctx>(
     // `i.pick`: a recording run to the recording copies (`tabw_dup`), a run whose `hip~`s all have `coef < 1` to the
     // `hip_dup` copies; both tests, the `hip~` one first.
     if let Some(pick) = run_pick {
+        // With the `hip~` copies, each copy is entered from a block of its own (`i.run..`), by an unconditional
+        // branch: the mid-end's full-tick split (`midend::split_tick_runs`) takes a run whose body has one entry,
+        // its header's unconditional branch.
+        let entries: Vec<Bb<'ctx>> = match hip_run {
+            Some(_) => copies
+                .iter()
+                .map(|&(b, _, idle, hip)| {
+                    let nm = format!(
+                        "i.run{}{}",
+                        if idle { ".idle" } else { "" },
+                        if hip { ".hip" } else { "" }
+                    );
+                    let e = ctx.append_basic_block(func, &nm);
+                    builder.position_at_end(e);
+                    builder.build_unconditional_branch(b).unwrap();
+                    e
+                })
+                .collect(),
+            None => copies.iter().map(|c| c.0).collect(),
+        };
         let by_rec = |base: usize| {
             if let Some(rec) = tabw_rec {
                 builder
-                    .build_conditional_branch(rec, copies[base].0, copies[base + 1].0)
+                    .build_conditional_branch(rec, entries[base], entries[base + 1])
                     .unwrap();
             } else {
-                builder.build_unconditional_branch(copies[base].0).unwrap();
+                builder.build_unconditional_branch(entries[base]).unwrap();
             }
         };
         builder.position_at_end(pick);
         match (&hip_run, tabw_rec) {
             (Some((lt1, _)), None) => {
                 builder
-                    .build_conditional_branch(*lt1, copies[n_base].0, ibody)
+                    .build_conditional_branch(*lt1, entries[n_base], entries[0])
                     .unwrap();
             }
             (Some((lt1, _)), Some(_)) => {
@@ -5070,6 +5094,9 @@ mod tabosctick_tests;
 
 #[cfg(test)]
 mod tabwrun_tests;
+
+#[cfg(test)]
+mod hiprun_tests;
 
 #[cfg(test)]
 mod queuephase_tests;
