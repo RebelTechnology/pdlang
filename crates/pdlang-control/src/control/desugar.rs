@@ -5,7 +5,7 @@ use super::{
     bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
     plain_symbol, split_msg, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node,
-    NodeKind, Patch, SynOrigin, TObj, TableDef, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
+    NodeKind, Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -4643,14 +4643,7 @@ pub(super) fn expand_values(
         let n_out = t.n_ports(false);
         for e in &p.edges {
             if e.src_node == x.index && e.dst_node == x.index {
-                return Err(cerr(
-                    &x,
-                    &format!(
-                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
-                         generation on a control self-connection, so it is not supported",
-                        e.src_outlet, e.dst_inlet
-                    ),
-                ));
+                self_connection_check(&x, e, &t, p.compat.follows_pd())?;
             }
             if e.dst_node == x.index && e.dst_inlet >= n_in {
                 return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
@@ -4701,11 +4694,19 @@ pub(super) fn expand_values(
             p.nodes.push(node);
             next += 1;
         }
+        // An outlet's outer connections, in order; one back into the object itself (a pd-mode self-connection)
+        // goes where that inlet's template connections go.
         let outer_out = |j: usize| -> Vec<(usize, usize)> {
             p.edges
                 .iter()
                 .filter(|e| e.src_node == x.index && e.src_outlet == j)
-                .map(|e| (e.dst_node, e.dst_inlet))
+                .flat_map(|e| {
+                    if e.dst_node == x.index {
+                        self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet)
+                    } else {
+                        vec![(e.dst_node, e.dst_inlet)]
+                    }
+                })
                 .collect()
         };
         // The targets of a template connection's destination (an outlet resolves
@@ -4755,6 +4756,63 @@ pub(super) fn expand_values(
         p.edges = edges;
         p.nodes.retain(|n| n.index != x.index);
     }
+}
+
+/// The check on a connection `e` from the object `x` an expansion `t` replaces into `x` itself. hvcc mode refuses it
+/// (hvcc fails at generation: hv2ir `HeavyLangObject.py` `replace_connection`, ValueError ... is not in list). The
+/// pd modes (`pd`) take it as Pd does (src/m_obj.c `obj_connect`: the outlet sends along it in the order the
+/// connections were made), the expansion rewiring it to the nodes the inlet feeds ([`self_inlet_targets`]); only an
+/// inlet the template wires straight to an outlet is refused there, as its rewired edge would have no inner node.
+pub(super) fn self_connection_check(x: &Node, e: &Edge, t: &Tmpl, pd: bool) -> Result<(), String> {
+    let refusal = |why: &str| {
+        Err(cerr(
+            x,
+            &format!(
+                "is connected to its own inlet (outlet {} -> inlet {}): {}",
+                e.src_outlet, e.dst_inlet, why
+            ),
+        ))
+    };
+    if !pd {
+        return refusal(
+            "hvcc fails at generation on a control self-connection, so it is not supported",
+        );
+    }
+    let inlet = t
+        .objs
+        .iter()
+        .position(|o| matches!(o, TObj::Inlet(j) if *j == e.dst_inlet));
+    let through = inlet.is_some_and(|ti| {
+        t.conns
+            .iter()
+            .any(|(a, _, b, _)| *a == ti && matches!(t.objs[*b], TObj::Outlet(_)))
+    });
+    if through {
+        return refusal(
+            "its expansion passes that inlet straight to an outlet, so the connection is not supported",
+        );
+    }
+    Ok(())
+}
+
+/// Where a pd-mode self-connection into inlet `inlet` of an expanded object goes: the nodes that inlet's template
+/// connections reach (`inlet_obj`: port -> template index; `map`: template index -> new node), in the template's
+/// connection order, as Pd's inlet passes the message on. [`self_connection_check`] has refused an inlet wired
+/// straight to an outlet.
+pub(super) fn self_inlet_targets(
+    t: &Tmpl,
+    inlet_obj: &HashMap<usize, usize>,
+    map: &HashMap<usize, usize>,
+    inlet: usize,
+) -> Vec<(usize, usize)> {
+    let Some(ti) = inlet_obj.get(&inlet) else {
+        return Vec::new();
+    };
+    t.conns
+        .iter()
+        .filter(|(a, _, _, _)| a == ti)
+        .filter_map(|(_, _, b, bi)| map.get(b).map(|m| (*m, *bi)))
+        .collect()
 }
 
 /// The value-object classes the static schedule also models when their output reaches a signal object: a
