@@ -908,7 +908,7 @@ figures quoted beside them are from OWL Genius at pdlang 669738c2, not re-measur
 | probe | hvcc mode | libpd mode | pdlang mode | operator, cycles/block hvcc -> pdlang |
 |---|---|---|---|---|
 | base (adc~ -> dac~) | 9.75/9 | 9.75/9 | 9.75/9 | baseline (noise~ -> dac~ 4,044) |
-| osc~ signal freq | 27.75/28 | 73.5/76.5 | 73.5/76.5 | +8,712 |
+| osc~ signal freq (superseded: 30.2) | 27.75/28 | 73.5/76.5 | 73.5/76.5 | +8,712 |
 | osc~ 440 | 23.75/23 | 46/47.5 | 21.75/20 | faster in pdlang mode |
 | phasor~ signal freq | 21/20 | 39/44 | 39/44 | - |
 | tabosc4~ signal freq | 45/60.5 | 80/81 | 80/81 | faster in pdlang mode |
@@ -2428,3 +2428,157 @@ ci/container.sh run python3 harness/loop_census.py --pdlang <pdlang> --out $SCRA
 `static/br/` (each build's object, IR, loops and mca, with the idle copy's `*.idle.loop.s` and `*.idle.mca`),
 `static/{base,br}_idle.txt`, `static/{base,br}.txt`, the censuses (`static/lc_{base,br}_cortex-m{7,4}/`) and the
 scripts.
+
+## 30. pdlang mode's signal-frequency `osc~` on hvcc's kernel: what it would give up and gain (rendered and static, pdlang `ac2481982`, M4 and M7)
+
+**Question.** In the pd modes an `osc~` whose frequency inlet takes a signal runs Pd's exact kernel
+(`crates/pdlang-codegen/src/lower/eval.rs` `eval_osc_sig`: Pd's 43-bit phase in two words, the step split per
+sample, Pd's 2048-point cosine table and lerp, the block-end phase rounding); hvcc mode runs hvcc's
+(`__hv_phasor_f` then the `osc~` cosine stage: a 32-bit phase `phase += (int)(in * f2sc)` and a degree-5 odd
+polynomial on `|p - 0.5| - 0.25` with two `llvm.fma`). How much fidelity against the default pdlang mode would
+pdlang mode lose with hvcc's kernel there, and how many instructions and cycles per sample would it save on the M4
+and the M7? The numbers only: the default is unchanged and no flag is added.
+
+**The variant (a measurement build, never committed).** A patch to the base (`osc_hvcc_variant.patch` in this
+measurement's evidence, 24 lines in `build.rs` and `eval.rs`): in pdlang mode only (the modes that deviate with
+`osc-1word`), every `osc~` with a signal on its inlet 0 is listed in module metadata, and `eval_osc_sig` lowers
+those slots with hvcc mode's code (the `oss_` values) instead of Pd's; such a slot also no longer forces the
+sample loop into tick runs. The slot keeps its 4 words (only word 0, the phase on the 2^-32-cycle grid, is used;
+it starts at 0, cos 0 = 1 in both kernels), and its scale stays the pd slot's `(float)(1/sr) * 2^32` in place of
+hvcc's `(float)(2^32/sr)` (at most 1 ulp of the scale apart). A constant or message-driven `osc~` and libpd mode
+are unchanged. The repository rule against copying hvcc's approximations into a new kernel (AGENTS.md section 3)
+is why it is not built.
+
+IR check on `harness/testdata/loop-census/plc_oscsig.pd` (`adc~ -> osc~ -> dac~`, `-O2 -S -emit-llvm`, the
+variant's binary against the base's): libpd and hvcc mode's IR are byte-identical; pdlang mode's `pdlang_process`
+is hvcc mode's but for the scale's slot (`%pdphs_conv32` at offset 20, against `%phs_f2sc` at 8) and the alias
+metadata's numbering (`ir/procdiff.txt`: every differing line is one of those); its init still computes the unused
+pd step words. The base binary's pdlang IR is unchanged (the branch holds no `crates/` diff).
+
+**Method.** Each row rendered at 48 kHz with the base and the variant release builds in pdlang mode, and by vanilla
+Pd (libpd): the FascinationMachine I-V rows with `harness/fmpd.py` (`--bin`, `--work`; 2 channels, channel-major
+per 64-frame tick: geometry `48000:64:<ticks>`), and the Patch Library rows and probes with
+`harness/plibpd.py --only <row>` (the plib events and adc input; `pdlang.ctx.f32` channel-major per 512-frame host
+block, `48000:512:94`; `pd.f32` per 64-frame tick, `48000:64:752`, so pdlang's render is re-blocked to 64-frame
+blocks before a comparison with Pd's, frames and channels unchanged). Then `harness/inexact/tolerance.py REF CAND
+--geom ... --channels 2 --json ...` on base -> variant, libpd -> base and libpd -> variant. The library rows are
+every gated Patch Library row whose main patch or abstractions hold an `osc~` fed by a `~` box (a scan of the
+patch text). The probes: `plc_oscsig`, and two of `harness/mkprobe.py`'s: a 440 Hz and a 27.5 Hz tone, each a
+`sig~` into an `osc~` (`pposc_tone`), and a 50-8,050 Hz sawtooth sweep (`phasor~ 0.25 -> *~ 8000 -> +~ 50`) and a
+9 kHz `sig~` tone (`pposc_sweep`). Cost: section 27's device flags (`-O2 -fcompat=<mode> -fmath=host
+-fprecision=single --host-receive=Channel-A,...,Channel-Push -Wno-unused-host-receive --target=thumbv7em-none-eabihf
+-mcpu=<cpu>`); `harness/loop_census.py --receives device` for IR / asm per sample; section 29's `measure.sh` with
+one change (the sample loop is looked for in `pdlang_process` when `pdlang_process_in` has none: a patch with no
+`adc~`) for llc's i.body loop and `llvm-mca -iterations=100` (on the M7 `-skip-unsupported-instructions=lack-sched`),
+divided by 100 and the loop's unroll (the census's), and the `pdlang_process` + `pdlang_process_in` symbol bytes.
+
+### 30.1 Fidelity
+
+SER is the worst channel's, dB; max abs the largest sample difference; cents the largest pitch error over the
+tonal 4096-sample windows (`-`: no tonal window); spectrum the worst 4096-sample magnitude-spectrum window's SER and
+the largest loud-band difference (dB). The last two columns are each pdlang build against libpd, so the default's
+own distance stands beside the variant's.
+
+| row | variant vs base: SER | max abs | cents | spectrum SER / loud band | base vs libpd | variant vs libpd |
+|---|---|---|---|---|---|---|
+| FascinationMachineI 1 s | 28.78 | 0.032 | - | 19.57 / 0.09 | inf | 28.78 |
+| FascinationMachineII 1 s | 69.63 | 3.8e-4 | - | 69.82 / 0.006 | inf | 69.63 |
+| FascinationMachineII 4 s | 69.49 | 3.9e-4 | - | 68.20 / 0.006 | 194.22 | 69.49 |
+| FascinationMachineIII 1 s | 66.69 | 3.1e-4 | - | 65.46 / 0.007 | inf | 66.69 |
+| FascinationMachineIII 3 s | 8.80 | 0.27 | 7.72 | -1.12 / 3.44 | inf | 8.80 |
+| FascinationMachineIV 1 s | 66.93 | 5.6e-4 | - | 64.93 / 0.02 | inf | 66.93 |
+| FascinationMachineV 1 s | 67.38 | 5.8e-6 | 7.5e-5 | 67.18 / 0.004 | inf | 67.38 |
+| Fascination_I | 28.42 | 0.015 | 1.0e-4 | 24.16 / 0.20 | 175.16 | 28.42 |
+| Fascination_II | 66.45 | 2.5e-4 | 0.21 | 66.14 / 0.005 | 150.53 | 66.45 |
+| Fascination_III | 66.18 | 2.8e-4 | 0.0056 | 65.22 / 0.01 | 168.87 | 66.18 |
+| Fascination_IV | 66.57 | 3.6e-4 | - | 64.41 / 0.004 | inf | 66.57 |
+| Fascination_V | 68.51 | 2.3e-5 | 0.011 | 67.39 / 0.005 | inf | 68.51 |
+| FmPerc | 66.54 | 5.3e-4 | 3.4e-5 | 66.53 / 0.004 | inf | 66.54 |
+| FmDroneDelay | 66.60 | 1.2e-5 | 3.7e-4 | 66.56 / 0.004 | 171.94 | 66.60 |
+| FmDronePoly | 65.87 | 5.7e-6 | 0.011 | 65.46 / 0.004 | 171.13 | 65.87 |
+| PdSineOscTest | 68.47 | 3.8e-4 | - | 68.34 / 0.006 | 146.96 | 68.47 |
+| quadsine | 66.57 | 0.017 | - | 66.47 / 0.005 | 154.05 | 66.57 |
+| Jet_Engine | 78.38 | 4.3e-5 | - | 71.14 / 0.0008 | inf | 78.38 |
+| ACID_Groovebox | 73.59 | 1.3e-4 | - | 71.53 / 0.004 | inf | 73.59 |
+| Kick_Drum | 119.59 | 9.8e-6 | 1.5e-7 | 104.85 / 5e-6 | inf | 119.59 |
+| Karl_bird_generator | 66.32 | 3.1e-5 | - | 66.18 / 0.005 | inf | 66.32 |
+| Liches_Brew_v1 | 21.59 | 1.10 | - | 16.09 / 0.31 | inf | 21.59 |
+| _LICH_VCA_and_LFO_vibratto | 76.72 | 6.6e-4 | 1.6e-7 | 60.00 / 0.005 | inf | 76.72 |
+| _Lich_tuplet_trigger_sequencer | 71.81 | 1.3e-4 | - | 71.81 / 0.002 | inf | 71.81 |
+| Encrypter | inf | 0 | 0 | inf / 0 | inf | inf |
+| plc_oscsig (adc input) | 70.75 | 2.9e-4 | - | 70.70 / 0.003 | inf | 70.75 |
+| pposc_tone (440 / 27.5 Hz) | 66.55 | 6.7e-4 | 7.7e-8 / 1.8e-4 | 66.56 / 0.004 | inf | 66.55 |
+| pposc_sweep (sweep / 9 kHz) | 66.56 | 6.6e-4 | 1.1e-5 | 66.54 / 0.004 | inf | 66.56 |
+
+The 27.5 Hz channel has no tonal window of 4096 samples; its cents are from 16384-sample windows (`--pitch-win
+16384`). On the 440 Hz tone the largest harmonic is -74.1 dB re the fundamental with the variant (-156.2 with the
+base) and the largest spur -88.7 dB (-132.5); on the 9 kHz tone the polynomial's harmonics alias, the largest spur
+-77.2 dB (-160.0). No row failed to render. 22 of the 28 rows fall from Pd-exact or 147 dB and above to 65.9-78.4
+dB, the polynomial's error, with pitch moved by at most 0.21 cents. Kick_Drum stays at 119.6 dB, and Encrypter's
+renders are equal although its object differs (neither was looked into). Four renders fall further:
+FascinationMachine I (28.8 dB at 1 s under fmpd, 28.4 dB as the library's Fascination_I under plibpd),
+FascinationMachine III past 1 s (66.7 dB at 1 s, 8.8 dB and 7.7 cents at 3 s; its FM depth is 0 until 1,000 ms,
+`harness/fmpd.py`) and Liches_Brew_v1 (21.6 dB, max abs 1.10). There the waveforms part while the loud-band spectra
+stay within 0.2 dB (FM I), 0.3 dB (Liches_Brew_v1) and 3.4 dB (FM III at 3 s); the mechanism was not traced.
+Against the pd modes' bar for a deviation (AGENTS.md section 3: >= 90 dB, spectrum and phase very close), 26 of
+the 28 rows fall below it.
+
+### 30.2 Cost (device flags; per sample)
+
+asm / IR from the loop census; mca is llc's i.body loop through llvm-mca (it counts every block of the loop once,
+the rarely taken ones too); bytes are `pdlang_process` + `pdlang_process_in`. hvcc is hvcc mode from the base binary.
+
+| probe | CPU | asm base / variant / hvcc | IR base / variant / hvcc | mca cycles base / variant / hvcc | bytes base / variant / hvcc |
+|---|---|---|---|---|---|
+| plc_oscsig | M7 | 42 / 22.75 / 22.75 | 50 / 27 / 27 | 55.51 / 30.50 / 30.50 | 816 / 820 / 820 |
+| plc_oscsig | M4 | 44 / 22.75 / 22.75 | 50 / 27 / 27 | 44.01 / 24.75 / 24.75 | 820 / 812 / 812 |
+| pposc_tone | M7 | 36.25 / 34.5 / 34.5 | 44 / 38 / 38 | 41.51 / 43.25 / 43.25 | 1,204 / 1,212 / 1,204 |
+| pposc_tone | M4 | 38 / 34.5 / 34.5 | 44 / 38 / 38 | 38.25 / 37.75 / 37.75 | 1,224 / 1,180 / 1,176 |
+| FmPerc | M7 | 69 / 46.5 / 85 | 76 / 54.5 / 99 | 89.51 / 59.01 / 99.02 | 4,582 / 4,296 / 1,860 |
+| FmPerc | M4 | 77 / 51.5 / 88 | 76 / 54.5 / 99 | 78.50 / 54.01 / 94.01 | 4,498 / 3,888 / 2,012 |
+| FmDronePoly | M7 | 506 / 405 / 348 | 398 / 310 / 339 | 529.02 / 420.02 / 380.02 | 8,746 / 8,260 / 3,268 |
+| FmDronePoly | M4 | 566 / 402 / 384 | 398 / 310 / 339 | 568.01 / 416.01 / 994.01 | 7,398 / 6,604 / 3,596 |
+| Fascination_I | M7 | 414 / 341 / 400 | 298 / 246 / 366 | 417.02 / 367.02 / 606.02 | 14,812 / 14,196 / 9,876 |
+| Fascination_I | M4 | 417 / 344 / 416 | 298 / 246 / 366 | 417.01 / 347.01 / 1,223.01 | 15,226 / 14,740 / 11,012 |
+
+On one adc-driven `osc~` (plc_oscsig) the variant is hvcc mode's loop: 46% fewer asm and 45% fewer mca cycles per
+sample on the M7 (48% and 44% on the M4). On the FM rows it saves 18-33% of the asm per sample and 12-34% of the mca
+cycles (FmPerc 34% on the M7, FmDronePoly 21%, Fascination_I 12%) and 3-14% of the process bytes; FmPerc keeps
+its tick runs (its other `osc~` is not signal-driven, so its slot stays Pd's). On `pposc_tone`'s constant
+`sig~` inputs the base's step computation is loop-invariant (IR 44 against 38 for two oscillators), so the variant
+saves 1.75-3.5 asm and mca puts it 1.74 cycles above the base on the M7. The FM rows' hvcc-mode mca figures are not
+comparable with the pd modes': their loops are not unrolled, hold calls (`bl`: 8 in Fascination_I's M4 loop) whose
+callees mca does not see, and FmDronePoly's and Fascination_I's come out 2.0-2.6 times the M7's on the M4. Fascination_I's census asm map is
+`mismatch(llc=3,own=7)` in both pd builds (its asm column counts llc's loop, section 14.1). The loop census
+supersedes 14.2's `osc~ signal freq` row (an older build): pdlang and libpd mode 50/42 on the M7 and 50/44 on the
+M4 (IR/asm), hvcc mode 27/22.75 on both.
+
+**Conclusion.** hvcc's kernel would take pdlang mode's signal-frequency `osc~` from Pd's exact output (inf to 147
+dB SER against libpd on these rows) to 65.9-78.4 dB on 22 of the 28 rows measured, with at most 0.21 cents of
+pitch error there, harmonics and spurs at -74 to -89 dB re a tone's fundamental, and four renders that part (FM I
+28.4-28.8 dB; FM III 8.8 dB and 7.7 cents at 3 s; Liches_Brew_v1 21.6 dB). It would save about 19-21 asm and 19-25
+mca cycles per sample per adc-driven `osc~`, 12-34% of an FM row's loop cycles and 3-14% of its process bytes. Whether that trade suits
+pdlang mode is the operator's decision.
+
+```sh
+# the variant: a detached worktree of the base, the patch applied, both release builds (own target dirs)
+git worktree add --detach $SCRATCH_DIR/var ac2481982 && git -C $SCRATCH_DIR/var apply <ev>/osc_hvcc_variant.patch
+CARGO_TARGET_DIR=$SCRATCH_DIR/t_var ci/container.sh run cargo build --release     # from $SCRATCH_DIR/var
+# renders: FascinationMachine rows, library rows, probes (each binary)
+ci/container.sh run python3 harness/fmpd.py --bin <pdlang> --mode pdlang --work $SCRATCH_DIR/fm_<b> --json ...
+ci/container.sh run python3 harness/plibpd.py --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b> --only FmPerc ...
+ci/container.sh run python3 harness/plibpd.py --rows <probe rows> --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b>
+# tolerance: base vs variant, libpd vs each
+sh <ev>/tol_fm.sh <worktree> $SCRATCH_DIR <ev>; python3 <ev>/tol_plib.py <worktree> $SCRATCH_DIR/pl_base $SCRATCH_DIR/pl_var $SCRATCH_DIR/b64 <ev>/tol <row>...
+# cost: census and mca (in the image), then the table
+ci/container.sh run sh <ev>/census/run_census.sh $SCRATCH_DIR
+ci/container.sh run sh <ev>/mca/run_mca.sh <dir with measure_osc.sh, loops.py, p/> <pdlang> <out>
+python3 <ev>/tol_summary.py <ev>/tol; python3 <ev>/cost_table.py <ev>
+```
+
+`<ev>` is this measurement's work directory: the variant patch, `ir/` (both builds' IR of plc_oscsig in the three
+modes, `procdiff.txt`), `fm_{base,var}.{log,json}`, `pl_{base,var}.*`, `pl2_{base,var}.*` and `plp_{base,var}.*`
+(the renders' reports),
+`tol/` (every tolerance report, text and JSON), `tol_summary.tsv`, `probes/` (the probes and their specs),
+`census/` (the census logs and TSVs, `lc2_{base,var}_cortex-m{7,4}/`), `mca/` (each build's loop, loops and mca
+files, `{base,var}.log`), `cost_table.tsv`, `scan_oscsig.{py,txt}` and the scripts.
