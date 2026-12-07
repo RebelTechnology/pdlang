@@ -437,6 +437,36 @@ fn a_clear_into_bp_or_vcf_gets_its_count_carrier() {
             assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::ClearGen));
             assert!(!q.nodes.iter().any(|n| n.name == "route"));
         }
+        // A `vcf~` whose q inlet 2 takes a control edge keeps its `clear` ignored, with the warning naming it.
+        let p = pm(
+            &[
+                "vcf~ 2",
+                "osc~ 300",
+                "loadbang",
+                "msg clear",
+                "dac~",
+                "msg 3",
+            ],
+            &[
+                (1, 0, 0, 0),
+                (2, 0, 3, 0),
+                (3, 0, 0, 0),
+                (0, 0, 4, 0),
+                (2, 0, 5, 0),
+                (5, 0, 0, 2),
+            ],
+            mode,
+        );
+        let (q, w) = drop_plain_inlet_messages_named(&p);
+        assert!(carriers(&q).is_empty());
+        assert_eq!(w.len(), 1, "{:?}", w);
+        assert!(
+            w[0].text.contains(
+                "a `clear` message into signal inlet 0 of `vcf~` is not lowered and is ignored"
+            ),
+            "{}",
+            w[0].text
+        );
     }
 }
 

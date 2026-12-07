@@ -8,6 +8,11 @@ fcl_bpq-libpd fcl_bpq-pdlang: golden/libpd/fcl_bpq.out
 	exact $@ $^
 	trace $@ $^
 
+# bp~ with a float into its centre-frequency inlet 1 as well (1500, 120 ms after the `[r pin]`).
+fcl_bpfc-libpd fcl_bpfc-pdlang: golden/libpd/fcl_bpfc.out
+	exact $@ $^
+	trace $@ $^
+
 fcl_vcfq-libpd fcl_vcfq-pdlang: golden/libpd/fcl_vcfq.out
 	exact $@ $^
 	trace $@ $^

@@ -994,6 +994,8 @@ fn ignored_sends(
     ctl_src: &dyn Fn(usize) -> bool,
 ) -> Option<String> {
     let meths: &[&str] = match sigmeth_class(n) {
+        // A `vcf~` whose `clear` [`pd_sigmeth_inlets`] leaves ignored ([`vcf_q_ctl`]).
+        Some((_, _, m)) if k == 0 && vcf_q_ctl(patch, n, ctl_src) => &m[..m.len() - 1],
         Some((_, _, m)) if k == 0 => m,
         _ => &[],
     };
@@ -1012,6 +1014,17 @@ fn ignored_sends(
         }
     }
     other.map(|w| format!("a `{}` message", w))
+}
+
+/// Whether `n` is a `vcf~` with a control edge into its q inlet 2: [`pd_sigmeth_inlets`] lowers no `clear` for it
+/// (the run-time queue that drives that q takes no carrier past Pd's inlets), so its `clear` stays ignored.
+fn vcf_q_ctl(patch: &Patch, n: &Node, ctl_src: &dyn Fn(usize) -> bool) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "vcf~"
+        && patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 2 && ctl_src(e.src_node))
 }
 
 /// The classes of [`sigmeth_class`] whose methods are lowered only from a message box that names them
@@ -1176,13 +1189,18 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
             .cloned()
             .collect();
         // `bp~`'s / `vcf~`'s `clear` count carrier (`ClearGen`, their last carrier), from each message box naming it;
-        // their `ft1` / `ft2` below only from the sources that may send those.
+        // their `ft1` / `ft2` below only from the sources that may send those. The run-time queue drives a `vcf~`'s q
+        // inlet 2 only while nothing reaches an inlet past Pd's (`params::q_vcf_target`), so a `vcf~` with a control
+        // edge there keeps its `clear` ignored; a `bp~`'s fc floats then go through its `BpFc` carrier instead of the
+        // queue's fc cell (`params::q_bp_target`, the same rule).
+        let mut cleared = false;
         let msrc = if matches!(n.name.as_str(), "bp~" | "vcf~") {
             let clear: Vec<&Edge> = msrc
                 .iter()
                 .filter(|e| names_meth(patch, e.src_node, "clear"))
                 .collect();
-            if !clear.is_empty() {
+            if !clear.is_empty() && !vcf_q_ctl(patch, n, &ctl_src) {
+                cleared = true;
                 let c = add(
                     &mut p,
                     n.index,
@@ -1210,7 +1228,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         .iter()
                         .any(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
                 };
-                if msrc.is_empty() && !ctl_in(2) {
+                if msrc.is_empty() && !ctl_in(2) && !cleared {
                     continue;
                 }
                 let num = |j: usize| match n.args.get(j) {
