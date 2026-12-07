@@ -26,7 +26,7 @@ pub(super) fn t4_loop_refusal(body: &[QStmt]) -> Option<String> {
 // ---- T4 -- a per-burst COUNTING bound (a reset counter bounds the feeder's dispatches
 // between resets, a metro spaces the resets, a modulo counter gates the sends), proven for sr >= TIMED_SR_FLOOR_HZ ------
 //
-// docs/DESIGN-control-runtime.md section 43, crates/pdlang-control/testdata/fm14/design.txt (T4.0-T4.5). Switch ON only (it is
+// docs/DESIGN-control-runtime.md section 43 (item 2, the rule). Switch ON only (it is
 // reached through Rule I's declared ranges), LAST in the chain, only for a delay every earlier rule (Rule T included)
 // refused.
 
@@ -105,7 +105,7 @@ const T4_MAX_STATES: usize = 512;
 /// its gate witness (counter cell, modulus, residue), and the most Sched(X) on one path.
 type T4Walked = (Vec<Option<(u32, f64)>>, Vec<Option<(u32, i32, i32)>>, u32);
 
-/// T4.1's walk of feeder M's dispatch bodies (design.txt): per Sched(M) its re-arm guard, per Sched(X) its gate witness.
+/// T4's path walk of feeder M's dispatch bodies (docs/DESIGN-control-runtime.md section 43): per Sched(M) its re-arm guard, per Sched(X) its gate witness.
 pub(super) struct T4Walk<'a> {
     pub(super) x: u32,
     pub(super) m: u32,
@@ -563,7 +563,7 @@ pub(super) fn t4_reset_walk(
     Ok(st)
 }
 
-/// T4 for delay `x` (design.txt T4.0-T4.5): Ok((bound, needs the sr floor)) or Err(the first condition that fails).
+/// T4 for delay `x` (docs/DESIGN-control-runtime.md section 43): Ok((bound, needs the sr floor)) or Err(the first condition that fails).
 /// `pd` = Some(sample clock) in libpd / pdlang mode (the reset metro's period in ms, the phase split and
 /// the pd-mode cap, [`super::pipebound`]); None = hvcc mode, unchanged.
 #[allow(clippy::too_many_arguments)]
@@ -908,7 +908,7 @@ pub(super) fn timing_bound_count_why(
     }
 }
 
-/// T4 (design.txt): the pending bound of delay `x` (and whether it needs sr >= TIMED_SR_FLOOR_HZ), if it holds.
+/// T4 (docs/DESIGN-control-runtime.md section 43): the pending bound of delay `x` (and whether it needs sr >= TIMED_SR_FLOOR_HZ), if it holds.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn timing_bound_count(
     targets: &[QTarget],

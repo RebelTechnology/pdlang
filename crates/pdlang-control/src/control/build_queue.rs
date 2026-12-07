@@ -33,7 +33,7 @@ mod qsize_causes_tests;
 
 // ---- shared dispatch bodies --------------------------------------------------------
 //
-// docs/DESIGN-control-runtime.md section 39, harness/testdata/fm10/design.txt. Pass 1 of build_queue (MEMO
+// docs/DESIGN-control-runtime.md section 39. Pass 1 of build_queue (MEMO
 // mode) generated every (node, inlet, message) send once, as a proc, and a `Call` at each site. `share_plan` keeps a
 // proc as a function (OUTLINED) iff it has >= 2 call sites and its flat size is >= OUTLINE_MIN_STMTS, inlines every other
 // call back (locals renamed into the caller), and CHECKS that expanding every call gives pass 0's flat bodies (up to

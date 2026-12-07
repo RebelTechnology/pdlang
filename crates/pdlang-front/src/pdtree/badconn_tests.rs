@@ -1,6 +1,7 @@
 //! A `#X connect` that names a box, an outlet or an inlet that does not exist ([`bad_connects`]).
 //! Vanilla Pd 0.56-5 drops it at load with "connection failed" (`src/g_editor.c` `canvas_connect`) and loads the
-//! patch; hvcc reports an error and fails (crates/pdlang-front/testdata/badconn/runs/hvcc_verdict.txt). `libpd` / `pdlang`
+//! patch; hvcc reports an error and fails (pd2hv's `ERROR_UNABLE_TO_CONNECT_OBJECTS` for a missing box, outlet or
+//! abstraction inlet, hv2ir's "connects to out-of-range let" for a missing `dac~` inlet). `libpd` / `pdlang`
 //! mode drop it with a `pdlang: warning:`; hvcc mode refuses the patch.
 
 use super::*;

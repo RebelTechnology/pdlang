@@ -22,7 +22,7 @@ pub(super) fn rule_t_loop_refusal(body: &[QStmt]) -> Option<String> {
 
 // ---- Rule T's pass-2 walk -- T2's elapsed-time seeds and the constant arms ----------
 //
-// docs/DESIGN-control-runtime.md section 42, crates/pdlang-control/testdata/fm13/design.txt. Used ONLY by Rule T (switch ON);
+// docs/DESIGN-control-runtime.md section 42. Used ONLY by Rule T (switch ON);
 // Rule I's own analysis (pass 1) runs range_walk with `tw = None`.
 
 /// The cells stored before on SOME path / on EVERY path of a body, after one `If` arm.
@@ -257,7 +257,7 @@ pub(super) fn meet_paths(tw: &mut Option<TWalk>, pa: Option<PathSets>, pb: Optio
     w.all = all.unwrap_or_default();
 }
 
-/// Rule I's interval analysis (design.txt): target 0 once, flow-sensitive from the exact init values; every other body
+/// Rule I's interval analysis (docs/DESIGN-control-runtime.md section 41): target 0 once, flow-sensitive from the exact init values; every other body
 /// to a fixed point over the cells (end-of-target-0 value joined with every other body's stores) and the delay
 /// targets' payloads (the join of every Sched into them). `ranges` = receiver hash -> declared [min, max] of a
 /// PARAMETER_IN receiver; every other host / env payload is TOP. None = target 0 flushes, or no fixed point.
@@ -535,7 +535,7 @@ pub(super) fn range_writes(
     }
 }
 
-/// Rule I (see above, design.txt I1-I5): the pending bound of delay `x` from the declared-range intervals, if it holds.
+/// Rule I (see above, docs/DESIGN-control-runtime.md section 41, I1-I5): the pending bound of delay `x` from the declared-range intervals, if it holds.
 /// `pd` = Some(sample clock) in libpd / pdlang mode: M's period in ms, the phase split and the pd-mode cap
 /// ([`super::pipebound`]); None = hvcc mode, unchanged.
 #[allow(clippy::too_many_arguments)]
@@ -722,7 +722,7 @@ pub(super) fn timing_bound_range(
 // ---- Rule T -- a RESTARTABLE feeder (T1) with a `timer` elapsed-time bound (T2), proven
 // for sr >= TIMED_SR_FLOOR_HZ (T3) -----------------------------------------------------------------------------------
 //
-// docs/DESIGN-control-runtime.md section 42, crates/pdlang-control/testdata/fm13/design.txt. Switch ON only (it is reached
+// docs/DESIGN-control-runtime.md section 42. Switch ON only (it is reached
 // through Rule I's declared ranges), LAST in the chain, only for a delay every earlier rule refused.
 
 /// T1: on every path of `body`, is every `Sched(d)` preceded by a `Clear(d)` with no `Sched(d)` between? `clear` = the
@@ -752,7 +752,7 @@ pub(super) fn restart_walk(body: &[QStmt], d: u32, mut clear: bool) -> Option<bo
 }
 
 /// T1 for delay `d` over the whole plan: at most one `d` message is ever pending, so consecutive `d` dispatches are at
-/// least the smallest value its delay register holds at a Sched apart (design.txt T1).
+/// least the smallest value its delay register holds at a Sched apart (docs/DESIGN-control-runtime.md section 42, T1).
 pub(super) fn restartable(targets: &[QTarget], d: u32) -> bool {
     targets.iter().enumerate().all(|(ti, t)| {
         let start = ti == 0 || t.delay == Some(d);
@@ -769,7 +769,7 @@ pub(super) fn stmt_scheds(s: &QStmt, d: u32) -> bool {
     }
 }
 
-/// Rule T for delay `x` (design.txt T0-T3, bound): Ok(bound) or Err(the first condition that fails).
+/// Rule T for delay `x` (docs/DESIGN-control-runtime.md section 42: one feeder, T1-T3, the bound): Ok(bound) or Err(the first condition that fails).
 #[allow(clippy::too_many_arguments)]
 fn timing_bound_feeder_why(
     targets: &[QTarget],
@@ -1029,7 +1029,7 @@ fn timing_bound_feeder_why(
     }
 }
 
-/// Rule T (design.txt): the pending bound of delay `x` for every sr >= TIMED_SR_FLOOR_HZ, if it holds.
+/// Rule T (docs/DESIGN-control-runtime.md section 42): the pending bound of delay `x` for every sr >= TIMED_SR_FLOOR_HZ, if it holds.
 pub(super) fn timing_bound_feeder(
     targets: &[QTarget],
     cells: &[f32],

@@ -1,6 +1,6 @@
 //! Unit tests of T4 (`src/control/t4.rs`), the per-burst counting bound. Expected
-//! values come from the documented rule: docs/DESIGN-control-runtime.md section 43 and
-//! crates/pdlang-control/testdata/fm14/design.txt (T4.0-T4.5); the pd-mode window count from src/control/pipebound.rs's
+//! values come from the documented rule: docs/DESIGN-control-runtime.md section 43
+//! (item 2); the pd-mode window count from src/control/pipebound.rs's
 //! module doc (section 46). The whole-rule tests start from probe p78a's queue program (fm14/probes, bound 3)
 //! and change one statement, cell or delay at a time so that exactly one T4 condition fails.
 

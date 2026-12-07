@@ -105,7 +105,7 @@ fn sub_graph_refusals() {
 
 /// FascinationMachine V's birds (used in place, read-only; skipped where the corpus is absent): its `$0-modall`
 /// read resolves to the PREVIOUS sample, as hvcc's generated C orders it (varread at the loop's start, varwrite
-/// later; predicted.txt ADDENDUM 1).
+/// later).
 #[test]
 fn fm_v_birds_read_first() {
     let fm = std::env::var("PDLANG_FM_SRC").unwrap_or_else(|_| {

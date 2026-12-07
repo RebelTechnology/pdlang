@@ -739,7 +739,7 @@ pub(super) fn touches_delay(p: &[QTarget], body: &[QStmt], d: u32, depth: usize)
 
 // ---- exclusive gate pairs and a relational timing bound -----------------------
 //
-// docs/DESIGN-control-runtime.md section 40, crates/pdlang-control/testdata/fm11/design.txt. Two additions to the pending
+// docs/DESIGN-control-runtime.md section 40. Two additions to the pending
 // proof, consulted only where the count fixed point fails (pend_walk is unchanged):
 //  Rule P: `sched_count_ps` counts the `Sched`s on one path with facts about EXCLUSIVE `__if` gate pairs (two cells
 //          never both nonzero, proven from their stores), so a tree of complementary spigot pairs counts one path
@@ -1138,7 +1138,7 @@ pub(super) fn sched_count_ps(body: &[QStmt], x: u32, pairs: &HashMap<u32, Vec<u3
 }
 
 /// Rule R's margin: a pipe-to-period scale must be at most `1 - REL_MARGIN` (f32 / f64 rounding of the two delay
-/// computations is below 2^-21 relative; design.txt).
+/// computations is below 2^-21 relative; docs/DESIGN-control-runtime.md section 40, R3).
 pub(super) const REL_MARGIN: f64 = 1e-5;
 
 /// The base of a delay value: a local or a constant ms.
@@ -1162,7 +1162,7 @@ enum RState {
     Bad,
 }
 
-/// Rule R: the pending bound of delay `x` from a RELATIONAL timing argument (design.txt, DESIGN-control-runtime
+/// Rule R: the pending bound of delay `x` from a RELATIONAL timing argument (DESIGN-control-runtime
 /// section 40), if it holds: `(bound, strict)`.
 pub(super) fn timing_bound_rel(
     targets: &[QTarget],
