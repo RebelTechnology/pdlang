@@ -22,7 +22,6 @@ are deterministic. Neither tool is asked for a debug build in v0; pdlang has non
 switch (HV_ASSERT / hv_assert) is not enabled by default, so this scenario records the default build the
 user gets. The N/A modes for hvcc are not run.
 """
-cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
 docs_allowed = "pdlang --help (on stdout), plus docs/STATE-ABI.md for the host contract (the C developer needs it to write any host)."

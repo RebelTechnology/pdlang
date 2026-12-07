@@ -18,13 +18,10 @@ note = """
 The user commands are the ones a P2 user types after reading `--help` of each tool. hvcc has no installed
 `hvcc` console script in the image; devx/tools/hvcc reproduces it exactly. The hvcc generated C/C++ is compiled
 with cc and c++ because the generated directory contains both .c and .cpp files (it has no Makefile).
-Cycle 97 (ground_truth change, pdlang steps only): the baseline run typed `pdlang render-emit-ctx a01_hello.pd
-a01_hello.o`, an internal test command chosen from the usage text on stderr. pdlang now has the clang-style
-driver, and its `--help` (stdout) describes it; the build step is the command the help gives for an object file:
-`pdlang -c a01_hello.pd -o a01_hello.o`. The object exports the persistent-state ABI (no flag selects another).
-The hvcc and clang steps and every check are unchanged.
+pdlang's `--help` (stdout) describes its clang-style driver; the build step is the command the help gives for an
+object file: `pdlang -c a01_hello.pd -o a01_hello.o`. The object exports the persistent-state ABI (no flag selects
+another).
 """
-cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
 docs_allowed = "pdlang --help (on stdout). Nothing else: README and docs/ are not consulted."

@@ -16,7 +16,7 @@ file = "d01_overflow.pd"
 object = "exp~ (object 2, x=30 y=110)"
 cause = "the input of [exp~] swings to +-100; exp(100) is about 2.7e43, which overflows float32 (maximum about 3.4e38) to inf"
 fix = "limit the input of [exp~] (for example [clip~ -80 80] before it) or scale the signal"
-vanilla_pd = "N/A in v0 (not installed). How vanilla Pd's [exp~] behaves at large inputs is to be confirmed in Phase 4b; this scenario records what each compiler's output does."
+vanilla_pd = "N/A in v0 (not installed). How vanilla Pd's [exp~] behaves at large inputs is not checked against vanilla Pd; this scenario records what each compiler's output does."
 second_patch = "d01_div0.pd: the proposal's original D01 situation. Observed on this image: both pdlang and hvcc keep the output finite (peak 479), so [/~] by a zero signal is guarded in both. That is why the decisive patch is the exp~ overflow."
 reference_for_convention = "clang -fsanitize=integer-divide-by-zero on d01_ref.c: `d01_ref.c:2:12: runtime error: division by zero`, a source location"
 note = """
@@ -24,7 +24,6 @@ Proposal section 4 D: until pdlang has debug info / NaN checks / probes, the sce
 user actually gets. That IS the finding. The host (devx/hosts/host_*.c) prints the first non-finite frame
 and exits 3; it is the suite's stand-in for the user's own application and adds nothing the tool did not give.
 """
-cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
 docs_allowed = "pdlang --help (on stdout)."

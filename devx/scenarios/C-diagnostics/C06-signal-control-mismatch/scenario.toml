@@ -19,7 +19,6 @@ fix = "remove the connection, or convert with [snapshot~] / [env~] first"
 valid_variant = "c06_ctl2sig.pd is valid Pd: a float sent to a signal inlet is converted to a constant signal. A compiler that rejects it is wrong."
 vanilla_pd = "N/A in v0 (not installed); Pd refuses the first connection ('can't connect signal outlet to control inlet') and accepts the second"
 reference_for_convention = "clang on c06_ref.c: `error: initializing 'float' with an expression of incompatible type 'int *'`"
-cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
 docs_allowed = "pdlang --help (on stdout): `pdlang -c <file.pd> -o <file.o>`."
