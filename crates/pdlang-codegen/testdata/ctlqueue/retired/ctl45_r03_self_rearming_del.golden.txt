@@ -1,4 +1,0 @@
-[@ 5.000] again: bang
-[@ 10.000] again: bang
-[@ 15.000] again: bang
-[@ 20.000] again: bang

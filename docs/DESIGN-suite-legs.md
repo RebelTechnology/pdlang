@@ -1386,7 +1386,7 @@ reading lacks the lines only those builds reach, and every other row's checks pa
 
 Point 4, the census (section 7's script, with three fixes: a file under `crates/*/testdata/` is classed by what reads
 it, as a `harness/testdata/` file is, not as `crates/` code, which had classed seven `harness/testdata/` entries
-`quick` through two moved fixtures' `irdiff_hvcc.sh` scripts; a path a reader builds is resolved as it builds it:
+`quick` through two moved fixtures' irdiff scripts; a path a reader builds is resolved as it builds it:
 `fmpd.py:194` and `plibpd.py:643`'s `f"...-deviations-{mode}.txt"`, `test_inexact.py:118`'s `HERE / "inexact" /
 "limits.tsv"`, `owl/devtest/build.sh:31`'s `$HERE/probes`; a path joined with `os.path.join(HERE, "testdata",
 "<entry>")`, `test_ext_descgen.py:21`):

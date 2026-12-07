@@ -1,7 +1,0 @@
-#N canvas 0 0 400 300 10;
-#X obj 10 10 loadbang;
-#X msg 10 40 5;
-#X obj 10 70 print out;
-#X obj 100 100 foobarxyz 3;
-#X connect 0 0 1 0;
-#X connect 1 0 2 0;

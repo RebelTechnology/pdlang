@@ -200,7 +200,7 @@ core-library rule forbids. Following hvcc's SSE/NEON approximation would miss th
 - **Still refused** (new diagnostics, `log2_family_checks`; rows `herr41_e01`–`e03`):
   a creation argument (hvcc ACCEPTS `ftom~ 5` and ignores it, its process() is the bare body — measured, not lowered),
   an edge into inlet 1 (hvcc REFUSES it: `connects to out-of-range let`), and no signal into inlet 0 (hvcc feeds its
-  ZERO buffer straight into `__hv_log2_f`, dropping the `max~ 0` — measured, not lowered). `log2/herr/hvcc_on_refusals.txt`.
+  ZERO buffer straight into `__hv_log2_f`, dropping the `max~ 0` — measured, not lowered). `cc61cb3ce:harness/testdata/log2/herr/hvcc_on_refusals.txt`.
 - **ARM newlib `logf` agreement: UNKNOWN** (no ARM run): the image has no newlib source and no `qemu-arm`, so
   newlib's fdlibm `__ieee754_logf` cannot be run on the host. Per the core-library rule nothing is worked around; ARM
   rows are link-only as before.

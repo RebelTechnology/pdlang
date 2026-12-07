@@ -103,12 +103,12 @@ without it give the libpd-mode values).
 10. **A bang into a control binop's left inlet is dropped (2 patches).** Pd's `binop1_bang` sends `f1 op f2` (f1 the
     last float of the left inlet); pdlang ignores a non-float there, as hvcc does, and keeps no f1. Filtremolo's
     `[t b f] -> [+]` (speed: Pd 10.01 Hz, pdlang 5.01 Hz; this is the "two `osc~`s -3.00 dB" of cause 3) and
-    5_oscillator's six `bng`-driven `[+ 1]` / `[- 1]` / `[* 1]` in `pd saws`. Variant (`binbang.py`, a `[f]` holding f1):
+    5_oscillator's six `bng`-driven `[+ 1]` / `[- 1]` / `[* 1]` in `pd saws`. Variant (`cc61cb3ce:crates/pdlang-control/testdata/plibpin/binbang.py`, a `[f]` holding f1):
     Filtremolo 5.35 -> 147.62 / 118.32 dB (libpd / pdlang mode), 5_oscillator 19.24 -> 147.03 / 102.12 dB. Probe f1.
 11. **Receivers are called oldest first; Pd calls them newest first (1 patch).** `pd_bind` puts a new binding at the
     head of the name's bind list; pdlang keeps hvcc's creation order (probe r1: Pd R3 R2 R1, pdlang R1 R2 R3).
     Fascination_I's six `[r $0-intensity]`, one opening `$0-chaos` for another's `spigot`, set a different `scaling`
-    range from 256 ms, and from 31744 Pd plays a note pdlang does not: 4.70 dB. Variant (`rorder.py`, one `[r]` ->
+    range from 256 ms, and from 31744 Pd plays a note pdlang does not: 4.70 dB. Variant (`cc61cb3ce:crates/pdlang-control/testdata/plibpin/rorder.py`, one `[r]` ->
     `[t a ...]` in Pd's order): inf / 109.74 dB. Measured within one canvas only; across canvases and abstraction
     instances Pd's order is the reverse of the bind (instantiation) order, which is not hvcc's "deeper first".
 12. **An init `tgl` is set again at load (1 patch).** Pd sets an init GUI's value when it is created and at load sends
