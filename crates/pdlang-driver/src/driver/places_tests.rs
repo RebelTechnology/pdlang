@@ -430,8 +430,11 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
     ] {
         let (rc, err) = compile(&d, &["-fcompat=libpd", "--host-receive=pin"], file);
         assert_eq!(rc, EXIT_ERROR, "{}", err);
+        // The `r pin` the refused run-time queue leaves inert is warned first (`-Wunsent-receive`).
+        let at = err.find(&format!("{file}:{line}:21: error")).unwrap_or(0);
+        assert!(err[..at].contains("[-Wunsent-receive]"), "{}", err);
         assert_eq!(
-            err,
+            err[at..],
             format!(
                 "{file}:{line}:21: {error}\
                  {file}:{line}:21: note: object 1 is a `symbolatom` box at canvas position (20, 60){sub}\n\
@@ -447,10 +450,18 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
             ],
             file,
         );
+        let at = err
+            .find(&format!("{{\"file\":\"{file}\",\"line\":{line},"))
+            .unwrap_or(0);
+        assert!(
+            err[..at].starts_with('[') && err[..at].contains("\"code\":\"unsent-receive\""),
+            "{}",
+            err
+        );
         assert_eq!(
-            err.trim_end(),
+            err[at..].trim_end(),
             format!(
-                "[{{\"file\":\"{file}\",\"line\":{line},\"column\":21,\"severity\":\"error\",\
+                "{{\"file\":\"{file}\",\"line\":{line},\"column\":21,\"severity\":\"error\",\
                  \"code\":\"class-not-lowered\",\"message\":\"`symbolatom` (object 1): the `#X symbolatom` record is \
                  not lowered by pdlang yet\",\"notes\":[\"object 1 is a `symbolatom` box at canvas position (20, \
                  60){sub}\"],\"help\":[\"this patch builds with -fcompat=hvcc\"]}}]"

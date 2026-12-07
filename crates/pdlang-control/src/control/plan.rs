@@ -86,10 +86,41 @@ fn unsent_receive_warning(patch: &Patch, i: usize, name: &str, why: &str) -> sup
     )
 }
 
+/// The `-Wunsent-receive` warnings, naming the queue's refusal `cause`, for the host receivers of `hostless`
+/// ([`plain_host_recvs_all`]) nothing sends to that `have` holds no such warning for: the run-time queue refused the
+/// patch, so a plan of the static family keeps them inert.
+fn unsent_recv_warnings(
+    patch: &Patch,
+    hostless: &[(usize, String, bool)],
+    have: &[super::Warning],
+    cause: &str,
+) -> Vec<super::Warning> {
+    let why = unsent_queue_refuses(cause);
+    hostless
+        .iter()
+        .filter(|(_, _, sent)| !*sent)
+        .filter_map(|(i, name, _)| {
+            let w = unsent_receive_warning(patch, *i, name, &why);
+            let said = format!("receive `{}` ", name);
+            let had = have.iter().any(|h| {
+                h.name == super::warn::UNSENT_RECEIVE && h.node == w.node && h.text.contains(&said)
+            });
+            (!had).then_some(w)
+        })
+        .collect()
+}
+
+thread_local! {
+    /// The warnings of a build that returns no plan (`Ok(None)`), which has no `warnings` to carry them: set on the
+    /// control-plan thread, emitted by [`ControlPlan::build`] on the caller's.
+    static INERT_RECV_WARNINGS: std::cell::RefCell<Vec<super::Warning>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl ControlPlan {
     /// Build the static schedule for `patch`. `Ok(None)`: the patch has no
     /// control at all (no msg / loadbang / t / del / bng / line~ and no edge into
-    /// a phasor~) — every such patch is lowered exactly as before.
+    /// a phasor~) — every such patch is lowered exactly as before. A warning about such a patch is emitted
+    /// ([`super::warn::emit`]) here.
     pub fn build(patch: &Patch) -> Result<Option<ControlPlan>, String> {
         // Deep (finite) synchronous message recursion is simulated on a thread with
         // a large stack (MAX_DEPTH_SIM); the result is the same as on the caller's thread.
@@ -119,7 +150,8 @@ impl ControlPlan {
             super::build_queue::LOOPS_TEST.with(|c| c.set(loops));
             #[cfg(test)]
             super::build_queue::HOST_BANG_FAIL_TEST.with(|c| *c.borrow_mut() = bang_fail);
-            with_text_line_cap(cap, || {
+            INERT_RECV_WARNINGS.with(|c| c.take());
+            let r = with_text_line_cap(cap, || {
                 super::with_max_pending_messages(pool_cap, || {
                     super::with_host_receives(exposed, || {
                         super::with_host_atoms(atoms, || {
@@ -133,12 +165,16 @@ impl ControlPlan {
                         })
                     })
                 })
-            })
+            });
+            (r, INERT_RECV_WARNINGS.with(|c| c.take()))
         };
         // A wasm host built without threads cannot spawn one: there the build runs on the main stack, which the
         // wasm link sizes (`-sSTACK_SIZE`, research/wasm-compiler/build.sh). Every other target spawns the thread.
         #[cfg(target_family = "wasm")]
-        let started: Result<Result<Option<ControlPlan>, String>, String> = Ok(body());
+        let started: Result<
+            (Result<Option<ControlPlan>, String>, Vec<super::Warning>),
+            String,
+        > = Ok(body());
         #[cfg(not(target_family = "wasm"))]
         let started = std::thread::scope(|s| {
             match std::thread::Builder::new()
@@ -152,7 +188,12 @@ impl ControlPlan {
                 )),
             }
         });
-        started.and_then(|r| {
+        started.and_then(|(r, inert)| {
+            // The warnings of a build with no plan to carry them go out on the caller's thread, where the driver
+            // collects its warnings.
+            if matches!(r, Ok(None)) {
+                inert.into_iter().for_each(super::warn::emit);
+            }
             r.map(|p| {
                 // hvcc's warning for each non-number binop arg
                 // (lowered with k = 0), first, in node order.
@@ -640,6 +681,11 @@ impl ControlPlan {
                                     );
                                 }
                             }
+                            // An exposed receive nothing sends to that the static schedule keeps inert without
+                            // its own warning gets one too.
+                            let missing =
+                                unsent_recv_warnings(patch, &hostless, &plan.warnings, &cause);
+                            plan.warnings.extend(missing);
                             plan.no_host_input = hostless
                                 .iter()
                                 .filter(|(_, _, sent)| *sent)
@@ -649,27 +695,23 @@ impl ControlPlan {
                         }
                         // An unstopped pd-mode `until` the queue refuses, in a patch with no control the static
                         // schedule builds: the receives nothing sends to are inert all the same (the loop never
-                        // starts), and a plan holding only their warnings says why. Any other refusal there keeps the
-                        // patch's lowering with no plan and no warning.
+                        // starts), and a plan holding only their warnings says why.
                         Ok(None)
                             if unsent
                                 && cause.contains(super::host::PD_UNTIL_UNSTOPPED_REFUSAL) =>
                         {
                             Ok(Some(ControlPlan {
-                                warnings: hostless
-                                    .iter()
-                                    .filter(|(_, _, sent)| !*sent)
-                                    .map(|(i, name, _)| {
-                                        unsent_receive_warning(
-                                            patch,
-                                            *i,
-                                            name,
-                                            &unsent_queue_refuses(&cause),
-                                        )
-                                    })
-                                    .collect(),
+                                warnings: unsent_recv_warnings(patch, &hostless, &[], &cause),
                                 ..ControlPlan::default()
                             }))
+                        }
+                        // Any other refusal there (a timer chain only the queue builds, such as `r pin -> metro ->
+                        // f` with a control self-connection in hvcc mode) keeps the patch's lowering with no plan;
+                        // its receives nothing sends to get the same warning, emitted by `build`.
+                        Ok(None) if unsent => {
+                            let w = unsent_recv_warnings(patch, &hostless, &[], &cause);
+                            INERT_RECV_WARNINGS.with(|c| c.borrow_mut().extend(w));
+                            Ok(None)
                         }
                         other => other,
                     };

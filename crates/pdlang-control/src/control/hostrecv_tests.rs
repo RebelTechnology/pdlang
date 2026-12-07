@@ -369,3 +369,59 @@ fn host_atoms_float_leaves_out_the_added_arms() {
     assert_eq!(q.targets.len(), all.targets.len());
     assert_eq!(q.cells, all.cells);
 }
+
+/// `r pin -> metro 10 -> f`, the `f`'s outlet wired to its own right inlet (tests/patches/selfconn/slc_g_qforder.pd).
+const SELFCONN_PIN: &str = "#X obj 0 0 r pin;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+     #X obj 0 0 print X;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 0.1;\n#X obj 0 0 dac~;\n\
+     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 4 0;\n#X connect 2 0 2 1;\n#X connect 2 0 3 0;\n\
+     #X connect 3 0 2 1;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 0 7 1;\n";
+
+/// hvcc mode refuses [`SELFCONN_PIN`] on the run-time queue (a control self-connection) and the static schedule
+/// builds no control of it, so there is no plan: the exposed `r pin` (every receive, or `pin` listed) never fires, and
+/// the build emits its `-Wunsent-receive` warning naming the queue's refusal. The pd modes build the patch on the
+/// queue, with `pin` a host receiver and no warning.
+#[test]
+fn an_exposed_receive_the_refused_queue_leaves_inert_is_warned() {
+    use crate::pdparse::CompatMode;
+    for names in [None, Some(vec!["pin".to_string()])] {
+        let plan = |mode| {
+            let mut p = pp(SELFCONN_PIN);
+            p.compat = mode;
+            crate::control::warn::collect(|| {
+                super::with_host_receives(names.clone(), || ControlPlan::build(&desugar_gui(&p)))
+                    .expect("builds")
+            })
+        };
+        let (h, emitted) = plan(CompatMode::Hvcc);
+        assert!(h.is_none(), "{names:?}");
+        let w: Vec<_> = emitted
+            .iter()
+            .map(|w| (w.name, w.node, w.text.as_str()))
+            .collect();
+        assert_eq!(
+            w,
+            vec![(
+                crate::control::warn::UNSENT_RECEIVE,
+                Some(0),
+                "control: `r` (node 0): receive `pin` has no in-patch sender and is not lowered as a host receiver in \
+                 this patch (the run-time control queue refuses this patch: `f` (node 2): is connected to its own \
+                 inlet (outlet 0 -> inlet 1): hvcc fails at generation on a control self-connection, so it is not \
+                 supported), so it never fires"
+            )],
+            "{names:?}"
+        );
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let (q, emitted) = plan(mode);
+            let q = q.expect("a plan");
+            assert!(
+                emitted.is_empty() && q.warnings.is_empty(),
+                "{mode:?} {names:?}: {:?}",
+                q.warnings
+            );
+            assert_eq!(
+                h3_takes(&q.queue.expect("a queue plan"), "pin"),
+                vec![0, 1, 2, 3, 4]
+            );
+        }
+    }
+}
