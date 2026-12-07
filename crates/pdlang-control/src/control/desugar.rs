@@ -1611,22 +1611,32 @@ fn unary_meth_edge(patch: &Patch, e: &Edge) -> bool {
 }
 
 /// Whether control node `src` sets the scalar of [`pd_unary_sigscalar`] class `d`'s inlet 0: it may send a float, and
-/// (for `tabread~` / `tabread4~`) it may not send their `set` (a box that may send both, a receive say, keeps the
-/// readers' own lowering of a message into them).
+/// it may not send a method of `d`'s inlet 0 that pdlang lowers apart or refuses: `set` of `tabread~` / `tabread4~` /
+/// `s~` / `throw~`, `clear` of `delwrite~` (a box that may send both, a receive say, keeps the class's own lowering or
+/// refusal of a message into it).
 fn unary_float_src(patch: &Patch, d: &Node, src: usize) -> bool {
-    let s = src_sends(patch, src, &["set"]);
-    s.float && !(matches!(d.name.as_str(), "tabread~" | "tabread4~") && s.meth)
+    let meths: &[&str] = match d.name.as_str() {
+        "tabread~" | "tabread4~" | "s~" | "send~" | "throw~" => &["set"],
+        "delwrite~" => &["clear"],
+        _ => &[],
+    };
+    let s = src_sends(patch, src, meths);
+    s.float && !(!meths.is_empty() && s.meth)
 }
 
-/// The classes whose only signal inlet, inlet 0, is `CLASS_MAINSIGNALIN` in Pd 0.56-5 and which pdlang otherwise
-/// lowers as signal-only objects: `src/d_math.c`'s `rsqrt~` `sqrt~` `wrap~` `mtof~` `ftom~` `dbtorms~` `rmstodb~`
+/// The classes whose inlet 0 is `CLASS_MAINSIGNALIN` in Pd 0.56-5 (their only signal inlet but for `log~`'s base)
+/// and which pdlang otherwise lowers as signal-only objects: `src/d_math.c`'s `rsqrt~` `sqrt~` `wrap~` `mtof~` `ftom~` `dbtorms~` `rmstodb~`
 /// `dbtopow~` `powtodb~` `exp~` `abs~`, `src/d_osc.c`'s `cos~`, `src/d_array.c`'s `tabread~` / `tabread4~` (the
-/// index) and `src/d_filter.c`'s `hip~` / `lop~` (the input). A float there sets the scalar, which the DSP chain
-/// reads as a constant signal while no signal is connected (`src/d_ugen.c` `ugen_doit`).
+/// index), `src/d_filter.c`'s `hip~` / `lop~` (the input), `src/d_ctl.c`'s `env~` and `src/d_arithmetic.c`'s
+/// `log~` (the left inlet, in its signal-base and its scalar-base form, `log_tilde_class` / `scalarlog_tilde_class`).
+/// A float there sets the scalar, which the DSP chain reads as a constant signal while no signal is connected
+/// (`src/d_ugen.c` `ugen_doit`).
 fn pd_unary_sigscalar(name: &str) -> bool {
     matches!(
         name,
-        "rsqrt~"
+        "env~"
+            | "log~"
+            | "rsqrt~"
             | "sqrt~"
             | "wrap~"
             | "mtof~"
@@ -1642,6 +1652,12 @@ fn pd_unary_sigscalar(name: &str) -> bool {
             | "tabread4~"
             | "hip~"
             | "lop~"
+            | "biquad~"
+            | "dac~"
+            | "s~"
+            | "send~"
+            | "throw~"
+            | "delwrite~"
     )
 }
 
@@ -2209,6 +2225,21 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         }
         if let Some(m) = patch.nesting.get(&binop).cloned() {
             p.nesting.insert(next, m);
+        }
+        // The `sig~` in front of the main inlet of a class whose place in Pd's DSP chain shows in its output (the
+        // order of `env~`'s control output among other such outlets, a bus or delay line read before or after it is
+        // written) is no Pd object: Pd's class holds the float as its inlet's scalar, so the class is a source of the
+        // sort at its own place. The pd-mode DSP-order models drop the nodes this list marks.
+        if inlet == 0
+            && patch.compat.follows_pd()
+            && patch.node(binop).is_some_and(|b| {
+                matches!(
+                    b.name.as_str(),
+                    "env~" | "s~" | "send~" | "throw~" | "delwrite~"
+                )
+            })
+        {
+            p.tabosc_scalar_sigs.push(next);
         }
     }
     remove_dead_msgs(&mut p, dead);
