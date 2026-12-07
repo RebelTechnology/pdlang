@@ -3379,6 +3379,11 @@ mod simlist_tests;
 #[path = "simsym_tests.rs"]
 mod simsym_tests;
 
+/// `trigger`'s `l` outlet in the pd modes: casts, the message it sends, static / timed / queue prints vs libpd.
+#[cfg(test)]
+#[path = "trigl_tests.rs"]
+mod trigl_tests;
+
 /// Pd's empty symbol in the pd modes: a bare `symbol` reaches an inlet as `symbol ""` (`print`, `list trim`,
 /// `list length`, `route`) on the static schedule and the run-time queue; hvcc mode keeps the bare word.
 #[cfg(test)]
