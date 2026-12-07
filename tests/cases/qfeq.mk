@@ -39,3 +39,10 @@ qfe_lw-libpd qfe_lw-pdlang: golden/libpd/qfe_lw.out
 qfe_qy-libpd qfe_qy-pdlang: golden/libpd/qfe_qy.out
 	exact $@ $^
 	trace $@ $^
+
+# Host receives straight into the right inlet of a one-argument `route 0` and `sel 0` (Pd's float inlet,
+# `floatinlet_new`): a float sets the case, a list or a bang is the inlet's "inlet: expected 'float'" post and sets
+# nothing (src/m_obj.c `inlet_wrong`); the floats into the left inlet then show the case.
+qfe_hw-libpd qfe_hw-pdlang: golden/libpd/qfe_hw.out
+	exact $@ $^
+	trace $@ $^
