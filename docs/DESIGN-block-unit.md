@@ -1509,13 +1509,13 @@ from the queue at `block~ 128` and at `block~ 128 2` or at load). A float into `
 `vcf_coef_key` from the queue's `vcf_words`, as the root's loop reads them. A float into `rpole~` / `rzero~`'s coefficient
 (inlet 1): a signal inlet whose float is its scalar (`sigrpole_new`, `src/d_filter.c` 591-593; `sigrzero_new` the same), which
 the pd-mode desugar turns into a message-driven `sig~` in front of the inlet, a control leaf the region seeds like every
-other. A `[clear(` box into `lop~` / `hip~`'s left inlet (`siglop_clear` 165, `sighip_clear` 122: the state `c_x` becomes 0
-between DSP runs): the desugar's count carrier (`eval.rs` `sigmeth_clear`), which `seed_ctl` seeds as a filter method's
+other. A `[clear(` box into `lop~` / `hip~` / `bp~` / `vcf~`'s left inlet (`siglop_clear` 165, `sighip_clear` 122: the state
+`c_x` becomes 0 between DSP runs; `sigbp_clear` 320-323: `c_x1` and `c_x2`; `sigvcf_clear`, `src/d_osc.c` 345-349: `c_re` and
+`c_im`): the desugar's count carrier (`eval.rs` `sigmeth_clear`, `sigmeth_clear_words`), which `seed_ctl` seeds as a filter method's
 carrier, so the state is cleared at the canvas's next run. Still refused, by the region's existing text ("a float or
 message into `lop~` ... inside the reblocked canvas"): any other method (`set`, a `clear` with an argument, a message from
 a box other than a `[clear(`) or a float into a filter's left inlet, a non-float message into a coefficient inlet, a
-coefficient inlet a signal also reaches, a `clear` into `bp~` (`sigbp_clear` 320-323: the pd modes do not lower it at the
-root either, where it is ignored with a warning; row `rfm_bpclr128`, `refused`), and every float into another region filter
+coefficient inlet a signal also reaches, and every float into another region filter
 (`slop~`'s inlets, `rzero_rev~`'s and the complex filters' coefficients). Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
 both pd modes): `regfilt_lop128` (noise into `lop~ 500` at `block~ 128`), `regfilt_hip256`, `regfilt_series` (`lop~ -> hip~`
 beside an `osc~` at `block~ 256`), `regfilt_flush` (a pulse into `lop~` and `rpole~ 0.5` at `block~ 512`: output samples below
