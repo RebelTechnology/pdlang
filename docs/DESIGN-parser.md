@@ -843,7 +843,7 @@ table.
   0..31), an int-only operator on a float (hvcc's C build fails), `fmaxf` / `fminf` of a +0 / -0 pair, `copysign` from a
   NaN, and a NaN result a receiver could observe (only another `expr`, a comparison / `&&` / `||` binop or a `__var`
   passing on to one may receive it; hvcc's own native and emcc builds print `-nan` / `nan` differently on 4 of hvcc's 7
-  NaN vectors: `crates/pdlang-front/testdata/ctlexpr/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
+  NaN vectors: `cc61cb3ce:crates/pdlang-front/testdata/ctlexpr/nan_signs.txt`). Inlets and outlets as pd2hv: the inlet count is the
   largest variable (at least 1), a `\;` box is split into one object per expression in REVERSED order (outlet j carries
   expression n-1-j; the split objects fire j = 0, 1, ...), `cExpr_onMessage`'s inlet rules. Only the static loadbang
   instant folds an `expr`: one reached from a `del` dispatch, on the timed schedule or in a patch only the run-time
