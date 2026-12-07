@@ -1290,10 +1290,143 @@ pub(super) fn pd_osc_step<'ctx>(
         .unwrap();
     let h1 = builder.build_int_add(hi, inc, "pdosc_h1").unwrap();
     let next = builder.build_int_add(h1, carry, "pdosc_next").unwrap();
+    pd_osc_store(builder, i32t, phase_ptr, lop, next, lo2, run, period);
+    out
+}
+
+/// [`pd_osc_step`] for a signal frequency on a target with a double-precision FPU
+/// (`compile::lowering_has_double_fpu`): the same output and state, the step `q_in = in * f2sc` (2^-32 cycles, f32)
+/// added as Pd adds it, in double ([`pd_phase_add_f64`]), in place of the 32-bit split ([`pd_osc_split_sig`]) and
+/// its carry. The phase as a double is `1.5 * 2^41 + (word 0 * 2^11 + word 1) * 2^-11` in 2^-32 cycles: Pd's
+/// `dphase` (`UNITBIT32` plus the phase in table units, `d_osc.h` OSCPERF) times 2^21, so both have the same
+/// grid, 2^-43 cycles, and the add rounds the same sum the same way (nearest, ties to even). Its bit pattern is
+/// `0x42880000 | word 0 >> 21` over `word 0 << 11 | word 1`, and the sum's low 43 mantissa bits are the next
+/// (word 0, word 1). Bit for bit [`pd_osc_step`] of [`pd_osc_split_sig`]'s step while the sum stays in the
+/// double's binade, a step below 255 cycles a sample in magnitude (Pd's own `dphase` leaves its binade once a
+/// tick's steps pass 256 cycles).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pd_osc_step_f64<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    q_in: FloatValue<'ctx>,
+    run: bool,
+    period: u64,
+) -> FloatValue<'ctx> {
+    let lop = pd_osc_word(builder, i32t, phase_ptr, 1, "pdosd_lop");
+    let hi = builder
+        .build_load(i32t, phase_ptr, "pdosd_phase")
+        .unwrap()
+        .into_int_value();
+    let lo = builder
+        .build_load(i32t, lop, "pdosd_plo")
+        .unwrap()
+        .into_int_value();
+    let out = pd_osc_out(module, builder, f32t, i32t, hi, lo);
+    let top = builder
+        .build_right_shift(hi, i32t.const_int(21, false), false, "pdosd_top")
+        .unwrap();
+    let dhi = builder
+        .build_or(top, i32t.const_int(0x4288_0000, false), "pdosd_dhi")
+        .unwrap();
+    let his = builder
+        .build_left_shift(hi, i32t.const_int(11, false), "pdosd_his")
+        .unwrap();
+    let dlo = builder.build_or(his, lo, "pdosd_dlo").unwrap();
+    let (nlo, nhi) = pd_phase_add_f64(builder, i32t, dhi, dlo, q_in, "pdosd");
+    let lo2 = builder
+        .build_and(nlo, i32t.const_int(2047, false), "pdosd_lo2")
+        .unwrap();
+    let nl = builder
+        .build_right_shift(nlo, i32t.const_int(11, false), false, "pdosd_nl")
+        .unwrap();
+    let nh = builder
+        .build_left_shift(nhi, i32t.const_int(21, false), "pdosd_nh")
+        .unwrap();
+    let next = builder.build_or(nl, nh, "pdosd_next").unwrap();
+    pd_osc_store(builder, i32t, phase_ptr, lop, next, lo2, run, period);
+    out
+}
+
+/// Pd's double add of a phase step (`d_osc.c` phasor_perform, `d_osc.h` OSCPERF: `dphase += *in * conv`, the
+/// product a float, the add a double): the double whose bit pattern is `hi_w` over `lo_w` plus the f32 `step`,
+/// extended exactly; returns the sum's (low, high) 32-bit words. The caller picks the double's binade so that its
+/// ULP is the phase's grid unit and the step is in that unit (an exact power-of-two scale of Pd's), so the sum
+/// rounds as Pd's does, to the nearest unit, ties to even.
+pub(super) fn pd_phase_add_f64<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    hi_w: IntValue<'ctx>,
+    lo_w: IntValue<'ctx>,
+    step: FloatValue<'ctx>,
+    name: &str,
+) -> (IntValue<'ctx>, IntValue<'ctx>) {
+    let c = i32t.get_context();
+    let i64t = c.i64_type();
+    let f64t = c.f64_type();
+    let h64 = builder
+        .build_int_z_extend(hi_w, i64t, &format!("{}_h64", name))
+        .unwrap();
+    let hs = builder
+        .build_left_shift(h64, i64t.const_int(32, false), &format!("{}_hs", name))
+        .unwrap();
+    let l64 = builder
+        .build_int_z_extend(lo_w, i64t, &format!("{}_l64", name))
+        .unwrap();
+    let bits = builder
+        .build_or(hs, l64, &format!("{}_bits", name))
+        .unwrap();
+    let d = builder
+        .build_bit_cast(bits, f64t, &format!("{}_d", name))
+        .unwrap()
+        .into_float_value();
+    let s = builder
+        .build_float_ext(step, f64t, &format!("{}_s", name))
+        .unwrap();
+    let sum = builder
+        .build_float_add(d, s, &format!("{}_sum", name))
+        .unwrap();
+    let nb = builder
+        .build_bit_cast(sum, i64t, &format!("{}_nb", name))
+        .unwrap()
+        .into_int_value();
+    let nlo = builder
+        .build_int_truncate(nb, i32t, &format!("{}_nlo", name))
+        .unwrap();
+    let nbh = builder
+        .build_right_shift(
+            nb,
+            i64t.const_int(32, false),
+            false,
+            &format!("{}_nbh", name),
+        )
+        .unwrap();
+    let nhi = builder
+        .build_int_truncate(nbh, i32t, &format!("{}_nhi", name))
+        .unwrap();
+    (nlo, nhi)
+}
+
+/// Store an exact pd `osc~` slot's next phase (`next`, word 0, and `lo2`, word 1; [`PD_OSC_WORDS`]) after a
+/// sample: as it is in a tick run (`run`), else with the block count advanced and Pd's block-end wrap after the
+/// `period`th sample of a block.
+#[allow(clippy::too_many_arguments)]
+fn pd_osc_store<'ctx>(
+    builder: &Builder<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    phase_ptr: PointerValue<'ctx>,
+    lop: PointerValue<'ctx>,
+    next: IntValue<'ctx>,
+    lo2: IntValue<'ctx>,
+    run: bool,
+    period: u64,
+) {
     if run {
         builder.build_store(phase_ptr, next).unwrap();
         builder.build_store(lop, lo2).unwrap();
-        return out;
+        return;
     }
     // Pd's block-end wrap (PD_OSC_WORDS): after the `period`th sample of a block, round the 43-bit
     // phase to 2^-32 cycles, nearest, ties to even (the parity is word 0's low bit).
@@ -1342,7 +1475,6 @@ pub(super) fn pd_osc_step<'ctx>(
     builder.build_store(phase_ptr, hi_out).unwrap();
     builder.build_store(lop, lo_out).unwrap();
     builder.build_store(cp, cnt_out).unwrap();
-    out
 }
 
 /// Pd's block-end wrap of an exact pd `osc~` slot at `phase_ptr` ([`PD_OSC_WORDS`]), for a tick run that

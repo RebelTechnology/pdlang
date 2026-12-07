@@ -5109,6 +5109,9 @@ mod tickrun_tests;
 mod osctick_tests;
 
 #[cfg(test)]
+mod phasedbl_tests;
+
+#[cfg(test)]
 mod vcftick_tests;
 
 #[cfg(test)]

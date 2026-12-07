@@ -318,21 +318,25 @@ fn attempt<'ctx>(
     // The object's target and CPU (`--target`, `-mcpu=`) decide the forms that pay only with a float min / max
     // instruction (`compile::has_float_min_max`).
     let min_max = compile::has_float_min_max(compile_target(o.target), o.cpu.as_deref());
+    // And the pd modes' phase step with a double add (`compile::has_double_fpu`).
+    let double = compile::has_double_fpu(compile_target(o.target), o.cpu.as_deref());
     // `build`'s own `result_large_err` allowance, for the closures that forward its result.
     #[allow(clippy::result_large_err)]
     let (built, lowering_warnings) = compile::with_neutralised(gone, || {
         compile::with_float_min_max(min_max, || {
-            compile::with_embed(embed.clone(), || {
-                compile::with_ext_path(&o.ext_path, || {
-                    // The host ABI's sizes (`--max-host-pending`, ...) are the build's thread setting, as `--host-atoms`
-                    // is.
-                    pdlang_control::control::with_host_opts(o.host_opts.clone(), || {
-                        // So is the pd modes' limit on nested outlet calls (`--max-message-depth`, its default
-                        // by the target).
-                        pdlang_control::control::with_max_message_depth(
-                            o.max_message_depth(),
-                            || compile::build_warned(ctx, req, check),
-                        )
+            compile::with_double_fpu(double, || {
+                compile::with_embed(embed.clone(), || {
+                    compile::with_ext_path(&o.ext_path, || {
+                        // The host ABI's sizes (`--max-host-pending`, ...) are the build's thread setting, as `--host-atoms`
+                        // is.
+                        pdlang_control::control::with_host_opts(o.host_opts.clone(), || {
+                            // So is the pd modes' limit on nested outlet calls (`--max-message-depth`, its default
+                            // by the target).
+                            pdlang_control::control::with_max_message_depth(
+                                o.max_message_depth(),
+                                || compile::build_warned(ctx, req, check),
+                            )
+                        })
                     })
                 })
             })

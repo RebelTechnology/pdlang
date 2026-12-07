@@ -347,6 +347,44 @@ pub fn with_float_min_max<R>(has: bool, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+thread_local! {
+    /// Whether the target of the compiles on this thread adds in double precision ([`with_double_fpu`]).
+    static DOUBLE_FPU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the object of `target` with CPU `cpu` (as [`emit_object`] takes them) is one where the pd modes' exact
+/// `osc~` and `phasor~` step their phase as Pd does, with a double-precision add: the thumbv7em CPUs of
+/// [`crate::ARM_CPUS_WITH_DOUBLE`] (the Cortex-M7's FPv5-D16 `vadd.f64`). Not the Cortex-M4F (FPv4-SP, the thumbv7em
+/// default), where a double add is a libgcc call, and not native or wasm32, which keep the 32-bit form the suite's
+/// rows pin.
+pub fn has_double_fpu(target: Target, cpu: Option<&str>) -> bool {
+    match target {
+        Target::Native | Target::Wasm => false,
+        Target::Arm => crate::ARM_CPUS_WITH_DOUBLE.contains(&cpu.unwrap_or(crate::ARM_CPU)),
+    }
+}
+
+/// Whether the lowering running on this thread steps the pd modes' exact `osc~` / `phasor~` phase with a double add:
+/// what the enclosing [`with_double_fpu`] set, `false` outside one (a module built without a target, as the JIT's and
+/// the unit tests' are, keeps the 32-bit form). The two forms give the same output and state bit for bit
+/// (`kernels::pd_phase_add_f64`).
+pub(crate) fn lowering_has_double_fpu() -> bool {
+    DOUBLE_FPU.with(|c| c.get())
+}
+
+/// Run `f` (a [`build`] call) with [`lowering_has_double_fpu`] = `has` (the driver passes [`has_double_fpu`] of the
+/// object it will emit), then restore the previous value (on a panic too), as [`with_float_min_max`] does.
+pub fn with_double_fpu<R>(has: bool, f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DOUBLE_FPU.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(DOUBLE_FPU.with(|c| c.replace(has)));
+    f()
+}
+
 /// The intrinsics that `finite_math_only` marks `nnan`.
 const MINMAX_INTRINSICS: [&str; 2] = ["llvm.maxnum.f32", "llvm.minnum.f32"];
 
