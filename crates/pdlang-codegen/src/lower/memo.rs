@@ -103,7 +103,7 @@ pub(crate) enum MemoKey {
     /// Present when a pd-mode `tabosc4~` of a fixed-length table may step in tick runs.
     TaboscRun,
     /// The double phase of a pd osc slot that a run carries (an f64 value: the phase at the sample's start), seeded
-    /// by a loop whose runs keep the phase in a register (`abi::emit_block_loop`, `eval::PD_PHASE_RUN`).
+    /// by a loop whose runs keep the phase in a register (`abi::emit_block_loop`, `eval::pd_phase_run_slots`).
     PhaseRun { slot: u32 },
     /// The double phase after the sample's step of a slot seeded with [`MemoKey::PhaseRun`] (an f64 value).
     PhaseRunNext { slot: u32 },
