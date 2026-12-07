@@ -2623,3 +2623,181 @@ modes, `procdiff.txt`), `fm_{base,var}.{log,json}`, `pl_{base,var}.*`, `pl2_{bas
 `tol/` (every tolerance report, text and JSON), `tol_summary.tsv`, `probes/` (the probes and their specs),
 `census/` (the census logs and TSVs, `lc2_{base,var}_cortex-m{7,4}/`), `mca/` (each build's loop, loops and mca
 files, `{base,var}.log`), `cost_table.tsv`, `scan_oscsig.{py,txt}` and the scripts.
+
+## 31. complexoscV2 and FmDronePoly slower in pdlang mode than in hvcc mode on the Lich3 (static, pdlang `deec78d45`, M7 and M4)
+
+The operator's Lich3 run of 2026-12-07 (cycles per block, pdlang `b9d2fbe3`) has complexoscV2
+(`complexoscV2/buchla_sweep_u.pd`, abstractions `fold_circuit.pd` and `volup.pd`) at 11,929 in pdlang mode against
+9,460 in hvcc mode (+26%, a gap of 2,469), and FmDronePoly (`FmDronePoly/Fmdronepoly.pd`) at 19,694 against 13,497
+(+46%, 6,197). The question: which objects and which code make the gap, and which fixes would close it while pdlang
+mode keeps its semantics. No fix is built here.
+
+**Which CPU, which block.** OwlProgram's README lists the Lich under OWL2 (Cortex-M4, 144 KB), but the operator's
+Lich3 refused builds over 80 KB, OWL3's limit (`PLATFORM=OWL3`, STM32H7, Cortex-M7, FPv5-D16 with double precision).
+The M4 code cannot give the device's order: hvcc mode's complexoscV2 loop on the M4 calls `fminf` 12, `fmaxf` 9
+and `floorf` once per sample (FPv4 has no `vminnm` / `vmaxnm`, and hvcc mode's `clip~` minnum carries no `nnan`),
+where pdlang mode's makes no call; on the M7 neither does. So the M7 figures lead and the M4's are given beside them.
+The block size is not reported; Desktop Sampler fixes it: on the Genius (M7, 128 frames) pdlang `12245d8d` ran 7,381
+cycles a block and on the Lich3 2,087. With one per-sample cost s and one per-block cost F on both devices,
+`128 s + F = 7,381` and `N s + F = 2,087` give s = 55.1 and F = 322 for N = 32, and a negative F for N = 64. So a
+Lich3 block is taken as 32 frames: half a 64-sample tick, one run of the pd modes' block loop a block, a tick end
+every other block. (At `b9d2fbe3` section 29.4's idle-writer model gives 127 + 32 x 27.02 = 992 for the device's
+1,166.)
+
+**Method.** The patches built as OwlProgram's `pdlang.mk` builds them (section 27's flags: `-O2 -fcompat=<mode>
+-fmath=host -fprecision=single --host-receive=Channel-A,...,Channel-Push --target=thumbv7em-none-eabihf
+-mcpu=<cpu>`), with the base's release build and with section 30's signal-frequency `osc~` variant (hvcc's kernel
+for such an `osc~` in pdlang mode; a measurement build in a detached worktree, never committed). Per build: the loop
+census (`harness/loop_census.py --receives device`, section 14.1; each run copy apart); llc's sample loop through
+llvm-mca (`-iterations=100`, section 30's `measure_osc.sh`; it counts every block of the loop once); and the paths
+outside the loop, each a list of llc's machine blocks by IR block name fed to llvm-mca as straight-line code
+(`pathmca.py`, `blocks.sh`): per call (`entry`, the preheader, `i.end`), per run with no message due (pd modes:
+`blk.hdr`, `q.done`, `blk.hjoin`, the run copy's preheader and loop exit, `tr.end` or `pdln.end`,
+`i.check.backedge`), per tick end (`tr.flush`), and hvcc mode's sample with no message due (`i.body`, `q.done`, the
+idle `tabwrite~` test: the census's every-iteration blocks). A block of 32 is one call, one run, half a flush and 32
+samples (`model.py`). The host messages are outside that model: OwlProgram's wrapper (`PdlangPatch::processAudio`,
+`e4d9ccd`) sends every mapped parameter, Channel-A to E, before each block (`pdlang_send` queues it; the next run's
+header delivers it), in both modes alike; their static bound is the delivery's per-target code with every block
+once (`msg`) and `pdlang_send` + `pdlang_q_push` + `pdlang_q_ins` with every block once (`send`), an upper bound
+per message. Each object's own cost comes from single-object probes driven as the patches drive them (`gen_pg.py`:
+`adc~` into a signal inlet, a live `r Channel-A` into a control inlet, the patches' arguments), and the sample
+loop's IR by object from the value names (`irclass.py`).
+
+### 31.1 What the patches hold
+
+complexoscV2's signal path: one `+~` (a control `mtof` plus a message-driven `osc~` times a depth) drives one
+`osc~`, three `phasor~` and, through one of them, `tabread4~` of a 2,051-point table, all on that one frequency
+signal; then `*~` / `+~` / `-~` arithmetic, 12 `clip~` (9 in `fold_circuit`), `hip~ 30`, `lop~ 2000`, `dac~`. Its
+`tabwrite~` (started only by an unconnected toggle's `metro`) is removed in the pd modes and kept idle in hvcc
+mode. `hip~ 30` has coef < 1, so the pd modes run the `i.body.hip` copy (section 27.3). FmDronePoly: four voices of
+two `osc~` each (four with a signal frequency, four message-driven), five `line~`, two `vd~` on one `delwrite~`,
+`*~` / `+~`.
+
+**The loop census** (IR / asm a sample; hvcc mode every iteration in brackets; complexoscV2's pd rows the hip copy,
+`i.body` in braces; its map is `mismatch(llc=4,own=7)`, so its asm counts llc's loop: pdlang's own `-S` loops,
+counted by back edge (`ownloops.py`), are 247 (hip) and 238 on the M7 and 371 and 345 on the M4):
+
+| Build | complexoscV2 M7 | complexoscV2 M4 | FmDronePoly M7 | FmDronePoly M4 |
+|---|---|---|---|---|
+| pdlang | 218 / 242 {213 / 239} | 242 / 371 {237 / 348} | 398 / 506 | 398 / 566 |
+| pdlang, osc variant | 196 / 218 {191 / 223} | 220 / 327 {215 / 315} | 310 / 405 | 310 / 402 |
+| libpd | 242 / 308 {237 / 285} | 242 / 356 {237 / 345} | 408 / 497 | 408 / 615 |
+| hvcc | 219 / 230 (198 / 208) | 219 / 291 (198 / 268), 22 calls | 339 / 348 (331 / 336) | 339 / 384 (331 / 370), 6 calls |
+
+**.text** (bytes; `pdlang_process` + `pdlang_process_in` in brackets): complexoscV2 pdlang 31,584 (5,012) on the M7
+and 33,156 (6,188) on the M4, the variant 31,392 (4,824) / 33,068 (6,100), libpd 31,760 (5,264) / 32,732 (5,984),
+hvcc 4,464 (2,760) / 4,820 (3,012); 25,368 bytes of the pd modes' are `pdlang_init_blocks` (the `sinesum` /
+`normalize` of the table at load), outside the block. FmDronePoly pdlang 16,360 (8,746) / 15,908 (7,398), the
+variant 15,872 (8,260) / 15,112 (6,604), libpd 14,552 (8,086) / 14,276 (7,064), hvcc 11,688 (3,268) / 12,592 (3,596).
+
+### 31.2 The block (M7, llvm-mca cycles)
+
+| Path | complexoscV2 pdlang | variant | hvcc | FmDronePoly pdlang | variant | hvcc |
+|---|---|---|---|---|---|---|
+| a sample (pd: llc's loop; hvcc: its every-iteration path) | 308.02 | 278.02 | 249.02 | 529.02 | 420.02 | 372.02 |
+| a call | 43.02 | 50.00 | 35.00 | 44.00 | 43.00 | 32.00 |
+| a run (header and tail, no message) | 75.02 | 72.02 | - | 463.02 | 449.02 | - |
+| a tick end (the flush) | 29.02 | 24.02 | - | 71.02 | 33.02 | - |
+| block of 32: the model | 9,989 | 9,031 | 8,004 | 17,471 | 13,949 | 11,937 |
+| messages: delivery bound (every target once) | 840 | 842 | 644 | 7,866 | 7,870 | 6,737 |
+| messages: `send` bound, per message | 423 | 423 | 405 | 664 | 664 | 404 |
+| device (Lich3, `b9d2fbe3`) | 11,929 | - | 9,460 | 19,694 | - | 13,497 |
+
+The model leaves 1,940 cycles of pdlang mode's complexoscV2 block and 1,456 of hvcc mode's to the five messages and
+the wrapper (FmDronePoly: 2,223 and 1,560), within each mode's message bounds. FmDronePoly's bounds are far above one
+delivery of five parameters: its delivery code holds the voice allocation (`poly`, `notein`) and its `pdlang_send` the
+symbol lookup of a receiver that takes symbols (377 IR instructions, of which a float message runs about 30), both
+on paths a parameter does not take. At 128 frames (two runs, two flushes) the model's gaps are 7,768 and 21,176.
+
+**The cause tables** (cycles per block of 32, M7; the rows sum to the model, the last row to the device):
+
+| complexoscV2 cause | Measure | Cycles | Share of 2,469 | Fix that keeps the semantics |
+|---|---|---|---|---|
+| exact signal-frequency `osc~` | pdlang 308.02 -> variant 278.02 a sample | 960 | 39% | the phase in double precision on the M7 (fixes.md FX1) |
+| the rest of the sample loop | variant 278.02 against hvcc 249.02 a sample | 928 | 38% | FX1 for the three `phasor~`; none for `tabread4~` |
+| run header, tail, half a flush, call | 132.5 against 35.0 | 98 | 4% | none needed |
+| the messages | delivery bound +196, `send` bound +18 a message | <= 286 | <= 12% | none needed |
+| left unexplained | device gap less the rows above | >= 197 | >= 8% | - |
+
+| FmDronePoly cause | Measure | Cycles | Share of 6,197 | Fix that keeps the semantics |
+|---|---|---|---|---|
+| exact signal-frequency `osc~` (four) | pdlang 529.02 -> variant 420.02 a sample | 3,488 | 56% | FX1 |
+| the rest of the sample loop | variant 420.02 against hvcc 372.02 a sample | 1,536 | 25% | none for `vd~`; FX1 for the message-driven `osc~` |
+| run header and tail (five `line~`' run state), half a flush, call | 542.5 against 32.0 | 511 | 8% | FX2 (an idle `line~`'s run) |
+| the messages and the wrapper | device gap less the rows above | 662 | 11% | within the bounds; not traced |
+
+**The rest of the sample loop, by object** (IR a sample, M7; pdlang base / osc variant / hvcc, `irclass.py`;
+hvcc's osc~ polynomial pieces are shared by its eight `osc~`):
+
+| Object class | complexoscV2 | FmDronePoly |
+|---|---|---|
+| `phasor~` (pd: Pd's 43-bit phase and the step from the signal) | 43 / 43 / 23 | - |
+| `osc~` with a signal frequency: the step split (pd) or hvcc's kernel | 19 / 16 / 28 (both `osc~`) | 80 / 68 / 108 (all eight) |
+| `osc~`: Pd's cosine-table phase and read / hvcc's message-driven phase | 38 / 19 / 9 | 152 / 76 / 36 |
+| `tabread4~` | 32 / 32 / 12 | - |
+| `vd~` / `delwrite~` | - | 101 / 101 / 47 |
+| `line~` | - | 20 / 20 / 50 |
+| ctx loads (hvcc mode loads parameters and state every sample) | 0 / 0 / 32 | 0 / 0 / 59 |
+| `clip~`, `hip~`, `lop~`, arithmetic, `dac~`, loop, clock, idle `tabwrite~` | 86 / 86 / 94 | 45 / 45 / 31 |
+| total | 218 / 196 / 198 | 398 / 310 / 331 |
+
+In IR the variant's loops are hvcc mode's size or smaller (196 against 198, 310 against 331): hvcc mode reloads its
+parameters and states each sample, where the pd modes keep them in registers over a run. The cycles differ by
+the kind of code: Pd's phase is an integer chain carried from sample to sample (the step's split into two words,
+the carry, the round to Pd's 2^-32 grid), its table reads add an index, a fraction and two loads each, and `vd~`'s
+Pd algorithm (section 27.2) holds the delay's clamps, the 4-point window's wrap and four loads per sample. The
+single-object probes (`probes/pg_table.txt`, `pg_table.py`; asm a sample, M7, pdlang / hvcc, the probe's
+`adc~ -> dac~` 5.75 included, hvcc's message probes 8 more for its per-sample queue test; mca cycles a sample in
+brackets): signal `phasor~` 35.75 / 12.75 (46.8 / 13.0), signal `osc~` 42 / 22.75 (55.5 / 30.5), message `osc~`
+18.5 / 33, `tabread4~` 37.5 / 40.5 (59.0 / 49.0), `vd~` 75 / 45.5 (93.4 / 49.4), message `line~` 10.75 / 27,
+`clip~` 7.75 / 7.75, `hip~ 30` 7.88 / 9, `lop~` 6.88 / 7.75. They do not add up to a patch's loop: complexoscV2's four
+signal kernels share the one frequency signal's step.
+
+On the M4 the pd modes' `clip~` lowers to compare and select (FPv4 has no `vminnm`), 34 selects a sample against
+10 on the M7, which is most of the M4's 371 against 242 asm; hvcc mode calls libm there instead (22 calls), whose
+cost the census does not count, and llvm-mca's M4 model gives its loop 2,436 cycles for 268 instructions, so no M4
+cycle gap is given.
+
+### 31.3 The fixes, ranked (backlog texts in `<ev>/fixes.md`)
+
+1. **FX1, Pd's phase in double precision on a double-precision FPU** (the pd modes' `osc~` and `phasor~`, every
+   frequency inlet, on `-mcpu=cortex-m7`). Pd computes the phase in `double` (`d_osc.c`: `dphase += *in * conv`,
+   the table index and fraction from the double's words); the pd modes emulate that in 32-bit words for every
+   target. On the M7 the FPU has the double add, so Pd's own sequence is a few instructions: written out by hand,
+   9 a sample for `phasor~` and 16 for `osc~` (`f64/`), llvm-mca 26 and 38 cycles alone (latency-bound), against
+   the probes' 30 and 36 instructions and 46.8 and 55.5 cycles. Bit-identical to Pd and to today's emulation.
+   Estimated gain: up to the variant's 960 (complexoscV2) and 3,488 (FmDronePoly) a block, plus part of
+   complexoscV2's 928 for its three `phasor~`; 56% to 76% of each gap. The M4 keeps the emulation.
+2. **FX2, an idle `line~`'s run** (FmDronePoly: the run header's 283 instructions, 48 a `line~`, its run state
+   whether it ramps or not). Estimated gain: up to about 390 cycles a block of 32 (the run's 463 less complexoscV2's
+   75), 6% of the gap; less at bigger blocks. Exact.
+3. **No exact fix found**: `vd~` (Pd's algorithm, section 27.2; +54 IR a sample for two), `tabread4~` (Pd's 4-point
+   form, +20 IR) and the message path (both modes queue and deliver the same five messages).
+
+**Conclusion.** On the M7 the static model explains 80% of complexoscV2's gap and 89% of FmDronePoly's, the rest
+within the message bounds. Both gaps are the sample loop: the exact signal-frequency `osc~` (39% and 56%), Pd's
+`phasor~` phase, Pd's table reads and `vd~`; the block-level cost is 4% and 8%. FX1 would keep pdlang mode exact
+and recover most of the `osc~` and `phasor~` share on the OWL3. The device re-measure, and the device's block size,
+are the operator's.
+
+```sh
+# the variant: a detached worktree of the base, section 30's patch applied; both release builds (own target dirs)
+git worktree add --detach $SCRATCH_DIR/var deec78d45 && git -C $SCRATCH_DIR/var apply <ev30>/osc_hvcc_variant.patch
+CARGO_TARGET_DIR=$SCRATCH_DIR/t_var ci/container.sh run cargo build --release     # from $SCRATCH_DIR/var
+# census (base, variant; M7, M4; three modes) and the single-object probes
+ci/container.sh run sh <ev>/census/run_census.sh $SCRATCH_DIR
+python3 -I <ev>/probes/gen_pg.py <pdlang worktree> $SCRATCH_DIR/pg; ci/container.sh run sh <ev>/probes/run_pg.sh $SCRATCH_DIR
+# objects, IR, llc loops and mca; the block paths; the model; the IR by object
+ci/container.sh run sh <ev>/mca/measure_osc.sh <pdlang> $SCRATCH_DIR/mca/<base|var> <buchla_sweep_u.pd> <Fmdronepoly.pd>
+ci/container.sh run sh <ev>/static/blocks.sh $SCRATCH_DIR/mca/<base|var> $SCRATCH_DIR/blk_<base|var>
+python3 -I <ev>/static/model.py <ev>/mca/base.log <ev>/mca/var.log <ev>/static/blk_base.log <ev>/static/blk_var.log 32 64 128
+sh <ev>/static/cls_table.sh $SCRATCH_DIR <ev>/static/cls
+# pdlang's own loops, by back edge; the hand-written double-precision kernels
+python3 <ev>/static/ownloops.py <census work>/pdlang/buchla_sweep_u/x.s pdlang_process
+ci/container.sh run /opt/llvm/bin/llvm-mca -mtriple=thumbv7em-none-eabihf -mcpu=cortex-m7 -iterations=100 <ev>/f64/pd_osc_f64.s
+```
+
+`<ev30>` is section 30's work directory; `<ev>` is this measurement's: `census/` (the logs and TSVs,
+`lc_{base,var}_cortex-m{7,4}/`), `mca/` (each build's object, IR, llc assembly, loop and mca, `{base,var}.log`),
+`static/` (the path lists and their mca, `blk_{base,var}/`, `blk_{base,var}.log`, `model.txt`, `cls/`, `cls.log`
+and the scripts), `probes/` (`pg/`, their census and mca, `pg_table.txt`), `f64/` and `fixes.md`.
