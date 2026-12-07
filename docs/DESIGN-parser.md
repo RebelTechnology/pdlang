@@ -399,7 +399,7 @@ Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated
   `~` box, and is otherwise flattenable, takes S5 — and only under `Compat::Hvcc` (the shipping profile), so
   `Compat::Pdparse` stays `pdparse::parse_patch` (the S2 proof). The `pdtree_corpus` driver asserts Hvcc ≠ Pdparse on
   exactly the D1 + D2 + S5 carriers and that no S5 carrier is in the corpora (measured: 2 S5 carriers, hvcc's
-  `speed/test-00-fire.pd` / `test-01-fire.pd`; static scan `shape_scan62.py` agrees).
+  `speed/test-00-fire.pd` / `test-01-fire.pd`; static scan `cc61cb3ce:harness/testdata/sigsub/shape_scan62.py` agrees).
 * **Splice** (`pdparse::splice_child_s5`): a plain `inlet` / `outlet` is the control flattening's rule; a signal let is KEPT as an
   internal identity node `@let inlet~` / `@let outlet~` (a class no `#X obj` can spell): the parent's edges into / out of
   the box at that let are rewired IN PLACE, so the let's own inlet list is exactly hvcc's (and `InletOrder`'s reduce
@@ -419,7 +419,7 @@ Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated
 
 ### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes
 
-Quotes: `harness/testdata/fm1/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `census.txt` (census.py:
+Quotes: `harness/testdata/fm1/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `cc61cb3ce:harness/testdata/fm1/census.txt` (`cc61cb3ce:harness/testdata/fm1/census.py`:
 static walk + one-box wrappers per abstraction instance shape + the top-level refusals).
 
 * **What hvcc does.** `#X coords` is `pass` in every canvas [G1] (graph-on-parent is display-only); a `#N canvas` inside
