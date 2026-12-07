@@ -2039,6 +2039,13 @@ pub(crate) fn pd_array_names_rt(
                         ni, e.src_node
                     ))
                 }
+                [s, x, ..] if s == "symbol" && x.parse::<f64>().is_ok() => {
+                    return refuse(format!(
+                        "with a `symbol` whose first argument is a number into its table-name inlet {} (message box \
+                         node {}; Pd reads it as the empty symbol, then looks for a table of the empty name)",
+                        ni, e.src_node
+                    ))
+                }
                 [s, ..] if s == "symbol" => {
                     return refuse(format!(
                         "with a `symbol` whose argument is not one constant plain symbol into its table-name inlet \

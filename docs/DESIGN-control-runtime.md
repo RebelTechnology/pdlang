@@ -604,11 +604,13 @@ refused; it is measured for twenty-one, which are lifted:
   `listsel.mk`'s `plsel_d_static`.
 - **The empty symbol (the pd modes).** A message `symbol` with no argument (a bare `[symbol(` box, `[foo symbol(` through
   `route foo`, `[list symbol(` through `list trim`) reaches an inlet as the symbol method with the empty symbol
-  (`pd_typedmess`, src/m_class.c: `&s_` unless a symbol argument follows). The simulations deliver it so: `Sim::emit`
+  (`pd_typedmess`, src/m_class.c: `&s_` unless a symbol argument follows), and so does a `symbol` whose first argument
+  is a float (`[symbol 5(`, `[symbol $1(` fed a float, or a bang, whose `$1` is 0): `[symbol]` stores the empty symbol on
+  either inlet. A run-time symbol argument keeps its symbol. The simulations deliver it so: `Sim::emit`
   (`sim.rs` `pd_empty_symbol`: the static loadbang schedule and the timed one) and `QSim::emit` (`qsim.rs`
   `pd_empty_symbol_q`: the run-time queue) hand each receiver `symbol ""`, so `print` writes `symbol ` (a trailing space),
   `list trim` sends the selector `` and `list length` counts 1. hvcc mode keeps the bare word. Unit tests:
-  `emptysym_tests.rs`; rows: `tests/cases/emptysym.mk`. A `symbolatom` stays refused (`SYMBOLATOM_REFUSAL`). `list
+  `emptysym_tests.rs`; rows: `tests/cases/emptysym.mk`, `tests/cases/symflt.mk` (a float argument). A `symbolatom` stays refused (`SYMBOLATOM_REFUSAL`). `list
   fromsymbol` takes the empty symbol as Pd does (the empty list) and `list tosymbol` makes it from a bang (section 12).
 - **Still refused when they reach a signal object:** `list store`, `list fromsymbol` / `tosymbol` (hvcc mode), `value` / `v`, `until`, `line`,
   `random`, `makefilename` (unit tests

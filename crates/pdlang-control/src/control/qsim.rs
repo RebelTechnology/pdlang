@@ -148,11 +148,13 @@ pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
     }
 }
 
-/// The pd modes: the message an inlet receives for a bare `symbol`, `symbol ""` (`pd_typedmess` gives the symbol
-/// method the empty symbol; the static schedule's `pd_empty_symbol`, sim.rs). `None`: unchanged.
+/// The pd modes: the message an inlet receives for a bare `symbol` or a `symbol` whose first argument is a float
+/// (`[symbol $1(` fed a float), `symbol ""` (`pd_typedmess` gives the symbol method the empty symbol unless a symbol
+/// argument follows; the static schedule's `pd_empty_symbol`, sim.rs). A run-time symbol argument keeps its symbol.
+/// `None`: unchanged.
 pub(super) fn pd_empty_symbol_q(pd: bool, m: &[QAtom]) -> Option<Vec<QAtom>> {
     match m {
-        [QAtom::Sym(s)] if pd && s == "symbol" => {
+        [QAtom::Sym(s)] | [QAtom::Sym(s), QAtom::F(_), ..] if pd && s == "symbol" => {
             Some(vec![m[0].clone(), QAtom::Sym(String::new())])
         }
         _ => None,

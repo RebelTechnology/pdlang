@@ -116,10 +116,10 @@ pub(crate) const PD_SYMBOL_IN1_REFUSAL: &str =
     "a message other than a symbol into the right inlet of `symbol` \
      (vanilla Pd posts \"inlet: expected 'symbol'\") is not lowered";
 
-/// A `symbol` message whose argument is not a symbol (Pd's `A_SYMBOL` method posts "bad arguments").
+/// A `symbol` message whose first argument is the word `bang` or a hash atom: the simulations do not carry it as a
+/// symbol. A float argument is Pd's empty symbol (`pd_typedmess`, src/m_class.c) and is lowered.
 pub(crate) const PD_SYMBOL_MSG_REFUSAL: &str =
-    "a `symbol` message whose argument is not a symbol (vanilla Pd posts \
-     \"bad arguments\") is not lowered";
+    "a `symbol` message whose first argument is the word `bang` or a hash atom is not lowered";
 
 /// A run-time symbol into `route` in a list whose first atom is a run-time float (hvcc's `__switchcase` reads such a
 /// float as a possible `symbol` hash; Pd's `route_list` compares it with float arguments).
@@ -403,7 +403,7 @@ fn pd_symbol_in0(msg: &[QAtom]) -> Result<Option<SymIn>, &'static str> {
     match msg {
         [] | [QAtom::Bang, ..] => Ok(None),
         [QAtom::Sym(s)] if s == "bang" || s == "list" => Ok(None),
-        [QAtom::Sym(s)] if s == "symbol" => k(""),
+        [QAtom::Sym(s)] | [QAtom::Sym(s), QAtom::F(_), ..] if s == "symbol" => k(""),
         [QAtom::Sym(s), QAtom::Sym(x), ..] if s == "symbol" => k(x),
         [QAtom::Sym(s), QAtom::Id(v), ..] if s == "symbol" => Ok(Some(SymIn::Id(v.clone()))),
         [QAtom::Sym(s), ..] if s == "symbol" => Err(PD_SYMBOL_MSG_REFUSAL),
@@ -419,7 +419,9 @@ fn pd_symbol_in0(msg: &[QAtom]) -> Result<Option<SymIn>, &'static str> {
 /// What a message into `[symbol]`'s right (symbol) inlet stores.
 fn pd_symbol_in1(msg: &[QAtom]) -> Result<SymIn, &'static str> {
     match msg {
-        [QAtom::Sym(s)] if s == "symbol" => Ok(SymIn::K(String::new())),
+        [QAtom::Sym(s)] | [QAtom::Sym(s), QAtom::F(_), ..] if s == "symbol" => {
+            Ok(SymIn::K(String::new()))
+        }
         [QAtom::Sym(s), QAtom::Sym(x), ..] if s == "symbol" => Ok(SymIn::K(x.clone())),
         [QAtom::Sym(s), QAtom::Id(v), ..] if s == "symbol" => Ok(SymIn::Id(v.clone())),
         [QAtom::Sym(s), QAtom::Sym(x)] if s == "list" => Ok(SymIn::K(x.clone())),

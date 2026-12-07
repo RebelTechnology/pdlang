@@ -495,13 +495,14 @@ pub(super) fn pd_box_msg(m: Vec<MAtom>) -> Vec<MAtom> {
 }
 
 /// In the pd modes, the message an inlet receives for a bare `symbol` (a `[symbol(` box, `[foo symbol(` through
-/// `[route foo]`, `[list symbol(` through `[list trim]`): Pd delivers the selector `symbol` with no argument as the
-/// symbol method with the empty symbol (`pd_typedmess`, src/m_class.c: `&s_` unless a symbol argument follows), so
-/// the receiver gets `symbol ""`: `print` writes `symbol `, the list objects count one atom. `None`: unchanged (hvcc
-/// mode, any other message).
+/// `[route foo]`, `[list symbol(` through `[list trim]`) or a `symbol` whose first argument is a float (`[symbol 5(`,
+/// `[symbol $1(` fed a float or a bang): Pd delivers the selector `symbol` as the symbol method with the empty
+/// symbol unless its first argument is a symbol (`pd_typedmess`, src/m_class.c), so the receiver gets `symbol ""`:
+/// `print` writes `symbol `, the list objects count one atom, `[symbol]` stores the empty symbol. `None`: unchanged
+/// (hvcc mode, any other message).
 pub(super) fn pd_empty_symbol(pd: bool, m: &[MAtom]) -> Option<Vec<MAtom>> {
     match m {
-        [MAtom::Sym(s)] if pd && s == "symbol" => {
+        [MAtom::Sym(s)] | [MAtom::Sym(s), MAtom::F(_), ..] if pd && s == "symbol" => {
             Some(vec![m[0].clone(), MAtom::Sym(String::new())])
         }
         _ => None,
@@ -3733,9 +3734,10 @@ impl<'a> Sim<'a> {
 
     /// Pd's `symbol` ([`super::PD_SYMBOL`], src/x_connective.c `pdsymbol_*`) at the loadbang instant: the cell starts
     /// as the creation symbol (the empty symbol without one). Inlet 0: a bang (or an empty list) outputs it; a
-    /// `symbol` message stores and outputs its symbol; a float stores `float`, a list led by a float `list`, a
-    /// one-symbol list its symbol and any other selector the selector (`pdsymbol_anything`), each then output.
-    /// Inlet 1 (`symbolinlet_new`): a symbol message, or a one-symbol list, stores without output.
+    /// `symbol` message stores and outputs its symbol (the empty symbol when its first argument is a float,
+    /// `pd_typedmess`); a float stores `float`, a list led by a float `list`, a one-symbol list its symbol and any
+    /// other selector the selector (`pdsymbol_anything`), each then output. Inlet 1 (`symbolinlet_new`): a symbol
+    /// message (the empty symbol for a float argument too), or a one-symbol list, stores without output.
     fn pd_symbol(
         &mut self,
         n: &'a Node,
@@ -3755,7 +3757,9 @@ impl<'a> Sim<'a> {
         let refuse = |t: &str| cerr(n, t);
         if inlet == 1 {
             let v = match msg {
-                [MAtom::Sym(s)] if s == "symbol" => MAtom::Sym(String::new()),
+                [MAtom::Sym(s)] | [MAtom::Sym(s), MAtom::F(_), ..] if s == "symbol" => {
+                    MAtom::Sym(String::new())
+                }
                 [MAtom::Sym(s), x, ..] if s == "symbol" && is_sym(x) => x.clone(),
                 [MAtom::Sym(s), x] if s == "list" && is_sym(x) => x.clone(),
                 _ => return Err(refuse(super::symvals::PD_SYMBOL_IN1_REFUSAL)),
@@ -3769,7 +3773,7 @@ impl<'a> Sim<'a> {
         let store = match msg {
             [] | [MAtom::Bang, ..] => None,
             [MAtom::Sym(s)] if s == "bang" || s == "list" => None,
-            [MAtom::Sym(s)] if s == "symbol" => sym(""),
+            [MAtom::Sym(s)] | [MAtom::Sym(s), MAtom::F(_), ..] if s == "symbol" => sym(""),
             [MAtom::Sym(s), x, ..] if s == "symbol" && is_sym(x) => Some(x.clone()),
             [MAtom::Sym(s), ..] if s == "symbol" => {
                 return Err(refuse(super::symvals::PD_SYMBOL_MSG_REFUSAL))
