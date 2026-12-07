@@ -2470,6 +2470,69 @@ ci/container.sh run python3 harness/loop_census.py --pdlang <pdlang> --out $SCRA
 `static/{base,br}_idle.txt`, `static/{base,br}.txt`, the censuses (`static/lc_{base,br}_cortex-m{7,4}/`) and the
 scripts.
 
+### 29.5 F2 built: the staged writes' own alias scope (static, base `deec78d45` -> this change)
+
+F2 of 29.3 is built in both pd modes (`lower/abi.rs` `mark_process_aliasing`, `lower/eval/tabsig.rs`). Rather than
+moving the ctx's scalar words to a scope of their own (29.3's hand edit, which needs every access to those words
+found), the staged writes get one: the code that forms a staged word's address (`tabw_sample`'s two stores,
+`tabw_commit`'s two loads) records each access, and the process function's alias pass gives exactly those a scope
+`staged`, apart from every block's, the slot's own included. Nothing else that carries a scope reaches a staged word
+(the slot's phase and tick are constant words, its points sit past the staged words at a clamped index, the reset's
+`memset` is an unscoped call), so the split is sound; it is stated in STATE-ABI.md "Aliasing". LICM then keeps the
+sample clock (`ctl_now`) and the writer's phase in registers over a recording run: loaded in the loop's preheader,
+stored at its exit. hvcc mode's writer stages nothing; its module gets no scope and its IR does not move. Measured
+with 29.4's method on the branch's release build against the base's, `sampletest.pd`.
+
+**The loop census** (`harness/loop_census.py --receives device`; IR / asm instructions a sample, each copy):
+
+| Mode | M7 base | M7 branch | M4 base | M4 branch |
+|---|---|---|---|---|
+| hvcc | 73 / 69 | 73 / 69 | 73 / 73 | 73 / 73 |
+| libpd `i.body` | 48 / 52 | 45 / 48 | 48 / 51 | 45 / 49 |
+| libpd `i.body.idle` | 25 / 22 | 25 / 22 | 25 / 23 | 25 / 23 |
+| pdlang `i.body` | 48 / 52 | 45 / 47 | 48 / 51 | 45 / 47 |
+| pdlang `i.body.idle` | 25 / 22 | 25 / 22 | 25 / 23 | 25 / 23 |
+
+With `--receives all` (every plain receive a live host input) the M7 rows are the same, base and branch: the
+queue's delivery code, which carries no scope, runs in the run header, not in the sample loop, so it does not hold
+the clock in memory here. The idle copy has no staged store, and its clock already stayed in a register.
+
+**Each copy's llc loop** (`static/idle.sh`; llvm-mca `-iterations=100`, cycles a sample; run header the whole
+`%blk.hdr` loop, rare paths included):
+
+| pdlang mode (libpd mode) | M7 loop instr / mca | M4 loop instr / mca | run header M7 / M4 instr |
+|---|---|---|---|
+| base: recording copy | 51 (52) / 49.02 (50.02) | 51 (51) / 51.01 (52.01) | 224 (162) / 236 (178) |
+| branch: recording copy | 47 (48) / 44.02 (45.02) | 47 (49) / 47.01 (49.01) | 249 (168) / 272 (182) |
+| base: idle copy | 22 (22) / 27.02 (27.02) | 23 (23) / 24.01 (24.01) | (the same header) |
+| branch: idle copy | 22 (22) / 27.02 (27.02) | 23 (23) / 23.01 (24.01) | (the same header) |
+
+The recording copy loses the clock's and the phase's load and store: 4 instructions and 5 mca cycles a sample on the
+M7 in pdlang mode (4 / 5 libpd), 4 and 4 on the M4 (2 / 3 libpd), close to 29.3's hand edit (5 / 5 M7, 3 / 4 M4).
+What it costs is in the run header: the loads before the loop and the stores after it, and spills around them (the
+loop holds two more live values), on every recording run; the header grows by 25 instructions on the M7 and 36 on
+the M4 in pdlang mode (6 / 4 libpd), and the per-run part of that is not counted here. With 29.4's block estimate
+for a recording writer (commit every tick; M7 106.02 + 21.02 + 52.02 per 16 slots, M4 144.01 + 24.01 + 116.01):
+pdlang mode M7 2 x (127.04 + 64 x 49.02 + 4 x 52.02) = 6,945 -> 2 x (127.04 + 64 x 44.02 + 4 x 52.02) = 6,305
+(-9%), M4 7,793 -> 7,281 (-7%), the header's added instructions not counted. On the pedal the writer is idle and
+the idle copy is unchanged: no gain there. **.text** (`pdlang_process` object, `measure.sh`): pdlang mode 4,424 ->
+4,520 bytes on the M7 (+96), 4,620 -> 4,728 on the M4 (+108); libpd mode 4,136 -> 4,144 (+8) and 4,196 -> 4,268
+(+72); hvcc mode 1,904 / 1,988, unchanged. Every output is unchanged (metadata only; the release irdiffs, the
+tabwrite~ suite rows and plibpd). The device re-measure is not taken.
+
+```sh
+# both trees' release builds; the objects, IR, llc loops and mca, and each copy's loop (the image, the pdlang worktree)
+ci/container.sh run sh <ev>/static/measure.sh <pdlang> $SCRATCH_DIR/static/<tree> <copy of sampletest.pd>
+ci/container.sh run sh <ev>/static/idle.sh $SCRATCH_DIR/static/<tree>
+# the census, per CPU, per tree (census_all.sh: --receives all)
+ci/container.sh run sh <ev>/census/census.sh <tree> cortex-m7|cortex-m4
+```
+
+`<ev>` is this measurement's work directory: `static/{base,new}/` (each build's object, IR, loops and mca, with the
+idle copy's `*.idle.loop.s` and `*.idle.mca`), `static/{base,new}.txt`, `static/{base,new}_idle.txt`, the censuses
+(`census/{base,new}_cortex-m{7,4}/`, `census/all_{base,new}_cortex-m7/`, their logs `census/lc_*.log`) and the
+scripts (29.4's `measure.sh`, `loops.py`, `idle.sh`, `loopby.py`).
+
 ## 30. pdlang mode's signal-frequency `osc~` on hvcc's kernel: what it would give up and gain (rendered and static, pdlang `ac2481982`, M4 and M7)
 
 **Question.** In the pd modes an `osc~` whose frequency inlet takes a signal runs Pd's exact kernel
