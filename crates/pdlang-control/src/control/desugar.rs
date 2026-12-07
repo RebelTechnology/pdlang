@@ -2206,8 +2206,8 @@ fn main_list_inlets(n: &Node) -> Option<usize> {
 /// Whether control node `src` sends lists of two or more numbers that `unpack` spreads as Pd's `obj_list` does: a
 /// message box [`msg_sends_multi_list`] holds whose every message is a list of numbers or dollar arguments (`0.25 0.5`,
 /// `list $1 2`, `7`), or a `pack` of two or more float arguments (`pack f 0.5`). A box that may also send a method or a
-/// symbol atom (`set 3`, `1 foo`, `pack f s`) is left as it is.
-fn numeric_list_msg(patch: &Patch, src: usize) -> bool {
+/// symbol atom (`set 3`, `1 foo`, `pack f s`; in the pd modes `2 inf`) is left as it is.
+pub(super) fn numeric_list_msg(patch: &Patch, src: usize) -> bool {
     let Some(n) = patch.node(src) else {
         return false;
     };

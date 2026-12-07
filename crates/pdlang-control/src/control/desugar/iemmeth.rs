@@ -91,6 +91,7 @@
 //! or from anything but a message box wired to it (a symbol that reaches the body at run time).
 
 use super::{is_recv_obj, Arg, Edge, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG};
+use pdlang_front::pdlex::pd_float_text;
 
 /// The class of the node a refused method becomes; its args are the GUI's class and node, its body the reason.
 pub(crate) const IEMMETH_REFUSED: &str = "__iemgui_method";
@@ -279,8 +280,8 @@ fn pd_table(class: &str) -> Option<(&'static str, Vec<PdMethod>)> {
     Some((name, shared.iter().chain(own).copied().collect()))
 }
 
-/// What Pd's argument check reads a message box token as: a number, a symbol, or neither for sure (a `$`
-/// argument, an escape, or a text such as `inf` that Rust reads as a number).
+/// What Pd's argument check reads a message box token as: a number (Pd's float atom, [`pd_float_text`]: `inf` and
+/// `+5` are symbols), a symbol, or neither for sure (a `$` argument or an escape).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tok {
     Num,
@@ -289,14 +290,8 @@ enum Tok {
 }
 
 fn token(t: &str) -> Tok {
-    if t.parse::<f64>().is_ok() {
-        if t.chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '.' | '+' | '-' | 'e' | 'E'))
-        {
-            Tok::Num
-        } else {
-            Tok::Unknown
-        }
+    if pd_float_text(t).is_some() {
+        Tok::Num
     } else if plain_name(t) {
         Tok::Sym
     } else {
@@ -416,7 +411,7 @@ fn nbx_in2out_off(patch: &Patch, g: &Node) -> bool {
 
 /// A number token or a `$N` (a message-time argument).
 fn number_like(t: &str) -> bool {
-    t.parse::<f64>().is_ok()
+    pd_float_text(t).is_some()
         || t.strip_prefix("\\$")
             .or_else(|| t.strip_prefix('$'))
             .is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))
@@ -424,7 +419,7 @@ fn number_like(t: &str) -> bool {
 
 /// A name argument pdlang reads as Pd does: a plain symbol, no `$`, `\`, quote or `,` / `;`.
 fn plain_name(t: &str) -> bool {
-    t.parse::<f64>().is_err() && !t.chars().any(|c| matches!(c, '$' | '\\' | '"' | ',' | ';'))
+    pd_float_text(t).is_none() && !t.chars().any(|c| matches!(c, '$' | '\\' | '"' | ',' | ';'))
 }
 
 /// The message box's parts (split at `\,`), or `None` when it has a `;` part or a `,` / `;` inside a token.
@@ -623,9 +618,9 @@ fn refusal(patch: &Patch, g: &Node, plan: &[Part]) -> Option<String> {
         return Some(why);
     }
     let flag = init_flag(g);
-    let may_change = |p: &Part| match p.args[0].parse::<f64>() {
-        Ok(v) => (v != 0.0) != flag,
-        Err(_) => true,
+    let may_change = |p: &Part| match pd_float_text(&p.args[0]) {
+        Some(v) => (v != 0.0) != flag,
+        None => true,
     };
     let inits: Vec<&Part> = plan.iter().filter(|p| p.meth == Meth::Init).collect();
     if inits.iter().any(|p| may_change(p) && at_load(patch, p.msg)) {
@@ -765,7 +760,7 @@ fn nbx_refusal(patch: &Patch, g: &Node, plan: &[Part]) -> Option<String> {
     }
     let has_log = plan.iter().any(|p| p.meth == Meth::NbxLog);
     let lin_for_good = !nbx_log_flag(g) && !has_log;
-    let literal = |a: &[String]| a.iter().all(|t| t.parse::<f64>().is_ok());
+    let literal = |a: &[String]| a.iter().all(|t| pd_float_text(t).is_some());
     let (s0, r0) = record_names(g);
     let names_may_meet = (s0.is_some() && s0 == r0)
         || plan
@@ -1064,8 +1059,8 @@ fn kept_parts(gui: &Gui, ps: Vec<Vec<String>>) -> Vec<Vec<String>> {
                 Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
                 Some(Meth::Click) => Some(vec!["bang".to_string()]),
                 // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
-                Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
-                    Some(Ok(u)) if u != 0.0 => None,
+                Some(Meth::Motion) => match p.get(3).map(|u| pd_float_text(u)) {
+                    Some(Some(u)) if u != 0.0 => None,
                     _ => Some(vec!["motion".to_string(), p[2].clone()]),
                 },
                 _ => Some(p),

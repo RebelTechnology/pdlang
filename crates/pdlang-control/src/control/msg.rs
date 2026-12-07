@@ -1105,3 +1105,7 @@ pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<Result<MAt
 
 #[cfg(test)]
 mod hvphase_tests;
+
+#[cfg(test)]
+#[path = "atomtyp_tests.rs"]
+mod atomtyp_tests;

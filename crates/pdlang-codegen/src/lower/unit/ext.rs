@@ -67,7 +67,7 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
     if src.kind == NodeKind::Placeholder && src.name == "msg" {
         let single = src.body.len() == 1 && !src.body[0].contains([',', ';']);
         let float = single
-            && (src.body[0].parse::<f64>().is_ok()
+            && (pdlang_front::pdlex::pd_float_text(&src.body[0]).is_some()
                 || src.body[0].starts_with('$')
                 || src.body[0].starts_with("\\$"));
         return (!float).then(|| format!("the message `{}`", src.body.join(" ")));
