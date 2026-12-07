@@ -590,7 +590,9 @@ refused; it is measured for twenty-one, which are lifted:
 
 **Refused (13 NEW diagnostics, `5d0d5ee1:harness/testdata/ctlvalue-cycle43/corpus-errors-ctl43.txt`).** Reached from a `del` dispatch; a symbol
 into `f` (hvcc stores a hash) or `pack` (a hash, or `msg_getSymbol(m, 1)` past the end); a lone `symbol` atom into a switchcase
-(`msg_getHash(m, 1)` past the end; `SWITCH_LONE_SYMBOL_REFUSAL`, one text on the static schedule and the queue);
+(`msg_getHash(m, 1)` past the end; `SWITCH_LONE_SYMBOL_REFUSAL`, one text on the static schedule and the queue, hvcc mode only:
+the hash rule is hvcc's, and the pd modes read a float as a float and a bare `symbol` as the empty symbol, as Pd does,
+`tests/cases/symhash.mk`);
 `sel`/`route`/`unpack` without args, `pack` bad args (hvcc rejects too); two cases with one hash (hvcc's C does not compile); a case Python reads as a number and Rust does not (`1_0`); a non-finite case; an abstraction with a symbol
 or an extra arg; an edge into a missing inlet. Diagnostics raised inside an expansion name the user's object: `(inside `sel`, node 2)`.
 
@@ -1997,7 +1999,10 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
    reschedule): an extra bang (del18, p71a). Fix: `control::switchcase_key` (hvcc's msgIndex rule) + `del_is_stop`,
    used by both hand-written paths; a lone `symbol` is refused (`DEL_LONE_SYMBOL_REFUSAL`; corpus-errors `e71a`, where
    the static schedule's symbol text is the one reported). The default path is unchanged (the time is set only by a
-   float element 0, [W6]).
+   float element 0, [W6]). All of this is hvcc mode's only: in libpd and pdlang mode `del`, `sel`, `route` and `swap`
+   follow Pd (src/x_time.c, src/x_connective.c at f009fd8d), where a float is a float whatever its bits, and `del` /
+   `swap`, with no symbol method, answer any `symbol` message (`symbol stop` included) with Pd's
+   `<class>: no method for 'symbol'` post and nothing else (`prims::pd_no_symbol_class`; `tests/cases/symhash.mk`).
 2. **Switchcase audit** ([A1]: every libs/pd file naming `__switchcase`, with the connections into it computed from
    the text). metro / pipe / line / timer on the queue expand the abstraction (generic rule): `p71c` (`symbol stop`
    into a running metro) PASS on master and branch. sel / select / route / swap / random are value-object templates

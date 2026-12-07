@@ -1638,3 +1638,253 @@ fn list_not_observed_through_print_keeps_old_refusal() {
     // drops it, as the static model above), so the line~ is never set: the patch lowers on the queue.
     assert!(plan(&pd).unwrap().unwrap().queue.is_some());
 }
+
+/// The float whose bits are hvcc's hash of "symbol" (0x06D60E6E) and a bare `symbol` into `del` / `sel` / `route` /
+/// `swap`. hvcc's `__switchcase` switches on element 1 after an element 0 of that hash, past the end of a one-element
+/// message: hvcc mode refuses both. The pd modes are Pd's (src/x_connective.c, src/x_time.c at f009fd8d): a float is
+/// a float (`sel` / `route` reject it, `swap` stores it and bangs, `del` schedules), a bare `symbol` is the empty
+/// symbol (`sel` / `route` reject it), and `del` / `swap`, with no symbol method, post `<class>: no method for
+/// 'symbol'` and send nothing, so `symbol stop` does not stop a `del`. On the static loadbang schedule and the run-time
+/// queue; tests/cases/symhash.mk checks the same shapes against libpd.
+mod symhash {
+    use super::super::prims::SWITCH_LONE_SYMBOL_REFUSAL;
+    use super::*;
+    use crate::pdparse::CompatMode;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n";
+    const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+    const HF: &str = "8.05190557e-35";
+
+    fn pt(body: &str, mode: CompatMode) -> Patch {
+        let mut p =
+            crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+        p.compat = mode;
+        insert_binop_vars(&p)
+    }
+
+    fn atom_text(a: &MAtom) -> String {
+        match a {
+            MAtom::F(f) => format!("{:e}", f),
+            MAtom::Bang => "bang".to_string(),
+            MAtom::Stop => "stop".to_string(),
+            MAtom::Sym(s) => s.clone(),
+        }
+    }
+
+    fn op_prints(ops: &[CtlOp]) -> Vec<String> {
+        ops.iter()
+            .filter_map(|o| match o {
+                CtlOp::Print { label, atoms } => Some(format!(
+                    "{}: {}",
+                    label,
+                    atoms.iter().map(atom_text).collect::<Vec<_>>().join(" ")
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `[SRC] -> [t b ...]`, outlet k (right to left) a message box `MSG` into `OBJ`, whose outlets go to
+    /// `[print <tag>0]` / `[print <tag>1]` (a `del`'s one outlet to the first).
+    fn fan(src: &str, rows: &[(&str, &str, &str)]) -> String {
+        let mut s = format!(
+            "#X obj 10 10 {};\n#X obj 10 40 t{};\n#X connect 0 0 1 0;\n",
+            src,
+            " b".repeat(rows.len())
+        );
+        for (i, (m, o, tag)) in rows.iter().enumerate() {
+            let b = 2 + 4 * i;
+            s += &format!(
+                "#X msg 10 70 {};\n#X obj 10 100 {};\n#X obj 10 130 print {}0;\n\
+                 #X obj 10 160 print {}1;\n",
+                m, o, tag, tag
+            );
+            s += &format!(
+                "#X connect 1 {} {} 0;\n#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n",
+                rows.len() - 1 - i,
+                b,
+                b,
+                b + 1,
+                b + 1,
+                b + 2
+            );
+            if !o.starts_with("del") {
+                s += &format!("#X connect {} 1 {} 0;\n", b + 1, b + 3);
+            }
+        }
+        s
+    }
+
+    fn rows(m: &'static str) -> Vec<(&'static str, &'static str, &'static str)> {
+        vec![
+            (m, "sel 1", "s"),
+            (m, "sel a", "a"),
+            (m, "route 1", "r"),
+            (m, "route a", "q"),
+            (m, "swap", "w"),
+        ]
+    }
+
+    const WANT_F: [&str; 6] = [
+        "s1: 8.0519056e-35",
+        "a1: 8.0519056e-35",
+        "r1: 8.0519056e-35",
+        "q1: 8.0519056e-35",
+        "w1: 8.0519056e-35",
+        "w0: 0e0",
+    ];
+    const WANT_S: [&str; 5] = [
+        "s1: symbol ",
+        "a1: symbol ",
+        "r1: symbol ",
+        "q1: symbol ",
+        "error: swap: no method for 'symbol'",
+    ];
+
+    fn static_plan(body: &str, mode: CompatMode) -> ControlPlan {
+        let plan = ControlPlan::build(&pt(body, mode))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .expect("engaged");
+        assert!(
+            plan.queue.is_none() && plan.timed.is_none(),
+            "{:?}: not the static schedule",
+            mode
+        );
+        plan
+    }
+
+    #[test]
+    fn symhash_static_pd_modes() {
+        for mode in PD {
+            let p = static_plan(&fan("loadbang", &rows(HF)), mode);
+            assert_eq!(op_prints(&p.root_ops), WANT_F, "{:?}", mode);
+            let p = static_plan(&fan("loadbang", &rows("symbol")), mode);
+            assert_eq!(op_prints(&p.root_ops), WANT_S, "{:?}", mode);
+        }
+    }
+
+    /// The timed plan's events `ms label: atoms` over 100 ms at 48 kHz.
+    fn timed_prints(body: &str, mode: CompatMode) -> Vec<String> {
+        let p = ControlPlan::build(&pt(body, mode))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .expect("engaged");
+        p.timed
+            .as_ref()
+            .unwrap_or_else(|| panic!("{:?}: not the timed path", mode))
+            .trace_at(48000.0, 4800)
+            .into_iter()
+            .map(|(ts, l, v)| {
+                let v: Vec<String> = v.iter().map(tval_text).collect();
+                format!("{} {}: {}", ts / 48, l, v.join(" "))
+            })
+            .collect()
+    }
+
+    /// `del 10` into a `print` (the timed path): the float schedules it at once; a bare `symbol` posts and
+    /// schedules nothing; `5` then `symbol stop` posts and keeps the pending bang.
+    #[test]
+    fn symhash_del_timed_pd_modes() {
+        let one = |m: &str| {
+            format!(
+                "#X obj 10 10 loadbang;\n#X msg 10 40 {};\n#X obj 10 70 del 10;\n#X obj 10 100 print d;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                m
+            )
+        };
+        let stop = "#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n#X msg 10 70 5;\n#X msg 60 70 symbol stop;\n\
+                    #X obj 10 100 del 10;\n#X obj 10 130 print d;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n\
+                    #X connect 1 0 3 0;\n#X connect 2 0 4 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+        let post = "error: delay: no method for 'symbol'";
+        for mode in PD {
+            assert_eq!(timed_prints(&one(HF), mode), ["0 d: bang"], "{:?}", mode);
+            assert_eq!(
+                timed_prints(&one("symbol"), mode),
+                [format!("0 {}", post)],
+                "{:?}",
+                mode
+            );
+            assert_eq!(
+                timed_prints(stop, mode),
+                [format!("0 {}", post), "5 d: bang".to_string()],
+                "{:?}",
+                mode
+            );
+        }
+    }
+
+    fn tval_text(v: &TVal) -> String {
+        match v {
+            TVal::Bang => "bang".to_string(),
+            TVal::F(f) => format!("{:e}", f),
+            TVal::S(s) => s.clone(),
+        }
+    }
+
+    /// The run-time queue's prints for one host float into `[r go]`.
+    fn queue_prints(body: &str, mode: CompatMode) -> Result<Vec<String>, String> {
+        let events: Vec<HostEvent> =
+            vec![Err(512), Ok((hv_hash_str("go"), 0.0, vec![1.0])), Err(512)];
+        Ok(build_queue(&pt(body, mode))?
+            .run_host(48000.0, &events)
+            .0
+            .into_iter()
+            .map(|(_, l, v)| {
+                format!(
+                    "{}: {}",
+                    l,
+                    v.iter().map(tval_text).collect::<Vec<_>>().join(" ")
+                )
+            })
+            .collect())
+    }
+
+    #[test]
+    fn symhash_queue_pd_modes() {
+        let mut f = rows(HF);
+        f.push((HF, "del 10", "d"));
+        let mut s = rows("symbol");
+        s.push(("symbol", "del 10", "d"));
+        s.push(("symbol stop", "del 10", "e"));
+        let post = "error: delay: no method for 'symbol'";
+        for mode in PD {
+            let mut want: Vec<String> = WANT_F.iter().map(|s| s.to_string()).collect();
+            want.push("d0: bang".to_string());
+            assert_eq!(
+                queue_prints(&fan("r go", &f), mode).unwrap(),
+                want,
+                "{:?}",
+                mode
+            );
+            let mut want: Vec<String> = WANT_S.iter().map(|s| s.to_string()).collect();
+            want.push(post.to_string());
+            want.push(post.to_string());
+            assert_eq!(
+                queue_prints(&fan("r go", &s), mode).unwrap(),
+                want,
+                "{:?}",
+                mode
+            );
+        }
+    }
+
+    /// hvcc mode keeps hvcc's rule and its refusals, on the static schedule and the queue.
+    #[test]
+    fn symhash_hvcc_refusals() {
+        let hv = CompatMode::Hvcc;
+        let one = |m: &str, o: &str| {
+            format!(
+                "#X obj 10 10 loadbang;\n#X msg 10 40 {};\n#X obj 10 70 {};\n#X obj 10 100 print d;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                m, o
+            )
+        };
+        for o in ["sel 1", "sel a", "route 1", "route a", "swap"] {
+            let e = ControlPlan::build(&pt(&one(HF, o), hv)).unwrap_err();
+            assert!(e.contains(SWITCH_LONE_SYMBOL_REFUSAL), "{}: {}", o, e);
+            let e = queue_prints(&fan("r go", &[(HF, o, "x")]), hv).unwrap_err();
+            assert!(e.contains(SWITCH_LONE_SYMBOL_REFUSAL), "{}: {}", o, e);
+        }
+        let e = ControlPlan::build(&pt(&one(HF, "del 10"), hv)).unwrap_err();
+        assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+    }
+}
