@@ -959,7 +959,7 @@ by a probe whose render differs from Pd's: a backlog item). The 124 apparatus fi
 the 19 entries went (history: 3539ec72); `irdiff_mode.sh`'s `--all` row list went from 4563 to 1240 rows, the 48
 unit-test probes kept; `docs/FORMS.md` says its tables are the batches' recorded results.
 
-#### Step 10: dead-probes-judge (the judge probes and topic entries no gate reads, part 1) -- built
+#### Step 10: the probe and topic entries no gate reads, part 1 -- built
 
 Built: the 307 `.pd` files of the 40 entries deleted, compiled in hvcc, libpd and pdlang mode (`-c`,
 `--host-receive-all`; `incpath-cycle218`'s roots with the `-I` dirs its runner passed), reached 66 lines the suite's
@@ -987,9 +987,9 @@ from `census.out`'s `tool` rows). Each holds probes, runners and their results; 
 but documents. Work: covdiff of their probes' compiles (the mode their runner compiled, else all three) against the
 suite; move the probes that reach unique lines (with their `.events`, the settings as row arguments); `git rm` the
 rest; fix documents that cite a deleted path as live (a cited result stays citable through git history:
-`git show <commit>:<path>`, as `AGENTS.md` does for the old evidence). Owned: those entries, the moved rows'
-suite files, `docs/*.md` lines that cite them. DoD: as step 9 (no deleted probe in `irdiff_mode.sh --tag --all`, moved
-rows pass, covdiff 0 or explained, `gate worker`).
+`git show <commit>:<path>`, as `AGENTS.md` does for the old evidence). Files: those entries, the moved rows'
+suite files, `docs/*.md` lines that cite them. Done when: as step 9 (no deleted probe in `irdiff_mode.sh --tag --all`,
+moved rows pass, covdiff 0 or explained, `bash ci/gate.sh quick` passes).
 
 #### Step 11: dead-probes-topics (part 2, and the inexact leg's probe mode) -- built
 

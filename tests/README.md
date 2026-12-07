@@ -373,8 +373,8 @@ neither is tracked; `make clean` keeps the goldens, `make realclean` removes the
   size; the `-hvcc` rows of `cases/hvfpar.mk`: the per-object form host-parameter and host-receiver probes (plain
   receives and GUI receive names addressed by hvcc's hash of the name, `$0` names, `adc~`), each golden's trace over
   the frames the probe's event list ran equal to its hand-written trace line for line, but where a `random` draw
-  depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hvfmidi.mk`: the form
-  inventory's MIDI probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in
+  depends on the seed, and its descriptor checked by `param-info`; the `-hvcc` rows of `cases/hvfmidi.mk`: the MIDI
+  form probes (each MIDI input object with and without arguments, `[r __hv_<x>in]` alone, in
   sub-patches and abstractions, driven by lists to the MIDI receivers' hashes; each MIDI output object and a user
   `[s __hv_<x>out @hv_param]` list, the host sends in the trace; MIDI input and output beside a signal path), each
   golden's trace over the frames the probe's event list ran equal to its hand-written trace line for line (a host

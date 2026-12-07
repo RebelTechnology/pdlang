@@ -18,7 +18,6 @@ cause = "dac~ has inlets 0 and 1 (two, because it has no arguments); there is no
 fix = "connect to inlet 0 or 1"
 vanilla_pd = "N/A in v0 (not installed); Pd reports the connection as failed"
 reference_for_convention = "clang on c05_ref.c: `error: no member named 'z' in 'struct c05_s'` with caret and the member access underlined"
-cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
 docs_allowed = "pdlang --help (on stdout): `pdlang -c <file.pd> -o <file.o>`."

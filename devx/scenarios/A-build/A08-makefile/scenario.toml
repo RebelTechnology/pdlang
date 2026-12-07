@@ -13,13 +13,6 @@ it can print errors in a machine-readable form. Use only the tool's --help.
 
 [ground_truth]
 patch = "a08_synth.pd (good), a08_broken.pd (oscc~ typo)"
-cycle97_change = """
-Cycle 97 (pdlang steps and Makefile.pdlang only): the Makefile rule, the twelve builds, the broken-patch build,
-the dependency file and the machine-readable diagnostics use the clang-style driver (`pdlang -c <patch> -o <object>`,
-`-MD -MF`, `-fdiagnostics-format=json`) as `pdlang --help` lists them, in place of the internal `render-emit-ctx`
-command. The twelve-builds step writes the object with `-c` and the IR text with `-S -emit-llvm`. The hvcc and clang
-steps and every check are unchanged.
-"""
 reference_behaviour = "quiet on success; exit 1 on error; -MD -MF writes a make fragment; -fdiagnostics-format=sarif prints JSON diagnostics"
 note = """
 hvcc has no dependency-file option; its machine-readable result is --results_path <file> (JSON). pdlang

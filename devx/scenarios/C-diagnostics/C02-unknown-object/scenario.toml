@@ -17,7 +17,6 @@ cause = "no object class `oscc~` exists (typo)"
 fix = "did you mean `osc~`?"
 vanilla_pd = "N/A in v0 (not installed); Pd prints `oscc~ 440 ... couldn't create`"
 reference_for_convention = "clang on c02_ref.c: `error: use of undeclared identifier 'ccount'; did you mean 'count'?` with caret and fix-it"
-cycle97_change = "Cycle 97 (pdlang steps only): the pdlang step uses the clang-style driver, `pdlang -c <patch> -o <object>`, as `pdlang --help` (stdout) gives it, in place of the internal `render-emit-ctx` command of the baseline. The hvcc and clang steps and every check are unchanged."
 
 [tools.pdlang]
 docs_allowed = "pdlang --help (on stdout): `pdlang -c <file.pd> -o <file.o>`."
