@@ -1483,6 +1483,19 @@ impl ControlPlan {
                     s.name, s.index, d.index, PD_DELWRITE_CLEAR_REFUSAL
                 ));
             }
+            // libpd / pdlang mode: a list into a `log~`'s value inlet, which the desugar leaves on the box.
+            if patch.compat.follows_pd()
+                && d.name == "log~"
+                && e.dst_inlet == 0
+                && super::desugar::msg_sends_multi_list(patch, s.index)
+            {
+                return Err(format!(
+                    "control: message edge from `{}` (node {}) into `log~` (node {}) inlet 0: a list of two or \
+                     more atoms into `log~`'s value inlet is not lowered in libpd / pdlang mode: Pd's `obj_list` \
+                     (src/m_obj.c) sends its second atom to the base inlet and its first to the value",
+                    s.name, s.index, d.index
+                ));
+            }
             return Err(format!(
                 "control: message edge from `{}` (node {}) into the signal-only object `{}` \
                  (node {}) inlet {}: a message edge into a signal-only object is not \

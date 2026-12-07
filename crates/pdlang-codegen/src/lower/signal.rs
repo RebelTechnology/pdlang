@@ -327,9 +327,10 @@ pub(super) enum Signal {
     /// is a `powf` call in every object. 0 fast-math, no new kernel. NOT commutative.
     Pow(MemoKey, Rc<Signal>, BinRight),
     /// libpd / pdlang mode only (hvcc has no `log~`): vanilla Pd 0.56-5's signal `log~` (`src/d_arithmetic.c`
-    /// `log_tilde_perform`, `log_tilde_perform_scalar`). `(source node index, left signal = the value, right operand
-    /// = the base, which class of `log~` it is)`. Lowered by `kernels::pd_log_tilde_f32`: double `log`, one rounding
-    /// to float, `-1000` for a value <= 0. [`LogClass`] says which of Pd's two perform routines the base selects.
+    /// `log_tilde_perform`, `log_tilde_perform_scalar`, `log_tilde_perform_reversescalar`). `(source node index, left
+    /// signal = the value, right operand = the base, which class of `log~` it is)`. Lowered by
+    /// `kernels::pd_log_tilde_f32`: double `log`, one rounding to float, `-1000` for a value <= 0 (the reverse class:
+    /// below 0, or a base <= 1). [`LogClass`] says which of Pd's three perform routines the inlets select.
     LogBin(MemoKey, Rc<Signal>, BinRight, LogClass),
     /// libpd / pdlang mode only: vanilla Pd 0.56-5's signal `pow~` (`src/d_arithmetic.c` `pow_tilde_perform` and its
     /// scalar form). `(source node index, left signal = the base, right operand = the exponent)`, the operand shape of

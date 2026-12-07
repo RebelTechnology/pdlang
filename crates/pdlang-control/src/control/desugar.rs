@@ -1586,14 +1586,52 @@ fn pd_filter_scalar_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
 /// inlet 0 of each (`CLASS_MAINSIGNALIN`), `vcf~`'s centre-frequency inlet 1 (`src/d_osc.c:311`) and `samphold~`'s
 /// control-signal inlet 1 (`src/d_filter.c:515`), both `inlet_new(.., &s_signal, &s_signal)`. `bp~`'s inlets 1-2 and
 /// `vcf~`'s inlet 2 are float inlets, not signal ones. Each such scalar starts at 0 (`vcf~`'s creation argument is its
-/// q, not inlet 1's value). The unary classes of [`pd_unary_sigscalar`] have such a scalar on inlet 0 too.
+/// q, not inlet 1's value). The unary classes of [`pd_unary_sigscalar`] have such a scalar on inlet 0 too, and `dac~`
+/// on every inlet (`dac_new`, `src/d_dac.c`, adds its inlets 1.. with `inlet_new(.., &s_signal, &s_signal)`).
 fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
     n.kind == NodeKind::Object
         && match n.name.as_str() {
             "vd~" | "delread4~" | "bp~" => inlet == 0,
             "vcf~" | "samphold~" => inlet <= 1,
+            "dac~" => true,
             _ => inlet == 0 && pd_unary_sigscalar(n),
         }
+}
+
+/// The argument a libpd / pdlang-mode argument-less `log~` takes when [`insert_binop_vars`] gives its message-only left
+/// inlet a message-driven `sig~` while a signal is connected to its right inlet: Pd's `log_tilde_perform_reversescalar`
+/// (a scalar value over a signal base), which `pdlang-codegen`'s `resolve_log` (spelling the same text) reads apart
+/// from a user's own `sig~` into that inlet (a vector, `log_tilde_perform`). A symbol no box can spell.
+pub(crate) const PD_LOG_MSG_VALUE: &str = "@pd log~ msgvalue";
+
+/// An argument-less `log~` in libpd / pdlang mode (`log_tilde_class`, `CLASS_NOPROMOTELEFT`): a float into its left
+/// inlet sets the main inlet's scalar `x_f` (0 at creation), which Pd's DSP reads as a one-sample scalar while no
+/// signal is connected (`src/d_ugen.c`), the value of `log_tilde_perform_reversescalar` over a signal base or of
+/// `log_tilde_perform_scalar` over the right inlet's scalar.
+fn pd_log_noarg(patch: &Patch, n: &Node) -> bool {
+    patch.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "log~" && n.args.is_empty()
+}
+
+/// Whether control node `src` is a message box one of whose messages is a list of two or more atoms (`8 4`,
+/// `list 8 4`): Pd's `obj_list` (`src/m_obj.c`) spreads such a list over the receiving box's inlets, the first atom to
+/// inlet 0, where a message-driven `sig~` would take only that atom.
+pub(crate) fn msg_sends_multi_list(patch: &Patch, src: usize) -> bool {
+    let Some(n) = patch.node(src) else {
+        return false;
+    };
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return false;
+    }
+    let Ok(sp) = super::msg::split_msg_in(patch.compat, n) else {
+        return false;
+    };
+    sp.local.iter().any(|m| {
+        let atoms = match m.first().map(String::as_str) {
+            Some("list") => &m[1..],
+            _ => &m[..],
+        };
+        atoms.len() >= 2 && (atoms[0].parse::<f64>().is_ok() || atoms[0].starts_with('$'))
+    })
 }
 
 /// Whether `e` goes into inlet 0 of a [`pd_unary_sigscalar`] class from a control source that sends no float (a method
@@ -1654,7 +1692,7 @@ fn src_sends_list(patch: &Patch, src: usize) -> bool {
 /// input), `src/d_ctl.c`'s `env~`, the sinks `dac~` (`src/d_dac.c`), `s~` / `send~` / `throw~` (`src/d_global.c`) and
 /// `delwrite~` (`src/d_delay.c`), and a `log~` with a creation argument (`scalarlog_tilde_class`, the scalar base).
 /// An argument-less `log~` (`log_tilde_class`) is `CLASS_NOPROMOTELEFT`: Pd does not promote its left scalar, which
-/// takes `log_tilde_perform_reversescalar`, so it is not one.
+/// takes `log_tilde_perform_reversescalar`, so it is not one ([`pd_log_noarg`]).
 fn pd_unary_sigscalar(n: &Node) -> bool {
     if n.kind != NodeKind::Object {
         return false;
@@ -2098,6 +2136,8 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
     // on its right inlet is hv2ir's `f_` identity (k = 0, lines 101-126: one left connection
     // passes through, several become `__add~f(c0, rest)`), i.e. exactly `+~ 0` / `-~ 0`.
     let mut zero_k: Vec<usize> = Vec::new();
+    // Argument-less `log~`s whose left var makes them Pd's reverse scalar form ([`PD_LOG_MSG_VALUE`]).
+    let mut log_rev: Vec<usize> = Vec::new();
     for n in &patch.nodes {
         // and the six cyclone comparisons (the same `PdBinopObject`); their control-only
         // inlets without a creation arg were already converted by `insert_cyclone_cmp_vars`.
@@ -2112,10 +2152,12 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             );
         // libpd / pdlang mode: `vcf~` / `samphold~` / `bp~` and the unary classes ([`pd_unary_sigscalar`]) take a
         // float on a signal inlet as that inlet's scalar ([`pd_sigscalar_inlet`]), a message-driven `sig~` that starts
-        // at 0 whatever the creation arguments.
+        // at 0 whatever the creation arguments; so does an argument-less `log~`'s left inlet ([`pd_log_noarg`]).
         let sigscalar = patch.compat.follows_pd()
             && n.kind == NodeKind::Object
-            && (matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~") || pd_unary_sigscalar(n));
+            && (matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~")
+                || pd_unary_sigscalar(n)
+                || pd_log_noarg(patch, n));
         let unit = unit || sigscalar;
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
@@ -2132,8 +2174,11 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
         let left = ins(0);
         // A unary class's scalar needs a source that may send a float ([`unary_meth_edge`] for the others).
+        // A list of two or more atoms into a `log~`'s left inlet is spread over its inlets in Pd: that edge stays,
+        // refused by the control plan by name.
         let left_ctl = ctl_only(&left)
-            && (!pd_unary_sigscalar(n) || left.iter().any(|e| !unary_meth_edge(patch, e)));
+            && (!pd_unary_sigscalar(n) || left.iter().any(|e| !unary_meth_edge(patch, e)))
+            && !(n.name == "log~" && left.iter().any(|e| msg_sends_multi_list(patch, e.src_node)));
         // pd2hv inserts the `var 0` into a LEFT inlet with NO connection
         // too (`len(conns_left) == 0`): the left operand is 0 (`-~` `/~` `max~` `min~` only).
         // and the six cyclone comparisons.
@@ -2153,6 +2198,25 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         if sigscalar {
             if ctl_only(&right) && pd_sigscalar_inlet(n, 1) {
                 todo.push((n.index, 1, 0.0, false));
+            }
+            // `dac~ 1 2 3`'s inlets 2.. are signal inlets with a scalar too.
+            if n.name == "dac~" {
+                let mut more: Vec<usize> = patch
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == n.index && e.dst_inlet >= 2)
+                    .map(|e| e.dst_inlet)
+                    .collect();
+                more.sort_unstable();
+                more.dedup();
+                for inlet in more {
+                    if ctl_only(&ins(inlet)) {
+                        todo.push((n.index, inlet, 0.0, false));
+                    }
+                }
+            }
+            if left_ctl && pd_log_noarg(patch, n) && right.iter().any(|e| sig_src(e.src_node)) {
+                log_rev.push(n.index);
             }
         } else if ctl_only(&right) {
             if n.args.is_empty() {
@@ -2270,6 +2334,11 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             })
         {
             p.tabosc_scalar_sigs.push(next);
+        }
+    }
+    for b in &log_rev {
+        if let Some(n) = p.nodes.iter_mut().find(|n| n.index == *b) {
+            n.args = vec![Arg::Sym(PD_LOG_MSG_VALUE.to_string())];
         }
     }
     remove_dead_msgs(&mut p, dead);

@@ -1397,6 +1397,17 @@ fn resolve_binop(
 /// that float looks like to the walk). A symbol no box can spell, so a user's own argument never matches it.
 pub(super) const PD_LOG_MSG_BASE: &str = "@pd log~ msgbase";
 
+/// The argument the pd-mode `insert_binop_vars` (`pdlang-control`'s `desugar.rs`, which spells the same text) gives an
+/// argument-less `log~` whose message-only left inlet it re-points into a message-driven `sig~` while a signal is
+/// connected to the right inlet: that `sig~` is Pd's main-inlet scalar, the value of `log_tilde_perform_reversescalar`
+/// (a user's `sig~` there is a vector: `log_tilde_perform`). A symbol no box can spell.
+pub(super) const PD_LOG_MSG_VALUE: &str = "@pd log~ msgvalue";
+
+/// Whether `log~` box `n` carries [`PD_LOG_MSG_VALUE`].
+fn log_msg_value(n: &pdparse::Node) -> bool {
+    matches!(n.args.first(), Some(pdparse::Arg::Sym(s)) if s == PD_LOG_MSG_VALUE)
+}
+
 /// The argument the pd-mode `expand_clip_controls` (`pdlang-control`'s `desugar.rs`, which spells the same text) gives a
 /// `clip~` bound whose floats it re-points into a message-driven `sig~` on that bound's inlet: the bound is that
 /// `sig~`'s value cell. A symbol no box can spell, so a user's own argument (refused as not a number) never matches it.
@@ -1411,8 +1422,11 @@ pub(super) const PD_CLIP_CELL: &str = "@pd clip~ cell";
 ///   (the static plan and the run-time queue drive it as any `sig~`, initial value the argument or 0) and the box's
 ///   argument is [`PD_LOG_MSG_BASE`], which keeps the scalar class (a user's `sig~` into a bare `log~` is a signal:
 ///   the vector class). The control edges are re-pointed into the `sig~`, in edge order.
-/// * A signal on the right inlet is left as it is: bare, the vector class; with an argument [`resolve_binop_right`]
-///   refuses it as it does for the other binops.
+/// * A signal on the right inlet is left as it is: bare, the vector class (or, marked [`PD_LOG_MSG_VALUE`] or with
+///   nothing on the left inlet, the reverse scalar class); with an argument [`resolve_binop_right`] refuses it as it
+///   does for the other binops.
+///
+/// A message-only left inlet is the control desugar's: a `sig~` in front of it (the main inlet's scalar).
 pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
     use pdparse::{Arg, Edge, Node, NodeKind};
     let is_log = |n: &Node| n.kind == NodeKind::Object && n.name == "log~";
@@ -1428,6 +1442,10 @@ pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
     let mut p = patch.clone();
     let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     for n in patch.nodes.iter().filter(|n| is_log(n)) {
+        // The reverse scalar form keeps its marker (a signal base: nothing to rewrite on the right).
+        if log_msg_value(n) {
+            continue;
+        }
         let arg = n.args.first().map(|a| a.as_num().unwrap_or(0.0));
         let right: Vec<Edge> = patch
             .edges
@@ -1479,11 +1497,15 @@ pub(super) fn pd_log_tilde_inlets(patch: &Patch) -> Patch {
     p
 }
 
-/// libpd / pdlang mode `log~` (vanilla Pd's `log_tilde_perform` and `log_tilde_perform_scalar`, `Signal::LogBin`),
-/// after [`pd_log_tilde_inlets`]: inlet 0 is the value, a signal; the base is the numeric argument (scalar class), the
-/// message-driven right inlet ([`PD_LOG_MSG_BASE`], scalar class) or a signal on the right inlet (vector class).
-/// A left inlet with no signal is Pd's other forms (`log_tilde_perform_reversescalar` for a scalar value over a signal
-/// base, a scalar over a scalar): refused, never approximated.
+/// libpd / pdlang mode `log~` (vanilla Pd's `log_tilde_perform`, `log_tilde_perform_scalar` and
+/// `log_tilde_perform_reversescalar`, `Signal::LogBin`), after [`pd_log_tilde_inlets`]: inlet 0 is the value; the base
+/// is the numeric argument (scalar class), the message-driven right inlet ([`PD_LOG_MSG_BASE`], scalar class) or a
+/// signal on the right inlet (vector class).
+/// * A left inlet with nothing connected is the main inlet's scalar, 0 at creation: a constant 0 value. Over a signal
+///   base of an argument-less box that is the reverse scalar class; over a scalar base the scalar class, which gives
+///   -1000 (as Pd's one-sample `log_tilde_perform_scalar` copied over the block, or `scalarlog_tilde`'s promoted 0).
+/// * A left inlet the desugar fed with a message-driven `sig~` ([`PD_LOG_MSG_VALUE`]) over a signal base is the
+///   reverse scalar class; over a scalar base (no marker) the scalar class, Pd's two-scalar form.
 fn resolve_log(
     patch: &Patch,
     src: &pdparse::Node,
@@ -1498,32 +1520,20 @@ fn resolve_log(
             .iter()
             .any(|e| e.dst_node == src.index && e.dst_inlet == inlet)
     };
-    if !into(0) {
-        let right_sig = src.args.is_empty() && into(1);
-        return Err(format!(
-            "`log~` (node {}) has no signal on its left inlet{}: Pd's {} form is not lowered in libpd / pdlang mode",
+    let left_none = !into(0);
+    let left = if left_none {
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
+    } else {
+        resolve_signal(
+            patch,
             src.index,
-            if right_sig {
-                " and a signal on its right inlet"
-            } else {
-                ""
-            },
-            if right_sig {
-                "reverse scalar (`log_tilde_perform_reversescalar`, a scalar value over a signal base)"
-            } else {
-                "scalar-value"
-            },
-        ));
-    }
-    let left = resolve_signal(
-        patch,
-        src.index,
-        0,
-        oscs_order,
-        lops_order,
-        noises_order,
-        srp,
-    )?;
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?
+    };
     let right = resolve_binop_right(
         patch,
         src,
@@ -1535,6 +1545,7 @@ fn resolve_log(
     )?;
     let msg_base = matches!(src.args.first(), Some(pdparse::Arg::Sym(s)) if s == PD_LOG_MSG_BASE);
     let class = match (&right, msg_base) {
+        (BinRight::Signal(_), false) if left_none || log_msg_value(src) => LogClass::Reverse,
         (BinRight::Signal(_), false) => LogClass::Vector,
         _ => LogClass::Scalar,
     };

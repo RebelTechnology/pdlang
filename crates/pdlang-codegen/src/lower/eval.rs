@@ -366,7 +366,7 @@ pub(super) fn eval_node<'ctx>(
             pd_pow_tilde_f32(module, builder, f32t, l, r)
         }
         Signal::LogBin(_, left, right, class) => {
-            // libpd / pdlang mode `log~` (Pd's `log_tilde_perform` / `log_tilde_perform_scalar`): `l` = the value (inlet 0),
+            // libpd / pdlang mode `log~` (Pd's `log_tilde_perform` / `_scalar` / `_reversescalar`): `l` = the value (inlet 0),
             // the argument or the right inlet the base; the kernel is `pd_log_tilde_f32`.
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
@@ -377,6 +377,9 @@ pub(super) fn eval_node<'ctx>(
                     rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 )),
                 (BinRight::Signal(rs), LogClass::Vector) => LogBase::Vector(eval_node(
+                    rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
+                )),
+                (BinRight::Signal(rs), LogClass::Reverse) => LogBase::Reverse(eval_node(
                     rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 )),
             };
