@@ -30,10 +30,11 @@ In the order `full` runs them; each failing leg fails the tier.
 | `fmpd_gate_run`, per pd mode (`:480-493`) | FascinationMachine I-V vs vanilla Pd | `$PDLANG_FM_SRC`, `harness/baselines/fmpd-*.json` | FascinationMachine |
 | `tests_run` (`:575-607`) | the suite's tools' self-tests, `make -C tests extlib`, then `make -C tests validate check` | `tests/`, the OWL map (`OWL_HOSTMATH`) | the suite itself |
 | `fm_gate_run` (`:763-778`) | FascinationMachine I-V vs hvcc native + emcc (`PARITY MATCH`) | `$PDLANG_FM_SRC`, its parameter events (`harness/testdata/fm*`) | FascinationMachine |
+| `midi_gate_run` (`:888-898`) | hvcc's `test_midi.py` / `test_midi_out.py` vectors with host MIDI input vs the golden and hvcc native + emcc, thumbv7em linked (`harness/midi_vectors.py --midi-out --gate`) | hvcc's `tests/pd/midi*`, `harness/midi_test_events.txt`, the reference store's midi route | the one reader of the store's midi route, so a verify run checks its entries (the suite's `hvmidi.mk` rows use the suite's own hvcc oracle) |
 | `plib_gate_run` (`:836-848`) | the OWL library patches keep their verdict vs hvcc | `harness/plib/gate-patches.txt` | the Patch Library |
 
 The tiers outside `full` (`ci/run.sh:1009-1027`, `ci/README.md` "Tiers"): the wrappers of one leg each
-(`pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `tests`, `example`, `inexact-gate`, `pdcheck`);
+(`pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `midi-gate`, `tests`, `example`, `inexact-gate`, `pdcheck`);
 the report-only end-to-end runs `sweep` (the corpus at full strength), `pdref`, `plibpd`, `fm`, `plib` and
 `inexact`; `bench`, a measurement, which runs the benchmark scripts mounted from `PDLANG_BENCH_SRC`; and
 `cyclone-ext`, which checks the pdlang-cyclone repository at the tree `ci/cyclone.pin` names and runs its `make
