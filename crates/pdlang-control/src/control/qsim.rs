@@ -5498,6 +5498,14 @@ impl<'a> QSim<'a> {
         matches!(self.origin.get(&n.index), Some((_, c)) if c == "unpack")
     }
 
+    /// Is `n` the `__switchcase` of a user `sel` / `select` / `route` in a pd mode, which compares a float as Pd's
+    /// `==` does ([`super::sim::pd_float_hit`])? The switchcases inside other objects' expansions keep their own
+    /// compare.
+    fn pd_float_switch(&self, n: &Node) -> bool {
+        self.p.compat.follows_pd()
+            && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select" || c == "route")
+    }
+
     /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
     fn switchcase(
         &mut self,
@@ -5651,16 +5659,38 @@ impl<'a> QSim<'a> {
             QAtom::Id(v) => self.sel_id(n, msg, &v.clone(), out, depth),
             QAtom::F(QV::L(l)) => {
                 // run time: the first case whose hash equals the float's bits; a case no value the float can take
-                // has those bits is not generated ([`qrange`])
+                // has those bits is not generated ([`qrange`]). A pd-mode user box compares as libpd's `==` does
+                // ([`QSim::pd_float_switch`]): a zero case is `!(v != 0.0f)`, true for both zeros, any other float
+                // case has one bit pattern `==` to it (a NaN case is refused), a symbol box's case is never tested,
+                // and a NaN takes the first case: that test is `!(v < c || v > c)`, unless the value cannot be a NaN
                 let v = QV::L(*l);
                 let r = self.rng_v(out, &v);
+                let pd = self.pd_float_switch(n);
+                let pd_cases = super::sim::pd_float_cases(n);
+                let may_nan = !r.excludes_bits(f32::NAN.to_bits());
                 let mut chain = self.arm(out, |s, c| s.emit(node, k, msg, c, depth))?;
                 for i in (0..k).rev() {
-                    if r.varies() && r.excludes_bits(hashes[i]) {
+                    let bits = match pd_cases[i] {
+                        _ if !pd => hashes[i],
+                        Some(c) => c.to_bits(),
+                        None => continue,
+                    };
+                    let nan_first = pd && i == 0 && may_nan;
+                    if !nan_first && r.varies() && r.excludes_bits(bits) {
                         continue;
                     }
                     let a = self.arm(out, |s, a| s.emit(node, i, msg, a, depth))?;
-                    chain = vec![QStmt::If(QCond::BitsEq(v.clone(), hashes[i]), a, chain)];
+                    chain = if nan_first {
+                        let c = QV::K(f32::from_bits(bits));
+                        let lt = self.let_(out, QE::Bin(super::BinOp::Lt, v.clone(), c.clone()))?;
+                        let gt = self.let_(out, QE::Bin(super::BinOp::Gt, v.clone(), c))?;
+                        let ne = self.let_(out, QE::Bin(super::BinOp::LogOr, lt, gt))?;
+                        vec![QStmt::If(QCond::NonZero(ne), chain, a)]
+                    } else if pd && f32::from_bits(bits) == 0.0 {
+                        vec![QStmt::If(QCond::NonZero(v.clone()), chain, a)]
+                    } else {
+                        vec![QStmt::If(QCond::BitsEq(v.clone(), bits), a, chain)]
+                    };
                     self.nstmt += 1;
                 }
                 for s in chain {
@@ -5675,7 +5705,12 @@ impl<'a> QSim<'a> {
                     QAtom::F(QV::K(v)) => v.to_bits(),
                     QAtom::F(QV::L(_)) | QAtom::Id(_) => unreachable!(),
                 };
-                // The pd modes compare a float with the float cases only (`sel1_float`, `sel2_float`, `route_list`).
+                // A pd-mode user box compares a float as libpd's `==` does ([`QSim::pd_float_switch`]); the pd
+                // modes' other switchcases compare a float with the float cases only.
+                if let (true, QAtom::F(QV::K(x))) = (self.pd_float_switch(n), a) {
+                    let hit = super::sim::pd_float_hit(n, *x);
+                    return self.emit(node, hit.unwrap_or(k), msg, out, depth);
+                }
                 let float_key = self.p.compat.follows_pd() && matches!(a, QAtom::F(_));
                 for (i, hc) in hashes.iter().enumerate() {
                     if float_key && matches!(n.args[i], Arg::Sym(_)) {
@@ -8051,6 +8086,10 @@ mod listright_tests;
 #[cfg(test)]
 #[path = "listsel_tests.rs"]
 mod listsel_tests;
+
+#[cfg(test)]
+#[path = "qfeq_tests.rs"]
+mod qfeq_tests;
 
 #[cfg(test)]
 #[path = "listdollar_tests.rs"]
