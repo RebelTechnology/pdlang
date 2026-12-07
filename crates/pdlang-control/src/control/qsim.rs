@@ -2882,9 +2882,13 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, "an empty message box is not supported"));
             }
             // libpd / pdlang mode: `$k` names argument k of a symbol message or of one holding a run-time symbol
-            // (symvals.rs `pd_dollar_args`); any other message keeps hvcc's indexing of its atoms.
+            // (symvals.rs `pd_dollar_args`); any other message keeps hvcc's indexing of its atoms. A bang names none
+            // (`message_bang`, src/g_text.c: `binbuf_eval` with no atoms).
             let args = if self.p.compat.follows_pd() {
-                super::symvals::pd_dollar_args(msg)
+                match super::symvals::pd_dollar_args(msg) {
+                    [QAtom::Bang] => &[],
+                    a => a,
+                }
             } else {
                 msg
             };
