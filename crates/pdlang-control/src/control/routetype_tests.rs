@@ -250,8 +250,9 @@ fn hvcc_mode_keeps_hvccs_switchcase() {
 
 #[test]
 fn a_one_case_symbol_box_right_inlet_and_a_bad_float_message_are_refused() {
-    // Pd's `symbolinlet_new` replaces the one case: not lowered on either path (a float there is Pd's "inlet:
-    // expected 'symbol'"). On the static schedule a symbol message stops before, at the box's symbol refusal.
+    // Pd's `symbolinlet_new` replaces the one case: lowered on the run-time queue (`PD_ROUTE1`, symvals_tests.rs), not
+    // on the static schedule (a float there is Pd's "inlet: expected 'symbol'"), where a symbol message stops before,
+    // at the box's symbol refusal.
     let right = |head: &str, m: &str| {
         format!(
             "#X obj 0 0 loadbang;\n#X obj 0 0 {};\n#X msg 0 0 {};\n#X obj 0 0 route float;\n\
@@ -263,10 +264,9 @@ fn a_one_case_symbol_box_right_inlet_and_a_bad_float_message_are_refused() {
     const IN1: &str = "right inlet of a one-argument symbol `route`";
     for m in PD {
         for msg in ["symbol bar", "5"] {
-            // the queue's own refusal (the public build reports the static schedule's refusal of the metro)
-            let e =
-                build_queue(&desugar_gui(&pt(&right("metro 500", msg), m))).expect_err("refused");
-            assert!(e.contains(IN1), "{:?} queue [{}]: {}", m, msg, e);
+            // the queue sets the case (a float there is the "inlet: expected 'symbol'" post)
+            let q = build_queue(&desugar_gui(&pt(&right("metro 500", msg), m)));
+            assert!(q.is_ok(), "{:?} queue [{}]: {:?}", m, msg, q.err());
         }
         let e = ControlPlan::build(&insert_binop_vars(&pt(&right("t b", "5"), m)))
             .expect_err("refused");
