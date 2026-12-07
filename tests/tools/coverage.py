@@ -27,8 +27,9 @@ Each prints its percentage and exits 1 below the target.
   coverage.py --self-test
 
 covdiff: the lines that run A covers and run B does not, for checking a migration step (A: the old leg's compiles
-with an instrumented pdlang, B: the suite's, `make coverage-code`'s pdlang.lcov; docs/JUDGING.md). Each file is
-named from its first `crates/` component on (else from its last `src/`), so two worktrees' runs compare;
+with an instrumented pdlang, B: the suite's, `make coverage-code`'s pdlang.lcov; tests/README.md "Coverage, and
+moving a gate leg into the suite"). Each file is named from its first `crates/` component on (else from its last
+`src/`), so two worktrees' runs compare;
 --only keeps the files whose name matches REGEX (re.search). Prints one `<file>:<line>` per such line and a
 `covdiff:` total; exits 1 when there is any. Line numbers compare only when the two builds had the same sources.
 """

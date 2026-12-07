@@ -2,7 +2,7 @@
 
 The project's standing context for anyone working in this repository: read all
 of it before a change. How to build, test and get a change accepted in more
-detail: `CONTRIBUTING.md`; how a change is verified: `docs/JUDGING.md`.
+detail: `CONTRIBUTING.md`.
 
 ## 1. What this project is
 
@@ -34,7 +34,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   also needs spectrum and phase very close (`harness/pdref.py --spectrum`) and its row in `docs/DESIGN-compat.md`.
 - A unit test's fixtures (the probes, dumps and expected outputs only `cargo test` reads) live in its crate's
   `crates/<crate>/testdata/<topic>/`; `harness/testdata/<topic>/` holds only what a corpus, gate leg, self-test or
-  the `pdref` tier reads (`docs/DESIGN-suite-legs.md` 7.6). Evidence (results, logs, measurements) goes outside the project tree (never committed), cited by path.
+  the `pdref` tier reads (`docs/DESIGN-suite-legs.md` 7.3, 7.4). Evidence (results, logs, measurements) goes outside the project tree (never committed), cited by path.
 - A change that moves an object's status edits its row in `docs/STATUS.md` (protocol at its end) and regenerates
   `docs/OBJECTS.md` (`python3 harness/gen_objects.py > docs/OBJECTS.md`) in the same commit; `full` fails if they disagree.
 - Diagnostics are an interface: do not change an existing error text unless the task says so. The driver follows clang conventions.

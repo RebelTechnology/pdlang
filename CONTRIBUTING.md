@@ -2,8 +2,7 @@
 
 pdlang is a native, LLVM-backed compiler for Pure Data patches. This page is how
 to build it, test it and get a change accepted. The user's view is in
-[docs/USER-GUIDE.md](docs/USER-GUIDE.md); how a change is verified before it is
-accepted is in [docs/JUDGING.md](docs/JUDGING.md).
+[docs/USER-GUIDE.md](docs/USER-GUIDE.md).
 
 ## Layout
 

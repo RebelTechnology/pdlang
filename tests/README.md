@@ -685,8 +685,8 @@ cache. `make coverage-code` also writes the per-line export `$BUILD/cov/pdlang.l
 (`$BUILD/cov/target/release/pdlang`).
 
 A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/<family>/`), and the leg is deleted in the same
-change. The legs still outside the suite, what of each moves, the mechanisms a move needs and the steps in order:
-`docs/DESIGN-suite-legs.md`. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
+change. What `ci/run.sh full` runs beside the suite, the checks that are suite rows and as which families, and the
+generators kept outside `tests/`: `docs/DESIGN-suite-legs.md` sections 1-3. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar
 per pd mode from a list of each row's dB, and with `--reasons` the `deviations.tsv` lines of those bars). The
 block units and reblocked canvases (`fft~`, `ifft~`, `rfft~`, `rifft~`, `framp~`, `block~ N [overlap]` and what runs
 inside it) are `cases/blockunit.mk`: a row matching Pd bit for bit is `exact`, one below it an `snr` bar of at least
@@ -703,6 +703,14 @@ base's leg run with the instrumented pdlang above. For a plibpd leg (`harness/pl
 
 makes it: plibpd in both pd modes on the rows file ROWS (the leg's `<row>/<row>.pd` paths, from a detached worktree of
 the base under the scratch dir) with BIN, that instrumented pdlang, every process writing a profile, merged and
-exported to `OUT/leg.lcov` with the Makefile's `-ignore-filename-regex`. The whole method, with what a listed line needs: `docs/JUDGING.md`
-section 9. `python3 tests/tools/coverage.py --self-test` tests covdiff and the behaviour reading's rules (two-word objects, no
+exported to `OUT/leg.lcov` with the Makefile's `-ignore-filename-regex`. For any other leg: run the base's leg, its
+own runner and rows, from a detached worktree of the base with that instrumented pdlang (one binary for both runs
+keeps the line numbers comparable; with no `crates/**` change the base's sources are the change's), each pdlang
+process with `LLVM_PROFILE_FILE=<dir>/%p.profraw`, then `llvm-profdata merge` the profiles and `llvm-cov export
+-format=lcov` them with the Makefile's `-ignore-filename-regex`. The move is safe when covdiff lists no line, or each
+listed line is covered by a row the change adds or reached only by a driver path the suite does not take (the suite
+compiles with `-c`, the plibpd legs with `render-emit-ctx --host-receive-all`, a sweep leg also its wasm32 and
+thumbv7em emits), named in the change's description. Quote `make coverage-behaviour` and `make coverage-code`
+(two runs: `coverage-behaviour` exits 1 while below its target, which stops one `make` before `coverage-code`) in
+the base and in the change: a move should lower neither. `python3 tests/tools/coverage.py --self-test` tests covdiff and the behaviour reading's rules (two-word objects, no
 cells for `pd`, `compiles` rows as no behaviour; the `tests` leg runs it).
