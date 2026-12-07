@@ -883,6 +883,9 @@ mod pdpipe_tests;
 /// Pd's `garray` method messages to a table's name (`const`, the refused selectors) and the `[$0] -> [; $1-NAME(` box.
 #[cfg(test)]
 mod constmsg_tests;
+/// A message box's `$k` past its incoming message: Pd's post and 0 in the pd modes, hvcc mode's refusal.
+#[cfg(test)]
+mod msgrange_tests;
 /// Every warning's name, the `collect` / `emit` sink, and the extra words of a send / receive.
 #[cfg(test)]
 mod named_warnings_tests;

@@ -3028,11 +3028,11 @@ impl<'a> QSim<'a> {
         })
     }
 
-    /// `-fhost-gui` (libpd / pdlang mode): Pd's `binbuf_eval` on a `$k` past the incoming message's `args.len()`
-    /// atoms (src/m_binbuf.c): it posts `error: $k: argument number out of range` and uses 0, so a clicked `msg`
-    /// (`message_click`, one float 0) with a `$2` runs as Pd's does. One post per such `$k`, in the part's order, is
+    /// libpd / pdlang mode: Pd's `binbuf_eval` on a `$k` past the incoming message's `args.len()` atoms
+    /// (src/m_binbuf.c): it posts `error: $k: argument number out of range` and uses 0 (as for a `-fhost-gui`
+    /// click, `message_click`'s one float 0, into a box with a `$2`). One post per such `$k`, in the part's order, is
     /// pushed to `out`, and the arguments padded with 0 up to the highest are returned; `None` when no `$k` is past
-    /// them, and in every build without the flag (the box keeps its refusal, [`Self::box_atoms`]).
+    /// them, and in hvcc mode (the box keeps hvcc's refusal, [`Self::box_atoms`]).
     fn pd_dollar_posts(
         &mut self,
         n: &Node,
@@ -3040,7 +3040,7 @@ impl<'a> QSim<'a> {
         args: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<Option<Vec<QAtom>>, String> {
-        if !(self.p.compat.follows_pd() && super::host_opts().host_gui) {
+        if !self.p.compat.follows_pd() {
             return Ok(None);
         }
         let past: Vec<usize> = parse_msg_tokens(n, part, true)?
@@ -3054,12 +3054,14 @@ impl<'a> QSim<'a> {
             return Ok(None);
         };
         for k in past {
-            let text = format!("${}: argument number out of range", k);
             self.push(
                 out,
                 QStmt::Print {
                     label: "error".to_string(),
-                    atoms: text.split(' ').map(|w| QAtom::Sym(w.to_string())).collect(),
+                    atoms: super::msg::pd_range_words(k)
+                        .into_iter()
+                        .map(QAtom::Sym)
+                        .collect(),
                 },
             )?;
         }

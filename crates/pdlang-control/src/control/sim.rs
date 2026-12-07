@@ -2373,7 +2373,8 @@ impl<'a> Sim<'a> {
                 }
                 for part in split_msg(n)?.local {
                     let body = super::msg::parse_msg_tokens_pd(on, &part, allow, pd)?;
-                    let mut m = substitute(on, &body, msg)?;
+                    let (mut m, past) = substitute(on, &body, msg, self.patch.compat.follows_pd())?;
+                    self.pd_range_posts(on, msg.len(), past, cur, ops)?;
                     if pd {
                         m = pd_box_msg(m);
                     }
@@ -2382,7 +2383,8 @@ impl<'a> Sim<'a> {
                 return Ok(());
             }
             let body = super::msg::parse_msg_body_pd(n, allow, pd)?;
-            let mut m = substitute(n, &body, msg)?;
+            let (mut m, past) = substitute(n, &body, msg, self.patch.compat.follows_pd())?;
+            self.pd_range_posts(n, msg.len(), past, cur, ops)?;
             if m.is_empty() {
                 return Err(cerr(n, "an empty message box is not supported"));
             }
@@ -3257,6 +3259,48 @@ impl<'a> Sim<'a> {
         cur: Option<usize>,
         ops: &mut Vec<CtlOp>,
     ) -> Result<(), String> {
+        let refusal = format!(
+            "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
+             modelled by the static schedule",
+            n.name,
+            words.join(" ")
+        );
+        self.pd_error_post(n, words, refusal, cur, ops)
+    }
+
+    /// Pd's `error: $k: argument number out of range` post (src/m_binbuf.c `binbuf_eval`) for each `$k` of `past`
+    /// (in the message's order: [`super::msg::substitute`], which used 0 for each) that message box `n` read past
+    /// its incoming `len`-atom message; posted as [`Self::pd_error_post`] does, before the box sends.
+    fn pd_range_posts(
+        &mut self,
+        n: &Node,
+        len: usize,
+        past: Vec<usize>,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        for k in past {
+            let refusal = format!(
+                "`${}` beyond the incoming {}-atom message, from a scheduled del bang, which vanilla Pd answers \
+                 with \"${}: argument number out of range\", is not modelled by the static schedule",
+                k, len, k
+            );
+            self.pd_error_post(n, super::msg::pd_range_words(k), refusal, cur, ops)?;
+        }
+        Ok(())
+    }
+
+    /// One of Pd's console errors (`words`) posted from box `n`, as an `error` print. On the timed path it is an
+    /// event at the current time, as a `print`'s is there; at the loadbang instant an op; from a scheduled dispatch
+    /// the static schedule refuses it with `refusal` unless the pd modes' lifted build folds the dispatch.
+    fn pd_error_post(
+        &mut self,
+        n: &Node,
+        words: Vec<String>,
+        refusal: String,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
         if self.tq.is_some() {
             let now = self.tq().now.clone();
             let npd = self.tq().now_pd;
@@ -3274,15 +3318,7 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         if cur.is_some() && !(self.line_static && self.pd_static()) {
-            return Err(cerr(
-                n,
-                &format!(
-                    "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
-                     modelled by the static schedule",
-                    n.name,
-                    words.join(" ")
-                ),
-            ));
+            return Err(cerr(n, &refusal));
         }
         ops.push(CtlOp::Print {
             label: "error".to_string(),
