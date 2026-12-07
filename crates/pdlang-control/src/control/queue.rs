@@ -2276,6 +2276,8 @@ impl<'a> QMachine<'a> {
         }
     }
 
+    /// Run a body's statements in order: one `match` on the statement, each arm calling the function of its
+    /// family (the pd modes' `line~` arms before hvcc's, by the same guard).
     pub(super) fn walk(&mut self, body: &'a [QStmt], ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
         for s in body {
             // A pending `Recur` unwinds every enclosing body up to its `Loop` (no statement after the
@@ -2285,574 +2287,705 @@ impl<'a> QMachine<'a> {
             }
             match s {
                 QStmt::Let(i, e) => {
-                    let v = match e {
-                        QE::Load(c) => self.cells[*c as usize],
-                        QE::Bin(op, a, b) => rt_binop(*op, Self::val(loc, a), Self::val(loc, b)),
-                        QE::Sr => self.sr as f32,
-                        QE::Now => ts as f32,
-                        QE::Pay(j) => pay[*j as usize],
-                        QE::Floor(a) => Self::val(loc, a).floor(),
-                        QE::Ceil(a) => Self::val(loc, a).ceil(),
-                        QE::Un(op, a) => rt_unop(*op, Self::val(loc, a)),
-                        QE::Rand(c) => {
-                            let (s, f) = random_step(self.cells[*c as usize].to_bits());
-                            self.cells[*c as usize] = f32::from_bits(s);
-                            f
-                        }
-                        QE::PdRand(c) => {
-                            let (s, f) = pd_random_step(
-                                self.cells[*c as usize].to_bits(),
-                                self.cells[*c as usize + 1],
-                            );
-                            self.cells[*c as usize] = f32::from_bits(s);
-                            f
-                        }
-                        QE::TabRead(t, a) => {
-                            self.p.tables[*t as usize][Self::val(loc, a) as u32 as usize]
-                        }
-                        QE::PdLineVal(c) => self.pl_value(*c as usize),
-                        QE::PdLineDone(c) => {
-                            if pd_line_done(self.pl_since(*c as usize)) {
-                                1.0
-                            } else {
-                                0.0
-                            }
-                        }
-                        QE::PdLineGo(c) => pd_line_go(self.pl_since(*c as usize)),
-                        QE::Expr(e, xs) => {
-                            let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
-                            crate::expr::cfold::eval_rt(e, &a)
-                        }
-                        QE::PdExpr(e, xs) => {
-                            let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
-                            crate::expr::pdfold::eval_rt(e, &a)
-                        }
-                        QE::PdIdx(len, a) => pd_tab_index(*len, Self::val(loc, a)) as f32,
-                        QE::CellAt(base, len, a) => {
-                            let i = (Self::val(loc, a) as u32).min(len.saturating_sub(1));
-                            self.cells[(*base + i) as usize]
-                        }
-                        // Pd's control `tabread4`.
-                        QE::PdTab4(t, a) => {
-                            pd_tabread4(&self.p.tables[*t as usize], Self::val(loc, a))
-                        }
-                        QE::Cell4(base, len, a) => pd_tabread4(
-                            &self.cells[*base as usize..(*base + *len) as usize],
-                            Self::val(loc, a),
-                        ),
-                        // `array sum` / `max` / `min` over a run-time-written table.
-                        QE::CellRange(op, base, len, o, k) => cell_range_value(
-                            *op,
-                            &self.cells[*base as usize..(*base + *len) as usize],
-                            Self::val(loc, o),
-                            Self::val(loc, k),
-                        ),
-                        // The readers of a table whose length is a run-time value (the test writes the host's points
-                        // into the table's cells, inside its block).
-                        QE::CellAtL(base, n, a) => {
-                            let n = Self::val(loc, n) as u32;
-                            self.cells[(*base + pd_tab_index(n, Self::val(loc, a))) as usize]
-                        }
-                        QE::CellRangeL(op, base, n, o, k) => {
-                            let n = Self::val(loc, n) as u32;
-                            cell_range_value(
-                                *op,
-                                &self.cells[*base as usize..(*base + n) as usize],
-                                Self::val(loc, o),
-                                Self::val(loc, k),
-                            )
-                        }
-                        QE::Cell4L(base, n, a) => {
-                            let n = Self::val(loc, n) as u32;
-                            pd_tabread4(
-                                &self.cells[*base as usize..(*base + n) as usize],
-                                Self::val(loc, a),
-                            )
-                        }
-                        // `array quantile` / `array random`'s walk and draw.
-                        QE::CellQuant(base, len, o, k, f) => {
-                            let d = &self.cells[*base as usize..(*base + *len) as usize];
-                            let (o, k) =
-                                cell_range_bounds(*len, Self::val(loc, o), Self::val(loc, k));
-                            pd_array_quantile(d, o, k, Self::val(loc, f))
-                        }
-                        QE::PdArrRand(c) => {
-                            let (s, f) = pd_array_random_step(self.cells[*c as usize].to_bits());
-                            self.cells[*c as usize] = f32::from_bits(s);
-                            f
-                        }
-                        QE::PdTimer(c) => {
-                            let lo = self.cells[*c as usize].to_bits() as u64;
-                            let hi = self.cells[*c as usize + 1].to_bits() as u64;
-                            let unit = self.p.timer_unit(*c);
-                            match self.sc {
-                                // `(float)(cur - start) / (per * 2^k)`, start the i64 in the cells.
-                                // `(float)(cur - start) / (float)(14112 << k)` ([`sclock_timer_ms`]).
-                                Some(c) => {
-                                    let d = self.pcur as i64 - (lo | (hi << 32)) as i64;
-                                    sclock_timer_ms_u(d, unit, c)
-                                }
-                                None => super::pd_timer_value_u(
-                                    self.pcur,
-                                    f64::from_bits(lo | (hi << 32)),
-                                    unit,
-                                ),
-                            }
-                        }
-                        QE::PdVSnap(c) => {
-                            let c = *c as usize;
-                            let xt = self.pl_word(c + VSNAP_XT as usize);
-                            let i = match self.sc {
-                                Some(_) => pd_vsnap_index_sc(self.pcur as i64 - xt as i64, self.us),
-                                None => pd_vsnap_index(self.pcur - f64::from_bits(xt), self.sr),
-                            };
-                            self.cells[c + VSNAP_HELD as usize + i]
-                        }
-                    };
+                    let v = self.let_value(e, ts, pay, loc);
                     loc[*i as usize] = v;
                 }
-                QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
-                QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
-                QStmt::PdSeed { cell, f } => {
-                    self.cells[*cell as usize] =
-                        f32::from_bits(super::pd_random_seed_of(Self::val(loc, f)))
+                QStmt::Store(..)
+                | QStmt::SetBits { .. }
+                | QStmt::PdSeed { .. }
+                | QStmt::HvPhase { .. } => self.walk_cells(s, loc),
+                QStmt::PdLineRamp { .. } | QStmt::PdLineInv(_) | QStmt::PdLineStop(_) => {
+                    self.walk_pd_line(s, loc)
                 }
-                QStmt::HvPhase { cell, f } => {
-                    self.cells[*cell as usize] =
-                        f32::from_bits(super::phasor_phase_bits(Self::val(loc, f)))
+                QStmt::PdVline { .. } | QStmt::PdTimerSet(_) => self.walk_pd_clock(s, loc),
+                QStmt::LineSet { .. } | QStmt::LineStop(_) if self.p.pd => {
+                    self.walk_pd_line_tilde(s, ts, loc)
                 }
-                QStmt::PdLineRamp { cell, f } => {
-                    let c = *cell as usize;
-                    let f = Self::val(loc, f);
-                    let past = match self.sc {
-                        Some(_) => self.pcur as i64 > self.pl_word(c + PL_TTIME as usize) as i64,
-                        None => self.pcur > f64::from_bits(self.pl_word(c + PL_TTIME as usize)),
-                    };
-                    let s = if past {
-                        self.cells[c + PL_TARGET as usize]
-                    } else {
-                        self.pl_value(c)
-                    };
-                    self.cells[c + PL_SET as usize] = s;
-                    let in1 = self.cells[c + PL_IN1 as usize];
-                    let (now, tt) = match self.sc {
-                        Some(k) => {
-                            let now = self.pcur as i64;
-                            (now as u64, (now + sclock_units(in1, k)) as u64)
-                        }
-                        None => (
-                            self.pcur.to_bits(),
-                            (self.pcur + super::PD_UNITS_PER_MS * in1 as f64).to_bits(),
-                        ),
-                    };
-                    self.pl_set_word(c + PL_PREV as usize, now);
-                    self.pl_set_word(c + PL_TTIME as usize, tt);
-                    self.cells[c + PL_TARGET as usize] = f;
+                QStmt::LineSet { .. } | QStmt::LineStop(_) => self.walk_hv_line(s, loc),
+                QStmt::SetInc { .. } => self.walk_cells(s, loc),
+                QStmt::If(..) => self.walk_branch(s, ts, pay, loc),
+                QStmt::Print { .. } | QStmt::HostSend { .. } => self.walk_trace(s, ts, loc),
+                QStmt::Sched { .. } => self.walk_sched(s, ts, loc),
+                QStmt::Clear(_)
+                | QStmt::Flush(_)
+                | QStmt::SetMs { .. }
+                | QStmt::SetSamples { .. } => self.walk_delay(s, ts, loc),
+                QStmt::Call { .. } => self.walk_branch(s, ts, pay, loc),
+                QStmt::StoreAt { .. } | QStmt::Fill { .. } | QStmt::Normalize { .. } => {
+                    self.walk_cells(s, loc)
                 }
-                QStmt::PdLineInv(c) => {
-                    let c = *c as usize;
-                    let w = self.pl_word(c + PL_TTIME as usize);
-                    let d = match self.sc {
-                        Some(_) => (w as i64 - self.pcur as i64) as f64,
-                        None => f64::from_bits(w) - self.pcur,
-                    };
-                    self.pl_set_word(c + PL_INV as usize, (1.0 / d).to_bits());
+                QStmt::Loop { .. } | QStmt::Recur(_) => self.walk_loop(s, ts, pay, loc),
+                QStmt::Reentrant { .. } | QStmt::CallSelf { .. } => {
+                    self.walk_reentrant(s, ts, pay, loc)
                 }
-                QStmt::PdLineStop(c) => {
-                    let c = *c as usize;
-                    let w = self.pl_word(c + PL_TTIME as usize);
-                    let over = match self.sc {
-                        Some(_) => self.pcur as i64 >= w as i64,
-                        None => self.pcur >= f64::from_bits(w),
-                    };
-                    let s = if over {
-                        self.cells[c + PL_TARGET as usize]
-                    } else {
-                        self.pl_value(c)
-                    };
-                    self.cells[c + PL_SET as usize] = s;
-                    self.cells[c + PL_TARGET as usize] = s;
+                QStmt::ExtCall { .. } => self.walk_ext(s, ts, pay, loc),
+            }
+        }
+    }
+
+    /// A `Let`'s value: the loads, arithmetic and random draws here, a table or cell reader in
+    /// [`Self::let_cells`], Pd's clock readers in [`Self::let_clock`].
+    fn let_value(&mut self, e: &QE, ts: u32, pay: &[f32], loc: &[f32]) -> f32 {
+        match e {
+            QE::Load(c) => self.cells[*c as usize],
+            QE::Bin(op, a, b) => rt_binop(*op, Self::val(loc, a), Self::val(loc, b)),
+            QE::Sr => self.sr as f32,
+            QE::Now => ts as f32,
+            QE::Pay(j) => pay[*j as usize],
+            QE::Floor(a) => Self::val(loc, a).floor(),
+            QE::Ceil(a) => Self::val(loc, a).ceil(),
+            QE::Un(op, a) => rt_unop(*op, Self::val(loc, a)),
+            QE::Rand(c) => {
+                let (s, f) = random_step(self.cells[*c as usize].to_bits());
+                self.cells[*c as usize] = f32::from_bits(s);
+                f
+            }
+            QE::PdRand(c) => {
+                let (s, f) = pd_random_step(
+                    self.cells[*c as usize].to_bits(),
+                    self.cells[*c as usize + 1],
+                );
+                self.cells[*c as usize] = f32::from_bits(s);
+                f
+            }
+            QE::TabRead(t, a) => self.p.tables[*t as usize][Self::val(loc, a) as u32 as usize],
+            QE::PdLineVal(c) => self.pl_value(*c as usize),
+            QE::PdLineDone(c) => {
+                if pd_line_done(self.pl_since(*c as usize)) {
+                    1.0
+                } else {
+                    0.0
                 }
-                QStmt::PdVline { cell, cap, f } => {
-                    let c = *cell as usize;
-                    let cells = &mut self.cells[c..c + super::vline::vline_words(*cap) as usize];
-                    match f {
-                        Some(f) => {
-                            let now = match self.sc {
-                                Some(k) => self.pcur as i64 as f64 / sclock_ms_unit(k) as f64,
-                                None => self.pcur / super::PD_UNITS_PER_MS,
-                            };
-                            let f = Self::val(loc, f);
-                            if super::vline::vline_float(cells, *cap, f, now)
-                                && cells[super::vline::VL_OVF as usize].to_bits() == 0
-                            {
-                                cells[super::vline::VL_OVF as usize] = f32::from_bits(1);
-                                let pts = match self.sc {
-                                    Some(_) => sclock_sample(self.pcur as i64, self.us),
-                                    None => super::pd_print_ts(self.pcur, self.sr),
-                                };
-                                let text = super::vline::VLINE_OVERFLOW_TEXT;
-                                self.prints.push((
-                                    pts,
-                                    super::vline::VLINE_OVERFLOW_LABEL.to_string(),
-                                    text.iter().map(|s| TVal::S(s.to_string())).collect(),
-                                ));
-                            }
-                        }
-                        None => super::vline::vline_stop(cells),
+            }
+            QE::PdLineGo(c) => pd_line_go(self.pl_since(*c as usize)),
+            QE::Expr(e, xs) => {
+                let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
+                crate::expr::cfold::eval_rt(e, &a)
+            }
+            QE::PdExpr(e, xs) => {
+                let a: Vec<f32> = xs.iter().map(|x| Self::val(loc, x)).collect();
+                crate::expr::pdfold::eval_rt(e, &a)
+            }
+            QE::PdIdx(..)
+            | QE::CellAt(..)
+            | QE::PdTab4(..)
+            | QE::Cell4(..)
+            | QE::CellRange(..)
+            | QE::CellAtL(..)
+            | QE::CellRangeL(..)
+            | QE::Cell4L(..)
+            | QE::CellQuant(..)
+            | QE::PdArrRand(_) => self.let_cells(e, loc),
+            QE::PdTimer(_) | QE::PdVSnap(_) => self.let_clock(e),
+        }
+    }
+
+    /// A `Let`'s table or cell reader: Pd's table index, the cell and table points and ranges (a fixed length or a
+    /// run-time one), `array quantile` and `array random`.
+    fn let_cells(&mut self, e: &QE, loc: &[f32]) -> f32 {
+        match e {
+            QE::PdIdx(len, a) => pd_tab_index(*len, Self::val(loc, a)) as f32,
+            QE::CellAt(base, len, a) => {
+                let i = (Self::val(loc, a) as u32).min(len.saturating_sub(1));
+                self.cells[(*base + i) as usize]
+            }
+            // Pd's control `tabread4`.
+            QE::PdTab4(t, a) => pd_tabread4(&self.p.tables[*t as usize], Self::val(loc, a)),
+            QE::Cell4(base, len, a) => pd_tabread4(
+                &self.cells[*base as usize..(*base + *len) as usize],
+                Self::val(loc, a),
+            ),
+            // `array sum` / `max` / `min` over a run-time-written table.
+            QE::CellRange(op, base, len, o, k) => cell_range_value(
+                *op,
+                &self.cells[*base as usize..(*base + *len) as usize],
+                Self::val(loc, o),
+                Self::val(loc, k),
+            ),
+            // The readers of a table whose length is a run-time value (the test writes the host's points
+            // into the table's cells, inside its block).
+            QE::CellAtL(base, n, a) => {
+                let n = Self::val(loc, n) as u32;
+                self.cells[(*base + pd_tab_index(n, Self::val(loc, a))) as usize]
+            }
+            QE::CellRangeL(op, base, n, o, k) => {
+                let n = Self::val(loc, n) as u32;
+                cell_range_value(
+                    *op,
+                    &self.cells[*base as usize..(*base + n) as usize],
+                    Self::val(loc, o),
+                    Self::val(loc, k),
+                )
+            }
+            QE::Cell4L(base, n, a) => {
+                let n = Self::val(loc, n) as u32;
+                pd_tabread4(
+                    &self.cells[*base as usize..(*base + n) as usize],
+                    Self::val(loc, a),
+                )
+            }
+            // `array quantile` / `array random`'s walk and draw.
+            QE::CellQuant(base, len, o, k, f) => {
+                let d = &self.cells[*base as usize..(*base + *len) as usize];
+                let (o, k) = cell_range_bounds(*len, Self::val(loc, o), Self::val(loc, k));
+                pd_array_quantile(d, o, k, Self::val(loc, f))
+            }
+            QE::PdArrRand(c) => {
+                let (s, f) = pd_array_random_step(self.cells[*c as usize].to_bits());
+                self.cells[*c as usize] = f32::from_bits(s);
+                f
+            }
+            _ => unreachable!("let_cells reads the table and cell readers"),
+        }
+    }
+
+    /// A `Let`'s reader of Pd's clock: a `timer`'s elapsed time, a `vsnapshot~`'s held sample.
+    fn let_clock(&self, e: &QE) -> f32 {
+        match e {
+            QE::PdTimer(c) => {
+                let lo = self.cells[*c as usize].to_bits() as u64;
+                let hi = self.cells[*c as usize + 1].to_bits() as u64;
+                let unit = self.p.timer_unit(*c);
+                match self.sc {
+                    // `(float)(cur - start) / (per * 2^k)`, start the i64 in the cells.
+                    // `(float)(cur - start) / (float)(14112 << k)` ([`sclock_timer_ms`]).
+                    Some(c) => {
+                        let d = self.pcur as i64 - (lo | (hi << 32)) as i64;
+                        sclock_timer_ms_u(d, unit, c)
+                    }
+                    None => {
+                        super::pd_timer_value_u(self.pcur, f64::from_bits(lo | (hi << 32)), unit)
                     }
                 }
-                QStmt::PdTimerSet(c) => {
-                    // The i64 `cur` itself.
-                    let b = match self.sc {
-                        Some(_) => self.pcur as i64 as u64,
-                        None => self.pcur.to_bits(),
-                    };
-                    self.cells[*c as usize] = f32::from_bits(b as u32);
-                    self.cells[*c as usize + 1] = f32::from_bits((b >> 32) as u32);
-                }
-                // sLine_onMessage HV_SIMD_NONE ([L4]); n is kept as the cell's i32 bits.
-                // The pd-mode line~'s seven cells (ticksleft and retarget as i32 bits).
-                QStmt::LineSet { cell, v, ms } if self.p.pd => {
-                    let c = *cell as usize;
-                    let mut l = self.pd_line(c);
-                    let (v, ms) = (Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)));
-                    // A region's `line~` counts its ramp in runs of its canvas (a patch with a region delivers only
-                    // at a tick start). pdlang mode, delivered mid-tick: the ramp starts here.
-                    if let Some((_, b)) = self.p.line_blocks.iter().find(|(c0, _)| *c0 == *cell) {
-                        l.msg_at(v, ms, self.sr, *b);
-                    } else if self.sc.is_some() && ts & 63 != 0 {
-                        l.msg_mid(v, ms, self.sr, ts & 63);
-                    } else {
-                        l.msg(v, ms, self.sr);
+            }
+            QE::PdVSnap(c) => {
+                let c = *c as usize;
+                let xt = self.pl_word(c + VSNAP_XT as usize);
+                let i = match self.sc {
+                    Some(_) => pd_vsnap_index_sc(self.pcur as i64 - xt as i64, self.us),
+                    None => pd_vsnap_index(self.pcur - f64::from_bits(xt), self.sr),
+                };
+                self.cells[c + VSNAP_HELD as usize + i]
+            }
+            _ => unreachable!("let_clock reads a timer and a vsnapshot~"),
+        }
+    }
+
+    /// A store into the cells: a value, bits, a seed or phase, the `osc~` increment, a run-time-written table's
+    /// point, fill and normalize.
+    fn walk_cells(&mut self, s: &QStmt, loc: &[f32]) {
+        match s {
+            QStmt::Store(c, v) => self.cells[*c as usize] = Self::val(loc, v),
+            QStmt::SetBits { cell, bits } => self.cells[*cell as usize] = f32::from_bits(*bits),
+            QStmt::PdSeed { cell, f } => {
+                self.cells[*cell as usize] =
+                    f32::from_bits(super::pd_random_seed_of(Self::val(loc, f)))
+            }
+            QStmt::HvPhase { cell, f } => {
+                self.cells[*cell as usize] =
+                    f32::from_bits(super::phasor_phase_bits(Self::val(loc, f)))
+            }
+            // The osc~ increment, kept as the cell's bits (the IR stores an i32 there).
+            QStmt::SetInc { cell, f } => {
+                let inc = (Self::val(loc, f) as f64 * (4294967296.0 / self.sr)) as i32;
+                self.cells[*cell as usize] = f32::from_bits(inc as u32);
+            }
+            // A run-time-written table's point.
+            QStmt::StoreAt { base, len, idx, v } => {
+                let i = (Self::val(loc, idx) as u32).min(len.saturating_sub(1));
+                self.cells[(*base + i) as usize] = Self::val(loc, v);
+            }
+            QStmt::Fill { base, len, v } => {
+                let x = Self::val(loc, v);
+                self.cells[*base as usize..(*base + *len) as usize].fill(x);
+            }
+            QStmt::Normalize { base, len, f } => {
+                // `pd_garray_normalize` applies Pd's `f <= 0` -> 1 to the message-time factor.
+                let f = Self::val(loc, f);
+                super::pd_garray_normalize(
+                    &mut self.cells[*base as usize..(*base + *len) as usize],
+                    f,
+                );
+            }
+            _ => unreachable!("walk_cells runs the cell stores"),
+        }
+    }
+
+    /// The pd modes' control `line`: a ramp, its inverse time, a stop.
+    fn walk_pd_line(&mut self, s: &QStmt, loc: &[f32]) {
+        match s {
+            QStmt::PdLineRamp { cell, f } => {
+                let c = *cell as usize;
+                let f = Self::val(loc, f);
+                let past = match self.sc {
+                    Some(_) => self.pcur as i64 > self.pl_word(c + PL_TTIME as usize) as i64,
+                    None => self.pcur > f64::from_bits(self.pl_word(c + PL_TTIME as usize)),
+                };
+                let s = if past {
+                    self.cells[c + PL_TARGET as usize]
+                } else {
+                    self.pl_value(c)
+                };
+                self.cells[c + PL_SET as usize] = s;
+                let in1 = self.cells[c + PL_IN1 as usize];
+                let (now, tt) = match self.sc {
+                    Some(k) => {
+                        let now = self.pcur as i64;
+                        (now as u64, (now + sclock_units(in1, k)) as u64)
                     }
-                    self.set_pd_line(c, l);
-                }
-                QStmt::LineStop(cell) if self.p.pd => {
-                    let c = *cell as usize;
-                    let mut l = self.pd_line(c);
-                    if self.sc.is_some() && ts & 63 != 0 {
-                        l.stop_mid();
-                    } else {
-                        l.stop();
-                    }
-                    self.set_pd_line(c, l);
-                }
-                QStmt::LineSet { cell, v, ms } => {
-                    let c = *cell as usize;
-                    let v = Self::val(loc, v);
-                    match ms {
-                        Some(ms) => {
-                            let n_old = self.cells[c].to_bits() as i32;
-                            let (x, m, t) =
-                                (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
-                            let x = if n_old > 0 { x + m } else { t };
-                            let n = ms2samples(Self::val(loc, ms), self.sr) as i32;
-                            self.cells[c] = f32::from_bits(n as u32);
-                            self.cells[c + 1] = x;
-                            self.cells[c + 2] = (v - x) / (n as f32);
-                            self.cells[c + 3] = v;
-                        }
-                        None => {
-                            self.cells[c] = f32::from_bits(0);
-                            self.cells[c + 1] = v;
-                            self.cells[c + 2] = 0.0;
-                            self.cells[c + 3] = v;
-                        }
-                    }
-                }
-                QStmt::LineStop(cell) => {
-                    let c = *cell as usize;
-                    let n_old = self.cells[c].to_bits() as i32;
-                    let (x, m, t) = (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
-                    let x = if n_old > 0 { x + m } else { t };
-                    self.cells[c] = f32::from_bits(0);
-                    self.cells[c + 1] = x;
-                    self.cells[c + 2] = 0.0;
-                    self.cells[c + 3] = x;
-                }
-                // The osc~ increment, kept as the cell's bits (the IR stores an i32 there).
-                QStmt::SetInc { cell, f } => {
-                    let inc = (Self::val(loc, f) as f64 * (4294967296.0 / self.sr)) as i32;
-                    self.cells[*cell as usize] = f32::from_bits(inc as u32);
-                }
-                QStmt::If(c, a, b) => {
-                    let yes = match c {
-                        QCond::BitsEq(v, h) => Self::val(loc, v).to_bits() == *h,
-                        QCond::NonZero(v) => Self::val(loc, v) != 0.0,
-                        QCond::TabIn(v, len) => {
-                            let f = Self::val(loc, v);
-                            f >= 0.0 && f < *len as f32
-                        }
-                    };
-                    self.walk(if yes { a } else { b }, ts, pay, loc);
-                }
-                QStmt::Print { label, atoms } => {
-                    let v = atoms
-                        .iter()
-                        .map(|a| match a {
-                            QAtom::Bang => TVal::Bang,
-                            QAtom::Sym(s) => TVal::S(s.clone()),
-                            QAtom::F(x) => TVal::F(Self::val(loc, x)),
-                            QAtom::Id(x) => {
-                                TVal::S(self.p.syms[Self::val(loc, x) as usize].clone())
-                            }
-                        })
-                        .collect();
-                    // pd mode reports Pd's logical time, the dispatched node's `s`.
-                    let pts = if self.sc.is_some() {
-                        // The sample of `cur` with rule P's slack. `(cur + eps) / us`.
-                        sclock_sample(self.pcur as i64, self.us)
-                    } else if self.p.pd {
-                        super::pd_print_ts(self.pcur, self.sr)
-                    } else {
-                        ts
-                    };
-                    self.prints.push((pts, label.clone(), v));
-                }
-                // The host output call, in the same trace (its order vs print matters).
-                QStmt::HostSend { hash, atoms } => {
-                    let v = atoms.iter().map(|x| TVal::F(Self::val(loc, x))).collect();
-                    // Both pd modes report the node's own logical time, as a print does (Pd keeps a message's time).
-                    let hts = if self.sc.is_some() {
-                        sclock_sample(self.pcur as i64, self.us)
-                    } else if self.p.pd {
-                        super::pd_print_ts(self.pcur, self.sr)
-                    } else {
-                        ts
-                    };
-                    self.prints
-                        .push((hts, format!("{}{:08x}", HOST_SEND_LABEL, hash), v));
-                }
-                QStmt::Sched {
-                    delay,
-                    target,
-                    pay: pv,
-                } => {
-                    let d = *delay as usize;
-                    let si = self.slots[d].iter().position(|s| *s < 0);
-                    let k = self.tgt.iter().position(|x| *x < 0);
-                    let p = self.p;
-                    let (si, k) = match (si, k) {
-                        (Some(si), Some(k)) => (si, k),
-                        // A capped pool (`delay-pool-cap`) drops the schedule; the box's first drop posts.
-                        (None, _) if p.delays[d].capped.is_some() => {
-                            let (c, class) = p.delays[d].capped.as_ref().expect("capped");
-                            if self.cells[*c as usize].to_bits() == 0 {
-                                let v = delay_pool_cap_post(class, p.delays[d].slots)
-                                    .into_iter()
-                                    .map(TVal::S)
-                                    .collect();
-                                let pts = if self.sc.is_some() {
-                                    sclock_sample(self.pcur as i64, self.us)
-                                } else if p.pd {
-                                    super::pd_print_ts(self.pcur, self.sr)
-                                } else {
-                                    ts
-                                };
-                                self.prints.push((pts, "error".to_string(), v));
-                                self.cells[*c as usize] = 1.0;
-                            }
-                            continue;
-                        }
-                        // hvcc mode's capped pool drops the schedule silently.
-                        (None, _) if p.delays[d].silent_cap.is_some() => continue,
-                        // Proven unreachable at compile time (QDelay::bound, capacity).
-                        _ => panic!(
-                            "queue capacity / delay slots exceeded (compile-time bound broken)"
-                        ),
-                    };
-                    let nts = ts.wrapping_add(self.dsamp[d]);
-                    if self.p.pd {
-                        // The child's Pd time from the dispatching node's own `s`.
-                        let unit = self.p.delays[d].unit;
-                        let s = match self.sc {
-                            Some(c) => self.pcur + sclock_units_u(self.pms[d], unit, c) as f64,
-                            None => super::pd_time_u(self.pcur, self.pms[d], unit),
+                    None => (
+                        self.pcur.to_bits(),
+                        (self.pcur + super::PD_UNITS_PER_MS * in1 as f64).to_bits(),
+                    ),
+                };
+                self.pl_set_word(c + PL_PREV as usize, now);
+                self.pl_set_word(c + PL_TTIME as usize, tt);
+                self.cells[c + PL_TARGET as usize] = f;
+            }
+            QStmt::PdLineInv(c) => {
+                let c = *c as usize;
+                let w = self.pl_word(c + PL_TTIME as usize);
+                let d = match self.sc {
+                    Some(_) => (w as i64 - self.pcur as i64) as f64,
+                    None => f64::from_bits(w) - self.pcur,
+                };
+                self.pl_set_word(c + PL_INV as usize, (1.0 / d).to_bits());
+            }
+            QStmt::PdLineStop(c) => {
+                let c = *c as usize;
+                let w = self.pl_word(c + PL_TTIME as usize);
+                let over = match self.sc {
+                    Some(_) => self.pcur as i64 >= w as i64,
+                    None => self.pcur >= f64::from_bits(w),
+                };
+                let s = if over {
+                    self.cells[c + PL_TARGET as usize]
+                } else {
+                    self.pl_value(c)
+                };
+                self.cells[c + PL_SET as usize] = s;
+                self.cells[c + PL_TARGET as usize] = s;
+            }
+            _ => unreachable!("walk_pd_line runs the pd modes' control line"),
+        }
+    }
+
+    /// The pd modes' `vline~` message and a `timer`'s start, both at the dispatched node's Pd time.
+    fn walk_pd_clock(&mut self, s: &QStmt, loc: &[f32]) {
+        match s {
+            QStmt::PdVline { cell, cap, f } => {
+                let c = *cell as usize;
+                let cells = &mut self.cells[c..c + super::vline::vline_words(*cap) as usize];
+                match f {
+                    Some(f) => {
+                        let now = match self.sc {
+                            Some(k) => self.pcur as i64 as f64 / sclock_ms_unit(k) as f64,
+                            None => self.pcur / super::PD_UNITS_PER_MS,
                         };
-                        self.ps[k] = s;
-                        if s < self.pmin {
-                            self.pmin = s;
-                        }
-                    }
-                    self.ts[k] = nts;
-                    self.sq[k] = self.seq;
-                    self.seq = self.seq.wrapping_add(1);
-                    self.tgt[k] = *target as i32;
-                    for (j, x) in pv.iter().enumerate() {
-                        self.pay[k][j] = Self::val(loc, x);
-                    }
-                    self.slots[d][si] = k as i32;
-                    if nts < self.qmin {
-                        self.qmin = nts;
-                    }
-                    let used = self.tgt.iter().filter(|x| **x >= 0).count() as u32;
-                    self.max_used = self.max_used.max(used);
-                }
-                QStmt::Clear(d) => {
-                    for s in self.slots[*d as usize].iter_mut() {
-                        if *s >= 0 {
-                            self.tgt[*s as usize] = -1;
-                        }
-                        *s = -1;
-                    }
-                }
-                QStmt::Flush(d) => {
-                    let d = *d as usize;
-                    for i in 0..self.slots[d].len() {
-                        let k = self.slots[d][i];
-                        if k >= 0 {
-                            let k = k as usize;
-                            self.slots[d][i] = -1; // clearExecutingMessage (first match = i)
-                            let t = self.tgt[k] as usize;
-                            let pay = self.pay[k].clone();
-                            self.exec(t, ts, &pay); // msg_setTimestamp(n, now)
-                            self.tgt[k] = -1; // hv_cancelMessage
-                        }
-                    }
-                    for s in self.slots[d].iter_mut() {
-                        *s = -1;
-                    }
-                }
-                QStmt::SetMs { delay, ms } => {
-                    // The ms in every pd mode.
-                    self.pms[*delay as usize] = pd_ms(Self::val(loc, ms));
-                    self.dsamp[*delay as usize] = ms2samples(Self::val(loc, ms), self.sr)
-                }
-                QStmt::SetSamples { delay, v } => {
-                    // Samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product).
-                    // the sample clock alike (the delay word holds ms again).
-                    let x = Self::val(loc, v);
-                    self.pms[*delay as usize] =
-                        pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32);
-                    self.dsamp[*delay as usize] = samples_of(x)
-                }
-                // A shared body, run to completion here with the dispatch's ts.
-                QStmt::Call { proc, args } => {
-                    let pr = &self.p.procs[*proc as usize];
-                    let mut l2 = vec![0.0f32; pr.nlocals as usize];
-                    for (i, a) in args.iter().enumerate() {
-                        l2[i] = Self::val(loc, a);
-                    }
-                    self.walk(&pr.body, ts, pay, &mut l2);
-                }
-                // A run-time-written table's point.
-                QStmt::StoreAt { base, len, idx, v } => {
-                    let i = (Self::val(loc, idx) as u32).min(len.saturating_sub(1));
-                    self.cells[(*base + i) as usize] = Self::val(loc, v);
-                }
-                QStmt::Fill { base, len, v } => {
-                    let x = Self::val(loc, v);
-                    self.cells[*base as usize..(*base + *len) as usize].fill(x);
-                }
-                QStmt::Normalize { base, len, f } => {
-                    // `pd_garray_normalize` applies Pd's `f <= 0` -> 1 to the message-time factor.
-                    let f = Self::val(loc, f);
-                    super::pd_garray_normalize(
-                        &mut self.cells[*base as usize..(*base + *len) as usize],
-                        f,
-                    );
-                }
-                // A bounded tail-recursive loop. Run the body; a `Recur` on a path
-                // sets `self.recur` with the new carried values and unwinds back to here (no statement after it
-                // runs). Rebind the carried locals and run the body again; a path with no `Recur` falls out (the
-                // body ends with `self.recur` None) and the loop ends. The carried values flow as locals, never
-                // cells, so the body's cell writes compose exactly as hvcc's C recursion down the chain.
-                // An endless loop (its every path recurs) stops past [`REF_LOOP_STEPS`] iterations of the dispatch.
-                QStmt::Loop { carried, body } => loop {
-                    self.steps += 1;
-                    if self.steps > REF_LOOP_STEPS {
-                        self.unbounded("a loop ran past REF_LOOP_STEPS iterations");
-                    }
-                    self.walk(body, ts, pay, loc);
-                    match self.recur.take() {
-                        Some(vals) => {
-                            for (slot, v) in carried.iter().zip(vals) {
-                                loc[*slot as usize] = v;
-                            }
-                        }
-                        None => break,
-                    }
-                },
-                // Jump to the enclosing `Loop`'s header. Evaluate the new carried values against the
-                // current locals FIRST (a `Recur(count - 1)` reads the current count), then raise the signal; the
-                // `for` loop's guard above stops this body, and every enclosing walk unwinds to the `Loop`.
-                QStmt::Recur(vals) => {
-                    let v: Vec<f32> = vals.iter().map(|x| Self::val(loc, x)).collect();
-                    self.recur = Some(v);
-                }
-                // A re-entrant procedure: its body runs here with the parameters as they are; a `CallSelf` inside it
-                // runs it again, nested.
-                QStmt::Reentrant { params, body } => {
-                    self.reent.push((params, body));
-                    self.walk(body, ts, pay, loc);
-                    self.reent.pop();
-                }
-                // A nested run of an enclosing procedure: its parameters bound to the arguments, every local restored
-                // after it (a native call's frame), and the procedures enclosing it the only ones it sees.
-                QStmt::CallSelf { proc, args } => {
-                    let at = self
-                        .reent
-                        .len()
-                        .checked_sub(1 + *proc as usize)
-                        .expect("a CallSelf inside its Reentrant (internal)");
-                    let (params, pbody) = self.reent[at];
-                    let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
-                    let saved_loc = loc.clone();
-                    let saved_reent = self.reent.split_off(at + 1);
-                    for (p, v) in params.iter().zip(a) {
-                        loc[*p as usize] = v;
-                    }
-                    self.depth += 1;
-                    if self.depth > REF_CALL_DEPTH {
-                        self.unbounded("re-entries nested past REF_CALL_DEPTH");
-                    }
-                    self.walk(pbody, ts, pay, loc);
-                    self.depth -= 1;
-                    self.reent.extend(saved_reent);
-                    *loc = saved_loc;
-                }
-                // A C external's method: the host answers with what the external sends out, in order; each message
-                // runs its outlet's arm to completion before the next, as Pd's `outlet_float` does.
-                QStmt::ExtCall {
-                    inst,
-                    method,
-                    args,
-                    arms,
-                } => {
-                    let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
-                    if *method >= EXT_CLOCK_METHOD {
-                        // the clock's node is running: it is no longer pending (Pd's `clock_unset` before the callback)
-                        let c = *method - EXT_CLOCK_METHOD;
-                        if let Some(i) = self
-                            .p
-                            .ext_clocks
-                            .iter()
-                            .position(|k| k.inst == *inst && k.clock == c)
+                        let f = Self::val(loc, f);
+                        if super::vline::vline_float(cells, *cap, f, now)
+                            && cells[super::vline::VL_OVF as usize].to_bits() == 0
                         {
-                            self.xnode[i] = None;
+                            cells[super::vline::VL_OVF as usize] = f32::from_bits(1);
+                            let pts = match self.sc {
+                                Some(_) => sclock_sample(self.pcur as i64, self.us),
+                                None => super::pd_print_ts(self.pcur, self.sr),
+                            };
+                            let text = super::vline::VLINE_OVERFLOW_TEXT;
+                            self.prints.push((
+                                pts,
+                                super::vline::VLINE_OVERFLOW_LABEL.to_string(),
+                                text.iter().map(|s| TVal::S(s.to_string())).collect(),
+                            ));
                         }
                     }
-                    let host = self
-                        .ext
-                        .take()
-                        .expect("an ExtHost for a plan with externals");
-                    let sent = host.call(*inst, *method, &a);
-                    self.ext = Some(host);
-                    // what the call did to the instance's clocks, at the dispatched node's time
-                    self.ext_clock_ops(*inst, self.pcur);
-                    for (outlet, fl) in sent {
-                        if let Some(arm) = arms
-                            .iter()
-                            .find(|m| m.outlet == outlet && m.nfloats as usize == fl.len())
-                        {
-                            for (i, v) in fl.iter().enumerate() {
-                                loc[arm.param as usize + i] = *v;
-                            }
-                            self.walk(&arm.body, ts, pay, loc);
-                        }
+                    None => super::vline::vline_stop(cells),
+                }
+            }
+            QStmt::PdTimerSet(c) => {
+                // The i64 `cur` itself.
+                let b = match self.sc {
+                    Some(_) => self.pcur as i64 as u64,
+                    None => self.pcur.to_bits(),
+                };
+                self.cells[*c as usize] = f32::from_bits(b as u32);
+                self.cells[*c as usize + 1] = f32::from_bits((b >> 32) as u32);
+            }
+            _ => unreachable!("walk_pd_clock runs vline~ and a timer's start"),
+        }
+    }
+
+    /// The pd modes' `line~` message and stop.
+    fn walk_pd_line_tilde(&mut self, s: &QStmt, ts: u32, loc: &[f32]) {
+        match s {
+            // The pd-mode line~'s seven cells (ticksleft and retarget as i32 bits).
+            QStmt::LineSet { cell, v, ms } => {
+                let c = *cell as usize;
+                let mut l = self.pd_line(c);
+                let (v, ms) = (Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)));
+                // A region's `line~` counts its ramp in runs of its canvas (a patch with a region delivers only
+                // at a tick start). pdlang mode, delivered mid-tick: the ramp starts here.
+                if let Some((_, b)) = self.p.line_blocks.iter().find(|(c0, _)| *c0 == *cell) {
+                    l.msg_at(v, ms, self.sr, *b);
+                } else if self.sc.is_some() && ts & 63 != 0 {
+                    l.msg_mid(v, ms, self.sr, ts & 63);
+                } else {
+                    l.msg(v, ms, self.sr);
+                }
+                self.set_pd_line(c, l);
+            }
+            QStmt::LineStop(cell) => {
+                let c = *cell as usize;
+                let mut l = self.pd_line(c);
+                if self.sc.is_some() && ts & 63 != 0 {
+                    l.stop_mid();
+                } else {
+                    l.stop();
+                }
+                self.set_pd_line(c, l);
+            }
+            _ => unreachable!("walk_pd_line_tilde runs the pd modes' line~"),
+        }
+    }
+
+    /// hvcc's `line~` message and stop (sLine_onMessage HV_SIMD_NONE ([L4]); n is kept as the cell's i32 bits).
+    fn walk_hv_line(&mut self, s: &QStmt, loc: &[f32]) {
+        match s {
+            QStmt::LineSet { cell, v, ms } => {
+                let c = *cell as usize;
+                let v = Self::val(loc, v);
+                match ms {
+                    Some(ms) => {
+                        let n_old = self.cells[c].to_bits() as i32;
+                        let (x, m, t) = (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
+                        let x = if n_old > 0 { x + m } else { t };
+                        let n = ms2samples(Self::val(loc, ms), self.sr) as i32;
+                        self.cells[c] = f32::from_bits(n as u32);
+                        self.cells[c + 1] = x;
+                        self.cells[c + 2] = (v - x) / (n as f32);
+                        self.cells[c + 3] = v;
+                    }
+                    None => {
+                        self.cells[c] = f32::from_bits(0);
+                        self.cells[c + 1] = v;
+                        self.cells[c + 2] = 0.0;
+                        self.cells[c + 3] = v;
                     }
                 }
+            }
+            QStmt::LineStop(cell) => {
+                let c = *cell as usize;
+                let n_old = self.cells[c].to_bits() as i32;
+                let (x, m, t) = (self.cells[c + 1], self.cells[c + 2], self.cells[c + 3]);
+                let x = if n_old > 0 { x + m } else { t };
+                self.cells[c] = f32::from_bits(0);
+                self.cells[c + 1] = x;
+                self.cells[c + 2] = 0.0;
+                self.cells[c + 3] = x;
+            }
+            _ => unreachable!("walk_hv_line runs hvcc's line~"),
+        }
+    }
+
+    /// A nested body run here: an `If`'s branch, a `Call`'s shared body.
+    fn walk_branch(&mut self, s: &'a QStmt, ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
+        match s {
+            QStmt::If(c, a, b) => {
+                let yes = match c {
+                    QCond::BitsEq(v, h) => Self::val(loc, v).to_bits() == *h,
+                    QCond::NonZero(v) => Self::val(loc, v) != 0.0,
+                    QCond::TabIn(v, len) => {
+                        let f = Self::val(loc, v);
+                        f >= 0.0 && f < *len as f32
+                    }
+                };
+                self.walk(if yes { a } else { b }, ts, pay, loc);
+            }
+            // A shared body, run to completion here with the dispatch's ts.
+            QStmt::Call { proc, args } => {
+                let pr = &self.p.procs[*proc as usize];
+                let mut l2 = vec![0.0f32; pr.nlocals as usize];
+                for (i, a) in args.iter().enumerate() {
+                    l2[i] = Self::val(loc, a);
+                }
+                self.walk(&pr.body, ts, pay, &mut l2);
+            }
+            _ => unreachable!("walk_branch runs If and Call"),
+        }
+    }
+
+    /// The trace: a `print`'s line and the host output call (their order matters).
+    fn walk_trace(&mut self, s: &QStmt, ts: u32, loc: &[f32]) {
+        match s {
+            QStmt::Print { label, atoms } => {
+                let v = atoms
+                    .iter()
+                    .map(|a| match a {
+                        QAtom::Bang => TVal::Bang,
+                        QAtom::Sym(s) => TVal::S(s.clone()),
+                        QAtom::F(x) => TVal::F(Self::val(loc, x)),
+                        QAtom::Id(x) => TVal::S(self.p.syms[Self::val(loc, x) as usize].clone()),
+                    })
+                    .collect();
+                // pd mode reports Pd's logical time, the dispatched node's `s`.
+                let pts = if self.sc.is_some() {
+                    // The sample of `cur` with rule P's slack. `(cur + eps) / us`.
+                    sclock_sample(self.pcur as i64, self.us)
+                } else if self.p.pd {
+                    super::pd_print_ts(self.pcur, self.sr)
+                } else {
+                    ts
+                };
+                self.prints.push((pts, label.clone(), v));
+            }
+            // The host output call, in the same trace (its order vs print matters).
+            QStmt::HostSend { hash, atoms } => {
+                let v = atoms.iter().map(|x| TVal::F(Self::val(loc, x))).collect();
+                // Both pd modes report the node's own logical time, as a print does (Pd keeps a message's time).
+                let hts = if self.sc.is_some() {
+                    sclock_sample(self.pcur as i64, self.us)
+                } else if self.p.pd {
+                    super::pd_print_ts(self.pcur, self.sr)
+                } else {
+                    ts
+                };
+                self.prints
+                    .push((hts, format!("{}{:08x}", HOST_SEND_LABEL, hash), v));
+            }
+            _ => unreachable!("walk_trace runs Print and HostSend"),
+        }
+    }
+
+    /// A delay's schedule: a free slot and queue entry take the child message at its time; a full capped pool
+    /// drops it.
+    fn walk_sched(&mut self, s: &QStmt, ts: u32, loc: &[f32]) {
+        let QStmt::Sched {
+            delay,
+            target,
+            pay: pv,
+        } = s
+        else {
+            unreachable!("walk_sched runs Sched")
+        };
+        let d = *delay as usize;
+        let si = self.slots[d].iter().position(|s| *s < 0);
+        let k = self.tgt.iter().position(|x| *x < 0);
+        let p = self.p;
+        let (si, k) = match (si, k) {
+            (Some(si), Some(k)) => (si, k),
+            // A capped pool (`delay-pool-cap`) drops the schedule; the box's first drop posts.
+            (None, _) if p.delays[d].capped.is_some() => {
+                let (c, class) = p.delays[d].capped.as_ref().expect("capped");
+                if self.cells[*c as usize].to_bits() == 0 {
+                    let v = delay_pool_cap_post(class, p.delays[d].slots)
+                        .into_iter()
+                        .map(TVal::S)
+                        .collect();
+                    let pts = if self.sc.is_some() {
+                        sclock_sample(self.pcur as i64, self.us)
+                    } else if p.pd {
+                        super::pd_print_ts(self.pcur, self.sr)
+                    } else {
+                        ts
+                    };
+                    self.prints.push((pts, "error".to_string(), v));
+                    self.cells[*c as usize] = 1.0;
+                }
+                return;
+            }
+            // hvcc mode's capped pool drops the schedule silently.
+            (None, _) if p.delays[d].silent_cap.is_some() => return,
+            // Proven unreachable at compile time (QDelay::bound, capacity).
+            _ => panic!("queue capacity / delay slots exceeded (compile-time bound broken)"),
+        };
+        let nts = ts.wrapping_add(self.dsamp[d]);
+        if self.p.pd {
+            // The child's Pd time from the dispatching node's own `s`.
+            let unit = self.p.delays[d].unit;
+            let s = match self.sc {
+                Some(c) => self.pcur + sclock_units_u(self.pms[d], unit, c) as f64,
+                None => super::pd_time_u(self.pcur, self.pms[d], unit),
+            };
+            self.ps[k] = s;
+            if s < self.pmin {
+                self.pmin = s;
+            }
+        }
+        self.ts[k] = nts;
+        self.sq[k] = self.seq;
+        self.seq = self.seq.wrapping_add(1);
+        self.tgt[k] = *target as i32;
+        for (j, x) in pv.iter().enumerate() {
+            self.pay[k][j] = Self::val(loc, x);
+        }
+        self.slots[d][si] = k as i32;
+        if nts < self.qmin {
+            self.qmin = nts;
+        }
+        let used = self.tgt.iter().filter(|x| **x >= 0).count() as u32;
+        self.max_used = self.max_used.max(used);
+    }
+
+    /// A delay's other messages: clear its slots, flush them (each pending message run now), set its time in ms or
+    /// samples.
+    fn walk_delay(&mut self, s: &QStmt, ts: u32, loc: &[f32]) {
+        match s {
+            QStmt::Clear(d) => {
+                for s in self.slots[*d as usize].iter_mut() {
+                    if *s >= 0 {
+                        self.tgt[*s as usize] = -1;
+                    }
+                    *s = -1;
+                }
+            }
+            QStmt::Flush(d) => {
+                let d = *d as usize;
+                for i in 0..self.slots[d].len() {
+                    let k = self.slots[d][i];
+                    if k >= 0 {
+                        let k = k as usize;
+                        self.slots[d][i] = -1; // clearExecutingMessage (first match = i)
+                        let t = self.tgt[k] as usize;
+                        let pay = self.pay[k].clone();
+                        self.exec(t, ts, &pay); // msg_setTimestamp(n, now)
+                        self.tgt[k] = -1; // hv_cancelMessage
+                    }
+                }
+                for s in self.slots[d].iter_mut() {
+                    *s = -1;
+                }
+            }
+            QStmt::SetMs { delay, ms } => {
+                // The ms in every pd mode.
+                self.pms[*delay as usize] = pd_ms(Self::val(loc, ms));
+                self.dsamp[*delay as usize] = ms2samples(Self::val(loc, ms), self.sr)
+            }
+            QStmt::SetSamples { delay, v } => {
+                // Samples as ms, `(float)(max(0, v) * 1000 / sr)` (f64 product).
+                // the sample clock alike (the delay word holds ms again).
+                let x = Self::val(loc, v);
+                self.pms[*delay as usize] = pd_ms((x.max(0.0) as f64 * 1000.0 / self.sr) as f32);
+                self.dsamp[*delay as usize] = samples_of(x)
+            }
+            _ => unreachable!("walk_delay runs Clear, Flush, SetMs and SetSamples"),
+        }
+    }
+
+    /// A bounded tail-recursive loop and its `Recur`.
+    fn walk_loop(&mut self, s: &'a QStmt, ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
+        match s {
+            // A bounded tail-recursive loop. Run the body; a `Recur` on a path
+            // sets `self.recur` with the new carried values and unwinds back to here (no statement after it
+            // runs). Rebind the carried locals and run the body again; a path with no `Recur` falls out (the
+            // body ends with `self.recur` None) and the loop ends. The carried values flow as locals, never
+            // cells, so the body's cell writes compose exactly as hvcc's C recursion down the chain.
+            // An endless loop (its every path recurs) stops past [`REF_LOOP_STEPS`] iterations of the dispatch.
+            QStmt::Loop { carried, body } => loop {
+                self.steps += 1;
+                if self.steps > REF_LOOP_STEPS {
+                    self.unbounded("a loop ran past REF_LOOP_STEPS iterations");
+                }
+                self.walk(body, ts, pay, loc);
+                match self.recur.take() {
+                    Some(vals) => {
+                        for (slot, v) in carried.iter().zip(vals) {
+                            loc[*slot as usize] = v;
+                        }
+                    }
+                    None => break,
+                }
+            },
+            // Jump to the enclosing `Loop`'s header. Evaluate the new carried values against the
+            // current locals FIRST (a `Recur(count - 1)` reads the current count), then raise the signal; the
+            // guard of [`Self::walk`]'s `for` loop stops this body, and every enclosing walk unwinds to the `Loop`.
+            QStmt::Recur(vals) => {
+                let v: Vec<f32> = vals.iter().map(|x| Self::val(loc, x)).collect();
+                self.recur = Some(v);
+            }
+            _ => unreachable!("walk_loop runs Loop and Recur"),
+        }
+    }
+
+    /// A re-entrant procedure and a nested run of it.
+    fn walk_reentrant(&mut self, s: &'a QStmt, ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
+        match s {
+            // A re-entrant procedure: its body runs here with the parameters as they are; a `CallSelf` inside it
+            // runs it again, nested.
+            QStmt::Reentrant { params, body } => {
+                self.reent.push((params, body));
+                self.walk(body, ts, pay, loc);
+                self.reent.pop();
+            }
+            // A nested run of an enclosing procedure: its parameters bound to the arguments, every local restored
+            // after it (a native call's frame), and the procedures enclosing it the only ones it sees.
+            QStmt::CallSelf { proc, args } => {
+                let at = self
+                    .reent
+                    .len()
+                    .checked_sub(1 + *proc as usize)
+                    .expect("a CallSelf inside its Reentrant (internal)");
+                let (params, pbody) = self.reent[at];
+                let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
+                let saved_loc = loc.clone();
+                let saved_reent = self.reent.split_off(at + 1);
+                for (p, v) in params.iter().zip(a) {
+                    loc[*p as usize] = v;
+                }
+                self.depth += 1;
+                if self.depth > REF_CALL_DEPTH {
+                    self.unbounded("re-entries nested past REF_CALL_DEPTH");
+                }
+                self.walk(pbody, ts, pay, loc);
+                self.depth -= 1;
+                self.reent.extend(saved_reent);
+                *loc = saved_loc;
+            }
+            _ => unreachable!("walk_reentrant runs Reentrant and CallSelf"),
+        }
+    }
+
+    /// A C external's method: the host answers with what the external sends out, in order; each message
+    /// runs its outlet's arm to completion before the next, as Pd's `outlet_float` does.
+    fn walk_ext(&mut self, s: &'a QStmt, ts: u32, pay: &[f32], loc: &mut Vec<f32>) {
+        let QStmt::ExtCall {
+            inst,
+            method,
+            args,
+            arms,
+        } = s
+        else {
+            unreachable!("walk_ext runs ExtCall")
+        };
+        let a: Vec<f32> = args.iter().map(|x| Self::val(loc, x)).collect();
+        if *method >= EXT_CLOCK_METHOD {
+            // the clock's node is running: it is no longer pending (Pd's `clock_unset` before the callback)
+            let c = *method - EXT_CLOCK_METHOD;
+            if let Some(i) = self
+                .p
+                .ext_clocks
+                .iter()
+                .position(|k| k.inst == *inst && k.clock == c)
+            {
+                self.xnode[i] = None;
+            }
+        }
+        let host = self
+            .ext
+            .take()
+            .expect("an ExtHost for a plan with externals");
+        let sent = host.call(*inst, *method, &a);
+        self.ext = Some(host);
+        // what the call did to the instance's clocks, at the dispatched node's time
+        self.ext_clock_ops(*inst, self.pcur);
+        for (outlet, fl) in sent {
+            if let Some(arm) = arms
+                .iter()
+                .find(|m| m.outlet == outlet && m.nfloats as usize == fl.len())
+            {
+                for (i, v) in fl.iter().enumerate() {
+                    loc[arm.param as usize + i] = *v;
+                }
+                self.walk(&arm.body, ts, pay, loc);
             }
         }
     }
