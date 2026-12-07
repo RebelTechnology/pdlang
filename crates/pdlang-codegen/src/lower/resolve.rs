@@ -3313,11 +3313,11 @@ fn resolve_vcf(
     // (`control::vcf_q_values`, folded) or, when the run-time queue drives inlet 2, from its cells
     // (`vcf_coef_key`, read each sample after the due messages, [Q1]).
     let q_vcf = q_vcf_driven(srp, src.index);
-    if let Some(e) = patch
-        .edges
-        .iter()
-        .find(|e| e.dst_node == src.index && (e.dst_inlet >= 3 || (e.dst_inlet == 2 && !q_vcf)))
-    {
+    if let Some(e) = patch.edges.iter().find(|e| {
+        e.dst_node == src.index
+            && (e.dst_inlet >= 3 || (e.dst_inlet == 2 && !q_vcf))
+            && !sigmeth_edge(patch, e)
+    }) {
         return Err(format!(
                     "vcf~ (node {}) inlet {} is connected (from node {}); a q message (control inlet 2) is \
                      lowered only on the run-time control queue, and vcf~ has three inlets",
