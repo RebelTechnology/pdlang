@@ -1882,9 +1882,14 @@ impl<'a> Sim<'a> {
                     return Ok(true);
                 }
             }
+            // A user `sel` / `select` / `route` in the pd modes compares a float as libpd's `==` does
+            // ([`pd_float_hit`]), so 0 matches -0 where hvcc's hash (the bits) does not; the switchcases inside other
+            // objects' expansions keep their own compare.
+            let pd_user = pd
+                && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select" || c == "route");
             // A lifted `sel` / `select` / `route` (float cases only) in the pd modes: Pd compares a float with `==`
-            // (`sel1_float`, `sel2_float`, `route_list`; [`pd_float_hit`]), so 0 matches -0 where hvcc's hash (the
-            // bits) does not; a one-case box matches the float its right inlet stored (`pd_set_case`), lifted or not.
+            // (`sel1_float`, `sel2_float`, `route_list`); a one-case box matches the float its right inlet stored
+            // (`pd_set_case`), lifted or not, and a NaN on either side matches.
             if let (MAtom::F(x), true) = (
                 first,
                 self.patch.compat.follows_pd()
@@ -1892,7 +1897,11 @@ impl<'a> Sim<'a> {
             ) {
                 let hit = match self.var_val.get(&node) {
                     Some(c) => (*c == *x || c.is_nan() || x.is_nan()).then_some(0),
-                    None => pd_float_hit(n, *x),
+                    None if pd_user => pd_float_hit(n, *x),
+                    None => n.args.iter().position(|a| match a {
+                        Arg::Num(v) => *v as f32 == *x,
+                        Arg::Sym(_) => false,
+                    }),
                 };
                 self.emit(node, hit.unwrap_or(k), msg, cur, ops, depth)?;
                 return Ok(true);
@@ -1929,8 +1938,7 @@ impl<'a> Sim<'a> {
                 self.emit(node, 0, &w, cur, ops, depth)?;
                 return Ok(true);
             }
-            // Pd compares a float by `==` ([`pd_float_hit`]: 0 matches -0, a float never a symbol box's case).
-            if let (true, MAtom::F(x)) = (pd, &msg[idx]) {
+            if let (true, MAtom::F(x)) = (pd_user, &msg[idx]) {
                 let hit = pd_float_hit(n, *x);
                 // a case `case_hash` refuses is refused up to the match, as in the hash compare below
                 for a in &n.args[..hit.map_or(k, |i| i + 1)] {
@@ -1940,7 +1948,12 @@ impl<'a> Sim<'a> {
                 return Ok(true);
             }
             let h = atom_hash(&msg[idx]);
+            // The pd modes' other switchcases compare a float with the float cases only.
+            let float_key = pd && matches!(msg[idx], MAtom::F(_));
             for (i, a) in n.args.iter().enumerate() {
+                if float_key && matches!(a, Arg::Sym(_)) {
+                    continue;
+                }
                 if case_hash(n, a)? == h {
                     self.emit(node, i, msg, cur, ops, depth)?;
                     return Ok(true);
