@@ -276,6 +276,31 @@ fn a_selector_into_a_one_case_sel_with_its_right_inlet_wired_posts_on_the_queue(
 }
 
 #[test]
+fn a_selector_select_has_no_method_for_is_pds_post_on_the_queue() {
+    for class in ["sel 1 foo", "sel 1 0"] {
+        on_queue(
+            class,
+            &["0", "1", "2", "symbol foo", "foo"],
+            3,
+            &["O1: bang", "O0: bang", "O2: 2", "O2: symbol foo", NOMETHOD],
+        );
+    }
+    on_queue(
+        "sel foo bar",
+        &["foo", "bar 1", "symbol foo"],
+        3,
+        &[NOMETHOD, "error: select: no method for 'bar'", "O0: bang"],
+    );
+    on_queue("sel 3", &["foo", "3"], 2, &[NOMETHOD, "O0: bang"]);
+    on_queue(
+        "select foo",
+        &["bar 1", "symbol foo"],
+        2,
+        &["error: select: no method for 'bar'", "O0: bang"],
+    );
+}
+
+#[test]
 fn hvcc_mode_switches_a_selector_into_sel_on_its_hash() {
     let got = static_prints(&fan("sel foo", &["foo"], 2, false), CompatMode::Hvcc).expect("builds");
     assert_eq!(got, vec!["O0: bang".to_string()]);

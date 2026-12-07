@@ -33,3 +33,7 @@ smx_d_dupq-libpd smx_d_dupq-pdlang: golden/libpd/smx_d_dupq.out
 smx_e_nometh-libpd smx_e_nometh-pdlang: golden/libpd/smx_e_nometh.out
 	exact $@ $^
 	trace $@ $^
+
+smx_f_nomethq-libpd smx_f_nomethq-pdlang: golden/libpd/smx_f_nomethq.out
+	exact $@ $^
+	trace $@ $^

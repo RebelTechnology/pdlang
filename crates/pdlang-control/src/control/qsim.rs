@@ -7,7 +7,8 @@ use super::host::{
 use super::prims::{PD_LIST_FROMSYM, PD_LIST_SYM_QUEUE_REFUSAL, PD_LIST_TOSYM};
 use super::symvals::{
     pd_bang_qpost, pd_no_bang_box_q, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost,
-    PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
+    pd_sel_has_method, pd_sel_nomethod_qpost, PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL,
+    PD_TRIGGER_ANY_REFUSAL,
 };
 use super::{
     binop_arg_mode, binop_eval, binop_of, binop_of_mode, c_float_literal, case_hash, cerr,
@@ -5539,6 +5540,14 @@ impl<'a> QSim<'a> {
                 // Pd's `select` has no bang method: its post, and nothing is sent (hvcc's switchcase sends a bang
                 // out of the reject outlet).
                 return self.push(out, pd_sel_bang_qpost());
+            } else if let QAtom::Sym(s) = &msg[0] {
+                // Any other selector but `float`, `symbol` and `list`: Pd's `select: no method for '<sel>'` post,
+                // and nothing is sent (hvcc's switchcase compares the selector's hash).
+                if !pd_sel_has_method(s)
+                    && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select")
+                {
+                    return self.push(out, pd_sel_nomethod_qpost(s));
+                }
             }
         }
         let pd = self.p.compat.follows_pd();
