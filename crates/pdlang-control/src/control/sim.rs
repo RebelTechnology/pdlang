@@ -3936,6 +3936,12 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         match pd_trigger_l(msg) {
+            // The timed path takes no list class (`LIST_DEL_REFUSAL`) and its `print` writes the message as it
+            // is, so there a list of at most one atom is the message `pd_defaultlist` makes of it (src/m_class.c):
+            // the empty list a bang, `list 5` the float `5`, `list foo` the symbol `foo`.
+            PdTrigL::List(m) if self.tq.is_some() => {
+                self.emit(n.index, k, &pd_print_msg(m), cur, ops, depth)
+            }
             PdTrigL::List(m) => self.emit(n.index, k, &m, cur, ops, depth),
             PdTrigL::Generic => {
                 let refusal = format!(
