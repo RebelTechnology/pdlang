@@ -149,7 +149,15 @@ motion only, never a value: a filter's state, a delay line's write and read indi
 in registers across the samples of a call, loaded before the sample loop and stored after it, instead of being
 reloaded after every output store (unit tests `lop_state_stays_out_of_the_sample_loop`,
 `block_resident_delay_keeps_only_its_buffer_access_in_the_loop`, `inputs_and_outputs_share_the_audio_scope`,
-`optimised_in_place_run_matches_separate_buffers`). Not covered: two pieces of state in one block, when one of them
+`optimised_in_place_run_matches_separate_buffers`). In the pd modes a `tabwrite~`'s staged writes (the 64 indices
+and 64 values of its slot, addressed by the sample's place in the tick) have one more scope, `staged`, apart from
+every block's, the slot's own included: the code that forms a staged word's address records its loads and stores
+(`eval/tabsig.rs` `take_staged`), rather than the pass inferring it from the address. It is sound because no
+other scoped access reaches a staged word: the slot's other accesses are its phase and tick words, at constant
+words, and its points, at an index the readers clamp to the table and the commit takes from a staged index in
+`0..n`; the commit's `memset` back to -1 is a call and carries no scope. So the sample clock and the writer's phase
+stay in registers across a recording run (unit test `tabwrite_staged_writes_have_their_own_scope`); hvcc mode's
+writer stages nothing and gets no such scope. Not covered: two other pieces of state in one block, when one of them
 is an array indexed at run time (a `block~` region's ring, a table), still may alias each other, as does state the
 inlined control queue touches; the render ABI carries none of this.
 
