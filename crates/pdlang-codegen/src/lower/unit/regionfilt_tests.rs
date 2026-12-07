@@ -1,9 +1,9 @@
 //! The per-sample filters inside a reblocked canvas (`unit/region.rs` `REGION_FILTERS`), in both pd modes: each lowers
-//! in a `block~ 256` canvas; a filter whose coefficient Pd takes from the canvas's rate is refused in a canvas of
-//! overlap 2, one that takes none lowers there; and a filter's block-end `PD_BIGORSMALL` flush falls after the run's
+//! in a `block~ 256` canvas and in canvases of overlap 2 and 4; a filter whose coefficient Pd takes from the canvas's
+//! rate takes it at `O` times the patch's rate; and a filter's block-end `PD_BIGORSMALL` flush falls after the run's
 //! last sample, once per `N` samples. The rows against libpd are the compliance suite's `tests/cases/regfilt.mk`.
 use super::super::super::*;
-use super::{REGION_FILTERS, REGION_RATE_FILTERS};
+use super::REGION_FILTERS;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
 use pdlang_front::pdparse::CompatMode;
@@ -85,23 +85,58 @@ fn every_region_filter_lowers_in_a_reblocked_canvas() {
 }
 
 #[test]
-fn a_rate_filter_is_refused_at_overlap_two_and_the_others_lower() {
+fn every_region_filter_lowers_at_overlap_two_and_four() {
     for mode in MODES {
-        for class in REGION_FILTERS {
-            let t = text("0.5", &boxtext(class), "block~ 256 2");
-            let r = lower(&t, mode);
-            if REGION_RATE_FILTERS.contains(class) {
-                let e = r.expect_err("refused");
-                assert!(e.contains("`block~` (node"), "{class}: {e}");
-                assert!(
-                    e.contains(&format!("`{}` (node", class))
-                        && e.contains("canvas of overlap 2 is not built"),
-                    "{class}: {e}"
-                );
-            } else {
-                r.unwrap_or_else(|e| panic!("{mode:?} {class}: {e}"));
+        for block in ["block~ 256 2", "block~ 512 4"] {
+            for class in REGION_FILTERS {
+                let t = text("0.5", &boxtext(class), block);
+                lower(&t, mode).unwrap_or_else(|e| panic!("{mode:?} {block} {class}: {e}"));
             }
         }
+    }
+}
+
+/// Pd's `lop~ HZ` coefficient at the rate `sr`: `x_conversion = (2 * 3.14159) / s_sr` taken to f32 (`siglop_dsp`), then
+/// `coef = hz * x_conversion` clamped to [0, 1] (`siglop_perf_scalar`, `src/d_filter.c`).
+#[allow(clippy::approx_constant)] // Pd's own literal, not PI.
+fn pd_lop_coef_at(hz: f32, sr: f32) -> f32 {
+    let conv = ((2.0 * 3.14159) / sr as f64) as f32;
+    (hz * conv).clamp(0.0, 1.0)
+}
+
+#[test]
+fn a_rate_filters_coefficient_takes_the_canvas_rate() {
+    // `lop~ 500` in a `block~ 256 2` canvas against its recursion written with rate-free boxes, `*~ c -> rpole~ 1-c`
+    // (Pd's `last = coef * in + feedback * last`), with `c` Pd's coefficient at twice the patch's 48 kHz: the two
+    // match; with `c` at 48 kHz they do not.
+    for mode in MODES {
+        let got = render_left(&text("0.5", "lop~ 500", "block~ 256 2"), mode, 4096);
+        let model = |sr: f32| {
+            let c = pd_lop_coef_at(500.0, sr);
+            // Box 4 of the sub-patch, `rpole~`, between box 1 (`*~ c`) and the `outlet~`.
+            let t = text("0.5", &format!("*~ {:e}", c), "block~ 256 2").replace(
+                "#X connect 1 0 2 0;\n#X restore",
+                &format!(
+                    "#X obj 10 55 rpole~ {:e};\n#X connect 1 0 4 0;\n#X connect 4 0 2 0;\n#X restore",
+                    1.0 - c
+                ),
+            );
+            render_left(&t, mode, 4096)
+        };
+        let at = |want: &[f32]| {
+            got.iter()
+                .zip(want)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0f32, f32::max)
+        };
+        let canvas = at(&model(96000.0));
+        let patch = at(&model(48000.0));
+        assert!(got.iter().any(|v| *v > 0.1), "{mode:?}: silent");
+        assert!(
+            canvas < 1e-6,
+            "{mode:?}: off Pd's coefficient at 96 kHz by {canvas:e}"
+        );
+        assert!(patch > 1e-3, "{mode:?}: as at 48 kHz (max diff {patch:e})");
     }
 }
 

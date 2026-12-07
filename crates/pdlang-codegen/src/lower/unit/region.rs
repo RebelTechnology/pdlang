@@ -86,7 +86,10 @@ pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
 /// reads `n` but the loop count, so in a region each runs as at the root, over `N` samples a run. The ones with a
 /// `PD_BIGORSMALL` flush of their state at the block's end (all but `biquad~`, which flushes per sample, `samphold~`,
 /// `rzero~`, `rzero_rev~`, `czero~` and `czero_rev~`, which have none) flush after the run's `N`th sample
-/// ([`Body::filt_slots`]). The classes of [`REGION_RATE_FILTERS`] also take a coefficient from the canvas's rate.
+/// ([`Body::filt_slots`]). `lop~`, `hip~`, `bp~`, `vcf~` and `slop~` also take a coefficient from the canvas's sample
+/// rate `sp[0]->s_sr` at DSP time (`siglop_dsp` 224-230, `sighip_dsp` 113-120, `sigbp_dsp` 353-360, `slop_tilde_dsp`
+/// 1157-1163 in `src/d_filter.c`; `sigvcf_dsp`, `src/d_osc.c` 330-336): in a canvas with an overlap `O` that is `O`
+/// times the patch's rate, which their coefficients take ([`rate_factor`], `build.rs` `bgm_filt_pd`).
 pub(in crate::lower) const REGION_FILTERS: &[&str] = &[
     "lop~",
     "hip~",
@@ -102,12 +105,6 @@ pub(in crate::lower) const REGION_FILTERS: &[&str] = &[
     "biquad~",
     "samphold~",
 ];
-
-/// The filters of [`REGION_FILTERS`] whose coefficient Pd takes from the canvas's sample rate `sp[0]->s_sr` at DSP
-/// time (`siglop_dsp` 224-230, `sighip_dsp` 113-120, `sigbp_dsp` 353-360, `slop_tilde_dsp` 1157-1163 in
-/// `src/d_filter.c`; `sigvcf_dsp`, `src/d_osc.c` 330-336). At overlap 1 that is the patch's rate, which their lowering
-/// takes; a canvas with a larger overlap runs at `O` times it, which is not built for them ([`check`]).
-pub(in crate::lower) const REGION_RATE_FILTERS: &[&str] = &["lop~", "hip~", "bp~", "vcf~", "slop~"];
 
 /// A `send~` / `s~` (`true`) or `receive~` / `r~` (`false`) box and the name it binds (empty for none, as Pd's
 /// `A_DEFSYM`); `None` for every other box, and for a name that is not one symbol.
@@ -850,25 +847,8 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     if c == 0 {
         return Ok(());
     }
-    let (n, period) = params(b)?;
+    let (n, _) = params(b)?;
     sendrecv_refusal(p, b, c, n)?;
-    // A filter whose coefficient Pd takes from the canvas's rate runs at `O` times the patch's rate in a canvas with an
-    // overlap `O` above 1, which its lowering (the patch's rate) does not take.
-    let overlap = n / (period * TICK as usize);
-    if let Some(f) = signal
-        .iter()
-        .filter(|s| overlap > 1 && REGION_RATE_FILTERS.contains(&s.name.as_str()))
-        .min_by_key(|s| s.index)
-    {
-        return Err(err(
-            b,
-            &format!(
-                "`{}` (node {}) inside a `block~` canvas of overlap {} is not built (Pd takes its coefficient from the \
-                 canvas's sample rate, {} times the patch's)",
-                f.name, f.index, overlap, overlap
-            ),
-        ));
-    }
     // A transform runs over the canvas's block length: Pd posts "fft: blocksize (N) not a power of 2" and outputs zeros
     // for any other (`src/d_fft.c:110-119`, `:206-214`), which is not built.
     if let Some(f) = signal
@@ -905,8 +885,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         ));
     }
     // Pd runs a canvas with an overlap `O` at `O` times the parent's sample rate (`src/d_ugen.c` 1143). Of the classes
-    // the region holds only `osc~` and `phasor~` step by the rate (`src/d_osc.c` 116, 254): their steps take the
-    // canvas's rate ([`rate_factor`]: the constant step at init, `build.rs`; a signal frequency's scale in [`emit`]).
+    // the region holds `osc~` and `phasor~` step by the rate (`src/d_osc.c` 116, 254) and `lop~`, `hip~`, `bp~`,
+    // `vcf~` and `slop~` take a coefficient from it ([`REGION_FILTERS`]): both take the canvas's rate ([`rate_factor`]: the constant
+    // step and each filter's rate-derived coefficient at init, `build.rs`; a signal frequency's scale in [`emit`]).
     let same_canvas = |n: &pdparse::Node| {
         n.kind == NodeKind::Object
             && n.index != b.index

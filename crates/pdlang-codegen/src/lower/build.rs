@@ -3298,6 +3298,22 @@ fn bgm_filt_pd<'ctx>(
         i32t,
         ..
     } = ir;
+    // A filter in a reblocked canvas with an overlap `O` takes its coefficient from the canvas's rate, `O` times the
+    // patch's (`unit::region::rate_factor`), as Pd's `siglop_dsp` / `sighip_dsp` / `sigbp_dsp` / `slop_tilde_dsp` /
+    // `sigvcf_dsp` read the canvas's `s_sr`; every per-sample and queue-driven coefficient reads the slot's `k`, made
+    // from this rate. `O` is a power of two, so `sr * O` is exact.
+    let o = super::unit::region::rate_factor(patch, lops_order[i].0);
+    let sr = if o > 1 && *kind != FilterKind::Samphold {
+        builder
+            .build_float_mul(
+                sr,
+                sr.get_type().const_float(o as f64),
+                &format!("filt{}_canvas_sr", i),
+            )
+            .unwrap()
+    } else {
+        sr
+    };
     match kind {
         FilterKind::PdLop | FilterKind::PdHip => {
             // Pd's lop~ / hip~ (d_filter.c): `last = 0` and the block count 0. A

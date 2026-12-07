@@ -1485,9 +1485,12 @@ the canvas:
   run's `N`th sample. The state layout is unchanged.
 - **The rate.** `lop~`, `hip~`, `bp~`, `vcf~` and `slop~` take a coefficient from `sp[0]->s_sr` at DSP time (`siglop_dsp`,
   `sighip_dsp`, `sigbp_dsp`, `slop_tilde_dsp` in `src/d_filter.c`, `sigvcf_dsp` in `src/d_osc.c` 330-336): at overlap 1 the
-  patch's rate, which their lowering takes; at overlap `O > 1` Pd runs the canvas at `O` times it (`src/d_ugen.c` 1143), which
-  is not built for them: refused by name (`REGION_RATE_FILTERS`, "`lop~` (node N) inside a `block~` canvas of overlap 2 is not
-  built"). The other eight take no rate and lower at every overlap.
+  patch's rate; at overlap `O > 1` Pd runs the canvas at `O` times it (`src/d_ugen.c` 1143). Their lowering takes the
+  canvas's rate: `build.rs` `bgm_filt_pd` multiplies the run-time rate by `unit::region::rate_factor` (exact, `O` a power of
+  two) before each slot's rate-derived word (`lop~`'s and `slop~`'s `x_conversion` / `x_coef`, `hip~`'s and `bp~`'s `x_sr`,
+  `vcf~`'s `c_isr`), and every per-sample coefficient (a signal cutoff into `lop~`, `vcf~`'s centre, `slop~`'s signal inlets)
+  reads that word, as `osc~` / `phasor~` take their step. The other eight take no rate. All thirteen lower at every overlap.
+  hvcc mode builds no region: its filters keep the patch's rate.
 
 Still refused, by the region's existing text ("a float or message into `lop~` ... inside the reblocked canvas"): a run-time
 float or method (`clear`, `set`, `ft1`, a `bp~` / `vcf~` q) into a filter of the region. Pd reads `lop~`'s scalar cutoff at the
@@ -1499,8 +1502,11 @@ beside an `osc~` at `block~ 256`), `regfilt_flush` (a pulse into `lop~` and `rpo
 1e-18 between the pulses, where the flush point shows), `regfilt_bp128`, `regfilt_vcf256` (an `osc~`-swept centre, both
 outlets), `regfilt_slop128`, `regfilt_rpole256` (`rpole~ -> rzero~ -> rzero_rev~`), `regfilt_cpole128` (`cpole~ -> czero~ ->
 czero_rev~`, both outlets), `regfilt_biquad256`, `regfilt_samphold128` (on a `phasor~`), `regfilt_overlap2` (`rpole~`, `biquad~`,
-`samphold~` at `block~ 256 2`). Unit tests: `unit/regionfilt_tests.rs` (each class lowers; the rate classes refused at overlap
-2, the others lowered; `rpole~ 1` summing 1e-30 at `block~ 256` climbs to 256e-30 between flushes, once every 256 samples; a
+`samphold~` at `block~ 256 2`), `regfilt_lopx2`, `regfilt_hipx2`, `regfilt_bpx2`, `regfilt_vcfx2` (a `sig~` centre),
+`regfilt_vcfswx2` (an `osc~`-swept centre), `regfilt_slopx2`, `regfilt_lopsigx2` (an `osc~`-swept signal cutoff), all at
+`block~ 256 2`, and `regfilt_x4` (`lop~ -> hip~ -> bp~` beside a swept `vcf~ -> slop~` at `block~ 512 4`). Unit tests:
+`unit/regionfilt_tests.rs` (each class lowers at overlap 1, 2 and 4; `lop~ 500` at `block~ 256 2` renders as
+`*~ c -> rpole~ 1-c` with `c` Pd's coefficient at twice the patch's rate; `rpole~ 1` summing 1e-30 at `block~ 256` climbs to 256e-30 between flushes, once every 256 samples; a
 float into a region `lop~` keeps its refusal).
 
 **BT6: ticks for hosts that do not call in multiples of 64, and the pdlang-mode message rule.** The staging of 2.3
