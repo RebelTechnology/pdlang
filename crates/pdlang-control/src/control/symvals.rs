@@ -191,6 +191,31 @@ pub(crate) fn pd_sel_has_method(sel: &str) -> bool {
     matches!(sel, "float" | "symbol" | "list")
 }
 
+/// The message a list `msg` on the run-time queue delivers to a pd-mode `sel` / `select`, the queue's form of the
+/// static schedule's [`super::sim::pd_sel_list`] (its doc holds Pd's rule, src/m_class.c `pd_defaultlist`, src/m_obj.c
+/// `obj_list`): a list is its first atom, a float or `symbol s` (a run-time symbol too), the empty list (a bare
+/// `list`, [`super::qsim::is_pd_empty_list`]) a bang. A float-led list of two or more atoms has no `list` word on the
+/// queue (`qsim::pd_box_list`). `multi` false (a one-case box, whose right inlet takes the second atom) keeps a list
+/// of two or more atoms unchanged. `None`: unchanged.
+pub(crate) fn pd_sel_list_q(msg: &[QAtom], multi: bool) -> Option<Vec<QAtom>> {
+    let atoms = match msg.first() {
+        Some(QAtom::Sym(s)) if s == "list" => msg.len() - 1,
+        _ => msg.len(),
+    };
+    if atoms >= 2 && !multi {
+        return None;
+    }
+    match msg {
+        [QAtom::Sym(s)] if s == "list" => Some(vec![QAtom::Bang]),
+        [QAtom::Sym(s), a @ QAtom::F(_), ..] if s == "list" => Some(vec![a.clone()]),
+        [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_)), ..] if s == "list" => {
+            Some(vec![QAtom::Sym("symbol".to_string()), a.clone()])
+        }
+        [a @ QAtom::F(_), _, ..] => Some(vec![a.clone()]),
+        _ => None,
+    }
+}
+
 /// Pd's `select: no method for '<sel>'` post for a selector [`pd_sel_has_method`] refuses, as the run-time queue's
 /// `error` print.
 pub(crate) fn pd_sel_nomethod_qpost(sel: &str) -> QStmt {
