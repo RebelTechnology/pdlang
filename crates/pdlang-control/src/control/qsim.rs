@@ -3403,6 +3403,8 @@ impl<'a> QSim<'a> {
             return self.emit(node, 0, &[QAtom::Bang], out, depth);
         }
         if nm == HV_UNUSED_INLET {
+            // A one-case symbol `route` whose right inlet is connected is `PD_ROUTE1` here (queue_libs.rs), so a
+            // message reaching hvcc's sink inside one would be dropped where Pd replaces the case: refused.
             if self.p.compat.follows_pd() && super::prims::is_sym_route1(self.p, &self.origin, node)
             {
                 return Err(cerr(n, super::prims::PD_ROUTE_SYM1_IN1_REFUSAL));

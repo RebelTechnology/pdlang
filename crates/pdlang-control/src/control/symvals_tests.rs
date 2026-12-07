@@ -490,10 +490,10 @@ fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
             "#X obj 0 0 pack s p;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
             PD_PACK_ARG_REFUSAL,
         ),
-        // A two-float list into a one-argument `sel` with its right inlet connected (a bang there is Pd's post:
-        // selbang_tests.rs).
+        // A message of another selector into a one-argument `sel` with its right inlet connected (a bang there is
+        // Pd's post: selbang_tests.rs; a list is `obj_list`'s: `pd_sel1_list_spreads_over_the_inlets`).
         (
-            "#X msg 0 0 1 2;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
+            "#X msg 0 0 foo 2;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
              #X connect 15 0 16 0;\n#X connect 3 0 16 1;\n#X connect 16 0 17 0;\n",
             PD_SEL1_MSG_REFUSAL,
         ),
@@ -527,5 +527,80 @@ fn hvcc_mode_keeps_its_refusal_and_a_plan_without_a_run_time_symbol_has_no_table
             m,
         );
         assert!(queue(&p).syms.is_empty(), "{:?}", m);
+    }
+}
+
+/// A one-argument symbol `route` with its right inlet wired (`PD_ROUTE1`, Pd's `symbolinlet_new` on the case): a host
+/// bang into `[r go] -> [t b b b b b b b]` sends, right outlet first, `symbol bar` into the right inlet, `bar 2` and
+/// `foo 1` into the left, `symbol list` into the right, `1 2` into the left, a bang into the right (Pd's
+/// `inlet_wrong` post, the case kept) and `list a` into the left (one symbol: keyed `symbol`, so rejected).
+#[test]
+fn pd_symbol_route1_sets_routes_and_posts() {
+    let b = "#X obj 10 10 r go;\n#X obj 10 30 t b b b b b b b;\n#X msg 10 60 symbol bar;\n#X msg 10 80 bar 2;\n\
+             #X msg 10 100 foo 1;\n#X msg 10 120 symbol list;\n#X msg 10 140 1 2;\n#X msg 10 160 bang;\n\
+             #X msg 10 180 list a;\n#X obj 10 210 route foo;\n#X obj 10 240 print A;\n#X obj 100 240 print B;\n\
+             #X connect 0 0 1 0;\n#X connect 1 6 2 0;\n#X connect 1 5 3 0;\n#X connect 1 4 4 0;\n\
+             #X connect 1 3 5 0;\n#X connect 1 2 6 0;\n#X connect 1 1 7 0;\n#X connect 1 0 8 0;\n\
+             #X connect 2 0 9 1;\n#X connect 3 0 9 0;\n#X connect 4 0 9 0;\n#X connect 5 0 9 1;\n\
+             #X connect 6 0 9 0;\n#X connect 7 0 9 1;\n#X connect 8 0 9 0;\n#X connect 9 0 10 0;\n\
+             #X connect 9 1 11 0;\n";
+    for mode in PD_MODES {
+        let q = queue(&pt(b, mode));
+        let events: Vec<HostEvent> = vec![Err(64), Ok((hv_hash_str("go"), 0.0, vec![])), Err(64)];
+        let got: Vec<String> = q
+            .run_host(48000.0, &events)
+            .0
+            .into_iter()
+            .map(|(_, label, atoms)| {
+                let v: Vec<String> = atoms
+                    .iter()
+                    .map(|a| match a {
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                        TVal::Bang => "bang".to_string(),
+                    })
+                    .collect();
+                format!("{}: {}", label, v.join(" "))
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                "A: 2",
+                "B: foo 1",
+                "A: 1 2",
+                "error: inlet: expected 'symbol' but got 'bang'",
+                "B: symbol a",
+            ],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// A host list into a one-argument `sel 3` whose right inlet is wired: Pd's `obj_list` (src/m_obj.c) sends atom 1 into
+/// the right inlet, drops the atoms past it, then sends atom 0 into the left inlet.
+#[test]
+fn pd_sel1_list_spreads_over_the_inlets() {
+    let b = "#X obj 10 10 r go;\n#X obj 100 10 r k;\n#X obj 10 40 sel 3;\n#X obj 10 70 print A;\n\
+             #X obj 100 70 print B;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n\
+             #X connect 2 1 4 0;\n";
+    for mode in PD_MODES {
+        let q = queue(&pt(b, mode));
+        for (list, want) in [
+            (vec![3.0, 5.0], "B"),
+            (vec![5.0, 5.0], "A"),
+            (vec![1.0, 2.0, 1.0], "B"),
+        ] {
+            let events: Vec<HostEvent> =
+                vec![Err(64), Ok((hv_hash_str("go"), 0.0, list.clone())), Err(64)];
+            let got: Vec<String> = q
+                .run_host(48000.0, &events)
+                .0
+                .into_iter()
+                .map(|(_, l, _)| l)
+                .collect();
+            assert_eq!(got, [want], "{:?} {:?}", mode, list);
+        }
     }
 }

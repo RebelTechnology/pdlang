@@ -30,7 +30,11 @@
 //!   holding the case, set by that inlet (`floatinlet_new` in `route_new`), compared with the first float of a list
 //!   as libpd's `-ffast-math` `==` compares (a NaN on either side matches); a match sends the rest (a bang when
 //!   none is left), any other message is rejected whole; a message other than a float into the right inlet is
-//!   Pd's `inlet_wrong` post.
+//!   Pd's `inlet_wrong` post. A one-argument symbol box with its right inlet connected is [`PD_ROUTE1`] too
+//!   ([`QSim::pd_route1_sym_q`]): the cell holds the case's id, set by a symbol or a one-symbol list into the right
+//!   inlet (`symbolinlet_new`; any other message is the `inlet_wrong` post), and a message into the left inlet is
+//!   keyed by its selector, or a list by its type word (`route_anything`, `route_list`), the key's id compared with
+//!   the cell's at run time.
 //! * `trigger`: an `s` outlet sends `atom_getsymbol` of the first atom (`trigger_list`: a float is `float`, no atom
 //!   `symbol`), an `a` outlet the message; bang and float outlets as for any message (a symbol reads as 0,
 //!   `atom_getfloat`). A message with another selector converts only to `a` and `b` (`trigger_anything`).
@@ -152,8 +156,8 @@ pub(crate) const PD_PACK_MSG_REFUSAL: &str =
     "a message into a `pack` with a symbol slot whose atom does not match the slot it sets (vanilla Pd posts \
      \"wrong type\" or \"inlet: expected\"), or a selector it has no method for, is not lowered";
 
-/// A message into a one-argument `sel` that is neither a float, a symbol nor a bang (Pd's `sel1` has no other
-/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`]), or into its right inlet one of the other type than its
+/// A message into a one-argument `sel` that is neither a float, a symbol, a bang nor a list (Pd's `sel1` has no other
+/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`], a list `obj_list`'s), or into its right inlet one of the other type than its
 /// argument whose selector is a run-time symbol (any other is Pd's "inlet: expected" post).
 pub(crate) const PD_SEL1_MSG_REFUSAL: &str =
     "a message into a one-argument `sel` with a connected right inlet that is not a float or symbol, or into that \
@@ -259,7 +263,7 @@ pub(crate) fn pd_bang_qpost(class: &str) -> QStmt {
 /// [`pd_sel1_tmpl`]).
 pub(crate) const PD_SEL1: &str = "@hv __pd_sel1";
 
-/// The pd-mode queue's one-argument float `route` with its right inlet connected (its one primitive,
+/// The pd-mode queue's one-argument `route` with its right inlet connected (its one primitive,
 /// [`pd_route1_tmpl`]).
 pub(crate) const PD_ROUTE1: &str = "@hv __pd_route1";
 
@@ -268,6 +272,12 @@ pub(crate) const PD_ROUTE1: &str = "@hv __pd_route1";
 pub(crate) const PD_ROUTE1_MSG_REFUSAL: &str =
     "a message whose selector is a run-time symbol into the right inlet of a one-argument `route` (vanilla Pd \
      posts \"inlet: expected 'float'\") is not lowered";
+
+/// A message whose selector is a run-time symbol into the right inlet of a one-argument symbol `route` (any other
+/// message but a symbol is Pd's symbol inlet's post, "inlet: expected 'symbol'").
+pub(crate) const PD_ROUTE1_SYM_MSG_REFUSAL: &str =
+    "a message whose selector is a run-time symbol into the right inlet of a one-argument symbol `route` (vanilla \
+     Pd posts \"inlet: expected 'symbol'\") is not lowered";
 
 /// The static symbol table of a queue plan: id `k` names `names[k]`, id 0 the empty symbol, equal strings one id;
 /// ids are given in the order the generation first needs them.
@@ -451,7 +461,7 @@ pub(super) fn pd_sel1_tmpl(n: &Node) -> Tmpl {
     }
 }
 
-/// The pd-mode queue expansion of a one-argument float `route` whose right inlet is connected: its two inlets and
+/// The pd-mode queue expansion of a one-argument `route` whose right inlet is connected: its two inlets and
 /// outlets around one [`PD_ROUTE1`] holding the case.
 pub(super) fn pd_route1_tmpl(n: &Node) -> Tmpl {
     Tmpl {
@@ -489,10 +499,15 @@ impl super::prims::PdRouteAtom for QAtom {
     }
 }
 
-/// A one-symbol message's symbol: `symbol x` (or `symbol` alone, the empty symbol) or a one-symbol list.
+/// A one-symbol message's symbol: `symbol x` (or `symbol` alone, the empty symbol) or a one-symbol list. A `bang`
+/// atom there (as the message parser holds the word) is the symbol `bang`.
 fn one_sym(msg: &[QAtom]) -> Option<QAtom> {
     match msg {
         [QAtom::Sym(s)] if s == "symbol" => Some(QAtom::Sym(String::new())),
+        [QAtom::Sym(s), QAtom::Bang] if s == "symbol" || s == "list" => {
+            Some(QAtom::Sym("bang".into()))
+        }
+        [QAtom::Sym(s), QAtom::Bang, ..] if s == "symbol" => Some(QAtom::Sym("bang".into())),
         [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_))] if s == "symbol" || s == "list" => {
             Some(a.clone())
         }
@@ -781,10 +796,33 @@ impl<'a> QSim<'a> {
                 self.push(out, QStmt::Store(c, v))
             }
             0 => {
-                // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; any
-                // other message neither a float nor a symbol stays refused.
+                // A bang: Pd's post and no output ([`PD_SEL_BANG_POST`]), as a multi-case `sel` on the queue; a
+                // message with another selector stays refused.
                 if matches!(msg, [QAtom::Bang]) {
                     return self.push(out, pd_sel_bang_qpost());
+                }
+                // A list of none or 2 or more atoms: `sel1` has no list method, so `pd_defaultlist` hands it to
+                // `obj_list` (src/m_obj.c at f009fd8d): an empty list is a bang (`pd_emptylist`, the post above);
+                // otherwise atom 1 goes into the right inlet (`pd_float` / `pd_symbol`, the atoms past it dropped),
+                // then atom 0 into the left inlet.
+                let list: Option<&[QAtom]> = match msg {
+                    [QAtom::Sym(s)] if s == "list" => Some(&[]),
+                    [QAtom::Sym(s), rest @ ..] if s == "list" && rest.len() >= 2 => Some(rest),
+                    [QAtom::F(_), _, ..] => Some(msg),
+                    _ => None,
+                };
+                if let Some(atoms) = list {
+                    let [a0, a1, ..] = atoms else {
+                        return self.push(out, pd_sel_bang_qpost());
+                    };
+                    let one = |a: &QAtom| match a {
+                        QAtom::F(v) => vec![QAtom::F(v.clone())],
+                        QAtom::Bang => vec![QAtom::Sym("symbol".into()), QAtom::Sym("bang".into())],
+                        a => vec![QAtom::Sym("symbol".into()), a.clone()],
+                    };
+                    let (m0, m1) = (one(a0), one(a1));
+                    self.pd_sel1_q(node, n, 1, &m1, out, depth)?;
+                    return self.pd_sel1_q(node, n, 0, &m0, out, depth);
                 }
                 // `sel1_float` / `sel1_symbol`: a bang on a match, else the message on the reject outlet.
                 let (v, rej, is_f) = match (f, s) {
@@ -846,7 +884,7 @@ impl<'a> QSim<'a> {
 
     /// A pd-mode one-argument float `route` with its right inlet connected ([`PD_ROUTE1`], module doc): Pd's
     /// `route_list` / `route_anything` for a float `route` (x_connective.c), its case in a cell the right inlet's
-    /// `floatinlet_new` sets.
+    /// `floatinlet_new` sets. A symbol argument is [`QSim::pd_route1_sym_q`]'s.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pd_route1_q(
         &mut self,
@@ -857,6 +895,11 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        if let Some(Arg::Sym(s)) = n.args.first() {
+            let init = self.syms.intern(s) as f32;
+            let c = self.cell(node, init);
+            return self.pd_route1_sym_q(node, n, c, inlet, msg, out, depth);
+        }
         let init = n.args.first().and_then(|a| a.as_num()).unwrap_or(0.0);
         let c = self.cell(node, super::c_float_literal(init));
         match inlet {
@@ -903,6 +946,69 @@ impl<'a> QSim<'a> {
                 let k = self.let_(out, QE::Load(c))?;
                 let ne = self.pd_case_ne(out, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a))
+            }
+            _ => Err(cerr(n, &format!("`route` has no inlet {}", inlet))),
+        }
+    }
+
+    /// A pd-mode one-argument symbol `route` with its right inlet connected ([`PD_ROUTE1`], module doc), its case
+    /// the symbol id in cell `c`: the right inlet is `route_new`'s `symbolinlet_new`, the left inlet Pd's
+    /// `route_anything` / `route_list` for a symbol `route` against the case at run time
+    /// ([`super::prims::pd_route_key`]).
+    #[allow(clippy::too_many_arguments)]
+    fn pd_route1_sym_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        c: u32,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use super::prims::{pd_route_key, PdRouteKey};
+        match inlet {
+            1 => {
+                // `symbolinlet_symbol` stores a symbol (a one-symbol list reaches it, `pd_defaultlist`); any other
+                // message is Pd's `inlet_wrong` post.
+                if let Some(a) = one_sym(msg) {
+                    let v = self.sym_qv(&a);
+                    return self.push(out, QStmt::Store(c, v));
+                }
+                let got = inlet_wrong_sel(msg).ok_or_else(|| cerr(n, PD_ROUTE1_SYM_MSG_REFUSAL))?;
+                self.push(out, pd_inlet_wrong_qpost("symbol", &got))
+            }
+            0 => {
+                let (v, hit, rej) = match pd_route_key(msg).map_err(|e| cerr(n, e))? {
+                    PdRouteKey::Nothing => return Ok(()),
+                    PdRouteKey::RunTimeSel => {
+                        let QAtom::Id(v) = &msg[0] else {
+                            return Err(cerr(
+                                n,
+                                "a run-time selector that is not an id (internal)",
+                            ));
+                        };
+                        // `route_anything`: the rest (`outlet_anything` when a symbol leads it, else
+                        // `outlet_list`, a bang when it is empty), or the whole message.
+                        let rest = if msg.len() > 1 {
+                            msg[1..].to_vec()
+                        } else {
+                            vec![QAtom::Bang]
+                        };
+                        (v.clone(), rest, msg.to_vec())
+                    }
+                    PdRouteKey::Keyed { key, hit, rej } => {
+                        (QV::K(self.syms.intern(&key) as f32), hit, rej)
+                    }
+                };
+                let mut a = Vec::new();
+                self.emit(node, 0, &hit, &mut a, depth)?;
+                let mut b = Vec::new();
+                self.emit(node, 1, &rej, &mut b, depth)?;
+                // Two symbol ids are equal exactly when the symbols are (module doc).
+                let k = self.let_(out, QE::Load(c))?;
+                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
+                self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
             }
             _ => Err(cerr(n, &format!("`route` has no inlet {}", inlet))),
         }

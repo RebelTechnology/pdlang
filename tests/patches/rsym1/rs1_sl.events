@@ -1,0 +1,14 @@
+0 list fl 3 5
+64 list fl 5 5
+128 list fl 1 2 3
+192 float fl 2
+256 bang b6
+320 bang b1
+384 bang b2
+448 bang b3
+512 bang b4
+576 bang b5
+640 bang b7
+704 float fk 9
+768 float fl 9
+832 list fl 4 4 4
