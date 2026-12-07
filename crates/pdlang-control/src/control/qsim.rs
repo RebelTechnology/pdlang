@@ -1515,7 +1515,7 @@ impl<'a> QSim<'a> {
     }
 
     /// The message `msg` out of `src`'s outlet `outlet`, to each of its connections in turn. In the pd modes an emit
-    /// from one user box into another is one of Pd's outlet calls, counted towards Pd's limit ([`pd_stackiter`]): an
+    /// from one user box into another, or into its own inlet, is one of Pd's outlet calls, counted towards Pd's limit ([`pd_stackiter`]): an
     /// event starts at its first emit (depth 0), and where Pd's `overflow` may be set by then ([`StkState::live`])
     /// that emit ends by clearing it, as Pd's count returning to 0 does.
     pub(super) fn emit(
@@ -1543,7 +1543,14 @@ impl<'a> QSim<'a> {
                 s.live = false;
             });
         }
-        let r = if dsts.is_empty() || dsts.iter().any(|(d, _)| self.owner(*d) != self.owner(src)) {
+        // A connection inside one box's library expansion is no outlet call of Pd's; one between two user boxes is,
+        // and so is a user box's connection into its own inlet (`[+ 1]`'s outlet into its left inlet recurses
+        // until Pd's limit stops it).
+        let user = !self.origin.contains_key(&src);
+        let call = dsts
+            .iter()
+            .any(|(d, _)| self.owner(*d) != self.owner(src) || (user && *d == src));
+        let r = if dsts.is_empty() || call {
             self.outlet_call(out, |s, a| s.emit_to(src, msg, dsts, a, depth))
         } else {
             self.emit_to(src, msg, dsts, out, depth)
@@ -8107,6 +8114,10 @@ mod reentry_tests;
 #[cfg(test)]
 #[path = "stackiter_tests.rs"]
 mod stackiter_tests;
+
+#[cfg(test)]
+#[path = "qhotloop_tests.rs"]
+mod qhotloop_tests;
 
 /// A message to a name that a table and `receive` boxes share, delivered in Pd's bind order (libpd / pdlang mode).
 #[cfg(test)]

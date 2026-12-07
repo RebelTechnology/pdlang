@@ -964,6 +964,33 @@ fn bq_prechecks(patch: &Patch) -> Result<(), String> {
     Ok(())
 }
 
+/// hvcc mode: a control box the expansion kept as it is, connected to its own inlet, is refused as the static
+/// schedule refuses it: hvcc fails at generation on a control self-connection (hv2ir's `HeavyLangObject.py`
+/// `remove_connection` / `replace_connection`: ValueError ... not in list). An expanded box's self-connection is
+/// the expansion's refusal, and a `del` feeding itself keeps its own.
+fn bq_hv_self_connection(p: &Patch, origin: &SynOrigin) -> Result<(), String> {
+    for e in p.edges.iter().filter(|e| e.src_node == e.dst_node) {
+        if origin.contains_key(&e.src_node) {
+            continue;
+        }
+        let Some(n) = p.nodes.iter().find(|n| n.index == e.src_node) else {
+            continue;
+        };
+        if n.kind != NodeKind::Object || is_signal_obj(n) || n.name == "del" || n.name == "delay" {
+            continue;
+        }
+        return Err(cerr(
+            n,
+            &format!(
+                "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at generation on a control \
+                 self-connection, so it is not supported",
+                e.src_outlet, e.dst_inlet
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Phase 2: the queue expansion (libs/pd spliced in) and its edge index.
 fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
     // libpd / pdlang mode: a `bang~` is Pd's own clock kernel ([`q_bang_node`]), not hvcc's libs/pd/bang~.pd, which
@@ -994,6 +1021,9 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
     }
     // An hvcc-mode tabwrite~'s loadbangs and `__delay` (none in any earlier plan).
     bq_hv_tabw_nodes(&mut p, &mut meta, &mut origin);
+    if !p.compat.follows_pd() {
+        bq_hv_self_connection(&p, &origin)?;
+    }
     let pos: HashMap<usize, usize> = p
         .nodes
         .iter()

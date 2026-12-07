@@ -42,3 +42,10 @@ slc_g_qforder-libpd slc_g_qforder-pdlang: golden/libpd/slc_g_qforder.out
 slc_h_qdrip-libpd slc_h_qdrip-pdlang: golden/libpd/slc_h_qdrip.out
 	exact $@ $^
 	trace $@ $^
+
+# On the run-time queue, `+ 1`'s outlet into its own left inlet: a loop that never ends, each pass one more of Pd's
+# nested outlet calls, so each metro tick recurses to Pd's limit (STACKITER, src/m_obj.c:357-387) and posts
+# `error: stack overflow` once (`outlet_stackerror`). hvcc fails at generation on it; hvcc mode refuses it.
+slc_i_qhotloop-libpd slc_i_qhotloop-pdlang: golden/libpd/slc_i_qhotloop.out
+	exact $@ $^
+	trace $@ $^
