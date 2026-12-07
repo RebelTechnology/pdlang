@@ -17,29 +17,31 @@ const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const SR: f64 = 48000.0;
 const TOTAL: usize = 64 * 24;
 
-/// `[r pin] -> [line~]` to the left channel (the host's line), `[loadbang] -> [del 3] -> [0.5 4( -> [line~]` and
+/// `[r pin] -> [line~]` to the left channel (the host's line), `[loadbang] -> [del 3] -> [0.1 4( -> [line~]` and
 /// `[loadbang] -> [del 20] -> [0 1( ->` that `line~` to the right one.
 const QPATCH: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 r pin;\n#X obj 20 50 line~;\n\
-    #X obj 20 80 dac~;\n#X obj 200 20 loadbang;\n#X obj 200 50 del 3;\n#X msg 200 80 0.5 4;\n\
+    #X obj 20 80 dac~;\n#X obj 200 20 loadbang;\n#X obj 200 50 del 3;\n#X msg 200 80 0.1 4;\n\
     #X obj 200 110 line~;\n#X obj 300 50 del 20;\n#X msg 300 80 0 1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
     #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 2 1;\n#X connect 3 0 7 0;\n\
     #X connect 7 0 8 0;\n#X connect 8 0 6 0;\n";
 
-/// The static schedule's two lines: `[loadbang] -> [del 5] -> [1 3(` and `-> [del 15] -> [-0.5 2(` into the left
-/// `line~`, `[loadbang] -> [0.25 10(` into the right one (ramping from the first tick while the left idles).
+/// The static schedule's two lines: `[loadbang] -> [del 5] -> [0.1 4(` (three `biginc` steps that miss 0.1) and
+/// `-> [del 15] -> [-0.5 2(` into the left `line~`, `[loadbang] -> [0.25 10(` into the right one (ramping from the
+/// first tick while the left idles).
 const SPATCH: &str = "#N canvas 0 0 900 700 10;\n#X obj 30 30 loadbang;\n#X obj 30 60 del 5;\n\
-    #X msg 30 90 1 3;\n#X obj 30 120 line~;\n#X obj 30 150 dac~;\n#X obj 130 60 del 15;\n#X msg 130 90 -0.5 2;\n\
+    #X msg 30 90 0.1 4;\n#X obj 30 120 line~;\n#X obj 30 150 dac~;\n#X obj 130 60 del 15;\n#X msg 130 90 -0.5 2;\n\
     #X msg 230 90 0.25 10;\n#X obj 230 120 line~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
     #X connect 3 0 4 0;\n#X connect 0 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 3 0;\n#X connect 0 0 7 0;\n\
     #X connect 7 0 8 0;\n#X connect 8 0 4 1;\n";
 
-/// The host's messages to `pin`: (sample, value, ramp ms or a jump). A ramp idles out, a jump mid-tick, a ramp at a
-/// tick start retargeted mid-tick while it ramps, a jump into a ramp, a last ramp, then idle to the end.
+/// The host's messages to `pin`: (sample, value, ramp ms or a jump). A ramp whose three `biginc` steps miss its
+/// target (an idle tick start then sets `value = target`) idles out; a ramp at a tick start from that value,
+/// retargeted mid-tick while it ramps; a jump mid-tick; a ramp, a jump into it, a last ramp, then idle to the end.
 const HOST: [(usize, f32, Option<f32>); 7] = [
-    (0, 1.0, Some(2.0)),
-    (300, 0.5, None),
+    (0, 0.1, Some(4.0)),
     (384, -1.0, Some(3.0)),
     (450, 0.25, Some(1.0)),
+    (600, 0.5, None),
     (700, 2.0, Some(5.0)),
     (777, 0.75, None),
     (1000, -0.5, Some(1.5)),
@@ -134,7 +136,7 @@ fn queue_renders() {
     inkwell::targets::Target::initialize_native(&inkwell::targets::InitializationConfig::default())
         .expect("native");
     let want_r = model(&[
-        (del_at(3.0), 0.5, Some(4.0)),
+        (del_at(3.0), 0.1, Some(4.0)),
         (del_at(20.0), 0.0, Some(1.0)),
     ]);
     for mode in MODES {
@@ -228,7 +230,10 @@ fn render(text: &str, mode: CompatMode, bs: usize) -> (Vec<f32>, Vec<f32>, Strin
 /// 64 and 100 frames: each channel the model's.
 #[test]
 fn an_idle_static_line_renders_as_the_model() {
-    let want_l = model(&[(del_at(5.0), 1.0, Some(3.0)), (del_at(15.0), -0.5, Some(2.0))]);
+    let want_l = model(&[
+        (del_at(5.0), 0.1, Some(4.0)),
+        (del_at(15.0), -0.5, Some(2.0)),
+    ]);
     let want_r = model(&[(0, 0.25, Some(10.0))]);
     for mode in MODES {
         for bs in [1usize, 32, 64, 100] {
