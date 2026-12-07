@@ -898,6 +898,17 @@ figures quoted beside them are from OWL Genius at pdlang 669738c2, not re-measur
   which writes the same IR as verbose assembly whose block comments carry the IR names; the loops are matched by
   order and depth (`map=ok` on all 160 builds; llc's registers differ from pdlang's, so only its loop names are
   used).
+- Copies of the sample loop: a patch with a pd-mode `tabwrite~` gets the per-sample body twice, a recording copy
+  (`i.body`) and an idle one (`i.body.idle`), and a run enters one of them (section 29.4); a later lowering may add
+  other `i.body.<tag>` copies. The census groups the loops by copy (the header's name less a remainder's `.epil` /
+  `.prol` / `.part` suffix), counts each copy alone (its own asm loop is llc's loop holding that copy's header, its
+  own `map`), and a row's figures and flagged kinds are the most any one copy holds, so a row stays a per-sample cost
+  comparable with a one-copy build; each copy's own figures are in `copies.tsv` and in braces in the summary. A
+  build with one copy counts as before. On `Desktop_Sampler/sampletest.pd` (`--receives device`) the pdlang- and
+  libpd-mode rows read 48 / 52 on the M7 (`i.body` 48 / 52, `i.body.idle` 25 / 22) and 48 / 51 on the M4 (25 / 23
+  idle), where the sum was 73 / 74: the copies match 29.4's llc counts (52 / 22 and 51 / 23); hvcc mode, one copy,
+  is unchanged (73 / 69 M7, 73 / 73 M4). Of the probes, only `plc_tabwrite`'s pd-mode rows move (50 / 43 to
+  35 / 34; idle copy 15 / 9, 9.25 in pdlang mode).
 - The flagged kinds per sample: IR `fdiv`, `fptosi` / `fptoui` to i64, i64 `add` / `sub`, `select`, compares, tick
   tests (`icmp eq|ne i32 %x, 63|64`, `and i32 %x, 63`), state and I/O loads / stores, tick-counter stores, calls; asm
   `vdiv`, `__aeabi_f2lz`, `__aeabi_uldivmod`, `adc` / `sbc` (the high halves of an i64 add, sub or compare), `vsel`,
@@ -2159,8 +2170,38 @@ Hoisting the test would take about half the gap (M7 3.0 of 5.8 mca cycles, M4 5.
 compile time: `coef` is `1 - f * 2pi / sr` clamped to [0, 1] from the host's `sr`, which `pdlang_init` does not
 bound (`pdlang_ctx_max_sr` clamps only the delay tables), so a NaN, a non-positive or a vast `sr` takes Pd's other
 loop. An exact form with no select is not available either (`out = in` exactly, `-0.0` and an `inf` included, needs
-the select or a branch). What closes it is code motion of the loop-invariant test out of the sample loop: loop
-unswitching (or versioning) of the tick run on `coef < 1`, in the mid-end (`midend.rs`), not changed here.
+the select or a branch), and the mid-end's loop unswitching (`midend.rs`, trivial only) does not take a `select`.
+
+What is built: the lowering versions the tick run on `coef < 1` (`lower/abi.rs` `emit_block_loop`, its `hip~`
+copies). A run's coefficient is fixed once the run's header has read what it is made from (a block loop's header
+loads the queue's cutoff cells and the carriers; with no block loop only the init-time constant qualifies), so the
+run's `i.pick` computes each pd-mode `hip~`'s coefficient and gain from those values and takes a run in which every
+one is below 1 to a copy of the body that steps each `hip~` as the filter alone (`%i.body.hip`, `eval.rs`
+`pd_hip_step_lt1`: Pd's first loop); every other run takes the body with the per-sample test (`%i.body`), which the
+optimiser folds to Pd's other loop where it can see `coef >= 1` (a lone `hip~`). Each copy has its own entry block,
+so the mid-end's full-tick split takes both. A `hip~` in a reblocked canvas (`lower/unit/region.rs`) and every
+`hip~` of a patch with a block unit keep the per-sample test. The output does not move (the suite's `hip~` rows, the
+`plibpd`, `pdref` and `fmpd` gates); hvcc mode's code does not move (its `hip~` is hvcc's kernel). Per sample, each
+copy's loop from llc's assembly, `harness/loop_census.py --receives device` split by loop header (the census now
+groups the copies itself, 14.1), llvm-mca `-iterations=100`:
+
+| Build | M7 asm | M7 mca cycles | M4 asm | M4 mca cycles | process function `.text` M7 / M4 (bytes) |
+|---|---|---|---|---|---|
+| `pdev_hip` pdlang mode, before | 26 | 29.75 | 29 | 29.25 | 780 / 800 |
+| `pdev_hip` pdlang mode, `coef < 1` copy | 22.5 | 25.5 | 23.5 | 23.5 | 1192 / 1190 |
+| `pdev_hip` pdlang mode, tested copy | 19.5 | 20.75 | 19.5 | 19.75 | (the same function) |
+| `pdev_hip` hvcc mode (unchanged) | 18.75 | 24.0 | 19.5 | 19.5 | 764 / 780 |
+| `plc_hip` pdlang mode, before | 11.12 | 22.25 | 14.12 | 14.25 | 612 / 660 |
+| `plc_hip` pdlang mode, `coef < 1` copy | 7.88 | 17.38 | 8.88 | 8.88 | 1014 / 1028 |
+| `plc_hip` pdlang mode, tested copy | 1.09 | 1.05 | 1.09 | 1.31 | (the same function) |
+| `plc_hip` hvcc mode (unchanged) | 9 | 17.5 | 10 | 10 | 368 / 400 |
+
+libpd mode's rows are pdlang mode's. The `coef < 1` copy of `pdev_hip` is within a quarter instruction of the
+hand-edited variant above (M7 22.5 against 22.75, M4 23.5 against 23.75) and takes 4.25 / 5.75 mca cycles a
+sample off (M7 / M4), leaving the two Pd `noise~` (above) as most of the gap to hvcc mode; neither probe's loop holds a
+`vsel` or `vmrs` any more. The cost is code: the process function grows by about 400 bytes on both probes, the body
+emitted twice and each copy split into its full-tick and part paths (four sample loops in place of two). The device
+re-measure is not taken.
 
 ```sh
 # objects, census, llvm-mca of the unlinked objects (in the image, from the pdlang worktree)

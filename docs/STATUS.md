@@ -498,6 +498,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
 | A float into `sel` / `route` (libpd / pdlang) as libpd's `==`: both zeros equal, a NaN takes a float box's first case, its symbol case is 0 | PASS |
 | A one-case `sel` / `route` with its right inlet wired (libpd / pdlang, queue): libpd's `==` (a NaN matches); a host non-float posts as Pd | PASS |
+| A one-case symbol `route` with its right inlet wired (libpd / pdlang, queue): Pd's symbol inlet sets the case | PASS |
+| A list into a wired one-case `sel` (libpd / pdlang, queue): Pd's obj_list, atom 1 into the right inlet | PASS |
 | A control object's outlet into its own inlet (libpd / pdlang) as Pd runs it: connection order, a cold inlet, a hot-inlet loop that ends | PASS |
 | A hot-inlet self-loop that never ends (libpd / pdlang, queue): stops at Pd's 1000 nested calls, posts `stack overflow`; hvcc mode refuses | PASS |
 | `int` / `i` as Pd's pdint_float (libpd / pdlang): a value in (-1, 0) or -0 gives +0, static schedule and run-time queue | PASS |
