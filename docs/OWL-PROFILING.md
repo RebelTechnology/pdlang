@@ -3107,3 +3107,73 @@ ci/container.sh run python3 -I <ev>/lich/model.py $SCRATCH_DIR/mca_base.log $SCR
 
 `<ev>` is this measurement's work directory: `lich_all.sh`, `lich/`, `meas/` (`model2.txt` the model above, the
 census, mca and block logs), `dslot/` (the double-slot measurement), the gate and irdiff logs.
+
+## 35. The pd modes' all-idle `line~` run on a copy of the block loop's body (static, pdlang `842933744` -> this change, M7 and M4)
+
+**What changed.** Section 33 left each sample of a run in which a pd-mode `line~` is idle loading the run's `f`,
+selecting `target` on the run's fixed `has`, adding `inc` and storing `f` back: a per-sample test of a run-invariant
+value (section 29.3). Now the block loop's body is emitted once more for a run in which every `line~` the body steps
+is idle (`abi::emit_block_loop`'s `ln_dup`, the queue's and the static schedule's `line~`s alike): that copy
+(`i.body.ln`) outputs each line's `target` (`rt::PdLineRun::idle_out`, loaded once by the run's start) and touches
+no `f`, which is dead in an idle run (section 33: the run end writes no cell where `has` is false, and the next run's
+start sets the slot). The run's `i.pick` tests whether any stepped `line~` ramps (`pdln.ramps`, an `or` of their
+`has`) and takes an all-idle run to the copy; a run with a ramp takes the body as before. The copy is made as
+`hip_dup`'s is: each copy the loop already has (`tabw_dup`'s two, the `hip~` copies) gets its line copy, while the
+copies stay within `RUN_COPIES_MAX` (4). With a `tabwrite~` run and the `hip~` copies there are four already, and no
+line copy is made; a `tabwrite~` or a `hip~` alone gives four with the line copies. The pick's tests run in the order
+`hip~`, `line~`, `tabwrite~` (`emit_run_pick`), each copy entered from an `i.run..` block of its own once there are
+`hip~` or line copies. Every output sample and ctx byte is the one-body build's: `lower/abi/lnrun_tests.rs` renders
+two `line~`s idling and ramping in turn on the queue (a host's ramps, jumps and retargets, a `del` ramp) and on the
+static schedule, alone and beside a `hip~`, over host calls of 1, 32, 64, 100 and mixed frames in both pd modes, and
+compares output and every ctx byte after each call with the build without the copy (a test switch); it reads each
+lowering's copies from the IR, the `tabwrite~` cases (one with, one past the bound) on their IR only, since the JIT
+faults in `pdlang_init` on a queue `line~` beside a `tabwrite~` with or without the copy. A mutant that sends a
+ramping run to the line copy, and one that takes a run with any idle `line~` there, each fail it. hvcc mode has no
+`PdLineRun`: its IR does not move.
+
+**The loop census** (IR / asm a sample, base -> this change, the copies in braces; hvcc mode does not move):
+FmDronePoly M7 pdlang 314 / 359 -> {i.body 314 / 361, i.body.ln 280 / 293}, libpd 324 / 370 -> {324 / 373,
+290 / 308}; M4 pdlang 398 / 558 -> {398 / 541, 364 / 469}, libpd 408 / 619 -> {408 / 619, 374 / 553}. complexoscV2
+holds no `line~`: no build of it moves.
+
+**The block** (FmDronePoly, llvm-mca cycles, section 31's model; base -> this change). The run paths now take the
+run's pick and the taken copy's preheader where llc keeps them as blocks of their own (`lich/blocks.sh`): what the
+mid-end hoists out of the line copy's loop (the per-sample arithmetic that a constant `line~` output makes
+run-invariant) is counted once a run there. A build without the copy runs its one loop in either run.
+
+| Path | M7 pdlang | M7 libpd | M4 pdlang |
+|---|---|---|---|
+| a sample, a run with a ramp (llc's `i.body` loop) | 410.02 -> 418.02 (365 -> 380 instructions) | 408.02 -> 423.02 (367 -> 385) | 564.01 -> 555.01 (563 -> 552) |
+| a sample, an all-idle run (`i.body.ln`) | 410.02 -> 327.03 (365 -> 296) | 408.02 -> 335.02 (367 -> 299) | 564.01 -> 472.01 (563 -> 470) |
+| a call | 45.00 -> 50.00 | 50.00 -> 47.00 | 57.01 -> 57.01 |
+| a run, every `line~` idle | 238.02 -> 271.02 | 204.02 -> 250.02 | 302.01 -> 344.01 |
+| a run, every `line~` ramping | 493.02 -> 495.02 | 451.02 -> 466.02 | 553.01 -> 552.01 |
+| a tick end (the flush) | 68.02 -> 70.02 | 68.03 -> 70.02 | 106.01 -> 102.01 |
+| block of 32, all idle | 13,438 -> 10,821 | 13,345 -> 11,053 | 18,460 -> 15,556 |
+| block of 32, ramping | 13,693 -> 13,957 | 13,592 -> 14,085 | 18,711 -> 18,420 |
+| block of 64, all idle / ramping | 26,592 -> 21,321 / 26,847 -> 27,368 | 26,435 -> 21,808 / 26,682 -> 27,656 | 36,562 -> 30,712 / 36,813 -> 36,232 |
+| block of 128, all idle / ramping | 53,140 -> 42,592 / 53,650 -> 54,687 | 52,821 -> 43,570 / 53,315 -> 55,266 | 73,066 -> 61,366 / 73,568 -> 72,406 |
+| gap to hvcc mode at 32, all idle | +1,501 -> -1,116 (hvcc 11,937) | +1,408 -> -884 | -12,936 -> -15,840 (hvcc 31,396) |
+
+So an all-idle block of 32 drops by 2,617 cycles on the M7 in pdlang mode (19.5%), and FmDronePoly's pdlang mode
+runs below hvcc mode's model there: the copy saves 69 instructions and 83 cycles a sample, not the 3 instructions a
+`line~` the per-sample `f` step costs alone, because the five lines' constant outputs make what they feed
+run-invariant and the mid-end takes it out of the loop. A run with a ramp costs 264 cycles more a block of 32 on the
+M7 (2.0%: llc lays the ramping copy out with 15 instructions more a sample) and 291 fewer on the M4. FmDronePoly's
+lines idle between its notes' ramps, so most of its runs take the copy. `.text`: FmDronePoly M7 pdlang 16,224
+(`pdlang_process` 8,612) -> 17,680 (10,072), libpd 14,424 (7,960) -> 15,888 (9,424); M4 pdlang 15,872 (7,362) ->
+18,248 (9,740), libpd 14,420 (7,208) -> 16,300 (9,088): the copy is about 1.5 kB on the M7 and 2.4 kB on the M4 in
+pdlang mode. hvcc mode's builds and every complexoscV2 build are the same IR byte for byte. Left for the operator's
+device re-measure: FmDronePoly's cycles on the Lich3's M7 with its lines idle and ramping, against this model.
+
+```sh
+# base release from a worktree of 842933744, branch release (own target dirs), copied; section 31's scripts with
+# measure_osc.sh dumping the line copy's loop (loops.py's LOOP_IR=%i.body.ln), blocks.sh's run paths taking the pick
+# and the copy's preheader, and model35.py's all-idle / ramping model
+cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
+cp -r <ev>/lich <ev>/lich_all.sh $SCRATCH_DIR/
+ci/container.sh run sh $SCRATCH_DIR/lich_all.sh $SCRATCH_DIR
+```
+
+`<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `model.txt` (the model above),
+the census (`lc_*`), mca and block logs; the unit-test, mutant, gate and irdiff logs are in its parent.
