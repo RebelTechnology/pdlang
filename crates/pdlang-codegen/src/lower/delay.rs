@@ -1914,12 +1914,14 @@ impl DelayPlan {
             // A cascaded / cross-coupled shape the historical rules refuse is tried in
             // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
             // ROOT graph with the same `order_signal_objects` it uses for a sub-canvas (quotes95d DF09 DF10); the model
-            // refuses with its cause any shape it does not prove. A shape that still fails keeps the historical text.
+            // refuses with its cause any shape it does not prove. In hvcc mode a shape that still fails keeps the
+            // historical text; in libpd / pdlang mode, where the retry orders the reads by Pd's sort, the retry's own
+            // cause is the reason (the historical text names hvcc's schedule).
             Err(e) if e.contains("cascaded delay lines") => {
                 // A refusal of the retry that names its own cause (an `s~` chain holding a delay-line object) is
                 // the more specific text; every other failure keeps the historical one.
                 Self::build_in(patch, true).map_err(|e2| {
-                    if e2.contains(CASCADE_SEND_READ_CAUSE) {
+                    if patch.compat.follows_pd() || e2.contains(CASCADE_SEND_READ_CAUSE) {
                         e2
                     } else {
                         e
@@ -2769,7 +2771,8 @@ impl DelayPlan {
         if links.is_empty() || self.hv_seq.is_some() || !patch.compat.follows_pd() {
             return Ok(());
         }
-        // Backward reachability from a writer over the patch's edges and each link (a read reaches its writer).
+        // Backward reachability from a writer over Pd's DSP connections ([`pd_dsp_edge`], as `build_ancestors` in
+        // these modes) and each link (a read reaches its writer).
         let reach = |start: usize| -> HashSet<usize> {
             let mut seen: HashSet<usize> = HashSet::new();
             let mut stack = vec![start];
@@ -2777,7 +2780,7 @@ impl DelayPlan {
                 let from_edges = patch
                     .edges
                     .iter()
-                    .filter(|e| e.dst_node == x)
+                    .filter(|e| e.dst_node == x && pd_dsp_edge(patch, e))
                     .map(|e| e.src_node);
                 let from_links = links.iter().filter(|l| l.1 == x).map(|l| l.0);
                 for s in from_edges.chain(from_links).collect::<Vec<_>>() {
@@ -2880,6 +2883,9 @@ mod delw0_tests;
 mod fanin_tests;
 #[cfg(test)]
 mod pddelay_tests;
+// Delay lines joined through a control path: the pd modes' input chains follow Pd's DSP connections only.
+#[cfg(test)]
+mod delcasc_tests;
 // Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_tests;

@@ -957,6 +957,15 @@ pub(super) fn hv_delay_seq(
         }
     }
     if seq.len() != ops.len() {
+        // In libpd / pdlang mode each read's place against its writer and the input chains are both Pd's DSP sort
+        // (`pd_writer_first`, Pd's signal connections only), so a cycle is the model's, not Pd's: refused with Pd's terms.
+        if patch.compat.follows_pd() {
+            return Err(
+                "the delay-line reads and writes of this patch have no order consistent with Pd's DSP sort \
+                 and their signal input chains (a cycle): not lowered"
+                    .to_string(),
+            );
+        }
         return Err(
             "the delay-line reads and writes of this patch have no order consistent with \
                     hvcc's schedule and their input chains (a cycle): not lowered"
