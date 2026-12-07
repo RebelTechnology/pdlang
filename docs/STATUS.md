@@ -368,6 +368,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makenote`'s `stop` on the run-time queue: Pd's order with one note pending only; a `metro`-fed one is refused | partial |
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` static only | PASS |
 | A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
+| A bang into a message box with a `$k` (libpd / pdlang): no atoms, Pd's out-of-range post and 0, static, timed and run-time | PASS |
 | A sub-patch's or abstraction's `inlet` / `outlet` objects at one x numbered as Pd's: the later one in the file first (hvcc: file order) | PASS |
 | `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
 | `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
@@ -620,12 +621,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `cpole~` `czero~` `czero_rev~` in a region (libpd / pdlang), any overlap: both outlets, `cpole~`'s flush after each run | PASS |
 | `biquad~` in a region (libpd / pdlang), any overlap: Pd's direct form II, its per-sample flush | PASS |
 | `samphold~` in a region (libpd / pdlang), any overlap: Pd's sample and hold over the canvas's N samples | PASS |
-| `lop~` `hip~` `bp~` `vcf~` `slop~` in a region of overlap above 1; a float or method into a region filter | refused |
+| `lop~` `hip~` `bp~` `vcf~` `slop~` in a region of overlap 2 / 4 (libpd / pdlang): coefficients at the canvas's rate, O times the patch's | PASS |
+| A float or method into a region filter | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~` larger than N, a `switch~` or another reblocking `block~` in a sub-patch | refused |
 | A `vd~` / `delread4~` sorted after its `delwrite~`, or a class that reads the block length in a `block~ N` canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
+| A float into the main inlet of `env~` `log~ <base>` `biquad~` `dac~` `s~` `throw~` `delwrite~` with no signal there (libpd / pdlang): its Pd scalar | PASS |
+| A float into the main inlet of an argument-less `log~`, `tabwrite~`, `tabsend~`, `vsnapshot~`, `writesf~` (libpd / pdlang) | refused |
 | `block~` in pd modes: root, N not 64k/2^k<64, overlap 3, hop<64, resample, offset, run-time `set`, nested, `tabwrite~`, FFT N not 2^k | refused |
 | `clip~` in libpd / pdlang mode with a missing bound as Pd's 0 (no argument: zeros, one argument: the upper bound is 0) | PASS |
 | `clip~` in libpd / pdlang mode with a lower bound above the upper one (arguments, `clip~ 0.25`, floats, a region): Pd's `CLIP_DO` | PASS |
