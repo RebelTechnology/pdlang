@@ -1236,8 +1236,9 @@ fn a_method_into_a_sink_keeps_its_edge() {
 
 /// An argument-less `log~` whose left inlet takes floats over a signal on its right inlet is marked
 /// [`PD_LOG_MSG_VALUE`] (Pd's reverse scalar form), its `sig~` in front of inlet 0; over a message-only or empty right
-/// inlet it is left unmarked (the two-scalar form). A list of two or more atoms into a `log~`'s left inlet keeps its
-/// edge, with or without an argument, and the control plan refuses it by name; hvcc mode keeps every edge.
+/// inlet it is left unmarked (the two-scalar form). A list of two or more atoms into a `log~`'s left inlet goes through
+/// a hidden `unpack f f`, with or without an argument (Pd's `obj_list`: atom 2 into the base inlet, atom 1 into the
+/// value; `pdlang-codegen`'s `logsig_tests` render it); hvcc mode keeps every edge.
 #[test]
 fn log_left_scalar_forms() {
     // [log~ <arg>] (0), [osc~ 3] (1), [loadbang] (2), [msg <m>( (3), [dac~] (4), [msg 2( (5); `right`: what feeds
@@ -1294,20 +1295,31 @@ fn log_left_scalar_forms() {
         ] {
             let (q, _) = drop_plain_inlet_messages_named(&p(arg, m, None, mode));
             let r = insert_binop_vars(&q);
+            let what = format!("{mode:?} log~{arg} [{m}(");
             assert!(
-                r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0),
-                "{:?} log~{} [{}(",
-                mode,
-                arg,
-                m
+                !r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0),
+                "{what}"
             );
-            let e = plan_err(&r);
-            assert!(
-                e.contains("a list of two or more atoms into `log~`'s value inlet"),
-                "{:?}: {}",
-                mode,
-                e
-            );
+            // the box's list goes through an `unpack f f`: atom 2 into the base inlet, atom 1 into the value's `sig~`
+            let u = r.nodes.iter().find(|n| n.name == "unpack").expect(&what);
+            assert_eq!(u.args, vec![Arg::Sym("f".into()); 2], "{what}");
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == 3 && e.dst_node == u.index));
+            assert!(r.edges.iter().any(|e| e.src_node == u.index
+                && e.src_outlet == 1
+                && e.dst_node == 0
+                && e.dst_inlet == 1));
+            let v = r.nodes.iter().find(|n| n.name == "sig~").expect(&what);
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == u.index && e.src_outlet == 0 && e.dst_node == v.index));
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == v.index && e.dst_node == 0 && e.dst_inlet == 0));
         }
         // a one-atom list is a float
         let (q, _) = drop_plain_inlet_messages_named(&p(" 2", "list 8", None, mode));

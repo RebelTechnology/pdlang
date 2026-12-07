@@ -61,6 +61,51 @@ pms_j_queue-libpd pms_j_queue-pdlang: golden/libpd/pms_j_queue.out
 	exact $@ $^
 	trace $@ $^
 
-# A two-atom list into `log~ 2`'s left inlet: Pd's `obj_list` spreads it over the value and base inlets; refused.
-pms_k_list-libpd pms_k_list-pdlang:
-	refused $@ $^ "a list of two or more atoms into"
+# A two-atom list into `log~ 2`'s left inlet: Pd's `obj_list` (`src/m_obj.c`) sends the second atom to the base inlet,
+# then the first to the value.
+pms_k_list-libpd pms_k_list-pdlang: golden/libpd/pms_k_list.out
+	exact $@ $^
+	trace $@ $^
+
+# The rows below send a list of two or more atoms into the left inlet of a box whose inlet 0 is a main signal inlet;
+# `obj_list` spreads it over the inlets, atoms 2.. to the inlets 1.. and then atom 1 to the left inlet's scalar.
+# `0.25 0.5` at load into `+~ 3` (0.5 replaces the argument), into an argument-less `+~` with an `osc~` on its right
+# inlet (the right scalar is set but not read) and into one with nothing there (the right scalar).
+pms_l_plus-libpd pms_l_plus-pdlang: golden/libpd/pms_l_plus.out
+	exact $@ $^
+	trace $@ $^
+
+# `0.25 0.5` at load into `*~ 2`, `-~ 3`, `/~ 4` and into the argument-less `*~`, `-~`, `/~` with nothing on their
+# right inlets.
+pms_m_ops-libpd pms_m_ops-pdlang: golden/libpd/pms_m_ops.out
+	exact $@ $^
+	trace $@ $^
+
+# `0.25 0.5` at load into `dac~ 1 2`'s inlet 0: one scalar per channel.
+pms_n_dac-libpd pms_n_dac-pdlang: golden/libpd/pms_n_dac.out
+	exact $@ $^
+	trace $@ $^
+
+# `8 2` at load into an argument-less `log~` with nothing on its right inlet (the two scalar form), and `3 7` into one
+# with a signal base (`sig~ 2`: the 7 sets a scalar the reverse scalar form does not read).
+pms_o_log-libpd pms_o_log-pdlang: golden/libpd/pms_o_log.out
+	exact $@ $^
+	trace $@ $^
+
+# A list longer than the inlets, `0.25 0.5 7 9` at load, into `+~ 3`, an argument-less `log~` and `dac~`: the atoms past
+# the last inlet are dropped.
+pms_p_long-libpd pms_p_long-pdlang: golden/libpd/pms_p_long.out
+	exact $@ $^
+	trace $@ $^
+
+# On the run-time queue: a `metro`'s count through `$1 0.5` into `+~ 3` and through `8 $1` into an argument-less `log~`
+# (the count its base).
+pms_q_queue-libpd pms_q_queue-pdlang: golden/libpd/pms_q_queue.out
+	exact $@ $^
+	trace $@ $^
+
+# On the run-time queue: a `pack`'s list (`pack f 0.5`, `pack 0.25 f`) of a `metro`'s count into an argument-less `-~`
+# with nothing on its right inlet and into `dac~`'s inlet 0.
+pms_r_pack-libpd pms_r_pack-pdlang: golden/libpd/pms_r_pack.out
+	exact $@ $^
+	trace $@ $^

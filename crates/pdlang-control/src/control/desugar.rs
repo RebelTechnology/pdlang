@@ -2088,6 +2088,129 @@ fn next_in_canvas(p: &Patch, canvas: usize, first: &mut usize) -> usize {
     next
 }
 
+/// libpd / pdlang mode: the number of inlets of a `CLASS_MAINSIGNALIN` class over which Pd's `obj_list` spreads a list
+/// into its left inlet, for the classes [`spread_main_lists`] rewrites: a vanilla signal binop and `log~` (two), `dac~`
+/// (one per channel, two when it has no argument). None for any other node.
+fn main_list_inlets(n: &Node) -> Option<usize> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    match n.name.as_str() {
+        "dac~" => Some(if n.args.is_empty() { 2 } else { n.args.len() }),
+        "log~" => Some(2),
+        s if VANILLA_SIG_BINOPS.contains(&s) => Some(2),
+        _ => None,
+    }
+}
+
+/// Whether control node `src` sends lists of two or more numbers that `unpack` spreads as Pd's `obj_list` does: a
+/// message box [`msg_sends_multi_list`] holds whose every message is a list of numbers or dollar arguments (`0.25 0.5`,
+/// `list $1 2`, `7`), or a `pack` of two or more float arguments (`pack f 0.5`). A box that may also send a method or a
+/// symbol atom (`set 3`, `1 foo`, `pack f s`) is left as it is.
+fn numeric_list_msg(patch: &Patch, src: usize) -> bool {
+    let Some(n) = patch.node(src) else {
+        return false;
+    };
+    if n.kind == NodeKind::Object && n.name == "pack" {
+        return n.args.len() >= 2
+            && n.args.iter().all(|a| match a {
+                Arg::Num(_) => true,
+                Arg::Sym(s) => s == "f" || s == "float",
+            });
+    }
+    if !msg_sends_multi_list(patch, src) {
+        return false;
+    }
+    let Ok(sp) = super::msg::split_msg_in(patch.compat, n) else {
+        return false;
+    };
+    sp.local.iter().all(|m| {
+        let atoms = match m.first().map(String::as_str) {
+            Some("list") => &m[1..],
+            _ => &m[..],
+        };
+        !atoms.is_empty()
+            && atoms.iter().all(|t| {
+                t.parse::<f64>().is_ok() || (t.starts_with('$') && t[1..].parse::<usize>().is_ok())
+            })
+    })
+}
+
+/// libpd / pdlang mode: a message box that sends a list of two or more atoms ([`numeric_list_msg`]) into the left
+/// inlet of a vanilla signal binop, `dac~` or `log~` with no signal on that inlet gets a hidden `unpack f f ...` (one
+/// `f` per inlet of the box, [`main_list_inlets`]) in its edge's place. Pd's `pd_defaultlist` hands such a list to
+/// `obj_list` (`src/m_obj.c`), which sends atoms 2.. to the inlets 1.. in order and then atom 1 to the left inlet, the
+/// atoms past the last inlet dropped; the `unpack` sends the same floats (right to left, the left inlet last), each an
+/// inlet's own float, which [`insert_binop_vars`] lowers as that inlet's scalar or argument. A float into a signal
+/// inlet with a signal connected sets a scalar Pd does not read, so no `unpack` outlet goes there. A patch with no such
+/// edge, or an hvcc-mode one, is returned unchanged.
+pub(crate) fn spread_main_lists(patch: &Patch) -> Patch {
+    if !patch.compat.follows_pd() {
+        return patch.clone();
+    }
+    let sig_into = |dst: usize, inlet: usize| {
+        patch.edges.iter().any(|e| {
+            e.dst_node == dst
+                && e.dst_inlet == inlet
+                && patch
+                    .node(e.src_node)
+                    .is_some_and(|s| is_signal_obj(s) && !ctl_outlet_class(patch, s))
+        })
+    };
+    // (edge position, inlet count)
+    let todo: Vec<(usize, usize)> = patch
+        .edges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.dst_inlet == 0 && numeric_list_msg(patch, e.src_node))
+        .filter_map(|(i, e)| {
+            let k = main_list_inlets(patch.node(e.dst_node)?)?;
+            (!sig_into(e.dst_node, 0)).then_some((i, k))
+        })
+        .collect();
+    if todo.is_empty() {
+        return patch.clone();
+    }
+    let mut p = patch.clone();
+    let mut first = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let per_canvas = !patch.canvases.is_empty();
+    let regions = region_canvases(patch);
+    for (pos, k) in todo {
+        let e = patch.edges[pos].clone();
+        let canvas = e.dst_node / crate::pdparse::SUB_BASE;
+        let next = if (per_canvas && canvas == 0) || regions.contains(&canvas) {
+            next_in_canvas(&p, canvas, &mut first)
+        } else {
+            first += 1;
+            first - 1
+        };
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "unpack".to_string(),
+            args: vec![Arg::Sym("f".to_string()); k],
+            body: Vec::new(),
+        });
+        if let Some(m) = patch.nesting.get(&e.dst_node).cloned() {
+            p.nesting.insert(next, m);
+        }
+        // The message box's edge keeps its place in the fan-out, now into the `unpack`.
+        p.edges[pos].dst_node = next;
+        for inlet in 0..k {
+            if inlet > 0 && sig_into(e.dst_node, inlet) {
+                continue;
+            }
+            p.edges.push(Edge {
+                src_node: next,
+                src_outlet: inlet,
+                dst_node: e.dst_node,
+                dst_inlet: inlet,
+            });
+        }
+    }
+    p
+}
+
 /// pd2hv's control -> signal conversion at a VANILLA signal binop's
 /// inlet, BEFORE the control layer and the signal walk see the patch:
 /// * LEFT inlet fed ONLY by control connections -> a `var 0` (pdlang's message-driven `sig~ 0`, the same
@@ -2103,7 +2226,12 @@ fn next_in_canvas(p: &Patch, canvas: usize, first: &mut usize) -> usize {
 ///
 /// An inlet with a mixed signal + control feed, an unconnected inlet, a non-numeric arg: unchanged (their
 /// earlier diagnostics stand). A patch with no such inlet is returned unchanged (byte-identical).
+///
+/// libpd / pdlang mode: a message box's list into the left inlet of a binop, `dac~` or `log~` is first spread over the
+/// box's inlets ([`spread_main_lists`]), so each inlet takes its own float here.
 pub fn insert_binop_vars(patch: &Patch) -> Patch {
+    let spread = spread_main_lists(patch);
+    let patch = &spread;
     // For `-~` `/~` `max~` `min~`, pd2hv's k is 0.0 when the first argument
     // is not a number (with its warning, [`binop_arg_warnings`]) and when there is no argument; with nothing on
     // the right inlet that is hv2ir's `f_` with `__var_k~f` 0 (L25): exactly `<op> 0`.
@@ -2174,8 +2302,8 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let ctl_only = |es: &[&Edge]| !es.is_empty() && es.iter().all(|e| !sig_src(e.src_node));
         let left = ins(0);
         // A unary class's scalar needs a source that may send a float ([`unary_meth_edge`] for the others).
-        // A list of two or more atoms into a `log~`'s left inlet is spread over its inlets in Pd: that edge stays,
-        // refused by the control plan by name.
+        // A list of two or more atoms into a `log~`'s left inlet that [`spread_main_lists`] leaves (a box that may send
+        // a symbol atom, a signal on the left inlet) keeps its edge, refused by the control plan by name.
         let left_ctl = ctl_only(&left)
             && (!pd_unary_sigscalar(n) || left.iter().any(|e| !unary_meth_edge(patch, e)))
             && !(n.name == "log~" && left.iter().any(|e| msg_sends_multi_list(patch, e.src_node)));
