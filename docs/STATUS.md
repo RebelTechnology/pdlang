@@ -359,6 +359,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 |---|---|
 | `random` as Pd's: its generator, creation-order seeds, `seed` (a run-time value too), the range inlet, a float sets the range | PASS |
 | `vd~` / `delread4~` as Pd's `sigvd_perform` on Pd's `c_n`-sample ring; a delay reader's DSP order vs its `delwrite~`, sub-patches too | PASS |
+| Delay lines joined through a control path (`delread~` -> `snapshot~` / `env~` -> `sig~` -> `delwrite~`) in Pd's DSP sort (libpd / pdlang) | PASS |
 | `vd~` / `delread4~` in `pdlang` mode: deviation `vd-float`, Pd's interpolation in binary32, >= 148.91 dB vs libpd | PASS |
 | `metro` as Pd's: a missing or <= 0 period is 1 ms, exact ms, output before the re-arm (a period or `stop` from its own output applies at once) | PASS |
 | `timer` as Pd's: the logical time of the triggering clock | PASS |
@@ -494,6 +495,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sample-clock` (pdlang mode): a host message at its own sample; `del` `metro` `pipe` `line` on Pd's tick rule, integer sample clock | PASS |
 | A control binop keeps its left operand; a bang into its left inlet sends `f1 op f2`, static and run-time | PASS |
 | `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
+| A float into `sel` / `route` (libpd / pdlang) as libpd's `==`: both zeros equal, a NaN takes a float box's first case, its symbol case is 0 | PASS |
+| A control object's outlet into its own inlet (libpd / pdlang) as Pd runs it: connection order, a cold inlet, a hot-inlet loop that ends | PASS |
 | `int` / `i` as Pd's pdint_float (libpd / pdlang): a value in (-1, 0) or -0 gives +0, static schedule and run-time queue | PASS |
 | A synchronous message loop past Pd's 1000 nested outlet calls (libpd / pdlang, queue): `error: stack overflow`, the event's later sends dropped | PASS |
 | `--max-message-depth=<n>` sets that loop's limit, 1..1000 (libpd / pdlang); 128 on thumbv7em, else 1000; hvcc mode ignores it | PASS |
