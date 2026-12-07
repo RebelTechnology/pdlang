@@ -469,6 +469,9 @@ f85_lx05-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop 
 f85_lx06-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	tests/cases/hvrefused.mk
 f82_vc21-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	tests/cases/hvrefused.mk
 p86_sh07-hvcc	refused	hvcc mode refuses a message through a signal sub-patch's `inlet~`, which pdlang does not lower	docs/DESIGN-control-runtime.md
+pbm_c_queue-hvcc	refused	hvcc mode refuses a bang's `$2`: hvcc's bang is a 1-atom message and hvcc stops its run past it (Pd's bang hands the box no atoms: it posts and uses 0)	tests/cases/bangmsg.mk
+pbm_f_dest-libpd	refused	a bang into a message box whose `;` target is `$1` is not lowered: Pd posts "$1: not enough arguments supplied" and skips that part	tests/cases/bangmsg.mk
+pbm_f_dest-pdlang	refused	a bang into a message box whose `;` target is `$1` is not lowered: Pd posts "$1: not enough arguments supplied" and skips that part	tests/cases/bangmsg.mk
 m88_ref_env-hvcc	refused	hvcc mode refuses host MIDI input into a signal object the queue does not drive, or a signal into control	docs/DESIGN-host-abi.md
 m88_ref_bpq-hvcc	refused	hvcc mode refuses host MIDI input into a signal object the queue does not drive, or a signal into control	docs/DESIGN-host-abi.md
 f87_mo06-hvcc	refused	hvcc mode refuses a form of a list, filter, MIDI or binop object that hvcc compiles unlike Pd, rejects, or reduces in a way pdlang does not verify	tests/cases/hvrefused.mk
