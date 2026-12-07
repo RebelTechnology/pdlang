@@ -31,6 +31,7 @@ for s in specs:
     if not m or m.group(2) not in _tol.MEASURES:
         _dsp.usage(f"limit {s!r}: expected ch<0|1>:<measure>=<value>, the measure one of {', '.join(_tol.MEASURES)}")
     limits.append((int(m.group(1)), m.group(2), _dsp.num(m.group(3))))
+_dsp.timed_out(name, row, files)
 out, ref = files
 x, y = _dsp.audio(out), _dsp.audio(ref)
 log = out[: -len(".out")] + ".log"
