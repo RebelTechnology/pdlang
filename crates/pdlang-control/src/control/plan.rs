@@ -1329,8 +1329,8 @@ impl ControlPlan {
             // (row h10_self_retrigger-hvcc). The pd modes take the edge as Pd
             // does: the outlet sends along it in connection order (m_obj.c
             // `obj_connect` appends), so a message into a cold inlet only
-            // stores and one into the hot inlet recurses (the simulation's
-            // depth limit, Pd's `STACKITER`).
+            // stores and one into the hot inlet runs the object again (a loop
+            // that never ends is the simulation's message-loop refusal).
             return Err(cerr(
                 s,
                 &format!(
