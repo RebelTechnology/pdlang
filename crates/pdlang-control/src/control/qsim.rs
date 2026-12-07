@@ -5524,6 +5524,38 @@ impl<'a> QSim<'a> {
                 return self.push(out, pd_sel_bang_qpost());
             }
         }
+        let pd = self.p.compat.follows_pd();
+        if pd && matches!(&msg[0], QAtom::Sym(s) if s == "symbol") {
+            // A `symbol` message into a pd-mode `del` / `swap` (no symbol, list or anything method): Pd's post, and
+            // nothing is sent.
+            if let Some(class) = self
+                .origin
+                .get(&n.index)
+                .and_then(|(_, c)| super::prims::pd_no_symbol_class(c))
+            {
+                let atoms = super::prims::pd_nomethod_words(class, "symbol")
+                    .into_iter()
+                    .map(QAtom::Sym)
+                    .collect();
+                return self.push(
+                    out,
+                    QStmt::Print {
+                        label: "error".to_string(),
+                        atoms,
+                    },
+                );
+            }
+            // A bare `symbol` is the empty symbol (`pd_typedmess`).
+            if msg.len() == 1 {
+                let m = [msg[0].clone(), QAtom::Sym(String::new())];
+                return self.switch_at(n, &m, 1, route, out, depth);
+            }
+            return self.switch_at(n, msg, 1, route, out, depth);
+        }
+        // The pd modes switch on element 0 otherwise: a float is a float, whatever its bits.
+        if pd && !matches!(msg[0], QAtom::Id(_)) {
+            return self.switch_at(n, msg, 0, route, out, depth);
+        }
         let hsym = hv_hash_str(SYMBOL_HASH_NOTE);
         match &msg[0] {
             QAtom::F(QV::L(_)) => {
@@ -5635,7 +5667,12 @@ impl<'a> QSim<'a> {
                     QAtom::F(QV::K(v)) => v.to_bits(),
                     QAtom::F(QV::L(_)) | QAtom::Id(_) => unreachable!(),
                 };
+                // The pd modes compare a float with the float cases only (`sel1_float`, `sel2_float`, `route_list`).
+                let float_key = self.p.compat.follows_pd() && matches!(a, QAtom::F(_));
                 for (i, hc) in hashes.iter().enumerate() {
+                    if float_key && matches!(n.args[i], Arg::Sym(_)) {
+                        continue;
+                    }
                     if *hc == h {
                         return self.emit(node, i, msg, out, depth);
                     }

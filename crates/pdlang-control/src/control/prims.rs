@@ -752,12 +752,14 @@ pub(crate) fn atom_hash(a: &MAtom) -> u32 {
 
 /// A lone `symbol` atom into `del` / `delay`: hvcc's switchcase reads element 1 of a 1-element message
 /// (`hv_assert(i < msg_getNumElements(m))` in msg_getHash, quotes fm7 [W2]; hvcc's reference build aborts).
+/// hvcc mode only ([`del_is_stop`]).
 pub(crate) const DEL_LONE_SYMBOL_REFUSAL: &str =
     "a lone `symbol` atom into `del` / `delay`: hvcc reads element 1 of a 1-element message \
      (past its end: hvcc's build stops on an assertion)";
 
 /// A lone `symbol` atom into `sel` / `route` / `swap` (hvcc's switchcase, as `DEL_LONE_SYMBOL_REFUSAL`): the static
-/// schedule (sim.rs) and the run-time queue (qsim.rs) refuse it with this one text.
+/// schedule (sim.rs) and the run-time queue (qsim.rs) refuse it with this one text, in hvcc mode only (the pd
+/// modes read a float as a float and a bare `symbol` as the empty symbol, as Pd does).
 pub(crate) const SWITCH_LONE_SYMBOL_REFUSAL: &str =
     "a lone `symbol` atom into `sel` / `route` / `swap`: hvcc reads element 1 of a 1-element message \
      (past its end: undefined)";
@@ -765,6 +767,7 @@ pub(crate) const SWITCH_LONE_SYMBOL_REFUSAL: &str =
 /// The element hvcc's generated `__switchcase` switches on (ControlSwitchcase.get_C_impl, quotes
 /// fm7 [W1]): element 1 when element 0 hashes to "symbol" (a `symbol` symbol, or a float whose bits are that
 /// hash), else element 0. `None` for an empty message; `Some(None)` for a lone `symbol` (hvcc asserts, [W2]).
+/// hvcc's rule only: the pd modes switch on a float itself.
 pub(crate) fn switchcase_key(msg: &[MAtom]) -> Option<Option<&MAtom>> {
     let first = msg.first()?;
     if atom_hash(first) == hv_hash_str("symbol") {
@@ -774,14 +777,43 @@ pub(crate) fn switchcase_key(msg: &[MAtom]) -> Option<Option<&MAtom>> {
     }
 }
 
-/// Does a message into `del` / `delay` inlet 0 take delay.pd's `__switchcase stop` case
-/// (quotes [W1] [W5])? `Err` for a lone `symbol` (refused, hvcc asserts).
-pub(super) fn del_is_stop(n: &Node, msg: &[MAtom]) -> Result<bool, String> {
+/// Does a message into `del` / `delay` inlet 0 stop it? hvcc mode (`pd` false): delay.pd's `__switchcase stop`
+/// case (quotes [W1] [W5]), `Err` for a lone `symbol` (refused, hvcc asserts). The pd modes: Pd's `delay_stop`
+/// method, a `stop` selector (src/x_time.c `delay_setup`); a float is a float, whatever its bits. A `symbol`
+/// message never reaches it there ([`pd_no_symbol_class`]).
+pub(super) fn del_is_stop(n: &Node, msg: &[MAtom], pd: bool) -> Result<bool, String> {
+    if pd {
+        return Ok(matches!(msg.first(), Some(MAtom::Stop)));
+    }
     match switchcase_key(msg) {
         None => Ok(false),
         Some(None) => Err(cerr(n, DEL_LONE_SYMBOL_REFUSAL)),
         Some(Some(k)) => Ok(atom_hash(k) == hv_hash_str("stop")),
     }
+}
+
+/// The Pd class of a box lowered through a `__switchcase` whose class has no symbol, list or anything method
+/// (`delay`, src/x_time.c `delay_setup`; `swap`, src/x_connective.c `swap_setup`), by the box's name: in the pd
+/// modes a `symbol` message into its left inlet falls through `pd_defaultsymbol` to `pd_defaultanything`
+/// (src/m_class.c), which posts [`pd_nomethod_words`] and sends nothing.
+pub(crate) fn pd_no_symbol_class(name: &str) -> Option<&'static str> {
+    match name {
+        "del" | "delay" => Some("delay"),
+        "swap" | "fswap" => Some("swap"),
+        _ => None,
+    }
+}
+
+/// Pd's `<class>: no method for '<sel>'` post (`pd_defaultanything`, src/m_class.c), as the words of an `error`
+/// print.
+pub(crate) fn pd_nomethod_words(class: &str, sel: &str) -> Vec<String> {
+    vec![
+        format!("{}:", class),
+        "no".to_string(),
+        "method".to_string(),
+        "for".to_string(),
+        format!("'{}'", sel),
+    ]
 }
 
 /// Python's `float(token)` accepts digit-group underscores (`1_0` = 10) that

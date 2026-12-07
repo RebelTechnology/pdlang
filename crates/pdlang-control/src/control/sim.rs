@@ -1,7 +1,10 @@
 //! The static schedule: the compile-time message simulation `Sim` (loadbang / del dispatches).
 
 use super::msg::SYMBOLATOM_REFUSAL;
-use super::prims::{list_initial, HV_SYMATOM, PD_LIST_FROMSYM, PD_LIST_TOSYM, PD_UNTIL};
+use super::prims::{
+    list_initial, pd_no_symbol_class, pd_nomethod_words, HV_SYMATOM, PD_LIST_FROMSYM,
+    PD_LIST_TOSYM, PD_UNTIL,
+};
 use super::symvals::{pd_bang_post_words, pd_no_bang_entry};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
@@ -1866,6 +1869,19 @@ impl<'a> Sim<'a> {
                 Some(a) => a,
                 None => return Ok(true),
             };
+            let pd = self.patch.compat.follows_pd();
+            // A `symbol` message into a pd-mode `del` / `swap` (no symbol, list or anything method): Pd's post,
+            // and nothing is sent.
+            if pd && matches!(first, MAtom::Sym(s) if s == "symbol") {
+                if let Some(class) = self
+                    .syn_origin
+                    .get(&node)
+                    .and_then(|(_, c)| pd_no_symbol_class(c))
+                {
+                    self.pd_nomethod_post(n, class, "symbol", cur, ops)?;
+                    return Ok(true);
+                }
+            }
             // A lifted `sel` / `select` / `route` (float cases only) in the pd modes: Pd compares a float with `==`
             // (`sel1_float`, `sel2_float`, `route_list`), so 0 matches -0 where hvcc's hash (the bits) does not; a
             // one-case box matches the float its right inlet stored (`pd_set_case`), lifted or not.
@@ -1884,14 +1900,29 @@ impl<'a> Sim<'a> {
                 self.emit(node, hit.unwrap_or(k), msg, cur, ops, depth)?;
                 return Ok(true);
             }
-            let idx = if atom_hash(first) == hv_hash_str("symbol") {
-                1
+            // hvcc switches on element 1 when element 0 hashes to "symbol" (a float of those bits too); the pd
+            // modes read a float as a float, and a bare `symbol` as the empty symbol (`pd_typedmess`).
+            let empty;
+            let (msg, idx) = if pd {
+                match msg {
+                    [MAtom::Sym(s)] if s == "symbol" => {
+                        empty = [MAtom::Sym(s.clone()), MAtom::Sym(String::new())];
+                        (&empty[..], 1)
+                    }
+                    [MAtom::Sym(s), _, ..] if s == "symbol" => (msg, 1),
+                    _ => (msg, 0),
+                }
             } else {
-                0
+                let idx = if atom_hash(first) == hv_hash_str("symbol") {
+                    1
+                } else {
+                    0
+                };
+                if idx >= msg.len() {
+                    return Err(cerr(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL));
+                }
+                (msg, idx)
             };
-            if idx >= msg.len() {
-                return Err(cerr(n, super::prims::SWITCH_LONE_SYMBOL_REFUSAL));
-            }
             if route
                 && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "float")
                 && msg.len() == 1
@@ -1902,7 +1933,12 @@ impl<'a> Sim<'a> {
                 return Ok(true);
             }
             let h = atom_hash(&msg[idx]);
+            // Pd compares a float with the float cases only (`sel1_float`, `sel2_float`, `route_list`).
+            let float_key = pd && matches!(msg[idx], MAtom::F(_));
             for (i, a) in n.args.iter().enumerate() {
+                if float_key && matches!(a, Arg::Sym(_)) {
+                    continue;
+                }
                 if case_hash(n, a)? == h {
                     self.emit(node, i, msg, cur, ops, depth)?;
                     return Ok(true);
@@ -2270,7 +2306,7 @@ impl<'a> Sim<'a> {
             "t" | "trigger" if self.pd_static() => self.pd_trigger(n, msg, cur, ops, depth),
             "t" | "trigger" => self.send_trigger(n, node, msg, cur, ops, depth),
             "s" | "send" => self.send_bus(n, node, msg, cur, ops, depth),
-            "del" | "delay" => self.send_del(n, node, inlet, msg, cur),
+            "del" | "delay" => self.send_del(n, node, inlet, msg, cur, ops),
             "line~" => self.send_line_tilde(n, node, inlet, msg, ops),
             "phasor~" => self.send_phasor(n, node, inlet, msg, ops),
             "sig~" => self.send_sig(node, inlet, msg, ops),
@@ -2682,7 +2718,8 @@ impl<'a> Sim<'a> {
     }
 
     /// `delay`: a bang (or a float, its new time) schedules one dispatch and cancels the pending one, `stop`
-    /// cancels; a float on inlet 1 sets the time. A `del` reached from two scheduled instants is refused.
+    /// cancels; a float on inlet 1 sets the time. A `del` reached from two scheduled instants is refused. In the pd
+    /// modes a `symbol` message into inlet 0 is Pd's post and changes nothing ([`pd_no_symbol_class`]).
     fn send_del(
         &mut self,
         n: &'a Node,
@@ -2690,7 +2727,12 @@ impl<'a> Sim<'a> {
         inlet: usize,
         msg: &[MAtom],
         cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
     ) -> Result<(), String> {
+        let pd = self.patch.compat.follows_pd();
+        if pd && inlet == 0 && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol") {
+            return self.pd_nomethod_post(n, "delay", "symbol", cur, ops);
+        }
         let (init_ms, unit) = del_args(self.patch, n)?;
         let st = self.dels.entry(node).or_insert_with(|| DelSt {
             ms: init_ms,
@@ -2717,9 +2759,9 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
             0 => {
-                // delay.pd's `__switchcase stop` skips a leading `symbol`
-                // (`[symbol stop(` takes the stop case); a lone `symbol` is refused.
-                let stop = del_is_stop(n, msg)?;
+                // hvcc mode: delay.pd's `__switchcase stop` skips a leading `symbol` (`[symbol stop(` takes the
+                // stop case); a lone `symbol` is refused. The pd modes: Pd's `stop` method only.
+                let stop = del_is_stop(n, msg, pd)?;
                 let st = self.dels.get_mut(&node).expect("del state");
                 if let Some(p) = st.pending.take() {
                     self.disp[p].1 = true; // cancelled (hv_cancelMessage)
@@ -3440,6 +3482,28 @@ impl<'a> Sim<'a> {
             "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
              modelled by the static schedule",
             n.name,
+            words.join(" ")
+        );
+        self.pd_error_post(n, words, refusal, cur, ops)
+    }
+
+    /// Pd's `<class>: no method for '<sel>'` post ([`pd_nomethod_words`]) for a message box `n` of Pd class `class`
+    /// has no method for, as an `error` print; nothing is sent. Posted as [`Self::pd_error_post`] does (on the timed
+    /// path an event at the current time; from a scheduled dispatch the static schedule refuses it).
+    pub(super) fn pd_nomethod_post(
+        &mut self,
+        n: &Node,
+        class: &str,
+        sel: &str,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<(), String> {
+        let words = pd_nomethod_words(class, sel);
+        let refusal = format!(
+            "a `{}` message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is not \
+             modelled by the static schedule",
+            sel,
+            class,
             words.join(" ")
         );
         self.pd_error_post(n, words, refusal, cur, ops)

@@ -92,12 +92,19 @@ fn b79_switchcase_key() {
         .expect("parses")
         .nodes[0]
         .clone();
-    assert!(del_is_stop(&n, &[sy("symbol"), MAtom::Stop]).unwrap());
-    assert!(!del_is_stop(&n, &[sy("symbol"), sy("dog")]).unwrap());
-    assert!(!del_is_stop(&n, &[sy("symbol"), MAtom::F(7.0)]).unwrap());
-    assert!(!del_is_stop(&n, &[MAtom::Bang]).unwrap());
-    let e = del_is_stop(&n, &[sy("symbol")]).unwrap_err();
+    assert!(del_is_stop(&n, &[sy("symbol"), MAtom::Stop], false).unwrap());
+    assert!(!del_is_stop(&n, &[sy("symbol"), sy("dog")], false).unwrap());
+    assert!(!del_is_stop(&n, &[sy("symbol"), MAtom::F(7.0)], false).unwrap());
+    assert!(!del_is_stop(&n, &[MAtom::Bang], false).unwrap());
+    let e = del_is_stop(&n, &[sy("symbol")], false).unwrap_err();
     assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+    let e = del_is_stop(&n, &[MAtom::F(hs)], false).unwrap_err();
+    assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+    // The pd modes: Pd's `stop` method only; a float of the hash's bits is a float.
+    assert!(del_is_stop(&n, &[MAtom::Stop], true).unwrap());
+    assert!(!del_is_stop(&n, &[MAtom::F(hs)], true).unwrap());
+    assert!(!del_is_stop(&n, &[MAtom::F(hs), MAtom::Stop], true).unwrap());
+    assert!(!del_is_stop(&n, &[MAtom::Bang], true).unwrap());
 }
 
 /// `[symbol stop(` into a pending `delay` cancels it (stop case), on the timed table (del18's
