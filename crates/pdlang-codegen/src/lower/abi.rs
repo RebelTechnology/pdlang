@@ -379,6 +379,63 @@ pub(super) enum OutBufs<'ctx> {
 /// channel pointers (`in[c]`, loaded in the entry block), indexed by channel.
 /// Leaves the builder positioned at the (empty) `i.end` block.
 #[allow(clippy::too_many_arguments, clippy::needless_range_loop)]
+/// `emit_block_loop`'s `hip_dup` test, at the builder's place in the run's `i.pick`: from the memos of the copies that
+/// test `coef < 1` per sample (`caches`), each pd-mode `hip~` they step with its coefficient and gain for the run
+/// (`eval::pd_hip_run_coef`), and whether every such coefficient is below 1. `None` (no `hip~` copy) when they step no
+/// `hip~`, or when one's cutoff is a value the run's header did not read (`hdr_vals`): its coefficient may then change
+/// inside the run.
+#[allow(clippy::type_complexity)]
+fn hip_run_test<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    lops: &[FilterInstance<'ctx>],
+    caches: &[std::collections::HashMap<MemoKey, FloatValue<'ctx>>],
+    hdr_vals: &[FloatValue<'ctx>],
+) -> Option<(
+    IntValue<'ctx>,
+    Vec<(usize, FloatValue<'ctx>, FloatValue<'ctx>)>,
+)> {
+    let mut slots: Vec<usize> = caches
+        .iter()
+        .flat_map(super::eval::pd_hip_step_slots)
+        .collect();
+    slots.sort_unstable();
+    slots.dedup();
+    let cache_of = |s: usize| {
+        caches
+            .iter()
+            .find(|c| c.contains_key(&hip_step_key(s)))
+            .expect("a stepped hip~ slot is in a copy's memo")
+    };
+    let run_fixed = |s: usize| match cache_of(s).get(&hip_cut_key(s)) {
+        None => true,
+        Some(hz) => hdr_vals.contains(hz),
+    };
+    if slots.is_empty() || !slots.iter().all(|&s| run_fixed(s)) {
+        return None;
+    }
+    let mut test: Option<IntValue<'ctx>> = None;
+    let mut hs = Vec::with_capacity(slots.len());
+    for s in slots {
+        let (c, n) = super::eval::pd_hip_run_coef(builder, f32t, lops, cache_of(s), s)
+            .expect("a stepped hip~ slot has its run coefficient");
+        let lt1 = builder
+            .build_float_compare(
+                inkwell::FloatPredicate::OLT,
+                c,
+                f32t.const_float(1.0),
+                &format!("pdhip{}_rlt1", s),
+            )
+            .unwrap();
+        test = Some(match test {
+            None => lt1,
+            Some(a) => builder.build_and(a, lt1, "pdhip.rlt1").unwrap(),
+        });
+        hs.push((s, c, n));
+    }
+    test.map(|t| (t, hs))
+}
+
 pub(super) fn emit_block_loop<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -509,8 +566,17 @@ pub(super) fn emit_block_loop<'ctx>(
     let tabw_dup = blk_b.is_some() && !cut && g.tab_ws.iter().any(tabw_run);
     // With `tabw_dup`: whether any such writer records in the run (the header's test).
     let mut tabw_rec: Option<IntValue<'ctx>> = None;
-    // With `tabw_dup`: the block that picks the run's copy, where the header goes in place of `ibody`.
-    let mut tabw_pick: Option<inkwell::basic_block::BasicBlock<'ctx>> = None;
+    // A loop in runs (a block loop, or tick runs with no block loop) with a pd-mode `hip~`: Pd tests `coef < 1` once
+    // per block (`sighip_perform`, d_filter.c:61-79), and a run's coefficient is fixed when the run's header has
+    // read every value it is made from (a block loop's header loads the queue cells and carriers; with no block loop
+    // only an init-time constant qualifies). Then the body is emitted once more, as the filter alone, and the run's
+    // header takes a run in which every such `hip~` has `coef < 1` to that copy; the other copy keeps the
+    // per-sample test. With `tabw_dup` each of its copies has a `hip~` copy, four in all.
+    let hip_dup = !cut
+        && (blk_b.is_some() || tr_hdr.is_some())
+        && lops.iter().any(|l| l.kind == FilterKind::PdHip);
+    // With `tabw_dup` or `hip_dup`: the block that picks the run's copy, where the header goes in place of `ibody`.
+    let mut run_pick: Option<inkwell::basic_block::BasicBlock<'ctx>> = None;
     let ln_slot = |nm: &str| {
         if in_entry {
             builder.build_alloca(f32t, nm).unwrap()
@@ -695,7 +761,9 @@ pub(super) fn emit_block_loop<'ctx>(
                     Some(a) => builder.build_or(a, r, "tabw.rec").unwrap(),
                 });
             }
-            tabw_pick = Some(ctx.append_basic_block(func, "i.pick"));
+        }
+        if tabw_dup || hip_dup {
+            run_pick = Some(ctx.append_basic_block(func, "i.pick"));
         }
         // A run that starts a tick: each split threshold~'s tick start, after the deliveries (`pd_parts`).
         if let (true, Some(q), Some(pp)) = (sc_split, &cl.queue, pd_parts) {
@@ -850,32 +918,67 @@ pub(super) fn emit_block_loop<'ctx>(
             run_pos_end = Some((low, jend));
         }
         builder
-            .build_unconditional_branch(tr_start.or(tabw_pick).unwrap_or(ibody))
+            .build_unconditional_branch(tr_start.or(run_pick).unwrap_or(ibody))
             .unwrap();
     } else {
         let to = tr_hdr.unwrap_or(ibody);
         builder.build_conditional_branch(i_lt, to, iend).unwrap();
+        if hip_dup {
+            run_pick = Some(ctx.append_basic_block(func, "i.pick"));
+        }
     }
     let blk_on = blk_b.is_some();
+    // The values a block loop's header read for the run (the queue's signal cells and lop~ / hip~ cutoffs, the
+    // static schedule's message-driven `sig~`s): a `hip~` coefficient made from one of these, or from no cell, is the
+    // run's (`hip_dup`).
+    let hdr_vals: Vec<FloatValue<'ctx>> = h_qsig
+        .iter()
+        .chain(h_ksig.iter())
+        .chain(h_qlop.iter().map(|c| &c[1]))
+        .copied()
+        .collect();
 
-    // The body's copies: (its first block, its latch, whether it is `tabw_dup`'s idle copy). One copy, `ibody` to
-    // `iinc`; with `tabw_dup` the recording copy is that one, the idle copy loops on a latch of its own, and the
-    // header's `i.pick` takes a run to one of them.
+    // The body's copies: (its first block, its latch, whether it is `tabw_dup`'s idle copy, whether it is a `hip_dup`
+    // copy). One copy, `ibody` to `iinc`; with `tabw_dup` the recording copy is that one and the idle copy loops on a
+    // latch of its own; with `hip_dup` each of those has a copy that steps every `hip~` as the filter alone, emitted
+    // once the others have shown which `hip~`s the body steps. The header's `i.pick` takes a run to one of them.
     type Bb<'a> = inkwell::basic_block::BasicBlock<'a>;
-    let copies: Vec<(Bb<'ctx>, Bb<'ctx>, bool)> = match (tabw_rec, tabw_pick) {
-        (Some(rec), Some(pick)) => {
-            let bidle = ctx.append_basic_block(func, "i.body.idle");
-            let lidle = ctx.append_basic_block(func, "i.inc.idle");
-            builder.position_at_end(pick);
-            builder.build_conditional_branch(rec, ibody, bidle).unwrap();
-            vec![(ibody, iinc, false), (bidle, lidle, true)]
-        }
-        _ => vec![(ibody, iinc, false)],
-    };
+    let mut copies: Vec<(Bb<'ctx>, Bb<'ctx>, bool, bool)> = vec![(ibody, iinc, false, false)];
+    if tabw_rec.is_some() {
+        let bidle = ctx.append_basic_block(func, "i.body.idle");
+        let lidle = ctx.append_basic_block(func, "i.inc.idle");
+        copies.push((bidle, lidle, true, false));
+    }
+    let n_base = copies.len();
+    // With `hip_dup`, once the base copies are emitted: the run's test (every stepped `hip~` has `coef < 1`) and each
+    // such `hip~`'s (slot, coefficient, gain), computed in `i.pick`.
+    let mut hip_run: Option<(
+        IntValue<'ctx>,
+        Vec<(usize, FloatValue<'ctx>, FloatValue<'ctx>)>,
+    )> = None;
     // Each copy's memo (the keys the run-end code reads) and its counter, by copy.
     let mut copy_caches: Vec<std::collections::HashMap<MemoKey, FloatValue<'ctx>>> = Vec::new();
     let mut copy_counters: Vec<IntValue<'ctx>> = Vec::new();
-    for &(body_bb, latch_bb, idle_copy) in copies.iter() {
+    let mut ci = 0;
+    loop {
+        if ci == n_base && hip_dup {
+            if let Some(pick) = run_pick {
+                builder.position_at_end(pick);
+                hip_run = hip_run_test(builder, f32t, lops, &copy_caches, &hdr_vals);
+            }
+            if hip_run.is_some() {
+                for c in 0..n_base {
+                    let sfx = if copies[c].2 { ".idle.hip" } else { ".hip" };
+                    let b = ctx.append_basic_block(func, &format!("i.body{}", sfx));
+                    let l = ctx.append_basic_block(func, &format!("i.inc{}", sfx));
+                    copies.push((b, l, copies[c].2, true));
+                }
+            }
+        }
+        let Some(&(body_bb, latch_bb, idle_copy, hip_copy)) = copies.get(ci) else {
+            break;
+        };
+        ci += 1;
         builder.position_at_end(body_bb);
         // The inner loop's own counter (ibody is reached from the header and from i.inc).
         let i_cur = if blk_on || tr_hdr.is_some() {
@@ -899,6 +1002,12 @@ pub(super) fn emit_block_loop<'ctx>(
         }
         if tabo_run {
             cache.insert(super::eval::PD_TABOSC_RUN_KEY, f32t.const_zero());
+        }
+        if let (true, Some((_, hs))) = (hip_copy, &hip_run) {
+            for &(s, c, n) in hs.iter() {
+                cache.insert(hip_fast_key(s, 0), c);
+                cache.insert(hip_fast_key(s, 1), n);
+            }
         }
         // Per `g.sig_tabpd` entry, the player's phase before this sample's step.
         let mut tabpd_ph0: Vec<IntValue> = Vec::new();
@@ -2576,6 +2685,37 @@ pub(super) fn emit_block_loop<'ctx>(
         copy_caches.push(cache);
         copy_counters.push(i_cur);
     }
+    // `i.pick`: a recording run to the recording copies (`tabw_dup`), a run whose `hip~`s all have `coef < 1` to the
+    // `hip_dup` copies; both tests, the `hip~` one first.
+    if let Some(pick) = run_pick {
+        let by_rec = |base: usize| {
+            if let Some(rec) = tabw_rec {
+                builder
+                    .build_conditional_branch(rec, copies[base].0, copies[base + 1].0)
+                    .unwrap();
+            } else {
+                builder.build_unconditional_branch(copies[base].0).unwrap();
+            }
+        };
+        builder.position_at_end(pick);
+        match (&hip_run, tabw_rec) {
+            (Some((lt1, _)), None) => {
+                builder
+                    .build_conditional_branch(*lt1, copies[n_base].0, ibody)
+                    .unwrap();
+            }
+            (Some((lt1, _)), Some(_)) => {
+                let pf = ctx.append_basic_block(func, "i.pick.hip");
+                let ps = ctx.append_basic_block(func, "i.pick.test");
+                builder.build_conditional_branch(*lt1, pf, ps).unwrap();
+                builder.position_at_end(pf);
+                by_rec(n_base);
+                builder.position_at_end(ps);
+                by_rec(0);
+            }
+            (None, _) => by_rec(0),
+        }
+    }
     // The memo's keys over the copies (the idle copy steps the same objects; a key only one copy holds is kept).
     let mut copy_caches = copy_caches.into_iter();
     let mut cache = copy_caches.next().expect("one body copy");
@@ -2644,7 +2784,7 @@ pub(super) fn emit_block_loop<'ctx>(
         builder.position_at_end(ts);
         tabo_starts(low);
         builder
-            .build_unconditional_branch(tabw_pick.unwrap_or(ibody))
+            .build_unconditional_branch(run_pick.unwrap_or(ibody))
             .unwrap();
     }
     if let Some(th) = tr_hdr {
@@ -2686,7 +2826,9 @@ pub(super) fn emit_block_loop<'ctx>(
                 .into_int_value();
             run_pos_end = Some((pos, jend));
         }
-        builder.build_unconditional_branch(ibody).unwrap();
+        builder
+            .build_unconditional_branch(run_pick.unwrap_or(ibody))
+            .unwrap();
     }
     if tr_slots.is_empty() && tr_oscs.is_empty() && tr_tabos.is_empty() {
         run_pos_end = None;
@@ -2833,24 +2975,6 @@ pub(super) fn emit_block_loop<'ctx>(
         builder
             .build_conditional_branch(more, copies[0].0, after)
             .unwrap();
-        // `tabw_dup`'s idle copy loops on its own latch to the same run end.
-        for (&(body_bb, latch_bb, _), &ic) in copies.iter().zip(copy_counters.iter()).skip(1) {
-            builder.position_at_end(latch_bb);
-            let i_next = builder
-                .build_int_nuw_add(ic, i32t.const_int(1, false), "i.next")
-                .unwrap();
-            builder.build_store(i_slot, i_next).unwrap();
-            let jend = builder
-                .build_load(i32t, js, "blk.jend.l")
-                .unwrap()
-                .into_int_value();
-            let more = builder
-                .build_int_compare(IntPredicate::ULT, i_next, jend, "blk.more")
-                .unwrap();
-            builder
-                .build_conditional_branch(more, body_bb, after)
-                .unwrap();
-        }
     } else if let Some((_, jend)) = run_pos_end {
         let more = builder
             .build_int_compare(IntPredicate::ULT, i_next, jend, "tr.more")
@@ -2860,6 +2984,42 @@ pub(super) fn emit_block_loop<'ctx>(
             .unwrap();
     } else {
         builder.build_unconditional_branch(icheck).unwrap();
+    }
+    // Every other copy loops on its own latch to the same run end (or, with no runs, to the loop check).
+    for (&(body_bb, latch_bb, _, _), &ic) in copies.iter().zip(copy_counters.iter()).skip(1) {
+        builder.position_at_end(latch_bb);
+        let i_next = builder
+            .build_int_nuw_add(ic, i32t.const_int(1, false), "i.next")
+            .unwrap();
+        builder.build_store(i_slot, i_next).unwrap();
+        let jend = match (jend_slot, run_pos_end) {
+            (Some(js), _) => Some(
+                builder
+                    .build_load(i32t, js, "blk.jend.l")
+                    .unwrap()
+                    .into_int_value(),
+            ),
+            (None, Some((_, jend))) => Some(jend),
+            (None, None) => None,
+        };
+        match jend {
+            Some(jend) => {
+                let nm = if jend_slot.is_some() {
+                    "blk.more"
+                } else {
+                    "tr.more"
+                };
+                let more = builder
+                    .build_int_compare(IntPredicate::ULT, i_next, jend, nm)
+                    .unwrap();
+                builder
+                    .build_conditional_branch(more, body_bb, after)
+                    .unwrap();
+            }
+            None => {
+                builder.build_unconditional_branch(icheck).unwrap();
+            }
+        }
     }
     if let (Some(bend), Some((pos, jend))) = (run_end, run_pos_end) {
         emit_tick_run_end(
