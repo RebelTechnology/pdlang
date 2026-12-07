@@ -481,12 +481,13 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             {
                 super::symvals::pd_sel1_tmpl(&x)
             }
-            // A pd-mode one-argument float `route` with its right inlet connected sets its case there.
+            // A pd-mode one-argument `route` with its right inlet connected sets its case there (a float inlet
+            // for a float argument, a symbol inlet for a symbol one).
             (None, None)
                 if x.kind == NodeKind::Object
                     && p.compat.follows_pd()
                     && x.name == "route"
-                    && matches!(x.args.as_slice(), [Arg::Num(_)])
+                    && matches!(x.args.as_slice(), [Arg::Num(_)] | [Arg::Sym(_)])
                     && p.edges
                         .iter()
                         .any(|e| e.dst_node == x.index && e.dst_inlet == 1) =>

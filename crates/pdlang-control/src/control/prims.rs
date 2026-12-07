@@ -1045,6 +1045,56 @@ pub(crate) fn pd_route_types<A: PdRouteAtom>(
     })
 }
 
+/// What a one-case symbol `route` whose case is set at run time does with one message ([`pd_route_key`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum PdRouteKey<A> {
+    /// An empty message: nothing reaches `route`.
+    Nothing,
+    /// The selector is a run-time symbol: `route_anything` compares it with the case at run time.
+    RunTimeSel,
+    /// The case word the message is keyed by (its selector, or a list's type word), what the case outlet sends when
+    /// the case is that word, and what the reject outlet sends otherwise.
+    Keyed {
+        key: String,
+        hit: Vec<A>,
+        rej: Vec<A>,
+    },
+}
+
+/// A one-case symbol `route` on `msg` with its case unknown until run time (Pd's `symbolinlet_new` on the case,
+/// `route_new`): `route_anything` keys a message by its selector, `route_list` a list by its type (`list` for 2 or
+/// more atoms, `bang` for none, `float` or `symbol` for one). The two outcomes are [`pd_route_types`]'s with the key
+/// as the one case and with no case.
+pub(crate) fn pd_route_key<A: PdRouteAtom>(msg: &[A]) -> Result<PdRouteKey<A>, &'static str> {
+    let key = match msg.first().map(|a| a.pd_kind()) {
+        None => return Ok(PdRouteKey::Nothing),
+        Some(PdKind::Sym(None)) => return Ok(PdRouteKey::RunTimeSel),
+        Some(PdKind::Bad) => return Err(PD_ROUTE_ATOM_REFUSAL),
+        Some(PdKind::Bang) => "bang",
+        Some(PdKind::Float) if msg.len() > 1 => "list",
+        Some(PdKind::Float) => "float",
+        Some(PdKind::Sym(Some("list"))) => match &msg[1..] {
+            [] => "bang",
+            [_, _, ..] => "list",
+            [a] => match a.pd_kind() {
+                PdKind::Float => "float",
+                PdKind::Sym(_) => "symbol",
+                PdKind::Bang | PdKind::Bad => return Err(PD_ROUTE_ATOM_REFUSAL),
+            },
+        },
+        // `bang`, `float` and `symbol` are keyed by their own word, as is any other selector
+        Some(PdKind::Sym(Some(sel))) => sel,
+    }
+    .to_string();
+    let only = |cases: &[Arg]| match pd_route_types(cases, msg)? {
+        PdRoute::Out(0, m) => Ok(m),
+        _ => Err("a one-case `route` outcome that is not an outlet's (internal)"),
+    };
+    let hit = only(&[Arg::Sym(key.clone())])?;
+    let rej = only(&[])?;
+    Ok(PdRouteKey::Keyed { key, hit, rej })
+}
+
 // ---- vanilla Pd's reading `array` subcommands ----
 //
 // Pd 0.56-5's `array` (pure-data f009fd8d src/x_array.c, the archive of docs/TOOLCHAIN.md): `arrayobj_new` makes
