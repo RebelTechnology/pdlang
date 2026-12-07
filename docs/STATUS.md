@@ -502,6 +502,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A one-case symbol `route` with its right inlet wired (libpd / pdlang, queue): Pd's symbol inlet sets the case | PASS |
 | A list into a wired one-case `sel` (libpd / pdlang, queue): Pd's obj_list, atom 1 into the right inlet | PASS |
 | `sel` / `route` of mixed arguments (libpd / pdlang): every case typed by the first, a symbol case 0, a float case the empty symbol | PASS |
+| `symbol <float>` (`[symbol 5(`, `[symbol $1(` fed a float or bang; libpd / pdlang): Pd's empty symbol, static, timed and queue | PASS |
 | Duplicate cases of `sel` / `route` (libpd / pdlang): accepted, the first one matching; hvcc mode refuses them | PASS |
 | A selector `sel` has no method for into it (libpd / pdlang): Pd's `select: no method for '<sel>'` post, nothing sent | PASS |
 | A list into a multi-case `sel` (libpd / pdlang): Pd's obj_list, its first atom (a float or `symbol s`), the empty list the bang post | PASS |
