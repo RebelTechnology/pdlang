@@ -3020,7 +3020,10 @@ way by register allocation (llc's loop M7 413 -> 435 instructions, 439.02 -> 444
 568.01, five more `vstr` spills a sample); its run path (`blk.join` in place of `q.done`) is not on `blocks.sh`'s
 lists, so its run is not measured here. `.text`: M7 pdlang 15,920 (`pdlang_process` 8,308) -> 16,008 (8,400), libpd
 14,336 (7,868) -> 14,424 (7,960); M4 pdlang 15,908 (7,398) -> 15,872 (7,362), libpd 14,276 (7,064) -> 14,420 (7,208).
-The device re-measure is the operator's.
+A release irdiff reads `differing=0` in hvcc mode (every row); with `--sel 'line~'` libpd and pdlang mode each
+differ in 120 of 855 comparisons (the suite's 20 patches whose `line~` runs in the block loop, 40 of 70), whose
+suite rows all pass their checks; `plibpd-gate` and `fmpd-gate` move no row in either mode. The device re-measure is
+the operator's.
 
 ```sh
 # base release from a worktree of b5735e0fc, branch release (own target dirs), copied; section 31's scripts with
