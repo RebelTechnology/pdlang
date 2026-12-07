@@ -1597,6 +1597,19 @@ pub(super) struct PdLineRun<'ctx> {
     f: PointerValue<'ctx>,
 }
 
+impl<'ctx> PdLineRun<'ctx> {
+    /// Whether ticks are left in the run (it ramps); fixed for the run.
+    pub(super) fn ramps(&self) -> IntValue<'ctx> {
+        self.tick.has
+    }
+
+    /// The output of every sample of an idle run (`target`, loaded once by the run start); `f` is then dead, so a
+    /// body that knows the run is idle outputs this and steps nothing ([`emit_pd_line_run_sample`] in a ramp).
+    pub(super) fn idle_out(&self) -> FloatValue<'ctx> {
+        self.tick.tg
+    }
+}
+
 /// The run start of a pd-mode `line~` on its cells `c` ([`PdLineRun`]), emitted after every delivery that reaches
 /// the run's first sample: whether ticks are left once a retarget pending where `at0` holds (the run starts a tick)
 /// is consumed, then, in a block of its own when they are (`<nm>.ramp`), the retarget's `biginc`
