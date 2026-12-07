@@ -944,7 +944,8 @@ fn fixed_slots_pdlang_cannot_read_are_kept() {
     }
 }
 
-/// `pd_slot`'s reading per token: `inf` and `$` decide nothing; any `symbol` part posts.
+/// `pd_slot`'s reading per token: `$` decides nothing; any `symbol` part posts, and `inf` is a symbol (Pd's float
+/// rule), so `list inf` posts as `list foo 1` does.
 #[test]
 fn pd_slot_reads_only_sure_tokens() {
     let src = editor_patch("bang", HSL, false);
@@ -954,7 +955,7 @@ fn pd_slot_reads_only_sure_tokens() {
     let nm = Some(Slot::Post("hsl: no method for 'symbol'".to_string()));
     assert_eq!(pd_slot(&parsed, g, &s("symbol \\$1")), nm);
     assert_eq!(pd_slot(&parsed, g, &s("list foo 1")), nm);
-    assert_eq!(pd_slot(&parsed, g, &s("list inf")), None);
+    assert_eq!(pd_slot(&parsed, g, &s("list inf")), nm);
     assert_eq!(pd_slot(&parsed, g, &s("float \\$2")), None);
     assert_eq!(
         pd_slot(&parsed, g, &s("list")),
