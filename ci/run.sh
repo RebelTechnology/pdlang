@@ -429,9 +429,11 @@ pdref_gate () {
 # events and audio input, and compares against harness/baselines/plibpd-<mode>.json. FAILS when a
 # row that passed there (silent on both sides, or >= 90 dB) no longer does, a line-exact print /
 # host-send trace stops being line-exact, a row that compiled becomes an error, a row is missing,
-# or the runner errors (rc 2, e.g. no OWL library: PDLANG_PLIB_SRC). Improved rows are reported
-# (`IMPROVED`), never failures. $3 replaces the baseline: TESTING ONLY (`ci/run.sh plibpd-gate
-# --baseline FILE`).
+# a passing row rises to inf dB over a finite baseline dB (`ROSE`: retake the baseline with the
+# change) or leaves inf for a finite dB still >= 90 (`LEFT_INF`), or the runner errors (rc 2, e.g.
+# no OWL library: PDLANG_PLIB_SRC). Improved rows are reported (`IMPROVED`), never failures; a
+# listed deviation excuses a fall and a LEFT_INF, never a ROSE. $3 replaces the baseline: TESTING
+# ONLY (`ci/run.sh plibpd-gate --baseline FILE`).
 plibpd_gate_run () {  # $1 = pdlang binary, $2 = compat mode, [$3 = baseline, testing only]
   local bin="$1" mode="$2" base="${3:-$HARNESS/baselines/plibpd-$2.json}" t0 rc
   t0=$(date +%s)

@@ -12,7 +12,7 @@ keeps its first, so a run of no test stays visible.
 Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 `SWEEP PASS`, `test result:`), every line holding `wall time` (each leg's time), a report-only pdref run's band counts, the gated
 pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd) tallies,
-its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING rows, the test suite's
+its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING / ROSE / LEFT_INF rows, the test suite's
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
@@ -64,7 +64,7 @@ SUITE_ROW = re.compile(r"^(FAIL|MISSING) \S+-(libpd|pdlang|hvcc) \S+|^validate: 
 # a pdcheck crash line: `<patch> crash <compat> <emit>: <first panic line>`, or a missing patch
 PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \()")
 # a row a gated pdref / plibpd / fmpd leg failed on (harness/pdref_baseline.py, plibpd.py, fmpd.py)
-PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR) |"
+PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR|ROSE|LEFT_INF) |"
                        r"^fmpd gate \(\S+\): (FELL|BELOW90|BELOW80|ERROR|MISSING|NEW) ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
@@ -169,7 +169,10 @@ def self_test():
               "plibpd gate (pdlang): FELL Jet_Engine: was 95.00 dB, now 67.08 dB (bar 90 dB)",
               "plibpd gate (pdlang): TRACE addi: the print / host-send trace was line-exact, now differs",
               "plibpd gate (pdlang): NEWERR Roto: was audible, now error: PDLANG: boom",
-              "plibpd gate (pdlang): 3 failure(s), 1 improvement(s) vs harness/baselines/plibpd-pdlang.json",
+              "plibpd gate (pdlang): ROSE Chorus: was 147.03, now inf dB: retake the baseline (--write-baseline) "
+              "with this change",
+              "plibpd gate (pdlang): LEFT_INF Delay: was inf, now 150.00 dB: the row is no longer exact",
+              "plibpd gate (pdlang): 5 failure(s), 1 improvement(s) vs harness/baselines/plibpd-pdlang.json",
               "plibpd gate wall time (pdlang): 90 s"]
     # a `full`-sized log: 100 leg verdicts with every gated leg's totals in the middle
     totals = ["pdref-baseline mode=libpd: held=193 improved=0 fell=0 listed=0 still-low=54 new=0 missing=0",
@@ -229,7 +232,8 @@ def self_test():
          summarise(plibpd),
          ["plibpd (pdlang): 45 rows:", "plibpd gate (pdlang): FELL Jet_Engine:", "plibpd gate (pdlang): TRACE addi:",
           "plibpd moved (pdlang): 1 row(s) changed vs harness/baselines/plibpd-pdlang.json",
-          "plibpd gate (pdlang): NEWERR Roto:", "plibpd gate (pdlang): 3 failure(s)", "plibpd gate wall time (pdlang): 90 s"],
+          "plibpd gate (pdlang): NEWERR Roto:", "plibpd gate (pdlang): ROSE Chorus:",
+          "plibpd gate (pdlang): LEFT_INF Delay:", "plibpd gate (pdlang): 5 failure(s)", "plibpd gate wall time (pdlang): 90 s"],
          ["IMPROVED Flanjoe", "MOVED Kick", "plibpd moved (pdlang): Jet_Engine:"]),
         ("every `RESULT ` line passes through, whatever follows; `RESULTS` and indented ones do not",
          summarise(["=== a new tier ===", "RESULT variants: 2 specs, 0 changed", "RESULT      : SKIP (no hvcc)",
