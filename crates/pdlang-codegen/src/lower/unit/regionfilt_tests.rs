@@ -98,6 +98,7 @@ fn every_region_filter_lowers_at_overlap_two_and_four() {
 
 /// Pd's `lop~ HZ` coefficient at the rate `sr`: `x_conversion = (2 * 3.14159) / s_sr` taken to f32 (`siglop_dsp`), then
 /// `coef = hz * x_conversion` clamped to [0, 1] (`siglop_perf_scalar`, `src/d_filter.c`).
+#[allow(clippy::approx_constant)] // Pd's own literal, not PI.
 fn pd_lop_coef_at(hz: f32, sr: f32) -> f32 {
     let conv = ((2.0 * 3.14159) / sr as f64) as f32;
     (hz * conv).clamp(0.0, 1.0)
