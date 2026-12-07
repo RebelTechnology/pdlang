@@ -868,6 +868,16 @@ fn outlet_node(parsed: &Patch, p: &Patch, g: usize) -> Option<usize> {
         .map(|e| e.src_node)
 }
 
+/// One IEM GUI whose message boxes are lowered: `parsed` is the patch before [`super::desugar_gui`], `p` the lowered
+/// one, `plan` the GUI's lowering plan and `b` the node of `p` its message boxes' edges reach (its body).
+struct Gui<'a> {
+    parsed: &'a Patch,
+    p: &'a Patch,
+    g: &'a Node,
+    plan: Vec<Part>,
+    b: usize,
+}
+
 /// libpd / pdlang mode: every IEM GUI a message box sends one of its methods to, lowered or refused as this module's
 /// head says. `parsed` is the patch before [`super::desugar_gui`], `p` the lowered one. A patch with no such message
 /// is returned unchanged.
@@ -888,417 +898,556 @@ pub(crate) fn lower_pd_iemgui_methods(parsed: &Patch, p: &Patch) -> Patch {
         {
             continue;
         }
-        let plan = match read_gui(parsed, g) {
-            Ok(Some(plan)) => plan,
-            _ => continue,
-        };
-        let b = match body_of(parsed, p, g.index) {
-            Some(b) => b,
-            None => continue,
-        };
-        let body_class = out.node(b).map(|n| n.name.clone()).unwrap_or_default();
-        let expect = match g.name.as_str() {
-            "tgl" => body_class == "tgl" || body_class == "f",
-            "bng" => body_class == "bng",
-            "hdl" | "vdl" => body_class == "route",
-            _ => body_class == "float",
-        };
-        if !expect {
-            continue;
-        }
-        let msgs: Vec<usize> = parsed
-            .edges
-            .iter()
-            .filter(|e| e.dst_node == g.index)
-            .map(|e| e.src_node)
-            .filter(|&m| parsed.node(m).is_some_and(|n| n.name == "msg"))
-            .collect();
-        bld.nesting = out.nesting.get(&b).cloned();
-        let edge = |out: &mut Patch, s: usize, so: usize, d: usize, di: usize| {
-            out.edges.push(Edge {
-                src_node: s,
-                src_outlet: so,
-                dst_node: d,
-                dst_inlet: di,
-            })
-        };
-        // A `tgl` saved on with its init flag has the body of `lower_iemgui_init`, not Pd's toggle.
-        let refuse = refusal(parsed, g, &plan).or_else(|| {
-            plan.iter()
-                .find(|p| matches!(p.meth, Meth::Set | Meth::Nonzero))
-                .filter(|_| g.name == "tgl" && body_class != "tgl")
-                .map(|p| refusal_text("tgl", &p.sel, "on a `tgl` saved on with its init flag"))
-        });
-        // A refusal: the message boxes' edges into the body go, so no earlier stage (the plan's edge check, the
-        // simulation) reports the message first, and an unconnected refusal node (never dropped, `classes::dropped_box`)
-        // makes the class check name the method.
-        if let Some(why) = refuse {
-            bld.obj(
-                &mut out,
-                IEMMETH_REFUSED,
-                vec![Arg::Sym(g.name.clone()), Arg::Num(g.index as f64)],
-                vec![why],
-            );
-            out.edges
-                .retain(|e| !(e.dst_node == b && msgs.contains(&e.src_node)));
-            continue;
-        }
-        // A message box that feeds only this box loses the parts that change nothing it sends (the static schedule
-        // has no symbol messages), and a `loadbang` part becomes the bang the box then sends; a box left empty loses
-        // its edges. The boxes still holding a method part go through the route.
-        let flag = init_flag(g);
-        let mut routed: Vec<usize> = Vec::new();
-        // The GUI's `[print error]`, made for its first post.
-        let mut print: Option<usize> = None;
-        for &m in &msgs {
-            let only_g = parsed
-                .edges
-                .iter()
-                .filter(|e| e.src_node == m)
-                .all(|e| e.dst_node == g.index && e.dst_inlet == 0);
-            let ps = match out.node(m).and_then(parts) {
-                Some(ps) if only_g => ps,
-                _ => {
-                    if plan.iter().any(|p| p.msg == m) && !routed.contains(&m) {
-                        routed.push(m);
-                    }
-                    continue;
-                }
-            };
-            let keep: Vec<Vec<String>> = ps
-                .into_iter()
-                .filter_map(|p| {
-                    let post = match pd_slot(parsed, g, &p) {
-                        Some(Slot::Send(m)) => return Some(vec![m]),
-                        Some(Slot::Drop) => return None,
-                        Some(Slot::Post(t)) => Some(t),
-                        None => pd_post(&g.name, &p),
-                    };
-                    if let Some(sel) = post.and_then(|t| post_marker(&plan, &t)) {
-                        return Some(vec![sel]);
-                    }
-                    match method(&g.name, &p[0]).map(|x| x.0) {
-                        Some(Meth::Nop | Meth::Init) => None,
-                        Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
-                        Some(Meth::Click) => Some(vec!["bang".to_string()]),
-                        // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
-                        Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
-                            Some(Ok(u)) if u != 0.0 => None,
-                            _ => Some(vec!["motion".to_string(), p[2].clone()]),
-                        },
-                        _ => Some(p),
-                    }
-                })
-                .collect();
-            let posts: Vec<&str> = keep
-                .iter()
-                .filter_map(|p| plan.iter().find(|q| q.meth == Meth::Post && q.sel == p[0]))
-                .map(|q| q.args[0].as_str())
-                .collect();
-            if !keep.is_empty() && posts.len() == keep.len() {
-                // Every part is one Pd rejects: the box sends the posts themselves, into the `error` print.
-                let body: Vec<String> = posts
-                    .iter()
-                    .map(|t| t.split(' ').map(String::from).collect::<Vec<String>>())
-                    .collect::<Vec<Vec<String>>>()
-                    .join(&"\\,".to_string());
-                let pr = *print.get_or_insert_with(|| error_print(&mut out, &mut bld));
-                if let Some(n) = out.nodes.iter_mut().find(|n| n.index == m) {
-                    n.body = body;
-                }
-                for e in out.edges.iter_mut() {
-                    if e.src_node == m && e.dst_node == b {
-                        e.dst_node = pr;
-                        e.dst_inlet = 0;
-                    }
-                }
-                continue;
-            }
-            if keep
-                .iter()
-                .any(|p| method(&g.name, &p[0]).is_some() || p[0].starts_with(POST_SEL))
-                && !routed.contains(&m)
-            {
-                routed.push(m);
-            }
-            let body: Vec<String> = keep.join(&"\\,".to_string());
-            if let Some(n) = out.nodes.iter_mut().find(|n| n.index == m) {
-                if body.is_empty() {
-                    // Nothing left to send: the box becomes a comment, as an inert GUI does.
-                    n.name = "text".to_string();
-                    n.args.clear();
-                }
-                n.body = body;
-            }
-            if keep.is_empty() {
-                out.edges.retain(|e| e.src_node != m && e.dst_node != m);
-            }
-        }
-        if routed.is_empty() {
-            continue;
-        }
-        let msgs = routed;
-        let retarget = |out: &mut Patch, to: usize| {
-            for e in out.edges.iter_mut() {
-                if e.dst_node == b && msgs.contains(&e.src_node) {
-                    e.dst_node = to;
-                    e.dst_inlet = 0;
-                }
-            }
-        };
-        // The route: one outlet per selector of a routed box, in first-message order, then the reject outlet into
-        // the body.
-        let mut sels: Vec<(String, Meth)> = Vec::new();
-        for p in plan.iter().filter(|p| msgs.contains(&p.msg)) {
-            if !sels.iter().any(|(s, _)| *s == p.sel) {
-                sels.push((p.sel.clone(), p.meth));
-            }
-        }
-        let route = bld.obj(
-            &mut out,
-            "route",
-            sels.iter().map(|(s, _)| Arg::Sym(s.clone())).collect(),
-            Vec::new(),
-        );
-        retarget(&mut out, route);
-        // A `tgl` with `set` / `nonzero` becomes Pd's toggle with its cells reachable.
-        let cells = if g.name == "tgl"
-            && sels
-                .iter()
-                .any(|(_, m)| matches!(m, Meth::Set | Meth::Nonzero))
-        {
-            Some(tgl_graph(&mut out, b, &mut bld))
-        } else {
-            None
-        };
-        // The node whose outlet is the box's: the toggle graph's `[t f f]`, else the one `p` sends the box's output
-        // from (a dial's `[t a]`, else the body).
-        let src = cells
-            .map(|c| c.2)
-            .unwrap_or_else(|| outlet_node(parsed, p, g.index).unwrap_or(b));
-        edge(&mut out, route, sels.len(), b, 0);
-        let (s0, r0) = record_names(g);
-        // An `nbx`'s `motion` / `range` / `log`: each reads the value the body holds from a mirror `[f]` of it, and
-        // clips with a `[max lo]` -> `[min hi]` pair (`my_numbox_clip`'s order: a minimum above the maximum gives
-        // the maximum); `motion`'s pair holds the range each `range` message sets.
-        let v0 = match out.node(b).and_then(|n| n.args.first()) {
-            Some(Arg::Num(v)) => *v,
-            _ => 0.0,
-        };
-        let (rmin, rmax) = nbx_record_range(g);
-        let mut mirrors: Vec<usize> = Vec::new();
-        let mclip = sels
-            .iter()
-            .any(|(_, m)| *m == Meth::Motion)
-            .then(|| clip_pair(&mut out, &mut bld, rmin, rmax));
-        for (j, (sel, meth)) in sels.iter().enumerate() {
-            match meth {
-                Meth::Nop | Meth::Init | Meth::Refuse(_) => {}
-                Meth::Post => {
-                    // The marker's bang sends a new box holding the post into the `error` print.
-                    let text = plan
-                        .iter()
-                        .find(|p| p.sel == *sel)
-                        .map(|p| p.args[0].clone())
-                        .unwrap_or_default();
-                    let pr = *print.get_or_insert_with(|| error_print(&mut out, &mut bld));
-                    let m = bld.node(
-                        &mut out,
-                        NodeKind::Placeholder,
-                        "msg",
-                        Vec::new(),
-                        text.split(' ').map(String::from).collect(),
-                    );
-                    edge(&mut out, route, j, m, 0);
-                    edge(&mut out, m, 0, pr, 0);
-                }
-                Meth::Click => {
-                    let t = bld.obj(&mut out, "t", vec![Arg::Sym("b".into())], Vec::new());
-                    edge(&mut out, route, j, t, 0);
-                    edge(&mut out, t, 0, b, 0);
-                }
-                Meth::Motion => {
-                    // The route sends `dy` (the message box's part was cut to it): held value - dy, clipped, into
-                    // the body, which sends it.
-                    let (lo, hi) = mclip.expect("motion clip");
-                    let t = bld.obj(
-                        &mut out,
-                        "t",
-                        vec![Arg::Sym("b".into()), Arg::Sym("f".into())],
-                        Vec::new(),
-                    );
-                    let m = bld.obj(&mut out, "f", vec![Arg::Num(v0)], Vec::new());
-                    let sub = bld.obj(&mut out, "-", Vec::new(), Vec::new());
-                    mirrors.push(m);
-                    edge(&mut out, route, j, t, 0);
-                    edge(&mut out, t, 1, sub, 1);
-                    edge(&mut out, t, 0, m, 0);
-                    edge(&mut out, m, 0, sub, 0);
-                    edge(&mut out, sub, 0, lo, 0);
-                    edge(&mut out, hi, 0, b, 0);
-                }
-                Meth::Range => {
-                    // The route sends `min max`: both clip pairs take the range, then the held value, clipped,
-                    // is set without output.
-                    let t = bld.obj(
-                        &mut out,
-                        "t",
-                        vec![Arg::Sym("b".into()), Arg::Sym("a".into())],
-                        Vec::new(),
-                    );
-                    let u = bld.obj(
-                        &mut out,
-                        "unpack",
-                        vec![Arg::Sym("f".into()), Arg::Sym("f".into())],
-                        Vec::new(),
-                    );
-                    let (lo, hi) = clip_pair(&mut out, &mut bld, rmin, rmax);
-                    let m = bld.obj(&mut out, "f", vec![Arg::Num(v0)], Vec::new());
-                    mirrors.push(m);
-                    edge(&mut out, route, j, t, 0);
-                    edge(&mut out, t, 1, u, 0);
-                    edge(&mut out, u, 1, hi, 1);
-                    edge(&mut out, u, 0, lo, 1);
-                    if let Some((mlo, mhi)) = mclip {
-                        edge(&mut out, u, 1, mhi, 1);
-                        edge(&mut out, u, 0, mlo, 1);
-                    }
-                    edge(&mut out, t, 0, m, 0);
-                    edge(&mut out, m, 0, lo, 0);
-                    edge(&mut out, hi, 0, b, 1);
-                }
-                Meth::NbxLog => {
-                    // The record's range as log mode adjusts it (no `range` message reaches a box with `log`), the
-                    // held value clipped to it and set without output.
-                    let (lmin, lmax) = nbx_log_range(rmin, rmax);
-                    let (lo, hi) =
-                        clip_pair(&mut out, &mut bld, lmin as f32 as f64, lmax as f32 as f64);
-                    let m = bld.obj(&mut out, "f", vec![Arg::Num(v0)], Vec::new());
-                    mirrors.push(m);
-                    edge(&mut out, route, j, m, 0);
-                    edge(&mut out, m, 0, lo, 0);
-                    edge(&mut out, hi, 0, b, 1);
-                }
-                Meth::Set => match cells {
-                    Some((x, _, _)) => edge(&mut out, route, j, x, 1),
-                    None => edge(&mut out, route, j, b, 1),
-                },
-                Meth::Nonzero => {
-                    let (_, nz, _) = cells.expect("tgl cells");
-                    let sel0 = bld.obj(&mut out, "sel", vec![Arg::Num(0.0)], Vec::new());
-                    edge(&mut out, route, j, sel0, 0);
-                    edge(&mut out, sel0, 1, nz, 1);
-                }
-                Meth::Loadbang => {
-                    if init_flag(g) {
-                        edge(&mut out, route, j, b, 0);
-                    }
-                }
-                Meth::Send | Meth::Receive => {
-                    let send = *meth == Meth::Send;
-                    let first = if send { s0.clone() } else { r0.clone() };
-                    let msg_names: Vec<String> = plan
-                        .iter()
-                        .filter(|p| p.sel == *sel)
-                        .map(|p| p.args[0].clone())
-                        .fold(Vec::new(), |mut v, n| {
-                            if !v.contains(&n) {
-                                v.push(n);
-                            }
-                            v
-                        });
-                    let mut names: Vec<String> = first.iter().cloned().collect();
-                    for n in &msg_names {
-                        if n != "empty" && !names.contains(n) {
-                            names.push(n.clone());
-                        }
-                    }
-                    let tag = vec![GUI_GEN_TAG.to_string(), g.name.clone(), g.index.to_string()];
-                    let generated = |out: &Patch, class: &str| {
-                        out.nodes
-                            .iter()
-                            .find(|n| n.name == class && n.body == tag)
-                            .map(|n| n.index)
-                    };
-                    let mut gates: Vec<(String, usize)> = Vec::new();
-                    for n in &names {
-                        let open = Some(n) == first.as_ref();
-                        let gate = bld.obj(
-                            &mut out,
-                            "spigot",
-                            vec![Arg::Num(if open { 1.0 } else { 0.0 })],
-                            Vec::new(),
-                        );
-                        let class = if send { "send" } else { "receive" };
-                        let old = if open { generated(&out, class) } else { None };
-                        let end = match old {
-                            Some(o) => o,
-                            None => {
-                                bld.obj(&mut out, class, vec![Arg::Sym(n.clone())], tag.clone())
-                            }
-                        };
-                        if send {
-                            match out
-                                .edges
-                                .iter_mut()
-                                .find(|e| e.src_node == src && e.dst_node == end)
-                            {
-                                Some(e) => e.dst_node = gate,
-                                None => edge(&mut out, src, 0, gate, 0),
-                            }
-                            edge(&mut out, gate, 0, end, 0);
-                        } else {
-                            match out
-                                .edges
-                                .iter_mut()
-                                .find(|e| e.src_node == end && e.dst_node == b)
-                            {
-                                Some(e) => e.dst_node = gate,
-                                None => edge(&mut out, end, 0, gate, 0),
-                            }
-                            edge(&mut out, gate, 0, route, 0);
-                        }
-                        gates.push((n.clone(), gate));
-                    }
-                    let names_route = bld.obj(
-                        &mut out,
-                        "route",
-                        msg_names.iter().map(|n| Arg::Sym(n.clone())).collect(),
-                        Vec::new(),
-                    );
-                    edge(&mut out, route, j, names_route, 0);
-                    for (k, n) in msg_names.iter().enumerate() {
-                        for (gn, gate) in &gates {
-                            let v = if gn == n { "1" } else { "0" };
-                            let m = bld.node(
-                                &mut out,
-                                NodeKind::Placeholder,
-                                "msg",
-                                Vec::new(),
-                                vec![v.to_string()],
-                            );
-                            edge(&mut out, names_route, k, m, 0);
-                            edge(&mut out, m, 0, *gate, 1);
-                        }
-                    }
-                }
-            }
-        }
-        // Each mirror holds what the body holds: every value it sends, and every value set into its right inlet.
-        for &m in &mirrors {
-            let setters: Vec<(usize, usize)> = out
-                .edges
-                .iter()
-                .filter(|e| e.dst_node == b && e.dst_inlet == 1)
-                .map(|e| (e.src_node, e.src_outlet))
-                .collect();
-            for (s, so) in setters {
-                edge(&mut out, s, so, m, 1);
-            }
-            edge(&mut out, b, 0, m, 1);
+        if let Some((gui, body_class)) = gui_of(parsed, p, &out, g) {
+            lower_gui(&gui, &body_class, &mut out, &mut bld);
         }
     }
     out
+}
+
+/// GUI `g` with its plan and body, and the body's class in `out`: when the plan reads, one body takes every message
+/// box's edge and it is of the class the GUI's lowering makes.
+fn gui_of<'a>(
+    parsed: &'a Patch,
+    p: &'a Patch,
+    out: &Patch,
+    g: &'a Node,
+) -> Option<(Gui<'a>, String)> {
+    let plan = match read_gui(parsed, g) {
+        Ok(Some(plan)) => plan,
+        _ => return None,
+    };
+    let b = body_of(parsed, p, g.index)?;
+    let body_class = out.node(b).map(|n| n.name.clone()).unwrap_or_default();
+    let expect = match g.name.as_str() {
+        "tgl" => body_class == "tgl" || body_class == "f",
+        "bng" => body_class == "bng",
+        "hdl" | "vdl" => body_class == "route",
+        _ => body_class == "float",
+    };
+    if !expect {
+        return None;
+    }
+    Some((
+        Gui {
+            parsed,
+            p,
+            g,
+            plan,
+            b,
+        },
+        body_class,
+    ))
+}
+
+/// One GUI's message boxes into `out`: a refusal node in their place, or each box rewritten and the boxes still
+/// holding a method part sent through the route.
+fn lower_gui(gui: &Gui, body_class: &str, out: &mut Patch, bld: &mut Builder) {
+    let (parsed, g, b) = (gui.parsed, gui.g, gui.b);
+    let msgs: Vec<usize> = parsed
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == g.index)
+        .map(|e| e.src_node)
+        .filter(|&m| parsed.node(m).is_some_and(|n| n.name == "msg"))
+        .collect();
+    bld.nesting = out.nesting.get(&b).cloned();
+    // A `tgl` saved on with its init flag has the body of `lower_iemgui_init`, not Pd's toggle.
+    let refuse = refusal(parsed, g, &gui.plan).or_else(|| {
+        gui.plan
+            .iter()
+            .find(|p| matches!(p.meth, Meth::Set | Meth::Nonzero))
+            .filter(|_| g.name == "tgl" && body_class != "tgl")
+            .map(|p| refusal_text("tgl", &p.sel, "on a `tgl` saved on with its init flag"))
+    });
+    // A refusal: the message boxes' edges into the body go, so no earlier stage (the plan's edge check, the
+    // simulation) reports the message first, and an unconnected refusal node (never dropped, `classes::dropped_box`)
+    // makes the class check name the method.
+    if let Some(why) = refuse {
+        bld.obj(
+            out,
+            IEMMETH_REFUSED,
+            vec![Arg::Sym(g.name.clone()), Arg::Num(g.index as f64)],
+            vec![why],
+        );
+        out.edges
+            .retain(|e| !(e.dst_node == b && msgs.contains(&e.src_node)));
+        return;
+    }
+    // A message box that feeds only this box loses the parts that change nothing it sends (the static schedule
+    // has no symbol messages), and a `loadbang` part becomes the bang the box then sends; a box left empty loses
+    // its edges. The boxes still holding a method part go through the route.
+    let mut routed: Vec<usize> = Vec::new();
+    // The GUI's `[print error]`, made for its first post.
+    let mut print: Option<usize> = None;
+    for &m in &msgs {
+        if rewrite_msg(gui, out, bld, &mut print, m) && !routed.contains(&m) {
+            routed.push(m);
+        }
+    }
+    if !routed.is_empty() {
+        wire_route(gui, out, bld, &mut print, &routed);
+    }
+}
+
+/// Message box `m` into the GUI, rewritten in `out` (`lower_gui`'s rule); true when the box goes through the route:
+/// it feeds another box too and holds a part of the plan, or it still holds a method part or a post's marker.
+fn rewrite_msg(
+    gui: &Gui,
+    out: &mut Patch,
+    bld: &mut Builder,
+    print: &mut Option<usize>,
+    m: usize,
+) -> bool {
+    let g = gui.g;
+    let only_g = gui
+        .parsed
+        .edges
+        .iter()
+        .filter(|e| e.src_node == m)
+        .all(|e| e.dst_node == g.index && e.dst_inlet == 0);
+    let ps = match out.node(m).and_then(parts) {
+        Some(ps) if only_g => ps,
+        _ => return gui.plan.iter().any(|p| p.msg == m),
+    };
+    let keep = kept_parts(gui, ps);
+    let posts: Vec<&str> = keep
+        .iter()
+        .filter_map(|p| {
+            gui.plan
+                .iter()
+                .find(|q| q.meth == Meth::Post && q.sel == p[0])
+        })
+        .map(|q| q.args[0].as_str())
+        .collect();
+    if !keep.is_empty() && posts.len() == keep.len() {
+        send_posts(out, bld, print, m, gui.b, &posts);
+        return false;
+    }
+    let routed = keep
+        .iter()
+        .any(|p| method(&g.name, &p[0]).is_some() || p[0].starts_with(POST_SEL));
+    let body: Vec<String> = keep.join(&"\\,".to_string());
+    if let Some(n) = out.nodes.iter_mut().find(|n| n.index == m) {
+        if body.is_empty() {
+            // Nothing left to send: the box becomes a comment, as an inert GUI does.
+            n.name = "text".to_string();
+            n.args.clear();
+        }
+        n.body = body;
+    }
+    if keep.is_empty() {
+        out.edges.retain(|e| e.src_node != m && e.dst_node != m);
+    }
+    routed
+}
+
+/// The parts `ps` of a message box that feeds only the GUI, as the box then sends them: a fixed slot's message, a
+/// post's marker, nothing for a part that changes nothing it sends, the bang a `loadbang` (on a box saved with its
+/// init flag) or a `click` becomes, `motion`'s `dy`, else the part as it was.
+fn kept_parts(gui: &Gui, ps: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    let (parsed, g, plan) = (gui.parsed, gui.g, &gui.plan);
+    let flag = init_flag(g);
+    ps.into_iter()
+        .filter_map(|p| {
+            let post = match pd_slot(parsed, g, &p) {
+                Some(Slot::Send(m)) => return Some(vec![m]),
+                Some(Slot::Drop) => return None,
+                Some(Slot::Post(t)) => Some(t),
+                None => pd_post(&g.name, &p),
+            };
+            if let Some(sel) = post.and_then(|t| post_marker(plan, &t)) {
+                return Some(vec![sel]);
+            }
+            match method(&g.name, &p[0]).map(|x| x.0) {
+                Some(Meth::Nop | Meth::Init) => None,
+                Some(Meth::Loadbang) => flag.then(|| vec!["bang".to_string()]),
+                Some(Meth::Click) => Some(vec!["bang".to_string()]),
+                // `motion dx dy [up]`: a non-zero `up` returns at once; else only `dy` is read.
+                Some(Meth::Motion) => match p.get(3).map(|u| u.parse::<f64>()) {
+                    Some(Ok(u)) if u != 0.0 => None,
+                    _ => Some(vec!["motion".to_string(), p[2].clone()]),
+                },
+                _ => Some(p),
+            }
+        })
+        .collect()
+}
+
+/// Every part of message box `m` is one Pd rejects: the box sends the posts themselves, its edges into body `b`
+/// moved to the GUI's `error` print (made for the GUI's first post).
+fn send_posts(
+    out: &mut Patch,
+    bld: &mut Builder,
+    print: &mut Option<usize>,
+    m: usize,
+    b: usize,
+    posts: &[&str],
+) {
+    let body: Vec<String> = posts
+        .iter()
+        .map(|t| t.split(' ').map(String::from).collect::<Vec<String>>())
+        .collect::<Vec<Vec<String>>>()
+        .join(&"\\,".to_string());
+    let pr = *print.get_or_insert_with(|| error_print(out, bld));
+    if let Some(n) = out.nodes.iter_mut().find(|n| n.index == m) {
+        n.body = body;
+    }
+    for e in out.edges.iter_mut() {
+        if e.src_node == m && e.dst_node == b {
+            e.dst_node = pr;
+            e.dst_inlet = 0;
+        }
+    }
+}
+
+/// One GUI's route and what its selectors' wiring reads: `cells` the toggle graph's (x_on, x_nonzero, `[t f f]`),
+/// `src` the node whose outlet is the box's, `v0` the value the body holds, (`rmin`, `rmax`) the record's range,
+/// `mclip` `motion`'s clip pair.
+struct Wire<'a> {
+    gui: &'a Gui<'a>,
+    route: usize,
+    cells: Option<(usize, usize, usize)>,
+    src: usize,
+    v0: f64,
+    rmin: f64,
+    rmax: f64,
+    mclip: Option<(usize, usize)>,
+}
+
+/// The route the message boxes `msgs` now send into: one outlet per selector of a routed box, in first-message
+/// order, then the reject outlet into the body; each selector wired as its method says.
+fn wire_route(
+    gui: &Gui,
+    out: &mut Patch,
+    bld: &mut Builder,
+    print: &mut Option<usize>,
+    msgs: &[usize],
+) {
+    let (g, b) = (gui.g, gui.b);
+    let mut sels: Vec<(String, Meth)> = Vec::new();
+    for p in gui.plan.iter().filter(|p| msgs.contains(&p.msg)) {
+        if !sels.iter().any(|(s, _)| *s == p.sel) {
+            sels.push((p.sel.clone(), p.meth));
+        }
+    }
+    let route = bld.obj(
+        out,
+        "route",
+        sels.iter().map(|(s, _)| Arg::Sym(s.clone())).collect(),
+        Vec::new(),
+    );
+    for e in out.edges.iter_mut() {
+        if e.dst_node == b && msgs.contains(&e.src_node) {
+            e.dst_node = route;
+            e.dst_inlet = 0;
+        }
+    }
+    // A `tgl` with `set` / `nonzero` becomes Pd's toggle with its cells reachable.
+    let cells = if g.name == "tgl"
+        && sels
+            .iter()
+            .any(|(_, m)| matches!(m, Meth::Set | Meth::Nonzero))
+    {
+        Some(tgl_graph(out, b, bld))
+    } else {
+        None
+    };
+    // The node whose outlet is the box's: the toggle graph's `[t f f]`, else the one `p` sends the box's output
+    // from (a dial's `[t a]`, else the body).
+    let src = cells
+        .map(|c| c.2)
+        .unwrap_or_else(|| outlet_node(gui.parsed, gui.p, g.index).unwrap_or(b));
+    push_edge(out, route, sels.len(), b, 0);
+    // An `nbx`'s `motion` / `range` / `log`: each reads the value the body holds from a mirror `[f]` of it, and
+    // clips with a `[max lo]` -> `[min hi]` pair (`my_numbox_clip`'s order: a minimum above the maximum gives
+    // the maximum); `motion`'s pair holds the range each `range` message sets.
+    let v0 = match out.node(b).and_then(|n| n.args.first()) {
+        Some(Arg::Num(v)) => *v,
+        _ => 0.0,
+    };
+    let (rmin, rmax) = nbx_record_range(g);
+    let mclip = sels
+        .iter()
+        .any(|(_, m)| *m == Meth::Motion)
+        .then(|| clip_pair(out, bld, rmin, rmax));
+    let w = Wire {
+        gui,
+        route,
+        cells,
+        src,
+        v0,
+        rmin,
+        rmax,
+        mclip,
+    };
+    let mut mirrors: Vec<usize> = Vec::new();
+    for (j, (sel, meth)) in sels.iter().enumerate() {
+        mirrors.extend(wire_sel(&w, out, bld, print, j, sel, *meth));
+    }
+    // Each mirror holds what the body holds: every value it sends, and every value set into its right inlet.
+    for &m in &mirrors {
+        let setters: Vec<(usize, usize)> = out
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == b && e.dst_inlet == 1)
+            .map(|e| (e.src_node, e.src_outlet))
+            .collect();
+        for (s, so) in setters {
+            push_edge(out, s, so, m, 1);
+        }
+        push_edge(out, b, 0, m, 1);
+    }
+}
+
+/// Route outlet `j`, selector `sel`, wired as method `meth` says; returns the mirror `[f]` of the body it made, if any.
+fn wire_sel(
+    w: &Wire,
+    out: &mut Patch,
+    bld: &mut Builder,
+    print: &mut Option<usize>,
+    j: usize,
+    sel: &str,
+    meth: Meth,
+) -> Option<usize> {
+    let (route, b) = (w.route, w.gui.b);
+    match meth {
+        Meth::Nop | Meth::Init | Meth::Refuse(_) => {}
+        Meth::Post => wire_post(w, out, bld, print, j, sel),
+        Meth::Click => {
+            let t = bld.obj(out, "t", vec![Arg::Sym("b".into())], Vec::new());
+            push_edge(out, route, j, t, 0);
+            push_edge(out, t, 0, b, 0);
+        }
+        Meth::Motion => return Some(wire_motion(w, out, bld, j)),
+        Meth::Range => return Some(wire_range(w, out, bld, j)),
+        Meth::NbxLog => return Some(wire_nbx_log(w, out, bld, j)),
+        Meth::Set => match w.cells {
+            Some((x, _, _)) => push_edge(out, route, j, x, 1),
+            None => push_edge(out, route, j, b, 1),
+        },
+        Meth::Nonzero => {
+            let (_, nz, _) = w.cells.expect("tgl cells");
+            let sel0 = bld.obj(out, "sel", vec![Arg::Num(0.0)], Vec::new());
+            push_edge(out, route, j, sel0, 0);
+            push_edge(out, sel0, 1, nz, 1);
+        }
+        Meth::Loadbang => {
+            if init_flag(w.gui.g) {
+                push_edge(out, route, j, b, 0);
+            }
+        }
+        Meth::Send | Meth::Receive => wire_names(w, out, bld, j, sel, meth == Meth::Send),
+    }
+    None
+}
+
+/// A post's marker: its bang sends a new box holding the post into the GUI's `error` print.
+fn wire_post(
+    w: &Wire,
+    out: &mut Patch,
+    bld: &mut Builder,
+    print: &mut Option<usize>,
+    j: usize,
+    sel: &str,
+) {
+    let text = w
+        .gui
+        .plan
+        .iter()
+        .find(|p| p.sel == sel)
+        .map(|p| p.args[0].clone())
+        .unwrap_or_default();
+    let pr = *print.get_or_insert_with(|| error_print(out, bld));
+    let m = bld.node(
+        out,
+        NodeKind::Placeholder,
+        "msg",
+        Vec::new(),
+        text.split(' ').map(String::from).collect(),
+    );
+    push_edge(out, w.route, j, m, 0);
+    push_edge(out, m, 0, pr, 0);
+}
+
+/// An `nbx`'s `motion`: the route sends `dy` (the message box's part was cut to it): held value - dy, clipped, into
+/// the body, which sends it. Returns the mirror.
+fn wire_motion(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize) -> usize {
+    let (lo, hi) = w.mclip.expect("motion clip");
+    let t = bld.obj(
+        out,
+        "t",
+        vec![Arg::Sym("b".into()), Arg::Sym("f".into())],
+        Vec::new(),
+    );
+    let m = bld.obj(out, "f", vec![Arg::Num(w.v0)], Vec::new());
+    let sub = bld.obj(out, "-", Vec::new(), Vec::new());
+    push_edge(out, w.route, j, t, 0);
+    push_edge(out, t, 1, sub, 1);
+    push_edge(out, t, 0, m, 0);
+    push_edge(out, m, 0, sub, 0);
+    push_edge(out, sub, 0, lo, 0);
+    push_edge(out, hi, 0, w.gui.b, 0);
+    m
+}
+
+/// An `nbx`'s `range`: the route sends `min max`: both clip pairs take the range, then the held value, clipped, is
+/// set without output. Returns the mirror.
+fn wire_range(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize) -> usize {
+    let t = bld.obj(
+        out,
+        "t",
+        vec![Arg::Sym("b".into()), Arg::Sym("a".into())],
+        Vec::new(),
+    );
+    let u = bld.obj(
+        out,
+        "unpack",
+        vec![Arg::Sym("f".into()), Arg::Sym("f".into())],
+        Vec::new(),
+    );
+    let (lo, hi) = clip_pair(out, bld, w.rmin, w.rmax);
+    let m = bld.obj(out, "f", vec![Arg::Num(w.v0)], Vec::new());
+    push_edge(out, w.route, j, t, 0);
+    push_edge(out, t, 1, u, 0);
+    push_edge(out, u, 1, hi, 1);
+    push_edge(out, u, 0, lo, 1);
+    if let Some((mlo, mhi)) = w.mclip {
+        push_edge(out, u, 1, mhi, 1);
+        push_edge(out, u, 0, mlo, 1);
+    }
+    push_edge(out, t, 0, m, 0);
+    push_edge(out, m, 0, lo, 0);
+    push_edge(out, hi, 0, w.gui.b, 1);
+    m
+}
+
+/// An `nbx`'s `log`: the record's range as log mode adjusts it (no `range` message reaches a box with `log`), the
+/// held value clipped to it and set without output. Returns the mirror.
+fn wire_nbx_log(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize) -> usize {
+    let (lmin, lmax) = nbx_log_range(w.rmin, w.rmax);
+    let (lo, hi) = clip_pair(out, bld, lmin as f32 as f64, lmax as f32 as f64);
+    let m = bld.obj(out, "f", vec![Arg::Num(w.v0)], Vec::new());
+    push_edge(out, w.route, j, m, 0);
+    push_edge(out, m, 0, lo, 0);
+    push_edge(out, hi, 0, w.gui.b, 1);
+    m
+}
+
+/// A `send` (`send` true) or `receive` method: a `[spigot]` per name, the record's first (open) then each message's
+/// in first-message order, and a `[route]` of the messages' names that opens the named one's gate and closes the
+/// others.
+fn wire_names(w: &Wire, out: &mut Patch, bld: &mut Builder, j: usize, sel: &str, send: bool) {
+    let (s0, r0) = record_names(w.gui.g);
+    let first = if send { s0 } else { r0 };
+    let msg_names: Vec<String> = w
+        .gui
+        .plan
+        .iter()
+        .filter(|p| p.sel == sel)
+        .map(|p| p.args[0].clone())
+        .fold(Vec::new(), |mut v, n| {
+            if !v.contains(&n) {
+                v.push(n);
+            }
+            v
+        });
+    let mut names: Vec<String> = first.iter().cloned().collect();
+    for n in &msg_names {
+        if n != "empty" && !names.contains(n) {
+            names.push(n.clone());
+        }
+    }
+    let gates = name_gates(w, out, bld, &names, first.as_ref(), send);
+    let names_route = bld.obj(
+        out,
+        "route",
+        msg_names.iter().map(|n| Arg::Sym(n.clone())).collect(),
+        Vec::new(),
+    );
+    push_edge(out, w.route, j, names_route, 0);
+    for (k, n) in msg_names.iter().enumerate() {
+        for (gn, gate) in &gates {
+            let v = if gn == n { "1" } else { "0" };
+            let m = bld.node(
+                out,
+                NodeKind::Placeholder,
+                "msg",
+                Vec::new(),
+                vec![v.to_string()],
+            );
+            push_edge(out, names_route, k, m, 0);
+            push_edge(out, m, 0, *gate, 1);
+        }
+    }
+}
+
+/// One `[spigot]` per name of `names`, open for the record's name `first`: between the box's outlet and the name's
+/// `send`, or between the name's `receive` and the route; the record's name keeps the `send` / `receive` the name pass
+/// made for it, each other name gets a new one. Returns (name, gate) in `names`' order.
+fn name_gates(
+    w: &Wire,
+    out: &mut Patch,
+    bld: &mut Builder,
+    names: &[String],
+    first: Option<&String>,
+    send: bool,
+) -> Vec<(String, usize)> {
+    let g = w.gui.g;
+    let tag = vec![GUI_GEN_TAG.to_string(), g.name.clone(), g.index.to_string()];
+    let generated = |out: &Patch, class: &str| {
+        out.nodes
+            .iter()
+            .find(|n| n.name == class && n.body == tag)
+            .map(|n| n.index)
+    };
+    let mut gates: Vec<(String, usize)> = Vec::new();
+    for n in names {
+        let open = Some(n) == first;
+        let gate = bld.obj(
+            out,
+            "spigot",
+            vec![Arg::Num(if open { 1.0 } else { 0.0 })],
+            Vec::new(),
+        );
+        let class = if send { "send" } else { "receive" };
+        let old = if open { generated(out, class) } else { None };
+        let end = match old {
+            Some(o) => o,
+            None => bld.obj(out, class, vec![Arg::Sym(n.clone())], tag.clone()),
+        };
+        if send {
+            insert_gate(out, w.src, end, gate, end);
+        } else {
+            insert_gate(out, end, w.gui.b, gate, w.route);
+        }
+        gates.push((n.clone(), gate));
+    }
+    gates
+}
+
+/// `gate` on the first edge `from` -> `to` (on a new edge from `from`'s outlet 0 when there is none), then an edge
+/// from it into `next`.
+fn insert_gate(out: &mut Patch, from: usize, to: usize, gate: usize, next: usize) {
+    match out
+        .edges
+        .iter_mut()
+        .find(|e| e.src_node == from && e.dst_node == to)
+    {
+        Some(e) => e.dst_node = gate,
+        None => push_edge(out, from, 0, gate, 0),
+    }
+    push_edge(out, gate, 0, next, 0);
+}
+
+/// An edge `s`:`so` -> `d`:`di` into `out`.
+fn push_edge(out: &mut Patch, s: usize, so: usize, d: usize, di: usize) {
+    out.edges.push(Edge {
+        src_node: s,
+        src_outlet: so,
+        dst_node: d,
+        dst_inlet: di,
+    });
 }
 
 /// A new `[print error]`: Pd's error posts enter libpd's print hook as a print with the label `error`.
