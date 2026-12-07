@@ -49,7 +49,7 @@ fn ir_of(text: &str, mode: CompatMode) -> String {
 }
 
 /// The lines of the copy that starts at block `first`: every block it reaches before its latch `latch`.
-fn copy_lines(
+pub(super) fn copy_lines(
     cfg: &BTreeMap<String, (Vec<String>, Vec<String>)>,
     first: &str,
     latch: &str,

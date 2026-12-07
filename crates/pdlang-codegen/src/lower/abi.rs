@@ -372,6 +372,74 @@ pub(super) enum OutBufs<'ctx> {
     Split(PointerValue<'ctx>, PointerValue<'ctx>),
 }
 
+type Bb<'a> = inkwell::basic_block::BasicBlock<'a>;
+
+/// One copy of `emit_block_loop`'s per-sample body: its first block, its latch, and which run it is made for:
+/// `tabw_dup`'s idle copy (no `tabwrite~` records), a `hip_dup` copy (every `hip~` has `coef < 1`), a line copy
+/// (every `line~` is idle).
+#[derive(Clone, Copy)]
+struct BodyCopy<'ctx> {
+    body: Bb<'ctx>,
+    latch: Bb<'ctx>,
+    idle: bool,
+    hip: bool,
+    ln: bool,
+}
+
+/// The most copies of the body `emit_block_loop` makes: a copy kind that would take the count past this is not
+/// made. Each copy is a whole body (its `.text` and the run's pick branches); four is what `tabw_dup` and the `hip~`
+/// copies make together.
+const RUN_COPIES_MAX: usize = 4;
+
+#[cfg(test)]
+thread_local! {
+    /// Set by a test to build the block loop without the line copies (`ln_dup`), for a bit-exact compare.
+    pub(super) static LN_DUP_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a test turned the line copies off ([`LN_DUP_OFF`]); never outside tests.
+fn ln_dup_off() -> bool {
+    #[cfg(test)]
+    {
+        LN_DUP_OFF.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
+/// The run's pick at the builder's place: `tests` in order, each (its test, the copy offset it adds where it holds,
+/// the offset where it does not, its two sides' block names), the last branching to `entries` directly, an earlier
+/// one to a block of its own per side; no test branches to `entries[base]`.
+#[allow(clippy::type_complexity)]
+fn emit_run_pick<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    entries: &[Bb<'ctx>],
+    base: usize,
+    tests: &[(IntValue<'ctx>, usize, usize, [&str; 2])],
+) {
+    let Some((&(c, on_t, on_f, [nt, nf]), rest)) = tests.split_first() else {
+        builder.build_unconditional_branch(entries[base]).unwrap();
+        return;
+    };
+    if rest.is_empty() {
+        builder
+            .build_conditional_branch(c, entries[base + on_t], entries[base + on_f])
+            .unwrap();
+        return;
+    }
+    let bt = ctx.append_basic_block(func, nt);
+    let bf = ctx.append_basic_block(func, nf);
+    builder.build_conditional_branch(c, bt, bf).unwrap();
+    builder.position_at_end(bt);
+    emit_run_pick(ctx, builder, func, entries, base + on_t, rest);
+    builder.position_at_end(bf);
+    emit_run_pick(ctx, builder, func, entries, base + on_f, rest);
+}
+
 /// `emit_block_loop`'s `hip_dup` test, at the builder's place in the run's `i.pick`: from the memos of the copies that
 /// test `coef < 1` per sample (`caches`), each pd-mode `hip~` they step with its coefficient and gain for the run
 /// (`eval::pd_hip_run_coef`), and whether every such coefficient is below 1. `None` (no `hip~` copy) when they step no
@@ -603,6 +671,12 @@ pub(super) fn emit_block_loop<'ctx>(
     let hip_dup = !cut
         && (blk_b.is_some() || tr_hdr.is_some())
         && lops.iter().any(|l| l.kind == FilterKind::PdHip);
+    // With `ln_run`: a run in which every pd-mode `line~` the body steps is idle (`PdLineRun::ramps` false for each)
+    // outputs each one's `target` on every sample and leaves `f` dead, so the body is emitted once more with each
+    // such `line~` its run's `target` (no `f` load, add or store), and the header takes an all-idle run to it. Each
+    // copy above has its line copy while the copies stay within `RUN_COPIES_MAX`: with both `tabw_dup` and the
+    // `hip~` copies there are four already, and the line copy is not made.
+    let ln_dup = ln_run && !ln_dup_off();
     // With `tabw_dup` or `hip_dup`: the block that picks the run's copy, where the header goes in place of `ibody`.
     let mut run_pick: Option<inkwell::basic_block::BasicBlock<'ctx>> = None;
     let ln_slot = |nm: &str| {
@@ -925,6 +999,9 @@ pub(super) fn emit_block_loop<'ctx>(
                 h_klr.push(r);
             }
         }
+        if ln_dup && (!h_qlr.is_empty() || h_klr.iter().any(Option::is_some)) {
+            run_pick.get_or_insert_with(|| ctx.append_basic_block(func, "i.pick"));
+        }
         // The inner loop's end: the block's end or the host call's, whichever comes first.
         let rem = builder
             .build_int_sub(i32t.const_int(b, false), low, "blk.rem")
@@ -969,18 +1046,30 @@ pub(super) fn emit_block_loop<'ctx>(
         .copied()
         .collect();
 
-    // The body's copies: (its first block, its latch, whether it is `tabw_dup`'s idle copy, whether it is a `hip_dup`
-    // copy). One copy, `ibody` to `iinc`; with `tabw_dup` the recording copy is that one and the idle copy loops on a
-    // latch of its own; with `hip_dup` each of those has a copy that steps every `hip~` as the filter alone, emitted
-    // once the others have shown which `hip~`s the body steps. The header's `i.pick` takes a run to one of them.
-    type Bb<'a> = inkwell::basic_block::BasicBlock<'a>;
-    let mut copies: Vec<(Bb<'ctx>, Bb<'ctx>, bool, bool)> = vec![(ibody, iinc, false, false)];
+    // The body's copies. One copy, `ibody` to `iinc`; with `tabw_dup` the recording copy is that one and the idle copy
+    // loops on a latch of its own; with `hip_dup` each of those has a copy that steps every `hip~` as the filter
+    // alone, and with `ln_dup` each copy then has its all-idle `line~` copy, both emitted once the base copies have
+    // shown which `hip~`s and `line~`s the body steps. The header's `i.pick` takes a run to one of them.
+    let mut copies: Vec<BodyCopy<'ctx>> = vec![BodyCopy {
+        body: ibody,
+        latch: iinc,
+        idle: false,
+        hip: false,
+        ln: false,
+    }];
     if tabw_rec.is_some() {
-        let bidle = ctx.append_basic_block(func, "i.body.idle");
-        let lidle = ctx.append_basic_block(func, "i.inc.idle");
-        copies.push((bidle, lidle, true, false));
+        copies.push(BodyCopy {
+            body: ctx.append_basic_block(func, "i.body.idle"),
+            latch: ctx.append_basic_block(func, "i.inc.idle"),
+            idle: true,
+            hip: false,
+            ln: false,
+        });
     }
     let n_base = copies.len();
+    // With the line copies: their test (some stepped `line~` ramps in the run), computed in `i.pick`, and the index
+    // of the first line copy.
+    let mut ln_pick: Option<(IntValue<'ctx>, usize)> = None;
     // With `hip_dup`, once the base copies are emitted: the run's test (every stepped `hip~` has `coef < 1`) and each
     // such `hip~`'s (slot, coefficient, gain), computed in `i.pick`.
     let mut hip_run: Option<(
@@ -999,14 +1088,67 @@ pub(super) fn emit_block_loop<'ctx>(
             }
             if hip_run.is_some() {
                 for c in 0..n_base {
-                    let sfx = if copies[c].2 { ".idle.hip" } else { ".hip" };
-                    let b = ctx.append_basic_block(func, &format!("i.body{}", sfx));
-                    let l = ctx.append_basic_block(func, &format!("i.inc{}", sfx));
-                    copies.push((b, l, copies[c].2, true));
+                    let idle = copies[c].idle;
+                    let sfx = if idle { ".idle.hip" } else { ".hip" };
+                    copies.push(BodyCopy {
+                        body: ctx.append_basic_block(func, &format!("i.body{}", sfx)),
+                        latch: ctx.append_basic_block(func, &format!("i.inc{}", sfx)),
+                        idle,
+                        hip: true,
+                        ln: false,
+                    });
                 }
             }
         }
-        let Some(&(body_bb, latch_bb, idle_copy, hip_copy)) = copies.get(ci) else {
+        if ci == n_base && ln_dup && copies.len() * 2 <= RUN_COPIES_MAX {
+            // The `line~`s the base copies step, by their runs: the queue's, then the static schedule's.
+            let stepped = |node: usize| copy_caches.iter().any(|c| c.contains_key(&node_key(node)));
+            let q_lines = qrt.map(|q| q.line_words.as_slice()).unwrap_or(&[]);
+            let k_lines = ctl.map(|cl| cl.lines.as_slice()).unwrap_or(&[]);
+            let ramps: Vec<IntValue<'ctx>> = h_qlr
+                .iter()
+                .zip(q_lines)
+                .filter(|(_, (node, _))| stepped(*node))
+                .map(|((_, r), _)| r.ramps())
+                .chain(
+                    h_klr
+                        .iter()
+                        .zip(k_lines)
+                        .filter_map(|(r, (node, _))| r.as_ref().filter(|_| stepped(*node)))
+                        .map(|(_, r)| r.ramps()),
+                )
+                .collect();
+            if let (Some(pick), Some((&first, rest))) = (run_pick, ramps.split_first()) {
+                builder.position_at_end(pick);
+                let any = rest
+                    .iter()
+                    .fold(first, |a, &h| builder.build_or(a, h, "pdln.ramps").unwrap());
+                ln_pick = Some((any, copies.len()));
+                for c in 0..copies.len() {
+                    let BodyCopy { idle, hip, .. } = copies[c];
+                    let sfx = format!(
+                        "{}{}.ln",
+                        if idle { ".idle" } else { "" },
+                        if hip { ".hip" } else { "" }
+                    );
+                    copies.push(BodyCopy {
+                        body: ctx.append_basic_block(func, &format!("i.body{}", sfx)),
+                        latch: ctx.append_basic_block(func, &format!("i.inc{}", sfx)),
+                        idle,
+                        hip,
+                        ln: true,
+                    });
+                }
+            }
+        }
+        let Some(&BodyCopy {
+            body: body_bb,
+            latch: latch_bb,
+            idle: idle_copy,
+            hip: hip_copy,
+            ln: ln_copy,
+        }) = copies.get(ci)
+        else {
             break;
         };
         ci += 1;
@@ -1390,7 +1532,11 @@ pub(super) fn emit_block_loop<'ctx>(
                         // Rule L: a pd-mode queue line~ is Pd's block ramp on
                         // its seven cells (control::line_words).
                         if let Some((_, r)) = h_qlr.get(k) {
-                            let y = emit_pd_line_run_sample(builder, f32t, r, "qpdln");
+                            let y = if ln_copy {
+                                r.idle_out()
+                            } else {
+                                emit_pd_line_run_sample(builder, f32t, r, "qpdln")
+                            };
                             cache.insert(node_key(*node), y);
                             continue;
                         }
@@ -1594,7 +1740,11 @@ pub(super) fn emit_block_loop<'ctx>(
                 for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
                     // Rule L: a pd-mode line~ is Pd's block ramp.
                     if let Some(Some((_, r))) = h_klr.get(li) {
-                        let y = emit_pd_line_run_sample(builder, f32t, r, &format!("pdline{}", li));
+                        let y = if ln_copy {
+                            r.idle_out()
+                        } else {
+                            emit_pd_line_run_sample(builder, f32t, r, &format!("pdline{}", li))
+                        };
                         cache.insert(node_key(*node), y);
                         continue;
                     }
@@ -2744,56 +2894,45 @@ pub(super) fn emit_block_loop<'ctx>(
         copy_caches.push(cache);
         copy_counters.push(i_cur);
     }
-    // `i.pick`: a recording run to the recording copies (`tabw_dup`), a run whose `hip~`s all have `coef < 1` to the
-    // `hip_dup` copies; both tests, the `hip~` one first.
+    // `i.pick`: a run whose `hip~`s all have `coef < 1` to the `hip_dup` copies, an all-idle `line~` run to the line
+    // copies, a recording run to the recording copies (`tabw_dup`); the tests in that order, each one's side a block
+    // of its own when another test follows.
     if let Some(pick) = run_pick {
-        // With the `hip~` copies, each copy is entered from a block of its own (`i.run..`), by an unconditional
-        // branch: the mid-end's full-tick split (`midend::split_tick_runs`) takes a run whose body has one entry,
-        // its header's unconditional branch.
-        let entries: Vec<Bb<'ctx>> = match hip_run {
-            Some(_) => copies
+        // With the `hip~` or the line copies, each copy is entered from a block of its own (`i.run..`), by an
+        // unconditional branch: the mid-end's full-tick split (`midend::split_tick_runs`) takes a run whose body has
+        // one entry, its header's unconditional branch.
+        let entries: Vec<Bb<'ctx>> = if hip_run.is_some() || ln_pick.is_some() {
+            copies
                 .iter()
-                .map(|&(b, _, idle, hip)| {
+                .map(|c| {
                     let nm = format!(
-                        "i.run{}{}",
-                        if idle { ".idle" } else { "" },
-                        if hip { ".hip" } else { "" }
+                        "i.run{}{}{}",
+                        if c.idle { ".idle" } else { "" },
+                        if c.hip { ".hip" } else { "" },
+                        if c.ln { ".ln" } else { "" }
                     );
                     let e = ctx.append_basic_block(func, &nm);
                     builder.position_at_end(e);
-                    builder.build_unconditional_branch(b).unwrap();
+                    builder.build_unconditional_branch(c.body).unwrap();
                     e
                 })
-                .collect(),
-            None => copies.iter().map(|c| c.0).collect(),
+                .collect()
+        } else {
+            copies.iter().map(|c| c.body).collect()
         };
-        let by_rec = |base: usize| {
-            if let Some(rec) = tabw_rec {
-                builder
-                    .build_conditional_branch(rec, entries[base], entries[base + 1])
-                    .unwrap();
-            } else {
-                builder.build_unconditional_branch(entries[base]).unwrap();
-            }
-        };
-        builder.position_at_end(pick);
-        match (&hip_run, tabw_rec) {
-            (Some((lt1, _)), None) => {
-                builder
-                    .build_conditional_branch(*lt1, entries[n_base], entries[0])
-                    .unwrap();
-            }
-            (Some((lt1, _)), Some(_)) => {
-                let pf = ctx.append_basic_block(func, "i.pick.hip");
-                let ps = ctx.append_basic_block(func, "i.pick.test");
-                builder.build_conditional_branch(*lt1, pf, ps).unwrap();
-                builder.position_at_end(pf);
-                by_rec(n_base);
-                builder.position_at_end(ps);
-                by_rec(0);
-            }
-            (None, _) => by_rec(0),
+        // (the test, the copy offset where it holds, where it does not, the two sides' block names).
+        let mut tests: Vec<(IntValue<'ctx>, usize, usize, [&str; 2])> = Vec::new();
+        if let Some((lt1, _)) = &hip_run {
+            tests.push((*lt1, n_base, 0, ["i.pick.hip", "i.pick.test"]));
         }
+        if let Some((ramps, first)) = ln_pick {
+            tests.push((ramps, 0, first, ["i.pick.ramp", "i.pick.ln"]));
+        }
+        if let Some(rec) = tabw_rec {
+            tests.push((rec, 0, 1, ["i.pick.rec", "i.pick.idle"]));
+        }
+        builder.position_at_end(pick);
+        emit_run_pick(ctx, builder, func, &entries, 0, &tests);
     }
     // The memo's keys over the copies (the idle copy steps the same objects; a key only one copy holds is kept).
     let mut copy_caches = copy_caches.into_iter();
@@ -3110,7 +3249,7 @@ pub(super) fn emit_block_loop<'ctx>(
             .build_int_compare(IntPredicate::ULT, i_next, jend, "blk.more")
             .unwrap();
         builder
-            .build_conditional_branch(more, copies[0].0, after)
+            .build_conditional_branch(more, copies[0].body, after)
             .unwrap();
     } else if let Some((_, jend)) = run_pos_end {
         let more = builder
@@ -3123,7 +3262,8 @@ pub(super) fn emit_block_loop<'ctx>(
         builder.build_unconditional_branch(icheck).unwrap();
     }
     // Every other copy loops on its own latch to the same run end (or, with no runs, to the loop check).
-    for (&(body_bb, latch_bb, _, _), &ic) in copies.iter().zip(copy_counters.iter()).skip(1) {
+    for (c, &ic) in copies.iter().zip(copy_counters.iter()).skip(1) {
+        let (body_bb, latch_bb) = (c.body, c.latch);
         builder.position_at_end(latch_bb);
         let i_next = builder
             .build_int_nuw_add(ic, i32t.const_int(1, false), "i.next")
@@ -5250,6 +5390,9 @@ mod linetick_tests;
 
 #[cfg(test)]
 mod lnidle_tests;
+
+#[cfg(test)]
+mod lnrun_tests;
 
 #[cfg(test)]
 mod send_index_tests;
