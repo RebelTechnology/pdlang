@@ -516,9 +516,16 @@ refused; it is measured for twenty-one, which are lifted:
   primitive of its own (`PD_ROUTE1`, `symvals.rs`): a cell holding the case, one run-time `==` against a list's first float, a
   match sending the rest (a bang when none is left) and anything else rejected whole (a bang as a bang, `route_anything` for
   another selector). A message other than one float into that right inlet is refused (`PD_ROUTE1_MSG_REFUSAL`; Pd posts
-  "inlet: expected 'float'"), and so is a host receive wired straight to it, since a host message may be a bang or a list; a
-  message into a one-case symbol `route`'s right inlet (Pd's `symbolinlet_new`) is refused on both paths
-  (`PD_ROUTE_SYM1_IN1_REFUSAL`, `prims.rs`). (3) `[f]` / `[float]` outputs a list's first float alone
+  "inlet: expected 'float'"), and so is a host receive wired straight to it, since a host message may be a bang or a list.
+  A one-case symbol `route` with its right inlet connected (Pd's `symbolinlet_new` on the case) is `PD_ROUTE1` on the
+  run-time queue too (`QSim::pd_route1_sym_q`): the cell holds the case's symbol id, which a symbol or a one-symbol list
+  into the right inlet replaces (any other message is the "inlet: expected 'symbol'" post; one whose selector is a
+  run-time symbol is refused, `PD_ROUTE1_SYM_MSG_REFUSAL`), and a message into the left inlet is keyed as Pd's
+  `route_anything` / `route_list` key it (`prims::pd_route_key`: its selector, or a list's type word `list`, `bang`,
+  `float` or `symbol`), the key's id compared with the cell's at run time, a match sending what the case outlet sends
+  for that case and a miss the reject outlet's message (a run-time selector is compared as it is). The static schedule
+  keeps the refusal of a message into that right inlet (`PD_ROUTE_SYM1_IN1_REFUSAL`, `prims.rs`). Rows
+  `tests/cases/rsym1.mk`; unit test `pd_symbol_route1_sets_routes_and_posts` (`symvals_tests.rs`). (3) `[f]` / `[float]` outputs a list's first float alone
   (`pd_defaultlist`, `obj_list`), on the print-only schedule and the queue, where hvcc's `__var` sends the whole message on; so
   do the value GUIs `desugar_gui` makes a `float` cell of (`hsl`, `vsl`, `nbx`, `hradio`, a float atom: `hslider_list`,
   `my_numbox_list`, `gatom_list`, ...; rows p332l .. p332r), while a `tgl` keeps its own path (its list output already matches): a host message of 2 to 4 floats through `[f]` into a one-case `sel` whose right inlet is connected

@@ -263,7 +263,7 @@ pub(crate) fn pd_bang_qpost(class: &str) -> QStmt {
 /// [`pd_sel1_tmpl`]).
 pub(crate) const PD_SEL1: &str = "@hv __pd_sel1";
 
-/// The pd-mode queue's one-argument float `route` with its right inlet connected (its one primitive,
+/// The pd-mode queue's one-argument `route` with its right inlet connected (its one primitive,
 /// [`pd_route1_tmpl`]).
 pub(crate) const PD_ROUTE1: &str = "@hv __pd_route1";
 
@@ -461,7 +461,7 @@ pub(super) fn pd_sel1_tmpl(n: &Node) -> Tmpl {
     }
 }
 
-/// The pd-mode queue expansion of a one-argument float `route` whose right inlet is connected: its two inlets and
+/// The pd-mode queue expansion of a one-argument `route` whose right inlet is connected: its two inlets and
 /// outlets around one [`PD_ROUTE1`] holding the case.
 pub(super) fn pd_route1_tmpl(n: &Node) -> Tmpl {
     Tmpl {
@@ -861,7 +861,7 @@ impl<'a> QSim<'a> {
 
     /// A pd-mode one-argument float `route` with its right inlet connected ([`PD_ROUTE1`], module doc): Pd's
     /// `route_list` / `route_anything` for a float `route` (x_connective.c), its case in a cell the right inlet's
-    /// `floatinlet_new` sets.
+    /// `floatinlet_new` sets. A symbol argument is [`QSim::pd_route1_sym_q`]'s.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn pd_route1_q(
         &mut self,

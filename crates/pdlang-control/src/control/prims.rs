@@ -943,7 +943,8 @@ pub(crate) const PD_ROUTE_ATOM_REFUSAL: &str =
     "a message whose atoms Pd's `route` cannot type (a symbol hash) into a symbol `route` is not lowered in libpd / \
      pdlang mode";
 
-/// A message into the right inlet of a one-argument symbol `route` (Pd's `symbolinlet_new` replaces the case).
+/// A message into the right inlet of a one-argument symbol `route` (Pd's `symbolinlet_new` replaces the case) where
+/// the box is hvcc's template: on the static schedule (the run-time queue lowers it, `symvals.rs` `PD_ROUTE1`).
 pub(crate) const PD_ROUTE_SYM1_IN1_REFUSAL: &str =
     "a message into the right inlet of a one-argument symbol `route` (vanilla Pd's symbol inlet replaces the case) \
      is not lowered in libpd / pdlang mode";
