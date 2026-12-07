@@ -1095,20 +1095,35 @@ fn eval_osc_sig<'ctx>(
                 // * 2^11, both scales exact; the split takes in * f2sc.
                 let xs = builder.build_float_mul(fin, f2sc, "pdoss_x").unwrap();
                 // A signal-driven osc~ is always exact.
-                let (inc, steplo) = pd_osc_split_sig(builder, f32t, i32t, xs);
                 let run = pd_osc_runs(module, cache, false, o.node_index);
-                let out = pd_osc_step(
-                    module,
-                    builder,
-                    f32t,
-                    i32t,
-                    o.phase_ptr,
-                    inc,
-                    steplo,
-                    false,
-                    run,
-                    pd_osc_period(module, o.node_index),
-                );
+                let period = pd_osc_period(module, o.node_index);
+                let out = if crate::compile::lowering_has_double_fpu() {
+                    // A double-precision FPU: Pd's double add of the step (kernels.rs `pd_osc_step_f64`).
+                    super::pd_osc_step_f64(
+                        module,
+                        builder,
+                        f32t,
+                        i32t,
+                        o.phase_ptr,
+                        xs,
+                        run,
+                        period,
+                    )
+                } else {
+                    let (inc, steplo) = pd_osc_split_sig(builder, f32t, i32t, xs);
+                    pd_osc_step(
+                        module,
+                        builder,
+                        f32t,
+                        i32t,
+                        o.phase_ptr,
+                        inc,
+                        steplo,
+                        false,
+                        run,
+                        period,
+                    )
+                };
                 if run {
                     cache.insert(pd_tick_run_osc_key(*i), out);
                 }
@@ -1204,6 +1219,23 @@ fn eval_phasor_sig<'ctx>(
                     .into_int_value();
                 let out = pd_phase_out(builder, f32t, phase);
                 let xs = builder.build_float_mul(x, f2sc, "pdphs_x").unwrap();
+                if crate::compile::lowering_has_double_fpu() {
+                    // A double-precision FPU: Pd's add itself. The double `1.5 * 2^52 + phase` (bits
+                    // 0x43380000 over the phase) is Pd's `dphase` times 2^32, ULP one unit of the 2^-32 grid; the
+                    // sum's low word is the next phase. Bit for bit the `pd_step` form below while the sum stays
+                    // in that binade (a step below 2^19 cycles a sample in magnitude).
+                    let (next, _) = super::pd_phase_add_f64(
+                        builder,
+                        i32t,
+                        i32t.const_int(0x4338_0000, false),
+                        phase,
+                        xs,
+                        "pdphd",
+                    );
+                    builder.build_store(o.phase_ptr, next).unwrap();
+                    cache.insert(sig.memo_key(), out);
+                    return out;
+                }
                 // Any finite frequency, at or above sr/2 too (kernels.rs `pd_step`).
                 let odd = builder
                     .build_int_truncate(phase, i32t.get_context().bool_type(), "pdphs_odd")

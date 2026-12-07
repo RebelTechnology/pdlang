@@ -2831,6 +2831,8 @@ cycle gap is given.
    the probes' 30 and 36 instructions and 46.8 and 55.5 cycles. Bit-identical to Pd and to today's emulation.
    Estimated gain: up to the variant's 960 (complexoscV2) and 3,488 (FmDronePoly) a block, plus part of
    complexoscV2's 928 for its three `phasor~`; 56% to 76% of each gap. The M4 keeps the emulation.
+   Built for the signal-frequency inlets and measured in section 32: 2,883 (complexoscV2) and 2,598 (FmDronePoly)
+   cycles a block of 32 on the M7.
 2. **FX2, an idle `line~`'s run** (FmDronePoly: the run header's 283 instructions, 48 a `line~`, its run state
    whether it ramps or not). Estimated gain: up to about 390 cycles a block of 32 (the run's 463 less complexoscV2's
    75), 6% of the gap; less at bigger blocks. Exact.
@@ -2864,3 +2866,87 @@ ci/container.sh run /opt/llvm/bin/llvm-mca -mtriple=thumbv7em-none-eabihf -mcpu=
 `lc_{base,var}_cortex-m{7,4}/`), `mca/` (each build's object, IR, llc assembly, loop and mca, `{base,var}.log`),
 `static/` (the path lists and their mca, `blk_{base,var}/`, `blk_{base,var}.log`, `model.txt`, `cls/`, `cls.log`
 and the scripts), `probes/` (`pg/`, their census and mca, `pg_table.txt`), `f64/` and `fixes.md`.
+
+## 32. The pd modes' signal-frequency `osc~` / `phasor~` phase with Pd's double add on the Cortex-M7 (static, pdlang `6f553a0f8` -> this change, M7 and M4)
+
+**What changed.** On a target whose FPU adds in double precision (`compile::has_double_fpu`: `-mcpu=cortex-m7` only;
+set per compile by `compile::with_double_fpu` at both driver sites, read by the lowering, `false` outside one), the
+pd modes' exact `osc~` and `phasor~` of a signal frequency step their phase with Pd's own double add (`d_osc.c`
+`dphase += *in * conv`, the product a float): `kernels::pd_phase_add_f64` builds the double from two 32-bit words
+in a binade whose ULP is the phase's grid unit, adds the f32 step extended, and returns the sum's words. `phasor~`'s
+double is `1.5 * 2^52 + phase` (Pd's `dphase` times 2^32; the sum's low word is the next phase), `osc~`'s
+`1.5 * 2^41 + (word 0 * 2^11 + word 1) * 2^-11` (Pd's table-unit `dphase` times 2^21, grid 2^-43 cycles; the sum's
+low 43 mantissa bits are the next two words, `kernels::pd_osc_step_f64`). That replaces the 32-bit split of the step
+(`pd_osc_split_sig`, its carry; `phasor~`'s `pd_step` with its parity fix). The state layout (`PD_OSC_WORDS`, the
+`phasor~` word) is unchanged: the words stay the loop-carried values, so every other reader (the phase messages, the
+region code, the queue) is untouched. The output, Pd's tick-end rounding (`pd_osc_tick_round`) and the
+message-driven and constant forms (an integer add of a step rounded at message time, already one or two adds a
+sample) keep their integer code. Native, wasm32 and the Cortex-M4 build exactly as before.
+
+**Same output and state.** The two forms are bit for bit alike while a sample's step stays below 255 cycles in
+magnitude (`osc~`; 2^19 for `phasor~`): the double's binade then holds the sum, and its round-to-nearest-even is the
+emulation's rint with the phase's parity. Pd's own `dphase` leaves its binade once a tick's steps pass 256 cycles,
+so no audio frequency gets near. `lower/abi/phasedbl_tests.rs` builds both forms on the JIT (the query forced each
+way) and compares the output and every byte of the ctx after every host call: a signal sweep (440, -300, 0, 1e-3,
+-2.5e-5, 1e-30, 24000 = sr/2, 24000.5, -50000, 1e6, -2e6 Hz, ...) at 48 and 44.1 kHz, both pd modes, the sample
+loop's tick runs and the block loop, host calls of 1, 32, 64 and 100 frames and mid-tick splits, phase messages
+inside a run, and message-driven frequencies with the phase set mid-run; the double form's `osc~` is also Pd's
+(`pdosc_tests::pd_osc_ref_phase`). A measurement build with the query true on every target (never committed) passes
+`plibpd-gate` (`plibpd moved (libpd): 0 row(s) changed`, `plibpd moved (pdlang): 0 row(s) changed`) and `fmpd-gate`
+(`fmpd moved (libpd|pdlang): 0 row(s) changed`, 0 failures).
+
+**The loop census** (IR / asm a sample, base -> this change; complexoscV2's pd rows the `i.body.hip` copy, `i.body`
+in braces; hvcc mode does not move):
+
+| Build | complexoscV2 M7 | complexoscV2 M4 | FmDronePoly M7 | FmDronePoly M4 |
+|---|---|---|---|---|
+| pdlang | 218 / 242 {213 / 239} -> 195 / 181 {190 / 180} | 242 / 371, unchanged | 398 / 506 -> 366 / 429 | 398 / 566, unchanged |
+| libpd | 242 / 308 {237 / 285} -> 219 / 227 {214 / 226} | 242 / 356, unchanged | 408 / 497 -> 376 / 430 | 408 / 615, unchanged |
+| hvcc | 219 / 230 | 219 / 291 | 339 / 348 | 339 / 384 |
+
+The M7 sample loop (llc's, `measure_osc.sh`) holds `vadd.f64` where it held none: complexoscV2 four (its one signal
+`osc~` and three signal `phasor~`, one `vcvt.f64.f32` of their shared step), FmDronePoly four (its four signal `osc~`,
+four `vcvt.f64.f32`), in both pd modes. Each `osc~` keeps about seven integer instructions and two `vmov` a sample
+to rebuild the double from its words and take them back.
+
+**The block** (M7, llvm-mca cycles, section 31's model at N = 32; base -> this change):
+
+| Path | complexoscV2 pdlang | libpd | hvcc | FmDronePoly pdlang | libpd | hvcc |
+|---|---|---|---|---|---|---|
+| a sample (pd: llc's loop) | 308.02 -> 218.02 | 399.02 -> 293.02 | 249.02 | 529.02 -> 447.02 | 523.02 -> 439.02 | 372.02 |
+| a call | 43.02 -> 46.02 | | 35.00 | 44.00 -> 48.00 | | 32.00 |
+| a run (header and tail, no message) | 75.02 -> 69.02 | | - | 463.02 -> 484.02 | | - |
+| a tick end (the flush) | 29.02 -> 29.02 | | - | 71.02 -> 72.02 | | - |
+| block of 32: the model | 9,989 -> 7,106 | | 8,004 | 17,471 -> 14,873 | | 11,937 |
+| gap to hvcc mode at 32 | +1,986 -> -898 | | | +5,535 -> +2,936 | | |
+| block of 64 / 128 | 19,860 / 39,678 -> 14,097 / 28,149 | | 15,972 / 31,910 | 34,435 / 68,827 -> 29,213 / 58,379 | | 23,841 / 47,651 |
+
+So pdlang mode's complexoscV2 block of 32 drops by 2,883 cycles (29%), below hvcc mode's by the model (the three
+`phasor~` gained with the `osc~`; section 31's estimate of 960 was the `osc~` alone), and FmDronePoly's by 2,598
+(15%), 47% of section 31's modelled gap (the hvcc-kernel variant gave 3,522; Pd's double sequence keeps the table
+read and the words' round trip). `.text` on the M7: complexoscV2 pdlang 31,584 (`pdlang_process` 5,012) -> 31,088
+(4,516), libpd 31,760 (5,264) -> 31,128 (4,632); FmDronePoly pdlang 16,360 (8,746) -> 15,920 (8,308), libpd 14,552
+(8,086) -> 14,336 (7,868). On the M4 every figure is the base's (census, loop and block mca, `.text`), and a release
+irdiff in each mode reads `differing=0` for every row holding an `osc~` or `phasor~`.
+
+**What is left.** The double is rebuilt from the slot's words each sample; a double kept in a register over a run
+(loaded at the run's start, stored back as words at its end, the tick-end rounding then the double's own add of
+`1.5 * 2^63 - 1.5 * 2^52`) would drop the round trip, about nine instructions an `osc~` sample, but needs a run start
+and run end per slot in every loop shape of `abi::emit_block_loop` (both loops, the body copies). The message-driven
+`osc~` (FmDronePoly's four) keep their integer step, already five integer instructions a sample (the low bits' add, the carry, the add). FmDronePoly's run grew by
+21 cycles (register pressure in the run header). The device re-measure is the operator's.
+
+```sh
+# the base and branch release builds (own target dirs), copied; the measurement build: the query true everywhere
+CARGO_TARGET_DIR=$SCRATCH_DIR/base_target ci/container.sh run cargo build --release   # from a worktree of 6f553a0f8
+cp $SCRATCH_DIR/base_target/release/pdlang $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
+git -C $SCRATCH_DIR/wt-meas apply <ev>/meas.diff
+CARGO_TARGET_DIR=$SCRATCH_DIR/t_wt-meas bash ci/gate.sh plibpd-gate; ... fmpd-gate       # from $SCRATCH_DIR/wt-meas
+# section 31's scripts on both builds: census, loops and mca, block paths, the model
+ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
+ci/container.sh run bash harness/irdiff_mode.sh <mode> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
+  $SCRATCH_DIR/ird_<mode> --sel 'osc~|phasor~'
+```
+
+`<ev>` is this measurement's work directory: `meas.diff`, the gate logs, `lich/` (`lc_*`, `mca_{base,var}/`,
+`blk_{base,var}/`, their logs, `model.txt`) and the irdiff logs.

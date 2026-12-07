@@ -548,13 +548,17 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
     };
     // The object's target and CPU decide the forms that pay only with a float min / max instruction.
     let min_max = compile::has_float_min_max(target, cpu.as_deref());
+    // And the pd modes' phase step with a double add.
+    let double = compile::has_double_fpu(target, cpu.as_deref());
     // `build`'s own `result_large_err` allowance, for the closures that forward its result.
     #[allow(clippy::result_large_err)]
     let built = compile::with_float_min_max(min_max, || {
-        compile::with_embed(embed, || {
-            compile::with_ext_path(&ext_path, || {
-                pdlang_control::control::with_host_opts(host_opts, || {
-                    compile::build(&ctx, &req, dump)
+        compile::with_double_fpu(double, || {
+            compile::with_embed(embed, || {
+                compile::with_ext_path(&ext_path, || {
+                    pdlang_control::control::with_host_opts(host_opts, || {
+                        compile::build(&ctx, &req, dump)
+                    })
                 })
             })
         })

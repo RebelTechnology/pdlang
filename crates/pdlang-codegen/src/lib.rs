@@ -58,6 +58,9 @@ pub const ARM_CPUS: &[(&str, &str)] = &[(ARM_CPU, ARM_FEATURES), ("cortex-m7", "
 /// [`compile::has_float_min_max`].
 pub const ARM_CPUS_WITH_MIN_MAX: &[&str] = &["cortex-m7"];
 
+/// The [`ARM_CPUS`] whose FPU adds in double precision (FPv5-D16's `vadd.f64`): [`compile::has_double_fpu`].
+pub const ARM_CPUS_WITH_DOUBLE: &[&str] = &["cortex-m7"];
+
 /// The CPU name and feature string of a thumbv7em TargetMachine: [`ARM_CPU`] and [`ARM_FEATURES`]
 /// for `None` (no `-mcpu=`), else the [`ARM_CPUS`] entry of `cpu`; `None` for a CPU outside it.
 pub fn arm_cpu_features(cpu: Option<&str>) -> Option<(&'static str, &'static str)> {
