@@ -674,12 +674,7 @@ pub(super) fn signal_loop_check(patch: &Patch) -> Result<(), String> {
         if scalar.contains(&e.src_node) || scalar.contains(&e.dst_node) {
             continue;
         }
-        let (s, d) = (name_of(e.src_node), name_of(e.dst_node));
-        if !pdparse::is_sig_let(s) && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
-            continue;
-        }
-        // `delread~` has no signal inlet (Pd drops the connection at load); a control inlet is no DSP edge.
-        if d == "delread~" || !(d.ends_with('~') || pdparse::is_sig_let(d)) {
+        if !pd_dsp_edge(patch, e) {
             continue;
         }
         edges.push((e.src_node, (e.src_outlet, usize::MAX), e.dst_node));
@@ -763,6 +758,19 @@ fn ctl_outlet(s: &str, o: usize) -> bool {
     ) || (s == "tabplay~" && o == 1)
         || pdlang_control::control::ext_class(s)
             .is_some_and(pdlang_control::control::ExtClass::is_mixed)
+}
+
+/// Edge `e` is a connection of Pd's DSP sort: only a connection from a signal outlet enters it (`canvas_dodsp`,
+/// src/g_canvas.c:1451: `if (obj_issignaloutlet(t.tr_ob, t.tr_outno)) ugen_connect(...)`), into a signal inlet. A
+/// control outlet (`snapshot~`'s float into a `sig~`, a `metro`'s bang) carries a message at tick granularity and
+/// orders nothing inside the DSP chain; a connection into `delread~` is dropped at load (it has no signal inlet).
+fn pd_dsp_edge(patch: &Patch, e: &pdparse::Edge) -> bool {
+    let name_of = |i: usize| patch.node(i).map(|n| n.name.as_str()).unwrap_or("");
+    let (s, d) = (name_of(e.src_node), name_of(e.dst_node));
+    if !pdparse::is_sig_let(s) && (!s.ends_with('~') || ctl_outlet(s, e.src_outlet)) {
+        return false;
+    }
+    d != "delread~" && (d.ends_with('~') || pdparse::is_sig_let(d))
 }
 
 /// [`pd_dsp_order`] under the name the table-order callers use (the order is the same; the table readers' and
@@ -1906,12 +1914,14 @@ impl DelayPlan {
             // A cascaded / cross-coupled shape the historical rules refuse is tried in
             // hvcc's per-graph order (`hv_delay_seq`, the model a delay line inside a sub-patch takes). hvcc orders the
             // ROOT graph with the same `order_signal_objects` it uses for a sub-canvas (quotes95d DF09 DF10); the model
-            // refuses with its cause any shape it does not prove. A shape that still fails keeps the historical text.
+            // refuses with its cause any shape it does not prove. In hvcc mode a shape that still fails keeps the
+            // historical text; in libpd / pdlang mode, where the retry orders the reads by Pd's sort, the retry's own
+            // cause is the reason (the historical text names hvcc's schedule).
             Err(e) if e.contains("cascaded delay lines") => {
                 // A refusal of the retry that names its own cause (an `s~` chain holding a delay-line object) is
                 // the more specific text; every other failure keeps the historical one.
                 Self::build_in(patch, true).map_err(|e2| {
-                    if e2.contains(CASCADE_SEND_READ_CAUSE) {
+                    if patch.compat.follows_pd() || e2.contains(CASCADE_SEND_READ_CAUSE) {
                         e2
                     } else {
                         e
@@ -2589,14 +2599,21 @@ impl DelayPlan {
         Ok(())
     }
 
-    /// `build_in`'s ancestors (the old closure's body).
+    /// The nodes node `start` reaches backward: its input chain. In hvcc mode every edge counts. In libpd / pdlang
+    /// mode only Pd's DSP connections ([`pd_dsp_edge`]) do: a reader that reaches a writer only through a control
+    /// path (`delread~` -> `snapshot~` -> `sig~` -> `delwrite~`) is not pulled by that write's input in the sample and
+    /// is ordered against it by Pd's sort alone.
     fn build_ancestors(patch: &Patch, start: usize) -> std::collections::HashSet<usize> {
         use std::collections::HashSet;
-        // Backward reachability (all edges) from each writer.
+        let pd = patch.compat.follows_pd();
         let mut seen: HashSet<usize> = HashSet::new();
         let mut stack = vec![start];
         while let Some(x) = stack.pop() {
-            for e in patch.edges.iter().filter(|e| e.dst_node == x) {
+            for e in patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == x && (!pd || pd_dsp_edge(patch, e)))
+            {
                 if seen.insert(e.src_node) {
                     stack.push(e.src_node);
                 }
@@ -2754,7 +2771,8 @@ impl DelayPlan {
         if links.is_empty() || self.hv_seq.is_some() || !patch.compat.follows_pd() {
             return Ok(());
         }
-        // Backward reachability from a writer over the patch's edges and each link (a read reaches its writer).
+        // Backward reachability from a writer over Pd's DSP connections ([`pd_dsp_edge`], as `build_ancestors` in
+        // these modes) and each link (a read reaches its writer).
         let reach = |start: usize| -> HashSet<usize> {
             let mut seen: HashSet<usize> = HashSet::new();
             let mut stack = vec![start];
@@ -2762,7 +2780,7 @@ impl DelayPlan {
                 let from_edges = patch
                     .edges
                     .iter()
-                    .filter(|e| e.dst_node == x)
+                    .filter(|e| e.dst_node == x && pd_dsp_edge(patch, e))
                     .map(|e| e.src_node);
                 let from_links = links.iter().filter(|l| l.1 == x).map(|l| l.0);
                 for s in from_edges.chain(from_links).collect::<Vec<_>>() {
@@ -2865,6 +2883,9 @@ mod delw0_tests;
 mod fanin_tests;
 #[cfg(test)]
 mod pddelay_tests;
+// Delay lines joined through a control path: the pd modes' input chains follow Pd's DSP connections only.
+#[cfg(test)]
+mod delcasc_tests;
 // Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_tests;

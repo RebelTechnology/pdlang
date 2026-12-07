@@ -125,7 +125,9 @@ all inf native + wasm). Tests: `lower/delsr_tests.rs`.
 
 **Cascaded lines.** The fallback in `DelayPlan::build` (a cascade or cross-coupling the rules of sections 1-5 refuse
 is ordered by `hv_delay_seq`, hvcc's per-graph order) is not gated on a fan-in `delwrite~`; `tests::delay_hard_errors`
-and `tests::vd_hard_errors` assert the lowered shapes.
+and `tests::vd_hard_errors` assert the lowered shapes. The input chains that order a read before the write it feeds
+hold every edge in hvcc mode and only Pd's DSP connections in libpd / pdlang mode (section 12, "Delay lines joined
+through a control path").
 
 **What decides the order of a var against a delay line.** In one graph's dict hvcc has (VS06 VS07 VS18-VS20): every KEPT object in
 object order (the `delwrite~` / `delread~` / `vd~` graph instances among them), then the `__var~f` / `__varwrite~f` / `__varread~f`
@@ -484,6 +486,25 @@ libpd in both pd modes; `lower/delay/tabwrite_order_tests.rs` renders the couple
 `tabsend~` inside a plain sub-patch keeps the control layer's refusal (`check_sig_subpatch`); a writer and a delay line
 inside one reblocked canvas are refused by the canvas rules (`block~ 32` holds a `delread~`, `block~ 1` a `tabwrite~`,
 `block~ 128` a `delwrite~`), not by this order.
+
+**Delay lines joined through a control path (pd modes).** A delay line's input chain, which `DelayPlan` uses to put a
+read before the write it feeds (`build_reader_order`, `build_vd_order`, the per-graph `hv_delay_seq` and
+`pd_link_reads`), follows in libpd / pdlang mode Pd's DSP connections only (`build_ancestors`, `pd_dsp_edge`): Pd
+sorts a connection only when its source outlet is a signal outlet (src/g_canvas.c:1451, `canvas_dodsp`: `if
+(obj_issignaloutlet(t.tr_ob, t.tr_outno)) ugen_connect(...)`), and drops one into `delread~` at load. A control
+outlet (`snapshot~`'s float into a `sig~`, an `env~`'s, a `metro`'s bang) carries a message at tick granularity and
+orders nothing inside the DSP chain, so a `delread~` -> `snapshot~` -> `sig~` -> `delwrite~` path is no part of the
+writer's chain and that read keeps its own writer's place in Pd's sort (`pd_writer_first`; src/d_delay.c:284 and 407,
+`x_zerodel` from `x_sortno`). hvcc mode keeps every edge in the chains. So two lines joined by a signal wire one way
+and a control path the other (`delread~ b` -> `delwrite~ a`, `delread~ a` -> `snapshot~` -> `sig~` -> `delwrite~ b`),
+at the root or inside a sub-patch, and a line whose read reaches its own writer only through a control path, build in
+both pd modes in Pd's order; with every edge, the first was refused as a cascade "in hvcc's schedule" or as a cycle,
+the last as a read before a write Pd runs first. Where the per-graph retry of a cascade still refuses in the pd modes,
+its own cause is the refusal (no hvcc schedule named); its cycle text names Pd's sort. A true signal loop keeps Pd's
+"DSP loop" refusal (`signal_loop_check`). Measured: the `dcc_` rows of `tests/cases/delcasc.mk` (both shapes at the
+root in two creation orders, the cascade in a sub-patch, the cascade through `env~`, and two controls) are exact and
+line-exact vs libpd in both pd modes; `lower/delay/delcasc_tests.rs` holds the plans. A delay line whose `dac~` is
+inside the sub-patch with no `outlet~` keeps the refusal that its canvas tree is not known.
 
 **One order for every caller; a fan-in beside a table reader.** `adc~`, `tabread~`, `tabread4~`, `tabosc4~`,
 `tabreceive~` and `tabplay~`'s signal outlet are ordinary ugens of Pd's sort, so `pd_dsp_order` knows them as signal
