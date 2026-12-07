@@ -1592,7 +1592,7 @@ fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
         && match n.name.as_str() {
             "vd~" | "delread4~" | "bp~" => inlet == 0,
             "vcf~" | "samphold~" => inlet <= 1,
-            _ => inlet == 0 && pd_unary_sigscalar(&n.name),
+            _ => inlet == 0 && pd_unary_sigscalar(n),
         }
 }
 
@@ -1602,7 +1602,7 @@ fn unary_meth_edge(patch: &Patch, e: &Edge) -> bool {
     e.dst_inlet == 0
         && patch.node(e.dst_node).is_some_and(|d| {
             d.kind == NodeKind::Object
-                && pd_unary_sigscalar(&d.name)
+                && pd_unary_sigscalar(d)
                 && !unary_float_src(patch, d, e.src_node)
         })
         && patch
@@ -1611,22 +1611,61 @@ fn unary_meth_edge(patch: &Patch, e: &Edge) -> bool {
 }
 
 /// Whether control node `src` sets the scalar of [`pd_unary_sigscalar`] class `d`'s inlet 0: it may send a float, and
-/// (for `tabread~` / `tabread4~`) it may not send their `set` (a box that may send both, a receive say, keeps the
-/// readers' own lowering of a message into them).
+/// it may not send a method of `d`'s inlet 0 that pdlang lowers apart or refuses: `set` of `tabread~` / `tabread4~` /
+/// `s~` / `throw~`, `clear` of `delwrite~`, and for `biquad~` a list (its coefficients, `sigbiquad_list`) (a box that
+/// may send both, a receive say, keeps the class's own lowering or refusal of a message into it).
 fn unary_float_src(patch: &Patch, d: &Node, src: usize) -> bool {
-    let s = src_sends(patch, src, &["set"]);
-    s.float && !(matches!(d.name.as_str(), "tabread~" | "tabread4~") && s.meth)
+    let meths: &[&str] = match d.name.as_str() {
+        "tabread~" | "tabread4~" | "s~" | "send~" | "throw~" => &["set"],
+        "delwrite~" => &["clear"],
+        _ => &[],
+    };
+    let s = src_sends(patch, src, meths);
+    s.float
+        && !(!meths.is_empty() && s.meth)
+        && !(d.name == "biquad~" && src_sends_list(patch, src))
 }
 
-/// The classes whose only signal inlet, inlet 0, is `CLASS_MAINSIGNALIN` in Pd 0.56-5 and which pdlang otherwise
-/// lowers as signal-only objects: `src/d_math.c`'s `rsqrt~` `sqrt~` `wrap~` `mtof~` `ftom~` `dbtorms~` `rmstodb~`
-/// `dbtopow~` `powtodb~` `exp~` `abs~`, `src/d_osc.c`'s `cos~`, `src/d_array.c`'s `tabread~` / `tabread4~` (the
-/// index) and `src/d_filter.c`'s `hip~` / `lop~` (the input). A float there sets the scalar, which the DSP chain
-/// reads as a constant signal while no signal is connected (`src/d_ugen.c` `ugen_doit`).
-fn pd_unary_sigscalar(name: &str) -> bool {
+/// Whether control node `src` may send a list (`biquad~`'s coefficients): anything but a message box whose messages
+/// are each one number or `float` and one number. A bang is an empty list (`pd_defaultbang`), so every object (a
+/// `loadbang`, a `metro`, ...) and an empty message may send one.
+fn src_sends_list(patch: &Patch, src: usize) -> bool {
+    let Some(n) = patch.node(src) else {
+        return true;
+    };
+    if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return true;
+    }
+    let Ok(sp) = super::msg::split_msg_in(patch.compat, n) else {
+        return true;
+    };
+    !sp.local.iter().all(|m| match m.as_slice() {
+        [t] => t.parse::<f64>().is_ok(),
+        [f, t] => f == "float" && t.parse::<f64>().is_ok(),
+        _ => false,
+    })
+}
+
+/// The objects whose inlet 0 is `CLASS_MAINSIGNALIN` in Pd 0.56-5 and promoted to a signal there (`src/d_ugen.c`
+/// `ugen_doit`: a float sets the inlet's scalar, which the DSP chain copies into the inlet's signal while no signal
+/// is connected), and which pdlang otherwise lowers with a signal on that inlet only: `src/d_math.c`'s `rsqrt~`
+/// `sqrt~` `wrap~` `mtof~` `ftom~` `dbtorms~` `rmstodb~` `dbtopow~` `powtodb~` `exp~` `abs~`, `src/d_osc.c`'s `cos~`,
+/// `src/d_array.c`'s `tabread~` / `tabread4~` (the index), `src/d_filter.c`'s `hip~` / `lop~` / `biquad~` (the
+/// input), `src/d_ctl.c`'s `env~`, the sinks `dac~` (`src/d_dac.c`), `s~` / `send~` / `throw~` (`src/d_global.c`) and
+/// `delwrite~` (`src/d_delay.c`), and a `log~` with a creation argument (`scalarlog_tilde_class`, the scalar base).
+/// An argument-less `log~` (`log_tilde_class`) is `CLASS_NOPROMOTELEFT`: Pd does not promote its left scalar, which
+/// takes `log_tilde_perform_reversescalar`, so it is not one.
+fn pd_unary_sigscalar(n: &Node) -> bool {
+    if n.kind != NodeKind::Object {
+        return false;
+    }
+    if n.name == "log~" {
+        return !n.args.is_empty();
+    }
     matches!(
-        name,
-        "rsqrt~"
+        n.name.as_str(),
+        "env~"
+            | "rsqrt~"
             | "sqrt~"
             | "wrap~"
             | "mtof~"
@@ -1642,6 +1681,12 @@ fn pd_unary_sigscalar(name: &str) -> bool {
             | "tabread4~"
             | "hip~"
             | "lop~"
+            | "biquad~"
+            | "dac~"
+            | "s~"
+            | "send~"
+            | "throw~"
+            | "delwrite~"
     )
 }
 
@@ -1657,9 +1702,9 @@ fn hv_reader_index(patch: &Patch, d: &Node, inlet: usize) -> bool {
         && matches!(d.name.as_str(), "tabread~" | "tabread4~")
 }
 
-/// hvcc's drop (every mode for env~, hvcc mode for bp~ / samphold~ / vcf~ / vd~ / delread4~, the six raw
-/// filters and a float into `tabread~` / `tabread4~`'s index ([`hv_reader_index`]); a pd mode keeps a float into a
-/// [`pd_sigscalar_inlet`] with no signal connection): see [`drop_plain_inlet_messages`].
+/// hvcc's drop (hvcc mode for env~ / bp~ / samphold~ / vcf~ / vd~ / delread4~, the six raw filters and a float into
+/// `tabread~` / `tabread4~`'s index ([`hv_reader_index`]); a pd mode keeps a float into a [`pd_sigscalar_inlet`] with
+/// no signal connection, and drops it beside a signal): see [`drop_plain_inlet_messages`].
 fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
     let ctl_src = |i: usize| {
         patch
@@ -1687,9 +1732,11 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                 // A unary class's inlet 0 beside a signal: a float is ignored (dropped here); a method is lowered
                 // elsewhere (`tabread~`'s `set`) or by its carriers (`hip~` / `lop~`), and anything else stays
                 // refused.
+                // (A list into `biquad~` sets its coefficients: such a source keeps its edge, refused as before.)
                 let unary = e.dst_inlet >= plain_signal_inlets(d)
                     && patch.compat.follows_pd()
-                    && pd_sigscalar_inlet(d, e.dst_inlet);
+                    && pd_sigscalar_inlet(d, e.dst_inlet)
+                    && !(d.name == "biquad~" && src_sends_list(patch, e.src_node));
                 let float = unary_float_src(patch, d, e.src_node);
                 let carried = unary
                     && sigmeth_class(d).is_some_and(|(_, _, ms)| {
@@ -2068,8 +2115,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         // at 0 whatever the creation arguments.
         let sigscalar = patch.compat.follows_pd()
             && n.kind == NodeKind::Object
-            && (matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~")
-                || pd_unary_sigscalar(&n.name));
+            && (matches!(n.name.as_str(), "vcf~" | "samphold~" | "bp~") || pd_unary_sigscalar(n));
         let unit = unit || sigscalar;
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
@@ -2087,7 +2133,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let left = ins(0);
         // A unary class's scalar needs a source that may send a float ([`unary_meth_edge`] for the others).
         let left_ctl = ctl_only(&left)
-            && (!pd_unary_sigscalar(&n.name) || left.iter().any(|e| !unary_meth_edge(patch, e)));
+            && (!pd_unary_sigscalar(n) || left.iter().any(|e| !unary_meth_edge(patch, e)));
         // pd2hv inserts the `var 0` into a LEFT inlet with NO connection
         // too (`len(conns_left) == 0`): the left operand is 0 (`-~` `/~` `max~` `min~` only).
         // and the six cyclone comparisons.
@@ -2209,6 +2255,21 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         }
         if let Some(m) = patch.nesting.get(&binop).cloned() {
             p.nesting.insert(next, m);
+        }
+        // The `sig~` in front of the main inlet of a class whose place in Pd's DSP chain shows in its output (the
+        // order of `env~`'s control output among other such outlets, a bus or delay line read before or after it is
+        // written) is no Pd object: Pd's class holds the float as its inlet's scalar, so the class is a source of the
+        // sort at its own place. The pd-mode DSP-order models drop the nodes this list marks.
+        if inlet == 0
+            && patch.compat.follows_pd()
+            && patch.node(binop).is_some_and(|b| {
+                matches!(
+                    b.name.as_str(),
+                    "env~" | "s~" | "send~" | "throw~" | "delwrite~"
+                )
+            })
+        {
+            p.tabosc_scalar_sigs.push(next);
         }
     }
     remove_dead_msgs(&mut p, dead);

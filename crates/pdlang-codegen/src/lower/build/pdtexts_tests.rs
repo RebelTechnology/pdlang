@@ -317,23 +317,16 @@ fn top_level_signal_lets_and_a_message_into_adc_say_what_pd_does() {
 }
 
 #[test]
-fn a_float_into_env_says_what_pds_scalar_does() {
+fn a_float_into_env_is_its_scalar_in_the_pd_modes() {
     let t = format!(
         "{HEAD}#X obj 10 10 loadbang;\n#X msg 10 40 1;\n#X obj 10 70 env~;\n#X obj 10 100 print out;\n\
          #X obj 100 10 osc~ 440;\n#X obj 100 40 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n"
     );
     let has = |m: CompatMode, s: &str| warnings(&t, m).iter().any(|w| w.contains(s));
+    // The pd modes keep the float as the inlet's scalar (a message-driven `sig~`): nothing is ignored or warned.
     for m in PD {
-        assert!(
-            has(
-                m,
-                "although Pd reads a float there as the inlet's constant signal"
-            ),
-            "{:?}: {:?}",
-            m,
-            warnings(&t, m)
-        );
+        assert!(!has(m, "env~"), "{:?}: {:?}", m, warnings(&t, m));
         assert!(!has(m, "hvcc"), "{:?}: {:?}", m, warnings(&t, m));
     }
     assert!(
