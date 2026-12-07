@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## Legend
 
@@ -367,6 +367,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makenote`'s `stop` (note-offs now, newest first) and `clear` (dropped) | PASS |
 | `makenote`'s `stop` on the run-time queue: Pd's order with one note pending only; a `metro`-fed one is refused | partial |
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` static only | PASS |
+| A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
 | A sub-patch's or abstraction's `inlet` / `outlet` objects at one x numbered as Pd's: the later one in the file first (hvcc: file order) | PASS |
 | `vcf~` as Pd's `sigvcf_perform`: no centre clamp, Pd's cosine table, q clamped to [0, 1e19] by a message, the block-end state flush | PASS |
 | `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
@@ -474,6 +475,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
 | A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
+| A `delwrite~` with no, 0 or negative delay time is Pd's one-sample line (libpd / pdlang) | PASS |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (hvcc mode: hvcc's root `$0`, 1001; sub-patches inherit it) | PASS |
 | `tabreceive~` `tabread~` `tabread4~` `tabosc4~` beside a delay line in a sub-patch, no `tabwrite~` / `tabsend~` (libpd / pdlang) | PASS |
 | A sub-patch box's connected signal outlets walked in outlet order in Pd's DSP sort, ties and nesting too (libpd / pdlang) | PASS |

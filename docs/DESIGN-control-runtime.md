@@ -4719,6 +4719,22 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    (the constants, a whole `$0`, `$0-x`, `pre$0`, `$0-$1` on the static route, the queue's values and its refusal of
    `$0-$1`, the `;` receiver, hvcc mode) and `tests/cases/msgdollar0.mk` (`pmd0_*`: at load, mixed with `$1`, from a
    `metro` on the queue, a `;` receiver).
+8. **A `$N` past the incoming message** (`$2` of a one-atom message). Pd's `binbuf_eval` (case `A_DOLLAR`, ~722-737) posts
+   `error: $N: argument number out of range` for a message box and uses the float 0, one post per such atom in the
+   message's order, then sends the message. In libpd and pdlang mode both routes do the same: on the static
+   schedule `msg.rs` `substitute` puts 0 there and returns each such N, and `Sim::pd_range_posts` posts them before
+   the box sends (per part of a `,` box, before that part), as `Sim::pd_badarg_post` posts (`Sim::pd_error_post`: a
+   print op at the loadbang instant and at a dispatch of the lifted build, an event on the timed path; any other
+   build refuses it at a dispatch: "`$N` beyond the incoming K-atom message, from a scheduled del bang, which
+   vanilla Pd answers with ... is not modelled by the static schedule"); on the run-time queue `QSim::pd_dollar_posts`
+   pushes the posts and pads the arguments with 0 (a `-fhost-gui` click into a box with a `$2` is one such message).
+   hvcc mode keeps the refusal "`$N` beyond the incoming K-atom message (hvcc stops its run there)" (C3). A dollar
+   symbol out of range keeps its own refusal (item 2). Not modelled: a bang into the box, which Pd's `message_bang`
+   (`src/g_text.c` ~407-410) evaluates with no atoms (its `$1` posts and is 0); both routes read the bang as the
+   message's one atom, so its `$1` is a bang. Tests: `control/msgrange_tests.rs` (at load, two atoms, a `,`
+   box, a `del` dispatch on each static build and the timed path, a `metro` on the queue, hvcc mode) and
+   `tests/cases/msgrange.mk` (`pmr_*`: the same shapes, `exact` + `trace` vs libpd in both pd modes; hvcc mode's
+   refusal).
 
 ## 95. A control send at a scheduled dispatch, libpd / pdlang mode
 
