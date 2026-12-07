@@ -318,19 +318,60 @@ fn a_list_into_f_or_a_value_gui_outputs_its_first_float_in_the_pd_modes() {
 }
 
 #[test]
-fn a_message_of_the_wrong_type_into_a_one_case_routes_right_inlet_is_refused_on_the_queue() {
-    // `[r pin] -> [route 0]`'s right inlet: a host message may be a bang or a list (Pd's float inlet posts an error)
-    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 0 5;\n#X obj 0 0 route 0;\n#X obj 0 0 r pin;\n\
-                #X obj 0 0 print a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 2 1;\n\
-                #X connect 2 0 4 0;\n";
-    for mode in PD_MODES {
-        let e = build_queue(&desugar_gui(&pt(body, mode))).unwrap_err();
-        assert!(
-            e.contains(super::super::symvals::PD_ROUTE1_MSG_REFUSAL),
-            "{:?}: {}",
-            mode,
-            e
+fn a_host_message_into_a_one_case_routes_or_sels_right_inlet_is_stored_or_posted_as_pd_does() {
+    // `[r pin]` into the right inlet of `[route 0]` / `[sel 0]`, `[r go] -> [* 1]` (floats only) into the left:
+    // Pd's float inlet stores a float and posts `inlet_wrong` (src/m_obj.c) for a list, storing nothing.
+    let nan = f32::NAN;
+    for bx in ["route 0", "sel 0"] {
+        let body = format!(
+            "#X obj 0 0 r go;\n#X obj 0 0 {};\n#X obj 0 0 r pin;\n#X obj 0 0 print a;\n#X obj 0 0 print b;\n\
+             #X obj 0 0 * 1;\n#X connect 0 0 5 0;\n#X connect 5 0 1 0;\n#X connect 2 0 1 1;\n\
+             #X connect 1 0 3 0;\n#X connect 1 1 4 0;\n",
+            bx
         );
+        let ev: Vec<HostEvent> = vec![
+            Err(512),
+            Ok((hv_hash_str("pin"), 0.0, vec![1.0, 2.0])),
+            Ok((hv_hash_str("go"), 0.0, vec![1.0])),
+            Ok((hv_hash_str("pin"), 0.0, vec![5.0])),
+            Ok((hv_hash_str("go"), 0.0, vec![5.0])),
+            Ok((hv_hash_str("pin"), 0.0, vec![nan])),
+            Ok((hv_hash_str("go"), 0.0, vec![7.0])),
+            Err(512),
+        ];
+        for mode in PD_MODES {
+            let q = build_queue(&desugar_gui(&pt(&body, mode))).expect("lowers");
+            let got: Vec<String> = q
+                .run_host(48000.0, &ev)
+                .0
+                .into_iter()
+                .map(|(_, label, atoms)| {
+                    let v: Vec<String> = atoms
+                        .iter()
+                        .map(|a| match a {
+                            TVal::F(f) => format!("{}", f),
+                            TVal::S(s) => s.clone(),
+                            TVal::Bang => "bang".to_string(),
+                        })
+                        .collect();
+                    format!("{}: {}", label, v.join(" "))
+                })
+                .collect();
+            // the list posts and leaves the case 0, so 1 is rejected; 5 then matches the stored 5, and 7 the
+            // stored NaN (libpd's `-ffast-math` compare)
+            assert_eq!(
+                got,
+                [
+                    "error: inlet: expected 'float' but got 'list'",
+                    "b: 1",
+                    "a: bang",
+                    "a: bang"
+                ],
+                "{} {:?}",
+                bx,
+                mode
+            );
+        }
     }
 }
 

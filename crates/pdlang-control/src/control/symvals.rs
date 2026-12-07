@@ -19,14 +19,18 @@
 //!   argument of such a box is the empty symbol, `atom_getsymbolarg`); a box whose first argument is a float rejects
 //!   every symbol. The reject outlet passes the id on (`outlet_symbol`). A one-argument box with its right inlet
 //!   connected is [`PD_SEL1`]: a cell holding the compared float or id, set by that inlet (`floatinlet_new` /
-//!   `symbolinlet_new` in `select_new`), compared with one run-time `==`; a message of the other type rejects.
+//!   `symbolinlet_new` in `select_new`), compared at run time: two ids by `==`, two floats as libpd's `-ffast-math`
+//!   `==` (a NaN on either side matches, [`QSim::pd_case_ne`]); a message of the other type rejects. A message
+//!   into the right inlet that is not of the argument's type is Pd's `inlet_wrong` post (src/m_obj.c).
 //! * `route` ([`QSim::pd_route_sym`]): a message whose selector is a run-time symbol is `route_anything`: the
 //!   selector against each symbol argument, a case sending the rest (its `__slice`), the reject outlet the whole
 //!   message. A symbol message (constant or run-time) is `route_list` with one symbol atom (`route` has no symbol
 //!   method, `pd_defaultsymbol`): it matches a `symbol` argument and is sent as `symbol x`, else it is rejected.
 //!   A one-argument float box with its right inlet connected is [`PD_ROUTE1`] ([`QSim::pd_route1_q`]): a cell
 //!   holding the case, set by that inlet (`floatinlet_new` in `route_new`), compared with the first float of a list
-//!   by one run-time `==`; a match sends the rest (a bang when none is left), any other message is rejected whole.
+//!   as libpd's `-ffast-math` `==` compares (a NaN on either side matches); a match sends the rest (a bang when
+//!   none is left), any other message is rejected whole; a message other than a float into the right inlet is
+//!   Pd's `inlet_wrong` post.
 //! * `trigger`: an `s` outlet sends `atom_getsymbol` of the first atom (`trigger_list`: a float is `float`, no atom
 //!   `symbol`), an `a` outlet the message; bang and float outlets as for any message (a symbol reads as 0,
 //!   `atom_getfloat`). A message with another selector converts only to `a` and `b` (`trigger_anything`).
@@ -149,11 +153,12 @@ pub(crate) const PD_PACK_MSG_REFUSAL: &str =
      \"wrong type\" or \"inlet: expected\"), or a selector it has no method for, is not lowered";
 
 /// A message into a one-argument `sel` that is neither a float, a symbol nor a bang (Pd's `sel1` has no other
-/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`]), or
-/// into its right inlet one of the other type than its argument (Pd's float / symbol inlet posts "expected").
+/// method; a bang is Pd's post, [`PD_SEL_BANG_POST`]), or into its right inlet one of the other type than its
+/// argument whose selector is a run-time symbol (any other is Pd's "inlet: expected" post).
 pub(crate) const PD_SEL1_MSG_REFUSAL: &str =
     "a message into a one-argument `sel` with a connected right inlet that is not a float or symbol, or into that \
-     right inlet one that does not match the argument's type (vanilla Pd posts an error), is not lowered";
+     right inlet one that does not match the argument's type and whose selector is a run-time symbol (vanilla Pd \
+     posts an error), is not lowered";
 
 /// Pd's console post for a bang into `sel` / `select`, whose words the pd modes print as an `error` print: both
 /// select classes (`sel1_class`, `sel2_class`, src/x_connective.c `select_setup`, class name `select`) have only a
@@ -258,11 +263,11 @@ pub(crate) const PD_SEL1: &str = "@hv __pd_sel1";
 /// [`pd_route1_tmpl`]).
 pub(crate) const PD_ROUTE1: &str = "@hv __pd_route1";
 
-/// A message into the right inlet of a one-argument float `route` that is not one float (Pd's float inlet posts
-/// "inlet: expected 'float'").
+/// A message into the right inlet of a one-argument float `route` whose selector is a run-time symbol (any other
+/// message but a float is Pd's float inlet's post, "inlet: expected 'float'").
 pub(crate) const PD_ROUTE1_MSG_REFUSAL: &str =
-    "a message other than a float into the right inlet of a one-argument `route` (vanilla Pd posts \"inlet: \
-     expected 'float'\") is not lowered";
+    "a message whose selector is a run-time symbol into the right inlet of a one-argument `route` (vanilla Pd \
+     posts \"inlet: expected 'float'\") is not lowered";
 
 /// The static symbol table of a queue plan: id `k` names `names[k]`, id 0 the empty symbol, equal strings one id;
 /// ids are given in the order the generation first needs them.
@@ -505,6 +510,51 @@ fn one_f(msg: &[QAtom]) -> Option<QV> {
     }
 }
 
+/// The selector Pd names for `msg` when a float or symbol inlet has no method for it: `floatinlet_class` and
+/// `symbolinlet_class` (src/m_obj.c at f009fd8d) have their one typed method and `inlet_wrong` as their anything
+/// method, which `pd_defaultbang`, `pd_defaultfloat`, `pd_defaultsymbol` and `pd_defaultlist` (src/m_class.c) reach
+/// with `bang`, `float`, `symbol` and `list` (a list of other than one atom of the inlet's type). `None` for a
+/// message whose selector is a run-time symbol.
+fn inlet_wrong_sel(msg: &[QAtom]) -> Option<String> {
+    match msg {
+        [QAtom::Bang] => Some("bang".into()),
+        [QAtom::F(_)] => Some("float".into()),
+        [QAtom::F(_), ..] => Some("list".into()),
+        [QAtom::Sym(s), ..] => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// The float a float inlet stores for `msg`: one float, a one-float list, or a bare `float` (`pd_typedmess`,
+/// src/m_class.c, calls the float method with 0 for `float` without an argument).
+fn inlet_f(msg: &[QAtom]) -> Option<QV> {
+    match msg {
+        [QAtom::Sym(s)] if s == "float" => Some(QV::K(0.0)),
+        _ => one_f(msg),
+    }
+}
+
+/// Pd's `inlet_wrong` post (src/m_obj.c: "inlet: expected '<type>' but got '<selector>'") as the run-time queue's
+/// `error` print, for a message into an inlet of type `expected` that has no method for selector `got`.
+fn pd_inlet_wrong_qpost(expected: &str, got: &str) -> QStmt {
+    let words = [
+        "inlet:",
+        "expected",
+        &format!("'{}'", expected),
+        "but",
+        "got",
+    ];
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: words
+            .iter()
+            .map(|w| w.to_string())
+            .chain([format!("'{}'", got)])
+            .map(QAtom::Sym)
+            .collect(),
+    }
+}
+
 impl<'a> QSim<'a> {
     /// The value of a symbol atom: a constant's id, or the run-time id.
     fn sym_qv(&mut self, a: &QAtom) -> QV {
@@ -717,10 +767,16 @@ impl<'a> QSim<'a> {
         let (f, s) = (one_f(msg), one_sym(msg));
         match inlet {
             1 => {
-                let v = match (sym, f, s) {
+                // `floatinlet_new` / `symbolinlet_new`: a message of the argument's type stores, any other is
+                // Pd's `inlet_wrong` post.
+                let v = match (sym, inlet_f(msg), s) {
                     (false, Some(v), _) => v,
                     (true, _, Some(a)) => self.sym_qv(&a),
-                    _ => return Err(refuse()),
+                    _ => {
+                        let got = inlet_wrong_sel(msg).ok_or_else(refuse)?;
+                        let expected = if sym { "symbol" } else { "float" };
+                        return self.push(out, pd_inlet_wrong_qpost(expected, &got));
+                    }
                 };
                 self.push(out, QStmt::Store(c, v))
             }
@@ -742,17 +798,26 @@ impl<'a> QSim<'a> {
                 };
                 if is_f != sym {
                     // A message that can never equal the case the cell holds here, or always does, takes one outlet
-                    // (`qrange`).
+                    // (`qrange`). A float misses only when it is ordered below or above the case: a NaN on either
+                    // side matches ([`QSim::pd_case_ne`]).
                     use super::qsim::qrange::{decide_cmp, RQ};
+                    use super::BinOp;
                     let (rv, rc) = (self.rng_v(out, &v), self.rng(out, RQ::Cell(c)));
-                    match decide_cmp(super::BinOp::Eq, &rv, &rc) {
-                        Some(true) if rv.varies() || rc.varies() => {
-                            return self.emit(node, 0, &[QAtom::Bang], out, depth)
+                    let miss = if is_f {
+                        [BinOp::Lt, BinOp::Gt]
+                            .iter()
+                            .any(|op| decide_cmp(*op, &rv, &rc) == Some(true))
+                    } else {
+                        decide_cmp(BinOp::Eq, &rv, &rc) == Some(false)
+                    };
+                    let hit = decide_cmp(BinOp::Eq, &rv, &rc) == Some(true);
+                    if rv.varies() || rc.varies() {
+                        if hit {
+                            return self.emit(node, 0, &[QAtom::Bang], out, depth);
                         }
-                        Some(false) if rv.varies() || rc.varies() => {
-                            return self.emit(node, 1, &rej, out, depth)
+                        if miss {
+                            return self.emit(node, 1, &rej, out, depth);
                         }
-                        _ => {}
                     }
                 }
                 let mut b = Vec::new();
@@ -765,9 +830,14 @@ impl<'a> QSim<'a> {
                     return Ok(());
                 }
                 let k = self.let_(out, QE::Load(c))?;
-                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
                 let mut a = Vec::new();
                 self.emit(node, 0, &[QAtom::Bang], &mut a, depth)?;
+                if is_f {
+                    let ne = self.pd_case_ne(out, v, k)?;
+                    return self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a));
+                }
+                // Two symbol ids are equal exactly when the symbols are (module doc).
+                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
                 self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
             }
             _ => Err(cerr(n, &format!("`sel` has no inlet {}", inlet))),
@@ -791,8 +861,12 @@ impl<'a> QSim<'a> {
         let c = self.cell(node, super::c_float_literal(init));
         match inlet {
             1 => {
-                let v = one_f(msg).ok_or_else(|| cerr(n, PD_ROUTE1_MSG_REFUSAL))?;
-                self.push(out, QStmt::Store(c, v))
+                // `floatinlet_new`: a float stores, any other message is Pd's `inlet_wrong` post.
+                if let Some(v) = inlet_f(msg) {
+                    return self.push(out, QStmt::Store(c, v));
+                }
+                let got = inlet_wrong_sel(msg).ok_or_else(|| cerr(n, PD_ROUTE1_MSG_REFUSAL))?;
+                self.push(out, pd_inlet_wrong_qpost("float", &got))
             }
             0 => {
                 // The list's atoms (a float, a list or a `float` message); anything else is not a list of a float
@@ -827,11 +901,22 @@ impl<'a> QSim<'a> {
                 let mut b = Vec::new();
                 self.emit(node, 1, atoms, &mut b, depth)?;
                 let k = self.let_(out, QE::Load(c))?;
-                let eq = self.bin(n, out, super::BinOp::Eq, v, k)?;
-                self.push(out, QStmt::If(super::QCond::NonZero(eq), a, b))
+                let ne = self.pd_case_ne(out, v, k)?;
+                self.push(out, QStmt::If(super::QCond::NonZero(ne), b, a))
             }
             _ => Err(cerr(n, &format!("`route` has no inlet {}", inlet))),
         }
+    }
+
+    /// The test that a float `v` misses the case `k` of a one-case float `sel` / `route` ([`PD_SEL1`],
+    /// [`PD_ROUTE1`]), as libpd compares: `sel1_float`'s and `route_list`'s `==` (src/x_connective.c at f009fd8d)
+    /// is `comiss` and `je` alone in its `-ffast-math` build, true for an unordered compare, so a NaN on either side
+    /// matches; a miss is `v < k || v > k`, which is also false for -0 against 0.
+    fn pd_case_ne(&mut self, out: &mut Vec<QStmt>, v: QV, k: QV) -> Result<QV, String> {
+        use super::BinOp;
+        let lt = self.let_(out, QE::Bin(BinOp::Lt, v.clone(), k.clone()))?;
+        let gt = self.let_(out, QE::Bin(BinOp::Gt, v, k))?;
+        self.let_(out, QE::Bin(BinOp::LogOr, lt, gt))
     }
 
     /// May a message holding a run-time symbol reach inlet `inlet` of `n`? (Checked before any object's dispatch, so

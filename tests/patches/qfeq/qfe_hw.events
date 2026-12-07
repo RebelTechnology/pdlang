@@ -1,0 +1,12 @@
+0 list rr 1 2
+0 list sr 1 2
+64 float go 1
+128 float rr 5
+128 float sr 5
+192 float go 5
+256 bang rr
+256 bang sr
+320 float go 5
+384 float rr -0
+384 float sr -0
+448 float go 0

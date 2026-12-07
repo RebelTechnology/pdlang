@@ -498,7 +498,11 @@ refused; it is measured for twenty-one, which are lifted:
   alone, which a NaN operand satisfies, so a NaN takes a float box's first case. The static schedule and a constant on the
   queue pick the case at compile time; a run-time float on the queue tests a zero case as `!(v != 0.0f)`, any other float
   case by its bits (one bit pattern is `==` to it; a NaN case is refused), and its first case as `!(v < c || v > c)` when
-  the interval fold cannot rule out a NaN (`QSim::switch_at`). The `__switchcase`s inside other objects' expansions
+  the interval fold cannot rule out a NaN (`QSim::switch_at`). A one-case float box with its right inlet wired holds its
+  case in a cell (`floatinlet_new`): the static schedule matches when the two are `==` or either is a NaN
+  (`Sim::pd_set_case`), the queue's `__pd_sel1` / `__pd_route1` misses only on `v < k || v > k` (`QSim::pd_case_ne`), so
+  a NaN float or a NaN case matches and -0 matches 0. A symbol into a float box takes the reject outlet (`sel1_symbol`,
+  `sel2_symbol`; `route_list` rejects a list whose first atom is no float). The `__switchcase`s inside other objects' expansions
   (`spigot`, `delay`, ...) keep their compare, and hvcc mode keeps hvcc's. Rows `tests/cases/qfeq.mk` (exact and line-exact
   in both pd modes, the static schedule and the queue); unit tests `qfeq_tests.rs`.
   **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; rows p332, `tests/cases/vanobj.mk`; unit
