@@ -490,6 +490,17 @@ refused; it is measured for twenty-one, which are lifted:
   (`tests/patches/vanobj/`, rows of the compliance suite's `tests/cases/vanobj.mk`: exact and line-exact in both pd modes, the
   static schedule and the queue);
   unit tests `routetype_tests.rs`.
+  **A float into `sel` / `select` / `route` in the pd modes** (Pd 0.56-5 src/x_connective.c `sel1_float`, `sel2_float`,
+  `route_list`; `sim::pd_float_hit`). A user box compares a float with its cases by Pd's float `==`, not by hvcc's
+  `__switchcase` bits: -0 matches a 0 case and a -0 case matches 0. The box's type is its first argument's (`select_new`,
+  `route_new`): with a float first argument a symbol case is the float 0 (`atom_getfloatarg`; `sel 1 a` sends a 0 out of
+  outlet 1), with a symbol first argument a float matches no case. libpd's `-ffast-math` build compares with `comiss` and `je`
+  alone, which a NaN operand satisfies, so a NaN takes a float box's first case. The static schedule and a constant on the
+  queue pick the case at compile time; a run-time float on the queue tests a zero case as `!(v != 0.0f)`, any other float
+  case by its bits (one bit pattern is `==` to it; a NaN case is refused), and its first case as `!(v < c || v > c)` when
+  the interval fold cannot rule out a NaN (`QSim::switch_at`). The `__switchcase`s inside other objects' expansions
+  (`spigot`, `delay`, ...) keep their compare, and hvcc mode keeps hvcc's. Rows `tests/cases/qfeq.mk` (exact and line-exact
+  in both pd modes, the static schedule and the queue); unit tests `qfeq_tests.rs`.
   **Three control boxes in the pd modes** (Pd 0.56-5, src/x_connective.c; rows p332, `tests/cases/vanobj.mk`; unit
   tests `expand/ctlfid_tests.rs`, each row's trace the one vanilla Pd printed). hvcc mode keeps hvcc's expansions for all three.
   (1) A bang into `unpack` outputs nothing: `unpack` has only a list method (`unpack_list`) and a bang is the empty list, where
@@ -841,7 +852,8 @@ body: the depth-first propagation from that outlet, hvcc's call order, with mess
 run-time f32. Primitives: `__delay` (inlet 0: `flush` / `clear` / schedule a copy into the first free of 8 slots; inlet
 1: ms; inlet 2: `(hv_uint32_t) fmaxf(0, f)` samples), `system` (`samplerate` = `(float) sr`, `currentTime` = `(float)
 ts`), `__var`, `__if`, `__switchcase` (a run-time float is matched by its binary32 BITS against each case hash, and a float
-whose bits are `hash("symbol")` takes hvcc's `msgIndex = 1` branch), `__slice`, `__cast_b`, `t a/b/f`, message boxes
+whose bits are `hash("symbol")` takes hvcc's `msgIndex = 1` branch; a pd-mode user `sel` / `route` compares as Pd's `==`, section
+11), `__slice`, `__cast_b`, `t a/b/f`, message boxes
 (`,` parts, `$N`), the control binops `+ - * / max min < <= > >= == !=` (`HvControlBinop.c` in f32; `/` is `k != 0 ? f / k :
 0`, max / min are LLVM `maxnum` / `minnum` = `fmaxf` / `fminf`), unops on CONSTANTS only (folded), `print`, internal `s` /
 `r` buses. Constant operands fold exactly as before (`binop_eval`); nothing that depends on a run-time timestamp, a state
