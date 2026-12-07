@@ -201,3 +201,31 @@ Layout: `docs/STATE-ABI.md`.
   f32 (e.g. `osc~ 440.1`) uses the f64 arg for its increment while hvcc uses the `440.1f` literal —
   90.85 dB, 47 723 / 96 000 differing samples; a
   message-driven osc~ starts from the same arg increment, so the same applies to its initial frequency.
+
+## 10. Self-connections
+
+A control object whose outlet is connected to one of its own inlets (`[+ 1]`'s outlet 0 into its inlet 1, an `[f]`
+into its right inlet, `list split`'s middle outlet into its left inlet).
+
+- **hvcc mode** refuses it, `is connected to its own inlet (outlet <o> -> inlet <i>): hvcc fails at generation on
+  a control self-connection, so it is not supported` (rule code `bad-connection`): hvcc's generator fails on it
+  (hv2ir `HeavyLangObject.py` `replace_connection`, `ValueError ... is not in list`). The text is raised at three
+  sites: the static schedule's edge check (`plan.rs` `bmc_classify_edge`; a `del` / `delay` feeding itself keeps its
+  self-retrigger refusal), the value-object expansion (`desugar.rs` `expand_values`) and the queue's library
+  expansion (`queue_libs.rs`), the last two through `desugar.rs` `self_connection_check`.
+- **libpd and pdlang mode** take it as Pd does. Pd appends each connection to the end of its outlet's list
+  (src/m_obj.c:694-702 at f009fd8d, `obj_connect`), so an outlet sends along the self-connection in the order the
+  connections were made (file order), like any other connection: a message into a cold inlet only stores, and one
+  into the hot inlet runs the object again, nested. The static schedule's simulation and the run-time queue follow
+  the edge as they follow any other. An expanded object (a value object, a library on the queue) has the edge
+  rewired to the inner nodes its inlet feeds, in the template's order (`desugar.rs` `self_inlet_targets`); an inlet
+  its template passes straight to an outlet keeps a pd-mode refusal of that wording (`bad-connection`).
+- **A hot-inlet loop that never ends** (`[+ 1]`'s outlet into its own left inlet): Pd follows it to its limit on
+  nested outlet calls (`STACKITER`, 1000, src/m_obj.c:359), posts `stack overflow` (`outlet_stackerror`,
+  src/m_obj.c:570) and drops the messages until the stack unwinds (src/m_obj.c:367-380). The static schedule
+  refuses it as any message loop (`control message recursion (a message loop) is not supported`, `message-loop`);
+  the run-time queue builds it, but its build of that shape does not yet stop at the limit.
+- **Measured:** `tests/cases/selfconn.mk` (the static schedule: `+` / `*` / `f` / `int` into the right inlet, the
+  self-connection before or after a path that re-enters the hot inlet, a `change` that sends itself its own
+  output; the queue: `+` / `*` / `f` and `list split`'s middle outlet into its left inlet), each row exact and
+  trace vs libpd in both pd modes.

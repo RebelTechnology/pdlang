@@ -1317,13 +1317,20 @@ impl ControlPlan {
         {
             return Ok(());
         }
-        if !is_signal_obj(s) && e.src_node == e.dst_node && !(s.name == "del" || s.name == "delay")
+        if !patch.compat.follows_pd()
+            && !is_signal_obj(s)
+            && e.src_node == e.dst_node
+            && !(s.name == "del" || s.name == "delay")
         {
             // hvcc fails at generation on a control object
             // connected to its own inlet (hv2ir `HeavyLangObject.py`
             // `replace_connection`: ValueError ... is not in list). A `del`
             // feeding itself keeps its self-retrigger refusal
-            // (row herr35_h10_self_retrigger).
+            // (row h10_self_retrigger-hvcc). The pd modes take the edge as Pd
+            // does: the outlet sends along it in connection order (m_obj.c
+            // `obj_connect` appends), so a message into a cold inlet only
+            // stores and one into the hot inlet runs the object again (a loop
+            // that never ends is the simulation's message-loop refusal).
             return Err(cerr(
                 s,
                 &format!(

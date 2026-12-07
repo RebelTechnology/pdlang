@@ -740,7 +740,15 @@ fn ctlmsg_refusals() {
         head
     ))
     .unwrap_err();
-    assert!(e.contains("connected to its own inlet"), "{}", e);
+    // hvcc mode (`plan` parses in hvcc mode); the pd modes build it (`selfconn`).
+    assert!(
+        e.contains(
+            "`+` (node 1): is connected to its own inlet (outlet 0 -> inlet 1): hvcc fails at \
+             generation on a control self-connection, so it is not supported"
+        ),
+        "{}",
+        e
+    );
     // `,` message reached from a del dispatch: the static schedule's text
     let e = plan_static(&format!(
         "{}#X obj 0 0 del 1;\n#X msg 0 0 1 \\, 2;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n\
@@ -1886,5 +1894,163 @@ mod symhash {
         }
         let e = ControlPlan::build(&pt(&one(HF, "del 10"), hv)).unwrap_err();
         assert!(e.contains(DEL_LONE_SYMBOL_REFUSAL), "{}", e);
+    }
+}
+
+/// A control object whose outlet is connected to one of its own inlets. The pd modes run it as Pd does: the outlet
+/// sends along its connections in the order they were made (src/m_obj.c `obj_connect` appends), so a message into
+/// a cold inlet only stores and one into the hot inlet runs the object again; hvcc mode refuses it (hvcc fails at
+/// generation). On the static loadbang schedule and on the run-time queue; tests/cases/selfconn.mk checks the same
+/// shapes against libpd.
+mod selfconn {
+    use super::*;
+    use crate::pdparse::CompatMode;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n#X obj 0 0 loadbang;\n";
+    const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+    const HVCC_TEXT: &str =
+        "is connected to its own inlet (outlet 0 -> inlet 1): hvcc fails at generation on a \
+                             control self-connection, so it is not supported";
+
+    fn pt(body: &str, mode: CompatMode) -> Patch {
+        let mut p =
+            crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    /// The static schedule's prints at the loadbang instant.
+    fn static_prints(body: &str, mode: CompatMode) -> Result<Vec<String>, String> {
+        let p = ControlPlan::build_mode(&pt(body, mode), false)?.expect("engaged");
+        Ok(prints(&p))
+    }
+
+    /// The run-time queue's prints over `ms` milliseconds at 48 kHz, each `<ms>: <label>: <atoms>`.
+    fn queue_prints(body: &str, mode: CompatMode, ms: u64) -> Result<Vec<String>, String> {
+        Ok(build_queue(&pt(body, mode))?
+            .run(48000.0, ms * 48)
+            .into_iter()
+            .map(|(t, l, v)| {
+                let a: Vec<String> = v
+                    .iter()
+                    .map(|x| match x {
+                        TVal::Bang => "bang".to_string(),
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                format!("{}: {}: {}", t / 48, l, a.join(" "))
+            })
+            .collect())
+    }
+
+    /// `+ 1` / `* 2` with outlet 0 into the right inlet, and an `f` / `int` into its right inlet (a value object the
+    /// expansion rewires to its inner node), each value stored for the next message.
+    #[test]
+    fn selfconn_static_cold_inlet() {
+        let add =
+            "#X msg 0 0 3 4 \\, 1;\n#X obj 0 0 + 1;\n#X obj 0 0 print A;\n#X connect 0 0 1 0;\n\
+                   #X connect 1 0 2 0;\n#X connect 2 0 2 1;\n#X connect 2 0 3 0;\n";
+        let mul = "#X msg 0 0 3 \\, 4 \\, 5;\n#X obj 0 0 * 2;\n#X obj 0 0 print M;\n#X connect 0 0 1 0;\n\
+                   #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 2 1;\n";
+        let val = "#X msg 0 0 bang \\, 4 \\, bang \\, 6.5 \\, bang;\n#X obj 0 0 f 2;\n#X obj 0 0 print F;\n\
+                   #X obj 0 0 int 3;\n#X obj 0 0 print I;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                   #X connect 1 0 4 0;\n#X connect 2 0 3 0;\n#X connect 2 0 2 1;\n#X connect 4 0 4 1;\n\
+                   #X connect 4 0 5 0;\n";
+        for mode in PD {
+            assert_eq!(
+                static_prints(add, mode).unwrap(),
+                ["A: 7", "A: 8"],
+                "{:?}",
+                mode
+            );
+            assert_eq!(
+                static_prints(mul, mode).unwrap(),
+                ["M: 6", "M: 24", "M: 120"],
+                "{:?}",
+                mode
+            );
+            assert_eq!(
+                static_prints(val, mode).unwrap(),
+                [
+                    "F: 2", "I: 3", "F: 4", "I: 4", "F: 4", "I: 4", "F: 6.5", "I: 6", "F: 6.5",
+                    "I: 6"
+                ],
+                "{:?}",
+                mode
+            );
+        }
+        for (body, class) in [(add, "`+` (node 2): "), (val, "`f` (node 2): ")] {
+            let e = ControlPlan::build(&pt(body, CompatMode::Hvcc)).unwrap_err();
+            assert!(e.contains(&format!("{}{}", class, HVCC_TEXT)), "{}", e);
+        }
+    }
+
+    /// The self-connection's place among the outlet's connections: after (P) or before (Q) a `sel 2` path that
+    /// re-enters the hot inlet with 5, which reads the right inlet as the self-connection has or has not yet set it.
+    /// A hot-inlet self-connection that ends (`change` sends its own output back: no change, no output) builds too.
+    #[test]
+    fn selfconn_static_order_and_hot_inlet() {
+        let order = |self_first: bool| {
+            let selfc = "#X connect 2 0 2 1;\n";
+            format!(
+                "#X msg 0 0 1 \\, 0 \\, bang;\n#X obj 0 0 + 1;\n#X obj 0 0 print P;\n#X obj 0 0 sel 2;\n\
+                 #X msg 0 0 5;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n{}#X connect 2 0 3 0;\n\
+                 #X connect 2 0 4 0;\n{}#X connect 4 0 5 0;\n#X connect 5 0 2 0;\n",
+                if self_first { selfc } else { "" },
+                if self_first { "" } else { selfc }
+            )
+        };
+        let hot = "#X msg 0 0 3 \\, 3 \\, 4 \\, 1;\n#X obj 0 0 change;\n#X obj 0 0 print C;\n\
+                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 2 0;\n";
+        for mode in PD {
+            assert_eq!(
+                static_prints(&order(false), mode).unwrap(),
+                ["P: 2", "P: 6", "P: 2", "P: 7", "P: 7"],
+                "{:?}",
+                mode
+            );
+            assert_eq!(
+                static_prints(&order(true), mode).unwrap(),
+                ["P: 2", "P: 7", "P: 7", "P: 7"],
+                "{:?}",
+                mode
+            );
+            assert_eq!(
+                static_prints(hot, mode).unwrap(),
+                ["C: 3", "C: 4", "C: 1"],
+                "{:?}",
+                mode
+            );
+        }
+    }
+
+    /// On the run-time queue (a `metro`): an `f` into its right inlet before (X: it counts) or after (Y: the `+ 1`
+    /// result is overwritten) its `+ 1` path into the same inlet, and `list split 1`'s middle outlet into its own
+    /// left inlet (the library expansion rewires it to the inner `list` node): the rest first, then each element.
+    #[test]
+    fn selfconn_queue_pd_modes() {
+        let f = "#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 print X;\n#X obj 0 0 f 5;\n\
+                 #X obj 0 0 + 1;\n#X obj 0 0 print Y;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                 #X connect 1 0 5 0;\n#X connect 2 0 4 0;\n#X connect 2 0 2 1;\n#X connect 2 0 3 0;\n\
+                 #X connect 3 0 2 1;\n#X connect 5 0 7 0;\n#X connect 5 0 6 0;\n#X connect 5 0 5 1;\n\
+                 #X connect 6 0 5 1;\n";
+        let drip = "#X obj 0 0 metro 100;\n#X msg 0 0 4 5 6;\n#X obj 0 0 list split 1;\n#X obj 0 0 print L;\n\
+                    #X obj 0 0 print E;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                    #X connect 3 0 4 0;\n#X connect 3 1 3 0;\n#X connect 3 2 5 0;\n";
+        for mode in PD {
+            assert_eq!(
+                queue_prints(f, mode, 25).unwrap(),
+                ["0: X: 0", "0: Y: 5", "10: X: 1", "10: Y: 5", "20: X: 2", "20: Y: 5"],
+                "{:?}",
+                mode
+            );
+            assert_eq!(
+                queue_prints(drip, mode, 50).unwrap(),
+                ["0: E: bang", "0: L: 6", "0: L: 5", "0: L: 4"],
+                "{:?}",
+                mode
+            );
+        }
     }
 }

@@ -1,5 +1,6 @@
 //! Run-time queue path: libs/pd abstraction templates and the queue expansion.
 
+use super::desugar::{self_connection_check, self_inlet_targets};
 use super::host::QUEUE_EXPAND_REFUSAL;
 use super::pd_symbol_tmpl;
 use super::{
@@ -525,14 +526,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         let n_out = t.n_ports(false);
         for e in &p.edges {
             if e.src_node == x.index && e.dst_node == x.index {
-                return Err(cerr(
-                    &x,
-                    &format!(
-                        "is connected to its own inlet (outlet {} -> inlet {}): hvcc fails at \
-                         generation on a control self-connection, so it is not supported",
-                        e.src_outlet, e.dst_inlet
-                    ),
-                ));
+                self_connection_check(&x, e, &t, p.compat.follows_pd())?;
             }
             if e.dst_node == x.index && e.dst_inlet >= n_in {
                 return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));
@@ -585,11 +579,19 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             p.nodes.push(node);
             next += 1;
         }
+        // An outlet's outer connections, in order; one back into the object itself (a pd-mode self-connection)
+        // goes where that inlet's template connections go.
         let outer_out = |j: usize| -> Vec<(usize, usize)> {
             p.edges
                 .iter()
                 .filter(|e| e.src_node == x.index && e.src_outlet == j)
-                .map(|e| (e.dst_node, e.dst_inlet))
+                .flat_map(|e| {
+                    if e.dst_node == x.index {
+                        self_inlet_targets(&t, &inlet_obj, &map, e.dst_inlet)
+                    } else {
+                        vec![(e.dst_node, e.dst_inlet)]
+                    }
+                })
                 .collect()
         };
         let resolve = |b: usize, bi: usize| -> Vec<(usize, usize)> {
