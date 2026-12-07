@@ -1,13 +1,13 @@
 //! Patch rewrites before the schedule: cyclone binops, signal-binop `__var`s, GUI objects, value-object expansion.
 
 use super::prims::HV_SYMATOM;
-use pdlang_front::pdlex::{atom_float, pd_float_text};
 use super::{
     bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
     plain_symbol, split_msg, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node,
     NodeKind, Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
+use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
 // hvcc's GUI value objects, desugared the way pd2hv builds them.
@@ -2089,7 +2089,8 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             if e.dst_node == binop && e.dst_inlet == inlet {
                 if patch
                     .node(e.src_node)
-                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s)) {
+                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s))
+                {
                     dead.push(e.src_node);
                     continue;
                 }
@@ -2526,9 +2527,11 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             // sVarf_onMessage ignores a message whose element 0 is not a
             // float, so a `symbol x` / `set 3` message box into the var does nothing: its edge is dropped (and
             // the box, if it fed nothing else, below).
-            if bf2 && patch
+            if bf2
+                && patch
                     .node(e.src_node)
-                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s)) {
+                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s))
+            {
                 dead.push(e.src_node);
                 continue;
             }
@@ -2751,7 +2754,8 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
             for e in moved {
                 if patch
                     .node(e.src_node)
-                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s)) {
+                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s))
+                {
                     dead.push(e.src_node);
                     continue;
                 }

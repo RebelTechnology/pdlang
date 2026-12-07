@@ -2,7 +2,6 @@
 
 use super::host::{QUEUE_STMTS_REFUSAL, QUEUE_TARGETS_REFUSAL};
 use super::hvinit::pd_init_order;
-use pdlang_front::pdlex::{atom_float, pd_float_text};
 use super::symvals::makefilename::{
     is_pd_mkfn_box, mkfn_domains, MkDoms, MkKind, MkSim, MKFN_ROUNDS,
 };
@@ -27,6 +26,7 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
+use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
 #[path = "qsize_causes_tests.rs"]

@@ -2046,7 +2046,13 @@ mod sigctl_front_tests {
         let b = |s: &str| -> Vec<String> { s.split(' ').map(String::from).collect() };
         for m in [CompatMode::Libpd, CompatMode::Pdlang] {
             for s in ["inf", "+5", "nan", "-Infinity"] {
-                assert_eq!(msg_box_let_kind(m, &b(s)), LetMsgKind::NoFloat, "{} {:?}", s, m);
+                assert_eq!(
+                    msg_box_let_kind(m, &b(s)),
+                    LetMsgKind::NoFloat,
+                    "{} {:?}",
+                    s,
+                    m
+                );
             }
             assert_eq!(msg_box_let_kind(m, &b("5")), LetMsgKind::Float);
             assert_eq!(msg_box_let_kind(m, &b("inf 2")), LetMsgKind::NoFloat);

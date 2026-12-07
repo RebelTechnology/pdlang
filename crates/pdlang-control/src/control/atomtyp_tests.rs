@@ -35,9 +35,15 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
 fn message_atoms_inf_and_plus_are_symbols_in_the_pd_modes() {
     let sym = |s: &str| BoxAtom::Lit(MAtom::Sym(s.to_string()));
     for m in PD_MODES {
-        assert_eq!(atoms(m, "inf 2", true), Ok(vec![sym("inf"), BoxAtom::Lit(MAtom::F(2.0))]));
+        assert_eq!(
+            atoms(m, "inf 2", true),
+            Ok(vec![sym("inf"), BoxAtom::Lit(MAtom::F(2.0))])
+        );
         assert_eq!(atoms(m, "+5", true), Ok(vec![sym("+5")]));
-        assert_eq!(atoms(m, "-Infinity NaN", true), Ok(vec![sym("-Infinity"), sym("NaN")]));
+        assert_eq!(
+            atoms(m, "-Infinity NaN", true),
+            Ok(vec![sym("-Infinity"), sym("NaN")])
+        );
         // Where the static schedule takes no symbol, the atom is refused as any other symbol is.
         let e = atoms(m, "inf", false).expect_err("a symbol");
         assert!(e.contains("symbol atom `inf`"), "{}", e);
@@ -51,7 +57,10 @@ fn message_atoms_inf_and_plus_are_numbers_in_hvcc_mode() {
     let hv = |s: &str| atoms(CompatMode::Hvcc, s, false);
     assert_eq!(
         hv("inf +5"),
-        Ok(vec![BoxAtom::Lit(MAtom::F(f32::INFINITY)), BoxAtom::Lit(MAtom::F(5.0))])
+        Ok(vec![
+            BoxAtom::Lit(MAtom::F(f32::INFINITY)),
+            BoxAtom::Lit(MAtom::F(5.0))
+        ])
     );
     match hv("nan").as_deref() {
         Ok([BoxAtom::Lit(MAtom::F(v))]) => assert!(v.is_nan()),

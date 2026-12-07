@@ -673,7 +673,18 @@ mod tests {
         let z = pd_float_text("-0").unwrap();
         assert!(z == 0.0 && z.is_sign_negative());
         for s in [
-            "+5", "+.5", "0x10", "inf", "-Infinity", "NaN", "nan", "1e", "-", ".", "$f1", "7.0/2",
+            "+5",
+            "+.5",
+            "0x10",
+            "inf",
+            "-Infinity",
+            "NaN",
+            "nan",
+            "1e",
+            "-",
+            ".",
+            "$f1",
+            "7.0/2",
             "1e+",
         ] {
             assert_eq!(pd_float_text(s), None, "{}", s);
