@@ -5149,6 +5149,9 @@ mod fullrun_tests;
 mod linetick_tests;
 
 #[cfg(test)]
+mod lnidle_tests;
+
+#[cfg(test)]
 mod send_index_tests;
 
 #[cfg(test)]
