@@ -723,10 +723,11 @@ fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
     })
 }
 
-/// Is the control box `s` the message box `[clear(`: into `lop~` / `hip~`'s left inlet it is
-/// their `clear` method (`siglop_clear` / `sighip_clear`, `src/d_filter.c` 165, 122: the state `c_x` becomes 0 between
-/// DSP runs), which the pd-mode desugar lowers to a count carrier the kernel compares at each sample
-/// (`eval.rs` `sigmeth_clear`); the region's run seeds that carrier ([`seed_ctl`]), so the state is cleared at the
+/// Is the control box `s` the message box `[clear(`: into `lop~` / `hip~` / `bp~` / `vcf~`'s left inlet it is
+/// their `clear` method (`siglop_clear` / `sighip_clear` / `sigbp_clear`, `src/d_filter.c` 165, 122, 320: the state
+/// `c_x` / `c_x1` and `c_x2` becomes 0 between DSP runs; `sigvcf_clear`, `src/d_osc.c` 345: `c_re` and `c_im`), which
+/// the pd-mode desugar lowers to a count carrier the kernel compares at each sample (`eval.rs` `sigmeth_clear`,
+/// `sigmeth_clear_words`); the region's run seeds that carrier ([`seed_ctl`]), so the state is cleared at the
 /// canvas's next run, as in Pd.
 fn sends_only_clear(s: &pdparse::Node) -> bool {
     s.name == "msg" && matches!(s.body.as_slice(), [t] if t == "clear")
@@ -965,7 +966,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         // A control box inside the canvas runs when a message reaches it, as at the root (Pd's reblocking changes only
         // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
         // cell the region's run reads carries it ([`scalar_cell_inlet`]; a filter's coefficient cells,
-        // [`filter_coef_inlet`]; `lop~` / `hip~`'s `clear` count carrier, [`sends_only_clear`]), when it is a `line~`'s (the queue writes
+        // [`filter_coef_inlet`]; `lop~` / `hip~` / `bp~` / `vcf~`'s `clear` count carrier, [`sends_only_clear`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
         // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
         // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
@@ -981,7 +982,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
             {
                 !sends_non_float(s, e.src_outlet)
             }
-            "lop~" | "hip~" if e.dst_inlet == 0 => sends_only_clear(s),
+            "lop~" | "hip~" | "bp~" | "vcf~" if e.dst_inlet == 0 => sends_only_clear(s),
             _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
         };
         if within(p, canvas_of(d.index), c)
@@ -1391,7 +1392,7 @@ pub(in crate::lower) struct Body {
     /// run's last sample and not after every 64 samples of the run.
     filt_slots: Vec<usize>,
     /// The filter nodes of [`Body::filt_slots`]. A float into a filter's method inlet (`bp~`'s q) and a `clear` into
-    /// `lop~` / `hip~` reach its kernel through a value carrier the kernel looks up by node (`eval.rs` `sigmeth_md`), not a leaf of the graph:
+    /// `lop~` / `hip~` / `bp~` / `vcf~` reach its kernel through a value carrier the kernel looks up by node (`eval.rs` `sigmeth_md`), not a leaf of the graph:
     /// [`seed_ctl`] seeds those carriers too.
     filt_nodes: Vec<usize>,
 }

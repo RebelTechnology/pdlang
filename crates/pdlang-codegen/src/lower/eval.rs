@@ -939,6 +939,18 @@ fn eval_biquad<'ctx>(
             } else if lops[*slot].kind == FilterKind::PdBp {
                 // `ft1` / `ft2` and floats into the fc / q inlets, when their carriers hold them.
                 sigmeth_bp_coefs(module, builder, f32t, &lops[*slot], *ni, cache);
+                // A lowered `clear` (its count carrier, r 2; the seen count is the `ym2` cell).
+                sigmeth_clear_words(
+                    module,
+                    builder,
+                    f32t,
+                    cache,
+                    *ni,
+                    2,
+                    q.ym2,
+                    &[q.xm1, q.xm2],
+                    "pdbp_c",
+                );
                 let run = pd_tick_run(cache);
                 let y = pd_bp_sample(builder, f32t, i32t, q, *ni, x, cache, run);
                 if run {
@@ -2236,6 +2248,28 @@ fn eval_cfilt<'ctx>(
                 FilterKind::PdVcf => {
                     // Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
+                    // A lowered `clear` (its count carrier, r 0; the seen count is word `PD_VCF_WORDS`).
+                    if sigmeth_md(module, *ni).is_some() {
+                        let seen = pd_osc_word(
+                            builder,
+                            i32t,
+                            c0,
+                            super::PD_VCF_WORDS as u64,
+                            "pdvcf_c_seenp",
+                        );
+                        let im = pd_osc_word(builder, i32t, c0, 1, "pdvcf_c_imp");
+                        sigmeth_clear_words(
+                            module,
+                            builder,
+                            f32t,
+                            cache,
+                            *ni,
+                            0,
+                            seen,
+                            &[c0, im],
+                            "pdvcf_c",
+                        );
+                    }
                     pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0, run)
                 }
                 FilterKind::PdSlop => cfilt_pd_slop(cx, cache, p),
@@ -3076,14 +3110,16 @@ pub(super) const PD_SIGMETH_MD: &str = "pdlang.pd_sigmeth";
 
 /// The class shape of a filter whose left-inlet methods are lowered: (its Pd inlets, its carriers), as
 /// `desugar::sigmeth_class` (`vcf~`'s, `osc~`'s, `phasor~`'s and `hip~`'s `ft1` need none: each is routed into the
-/// float inlet that calls it; `hip~`'s / `lop~`'s `clear` has one, its count; `biquad~`'s `set` / `clear` three, the
-/// count and its two state words; `slop~`'s `set` and `noise~`'s `seed` two, the count and the value).
+/// float inlet that calls it; `hip~`'s / `lop~`'s / `vcf~`'s `clear` has one, its count; `bp~`'s fc, q and `clear`
+/// count three; `biquad~`'s `set` / `clear` three, the count and its two state words; `slop~`'s `set` and `noise~`'s
+/// `seed` two, the count and the value).
 pub(super) fn sigmeth_shape(name: &str) -> Option<(usize, usize)> {
     match name {
         "rpole~" | "rzero~" | "rzero_rev~" => Some((2, 2)),
         "cpole~" | "czero~" | "czero_rev~" => Some((4, 3)),
         "samphold~" => Some((2, 4)),
-        "bp~" => Some((3, 2)),
+        "bp~" => Some((3, 3)),
+        "vcf~" => Some((3, 1)),
         "hip~" => Some((2, 2)),
         "lop~" => Some((2, 1)),
         "biquad~" => Some((1, 3)),
@@ -3162,6 +3198,42 @@ fn sigmeth_clear<'ctx>(
         super::PD_FILT_WORDS as u64,
         &format!("{}_seenp", p),
     );
+    sigmeth_zero(builder, f32t, g, seen, &[base], p);
+}
+
+/// `bp~`'s / `vcf~`'s lowered `clear` (`desugar::SigMethRole::ClearGen`, their last carrier `r`), before the kernel
+/// reads its state: as [`sigmeth_clear`], with the two state words `words` zeroed and the seen count at `seen` (Pd's
+/// `sigbp_clear`: `c_x1 = c_x2 = 0`; `sigvcf_clear`: `c_re = c_im = 0`).
+#[allow(clippy::too_many_arguments)]
+fn sigmeth_clear_words<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    cache: &std::collections::HashMap<MemoKey, FloatValue<'ctx>>,
+    node: usize,
+    r: usize,
+    seen: PointerValue<'ctx>,
+    words: &[PointerValue<'ctx>],
+    p: &str,
+) {
+    let Some((cs, _)) = sigmeth_md(module, node) else {
+        return;
+    };
+    let Some(g) = carrier_value(cache, cs.get(r).copied().flatten()) else {
+        return;
+    };
+    sigmeth_zero(builder, f32t, g, seen, words, p);
+}
+
+/// When the count `g` differs from the `seen` word, each of `words` becomes 0; `seen` takes the count.
+fn sigmeth_zero<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    g: FloatValue<'ctx>,
+    seen: PointerValue<'ctx>,
+    words: &[PointerValue<'ctx>],
+    p: &str,
+) {
     let s = builder
         .build_load(f32t, seen, &format!("{}_seen", p))
         .unwrap()
@@ -3169,14 +3241,17 @@ fn sigmeth_clear<'ctx>(
     let new = builder
         .build_float_compare(inkwell::FloatPredicate::UNE, g, s, &format!("{}_new", p))
         .unwrap();
-    let old = builder
-        .build_load(f32t, base, &format!("{}_old", p))
-        .unwrap()
-        .into_float_value();
-    let w = builder
-        .build_select(new, f32t.const_zero(), old, &format!("{}_clr", p))
-        .unwrap();
-    builder.build_store(base, w).unwrap();
+    for (j, w) in words.iter().enumerate() {
+        let sfx = if j == 0 { String::new() } else { j.to_string() };
+        let old = builder
+            .build_load(f32t, *w, &format!("{}_old{}", p, sfx))
+            .unwrap()
+            .into_float_value();
+        let v = builder
+            .build_select(new, f32t.const_zero(), old, &format!("{}_clr{}", p, sfx))
+            .unwrap();
+        builder.build_store(*w, v).unwrap();
+    }
     builder.build_store(seen, g).unwrap();
 }
 

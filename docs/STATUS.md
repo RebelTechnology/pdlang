@@ -380,6 +380,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
 | `cpole~` `czero~` `czero_rev~` as Pd's kernels: their operation order, the creation args, `cpole~`'s block-end flush | PASS |
 | Pd's filter methods: the raw filters' `set` / `clear`, `samphold~`'s `set` / `reset`, `bp~`'s `ft1` / `ft2`, `vcf~`'s `ft1` | PASS |
+| `bp~`'s and `vcf~`'s `clear` (libpd / pdlang): the state 0 from the next block, static schedule and run-time queue | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An `r~` / `catch~` with no connected `s~` / `throw~` of its name reads zero, an `unsent-receive` warning at the box (hvcc mode: refused) | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
@@ -629,7 +630,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lop~` `hip~` `bp~` `vcf~` `slop~` in a region of overlap 2 / 4 (libpd / pdlang): coefficients at the canvas's rate, O times the patch's | PASS |
 | A float into a region `lop~` / `hip~` cutoff or `bp~` centre / q (libpd / pdlang), from the queue or at load: from the next run | PASS |
 | A float into a region `vcf~` q or `rpole~` / `rzero~` coefficient, a `[clear(` into a region `lop~` / `hip~` (libpd / pdlang): from the next run | PASS |
-| `set`, `bp~`'s `clear` or a left-inlet float into a region filter, `slop~`'s inlets, `rzero_rev~`'s coefficient in a region | refused |
+| A `[clear(` into a region `bp~` / `vcf~` (libpd / pdlang): their state 0 from the next run | PASS |
+| `set` or a left-inlet float into a region filter, `slop~`'s inlets, `rzero_rev~`'s coefficient in a region | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~` larger than N, a `switch~` or another reblocking `block~` in a sub-patch | refused |

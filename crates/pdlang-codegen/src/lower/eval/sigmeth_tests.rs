@@ -1,7 +1,8 @@
 //! libpd / pdlang mode: the left-inlet methods of the signal filters (`pdlang_control`'s `desugar::pd_sigmeth_inlets`):
 //! the `set` of the raw filters and `samphold~`'s `set` / `reset` write the kernel's state before the next sample
 //! (`sigmeth_apply`), `bp~`'s `ft1` / `ft2` (and a float into its q inlet) set its coefficients from its carriers
-//! (`sigmeth_bp_coefs`), `vcf~`'s `ft1` is a float into its q inlet. The JIT of the ctx module against Pd's recurrences
+//! (`sigmeth_bp_coefs`), `vcf~`'s `ft1` is a float into its q inlet, and `bp~`'s / `vcf~`'s `clear` zero their state
+//! (`sigmeth_clear_words`). The JIT of the ctx module against Pd's recurrences
 //! (`src/d_filter.c`, `src/d_osc.c`), or against the patch Pd's method equals. The suite's `pcmsg_m_rpole` ..
 //! `pcmsg_v_samphold` rows check the same against libpd, at load and from a `[delay]`.
 
@@ -258,6 +259,49 @@ fn vcf_ft1_is_its_q() {
         let (want, _) = run(&vcf("4", 2), mode);
         let (got, _) = run(&vcf("ft1 4", 0), mode);
         assert_eq!(bits(&got), bits(&want), "{:?}", mode);
+    }
+}
+
+/// `bp~`'s and `vcf~`'s `clear` from a `[delay]` zero the filter's state at a block start (`sigbp_clear`,
+/// `sigvcf_clear`): on a constant input the output from that block on is the filter's response from rest again, the
+/// same samples as from sample 0, and only once.
+#[test]
+fn bp_and_vcf_clear_restart_from_rest() {
+    let filt = |obj: &str, clear: bool| {
+        let mut objs = vec!["sig~ 1", obj, "dac~", "sig~ 800", "loadbang", "delay 3"];
+        let mut conns = vec![(0, 0, 1, 0), (3, 0, 1, 1), (1, 0, 2, 0), (1, 0, 2, 1)];
+        if obj.starts_with("bp~") {
+            conns.retain(|c| *c != (3, 0, 1, 1));
+        }
+        if clear {
+            objs.push("msg clear");
+            conns.extend([(4, 0, 5, 0), (5, 0, 6, 0), (6, 0, 1, 0)]);
+        }
+        pd(&objs, &conns)
+    };
+    for mode in PD_MODES {
+        for obj in ["bp~ 800 20", "vcf~ 20"] {
+            let (want, _) = run(&filt(obj, false), mode);
+            let (got, _) = run(&filt(obj, true), mode);
+            let at = (0..N)
+                .find(|&i| got[i].to_bits() != want[i].to_bits())
+                .expect("the clear changes the output");
+            assert!(
+                at > 0 && at % 64 == 0,
+                "{:?} {}: first change at {}",
+                mode,
+                obj,
+                at
+            );
+            assert_eq!(
+                bits(&got[at..]),
+                bits(&want[..N - at]),
+                "{:?} {}: from rest again at {}",
+                mode,
+                obj,
+                at
+            );
+        }
     }
 }
 

@@ -590,8 +590,8 @@ pub(crate) const SIGMETH_TAG: &str = "__sigmeth";
 
 /// libpd / pdlang mode: the left-inlet methods of a signal filter that pdlang lowers (Pd 0.56-5): `set` and
 /// `clear` of `rpole~` `rzero~` `rzero_rev~` (`src/d_filter.c` 643 715 788) and `cpole~` `czero~` `czero_rev~`
-/// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` (370 372), `vcf~`'s `ft1`
-/// (`src/d_osc.c` 362), `hip~`'s `ft1` and `clear` (`src/d_filter.c` 134 136), `lop~`'s `clear` (239), and the
+/// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` and `clear` (370 372 373),
+/// `vcf~`'s `ft1` and `clear` (`src/d_osc.c` 362 357), `hip~`'s `ft1` and `clear` (`src/d_filter.c` 134 136), `lop~`'s `clear` (239), and the
 /// `ft1` (the phase) of `osc~` and `phasor~` (`src/d_osc.c` 284 132), and `fexpr~`'s `stop`, `start`, `clear` and
 /// `set` (`src/x_vexp_if.c` 657 665 686 788; its inlet count is its largest `$x`, [`fexpr_meth_box`] the boxes
 /// lowered; its carriers are the two shared ones, and one more per distinct `clear x#` / `clear y#` / `set` method,
@@ -604,8 +604,8 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "rpole~" | "rzero~" | "rzero_rev~" => (2, 2, &["set", "clear"]),
         "cpole~" | "czero~" | "czero_rev~" => (4, 3, &["set", "clear"]),
         "samphold~" => (2, 4, &["set", "reset"]),
-        "bp~" => (3, 2, &["ft1", "ft2"]),
-        "vcf~" => (3, 0, &["ft1"]),
+        "bp~" => (3, 3, &["ft1", "ft2", "clear"]),
+        "vcf~" => (3, 1, &["ft1", "clear"]),
         "hip~" => (2, 2, &["ft1", "clear"]),
         "lop~" => (2, 1, &["clear"]),
         "osc~" | "phasor~" => (2, 0, &["ft1"]),
@@ -651,8 +651,9 @@ pub(crate) fn fexpr_act(m: &FexprMeth) -> bool {
 /// `ResetVal` (r 2 / 3) for `reset` (`x_lastin`). `bp~`'s `BpFc` / `BpQ` (r 0 / 1) hold its centre frequency and q:
 /// a float into the carrier's inlet 0 (from the `bp~`'s inlet 1 / 2) sets it, as a `sig~`'s; its inlet 1 takes the
 /// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]). `hip~`'s `HipFc` (r 0) holds
-/// its cutoff the same way (from inlet 1 and `ft1`). `hip~`'s / `lop~`'s `ClearGen` (`hip~` r 1, `lop~` r 0) counts
-/// its `clear` messages; the kernel zeroes its state (`c_x`) when the count changes. `fexpr~`'s `FxStop` (r 0) holds
+/// its cutoff the same way (from inlet 1 and `ft1`). `ClearGen` (`hip~` r 1, `lop~` r 0, `bp~` r 2,
+/// `vcf~` r 0) counts its filter's `clear` messages; the kernel zeroes its state (`hip~` / `lop~` `c_x`, `bp~` `c_x1`
+/// and `c_x2`, `vcf~` `c_re` and `c_im`) when the count changes. `fexpr~`'s `FxStop` (r 0) holds
 /// its stop flag (`stop` 1, `start` 0; Pd's `EF_STOP`): while it is set the kernel outputs zeros and keeps its history
 /// as it was. Its `FxClear` (r 1) counts its `clear` messages; the kernel zeroes every history ring when it changes.
 /// Each `FxAct(k)` (r 2 + k) counts the messages of one constant `clear x#` / `clear y#` / `set ...` method (all the
@@ -722,9 +723,9 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("samphold~", 2) => SigMethRole::ResetGen,
                 ("samphold~", _) => SigMethRole::ResetVal,
                 ("bp~", 0) => SigMethRole::BpFc,
-                ("bp~", _) => SigMethRole::BpQ,
+                ("bp~", 1) => SigMethRole::BpQ,
                 ("hip~", 0) => SigMethRole::HipFc,
-                ("hip~" | "lop~", _) => SigMethRole::ClearGen,
+                ("hip~" | "lop~" | "bp~" | "vcf~", _) => SigMethRole::ClearGen,
                 ("biquad~", 0) => SigMethRole::BqGen,
                 ("biquad~", 1) => SigMethRole::BqLast,
                 ("biquad~", _) => SigMethRole::BqPrev,
@@ -735,7 +736,7 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("fexpr~", 0) => SigMethRole::FxStop,
                 ("fexpr~", 1) => SigMethRole::FxClear,
                 ("fexpr~", r) => SigMethRole::FxAct(r - 2),
-                ("vcf~" | "osc~" | "phasor~" | "threshold~", _) => return None,
+                ("osc~" | "phasor~" | "threshold~", _) => return None,
                 (_, 0) => SigMethRole::RawGen(nc == 3),
                 (_, 1) => SigMethRole::RawRe(nc == 3),
                 _ => SigMethRole::RawIm,
@@ -819,7 +820,7 @@ pub(crate) fn sigmeth_act(
         (BpFc | HipFc, "ft1") | (BpQ, "ft2") => {
             (arg(1) == MethArg::Num).then_some(SigMethAct::Arg(1))
         }
-        // `hip~` / `lop~` `clear` take no argument; Pd drops any it is given.
+        // `hip~` / `lop~` / `bp~` / `vcf~` `clear` take no argument; Pd drops any it is given.
         (ClearGen, "clear") => Some(SigMethAct::Inc),
         // `biquad~`'s `set` and `clear` are one A_GIMME method (`sigbiquad_set`): its two state words take atoms 1
         // and 2 by `atom_getfloatarg`, 0 for a missing or symbol one.
@@ -993,6 +994,8 @@ fn ignored_sends(
     ctl_src: &dyn Fn(usize) -> bool,
 ) -> Option<String> {
     let meths: &[&str] = match sigmeth_class(n) {
+        // A `vcf~` whose `clear` [`pd_sigmeth_inlets`] leaves ignored ([`vcf_q_ctl`]).
+        Some((_, _, m)) if k == 0 && vcf_q_ctl(patch, n, ctl_src) => &m[..m.len() - 1],
         Some((_, _, m)) if k == 0 => m,
         _ => &[],
     };
@@ -1011,6 +1014,17 @@ fn ignored_sends(
         }
     }
     other.map(|w| format!("a `{}` message", w))
+}
+
+/// Whether `n` is a `vcf~` with a control edge into its q inlet 2: [`pd_sigmeth_inlets`] lowers no `clear` for it
+/// (the run-time queue that drives that q takes no carrier past Pd's inlets), so its `clear` stays ignored.
+fn vcf_q_ctl(patch: &Patch, n: &Node, ctl_src: &dyn Fn(usize) -> bool) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "vcf~"
+        && patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == n.index && e.dst_inlet == 2 && ctl_src(e.src_node))
 }
 
 /// The classes of [`sigmeth_class`] whose methods are lowered only from a message box that names them
@@ -1118,6 +1132,8 @@ pub(crate) fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
 ///   the two. A carrier nothing writes is left out (the kernel uses the creation value).
 /// * A `vcf~` with such a source (`ft1`) gets an added `[route ft1]` from it into its q inlet 2; an `osc~` / `phasor~`
 ///   with a message box naming `ft1` ([`boxed_meths`]) one into its phase inlet 1.
+/// * A `bp~` / `vcf~` with a message box naming `clear` gets a count carrier (`ClearGen`, inlet 5 / 3), into which each
+///   such box is wired.
 /// * A `hip~` with a message box naming `ft1` keeps its cutoff in a carrier (`HipFc`, the creation cutoff, feeding
 ///   inlet 2), into whose inlet 0 every control edge into the cutoff inlet 1 is re-pointed and into whose inlet 1 each
 ///   such box is wired; a `hip~` / `lop~` with a box naming `clear` gets a count carrier (`ClearGen`, inlet 3 / 2).
@@ -1172,6 +1188,38 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
             })
             .cloned()
             .collect();
+        // `bp~`'s / `vcf~`'s `clear` count carrier (`ClearGen`, their last carrier), from each message box naming it;
+        // their `ft1` / `ft2` below only from the sources that may send those. The run-time queue drives a `vcf~`'s q
+        // inlet 2 only while nothing reaches an inlet past Pd's (`params::q_vcf_target`), so a `vcf~` with a control
+        // edge there keeps its `clear` ignored; a `bp~`'s fc floats then go through its `BpFc` carrier instead of the
+        // queue's fc cell (`params::q_bp_target`, the same rule).
+        let mut cleared = false;
+        let msrc = if matches!(n.name.as_str(), "bp~" | "vcf~") {
+            let clear: Vec<&Edge> = msrc
+                .iter()
+                .filter(|e| names_meth(patch, e.src_node, "clear"))
+                .collect();
+            if !clear.is_empty() && !vcf_q_ctl(patch, n, &ctl_src) {
+                cleared = true;
+                let c = add(
+                    &mut p,
+                    n.index,
+                    "sig~",
+                    vec![Arg::Num(0.0)],
+                    vec![SIGMETH_TAG.to_string()],
+                );
+                p.edges.push(edge(c, 0, n.index, nin + nc - 1));
+                for e in clear {
+                    p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                }
+            }
+            let ft = &meths[..meths.len() - 1];
+            msrc.into_iter()
+                .filter(|e| src_sends(patch, e.src_node, ft).meth)
+                .collect()
+        } else {
+            msrc
+        };
         match n.name.as_str() {
             "bp~" => {
                 let ctl_in = |k: usize| {
@@ -1180,7 +1228,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         .iter()
                         .any(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
                 };
-                if msrc.is_empty() && !ctl_in(2) {
+                if msrc.is_empty() && !ctl_in(2) && !cleared {
                     continue;
                 }
                 let num = |j: usize| match n.args.get(j) {

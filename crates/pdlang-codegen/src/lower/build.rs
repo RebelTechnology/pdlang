@@ -2485,7 +2485,11 @@ fn bgm_osc_steps<'ctx>(
             let Some((nin, nc)) = super::eval::sigmeth_shape(&n.name) else {
                 continue;
             };
-            let cs = super::resolve::sigmeth_carriers(patch, n.index, nin, nc);
+            let mut cs = super::resolve::sigmeth_carriers(patch, n.index, nin, nc);
+            // A `bp~` without a lowered `clear` lists its fc / q carriers only.
+            if n.name == "bp~" && cs.get(2) == Some(&None) {
+                cs.truncate(2);
+            }
             if cs.iter().all(Option::is_none) {
                 continue;
             }
@@ -2976,6 +2980,21 @@ fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
             })
 }
 
+/// Whether the `bp~` / `vcf~` filter `node` has a lowered `clear` (its `ClearGen` carrier, the class's last one): its
+/// slot then has a seen-count word (eval.rs `sigmeth_clear_words`).
+fn sigmeth_clear_slot(patch: &Patch, node: usize) -> bool {
+    patch.compat.follows_pd()
+        && patch
+            .node(node)
+            .filter(|n| matches!(n.name.as_str(), "bp~" | "vcf~"))
+            .and_then(|n| super::eval::sigmeth_shape(&n.name))
+            .is_some_and(|(nin, nc)| {
+                super::resolve::sigmeth_carriers(patch, node, nin, nc)
+                    .last()
+                    .is_some_and(Option::is_some)
+            })
+}
+
 /// Phase 12b: the per-sample-coefficient user filters, biquad~, Pd's rpole~ / cpole~, cpole~ / czero~ /
 /// czero_rev~ (both modes) and hvcc's vcf~.
 #[allow(clippy::needless_borrow)]
@@ -3410,6 +3429,14 @@ fn bgm_filt_pd<'ctx>(
             builder.build_store(prev, zero).unwrap();
             let count = st.alloc(&builder, i32t.into(), &format!("pdbp{}_np", i));
             builder.build_store(count, i32t.const_zero()).unwrap();
+            // A lowered `clear` keeps its seen count in a cell of its own (`ym2`; eval.rs), else `ym2` is the count.
+            let seen = if sigmeth_clear_slot(patch, lops_order[i].0) {
+                let s = st.alloc(&builder, f32t.into(), &format!("pdbp{}_seen", i));
+                builder.build_store(s, zero).unwrap();
+                s
+            } else {
+                count
+            };
             FilterInstance {
                 kind: FilterKind::PdBp,
                 ym_ptr: last,
@@ -3421,7 +3448,7 @@ fn bgm_filt_pd<'ctx>(
                     xm1: last,
                     xm2: prev,
                     ym1: count,
-                    ym2: count,
+                    ym2: seen,
                     b0: gain,
                     b1: zero,
                     b2: zero,
@@ -3446,8 +3473,25 @@ fn bgm_filt_pd<'ctx>(
                     &format!("pdvcf{}_isr", i),
                 )
                 .unwrap();
-            let base = st.alloc_array(&builder, i32t, &format!("pdvcf{}_st", i), PD_VCF_WORDS);
+            // A lowered `clear` keeps its seen count in one more word, word `PD_VCF_WORDS` (eval.rs).
+            let clear = sigmeth_clear_slot(patch, lops_order[i].0);
+            let words = PD_VCF_WORDS + usize::from(clear);
+            let base = st.alloc_array(&builder, i32t, &format!("pdvcf{}_st", i), words);
             builder.build_store(base, zero).unwrap();
+            if clear {
+                builder
+                    .build_store(
+                        pd_osc_word(
+                            &builder,
+                            i32t,
+                            base,
+                            PD_VCF_WORDS as u64,
+                            &format!("pdvcf{}_seen", i),
+                        ),
+                        zero,
+                    )
+                    .unwrap();
+            }
             builder
                 .build_store(
                     pd_osc_word(&builder, i32t, base, 1, &format!("pdvcf{}_imp", i)),
