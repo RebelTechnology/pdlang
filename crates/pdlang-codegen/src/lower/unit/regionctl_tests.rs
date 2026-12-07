@@ -250,9 +250,18 @@ fn a_filter_method_or_scalar_in_a_region_builds() {
         )
     };
     let rows = [
-        format!("#X obj 10 40 vcf~ 3;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 2;\n", THROUGH),
-        format!("#X obj 10 40 rpole~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
-        format!("#X obj 10 40 rzero~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
+        format!(
+            "#X obj 10 40 vcf~ 3;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 2;\n",
+            THROUGH
+        ),
+        format!(
+            "#X obj 10 40 rpole~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n",
+            THROUGH
+        ),
+        format!(
+            "#X obj 10 40 rzero~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n",
+            THROUGH
+        ),
         clear("lop~ 500"),
         clear("hip~ 50"),
     ];

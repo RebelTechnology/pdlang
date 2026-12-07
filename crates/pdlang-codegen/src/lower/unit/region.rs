@@ -965,7 +965,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         // A control box inside the canvas runs when a message reaches it, as at the root (Pd's reblocking changes only
         // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
         // cell the region's run reads carries it ([`scalar_cell_inlet`]; a filter's coefficient cells,
-        // [`filter_coef_inlet`]), when it is a `line~`'s (the queue writes
+        // [`filter_coef_inlet`]; `lop~` / `hip~`'s `clear` count carrier, [`sends_only_clear`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
         // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
         // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
@@ -1390,8 +1390,8 @@ pub(in crate::lower) struct Body {
     /// ([`filt_count_word`]) to `64 - N` at each run's start, so the flush after its 64th counted sample falls after the
     /// run's last sample and not after every 64 samples of the run.
     filt_slots: Vec<usize>,
-    /// The filter nodes of [`Body::filt_slots`]. A float into a filter's method inlet (`bp~`'s q) reaches its kernel
-    /// through a value carrier the kernel looks up by node (`eval.rs` `sigmeth_md`), not a leaf of the graph:
+    /// The filter nodes of [`Body::filt_slots`]. A float into a filter's method inlet (`bp~`'s q) and a `clear` into
+    /// `lop~` / `hip~` reach its kernel through a value carrier the kernel looks up by node (`eval.rs` `sigmeth_md`), not a leaf of the graph:
     /// [`seed_ctl`] seeds those carriers too.
     filt_nodes: Vec<usize>,
 }
