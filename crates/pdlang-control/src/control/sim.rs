@@ -3361,6 +3361,13 @@ mod routetype_tests;
 #[path = "selmix_tests.rs"]
 mod selmix_tests;
 
+/// A list into a multi-case `sel` / `select` in the pd modes (its first atom; the empty list Pd's bang post) on the
+/// run-time queue, the static schedule and the timed path, against libpd's trace; hvcc mode keeps hvcc's
+/// `__switchcase`.
+#[cfg(test)]
+#[path = "sellist_tests.rs"]
+mod sellist_tests;
+
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
     if s == "stop" {
