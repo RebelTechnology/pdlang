@@ -268,6 +268,29 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
     Ok((name, ms32))
 }
 
+/// The `(name, ms)` of a `delwrite~` in the pd modes. Pd's `delwrite~ <sym> <float> <float>` (`A_DEFSYM, A_DEFFLOAT,
+/// A_DEFFLOAT`, d_delay.c:195-197): a missing delay time is 0, and `sigdelwrite_update` (d_delay.c:39-44) makes a
+/// line shorter than one sample (0 or negative ms) one sample long, which `pd_cn_bs` applies to the `ms` returned
+/// here. A non-finite delay time is refused; the name, a symbol delay time and extra args keep `delay_args`'s checks.
+pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), String> {
+    let name = match n.args.first() {
+        Some(pdparse::Arg::Sym(s)) if !s.contains('$') => s.clone(),
+        _ => return delay_args(n),
+    };
+    let ms = match n.args.get(1) {
+        None => 0.0f32,
+        Some(pdparse::Arg::Num(x)) if n.args.len() == 2 => arg_f32(*x),
+        _ => return delay_args(n),
+    };
+    if !ms.is_finite() {
+        return Err(format!(
+            "{} (node {}) delay time {} ms is not finite",
+            n.name, n.index, ms
+        ));
+    }
+    Ok((name, ms))
+}
+
 /// The `(name, ms)` of a `delread~` on a pd-mode table. Pd's `delread~ <sym> <float>`
 /// (`A_DEFSYM, A_DEFFLOAT`, d_delay.c): a missing delay is 0, and every finite delay is accepted (0, negative and
 /// longer than the line clamp, `pd_delay_samples`). The name checks are `delay_args`'s.
@@ -2168,7 +2191,13 @@ impl DelayPlan {
             #[allow(clippy::single_match)]
             match n.name.as_str() {
                 "delwrite~" => {
-                    let (name, wms) = delay_args(n)?;
+                    // The pd modes make every table Pd's line (`build_delreads`), whatever `hv_mode` says of the
+                    // order, so they take Pd's creation args too.
+                    let (name, wms) = if PD_DELAY_LOWERED && patch.compat.follows_pd() {
+                        delwrite_args_pd(n)?
+                    } else {
+                        delay_args(n)?
+                    };
                     if let Some(t) = plan.tables.iter().find(|t| t.name == name) {
                         return Err(format!(
                             "delwrite~ (node {}) table `{}` is already written by delwrite~ \
@@ -2830,6 +2859,8 @@ impl DelayPlan {
 }
 
 // Signal fan-in into `delwrite~`.
+#[cfg(test)]
+mod delw0_tests;
 #[cfg(test)]
 mod fanin_tests;
 #[cfg(test)]

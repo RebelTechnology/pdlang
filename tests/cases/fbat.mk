@@ -219,15 +219,17 @@ fbat-f81_rp20-hvcc:
 	refused $@ $^ 'rpole~ (object 0) inlet 2 is connected (from object 3); hvcc'"'"'s rpole~ has two signal inlets (0 = x, 1 = coefficient)'
 
 # f82_dw02: [osc~ 300]
-fbat-f82_dw02-libpd fbat-f82_dw02-pdlang:
-	refused $@ $^ 'delwrite~ (object 1) has no delay time: `delwrite~ <name> <ms>` is required (hvcc'"'"'s defaults are not verified)'
+fbat-f82_dw02-libpd fbat-f82_dw02-pdlang: golden/libpd/fbat-f82_dw02.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f82_dw02-hvcc:
 	refused $@ $^ 'delwrite~ (object 1) has no delay time: `delwrite~ <name> <ms>` is required (hvcc'"'"'s defaults are not verified)'
 
 # f82_dw03: [osc~ 300]
-fbat-f82_dw03-libpd fbat-f82_dw03-pdlang:
-	refused $@ $^ 'delwrite~ (object 1) delay time 0 ms must be a positive finite number (unverified otherwise)'
+fbat-f82_dw03-libpd fbat-f82_dw03-pdlang: golden/libpd/fbat-f82_dw03.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f82_dw03-hvcc:
 	refused $@ $^ 'delwrite~ (object 1) delay time 0 ms must be a positive finite number (unverified otherwise)'
