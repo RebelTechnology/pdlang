@@ -1,4 +1,26 @@
 # row	check	reason	reference (tab-separated). Every check below exact in cases/*.mk needs a line here.
+atyp_a_msg-libpd	trace-except	Pd posts "+~: no method for 'inf'" for the symbol message it drops; pdlang drops it with no post, the audio matches	docs/DESIGN-parser.md 2.24
+atyp_a_msg-pdlang	trace-except	Pd posts "+~: no method for 'inf'" for the symbol message it drops; pdlang drops it with no post, the audio matches	docs/DESIGN-parser.md 2.24
+atyp_i_nan-libpd	trace-except	Pd posts "+~: no method for 'nan'" for the symbol message it drops; pdlang drops it with no post, the audio matches	docs/DESIGN-parser.md 2.24
+atyp_i_nan-pdlang	trace-except	Pd posts "+~: no method for 'nan'" for the symbol message it drops; pdlang drops it with no post, the audio matches	docs/DESIGN-parser.md 2.24
+atyp_b_list-libpd	refused	the list `2 inf` holds the symbol `inf`, which the static loadbang schedule does not send into `+~` (Pd: "inlet: expected 'float' but got 'symbol'")	docs/DESIGN-parser.md 2.24
+atyp_b_list-pdlang	refused	the list `2 inf` holds the symbol `inf`, which the static loadbang schedule does not send into `+~` (Pd: "inlet: expected 'float' but got 'symbol'")	docs/DESIGN-parser.md 2.24
+atyp_j_minf-libpd	refused	the symbol message `-infinity` into `+~` is not lowered by the static loadbang schedule (Pd posts "no method for '-infinity'" and drops it)	docs/DESIGN-parser.md 2.24
+atyp_j_minf-pdlang	refused	the symbol message `-infinity` into `+~` is not lowered by the static loadbang schedule (Pd posts "no method for '-infinity'" and drops it)	docs/DESIGN-parser.md 2.24
+atyp_k_plus-libpd	refused	the symbol message `+5` into `+~` is not lowered by the static loadbang schedule (Pd posts "no method for '+5'" and drops it)	docs/DESIGN-parser.md 2.24
+atyp_k_plus-pdlang	refused	the symbol message `+5` into `+~` is not lowered by the static loadbang schedule (Pd posts "no method for '+5'" and drops it)	docs/DESIGN-parser.md 2.24
+atyp_e_dollar-libpd	refused	the symbol `inf` reaches an `unpack` (the list `inf 2` into `+~`), a value box the static loadbang schedule does not model	docs/DESIGN-parser.md 2.24
+atyp_e_dollar-pdlang	refused	the symbol `inf` reaches an `unpack` (the list `inf 2` into `+~`), a value box the static loadbang schedule does not model	docs/DESIGN-parser.md 2.24
+atyp_f_unpack-libpd	refused	the list `inf 2` into `unpack f f`, a value box the static loadbang schedule does not model (Pd: "unpack: type mismatch")	docs/DESIGN-parser.md 2.24
+atyp_f_unpack-pdlang	refused	the list `inf 2` into `unpack f f`, a value box the static loadbang schedule does not model (Pd: "unpack: type mismatch")	docs/DESIGN-parser.md 2.24
+atyp_g_pack-libpd	refused	the list `2 inf` into `pack 0 0`, a value box the static loadbang schedule does not model (Pd: "inlet: expected 'float' but got 'symbol'")	docs/DESIGN-parser.md 2.24
+atyp_g_pack-pdlang	refused	the list `2 inf` into `pack 0 0`, a value box the static loadbang schedule does not model (Pd: "inlet: expected 'float' but got 'symbol'")	docs/DESIGN-parser.md 2.24
+atyp_h_float-libpd	refused	the symbol message `inf` into `f`, a value box the static loadbang schedule does not model (Pd: "float: no method for 'inf'")	docs/DESIGN-parser.md 2.24
+atyp_h_float-pdlang	refused	the symbol message `inf` into `f`, a value box the static loadbang schedule does not model (Pd: "float: no method for 'inf'")	docs/DESIGN-parser.md 2.24
+atyp_c_sigarg-libpd	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd reads `[+~ inf]`'s argument as 0 (per-mode creation arguments are not built)	docs/DESIGN-parser.md 2.24
+atyp_c_sigarg-pdlang	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd reads `[+~ inf]`'s argument as 0 (per-mode creation arguments are not built)	docs/DESIGN-parser.md 2.24
+atyp_d_ctlarg-libpd	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd does not create `[+ inf]` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_d_ctlarg-pdlang	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd does not create `[+ inf]` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 netreceive-pdlang	refused	netreceive is outside the vanilla compliance scope (network objects)	docs/VANILLA-SCOPE.md
