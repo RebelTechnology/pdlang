@@ -702,19 +702,34 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
 }
 
 /// Is inlet `inlet` of the filter `d` one whose float sets a coefficient the region's run reads from the queue's cells:
-/// `lop~` / `hip~`'s cutoff (inlet 1) and `bp~`'s centre and q (inlets 1, 2), with no signal into the inlet. Pd reads
-/// `lop~`'s scalar once a run (`siglop_perf_scalar`, `src/d_filter.c` 169-193) and computes `hip~` / `bp~`'s
-/// coefficients when the float arrives (`sighip_ft1` 41-50, `sigbp_ft1` / `sigbp_ft2` 310-320) from the canvas's rate,
-/// so a float sent in any tick takes effect at the canvas's next run.
+/// `lop~` / `hip~`'s cutoff (inlet 1), `bp~`'s centre and q (inlets 1, 2), `vcf~`'s q (inlet 2) and `rpole~` /
+/// `rzero~`'s coefficient (inlet 1), with no signal into the inlet. Pd reads `lop~`'s scalar once a run
+/// (`siglop_perf_scalar`, `src/d_filter.c` 169-193) and computes `hip~` / `bp~`'s coefficients when the float arrives
+/// (`sighip_ft1` 41-50, `sigbp_ft1` / `sigbp_ft2` 310-320) from the canvas's rate; `vcf~` stores its q when the float
+/// arrives (`sigvcf_ft1`, `src/d_osc.c` 323-328) and its kernel computes the coefficients from it each block; `rpole~`
+/// / `rzero~`'s coefficient inlet is a signal inlet whose float is its scalar (`sigrpole_new`, `src/d_filter.c`
+/// 591-593; `sigrzero_new` the same), which Pd's DSP chain copies into the inlet's signal while no signal is
+/// connected: the message-driven `sig~` the pd-mode desugar puts in front of it. So a float sent in any tick takes
+/// effect at the canvas's next run.
 fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
     let ok = match d.name.as_str() {
-        "lop~" | "hip~" => inlet == 1,
+        "lop~" | "hip~" | "rpole~" | "rzero~" => inlet == 1,
         "bp~" => matches!(inlet, 1 | 2),
+        "vcf~" => inlet == 2,
         _ => false,
     };
     ok && !p.edges.iter().any(|e| {
         e.dst_node == d.index && e.dst_inlet == inlet && p.node(e.src_node).is_some_and(is_signal)
     })
+}
+
+/// Is the control box `s` the message box `[clear(`: into `lop~` / `hip~`'s left inlet it is
+/// their `clear` method (`siglop_clear` / `sighip_clear`, `src/d_filter.c` 165, 122: the state `c_x` becomes 0 between
+/// DSP runs), which the pd-mode desugar lowers to a count carrier the kernel compares at each sample
+/// (`eval.rs` `sigmeth_clear`); the region's run seeds that carrier ([`seed_ctl`]), so the state is cleared at the
+/// canvas's next run, as in Pd.
+fn sends_only_clear(s: &pdparse::Node) -> bool {
+    s.name == "msg" && matches!(s.body.as_slice(), [t] if t == "clear")
 }
 
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
@@ -961,9 +976,12 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
                 e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet)
             }
             "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
-            "lop~" | "hip~" | "bp~" if filter_coef_inlet(p, d, e.dst_inlet) => {
+            "lop~" | "hip~" | "bp~" | "vcf~" | "rpole~" | "rzero~"
+                if filter_coef_inlet(p, d, e.dst_inlet) =>
+            {
                 !sends_non_float(s, e.src_outlet)
             }
+            "lop~" | "hip~" if e.dst_inlet == 0 => sends_only_clear(s),
             _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
         };
         if within(p, canvas_of(d.index), c)
@@ -1451,6 +1469,19 @@ fn seed_ctl<'ctx>(
                 cache.insert(
                     lop_coef_key(*slot, j),
                     ld(qwc(env.builder, q.base, *w + j, "reg.qlop.p")),
+                );
+            }
+        }
+        // A queue-driven `vcf~`'s stored q (`sigvcf_ft1`), as the root's loop reads it.
+        for (slot, w) in q
+            .vcf_words
+            .iter()
+            .filter(|(s, _)| body.filt_slots.contains(s))
+        {
+            for j in 0..3 {
+                cache.insert(
+                    vcf_coef_key(*slot, j),
+                    ld(qwc(env.builder, q.base, *w + j, "reg.qvcf.p")),
                 );
             }
         }
