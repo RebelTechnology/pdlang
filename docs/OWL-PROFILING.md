@@ -2835,7 +2835,8 @@ cycle gap is given.
    cycles a block of 32 on the M7.
 2. **FX2, an idle `line~`'s run** (FmDronePoly: the run header's 283 instructions, 48 a `line~`, its run state
    whether it ramps or not). Estimated gain: up to about 390 cycles a block of 32 (the run's 463 less complexoscV2's
-   75), 6% of the gap; less at bigger blocks. Exact.
+   75), 6% of the gap; less at bigger blocks. Exact. Built and measured in section 33: 566 cycles a block of 32 on
+   the M7 with every `line~` idle (the run 276, the sample loop 9 a sample), 317 with every `line~` ramping.
 3. **No exact fix found**: `vd~` (Pd's algorithm, section 27.2; +54 IR a sample for two), `tabread4~` (Pd's 4-point
    form, +20 IR) and the message path (both modes queue and deliver the same five messages).
 
@@ -2950,3 +2951,85 @@ ci/container.sh run bash harness/irdiff_mode.sh <mode> $SCRATCH_DIR/pdlang_base 
 
 `<ev>` is this measurement's work directory: `meas.diff`, the gate logs, `lich/` (`lc_*`, `mca_{base,var}/`,
 `blk_{base,var}/`, their logs, `model.txt`) and the irdiff logs.
+
+## 33. The pd modes' idle `line~` in the block loop's run: no run state (static, pdlang `b5735e0fc` -> this change, M7 and M4)
+
+**What changed.** A pd-mode `line~` stepped in the block loop's runs (section 25; the queue's and the static
+schedule's) computed its whole run state in every run's header: the retarget's `biginc` (an fdiv), the tick-start
+step's selects and three cell stores, and at the run's end its tick-end step and three more stores, whether it ramped
+or not. A run is idle when no ticks are left once its tick start has consumed a pending retarget (a retarget pending
+at a tick start always leaves ticks, and no delivery reaches a run's samples). Then every sample outputs `target`,
+`biginc`, `inc` and the retarget keep their values, `value` becomes `target` where the run starts a tick, the tick-end
+step changes nothing, and `f` is dead (a tick start with ticks left sets `f = value` before any read; within a tick
+only a ramping run reads it, and pdlang mode's mid-tick ramp sets it when it starts the ramp). So the run start
+(`rt::emit_pd_line_run_start`) loads `ticksleft`, the retarget and `target`, tests for ticks left and branches: a
+ramping run takes `<line>.ramp` (the `biginc` and the tick-start step, as before), an idle one `<line>.idle` (a select
+and a store of `value`); the run end (`rt::emit_pd_line_run_end`) writes the cells behind the same test (`<line>.w`).
+Each `line~` branches on its own (no body copy: the sample loop is one body, as before, and nothing multiplies with
+the `hip~` and `tabwrite~` copies). Every output sample and every cell a later run reads are as before.
+`lower/abi/lnidle_tests.rs` renders, on the JIT in both pd modes, the queue's host `line~` (ramps whose `biginc` steps
+miss their target, then idle; a ramp at a tick start retargeted mid-tick inside a run; jumps mid-tick and into a
+ramp) beside a `del`-driven `line~` that idles while the other ramps, and the static schedule's two `line~`s ramping
+and idling in turn, over host calls of 1, 32, 64, 100 and mixed frames: each channel is the model's (`PdLine`) bit
+for bit. The test fails on a mutant whose idle tick start leaves `value` as it is.
+
+**An idle `line~`'s run state** (FmDronePoly, the M7's `-O2` IR of the first queue `line~`): the test
+
+```llvm
+  %qpdln_irt = load i32, ptr %sunkaddr1431          ; the retarget
+  %qpdln_iret = and i1 %39, %qpdln_irnz              ; consumed where the run starts a tick (%39: blk.low == 0)
+  %qpdln_itl0 = load i32, ptr %splitgep718           ; ticksleft
+  %qpdln_itl1 = select i1 %qpdln_iret, i32 %qpdln_irt, i32 %qpdln_itl0
+  %qpdln_ihas.not = icmp eq i32 %qpdln_itl1, 0
+  %qpdln_itg = load float, ptr %sunkaddr1432         ; target
+  %qpdln_iv0 = load float, ptr %sunkaddr1433         ; value
+  br i1 %qpdln_ihas.not, label %qpdln.idle, label %qpdln.ramp
+qpdln.idle:
+  %qpdln_iv = select i1 %44, float %qpdln_itg, float %qpdln_iv0
+  store float %qpdln_iv, ptr %sunkaddr1438
+  br label %qpdln.join
+```
+
+and llc's idle block of the second queue `line~` (`qpdln.idle51`) on the M7 is seven instructions (a `cmp`, a `vseleq.f32`, a `vstr` of `value`, two moves and
+two spills); the test is about 15 before it, and the run end's `cbz` past the line's write-back (`pdln<k>e.wj`). The
+ramping path keeps the old state, with the `vdiv.f32`, about 30 instructions a `line~`.
+
+**The loop census** (IR / asm a sample, base -> this change; hvcc mode and complexoscV2, which holds no `line~`, do not
+move): FmDronePoly M7 pdlang 366 / 429 -> 366 / 427, libpd 376 / 430 -> 376 / 428; M4 pdlang 398 / 566 -> 398 / 558,
+libpd 408 / 615 -> 408 / 619.
+
+**The block** (FmDronePoly pdlang mode, llvm-mca cycles, section 31's model; the run with every `line~` idle, and in
+brackets with every `line~` ramping, `blocks.sh`'s `run` and `runramp`; base -> this change):
+
+| Path | M7 | M4 |
+|---|---|---|
+| a sample (llc's loop) | 447.02 -> 438.02 (425 -> 427 instructions) | 568.01 -> 564.01 (566 -> 563) |
+| a call | 48.00 -> 48.00 | 60.01 -> 57.01 |
+| a run (header and tail, no message) | 480.02 -> 204.02 [453.02] | 620.01 -> 302.01 [553.01] |
+| a tick end (the flush) | 72.02 -> 69.02 | 106.01 -> 106.01 |
+| block of 32: the model | 14,869 -> 14,303 [14,552] | 18,909 -> 18,460 [18,711] |
+| block of 64 | 29,209 -> 28,354 [28,603] | 37,139 -> 36,562 [36,813] |
+| block of 128 | 58,371 -> 56,661 [57,159] | 74,217 -> 73,066 [73,568] |
+| gap to hvcc mode at 32 | +2,932 -> +2,366 (hvcc 11,937) | -12,487 -> -12,936 (hvcc 31,396) |
+
+So with every `line~` idle a block of 32 drops by 566 cycles on the M7 (3.8%; the run 276, the sample loop 9 a
+sample, the flush 3), 19% of FmDronePoly's gap to hvcc mode, above section 31's estimate of 390 (the sample loop also
+moved); with every `line~` ramping by 317 (the run 27 cycles cheaper even then). On the M4 449 and 198. The run's
+saving is per run, so a smaller share at bigger blocks (855 at 64 on the M7). libpd mode's sample loop moves the other
+way by register allocation (llc's loop M7 413 -> 435 instructions, 439.02 -> 444.02 cycles; M4 546 -> 568, 549.01 ->
+568.01, five more `vstr` spills a sample); its run path (`blk.join` in place of `q.done`) is not on `blocks.sh`'s
+lists, so its run is not measured here. `.text`: M7 pdlang 15,920 (`pdlang_process` 8,308) -> 16,008 (8,400), libpd
+14,336 (7,868) -> 14,424 (7,960); M4 pdlang 15,908 (7,398) -> 15,872 (7,362), libpd 14,276 (7,064) -> 14,420 (7,208).
+The device re-measure is the operator's.
+
+```sh
+# base release from a worktree of b5735e0fc, branch release (own target dirs), copied; section 31's scripts with
+# blocks.sh's run paths for the idle and ramping line~ (<ev>/lich/blocks.sh)
+cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
+ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
+ci/container.sh run bash harness/irdiff_mode.sh <libpd|pdlang> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
+  $SCRATCH_DIR/ird_<mode> --sel 'line~'
+```
+
+`<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `meas/` (`model.txt`, the census,
+mca and block logs) and the irdiff logs.
