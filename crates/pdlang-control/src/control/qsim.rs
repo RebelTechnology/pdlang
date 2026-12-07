@@ -4,6 +4,7 @@ use super::host::{
     PD_NBX_SET_REFUSAL, PD_UNTIL_UNSTOPPED_REFUSAL, QUEUE_DEPTH_REFUSAL, QUEUE_FLAT_STMTS_REFUSAL,
     QUEUE_LOOP_REFUSAL, QUEUE_TARGETS_REFUSAL,
 };
+use super::msg::PdTrigL;
 use super::prims::{PD_LIST_FROMSYM, PD_LIST_SYM_QUEUE_REFUSAL, PD_LIST_TOSYM};
 use super::symvals::{
     pd_bang_qpost, pd_no_bang_box_q, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost,
@@ -1022,7 +1023,7 @@ impl<'a> QSim<'a> {
         match n.name.as_str() {
             "t" | "trigger" => {
                 let casts = if self.p.compat.follows_pd() {
-                    super::msg::trigger_casts_s(n)
+                    super::msg::trigger_casts_pd(n, true)
                 } else {
                     trigger_casts(n)
                 };
@@ -1114,7 +1115,7 @@ impl<'a> QSim<'a> {
                     || float_obj_value(m).is_some()
                     || FLOAT_ONLY.contains(&m.name.as_str())
                     || ((m.name == "t" || m.name == "trigger")
-                        && trigger_casts(m)
+                        && super::msg::trigger_casts_mode(m, self.p.compat.follows_pd())
                             .ok()
                             .and_then(|c| c.get(so).copied())
                             .map(|c| matches!(c, Cast::F | Cast::B))
@@ -1138,7 +1139,9 @@ impl<'a> QSim<'a> {
         let a_outlet = m.kind == NodeKind::Object
             && (m.name == "t" || m.name == "trigger")
             && matches!(
-                trigger_casts(m).ok().and_then(|c| c.get(so).copied()),
+                super::msg::trigger_casts_mode(m, self.p.compat.follows_pd())
+                    .ok()
+                    .and_then(|c| c.get(so).copied()),
                 Some(Cast::A)
             );
         depth > 0
@@ -5190,9 +5193,10 @@ impl<'a> QSim<'a> {
         let nm = n.name.as_str();
         match nm {
             "t" | "trigger" => {
-                // libpd / pdlang mode lowers Pd's `s` outlet (symvals.rs); hvcc mode keeps the queue's refusal.
+                // libpd / pdlang mode lowers Pd's `s` (symvals.rs) and `l` outlets; hvcc mode keeps the queue's
+                // refusal.
                 let casts = if self.p.compat.follows_pd() {
-                    super::msg::trigger_casts_s(n)?
+                    super::msg::trigger_casts_pd(n, true)?
                 } else {
                     trigger_casts(n)?
                 };
@@ -5211,6 +5215,23 @@ impl<'a> QSim<'a> {
                         }
                         // hvcc mode: trigger_casts never yields `s` (the queue keeps its refusal).
                         Cast::S => return Err(cerr(n, TRIGGER_S_REFUSAL)),
+                        // Only from `trigger_casts_pd` (the pd modes).
+                        Cast::L => match pd_trigger_ql(msg) {
+                            PdTrigL::List(m) => self.emit(node, k, &m, out, depth)?,
+                            PdTrigL::Generic => self.push(
+                                out,
+                                QStmt::Print {
+                                    label: "error".to_string(),
+                                    atoms: super::msg::pd_trigger_any_words()
+                                        .into_iter()
+                                        .map(QAtom::Sym)
+                                        .collect(),
+                                },
+                            )?,
+                            PdTrigL::BadArg => {
+                                return Err(cerr(n, super::symvals::PD_TRIGGER_L_BADARG_REFUSAL))
+                            }
+                        },
                         Cast::F => {
                             // libpd / pdlang mode, Pd's `trigger_list` float outlet
                             // (`pd_trigger_qf`); hvcc mode sends only a float.
@@ -6174,8 +6195,6 @@ fn sched_delays(body: &[QStmt], out: &mut Vec<u32>) {
     }
 }
 
-/// The run-time form of [`super::sim::pd_trigger_f`]: what a libpd / pdlang-mode
-/// `[trigger]`'s `f` outlet sends for `msg` (`None`: nothing, Pd's `trigger_anything`).
 /// A message into a pd-mode binop as Pd's binop methods see it (`binop1_bang` /
 /// `binop1_float`, `pd_defaultlist` -> `obj_list`): `list a b ..` is the list `a b ..` (an empty one a bang), `float
 /// a ..` the float `a` (no f2), `bang ..` a bang. None = Pd sends nothing (a list or float whose first atom is a
@@ -6198,6 +6217,8 @@ pub(super) fn pd_binop_qmsg(msg: &[QAtom]) -> Option<Vec<QAtom>> {
     }
 }
 
+/// The run-time form of [`super::sim::pd_trigger_f`]: what a libpd / pdlang-mode
+/// `[trigger]`'s `f` outlet sends for `msg` (`None`: nothing, Pd's `trigger_anything`).
 pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
     let first_f = |rest: &[QAtom]| match rest.first() {
         Some(QAtom::F(v)) => v.clone(),
@@ -6214,6 +6235,37 @@ pub(super) fn pd_trigger_qf(msg: &[QAtom]) -> Option<QV> {
         // A run-time selector is refused before it reaches a trigger (takes_sym_id).
         Some(QAtom::Id(_)) => None,
     }
+}
+
+/// The run-time form of [`super::sim::pd_trigger_l`]: what a libpd / pdlang-mode `[trigger]`'s `l` outlet does
+/// with `msg` (src/x_connective.c `trigger_list` / `trigger_anything`): the list a `[list <atoms>(` box sends for
+/// the atoms `trigger_list` takes ([`pd_box_list`]), or Pd's post for another selector.
+pub(super) fn pd_trigger_ql(msg: &[QAtom]) -> PdTrigL<QAtom> {
+    let atoms = match msg {
+        [] | [QAtom::Bang, ..] => Vec::new(),
+        [QAtom::F(_), ..] => msg.to_vec(),
+        [QAtom::Sym(s), rest @ ..] => match s.as_str() {
+            "bang" => Vec::new(),
+            "list" => rest.to_vec(),
+            // `pd_typedmess` (src/m_class.c lines 1015-1062): `float` with no argument is 0; `symbol` without a
+            // symbol argument the empty symbol.
+            "float" => match rest.first() {
+                None => vec![QAtom::F(QV::K(0.0))],
+                Some(QAtom::F(v)) => vec![QAtom::F(v.clone())],
+                Some(_) => return PdTrigL::BadArg,
+            },
+            "symbol" => match rest.first() {
+                Some(x @ (QAtom::Sym(_) | QAtom::Id(_))) => vec![x.clone()],
+                _ => vec![QAtom::Sym(String::new())],
+            },
+            _ => return PdTrigL::Generic,
+        },
+        // A run-time selector: `trigger_anything` (the queue refuses it before the casts, `send_flow`).
+        [QAtom::Id(_), ..] => return PdTrigL::Generic,
+    };
+    let mut m = vec![QAtom::Sym("list".to_string())];
+    m.extend(atoms);
+    PdTrigL::List(pd_box_list(m))
 }
 
 /// A message into a built `array` box that is neither a bang nor a float (inlet 0), nor a

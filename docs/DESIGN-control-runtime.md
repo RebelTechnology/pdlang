@@ -465,7 +465,10 @@ refused; it is measured for twenty-one, which are lifted:
   `$1` is the symbol, a selector is dropped), and `set` replaces its contents (`message_set`; `add`, `add2`, `addcomma`, `addsemi`,
   `adddollar`, `adddollsym` and `click` are refused by name, as is a `set` into a box with `,` / `;` parts). `trigger` is Pd's
   `trigger_list` / `trigger_anything` (an `s` outlet sends the first atom's symbol, `float` for a float; an anything into an `f` or
-  `s` outlet is refused with Pd's post). The boxes that take a symbol: a message box, `print`, `trigger`, `send`, `bang`, `symbol`,
+  `s` outlet is refused with Pd's post; an `l` outlet sends the message's atoms as the list a `[list <atoms>(` box sends, a bang the
+  empty list, and answers an anything with Pd's `trigger: generic messages can only be converted to 'b' or 'a'` post, on this
+  schedule, the timed path and the run-time queue; `msg::trigger_casts_pd` reads each cast by its first character, as
+  `trigger_new` does, and refuses a pointer outlet `p` and a character Pd does not know with Pd's reason). The boxes that take a symbol: a message box, `print`, `trigger`, `send`, `bang`, `symbol`,
   a symbol-slot `pack`, the `list` objects, `sel` / `route`, Pd's `random` and `until`, and an embedded `soundfiler`; a symbol into
   any other box is refused naming it (a box that takes numbers: Pd posts "no method" or "inlet: expected 'float'"). A message box
   whose direct target is not one of them (nor a box every path of which reaches a `print`) keeps its old refusal. hvcc mode keeps
@@ -961,7 +964,9 @@ WARNING_EMPTY_OBJECT (PdParser.py). An empty object with no connection counts as
 too").** A top-level `inlet~` / `outlet~` (PdGraph.validate_configuration, ERROR_NO_TOPLEVEL_SIGNAL_LETS); two
 extern receivers of one kind (`r <name> @hv_param` input parameter, `@hv_event` input event) whose names are
 equal upper-cased (compiler.py check_extern_name_conflicts); a trigger cast other than `a b f s`
-(PdTriggerObject, ERROR_TRIGGER_ABFS; pdlang's `s` refusal keeps its own text, since hvcc has `s`). A
+(PdTriggerObject, ERROR_TRIGGER_ABFS; pdlang's `s` refusal keeps its own text, since hvcc has `s`), in hvcc mode:
+libpd and pdlang mode read Pd's casts (`a b f l s`, by the first character; `msg::trigger_casts_pd`) and refuse `p`
+and an unknown cast with vanilla Pd's reason, not hvcc's. A
 dac~-less patch reports such a diagnostic like any other (a lone `t f 1 2 b a e`): the lowering has no dac~-less
 refusal of its own (docs/STATE-ABI.md, "No dac~"). `pack s f` names ERROR_PACK_FLOAT_ARGUMENTS.
 
@@ -2114,7 +2119,8 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    element 0 a bang -> the SYMBOL `bang`, a float -> the SYMBOL `float`, a symbol -> the message as is, a hash ->
    nothing. Built on the static schedule (`control::Cast::S`, `cast_s`): only for a trigger whose every edge (at least
    one) goes straight to a `print` inlet 0 (`trigger_s_to_print`), so the symbol messages reach nothing but the print
-   hook, as print-only symbol atoms. Anything else keeps `trigger cast `s` is not supported (only a, b, f)` (rows
+   hook, as print-only symbol atoms (hvcc mode; the pd modes' casts are Pd's, `l` included: section 11, "Symbols at load").
+   Anything else keeps `trigger cast `s` is not supported (only a, b, f)` (rows
    herr35_h18 -- outlet 3 into a `del` -- and new `e72b`); the run-time queue keeps it too. Forms: f71_tr06 / tr07 /
    tr08 / tr16 MATCH native + wasm vs golden and hvcc NONE + emcc (`logs/phaseB_ctl_step3.log`); probes p72d (bang /
    float / `symbol dog` / `foo bar` / `stop`), p72e (`t b s f a` on `symbol stop` and on 5) PASS; n72a (`s` as `a`)
@@ -3375,8 +3381,10 @@ irdiff, hvcc mode: 0 differing). In `QSim` (`control/qsim.rs`, the code in `cont
 - **Message boxes.** `send_msg_box` reads `$k` from `symvals::pd_dollar_args`: a `symbol` message's argument, or a
   message holding an id without its selector (Pd's `message_symbol` / `message_list`). A `$1` that is an id at the
   head of the result makes a message whose selector is a run-time symbol (`QAtom::Id` at element 0).
-- **`trigger`.** The pd modes take the casts with `s` (`msg::trigger_casts_s`); an `s` outlet sends
-  `symbol <first atom>` (`QSim::pd_trigger_s`). A message with a run-time selector converts only to `a` / `b`.
+- **`trigger`.** The pd modes take Pd's casts, `s` and `l` included (`msg::trigger_casts_pd`); an `s` outlet sends
+  `symbol <first atom>` (`QSim::pd_trigger_s`), an `l` outlet the message's atoms as a list (`qsim::pd_trigger_ql`)
+  or, for another constant selector, Pd's `trigger_anything` post. A message with a run-time selector converts only
+  to `a` / `b`.
 - **`route`.** Before hvcc's `__switchcase` logic, `QSim::pd_route_sym` takes a `symbol` message (a `symbol`
   argument's case receives `symbol x`, sent from its `__slice`'s outlet so the slice does not drop the selector;
   otherwise the reject outlet) and a run-time selector (`sel_id`'s compare chain over the symbol arguments, each case

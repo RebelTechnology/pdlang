@@ -1718,8 +1718,14 @@ impl ControlPlan {
                     return Err(cerr(n, "line~ creation arguments are not supported"))
                 }
                 "t" | "trigger" => {
-                    // On the pd modes' static schedule an `s` outlet is Pd's (`Sim::pd_trigger`), wherever it leads.
-                    if (patch.compat.follows_pd() && !timed) || trigger_s_to_print(patch, out, n) {
+                    // The pd modes read Pd's casts (`l` included) on every path; on their static schedule an `s`
+                    // outlet is Pd's (`Sim::pd_trigger`), wherever it leads.
+                    if patch.compat.follows_pd() {
+                        super::msg::trigger_casts_pd(
+                            n,
+                            !timed || trigger_s_to_print(patch, out, n),
+                        )?;
+                    } else if trigger_s_to_print(patch, out, n) {
                         trigger_casts_s(n)?;
                     } else {
                         trigger_casts(n)?;

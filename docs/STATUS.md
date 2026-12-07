@@ -496,6 +496,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `sample-clock` (pdlang mode): a host message at its own sample; `del` `metro` `pipe` `line` on Pd's tick rule, integer sample clock | PASS |
 | A control binop keeps its left operand; a bang into its left inlet sends `f1 op f2`, static and run-time | PASS |
 | `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
+| `trigger`'s `l` outlet (libpd / pdlang): Pd's trigger_list, the message's atoms as a list (a bang the empty list); another selector posts | PASS |
 | A float into `sel` / `route` (libpd / pdlang) as libpd's `==`: both zeros equal, a NaN takes a float box's first case, its symbol case is 0 | PASS |
 | A one-case `sel` / `route` with its right inlet wired (libpd / pdlang, queue): libpd's `==` (a NaN matches); a host non-float posts as Pd | PASS |
 | A one-case symbol `route` with its right inlet wired (libpd / pdlang, queue): Pd's symbol inlet sets the case | PASS |
