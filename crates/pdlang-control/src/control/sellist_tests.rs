@@ -98,13 +98,20 @@ fn body(src: &str, msg: &str, sel: &str, last: usize) -> String {
     b
 }
 
-const FLOAT_MSG: &str = "list 2 \\, list foo \\, list \\, list 2 7 \\, list foo 1 \\, list 7 2 \\, 7 2 \\, 2";
+const FLOAT_MSG: &str =
+    "list 2 \\, list foo \\, list \\, list 2 7 \\, list foo 1 \\, list 7 2 \\, 7 2 \\, 2";
 const SYM_MSG: &str = "list foo \\, list 2 \\, list \\, list foo bar \\, list 2 foo \\, list bar 2";
 
 fn float_expect() -> Vec<String> {
     let mut v = s(&["P1: bang", "P2: symbol foo"]);
     v.push(post());
-    v.extend(s(&["P1: bang", "P2: symbol foo", "P2: 7", "P2: 7", "P1: bang"]));
+    v.extend(s(&[
+        "P1: bang",
+        "P2: symbol foo",
+        "P2: 7",
+        "P2: 7",
+        "P1: bang",
+    ]));
     v
 }
 
@@ -217,7 +224,10 @@ fn a_one_case_sel_takes_a_one_atom_list_as_its_atom() {
 #[test]
 fn hvcc_mode_keeps_hvccs_switchcase() {
     // hvcc's `__switchcase` compares element 0 of the message as it is: `list 2 7` leaves the reject outlet whole.
-    let p = plan(&body("loadbang", "list 2 7", "sel 0 2", 2), CompatMode::Hvcc);
+    let p = plan(
+        &body("loadbang", "list 2 7", "sel 0 2", 2),
+        CompatMode::Hvcc,
+    );
     let got = prints(&p.root_ops);
     assert_eq!(got.len(), 1, "{:?}", got);
     assert!(got[0].starts_with("P2: "), "{:?}", got);
@@ -232,7 +242,10 @@ fn the_list_reductions_of_both_paths_agree() {
     let qf = |x: f32| QAtom::F(QV::K(x));
     let qs = |x: &str| QAtom::Sym(x.to_string());
     assert_eq!(pd_sel_list(&[sy("list")], true), Some(vec![MAtom::Bang]));
-    assert_eq!(pd_sel_list(&[sy("list"), f(2.0)], false), Some(vec![f(2.0)]));
+    assert_eq!(
+        pd_sel_list(&[sy("list"), f(2.0)], false),
+        Some(vec![f(2.0)])
+    );
     assert_eq!(
         pd_sel_list(&[sy("list"), sy("foo"), f(1.0)], true),
         Some(vec![sy("symbol"), sy("foo")])
@@ -246,7 +259,13 @@ fn the_list_reductions_of_both_paths_agree() {
         pd_sel_list_q(&[qs("list"), qs("foo"), qf(1.0)], true),
         Some(vec![qs("symbol"), qs("foo")])
     );
-    assert_eq!(pd_sel_list_q(&[qf(7.0), qf(2.0)], true), Some(vec![qf(7.0)]));
+    assert_eq!(
+        pd_sel_list_q(&[qf(7.0), qf(2.0)], true),
+        Some(vec![qf(7.0)])
+    );
     assert_eq!(pd_sel_list_q(&[qf(7.0), qf(2.0)], false), None);
-    assert_eq!(pd_sel_list_q(&[qs("list"), qf(2.0)], false), Some(vec![qf(2.0)]));
+    assert_eq!(
+        pd_sel_list_q(&[qs("list"), qf(2.0)], false),
+        Some(vec![qf(2.0)])
+    );
 }

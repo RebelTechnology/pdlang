@@ -7,8 +7,8 @@ use super::host::{
 use super::prims::{PD_LIST_FROMSYM, PD_LIST_SYM_QUEUE_REFUSAL, PD_LIST_TOSYM};
 use super::symvals::{
     pd_bang_qpost, pd_no_bang_box_q, pd_no_bang_entry, pd_pack_has_sym_slot, pd_sel_bang_qpost,
-    pd_sel_has_method, pd_sel_list_q, pd_sel_nomethod_qpost, PD_ROUTE1, PD_SEL1, PD_SEL_ANY_REFUSAL,
-    PD_TRIGGER_ANY_REFUSAL,
+    pd_sel_has_method, pd_sel_list_q, pd_sel_nomethod_qpost, PD_ROUTE1, PD_SEL1,
+    PD_SEL_ANY_REFUSAL, PD_TRIGGER_ANY_REFUSAL,
 };
 use super::{
     binop_arg_mode, binop_eval, binop_of, binop_of_mode, c_float_literal, case_hash, cerr,
