@@ -4,8 +4,9 @@
 //! connected there; with a signal connected the float is ignored (dropped, with its warning), as in Pd; hvcc mode
 //! drops it as before (the unary classes: refuses it, except a float into `tabread~` / `tabread4~`'s index, which
 //! hvcc drops too). The filters' left-inlet methods ([`pd_sigmeth_inlets`]). The
-//! rows vs libpd: the compliance suite's p340 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p340*`) and its
-//! covsigin rows (`tests/cases/covsigin.mk`).
+//! rows vs libpd: the compliance suite's p340 rows (`tests/cases/vanobj.mk`, `tests/patches/vanobj/p340*`), its
+//! covsigin rows (`tests/cases/covsigin.mk`) and its mainsig rows (`tests/cases/mainsig.mk`: `env~`, `log~ <base>`,
+//! `biquad~` and the sinks).
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -1075,4 +1076,138 @@ fn fexpr_clear_and_set_get_act_carriers() {
     );
     assert_eq!(sigmeth_act(FxAct(1), "stop", arg(MethArg::Missing)), None);
     assert!(!FxAct(0).takes_floats());
+}
+
+/// The main-inlet classes beyond the unary maths whose float [`pd_unary_sigscalar`] keeps, and whether their `sig~` is
+/// marked as no Pd object for the DSP-order models (`Patch::tabosc_scalar_sigs`).
+const MAINSIG: [(&str, bool); 9] = [
+    ("env~", true),
+    ("env~ 256", true),
+    ("log~ 2", false),
+    ("biquad~ 0.5 0 1 0 0", false),
+    ("dac~", false),
+    ("s~ x", true),
+    ("send~ x", true),
+    ("throw~ x", true),
+    ("delwrite~ d 100", true),
+];
+
+/// The `sig~` nodes `insert_binop_vars` added in front of node 0 (in [`pp`], `env~`'s control outlet into the `dac~`
+/// gets a `sig~` of the `dac~`'s own).
+fn sigs_into_0(r: &Patch) -> Vec<&Node> {
+    new_sigs(r)
+        .into_iter()
+        .filter(|s| {
+            r.edges
+                .iter()
+                .any(|e| e.src_node == s.index && e.dst_node == 0)
+        })
+        .collect()
+}
+
+/// A float into the main inlet of `env~`, `log~ <base>`, `biquad~` and the sinks with no signal there is its Pd scalar
+/// in the pd modes; beside a signal it is ignored, with its warning. hvcc mode: `env~` drops it as before (hvcc's
+/// plain `[inlet~]`), the others keep the edge (the control plan refuses it). An argument-less `log~` keeps the edge
+/// in every mode (Pd does not promote its left scalar).
+#[test]
+fn a_float_into_a_main_inlet_is_its_scalar() {
+    for mode in PD_MODES {
+        for (obj, unsorted) in MAINSIG {
+            let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, false, mode));
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, obj, w);
+            let r = insert_binop_vars(&q);
+            let sigs = sigs_into_0(&r);
+            assert_eq!(sigs.len(), 1, "{:?} {}: one sig~", mode, obj);
+            let v = sigs[0].index;
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == 4 && e.dst_node == v && e.dst_inlet == 0));
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == v && e.dst_node == 0 && e.dst_inlet == 0));
+            assert!(!r.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+            assert_eq!(
+                r.tabosc_scalar_sigs.contains(&v),
+                unsorted,
+                "{:?} {}",
+                mode,
+                obj
+            );
+            let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, true, mode));
+            assert_eq!(w.len(), 1, "{:?} {}: {:?}", mode, obj, w);
+            assert!(
+                w[0].line().contains("is ignored, as in Pd"),
+                "{:?} {}: {:?}",
+                mode,
+                obj,
+                w
+            );
+            assert!(!q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+            assert!(sigs_into_0(&insert_binop_vars(&q)).is_empty(), "{}", obj);
+        }
+        let (q, w) = drop_plain_inlet_messages_named(&pp("log~", 0, false, mode));
+        assert!(w.is_empty(), "{:?}", w);
+        assert!(q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0));
+        assert!(sigs_into_0(&insert_binop_vars(&q)).is_empty());
+    }
+    for (obj, _) in MAINSIG {
+        let (q, w) = drop_plain_inlet_messages_named(&pp(obj, 0, false, CompatMode::Hvcc));
+        let env = obj.starts_with("env~");
+        if env {
+            assert_eq!(w.len(), 1, "{}: {:?}", obj, w);
+            assert!(
+                w[0].line().contains("(hvcc: the inlet is a plain [inlet~]"),
+                "{:?}",
+                w
+            );
+        } else {
+            assert!(w.is_empty(), "{}: {:?}", obj, w);
+        }
+        assert_eq!(
+            q.edges.iter().any(|e| e.src_node == 4 && e.dst_node == 0),
+            !env,
+            "{}",
+            obj
+        );
+        assert!(sigs_into_0(&insert_binop_vars(&q)).is_empty(), "{}", obj);
+    }
+}
+
+/// A source that may send a lowered or refused method of a sink's main inlet (`set` of `s~` / `throw~`, `clear` of
+/// `delwrite~`) keeps its edge; only the float box goes through the `sig~`.
+#[test]
+fn a_method_into_a_sink_keeps_its_edge() {
+    for mode in PD_MODES {
+        for (obj, m) in [
+            ("s~ x", "set y"),
+            ("throw~ x", "set y"),
+            ("delwrite~ d 100", "clear"),
+        ] {
+            let p = pm(
+                &[obj, "loadbang", "msg 2", &format!("msg {m}"), "dac~"],
+                &[(1, 0, 2, 0), (1, 0, 3, 0), (2, 0, 0, 0), (3, 0, 0, 0)],
+                mode,
+            );
+            let (q, w) = drop_plain_inlet_messages_named(&p);
+            assert!(w.is_empty(), "{:?} {}: {:?}", mode, obj, w);
+            let r = insert_binop_vars(&q);
+            let v = r
+                .nodes
+                .iter()
+                .find(|n| n.name == "sig~" && n.index > 4)
+                .expect("a sig~");
+            assert!(r
+                .edges
+                .iter()
+                .any(|e| e.src_node == 2 && e.dst_node == v.index));
+            assert!(
+                r.edges.iter().any(|e| e.src_node == 3 && e.dst_node == 0),
+                "{:?} {}",
+                mode,
+                obj
+            );
+        }
+    }
 }

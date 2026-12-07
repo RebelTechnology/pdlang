@@ -1,4 +1,4 @@
-# A float into the main signal inlet (Pd's `CLASS_MAINSIGNALIN` scalar) of `env~`, `log~`, the signal sinks `dac~`
+# A float into the main signal inlet (Pd's `CLASS_MAINSIGNALIN` scalar) of `env~`, `log~ <base>`, the signal sinks `dac~`
 # `s~` `throw~` `delwrite~` and of `biquad~`, with no signal connected there: Pd's DSP chain reads it as the inlet's
 # constant signal (`src/d_ugen.c` `ugen_doit`). Each row checks the audio and the trace in libpd and pdlang mode vs
 # libpd; `pms_c_queue` sends its floats from a `metro` an `[r pin]` starts (its `.events` file), on the run-time
@@ -9,7 +9,8 @@ pms_a_env-libpd pms_a_env-pdlang: golden/libpd/pms_a_env.out
 	exact $@ $^
 	trace $@ $^
 
-# `log~` with a signal base (`sig~ 2`) and `log~ 10` with a float base, each fed a float at load on its left inlet.
+# `log~ 2`, `log~ 10` (a float base into its right inlet) and `log~ 0.5` (fed 0: Pd's -1000), each fed a float at load
+# on its left inlet: Pd's scalar-base form promotes the left scalar to a signal.
 pms_b_log-libpd pms_b_log-pdlang: golden/libpd/pms_b_log.out
 	exact $@ $^
 	trace $@ $^
