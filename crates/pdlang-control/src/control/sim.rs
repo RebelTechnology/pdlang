@@ -1883,19 +1883,16 @@ impl<'a> Sim<'a> {
                 }
             }
             // A lifted `sel` / `select` / `route` (float cases only) in the pd modes: Pd compares a float with `==`
-            // (`sel1_float`, `sel2_float`, `route_list`), so 0 matches -0 where hvcc's hash (the bits) does not; a
-            // one-case box matches the float its right inlet stored (`pd_set_case`), lifted or not.
+            // (`sel1_float`, `sel2_float`, `route_list`; [`pd_float_hit`]), so 0 matches -0 where hvcc's hash (the
+            // bits) does not; a one-case box matches the float its right inlet stored (`pd_set_case`), lifted or not.
             if let (MAtom::F(x), true) = (
                 first,
                 self.patch.compat.follows_pd()
                     && (self.in_lifted(node) || self.var_val.contains_key(&node)),
             ) {
                 let hit = match self.var_val.get(&node) {
-                    Some(c) => (*c == *x).then_some(0),
-                    None => n.args.iter().position(|a| match a {
-                        Arg::Num(v) => *v as f32 == *x,
-                        Arg::Sym(_) => false,
-                    }),
+                    Some(c) => (*c == *x || c.is_nan() || x.is_nan()).then_some(0),
+                    None => pd_float_hit(n, *x),
                 };
                 self.emit(node, hit.unwrap_or(k), msg, cur, ops, depth)?;
                 return Ok(true);
@@ -1932,13 +1929,18 @@ impl<'a> Sim<'a> {
                 self.emit(node, 0, &w, cur, ops, depth)?;
                 return Ok(true);
             }
-            let h = atom_hash(&msg[idx]);
-            // Pd compares a float with the float cases only (`sel1_float`, `sel2_float`, `route_list`).
-            let float_key = pd && matches!(msg[idx], MAtom::F(_));
-            for (i, a) in n.args.iter().enumerate() {
-                if float_key && matches!(a, Arg::Sym(_)) {
-                    continue;
+            // Pd compares a float by `==` ([`pd_float_hit`]: 0 matches -0, a float never a symbol box's case).
+            if let (true, MAtom::F(x)) = (pd, &msg[idx]) {
+                let hit = pd_float_hit(n, *x);
+                // a case `case_hash` refuses is refused up to the match, as in the hash compare below
+                for a in &n.args[..hit.map_or(k, |i| i + 1)] {
+                    case_hash(n, a)?;
                 }
+                self.emit(node, hit.unwrap_or(k), msg, cur, ops, depth)?;
+                return Ok(true);
+            }
+            let h = atom_hash(&msg[idx]);
+            for (i, a) in n.args.iter().enumerate() {
                 if case_hash(n, a)? == h {
                     self.emit(node, i, msg, cur, ops, depth)?;
                     return Ok(true);
@@ -2991,6 +2993,33 @@ impl<'a> Sim<'a> {
         });
         Ok(())
     }
+}
+
+/// The value each case of a pd-mode `sel` / `select` / `route` compares a float with, by Pd's `==`
+/// (`sel1_float`, `sel2_float`, `route_list`; src/x_connective.c): the box's type is its first argument's
+/// (`select_new`, `route_new`), so with a float first argument every case is a float, a symbol case `0`
+/// (`atom_getfloatarg`); with a symbol first argument no case matches a float (`None` each).
+pub(super) fn pd_float_cases(n: &Node) -> Vec<Option<f32>> {
+    let float_box = !matches!(n.args.first(), Some(Arg::Sym(_)));
+    n.args
+        .iter()
+        .map(|a| match a {
+            _ if !float_box => None,
+            Arg::Num(v) => Some(*v as f32),
+            Arg::Sym(_) => Some(0.0),
+        })
+        .collect()
+}
+
+/// The case a float `x` into a pd-mode `sel` / `select` / `route` matches ([`pd_float_cases`]), as libpd's
+/// `-ffast-math` build compares: its `==` is `comiss` and `je` alone, true for a NaN operand, so a NaN matches the
+/// first case of a float box.
+pub(super) fn pd_float_hit(n: &Node, x: f32) -> Option<usize> {
+    let cases = pd_float_cases(n);
+    if x.is_nan() {
+        return cases.first().and_then(|c| c.map(|_| 0));
+    }
+    cases.iter().position(|c| *c == Some(x))
 }
 
 /// Every (node, inlet) a message out of a `__list` (other than `list
