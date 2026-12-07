@@ -87,7 +87,7 @@ mutant changes:
   generated `cReceive_*` quoted §6), `pd` sub-patches (t4) and library internals (metro's loadbang before the user's,
   so the period is set before the first bang). The single ctor message bang@0 to `__hv_init` is the first queue node.
 
-**Static structure** (`control_timed_model.py --stats`, `crates/pdlang-control/testdata/timedmodel/stats.jsonl`). A
+**Static structure** (`control_timed_model.py --stats`, `cc61cb3ce:crates/pdlang-control/testdata/timedmodel/stats.jsonl`). A
 "self-rearming delay" is a `__delay` whose outlet reaches its own inlet 0, which makes the event stream unbounded:
 
 | row | `__delay`s | self-rearming | `system` | queued / cancelled / dispatched | max queue | max slots of one delay |
