@@ -101,12 +101,12 @@ pub(super) fn args_ok(n: &pdparse::Node) -> bool {
         && ok(3, &[0.0])
 }
 
-/// A message box whose whole content is one number (no `,` / `;`).
+/// A message box whose whole content is one number (no `,` / `;`): Pd's float atom (`inf` and `+5` are symbols).
 fn one_number_msg(n: &pdparse::Node) -> bool {
     n.kind == NodeKind::Placeholder
         && n.name == "msg"
         && n.body.len() == 1
-        && n.body[0].parse::<f64>().is_ok()
+        && pdlang_front::pdlex::pd_float_text(&n.body[0]).is_some()
 }
 
 /// A message box whose first atom is `set`.

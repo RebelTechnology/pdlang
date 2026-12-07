@@ -5,7 +5,7 @@ use super::{
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use crate::pdparse::CompatMode;
-use pdlang_front::pdlex::{restore_raw, Restored};
+use pdlang_front::pdlex::{atom_float, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
 pub(super) type SynOrigin = HashMap<usize, (usize, String)>;
@@ -234,26 +234,30 @@ pub(super) fn c_literal_label(t: &str) -> Option<String> {
 /// refusal, except, with `dollsym` (the pd modes' static schedule, where symbols are accepted), a dollar symbol, read
 /// as [`BoxAtom::DollSym`] ([`parse_msg_tokens_pd`]).
 pub(crate) fn parse_msg_body_pd(
+    compat: CompatMode,
     n: &Node,
     allow_sym: bool,
     dollsym: bool,
 ) -> Result<Vec<BoxAtom>, String> {
-    parse_msg_tokens_pd(n, &n.body, allow_sym, dollsym)
+    parse_msg_tokens_pd(compat, n, &n.body, allow_sym, dollsym)
 }
 
 /// The atoms of one message (part): the static path's token rules.
 pub(super) fn parse_msg_tokens(
+    compat: CompatMode,
     n: &Node,
     toks: &[String],
     allow_sym: bool,
 ) -> Result<Vec<BoxAtom>, String> {
-    parse_msg_tokens_pd(n, toks, allow_sym, false)
+    parse_msg_tokens_pd(compat, n, toks, allow_sym, false)
 }
 
 /// [`parse_msg_tokens`]; with `dollsym` (libpd / pdlang mode's static schedule) a token that is a dollar symbol
 /// (`\$1-tbl`, `pre\$2`, `\$1-\$2`, `\$0-\$1`: [`super::dollsym::pd_dollsym`], each `$0` already 0) is a
 /// [`BoxAtom::DollSym`]. (The pd modes' desugaring has made a whole `$0` and a symbol holding only `$0` constants.)
+/// A token is a number as `compat` reads it ([`atom_float`]): in the pd modes `inf`, `nan` and `+5` are symbols.
 pub(super) fn parse_msg_tokens_pd(
+    compat: CompatMode,
     n: &Node,
     toks: &[String],
     allow_sym: bool,
@@ -276,7 +280,7 @@ pub(super) fn parse_msg_tokens_pd(
                 "message boxes with `,` or `;` are not supported by the static schedule",
             ));
         }
-        if let Ok(v) = t.parse::<f64>() {
+        if let Some(v) = atom_float(compat, t) {
             out.push(BoxAtom::Lit(MAtom::F(c_float_literal(v))));
             continue;
         }
@@ -624,7 +628,7 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
             ));
         }
         for (recv, msg) in &split.remote {
-            if !plain_symbol(recv) || recv.parse::<f64>().is_ok() {
+            if !plain_symbol(recv) || atom_float(patch.compat, recv).is_some() {
                 return Err(cerr(
                     n,
                     &format!(
@@ -1101,3 +1105,7 @@ pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<Result<MAt
 
 #[cfg(test)]
 mod hvphase_tests;
+
+#[cfg(test)]
+#[path = "atomtyp_tests.rs"]
+mod atomtyp_tests;

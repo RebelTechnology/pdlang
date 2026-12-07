@@ -661,9 +661,10 @@ fn subst(toks: &[String], args: &[A]) -> Option<Vec<A>> {
         if t.contains('$') || t.contains('\\') {
             return None;
         }
-        match t.parse::<f64>() {
-            Ok(v) if t.bytes().any(|b| b.is_ascii_digit()) => out.push(A::F(v)),
-            _ => out.push(A::S(t.to_string())),
+        // Pd's float atom (`+5` and `inf` are symbols): the model runs in libpd / pdlang mode only.
+        match pdlang_front::pdlex::pd_float_text(t) {
+            Some(v) => out.push(A::F(v)),
+            None => out.push(A::S(t.to_string())),
         }
     }
     Some(out)

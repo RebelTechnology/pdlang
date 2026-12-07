@@ -919,8 +919,9 @@ fn let_sig_src(n: &Node, o: usize) -> bool {
 }
 
 /// The [`LetMsgKind`] of a message box's body: each `,` part before any `;` is one message; a `$` or a `;`
-/// makes it [`LetMsgKind::Any`].
-pub(crate) fn msg_box_let_kind(body: &[String]) -> LetMsgKind {
+/// makes it [`LetMsgKind::Any`]. A number is an atom `compat` reads as one ([`crate::pdlex::atom_float`]): in the pd
+/// modes `inf` and `+5` are symbols.
+pub(crate) fn msg_box_let_kind(compat: CompatMode, body: &[String]) -> LetMsgKind {
     if body.iter().any(|t| t.contains("\\;") || t.contains('$')) {
         return LetMsgKind::Any;
     }
@@ -932,7 +933,7 @@ pub(crate) fn msg_box_let_kind(body: &[String]) -> LetMsgKind {
         .collect();
     let number = |t: &str| {
         t.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '+' || c == '.')
-            && t.parse::<f64>().is_ok()
+            && crate::pdlex::atom_float(compat, t).is_some()
     };
     let kind = |p: &[&str]| match p {
         [t] if number(t) => LetMsgKind::Float,
@@ -951,7 +952,7 @@ pub(crate) fn msg_box_let_kind(body: &[String]) -> LetMsgKind {
 }
 
 /// The [`LetMsgKind`] of what `n` sends out of outlet `o`.
-pub(crate) fn let_msg_kind(n: &Node, o: usize) -> LetMsgKind {
+pub(crate) fn let_msg_kind(compat: CompatMode, n: &Node, o: usize) -> LetMsgKind {
     if is_sig_let(&n.name) || n.name == "inlet~" {
         // An `inlet~`'s message outlet: `vinlet_fwd` never sends a float (a float into the inlet sets its scalar).
         return if o == 1 {
@@ -968,7 +969,7 @@ pub(crate) fn let_msg_kind(n: &Node, o: usize) -> LetMsgKind {
         {
             LetMsgKind::NoFloat
         }
-        (NodeKind::Placeholder, "msg") => msg_box_let_kind(&n.body),
+        (NodeKind::Placeholder, "msg") => msg_box_let_kind(compat, &n.body),
         _ => LetMsgKind::Any,
     }
 }
@@ -1006,7 +1007,7 @@ pub fn pd_sig_let_messages(p: &mut Patch) {
             if let_sig_src(&s, e.src_outlet) {
                 sig |= e.dst_inlet == 0;
             } else if e.dst_inlet == 0 || e.dst_inlet == SIG_LET_INNER_INLET {
-                ctl.push((i, let_msg_kind(&s, e.src_outlet)));
+                ctl.push((i, let_msg_kind(p.compat, &s, e.src_outlet)));
             }
         }
         let fwd: Vec<(usize, usize)> = p
@@ -2036,5 +2037,29 @@ mod sigctl_front_tests {
         let t = SUB.replace("snapshot~", "osc~");
         assert!(parse_patch(&t).unwrap().nesting.is_empty(), "D3: flat");
         assert!(!parse_patch(SUB).unwrap().nesting.is_empty());
+    }
+
+    /// A message box `[inf(` / `[+5(` sends a symbol in the pd modes (Pd's float rule), a float in hvcc mode, where
+    /// a number need not start with a digit, sign or `.` to be read (`+5`), but `inf` still is no number.
+    #[test]
+    fn msg_box_let_kind_types_atoms_per_mode() {
+        let b = |s: &str| -> Vec<String> { s.split(' ').map(String::from).collect() };
+        for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for s in ["inf", "+5", "nan", "-Infinity"] {
+                assert_eq!(
+                    msg_box_let_kind(m, &b(s)),
+                    LetMsgKind::NoFloat,
+                    "{} {:?}",
+                    s,
+                    m
+                );
+            }
+            assert_eq!(msg_box_let_kind(m, &b("5")), LetMsgKind::Float);
+            assert_eq!(msg_box_let_kind(m, &b("inf 2")), LetMsgKind::NoFloat);
+        }
+        let hv = |s: &str| msg_box_let_kind(CompatMode::Hvcc, &b(s));
+        assert_eq!(hv("+5"), LetMsgKind::Float);
+        assert_eq!(hv("5"), LetMsgKind::Float);
+        assert_eq!(hv("inf"), LetMsgKind::NoFloat);
     }
 }

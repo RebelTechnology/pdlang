@@ -162,49 +162,8 @@ pub fn lit(l: Lit) -> PVal {
     }
 }
 
-/// Whether a file token is a Pd float atom (m_binbuf.c `binbuf_text`'s float state machine: `-?` then digits with
-/// an optional `.` and digits, or `.` and digits, then an optional exponent `e[+-]?digits`), and its value (`atof`).
-pub fn pd_float_atom(s: &str) -> Option<f64> {
-    let b = s.as_bytes();
-    let mut i = 0;
-    if b.first() == Some(&b'-') {
-        i = 1;
-    }
-    let d0 = i;
-    while i < b.len() && b[i].is_ascii_digit() {
-        i += 1;
-    }
-    let int_digits = i > d0;
-    let mut frac_digits = false;
-    if i < b.len() && b[i] == b'.' {
-        i += 1;
-        let f0 = i;
-        while i < b.len() && b[i].is_ascii_digit() {
-            i += 1;
-        }
-        frac_digits = i > f0;
-    }
-    if !int_digits && !frac_digits {
-        return None;
-    }
-    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
-        i += 1;
-        if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
-            i += 1;
-        }
-        let e0 = i;
-        while i < b.len() && b[i].is_ascii_digit() {
-            i += 1;
-        }
-        if i == e0 {
-            return None;
-        }
-    }
-    if i != b.len() {
-        return None;
-    }
-    s.parse::<f64>().ok()
-}
+/// Whether a file token is a Pd float atom, and its value: the lexer's float rule.
+pub use crate::pdlex::pd_float_text as pd_float_atom;
 
 /// C's `%g` (precision 6) of a float, as Pd's `atom_string` writes a number atom into expr's text.
 pub fn fmt_g(x: f32) -> String {

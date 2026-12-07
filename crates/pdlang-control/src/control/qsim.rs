@@ -2981,7 +2981,7 @@ impl<'a> QSim<'a> {
             _ => return Ok(None),
         };
         let mut vals = Vec::with_capacity(part.len());
-        for a in parse_msg_tokens(n, part, true)? {
+        for a in parse_msg_tokens(self.p.compat, n, part, true)? {
             match a {
                 BoxAtom::Lit(MAtom::F(v)) => vals.push(v),
                 _ => return Ok(None),
@@ -3057,7 +3057,7 @@ impl<'a> QSim<'a> {
         if !self.p.compat.follows_pd() {
             return Ok(None);
         }
-        let past: Vec<usize> = parse_msg_tokens(n, part, true)?
+        let past: Vec<usize> = parse_msg_tokens(self.p.compat, n, part, true)?
             .into_iter()
             .filter_map(|a| match a {
                 BoxAtom::Dollar(k) if k > args.len() => Some(k),
@@ -3094,7 +3094,7 @@ impl<'a> QSim<'a> {
         if super::dollsym::pd_dollsym_dest(n).is_some() {
             return Err(cerr(n, super::dollsym::DOLLSYM_DEST_QUEUE_REFUSAL));
         }
-        let body = parse_msg_tokens(n, part, true)?;
+        let body = parse_msg_tokens(self.p.compat, n, part, true)?;
         let mut m = Vec::with_capacity(body.len());
         for a in body {
             match a {

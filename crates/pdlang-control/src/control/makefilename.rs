@@ -842,7 +842,9 @@ impl<'a> QSim<'a> {
             }
             let x = match m.body.as_slice() {
                 [s, x]
-                    if s == "set" && x.parse::<f64>().is_err() && super::super::plain_symbol(x) =>
+                    if s == "set"
+                        && pdlang_front::pdlex::atom_float(self.p.compat, x).is_none()
+                        && super::super::plain_symbol(x) =>
                 {
                     x.clone()
                 }

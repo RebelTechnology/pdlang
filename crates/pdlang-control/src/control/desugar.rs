@@ -7,6 +7,7 @@ use super::{
     plain_symbol, split_msg, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node,
     NodeKind, Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
+use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
 // hvcc's GUI value objects, desugared the way pd2hv builds them.
@@ -932,7 +933,9 @@ fn src_sends(patch: &Patch, src: usize, meths: &[&str]) -> SrcSends {
     let mut s = SrcSends::default();
     for m in &sp.local {
         match m.first().map(|t| t.as_str()) {
-            Some(t) if t.parse::<f64>().is_ok() || t == "list" || t == "float" => s.float = true,
+            Some(t) if atom_float(patch.compat, t).is_some() || t == "list" || t == "float" => {
+                s.float = true
+            }
             Some(t) if t.starts_with('$') => {
                 s.float = true;
                 s.meth = true;
@@ -1109,7 +1112,7 @@ fn only_meths(patch: &Patch, src: usize, meths: &[&str], gen: SigMethRole) -> bo
         }
         let arg = |i: usize| match l.get(i) {
             None => MethArg::Missing,
-            Some(t) if t.parse::<f64>().is_ok() => MethArg::Num,
+            Some(t) if atom_float(patch.compat, t).is_some() => MethArg::Num,
             Some(_) => MethArg::Sym,
         };
         sigmeth_act(gen, sel, arg).is_some()
@@ -1136,7 +1139,7 @@ fn load_thr_set(patch: &Patch, src: usize) -> Option<[f64; 4]> {
     }
     let mut v = [0.0; 4];
     for (k, t) in m[1..5].iter().enumerate() {
-        v[k] = t.parse::<f64>().ok()?;
+        v[k] = atom_float(patch.compat, t)?;
     }
     let ins: Vec<&Edge> = patch.edges.iter().filter(|e| e.dst_node == src).collect();
     let all_lb = !ins.is_empty()
@@ -1724,7 +1727,8 @@ pub(crate) fn msg_sends_multi_list(patch: &Patch, src: usize) -> bool {
             Some("list") => &m[1..],
             _ => &m[..],
         };
-        atoms.len() >= 2 && (atoms[0].parse::<f64>().is_ok() || atoms[0].starts_with('$'))
+        atoms.len() >= 2
+            && (atom_float(patch.compat, &atoms[0]).is_some() || atoms[0].starts_with('$'))
     })
 }
 
@@ -1772,8 +1776,8 @@ fn src_sends_list(patch: &Patch, src: usize) -> bool {
         return true;
     };
     !sp.local.iter().all(|m| match m.as_slice() {
-        [t] => t.parse::<f64>().is_ok(),
-        [f, t] => f == "float" && t.parse::<f64>().is_ok(),
+        [t] => atom_float(patch.compat, t).is_some(),
+        [f, t] => f == "float" && atom_float(patch.compat, t).is_some(),
         _ => false,
     })
 }
@@ -2083,7 +2087,10 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
         let mut kept: Vec<Edge> = Vec::with_capacity(p.edges.len());
         for mut e in std::mem::take(&mut p.edges) {
             if e.dst_node == binop && e.dst_inlet == inlet {
-                if patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
+                if patch
+                    .node(e.src_node)
+                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s))
+                {
                     dead.push(e.src_node);
                     continue;
                 }
@@ -2200,8 +2207,8 @@ fn main_list_inlets(n: &Node) -> Option<usize> {
 /// Whether control node `src` sends lists of two or more numbers that `unpack` spreads as Pd's `obj_list` does: a
 /// message box [`msg_sends_multi_list`] holds whose every message is a list of numbers or dollar arguments (`0.25 0.5`,
 /// `list $1 2`, `7`), or a `pack` of two or more float arguments (`pack f 0.5`). A box that may also send a method or a
-/// symbol atom (`set 3`, `1 foo`, `pack f s`) is left as it is.
-fn numeric_list_msg(patch: &Patch, src: usize) -> bool {
+/// symbol atom (`set 3`, `1 foo`, `pack f s`; in the pd modes `2 inf`) is left as it is.
+pub(super) fn numeric_list_msg(patch: &Patch, src: usize) -> bool {
     let Some(n) = patch.node(src) else {
         return false;
     };
@@ -2225,7 +2232,8 @@ fn numeric_list_msg(patch: &Patch, src: usize) -> bool {
         };
         !atoms.is_empty()
             && atoms.iter().all(|t| {
-                t.parse::<f64>().is_ok() || (t.starts_with('$') && t[1..].parse::<usize>().is_ok())
+                atom_float(patch.compat, t).is_some()
+                    || (t.starts_with('$') && t[1..].parse::<usize>().is_ok())
             })
     })
 }
@@ -2519,7 +2527,11 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             // sVarf_onMessage ignores a message whose element 0 is not a
             // float, so a `symbol x` / `set 3` message box into the var does nothing: its edge is dropped (and
             // the box, if it fed nothing else, below).
-            if bf2 && patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
+            if bf2
+                && patch
+                    .node(e.src_node)
+                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s))
+            {
                 dead.push(e.src_node);
                 continue;
             }
@@ -2740,7 +2752,10 @@ fn pd_clip_cells(patch: &Patch, todo: &[(usize, f64, f64)]) -> Patch {
                 dst_inlet: inlet,
             });
             for e in moved {
-                if patch.node(e.src_node).map(symbol_led_msg).unwrap_or(false) {
+                if patch
+                    .node(e.src_node)
+                    .is_some_and(|s| symbol_led_msg_in(patch.compat, s))
+                {
                     dead.push(e.src_node);
                     continue;
                 }
@@ -2870,7 +2885,7 @@ pub fn expand_clip_main_controls(patch: &Patch) -> Patch {
             // ..."), which a `sig~` would swallow: it keeps the refusal.
             let float_only = |i: usize| match patch.node(i) {
                 Some(s) if s.kind == NodeKind::Placeholder && s.name == "msg" => {
-                    s.body.len() == 1 && s.body[0].parse::<f64>().is_ok()
+                    s.body.len() == 1 && atom_float(patch.compat, &s.body[0]).is_some()
                 }
                 _ => true,
             };
@@ -2947,8 +2962,16 @@ pub(crate) fn is_bf5_binop(name: &str) -> bool {
 }
 
 /// A message box with ONE message whose element 0 is a symbol word (`symbol x`,
-/// `set 3`, `foo`; not a number, `bang`, `stop` or a `$N`): sVarf ignores it.
+/// `set 3`, `foo`; not a number, `bang`, `stop` or a `$N`), in hvcc mode's reading of a number.
+#[cfg(test)]
 pub(crate) fn symbol_led_msg(n: &Node) -> bool {
+    symbol_led_msg_in(crate::pdparse::CompatMode::Hvcc, n)
+}
+
+/// A message box with ONE message whose element 0 is a symbol word (`symbol x`, `set 3`, `foo`; not a number as
+/// `compat` reads it, `bang`, `stop` or a `$N`): hvcc's sVarf ignores it, and Pd's float inlet drops it (in the pd
+/// modes `inf` is such a word).
+pub(crate) fn symbol_led_msg_in(compat: crate::pdparse::CompatMode, n: &Node) -> bool {
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
         return false;
     }
@@ -2957,7 +2980,7 @@ pub(crate) fn symbol_led_msg(n: &Node) -> bool {
     }
     match n.body.first() {
         Some(t) => {
-            t.parse::<f64>().is_err()
+            atom_float(compat, t).is_none()
                 && !matches!(t.as_str(), "bang" | "stop")
                 && !t.starts_with('$')
                 && !t.starts_with("\\$")
@@ -4038,7 +4061,7 @@ fn pd_remote_parts(n: &Node) -> Option<PdRemoteParts> {
         let Some((r, m)) = g.split_first() else {
             continue;
         };
-        let named = plain_symbol(r) && r.parse::<f64>().is_err();
+        let named = plain_symbol(r) && pd_float_text(r).is_none();
         if !(named || super::dollsym::pd_dollsym(r).is_some()) || m.is_empty() {
             return None;
         }
@@ -4077,7 +4100,7 @@ fn pd_list_store_sends(patch: &Patch, n: &Node) -> Option<PdListSends> {
             _ => return None,
         };
         if !plain_symbol(name)
-            || name.parse::<f64>().is_ok()
+            || atom_float(patch.compat, name).is_some()
             || patch.edges.iter().filter(|x| x.src_node == b.index).count() != 1
         {
             return None;

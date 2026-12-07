@@ -1917,11 +1917,17 @@ impl ControlPlan {
                     Some(org) => {
                         let on = node(*org)?;
                         for part in split_msg(n)?.local {
-                            super::msg::parse_msg_tokens_pd(on, &part, allow, dollsym)?;
+                            super::msg::parse_msg_tokens_pd(
+                                patch.compat,
+                                on,
+                                &part,
+                                allow,
+                                dollsym,
+                            )?;
                         }
                     }
                     None => {
-                        super::msg::parse_msg_body_pd(n, allow, dollsym)?;
+                        super::msg::parse_msg_body_pd(patch.compat, n, allow, dollsym)?;
                     }
                 }
             }

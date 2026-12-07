@@ -735,10 +735,12 @@ fn sends_only_clear(s: &pdparse::Node) -> bool {
 
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
 /// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
-/// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`.
+/// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`. A number is Pd's float atom (`inf` and
+/// `+5` are symbols): every caller is libpd / pdlang mode's.
 pub(in crate::lower) fn sends_non_float(s: &pdparse::Node, o: usize) -> bool {
     if s.name == "msg" {
-        return !matches!(s.body.as_slice(), [t] if t.parse::<f64>().is_ok() || t == "\\$1" || t == "$1");
+        return !matches!(s.body.as_slice(),
+            [t] if pdlang_front::pdlex::pd_float_text(t).is_some() || t == "\\$1" || t == "$1");
     }
     match s.name.as_str() {
         "loadbang" | "bng" | "bang" | "b" | "symbol" | "list" | "symbolatom" | "listbox" => true,

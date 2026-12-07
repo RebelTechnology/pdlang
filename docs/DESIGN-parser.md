@@ -740,9 +740,12 @@ The wasm32 compiler calls the driver on its main stack (`pdlang_run`). A build o
 (the wasm32 compiler's `WASMC_STACK_MB`) sizes it from these numbers; a unit test at the limits runs its body on a
 thread of its own stack (`lower/resolve/depth_tests.rs`, `pdtree/depth_tests.rs`: 256 MB).
 
-### 2.24 Atom typing in the pd modes: `inf`, `nan` and `+5` are symbols (design, not built)
+### 2.24 Atom typing in the pd modes: `inf`, `nan` and `+5` are symbols (steps 1 and 2 built)
 
-Status: a design. Nothing below is built. The probe results are measured at 842c915d3.
+Status: steps 1 and 2 of the build steps below are built: Pd's float rule has one implementation, and every
+message-box atom is read through it in the pd modes. Steps 3 (creation arguments), 4 (GUI fields, other records and
+the remaining ARG sites) and 5 (hvcc mode) are not built. The site table is generated at the build; the probes'
+first results are measured at 842c915d3, their results after step 2 are the compliance suite's `atyp_` rows.
 
 **Pd's rule.** Pd types every atom of a file once, as it reads the text (src/m_binbuf.c `binbuf_text`, :68 at
 f009fd8d). The `floatstate` machine (:90-170) walks the atom's characters. An optional `-`, then digits with an
@@ -761,18 +764,22 @@ and it takes a leading `+`. Every other text is read the same way by both: `1.`,
 overflows to inf in both); `0x10`, `1e`, `-` and `.` are not. So the texts on which pdlang and Pd differ are exactly
 `[+-]?(inf|infinity|nan)` (any case) and `+` followed by a Pd float.
 
-**Where pdlang types atoms today.** The lexer already follows Pd: `pdlex.rs:324-328` makes `Kind::Float` only in
-the accepting states. `expr/pdfold.rs:167` `pd_float_atom` is the same test on a `&str`. It is used for the `expr`
-family's atoms (`expr/boxes.rs:80`, `:622`, `:632`; `control/ctlexpr.rs:93`) and for `dac~` / `adc~` channel arguments
-(`lower/signal.rs:661`, where a symbol is channel 0, as in Pd). The tree drops the lexer's kinds, though. A message
-box keeps its atoms as text (`Node::body`, a `Vec<String>`), and each reader types them again with
-`parse::<f64>`. An object box's arguments are typed once, but by Rust's rule (`pdtree.rs:4007`, and
-`pdparse.rs:1391` in the older parser): `Arg::Num(inf)` for `inf`. Before lowering, `pdparse::check_nonfinite_args`
-(`pdparse.rs:430`, called from `lower/build.rs:853` in every mode) refuses an `inf` / `nan` argument where hvcc
-expects a float, with hvcc's text. In the pd modes that is a refusal of a patch Pd builds (probes c and d below).
+**Where pdlang types atoms.** The lexer follows Pd: its `floatstate` steps (`pdlex.rs` `float_step`) make
+`Kind::Float` only in the accepting states. `pdlex::pd_float_text(&str) -> Option<f64>` runs the same steps over an
+atom's text, so Pd's rule has one implementation; `expr::pdfold::pd_float_atom` re-exports it for the `expr`
+family's atoms (`expr/boxes.rs`, `control/ctlexpr.rs`) and the `dac~` / `adc~` channel arguments (`lower/signal.rs`,
+where a symbol is channel 0, as in Pd). Next to it, `pdlex::atom_float(compat, t)` is the mode's reader:
+`pd_float_text` in `Libpd` / `Pdlang`, `t.parse::<f64>().ok()` in `Hvcc` (Python's `float()` but `1_0`). The tree
+drops the lexer's kinds. A message box keeps its atoms as text (`Node::body`, a `Vec<String>`), and each reader types
+them again, now through `atom_float` (or `pd_float_text` where the reader runs in the pd modes only). An object
+box's arguments are typed once, but by Rust's rule (`pdtree.rs:4007`, and `pdparse.rs:1392` in the older parser):
+`Arg::Num(inf)` for `inf`. Before lowering, `pdparse::check_nonfinite_args` (called from `lower/build.rs` in every
+mode) refuses an `inf` / `nan` argument where hvcc expects a float, with hvcc's text. In the pd modes that is a
+refusal of a patch Pd builds (probes c and d below; step 3).
 
 **Every `parse::<f64>` / `parse::<f32>` site** outside `*tests.rs` is listed below, with the six `let x: f64 =
-t.parse()` sites that read text the same way. *Reads* gives the kind of text the site reads:
+t.parse()` sites that read text the same way and every call of `atom_float` / `pd_float_text` outside the test
+modules. *Reads* gives the kind of text the site reads:
 
 - MSG: a message box's atom (a local or remote part, or a receiver name).
 - ARG: a creation argument, or an object box's class text.
@@ -783,76 +790,49 @@ t.parse()` sites that read text the same way. *Reads* gives the kind of text the
 - TEST: an inline test module.
 - COMMENT: a comment line.
 
-*Pd's rule* is `yes` where the rule applies in the pd modes and the site differs from it today. It is `held` where
-the site already agrees (a digit test or Pd's machine guards it), and `no` where the rule does not apply. A
-classification script generated the table at 842c915d3; it keeps the classification by `path:line` and fails on a
-site it has no entry for. A site whose note says "`inf` guarded, `+5` not" already refuses `inf` with a digit test,
-but still reads `+5` as a number.
+*Pd's rule* is `yes` where the rule applies in the pd modes and the site differs from it. It is `held` where the
+site agrees (it reads `atom_float` or `pd_float_text`, or a digit test or Pd's machine guards it), and `no` where the
+rule does not apply. A classification script generated the table after step 2; it keeps the classification by
+`path:line` and fails on a site it has no entry for. A site whose note says "`inf` guarded, `+5` not" refuses `inf`
+with a digit test, but still reads `+5` as a number. Step 2 made every MSG `yes` site `held`, except two that read
+in hvcc mode only and are HVCC `no` (`msg.rs:415`, hvcc mode's `biquad~` rule; `build_queue.rs:2194`, hvcc mode's
+host symbols); the calls of `atom_float` / `pd_float_text` it added are listed after the parses. No MSG site is left `yes`; the
+`yes` sites left are steps 3 and 4.
 
-<!-- generated by sites.py at 842c915d3: 67 `parse::<f64>` / `parse::<f32>` sites outside `*tests.rs`, 6 inferred-type `f64` parses -->
+<!-- generated by sites.py at 8040aa783: 37 `parse::<f64>` / `parse::<f32>` sites outside `*tests.rs`, 6 inferred-type `f64` parses, 33 `atom_float` / `pd_float_text` calls -->
 
 | Site | Reads | Pd's rule (pd modes) | What |
 |---|---|---|---|
 | `crates/pdlang-codegen/src/lower/queue_init.rs:3985` | OTHER | no | a C float literal of Pd's kernel |
-| `crates/pdlang-codegen/src/lower/switch.rs:109` | MSG | yes | `one_number_msg`: a box of one float |
-| `crates/pdlang-codegen/src/lower/unit/ext.rs:70` | MSG | yes | `non_float_message`: an external's float inlet |
 | `crates/pdlang-codegen/src/lower/unit/loadfix.rs:71` | ARG | yes | `is_number_box`: a class text `[5]`; `inf` guarded, `+5` not |
-| `crates/pdlang-codegen/src/lower/unit/region.rs:741` | MSG | yes | `sends_non_float`: one number or `$1` |
-| `crates/pdlang-control/src/control/build_queue.rs:2193` | MSG | yes | which tokens the queue interns as symbols |
-| `crates/pdlang-control/src/control/build_queue.rs:2915` | MSG | yes | `pd_dsp_sender`: the value of `; pd dsp 1` |
-| `crates/pdlang-control/src/control/build_queue.rs:4077` | MSG | yes | `delread_msg_ok`: a delread~ message's atoms |
-| `crates/pdlang-control/src/control/desugar.rs:48` | GUI | yes | `gui_name`: a GUI's send / receive name field |
-| `crates/pdlang-control/src/control/desugar.rs:441` | OTHER | no | pdlang's default record of a bare GUI / control box |
-| `crates/pdlang-control/src/control/desugar.rs:935` | MSG | yes | a source message's first atom: a float send |
-| `crates/pdlang-control/src/control/desugar.rs:1112` | MSG | yes | a method message's argument types |
-| `crates/pdlang-control/src/control/desugar.rs:1139` | MSG | yes | `set a b c d`: four numbers |
-| `crates/pdlang-control/src/control/desugar.rs:1727` | MSG | yes | `msg_sends_multi_list`: a list's first atom |
-| `crates/pdlang-control/src/control/desugar.rs:1775` | MSG | yes | a box of one float |
-| `crates/pdlang-control/src/control/desugar.rs:1776` | MSG | yes | a box `float N` |
-| `crates/pdlang-control/src/control/desugar.rs:2228` | MSG | yes | `numeric_list_msg`: every atom a number or `$N` |
-| `crates/pdlang-control/src/control/desugar.rs:2873` | MSG | yes | a clip~ feeder of one float |
-| `crates/pdlang-control/src/control/desugar.rs:2960` | MSG | yes | `symbol_led_msg`: a symbol first atom |
-| `crates/pdlang-control/src/control/desugar.rs:3591` | ARG | yes | a value box's name argument |
-| `crates/pdlang-control/src/control/desugar.rs:4041` | MSG | yes | a `; NAME ...` receiver name |
-| `crates/pdlang-control/src/control/desugar.rs:4080` | MSG | yes | a `send NAME` name |
-| `crates/pdlang-control/src/control/desugar/iemmeth.rs:292` | MSG | yes | an atom sent to an IEM GUI |
-| `crates/pdlang-control/src/control/desugar/iemmeth.rs:419` | MSG | yes | `number_like`: a number or `$N` |
-| `crates/pdlang-control/src/control/desugar/iemmeth.rs:427` | MSG | yes | `plain_name`: a GUI method's name argument |
-| `crates/pdlang-control/src/control/desugar/iemmeth.rs:626` | MSG | yes | an `init` method's flag |
-| `crates/pdlang-control/src/control/desugar/iemmeth.rs:768` | MSG | yes | an nbx method's literal arguments |
-| `crates/pdlang-control/src/control/desugar/iemmeth.rs:1067` | MSG | yes | `motion dx dy up`: the `up` atom |
+| `crates/pdlang-control/src/control/build_queue.rs:2194` | HVCC | no | `bq_hv_host_syms`: hvcc mode's host symbols |
+| `crates/pdlang-control/src/control/desugar.rs:49` | GUI | yes | `gui_name`: a GUI's send / receive name field |
+| `crates/pdlang-control/src/control/desugar.rs:442` | OTHER | no | pdlang's default record of a bare GUI / control box |
+| `crates/pdlang-control/src/control/desugar.rs:3614` | ARG | yes | a value box's name argument |
 | `crates/pdlang-control/src/control/ext.rs:448` | OTHER | no | an external descriptor's `<inlet>=...:<default>` |
-| `crates/pdlang-control/src/control/makefilename.rs:845` | MSG | yes | `set x` into makefilename |
 | `crates/pdlang-control/src/control/msg.rs:103` | COMMENT | no | doc comment of `c_float_literal` |
 | `crates/pdlang-control/src/control/msg.rs:107` | OTHER | no | `c_float_literal`: Rust's own `{:?}` text of an f64 |
-| `crates/pdlang-control/src/control/msg.rs:279` | MSG | yes | `parse_msg_tokens_pd`: every message atom (static, sim, queue) |
-| `crates/pdlang-control/src/control/msg.rs:411` | MSG | yes | a message of symbols only |
-| `crates/pdlang-control/src/control/msg.rs:627` | MSG | yes | a remote part's receiver name |
+| `crates/pdlang-control/src/control/msg.rs:415` | HVCC | no | `hv_biquad_drops_ctl_msg`: hvcc mode's biquad~ message |
 | `crates/pdlang-control/src/control/ops.rs:318` | HVCC | no | `py_float_accepts`: Python's `float()` |
 | `crates/pdlang-control/src/control/ops.rs:821` | OTHER | no | a C float literal (HvControlUnop.c) |
 | `crates/pdlang-control/src/control/ops.rs:824` | OTHER | no | a C float literal (HvControlUnop.c) |
 | `crates/pdlang-control/src/control/params.rs:108` | HVCC | no | an `@hv_param` field: Python's `float()` |
-| `crates/pdlang-control/src/control/prims.rs:822` | HVCC | no | `py_float_ambiguous`: Python's `1_0` |
-| `crates/pdlang-control/src/control/prims.rs:2022` | MSG | yes | `symbol x`: a table name |
-| `crates/pdlang-control/src/control/prims.rs:2336` | MSG | yes | `set x` into a table reader: a number |
-| `crates/pdlang-control/src/control/prims.rs:2346` | MSG | yes | `set x` into a table reader: a name |
+| `crates/pdlang-control/src/control/prims.rs:823` | HVCC | no | `py_float_ambiguous`: Python's `1_0` |
 | `crates/pdlang-control/src/control/queue_libs.rs:190` | HVCC | no | an hvcc library abstraction's argument |
-| `crates/pdlang-control/src/control/soundfiler.rs:664` | MSG | yes | a soundfiler message's atoms; `inf` guarded, `+5` not |
-| `crates/pdlang-control/src/control/soundfiler.rs:873` | REC | yes | an `#X array` size |
-| `crates/pdlang-control/src/control/soundfiler.rs:889` | REC | yes | an array's `#A` values |
-| `crates/pdlang-control/src/control/symvals.rs:1313` | MSG | yes | a `; NAME` receiver name |
+| `crates/pdlang-control/src/control/soundfiler.rs:874` | REC | yes | an `#X array` size |
+| `crates/pdlang-control/src/control/soundfiler.rs:890` | REC | yes | an array's `#A` values |
 | `crates/pdlang-control/src/control/text.rs:723` | REC | yes | a `text define -k` record's atoms |
 | `crates/pdlang-driver/src/driver/diag.rs:1075` | ARG | yes | a diagnostic note's non-number argument |
 | `crates/pdlang-driver/src/driver/help.rs:95` | ARG | yes | a bus class's name argument (help text) |
 | `crates/pdlang-driver/src/driver/soundfile.rs:331` | TEST | no | inline test module |
 | `crates/pdlang-front/src/expr.rs:697` | OTHER | no | an expr C literal (digit-led by the expr lexer) |
-| `crates/pdlang-front/src/expr/pdfold.rs:206` | MSG | held | `pd_float_atom`'s value, after Pd's state machine |
-| `crates/pdlang-front/src/pdlex.rs:328` | ARG | held | the lexer's `Kind::Float`, after Pd's state machine |
-| `crates/pdlang-front/src/pdlex.rs:970` | TEST | no | inline test module |
-| `crates/pdlang-front/src/pdlex.rs:1251` | TEST | no | inline test module |
+| `crates/pdlang-front/src/pdlex.rs:177` | MSG | held | `pd_float_text`'s value, after Pd's state machine |
+| `crates/pdlang-front/src/pdlex.rs:190` | HVCC | no | `atom_float` in hvcc mode: Rust's parse |
+| `crates/pdlang-front/src/pdlex.rs:361` | ARG | held | the lexer's `Kind::Float`, after Pd's state machine |
+| `crates/pdlang-front/src/pdlex.rs:1069` | TEST | no | inline test module |
+| `crates/pdlang-front/src/pdlex.rs:1350` | TEST | no | inline test module |
 | `crates/pdlang-front/src/pdparse.rs:395` | ARG | no | `is_nonfinite_text`: hvcc mode's refusal set |
-| `crates/pdlang-front/src/pdparse.rs:935` | MSG | yes | `msg_box_let_kind`: `inf` guarded, `+5` not |
-| `crates/pdlang-front/src/pdparse.rs:1391` | ARG | yes | `parse_patch`: `#X obj` args to `Arg::Num` |
+| `crates/pdlang-front/src/pdparse.rs:1392` | ARG | yes | `parse_patch`: `#X obj` args to `Arg::Num` |
 | `crates/pdlang-front/src/pdtree.rs:259` | ARG | yes | `is_text_define_args`: a first argument |
 | `crates/pdlang-front/src/pdtree.rs:709` | REC | yes | `array_decls`: `#X array` / `#A` (hvcc: `float()`) |
 | `crates/pdlang-front/src/pdtree.rs:1179` | ARG | yes | `array` / `text` box: a number first argument |
@@ -863,11 +843,44 @@ but still reads `+5` as a number.
 | `crates/pdlang-codegen/src/lower/eval/tabsig.rs:158` (inferred) | REC | yes | `pd_atom_f32`: an array's size and `#A` values |
 | `crates/pdlang-codegen/src/lower/unit/garrfold.rs:21` (inferred) | REC | yes | `atom_f32`: an array's size and `#A` values |
 | `crates/pdlang-control/src/control/ops.rs:899` (inferred) | HVCC | no | `float_obj_value`: pd2hv's bare-number box |
-| `crates/pdlang-control/src/control/prims.rs:234` (inferred) | HVCC | no | `array_size`: hvcc's `int(Decimal(t))` |
-| `crates/pdlang-control/src/control/prims.rs:297` (inferred) | HVCC | no | an `#A` value hvcc writes as `float(v)` |
-| `crates/pdlang-control/src/control/prims.rs:1366` (inferred) | REC | yes | `pd_text_f32`: an array's size, `#A` values, `const v` |
+| `crates/pdlang-control/src/control/prims.rs:235` (inferred) | HVCC | no | `array_size`: hvcc's `int(Decimal(t))` |
+| `crates/pdlang-control/src/control/prims.rs:298` (inferred) | HVCC | no | an `#A` value hvcc writes as `float(v)` |
+| `crates/pdlang-control/src/control/prims.rs:1367` (inferred) | REC | yes | `pd_text_f32`: an array's size, `#A` values, `const v` |
+| `crates/pdlang-codegen/src/lower/switch.rs:109` | MSG | held | `one_number_msg`: a box of one float |
+| `crates/pdlang-codegen/src/lower/unit/ext.rs:70` | MSG | held | `non_float_message`: an external's float inlet |
+| `crates/pdlang-codegen/src/lower/unit/region.rs:743` | MSG | held | `sends_non_float`: one number or `$1` |
+| `crates/pdlang-control/src/control/build_queue.rs:2916` | MSG | held | `pd_dsp_sender`: the value of `; pd dsp 1` |
+| `crates/pdlang-control/src/control/build_queue.rs:4079` | MSG | held | `delread_msg_ok`: a delread~ message's atoms |
+| `crates/pdlang-control/src/control/desugar.rs:936` | MSG | held | a source message's first atom: a float send |
+| `crates/pdlang-control/src/control/desugar.rs:1115` | MSG | held | a method message's argument types |
+| `crates/pdlang-control/src/control/desugar.rs:1142` | MSG | held | `set a b c d`: four numbers |
+| `crates/pdlang-control/src/control/desugar.rs:1731` | MSG | held | `msg_sends_multi_list`: a list's first atom |
+| `crates/pdlang-control/src/control/desugar.rs:1779` | MSG | held | a box of one float |
+| `crates/pdlang-control/src/control/desugar.rs:1780` | MSG | held | a box `float N` |
+| `crates/pdlang-control/src/control/desugar.rs:2235` | MSG | held | `numeric_list_msg`: every atom a number or `$N` |
+| `crates/pdlang-control/src/control/desugar.rs:2888` | MSG | held | a clip~ feeder of one float |
+| `crates/pdlang-control/src/control/desugar.rs:2983` | MSG | held | `symbol_led_msg_in`: a symbol first atom |
+| `crates/pdlang-control/src/control/desugar.rs:4064` | MSG | held | a `; NAME ...` receiver name |
+| `crates/pdlang-control/src/control/desugar.rs:4103` | MSG | held | a `send NAME` name |
+| `crates/pdlang-control/src/control/desugar/iemmeth.rs:293` | MSG | held | an atom sent to an IEM GUI |
+| `crates/pdlang-control/src/control/desugar/iemmeth.rs:414` | MSG | held | `number_like`: a number or `$N` |
+| `crates/pdlang-control/src/control/desugar/iemmeth.rs:422` | MSG | held | `plain_name`: a GUI method's name argument |
+| `crates/pdlang-control/src/control/desugar/iemmeth.rs:621` | MSG | held | an `init` method's flag |
+| `crates/pdlang-control/src/control/desugar/iemmeth.rs:763` | MSG | held | an nbx method's literal arguments |
+| `crates/pdlang-control/src/control/desugar/iemmeth.rs:1062` | MSG | held | `motion dx dy up`: the `up` atom |
+| `crates/pdlang-control/src/control/makefilename.rs:846` | MSG | held | `set x` into makefilename |
+| `crates/pdlang-control/src/control/msg.rs:283` | MSG | held | `parse_msg_tokens_pd`: every message atom (static, sim, queue) |
+| `crates/pdlang-control/src/control/msg.rs:631` | MSG | held | a remote part's receiver name |
+| `crates/pdlang-control/src/control/prims.rs:2023` | MSG | held | `symbol x`: a table name |
+| `crates/pdlang-control/src/control/prims.rs:2043` | MSG | held | `symbol <number>` into an array's name inlet |
+| `crates/pdlang-control/src/control/prims.rs:2344` | MSG | held | `set x` into a table reader: a number |
+| `crates/pdlang-control/src/control/prims.rs:2354` | MSG | held | `set x` into a table reader: a name |
+| `crates/pdlang-control/src/control/soundfiler.rs:665` | MSG | held | a soundfiler message's atoms |
+| `crates/pdlang-control/src/control/symvals.rs:1315` | MSG | held | a `; NAME` receiver name |
+| `crates/pdlang-front/src/pdlex.rs:188` | MSG | held | `atom_float` in the pd modes |
+| `crates/pdlang-front/src/pdparse.rs:936` | MSG | held | `msg_box_let_kind`: a message box's float |
 
-Counts (kind, Pd's rule, sites): MSG yes 33, MSG held 1, ARG yes 10, ARG held 1, ARG no 1, GUI yes 1, REC yes 8, HVCC no 7, OTHER no 7, TEST no 3, COMMENT no 1.
+Counts (kind, Pd's rule, sites): MSG held 34, ARG yes 10, ARG held 1, ARG no 1, GUI yes 1, REC yes 8, HVCC no 10, OTHER no 7, TEST no 3, COMMENT no 1.
 
 **What hvcc mode keeps.** hvcc reads a message atom with Python's `float()`, which takes `inf`, `nan`, `+5` and
 `1_0`. Its `ControlMessage.get_C_impl` writes `msg_setFloat(m, i, {float(e)}f)`
@@ -879,7 +892,7 @@ compiles as `msg_setFloat(m, 0, 5.0f);`, and pdlang's hvcc build matches it: pro
 native and wasm32). Creation arguments: pd2hv reads them with `float()` too (`PdParser.py:541-546`, `__is_float`
 :832-839), and hvcc fails at generation; pdlang refuses those already (`check_nonfinite_args`, the
 `tests/cases/hvrefused.mk` rows `e06`-`e11`). So hvcc mode keeps Rust's reading at every site: it matches Python's
-`float()` except `1_0`, which `ops.rs:308` `py_float_accepts` and `prims.rs:821` `py_float_ambiguous` handle. pdlang's
+`float()` except `1_0`, which `ops.rs:318` `py_float_accepts` and `prims.rs:823` `py_float_ambiguous` handle. pdlang's
 hvcc mode compiles the `inf` / `nan` message probes today (rc 0), where hvcc cannot build them at all. Refusing them
 would be a measured hvcc-parity change, kept as step 5, outside the pd-mode work.
 
@@ -902,6 +915,22 @@ hvcc's own build through `ci/probe.sh`, and pdlang's `-fcompat=hvcc` `render-emi
 | `pinf_k_plus` | `[+5(` -> `[+~ 3]` (a leading `+`) | 0.3, `+~: no method for '+5'` | 0.8 | 5.0, pdlang matches (SNR inf) / rc 0 |
 | `pinf_l_route` | `[inf(` -> `[route float]`, each outlet to a `print` | `rej: inf` (the reject outlet) | `flt: inf` | not run / rc 0 |
 
+**After step 2** the twelve probes are the compliance suite's `atyp_` rows (`tests/cases/atomtype.mk`,
+`tests/patches/atomtype/`, the same patches renamed `atyp_<letter>_...`), each in libpd and pdlang mode against
+libpd; both modes give the same result on every row. No probe renders inf, nan or 5 any more:
+
+| Row | pdlang (libpd / pdlang mode) | Check |
+|---|---|---|
+| `atyp_a_msg`, `atyp_i_nan` | Pd's audio (0.3): the symbol message is dropped at `+~`, without Pd's `no method for` post | `exact`, `trace-except 'no method for'` |
+| `atyp_l_route` | `rej: inf`, as Pd | `exact`, `trace` |
+| `atyp_b_list`, `atyp_j_minf`, `atyp_k_plus` | refused: ``symbol atom `inf` `` / `` `-infinity` `` / `` `+5` ``: symbols other than `stop` are not supported by the static schedule | `refused` |
+| `atyp_e_dollar`, `atyp_f_unpack`, `atyp_g_pack`, `atyp_h_float` | refused: the symbol reaches an `unpack` (a hidden one for e), `pack` or `f`: value computation is not modelled by the static loadbang schedule | `refused` |
+| `atyp_c_sigarg`, `atyp_d_ctlarg` | refused as before, with hvcc's `creation argument 1 is the text inf` (step 3); `d` has no golden, Pd does not create `[+ inf]` | `refused` |
+
+A symbol selector the static schedule drops at a signal inlet starts with a letter (`inf`, `nan`; also `foo`); one
+starting with a sign (`-infinity`, `+5`, and likewise `-foo` or `+x` at the base) is refused. Dropping those too, and
+Pd's post for each drop, is the separate work of point 4 below.
+
 No `.pd` in the tree has a message-box atom `inf` / `nan` / `infinity` or `+N`. `git grep` over `*.pd` finds `inf` /
 `nan` only as creation arguments in the hvcc-mode `hvrefused` rows, `hvfctl-f76_at14` (`atan2 inf`, an argument hvcc
 never reads) and `print` names. So the message-atom step moves no existing suite row; only the new probe rows move.
@@ -921,9 +950,10 @@ never reads) and `print` names. So the message-atom step moves no existing suite
    still need the mode, because hvcc mode reads `+5` as a number. Not chosen: `atom_float` gives the same result at
    the 33 MSG sites without changing the `Node` type. The patch's `compat` reaches every site that holds the
    `Patch`. The sites that take only a `Node` get a `CompatMode` parameter, as `msg::split_msg_in(compat, n)`
-   already has. `parse_msg_tokens_pd` (`msg.rs:256`) is the one that matters: it is the static schedule's, the
-   simulation's and the queue's message parse (`plan.rs:1920`, `sim.rs:2597`, `qsim.rs:2982` / `:3058` / `:3095`).
-3. *Creation arguments are typed at the tree, per mode.* `pdtree.rs:4007` (and `pdparse.rs:1391`) build
+   already has. `parse_msg_tokens_pd` (`msg.rs`) is the one that matters: it is the static schedule's, the
+   simulation's and the queue's message parse (callers in `plan.rs`, `sim.rs` and `qsim.rs`, each passing the
+   patch's `compat`).
+3. *Creation arguments are typed at the tree, per mode.* `pdtree.rs:4007` (and `pdparse.rs:1392`) build
    `Arg::Num` / `Arg::Sym` with `atom_float(compat, t)`, so `[+~ inf]` holds `Arg::Sym("inf")` in the pd modes.
    `nonfinite_args` and `check_nonfinite_args` become hvcc-mode only (the tree records them only when `compat` is
    `Hvcc`). A pd-mode class then reads a symbol argument as Pd does. An `A_GIMME` class reading
@@ -931,23 +961,24 @@ never reads) and `print` names. So the message-atom step moves no existing suite
    method is not created; pdlang refuses it in the pd modes with a Pd-worded text naming Pd's
    `bad arguments for message 'CLASS' to object 'objectmaker'`, never hvcc's.
 4. *What the pd modes then do with a symbol where Pd drops it.* A symbol message is refused on the static schedule
-   in the pd modes (AGENTS.md section 6). So after step 2, probes a, b, e-j stop rendering inf and are refused, or
-   built on the queue where it models the inlet's `no method` drop. That move from a wrong value to a refusal is the
-   step's purpose. Rendering Pd's 0.3 needs the static schedule and the queue to drop a symbol at a float-only inlet
-   with Pd's post. That is separate work, measured on these probes.
+   in the pd modes (AGENTS.md section 6). So after step 2, probes a, b, e-k stop rendering inf and are refused, or
+   built where the static schedule already drops the symbol as Pd does (a and i render Pd's 0.3; "After step 2"
+   above). That move from a wrong value to a refusal is the step's purpose. Rendering Pd's 0.3 on the refused rows
+   needs the static schedule and the queue to drop a symbol at a float-only inlet, and Pd's post for each drop. That
+   is separate work, measured on these probes.
 
 **Build steps, in order** (each with the rows and tests that pin it):
 
 | Step | Change | Pins (tests / rows to update or add) | irdiff |
 |---|---|---|---|
-| 1 | `pdlex::pd_float_text` + `atom_float`; `pdfold::pd_float_atom` re-exported; no caller changes | `expr/pdfold_tests.rs:25` `pd_float_atoms_follow_binbuf_text` moves to `pdlex` and gains `inf`, `-Infinity`, `NaN`, `+.5`, `1.e5`, `-0`; `atom_float` both-mode cases; the expr / `dac~` users unchanged (`ctlexpr` and `expr` suite rows) | hvcc and libpd `differing=0` (no output may move) |
-| 2 | the 33 MSG `yes` sites call `atom_float(compat, t)`, starting with `msg.rs:279` `parse_msg_tokens_pd` | the twelve probes above as suite rows (`tests/patches/<family>/`, a `tests/cases/<family>.mk` row each, both pd modes, `refused` rows for the shapes the static schedule refuses, with their text); unit tests at `msg.rs:279` / `desugar.rs:2228` `numeric_list_msg` / `pdparse.rs:935` `msg_box_let_kind` for `inf`, `+5`; no existing row moves (grep above) | libpd and pdlang `--all --base-tree --allow-lift`: `differing-outside-new=0`; hvcc `differing=0` |
-| 3 | creation arguments per mode (`pdtree.rs:4007`, `pdparse.rs:1391`); `check_nonfinite_args` hvcc-only; a Pd-worded refusal for typed-creation classes; `atom_getfloatarg` 0 for `A_GIMME` classes, class by class | `control/tests.rs:577-600`, `binfull_tests.rs:286-302`, `tabsend_tests.rs:115`, `tabreceive_tests.rs:115-121` (each asserts `check_nonfinite_args` in a given mode: their pd-mode cases change); `tests/cases/hvrefused.mk` `e06`-`e11` unchanged (hvcc rows); probes c / d as suite rows; `desugar.rs:3931`, `desugar/dial.rs:124`, `desugar/trace.rs:80` (read `nonfinite_args`) | as step 2 (pd modes: the newly lifted rows are `tag=lifted`); hvcc `differing=0` |
-| 4 | the GUI / REC / remaining ARG sites: `desugar.rs:48` `gui_name`, `text.rs:723`, `soundfiler.rs:873` / `:889`, `tabsig.rs:158`, `garrfold.rs:21`, `prims.rs:1366`, `pdtree.rs:259` / `:709` / `:1179` / `:2267` / `:2740`, `boxindex.rs:123`, `loadfix.rs:71`, `desugar.rs:3591`, the driver's `diag.rs:1075` / `help.rs:95` notes | a probe per record kind (`#A 0 inf`, `#X array a inf`, a GUI send name `inf`, `[text define]` holding `inf`, `[+5]` as a class), both pd modes vs libpd | as step 2 |
+| 1 (built) | `pdlex::pd_float_text` + `atom_float`; `pdfold::pd_float_atom` re-exported; no caller changes | `expr/pdfold_tests.rs:25` `pd_float_atoms_follow_binbuf_text` moves to `pdlex` and gains `inf`, `-Infinity`, `NaN`, `+.5`, `1.e5`, `-0`; `atom_float` both-mode cases; the expr / `dac~` users unchanged (`ctlexpr` and `expr` suite rows) | hvcc and libpd `differing=0` (no output may move) |
+| 2 (built) | the MSG sites call `atom_float(compat, t)` (or `pd_float_text` where they read in the pd modes only), starting with `parse_msg_tokens_pd`, whose callers pass the patch's mode | the twelve probes above as the `atyp_` suite rows; unit tests `control/atomtyp_tests.rs` (`parse_msg_tokens_pd`, `numeric_list_msg`) and `pdparse.rs` `msg_box_let_kind_types_atoms_per_mode`, for `inf`, `+5` in the pd modes and hvcc mode; no existing row moves (grep above) | libpd and pdlang `--all --base-tree --allow-lift`: `differing-outside-new=0`; hvcc `differing=0` |
+| 3 | creation arguments per mode (`pdtree.rs:4007`, `pdparse.rs:1392`); `check_nonfinite_args` hvcc-only; a Pd-worded refusal for typed-creation classes; `atom_getfloatarg` 0 for `A_GIMME` classes, class by class | `control/tests.rs:577-600`, `binfull_tests.rs:286-302`, `tabsend_tests.rs:115`, `tabreceive_tests.rs:115-121` (each asserts `check_nonfinite_args` in a given mode: their pd-mode cases change); `tests/cases/hvrefused.mk` `e06`-`e11` unchanged (hvcc rows); probes c / d as suite rows; `desugar.rs:3931`, `desugar/dial.rs:124`, `desugar/trace.rs:80` (read `nonfinite_args`) | as step 2 (pd modes: the newly lifted rows are `tag=lifted`); hvcc `differing=0` |
+| 4 | the GUI / REC / remaining ARG sites: `desugar.rs:49` `gui_name`, `text.rs:723`, `soundfiler.rs:874` / `:890`, `tabsig.rs:158`, `garrfold.rs:21`, `prims.rs:1367`, `pdtree.rs:259` / `:709` / `:1179` / `:2267` / `:2740`, `boxindex.rs:123`, `loadfix.rs:71`, `desugar.rs:3614`, the driver's `diag.rs:1075` / `help.rs:95` notes | a probe per record kind (`#A 0 inf`, `#X array a inf`, a GUI send name `inf`, `[text define]` holding `inf`, `[+5]` as a class), both pd modes vs libpd | as step 2 |
 | 5 (optional, hvcc) | hvcc mode refuses a message atom `inf` / `nan` / `infinity`, as hvcc's C does not compile (`inff`) | probes a, b, h-j as `-hvcc` `refused` rows in `hvrefused.mk` | hvcc `--base-tree`: only the new rows differ |
 
-The steps after 1 are independent of each other. Step 2 alone fixes the backlog's case (`[inf 2(` -> `+~`), which then
-no longer renders inf.
+The steps after 1 are independent of each other. Step 2 fixes the case of `[inf 2(` -> `+~`, which no longer renders
+inf: it renders Pd's audio (row `atyp_a_msg`).
 
 ## 3. The `expr` grammar
 

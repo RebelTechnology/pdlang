@@ -2595,7 +2595,8 @@ impl<'a> Sim<'a> {
                 return Err(cerr(on, SEQ_REFUSAL));
             }
             for part in split_msg(n)?.local {
-                let body = super::msg::parse_msg_tokens_pd(on, &part, allow, pd)?;
+                let body =
+                    super::msg::parse_msg_tokens_pd(self.patch.compat, on, &part, allow, pd)?;
                 let (mut m, past) = substitute(on, &body, msg, self.patch.compat.follows_pd())?;
                 self.pd_range_posts(on, msg.len(), past, cur, ops)?;
                 if pd {
@@ -2605,7 +2606,7 @@ impl<'a> Sim<'a> {
             }
             return Ok(());
         }
-        let body = super::msg::parse_msg_body_pd(n, allow, pd)?;
+        let body = super::msg::parse_msg_body_pd(self.patch.compat, n, allow, pd)?;
         let (mut m, past) = substitute(n, &body, msg, self.patch.compat.follows_pd())?;
         self.pd_range_posts(n, msg.len(), past, cur, ops)?;
         if m.is_empty() {

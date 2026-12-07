@@ -4,6 +4,7 @@ use super::{
     c_float_literal, c_int, cerr, is_list_store, is_seq_msg, plain_symbol, split_msg, Arg, Edge,
     HashMap, MAtom, Node, NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
+use pdlang_front::pdlex::atom_float;
 
 // ---- value / routing / conversion objects --------
 //
@@ -2019,7 +2020,7 @@ pub(crate) fn pd_array_names_rt(
         for l in &sp.local {
             match l.as_slice() {
                 [s, x] if s == "symbol" && pd_dollar_arg_tok(x) => rt = true,
-                [s, x] if s == "symbol" && plain_symbol(x) && x.parse::<f64>().is_err() => {
+                [s, x] if s == "symbol" && plain_symbol(x) && atom_float(patch.compat, x).is_none() => {
                     if !pd_table_defined(patch, x) {
                         return refuse(format!(
                             "with a `symbol` naming `{}`, no table of the patch, into its table-name inlet {} \
@@ -2039,7 +2040,7 @@ pub(crate) fn pd_array_names_rt(
                         ni, e.src_node
                     ))
                 }
-                [s, x, ..] if s == "symbol" && x.parse::<f64>().is_ok() => {
+                [s, x, ..] if s == "symbol" && atom_float(patch.compat, x).is_some() => {
                     return refuse(format!(
                         "with a `symbol` whose first argument is a number into its table-name inlet {} (message box \
                          node {}; Pd reads it as the empty symbol, then looks for a table of the empty name)",
@@ -2340,7 +2341,7 @@ fn pd_tab_names_impl(
             }
             match l.as_slice() {
                 [_] if sig_reader => unset(&mut out),
-                [_, x] if sig_reader && x.parse::<f64>().is_ok() => unset(&mut out),
+                [_, x] if sig_reader && atom_float(patch.compat, x).is_some() => unset(&mut out),
                 [_, x] if sig_reader && plain_symbol(x) && !pd_table_defined(patch, x) => {
                     unset(&mut out)
                 }
@@ -2350,7 +2351,7 @@ fn pd_tab_names_impl(
                         s.index
                     ))
                 }
-                [_, x] if plain_symbol(x) && x.parse::<f64>().is_err() => {
+                [_, x] if plain_symbol(x) && atom_float(patch.compat, x).is_none() => {
                     if !pd_table_defined(patch, x) {
                         return refuse(format!(
                             "with a `set` naming `{}`, no table of the patch (message box node {}; Pd posts \"{}: no \
