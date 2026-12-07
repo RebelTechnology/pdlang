@@ -1584,32 +1584,107 @@ fn pd_line_tick_end<'ctx>(
 /// [`emit_pd_line_sample`] on every sample, op for op, but a sample tests no place in the tick: the tick-start step
 /// can hold only at a run's first sample and the tick-end step only at its last, and between them the ramp's
 /// `ticksleft`, `target` and `inc` are fixed, `f` alone steps (in `f`, an entry alloca: a register after mem2reg).
+///
+/// A run is idle when no ticks are left once its start has consumed a pending retarget (`ticksleft == 0` after the
+/// tick-start step; a retarget pending at a tick start always leaves ticks). Then every sample of the run outputs
+/// `target`, the tick-start step leaves `biginc`, `inc` and the retarget as they are and sets `value = target` where
+/// the run starts a tick, the tick-end step changes nothing, and `f` is dead: a tick start with ticks left sets
+/// `f = value` before any read, and within a tick only a ramp's run reads it, which a delivery starts by setting it
+/// (`control::PdLine::msg_mid`). So the run start branches on it: an idle run computes no `biginc` (an fdiv) and no
+/// tick-start step, and its run end writes no cell.
 pub(super) struct PdLineRun<'ctx> {
     tick: PdLineTick<'ctx>,
     f: PointerValue<'ctx>,
 }
 
-/// The run start of a pd-mode `line~` on its cells `c` ([`PdLineRun`]): its tick-start step where `at0` holds (the
-/// run starts a tick), emitted after every delivery that reaches the run's first sample; `bin` the retarget's
-/// `biginc` ([`emit_pd_line_biginc`]). Stores the run's `biginc`, `inc` and retarget cells and `f` at the run's first
-/// sample in the slot `f`; the `value` and `ticksleft` cells wait for the run's end.
+/// The run start of a pd-mode `line~` on its cells `c` ([`PdLineRun`]), emitted after every delivery that reaches
+/// the run's first sample: whether ticks are left once a retarget pending where `at0` holds (the run starts a tick)
+/// is consumed, then, in a block of its own when they are (`<nm>.ramp`), the retarget's `biginc`
+/// ([`emit_pd_line_biginc`]) and the tick-start step, storing the run's `biginc`, `inc` and retarget cells and `f` at
+/// the run's first sample in the slot `f` (the `value` and `ticksleft` cells wait for the run's end); else
+/// (`<nm>.idle`) only `value = target` where `at0` holds. The builder ends in the join (`<nm>.join`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn emit_pd_line_run_start<'ctx>(
+    ctx: &'ctx Context,
     builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     at0: IntValue<'ctx>,
     c: [PointerValue<'ctx>; 7],
-    bin: FloatValue<'ctx>,
     f: PointerValue<'ctx>,
     nm: &str,
 ) -> PdLineRun<'ctx> {
-    let [_, _, incp, _, bip, _, rtp] = c;
+    let n = |s: &str| format!("{}_{}", nm, s);
+    let [tlp, vp, incp, tp, bip, _, rtp] = c;
+    // Whether ticks are left after the tick-start step (`pd_line_tick_start`'s `has`).
+    let r = builder
+        .build_load(i32t, rtp, &n("irt"))
+        .unwrap()
+        .into_int_value();
+    let rnz = builder
+        .build_int_compare(IntPredicate::NE, r, i32t.const_zero(), &n("irnz"))
+        .unwrap();
+    let ret = builder.build_and(at0, rnz, &n("iret")).unwrap();
+    let tl0 = builder
+        .build_load(i32t, tlp, &n("itl0"))
+        .unwrap()
+        .into_int_value();
+    let tl1 = builder
+        .build_select(ret, r, tl0, &n("itl1"))
+        .unwrap()
+        .into_int_value();
+    let has = builder
+        .build_int_compare(IntPredicate::NE, tl1, i32t.const_zero(), &n("ihas"))
+        .unwrap();
+    let tg = builder
+        .build_load(f32t, tp, &n("itg"))
+        .unwrap()
+        .into_float_value();
+    let bramp = ctx.append_basic_block(func, &format!("{}.ramp", nm));
+    let bidle = ctx.append_basic_block(func, &format!("{}.idle", nm));
+    let bjoin = ctx.append_basic_block(func, &format!("{}.join", nm));
+    builder.build_conditional_branch(has, bramp, bidle).unwrap();
+    builder.position_at_end(bramp);
+    let bin = emit_pd_line_biginc(builder, f32t, i32t, c, nm);
     let tick = pd_line_tick_start(builder, f32t, i32t, at0, 64, c, Some(bin), nm);
     builder.build_store(bip, tick.bi).unwrap();
     builder.build_store(incp, tick.inc).unwrap();
     builder.build_store(rtp, tick.r1).unwrap();
     builder.build_store(f, tick.f0).unwrap();
+    let bramp_end = builder.get_insert_block().expect("a block");
+    builder.build_unconditional_branch(bjoin).unwrap();
+    builder.position_at_end(bidle);
+    let v0 = builder
+        .build_load(f32t, vp, &n("iv0"))
+        .unwrap()
+        .into_float_value();
+    let vi = builder
+        .build_select(at0, tg, v0, &n("iv"))
+        .unwrap()
+        .into_float_value();
+    builder.build_store(vp, vi).unwrap();
+    // `f` is dead in an idle run: the slot only needs a defined value for the samples' unused step.
+    builder.build_store(f, tg).unwrap();
+    builder.build_unconditional_branch(bjoin).unwrap();
+    builder.position_at_end(bjoin);
+    let zf = f32t.const_float(0.0);
+    let phf = |a: FloatValue<'ctx>, b: FloatValue<'ctx>, s: &str| {
+        let p = builder.build_phi(f32t, &n(s)).unwrap();
+        p.add_incoming(&[(&a, bramp_end), (&b, bidle)]);
+        p.as_basic_value().into_float_value()
+    };
+    // The run end reads `v2` and `bi` only where ticks are left; an idle run's samples step `f` by 0.
+    let tick = PdLineTick {
+        v2: phf(tick.v2, tg, "jv2"),
+        tl1,
+        tg,
+        bi: phf(tick.bi, zf, "jbi"),
+        inc: phf(tick.inc, zf, "jinc"),
+        r1: tick.r1,
+        has,
+        f0: tick.f0,
+    };
     PdLineRun { tick, f }
 }
 
@@ -1634,10 +1709,15 @@ pub(super) fn emit_pd_line_run_sample<'ctx>(
     y
 }
 
-/// The run end of a pd-mode `line~` on its cells `c` ([`PdLineRun`]): its tick-end step where `tend` holds (the run
-/// ends a tick), then the `value`, `ticksleft` and `f` cells take the run's last values.
+/// The run end of a pd-mode `line~` on its cells `c` ([`PdLineRun`]), in a block of its own (`<nm>.w`) taken when
+/// ticks are left: its tick-end step where `tend` holds (the run ends a tick), then the `value`, `ticksleft` and `f`
+/// cells take the run's last values. An idle run's cells are final at its start. The builder ends in the join
+/// (`<nm>.wj`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn emit_pd_line_run_end<'ctx>(
+    ctx: &'ctx Context,
     builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
     tend: IntValue<'ctx>,
@@ -1646,6 +1726,12 @@ pub(super) fn emit_pd_line_run_end<'ctx>(
     nm: &str,
 ) {
     let [tlp, vp, _, _, _, fp, _] = c;
+    let bw = ctx.append_basic_block(func, &format!("{}.w", nm));
+    let bj = ctx.append_basic_block(func, &format!("{}.wj", nm));
+    builder
+        .build_conditional_branch(r.tick.has, bw, bj)
+        .unwrap();
+    builder.position_at_end(bw);
     let (v3, tl2) = pd_line_tick_end(builder, i32t, tend, &r.tick, nm);
     let f = builder
         .build_load(f32t, r.f, &format!("{}_rfe", nm))
@@ -1653,6 +1739,8 @@ pub(super) fn emit_pd_line_run_end<'ctx>(
     builder.build_store(vp, v3).unwrap();
     builder.build_store(tlp, tl2).unwrap();
     builder.build_store(fp, f).unwrap();
+    builder.build_unconditional_branch(bj).unwrap();
+    builder.position_at_end(bj);
 }
 
 /// Apply control updates, every op in hvcc's type and order
