@@ -1404,7 +1404,7 @@ Every patch without a MIDI input object keeps its path, IR and bytes; a host-les
 1024`) is extracted by compiling test_midi.cpp VERBATIM against a stub Heavy API, over the .mid that create_test_midi.cpp
 writes (midifile @ 78a85f5: hvcc's checkout lacks the submodule). hvcc's C + test_midi.cpp verbatim (hvT) == hvcc's C +
 `midi_hv_main.c` fed the list (hvN) on all 14 (`logs/hvcc_oracle_verbatim.log`). 13 vectors MATCH all 7 columns + ARM
-(`targets-match.txt`); test_midiin: hvN = hvE = pdlang = empty, golden 465 lines (oracle-blocked). Probes p54a (two notein),
+(`cc61cb3ce:crates/pdlang-codegen/testdata/midiin/targets-match.txt`); test_midiin: hvN = hvE = pdlang = empty, golden 465 lines (oracle-blocked). Probes p54a (two notein),
 p54b (`notein 1` channel filter -> `+ 100` / `sel 60`), p54c (host messages vs a `del` at one ts, a delayed send), p54d
 (`touchin` -> `/ 3` -> `i`, floor and ceil) MATCH, goldens hand-written first and equal to hvcc's; n54 rejected.
 
@@ -1447,7 +1447,7 @@ like any dac~-less patch; a dac~-less MIDI patch that fails its plan reports the
 such patches).
 
 **Measured.** hvcc's own build: hvN = hvE = G on all 13 non-skipped vectors
-(`logs/hvcc_oracle_midi_out.log`). pdlang: all 13 MATCH natG natH wasmG wasmE wasmH + ARM link (`targets-match.txt`), on
+(`logs/hvcc_oracle_midi_out.log`). pdlang: all 13 MATCH natG natH wasmG wasmE wasmH + ARM link (`cc61cb3ce:crates/pdlang-codegen/testdata/midiout/targets-match.txt`), on
 the first run. Probes (goldens hand-written first): p55a (two outputs in one instant + a delayed host message), p55b (a
 MIDI-output-only patch fed by loadbang and `del 2.5`: noteout's own loadbang, one canvas deeper, sets the channel first),
 p55c (`bendout 3` between two prints), p55d (`r __hv_noteout` after the hook), p55e (corpus-errors r54_04, now lowered:
@@ -1604,7 +1604,7 @@ receive name is a host receiver (one target per name, its arms the floats up to 
 `--host-atoms` kinds beyond them); every extern send becomes `QStmt::HostSend` (1..=4 floats, or no atom for a bang) before its
 bus receivers; the plan carries the descriptor (`QueuePlan::params`) that lower emits as `pdlang_param_info` (a patch without
 one gets the stub of 0 entries). Every patch without such an extern is unchanged (compare-bin
-0 differing on all three corpora, rc scan 0 changes, as predicted in `predicted.txt` before the run).
+0 differing on all three corpora, rc scan 0 changes, as predicted in `cc61cb3ce:crates/pdlang-codegen/testdata/hvparam/predicted.txt` before the run).
 
 **Measured.** Probes p58a-f (goldens hand-written from the quotes, committed before
 any run): PASS all 7 trace columns + ARM + the three descriptor columns, hvcc's own build agreeing with every golden; n58

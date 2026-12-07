@@ -1,5 +1,0 @@
-#N canvas 0 0 400 300 10;
-#X obj 10 10 loadbang;
-#X obj 10 100 vsl 15 128 0 127 0 0 empty knob_in empty 0 -9 0 10 #fcfcfc #000000 #000000 0 1;
-#X obj 10 140 print g;
-#X connect 1 0 2 0;
