@@ -377,9 +377,9 @@ const SELFCONN_PIN: &str = "#X obj 0 0 r pin;\n#X obj 0 0 metro 10;\n#X obj 0 0 
      #X connect 3 0 2 1;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 0 7 1;\n";
 
 /// hvcc mode refuses [`SELFCONN_PIN`] on the run-time queue (a control self-connection) and the static schedule
-/// builds no control of it: the exposed `r pin` (every receive, or `pin` listed) never fires, and the plan's only
-/// content is its `-Wunsent-receive` warning naming the queue's refusal. The pd modes build the patch on the queue,
-/// with `pin` a host receiver and no warning.
+/// builds no control of it, so there is no plan: the exposed `r pin` (every receive, or `pin` listed) never fires, and
+/// the build emits its `-Wunsent-receive` warning naming the queue's refusal. The pd modes build the patch on the
+/// queue, with `pin` a host receiver and no warning.
 #[test]
 fn an_exposed_receive_the_refused_queue_leaves_inert_is_warned() {
     use crate::pdparse::CompatMode;
@@ -387,17 +387,14 @@ fn an_exposed_receive_the_refused_queue_leaves_inert_is_warned() {
         let plan = |mode| {
             let mut p = pp(SELFCONN_PIN);
             p.compat = mode;
-            super::with_host_receives(names.clone(), || ControlPlan::build(&desugar_gui(&p)))
-                .expect("builds")
-                .expect("a plan")
+            crate::control::warn::collect(|| {
+                super::with_host_receives(names.clone(), || ControlPlan::build(&desugar_gui(&p)))
+                    .expect("builds")
+            })
         };
-        let h = plan(CompatMode::Hvcc);
-        assert!(
-            h.queue.is_none() && h.timed.is_none() && h.dispatches.is_empty(),
-            "{names:?}"
-        );
-        let w: Vec<_> = h
-            .warnings
+        let (h, emitted) = plan(CompatMode::Hvcc);
+        assert!(h.is_none(), "{names:?}");
+        let w: Vec<_> = emitted
             .iter()
             .map(|w| (w.name, w.node, w.text.as_str()))
             .collect();
@@ -414,9 +411,10 @@ fn an_exposed_receive_the_refused_queue_leaves_inert_is_warned() {
             "{names:?}"
         );
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let q = plan(mode);
+            let (q, emitted) = plan(mode);
+            let q = q.expect("a plan");
             assert!(
-                q.warnings.is_empty(),
+                emitted.is_empty() && q.warnings.is_empty(),
                 "{mode:?} {names:?}: {:?}",
                 q.warnings
             );
