@@ -889,26 +889,25 @@ fn receive_clear_and_floats(p: &Patch, s: &pdparse::Node, d: &pdparse::Node) -> 
         })
 }
 
-/// Is inlet `inlet` of `d` a filter's float inlet (`inlet_new(.., &s_float, ft1)`: `hip~`'s cutoff 1, `bp~`'s centre
-/// 1 and q 2, `vcf~`'s q 2), and `s` a message box of one message such an inlet has no method for (led by a plain
-/// symbol other than a number, a `$` argument or a built-in selector, e.g. `[set 3(`)? Pd's inlet posts `inlet:
-/// expected 'float' but got '<sel>'` (`inlet_wrong`, src/m_obj.c) and changes nothing; the pd-mode desugar re-points
-/// the edge into a hidden post of that line (`desugar.rs` `pd_filter_inlet_wrong`), so nothing of it reaches the
-/// region's run.
+/// Is inlet `inlet` of `d` a filter coefficient's inlet ([`filter_typed_inlet`]), and `s` a message box of one
+/// message such an inlet has no method for (led by a plain symbol other than a number, a `$` argument or a built-in
+/// selector, e.g. `[set 3(`)? Pd's inlet posts `inlet: expected '<type>' but got '<sel>'` (`inlet_wrong`,
+/// src/m_obj.c) and changes nothing; the pd-mode desugar re-points the edge into a hidden post of that line
+/// (`desugar.rs` `pd_filter_inlet_wrong`), so nothing of it reaches the region's run.
 fn filter_inlet_wrong(d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> bool {
-    filter_float_inlet(d, inlet) && inlet_wrong_box(s)
+    filter_typed_inlet(d, inlet) && inlet_wrong_box(d, s)
 }
 
-/// Is the control box `s` a receive into a filter's float inlet ([`filter_inlet_wrong`]'s) whose sources
+/// Is the control box `s` a receive into a filter coefficient's inlet ([`filter_inlet_wrong`]'s) whose sources
 /// ([`receive_sources`]) are each a message box of one message such an inlet has no method for, all of one selector?
 /// Pd's `[r NAME]` hands each on unchanged, so the inlet posts as for a box wired in; the pd-mode desugar re-points the
 /// receive's edge into the hidden post (`desugar.rs` `receive_inlet_wrong_selector`).
 fn receive_inlet_wrong(p: &Patch, d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> bool {
-    filter_float_inlet(d, inlet)
+    filter_typed_inlet(d, inlet)
         && receive_sources(p, s).is_some_and(|src| {
             let sel = |i: usize| {
                 p.node(i)
-                    .filter(|n| inlet_wrong_box(n))
+                    .filter(|n| inlet_wrong_box(d, n))
                     .and_then(|n| n.body.first())
             };
             src.first()
@@ -917,20 +916,23 @@ fn receive_inlet_wrong(p: &Patch, d: &pdparse::Node, inlet: usize, s: &pdparse::
         })
 }
 
-/// Is inlet `inlet` of `d` a filter's float inlet (`hip~`'s cutoff 1, `bp~`'s centre 1 and q 2, `vcf~`'s q 2)?
-fn filter_float_inlet(d: &pdparse::Node, inlet: usize) -> bool {
+/// Is inlet `inlet` of `d` a filter coefficient's inlet that posts for a message of another selector: a float inlet
+/// (`hip~`'s cutoff 1, `bp~`'s centre 1 and q 2, `vcf~`'s q 2) or `lop~`'s signal cutoff 1 (`expected 'signal'`)?
+fn filter_typed_inlet(d: &pdparse::Node, inlet: usize) -> bool {
     match d.name.as_str() {
-        "hip~" => inlet == 1,
+        "hip~" | "lop~" => inlet == 1,
         "bp~" => matches!(inlet, 1 | 2),
         "vcf~" => inlet == 2,
         _ => false,
     }
 }
 
-/// Is `s` a message box of one message a filter's float inlet has no method for: led by a plain symbol other than a
-/// number, a `$` argument or a built-in selector?
-fn inlet_wrong_box(s: &pdparse::Node) -> bool {
+/// Is `s` a message box of one message the coefficient inlet of the filter `d` ([`filter_typed_inlet`]) has no method
+/// for: led by a plain symbol other than a number, a `$` argument or a built-in selector, and other than `signal` into
+/// `lop~` (its signal inlet hands that selector to the object, `inlet_anything`, src/m_obj.c)?
+fn inlet_wrong_box(d: &pdparse::Node, s: &pdparse::Node) -> bool {
     s.name == "msg"
+        && !(d.name == "lop~" && s.body.first().is_some_and(|t| t == "signal"))
         && !s.body.iter().any(|t| is_msg_separator(t))
         && s.body.first().is_some_and(|t| {
             !t.is_empty()

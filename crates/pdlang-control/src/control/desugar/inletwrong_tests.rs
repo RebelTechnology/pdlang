@@ -94,7 +94,7 @@ fn a_set_through_a_receive_into_a_filter_float_inlet_is_pds_post_in_place_of_the
 
 #[test]
 fn a_receive_other_messages_or_names_reach_keeps_its_edge() {
-    let rows: [(&str, usize, &[&str], &str); 7] = [
+    let rows: [(&str, usize, &[&str], &str); 6] = [
         // a float beside the `set` (Pd sets the cutoff with it)
         ("hip~ 200", 1, &["set 3", "500"], ""),
         // two selectors
@@ -104,8 +104,6 @@ fn a_receive_other_messages_or_names_reach_keeps_its_edge() {
         ("hip~ 200", 1, &["500"], ""),
         // another box names the receive (a `[print hx]`: the name may be reached otherwise)
         ("hip~ 200", 1, &["set 3"], "#X obj 0 0 print hx;\n"),
-        // a signal inlet, not a float inlet
-        ("lop~ 200", 1, &["set 3"], ""),
         // no sender
         ("hip~ 200", 1, &[], ""),
     ];

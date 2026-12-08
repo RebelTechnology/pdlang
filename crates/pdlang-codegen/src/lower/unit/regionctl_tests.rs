@@ -4,8 +4,8 @@
 //! coefficient cells, a float into `rpole~` / `rzero~` / `rzero_rev~`'s coefficient, `slop~`'s right inlets or a
 //! filter's main inlet with no signal into it through its value cell, a float Pd ignores (into a filter's signal inlet
 //! a signal feeds) dropped, a `[clear(` (with or without arguments) into `lop~` / `hip~` / `bp~` / `vcf~` through its
-//! count carrier (also through a receive, beside floats Pd ignores), a `set` into a filter's float inlet as Pd's post
-//! (also through a receive only such boxes send to), and every other message into a signal object keeps its refusal text
+//! count carrier (also through a receive, beside floats Pd ignores), a `set` into a filter's float inlet or `lop~`'s
+//! signal cutoff as Pd's post (also through a receive only such boxes send to), and every other message into a signal object keeps its refusal text
 //! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
 //! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
 //! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, and `tests/cases/regfctl.mk`'s, `regfmeth.mk`'s and `regmsg.mk`'s
@@ -252,22 +252,7 @@ fn a_filter_message_no_coefficient_cell_carries_keeps_its_refusal() {
             "lop~",
             format!("{}{}", clear_to_x, float_to_x),
         ),
-        // a `set` message into `lop~`'s cutoff, a signal inlet (not a float inlet's post)
-        (
-            format!(
-                "#X obj 10 40 lop~ 500;\n#X msg 100 40 set 3;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
-                 #X connect 4 0 3 1;\n",
-                THROUGH
-            ),
-            "lop~",
-            String::new(),
-        ),
-        // a `clear` through a receive into `lop~`'s cutoff and `rzero_rev~`'s coefficient (not a float)
-        (
-            format!("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
-            "lop~",
-            clear_to_x.to_string(),
-        ),
+        // a `clear` through a receive into `rzero_rev~`'s coefficient (not a float)
         (
             format!("#X obj 10 40 rzero_rev~ 0.5;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
             "rzero_rev~",
@@ -458,6 +443,40 @@ fn a_set_through_a_receive_into_a_filter_float_inlet_in_a_region_builds() {
         for mode in MODES {
             assert_msg_refusal(&region(&inner, &top), mode, "hip~", x);
         }
+    }
+}
+
+#[test]
+fn a_message_lop_cutoff_has_no_method_for_in_a_region_builds() {
+    // `lop~`'s cutoff is a signal inlet: Pd posts "inlet: expected 'signal' but got '<sel>'" for a `set` wired in, a
+    // `set` from the root through `[s x]` / `[r x]`, or a `clear` through the receive.
+    let wired = format!(
+        "#X obj 10 40 lop~ 500;\n#X msg 100 40 set 3;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
+         #X connect 4 0 3 1;\n",
+        THROUGH
+    );
+    let through = format!(
+        "#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n",
+        THROUGH
+    );
+    let set_to_x = "#X msg 200 10 set 3;\n#X obj 200 40 s x;\n#X connect 3 0 4 0;\n";
+    let clear_to_x = "#X msg 200 10 clear;\n#X obj 200 40 s x;\n#X connect 3 0 4 0;\n";
+    for mode in MODES {
+        for (inner, top) in [(&wired, ""), (&through, set_to_x), (&through, clear_to_x)] {
+            assert_eq!(
+                lower(&region(inner, top), mode),
+                Ok(()),
+                "{:?}: {} {}",
+                mode,
+                inner,
+                top
+            );
+        }
+    }
+    // A `signal` message is handed to `lop~` by its signal inlet, not posted: the refusal stays.
+    let signal_to_x = "#X msg 200 10 signal 3;\n#X obj 200 40 s x;\n#X connect 3 0 4 0;\n";
+    for mode in MODES {
+        assert_msg_refusal(&region(&through, signal_to_x), mode, "lop~", SUB_BASE + 3);
     }
 }
 
