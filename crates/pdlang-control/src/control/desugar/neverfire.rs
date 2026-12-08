@@ -29,7 +29,9 @@
 //! A chain (the boxes of one set joined by their connections) is dropped only when it holds a box the class check
 //! refuses ([`super::super::classes::check_node_class`]) or, for a dead chain no message box starts (a GUI or
 //! `openpanel` does), a table writer the table model refuses (a `tabwrite~`, or a send to a table's name: a run-time
-//! write or resize): every other chain compiles as it did, with no new warning. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
+//! write or resize): every other chain compiles as it did, with no new warning. A chain holding a box whose creation
+//! arguments Pd rejects (`classes::pd_creation_arg_why`: Pd does not create it) gets that box's reason as its warning,
+//! at that box. A dropped box becomes a comment (a `#X text` placeholder: every node keeps its index), every
 //! connection in or out of it is dropped (Pd sends nothing on them, so a box with a live input as well keeps that one
 //! only), and its chain gets one warning: [`super::super::warn::NEVER_FIRES`] at its first source, naming the chain's
 //! box count and each `tabwrite~` it holds, or [`super::super::warn::DISPLAY_CHAIN`] at its first refused box, naming
@@ -379,21 +381,43 @@ fn drop_dead_chains(parsed: &Patch, mut p: Patch, keep: &HashSet<usize>) -> Patc
                 writers.join(", ")
             )
         };
-        warn::emit(Warning::new(
-            warn::NEVER_FIRES,
-            Some(first),
-            cerr(
-                n,
-                &format!(
-                    "{}, nor does a box fed only by boxes that never send: {} dropped",
-                    why[&first], words
+        let w = match uncreated(&p, &c) {
+            Some((b, bad)) => Warning::new(
+                warn::NEVER_FIRES,
+                Some(b.index),
+                cerr(
+                    b,
+                    &format!(
+                        "{}, and every other box of the chain is fed only by it or by boxes that never send: {} \
+                         dropped",
+                        bad, words
+                    ),
                 ),
             ),
-        ));
+            None => Warning::new(
+                warn::NEVER_FIRES,
+                Some(first),
+                cerr(
+                    n,
+                    &format!(
+                        "{}, nor does a box fed only by boxes that never send: {} dropped",
+                        why[&first], words
+                    ),
+                ),
+            ),
+        };
+        warn::emit(w);
         drop.extend(c);
     }
     comment_out(&mut p, &drop);
     p
+}
+
+/// The first box of chain `c` Pd does not create, with why (`classes::pd_creation_arg_why`).
+fn uncreated<'a>(p: &'a Patch, c: &[usize]) -> Option<(&'a Node, String)> {
+    c.iter()
+        .filter_map(|&i| p.node(i))
+        .find_map(|n| super::super::classes::pd_creation_arg_why(p, n).map(|w| (n, w)))
 }
 
 /// The display chains of `p` dropped, each with its warning; a chain holding a node of `keep` is kept.
@@ -448,14 +472,19 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
                 continue;
             }
         }
+        let (n, what) = match uncreated(&p, &c) {
+            Some((b, bad)) => (b, format!("{}, and", bad)),
+            None => (n, "pdlang does not lower this box and".to_string()),
+        };
         warn::emit(Warning::new(
             warn::DISPLAY_CHAIN,
             Some(n.index),
             cerr(
                 n,
                 &format!(
-                    "pdlang does not lower this box and its output reaches only display boxes (nothing audible, \
-                     sent, written or printed): {} dropped",
+                    "{} its output reaches only display boxes (nothing audible, sent, written or printed): {} \
+                     dropped",
+                    what,
                     chain_words(c.len())
                 ),
             ),

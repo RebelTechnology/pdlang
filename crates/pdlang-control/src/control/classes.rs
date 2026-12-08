@@ -637,12 +637,139 @@ fn atom_names_empty(body: &[String]) -> bool {
     !body.is_empty() && [5, 6].iter().all(|&i| body.get(i).is_none_or(|s| s == "-"))
 }
 
+/// The vanilla classes pdlang lowers or drops whose Pd creator declares typed creation arguments, with those types in
+/// order: `f` an `A_FLOAT` / `A_DEFFLOAT`, `s` an `A_SYMBOL` / `A_DEFSYM` (`class_new` / `class_addcreator`, src/*.c at
+/// f009fd8d). Pd's object maker marshals a box's arguments by them (`pd_typedmess`, src/m_class.c:1113-1124): a symbol
+/// in a float slot is `badarg`, Pd posts `bad arguments for message '<class>' to object 'objectmaker'` and does not
+/// create the box. Arguments past the declared ones are not read. A class created with `A_GIMME` reads its atoms
+/// itself and is not listed; `float` is created through `pd_typedmess`'s own `float` case, which also fails a symbol.
+const PD_TYPED_CREATORS: &[(&str, &str)] = &[
+    // src/x_arithmetic.c:746-903.
+    ("clip", "ff"),
+    ("+", "f"),
+    ("-", "f"),
+    ("*", "f"),
+    ("/", "f"),
+    ("pow", "f"),
+    ("max", "f"),
+    ("min", "f"),
+    ("log", "f"),
+    ("==", "f"),
+    ("!=", "f"),
+    (">", "f"),
+    ("<", "f"),
+    (">=", "f"),
+    ("<=", "f"),
+    ("&", "f"),
+    ("&&", "f"),
+    ("|", "f"),
+    ("||", "f"),
+    ("<<", "f"),
+    (">>", "f"),
+    ("%", "f"),
+    ("mod", "f"),
+    ("div", "f"),
+    // src/x_connective.c:57-126, 1172, 1210, 1519-1521, 1564.
+    ("int", "f"),
+    ("i", "f"),
+    ("float", "f"),
+    ("f", "f"),
+    ("spigot", "f"),
+    ("moses", "f"),
+    ("swap", "f"),
+    ("fswap", "f"),
+    ("change", "f"),
+    // src/x_time.c:127-130, 211, 339, 398.
+    ("delay", "ffs"),
+    ("del", "ffs"),
+    ("metro", "ffs"),
+    ("line", "ff"),
+    ("timer", "fs"),
+    // src/x_misc.c:93, src/x_gui.c:306, src/x_array.c:900.
+    ("random", "f"),
+    ("openpanel", "f"),
+    ("table", "sf"),
+    // src/x_midi.c:163-1140 (`ctlin` and `midiin` read their atoms themselves).
+    ("notein", "f"),
+    ("pgmin", "f"),
+    ("bendin", "f"),
+    ("touchin", "f"),
+    ("polytouchin", "f"),
+    ("midiout", "f"),
+    ("noteout", "f"),
+    ("ctlout", "ff"),
+    ("pgmout", "f"),
+    ("bendout", "f"),
+    ("touchout", "f"),
+    ("polytouchout", "f"),
+    ("makenote", "ff"),
+    ("poly", "ff"),
+    // src/d_ctl.c:727, 856.
+    ("env~", "ff"),
+    ("threshold~", "ffff"),
+    // src/d_delay.c:194, 308.
+    ("delwrite~", "sff"),
+    ("delread~", "sf"),
+    // src/d_filter.c:129-1058.
+    ("hip~", "f"),
+    ("lop~", "f"),
+    ("bp~", "ff"),
+    ("rpole~", "f"),
+    ("rzero~", "f"),
+    ("rzero_rev~", "f"),
+    ("cpole~", "ff"),
+    ("czero~", "ff"),
+    ("czero_rev~", "ff"),
+    // src/d_global.c:95-98, 315.
+    ("send~", "sf"),
+    ("s~", "sf"),
+    ("catch~", "sf"),
+    // src/d_math.c:85.
+    ("clip~", "ff"),
+    // src/d_osc.c:127, 221, 280, 354.
+    ("phasor~", "f"),
+    ("cos~", "f"),
+    ("osc~", "f"),
+    ("vcf~", "f"),
+    // src/d_ugen.c:347-350.
+    ("block~", "ffff"),
+    ("switch~", "ffff"),
+];
+
+/// libpd / pdlang mode: why Pd does not create `n`, a box of a [`PD_TYPED_CREATORS`] class with a symbol creation
+/// argument in a float slot (the first such argument, counted from 1). A `$`-led symbol is a dollar argument the
+/// enclosing abstraction's arguments fill, left as it is. hvcc mode reads the arguments its own way: `None`.
+pub(crate) fn pd_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
+    if !patch.compat.follows_pd() || n.kind != NodeKind::Object {
+        return None;
+    }
+    let (_, types) = PD_TYPED_CREATORS.iter().find(|(c, _)| *c == n.name)?;
+    let k = types
+        .bytes()
+        .zip(&n.args)
+        .position(|(t, a)| matches!(a, Arg::Sym(s) if t == b'f' && !s.starts_with('$')))?;
+    Some(format!(
+        "`{}` creation arg {} is not a number: vanilla Pd does not create the object (bad arguments)",
+        n.name,
+        k + 1
+    ))
+}
+
+/// [`pd_creation_arg_why`] as the box's refusal.
+pub(crate) fn pd_creation_arg_refusal(patch: &Patch, n: &Node) -> Option<String> {
+    pd_creation_arg_why(patch, n).map(|why| cerr(n, &why))
+}
+
 /// The [`warn::DROPPED_BOX`] warning a box [`check_lowered_classes_env`] would refuse is dropped with instead, when it
 /// has no connection in or out, no name another object can bind to (a send / receive / value / table / array /
 /// delay line / bus / canvas / template name, an IEM GUI's or atom box's send or receive name), is a leaf (not a
 /// sub-patch, an abstraction or `clone`) and its class has no effect without input (`block~` / `switch~` reblock
-/// their canvas in the pd modes). `None`: the refusal stands.
+/// their canvas in the pd modes). `None`: the refusal stands, as it does for a box Pd does not create
+/// ([`pd_creation_arg_refusal`]: its refusal says why Pd posts an error for it).
 pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
+    if pd_creation_arg_refusal(patch, n).is_some() {
+        return None;
+    }
     if patch
         .edges
         .iter()
@@ -947,6 +1074,10 @@ pub(crate) fn check_node_class(
             .any(|e| e.src_node == i || e.dst_node == i)
     };
     {
+        // libpd / pdlang mode: a box whose typed creation arguments Pd's object maker rejects, connected or not.
+        if let Some(e) = pd_creation_arg_refusal(patch, n) {
+            return Err(e);
+        }
         if adc_ok && n.kind == NodeKind::Object && n.name == "adc~" {
             return Ok(());
         }
