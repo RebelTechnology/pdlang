@@ -1,8 +1,10 @@
-//! A `tabsend~` in a plain sub-patch below a region (a reblocked canvas, `lower/unit/region.rs`), libpd / pdlang mode:
+//! A `tabsend~` in a plain sub-patch, libpd / pdlang mode. Below a region (a reblocked canvas, `lower/unit/region.rs`)
 //! it is a member of the region, ordered by Pd's DSP sort against the region's `tabreceive~` of its table, in the
 //! region's canvas or in the sub-patch, one level of plain sub-patch down or two, in a canvas with a transform or
-//! without. A `tabsend~` in a plain sub-patch of the root keeps its refusal text. The gated rows against libpd are
-//! the `p321*` rows of `tests/cases/vanobj.mk` and `tests/cases/blockunit.mk`.
+//! without. In a plain sub-patch of the root (one level down or two) it builds, ordered by Pd's DSP sort against a root
+//! `tabreceive~` created before the sub-patch or after it. Below a `switch~` canvas it keeps the class check's
+//! refusal. The gated rows against libpd are the `p321*` rows of `tests/cases/vanobj.mk` and
+//! `tests/cases/blockunit.mk` (below a region) and the `tspl_*` rows of `tests/cases/tsplace.mk` (the root).
 use super::super::super::*;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
@@ -83,23 +85,33 @@ fn a_tabsend_in_a_plain_sub_patch_of_a_region_builds() {
 }
 
 #[test]
-fn a_tabsend_in_a_plain_sub_patch_of_the_root_keeps_its_refusal() {
-    // `osc~ 330 -> pd s` (the sender, a sub-patch of the root), a root `tabreceive~ tt -> dac~`.
-    let t = format!(
-        "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n{}#X obj 100 10 tabreceive~ tt;\n#X obj 10 130 dac~;\n\
-         {TABLE}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
-        sender(false, false)
-    );
-    for mode in MODES {
-        let e = lower(&t, mode).expect_err("refused");
-        assert!(
-            e.contains(&format!(
-                "`tabsend~` (node {}): inside a signal sub-patch, under -fcompat=libpd or pdlang: its place in Pd's DSP sort \
-                 against the patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class",
-                SUB_BASE + 2
-            )),
-            "{mode:?}: {e}"
+fn a_tabsend_in_a_plain_sub_patch_of_the_root_builds() {
+    // `osc~ 330 -> pd s` (the sender, a sub-patch of the root, one level of plain sub-patch down or two), a root
+    // `tabreceive~ tt -> dac~` created after the sub-patch or before it: Pd's DSP sort runs the receiver after the
+    // sender or before it (reading the points the last tick left), and the lowering orders it so.
+    for deeper in [false, true] {
+        let s = sender(false, deeper);
+        let after = format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 10 10 osc~ 330;\n{s}#X obj 100 10 tabreceive~ tt;\n\
+             #X obj 10 130 dac~;\n{TABLE}#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n"
         );
+        let before = format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 100 10 tabreceive~ tt;\n#X obj 10 10 osc~ 330;\n{s}\
+             #X obj 10 130 dac~;\n{TABLE}#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n"
+        );
+        for mode in MODES {
+            for (order, t) in [("after", &after), ("before", &before)] {
+                assert!(
+                    pdlang_control::control::check_sig_subpatch(&parsed(t, mode)).is_ok(),
+                    "{mode:?} deeper {deeper} receiver {order}"
+                );
+                assert_eq!(
+                    lower(t, mode),
+                    Ok(()),
+                    "{mode:?} deeper {deeper} receiver {order}"
+                );
+            }
+        }
     }
 }
 
