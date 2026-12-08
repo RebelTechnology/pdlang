@@ -115,6 +115,57 @@ pub fn emit_object_for_triple(
     emit_object_for_triple_opt(module, out, triple_str, cpu, features, 0)
 }
 
+/// The normalized triple of `triple_str` and the `TargetMachine` [`emit_object_for_triple_opt`]
+/// emits with for it (`cpu`, `features`, static relocation: wasm is not position-independent in
+/// the ELF sense, and Static is the correct reloc model for a freestanding wasm or Cortex-M object).
+fn cross_target_machine(
+    triple_str: &str,
+    cpu: &str,
+    features: &str,
+) -> Result<(TargetTriple, TargetMachine), String> {
+    let triple = TargetMachine::normalize_triple(&TargetTriple::create(triple_str));
+    let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
+    let tm = target
+        .create_target_machine(
+            &triple,
+            cpu,
+            features,
+            OptimizationLevel::Default,
+            RelocMode::Static,
+            CodeModel::Default,
+        )
+        .ok_or_else(|| format!("could not create TargetMachine for {}", triple_str))?;
+    Ok((triple, tm))
+}
+
+/// Stamp `module`, before anything is built in it, with the triple and data layout of the object
+/// `target` emits ([`compile::emit_object`]): wasm32's, or thumbv7em's (its data layout is the
+/// same for every CPU of [`ARM_CPUS`]). LLVM's IR builder gives each `alloca`, `load` and `store`
+/// it builds without an explicit alignment the alignment of the module's data layout at that
+/// moment, so a module lowered unstamped carries LLVM's default layout's (64-bit pointers, align 8)
+/// into a 32-bit object, where a pointer field of a 12-byte struct is only 4-aligned. A native
+/// module is left unstamped: its `-O0` IR carries no triple or data layout (the committed render
+/// refs), and LLVM's default layout gives the types the lowering uses x86-64's alignments.
+pub(crate) fn stamp_lowering_target(
+    module: &Module,
+    target: compile::Target,
+) -> Result<(), String> {
+    let (triple, cpu, features) = match target {
+        compile::Target::Native => return Ok(()),
+        compile::Target::Wasm => ("wasm32-unknown-unknown", "generic", ""),
+        compile::Target::Arm => {
+            let (cpu, features) = arm_cpu_features(None).expect("ARM_CPU is in ARM_CPUS");
+            (ARM_TRIPLE, cpu, features)
+        }
+    };
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(init_all_targets);
+    let (triple, tm) = cross_target_machine(triple, cpu, features)?;
+    module.set_triple(&triple);
+    module.set_data_layout(&tm.get_target_data().get_data_layout());
+    Ok(())
+}
+
 /// [`emit_object_for_triple`] at mid-end level `opt` (0..3 or [`midend::OS_LEVEL`], see [`midend::run`]).
 pub fn emit_object_for_triple_opt(
     module: &Module,
@@ -124,22 +175,10 @@ pub fn emit_object_for_triple_opt(
     features: &str,
     opt: u8,
 ) -> Result<String, String> {
-    let triple = TargetMachine::normalize_triple(&TargetTriple::create(triple_str));
-    let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
-    let tm = target
-        .create_target_machine(
-            &triple,
-            cpu,
-            features,
-            OptimizationLevel::Default,
-            // wasm is not position-independent in the ELF sense; Static is the
-            // correct reloc model for a freestanding wasm object.
-            RelocMode::Static,
-            CodeModel::Default,
-        )
-        .ok_or_else(|| format!("could not create TargetMachine for {}", triple_str))?;
+    let (triple, tm) = cross_target_machine(triple_str, cpu, features)?;
     // Stamp the module with this target's triple + data layout so codegen uses
-    // the target's pointer size / alignment (critical for wasm32).
+    // the target's pointer size / alignment (critical for wasm32). A module the
+    // lowering built for this target ([`stamp_lowering_target`]) already has them.
     module.set_triple(&triple);
     module.set_data_layout(&tm.get_target_data().get_data_layout());
     // wasm32 has no fused f32 op, so `llvm.fma.f32` lowers to a call to the

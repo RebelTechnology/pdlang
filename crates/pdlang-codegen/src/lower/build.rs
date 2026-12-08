@@ -623,6 +623,9 @@ fn build_graph_module_inner<'ctx>(
     let (pd_noise, noise_inits) = bgm_noise_inits(patch, noise_seeds, &noises_order)?;
 
     let module = ctx.create_module(name);
+    // A wasm32 / thumbv7em compile's module has its target's data layout before any instruction
+    // takes an alignment from it.
+    crate::stamp_lowering_target(&module, crate::compile::lowering_target())?;
     let builder = ctx.create_builder();
     // libpd / pdlang mode: the scalar-class `/~` boxes, before any signal is lowered (eval.rs `PD_DIV_SCALAR_MD`).
     for ni in div_scalar {

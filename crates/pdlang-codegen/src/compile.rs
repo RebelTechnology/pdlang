@@ -385,6 +385,34 @@ pub fn with_double_fpu<R>(has: bool, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+thread_local! {
+    /// The object the compiles on this thread will emit ([`with_target`]).
+    static LOWERING_TARGET: std::cell::Cell<Target> = const { std::cell::Cell::new(Target::Native) };
+}
+
+/// The object the lowering running on this thread builds its module for: what the enclosing
+/// [`with_target`] set, [`Target::Native`] outside one (the JIT's and the unit tests' modules). The
+/// lowering stamps a wasm32 or thumbv7em module with that target's triple and data layout before it
+/// builds anything in it (`crate::stamp_lowering_target`), so each alignment LLVM gives an `alloca`,
+/// `load` or `store` is the 32-bit target's.
+pub(crate) fn lowering_target() -> Target {
+    LOWERING_TARGET.with(|c| c.get())
+}
+
+/// Run `f` (a [`build`] call) with [`lowering_target`] = `target` (the object the caller will
+/// emit with [`emit_object`]), then restore the previous value (on a panic too), as
+/// [`with_float_min_max`] does.
+pub fn with_target<R>(target: Target, f: impl FnOnce() -> R) -> R {
+    struct Restore(Target);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOWERING_TARGET.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(LOWERING_TARGET.with(|c| c.replace(target)));
+    f()
+}
+
 /// The intrinsics that `finite_math_only` marks `nnan`.
 const MINMAX_INTRINSICS: [&str; 2] = ["llvm.maxnum.f32", "llvm.minnum.f32"];
 

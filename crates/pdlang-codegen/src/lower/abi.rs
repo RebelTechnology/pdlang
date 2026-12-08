@@ -4079,8 +4079,8 @@ pub(super) fn emit_ctx_process<'ctx>(
             .build_load(f32ptr, p, name)
             .unwrap()
             .into_pointer_value();
-        // The module is built before its target's data layout is set, so the load would carry a 64-bit pointer's
-        // alignment (8); on a 32-bit target the host's pointer array is only 4-aligned, and `arr + 4` never 8-aligned.
+        // A 4-aligned load on every target, so the IR does not depend on the pointer size: on a 32-bit target the
+        // host's pointer array is only 4-aligned, and `arr + 4` never 8-aligned.
         v.as_instruction().unwrap().set_alignment(4).unwrap();
         v
     };
