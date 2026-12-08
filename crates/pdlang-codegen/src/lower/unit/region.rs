@@ -701,36 +701,157 @@ fn scalar_cell_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
     }
 }
 
-/// Is inlet `inlet` of the filter `d` one whose float sets a coefficient the region's run reads from the queue's cells:
-/// `lop~` / `hip~`'s cutoff (inlet 1), `bp~`'s centre and q (inlets 1, 2), `vcf~`'s q (inlet 2) and `rpole~` /
-/// `rzero~`'s coefficient (inlet 1), with no signal into the inlet. Pd reads `lop~`'s scalar once a run
-/// (`siglop_perf_scalar`, `src/d_filter.c` 169-193) and computes `hip~` / `bp~`'s coefficients when the float arrives
-/// (`sighip_ft1` 41-50, `sigbp_ft1` / `sigbp_ft2` 310-320) from the canvas's rate; `vcf~` stores its q when the float
-/// arrives (`sigvcf_ft1`, `src/d_osc.c` 323-328) and its kernel computes the coefficients from it each block; `rpole~`
-/// / `rzero~`'s coefficient inlet is a signal inlet whose float is its scalar (`sigrpole_new`, `src/d_filter.c`
-/// 591-593; `sigrzero_new` the same), which Pd's DSP chain copies into the inlet's signal while no signal is
-/// connected: the message-driven `sig~` the pd-mode desugar puts in front of it. So a float sent in any tick takes
-/// effect at the canvas's next run.
-fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
-    let ok = match d.name.as_str() {
-        "lop~" | "hip~" | "rpole~" | "rzero~" => inlet == 1,
-        "bp~" => matches!(inlet, 1 | 2),
-        "vcf~" => inlet == 2,
-        _ => false,
-    };
-    ok && !p.edges.iter().any(|e| {
+/// Does a signal reach inlet `inlet` of `d`?
+fn signal_into(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+    p.edges.iter().any(|e| {
         e.dst_node == d.index && e.dst_inlet == inlet && p.node(e.src_node).is_some_and(is_signal)
     })
 }
 
-/// Is the control box `s` the message box `[clear(`: into `lop~` / `hip~` / `bp~` / `vcf~`'s left inlet it is
+/// Is inlet `inlet` of the filter `d` one whose float sets a coefficient the region's run reads from the queue's cells:
+/// `lop~` / `hip~`'s cutoff (inlet 1), `bp~`'s centre and q (inlets 1, 2), `vcf~`'s q (inlet 2), `rpole~` /
+/// `rzero~` / `rzero_rev~`'s coefficient (inlet 1) and `slop~`'s cutoff and limits (inlets 1-5), with no signal into
+/// the inlet. Pd reads `lop~`'s scalar once a run (`siglop_perf_scalar`, `src/d_filter.c` 169-193) and computes
+/// `hip~` / `bp~`'s coefficients when the float arrives (`sighip_ft1` 41-50, `sigbp_ft1` / `sigbp_ft2` 310-320) from
+/// the canvas's rate; `vcf~` stores its q when the float arrives (`sigvcf_ft1`, `src/d_osc.c` 323-328) and its kernel
+/// computes the coefficients from it each block; `rpole~` / `rzero~` / `rzero_rev~`'s coefficient inlet and `slop~`'s
+/// five right inlets are signal inlets whose float is their scalar (`sigrpole_new`, `src/d_filter.c` 591-593;
+/// `sigrzero_new`, `sigrzero_rev_new` 736-737 the same; `slop_tilde_new` 1063-1074), which Pd's DSP chain copies into
+/// the inlet's signal while no signal is connected: the message-driven `sig~` the pd-mode desugar puts in front of it
+/// (`pd_filter_scalar_inlets`, `resolve.rs` `pd_slop_inlets`). So a float sent in any tick takes effect at the canvas's
+/// next run.
+fn filter_coef_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+    let ok = match d.name.as_str() {
+        "lop~" | "hip~" | "rpole~" | "rzero~" | "rzero_rev~" => inlet == 1,
+        "bp~" => matches!(inlet, 1 | 2),
+        "vcf~" => inlet == 2,
+        "slop~" => (1..6).contains(&inlet),
+        _ => false,
+    };
+    ok && !signal_into(p, d, inlet)
+}
+
+/// Is inlet `inlet` of the filter `d` its main signal inlet with no signal into it, whose float Pd keeps as the
+/// inlet's scalar (`CLASS_MAINSIGNALIN`) and copies into the inlet's signal each run: `lop~`, `slop~`, `rpole~`,
+/// `rzero~` and `rzero_rev~`, each of which the pd-mode desugar gives a message-driven `sig~` in front of that inlet
+/// (`expand_lop_controls`, `pd_slop_inlets`, `pd_filter_scalar_inlets`), a value cell the region's run reads.
+fn filter_main_scalar(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+    inlet == 0
+        && matches!(
+            d.name.as_str(),
+            "lop~" | "slop~" | "rpole~" | "rzero~" | "rzero_rev~"
+        )
+        && !signal_into(p, d, 0)
+}
+
+/// Is inlet `inlet` of the filter `d` a signal inlet a signal reaches, where Pd ignores a float (it sets the inlet's
+/// scalar, which Pd reads only while no signal is connected; no console line): the main inlet of `lop~`, `hip~`,
+/// `bp~`, `vcf~`, `slop~`, `rpole~`, `rzero~` and `rzero_rev~`, `lop~`'s cutoff, `slop~`'s right inlets and the raw
+/// filters' coefficient. The pd-mode desugar drops such a float's edge (`drop_plain_inlet_messages_named`,
+/// `resolve.rs` `pd_lop_inlets`, `pd_slop_inlets`), so nothing of it reaches the region's run.
+fn filter_ignored_inlet(p: &Patch, d: &pdparse::Node, inlet: usize) -> bool {
+    let sig_inlet = match d.name.as_str() {
+        "hip~" | "bp~" | "vcf~" => inlet == 0,
+        "lop~" | "rpole~" | "rzero~" | "rzero_rev~" => inlet <= 1,
+        "slop~" => inlet < 6,
+        _ => false,
+    };
+    sig_inlet && signal_into(p, d, inlet)
+}
+
+/// Is the control box `s` a message box `[clear(`, with or without arguments (Pd's `pd_typedmess` drops the atoms past
+/// those a method declares, and `clear` declares none): into `lop~` / `hip~` / `bp~` / `vcf~`'s left inlet it is
 /// their `clear` method (`siglop_clear` / `sighip_clear` / `sigbp_clear`, `src/d_filter.c` 165, 122, 320: the state
 /// `c_x` / `c_x1` and `c_x2` becomes 0 between DSP runs; `sigvcf_clear`, `src/d_osc.c` 345: `c_re` and `c_im`), which
 /// the pd-mode desugar lowers to a count carrier the kernel compares at each sample (`eval.rs` `sigmeth_clear`,
 /// `sigmeth_clear_words`); the region's run seeds that carrier ([`seed_ctl`]), so the state is cleared at the
-/// canvas's next run, as in Pd.
+/// canvas's next run, as in Pd. The body is one message: a `,` or `;` in it sends more than `clear`.
 fn sends_only_clear(s: &pdparse::Node) -> bool {
-    s.name == "msg" && matches!(s.body.as_slice(), [t] if t == "clear")
+    s.name == "msg"
+        && s.body.first().is_some_and(|t| t == "clear")
+        && !s.body.iter().any(|t| is_msg_separator(t))
+}
+
+/// Is `t` a message box's `,` or `;` (as the parser keeps them: escaped or bare)?
+fn is_msg_separator(t: &str) -> bool {
+    matches!(t, "," | ";" | "\\," | "\\;")
+}
+
+/// The control sources (box, outlet) of the control receive `r` (`r` / `receive NAME`, one symbol name): each box
+/// wired into a `s` / `send` box of that name, `[s]`'s left inlet. `None` when something else may send to the name: a
+/// message box with a `;` part, a bare `[s]` (its name set by a message), or another box naming it (a GUI's send name,
+/// `value`, ...). A receive no box sends to is fed by the host alone.
+fn receive_sources(p: &Patch, r: &pdparse::Node) -> Option<Vec<(usize, usize)>> {
+    if !matches!(r.name.as_str(), "r" | "receive") {
+        return None;
+    }
+    let name = match r.args.as_slice() {
+        [Arg::Sym(s)] => s.as_str(),
+        _ => return None,
+    };
+    let mut sends = Vec::new();
+    for n in &p.nodes {
+        if n.name == "msg"
+            && n.body
+                .iter()
+                .any(|t| is_msg_separator(t) && t.ends_with(';'))
+        {
+            return None;
+        }
+        let names = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
+        match n.name.as_str() {
+            "s" | "send" if n.args.is_empty() => return None,
+            "s" | "send" if names => {
+                if n.args.len() != 1 {
+                    return None;
+                }
+                sends.push(n.index);
+            }
+            "r" | "receive" | "s" | "send" => {}
+            _ if names => return None,
+            _ => {}
+        }
+    }
+    Some(
+        p.edges
+            .iter()
+            .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == 0)
+            .map(|e| (e.src_node, e.src_outlet))
+            .collect(),
+    )
+}
+
+/// Can outlet `o` of the control box `s` send something other than a float into a scalar inlet: [`sends_non_float`],
+/// or a receive one of whose sources may ([`receive_sources`], followed through further receives; a receive whose
+/// sources are unknown may).
+fn may_send_non_float(p: &Patch, s: &pdparse::Node, o: usize) -> bool {
+    fn walk(p: &Patch, s: &pdparse::Node, o: usize, seen: &mut Vec<usize>) -> bool {
+        if sends_non_float(s, o) {
+            return true;
+        }
+        if !matches!(s.name.as_str(), "r" | "receive") || seen.contains(&s.index) {
+            return false;
+        }
+        seen.push(s.index);
+        match receive_sources(p, s) {
+            None => true,
+            Some(src) => src
+                .iter()
+                .any(|(i, k)| p.node(*i).is_some_and(|n| walk(p, n, *k, seen))),
+        }
+    }
+    walk(p, s, o, &mut Vec::new())
+}
+
+/// Is `n` a `vcf~` with a control edge into its q inlet 2? The pd-mode desugar then lowers no `clear` for it (the
+/// run-time queue that drives that q takes no carrier past Pd's inlets), so a `[clear(` into it would be ignored.
+fn vcf_q_ctl(p: &Patch, n: &pdparse::Node) -> bool {
+    n.name == "vcf~"
+        && p.edges.iter().any(|e| {
+            e.dst_node == n.index
+                && e.dst_inlet == 2
+                && p.node(e.src_node).is_some_and(|s| !is_signal(s))
+        })
 }
 
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
@@ -968,7 +1089,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         // A control box inside the canvas runs when a message reaches it, as at the root (Pd's reblocking changes only
         // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
         // cell the region's run reads carries it ([`scalar_cell_inlet`]; a filter's coefficient cells,
-        // [`filter_coef_inlet`]; `lop~` / `hip~` / `bp~` / `vcf~`'s `clear` count carrier, [`sends_only_clear`]), when it is a `line~`'s (the queue writes
+        // [`filter_coef_inlet`], or its main inlet's scalar, [`filter_main_scalar`]; `lop~` / `hip~` / `bp~` /
+        // `vcf~`'s `clear` count carrier, [`sends_only_clear`]), when Pd ignores it (a float into a filter's signal
+        // inlet a signal feeds, [`filter_ignored_inlet`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
         // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
         // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
@@ -979,12 +1102,15 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
                 e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet)
             }
             "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
-            "lop~" | "hip~" | "bp~" | "vcf~" | "rpole~" | "rzero~"
-                if filter_coef_inlet(p, d, e.dst_inlet) =>
-            {
-                !sends_non_float(s, e.src_outlet)
+            "lop~" | "hip~" | "bp~" | "vcf~" if e.dst_inlet == 0 && sends_only_clear(s) => {
+                !vcf_q_ctl(p, d)
             }
-            "lop~" | "hip~" | "bp~" | "vcf~" if e.dst_inlet == 0 => sends_only_clear(s),
+            _ if filter_coef_inlet(p, d, e.dst_inlet)
+                || filter_main_scalar(p, d, e.dst_inlet)
+                || filter_ignored_inlet(p, d, e.dst_inlet) =>
+            {
+                !may_send_non_float(p, s, e.src_outlet)
+            }
             _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
         };
         if within(p, canvas_of(d.index), c)
