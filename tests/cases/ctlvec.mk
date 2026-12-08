@@ -422,6 +422,12 @@ ctlvec-test-poly-hvcc: golden/hvcc/ctlvec-test-poly.out
 ctlvec-test-pack_wrong_args-hvcc:
 	refused $@ $^ '`pack` argument 1 is not supported (hvcc: ERROR_PACK_FLOAT_ARGUMENTS)'
 
+# The same patch in libpd and pdlang mode vs libpd: Pd builds `[pack s f]` (a symbol slot), `[pack a]` and
+# `[pack l]` (a float slot holding 0 each, with Pd's "bad type" post at creation, which pdlang does not make).
+ctlvec-test-pack_wrong_args-libpd ctlvec-test-pack_wrong_args-pdlang: golden/libpd/ctlvec-test-pack_wrong_args.out
+	exact $@ $^
+	trace-except $@ $^ '^error: pack: .*: bad type'
+
 ctlvec-test-trigger_invalid_args-hvcc:
 	refused $@ $^ 'trigger cast `e` is not supported (only a, b, f): hvcc rejects it too (ERROR_TRIGGER_ABFS'
 
