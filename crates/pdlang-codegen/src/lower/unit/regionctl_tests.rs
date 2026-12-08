@@ -4,7 +4,8 @@
 //! coefficient cells, a float into `rpole~` / `rzero~` / `rzero_rev~`'s coefficient, `slop~`'s right inlets or a
 //! filter's main inlet with no signal into it through its value cell, a float Pd ignores (into a filter's signal inlet
 //! a signal feeds) dropped, a `[clear(` (with or without arguments) into `lop~` / `hip~` / `bp~` / `vcf~` through its
-//! count carrier, and every other message into a signal object keeps its refusal text
+//! count carrier (also through a receive, beside floats Pd ignores), a `set` into a filter's float inlet as Pd's post,
+//! and every other message into a signal object keeps its refusal text
 //! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
 //! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
 //! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, and `tests/cases/regfctl.mk`'s, `regfmeth.mk`'s and `regmsg.mk`'s
