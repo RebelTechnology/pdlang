@@ -4029,8 +4029,10 @@ pub(super) fn pd_unpack_slice(n: &Node) -> bool {
 /// On the pd modes' static schedule, may message box `n` hold a symbol atom: does every edge out of it go to a box
 /// that takes one ([`pd_sym_ready`]), not counting the primitives of a value object's expansion (`sel` / `route`'s
 /// `__switchcase` and `__slice`, Pd's `random` and `until`, `spigot`'s `__if`, which models Pd's symbol methods but which a box of
-/// another class, `change` say, is made of too) but counting an `unpack`'s slices ([`pd_unpack_slice`])? A box
-/// feeding another keeps the message box's refusal.
+/// another class, `change` say, is made of too) but counting an `unpack`'s slices ([`pd_unpack_slice`]) and a
+/// value cell (`__var`: `Sim`'s arm models `float` / `int`'s `send` and `symbol` methods and the posts for a selector
+/// they have no method for, and refuses any other symbol by its own text)? A box feeding another keeps the message
+/// box's refusal.
 pub(super) fn pd_box_targets_ready(
     patch: &Patch,
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -4038,6 +4040,7 @@ pub(super) fn pd_box_targets_ready(
 ) -> bool {
     let ready = |d: &Node| {
         pd_unpack_slice(d)
+            || d.name == HV_VAR
             || (pd_sym_ready(d)
                 && !(d.name.starts_with(HV_SWITCH)
                     || d.name == HV_SLICE
