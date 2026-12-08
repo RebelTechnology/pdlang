@@ -4645,19 +4645,23 @@ fn bgm_units<'ctx>(
         unsupported.push("a one-sample `s~` / `r~` variable");
     }
     // A `tabreceive~` over a table nothing writes reads constants at the sample's place in the tick, which every segment
-    // seeds (`abi.rs`) and a region seeds with its window's index (`unit/region.rs`); a table written at run time, or one
-    // a `tabsend~` writes, is ordered against its receiver in a way a cut tick does not carry. A `tabsend~` inside a
-    // region (a canvas of its own block length: its receiver of the same canvas is placed by the canvas's own loop,
-    // `unit/region.rs` `tab_rings`) does not count.
-    let tabsend = patch.nodes.iter().any(|n| {
-        n.kind == pdparse::NodeKind::Object
-            && n.name == "tabsend~"
-            && !matches!(super::eval::tabsig::tabrecv_block(patch, n), Ok(b) if b > 64)
-    });
+    // seeds (`abi.rs`) and a region seeds with its window's index (`unit/region.rs`).
+    // A `tabsend~` of a canvas of 64 samples and its `tabreceive~` follow Pd's DSP order (`tabsig::tabsend_runs_first`):
+    // a receiver Pd runs after the sender reads the sender's input at the same sample, so the plan evaluates that input
+    // in the receiver's segment, after every unit it reads; a receiver Pd runs before it copies the point the sender
+    // stored a tick ago, a leaf the first segment seeds from the sender's ring (`unit::is_seeded_leaf`), and the ring's
+    // input (with its store into the queue cells a control `tabread` reads, `root_tabsend_stores`) is a sink of the
+    // last segment, so each tick's point lands after every segment read the last tick's. A `tabsend~` inside a region
+    // is placed by the canvas's own loop (`unit/region.rs` `tab_rings`); one in a canvas below a tick is refused there.
+    // An `s~` / `throw~` block ring and a `tabplay~` are not carried: a ring of a node other than a `tabsend~`.
+    let s_rings = sigs
+        .blk_sends
+        .iter()
+        .any(|s| patch.node(*s).is_none_or(|n| n.name != "tabsend~"));
     // A message-driven `tabwrite~` is a sink of the last segment: it stages the tick's stores there and commits them
     // at the tick's last sample, after the units ran, so a reader the units' loops evaluate sees the table as it stood
     // at the tick's start (Pd's order for a reader sorted before its writer, which `tabw_writer` checks).
-    if tabsend || !sigs.blk_sends.is_empty() || !sigs.sig_tabpd.is_empty() {
+    if s_rings || !sigs.sig_tabpd.is_empty() {
         unsupported.push("table writers or `tabreceive~`");
     }
     let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
@@ -4805,6 +4809,8 @@ fn bgm_units<'ctx>(
     };
     let (plan, kept) =
         super::unit::plan_lines(build, &del_rt.inputs, &del_rt.vds, same_tick, &want)?;
+    #[cfg(test)]
+    super::unit::record_tab_plan(&plan);
     // A wanted line `plan_lines` kept in the last segment (a `vd~` of it is evaluated in a later segment).
     super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes, |pt| {
         let t = line_of(pt)?;

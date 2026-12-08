@@ -175,7 +175,10 @@ pub(in crate::lower) fn as_known_class(patch: &Patch) -> Patch {
     p
 }
 
-/// A leaf the first segment's sample start seeds into the memo (its value is not computed from a tree).
+/// A leaf the first segment's sample start seeds into the memo (its value is not computed from a tree). A
+/// `tabreceive~` that Pd runs before its table's `tabsend~` is one: it copies the point the sender stored a tick ago,
+/// which the first segment's sample start loads from the sender's ring (`abi.rs`), before the last segment stores
+/// this tick's point there.
 fn is_seeded_leaf(s: &Signal) -> bool {
     matches!(
         s,
@@ -184,6 +187,7 @@ fn is_seeded_leaf(s: &Signal) -> bool {
             | Signal::VarRead(..)
             | Signal::Adc(..)
             | Signal::VcfCoef(..)
+            | Signal::TabRecv(_, _, super::signal::TabFeed::Ring, _)
     )
 }
 
@@ -224,6 +228,54 @@ pub(in crate::lower) struct SegPlan {
     /// The `tabwrite~` boxes Pd runs before every reader of their table whose input this segment evaluates and whose
     /// stores it commits at its loop's last sample ([`build_plan`]), by node.
     pub(in crate::lower) tabws: Vec<usize>,
+    /// The tests' view of the `tabreceive~` reads this segment evaluates (a ring read: the one the first segment seeds):
+    /// `(memo key's node, whether it reads its sender's ring)`, by node. A root `tabsend~` that stores into queue cells
+    /// is one too, keyed by the sender (`build.rs` `root_tabsend_store`).
+    #[cfg(test)]
+    pub(in crate::lower) tab_recvs: Vec<(usize, bool)>,
+}
+
+/// The tests' view of the last cut tick `bgm_units` planned: per segment, its `tabreceive~` reads
+/// ([`SegPlan::tab_recvs`]) and the nodes of the ones it takes from an earlier segment's tap.
+#[cfg(test)]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::lower) struct TabPlanView {
+    pub(in crate::lower) evals: Vec<Vec<(usize, bool)>>,
+    pub(in crate::lower) tapped: Vec<Vec<usize>>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(in crate::lower) static TAB_PLAN: std::cell::RefCell<Option<TabPlanView>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Records `plan`'s [`TabPlanView`] for the tests.
+#[cfg(test)]
+pub(in crate::lower) fn record_tab_plan(plan: &UnitPlan) {
+    let recvs: HashSet<usize> = plan
+        .segs
+        .iter()
+        .flat_map(|s| s.tab_recvs.iter().map(|(n, _)| *n))
+        .collect();
+    let view = TabPlanView {
+        evals: plan.segs.iter().map(|s| s.tab_recvs.clone()).collect(),
+        tapped: plan
+            .segs
+            .iter()
+            .map(|s| {
+                let mut v: Vec<usize> = s
+                    .tap_seeds
+                    .iter()
+                    .filter_map(|(k, _)| k.as_node())
+                    .filter(|n| recvs.contains(n))
+                    .collect();
+                v.sort_unstable();
+                v
+            })
+            .collect(),
+    };
+    TAB_PLAN.with(|p| *p.borrow_mut() = Some(view));
 }
 
 /// The cut of one patch: its units and its segments (one more than the deepest unit level, plus the sink segment).
@@ -832,9 +884,18 @@ fn segment(
         if let Signal::VdRead(node, k, _) = sig {
             w.segs[*e].vds.push((node.expect_node(), *k));
         }
+        #[cfg(test)]
+        if let Signal::TabRecv(key, _, feed, _) = sig {
+            if let Some(n) = key.as_node() {
+                let ring = matches!(feed, super::signal::TabFeed::Ring);
+                w.segs[*e].tab_recvs.push((n, ring));
+            }
+        }
     }
     for s in w.segs.iter_mut() {
         s.vds.sort_unstable();
+        #[cfg(test)]
+        s.tab_recvs.sort_unstable();
     }
     let n_taps = w.taps.len();
     Ok((w.segs, n_taps))
@@ -1440,6 +1501,8 @@ mod region_tests;
 mod sigctl_tests;
 #[cfg(test)]
 mod subtick_tests;
+#[cfg(test)]
+mod tsunit_tests;
 #[cfg(test)]
 mod unit_tests;
 #[cfg(test)]
