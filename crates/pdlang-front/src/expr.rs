@@ -11,7 +11,8 @@
 //! tokens: `$f1*2` is one Pd atom). Every token keeps its [`Loc`] (atom index, byte offset in the
 //! RAW atom text, escapes included), which the driver maps back to file:line:col through the
 //! atom table. Constructs hvcc lacks (`$s`, `$x` / `$y` history, tables, `=` stores, strings) are
-//! parse-level diagnostics naming the construct, not grammar holes.
+//! parse-level diagnostics naming the construct, not grammar holes. Vanilla Pd's control `expr` (libpd / pdlang
+//! mode, [`parse_box_pd`]) also takes a bare name, Pd's `value` variable, and a whole-expression store `NAME = e`.
 //!
 //! [`cfold`] evaluates a parsed control expression with hvcc's C semantics (C's typing).
 

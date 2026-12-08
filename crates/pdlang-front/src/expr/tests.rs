@@ -497,3 +497,34 @@ fn the_pd_fexpr_profile_reports_inlet_1_typed_by_a_bare_y() {
     assert!(!p("$v1 + 1", Profile::PdSignal).unwrap().inlet1_y);
     assert!(!p("$f1 + 1", Profile::Control).unwrap().inlet1_y);
 }
+
+#[test]
+fn pd_parse_reads_bare_names_and_top_level_stores() {
+    let b = parse_box_pd(&atoms("foo = $f1 * 2 \\; foo + bar \\; sin + 1")).unwrap();
+    assert_eq!(b.names, ["foo", "bar", "sin"]);
+    assert_eq!(b.stores, [Some(1), None, None]);
+    // A name is no inlet; `=` binds loosest (the stored expression is `$f1 * 2`).
+    assert_eq!(b.inlets, 1);
+    let s: Vec<String> = b.exprs.iter().map(Ex::sexp).collect();
+    assert_eq!(s, ["($f1 * 2)", "($n1 + $n2)", "($n3 + 1)"]);
+    // A called name is a function, an indexed one a table (still refused), a store below the top refused.
+    assert!(parse_box_pd(&atoms("sin($f1)")).unwrap().names.is_empty());
+    let e = parse_box_pd(&atoms("tb[2] + 1")).unwrap_err();
+    assert!(e.msg.contains("the table read `tb[...]`"), "{}", e.msg);
+    for s in ["(foo = 1) + 2", "foo = bar = 1", "$f1 = 2", "1 + foo = 2"] {
+        let e = parse_box_pd(&atoms(s)).unwrap_err();
+        assert_eq!(e.msg, PD_EXPR_STORE_INNER, "{}", s);
+    }
+    // The hvcc grammar keeps its refusals and their texts.
+    assert!(perr("foo + 1", Profile::Control)
+        .msg
+        .contains("a bare symbol"));
+    assert_eq!(
+        perr("foo = 1", Profile::Control).msg,
+        "`foo` is not a number, a variable or a function call (a bare symbol is not supported by hvcc)"
+    );
+    assert_eq!(
+        perr("$f1 = 1", Profile::Control).msg,
+        "the store `=` is not supported (hvcc has no `=`)"
+    );
+}

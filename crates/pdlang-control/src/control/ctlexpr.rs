@@ -14,7 +14,11 @@
 //!
 //! libpd / pdlang mode: vanilla Pd's x_vexp semantics
 //! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
-//! output first, outlet k = expression k); the same inlet rules.
+//! output first, outlet k = expression k); the same inlet rules. A bare name is Pd's `value` variable: a patch
+//! with a `value` box builds on the run-time control queue, where each name with a box reads (and `NAME = e`
+//! stores) the name's one value cell, loaded into an extra `$f` slot of the expression ([`bind_q`]); a name with
+//! no box (always so on the static fold) reads an int 0 after Pd's two `error` posts (`ex_error`); `sys_idx` reads
+//! an int 0.
 //!
 //! A NaN result is output like any other value (the oracle's NaN rule: a NaN equals
 //! any NaN). `copysign` whose sign
