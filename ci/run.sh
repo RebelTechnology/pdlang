@@ -208,6 +208,8 @@ quick () {
   python3 "$HARNESS/test_fmpd.py" || fail "harness/test_fmpd.py failed"
   say "harness self-test (harness/test_irdiff_mode.sh: irdiff_mode.sh's stderr compare on fake pdlang binaries + its library-prefix selector)"
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
+  say "harness self-test (tests/tools/test_irpipe.sh: irpipe.sh's IR normaliser, a loop header's predecessor order and an operand change, on committed modules)"
+  sh "$ROOT/tests/tools/test_irpipe.sh" || fail "tests/tools/test_irpipe.sh failed"
   say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n>, comma and semicolon escapes, raw records' box indices, sub-patch ports and its errors; a comma box and a raw-record probe read back through the debug pdlang)"
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   say "harness self-test (harness/test_blockers.py: blockers.py's error parser, node -> canvas / box map, neutralisation and loop stop rules on a fake pdlang)"
