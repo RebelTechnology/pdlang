@@ -5682,6 +5682,21 @@ mod tests {
         f.canvases.first().is_some_and(tilde) && f.canvases.iter().skip(1).all(|c| !tilde(c))
     }
 
+    /// Does `f` hold an `#X obj` creation argument that Rust's parse reads as a number and Pd's rule as a symbol
+    /// (`inf`, `nan`, `+5`)? The tree's Pd reading types it `Arg::Sym`, pdparse (hvcc's reading) `Arg::Num`.
+    fn atyp_carrier(f: &PdFile) -> bool {
+        (0..f.records.len()).any(|i| {
+            let toks: Vec<&str> = f.raw(i).split_whitespace().collect();
+            toks.len() > 5
+                && toks[0] == "#X"
+                && toks[1] == "obj"
+                && toks[5..].iter().any(|t| {
+                    let t = t.trim_end_matches(';');
+                    t.parse::<f64>().is_ok() && pdlex::pd_float_text(t).is_none()
+                })
+        })
+    }
+
     /// Does `f` hold a sub-canvas that stops pdparse's flattening but not the flattening
     /// under Compat::Hvcc -- `#X coords` or an `#X array` (with its `#A` rows) in a depth > 1 canvas, or a canvas closed
     /// by `#X restore x y graph` (hvcc_quotes101.txt BE01-BE05)?
@@ -5797,6 +5812,8 @@ mod tests {
         // Files Compat::Pdparse parses flat that Compat::Hvcc flattens because `#X coords`, an
         // array or a `graph` canvas does not stop the flattening ([`g101_carrier`]).
         let mut g101_labels: Vec<String> = Vec::new();
+        // Files whose creation arguments the Pd reading types otherwise than pdparse ([`atyp_carrier`]).
+        let mut atyp_labels: Vec<String> = Vec::new();
         // load_patch_file per file
         let mut s6_loaded: Vec<String> = Vec::new();
         let mut s6_resolved_only: Vec<String> = Vec::new();
@@ -5877,6 +5894,9 @@ mod tests {
                 Ok(h) => {
                     if h.is_ok() != a.is_ok() {
                         hv_reject_change.push(format!("{} [{}]", label, set));
+                    }
+                    if atyp_carrier(&f) {
+                        atyp_labels.push(label.clone());
                     }
                     if let (Ok(pa), Ok(ph)) = (&a, &h) {
                         if f.canvases.len() > 1
@@ -6069,11 +6089,12 @@ mod tests {
         ));
         d12_labels.sort();
         d12_labels.dedup();
-        // Compat::Hvcc differs on the D2 carriers, the S5 carriers and the G101 carriers.
+        // Compat::Hvcc differs on the D2 carriers, the S5 carriers, the G101 carriers and the atom-typing carriers.
         let mut expect_hv: Vec<String> = d12_labels
             .iter()
             .chain(s5_labels.iter())
             .chain(g101_labels.iter())
+            .chain(atyp_labels.iter())
             .cloned()
             .collect();
         expect_hv.sort();
@@ -6187,7 +6208,7 @@ mod tests {
         );
         assert_eq!(
             hv_labels, expect_hv,
-            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D2 + S5 + G101 carriers"
+            "Compat::Hvcc must differ from Compat::Pdparse on exactly the D2 + S5 + G101 + atom-typing carriers"
         );
         // The corpus files the G101 rule changes are exactly the pinned ones (each swept against hvcc).
         let mut g101_got: Vec<&str> = g101_labels
