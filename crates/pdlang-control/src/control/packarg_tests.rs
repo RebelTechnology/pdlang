@@ -75,7 +75,7 @@ fn queue_prints(body: &str, mode: CompatMode, k: usize) -> Vec<String> {
 }
 
 /// `[loadbang] -> [t b b b b]`, its outlets 0..3 into objects 2..5 (message boxes `6`, `4`, `3`, `5`), each into a
-/// `pack` (objects 6..9, `heads`) and each `pack` into its own `print` (K4, K2, K1, K3).
+/// `pack` (objects 6..9, `heads`) and each `pack` into its own `print` (objects 10..13).
 fn four_packs(heads: [&str; 4]) -> String {
     format!(
         "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b b;\n#X msg 0 0 6;\n#X msg 0 0 4;\n#X msg 0 0 3;\n#X msg 0 0 5;\n\
@@ -90,7 +90,8 @@ fn four_packs(heads: [&str; 4]) -> String {
 
 #[test]
 fn float_words_are_float_slots_holding_zero_on_the_static_schedule() {
-    // pkta_a_static: Pd's trace (less its "bad type" posts) is `K3: 5 2`, `K1: 3 0`, `K2: 4 0 9`, `K4: 6`.
+    // The shape of the suite's `pkta_a_static` patch; the expected lines are libpd's trace less its "bad type"
+    // posts.
     let body = four_packs(["a", "f bar 9", "foo f", "fred 2"]);
     for m in PD_MODES {
         assert_eq!(
