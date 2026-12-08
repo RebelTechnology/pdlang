@@ -1591,13 +1591,11 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// A `list store` `send` of the stored list `out` to the receives of `name` on the timed path: each receive must
-    /// feed only `print` inlets, and each print is an event of this instant.
+    /// An hvcc-mode `list store` `send` of the stored list `out` to the receives of `name` on the timed path: each
+    /// receive must feed only `print` inlets, and each print is an event deferred to the start of the next process()
+    /// call. The pd modes deliver at once instead ([`Self::pd_list_store_send`]).
     fn list_store_send_timed(&mut self, name: &str, out: &[MAtom]) -> Result<(), String> {
         let now = self.tq().now.clone();
-        // Pd's `list_store_send` calls `pd_list` on the receiver at once
-        // (`x_list.c:373-397`), so under libpd / pdlang each print is an ordinary event of this instant, in
-        // depth-first order; hvcc mode defers it to the start of the next process() call.
         let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.follows_pd());
         self.tq().ls_sent.insert(name.to_string());
         let rs = self.bus.get(name).cloned().unwrap_or_default();
@@ -1628,9 +1626,9 @@ impl<'a> Sim<'a> {
     /// message's atoms then the stored ones out of outlet 0. `get` / `delete` take a float and an optional float,
     /// `send` a symbol, and a message whose arguments do not fit is Pd's `badarg` post; `set` / `insert` / `delete`
     /// at an index out of range post Pd's error, and a selector of no method its `no method` post. Pd copies the
-    /// atoms in and out, so no buffer outlives its message. `send` on the static schedule is Pd's synchronous
-    /// `pd_list` to the receives bound to the name, in the order a `send` object's message reaches them; on the
-    /// timed path it is [`Self::list_store_send_timed`].
+    /// atoms in and out, so no buffer outlives its message. `send` is Pd's synchronous `pd_list` to the receives
+    /// bound to the name, in the order a `send` object's message reaches them, on the static schedule and the timed
+    /// path alike ([`Self::pd_list_store_send`]).
     #[allow(clippy::too_many_arguments)]
     fn pd_list_store(
         &mut self,
@@ -1797,9 +1795,6 @@ impl<'a> Sim<'a> {
                     None => return post(self, badarg("send"), ops),
                 };
                 let out = list_untrim(&pd_list_out(&stored));
-                if self.tq.is_some() {
-                    return self.list_store_send_timed(&name, &out);
-                }
                 self.pd_list_store_send(n, &name, &out, cur, ops, depth)
             }
             Some(s) => {
@@ -1809,11 +1804,13 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// A pd-mode `list store` `send` of the stored list `out` to `name` on the static schedule: Pd's `pd_list` to
-    /// what the name is bound to, at once (src/x_list.c `list_store_send`), so each receive of the name sends the
-    /// list on in the order a `send` object's message reaches them. A name nothing is bound to is Pd's
-    /// `<name>: no such object` post. A name a table or another object may be bound to is refused, and so is a send
-    /// a scheduled dispatch reaches unless the lifted build routes sends there.
+    /// A pd-mode `list store` `send` of the stored list `out` to `name`: Pd's `pd_list` to what the name is bound
+    /// to, at once (src/x_list.c `list_store_send`), so each receive of the name sends the list on in the order a
+    /// `send` object's message reaches them, in the sending instant (on the timed path too, where each receive's
+    /// prints are events of that instant). A name nothing is bound to is Pd's `<name>: no such object` post. A name
+    /// a table or another object may be bound to is refused, and so is a send a static schedule's scheduled
+    /// dispatch reaches unless the lifted build routes sends there. The names reached are in-patch senders of
+    /// their receives.
     #[allow(clippy::too_many_arguments)]
     fn pd_list_store_send(
         &mut self,
@@ -1824,7 +1821,7 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        if cur.is_some() && !self.line_static {
+        if cur.is_some() && !self.line_static && self.tq.is_none() {
             return Err(cerr(
                 n,
                 "a `list store` `send` reached from a scheduled del bang is not supported (only the loadbang \
@@ -1833,12 +1830,12 @@ impl<'a> Sim<'a> {
         }
         let rs = self.bus.get(name).cloned().unwrap_or_default();
         // Besides the receives, a table, a `value`, a `send~` / `catch~` or a named canvas binds a name
-        // (`pd_bind`): any box whose first argument is the name may.
+        // (`pd_bind`): any box whose first argument is the name may, but a `send` and a `print` (its label) bind none.
         let bound_else = self.tables.contains_key(name)
             || self.patch.nodes.iter().any(|x| {
                 x.kind == NodeKind::Object
                     && !rs.contains(&x.index)
-                    && !matches!(x.name.as_str(), "s" | "send")
+                    && !matches!(x.name.as_str(), "s" | "send" | "print")
                     && matches!(x.args.first(), Some(Arg::Sym(s)) if s == name)
             });
         if bound_else {
@@ -1865,7 +1862,11 @@ impl<'a> Sim<'a> {
             );
             return self.pd_error_post(n, words, refusal, cur, ops);
         }
-        self.ls_sent_static.insert(name.to_string());
+        if self.tq.is_some() {
+            self.tq().ls_sent.insert(name.to_string());
+        } else {
+            self.ls_sent_static.insert(name.to_string());
+        }
         for r in rs {
             self.emit(r, 0, out, cur, ops, depth)?;
         }
@@ -3770,6 +3771,12 @@ mod simlist_tests;
 #[cfg(test)]
 #[path = "lstpd_tests.rs"]
 mod lstpd_tests;
+
+/// `list store`'s `send` in the pd modes into receives that feed other objects than `print`, on the static loadbang
+/// schedule, the timed path and the run-time queue.
+#[cfg(test)]
+#[path = "lssend_tests.rs"]
+mod lssend_tests;
 
 /// Symbol values on the static loadbang schedule in the pd modes: `symbol`, `pack` with symbol slots, message boxes
 /// holding symbols, `trigger` and `$k`, lists led by `list` into `print` and `unpack` (symbol slots too), each

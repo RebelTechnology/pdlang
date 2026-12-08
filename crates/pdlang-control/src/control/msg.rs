@@ -570,6 +570,74 @@ pub(super) fn is_list_store(n: &Node) -> bool {
         && matches!(n.args.first(), Some(Arg::Sym(s)) if s == "store")
 }
 
+/// The receive names a pd-mode `list store` `n` sends its list to: one per message box `[send NAME(` (a plain symbol
+/// that is not a number) wired into its inlet 0, in edge order, each once. Pd's `list_store_send` calls `pd_list` on
+/// what the name is bound to at once (src/x_list.c), so the receives of these names are where its list goes on.
+/// Empty in hvcc mode and for any other `list store`.
+pub(super) fn pd_list_store_send_names(patch: &Patch, n: &Node) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    if !patch.compat.follows_pd() || !is_list_store(n) {
+        return names;
+    }
+    for e in patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+    {
+        let Some(b) = patch.node(e.src_node) else {
+            continue;
+        };
+        if let (NodeKind::Placeholder, "msg", [s, name]) =
+            (b.kind, b.name.as_str(), b.body.as_slice())
+        {
+            if s == "send"
+                && plain_symbol(name)
+                && atom_float(patch.compat, name).is_none()
+                && !names.contains(name)
+            {
+                names.push(name.clone());
+            }
+        }
+    }
+    names
+}
+
+/// In the pd modes, the names every `list store` of `patch` can send to, when they are known before the run: each
+/// store's inlet 0 is fed only by message boxes of constant atoms (no `$` argument, `,` or `;`), and each such box
+/// that holds a `send` is exactly `[send NAME(` ([`pd_list_store_send_names`]). `None` in hvcc mode and when a store
+/// could send to a name chosen at run time.
+pub(super) fn pd_list_store_sends_known(patch: &Patch) -> Option<Vec<String>> {
+    if !patch.compat.follows_pd() {
+        return None;
+    }
+    let mut names: Vec<String> = Vec::new();
+    for n in patch.nodes.iter().filter(|n| is_list_store(n)) {
+        for e in patch
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 0)
+        {
+            let b = patch.node(e.src_node)?;
+            let constant = b.kind == NodeKind::Placeholder
+                && b.name == "msg"
+                && b.body
+                    .iter()
+                    .all(|t| !t.contains('$') && t != "\\," && t != "\\;");
+            let sends = b.body.iter().any(|t| t == "send");
+            if !constant || (sends && b.body.len() != 2) {
+                return None;
+            }
+        }
+        // A `[send 5(` (a number name) is Pd's `badarg` post: it sends nowhere.
+        for nm in pd_list_store_send_names(patch, n) {
+            if !names.contains(&nm) {
+                names.push(nm);
+            }
+        }
+    }
+    Some(names)
+}
+
 pub(super) fn is_send_obj(n: &Node) -> bool {
     n.kind == NodeKind::Object && (n.name == "s" || n.name == "send")
 }

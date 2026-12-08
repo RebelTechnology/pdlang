@@ -890,7 +890,10 @@ fn build_queue_with(
     let patch = &lowered;
     bq_prechecks(patch)?;
     let g = bq_graph(patch)?;
-    let (b, params) = bq_buses(&g)?;
+    let (mut b, params) = bq_buses(&g)?;
+    // A pd-mode `list store`'s `[send NAME(` is an in-patch sender of NAME (`QSim::pd_list_store_q`).
+    b.senders
+        .extend(super::msg::pd_list_store_sends_known(patch).unwrap_or_default());
     let (host_names, host_events, plain_host) = bq_host_recvs(patch, &g, &b, sent_host, sent);
     bq_recv_refusals(&g, &b.senders, &host_names)?;
     let (stateful, pd_f1) = bq_stateful(&g);
@@ -1171,8 +1174,11 @@ fn bq_host_recvs(
     // HOST receiver too: hvcc keeps every connected receiver and a host addresses it by the hash of its name,
     // whether or not it is an extern. It takes the floats (1..=4) and a bang, as an `@hv_event` does.
     let mut plain_host: Vec<(usize, String)> = Vec::new();
-    // The no-sender proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`).
-    let unproven = runtime_named_sender(patch);
+    // The no-sender proof rule runs on the patch BEFORE the libs are expanded (`runtime_named_sender`). A pd-mode
+    // `list store` whose `send` names are known before the run proves nothing away (`pd_list_store_sends_known`).
+    let unproven = runtime_named_sender(patch)
+        && (super::host::send_right_inlet(patch)
+            || super::msg::pd_list_store_sends_known(patch).is_none());
     // A receive WITH an in-patch sender is a host receiver too (hvcc's switch ignores senders, HR04 HR10 HR13;
     // the host target runs the receive's connections as the in-patch `s` does, at the message's timestamp, HA01-HA03). It is
     // no entry of `plain_host` (that list feeds the render ABI's "never fires" warning, which is false for a sent receive).

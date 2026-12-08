@@ -119,6 +119,11 @@ fn q_list_untrim(m: &[QAtom]) -> Vec<QAtom> {
 /// The `__list` types the queue lowers in the pd modes ([`QSim::pd_list_q`]).
 const PD_QUEUE_LIST_TYPES: [&str; 5] = ["append", "prepend", "split", "trim", "length"];
 
+/// The prefix of a pd-mode `list store` refusal on the run-time queue ([`QSim::pd_list_store_q`]); the cause follows.
+pub(super) const PD_LSTORE_QUEUE_REFUSAL: &str = "the run-time control queue models a pd-mode `list store` only with \
+     message boxes of constant atoms into its right inlet and a bang, a float, a `symbol`, a list or `send NAME` into \
+     its left inlet";
+
 /// A message's atoms as Pd's `list` methods of x_list.c see them, and whether it is a message of another selector
 /// (an `_anything` method, whose atoms are the selector and its arguments): a bang is the empty list, `list a b` the
 /// list `a b`, `symbol s` the list `s` and `float f` the list `f` (`pd_defaultbang` / `_symbol` / `_float`, m_class.c).
@@ -2877,6 +2882,12 @@ impl<'a> QSim<'a> {
         {
             return self.pd_list_q(node, n, inlet, msg, out, depth);
         }
+        if nm == HV_LIST
+            && self.p.compat.follows_pd()
+            && matches!(n.args.first(), Some(Arg::Sym(t)) if t == "store")
+        {
+            return self.pd_list_store_q(node, n, inlet, msg, out, depth);
+        }
         if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
             return Err(cerr(n, PD_LIST_SYM_QUEUE_REFUSAL));
         }
@@ -3839,6 +3850,154 @@ impl<'a> QSim<'a> {
             1 => self.pd_list_set_q(node, n, &ty, msg, out),
             _ => Err(cerr(n, &format!("`__list` has no inlet {}", inlet))),
         }
+    }
+
+    /// libpd / pdlang mode's `list store` (src/x_list.c `list_store_*`) on the run-time queue, for a store whose right
+    /// inlet only message boxes of constant atoms feed ([`Self::pd_list_store_lists`]): the stored list is the
+    /// creation atoms or the list one of those boxes sent last, and a cell holds which (0: the creation atoms, k: the
+    /// k-th box's), read where the stored list is used, one branch per list. The left inlet takes Pd's list method (a
+    /// bang, a float, a `symbol`, a list: the message's atoms, then the stored ones, out of outlet 0) and `send NAME`
+    /// (`list_store_send`: `pd_list` of the stored list to what NAME is bound to, at once, as a `send` object's
+    /// message reaches it). Every other method, a `send` to a name nothing is bound to (Pd's `no such object`
+    /// post) and any other message into the right inlet are refused with [`PD_LSTORE_QUEUE_REFUSAL`].
+    fn pd_list_store_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let refuse = |what: &str| Err(cerr(n, &format!("{}: {}", PD_LSTORE_QUEUE_REFUSAL, what)));
+        let lists = self.pd_list_store_lists(node, n)?;
+        let c = self.cell(node, 0.0);
+        if inlet == 1 {
+            let (atoms, _) = pd_msg_atoms(msg);
+            return match lists.iter().position(|l| *l == atoms) {
+                Some(_) if lists.len() == 1 => Ok(()),
+                Some(k) => self.push(out, QStmt::Store(c, QV::K(k as f32))),
+                None => refuse(
+                    "a message into the right inlet that is not one of its boxes' constant lists",
+                ),
+            };
+        }
+        if inlet != 0 {
+            return Err(cerr(n, &format!("`__list` has no inlet {}", inlet)));
+        }
+        let name = match msg {
+            [QAtom::Sym(s), rest @ ..]
+                if !matches!(s.as_str(), "list" | "symbol" | "float" | "bang") =>
+            {
+                match (s.as_str(), rest.first()) {
+                    ("send", Some(QAtom::Sym(nm))) => Some(nm.clone()),
+                    ("send", _) => return refuse("a `send` whose name is not a constant symbol"),
+                    (sel, _) => return refuse(&format!("the `{}` method", sel)),
+                }
+            }
+            _ => None,
+        };
+        if let Some(nm) = &name {
+            if !self.bus.contains_key(nm) && !self.tab_defs.contains_key(nm) {
+                return refuse(&format!(
+                    "a `send` to `{}`, a name no receive or table is bound to (Pd posts \"{}: no such object\")",
+                    nm, nm
+                ));
+            }
+        }
+        let head = if name.is_none() {
+            q_list_trim(msg)
+        } else {
+            Vec::new()
+        };
+        // The stored list `k` out: the list method's message atoms then the stored ones, or the stored list to NAME.
+        let deliver = |s: &mut Self, k: usize, o: &mut Vec<QStmt>| -> Result<(), String> {
+            let stored = if lists[k].is_empty() {
+                vec![QAtom::Bang]
+            } else {
+                lists[k].clone()
+            };
+            match &name {
+                None => {
+                    let res = q_list_untrim(&q_list_combine(&head, &stored));
+                    s.emit(node, 0, &res, o, depth)
+                }
+                Some(nm) => s.send_to_name(n, nm, &q_list_untrim(&stored), o, depth),
+            }
+        };
+        if lists.len() == 1 {
+            return deliver(self, 0, out);
+        }
+        let k = self.let_(out, QE::Load(c))?;
+        // `if k == 0 {..} else if k == 1 {..} ... else {last}`, built from the last list back.
+        let last = lists.len() - 1;
+        let mut tail = self.arm(out, |s, a| deliver(s, last, a))?;
+        for i in (0..last).rev() {
+            let a = self.arm(out, |s, a| deliver(s, i, a))?;
+            let cond = QCond::BitsEq(k.clone(), (i as f32).to_bits());
+            tail = vec![QStmt::If(cond, a, tail)];
+        }
+        for st in tail {
+            self.push(out, st)?;
+        }
+        Ok(())
+    }
+
+    /// The lists the pd-mode `list store` `node` can hold ([`Self::pd_list_store_q`]): its creation atoms, then, per
+    /// message box that sends into its right inlet, the atoms Pd's `alist_list` / `alist_anything` store from that
+    /// box's message (a float, a `symbol`, a list led by `list`, a bang the empty list, any other selector with its
+    /// arguments). A box holding a `$` argument, a `,` or a `;`, and any other sender into the right inlet, is
+    /// refused: the stored list would be known only at run time.
+    fn pd_list_store_lists(&self, node: usize, n: &Node) -> Result<Vec<Vec<QAtom>>, String> {
+        let to_q = |a: MAtom| match a {
+            MAtom::F(v) => QAtom::F(QV::K(v)),
+            MAtom::Bang => QAtom::Bang,
+            MAtom::Stop => QAtom::Sym("stop".to_string()),
+            MAtom::Sym(s) => QAtom::Sym(s),
+        };
+        let initial = super::prims::list_initial(&n.args);
+        let first: Vec<QAtom> = if initial == [MAtom::Bang] {
+            Vec::new()
+        } else {
+            initial.into_iter().map(to_q).collect()
+        };
+        let mut lists = vec![first];
+        let mut from = self.senders_of(node, Some(1));
+        from.sort_unstable();
+        from.dedup();
+        for f in from {
+            let b = self.node(f)?;
+            let constant = b.kind == NodeKind::Placeholder
+                && b.name == "msg"
+                && !b.body.is_empty()
+                && b.body
+                    .iter()
+                    .all(|t| !t.contains('$') && t != "\\," && t != "\\;");
+            if !constant {
+                return Err(cerr(
+                    n,
+                    &format!(
+                        "{}: its right inlet takes a message other than a message box's constant atoms (node {})",
+                        PD_LSTORE_QUEUE_REFUSAL, f
+                    ),
+                ));
+            }
+            let toks: Vec<QAtom> = b
+                .body
+                .iter()
+                .map(
+                    |t| match pdlang_front::pdlex::atom_float(self.p.compat, t) {
+                        Some(v) => QAtom::F(QV::K(v as f32)),
+                        None => QAtom::Sym(t.clone()),
+                    },
+                )
+                .collect();
+            let (atoms, _) = pd_msg_atoms(&toks);
+            if !lists.contains(&atoms) {
+                lists.push(atoms);
+            }
+        }
+        Ok(lists)
     }
 
     /// The stored list of the `list <ty>` `node` ([`Self::pd_list_q`]), made at its first message: from the creation

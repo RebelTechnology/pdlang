@@ -462,6 +462,39 @@ fn pd_list_store_send_same_tick() {
     assert!(build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).is_err());
 }
 
+/// A `list store` whose list a host bang sets through its right inlet (`[3 4(`) and whose `[send foo(` reaches two
+/// `[r foo]`: each receive takes the stored list at once, in Pd's bind order (the later-created `[r foo] -> [+ 1] ->
+/// [print B]` first: the list `3 4` into `+` is 3 + 4), in the bang's tick; a `[bang(` into the left inlet then sends
+/// the stored list out of outlet 0. As libpd 0.56-5 prints the same shape (tests/cases/lssend.mk). hvcc mode refuses
+/// the patch.
+#[test]
+fn pd_list_store_send_runtime_list() {
+    let pd = "#N canvas 0 0 100 100 10;\n#X obj 0 0 r go @hv_event;\n#X obj 0 0 t b b b;\n\
+              #X msg 0 0 3 4;\n#X msg 0 0 send foo;\n#X obj 0 0 list store;\n#X obj 0 0 r foo;\n\
+              #X obj 0 0 r foo;\n#X obj 0 0 + 1;\n#X obj 0 0 print A;\n#X obj 0 0 print B;\n\
+              #X obj 0 0 print L;\n#X msg 0 0 bang;\n#X connect 0 0 1 0;\n#X connect 1 2 2 0;\n\
+              #X connect 2 0 4 1;\n#X connect 1 1 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 8 0;\n\
+              #X connect 6 0 7 0;\n#X connect 7 0 9 0;\n#X connect 1 0 11 0;\n#X connect 11 0 4 0;\n\
+              #X connect 4 0 10 0;\n";
+    for mode in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
+        let (hb, n0, t) = SENDS_HB[0];
+        let t = sends_at(mode, n0, t);
+        assert_eq!(
+            run_sends(pd, mode, hb, n0),
+            vec![
+                pr(t, "B", "7.0"),
+                pr(t, "A", "3.0 4.0"),
+                pr(t, "L", "3.0 4.0")
+            ],
+            "{:?}",
+            mode
+        );
+    }
+    let ctx = Context::create();
+    let p = pdparse::parse_patch_hvcc(pd).unwrap();
+    assert!(build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).is_err());
+}
+
 /// The block loop (IR block `blk.hdr`) is built in the pd modes only, for both ABIs: on a
 /// run-time queue plan (`metro` -> `snapshot~`) and on a static tick schedule (`del` -> `osc~`). In hvcc mode it
 /// would deliver every message up to 63 samples early (a snapshot~ bang would read the block start's sample, 449, not
