@@ -124,6 +124,22 @@ pub(super) const PD_LSTORE_QUEUE_REFUSAL: &str = "the run-time control queue mod
      message boxes of constant atoms into its right inlet and a bang, a float, a `symbol`, a list or `send NAME` into \
      its left inlet";
 
+/// The atoms `[get onset count(` takes out of a stored list of `len` atoms (src/x_list.c `list_store_get`): `count`
+/// atoms from `onset`, one for a count of 0, the rest of the list for a negative count; `None` (Pd's bang out of
+/// outlet 1) when that range is empty or leaves the list.
+fn pd_list_store_get_range(len: usize, onset: i64, count: i64) -> Option<std::ops::Range<usize>> {
+    let len = len as i64;
+    let count = match count {
+        0 => 1,
+        c if c < 0 => len - onset,
+        c => c,
+    };
+    if count <= 0 || onset < 0 || onset + count > len {
+        return None;
+    }
+    Some(onset as usize..(onset + count) as usize)
+}
+
 /// A message's atoms as Pd's `list` methods of x_list.c see them, and whether it is a message of another selector
 /// (an `_anything` method, whose atoms are the selector and its arguments): a bang is the empty list, `list a b` the
 /// list `a b`, `symbol s` the list `s` and `float f` the list `f` (`pd_defaultbang` / `_symbol` / `_float`, m_class.c).
@@ -3858,8 +3874,9 @@ impl<'a> QSim<'a> {
     /// k-th box's), read where the stored list is used, one branch per list. The left inlet takes Pd's list method (a
     /// bang, a float, a `symbol`, a list: the message's atoms, then the stored ones, out of outlet 0) and `send NAME`
     /// (`list_store_send`: `pd_list` of the stored list to what NAME is bound to, at once, as a `send` object's
-    /// message reaches it). Every other method, a `send` to a name nothing is bound to (Pd's `no such object`
-    /// post) and any other message into the right inlet are refused with [`PD_LSTORE_QUEUE_REFUSAL`].
+    /// message reaches it) and `get` with one or two constant floats (the slice of each stored list known at compile
+    /// time, [`pd_list_store_get_range`]). Every other method, a `send` to a name nothing is bound to (Pd's `no such
+    /// object` post) and any other message into the right inlet are refused with [`PD_LSTORE_QUEUE_REFUSAL`].
     fn pd_list_store_q(
         &mut self,
         node: usize,
@@ -3885,6 +3902,7 @@ impl<'a> QSim<'a> {
         if inlet != 0 {
             return Err(cerr(n, &format!("`__list` has no inlet {}", inlet)));
         }
+        let mut get: Option<(i64, i64)> = None;
         let name = match msg {
             [QAtom::Sym(s), rest @ ..]
                 if !matches!(s.as_str(), "list" | "symbol" | "float" | "bang") =>
@@ -3892,6 +3910,22 @@ impl<'a> QSim<'a> {
                 match (s.as_str(), rest.first()) {
                     ("send", Some(QAtom::Sym(nm))) => Some(nm.clone()),
                     ("send", _) => return refuse("a `send` whose name is not a constant symbol"),
+                    ("get", _) => {
+                        // `list_store_get`'s A_FLOAT, A_DEFFLOAT, each truncated to an int.
+                        let k = |a: &QAtom| match a {
+                            QAtom::F(QV::K(v)) => Some(*v as i64),
+                            _ => None,
+                        };
+                        get = match rest {
+                            [a] => k(a).map(|o| (o, 0)),
+                            [a, b] => k(a).zip(k(b)),
+                            _ => None,
+                        };
+                        if get.is_none() {
+                            return refuse("a `get` other than one or two constant floats");
+                        }
+                        None
+                    }
                     (sel, _) => return refuse(&format!("the `{}` method", sel)),
                 }
             }
@@ -3905,13 +3939,20 @@ impl<'a> QSim<'a> {
                 ));
             }
         }
-        let head = if name.is_none() {
+        let head = if name.is_none() && get.is_none() {
             q_list_trim(msg)
         } else {
             Vec::new()
         };
-        // The stored list `k` out: the list method's message atoms then the stored ones, or the stored list to NAME.
+        // The stored list `k` out: the list method's message atoms then the stored ones, the stored list to NAME, or
+        // `get`'s slice of it (a bang out of outlet 1 for a range outside it).
         let deliver = |s: &mut Self, k: usize, o: &mut Vec<QStmt>| -> Result<(), String> {
+            if let Some((onset, count)) = get {
+                return match pd_list_store_get_range(lists[k].len(), onset, count) {
+                    Some(r) => s.emit(node, 0, &q_list_untrim(&lists[k][r]), o, depth),
+                    None => s.emit(node, 1, &[QAtom::Bang], o, depth),
+                };
+            }
             let stored = if lists[k].is_empty() {
                 vec![QAtom::Bang]
             } else {
@@ -8600,3 +8641,8 @@ mod qhotloop_tests;
 #[cfg(test)]
 #[path = "tabbind_tests.rs"]
 mod tabbind_tests;
+
+/// `list store` on the run-time queue fed by host bangs through receives and triggers, and its `get` method.
+#[cfg(test)]
+#[path = "lsqueue_tests.rs"]
+mod lsqueue_tests;

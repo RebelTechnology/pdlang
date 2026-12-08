@@ -102,7 +102,8 @@ fn send_names_known_before_the_run() {
     assert_eq!(super::super::msg::pd_list_store_sends_known(&p), None);
 }
 
-/// On the run-time queue a pd-mode `list store` takes the list method and `send` only: another method, a `send` to a
+/// On the run-time queue a pd-mode `list store` takes the list method, `send` and a constant `get` only
+/// (lsqueue_tests.rs): another method, a `send` to a
 /// name nothing is bound to and a right inlet fed by another object than a constant message box are refused with
 /// the queue's own reason.
 #[test]
@@ -127,7 +128,7 @@ fn queue_refuses_what_it_does_not_model() {
             );
         }
     };
-    refused(&body("get 0", "msg 20 80 3 4"), "the `get` method");
+    refused(&body("append 0", "msg 20 80 3 4"), "the `append` method");
     refused(
         &body("send bar", "msg 20 80 3 4"),
         "\"bar: no such object\"",

@@ -208,6 +208,70 @@ pub(super) fn runtime_named_sender(p: &Patch) -> bool {
     p.nodes.iter().any(is_list_store) || send_right_inlet(p)
 }
 
+/// In the pd modes, the names every `list store` of `p` can send to, when they are known before the run
+/// ([`super::msg::pd_list_store_sends_known`]), where a store's left inlet may also be fed by an object whose
+/// messages never carry the `send` selector ([`never_sends_selector`]): a bang, a float, a symbol or a list into
+/// the store is Pd's list method (`list_store_list`, src/x_list.c), which sends nowhere.
+pub(super) fn pd_list_store_sends_known_q(p: &Patch) -> Option<Vec<String>> {
+    let stores: HashSet<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| is_list_store(n))
+        .map(|n| n.index)
+        .collect();
+    let sent = in_patch_sent_names(p)?;
+    let quiet = |e: &super::Edge| {
+        stores.contains(&e.dst_node)
+            && e.dst_inlet == 0
+            && p.node(e.src_node)
+                .is_some_and(|b| never_sends_selector(b, &sent))
+    };
+    if !p.edges.iter().any(quiet) {
+        return super::msg::pd_list_store_sends_known(p);
+    }
+    let mut q = p.clone();
+    q.edges.retain(|e| !quiet(e));
+    super::msg::pd_list_store_sends_known(&q)
+}
+
+/// Every name a connected `s` / `send` or a `;` part of `p` sends to; `None` when one of those names cannot be read.
+fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
+    let mut sent = HashSet::new();
+    for n in &p.nodes {
+        if is_send_obj(n) && p.edges.iter().any(|e| e.dst_node == n.index) {
+            sent.insert(qbus_name(n).ok()?);
+        } else if is_seq_msg(n) {
+            sent.extend(split_msg(n).ok()?.remote.into_iter().map(|(r, _)| r));
+        }
+    }
+    Some(sent)
+}
+
+/// Does no message out of `n` carry a selector other than Pd's bang, float, symbol and list? A `trigger` without an
+/// `anything` / `pointer` outlet, `bang`, `float`, `int`, `loadbang`, `metro` and `delay` (each sends a bang, a float,
+/// a symbol or a list only), and a receive whose name no object of the patch sends to (`sent`): it carries only
+/// host messages, whose selectors are the `route` cases its first hop matches, and a `send` reaching a store from
+/// the host has a run-time name, which the run-time queue refuses for that message alone.
+fn never_sends_selector(n: &Node, sent: &HashSet<String>) -> bool {
+    if n.kind != NodeKind::Object {
+        return false;
+    }
+    match n.name.as_str() {
+        "t" | "trigger" => n.args.iter().all(|a| match a {
+            Arg::Sym(s) => matches!(
+                s.as_str(),
+                "b" | "bang" | "f" | "float" | "s" | "symbol" | "l" | "list"
+            ),
+            Arg::Num(_) => true,
+        }),
+        "bang" | "b" | "float" | "f" | "int" | "i" | "loadbang" | "metro" | "delay" | "del" => true,
+        _ if is_recv_obj(n) => {
+            matches!(qbus_name(n), Ok(nm) if !nm.is_empty() && !sent.contains(&nm))
+        }
+        _ => false,
+    }
+}
+
 /// Is any `s` / `send` of `p` fed on its right inlet? hvcc REJECTS that connection (its error:
 /// "Connections to the right inlet of a send object are not supported"); the static path refuses it with its own text. A patch with
 /// one has no host receivers at all, so the run-time queue never takes it first and never accepts what hvcc rejects.
@@ -1005,7 +1069,7 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     }
     // A pd-mode `list store` whose `send` names are known before the run proves the other receives unsent; the
     // receives of its names are its own and no host receivers.
-    let ls_known = super::msg::pd_list_store_sends_known(p);
+    let ls_known = pd_list_store_sends_known_q(p);
     let mut unproven = runtime_named_sender(p) && ls_known.is_none();
     let ls_names = ls_known.unwrap_or_default();
     let mut senders: HashSet<String> = HashSet::new();
