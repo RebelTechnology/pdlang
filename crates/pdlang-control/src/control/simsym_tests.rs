@@ -133,11 +133,11 @@ fn pack_symbol_slots() {
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         &["P: list foo 3"],
     );
-    // A float into a symbol slot: Pd's "pack_float: wrong type".
-    pd_refusal(
+    // A float into a symbol slot: Pd's "pack_float: wrong type", and no output.
+    pd_prints(
         "#X obj 0 0 loadbang;\n#X msg 0 0 7;\n#X obj 0 0 pack s s;\n#X obj 0 0 print P;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
-        "\"wrong type\"",
+        &["error: pack_float: wrong type"],
     );
 }
 

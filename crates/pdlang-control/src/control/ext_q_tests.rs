@@ -1667,7 +1667,8 @@ fn a_list_of_two_or_more_floats_into_pfxscale_is_refused_by_name() {
 #[test]
 fn a_symbol_message_and_a_symbol_creation_argument_of_pfxscale_are_refused_by_name() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        for msg in ["symbol x", "foo", "foo 1", "list a b", "float x"] {
+        // (`float x` never reaches the box: its message box's responder drops it with Pd's bad-arguments post.)
+        for msg in ["symbol x", "foo", "foo 1", "list a b"] {
             let e = refusal(&pt(&chain_of("pfxscale", msg), mode));
             assert!(
                 e.contains("`pfxscale`") && e.contains(PD_EXT_MSG_REFUSAL),

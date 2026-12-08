@@ -164,3 +164,20 @@ fn bang_into_a_pack_float_inlet_is_its_post() {
         ],
     );
 }
+
+#[test]
+fn float_message_with_a_symbol_reaches_no_symbol_trigger_or_sel() {
+    // `[float foo(` into `[t s]`, and on the queue into a one-argument `sel` with its right inlet connected: the
+    // post alone (neither box gets the message).
+    let ts =
+        "#X obj 10 10 t b;\n#X msg 10 40 float foo;\n#X obj 10 70 t s;\n#X obj 10 100 print S;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    all_paths(ts, 4, &[BADARG]);
+    let sel = "#X obj 10 10 t b b;\n#X msg 10 40 float foo;\n#X msg 100 40 symbol bar;\n#X obj 10 70 sel foo;\n\
+         #X obj 10 100 print O;\n#X connect 0 1 2 0;\n#X connect 0 0 1 0;\n#X connect 2 0 3 1;\n\
+         #X connect 1 0 3 0;\n#X connect 3 0 4 0;\n";
+    let q = format!("{}#X obj 300 10 r go;\n#X connect 5 0 0 0;\n", sel);
+    for mode in PD {
+        assert_eq!(queue_prints(&q, mode), [BADARG], "{:?} queue", mode);
+    }
+}

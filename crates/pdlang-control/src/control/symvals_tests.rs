@@ -502,13 +502,8 @@ fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
              #X connect 3 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 1 17 0;\n",
             PD_TRIGGER_ANY_REFUSAL,
         ),
-        // `t s` of a `float` message whose argument is a symbol (Pd's bad-arguments post; another selector is
-        // `trigger_anything`'s post: trigany_tests.rs).
-        (
-            "#X msg 0 0 float foo;\n#X obj 0 0 t s;\n#X obj 0 0 print o;\n\
-             #X connect 2 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n",
-            PD_TRIGGER_S_BADARG_REFUSAL,
-        ),
+        // (A message box's `float` message whose argument is a symbol never reaches `t s` or a one-argument `sel`:
+        // the box's responder drops it with Pd's bad-arguments post, simmsgtype_tests.rs.)
         // A symbol into a `pack` float slot; a pointer slot.
         (
             "#X obj 0 0 pack f s;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
@@ -517,14 +512,6 @@ fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
         (
             "#X obj 0 0 pack s p;\n#X obj 0 0 print o;\n#X connect 3 0 15 0;\n#X connect 15 0 16 0;\n",
             PD_PACK_ARG_REFUSAL,
-        ),
-        // A `float` message of a symbol into a one-argument `sel` with its right inlet connected (a bang or another
-        // selector there is Pd's post: selbang_tests.rs, selmix_tests.rs; a list is `obj_list`'s:
-        // `pd_sel1_list_spreads_over_the_inlets`).
-        (
-            "#X msg 0 0 float foo;\n#X obj 0 0 sel foo;\n#X obj 0 0 print o;\n#X connect 2 0 15 0;\n\
-             #X connect 15 0 16 0;\n#X connect 3 0 16 1;\n#X connect 16 0 17 0;\n",
-            PD_SEL1_MSG_REFUSAL,
         ),
         // A list of a run-time float and a run-time symbol into `route` (hvcc's hash test on the float).
         (
