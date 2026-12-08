@@ -1551,12 +1551,21 @@ region's run reads; each other message into a region signal object keeps its ref
   ft1)`). Pd's inlet has no method for it: `inlet_wrong` (`src/m_obj.c`) posts `inlet: expected 'float' but got '<sel>'`
   and changes nothing. The desugar (`pd_filter_inlet_wrong`) re-points the edge into a hidden `[t b]` -> `[inlet: expected
   'float' but got '<sel>'(` -> `[print error]`, Pd's console line in the trace; the same holds at the root.
+- `receive_inlet_wrong`: a receive into such an inlet every source of which is such a box, of one selector or several. The
+  desugar re-points the receive's edge into the post (one selector, `receive_inlet_wrong_selector`) or each sender's edge
+  into its `[s NAME]` into a post of its own selector (`spread_receive_inlet_wrong`).
+- `receive_floats_beside_wrong`: a receive into such an inlet whose sources are such boxes or float sources. The desugar
+  re-points each posting sender's edge into its `[s NAME]` (`mixed_receive_inlet_wrong` for one receive of one edge,
+  else `spread_receive_inlet_wrong`: one edge per target of the name's receives, in Pd's bind order, newest-created
+  receive first, a post for each filter inlet and the target itself for the rest), so only the floats reach the receive
+  and its coefficient cells; the receive's other targets and a second receive of the name keep Pd's messages.
 A float source is a box `sends_non_float` passes; a receive is one only when every box wired into a `[s NAME]` of its name is
 (`may_send_non_float`, `receive_sources`); a receive another box may send to (a `;` part, a bare `[s]`, a GUI's send name) is
 not. Still refused, by the region's existing text ("a float or message into `lop~` ... inside the reblocked canvas"): a
 float into `hip~` / `bp~` / `vcf~`'s main inlet with no signal into it, a receive mixing `clear` and floats into a main
 inlet no signal feeds (there the float is the inlet's scalar), any other message into a filter's main inlet, a `clear`
-through a receive into a coefficient inlet, a non-float message into `lop~`'s cutoff (a signal inlet), and every float
+through a receive into a raw filter's coefficient (`rzero_rev~`), a `signal` message into `lop~`'s cutoff (handed to the
+object), a built-in selector (`bang`, `list`, ...) into a coefficient inlet, and every float
 into the complex filters' coefficients. Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
 both pd modes): `regfilt_lop128` (noise into `lop~ 500` at `block~ 128`), `regfilt_hip256`, `regfilt_series` (`lop~ -> hip~`
 beside an `osc~` at `block~ 256`), `regfilt_flush` (a pulse into `lop~` and `rpole~ 0.5` at `block~ 512`: output samples below
