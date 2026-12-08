@@ -74,8 +74,68 @@ fn port_counts_follow_pd_and_its_arguments() {
     // not modelled: argument-dependent counts, and unknown classes (Pd gives those dummy lets)
     assert_eq!(v("expr", &["$f1+$f2"]), None);
     assert_eq!(v("tgl", &[]), None);
-    assert_eq!(v("notein", &["1"]), None);
     assert_eq!(v("pbc_no_such_class", &[]), None);
+}
+
+/// The MIDI input boxes (src/x_midi.c): no inlet, the channel outlet only for channel 0, `ctlin`'s
+/// controller-number outlet only with no controller number (and channel 0).
+#[test]
+fn midi_in_port_counts_follow_their_arguments() {
+    let v = |c: &str, a: &[&str]| vanilla_ports(c, a);
+    for (c, omni) in [
+        ("notein", 3),
+        ("pgmin", 2),
+        ("bendin", 2),
+        ("touchin", 2),
+        ("polytouchin", 3),
+    ] {
+        assert_eq!(v(c, &[]), Some((0, omni)), "{c}");
+        assert_eq!(v(c, &["0"]), Some((0, omni)), "{c} 0");
+        assert_eq!(v(c, &["1"]), Some((0, omni - 1)), "{c} 1");
+        assert_eq!(v(c, &["16", "9"]), Some((0, omni - 1)), "{c} 16 9");
+        assert_eq!(v(c, &["0.5"]), Some((0, omni - 1)), "{c} 0.5");
+        // A symbol channel fails the creation; a `$` argument's value is not known.
+        assert_eq!(v(c, &["x"]), None, "{c} x");
+        assert_eq!(v(c, &["\\$1"]), None, "{c} $1");
+    }
+    assert_eq!(v("ctlin", &[]), Some((0, 3)));
+    assert_eq!(v("ctlin", &["7"]), Some((0, 2)));
+    assert_eq!(v("ctlin", &["0"]), Some((0, 2)));
+    assert_eq!(v("ctlin", &["-1"]), Some((0, 3)));
+    assert_eq!(v("ctlin", &["7", "1"]), Some((0, 1)));
+    assert_eq!(v("ctlin", &["-1", "1"]), Some((0, 1)));
+    assert_eq!(v("ctlin", &["7", "0"]), Some((0, 2)));
+    assert_eq!(v("ctlin", &["7", "0.5"]), Some((0, 2)));
+    // `atom_getfloatarg` reads a symbol as 0.
+    assert_eq!(v("ctlin", &["x"]), Some((0, 2)));
+    assert_eq!(v("ctlin", &["-1", "x"]), Some((0, 3)));
+    assert_eq!(v("ctlin", &["7", "\\$1"]), None);
+}
+
+/// A wire into a MIDI input box's inlet 0 and one from an outlet `notein 1` lacks are both findings.
+#[test]
+fn a_wire_into_a_midi_input_or_past_its_outlets_is_bad() {
+    let s = format!(
+        "{}#X msg 10 10 1;\n#X obj 10 40 notein 1;\n#X obj 10 70 print;\n#X connect 0 0 1 0;\n\
+         #X connect 1 2 2 0;\n#X connect 1 1 2 0;\n",
+        C
+    );
+    let b = bad(&s);
+    assert_eq!(b.len(), 2);
+    assert_eq!(
+        b[0].what,
+        BadEnd::Inlet {
+            class: "notein".into(),
+            have: 0
+        }
+    );
+    assert_eq!(
+        b[1].what,
+        BadEnd::Outlet {
+            class: "notein".into(),
+            have: 2
+        }
+    );
 }
 
 /// j165c: a connect to no object 6 and one from `osc~`'s missing outlet 3.
