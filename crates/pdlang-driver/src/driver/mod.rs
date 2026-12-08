@@ -338,10 +338,15 @@ fn attempt<'ctx>(
                         // is.
                         pdlang_control::control::with_host_opts(o.host_opts.clone(), || {
                             // So is the pd modes' limit on nested outlet calls (`--max-message-depth`, its default
-                            // by the target).
+                            // by the target). The module is lowered with the target's data layout
+                            // (`compile::with_target`).
                             pdlang_control::control::with_max_message_depth(
                                 o.max_message_depth(),
-                                || compile::build_warned(ctx, req, check),
+                                || {
+                                    compile::with_target(compile_target(o.target), || {
+                                        compile::build_warned(ctx, req, check)
+                                    })
+                                },
                             )
                         })
                     })

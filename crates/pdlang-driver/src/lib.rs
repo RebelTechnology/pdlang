@@ -557,7 +557,8 @@ fn render_emit_mul(raw_args: &[String], target: Target, ctx_abi: bool) -> u8 {
             compile::with_embed(embed, || {
                 compile::with_ext_path(&ext_path, || {
                     pdlang_control::control::with_host_opts(host_opts, || {
-                        compile::build(&ctx, &req, dump)
+                        // Lowered with the target's data layout.
+                        compile::with_target(target, || compile::build(&ctx, &req, dump))
                     })
                 })
             })
