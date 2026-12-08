@@ -532,7 +532,12 @@ fn a_vd_sorted_after_its_writer_reads_at_least_one_sample_back() {
     for mode in MODES {
         for n in [1usize, 2, 4, 8, 16, 32, 64] {
             let cn = crate::lower::delay::pd_cn_bs(48000.0, 100.0, n as u32) as f32;
-            for (ms, d) in [("0", 0.0f32), ("0.0625", 3.0), ("0.5", 24.0), ("150", 7200.0)] {
+            for (ms, d) in [
+                ("0", 0.0f32),
+                ("0.0625", 3.0),
+                ("0.5", 24.0),
+                ("150", 7200.0),
+            ] {
                 let t = text(
                     RAMP_TOP,
                     &format!(

@@ -58,7 +58,13 @@ fn lag(text: &str, mode: CompatMode, at: usize) -> f32 {
 }
 
 fn close(got: f32, want: f32, what: &str) {
-    assert!((got - want).abs() < 0.02, "{}: lag {} want {}", what, got, want);
+    assert!(
+        (got - want).abs() < 0.02,
+        "{}: lag {} want {}",
+        what,
+        got,
+        want
+    );
 }
 
 #[test]
