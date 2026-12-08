@@ -884,6 +884,12 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   `-emit-header` writes for a patch with externals (the object never calls them). A post made inside a method call
   (`pdlang_ext_call_f`, a clock callback) goes to that call's hook, the module's, which forwards it to
   `pdlang_host_print` (label `pdlang_post`, the line its one atom).
+- **The shim's pools for the patch.** The same header gives, as `#define PDLANG_EXT_POOL_<NAME> <value>` lines, the size of
+  each shim pool and table the patch's external boxes need, computed from their descriptors (`PDSHIM_HEAP_BYTES`,
+  `PDSHIM_OBJ_BYTES`, `MAX_CLASSES`, `MAX_METHODS`, `MAX_INST`, `MAX_LETS`, `MAX_SIG`, `MAX_CLOCKS`;
+  docs/DESIGN-externals.md 1.1a). `externals/build.sh <target> <out> --shim-only --pools-from <header>` compiles the shim
+  with them; the object is the same whichever shim it links, and a shim too small for the patch it is linked with fails
+  `pdlang_init` by the posts above. The lines are information for the host, not declarations: a host may ignore them.
 - **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
   externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets

@@ -400,9 +400,21 @@ What a host must know:
   the native and wasm32 library's: a heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods
   per class, in 77,456 B of state in all ([DESIGN-externals.md](DESIGN-externals.md) 1.1a). A patch whose externals need more heap
   posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the shim's print hook (above) and
-  counts it in `pdlang_ext_failed()`. A device with less RAM builds the shim with smaller pools,
-  `externals/build.sh arm <out> --shim-only --shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"` (what one patch
-  needs: [OWL-PROFILING.md](OWL-PROFILING.md) 11.1); a pool too small then shows as a post and `pdlang_ext_failed()`.
+  counts it in `pdlang_ext_failed()`.
+- **A device builds the shim for its patch.** The header `-emit-header` writes for a patch with externals gives the pools
+  its external boxes need, from their descriptors (`#define PDLANG_EXT_POOL_<NAME> <value>`: the heap, the object structs,
+  the class, box, let, method, signal and clock tables), and `--pools-from` builds the shim with them:
+
+  ```sh
+  pdlang -c --target=thumbv7em-none-eabihf -emit-header patch.pd -o patch.o     # writes patch.h
+  sh externals/build.sh arm <out> --shim-only --pools-from patch.h            # <out>/libpdlang_shim.a for this patch
+  ```
+
+  (without `--shim-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's shim then leaves it
+  48 KiB of stack in an OWL2 pedal's 80 KiB, where the arm library's pools leave none ([OWL-PROFILING.md](OWL-PROFILING.md)
+  11.1). Such a shim holds that patch only: linked with another, a pool too small shows as a post and
+  `pdlang_ext_failed()`. `--shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"` sets single pools by hand (after
+  `--pools-from`'s, which it replaces).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
   bit for bit.
@@ -453,7 +465,7 @@ reads no descriptor. The compliance suite's rows `tests/cases/extpath.mk` (patch
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
 PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --shim-only` builds the shim alone
-(`libpdlang_shim.a`); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
+(`libpdlang_shim.a`; with `--pools-from <patch.h>` sized for that patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
 links the library before the shim:
 
 ```sh
