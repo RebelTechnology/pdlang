@@ -464,11 +464,14 @@ refused; it is measured for twenty-one, which are lifted:
   symbols when every box it sends to takes one (below); its `$k` are Pd's (`message_symbol` / `message_list`: a symbol message's
   `$1` is the symbol, a selector is dropped), and `set` replaces its contents (`message_set`; `add`, `add2`, `addcomma`, `addsemi`,
   `adddollar`, `adddollsym` and `click` are refused by name, as is a `set` into a box with `,` / `;` parts). `trigger` is Pd's
-  `trigger_list` / `trigger_anything` (an `s` outlet sends the first atom's symbol, `float` for a float; an anything into an `f` or
-  `s` outlet is refused with Pd's post; an `l` outlet sends the message's atoms as the list a `[list <atoms>(` box sends, a bang the
-  empty list, and answers an anything with Pd's `trigger: generic messages can only be converted to 'b' or 'a'` post, on this
-  schedule, the timed path and the run-time queue; `msg::trigger_casts_pd` reads each cast by its first character, as
-  `trigger_new` does, and refuses a pointer outlet `p` and a character Pd does not know with Pd's reason). The boxes that take a symbol: a message box, `print`, `trigger`, `send`, `bang`, `symbol`,
+  `trigger_list` / `trigger_anything` (`Sim::pd_trigger`, on this schedule and the timed path; the run-time queue's `send_flow`
+  alike): an `s` outlet sends the first atom's symbol, `float` for a float; an `l` outlet the message's atoms as the list a
+  `[list <atoms>(` box sends, a bang the empty list; a `float` message is first its float, a bare `float` 0 and `float 3 4` 3
+  (`pd_typedmess`'s `trigger_float`, `sim::pd_trigger_msg`). A message with another selector converts only to `a` and `b`: each
+  `f`, `s` and `l` outlet posts Pd's `trigger: generic messages can only be converted to 'b' or 'a'` (an `error` print, one per
+  outlet, right to left) and sends nothing. `msg::trigger_casts_pd` reads each cast by its first character, as `trigger_new`
+  does, and refuses a pointer outlet `p` and a character Pd does not know with Pd's reason. The timed path's `print` writes a
+  `list` message as Pd's `print_list` does (`list 4` as `4`, `sim::pd_print_msg`). The boxes that take a symbol: a message box, `print`, `trigger`, `send`, `bang`, `symbol`,
   a symbol-slot `pack`, the `list` objects, `sel` / `route`, Pd's `random` and `until`, and an embedded `soundfiler`; a symbol into
   any other box is refused naming it (a box that takes numbers: Pd posts "no method" or "inlet: expected 'float'"). A message box
   whose direct target is not one of them (nor a box every path of which reaches a `print`) keeps its old refusal. hvcc mode keeps
@@ -3383,10 +3386,12 @@ irdiff, hvcc mode: 0 differing). In `QSim` (`control/qsim.rs`, the code in `cont
 - **Message boxes.** `send_msg_box` reads `$k` from `symvals::pd_dollar_args`: a `symbol` message's argument, or a
   message holding an id without its selector (Pd's `message_symbol` / `message_list`). A `$1` that is an id at the
   head of the result makes a message whose selector is a run-time symbol (`QAtom::Id` at element 0).
-- **`trigger`.** The pd modes take Pd's casts, `s` and `l` included (`msg::trigger_casts_pd`); an `s` outlet sends
-  `symbol <first atom>` (`QSim::pd_trigger_s`), an `l` outlet the message's atoms as a list (`qsim::pd_trigger_ql`)
-  or, for another constant selector, Pd's `trigger_anything` post. A message with a run-time selector converts only
-  to `a` / `b`.
+- **`trigger`.** The pd modes take Pd's casts, `s` and `l` included (`msg::trigger_casts_pd`); a `float` message is
+  first its float (`qsim::pd_trigger_qmsg`: a bare `float` 0); an `s` outlet sends `symbol <first atom>`
+  (`QSim::pd_trigger_s`), an `l` outlet the message's atoms as a list (`qsim::pd_trigger_ql`); for another constant
+  selector each `f`, `s` and `l` outlet posts Pd's `trigger_anything` text (`QSim::pd_trigger_any_qpost`, an `error`
+  print) and sends nothing. A message with a run-time selector converts only to `a` / `b` (any other outlet is
+  refused).
 - **`route`.** Before hvcc's `__switchcase` logic, `QSim::pd_route_sym` takes a `symbol` message (a `symbol`
   argument's case receives `symbol x`, sent from its `__slice`'s outlet so the slice does not drop the selector;
   otherwise the reject outlet) and a run-time selector (`sel_id`'s compare chain over the symbol arguments, each case
