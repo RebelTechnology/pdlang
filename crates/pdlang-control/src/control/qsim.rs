@@ -156,6 +156,23 @@ pub(super) fn pd_float_badarg_q(m: &[QAtom]) -> bool {
     matches!(m, [QAtom::Sym(s), a, ..] if s == "float" && !matches!(a, QAtom::F(_)))
 }
 
+/// The queue's [`super::msg::pd_responder_cut`]: a pd-mode message box's message as its responder sends it on,
+/// `float <f> ...` the float `f`, `bang ...` `bang`, `symbol <s> ...` `symbol s`. A selector is known at compile
+/// time (a run-time symbol leading the message is `anything`, sent whole), so the cut is the same at every dispatch.
+pub(super) fn pd_responder_cut_q(mut m: Vec<QAtom>) -> Vec<QAtom> {
+    match m.as_slice() {
+        [QAtom::Sym(s)] if s == "float" => vec![QAtom::F(QV::K(0.0))],
+        [QAtom::Sym(s), QAtom::F(v), ..] if s == "float" => vec![QAtom::F(v.clone())],
+        [QAtom::Bang, ..] => vec![QAtom::Bang],
+        [QAtom::Sym(s), ..] if s == "bang" => vec![QAtom::Bang],
+        [QAtom::Sym(s), _, ..] if s == "symbol" => {
+            m.truncate(2);
+            m
+        }
+        _ => m,
+    }
+}
+
 /// The pd modes: the message an inlet receives for a bare `symbol` or a `symbol` whose first argument is a float
 /// (`[symbol $1(` fed a float), `symbol ""` (`pd_typedmess` gives the symbol method the empty symbol unless a symbol
 /// argument follows; the static schedule's `pd_empty_symbol`, sim.rs). A run-time symbol argument keeps its symbol.
@@ -2982,6 +2999,7 @@ impl<'a> QSim<'a> {
                         )?;
                         continue;
                     }
+                    m = pd_responder_cut_q(m);
                 }
                 self.emit(node, 0, &m, out, depth)?;
             }
