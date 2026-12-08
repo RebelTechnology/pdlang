@@ -498,18 +498,29 @@ timed table's actions.
 |---|---|---|---|
 | 4qf | `snap_arm` | i32 | (`snapshot~` only) 1 = a read is due at the end of this sample (hvcc's `o->i` set), else 0 |
 | 4qg | `snap_v` | f32 | (`snapshot~` only) the last value read; a `TAtom::Snap` print atom reads it |
-| 4qh | `thr_state` | f32 | (`threshold~` only) `SignalSchmitt.state` (0 / 1; 0 at init) |
-| 4qi | `thr_cnt` | i32 | (`threshold~` only) `debounceCounter` (0 at init) |
-| 4qj | `thr_tk` | i32 | (`threshold~` only) `(int)(tDeb * sr / 1000.0)` in double, computed once by `pdlang_init` |
-| 4qk | `thr_rk` | i32 | (`threshold~` only) `(int)(rDeb * sr / 1000.0)` |
+| 4qh | `thr_state` | f32 | (`threshold~` only) `SignalSchmitt.state` / Pd's `x_state` (0 / 1; 0 at init) |
+| 4qi | `thr_cnt` | i32 | (`threshold~`, hvcc mode only) `debounceCounter` (0 at init) |
+| 4qj | `thr_tk` | i32 | (`threshold~`, hvcc mode only) `(int)(tDeb * sr / 1000.0)` in double, computed once by `pdlang_init` |
+| 4qk | `thr_rk` | i32 | (`threshold~`, hvcc mode only) `(int)(rDeb * sr / 1000.0)` |
+| 4qi' | `thr_wait` | f32 | (`threshold~`, libpd / pdlang mode only, in place of 4qi-4qk) Pd's `x_deadwait`, the dead time left in ms (0 at init) |
+| 4qi'a | `thr_act` | f32 | (libpd / pdlang `threshold~`) 1 while this tick still looks for a crossing, else 0; set at each tick's first sample (0 at init) |
+| 4qi'b | `thr_hi` | f32 | (libpd / pdlang `threshold~`) `x_hithresh`: the first creation argument at init, a `set`'s first float after |
+| 4qi'c | `thr_lo` | f32 | (libpd / pdlang `threshold~`) `x_lothresh`: the third creation argument (clamped to 4qi'b when above it) at init, a `set`'s third after |
+| 4qi'd | `thr_hidead` | f32 | (libpd / pdlang `threshold~`) `x_hideadtime` in ms: the second creation argument (below 0: 0) at init, a `set`'s second after |
+| 4qi'e | `thr_lodead` | f32 | (libpd / pdlang `threshold~`) `x_lodeadtime` in ms: the fourth creation argument (below 0: 0) at init, a `set`'s fourth after |
+| 4qi'f | `thr_mspt` | f32 | (libpd / pdlang `threshold~`) `x_msecpertick`, `(float)(64000.0 / sr)` in double, computed once by `pdlang_init` |
 | 4ql | `thr_pend` | i32 | (printing `threshold~` only) 0, or outlet + 1 of a bang made at the LAST sample of a `pdlang_process` call, held for the next call (0 at init) |
 | 4qm | `thr_pts` | i32 | (printing `threshold~` only) the held bang's sample timestamp; the next call prints it, stamped 4qm, before its first sample's timed delivery |
 
 A timed template is a print OR an action (`TimedPlan::acts`, empty in every other plan): delivered like a print
-(before the sample, table order), an action stores a `sig~` value, sets 4qh := (v != 0) ? 1 : 0 and 4qi := 0
-(`threshold~`'s right inlet), or sets 4qf := 1. After the sample's signal, `pdlang_process` evaluates the
-`snapshot~` input (if 4qf: 4qg := that sample, then 4qf := 0) and runs `__hv_schmitt_f` on the `threshold~` input
-(4qh / 4qi), calling `pdlang_host_print(ctx, label, now, [bang], 1)` for each print an outlet's bang reaches. No call
+(before the sample, table order), an action stores a `sig~` value, sets 4qh := (v != 0) ? 1 : 0 and 4qi := 0 (hvcc)
+or 4qi' := 0 (libpd / pdlang; `threshold~`'s right inlet), sets 4qi'b-4qi'e (libpd / pdlang, a `set` into
+`threshold~`'s left inlet; the state and 4qi' stay), or sets 4qf := 1. After the sample's signal, `pdlang_process`
+evaluates the `snapshot~` input (if 4qf: 4qg := that sample, then 4qf := 0) and runs the `threshold~` kernel on its
+input: hvcc mode `__hv_schmitt_f` (4qh / 4qi); libpd / pdlang mode Pd's `threshold_tilde_perform` one sample at a
+time (at a tick's first sample 4qi' > 0 loses 4qi'f and 4qi'a := 0, else 4qi'a := 1; while 4qi'a, a crossing flips
+4qh, loads 4qi' with the dead time and clears 4qi'a), calling `pdlang_host_print(ctx, label, now, [bang], 1)` for
+each print an outlet's bang reaches (the pd modes stamp it with the end of its tick). No call
 depends on the host's block partition (unit test `sigctl_targets_delivery`: blocks of 1024 and 7 / 1500 / 64).
 
 **Several `snapshot~`s; timed plans below the sample-rate floor** (DESIGN-control-runtime section 24).

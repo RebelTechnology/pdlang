@@ -565,9 +565,11 @@ pub struct ThrPlan {
     pub r_val: f32,
     pub r_deb: f32,
     pub outs: [Vec<String>; 2],
-    /// Under -fcompat=libpd a bang's print reports Pd's logical time, the end of
-    /// the tick that computed the crossing (`threshold_tilde_tick` runs from a 0-delay clock set during
-    /// `dsp_tick`, `d_ctl.c:797-840`, `m_sched.c:386-389`).
+    /// Under -fcompat=libpd / pdlang the kernel is Pd's `threshold_tilde_perform` (its dead time counted per
+    /// tick in ms, one crossing per tick at most; `set` messages change the thresholds and dead times), and a
+    /// bang's print reports Pd's logical time, the end of the tick that computed the crossing
+    /// (`threshold_tilde_tick` runs from a 0-delay clock set during `dsp_tick`, `d_ctl.c:797-840`,
+    /// `m_sched.c:386-389`). hvcc mode: `__hv_schmitt_f`, the bang at its sample.
     pub pd: bool,
 }
 
