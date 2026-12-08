@@ -652,15 +652,35 @@ refusal) take it as `pd_typedmess` dispatches it (`qsim::pd_value_method`):
   `symbol` or of `symbol 12`, whose argument is a float) is Pd's `couldn't convert S to float` post. A hexadecimal float of
   more than 53 significant bits or outside the normal double range is refused by name (`PD_VALUE_HEX_REFUSAL`).
 - `symbol` into `int`: Pd's `int: no method for 'symbol'` post.
+- Any other selector into the left inlet (`set`, `foo`, a bare `abc`) reaches `pd_defaultanything` (src/m_class.c): Pd's
+  `float: no method for 'set'` (`int: ...`) post, nothing stored or output (`qsim::pd_value_nomethod`). A cell that may be a
+  value GUI's keeps the queue's value refusal (`QUEUE_VALUE_REFUSAL`) and the static schedule's symbol-sink refusal for it
+  (`qsim::pd_value_maybe_gui`): `desugar_gui` makes an unnamed `floatatom` a plain `[f]` and an unnamed `nbx`, slider,
+  radio or `knob` a `[float 0]`, which Pd's GUIs answer with their own methods (`set` stores), so an `[f]` / `[f 0]` /
+  `[float]` / `[float 0]` is not told apart from one; a named or `-fhost-gui`-listed GUI's cell is, by its generated
+  receive / send box or the box table.
+- Any message but a float (and a list) into the right inlet, a `floatinlet_new` (src/m_obj.c `inlet_wrong`): Pd's
+  `inlet: expected 'float' but got 'symbol'` (`... got 'foo'`) post, nothing stored.
 - A run-time symbol argument is refused (`PD_VALUE_RTSYM_REFUSAL`; the queue's run-time symbol rule refuses a `[symbol]`
   cell's value before it reaches the value object). hvcc mode keeps its hash refusals.
 
 The posts are the queue's and the static schedule's `error` prints, so a row's trace is line-exact with Pd's posts
-(`tests/cases/fsend.mk`). A receive with no in-patch sender that the build does not expose (`--host-receive` lists
-other names, the driver's default rule) is removed before any route sees it (`without_unexposed_recvs`), and the
-no-sender proof (`host::connected_plain_recvs`) does not count a `send` message into a value object as a sender: a `send`
-whose name has no lowered receive under such a rule is therefore refused (`pd_value_send_unlowered_refusal`) rather than
-posting `no such object` where Pd would deliver; `--host-receive-all` or `--host-receive=NAME` builds it.
+(`tests/cases/fsend.mk`, `tests/cases/fvalue.mk`). On the static schedule a message box holding a symbol may feed a value
+cell (`sim::pd_box_targets_ready`), whose arm models these methods and refuses any other symbol by its own text.
+
+A receive with no in-patch sender that the build does not expose (`--host-receive` lists other names, the driver's
+default rule) is removed before any route sees it (`without_unexposed_recvs`). A connected message box's constant `send
+NAME` message (in the pd modes, wherever it goes: a `float` / `int`, a `list store`, ...) counts as a sender of NAME there
+(`host::pd_send_msg_names`, through `host::RtReach`): the receive is kept and the run-time queue lowers it as an in-patch
+bus. It changes no host entry: the no-sender proof (`host::connected_plain_recvs`'s `sent`) does not count the message,
+so under `--host-receive-all` the receive stays a host receiver as before. A `send` whose name another box builds
+(`[list prepend send] -> [list trim]`) is not counted: one whose name has no lowered receive under a listed rule is
+refused (`pd_value_send_unlowered_refusal`) rather than posting `no such object` where Pd might deliver;
+`--host-receive-all` or `--host-receive=NAME` builds it. The static schedule's own sender and observability checks
+(`plan.rs`, `desugar::observable_values`) count only `s` / `send` boxes and `list store`'s `send`: a loadbang `[send
+NAME(` into a value object whose receive is its only effect is refused there under a listed rule (`value computation
+is not modelled by the static loadbang schedule` at the value object); a host input to the receive's name
+(`--host-receive=NAME`) builds it.
 
 **Not lowered (and why).** test_float (local abstraction `abs_float` + `declare -path` + a `floatatom`), test_route (abstraction
 `route_test` + `declare` + `r \$0-pitch`): pdlang has no abstraction search path / `declare` / `$0` (refused, old text); test_select:

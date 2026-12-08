@@ -6,11 +6,6 @@
 # static loadbang schedule (an idle `[r pin]`). Each patch plays an `osc~` into the `dac~`; each row checks the audio
 # and the trace, posts included, vs libpd.
 
-# A `send` to a name with no lowered receive is refused under a listed receive rule (the no-sender proof does not
-# count a `send` message into a value object, so a receive of the name may have been dropped): the row that posts
-# Pd's `no such object` builds with `--host-receive-all`, as plibpd does.
-RECEIVE_ALL.fsnd_c_sendnone_lb := 1
-
 # `[send pqx, 7, send pqx(` into `[f 3]`, `[r pqx] -> [print R]`: `R: 3`, `D: 7`, `R: 7`, per host bang.
 fsnd_a_sendf_q-libpd fsnd_a_sendf_q-pdlang: golden/libpd/fsnd_a_sendf_q.out
 	exact $@ $^

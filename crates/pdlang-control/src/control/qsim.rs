@@ -238,12 +238,59 @@ pub(super) fn pd_value_class(class: &str) -> Option<&'static str> {
     }
 }
 
-/// Does the build expose only the receives it lists (`--host-receive`, the driver's default rule) and not `nm`? A
-/// connected receive of such a name with no sender the no-sender proof counts is removed before any route sees it
-/// (`without_unexposed_recvs`), and the proof does not count a `send` message into a value object, so a pd-mode
-/// `float` / `int` `send` that finds no receive of `nm` cannot tell Pd's `no such object` from a dropped receive.
-pub(super) fn pd_value_send_unlisted(nm: &str) -> bool {
+/// Pd's post for a message `sel ...` into inlet `inlet` of a pd-mode value object of Pd class `class` (`float` /
+/// `int`, [`pd_value_class`]) that the class has no method for, as `pd_typedmess` (src/m_class.c) dispatches it:
+/// inlet 0, a selector other than bang, float, symbol, list, pointer and `send` reaches `pd_defaultanything`
+/// (`float: no method for 'set'`); inlet 1 is a `floatinlet_new` (src/m_obj.c), whose `inlet_wrong` answers a
+/// selector other than float (`inlet: expected 'float' but got 'symbol'`). Nothing is stored or output. `None` for
+/// the selectors [`pd_value_method`] and the float and list paths handle.
+pub(super) fn pd_value_nomethod(class: &str, inlet: usize, sel: &str) -> Option<Vec<String>> {
+    match (inlet, sel) {
+        (_, "float" | "list" | "bang" | "pointer") => None,
+        (0, "send" | "symbol") => None,
+        (0, _) => Some(super::prims::pd_nomethod_words(class, sel)),
+        (1, _) => Some(
+            ["inlet:", "expected", "'float'", "but", "got"]
+                .iter()
+                .map(|w| w.to_string())
+                .chain([format!("'{}'", sel)])
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// Can the pd-mode value cell `node` (stored value `init` at creation), made from a box of class `f` / `float`, be a
+/// value GUI's cell rather than the user's own box? `desugar_gui` makes an unnamed `floatatom` a plain `f` and an
+/// unnamed `nbx`, slider, radio or `knob` a `float 0`, which keep no mark: a cell of an `f` / `float` holding 0 at
+/// creation is one of those or the user's `[f]` / `[float 0]`; a named or `-fhost-gui`-listed GUI's cell is told
+/// apart by its generated receive / send box or the box table. A GUI has methods (`set`, ...) Pd's `float` class
+/// lacks, so [`pd_value_nomethod`]'s left-inlet post is not made for such a cell.
+pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: usize, init: f32) -> bool {
+    let Some((o, class)) = origin.get(&node) else {
+        return true;
+    };
+    if matches!(class.as_str(), "f" | "float") && init == 0.0 {
+        return true;
+    }
+    let org = o.to_string();
+    super::host::listed_gui_boxes()
+        .iter()
+        .any(|b| b.node == Some(*o))
+        || p.nodes
+            .iter()
+            .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org)
+}
+
+/// Does the build expose only the receives it lists (`--host-receive`, the driver's default rule) and not `nm`, and
+/// does no constant `send NAME` message of `p` name it ([`super::host::pd_send_msg_names`])? A connected receive of
+/// such a name with no sender the no-sender proof counts is removed before any route sees it
+/// (`without_unexposed_recvs`); the proof counts a message box's constant `send` message but not one built from
+/// other boxes, so a pd-mode `float` / `int` `send` of such a name that finds no receive cannot tell Pd's `no such
+/// object` from a dropped receive.
+pub(super) fn pd_value_send_unlisted(p: &Patch, nm: &str) -> bool {
     matches!(super::host_receives(), Some(l) if !l.iter().any(|x| x == nm))
+        && !super::host::pd_send_msg_names(p).contains(nm)
 }
 
 /// The first argument of a message into a pd-mode `float` / `int`, as [`pd_value_method`] reads it.
@@ -3820,7 +3867,7 @@ impl<'a> QSim<'a> {
             ));
         }
         if rs.is_empty() && !self.named_send.contains_key(nm) {
-            if pd_value_send_unlisted(nm) {
+            if pd_value_send_unlisted(self.p, nm) {
                 return Err(cerr(n, &super::host::pd_value_send_unlowered_refusal(nm)));
             }
             // An unconnected receive box of the name takes the float and does nothing, as in Pd.
@@ -3897,8 +3944,10 @@ impl<'a> QSim<'a> {
             } else {
                 msg
             };
-            // Pd's `float` / `int` methods beside bang and float: `send` and `float`'s `symbol` (`pd_value_method`).
-            if self.p.compat.follows_pd() && inlet == 0 {
+            // Pd's `float` / `int` methods beside bang and float: `send` and `float`'s `symbol` (`pd_value_method`);
+            // a selector the class or its right inlet has no method for is Pd's post alone (`pd_value_nomethod`),
+            // but in the left inlet of a cell that may be a value GUI's (`pd_value_maybe_gui`).
+            if self.p.compat.follows_pd() {
                 let class = self.origin.get(&node).and_then(|(_, o)| pd_value_class(o));
                 if let (Some(class), [QAtom::Sym(sel), rest @ ..]) = (class, msg) {
                     let arg = match rest.first() {
@@ -3908,8 +3957,23 @@ impl<'a> QSim<'a> {
                         Some(QAtom::Id(_)) => PdValArg::RtSym,
                         Some(QAtom::F(_)) => PdValArg::Num,
                     };
-                    if let Some(m) = pd_value_method(class, sel, arg) {
-                        return self.pd_value_method_q(n, node, c, class, m, out, depth);
+                    if inlet == 0 {
+                        if let Some(m) = pd_value_method(class, sel, arg) {
+                            return self.pd_value_method_q(n, node, c, class, m, out, depth);
+                        }
+                    }
+                    if let Some(words) = pd_value_nomethod(class, inlet, sel) {
+                        if inlet == 1 || !pd_value_maybe_gui(self.p, &self.origin, node, init) {
+                            return self.pd_value_method_q(
+                                n,
+                                node,
+                                c,
+                                class,
+                                PdValMeth::Post(words),
+                                out,
+                                depth,
+                            );
+                        }
                     }
                 }
             }
@@ -9003,3 +9067,7 @@ mod lsqueue_tests;
 #[cfg(test)]
 #[path = "fsend_tests.rs"]
 mod fsend_tests;
+/// `float` / `int`: a constant `send` message as a sender, and the posts for a selector they have no method for.
+#[cfg(test)]
+#[path = "fvalue_tests.rs"]
+mod fvalue_tests;
