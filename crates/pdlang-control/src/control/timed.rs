@@ -370,11 +370,14 @@ pub(super) fn is_ctl_supported_m(n: &Node, timed: bool) -> bool {
             ))
 }
 
-/// `pipe`'s delay (libs/pd/pipe.pd `@hv_arg \$1 delay float 0`).
-pub(super) fn pipe_arg_ms(n: &Node) -> Result<f32, String> {
+/// `pipe`'s delay (libs/pd/pipe.pd `@hv_arg \$1 delay float 0`). In libpd / pdlang mode a symbol delay is Pd's 0
+/// (`pipe_new`, `src/x_time.c:437-466` at pure-data f009fd8d, posts `bad time delay value` and makes a one-float
+/// pipe of delay 0; the post is not modelled).
+pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, String> {
     match n.args.as_slice() {
         [] => Ok(0.0),
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
+        [Arg::Sym(_)] if patch.compat.follows_pd() => Ok(0.0),
         [Arg::Sym(_)] => Err(cerr(n, "the pipe delay arg is not a number")),
         _ => Err(cerr(n, TIMED_PIPE_ARGS)),
     }
@@ -845,7 +848,7 @@ impl<'a> Sim<'a> {
 
     fn tdelay(&mut self, n: &Node) -> Result<&mut TDelay, String> {
         let (ms, unit) = if n.name == "pipe" {
-            (pipe_arg_ms(n)?, 1.0)
+            (pipe_arg_ms(self.patch, n)?, 1.0)
         } else {
             del_args(self.patch, n)?
         };

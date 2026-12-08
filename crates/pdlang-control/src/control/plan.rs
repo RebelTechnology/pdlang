@@ -1738,7 +1738,7 @@ impl ControlPlan {
                     }
                 }
                 "pipe" if timed => {
-                    let ms = pipe_arg_ms(n)?;
+                    let ms = pipe_arg_ms(patch, n)?;
                     timed_ms_ok_m(patch, n, ms)?;
                 }
                 // A pd-mode timer's args are its tempo and unit, read by `check_pd_clock_units` (hvcc drops them).
@@ -2100,6 +2100,7 @@ impl ControlPlan {
             pd_rand_f: HashMap::new(),
             list_deep: HashMap::new(),
             list_active: HashSet::new(),
+            ls_sent_static: Default::default(),
             list_fed,
             syn_origin,
             lifted,
@@ -2147,6 +2148,8 @@ impl ControlPlan {
         // Every dispatch, in creation order (parents first). A del's state is
         // touched from one dispatch only, so this order cannot change any value.
         let dispatches = Self::bmc_dispatches(&mut sim)?;
+        // A pd-mode `list store` `send` on the static schedule is an in-patch sender of the names it reached.
+        ls_sent.extend(sim.ls_sent_static.iter().cloned());
         let lines: Vec<usize> = patch
             .nodes
             .iter()

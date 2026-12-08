@@ -131,6 +131,9 @@ pub(super) struct Sim<'a> {
     /// (node, inlet) reachable from a `__list` outlet (its symbols may
     /// point into a list object's buffer): a pointer store there is refused.
     pub(super) list_fed: HashSet<(usize, usize)>,
+    /// The names a pd-mode `list store` `send` delivered to on the static schedule ([`Sim::pd_list_store_send`]):
+    /// their receives have an in-patch sender.
+    pub(super) ls_sent_static: std::collections::BTreeSet<String>,
     /// Per synthetic node of the value-object expansion, the user's
     /// node it came from (named in its diagnostics).
     pub(super) syn_origin: HashMap<usize, (usize, String)>,
@@ -1862,6 +1865,7 @@ impl<'a> Sim<'a> {
             );
             return self.pd_error_post(n, words, refusal, cur, ops);
         }
+        self.ls_sent_static.insert(name.to_string());
         for r in rs {
             self.emit(r, 0, out, cur, ops, depth)?;
         }

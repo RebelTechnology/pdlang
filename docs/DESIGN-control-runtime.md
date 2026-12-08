@@ -4066,8 +4066,8 @@ flat pass 0 sees every path, so the refusal comes whether or not the shared prog
 `count`, a `unique` and a float into the right inlet from the output are lowered (Pd allows them).
 
 **Refused**, each naming `bag` and pinned in `control/bag_tests.rs`: a creation argument that is a number or more than
-one atom (`PD_BAG_ARGS_REFUSAL`); a creation flag other than `-u` (`PD_BAG_FLAG_REFUSAL`, Pd posts `unknown flag` at
-creation); a message into the left inlet other than a bang, a float, a list of floats, `clear`, `flush`, `count <f>` or
+one atom (`PD_BAG_ARGS_REFUSAL`; a creation flag other than `-u` is Pd's plain bag, built without the `unknown flag`
+post, rows `bgpf_b*` of `tests/cases/bagpipe.mk`); a message into the left inlet other than a bang, a float, a list of floats, `clear`, `flush`, `count <f>` or
 `unique <f>` (`PD_BAG_MSG_REFUSAL`; a missing or non-float argument of `count` / `unique`, extra atoms after `clear` /
 `flush`, a symbol); a symbol or selector into the right inlet (`PD_BAG_INLET1_REFUSAL`); the re-entry above. A bang or a
 list into the right inlet is lowered as `inlet_wrong`'s post (the unit test; the `p245` probes keep Pd's console clean).

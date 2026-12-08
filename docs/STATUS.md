@@ -320,6 +320,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
 | A phase into `phasor~`'s inlet 1 (constant or run-time) and its frequency from any queue route (`t`, `metro`, `del`, a receive) | PASS |
 | `clip~` thresholds from control messages: hvcc's `min~` / `max~` pair in hvcc mode, a value cell per bound into Pd's `CLIP_DO` in the pd modes | PASS |
+| A fed `lop~` / `hip~` / `bp~` / `biquad~` / `clip~` with a symbol argument: hvcc's never-fired chain's init coefficients, a symbol `clip~` bound 0 | PASS |
 | Signal fan-in into `delwrite~` summed in hvcc's cascade order (also with a `delread~` feedback source) | PASS |
 | Cascaded delay lines (a delay output into another line's writer) in hvcc's per-graph order | PASS |
 | Root `s~` / `r~` / `throw~` / `catch~` beside delay lines: delay-line writes run before every `__varwrite~f` | PASS |
@@ -478,6 +479,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
 | A float on a signal inlet of `fft~` `ifft~` `rfft~` `rifft~` `framp~` is a constant signal (libpd / pdlang) | PASS |
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
+| `pipe <symbol>` (libpd / pdlang): Pd's one-float pipe of delay 0 on the queue and the static schedule, without its `bad time delay value` post | PASS |
 | A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
 | A `delwrite~` with no, 0 or negative delay time is Pd's one-sample line (libpd / pdlang) | PASS |
@@ -613,7 +615,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
-| `bag` in libpd / pdlang mode: a flag but `-u`, a symbol into inlet 1, a message reaching the bag from its own bang / flush output | refused |
+| `bag` in libpd / pdlang mode: a creation flag other than `-u` is Pd's plain bag, without its `unknown flag` post | PASS |
+| `bag` in libpd / pdlang mode: a number or two creation args, a symbol into inlet 1, a message reaching the bag from its own bang / flush output | refused |
 | `poly` as Pd's x_midi.c: voice by the oldest freed serial, steal, `stop` in voice order, `clear`, `steal`, lists `x v`, up to 16 voices | PASS |
 | `poly` in libpd / pdlang mode: a bang into its left inlet posts Pd's "no method for 'bang'" and sends nothing | PASS |
 | `poly` in libpd / pdlang mode: 17 voices or more, `resize`, a symbol into inlet 1, a message reaching the poly from its own output | refused |
@@ -713,6 +716,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Run-time queue (libpd / pdlang): `list append` / `prepend` / `split` right inlet set at run time in the creation atoms' shape, floats in cells | PASS |
 | Run-time queue (libpd / pdlang): a `list append` / `prepend` / `split` right-inlet message of another shape (a run-time length or symbol) | refused |
 | Static schedule (libpd / pdlang): `list store <atoms>` as Pd's stored list; a bang into a bare `list length` / `list split` as Pd's empty list | PASS |
+| Static schedule (libpd / pdlang): `list store` get / set / insert / delete / append / prepend / send as Pd's, its console posts as error lines | PASS |
+| Static schedule (libpd / pdlang): a symbol into `list split`'s point (Pd's inlet post), a `list` fed back into its own right inlet | PASS |
 | Run-time queue (libpd / pdlang): `list store`, with creation atoms or without | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
 | `soundfiler read` by the host at load (libpd / pdlang, queue): outlets, fixed tables, `-resize` into `tabread4~`, `array size`, `array get o c` | PASS |

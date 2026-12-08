@@ -19,8 +19,9 @@ bgpf_b2_bagfoo_q-libpd bgpf_b2_bagfoo_q-pdlang: golden/libpd/bgpf_b2_bagfoo_q.ou
 	exact $@ $^
 	trace-except $@ $^ 'bag foo: unknown flag$$'
 
-bgpf_p1_pipefoo_st-libpd bgpf_p1_pipefoo_st-pdlang:
-	refused $@ $^ '`pipe` (object 3): a periodic / runtime-timed control object is outside the static loadbang schedule'
+bgpf_p1_pipefoo_st-libpd bgpf_p1_pipefoo_st-pdlang: golden/libpd/bgpf_p1_pipefoo_st.out
+	exact $@ $^
+	trace-except $@ $^ 'pipe: foo: bad time delay value$$'
 
 bgpf_p2_pipefoo_q-libpd bgpf_p2_pipefoo_q-pdlang: golden/libpd/bgpf_p2_pipefoo_q.out
 	exact $@ $^

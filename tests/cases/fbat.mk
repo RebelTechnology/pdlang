@@ -118,8 +118,9 @@ fbat-f71_ln07-libpd fbat-f71_ln07-pdlang: golden/libpd/fbat-f71_ln07.out
 	trace $@ $^
 
 # f72_pi12: [pipe foo]
-fbat-f72_pi12-libpd fbat-f72_pi12-pdlang:
-	refused $@ $^ '`pipe` (object 0): a periodic / runtime-timed control object is outside the static loadbang schedule'
+fbat-f72_pi12-libpd fbat-f72_pi12-pdlang: golden/libpd/fbat-f72_pi12.out
+	exact $@ $^
+	trace-except $@ $^ 'pipe: foo: bad time delay value$$'
 
 fbat-f72_pi12-hvcc:
 	refused $@ $^ '`pipe` (object 0): a periodic / runtime-timed control object is outside the static loadbang schedule'
