@@ -54,8 +54,9 @@ const PIPELINE_OS: &str = PIPELINE_O2;
 pub const OS_LEVEL: u8 = b's';
 
 /// The new-pass-manager pipeline text for `level` ([`OS_LEVEL`]'s, or `1`..`3`'s, another level above
-/// 3 meaning 3), or `None` for `0` (no pipeline).
-pub(crate) fn pipeline(level: u8) -> Option<&'static str> {
+/// 3 meaning 3), or `None` for `0` (no pipeline). The driver's `-print-pipeline-passes` prints it:
+/// `opt -passes='<text>'` on the module [`prepare`] leaves runs the passes [`run_unroll`] runs.
+pub fn pipeline(level: u8) -> Option<&'static str> {
     match level {
         0 => None,
         1 => Some(PIPELINE_O1),
@@ -159,6 +160,27 @@ pub fn run_unroll(
     level: u8,
     unroll: u8,
 ) -> Result<(), String> {
+    let Some(passes) = prepare(module, tm, level, unroll)? else {
+        return Ok(());
+    };
+    module
+        .run_passes(passes, tm, PassBuilderOptions::create())
+        .map_err(|e| format!("could not run the optimisation pipeline: {}", e))
+}
+
+/// [`run_unroll`]'s steps before its pipeline, in its order, leaving `module` as the pipeline receives
+/// it: [`mark_nounwind`] for a device target; then, at any level but `0`, [`mark_optsize`] at
+/// [`OS_LEVEL`] or [`split_tick_runs`] at the others (it finds the lowering's block names, so it runs
+/// before any pass), then on thumbv7em the sample-loop unroll limit `unroll` ([`no_runtime_unroll`],
+/// or [`cap_runtime_unroll`], which runs the pipeline on a copy of the module). Returns the pipeline
+/// text [`run_unroll`] then runs ([`pipeline`]), `None` at `0`. The driver's
+/// `-Xclang -disable-llvm-passes` writes the module this leaves.
+pub fn prepare(
+    module: &Module,
+    tm: &TargetMachine,
+    level: u8,
+    unroll: u8,
+) -> Result<Option<&'static str>, String> {
     if !SAMPLE_UNROLL_VALUES.contains(&unroll) {
         return Err(format!("invalid sample-loop unroll count {}", unroll));
     }
@@ -166,7 +188,7 @@ pub fn run_unroll(
         mark_nounwind(module);
     }
     let Some(passes) = pipeline(level) else {
-        return Ok(());
+        return Ok(None);
     };
     if level == OS_LEVEL {
         mark_optsize(module);
@@ -189,9 +211,7 @@ pub fn run_unroll(
             }
         }
     }
-    module
-        .run_passes(passes, tm, PassBuilderOptions::create())
-        .map_err(|e| format!("could not run the optimisation pipeline: {}", e))
+    Ok(Some(passes))
 }
 
 /// Every branch of `module` into one of the lowering's sample-loop headers, in module order, with its loop's

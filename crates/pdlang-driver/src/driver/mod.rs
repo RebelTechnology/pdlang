@@ -22,6 +22,8 @@ mod help;
 #[cfg(test)]
 mod help_tests;
 #[cfg(test)]
+mod irpipe_tests;
+#[cfg(test)]
 mod msgdepth_tests;
 pub(crate) mod opts;
 pub(crate) mod soundfile;
@@ -78,6 +80,11 @@ pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) 
         }
         Ok(Parsed::Version) => {
             let _ = writeln!(out, "{}", version_line());
+            0
+        }
+        Ok(Parsed::PrintPipeline(level)) => {
+            // `0` runs no pipeline: an empty line.
+            let _ = writeln!(out, "{}", midend::pipeline(level).unwrap_or(""));
             0
         }
         Ok(Parsed::Compile(o)) => compile(&o, &host, out, err),
@@ -714,6 +721,18 @@ fn stamp(
     opt: u8,
     unroll: u8,
 ) -> Result<TargetMachine, String> {
+    let tm = target_machine(module, target, cpu)?;
+    midend::run_unroll(module, &tm, opt, unroll)?;
+    Ok(tm)
+}
+
+/// The TargetMachine [`stamp`] uses for `target` and `cpu`, with `module` stamped for it (its
+/// triple and data layout); nothing else changes the module.
+fn target_machine(
+    module: &Module,
+    target: Target,
+    cpu: Option<&str>,
+) -> Result<TargetMachine, String> {
     let triple = triple_of(target);
     let (cpu, features, level, reloc) = match target {
         Target::Native => {
@@ -743,14 +762,15 @@ fn stamp(
         .ok_or_else(|| "could not create the target machine".to_string())?;
     module.set_triple(&triple);
     module.set_data_layout(&tm.get_target_data().get_data_layout());
-    midend::run_unroll(module, &tm, opt, unroll)?;
     Ok(tm)
 }
 
 /// Stamp the module for `target`, run the mid-end at `opt` and `unroll` ([`stamp`]), then the
-/// target's code generator once, so the IR printed afterwards is the optimised IR and carries what
-/// code generation adds (the `target-features` attributes): the same text `render-emit-ctx*` writes
-/// to its `.ll`.
+/// target's code generator once, so the IR printed afterwards is the text `render-emit-ctx*` writes
+/// to its `.ll`: the optimised IR as code generation's own IR passes leave it (on x86-64 loop
+/// strength reduction and CodeGenPrepare rewrite the loops' address arithmetic), which is why
+/// `opt -passes='<-print-pipeline-passes>'` reproduces this text only up to those passes
+/// (docs/CLI.md).
 fn prepare_ir(
     module: &Module,
     target: Target,
@@ -762,6 +782,19 @@ fn prepare_ir(
     tm.write_to_memory_buffer(module, FileType::Object)
         .map(|_| ())
         .map_err(|e| format!("could not generate code: {}", e))
+}
+
+/// The module `-emit-llvm` writes: [`prepare_ir`]'s, or with `-Xclang -disable-llvm-passes` the module
+/// stamped for the target and left as the mid-end pipeline receives it ([`midend::prepare`]), with no
+/// pipeline and no code generator run (code generation changes the IR it is given).
+fn ir_for_output(o: &Options, module: &Module) -> Result<(), String> {
+    let (cpu, opt, unroll) = (o.cpu.as_deref(), o.opt_level(), o.sample_unroll());
+    if o.disable_llvm_passes {
+        let tm = target_machine(module, o.target, cpu)?;
+        midend::prepare(module, &tm, opt, unroll).map(|_| ())
+    } else {
+        prepare_ir(module, o.target, cpu, opt, unroll)
+    }
 }
 
 /// A make rule: `target: input deps...`, spaces escaped.
@@ -1287,7 +1320,7 @@ fn emit_all(
         None => {
             // Standard output: `-S` only (the option parser checked it).
             let text = if o.emit_llvm {
-                prepare_ir(module, o.target, cpu, opt, unroll)?;
+                ir_for_output(o, module)?;
                 module.print_to_string().to_string()
             } else {
                 let tm = stamp(module, o.target, cpu, opt, unroll)?;
@@ -1318,7 +1351,7 @@ fn emit_all(
                         .map_err(|e| format!("could not generate code: {}", e))?
                 }
                 (Action::Object, true) => {
-                    prepare_ir(module, o.target, cpu, opt, unroll)?;
+                    ir_for_output(o, module)?;
                     if !module.write_bitcode_to_path(&tmp) {
                         return Err(format!("cannot write bitcode to '{}'", path));
                     }
@@ -1329,7 +1362,7 @@ fn emit_all(
                         .map_err(|e| format!("could not generate assembly: {}", e))?;
                 }
                 (Action::Assembly, true) => {
-                    prepare_ir(module, o.target, cpu, opt, unroll)?;
+                    ir_for_output(o, module)?;
                     std::fs::write(&tmp, module.print_to_string().to_string().as_bytes())
                         .map_err(|e| format!("cannot write '{}': {}", path, e))?;
                 }

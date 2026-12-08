@@ -33,6 +33,10 @@ pub(crate) struct Options {
     pub(crate) output: Option<String>,
     pub(crate) action: Action,
     pub(crate) emit_llvm: bool,
+    /// `-Xclang -disable-llvm-passes` (or `-disable-llvm-optzns`), with `-emit-llvm` only: write the module
+    /// as the mid-end pipeline receives it (`pdlang_codegen::midend::prepare`), before the pipeline and
+    /// before code generation.
+    pub(crate) disable_llvm_passes: bool,
     pub(crate) target: Target,
     /// The target's LLVM CPU. On the native target `-march=<cpu>` (the last one wins), with that
     /// CPU's default features; `None` = the host's CPU and features (no flag, or `-march=native`).
@@ -258,6 +262,9 @@ pub(crate) enum Parsed {
     /// `--help-all`: [`HELP_ALL`].
     HelpAll,
     Version,
+    /// `-print-pipeline-passes` (or `-mllvm -print-pipeline-passes`): print the mid-end pipeline of this
+    /// `-O` level (`pdlang_codegen::midend::pipeline`) and compile nothing, as clang and `opt` do.
+    PrintPipeline(u8),
     Compile(Box<Options>),
 }
 
@@ -355,6 +362,13 @@ OPTIONS:
                           default is -O2. -Os optimises for size, as clang's -Os: the -O2
                           pipeline with every function marked optsize, no full-tick copy of
                           a tick run's loop, and -fsample-unroll=1 unless one is given.
+  -print-pipeline-passes  Print the -O level's LLVM pass pipeline, as opt -passes= takes it,
+                          and compile nothing (also -mllvm -print-pipeline-passes). -O0: an
+                          empty line.
+  -Xclang -disable-llvm-passes
+                          With -emit-llvm: write the module as that pipeline receives it,
+                          before the pipeline and the code generator (also
+                          -Xclang -disable-llvm-optzns).
   -g                      Accepted. No debug information is emitted yet.
   -MD                     Write a make dependency file next to the output (<output>.d):
                           the patch and every abstraction it loads.
@@ -515,6 +529,9 @@ const KNOWN: &[&str] = &[
     "-c",
     "-S",
     "-emit-llvm",
+    "-print-pipeline-passes",
+    "-mllvm",
+    "-Xclang",
     "-o",
     "-I",
     "--target=",
@@ -1070,6 +1087,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         output: None,
         action: Action::Object,
         emit_llvm: false,
+        disable_llvm_passes: false,
         target: Target::Native,
         cpu: None,
         opt_level: None,
@@ -1107,6 +1125,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
     // option is read.
     let mut march: Option<String> = None;
     let mut mcpu: Option<String> = None;
+    let mut print_pipeline = false;
     let mut i = 0;
     while i < args.len() {
         let a = args[i].as_str();
@@ -1127,6 +1146,23 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             "-c" => o.action = Action::Object,
             "-S" => o.action = Action::Assembly,
             "-emit-llvm" | "--emit-llvm" => o.emit_llvm = true,
+            "-print-pipeline-passes" => print_pipeline = true,
+            // clang passes these to LLVM's and the front end's own option parsers; pdlang takes
+            // the one value of each it implements.
+            "-mllvm" => match sep_value(a)?.as_str() {
+                "-print-pipeline-passes" => print_pipeline = true,
+                v => return Err(unknown_passed_argument(a, v, "-print-pipeline-passes")),
+            },
+            "-Xclang" => match sep_value(a)?.as_str() {
+                "-disable-llvm-passes" | "-disable-llvm-optzns" => o.disable_llvm_passes = true,
+                v => {
+                    return Err(unknown_passed_argument(
+                        a,
+                        v,
+                        "-disable-llvm-passes and -disable-llvm-optzns",
+                    ))
+                }
+            },
             "-g" => o.debug = true,
             "-v" => o.verbose = true,
             "-MD" => o.depfile = true,
@@ -1263,6 +1299,12 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         }
         i += 1;
     }
+    if print_pipeline {
+        // As `clang -mllvm -print-pipeline-passes`, which prints and compiles nothing: an input
+        // file may be given and is not read; the target and CPU are still checked.
+        parse_cpu(march.as_deref(), mcpu.as_deref(), o.target, host_triple)?;
+        return Ok(Parsed::PrintPipeline(o.opt_level()));
+    }
     match inputs.len() {
         0 => return Err(err("no input file")),
         1 => o.input = inputs.remove(0),
@@ -1284,6 +1326,9 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
     if o.depfile_path.is_some() && !o.depfile {
         return Err(err("'-MF' needs '-MD'"));
     }
+    if o.disable_llvm_passes && !o.emit_llvm {
+        return Err(err("'-Xclang -disable-llvm-passes' needs '-emit-llvm'"));
+    }
     if o.output.as_deref() == Some("-") {
         if o.action != Action::Assembly {
             return Err(err(
@@ -1302,6 +1347,15 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         }
     }
     Ok(Parsed::Compile(Box::new(o)))
+}
+
+/// The error for a `-mllvm` / `-Xclang` value (`flag`) pdlang does not take: clang's text for an unknown
+/// argument, with a note naming the values it takes (`known`).
+fn unknown_passed_argument(flag: &str, value: &str, known: &str) -> UsageError {
+    UsageError {
+        message: format!("unknown argument: '{} {}'", flag, value),
+        notes: vec![format!("pdlang's '{}' takes {}", flag, known)],
+    }
 }
 
 fn quoted(v: &[String]) -> String {
@@ -1706,6 +1760,10 @@ mod tests {
             "-O0",
             "-O3",
             "-Os",
+            "-print-pipeline-passes",
+            "-mllvm -print-pipeline-passes",
+            "-Xclang -disable-llvm-passes",
+            "-Xclang -disable-llvm-optzns",
             "-g",
             "-MD",
             "-MF",
