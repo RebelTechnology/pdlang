@@ -678,7 +678,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A run-time symbol (libpd / pdlang) through `t s` `t a`, `pack s`, a `$1` message box, `route` (also a run-time selector) | PASS |
 | `$1` of a constant `symbol x`, `route` on a symbol message, a one-argument `sel`'s right inlet (libpd / pdlang), as Pd's | PASS |
 | The float of hvcc's "symbol" hash and a bare `symbol` into `del` / `sel` / `route` / `swap` (libpd / pdlang): Pd's; `del` / `swap` post no method | PASS |
-| A run-time symbol (libpd / pdlang) into `unpack`, `f`, a float `pack` slot, or a run-time selector into `sel` / `t f` | refused |
+| A run-time symbol (libpd / pdlang) into `unpack`, `f`, or a run-time selector into `sel` / `t f` | refused |
+| A `[float <symbol>(` message box (libpd / pdlang): sends nothing, Pd's bad-arguments post (static, timed, queue) | PASS |
+| A symbol or a wrong type into a float `pack` slot (libpd / pdlang): Pd's post, nothing set (static, timed, queue) | PASS |
 | `text get` `text size` as Pd's x_text.c over a read-only `text define -k`: lines, fields, out-of-range lines, a shape dispatch | PASS |
 | `text tolist`, `text search` (keys, relations, `range`), `text sequence` (`-g`, `-w`, `line` `step` `bang`) over a read-only text | PASS |
 | `text set` `insert` `delete`, `text define` `clear` (libpd / pdlang): a written text in cells, its line shapes a fixpoint, 64 lines | PASS |
