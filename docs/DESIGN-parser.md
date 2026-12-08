@@ -573,11 +573,15 @@ source's outlet count and the inlet below the destination's inlet count. Pd post
 connection failed"`, drops the connection and loads the patch. The counts:
 * a vanilla class: the no-argument counts of `harness/forms/vanilla-0.56-5.tsv` (measured in libpd; read with
   `include_str!`, two-word rows such as `list split` keyed by both words), with Pd's argument rules for `trigger` / `t`, `pack`,
-  `unpack`, `select` / `sel`, `route`, `dac~`, `adc~`, `send` / `s`, `receive` / `r`, `value` / `v` (`vanilla_ports`);
+  `unpack`, `select` / `sel`, `route`, `dac~`, `adc~`, `send` / `s`, `receive` / `r`, `value` / `v` (`vanilla_ports`), and
+  for the MIDI input boxes `notein`, `ctlin`, `pgmin`, `bendin`, `touchin`, `polytouchin` (`midi_in_ports`, `src/x_midi.c`):
+  no inlet (`CLASS_NOINLET`), the channel outlet only for channel 0, `ctlin`'s controller-number outlet only with no
+  controller number and channel 0; a symbol channel of the five `A_DEFFLOAT` classes (Pd does not create the box) or a `$`
+  argument is not modelled;
 * a sub-patch (`pd` or `graph`) and a user abstraction (in this mode's lookup, §2.3 / §2.20): its root canvas's `inlet(~)` /
   `outlet(~)` objects; a message box 1 / 1, a comment 0 / 0;
 * not checked (never a finding): an unknown class (Pd gives a box it cannot create dummy lets), an atom box, an `@hv_obj` box, an
-  empty box, a class whose counts follow arguments in a way not modelled (`expr` family, iemguis, MIDI-in filters, `pipe`, `clone`,
+  empty box, a class whose counts follow arguments in a way not modelled (`expr` family, iemguis, `pipe`, `clone`,
   data-structure fields, `readsf~` / `writesf~`, `snake~`, ...: `PORTS_UNMODELLED`), a `$` class, and a whole file holding a record the
   tree refuses (an `unknown-record` error: in hvcc mode e.g. `#X scalar` or `#X listbox`, in the pd modes a canvas command such as
   `#X bng`): its ordinals may not be Pd's. A selector Pd's canvas has no method for (an `unknown-record` warning) takes no index in
