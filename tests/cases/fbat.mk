@@ -31,8 +31,9 @@ fbat-f71_ln06-libpd fbat-f71_ln06-pdlang: golden/libpd/fbat-f71_ln06.out
 	trace $@ $^
 
 # f72_tm11: [timer 5]
-fbat-f72_tm11-libpd fbat-f72_tm11-pdlang:
-	refused $@ $^ '`timer` (object 0): a creation tempo / time unit other than 1 millisecond (Pd'"'"'s time units, `parsetimeunits` / `clock_setunit`) is not supported in libpd / pdlang mode: `timer 5 (no unit)`'
+fbat-f72_tm11-libpd fbat-f72_tm11-pdlang: golden/libpd/fbat-f72_tm11.out
+	exact $@ $^
+	trace-except $@ $^ 'tempo setting needs time unit .*etc\.$$'
 
 # f84_un15: [until]
 fbat-f84_un15-libpd fbat-f84_un15-pdlang: golden/libpd/fbat-f84_un15.out

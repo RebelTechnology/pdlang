@@ -117,7 +117,7 @@ jtop-r148b_set-hvcc:
 
 # qin-cycle100/probes/q100b_delay_numeric_extras.pd
 jtop-q100b_delay_numeric_extras-libpd jtop-q100b_delay_numeric_extras-pdlang:
-	refused $@ $^ '`delay` (object 1): a creation tempo / time unit other than 1 millisecond'
+	refused $@ $^ '`delay` (object 4): `delay` creation arg 3 (the time unit) is not a symbol: vanilla Pd does not create the object (bad arguments)'
 
 # tabosc-cycle148/refusals/r148h_two_tables.pd
 jtop-r148h_two_tables-libpd jtop-r148h_two_tables-pdlang:
