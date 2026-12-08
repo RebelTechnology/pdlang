@@ -484,6 +484,22 @@ sedg_d_osc_msg-libpd	warned	a float into an `osc~` frequency inlet that has a si
 sedg_d_osc_msg-pdlang	warned	a float into an `osc~` frequency inlet that has a signal is dropped with an ignored-signal-message warning (Pd sets the scalar the signal replaces)	docs/CLI.md (Warnings)
 sedg_e_phasor_msg-libpd	warned	a float into a `phasor~` frequency inlet that has a signal is dropped with an ignored-signal-message warning (Pd sets the scalar the signal replaces)	docs/CLI.md (Warnings)
 sedg_e_phasor_msg-pdlang	warned	a float into a `phasor~` frequency inlet that has a signal is dropped with an ignored-signal-message warning (Pd sets the scalar the signal replaces)	docs/CLI.md (Warnings)
+sgst_throwset-libpd	warned	the throw~ a load-time set re-targets leaves catch~ bar with no thrower: it outputs zero, as in Pd, with an unsent-receive warning	docs/CLI.md (Warnings)
+sgst_throwset-pdlang	warned	the throw~ a load-time set re-targets leaves catch~ bar with no thrower: it outputs zero, as in Pd, with an unsent-receive warning	docs/CLI.md (Warnings)
+sgst_sset-libpd	trace-except	Pd posts "receive~ foo: no matching send" to its console at DSP start for an r~ no s~ of its name feeds (sigreceive_set); pdlang posts nothing (it warns at compile time), the audio is exact	src/d_global.c:178-207 at f009fd8d
+sgst_sset-pdlang	trace-except	Pd posts "receive~ foo: no matching send" to its console at DSP start for an r~ no s~ of its name feeds (sigreceive_set); pdlang posts nothing (it warns at compile time), the audio is exact	src/d_global.c:178-207 at f009fd8d
+sgst_sset-libpd	warned	a set into s~ (send~ has no set method) is dropped with an ignored-signal-message warning and Pd's post; r~ foo then has no sender, with an unsent-receive warning	docs/CLI.md (Warnings)
+sgst_sset-pdlang	warned	a set into s~ (send~ has no set method) is dropped with an ignored-signal-message warning and Pd's post; r~ foo then has no sender, with an unsent-receive warning	docs/CLI.md (Warnings)
+sgst_rfloatq-libpd	warned	a float into r~ (receive~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_rfloatq-pdlang	warned	a float into r~ (receive~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_rfloatlb-libpd	warned	a float into r~ (receive~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_rfloatlb-pdlang	warned	a float into r~ (receive~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_cfloatq-libpd	warned	a float into catch~ (catch~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_cfloatq-pdlang	warned	a float into catch~ (catch~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_cfloatlb-libpd	warned	a float into catch~ (catch~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_cfloatlb-pdlang	warned	a float into catch~ (catch~ has no float method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_csetq-libpd	warned	a set into catch~ (catch~ has no set method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
+sgst_csetq-pdlang	warned	a set into catch~ (catch~ has no set method) is dropped with an ignored-signal-message warning and Pd's post	docs/CLI.md (Warnings)
 p85_hv14-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
 p85_hv19-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
 p85_hv16-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
