@@ -137,7 +137,9 @@ target:
 up to three things: the local value names (LLVM names a pass's new values from a counter of the names the module has
 had, so a run on the parsed `pre.ll` numbers them otherwise: `%out.l7` for `%out.l23`), the padding of a block's
 `; preds` comment (it follows the name's length), and the `target-cpu` / `target-features` attributes `opt -mcpu` adds
-to every function. Run on the host, `llc <options> -asm-verbose=false` on it writes the assembly `pdlang -S` writes,
+to every function. On some patches (seen in a run-time queue patch's `pdlang_process` loop) a fourth: the order of a
+block's predecessors in its `phi` operands and `; preds` comment, which a pass takes from the module's use-list order,
+which the text does not keep (below); `irpipe.sh` reports that as an `ir:` DIFF. Run on the host, `llc <options> -asm-verbose=false` on it writes the assembly `pdlang -S` writes,
 byte for byte (hvcc, libpd and pdlang mode rows, a queue row and a `block~` region row, every level,
 `-march=haswell`). On `wasm32` and `thumbv7em` `llc`'s assembly differs from pdlang's in a few instructions' order and
 registers and (thumbv7em) the `Tag_ABI_FP_exceptions` attribute, also when `llc` is given `pdlang -S -emit-llvm`'s
