@@ -3267,7 +3267,8 @@ fn sendrecv_out_of_scope_is_error() {
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~;\n#X obj 0 0 r~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "no name"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ 1;\n#X obj 0 0 r~ 1;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "numeric name"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ $0-a;\n#X obj 0 0 r~ $0-a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "contains `$`"),
-            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a b;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "exactly one name"),
+            // (an argument after the name is not read in hvcc mode, but an `@`-led one is not modelled)
+            ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ a @raw;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n", "exactly one name"),
             ("#X obj 0 0 r~ none;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n", "no connected s~"),
             ("#X obj 0 0 s~ a;\n#X obj 0 0 r~ a;\n#X obj 0 0 dac~;\n#X connect 1 0 2 0;\n", "no connected s~"),
             ("#X obj 0 0 osc~ 440;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 s~ m;\n#X obj 0 0 r~ m;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 4 0 5 0;\n", "3 connected s~"),
