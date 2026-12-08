@@ -18,6 +18,10 @@ mod sigsub_pd_msg_tests;
 #[path = "pcrarg_tests.rs"]
 mod pcrarg_tests;
 
+#[cfg(test)]
+#[path = "hvsymarg_tests.rs"]
+mod hvsymarg_tests;
+
 /// The marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
@@ -762,17 +766,81 @@ pub(crate) fn pd_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
     ))
 }
 
-/// [`pd_creation_arg_why`] as the box's refusal.
+/// hvcc mode: the vanilla classes whose hvcc libs/pd abstraction passes a creation argument into a Heavy object's
+/// `float` argument, which pd2hv forces to a float when it makes the object (`HeavyObject.__init__` /
+/// `force_arg_type`, Python's `float()`): a value `float()` does not read fails the generation with `Heavy <obj>
+/// cannot convert argument "<name>" with value "<v>" to type float`. Each entry: the class, then per creation
+/// argument it reads this way (from 1) the Heavy object and argument named in that error. Measured, `[<class> foo]`
+/// and an abstraction's `[<class> \$1]` given `foo`, on hvcc's generation; a class whose abstraction leaves the
+/// argument as text (`lop~`, `f`, `metro`, ...) or that hvcc lowers through its own object (`+`, `rpole~`, `cos~`,
+/// `table`) builds with a symbol there and is not listed.
+const HV_FLOAT_ARG_CLASSES: &[(&str, &[(&str, &str)])] = &[
+    ("phasor~", &[("phasor", "frequency")]),
+    ("osc~", &[("phasor", "frequency")]),
+    ("sig~", &[("var", "k")]),
+    ("env~", &[("__env~f", "windowSize"), ("__env~f", "period")]),
+    ("div", &[("__intdiv", "k")]),
+    ("int", &[("if", "k")]),
+    ("i", &[("if", "k")]),
+    ("spigot", &[("if", "k")]),
+    ("pipe", &[("__delay", "delay")]),
+];
+
+/// Does Python's `float()` read `s` (an atom's text, no surrounding space)? A decimal or exponent form, `inf` /
+/// `infinity` / `nan` in any case with an optional sign, and `_` between two digits; Rust's `f64` parser reads the
+/// same forms without the `_`.
+fn py_float_reads(s: &str) -> bool {
+    let b = s.as_bytes();
+    let underscores_ok = b.iter().enumerate().all(|(i, &c)| {
+        c != b'_'
+            || (i > 0 && i + 1 < b.len() && b[i - 1].is_ascii_digit() && b[i + 1].is_ascii_digit())
+    });
+    underscores_ok && s.replace('_', "").parse::<f64>().is_ok()
+}
+
+/// hvcc mode: why hvcc's pd2hv fails `n`, a box of a [`HV_FLOAT_ARG_CLASSES`] class with a creation argument
+/// `float()` does not read in a slot the class's abstraction converts (the first such argument). A `$`-led symbol is
+/// a dollar argument the enclosing abstraction's arguments fill (an abstraction's box is checked with them filled);
+/// an `@`-led one is a host annotation, no creation argument. The pd modes: `None` ([`pd_creation_arg_why`]).
+pub(crate) fn hv_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
+    if patch.compat.follows_pd() || n.kind != NodeKind::Object {
+        return None;
+    }
+    let (_, slots) = HV_FLOAT_ARG_CLASSES.iter().find(|(c, _)| *c == n.name)?;
+    slots.iter().zip(&n.args).enumerate().find_map(|(k, ((obj, name), a))| match a {
+        Arg::Sym(s)
+            if !s.trim_start_matches('\\').starts_with('$')
+                && !s.starts_with('@')
+                && !py_float_reads(s) =>
+        {
+            Some(format!(
+                "`{}` creation arg {} is not a number: hvcc's pd2hv fails the box (Heavy {} cannot convert \
+                 argument \"{}\" with value \"{}\" to type float); {}",
+                n.name,
+                k + 1,
+                obj,
+                name,
+                s,
+                HVCC_REJECTS
+            ))
+        }
+        _ => None,
+    })
+}
+
+/// [`pd_creation_arg_why`] or [`hv_creation_arg_why`] as the box's refusal.
 pub(crate) fn pd_creation_arg_refusal(patch: &Patch, n: &Node) -> Option<String> {
-    pd_creation_arg_why(patch, n).map(|why| cerr(n, &why))
+    pd_creation_arg_why(patch, n)
+        .or_else(|| hv_creation_arg_why(patch, n))
+        .map(|why| cerr(n, &why))
 }
 
 /// The [`warn::DROPPED_BOX`] warning a box [`check_lowered_classes_env`] would refuse is dropped with instead, when it
 /// has no connection in or out, no name another object can bind to (a send / receive / value / table / array /
 /// delay line / bus / canvas / template name, an IEM GUI's or atom box's send or receive name), is a leaf (not a
 /// sub-patch, an abstraction or `clone`) and its class has no effect without input (`block~` / `switch~` reblock
-/// their canvas in the pd modes). `None`: the refusal stands, as it does for a box Pd does not create
-/// ([`pd_creation_arg_refusal`]: its refusal says why Pd posts an error for it).
+/// their canvas in the pd modes). `None`: the refusal stands, as it does for a box Pd or hvcc does not create
+/// ([`pd_creation_arg_refusal`]: its refusal says why Pd posts an error for it, or why hvcc's generation fails).
 pub(crate) fn dropped_box(patch: &Patch, n: &Node) -> Option<Warning> {
     if pd_creation_arg_refusal(patch, n).is_some() {
         return None;
@@ -1081,7 +1149,8 @@ pub(crate) fn check_node_class(
             .any(|e| e.src_node == i || e.dst_node == i)
     };
     {
-        // libpd / pdlang mode: a box whose typed creation arguments Pd's object maker rejects, connected or not.
+        // A box whose typed creation arguments Pd's object maker (libpd / pdlang mode) or hvcc's pd2hv (hvcc mode)
+        // rejects, connected or not.
         if let Some(e) = pd_creation_arg_refusal(patch, n) {
             return Err(e);
         }

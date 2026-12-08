@@ -61,6 +61,7 @@ const SAMPLES: &[(&str, &str)] = &[
     ("static-schedule", "`floatatom` (object 2): a GUI atom is runtime / host input"),
     ("bad-argument", "osc~ (object 0) has no numeric freq arg"),
     ("bad-argument", "lop~ (object 1) cutoff arg is not a number"),
+    ("bad-argument", "`phasor~` (object 4): `phasor~` creation arg 1 is not a number: hvcc's pd2hv fails the box (Heavy phasor cannot convert argument \"frequency\" with value \"foo\" to type float); hvcc rejects it too"),
     ("reblock", "`block~` (object 7): reblocks its canvas (a block size other than 64, an overlap other than 1, resampling or an offset: Pd then delays its signal output by N - 64 samples), which is not built"),
     ("outside-scope", "`file` (object 4): class `file` is not lowered by pdlang: it needs the file system, so it is outside pdlang's scope (docs/VANILLA-SCOPE.md, \"Excluded\")"),
     ("hvcc-unknown-class", "`v` (object 4): class `v` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don't know how to parse object \"v\")"),
