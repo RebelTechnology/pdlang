@@ -127,6 +127,9 @@ pub enum VarKind {
     X,
     /// `$yN`: `fexpr~`'s output history (not in hvcc).
     Y,
+    /// A bare name, vanilla Pd's `value` variable (a pd-mode control `expr`, [`parse_box_pd`]): `n` is its
+    /// 1-based index in [`ExprBox::names`]. It is no inlet.
+    N,
 }
 
 impl VarKind {
@@ -138,6 +141,7 @@ impl VarKind {
             VarKind::V => 'v',
             VarKind::X => 'x',
             VarKind::Y => 'y',
+            VarKind::N => 'n',
         }
     }
 }
@@ -413,6 +417,13 @@ pub struct ExprBox {
     /// saves inlet 1's block (x_vexp_if.c:540-542 copy only ET_XI inlets), so a `$x1[-k]` reaching before the
     /// block start reads the calloc'ed buffer: 0 (x_vexp_if.c:428-433, x_vexp.c:1811-1824).
     pub(crate) inlet1_y: bool,
+    /// [`parse_box_pd`] only, else empty: the distinct bare names the box reads or stores, in text order
+    /// ([`VarKind::N`] indexes it).
+    pub names: Vec<String>,
+    /// [`parse_box_pd`] only, else empty: per expression, the name (a 1-based [`ExprBox::names`] index) its top
+    /// `NAME = e` stores into (Pd's `OP_STORE`, `max_ex_var_store`), `None` for a plain expression; the
+    /// expression in [`ExprBox::exprs`] is then the stored `e`.
+    pub stores: Vec<Option<u32>>,
 }
 
 /// hvcc's `MAX_EXPR_ARGS` (HvControlExpr.h; PdParser: "Heavy expr supports up to 100 variables").
@@ -723,7 +734,15 @@ struct P<'t> {
     toks: &'t [(Tok, Loc)],
     i: usize,
     profile: Profile,
+    /// [`parse_box_pd`]'s control `expr`: the bare names read so far ([`ExprBox::names`]); `None` refuses a bare
+    /// name and a store as the hvcc grammar does.
+    names: Option<Vec<String>>,
 }
+
+/// A `=` below the top of a pd-mode control expression (`(a = 1) + 2`, `a = b = 1`, `$f1 = 2`).
+pub const PD_EXPR_STORE_INNER: &str = "a `=` store that is not the whole expression (`NAME = e` with a bare name \
+     on its left, e.g. inside parentheses, chained, or into `$f` / a table): not built for vanilla Pd's control expr \
+     in this mode";
 
 impl<'t> P<'t> {
     fn peek(&self) -> &(Tok, Loc) {
@@ -741,6 +760,27 @@ impl<'t> P<'t> {
         self.binary(1)
     }
 
+    /// A `=` the grammar does not take here: hvcc has none; the pd modes take one only as a whole expression.
+    fn store_err(&self, loc: Loc) -> ExprError {
+        if self.names.is_some() {
+            ExprError::at(loc, PD_EXPR_STORE_INNER)
+        } else {
+            ExprError::at(loc, "the store `=` is not supported (hvcc has no `=`)")
+        }
+    }
+
+    /// The 1-based [`ExprBox::names`] index of `name`, added when new.
+    fn name_ix(&mut self, name: &str) -> u32 {
+        let ns = self.names.as_mut().expect("a pd-mode parse");
+        match ns.iter().position(|m| m == name) {
+            Some(i) => i as u32 + 1,
+            None => {
+                ns.push(name.to_string());
+                ns.len() as u32
+            }
+        }
+    }
+
     fn binary(&mut self, min: u8) -> Result<Ex, ExprError> {
         let mut lhs = self.unary()?;
         loop {
@@ -750,12 +790,7 @@ impl<'t> P<'t> {
                     Some(op) => op,
                     None => break,
                 },
-                Tok::Assign => {
-                    return Err(ExprError::at(
-                        loc,
-                        "the store `=` is not supported (hvcc has no `=`)",
-                    ))
-                }
+                Tok::Assign => return Err(self.store_err(loc)),
                 _ => break,
             };
             let lv = level(self.profile, op);
@@ -878,6 +913,16 @@ impl<'t> P<'t> {
                         format!("the table read `{}[...]` is not supported by hvcc", name),
                     ));
                 }
+                if next != Tok::LParen && self.names.is_some() {
+                    // Pd's `ex_match`: a name neither called nor indexed is a variable (`ET_VAR`).
+                    let n = self.name_ix(&name);
+                    return Ok(Ex::Var {
+                        kind: VarKind::N,
+                        n,
+                        idx: None,
+                        loc,
+                    });
+                }
                 if next != Tok::LParen {
                     return Err(ExprError::at(
                         loc,
@@ -922,12 +967,7 @@ impl<'t> P<'t> {
                 Ex::Call { f, args, loc }
             }
             Tok::Str => return Err(ExprError::at(loc, "strings are not supported by hvcc")),
-            Tok::Assign => {
-                return Err(ExprError::at(
-                    loc,
-                    "the store `=` is not supported (hvcc has no `=`)",
-                ))
-            }
+            Tok::Assign => return Err(self.store_err(loc)),
             other => {
                 return Err(ExprError::at(
                     loc,
@@ -941,6 +981,17 @@ impl<'t> P<'t> {
 
 /// Parse one box (its argument atoms, raw file text: `\,` `\;` `\$` escaped or not).
 pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprError> {
+    parse_box_with(atoms, profile, false)
+}
+
+/// Parse a vanilla Pd control `expr` box (libpd / pdlang mode, [`Profile::Control`]): as [`parse_box`], and a bare
+/// name that is not called or indexed is Pd's `value` variable ([`VarKind::N`]), and an expression may be a store
+/// `NAME = e` ([`ExprBox::stores`]; `=` binds loosest in Pd, `OP_STORE`).
+pub fn parse_box_pd(atoms: &[String]) -> Result<ExprBox, ExprError> {
+    parse_box_with(atoms, Profile::Control, true)
+}
+
+fn parse_box_with(atoms: &[String], profile: Profile, pd: bool) -> Result<ExprBox, ExprError> {
     let (toks, inlet1_y) = lex(atoms, profile)?;
     if toks.len() == 1 {
         return Err(ExprError::nowhere(
@@ -951,8 +1002,10 @@ pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprErro
         toks: &toks,
         i: 0,
         profile,
+        names: pd.then(Vec::new),
     };
     let mut exprs = Vec::new();
+    let mut stores = Vec::new();
     loop {
         let (t, loc) = p.peek().clone();
         if matches!(t, Tok::Semi | Tok::End) {
@@ -960,6 +1013,17 @@ pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprErro
                 loc,
                 "an empty expression between `\\;` separators",
             ));
+        }
+        let mut store = None;
+        if let (true, Tok::Ident(name)) = (pd, &t) {
+            if p.toks.get(p.i + 1).map(|x| &x.0) == Some(&Tok::Assign) {
+                store = Some(p.name_ix(name));
+                p.bump();
+                p.bump();
+            }
+        }
+        if pd {
+            stores.push(store);
         }
         exprs.push(p.expr()?);
         let (t, loc) = p.bump();
@@ -984,7 +1048,7 @@ pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprErro
     let mut vars = Vec::new();
     exprs.iter().for_each(|e| e.vars(&mut vars));
     let mut inlets = 1usize;
-    for (_, n, loc) in &vars {
+    for (_, n, loc) in vars.iter().filter(|v| v.0 != VarKind::N) {
         if *n as usize > MAX_EXPR_ARGS {
             return Err(ExprError::at(
                 *loc,
@@ -1000,5 +1064,7 @@ pub fn parse_box(atoms: &[String], profile: Profile) -> Result<ExprBox, ExprErro
         exprs,
         inlets,
         inlet1_y,
+        names: p.names.unwrap_or_default(),
+        stores,
     })
 }
