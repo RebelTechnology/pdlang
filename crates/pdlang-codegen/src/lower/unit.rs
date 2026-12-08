@@ -30,6 +30,7 @@ mod framp;
 mod garrfold;
 pub(in crate::lower) mod loadfix;
 mod lrshift;
+pub(in crate::lower) mod nest;
 pub(in crate::lower) mod region;
 
 use super::abi::{emit_block_loop, OutBufs, SampleGraph, SegRole};
@@ -89,6 +90,9 @@ pub(in crate::lower) enum UnitBody {
     /// A `lrshift~` inside a reblocked canvas, with its creation argument (`unit/lrshift.rs`): Pd's kernel over the
     /// canvas's block length.
     Shift(i64),
+    /// The signal `inlet~` of a canvas of a larger block inside a canvas below one tick, with its lag in samples
+    /// (`unit/nest.rs`).
+    Lag(usize),
 }
 
 /// What a unit class is: its signal inlets and outlets and its body.
@@ -118,6 +122,12 @@ pub(in crate::lower) fn unit_class(patch: &Patch, name: &str) -> Option<UnitClas
         "framp~" => emitted(2, 2, framp::framp_body),
         #[cfg(test)]
         COPY_UNIT => emitted(1, 1, copy_body),
+        // The lag itself is the box's argument ([`unit_class_at`]).
+        nest::NEST_LAG => Some(UnitClass {
+            n_in: 1,
+            n_out: 2,
+            body: UnitBody::Lag(0),
+        }),
         _ => ext::lowered_class(patch, name).map(|c| UnitClass {
             n_in: pdlang_control::control::ExtClass::signal_lets(&c.inlets),
             n_out: pdlang_control::control::ExtClass::signal_lets(&c.outlets),
@@ -133,6 +143,13 @@ pub(in crate::lower) fn unit_class_at(
 ) -> Option<UnitClass> {
     if patch.compat.follows_pd() && region::is_region_block(node) {
         return region::class_of(patch, node);
+    }
+    if node.name == nest::NEST_LAG {
+        return Some(UnitClass {
+            n_in: 1,
+            n_out: 2,
+            body: UnitBody::Lag(nest::lag_of(node)),
+        });
     }
     unit_class(patch, &node.name)
 }
@@ -1345,6 +1362,19 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
                 ),
                 (UnitBody::External, None) => unreachable!("an external unit has an instance"),
                 (UnitBody::Shift(_), _) => unreachable!("a `lrshift~` of the root is the external"),
+                (UnitBody::Lag(d), _) => nest::emit_lag(
+                    &UnitCall {
+                        ctx,
+                        module: env.module,
+                        builder,
+                        float: inst.float,
+                        n: TICK as usize,
+                        scratch: None,
+                        ins,
+                        outs,
+                    },
+                    d,
+                ),
             }
         }
     }
