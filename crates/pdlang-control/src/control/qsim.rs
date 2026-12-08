@@ -8986,3 +8986,8 @@ mod tabbind_tests;
 #[cfg(test)]
 #[path = "lsqueue_tests.rs"]
 mod lsqueue_tests;
+
+/// `float` / `int`'s `send` and `float`'s `symbol` methods on the static schedule and the run-time queue.
+#[cfg(test)]
+#[path = "fsend_tests.rs"]
+mod fsend_tests;
