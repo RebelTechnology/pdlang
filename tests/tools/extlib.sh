@@ -10,6 +10,8 @@
 #    Then pdlang_init's external calls for a bob~ box (externals/test_pdshim_init.c) on a native shim with the arm pools
 #    (the -D flags of the arm case of externals/build.sh): no post, nothing failed; with the object pool at 128 bytes
 #    (bob~ is 176): one post reaches the hook pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert.
+#    And on a native shim built with a header's pools (externals/build.sh --pools-from, the lines -emit-header writes for a
+#    patch of one bob~): no post, nothing failed, a state S smaller than the arm pools'; a header without them is refused.
 # 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
 #    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and the shim's state, the symbol
 #    `S` of its obj/pdshim.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
@@ -83,6 +85,33 @@ for v in fits small; do
   grep -E '^(small pools: the post|test_pdshim_init)' "$w/test_pdshim_init_$v.log"
 done
 ok "pdlang_init with the arm pools posts nothing and fails nothing; with a 128-byte object pool bob~'s failure reaches the host's print hook and pdlang_ext_failed()"
+
+# A shim with one patch's own pools: the PDLANG_EXT_POOL_ lines `pdlang -emit-header` writes for a patch of one bob~ (the
+# driver test the_header_of_a_patch_with_externals_gives_the_shims_pools pins them), through externals/build.sh
+# --pools-from: pdlang_init posts nothing and fails nothing, and the shim's state is smaller than with the arm pools.
+{
+  echo "/* the pools of a patch of one bob~ */"
+  for p in PDSHIM_HEAP_BYTES=16 PDSHIM_OBJ_BYTES=176 MAX_CLASSES=1 MAX_METHODS=6 MAX_INST=1 MAX_LETS=2 MAX_SIG=4 MAX_CLOCKS=1; do
+    echo "#define PDLANG_EXT_POOL_${p%%=*} ${p#*=}"
+  done
+} > "$w/bob_pools.h"
+sh "$ext/build.sh" native "$w/poolshim" --shim-only --pools-from "$w/bob_pools.h" > "$w/poolshim.log" 2>&1 \
+  || { cat "$w/poolshim.log"; fail "externals/build.sh native --shim-only --pools-from $w/bob_pools.h failed"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_pdshim_init_pools" "$ext/test_pdshim_init.c" "$w/poolshim/obj/pdshim.o" "$w/init_bob.o" -lm \
+  >> "$w/test_pdshim_init.cc.log" 2>&1 || { cat "$w/test_pdshim_init.cc.log"; fail "externals/test_pdshim_init.c with the header's pools does not build"; }
+"$w/test_pdshim_init_pools" fits > "$w/test_pdshim_init_pools.log" 2>&1 \
+  || { cat "$w/test_pdshim_init_pools.log"; fail "pdlang_init with a header's pools (--pools-from $w/bob_pools.h) posted or failed ($w/test_pdshim_init_pools.log)"; }
+grep -E '^test_pdshim_init' "$w/test_pdshim_init_pools.log"
+s_pools=$(nm -S "$w/poolshim/obj/pdshim.o" | awk '$4 == "S" {print $2}')
+s_arm=$(nm -S "$w/init_shim_fits.o" | awk '$4 == "S" {print $2}')
+[ -n "$s_pools" ] && [ -n "$s_arm" ] && [ "$(printf '%d' "0x$s_pools")" -lt "$(printf '%d' "0x$s_arm")" ] \
+  || fail "the shim built --pools-from $w/bob_pools.h has a state S of 0x$s_pools bytes, not below the arm pools' 0x$s_arm"
+printf '%s\n' '#define PDLANG_EXT_POOLS_NONE 1' > "$w/no_pools.h"
+sh "$ext/build.sh" native "$w/poolshim_none" --shim-only --pools-from "$w/no_pools.h" > "$w/poolshim_none.log" 2>&1
+rc=$?
+[ "$rc" = 2 ] && grep -q 'no PDLANG_EXT_POOL_ line' "$w/poolshim_none.log" \
+  || { cat "$w/poolshim_none.log"; fail "externals/build.sh --pools-from a header without pools gave exit $rc, not 2 naming the missing lines"; }
+ok "a shim with a header's pools (--pools-from, one bob~): pdlang_init posts nothing and fails nothing, S $(printf '%d' "0x$s_pools") B (arm pools $(printf '%d' "0x$s_arm") B natively); a header without pools is refused"
 
 a=$lib/arm/libpdlang_ext.a
 "$nm" -u "$a" > "$w/arm_nm_u.txt" || fail "$nm -u $a failed"

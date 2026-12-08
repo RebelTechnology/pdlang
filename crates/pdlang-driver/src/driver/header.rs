@@ -25,12 +25,15 @@
 //! (`EXT_IMPORTS`); only a patch with externals links that library. The per-patch header names
 //! the classes, their setup symbols and that library in a comment block and declares the
 //! imports, then the shim's entry points for the host (`EXT_HOST_BLOCK`: the print hook of
-//! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it.
+//! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it. The
+//! block also gives the shim's pools for the patch's boxes (`#define PDLANG_EXT_POOL_<NAME>`, read
+//! from the module's `pdlang_ext_new_floats` calls and the descriptors: `ExtClass::shim_pools`),
+//! which `externals/build.sh --pools-from <header>` turns into the shim's `-D` flags.
 
 use inkwell::module::{Linkage, Module};
-use inkwell::values::{BasicValueEnum, InstructionOpcode};
+use inkwell::values::{BasicValueEnum, InstructionOpcode, InstructionValue};
 use pdlang_codegen::compile::hostmath;
-use pdlang_control::control::ext_class_names;
+use pdlang_control::control::{ext_class_names, ExtClass};
 
 /// Which side defines a symbol.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -355,6 +358,117 @@ fn block_sizes(module: &Module, prefix: &str) -> Option<Vec<u64>> {
     Some(sizes)
 }
 
+/// The external boxes the module creates, read from its `pdlang_ext_new_floats` calls (`pdlang_init`, the order of
+/// `lower/unit/ext.rs` `emit_init`): per call, the class, the string its first argument points to, and the float
+/// creation arguments, the constants stored into the array its third argument points to (null for none; its second
+/// argument is their count). `None` when a call does not have that shape, so no pools are derived from it.
+fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
+    let mut out = Vec::new();
+    for f in module
+        .get_functions()
+        .filter(|f| f.count_basic_blocks() > 0)
+    {
+        let insts: Vec<InstructionValue> = f
+            .get_basic_blocks()
+            .into_iter()
+            .flat_map(|bb| {
+                std::iter::successors(bb.get_first_instruction(), |i| i.get_next_instruction())
+            })
+            .collect();
+        fn value<'a>(i: &InstructionValue<'a>, k: u32) -> Option<BasicValueEnum<'a>> {
+            i.get_operand(k).and_then(|o| o.value())
+        }
+        for call in insts
+            .iter()
+            .filter(|i| i.get_opcode() == InstructionOpcode::Call)
+        {
+            let callee = match value(call, call.get_num_operands().checked_sub(1)?) {
+                Some(BasicValueEnum::PointerValue(p)) => p.get_name().to_string_lossy().to_string(),
+                _ => continue,
+            };
+            if callee != "pdlang_ext_new_floats" {
+                continue;
+            }
+            let Some(BasicValueEnum::PointerValue(cls)) = value(call, 0) else {
+                return None;
+            };
+            let global = module.get_globals().find(|g| g.as_pointer_value() == cls)?;
+            let class = match global.get_initializer()? {
+                BasicValueEnum::ArrayValue(a) => {
+                    a.get_string_constant()?.to_str().ok()?.to_string()
+                }
+                _ => return None,
+            };
+            let Some(BasicValueEnum::IntValue(n)) = value(call, 1) else {
+                return None;
+            };
+            let mut args: Vec<Option<f64>> = vec![None; n.get_zero_extended_constant()? as usize];
+            if !args.is_empty() {
+                let Some(BasicValueEnum::PointerValue(arr)) = value(call, 2) else {
+                    return None;
+                };
+                let arr = arr.as_instruction()?;
+                for st in insts
+                    .iter()
+                    .filter(|i| i.get_opcode() == InstructionOpcode::Store)
+                {
+                    let Some(BasicValueEnum::PointerValue(dst)) = value(st, 1) else {
+                        continue;
+                    };
+                    // `store double <v>, ptr <element>`: the element the array itself (index 0) or a GEP of it
+                    let idx = match dst.as_instruction() {
+                        Some(d) if d == arr => 0,
+                        Some(d)
+                            if d.get_opcode() == InstructionOpcode::GetElementPtr
+                                && matches!(value(&d, 0), Some(BasicValueEnum::PointerValue(b))
+                                    if b.as_instruction() == Some(arr)) =>
+                        {
+                            match value(&d, 1) {
+                                Some(BasicValueEnum::IntValue(i)) => {
+                                    i.get_zero_extended_constant()? as usize
+                                }
+                                _ => return None,
+                            }
+                        }
+                        _ => continue,
+                    };
+                    let Some(BasicValueEnum::FloatValue(v)) = value(st, 0) else {
+                        return None;
+                    };
+                    *args.get_mut(idx)? = Some(v.get_constant()?.0);
+                }
+            }
+            out.push((class, args.into_iter().collect::<Option<Vec<f64>>>()?));
+        }
+    }
+    Some(out)
+}
+
+/// The shim's pools for the module's external boxes ([`ext_new_calls`], `ExtClass::shim_pools`): `None` when a box's
+/// class has no descriptor or a call is not read.
+fn ext_pools(module: &Module) -> Option<Vec<(&'static str, u64)>> {
+    let calls = ext_new_calls(module)?;
+    let boxes: Vec<(&ExtClass, &[f64])> = calls
+        .iter()
+        .map(|(c, a)| pdlang_control::control::ext_class(c).map(|d| (d, a.as_slice())))
+        .collect::<Option<_>>()?;
+    ExtClass::shim_pools(&boxes).ok()
+}
+
+/// The header's pool lines: one `#define PDLANG_EXT_POOL_<NAME> <value>` per pool of the shim, each the `-D<NAME>`
+/// `externals/build.sh --pools-from` passes when it builds the shim.
+fn pool_lines(pools: &[(&str, u64)], target: &str) -> String {
+    let mut h = format!(
+        "/* The shim's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --shim-only --pools-from <this header>` builds the shim with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n",
+        target
+    );
+    for (n, v) in pools {
+        h.push_str(&format!("#define PDLANG_EXT_POOL_{} {}\n", n, v));
+    }
+    h.push('\n');
+    h
+}
+
 /// `PDLANG_<STEM>_H`: the include guard for the patch `stem`.
 pub(crate) fn guard(stem: &str) -> String {
     let body: String = stem
@@ -466,7 +580,12 @@ fn ext_build_target(triple: &str) -> &'static str {
 /// The header's block for a patch with C externals: a comment naming each class (from the setup
 /// symbols the module imports), its setup symbol and the library to link, then the declarations
 /// of what the library defines: the shim's entry points and the setup functions.
-fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -> String {
+fn ext_block(
+    setups: &[String],
+    imports: &[&(&str, &str, &str)],
+    triple: &str,
+    pools: Option<&[(&str, u64)]>,
+) -> String {
     let class_of = |setup: &str| {
         ext_class_names()
             .into_iter()
@@ -498,6 +617,9 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
         h.push_str(" * A class loaded from --ext-path is not in that library: link its own C too (the library named above, built by that\n * library, or its source compiled with -DPD and -I externals/include; docs/USER-GUIDE.md, \"Your own external\").\n");
     }
     h.push_str(" * One ctx with externals can run in a process: the shim keeps one global state (docs/STATE-ABI.md). */\n\n");
+    if let Some(p) = pools {
+        h.push_str(&pool_lines(p, ext_build_target(triple)));
+    }
     h.push_str("/* libpdlang_ext.a defines these: the object calls them. */\n\n");
     for e in imports {
         h.push_str(&format!("/* {} */\n{}\n\n", e.2, e.1));
@@ -826,7 +948,13 @@ pub(crate) fn generate(
             }
         }
         if !ext_imports.is_empty() {
-            h.push_str(&ext_block(&ext_setups, &ext_imports, triple));
+            let pools = ext_pools(module);
+            h.push_str(&ext_block(
+                &ext_setups,
+                &ext_imports,
+                triple,
+                pools.as_deref(),
+            ));
         }
         h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     }
