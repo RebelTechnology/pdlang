@@ -781,6 +781,23 @@ type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
 /// set of answers its generation read about the code before it (`assume`, [`qrange`]): a send reuses the first whose
 /// every answer is the same at its call site. The key's last field is [`StkState::live`] at the send: a body
 /// generated where Pd's `overflow` may be set tests it at each outlet call, one generated before any loop does not.
+/// The queue's `sim::pd_pack_floats`: does a float-only `pack` of `width` slots take `msg` into `inlet` as Pd does,
+/// with no post (a bang, a float or `float <f>`, the empty list, or a list whose atoms up to the slot count are
+/// floats into the left inlet; a float into a right inlet)?
+pub(super) fn pd_pack_floats_q(msg: &[QAtom], inlet: usize, width: usize) -> bool {
+    let floats = |a: &[QAtom]| a.iter().take(width).all(|x| matches!(x, QAtom::F(_)));
+    let body = match msg {
+        [QAtom::Sym(s), rest @ ..] if s == "list" || s == "float" => rest,
+        [QAtom::Bang] if inlet == 0 => return true,
+        _ => msg,
+    };
+    match (inlet, msg.first()) {
+        (0, Some(QAtom::Sym(s))) if s == "float" => matches!(body, [QAtom::F(_)]),
+        (0, _) => floats(body),
+        _ => matches!(body, [QAtom::F(_)]),
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct QMemo {
     keys: HashMap<MemoKey, Vec<u32>>,
@@ -2666,7 +2683,12 @@ impl<'a> QSim<'a> {
         if n.name == PD_ROUTE1 && n.kind == NodeKind::Object {
             return self.pd_route1_q(node, n, inlet, msg, out, depth);
         }
-        if n.name == HV_PACK && self.p.compat.follows_pd() && pd_pack_has_sym_slot(n) {
+        // A float-only pd-mode `pack` is Pd's on the messages Pd takes without a post ([`pd_pack_floats_q`]), so a
+        // `list` selector's atoms spread over its slots; its other messages keep hvcc's `__pack` arm.
+        if n.name == HV_PACK
+            && self.p.compat.follows_pd()
+            && (pd_pack_has_sym_slot(n) || pd_pack_floats_q(msg, inlet, n.args.len()))
+        {
             return self.pd_pack_q(node, n, inlet, msg, out, depth);
         }
         if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
@@ -5565,6 +5587,26 @@ impl<'a> QSim<'a> {
                     }
                     None => msg,
                 }
+            }
+            _ => msg,
+        };
+        // A `list` message into a pd-mode user `route` of float cases is Pd's `route_list` on its atoms
+        // (`Sim::prim`'s rule): the empty list is rejected as a bang, and a list whose first atom is a float is
+        // matched as that float list is.
+        let route_list;
+        let msg = match msg {
+            [QAtom::Sym(s), rest @ ..]
+                if route
+                    && s == "list"
+                    && self.pd_float_switch(n)
+                    && matches!(n.args.first(), Some(Arg::Num(_)))
+                    && matches!(rest.first(), None | Some(QAtom::F(_))) =>
+            {
+                if rest.is_empty() {
+                    return self.emit(n.index, n.args.len(), &[QAtom::Bang], out, depth);
+                }
+                route_list = rest.to_vec();
+                &route_list[..]
             }
             _ => msg,
         };

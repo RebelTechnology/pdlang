@@ -1797,9 +1797,12 @@ impl<'a> Sim<'a> {
             self.emit(node, 0, &out, cur, ops, depth)?;
             return Ok(true);
         }
+        // A pd-mode `pack` with a symbol slot is Pd's; so is a float-only one on a message Pd takes without a post
+        // ([`pd_pack_floats`]: `pack_list` is `obj_list`, so a `list` selector's atoms spread over the slots, where
+        // hvcc's `__pack` stores the selector word as element 0). Its other messages keep hvcc's arm below.
         if nm == HV_PACK
             && self.patch.compat.follows_pd()
-            && super::symvals::pd_pack_has_sym_slot(n)
+            && (super::symvals::pd_pack_has_sym_slot(n) || pd_pack_floats(msg, inlet, n.args.len()))
         {
             self.pd_pack(n, inlet, msg, cur, ops, depth)?;
             return Ok(true);
@@ -1953,6 +1956,27 @@ impl<'a> Sim<'a> {
             // objects' expansions keep their own compare.
             let pd_user = pd
                 && matches!(self.syn_origin.get(&node), Some((_, c)) if c == "sel" || c == "select" || c == "route");
+            // A `list` message into a pd-mode user `route` of float cases is Pd's `route_list` on its atoms: the
+            // empty list is rejected as a bang (`outlet_list` of no atoms), and a list whose first atom is a
+            // float is matched as that float list is (the case outlet's slice sends the atoms after it).
+            let route_list;
+            let (msg, first) = match msg {
+                [MAtom::Sym(s), rest @ ..]
+                    if route
+                        && pd_user
+                        && s == "list"
+                        && matches!(n.args.first(), Some(Arg::Num(_)))
+                        && matches!(rest.first(), None | Some(MAtom::F(_))) =>
+                {
+                    if rest.is_empty() {
+                        self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?;
+                        return Ok(true);
+                    }
+                    route_list = rest.to_vec();
+                    (&route_list[..], &route_list[0])
+                }
+                _ => (msg, first),
+            };
             // A lifted `sel` / `select` / `route` (float cases only) in the pd modes: Pd compares a float with `==`
             // (`sel1_float`, `sel2_float`, `route_list`); a one-case box matches the float its right inlet stored
             // (`pd_set_case`), lifted or not, and a NaN on either side matches.
@@ -3589,6 +3613,24 @@ fn pd_pack_list(msg: &[MAtom]) -> Option<Vec<MAtom>> {
     }
 }
 
+/// Does a float-only `pack` of `width` slots take `msg` into `inlet` as Pd does, with no post: a bang, a float or
+/// `float <f>`, the empty list, or a list (`list` selector or not) whose atoms up to the slot count are floats into
+/// the left inlet (`pack_bang` / `pack_float` / `obj_list`), and a float into a right inlet (`floatinlet_new`).
+/// Pd posts "wrong type" / "inlet: expected" for any other message.
+pub(super) fn pd_pack_floats(msg: &[MAtom], inlet: usize, width: usize) -> bool {
+    let floats = |a: &[MAtom]| a.iter().take(width).all(|x| matches!(x, MAtom::F(_)));
+    let body = match msg {
+        [MAtom::Sym(s), rest @ ..] if s == "list" || s == "float" => rest,
+        [MAtom::Bang] if inlet == 0 => return true,
+        _ => msg,
+    };
+    match (inlet, msg.first()) {
+        (0, Some(MAtom::Sym(s))) if s == "float" => matches!(body, [MAtom::F(_)]),
+        (0, _) => floats(body),
+        _ => matches!(body, [MAtom::F(_)]),
+    }
+}
+
 impl<'a> Sim<'a> {
     /// The pd modes' static loadbang schedule (not the timed path), where symbols are values: message boxes hold
     /// them, `trigger` is Pd's and a box that cannot take one refuses it ([`pd_sym_ready`]).
@@ -3823,8 +3865,9 @@ impl<'a> Sim<'a> {
         self.emit(node, 0, &sym_msg(out), cur, ops, depth)
     }
 
-    /// Pd's `pack` with a symbol slot (src/x_connective.c `pack_*`) at the loadbang instant: a slot per argument, a
-    /// symbol slot starting as the symbol `symbol` (`pack_new`). A bang outputs the slots; a float or a symbol sets
+    /// Pd's `pack` (src/x_connective.c `pack_*`) in the pd modes, with a symbol slot or float-only (on the messages
+    /// of [`pd_pack_floats`]) at the loadbang instant: a slot per argument, a symbol slot starting as the symbol
+    /// `symbol` (`pack_new`). A bang outputs the slots; a float or a symbol sets
     /// slot 0 (of its type) and outputs; a list (or another selector, then its atoms) is `obj_list`: atoms 1.. set
     /// the cold inlets left to right, then atom 0 goes to the left inlet. A cold inlet takes a float or a symbol of
     /// its slot's type. Any message of the wrong type for its slot (Pd's "wrong type" / "inlet: expected" posts)
@@ -3993,12 +4036,6 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         match pd_trigger_l(msg) {
-            // On the timed path a list of at most one atom goes out as the message `pd_defaultlist` makes of it
-            // (src/m_class.c): the empty list a bang, `list 5` the float `5`, `list foo` the symbol `foo`. The
-            // timed path's other classes (`pack` among them) misread a one-atom `list` message.
-            PdTrigL::List(m) if self.tq.is_some() => {
-                self.emit(n.index, k, &pd_print_msg(m), cur, ops, depth)
-            }
             PdTrigL::List(m) => self.emit(n.index, k, &m, cur, ops, depth),
             PdTrigL::Generic => self.pd_trigger_any_post(n, 'l', cur, ops),
             PdTrigL::BadArg => Err(cerr(n, PD_TRIGGER_L_BADARG_REFUSAL)),
