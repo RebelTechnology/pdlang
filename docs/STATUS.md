@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## Legend
 
@@ -495,7 +495,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `*~` -> `+~` as Pd's in libpd and pdlang mode: two float roundings, no fused multiply-add (hvcc fuses) | PASS |
 | `sample-clock` (pdlang mode): a host message at its own sample; `del` `metro` `pipe` `line` on Pd's tick rule, integer sample clock | PASS |
 | A control binop keeps its left operand; a bang into its left inlet sends `f1 op f2`, static and run-time | PASS |
-| `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), nothing for another selector | PASS |
+| `trigger`'s `f` outlet on a non-float as Pd's: 0 for a bang or symbol, a list's first atom (a symbol is 0), a post for another selector | PASS |
+| `trigger` (libpd / pdlang): another selector posts once per `f` / `s` / `l` outlet; a `float` message is its float (bare `float` 0) | PASS |
 | `trigger`'s `l` outlet (libpd / pdlang): Pd's trigger_list, the message's atoms as a list (a bang the empty list); another selector posts | PASS |
 | A float into `sel` / `route` (libpd / pdlang) as libpd's `==`: both zeros equal, a NaN takes a float box's first case, its symbol case is 0 | PASS |
 | A one-case `sel` / `route` with its right inlet wired (libpd / pdlang, queue): libpd's `==` (a NaN matches); a host non-float posts as Pd | PASS |

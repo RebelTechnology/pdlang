@@ -187,11 +187,12 @@ fn trigger_and_dollar_with_symbols() {
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         &["D: abc is here"],
     );
-    // An anything into a `trigger` float outlet: Pd's "generic messages can only be converted to 'b' or 'a'".
-    pd_refusal(
+    // An anything into a `trigger` float outlet: Pd posts "generic messages can only be converted to 'b' or 'a'"
+    // and the outlet sends nothing.
+    pd_prints(
         "#X obj 0 0 loadbang;\n#X msg 0 0 foo;\n#X obj 0 0 t f;\n#X obj 0 0 print F;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
-        "converted to 'b' or 'a'",
+        &["error: trigger: generic messages can only be converted to 'b' or 'a'"],
     );
 }
 
