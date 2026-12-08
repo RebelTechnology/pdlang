@@ -227,16 +227,17 @@ fn symbol_into_a_number_box_is_refused_by_name() {
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         "a symbol message into `+`, which takes numbers",
     );
-    pd_refusal(
+    // `f` has Pd's symbol method (`pdfloat_symbol`): `foo` does not convert, so Pd posts and outputs nothing.
+    pd_prints(
         "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 t a;\n#X obj 0 0 f;\n#X obj 0 0 print P;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
-        "a symbol message into `f`, which takes numbers",
+        &["error: couldn't convert foo to float"],
     );
     // A message box straight into such a box (one reaching a print, as here, or not).
-    pd_refusal(
+    pd_prints(
         "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 f;\n#X obj 0 0 print P;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
-        "a symbol message into `f`, which takes numbers",
+        &["error: couldn't convert foo to float"],
     );
     pd_refusal(
         "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 + 1;\n#X obj 0 0 s x;\n\

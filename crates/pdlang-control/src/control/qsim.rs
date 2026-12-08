@@ -227,6 +227,242 @@ pub(super) fn is_pd_empty_list(msg: &[QAtom]) -> bool {
     matches!(msg, [QAtom::Sym(s)] if s == "list")
 }
 
+/// The Pd class of a value object made from the user's box of class `class` (its origin), for the methods
+/// `pdfloat_class` / `pdint_class` have beside bang and float (src/x_connective.c `pdfloat_setup`, `pdint_setup`):
+/// `float` for `f` / `float`, `int` for `int` / `i`; `None` for any other box a `__var` is made of (a value GUI's).
+pub(super) fn pd_value_class(class: &str) -> Option<&'static str> {
+    match class {
+        "f" | "float" => Some("float"),
+        "int" | "i" => Some("int"),
+        _ => None,
+    }
+}
+
+/// Does the build expose only the receives it lists (`--host-receive`, the driver's default rule) and not `nm`? A
+/// connected receive of such a name with no sender the no-sender proof counts is removed before any route sees it
+/// (`without_unexposed_recvs`), and the proof does not count a `send` message into a value object, so a pd-mode
+/// `float` / `int` `send` that finds no receive of `nm` cannot tell Pd's `no such object` from a dropped receive.
+pub(super) fn pd_value_send_unlisted(nm: &str) -> bool {
+    matches!(super::host_receives(), Some(l) if !l.iter().any(|x| x == nm))
+}
+
+/// The first argument of a message into a pd-mode `float` / `int`, as [`pd_value_method`] reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum PdValArg<'s> {
+    /// No argument.
+    Missing,
+    /// A float atom (a constant or a run-time value).
+    Num,
+    /// A constant symbol's text.
+    Sym(&'s str),
+    /// A symbol known only at run time.
+    RtSym,
+}
+
+/// What a pd-mode `float` / `int` does with a `send` or `symbol` message ([`pd_value_method`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PdValMeth {
+    /// `pdfloat_send` / `pdint_send`: the stored value (an `int`'s truncated) to what the name is bound to.
+    Send(String),
+    /// `pdfloat_symbol` on text strtod converts: the value (rounded to a float) stored and output.
+    Float(f32),
+    /// Pd's console error, its words; nothing is stored or output.
+    Post(Vec<String>),
+    /// Not modelled: the refusal text.
+    Refuse(String),
+}
+
+/// A message `sel arg ...` into the pd-mode value object of Pd class `class` (`float` / `int`,
+/// [`pd_value_class`]), as `pd_typedmess` (src/m_class.c) dispatches it, for the selectors `send` and `symbol`;
+/// `None` for another selector. `send` takes one `A_SYMBOL`: without one (none, or a float) Pd posts `bad arguments`.
+/// A `symbol` message reaches the class's symbol method with its symbol, or the empty symbol when its argument is
+/// not one; `float`'s converts the text with strtod ([`pd_strtod`]) and posts `couldn't convert` when nothing
+/// reads as a number; `int` has none (`no method for 'symbol'`). A run-time symbol is refused: its text is not
+/// held.
+pub(super) fn pd_value_method(class: &str, sel: &str, arg: PdValArg) -> Option<PdValMeth> {
+    let w = |s: &[&str]| PdValMeth::Post(s.iter().map(|x| x.to_string()).collect());
+    let obj = format!("'{}'", class);
+    Some(match (sel, arg) {
+        ("send" | "symbol", PdValArg::RtSym) => {
+            PdValMeth::Refuse(super::host::PD_VALUE_RTSYM_REFUSAL.to_string())
+        }
+        ("send", PdValArg::Sym(nm)) => PdValMeth::Send(nm.to_string()),
+        ("send", _) => w(&[
+            "bad",
+            "arguments",
+            "for",
+            "message",
+            "'send'",
+            "to",
+            "object",
+            &obj,
+        ]),
+        ("symbol", _) if class == "int" => {
+            PdValMeth::Post(super::prims::pd_nomethod_words(class, "symbol"))
+        }
+        ("symbol", a) => {
+            let s = match a {
+                PdValArg::Sym(s) => s,
+                _ => "",
+            };
+            match pd_strtod(s) {
+                Ok(Some(v)) => PdValMeth::Float(v as f32),
+                Ok(None) => w(&["couldn't", "convert", s, "to", "float"]),
+                Err(why) => PdValMeth::Refuse(format!("{} (`{}`)", why, s)),
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// C's `strtod` in the "C" locale (glibc), as Pd's `pdfloat_symbol` calls it on a symbol's text: the value of the
+/// longest prefix after leading white space that reads as a number, or `Ok(None)` when none does (no character
+/// read: Pd's `couldn't convert` case). A decimal prefix (digits with an optional point and exponent) is read by
+/// Rust's parser, correctly rounded as glibc's is (an overflow is an infinity, an underflow 0); `inf` /
+/// `infinity` and `nan` by name, in any case (a `nan(...)` payload is not read); a `0x` prefix with a hexadecimal
+/// digit is a hexadecimal float (`p` exponent), converted exactly when its significant bits fit 53 and its value
+/// is a normal double, else refused ([`super::host::PD_VALUE_HEX_REFUSAL`]).
+pub(super) fn pd_strtod(s: &str) -> Result<Option<f64>, &'static str> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n' | 0x0b | 0x0c | b'\r') {
+        i += 1;
+    }
+    let neg = match b.get(i) {
+        Some(b'-') => {
+            i += 1;
+            true
+        }
+        Some(b'+') => {
+            i += 1;
+            false
+        }
+        _ => false,
+    };
+    let sign = |v: f64| if neg { -v } else { v };
+    let low = |k: usize| b.get(k).map(|c| c.to_ascii_lowercase());
+    let word = |w: &str| w.bytes().enumerate().all(|(k, c)| low(i + k) == Some(c));
+    if word("inf") {
+        return Ok(Some(sign(f64::INFINITY)));
+    }
+    if word("nan") {
+        return Ok(Some(sign(f64::NAN)));
+    }
+    let hex = |k: usize| b.get(k).is_some_and(|c| c.is_ascii_hexdigit());
+    if b.get(i) == Some(&b'0')
+        && matches!(b.get(i + 1), Some(b'x' | b'X'))
+        && (hex(i + 2) || (b.get(i + 2) == Some(&b'.') && hex(i + 3)))
+    {
+        return pd_strtod_hex(&b[i + 2..]).map(|v| Some(sign(v)));
+    }
+    let dec = |k: usize| b.get(k).is_some_and(|c| c.is_ascii_digit());
+    let mut j = i;
+    while dec(j) {
+        j += 1;
+    }
+    let mut digits = j > i;
+    if b.get(j) == Some(&b'.') {
+        j += 1;
+        while dec(j) {
+            j += 1;
+            digits = true;
+        }
+    }
+    if !digits {
+        return Ok(None);
+    }
+    if matches!(b.get(j), Some(b'e' | b'E')) {
+        let mut k = j + 1;
+        if matches!(b.get(k), Some(b'+' | b'-')) {
+            k += 1;
+        }
+        if dec(k) {
+            while dec(k) {
+                k += 1;
+            }
+            j = k;
+        }
+    }
+    // Digits with an optional point (`5.`, `.5`) and exponent: Rust's grammar takes each.
+    let v: f64 = s[i..j].parse().expect("a decimal prefix parses");
+    Ok(Some(sign(v)))
+}
+
+/// The hexadecimal float after strtod's `0x` ([`pd_strtod`]): hex digits, an optional point and hex digits, an
+/// optional `p` exponent, exactly (a value of more than 53 significant bits, subnormal or past the largest double
+/// is refused).
+fn pd_strtod_hex(b: &[u8]) -> Result<f64, &'static str> {
+    let refuse = super::host::PD_VALUE_HEX_REFUSAL;
+    let mut m: u64 = 0;
+    // The binary exponent of `m`'s last bit.
+    let mut e: i64 = 0;
+    let mut i = 0;
+    let mut frac = false;
+    loop {
+        match b.get(i) {
+            Some(b'.') if !frac => frac = true,
+            Some(c) if c.is_ascii_hexdigit() => {
+                let d = (*c as char).to_digit(16).expect("hex digit") as u64;
+                if m >> 56 != 0 {
+                    // No room for the digit: only a zero digit leaves the value as it is.
+                    if d != 0 {
+                        return Err(refuse);
+                    }
+                    if !frac {
+                        e += 4;
+                    }
+                } else {
+                    m = m * 16 + d;
+                    if frac {
+                        e -= 4;
+                    }
+                }
+            }
+            _ => break,
+        }
+        i += 1;
+    }
+    if matches!(b.get(i), Some(b'p' | b'P')) {
+        let mut k = i + 1;
+        let neg = match b.get(k) {
+            Some(b'-') => {
+                k += 1;
+                true
+            }
+            Some(b'+') => {
+                k += 1;
+                false
+            }
+            _ => false,
+        };
+        if b.get(k).is_some_and(|c| c.is_ascii_digit()) {
+            let mut x: i64 = 0;
+            while let Some(c) = b.get(k).filter(|c| c.is_ascii_digit()) {
+                x = (x * 10 + (c - b'0') as i64).min(1 << 20);
+                k += 1;
+            }
+            e += if neg { -x } else { x };
+        }
+    }
+    if m == 0 {
+        return Ok(0.0);
+    }
+    let tz = m.trailing_zeros();
+    m >>= tz;
+    e += tz as i64;
+    if m >= 1 << 53 {
+        return Err(refuse);
+    }
+    let top = 63 - m.leading_zeros() as i64 + e;
+    if !(-1022..=1023).contains(&top) {
+        return Err(refuse);
+    }
+    let pow2 = |k: i64| f64::from_bits(((k + 1023) as u64) << 52);
+    // `m * 2^e` in two exact steps, each power of two a normal double.
+    let h = e / 2;
+    Ok(m as f64 * pow2(h) * pow2(e - h))
+}
+
 /// libpd / pdlang mode: whether an `unpack` slot of type `slot` sends atom `a` (`unpack_list`, src/x_connective.c:
 /// the atom's type must be the slot's). A pd-mode `unpack`'s `__slice` holds its slot's creation word as its third
 /// argument (`expand::pd_unpack_typed_tmpl`), typed by its first letter as `unpack_new` does: `s` a symbol, `p` a
@@ -3505,6 +3741,106 @@ impl<'a> QSim<'a> {
         }
     }
 
+    /// A pd-mode `float` / `int` method ([`pd_value_method`]) on the value object's cell `c`: a post as the queue's
+    /// `error` print, a converted symbol stored and output, or the stored value (an `int`'s truncated toward zero, as
+    /// `pdint_send`'s `(int64_t)` cast) sent to the name ([`Self::pd_value_send_q`]).
+    #[allow(clippy::too_many_arguments)]
+    fn pd_value_method_q(
+        &mut self,
+        n: &Node,
+        node: usize,
+        c: u32,
+        class: &str,
+        m: PdValMeth,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        match m {
+            PdValMeth::Post(words) => self.push(
+                out,
+                QStmt::Print {
+                    label: "error".to_string(),
+                    atoms: words.into_iter().map(QAtom::Sym).collect(),
+                },
+            ),
+            PdValMeth::Refuse(why) => Err(cerr(n, &why)),
+            PdValMeth::Float(f) => {
+                self.push(out, QStmt::Store(c, QV::K(f)))?;
+                self.emit(node, 0, &[QAtom::F(QV::K(f))], out, depth)
+            }
+            PdValMeth::Send(nm) => {
+                let k = self.let_(out, QE::Load(c))?;
+                let v = if class == "int" {
+                    // trunc(k) = floor(k) + (k < 0 && k != floor(k)): 0 (not -0) for k in (-1, 0), as the cast gives.
+                    let fl = self.let_(out, QE::Floor(k.clone()))?;
+                    let lt = self.let_(out, QE::Bin(BinOp::Lt, k.clone(), QV::K(0.0)))?;
+                    let ne = self.let_(out, QE::Bin(BinOp::Neq, k, fl.clone()))?;
+                    let up = self.let_(out, QE::Bin(BinOp::Mul, lt, ne))?;
+                    self.let_(out, QE::Bin(BinOp::Add, fl, up))?
+                } else {
+                    k
+                };
+                self.pd_value_send_q(n, &nm, v, out, depth)
+            }
+        }
+    }
+
+    /// `pd_float` of `v` to what the name `nm` is bound to, for a pd-mode `float` / `int` `send`: each receive of
+    /// the name ([`Self::send_to_name`], a `--host-send` name's hook too); nothing bound is Pd's `no such object`
+    /// post. A name a table or another object than a receive, `send` or `print` may be bound to (a `value`, a
+    /// `send~`, ...: any box whose first argument is the name) is refused.
+    fn pd_value_send_q(
+        &mut self,
+        n: &Node,
+        nm: &str,
+        v: QV,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let rs = self.bus.get(nm).cloned().unwrap_or_default();
+        let bound_else = self.tab_defs.contains_key(nm)
+            || self.p.nodes.iter().any(|x| {
+                let class = self
+                    .origin
+                    .get(&x.index)
+                    .map_or(x.name.as_str(), |o| o.1.as_str());
+                x.kind == NodeKind::Object
+                    && !rs.contains(&x.index)
+                    && !matches!(class, "s" | "send" | "r" | "receive" | "print")
+                    && matches!(x.args.first(), Some(Arg::Sym(s)) if s == nm)
+            });
+        if bound_else {
+            return Err(cerr(
+                n,
+                &format!(
+                    "a `send` from `f` / `float` / `int` to `{}`, a name another object than a receive may be bound \
+                     to, is not lowered",
+                    nm
+                ),
+            ));
+        }
+        if rs.is_empty() && !self.named_send.contains_key(nm) {
+            if pd_value_send_unlisted(nm) {
+                return Err(cerr(n, &super::host::pd_value_send_unlowered_refusal(nm)));
+            }
+            // An unconnected receive box of the name takes the float and does nothing, as in Pd.
+            let bound = self.p.nodes.iter().any(|x| {
+                let class = self
+                    .origin
+                    .get(&x.index)
+                    .map_or(x.name.as_str(), |o| o.1.as_str());
+                x.kind == NodeKind::Object
+                    && matches!(class, "r" | "receive")
+                    && matches!(x.args.first(), Some(Arg::Sym(s)) if s == nm)
+            });
+            if bound {
+                return Ok(());
+            }
+            return self.push(out, pd_error_qpost(&format!("{}: no such object", nm)));
+        }
+        self.send_to_name(n, nm, &[QAtom::F(v)], out, depth)
+    }
+
     /// hvcc's control primitives: `__var` and the number classes, `__switchcase`, `__slice`, `__cast_b` / bang,
     /// `__unused_inlet`, `__if`, `__delay`, `system`, `__floor` / `__ceil`, `__pack`, `__random`.
     #[allow(clippy::too_many_arguments)]
@@ -3561,6 +3897,22 @@ impl<'a> QSim<'a> {
             } else {
                 msg
             };
+            // Pd's `float` / `int` methods beside bang and float: `send` and `float`'s `symbol` (`pd_value_method`).
+            if self.p.compat.follows_pd() && inlet == 0 {
+                let class = self.origin.get(&node).and_then(|(_, o)| pd_value_class(o));
+                if let (Some(class), [QAtom::Sym(sel), rest @ ..]) = (class, msg) {
+                    let arg = match rest.first() {
+                        None => PdValArg::Missing,
+                        Some(QAtom::Sym(s)) => PdValArg::Sym(s),
+                        Some(QAtom::Bang) => PdValArg::Sym("bang"),
+                        Some(QAtom::Id(_)) => PdValArg::RtSym,
+                        Some(QAtom::F(_)) => PdValArg::Num,
+                    };
+                    if let Some(m) = pd_value_method(class, sel, arg) {
+                        return self.pd_value_method_q(n, node, c, class, m, out, depth);
+                    }
+                }
+            }
             match (&msg[0], inlet) {
                 (QAtom::Sym(_), _) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
                 (QAtom::Bang, 0) => {
@@ -8646,3 +8998,8 @@ mod tabbind_tests;
 #[cfg(test)]
 #[path = "lsqueue_tests.rs"]
 mod lsqueue_tests;
+
+/// `float` / `int`'s `send` and `float`'s `symbol` methods on the static schedule and the run-time queue.
+#[cfg(test)]
+#[path = "fsend_tests.rs"]
+mod fsend_tests;

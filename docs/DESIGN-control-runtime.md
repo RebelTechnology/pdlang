@@ -633,6 +633,35 @@ the hash rule is hvcc's, and the pd modes read a float as a float and a bare `sy
 `sel`/`route`/`unpack` without args, `pack` bad args (hvcc rejects too); two cases with one hash (hvcc's C does not compile); a case Python reads as a number and Rust does not (`1_0`); a non-finite case; an abstraction with a symbol
 or an extra arg; an edge into a missing inlet. Diagnostics raised inside an expansion name the user's object: `(inside `sel`, node 2)`.
 
+**libpd / pdlang mode: `float` / `int`'s `send` and `float`'s `symbol` methods.** Pd's `float` and `int` have a `send`
+method beside bang and float, and `float` a symbol method (src/x_connective.c at f009fd8d: `pdfloat_send`, `pdint_send`,
+`pdfloat_symbol`). In the pd modes a message with either selector into the left inlet of `f` / `float` / `int` / `i`
+reaches the `__var` of its expansion (the class is the box's origin), where the run-time queue (`QSim::pd_value_method_q`)
+and the static schedule (`Sim::pd_value_method_s`, which also lets such a message past the static schedule's symbol-sink
+refusal) take it as `pd_typedmess` dispatches it (`qsim::pd_value_method`):
+- `send NAME` (a constant symbol): the stored value, an `int`'s truncated toward zero as the `(int64_t)` cast does (0, not
+  -0, for a value in (-1, 0); the static schedule also gives the cast's -2^63 for a NaN or a value out of range, the queue
+  `floor`'s value), to the receives of NAME, in the order a `send` object's message reaches them (on the static schedule
+  through the delivery `list store`'s `send` uses, `Sim::pd_bound_send`). A name nothing is bound to is Pd's `NAME: no such
+  object` post; an unconnected receive takes the value and does nothing. A name a table or another object than a receive
+  may be bound to (a `value`, a `send~`, ...) is refused by name. `send` without a symbol (none, or a float) is Pd's
+  `bad arguments for message 'send' to object 'float'` (`'int'`) post.
+- `symbol S` into `float`: S's text read by C's strtod as Pd does (`qsim::pd_strtod`: leading white space, the longest
+  numeric prefix, `inf` / `infinity` / `nan` in any case, a hexadecimal float; the unit tests compare it with the C
+  library's `strtod`), the value rounded to a float, stored and output. Nothing read (`pqy`, the empty symbol of a bare
+  `symbol` or of `symbol 12`, whose argument is a float) is Pd's `couldn't convert S to float` post. A hexadecimal float of
+  more than 53 significant bits or outside the normal double range is refused by name (`PD_VALUE_HEX_REFUSAL`).
+- `symbol` into `int`: Pd's `int: no method for 'symbol'` post.
+- A run-time symbol argument is refused (`PD_VALUE_RTSYM_REFUSAL`; the queue's run-time symbol rule refuses a `[symbol]`
+  cell's value before it reaches the value object). hvcc mode keeps its hash refusals.
+
+The posts are the queue's and the static schedule's `error` prints, so a row's trace is line-exact with Pd's posts
+(`tests/cases/fsend.mk`). A receive with no in-patch sender that the build does not expose (`--host-receive` lists
+other names, the driver's default rule) is removed before any route sees it (`without_unexposed_recvs`), and the
+no-sender proof (`host::connected_plain_recvs`) does not count a `send` message into a value object as a sender: a `send`
+whose name has no lowered receive under such a rule is therefore refused (`pd_value_send_unlowered_refusal`) rather than
+posting `no such object` where Pd would deliver; `--host-receive-all` or `--host-receive=NAME` builds it.
+
 **Not lowered (and why).** test_float (local abstraction `abs_float` + `declare -path` + a `floatatom`), test_route (abstraction
 `route_test` + `declare` + `r \$0-pitch`): pdlang has no abstraction search path / `declare` / `$0` (refused, old text); test_select:
 hvcc ITSELF does not match the golden (upstream `@unittest.skip("currently does not support right inlet")`; measured: hvN=G DIFF at line
