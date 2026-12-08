@@ -96,7 +96,10 @@ pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 ///   and names every shape it cannot order (`pd_tabrecv`).
 /// - `tabsend~` in the canvas of a reblocking `block~` (a block size above 64: a region of `lower/unit/region.rs`) or in
 ///   a plain sub-patch below one ([`in_reblocked_canvas`]): the lowering orders it by the region's DSP sort
-///   (`pd_tabsend`). Elsewhere in a signal sub-patch it keeps the refusal.
+///   (`pd_tabsend`). In a plain sub-patch of the root, with no `block~` / `switch~` up to the root
+///   ([`in_root_dsp_chain`]), `pd_tabsend` orders it against its table's `tabreceive~` by the nested DSP order, as a
+///   root `tabsend~`: measured on libpd, one and two plain sub-patches down, the receiver created before the sub-patch
+///   and after it. Elsewhere in a signal sub-patch (a `switch~` canvas, a `block~` of 64 or less) it keeps the refusal.
 /// - `throw~` / `catch~`: a `catch~` reads its throws' current or previous block by Pd's DSP sort
 ///   (`lower::SendRecvPlan::pd_reads`), or that read names why the sort cannot decide it.
 /// - `tabosc4~` / `tabplay~` read a table that, with no `tabwrite~` / `tabsend~` in the patch, only changes on the
@@ -112,8 +115,33 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
         && (matches!(
             n.name.as_str(),
             "tabwrite~" | "tabread~" | "tabread4~" | "tabreceive~" | "throw~" | "catch~"
-        ) || (n.name == "tabsend~" && reblocked)
+        ) || (n.name == "tabsend~"
+            && (reblocked || in_root_dsp_chain(patch, n.index / crate::pdparse::SUB_BASE)))
             || (matches!(n.name.as_str(), "tabosc4~" | "tabplay~") && !sig_table_writer))
+}
+
+/// Does canvas `c` run in the root's DSP chain: no canvas from `c` up its owner chain to the root holds a `block~` or a
+/// `switch~`? Pd then runs each plain sub-patch on the way as one box of its parent's sort, at the root's 64 samples.
+/// The owner chain must be recorded all the way to the root.
+fn in_root_dsp_chain(patch: &Patch, mut c: usize) -> bool {
+    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
+    for _ in 0..64 {
+        if c == 0 {
+            return true;
+        }
+        if patch.nodes.iter().any(|b| {
+            b.kind == NodeKind::Object
+                && matches!(b.name.as_str(), "block~" | "switch~")
+                && canvas(b.index) == c
+        }) {
+            return false;
+        }
+        match patch.canvases.get(&c) {
+            Some((parent, _)) if *parent != c => c = *parent,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// hvcc mode: the table classes the lowering orders itself inside a signal sub-patch. hvcc runs a sub-graph

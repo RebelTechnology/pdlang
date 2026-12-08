@@ -154,18 +154,18 @@ fn pd_modes_pass_the_table_classes_hvcc_keeps_the_refusal() {
         assert!(e.contains("order-dependent class"), "{e}");
     }
     // With a signal table writer in the patch a `tabosc4~` / `tabplay~` keeps a refusal in the pd modes, naming Pd's
-    // sort; a `tabsend~` in a sub-patch with no reblocking `block~` keeps it too.
+    // sort; a `tabsend~` in a plain sub-patch of the root passes (the lowering orders it by Pd's nested DSP sort).
     let written = shape("tabosc4~ t").replace(
         "#X obj 10 90 dac~;",
         "#X obj 10 90 dac~;\n#X obj 90 90 tabwrite~ t;",
     );
-    for text in [written, shape("tabsend~ t")] {
-        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let e = check_sig_subpatch(&with_mode(&text, mode)).unwrap_err();
-            assert!(
-                e.contains("under -fcompat=libpd or pdlang: its place in Pd's DSP sort"),
-                "{mode:?}: {e}"
-            );
-        }
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = check_sig_subpatch(&with_mode(&written, mode)).unwrap_err();
+        assert!(
+            e.contains("under -fcompat=libpd or pdlang: its place in Pd's DSP sort"),
+            "{mode:?}: {e}"
+        );
+        let r = check_sig_subpatch(&with_mode(&shape("tabsend~ t"), mode));
+        assert!(r.is_ok(), "{mode:?}: {r:?}");
     }
 }
