@@ -590,8 +590,10 @@ refused; it is measured for twenty-one, which are lifted:
   the other). On a print-only path without creation arguments too, the pd modes take Pd's methods for a bang into `list
   length` / `list split` (`sim.rs` `list_msg`: `list length` prints 0, `list split` sends the empty list by outlet 1, then
   outlet 0; hvcc mode keeps hvcc's 1 and outlet 2; `tests/cases/listbang.mk`). The pd modes also lift `list
-  fromsymbol` and `list tosymbol` (section 12, "list fromsymbol / list tosymbol"). `list store` stays refused with
-  its old text, and so do `list fromsymbol` / `list tosymbol` in hvcc mode. Unit tests: `simlist_tests.rs`.
+  fromsymbol` and `list tosymbol` (section 12, "list fromsymbol / list tosymbol"). `list store` into a signal object
+  stays refused with its old text, and so do `list fromsymbol` / `list tosymbol` in hvcc mode (the pd modes' `list
+  store` methods on a print-only path, `list split`'s right inlet and a `list` fed back: section 103). Unit tests:
+  `simlist_tests.rs`.
 - **Symbol atoms carried by the simulation, floats only into signals (the pd modes).** The static schedule's simulation
   (`sim.rs`) carries a symbol atom through a list as Pd does, and only a float of it may reach a signal object. A message box
   sends Pd's list: `list a b ...` with two or more atoms led by a float loses its `list` word (Pd's box sends the list of the
@@ -1326,8 +1328,9 @@ pdlang's rule:
   `hv_send*ToReceiver` does (HA08). The reference machine (`QueuePlan::run_host`) and the JIT agree on the probes
   (`lower::host_input_tests`).
 
-**`list store` `send` in pdlang.** Only on the timed path (a patch with a `list store` is timed-eligible; the static
-path keeps its refusal text, which is then replaced by the timed verdict). Each receiver of the name, in hvcc's receiver
+**`list store` `send` in pdlang.** In hvcc mode only on the timed path (a patch with a `list store` is timed-eligible; the static
+path keeps its refusal text, which is then replaced by the timed verdict); the pd modes' static schedule sends at once
+(section 103). Each receiver of the name, in hvcc's receiver
 order (§9), must connect only to `print` inlet 0 (else refused: any other object would run at a host-block-dependent
 time); each such print is a DEFERRED event `(send ts, template)` in `TimedPlan::deferred` (per leaf, in send order).
 `pdlang_process` prints it at the first sample of the next block, stamped with that previous block's first sample
@@ -5422,3 +5425,37 @@ complexoscV2/buchla_sweep_u.pd: `[loadbang] -> [delay 10] -> [; waveform1 normal
    of a `;` part (`garrrt_host`) and of an `[s tq]` relay (`garrrt_relay`), a read after each, `exact` + `trace` vs
    libpd in both pd modes.
    buchla_sweep_u.pd compiles in both pd modes and renders inf dB, its trace line-exact, vs libpd (`harness/plibpd.py`).
+
+## 103. `list store`, `list split`'s point and a `list` fed back, libpd / pdlang mode, static loadbang schedule
+
+hvcc's `__list` (HvControlList.c) keeps pointers into its stored message, so hvcc mode refuses each shape where its C
+reads past a message, writes before the stored list or frees a buffer a kept symbol lives in (sections 12 and 20). Pd's
+list objects copy atoms in and out (src/x_list.c `alist_*`), so in the pd modes the static loadbang schedule
+(`sim.rs` `Sim::pd_list_store`, `Sim::list_msg`) runs Pd's methods instead:
+
+1. **`list store` inlet 0** (`list_store_setup`): a bang, a float, a `symbol` and a list are `list_store_list`, the
+   message's atoms then the stored ones out of outlet 0. `get` and `delete` take `A_FLOAT, A_DEFFLOAT` and `send`
+   `A_SYMBOL`: a missing or non-float index, a symbol count or a float name is `pd_typedmess`'s post (src/m_class.c
+   `badarg`: "bad arguments for message 'get' to object 'list store'"), nothing done. `get onset count`: a count of 0
+   is 1, a negative one runs to the end; a range outside the list bangs outlet 1. `set` / `insert` read their index
+   with `atom_getfloat` (a symbol is 0); `set` at an index outside the list, `insert` at a negative one and `delete` at
+   one outside it post Pd's "list_store_set: index -1 out of range" (`_insert`, `_delete`), the list unchanged; `set`
+   overwrites up to the list's end, `insert` past the end appends, `delete`'s count of 0 is 1 and a negative or too
+   large one runs to the end; `append` / `prepend` take every argument. Any other selector is Pd's "list store: no
+   method for 'foo'" post. Each post is an `error` print of the trace (`Sim::pd_error_post`); a scheduled dispatch
+   that would post keeps a refusal.
+2. **`send NAME`** is Pd's `pd_list` to what the name is bound to, at once: each receive of the name sends the stored
+   list on in the order a `send` object's message reaches them, so a receive may feed any object (`[r foo] -> [+ 1]`).
+   A name nothing is bound to posts "foo: no such object". A name a table or another box may be bound to (any box but
+   a `send` whose first argument is the name: a `value`, a `catch~`, ...) is refused by name, as is a `send` a
+   scheduled dispatch reaches unless the lifted build routes sends there. On the timed path the receives must still
+   feed only `print` (section 20, printed in the send's instant under `PD_LS_SEND_SYNC`).
+3. **`list split`'s right inlet** is Pd's float inlet (`floatinlet_new`): a float, or a list of one float, sets the
+   point; anything else is `inlet_wrong`'s post ("inlet: expected 'float' but got 'symbol'") and keeps the point.
+4. **A message back into a `list` object while its output propagates** (`[list append] -> [t a a]` into its own right
+   inlet) is an ordinary message: Pd copies the stored list into the outgoing one first (`list_append_list`).
+
+A delay or queue form of these shapes is out of this section: the run-time control queue does not lower `@hv __list`
+`list store` (`dev queue-diag`). hvcc mode keeps every refusal. Unit tests: `control/lstpd_tests.rs` and
+`listprep_cl0_tests.rs` (the split point); the suite's `tests/cases/lstpd.mk`, `exact` + `trace` vs libpd in both pd
+modes.
