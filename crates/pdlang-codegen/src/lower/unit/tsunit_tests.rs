@@ -9,7 +9,8 @@ use pdlang_front::pdparse::CompatMode;
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 /// The array `ts` (64 points) and a `block~ 128` canvas (`osc~ 220 -> outlet~`): nodes 0 and 1 of every patch here.
-const HEAD: &str = "#N canvas 0 0 900 700 10;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array ts 64 float 1;\n\
+const HEAD: &str =
+    "#N canvas 0 0 900 700 10;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array ts 64 float 1;\n\
      #X coords 0 1 64 -1 200 140 1 0 0;\n#X restore 20 20 graph;\n#N canvas 0 22 450 300 u128 0;\n\
      #X obj 20 20 osc~ 220;\n#X obj 20 50 outlet~;\n#X obj 20 80 block~ 128;\n#X connect 0 0 1 0;\n\
      #X restore 20 50 pd u128;\n";
@@ -50,7 +51,7 @@ fn refusal(text: &str, mode: CompatMode) -> String {
 /// receiver created after the sender (`rfirst` false) or before it.
 fn beside(rfirst: bool) -> String {
     let (o, w, r) = if rfirst { (3, 4, 2) } else { (2, 3, 4) };
-    let mut boxes = vec![""; 3];
+    let mut boxes = [""; 3];
     boxes[o - 2] = "#X obj 20 80 osc~ 440;\n";
     boxes[w - 2] = "#X obj 20 110 tabsend~ ts;\n";
     boxes[r - 2] = "#X obj 20 140 tabreceive~ ts;\n";
@@ -68,7 +69,7 @@ fn beside(rfirst: bool) -> String {
 /// The unit's output into `tabsend~ ts`; `tabreceive~ ts -> *~ 0.1 -> dac~` both channels.
 fn unit_in(rfirst: bool) -> String {
     let (w, r) = if rfirst { (3, 2) } else { (2, 3) };
-    let mut boxes = vec![""; 2];
+    let mut boxes = [""; 2];
     boxes[w - 2] = "#X obj 20 80 tabsend~ ts;\n";
     boxes[r - 2] = "#X obj 20 110 tabreceive~ ts;\n";
     format!(
