@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 r pin;
+#X obj 20 50 delay 10;
+#X obj 20 80 sig~ 0.25;
+#X obj 20 110 snapshot~ 1 bar;
+#X obj 20 140 print S;
+#X obj 20 170 osc~ 330;
+#X obj 20 200 *~ 0.1;
+#X obj 20 230 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 3 0;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;

@@ -218,8 +218,9 @@ pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f
 /// [`biquad_args`] for a compatibility mode. In hvcc
 /// mode (`follows_pd == false`) a missing ff1 (`$3`) is hvcc's `@hv_arg`
 /// default 1. In libpd / pdlang mode it is 0: Pd's `sigbiquad_list` reads every
-/// coefficient with `atom_getfloatarg`, which gives 0 for a missing atom. The
-/// other defaults are 0 in every mode, and validation is the same.
+/// coefficient with `atom_getfloatarg`, which gives 0 for a missing atom and for
+/// a symbol. The other defaults are 0 in every mode; more than five args is an
+/// error in every mode, and a symbol other than hvcc's `$1` / `$2` one in hvcc mode.
 #[allow(clippy::neg_multiply)]
 pub(super) fn biquad_args_mode(
     node: &pdparse::Node,
@@ -236,6 +237,8 @@ pub(super) fn biquad_args_mode(
     let arg = |i: usize, default: f32| -> Result<f32, String> {
         match node.args.get(i) {
             None => Ok(default),
+            // Pd's `atom_getfloatarg` reads a symbol coefficient as 0.
+            Some(pdparse::Arg::Sym(_)) if follows_pd => Ok(0.0),
             Some(a) => a.as_num().map(arg_f32).ok_or_else(|| {
                 format!(
                     "biquad~ (node {}) arg {} is not a number (runtime coefficient lists are out \

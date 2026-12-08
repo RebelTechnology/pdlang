@@ -211,6 +211,57 @@ fn a_unit_1ms_creation_args_keep_their_timing() {
 }
 
 #[test]
+fn a_float_0_unit_is_pds_empty_unit_1ms() {
+    // `pd_typedmess` passes a float 0 in the unit's `A_DEFSYM` slot as the empty symbol: Pd posts a missing unit
+    // and keeps 1 ms. Timed by a plain `timer` (delay, metro) or timing a plain `delay 100` (timer).
+    for (x, timed) in [
+        ("delay 100 1 0", true),
+        ("metro 100 1 0", true),
+        ("timer 1 0", false),
+    ] {
+        let body = if timed {
+            format!(
+                "#X obj 10 10 loadbang;\n#X obj 10 40 {};\n#X obj 10 70 timer;\n#X obj 10 100 print O0;\n\
+                 #X obj 200 10 r pin;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n\
+                 #X connect 2 0 3 0;\n",
+                x
+            )
+        } else {
+            format!(
+                "#X obj 10 10 loadbang;\n#X obj 10 40 delay 100;\n#X obj 10 70 {};\n#X obj 10 100 print O0;\n\
+                 #X obj 200 10 r pin;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n\
+                 #X connect 2 0 3 0;\n",
+                x
+            )
+        };
+        for mode in PD_MODES {
+            let want: &[&str] = if x.starts_with("metro") {
+                &["O0: 0", "O0: 100", "O0: 200"]
+            } else {
+                &["O0: 100"]
+            };
+            assert_eq!(
+                queue_prints(&pt(&body, mode), 250),
+                want,
+                "{} {:?}",
+                x,
+                mode
+            );
+        }
+    }
+    // hvcc mode reads no unit: the three-arg delay keeps its refusal.
+    let e = refusal(
+        &driver("delay 10 1 0", 1, &[(0, "bang")], true),
+        CompatMode::Hvcc,
+    );
+    assert!(
+        e.contains("del with more than one arg (time units)"),
+        "{}",
+        e
+    );
+}
+
+#[test]
 fn a_hvcc_mode_keeps_its_creation_arg_handling() {
     // hvcc mode reads no unit: every one of these keeps its refusal text.
     let body = driver("delay 1 1 sec", 1, &[(0, "bang")], true);
