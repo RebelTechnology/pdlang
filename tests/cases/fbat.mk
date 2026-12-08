@@ -159,8 +159,9 @@ fbat-f70_line13-hvcc:
 	refused $@ $^ 'signal edge from `sig~` (object 1) into `line~` (object 0) inlet 0: line~ takes only control messages'
 
 # f70_phs15: [phasor~]
-fbat-f70_phs15-libpd fbat-f70_phs15-pdlang:
-	refused $@ $^ '`phasor~` (object 0): messages into the frequency inlet of a signal-rate phasor~ are not supported'
+fbat-f70_phs15-libpd fbat-f70_phs15-pdlang: golden/libpd/fbat-f70_phs15.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f70_phs15-hvcc:
 	refused $@ $^ '`phasor~` (object 0): messages into the frequency inlet of a signal-rate phasor~ are not supported'

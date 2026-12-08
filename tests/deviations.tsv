@@ -1776,8 +1776,6 @@ fbat-f85_lx03-pdlang	refused	the forms batches' probe f85_lx03 (`list foo`): pdl
 fbat-f70_line13-libpd	refused	the forms batches' probe f70_line13 (`line~`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_line13-pdlang	refused	the forms batches' probe f70_line13 (`line~`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_line13-hvcc	refused	the forms batches' probe f70_line13 (`line~`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f70_phs15-libpd	refused	the forms batches' probe f70_phs15 (`phasor~`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f70_phs15-pdlang	refused	the forms batches' probe f70_phs15 (`phasor~`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_phs15-hvcc	refused	the forms batches' probe f70_phs15 (`phasor~`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_hp10-libpd	refused	the forms batches' probe f72_hp10 (`hip~`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_hp10-pdlang	refused	the forms batches' probe f72_hp10 (`hip~`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
