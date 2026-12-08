@@ -14,7 +14,10 @@
 #   opt.s      `llc <target options> opt.ll`
 #   pdlang.ll  `pdlang -S -emit-llvm`
 # and prints one line per check:
-#   asm: same|DIFF   pdlang.s vs opt.s, byte for byte: the pass condition (exit 0 iff same)
+#   asm: same|DIFF   pdlang.s vs opt.s, byte for byte: the pass condition on the host (exit 0 iff same); on
+#       wasm32 and thumbv7em `asm: differs off the host`, exit 0: llc's assembly of pdlang's own optimised module
+#       differs from pdlang's there too (llc's defaults), so the in-process driver test (driver/irpipe_tests.rs)
+#       is those targets' check
 #   ir: same|differs (<k> diff lines)   pdlang.ll vs opt.ll below their ModuleID lines, for information: pdlang's
 #       `-S -emit-llvm` prints the module after its code generator ran, whose own IR passes (loop strength
 #       reduction, CodeGenPrepare) change it, so it differs wherever those passes did something.
@@ -79,5 +82,12 @@ if cmp -s "$D/pdlang.s" "$D/opt.s"; then
   exit 0
 fi
 diff "$D/pdlang.s" "$D/opt.s" > "$D/asm.diff"
-echo "asm: DIFF ($(wc -l < "$D/asm.diff" | tr -d ' ') diff lines, $D/asm.diff)"
+k=$(wc -l < "$D/asm.diff" | tr -d ' ')
+if [ "$target" != native ]; then
+  # llc's defaults are not the TargetMachine pdlang creates: its assembly of pdlang's own optimised module differs
+  # in the same places. The in-process check of this target is the driver test.
+  echo "asm: differs off the host ($k diff lines, $D/asm.diff): llc's defaults, see docs/CLI.md"
+  exit 0
+fi
+echo "asm: DIFF ($k diff lines, $D/asm.diff)"
 exit 1

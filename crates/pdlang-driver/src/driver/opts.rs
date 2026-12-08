@@ -362,6 +362,13 @@ OPTIONS:
                           default is -O2. -Os optimises for size, as clang's -Os: the -O2
                           pipeline with every function marked optsize, no full-tick copy of
                           a tick run's loop, and -fsample-unroll=1 unless one is given.
+  -print-pipeline-passes  Print the -O level's LLVM pass pipeline, as opt -passes= takes it,
+                          and compile nothing (also -mllvm -print-pipeline-passes). -O0: an
+                          empty line.
+  -Xclang -disable-llvm-passes
+                          With -emit-llvm: write the module as that pipeline receives it,
+                          before the pipeline and the code generator (also
+                          -Xclang -disable-llvm-optzns).
   -g                      Accepted. No debug information is emitted yet.
   -MD                     Write a make dependency file next to the output (<output>.d):
                           the patch and every abstraction it loads.
@@ -1753,6 +1760,10 @@ mod tests {
             "-O0",
             "-O3",
             "-Os",
+            "-print-pipeline-passes",
+            "-mllvm -print-pipeline-passes",
+            "-Xclang -disable-llvm-passes",
+            "-Xclang -disable-llvm-optzns",
             "-g",
             "-MD",
             "-MF",

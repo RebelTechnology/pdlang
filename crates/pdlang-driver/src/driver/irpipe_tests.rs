@@ -98,7 +98,10 @@ fn print_pipeline_passes_still_checks_the_target() {
 #[test]
 fn the_passed_flags_take_only_the_values_pdlang_implements() {
     let p = |a: &[&str]| parse(&argv(a), HOST);
-    assert_eq!(p(&["-O3", "-mllvm", "-print-pipeline-passes"]), Ok(Parsed::PrintPipeline(3)));
+    assert_eq!(
+        p(&["-O3", "-mllvm", "-print-pipeline-passes"]),
+        Ok(Parsed::PrintPipeline(3))
+    );
     for v in ["-disable-llvm-passes", "-disable-llvm-optzns"] {
         match p(&["-S", "-emit-llvm", "-Xclang", v, "x.pd"]) {
             Ok(Parsed::Compile(o)) => assert!(o.disable_llvm_passes),
@@ -111,7 +114,10 @@ fn the_passed_flags_take_only_the_values_pdlang_implements() {
     }
     let e = p(&["-mllvm", "-unroll-count=2", "x.pd"]).unwrap_err();
     assert_eq!(e.message, "unknown argument: '-mllvm -unroll-count=2'");
-    assert_eq!(e.notes, vec!["pdlang's '-mllvm' takes -print-pipeline-passes"]);
+    assert_eq!(
+        e.notes,
+        vec!["pdlang's '-mllvm' takes -print-pipeline-passes"]
+    );
     let e = p(&["-Xclang", "-ast-dump", "x.pd"]).unwrap_err();
     assert_eq!(e.message, "unknown argument: '-Xclang -ast-dump'");
     assert_eq!(
@@ -119,10 +125,16 @@ fn the_passed_flags_take_only_the_values_pdlang_implements() {
         vec!["pdlang's '-Xclang' takes -disable-llvm-passes and -disable-llvm-optzns"]
     );
     let e = p(&["x.pd", "-mllvm"]).unwrap_err();
-    assert_eq!(e.message, "argument to '-mllvm' is missing (expected 1 value)");
+    assert_eq!(
+        e.message,
+        "argument to '-mllvm' is missing (expected 1 value)"
+    );
     // Only an `-emit-llvm` output can be written unoptimised.
     let e = p(&["-S", "-Xclang", "-disable-llvm-passes", "x.pd"]).unwrap_err();
-    assert_eq!(e.message, "'-Xclang -disable-llvm-passes' needs '-emit-llvm'");
+    assert_eq!(
+        e.message,
+        "'-Xclang -disable-llvm-passes' needs '-emit-llvm'"
+    );
 }
 
 /// The module `-Xclang -disable-llvm-passes` writes for `flags` on `patch`, parsed back, the
@@ -150,7 +162,9 @@ fn reproduce(patch: &str, flags: &[&str]) -> (String, String) {
     };
     let cx = Context::create();
     let buf = MemoryBuffer::create_from_memory_range_copy(pre.as_bytes(), "pre.ll");
-    let m = cx.create_module_from_ir(buf).expect("the written module parses");
+    let m = cx
+        .create_module_from_ir(buf)
+        .expect("the written module parses");
     let tm = target_machine(&m, o.target, o.cpu.as_deref()).expect("a target machine");
     m.run_passes(passes.trim_end(), &tm, PassBuilderOptions::create())
         .expect("the printed pipeline runs");
@@ -195,7 +209,11 @@ fn the_printed_pipeline_on_the_written_module_reproduces_the_assembly() {
     check(osc, &["-fcompat=hvcc", arm]);
     check(queue, &[arm]);
     check(region, &[arm]);
-    for u in ["-fsample-unroll=1", "-fsample-unroll=2", "-fsample-unroll=8"] {
+    for u in [
+        "-fsample-unroll=1",
+        "-fsample-unroll=2",
+        "-fsample-unroll=8",
+    ] {
         check(osc, &["-fcompat=hvcc", arm, u]);
     }
     check(queue, &[arm, "-Os"]);

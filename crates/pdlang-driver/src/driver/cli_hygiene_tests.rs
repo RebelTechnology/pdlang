@@ -42,6 +42,9 @@ fn command_line_errors_exit_1_on_stderr_and_write_no_file() {
         &["frobnicate", "x.pd", "y.o"],
         &["render-emit", "a.o", "a.ll"],
         &["render-emit-patch", "x.pd", "a.o"],
+        &["-mllvm", "-debug-pass=Structure", "x.pd"],
+        &["-Xclang", "-ast-dump", "x.pd"],
+        &["-S", "-Xclang", "-disable-llvm-passes", "x.pd"],
     ];
     for a in cases {
         let (rc, out, err) = drive_in(&d, a);
@@ -80,4 +83,31 @@ fn good_patch_is_silent_and_writes_only_its_object() {
     let (rc, out, err) = drive_in(&d, &["test-osc.pd"]);
     assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""));
     assert_eq!(d.files(), ["test-osc.o", "test-osc.pd"]);
+}
+
+#[test]
+fn print_pipeline_passes_prints_and_writes_no_file() {
+    let d = Dir::new("hyg_pipe");
+    d.write("test-osc.pd", &test_osc());
+    for a in [
+        &["-print-pipeline-passes", "test-osc.pd"][..],
+        &[
+            "-O3",
+            "-c",
+            "-print-pipeline-passes",
+            "test-osc.pd",
+            "-o",
+            "x.o",
+        ][..],
+    ] {
+        let (rc, out, err) = drive_in(&d, a);
+        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", a);
+        assert!(
+            out.starts_with("memprof-remove-attributes,"),
+            "{:?}: {}",
+            a,
+            out
+        );
+        assert_eq!(d.files(), ["test-osc.pd"], "{:?}", a);
+    }
 }
