@@ -667,7 +667,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into an unfed region `hip~` / `bp~` / `vcf~` main inlet; a receive mixing `clear` and floats into an unfed `lop~` | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
-| In a `block~ N` canvas below one tick: a `block~` larger than N, a `switch~` or another reblocking `block~` in a sub-patch | refused |
+| In a `block~ N` canvas below one tick: a `block~ M` canvas with N < M <= 64, once every M / N runs, its `inlet~` M - N samples late | PASS |
+| In a `block~ N` canvas below one tick: a `block~` above 64, a delay line or a message beside a late `inlet~`, a `switch~` in a sub-patch | refused |
 | In a `block~ N` canvas below one tick: a `vd~` / `delread4~` sorted after its `delwrite~`, lag `clamp(delay, 1, c_n - N)` | PASS |
 | A class that reads the block length in a `block~ N` canvas below one tick | refused |
 | A float into the main inlet of `vd~` / `delread4~` in libpd / pdlang mode: a constant delay (message-driven `sig~`); hvcc mode drops it | PASS |
