@@ -12,7 +12,10 @@ const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 fn body(pipe_args: &str, set_delay: bool) -> String {
     let mut s = String::from("#N canvas 0 0 400 300 10;\n");
     s += "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n";
-    s += &format!("#X obj 0 0 pipe {};\n#X obj 0 0 print P;\n#X msg 0 0 7;\n", pipe_args);
+    s += &format!(
+        "#X obj 0 0 pipe {};\n#X obj 0 0 print P;\n#X msg 0 0 7;\n",
+        pipe_args
+    );
     s += "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n";
     s += "#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
     if set_delay {
