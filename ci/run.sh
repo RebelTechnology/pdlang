@@ -92,6 +92,11 @@
 #                     # and pdlang, libpd +fprecision=single (with and without +fmath=host)
 #                     # (without PDLANG_OWLPROG_SRC the -fmath=host specs are skipped, said so, and the
 #                     # fprecision=single specs still run)
+#   ci/run.sh irlint [--rows FILE] [--jobs N]
+#                     # GATED, NOT a leg of `full`: cargo build --release, then tests/tools/irlint.sh: every
+#                     # compliance suite module (each row patch per mode, and the hvcc-golden patches for wasm32
+#                     # and thumbv7em) through `opt -passes=verify,lint`; FAILS on a verifier error or a lint
+#                     # report harness/testdata/irlint/known.txt does not list
 #
 # CONTAINER: the gate runs INSIDE the pinned build image (ci/Dockerfile: LLVM 23.1.4, Rust 1.99.1,
 # wasi-sdk 34, wasmtime 50, ARM GNU 15.2.1, gcc 13.3, Python 3.12 hvcc venv, emcc 6.0.13, libpd 0.16.1).
@@ -210,6 +215,8 @@ quick () {
   sh "$HARNESS/test_irdiff_mode.sh" || fail "harness/test_irdiff_mode.sh failed"
   say "harness self-test (tests/tools/test_irpipe.sh: irpipe.sh's IR normaliser, a loop header's predecessor order and an operand change, on committed modules)"
   sh "$ROOT/tests/tools/test_irpipe.sh" || fail "tests/tools/test_irpipe.sh failed"
+  say "harness self-test (tests/tools/test_irlint.sh: irlint.sh's clean / lint / verify / refused verdicts, build flags and --known, on committed modules through a fake pdlang)"
+  sh "$ROOT/tests/tools/test_irlint.sh" || fail "tests/tools/test_irlint.sh failed"
   say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n>, comma and semicolon escapes, raw records' box indices, sub-patch ports and its errors; a comma box and a raw-record probe read back through the debug pdlang)"
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   say "harness self-test (harness/test_blockers.py: blockers.py's error parser, node -> canvas / box map, neutralisation and loop stop rules on a fake pdlang)"
@@ -1042,8 +1049,35 @@ example () {
   say "example tier: PASS"
 }
 
+# irlint tier, GATED, NOT a leg of `full` (about 6 min for the suite's 22,108 modules, ci/README.md): LLVM's IR
+# verifier and lint pass (`opt -passes=verify,lint`) over every module of the compliance suite, tests/tools/irlint.sh
+# on a release pdlang: each row patch in each mode its rows run, with the suite's receive rule and --ext-path, at -O2
+# for the host, and the hvcc-golden patches in hvcc mode for wasm32 and thumbv7em too. FAILS on a verifier error or a
+# lint report harness/testdata/irlint/known.txt (when present) does not list; a refused patch is counted, never a
+# failure. Extra args go to irlint.sh (--rows FILE, --jobs N).
+irlint () {
+  local t0 rc k="$HARNESS/testdata/irlint/known.txt"
+  t0=$(date +%s)
+  versions
+  cd "$SRC" || fail "cannot cd to $SRC"
+  say "cargo build --release"
+  cargo build --release || fail "cargo build --release failed"
+  BIN="$CARGO_TARGET_DIR/release/pdlang"
+  [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
+  cd "$ROOT" || fail "no repo root"
+  [ -f "$k" ] || k=
+  say "irlint: tests/tools/irlint.sh (opt -passes=verify,lint on every suite module, --jobs $(sweep_quick_jobs))"
+  sh "$ROOT/tests/tools/irlint.sh" "$BIN" "$SCRATCH_DIR/pdlang_irlint" --jobs "$(sweep_quick_jobs)" ${k:+--known "$k"} "$@"
+  rc=$?
+  echo "irlint wall time: $(( $(date +%s) - t0 )) s"
+  [ $rc -eq 0 ] || fail "irlint: a module fails the verifier or has a lint report (irlint.sh rc=$rc; LINT / VERIFY lines above)"
+  echo "irlint: PASS"
+  say "irlint tier: PASS (every suite module passes the IR verifier with no unlisted lint report)"
+}
+
 case "${1:-}" in
   quick) quick ;;
+  irlint) shift; irlint "$@" ;;
   fm-gate) fm_gate ;;
   midi-gate) midi_gate ;;
   example) example ;;
@@ -1063,5 +1097,5 @@ case "${1:-}" in
   cyclone-ext) shift; cyclone_ext "$@" ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]}" >&2; exit 2 ;;
 esac
