@@ -267,11 +267,60 @@ fn a_canvas_below_one_tick_inside_a_larger_one_runs_at_its_own_block() {
     }
 }
 
+/// `[pd name]` holding `head` and its `inlet~` wired straight to its `outlet~`.
+fn pass_sub(name: &str, head: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 {} 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n#X obj 100 10 {};\n\
+         #X connect 0 0 1 0;\n#X restore 10 70 pd {};\n",
+        name, head, name
+    )
+}
+
+#[test]
+fn a_larger_block_inside_a_canvas_below_one_tick_reads_its_inlet_late() {
+    // `block~ M` inside `block~ N` with `N < M <= 64`: Pd runs the inner canvas once every `M / N` runs of the outer,
+    // its `inlet~` `M - N` samples late and its `outlet~` on time, so a pass-through lags the ramp by `M - N`.
+    for mode in MODES {
+        for (n, m) in [(8usize, 16usize), (8, 64), (16, 32), (4, 8), (1, 32)] {
+            let t = nested(
+                &format!("block~ {}", n),
+                &pass_sub("q", &format!("block~ {}", m)),
+            );
+            for at in [100, 300] {
+                let l = lag(&t, mode, at);
+                assert!(
+                    (l - (m - n) as f32).abs() < 0.01,
+                    "{:?} block~ {} in block~ {} at {}: lag {}",
+                    mode,
+                    m,
+                    n,
+                    at,
+                    l
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
-    // `block~ 64` / `block~ 16` inside `block~ 8`: Pd buffers the inner canvas up to its block, with a latency. Either
-    // canvas's check may report it, each naming both block sizes; a `switch~` in the sub-patch keeps the plain text.
+    // A block above 64 inside `block~ 8` runs ahead of the ticks; a delay line beside a lagged `inlet~` sits in a cut
+    // tick; an overlap is not Pd's plain period. Each names both block sizes; a `switch~` keeps the plain text.
     for mode in MODES {
+        let e = refusal(&nested("block~ 8", &pass_sub("q", "block~ 128")), mode);
+        assert!(
+            e.contains("`block~ 128` canvas inside a canvas below one tick (`block~ 8`): Pd runs it once every 16 runs"),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let e = refusal(&nested("block~ 8", &pass_sub("q", "block~ 16 2")), mode);
+        assert!(
+            e.contains("`block~ 16` canvas inside a canvas below one tick (`block~ 8`)"),
+            "{:?}: {}",
+            mode,
+            e
+        );
         for m in [16, 64] {
             let e = refusal(
                 &nested("block~ 8", &delay_sub("q", &format!("block~ {}", m), "0")),
@@ -279,10 +328,7 @@ fn a_larger_block_inside_a_canvas_below_one_tick_is_refused() {
             );
             assert!(
                 e.contains(&format!(
-                    "`block~ {}` canvas inside a canvas below one tick (`block~ 8`)",
-                    m
-                )) || e.contains(&format!(
-                    "(`block~ {}`) inside one of a smaller block (`block~ 8`)",
+                    "is a delay line beside a `block~ {}` canvas inside a canvas of a smaller block (`block~ 8`)",
                     m
                 )),
                 "{:?} {}: {}",

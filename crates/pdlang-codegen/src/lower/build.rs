@@ -548,6 +548,11 @@ fn build_graph_module_inner<'ctx>(
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
+    // libpd / pdlang mode: each signal `inlet~` of a canvas of a larger block inside a canvas below one tick is the
+    // block unit that delays its input (`unit/nest.rs`); the control plans read the patch with the `inlet~`.
+    let lagged = super::unit::nest::lag_inlets(patch);
+    let ctl_patch = patch;
+    let patch = lagged.as_ref().unwrap_or(patch);
     let dac = bgm_dac(patch)?;
     // Pd's "DSP loop detected": a true signal loop is refused before any tree is walked (it would recurse without end).
     super::delay::signal_loop_check(patch)?;
@@ -557,9 +562,9 @@ fn build_graph_module_inner<'ctx>(
     // The control plans see the test-only identity unit as the signal class it stands in for (the control crate's
     // class table does not know it).
     #[cfg(test)]
-    let srp = bgm_plans(&super::unit::as_known_class(patch), abi)?;
+    let srp = bgm_plans(&super::unit::as_known_class(ctl_patch), abi)?;
     #[cfg(not(test))]
-    let srp = bgm_plans(patch, abi)?;
+    let srp = bgm_plans(ctl_patch, abi)?;
     bgm_tabsends(patch, &srp)?;
     let has_print = bgm_plan_prints(&srp.ctl);
     let (sig_l, sig_r) = bgm_roots(

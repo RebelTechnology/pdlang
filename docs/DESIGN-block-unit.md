@@ -1126,7 +1126,7 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
   writer (`psub_delwf1`, `psub_delwf8`) and a delay a metro changes (`psub_delmsg1`); the corpus operator beside its driver
   (`q1_op1fb`). Unit tests: the lag against the source's formula for N = 1 .. 64 and both orders, the rendered lag of both
   orders at N = 1 .. 32 and 0, 3 and 24 samples, each class's samples under `block~ 1`, `8`, `32` equal to `block~ 64`'s.
-- **Nested.** A canvas below one tick may hold sub-patches; libpd and pdlang mode build two shapes, hvcc mode is unchanged
+- **Nested.** A canvas below one tick may hold sub-patches; libpd and pdlang mode build three shapes, hvcc mode is unchanged
   (it never reads `block~`).
   - *A plain sub-patch or abstraction instance* (no `block~` / `switch~` of its own), any depth. Pd's `ugen_done_graph`
     (`src/d_ugen.c` 1162-1168: `calcsize = parent_vecsize`, `period = frequency = 1`) gives a canvas without `block~` its
@@ -1143,15 +1143,30 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
     times a tick, so the inner runs `64 / M` times a tick on consecutive samples, each run at the place of its box in the
     outer's sort. Both lower inline, each object at its own canvas's block length (`sub_tick_of_canvas` stops at the
     inner's `block~`): the inner's delay lines take `M`, its `osc~` rounds every `M` samples. Each canvas's own check
-    applies: the inner one's owner walk stops at an owner below one tick of a block at least `M`, the outer one's at the
-    root.
+    applies: the inner one's owner walk stops at an owner below one tick, the outer one's at the root.
+  - *A `block~ M` canvas inside a `block~ N` canvas, `N < M <= 64`* (`unit/nest.rs`). `ugen_done_graph` gives the inner
+    canvas `period = M / N` (`src/d_ugen.c` 1141-1154): `block_prolog` runs it on the first of every `M / N` runs of the
+    outer (its phase counts from the start of DSP), over `M` samples. Its `inlet~` (`vinlet_dspprolog`, `src/g_io.c`)
+    collects the outer's samples into a buffer and hands the run the newest `M`, of which only the first `N` of the run's
+    window have arrived, so the window starts `M - N` samples back; its `outlet~` (`voutlet_dspepilog`) hands the outer the
+    run's samples `N` at a time from the same run on, so the output has no latency (measured: `osc~ 440` in `block~ 32`,
+    `64` in `block~ 16` and in `block~ 128` in `block~ 32` is the plain cosine from sample 0; `lop~` of a root `osc~`
+    through `block~ 32` in `block~ 16` is 16 samples late). With `M <= 64` every run falls inside one tick, after its
+    messages, so the inner canvas's per-sample objects compute what Pd computes when they run sample by sample in the
+    outer's loop on an input `M - N` samples late. So each signal `inlet~` of the inner canvas lowers as a block unit of
+    one inlet that delays the tick's vector by `M - N` samples (the unit's second output keeps the last tick's input),
+    the renamed box `lagged inlet~` only the signal lowering sees (the control plans and the class check read the
+    `inlet~`); the canvas is otherwise inline, its delay lines and `osc~` at `M` (`sub_tick_of_canvas` stops at its
+    `block~`; `M = 64` is the root's length). The lag composes: `block~ 32` in `block~ 8` in `block~ 16` reads 24 late.
   - *Stays refused*, positioned at the outer `block~`, or at the inner one when its check runs first, each text naming both
-    block sizes: a `block~ M` with `M > N` (a block larger than its owner's, which Pd buffers up with a latency; `block~ 64`
-    in `block~ 32` too); a `switch~` or a reblocking `block~` (an overlap, resampling) in a sub-patch of the canvas ("the
-    sub-patch's block length is not built" / "reblocks it again"); and a canvas below one tick inside a reblocked canvas of
-    64 or more (`block~ 8` in `block~ 128`). The larger-inner shape needs Pd's up-buffer: the `inlet~` / `outlet~` of a
-    canvas whose block is larger than its parent's collect and emit through a ring (the region unit's ring, BT4), which the
-    sub-tick lowering has no place for.
+    block sizes: a `block~ M` with `M > 64` (Pd runs it once every `M / N` runs of its owner over `M` samples, ahead of the
+    ticks whose messages those samples should see: "Pd runs it once every ... which is not built (a block up to 64 is)");
+    a delay line in a canvas below one tick beside a lagged `inlet~` (the unit cuts the tick, whose segments read every
+    line before any is written: "is a delay line beside a `block~ M` canvas"); a message into a lagged `inlet~` ("takes a
+    message"); a `switch~` or a reblocking `block~` (an overlap, resampling) in a sub-patch of the canvas ("the
+    sub-patch's block length is not built" / "reblocks it again" / "a block larger than its owner's" for a larger block
+    with an overlap); and a canvas below one tick inside a reblocked canvas of 64 or more (`block~ 8` in `block~ 128`,
+    `block~ 8` in a `block~ 64` that is inside `block~ 16`).
   - *Rows* (`tests/cases/subtick.mk`, both pd modes, `exact` + `trace`): `psub_nest32` / `psub_nest8` (a plain `[pd inner]`
     holding `lop~ 3000` in `block~ 32` / `8`), `psub_nestosc8` (an exact `osc~` and `lop~` in the plain sub-patch),
     `psub_nestdel8` (a `delread~` behind its `delwrite~` in the plain sub-patch), `psub_nest2lv4` (two levels of plain
@@ -1159,8 +1174,13 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
     `psub_nestb16` (`block~ 16` in `block~ 32`), `psub_nestb8` (`block~ 8` in `block~ 32`, a `$0` delay line inside). Unit
     tests (`unit/subtick_tests.rs`): the delay line one and two plain levels down renders the samples of the same line in the
     canvas itself, lag `N + 1`, at N = 1, 8, 32; `block~ M` in `block~ N` (8 in 32, 16 in 32, 1 in 4, 8 in 8) renders as the
-    `block~ M` canvas directly under the root, lag `M + 1`; `block~ 16` / `64` in `block~ 8` and a `switch~` sub-patch
-    refused.
+    `block~ M` canvas directly under the root, lag `M + 1`; a pass-through `block~ M` in `block~ N` (16 and 64 in 8, 32
+    in 16, 8 in 4, 32 in 1) renders the ramp `M - N` samples late; `block~ 128`, `block~ 16 2` and a delay line in
+    `block~ 16` / `64` in `block~ 8`, and a `switch~` sub-patch, refused. The larger-inner rows (`tests/cases/nestmn.mk`,
+    both pd modes, `exact` + `trace`): `pnst_osc32in16` (`osc~ 440` in `block~ 32` in `block~ 16`), `pnst_lop32in16` (a
+    root FM `osc~` through the inner `inlet~` and `lop~`, plus the outer's own copy), `pnst_lop8in4` (`block~ 8` in
+    `block~ 4`), `pnst_lop64in16` (`block~ 64` in `block~ 16`, 48 late), `pnst_2lv32in8` (`block~ 32` in `block~ 8` in
+    `block~ 16`); unit tests `unit/nest_tests.rs` (which `inlet~` is lagged and by how much; the message refusal).
 
 *BT5b17 (`cos~` and the never-fires drop in a reblocked canvas: `qtfm1`'s spectral blur `abs_monoblur4096`).* hvcc mode
 unchanged (it never reads `block~`). The abstraction is a `block~ 4096 4 1` canvas: a windowed `rfft~ -> /~ -> tabsend~`, a

@@ -40,6 +40,7 @@ use super::super::{
     PointerValue, Signal,
 };
 use super::fft::{elem, for_range, load_f, store_f};
+use super::nest;
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
@@ -527,7 +528,7 @@ pub(in crate::lower) fn sub_tick_of_canvas(patch: &Patch, c: usize) -> Option<us
 }
 
 /// The `block~` / `switch~` boxes of canvas `k`.
-fn blocks_of(patch: &Patch, k: usize) -> Vec<&pdparse::Node> {
+pub(in crate::lower) fn blocks_of(patch: &Patch, k: usize) -> Vec<&pdparse::Node> {
     patch
         .nodes
         .iter()
@@ -1295,12 +1296,30 @@ fn delay_table_name(n: &pdparse::Node) -> Option<&str> {
     }
 }
 
-/// The refusal of signal object `s`, in a sub-patch whose `block~` / `switch~` boxes `own` do not make a canvas below
-/// one tick of a block length at most `n`, the block length of the canvas below one tick that holds it.
+/// The refusal of signal object `s`, in a sub-patch whose `block~` / `switch~` boxes `own` do not make a canvas Pd runs
+/// in step with the ticks ([`nest::nest_block_n`]) inside the canvas below one tick, of block length `n`, that holds it.
 fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String {
     let name = s.name.strip_prefix("@let ").unwrap_or(&s.name);
     match own {
         [o] if o.name == "block~" => match o.args.first() {
+            Some(Arg::Num(m))
+                if *m > TICK as f64
+                    && o.args.len() == 1
+                    && m.fract() == 0.0
+                    && (*m as u64).is_power_of_two() =>
+            {
+                format!(
+                "`{}` (node {}) is in a `block~ {}` canvas inside a canvas below one tick (`block~ {}`): Pd runs it once \
+                 every {} runs of its owner over {} samples, ahead of the ticks whose messages they hold, which is not \
+                 built (a block up to 64 is)",
+                name,
+                s.index,
+                m,
+                n,
+                *m as usize / n,
+                m
+                )
+            }
             Some(Arg::Num(m)) if *m > n as f64 => format!(
                 "`{}` (node {}) is in a `block~ {}` canvas inside a canvas below one tick (`block~ {}`): a block larger \
                  than its owner's (Pd buffers it up, with a latency) is not built",
@@ -1374,7 +1393,9 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     // A plain sub-patch (or abstraction) below the canvas runs at its block length `N` inside the canvas's run, so it
     // lowers inline. A sub-patch whose own `block~ M` has `M <= N` is a canvas below one tick of its own, which Pd runs
     // `N / M` times a run of this one: its objects run sample by sample in the same order, and its own check holds it
-    // to the rules of such a canvas. Any other `block~` / `switch~` between a signal object and this canvas is refused.
+    // to the rules of such a canvas. One with `N < M <= 64` Pd runs once every `M / N` runs of its owner, with its
+    // `inlet~`s `M - N` samples late (`nest.rs`). Any other `block~` / `switch~` between a signal object and this canvas
+    // is refused.
     let n_here = sub_tick_n(b).unwrap_or(0);
     for s in signal.iter().filter(|n| canvas_of(n.index) != c) {
         let mut k = canvas_of(s.index);
@@ -1383,7 +1404,7 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
             let own = blocks_of(p, k);
             if !own.is_empty() {
                 let m = match own.as_slice() {
-                    [o] => sub_tick_n(o).filter(|m| *m <= n_here),
+                    [o] => nest::nest_block_n(o),
                     _ => None,
                 };
                 if m.is_none() {
@@ -1405,8 +1426,17 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     }) {
         return Err(err(b, SWITCH_TWO_REFUSAL));
     }
+    if let Some(e) = nest::inlet_refusal(p, &|k| k != c && within(p, k, c), &is_signal) {
+        return Err(err(b, &e));
+    }
+    if let Some(e) = nest::delay_refusal(p, &|k| within(p, k, c), &|d| {
+        d.kind == NodeKind::Object && is_delay_class(&d.name)
+    }) {
+        return Err(err(b, &e));
+    }
     // An owner canvas with a `block~` / `switch~` of its own gives this one a block length of its own to divide: built
-    // only when the owner is itself below one tick with a block at least this one's.
+    // only when the owner is itself below one tick (with a block at least this one's, or a smaller one, which Pd runs
+    // this canvas once every `N / M` runs of, `nest.rs`).
     let mut k = c;
     let mut hops = 0;
     while k != 0 {
@@ -1424,21 +1454,10 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         }
         let own = blocks_of(p, k);
         if let [o] = own.as_slice() {
-            // An owner below one tick of a block length at least this one's runs this canvas `N / M` times a run of its
-            // own; its check holds the canvases above it.
-            match sub_tick_n(o) {
-                Some(n) if n >= n_here => break,
-                Some(n) => {
-                    return Err(err(
-                        b,
-                        &format!(
-                            "a canvas below one tick (`block~ {}`) inside one of a smaller block (`block~ {}`): a block \
-                             larger than its owner's (Pd buffers it up, with a latency) is not built",
-                            n_here, n
-                        ),
-                    ))
-                }
-                None => {}
+            // An owner below one tick runs this canvas `N / M` times a run of its own, or, with a smaller block, once
+            // every `M / N` runs (`nest.rs`); its check holds the canvases above it.
+            if sub_tick_n(o).is_some() {
+                break;
             }
         }
         if !own.is_empty() {
