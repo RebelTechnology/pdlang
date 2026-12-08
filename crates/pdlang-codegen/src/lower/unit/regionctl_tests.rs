@@ -5,7 +5,8 @@
 //! filter's main inlet with no signal into it through its value cell, a float Pd ignores (into a filter's signal inlet
 //! a signal feeds) dropped, a `[clear(` (with or without arguments) into `lop~` / `hip~` / `bp~` / `vcf~` through its
 //! count carrier (also through a receive, beside floats Pd ignores), a `set` into a filter's float inlet or `lop~`'s
-//! signal cutoff as Pd's post (also through a receive only such boxes send to), and every other message into a signal object keeps its refusal text
+//! signal cutoff as Pd's post (also through a receive such boxes of one or more selectors send to, beside floats,
+//! with other targets or a second receive of the name), and every other message into a signal object keeps its refusal text
 //! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
 //! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
 //! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, and `tests/cases/regfctl.mk`'s, `regfmeth.mk`'s and `regmsg.mk`'s
@@ -428,20 +429,67 @@ fn a_set_through_a_receive_into_a_filter_float_inlet_in_a_region_builds() {
             );
         }
     }
-    // The same receive with a float or another selector also sent to the name keeps its refusal (Pd sets the cutoff
-    // with the float; the desugar posts for one selector only).
+    // The same receive with a float (Pd sets the cutoff with it, through the coefficient cells) or another selector
+    // (its own post) also sent to the name builds, into `hip~`'s float cutoff and `lop~`'s signal cutoff; a `bang`
+    // beside the `set`s (a built-in selector the inlet reads otherwise) keeps the refusal.
     let x = SUB_BASE + 3;
-    for extra in ["#X msg 400 10 500;\n", "#X msg 400 10 foo 3;\n"] {
+    for (class, extra, builds) in [
+        ("hip~", "#X msg 400 10 500;\n", true),
+        ("lop~", "#X msg 400 10 500;\n", true),
+        ("hip~", "#X msg 400 10 foo 3;\n", true),
+        ("lop~", "#X msg 400 10 clear;\n", true),
+        ("hip~", "#X msg 400 10 bang;\n", false),
+    ] {
         let top = format!(
             "{}{}#X obj 400 40 s x;\n#X connect 7 0 8 0;\n",
             set_to_x, extra
         );
         let inner = format!(
-            "#X obj 10 40 hip~ 50;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n",
-            THROUGH
+            "#X obj 10 40 {} 50;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n",
+            class, THROUGH
         );
         for mode in MODES {
-            assert_msg_refusal(&region(&inner, &top), mode, "hip~", x);
+            if builds {
+                assert_eq!(
+                    lower(&region(&inner, &top), mode),
+                    Ok(()),
+                    "{:?}: {} {}",
+                    mode,
+                    class,
+                    extra
+                );
+            } else {
+                assert_msg_refusal(&region(&inner, &top), mode, class, x);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mixed_receive_with_another_target_in_a_region_builds() {
+    // The root's `[set 3(` and `[500(` through `[s x]` into a receive of the canvas that feeds `hip~`'s cutoff and a
+    // `[print R]` (Pd hands the `set` to the print and posts for the inlet), or a second receive of the name in the
+    // canvas into `lop~`'s cutoff beside it.
+    let top = "#X msg 200 10 set 3;\n#X obj 200 40 s x;\n#X msg 300 10 500;\n#X obj 300 40 s x;\n\
+               #X connect 3 0 4 0;\n#X connect 5 0 6 0;\n";
+    let print = format!(
+        "#X obj 10 40 hip~ 50;\n#X obj 100 40 r x;\n#X obj 100 70 print R;\n{}#X connect 4 0 3 1;\n\
+         #X connect 4 0 5 0;\n",
+        THROUGH
+    );
+    let two = format!(
+        "#X obj 10 40 hip~ 50;\n#X obj 100 40 r x;\n#X obj 10 70 lop~ 3000;\n#X obj 200 40 r x;\n\
+         #X connect 0 0 3 0;\n#X connect 3 0 5 0;\n#X connect 5 0 1 0;\n#X connect 4 0 3 1;\n#X connect 6 0 5 1;\n"
+    );
+    for mode in MODES {
+        for inner in [&print, &two] {
+            assert_eq!(
+                lower(&region(inner, top), mode),
+                Ok(()),
+                "{:?}: {}",
+                mode,
+                inner
+            );
         }
     }
 }

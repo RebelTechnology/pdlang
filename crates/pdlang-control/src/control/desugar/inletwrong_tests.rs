@@ -94,11 +94,25 @@ fn a_set_through_a_receive_into_a_filter_float_inlet_is_pds_post_in_place_of_the
 
 #[test]
 fn a_receive_other_messages_or_names_reach_keeps_its_edge() {
-    let rows: [(&str, usize, &[&str], &str); 6] = [
-        // a float beside the `set` (Pd sets the cutoff with it)
-        ("hip~ 200", 1, &["set 3", "500"], ""),
-        // two selectors
-        ("hip~ 200", 1, &["set 3", "foo 3"], ""),
+    // A float beside the `set` (Pd sets the cutoff with it), or two selectors: the receive keeps its edge, and each
+    // posting sender's edge into its `[s hx]` takes the post and the `[print got]` in the receive's order.
+    for mode in PD_MODES {
+        for (senders, posts) in [(&["set 3", "500"][..], 1), (&["set 3", "foo 3"], 2)] {
+            let p = patch("hip~ 200", 1, senders, "", mode);
+            let q = pd_filter_inlet_wrong(&p);
+            assert!(into_filter(&q), "{mode:?} {senders:?}: the edge stays");
+            assert_eq!(
+                q.nodes.len(),
+                p.nodes.len() + 3 * posts,
+                "{mode:?} {senders:?}: a post per posting sender"
+            );
+            assert!(
+                q.edges.iter().any(|e| e.src_node == 5 && e.dst_node == 4),
+                "{mode:?} {senders:?}: the set reaches the print"
+            );
+        }
+    }
+    let rows: [(&str, usize, &[&str], &str); 4] = [
         // a built-in selector the inlet reads, and a float alone
         ("hip~ 200", 1, &["bang"], ""),
         ("hip~ 200", 1, &["500"], ""),

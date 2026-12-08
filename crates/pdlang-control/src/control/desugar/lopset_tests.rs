@@ -1,8 +1,10 @@
 //! A message `lop~`'s signal cutoff inlet has no method for, and a receive that mixes such messages with floats, in
-//! libpd / pdlang mode ([`pd_filter_inlet_wrong`], [`mixed_receive_inlet_wrong`]). Pd's inlet posts `inlet: expected
-//! 'signal' but got '<sel>'` for `lop~` (`expected 'float'` for `hip~` / `bp~` / `vcf~`), and a receive hands each
-//! message on unchanged: in a mixed receive the posting senders' edges into their `[s NAME]` take the hidden post,
-//! the float senders keep the receive's path. The rows vs libpd: the compliance suite's `tests/cases/lopset.mk`.
+//! libpd / pdlang mode ([`pd_filter_inlet_wrong`], [`mixed_receive_inlet_wrong`], [`spread_receive_inlet_wrong`]).
+//! Pd's inlet posts `inlet: expected 'signal' but got '<sel>'` for `lop~` (`expected 'float'` for `hip~` / `bp~` /
+//! `vcf~`), and a receive hands each message on unchanged: in a mixed receive the posting senders' edges into their
+//! `[s NAME]` take the hidden post (and, for a name whose receives have other targets, those targets in Pd's order),
+//! the float senders keep the receive's path. The rows vs libpd: the compliance suite's `tests/cases/lopset.mk` and
+//! `tests/cases/mixrecv.mk`.
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -151,35 +153,98 @@ fn a_mixed_receive_posts_for_its_set_senders_and_keeps_its_floats() {
     }
 }
 
+/// The targets of `src`'s edges in their order: `post <body>` for a hidden post, else `<node>:<inlet>`.
+fn targets(p: &Patch, src: usize) -> Vec<String> {
+    p.edges
+        .iter()
+        .filter(|e| e.src_node == src)
+        .map(|e| {
+            let post = p.edges.iter().find(|x| x.src_node == e.dst_node);
+            match (p.node(e.dst_node), post.and_then(|x| p.node(x.dst_node))) {
+                (Some(t), Some(m)) if t.name == "t" && m.name == "msg" && m.body[0] == "inlet:" => {
+                    format!("post {}", m.body.join(" "))
+                }
+                _ => format!("{}:{}", e.dst_node, e.dst_inlet),
+            }
+        })
+        .collect()
+}
+
 #[test]
-fn a_mixed_receive_another_target_or_receive_reaches_keeps_its_senders() {
-    let rows: [(&str, &str); 4] = [
-        // the receive also feeds a `[print got]` (node 8), which Pd hands the `set` too
-        ("hip~ 20", "#X obj 0 0 print got;\n#X connect 3 0 8 0;\n"),
-        // a second receive of the name (its `[print]` would get the `set`)
-        (
-            "lop~ 200",
-            "#X obj 0 0 r hx;\n#X obj 0 0 print got;\n#X connect 8 0 9 0;\n",
-        ),
-        // the receive feeds a second filter inlet
-        ("hip~ 20", "#X obj 0 0 hip~ 50;\n#X connect 3 0 8 1;\n"),
-        // another box names the receive
-        ("hip~ 20", "#X obj 0 0 print hx;\n"),
-    ];
+fn a_mixed_receive_with_another_target_or_receive_spreads_its_posting_senders() {
+    const HIP: &str = "post inlet: expected 'float' but got 'set'";
     for mode in PD_MODES {
-        for (filter, extra) in rows {
-            let p = patch(filter, 1, &["set 3", "2000"], extra, mode);
-            let q = pd_filter_inlet_wrong(&p);
-            assert!(
-                has_edge(&q, 4, 5, 0),
-                "{mode:?} {filter} {extra}: the set keeps its send"
-            );
-            assert_eq!(
-                q.nodes.len(),
-                p.nodes.len(),
-                "{mode:?} {extra}: no hidden post"
-            );
-        }
+        // the receive also feeds a `[print got]` (node 8, its edge the earlier one), which Pd hands the `set` too,
+        // before the filter's post
+        let q = pd_filter_inlet_wrong(&patch(
+            "hip~ 20",
+            1,
+            &["set 3", "2000"],
+            "#X obj 0 0 print got;\n#X connect 3 0 8 0;\n",
+            mode,
+        ));
+        assert_eq!(targets(&q, 4), ["8:0", HIP], "{mode:?}: print");
+        assert!(!has_edge(&q, 4, 5, 0), "{mode:?}: the set leaves its send");
+        assert!(has_edge(&q, 6, 7, 0), "{mode:?}: the float keeps its send");
+        assert_eq!(
+            targets(&q, 3),
+            ["8:0", "1:1"],
+            "{mode:?}: the receive's edges"
+        );
+        // a second receive of the name (node 8, created later, so Pd calls it first) into a `[print got]` (9)
+        let q = pd_filter_inlet_wrong(&patch(
+            "lop~ 200",
+            1,
+            &["set 3", "2000"],
+            "#X obj 0 0 r hx;\n#X obj 0 0 print got;\n#X connect 8 0 9 0;\n",
+            mode,
+        ));
+        assert_eq!(
+            targets(&q, 4),
+            ["9:0", &format!("post {LOP_POST}")],
+            "{mode:?}: second receive"
+        );
+        // the receive feeds a second filter inlet first (its edge is the earlier one): two posts in that order
+        let q = pd_filter_inlet_wrong(&patch(
+            "hip~ 20",
+            1,
+            &["set 3", "2000"],
+            "#X obj 0 0 lop~ 50;\n#X connect 3 0 8 1;\n",
+            mode,
+        ));
+        assert_eq!(
+            targets(&q, 4),
+            [&format!("post {LOP_POST}"), HIP],
+            "{mode:?}: two filters"
+        );
+        // two selectors and no float: each sender posts its own
+        let q = pd_filter_inlet_wrong(&patch("hip~ 20", 1, &["set 3", "clear"], "", mode));
+        assert_eq!(targets(&q, 4), [HIP], "{mode:?}: set");
+        assert_eq!(
+            targets(&q, 6),
+            ["post inlet: expected 'float' but got 'clear'"],
+            "{mode:?}: clear"
+        );
+        assert!(
+            has_edge(&q, 3, 1, 1),
+            "{mode:?}: the receive keeps its edge"
+        );
+    }
+}
+
+#[test]
+fn a_mixed_receive_another_box_names_keeps_its_senders() {
+    for mode in PD_MODES {
+        let p = patch(
+            "hip~ 20",
+            1,
+            &["set 3", "2000"],
+            "#X obj 0 0 print hx;\n",
+            mode,
+        );
+        let q = pd_filter_inlet_wrong(&p);
+        assert!(has_edge(&q, 4, 5, 0), "{mode:?}: the set keeps its send");
+        assert_eq!(q.nodes.len(), p.nodes.len(), "{mode:?}: no hidden post");
         // a receive into a non-filter inlet (lop~'s signal input 0)
         let p = patch("lop~ 200", 0, &["set 3", "2000"], "", mode);
         assert_eq!(
