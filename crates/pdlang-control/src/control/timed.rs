@@ -9,17 +9,17 @@ use super::{
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
 
+/// A `set` into `threshold~` on the timed plan, per mode.
+#[cfg(test)]
+#[path = "thset_tests.rs"]
+mod thset_tests;
+
 /// The TIMED static class runs on the pre-queue control
 /// schedule ([`Sim`], a `Patch`), BEFORE the run-time queue's bodies exist, so it never meets a [`QStmt::Loop`] in
 /// the real pipeline. For symmetry with the other flat-body analyses (work point 3) it still REFUSES a body holding a
 /// loop with its own name, exercised by a hand-built test plan: TIMED's symbolic-timestamp decision tree has no
 /// finite unrolling of a run-time-counted loop, so it could not place its sends in time. Never treats the body as
 /// run once.
-/// A `set` into `threshold~` on the timed plan, per mode.
-#[cfg(test)]
-#[path = "thset_tests.rs"]
-mod thset_tests;
-
 #[cfg(test)]
 pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body).then(|| {
@@ -215,14 +215,14 @@ pub(super) fn timed_eligible(patch: &Patch) -> bool {
         })
 }
 
-/// `threshold~`'s creation args as `sSchmitt_init` stores them [T1 T3]: `$1..$4` =
-/// trigValue, trigDebounce, restValue, restDebounce (`@hv_arg` default 0, C float literals);
-/// the dead times clamped `>= 0`. A dead time whose `(int)(deb * sr / 1000)` overflows an int at
-/// 192 kHz is C UB in hvcc: refused.
 /// Pd's post (`error: ...`) for a `threshold~` `set` without four leading floats (`pd_typedmess`'s `badarg`,
 /// `m_class.c`).
 pub(super) const THR_SET_BADARG: &str = "bad arguments for message 'set' to object 'threshold~'";
 
+/// `threshold~`'s creation args as `sSchmitt_init` stores them [T1 T3]: `$1..$4` =
+/// trigValue, trigDebounce, restValue, restDebounce (`@hv_arg` default 0, C float literals);
+/// the dead times clamped `>= 0`. A dead time whose `(int)(deb * sr / 1000)` overflows an int at
+/// 192 kHz is C UB in hvcc: refused.
 pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), String> {
     if n.args.len() > 4 {
         return Err(cerr(n, SIGCTL_ARGS_REFUSAL));

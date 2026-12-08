@@ -527,6 +527,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `int` / `i` as Pd's pdint_float (libpd / pdlang): a value in (-1, 0) or -0 gives +0, static schedule and run-time queue | PASS |
 | `send NAME` into `f` / `float` / `int` / `i` (libpd / pdlang): the value (an `int`'s truncated) to NAME's receives; Pd's no-such-object post | PASS |
 | `symbol S` into `f` / `float` (libpd / pdlang): strtod's value stored and output, else Pd's couldn't-convert post; into `int` Pd's no-method post | PASS |
+| `f` / `float` / `i` / `int` (libpd / pdlang): Pd's no-method post for another selector, `inlet: expected 'float'` for a symbol into the right inlet | PASS |
+| A constant `send NAME` message into `f` / `float` / `int` counts as a sender of NAME: `[r NAME]` kept under a listed receive rule (queue) | PASS |
+| That `send NAME` shape on the static loadbang schedule; a selector into `[f]` / `[float 0]` (may be a GUI's cell) | refused |
 | A synchronous message loop past Pd's 1000 nested outlet calls (libpd / pdlang, queue): `error: stack overflow`, the event's later sends dropped | PASS |
 | `--max-message-depth=<n>` sets that loop's limit, 1..1000 (libpd / pdlang); 128 on thumbv7em, else 1000; hvcc mode ignores it | PASS |
 | A duplicate `s~` / `catch~` name binds Pd's first-created object (a later `catch~` outputs zero); no `multiply defined` warning | PASS |
@@ -535,7 +538,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control `log` as Pd's binop: the base from its right inlet or argument (<= 0: natural log), a bang re-outputs; static and run-time | PASS |
 | A float into an `rpole~` `rzero~` `cpole~` `czero~` (`_rev`) inlet sets its scalar; a `biquad~` list as `sigbiquad_list`, Pd's kernel | PASS |
 | `biquad~` `set` / `clear` (its state words), `noise~` `seed`, static schedule and run-time queue | PASS |
-| `threshold~` `ft1` (the state) and a `set` at load (the creation arguments); a later `set` is ignored | PASS |
+| `threshold~` `ft1` (the state) and `set` at load or from the timed plan (Pd's `lo > hi` clamp; without four floats Pd's post, no change) | PASS |
 | `delwrite~` `clear` in libpd / pdlang mode | refused |
 | Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
 | A fed `tgl` as Pd's: a bang sends the record's nonzero (arg 14 of 14; a 0 is 1) when off or NaN, else +0; a float is stored and sent | PASS |
