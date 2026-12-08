@@ -5462,14 +5462,25 @@ list objects copy atoms in and out (src/x_list.c `alist_*`), so in the pd modes 
 message boxes of constant atoms (no `$` argument, `,` or `;`) feed its right inlet: the stored list is the creation
 atoms or the list one of those boxes sent last (`alist_list` / `alist_anything`), and a cell holds which, read with
 one branch per list where the store's list is used. The left inlet takes the list method and `send NAME` as above (the
-receives in Pd's bind order, newest-created first; a table's name is its `garray` list); every other method, a
-`send` to a name no receive or table is bound to and any other right-inlet message are refused with
-`PD_LSTORE_QUEUE_REFUSAL` and the cause. When every store's left inlet takes only such constant boxes, each holding a
-`send` exactly `[send NAME(`, the names are known before the run (`msg::pd_list_store_sends_known`): the queue counts
-them as in-patch senders, and the no-sender proof rule (section 20) holds for the patch's other receives, so a plain
+receives in Pd's bind order, newest-created first; a table's name is its `garray` list), and `get` with one or two
+constant floats: each stored list's slice is known at compile time (`qsim.rs` `pd_list_store_get_range`, item 1's
+rules), out of outlet 0 as a list, or a bang out of outlet 1 for a range outside that list. Every other method
+(`append`, `prepend`, `insert`, `delete`, `set`: they make a list the finite set of constant lists does not hold), a
+`get` of other atoms, a `send` to a name no receive or table is bound to and any other right-inlet message are
+refused with `PD_LSTORE_QUEUE_REFUSAL` and the cause, which the `-Wunsent-receive` warning of the patch's host receive
+repeats. When every store's left inlet takes only such constant boxes, each holding a `send` exactly `[send NAME(`,
+or objects whose messages never carry the `send` selector, the names are known before the run
+(`host.rs` `pd_list_store_sends_known_q`, over `msg::pd_list_store_sends_known`): those objects are a `trigger` with
+no `anything` / `pointer` outlet, `bang`, `float`, `int`, `loadbang`, `metro`, `delay`, and a receive no object of
+the patch sends to (its host messages carry only the selectors of the `route` boxes it feeds, and a host `send`
+reaching the store has a run-time name, so that message's arm is refused and left out). The queue counts the names
+as in-patch senders, and the no-sender proof rule (section 20) holds for the patch's other receives, so a plain
 `[r pin]` is a host receiver (`host.rs` `connected_plain_recvs`; the receives of the store's names are no host
-receivers). A store whose `send` name may be chosen at run time keeps every receive unproven, as before.
+receivers), whether it feeds the store through a message box, a `[t b]` or straight. A store whose `send` name may
+be chosen at run time (a `[t a]`, a receive an in-patch `s` sends to, any other object into its left inlet) keeps
+every receive unproven.
 
 hvcc mode keeps every refusal. Unit tests: `control/lstpd_tests.rs`, `control/lssend_tests.rs`,
-`listprep_cl0_tests.rs` (the split point) and `lower/queue_delivery_tests.rs` `pd_list_store_send_runtime_list`; the
-suite's `tests/cases/lstpd.mk` and `tests/cases/lssend.mk`, `exact` + `trace` vs libpd in both pd modes.
+`control/lsqueue_tests.rs` (a bang through a receive or a trigger, `get`), `listprep_cl0_tests.rs` (the split point)
+and `lower/queue_delivery_tests.rs` `pd_list_store_send_runtime_list`; the suite's `tests/cases/lstpd.mk`,
+`tests/cases/lssend.mk` and `tests/cases/lsqueue.mk`, `exact` + `trace` vs libpd in both pd modes.

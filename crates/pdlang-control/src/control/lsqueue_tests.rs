@@ -116,7 +116,9 @@ fn get_body(msgs: &[&str]) -> String {
 /// negative count runs to the end, and a range outside the list is a bang out of outlet 1.
 #[test]
 fn get_with_constant_floats() {
-    let msgs = ["get 1 2", "get 0 -1", "get 3 1", "get 2", "get -1 1", "get 3 -1"];
+    let msgs = [
+        "get 1 2", "get 0 -1", "get 3 1", "get 2", "get -1 1", "get 3 -1",
+    ];
     for mode in PD_MODES {
         let p = pt(&get_body(&msgs), mode);
         let order = [

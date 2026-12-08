@@ -265,7 +265,9 @@ fn never_sends_selector(n: &Node, sent: &HashSet<String>) -> bool {
             Arg::Num(_) => true,
         }),
         "bang" | "b" | "float" | "f" | "int" | "i" | "loadbang" | "metro" | "delay" | "del" => true,
-        _ if is_recv_obj(n) => matches!(qbus_name(n), Ok(nm) if !nm.is_empty() && !sent.contains(&nm)),
+        _ if is_recv_obj(n) => {
+            matches!(qbus_name(n), Ok(nm) if !nm.is_empty() && !sent.contains(&nm))
+        }
         _ => false,
     }
 }
