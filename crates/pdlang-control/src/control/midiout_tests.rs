@@ -601,3 +601,169 @@ fn pd_midiout_port_empty_and_one_symbol_lists_post_bang_and_symbol() {
         ]
     );
 }
+
+/// hvcc mode: a symbol controller of `ctlout` is the `[f \$1]`'s hash, which goes out as the controller until one
+/// comes in; the host gets the float of the hash's bits (`hv_msg_getFloat` of hvcc's hash element). A symbol channel
+/// (`ctlout 7 foo`, `noteout foo`, `bendout foo`, ...) is 0 until a channel comes in, as hvcc's `[- 1]` drops the
+/// hash (tests/cases/msym.mk's rows vs hvcc's own C).
+#[test]
+fn hv_midi_out_symbol_arguments() {
+    let hv = crate::pdparse::CompatMode::Hvcc;
+    let foo = format!("{}", f32::from_bits(hv_hash_str("foo")));
+    assert_eq!(
+        sends_in(
+            hv,
+            &at_load("ctlout foo", &[(0, "64"), (0, "65 9 2"), (0, "66")])
+        ),
+        [
+            format!("e5e2a040: 64 {foo} 0"),
+            "e5e2a040: 65 9 1".to_string(),
+            "e5e2a040: 66 9 1".to_string()
+        ]
+    );
+    assert_eq!(
+        sends_in(hv, &at_load("ctlout foo", &[(1, "5"), (0, "64")])),
+        ["e5e2a040: 64 5 0"]
+    );
+    assert_eq!(
+        sends_in(hv, &at_load("ctlout 7 foo", &[(0, "64"), (0, "65 9 2")])),
+        ["e5e2a040: 64 7 0", "e5e2a040: 65 9 1"]
+    );
+    assert_eq!(
+        sends_in(
+            hv,
+            &at_load("noteout foo", &[(0, "60 100"), (0, "62 90 3"), (0, "64")])
+        ),
+        [
+            "0d1d4ac2: 60 100 0",
+            "0d1d4ac2: 62 90 2",
+            "0d1d4ac2: 64 90 2"
+        ]
+    );
+    assert_eq!(
+        sends_in(hv, &at_load("bendout foo", &[(0, "100")])),
+        ["e8458013: 8292 0"]
+    );
+    assert_eq!(
+        sends_in(hv, &at_load("pgmout foo", &[(0, "5")])),
+        ["8753e39e: 4 0"]
+    );
+    assert_eq!(
+        sends_in(hv, &at_load("touchout foo", &[(0, "50")])),
+        ["476d4387: 50 0"]
+    );
+    assert_eq!(
+        sends_in(hv, &at_load("polytouchout foo", &[(0, "50 60")])),
+        ["d5aca9d1: 50 60 0"]
+    );
+}
+
+/// The pd modes: every MIDI class but `ctlin`, `midiin` and `midirealtimein` has an `A_DEFFLOAT` creator, which Pd
+/// fails for a symbol (`bad arguments`, the box not created): the queue expansion refuses it with that reason.
+#[test]
+fn pd_typed_midi_creators_refuse_a_symbol_with_pds_reason() {
+    let cases = [
+        ("notein foo", "notein", 1),
+        ("pgmin foo", "pgmin", 1),
+        ("bendin foo", "bendin", 1),
+        ("touchin foo", "touchin", 1),
+        ("polytouchin foo", "polytouchin", 1),
+        ("midiout foo", "midiout", 1),
+        ("noteout foo", "noteout", 1),
+        ("ctlout foo", "ctlout", 1),
+        ("ctlout 7 foo", "ctlout", 2),
+        ("pgmout foo", "pgmout", 1),
+        ("bendout foo", "bendout", 1),
+        ("touchout foo", "touchout", 1),
+        ("polytouchout foo", "polytouchout", 1),
+    ];
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        for (obj, class, k) in cases {
+            let mut p = crate::pdparse::parse_patch(&format!(
+                "#N canvas 0 0 100 100 10;\n#X obj 0 0 {obj};\n#X obj 0 30 loadbang;\n#X obj 0 60 print p;\n\
+                 #X connect 1 0 0 0;\n#X connect 0 0 2 0;\n"
+            ))
+            .expect("parses");
+            p.compat = mode;
+            let e = ControlPlan::build(&p).expect_err("refused");
+            assert!(
+                e.contains(&format!(
+                    "`{class}` creation arg {k} is not a number: vanilla Pd does not create the object (bad arguments)"
+                )),
+                "{obj}: {e}"
+            );
+        }
+    }
+}
+
+/// The prints of `pd` in `mode` for `ev`, each `<label>: <value>`.
+fn prints_in(mode: crate::pdparse::CompatMode, pd: &str, ev: &str) -> Vec<String> {
+    let mut p = crate::pdparse::parse_patch(pd).expect("parses");
+    p.compat = mode;
+    let q = ControlPlan::build(&p)
+        .expect("lowers")
+        .expect("engaged")
+        .queue
+        .expect("a queue plan");
+    q.run_host(48000.0, &super::midiin_tests::events(ev))
+        .0
+        .into_iter()
+        .map(|(_, l, a)| {
+            let f: Vec<String> = a
+                .iter()
+                .map(|x| match x {
+                    TVal::F(f) => format!("{}", f),
+                    _ => "!".into(),
+                })
+                .collect();
+            format!("{l}: {}", f.join(" "))
+        })
+        .collect()
+}
+
+/// The pd modes: `ctlin` reads its atoms as floats (`atom_getfloatarg`), a symbol as 0, and a controller 0 is
+/// controller 0 only (Pd's `ctlin_list`): `[ctlin foo]` and `[ctlin 0]` pass controller 0 on every channel, the
+/// channel (1-based) out before the value; `[ctlin 7 foo]` is controller 7 on every channel; `[ctlin foo 3]` passes
+/// channel 3 only and `[ctlin foo -1]` every channel, the value outlet alone. The host's `__hv_ctlin` list is
+/// (value, controller, 0-based channel). Measured line-exact vs libpd with harness/plibpd.py.
+#[test]
+fn pd_ctlin_reads_a_symbol_as_0() {
+    let h = format!("{:08x}", hv_hash_str("__hv_ctlin"));
+    let ev = format!(
+        "send {h} 0 64 0 0\nprocess 512\nsend {h} 0 65 7 2\nprocess 512\nsend {h} 0 66 0 2\nprocess 512\n\
+         send {h} 0 67 7 0\nprocess 512\n"
+    );
+    let two = |c: &str| {
+        format!(
+            "#N canvas 0 0 100 100 10;\n#X obj 0 0 {c};\n#X obj 0 30 print V;\n#X obj 60 30 print C;\n\
+             #X connect 0 0 1 0;\n#X connect 0 1 2 0;\n"
+        )
+    };
+    let one = |c: &str| {
+        format!("#N canvas 0 0 100 100 10;\n#X obj 0 0 {c};\n#X obj 0 30 print V;\n#X connect 0 0 1 0;\n")
+    };
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        for c in ["ctlin foo", "ctlin 0", "ctlin foo foo"] {
+            assert_eq!(
+                prints_in(mode, &two(c), &ev),
+                ["C: 1", "V: 64", "C: 3", "V: 66"],
+                "{c}"
+            );
+        }
+        assert_eq!(
+            prints_in(mode, &two("ctlin 7 foo"), &ev),
+            ["C: 3", "V: 65", "C: 1", "V: 67"]
+        );
+        assert_eq!(prints_in(mode, &one("ctlin foo 3"), &ev), ["V: 66"]);
+        assert_eq!(
+            prints_in(mode, &one("ctlin foo -1"), &ev),
+            ["V: 64", "V: 66"]
+        );
+    }
+}
