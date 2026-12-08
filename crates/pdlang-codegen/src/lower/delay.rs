@@ -271,10 +271,13 @@ pub(super) fn delay_args(n: &pdparse::Node) -> Result<(String, f32), String> {
 /// The `(name, ms)` of a `delwrite~` in the pd modes. Pd's `delwrite~ <sym> <float> <float>` (`A_DEFSYM, A_DEFFLOAT,
 /// A_DEFFLOAT`, d_delay.c:195-197): a missing delay time is 0, and `sigdelwrite_update` (d_delay.c:39-44) makes a
 /// line shorter than one sample (0 or negative ms) one sample long, which `pd_cn_bs` applies to the `ms` returned
-/// here. A non-finite delay time is refused; the name, a symbol delay time and extra args keep `delay_args`'s checks.
+/// here. A name 0 is Pd's empty symbol (`pd_typedmess`, src/m_class.c:1136-1142), and `sigdelwrite_new` names a line
+/// of the empty name `delwrite~` (d_delay.c:93). A non-finite delay time is refused; another numeric name, a symbol
+/// delay time and extra args keep `delay_args`'s checks.
 pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), String> {
     let name = match n.args.first() {
         Some(pdparse::Arg::Sym(s)) if !s.contains('$') => s.clone(),
+        Some(pdparse::Arg::Num(x)) if *x == 0.0 => "delwrite~".to_string(),
         _ => return delay_args(n),
     };
     let ms = match n.args.get(1) {
@@ -289,6 +292,33 @@ pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Strin
         ));
     }
     Ok((name, ms))
+}
+
+/// The pd modes: the refusal of a delay-line box (`delwrite~`, or a reader if `reader`: `delread~` / `vd~` /
+/// `delread4~`) whose name is a number. Pd's object maker reads the name slot (`A_DEFSYM`) by `pd_typedmess`
+/// (src/m_class.c:1127-1146): a nonzero number there is `badarg`, Pd posts `bad arguments for message '<class>' to
+/// object 'objectmaker'` and does not create the box. A 0 is the empty symbol: a `delwrite~` of it is named
+/// `delwrite~` ([`delwrite_args_pd`]); a reader of it finds no delay line, so its `dsp` method leaves it outputting
+/// zeros, with no post (d_delay.c:299-300, 422-423), and pdlang refuses it as it does a reader of a name no
+/// `delwrite~` writes. hvcc mode keeps `delay_args` / `vd_name`'s refusal.
+fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(), String> {
+    if !(PD_DELAY_LOWERED && patch.compat.follows_pd()) {
+        return Ok(());
+    }
+    match n.args.first() {
+        Some(pdparse::Arg::Num(x)) if *x != 0.0 => Err(format!(
+            "{} (node {}) has a numeric table name `{}`: vanilla Pd does not create the object (bad arguments: \
+             its name argument is a symbol, src/m_class.c `pd_typedmess`)",
+            n.name, n.index, x
+        )),
+        Some(pdparse::Arg::Num(_)) if reader => Err(format!(
+            "{} (node {}) has a numeric table name `0`: vanilla Pd reads it as the empty symbol, creates the box \
+             and finds no delay line of that name, so it outputs zeros; pdlang does not lower a delay reader no \
+             delwrite~ writes",
+            n.name, n.index
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The `(name, ms)` of a `delread~` on a pd-mode table. Pd's `delread~ <sym> <float>`
@@ -2255,6 +2285,7 @@ impl DelayPlan {
                     // The pd modes make every table Pd's line (`build_delreads`), whatever `hv_mode` says of the
                     // order, so they take Pd's creation args too.
                     let (name, wms) = if PD_DELAY_LOWERED && patch.compat.follows_pd() {
+                        pd_numeric_name(patch, n, false)?;
                         delwrite_args_pd(n)?
                     } else {
                         delay_args(n)?
@@ -2380,6 +2411,7 @@ impl DelayPlan {
             if n.name != "delread~" {
                 continue;
             }
+            pd_numeric_name(patch, n, true)?;
             let pd_table = pd_mode
                 && n.args
                     .first()
@@ -2512,6 +2544,7 @@ impl DelayPlan {
             if n.name != "vd~" && n.name != "delread4~" {
                 continue;
             }
+            pd_numeric_name(patch, n, true)?;
             let name = vd_name(n)?;
             for e in patch.edges.iter() {
                 if e.dst_node == n.index && e.dst_inlet != 0 {
@@ -2980,6 +3013,9 @@ mod sendfb_tests;
 mod fanin_tabsrc_tests;
 #[cfg(test)]
 mod fanin_walk_tests;
+// A numeric delay-line name in the pd modes (`pd_numeric_name`, `delwrite_args_pd`).
+#[cfg(test)]
+mod delname_tests;
 
 mod unit_pairs;
 pub(in crate::lower) use unit_pairs::{refuse_split_delay_pairs, same_tick_tables};
