@@ -2594,6 +2594,7 @@ impl<'a> Sim<'a> {
                     let words = super::msg::pd_badarg_words(super::msg::PD_MSG_RESPONDER, "float");
                     return self.pd_badarg_post(n, words, cur, ops);
                 }
+                let m = super::msg::pd_responder_cut(m);
                 return self.emit(node, 0, &m, cur, ops, depth);
             }
         }
@@ -2630,6 +2631,9 @@ impl<'a> Sim<'a> {
                 if pd {
                     m = pd_box_msg(m);
                 }
+                if self.patch.compat.follows_pd() {
+                    m = super::msg::pd_responder_cut(m);
+                }
                 self.emit(node, 0, &m, cur, ops, depth)?;
             }
             return Ok(());
@@ -2650,6 +2654,10 @@ impl<'a> Sim<'a> {
         }
         if let Some(pat) = super::dollsym::pd_dollsym_dest(n) {
             return self.pd_dollsym_send(n, node, pat, msg, &m, cur, ops, depth);
+        }
+        // Pd's responder sends only the atoms its method takes (the static schedule and the timed path).
+        if self.patch.compat.follows_pd() {
+            m = super::msg::pd_responder_cut(m);
         }
         self.emit(node, 0, &m, cur, ops, depth)
     }

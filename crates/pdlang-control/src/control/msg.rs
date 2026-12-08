@@ -1116,6 +1116,26 @@ pub(crate) fn pd_float_badarg(m: &[MAtom]) -> bool {
     matches!(m, [MAtom::Sym(s), a, ..] if s == "float" && !matches!(a, MAtom::F(_)))
 }
 
+/// The evaluated message `m` of a libpd / pdlang-mode message box as its responder sends it on (static schedule
+/// and timed path). `pd_typedmess` (src/m_class.c at f009fd8d) gives the responder's `float` method one `A_FLOAT`
+/// (`float` alone: 0), `symbol` one `A_SYMBOL` and `bang` none, and the method (`messresponder_float`, `_symbol`,
+/// `_bang`, src/g_text.c) sends that alone through the outlet, so the atoms past them are not sent: `[float 3 foo(`
+/// sends the float `3` (the message a box `3` sends), `[bang 5(` `bang`, `[symbol foo bar(` `symbol foo`. A `float`
+/// led by another atom (Pd's `badarg`, [`pd_float_badarg`], posted by the caller) and any other selector: unchanged.
+pub(crate) fn pd_responder_cut(mut m: Vec<MAtom>) -> Vec<MAtom> {
+    match m.as_slice() {
+        [MAtom::Sym(s)] if s == "float" => vec![MAtom::F(0.0)],
+        [MAtom::Sym(s), MAtom::F(v), ..] if s == "float" => vec![MAtom::F(*v)],
+        [MAtom::Bang, ..] => vec![MAtom::Bang],
+        [MAtom::Sym(s), ..] if s == "bang" => vec![MAtom::Bang],
+        [MAtom::Sym(s), _, ..] if s == "symbol" => {
+            m.truncate(2);
+            m
+        }
+        _ => m,
+    }
+}
+
 #[cfg(test)]
 mod hvphase_tests;
 
