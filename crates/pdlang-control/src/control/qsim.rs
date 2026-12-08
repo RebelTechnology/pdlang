@@ -775,12 +775,6 @@ pub(super) struct LoopSnap {
 /// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
 type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
 
-/// Pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
-/// the procs, and which are being built. The epoch keeps a body generated before the init target replaced a
-/// list's stored list from being reused after it (the body holds the old list as constants). A key holds one proc per
-/// set of answers its generation read about the code before it (`assume`, [`qrange`]): a send reuses the first whose
-/// every answer is the same at its call site. The key's last field is [`StkState::live`] at the send: a body
-/// generated where Pd's `overflow` may be set tests it at each outlet call, one generated before any loop does not.
 /// The queue's `sim::pd_pack_floats`: does a float-only `pack` of `width` slots take `msg` into `inlet` as Pd does,
 /// with no post (a bang, a float or `float <f>`, the empty list, or a list whose atoms up to the slot count are
 /// floats into the left inlet; a float into a right inlet)?
@@ -798,6 +792,12 @@ pub(super) fn pd_pack_floats_q(msg: &[QAtom], inlet: usize, width: usize) -> boo
     }
 }
 
+/// Pass 2's memo -- exact key (node, inlet, atoms, [`QSim::lprep_epoch`] at the send) -> proc,
+/// the procs, and which are being built. The epoch keeps a body generated before the init target replaced a
+/// list's stored list from being reused after it (the body holds the old list as constants). A key holds one proc per
+/// set of answers its generation read about the code before it (`assume`, [`qrange`]): a send reuses the first whose
+/// every answer is the same at its call site. The key's last field is [`StkState::live`] at the send: a body
+/// generated where Pd's `overflow` may be set tests it at each outlet call, one generated before any loop does not.
 #[derive(Clone, Default)]
 pub(super) struct QMemo {
     keys: HashMap<MemoKey, Vec<u32>>,

@@ -200,7 +200,8 @@ pub struct Patch {
     /// The indices of the `sig~ 0` nodes a rewrite inserted in front of a signal inlet Pd holds as a scalar: a
     /// pd-mode `tabosc4~`'s frequency inlet (`lower::eval::tabsig::tabosc_scalar_inlets`), a control-fed `lop~`'s
     /// inlet 0 (`control::expand_lop_controls`; that one in every mode, read in the pd modes only) and the main inlet
-    /// of a pd-mode control-fed `env~`, `s~` / `send~`, `throw~` or `delwrite~` (`control::insert_binop_vars`);
+    /// of a pd-mode control-fed `env~`, `s~` / `send~`, `throw~`, `delwrite~`, `vd~` or `delread4~`
+    /// (`control::insert_binop_vars`);
     /// empty for every other patch. Pd's DSP-order model drops exactly these nodes (they are no Pd object), never a user's own
     /// `sig~ 0`. Every later rewrite clones the patch, so the list reaches the DSP-order walks.
     pub tabosc_scalar_sigs: Vec<usize>,
