@@ -395,6 +395,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `biquad~` creation args in the pd modes: a symbol coefficient is Pd's 0 (`atom_getfloatarg`); hvcc mode refuses one past `$1` / `$2` | PASS |
 | `snapshot~` with creation args in the pd modes: Pd reads none, built as a plain `snapshot~` (hvcc mode refuses them) | PASS |
 | `delay` / `metro` / `timer` float 0 time unit (Pd's empty unit) as 1 ms on the queue, `delay`'s on the static schedule too; Pd's post not made | PASS |
+| `delay` / `metro` / `timer` creation tempo with no time unit or an unknown unit name as Pd's 1 ms, static and run-time; Pd's post not made | PASS |
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
 | `dbtopow` as Pd's: 0 at <= 0, clamped to 870, `exp` in double, static and run-time | PASS |
@@ -552,9 +553,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Sample units (`samp`, `persamp`), the unit `ms` and a `tempo` message (to a delay / metro / timer / pipe, or in a patch that holds one) | refused |
 | Control `expr` as Pd's x_vexp: long ints, `%g` atoms, int-converting `%` `<<` `&` `&&`, double functions, fast-math NaN rules; static and run-time | PASS |
 | Control `expr`'s `expr_bang`: the last expression evaluated and output first, the one before it next (it sees what that output fed back) | PASS |
-| `expr` in libpd / pdlang mode: `$s`, tables, strings, `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
+| Control `expr` `value` variables (libpd / pdlang): a bare name reads its `value` float, `NAME = e` stores it; no box: int 0, Pd's posts | PASS |
+| `expr` in libpd / pdlang mode: `$s`, tables, strings, other `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
 | `expr~` as Pd's x_vexp: scalar subtrees as control `expr`, float vector elements, `cmpps` NaN compares, float libm, one `if` branch | PASS |
-| `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `drem`, Pd's functions hvcc lacks | refused |
+| `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `value` names, `drem`, Pd's functions hvcc lacks | refused |
 | `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
 | `fexpr~` in libpd / pdlang mode: a fractional or run-time `$x` / `$y` index as Pd's eval_sigidx / cal_sigidx (128-sample history) | PASS |
 | `fexpr~` in libpd / pdlang mode: floats into `$x` / `$f` / `$i` inlets, read from the next block on (`$i` as a long), unfed ones 0 | PASS |
@@ -562,6 +564,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fexpr~` in libpd / pdlang mode: `stop` / `start` / `clear [x# / y#]` / `set` into the left inlet, at load and from the run-time queue | PASS |
 | `fexpr~` in libpd / pdlang mode: `$x1` after a bare `$y`, refused as vanilla Pd refuses it ("inlets can only have one type") | PASS |
 | `fexpr~` in libpd / pdlang mode: inlet 1 typed by a bare `$y` last, a `$x1[-k]` before the block start reads 0, as Pd's | PASS |
+| `fexpr~` in libpd / pdlang mode: a bare name (Pd's `value` variable) | refused |
 | A box name vanilla Pd creates is its built-in class even beside a same-named `.pd` (libpd / pdlang; hvcc mode: the file) | PASS |
 | `tabread~` `tabread4~` as Pd's d_array.c over a read-only table: x86 truncation, both clamps, libpd.a's 4-point order, Pd's sizes | PASS |
 | `tabread~` `tabread4~` in libpd / pdlang mode: a table loaded, sent to or written writer-first beside an earlier reader, many names | refused |
@@ -729,8 +732,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Static schedule (libpd / pdlang): `list store` get / set / insert / delete / append / prepend / send as Pd's, its console posts as error lines | PASS |
 | Static schedule and timed path (libpd / pdlang): `list store` `send` into receives feeding any object, in Pd's bind order | PASS |
 | Static schedule (libpd / pdlang): a symbol into `list split`'s point (Pd's inlet post), a `list` fed back into its own right inlet | PASS |
-| Run-time queue (libpd / pdlang): `list store` list method and `send NAME`, its right inlet fed by constant message boxes | PASS |
-| Run-time queue (libpd / pdlang): `list store` get / set / insert / delete / append / prepend, a run-time right-inlet list | refused |
+| Run-time queue (libpd / pdlang): `list store` list method, `send NAME` and constant `get`, its right inlet fed by constant message boxes | PASS |
+| Run-time queue (libpd / pdlang): `list store` set / insert / delete / append / prepend, a run-time right-inlet list | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
 | `soundfiler read` by the host at load (libpd / pdlang, queue): outlets, fixed tables, `-resize` into `tabread4~`, `array size`, `array get o c` | PASS |
 | A host read in a sub-patch beside a signal sub-patch, or sent through a `;` message into `[r]` (libpd / pdlang, queue) | PASS |

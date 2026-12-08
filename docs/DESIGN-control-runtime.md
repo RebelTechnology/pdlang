@@ -4262,11 +4262,15 @@ bound refusal, never assumed. The proofs that count messages per dispatch (a met
 independent of the time and hold; the p276 metro rows build.
 
 **Refused, with the base's texts**: a sample unit (`samp`, `persamp`, `samples`: it depends on the run-time sample
-rate) and an empty or unknown unit name (`PD_CLOCK_UNIT_REFUSAL`); a symbol tempo or a float unit (Pd's bad arguments);
+rate) (`PD_CLOCK_UNIT_REFUSAL`); a symbol tempo or a float unit (Pd's bad arguments);
 the unit `ms` after a nonzero tempo (Pd reports it unknown: the static and timed paths refuse by `del_arg_ms`'s text,
 `delay` on the queue keeps ignoring it, `metro` / `del` keep the argument-count text); more than three arguments; a
 `tempo` message into any clock (`PD_TEMPO_METHOD_REFUSAL`, it rescales a pending timeout). A `timer` or `delay`
 whose tempo is 0 accepts any unit name, as Pd reads none (`timer 0` is accepted: hvcc mode still refuses it).
+A nonzero tempo with no unit (`delay 10 2`, `timer 5`) or with any other unknown name (`delay 10 2 foo`, `metro 10 2
+perpersec`) is `parsetimeunits`' fail branch: Pd posts `tempo setting needs time unit ...` or `<name>: unknown time
+unit` and sets the unit to 1 ms. pdlang builds that plain-ms clock, static and run-time, without the post
+(`tests/cases/tempo.mk`, `trace-except`).
 
 **Measured.** The p276 rows of `tests/cases/vanobj.mk` (on plibpd, 536 of 536 in both pd modes): 16 probes,
 each audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode: `delay 0.25 1 sec`, `delay
