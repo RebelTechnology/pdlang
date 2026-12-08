@@ -646,10 +646,13 @@ fn atom_names_empty(body: &[String]) -> bool {
 }
 
 /// The vanilla classes pdlang lowers or drops whose Pd creator declares typed creation arguments, with those types in
-/// order: `f` an `A_FLOAT` / `A_DEFFLOAT`, `s` an `A_SYMBOL` / `A_DEFSYM` (`class_new` / `class_addcreator`, src/*.c at
-/// f009fd8d). Pd's object maker marshals a box's arguments by them (`pd_typedmess`, src/m_class.c:1113-1124): a symbol
-/// in a float slot is `badarg`, Pd posts `bad arguments for message '<class>' to object 'objectmaker'` and does not
-/// create the box. Arguments past the declared ones are not read. A class created with `A_GIMME` reads its atoms
+/// order: `f` an `A_FLOAT` / `A_DEFFLOAT`, `s` or `n` an `A_SYMBOL` / `A_DEFSYM` (`class_new` / `class_addcreator`,
+/// src/*.c at f009fd8d). Pd's object maker marshals a box's arguments by them (`pd_typedmess`, src/m_class.c:1113-1146):
+/// a symbol in a float slot is `badarg`, and so is a nonzero number in a symbol slot (a 0 there is the empty symbol);
+/// Pd then posts `bad arguments for message '<class>' to object 'objectmaker'` and does not create the box. Arguments
+/// past the declared ones are not read. An `n` slot is a table or delay-line name, checked here for a number; an `s`
+/// slot is not: a time unit (`delay`, `metro`, `timer`) is read by `plan.rs` `pd_creation_unit`, and a signal send /
+/// receive name is refused, with Pd's reason, where the bus is built. A class created with `A_GIMME` reads its atoms
 /// itself and is not listed; `float` is created through `pd_typedmess`'s own `float` case, which also fails a symbol.
 const PD_TYPED_CREATORS: &[(&str, &str)] = &[
     // src/x_arithmetic.c:746-903.
@@ -696,7 +699,7 @@ const PD_TYPED_CREATORS: &[(&str, &str)] = &[
     // src/x_misc.c:93, src/x_gui.c:306, src/x_array.c:900.
     ("random", "f"),
     ("openpanel", "f"),
-    ("table", "sf"),
+    ("table", "nf"),
     // src/x_midi.c:163-1140 (`ctlin` and `midiin` read their atoms themselves).
     ("notein", "f"),
     ("pgmin", "f"),
@@ -715,9 +718,11 @@ const PD_TYPED_CREATORS: &[(&str, &str)] = &[
     // src/d_ctl.c:727, 856.
     ("env~", "ff"),
     ("threshold~", "ffff"),
-    // src/d_delay.c:194, 308.
-    ("delwrite~", "sff"),
-    ("delread~", "sf"),
+    // src/d_delay.c:194, 308, 431-433.
+    ("delwrite~", "nff"),
+    ("delread~", "nf"),
+    ("delread4~", "n"),
+    ("vd~", "n"),
     // src/d_filter.c:129-1058.
     ("hip~", "f"),
     ("lop~", "f"),
@@ -745,24 +750,35 @@ const PD_TYPED_CREATORS: &[(&str, &str)] = &[
 ];
 
 /// libpd / pdlang mode: why Pd does not create `n`, a box of a [`PD_TYPED_CREATORS`] class with a symbol creation
-/// argument in a float slot (the first such argument, counted from 1). A `$`-led symbol (as saved, `\$1`) is a dollar
-/// argument the enclosing abstraction's arguments fill, left as it is; an `@`-led one is a marker pdlang's own
-/// rewrites add to a box they keep (`desugar::PD_CLIP_CELL`, a `clip~` bound a `sig~` carries) or a host
-/// annotation (`@hv_param`), no creation argument of Pd's. hvcc mode reads the arguments its own way: `None`.
+/// argument in a float slot or a nonzero number in a name (`n`) slot (the first such argument, counted from 1). A
+/// `$`-led symbol (as saved, `\$1`) is a dollar argument the enclosing abstraction's arguments fill, left as it is; an
+/// `@`-led one is a marker pdlang's own rewrites add to a box they keep (`desugar::PD_CLIP_CELL`, a `clip~` bound a
+/// `sig~` carries) or a host annotation (`@hv_param`), no creation argument of Pd's. hvcc mode reads the arguments
+/// its own way: `None`.
 pub(crate) fn pd_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
     if !patch.compat.follows_pd() || n.kind != NodeKind::Object {
         return None;
     }
     let (_, types) = PD_TYPED_CREATORS.iter().find(|(c, _)| *c == n.name)?;
     let read = |s: &str| !s.trim_start_matches('\\').starts_with('$') && !s.starts_with('@');
-    let k = types
+    let (k, a) = types
         .bytes()
         .zip(&n.args)
-        .position(|(t, a)| matches!(a, Arg::Sym(s) if t == b'f' && read(s)))?;
+        .enumerate()
+        .find_map(|(k, (t, a))| match a {
+            Arg::Sym(s) if t == b'f' && read(s) => Some((k, a)),
+            Arg::Num(x) if t == b'n' && *x != 0.0 => Some((k, a)),
+            _ => None,
+        })?;
+    let what = match a {
+        Arg::Num(_) => "is a nonzero number where Pd reads a symbol (a name)",
+        Arg::Sym(_) => "is not a number",
+    };
     Some(format!(
-        "`{}` creation arg {} is not a number: vanilla Pd does not create the object (bad arguments)",
+        "`{}` creation arg {} {}: vanilla Pd does not create the object (bad arguments)",
         n.name,
-        k + 1
+        k + 1,
+        what
     ))
 }
 

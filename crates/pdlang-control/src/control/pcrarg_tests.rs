@@ -1,5 +1,6 @@
 //! libpd / pdlang mode: a box whose typed creation arguments Pd's object maker rejects (`pd_typedmess`, a symbol in an
-//! `A_FLOAT` / `A_DEFFLOAT` slot; classes.rs `PD_TYPED_CREATORS`) is refused by the class check with Pd's reason,
+//! `A_FLOAT` / `A_DEFFLOAT` slot or a nonzero number in a table or delay-line name's `A_DEFSYM` slot; classes.rs
+//! `PD_TYPED_CREATORS`) is refused by the class check with Pd's reason,
 //! connected or not, and a never-fires or display chain holding one is dropped with that reason as its warning. A
 //! `$`-led argument is left to the abstraction's arguments; hvcc mode reads the arguments its own way and is
 //! unchanged. The renders against libpd are the compliance suite's `pcra_*` rows (tests/cases/pcrarg.mk).
@@ -80,34 +81,32 @@ fn pcrarg_refuses_a_fed_box() {
     }
 }
 
+/// A creation argument Pd's object maker reads in a slot of type `t`: a symbol for a symbol or name slot.
+fn good_arg(t: char) -> &'static str {
+    if t == 'f' {
+        "1"
+    } else {
+        "nm"
+    }
+}
+
 /// Every class of the table, with `foo` in its first float slot, is refused at the class check with that slot's
-/// number; a number there, a missing argument and a symbol past the declared ones are not.
+/// number; a number there (a 0 in a first name slot, Pd's empty symbol), a missing argument and a symbol past the
+/// declared ones are not.
 #[test]
 fn pcrarg_reads_each_class_by_its_types() {
     for m in PD_MODES {
         for (class, types) in PD_TYPED_CREATORS {
-            let k = types.find('f').expect("a float slot");
-            let mut args: Vec<String> = types
-                .chars()
-                .take(k)
-                .map(|t| {
-                    if t == 's' {
-                        "nm".to_string()
-                    } else {
-                        "1".to_string()
-                    }
-                })
-                .collect();
-            args.push("foo".to_string());
-            let p = parse(&format!("#X obj 0 0 {} {};\n", class, args.join(" ")), m);
-            let e = check_node_class(&p, &p.nodes[0], true, false).expect_err(class);
-            assert!(e.contains(&pd_text(class, k + 1)), "{m:?} {class}: {e}");
-            let past: Vec<&str> = types
-                .chars()
-                .map(|t| if t == 's' { "nm" } else { "1" })
-                .chain(["foo"])
-                .collect();
-            for ok in [String::new(), "1".to_string(), past.join(" ")] {
+            if let Some(k) = types.find('f') {
+                let mut args: Vec<&str> = types.chars().take(k).map(good_arg).collect();
+                args.push("foo");
+                let p = parse(&format!("#X obj 0 0 {} {};\n", class, args.join(" ")), m);
+                let e = check_node_class(&p, &p.nodes[0], true, false).expect_err(class);
+                assert!(e.contains(&pd_text(class, k + 1)), "{m:?} {class}: {e}");
+            }
+            let past: Vec<&str> = types.chars().map(good_arg).chain(["foo"]).collect();
+            let num = if types.starts_with('f') { "1" } else { "0" };
+            for ok in [String::new(), num.to_string(), past.join(" ")] {
                 let p = parse(&format!("#X obj 0 0 {} {};\n", class, ok), m);
                 assert_eq!(
                     pd_creation_arg_why(&p, &p.nodes[0]),
@@ -116,6 +115,50 @@ fn pcrarg_reads_each_class_by_its_types() {
                 );
             }
         }
+    }
+}
+
+/// Every class of the table with a name slot, given a nonzero number there, is refused with that slot's number; a 0
+/// there (Pd's empty symbol) is not. A symbol slot that is not a name (a time unit, a signal bus name) is left to
+/// the check that reads it. hvcc mode: no Pd refusal.
+#[test]
+fn pcrarg_refuses_a_number_in_a_name_slot() {
+    for m in PD_MODES {
+        let mut named = 0;
+        for (class, types) in PD_TYPED_CREATORS {
+            let Some(k) = types.find('n') else { continue };
+            named += 1;
+            let mut args: Vec<&str> = types.chars().take(k).map(good_arg).collect();
+            args.push("3");
+            let p = parse(&format!("#X obj 0 0 {} {};\n", class, args.join(" ")), m);
+            let e = check_node_class(&p, &p.nodes[0], true, false).expect_err(class);
+            assert!(
+                e.contains(&format!(
+                    "`{class}` creation arg {} is a nonzero number where Pd reads a symbol (a name): vanilla Pd \
+                     does not create the object (bad arguments)",
+                    k + 1
+                )),
+                "{m:?} {class}: {e}"
+            );
+            args[k] = "0";
+            let p = parse(&format!("#X obj 0 0 {} {};\n", class, args.join(" ")), m);
+            assert_eq!(pd_creation_arg_why(&p, &p.nodes[0]), None, "{m:?} {class}");
+        }
+        assert_eq!(named, 5, "table, delwrite~, delread~, delread4~, vd~");
+    }
+    for obj in [
+        "delay 1 1 2",
+        "metro 1 1 2",
+        "timer 1 2",
+        "s~ 5",
+        "catch~ 5",
+    ] {
+        let p = parse(&lone(obj), CompatMode::Libpd);
+        assert_eq!(pd_creation_arg_why(&p, &p.nodes[0]), None, "{obj}");
+    }
+    for obj in ["table 5 64", "delwrite~ 3 100", "vd~ 3"] {
+        let p = parse(&lone(obj), CompatMode::Hvcc);
+        assert_eq!(pd_creation_arg_why(&p, &p.nodes[0]), None, "{obj}");
     }
 }
 
