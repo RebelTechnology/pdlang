@@ -20,6 +20,10 @@ pub(crate) const MAX_EXPAND_ROUNDS: usize = 10_000;
 mod qexpand_scan_tests;
 
 #[cfg(test)]
+#[path = "pipesym_tests.rs"]
+mod pipesym_tests;
+
+#[cfg(test)]
 thread_local! {
     /// Test-only: how many times [`expand_queue`] scanned the edge list for a node's input on this thread.
     static INPUT_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
