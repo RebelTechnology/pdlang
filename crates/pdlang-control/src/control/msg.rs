@@ -1046,8 +1046,9 @@ pub(super) fn del_arg_ms(n: &Node) -> Result<f32, String> {
 /// A `del` / `delay`'s creation time (ms) and time unit (ms per time, [`super::pd_creation_unit`]; 1.0 = none). In
 /// hvcc mode, the time alone ([`del_arg_ms`]: hvcc's `delay.pd` has no unit). In libpd / pdlang mode, `T`, `T tempo` or
 /// `T tempo unit` as `delay_new` reads them; the unit `ms` (Pd reports it unknown) and more than three args keep
-/// [`del_arg_ms`]'s refusal, as does a float unit (Pd's bad arguments); a sample unit and an unknown name are refused
-/// by [`super::pd_creation_unit`] (the plan check, which runs first, raises it).
+/// [`del_arg_ms`]'s refusal, as does a nonzero float unit (Pd's bad arguments); a float 0 unit is Pd's empty unit,
+/// 1 ms; a sample unit and an unknown name are refused by [`super::pd_creation_unit`] (the plan check, which runs
+/// first, raises it).
 pub(super) fn del_args(patch: &Patch, n: &Node) -> Result<(f32, f32), String> {
     if !patch.compat.follows_pd() {
         return del_arg_ms(n).map(|ms| (ms, 1.0));
@@ -1055,6 +1056,7 @@ pub(super) fn del_args(patch: &Patch, n: &Node) -> Result<(f32, f32), String> {
     let ok = match n.args.as_slice() {
         [Arg::Num(_), Arg::Num(_)] => true,
         [Arg::Num(_), Arg::Num(_), Arg::Sym(u)] => u != "ms",
+        [Arg::Num(_), Arg::Num(_), Arg::Num(u)] => *u == 0.0,
         _ => false,
     };
     if !ok {

@@ -12,7 +12,9 @@
 #   loadbang schedule (an idle `[r pin]`).
 # - bqsn_s2_snapfoo_q: the same with `[snapshot~ 1 bar]`, the delay started by an `[r pin]` (the host bangs `pin` at
 #   frame 0), on the run-time queue.
-# - bqsn_d2_delay0_q: `[r pin] -> [delay 10 1 0] -> [print D]`.
+# - bqsn_d1_delay0_st: loadbang -> `[delay 10 1 0]` -> `[print D]`, on the static loadbang schedule (an idle
+#   `[r pin]`).
+# - bqsn_d2_delay0_q: the same from an `[r pin]` into the delay, on the run-time queue.
 # - bqsn_m1_metro0_q: `[r pin]` starts `[metro 7 1 0]` (a counter into `[print M]`) and a `[delay 100]` that stops it.
 # - bqsn_t1_timer0_q: `[r pin]` resets `[timer 1 0]` and starts a `[delay 25]` into its right inlet -> `[print T]`.
 
@@ -31,6 +33,10 @@ bqsn_s1_snapfoo_st-libpd bqsn_s1_snapfoo_st-pdlang: golden/libpd/bqsn_s1_snapfoo
 bqsn_s2_snapfoo_q-libpd bqsn_s2_snapfoo_q-pdlang: golden/libpd/bqsn_s2_snapfoo_q.out
 	exact $@ $^
 	trace $@ $^
+
+bqsn_d1_delay0_st-libpd bqsn_d1_delay0_st-pdlang: golden/libpd/bqsn_d1_delay0_st.out
+	exact $@ $^
+	trace-except $@ $^ 'tempo setting needs time unit .*etc\.$$'
 
 bqsn_d2_delay0_q-libpd bqsn_d2_delay0_q-pdlang: golden/libpd/bqsn_d2_delay0_q.out
 	exact $@ $^

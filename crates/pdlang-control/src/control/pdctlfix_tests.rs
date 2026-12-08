@@ -249,6 +249,12 @@ fn a_float_0_unit_is_pds_empty_unit_1ms() {
             );
         }
     }
+    // The static schedule builds the delay too (its timing: the suite row `bqsn_d1_delay0_st`).
+    let body = "#X obj 10 10 loadbang;\n#X obj 10 40 delay 100 1 0;\n#X obj 10 70 print D;\n\
+                #X obj 200 10 r pin;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    for mode in PD_MODES {
+        assert_eq!(refusal(body, mode), "accepted", "{:?}", mode);
+    }
     // hvcc mode reads no unit: the three-arg delay keeps its refusal.
     let e = refusal(
         &driver("delay 10 1 0", 1, &[(0, "bang")], true),
