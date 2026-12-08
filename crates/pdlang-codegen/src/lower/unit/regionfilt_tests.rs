@@ -162,25 +162,15 @@ fn a_filters_block_end_flush_falls_after_the_runs_last_sample() {
 #[test]
 fn a_float_into_a_region_filter_builds_only_through_a_coefficient_cell() {
     // A host float into a region filter's inlet 1: a `lop~`'s scalar cutoff, a `hip~` / `bp~`'s `ft1` and `rpole~` /
-    // `rzero~`'s coefficient build (the region's run reads the queue's coefficient cells, or the value cell of the
-    // message-driven `sig~` in front of the coefficient inlet); `rzero_rev~`'s coefficient inlet is not built in a
-    // region, so the region's message text stands.
+    // `rzero~` / `rzero_rev~`'s coefficient build (the region's run reads the queue's coefficient cells, or the value
+    // cell of the message-driven `sig~` in front of the coefficient inlet).
     for mode in MODES {
         for class in ["lop~", "hip~", "bp~", "rpole~", "rzero~", "rzero_rev~"] {
             let t = text("0.5", &boxtext(class), "block~ 128").replace(
                 "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X restore",
                 "#X obj 200 10 r fq;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 4 0 1 1;\n#X restore",
             );
-            if class != "rzero_rev~" {
-                assert_eq!(lower(&t, mode).err(), None, "{class}");
-                continue;
-            }
-            let e = lower(&t, mode).expect_err("refused");
-            assert!(e.contains("`block~` (node"), "{class}: {e}");
-            assert!(
-                e.contains(&format!("a float or message into `{}` (node", class)),
-                "{class}: {e}"
-            );
+            assert_eq!(lower(&t, mode).err(), None, "{class}");
         }
     }
 }
