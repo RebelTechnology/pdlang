@@ -384,6 +384,8 @@ pub(crate) mod dial;
 
 pub(crate) mod iemmeth;
 
+pub(crate) mod sigset;
+
 pub(crate) mod trace;
 
 /// libpd / pdlang mode: every box of a vanilla Pd alias ([`PD_CLASS_ALIASES`]) takes its target's class name, and an
@@ -616,9 +618,13 @@ pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
     // carriers ([`pd_sigmeth_inlets`]), after a message a filter's float inlet has no method for becomes Pd's post
     // ([`pd_filter_inlet_wrong`]) and a receive that mixes `clear` and floats is followed to its `clear` boxes
     // ([`pd_mixed_clear_receives`]); the drops below then remove only what Pd ignores (a float beside a signal).
+    // Before all of them, a load-time `set` of an `r~` / `throw~` becomes the box's name and a message a signal bus
+    // box has no method for becomes Pd's post ([`sigset::pd_sig_bus_messages`]).
     let lifted;
     let (patch, mut warns) = if patch.compat.follows_pd() {
-        let (p, w) = pd_drop_sig_into_float_inlets(patch);
+        let (bus, mut w) = sigset::pd_sig_bus_messages(patch);
+        let (p, mut w1) = pd_drop_sig_into_float_inlets(&bus);
+        w.append(&mut w1);
         let p = pd_mixed_clear_receives(&pd_filter_inlet_wrong(&p));
         lifted = pd_sigmeth_inlets(&p);
         (&lifted, w)
@@ -1576,7 +1582,18 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
 /// Add the hidden `[t b]` (node `next`) -> `[inlet: expected '<ty>' but got '<sel>'(` -> `[print error]` chain of
 /// [`pd_filter_inlet_wrong`], at the canvas place `nest` (none for the root of a flat patch).
 fn add_post(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, ty: &str, sel: &str) {
-    let body = format!("inlet: expected '{ty}' but got '{sel}'");
+    add_post_line(
+        p,
+        nest,
+        next,
+        &format!("inlet: expected '{ty}' but got '{sel}'"),
+    );
+}
+
+/// Add a hidden `[t b]` (node `next`) -> `[<body>(` -> `[print error]` chain, which posts Pd's console line
+/// `error: <body>` each time a message reaches the `[t b]`, at the canvas place `nest` (none for the root of a flat
+/// patch).
+fn add_post_line(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, body: &str) {
     let nodes = [
         Node {
             index: next,
@@ -2310,11 +2327,13 @@ fn unary_meth_edge(patch: &Patch, e: &Edge) -> bool {
 
 /// Whether control node `src` sets the scalar of [`pd_unary_sigscalar`] class `d`'s inlet 0: it may send a float, and
 /// it may not send a method of `d`'s inlet 0 that pdlang lowers apart or refuses: `set` of `tabread~` / `tabread4~` /
-/// `s~` / `throw~`, `clear` of `delwrite~`, and for `biquad~` a list (its coefficients, `sigbiquad_list`) (a box that
-/// may send both, a receive say, keeps the class's own lowering or refusal of a message into it).
+/// `throw~` (a load-time `set` of a `throw~` is its name, [`sigset::pd_sig_bus_messages`]), `clear` of `delwrite~`,
+/// and for `biquad~` a list (its coefficients, `sigbiquad_list`) (a box that may send both, a receive say, keeps the
+/// class's own lowering or refusal of a message into it). `s~` / `send~` has no `set` (`sigsend_setup`,
+/// `src/d_global.c`): a box sending only `set` there is Pd's post ([`sigset::pd_sig_bus_messages`]).
 fn unary_float_src(patch: &Patch, d: &Node, src: usize) -> bool {
     let meths: &[&str] = match d.name.as_str() {
-        "tabread~" | "tabread4~" | "s~" | "send~" | "throw~" => &["set"],
+        "tabread~" | "tabread4~" | "throw~" => &["set"],
         "delwrite~" => &["clear"],
         _ => &[],
     };
@@ -5744,3 +5763,7 @@ mod inletwrong_tests;
 #[cfg(test)]
 #[path = "desugar/lopset_tests.rs"]
 mod lopset_tests;
+
+#[cfg(test)]
+#[path = "desugar/sigset_tests.rs"]
+mod sigset_tests;

@@ -1252,19 +1252,30 @@ fn a_float_into_a_main_inlet_is_its_scalar() {
     }
 }
 
-/// A source that may send a lowered or refused method of a sink's main inlet (`set` of `s~` / `throw~`, `clear` of
-/// `delwrite~`) keeps its edge; only the float box goes through the `sig~`.
+/// A source that may send a lowered or refused method of a sink's main inlet (`set` of `throw~`, `clear` of
+/// `delwrite~`) keeps its edge; only the float box goes through the `sig~`. The method box is also fed at run time (an
+/// `[r pin]`): a `throw~`'s `set` that only load time sends is its name instead. (`s~` has no `set`: a `set` box into
+/// it is Pd's post, `desugar/sigset_tests.rs`.)
 #[test]
 fn a_method_into_a_sink_keeps_its_edge() {
     for mode in PD_MODES {
-        for (obj, m) in [
-            ("s~ x", "set y"),
-            ("throw~ x", "set y"),
-            ("delwrite~ d 100", "clear"),
-        ] {
+        for (obj, m) in [("throw~ x", "set y"), ("delwrite~ d 100", "clear")] {
             let p = pm(
-                &[obj, "loadbang", "msg 2", &format!("msg {m}"), "dac~"],
-                &[(1, 0, 2, 0), (1, 0, 3, 0), (2, 0, 0, 0), (3, 0, 0, 0)],
+                &[
+                    obj,
+                    "loadbang",
+                    "msg 2",
+                    &format!("msg {m}"),
+                    "dac~",
+                    "r pin",
+                ],
+                &[
+                    (1, 0, 2, 0),
+                    (1, 0, 3, 0),
+                    (5, 0, 3, 0),
+                    (2, 0, 0, 0),
+                    (3, 0, 0, 0),
+                ],
                 mode,
             );
             let (q, w) = drop_plain_inlet_messages_named(&p);
