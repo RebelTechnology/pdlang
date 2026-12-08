@@ -96,8 +96,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `samphold~` | sample and hold (libpd / pdlang mode: a float into inlet 0 / 1 is its scalar, p340) | full | inf | inf |
 | `delwrite~` `delread~` | delay line, the delay a creation argument or a message (hvcc mode: hvcc's re-seek from the table head) | subset | inf | inf |
 | `vd~` `delread4~` | variable delay | full | inf | inf |
-| `s~` `r~` | signal bus; an `r~` with no connected `s~` reads zero in the pd modes | subset | inf | inf |
-| `throw~` `catch~` | summing bus; a `catch~` with no connected `throw~` outputs zero in the pd modes | subset | inf | inf |
+| `s~` `r~` | signal bus; an `r~` with no connected `s~` reads zero in the pd modes; a load-time `set` re-targets an `r~` | subset | inf | inf |
+| `throw~` `catch~` | summing bus; a `catch~` with no connected `throw~` outputs zero in the pd modes; a load-time `set` names a `throw~` | subset | inf | inf |
 | `mtof~` `dbtopow~` `dbtorms~` | unit conversion | subset | inf | inf |
 | `ftom~` `powtodb~` `rmstodb~` | unit conversion (log2) | subset | inf | inf |
 | `dac~` | audio output | subset | inf | inf |
@@ -388,6 +388,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bp~`'s and `vcf~`'s `clear` (libpd / pdlang): the state 0 from the next block, static schedule and run-time queue | PASS |
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An `r~` / `catch~` with no connected `s~` / `throw~` of its name reads zero, an `unsent-receive` warning at the box (hvcc mode: refused) | PASS |
+| A load-time `set` re-targets `r~` / `throw~`; a float into `r~` / `catch~`, a `set` into `s~` / `catch~` posts Pd's no-method line (libpd / pdlang) | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
 | The IEM GUIs' editor methods (`color` `delta` `pos` `size` `label*` `orientation`) and `vu`'s: no output, as Pd's | PASS |
 | A wired message box sends an IEM GUI a message Pd rejects (a symbol for a float, no method): Pd's error post, the GUI unchanged | PASS |
@@ -523,6 +524,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A control object's outlet into its own inlet (libpd / pdlang) as Pd runs it: connection order, a cold inlet, a hot-inlet loop that ends | PASS |
 | A hot-inlet self-loop that never ends (libpd / pdlang, queue): stops at Pd's 1000 nested calls, posts `stack overflow`; hvcc mode refuses | PASS |
 | `int` / `i` as Pd's pdint_float (libpd / pdlang): a value in (-1, 0) or -0 gives +0, static schedule and run-time queue | PASS |
+| `send NAME` into `f` / `float` / `int` / `i` (libpd / pdlang): the value (an `int`'s truncated) to NAME's receives; Pd's no-such-object post | PASS |
+| `symbol S` into `f` / `float` (libpd / pdlang): strtod's value stored and output, else Pd's couldn't-convert post; into `int` Pd's no-method post | PASS |
 | A synchronous message loop past Pd's 1000 nested outlet calls (libpd / pdlang, queue): `error: stack overflow`, the event's later sends dropped | PASS |
 | `--max-message-depth=<n>` sets that loop's limit, 1..1000 (libpd / pdlang); 128 on thumbv7em, else 1000; hvcc mode ignores it | PASS |
 | A duplicate `s~` / `catch~` name binds Pd's first-created object (a later `catch~` outputs zero); no `multiply defined` warning | PASS |
