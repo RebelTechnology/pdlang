@@ -2,7 +2,7 @@
 //! through `desugar_gui` and `ControlPlan::build` on the queue's reference machine, the capacity overflow and every
 //! refusal. The renders against libpd are the compliance suite's `p245` rows (`tests/cases/vanobj.mk`).
 use super::super::*;
-use super::{BAG_CAP, PD_BAG_ARGS_REFUSAL, PD_BAG_FLAG_REFUSAL, PD_BAG_INLET1_REFUSAL};
+use super::{BAG_CAP, PD_BAG_ARGS_REFUSAL, PD_BAG_INLET1_REFUSAL};
 use super::{PD_BAG_MSG_REFUSAL, PD_BAG_REENTER_REFUSAL};
 use crate::pdparse::CompatMode;
 
@@ -273,10 +273,17 @@ fn a_removal_makes_room_after_a_full_bag_dropped_an_add() {
 }
 
 #[test]
-fn a_bag_creation_argument_other_than_nothing_or_dash_u_is_refused_by_name() {
+fn a_creation_flag_other_than_dash_u_is_a_plain_bag() {
+    // `bag_new`: `bag -x: unknown flag` at creation, the unique flag clear, so a duplicate is added.
+    for flag in [" -x", " foo"] {
+        let got = run(flag, &[("1", 1), ("5", 0), ("5", 0), ("bang", 0)]);
+        assert_eq!(got, o0(&["5", "5"]), "{}", flag);
+    }
+}
+
+#[test]
+fn a_bag_creation_argument_other_than_nothing_or_one_symbol_is_refused_by_name() {
     for m in PD_MODES {
-        let e = refusal(&pt(&seq(" -x", &[("bang", 0)]), m));
-        assert!(e.contains(PD_BAG_FLAG_REFUSAL), "{}", e);
         let e = refusal(&pt(&seq(" 3", &[("bang", 0)]), m));
         assert!(e.contains(PD_BAG_ARGS_REFUSAL), "{}", e);
         let e = refusal(&pt(&seq(" -u -u", &[("bang", 0)]), m));

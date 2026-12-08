@@ -20,6 +20,10 @@ pub(crate) const MAX_EXPAND_ROUNDS: usize = 10_000;
 mod qexpand_scan_tests;
 
 #[cfg(test)]
+#[path = "pipesym_tests.rs"]
+mod pipesym_tests;
+
+#[cfg(test)]
 thread_local! {
     /// Test-only: how many times [`expand_queue`] scanned the edge list for a node's input on this thread.
     static INPUT_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -277,6 +281,17 @@ fn queue_lib(name: &str) -> Option<&'static str> {
     })
 }
 
+/// A libpd / pdlang-mode `[pipe <symbol>]`: `pipe_new` (`src/x_time.c:437-466` at pure-data f009fd8d) posts
+/// `pipe: <symbol>: bad time delay value` for a last argument that is not a float, takes the delay 0 and, with no
+/// argument left, one float slot holding 0: the box is `[pipe 0]` (the post is not modelled). A symbol delay after
+/// other arguments (a typed pipe) and every hvcc-mode form keep the argument check.
+fn pd_pipe_symbol_delay(x: &Node, follows_pd: bool) -> bool {
+    follows_pd
+        && x.kind == NodeKind::Object
+        && x.name == "pipe"
+        && matches!(x.args.as_slice(), [Arg::Sym(_)])
+}
+
 /// Puts a `[route <sel>]` in front of template `t`'s left inlet, for a box of `class` whose further inlet's method
 /// `sel` is `A_FLOAT` (`super::msg::pd_inlet_method`); its reject outlet goes where the left inlet went. Its match
 /// outlet feeds a `[route float list]`: a float first argument (`ft1 30` is a float out of the `route`, `ft1 30 foo` a
@@ -426,6 +441,11 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             Some(at) if x.args.len() > at && (x.name == "delay" || !ms_unit(at)) => {
                 let mut c = x.clone();
                 c.args.truncate(at);
+                c
+            }
+            _ if pd_pipe_symbol_delay(&x, p.compat.follows_pd()) => {
+                let mut c = x.clone();
+                c.args = vec![Arg::Num(0.0)];
                 c
             }
             _ => x.clone(),
