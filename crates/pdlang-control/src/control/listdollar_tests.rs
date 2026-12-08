@@ -109,13 +109,18 @@ fn a_bare_list_box_is_a_bang_to_print_and_to_a_value_object() {
 }
 
 #[test]
-fn a_bare_list_into_a_value_objects_right_inlet_stays_refused() {
-    // Pd's float inlet takes no empty list ("inlet: expected 'float' but got 'bang'"): not lowered.
+fn a_bare_list_into_a_value_objects_right_inlet_posts() {
+    // Pd's float inlet takes no empty list: `pd_defaultlist` (src/m_class.c) hands it to `inlet_wrong` as `list`.
     let body =
         "#X obj 10 10 r go;\n#X msg 10 40 list;\n#X obj 10 80 f 5;\n#X obj 10 120 print f5;\n\
                 #X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
     for mode in PD_MODES {
-        assert!(build_queue(&pt(body, mode)).is_err(), "{:?}", mode);
+        assert_eq!(
+            prints(&pt(body, mode), 3.0),
+            ["error: inlet: expected 'float' but got 'list'"],
+            "{:?}",
+            mode
+        );
     }
 }
 

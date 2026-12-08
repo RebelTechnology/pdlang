@@ -260,6 +260,50 @@ fn a_selector_with_no_method_posts_on_both_paths() {
     }
 }
 
+/// The right inlet is a float inlet (`floatinlet_new`, src/m_obj.c): a bang, the empty list and a list of two atoms
+/// are its `inlet_wrong` post alone, on the static schedule (from `loadbang`) and on the queue (from `[r pin]`), so
+/// the bang outputs the creation value; a float and a one-float list are stored.
+#[test]
+fn a_bang_or_a_list_into_the_right_inlet_posts_on_both_paths() {
+    let cases: [(&str, &str, &[&str]); 7] = [
+        (
+            "bang",
+            "f 3",
+            &["error: inlet: expected 'float' but got 'bang'", "F: 3"],
+        ),
+        (
+            "bang",
+            "int 3",
+            &["error: inlet: expected 'float' but got 'bang'", "F: 3"],
+        ),
+        (
+            "1 2",
+            "f 3",
+            &["error: inlet: expected 'float' but got 'list'", "F: 3"],
+        ),
+        (
+            "1 2",
+            "int 3",
+            &["error: inlet: expected 'float' but got 'list'", "F: 3"],
+        ),
+        (
+            "list",
+            "float 3",
+            &["error: inlet: expected 'float' but got 'list'", "F: 3"],
+        ),
+        ("7", "i 3", &["F: 7"]),
+        ("list 7", "f 3", &["F: 7"]),
+    ];
+    for m in PD {
+        for (msg, obj, want) in cases {
+            let s = static_prints(&tbb_patch("loadbang", msg, obj, 1), m, None);
+            assert_eq!(s, want, "{:?} static {} {}", m, msg, obj);
+            let q = queue_prints(&tbb_patch("r pin", msg, obj, 1), m, None);
+            assert_eq!(q, want, "{:?} queue {} {}", m, msg, obj);
+        }
+    }
+}
+
 /// A cell that may be a value GUI's (`[f]`, `[float 0]`: what `desugar_gui` makes of an unnamed `floatatom`, `nbx`,
 /// slider, ...) keeps the refusal of a selector in its left inlet, as an unnamed `floatatom` does: Pd's GUIs take
 /// `set`. Its right inlet posts.
