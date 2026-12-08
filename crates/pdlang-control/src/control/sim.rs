@@ -1804,13 +1804,93 @@ impl<'a> Sim<'a> {
         }
     }
 
-    /// A pd-mode `list store` `send` of the stored list `out` to `name`: Pd's `pd_list` to what the name is bound
-    /// to, at once (src/x_list.c `list_store_send`), so each receive of the name sends the list on in the order a
-    /// `send` object's message reaches them, in the sending instant (on the timed path too, where each receive's
-    /// prints are events of that instant). A name nothing is bound to is Pd's `<name>: no such object` post. A name
-    /// a table or another object may be bound to is refused, and so is a send a static schedule's scheduled
-    /// dispatch reaches unless the lifted build routes sends there. The names reached are in-patch senders of
-    /// their receives.
+    /// In the pd modes, the user's class (`f`, `float`, `i`, `int`), Pd class and method of a `send` / `symbol`
+    /// message `msg` into the left inlet of the `__var` `node` of a `float` / `int` ([`super::qsim::pd_value_method`]);
+    /// `None` for any other message or box.
+    fn pd_value_method_s(
+        &self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+    ) -> Option<((String, &'static str), super::qsim::PdValMeth)> {
+        use super::qsim::PdValArg;
+        if !self.patch.compat.follows_pd() || inlet != 0 {
+            return None;
+        }
+        if self.patch.node(node).is_none_or(|n| n.name != HV_VAR) {
+            return None;
+        }
+        let user = self.syn_origin.get(&node)?.1.clone();
+        let class = super::qsim::pd_value_class(&user)?;
+        let [MAtom::Sym(sel), rest @ ..] = msg else {
+            return None;
+        };
+        let arg = match rest.first() {
+            None => PdValArg::Missing,
+            Some(MAtom::Sym(s)) if hash_atom(&rest[0]).is_none() => PdValArg::Sym(s),
+            Some(MAtom::Stop) => PdValArg::Sym("stop"),
+            Some(MAtom::Bang) => PdValArg::Sym("bang"),
+            Some(MAtom::F(_)) => PdValArg::Num,
+            Some(_) => PdValArg::RtSym,
+        };
+        let m = super::qsim::pd_value_method(class, sel, arg)?;
+        Some(((user, class), m))
+    }
+
+    /// A pd-mode `float` / `int` method on the static schedule ([`Self::pd_value_method_s`]) with the stored value
+    /// `v`: a post as [`Self::pd_error_post`] does, a converted symbol stored and output, or the stored value (an
+    /// `int`'s truncated as `pdint_send`'s `(int64_t)` cast, [`pd_int64_cast`]) sent to the name as a
+    /// [`Self::pd_bound_send`].
+    #[allow(clippy::too_many_arguments)]
+    fn pd_value_method_run(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        v: f32,
+        (user, class): (String, &'static str),
+        m: super::qsim::PdValMeth,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use super::qsim::PdValMeth;
+        match m {
+            PdValMeth::Post(words) => {
+                let refusal = format!(
+                    "a message into `{}` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
+                     modelled by the static schedule",
+                    user,
+                    words.join(" ")
+                );
+                self.pd_error_post(n, words, refusal, cur, ops)
+            }
+            PdValMeth::Refuse(why) => Err(cerr(n, &why)),
+            PdValMeth::Float(f) => {
+                self.var_val.insert(node, f);
+                self.emit(node, 0, &[MAtom::F(f)], cur, ops, depth)
+            }
+            PdValMeth::Send(nm) => {
+                let x = if class == "int" { pd_int64_cast(v) } else { v };
+                if self.bus.get(&nm).is_none_or(|rs| rs.is_empty()) {
+                    if super::qsim::pd_value_send_unlisted(&nm) {
+                        return Err(cerr(n, &super::host::pd_value_send_unlowered_refusal(&nm)));
+                    }
+                    // An unconnected receive box of the name takes the float and does nothing, as in Pd.
+                    if self.patch.nodes.iter().any(|r| {
+                        r.kind == NodeKind::Object
+                            && matches!(r.name.as_str(), "r" | "receive")
+                            && matches!(r.args.first(), Some(Arg::Sym(s)) if *s == nm)
+                    }) {
+                        return Ok(());
+                    }
+                }
+                let who = format!("a `send` into `{}`", user);
+                self.pd_bound_send(n, &who, &nm, &[MAtom::F(x)], cur, ops, depth)
+            }
+        }
+    }
+
+    /// A pd-mode `list store` `send` of the stored list `out` to `name` ([`Self::pd_bound_send`]).
     #[allow(clippy::too_many_arguments)]
     fn pd_list_store_send(
         &mut self,
@@ -1821,11 +1901,36 @@ impl<'a> Sim<'a> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
+        self.pd_bound_send(n, "a `list store` `send`", name, out, cur, ops, depth)
+    }
+
+    /// A pd-mode send (`who` names it: a `list store`'s or a `float` / `int`'s `send`) of `out` to `name`: Pd's
+    /// `pd_list` / `pd_float` to what the name is bound to, at once (src/x_list.c `list_store_send`,
+    /// src/x_connective.c `pdfloat_send`), so each receive of the name sends the message on in the order a `send`
+    /// object's message reaches them, in the sending instant (on the timed path too, where each receive's prints
+    /// are events of that instant). A name nothing is bound to is Pd's `<name>: no such object` post. A name a
+    /// table or another object may be bound to is refused, and so is a send a static schedule's scheduled dispatch
+    /// reaches unless the lifted build routes sends there. The names reached are in-patch senders of their
+    /// receives.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_bound_send(
+        &mut self,
+        n: &'a Node,
+        who: &str,
+        name: &str,
+        out: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
         if cur.is_some() && !self.line_static && self.tq.is_none() {
             return Err(cerr(
                 n,
-                "a `list store` `send` reached from a scheduled del bang is not supported (only the loadbang \
-                 instant routes control buses)",
+                &format!(
+                    "{} reached from a scheduled del bang is not supported (only the loadbang instant routes \
+                     control buses)",
+                    who
+                ),
             ));
         }
         let rs = self.bus.get(name).cloned().unwrap_or_default();
@@ -1842,9 +1947,9 @@ impl<'a> Sim<'a> {
             return Err(cerr(
                 n,
                 &format!(
-                    "a `list store` `send` to `{}`, a name another object than a receive may be bound to, is not \
-                     modelled by the static loadbang schedule",
-                    name
+                    "{} to `{}`, a name another object than a receive may be bound to, is not modelled by the \
+                     static loadbang schedule",
+                    who, name
                 ),
             ));
         }
@@ -1856,9 +1961,9 @@ impl<'a> Sim<'a> {
                 "object".to_string(),
             ];
             let refusal = format!(
-                "a `list store` `send` to `{}` from a scheduled del bang (vanilla Pd posts \"{}: no such object\" at \
-                 that time) is not modelled by the static schedule",
-                name, name
+                "{} to `{}` from a scheduled del bang (vanilla Pd posts \"{}: no such object\" at that time) is not \
+                 modelled by the static schedule",
+                who, name, name
             );
             return self.pd_error_post(n, words, refusal, cur, ops);
         }
@@ -2122,6 +2227,10 @@ impl<'a> Sim<'a> {
             // -> stored. A symbol is stored as its hash (HV_MSG_HASH): refused.
             let init = c_float_literal(num(0));
             let v = *self.var_val.entry(node).or_insert(init);
+            if let Some((class, m)) = self.pd_value_method_s(node, inlet, msg) {
+                self.pd_value_method_run(n, node, v, class, m, cur, ops, depth)?;
+                return Ok(true);
+            }
             match (inlet, msg.first()) {
                 (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr(
                     n,
@@ -2790,7 +2899,11 @@ impl<'a> Sim<'a> {
                 return Err(cerr(n, &why));
             }
         }
-        if self.pd_static() && pd_has_sym(msg) && !pd_sym_ready(n) {
+        if self.pd_static()
+            && pd_has_sym(msg)
+            && !pd_sym_ready(n)
+            && self.pd_value_method_s(node, inlet, msg).is_none()
+        {
             let class = self
                 .syn_origin
                 .get(&node)
@@ -3922,6 +4035,16 @@ pub(super) fn pd_box_targets_ready(
     };
     out.get(&(n.index, 0))
         .is_none_or(|ds| ds.iter().all(|(d, _)| patch.node(*d).is_some_and(ready)))
+}
+
+/// `(t_float)(int64_t)f` as Pd's `pdint_send` / `pdint_float` compute it on x86-64 (`cvttss2si`): truncated toward
+/// zero, a NaN or a value outside the int64 range the integer indefinite, -2^63.
+pub(super) fn pd_int64_cast(f: f32) -> f32 {
+    const LIM: f32 = 9_223_372_036_854_775_808.0;
+    if f.is_nan() || !(-LIM..LIM).contains(&f) {
+        return i64::MIN as f32;
+    }
+    (f as i64) as f32
 }
 
 /// The refusal of a symbol message into `class`, a box the static schedule does not give one to.

@@ -88,6 +88,29 @@ pub(crate) const QUEUE_EXPAND_REFUSAL: &str =
 /// A symbol into `__var` / an abstraction arg pdlang does not verify.
 pub(crate) const QUEUE_VALUE_REFUSAL: &str =
     "a symbol stored by a value object (hvcc stores its hash) is not lowered by the run-time queue";
+/// libpd / pdlang mode: a `send` / `symbol` message into `f` / `float` / `int` whose argument is a run-time symbol
+/// (`qsim::pd_value_method`).
+pub(crate) const PD_VALUE_RTSYM_REFUSAL: &str =
+    "a `send` or `symbol` message whose argument is a run-time symbol into `f` / `float` / `int`: Pd reads the \
+     symbol's text (`send` sends the stored value to that name, `symbol` converts it with strtod), which pdlang \
+     does not hold at run time";
+/// libpd / pdlang mode: a `send` from `f` / `float` / `int` to a name with no lowered receive, in a build that exposes
+/// only the receives it lists (`qsim::pd_value_send_unlisted`): the no-sender proof (`connected_plain_recvs`) does
+/// not count the `send` message, so a receive of the name may have been dropped as never firing.
+pub(crate) fn pd_value_send_unlowered_refusal(name: &str) -> String {
+    format!(
+        "a `send` from `f` / `float` / `int` to `{}`, a name no receive of this build takes: pdlang counts no `send` \
+         message into a value object as a sender, so a receive of that name is dropped as never firing, where Pd \
+         sends it the value (`--host-receive={}` or `--host-receive-all` keeps it; with no receive Pd posts \"{}: no \
+         such object\")",
+        name, name, name
+    )
+}
+/// libpd / pdlang mode: a `symbol` into `f` / `float` whose text C's strtod reads as a hexadecimal float that
+/// `qsim::pd_strtod` does not convert exactly (more than 53 significant bits, or a subnormal or overflowing value).
+pub(crate) const PD_VALUE_HEX_REFUSAL: &str =
+    "a `symbol` into `f` / `float` whose text Pd's strtod reads as a hexadecimal float of more than 53 \
+     significant bits or out of the normal double range is not converted";
 /// libpd / pdlang mode: a `set` into an `nbx` whose first atom is no float (Pd's `my_numbox_set` takes one `A_FLOAT`).
 pub(crate) const PD_NBX_SET_REFUSAL: &str =
     "a `set` with no float into an `nbx`: Pd posts \"bad arguments for message 'set' to object 'nbx'\" and keeps the \
