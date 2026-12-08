@@ -6,8 +6,9 @@
  *
  * Plain C99: string.h, stdarg.h, setjmp.h, vsnprintf, math.h only. With -DPDSHIM_NO_STDIO (the Cortex-M build) the one
  * stdio call, vsnprintf in `vsay`, is replaced by the formatter below, so the library references no libc stdio.
- * Host entry points are `pdlang_ext_*` (declared in the driver that uses them). Compile with -DPDSHIM_DESCRIBE to add
- * `pdlang_ext_describe`, the introspection the descriptor generator reads.
+ * Host entry points are `pdlang_ext_*`: those a compiled patch calls, and the host's own (`pdlang_ext_set_print`,
+ * `pdlang_ext_failed`, `pdlang_ext_inert`), are declared in the header `-emit-header` writes for a patch with externals.
+ * Compile with -DPDSHIM_DESCRIBE to add `pdlang_ext_describe`, the introspection the descriptor generator reads.
  *
  * Ported from Pd: the class slots and their default rules (src/m_class.c:298-390), the typed-argument marshalling of
  * pd_typedmess (:1001-1198, in argument order so it is correct for ABIs that pass floats and pointers in one sequence),
@@ -108,7 +109,8 @@ struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
 
 static struct shim {
     t_float sr; int blk;
-    pdlang_ext_print_fn print; pdlang_ext_out_fn out; void *ud;
+    /* the host's hooks (pdlang_ext_hooks, pdlang_ext_set_print): `print` with `pud`, `out` with `ud` */
+    pdlang_ext_print_fn print; void *pud; pdlang_ext_out_fn out; void *ud;
     /* the hooks of the running pdlang_ext_call_f (nested calls restore the caller's) */
     pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; void *callud;
     double systime;
@@ -399,8 +401,10 @@ static void vsay(int level, const char *fmt, va_list ap)
 #else
     vsnprintf(buf, sizeof buf, fmt, ap);
 #endif
-    if (S.print) S.print(S.ud, level, buf);
-    else if (S.cprint) S.cprint(S.callud, level, buf);
+    /* a post inside a pdlang_ext_call_f goes to that call's hook (the module's, which knows its ctx); any other post (all
+     * those of pdlang_init: a class it cannot create, a let shape, a pool too small) to the host's print hook, if set */
+    if (S.cprint) S.cprint(S.callud, level, buf);
+    else if (S.print) S.print(S.pud, level, buf);
 }
 static void say(int level, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(level, fmt, ap); va_end(ap); }
 
@@ -424,18 +428,19 @@ static inst_t *frame_inst(void) { return S.frame && S.frame->inst >= 0 ? &S.inst
 
 /* A refused allocation: post once per instance, then leave the external's call (the instance keeps the state it had
  * before the failing allocation: choice_add allocates first). */
-static void *alloc_fail(size_t n, const char *what)
+static void *pool_fail(const char *pool, size_t n, const char *what)
 {
     inst_t *in = frame_inst();
     S.heap_fail++;
     if (!S.frame) return 0;
     if (in && !in->posted_full) {
         in->posted_full = 1;
-        say(2, "pdlang: %s heap full (%lu bytes requested), %s", in->cls ? in->cls->name->s_name : "?", (unsigned long)n, what);
+        say(2, "pdlang: %s %s full (%lu bytes requested), %s", in->cls ? in->cls->name->s_name : "?", pool, (unsigned long)n, what);
     }
     longjmp(S.frame->jb, 1);
     return 0;
 }
+static void *alloc_fail(size_t n, const char *what) { return pool_fail("heap", n, what); }
 
 /* ---- the heap ---------------------------------------------------------------------------------------------- */
 #define UNIT 16u
@@ -673,7 +678,8 @@ t_pd *pd_new(t_class *c)
     size_t n = (c->size + UNIT - 1) & ~(size_t)(UNIT - 1);
     inst_t *in = frame_inst();
     if (!in || in->obj) { say(1, "pdlang: pd_new outside a constructor"); return 0; }
-    if (S.obj_top + n > PDSHIM_OBJ_BYTES) { alloc_fail(c->size, "call abandoned"); return 0; }
+    in->cls = c;   /* so that a refusal below names the class */
+    if (S.obj_top + n > PDSHIM_OBJ_BYTES) { pool_fail("object pool", c->size, "call abandoned"); return 0; }
     x = (t_pd *)(S.objpool + S.obj_top);
     memset(x, 0, n);
     S.obj_top += n;
@@ -1030,13 +1036,18 @@ double clock_gettimesince(double prev) { return (S.systime - prev) / TIMEUNITPER
 double clock_getsystimeafter(double ms) { return S.systime + ms * TIMEUNITPERMSEC; }
 
 /* ---- host entry points ------------------------------------------------------------------------------------- */
-void pdlang_ext_hooks(pdlang_ext_print_fn print, pdlang_ext_out_fn out, void *ud) { S.print = print; S.out = out; S.ud = ud; }
+/* The host's hooks, kept by pdlang_ext_reset and pdlang_ext_start (so a host sets them once, before pdlang_init): `print`
+ * gets every post made outside a pdlang_ext_call_f (pdlang_init's above all), `out` each message an outlet sends outside one.
+ * Without a print hook those posts are dropped. */
+void pdlang_ext_hooks(pdlang_ext_print_fn print, pdlang_ext_out_fn out, void *ud) { S.print = print; S.pud = ud; S.out = out; S.ud = ud; }
+/* the print hook alone, for a host of a compiled patch (the generated header declares it; no Pd type in its signature) */
+void pdlang_ext_set_print(pdlang_ext_print_fn print, void *ud) { S.print = print; S.pud = ud; }
 
 void pdlang_ext_reset(t_float sr, int blocksize, size_t heap_limit)
 {
-    pdlang_ext_print_fn p = S.print; pdlang_ext_out_fn o = S.out; void *ud = S.ud;
+    pdlang_ext_print_fn p = S.print; pdlang_ext_out_fn o = S.out; void *pud = S.pud, *ud = S.ud;
     memset(&S, 0, sizeof S);
-    S.print = p; S.out = o; S.ud = ud;
+    S.print = p; S.pud = pud; S.out = o; S.ud = ud;
     S.sr = sr; S.blk = blocksize;
     heap_reset(heap_limit);
 }
@@ -1136,7 +1147,11 @@ void pdlang_ext_set_heap(unsigned bytes)
     }
     heap_reset((size_t)bytes);
 }
+/* After pdlang_init: the number of failures since pdlang_ext_start (a box not created, a let shape that differs, a dsp
+ * method refused, a heap past the library's), each posted once; 0 when every external box runs. */
 int pdlang_ext_failed(void) { return S.failed; }
+/* 1 when instance `inst` (pdlang_init numbers the external boxes from 0 in the order it creates them) does nothing:
+ * not created, a let shape that differs, its dsp refused, or no such instance; its outputs stay zero */
 int pdlang_ext_inert(int inst) { return inst < 0 || inst >= S.ninst || !S.insts[inst].live || S.insts[inst].inert; }
 
 static t_method find_method(t_class *c, const char *name, struct meth **mp)

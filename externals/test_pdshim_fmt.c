@@ -122,8 +122,9 @@ int main(void)
     int v;
 
     /* the formats of the shim and the classes (see the header), with arguments of the kinds they get */
-    cmp("pdlang: %s heap full (%lu bytes requested), %s", "choice", (unsigned long)16385, "message dropped");
-    cmp("pdlang: %s heap full (%lu bytes requested), %s", "?", (unsigned long)1, "call abandoned");
+    cmp("pdlang: %s %s full (%lu bytes requested), %s", "choice", "heap", (unsigned long)16385, "message dropped");
+    cmp("pdlang: %s %s full (%lu bytes requested), %s", "?", "heap", (unsigned long)1, "call abandoned");
+    cmp("pdlang: %s %s full (%lu bytes requested), %s", "bob~", "object pool", (unsigned long)176, "call abandoned");
     cmp("pdlang: symbol table full, '%s' not interned", "a-symbol");
     cmp("pdlang: class table full");
     cmp("class %s: sorry: only %d creation args allowed", "avg~", 5);

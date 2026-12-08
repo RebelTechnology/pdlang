@@ -7,6 +7,9 @@
 # 2. Each library built the shim and every one of those classes (an `ok` line each in its classes.txt, no `fail`).
 # 3. The shim's own formatter (pdshim.c under -DPDSHIM_NO_STDIO, the arm build's) equals the host's vsnprintf, and
 #    pdlang_ext_set_heap past the pool posts once and is counted (externals/test_pdshim_fmt.c, compiled with $CC).
+#    Then pdlang_init's external calls for a bob~ box (externals/test_pdshim_init.c) on a native shim with the arm pools
+#    (the -D flags of the arm case of externals/build.sh): no post, nothing failed; with the object pool at 128 bytes
+#    (bob~ is 176): one post reaches the hook pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert.
 # 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
 #    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and the shim's state, the symbol
 #    `S` of its obj/pdshim.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
@@ -62,6 +65,24 @@ done
   || { tail -n 45 "$w/test_pdshim_fmt.log"; fail "the shim's formatter differs from vsnprintf, or set_heap past the pool is not posted and counted ($w/test_pdshim_fmt.log)"; }
 tail -n 2 "$w/test_pdshim_fmt.log"
 ok "the shim's formatter (-DPDSHIM_NO_STDIO) equals vsnprintf, set_heap past the pool is posted and counted"
+
+# the arm library's pool flags (the `shimflags=` lines of the arm case of externals/build.sh), built natively
+armflags=$(sed -n '/^arm)/,/;;/p' "$ext/build.sh" | grep '^ *shimflags=' | grep -o -- '-D[A-Za-z_]*\(=[0-9]*\)\{0,1\}' | tr '\n' ' ')
+case "$armflags" in *-DPDSHIM_OBJ_BYTES=*) ;; *) fail "no -DPDSHIM_OBJ_BYTES in the arm case of externals/build.sh ($armflags)" ;; esac
+smallflags=$(echo "$armflags" | sed 's/-DPDSHIM_OBJ_BYTES=[0-9]*/-DPDSHIM_OBJ_BYTES=128/')
+"${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/bob~.c" -o "$w/init_bob.o" > "$w/test_pdshim_init.cc.log" 2>&1 \
+  || { cat "$w/test_pdshim_init.cc.log"; fail "externals/src/pd/bob~.c does not compile"; }
+for v in fits small; do
+  if [ "$v" = fits ]; then f=$armflags; else f=$smallflags; fi
+  # shellcheck disable=SC2086
+  { "${CC:-cc}" -std=c99 -O1 -I "$ext/include" $f -c "$ext/shim/pdshim.c" -o "$w/init_shim_$v.o" \
+    && "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_pdshim_init_$v" "$ext/test_pdshim_init.c" "$w/init_shim_$v.o" "$w/init_bob.o" -lm; } \
+    >> "$w/test_pdshim_init.cc.log" 2>&1 || { cat "$w/test_pdshim_init.cc.log"; fail "externals/test_pdshim_init.c ($v: $f) does not build"; }
+  "$w/test_pdshim_init_$v" "$v" > "$w/test_pdshim_init_$v.log" 2>&1 \
+    || { cat "$w/test_pdshim_init_$v.log"; fail "a shim failure during pdlang_init is not posted to the host's hook and counted ($v: $f; $w/test_pdshim_init_$v.log)"; }
+  grep -E '^(small pools: the post|test_pdshim_init)' "$w/test_pdshim_init_$v.log"
+done
+ok "pdlang_init with the arm pools posts nothing and fails nothing; with a 128-byte object pool bob~'s failure reaches the host's print hook and pdlang_ext_failed()"
 
 a=$lib/arm/libpdlang_ext.a
 "$nm" -u "$a" > "$w/arm_nm_u.txt" || fail "$nm -u $a failed"
