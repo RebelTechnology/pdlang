@@ -292,6 +292,111 @@ fn pd_pipe_symbol_delay(x: &Node, follows_pd: bool) -> bool {
         && matches!(x.args.as_slice(), [Arg::Sym(_)])
 }
 
+/// A creation argument written as a symbol of its own: not a `$`-led dollar argument (as saved, `\$1`) nor an
+/// `@`-led host annotation.
+fn plain_sym(a: &Arg) -> Option<&str> {
+    match a {
+        Arg::Sym(s) if !s.trim_start_matches('\\').starts_with('$') && !s.starts_with('@') => {
+            Some(s.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// The MIDI object `x` with each plain symbol creation argument read as the mode reads it, before its libs/pd text
+/// is expanded ([`lib_template_opts`]); an argument left a symbol keeps that function's refusal.
+///
+/// hvcc mode, the six MIDI output abstractions (libs/pd `noteout.pd` ... `polytouchout.pd`): pd2hv writes the
+/// symbol into the `\$k` of an `[f \$k]`, a `__var` that holds the symbol's hash (`cVar_init_s`, an `HV_MSG_HASH`
+/// element). A channel `\$k` (ctlout's `\$2`, the others' `\$1`) feeds `[- 1]`, whose binop sends nothing for a
+/// non-float element (`cBinop_onMessage`), so the `pack`'s channel slot keeps its 0: the argument reads as 0, which
+/// `[- 1] -> [max]` also turns into 0. ctlout's `\$1` (the controller) goes into the `pack` and out to the host as
+/// that hash element; a host reading it with `hv_msg_getFloat` gets the float of the hash's bits, which is what
+/// pdlang sends (a non-finite one keeps the refusal). `midiout`'s port goes to the host the same way at load and
+/// keeps the refusal; the MIDI inputs read their arguments with `[i \$k]`, which hvcc's pd2hv fails for a symbol.
+///
+/// libpd / pdlang mode: a class whose Pd creator types its arguments (`A_DEFFLOAT`: every MIDI class but `ctlin`,
+/// `midiin`, `midirealtimein`) is not created by Pd for a symbol there (`bad arguments`), and is refused with that
+/// reason ([`super::classes::pd_creation_arg_refusal`]). `ctlin` reads its atoms with `atom_getfloatarg`
+/// (`ctlin_new`, src/x_midi.c:195-212 at f009fd8d), a symbol as 0.
+fn midi_sym_args(p: &Patch, x: &Node) -> Result<Node, String> {
+    if p.compat.follows_pd() {
+        if let Some(e) = super::classes::pd_creation_arg_refusal(p, x) {
+            return Err(e);
+        }
+    }
+    let mut m = x.clone();
+    for (i, a) in m.args.iter_mut().enumerate() {
+        let Some(s) = plain_sym(a) else { continue };
+        let v = match (p.compat.follows_pd(), x.name.as_str(), i) {
+            (true, "ctlin", 0 | 1) => Some(0.0),
+            (false, "ctlout", 0) => {
+                let h = f32::from_bits(super::hv_hash_str(s));
+                h.is_finite().then_some(h as f64)
+            }
+            (false, "ctlout", 1)
+            | (false, "noteout" | "bendout" | "pgmout" | "touchout" | "polytouchout", 0) => {
+                Some(0.0)
+            }
+            _ => None,
+        };
+        if let Some(v) = v {
+            *a = Arg::Num(v);
+        }
+    }
+    Ok(m)
+}
+
+/// A libpd / pdlang-mode `ctlin` whose controller argument Pd reads as 0 (`(int)atom_getfloatarg(0, ...)`: 0, a
+/// symbol, a fraction above -1): Pd's ctlin then takes controller 0 only. hvcc's libs/pd/ctlin.pd reads a controller
+/// 0 as "no controller argument" (every controller, a controller outlet), so this form has a text of its own,
+/// [`pd_ctlin0_text`].
+fn pd_ctlin_zero(x: &Node, follows_pd: bool) -> bool {
+    follows_pd
+        && x.kind == NodeKind::Object
+        && x.name == "ctlin"
+        && matches!(x.args.first(), Some(Arg::Num(v)) if v.trunc() == 0.0)
+}
+
+/// Pd's `ctlin 0 <channel>` (`ctlin_new`, `ctlin_list`, src/x_midi.c:195-231 at f009fd8d) over the host's
+/// `__hv_ctlin` list (value, controller, 0-based channel, as libs/pd/ctlin.pd reads it): a message passes when its
+/// controller is 0 and, for a channel argument above 0, its channel (1-based, `[+ 1] -> [max 1]` as ctlin.pd) is
+/// that channel. Channel 0 (or none): two outlets, the value and the channel, the channel sent first; any other
+/// channel: the value outlet only.
+fn pd_ctlin0_text(x: &Node) -> String {
+    let ch = match x.args.get(1) {
+        Some(Arg::Num(c)) => c.trunc(),
+        _ => 0.0,
+    };
+    let head = "#N canvas 0 0 400 300 10;\n#X obj 10 10 r __hv_ctlin;\n#X obj 10 40 unpack f f f;\n";
+    if ch == 0.0 {
+        // 2 `+ 1`, 3 `max 1`, 4 `== 0`, 5 `t f b`, 6 the channel's `f`, 7 / 8 the channel / value spigots.
+        format!(
+            "{head}#X obj 150 70 + 1;\n#X obj 150 100 max 1;\n#X obj 80 70 == 0;\n#X obj 10 70 t f b;\n\
+             #X obj 100 130 f;\n#X obj 100 160 spigot;\n#X obj 10 160 spigot;\n#X obj 10 200 outlet;\n\
+             #X obj 100 200 outlet;\n#X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 2 0 3 0;\n\
+             #X connect 3 0 6 1;\n#X connect 1 1 4 0;\n#X connect 4 0 7 1;\n#X connect 4 0 8 1;\n\
+             #X connect 1 0 5 0;\n#X connect 5 1 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 10 0;\n\
+             #X connect 5 0 8 0;\n#X connect 8 0 9 0;\n"
+        )
+    } else if ch > 0.0 {
+        // 2 `+ 1`, 3 `max 1`, 4 `== <ch>`, 5 `*` (channel and controller match), 6 `== 0`, 7 the value spigot.
+        format!(
+            "{head}#X obj 150 70 + 1;\n#X obj 150 100 max 1;\n#X obj 150 130 == {ch};\n#X obj 80 160 *;\n\
+             #X obj 80 70 == 0;\n#X obj 10 190 spigot;\n#X obj 10 220 outlet;\n#X connect 0 0 1 0;\n\
+             #X connect 1 2 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 1;\n\
+             #X connect 1 1 6 0;\n#X connect 6 0 5 0;\n#X connect 5 0 7 1;\n#X connect 1 0 7 0;\n\
+             #X connect 7 0 8 0;\n"
+        )
+    } else {
+        // A channel below 0: no channel filter (`x_channel > 0` fails) and the value outlet only.
+        format!(
+            "{head}#X obj 80 70 == 0;\n#X obj 10 100 spigot;\n#X obj 10 130 outlet;\n#X connect 0 0 1 0;\n\
+             #X connect 1 1 2 0;\n#X connect 2 0 3 1;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n"
+        )
+    }
+}
+
 /// Puts a `[route <sel>]` in front of template `t`'s left inlet, for a box of `class` whose further inlet's method
 /// `sel` is `A_FLOAT` (`super::msg::pd_inlet_method`); its reject outlet goes where the left inlet went. Its match
 /// outlet feeds a `[route float list]`: a float first argument (`ft1 30` is a float out of the `route`, `ft1 30 foo` a
@@ -521,8 +626,17 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                 super::expand::pd_until_tmpl()
             }
             // A MIDI object = its libs/pd text (a pd-mode MIDI output: pdlang's text with Pd's value rule,
-            // `midi_lib`), `\$k` defaulting to 0.
-            (None, Some(src)) => lib_template_opts(src, &x, true)?,
+            // `midi_lib`), `\$k` defaulting to 0; a symbol argument read as the mode reads it ([`midi_sym_args`]).
+            (None, Some(src)) => {
+                let m = midi_sym_args(&p, &x)?;
+                if pd_ctlin_zero(&m, p.compat.follows_pd()) {
+                    let mut bare = m.clone();
+                    bare.args.clear();
+                    lib_template(&pd_ctlin0_text(&m), &bare)?
+                } else {
+                    lib_template_opts(src, &m, true)?
+                }
+            }
             // An unfed unnamed tgl gets the same tgl.pd template (the template does not
             // depend on the input; the gate in `expansion` is the static path's).
             (None, None) => {

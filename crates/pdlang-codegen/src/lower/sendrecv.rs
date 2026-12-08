@@ -47,8 +47,21 @@ impl SendRecvPlan {
                 Some(s) => s,
                 None => continue,
             };
+            // hvcc mode: pd2hv's signal send and receive objects read their first argument only (`PdSendObject` /
+            // `PdReceiveObject`: `obj_args[0]`; the second is read only for the control `s` / `r`), so the
+            // arguments after the name are not read; an `@`-led one (`@raw` makes a send a host parameter) is not
+            // modelled and keeps the refusal below.
+            let hv_extra_ok = |rest: &[pdparse::Arg]| {
+                !patch.compat.follows_pd()
+                    && rest
+                        .iter()
+                        .all(|a| !matches!(a, pdparse::Arg::Sym(t) if t.starts_with('@')))
+            };
             let name = match n.args.as_slice() {
                 [pdparse::Arg::Sym(s)] if !s.contains('$') => s.clone(),
+                [pdparse::Arg::Sym(s), rest @ ..] if !s.contains('$') && hv_extra_ok(rest) => {
+                    s.clone()
+                }
                 [] => {
                     return Err(format!(
                         "{} (node {}) has no name: an unnamed signal send/receive is not \
