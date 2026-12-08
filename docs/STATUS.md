@@ -280,6 +280,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Host MIDI input drives `osc~` / `line~` / `lop~` / `phasor~` / `sig~` / a binop var through the host-parameter coupling | PASS |
 | A MIDI output object beside a signal path sends to the host hook while the patch renders audio | PASS |
 | hvcc mode: `midiout` passes any float list or bang to the host hook unconverted; its port goes to `__hv_midioutport` at init | PASS |
+| hvcc mode: a symbol `ctlout` controller or MIDI output channel, extra `s~` / `r~` / `throw~` / `catch~` args as hvcc's abstractions | PASS |
+| The pd modes: a symbol or 0 `ctlin` controller as Pd's `ctlin_list` (controller 0 only, its channel filter and outlets) | PASS |
+| The pd modes: a symbol arg of a typed MIDI creator (`notein` .. `polytouchout`, `midiout`): Pd's bad arguments | refused |
 | hvcc mode: `bang~` ignores its creation arguments as hvcc's libs/pd/bang~.pd does; a queue refusal of a `bang~` patch is the patch's error | PASS |
 | The pd modes' MIDI outputs truncate and clamp each value as Pd (libpd's hooks); `midiout` sends each float atom with its port, skips symbol atoms | PASS |
 | The pd modes' `midiout` posts Pd's errors: `no method for` an unknown selector, `inlet_wrong` for any non-float into its port (kept) | PASS |
@@ -389,6 +392,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A wired message box sends an IEM GUI a message Pd rejects (a symbol for a float, no method): Pd's error post, the GUI unchanged | PASS |
 | A wired message box's `symbol`, `float <symbol>` or `list` part into an IEM GUI: Pd's post, or the message Pd turns it into | PASS |
 | `biquad~` as Pd's `sigbiquad_list`: a missing creation-arg coefficient is 0 (hvcc mode keeps ff1's default 1) | PASS |
+| `biquad~` creation args in the pd modes: a symbol coefficient is Pd's 0 (`atom_getfloatarg`); hvcc mode refuses one past `$1` / `$2` | PASS |
+| `snapshot~` with creation args in the pd modes: Pd reads none, built as a plain `snapshot~` (hvcc mode refuses them) | PASS |
+| `delay` / `metro` / `timer` float 0 time unit (Pd's empty unit) as 1 ms on the queue, `delay`'s on the static schedule too; Pd's post not made | PASS |
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
 | `dbtopow` as Pd's: 0 at <= 0, clamped to 870, `exp` in double, static and run-time | PASS |
@@ -482,6 +488,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pipe <symbol>` (libpd / pdlang): Pd's one-float pipe of delay 0 on the queue and the static schedule, without its `bad time delay value` post | PASS |
 | A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
+| A nonzero number as a `table` / `delwrite~` / `delread~` / `vd~` / `delread4~` name (libpd / pdlang): Pd's bad arguments | refused |
+| `delwrite~ 0` as Pd's line named `delwrite~` (libpd / pdlang); a reader named 0 (Pd: zeros) | PASS |
 | A `delwrite~` with no, 0 or negative delay time is Pd's one-sample line (libpd / pdlang) | PASS |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (hvcc mode: hvcc's root `$0`, 1001; sub-patches inherit it) | PASS |
 | `tabreceive~` `tabread~` `tabread4~` `tabosc4~` beside a delay line in a sub-patch, no `tabwrite~` / `tabsend~` (libpd / pdlang) | PASS |
@@ -719,8 +727,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Run-time queue (libpd / pdlang): a `list append` / `prepend` / `split` right-inlet message of another shape (a run-time length or symbol) | refused |
 | Static schedule (libpd / pdlang): `list store <atoms>` as Pd's stored list; a bang into a bare `list length` / `list split` as Pd's empty list | PASS |
 | Static schedule (libpd / pdlang): `list store` get / set / insert / delete / append / prepend / send as Pd's, its console posts as error lines | PASS |
+| Static schedule and timed path (libpd / pdlang): `list store` `send` into receives feeding any object, in Pd's bind order | PASS |
 | Static schedule (libpd / pdlang): a symbol into `list split`'s point (Pd's inlet post), a `list` fed back into its own right inlet | PASS |
-| Run-time queue (libpd / pdlang): `list store`, with creation atoms or without | refused |
+| Run-time queue (libpd / pdlang): `list store` list method and `send NAME`, its right inlet fed by constant message boxes | PASS |
+| Run-time queue (libpd / pdlang): `list store` get / set / insert / delete / append / prepend, a run-time right-inlet list | refused |
 | `soundfiler read` embedded (libpd / pdlang): Pd's flags, sizes, zeroing, info list, frames and posts at load, bit-exact floats | PASS |
 | `soundfiler read` by the host at load (libpd / pdlang, queue): outlets, fixed tables, `-resize` into `tabread4~`, `array size`, `array get o c` | PASS |
 | A host read in a sub-patch beside a signal sub-patch, or sent through a `;` message into `[r]` (libpd / pdlang, queue) | PASS |
