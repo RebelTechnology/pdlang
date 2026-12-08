@@ -14,7 +14,8 @@
 //! * a list goes through `obj_list`: atom 1 is the right inlet's velocity, then atom 0 is the float (atoms past the
 //!   second have no inlet and are dropped).
 //!
-//! The creation argument is nothing or the flag `-u` (the unique flag set).
+//! The creation argument is nothing or one symbol: the flag `-u` sets the unique flag, any other symbol is Pd's
+//! `bag <flag>: unknown flag` post at creation and a plain bag (the post is not modelled).
 //!
 //! The list is the cells of the box: `cnt` (the length), `uniq`, `velo`, `posted`, then [`BAG_CAP`] element cells
 //! (`el`), the first `cnt` of them live. Every search is unrolled over the capacity, as the written `text`'s
@@ -27,9 +28,7 @@
 //!   (docs/DESIGN-compat.md);
 //! * a float, list, `clear`, `flush` or `bang` that reaches a bag again while its own `bang` / `flush` is still
 //!   outputting is refused ([`PD_BAG_REENTER_REFUSAL`]): Pd posts `bag: sorry, unable to reenter` and drops it
-//!   (a `bang` recurses), a dispatch program cannot follow a path that depends on how far an output has got;
-//! * a creation flag other than `-u` is refused ([`PD_BAG_FLAG_REFUSAL`]; Pd posts `bag <flag>: unknown flag` at
-//!   creation and goes on without one).
+//!   (a `bang` recurses), a dispatch program cannot follow a path that depends on how far an output has got.
 
 use super::{cerr, Arg, BinOp, Node, NodeKind, QAtom, QCond, QSim, QStmt, QE, QV};
 use std::cell::RefCell;
@@ -52,10 +51,6 @@ pub(crate) fn is_pd_bag_box(n: &Node) -> bool {
 pub(crate) const PD_BAG_ARGS_REFUSAL: &str =
     "a `bag` whose creation arguments are not nothing or the one flag `-u` (Pd takes one optional symbol) is not \
      lowered in libpd / pdlang mode";
-/// A creation flag other than `-u`.
-pub(crate) const PD_BAG_FLAG_REFUSAL: &str =
-    "a `bag` with a creation flag other than `-u` (Pd posts `unknown flag` at creation) is not lowered in libpd / \
-     pdlang mode";
 /// A message into the left inlet that is not a bang, a float, a list of floats, `clear`, `flush`, `count <f>` or
 /// `unique <f>`.
 pub(crate) const PD_BAG_MSG_REFUSAL: &str =
@@ -82,9 +77,8 @@ pub(crate) fn pd_bag_shape_refusal(n: &Node) -> Option<&'static str> {
         return None;
     }
     match n.args.as_slice() {
-        [] => None,
-        [Arg::Sym(s)] if s == "-u" => None,
-        [Arg::Sym(_)] => Some(PD_BAG_FLAG_REFUSAL),
+        // `bag_new` (`A_DEFSYM`): `-u` sets the unique flag, another symbol posts `unknown flag` and leaves it clear.
+        [] | [Arg::Sym(_)] => None,
         _ => Some(PD_BAG_ARGS_REFUSAL),
     }
 }
