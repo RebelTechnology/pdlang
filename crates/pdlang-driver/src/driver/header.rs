@@ -394,8 +394,12 @@ fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
             };
             let global = module.get_globals().find(|g| g.as_pointer_value() == cls)?;
             let class = match global.get_initializer()? {
+                // the C string's bytes, its terminator dropped
                 BasicValueEnum::ArrayValue(a) => {
-                    a.get_string_constant()?.to_str().ok()?.to_string()
+                    let bytes = a.as_const_string()?;
+                    std::str::from_utf8(bytes.strip_suffix(b"\0").unwrap_or(bytes))
+                        .ok()?
+                        .to_string()
                 }
                 _ => return None,
             };
