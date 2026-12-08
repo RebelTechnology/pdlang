@@ -528,8 +528,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `send NAME` into `f` / `float` / `int` / `i` (libpd / pdlang): the value (an `int`'s truncated) to NAME's receives; Pd's no-such-object post | PASS |
 | `symbol S` into `f` / `float` (libpd / pdlang): strtod's value stored and output, else Pd's couldn't-convert post; into `int` Pd's no-method post | PASS |
 | `f` / `float` / `i` / `int` (libpd / pdlang): Pd's no-method post for another selector, `inlet: expected 'float'` for a symbol into the right inlet | PASS |
-| A constant `send NAME` message into `f` / `float` / `int` counts as a sender of NAME: `[r NAME]` kept under a listed receive rule (queue) | PASS |
-| That `send NAME` shape on the static loadbang schedule; a selector into `[f]` / `[float 0]` (may be a GUI's cell) | refused |
+| A bang, the empty list or a list but one float into `f` / `float` / `int`'s right inlet (libpd / pdlang): `inlet: expected 'float'`, nothing stored | PASS |
+| A constant `send NAME` message into `f` / `float` / `int` counts as a sender of NAME: `[r NAME]` kept under a listed rule, queue and static schedule | PASS |
+| A selector into `[f]` / `[float 0]` (may be a GUI's cell) | refused |
 | A synchronous message loop past Pd's 1000 nested outlet calls (libpd / pdlang, queue): `error: stack overflow`, the event's later sends dropped | PASS |
 | `--max-message-depth=<n>` sets that loop's limit, 1..1000 (libpd / pdlang); 128 on thumbv7em, else 1000; hvcc mode ignores it | PASS |
 | A duplicate `s~` / `catch~` name binds Pd's first-created object (a later `catch~` outputs zero); no `multiply defined` warning | PASS |

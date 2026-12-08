@@ -2,8 +2,9 @@
 //! (`Sim::pd_value_method_s`) and the run-time queue (`QSim::send_hv_prim`'s `__var` arm): a message box's constant
 //! `send NAME` message counts as a sender of NAME (`host::pd_send_msg_names`, through `RtReach`), so under a listed
 //! receive rule the receive it feeds is kept and gets the value; a selector the class has no method for (`set`,
-//! `foo`) and a symbol into the right inlet are Pd's posts alone (`qsim::pd_value_nomethod`, src/m_class.c
-//! `pd_defaultanything`, src/m_obj.c `inlet_wrong`). A cell that may be a value GUI's keeps the queue's value
+//! `foo`) and any message but a float or a one-float list into the right inlet are Pd's posts alone
+//! (`qsim::pd_value_nomethod`, `QSim::pd_pack_cold_q`, src/m_class.c `pd_defaultanything`, src/m_obj.c
+//! `inlet_wrong`). A cell that may be a value GUI's keeps the queue's value
 //! refusal for a selector in its left inlet. hvcc mode keeps its refusals. The rows of tests/cases/fvalue.mk check
 //! the same shapes line by line against libpd.
 use crate::control::*;

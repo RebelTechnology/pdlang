@@ -354,7 +354,8 @@ refused; it is measured for twenty-one, which are lifted:
   route refused, once with it). A patch an earlier route builds keeps that route: an `f` into `line~` or `phasor~` is the run-time
   queue's (`c63_queue_entry`), not the static schedule's.
   Measured against libpd (the pd modes, line-exact traces) and hvcc (hvcc mode, native and wasm): a bang outputs the stored value,
-  a float stores and outputs, the right inlet stores without output, the creation argument is the first output, `i` / `int`
+  a float stores and outputs, the right inlet stores without output (in the pd modes, as on the run-time queue, any message but a
+  float or a one-float list there is Pd's `inlet: expected 'float'` post alone, its float inlet's `inlet_wrong`), the creation argument is the first output, `i` / `int`
   truncate toward zero, and `[f]` / `[+ 1]` counters, two messages into one box and `f` into `i` match. Two things differ and are
   modelled for the lifted objects only: Pd's `(int)` cast has no negative zero (`[i]` of `-0.5` outputs `0`; hvcc's `ceilf` outputs
   `-0`, which hvcc mode keeps), and a list or a symbol into one is refused with the old text (Pd outputs the first atom, hvcc the
