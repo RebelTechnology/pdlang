@@ -574,16 +574,22 @@ fn binop_k_form_does_not_store_list() {
 
 #[test]
 fn b34_nonfinite_arg_refused_and_overflow_ok() {
-    use crate::pdparse::{check_nonfinite_args, is_nonfinite_text, parse_patch};
+    use crate::pdparse::{check_nonfinite_args, is_nonfinite_text, CompatMode};
     assert!(is_nonfinite_text("inf") && is_nonfinite_text("-NaN") && is_nonfinite_text("Infinity"));
     assert!(!is_nonfinite_text("1e39") && !is_nonfinite_text("info"));
-    let p = parse_patch(
-        "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ inf;\n#X obj 0 0 dac~;\n\
-             #X connect 0 0 1 0;\n",
-    )
-    .unwrap();
+    let text = "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ inf;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n";
+    let p = parse_patch(text).unwrap();
     let e = check_nonfinite_args(&p).unwrap_err();
     assert!(e.contains("sig~") && e.contains("inf"), "{}", e);
+    // The pd modes read `inf` as a symbol (Pd's `binbuf_text`): no text is recorded and none is refused.
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (mut p, _) = crate::pdtree::load_patch_file_mode("t.pd", text, mode).unwrap();
+        p.compat = mode;
+        assert!(p.nonfinite_args.is_empty(), "{:?}", mode);
+        assert_eq!(p.nodes[0].args, vec![Arg::Sym("inf".into())], "{:?}", mode);
+        assert!(check_nonfinite_args(&p).is_ok(), "{:?}", mode);
+    }
     // overflow stays a number (accepted)
     let p = parse_patch(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1e39;\n#X obj 0 0 dac~;\n\

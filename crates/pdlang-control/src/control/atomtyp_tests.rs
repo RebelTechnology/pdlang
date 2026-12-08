@@ -80,3 +80,119 @@ fn numeric_list_msg_follows_the_mode() {
     let hv = |body: &str| numeric_list_msg(&patch(CompatMode::Hvcc, body), 0);
     assert!(hv("2 inf") && hv("+5 2") && hv("2 3"));
 }
+
+/// `body` loaded as the driver loads it in `mode` (the tree's reading of the mode), with the mode set.
+fn load(body: &str, mode: CompatMode) -> Patch {
+    let (mut p, _) = crate::pdtree::load_patch_file_mode("t.pd", &format!("{}{}", H, body), mode)
+        .expect("loads");
+    p.compat = mode;
+    p
+}
+
+/// `[loadbang] -> [2( -> [obj] -> [print o]`.
+fn fed(obj: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 2;\n#X obj 0 0 {obj};\n#X obj 0 0 print o;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n"
+    )
+}
+
+/// A creation argument is typed as the mode reads the file: in the pd modes `inf`, `nan`, `-Infinity` and `+5` are
+/// symbols (Pd's `binbuf_text`) and no text is kept for the hvcc-mode refusal; hvcc mode reads them as numbers.
+#[test]
+fn creation_args_are_typed_per_mode() {
+    let sym = |s: &str| Arg::Sym(s.to_string());
+    let body = "#X obj 0 0 +~ inf;\n#X obj 0 0 + +5;\n#X obj 0 0 sel inf;\n#X obj 0 0 f -Infinity NaN 1e39 .5;\n";
+    for m in PD_MODES {
+        let p = load(body, m);
+        assert_eq!(p.nodes[0].args, vec![sym("inf")], "{:?}", m);
+        assert_eq!(p.nodes[1].args, vec![sym("+5")], "{:?}", m);
+        assert_eq!(p.nodes[2].args, vec![sym("inf")], "{:?}", m);
+        assert_eq!(
+            p.nodes[3].args,
+            vec![sym("-Infinity"), sym("NaN"), Arg::Num(1e39), Arg::Num(0.5)],
+            "{:?}",
+            m
+        );
+        assert!(p.nonfinite_args.is_empty(), "{:?}", m);
+        assert!(crate::pdparse::check_nonfinite_args(&p).is_ok(), "{:?}", m);
+    }
+    let p = load(body, CompatMode::Hvcc);
+    assert_eq!(p.nodes[0].args, vec![Arg::Num(f64::INFINITY)]);
+    assert_eq!(p.nodes[1].args, vec![Arg::Num(5.0)]);
+    assert_eq!(p.nodes[2].args, vec![Arg::Num(f64::INFINITY)]);
+    assert!(matches!(p.nodes[3].args[1], Arg::Num(v) if v.is_nan()));
+    let e = crate::pdparse::check_nonfinite_args(&p).unwrap_err();
+    assert!(
+        e.contains("`+~` (node 0) creation argument 1 is the text `inf`"),
+        "{}",
+        e
+    );
+}
+
+/// `[sel inf]` has a symbol case in the pd modes, which `symbol inf` takes as Pd's `sel_symbol` does; hvcc mode keeps
+/// its refusal of a non-finite case.
+#[test]
+fn sel_inf_is_a_symbol_case_in_the_pd_modes() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 symbol inf;\n#X obj 0 0 sel inf;\n#X obj 0 0 print hit;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    for m in PD_MODES {
+        let p = ControlPlan::build(&load(body, m))
+            .expect("builds")
+            .expect("has control");
+        assert_eq!(p.root_ops.len(), 1, "{:?}: {:?}", m, p.root_ops);
+        assert!(
+            matches!(&p.root_ops[0], CtlOp::Print { label, atoms } if label == "hit" && atoms == &vec![MAtom::Bang]),
+            "{:?}: {:?}",
+            m,
+            p.root_ops
+        );
+    }
+    let e = ControlPlan::build(&load(body, CompatMode::Hvcc)).unwrap_err();
+    assert!(e.contains("a non-finite `sel` case `inf`"), "{}", e);
+}
+
+/// The control binops Pd creates with one `A_DEFFLOAT` (src/x_arithmetic.c:759-903): a symbol first argument fails
+/// the box's creation, so the pd modes refuse it with Pd's reason. hvcc mode keeps hvcc's reading: `foo` is 0 with
+/// the `binop-argument` warning, `+5` is 5, and `inf` is refused at the graph build (`check_nonfinite_args`).
+#[test]
+fn pd_control_binops_refuse_a_symbol_argument() {
+    const PD_TEXT: &str =
+        "creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)";
+    let bf5 = [
+        "+", "-", "*", "/", "mod", "%", "pow", ">", "<", ">=", "<=", "==", "!=", "&", "|", "&&",
+        "||", "<<", ">>",
+    ];
+    for m in PD_MODES {
+        for op in bf5.iter().chain(["div", "min", "max", "log"].iter()) {
+            for arg in ["inf", "+5", "nan"] {
+                let e = ControlPlan::build(&load(&fed(&format!("{op} {arg}")), m))
+                    .expect_err(&format!("{op} {arg}"));
+                assert!(
+                    e.contains(&format!("`{op}` {PD_TEXT}")),
+                    "{m:?} {op} {arg}: {e}"
+                );
+            }
+        }
+        // A symbol the hvcc rule does not read as a number: the binops whose BF-5 rule reads it as 0 in hvcc mode.
+        for op in bf5 {
+            let e = ControlPlan::build(&load(&fed(&format!("{op} foo")), m))
+                .expect_err(&format!("{op} foo"));
+            assert!(e.contains(&format!("`{op}` {PD_TEXT}")), "{m:?} {op}: {e}");
+        }
+        // `atan2` declares no creation argument and ignores any; only the first argument is read.
+        for obj in ["atan2 foo", "atan2 inf", "+ 2 foo", "+ 2 inf"] {
+            assert!(
+                ControlPlan::build(&load(&fed(obj), m)).is_ok(),
+                "{m:?} {obj}"
+            );
+        }
+    }
+    let hv = |obj: &str| ControlPlan::build(&load(&fed(obj), CompatMode::Hvcc));
+    let p = hv("+ foo").expect("builds").expect("has control");
+    assert_eq!(p.warnings[0].name, "binop-argument");
+    assert!(hv("+ +5").is_ok());
+    let e =
+        crate::pdparse::check_nonfinite_args(&load(&fed("+ inf"), CompatMode::Hvcc)).unwrap_err();
+    assert!(e.contains("hvcc cannot convert inf / nan text"), "{}", e);
+}

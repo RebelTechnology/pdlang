@@ -117,6 +117,6 @@ fn a_table_named_like_a_non_finite_number_passes_the_non_finite_argument_check()
             }
         }
     }
-    let other = pt("#X obj 0 0 metro inf;\n", CompatMode::Libpd);
+    let other = pt("#X obj 0 0 metro inf;\n", CompatMode::Hvcc);
     assert!(crate::pdparse::check_nonfinite_args(&other).is_err());
 }
