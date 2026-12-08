@@ -188,11 +188,11 @@ fn pcrarg_leaves_a_rewrite_marker() {
     }
 }
 
-/// hvcc mode reads the arguments its own way: no creation-argument refusal, and the class check's result is the one
-/// it had (a fed `phasor~ foo` and an unconnected `[+ foo]` pass it).
+/// hvcc mode reads the arguments its own way: no Pd creation-argument refusal, and the class check passes a fed
+/// `cos~ foo` and an unconnected `[+ foo]`, which hvcc builds (its own refusals: `hvsymarg_tests.rs`).
 #[test]
 fn pcrarg_hvcc_mode_unchanged() {
-    for obj in ["phasor~ foo", "cos~ foo", "rpole~ foo"] {
+    for obj in ["cos~ foo", "rpole~ foo"] {
         let p = parse(&fed_sig(obj, 1), CompatMode::Hvcc);
         assert_eq!(pd_creation_arg_why(&p, &p.nodes[1]), None, "{obj}");
         assert_eq!(

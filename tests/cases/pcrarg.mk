@@ -24,10 +24,9 @@ pcra_d_rzrev-libpd pcra_d_rzrev-pdlang:
 pcra_e_phasor-libpd pcra_e_phasor-pdlang:
 	refused $@ $^ '`phasor~` (object 4): `phasor~` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
 
-# hvcc mode builds it; hvcc's own pd2hv rejects it ("Heavy phasor cannot convert argument "frequency" with value
-# "foo" to type float"), so the row pins that the build compiles, with no golden.
+# hvcc's own pd2hv rejects it, and hvcc mode refuses it with that reason (tests/cases/hvsymarg.mk).
 pcra_e_phasor-hvcc:
-	compiles $@ $^
+	refused $@ $^ '`phasor~` (object 4): `phasor~` creation arg 1 is not a number: hvcc'"'"'s pd2hv fails the box (Heavy phasor cannot convert argument "frequency" with value "foo" to type float); hvcc rejects it too'
 
 pcra_f_cos-libpd pcra_f_cos-pdlang:
 	refused $@ $^ '`cos~` (object 4): `cos~` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
