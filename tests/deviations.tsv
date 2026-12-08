@@ -347,6 +347,17 @@ e_nowriter-hvcc	refused	hvcc mode refuses a delay-line shape whose hvcc behaviou
 h2_nowriter-hvcc	refused	hvcc mode refuses a `vd~` / `delwrite~` shape whose hvcc behaviour pdlang does not verify (no writer, a `$` table name, a delay time read from the line)	docs/DESIGN-delay.md
 h4_dollar-hvcc	refused	hvcc mode refuses a `vd~` / `delwrite~` shape whose hvcc behaviour pdlang does not verify (no writer, a `$` table name, a delay time read from the line)	docs/DESIGN-delay.md
 h5_vdtime_from_delay-hvcc	refused	hvcc mode refuses a `vd~` / `delwrite~` shape whose hvcc behaviour pdlang does not verify (no writer, a `$` table name, a delay time read from the line)	docs/DESIGN-delay.md
+hsya_div-hvcc	refused	hvcc's pd2hv fails `[div foo]` (Heavy __intdiv cannot convert argument "k" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_dollar-hvcc	refused	hvcc's pd2hv fails the abstraction's `[phasor~ \$1]` given `foo` (Heavy phasor cannot convert argument "frequency" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_env-hvcc	refused	hvcc's pd2hv fails `[env~ foo]` (Heavy __env~f cannot convert argument "windowSize" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_env2-hvcc	refused	hvcc's pd2hv fails `[env~ 1024 foo]` (Heavy __env~f cannot convert argument "period" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_i-hvcc	refused	hvcc's pd2hv fails `[i foo]` (Heavy if cannot convert argument "k" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_int-hvcc	refused	hvcc's pd2hv fails `[int foo]` (Heavy if cannot convert argument "k" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_osc-hvcc	refused	hvcc's pd2hv fails `[osc~ foo]` (Heavy phasor cannot convert argument "frequency" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_oscfed-hvcc	refused	hvcc's pd2hv fails a fed `[osc~ foo]` (Heavy phasor cannot convert argument "frequency" with value "foo" to type float); the signal lowering's earlier `osc~` argument check refuses it with its own text	docs/HVCC-SCOPE.md
+hsya_pipe-hvcc	refused	hvcc's pd2hv fails `[pipe foo]` (Heavy __delay cannot convert argument "delay" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_sig-hvcc	refused	hvcc's pd2hv fails `[sig~ foo]` (Heavy var cannot convert argument "k" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
+hsya_spigot-hvcc	refused	hvcc's pd2hv fails `[spigot foo]` (Heavy if cannot convert argument "k" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
 k4_refused_mulzero_fanin-hvcc	refused	hvcc mode refuses a fan-in with a `*~ 0` branch, which hvcc deletes with its connections: that fan-in is not verified	docs/HVCC-SCOPE.md
 h05_env-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
 h10_self_retrigger-hvcc	refused	hvcc mode refuses a control shape outside the static loadbang schedule (control reading a signal, a re-armed `del`, a message into a signal-only object, `$0`, `del` units, a trigger `s`)	docs/DESIGN-control.md
@@ -528,6 +539,7 @@ pcra_d_rzrev-libpd	refused	Pd does not create `[rzero_rev~ foo]`: the symbol `fo
 pcra_d_rzrev-pdlang	refused	Pd does not create `[rzero_rev~ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
 pcra_e_phasor-libpd	refused	Pd does not create `[phasor~ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
 pcra_e_phasor-pdlang	refused	Pd does not create `[phasor~ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+pcra_e_phasor-hvcc	refused	hvcc's pd2hv fails `[phasor~ foo]` (Heavy phasor cannot convert argument "frequency" with value "foo" to type float), so the patch has no hvcc golden	docs/HVCC-SCOPE.md
 pcra_f_cos-libpd	refused	Pd does not create `[cos~ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
 pcra_f_cos-pdlang	refused	Pd does not create `[cos~ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
 pcra_g_table-libpd	refused	Pd does not create `[table p145t foo]`: the symbol `foo` is given for the size's `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
