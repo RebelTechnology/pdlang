@@ -160,3 +160,9 @@ mtyp_q_rlist-libpd mtyp_q_rlist-pdlang: golden/libpd/mtyp_q_rlist.out
 mtyp_s_rlist-hvcc: golden/hvcc/mtyp_s_rlist.out
 	exact $@ $^
 	trace $@ $^
+
+# On the queue, `[symbol]`'s stored symbol (a run-time symbol) into `[pack 0 0]`, then `[7(`: "pack_symbol: wrong
+# type", then `7 0`.
+mtyp_q_rtsym-libpd mtyp_q_rtsym-pdlang: golden/libpd/mtyp_q_rtsym.out
+	exact $@ $^
+	trace $@ $^

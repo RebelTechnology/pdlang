@@ -181,3 +181,21 @@ fn float_message_with_a_symbol_reaches_no_symbol_trigger_or_sel() {
         assert_eq!(queue_prints(&q, mode), [BADARG], "{:?} queue", mode);
     }
 }
+
+#[test]
+fn run_time_symbol_into_a_float_pack_is_its_post() {
+    // On the queue, `[symbol]`'s stored symbol (a run-time symbol) into `[pack 0 0]`, then `[7(`: Pd's
+    // "pack_symbol: wrong type", then `7 0`.
+    let body = "#X obj 10 10 t b b b;\n#X msg 10 40 symbol abc;\n#X obj 10 70 symbol;\n#X msg 100 40 7;\n\
+         #X obj 10 100 pack 0 0;\n#X obj 10 130 print K;\n#X obj 300 10 r go;\n#X connect 6 0 0 0;\n\
+         #X connect 0 2 1 0;\n#X connect 1 0 2 1;\n#X connect 0 1 2 0;\n#X connect 2 0 4 0;\n\
+         #X connect 0 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
+    for mode in PD {
+        assert_eq!(
+            queue_prints(body, mode),
+            ["error: pack_symbol: wrong type", "K: 7 0"],
+            "{:?} queue",
+            mode
+        );
+    }
+}

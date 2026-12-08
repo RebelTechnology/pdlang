@@ -2708,8 +2708,11 @@ impl<'a> QSim<'a> {
                 }
             }
         }
-        // A run-time symbol reaches only the objects that lower one (symvals.rs).
-        if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !self.takes_sym_id(n, inlet) {
+        // A run-time symbol reaches only the objects that lower one (symvals.rs); a pd-mode float-only `pack` is
+        // Pd's on it by its type alone ([`QSim::pd_pack_float_q`]).
+        let pd_pack = n.name == HV_PACK && self.p.compat.follows_pd();
+        if msg.iter().any(|a| matches!(a, QAtom::Id(_))) && !pd_pack && !self.takes_sym_id(n, inlet)
+        {
             return Err(cerr(n, QUEUE_SYMID_REFUSAL));
         }
         if n.name == PD_SYMBOL && n.kind == NodeKind::Object {

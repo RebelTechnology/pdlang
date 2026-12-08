@@ -251,12 +251,8 @@ fn a_symbol_cells_left_inlet_follows_pds_methods() {
 
 #[test]
 fn every_other_consumer_of_a_run_time_symbol_is_refused_by_name() {
+    // (A float-only `pack` takes one as Pd does, "pack_symbol: wrong type": simmsgtype_tests.rs.)
     let cases = [
-        (
-            "#X obj 0 0 pack f f;\n",
-            "`@hv __pack`",
-            QUEUE_SYMID_REFUSAL,
-        ),
         ("#X obj 0 0 f;\n", "`@hv __var`", QUEUE_SYMID_REFUSAL),
         // `unpack`'s slices would make a lone symbol atom a selector.
         (
