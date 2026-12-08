@@ -477,10 +477,11 @@ fn a_mixed_receive_with_another_target_in_a_region_builds() {
          #X connect 4 0 5 0;\n",
         THROUGH
     );
-    let two = format!(
+    let two =
         "#X obj 10 40 hip~ 50;\n#X obj 100 40 r x;\n#X obj 10 70 lop~ 3000;\n#X obj 200 40 r x;\n\
-         #X connect 0 0 3 0;\n#X connect 3 0 5 0;\n#X connect 5 0 1 0;\n#X connect 4 0 3 1;\n#X connect 6 0 5 1;\n"
-    );
+               #X connect 0 0 3 0;\n#X connect 3 0 5 0;\n#X connect 5 0 1 0;\n#X connect 4 0 3 1;\n\
+               #X connect 6 0 5 1;\n"
+            .to_string();
     for mode in MODES {
         for inner in [&print, &two] {
             assert_eq!(
