@@ -1344,11 +1344,26 @@ pub(crate) fn inlet_wrong_selector(patch: &Patch, b: &Node) -> Option<String> {
     .then(|| sel.clone())
 }
 
+/// The selector of the messages that reach node `src`, a control receive ([`receive_send_edges`]), when every box
+/// wired into its `[s NAME]` boxes is a message box of one message a float inlet has no method for
+/// ([`inlet_wrong_selector`]), all of one selector. Pd's `[r NAME]` hands each of them to its outlet unchanged
+/// (`receive_anything`, src/x_connective.c), so a float inlet it feeds posts as for a box wired in.
+fn receive_inlet_wrong_selector(patch: &Patch, src: usize) -> Option<String> {
+    let srcs = receive_send_edges(patch, src)?;
+    let mut sels = srcs
+        .iter()
+        .map(|e| patch.node(e.src_node).and_then(|b| inlet_wrong_selector(patch, b)));
+    let first = sels.next()??;
+    sels.all(|s| s.as_deref() == Some(first.as_str()))
+        .then_some(first)
+}
+
 /// libpd / pdlang mode: a message box into a filter's float inlet ([`filter_float_inlet`]) whose message that inlet
-/// has no method for ([`inlet_wrong_selector`], e.g. `[set 3(` into `hip~`'s cutoff). Pd's inlet answers it with
-/// `inlet_wrong` (src/m_obj.c): the error post `inlet: expected 'float' but got '<sel>'`, and the coefficient is
-/// unchanged. The edge is re-pointed into a hidden `[t b]` -> `[inlet: expected 'float' but got '<sel>'(` ->
-/// `[print error]`, which posts Pd's console line. Every other edge, and hvcc mode, is unchanged.
+/// has no method for ([`inlet_wrong_selector`], e.g. `[set 3(` into `hip~`'s cutoff), or a control receive only such
+/// boxes of one selector send to ([`receive_inlet_wrong_selector`]). Pd's inlet answers it with `inlet_wrong`
+/// (src/m_obj.c): the error post `inlet: expected 'float' but got '<sel>'`, and the coefficient is unchanged. The edge
+/// is re-pointed into a hidden `[t b]` -> `[inlet: expected 'float' but got '<sel>'(` -> `[print error]`, which posts
+/// Pd's console line each time a message arrives. Every other edge, and hvcc mode, is unchanged.
 pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
     if !patch.compat.follows_pd() {
         return patch.clone();
@@ -1363,7 +1378,9 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
         })
         .filter_map(|e| {
             let s = patch.node(e.src_node)?;
-            inlet_wrong_selector(patch, s).map(|sel| (e.clone(), sel))
+            inlet_wrong_selector(patch, s)
+                .or_else(|| receive_inlet_wrong_selector(patch, e.src_node))
+                .map(|sel| (e.clone(), sel))
         })
         .collect();
     if hits.is_empty() {
@@ -1372,7 +1389,16 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
     let mut p = patch.clone();
     let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     for (e, sel) in hits {
-        p.edges.retain(|x| *x != e);
+        // The edge into the chain takes the old edge's place, so the source's other targets keep Pd's order.
+        let Some(at) = p.edges.iter().position(|x| *x == e) else {
+            continue;
+        };
+        p.edges[at] = Edge {
+            src_node: e.src_node,
+            src_outlet: e.src_outlet,
+            dst_node: next,
+            dst_inlet: 0,
+        };
         let nest = patch.nesting.get(&e.src_node).cloned();
         let body = format!("inlet: expected 'float' but got '{sel}'");
         let nodes = [
@@ -1410,12 +1436,6 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
             dst_node: d,
             dst_inlet: 0,
         };
-        p.edges.push(Edge {
-            src_node: e.src_node,
-            src_outlet: e.src_outlet,
-            dst_node: next,
-            dst_inlet: 0,
-        });
         p.edges.push(wire(next, next + 1));
         p.edges.push(wire(next + 1, next + 2));
         next += 3;
