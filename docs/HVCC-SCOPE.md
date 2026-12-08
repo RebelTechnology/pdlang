@@ -47,6 +47,19 @@ oscillator through a pass-through sub-patch", with its measured difference from 
 control `expr` probe is `expr $f1+1`: for Pd's saved `expr \$f1+1` hvcc writes `return \((float)(args[0]))+1;`
 into its C, which gcc rejects.
 
+**A symbol creation argument hvcc's generation fails.** pd2hv forces each argument a libs/pd abstraction passes to
+a Heavy object's typed argument to that type (Python's `float()` for a `float`, `HeavyObject.force_arg_type`), so a
+symbol there stops hvcc with `Heavy <obj> cannot convert argument "<name>" with value "<v>" to type float`. hvcc mode
+refuses those boxes with that reason, connected or not, as hvcc's own verdict (control/classes.rs
+`HV_FLOAT_ARG_CLASSES`): `phasor~` and `osc~` (Heavy `phasor`, argument 1), `sig~` (`var`), `env~` (`__env~f`,
+arguments 1 and 2), `div` (`__intdiv`), `int`, `i`, `spigot` (`if`) and `pipe` (`__delay`), also when an
+abstraction's `\$1` brings the symbol. The census (`[<class> foo]` and that `\$1` form, on hvcc's generation and
+pdlang's three modes) measured every other class pdlang lowers with a typed creation argument: hvcc builds the ones
+whose abstraction leaves the argument as text (`lop~`, `f`, `metro`, `line`, ...) or that it lowers through its own
+object (`+`, `rpole~`, `cos~`, `table`), and hvcc mode keeps its result on them. The rows: `tests/cases/hvsymarg.mk`
+and `pcra_e_phasor-hvcc` (`tests/cases/pcrarg.mk`). A box the signal lowering reaches first keeps that lowering's
+own refusal (a fed `[osc~ foo]`, `hsya_oscfed-hvcc`).
+
 **The suites table**: per `tests/*.py`, its test methods (`hvcc_scope.py --suites`), the ones
 hvcc skips or comments out, the oracle-blocked ones, the `ci/run.sh` leg that runs them, whether `full` runs that
 leg, and the methods that pass native and wasm, written "N of M (K run)" (M = methods including commented-out ones,
