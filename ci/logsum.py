@@ -14,14 +14,16 @@ Prints, in order: each tier / leg verdict line (`...: PASS`, `... tier: PASS`,
 pdref leg's per-mode counts and FELL / MISSING rows, the driven OWL library leg's (plibpd) tallies,
 its `plibpd moved (<mode>): N row(s) changed` total and FELL / TRACE / NEWERR / MISSING / ROSE / LEFT_INF rows, the test suite's
 (`tests` leg) `validate:` / `check:` totals, validate errors and FAIL / MISSING rows, the midi gate leg's `# midi rows=`
-total and its rows that are not PASS, every failing cargo test name, the `failures:`
+total and its rows that are not PASS, the irlint tier's `irlint: modules=` total and its `LINT:` / `VERIFY:` module
+lines (not the report lines below them), every failing cargo test name, the `failures:`
 details (panic location and message), compiler / clippy `error` blocks (first
 lines), sweep rows whose verdict is not ok/pass, and the `CI FAIL:` line. The raw
 log is never echoed, so a gate run costs a screen of context, not thousands of
 lines; a log with no verdict line shows only its last 15 non-empty lines.
 Past `--max` lines (default 60) the middle is cut, except each gated leg's per-mode
 total line (`pdref-baseline mode=...`, `plibpd (<mode>): N rows`, `plibpd` / `fmpd`
-`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=` total) and each wall-time
+`moved (<mode>): N row(s) changed` and `gate (<mode>): N failure(s)`, the `# midi rows=` and `irlint: modules=`
+totals) and each wall-time
 line, kept in log order.
 Exit 0 always (the gate's own exit code is what counts).
 """
@@ -47,13 +49,15 @@ VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^tes
                      # the compliance test suite's leg (make -C tests validate check): its totals
                      r"^validate: \d+ rows, |^check: \d+ passed, |"
                      # the midi gate leg (harness/midi_vectors.py): its row total
-                     r"^# midi rows=\d+ )")
+                     r"^# midi rows=\d+ |"
+                     # the irlint tier (tests/tools/irlint.sh): its module total
+                     r"^irlint: modules=\d+ )")
 # a gated leg's per-mode total line (pdref held / fell counts, plibpd / fmpd moved and failure totals, the
 # test suite's validate and check totals): kept outside the cap, since a Definition of Done cites them and a
 # `full` run's summary is longer than it
 TOTAL = re.compile(r"^pdref-baseline mode=|^(plibpd|fmpd) moved \(\S+\): \d+ row\(s\) changed vs |"
                    r"^plibpd \(\S+\): \d+ rows|^(plibpd|fmpd) gate \(\S+\): \d+ failure|"
-                   r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ ")
+                   r"^validate: \d+ rows, |^check: \d+ passed, |^# midi rows=\d+ |^irlint: modules=\d+ ")
 # any leg's wall-time line (`tests wall time: 578 s`, `plibpd gate wall time (libpd): 24 s`, `# wall time 253 s
 # of work`): kept, and kept outside the cap like a total line, so the summary holds every leg's time
 WALL = re.compile(r"wall time")
@@ -71,6 +75,8 @@ PDCHECK = re.compile(r"^\S+ (crash (libpd|pdlang|hvcc) (drv|mul|ctx): |MISSING \
 PDREF_ROW = re.compile(r"^(FELL|MISSING) +\S+: |^plibpd gate \(\S+\): (FELL|MISSING|TRACE|NEWERR|ROSE|LEFT_INF) |"
                        r"^fmpd gate \(\S+\): (FELL|BELOW90|BELOW80|ERROR|MISSING|NEW) ")
 TEST_FAIL = re.compile(r"^test \S+ \.\.\. FAILED")
+# a module the irlint tier failed (tests/tools/irlint.sh: `LINT: <patch> <mode> <target> (<module>):`, `VERIFY: ...`)
+IRLINT_ROW = re.compile(r"^(LINT|VERIFY): \S+ (libpd|pdlang|hvcc) (host|wasm32|thumbv7em)\b")
 # a sweep / vector row that failed; negative-control rows ("EXPECTED-FAIL ok") passed
 ROW = re.compile(r"^([A-Za-z0-9_@./-]+)\s+(fail|FAIL|ERR|error|mismatch|MISMATCH|crash)\b(?!.*EXPECTED-FAIL ok)")
 # a harness/midi_vectors.py row (`<row> <exp> <8 columns> <result> <wall_s> <detail>`, an optional ninth column
@@ -111,7 +117,7 @@ def summarise(lines, cap=60, drop_empty=False):
         if PDCHECK.match(ln) or PDREF_ROW.match(ln):
             out.append(ln[:400])  # the patch path is long; keep the panic message after it
         elif (VERDICT.search(ln) or WALL.search(ln) or TEST_FAIL.match(ln) or ROW.match(ln)
-              or SUITE_ROW.match(ln) or MIDI_ROW.match(ln)):
+              or SUITE_ROW.match(ln) or MIDI_ROW.match(ln) or IRLINT_ROW.match(ln)):
             out.append(ln[:200])
         elif ln.startswith("CI FAIL:") or ln.startswith("RESULT "):  # any tier's `RESULT ...` line
             out.append(ln[:300])
@@ -296,6 +302,18 @@ def self_test():
                     "# midi rows=26 pass=26 expected_fail_ok=0 oracle_blocked=0 hvcc_ok=0 bad=0 wall=30.6s",
                     "midi gate wall time: 33 s", "midi gate: PASS (hvcc's test_midi.py + test_midi_out.py vectors)"]),
          ["# midi rows=26 pass=26", "midi gate wall time: 33 s", "midi gate: PASS"], ["test_notein"]),
+        ("a failing irlint tier: its failing modules, kept total past the cap, time and CI FAIL; not the reports",
+         summarise(["=== irlint: tests/tools/irlint.sh (opt -passes=verify,lint on every suite module, --jobs 4) ==="]
+                   + [f"LINT: tests/patches/f/p{k}.pd hvcc wasm32 (/s/mod/p{k}.hvcc.wasm32.ll):" for k in range(70)]
+                   + ["    Undefined behavior: Memory reference address is misaligned",
+                      "VERIFY: tests/patches/f/q.pd libpd host (/s/mod/q.libpd.host.ll):",
+                      "    Instruction does not dominate all uses!",
+                      "irlint: modules=9 clean=5 lint=70 verify=1 refused=1 known=0 wall=3s",
+                      "irlint wall time: 5 s",
+                      "CI FAIL: irlint: a module fails the verifier or has a lint report (irlint.sh rc=1)"]),
+         ["LINT: tests/patches/f/p0.pd hvcc wasm32", "VERIFY: tests/patches/f/q.pd libpd host",
+          "irlint: modules=9 clean=5 lint=70 verify=1", "irlint wall time: 5 s", "CI FAIL: irlint", "lines cut"],
+         ["Undefined behavior", "dominate"]),
         ("--drop-empty-results: six results of which one passes give that one line",
          summarise(empty_results[:2] + [passing] + empty_results[2:5], drop_empty=True),
          [passing], ["0 passed"]),
