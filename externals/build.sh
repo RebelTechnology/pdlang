@@ -2,7 +2,7 @@
 # Build the C externals a patch with externals links: one static library per target.
 #
 #   sh externals/build.sh native|wasm32|arm <outdir>
-#   sh externals/build.sh native|wasm32|arm <outdir> --shim-only
+#   sh externals/build.sh native|wasm32|arm <outdir> [--shim-only] [--shim-flags FLAGS]
 #   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME
 #   sh externals/build.sh classes
 #
@@ -16,6 +16,11 @@
 # with each source relative to `--src DIR`, with the include directories `--inc` and, for wasm32 and arm only, the C
 # flags `--cross-flags`, into <outdir>/lib<NAME>.a with no shim; it is linked beside libpdlang_shim.a. Both use the
 # flags below for the target, so a class compiles as it does in libpdlang_ext.a.
+#
+# `--shim-flags FLAGS` (with the shim: not with --classes) compiles the shim with FLAGS after the target's own: a
+# `-DNAME=VALUE` of a pool the target sets (the arm case's `PDSHIM_HEAP_BYTES`, ...) replaces that value, so a device
+# with less RAM can take smaller pools, e.g. `--shim-flags "-DPDSHIM_HEAP_BYTES=4096 -DPDSHIM_OBJ_BYTES=2048"`
+# (docs/OWL-PROFILING.md has the pools one patch needs).
 #
 # Link <outdir>/libpdlang_ext.a after the object `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object
 # imports `pdlang_ext_*` from the shim and each class's `<class>_setup` from the library. A library of `--classes` goes
@@ -56,7 +61,7 @@ native | wasm32 | arm) ;;
   ;;
 esac
 if [ -z "$out" ]; then
-  echo "usage: sh build.sh native|wasm32|arm <outdir> [--shim-only | --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME]" >&2
+  echo "usage: sh build.sh native|wasm32|arm <outdir> [--shim-only] [--shim-flags FLAGS] | --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME" >&2
   exit 2
 fi
 shift 2
@@ -67,6 +72,7 @@ classes_file=""
 src_dir=$here/src
 user_inc=""
 cross_flags=""
+shim_extra=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --shim-only) mode=shim lib=pdlang_shim ;;
@@ -74,6 +80,7 @@ while [ $# -gt 0 ]; do
   --src) src_dir=${2:?--src needs a directory} && shift ;;
   --inc) user_inc="$user_inc -I ${2:?--inc needs a directory}" && shift ;;
   --cross-flags) cross_flags=${2?--cross-flags needs flags} && shift ;;
+  --shim-flags) shim_extra=${2?--shim-flags needs flags} && shift ;;
   --lib) lib=${2:?--lib needs a name} && shift ;;
   *)
     echo "build.sh: unknown option $1" >&2
@@ -117,6 +124,16 @@ arm)
   ;;
 esac
 shimflags=${shimflags:-}
+if [ -n "$shim_extra" ]; then
+  [ "$mode" != lib ] || { echo "build.sh: --shim-flags builds the shim, which --classes does not" >&2; exit 2; }
+  # a -DNAME=VALUE the target already sets replaces it (a second -D of one name is a redefinition, an error under -Werror)
+  for f in $shim_extra; do
+    case "$f" in
+    -D*=*) name=${f%%=*} && shimflags=$(printf '%s\n' "$shimflags" | sed "s/$name=[^ ]*//") ;;
+    esac
+  done
+  shimflags="$shimflags $shim_extra"
+fi
 
 mkdir -p "$out/obj"
 : >"$out/classes.txt"

@@ -95,6 +95,24 @@ bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, an
 message as in 1.1. The tables of the native and wasm32 libraries and these pools hold the same gated rows: `cyclone-ext`'s and
 the compliance suite's `tests/cases/externals.mk` rows give the same results with the arm values as the defaults of a native build.
 
+**A pool too small is seen by the host, not by the patch.** A constructor that outgrows the object pool or the heap during
+`pdlang_init` is abandoned (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`, or `heap full`), and so is a
+box of a class the library lacks or whose lets differ from its descriptor: each leaves its box inert (it does nothing, its
+outputs stay zero), is posted once and counted in `pdlang_ext_failed()`, and the rest of the patch runs. These posts are made
+outside any method call, so they reach only the shim's own print hook: the host sets it with `pdlang_ext_set_print` before
+`pdlang_init` (it survives `pdlang_ext_start`), and tests `pdlang_ext_failed()` and `pdlang_ext_inert(k)` after it; the header
+`-emit-header` writes for a patch with externals declares the three (STATE-ABI.md "C externals as units"). Posts inside a method
+call keep going to that call's hook, the module's (`pdlang_host_print`). `make -C tests extlib` pins it with
+`externals/test_pdshim_init.c`: `pdlang_init`'s calls for a `bob~` box on a native shim with these arm pools post nothing and fail
+nothing, and with a 128-byte object pool (`bob~` is 176 B) post `pdlang: bob~ object pool full (176 bytes requested), call
+abandoned` to the host's hook and count 1.
+
+**A device with less RAM takes smaller pools.** `externals/build.sh arm <out> --shim-only --shim-flags "-DPDSHIM_HEAP_BYTES=<n>
+-DPDSHIM_OBJ_BYTES=<m>"` replaces the arm values for one build. OwlProgram's OWL2 link script ends the stack at the patch RAM's
+start + 80 KiB, so with these pools an `avg~` patch has no stack there; the pools one patch needs and what each choice leaves for
+the stack are in [OWL-PROFILING.md](OWL-PROFILING.md) 11.1. Sizing the pools per patch at compile time from the descriptors is
+not done: the library is built once for all patches.
+
 The arm shim formats its posts with its own formatter (`pdshim_vformat`, compiled with `-DPDSHIM_NO_STDIO`) in place of
 `vsnprintf`, so the library references no libc stdio, heap or syscall; native and wasm32 keep `vsnprintf`, whose lines are gated
 against libpd. The formatter does what a post needs: `%d %i %u %x %X %c %s %%`, the `l` and `z` length modifiers, a width, the `-` and `0`

@@ -24,7 +24,8 @@
 //! points and each class's `<class>_setup`, which the library `externals/build.sh` builds defines
 //! (`EXT_IMPORTS`); only a patch with externals links that library. The per-patch header names
 //! the classes, their setup symbols and that library in a comment block and declares the
-//! imports; a patch without externals gets none of it.
+//! imports, then the shim's entry points for the host (`EXT_HOST_BLOCK`: the print hook of
+//! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it.
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValueEnum, InstructionOpcode};
@@ -299,6 +300,27 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The shim entry points the host of a patch with C externals calls (the object never does), in
+/// every such header: how the shim's posts made during `pdlang_init` reach the host, and how the
+/// host learns that an external box failed there (docs/STATE-ABI.md "C externals as units").
+const EXT_HOST_BLOCK: &str = "\
+/* libpdlang_ext.a also defines these for the host; the object never calls them.
+ * The shim posts what fails during pdlang_init (a class it cannot create, a let shape that differs from the descriptor,
+ * a heap or object pool too small) outside any method call, so only to the hook pdlang_ext_set_print sets: call it
+ * before pdlang_init (it is kept across pdlang_init), or those posts are dropped. After pdlang_init, test
+ * pdlang_ext_failed() and pdlang_ext_inert(k): an inert instance does nothing and its outputs stay zero. */
+
+/* Sets the hook that gets each shim post made outside a method call (level 1 error, 2 info); NULL drops them. */
+void pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud);
+
+/* The failures since pdlang_init began (each posted once); 0 when every external box runs. */
+int pdlang_ext_failed(void);
+
+/* 1 when instance k (the patch's external boxes, numbered from 0 in the order pdlang_init creates them) is inert. */
+int pdlang_ext_inert(int inst);
+
+";
+
 /// The size in bytes of each block, in `pdlang_block_info` order (block 0 first), read from the
 /// constants the module's own `pdlang_block_info` stores: the function is a switch on the index
 /// whose case blocks (named `b`, `b1`, ... in index order) each store the six struct fields in
@@ -480,6 +502,7 @@ fn ext_block(setups: &[String], imports: &[&(&str, &str, &str)], triple: &str) -
     for e in imports {
         h.push_str(&format!("/* {} */\n{}\n\n", e.2, e.1));
     }
+    h.push_str(EXT_HOST_BLOCK);
     let built_in: Vec<&String> = setups.iter().filter(|s| !loaded(s)).collect();
     if !built_in.is_empty() {
         h.push_str("/* The setup functions of the classes above (libpdlang_ext.a). */\n\n");

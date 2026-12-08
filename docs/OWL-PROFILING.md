@@ -701,6 +701,72 @@ helpers for the `double` time the clock entries take (`pdlang_ext_set_systime`, 
 `vfprintf` family); the OwlProgram link of a patch with externals (the project links with `arm-none-eabi-gcc` and
 `--specs=nosys.specs`, not with OwlProgram's makefile); the RAM region the 175 KB `.bss` lands in.
 
+### 11.1 The shim pools an `avg~` patch needs, and the OWL2 stack they leave (static and native, not run on a device)
+
+OwlProgram's OWL2 link script ends the stack at the patch RAM's start + 80 KiB (81,920 B), the image's `.text`, `.data` and
+`.bss` from the start up, so the stack is 81,920 - `.text` - `.data` - `.bss`. The same reproducer as above
+(pdlang-cyclone's `tests/lib/pextlib_a_avg_phasor.pd`, `--ext-path` its `descriptors/`, its `make lib` library).
+
+**Method.** Debug `pdlang`, the CI image, nothing run on a device.
+
+1. The smallest pools, natively: the patch compiled for the host (`pdlang -c --ext-path=<cyclone>/descriptors p.pd
+   -emit-header -o p.o`), linked with the cyclone library (`make -C <cyclone> lib TARGET=native`), a shim built with the
+   arm case's `-D` values but the pool under test, and a host that sets `pdlang_ext_set_print` before `pdlang_init`, reads
+   `pdlang_ext_failed()` / `pdlang_ext_inert(0)` after it and renders 94 blocks of 512 frames. A pool is bisected in 16 B steps
+   (`pd_new` and the heap round to 16) down to the smallest at which `pdlang_ext_failed()` stays 0 and the render's checksum
+   equals the arm-pool build's.
+2. The other pools: `externals/ext_pool_check.sh --classes <file of avg~:src/avg.c> --src <cyclone> --inc <cyclone>/src/shared
+   --desc-dir <cyclone>/descriptors`.
+3. The Cortex-M link: `pdlang -c -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single
+   --ext-path=<cyclone>/descriptors p.pd -emit-header -o p.o`, the library `make lib TARGET=arm`, the shim `externals/build.sh
+   arm <out> --shim-only [--shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"]`, linked `arm-none-eabi-gcc -mcpu=cortex-m4
+   -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 -Wl,--gc-sections -Wl,-Map=x.map` with the least host
+   (no stdio, no malloc: a static ctx of the patch's one block, the print hook, `pdlang_init`, a `pdlang_process` loop), then
+   `arm-none-eabi-size`; the shim's stack use from `--shim-flags -fstack-usage`.
+
+**The pools `avg~` uses** (one box; `avg~` is `size 64`, `heap_ctor const 0`, `heap_msg 0` in its descriptor):
+
+| Pool | `avg~` patch uses | arm value |
+|---|---|---|
+| `PDSHIM_HEAP_BYTES` | 0 (16 B, the smallest array, passes) | 36,864 |
+| `PDSHIM_OBJ_BYTES` | 64 (48 fails: `pdlang: avg~ object pool full (64 bytes requested), call abandoned`, the box inert) | 6,144 |
+| `MAX_SYMS` / `SYM_CHARS` | 2 symbols, 9 characters | 128 / 1,024 |
+| `MAX_METHODS` | 2 | 16 |
+| `MAX_SIG` | 1 | 8 |
+| `CHAIN_WORDS` | 5 | 24 |
+
+`ext_pool_check.sh` reports the object pool as 2,048 (64 B x the 32 instances a patch may hold); one box uses 64. The 64 B is
+the 64-bit host's struct; on Cortex-M it is no larger (its pointers are 4 B).
+
+**The OWL2 stack** (bytes; `S` is the shim's state, `arm-none-eabi-nm -S` of `pdshim.o`):
+
+| Shim pools (heap / object) | `.text` | `.data` | `.bss` | `S` | stack under 80 KiB |
+|---|---|---|---|---|---|
+| arm values, 36,864 / 6,144 | 27,268 | 680 | 80,360 | 77,456 | -26,388 |
+| 8,192 / 3,072 | 27,268 | 680 | 48,616 | 45,712 | 5,356 |
+| 4,096 / 2,048 | 27,268 | 680 | 43,496 | 40,592 | 10,476 |
+| 16 / 64 (the `avg~` patch's use) | 27,204 | 680 | 37,432 | 34,528 | 16,604 |
+
+The host here is smaller than OwlProgram's (the operator's 8 KB / 4 KB heap builds left 3,400 / 8,520 B), so on the device each
+figure is lower by that difference, about 2 KB. With the pools at the patch's use the shim's state is still 34,528 B: the tables
+the compiler's limits fix (32 classes of 16 methods, 32 instances with their signal records and chains, 64 inlets and outlets),
+which only per-patch table sizes would shrink.
+
+**The stack the shim needs** (`-fstack-usage`, arm, bytes per frame): `pdlang_ext_call_f` 2,088 (its 256-atom call buffer),
+`vsay` 1,480 (a post's 1,000-character line), `pdlang_ext_new_floats` 560, `emit` 304, `pdlang_ext_new` 232, `pdlang_ext_dsp` 208,
+`run_frame` 192. A message to `avg~` (`bang`, from the patch's `metro`) runs `pdlang_ext_call_f` -> `run_frame` -> `do_call` ->
+`avg_bang` -> `emit`: at least 2,672 B in the shim, plus 1,480 B when the call posts, on top of `pdlang_process`'s frames.
+
+**Readings.**
+- The operator's small-pool builds (heap 4,096 / 8,192 with an object pool of 2,048 / 3,072) initialise `avg~` natively with
+  `pdlang_ext_failed()` 0, the box not inert and the render's checksum, peak and RMS those of the arm-pool build. Their silence on OWL2
+  (65 cycles a block, no message) is therefore not a pool too small in `pdlang_init`. A forced failure (an object pool of 16 B)
+  leaves the left channel playing (`phasor~` -> `dac~` is no external) and only the right channel zero, so "does nothing" is not
+  that failure's signature either. Unknown: what stops the device build; the next device run sets `pdlang_ext_set_print`
+  before `pdlang_init` and reports `pdlang_ext_failed()`, which tells a shim failure from anything else.
+- The 8 KB-heap build's 3,400 B of device stack is close to one `avg~` message with a post (about 4,150 B in the shim): a
+  build for OWL2 takes the smallest pools the patch needs to leave the most stack.
+
 ## 12. Genius device run: C externals, the device kit, hvcc 0.17.3 and `-fprecision=single` (pdlang `e898d9b7`, 2026-11-22)
 
 Operator run on **OWL Genius** (OWL3, STM32H7), firmware Genius v22.4.0, 48 kHz, block 128, so **1% CPU = 100
