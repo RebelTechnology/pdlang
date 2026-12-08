@@ -3761,6 +3761,12 @@ mod simpack_tests;
 #[path = "simlist_tests.rs"]
 mod simlist_tests;
 
+/// `list store`'s methods, posts and `send`, `list split`'s point and a `list append` fed back, in the pd modes on
+/// the static loadbang schedule.
+#[cfg(test)]
+#[path = "lstpd_tests.rs"]
+mod lstpd_tests;
+
 /// Symbol values on the static loadbang schedule in the pd modes: `symbol`, `pack` with symbol slots, message boxes
 /// holding symbols, `trigger` and `$k`, lists led by `list` into `print` and `unpack` (symbol slots too), each
 /// against libpd's trace.
