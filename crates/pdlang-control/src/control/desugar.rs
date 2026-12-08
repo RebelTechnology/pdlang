@@ -1308,17 +1308,20 @@ fn msg_one_float(b: &Node) -> bool {
         && matches!(b.body.as_slice(), [t] if pd_float_text(t).is_some())
 }
 
-/// Whether inlet `k` of `n` is a float inlet of a filter's coefficient (`inlet_new(.., &s_float, ft1)`): `hip~`'s
-/// cutoff 1 (`sighip_new`, src/d_filter.c), `bp~`'s centre 1 and q 2 (`sigbp_new`), `vcf~`'s q 2 (`sigvcf_new`,
-/// src/d_osc.c).
-fn filter_float_inlet(n: &Node, k: usize) -> bool {
-    n.kind == NodeKind::Object
-        && match n.name.as_str() {
-            "hip~" => k == 1,
-            "bp~" => matches!(k, 1 | 2),
-            "vcf~" => k == 2,
-            _ => false,
-        }
+/// The type inlet `k` of `n` expects when it is a filter coefficient's inlet that has no method for a message of
+/// another selector, the name Pd's `inlet_wrong` post gives (src/m_obj.c): `float` for a float inlet
+/// (`inlet_new(.., &s_float, ft1)`: `hip~`'s cutoff 1, `sighip_new`, src/d_filter.c; `bp~`'s centre 1 and q 2,
+/// `sigbp_new`; `vcf~`'s q 2, `sigvcf_new`, src/d_osc.c), `signal` for `lop~`'s cutoff 1 (a `signalinlet_new` inlet,
+/// `siglop_new`).
+fn filter_inlet_type(n: &Node, k: usize) -> Option<&'static str> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    match (n.name.as_str(), k) {
+        ("hip~", 1) | ("bp~", 1 | 2) | ("vcf~", 2) => Some("float"),
+        ("lop~", 1) => Some("signal"),
+        _ => None,
+    }
 }
 
 /// The selector of the message box `b` when it sends one message that a float inlet has no method for: no `;` part,
@@ -1360,37 +1363,93 @@ fn receive_inlet_wrong_selector(patch: &Patch, src: usize) -> Option<String> {
         .then_some(first)
 }
 
-/// libpd / pdlang mode: a message box into a filter's float inlet ([`filter_float_inlet`]) whose message that inlet
-/// has no method for ([`inlet_wrong_selector`], e.g. `[set 3(` into `hip~`'s cutoff), or a control receive only such
-/// boxes of one selector send to ([`receive_inlet_wrong_selector`]). Pd's inlet answers it with `inlet_wrong`
-/// (src/m_obj.c): the error post `inlet: expected 'float' but got '<sel>'`, and the coefficient is unchanged. The edge
-/// is re-pointed into a hidden `[t b]` -> `[inlet: expected 'float' but got '<sel>'(` -> `[print error]`, which posts
-/// Pd's console line each time a message arrives. Every other edge, and hvcc mode, is unchanged.
+/// The edges of a mixed receive's senders that the filter inlet it feeds has no method for, each with the type that
+/// inlet expects ([`filter_inlet_type`]) and the sender's selector. A mixed receive is a control receive
+/// ([`receive_send_edges`]) that is the only receive of its name, has one edge out, into a filter inlet
+/// [`filter_inlet_type`] names, and whose senders mix message boxes of one message that inlet has no method for
+/// ([`inlet_wrong_selector`]) with other boxes (e.g. `[set 3(` and `[2000(` into `hip~`'s cutoff). Pd's receive hands
+/// each message on unchanged (`receive_anything`, src/x_connective.c): the first kind posts, the rest reach the inlet.
+/// The sender's edge into its `[s NAME]` is the one returned, so the other senders keep the receive's edge.
+fn mixed_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, &'static str, String)> {
+    let mut hits = Vec::new();
+    for r in &patch.nodes {
+        let name = match (r.name.as_str(), r.args.as_slice()) {
+            ("r" | "receive", [Arg::Sym(s)]) => s.as_str(),
+            _ => continue,
+        };
+        let receives = patch
+            .nodes
+            .iter()
+            .filter(|n| {
+                matches!(n.name.as_str(), "r" | "receive")
+                    && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
+            })
+            .count();
+        let outs: Vec<&Edge> = patch
+            .edges
+            .iter()
+            .filter(|e| e.src_node == r.index)
+            .collect();
+        let [out] = outs.as_slice() else {
+            continue;
+        };
+        let Some(ty) = patch
+            .node(out.dst_node)
+            .and_then(|d| filter_inlet_type(d, out.dst_inlet))
+        else {
+            continue;
+        };
+        let Some(srcs) = receive_send_edges(patch, r.index) else {
+            continue;
+        };
+        let wrong: Vec<(Edge, String)> = srcs
+            .iter()
+            .filter_map(|e| {
+                let b = patch.node(e.src_node)?;
+                inlet_wrong_selector(patch, b)
+                    .filter(|sel| sel != ty)
+                    .map(|sel| ((*e).clone(), sel))
+            })
+            .collect();
+        if receives == 1 && !wrong.is_empty() && wrong.len() < srcs.len() {
+            hits.extend(wrong.into_iter().map(|(e, sel)| (e, ty, sel)));
+        }
+    }
+    hits
+}
+
+/// libpd / pdlang mode: a message box into a filter coefficient's inlet ([`filter_inlet_type`]) whose message that
+/// inlet has no method for ([`inlet_wrong_selector`], e.g. `[set 3(` into `hip~`'s or `lop~`'s cutoff), a control
+/// receive only such boxes of one selector send to ([`receive_inlet_wrong_selector`]), or such a box among the
+/// senders of a mixed receive ([`mixed_receive_inlet_wrong`]). Pd's inlet answers it with `inlet_wrong`
+/// (src/m_obj.c): the error post `inlet: expected '<type>' but got '<sel>'` (`float`, or `signal` for `lop~`), and
+/// the coefficient is unchanged. A `signal` selector into `lop~`'s signal inlet is no such message (the inlet hands
+/// it to the object, `inlet_anything`) and keeps its edge. The edge (for a mixed receive, the sender's edge into its `[s NAME]`) is re-pointed
+/// into a hidden `[t b]` -> `[inlet: expected '<type>' but got '<sel>'(` -> `[print error]`, which posts Pd's console
+/// line each time a message arrives. Every other edge, and hvcc mode, is unchanged.
 pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
     if !patch.compat.follows_pd() {
         return patch.clone();
     }
-    let hits: Vec<(Edge, String)> = patch
+    let mut hits: Vec<(Edge, &'static str, String)> = patch
         .edges
         .iter()
-        .filter(|e| {
-            patch
-                .node(e.dst_node)
-                .is_some_and(|d| filter_float_inlet(d, e.dst_inlet))
-        })
         .filter_map(|e| {
+            let ty = filter_inlet_type(patch.node(e.dst_node)?, e.dst_inlet)?;
             let s = patch.node(e.src_node)?;
             inlet_wrong_selector(patch, s)
                 .or_else(|| receive_inlet_wrong_selector(patch, e.src_node))
-                .map(|sel| (e.clone(), sel))
+                .filter(|sel| sel != ty)
+                .map(|sel| (e.clone(), ty, sel))
         })
         .collect();
+    hits.extend(mixed_receive_inlet_wrong(patch));
     if hits.is_empty() {
         return patch.clone();
     }
     let mut p = patch.clone();
     let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    for (e, sel) in hits {
+    for (e, ty, sel) in hits {
         // The edge into the chain takes the old edge's place, so the source's other targets keep Pd's order.
         let Some(at) = p.edges.iter().position(|x| *x == e) else {
             continue;
@@ -1402,7 +1461,7 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
             dst_inlet: 0,
         };
         let nest = patch.nesting.get(&e.src_node).cloned();
-        let body = format!("inlet: expected 'float' but got '{sel}'");
+        let body = format!("inlet: expected '{ty}' but got '{sel}'");
         let nodes = [
             Node {
                 index: next,
@@ -5565,3 +5624,7 @@ mod sigedge_tests;
 #[cfg(test)]
 #[path = "desugar/inletwrong_tests.rs"]
 mod inletwrong_tests;
+
+#[cfg(test)]
+#[path = "desugar/lopset_tests.rs"]
+mod lopset_tests;

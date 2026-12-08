@@ -648,8 +648,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into a region `slop~` / `rzero_rev~` scalar inlet, an unfed `lop~` / raw filter main inlet, a `[clear 1(` (libpd / pdlang): next run | PASS |
 | A float into a region filter's signal inlet a signal feeds (libpd / pdlang): ignored, as Pd does | PASS |
 | A `set` into a `hip~` / `bp~` / `vcf~` float inlet, region or root (libpd / pdlang): Pd's `inlet: expected 'float'` post, no change | PASS |
+| A `set` / `clear` into `lop~`'s signal cutoff, region or root (libpd / pdlang): Pd's `inlet: expected 'signal'` post, no change | PASS |
 | The same `set` through `[s]` / `[r]`, region or root, at load or from the queue, beside a `clear` receive (libpd / pdlang): Pd's post | PASS |
-| A receive into a `hip~` cutoff that a `set` and a float, or two selectors, reach (libpd / pdlang) | refused |
+| A root receive into a filter cutoff that a `set` and a float reach (libpd / pdlang): Pd's post for the `set`, the float sets the cutoff | PASS |
+| That mixed receive in a region or with another target or receive of its name; a receive two selectors alone reach (libpd / pdlang) | refused |
 | A `clear` through `[s]` / `[r]` into `lop~` / `hip~` / `bp~` / `vcf~`, region or root, alone or beside floats a signal makes Pd ignore | PASS |
 | A float into an unfed region `hip~` / `bp~` / `vcf~` main inlet; a receive mixing `clear` and floats into an unfed `lop~` | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
