@@ -469,7 +469,9 @@ refused; it is measured for twenty-one, which are lifted:
   `[list <atoms>(` box sends, a bang the empty list; a `float` message is first its float, a bare `float` 0 and `float 3 4` 3
   (`pd_typedmess`'s `trigger_float`, `sim::pd_trigger_msg`). A message with another selector converts only to `a` and `b`: each
   `f`, `s` and `l` outlet posts Pd's `trigger: generic messages can only be converted to 'b' or 'a'` (an `error` print, one per
-  outlet, right to left) and sends nothing. `msg::trigger_casts_pd` reads each cast by its first character, as `trigger_new`
+  outlet, right to left) and sends nothing; a `trigger` of a class's expansion (`stripnote`, `ctlout`, ...) does not post (Pd's
+  class posts its own error): the static schedule refuses that message, the timed path sends nothing there, the queue sends
+  nothing on an `f` outlet and refuses it on an `s` outlet. `msg::trigger_casts_pd` reads each cast by its first character, as `trigger_new`
   does, and refuses a pointer outlet `p` and a character Pd does not know with Pd's reason. The timed path's `print` writes a
   `list` message as Pd's `print_list` does (`list 4` as `4`, `sim::pd_print_msg`). The boxes that take a symbol: a message box, `print`, `trigger`, `send`, `bang`, `symbol`,
   a symbol-slot `pack`, the `list` objects, `sel` / `route`, Pd's `random` and `until`, and an embedded `soundfiler`; a symbol into
