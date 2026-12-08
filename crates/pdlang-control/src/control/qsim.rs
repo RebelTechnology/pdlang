@@ -8641,3 +8641,8 @@ mod qhotloop_tests;
 #[cfg(test)]
 #[path = "tabbind_tests.rs"]
 mod tabbind_tests;
+
+/// `list store` on the run-time queue fed by host bangs through receives and triggers, and its `get` method.
+#[cfg(test)]
+#[path = "lsqueue_tests.rs"]
+mod lsqueue_tests;
