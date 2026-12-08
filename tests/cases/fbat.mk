@@ -75,7 +75,7 @@ fbat-f72_tm13-libpd fbat-f72_tm13-pdlang:
 
 # f83_ev12: [sig~ 1]
 fbat-f83_ev12-libpd fbat-f83_ev12-pdlang:
-	refused $@ $^ '`env~` (object 1): class `env~` is not lowered by pdlang yet (a vanilla Pd class)'
+	refused $@ $^ '`env~` (object 1): `env~` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
 
 fbat-f83_ev12-hvcc:
 	refused $@ $^ '`env~` (object 1): class `env~` is not lowered by pdlang; hvcc knows the class (libs/pd/env~.pd), pdlang does not lower it yet'
@@ -483,8 +483,9 @@ fbat-f70_osc06-hvcc:
 	refused $@ $^ 'osc~ (object 0) has no numeric freq arg'
 
 # f71_pk16: [pack 0 0]
-fbat-f71_pk16-libpd fbat-f71_pk16-pdlang:
-	refused $@ $^ '`pack` (object 0): a symbol message into `pack` is not modelled by the static loadbang schedule'
+fbat-f71_pk16-libpd fbat-f71_pk16-pdlang: golden/libpd/fbat-f71_pk16.out
+	exact $@ $^
+	trace $@ $^
 
 # f71_tr06: [t s]
 fbat-f71_tr06-libpd fbat-f71_tr06-pdlang: golden/libpd/fbat-f71_tr06.out

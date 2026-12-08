@@ -1894,8 +1894,6 @@ fbat-f70_flt10-pdlang	refused	the forms batches' probe f70_flt10 (`float foo`): 
 fbat-f70_osc06-libpd	refused	the forms batches' probe f70_osc06 (`osc~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_osc06-pdlang	refused	the forms batches' probe f70_osc06 (`osc~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_osc06-hvcc	refused	the forms batches' probe f70_osc06 (`osc~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f71_pk16-libpd	refused	the forms batches' probe f71_pk16 (`pack 0 0`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f71_pk16-pdlang	refused	the forms batches' probe f71_pk16 (`pack 0 0`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_pi05-libpd	refused	the forms batches' probe f72_pi05 (`pipe 100`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_pi05-pdlang	refused	the forms batches' probe f72_pi05 (`pipe 100`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_pi15-libpd	trace-except	Pd posts "inlet: expected '<type>' but got '<type>'" for a message of the wrong type into a typed inlet, which ignores it; pdlang ignores it with no post; the print lines match	src/m_obj.c:86 at f009fd8d
@@ -1952,8 +1950,8 @@ fbat-f87_no25-pdlang	trace-except	Pd posts "inlet: expected 'float' but got 'foo
 fbat-f87_no25-hvcc	refused	the forms batches' probe f87_no25 (`noteout`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 jbat-pbs_denorm-libpd	refused	the probe pbs_denorm (`bitsafe~`): libpd mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jbat-pbs_denorm-pdlang	refused	the probe pbs_denorm (`bitsafe~`): pdlang mode does not lower the class (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-v3_sel_route_pack_unpack_mixed-libpd	refused	the probe v3_sel_route_pack_unpack_mixed (`pack`): libpd mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jbat-v3_sel_route_pack_unpack_mixed-pdlang	refused	the probe v3_sel_route_pack_unpack_mixed (`pack`): pdlang mode refuses a mistyped atom into a `pack` symbol slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-v3_sel_route_pack_unpack_mixed-libpd	refused	the probe v3_sel_route_pack_unpack_mixed (`unpack`): libpd mode refuses a mistyped atom into an `unpack` slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jbat-v3_sel_route_pack_unpack_mixed-pdlang	refused	the probe v3_sel_route_pack_unpack_mixed (`unpack`): pdlang mode refuses a mistyped atom into an `unpack` slot (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jbat-pexl145e_bng-libpd	refused	the probe pexl145e_bng (`bng`): libpd mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jbat-pexl145e_bng-pdlang	refused	the probe pexl145e_bng (`bng`): pdlang mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jbat-pexl145e_bng-hvcc	refused	the probe pexl145e_bng (`bng`): hvcc mode refuses a `bng` with an input (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
