@@ -213,8 +213,9 @@ Pd runs its `delwrite~` first, so it reads from 1 sample back, and its signal re
 cut tick runs before its line's writes: its `delwrite~` reads the block unit ... (node 4), so pdlang writes the line in the
 tick's last segment; that read is not modelled ``"; "... its `vd~` (node 5) is evaluated in a later segment, so ..."; and,
 for a same-tick `vd~` a later segment evaluates (between two units), "... it is evaluated in segment 2 of the tick's 3, and
-pdlang writes a delay line before the last segment only in the first ...". A `vd~` Pd sorts after its writer inside a
-canvas below a tick keeps its own refusal (`unit/subtick_tests.rs`). Tests: `lower/unit/vdline_tests.rs` (the lifted
+pdlang writes a delay line before the last segment only in the first ...". A `vd~` inside a canvas below a tick whose
+signal reaches a unit is refused by name in either order (`unit::early_vds`; BT5b4d builds both orders when it reaches
+none). Tests: `lower/unit/vdline_tests.rs` (the lifted
 shapes against the same patch without the unit and against Pd's read: `sig~ 0.5` at 48 kHz is 24 samples, read exactly;
 `sig~ 0` reads `1` back with the writer first, `N + 1` back first in a `block~ N` canvas) and `sigctl_tests.rs`; gated
 rows p337 (`tests/cases/blockunit.mk`).
@@ -814,27 +815,34 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   control inlets as `insert_binop_vars` / `pd_filter_scalar_inlets` make them), and only the delay lines differ: `DelayTable::bs`
   is the canvas's `N` (64 elsewhere), carried into `pd_size_ir` (`c_n = ceil4 + N`, the ring `S = c_n + 2`), the capacity
   (`pd_cap_at`), the `vd~` limit (`S - 1 - N`) and `pd_vd_ir` (`zerodel = N`, `fn = N - 1 - (tick mod N)`). A plain canvas keeps
-  `bs` 64 and its IR byte for byte. The allowed signal classes are the `switch~` set (`osc~ phasor~ noise~ sig~ *~ +~ -~ /~
+  `bs` 64 and its IR byte for byte. Both orders are built: a `vd~` Pd sorts after its writer reads with `zerodel` 0 (the lag
+  `clamp(delay, 1, c_n - N)`), one sorted before it with `zerodel` N; a writer-first `vd~` that pdlang's per-sample order
+  would evaluate before the write stays refused (`DelayPlan::check_pd_order`, as on the root canvas). The allowed signal classes are the `switch~` set (`osc~ phasor~ noise~ sig~ *~ +~ -~ /~
   max~ min~`) with `lop~`, `vd~` / `delread4~` and `delwrite~` (`region::sub_tick_signal_ok`; BT5b16 adds `cos~`, `wrap~`,
   `samphold~` and `delread~`). An exact pd `osc~` there rounds its phase every `N` samples (BT5b26 "Below one tick").
 - **The control side** (`crates/pdlang-control/src/control/desugar.rs`). Pd's `vd~` has a main signal inlet, so a float into it
   is the delay (a constant signal); hvcc mode drops every message into `vd~` / `delread4~` (hvcc's behaviour: the plain
   `[inlet~]` of its abstraction). In libpd / pdlang mode the message reaches `insert_binop_vars` as it does for the transforms:
-  a message-driven `sig~` feeds the inlet.
+  a message-driven `sig~` feeds the inlet. That `sig~` is no Pd object: Pd keeps the float as the inlet's scalar, so a `vd~`
+  (or `delread4~`) with no signal into it is a source of the DSP sort at its own place, and the rewrite lists the `sig~` in
+  `Patch::tabosc_scalar_sigs`, which the DSP-order models drop. A float-fed `vd~` created before the `inlet~` (or, on the
+  root canvas, the chain) that feeds its writer is therefore sorted after the writer, as in Pd (measured: rows
+  `tests/cases/vdwf.mk`; unit tests `lower/delay/pdvdctl_tests.rs`).
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
   reads the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`, a transform, `dac~`: "reads the block length"); a signal
   object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
   built, BT5b16 "Nested"); two `block~` / `switch~` in one canvas; the canvas inside another `block~` canvas that is not itself
   below one tick (its block to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a delay line
   named also outside the canvas (Pd takes the larger block among its boxes); a `vd~` (or a `delread~`) with no `delwrite~` of
-  the canvas; a `vd~` Pd sorts after its writer (`DelayPlan::build_vds`: the writer-first order of a non-feedback `vd~` is not
-  built); a block that is not a power of two below 64, or an overlap, resampling or offset argument (`block~ 100`, `96`, `63`,
+  the canvas; a block that is not a power of two below 64, or an overlap, resampling or offset argument (`block~ 100`, `96`, `63`,
   `3`, `32 2`: "multiple of 64"). A patch that also holds a block unit builds such a canvas's `vd~` when the cut's last segment
   evaluates it and refuses it by name when its signal reaches a unit (2.2 "`vd~` in a cut tick").
 - **Rows** (`tests/cases/vanobj.mk`): `p293` (`n1` .. `n32` of the corpus shape, a delay below the minimum lag, at it, past the
   line, a `noise~` source, a negative gain) and `p294` (no `lop~`, the outlet from the `lop~`, the delay changed by host floats,
   cutoff and gain changed, a short line under a longer delay, two canvases of N = 1 and 2 in series, a plain canvas of N = 64
-  beside, a delay from a signal chain). Every delay of these rows is a whole number of samples: in pdlang mode a fractional
+  beside, a delay from a signal chain) and `tests/cases/vdwf.mk` (a float-fed `vd~` sorted after its writer at N = 1, 8, 32,
+  64 and on the root canvas, a `delread4~`, the delay past the line from the first tick, and the root reader sorted first;
+  each `exact` vs libpd in both pd modes). Every delay of these rows is a whole number of samples: in pdlang mode a fractional
   delay runs `vd-float`'s binary32 interpolation, which the `snr` rows of `tests/cases/blockunit.mk` (`p307` / `p337`) hold.
 
 *Signal -> control objects and `vd~` in a cut tick (the FFT corpus patch `sprayloops`).* The rules are 2.2's ("Signal ->
@@ -1111,7 +1119,7 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
 - **Stays refused**, each with a unit test (`unit/subtick_tests.rs`, `delay/delreadq_tests.rs`): a `delread~` with no
   `delwrite~` of the canvas ("no `delwrite~` of the canvas writes"), a line also named outside the canvas (a `delread~` outside
   reading it: "name one delay line"), the classes that read the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`,
-  transforms, `dac~`), and a `vd~` Pd sorts after its writer (BT5b4d).
+  transforms, `dac~`).
 - **Rows:** `tests/cases/subtick.mk` (`exact` + `trace`, both pd modes): the operator (`psub_fmfb`, `psub_fmfb0`, `psub_fmns`),
   each class alone at `block~ 1` and `8` (`psub_cos1/8`, `psub_wrap1/8`, `psub_samphold1/8`), and `delread~`: a reader feeding
   its writer (`psub_delfb1/8`), a reader sorted first (`psub_del0b1`, `psub_del0a8`, `psub_del3a1/8`), a reader sorted after its

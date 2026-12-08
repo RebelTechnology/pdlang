@@ -2552,15 +2552,9 @@ impl DelayPlan {
             } else {
                 None
             };
-            // A canvas below one tick: only the order the shape has (the `vd~` in its writer's own input chain, Pd sorts
-            // it first) is measured against libpd (`docs/DESIGN-block-unit.md` "BT5b4d").
-            if pd.is_some_and(|p| p.writer_first) && plan.tables[table].bs != 64 {
-                return Err(format!(
-                    "{} (node {}): in a canvas below one tick (`block~ {}`) Pd runs its delwrite~ `{}` first: that order is not \
-                     built (a vd~ sorted before its writer, as one that feeds it, is)",
-                    n.name, n.index, plan.tables[table].bs, plan.tables[table].name
-                ));
-            }
+            // A canvas below one tick takes either order: `pd_vd_ir` reads with `zerodel` 0 (writer first) or `N`
+            // (`docs/DESIGN-block-unit.md` "BT5b4d"); a writer-first reader that pdlang would evaluate before the write
+            // is refused by `check_pd_order`.
             plan.vds.push(VdReader {
                 node: n.index,
                 table,
@@ -2940,6 +2934,9 @@ mod delcasc_tests;
 // Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_tests;
+// A float-fed vd~ / delread4~ in Pd's DSP sort: a source at its own place.
+#[cfg(test)]
+mod pdvdctl_tests;
 // A pd-mode vd~'s ring-edge tests against constants, bit for bit as against run-invariant bounds.
 #[cfg(test)]
 mod pdvdreg_tests;

@@ -525,23 +525,43 @@ fn a_vd_without_a_writer_in_the_canvas_is_refused() {
 }
 
 #[test]
-fn a_vd_sorted_after_its_writer_is_refused() {
+fn a_vd_sorted_after_its_writer_reads_at_least_one_sample_back() {
     // Pd sorts from the newest box: the `sig~` and the `vd~` it feeds are older than the `inlet~` that feeds the writer,
-    // so the writer is reached first.
+    // so the writer is reached first and the lag is `clamp(delay, 1, c_n - N)` (`docs/DESIGN-block-unit.md` "BT5b4d",
+    // measured vs libpd); 0.0625 ms is 3 samples at 48 kHz, 0.5 ms 24, 150 ms past the 100 ms line.
     for mode in MODES {
-        let t = text(
-            RAMP_TOP,
-            "#X obj 100 40 sig~ 3;\n#X obj 100 70 vd~ d;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n\
-             #X obj 100 10 block~ 8;\n#X obj 10 70 delwrite~ d 100;\n#X connect 2 0 5 0;\n#X connect 0 0 1 0;\n\
-             #X connect 1 0 3 0;\n",
-            RAMP_OUT,
-        );
-        let e = refusal(&t, mode);
-        assert!(
-            e.contains("vd~ (node 1048577)") && e.contains("Pd runs its delwrite~ `d` first"),
-            "{}",
-            e
-        );
+        for n in [1usize, 2, 4, 8, 16, 32, 64] {
+            let cn = crate::lower::delay::pd_cn_bs(48000.0, 100.0, n as u32) as f32;
+            for (ms, d) in [
+                ("0", 0.0f32),
+                ("0.0625", 3.0),
+                ("0.5", 24.0),
+                ("150", 7200.0),
+            ] {
+                let t = text(
+                    RAMP_TOP,
+                    &format!(
+                        "#X obj 100 40 sig~ {};\n#X obj 100 70 vd~ d;\n#X obj 10 10 inlet~;\n#X obj 10 40 outlet~;\n\
+                         #X obj 100 10 block~ {};\n#X obj 10 70 delwrite~ d 100;\n#X connect 2 0 5 0;\n\
+                         #X connect 0 0 1 0;\n#X connect 1 0 3 0;\n",
+                        ms, n
+                    ),
+                    RAMP_OUT,
+                );
+                let got = lag(&t, mode, 8000);
+                let want = d.clamp(1.0, cn - n as f32);
+                // the ramp's float steps over 4800 samples round to about 0.03 of a sample (libpd: 4799.974)
+                assert!(
+                    (got - want).abs() < 0.05,
+                    "{:?} block~ {} {} ms: lag {} want {}",
+                    mode,
+                    n,
+                    ms,
+                    got,
+                    want
+                );
+            }
+        }
     }
 }
 
