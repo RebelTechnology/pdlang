@@ -120,8 +120,6 @@ pub(crate) fn lower_pd_dials(patch: &Patch) -> Patch {
         .iter()
         .filter(|n| !has_name(n, 4) && !has_name(n, 5))
         .filter(|n| patch.edges.iter().any(|e| e.src_node == n.index))
-        // An `inf` / `nan` text in the record: Pd reads it as a symbol, so the record is not the saved one.
-        .filter(|n| !patch.nonfinite_args.iter().any(|x| x.0 == n.index))
         .filter_map(|n| dial_record(n).map(|d| (n.index, d)))
         .collect();
     if todo.is_empty() {

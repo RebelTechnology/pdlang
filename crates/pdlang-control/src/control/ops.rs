@@ -362,6 +362,11 @@ pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
         // `__atan2` IR default 1.
         return Ok(binop_default(op));
     }
+    // A symbol argument whose text Rust's parse reads as a number (`inf`, `nan`, `+5`) comes only from the pd modes'
+    // reading of the file (hvcc's makes it a number), where Pd does not create the box.
+    if matches!(n.args.first(), Some(Arg::Sym(s)) if s.parse::<f64>().is_ok()) {
+        return Err(pd_binop_arg_refusal(n));
+    }
     if binop_bf5_arg(n, op).is_some() {
         // BF-5: `float(obj_args[0])` raises -> k = 0.0 (the warning: binop_arg_warning).
         return Ok(0.0);
@@ -379,13 +384,37 @@ pub(crate) fn binop_arg(n: &Node, op: BinOp) -> Result<f32, String> {
 }
 
 /// [`binop_arg`] in the mode `pd` (`compat.follows_pd()`): Pd's `atan2_new` takes no
-/// creation arg and starts with f2 = 0 (`movq $0, 0x30(%rbx)` zeroes f1 and f2), not hvcc's 1. Every other binop's
-/// creation arg is the same (`div` / `mod`'s 0 means 1 in both).
+/// creation arg and starts with f2 = 0 (`movq $0, 0x30(%rbx)` zeroes f1 and f2), not hvcc's 1. A symbol first
+/// argument fails the box's creation ([`pd_binop_symbol_arg`]). Every other binop's creation arg is the same
+/// (`div` / `mod`'s 0 means 1 in both).
 pub(crate) fn binop_arg_mode(n: &Node, op: BinOp, pd: bool) -> Result<f32, String> {
     if pd && op == BinOp::Atan2 {
         return Ok(0.0);
     }
+    if pd && pd_binop_symbol_arg(n, op) {
+        return Err(pd_binop_arg_refusal(n));
+    }
     binop_arg(n, op)
+}
+
+/// Whether a pd-mode control binop's first creation argument is a symbol Pd refuses: every binop but `atan2` is
+/// created with one `A_DEFFLOAT` (src/x_arithmetic.c:759-903 at f009fd8d, `log` included), and `pd_typedmess` fails
+/// a symbol there (src/m_class.c:1112-1124: "bad arguments for message '+' to object 'objectmaker'"), so Pd does not
+/// create the box; the arguments after the first are not read. `atan2` declares none and ignores any
+/// (x_arithmetic.c:930-931). A `$`-led argument is a dollar the abstraction's arguments fill, read as before.
+pub(crate) fn pd_binop_symbol_arg(n: &Node, op: BinOp) -> bool {
+    op != BinOp::Atan2 && matches!(n.args.first(), Some(Arg::Sym(s)) if !s.starts_with('$'))
+}
+
+/// The refusal of a control binop whose first creation argument is a symbol, in the pd modes ([`pd_binop_symbol_arg`]).
+fn pd_binop_arg_refusal(n: &Node) -> String {
+    cerr(
+        n,
+        &format!(
+            "`{}` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)",
+            n.name
+        ),
+    )
 }
 
 /// C's `(int) f` where it is defined (|f| < 2^31, not NaN); `None` = UB.

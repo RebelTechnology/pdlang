@@ -426,8 +426,12 @@ fn unread_arg(class: &str, pos: usize) -> bool {
 
 /// Refuse `inf` / `nan` creation-arg TEXT where hvcc expects a
 /// float (hvcc fails at generation; numeric overflow such as `1e39` stays a
-/// number and is accepted).
+/// number and is accepted). hvcc mode only: in the pd modes such a text is a symbol argument, as Pd types it, and
+/// each class reads it as Pd does.
 pub fn check_nonfinite_args(patch: &Patch) -> Result<(), String> {
+    if patch.compat.follows_pd() {
+        return Ok(());
+    }
     for (idx, pos, tok) in &patch.nonfinite_args {
         let class = patch.node(*idx).map(|n| n.name.as_str()).unwrap_or("");
         if string_arg(class, *pos) || unread_arg(class, *pos) {
@@ -1386,12 +1390,14 @@ fn parse_flat_opts(text: &str, nested: bool) -> Result<Patch, ParseError> {
                                 }
                             }
                         }
+                        // This parser reads the file as hvcc does (`Reading::Hvcc`): an argument is a number where
+                        // Python's `float()` takes it, `inf` / `nan` / `+5` included. The tree types them per mode.
                         let args = if toks.len() > 5 {
                             toks[5..]
                                 .iter()
-                                .map(|t| match t.parse::<f64>() {
-                                    Ok(n) => Arg::Num(n),
-                                    Err(_) => Arg::Sym((*t).to_string()),
+                                .map(|t| match crate::pdlex::atom_float(CompatMode::Hvcc, t) {
+                                    Some(n) => Arg::Num(n),
+                                    None => Arg::Sym((*t).to_string()),
                                 })
                                 .collect()
                         } else {

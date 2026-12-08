@@ -77,7 +77,6 @@ pub(crate) fn lower_pd_traces(patch: &Patch) -> Patch {
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "trace" && trace_args_ok(n))
-        .filter(|n| !patch.nonfinite_args.iter().any(|x| x.0 == n.index))
         .map(|n| {
             let counted = patch
                 .edges

@@ -1,10 +1,10 @@
 # Atom typing in libpd and pdlang mode (docs/DESIGN-parser.md 2.24): Pd types a message box's atom once, as it reads
 # the file (src/m_binbuf.c `binbuf_text`'s float state machine at f009fd8d), so `inf`, `nan`, `-infinity` and `+5`
 # are symbols, never numbers; pdlang reads a message atom the same way (`pdlex::atom_float`). Each patch sends such an
-# atom from its `loadbang` into a box Pd drops it at with an error post, or, for `[+ inf]` and `[+~ inf]`, gives one as
-# a creation argument. A row that pdlang builds checks the audio and the trace vs libpd; a row whose symbol message
-# the static loadbang schedule does not lower is a `refused` row holding the refusal, and so is a creation argument
-# `inf` (pdlang refuses it in every mode; Pd does not create `[+ inf]`, so that patch has no golden).
+# atom from its `loadbang` into a box Pd drops it at with an error post, or gives one as a creation argument, which
+# Pd types by the same rule. A row that pdlang builds checks the audio and the trace vs libpd; a row whose symbol
+# message the static loadbang schedule does not lower is a `refused` row holding the refusal, and so is a control
+# binop given a symbol creation argument (Pd does not create `[+ inf]`, so that patch has no golden).
 
 # `[inf 2(` and `[nan(` into `+~`'s signal inlet: Pd posts `no method for` the selector and drops the message, so the
 # inlet keeps its 0; pdlang drops it with no post.
@@ -46,9 +46,26 @@ atyp_g_pack-libpd atyp_g_pack-pdlang:
 atyp_h_float-libpd atyp_h_float-pdlang:
 	refused $@ $^ '`f` (object 2): value computation is not modelled by the static loadbang schedule'
 
-# A creation argument `inf`: `[+~ inf]` (Pd reads it as 0) and `[+ inf]` (Pd does not create the box).
-atyp_c_sigarg-libpd atyp_c_sigarg-pdlang:
-	refused $@ $^ '`+~` (object 1) creation argument 1 is the text `inf`'
+# A creation argument is typed by the same rule. `[+~ inf]`: a symbol argument of an `A_GIMME` class, read as 0.
+atyp_c_sigarg-libpd atyp_c_sigarg-pdlang: golden/libpd/atyp_c_sigarg.out
+	exact $@ $^
+	trace $@ $^
 
+# `[sel inf]` takes `symbol inf` by its symbol case (`SELHIT: bang`) and posts `no method for 'inf'` for the message
+# `inf`; `[route nan]` routes the message `nan` (`RHIT: bang`).
+atyp_m_selarg-libpd atyp_m_selarg-pdlang: golden/libpd/atyp_m_selarg.out
+	exact $@ $^
+	trace $@ $^
+
+# `[symbol inf]` outputs `symbol inf`; `[list append +5]` appends the symbol `+5` (`LST: 1 +5`).
+atyp_n_symarg-libpd atyp_n_symarg-pdlang: golden/libpd/atyp_n_symarg.out
+	exact $@ $^
+	trace $@ $^
+
+# A control binop's creation argument is an `A_DEFFLOAT`: Pd does not create `[+ inf]` or `[+ foo]` (bad arguments),
+# so these patches have no golden.
 atyp_d_ctlarg-libpd atyp_d_ctlarg-pdlang:
-	refused $@ $^ '`+` (object 2) creation argument 1 is the text `inf`'
+	refused $@ $^ '`+` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
+
+atyp_o_fooctl-libpd atyp_o_fooctl-pdlang:
+	refused $@ $^ '`+` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
