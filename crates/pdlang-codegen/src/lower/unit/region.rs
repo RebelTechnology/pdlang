@@ -1199,7 +1199,11 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
             {
                 !vcf_q_ctl(p, d)
             }
-            _ if filter_inlet_wrong(d, e.dst_inlet, s) || receive_inlet_wrong(p, d, e.dst_inlet, s) => true,
+            _ if filter_inlet_wrong(d, e.dst_inlet, s)
+                || receive_inlet_wrong(p, d, e.dst_inlet, s) =>
+            {
+                true
+            }
             _ if filter_coef_inlet(p, d, e.dst_inlet)
                 || filter_main_scalar(p, d, e.dst_inlet)
                 || filter_ignored_inlet(p, d, e.dst_inlet) =>

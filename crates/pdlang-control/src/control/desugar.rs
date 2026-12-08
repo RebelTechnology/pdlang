@@ -1350,9 +1350,11 @@ pub(crate) fn inlet_wrong_selector(patch: &Patch, b: &Node) -> Option<String> {
 /// (`receive_anything`, src/x_connective.c), so a float inlet it feeds posts as for a box wired in.
 fn receive_inlet_wrong_selector(patch: &Patch, src: usize) -> Option<String> {
     let srcs = receive_send_edges(patch, src)?;
-    let mut sels = srcs
-        .iter()
-        .map(|e| patch.node(e.src_node).and_then(|b| inlet_wrong_selector(patch, b)));
+    let mut sels = srcs.iter().map(|e| {
+        patch
+            .node(e.src_node)
+            .and_then(|b| inlet_wrong_selector(patch, b))
+    });
     let first = sels.next()??;
     sels.all(|s| s.as_deref() == Some(first.as_str()))
         .then_some(first)
@@ -5559,3 +5561,7 @@ mod trace_tests;
 #[cfg(test)]
 #[path = "desugar/sigedge_tests.rs"]
 mod sigedge_tests;
+
+#[cfg(test)]
+#[path = "desugar/inletwrong_tests.rs"]
+mod inletwrong_tests;
