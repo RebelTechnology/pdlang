@@ -5477,6 +5477,10 @@ pub(super) fn observable_values(
                     v.extend(bus.get(&nm).cloned().unwrap_or_default());
                 }
             }
+            // A pd-mode `list store`'s `[send NAME(` reaches the receives of NAME at once.
+            for nm in super::msg::pd_list_store_send_names(patch, n) {
+                v.extend(bus.get(&nm).cloned().unwrap_or_default());
+            }
         }
         v
     };

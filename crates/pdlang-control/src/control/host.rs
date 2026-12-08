@@ -1003,7 +1003,11 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     if send_right_inlet(p) {
         return Vec::new();
     }
-    let mut unproven = runtime_named_sender(p);
+    // A pd-mode `list store` whose `send` names are known before the run proves the other receives unsent; the
+    // receives of its names are its own and no host receivers.
+    let ls_known = super::msg::pd_list_store_sends_known(p);
+    let mut unproven = runtime_named_sender(p) && ls_known.is_none();
+    let ls_names = ls_known.unwrap_or_default();
     let mut senders: HashSet<String> = HashSet::new();
     for n in &p.nodes {
         if is_send_obj(n) {
@@ -1031,7 +1035,7 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
             continue;
         }
         let Ok(nm) = bus_name(n) else { continue };
-        if MIDI_IN_RECEIVERS.contains(&nm.as_str()) {
+        if MIDI_IN_RECEIVERS.contains(&nm.as_str()) || ls_names.contains(&nm) {
             continue;
         }
         let sent = senders.contains(&nm);

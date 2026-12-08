@@ -51,7 +51,6 @@ const TWO_RECEIVES: &str = "#X obj 20 20 loadbang;\n#X obj 20 50 t b b;\n#X msg 
 /// Both receives take the stored list at once, the later-created one first (Pd's bind order): `+ 1` of the list
 /// `3 4` is 3 + 4.
 #[test]
-#[ignore = "the static schedule observes a `list store` with no outlet wire only once `observable_values` follows its `send` names"]
 fn static_send_into_two_receives_in_bind_order() {
     for mode in PD_MODES {
         assert_eq!(prints(TWO_RECEIVES, mode), ["B: 7", "A: 3 4"], "{:?}", mode);
@@ -66,7 +65,6 @@ fn static_send_into_two_receives_in_bind_order() {
 
 /// The list stored at load, `[send foo(` after a `delay 5`: `[r foo] -> [+ 1] -> [print B]` prints at that instant.
 #[test]
-#[ignore = "the static schedule observes a `list store` with no outlet wire only once `observable_values` follows its `send` names"]
 fn delayed_send_into_a_receive() {
     let body = "#X obj 20 20 loadbang;\n#X msg 20 50 3 4;\n#X obj 20 80 delay 5;\n#X msg 20 110 send foo;\n\
                 #X obj 20 140 list store;\n#X obj 20 170 r foo;\n#X obj 20 200 + 1;\n#X obj 20 230 print B;\n\
