@@ -347,8 +347,9 @@ fbat-f79_ab14-libpd fbat-f79_ab14-pdlang: golden/libpd/fbat-f79_ab14.out
 	trace $@ $^
 
 # f81_bq09: [biquad~ foo]
-fbat-f81_bq09-libpd fbat-f81_bq09-pdlang:
-	refused $@ $^ 'biquad~ (object 0) arg 1 is not a number (runtime coefficient lists are out of scope)'
+fbat-f81_bq09-libpd fbat-f81_bq09-pdlang: golden/libpd/fbat-f81_bq09.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f81_bq09-hvcc: golden/hvcc/fbat-f81_bq09.out
 	exact $@ $^

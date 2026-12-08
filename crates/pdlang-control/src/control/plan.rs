@@ -1745,7 +1745,9 @@ impl ControlPlan {
                 "timer" if timed && !n.args.is_empty() && !patch.compat.follows_pd() => {
                     return Err(cerr(n, TIMED_TIMER_ARGS));
                 }
-                "snapshot~" if sigctl && !n.args.is_empty() => {
+                // Pd's `snapshot_tilde_new` takes no creation args and ignores any given (d_ctl.c);
+                // hvcc's abstraction takes none.
+                "snapshot~" if sigctl && !n.args.is_empty() && !patch.compat.follows_pd() => {
                     return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
                 }
                 "threshold~" if sigctl => {
@@ -2857,11 +2859,11 @@ fn pd_parse_time_unit(amount: f32, name: &str) -> Option<f32> {
 
 /// `delay_new` / `metro_new` / `timer_new` + `parsetimeunits` (x_time.o): the clock unit in ms (1.0 = the base, no
 /// `clock_setunit`) of the creation tempo and unit args (index `at`, `at + 1`). It is 1 when the tempo is missing or
-/// 0 (Pd reads no unit then), when the unit is `msec` / `millisecond` and the amount is 1 (or <= 0), and for `ms`
-/// (which Pd reports as an unknown unit and then uses 1 ms: the caller refuses it, [`pd_clock_args`]). Any other
-/// fixed multiple of a millisecond (`sec`, `min`, `per...`, `msec` with another amount) is that multiple; a sample
-/// unit and any unknown name are refused. A symbol tempo or a float unit is Pd's "bad arguments" (the object is not
-/// created).
+/// 0 (Pd reads no unit then), when the unit is `msec` / `millisecond` and the amount is 1 (or <= 0), for `ms` (which Pd reports as an unknown unit and then uses 1 ms: a `delay`'s caller refuses it, `del_args`) and
+/// for a float 0 unit (Pd's empty unit: it posts a missing unit and uses 1 ms). Any other fixed multiple
+/// of a millisecond (`sec`, `min`, `per...`, `msec` with another amount) is that multiple; a sample unit, a missing
+/// unit and any unknown name are refused. A symbol tempo or a nonzero float unit is Pd's "bad arguments" (the
+/// object is not created).
 pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
     let tempo = match n.args.get(at) {
         None => return Ok(1.0),
@@ -2883,6 +2885,9 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
     }
     let unit = match n.args.get(at + 1) {
         Some(Arg::Sym(s)) => s.as_str(),
+        // `pd_typedmess` passes a float 0 in the `A_DEFSYM` slot as the empty symbol (m_class.c), which
+        // `parsetimeunits` posts as a missing unit and reads as 1 ms.
+        Some(Arg::Num(u)) if *u == 0.0 => return Ok(1.0),
         Some(Arg::Num(_)) => {
             return Err(cerr(
                 n,

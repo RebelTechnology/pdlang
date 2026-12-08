@@ -5729,6 +5729,28 @@ fn biquad_args_mode_pd_default_zero_hvcc_unchanged() {
         biquad_args_mode(n, true).is_err(),
         "six args stay an error in pd modes"
     );
+    // A symbol coefficient: Pd's `atom_getfloatarg` reads it as 0 (the stability test then runs on
+    // the numbers); hvcc mode keeps its refusal for a symbol other than `$1` / `$2`.
+    for (args, want, hv_err) in [
+        (" foo", [0.0f32, 0.0, 0.0, -0.0, -0.0], false),
+        (" 0.5 0 1 0 foo", [1.0, 0.0, 0.0, -0.5, -0.0], true),
+        (" 0.5 x 1 y 0.25", [1.0, 0.0, 0.25, -0.5, -0.0], true),
+    ] {
+        let p = pdparse::parse_patch_hvcc(&biquad_pd(args)).unwrap();
+        let n = p.nodes.iter().find(|n| n.name == "biquad~").unwrap();
+        let pd = biquad_args_mode(n, true).expect("pd modes read a symbol as 0");
+        assert_eq!(
+            [pd.0, pd.1, pd.2, pd.3, pd.4].map(f32::to_bits),
+            want.map(f32::to_bits),
+            "args {:?}: pd (b0 b1 b2 a1 a2)",
+            args
+        );
+        let hv = biquad_args_mode(n, false);
+        assert_eq!(hv.is_err(), hv_err, "args {:?}: hvcc {:?}", args, hv);
+        if let Err(e) = hv {
+            assert!(e.contains("is not a number"), "args {:?}: hvcc {}", args, e);
+        }
+    }
 }
 
 /// biquad~ JIT (render AND ctx, irregular partition) is bit-exact vs a Rust
@@ -6040,14 +6062,16 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
     let out1 = biquad_pd(" 1 0 1").replace("#X connect 1 0 2 1;\n", "#X connect 1 1 2 1;\n");
     let e = lower(&out1).unwrap_err();
     assert!(e.contains("biquad~") && e.contains("outlet 1"), "{}", e);
-    // The pd modes (hvcc mode builds a symbol fb1 / fb2: filters/hvfed_tests.rs).
-    let e = build_module_from_graph(
+    // A symbol feedforward coefficient: hvcc mode refuses it (it builds a symbol fb1 / fb2:
+    // filters/hvfed_tests.rs); the pd modes build any symbol coefficient as Pd's 0.
+    let e = lower(&biquad_pd(" 1 0 foo")).unwrap_err();
+    assert!(e.contains("biquad~") && e.contains("not a number"), "{}", e);
+    build_module_from_graph(
         &ctx,
         "m",
         &pdparse::parse_patch(&biquad_pd(" 1 foo 1")).unwrap(),
     )
-    .unwrap_err();
-    assert!(e.contains("biquad~") && e.contains("not a number"), "{}", e);
+    .expect("the pd modes build a symbol coefficient");
     let e = lower(&biquad_pd(" 1 0 1 0 0 7")).unwrap_err();
     assert!(
         e.contains("biquad~") && e.contains("6 creation args"),

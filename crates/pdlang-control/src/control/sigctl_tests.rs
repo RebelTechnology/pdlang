@@ -59,6 +59,46 @@ fn threshold_args() {
         .contains(SIGCTL_DEB_REFUSAL));
 }
 
+/// `snapshot~`'s creation args: hvcc's abstraction takes none (refused); Pd's `snapshot_tilde_new` takes none
+/// and ignores any given, so the pd modes build the box as a plain `snapshot~`. `threshold~` keeps its check in
+/// every mode.
+#[test]
+fn snapshot_args_ignored_in_the_pd_modes() {
+    let body = |obj: &str| {
+        format!(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 delay 10;\n#X obj 0 0 sig~ 0.25;\n\
+             #X obj 0 0 {};\n#X obj 0 0 print S;\n#X connect 0 0 1 0;\n#X connect 1 0 3 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            obj
+        )
+    };
+    let plan = |obj: &str, mode: crate::pdparse::CompatMode| {
+        let text = format!("#N canvas 0 0 100 100 10;\n{}", body(obj));
+        let mut p = crate::pdtree::parse_patch_file("t.pd", &text).expect("parses");
+        p.compat = mode;
+        ControlPlan::build(&desugar_gui(&p))
+    };
+    let e = build(&body("snapshot~ foo")).expect_err("hvcc refuses");
+    assert!(e.contains(SIGCTL_ARGS_REFUSAL), "{}", e);
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        for obj in ["snapshot~ foo", "snapshot~ 1 2 bar"] {
+            let r = plan(obj, mode);
+            assert!(
+                !matches!(&r, Err(e) if e.contains(SIGCTL_ARGS_REFUSAL)),
+                "{} {:?}: {:?}",
+                obj,
+                mode,
+                r.err()
+            );
+        }
+        let e = plan("threshold~ a", mode).expect_err("threshold~ keeps its check");
+        assert!(e.contains(SIGCTL_ARGS_REFUSAL), "{:?}: {}", mode, e);
+    }
+}
+
 /// Two messages into `snapshot~` before its read store ONE timestamp: one read, one output
 /// stamped one sample later; the plan carries the snapshot and the Snap atom.
 #[test]

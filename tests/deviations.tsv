@@ -37,6 +37,12 @@ bgpf_p1_pipefoo_st-libpd	trace-except	Pd posts "pipe: foo: bad time delay value"
 bgpf_p1_pipefoo_st-pdlang	trace-except	Pd posts "pipe: foo: bad time delay value" when it creates the box; pdlang builds the one-float pipe of delay 0 Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
 bgpf_p2_pipefoo_q-libpd	trace-except	Pd posts "pipe: foo: bad time delay value" when it creates the box; pdlang builds the one-float pipe of delay 0 Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
 bgpf_p2_pipefoo_q-pdlang	trace-except	Pd posts "pipe: foo: bad time delay value" when it creates the box; pdlang builds the one-float pipe of delay 0 Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
+bqsn_d2_delay0_q-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a delay with a float 0 unit; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/bqsnap.mk
+bqsn_d2_delay0_q-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a delay with a float 0 unit; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/bqsnap.mk
+bqsn_m1_metro0_q-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a metro with a float 0 unit; pdlang builds the 1 ms metro Pd makes with no post, the prints and audio match	tests/cases/bqsnap.mk
+bqsn_m1_metro0_q-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a metro with a float 0 unit; pdlang builds the 1 ms metro Pd makes with no post, the prints and audio match	tests/cases/bqsnap.mk
+bqsn_t1_timer0_q-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a timer with a float 0 unit; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	tests/cases/bqsnap.mk
+bqsn_t1_timer0_q-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a timer with a float 0 unit; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	tests/cases/bqsnap.mk
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 netreceive-pdlang	refused	netreceive is outside the vanilla compliance scope (network objects)	docs/VANILLA-SCOPE.md
@@ -1890,8 +1896,6 @@ fbat-f84_bn12-hvcc	refused	the forms batches' probe f84_bn12 (`bng 15 250 50 0 e
 fbat-f84_lb10-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f84_lb10-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f84_lb10-hvcc	refused	the forms batches' probe f84_lb10 (`loadbang`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f81_bq09-libpd	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f81_bq09-pdlang	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_lop10-libpd	refused	the forms batches' probe f70_lop10 (`lop~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_lop10-pdlang	refused	the forms batches' probe f70_lop10 (`lop~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_hp11-libpd	refused	the forms batches' probe f72_hp11 (`hip~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
