@@ -1150,7 +1150,8 @@ fn clip_out_of_scope_is_error() {
     let patch = pdparse::parse_patch_hvcc(ctl).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("control inlet 1"), "{}", err);
-    let patch = pdparse::parse_patch_hvcc(&sig_clip_pd("1", " lo 1")).expect("parses");
+    // The pd modes (hvcc mode builds a symbol bound as hvcc's zero buffer: filters/hvfed_tests.rs).
+    let patch = pdparse::parse_patch(&sig_clip_pd("1", " lo 1")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("not a number"), "{}", err);
 }
@@ -1883,7 +1884,8 @@ fn lop_out_of_scope_is_error() {
     let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("lop~") && err.contains("inlet 1"), "{}", err);
-    let patch = pdparse::parse_patch_hvcc(&osc_lop_pd(" foo")).expect("parses");
+    // The pd modes (hvcc mode builds a fed symbol cutoff: filters/hvfed_tests.rs).
+    let patch = pdparse::parse_patch(&osc_lop_pd(" foo")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
         err.contains("lop~") && err.contains("not a number"),
@@ -2317,7 +2319,8 @@ fn hip_out_of_scope_is_error() {
     let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(err.contains("hip~") && err.contains("inlet 1"), "{}", err);
-    let patch = pdparse::parse_patch_hvcc(&osc_hip_pd(" foo")).expect("parses");
+    // The pd modes (hvcc mode builds a fed symbol cutoff: filters/hvfed_tests.rs).
+    let patch = pdparse::parse_patch(&osc_hip_pd(" foo")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
         err.contains("hip~") && err.contains("not a number"),
@@ -3033,7 +3036,8 @@ fn bp_out_of_scope_is_error() {
         );
     }
     for (args, which) in [(" foo 10", "fc"), (" 440 bar", "q")] {
-        let patch = pdparse::parse_patch_hvcc(&src_bp_pd("osc~ 440", args)).expect("parses");
+        // The pd modes (hvcc mode builds a fed symbol fc / q: filters/hvfed_tests.rs).
+        let patch = pdparse::parse_patch(&src_bp_pd("osc~ 440", args)).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(
             err.contains("bp~") && err.contains(which) && err.contains("not a number"),
@@ -6036,7 +6040,13 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
     let out1 = biquad_pd(" 1 0 1").replace("#X connect 1 0 2 1;\n", "#X connect 1 1 2 1;\n");
     let e = lower(&out1).unwrap_err();
     assert!(e.contains("biquad~") && e.contains("outlet 1"), "{}", e);
-    let e = lower(&biquad_pd(" 1 foo 1")).unwrap_err();
+    // The pd modes (hvcc mode builds a symbol fb1 / fb2: filters/hvfed_tests.rs).
+    let e = build_module_from_graph(
+        &ctx,
+        "m",
+        &pdparse::parse_patch(&biquad_pd(" 1 foo 1")).unwrap(),
+    )
+    .unwrap_err();
     assert!(e.contains("biquad~") && e.contains("not a number"), "{}", e);
     let e = lower(&biquad_pd(" 1 0 1 0 0 7")).unwrap_err();
     assert!(

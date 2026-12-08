@@ -56,7 +56,25 @@ fn compile(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
     (rc, String::from_utf8_lossy(&e).to_string())
 }
 
-const MODES: [&str; 3] = ["-fcompat=libpd", "-fcompat=pdlang", "-fcompat=hvcc"];
+/// The pd modes, which refuse a fed `[lop~ foo]`; hvcc mode builds it, as hvcc does.
+const MODES: [&str; 2] = ["-fcompat=libpd", "-fcompat=pdlang"];
+
+/// The help line a pd mode's first error of a fed `[lop~ foo]` patch carries: hvcc mode builds it.
+const HELP: &str = "this patch builds with -fcompat=hvcc";
+
+/// `diag` (a text diagnostic placed at `at`) followed by the [`HELP`] line.
+fn with_help(diag: &str, at: &str) -> String {
+    format!("{}{}: help: {}\n", diag, at, HELP)
+}
+
+/// A JSON diagnostic object with the [`HELP`] array.
+fn with_help_json(diag: &str) -> String {
+    format!(
+        "{},\"help\":[\"{}\"]}}",
+        diag.strip_suffix('}').unwrap_or(diag),
+        HELP
+    )
+}
 
 /// A root-canvas refusal, a sub-patch refusal and an abstraction-instance refusal, independent of each other: each
 /// `lop~` has a cutoff that is not a number.
@@ -67,7 +85,7 @@ const THREE: &str = "#N canvas 0 0 600 400 12;\n#X obj 20 20 osc~ 440;\n#X obj 2
 const ABS: &str = "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 110;\n#X obj 20 60 lop~ baz;\n#X obj 20 100 dac~;\n\
                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
 
-/// The three diagnostics of [`THREE`], in the order the hvcc-mode build meets them (the sub-patch's first).
+/// The three diagnostics of [`THREE`] (a pd-mode build meets them as [`THREE_ABS`], [`THREE_ROOT`], [`THREE_SUB`]).
 const THREE_SUB: &str = "pall_three.pd:7:14: error: lop~ (object 1) cutoff arg is not a number [bad-argument]\n\
                          #X obj 20 60 lop~ bar;\n             ^\n\
                          pall_three.pd:7:14: note: 'bar' is not a number; this argument must be a number\n\
@@ -105,37 +123,28 @@ fn three(tag: &str) -> Dir {
 }
 
 /// Three independent refusals, of a root-canvas box, a sub-patch box and an abstraction instance's box, are all
-/// reported, in every mode, each placed as a first refusal is, and the text ends with `3 errors generated.`; the
-/// JSON array holds the three and no count. No other mode builds the patch: no help line.
+/// reported, in each pd mode, each placed as a first refusal is, and the text ends with `3 errors generated.`; the
+/// JSON array holds the three and no count. hvcc mode builds the patch: the first error carries the help line.
 #[test]
 fn three_independent_refusals_are_all_reported_with_clangs_count() {
     let d = three("three");
     for mode in MODES {
-        // The three `dac~`s add into one channel: the build meets their inputs in hvcc's order of the adds in hvcc
-        // mode, in Pd's DSP order (the abstraction's `dac~` first) in the pd modes.
-        let (text, json) = if mode == "-fcompat=hvcc" {
-            (
-                format!(
-                    "{}{}{}3 errors generated.\n",
-                    THREE_SUB, THREE_ROOT, THREE_ABS
-                ),
-                format!(
-                    "[{},{},{}]",
-                    THREE_SUB_JSON, THREE_ROOT_JSON, THREE_ABS_JSON
-                ),
-            )
-        } else {
-            (
-                format!(
-                    "{}{}{}3 errors generated.\n",
-                    THREE_ABS, THREE_ROOT, THREE_SUB
-                ),
-                format!(
-                    "[{},{},{}]",
-                    THREE_ABS_JSON, THREE_ROOT_JSON, THREE_SUB_JSON
-                ),
-            )
-        };
+        // The three `dac~`s add into one channel: the build meets their inputs in Pd's DSP order (the
+        // abstraction's `dac~` first).
+        let (text, json) = (
+            format!(
+                "{}{}{}3 errors generated.\n",
+                with_help(THREE_ABS, "pall_abs.pd:3:14"),
+                THREE_ROOT,
+                THREE_SUB
+            ),
+            format!(
+                "[{},{},{}]",
+                with_help_json(THREE_ABS_JSON),
+                THREE_ROOT_JSON,
+                THREE_SUB_JSON
+            ),
+        );
         let (rc, err) = compile(&d, &[mode], "pall_three.pd");
         assert_eq!(rc, EXIT_ERROR, "{}", mode);
         assert_eq!(err, text, "{}", mode);
@@ -144,25 +153,29 @@ fn three_independent_refusals_are_all_reported_with_clangs_count() {
         assert_eq!(err.trim_end(), json, "{}", mode);
         assert!(!d.0.join("o.o").exists(), "{}", mode);
     }
+    let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pall_three.pd");
+    assert_eq!(rc, 0, "-fcompat=hvcc: {}", err);
 }
 
 /// `-ferror-limit=2` reports two refusals, then clang's fatal error (not counted), and stops; in JSON the fatal error
 /// is an object of no file with severity `fatal`. `-ferror-limit=0` is no limit, `-ferror-limit=1` stops after one.
-/// In hvcc mode, whose order of the three refusals is [`THREE_SUB`], [`THREE_ROOT`], [`THREE_ABS`].
+/// In libpd mode, whose order of the three refusals is [`THREE_ABS`] (with the [`HELP`] line), [`THREE_ROOT`],
+/// [`THREE_SUB`].
 #[test]
 fn the_error_limit_stops_with_clangs_fatal_error() {
     let d = three("limit");
     let fatal = "fatal error: too many errors emitted, stopping now [-ferror-limit=]\n";
-    let (rc, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=2"], "pall_three.pd");
+    let first = with_help(THREE_ABS, "pall_abs.pd:3:14");
+    let (rc, err) = compile(&d, &["-fcompat=libpd", "-ferror-limit=2"], "pall_three.pd");
     assert_eq!(rc, EXIT_ERROR);
     assert_eq!(
         err,
-        format!("{}{}{}2 errors generated.\n", THREE_SUB, THREE_ROOT, fatal)
+        format!("{}{}{}2 errors generated.\n", first, THREE_ROOT, fatal)
     );
     let (_, err) = compile(
         &d,
         &[
-            "-fcompat=hvcc",
+            "-fcompat=libpd",
             "-ferror-limit=2",
             "-fdiagnostics-format=json",
         ],
@@ -173,21 +186,19 @@ fn the_error_limit_stops_with_clangs_fatal_error() {
         format!(
             "[{},{},{{\"file\":null,\"line\":null,\"column\":null,\"severity\":\"fatal\",\"code\":\"error-limit\",\
              \"message\":\"too many errors emitted, stopping now\",\"notes\":[]}}]",
-            THREE_SUB_JSON, THREE_ROOT_JSON
+            with_help_json(THREE_ABS_JSON),
+            THREE_ROOT_JSON
         )
     );
-    let (_, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=1"], "pall_three.pd");
-    assert_eq!(err, format!("{}{}1 error generated.\n", THREE_SUB, fatal));
-    let (_, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=0"], "pall_three.pd");
+    let (_, err) = compile(&d, &["-fcompat=libpd", "-ferror-limit=1"], "pall_three.pd");
+    assert_eq!(err, format!("{}{}1 error generated.\n", first, fatal));
+    let (_, err) = compile(&d, &["-fcompat=libpd", "-ferror-limit=0"], "pall_three.pd");
     assert_eq!(
         err,
-        format!(
-            "{}{}{}3 errors generated.\n",
-            THREE_SUB, THREE_ROOT, THREE_ABS
-        )
+        format!("{}{}{}3 errors generated.\n", first, THREE_ROOT, THREE_SUB)
     );
     // The limit is three: the three refusals and no fatal error (there is no fourth).
-    let (_, err) = compile(&d, &["-fcompat=hvcc", "-ferror-limit=3"], "pall_three.pd");
+    let (_, err) = compile(&d, &["-fcompat=libpd", "-ferror-limit=3"], "pall_three.pd");
     assert!(!err.contains("fatal error"), "{}", err);
 }
 
@@ -241,6 +252,7 @@ fn a_box_fed_only_by_a_refused_box_is_an_artefact_and_not_reported() {
              #X obj 20 60 lop~ foo;\n             ^\n\
              pall_art.pd:3:14: note: 'foo' is not a number; this argument must be a number\n\
              pall_art.pd:3:14: note: object 1 is [lop~ foo] at canvas position (20, 60)\n\
+             pall_art.pd:3:14: help: this patch builds with -fcompat=hvcc\n\
              1 error generated.\n",
             "{}",
             mode

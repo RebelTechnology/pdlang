@@ -62,17 +62,29 @@ fn compile(d: &Dir, flags: &[&str], file: &str) -> (u8, String) {
     (rc, without_summary(&String::from_utf8_lossy(&e)))
 }
 
-const MODES: [&str; 3] = ["-fcompat=libpd", "-fcompat=pdlang", "-fcompat=hvcc"];
+const MODES: [&str; 2] = ["-fcompat=libpd", "-fcompat=pdlang"];
 
-/// Each mode gives `text` (and refuses the patch); libpd mode's JSON is `json`.
+/// Each pd mode gives `text` and the help line that hvcc mode builds the patch (a fed `[lop~ foo]`, which hvcc
+/// builds), and refuses the patch; hvcc mode builds it; libpd mode's JSON is `json`.
 fn refused_with(d: &Dir, file: &str, text: &str, json: &str) {
+    let at = text.split(": error:").next().unwrap_or_default();
+    let text = format!(
+        "{}{}: help: this patch builds with -fcompat=hvcc\n",
+        text, at
+    );
     for mode in MODES {
         let (rc, err) = compile(d, &[mode], file);
         assert_eq!(rc, EXIT_ERROR, "{}: {}", mode, err);
         assert_eq!(err, text, "{}", mode);
     }
+    let (rc, err) = compile(d, &["-fcompat=hvcc"], file);
+    assert_eq!(rc, 0, "-fcompat=hvcc: {}", err);
     let (rc, err) = compile(d, &["-fcompat=libpd", "-fdiagnostics-format=json"], file);
     assert_eq!(rc, EXIT_ERROR, "{}", err);
+    let json = format!(
+        "{},\"help\":[\"this patch builds with -fcompat=hvcc\"]}}]",
+        json.strip_suffix("}]").unwrap_or(json)
+    );
     assert_eq!(err.trim_end(), json);
 }
 
