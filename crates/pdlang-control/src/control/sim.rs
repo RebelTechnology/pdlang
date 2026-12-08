@@ -3929,6 +3929,17 @@ impl<'a> Sim<'a> {
         let node = n.index;
         let s_ok = self.tq.is_none() || trigger_s_to_print(self.patch, &self.out, n);
         let casts = super::msg::trigger_casts_pd(n, s_ok)?;
+        // A `trigger` of a class's expansion (`stripnote`, `ctlout`, ...): for another selector vanilla Pd's class
+        // posts its own error, not the trigger's, so the static schedule refuses it and the timed path sends
+        // nothing on that outlet.
+        let user = !self.syn_origin.contains_key(&node);
+        if !user
+            && self.tq.is_none()
+            && pd_trigger_f(msg).is_none()
+            && casts.iter().any(|c| matches!(c, Cast::F | Cast::S))
+        {
+            return Err(cerr(n, super::symvals::PD_TRIGGER_ANY_REFUSAL));
+        }
         let msg = pd_trigger_msg(msg);
         let msg = msg.as_ref();
         for k in (0..casts.len()).rev() {
@@ -3937,11 +3948,13 @@ impl<'a> Sim<'a> {
                 Cast::B => self.emit(node, k, &[MAtom::Bang], cur, ops, depth)?,
                 Cast::F => match pd_trigger_f(msg) {
                     Some(v) => self.emit(node, k, &[MAtom::F(v)], cur, ops, depth)?,
-                    None => self.pd_trigger_any_post(n, 'f', cur, ops)?,
+                    None if user => self.pd_trigger_any_post(n, 'f', cur, ops)?,
+                    None => {}
                 },
                 Cast::S => match pd_trigger_s(msg) {
                     Some(s) => self.emit(node, k, &sym_msg(s), cur, ops, depth)?,
-                    None => self.pd_trigger_any_post(n, 's', cur, ops)?,
+                    None if user => self.pd_trigger_any_post(n, 's', cur, ops)?,
+                    None => {}
                 },
                 Cast::L => self.pd_trigger_l_out(n, k, msg, cur, ops, depth)?,
             }

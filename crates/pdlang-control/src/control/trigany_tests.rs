@@ -174,6 +174,27 @@ fn static_schedule_posts_once_per_outlet_other_than_b_or_a() {
     }
 }
 
+/// A `trigger` of a class's expansion is not the user's: `symbol foo` into `stripnote` (Pd's `stripnote` posts its
+/// own "no method for 'symbol'"; `tests/patches/fbat/fbat-f78_sn10.pd`) stays refused on the static schedule.
+#[test]
+fn a_class_expansions_trigger_keeps_the_refusal() {
+    let body = "#X obj 0 0 stripnote;\n#X obj 0 0 print o0;\n#X obj 0 0 print o1;\n#X obj 0 0 loadbang;\n\
+                #X msg 0 0 symbol foo;\n#X connect 0 0 1 0;\n#X connect 0 1 2 0;\n#X connect 3 0 4 0;\n\
+                #X connect 4 0 0 0;\n";
+    for m in PD {
+        let e = match ControlPlan::build(&pt(body, m)) {
+            Err(e) => e,
+            Ok(_) => panic!("{:?}: compiles", m),
+        };
+        assert!(
+            e.contains(super::super::symvals::PD_TRIGGER_ANY_REFUSAL),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
+
 /// `tests/patches/trigany/trga_c_barefl.pd`: a bare `float`, then `float 3 4`, into `[t s f a]` and `[t l]`.
 #[test]
 fn static_schedule_takes_a_float_message_as_its_float() {

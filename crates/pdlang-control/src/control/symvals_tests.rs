@@ -507,7 +507,7 @@ fn the_part_2_consumers_refuse_what_vanilla_pd_posts_about() {
         (
             "#X msg 0 0 float foo;\n#X obj 0 0 t s;\n#X obj 0 0 print o;\n\
              #X connect 2 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n",
-            PD_TRIGGER_S_REFUSAL,
+            PD_TRIGGER_S_BADARG_REFUSAL,
         ),
         // A symbol into a `pack` float slot; a pointer slot.
         (

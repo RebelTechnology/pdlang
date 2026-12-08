@@ -139,9 +139,14 @@ pub(crate) const PD_TRIGGER_ANY_REFUSAL: &str =
     "a message whose selector is a run-time symbol into a `trigger` with an outlet other than `a` or `b` (vanilla \
      Pd posts \"generic messages can only be converted to 'b' or 'a'\") is not lowered";
 
+/// A selector a class expansion's `trigger` `s` outlet cannot convert (vanilla Pd's class posts its own error).
+pub(crate) const PD_TRIGGER_S_REFUSAL: &str =
+    "a message other than a bang, float, symbol or list into a `trigger` with an `s` outlet (vanilla Pd posts \
+     \"generic messages can only be converted to 'b' or 'a'\") is not lowered";
+
 /// A `float` message whose argument is not a float into a `trigger` with an `s` outlet on the run-time queue (Pd's
 /// `pd_typedmess` posts a bad-arguments error, src/m_class.c line 1031, and the trigger does not run).
-pub(crate) const PD_TRIGGER_S_REFUSAL: &str =
+pub(crate) const PD_TRIGGER_S_BADARG_REFUSAL: &str =
     "a `float` message whose argument is not a float into a `trigger` with an `s` outlet (vanilla Pd posts \
      \"Bad arguments for message 'float' to object 'trigger'\") is not lowered";
 
@@ -637,7 +642,8 @@ impl<'a> QSim<'a> {
     }
 
     /// A pd-mode `trigger`'s `s` outlet `k` (module doc): the symbol message, or `trigger_anything`'s post for a
-    /// message whose selector is not bang, float, symbol or list.
+    /// message whose selector is not bang, float, symbol or list. A `trigger` of a class's expansion refuses that
+    /// message (vanilla Pd's class posts its own error, not the trigger's).
     pub(super) fn pd_trigger_s(
         &mut self,
         n: &Node,
@@ -646,12 +652,14 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
+        let generic = super::qsim::pd_trigger_ql(msg) == super::msg::PdTrigL::Generic;
         match pd_trigger_sym(msg) {
             Some(s) => self.emit(n.index, k, &[QAtom::Sym("symbol".into()), s], out, depth),
-            None if super::qsim::pd_trigger_ql(msg) == super::msg::PdTrigL::Generic => {
+            None if generic && !self.origin.contains_key(&n.index) => {
                 self.pd_trigger_any_qpost(out)
             }
-            None => Err(cerr(n, PD_TRIGGER_S_REFUSAL)),
+            None if generic => Err(cerr(n, PD_TRIGGER_S_REFUSAL)),
+            None => Err(cerr(n, PD_TRIGGER_S_BADARG_REFUSAL)),
         }
     }
 

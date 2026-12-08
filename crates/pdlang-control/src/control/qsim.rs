@@ -5233,10 +5233,14 @@ impl<'a> QSim<'a> {
                             }
                         },
                         // libpd / pdlang mode, Pd's `trigger_list` float outlet (`pd_trigger_qf`), or
-                        // `trigger_anything`'s post for another selector.
+                        // `trigger_anything`'s post for another selector. A `trigger` of a class's expansion
+                        // sends nothing there: vanilla Pd's class posts its own error, not the trigger's.
                         Cast::F if self.p.compat.follows_pd() => match pd_trigger_qf(msg) {
                             Some(v) => self.emit(node, k, &[QAtom::F(v)], out, depth)?,
-                            None => self.pd_trigger_any_qpost(out)?,
+                            None if !self.origin.contains_key(&node) => {
+                                self.pd_trigger_any_qpost(out)?
+                            }
+                            None => {}
                         },
                         // hvcc mode sends only a float.
                         Cast::F => {
