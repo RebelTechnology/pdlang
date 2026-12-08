@@ -17,10 +17,10 @@ atyp_g_pack-libpd	refused	the list `2 inf` into `pack 0 0`, a value box the stat
 atyp_g_pack-pdlang	refused	the list `2 inf` into `pack 0 0`, a value box the static loadbang schedule does not model (Pd: "inlet: expected 'float' but got 'symbol'")	docs/DESIGN-parser.md 2.24
 atyp_h_float-libpd	refused	the symbol message `inf` into `f`, a value box the static loadbang schedule does not model (Pd: "float: no method for 'inf'")	docs/DESIGN-parser.md 2.24
 atyp_h_float-pdlang	refused	the symbol message `inf` into `f`, a value box the static loadbang schedule does not model (Pd: "float: no method for 'inf'")	docs/DESIGN-parser.md 2.24
-atyp_c_sigarg-libpd	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd reads `[+~ inf]`'s argument as 0 (per-mode creation arguments are not built)	docs/DESIGN-parser.md 2.24
-atyp_c_sigarg-pdlang	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd reads `[+~ inf]`'s argument as 0 (per-mode creation arguments are not built)	docs/DESIGN-parser.md 2.24
-atyp_d_ctlarg-libpd	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd does not create `[+ inf]` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
-atyp_d_ctlarg-pdlang	refused	pdlang refuses a creation argument `inf` in every mode with hvcc's text; Pd does not create `[+ inf]` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_d_ctlarg-libpd	refused	Pd does not create `[+ inf]`: the symbol `inf` is given for an `A_DEFFLOAT` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_d_ctlarg-pdlang	refused	Pd does not create `[+ inf]`: the symbol `inf` is given for an `A_DEFFLOAT` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_o_fooctl-libpd	refused	Pd does not create `[+ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_o_fooctl-pdlang	refused	Pd does not create `[+ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 netreceive-pdlang	refused	netreceive is outside the vanilla compliance scope (network objects)	docs/VANILLA-SCOPE.md
