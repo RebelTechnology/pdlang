@@ -163,7 +163,12 @@ fn the_kept_receive_is_no_host_entry_under_a_listed_rule() {
             with_host_receives(l, || build_queue(&p).expect("builds").plain_host.clone())
         };
         let listed = names(Some(&["pin"]));
-        assert!(!listed.iter().any(|(_, r)| r == "pqx"), "{:?}: {:?}", m, listed);
+        assert!(
+            !listed.iter().any(|(_, r)| r == "pqx"),
+            "{:?}: {:?}",
+            m,
+            listed
+        );
         let all = names(None);
         assert!(all.iter().any(|(_, r)| r == "pqx"), "{:?}: {:?}", m, all);
     }
@@ -219,8 +224,18 @@ fn a_selector_with_no_method_posts_on_both_paths() {
         ("foo 1", "float 3", 0, "error: float: no method for 'foo'"),
         ("set 5", "i 3", 0, "error: int: no method for 'set'"),
         ("abc", "int 3", 0, "error: int: no method for 'abc'"),
-        ("symbol abc", "f 3", 1, "error: inlet: expected 'float' but got 'symbol'"),
-        ("foo 2", "i 3", 1, "error: inlet: expected 'float' but got 'foo'"),
+        (
+            "symbol abc",
+            "f 3",
+            1,
+            "error: inlet: expected 'float' but got 'symbol'",
+        ),
+        (
+            "foo 2",
+            "i 3",
+            1,
+            "error: inlet: expected 'float' but got 'foo'",
+        ),
     ];
     for m in PD {
         for (msg, obj, inlet, post) in cases {
@@ -273,8 +288,11 @@ fn hvcc_mode_keeps_its_refusals() {
             msg,
             e
         );
-        let e = ControlPlan::build(&pt(&tbb_patch("loadbang", msg, "f 3", inlet), CompatMode::Hvcc))
-            .expect_err("refused");
+        let e = ControlPlan::build(&pt(
+            &tbb_patch("loadbang", msg, "f 3", inlet),
+            CompatMode::Hvcc,
+        ))
+        .expect_err("refused");
         assert!(e.contains("hvcc stores"), "{}: {}", msg, e);
     }
 }
