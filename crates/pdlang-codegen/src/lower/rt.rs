@@ -1148,24 +1148,95 @@ pub(super) struct SigCtlRt<'ctx> {
     pub(super) pd_snap: bool,
 }
 
-/// `threshold~`'s `SignalSchmitt` [T3/T4]: state (f32), debounceCounter (i32), the two
-/// dead times in samples (i32, computed once in init from the run-time sr), its thresholds and
+/// `threshold~` on a timed plan: its state (f32, 0 / 1), the mode's other cells ([`ThrCells`]) and
 /// the print labels of each outlet.
 #[derive(Clone)]
 pub(super) struct ThrRt<'ctx> {
     pub(super) state: PointerValue<'ctx>,
-    pub(super) cnt: PointerValue<'ctx>,
-    pub(super) tk: PointerValue<'ctx>,
-    pub(super) rk: PointerValue<'ctx>,
     /// A bang computed at a process() call's LAST sample, held for the next call (quotes
     /// dac M19 M23): 0 = none, k + 1 = outlet k (i32), and its timestamp (i32).
     pub(super) pend: PointerValue<'ctx>,
     pub(super) pts: PointerValue<'ctx>,
-    pub(super) t_val: f32,
-    pub(super) r_val: f32,
+    pub(super) cells: ThrCells<'ctx>,
     pub(super) outs: [Vec<String>; 2],
-    /// Rule P: [`pdlang_control::control::ThrPlan::pd`].
-    pub(super) pd: bool,
+}
+
+/// The cells of a timed `threshold~` besides its state, per compatibility mode.
+#[derive(Clone)]
+pub(super) enum ThrCells<'ctx> {
+    /// hvcc mode, `SignalSchmitt` [T3/T4]: debounceCounter (i32), the two dead times in samples (i32,
+    /// computed once in init from the run-time sr) and the compile-time thresholds.
+    Hv {
+        cnt: PointerValue<'ctx>,
+        tk: PointerValue<'ctx>,
+        rk: PointerValue<'ctx>,
+        t_val: f32,
+        r_val: f32,
+    },
+    /// libpd / pdlang mode, Pd 0.56-5's `t_threshold_tilde` (`d_ctl.c:736-753`), each f32: `x_deadwait` (ms
+    /// left), whether this tick still looks for a crossing (0 / 1), `x_hithresh`, `x_lothresh`, `x_hideadtime`,
+    /// `x_lodeadtime` (ms; init: the creation arguments, a later `set` overwrites them) and `x_msecpertick`
+    /// (`(float)(64 * 1000.0 / sr)`, computed once in init). The bang is reported at the end of its tick
+    /// (rule P: [`pdlang_control::control::ThrPlan::pd`]).
+    Pd {
+        wait: PointerValue<'ctx>,
+        act: PointerValue<'ctx>,
+        hi: PointerValue<'ctx>,
+        lo: PointerValue<'ctx>,
+        hidead: PointerValue<'ctx>,
+        lodead: PointerValue<'ctx>,
+        mspt: PointerValue<'ctx>,
+    },
+}
+
+impl<'ctx> ThrRt<'ctx> {
+    /// Every cell pointer passed through `f` (the cells of another ctx base).
+    pub(super) fn remap(&self, f: &dyn Fn(PointerValue<'ctx>) -> PointerValue<'ctx>) -> Self {
+        let cells = match &self.cells {
+            ThrCells::Hv {
+                cnt,
+                tk,
+                rk,
+                t_val,
+                r_val,
+            } => ThrCells::Hv {
+                cnt: f(*cnt),
+                tk: f(*tk),
+                rk: f(*rk),
+                t_val: *t_val,
+                r_val: *r_val,
+            },
+            ThrCells::Pd {
+                wait,
+                act,
+                hi,
+                lo,
+                hidead,
+                lodead,
+                mspt,
+            } => ThrCells::Pd {
+                wait: f(*wait),
+                act: f(*act),
+                hi: f(*hi),
+                lo: f(*lo),
+                hidead: f(*hidead),
+                lodead: f(*lodead),
+                mspt: f(*mspt),
+            },
+        };
+        ThrRt {
+            state: f(self.state),
+            pend: f(self.pend),
+            pts: f(self.pts),
+            cells,
+            outs: self.outs.clone(),
+        }
+    }
+
+    /// Rule P: [`pdlang_control::control::ThrPlan::pd`] (the pd modes' cells).
+    pub(super) fn pd(&self) -> bool {
+        matches!(self.cells, ThrCells::Pd { .. })
+    }
 }
 
 /// The chosen leaf's DEFERRED print events (control::TimedPlan::deferred) and the
@@ -2384,9 +2455,53 @@ fn build_timed_init<'ctx>(
             })
             .collect();
         let thr = scp.thr.as_ref().map(|t| {
-            // sSchmitt_init [T3]: state 0, debounceCounter 0.
+            // sSchmitt_init [T3] / threshold_tilde_new: state 0.
             let state = st.alloc(builder, f32t.into(), "thr_state");
             builder.build_store(state, f32t.const_float(0.0)).unwrap();
+            if t.pd {
+                // `threshold_tilde_new`: no dead time; `threshold_tilde_set` of the creation arguments (`lo > hi`
+                // -> `lo = hi`); `threshold_tilde_dsp`: `x_msecpertick = 1000. * 64 / sr` in double, stored in
+                // f32. The tick's first sample sets the looking flag before it is read.
+                let cell = |v: FloatValue<'ctx>, nm: &str| -> PointerValue<'ctx> {
+                    let p = st.alloc(builder, f32t.into(), nm);
+                    builder.build_store(p, v).unwrap();
+                    p
+                };
+                let k = |x: f32| f32t.const_float(x as f64);
+                let lo_v = if t.r_val > t.t_val { t.t_val } else { t.r_val };
+                let wait = cell(k(0.0), "thr_wait");
+                let act = cell(k(0.0), "thr_act");
+                let hi = cell(k(t.t_val), "thr_hi");
+                let lo = cell(k(lo_v), "thr_lo");
+                let hidead = cell(k(t.t_deb), "thr_hidead");
+                let lodead = cell(k(t.r_deb), "thr_lodead");
+                let f64t = llctx.f64_type();
+                let m = builder
+                    .build_float_div(f64t.const_float(64000.0), sr, "thr_mspt_d")
+                    .unwrap();
+                let m = builder.build_float_trunc(m, f32t, "thr_mspt_f").unwrap();
+                let mspt = cell(m, "thr_mspt");
+                let pend = st.alloc(builder, i32t.into(), "thr_pend");
+                builder.build_store(pend, i32t.const_zero()).unwrap();
+                let pts = st.alloc(builder, i32t.into(), "thr_pts");
+                builder.build_store(pts, i32t.const_zero()).unwrap();
+                return ThrRt {
+                    state,
+                    pend,
+                    pts,
+                    cells: ThrCells::Pd {
+                        wait,
+                        act,
+                        hi,
+                        lo,
+                        hidead,
+                        lodead,
+                        mspt,
+                    },
+                    outs: t.outs.clone(),
+                };
+            }
+            // sSchmitt_init [T3]: debounceCounter 0.
             let cnt = st.alloc(builder, i32t.into(), "thr_cnt");
             builder.build_store(cnt, i32t.const_zero()).unwrap();
             // `(int) (deb * hv_getSampleRate(_c) / 1000.0f)` [T4 T5]: float * double -> double,
@@ -2415,15 +2530,16 @@ fn build_timed_init<'ctx>(
             builder.build_store(pts, i32t.const_zero()).unwrap();
             ThrRt {
                 state,
-                cnt,
-                tk,
-                rk,
                 pend,
                 pts,
-                t_val: t.t_val,
-                r_val: t.r_val,
+                cells: ThrCells::Hv {
+                    cnt,
+                    tk,
+                    rk,
+                    t_val: t.t_val,
+                    r_val: t.r_val,
+                },
                 outs: t.outs.clone(),
-                pd: t.pd,
             }
         });
         SigCtlRt {
@@ -2554,11 +2670,43 @@ pub(super) fn emit_timed_delivery<'ctx>(
                             .expect("a timed sig~ has a value cell");
                         builder.build_store(p, f32t.const_float(v as f64)).unwrap();
                     }
+                    // hvcc: state, debounceCounter := 0; the pd modes (`threshold_tilde_ft1`): state,
+                    // `x_deadwait` := 0.
                     TAct::SchmittState { v } => {
                         let th = sc.thr.as_ref().expect("threshold~ cells");
                         let st = if v != 0.0 { 1.0 } else { 0.0 };
                         builder.build_store(th.state, f32t.const_float(st)).unwrap();
-                        builder.build_store(th.cnt, i32t.const_zero()).unwrap();
+                        match &th.cells {
+                            ThrCells::Hv { cnt, .. } => {
+                                builder.build_store(*cnt, i32t.const_zero()).unwrap();
+                            }
+                            ThrCells::Pd { wait, .. } => {
+                                builder.build_store(*wait, f32t.const_float(0.0)).unwrap();
+                            }
+                        }
+                    }
+                    // libpd / pdlang `set` (`threshold_tilde_set`): the four cells; the running dead
+                    // time and the state stay.
+                    TAct::SchmittSet {
+                        hi,
+                        hidead,
+                        lo,
+                        lodead,
+                    } => {
+                        let th = sc.thr.as_ref().expect("threshold~ cells");
+                        let ThrCells::Pd {
+                            hi: hp,
+                            lo: lp,
+                            hidead: hdp,
+                            lodead: ldp,
+                            ..
+                        } = &th.cells
+                        else {
+                            unreachable!("a threshold~ set is a pd-mode action")
+                        };
+                        for (p, v) in [(hp, hi), (hdp, hidead), (lp, lo), (ldp, lodead)] {
+                            builder.build_store(*p, f32t.const_float(v as f64)).unwrap();
+                        }
                     }
                     TAct::SnapArm(k) => {
                         let (arm, _) = *sc.snap.get(k).expect("snapshot~ cells");

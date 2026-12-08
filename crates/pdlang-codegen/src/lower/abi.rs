@@ -2330,86 +2330,227 @@ pub(super) fn emit_block_loop<'ctx>(
                     builder.build_store(arm, i32t.const_zero()).unwrap();
                 }
                 if let Some(th) = &sc.thr {
-                    // __hv_schmitt_f, HV_SIMD_NONE: the counter decrements first; a triggered
-                    // schmitt below rVal (counter 0) rests -> outlet 1, an idle one at or above tVal
-                    // triggers -> outlet 0; the bang is stamped with this sample.
                     let val = input(g.sig_thr, &mut cache);
-                    let c = builder
-                        .build_load(i32t, th.cnt, "thr.c")
-                        .unwrap()
-                        .into_int_value();
-                    let pos = builder
-                        .build_int_compare(IntPredicate::SGT, c, i32t.const_zero(), "thr.pos")
-                        .unwrap();
-                    let cm = builder
-                        .build_int_sub(c, i32t.const_int(1, false), "thr.cm")
-                        .unwrap();
-                    let c1 = builder
-                        .build_select(pos, cm, c, "thr.c1")
-                        .unwrap()
-                        .into_int_value();
-                    let stv = builder
-                        .build_load(f32t, th.state, "thr.st")
-                        .unwrap()
-                        .into_float_value();
-                    let on = builder
-                        .build_float_compare(
-                            inkwell::FloatPredicate::UNE,
-                            stv,
-                            f32t.const_float(0.0),
-                            "thr.on",
-                        )
-                        .unwrap();
-                    let z = builder
-                        .build_int_compare(IntPredicate::EQ, c1, i32t.const_zero(), "thr.z")
-                        .unwrap();
-                    let lt = builder
-                        .build_float_compare(
-                            inkwell::FloatPredicate::OLT,
-                            val,
-                            f32t.const_float(th.r_val as f64),
-                            "thr.lt",
-                        )
-                        .unwrap();
-                    let ge = builder
-                        .build_float_compare(
-                            inkwell::FloatPredicate::OGE,
-                            val,
-                            f32t.const_float(th.t_val as f64),
-                            "thr.ge",
-                        )
-                        .unwrap();
-                    let lz = builder.build_and(lt, z, "thr.lz").unwrap();
-                    let rest = builder.build_and(on, lz, "thr.rest").unwrap();
-                    let off = builder.build_not(on, "thr.off").unwrap();
-                    let gz = builder.build_and(ge, z, "thr.gz").unwrap();
-                    let trig = builder.build_and(off, gz, "thr.trig").unwrap();
-                    let s1 = builder
-                        .build_select(trig, f32t.const_float(1.0), stv, "thr.s1")
-                        .unwrap()
-                        .into_float_value();
-                    let ns = builder
-                        .build_select(rest, f32t.const_float(0.0), s1, "thr.ns")
-                        .unwrap()
-                        .into_float_value();
-                    builder.build_store(th.state, ns).unwrap();
-                    let tk = builder
-                        .build_load(i32t, th.tk, "thr.tk.v")
-                        .unwrap()
-                        .into_int_value();
-                    let rk = builder
-                        .build_load(i32t, th.rk, "thr.rk.v")
-                        .unwrap()
-                        .into_int_value();
-                    let k1 = builder
-                        .build_select(trig, tk, c1, "thr.k1")
-                        .unwrap()
-                        .into_int_value();
-                    let nc = builder
-                        .build_select(rest, rk, k1, "thr.nc")
-                        .unwrap()
-                        .into_int_value();
-                    builder.build_store(th.cnt, nc).unwrap();
+                    // `rest` (a bang out of outlet 1) and `trig` (outlet 0) at this sample.
+                    let (rest, trig) = match &th.cells {
+                        // hvcc mode, __hv_schmitt_f, HV_SIMD_NONE: the counter decrements first; a triggered
+                        // schmitt below rVal (counter 0) rests -> outlet 1, an idle one at or above tVal
+                        // triggers -> outlet 0; the bang is stamped with this sample.
+                        super::rt::ThrCells::Hv {
+                            cnt,
+                            tk,
+                            rk,
+                            t_val,
+                            r_val,
+                        } => {
+                            let c = builder
+                                .build_load(i32t, *cnt, "thr.c")
+                                .unwrap()
+                                .into_int_value();
+                            let pos = builder
+                                .build_int_compare(
+                                    IntPredicate::SGT,
+                                    c,
+                                    i32t.const_zero(),
+                                    "thr.pos",
+                                )
+                                .unwrap();
+                            let cm = builder
+                                .build_int_sub(c, i32t.const_int(1, false), "thr.cm")
+                                .unwrap();
+                            let c1 = builder
+                                .build_select(pos, cm, c, "thr.c1")
+                                .unwrap()
+                                .into_int_value();
+                            let stv = builder
+                                .build_load(f32t, th.state, "thr.st")
+                                .unwrap()
+                                .into_float_value();
+                            let on = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::UNE,
+                                    stv,
+                                    f32t.const_float(0.0),
+                                    "thr.on",
+                                )
+                                .unwrap();
+                            let z = builder
+                                .build_int_compare(IntPredicate::EQ, c1, i32t.const_zero(), "thr.z")
+                                .unwrap();
+                            let lt = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OLT,
+                                    val,
+                                    f32t.const_float(*r_val as f64),
+                                    "thr.lt",
+                                )
+                                .unwrap();
+                            let ge = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OGE,
+                                    val,
+                                    f32t.const_float(*t_val as f64),
+                                    "thr.ge",
+                                )
+                                .unwrap();
+                            let lz = builder.build_and(lt, z, "thr.lz").unwrap();
+                            let rest = builder.build_and(on, lz, "thr.rest").unwrap();
+                            let off = builder.build_not(on, "thr.off").unwrap();
+                            let gz = builder.build_and(ge, z, "thr.gz").unwrap();
+                            let trig = builder.build_and(off, gz, "thr.trig").unwrap();
+                            let s1 = builder
+                                .build_select(trig, f32t.const_float(1.0), stv, "thr.s1")
+                                .unwrap()
+                                .into_float_value();
+                            let ns = builder
+                                .build_select(rest, f32t.const_float(0.0), s1, "thr.ns")
+                                .unwrap()
+                                .into_float_value();
+                            builder.build_store(th.state, ns).unwrap();
+                            let tk = builder
+                                .build_load(i32t, *tk, "thr.tk.v")
+                                .unwrap()
+                                .into_int_value();
+                            let rk = builder
+                                .build_load(i32t, *rk, "thr.rk.v")
+                                .unwrap()
+                                .into_int_value();
+                            let k1 = builder
+                                .build_select(trig, tk, c1, "thr.k1")
+                                .unwrap()
+                                .into_int_value();
+                            let nc = builder
+                                .build_select(rest, rk, k1, "thr.nc")
+                                .unwrap()
+                                .into_int_value();
+                            builder.build_store(*cnt, nc).unwrap();
+                            (rest, trig)
+                        }
+                        // libpd / pdlang mode, `threshold_tilde_perform` (`d_ctl.c:804-841`) one sample at a time.
+                        // At a tick's first sample (every message of that time already delivered): with dead time
+                        // left it loses `x_msecpertick` and the tick looks for no crossing, else the tick looks.
+                        // While it looks, high state and `x < lo` rests (outlet 1, dead time `lodead`), low state
+                        // and `x >= hi` triggers (outlet 0, dead time `hidead`); either ends the tick's looking
+                        // (Pd's `goto done`), so a tick makes one bang at most.
+                        super::rt::ThrCells::Pd {
+                            wait,
+                            act,
+                            hi,
+                            lo,
+                            hidead,
+                            lodead,
+                            mspt,
+                        } => {
+                            let ldf = |p: PointerValue<'ctx>, nm: &str| {
+                                builder.build_load(f32t, p, nm).unwrap().into_float_value()
+                            };
+                            let zero = f32t.const_float(0.0);
+                            let one = f32t.const_float(1.0);
+                            let low = builder
+                                .build_and(now_v, i32t.const_int(63, false), "thr.low")
+                                .unwrap();
+                            let first = builder
+                                .build_int_compare(
+                                    IntPredicate::EQ,
+                                    low,
+                                    i32t.const_zero(),
+                                    "thr.first",
+                                )
+                                .unwrap();
+                            let dw = ldf(*wait, "thr.dw");
+                            let dead = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OGT,
+                                    dw,
+                                    zero,
+                                    "thr.dead",
+                                )
+                                .unwrap();
+                            let ms = ldf(*mspt, "thr.mspt.v");
+                            let dw1 = builder.build_float_sub(dw, ms, "thr.dw1").unwrap();
+                            let fd = builder.build_and(first, dead, "thr.fd").unwrap();
+                            let dw2 = builder
+                                .build_select(fd, dw1, dw, "thr.dw2")
+                                .unwrap()
+                                .into_float_value();
+                            let a = ldf(*act, "thr.act.v");
+                            let a0 = builder
+                                .build_select(dead, zero, one, "thr.a0")
+                                .unwrap()
+                                .into_float_value();
+                            let a1 = builder
+                                .build_select(first, a0, a, "thr.a1")
+                                .unwrap()
+                                .into_float_value();
+                            let look = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::UNE,
+                                    a1,
+                                    zero,
+                                    "thr.look",
+                                )
+                                .unwrap();
+                            let stv = ldf(th.state, "thr.st");
+                            let on = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::UNE,
+                                    stv,
+                                    zero,
+                                    "thr.on",
+                                )
+                                .unwrap();
+                            let hv = ldf(*hi, "thr.hi.v");
+                            let lv = ldf(*lo, "thr.lo.v");
+                            let lt = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OLT,
+                                    val,
+                                    lv,
+                                    "thr.lt",
+                                )
+                                .unwrap();
+                            let ge = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::OGE,
+                                    val,
+                                    hv,
+                                    "thr.ge",
+                                )
+                                .unwrap();
+                            let lk_on = builder.build_and(look, on, "thr.lkon").unwrap();
+                            let rest = builder.build_and(lk_on, lt, "thr.rest").unwrap();
+                            let off = builder.build_not(on, "thr.off").unwrap();
+                            let lk_off = builder.build_and(look, off, "thr.lkoff").unwrap();
+                            let trig = builder.build_and(lk_off, ge, "thr.trig").unwrap();
+                            let fire = builder.build_or(rest, trig, "thr.fire").unwrap();
+                            let s1 = builder
+                                .build_select(trig, one, stv, "thr.s1")
+                                .unwrap()
+                                .into_float_value();
+                            let ns = builder
+                                .build_select(rest, zero, s1, "thr.ns")
+                                .unwrap()
+                                .into_float_value();
+                            builder.build_store(th.state, ns).unwrap();
+                            let hd = ldf(*hidead, "thr.hd.v");
+                            let lod = ldf(*lodead, "thr.ld.v");
+                            let w1 = builder
+                                .build_select(trig, hd, dw2, "thr.w1")
+                                .unwrap()
+                                .into_float_value();
+                            let nw = builder
+                                .build_select(rest, lod, w1, "thr.nw")
+                                .unwrap()
+                                .into_float_value();
+                            builder.build_store(*wait, nw).unwrap();
+                            let na = builder
+                                .build_select(fire, zero, a1, "thr.na")
+                                .unwrap()
+                                .into_float_value();
+                            builder.build_store(*act, na).unwrap();
+                            (rest, trig)
+                        }
+                    };
                     // hvcc SCHEDULES the bang stamped with this sample; it
                     // is sent before the next sample, i.e. at the start of the NEXT process() call when this is the
                     // call's last sample: held in `pend` / `pts` then (emit_thr_flush), printed now otherwise.
@@ -2421,7 +2562,7 @@ pub(super) fn emit_block_loop<'ctx>(
                         .unwrap();
                     // Rule P: pd mode reports Pd's logical time, the end of this sample's tick
                     // `(now & ~63) + 64` (ThrPlan::pd); hvcc mode this sample.
-                    let rts = if th.pd {
+                    let rts = if th.pd() {
                         let lo = builder
                             .build_and(now_v, i32t.const_int(!63u32 as u64, false), "thr.tick")
                             .unwrap();
@@ -4100,18 +4241,7 @@ pub(super) fn emit_ctx_process<'ctx>(
                     .iter()
                     .map(|(a, v)| (remap(*a), remap(*v)))
                     .collect(),
-                thr: sc.thr.as_ref().map(|th| ThrRt {
-                    state: remap(th.state),
-                    cnt: remap(th.cnt),
-                    tk: remap(th.tk),
-                    rk: remap(th.rk),
-                    pend: remap(th.pend),
-                    pts: remap(th.pts),
-                    t_val: th.t_val,
-                    r_val: th.r_val,
-                    outs: th.outs.clone(),
-                    pd: th.pd,
-                }),
+                thr: sc.thr.as_ref().map(|th| th.remap(&remap)),
                 pd_snap: sc.pd_snap,
             }),
         }),
