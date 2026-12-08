@@ -361,7 +361,7 @@ fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
         e
     );
     // hvcc mode keeps the queue refusal of the other `__list` types; the pd modes lower them (listq_tests.rs), and
-    // `list store` stays refused there (its host receiver is outside the queue)
+    // `list store` there (its list method on the queue, lssend_tests.rs)
     for t in ["append", "split", "trim", "length"] {
         let e = queue_err(
             &host_body(&format!("list {}", t), &["3 4"]),
@@ -376,7 +376,15 @@ fn hvcc_mode_keeps_its_refusals_byte_for_byte() {
         );
     }
     for mode in PD_MODES {
-        assert!(build_queue(&pt(&host_body("list store", &["3 4"]), mode)).is_err());
+        assert_eq!(
+            queue_prints(
+                &pt(&host_body("list store", &["3 4"]), mode),
+                &[("go1", None)]
+            ),
+            ["OUT: 3 4"],
+            "{:?}",
+            mode
+        );
         for t in ["append", "split", "trim", "length"] {
             assert!(
                 build_queue(&pt(&host_body(&format!("list {}", t), &["3 4"]), mode)).is_ok(),
@@ -421,18 +429,15 @@ fn list_store_creation_atoms_are_the_stored_list_on_the_static_path() {
 
 #[test]
 fn list_store_creation_atoms_stay_refused_on_the_queue_and_in_hvcc_mode() {
-    // the run-time queue has no `list store`: the pd modes' text names the queue, not hvcc
+    // the pd modes' run-time queue sends a `list store`'s creation atoms by its list method
     let metro = "#X obj 10 10 loadbang;\n#X obj 10 40 metro 50;\n#X obj 10 70 list store 1 2;\n\
                  #X obj 10 100 print OUT;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
     for mode in PD_MODES {
-        let e = queue_err(metro, mode);
-        assert!(
-            e.contains("`@hv __list`")
-                && e.contains("is not lowered by the run-time control queue (inside `list`")
-                && !e.contains("hvcc"),
-            "{:?}: {}",
-            mode,
-            e
+        assert_eq!(
+            queue_prints(&pt(metro, mode), &[]),
+            ["OUT: 1 2"],
+            "{:?}",
+            mode
         );
     }
     let e = ControlPlan::build(&pt(&lb_body("list store 1 2", &["bang"]), CompatMode::Hvcc))
