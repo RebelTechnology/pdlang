@@ -198,6 +198,18 @@ fn a_built_send_message_keeps_the_unlisted_refusal() {
     }
 }
 
+/// A loadbang `[send pqx(` into `[f 3]` / `[i 3.7]` under the driver's default rule (no name listed): the receive
+/// of `pqx` is kept and prints the value (`R: 3`), as Pd does.
+#[test]
+fn a_constant_send_message_keeps_its_receive_on_the_static_schedule() {
+    for m in PD {
+        for obj in ["f 3", "i 3.7"] {
+            let got = static_prints(&send_patch("loadbang", "send pqx", obj), m, Some(&[]));
+            assert_eq!(got, ["R: 3"], "{:?} {}", m, obj);
+        }
+    }
+}
+
 /// A loadbang `send` to a name nothing is bound to, under the driver's default rule (no name listed): Pd's post.
 #[test]
 fn a_send_to_no_receive_posts_under_a_listed_rule() {

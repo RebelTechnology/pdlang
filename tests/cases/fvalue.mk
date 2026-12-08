@@ -33,3 +33,9 @@ fval_d_symright_q-libpd fval_d_symright_q-pdlang: golden/libpd/fval_d_symright_q
 fval_e_sendt_q-libpd fval_e_sendt_q-pdlang: golden/libpd/fval_e_sendt_q.out
 	exact $@ $^
 	trace $@ $^
+
+# At load, under the default receive rule (no name listed), `[send pqx(` into `[f 3]`, `[r pqx] -> [print R]`: the
+# receive is kept, `R: 3`.
+fval_f_sendf_lb-libpd fval_f_sendf_lb-pdlang: golden/libpd/fval_f_sendf_lb.out
+	exact $@ $^
+	trace $@ $^

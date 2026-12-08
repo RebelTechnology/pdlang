@@ -5612,6 +5612,27 @@ pub(super) fn observable_values(
             for nm in super::msg::pd_list_store_send_names(patch, n) {
                 v.extend(bus.get(&nm).cloned().unwrap_or_default());
             }
+            // So does a pd-mode `f` / `float` / `int`'s (`pdfloat_send`, `pdint_send`): the constant `send NAME`
+            // messages of the message boxes wired into its left inlet.
+            if patch.compat.follows_pd() && matches!(n.name.as_str(), "f" | "float" | "i" | "int") {
+                for e in patch
+                    .edges
+                    .iter()
+                    .filter(|e| e.dst_node == i && e.dst_inlet == 0)
+                {
+                    let Some(m) = patch.node(e.src_node) else {
+                        continue;
+                    };
+                    let Ok(sp) = split_msg(m) else { continue };
+                    for msg in &sp.local {
+                        if let [sel, nm, ..] = msg.as_slice() {
+                            if sel == "send" {
+                                v.extend(bus.get(nm).cloned().unwrap_or_default());
+                            }
+                        }
+                    }
+                }
+            }
         }
         v
     };

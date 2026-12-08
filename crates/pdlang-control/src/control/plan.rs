@@ -1037,14 +1037,19 @@ impl ControlPlan {
         // (`augment_remote`); its error, if any, is reported after the class
         // refusals below so no pre-existing diagnostic moves.
         let aug_res = augment_remote(patch);
+        // A pd-mode message box's constant `send NAME` message (into `f` / `float` / `int`, ...) is a sender of NAME
+        // too (`host::pd_send_msg_names`).
         let senders: HashSet<String> = {
             let p = aug_res.as_ref().map(|(a, _)| a).unwrap_or(patch);
-            p.nodes
+            let mut s: HashSet<String> = p
+                .nodes
                 .iter()
                 .filter(|n| is_send_obj(n))
                 .filter(|n| p.edges.iter().any(|e| e.dst_node == n.index))
                 .filter_map(|n| bus_name(n).ok())
-                .collect()
+                .collect();
+            s.extend(super::host::pd_send_msg_names(p));
+            s
         };
         // Value objects observed only through `print` are lowered; the
         // rest keep their refusal text.
