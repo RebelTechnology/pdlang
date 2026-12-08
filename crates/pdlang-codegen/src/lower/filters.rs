@@ -26,6 +26,75 @@ pub(super) fn bp_args(node: &pdparse::Node) -> Result<(f32, f32), String> {
     Ok((arg(0, "fc", 22050.0)?, arg(1, "q", 1.0)?))
 }
 
+/// hvcc's composite `lop~` / `hip~` / `bp~` built with a symbol creation argument, as hvcc builds it: the
+/// abstraction's `[f $N]` holds the symbol (`cVar_init_s`), and the first float binop it reaches drops a message
+/// whose first atom is not a float (`HvControlBinop.c` `cBinop_k_onMessage` / `cBinop_onMessage`), so the
+/// loadbang chain behind that argument never fires and its coefficient cells keep their init values:
+/// - `lop~ <sym>`: `[*~]`'s gain and `__rpole~f`'s coefficient stay 0 (`sVarf_init(.., 0.0f, ..)`): silence.
+/// - `hip~ <sym>`: the output `[*~]`'s gain stays 0: silence.
+/// - `bp~ <sym> [q]`: no coefficient reaches the biquad, which keeps `sBiquad_k_init(.., 1, 0, 0, 0, 0)`: the
+///   input passes unchanged.
+/// - `bp~ <fc> <sym>`: q's `[max 0.001]` drops the symbol, so oneminusr's `[/]` divides by its init 0, which
+///   hvcc's divide gives as 0; the gain b0 = `(0 * 2) * (..)` = 0 on a zeroed state: silence.
+///
+/// Returns the input's scale (0 or 1), `None` for a form with no symbol argument. Lowered as `input * scale`, which equals hvcc's filter for every finite input; a
+/// non-finite input sample, which hvcc's filter state would carry on, is out of this model.
+pub(super) fn hv_sym_filter_scale(node: &pdparse::Node) -> Option<f64> {
+    let sym = |i: usize| matches!(node.args.get(i), Some(pdparse::Arg::Sym(_)));
+    match node.name.as_str() {
+        "lop~" | "hip~" if sym(0) => Some(0.0),
+        "bp~" if sym(0) => Some(1.0),
+        "bp~" if sym(1) => Some(0.0),
+        _ => None,
+    }
+}
+
+/// [`hv_sym_filter_scale`]'s lowering in hvcc mode: `input * scale` for a symbol-argument `lop~` / `hip~` /
+/// `bp~` with nothing connected into its control inlets (a cutoff message would fire the chain), `None`
+/// otherwise (the caller's numeric reading, which refuses the symbol). An unconnected signal inlet reads hvcc's
+/// zero buffer.
+pub(super) fn resolve_hv_sym_filter(
+    patch: &Patch,
+    src: &pdparse::Node,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Option<Signal>, String> {
+    if patch.compat.follows_pd() {
+        return Ok(None);
+    }
+    let Some(scale) = hv_sym_filter_scale(src) else {
+        return Ok(None);
+    };
+    let into = |inlet: Option<usize>| {
+        patch.edges.iter().any(|e| {
+            e.dst_node == src.index && inlet.map_or(e.dst_inlet != 0, |i| e.dst_inlet == i)
+        })
+    };
+    if into(None) {
+        return Ok(None);
+    }
+    let input = if into(Some(0)) {
+        resolve_signal(
+            patch,
+            src.index,
+            0,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )?
+    } else {
+        Signal::Sig(zero_inlet_key(src.index), 0.0)
+    };
+    Ok(Some(Signal::Mul(
+        node_key(src.index),
+        Rc::new(input),
+        BinRight::Scalar(scale),
+    )))
+}
+
 /// [`bp_args`] for a compatibility mode: in libpd / pdlang mode a missing fc or q is 0, as Pd's `sigbp_new` takes
 /// both as `A_DEFFLOAT` (`src/d_filter.c`); [`pd_bp_coefs_ir`] then gives fc 0 Pd's 10 Hz and q 0 its
 /// `oneminusr = 1`. hvcc mode keeps hvcc's defaults (22050, 1). Validation is the same.
@@ -137,10 +206,11 @@ pub(super) fn pd_bp_coefs_ir<'ctx>(
 /// `b0 = $3` (default 1, `@hv_arg $3 x0 float 1`), `b1 = $4`, `b2 = $5`
 /// (default 0), and the loadbang chain's `a1 = $1 * -1.0f`, `a2 = $2 * -1.0f`
 /// (`__var $N` default 0, `cBinop_k_onMessage(.., HV_BINOP_MULTIPLY, -1.0f, ..)`,
-/// so a missing `$1` gives a1 = -0.0). A non-numeric arg, or more than five
-/// args (unverified), is a hard error.
+/// so a missing `$1` gives a1 = -0.0, a symbol `$1` a1 = +0.0: [`biquad_args_mode`]).
+/// Any other non-numeric arg, or more than five args (unverified), is a hard error.
 // `fb * -1.0` deliberately mirrors hvcc's control `* -1` (f32 multiply).
 #[allow(clippy::neg_multiply)]
+#[cfg(test)]
 pub(super) fn biquad_args(node: &pdparse::Node) -> Result<(f32, f32, f32, f32, f32), String> {
     biquad_args_mode(node, false)
 }
@@ -176,9 +246,20 @@ pub(super) fn biquad_args_mode(
             }),
         }
     };
-    let (fb1, fb2) = (arg(0, 0.0)?, arg(1, 0.0)?);
+    // hvcc mode, a symbol `$1` / `$2`: the abstraction's `__var $N` holds a symbol, which its `* -1`
+    // (`cBinop_k_onMessage`) drops, so that feedback coefficient keeps the biquad's init 0 (`sBiquad_k_init(..,
+    // $3, $4, $5, 0, 0)`), a +0 where a missing argument's `0 * -1` gives -0.
+    let hv_sym = |i: usize| !follows_pd && matches!(node.args.get(i), Some(pdparse::Arg::Sym(_)));
+    let (hv_sym1, hv_sym2) = (hv_sym(0), hv_sym(1));
+    let fb1 = if hv_sym1 { 0.0 } else { arg(0, 0.0)? };
+    let fb2 = if hv_sym2 { 0.0 } else { arg(1, 0.0)? };
     let ff1_default = if follows_pd { 0.0 } else { 1.0 };
     let (ff1, ff2, ff3) = (arg(2, ff1_default)?, arg(3, 0.0)?, arg(4, 0.0)?);
+    if hv_sym1 || hv_sym2 {
+        let a1 = if hv_sym1 { 0.0 } else { fb1 * -1.0 };
+        let a2 = if hv_sym2 { 0.0 } else { fb2 * -1.0 };
+        return Ok((ff1, ff2, ff3, a1, a2));
+    }
     // Pd's sigbiquad_new runs sigbiquad_list on the args, whose stability test zeroes all
     // five coefficients of an unstable pole pair (libpd.a d_filter.o).
     let [fb1, fb2, ff1, ff2, ff3] = if follows_pd {
@@ -506,3 +587,7 @@ pub(super) fn resolve_binop_right(
 // Pd's bp~ in libpd / pdlang mode (sigbp): the JIT against a model of the reference, bit for bit.
 #[cfg(test)]
 mod pdbp_tests;
+
+// hvcc mode's fed filters and `clip~` with a symbol creation argument.
+#[cfg(test)]
+mod hvfed_tests;

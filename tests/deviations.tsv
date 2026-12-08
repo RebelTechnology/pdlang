@@ -1877,13 +1877,10 @@ fbat-f84_lb10-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet
 fbat-f84_lb10-hvcc	refused	the forms batches' probe f84_lb10 (`loadbang`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f81_bq09-libpd	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f81_bq09-pdlang	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f81_bq09-hvcc	refused	the forms batches' probe f81_bq09 (`biquad~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_lop10-libpd	refused	the forms batches' probe f70_lop10 (`lop~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_lop10-pdlang	refused	the forms batches' probe f70_lop10 (`lop~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f70_lop10-hvcc	refused	the forms batches' probe f70_lop10 (`lop~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_hp11-libpd	refused	the forms batches' probe f72_hp11 (`hip~ foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_hp11-pdlang	refused	the forms batches' probe f72_hp11 (`hip~ foo`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f72_hp11-hvcc	refused	the forms batches' probe f72_hp11 (`hip~ foo`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f73_rn14-libpd	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
 fbat-f73_rn14-pdlang	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
 fbat-f73_sy10-libpd	refused	the forms batches' probe f73_sy10 (`symbol 3`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
@@ -1892,7 +1889,6 @@ fbat-f78_sn10-libpd	refused	the forms batches' probe f78_sn10 (`stripnote`): lib
 fbat-f78_sn10-pdlang	refused	the forms batches' probe f78_sn10 (`stripnote`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f79_cl12-libpd	refused	the forms batches' probe f79_cl12 (`clip~ foo 0.5`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f79_cl12-pdlang	refused	the forms batches' probe f79_cl12 (`clip~ foo 0.5`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f79_cl12-hvcc	refused	the forms batches' probe f79_cl12 (`clip~ foo 0.5`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f79_cl15-libpd	trace-except	Pd posts "inlet: expected '<type>' but got '<type>'" for a message of the wrong type into a typed inlet, which ignores it; pdlang ignores it with no post; the print lines match	src/m_obj.c:86 at f009fd8d
 fbat-f79_cl15-pdlang	trace-except	Pd posts "inlet: expected '<type>' but got '<type>'" for a message of the wrong type into a typed inlet, which ignores it; pdlang ignores it with no post; the print lines match	src/m_obj.c:86 at f009fd8d
 fbat-f81_bp13-libpd	refused	the forms batches' probe f81_bp13 (`bp~ 1000 5`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk

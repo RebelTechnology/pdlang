@@ -348,8 +348,9 @@ fbat-f79_ab14-libpd fbat-f79_ab14-pdlang: golden/libpd/fbat-f79_ab14.out
 fbat-f81_bq09-libpd fbat-f81_bq09-pdlang:
 	refused $@ $^ 'biquad~ (object 0) arg 1 is not a number (runtime coefficient lists are out of scope)'
 
-fbat-f81_bq09-hvcc:
-	refused $@ $^ 'biquad~ (object 0) arg 1 is not a number (runtime coefficient lists are out of scope)'
+fbat-f81_bq09-hvcc: golden/hvcc/fbat-f81_bq09.out
+	exact $@ $^
+	trace $@ $^
 
 # f82_dw08: [osc~ 300]
 fbat-f82_dw08-libpd fbat-f82_dw08-pdlang: golden/libpd/fbat-f82_dw08.out
@@ -369,8 +370,9 @@ fbat-f83_tb11-libpd fbat-f83_tb11-pdlang: golden/libpd/fbat-f83_tb11.out
 fbat-f70_lop10-libpd fbat-f70_lop10-pdlang:
 	refused $@ $^ 'lop~ (object 0) cutoff arg is not a number'
 
-fbat-f70_lop10-hvcc:
-	refused $@ $^ 'lop~ (object 0) cutoff arg is not a number'
+fbat-f70_lop10-hvcc: golden/hvcc/fbat-f70_lop10.out
+	exact $@ $^
+	trace $@ $^
 
 # f71_ln16: [line]
 fbat-f71_ln16-libpd fbat-f71_ln16-pdlang: golden/libpd/fbat-f71_ln16.out
@@ -381,8 +383,9 @@ fbat-f71_ln16-libpd fbat-f71_ln16-pdlang: golden/libpd/fbat-f71_ln16.out
 fbat-f72_hp11-libpd fbat-f72_hp11-pdlang:
 	refused $@ $^ 'hip~ (object 0) cutoff arg is not a number'
 
-fbat-f72_hp11-hvcc:
-	refused $@ $^ 'hip~ (object 0) cutoff arg is not a number'
+fbat-f72_hp11-hvcc: golden/hvcc/fbat-f72_hp11.out
+	exact $@ $^
+	trace $@ $^
 
 # f72_pi04: [pipe 100]
 fbat-f72_pi04-libpd fbat-f72_pi04-pdlang: golden/libpd/fbat-f72_pi04.out
@@ -411,8 +414,9 @@ fbat-f78_sn10-libpd fbat-f78_sn10-pdlang:
 fbat-f79_cl12-libpd fbat-f79_cl12-pdlang:
 	refused $@ $^ 'clip~ (object 0) lower ($$1) arg is not a number'
 
-fbat-f79_cl12-hvcc:
-	refused $@ $^ 'clip~ (object 0) lower ($$1) arg is not a number'
+fbat-f79_cl12-hvcc: golden/hvcc/fbat-f79_cl12.out
+	exact $@ $^
+	trace $@ $^
 
 # f79_cl15: [clip~ -0.5 0.5]
 fbat-f79_cl15-libpd fbat-f79_cl15-pdlang: golden/libpd/fbat-f79_cl15.out
