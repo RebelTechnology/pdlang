@@ -199,3 +199,41 @@ fn run_time_symbol_into_a_float_pack_is_its_post() {
         );
     }
 }
+
+#[test]
+fn box_atoms_past_the_selectors_are_not_sent() {
+    // `[float 3 foo(`, `[bang 5(` and `[list 1 2(` into prints (`mxa_*_fbl`): the responder's `float` method takes
+    // one float and `bang` none, so Pd prints `3` and `bang`; a list keeps every atom.
+    let body = "#X obj 10 10 t b b b;\n#X msg 10 40 float 3 foo;\n#X msg 100 40 bang 5;\n#X msg 190 40 list 1 2;\n\
+         #X obj 10 70 print A;\n#X obj 100 70 print B;\n#X obj 190 70 print C;\n#X connect 0 2 1 0;\n\
+         #X connect 0 1 2 0;\n#X connect 0 0 3 0;\n#X connect 1 0 4 0;\n#X connect 2 0 5 0;\n\
+         #X connect 3 0 6 0;\n";
+    all_paths(body, 7, &["A: 3", "B: bang", "C: 1 2"]);
+}
+
+#[test]
+fn symbol_box_atoms_past_the_symbol_are_not_sent() {
+    // `[symbol foo bar(` into a print (`mxa_*_sym`): the responder's `symbol` method takes one symbol.
+    let body = "#X obj 10 10 t b;\n#X msg 10 40 symbol foo bar;\n#X obj 10 70 print A;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    all_paths(body, 3, &["A: symbol foo"]);
+}
+
+#[test]
+fn float_box_with_extra_atoms_sets_f() {
+    // `[float 7 8(` then `[bang 5(` into `[f]` (`mxa_*_ff`): `f` takes the float 7 and the bang outputs it again.
+    let body = "#X obj 10 10 t b b;\n#X msg 10 40 float 7 8;\n#X msg 100 40 bang 5;\n#X obj 10 70 f;\n\
+         #X obj 10 100 print E;\n#X connect 0 1 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
+    all_paths(body, 5, &["E: 7", "E: 7"]);
+}
+
+#[test]
+fn dollar_float_box_is_cut_after_its_expansion() {
+    // `[3 4(` into `[float $1 $2(`: the box evaluates `float 3 4` and its responder sends the float 3; a bare
+    // `[float(` sends 0.
+    let body = "#X obj 10 10 t b b;\n#X msg 10 40 3 4;\n#X msg 10 70 float \\$1 \\$2;\n#X msg 100 40 float;\n\
+         #X obj 10 100 print D;\n#X connect 0 1 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 4 0;\n\
+         #X connect 0 0 3 0;\n#X connect 3 0 4 0;\n";
+    all_paths(body, 5, &["D: 3", "D: 0"]);
+}
