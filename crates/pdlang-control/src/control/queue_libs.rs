@@ -368,7 +368,8 @@ fn pd_ctlin0_text(x: &Node) -> String {
         Some(Arg::Num(c)) => c.trunc(),
         _ => 0.0,
     };
-    let head = "#N canvas 0 0 400 300 10;\n#X obj 10 10 r __hv_ctlin;\n#X obj 10 40 unpack f f f;\n";
+    let head =
+        "#N canvas 0 0 400 300 10;\n#X obj 10 10 r __hv_ctlin;\n#X obj 10 40 unpack f f f;\n";
     if ch == 0.0 {
         // 2 `+ 1`, 3 `max 1`, 4 `== 0`, 5 `t f b`, 6 the channel's `f`, 7 / 8 the channel / value spigots.
         format!(
