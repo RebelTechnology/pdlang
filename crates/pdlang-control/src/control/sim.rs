@@ -1806,9 +1806,9 @@ impl<'a> Sim<'a> {
 
     /// In the pd modes, the user's class (`f`, `float`, `i`, `int`), Pd class and method of a `send` / `symbol`
     /// message `msg` into the left inlet of the `__var` `node` of a `float` / `int` ([`super::qsim::pd_value_method`]),
-    /// or Pd's post for a selector the class (left inlet) or its float inlet (right) has no method for
-    /// ([`super::qsim::pd_value_nomethod`]; in the left inlet not for a cell that may be a value GUI's,
-    /// [`super::qsim::pd_value_maybe_gui`]); `None` for any other message or box.
+    /// or Pd's post for a selector the class (left inlet) has no method for ([`super::qsim::pd_value_nomethod`]; not
+    /// for a cell that may be a value GUI's, [`super::qsim::pd_value_maybe_gui`]) or for any message but a float
+    /// into its float inlet (right); `None` for any other message or box.
     fn pd_value_method_s(
         &self,
         node: usize,
@@ -1822,19 +1822,30 @@ impl<'a> Sim<'a> {
         let var = self.patch.node(node).filter(|n| n.name == HV_VAR)?;
         let user = self.syn_origin.get(&node)?.1.clone();
         let class = super::qsim::pd_value_class(&user)?;
+        // The right inlet is a float inlet (`floatinlet_new`, src/m_obj.c): a float is stored (the `__var`'s own
+        // path); a bang, the empty list, a list of other atoms than one float, a symbol or another selector is its
+        // `inlet_wrong` post alone, and `float` with another argument than a float `pd_typedmess`'s badarg post.
+        if inlet == 1 {
+            let words = match pd_typed_in(msg)? {
+                PdTypedIn::Float(_) => return None,
+                PdTypedIn::List(a) if matches!(a.as_slice(), [MAtom::F(_)]) => return None,
+                PdTypedIn::BadFloat => super::msg::pd_badarg_words("inlet", "float"),
+                PdTypedIn::Bang => super::qsim::pd_floatinlet_wrong_words("bang"),
+                PdTypedIn::Sym(_) => super::qsim::pd_floatinlet_wrong_words("symbol"),
+                PdTypedIn::List(_) => super::qsim::pd_floatinlet_wrong_words("list"),
+                PdTypedIn::Any(s, _) => super::qsim::pd_floatinlet_wrong_words(&s),
+            };
+            return Some(((user, class), PdValMeth::Post(words)));
+        }
         let [MAtom::Sym(sel), rest @ ..] = msg else {
             return None;
         };
         let nomethod = || {
             let init = c_float_literal(var.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
             let words = super::qsim::pd_value_nomethod(class, inlet, sel)?;
-            (inlet == 1
-                || !super::qsim::pd_value_maybe_gui(self.patch, &self.syn_origin, node, init))
-            .then(|| ((user.clone(), class), PdValMeth::Post(words)))
+            (!super::qsim::pd_value_maybe_gui(self.patch, &self.syn_origin, node, init))
+                .then(|| ((user.clone(), class), PdValMeth::Post(words)))
         };
-        if inlet == 1 {
-            return nomethod();
-        }
         let arg = match rest.first() {
             None => PdValArg::Missing,
             Some(MAtom::Sym(s)) if hash_atom(&rest[0]).is_none() => PdValArg::Sym(s),
@@ -2242,6 +2253,21 @@ impl<'a> Sim<'a> {
             if let Some((class, m)) = self.pd_value_method_s(node, inlet, msg) {
                 self.pd_value_method_run(n, node, v, class, m, cur, ops, depth)?;
                 return Ok(true);
+            }
+            // A one-float list into a pd-mode `float` / `int`'s float inlet is stored as the float
+            // (`pd_defaultlist`, src/m_class.c).
+            if let (1, [MAtom::Sym(s), MAtom::F(x)]) = (inlet, msg) {
+                if s == "list"
+                    && self.patch.compat.follows_pd()
+                    && self
+                        .syn_origin
+                        .get(&node)
+                        .and_then(|(_, c)| super::qsim::pd_value_class(c))
+                        .is_some()
+                {
+                    self.var_val.insert(node, *x);
+                    return Ok(true);
+                }
             }
             match (inlet, msg.first()) {
                 (_, Some(MAtom::Sym(_))) | (_, Some(MAtom::Stop)) => Err(cerr(

@@ -33,3 +33,32 @@ fval_d_symright_q-libpd fval_d_symright_q-pdlang: golden/libpd/fval_d_symright_q
 fval_e_sendt_q-libpd fval_e_sendt_q-pdlang: golden/libpd/fval_e_sendt_q.out
 	exact $@ $^
 	trace $@ $^
+
+# At load, under the default receive rule (no name listed), `[send pqx(` into `[f 3]`, `[r pqx] -> [print R]`: the
+# receive is kept, `R: 3`.
+fval_f_sendf_lb-libpd fval_f_sendf_lb-pdlang: golden/libpd/fval_f_sendf_lb.out
+	exact $@ $^
+	trace $@ $^
+
+# At load, `[t b b]`: `[bang(` into the right inlet of `[f 3]`, then a bang: `error: inlet: expected 'float' but got
+# 'bang'`, `F: 3`.
+fval_g_bangright_lb-libpd fval_g_bangright_lb-pdlang: golden/libpd/fval_g_bangright_lb.out
+	exact $@ $^
+	trace $@ $^
+
+# At load, `[t b b b]`: `[1 2(` and the empty list `[list(` into the right inlet of `[f 3]`, then a bang: `error:
+# inlet: expected 'float' but got 'list'` twice, `F: 3`.
+fval_h_listright_lb-libpd fval_h_listright_lb-pdlang: golden/libpd/fval_h_listright_lb.out
+	exact $@ $^
+	trace $@ $^
+
+# Per host bang, `[bang(` into the right inlet of `[int 3]`, then a bang: `error: inlet: expected 'float' but got
+# 'bang'`, `F: 3`.
+fval_i_bangright_q-libpd fval_i_bangright_q-pdlang: golden/libpd/fval_i_bangright_q.out
+	exact $@ $^
+	trace $@ $^
+
+# The same per host bang with `[1 2(` and `[list(` into the right inlet of `[int 3]`, as `fval_h_listright_lb`.
+fval_j_listright_q-libpd fval_j_listright_q-pdlang: golden/libpd/fval_j_listright_q.out
+	exact $@ $^
+	trace $@ $^

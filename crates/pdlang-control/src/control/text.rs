@@ -182,10 +182,15 @@ pub(crate) const PD_TEXT_SEQ_WRITTEN_G_REFUSAL: &str =
     "a `text sequence -g` over a text written at run time, with a line of two symbols in a row or ending in `,`, is \
      not lowered in libpd / pdlang mode";
 
-/// A written text whose `-k` contents end in an unterminated line, or hold more lines than the cap.
-pub(crate) const PD_TEXT_WRITTEN_CONTENTS_REFUSAL: &str =
-    "the `-k` contents of a text written at run time whose last line has no `;` or `,`, or that hold more lines \
-     than the text's line capacity (64), are not lowered in libpd / pdlang mode";
+/// A written text whose `-k` contents end in an unterminated line, or hold more lines than the cap: the text names
+/// the cap of the build running on this thread ([`text_line_cap`]).
+pub(crate) fn pd_text_written_contents_refusal() -> String {
+    format!(
+        "the `-k` contents of a text written at run time whose last line has no `;` or `,`, or that hold more lines \
+         than the text's line capacity ({}, `--text-line-cap`), are not lowered in libpd / pdlang mode",
+        text_line_cap()
+    )
+}
 
 /// `text set`'s field-number inlet (it switches the box between a whole-line and a field write at run time).
 pub(crate) const PD_TEXT_SET_FIELD_REFUSAL: &str =
@@ -997,7 +1002,7 @@ pub(crate) fn pd_text_shape_refusal(patch: &Patch) -> Option<(&Node, String)> {
         if text_written(patch, name) {
             let ok = text_raw(&n.body).is_ok_and(|r| written_contents_ok(&r, lines.len()));
             if !ok {
-                return Some((n, PD_TEXT_WRITTEN_CONTENTS_REFUSAL.to_string()));
+                return Some((n, pd_text_written_contents_refusal()));
             }
         }
         if let Some(s) = patch.nodes.iter().find(|s| {
@@ -3088,7 +3093,7 @@ impl<'a> QSim<'a> {
         let raw = text_named_raw(self.p, name).map_err(|w| cerr(n, w))?;
         let lines = text_named(self.p, name).map_err(|w| cerr(n, w))?;
         if !written_contents_ok(&raw, lines.len()) {
-            return Err(cerr(n, PD_TEXT_WRITTEN_CONTENTS_REFUSAL));
+            return Err(cerr(n, &pd_text_written_contents_refusal()));
         }
         let mut ix = Vec::with_capacity(lines.len());
         for l in &lines {

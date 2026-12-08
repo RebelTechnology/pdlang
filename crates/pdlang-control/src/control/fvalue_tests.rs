@@ -2,8 +2,9 @@
 //! (`Sim::pd_value_method_s`) and the run-time queue (`QSim::send_hv_prim`'s `__var` arm): a message box's constant
 //! `send NAME` message counts as a sender of NAME (`host::pd_send_msg_names`, through `RtReach`), so under a listed
 //! receive rule the receive it feeds is kept and gets the value; a selector the class has no method for (`set`,
-//! `foo`) and a symbol into the right inlet are Pd's posts alone (`qsim::pd_value_nomethod`, src/m_class.c
-//! `pd_defaultanything`, src/m_obj.c `inlet_wrong`). A cell that may be a value GUI's keeps the queue's value
+//! `foo`) and any message but a float or a one-float list into the right inlet are Pd's posts alone
+//! (`qsim::pd_value_nomethod`, `QSim::pd_pack_cold_q`, src/m_class.c `pd_defaultanything`, src/m_obj.c
+//! `inlet_wrong`). A cell that may be a value GUI's keeps the queue's value
 //! refusal for a selector in its left inlet. hvcc mode keeps its refusals. The rows of tests/cases/fvalue.mk check
 //! the same shapes line by line against libpd.
 use crate::control::*;
@@ -198,6 +199,18 @@ fn a_built_send_message_keeps_the_unlisted_refusal() {
     }
 }
 
+/// A loadbang `[send pqx(` into `[f 3]` / `[i 3.7]` under the driver's default rule (no name listed): the receive
+/// of `pqx` is kept and prints the value (`R: 3`), as Pd does.
+#[test]
+fn a_constant_send_message_keeps_its_receive_on_the_static_schedule() {
+    for m in PD {
+        for obj in ["f 3", "i 3.7"] {
+            let got = static_prints(&send_patch("loadbang", "send pqx", obj), m, Some(&[]));
+            assert_eq!(got, ["R: 3"], "{:?} {}", m, obj);
+        }
+    }
+}
+
 /// A loadbang `send` to a name nothing is bound to, under the driver's default rule (no name listed): Pd's post.
 #[test]
 fn a_send_to_no_receive_posts_under_a_listed_rule() {
@@ -243,6 +256,50 @@ fn a_selector_with_no_method_posts_on_both_paths() {
             let s = static_prints(&tbb_patch("loadbang", msg, obj, inlet), m, None);
             assert_eq!(s, want, "{:?} static {} {}", m, msg, obj);
             let q = queue_prints(&tbb_patch("r pin", msg, obj, inlet), m, None);
+            assert_eq!(q, want, "{:?} queue {} {}", m, msg, obj);
+        }
+    }
+}
+
+/// The right inlet is a float inlet (`floatinlet_new`, src/m_obj.c): a bang, the empty list and a list of two atoms
+/// are its `inlet_wrong` post alone, on the static schedule (from `loadbang`) and on the queue (from `[r pin]`), so
+/// the bang outputs the creation value; a float and a one-float list are stored.
+#[test]
+fn a_bang_or_a_list_into_the_right_inlet_posts_on_both_paths() {
+    let cases: [(&str, &str, &[&str]); 7] = [
+        (
+            "bang",
+            "f 3",
+            &["error: inlet: expected 'float' but got 'bang'", "F: 3"],
+        ),
+        (
+            "bang",
+            "int 3",
+            &["error: inlet: expected 'float' but got 'bang'", "F: 3"],
+        ),
+        (
+            "1 2",
+            "f 3",
+            &["error: inlet: expected 'float' but got 'list'", "F: 3"],
+        ),
+        (
+            "1 2",
+            "int 3",
+            &["error: inlet: expected 'float' but got 'list'", "F: 3"],
+        ),
+        (
+            "list",
+            "float 3",
+            &["error: inlet: expected 'float' but got 'list'", "F: 3"],
+        ),
+        ("7", "i 3", &["F: 7"]),
+        ("list 7", "f 3", &["F: 7"]),
+    ];
+    for m in PD {
+        for (msg, obj, want) in cases {
+            let s = static_prints(&tbb_patch("loadbang", msg, obj, 1), m, None);
+            assert_eq!(s, want, "{:?} static {} {}", m, msg, obj);
+            let q = queue_prints(&tbb_patch("r pin", msg, obj, 1), m, None);
             assert_eq!(q, want, "{:?} queue {} {}", m, msg, obj);
         }
     }

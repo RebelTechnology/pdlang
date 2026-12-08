@@ -249,15 +249,19 @@ pub(super) fn pd_value_nomethod(class: &str, inlet: usize, sel: &str) -> Option<
         (_, "float" | "list" | "bang" | "pointer") => None,
         (0, "send" | "symbol") => None,
         (0, _) => Some(super::prims::pd_nomethod_words(class, sel)),
-        (1, _) => Some(
-            ["inlet:", "expected", "'float'", "but", "got"]
-                .iter()
-                .map(|w| w.to_string())
-                .chain([format!("'{}'", sel)])
-                .collect(),
-        ),
+        (1, _) => Some(pd_floatinlet_wrong_words(sel)),
         _ => None,
     }
+}
+
+/// The words of a float inlet's (`floatinlet_new`, src/m_obj.c) `inlet_wrong` post for a message Pd hands it as
+/// selector `sel` (`bang`, `list`, `symbol` or another selector): `inlet: expected 'float' but got '<sel>'`.
+pub(super) fn pd_floatinlet_wrong_words(sel: &str) -> Vec<String> {
+    ["inlet:", "expected", "'float'", "but", "got"]
+        .iter()
+        .map(|w| w.to_string())
+        .chain([format!("'{}'", sel)])
+        .collect()
 }
 
 /// Can the pd-mode value cell `node` (stored value `init` at creation), made from a box of class `f` / `float`, be a
@@ -3401,8 +3405,8 @@ impl<'a> QSim<'a> {
         Ok(atoms.into_iter().next())
     }
 
-    /// A message `inp` into a float-only `pack`'s cold inlet (`floatinlet_new`, src/m_obj.c at f009fd8d), its slot
-    /// `cell`: a float or a one-float list is stored; any other message is the inlet's `inlet_wrong`, Pd's "inlet:
+    /// A message `inp` into a float inlet (`floatinlet_new`, src/m_obj.c at f009fd8d: a float-only `pack`'s cold
+    /// inlet, a pd-mode `float` / `int`'s right inlet), its slot `cell`: a float or a one-float list is stored; any other message is the inlet's `inlet_wrong`, Pd's "inlet:
     /// expected 'float' but got '<selector>'" post (`bang`, `symbol`, `list` or the selector), and stores nothing.
     fn pd_pack_cold_q(
         &mut self,
@@ -3944,6 +3948,27 @@ impl<'a> QSim<'a> {
             } else {
                 msg
             };
+            // Pd's `float` / `int` right inlet is a float inlet (`floatinlet_new`): a float or a one-float list is
+            // stored; a bang, the empty list or a list of other atoms is its `inlet_wrong` post alone
+            // (`pd_pack_cold_q`), and so is a symbol or another selector (`pd_value_nomethod`, below).
+            if self.p.compat.follows_pd()
+                && inlet == 1
+                && self
+                    .origin
+                    .get(&node)
+                    .and_then(|(_, o)| pd_value_class(o))
+                    .is_some()
+            {
+                if let Some(
+                    inp @ (PdTypedInQ::Bang
+                    | PdTypedInQ::Float(_)
+                    | PdTypedInQ::List(_)
+                    | PdTypedInQ::BadFloat),
+                ) = pd_typed_in_q(msg)
+                {
+                    return self.pd_pack_cold_q(c, &inp, out);
+                }
+            }
             // Pd's `float` / `int` methods beside bang and float: `send` and `float`'s `symbol` (`pd_value_method`);
             // a selector the class or its right inlet has no method for is Pd's post alone (`pd_value_nomethod`),
             // but in the left inlet of a cell that may be a value GUI's (`pd_value_maybe_gui`).

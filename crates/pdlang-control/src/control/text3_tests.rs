@@ -482,13 +482,28 @@ fn every_unbuilt_use_of_a_written_text_is_refused_by_name() {
     // `-k` contents with an unterminated last line, or more lines than the capacity.
     refuses(
         &writer_patch("text insert \\$0-t", "1 2", "0"),
-        PD_TEXT_WRITTEN_CONTENTS_REFUSAL,
+        &pd_text_written_contents_refusal(),
     );
     let many = "1 \\; ".repeat(TEXT_LINE_CAP + 1);
     refuses(
         &writer_patch("text insert \\$0-t", &many, "0"),
-        PD_TEXT_WRITTEN_CONTENTS_REFUSAL,
+        &pd_text_written_contents_refusal(),
     );
+    // At another `--text-line-cap` the refusal names that cap: 5 lines over a cap of 4 are refused, and the text says
+    // `(4, ...)`.
+    with_text_line_cap(4, || {
+        let why = pd_text_written_contents_refusal();
+        assert!(
+            why.contains("line capacity (4, `--text-line-cap`)"),
+            "{}",
+            why
+        );
+        refuses(
+            &writer_patch("text insert \\$0-t", &"1 \\; ".repeat(5), "0"),
+            &why,
+        );
+    });
+    assert!(pd_text_written_contents_refusal().contains("line capacity (64, `--text-line-cap`)"));
     // A bang into `text delete` (a float method only) is Pd's post, and the text is unchanged (nomethod_tests.rs).
     for mode in PD_MODES {
         let body = writer_patch("text delete \\$0-t", "1 \\;", "0")
