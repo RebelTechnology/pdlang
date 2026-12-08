@@ -11,7 +11,7 @@
 //! call because both callers do their own work between the verify and the emit (the
 //! `== graph-walk module verified OK ==` line; the driver's destination checks and header). The
 //! driver's assembly, bitcode and textual-IR outputs keep their own target-machine set-up
-//! (`stamp` / `prepare_ir` in `crates/pdlang-driver/src/driver/mod.rs`).
+//! (`stamp` / `ir_for_output` in `crates/pdlang-driver/src/driver/mod.rs`).
 
 use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 use crate::{emit_arm_object_cpu, emit_native_object_cpu, emit_object_for_triple_opt};
