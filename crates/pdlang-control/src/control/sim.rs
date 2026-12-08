@@ -3993,6 +3993,12 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         match pd_trigger_l(msg) {
+            // On the timed path a list of at most one atom goes out as the message `pd_defaultlist` makes of it
+            // (src/m_class.c): the empty list a bang, `list 5` the float `5`, `list foo` the symbol `foo`. The
+            // timed path's other classes (`pack` among them) misread a one-atom `list` message.
+            PdTrigL::List(m) if self.tq.is_some() => {
+                self.emit(n.index, k, &pd_print_msg(m), cur, ops, depth)
+            }
             PdTrigL::List(m) => self.emit(n.index, k, &m, cur, ops, depth),
             PdTrigL::Generic => self.pd_trigger_any_post(n, 'l', cur, ops),
             PdTrigL::BadArg => Err(cerr(n, PD_TRIGGER_L_BADARG_REFUSAL)),
