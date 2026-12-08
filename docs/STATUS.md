@@ -502,6 +502,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `tabwrite~` `tabsend~` beside a delay line in a sub-patch, in Pd's DSP order, coupled by a signal path too (libpd / pdlang) | PASS |
 | A control `tabwrite` / `array set` in a sub-patch or abstraction of a patch with a signal sub-patch, read by `tabread~` too (libpd / pdlang) | PASS |
 | A `tabsend~` in a plain sub-patch of the root, in Pd's DSP order against its `tabreceive~` (libpd / pdlang; `tspl_*`) | PASS |
+| A root `tabsend~` beside a block unit, in Pd's DSP order against its `tabreceive~` (libpd / pdlang; `tsun_*`) | PASS |
 | A pd-mode `vd~` that reads its tick's samples in a cut tick's segment 0: its line written there (writer reads no unit) | PASS |
 | That `vd~` when its line's writer reads a unit, another `vd~` of the line is later, or it is in a later segment | refused |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
