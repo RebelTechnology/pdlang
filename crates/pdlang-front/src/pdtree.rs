@@ -3990,7 +3990,15 @@ mod legacy {
                                 });
                             }
                             let name = toks.get(4).copied().unwrap_or("").to_string();
-                            if toks.len() > 5 {
+                            // The arguments are typed by the reading's rule: Pd's (`binbuf_text`: `inf`, `nan` and
+                            // `+5` are symbols) in the pd modes, Rust's parse in hvcc's (Python's `float()`), whose
+                            // `inf` / `nan` texts hvcc cannot convert (`check_nonfinite_args`).
+                            let mode = if reading == Reading::Pd {
+                                pdparse::CompatMode::Libpd
+                            } else {
+                                pdparse::CompatMode::Hvcc
+                            };
+                            if toks.len() > 5 && mode.follows_hvcc() {
                                 for (pos, t) in toks[5..].iter().enumerate() {
                                     if pdparse::is_nonfinite_text(t) {
                                         patch.nonfinite_args.push((
@@ -4004,9 +4012,9 @@ mod legacy {
                             let args = if toks.len() > 5 {
                                 toks[5..]
                                     .iter()
-                                    .map(|t| match t.parse::<f64>() {
-                                        Ok(n) => Arg::Num(n),
-                                        Err(_) => Arg::Sym((*t).to_string()),
+                                    .map(|t| match pdlex::atom_float(mode, t) {
+                                        Some(n) => Arg::Num(n),
+                                        None => Arg::Sym((*t).to_string()),
                                     })
                                     .collect()
                             } else {
