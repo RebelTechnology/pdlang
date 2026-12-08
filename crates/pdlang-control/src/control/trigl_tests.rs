@@ -347,15 +347,14 @@ fn refusals_by_mode() {
         );
         let e = ControlPlan::build(&pt(&one("t q"), mode)).unwrap_err();
         assert!(e.contains("\"trigger: q: bad type\""), "{:?}: {}", mode, e);
-        // `float` with a symbol argument into an `l` outlet: Pd's bad-arguments post is not modelled.
+        // `float` with a symbol argument from a message box: its responder's bad-arguments post, nothing sent.
         let body = "#X obj 10 10 loadbang;\n#X msg 10 40 float x;\n#X obj 10 70 t l;\n#X obj 10 100 print L;\n\
                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
-        let e = ControlPlan::build(&pt(body, mode)).unwrap_err();
-        assert!(
-            e.contains("a `float` message whose argument is not a float"),
-            "{:?}: {}",
-            mode,
-            e
+        assert_eq!(
+            static_prints(body, mode),
+            ["error: bad arguments for message 'float' to object 'messresponder'"],
+            "{:?}",
+            mode
         );
     }
     let e = ControlPlan::build(&pt(&one("t l"), CompatMode::Hvcc)).unwrap_err();

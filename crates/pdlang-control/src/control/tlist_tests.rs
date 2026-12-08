@@ -184,7 +184,10 @@ fn pack_message_methods() {
         (vec![s("list")], PdTypedIn::List(vec![])),
         (vec![s("list"), s("foo")], PdTypedIn::List(vec![s("foo")])),
         (vec![f(1.0), s("x")], PdTypedIn::List(vec![f(1.0), s("x")])),
-        (vec![s("foo"), f(1.0)], PdTypedIn::Any("foo".to_string(), vec![f(1.0)])),
+        (
+            vec![s("foo"), f(1.0)],
+            PdTypedIn::Any("foo".to_string(), vec![f(1.0)]),
+        ),
     ];
     for (m, want) in cases {
         assert_eq!(pd_typed_in(&m), Some(want), "{:?}", m);
@@ -197,8 +200,14 @@ fn pack_message_methods() {
         pd_typed_in_q(&[qs("float"), qf(1.0), qf(2.0)]),
         Some(PdTypedInQ::Float(QV::K(1.0)))
     );
-    assert_eq!(pd_typed_in_q(&[qs("float"), qs("x")]), Some(PdTypedInQ::BadFloat));
-    assert_eq!(pd_typed_in_q(&[qs("symbol"), qs("x")]), Some(PdTypedInQ::Sym));
+    assert_eq!(
+        pd_typed_in_q(&[qs("float"), qs("x")]),
+        Some(PdTypedInQ::BadFloat)
+    );
+    assert_eq!(
+        pd_typed_in_q(&[qs("symbol"), qs("x")]),
+        Some(PdTypedInQ::Sym)
+    );
     assert_eq!(
         pd_typed_in_q(&[qs("foo"), qf(1.0)]),
         Some(PdTypedInQ::Any("foo".to_string(), vec![qf(1.0)]))

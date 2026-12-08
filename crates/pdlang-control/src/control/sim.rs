@@ -3513,6 +3513,12 @@ mod sellist_tests;
 #[path = "tlist_tests.rs"]
 mod tlist_tests;
 
+/// A `float` message box with a symbol argument and a message of the wrong type into `pack` in the pd modes, on the
+/// static schedule, the timed path and the run-time queue, against libpd's trace (Pd's posts included).
+#[cfg(test)]
+#[path = "simmsgtype_tests.rs"]
+mod simmsgtype_tests;
+
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
     if s == "stop" {
@@ -3995,7 +4001,10 @@ impl<'a> Sim<'a> {
             let float = matches!(a, MAtom::F(_));
             if float == is_sym(&self.pack_vals[&node][0]) {
                 let what = if float { "pack_float:" } else { "pack_symbol:" };
-                let words = [what, "wrong", "type"].iter().map(|w| w.to_string()).collect();
+                let words = [what, "wrong", "type"]
+                    .iter()
+                    .map(|w| w.to_string())
+                    .collect();
                 return self.pd_pack_post(n, words, cur, ops);
             }
             self.pack_vals.get_mut(&node).expect("pack")[0] = a;
