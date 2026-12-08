@@ -742,18 +742,19 @@ const PD_TYPED_CREATORS: &[(&str, &str)] = &[
 
 /// libpd / pdlang mode: why Pd does not create `n`, a box of a [`PD_TYPED_CREATORS`] class with a symbol creation
 /// argument in a float slot (the first such argument, counted from 1). A `$`-led symbol (as saved, `\$1`) is a dollar
-/// argument the enclosing abstraction's arguments fill, left as it is. hvcc mode reads the arguments its own way:
-/// `None`.
+/// argument the enclosing abstraction's arguments fill, left as it is; an `@`-led one is a marker pdlang's own
+/// rewrites add to a box they keep (`desugar::PD_CLIP_CELL`, a `clip~` bound a `sig~` carries) or a host
+/// annotation (`@hv_param`), no creation argument of Pd's. hvcc mode reads the arguments its own way: `None`.
 pub(crate) fn pd_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
     if !patch.compat.follows_pd() || n.kind != NodeKind::Object {
         return None;
     }
     let (_, types) = PD_TYPED_CREATORS.iter().find(|(c, _)| *c == n.name)?;
-    let dollar = |s: &str| s.trim_start_matches('\\').starts_with('$');
+    let read = |s: &str| !s.trim_start_matches('\\').starts_with('$') && !s.starts_with('@');
     let k = types
         .bytes()
         .zip(&n.args)
-        .position(|(t, a)| matches!(a, Arg::Sym(s) if t == b'f' && !dollar(s)))?;
+        .position(|(t, a)| matches!(a, Arg::Sym(s) if t == b'f' && read(s)))?;
     Some(format!(
         "`{}` creation arg {} is not a number: vanilla Pd does not create the object (bad arguments)",
         n.name,

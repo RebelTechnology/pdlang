@@ -169,6 +169,25 @@ fn pcrarg_leaves_a_dollar_argument() {
     }
 }
 
+/// The marker a pd-mode rewrite gives a `clip~` it keeps (`desugar::PD_CLIP_CELL`, a bound a `sig~` carries) is no
+/// creation argument of Pd's: the box is not refused for it.
+#[test]
+fn pcrarg_leaves_a_rewrite_marker() {
+    for m in PD_MODES {
+        let mut p = parse(&lone("clip~ 0"), m);
+        p.nodes[0]
+            .args
+            .push(Arg::Sym(super::super::desugar::PD_CLIP_CELL.to_string()));
+        assert_eq!(pd_creation_arg_why(&p, &p.nodes[0]), None, "{m:?}");
+        p.nodes[0].args[1] = Arg::Sym("foo".to_string());
+        assert_eq!(
+            pd_creation_arg_why(&p, &p.nodes[0]),
+            Some(pd_text("clip~", 2)),
+            "{m:?}"
+        );
+    }
+}
+
 /// hvcc mode reads the arguments its own way: no creation-argument refusal, and the class check's result is the one
 /// it had (a fed `phasor~ foo` and an unconnected `[+ foo]` pass it).
 #[test]
