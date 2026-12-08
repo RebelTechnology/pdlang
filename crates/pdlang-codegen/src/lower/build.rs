@@ -433,6 +433,10 @@ pub(super) fn no_checks(_: &Patch) -> Result<(), String> {
 mod passes_tests;
 
 #[cfg(test)]
+#[path = "dlayout_tests.rs"]
+mod dlayout_tests;
+
+#[cfg(test)]
 #[path = "build/hvbang_tests.rs"]
 mod hvbang_tests;
 
