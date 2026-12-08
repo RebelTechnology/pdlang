@@ -708,8 +708,9 @@ fbat-f85_lx08-hvcc:
 	refused $@ $^ '`list` (object 0): has no outlet 3 in hvcc'
 
 # f86_bd21: [bendin]
-fbat-f86_bd21-libpd fbat-f86_bd21-pdlang:
-	refused $@ $^ '`bendin` (object 0): has no inlet 0 in hvcc'
+fbat-f86_bd21-libpd fbat-f86_bd21-pdlang: golden/libpd/fbat-f86_bd21.out
+	exact $@ $^
+	trace-except $@ $^ 'connection failed$$'
 
 fbat-f86_bd21-hvcc:
 	refused $@ $^ '`bendin` (object 0): has no inlet 0 in hvcc'

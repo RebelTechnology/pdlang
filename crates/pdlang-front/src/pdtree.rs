@@ -2160,20 +2160,14 @@ fn vanilla_port_table() -> &'static std::collections::HashMap<String, (usize, us
 }
 
 /// Classes whose inlet / outlet counts depend on their arguments in a way [`vanilla_ports`] does not
-/// model (expressions, data-structure fields, MIDI channel filters, sound-file channels, iemgui send /
-/// receive names, multichannel `snake~`, `clone`, `pipe`): a connection to them is never checked.
+/// model (expressions, data-structure fields, sound-file channels, iemgui send / receive names,
+/// multichannel `snake~`, `clone`, `pipe`): a connection to them is never checked.
 const PORTS_UNMODELLED: &[&str] = &[
     "expr",
     "expr~",
     "fexpr~",
     "clone",
     "pipe",
-    "notein",
-    "ctlin",
-    "pgmin",
-    "bendin",
-    "touchin",
-    "polytouchin",
     "readsf~",
     "writesf~",
     "sigmund~",
@@ -2223,7 +2217,8 @@ const PORTS_UNMODELLED: &[&str] = &[
 /// `src/g_editor.c` `canvas_connect`). The no-argument counts are the inventory's ([`vanilla_port_table`]);
 /// the classes whose counts follow their arguments are modelled from Pd's constructors (`src/x_connective.c`
 /// `trigger_new`, `pack_new`, `unpack_new`, `select_new`, `route_new`; `src/x_connective.c` / `src/x_misc.c`
-/// `send_new`, `receive_new`, `value_new`; `src/d_dac.c` `dac_new`, `adc_new`), the subcommand classes
+/// `send_new`, `receive_new`, `value_new`; `src/d_dac.c` `dac_new`, `adc_new`; the MIDI input boxes,
+/// [`midi_in_ports`]), the subcommand classes
 /// (`list split`, `array get`, `text define`, ...) by their two-word row.
 pub(crate) fn vanilla_ports(class: &str, args: &[&str]) -> Option<(usize, usize)> {
     let t = vanilla_port_table();
@@ -2252,12 +2247,47 @@ pub(crate) fn vanilla_ports(class: &str, args: &[&str]) -> Option<(usize, usize)
         "send" | "s" => (if n == 0 { 2 } else { 1 }, 0),
         "receive" | "r" => (if n == 0 { 1 } else { 0 }, 1),
         "value" | "v" => (if n == 0 { 2 } else { 1 }, 1),
+        "notein" | "ctlin" | "pgmin" | "bendin" | "touchin" | "polytouchin" => {
+            return midi_in_ports(class, args)
+        }
         // `list` with a first word that is not a subcommand is `list append` (the table's `list` row).
         "list" => return t.get("list").copied(),
         c if PORTS_UNMODELLED.contains(&c) => return None,
         c => return t.get(c).copied(),
     };
     Some(p)
+}
+
+/// The ports of a MIDI input box (src/x_midi.c at f009fd8d: `notein_new`, `ctlin_new`, `pgmin_new`, `bendin_new`,
+/// `touchin_new`, `polytouchin_new`). Each class is `CLASS_NOINLET`; its channel outlet exists only for channel 0
+/// (omni). `ctlin` (`A_GIMME`) reads a controller number (none: -1) and a channel with `atom_getfloatarg`, which gives
+/// a symbol 0, and has its controller-number outlet only with no controller number and channel 0. The others take an
+/// `A_DEFFLOAT` channel: a symbol argument fails the creation (`pd_typedmess`'s "bad arguments"), and Pd then gives the
+/// box dummy lets, so it is not modelled (`None`), as is an argument holding a `$`, whose value is not known here.
+fn midi_in_ports(class: &str, args: &[&str]) -> Option<(usize, usize)> {
+    if args.iter().take(2).any(|a| a.contains('$')) {
+        return None;
+    }
+    // Pd stores an atom's float as a `t_float` (f32).
+    let float = |a: &str| pdlex::pd_float_text(a).map(|v| v as f32);
+    if class == "ctlin" {
+        let arg = |k: usize| args.get(k).map_or(0.0, |a| float(a).unwrap_or(0.0));
+        // `int ctlno = atom_getfloatarg(...)`: a C conversion, truncating towards zero.
+        let ctlno = if args.is_empty() { -1 } else { arg(0) as i32 };
+        let omni = arg(1) as i32 == 0;
+        let outs = 1 + usize::from(omni && ctlno < 0) + usize::from(omni);
+        return Some((0, outs));
+    }
+    let channel = match args.first() {
+        None => 0.0,
+        Some(a) => float(a)?,
+    };
+    let lets = if class == "notein" || class == "polytouchin" {
+        3
+    } else {
+        2
+    };
+    Some((0, lets - usize::from(channel != 0.0)))
 }
 
 /// `text sequence`'s ports from its arguments after `sequence` (`text_sequence_new`, src/x_text.c:1517-1584 at
