@@ -214,6 +214,10 @@ pub(super) fn timed_eligible(patch: &Patch) -> bool {
 /// trigValue, trigDebounce, restValue, restDebounce (`@hv_arg` default 0, C float literals);
 /// the dead times clamped `>= 0`. A dead time whose `(int)(deb * sr / 1000)` overflows an int at
 /// 192 kHz is C UB in hvcc: refused.
+/// Pd's post (`error: ...`) for a `threshold~` `set` without four leading floats (`pd_typedmess`'s `badarg`,
+/// `m_class.c`).
+pub(super) const THR_SET_BADARG: &str = "bad arguments for message 'set' to object 'threshold~'";
+
 pub(super) fn thr_args(n: &Node) -> Result<(f32, f32, f32, f32), String> {
     if n.args.len() > 4 {
         return Err(cerr(n, SIGCTL_ARGS_REFUSAL));
@@ -523,9 +527,19 @@ pub enum TAct {
     Print,
     /// A float into a message-driven `sig~` (`sVarf_onMessage`, [O2]): its value cell := v.
     Sig { node: usize, v: f32 },
-    /// A float into `threshold~`'s right inlet (`sSchmitt_onMessage` inlet 2, [T3]): state :=
-    /// (v != 0) ? 1 : 0, debounce counter := 0.
+    /// A float into `threshold~`'s right inlet: state := (v != 0) ? 1 : 0 and, in hvcc mode
+    /// (`sSchmitt_onMessage` inlet 2, [T3]), debounce counter := 0; in libpd / pdlang mode
+    /// (`threshold_tilde_ft1`, `d_ctl.c:791-795`), the dead time left := 0.
     SchmittState { v: f32 },
+    /// Under -fcompat=libpd / pdlang, `set hi hidead lo lodead` into `threshold~`
+    /// (`threshold_tilde_set`, `d_ctl.c:777-789`): its thresholds and dead times := these (`lo` already
+    /// clamped to `hi`); the state and a running dead time stay.
+    SchmittSet {
+        hi: f32,
+        hidead: f32,
+        lo: f32,
+        lodead: f32,
+    },
     /// The `snapshot~` read at THIS sample (`__hv_sample_f` after the chunk's messages, [N2]):
     /// arm it; the per-sample code stores the input sample into the snap cell and disarms.
     /// Of the k-th `snapshot~` of `SigCtl::snaps`.
@@ -908,6 +922,58 @@ impl<'a> Sim<'a> {
         Ok(true)
     }
 
+    /// A message into `threshold~`'s left inlet under -fcompat=libpd / pdlang. `set` is registered
+    /// with four `A_FLOAT`s (`d_ctl.c:861-862`): four leading floats (Pd drops the rest) are a
+    /// [`TAct::SchmittSet`] at the message's time, `lo > hi` -> `lo = hi` as `threshold_tilde_set` does;
+    /// fewer, or a symbol among the four, is `pd_typedmess`'s `badarg`: Pd posts
+    /// [`THR_SET_BADARG`] (a print line at the message's time) and changes nothing. Any other message
+    /// does nothing.
+    fn pd_thr_set(&mut self, msg: &[MAtom]) {
+        let [MAtom::Sym(s), rest @ ..] = msg else {
+            return;
+        };
+        if s != "set" {
+            return;
+        }
+        let v: Vec<f32> = rest
+            .iter()
+            .take(4)
+            .map_while(|a| match a {
+                MAtom::F(x) => Some(*x),
+                _ => None,
+            })
+            .collect();
+        let now = self.tq().now.clone();
+        let npd = self.tq().now_pd;
+        let ev = match v[..] {
+            [hi, hidead, lo, lodead] => RawEv {
+                ts: now,
+                pd: npd,
+                label: String::new(),
+                atoms: Vec::new(),
+                deferred: false,
+                act: TAct::SchmittSet {
+                    hi,
+                    hidead,
+                    lo: if lo > hi { hi } else { lo },
+                    lodead,
+                },
+            },
+            _ => RawEv {
+                ts: now,
+                pd: npd,
+                label: "error".to_string(),
+                atoms: THR_SET_BADARG
+                    .split(' ')
+                    .map(|w| RawAtom::C(MAtom::Sym(w.to_string())))
+                    .collect(),
+                deferred: false,
+                act: TAct::Print,
+            },
+        };
+        self.tq().events.push(ev);
+    }
+
     /// A user `pipe` under `-fcompat=libpd` takes Pd's `pipe_list` (`x_time.c`);
     /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
     fn pd_pipe(&self, n: &Node) -> bool {
@@ -1245,8 +1311,11 @@ impl<'a> Sim<'a> {
             }
             "threshold~" if self.sigctl => {
                 match inlet {
-                    // inlet 0 -> `__switchcase set` -> `slice 1 1` -> sSchmitt inlet 1: at most ONE
-                    // element reaches it and it needs >= 4 [T1 T2 T3]: every message is a no-op.
+                    // libpd / pdlang mode: `set` is `threshold_tilde_set` ([`Self::pd_thr_set`]); any
+                    // other message into the signal inlet does nothing.
+                    0 if self.patch.compat.follows_pd() => self.pd_thr_set(msg),
+                    // hvcc mode: inlet 0 -> `__switchcase set` -> `slice 1 1` -> sSchmitt inlet 1: at
+                    // most ONE element reaches it and it needs >= 4 [T1 T2 T3]: every message is a no-op.
                     0 => {}
                     // inlet 1 -> sSchmitt inlet 2: a float sets the state and clears the counter.
                     1 => {
