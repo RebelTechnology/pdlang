@@ -3465,6 +3465,13 @@ mod selmix_tests;
 #[path = "sellist_tests.rs"]
 mod sellist_tests;
 
+/// A one-atom or empty `list` into a float-only `pack` and a float-case `route` in the pd modes (Pd's `obj_list` and
+/// `route_list`) on the static schedule, the timed path and the run-time queue, against libpd's trace; hvcc mode
+/// keeps hvcc's `__pack`.
+#[cfg(test)]
+#[path = "tlist_tests.rs"]
+mod tlist_tests;
+
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
     if s == "stop" {
