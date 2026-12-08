@@ -530,21 +530,17 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             .flatten();
         // A pd-mode `delay` / `del` / `metro` / `timer` reads its creation tempo and unit itself ([`pd_clock_creation_unit`],
         // checked at plan time): the template sees the time argument only and the unit is an argument of the clock
-        // (`__delay ms unit`, `__pd_timer unit`), written only when it is not 1.0. A unit `ms` after a tempo keeps hvcc's
-        // argument count check (Pd reports it unknown; `delay` drops it as it always did).
+        // (`__delay ms unit`, `__pd_timer unit`), written only when it is not 1.0. An unknown unit name (`ms` among
+        // them: Pd knows `msec`) is Pd's 1 ms, so the clock gets no unit argument.
         let clock_at = match x.name.as_str() {
             "delay" | "del" | "metro" => Some(1),
             "timer" => Some(0),
             _ => None,
         }
         .filter(|_| p.compat.follows_pd() && x.kind == NodeKind::Object);
-        let ms_unit = |at: usize| {
-            matches!(x.args.get(at), Some(Arg::Num(t)) if *t != 0.0)
-                && matches!(x.args.get(at + 1), Some(Arg::Sym(s)) if s == "ms")
-        };
         let unit = clock_at.map_or(1.0, |at| pd_clock_creation_unit(&x, at));
         let xl = match clock_at {
-            Some(at) if x.args.len() > at && (x.name == "delay" || !ms_unit(at)) => {
+            Some(at) if x.args.len() > at => {
                 let mut c = x.clone();
                 c.args.truncate(at);
                 c
