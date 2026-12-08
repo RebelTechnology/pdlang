@@ -899,20 +899,37 @@ fn filter_inlet_wrong(d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> boo
 }
 
 /// Is the control box `s` a receive into a filter coefficient's inlet ([`filter_inlet_wrong`]'s) whose sources
-/// ([`receive_sources`]) are each a message box of one message such an inlet has no method for, all of one selector?
-/// Pd's `[r NAME]` hands each on unchanged, so the inlet posts as for a box wired in; the pd-mode desugar re-points the
-/// receive's edge into the hidden post (`desugar.rs` `receive_inlet_wrong_selector`).
+/// ([`receive_sources`]) are each a message box of one message such an inlet has no method for (one selector or
+/// several)? Pd's `[r NAME]` hands each on unchanged, so the inlet posts as for a box wired in; the pd-mode desugar
+/// re-points the receive's edge into the hidden post (`desugar.rs` `receive_inlet_wrong_selector`), or each sender's
+/// edge into a post of its own selector (`spread_receive_inlet_wrong`).
 fn receive_inlet_wrong(p: &Patch, d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> bool {
     filter_typed_inlet(d, inlet)
         && receive_sources(p, s).is_some_and(|src| {
-            let sel = |i: usize| {
-                p.node(i)
-                    .filter(|n| inlet_wrong_box(d, n))
-                    .and_then(|n| n.body.first())
-            };
-            src.first()
-                .and_then(|(i, _)| sel(*i))
-                .is_some_and(|first| src.iter().all(|(i, _)| sel(*i) == Some(first)))
+            !src.is_empty()
+                && src
+                    .iter()
+                    .all(|(i, _)| p.node(*i).is_some_and(|n| inlet_wrong_box(d, n)))
+        })
+}
+
+/// Is the control box `s` a receive into a filter coefficient's inlet ([`filter_inlet_wrong`]'s) whose sources
+/// ([`receive_sources`]) are each a message box of one message such an inlet has no method for or a source that
+/// sends only floats (not [`may_send_non_float`])? The pd-mode desugar re-points each first kind's edge into its
+/// `[s NAME]` into the hidden post and the receive's other targets (`desugar.rs` `mixed_receive_inlet_wrong`,
+/// `spread_receive_inlet_wrong`), so only the floats reach the inlet.
+fn receive_floats_beside_wrong(
+    p: &Patch,
+    d: &pdparse::Node,
+    inlet: usize,
+    s: &pdparse::Node,
+) -> bool {
+    filter_typed_inlet(d, inlet)
+        && receive_sources(p, s).is_some_and(|src| {
+            src.iter().all(|(i, k)| {
+                p.node(*i)
+                    .is_some_and(|n| inlet_wrong_box(d, n) || !may_send_non_float(p, n, *k))
+            })
         })
 }
 
@@ -1182,7 +1199,8 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         // `vcf~`'s `clear` count carrier, [`sends_only_clear`], also through a receive, [`receive_only_clear`],
         // [`receive_clear_and_floats`]), when Pd ignores it (a float into a filter's signal inlet a signal feeds,
         // [`filter_ignored_inlet`]) or only posts (a message a filter's float inlet has no method for,
-        // [`filter_inlet_wrong`], also through a receive, [`receive_inlet_wrong`]), when it is a `line~`'s (the queue writes
+        // [`filter_inlet_wrong`], also through a receive, [`receive_inlet_wrong`], and floats a receive mixes with such
+        // messages, [`receive_floats_beside_wrong`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
         // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
         // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
@@ -1211,6 +1229,7 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
                 || filter_ignored_inlet(p, d, e.dst_inlet) =>
             {
                 !may_send_non_float(p, s, e.src_outlet)
+                    || receive_floats_beside_wrong(p, d, e.dst_inlet, s)
             }
             _ => scalar_cell_inlet(p, d, e.dst_inlet) && !sends_non_float(s, e.src_outlet),
         };

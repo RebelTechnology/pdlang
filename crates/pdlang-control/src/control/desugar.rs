@@ -1418,20 +1418,106 @@ fn mixed_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, &'static str, String)>
     hits
 }
 
+/// Where a message an inlet-wrong rewrite takes off its edge goes instead: a hidden post of Pd's `inlet_wrong` line
+/// (the inlet's type, the message's selector, the node whose canvas holds the post), or straight into a box's inlet.
+enum WrongOut {
+    Post(&'static str, String, usize),
+    To(usize, usize),
+}
+
+/// The senders of a receive name that the filter inlets its receives feed have no method for, in the shapes
+/// [`receive_inlet_wrong_selector`] and [`mixed_receive_inlet_wrong`] leave: a receive with another target beside the
+/// filter, a second receive of the name, or senders of two or more such selectors and no float. Each name's receives
+/// ([`receive_send_edges`], every box naming it a `[s NAME]` / `[r NAME]`) are taken in Pd's bind order, newest-created
+/// first (`pd_bind`, src/m_pd.c; [`pd_bind_serial`]), and each receive's edges in their order. Pd's `[r NAME]` hands a
+/// message on unchanged (`receive_anything`, src/x_connective.c), so a sender's message reaches each of those edges in
+/// turn: a filter inlet ([`filter_inlet_type`]) of another type than its selector posts, every other target takes it.
+/// For each sender box of one such message ([`inlet_wrong_selector`]) that some filter edge posts for, its edge into
+/// its `[s NAME]` is returned with that sequence: the receives then carry only the other senders' messages.
+fn spread_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, Vec<WrongOut>)> {
+    let mut hits = Vec::new();
+    let mixed = mixed_receive_inlet_wrong(patch);
+    let mut names: Vec<&str> = Vec::new();
+    for r in &patch.nodes {
+        if let ("r" | "receive", [Arg::Sym(s)]) = (r.name.as_str(), r.args.as_slice()) {
+            if !names.contains(&s.as_str()) {
+                names.push(s.as_str());
+            }
+        }
+    }
+    for name in names {
+        let mut receives: Vec<&Node> = patch
+            .nodes
+            .iter()
+            .filter(|n| {
+                matches!(n.name.as_str(), "r" | "receive")
+                    && matches!(n.args.as_slice(), [Arg::Sym(s)] if s == name)
+            })
+            .collect();
+        receives.sort_by_key(|n| std::cmp::Reverse(pd_bind_serial(patch, n.index)));
+        let Some(srcs) = receive_send_edges(patch, receives[0].index) else {
+            continue;
+        };
+        let sels: Vec<Option<String>> = srcs
+            .iter()
+            .map(|e| {
+                patch
+                    .node(e.src_node)
+                    .and_then(|b| inlet_wrong_selector(patch, b))
+            })
+            .collect();
+        // The shapes the per-edge rewrites take: every sender of one selector (the receives' filter edges post), or
+        // one receive of one edge whose senders mix such boxes with others.
+        if receive_inlet_wrong_selector(patch, receives[0].index).is_some()
+            || mixed.iter().any(|(e, _, _)| srcs.contains(&e))
+        {
+            continue;
+        }
+        for (e, sel) in srcs.iter().zip(sels) {
+            let Some(sel) = sel else {
+                continue;
+            };
+            let mut seq = Vec::new();
+            for r in &receives {
+                for x in patch.edges.iter().filter(|x| x.src_node == r.index) {
+                    let ty = patch
+                        .node(x.dst_node)
+                        .and_then(|d| filter_inlet_type(d, x.dst_inlet))
+                        .filter(|ty| *ty != sel);
+                    seq.push(match ty {
+                        Some(ty) => WrongOut::Post(ty, sel.clone(), r.index),
+                        None => WrongOut::To(x.dst_node, x.dst_inlet),
+                    });
+                }
+            }
+            if seq.iter().any(|o| matches!(o, WrongOut::Post(..))) {
+                hits.push(((*e).clone(), seq));
+            }
+        }
+    }
+    hits
+}
+
 /// libpd / pdlang mode: a message box into a filter coefficient's inlet ([`filter_inlet_type`]) whose message that
 /// inlet has no method for ([`inlet_wrong_selector`], e.g. `[set 3(` into `hip~`'s or `lop~`'s cutoff), a control
 /// receive only such boxes of one selector send to ([`receive_inlet_wrong_selector`]), or such a box among the
-/// senders of a mixed receive ([`mixed_receive_inlet_wrong`]). Pd's inlet answers it with `inlet_wrong`
-/// (src/m_obj.c): the error post `inlet: expected '<type>' but got '<sel>'` (`float`, or `signal` for `lop~`), and
-/// the coefficient is unchanged. A `signal` selector into `lop~`'s signal inlet is no such message (the inlet hands
-/// it to the object, `inlet_anything`) and keeps its edge. The edge (for a mixed receive, the sender's edge into its `[s NAME]`) is re-pointed
-/// into a hidden `[t b]` -> `[inlet: expected '<type>' but got '<sel>'(` -> `[print error]`, which posts Pd's console
-/// line each time a message arrives. Every other edge, and hvcc mode, is unchanged.
+/// senders of a receive name ([`mixed_receive_inlet_wrong`], [`spread_receive_inlet_wrong`]). Pd's inlet answers it
+/// with `inlet_wrong` (src/m_obj.c): the error post `inlet: expected '<type>' but got '<sel>'` (`float`, or `signal`
+/// for `lop~`), and the coefficient is unchanged. A `signal` selector into `lop~`'s signal inlet is no such message
+/// (the inlet hands it to the object, `inlet_anything`) and keeps its edge. The edge (for a receive's sender, the
+/// sender's edge into its `[s NAME]`) is re-pointed into a hidden `[t b]` -> `[inlet: expected '<type>' but got
+/// '<sel>'(` -> `[print error]`, which posts Pd's console line each time a message arrives; a sender of a name whose
+/// receives have other targets gets one edge per target in their place, a post or the target itself. Every other edge,
+/// and hvcc mode, is unchanged.
 pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
     if !patch.compat.follows_pd() {
         return patch.clone();
     }
-    let mut hits: Vec<(Edge, &'static str, String)> = patch
+    let post = |e: &Edge, ty: &'static str, sel: String| {
+        let at = e.src_node;
+        (e.clone(), vec![WrongOut::Post(ty, sel, at)])
+    };
+    let mut hits: Vec<(Edge, Vec<WrongOut>)> = patch
         .edges
         .iter()
         .filter_map(|e| {
@@ -1440,68 +1526,94 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
             inlet_wrong_selector(patch, s)
                 .or_else(|| receive_inlet_wrong_selector(patch, e.src_node))
                 .filter(|sel| sel != ty)
-                .map(|sel| (e.clone(), ty, sel))
+                .map(|sel| post(e, ty, sel))
         })
         .collect();
-    hits.extend(mixed_receive_inlet_wrong(patch));
+    hits.extend(
+        mixed_receive_inlet_wrong(patch)
+            .into_iter()
+            .map(|(e, ty, sel)| post(&e, ty, sel)),
+    );
+    hits.extend(spread_receive_inlet_wrong(patch));
     if hits.is_empty() {
         return patch.clone();
     }
     let mut p = patch.clone();
     let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    for (e, ty, sel) in hits {
-        // The edge into the chain takes the old edge's place, so the source's other targets keep Pd's order.
+    for (e, outs) in hits {
+        // The edges out of the source take the old edge's place, so its other targets keep Pd's order.
         let Some(at) = p.edges.iter().position(|x| *x == e) else {
             continue;
         };
-        p.edges[at] = Edge {
-            src_node: e.src_node,
-            src_outlet: e.src_outlet,
-            dst_node: next,
-            dst_inlet: 0,
-        };
-        let nest = patch.nesting.get(&e.src_node).cloned();
-        let body = format!("inlet: expected '{ty}' but got '{sel}'");
-        let nodes = [
-            Node {
-                index: next,
-                kind: NodeKind::Object,
-                name: "t".to_string(),
-                args: vec![Arg::Sym("b".into())],
-                body: vec!["b".to_string()],
-            },
-            Node {
-                index: next + 1,
-                kind: NodeKind::Placeholder,
-                name: "msg".to_string(),
-                args: Vec::new(),
-                body: body.split(' ').map(str::to_string).collect(),
-            },
-            Node {
-                index: next + 2,
-                kind: NodeKind::Object,
-                name: "print".to_string(),
-                args: vec![Arg::Sym("error".into())],
-                body: vec!["error".to_string()],
-            },
-        ];
-        for n in nodes {
-            if let Some(m) = nest {
-                p.nesting.insert(n.index, m);
-            }
-            p.nodes.push(n);
+        let mut new_edges = Vec::new();
+        for o in outs {
+            let (ty, sel, holder) = match o {
+                WrongOut::To(d, k) => {
+                    new_edges.push(Edge {
+                        src_node: e.src_node,
+                        src_outlet: e.src_outlet,
+                        dst_node: d,
+                        dst_inlet: k,
+                    });
+                    continue;
+                }
+                WrongOut::Post(ty, sel, holder) => (ty, sel, holder),
+            };
+            new_edges.push(Edge {
+                src_node: e.src_node,
+                src_outlet: e.src_outlet,
+                dst_node: next,
+                dst_inlet: 0,
+            });
+            add_post(&mut p, patch.nesting.get(&holder).cloned(), next, ty, &sel);
+            next += 3;
         }
-        let wire = |s: usize, d: usize| Edge {
-            src_node: s,
-            src_outlet: 0,
-            dst_node: d,
-            dst_inlet: 0,
-        };
-        p.edges.push(wire(next, next + 1));
-        p.edges.push(wire(next + 1, next + 2));
-        next += 3;
+        p.edges.splice(at..=at, new_edges);
     }
     p
+}
+
+/// Add the hidden `[t b]` (node `next`) -> `[inlet: expected '<ty>' but got '<sel>'(` -> `[print error]` chain of
+/// [`pd_filter_inlet_wrong`], at the canvas place `nest` (none for the root of a flat patch).
+fn add_post(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, ty: &str, sel: &str) {
+    let body = format!("inlet: expected '{ty}' but got '{sel}'");
+    let nodes = [
+        Node {
+            index: next,
+            kind: NodeKind::Object,
+            name: "t".to_string(),
+            args: vec![Arg::Sym("b".into())],
+            body: vec!["b".to_string()],
+        },
+        Node {
+            index: next + 1,
+            kind: NodeKind::Placeholder,
+            name: "msg".to_string(),
+            args: Vec::new(),
+            body: body.split(' ').map(str::to_string).collect(),
+        },
+        Node {
+            index: next + 2,
+            kind: NodeKind::Object,
+            name: "print".to_string(),
+            args: vec![Arg::Sym("error".into())],
+            body: vec!["error".to_string()],
+        },
+    ];
+    for n in nodes {
+        if let Some(m) = nest {
+            p.nesting.insert(n.index, m);
+        }
+        p.nodes.push(n);
+    }
+    let wire = |s: usize, d: usize| Edge {
+        src_node: s,
+        src_outlet: 0,
+        dst_node: d,
+        dst_inlet: 0,
+    };
+    p.edges.push(wire(next, next + 1));
+    p.edges.push(wire(next + 1, next + 2));
 }
 
 /// libpd / pdlang mode: a control receive ([`receive_send_edges`]) into the left inlet of `lop~` / `hip~` / `bp~` /
