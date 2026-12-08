@@ -3,11 +3,11 @@
 //! the bang method), a float-case `route`'s `route_list` matches the list's first atom (the empty list is rejected
 //! as a bang). The prints of the static loadbang schedule, the timed path and the run-time queue against libpd's
 //! traces of the same shapes (`tests/patches/tlist/`, rows of `tests/cases/tlist.mk`), the message rule
-//! ([`super::pd_pack_floats`], [`super::super::qsim::pd_pack_floats_q`]), and hvcc mode's `__pack`, which keeps
-//! the `list` word as element 0.
-use super::super::qsim::pd_pack_floats_q;
+//! ([`super::pd_typed_in`], [`super::super::qsim::pd_typed_in_q`]), and hvcc mode's `__pack`, which keeps the
+//! `list` word as element 0.
+use super::super::qsim::{pd_typed_in_q, PdTypedInQ};
 use super::super::queue::{QAtom, QV};
-use super::pd_pack_floats;
+use super::{pd_typed_in, PdTypedIn};
 use crate::control::*;
 use crate::pdparse::CompatMode;
 
@@ -168,46 +168,39 @@ fn hvcc_pack_keeps_the_list_word_as_element_zero() {
 }
 
 #[test]
-fn float_pack_message_rule() {
+fn pack_message_methods() {
+    // The method `pd_typedmess` calls for each message (src/m_class.c at f009fd8d): `float 1 2` is `float 1`, a
+    // bare `float` is 0, `symbol 5` the empty symbol, a selector other than the four is `pack_anything`'s.
     let f = MAtom::F;
     let s = |x: &str| MAtom::Sym(x.to_string());
-    let yes: Vec<(Vec<MAtom>, usize)> = vec![
-        (vec![MAtom::Bang], 0),
-        (vec![f(1.0)], 0),
-        (vec![s("float"), f(1.0)], 0),
-        (vec![s("list")], 0),
-        (vec![s("list"), f(5.0)], 0),
-        (vec![f(1.0), f(2.0)], 0),
-        // atoms past the slot count are dropped (`obj_list` runs out of inlets)
-        (vec![f(1.0), f(2.0), s("x")], 0),
-        (vec![f(3.0)], 1),
-        (vec![s("list"), f(3.0)], 1),
-        (vec![s("float"), f(3.0)], 1),
+    let cases: Vec<(Vec<MAtom>, PdTypedIn)> = vec![
+        (vec![MAtom::Bang], PdTypedIn::Bang),
+        (vec![f(1.0)], PdTypedIn::Float(1.0)),
+        (vec![s("float"), f(1.0), f(2.0)], PdTypedIn::Float(1.0)),
+        (vec![s("float")], PdTypedIn::Float(0.0)),
+        (vec![s("float"), s("foo")], PdTypedIn::BadFloat),
+        (vec![s("symbol"), f(5.0)], PdTypedIn::Sym(s(""))),
+        (vec![s("symbol"), s("x")], PdTypedIn::Sym(s("x"))),
+        (vec![s("list")], PdTypedIn::List(vec![])),
+        (vec![s("list"), s("foo")], PdTypedIn::List(vec![s("foo")])),
+        (vec![f(1.0), s("x")], PdTypedIn::List(vec![f(1.0), s("x")])),
+        (vec![s("foo"), f(1.0)], PdTypedIn::Any("foo".to_string(), vec![f(1.0)])),
     ];
-    for (m, i) in &yes {
-        assert!(pd_pack_floats(m, *i, 2), "{:?} into inlet {}", m, i);
-    }
-    let no: Vec<(Vec<MAtom>, usize)> = vec![
-        (vec![s("foo")], 0),
-        (vec![s("list"), s("foo")], 0),
-        (vec![f(1.0), s("x")], 0),
-        (vec![s("symbol"), s("x")], 0),
-        (vec![s("float"), f(1.0), f(2.0)], 0),
-        (vec![MAtom::Bang], 1),
-        (vec![f(1.0), f(2.0)], 1),
-        (vec![s("list")], 1),
-    ];
-    for (m, i) in &no {
-        assert!(!pd_pack_floats(m, *i, 2), "{:?} into inlet {}", m, i);
+    for (m, want) in cases {
+        assert_eq!(pd_typed_in(&m), Some(want), "{:?}", m);
     }
     let qf = |v: f32| QAtom::F(QV::K(v));
     let qs = |x: &str| QAtom::Sym(x.to_string());
-    assert!(pd_pack_floats_q(&[QAtom::Bang], 0, 2));
-    assert!(pd_pack_floats_q(&[qs("list")], 0, 2));
-    assert!(pd_pack_floats_q(&[qs("list"), qf(5.0)], 0, 2));
-    assert!(pd_pack_floats_q(&[qf(1.0), qf(2.0)], 0, 2));
-    assert!(pd_pack_floats_q(&[qf(3.0)], 1, 2));
-    assert!(!pd_pack_floats_q(&[qs("foo"), qf(1.0)], 0, 2));
-    assert!(!pd_pack_floats_q(&[qs("float"), qf(1.0), qf(2.0)], 0, 2));
-    assert!(!pd_pack_floats_q(&[QAtom::Bang], 1, 2));
+    assert_eq!(pd_typed_in_q(&[QAtom::Bang]), Some(PdTypedInQ::Bang));
+    assert_eq!(pd_typed_in_q(&[qs("list")]), Some(PdTypedInQ::List(vec![])));
+    assert_eq!(
+        pd_typed_in_q(&[qs("float"), qf(1.0), qf(2.0)]),
+        Some(PdTypedInQ::Float(QV::K(1.0)))
+    );
+    assert_eq!(pd_typed_in_q(&[qs("float"), qs("x")]), Some(PdTypedInQ::BadFloat));
+    assert_eq!(pd_typed_in_q(&[qs("symbol"), qs("x")]), Some(PdTypedInQ::Sym));
+    assert_eq!(
+        pd_typed_in_q(&[qs("foo"), qf(1.0)]),
+        Some(PdTypedInQ::Any("foo".to_string(), vec![qf(1.0)]))
+    );
 }

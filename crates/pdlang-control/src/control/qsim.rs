@@ -783,20 +783,50 @@ pub(super) struct LoopSnap {
 /// A [`QMemo`] key: (node, inlet, atoms, [`QSim::lprep_epoch`], [`StkState::live`]) at the send.
 type MemoKey = (usize, usize, Vec<QKAtom>, u32, bool);
 
-/// The queue's `sim::pd_pack_floats`: does a float-only `pack` of `width` slots take `msg` into `inlet` as Pd does,
-/// with no post (a bang, a float or `float <f>`, the empty list, or a list whose atoms up to the slot count are
-/// floats into the left inlet; a float into a right inlet)?
-pub(super) fn pd_pack_floats_q(msg: &[QAtom], inlet: usize, width: usize) -> bool {
-    let floats = |a: &[QAtom]| a.iter().take(width).all(|x| matches!(x, QAtom::F(_)));
-    let body = match msg {
-        [QAtom::Sym(s), rest @ ..] if s == "list" || s == "float" => rest,
-        [QAtom::Bang] if inlet == 0 => return true,
-        _ => msg,
-    };
-    match (inlet, msg.first()) {
-        (0, Some(QAtom::Sym(s))) if s == "float" => matches!(body, [QAtom::F(_)]),
-        (0, _) => floats(body),
-        _ => matches!(body, [QAtom::F(_)]),
+/// The queue's `sim::PdTypedIn`: a message as Pd's `pd_typedmess` (src/m_class.c at f009fd8d) hands it to a
+/// float-only `pack` ([`pd_typed_in_q`]). A symbol's value is not read: a float-only `pack` takes none.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PdTypedInQ {
+    /// A bang, or a `bang` message.
+    Bang,
+    /// A float, `float <f> ...` or a bare `float` (0).
+    Float(QV),
+    /// A `symbol` message.
+    Sym,
+    /// A list's atoms: `list ...`, or two atoms or more led by a float.
+    List(Vec<QAtom>),
+    /// Another selector and its atoms.
+    Any(String, Vec<QAtom>),
+    /// `float` whose first argument is not a float: Pd's `badarg` post, no call.
+    BadFloat,
+}
+
+/// The method Pd calls for `msg` ([`PdTypedInQ`]); `None` for a message whose selector is a run-time symbol.
+pub(super) fn pd_typed_in_q(msg: &[QAtom]) -> Option<PdTypedInQ> {
+    Some(match msg {
+        [] | [QAtom::Bang, ..] => PdTypedInQ::Bang,
+        [QAtom::F(v)] => PdTypedInQ::Float(v.clone()),
+        [QAtom::F(_), ..] => PdTypedInQ::List(msg.to_vec()),
+        [QAtom::Sym(s), rest @ ..] => match s.as_str() {
+            "bang" => PdTypedInQ::Bang,
+            "float" => match rest.first() {
+                None => PdTypedInQ::Float(QV::K(0.0)),
+                Some(QAtom::F(v)) => PdTypedInQ::Float(v.clone()),
+                Some(_) => PdTypedInQ::BadFloat,
+            },
+            "symbol" => PdTypedInQ::Sym,
+            "list" => PdTypedInQ::List(rest.to_vec()),
+            _ => PdTypedInQ::Any(s.clone(), rest.to_vec()),
+        },
+        [QAtom::Id(_), ..] => return None,
+    })
+}
+
+/// One of Pd's console errors (`text`, its words split at spaces) as the queue's `error` print.
+fn pd_error_qpost(text: &str) -> QStmt {
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: text.split(' ').map(|w| QAtom::Sym(w.to_string())).collect(),
     }
 }
 
@@ -2691,13 +2721,13 @@ impl<'a> QSim<'a> {
         if n.name == PD_ROUTE1 && n.kind == NodeKind::Object {
             return self.pd_route1_q(node, n, inlet, msg, out, depth);
         }
-        // A float-only pd-mode `pack` is Pd's on the messages Pd takes without a post ([`pd_pack_floats_q`]), so a
-        // `list` selector's atoms spread over its slots; its other messages keep hvcc's `__pack` arm.
-        if n.name == HV_PACK
-            && self.p.compat.follows_pd()
-            && (pd_pack_has_sym_slot(n) || pd_pack_floats_q(msg, inlet, n.args.len()))
-        {
-            return self.pd_pack_q(node, n, inlet, msg, out, depth);
+        // A pd-mode `pack` is Pd's: with a symbol slot [`QSim::pd_pack_q`], float-only [`QSim::pd_pack_float_q`]
+        // (a `list` selector's atoms spread over its slots, a message of another type is Pd's post).
+        if n.name == HV_PACK && self.p.compat.follows_pd() {
+            if pd_pack_has_sym_slot(n) {
+                return self.pd_pack_q(node, n, inlet, msg, out, depth);
+            }
+            return self.pd_pack_float_q(node, n, inlet, msg, out, depth);
         }
         if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
             // An embedded `soundfiler read` (soundfiler.rs): Pd's posts, then the info list, then the frames, all
@@ -2955,6 +2985,116 @@ impl<'a> QSim<'a> {
             return Ok(());
         }
         unreachable!("send_msg_box: not a message box")
+    }
+
+    /// libpd / pdlang mode: Pd's float-only `pack` (src/x_connective.c `pack_*` at f009fd8d), a state cell per slot,
+    /// each starting as its argument (`pack_new`). A bang outputs the slots; a float sets slot 0 and outputs; a list
+    /// (or another selector, then its atoms) is `obj_list` (src/m_obj.c): atoms 1.. into the cold inlets (extra
+    /// atoms dropped), then atom 0 into the left inlet, the empty list the bang method. A symbol into the left
+    /// inlet is Pd's "pack_symbol: wrong type" post with no output; a cold inlet ([`QSim::pd_pack_cold_q`]) takes a
+    /// float only. Every choice is by the atoms' types, which the queue knows at compile time.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_pack_float_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let width = n.args.len();
+        if inlet >= width {
+            return Err(cerr(n, &format!("`pack` has no inlet {}", inlet)));
+        }
+        let mut cells = Vec::with_capacity(width);
+        for (i, a) in n.args.iter().enumerate() {
+            if let Some(c) = self.pack_cells.get(&(node, i)) {
+                cells.push(*c);
+                continue;
+            }
+            let c = self.cells.len() as u32;
+            self.cells
+                .push(super::c_float_literal(a.as_num().unwrap_or(0.0)));
+            self.pack_cells.insert((node, i), c);
+            cells.push(c);
+        }
+        let Some(inp) = pd_typed_in_q(msg) else {
+            return Err(cerr(n, super::symvals::PD_PACK_MSG_REFUSAL));
+        };
+        if inlet > 0 {
+            return self.pd_pack_cold_q(cells[inlet], &inp, out);
+        }
+        let head = match inp {
+            PdTypedInQ::Bang => None,
+            PdTypedInQ::Float(v) => Some(QAtom::F(v)),
+            PdTypedInQ::Sym => Some(QAtom::Sym(String::new())),
+            PdTypedInQ::BadFloat => {
+                let words = super::msg::pd_badarg_words("pack", "float").join(" ");
+                return self.push(out, pd_error_qpost(&words));
+            }
+            PdTypedInQ::List(atoms) => self.pd_pack_spread_q(&cells, atoms, out)?,
+            PdTypedInQ::Any(sel, rest) => {
+                let atoms = std::iter::once(QAtom::Sym(sel)).chain(rest).collect();
+                self.pd_pack_spread_q(&cells, atoms, out)?
+            }
+        };
+        match head {
+            Some(QAtom::F(v)) => self.push(out, QStmt::Store(cells[0], v))?,
+            Some(_) => return self.push(out, pd_error_qpost("pack_symbol: wrong type")),
+            None => {}
+        }
+        let mut m = Vec::with_capacity(width);
+        for c in &cells {
+            m.push(QAtom::F(self.let_(out, QE::Load(*c))?));
+        }
+        self.emit(node, 0, &m, out, depth)
+    }
+
+    /// `obj_list` of a non-empty list `atoms` into a float-only `pack` ([`QSim::pd_pack_float_q`]): atoms 1.. into
+    /// the cold inlets of `cells` (the atoms past the last dropped); returns atom 0, for the left inlet (`None`: the
+    /// empty list, `pd_emptylist`'s bang).
+    fn pd_pack_spread_q(
+        &mut self,
+        cells: &[u32],
+        atoms: Vec<QAtom>,
+        out: &mut Vec<QStmt>,
+    ) -> Result<Option<QAtom>, String> {
+        for (i, a) in atoms.iter().enumerate().take(cells.len()).skip(1) {
+            let inp = match a {
+                QAtom::F(v) => PdTypedInQ::Float(v.clone()),
+                _ => PdTypedInQ::Sym,
+            };
+            self.pd_pack_cold_q(cells[i], &inp, out)?;
+        }
+        Ok(atoms.into_iter().next())
+    }
+
+    /// A message `inp` into a float-only `pack`'s cold inlet (`floatinlet_new`, src/m_obj.c at f009fd8d), its slot
+    /// `cell`: a float or a one-float list is stored; any other message is the inlet's `inlet_wrong`, Pd's "inlet:
+    /// expected 'float' but got '<selector>'" post (`bang`, `symbol`, `list` or the selector), and stores nothing.
+    fn pd_pack_cold_q(
+        &mut self,
+        cell: u32,
+        inp: &PdTypedInQ,
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let sel = match inp {
+            PdTypedInQ::Float(v) => return self.push(out, QStmt::Store(cell, v.clone())),
+            PdTypedInQ::List(a) => match a.as_slice() {
+                [QAtom::F(v)] => return self.push(out, QStmt::Store(cell, v.clone())),
+                _ => "list",
+            },
+            PdTypedInQ::BadFloat => {
+                let words = super::msg::pd_badarg_words("inlet", "float").join(" ");
+                return self.push(out, pd_error_qpost(&words));
+            }
+            PdTypedInQ::Bang => "bang",
+            PdTypedInQ::Sym => "symbol",
+            PdTypedInQ::Any(s, _) => s.as_str(),
+        };
+        let text = format!("inlet: expected 'float' but got '{}'", sel);
+        self.push(out, pd_error_qpost(&text))
     }
 
     /// libpd / pdlang mode: `message_set` (src/g_text.c) on message box `node`: its atoms become `args` (already
