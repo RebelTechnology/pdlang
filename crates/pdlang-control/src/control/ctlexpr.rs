@@ -14,7 +14,11 @@
 //!
 //! libpd / pdlang mode: vanilla Pd's x_vexp semantics
 //! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
-//! output first, outlet k = expression k); the same inlet rules.
+//! output first, outlet k = expression k); the same inlet rules. A bare name is Pd's `value` variable: a patch
+//! with a `value` box builds on the run-time control queue, where each name with a box reads (and `NAME = e`
+//! stores) the name's one value cell, loaded into an extra `$f` slot of the expression ([`bind_q`]); a name with
+//! no box (always so on the static fold) reads an int 0 after Pd's two `error` posts (`ex_error`); `sys_idx` reads
+//! an int 0.
 //!
 //! A NaN result is output like any other value (the oracle's NaN rule: a NaN equals
 //! any NaN). `copysign` whose sign
@@ -110,8 +114,8 @@ pub(super) fn expr_atoms_pd(n: &Node) -> Vec<String> {
 /// diagnostic. The class check (`classes.rs`) and [`check_expr_boxes`] both call it in the patch's mode.
 pub(crate) fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
     if pd {
-        let b = expr::parse_box(&expr_atoms_pd(n), Profile::Control)
-            .map_err(|e| xerr(n, &pdfold::pd_parse_err(e)))?;
+        let b =
+            expr::parse_box_pd(&expr_atoms_pd(n)).map_err(|e| xerr(n, &pdfold::pd_parse_err(e)))?;
         pdfold::check(&b.exprs).map_err(|e| xerr(n, &e))?;
         return Ok(b);
     }
@@ -120,6 +124,44 @@ pub(crate) fn expr_box_in(n: &Node, pd: bool) -> Result<ExprBox, String> {
         cfold::ty(e).map_err(|e| xerr(n, &e))?;
     }
     Ok(b)
+}
+
+/// A read of a name no `value` box has, in a box whose Pd post of its text a print line does not carry (a `;`).
+pub(crate) const PD_EXPR_NOVAR_POST: &str = "a read of a name no `value` box of the patch has, in a box whose text \
+     holds a `\\;` (Pd posts the box text over several lines with its \"no such var\" error): not built for vanilla \
+     Pd's control expr in this mode";
+
+/// A read of a name no `value` box has inside an `if` branch, on the run-time control queue.
+pub(crate) const PD_EXPR_NOVAR_IF: &str = "a read of a name no `value` box of the patch has, inside an `if` branch \
+     (Pd's \"no such var\" post depends on the branch taken): not built on the run-time control queue for vanilla \
+     Pd's control expr";
+
+/// A bare name in a patch where a nameless `value` is renamed at run time.
+pub(crate) const PD_EXPR_NAME_SWITCH: &str = "a bare name in a control `expr` of a patch with a nameless `value` \
+     whose name inlet is connected (the name's box may be made at run time): not built for vanilla Pd's control \
+     expr in this mode";
+
+/// The `error` print words of Pd's "no such var" posts for the names `reads` (1-based [`ExprBox::names`]
+/// indices) in their order, two lines each; `Err` when the box text does not fit a print line.
+fn novar_prints(n: &Node, b: &ExprBox, reads: &[u32]) -> Result<Vec<Vec<String>>, String> {
+    let text = pdfold::exp_string(&expr_atoms_pd(n));
+    let mut out = Vec::new();
+    for k in reads {
+        let name = &b.names[*k as usize - 1];
+        let [a, c] = pdfold::novar_post(&text, name)
+            .ok_or_else(|| cerr(n, &format!("expr: {}", PD_EXPR_NOVAR_POST)))?;
+        out.push(a);
+        out.push(c);
+    }
+    Ok(out)
+}
+
+/// Whether a `value` box of the patch has the name `name` (the queue keeps its float in one cell per name).
+fn value_box_named(patch: &Patch, name: &str) -> bool {
+    patch
+        .nodes
+        .iter()
+        .any(|m| super::desugar::pd_value_name(m).as_deref() == Some(name))
 }
 
 /// The plan-time checks of every `expr` box: it parses, and every connection uses one of its
@@ -168,7 +210,9 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let pd = self.p.compat.follows_pd();
         let b = expr_box_in(n, pd)?;
-        for e in &b.exprs {
+        let names = self.expr_names(n, &b)?;
+        let bound: Vec<expr::Ex> = b.exprs.iter().map(|e| bind_q(e, &b, &names)).collect();
+        for e in &bound {
             if pd {
                 pdfold::check_rt(e)
             } else {
@@ -204,17 +248,43 @@ impl<'a> QSim<'a> {
             }
         }
         let k = b.exprs.len();
+        // The inlet cells, then each bound name's `value` cell (the slots `bind_q` reads as `$f`).
+        let value_cells: Vec<u32> = names.iter().filter_map(|x| *x).collect();
         let load = |s: &mut Self, out: &mut Vec<QStmt>| -> Result<Vec<QV>, String> {
             (0..b.inlets as u32)
-                .map(|i| s.let_(out, QE::Load(c0 + i)))
+                .map(|i| c0 + i)
+                .chain(value_cells.iter().copied())
+                .map(|c| s.let_(out, QE::Load(c)))
                 .collect()
         };
         if pd {
             // Pd's `expr_bang`: expression k-1 evaluated (Pd's semantics, QE::PdExpr) and
             // output, then k-2 (its loads see what that output fed back), ...
+            let missing = |m: u32| {
+                names[m as usize - 1].is_none() && b.names[m as usize - 1] != pdfold::SYS_IDX
+            };
             for o in (0..k).rev() {
+                let reads = pdfold::name_reads(&b.exprs[o], &missing)
+                    .map_err(|_| cerr(n, &format!("expr: {}", PD_EXPR_NOVAR_IF)))?;
+                for words in novar_prints(n, &b, &reads)? {
+                    let atoms = words.into_iter().map(QAtom::Sym).collect();
+                    self.push(
+                        out,
+                        QStmt::Print {
+                            label: "error".to_string(),
+                            atoms,
+                        },
+                    )?;
+                }
                 let xs = load(self, out)?;
-                let v = self.let_(out, QE::PdExpr(Box::new(b.exprs[o].clone()), xs))?;
+                let v = self.let_(out, QE::PdExpr(Box::new(bound[o].clone()), xs))?;
+                if let Some(s) = b.stores.get(o).copied().flatten() {
+                    // `max_ex_var_store`: the stored float is the value's, the expression's result `e`'s.
+                    let cell = names[s as usize - 1].ok_or_else(|| {
+                        cerr(n, &format!("expr: {}", pdfold::PD_EXPR_STORE_NOVAR))
+                    })?;
+                    self.push(out, QStmt::Store(cell, v.clone()))?;
+                }
                 self.emit(node, o, &[QAtom::F(v)], out, depth)?;
             }
         } else {
@@ -227,6 +297,47 @@ impl<'a> QSim<'a> {
         }
         Ok(())
     }
+
+    /// Per bare name of the box ([`ExprBox::names`]), the queue cell of its `value` float (one cell per name,
+    /// `send_pd_value`'s), or `None` for a name no `value` box has (and `sys_idx`).
+    fn expr_names(&mut self, n: &Node, b: &ExprBox) -> Result<Vec<Option<u32>>, String> {
+        if b.names.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self
+            .p
+            .nodes
+            .iter()
+            .any(|m| super::symvals::is_pd_value_switch(self.p, m))
+        {
+            return Err(cerr(n, &format!("expr: {}", PD_EXPR_NAME_SWITCH)));
+        }
+        let mut out = Vec::new();
+        for name in &b.names {
+            out.push(
+                if name != pdfold::SYS_IDX && value_box_named(self.p, name) {
+                    Some(self.cell(super::pd_value_cell_node(self.p, name, n.index), 0.0))
+                } else {
+                    None
+                },
+            );
+        }
+        Ok(out)
+    }
+}
+
+/// `e` with its bare names bound for the queue: the j-th name with a `value` cell reads the slot `$f(inlets + j + 1)`
+/// (`expr_q` loads that cell there), the others an int 0 ([`pdfold::bind_names`]).
+fn bind_q(e: &expr::Ex, b: &ExprBox, names: &[Option<u32>]) -> expr::Ex {
+    if b.names.is_empty() {
+        return e.clone();
+    }
+    let slot = |k: u32| {
+        let i = k as usize - 1;
+        names[i]?;
+        Some((b.inlets + names[..i].iter().filter(|x| x.is_some()).count() + 1) as u32)
+    };
+    pdfold::bind_names(e, &b.names, &slot)
 }
 
 impl<'a> Sim<'a> {
@@ -276,12 +387,39 @@ impl<'a> Sim<'a> {
             // Pd's `expr_bang` (x_vexp_if.c): expression k-1 is evaluated with Pd's
             // semantics (pdfold) and output on outlet k-1, then expression k-2 (which sees what that output fed
             // back into a cold inlet), ... A NaN is the value libpd computes (x86, the container's glibc).
+            // A patch with a `value` box builds on the run-time control queue, so here every bare name but `sys_idx`
+            // is one no `value` box has.
+            let mut names = Vec::new();
+            for name in &b.names {
+                if name != pdfold::SYS_IDX && value_box_named(self.patch, name) {
+                    return Err(cerr(
+                        n,
+                        &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
+                    ));
+                }
+                names.push(if name == pdfold::SYS_IDX {
+                    pdfold::PdName::Idx
+                } else {
+                    pdfold::PdName::Missing
+                });
+            }
             for o in (0..k).rev() {
+                if b.stores.get(o).copied().flatten().is_some() {
+                    return Err(cerr(n, &format!("expr: {}", pdfold::PD_EXPR_STORE_NOVAR)));
+                }
                 let snap = self.expr_args[&node].clone();
                 let mut cx = pdfold::PdCtx::default();
+                cx.names = names.clone();
                 let v = pdfold::eval(&b.exprs[o], &snap, &mut cx)
                     .map_err(|e| xerr(n, &e))?
                     .to_f32();
+                // Pd's `ex_error` posts, two per read of a name with no `value` box, before the output.
+                for words in novar_prints(n, &b, &cx.novar)? {
+                    ops.push(CtlOp::Print {
+                        label: "error".to_string(),
+                        atoms: words.into_iter().map(MAtom::Sym).collect(),
+                    });
+                }
                 self.emit(n.index, o, &[MAtom::F(v)], None, ops, depth)?;
             }
         } else {

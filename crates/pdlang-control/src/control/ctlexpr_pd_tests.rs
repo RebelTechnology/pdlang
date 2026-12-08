@@ -249,3 +249,99 @@ fn pd_mode_refuses_what_vanilla_pd_does_not_build_without_naming_hvcc() {
         Ok(vec!["o0: -1".to_string()])
     );
 }
+
+/// The static plan's prints with symbol atoms as their text (Pd's error posts).
+fn sposts(body: &str, mode: CompatMode) -> Result<Vec<String>, String> {
+    Ok(ControlPlan::build(&pt(body, mode))?
+        .expect("a control plan")
+        .all_ops()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => Some(format!(
+                "{}: {}",
+                label,
+                atoms
+                    .iter()
+                    .map(|a| match a {
+                        MAtom::F(v) => fv(*v),
+                        MAtom::Sym(s) => s.clone(),
+                        a => format!("{:?}", a),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )),
+            _ => None,
+        })
+        .collect())
+}
+
+/// loadbang -> `t b b b` -> three exprs (right to left) -> a print X<k> each, the exprs' text given.
+fn names_patch(boxes: [&str; 3]) -> String {
+    format!(
+        "#X obj 20 20 loadbang;\n#X obj 20 50 t b b b;\n#X obj 20 80 expr {};\n#X obj 20 110 expr {};\n\
+         #X obj 20 140 expr {};\n#X obj 20 170 print X1;\n#X obj 20 200 print X2;\n#X obj 20 230 print X3;\n\
+         #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n#X connect 1 1 3 0;\n#X connect 1 0 4 0;\n\
+         #X connect 2 0 5 0;\n#X connect 3 0 6 0;\n#X connect 4 0 7 0;\n",
+        boxes[0], boxes[1], boxes[2]
+    )
+}
+
+#[test]
+fn a_name_with_no_value_box_is_an_int_zero_and_pds_two_posts_on_the_static_fold() {
+    // libpd's trace of tests/patches/exprvar/exvr_novar.pd.
+    let p = names_patch(["foo + 1", "(bar + 7) / 2", "sys_idx + 1"]);
+    for mode in PD {
+        assert_eq!(
+            sposts(&p, mode).unwrap(),
+            [
+                "error: expr: 'foo + 1'",
+                "error: no such var 'foo'",
+                "X1: 1",
+                "error: expr: '(bar + 7) / 2'",
+                "error: no such var 'bar'",
+                "X2: 3",
+                "X3: 1",
+            ],
+            "{:?}",
+            mode
+        );
+    }
+    // Two reads post twice; the box text keeps Pd's `,` spacing.
+    let p = names_patch(["max(a \\, a)", "1", "2"]);
+    assert_eq!(
+        sposts(&p, CompatMode::Libpd).unwrap()[..4],
+        [
+            "error: expr: 'max(a, a)'",
+            "error: no such var 'a'",
+            "error: expr: 'max(a, a)'",
+            "error: no such var 'a'",
+        ]
+    );
+}
+
+#[test]
+fn the_static_fold_refuses_a_store_and_a_post_it_cannot_print() {
+    for (b, want) in [
+        (
+            "foo = 1",
+            "a `=` store into a name no `value` box of the patch has",
+        ),
+        ("foo \\; 1", "in a box whose text holds a `\\;`"),
+        (
+            "(foo = 1) + 2",
+            "a `=` store that is not the whole expression",
+        ),
+    ] {
+        for mode in PD {
+            let e = sposts(&names_patch([b, "1", "2"]), mode).unwrap_err();
+            assert!(e.contains(want), "{:?} {}: {}", mode, b, e);
+            assert!(!e.contains("hvcc"), "{}", e);
+        }
+    }
+    // hvcc mode: the bare symbol stays refused with hvcc's text.
+    let e = sposts(&names_patch(["foo + 1", "1", "2"]), CompatMode::Hvcc).unwrap_err();
+    assert!(
+        e.contains("a bare symbol is not supported by hvcc"),
+        "{}",
+        e
+    );
+}

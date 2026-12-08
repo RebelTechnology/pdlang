@@ -242,3 +242,109 @@ fn a_constant_undefined_operand_is_refused_on_the_queue() {
         e
     );
 }
+
+const PDM: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+/// The queue plan's prints with symbol atoms as their text.
+fn qposts(body: &str, mode: CompatMode) -> Result<Vec<String>, String> {
+    Ok(build_queue(&pt(body, mode))?
+        .run(48000.0, 2400)
+        .into_iter()
+        .map(|(_, label, atoms)| {
+            let v: Vec<String> = atoms
+                .iter()
+                .map(|a| match a {
+                    TVal::F(f) => format!("{}", f),
+                    TVal::S(s) => s.clone(),
+                    a => format!("{:?}", a),
+                })
+                .collect();
+            format!("{}: {}", label, v.join(" "))
+        })
+        .collect())
+}
+
+/// loadbang -> `del 1` -> `t b b b`, right to left: `[N(` into box 0, a bang into box 1, a bang into
+/// `[value foo]`; box 0's outlet 0 to `print A`, box 1's outlets to `print B0` / `print B1`, the value to `print V`.
+fn store_patch(n: &str, b0: &str, b1: &str) -> String {
+    format!(
+        "#X obj 20 10 loadbang;\n#X obj 20 30 del 1;\n#X obj 20 50 t b b b;\n#X msg 20 80 {};\n\
+         #X obj 20 110 expr {};\n#X obj 20 140 expr {};\n#X obj 20 170 value foo;\n#X obj 20 200 print A;\n\
+         #X obj 20 230 print B0;\n#X obj 20 260 print B1;\n#X obj 20 290 print V;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 2 2 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 7 0;\n\
+         #X connect 2 1 5 0;\n#X connect 5 0 8 0;\n#X connect 5 1 9 0;\n#X connect 2 0 6 0;\n\
+         #X connect 6 0 10 0;\n",
+        n, b0, b1
+    )
+}
+
+#[test]
+fn value_reads_and_stores_on_the_queue_are_pds() {
+    // libpd's trace of tests/patches/exprvar/exvr_store_q.pd: `foo * 2` (evaluated first) reads the stored 4.5, then
+    // the int `7 / 2` is stored as 3.
+    let p = store_patch("4", "foo = $f1 + 0.5", "foo = 7 / 2 \\; foo * 2");
+    for mode in PDM {
+        assert_eq!(
+            qposts(&p, mode).unwrap(),
+            ["A: 4.5", "B1: 9", "B0: 3", "V: 3"],
+            "{:?}",
+            mode
+        );
+    }
+    // A stored int is the value's float: `foo / 2` divides as a float; `sys_idx` is 0.
+    let p = store_patch("0", "foo = 7", "foo / 2 \\; sys_idx");
+    assert_eq!(
+        qposts(&p, CompatMode::Libpd).unwrap(),
+        ["A: 7", "B1: 0", "B0: 3.5", "V: 7"]
+    );
+    // A bound name in an `if` branch reads its cell.
+    let p = store_patch("5", "foo = $f1", "if(foo > 1 \\, foo \\, 0.5) * 2 \\; 0");
+    assert_eq!(
+        qposts(&p, CompatMode::Pdlang).unwrap(),
+        ["A: 5", "B1: 0", "B0: 10", "V: 5"]
+    );
+}
+
+/// loadbang -> `del 1` -> `t b b`: `[5(` into `[value foo]`, then a bang into the expr -> `print X`.
+fn novar_patch(b: &str) -> String {
+    format!(
+        "#X obj 20 10 loadbang;\n#X obj 20 30 del 1;\n#X obj 20 50 t b b;\n#X msg 20 80 5;\n\
+         #X obj 20 110 value foo;\n#X obj 20 140 expr {};\n#X obj 20 170 print X;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 2 1 3 0;\n#X connect 3 0 4 0;\n#X connect 2 0 5 0;\n\
+         #X connect 5 0 6 0;\n",
+        b
+    )
+}
+
+#[test]
+fn a_missing_name_on_the_queue_posts_and_reads_an_int_zero() {
+    // libpd's trace of tests/patches/exprvar/exvr_novar_q.pd's first box.
+    for mode in PDM {
+        assert_eq!(
+            qposts(&novar_patch("bar + foo"), mode).unwrap(),
+            [
+                "error: expr: 'bar + foo'",
+                "error: no such var 'bar'",
+                "X: 5"
+            ]
+        );
+        // `(bar + 7) / 2`: int division of the int 0.
+        assert_eq!(
+            qposts(&novar_patch("(bar + 7) / 2"), mode).unwrap()[2],
+            "X: 3"
+        );
+    }
+    for (b, want) in [
+        ("if(foo \\, bar \\, 1)", "inside an `if` branch"),
+        (
+            "bar = 1",
+            "a `=` store into a name no `value` box of the patch has",
+        ),
+        ("bar \\; 1", "in a box whose text holds a `\\;`"),
+    ] {
+        for mode in PDM {
+            let e = qposts(&novar_patch(b), mode).unwrap_err();
+            assert!(e.contains(want), "{:?} {}: {}", mode, b, e);
+        }
+    }
+}

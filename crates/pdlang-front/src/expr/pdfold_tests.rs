@@ -49,3 +49,76 @@ fn dofact_is_libpd_s_vectorised_product() {
     assert!(!differ.is_empty());
     assert!(dofact(35).is_infinite() && dofact(1000).is_infinite());
 }
+
+fn pbox(s: &str) -> crate::expr::ExprBox {
+    let a: Vec<String> = s.split(' ').map(str::to_string).collect();
+    crate::expr::parse_box_pd(&a).unwrap()
+}
+
+#[test]
+fn a_value_read_is_a_float_a_missing_name_an_int_zero_with_its_posts() {
+    // `(foo + 7) / 2`: a value's float divides as a float; a missing name's int 0 as an int (p139-style probe
+    // exvr_novar: Pd prints 3).
+    let b = pbox("(foo + 7) / 2");
+    let mut cx = PdCtx {
+        names: vec![PdName::Val(0.0)],
+        ..PdCtx::default()
+    };
+    assert_eq!(eval(&b.exprs[0], &[], &mut cx), Ok(PVal::F(3.5)));
+    assert!(cx.novar.is_empty());
+    let mut cx = PdCtx {
+        names: vec![PdName::Missing],
+        ..PdCtx::default()
+    };
+    assert_eq!(eval(&b.exprs[0], &[], &mut cx), Ok(PVal::I(3)));
+    assert_eq!(cx.novar, [1]);
+    // Every read posts, in evaluation order; `if` reads only its taken branch; `sys_idx` is an int 0, no post.
+    let b = pbox("a + b + a + if(0, b, c) + sys_idx");
+    let mut cx = PdCtx {
+        names: vec![
+            PdName::Missing,
+            PdName::Missing,
+            PdName::Missing,
+            PdName::Idx,
+        ],
+        ..PdCtx::default()
+    };
+    assert_eq!(eval(&b.exprs[0], &[], &mut cx), Ok(PVal::I(0)));
+    assert_eq!(cx.novar, [1, 2, 1, 3]);
+    // The queue's static census of the same reads refuses one inside a branch.
+    assert!(name_reads(&b.exprs[0], &|k| k < 4).is_err());
+    assert_eq!(name_reads(&b.exprs[0], &|k| k == 1), Ok(vec![1, 1]));
+}
+
+#[test]
+fn bound_names_read_float_slots_or_an_int_zero() {
+    let b = pbox("foo / 2 + bar + sys_idx");
+    // foo -> $f3 (a value cell's slot), bar missing -> int 0, sys_idx -> int 0 whatever the slot says.
+    let e = bind_names(&b.exprs[0], &b.names, &|k| (k != 2).then_some(k + 2));
+    assert_eq!(e.sexp(), "((($f3 / 2) + 0) + 0)");
+    assert_eq!(
+        eval(&e, &[0.0, 0.0, 7.0], &mut PdCtx::default()),
+        Ok(PVal::F(3.5))
+    );
+}
+
+#[test]
+fn the_box_text_of_pds_no_such_var_post() {
+    let atoms = |s: &str| -> Vec<String> { s.split(' ').map(str::to_string).collect() };
+    assert_eq!(exp_string(&atoms("(bar + 7) / 2")), "(bar + 7) / 2");
+    assert_eq!(exp_string(&atoms("max(foo \\, 2)")), "max(foo, 2)");
+    assert_eq!(exp_string(&atoms("foo \\; 1")), "foo;\n1");
+    assert_eq!(
+        novar_post("foo + 1", "foo"),
+        Some([
+            vec!["expr:".to_string(), "'foo".into(), "+".into(), "1'".into()],
+            vec![
+                "no".to_string(),
+                "such".into(),
+                "var".into(),
+                "'foo'".into()
+            ],
+        ])
+    );
+    assert_eq!(novar_post("foo;\n1", "foo"), None);
+}

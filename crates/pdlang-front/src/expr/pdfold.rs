@@ -24,11 +24,15 @@
 //! * Output: an int is converted to `t_float`. `expr_bang` evaluates the LAST expression, outputs it, then the one
 //!   before it (outlet k = expression k).
 //!
-//! Refused (an `Err` naming the construct): what this fold does not build -- `$s` / tables / strings / `=` stores,
+//! * A bare name is Pd's `value` variable (`max_ex_var`): the float its `value` boxes share; with no such box an
+//!   int 0 and two "no such var" error posts per read ([`PdName`], [`novar_post`]); `sys_idx` an int 0. A store
+//!   `NAME = e` (a whole expression, [`super::ExprBox::stores`]) sets the value and gives `e`'s value and type.
+//!
+//! Refused (an `Err` naming the construct): what this fold does not build -- `$s` / tables / strings / other `=` stores,
 //! Pd's functions hvcc's grammar does not parse (`random`, `hypot`, the string and table functions), `drem` (not in
 //! Pd 0.56's table) -- and an x86 `idiv` trap (`LONG_MIN / -1`, `INT_MIN % -1`).
 
-use super::{BinOp, Ex, ExprError, Lit, UnOp, VarKind};
+use super::{BinOp, Ex, ExprError, Lit, Loc, UnOp, VarKind};
 
 #[cfg(test)]
 #[path = "pdfold_tests.rs"]
@@ -83,6 +87,12 @@ pub fn pd_parse_err(e: ExprError) -> ExprError {
         )
     } else if m.starts_with("an empty expression") {
         "an empty expression".to_string()
+    } else if let (Some(name), true) = (m.split('`').nth(1), m.contains("(a bare symbol")) {
+        // A bare name outside a control `expr` (whose pd-mode parse takes it, `parse_box_pd`).
+        format!(
+            "the `value` variable `{}` (a bare name): {}",
+            name, PD_EXPR_NOT_BUILT
+        )
     } else {
         let core = [
             " is not supported",
@@ -207,10 +217,147 @@ pub fn fmt_g(x: f32) -> String {
     }
 }
 
+/// What a bare name ([`VarKind::N`]) of a control `expr` reads in vanilla Pd (`max_ex_var`, x_vexp_if.c).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PdName {
+    /// The float its `value` boxes share (`value_getfloat`).
+    Val(f32),
+    /// No `value` box has the name: an int 0, and Pd posts "no such var" ([`PdCtx::novar`]).
+    Missing,
+    /// `sys_idx`: the sample index, an int 0 in a control `expr` (`expr_bang` evaluates at index 0).
+    Idx,
+}
+
+/// The name Pd reads as the sample index before any `value` (`max_ex_var`).
+pub const SYS_IDX: &str = "sys_idx";
+
+/// A store into a name no `value` box has: Pd posts "no such var" and abandons the rest of the expression
+/// (`eval_store` returns no node).
+pub const PD_EXPR_STORE_NOVAR: &str =
+    "a `=` store into a name no `value` box of the patch has (Pd posts \"no such \
+     var\" and abandons the expression): not built for vanilla Pd's control expr in this mode";
+
+/// Pd's `exp_string` of a box (`binbuf_gettext` of its atoms, [`fmt_g`] numbers already): the atoms joined by
+/// spaces, a `,` / `;` atom closing up to the atom before it, a space after a `,` and a newline after a `;`, the
+/// trailing space dropped. `atoms` are the file's (a `\,` / `\;` is a separator atom).
+pub fn exp_string(atoms: &[String]) -> String {
+    let mut s = String::new();
+    for a in atoms {
+        let (sep, text) = match a.as_str() {
+            "\\," | "," => (Some(' '), ","),
+            "\\;" | ";" => (Some('\n'), ";"),
+            t => (None, t),
+        };
+        if sep.is_some() && s.ends_with(' ') {
+            s.pop();
+        }
+        s.push_str(text);
+        s.push(sep.unwrap_or(' '));
+    }
+    if s.ends_with(' ') {
+        s.pop();
+    }
+    s
+}
+
+/// The two lines Pd's `ex_error` posts for a read of a name with no `value` box (`max_ex_var`): `expr: '<box
+/// text>'` and `no such var '<name>'`, each as the words of an `error` print. `None` when the box text holds a
+/// newline (a `;` atom) or a backslash, which a print line does not carry.
+pub fn novar_post(text: &str, name: &str) -> Option<[Vec<String>; 2]> {
+    if text.contains(['\n', '\\']) || text.contains("  ") {
+        return None;
+    }
+    let first = format!("expr: '{}'", text);
+    let second = format!("no such var '{}'", name);
+    Some([first, second].map(|l| l.split(' ').map(str::to_string).collect()))
+}
+
+/// `e` with every bare name bound for the run-time control queue: a name `slot` maps to `Some(k)` reads the
+/// inlet-like float slot `$fk` (the queue loads the name's `value` cell there); `sys_idx` and a name with no
+/// `value` box read an int 0 (`slot` gives `None`; Pd's "no such var" post is the caller's).
+pub fn bind_names(e: &Ex, names: &[String], slot: &dyn Fn(u32) -> Option<u32>) -> Ex {
+    let b = |x: &Ex| bind_names(x, names, slot);
+    match e {
+        Ex::Var {
+            kind: VarKind::N,
+            n,
+            loc,
+            ..
+        } => match slot(*n).filter(|_| names[*n as usize - 1] != SYS_IDX) {
+            Some(k) => Ex::Var {
+                kind: VarKind::F,
+                n: k,
+                idx: None,
+                loc: *loc,
+            },
+            None => Ex::Num {
+                lit: Lit::Int(0),
+                loc: *loc,
+            },
+        },
+        Ex::Num { .. } | Ex::Var { .. } => e.clone(),
+        Ex::Un { op, e: x, loc } => Ex::Un {
+            op: *op,
+            e: Box::new(b(x)),
+            loc: *loc,
+        },
+        Ex::Bin { op, l, r, loc } => Ex::Bin {
+            op: *op,
+            l: Box::new(b(l)),
+            r: Box::new(b(r)),
+            loc: *loc,
+        },
+        Ex::Call { f, args, loc } => Ex::Call {
+            f,
+            args: args.iter().map(b).collect(),
+            loc: *loc,
+        },
+    }
+}
+
+/// The reads of the bare names `pick` selects that `e` makes whatever its inputs, in Pd's evaluation order (left
+/// operand first, a call's arguments in order): `Err` with the location of a selected read inside an `if` branch
+/// (`ex_if` evaluates one branch, known only at run time).
+pub fn name_reads(e: &Ex, pick: &dyn Fn(u32) -> bool) -> Result<Vec<u32>, Loc> {
+    fn go(e: &Ex, pick: &dyn Fn(u32) -> bool, out: &mut Vec<u32>, cond: bool) -> Result<(), Loc> {
+        match e {
+            Ex::Var {
+                kind: VarKind::N,
+                n,
+                loc,
+                ..
+            } if pick(*n) => {
+                if cond {
+                    return Err(*loc);
+                }
+                out.push(*n);
+                Ok(())
+            }
+            Ex::Num { .. } | Ex::Var { .. } => Ok(()),
+            Ex::Un { e: x, .. } => go(x, pick, out, cond),
+            Ex::Bin { l, r, .. } => {
+                go(l, pick, out, cond)?;
+                go(r, pick, out, cond)
+            }
+            Ex::Call { f, args, .. } => args
+                .iter()
+                .enumerate()
+                .try_for_each(|(i, a)| go(a, pick, out, cond || (*f == "if" && i > 0))),
+        }
+    }
+    let mut out = Vec::new();
+    go(e, pick, &mut out, false)?;
+    Ok(out)
+}
+
 /// One evaluation's side effects: whether a zero divisor was met (Pd's `ex_dzdetect`).
 #[derive(Default, Debug)]
 pub struct PdCtx {
     pub(crate) dz: bool,
+    /// What each bare name of the box ([`super::ExprBox::names`], by index) reads.
+    pub names: Vec<PdName>,
+    /// The names (1-based indices) read with no `value` box, in evaluation order: one "no such var" post each.
+    pub novar: Vec<u32>,
     /// At run time (the queue's reference machine): the `idiv` traps get defined results instead of an `Err`.
     pub(crate) rt: bool,
 }
@@ -262,6 +409,8 @@ pub fn check(exprs: &[Ex]) -> Result<(), ExprError> {
         for (k, n, loc) in vs {
             match k {
                 VarKind::F | VarKind::I => {}
+                // A `value` variable is no inlet: it has no inlet type.
+                VarKind::N => continue,
                 _ => return Err(ExprError::at(loc, PD_EXPR_SYMBOL_REFUSAL)),
             }
             match seen.iter().find(|(m, _)| *m == n) {
@@ -306,6 +455,20 @@ fn check_nodes(e: &Ex) -> Result<(), ExprError> {
 pub fn eval(e: &Ex, args: &[f32], cx: &mut PdCtx) -> Result<PVal, ExprError> {
     Ok(match e {
         Ex::Num { lit: l, .. } => lit(*l),
+        Ex::Var {
+            kind: VarKind::N,
+            n,
+            ..
+        } => match cx.names.get(*n as usize - 1) {
+            // `max_ex_var`: a value's float; `sys_idx` the sample index (0 in a control expr); a name with no
+            // `value` box an int 0 and Pd's "no such var" post.
+            Some(PdName::Val(v)) => PVal::F(*v),
+            Some(PdName::Idx) => PVal::I(0),
+            Some(PdName::Missing) | None => {
+                cx.novar.push(*n);
+                PVal::I(0)
+            }
+        },
         Ex::Var { kind, n, .. } => {
             let v = args.get(*n as usize - 1).copied().unwrap_or(0.0);
             match kind {
@@ -635,6 +798,7 @@ pub(crate) fn pty(e: &Ex) -> Option<PTy> {
             PVal::I(_) => PTy::I,
             PVal::F(_) => PTy::F,
         }),
+        // A `value` read (`VarKind::N`) is a float.
         Ex::Var { kind, .. } => Some(if *kind == VarKind::I { PTy::I } else { PTy::F }),
         Ex::Un { e: x, .. } => pty(x),
         Ex::Bin { l, r, .. } => both(pty(l), pty(r)),

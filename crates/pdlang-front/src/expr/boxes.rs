@@ -423,7 +423,10 @@ fn fexpr_rewrite(
                 return Err(expr::ExprError::at(*loc, FEXPR_PD_CONTROL_INLET))
             }
             VarKind::V => return Err(expr::ExprError::at(*loc, expr::FEXPR_NO_V)),
-            VarKind::S => return Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_SYMBOL_REFUSAL)),
+            // An fexpr~ box parses with `parse_box`, which refuses a bare name: no `VarKind::N` reaches here.
+            VarKind::S | VarKind::N => {
+                return Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_SYMBOL_REFUSAL))
+            }
         },
         Ex::Num { .. } => e.clone(),
         Ex::Un { op, e: x, loc } => Ex::Un {
