@@ -2,13 +2,13 @@
 
 use super::signal::{adc_channels_mode, TabFeed};
 use super::{
-    adc_out_key, arg_f32, biquad_args, bp_args_mode, catch_elem_key, cfilt_out1_key,
+    adc_out_key, arg_f32, biquad_args_mode, bp_args_mode, catch_elem_key, cfilt_out1_key,
     clip_inner_key, cos_expansion, cyclone_binop, cyclone_unop, fanin_add_key, hip_inner_key,
     hv_tab_key, is_cyclone_bitnot, is_cyclone_trig2, log2_family_checks, node_key,
     osc_signal_driven, pd_coef_key, pd_slop_key, q_lop_driven, q_phase_driven, q_vcf_driven,
-    resolve_binop_right, unop_abs_key, unop_inlet_check, vcf_inner_key, wrap_inner_key,
-    zero_inlet_key, BinRight, FilterKind, LogClass, Patch, PhasorMode, ReadKind, SendRecvPlan,
-    Signal, UnOp, IDENT_REST_INLET,
+    resolve_binop_right, resolve_hv_sym_filter, unop_abs_key, unop_inlet_check, vcf_inner_key,
+    wrap_inner_key, zero_inlet_key, BinRight, FilterKind, LogClass, Patch, PhasorMode, ReadKind,
+    SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
 use std::rc::Rc;
@@ -2260,10 +2260,14 @@ fn resolve_range(
             }
             // $1 = lower (default 0), $2 = upper (default 1), per hvcc's @hv_arg
             // defaults; a missing arg takes its default independently (clip~ 0.2
-            // -> lower 0.2, upper 1). A non-numeric arg is a hard error.
+            // -> lower 0.2, upper 1). In hvcc mode a symbol arg makes its `min~` / `max~` a
+            // two-signal binop whose unconnected right inlet reads the zero buffer (`__hv_zero_f`
+            // in hvcc's generated C), so that bound is 0. In the pd modes a non-numeric arg is a
+            // hard error.
             let bound = |i: usize, default: f64, what: &str| -> Result<f64, String> {
                 match src.args.get(i) {
                     None => Ok(default),
+                    Some(pdparse::Arg::Sym(_)) if !pd => Ok(0.0),
                     // hvcc's `__hv_var_k_f(.., <repr>f, ..)` literal.
                     Some(a) => a.as_num().map(|v| arg_f32(v) as f64).ok_or_else(|| {
                         format!("clip~ (node {}) {} arg is not a number", src.index, what)
@@ -2457,8 +2461,14 @@ fn resolve_simple_filter(
             if sig_cutoff {
                 return resolve_lop_sig(patch, src, oscs_order, lops_order, noises_order, srp);
             }
-            // $1 = cutoff fc, default 22050 (hvcc `@hv_arg $1 fc float 22050`); a
-            // non-numeric arg is a hard error. hvcc's fc is a C `float`
+            // hvcc mode, a symbol cutoff: hvcc's never-fired chain (`resolve_hv_sym_filter`).
+            if let Some(s) =
+                resolve_hv_sym_filter(patch, src, oscs_order, lops_order, noises_order, srp)?
+            {
+                return Ok(s);
+            }
+            // $1 = cutoff fc, default 22050 (hvcc `@hv_arg $1 fc float 22050`); any
+            // other non-numeric arg is a hard error. hvcc's fc is a C `float`
             // (`cVar_init_f(.., <fc>f)`), so round through f32.
             // Under -fcompat=libpd / pdlang, Pd's own lop~ (`FilterKind::PdLop`): its
             // cutoff is the A_DEFFLOAT creation arg, default 0 (d_filter.c:155-163, 237-238).
@@ -2526,8 +2536,14 @@ fn resolve_simple_filter(
                     src.index, e.dst_inlet, e.src_node
                 ));
             }
+            // hvcc mode, a symbol cutoff: hvcc's never-fired chain (`resolve_hv_sym_filter`).
+            if let Some(s) =
+                resolve_hv_sym_filter(patch, src, oscs_order, lops_order, noises_order, srp)?
+            {
+                return Ok(s);
+            }
             // $1 = cutoff fc, default 0 (hvcc `@hv_arg $1 fc float 0`; `max 1` then
-            // limits it to 1 Hz — NOT a passthrough); non-numeric => hard error.
+            // limits it to 1 Hz — NOT a passthrough); any other non-numeric => hard error.
             // hvcc's fc is a C `float` (`cVar_init_f(.., <fc>f)`): round through f32.
             let fc = match src.args.first() {
                 None => 0.0f32,
@@ -2603,6 +2619,12 @@ fn resolve_simple_filter(
                      changes (control inlets 1, 2) are out of the signal-graph scope",
                     src.index, e.dst_inlet, e.src_node
                 ));
+            }
+            // hvcc mode, a symbol fc or q: hvcc's never-fired chain (`resolve_hv_sym_filter`).
+            if let Some(s) =
+                resolve_hv_sym_filter(patch, src, oscs_order, lops_order, noises_order, srp)?
+            {
+                return Ok(s);
             }
             // In libpd / pdlang mode bp~ is Pd's own sigbp (`FilterKind::PdBp`, Pd's creation defaults).
             let pd = patch.compat.follows_pd();
@@ -3125,7 +3147,9 @@ fn resolve_biquad(
     // Generated C: `sBiquad_k_init(.., $3, $4, $5, 0, 0)` and the __hv_init
     // loadbang (timestamp 0, delivered before sample 0) sets a1/a2 =
     // `$1 * -1.0f` / `$2 * -1.0f`; missing args take the @hv_arg defaults
-    // ($3 -> 1, the rest -> 0). Folded at compile time (`biquad_args`).
+    // ($3 -> 1, the rest -> 0), a symbol $1 / $2 leaves that coefficient at the
+    // biquad's init 0. Folded at compile time (`biquad_args_mode`, validated here in
+    // the patch's mode).
     // The abstraction has ONE inlet: any edge into inlet >= 1 is a hard
     // error; a control object on inlet 0 fails in its own resolve.
     if let Some(e) = patch
@@ -3145,7 +3169,7 @@ fn resolve_biquad(
             src.index, edge.src_outlet
         ));
     }
-    biquad_args(src)?;
+    biquad_args_mode(src, patch.compat.follows_pd())?;
     let input = resolve_signal(
         patch,
         src.index,
