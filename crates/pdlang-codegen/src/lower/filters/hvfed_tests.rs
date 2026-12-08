@@ -1,6 +1,6 @@
 //! hvcc mode's fed `lop~` / `hip~` / `bp~` / `biquad~` / `clip~` with a symbol creation argument
 //! (`resolve_hv_sym_filter`, `biquad_args_mode`, `clip~`'s bound): built as hvcc builds them, while the pd modes
-//! keep refusing the box with the same text.
+//! keep refusing the box with the same text (but `biquad~`, whose symbol coefficient Pd reads as 0: lower/tests.rs).
 
 use crate::lower::*;
 use inkwell::context::Context;
@@ -92,8 +92,6 @@ fn pd_modes_keep_refusing_a_symbol_argument() {
         ("hip~ foo", "hip~ (node 1) cutoff arg is not a number"),
         ("bp~ foo", "bp~ (node 1) fc arg is not a number"),
         ("bp~ 1 foo", "bp~ (node 1) q arg is not a number"),
-        ("biquad~ foo", "biquad~ (node 1) arg 1 is not a number"),
-        ("biquad~ 1 foo", "biquad~ (node 1) arg 2 is not a number"),
         ("clip~ foo", "clip~ (node 1) lower ($1) arg is not a number"),
         (
             "clip~ 1 foo",

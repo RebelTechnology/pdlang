@@ -6062,14 +6062,16 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
     let out1 = biquad_pd(" 1 0 1").replace("#X connect 1 0 2 1;\n", "#X connect 1 1 2 1;\n");
     let e = lower(&out1).unwrap_err();
     assert!(e.contains("biquad~") && e.contains("outlet 1"), "{}", e);
-    // The pd modes (hvcc mode builds a symbol fb1 / fb2: filters/hvfed_tests.rs).
-    let e = build_module_from_graph(
+    // A symbol feedforward coefficient: hvcc mode refuses it (it builds a symbol fb1 / fb2:
+    // filters/hvfed_tests.rs); the pd modes build any symbol coefficient as Pd's 0.
+    let e = lower(&biquad_pd(" 1 0 foo")).unwrap_err();
+    assert!(e.contains("biquad~") && e.contains("not a number"), "{}", e);
+    build_module_from_graph(
         &ctx,
         "m",
         &pdparse::parse_patch(&biquad_pd(" 1 foo 1")).unwrap(),
     )
-    .unwrap_err();
-    assert!(e.contains("biquad~") && e.contains("not a number"), "{}", e);
+    .expect("the pd modes build a symbol coefficient");
     let e = lower(&biquad_pd(" 1 0 1 0 0 7")).unwrap_err();
     assert!(
         e.contains("biquad~") && e.contains("6 creation args"),
