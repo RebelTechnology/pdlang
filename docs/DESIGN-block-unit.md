@@ -1538,13 +1538,26 @@ region's run reads; each other message into a region signal object keeps its ref
 - `sends_only_clear`: a `[clear(` with arguments (`[clear 1(`), one message: `pd_typedmess` drops the atoms past those a
   method declares. A `vcf~` whose q inlet takes messages too lowers no `clear` (the run-time queue's q drive takes no
   carrier), so a `[clear(` into it is refused.
+- `receive_only_clear`: a receive every source of which (`receive_sources`) is a `sends_only_clear` box. The receive is the
+  carrier's source: the desugar wires it into the count carrier as it does a `[clear(` wired in (`desugar.rs`
+  `receive_only_meth`, `names_meth_or_clear`), so Pd's `clear` through `[s]` / `[r]` clears the state at the canvas's next
+  run, as at the root.
+- `receive_clear_and_floats`: a receive into a filter's main inlet a signal also feeds, whose sources are `sends_only_clear`
+  boxes and message boxes of one number, of both kinds. Pd calls `clear` for the first and ignores the float beside the
+  signal. The desugar (`pd_mixed_clear_receives`, before `pd_sigmeth_inlets`) replaces the receive's edge into the filter
+  with one from each `clear` box, which then feed the count carrier as boxes wired in; the floats' path ends at the receive.
+- `filter_inlet_wrong`: a message box of one message led by a plain symbol other than a number, a `$` argument or a built-in
+  selector (`[set 3(`) into a float inlet (`hip~`'s cutoff, `bp~`'s centre and q, `vcf~`'s q: `inlet_new(.., &s_float,
+  ft1)`). Pd's inlet has no method for it: `inlet_wrong` (`src/m_obj.c`) posts `inlet: expected 'float' but got '<sel>'`
+  and changes nothing. The desugar (`pd_filter_inlet_wrong`) re-points the edge into a hidden `[t b]` -> `[inlet: expected
+  'float' but got '<sel>'(` -> `[print error]`, Pd's console line in the trace; the same holds at the root.
 A float source is a box `sends_non_float` passes; a receive is one only when every box wired into a `[s NAME]` of its name is
 (`may_send_non_float`, `receive_sources`); a receive another box may send to (a `;` part, a bare `[s]`, a GUI's send name) is
 not. Still refused, by the region's existing text ("a float or message into `lop~` ... inside the reblocked canvas"): a
-`set` into a float inlet (`hip~`'s cutoff, `vcf~`'s q: Pd posts "inlet: expected 'float' but got 'set'" each time), a
-float into `hip~` / `bp~` / `vcf~`'s main inlet with no signal into it, any message other than `clear` into a filter's main
-inlet, a `clear` sent through a receive (the desugar lowers `clear` only from a message box wired in), a non-float message
-into a coefficient inlet, and every float into the complex filters' coefficients. Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
+float into `hip~` / `bp~` / `vcf~`'s main inlet with no signal into it, a receive mixing `clear` and floats into a main
+inlet no signal feeds (there the float is the inlet's scalar), any other message into a filter's main inlet, a `clear`
+through a receive into a coefficient inlet, a non-float message into `lop~`'s cutoff (a signal inlet), and every float
+into the complex filters' coefficients. Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
 both pd modes): `regfilt_lop128` (noise into `lop~ 500` at `block~ 128`), `regfilt_hip256`, `regfilt_series` (`lop~ -> hip~`
 beside an `osc~` at `block~ 256`), `regfilt_flush` (a pulse into `lop~` and `rpole~ 0.5` at `block~ 512`: output samples below
 1e-18 between the pulses, where the flush point shows), `regfilt_bp128`, `regfilt_vcf256` (an `osc~`-swept centre, both

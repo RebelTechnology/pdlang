@@ -854,6 +854,66 @@ fn vcf_q_ctl(p: &Patch, n: &pdparse::Node) -> bool {
         })
 }
 
+/// Is the control box `s` a receive that only `clear` reaches ([`receive_sources`]: one or more sources, each a
+/// [`sends_only_clear`] box)? The pd-mode desugar wires it into the filter's `clear` count carrier as it does a
+/// `[clear(` wired in (`desugar.rs` `receive_only_meth`).
+fn receive_only_clear(p: &Patch, s: &pdparse::Node) -> bool {
+    receive_sources(p, s).is_some_and(|src| {
+        !src.is_empty()
+            && src
+                .iter()
+                .all(|(i, _)| p.node(*i).is_some_and(sends_only_clear))
+    })
+}
+
+/// Is the control box `s` a receive into the left inlet of the filter `d`, a signal also into that inlet, whose
+/// sources ([`receive_sources`]) are each a [`sends_only_clear`] box or a message box of one number, of both kinds?
+/// Pd calls `clear` for the first and ignores the float beside the signal; the pd-mode desugar wires each `clear` box
+/// into the filter's count carrier in the receive's place (`desugar.rs` `pd_mixed_clear_receives`).
+fn receive_clear_and_floats(p: &Patch, s: &pdparse::Node, d: &pdparse::Node) -> bool {
+    let one_float = |n: &pdparse::Node| {
+        n.name == "msg"
+            && matches!(n.body.as_slice(), [t] if pdlang_front::pdlex::pd_float_text(t).is_some())
+    };
+    signal_into(p, d, 0)
+        && receive_sources(p, s).is_some_and(|src| {
+            let clear = src
+                .iter()
+                .filter(|(i, _)| p.node(*i).is_some_and(sends_only_clear))
+                .count();
+            let floats = src
+                .iter()
+                .filter(|(i, _)| p.node(*i).is_some_and(one_float))
+                .count();
+            clear > 0 && floats > 0 && clear + floats == src.len()
+        })
+}
+
+/// Is inlet `inlet` of `d` a filter's float inlet (`inlet_new(.., &s_float, ft1)`: `hip~`'s cutoff 1, `bp~`'s centre
+/// 1 and q 2, `vcf~`'s q 2), and `s` a message box of one message such an inlet has no method for (led by a plain
+/// symbol other than a number, a `$` argument or a built-in selector, e.g. `[set 3(`)? Pd's inlet posts `inlet:
+/// expected 'float' but got '<sel>'` (`inlet_wrong`, src/m_obj.c) and changes nothing; the pd-mode desugar re-points
+/// the edge into a hidden post of that line (`desugar.rs` `pd_filter_inlet_wrong`), so nothing of it reaches the
+/// region's run.
+fn filter_inlet_wrong(d: &pdparse::Node, inlet: usize, s: &pdparse::Node) -> bool {
+    let float_inlet = match d.name.as_str() {
+        "hip~" => inlet == 1,
+        "bp~" => matches!(inlet, 1 | 2),
+        "vcf~" => inlet == 2,
+        _ => false,
+    };
+    float_inlet
+        && s.name == "msg"
+        && !s.body.iter().any(|t| is_msg_separator(t))
+        && s.body.first().is_some_and(|t| {
+            !t.is_empty()
+                && t.bytes()
+                    .all(|b| (0x21..0x7f).contains(&b) && b != b'\\' && b != b'$' && b != b'"')
+                && pdlang_front::pdlex::pd_float_text(t).is_none()
+                && !matches!(t.as_str(), "float" | "list" | "bang" | "symbol" | "pointer")
+        })
+}
+
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
 /// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
 /// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`. A number is Pd's float atom (`inf` and
@@ -1090,8 +1150,10 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         // when the canvas's signal objects run): only a message into a signal object is checked, and kept when a value
         // cell the region's run reads carries it ([`scalar_cell_inlet`]; a filter's coefficient cells,
         // [`filter_coef_inlet`], or its main inlet's scalar, [`filter_main_scalar`]; `lop~` / `hip~` / `bp~` /
-        // `vcf~`'s `clear` count carrier, [`sends_only_clear`]), when Pd ignores it (a float into a filter's signal
-        // inlet a signal feeds, [`filter_ignored_inlet`]), when it is a `line~`'s (the queue writes
+        // `vcf~`'s `clear` count carrier, [`sends_only_clear`], also through a receive, [`receive_only_clear`],
+        // [`receive_clear_and_floats`]), when Pd ignores it (a float into a filter's signal inlet a signal feeds,
+        // [`filter_ignored_inlet`]) or only posts (a message a filter's float inlet has no method for,
+        // [`filter_inlet_wrong`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
         // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
         // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
@@ -1102,9 +1164,15 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
                 e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet)
             }
             "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
-            "lop~" | "hip~" | "bp~" | "vcf~" if e.dst_inlet == 0 && sends_only_clear(s) => {
+            "lop~" | "hip~" | "bp~" | "vcf~"
+                if e.dst_inlet == 0
+                    && (sends_only_clear(s)
+                        || receive_only_clear(p, s)
+                        || receive_clear_and_floats(p, s, d)) =>
+            {
                 !vcf_q_ctl(p, d)
             }
+            _ if filter_inlet_wrong(d, e.dst_inlet, s) => true,
             _ if filter_coef_inlet(p, d, e.dst_inlet)
                 || filter_main_scalar(p, d, e.dst_inlet)
                 || filter_ignored_inlet(p, d, e.dst_inlet) =>
