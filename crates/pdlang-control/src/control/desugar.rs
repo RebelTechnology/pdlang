@@ -611,24 +611,82 @@ pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
 
 /// [`drop_plain_inlet_messages`] with `ignored-signal-message` warnings.
 pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
-    // libpd / pdlang mode: the methods of a filter's left inlet get their carriers first ([`pd_sigmeth_inlets`]); the
-    // drops below then remove only what Pd ignores (a float beside a signal).
+    // libpd / pdlang mode: a signal into the float inlet of a signal binop with an argument is dropped first, as Pd's
+    // DSP sort ignores it ([`pd_drop_sig_into_float_inlets`]); then the methods of a filter's left inlet get their
+    // carriers ([`pd_sigmeth_inlets`]); the drops below then remove only what Pd ignores (a float beside a signal).
     let lifted;
-    let patch = if patch.compat.follows_pd() {
-        lifted = pd_sigmeth_inlets(patch);
-        &lifted
+    let (patch, mut warns) = if patch.compat.follows_pd() {
+        let (p, w) = pd_drop_sig_into_float_inlets(patch);
+        lifted = pd_sigmeth_inlets(&p);
+        (&lifted, w)
     } else {
-        patch
+        (patch, Vec::new())
     };
     // In libpd / pdlang mode the six raw filters' control edges are Pd's scalar
     // inlets ([`pd_filter_scalar_inlets`]), so none of them reaches the hvcc drop below.
     if patch.compat.follows_pd() && patch.nodes.iter().any(|n| pd_scalar_filter(n).is_some()) {
-        let (p, mut warns) = pd_filter_scalar_inlets(patch);
+        let (p, mut w1) = pd_filter_scalar_inlets(patch);
         let (q, mut w2) = drop_plain_inlet_messages_hvcc(&p);
+        warns.append(&mut w1);
         warns.append(&mut w2);
         return (q, warns);
     }
-    drop_plain_inlet_messages_hvcc(patch)
+    let (q, mut w2) = drop_plain_inlet_messages_hvcc(patch);
+    warns.append(&mut w2);
+    (q, warns)
+}
+
+/// The vanilla signal binops whose creation argument makes their right inlet a float inlet (Pd 0.56-5,
+/// `src/d_arithmetic.c`: `plus_new` ... `pow_tilde_new` build the scalar class, with `floatinlet_new`, whenever
+/// `argc` is not 0, a symbol argument included; without an argument the right inlet is a signal inlet).
+fn pd_scalar_binop(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && !n.args.is_empty()
+        && matches!(
+            n.name.as_str(),
+            "+~" | "-~" | "*~" | "/~" | "max~" | "min~" | "log~" | "pow~"
+        )
+}
+
+/// libpd / pdlang mode: a signal connection into the right inlet of a [`pd_scalar_binop`] (`[pow~ 2]` with a signal
+/// into inlet 1). Pd keeps the connection in the canvas, but its DSP sort finds no signal inlet of that number and
+/// ignores it, posting "audio signal outlet connected to nonsignal inlet (ignored)" (`ugen_connect`,
+/// `src/d_ugen.c:804-813` at f009fd8d), so the binop reads its argument (or the floats sent to that inlet). Each such
+/// edge is dropped, with one `dropped-connection` warning per edge; control edges into the inlet are kept. Every other
+/// patch, and hvcc mode, is returned unchanged.
+fn pd_drop_sig_into_float_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
+    let is_drop = |e: &Edge| {
+        e.dst_inlet == 1
+            && patch.node(e.dst_node).is_some_and(pd_scalar_binop)
+            && !super::build_queue::pd_ctl_edge(patch, e)
+    };
+    if !patch.compat.follows_pd() || !patch.edges.iter().any(is_drop) {
+        return (patch.clone(), Vec::new());
+    }
+    let mut warns = Vec::new();
+    for e in patch.edges.iter().filter(|e| is_drop(e)) {
+        let d = patch.node(e.dst_node).expect("edge target exists");
+        let s = patch
+            .node(e.src_node)
+            .map(|n| n.name.as_str())
+            .unwrap_or("");
+        warns.push(Warning::new(
+            super::warn::DROPPED_CONNECTION,
+            Some(d.index),
+            cerr(
+                d,
+                &format!(
+                    "the signal connection from `{}` (node {}) outlet {} into inlet {} is dropped, as vanilla Pd \
+                     ignores it (\"audio signal outlet connected to nonsignal inlet (ignored)\"): the creation \
+                     argument makes inlet {} of `{}` a float inlet",
+                    s, e.src_node, e.src_outlet, e.dst_inlet, e.dst_inlet, d.name
+                ),
+            ),
+        ));
+    }
+    let mut p = patch.clone();
+    p.edges.retain(|e| !is_drop(e));
+    (p, warns)
 }
 
 /// The `body` of a carrier `sig~` that [`pd_sigmeth_inlets`] adds (an object's `body` is otherwise empty): it tells
@@ -1695,6 +1753,27 @@ fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
         }
 }
 
+/// libpd / pdlang mode: whether control edge `e` into `osc~` / `phasor~` node `d` is a float into the frequency inlet
+/// 0 while a signal is connected there. The inlet is `CLASS_MAINSIGNALIN` (`src/d_osc.c`): a float sets its scalar,
+/// which the DSP reads only while no signal is connected, so Pd ignores it (no console post). A source that may also
+/// send `ft1` (the phase method) or another word keeps its edge.
+fn pd_osc_freq_float(patch: &Patch, d: &Node, e: &Edge, ctl_src: &dyn Fn(usize) -> bool) -> bool {
+    if !patch.compat.follows_pd()
+        || d.kind != NodeKind::Object
+        || !matches!(d.name.as_str(), "osc~" | "phasor~")
+        || e.dst_inlet != 0
+        || !ctl_src(e.src_node)
+    {
+        return false;
+    }
+    let sig_in = patch
+        .edges
+        .iter()
+        .any(|f| f.dst_node == d.index && f.dst_inlet == 0 && !ctl_src(f.src_node));
+    let s = src_sends(patch, e.src_node, &["ft1"]);
+    sig_in && s.float && !s.meth && s.other.is_none()
+}
+
 /// The argument a libpd / pdlang-mode argument-less `log~` takes when [`insert_binop_vars`] gives its message-only left
 /// inlet a message-driven `sig~` while a signal is connected to its right inlet: Pd's `log_tilde_perform_reversescalar`
 /// (a scalar value over a signal base), which `pdlang-codegen`'s `resolve_log` (spelling the same text) reads apart
@@ -1878,10 +1957,11 @@ fn drop_plain_inlet_messages_hvcc(patch: &Patch) -> (Patch, Vec<Warning>) {
                     && sigmeth_class(d).is_some_and(|(_, _, ms)| {
                         ms.iter().any(|m| names_meth(patch, e.src_node, m))
                     });
-                (e.dst_inlet < plain_signal_inlets(d)
+                ((e.dst_inlet < plain_signal_inlets(d)
                     || (unary && (carried || float))
                     || (hv_reader_index(patch, d, e.dst_inlet) && float))
-                    && (!pd_scalar(d, e.dst_inlet) || carried)
+                    && (!pd_scalar(d, e.dst_inlet) || carried))
+                    || pd_osc_freq_float(patch, d, e, &ctl_src)
             })
             .unwrap_or(false)
             && ctl_src(e.src_node)
@@ -5165,3 +5245,7 @@ mod dial_tests;
 #[cfg(test)]
 #[path = "desugar/trace_tests.rs"]
 mod trace_tests;
+
+#[cfg(test)]
+#[path = "desugar/sigedge_tests.rs"]
+mod sigedge_tests;

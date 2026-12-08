@@ -439,6 +439,22 @@ m47_r08_trigger_cast_x-hvcc	refused	hvcc mode refuses a `random` seed whose conv
 s48_r02_unknown_after_working_chain-hvcc	refused	hvcc mode refuses an unknown class, a connected `declare` or a print label with a quote: hvcc rejects it or pdlang does not lower it	docs/HVCC-SCOPE.md
 s48_r07_connected_declare_box-hvcc	refused	hvcc mode refuses an unknown class, a connected `declare` or a print label with a quote: hvcc rejects it or pdlang does not lower it	docs/HVCC-SCOPE.md
 s48_r08_print_label_quote-hvcc	refused	hvcc mode refuses an unknown class, a connected `declare` or a print label with a quote: hvcc rejects it or pdlang does not lower it	docs/HVCC-SCOPE.md
+sedg_a_pow_sig-libpd	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `pow~ 2` and ignores it; pdlang drops it at compile time and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+sedg_a_pow_sig-pdlang	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `pow~ 2` and ignores it; pdlang drops it at compile time and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+sedg_a_pow_sig-libpd	warned	a signal into the float inlet of a signal binop with an argument is dropped with a dropped-connection warning (Pd ignores it with a console post)	docs/CLI.md (Warnings)
+sedg_a_pow_sig-pdlang	warned	a signal into the float inlet of a signal binop with an argument is dropped with a dropped-connection warning (Pd ignores it with a console post)	docs/CLI.md (Warnings)
+sedg_b_min_sig-libpd	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `min~ 0.3` and ignores it; pdlang drops it at compile time and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+sedg_b_min_sig-pdlang	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `min~ 0.3` and ignores it; pdlang drops it at compile time and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+sedg_b_min_sig-libpd	warned	a signal into the float inlet of a signal binop with an argument is dropped with a dropped-connection warning (Pd ignores it with a console post)	docs/CLI.md (Warnings)
+sedg_b_min_sig-pdlang	warned	a signal into the float inlet of a signal binop with an argument is dropped with a dropped-connection warning (Pd ignores it with a console post)	docs/CLI.md (Warnings)
+sedg_c_log_sig-libpd	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `log~ 2` and ignores it; pdlang drops it at compile time and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+sedg_c_log_sig-pdlang	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `log~ 2` and ignores it; pdlang drops it at compile time and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+sedg_c_log_sig-libpd	warned	a signal into the float inlet of a signal binop with an argument is dropped with a dropped-connection warning (Pd ignores it with a console post)	docs/CLI.md (Warnings)
+sedg_c_log_sig-pdlang	warned	a signal into the float inlet of a signal binop with an argument is dropped with a dropped-connection warning (Pd ignores it with a console post)	docs/CLI.md (Warnings)
+sedg_d_osc_msg-libpd	warned	a float into an `osc~` frequency inlet that has a signal is dropped with an ignored-signal-message warning (Pd sets the scalar the signal replaces)	docs/CLI.md (Warnings)
+sedg_d_osc_msg-pdlang	warned	a float into an `osc~` frequency inlet that has a signal is dropped with an ignored-signal-message warning (Pd sets the scalar the signal replaces)	docs/CLI.md (Warnings)
+sedg_e_phasor_msg-libpd	warned	a float into a `phasor~` frequency inlet that has a signal is dropped with an ignored-signal-message warning (Pd sets the scalar the signal replaces)	docs/CLI.md (Warnings)
+sedg_e_phasor_msg-pdlang	warned	a float into a `phasor~` frequency inlet that has a signal is dropped with an ignored-signal-message warning (Pd sets the scalar the signal replaces)	docs/CLI.md (Warnings)
 p85_hv14-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
 p85_hv19-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
 p85_hv16-hvcc	refused	hvcc mode refuses a send to `__hv_init`, an extern init receiver or a loadbang priority hvcc orders differently from Pd	docs/DESIGN-control.md
@@ -1782,8 +1798,6 @@ fbat-f85_lx03-pdlang	refused	the forms batches' probe f85_lx03 (`list foo`): pdl
 fbat-f70_line13-libpd	refused	the forms batches' probe f70_line13 (`line~`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_line13-pdlang	refused	the forms batches' probe f70_line13 (`line~`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_line13-hvcc	refused	the forms batches' probe f70_line13 (`line~`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f70_phs15-libpd	refused	the forms batches' probe f70_phs15 (`phasor~`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f70_phs15-pdlang	refused	the forms batches' probe f70_phs15 (`phasor~`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f70_phs15-hvcc	refused	the forms batches' probe f70_phs15 (`phasor~`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_hp10-libpd	refused	the forms batches' probe f72_hp10 (`hip~`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f72_hp10-pdlang	refused	the forms batches' probe f72_hp10 (`hip~`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
@@ -1895,11 +1909,11 @@ fbat-f77_wr16-pdlang	refused	the forms batches' probe f77_wr16 (`* 1e+38`): pdla
 fbat-f77_wr16-hvcc	refused	the forms batches' probe f77_wr16 (`* 1e+38`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f78_mk19-libpd	refused	the forms batches' probe f78_mk19 (`makenote 100 500`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f78_mk19-pdlang	refused	the forms batches' probe f78_mk19 (`makenote 100 500`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f79_mn06-libpd	refused	the forms batches' probe f79_mn06 (`min~ 0.3`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f79_mn06-pdlang	refused	the forms batches' probe f79_mn06 (`min~ 0.3`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
+fbat-f79_mn06-libpd	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `min~ 0.3` and ignores it; pdlang drops it at compile time (a dropped-connection warning) and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+fbat-f79_mn06-pdlang	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `min~ 0.3` and ignores it; pdlang drops it at compile time (a dropped-connection warning) and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
 fbat-f79_mn06-hvcc	refused	the forms batches' probe f79_mn06 (`min~ 0.3`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f79_mx06-libpd	refused	the forms batches' probe f79_mx06 (`max~ 0.3`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f79_mx06-pdlang	refused	the forms batches' probe f79_mx06 (`max~ 0.3`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
+fbat-f79_mx06-libpd	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `max~ 0.3` and ignores it; pdlang drops it at compile time (a dropped-connection warning) and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
+fbat-f79_mx06-pdlang	trace-except	Pd posts "error: audio signal outlet connected to nonsignal inlet (ignored)" for the signal into the float inlet of `max~ 0.3` and ignores it; pdlang drops it at compile time (a dropped-connection warning) and posts nothing, the audio matches	src/d_ugen.c:804-813 at f009fd8d
 fbat-f79_mx06-hvcc	refused	the forms batches' probe f79_mx06 (`max~ 0.3`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f81_cp07-hvcc	refused	the forms batches' probe f81_cp07 (`cpole~`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_da14-libpd	refused	the forms batches' probe f83_da14 (`dac~`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk

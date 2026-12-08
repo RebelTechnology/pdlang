@@ -159,8 +159,9 @@ fbat-f70_line13-hvcc:
 	refused $@ $^ 'signal edge from `sig~` (object 1) into `line~` (object 0) inlet 0: line~ takes only control messages'
 
 # f70_phs15: [phasor~]
-fbat-f70_phs15-libpd fbat-f70_phs15-pdlang:
-	refused $@ $^ '`phasor~` (object 0): messages into the frequency inlet of a signal-rate phasor~ are not supported'
+fbat-f70_phs15-libpd fbat-f70_phs15-pdlang: golden/libpd/fbat-f70_phs15.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f70_phs15-hvcc:
 	refused $@ $^ '`phasor~` (object 0): messages into the frequency inlet of a signal-rate phasor~ are not supported'
@@ -569,15 +570,17 @@ fbat-f78_mk33-hvcc: golden/hvcc/fbat-f78_mk33.out
 	trace $@ $^
 
 # f79_mn06: [min~ 0.3]
-fbat-f79_mn06-libpd fbat-f79_mn06-pdlang:
-	refused $@ $^ 'min~ (object 0) has a scalar arg 0.3 AND a connection into inlet 1 (from object 2): a signal into the right inlet of a scalar-arg binop is not supported (hvcc rejects it too: `signal outlet connected to nonsignal inlet`; a non-number argument counts as 0)'
+fbat-f79_mn06-libpd fbat-f79_mn06-pdlang: golden/libpd/fbat-f79_mn06.out
+	exact $@ $^
+	trace-except $@ $^ '^error: audio signal outlet connected to nonsignal inlet'
 
 fbat-f79_mn06-hvcc:
 	refused $@ $^ 'min~ (object 0) has a scalar arg 0.3 AND a connection into inlet 1 (from object 2): a signal into the right inlet of a scalar-arg binop is not supported (hvcc rejects it too: `signal outlet connected to nonsignal inlet`; a non-number argument counts as 0)'
 
 # f79_mx06: [max~ 0.3]
-fbat-f79_mx06-libpd fbat-f79_mx06-pdlang:
-	refused $@ $^ 'max~ (object 0) has a scalar arg 0.3 AND a connection into inlet 1 (from object 2): a signal into the right inlet of a scalar-arg binop is not supported (hvcc rejects it too: `signal outlet connected to nonsignal inlet`; a non-number argument counts as 0)'
+fbat-f79_mx06-libpd fbat-f79_mx06-pdlang: golden/libpd/fbat-f79_mx06.out
+	exact $@ $^
+	trace-except $@ $^ '^error: audio signal outlet connected to nonsignal inlet'
 
 fbat-f79_mx06-hvcc:
 	refused $@ $^ 'max~ (object 0) has a scalar arg 0.3 AND a connection into inlet 1 (from object 2): a signal into the right inlet of a scalar-arg binop is not supported (hvcc rejects it too: `signal outlet connected to nonsignal inlet`; a non-number argument counts as 0)'

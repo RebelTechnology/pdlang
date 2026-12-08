@@ -823,6 +823,8 @@ fn resolve_osc(
     // `__phasor~f` (HLangPhasor.reduce, format f_ / fc). Message edges into
     // inlet 1 (phase) stay the static loadbang schedule's (`CtlOp::PhasorPhase`,
     // the same `phase = (uint32)(p * 2^32)` as `sPhasor_onMessage`).
+    // In libpd / pdlang mode a float beside that signal never gets here: Pd ignores it, and
+    // `pdlang_control::control::drop_plain_inlet_messages` drops it with a warning.
     if sig_freq {
         if let Some(e) = patch.edges.iter().find(|e| {
             e.dst_node == src.index
@@ -2748,15 +2750,26 @@ fn resolve_math(
             // inside the body, and none across the `__graph` boundary — as mtof~).
             // `max~ 0` = `__hv_max_f(x, zero)` = fmaxf(x, 0.0f) (llvm.maxnum.f32).
             log2_family_checks(patch, src)?;
-            let x = resolve_signal(
-                patch,
-                src.index,
-                0,
-                oscs_order,
-                lops_order,
-                noises_order,
-                srp,
-            )?;
+            // libpd / pdlang mode: an unconnected inlet 0 reads Pd's main-inlet scalar, 0 (a message-fed one is a
+            // `sig~` by now, `insert_binop_vars`); hvcc mode refused it above.
+            let x = if patch.compat.follows_pd()
+                && !patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+            {
+                Signal::Sig(zero_inlet_key(src.index), 0.0)
+            } else {
+                resolve_signal(
+                    patch,
+                    src.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?
+            };
             if patch.compat.follows_pd() {
                 // libpd / pdlang mode is vanilla Pd's d_math.c perform
                 // routine, one `UnOp` (`kernels::pd_acoustic_f32`).

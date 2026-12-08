@@ -7771,6 +7771,17 @@ fn mtof_family_out_of_scope_is_error() {
             p.compat = m;
             build_module_from_graph(&ctx, "e", &p).unwrap_or_else(|e| panic!("{obj} {m:?}: {e}"));
         }
+        // An unconnected inlet 0 is Pd's main-inlet scalar, 0 (the suite's sigedge rows check the samples).
+        for obj in ["ftom~", "powtodb~", "rmstodb~"] {
+            let ctx = Context::create();
+            let mut p = pdparse::parse_patch(&format!(
+                "{h}#X obj 0 0 {obj};\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n"
+            ))
+            .unwrap();
+            p.compat = m;
+            build_module_from_graph(&ctx, "e", &p)
+                .unwrap_or_else(|e| panic!("{obj} {m:?} unconnected: {e}"));
+        }
     }
 }
 

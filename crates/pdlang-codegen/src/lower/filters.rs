@@ -297,8 +297,10 @@ pub(super) fn bp_coeffs_ir<'ctx>(
 /// bare object with a connected signal inlet 0:
 ///   * an edge into an inlet other than 0;
 ///   * creation arguments (hvcc's body ignores them; pdlang does not verify that);
-///   * nothing connected to inlet 0 (hvcc feeds its zero buffer, `max~ 0` of
-///     which is +0 and `logf(+0)` = -inf; that path is not verified in pdlang).
+///   * hvcc mode only: nothing connected to inlet 0 (hvcc feeds its zero buffer, `max~ 0` of
+///     which is +0 and `logf(+0)` = -inf; that path is not verified in pdlang). In libpd / pdlang
+///     mode an unconnected inlet 0 is Pd's main-inlet scalar, 0 (`CLASS_MAINSIGNALIN`), which the
+///     resolve reads as a zero signal.
 pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(), String> {
     if let Some(e) = patch
         .edges
@@ -322,10 +324,11 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             src.name
         ));
     }
-    if !patch
-        .edges
-        .iter()
-        .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
+    if !patch.compat.follows_pd()
+        && !patch
+            .edges
+            .iter()
+            .any(|e| e.dst_node == src.index && e.dst_inlet == 0)
     {
         return Err(format!(
             "{} (node {}) has no signal into inlet 0: hvcc's zero-buffer input to its \
