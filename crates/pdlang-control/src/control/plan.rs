@@ -2743,7 +2743,7 @@ pub(super) fn pd_table_bind_split(
 
 /// A libpd / pdlang-mode `delay` / `metro` / `timer` whose creation tempo and unit are not a fixed multiple of a
 /// millisecond: a sample unit (`samp`, `persamp`: Pd's `clock_setunit` makes the clock count samples, which depend on
-/// the run-time sample rate), an empty or unknown unit name (Pd posts an error and uses 1 ms). Pd's `delay_new` /
+/// the run-time sample rate). Pd's `delay_new` /
 /// `metro_new` / `timer_new` call `parsetimeunits` and `clock_setunit` when the tempo arg is not 0 (libpd.a x_time.o).
 /// The units that are a ms multiple are [`pd_creation_unit`].
 pub(crate) const PD_CLOCK_UNIT_REFUSAL: &str =
@@ -2833,7 +2833,7 @@ pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
 /// unit in ms as Pd stores it, a `t_float` of the double quotient or product. `amount <= 0` is 1; a name starting
 /// `per` divides (`permillisecond`, `permsec`, `persec*`, `permin*`), a plain one multiplies (`millisecond`, `msec`,
 /// `sec*`, `min*`). `None`: a sample unit (`sam*`, `persam*`: it depends on the run-time sample rate), the empty
-/// name and any other name (Pd posts an error and uses 1 ms).
+/// name and any other name (Pd posts an error and uses 1 ms: [`pd_creation_unit`] reads those as 1 ms).
 fn pd_parse_time_unit(amount: f32, name: &str) -> Option<f32> {
     let amount = if amount <= 0.0 { 1.0 } else { amount } as f64;
     if let Some(s) = name.strip_prefix("per") {
@@ -2859,11 +2859,12 @@ fn pd_parse_time_unit(amount: f32, name: &str) -> Option<f32> {
 
 /// `delay_new` / `metro_new` / `timer_new` + `parsetimeunits` (x_time.o): the clock unit in ms (1.0 = the base, no
 /// `clock_setunit`) of the creation tempo and unit args (index `at`, `at + 1`). It is 1 when the tempo is missing or
-/// 0 (Pd reads no unit then), when the unit is `msec` / `millisecond` and the amount is 1 (or <= 0), for `ms` (which Pd reports as an unknown unit and then uses 1 ms: a `delay`'s caller refuses it, `del_args`) and
-/// for a float 0 unit (Pd's empty unit: it posts a missing unit and uses 1 ms). Any other fixed multiple
-/// of a millisecond (`sec`, `min`, `per...`, `msec` with another amount) is that multiple; a sample unit, a missing
-/// unit and any unknown name are refused. A symbol tempo or a nonzero float unit is Pd's "bad arguments" (the
-/// object is not created).
+/// 0 (Pd reads no unit then), when the unit is `msec` / `millisecond` and the amount is 1 (or <= 0), for a missing
+/// unit or a float 0 unit (Pd's empty unit: it posts "tempo setting needs time unit" and uses 1 ms) and for any
+/// unknown name, `ms` among them (Pd posts `<name>: unknown time unit` and uses 1 ms; a static `delay`'s caller
+/// refuses `ms`, `del_args`). Any other fixed multiple of a millisecond (`sec`, `min`, `per...`, `msec` with another
+/// amount) is that multiple; a sample unit is refused. A symbol tempo or a nonzero float unit is Pd's "bad
+/// arguments" (the object is not created).
 pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
     let tempo = match n.args.get(at) {
         None => return Ok(1.0),
@@ -2901,16 +2902,18 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
         }
         None => "",
     };
-    if unit == "ms" {
-        return Ok(1.0);
-    }
     if let Some(u) = pd_parse_time_unit(tempo, unit) {
         return Ok(u);
+    }
+    // `parsetimeunits`' fail branch: a missing unit ("tempo setting needs time unit") or an unknown name
+    // (`<name>: unknown time unit`, `ms` among them) is posted and read as 1 ms.
+    if !pd_is_sample_unit(unit) {
+        return Ok(1.0);
     }
     Err(cerr(
         n,
         &format!(
-            "{}: `{} {}{}{}`",
+            "{}: `{} {}{} {}`",
             PD_CLOCK_UNIT_REFUSAL,
             n.name,
             n.args
@@ -2919,13 +2922,14 @@ pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
                 .map(|a| format!("{} ", arg_text(a)))
                 .collect::<String>(),
             arg_text(&Arg::Num(tempo as f64)),
-            if unit.is_empty() {
-                " (no unit)".to_string()
-            } else {
-                format!(" {}", unit)
-            }
+            unit
         ),
     ))
+}
+
+/// A sample unit of `parsetimeunits`: a name starting `sam` or `persam` (`*samps = 1`: the clock counts samples).
+fn pd_is_sample_unit(name: &str) -> bool {
+    name.strip_prefix("per").unwrap_or(name).starts_with("sam")
 }
 
 fn arg_text(a: &Arg) -> String {
