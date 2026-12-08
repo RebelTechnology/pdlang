@@ -73,6 +73,10 @@ use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, 
 mod symvals_tests;
 
 #[cfg(test)]
+#[path = "packarg_tests.rs"]
+mod packarg_tests;
+
+#[cfg(test)]
 #[path = "tabname_tests.rs"]
 mod tabname_tests;
 
@@ -156,11 +160,11 @@ pub(crate) const PD_TRIGGER_L_BADARG_REFUSAL: &str =
     "a `float` message whose argument is not a float into a `trigger` with an `l` outlet (vanilla Pd posts \
      \"Bad arguments for message 'float' to object 'trigger'\") is not lowered";
 
-/// A `pack` with a symbol slot whose other arguments are not `f`, `s` or numbers (Pd posts "bad type"; a pointer
-/// slot `p` holds a pointer, which the queue has none of).
+/// A pd-mode `pack` argument led by `p`: Pd's `pack_new` makes it a pointer slot, which holds a gpointer, and
+/// pdlang has no pointers.
 pub(crate) const PD_PACK_ARG_REFUSAL: &str =
-    "a `pack` symbol slot beside an argument that is not a number, `f` or `s` (a pointer slot, or one vanilla Pd \
-     posts \"bad type\" for) is not lowered";
+    "a `pack` argument led by `p` (vanilla Pd makes it a pointer slot, which holds a pointer) is not lowered: \
+     pdlang has no pointers";
 
 /// A message into a symbol-slot `pack` of the wrong type for the slot it sets (Pd posts "pack_float: wrong type",
 /// "pack_symbol: wrong type" or the inlet's "expected" error).
@@ -485,8 +489,34 @@ pub(super) fn pd_pack_has_sym_slot(n: &Node) -> bool {
     n.args.iter().any(pack_sym_arg)
 }
 
+/// Is `a` a `pack` pointer-slot argument (Pd's `pack_new`: a symbol whose first letter is `p`)?
+fn pack_ptr_arg(a: &Arg) -> bool {
+    matches!(a, Arg::Sym(s) if s.starts_with('p'))
+}
+
+/// A pd-mode `pack` with no symbol slot ([`pd_pack_has_sym`] false) as Pd's `pack_new` reads its arguments: `None`
+/// when each is a number, `f` or `float` (hvcc's `pack` template takes it as it is); else the node with each other
+/// symbol written `f`, since Pd makes any symbol not led by `s` or `p` a float slot holding 0 (one not led by `f`
+/// also posts "pack: <sym>: bad type" when the box is created, a post pdlang does not make). A pointer slot (a
+/// symbol led by `p`) is refused ([`PD_PACK_ARG_REFUSAL`]).
+pub(super) fn pd_pack_float_words(n: &Node) -> Result<Option<Node>, String> {
+    if n.args.iter().any(pack_ptr_arg) {
+        return Err(cerr(n, PD_PACK_ARG_REFUSAL));
+    }
+    let word = |a: &Arg| matches!(a, Arg::Sym(s) if s != "f" && s != "float");
+    if !n.args.iter().any(word) {
+        return Ok(None);
+    }
+    let mut x = n.clone();
+    for a in x.args.iter_mut().filter(|a| word(a)) {
+        *a = Arg::Sym("f".into());
+    }
+    Ok(Some(x))
+}
+
 /// The pd-mode queue expansion of a `pack` with a symbol slot (`pack_new`): hvcc's `__pack` shape (one inlet per
-/// slot into it), each slot's argument `s` (a symbol slot) or its float.
+/// slot into it), each slot's argument `s` (a symbol slot) or its float (a number; 0 for any symbol not led by `s`
+/// or `p`, Pd's float slot). A pointer slot (`p`) is refused ([`PD_PACK_ARG_REFUSAL`]).
 pub(super) fn pd_pack_tmpl(n: &Node) -> Result<Tmpl, String> {
     let args: Vec<Arg> = n
         .args
@@ -494,7 +524,8 @@ pub(super) fn pd_pack_tmpl(n: &Node) -> Result<Tmpl, String> {
         .map(|a| match a {
             Arg::Num(v) if v.is_finite() => Ok(Arg::Num(*v)),
             a if pack_sym_arg(a) => Ok(Arg::Sym("s".into())),
-            Arg::Sym(s) if s.starts_with('f') => Ok(Arg::Num(0.0)),
+            a if pack_ptr_arg(a) => Err(cerr(n, PD_PACK_ARG_REFUSAL)),
+            Arg::Sym(_) => Ok(Arg::Num(0.0)),
             _ => Err(cerr(n, PD_PACK_ARG_REFUSAL)),
         })
         .collect::<Result<_, _>>()?;

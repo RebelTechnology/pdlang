@@ -987,6 +987,13 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
     if pd && n.kind == NodeKind::Object && super::symvals::pd_pack_has_sym(n) {
         return super::symvals::pd_pack_tmpl(n).map(Some);
     }
+    // A float-only pd-mode `pack` reads each symbol argument as Pd does: a float slot holding 0, a pointer slot
+    // refused.
+    if pd && n.kind == NodeKind::Object && n.name == "pack" {
+        if let Some(x) = super::symvals::pd_pack_float_words(n)? {
+            return expansion(&x, has_input);
+        }
+    }
     if pd && n.kind == NodeKind::Object && n.name == "unpack" {
         if let Some(t) = pd_unpack_typed_tmpl(n) {
             return Ok(Some(t));
