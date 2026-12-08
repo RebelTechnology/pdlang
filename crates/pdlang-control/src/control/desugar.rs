@@ -2563,7 +2563,7 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             && patch.node(binop).is_some_and(|b| {
                 matches!(
                     b.name.as_str(),
-                    "env~" | "s~" | "send~" | "throw~" | "delwrite~"
+                    "env~" | "s~" | "send~" | "throw~" | "delwrite~" | "vd~" | "delread4~"
                 )
             })
         {
