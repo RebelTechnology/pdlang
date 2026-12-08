@@ -1157,8 +1157,32 @@ pub(super) fn pd_ring_base<'ctx>(
     .unwrap()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Set by a test to build the ring-edge tests of [`pd_mirror_index`] and [`pd_vd_ir`] in their earlier form
+    /// (each against a run-invariant `S - k`), for a bit-exact compare with the form below.
+    pub(super) static VD_EDGE_INVARIANT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a test asked for the run-invariant form of the ring-edge tests ([`VD_EDGE_INVARIANT`]); never outside
+/// tests.
+fn vd_edge_invariant() -> bool {
+    #[cfg(test)]
+    {
+        VD_EDGE_INVARIANT.with(|c| c.get())
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
 /// The second store index of a guarded ring's write at ring index `w` (relative to [`pd_ring_base`]): `w - S`, the
 /// guard copy, for the last `PD_VD_GUARD` samples of the ring, else `w` itself (the same store again).
+///
+/// The test is `w - S >= -PD_VD_GUARD` on the difference the guard index needs anyway, not `w >= S - PD_VD_GUARD`:
+/// both are exact (`0 <= w < S`, far from overflow), but the latter keeps `S - PD_VD_GUARD` live over the whole
+/// sample loop, one more register in a loop that a pd-mode `vd~` already fills on Cortex-M.
 pub(super) fn pd_mirror_index<'ctx>(
     builder: &Builder<'ctx>,
     i32t: inkwell::types::IntType<'ctx>,
@@ -1167,17 +1191,26 @@ pub(super) fn pd_mirror_index<'ctx>(
     nm: &str,
 ) -> IntValue<'ctx> {
     let b = builder;
-    let lo = b
-        .build_int_sub(
-            size,
-            i32t.const_int(u64::from(PD_VD_GUARD), false),
-            &format!("{}_glo", nm),
-        )
-        .unwrap();
-    let g = b
-        .build_int_compare(IntPredicate::SGE, w, lo, &format!("{}_g", nm))
-        .unwrap();
     let ws = b.build_int_sub(w, size, &format!("{}_ws", nm)).unwrap();
+    let g = if vd_edge_invariant() {
+        let lo = b
+            .build_int_sub(
+                size,
+                i32t.const_int(u64::from(PD_VD_GUARD), false),
+                &format!("{}_glo", nm),
+            )
+            .unwrap();
+        b.build_int_compare(IntPredicate::SGE, w, lo, &format!("{}_g", nm))
+            .unwrap()
+    } else {
+        b.build_int_compare(
+            IntPredicate::SGE,
+            ws,
+            i32t.const_int(-i64::from(PD_VD_GUARD) as u64, true),
+            &format!("{}_g", nm),
+        )
+        .unwrap()
+    };
     b.build_select(g, ws, w, &format!("{}_m", nm))
         .unwrap()
         .into_int_value()
@@ -1755,9 +1788,11 @@ pub(super) fn pd_vd_ir<'ctx>(
         (w, p.mode.written)
     };
     let s = p.size;
-    // a = x[t + 1 - m], the window's newest sample, at ring index `w - m - written + 1` (mod S); that plus S lies in
-    // `[2, 2S - 1]`, so one test wraps it into `[0, S)`. b, c, d are the ring samples 1, 2, 3 before it: with the
-    // ring's guard words ([`PD_VD_GUARD`]) they are `base[a - 1]` .. `base[a - 3]`, a copy when `a - j` is negative.
+    // a = x[t + 1 - m], the window's newest sample, at ring index `w - m - written + 1` (mod S); that lies in
+    // `[2 - S, S - 1]`, so one test wraps it into `[0, S)`: a negative index takes `+ S`. b, c, d are the ring samples
+    // 1, 2, 3 before it: with the ring's guard words ([`PD_VD_GUARD`]) they are `base[a - 1]` .. `base[a - 3]`, a
+    // copy when `a - j` is negative. The ring-edge tests here compare a per-sample value with a constant, never with
+    // a run-invariant `S - k`: each such bound is one more value live over the sample loop (see `pd_mirror_index`).
     let wm = b.build_int_sub(w, m, &nm("wm")).unwrap();
     let wa = if written {
         wm
@@ -1766,14 +1801,22 @@ pub(super) fn pd_vd_ir<'ctx>(
             .unwrap()
     };
     let a0 = b.build_int_add(wa, s, &nm("a0")).unwrap();
-    let ge = b
-        .build_int_compare(IntPredicate::SGE, a0, s, &nm("age"))
-        .unwrap();
-    let as_ = b.build_int_sub(a0, s, &nm("as")).unwrap();
-    let ai = b
-        .build_select(ge, as_, a0, &nm("ai"))
-        .unwrap()
-        .into_int_value();
+    let ai = if vd_edge_invariant() {
+        let ge = b
+            .build_int_compare(IntPredicate::SGE, a0, s, &nm("age"))
+            .unwrap();
+        let as_ = b.build_int_sub(a0, s, &nm("as")).unwrap();
+        b.build_select(ge, as_, a0, &nm("ai"))
+            .unwrap()
+            .into_int_value()
+    } else {
+        let neg = b
+            .build_int_compare(IntPredicate::SLT, wa, i32t.const_zero(), &nm("aneg"))
+            .unwrap();
+        b.build_select(neg, a0, wa, &nm("ai"))
+            .unwrap()
+            .into_int_value()
+    };
     let back = |j: u64, t: &str| -> IntValue<'ctx> {
         b.build_int_sub(ai, i32t.const_int(j, false), &nm(t))
             .unwrap()
@@ -1788,18 +1831,26 @@ pub(super) fn pd_vd_ir<'ctx>(
     let (ci, di) = if p.mode.writer_first {
         (ci, di)
     } else {
+        // idel - S, exact: idel is in [1, S) (the clamps above), S a ring size
+        let ids = b.build_int_sub(idel, s, &nm("ids")).unwrap();
         let wrap = |i: IntValue<'ctx>, ahead: u64, t: &str| -> IntValue<'ctx> {
-            // stale iff idel + ahead >= c_n, i.e. idel >= S - PD_RING_EXTRA - ahead
-            let lim = b
-                .build_int_sub(
-                    s,
-                    i32t.const_int(PD_RING_EXTRA as u64 + ahead, false),
-                    &nm(&format!("{}lim", t)),
+            // stale iff idel + ahead >= c_n, i.e. idel - S >= -(PD_RING_EXTRA + ahead)
+            let k = PD_RING_EXTRA as u64 + ahead;
+            let st = if vd_edge_invariant() {
+                let lim = b
+                    .build_int_sub(s, i32t.const_int(k, false), &nm(&format!("{}lim", t)))
+                    .unwrap();
+                b.build_int_compare(IntPredicate::SGE, idel, lim, &nm(&format!("{}st", t)))
+                    .unwrap()
+            } else {
+                b.build_int_compare(
+                    IntPredicate::SGE,
+                    ids,
+                    i32t.const_int(-(k as i64) as u64, true),
+                    &nm(&format!("{}st", t)),
                 )
-                .unwrap();
-            let st = b
-                .build_int_compare(IntPredicate::SGE, idel, lim, &nm(&format!("{}st", t)))
-                .unwrap();
+                .unwrap()
+            };
             let bk = b
                 .build_int_sub(
                     i,
@@ -2889,6 +2940,9 @@ mod delcasc_tests;
 // Pd's delay-read order in sub-canvases and Pd's vd~ / delread4~.
 #[cfg(test)]
 mod pdvd_tests;
+// A pd-mode vd~'s ring-edge tests against constants, bit for bit as against run-invariant bounds.
+#[cfg(test)]
+mod pdvdreg_tests;
 // Pd's vd~ at the last sample below its clamp.
 #[cfg(test)]
 mod pdvdband_tests;
