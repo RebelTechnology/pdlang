@@ -3309,7 +3309,9 @@ pub(super) fn pd_trigger_s(msg: &[MAtom]) -> Option<MAtom> {
     let first = match msg {
         [] | [MAtom::Bang, ..] => None,
         [MAtom::Sym(s)] if s == "symbol" => Some(MAtom::Sym(String::new())),
-        [MAtom::Sym(s), rest @ ..] if matches!(s.as_str(), "symbol" | "list" | "float" | "bang") => {
+        [MAtom::Sym(s), rest @ ..]
+            if matches!(s.as_str(), "symbol" | "list" | "float" | "bang") =>
+        {
             rest.first().cloned()
         }
         [a, ..] if sym_of(a).is_some() => return None,
@@ -3406,6 +3408,12 @@ mod simsym_tests;
 #[cfg(test)]
 #[path = "trigl_tests.rs"]
 mod trigl_tests;
+
+/// `trigger` in the pd modes on another selector (one post per `f` / `s` / `l` outlet) and on a `float` message,
+/// and the timed `print` of a `list` message: static / timed / queue prints vs libpd.
+#[cfg(test)]
+#[path = "trigany_tests.rs"]
+mod trigany_tests;
 
 /// Pd's empty symbol in the pd modes: a bare `symbol` reaches an inlet as `symbol ""` (`print`, `list trim`,
 /// `list length`, `route`) on the static schedule and the run-time queue; hvcc mode keeps the bare word.
@@ -3972,12 +3980,6 @@ impl<'a> Sim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         match pd_trigger_l(msg) {
-            // The timed path takes no list class (`LIST_DEL_REFUSAL`) and its `print` writes the message as it
-            // is, so there a list of at most one atom is the message `pd_defaultlist` makes of it (src/m_class.c):
-            // the empty list a bang, `list 5` the float `5`, `list foo` the symbol `foo`.
-            PdTrigL::List(m) if self.tq.is_some() => {
-                self.emit(n.index, k, &pd_print_msg(m), cur, ops, depth)
-            }
             PdTrigL::List(m) => self.emit(n.index, k, &m, cur, ops, depth),
             PdTrigL::Generic => self.pd_trigger_any_post(n, 'l', cur, ops),
             PdTrigL::BadArg => Err(cerr(n, PD_TRIGGER_L_BADARG_REFUSAL)),
