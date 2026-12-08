@@ -4229,7 +4229,7 @@ output as a float. `pipe` has no unit.
 
 **Lowered** (libpd and pdlang mode, `patch.compat.follows_pd()`; hvcc mode reads no unit and keeps every refusal text).
 The unit `u` (an f32, `pd_creation_unit` in `plan.rs`: 1.0 when the tempo is missing or 0, for `msec` with amount 1
-and for `ms`, which the callers handle) is carried with each clock next to its ms, so a clock without a unit keeps its
+and for a missing or unknown unit name, `ms` among them) is carried with each clock next to its ms, so a clock without a unit keeps its
 code and its IR (`u == 1.0` is `pd_time` bit for bit: `(1.0 * 14112) * ms`):
 
 - the static schedule: `Dispatch::unit` (sim.rs `DelSt::unit`, from `del_args` in msg.rs), read by `pd_order` through
@@ -4239,8 +4239,7 @@ code and its IR (`u == 1.0` is `pd_time` bit for bit: `(1.0 * 14112) * ms`):
   its f32 (the pd modes order by the Pd time, the timestamp is the hvcc one);
 - the run-time queue: a `delay` / `del` with a unit is built from delay.pd's text with `__delay \$1 <unit>`
   (`queue_libs.rs`), a `metro` from `pd_metro_text(ms, unit)` (the same second argument), a `timer` from
-  `__pd_timer <unit>`; the creation tempo and unit are removed from the node the template sees (the unit `ms` after a
-  tempo keeps hvcc's argument-count check, except `delay`, which has always dropped extra arguments). `QDelay::unit`
+  `__pd_timer <unit>`; the creation tempo and unit are removed from the node the template sees. `QDelay::unit`
   (`build_queue.rs`) and `QueuePlan::timer_units` hold them. The reference machine (`QMachine`) schedules at `pd_time_u`
   and the IR (`queue_gen.rs`) multiplies the delay word's f64 by the constant `unit * 14112` (a per-delay constant; the
   IR of a clock with `unit == 1.0` is unchanged); a timer's divisor is the constant `14112 * unit`;
@@ -4262,15 +4261,14 @@ bound refusal, never assumed. The proofs that count messages per dispatch (a met
 independent of the time and hold; the p276 metro rows build.
 
 **Refused, with the base's texts**: a sample unit (`samp`, `persamp`, `samples`: it depends on the run-time sample
-rate) (`PD_CLOCK_UNIT_REFUSAL`); a symbol tempo or a float unit (Pd's bad arguments);
-the unit `ms` after a nonzero tempo (Pd reports it unknown: the static and timed paths refuse by `del_arg_ms`'s text,
-`delay` on the queue keeps ignoring it, `metro` / `del` keep the argument-count text); more than three arguments; a
+rate) (`PD_CLOCK_UNIT_REFUSAL`); a symbol tempo or a float unit (Pd's bad arguments); more than three arguments; a
 `tempo` message into any clock (`PD_TEMPO_METHOD_REFUSAL`, it rescales a pending timeout). A `timer` or `delay`
 whose tempo is 0 accepts any unit name, as Pd reads none (`timer 0` is accepted: hvcc mode still refuses it).
-A nonzero tempo with no unit (`delay 10 2`, `timer 5`) or with any other unknown name (`delay 10 2 foo`, `metro 10 2
-perpersec`) is `parsetimeunits`' fail branch: Pd posts `tempo setting needs time unit ...` or `<name>: unknown time
-unit` and sets the unit to 1 ms. pdlang builds that plain-ms clock, static and run-time, without the post
-(`tests/cases/tempo.mk`, `trace-except`).
+A nonzero tempo with no unit (`delay 10 2`, `timer 5`) or with an unknown name (`delay 10 2 foo`, `metro 10 2
+perpersec`, and `ms`: Pd knows `msec`, so `delay 10 2 ms`, `metro 10 2 ms` and `timer 2 ms` are unknown too) is
+`parsetimeunits`' fail branch: Pd posts `tempo setting needs time unit ...` or `<name>: unknown time unit` and sets
+the unit to 1 ms. pdlang builds that plain-ms clock, static and run-time, without the post (`tests/cases/tempo.mk`,
+`tests/cases/msunit.mk`, `trace-except`).
 
 **Measured.** The p276 rows of `tests/cases/vanobj.mk` (on plibpd, 536 of 536 in both pd modes): 16 probes,
 each audible, inf dB vs libpd and line-exact in its print trace in libpd and pdlang mode: `delay 0.25 1 sec`, `delay

@@ -284,12 +284,32 @@ fn a_hvcc_mode_keeps_its_creation_arg_handling() {
         "{}",
         e
     );
-    let m = "#X obj 10 10 loadbang;\n#X obj 10 40 metro 50 1 sec;\n#X obj 10 70 print M;\n\
-             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
-    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, m)).unwrap();
-    p.compat = CompatMode::Hvcc;
-    let e = build_queue(&p).expect_err("refused");
-    assert!(e.contains("takes at most 1 creation arg(s)"), "{}", e);
+    for x in ["metro 50 1 sec", "metro 50 2 ms"] {
+        let m = format!(
+            "#X obj 10 10 loadbang;\n#X obj 10 40 {};\n#X obj 10 70 print M;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            x
+        );
+        let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, m)).unwrap();
+        p.compat = CompatMode::Hvcc;
+        let e = build_queue(&p).expect_err("refused");
+        assert!(
+            e.contains("takes at most 1 creation arg(s)"),
+            "{}: {}",
+            x,
+            e
+        );
+    }
+    // The unit `ms` keeps hvcc's text too.
+    let e = refusal(
+        &driver("delay 10 2 ms", 1, &[(0, "bang")], true),
+        CompatMode::Hvcc,
+    );
+    assert!(
+        e.contains("del with more than one arg (time units)"),
+        "{}",
+        e
+    );
 }
 
 /// Delays whose creation unit is a fixed multiple of a millisecond, each with the firing time in ms Pd computes
@@ -449,14 +469,17 @@ fn a_timer_with_a_unit_reads_the_elapsed_time_in_it() {
 }
 
 /// Delays with a tempo and a missing or unknown unit: `parsetimeunits`' fail branch posts and sets 1 ms, so each
-/// fires at its time in plain milliseconds (`perpersec`: `per` then `persec`, unknown; `per`: `per` then nothing).
-const ONE_MS_UNITS: [&str; 6] = [
+/// fires at its time in plain milliseconds (`perpersec`: `per` then `persec`, unknown; `per`: `per` then nothing;
+/// `ms`: Pd knows `msec`, not `ms`).
+const ONE_MS_UNITS: [&str; 8] = [
     "delay 10 2",
     "del 10 0.5",
     "delay 10 2 ms2",
     "delay 10 2 foo",
     "delay 10 3 perpersec",
     "delay 10 2 per",
+    "delay 10 2 ms",
+    "del 10 2 ms",
 ];
 
 #[test]
@@ -498,7 +521,12 @@ fn a_missing_or_unknown_unit_is_1ms_on_the_static_schedule() {
 
 #[test]
 fn a_metro_and_a_timer_with_a_missing_or_unknown_unit_run_in_ms() {
-    for x in ["metro 10 3", "metro 10 2 perpersec", "metro 10 2 foo"] {
+    for x in [
+        "metro 10 3",
+        "metro 10 2 perpersec",
+        "metro 10 2 foo",
+        "metro 10 2 ms",
+    ] {
         for mode in PD_MODES {
             let got = queue_stamps(&pt(&one_clock(x, ""), mode), 45);
             let want: Vec<u32> = (0..=4u32).map(|k| k * 10 * 48).collect();
@@ -506,7 +534,7 @@ fn a_metro_and_a_timer_with_a_missing_or_unknown_unit_run_in_ms() {
         }
     }
     // loadbang -> [t b b] -> timer (start) and -> delay 250 -> timer's right inlet: 250 ms.
-    for x in ["timer 5", "timer 2 ms2", "timer 0.5 foo"] {
+    for x in ["timer 5", "timer 2 ms2", "timer 0.5 foo", "timer 2 ms"] {
         let body = format!(
             "#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n#X obj 10 70 {};\n#X obj 80 70 delay 250;\n\
              #X obj 10 100 print O0;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n\

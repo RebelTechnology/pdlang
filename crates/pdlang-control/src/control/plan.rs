@@ -2861,10 +2861,9 @@ fn pd_parse_time_unit(amount: f32, name: &str) -> Option<f32> {
 /// `clock_setunit`) of the creation tempo and unit args (index `at`, `at + 1`). It is 1 when the tempo is missing or
 /// 0 (Pd reads no unit then), when the unit is `msec` / `millisecond` and the amount is 1 (or <= 0), for a missing
 /// unit or a float 0 unit (Pd's empty unit: it posts "tempo setting needs time unit" and uses 1 ms) and for any
-/// unknown name, `ms` among them (Pd posts `<name>: unknown time unit` and uses 1 ms; a static `delay`'s caller
-/// refuses `ms`, `del_args`). Any other fixed multiple of a millisecond (`sec`, `min`, `per...`, `msec` with another
-/// amount) is that multiple; a sample unit is refused. A symbol tempo or a nonzero float unit is Pd's "bad
-/// arguments" (the object is not created).
+/// unknown name, `ms` among them (Pd posts `<name>: unknown time unit` and uses 1 ms). Any other fixed multiple of
+/// a millisecond (`sec`, `min`, `per...`, `msec` with another amount) is that multiple; a sample unit is refused. A
+/// symbol tempo or a nonzero float unit is Pd's "bad arguments" (the object is not created).
 pub(super) fn pd_creation_unit(n: &Node, at: usize) -> Result<f32, String> {
     let tempo = match n.args.get(at) {
         None => return Ok(1.0),
