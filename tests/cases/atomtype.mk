@@ -69,3 +69,30 @@ atyp_d_ctlarg-libpd atyp_d_ctlarg-pdlang:
 
 atyp_o_fooctl-libpd atyp_o_fooctl-pdlang:
 	refused $@ $^ '`+` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
+
+# The same rule holds for a box no message reaches (`[+ foo]` beside an audible `osc~`: Pd posts `couldn't create`
+# and runs the patch without the box) and for every control binop (`[div foo]`, `[min foo]`, `[max foo]`,
+# `[log foo]` fed at loadbang). hvcc mode reads hvcc's way: an unfed `[+ foo]` builds with k = 0 and the
+# `-Wbinop-argument` warning, a fed `div` / `min` / `max` symbol argument and any `log` argument are refused.
+atyp_p_binfoo-libpd atyp_p_binfoo-pdlang:
+	refused $@ $^ '`+` (object 2): `+` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
+
+atyp_p_binfoo-hvcc: golden/hvcc/atyp_p_binfoo.out
+	exact $@ $^
+	trace $@ $^
+
+atyp_q_divfoo-libpd atyp_q_divfoo-pdlang:
+	refused $@ $^ '`div` (object 2): `div` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
+
+atyp_q_divfoo-hvcc:
+	refused $@ $^ '`div` (object 2): a control binop needs no creation arg or one number (other args are not verified)'
+
+atyp_r_mmlfoo-libpd atyp_r_mmlfoo-pdlang:
+	refused $@ $^ '`min` (object 2): `min` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
+	refused $@ $^ '`max` (object 3): `max` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
+	refused $@ $^ '`log` (object 4): `log` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
+
+atyp_r_mmlfoo-hvcc:
+	refused $@ $^ '`min` (object 2): a control binop needs no creation arg or one number (other args are not verified)'
+	refused $@ $^ '`max` (object 3): a control binop needs no creation arg or one number (other args are not verified)'
+	refused $@ $^ '`log` (object 4): a control unop takes no creation arg in hvcc (its libs/pd abstraction has no `$$1`), so one is not supported'
