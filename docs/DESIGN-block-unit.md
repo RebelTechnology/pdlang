@@ -1520,11 +1520,31 @@ the pd-mode desugar turns into a message-driven `sig~` in front of the inlet, a 
 other. A `[clear(` box into `lop~` / `hip~` / `bp~` / `vcf~`'s left inlet (`siglop_clear` 165, `sighip_clear` 122: the state
 `c_x` becomes 0 between DSP runs; `sigbp_clear` 320-323: `c_x1` and `c_x2`; `sigvcf_clear`, `src/d_osc.c` 345-349: `c_re` and
 `c_im`): the desugar's count carrier (`eval.rs` `sigmeth_clear`, `sigmeth_clear_words`), which `seed_ctl` seeds as a filter method's
-carrier, so the state is cleared at the canvas's next run. Still refused, by the region's existing text ("a float or
-message into `lop~` ... inside the reblocked canvas"): any other method (`set`, a `clear` with an argument, a message from
-a box other than a `[clear(`) or a float into a filter's left inlet, a non-float message into a coefficient inlet, a
-coefficient inlet a signal also reaches, and every float into another region filter
-(`slop~`'s inlets, `rzero_rev~`'s and the complex filters' coefficients). Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
+carrier, so the state is cleared at the canvas's next run.
+
+The region check (`region.rs` `check`) runs before those desugar passes, so it names the shapes they turn into cells the
+region's run reads; each other message into a region signal object keeps its refusal. Carried, besides the above (rows
+`tests/cases/regmsg.mk`, `rgmi_*`, `exact` + `trace` vs libpd in both pd modes, from the queue at `block~ 128` or
+`block~ 128 2`):
+- `filter_coef_inlet` also takes `rzero_rev~`'s coefficient (inlet 1, `sigrzero_rev_new` 736-737) and `slop~`'s five right
+  inlets (`slop_tilde_new`, `signalinlet_new`): signal inlets whose float is their scalar, a message-driven `sig~` in front
+  of the inlet (`pd_filter_scalar_inlets`, `resolve.rs` `pd_slop_inlets`).
+- `filter_main_scalar`: a float into the main inlet of `lop~`, `slop~`, `rpole~`, `rzero~` or `rzero_rev~` with no signal into
+  it, which Pd keeps as the inlet's scalar (`CLASS_MAINSIGNALIN`) and copies into the inlet's signal each run: the desugar's
+  `sig~` (`expand_lop_controls`, `pd_slop_inlets`, `pd_filter_scalar_inlets`).
+- `filter_ignored_inlet`: a float into a filter's signal inlet a signal feeds (the main inlet of the eight filters, `lop~`'s
+  cutoff, `slop~`'s right inlets, the raw filters' coefficient), which Pd ignores with no console line; the desugar drops
+  its edge.
+- `sends_only_clear`: a `[clear(` with arguments (`[clear 1(`), one message: `pd_typedmess` drops the atoms past those a
+  method declares. A `vcf~` whose q inlet takes messages too lowers no `clear` (the run-time queue's q drive takes no
+  carrier), so a `[clear(` into it is refused.
+A float source is a box `sends_non_float` passes; a receive is one only when every box wired into a `[s NAME]` of its name is
+(`may_send_non_float`, `receive_sources`); a receive another box may send to (a `;` part, a bare `[s]`, a GUI's send name) is
+not. Still refused, by the region's existing text ("a float or message into `lop~` ... inside the reblocked canvas"): a
+`set` into a float inlet (`hip~`'s cutoff, `vcf~`'s q: Pd posts "inlet: expected 'float' but got 'set'" each time), a
+float into `hip~` / `bp~` / `vcf~`'s main inlet with no signal into it, any message other than `clear` into a filter's main
+inlet, a `clear` sent through a receive (the desugar lowers `clear` only from a message box wired in), a non-float message
+into a coefficient inlet, and every float into the complex filters' coefficients. Rows (`tests/cases/regfilt.mk`, `exact` + `trace` vs libpd in
 both pd modes): `regfilt_lop128` (noise into `lop~ 500` at `block~ 128`), `regfilt_hip256`, `regfilt_series` (`lop~ -> hip~`
 beside an `osc~` at `block~ 256`), `regfilt_flush` (a pulse into `lop~` and `rpole~ 0.5` at `block~ 512`: output samples below
 1e-18 between the pulses, where the flush point shows), `regfilt_bp128`, `regfilt_vcf256` (an `osc~`-swept centre, both

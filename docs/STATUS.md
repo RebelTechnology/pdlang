@@ -642,7 +642,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into a region `lop~` / `hip~` cutoff or `bp~` centre / q (libpd / pdlang), from the queue or at load: from the next run | PASS |
 | A float into a region `vcf~` q or `rpole~` / `rzero~` coefficient, a `[clear(` into a region `lop~` / `hip~` (libpd / pdlang): from the next run | PASS |
 | A `[clear(` into a region `bp~` / `vcf~` (libpd / pdlang): their state 0 from the next run | PASS |
-| `set` or a left-inlet float into a region filter, `slop~`'s inlets, `rzero_rev~`'s coefficient in a region | refused |
+| A float into a region `slop~` / `rzero_rev~` scalar inlet, an unfed `lop~` / raw filter main inlet, a `[clear 1(` (libpd / pdlang): next run | PASS |
+| A float into a region filter's signal inlet a signal feeds (libpd / pdlang): ignored, as Pd does | PASS |
+| A `set` into a region filter's float inlet, a `clear` through a receive, a float into an unfed `hip~` / `bp~` / `vcf~` main inlet | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~` larger than N, a `switch~` or another reblocking `block~` in a sub-patch | refused |
