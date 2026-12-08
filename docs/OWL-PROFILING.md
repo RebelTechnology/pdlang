@@ -2143,13 +2143,13 @@ names, a pdlang-mode sample holds 47 instructions of Pd's `vd~` (`sigvd_perform`
 tick position, the 4-point window with its wrap tests of sections 18 and 20, Pd's cubic) against hvcc mode's 19
 (hvcc's own `vd~.pd` abstraction), 17 of Pd's exact `osc~` (the 2^-43 phase, the cosine table and its lerp) against
 about 13 for hvcc's polynomial, and 12 for the two `noise~` (Pd's `(val & 0x7fffffff) - 0x40000000` and its LCG step)
-against 6. The M7 loop also spills: 14 stack loads and stores a sample (llc's assembly of the same IR), from the
-tick run's live values. On M4 code
+against 6. The M7 loop also spilled: 14 stack loads and stores a sample (llc's assembly of the same IR), from the
+tick run's live values; section 36 takes the three of those values the ring's edge tests kept live (now 10). On M4 code
 hvcc mode's `vd~` calls newlib's `floorf`, `fmaxf` and `fminf` each sample (the M7 has `vrintm` / `vmaxnm` /
 `vminnm`), which costs more than pdlang mode's extra instructions: hence pdlang mode is faster there. Pdlang mode's
 output is libpd's (the kit's native render against libpd: 146.6 dB), so the algorithms stay; what is left to take is
-the spill (at most 14 of 121 instructions, by register pressure in the tick run, not a `delay.rs` form), not the
-gap.
+the spill (at most 14 of 121 instructions, by register pressure in the tick run), not the gap. Three of the values
+behind it were `delay.rs` forms (section 36); the rest is the run's own state and addresses.
 
 ### 27.3 (c) pdlang mode's `hip~`: Pd's `coef < 1` test in every sample
 
@@ -3177,3 +3177,95 @@ ci/container.sh run sh $SCRATCH_DIR/lich_all.sh $SCRATCH_DIR
 
 `<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `model.txt` (the model above),
 the census (`lc_*`), mca and block logs; the unit-test, mutant, gate and irdiff logs are in its parent.
+
+## 36. The pd modes' `vd~`: the ring's edge tests against constants (static, pdlang `f649d8b15` -> this change, M7 and M4)
+
+Section 27.2 left `pdev_vd`'s pdlang-mode M7 loop with 14 stack loads and stores a sample, llc's spills of the tick
+run's live values. In the base loop (`pdlang -S`, device flags) the 11 reloads are the ring's base, its size `S`,
+`S - 3`, `S - 4` and `S - 5`, the `osc~` step's two words, the run's end, and three values llc parks across the
+sample (the `osc~` phase's high word, the right channel's output pointer, the sample counter), whose three stores
+are the loop's 3 stack stores.
+
+**What changed.** Three of those values were bounds that `delay.rs` derived from `S` once a run and compared each
+sample: the guard copy's `w >= S - PD_VD_GUARD` (`pd_mirror_index`, the writer of a ring a pd-mode `vd~` reads),
+and, with the reader before its writer, the stale window slots' `idel >= S - PD_RING_EXTRA - 1` and `- 2`
+(`pd_vd_ir`). Each now compares a per-sample difference with a constant: `w - S >= -PD_VD_GUARD` on the `w - S` the
+guard index needs anyway, and `idel - S >= -3` / `>= -4` on one `idel - S` a sample. The window's wrap (`a = wa + S`
+when `wa < 0`, from `wa + S >= S`) tests `wa` against 0. The values are the same integers (`0 <= w < S`,
+`1 <= idel < S`, `2 - S <= wa < S`, far from overflow), so every output sample and ctx byte is the earlier form's:
+`lower/delay/pdvdreg_tests.rs` renders a `vd~` with the reader first and the writer first on a 1 ms line under a delay
+sweeping past both clamps (`limit` included, where a tick's first sample reads the stale slots), the same in a
+`block~ 64` canvas, and two `vd~` on one 10 ms line, over host calls of 1, 32, 64 and 100 frames in both pd modes,
+and compares output and every ctx byte after each call with the earlier form (a test switch,
+`delay::VD_EDGE_INVARIANT`). Mutants that take the wrap at `wa <= 0`, that move a stale bound by one, or the guard
+bound by one, each fail it. hvcc mode has no guarded ring: its objects are byte-identical.
+
+**The loop census** (`harness/loop_census.py --receives device`, a sample; `pdev_vd`, base -> this change; libpd
+mode's builds are pdlang mode's under `-fprecision=single`; llvm-mca `-iterations=100` of llc's loop, section 27's
+method; stack: the loop's `[sp]` accesses):
+
+| Build | IR | M7 asm | M7 `a_ldr` / `a_str` | M7 stack | M7 mca cycles | M4 asm | M4 `a_ldr` / `a_str` | M4 stack | M4 mca cycles |
+|---|---|---|---|---|---|---|---|---|---|
+| pdlang mode, base | 110 | 121 | 16 / 7 | 14 | 135.0 | 128 | 14 / 6 | 11 | 128.0 |
+| pdlang mode, this change | 111 | 118 | 13 / 6 | 10 | 140.0 | 118 | 9 / 4 | 4 | 118.0 |
+| hvcc mode (unchanged, unrolled 2) | 66 | 74 | 5 / 5 | - | 84.5 | 86 + 3 calls | 8.5 / 6.5 | - | (calls) |
+
+`.text` (`pdlang_process`): M7 1232 (788) -> 1200 (760) bytes, M4 1252 (792) -> 1216 (756); hvcc mode 1384 (1060)
+and 1544 (1188), unchanged. The loop keeps 14 integer values live over the run where the base kept 17 (two `noise~`
+states, the `osc~` phase's and step's two words each, `w`, `fn`, the counter, the run's end, two output pointers, the
+ring's base and `S`, and the three bounds), against the 14 allocatable registers (`r0`-`r12`, `lr`): the body's
+temporaries still spill some. On the M4 the change takes 10 instructions and 7 stack accesses a sample, and 10 mca
+cycles. On the M7 it takes 3 instructions and 4 stack accesses, but the model rises by 5 cycles: llvm-mca's in-order
+M7 model runs this loop at about 0.85 instructions a cycle, its count set by stalls on the sample's dependent chain
+(the delay, the index, the window's loads, the cubic), not by the spills. Section 27.2's device run tracked the M7's
+instruction counts (120.8 cycles a sample against 121), not this model (135.0). What the M7 does with the new loop is
+left for the operator's device re-measure.
+
+**The hypotheses, measured.** The variants are hand-edited copies of the base's `-O2` IR (`varA.py` below) through
+`llc -O2` for each CPU (the M4 column: the M7 IR with `-mcpu=cortex-m4`), instructions / stack accesses / mca cycles
+a sample:
+
+| Variant | M7 | M4 |
+|---|---|---|
+| base | 121 / 14 / 135.0 | 128 / 11 / 128.0 |
+| M: the guard test on `w - S` | 117 / 7 / 141.0 | 125 / 7 / 125.0 |
+| S: the stale tests on `idel - S` | 122 / 12 / 141.0 | 127 / 9 / 127.0 |
+| C: the wrap on `wa < 0` | 122 / 16 / 138.0 | 124 / 10 / 125.0 |
+| M + C | 112 / 7 / 135.0 | 120 / 7 / 121.0 |
+| S + C | 118 / 10 / 137.0 | 124 / 9 / 124.0 |
+| M + S | 119 / 10 / 142.0 | 120 / 4 / 120.0 |
+| M + S + C (the form built) | 115 / 8 / 138.0 | 118 / 4 / 118.0 |
+| B: `fn` affine in a run (its `& 63` in the run's header) | 126 / 15 / 144.0 | 123 / 10 / 123.0 |
+| the built form's IR + B | 116 / 8 / 139.0 | 117 / 4 / 118.0 |
+
+- H1, run-invariant address parts the body rebuilds from several live values: in part. The ring's base, `w` and `fn`
+  are each used in their own form (`w` wraps at `S` inside a run and indexes the ring's stores, `fn` feeds the float
+  delay), and `limit` lives in a float register, where there is no pressure; what could go were the three integer
+  bounds, built. llc assigns registers differently for each variant, so the counts do not add: M + C alone has the
+  fewest M7 instructions, M + S + C the fewest M4 cycles and stack accesses on both CPUs.
+- H2, run state carried in memory: no. The `osc~` phase, both `noise~` states and `w` are already promoted to
+  registers over the run (loaded in its preheader, stored at its end); the loop's stack stores are spill slots, and
+  its two ring stores (the sample and the guard copy) are the line's data.
+- H3, llc's scheduling of the same IR: the rest. With the bounds gone, the run's own 14 values fill the register
+  file. B lets loop-strength reduction see `fn` as an induction variable; it saves 2 M7 instructions on top of the
+  built form and nothing on the M4, by changing the sample loop's shared tick counter: not built.
+- H4, hvcc mode: does not move (its `vd~` is hvcc's abstraction; objects byte-identical, census row unchanged).
+
+A release irdiff reads `differing=0` in hvcc mode; in libpd and pdlang mode (`--sel 'vd~'`) the differing rows are
+those whose patch holds a `vd~`, and they pass the compliance suite's checks. `plibpd-gate` moves no row in either
+pd mode and `fmpd-gate` loses none.
+
+```sh
+# base release (f649d8b15) and branch release, own target dirs, copied; OwlProgram's flags (section 27)
+cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_new
+cp <branch release> $SCRATCH_DIR/pdlang_var
+ci/container.sh run sh <ev>/explore/census.sh $SCRATCH_DIR/cen       # loop_census.py, M7 and M4, both modes
+ci/container.sh run env MODES="hvcc libpd pdlang" sh <ev>/lich/measure_osc.sh $SCRATCH_DIR/pdlang_<base|var> \
+  $SCRATCH_DIR/mcaf_<base|var> harness/owl/devtest/probes/pdev_vd.pd   # llc loop, llvm-mca, .text
+python3 <ev>/explore/varA.py <base -O2 IR> <variant.ll> <letters>      # the hand-edited variants
+ci/container.sh run sh <ev>/explore/mca_ll.sh <variant.ll>...
+```
+
+`<ev>` is this measurement's work directory: `census/`, `mca/`, `explore/` (the scripts, the variants and
+`variants_mca.log`), `lich/` (section 35's `measure_osc.sh` and `loops.py`), `mutants/`, the unit-test, gate and irdiff
+logs.
