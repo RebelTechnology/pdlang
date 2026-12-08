@@ -14,6 +14,10 @@ mod inert_tests;
 #[path = "sigsub_pd_msg_tests.rs"]
 mod sigsub_pd_msg_tests;
 
+#[cfg(test)]
+#[path = "pcrarg_tests.rs"]
+mod pcrarg_tests;
+
 /// The marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
@@ -737,17 +741,19 @@ const PD_TYPED_CREATORS: &[(&str, &str)] = &[
 ];
 
 /// libpd / pdlang mode: why Pd does not create `n`, a box of a [`PD_TYPED_CREATORS`] class with a symbol creation
-/// argument in a float slot (the first such argument, counted from 1). A `$`-led symbol is a dollar argument the
-/// enclosing abstraction's arguments fill, left as it is. hvcc mode reads the arguments its own way: `None`.
+/// argument in a float slot (the first such argument, counted from 1). A `$`-led symbol (as saved, `\$1`) is a dollar
+/// argument the enclosing abstraction's arguments fill, left as it is. hvcc mode reads the arguments its own way:
+/// `None`.
 pub(crate) fn pd_creation_arg_why(patch: &Patch, n: &Node) -> Option<String> {
     if !patch.compat.follows_pd() || n.kind != NodeKind::Object {
         return None;
     }
     let (_, types) = PD_TYPED_CREATORS.iter().find(|(c, _)| *c == n.name)?;
+    let dollar = |s: &str| s.trim_start_matches('\\').starts_with('$');
     let k = types
         .bytes()
         .zip(&n.args)
-        .position(|(t, a)| matches!(a, Arg::Sym(s) if t == b'f' && !s.starts_with('$')))?;
+        .position(|(t, a)| matches!(a, Arg::Sym(s) if t == b'f' && !dollar(s)))?;
     Some(format!(
         "`{}` creation arg {} is not a number: vanilla Pd does not create the object (bad arguments)",
         n.name,

@@ -1,0 +1,222 @@
+//! libpd / pdlang mode: a box whose typed creation arguments Pd's object maker rejects (`pd_typedmess`, a symbol in an
+//! `A_FLOAT` / `A_DEFFLOAT` slot; classes.rs `PD_TYPED_CREATORS`) is refused by the class check with Pd's reason,
+//! connected or not, and a never-fires or display chain holding one is dropped with that reason as its warning. A
+//! `$`-led argument is left to the abstraction's arguments; hvcc mode reads the arguments its own way and is
+//! unchanged. The renders against libpd are the compliance suite's `pcra_*` rows (tests/cases/pcrarg.mk).
+use super::super::desugar::desugar_gui;
+use super::super::*;
+use super::*;
+use crate::pdparse::CompatMode;
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+/// Pd's reason for a box of `class` whose `k`-th creation argument is a symbol in a float slot.
+fn pd_text(class: &str, k: usize) -> String {
+    format!(
+        "`{}` creation arg {} is not a number: vanilla Pd does not create the object (bad arguments)",
+        class, k
+    )
+}
+
+/// `body` (nodes from 0) in `mode`, as parsed.
+fn parse(body: &str, mode: CompatMode) -> Patch {
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+    p.compat = mode;
+    p
+}
+
+/// `[sig~ 1]` (node 0) into every inlet of `obj` (node 1, `inlets` of them) -> `dac~` (node 2).
+fn fed_sig(obj: &str, inlets: usize) -> String {
+    let mut s = format!(
+        "#X obj 10 10 sig~ 1;\n#X obj 10 40 {};\n#X obj 10 70 dac~;\n",
+        obj
+    );
+    for i in 0..inlets {
+        s.push_str(&format!("#X connect 0 0 1 {};\n", i));
+    }
+    s.push_str("#X connect 1 0 2 0;\n");
+    s
+}
+
+/// `obj` (node 0) with no connection, beside an audible `osc~ 440 -> *~ 0.1 -> dac~`.
+fn lone(obj: &str) -> String {
+    format!(
+        "#X obj 10 10 {};\n#X obj 10 40 osc~ 440;\n#X obj 10 70 *~ 0.1;\n#X obj 10 100 dac~;\n\
+         #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        obj
+    )
+}
+
+/// The front end's last pass and the class check on `p`: the check's result and the pass's warnings.
+fn desugar_check(p: &Patch) -> (Result<(), String>, Vec<Warning>) {
+    let (d, w) = warn::collect(|| desugar_gui(p));
+    (check_lowered_classes_env(&d, true, false), w)
+}
+
+/// A fed signal box with a symbol argument is refused with Pd's reason, after every pass, in both pd modes.
+#[test]
+fn pcrarg_refuses_a_fed_box() {
+    for m in PD_MODES {
+        for (obj, inlets, class, k) in [
+            ("lop~ foo", 2, "lop~", 1),
+            ("rpole~ foo", 2, "rpole~", 1),
+            ("rzero~ foo", 2, "rzero~", 1),
+            ("rzero_rev~ foo", 2, "rzero_rev~", 1),
+            ("phasor~ foo", 2, "phasor~", 1),
+            ("cos~ foo", 1, "cos~", 1),
+            ("osc~ foo", 2, "osc~", 1),
+            ("hip~ foo", 2, "hip~", 1),
+            ("bp~ 100 foo", 3, "bp~", 2),
+            ("clip~ -1 foo", 3, "clip~", 2),
+            ("vcf~ foo", 3, "vcf~", 1),
+        ] {
+            let (r, w) = desugar_check(&parse(&fed_sig(obj, inlets), m));
+            let e = r.expect_err(obj);
+            assert!(e.contains(&pd_text(class, k)), "{m:?} {obj}: {e}");
+            assert!(e.contains("(node 1)"), "{m:?} {obj}: {e}");
+            assert!(w.is_empty(), "{m:?} {obj}: {w:?}");
+        }
+    }
+}
+
+/// Every class of the table, with `foo` in its first float slot, is refused at the class check with that slot's
+/// number; a number there, a missing argument and a symbol past the declared ones are not.
+#[test]
+fn pcrarg_reads_each_class_by_its_types() {
+    for m in PD_MODES {
+        for (class, types) in PD_TYPED_CREATORS {
+            let k = types.find('f').expect("a float slot");
+            let mut args: Vec<String> = types
+                .chars()
+                .take(k)
+                .map(|t| {
+                    if t == 's' {
+                        "nm".to_string()
+                    } else {
+                        "1".to_string()
+                    }
+                })
+                .collect();
+            args.push("foo".to_string());
+            let p = parse(&format!("#X obj 0 0 {} {};\n", class, args.join(" ")), m);
+            let e = check_node_class(&p, &p.nodes[0], true, false).expect_err(class);
+            assert!(e.contains(&pd_text(class, k + 1)), "{m:?} {class}: {e}");
+            let past: Vec<&str> = types
+                .chars()
+                .map(|t| if t == 's' { "nm" } else { "1" })
+                .chain(["foo"])
+                .collect();
+            for ok in [String::new(), "1".to_string(), past.join(" ")] {
+                let p = parse(&format!("#X obj 0 0 {} {};\n", class, ok), m);
+                assert_eq!(
+                    pd_creation_arg_why(&p, &p.nodes[0]),
+                    None,
+                    "{m:?} {class} {ok}"
+                );
+            }
+        }
+    }
+}
+
+/// An unconnected box Pd does not create keeps its refusal: the inert-box pass does not drop it, in both pd modes.
+#[test]
+fn pcrarg_refuses_an_unconnected_box() {
+    for m in PD_MODES {
+        for (obj, class, k) in [
+            ("+ foo", "+", 1),
+            ("phasor~ foo", "phasor~", 1),
+            ("table p145t foo", "table", 2),
+            ("clip 0 foo", "clip", 2),
+            ("delay foo", "delay", 1),
+        ] {
+            let p = parse(&lone(obj), m);
+            assert_eq!(dropped_box(&p, &p.nodes[0]), None, "{m:?} {obj}");
+            let (r, w) = desugar_check(&p);
+            let e = r.expect_err(obj);
+            assert!(e.contains(&pd_text(class, k)), "{m:?} {obj}: {e}");
+            assert!(w.is_empty(), "{m:?} {obj}: {w:?}");
+        }
+    }
+}
+
+/// A `$`-led argument is a dollar the abstraction's arguments fill: not refused here.
+#[test]
+fn pcrarg_leaves_a_dollar_argument() {
+    for m in PD_MODES {
+        for obj in ["phasor~ \\$1", "+ \\$1", "table t \\$2", "clip \\$1 \\$2"] {
+            let p = parse(&lone(obj), m);
+            assert!(
+                p.nodes[0]
+                    .args
+                    .iter()
+                    .any(|a| matches!(a, Arg::Sym(s) if s.contains('$'))),
+                "{m:?} {obj}: {:?}",
+                p.nodes[0].args
+            );
+            assert_eq!(pd_creation_arg_why(&p, &p.nodes[0]), None, "{m:?} {obj}");
+            let (l, _) =
+                crate::pdtree::load_patch_file_mode("t.pd", &format!("{}{}", H, lone(obj)), m)
+                    .expect("loads");
+            let n = l.nodes.iter().find(|n| n.index == 0).expect("node 0");
+            assert_eq!(
+                pd_creation_arg_why(&l, n),
+                None,
+                "{m:?} {obj}: {:?}",
+                n.args
+            );
+        }
+    }
+}
+
+/// hvcc mode reads the arguments its own way: no creation-argument refusal, and the class check's result is the one
+/// it had (a fed `phasor~ foo` and an unconnected `[+ foo]` pass it).
+#[test]
+fn pcrarg_hvcc_mode_unchanged() {
+    for obj in ["phasor~ foo", "cos~ foo", "rpole~ foo"] {
+        let p = parse(&fed_sig(obj, 1), CompatMode::Hvcc);
+        assert_eq!(pd_creation_arg_why(&p, &p.nodes[1]), None, "{obj}");
+        assert_eq!(
+            check_node_class(&p, &p.nodes[1], true, false),
+            Ok(()),
+            "{obj}"
+        );
+    }
+    for obj in ["+ foo", "table p145t foo"] {
+        let p = parse(&lone(obj), CompatMode::Hvcc);
+        assert_eq!(pd_creation_arg_why(&p, &p.nodes[0]), None, "{obj}");
+        assert_eq!(
+            check_node_class(&p, &p.nodes[0], true, false),
+            Ok(()),
+            "{obj}"
+        );
+    }
+}
+
+/// `[loadbang] -> [openpanel foo] -> [print]`: Pd does not create the `openpanel`, so nothing prints; the never-fires
+/// pass drops the chain with Pd's reason, at the `openpanel`. hvcc mode never comes to that pass.
+#[test]
+fn pcrarg_never_fires_chain_says_pd_does_not_create_the_box() {
+    let body = "#X obj 10 10 loadbang;\n#X obj 10 40 openpanel foo;\n#X obj 10 70 print o;\n\
+                #X obj 100 10 osc~ 440;\n#X obj 100 40 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+    for m in PD_MODES {
+        let (r, w) = desugar_check(&parse(body, m));
+        assert_eq!(r, Ok(()), "{m:?}");
+        assert_eq!(w.len(), 1, "{m:?}: {w:?}");
+        assert_eq!(w[0].name, warn::NEVER_FIRES);
+        assert_eq!(w[0].node, Some(1));
+        assert!(
+            w[0].text.contains(&pd_text("openpanel", 1)),
+            "{m:?}: {}",
+            w[0].text
+        );
+        assert!(
+            w[0].text.ends_with("the chain of 2 boxes is dropped"),
+            "{m:?}: {}",
+            w[0].text
+        );
+    }
+    let (_, w) = desugar_check(&parse(body, CompatMode::Hvcc));
+    assert!(w.is_empty(), "{w:?}");
+}
