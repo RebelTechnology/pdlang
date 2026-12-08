@@ -27,7 +27,8 @@ fn plan_in(text: &str, compat: CompatMode) -> Result<DelayPlan, String> {
     DelayPlan::build(&p)
 }
 
-const BAD: &str = "vanilla Pd does not create the object (bad arguments: its name argument is a symbol, \
+const BAD: &str =
+    "vanilla Pd does not create the object (bad arguments: its name argument is a symbol, \
                    src/m_class.c `pd_typedmess`)";
 
 #[test]
@@ -39,7 +40,9 @@ fn a_nonzero_numeric_name_is_pds_bad_arguments() {
             ("delwrite~ a 100", "vd~ 3", "vd~ (node 2)"),
             ("delwrite~ a 100", "delread4~ -2", "delread4~ (node 2)"),
         ] {
-            let e = plan_in(&root(w, r), m).err().unwrap_or_else(|| panic!("{m:?} {w} {r}"));
+            let e = plan_in(&root(w, r), m)
+                .err()
+                .unwrap_or_else(|| panic!("{m:?} {w} {r}"));
             assert!(e.starts_with(refused), "{m:?} {w} {r}: {e}");
             assert!(e.contains("numeric table name"), "{m:?} {w} {r}: {e}");
             assert!(e.contains(BAD), "{m:?} {w} {r}: {e}");
@@ -51,7 +54,11 @@ fn a_nonzero_numeric_name_is_pds_bad_arguments() {
 #[test]
 fn a_delwrite_named_0_is_pds_line_named_delwrite() {
     for m in PD_MODES {
-        for r in ["delread~ delwrite~ 10", "vd~ delwrite~", "delread4~ delwrite~"] {
+        for r in [
+            "delread~ delwrite~ 10",
+            "vd~ delwrite~",
+            "delread4~ delwrite~",
+        ] {
             let plan = plan_in(&root("delwrite~ 0 100", r), m)
                 .unwrap_or_else(|e| panic!("{m:?} {r}: {e}"));
             assert_eq!(plan.tables.len(), 1, "{m:?} {r}");

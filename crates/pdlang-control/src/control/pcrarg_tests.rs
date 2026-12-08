@@ -146,7 +146,13 @@ fn pcrarg_refuses_a_number_in_a_name_slot() {
         }
         assert_eq!(named, 5, "table, delwrite~, delread~, delread4~, vd~");
     }
-    for obj in ["delay 1 1 2", "metro 1 1 2", "timer 1 2", "s~ 5", "catch~ 5"] {
+    for obj in [
+        "delay 1 1 2",
+        "metro 1 1 2",
+        "timer 1 2",
+        "s~ 5",
+        "catch~ 5",
+    ] {
         let p = parse(&lone(obj), CompatMode::Libpd);
         assert_eq!(pd_creation_arg_why(&p, &p.nodes[0]), None, "{obj}");
     }
