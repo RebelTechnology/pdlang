@@ -204,6 +204,15 @@ for e in $CLASSES; do
   rel=${e#*:}
   o="$out/obj/$(printf '%s' "${rel%.c}" | tr / _).o"
   n=$((n + 1))
+  # a source that makes several classes (a library's second name of a class, made by a setup of its own in the same
+  # file) is compiled once, and its object goes into the library once
+  case " $objs " in
+  *" $o "*)
+    built=$((built + 1))
+    echo "ok $class" >>"$out/classes.txt"
+    continue
+    ;;
+  esac
   # -w: the vendored sources are not ours to warn about
   if compile "$src" "$o" "-w $inc"; then
     objs="$objs $o"

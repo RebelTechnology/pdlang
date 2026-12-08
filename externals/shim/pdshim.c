@@ -1008,6 +1008,42 @@ void dsp_add(t_perfroutine f, int n, ...)
     va_end(ap);
     dsp_addv(f, n, vec);
 }
+
+/* Pd's ready-made perform routines and the dsp_add_* calls that add them (src/d_ugen.c, src/d_arithmetic.c at f009fd8d):
+ * an external zeroes, copies or sums vectors with them instead of a routine of its own */
+t_int *zero_perform(t_int *w)
+{
+    t_sample *out = (t_sample *)w[1];
+    int n = (int)w[2];
+    while (n--) *out++ = 0;
+    return w + 3;
+}
+t_int *copy_perform(t_int *w)
+{
+    t_sample *in = (t_sample *)w[1], *out = (t_sample *)w[2];
+    int n = (int)w[3];
+    while (n--) *out++ = *in++;
+    return w + 4;
+}
+t_int *plus_perform(t_int *w)
+{
+    t_sample *in1 = (t_sample *)w[1], *in2 = (t_sample *)w[2], *out = (t_sample *)w[3];
+    int n = (int)w[4];
+    while (n--) *out++ = *in1++ + *in2++;
+    return w + 5;
+}
+t_int *scalarcopy_perform(t_int *w)
+{
+    t_float f = *(t_float *)w[1];
+    t_sample *out = (t_sample *)w[2];
+    int n = (int)w[3];
+    while (n--) *out++ = f;
+    return w + 4;
+}
+void dsp_add_zero(t_sample *out, int n) { dsp_add(zero_perform, 2, out, (t_int)n); }
+void dsp_add_copy(t_sample *in, t_sample *out, int n) { dsp_add(copy_perform, 3, in, out, (t_int)n); }
+void dsp_add_plus(t_sample *in1, t_sample *in2, t_sample *out, int n) { dsp_add(plus_perform, 4, in1, in2, out, (t_int)n); }
+void dsp_add_scalarcopy(t_float *in, t_sample *out, int n) { dsp_add(scalarcopy_perform, 3, in, out, (t_int)n); }
 void signal_setmultiout(t_signal **sp, int nchans)
 {
     inst_t *in = frame_inst();
