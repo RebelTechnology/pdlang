@@ -222,7 +222,8 @@ fn symbol_box_atoms_past_the_symbol_are_not_sent() {
 #[test]
 fn float_box_with_extra_atoms_sets_f() {
     // `[float 7 8(` then `[bang 5(` into `[f]` (`mxa_*_ff`): `f` takes the float 7 and the bang outputs it again.
-    let body = "#X obj 10 10 t b b;\n#X msg 10 40 float 7 8;\n#X msg 100 40 bang 5;\n#X obj 10 70 f;\n\
+    let body =
+        "#X obj 10 10 t b b;\n#X msg 10 40 float 7 8;\n#X msg 100 40 bang 5;\n#X obj 10 70 f;\n\
          #X obj 10 100 print E;\n#X connect 0 1 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n\
          #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n";
     all_paths(body, 5, &["E: 7", "E: 7"]);
