@@ -870,6 +870,20 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
 
 - **The names are the shim's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*` or an external's setup
   symbol (two modules with different prefixes in one program share one shim).
+- **What the host does around `pdlang_init`.** A failure in `pdlang_init`'s external sequence does not stop it and is not
+  returned: a box whose class the library lacks (`pdlang: <class>: no such class`), whose let shape differs from its
+  descriptor (`pdlang: <class>: let shape differs from its descriptor (inlets <..>, outlets <..>)`), whose constructor
+  outgrows the shim's object pool or heap (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`,
+  likewise `heap full`), or a patch heap past the library's (`pdlang_ext_set_heap`'s post) leaves that box inert (it does
+  nothing and its outputs stay zero) and the rest of the patch running. Each failure is posted once and counted. The posts
+  of `pdlang_init` are made outside any method call, so they reach only the shim's own print hook: the host calls
+  `pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud)` before `pdlang_init` (the hook is
+  kept across every later `pdlang_init`; without it those posts are dropped), and after it tests `pdlang_ext_failed()`
+  (the failures since this `pdlang_init` began, 0 when every external box runs) and, per box, `pdlang_ext_inert(k)` (1
+  when instance `k`, numbered as below, is inert). The three are defined by the library and declared by the header
+  `-emit-header` writes for a patch with externals (the object never calls them). A post made inside a method call
+  (`pdlang_ext_call_f`, a clock callback) goes to that call's hook, the module's, which forwards it to
+  `pdlang_host_print` (label `pdlang_post`, the line its one atom).
 - **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
   externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets

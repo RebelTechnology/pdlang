@@ -377,15 +377,32 @@ What a host must know:
   without externals has no such limit.
 - **`pdlang_process` takes whole ticks.** A patch with a signal external is processed in multiples of 64 frames; any other
   `n` writes nothing (the example host's 64-frame blocks are fine; a host with 480-frame blocks must stage them).
-- **A class that posts reaches the host's print hook.** `choice` posts when its heap is full, and the object then imports
-  `pdlang_host_print` (the generated header declares it); a host that links a patch with externals must define it whenever a
-  class can post (a class's `post` and `pd_error`, the shim's own refusals).
+- **A class that posts inside a message reaches the host's print hook.** A post made while a message runs (`choice` posts
+  when its heap is full) goes to `pdlang_host_print` with the label `pdlang_post`; the object then imports it (the
+  generated header declares it), so a host must define it whenever a class can post.
+- **What fails in `pdlang_init` reaches the shim's print hook, which the host sets first.** A box whose class the library
+  lacks, whose lets differ from its descriptor, or whose constructor outgrows the shim's object pool or heap is left inert
+  (it does nothing, its outputs stay zero) while the rest of the patch runs; `pdlang_init` returns nothing about it. Those
+  posts are made outside any message, so they reach only the hook the host gives `pdlang_ext_set_print` before
+  `pdlang_init` (without it they are dropped); after `pdlang_init`, `pdlang_ext_failed()` is the number of failures (0: every
+  external box runs) and `pdlang_ext_inert(k)` is 1 for an inert box `k` (the external boxes numbered from 0 in node order).
+  The header `-emit-header` writes for a patch with externals declares all three:
+
+  ```c
+  static void shim_post(void *ud, int level, const char *line) { (void)ud; (void)level; fprintf(stderr, "%s\n", line); }
+  ...
+  pdlang_ext_set_print(shim_post, NULL);   /* before pdlang_init */
+  pdlang_init(ctx, sr);
+  if (pdlang_ext_failed()) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed());
+  ```
 - **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
   stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its pools are smaller than
   the native and wasm32 library's: a heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods
   per class, in 77,456 B of state in all ([DESIGN-externals.md](DESIGN-externals.md) 1.1a). A patch whose externals need more heap
-  posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the print hook and counts it in
-  `pdlang_ext_failed()`.
+  posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the shim's print hook (above) and
+  counts it in `pdlang_ext_failed()`. A device with less RAM builds the shim with smaller pools,
+  `externals/build.sh arm <out> --shim-only --shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"` (what one patch
+  needs: [OWL-PROFILING.md](OWL-PROFILING.md) 11.1); a pool too small then shows as a post and `pdlang_ext_failed()`.
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
   bit for bit.
