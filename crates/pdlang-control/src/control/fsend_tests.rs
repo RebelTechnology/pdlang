@@ -59,7 +59,11 @@ fn tval_text(v: &TVal) -> String {
 
 /// The queue's prints after one host bang to `pin`.
 fn queue_prints(body: &str, mode: CompatMode) -> Vec<String> {
-    let events: Vec<HostEvent> = vec![Err(512), Ok((hv_hash_str("pin"), 0.0, Vec::new())), Err(512)];
+    let events: Vec<HostEvent> = vec![
+        Err(512),
+        Ok((hv_hash_str("pin"), 0.0, Vec::new())),
+        Err(512),
+    ];
     build_queue(&pt(body, mode))
         .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
         .run_host(48000.0, &events)
@@ -109,7 +113,7 @@ fn c_strtod(s: &str) -> Option<f64> {
     let mut end: *mut std::ffi::c_char = std::ptr::null_mut();
     // SAFETY: `c` is a NUL-terminated string that outlives the call, and `end` a valid out pointer.
     let v = unsafe { strtod(c.as_ptr(), &mut end) };
-    if v == 0.0 && end as *const std::ffi::c_char == c.as_ptr() {
+    if v == 0.0 && std::ptr::eq(end, c.as_ptr()) {
         None
     } else {
         Some(v)
@@ -122,10 +126,51 @@ fn c_strtod(s: &str) -> Option<f64> {
 #[test]
 fn strtod_matches_the_c_library() {
     let cases = [
-        "12", "1e3", "0x10", "inf", "-3abc", "pqy", "", " 7", "\t-2.5x", "+4", "-", "+", ".", ".5", "5.", "1e",
-        "1e+", "1e-2z", "1E2", "-inf", "INFINITY", "infinit", "Inf3", "nan", "-nan", "NaN(12)", "0x", "0xg",
-        "0x.8", "0x1.8p1", "0X1P-3", "0x10p", "0xffp+2x", "0x10000000000000000000", "1e400", "-1e400", "1e-400",
-        "0", "-0", "00012", "3.4028235e38", "3.4028236e38", "1.17549435e-38", "abc12", "--1",
+        "12",
+        "1e3",
+        "0x10",
+        "inf",
+        "-3abc",
+        "pqy",
+        "",
+        " 7",
+        "\t-2.5x",
+        "+4",
+        "-",
+        "+",
+        ".",
+        ".5",
+        "5.",
+        "1e",
+        "1e+",
+        "1e-2z",
+        "1E2",
+        "-inf",
+        "INFINITY",
+        "infinit",
+        "Inf3",
+        "nan",
+        "-nan",
+        "NaN(12)",
+        "0x",
+        "0xg",
+        "0x.8",
+        "0x1.8p1",
+        "0X1P-3",
+        "0x10p",
+        "0xffp+2x",
+        "0x10000000000000000000",
+        "1e400",
+        "-1e400",
+        "1e-400",
+        "0",
+        "-0",
+        "00012",
+        "3.4028235e38",
+        "3.4028236e38",
+        "1.17549435e-38",
+        "abc12",
+        "--1",
     ];
     for s in cases {
         let mine = pd_strtod(s).unwrap_or_else(|e| panic!("`{}`: {}", s, e));
@@ -147,7 +192,12 @@ fn strtod_matches_the_c_library() {
 /// A hexadecimal float of more than 53 significant bits, or a subnormal or overflowing one, is not converted.
 #[test]
 fn strtod_refuses_an_inexact_hexadecimal_float() {
-    for s in ["0x1fffffffffffffff", "0x1p-1074", "0x1p1024", "0x1.0000000000001p-1030"] {
+    for s in [
+        "0x1fffffffffffffff",
+        "0x1p-1074",
+        "0x1p1024",
+        "0x1.0000000000001p-1030",
+    ] {
         assert_eq!(
             pd_strtod(s),
             Err(crate::control::host::PD_VALUE_HEX_REFUSAL),
@@ -156,7 +206,10 @@ fn strtod_refuses_an_inexact_hexadecimal_float() {
         );
     }
     // The same digits within range are exact: trailing zero digits leave the value as it is.
-    assert_eq!(pd_strtod("0x1fffffffffffff").unwrap(), Some(9007199254740991.0));
+    assert_eq!(
+        pd_strtod("0x1fffffffffffff").unwrap(),
+        Some(9007199254740991.0)
+    );
     assert_eq!(pd_strtod("0x1p-1022").unwrap(), Some(f64::MIN_POSITIVE));
 }
 
@@ -185,7 +238,9 @@ fn value_methods_by_selector() {
         assert_eq!(
             pd_value_method("float", "symbol", a),
             Some(PdValMeth::Post(
-                ["couldn't", "convert", "", "to", "float"].map(String::from).to_vec()
+                ["couldn't", "convert", "", "to", "float"]
+                    .map(String::from)
+                    .to_vec()
             ))
         );
     }
@@ -219,7 +274,13 @@ fn value_methods_by_selector() {
 fn static_schedule_methods() {
     for m in PD {
         assert_eq!(
-            static_prints(&lb("symbol inf \\, symbol -3abc \\, symbol 0x10 \\, bang", "f 3"), m),
+            static_prints(
+                &lb(
+                    "symbol inf \\, symbol -3abc \\, symbol 0x10 \\, bang",
+                    "f 3"
+                ),
+                m
+            ),
             ["D: inf", "D: -3", "D: 16", "D: 16"]
         );
         assert_eq!(
@@ -255,8 +316,20 @@ fn queue_methods() {
         assert_eq!(queue_prints(&q("send pqx", "i -2.5"), m), ["R: -2"]);
         assert_eq!(queue_prints(&q("send pqx", "int -0.5"), m), ["R: 0"]);
         assert_eq!(
-            queue_prints(&q("7 \\, send pqx \\, send pqz \\, symbol 1e3x \\, send pqx", "f 3"), m),
-            ["D: 7", "R: 7", "error: pqz: no such object", "D: 1000", "R: 1000"]
+            queue_prints(
+                &q(
+                    "7 \\, send pqx \\, send pqz \\, symbol 1e3x \\, send pqx",
+                    "f 3"
+                ),
+                m
+            ),
+            [
+                "D: 7",
+                "R: 7",
+                "error: pqz: no such object",
+                "D: 1000",
+                "R: 1000"
+            ]
         );
         assert_eq!(
             queue_prints(&q("symbol pqy \\, symbol -inf \\, send", "f 3"), m),
@@ -279,7 +352,12 @@ fn queue_refusals_by_name() {
     for m in PD {
         let tab = format!("{}#X obj 0 0 table pqx;\n", q("send pqx", "f 3"));
         let e = queue_refusal(&tab, m);
-        assert!(e.contains("a name another object than a receive may be bound to"), "{:?}: {}", m, e);
+        assert!(
+            e.contains("a name another object than a receive may be bound to"),
+            "{:?}: {}",
+            m,
+            e
+        );
         // A `[symbol]` cell holding one of two symbols outputs a run-time symbol.
         let rt = "#X obj 0 0 r pin;\n#X obj 0 0 symbol;\n#X obj 0 0 f 3;\n#X obj 0 0 print D;\n\
                   #X obj 0 0 r pa;\n#X msg 0 0 symbol x;\n#X obj 0 0 r pb;\n#X msg 0 0 symbol y;\n\
@@ -287,7 +365,12 @@ fn queue_refusals_by_name() {
                   #X connect 5 0 1 1;\n#X connect 6 0 7 0;\n#X connect 7 0 1 1;\n";
         // The queue's run-time symbol rule refuses it before the value object's methods, naming no hvcc rule.
         let e = queue_refusal(rt, m);
-        assert!(e.contains("a run-time symbol") && !e.contains("hvcc"), "{:?}: {}", m, e);
+        assert!(
+            e.contains("a run-time symbol") && !e.contains("hvcc"),
+            "{:?}: {}",
+            m,
+            e
+        );
     }
 }
 
@@ -305,7 +388,9 @@ fn a_send_to_an_unlisted_name_is_refused_under_a_listed_receive_rule() {
     for m in PD {
         let e = build(&["pin"], m).expect_err("refused");
         assert!(
-            e.contains(&crate::control::host::pd_value_send_unlowered_refusal("pqx")),
+            e.contains(&crate::control::host::pd_value_send_unlowered_refusal(
+                "pqx"
+            )),
             "{:?}: {}",
             m,
             e
@@ -320,7 +405,12 @@ fn a_send_to_an_unlisted_name_is_refused_under_a_listed_receive_rule() {
 #[test]
 fn hvcc_mode_keeps_its_refusals() {
     let e = queue_refusal(&q("send pqx", "f 3"), CompatMode::Hvcc);
-    assert!(e.contains(crate::control::host::QUEUE_VALUE_REFUSAL), "{}", e);
-    let e = ControlPlan::build(&pt(&lb("symbol pqy", "f 3"), CompatMode::Hvcc)).expect_err("refused");
+    assert!(
+        e.contains(crate::control::host::QUEUE_VALUE_REFUSAL),
+        "{}",
+        e
+    );
+    let e =
+        ControlPlan::build(&pt(&lb("symbol pqy", "f 3"), CompatMode::Hvcc)).expect_err("refused");
     assert!(e.contains("hvcc stores"), "{}", e);
 }

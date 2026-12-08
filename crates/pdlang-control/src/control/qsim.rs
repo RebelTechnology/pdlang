@@ -287,7 +287,16 @@ pub(super) fn pd_value_method(class: &str, sel: &str, arg: PdValArg) -> Option<P
             PdValMeth::Refuse(super::host::PD_VALUE_RTSYM_REFUSAL.to_string())
         }
         ("send", PdValArg::Sym(nm)) => PdValMeth::Send(nm.to_string()),
-        ("send", _) => w(&["bad", "arguments", "for", "message", "'send'", "to", "object", &obj]),
+        ("send", _) => w(&[
+            "bad",
+            "arguments",
+            "for",
+            "message",
+            "'send'",
+            "to",
+            "object",
+            &obj,
+        ]),
         ("symbol", _) if class == "int" => {
             PdValMeth::Post(super::prims::pd_nomethod_words(class, "symbol"))
         }
@@ -3791,7 +3800,10 @@ impl<'a> QSim<'a> {
         let rs = self.bus.get(nm).cloned().unwrap_or_default();
         let bound_else = self.tab_defs.contains_key(nm)
             || self.p.nodes.iter().any(|x| {
-                let class = self.origin.get(&x.index).map_or(x.name.as_str(), |o| o.1.as_str());
+                let class = self
+                    .origin
+                    .get(&x.index)
+                    .map_or(x.name.as_str(), |o| o.1.as_str());
                 x.kind == NodeKind::Object
                     && !rs.contains(&x.index)
                     && !matches!(class, "s" | "send" | "r" | "receive" | "print")
@@ -3813,7 +3825,10 @@ impl<'a> QSim<'a> {
             }
             // An unconnected receive box of the name takes the float and does nothing, as in Pd.
             let bound = self.p.nodes.iter().any(|x| {
-                let class = self.origin.get(&x.index).map_or(x.name.as_str(), |o| o.1.as_str());
+                let class = self
+                    .origin
+                    .get(&x.index)
+                    .map_or(x.name.as_str(), |o| o.1.as_str());
                 x.kind == NodeKind::Object
                     && matches!(class, "r" | "receive")
                     && matches!(x.args.first(), Some(Arg::Sym(s)) if s == nm)
@@ -3884,10 +3899,7 @@ impl<'a> QSim<'a> {
             };
             // Pd's `float` / `int` methods beside bang and float: `send` and `float`'s `symbol` (`pd_value_method`).
             if self.p.compat.follows_pd() && inlet == 0 {
-                let class = self
-                    .origin
-                    .get(&node)
-                    .and_then(|(_, o)| pd_value_class(o));
+                let class = self.origin.get(&node).and_then(|(_, o)| pd_value_class(o));
                 if let (Some(class), [QAtom::Sym(sel), rest @ ..]) = (class, msg) {
                     let arg = match rest.first() {
                         None => PdValArg::Missing,
