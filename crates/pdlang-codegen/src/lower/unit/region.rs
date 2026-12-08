@@ -854,6 +854,18 @@ fn vcf_q_ctl(p: &Patch, n: &pdparse::Node) -> bool {
         })
 }
 
+/// Is the control box `s` a receive that only `clear` reaches ([`receive_sources`]: one or more sources, each a
+/// [`sends_only_clear`] box)? The pd-mode desugar wires it into the filter's `clear` count carrier as it does a
+/// `[clear(` wired in (`desugar.rs` `receive_only_meth`).
+fn receive_only_clear(p: &Patch, s: &pdparse::Node) -> bool {
+    receive_sources(p, s).is_some_and(|src| {
+        !src.is_empty()
+            && src
+                .iter()
+                .all(|(i, _)| p.node(*i).is_some_and(sends_only_clear))
+    })
+}
+
 /// Can outlet `o` of the control box `s` send something other than a float (a bang, a symbol, a list or a selector,
 /// which a scalar inlet does not take: Pd posts "no method")? A message box other than one number or `$1`, a bang
 /// source, a `symbol` / `list` box, a `trigger` outlet other than `f` / `a`. A number is Pd's float atom (`inf` and
@@ -1102,7 +1114,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
                 e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet)
             }
             "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
-            "lop~" | "hip~" | "bp~" | "vcf~" if e.dst_inlet == 0 && sends_only_clear(s) => {
+            "lop~" | "hip~" | "bp~" | "vcf~"
+                if e.dst_inlet == 0 && (sends_only_clear(s) || receive_only_clear(p, s)) =>
+            {
                 !vcf_q_ctl(p, d)
             }
             _ if filter_coef_inlet(p, d, e.dst_inlet)

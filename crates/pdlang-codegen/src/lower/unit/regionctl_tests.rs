@@ -212,13 +212,7 @@ fn a_filter_message_no_coefficient_cell_carries_keeps_its_refusal() {
             "vcf~",
             String::new(),
         ),
-        // a `clear` sent through a receive into `lop~`'s left inlet (the desugar lowers `clear` from a message box
-        // wired in only), alone and beside a float sent to the same name
-        (
-            format!("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 0;\n", THROUGH),
-            "lop~",
-            clear_to_x.to_string(),
-        ),
+        // a `clear` sent through a receive into `lop~`'s left inlet beside a float sent to the same name
         (
             format!("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 0;\n", THROUGH),
             "lop~",
@@ -348,6 +342,30 @@ fn a_filter_method_or_scalar_in_a_region_builds() {
                 "{:?}: {}",
                 mode,
                 inner
+            );
+        }
+    }
+}
+
+#[test]
+fn a_clear_through_a_receive_in_a_region_builds() {
+    // A receive only the root's `[clear(` / `[clear 1(` boxes send to (`[s x]`), into the left inlet of each filter
+    // whose `clear` is lowered: the desugar wires it into the count carrier as a box wired in directly.
+    let top =
+        "#X msg 200 10 clear;\n#X obj 200 40 s x;\n#X msg 300 10 clear 1;\n#X obj 300 40 s x;\n\
+               #X connect 3 0 4 0;\n#X connect 5 0 6 0;\n";
+    for class in ["lop~ 500", "hip~ 50", "bp~ 800 3", "vcf~ 3"] {
+        let inner = format!(
+            "#X obj 10 40 {};\n#X obj 100 40 r x;\n{}#X connect 4 0 3 0;\n",
+            class, THROUGH
+        );
+        for mode in MODES {
+            assert_eq!(
+                lower(&region(&inner, top), mode),
+                Ok(()),
+                "{:?}: {}",
+                mode,
+                class
             );
         }
     }

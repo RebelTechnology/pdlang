@@ -1112,6 +1112,10 @@ fn ignored_sends(
         .iter()
         .filter(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
     {
+        // A receive only `clear` reaches calls the lowered `clear` ([`pd_sigmeth_inlets`]): nothing is ignored.
+        if meths.contains(&"clear") && receive_only_meth(patch, e.src_node, "clear") {
+            continue;
+        }
         let s = src_sends(patch, e.src_node, meths);
         if s.float {
             return Some("a float".to_string());
@@ -1224,6 +1228,67 @@ pub(crate) fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
     })
 }
 
+/// Whether node `src` is a control receive (`r` / `receive NAME`) that only the method `m` reaches: one or more boxes
+/// are wired into `[s NAME]` boxes, each a message box every local message of which has the selector `m` and which
+/// has no `;` part, and nothing else sends to the name (no message box of the patch has a `;` part, no `[s]` takes
+/// its name from a message, no other box names it, such as a GUI's send name). Pd then calls `m` on the receive's
+/// target each time one of those boxes sends, as a box wired in directly does ([`names_meth`]).
+pub(crate) fn receive_only_meth(patch: &Patch, src: usize, m: &str) -> bool {
+    let Some(r) = patch.node(src) else {
+        return false;
+    };
+    let name = match (r.name.as_str(), r.args.as_slice()) {
+        ("r" | "receive", [Arg::Sym(s)]) => s.as_str(),
+        _ => return false,
+    };
+    let mut sends = Vec::new();
+    for n in &patch.nodes {
+        let names = n.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name));
+        if n.kind == NodeKind::Placeholder && n.name == "msg" {
+            match super::msg::split_msg_in(patch.compat, n) {
+                Ok(sp) if sp.remote.is_empty() => continue,
+                _ => return false,
+            }
+        }
+        match n.name.as_str() {
+            "s" | "send" if n.args.is_empty() => return false,
+            "s" | "send" if names => {
+                if n.args.len() != 1 {
+                    return false;
+                }
+                sends.push(n.index);
+            }
+            "r" | "receive" | "s" | "send" => {}
+            _ if names => return false,
+            _ => {}
+        }
+    }
+    let mut srcs = patch
+        .edges
+        .iter()
+        .filter(|e| sends.contains(&e.dst_node) && e.dst_inlet == 0)
+        .peekable();
+    srcs.peek().is_some()
+        && srcs.all(|e| {
+            patch.node(e.src_node).is_some_and(|b| {
+                b.kind == NodeKind::Placeholder
+                    && b.name == "msg"
+                    && super::msg::split_msg_in(patch.compat, b).is_ok_and(|sp| {
+                        !sp.local.is_empty()
+                            && sp
+                                .local
+                                .iter()
+                                .all(|l| l.first().map(|t| t.as_str()) == Some(m))
+                    })
+            })
+        })
+}
+
+/// [`names_meth`], or for `clear` a receive only `clear` reaches ([`receive_only_meth`]).
+fn names_meth_or_clear(patch: &Patch, src: usize, m: &str) -> bool {
+    names_meth(patch, src, m) || (m == "clear" && receive_only_meth(patch, src, m))
+}
+
 /// libpd / pdlang mode: the left-inlet methods of [`sigmeth_class`], before the drops of
 /// [`drop_plain_inlet_messages_named`], which then see each control edge into the inlet as before (Pd ignores a
 /// float there beside a signal; without one a float is the inlet's scalar).
@@ -1239,11 +1304,12 @@ pub(crate) fn names_meth(patch: &Patch, src: usize, m: &str) -> bool {
 ///   the two. A carrier nothing writes is left out (the kernel uses the creation value).
 /// * A `vcf~` with such a source (`ft1`) gets an added `[route ft1]` from it into its q inlet 2; an `osc~` / `phasor~`
 ///   with a message box naming `ft1` ([`boxed_meths`]) one into its phase inlet 1.
-/// * A `bp~` / `vcf~` with a message box naming `clear` gets a count carrier (`ClearGen`, inlet 5 / 3), into which each
-///   such box is wired.
+/// * A `bp~` / `vcf~` with a message box naming `clear`, or a receive only `clear` reaches ([`receive_only_meth`]),
+///   gets a count carrier (`ClearGen`, inlet 5 / 3), into which each such box is wired.
 /// * A `hip~` with a message box naming `ft1` keeps its cutoff in a carrier (`HipFc`, the creation cutoff, feeding
 ///   inlet 2), into whose inlet 0 every control edge into the cutoff inlet 1 is re-pointed and into whose inlet 1 each
-///   such box is wired; a `hip~` / `lop~` with a box naming `clear` gets a count carrier (`ClearGen`, inlet 3 / 2).
+///   such box is wired; a `hip~` / `lop~` with a box naming `clear`, or a receive only `clear` reaches, gets a count
+///   carrier (`ClearGen`, inlet 3 / 2).
 /// * An `fexpr~` with a box of [`fexpr_meth_box`] into its left inlet gets the carriers that box writes (`FxStop`,
 ///   `FxClear`, then one `FxAct` per distinct other method, past its `nin` inlets), and the box's edge into the inlet
 ///   is re-pointed into them.
@@ -1291,7 +1357,10 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     && e.dst_inlet == 0
                     && ctl_src(e.src_node)
                     && src_sends(patch, e.src_node, meths).meth
-                    && (!boxed_meths(n) || meths.iter().any(|m| names_meth(patch, e.src_node, m)))
+                    && (!boxed_meths(n)
+                        || meths
+                            .iter()
+                            .any(|m| names_meth_or_clear(patch, e.src_node, m)))
             })
             .cloned()
             .collect();
@@ -1304,7 +1373,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
         let msrc = if matches!(n.name.as_str(), "bp~" | "vcf~") {
             let clear: Vec<&Edge> = msrc
                 .iter()
-                .filter(|e| names_meth(patch, e.src_node, "clear"))
+                .filter(|e| names_meth_or_clear(patch, e.src_node, "clear"))
                 .collect();
             if !clear.is_empty() && !vcf_q_ctl(patch, n, &ctl_src) {
                 cleared = true;
@@ -1322,7 +1391,10 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
             }
             let ft = &meths[..meths.len() - 1];
             msrc.into_iter()
-                .filter(|e| src_sends(patch, e.src_node, ft).meth)
+                .filter(|e| {
+                    src_sends(patch, e.src_node, ft).meth
+                        && !receive_only_meth(patch, e.src_node, "clear")
+                })
                 .collect()
         } else {
             msrc
@@ -1438,7 +1510,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 // Each method only for the sources that may send it.
                 let sends = |m: &str| -> Vec<&Edge> {
                     msrc.iter()
-                        .filter(|e| names_meth(patch, e.src_node, m))
+                        .filter(|e| names_meth_or_clear(patch, e.src_node, m))
                         .collect()
                 };
                 let ft1 = sends("ft1");

@@ -39,3 +39,17 @@ rgmi_hipclr1-libpd rgmi_hipclr1-pdlang: golden/libpd/rgmi_hipclr1.out
 rgmi_lopclr2x2-libpd rgmi_lopclr2x2-pdlang: golden/libpd/rgmi_lopclr2x2.out
 	exact $@ $^
 	trace $@ $^
+
+# A `clear` sent through `[s cl]` / `[r cl]` (only `clear` boxes send to the name): into lop~ in block~ 128, into bp~
+# in block~ 128 2 (`[clear 1(`), and into hip~ on the root canvas. Pd calls the method as for a box wired in.
+rgmi_lopclrr-libpd rgmi_lopclrr-pdlang: golden/libpd/rgmi_lopclrr.out
+	exact $@ $^
+	trace $@ $^
+
+rgmi_bpclrr-libpd rgmi_bpclrr-pdlang: golden/libpd/rgmi_bpclrr.out
+	exact $@ $^
+	trace $@ $^
+
+rgmi_hipclrroot-libpd rgmi_hipclrroot-pdlang: golden/libpd/rgmi_hipclrroot.out
+	exact $@ $^
+	trace $@ $^
