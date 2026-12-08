@@ -2,7 +2,7 @@
 # Build the C externals a patch with externals links: one static library per target.
 #
 #   sh externals/build.sh native|wasm32|arm <outdir>
-#   sh externals/build.sh native|wasm32|arm <outdir> [--shim-only] [--shim-flags FLAGS]
+#   sh externals/build.sh native|wasm32|arm <outdir> [--shim-only] [--pools-from HEADER] [--shim-flags FLAGS]
 #   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME
 #   sh externals/build.sh classes
 #
@@ -21,6 +21,14 @@
 # `-DNAME=VALUE` of a pool the target sets (the arm case's `PDSHIM_HEAP_BYTES`, ...) replaces that value, so a device
 # with less RAM can take smaller pools, e.g. `--shim-flags "-DPDSHIM_HEAP_BYTES=4096 -DPDSHIM_OBJ_BYTES=2048"`
 # (docs/OWL-PROFILING.md has the pools one patch needs).
+#
+# `--pools-from HEADER` (with the shim: not with --classes) sizes the shim's pools for one patch: HEADER is the header
+# `pdlang -emit-header` wrote for it, whose `#define PDLANG_EXT_POOL_<NAME> <value>` lines (the heap, the object pool and
+# the tables its external boxes need, from their descriptors) become `-D<NAME>=<value>`, each in place of the target's
+# value as a --shim-flags one is; a pool the header does not name keeps the target's value, and a --shim-flags value
+# replaces a header's. A header with no such line (a patch without externals) is an error. The shim then holds that
+# patch: linked with another, its pdlang_init posts the pool or table that is too small and counts it in
+# pdlang_ext_failed().
 #
 # Link <outdir>/libpdlang_ext.a after the object `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object
 # imports `pdlang_ext_*` from the shim and each class's `<class>_setup` from the library. A library of `--classes` goes
@@ -61,7 +69,7 @@ native | wasm32 | arm) ;;
   ;;
 esac
 if [ -z "$out" ]; then
-  echo "usage: sh build.sh native|wasm32|arm <outdir> [--shim-only] [--shim-flags FLAGS] | --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME" >&2
+  echo "usage: sh build.sh native|wasm32|arm <outdir> [--shim-only] [--pools-from HEADER] [--shim-flags FLAGS] | --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME" >&2
   exit 2
 fi
 shift 2
@@ -73,6 +81,7 @@ src_dir=$here/src
 user_inc=""
 cross_flags=""
 shim_extra=""
+pools_from=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --shim-only) mode=shim lib=pdlang_shim ;;
@@ -81,6 +90,7 @@ while [ $# -gt 0 ]; do
   --inc) user_inc="$user_inc -I ${2:?--inc needs a directory}" && shift ;;
   --cross-flags) cross_flags=${2?--cross-flags needs flags} && shift ;;
   --shim-flags) shim_extra=${2?--shim-flags needs flags} && shift ;;
+  --pools-from) pools_from=${2:?--pools-from needs a header} && shift ;;
   --lib) lib=${2:?--lib needs a name} && shift ;;
   *)
     echo "build.sh: unknown option $1" >&2
@@ -124,15 +134,26 @@ arm)
   ;;
 esac
 shimflags=${shimflags:-}
-if [ -n "$shim_extra" ]; then
-  [ "$mode" != lib ] || { echo "build.sh: --shim-flags builds the shim, which --classes does not" >&2; exit 2; }
-  # a -DNAME=VALUE the target already sets replaces it (a second -D of one name is a redefinition, an error under -Werror)
-  for f in $shim_extra; do
+# override FLAGS: FLAGS after the shim's flags, each -DNAME=VALUE in place of a -DNAME= they already hold (a second -D of
+# one name is a redefinition, an error under -Werror)
+override() {
+  for f in $1; do
     case "$f" in
     -D*=*) name=${f%%=*} && shimflags=$(printf '%s\n' "$shimflags" | sed "s/$name=[^ ]*//") ;;
     esac
   done
-  shimflags="$shimflags $shim_extra"
+  shimflags="$shimflags $1"
+}
+if [ -n "$pools_from" ]; then
+  [ "$mode" != lib ] || { echo "build.sh: --pools-from builds the shim, which --classes does not" >&2; exit 2; }
+  [ -f "$pools_from" ] || { echo "build.sh: --pools-from $pools_from: no such file" >&2; exit 2; }
+  pools=$(sed -n 's/^#define PDLANG_EXT_POOL_\([A-Z_][A-Z0-9_]*\) \([0-9][0-9]*\)$/-D\1=\2/p' "$pools_from" | tr '\n' ' ')
+  [ -n "$pools" ] || { echo "build.sh: --pools-from $pools_from: no PDLANG_EXT_POOL_ line (the header of a patch with externals has them)" >&2; exit 2; }
+  override "$pools"
+fi
+if [ -n "$shim_extra" ]; then
+  [ "$mode" != lib ] || { echo "build.sh: --shim-flags builds the shim, which --classes does not" >&2; exit 2; }
+  override "$shim_extra"
 fi
 
 mkdir -p "$out/obj"

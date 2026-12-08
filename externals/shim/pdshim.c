@@ -29,13 +29,14 @@
 #ifndef PDSHIM_OBJ_BYTES
 #define PDSHIM_OBJ_BYTES (1 << 14)
 #endif
-/* The tables hold one patch: 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets `inlet_new` and
- * its kin make and the outlets `outlet_new` makes, each counted alone). 48 classes are lowered (PD_LOWERED_EXTERNALS and
- * PD_LOWERED_CONTROL_EXTERNALS), so one patch cannot hold all of them; the compiler refuses a patch past a table at build
- * time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs), so the run-time refusals below are for a host that
- * builds its own patch. The whole state is `struct shim` below, one global: a class slot is sizeof(t_class) and an
- * instance slot sizeof(inst_t), so these two sizes set how big it is. Every size below can be set with -D (externals/build.sh
- * sets the Cortex-M ones, docs/DESIGN-externals.md 1.1a); the class, instance and let tables keep the compiler's numbers. */
+/* The tables hold one patch: by default 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets
+ * `inlet_new` and its kin make and the outlets `outlet_new` makes, each counted alone), the compiler's caps: it refuses a
+ * patch past one at build time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs). The whole state is `struct shim`
+ * below, one global: a class slot is sizeof(t_class) and an instance slot sizeof(inst_t), so these sizes set how big it
+ * is. Every size below can be set with -D: externals/build.sh sets the Cortex-M ones, and with `--pools-from <header>`
+ * those of one patch, which the header `-emit-header` writes for it gives from its boxes' descriptors (the heap, the
+ * object pool, the class, instance, let, method, signal and clock tables; docs/DESIGN-externals.md 1.1a). The run-time
+ * refusals below stay for a host that builds its own patch, or links a shim built for another. */
 #ifndef MAX_CLASSES
 #define MAX_CLASSES 32
 #endif
@@ -57,7 +58,9 @@
 #ifndef MAX_SIG
 #define MAX_SIG 16
 #endif
+#ifndef MAX_CLOCKS
 #define MAX_CLOCKS 16
+#endif
 #ifndef CHAIN_WORDS
 #define CHAIN_WORDS 160
 #endif
@@ -1069,7 +1072,10 @@ int pdlang_ext_find_class(const char *name)
     return -1;
 }
 
-/* one letter per let: s signal, c control; the main inlet first */
+/* one letter per let: s signal, c control; the main inlet first. `ins` holds LETS_IN characters (the main inlet, at most
+ * MAX_LETS inlet records and the terminator), `outs` LETS_OUT. */
+#define LETS_IN (MAX_LETS + 2)
+#define LETS_OUT (MAX_LETS + 1)
 static int lets(inst_t *in, char *ins, char *outs)
 {
     t_object *o = (t_object *)in->obj;
@@ -1104,7 +1110,7 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     struct call k;
     inst_t *in;
     int ci = pdlang_ext_find_class(cls), id;
-    char ins[MAX_LETS + 1], outs[MAX_LETS + 1];
+    char ins[LETS_IN], outs[LETS_OUT];
     if (ci < 0 || S.ninst == MAX_INST) { say(1, "pdlang: %s: no such class", cls); S.failed++; return -1; }
     id = S.ninst++;
     in = &S.insts[id];
@@ -1179,7 +1185,7 @@ static void do_dsp(void *p)
 int pdlang_ext_dsp(int inst, t_sample *const *vecs, int nvecs)
 {
     inst_t *in;
-    char ins[MAX_LETS + 1], outs[MAX_LETS + 1];
+    char ins[LETS_IN], outs[LETS_OUT];
     struct call k;
     int i, nsi = 0, nso = 0;
     if (pdlang_ext_inert(inst)) return 0;

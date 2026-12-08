@@ -107,11 +107,35 @@ call keep going to that call's hook, the module's (`pdlang_host_print`). `make -
 nothing, and with a 128-byte object pool (`bob~` is 176 B) post `pdlang: bob~ object pool full (176 bytes requested), call
 abandoned` to the host's hook and count 1.
 
-**A device with less RAM takes smaller pools.** `externals/build.sh arm <out> --shim-only --shim-flags "-DPDSHIM_HEAP_BYTES=<n>
--DPDSHIM_OBJ_BYTES=<m>"` replaces the arm values for one build. OwlProgram's OWL2 link script ends the stack at the patch RAM's
-start + 80 KiB, so with these pools an `avg~` patch has no stack there; the pools one patch needs and what each choice leaves for
-the stack are in [OWL-PROFILING.md](OWL-PROFILING.md) 11.1. Sizing the pools per patch at compile time from the descriptors is
-not done: the library is built once for all patches.
+**A patch's own pools.** OwlProgram's OWL2 link script ends the stack at the patch RAM's start + 80 KiB, so with the arm pools
+above an `avg~` patch has no stack there ([OWL-PROFILING.md](OWL-PROFILING.md) 11.1). The shim a device links can instead be
+built for one patch: the header `-emit-header` writes for a patch with externals gives the pools its boxes need, computed from
+their descriptors (`ExtClass::shim_pools`, `crates/pdlang-control/src/control/ext.rs`; the boxes are read from the object's
+`pdlang_ext_new_floats` calls), one `#define PDLANG_EXT_POOL_<NAME> <value>` each, and `externals/build.sh <target> <out>
+--shim-only --pools-from <patch.h>` compiles the shim with `-D<NAME>=<value>` for each, in place of the target's value
+(`--shim-flags` still replaces either):
+
+| Pool | The patch's value |
+|---|---|
+| `PDSHIM_HEAP_BYTES` | the boxes' heaps added (`heap_ctor` for the box's arguments + `heap_msg`, the sum `pdlang_ext_set_heap` is given), rounded up to 16, at least 16 |
+| `PDSHIM_OBJ_BYTES` | each box's `size` rounded up to 16 (what `pd_new` takes), added |
+| `MAX_CLASSES`, `MAX_INST` | the patch's classes (each setup makes one class: `ext_pool_check.sh` checks it for every lowered class) and boxes |
+| `MAX_LETS` | the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added |
+| `MAX_METHODS` | the most method-table entries of one class: its `methods` but the five slot names (`bang`, `float`, `symbol`, `list` are filed in slots; `anything` is `class_addanything`'s) |
+| `MAX_SIG` | the most signal lets of one box |
+| `MAX_CLOCKS` | the boxes' `clocks` added |
+
+Each table is at least 1. `MAX_SYMS`, `SYM_CHARS` and `CHAIN_WORDS` keep the target's values: no descriptor bounds the symbols a
+class interns or the words its `dsp` method gives `dsp_add` (measured on the 65 pdlang-cyclone classes, each alone in a shim: 1 to
+7 symbols of at most 40 characters, and a chain of the signal count + 3 or + 4 words, but that is each class's own code). The
+other values were checked the same way: for each of those 65 classes the shim's method-table entries, signal records, clocks and
+object pool equal what its descriptor gives. A shim built for one patch holds that patch only; linked with another, the run-time
+checks above post the pool or table that is too small and count it in `pdlang_ext_failed()`. The `avg~` reproducer's shim
+`--pools-from` its header leaves 48,268 B of stack on OWL2 (`S` 3,184 B; OWL-PROFILING.md 11.1). `make -C tests extlib` builds
+`test_pdshim_init.c` with the pools a header gives a `bob~` patch: nothing posted, nothing failed.
+
+`--shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"` replaces single values by hand, for a library built once for
+several patches.
 
 The arm shim formats its posts with its own formatter (`pdshim_vformat`, compiled with `-DPDSHIM_NO_STDIO`) in place of
 `vsnprintf`, so the library references no libc stdio, heap or syscall; native and wasm32 keep `vsnprintf`, whose lines are gated

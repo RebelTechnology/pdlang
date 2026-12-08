@@ -893,3 +893,55 @@ fn a_class_with_a_list_method_a_one_atom_outlet_and_five_float_inlets_sends_the_
         Ok(0)
     );
 }
+
+/// The shim's pools of a patch, from its boxes' descriptors: sums for the heap, the object pool, the lets and the clocks,
+/// counts for the classes and boxes, the largest class for the method table and the signals; each at least 1 (the heap
+/// 16), a heap rule evaluated for the box's arguments.
+#[test]
+fn shim_pools_are_the_sums_and_counts_of_the_boxes() {
+    let pools = |boxes: &[(&ExtClass, &[f64])]| {
+        ExtClass::shim_pools(boxes)
+            .unwrap()
+            .into_iter()
+            .map(|(n, v)| format!("{}={}", n, v))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    assert_eq!(
+        pools(&[]),
+        "PDSHIM_HEAP_BYTES=16 PDSHIM_OBJ_BYTES=16 MAX_CLASSES=1 MAX_METHODS=1 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
+    );
+    // `avg~`'s shape: no heap, a 64-byte struct, `signal` and `dsp` in the table, one signal inlet, one control outlet
+    let avg = class("pfxavg~");
+    assert_eq!(avg.table_methods(), 2);
+    assert_eq!(
+        pools(&[(avg, &[])]),
+        "PDSHIM_HEAP_BYTES=16 PDSHIM_OBJ_BYTES=64 MAX_CLASSES=1 MAX_METHODS=2 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
+    );
+    // two `bob~` (176 B, six table methods, three signal inlets and a signal outlet), `choice 3` (heap 16 + 16384, its
+    // `list` a slot) and `pfxpeakamp~ 10` (88 B rounded to 96, an `ft1` inlet, a clock)
+    let (bob, choice, peak) = (class("bob~"), class("choice"), class("pfxpeakamp~"));
+    assert_eq!(
+        (
+            bob.table_methods(),
+            choice.table_methods(),
+            peak.table_methods()
+        ),
+        (6, 3, 3)
+    );
+    assert_eq!(
+        pools(&[(bob, &[]), (bob, &[]), (choice, &[3.0]), (peak, &[10.0])]),
+        "PDSHIM_HEAP_BYTES=16400 PDSHIM_OBJ_BYTES=512 MAX_CLASSES=3 MAX_METHODS=6 MAX_INST=4 MAX_LETS=5 MAX_SIG=4 \
+         MAX_CLOCKS=1"
+    );
+    // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, rounded up to 16416; without its argument it is an error
+    let affine = parse_descriptor(&with_line(
+        &text_of("choice"),
+        "heap_ctor",
+        "heap_ctor arg0 * 4 + 8",
+    ))
+    .unwrap();
+    assert!(pools(&[(&affine, &[3.0])]).starts_with("PDSHIM_HEAP_BYTES=16416 PDSHIM_OBJ_BYTES=64 "));
+    let e = ExtClass::shim_pools(&[(&affine, &[])]).unwrap_err();
+    assert!(e.contains("creation argument 0 is missing"), "{}", e);
+}

@@ -747,11 +747,15 @@ the 64-bit host's struct; on Cortex-M it is no larger (its pointers are 4 B).
 | 8,192 / 3,072 | 27,268 | 680 | 48,616 | 45,712 | 5,356 |
 | 4,096 / 2,048 | 27,268 | 680 | 43,496 | 40,592 | 10,476 |
 | 16 / 64 (the `avg~` patch's use) | 27,204 | 680 | 37,432 | 34,528 | 16,604 |
+| `--pools-from` the patch's header: 16 / 64, 1 class of 2 methods, 1 instance, 1 let, 1 signal, 1 clock | 26,884 | 680 | 6,088 | 3,184 | 48,268 |
 
 The host here is smaller than OwlProgram's (the operator's 8 KB / 4 KB heap builds left 3,400 / 8,520 B), so on the device each
-figure is lower by that difference, about 2 KB. With the pools at the patch's use the shim's state is still 34,528 B: the tables
-the compiler's limits fix (32 classes of 16 methods, 32 instances with their signal records and chains, 64 inlets and outlets),
-which only per-patch table sizes would shrink.
+figure is lower by that difference, about 2 KB. With only the heap and the object pool at the patch's use the shim's state is
+still 34,528 B: the tables sized for the compiler's limits (32 classes of 16 methods, 32 instances with their signal records and
+chains, 64 inlets and outlets). The last row is the shim built for the patch (`externals/build.sh arm <out> --shim-only
+--pools-from p.h`, the pools the header `-emit-header` wrote for it give, docs/DESIGN-externals.md 1.1a): every table at the
+patch's count, the symbols (128 / 1,024) and the chain (24 words) at the arm values; natively the same patch renders the same
+checksum with that shim as with the default one, `pdlang_ext_failed()` 0.
 
 **The stack the shim needs** (`-fstack-usage`, arm, bytes per frame): `pdlang_ext_call_f` 2,088 (its 256-atom call buffer),
 `vsay` 1,480 (a post's 1,000-character line), `pdlang_ext_new_floats` 560, `emit` 304, `pdlang_ext_new` 232, `pdlang_ext_dsp` 208,
