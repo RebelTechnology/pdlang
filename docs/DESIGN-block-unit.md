@@ -1258,7 +1258,7 @@ unchanged (`*~ feeds tabsend~ which has no outgoing edge` at the root, the signa
   unit; `lower/build.rs` `bgm_units`): the cut tick keeps Pd's DSP order between the two. A receiver Pd runs after the sender
   reads the sender's input at the same sample, so the plan evaluates that input in the receiver's segment, after every unit it
   reads. A receiver Pd runs before it copies the point stored a tick ago: a leaf the first segment seeds from the sender's ring
-  (`unit.rs` `is_seeded_leaf`) and taps for a later one, while the ring's input (with its store into the queue cells a control
+  (`unit.rs` `is_ring_read`) and taps for a later one, while the ring's input (with its store into the queue cells a control
   `tabread` reads) is a sink of the last segment. Pd runs the receiver created after its sender first, and a sender fed by a unit
   after its receiver. An `s~` / `r~` / `throw~` block ring and a `tabplay~` beside a unit keep the "table writers or
   `tabreceive~`" refusal; a `tabsend~` or `tabreceive~` in a canvas below a tick, or a receiver in a canvas of another block

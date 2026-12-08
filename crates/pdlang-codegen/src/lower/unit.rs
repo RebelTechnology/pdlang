@@ -175,10 +175,7 @@ pub(in crate::lower) fn as_known_class(patch: &Patch) -> Patch {
     p
 }
 
-/// A leaf the first segment's sample start seeds into the memo (its value is not computed from a tree). A
-/// `tabreceive~` that Pd runs before its table's `tabsend~` is one: it copies the point the sender stored a tick ago,
-/// which the first segment's sample start loads from the sender's ring (`abi.rs`), before the last segment stores
-/// this tick's point there.
+/// A leaf the first segment's sample start seeds into the memo (its value is not computed from a tree).
 fn is_seeded_leaf(s: &Signal) -> bool {
     matches!(
         s,
@@ -187,8 +184,15 @@ fn is_seeded_leaf(s: &Signal) -> bool {
             | Signal::VarRead(..)
             | Signal::Adc(..)
             | Signal::VcfCoef(..)
-            | Signal::TabRecv(_, _, super::signal::TabFeed::Ring, _)
     )
+}
+
+/// A `tabreceive~` that Pd runs before its table's `tabsend~`: it copies the point the sender stored a tick ago. In the
+/// patch's own cut tick it is a leaf like [`is_seeded_leaf`]'s: the first segment's sample start loads it from the
+/// sender's ring (`abi.rs`), before the last segment stores this tick's point there. A region's inner cut seeds its
+/// rings in every segment of its run (`unit/region.rs` `tab_rings`), so there it is read where it is evaluated.
+fn is_ring_read(s: &Signal) -> bool {
+    matches!(s, Signal::TabRecv(_, _, super::signal::TabFeed::Ring, _))
 }
 
 /// One unit of the patch, in the order the resolver reached them.
@@ -300,6 +304,8 @@ struct Walk {
     /// The flat output buffer of each unit output key.
     outs: HashMap<MemoKey, usize>,
     visited: HashSet<MemoKey>,
+    /// The patch's own cut tick, whose first segment alone seeds the `tabsend~` rings ([`is_ring_read`]).
+    ring_leaf: bool,
 }
 
 impl Walk {
@@ -336,7 +342,7 @@ impl Walk {
             self.tap_use(key, seg);
             return;
         }
-        if is_seeded_leaf(sig) && seg >= 1 {
+        if (is_seeded_leaf(sig) || (self.ring_leaf && is_ring_read(sig))) && seg >= 1 {
             self.evaluated.insert(key, (0, sig.clone()));
             self.tap_use(key, seg);
             return;
@@ -516,7 +522,7 @@ pub(in crate::lower) fn build_plan(
         }
     }
     let outer_inputs: Vec<&[Signal]> = outer.iter().map(|&i| inputs[i].as_slice()).collect();
-    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks, early, lines)?;
+    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks, early, lines, true)?;
     // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
     // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
     // stays the resolver's, which keeps every patch without an external as it was.)
@@ -768,7 +774,8 @@ pub(in crate::lower) fn early_vds(
 /// records it and commits the tick's stores at its last sample, before the units of its level run and before every
 /// later segment. There are one more segments than the deepest unit level, plus the sink segment, and at least one
 /// past every writer's, so the readers of the last segment run after every writer's commit. `lines` are the inputs of
-/// the delay lines written in segment 0, roots there.
+/// the delay lines written in segment 0, roots there. `ring_leaf` is set for the patch's own cut, not a region's
+/// ([`is_ring_read`]).
 fn segment(
     patch: &Patch,
     units: &mut [UnitInst],
@@ -776,6 +783,7 @@ fn segment(
     sinks: &[&Signal],
     writers: &[(usize, &Signal)],
     lines: &[&Signal],
+    ring_leaf: bool,
 ) -> Result<(Vec<SegPlan>, usize), String> {
     let label = |node: usize| {
         patch
@@ -843,6 +851,7 @@ fn segment(
         taps: HashMap::new(),
         outs: HashMap::new(),
         visited: HashSet::new(),
+        ring_leaf,
     };
     for u in units.iter() {
         for p in 0..u.class.n_out {
@@ -931,7 +940,7 @@ fn inner_plan(
         n_out += class.n_out;
     }
     let ins: Vec<&[Signal]> = members.iter().map(|m| m.2).collect();
-    let (segs, n_taps) = segment(patch, &mut units, &ins, sinks, &[], &[])?;
+    let (segs, n_taps) = segment(patch, &mut units, &ins, sinks, &[], &[], false)?;
     let scratch_words = units
         .iter()
         .map(|u| {

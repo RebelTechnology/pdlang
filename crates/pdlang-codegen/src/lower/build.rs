@@ -4649,7 +4649,7 @@ fn bgm_units<'ctx>(
     // A `tabsend~` of a canvas of 64 samples and its `tabreceive~` follow Pd's DSP order (`tabsig::tabsend_runs_first`):
     // a receiver Pd runs after the sender reads the sender's input at the same sample, so the plan evaluates that input
     // in the receiver's segment, after every unit it reads; a receiver Pd runs before it copies the point the sender
-    // stored a tick ago, a leaf the first segment seeds from the sender's ring (`unit::is_seeded_leaf`), and the ring's
+    // stored a tick ago, a leaf the first segment seeds from the sender's ring (`unit::is_ring_read`), and the ring's
     // input (with its store into the queue cells a control `tabread` reads, `root_tabsend_stores`) is a sink of the
     // last segment, so each tick's point lands after every segment read the last tick's. A `tabsend~` inside a region
     // is placed by the canvas's own loop (`unit/region.rs` `tab_rings`); one in a canvas below a tick is refused there.
