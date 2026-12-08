@@ -52,7 +52,7 @@ Sections 2 and 3:
 | LTO (clang `-flto` + lld) | yes | no (for now) | no gain measured; OwlProgram's gcc link cannot read bitcode |
 | llvm-bolt | yes | no | host only, no gain measured; OWL is the target |
 | Alive2 | no | no | not tried: not in the image; pdlang has no hand-written IR transform to check |
-| `opt -passes=verify,lint` | yes | adopt | a gate leg (proposed): 54/54 modules clean, seconds |
+| `opt -passes=verify,lint` | yes | adopt (built) | the `irlint` tier (`tests/tools/irlint.sh`, `ci/README.md`): every suite module, ~6 min; its first run lint-flagged 1168 of 22,108 |
 | llvm-diff | yes | adopt | triage beside `harness/irdiff_mode.sh`, not in its place |
 | FileCheck / lit | no | no | not tried: not in the tarball; Rust unit tests already check IR text |
 | llvm-size | yes | adopt (in use) | hvcc-mode `.text`; `docs/OWL-PROFILING.md` |
@@ -368,8 +368,19 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
   all rc=0, 0 lint lines. The check does report: on `lint_mutant.ll` (hand-written, 3 faults) lint names the null
   store and the division by zero; it does not flag the over-aligned load from an unknown pointer. The driver itself
   does not call the verifier (`verify()` appears only in unit tests).
-- Verdict: adopt, as a gate leg (proposed backlog item): seconds for a corpus, no false positive on today's output.
+- Verdict: adopt, as a gate leg: seconds for a corpus, no false positive on the reviewed output.
   It runs on the post-code-generator IR pdlang prints (the finding above), which is still IR the code generator accepts.
+- Built: the gate tier `irlint` (`bash ci/gate.sh irlint`; `tests/tools/irlint.sh`, its self-test
+  `tests/tools/test_irlint.sh` in `quick`; `ci/README.md`): every compliance suite patch in each mode its rows run, at
+  `-O2` for the host, and the hvcc-golden patches in hvcc mode for wasm32 and thumbv7em too, 22,108 modules in about
+  6 min at `--jobs 4`; it fails on a verifier error or an unlisted lint report. Its first run, on the suite as it was
+  built, found no verifier error and 1168 modules with a lint report: 1162 hvcc-mode wasm32 / thumbv7em modules
+  storing a pointer with `align 8` at an address 4-aligned on those targets (an atom `{ i32, float, ptr }` is 12
+  bytes there, so the second atom's pointer is at offset 20; also 16- and 28-byte `memset`s and a store into the
+  block pointer array, all `align 8`), and 6 `soundfiler` host modules with a static `alloca` outside the entry
+  block. `align 8` is what LLVM's default data layout gives a pointer, and the target's layout is stamped on the
+  module only after the lowering built it (`crates/pdlang-codegen/src/lib.rs`, the triple and data layout set just
+  before `midend::run`): the likely cause, not yet confirmed by a fix.
 
 **llvm-diff, against `harness/irdiff_mode.sh`** (`s3_diff.sh`, `s3_diff.txt`).
 - Does: compares two modules function by function, structurally; value names do not count.

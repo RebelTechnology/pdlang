@@ -375,12 +375,14 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
 pass), `-time-trace -time-trace-file=t.json` (Chrome trace), `llc M4 -O2 -filetype=obj -time-passes p.bc` (the code
 generator). fm1 pdlang mode, thumbv7em: 655 ms in all, mid-end 0.21 s, code generation 0.34 s.
 
-**Checks on a change (optional, by kind of change).** None is a gate leg. Run them on pdlang's output for the
-change's own patches and probes, in the image (`ci/container.sh run ...`). The scripts that ran them on real builds
-are in git history, `git show 844c83ab:harness/testdata/llvm-tools/<file>` (`README.md`: their order and inputs).
+**Checks on a change (optional, by kind of change).** Only the verifier and lint has a gate tier (below). Run them
+on pdlang's output for the change's own patches and probes, in the image (`ci/container.sh run ...`). The scripts
+that ran them on real builds are in git history, `git show 844c83ab:harness/testdata/llvm-tools/<file>` (`README.md`:
+their order and inputs).
 - IR verifier and lint (any lowering or kernel change; `s3_verify.sh`): `opt -passes=verify,lint -disable-output
   p.ll` on each emitted `-O0` / `-O2` module. It must exit 0 with no lint line; the check reports a null store and a
-  division by zero.
+  division by zero. On the whole compliance suite (every row patch per mode at `-O2`, the hvcc-golden patches also
+  for wasm32 and thumbv7em): the gate tier `bash ci/gate.sh irlint` (`tests/tools/irlint.sh`, `ci/README.md`).
 - llvm-diff (when `harness/irdiff_mode.sh` reports a DIFF; `s3_diff.sh`): `llvm-diff base.ll branch.ll` says
   whether the difference is only renaming (rc=0) and where the first structural change is. Triage only: irdiff's
   compare stays the check.
