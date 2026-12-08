@@ -503,19 +503,23 @@ fn a_pair_whose_dsp_order_is_not_modelled_is_refused_naming_tabsend() {
     }
 }
 
-/// A `tabsend~` in a signal sub-patch is refused (its place in the parent's DSP order is not modelled).
+/// A `tabsend~` in a plain sub-patch of the root builds (Pd runs the sub-patch as one box of the root's DSP sort); in
+/// a `switch~` canvas it is refused (pdlang does not model the canvas's off state).
 #[test]
-fn a_tabsend_in_a_signal_sub_patch_is_refused() {
-    let text = format!(
-        "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 inlet~;\n#X obj 0 0 tabsend~ tt;\n\
-         #X connect 0 0 1 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n{}\
-         #X connect 1 0 0 0;\n#X connect 1 0 2 0;\n",
-        array("tt", 64)
-    );
+fn a_tabsend_in_a_plain_sub_patch_builds_in_a_switch_canvas_is_refused() {
+    let text = |extra: &str| {
+        format!(
+            "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 inlet~;\n#X obj 0 0 tabsend~ tt;\n{extra}\
+             #X connect 0 0 1 0;\n#X restore 0 0 pd sub;\n#X obj 0 0 osc~ 100;\n#X obj 0 0 dac~;\n{}\
+             #X connect 1 0 0 0;\n#X connect 1 0 2 0;\n",
+            array("tt", 64)
+        )
+    };
     for mode in MODES {
-        let e = refusal(&text, mode);
+        ir(&text(""), mode);
+        let e = refusal(&text("#X obj 0 0 switch~;\n"), mode);
         assert!(
-            e.contains("`tabsend~`") && e.contains("inside a signal sub-patch"),
+            e.contains("`tabsend~` inside a `switch~` canvas is not built"),
             "{mode:?}: {e}"
         );
     }
