@@ -7,7 +7,6 @@
 //! frames, in both pd modes.
 
 use super::pdvd_tests::tree;
-use super::*;
 use crate::lower::abi::test_proc::{jit_engine, PlanarProc};
 use crate::lower::*;
 use inkwell::context::Context;
@@ -146,7 +145,7 @@ fn splits() -> Vec<Vec<usize>> {
         .iter()
         .map(|&k| {
             let mut v = vec![k; TOTAL / k];
-            if TOTAL % k != 0 {
+            if !TOTAL.is_multiple_of(k) {
                 v.push(TOTAL % k);
             }
             v

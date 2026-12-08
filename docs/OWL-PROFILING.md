@@ -3251,9 +3251,11 @@ a sample:
   built form and nothing on the M4, by changing the sample loop's shared tick counter: not built.
 - H4, hvcc mode: does not move (its `vd~` is hvcc's abstraction; objects byte-identical, census row unchanged).
 
-A release irdiff reads `differing=0` in hvcc mode; in libpd and pdlang mode (`--sel 'vd~'`) the differing rows are
-those whose patch holds a `vd~`, and they pass the compliance suite's checks. `plibpd-gate` moves no row in either
-pd mode and `fmpd-gate` loses none.
+A release irdiff against `f649d8b15` reads `differing=0` in hvcc mode (4699 comparisons, the suite's 3306 among
+them). In libpd and pdlang mode (`--sel 'vd~'`) 258 of 935 comparisons differ, in 96 rows: 92 whose patch holds a
+`vd~` and the four FascinationMachine patches, whose abstraction does; the 63 suite patches among them, 126 rows
+(`<stem>-libpd`, `<stem>-pdlang`), pass the compliance suite's checks (250 checks). `plibpd-gate` and `fmpd-gate`
+move no row in either pd mode.
 
 ```sh
 # base release (f649d8b15) and branch release, own target dirs, copied; OwlProgram's flags (section 27)
