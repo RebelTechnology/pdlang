@@ -15,6 +15,11 @@ use super::{
 /// loop with its own name, exercised by a hand-built test plan: TIMED's symbolic-timestamp decision tree has no
 /// finite unrolling of a run-time-counted loop, so it could not place its sends in time. Never treats the body as
 /// run once.
+/// A `set` into `threshold~` on the timed plan, per mode.
+#[cfg(test)]
+#[path = "thset_tests.rs"]
+mod thset_tests;
+
 #[cfg(test)]
 pub(super) fn timed_loop_refusal(body: &[QStmt]) -> Option<String> {
     super::sim::body_has_loop(body).then(|| {
