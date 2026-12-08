@@ -137,10 +137,117 @@ fn the_passed_flags_take_only_the_values_pdlang_implements() {
     );
 }
 
+/// The local `%` names in `s` (`%"quoted"` or `%[-a-zA-Z$._0-9]+`), each as (start, end) byte offsets.
+fn local_names(s: &str) -> Vec<(usize, usize)> {
+    let b = s.as_bytes();
+    let plain = |c: u8| c.is_ascii_alphanumeric() || b"-$._".contains(&c);
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < b.len() {
+        if b[i] != b'%' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        if j < b.len() && b[j] == b'"' {
+            j += 1;
+            while j < b.len() && b[j] != b'"' {
+                j += 1;
+            }
+            j = (j + 1).min(b.len());
+        } else {
+            while j < b.len() && plain(b[j]) {
+                j += 1;
+            }
+        }
+        if j > i + 1 {
+            out.push((i, j));
+        }
+        i = j;
+    }
+    out
+}
+
+/// `ir` below its `; ModuleID = ...` line (a parsed module's ID is the buffer's name), with each
+/// function's local value names renamed `%v1`, `%v2`, ... in order of first appearance in its body
+/// (a block label `name:` is the local `%name`), as `harness/irdiff_mode.sh`'s `ll_names` does: a
+/// function's arguments and the module's named types keep their names. LLVM names a pass's new
+/// values from a counter of the module's past names (`%out.l23` in one run, `%out.l7` after a
+/// parse), so two texts equal under this renaming are the same IR.
+fn renumbered(ir: &str) -> String {
+    use std::collections::{HashMap, HashSet};
+    let (mut types, mut keep) = (HashSet::new(), HashSet::new());
+    let mut map: HashMap<String, String> = HashMap::new();
+    let mut in_body = false;
+    let mut out = String::new();
+    let ren = |tok: &str,
+               map: &mut HashMap<String, String>,
+               types: &HashSet<String>,
+               keep: &HashSet<String>| {
+        if types.contains(tok) || keep.contains(tok) {
+            return tok.to_string();
+        }
+        let n = map.len() + 1;
+        map.entry(tok.to_string())
+            .or_insert_with(|| format!("%v{}", n))
+            .clone()
+    };
+    for line in ir.lines().skip(1) {
+        if !in_body {
+            if line.starts_with('%') && line.contains(" = type ") {
+                let (s, e) = local_names(line)[0];
+                types.insert(line[s..e].to_string());
+            } else if line.starts_with("define ") {
+                in_body = true;
+                map.clear();
+                keep = local_names(line)
+                    .iter()
+                    .map(|&(s, e)| line[s..e].to_string())
+                    .collect();
+            }
+            out.push_str(line);
+        } else if line.starts_with('}') {
+            in_body = false;
+            out.push_str(line);
+        } else {
+            let mut rest = line;
+            if let Some(colon) = line.find(':') {
+                let label = &line[..colon];
+                if !label.is_empty() && local_names(&format!("%{}", label)) == [(0, colon + 1)] {
+                    let r = ren(&format!("%{}", label), &mut map, &types, &keep);
+                    out.push_str(&r[1..]);
+                    out.push(':');
+                    // The `; preds = ...` comment is padded to a column the label's length sets.
+                    rest = line[colon + 1..].trim_start();
+                    if !rest.is_empty() {
+                        out.push(' ');
+                    }
+                }
+            }
+            let mut at = 0;
+            for (s, e) in local_names(rest) {
+                out.push_str(&rest[at..s]);
+                out.push_str(&ren(&rest[s..e], &mut map, &types, &keep));
+                at = e;
+            }
+            out.push_str(&rest[at..]);
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// What [`reproduce`] makes, each beside the driver's own output.
+struct Reproduced {
+    /// The module after the printed pipeline, printed, and `-S -emit-llvm`'s text.
+    ir: (String, String),
+    /// That module assembled, and `-S`'s assembly.
+    asm: (String, String),
+}
+
 /// The module `-Xclang -disable-llvm-passes` writes for `flags` on `patch`, parsed back, the
-/// `-print-pipeline-passes` text run on it with the TargetMachine `-S` uses, then assembled by that
-/// TargetMachine: the text, and `-S`'s own assembly.
-fn reproduce(patch: &str, flags: &[&str]) -> (String, String) {
+/// `-print-pipeline-passes` text run on it with the TargetMachine `-S` uses, then printed and
+/// assembled by that TargetMachine, beside `-S -emit-llvm`'s text and `-S`'s assembly.
+fn reproduce(patch: &str, flags: &[&str]) -> Reproduced {
     let path = suite(patch);
     let with = |extra: &[&str]| {
         let mut a: Vec<&str> = flags.to_vec();
@@ -152,6 +259,7 @@ fn reproduce(patch: &str, flags: &[&str]) -> (String, String) {
     };
     let pre = with(&["-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes"]);
     let asm = with(&["-S"]);
+    let ll = with(&["-S", "-emit-llvm"]);
     let mut pa: Vec<&str> = flags.to_vec();
     pa.push("-print-pipeline-passes");
     let (rc, passes, _) = drive(&pa);
@@ -168,25 +276,37 @@ fn reproduce(patch: &str, flags: &[&str]) -> (String, String) {
     let tm = target_machine(&m, o.target, o.cpu.as_deref()).expect("a target machine");
     m.run_passes(passes.trim_end(), &tm, PassBuilderOptions::create())
         .expect("the printed pipeline runs");
+    let ir = m.print_to_string().to_string();
     let got = tm
         .write_to_memory_buffer(&m, FileType::Assembly)
         .expect("assembly");
-    (String::from_utf8_lossy(got.as_slice()).to_string(), asm)
+    Reproduced {
+        ir: (ir, ll),
+        asm: (String::from_utf8_lossy(got.as_slice()).to_string(), asm),
+    }
 }
 
-/// One case of [`the_printed_pipeline_on_the_written_module_reproduces_the_assembly`].
+/// One case of [`the_printed_pipeline_on_the_written_module_reproduces_the_ir_and_assembly`].
 fn check(patch: &str, flags: &[&str]) {
-    let (got, want) = reproduce(patch, flags);
+    let r = reproduce(patch, flags);
     assert!(
-        got == want,
+        renumbered(&r.ir.0) == renumbered(&r.ir.1),
+        "{} {:?}: the printed pipeline on the written module differs from -S -emit-llvm",
+        patch,
+        flags
+    );
+    assert!(
+        r.asm.0 == r.asm.1,
         "{} {:?}: the printed pipeline on the written module differs from -S",
         patch,
         flags
     );
 }
 
+/// `-S -emit-llvm` is the pipeline's output, before code generation, and `-S` is that module
+/// assembled.
 #[test]
-fn the_printed_pipeline_on_the_written_module_reproduces_the_assembly() {
+fn the_printed_pipeline_on_the_written_module_reproduces_the_ir_and_assembly() {
     let arm = "--target=thumbv7em-none-eabihf";
     let osc = "hvsignal/hvsignal-test-osc.pd";
     let queue = "lssend/lssd_c_queue.pd";

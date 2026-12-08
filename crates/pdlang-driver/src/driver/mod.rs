@@ -765,35 +765,20 @@ fn target_machine(
     Ok(tm)
 }
 
-/// Stamp the module for `target`, run the mid-end at `opt` and `unroll` ([`stamp`]), then the
-/// target's code generator once, so the IR printed afterwards is the text `render-emit-ctx*` writes
-/// to its `.ll`: the optimised IR as code generation's own IR passes leave it (on x86-64 loop
-/// strength reduction and CodeGenPrepare rewrite the loops' address arithmetic), which is why
-/// `opt -passes='<-print-pipeline-passes>'` reproduces this text only up to those passes
-/// (docs/CLI.md).
-fn prepare_ir(
-    module: &Module,
-    target: Target,
-    cpu: Option<&str>,
-    opt: u8,
-    unroll: u8,
-) -> Result<(), String> {
-    let tm = stamp(module, target, cpu, opt, unroll)?;
-    tm.write_to_memory_buffer(module, FileType::Object)
-        .map(|_| ())
-        .map_err(|e| format!("could not generate code: {}", e))
-}
-
-/// The module `-emit-llvm` writes: [`prepare_ir`]'s, or with `-Xclang -disable-llvm-passes` the module
-/// stamped for the target and left as the mid-end pipeline receives it ([`midend::prepare`]), with no
-/// pipeline and no code generator run (code generation changes the IR it is given).
+/// The module `-emit-llvm` writes, as clang writes it: stamped for the target and run through the
+/// mid-end pipeline at the `-O` level and `-fsample-unroll=` ([`stamp`]), and no code generator run,
+/// so the text is the pipeline's output (the code generator's own IR passes, x86-64 loop strength
+/// reduction and CodeGenPrepare among them, would rewrite the module in place). With `-Xclang
+/// -disable-llvm-passes` it is the module as the pipeline receives it ([`midend::prepare`]), no
+/// pipeline run. `opt -passes='<-print-pipeline-passes>'` on the second reproduces the first
+/// (docs/CLI.md, "Reproducing the mid-end with opt").
 fn ir_for_output(o: &Options, module: &Module) -> Result<(), String> {
     let (cpu, opt, unroll) = (o.cpu.as_deref(), o.opt_level(), o.sample_unroll());
     if o.disable_llvm_passes {
         let tm = target_machine(module, o.target, cpu)?;
         midend::prepare(module, &tm, opt, unroll).map(|_| ())
     } else {
-        prepare_ir(module, o.target, cpu, opt, unroll)
+        stamp(module, o.target, cpu, opt, unroll).map(|_| ())
     }
 }
 

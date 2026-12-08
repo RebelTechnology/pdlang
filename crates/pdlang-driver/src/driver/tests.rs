@@ -345,28 +345,30 @@ fn os_compiles_on_every_target_in_every_mode() {
     }
 }
 
+/// The driver's `-c` builds the object `render-emit-ctx-wasm` / `-arm` write, byte for byte. Their
+/// `.ll` is the module after the code generator ran on it, so it is not `-S -emit-llvm`'s text,
+/// which is the mid-end's output (`irpipe_tests.rs` pins that text against the printed pipeline).
 #[test]
-fn llvm_ir_matches_render_emit_ctx_for_wasm_and_arm() {
+fn objects_match_render_emit_ctx_for_wasm_and_arm() {
     let d = Dir::new("ll");
     let pd = d.write("hello.pd", HELLO);
     for (target, legacy) in [
         ("wasm32", "render-emit-ctx-wasm"),
         ("thumbv7em-none-eabihf", "render-emit-ctx-arm"),
     ] {
-        let mine = d.p(&format!("mine_{}.ll", legacy));
-        let obj = d.p(&format!("x_{}.o", legacy));
-        let theirs = d.p(&format!("theirs_{}.ll", legacy));
+        let mine = d.p(&format!("mine_{}.o", legacy));
+        let theirs = d.p(&format!("theirs_{}.o", legacy));
+        let theirs_ll = d.p(&format!("theirs_{}.ll", legacy));
         let t = format!("--target={}", target);
-        let (rc, _, err) = drive(&["-S", "-emit-llvm", &t, "-o", &mine, &pd]);
+        let (rc, _, err) = drive(&["-c", &t, "-o", &mine, &pd]);
         assert_eq!((rc, err.as_str()), (0, ""));
         assert_eq!(
-            crate::run(&argv(&["pdlang", legacy, &pd, &obj, &theirs])),
+            crate::run(&argv(&["pdlang", legacy, &pd, &theirs, &theirs_ll])),
             0
         );
-        assert_eq!(
-            std::fs::read_to_string(&mine).unwrap(),
-            std::fs::read_to_string(&theirs).unwrap(),
-            "{}: IR differs",
+        assert!(
+            std::fs::read(&mine).unwrap() == std::fs::read(&theirs).unwrap(),
+            "{}: object differs",
             legacy
         );
     }
