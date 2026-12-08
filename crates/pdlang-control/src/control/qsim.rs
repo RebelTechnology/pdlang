@@ -5208,6 +5208,13 @@ impl<'a> QSim<'a> {
                 {
                     return Err(cerr(n, PD_TRIGGER_ANY_REFUSAL));
                 }
+                let normed;
+                let msg = if self.p.compat.follows_pd() {
+                    normed = pd_trigger_qmsg(msg);
+                    normed.as_ref()
+                } else {
+                    msg
+                };
                 for k in (0..casts.len()).rev() {
                     match casts[k] {
                         Cast::A => self.emit(node, k, msg, out, depth)?,
@@ -5220,29 +5227,20 @@ impl<'a> QSim<'a> {
                         // Only from `trigger_casts_pd` (the pd modes).
                         Cast::L => match pd_trigger_ql(msg) {
                             PdTrigL::List(m) => self.emit(node, k, &m, out, depth)?,
-                            PdTrigL::Generic => self.push(
-                                out,
-                                QStmt::Print {
-                                    label: "error".to_string(),
-                                    atoms: super::msg::pd_trigger_any_words()
-                                        .into_iter()
-                                        .map(QAtom::Sym)
-                                        .collect(),
-                                },
-                            )?,
+                            PdTrigL::Generic => self.pd_trigger_any_qpost(out)?,
                             PdTrigL::BadArg => {
                                 return Err(cerr(n, super::symvals::PD_TRIGGER_L_BADARG_REFUSAL))
                             }
                         },
+                        // libpd / pdlang mode, Pd's `trigger_list` float outlet (`pd_trigger_qf`), or
+                        // `trigger_anything`'s post for another selector.
+                        Cast::F if self.p.compat.follows_pd() => match pd_trigger_qf(msg) {
+                            Some(v) => self.emit(node, k, &[QAtom::F(v)], out, depth)?,
+                            None => self.pd_trigger_any_qpost(out)?,
+                        },
+                        // hvcc mode sends only a float.
                         Cast::F => {
-                            // libpd / pdlang mode, Pd's `trigger_list` float outlet
-                            // (`pd_trigger_qf`); hvcc mode sends only a float.
-                            let f = if self.p.compat.follows_pd() {
-                                pd_trigger_qf(msg)
-                            } else {
-                                first_f.clone()
-                            };
-                            if let Some(v) = f {
+                            if let Some(v) = first_f.clone() {
                                 self.emit(node, k, &[QAtom::F(v)], out, depth)?;
                             }
                         }
@@ -6216,6 +6214,16 @@ pub(super) fn pd_binop_qmsg(msg: &[QAtom]) -> Option<Vec<QAtom>> {
         Some(QAtom::Sym(s)) if s == "bang" => Some(vec![QAtom::Bang]),
         None => None,
         _ => Some(msg.to_vec()),
+    }
+}
+
+/// The run-time form of [`super::sim::pd_trigger_msg`]: a `float` message into a libpd / pdlang-mode `[trigger]`
+/// is `trigger_float` of its first argument, 0 without one (`pd_typedmess`, src/m_class.c lines 1015-1031).
+pub(super) fn pd_trigger_qmsg(msg: &[QAtom]) -> std::borrow::Cow<'_, [QAtom]> {
+    match msg {
+        [QAtom::Sym(s)] if s == "float" => vec![QAtom::F(QV::K(0.0))].into(),
+        [QAtom::Sym(s), QAtom::F(v), ..] if s == "float" => vec![QAtom::F(v.clone())].into(),
+        _ => msg.into(),
     }
 }
 

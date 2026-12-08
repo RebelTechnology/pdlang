@@ -1291,13 +1291,20 @@ impl<'a> Sim<'a> {
                     return Err(cerr(n, &format!("print has no inlet {}", inlet)));
                 }
                 let label = print_label(n)?;
+                // The pd modes: Pd's `print_list` writes a `list` message without its selector
+                // (`pd_print_msg`); hvcc's print writes the message as it is.
+                let msg = if self.patch.compat.follows_pd() {
+                    super::sim::pd_print_msg(msg.to_vec())
+                } else {
+                    msg.to_vec()
+                };
                 let now = self.tq().now.clone();
                 let npd = self.tq().now_pd;
                 self.tq().events.push(RawEv {
                     ts: now,
                     pd: npd,
                     label,
-                    atoms: msg.iter().cloned().map(RawAtom::C).collect(),
+                    atoms: msg.into_iter().map(RawAtom::C).collect(),
                     deferred: false,
                     act: TAct::Print,
                 });
