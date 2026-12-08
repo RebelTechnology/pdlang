@@ -280,18 +280,13 @@ fn a_one_case_symbol_box_right_inlet_and_a_bad_float_message_are_refused() {
             e
         );
     }
-    // `float` with a symbol argument: Pd's "bad arguments", no call
+    // `float` with a symbol argument: the message box's responder posts Pd's "bad arguments" and sends nothing
     for m in PD {
-        let e = ControlPlan::build(&insert_binop_vars(&pt(
-            &fan("route float", &["float x"], &["F", "R"], false),
-            m,
-        )))
-        .expect_err("refused");
-        assert!(
-            e.contains("a `float` message whose argument is not a float"),
-            "{:?}: {}",
-            m,
-            e
+        assert_eq!(
+            static_prints(&fan("route float", &["float x"], &["F", "R"], false), m),
+            ["error: bad arguments for message 'float' to object 'messresponder'"],
+            "{:?}",
+            m
         );
     }
 }
