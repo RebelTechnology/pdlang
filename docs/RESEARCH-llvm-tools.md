@@ -64,17 +64,16 @@ Sections 2 and 3:
 | clang-tidy | yes | no gate | one-off run: no real defect in the C shims |
 | scan-build (clang static analyzer) | yes | no gate | one-off run: 24 reports, none a real defect |
 
-One finding cuts across both sections: **pdlang's `-S -emit-llvm` and `-c -emit-llvm` output is the IR after the
-code generator's IR passes have run once**, not the mid-end's output. `prepare_ir` (`crates/pdlang-driver/src/driver/mod.rs`) runs the
-mid-end and then `write_to_memory_buffer(.., Object)` before printing, so the printed module carries the changes
-CodeGenPrepare and loop strength reduction make in place (`sunkaddr`, `splitgep`, `scevgep`, `lsr.iv` values: 1312
-`splitgep` in fm1 pdlang thumbv7em even at `-O0`; `s2_pipeline.txt`). clang prints the module before code generation.
-Consequences, all measured: `opt -passes=<pdlang's O2>` on pdlang's `-O0` IR does not give pdlang's `-O2` IR (5 of 5
-modules differ, 931 to 14612 diff lines); `llc` on pdlang's `-O2` bitcode gives a `.text` up to 96 bytes off pdlang's
-own object (fm1 pdlang thumbv7em 44007 vs 43911); so every opt / llc recipe below works on IR that has been through
-the code generator's IR passes once, and its numbers are close to, not equal to, pdlang's. A backlog item is proposed
-(print the module before code generation, as clang does, keeping the `target-cpu` / `target-features` attributes the
-code generator now adds).
+One finding cuts across both sections: **the IR every measurement in this document read had been through the
+code generator's IR passes once**, not the mid-end's output alone: the `-S -emit-llvm` / `-c -emit-llvm` output it was
+taken from ran the code generator before printing, so the printed module carried the changes CodeGenPrepare and loop
+strength reduction make in place (`sunkaddr`, `splitgep`, `scevgep`, `lsr.iv` values: 1312 `splitgep` in fm1 pdlang
+thumbv7em even at `-O0`; `s2_pipeline.txt`). Consequences, all measured on that IR: `opt -passes=<pdlang's O2>` on
+pdlang's `-O0` IR did not give pdlang's `-O2` IR (5 of 5 modules differ, 931 to 14612 diff lines); `llc` on pdlang's
+`-O2` bitcode gave a `.text` up to 96 bytes off pdlang's own object (fm1 pdlang thumbv7em 44007 vs 43911); so every
+opt / llc number below is close to, not equal to, pdlang's. `-emit-llvm` writes the module before code generation, as
+clang does (docs/CLI.md, `-O`): on `-Xclang -disable-llvm-passes` input `opt` gives pdlang's `-S -emit-llvm` text
+(docs/CLI.md, "Reproducing the mid-end with `opt`"), and a rerun of a recipe below reads that IR.
 
 pdlang emits LLVM IR through inkwell and links against LLVM 23.1.4 (`docs/TOOLCHAIN.md`). LLVM ships many tools for
 profiling, optimisation, and static and runtime analysis, and pdlang uses only a few of them today (llvm-mca,
@@ -178,8 +177,7 @@ gets no parameters here, and its last block's checksum is the same constant in b
   opt's mid-end: 0.21 s (DSE 21%, InstCombine 19%, GVN 11%, the inliner 8%, EarlyCSE 5%); llc: 0.34 s (machine
   scheduler 26%, post-RA scheduler 22%, instruction selection 21%, greedy register allocation 11%). That leaves about
   0.1 s for the front end, lowering and process start (by difference, not measured). `-O0` output is slower to make
-  than `-O2` (725 vs 661 ms in pdlang mode): even `-S -emit-llvm -O0` runs the code generator once (`prepare_ir`),
-  on the larger unoptimised module. `opt -time-trace` writes a 41 KB trace with 20 pass names; `-print-pass-numbers`
+  than `-O2` (725 vs 661 ms in pdlang mode): `-c -O0` runs the code generator on the larger unoptimised module. `opt -time-trace` writes a 41 KB trace with 20 pass names; `-print-pass-numbers`
   lists 7933 pass runs.
 - Verdict: adopt as a one-off recipe (`docs/OWL-PROFILING.md` §7) for compile-time questions. Compile time is no goal
   today (under a second for the largest library patch here); a clang-style `-ftime-report` / `-ftime-trace` in pdlang

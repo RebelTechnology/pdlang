@@ -379,6 +379,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `vcf~`'s qinv / ampcorrect (libpd and pdlang mode): computed only when q's bits change (a NaN q too), bit for bit with Pd's per-block values | PASS |
 | `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
 | A signal inlet with no connection reads Pd's zeros (`lop~` `abs~` `cos~` `mtof~` `biquad~`, `vcf~`'s centre, a `delwrite~`, a sub-patch `inlet~`) | PASS |
+| A wire into a MIDI input box (`notein` .. `polytouchin`) or from an outlet its channel arg removes is dropped, as Pd (libpd / pdlang) | PASS |
 | `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc or q (list: first float), the block-end flush | PASS |
 | A float into a signal inlet of `vcf~` (0, 1), `samphold~` (0, 1), `bp~` (0) with no signal there is its Pd scalar, from 0 (p340) | PASS |
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
@@ -396,6 +397,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `snapshot~` with creation args in the pd modes: Pd reads none, built as a plain `snapshot~` (hvcc mode refuses them) | PASS |
 | `delay` / `metro` / `timer` float 0 time unit (Pd's empty unit) as 1 ms on the queue, `delay`'s on the static schedule too; Pd's post not made | PASS |
 | `delay` / `metro` / `timer` creation tempo with no time unit or an unknown unit name as Pd's 1 ms, static and run-time; Pd's post not made | PASS |
+| `delay` / `del` / `metro` / `timer` creation tempo with the unit name `ms` (Pd knows `msec`) as Pd's 1 ms, static and run-time; Pd's post not made | PASS |
 | `mtof` as Pd's: 0 at <= -1500, clamped to 1499, `exp` in double, static and run-time | PASS |
 | `ftom` as Pd's: -1500 at <= 0, `log` in double, static and run-time | PASS |
 | `dbtopow` as Pd's: 0 at <= 0, clamped to 870, `exp` in double, static and run-time | PASS |

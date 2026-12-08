@@ -2668,6 +2668,15 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             assert!(h.contains(decl), "no `{}`\n{}", decl, h);
         }
         assert!(!h.contains("pdlang_ext_set_heap"), "{}", h);
+        // the host's side: the print hook of pdlang_init's posts, set before it, and the failure tests after it
+        for decl in [
+            "void pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud);",
+            "int pdlang_ext_failed(void);",
+            "int pdlang_ext_inert(int inst);",
+        ] {
+            assert!(h.contains(decl), "no `{}`\n{}", decl, h);
+        }
+        assert!(h.contains("call it\n * before pdlang_init"), "{}", h);
     }
 }
 

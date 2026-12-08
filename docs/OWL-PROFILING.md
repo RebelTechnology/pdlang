@@ -354,8 +354,9 @@ slope is the object. Not run yet: this is how to size the llvm-mca gap of sectio
   -opt-bisect-limit=-1 -disable-output p.O0.ll 2> list.txt`; bisect N; `opt ... -opt-bisect-limit=<N>
   -print-changed=diff-quiet -filter-print-funcs=pdlang_process`.
 - The smallest IR that still shows it (`s2_reduce.sh`): `llvm-reduce --test=/bin/sh --test-arg=<test.sh> --output=r.ll p.O0.ll`.
-- Opt input is pdlang's `-O0` IR, which has been through the code generator's IR passes once, so opt's numbers are
-  close to, not equal to, pdlang's own.
+- Opt input is pdlang's `-O0` IR, the lowering's module with no pass run; pdlang's own pipeline input is
+  `-O<n> -S -emit-llvm -Xclang -disable-llvm-passes` (pdlang's steps before the pipeline added), on which opt gives
+  pdlang's `-S -emit-llvm` text (docs/CLI.md, "Reproducing the mid-end with `opt`").
 
 **Native host builds (x86-64).**
 - The host: `clang -O2 -static prof_host.c p.o -lm -o host` in the image (`prof_host.c`, a timing host, is not shipped), with `p.o`
