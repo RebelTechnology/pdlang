@@ -630,10 +630,9 @@ libpd mode and 164.19 dB in pdlang mode (`vd-float` on its gliding delay).
 
 sprayloops (the FFT corpus) passes every delay-order check and stops at a blocker outside this change: `block~ (node
 4194316) is a block unit, and a patch with a block unit does not build a signal -> control object yet` (`pd ifft`, `block~
-512 4`, beside the `env~` couplings `dev queue-diag --all` lists). clickstrings1 passes its `tabreceive~` and stops at
-`` `tabsend~` (node 2097190): inside a signal sub-patch, under -fcompat=libpd or pdlang: its place in Pd's DSP sort against
-the patch's signal table writers (`tabwrite~` / `tabsend~`) is not modelled for this class`` (a `tabsend~` in a plain
-sub-patch; lifting it also moves `lower/eval/tabsend_tests.rs`).
+512 4`, beside the `env~` couplings `dev queue-diag --all` lists). clickstrings1 compiles in both pd modes. A
+`tabsend~` in a plain sub-patch of the root builds in the pd modes, ordered against its table's `tabreceive~` by the
+nested DSP sort (the `tspl_*` rows of `tests/cases/tsplace.mk`).
 
 clickstrings1's run-time-queue blockers, both pd modes: its two `snapshot~` beside an `env~` and its root `until` (an
 unrolled loop past the depth cap) are lifted (docs/DESIGN-control-runtime.md section 87); `dev queue-diag --all` gives
