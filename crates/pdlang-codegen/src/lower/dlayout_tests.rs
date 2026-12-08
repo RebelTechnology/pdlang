@@ -46,6 +46,7 @@ fn req<'a>(path: &'a str, text: &'a str, compat: CompatMode) -> Request<'a> {
 }
 
 /// The lowering's module for `target`, as `compile::build` returns it (no mid-end, no emit).
+#[allow(clippy::result_large_err)]
 fn lowered<'c>(ctx: &'c Context, target: Target, text: &str, compat: CompatMode) -> Module<'c> {
     compile::with_target(target, || {
         compile::build(
