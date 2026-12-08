@@ -474,7 +474,10 @@ fn a_bare_split_point_symbol_is_pds_inlet_post_in_the_pd_modes() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         assert_eq!(
             static_prints(&pt(body, mode)),
-            vec!["error: inlet: expected 'float' but got 'symbol'", "OUT: bang"],
+            vec![
+                "error: inlet: expected 'float' but got 'symbol'",
+                "OUT: bang"
+            ],
             "{:?}",
             mode
         );

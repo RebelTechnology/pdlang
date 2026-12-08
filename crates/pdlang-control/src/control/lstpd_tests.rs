@@ -74,7 +74,12 @@ fn get_with_bad_arguments_is_pds_badarg_post() {
     let want = ["error: bad arguments for message 'get' to object 'list store'"];
     check(&store2("get", "1 2"), &want, "the `get` index");
     for mode in PD_MODES {
-        assert_eq!(static_prints(&store2("get 0 x", "1 2"), mode), want, "{:?}", mode);
+        assert_eq!(
+            static_prints(&store2("get 0 x", "1 2"), mode),
+            want,
+            "{:?}",
+            mode
+        );
     }
 }
 
@@ -91,7 +96,13 @@ fn get_ranges() {
         ("get -1", "R: bang"),
     ] {
         for mode in PD_MODES {
-            assert_eq!(static_prints(&store2(m, "1 2 3"), mode), [want], "{} {:?}", m, mode);
+            assert_eq!(
+                static_prints(&store2(m, "1 2 3"), mode),
+                [want],
+                "{} {:?}",
+                m,
+                mode
+            );
         }
     }
 }
@@ -108,7 +119,13 @@ fn set_out_of_range_posts_and_keeps_the_list() {
         &["error: list_store_set: index -1 out of range", "G: 1 2"],
         "writes before the start",
     );
-    for (set, want) in [("set 2 5", vec!["error: list_store_set: index 2 out of range", "G: 1 2"]), ("set 1 7 8 9", vec!["G: 1 7"])] {
+    for (set, want) in [
+        (
+            "set 2 5",
+            vec!["error: list_store_set: index 2 out of range", "G: 1 2"],
+        ),
+        ("set 1 7 8 9", vec!["G: 1 7"]),
+    ] {
         let b = body.replace("set -1 5", set);
         for mode in PD_MODES {
             assert_eq!(static_prints(&b, mode), want, "{} {:?}", set, mode);
@@ -155,20 +172,39 @@ fn store_get_set_insert_delete_ranges() {
         "bang",
     ];
     let k = msgs.len();
-    let mut b = format!("#X obj 10 10 loadbang;\n#X obj 100 10 t{};\n", " b".repeat(k));
+    let mut b = format!(
+        "#X obj 10 10 loadbang;\n#X obj 100 10 t{};\n",
+        " b".repeat(k)
+    );
     for (i, m) in msgs.iter().enumerate() {
-        b.push_str(&format!("#X msg {} {} {};\n", 10 + 90 * (i % 7), 50 + 40 * (i / 7), m));
+        b.push_str(&format!(
+            "#X msg {} {} {};\n",
+            10 + 90 * (i % 7),
+            50 + 40 * (i / 7),
+            m
+        ));
     }
     let st = 2 + k;
-    b.push_str(&format!(
-        "#X obj 10 300 list store;\n#X obj 10 330 print G;\n#X obj 100 330 print R;\n#X connect 0 0 1 0;\n"
-    ));
+    b.push_str(
+        "#X obj 10 300 list store;\n#X obj 10 330 print G;\n#X obj 100 330 print R;\n#X connect 0 0 1 0;\n",
+    );
     for i in 0..k {
         // The trigger fires right to left: its outlet k-1-i sends message i.
         b.push_str(&format!("#X connect 1 {} {} 0;\n", k - 1 - i, 2 + i));
-        b.push_str(&format!("#X connect {} 0 {} {};\n", 2 + i, st, usize::from(i == 0)));
+        b.push_str(&format!(
+            "#X connect {} 0 {} {};\n",
+            2 + i,
+            st,
+            usize::from(i == 0)
+        ));
     }
-    b.push_str(&format!("#X connect {} 0 {} 0;\n#X connect {} 1 {} 0;\n", st, st + 1, st, st + 2));
+    b.push_str(&format!(
+        "#X connect {} 0 {} 0;\n#X connect {} 1 {} 0;\n",
+        st,
+        st + 1,
+        st,
+        st + 2
+    ));
     let want = [
         "G: list a 1",
         "G: 1 b 2",
@@ -192,13 +228,25 @@ fn store_get_set_insert_delete_ranges() {
 #[test]
 fn insert_delete_out_of_range_and_no_method() {
     for (m, want) in [
-        ("insert -1 5", "error: list_store_insert: index -1 out of range"),
+        (
+            "insert -1 5",
+            "error: list_store_insert: index -1 out of range",
+        ),
         ("delete 2", "error: list_store_delete: index 2 out of range"),
-        ("delete x", "error: bad arguments for message 'delete' to object 'list store'"),
+        (
+            "delete x",
+            "error: bad arguments for message 'delete' to object 'list store'",
+        ),
         ("foo 1", "error: list store: no method for 'foo'"),
     ] {
         for mode in PD_MODES {
-            assert_eq!(static_prints(&store2(m, "1 2"), mode), [want], "{} {:?}", m, mode);
+            assert_eq!(
+                static_prints(&store2(m, "1 2"), mode),
+                [want],
+                "{} {:?}",
+                m,
+                mode
+            );
         }
     }
 }
@@ -217,7 +265,11 @@ fn send_on_the_static_schedule() {
             right, m, recv
         )
     };
-    check(&send("send foo", "3", "foo"), &["F: 4"], "must connect only to `print` inlets");
+    check(
+        &send("send foo", "3", "foo"),
+        &["F: 4"],
+        "must connect only to `print` inlets",
+    );
     check(
         &send("send 5", "1 2", "foo"),
         &["error: bad arguments for message 'send' to object 'list store'"],
