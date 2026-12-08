@@ -196,3 +196,27 @@ fn pd_control_binops_refuse_a_symbol_argument() {
         crate::pdparse::check_nonfinite_args(&load(&fed("+ inf"), CompatMode::Hvcc)).unwrap_err();
     assert!(e.contains("hvcc cannot convert inf / nan text"), "{}", e);
 }
+
+/// The creation-argument check reads every control binop, also one no message reaches: Pd does not create an unfed
+/// `[+ foo]` either (it posts `couldn't create` and runs the patch without the box), so the pd modes refuse it with
+/// Pd's reason. hvcc mode builds it (k = 0; the `binop-argument` warning is the lowering's).
+#[test]
+fn pd_control_binops_refuse_a_symbol_argument_no_message_reaches() {
+    let body = "#X obj 0 0 loadbang;\n#X msg 0 0 3;\n#X obj 0 0 + foo;\n#X obj 0 0 print P;\n\
+                #X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 0.1;\n#X obj 0 0 dac~;\n\
+                #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+    for m in PD_MODES {
+        let e = ControlPlan::build(&load(body, m)).expect_err("refused");
+        assert!(
+            e.contains(
+                "`+` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)"
+            ),
+            "{m:?}: {e}"
+        );
+    }
+    let p = load(body, CompatMode::Hvcc);
+    assert!(ControlPlan::build(&p).is_ok());
+    let w: Vec<_> = p.nodes.iter().filter_map(binop_arg_warning).collect();
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].name, "binop-argument");
+}

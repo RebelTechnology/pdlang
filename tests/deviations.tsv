@@ -21,6 +21,14 @@ atyp_d_ctlarg-libpd	refused	Pd does not create `[+ inf]`: the symbol `inf` is gi
 atyp_d_ctlarg-pdlang	refused	Pd does not create `[+ inf]`: the symbol `inf` is given for an `A_DEFFLOAT` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
 atyp_o_fooctl-libpd	refused	Pd does not create `[+ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
 atyp_o_fooctl-pdlang	refused	Pd does not create `[+ foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments for message '+' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_p_binfoo-libpd	refused	Pd does not create `[+ foo]`, which no message reaches (bad arguments for message '+' to object 'objectmaker', then couldn't create), and runs the patch without it; pdlang refuses the box rather than drop it	docs/DESIGN-parser.md 2.24
+atyp_p_binfoo-pdlang	refused	Pd does not create `[+ foo]`, which no message reaches (bad arguments for message '+' to object 'objectmaker', then couldn't create), and runs the patch without it; pdlang refuses the box rather than drop it	docs/DESIGN-parser.md 2.24
+atyp_q_divfoo-libpd	refused	Pd does not create `[div foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments for message 'div' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_q_divfoo-pdlang	refused	Pd does not create `[div foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments for message 'div' to object 'objectmaker'), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_q_divfoo-hvcc	refused	hvcc mode refuses a fed control binop's symbol creation arg, whose reading it does not verify against hvcc	docs/HVCC-SCOPE.md
+atyp_r_mmlfoo-libpd	refused	Pd does not create `[min foo]`, `[max foo]` or `[log foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_r_mmlfoo-pdlang	refused	Pd does not create `[min foo]`, `[max foo]` or `[log foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
+atyp_r_mmlfoo-hvcc	refused	hvcc mode refuses a fed control binop's symbol creation arg, whose reading it does not verify against hvcc, and any `log` arg (hvcc's `log` abstraction has no `$1`)	docs/HVCC-SCOPE.md
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 netreceive-pdlang	refused	netreceive is outside the vanilla compliance scope (network objects)	docs/VANILLA-SCOPE.md

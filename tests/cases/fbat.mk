@@ -174,7 +174,7 @@ fbat-f72_hp10-hvcc:
 
 # f74_dv12: [div foo]
 fbat-f74_dv12-libpd fbat-f74_dv12-pdlang:
-	refused $@ $^ '`div` (object 0): a control binop needs no creation arg or one number (other args are not verified)'
+	refused $@ $^ '`div` (object 0): `div` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
 
 fbat-f74_dv12-hvcc:
 	refused $@ $^ '`div` (object 0): a control binop needs no creation arg or one number (other args are not verified)'

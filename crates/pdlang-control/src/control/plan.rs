@@ -7,9 +7,9 @@ use super::range::RANGE_SWITCH_TEST;
 use super::sim::MAX_LINE_DISPATCHES;
 use super::symvals::text::{text_line_cap, with_text_line_cap};
 use super::{
-    augment_remote, binop_always_stateful, binop_arg, binop_arg_warning, binop_inlet_is_mixed,
-    binop_mix_refusal, binop_of_mode, bng_names_empty, build_queue, bus_name, c63_queue_entry,
-    c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
+    augment_remote, binop_always_stateful, binop_arg, binop_arg_mode, binop_arg_warning,
+    binop_inlet_is_mixed, binop_mix_refusal, binop_of_mode, bng_names_empty, build_queue, bus_name,
+    c63_queue_entry, c63_vcf_only_entry, c64_queue_entry, c_float_literal, cerr, check_expr_boxes,
     check_hvcc_rejects, check_lowered_classes_env, check_lowered_classes_opts, check_self_rearming,
     check_sig_subpatch, coupled_queue_eligible_c62, del_args, expand_values, explore_timed,
     extern_decl, has_host_param, has_sigctl, host_params, host_send_of, iemgui_init_value,
@@ -1751,11 +1751,15 @@ impl ControlPlan {
                 "threshold~" if sigctl => {
                     thr_args(n)?;
                 }
+                // Every box, fed or not: in the pd modes a symbol creation arg fails the box's
+                // creation in Pd (`binop_arg_mode`); hvcc reads it as 0 with a warning.
                 nm if binop_of_mode(nm, patch.compat.follows_pd()).is_some() => {
-                    binop_arg(
-                        n,
-                        binop_of_mode(nm, patch.compat.follows_pd()).expect("binop"),
-                    )?;
+                    let op = binop_of_mode(nm, patch.compat.follows_pd()).expect("binop");
+                    if patch.compat.follows_pd() {
+                        binop_arg_mode(n, op, true)?;
+                    } else {
+                        binop_arg(n, op)?;
+                    }
                 }
                 // hvcc's unop abstractions (`libs/pd/abs.pd`...) have no
                 // `\$1`, so an arg would be dropped silently: not verified, refused.

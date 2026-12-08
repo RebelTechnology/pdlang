@@ -743,7 +743,9 @@ thread of its own stack (`lower/resolve/depth_tests.rs`, `pdtree/depth_tests.rs`
 ### 2.24 Atom typing in the pd modes: `inf`, `nan` and `+5` are symbols (steps 1 to 3 built)
 
 Status: steps 1 to 3 of the build steps below are built: Pd's float rule has one implementation, and every
-message-box atom and every object box's creation argument is read through it in the pd modes. Steps 4 (GUI fields,
+message-box atom and every object box's creation argument is read through it in the pd modes; step 3 includes the
+plan's node check of every control binop's argument, so a box no message reaches is refused as a fed one is (the
+binop paragraph after the "After step 3" table). Steps 4 (GUI fields,
 other records and the remaining ARG sites) and 5 (hvcc mode) are not built. The site table is generated at the build;
 the probes' first results are measured at 842c915d3, their results after steps 2 and 3 are the compliance suite's
 `atyp_` rows.
@@ -943,16 +945,19 @@ giving the same result in both modes:
 | `atyp_m_selarg` | `[symbol inf(`, `[inf(` -> `[sel inf]`; `[nan(` -> `[route nan]` | `SELHIT: bang`, Pd's `select: no method for 'inf'` post, `RHIT: bang`, as Pd | `exact`, `trace` |
 | `atyp_n_symarg` | `[symbol inf]`; `[1(` -> `[list append +5]` | `SYM: symbol inf`, `LST: 1 +5`, as Pd | `exact`, `trace` |
 | `atyp_d_ctlarg`, `atyp_o_fooctl` | `[2(` -> `[+ inf]` / `[+ foo]` -> `sig~` | refused: `` `+` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments) ``; no golden, Pd does not create the box | `refused` |
+| `atyp_p_binfoo` | `[+ foo]` no message reaches, beside `osc~` -> `dac~` | refused, the same text; Pd posts `couldn't create` and runs the patch without the box | `refused`; `-hvcc`: `exact`, `trace` (k = 0, the `binop-argument` warning) |
+| `atyp_q_divfoo`, `atyp_r_mmlfoo` | `[7(` -> `[div foo]` / `[min foo]`, `[max foo]`, `[log foo]` | refused, the same text for each box | `refused`; `-hvcc`: `refused`, the node check's text |
 
 A control binop's creation method is one `A_DEFFLOAT` (src/x_arithmetic.c:759-903; `log` too), so Pd refuses a
 symbol first argument and ignores the arguments after it; `atan2` declares none and ignores any (:930-931). In the pd
-modes pdlang refuses such a box with the text above where the binop's argument is read: the static schedule's and
-the queue's simulation (`ops::binop_arg_mode`), and the plan's node check (`ops::binop_arg`) for a symbol whose text
-Rust's parse reads as a number (`inf`, `nan`, `+5`). The node check still reads `foo` by hvcc's BF-5 rule (0, with
-the `binop-argument` warning), so a box no message reaches is built, and `[div foo]` / `[min foo]` / `[max foo]` /
-`[log foo]` keep that check's `a control binop needs no creation arg or one number` text. A signal binop (`+~`,
-`A_GIMME`) keeps reading a symbol as 0 with the warning, as Pd reads it. hvcc mode is unchanged: BF-5's 0 and its
-warning for `foo`, `+5` read as 5, and `inf` / `nan` refused by `check_nonfinite_args`.
+modes pdlang refuses such a box with the text above wherever the binop's argument is read: the static schedule's and
+the queue's simulation, and the plan's node check (`ControlPlan::bmc_node_checks`), which reads every control binop
+of the patch, fed or not; each calls `ops::binop_arg_mode`. So a box no message reaches is refused too (Pd does not
+create it and runs the patch without it; pdlang refuses rather than drop it), and `[div foo]` / `[min foo]` /
+`[max foo]` / `[log foo]` get Pd's text. A signal binop (`+~`, `A_GIMME`) keeps reading a symbol as 0 with the
+warning, as Pd reads it. hvcc mode is unchanged: the node check reads hvcc's way (`ops::binop_arg`), BF-5's 0 and its
+warning for `foo` (an unfed `[+ foo]` builds), `a control binop needs no creation arg or one number` for a fed `div` /
+`min` / `max` symbol argument, `+5` read as 5, and `inf` / `nan` refused by `check_nonfinite_args`.
 
 A symbol selector the static schedule drops at a signal inlet starts with a letter (`inf`, `nan`; also `foo`); one
 starting with a sign (`-infinity`, `+5`, and likewise `-foo` or `+x` at the base) is refused. Dropping those too, and
@@ -1000,7 +1005,7 @@ never reads) and `print` names. So the message-atom step moves no existing suite
 |---|---|---|---|
 | 1 (built) | `pdlex::pd_float_text` + `atom_float`; `pdfold::pd_float_atom` re-exported; no caller changes | `expr/pdfold_tests.rs:25` `pd_float_atoms_follow_binbuf_text` moves to `pdlex` and gains `inf`, `-Infinity`, `NaN`, `+.5`, `1.e5`, `-0`; `atom_float` both-mode cases; the expr / `dac~` users unchanged (`ctlexpr` and `expr` suite rows) | hvcc and libpd `differing=0` (no output may move) |
 | 2 (built) | the MSG sites call `atom_float(compat, t)` (or `pd_float_text` where they read in the pd modes only), starting with `parse_msg_tokens_pd`, whose callers pass the patch's mode | the twelve probes above as the `atyp_` suite rows; unit tests `control/atomtyp_tests.rs` (`parse_msg_tokens_pd`, `numeric_list_msg`) and `pdparse.rs` `msg_box_let_kind_types_atoms_per_mode`, for `inf`, `+5` in the pd modes and hvcc mode; no existing row moves (grep above) | libpd and pdlang `--all --base-tree --allow-lift`: `differing-outside-new=0`; hvcc `differing=0` |
-| 3 (built) | creation arguments per mode (`pdtree.rs:4015`; `pdparse.rs:1398` keeps hvcc's reading); `check_nonfinite_args` hvcc-only; a Pd-worded refusal for typed-creation classes; `atom_getfloatarg` 0 for `A_GIMME` classes, class by class | `control/tests.rs:577-600`, `binfull_tests.rs:286-302`, `tabsend_tests.rs:115`, `tabreceive_tests.rs:115-121` (each asserts `check_nonfinite_args` in a given mode: their pd-mode cases change); `tests/cases/hvrefused.mk` `e06`-`e11` unchanged (hvcc rows); probes c / d as suite rows; `desugar.rs:3931`, `desugar/dial.rs:124`, `desugar/trace.rs:80` (read `nonfinite_args`) | as step 2 (pd modes: the newly lifted rows are `tag=lifted`); hvcc `differing=0` |
+| 3 (built) | creation arguments per mode (`pdtree.rs:4015`; `pdparse.rs:1398` keeps hvcc's reading); `check_nonfinite_args` hvcc-only; a Pd-worded refusal for typed-creation classes; `atom_getfloatarg` 0 for `A_GIMME` classes, class by class | `control/tests.rs:577-600`, `binfull_tests.rs:286-302`, `tabsend_tests.rs:115`, `tabreceive_tests.rs:115-121` (each asserts `check_nonfinite_args` in a given mode: their pd-mode cases change); `tests/cases/hvrefused.mk` `e06`-`e11` unchanged (hvcc rows); probes c / d as suite rows; the plan's binop node check per mode (`pdlog_tests.rs` `creation_arg_by_mode`, `atomtyp_tests.rs`, rows `atyp_p`-`atyp_r`, `fbat-f74_dv12`); `desugar.rs:3931`, `desugar/dial.rs:124`, `desugar/trace.rs:80` (read `nonfinite_args`) | as step 2 (pd modes: the newly lifted rows are `tag=lifted`); hvcc `differing=0` |
 | 4 | the GUI / REC / remaining ARG sites: `desugar.rs:49` `gui_name`, `text.rs:723`, `soundfiler.rs:874` / `:890`, `tabsig.rs:158`, `garrfold.rs:21`, `prims.rs:1367`, `pdtree.rs:259` / `:709` / `:1179` / `:2267` / `:2740`, `boxindex.rs:123`, `loadfix.rs:71`, `desugar.rs:3614`, the driver's `diag.rs:1075` / `help.rs:95` notes | a probe per record kind (`#A 0 inf`, `#X array a inf`, a GUI send name `inf`, `[text define]` holding `inf`, `[+5]` as a class), both pd modes vs libpd | as step 2 |
 | 5 (optional, hvcc) | hvcc mode refuses a message atom `inf` / `nan` / `infinity`, as hvcc's C does not compile (`inff`) | probes a, b, h-j as `-hvcc` `refused` rows in `hvrefused.mk` | hvcc `--base-tree`: only the new rows differ |
 

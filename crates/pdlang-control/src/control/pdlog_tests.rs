@@ -143,7 +143,9 @@ fn creation_arg_by_mode() {
         assert_eq!(static_prints(&pp(&extra, m)), vec![3.0], "{:?}", m);
         let e = ControlPlan::build(&pp(&sym, m)).unwrap_err();
         assert!(
-            e.contains("a control binop needs no creation arg or one number"),
+            e.contains(
+                "`log` creation arg 1 is not a number: vanilla Pd does not create the object"
+            ),
             "{:?}: {}",
             m,
             e
