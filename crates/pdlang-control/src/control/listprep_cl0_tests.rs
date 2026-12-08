@@ -464,8 +464,34 @@ fn a_bang_into_bare_length_and_split_is_pds_empty_list() {
     }
 }
 
-/// A bare `list split` whose point is set at load to a symbol (Pd's float inlet rejects it with an error post) or to a
-/// float whose C `(int)` is undefined keeps its refusal in every mode.
+/// A bare `list split` whose point is set at load to a symbol: in the pd modes Pd's float inlet rejects it with its
+/// error post and the point stays 0 (`1 2` splits into an empty head); hvcc mode refuses it.
+#[test]
+fn a_bare_split_point_symbol_is_pds_inlet_post_in_the_pd_modes() {
+    let body = "#X obj 10 200 list split;\n#X obj 10 260 print OUT;\n#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n\
+                #X msg 10 80 symbol x;\n#X msg 50 80 1 2;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n\
+                #X connect 3 1 4 0;\n#X connect 4 0 0 1;\n#X connect 3 0 5 0;\n#X connect 5 0 0 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        assert_eq!(
+            static_prints(&pt(body, mode)),
+            vec![
+                "error: inlet: expected 'float' but got 'symbol'",
+                "OUT: bang"
+            ],
+            "{:?}",
+            mode
+        );
+    }
+    let e = ControlPlan::build(&pt(body, CompatMode::Hvcc)).expect_err("refused");
+    assert!(
+        e.contains("the split point: hvcc reads a symbol element of the message as a float"),
+        "{}",
+        e
+    );
+}
+
+/// A bare `list split` whose point is set at load to a symbol (hvcc mode) or to a float whose C `(int)` is undefined
+/// (every mode) keeps its refusal.
 #[test]
 fn a_bare_split_point_pd_rejects_or_c_leaves_undefined_keeps_its_refusal() {
     for (point, why) in [
@@ -484,7 +510,12 @@ fn a_bare_split_point_pd_rejects_or_c_leaves_undefined_keeps_its_refusal() {
              #X connect 4 0 0 1;\n#X connect 3 0 5 0;\n#X connect 5 0 0 0;\n",
             point
         );
-        for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+        let modes: &[CompatMode] = if point == "symbol x" {
+            &[CompatMode::Hvcc]
+        } else {
+            &[CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc]
+        };
+        for &mode in modes {
             let e = ControlPlan::build(&pt(&body, mode)).expect_err("refused");
             assert!(e.contains(why), "{:?} {}: {}", mode, point, e);
         }

@@ -8,7 +8,7 @@ use super::prims::{
 use super::symvals::{pd_bang_post_words, pd_no_bang_entry, PD_TRIGGER_L_BADARG_REFUSAL};
 use super::{
     atom_hash, binop_arg_mode, binop_eval, binop_eval_raw, binop_nan_insensitive, binop_nan_text,
-    binop_of, binop_of_mode, c_float_literal, case_hash, cast_s, cerr, ctl_succ, del_args,
+    binop_of, binop_of_mode, c_float_literal, c_int, case_hash, cast_s, cerr, ctl_succ, del_args,
     del_is_stop, exp_clamp, float_obj_value, has_sigctl, hash_atom, hash_refusal, hv_hash_str,
     is_bang_obj, is_expr_obj, is_hv_prim, is_recv_obj, is_send_obj, list_combine, list_i32,
     list_int_at, list_slice, list_trim, list_untrim, pd_atom_of, pd_binop, pd_garray_list,
@@ -1175,7 +1175,10 @@ impl<'a> Sim<'a> {
         if msg.is_empty() {
             return Ok(());
         }
-        if self.list_active.contains(&node) {
+        // Pd's list objects copy the stored list into the outgoing message before they send it (src/x_list.c
+        // `list_append_list`, `list_store_list`, ...), so in the pd modes a message back into the object while its
+        // output propagates is an ordinary one; the simulation's outgoing message is a copy as well.
+        if self.list_active.contains(&node) && !self.patch.compat.follows_pd() {
             return Err(cerr(
                 n,
                 &format!(
@@ -1287,6 +1290,38 @@ impl<'a> Sim<'a> {
                         self.lists.insert(node, v);
                         self.list_deep.insert(node, deep);
                     }
+                    // Pd's split point is a float inlet (`floatinlet_new`, src/x_list.c): a float, or a list of
+                    // one float, sets it; anything else is `inlet_wrong`'s post (src/m_obj.c) and keeps it.
+                    "split" if self.patch.compat.follows_pd() => {
+                        let f = match msg {
+                            [MAtom::F(v)] => Ok(*v),
+                            [MAtom::Sym(s), MAtom::F(v)] if s == "list" || s == "float" => Ok(*v),
+                            [MAtom::Sym(s)] if s == "float" => Ok(0.0),
+                            [MAtom::Bang] => Err("bang".to_string()),
+                            [MAtom::F(_), ..] => Err("list".to_string()),
+                            [a, ..] => Err(sym_of(a).unwrap_or("list").to_string()),
+                            [] => Err("bang".to_string()),
+                        };
+                        match f {
+                            Ok(v) => {
+                                self.lists.insert(node, vec![MAtom::F(v)]);
+                            }
+                            Err(sel) => {
+                                let words: Vec<String> =
+                                    format!("inlet: expected 'float' but got '{}'", sel)
+                                        .split(' ')
+                                        .map(str::to_string)
+                                        .collect();
+                                let refusal = format!(
+                                    "a `{}` message into `list split`'s right inlet from a scheduled del bang \
+                                     (vanilla Pd posts \"{}\" at that time) is not modelled by the static schedule",
+                                    sel,
+                                    words.join(" ")
+                                );
+                                self.pd_error_post(n, words, refusal, cur, ops)?;
+                            }
+                        }
+                    }
                     "split" => {
                         let mut v = st;
                         v[0] = msg[0].clone();
@@ -1356,6 +1391,9 @@ impl<'a> Sim<'a> {
             if !only_name || self.tq.is_none() {
                 return Err(hash_refusal(sn));
             }
+        }
+        if self.patch.compat.follows_pd() {
+            return self.pd_list_store(n, msg, st, cur, ops, depth);
         }
         let deep = self
             .list_deep
@@ -1540,34 +1578,7 @@ impl<'a> Sim<'a> {
                     (None, Some(s)) => s.to_string(),
                     _ => return Err(e(LS_SEND_NAME_REFUSAL.to_string())),
                 };
-                let out = list_untrim(&st);
-                let now = self.tq().now.clone();
-                // Pd's `list_store_send` calls `pd_list` on the receiver at once
-                // (`x_list.c:373-397`), so under libpd / pdlang each print is an ordinary event of this instant, in
-                // depth-first order; hvcc mode keeps the deferral above.
-                let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.follows_pd());
-                self.tq().ls_sent.insert(name.clone());
-                let rs = self.bus.get(&name).cloned().unwrap_or_default();
-                for r in rs {
-                    let rn = self.node(r)?;
-                    for (d, di) in self.out.get(&(r, 0)).cloned().unwrap_or_default() {
-                        let dn = self.node(d)?;
-                        if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
-                            return Err(cerr(rn, LS_SEND_RECV_REFUSAL));
-                        }
-                        let label = print_label(dn)?;
-                        let npd = self.tq().now_pd;
-                        self.tq().events.push(RawEv {
-                            ts: now.clone(),
-                            pd: npd,
-                            label,
-                            atoms: out.iter().cloned().map(RawAtom::C).collect(),
-                            deferred,
-                            act: TAct::Print,
-                        });
-                    }
-                }
-                Ok(())
+                self.list_store_send_timed(&name, &list_untrim(&st))
             }
             // No command matched / not a symbol: untrim(combine(m1, o->list)).
             _ => {
@@ -1575,6 +1586,286 @@ impl<'a> Sim<'a> {
                 self.lemit(node, 0, &out, cur, ops, depth)
             }
         }
+    }
+
+    /// A `list store` `send` of the stored list `out` to the receives of `name` on the timed path: each receive must
+    /// feed only `print` inlets, and each print is an event of this instant.
+    fn list_store_send_timed(&mut self, name: &str, out: &[MAtom]) -> Result<(), String> {
+        let now = self.tq().now.clone();
+        // Pd's `list_store_send` calls `pd_list` on the receiver at once
+        // (`x_list.c:373-397`), so under libpd / pdlang each print is an ordinary event of this instant, in
+        // depth-first order; hvcc mode defers it to the start of the next process() call.
+        let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.follows_pd());
+        self.tq().ls_sent.insert(name.to_string());
+        let rs = self.bus.get(name).cloned().unwrap_or_default();
+        for r in rs {
+            let rn = self.node(r)?;
+            for (d, di) in self.out.get(&(r, 0)).cloned().unwrap_or_default() {
+                let dn = self.node(d)?;
+                if !(dn.kind == NodeKind::Object && dn.name == "print" && di == 0) {
+                    return Err(cerr(rn, LS_SEND_RECV_REFUSAL));
+                }
+                let label = print_label(dn)?;
+                let npd = self.tq().now_pd;
+                self.tq().events.push(RawEv {
+                    ts: now.clone(),
+                    pd: npd,
+                    label,
+                    atoms: out.iter().cloned().map(RawAtom::C).collect(),
+                    deferred,
+                    act: TAct::Print,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// `list store` inlet 0 in the pd modes: Pd's methods (src/x_list.c `list_store_*`, `list_store_setup`) on the
+    /// stored atoms (`st`, a lone bang when empty). A bang, a float, a `symbol` and a list are the list method: the
+    /// message's atoms then the stored ones out of outlet 0. `get` / `delete` take a float and an optional float,
+    /// `send` a symbol, and a message whose arguments do not fit is Pd's `badarg` post; `set` / `insert` / `delete`
+    /// at an index out of range post Pd's error, and a selector of no method its `no method` post. Pd copies the
+    /// atoms in and out, so no buffer outlives its message. `send` on the static schedule is Pd's synchronous
+    /// `pd_list` to the receives bound to the name, in the order a `send` object's message reaches them; on the
+    /// timed path it is [`Self::list_store_send_timed`].
+    #[allow(clippy::too_many_arguments)]
+    fn pd_list_store(
+        &mut self,
+        n: &'a Node,
+        msg: &[MAtom],
+        st: Vec<MAtom>,
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        const CLASS: &str = "list store";
+        let node = n.index;
+        let mut stored: Vec<MAtom> = if st == [MAtom::Bang] { Vec::new() } else { st };
+        let len = stored.len() as i64;
+        let (sel, args): (Option<&str>, &[MAtom]) = match msg {
+            [MAtom::Sym(s), rest @ ..]
+                if !matches!(s.as_str(), "list" | "symbol" | "float" | "bang") =>
+            {
+                (Some(s.as_str()), rest)
+            }
+            [MAtom::Stop, rest @ ..] => (Some("stop"), rest),
+            _ => (None, msg),
+        };
+        // `(int)` of a method's float argument (`atom_getfloat`: a symbol reads 0).
+        let int_of = |a: Option<&MAtom>, what: &str| -> Result<i64, String> {
+            let f = match a {
+                Some(MAtom::F(v)) => *v,
+                _ => 0.0,
+            };
+            c_int(f).map(i64::from).ok_or_else(|| {
+                cerr(
+                    n,
+                    &format!(
+                        "`list store`: {}: `(int) {}` is undefined in C, so it is not supported",
+                        what, f
+                    ),
+                )
+            })
+        };
+        // `A_FLOAT, A_DEFFLOAT` (src/m_class.c `pd_typedmess`): a float, then an optional float; `None`: badarg.
+        fn two_floats(args: &[MAtom]) -> Option<(Option<&MAtom>, Option<&MAtom>)> {
+            match args {
+                [a @ MAtom::F(_)] => Some((Some(a), None)),
+                [a @ MAtom::F(_), b @ MAtom::F(_), ..] => Some((Some(a), Some(b))),
+                _ => None,
+            }
+        }
+        let badarg = |sel: &str| -> Vec<String> {
+            super::msg::pd_badarg_words(CLASS, sel)
+                .join(" ")
+                .split(' ')
+                .map(str::to_string)
+                .collect()
+        };
+        let post = |s: &mut Self, words: Vec<String>, ops: &mut Vec<CtlOp>| -> Result<(), String> {
+            let refusal = format!(
+                "a message into `list store` from a scheduled del bang that vanilla Pd answers with \"{}\" is not \
+                 modelled by the static schedule",
+                words.join(" ")
+            );
+            s.pd_error_post(n, words, refusal, cur, ops)
+        };
+        let range = |method: &str, index: i64| -> Vec<String> {
+            format!("list_store_{}: index {} out of range", method, index)
+                .split(' ')
+                .map(str::to_string)
+                .collect()
+        };
+        let keep = |s: &mut Self, v: &[MAtom]| {
+            s.lists.insert(node, pd_list_out(v));
+        };
+        match sel {
+            // `list_store_list`: the message's atoms, then the stored ones.
+            None => {
+                let mut out = pd_list_atoms(msg);
+                out.extend(stored);
+                self.lemit(node, 0, &list_untrim(&pd_list_out(&out)), cur, ops, depth)
+            }
+            Some("get") => {
+                let Some((a, b)) = two_floats(args) else {
+                    return post(self, badarg("get"), ops);
+                };
+                let onset = int_of(a, "the `get` index")?;
+                let mut outc = int_of(b, "the `get` count")?;
+                if outc == 0 {
+                    outc = 1;
+                } else if outc < 0 {
+                    outc = len - onset;
+                    if outc <= 0 {
+                        return self.lemit(node, 1, &[MAtom::Bang], cur, ops, depth);
+                    }
+                }
+                if onset < 0 || onset + outc > len {
+                    return self.lemit(node, 1, &[MAtom::Bang], cur, ops, depth);
+                }
+                let out = stored[onset as usize..(onset + outc) as usize].to_vec();
+                self.lemit(node, 0, &list_untrim(&out), cur, ops, depth)
+            }
+            Some("set") => {
+                if args.len() < 2 {
+                    return Ok(());
+                }
+                let onset = int_of(args.first(), "the `set` index")?;
+                if onset < 0 || onset >= len {
+                    return post(self, range("set", onset), ops);
+                }
+                let k = (args.len() as i64 - 1).min(len - onset) as usize;
+                let o = onset as usize;
+                stored[o..o + k].clone_from_slice(&args[1..1 + k]);
+                keep(self, &stored);
+                Ok(())
+            }
+            Some("insert") => {
+                if args.len() < 2 {
+                    return Ok(());
+                }
+                let index = int_of(args.first(), "the `insert` index")?;
+                if index < 0 {
+                    return post(self, range("insert", index), ops);
+                }
+                let at = index.min(len) as usize;
+                stored.splice(at..at, args[1..].iter().cloned());
+                keep(self, &stored);
+                Ok(())
+            }
+            Some("append") => {
+                stored.extend(args.iter().cloned());
+                keep(self, &stored);
+                Ok(())
+            }
+            Some("prepend") => {
+                stored.splice(0..0, args.iter().cloned());
+                keep(self, &stored);
+                Ok(())
+            }
+            Some("delete") => {
+                let Some((a, b)) = two_floats(args) else {
+                    return post(self, badarg("delete"), ops);
+                };
+                let index = int_of(a, "the `delete` index")?;
+                let count = int_of(b, "the `delete` count")?;
+                if index < 0 || index >= len {
+                    return post(self, range("delete", index), ops);
+                }
+                let max = len - index;
+                let count = if count == 0 {
+                    1
+                } else if count < 0 || count > max {
+                    max
+                } else {
+                    count
+                };
+                stored.drain(index as usize..(index + count) as usize);
+                keep(self, &stored);
+                Ok(())
+            }
+            Some("send") => {
+                let name = match args.first() {
+                    Some(a) => match (hash_atom(a), sym_of(a)) {
+                        (Some((_, w)), _) => w.to_string(),
+                        (None, Some(s)) => s.to_string(),
+                        _ => return post(self, badarg("send"), ops),
+                    },
+                    None => return post(self, badarg("send"), ops),
+                };
+                let out = list_untrim(&pd_list_out(&stored));
+                if self.tq.is_some() {
+                    return self.list_store_send_timed(&name, &out);
+                }
+                self.pd_list_store_send(n, &name, &out, cur, ops, depth)
+            }
+            Some(s) => {
+                let s = s.to_string();
+                self.pd_nomethod_post(n, CLASS, &s, cur, ops)
+            }
+        }
+    }
+
+    /// A pd-mode `list store` `send` of the stored list `out` to `name` on the static schedule: Pd's `pd_list` to
+    /// what the name is bound to, at once (src/x_list.c `list_store_send`), so each receive of the name sends the
+    /// list on in the order a `send` object's message reaches them. A name nothing is bound to is Pd's
+    /// `<name>: no such object` post. A name a table or another object may be bound to is refused, and so is a send
+    /// a scheduled dispatch reaches unless the lifted build routes sends there.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_list_store_send(
+        &mut self,
+        n: &'a Node,
+        name: &str,
+        out: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if cur.is_some() && !self.line_static {
+            return Err(cerr(
+                n,
+                "a `list store` `send` reached from a scheduled del bang is not supported (only the loadbang \
+                 instant routes control buses)",
+            ));
+        }
+        let rs = self.bus.get(name).cloned().unwrap_or_default();
+        // Besides the receives, a table, a `value`, a `send~` / `catch~` or a named canvas binds a name
+        // (`pd_bind`): any box whose first argument is the name may.
+        let bound_else = self.tables.contains_key(name)
+            || self.patch.nodes.iter().any(|x| {
+                x.kind == NodeKind::Object
+                    && !rs.contains(&x.index)
+                    && !matches!(x.name.as_str(), "s" | "send")
+                    && matches!(x.args.first(), Some(Arg::Sym(s)) if s == name)
+            });
+        if bound_else {
+            return Err(cerr(
+                n,
+                &format!(
+                    "a `list store` `send` to `{}`, a name another object than a receive may be bound to, is not \
+                     modelled by the static loadbang schedule",
+                    name
+                ),
+            ));
+        }
+        if rs.is_empty() {
+            let words = vec![
+                format!("{}:", name),
+                "no".to_string(),
+                "such".to_string(),
+                "object".to_string(),
+            ];
+            let refusal = format!(
+                "a `list store` `send` to `{}` from a scheduled del bang (vanilla Pd posts \"{}: no such object\" at \
+                 that time) is not modelled by the static schedule",
+                name, name
+            );
+            return self.pd_error_post(n, words, refusal, cur, ops);
+        }
+        for r in rs {
+            self.emit(r, 0, out, cur, ops, depth)?;
+        }
+        Ok(())
     }
 
     /// The heavy primitives of the value-object expansion
@@ -3469,6 +3760,12 @@ mod simpack_tests;
 #[cfg(test)]
 #[path = "simlist_tests.rs"]
 mod simlist_tests;
+
+/// `list store`'s methods, posts and `send`, `list split`'s point and a `list append` fed back, in the pd modes on
+/// the static loadbang schedule.
+#[cfg(test)]
+#[path = "lstpd_tests.rs"]
+mod lstpd_tests;
 
 /// Symbol values on the static loadbang schedule in the pd modes: `symbol`, `pack` with symbol slots, message boxes
 /// holding symbols, `trigger` and `$k`, lists led by `list` into `print` and `unpack` (symbol slots too), each
