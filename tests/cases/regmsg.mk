@@ -53,3 +53,24 @@ rgmi_bpclrr-libpd rgmi_bpclrr-pdlang: golden/libpd/rgmi_bpclrr.out
 rgmi_hipclrroot-libpd rgmi_hipclrroot-pdlang: golden/libpd/rgmi_hipclrroot.out
 	exact $@ $^
 	trace $@ $^
+
+# A receive whose senders are a `[clear(` and a `[0.5(` into lop~'s left inlet, a signal also into it: Pd calls
+# `clear` for the first and ignores the float beside the signal. In block~ 128, and on the root canvas.
+rgmi_lopclrmix-libpd rgmi_lopclrmix-pdlang: golden/libpd/rgmi_lopclrmix.out
+	exact $@ $^
+	trace $@ $^
+
+rgmi_lopclrmixroot-libpd rgmi_lopclrmixroot-pdlang: golden/libpd/rgmi_lopclrmixroot.out
+	exact $@ $^
+	trace $@ $^
+
+# `[set 3(` into hip~'s cutoff and into vcf~'s q, float inlets (`inlet_new(.., &s_float, ft1)`), in block~ 128: Pd's
+# inlet has no method for `set` and posts `error: inlet: expected 'float' but got 'set'` (`inlet_wrong`,
+# src/m_obj.c), changing nothing. The post is in the trace.
+rgmi_hipset-libpd rgmi_hipset-pdlang: golden/libpd/rgmi_hipset.out
+	exact $@ $^
+	trace $@ $^
+
+rgmi_vcfset-libpd rgmi_vcfset-pdlang: golden/libpd/rgmi_vcfset.out
+	exact $@ $^
+	trace $@ $^

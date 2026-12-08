@@ -186,21 +186,27 @@ fn a_float_into_a_filter_coefficient_inlet_in_a_region_builds() {
 }
 
 #[test]
-fn a_filter_message_no_coefficient_cell_carries_keeps_its_refusal() {
-    let x = SUB_BASE + 3;
+fn a_filter_message_pd_only_posts_for_or_a_mixed_clear_receive_in_a_region_builds() {
     // The root's `[clear( -> [s x]` (nodes 3, 4) and `[0.5( -> [s x]` (nodes 5, 6).
     let clear_to_x = "#X msg 200 10 clear;\n#X obj 200 40 s x;\n#X connect 3 0 4 0;\n";
     let float_to_x = "#X msg 300 10 0.5;\n#X obj 300 40 s x;\n#X connect 5 0 6 0;\n";
     let rows = [
-        // a `set` message into `hip~`'s cutoff inlet and `vcf~`'s q inlet, float inlets (Pd posts "inlet: expected
-        // 'float' but got 'set'" each time)
+        // a `set` message into `hip~`'s cutoff inlet, `bp~`'s q inlet and `vcf~`'s q inlet, float inlets (Pd posts
+        // "inlet: expected 'float' but got 'set'" each time and changes nothing)
         (
             format!(
                 "#X obj 10 40 hip~ 50;\n#X msg 100 40 set 3;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
                  #X connect 4 0 3 1;\n",
                 THROUGH
             ),
-            "hip~",
+            String::new(),
+        ),
+        (
+            format!(
+                "#X obj 10 40 bp~ 800 3;\n#X msg 100 40 set 3;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
+                 #X connect 4 0 3 2;\n",
+                THROUGH
+            ),
             String::new(),
         ),
         (
@@ -209,14 +215,51 @@ fn a_filter_message_no_coefficient_cell_carries_keeps_its_refusal() {
                  #X connect 4 0 3 2;\n",
                 THROUGH
             ),
-            "vcf~",
             String::new(),
         ),
-        // a `clear` sent through a receive into `lop~`'s left inlet beside a float sent to the same name
+        // a `clear` sent through a receive into `lop~`'s left inlet, a signal into it, beside a float sent to the
+        // same name (Pd ignores the float beside the signal)
         (
             format!("#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 0;\n", THROUGH),
+            format!("{}{}", clear_to_x, float_to_x),
+        ),
+    ];
+    for mode in MODES {
+        for (inner, top) in &rows {
+            assert_eq!(
+                lower(&region(inner, top), mode),
+                Ok(()),
+                "{:?}: {}",
+                mode,
+                inner
+            );
+        }
+    }
+}
+
+#[test]
+fn a_filter_message_no_coefficient_cell_carries_keeps_its_refusal() {
+    let x = SUB_BASE + 3;
+    // The root's `[clear( -> [s x]` (nodes 3, 4) and `[0.5( -> [s x]` (nodes 5, 6).
+    let clear_to_x = "#X msg 200 10 clear;\n#X obj 200 40 s x;\n#X connect 3 0 4 0;\n";
+    let float_to_x = "#X msg 300 10 0.5;\n#X obj 300 40 s x;\n#X connect 5 0 6 0;\n";
+    let rows = [
+        // a `clear` and a float sent through a receive into `lop~`'s left inlet with no signal into it (the float
+        // is the inlet's scalar there)
+        (
+            "#X obj 10 40 lop~ 500;\n#X obj 100 40 r x;\n#X connect 3 0 1 0;\n#X connect 4 0 3 0;\n".to_string(),
             "lop~",
             format!("{}{}", clear_to_x, float_to_x),
+        ),
+        // a `set` message into `lop~`'s cutoff, a signal inlet (not a float inlet's post)
+        (
+            format!(
+                "#X obj 10 40 lop~ 500;\n#X msg 100 40 set 3;\n#X obj 100 10 r x;\n{}#X connect 5 0 4 0;\n\
+                 #X connect 4 0 3 1;\n",
+                THROUGH
+            ),
+            "lop~",
+            String::new(),
         ),
         // a `clear` through a receive into `lop~`'s cutoff and `rzero_rev~`'s coefficient (not a float)
         (
