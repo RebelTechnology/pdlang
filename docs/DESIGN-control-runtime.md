@@ -5448,14 +5448,28 @@ list objects copy atoms in and out (src/x_list.c `alist_*`), so in the pd modes 
    list on in the order a `send` object's message reaches them, so a receive may feed any object (`[r foo] -> [+ 1]`).
    A name nothing is bound to posts "foo: no such object". A name a table or another box may be bound to (any box but
    a `send` whose first argument is the name: a `value`, a `catch~`, ...) is refused by name, as is a `send` a
-   scheduled dispatch reaches unless the lifted build routes sends there. On the timed path the receives must still
-   feed only `print` (section 20, printed in the send's instant under `PD_LS_SEND_SYNC`).
+   scheduled dispatch reaches unless the lifted build routes sends there (a `[delay] -> [send foo(` is folded at the
+   delay's instant). The timed path delivers the same way, in the send's instant (`Sim::pd_list_store_send`); hvcc
+   mode keeps section 20's deferred print-only delivery there. A store whose outlets reach nothing is observed
+   through its `send` names: `observable_values` follows each `[send NAME(` box into its inlet 0
+   (`msg::pd_list_store_send_names`) to the receives of NAME, so the store is lowered when they reach a `print`.
 3. **`list split`'s right inlet** is Pd's float inlet (`floatinlet_new`): a float, or a list of one float, sets the
    point; anything else is `inlet_wrong`'s post ("inlet: expected 'float' but got 'symbol'") and keeps the point.
 4. **A message back into a `list` object while its output propagates** (`[list append] -> [t a a]` into its own right
    inlet) is an ordinary message: Pd copies the stored list into the outgoing one first (`list_append_list`).
 
-A delay or queue form of these shapes is out of this section: the run-time control queue does not lower `@hv __list`
-`list store` (`dev queue-diag`). hvcc mode keeps every refusal. Unit tests: `control/lstpd_tests.rs` and
-`listprep_cl0_tests.rs` (the split point); the suite's `tests/cases/lstpd.mk`, `exact` + `trace` vs libpd in both pd
-modes.
+**On the run-time queue** (`qsim.rs` `QSim::pd_list_store_q`) a pd-mode `@hv __list store` is lowered when only
+message boxes of constant atoms (no `$` argument, `,` or `;`) feed its right inlet: the stored list is the creation
+atoms or the list one of those boxes sent last (`alist_list` / `alist_anything`), and a cell holds which, read with
+one branch per list where the store's list is used. The left inlet takes the list method and `send NAME` as above (the
+receives in Pd's bind order, newest-created first; a table's name is its `garray` list); every other method, a
+`send` to a name no receive or table is bound to and any other right-inlet message are refused with
+`PD_LSTORE_QUEUE_REFUSAL` and the cause. When every store's left inlet takes only such constant boxes, each holding a
+`send` exactly `[send NAME(`, the names are known before the run (`msg::pd_list_store_sends_known`): the queue counts
+them as in-patch senders, and the no-sender proof rule (section 20) holds for the patch's other receives, so a plain
+`[r pin]` is a host receiver (`host.rs` `connected_plain_recvs`; the receives of the store's names are no host
+receivers). A store whose `send` name may be chosen at run time keeps every receive unproven, as before.
+
+hvcc mode keeps every refusal. Unit tests: `control/lstpd_tests.rs`, `control/lssend_tests.rs`,
+`listprep_cl0_tests.rs` (the split point) and `lower/queue_delivery_tests.rs` `pd_list_store_send_runtime_list`; the
+suite's `tests/cases/lstpd.mk` and `tests/cases/lssend.mk`, `exact` + `trace` vs libpd in both pd modes.
