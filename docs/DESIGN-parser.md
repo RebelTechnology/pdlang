@@ -965,9 +965,16 @@ modes' class check (`control/classes.rs` `check_node_class`, run on every node, 
 other check accepted the patch) reads each box of `PD_TYPED_CREATORS`, a table of those classes' declared types from
 their `class_new` / `class_addcreator` calls (the binops and `clip`, `f` / `float`, `i` / `int`, `spigot`, `moses`,
 `swap`, `change`, `delay`, `metro`, `line`, `timer`, `random`, `openpanel`, `table`, the MIDI objects, `makenote`,
-`poly`, `env~`, `threshold~`, `delwrite~` / `delread~`, the filters, `s~` / `send~` / `catch~`, `clip~`, `phasor~`,
-`cos~`, `osc~`, `vcf~`, `block~` / `switch~`). It reads them as `pd_typedmess` does: a symbol in a float slot fails
-the box, with the text above, and the arguments past the declared ones are not read. A `$`-led argument is the
+`poly`, `env~`, `threshold~`, `delwrite~` / `delread~` / `delread4~` / `vd~`, the filters, `s~` / `send~` / `catch~`,
+`clip~`, `phasor~`, `cos~`, `osc~`, `vcf~`, `block~` / `switch~`). It reads them as `pd_typedmess` does: a symbol in a
+float slot fails the box, with the text above, and the arguments past the declared ones are not read. So does a
+nonzero number in a table or delay-line name's `A_DEFSYM` slot (`table`, `delwrite~`, `delread~`, `delread4~` /
+`vd~`; src/m_class.c:1127-1146), while a 0 there is the empty symbol; the other symbol slots (a `delay` / `metro` /
+`timer` time unit, a signal bus name) are read by the checks of those objects. The delay lowering builds its lines
+before the class check runs, so it gives the same reason for a nonzero delay-line name itself
+(`lower/delay.rs` `pd_numeric_name`), builds a `delwrite~ 0` as Pd's line named `delwrite~` (src/d_delay.c:93) and
+refuses a reader named 0, which reads no line in Pd (zeros, no post), as it refuses any reader no `delwrite~`
+writes (`tests/cases/delname.mk`). A `$`-led argument is the
 abstraction's to fill, and an `@`-led one is a marker of pdlang's own rewrites (`desugar::PD_CLIP_CELL`), so neither
 is read. A box an earlier check refuses keeps that check's text (`lop~ foo` with its cutoff inlet unconnected:
 `cutoff arg is not a number`; `[osc~ foo]`, `[delay foo]`), so only a patch every earlier check accepted gets the new
