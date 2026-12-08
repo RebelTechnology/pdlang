@@ -21,13 +21,15 @@ const TOTAL: usize = 64 * 60;
 /// One test shape.
 #[derive(Clone, Copy, Debug)]
 enum Shape {
-    /// `noise~ -> delwrite~ a 1`, read by `vd~ a` at `osc~ 37 * 1.3 + 0.5` ms (-0.8 .. 1.8: both clamps), the
-    /// writer first in Pd's order when `true`.
+    /// `noise~ -> delwrite~ a 1`, read by `vd~ a` at `osc~ 37 * 2 + 1` ms (-1 .. 3), the writer first in Pd's
+    /// order when `true`. Both clamps either way: at 48 kHz `c_n` is 112 and `limit` 48 samples, so `delsamps =
+    /// 48 ms - zerodel` passes `limit` above 1 ms (writer first) or 2.33 ms (reader first, `zerodel` 64), where
+    /// a tick's first sample reads the stale `c` and `d` slots.
     Root(bool),
     /// [`Shape::Root`] inside a `[pd sub]` holding `block~ 64`.
     Block(bool),
-    /// `noise~ -> delwrite~ b 10`, read by two `vd~ b`: at `osc~ 29 * 6 + 5` ms (-1 .. 11, past `limit`) on the left
-    /// and at `osc~ 41 * 2 + 1` ms on the right.
+    /// `noise~ -> delwrite~ b 10`, read by two `vd~ b` (the reader first): at `osc~ 29 * 7 + 5` ms (-2 .. 12, past
+    /// `limit` above 11.33 ms) on the left and at `osc~ 41 * 2 + 1` ms on the right.
     Two,
 }
 
@@ -54,7 +56,7 @@ fn canvas(objs: &[&str], wires: &[(usize, usize, usize, usize)]) -> String {
 /// A 1 ms line and its reader: the reader's chain created before the writer's when `wf` (Pd then runs the writer
 /// first, `pdvdrun_tests::root`). Left: the `vd~`; right: the writer's input.
 fn one_line(wf: bool) -> String {
-    let chain = ["osc~ 37", "*~ 1.3", "+~ 0.5", "vd~ a"];
+    let chain = ["osc~ 37", "*~ 2", "+~ 1", "vd~ a"];
     let wr = ["noise~", "delwrite~ a 1"];
     let (c, w) = if wf { (0, chain.len()) } else { (wr.len(), 0) };
     let objs: Vec<&str> = if wf {
@@ -98,7 +100,7 @@ fn patch(s: Shape) -> String {
                 "noise~",
                 "delwrite~ b 10",
                 "osc~ 29",
-                "*~ 6",
+                "*~ 7",
                 "+~ 5",
                 "vd~ b",
                 "osc~ 41",
