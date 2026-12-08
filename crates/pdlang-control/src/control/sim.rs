@@ -1830,12 +1830,12 @@ impl<'a> Sim<'a> {
         }
         let rs = self.bus.get(name).cloned().unwrap_or_default();
         // Besides the receives, a table, a `value`, a `send~` / `catch~` or a named canvas binds a name
-        // (`pd_bind`): any box whose first argument is the name may.
+        // (`pd_bind`): any box whose first argument is the name may, but a `send` and a `print` (its label) bind none.
         let bound_else = self.tables.contains_key(name)
             || self.patch.nodes.iter().any(|x| {
                 x.kind == NodeKind::Object
                     && !rs.contains(&x.index)
-                    && !matches!(x.name.as_str(), "s" | "send")
+                    && !matches!(x.name.as_str(), "s" | "send" | "print")
                     && matches!(x.args.first(), Some(Arg::Sym(s)) if s == name)
             });
         if bound_else {

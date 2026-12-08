@@ -142,3 +142,14 @@ fn queue_refuses_what_it_does_not_model() {
         assert!(build_queue(&pt(&body("send foo", "msg 20 80 3 4"), mode)).is_ok());
     }
 }
+
+/// A `print` whose label is the `send` name binds nothing: `[send lsr(` reaches `[r lsr] -> [print lsr]`.
+#[test]
+fn a_print_labelled_with_the_name_binds_nothing() {
+    let body = "#X obj 20 20 loadbang;\n#X msg 20 50 send lsr;\n#X obj 20 80 list store 1 2 3;\n\
+                #X obj 20 110 print ls;\n#X obj 20 140 r lsr;\n#X obj 20 170 print lsr;\n#X connect 0 0 1 0;\n\
+                #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+    for mode in PD_MODES {
+        assert_eq!(prints(body, mode), ["lsr: 1 2 3"], "{:?}", mode);
+    }
+}
