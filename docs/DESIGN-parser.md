@@ -745,7 +745,8 @@ thread of its own stack (`lower/resolve/depth_tests.rs`, `pdtree/depth_tests.rs`
 Status: steps 1 to 3 of the build steps below are built: Pd's float rule has one implementation, and every
 message-box atom and every object box's creation argument is read through it in the pd modes; step 3 includes the
 plan's node check of every control binop's argument, so a box no message reaches is refused as a fed one is (the
-binop paragraph after the "After step 3" table). Steps 4 (GUI fields,
+binop paragraph after the "After step 3" table), and the class check reads the typed creation arguments of every
+lowered class whose Pd creator declares them (the paragraph after it). Steps 4 (GUI fields,
 other records and the remaining ARG sites) and 5 (hvcc mode) are not built. The site table is generated at the build;
 the probes' first results are measured at 842c915d3, their results after steps 2 and 3 are the compliance suite's
 `atyp_` rows.
@@ -958,6 +959,27 @@ create it and runs the patch without it; pdlang refuses rather than drop it), an
 warning, as Pd reads it. hvcc mode is unchanged: the node check reads hvcc's way (`ops::binop_arg`), BF-5's 0 and its
 warning for `foo` (an unfed `[+ foo]` builds), `a control binop needs no creation arg or one number` for a fed `div` /
 `min` / `max` symbol argument, `+5` read as 5, and `inf` / `nan` refused by `check_nonfinite_args`.
+
+The same rule holds for every class pdlang lowers or drops whose Pd creator is typed, at the class check. The pd
+modes' class check (`control/classes.rs` `check_node_class`, run on every node, connected or not, after every
+other check accepted the patch) reads each box of `PD_TYPED_CREATORS`, a table of those classes' declared types from
+their `class_new` / `class_addcreator` calls (the binops and `clip`, `f` / `float`, `i` / `int`, `spigot`, `moses`,
+`swap`, `change`, `delay`, `metro`, `line`, `timer`, `random`, `openpanel`, `table`, the MIDI objects, `makenote`,
+`poly`, `env~`, `threshold~`, `delwrite~` / `delread~`, the filters, `s~` / `send~` / `catch~`, `clip~`, `phasor~`,
+`cos~`, `osc~`, `vcf~`, `block~` / `switch~`). It reads them as `pd_typedmess` does: a symbol in a float slot fails
+the box, with the text above, and the arguments past the declared ones are not read. A `$`-led argument is the
+abstraction's to fill, and an `@`-led one is a marker of pdlang's own rewrites (`desugar::PD_CLIP_CELL`), so neither
+is read. A box an earlier check refuses keeps that check's text (`lop~ foo` with its cutoff inlet unconnected:
+`cutoff arg is not a number`; `[osc~ foo]`, `[delay foo]`), so only a patch every earlier check accepted gets the new
+refusal. The unconnected-box pass (`classes::dropped_box`) does not drop such a box: it is refused, as an unconnected
+`[+ foo]` is. A never-fires or display chain holding one (`[loadbang] -> [openpanel foo] -> [print]`) is dropped, as
+before, but its warning is that box's reason, at that box (`desugar/neverfire.rs`): Pd does not create the box, so the
+chain sends nothing in Pd either. hvcc mode reads the arguments its own way and is unchanged (pdlang builds
+`[phasor~ foo]` there, which hvcc's pd2hv rejects). The rows are the compliance suite's `pcra_` family
+(`tests/cases/pcrarg.mk`): a refused row per class a census probe reaches, the never-fires drop as a `warned` row
+(the libpd oracle renders no golden of a patch with a box Pd could not create), an abstraction's `[phasor~ \$1]`
+built against libpd, and `-hvcc` `compiles` / `exact` rows for `[phasor~ foo]` and an unconnected `[+ foo]`. The
+symbol slots (`A_SYMBOL` / `A_DEFSYM`, where Pd fails a non-zero float) are not checked.
 
 A symbol selector the static schedule drops at a signal inlet starts with a letter (`inf`, `nan`; also `foo`); one
 starting with a sign (`-infinity`, `+5`, and likewise `-foo` or `+x` at the base) is refused. Dropping those too, and
