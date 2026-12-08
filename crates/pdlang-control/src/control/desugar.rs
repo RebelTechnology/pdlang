@@ -666,7 +666,10 @@ fn pd_drop_sig_into_float_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
     let mut warns = Vec::new();
     for e in patch.edges.iter().filter(|e| is_drop(e)) {
         let d = patch.node(e.dst_node).expect("edge target exists");
-        let s = patch.node(e.src_node).map(|n| n.name.as_str()).unwrap_or("");
+        let s = patch
+            .node(e.src_node)
+            .map(|n| n.name.as_str())
+            .unwrap_or("");
         warns.push(Warning::new(
             super::warn::DROPPED_CONNECTION,
             Some(d.index),
@@ -5242,3 +5245,7 @@ mod dial_tests;
 #[cfg(test)]
 #[path = "desugar/trace_tests.rs"]
 mod trace_tests;
+
+#[cfg(test)]
+#[path = "desugar/sigedge_tests.rs"]
+mod sigedge_tests;

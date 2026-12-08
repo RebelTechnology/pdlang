@@ -461,18 +461,25 @@ fn argument_forms() {
     }
 }
 
-/// An argument and a signal on the right inlet: Pd refuses the connection; refused with the binop wording.
+/// An argument and a signal on the right inlet: Pd's DSP sort ignores the connection (the argument makes the inlet a
+/// float inlet), so the pd modes drop it and give the argument-only `log~ 2`'s samples; hvcc mode refuses `log~` as
+/// before.
 #[test]
-fn argument_and_right_signal_is_refused() {
+fn argument_and_right_signal_is_dropped_in_pd_modes() {
     let text = ramp_patch(" 2", "#X obj 0 0 phasor~ 7;\n#X connect 5 0 3 1;\n");
     for mode in PD_MODES {
-        let e = refusal(&text, mode);
+        let (l, r) = run(&text, mode, Precision::Double, 256);
+        let (wl, wr) = run(&ramp_patch(" 2", ""), mode, Precision::Double, 256);
         assert!(
-            e.contains("log~ (node 3) has a scalar arg 2 AND a connection into inlet 1")
-                && e.contains("signal outlet connected to nonsignal inlet"),
-            "{mode:?}: {e}"
+            l.iter().zip(&wl).all(|(a, b)| same(*a, *b)),
+            "{mode:?} left"
+        );
+        assert!(
+            r.iter().zip(&wr).all(|(a, b)| same(*a, *b)),
+            "{mode:?} right"
         );
     }
+    assert_eq!(refusal(&text, CompatMode::Hvcc), HVCC_REFUSAL);
 }
 
 /// Pd's `log_tilde_perform_reversescalar` for one sample (`scalarin` the value, `base` the signal sample): `base <= 1`

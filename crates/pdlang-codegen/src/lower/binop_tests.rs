@@ -297,14 +297,26 @@ fn pd_modes_mul_of_inf_is_nan_and_a_fanin_adds_it() {
     }
 }
 
-/// BN02: an argument (any text) plus a signal into the right inlet is hvcc's error; pdlang refuses it, and says so.
+/// BN02: an argument (any text) plus a signal into the right inlet is hvcc's error; hvcc mode refuses it, and says
+/// so. Pd's DSP sort ignores that connection (the argument, a symbol counting as 0, makes the inlet a float inlet):
+/// the pd modes drop it, so `osc~ 300 -> [+~ foo]` is `osc~ 300 + 0` and `[*~ foo]` is `osc~ 300 * 0`.
 #[test]
-fn argument_and_signal_right_is_refused() {
-    for rel in [
-        "tests/patches/hvrefused/f92_bs04.pd",
-        "tests/patches/hvrefused/f92_bs05.pd",
+fn argument_and_signal_right_is_refused_in_hvcc_mode() {
+    for (rel, zero) in [
+        ("tests/patches/hvrefused/f92_bs04.pd", false),
+        ("tests/patches/hvrefused/f92_bs05.pd", true),
     ] {
-        let e = refusal(rel);
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let mut p = load(rel);
+            p.compat = mode;
+            let (l, r) = render(&p, BS, BLOCKS);
+            if zero {
+                assert!(l.iter().all(|v| *v == 0.0), "{} ({:?})", rel, mode);
+            } else {
+                assert_eq!(bits(&l), bits(&r), "{} ({:?})", rel, mode);
+            }
+        }
+        let e = refusal_in(rel, CompatMode::Hvcc);
         assert!(
             e.contains("has a scalar arg 0 AND a connection into inlet 1"),
             "{}: {}",
