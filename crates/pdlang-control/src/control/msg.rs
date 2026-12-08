@@ -1103,6 +1103,19 @@ pub(crate) fn pd_inlet_method_m(class: &str, msg: &[MAtom]) -> Option<Result<MAt
     })
 }
 
+/// The Pd class a message box sends through: `binbuf_eval` hands the box's evaluated message to its responder
+/// (`messresponder`, src/g_text.c at f009fd8d), whose methods pass each message on through the box's outlet.
+pub(crate) const PD_MSG_RESPONDER: &str = "messresponder";
+
+/// Is the evaluated message `m` of a libpd / pdlang-mode message box a `float` message whose first argument is
+/// not a float? The responder takes it by `pd_typedmess` (src/m_class.c at f009fd8d, the `s_float` branch): a
+/// first atom that is not `A_FLOAT` is `badarg`, Pd's "bad arguments for message 'float' to object
+/// 'messresponder'" post ([`pd_badarg_words`] of [`PD_MSG_RESPONDER`]), and the box sends nothing. `float` alone
+/// is `float 0` and `float 5 x` is `float 5` (the atoms after the first are not read).
+pub(crate) fn pd_float_badarg(m: &[MAtom]) -> bool {
+    matches!(m, [MAtom::Sym(s), a, ..] if s == "float" && !matches!(a, MAtom::F(_)))
+}
+
 #[cfg(test)]
 mod hvphase_tests;
 

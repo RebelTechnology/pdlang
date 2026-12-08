@@ -148,6 +148,14 @@ pub(super) fn pd_box_list(m: Vec<QAtom>) -> Vec<QAtom> {
     }
 }
 
+/// The queue's [`super::msg::pd_float_badarg`]: a pd-mode message box's `float` message whose first argument is not
+/// a float (a symbol, a run-time symbol or `bang`), which Pd's responder drops with its `badarg` post. A first
+/// argument is a float or a run-time symbol by the box's text and its `$k`'s type, so the drop is the same at every
+/// dispatch.
+pub(super) fn pd_float_badarg_q(m: &[QAtom]) -> bool {
+    matches!(m, [QAtom::Sym(s), a, ..] if s == "float" && !matches!(a, QAtom::F(_)))
+}
+
 /// The pd modes: the message an inlet receives for a bare `symbol` or a `symbol` whose first argument is a float
 /// (`[symbol $1(` fed a float), `symbol ""` (`pd_typedmess` gives the symbol method the empty symbol unless a symbol
 /// argument follows; the static schedule's `pd_empty_symbol`, sim.rs). A run-time symbol argument keeps its symbol.
@@ -2929,6 +2937,18 @@ impl<'a> QSim<'a> {
                 let mut m = self.box_atoms(n, &part, padded.as_deref().unwrap_or(args))?;
                 if self.p.compat.follows_pd() {
                     m = pd_box_list(m);
+                    if pd_float_badarg_q(&m) {
+                        let words =
+                            super::msg::pd_badarg_words(super::msg::PD_MSG_RESPONDER, "float");
+                        self.push(
+                            out,
+                            QStmt::Print {
+                                label: "error".to_string(),
+                                atoms: words.into_iter().map(QAtom::Sym).collect(),
+                            },
+                        )?;
+                        continue;
+                    }
                 }
                 self.emit(node, 0, &m, out, depth)?;
             }

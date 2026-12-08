@@ -2593,7 +2593,12 @@ impl<'a> Sim<'a> {
                 if atoms.is_empty() {
                     return Ok(());
                 }
-                return self.emit(node, 0, &pd_box_msg(atoms), cur, ops, depth);
+                let m = pd_box_msg(atoms);
+                if super::msg::pd_float_badarg(&m) {
+                    let words = super::msg::pd_badarg_words(super::msg::PD_MSG_RESPONDER, "float");
+                    return self.pd_badarg_post(n, words, cur, ops);
+                }
+                return self.emit(node, 0, &m, cur, ops, depth);
             }
         }
         // Pd's `message_*` methods hand `binbuf_eval` the atoms without the selector, and `message_bang` none
@@ -2619,6 +2624,9 @@ impl<'a> Sim<'a> {
                 return Err(cerr(on, SEQ_REFUSAL));
             }
             for part in split_msg(n)?.local {
+                if self.pd_box_float_badarg(on, &part, msg, cur, ops)? {
+                    continue;
+                }
                 let body =
                     super::msg::parse_msg_tokens_pd(self.patch.compat, on, &part, allow, pd)?;
                 let (mut m, past) = substitute(on, &body, msg, self.patch.compat.follows_pd())?;
@@ -2628,6 +2636,11 @@ impl<'a> Sim<'a> {
                 }
                 self.emit(node, 0, &m, cur, ops, depth)?;
             }
+            return Ok(());
+        }
+        if super::dollsym::pd_dollsym_dest(n).is_none()
+            && self.pd_box_float_badarg(n, &n.body, msg, cur, ops)?
+        {
             return Ok(());
         }
         let body = super::msg::parse_msg_body_pd(self.patch.compat, n, allow, pd)?;
@@ -2643,6 +2656,38 @@ impl<'a> Sim<'a> {
             return self.pd_dollsym_send(n, node, pat, msg, &m, cur, ops, depth);
         }
         self.emit(node, 0, &m, cur, ops, depth)
+    }
+
+    /// libpd / pdlang mode, on the static schedule and the timed path: is message box `n`'s message `toks`, its `$k`
+    /// read from `args`, a `float` message Pd's responder drops ([`super::msg::pd_float_badarg`])? Then its `$k`
+    /// range posts and Pd's `badarg` post are made ([`Self::pd_badarg_post`]) and the caller sends nothing. The
+    /// tokens are read with symbols allowed, so a box whose symbol atom the schedule takes nowhere else is dropped
+    /// as Pd drops it; a message the read or the substitution refuses is left to the caller's own read.
+    fn pd_box_float_badarg(
+        &mut self,
+        n: &Node,
+        toks: &[String],
+        args: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+    ) -> Result<bool, String> {
+        if !self.patch.compat.follows_pd() || toks.len() < 2 || toks[0] != "float" {
+            return Ok(false);
+        }
+        let pd = self.pd_static();
+        let Ok(body) = super::msg::parse_msg_tokens_pd(self.patch.compat, n, toks, true, pd) else {
+            return Ok(false);
+        };
+        let Ok((m, past)) = substitute(n, &body, args, true) else {
+            return Ok(false);
+        };
+        if !super::msg::pd_float_badarg(&m) {
+            return Ok(false);
+        }
+        self.pd_range_posts(n, args.len(), past, cur, ops)?;
+        let words = super::msg::pd_badarg_words(super::msg::PD_MSG_RESPONDER, "float");
+        self.pd_badarg_post(n, words, cur, ops)?;
+        Ok(true)
     }
 
     /// hvcc mode's `trigger` (the pd modes take [`Self::pd_trigger`]): each outlet right to left, its cast of the
