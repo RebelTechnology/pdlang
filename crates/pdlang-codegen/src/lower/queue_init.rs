@@ -102,12 +102,9 @@ fn build_host_loads<'ctx>(
     for (k, h) in q.host_loads.iter().enumerate() {
         let nt = h.read.tables.len() as u32;
         let tabs_ty = buf_ty.array_type(nt.max(1));
-        let tabs = builder
-            .build_alloca(tabs_ty, &format!("hl{}.tabs", k))
-            .unwrap();
-        let res = builder
-            .build_alloca(res_ty, &format!("hl{}.res", k))
-            .unwrap();
+        // Static slots in the function's entry block, wherever the builder is.
+        let tabs = super::entry_alloca(builder, tabs_ty, &format!("hl{}.tabs", k));
+        let res = super::entry_alloca(builder, res_ty, &format!("hl{}.res", k));
         // Where each table's points are now: its block (a moved table) or its queue cells.
         let mut slots: Vec<(Option<&MtBlock>, PointerValue<'ctx>, u32)> = Vec::new();
         for (i, t) in h.read.tables.iter().enumerate() {
