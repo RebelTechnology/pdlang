@@ -95,14 +95,15 @@ pub(crate) const PD_VALUE_RTSYM_REFUSAL: &str =
      symbol's text (`send` sends the stored value to that name, `symbol` converts it with strtod), which pdlang \
      does not hold at run time";
 /// libpd / pdlang mode: a `send` from `f` / `float` / `int` to a name with no lowered receive, in a build that exposes
-/// only the receives it lists (`qsim::pd_value_send_unlisted`): the no-sender proof (`connected_plain_recvs`) does
-/// not count the `send` message, so a receive of the name may have been dropped as never firing.
+/// only the receives it lists (`qsim::pd_value_send_unlisted`), where no message box's constant `send` message names
+/// it (the name was built from other boxes): the no-sender proof (`connected_plain_recvs`) counts only those
+/// constant messages, so a receive of the name may have been dropped as never firing.
 pub(crate) fn pd_value_send_unlowered_refusal(name: &str) -> String {
     format!(
-        "a `send` from `f` / `float` / `int` to `{}`, a name no receive of this build takes: pdlang counts no `send` \
-         message into a value object as a sender, so a receive of that name is dropped as never firing, where Pd \
-         sends it the value (`--host-receive={}` or `--host-receive-all` keeps it; with no receive Pd posts \"{}: no \
-         such object\")",
+        "a `send` from `f` / `float` / `int` to `{}`, a name no receive of this build takes: pdlang counts only a \
+         message box's constant `send` message as a sender, so a receive of that name is dropped as never firing, \
+         where Pd sends it the value (`--host-receive={}` or `--host-receive-all` keeps it; with no receive Pd posts \
+         \"{}: no such object\")",
         name, name, name
     )
 }
@@ -257,9 +258,11 @@ pub(super) fn pd_list_store_sends_known_q(p: &Patch) -> Option<Vec<String>> {
     super::msg::pd_list_store_sends_known(&q)
 }
 
-/// Every name a connected `s` / `send` or a `;` part of `p` sends to; `None` when one of those names cannot be read.
+/// Every name a connected `s` / `send` or a `;` part of `p` sends to, and in libpd / pdlang mode every name a
+/// connected message box's constant `send NAME` message names ([`pd_send_msg_names`]); `None` when one of the `s` /
+/// `;` names cannot be read.
 fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
-    let mut sent = HashSet::new();
+    let mut sent = pd_send_msg_names(p);
     for n in &p.nodes {
         if is_send_obj(n) && p.edges.iter().any(|e| e.dst_node == n.index) {
             sent.insert(qbus_name(n).ok()?);
@@ -268,6 +271,37 @@ fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
         }
     }
     Some(sent)
+}
+
+/// libpd / pdlang mode: the names the constant `send NAME` local messages of `p`'s connected message boxes name (a
+/// message whose selector is `send` and whose first argument is a symbol with no `$`), wherever the message goes.
+/// Pd's `float` / `int` (`pdfloat_send`, `pdint_send`, src/x_connective.c), `list store`, `text define`, ... send to
+/// that name, so [`RtReach`] and [`in_patch_sent_names`] count it: a receive of the name is kept under a listed
+/// receive rule, as Pd binds it. A `send` whose name is built at run time or from other boxes (`$1`, `list prepend
+/// send`) is not counted ([`super::qsim::pd_value_send_unlisted`]). Empty in hvcc mode, where no value object has a
+/// `send` method.
+pub(super) fn pd_send_msg_names(p: &Patch) -> HashSet<String> {
+    let mut out = HashSet::new();
+    if !p.compat.follows_pd() {
+        return out;
+    }
+    for n in &p.nodes {
+        if n.kind != NodeKind::Placeholder
+            || n.name != "msg"
+            || !p.edges.iter().any(|e| e.dst_node == n.index)
+        {
+            continue;
+        }
+        let Ok(sp) = split_msg(n) else { continue };
+        for m in &sp.local {
+            if let [sel, nm, ..] = m.as_slice() {
+                if sel == "send" && !nm.contains('$') && nm.parse::<f64>().is_err() {
+                    out.insert(nm.clone());
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Does no message out of `n` carry a selector other than Pd's bang, float, symbol and list? A `trigger` without an
@@ -364,9 +398,12 @@ fn unexposed_recvs(p: &Patch) -> Vec<(usize, String)> {
 }
 
 /// The receive names a pd-mode in-patch sender whose target is chosen at run time may reach, as Pd binds them: a
-/// message box's `;` part whose target holds a `$` (`binbuf_eval` reads the target from the incoming message), and a
-/// `text sequence -g` line (sent to the name its first symbol names). [`unexposed_recvs`] keeps such a receive: it
-/// fires in Pd. This is not the no-sender proof rule ([`connected_plain_recvs`]'s `sent`): it changes no host entry.
+/// message box's `;` part whose target holds a `$` (`binbuf_eval` reads the target from the incoming message), a
+/// `text sequence -g` line (sent to the name its first symbol names), and a message box's constant `send NAME`
+/// message ([`pd_send_msg_names`]: the box it reaches, a `float` / `int`, a `list store`, ..., sends to NAME when
+/// the message arrives). [`unexposed_recvs`] keeps such a receive: it fires in Pd; the run-time queue counts its name
+/// as sent (`bq_buses`). This is not the no-sender proof rule ([`connected_plain_recvs`]'s `sent`): it changes no
+/// host entry.
 ///
 /// The names are counted where the patch fixes them: a `$1` target fed only by `makefilename` boxes is a string one
 /// of their formats can make, a constant text's `-g` lines name their first symbols. Any other run-time target (a
@@ -396,6 +433,7 @@ impl RtReach {
             Some(names) => r.names = names,
             None => r.any = true,
         }
+        r.names.extend(pd_send_msg_names(p));
         // `binbuf_eval`'s reading: the box's atoms up to its first `;` go out of its outlet, and the first atom after
         // each `;` is the target of what follows (a box that starts with `;` has no local message).
         for n in p.nodes.iter().filter(|n| is_seq_msg(n)) {
@@ -1086,6 +1124,11 @@ pub fn recv_names(p: &Patch) -> HashSet<String> {
 }
 
 /// [`plain_host_recvs_all`] before the exposure setting: every connected plain receive with the no-sender proof rule.
+/// The senders it counts are a connected `s` / `send` (not a GUI's echo) and a `;` part; a `list store` whose `send`
+/// names are known owns the receives of those names. A name a pd-mode message box's constant `send NAME` message
+/// names ([`pd_send_msg_names`]) is no sender here, so a receive of it keeps its host entry under a rule that exposes
+/// it; [`RtReach`] counts it, which keeps the receive under a listed rule and makes it an in-patch bus of the
+/// run-time queue.
 fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     if send_right_inlet(p) {
         return Vec::new();

@@ -1805,26 +1805,36 @@ impl<'a> Sim<'a> {
     }
 
     /// In the pd modes, the user's class (`f`, `float`, `i`, `int`), Pd class and method of a `send` / `symbol`
-    /// message `msg` into the left inlet of the `__var` `node` of a `float` / `int` ([`super::qsim::pd_value_method`]);
-    /// `None` for any other message or box.
+    /// message `msg` into the left inlet of the `__var` `node` of a `float` / `int` ([`super::qsim::pd_value_method`]),
+    /// or Pd's post for a selector the class (left inlet) or its float inlet (right) has no method for
+    /// ([`super::qsim::pd_value_nomethod`]; in the left inlet not for a cell that may be a value GUI's,
+    /// [`super::qsim::pd_value_maybe_gui`]); `None` for any other message or box.
     fn pd_value_method_s(
         &self,
         node: usize,
         inlet: usize,
         msg: &[MAtom],
     ) -> Option<((String, &'static str), super::qsim::PdValMeth)> {
-        use super::qsim::PdValArg;
-        if !self.patch.compat.follows_pd() || inlet != 0 {
+        use super::qsim::{PdValArg, PdValMeth};
+        if !self.patch.compat.follows_pd() || inlet > 1 {
             return None;
         }
-        if self.patch.node(node).is_none_or(|n| n.name != HV_VAR) {
-            return None;
-        }
+        let var = self.patch.node(node).filter(|n| n.name == HV_VAR)?;
         let user = self.syn_origin.get(&node)?.1.clone();
         let class = super::qsim::pd_value_class(&user)?;
         let [MAtom::Sym(sel), rest @ ..] = msg else {
             return None;
         };
+        let nomethod = || {
+            let init = c_float_literal(var.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
+            let words = super::qsim::pd_value_nomethod(class, inlet, sel)?;
+            (inlet == 1
+                || !super::qsim::pd_value_maybe_gui(self.patch, &self.syn_origin, node, init))
+            .then(|| ((user.clone(), class), PdValMeth::Post(words)))
+        };
+        if inlet == 1 {
+            return nomethod();
+        }
         let arg = match rest.first() {
             None => PdValArg::Missing,
             Some(MAtom::Sym(s)) if hash_atom(&rest[0]).is_none() => PdValArg::Sym(s),
@@ -1833,8 +1843,10 @@ impl<'a> Sim<'a> {
             Some(MAtom::F(_)) => PdValArg::Num,
             Some(_) => PdValArg::RtSym,
         };
-        let m = super::qsim::pd_value_method(class, sel, arg)?;
-        Some(((user, class), m))
+        match super::qsim::pd_value_method(class, sel, arg) {
+            Some(m) => Some(((user, class), m)),
+            None => nomethod(),
+        }
     }
 
     /// A pd-mode `float` / `int` method on the static schedule ([`Self::pd_value_method_s`]) with the stored value
@@ -1872,7 +1884,7 @@ impl<'a> Sim<'a> {
             PdValMeth::Send(nm) => {
                 let x = if class == "int" { pd_int64_cast(v) } else { v };
                 if self.bus.get(&nm).is_none_or(|rs| rs.is_empty()) {
-                    if super::qsim::pd_value_send_unlisted(&nm) {
+                    if super::qsim::pd_value_send_unlisted(self.patch, &nm) {
                         return Err(cerr(n, &super::host::pd_value_send_unlowered_refusal(&nm)));
                     }
                     // An unconnected receive box of the name takes the float and does nothing, as in Pd.

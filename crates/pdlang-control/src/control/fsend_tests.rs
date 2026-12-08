@@ -374,11 +374,11 @@ fn queue_refusals_by_name() {
     }
 }
 
-/// A build that exposes only the receives it lists refuses a `send` to a name with no receive it takes: the
-/// no-sender proof does not count the `send`, so the driver's `without_unexposed_recvs` drops a receive of the name,
-/// which would never fire where Pd sends to it.
+/// A build that exposes only the receives it lists keeps the receive of a constant `send` message's name: the
+/// driver's `without_unexposed_recvs` counts the message as a sender (`host::pd_send_msg_names`), so the receive is
+/// lowered, listed or not (`fvalue_tests` checks what it prints).
 #[test]
-fn a_send_to_an_unlisted_name_is_refused_under_a_listed_receive_rule() {
+fn a_send_to_an_unlisted_name_is_lowered_under_a_listed_receive_rule() {
     let build = |names: &[&str], m: CompatMode| {
         with_host_receives(Some(names.iter().map(|s| s.to_string()).collect()), || {
             let (p, _) = without_unexposed_recvs(&pt(&q("send pqx", "f 3"), m));
@@ -386,18 +386,10 @@ fn a_send_to_an_unlisted_name_is_refused_under_a_listed_receive_rule() {
         })
     };
     for m in PD {
-        let e = build(&["pin"], m).expect_err("refused");
-        assert!(
-            e.contains(&crate::control::host::pd_value_send_unlowered_refusal(
-                "pqx"
-            )),
-            "{:?}: {}",
-            m,
-            e
-        );
-        // Listed, the receive is lowered and takes the value.
-        let p = build(&["pin", "pqx"], m);
-        assert!(p.is_ok(), "{:?}: {:?}", m, p.err());
+        for names in [&["pin"][..], &["pin", "pqx"]] {
+            let p = build(names, m);
+            assert!(p.is_ok(), "{:?} {:?}: {:?}", m, names, p.err());
+        }
     }
 }
 
