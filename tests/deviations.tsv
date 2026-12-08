@@ -623,6 +623,22 @@ h100_hsl_shared_recv-hvcc	refused	hvcc mode refuses a GUI receive shared with a 
 h100_del_extra_args-hvcc	refused	hvcc mode refuses a GUI receive shared with a `sig~` input, or extra `del` arguments, which pdlang does not verify on the run-time queue path	docs/DESIGN-control-runtime.md
 s101_c2-hvcc	refused	hvcc mode refuses a `sig~` fed at run time inside a sub-patch into a `*~` with no scalar argument, outside the signal-graph scope	docs/DESIGN-control-runtime.md
 t101_set-hvcc	refused	hvcc mode refuses a `set` into `tabwrite~`, which hvcc re-targets with a run-time table size	docs/DESIGN-control-runtime.md
+tmun_d1_delnounit_st-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a delay with a tempo and no unit; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_d1_delnounit_st-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a delay with a tempo and no unit; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_d2_delnounit_q-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a delay with a tempo and no unit; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_d2_delnounit_q-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a delay with a tempo and no unit; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_d3_delunknown_st-libpd	trace-except	Pd posts "foo: unknown time unit" when it creates a delay with an unknown unit name; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_d3_delunknown_st-pdlang	trace-except	Pd posts "foo: unknown time unit" when it creates a delay with an unknown unit name; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_d4_delunknown_q-libpd	trace-except	Pd posts "foo: unknown time unit" when it creates a delay with an unknown unit name; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_d4_delunknown_q-pdlang	trace-except	Pd posts "foo: unknown time unit" when it creates a delay with an unknown unit name; pdlang builds the 1 ms delay Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_m1_metronounit_q-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a metro with a tempo and no unit; pdlang builds the 1 ms metro Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_m1_metronounit_q-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a metro with a tempo and no unit; pdlang builds the 1 ms metro Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_m2_metrounknown_q-libpd	trace-except	Pd posts "perpersec: unknown time unit" when it creates a metro with an unknown unit name; pdlang builds the 1 ms metro Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_m2_metrounknown_q-pdlang	trace-except	Pd posts "perpersec: unknown time unit" when it creates a metro with an unknown unit name; pdlang builds the 1 ms metro Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_t1_timernounit_q-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a timer with a tempo and no unit; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_t1_timernounit_q-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a timer with a tempo and no unit; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_t2_timerunknown_q-libpd	trace-except	Pd posts "ms2: unknown time unit" when it creates a timer with an unknown unit name; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
+tmun_t2_timerunknown_q-pdlang	trace-except	Pd posts "ms2: unknown time unit" when it creates a timer with an unknown unit name; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	tests/cases/tempo.mk
 pxr_a_between-libpd	trace-except	Pd posts "error: canvas: no method for 'bogus'" to its console at load; pdlang ignores the record at compile time and posts nothing, the print lines match	src/m_class.c:300 at f009fd8d
 pxr_a_between-pdlang	trace-except	Pd posts "error: canvas: no method for 'bogus'" to its console at load; pdlang ignores the record at compile time and posts nothing, the print lines match	src/m_class.c:300 at f009fd8d
 pxr_a_between-libpd	warned	an #X record of a selector Pd's canvas has no method for is ignored with an unknown-record warning (Pd posts "no method" and loads the file)	docs/CLI.md (Warnings)
@@ -1795,8 +1811,8 @@ fbat-f72_sw09-pdlang	refused	the forms batches' probe f72_sw09 (`swap`): pdlang 
 fbat-f82_rd20-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f82_rd20-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into an inlet the box does not have, and drops the wire; pdlang drops it with no post; the print lines and the audio match	src/g_editor.c:4618 at f009fd8d
 fbat-f82_rd20-hvcc	refused	the forms batches' probe f82_rd20 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f72_tm11-libpd	refused	the forms batches' probe f72_tm11 (`timer 5`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f72_tm11-pdlang	refused	the forms batches' probe f72_tm11 (`timer 5`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
+fbat-f72_tm11-libpd	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a timer with a tempo and no unit; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	src/x_time.c:17-61 at f009fd8d
+fbat-f72_tm11-pdlang	trace-except	Pd posts "tempo setting needs time unit ..." when it creates a timer with a tempo and no unit; pdlang builds the 1 ms timer Pd makes with no post, the prints and audio match	src/x_time.c:17-61 at f009fd8d
 fbat-f84_un15-hvcc	refused	the forms batches' probe f84_un15 (`until`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f82_sr07-libpd	trace-except	Pd posts "warning: a: multiply defined" for a second `s~` / `delwrite~` of one name; pdlang does not; the audio matches	src/m_pd.c:217 at f009fd8d
 fbat-f82_sr07-pdlang	trace-except	Pd posts "warning: a: multiply defined" for a second `s~` / `delwrite~` of one name; pdlang does not; the audio matches	src/m_pd.c:217 at f009fd8d
@@ -2025,8 +2041,8 @@ jtop-r147e_ctl_tabread-hvcc	refused	the probe r147e_ctl_tabread: hvcc mode refus
 jtop-r148b_set-libpd	refused	the probe r148b_set: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148b_set-pdlang	refused	the probe r148b_set: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148b_set-hvcc	refused	the probe r148b_set: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-q100b_delay_numeric_extras-libpd	refused	the probe q100b_delay_numeric_extras: libpd mode refuses its `delay` time unit (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
-jtop-q100b_delay_numeric_extras-pdlang	refused	the probe q100b_delay_numeric_extras: pdlang mode refuses its `delay` time unit (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-q100b_delay_numeric_extras-libpd	refused	the probe q100b_delay_numeric_extras: libpd mode refuses its `delay 4 1 2 3 foo`, a float time unit vanilla Pd does not create the object with (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
+jtop-q100b_delay_numeric_extras-pdlang	refused	the probe q100b_delay_numeric_extras: pdlang mode refuses its `delay 4 1 2 3 foo`, a float time unit vanilla Pd does not create the object with (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148h_two_tables-libpd	refused	the probe r148h_two_tables: libpd mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148h_two_tables-pdlang	refused	the probe r148h_two_tables: pdlang mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md
 jtop-r148h_two_tables-hvcc	refused	the probe r148h_two_tables: hvcc mode refuses it (its diagnostic is the row's text)	docs/DESIGN-suite-legs.md

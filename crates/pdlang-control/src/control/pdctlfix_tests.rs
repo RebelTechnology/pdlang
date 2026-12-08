@@ -144,19 +144,16 @@ fn refusal(body: &str, mode: CompatMode) -> String {
 // ---- (A) creation units --------------------------------------------------------------------------------------
 
 #[test]
-fn a_creation_tempo_other_than_1ms_is_refused_in_the_pd_modes() {
-    // Still refused: a sample unit (it depends on the run-time sample rate), a missing unit, an unknown name.
+fn a_sample_creation_unit_is_refused_in_the_pd_modes() {
+    // A sample unit (`sam*`, `persam*`) depends on the run-time sample rate.
     for x in [
         "delay 10 1 samp",
         "delay 10 2 persamp",
         "del 10 3 samples",
-        "delay 10 2",
-        "delay 10 2 ms2",
         "metro 100 2 samp",
-        "metro 100 2 perpersec",
+        "metro 100 2 persample",
         "timer 1 samp",
         "timer 0.5 persamp",
-        "timer 2",
     ] {
         let body = driver(x, 1, &[(0, "bang")], true);
         for mode in PD_MODES {
@@ -443,6 +440,83 @@ fn a_timer_with_a_unit_reads_the_elapsed_time_in_it() {
             assert_eq!(
                 queue_prints(&pt(&body, mode), 400),
                 [format!("O0: {}", want)],
+                "{} {:?}",
+                x,
+                mode
+            );
+        }
+    }
+}
+
+/// Delays with a tempo and a missing or unknown unit: `parsetimeunits`' fail branch posts and sets 1 ms, so each
+/// fires at its time in plain milliseconds (`perpersec`: `per` then `persec`, unknown; `per`: `per` then nothing).
+const ONE_MS_UNITS: [&str; 6] = [
+    "delay 10 2",
+    "del 10 0.5",
+    "delay 10 2 ms2",
+    "delay 10 2 foo",
+    "delay 10 3 perpersec",
+    "delay 10 2 per",
+];
+
+#[test]
+fn a_missing_or_unknown_unit_times_the_delay_in_ms_on_the_queue() {
+    for x in ONE_MS_UNITS {
+        for mode in PD_MODES {
+            let got = queue_stamps(&pt(&one_clock(x, ""), mode), 100);
+            assert_eq!(
+                got,
+                [pd_print_ts(10.0 * PD_UNITS_PER_MS, 48000.0)],
+                "{} {:?}",
+                x,
+                mode
+            );
+        }
+    }
+}
+
+#[test]
+fn a_missing_or_unknown_unit_is_1ms_on_the_static_schedule() {
+    for x in ONE_MS_UNITS {
+        let body = format!(
+            "#X obj 10 10 loadbang;\n#X obj 10 40 {};\n#X msg 10 70 0.5;\n#X obj 10 100 sig~;\n#X obj 10 130 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+            x
+        );
+        for mode in PD_MODES {
+            let plan = ControlPlan::build(&pt(&body, mode))
+                .unwrap_or_else(|e| panic!("{} {:?}: {}", x, mode, e))
+                .expect("a control plan");
+            assert_eq!(plan.dispatches.len(), 1, "{} {:?}", x, mode);
+            let d = &plan.dispatches[0];
+            assert_eq!(d.unit, 1.0, "{} {:?}", x, mode);
+            let tk = plan.pd_ticks.as_ref().expect("pd ticks");
+            assert_eq!(tk.s, [pd_time(0.0, 10.0)], "{} {:?}", x, mode);
+        }
+    }
+}
+
+#[test]
+fn a_metro_and_a_timer_with_a_missing_or_unknown_unit_run_in_ms() {
+    for x in ["metro 10 3", "metro 10 2 perpersec", "metro 10 2 foo"] {
+        for mode in PD_MODES {
+            let got = queue_stamps(&pt(&one_clock(x, ""), mode), 45);
+            let want: Vec<u32> = (0..=4u32).map(|k| k * 10 * 48).collect();
+            assert_eq!(got, want, "{} {:?}", x, mode);
+        }
+    }
+    // loadbang -> [t b b] -> timer (start) and -> delay 250 -> timer's right inlet: 250 ms.
+    for x in ["timer 5", "timer 2 ms2", "timer 0.5 foo"] {
+        let body = format!(
+            "#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n#X obj 10 70 {};\n#X obj 80 70 delay 250;\n\
+             #X obj 10 100 print O0;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n\
+             #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n",
+            x
+        );
+        for mode in PD_MODES {
+            assert_eq!(
+                queue_prints(&pt(&body, mode), 400),
+                ["O0: 250"],
                 "{} {:?}",
                 x,
                 mode
