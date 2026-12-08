@@ -141,8 +141,9 @@ fbat-f82_dw11-libpd fbat-f82_dw11-pdlang:
 fbat-f82_sr18-libpd fbat-f82_sr18-pdlang:
 	refused $@ $^ 'r~ (object 2) takes exactly one name argument, got 2'
 
-fbat-f82_sr18-hvcc:
-	refused $@ $^ 'r~ (object 2) takes exactly one name argument, got 2'
+fbat-f82_sr18-hvcc: golden/hvcc/fbat-f82_sr18.out
+	exact $@ $^
+	trace $@ $^
 
 # f83_tr15: [tabread zz]
 fbat-f83_tr15-libpd fbat-f83_tr15-pdlang:

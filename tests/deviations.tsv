@@ -1822,7 +1822,6 @@ fbat-f82_dw11-libpd	refused	the forms batches' probe f82_dw11 (`osc~ 300`): libp
 fbat-f82_dw11-pdlang	refused	the forms batches' probe f82_dw11 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f82_sr18-libpd	refused	the forms batches' probe f82_sr18 (`osc~ 300`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f82_sr18-pdlang	refused	the forms batches' probe f82_sr18 (`osc~ 300`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f82_sr18-hvcc	refused	the forms batches' probe f82_sr18 (`osc~ 300`): hvcc mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_tr15-libpd	refused	the forms batches' probe f83_tr15 (`tabread zz`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_tr15-pdlang	refused	the forms batches' probe f83_tr15 (`tabread zz`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f85_lx03-libpd	refused	the forms batches' probe f85_lx03 (`list foo`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
