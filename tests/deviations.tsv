@@ -29,6 +29,14 @@ atyp_q_divfoo-hvcc	refused	hvcc mode refuses a fed control binop's symbol creati
 atyp_r_mmlfoo-libpd	refused	Pd does not create `[min foo]`, `[max foo]` or `[log foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
 atyp_r_mmlfoo-pdlang	refused	Pd does not create `[min foo]`, `[max foo]` or `[log foo]`: the symbol `foo` is given for an `A_DEFFLOAT` (bad arguments), so the patch has no golden	docs/DESIGN-parser.md 2.24
 atyp_r_mmlfoo-hvcc	refused	hvcc mode refuses a fed control binop's symbol creation arg, whose reading it does not verify against hvcc, and any `log` arg (hvcc's `log` abstraction has no `$1`)	docs/HVCC-SCOPE.md
+bgpf_b1_bagfoo_st-libpd	trace-except	Pd posts "bag foo: unknown flag" when it creates the box; pdlang builds the plain bag Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
+bgpf_b1_bagfoo_st-pdlang	trace-except	Pd posts "bag foo: unknown flag" when it creates the box; pdlang builds the plain bag Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
+bgpf_b2_bagfoo_q-libpd	trace-except	Pd posts "bag foo: unknown flag" when it creates the box; pdlang builds the plain bag Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
+bgpf_b2_bagfoo_q-pdlang	trace-except	Pd posts "bag foo: unknown flag" when it creates the box; pdlang builds the plain bag Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
+bgpf_p1_pipefoo_st-libpd	refused	the static loadbang schedule's timed path refuses a `pipe` whose delay is a symbol (Pd posts "pipe: foo: bad time delay value" and makes a pipe of delay 0)	tests/cases/bagpipe.mk
+bgpf_p1_pipefoo_st-pdlang	refused	the static loadbang schedule's timed path refuses a `pipe` whose delay is a symbol (Pd posts "pipe: foo: bad time delay value" and makes a pipe of delay 0)	tests/cases/bagpipe.mk
+bgpf_p2_pipefoo_q-libpd	trace-except	Pd posts "pipe: foo: bad time delay value" when it creates the box; pdlang builds the one-float pipe of delay 0 Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
+bgpf_p2_pipefoo_q-pdlang	trace-except	Pd posts "pipe: foo: bad time delay value" when it creates the box; pdlang builds the one-float pipe of delay 0 Pd makes with no post, the prints and audio match	tests/cases/bagpipe.mk
 osc-sweep-hvcc	snr	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 osc-sweep-hvcc	level	hvcc mode's osc~ is hvcc's sine approximation, not Pd's table	docs/HVCC-SCOPE.md (hvcc mode matches hvcc's output)
 netreceive-pdlang	refused	netreceive is outside the vanilla compliance scope (network objects)	docs/VANILLA-SCOPE.md
