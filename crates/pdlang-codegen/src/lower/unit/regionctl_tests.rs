@@ -4,8 +4,8 @@
 //! coefficient cells, a float into `rpole~` / `rzero~` / `rzero_rev~`'s coefficient, `slop~`'s right inlets or a
 //! filter's main inlet with no signal into it through its value cell, a float Pd ignores (into a filter's signal inlet
 //! a signal feeds) dropped, a `[clear(` (with or without arguments) into `lop~` / `hip~` / `bp~` / `vcf~` through its
-//! count carrier (also through a receive, beside floats Pd ignores), a `set` into a filter's float inlet as Pd's post,
-//! and every other message into a signal object keeps its refusal text
+//! count carrier (also through a receive, beside floats Pd ignores), a `set` into a filter's float inlet as Pd's post
+//! (also through a receive only such boxes send to), and every other message into a signal object keeps its refusal text
 //! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
 //! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
 //! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, and `tests/cases/regfctl.mk`'s, `regfmeth.mk`'s and `regmsg.mk`'s
@@ -411,6 +411,52 @@ fn a_clear_through_a_receive_in_a_region_builds() {
                 mode,
                 class
             );
+        }
+    }
+}
+
+#[test]
+fn a_set_through_a_receive_into_a_filter_float_inlet_in_a_region_builds() {
+    // A receive only the root's `[set 3(` / `[set 5(` boxes send to (`[s x]`), into `hip~`'s cutoff, `bp~`'s centre
+    // and q and `vcf~`'s q: Pd posts "inlet: expected 'float' but got 'set'" for each message, as for a box wired in.
+    let set_to_x =
+        "#X msg 200 10 set 3;\n#X obj 200 40 s x;\n#X msg 300 10 set 5;\n#X obj 300 40 s x;\n\
+                    #X connect 3 0 4 0;\n#X connect 5 0 6 0;\n";
+    for (class, inlet) in [
+        ("hip~ 50", 1),
+        ("bp~ 800 3", 1),
+        ("bp~ 800 3", 2),
+        ("vcf~ 3", 2),
+    ] {
+        let inner = format!(
+            "#X obj 10 40 {};\n#X obj 100 40 r x;\n{}#X connect 4 0 3 {};\n",
+            class, THROUGH, inlet
+        );
+        for mode in MODES {
+            assert_eq!(
+                lower(&region(&inner, set_to_x), mode),
+                Ok(()),
+                "{:?}: {}:{}",
+                mode,
+                class,
+                inlet
+            );
+        }
+    }
+    // The same receive with a float or another selector also sent to the name keeps its refusal (Pd sets the cutoff
+    // with the float; the desugar posts for one selector only).
+    let x = SUB_BASE + 3;
+    for extra in ["#X msg 400 10 500;\n", "#X msg 400 10 foo 3;\n"] {
+        let top = format!(
+            "{}{}#X obj 400 40 s x;\n#X connect 7 0 8 0;\n",
+            set_to_x, extra
+        );
+        let inner = format!(
+            "#X obj 10 40 hip~ 50;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n",
+            THROUGH
+        );
+        for mode in MODES {
+            assert_msg_refusal(&region(&inner, &top), mode, "hip~", x);
         }
     }
 }

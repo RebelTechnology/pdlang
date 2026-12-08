@@ -207,7 +207,9 @@ Kept, by name (text unchanged unless marked new):
   region filters, a float into `lop~` / `hip~`'s cutoff and `bp~`'s centre / q builds (rows `tests/cases/regfctl.mk`), and
   a float into `vcf~`'s q or `rpole~` / `rzero~`'s coefficient and a `[clear(` into `lop~` / `hip~` / `bp~` / `vcf~` (rows
   `tests/cases/regfmeth.mk`, `tests/cases/fltclr.mk`), also through `[s]` / `[r]`, and a `set` into a float inlet, Pd's
-  post (`tests/cases/regmsg.mk`; `docs/DESIGN-block-unit.md`, the region check's carried shapes); a float into an unfed
+  post (`tests/cases/regmsg.mk`; `docs/DESIGN-block-unit.md`, the region check's carried shapes), also through `[s]` /
+  `[r]` when every box sending to the name sends one message of one such selector (`tests/cases/rgsetr.mk`; a receive
+  that a float or another selector also reaches keeps this text); a float into an unfed
   `hip~` / `bp~` / `vcf~` left inlet keeps this text (`unit/regionctl_tests.rs`).
 - New: a signal -> control object other than `bang~` in a region (`snapshot~`, `env~`, `threshold~`, `vsnapshot~`,
   `print~`): "`block~` (node B): `X` (node N) inside the reblocked canvas sends to control once a run, which is not built
