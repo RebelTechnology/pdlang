@@ -116,10 +116,15 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
         let sets: Vec<&Edge> = patch
             .edges
             .iter()
-            .filter(|e| e.dst_node == d.index && e.dst_inlet == 0 && may_send_set(patch, e.src_node))
+            .filter(|e| {
+                e.dst_node == d.index && e.dst_inlet == 0 && may_send_set(patch, e.src_node)
+            })
             .filter(|e| !super::is_signal_obj(patch.node(e.src_node).expect("edge source exists")))
             .collect();
-        let names: Option<Vec<String>> = sets.iter().map(|e| load_set_name(patch, e.src_node)).collect();
+        let names: Option<Vec<String>> = sets
+            .iter()
+            .map(|e| load_set_name(patch, e.src_node))
+            .collect();
         let Some(mut names) = names.filter(|v| !v.is_empty()) else {
             continue;
         };
@@ -128,7 +133,11 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
         if names.len() != 1 {
             continue;
         }
-        renames.push((d.index, names.remove(0), sets.into_iter().cloned().collect()));
+        renames.push((
+            d.index,
+            names.remove(0),
+            sets.into_iter().cloned().collect(),
+        ));
     }
     for (i, name, edges) in renames {
         p.edges.retain(|e| !edges.contains(e));
@@ -172,7 +181,12 @@ pub(crate) fn pd_sig_bus_messages(patch: &Patch) -> (Patch, Vec<Warning>) {
             dst_inlet: 0,
         };
         let nest = patch.nesting.get(&e.src_node).cloned();
-        add_post_line(&mut p, nest, next, &format!("{class}: no method for '{sel}'"));
+        add_post_line(
+            &mut p,
+            nest,
+            next,
+            &format!("{class}: no method for '{sel}'"),
+        );
         next += 3;
     }
     (p, warns)

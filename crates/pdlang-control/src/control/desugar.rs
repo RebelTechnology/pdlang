@@ -1582,7 +1582,12 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
 /// Add the hidden `[t b]` (node `next`) -> `[inlet: expected '<ty>' but got '<sel>'(` -> `[print error]` chain of
 /// [`pd_filter_inlet_wrong`], at the canvas place `nest` (none for the root of a flat patch).
 fn add_post(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, ty: &str, sel: &str) {
-    add_post_line(p, nest, next, &format!("inlet: expected '{ty}' but got '{sel}'"));
+    add_post_line(
+        p,
+        nest,
+        next,
+        &format!("inlet: expected '{ty}' but got '{sel}'"),
+    );
 }
 
 /// Add a hidden `[t b]` (node `next`) -> `[<body>(` -> `[print error]` chain, which posts Pd's console line
@@ -5758,3 +5763,7 @@ mod inletwrong_tests;
 #[cfg(test)]
 #[path = "desugar/lopset_tests.rs"]
 mod lopset_tests;
+
+#[cfg(test)]
+#[path = "desugar/sigset_tests.rs"]
+mod sigset_tests;
