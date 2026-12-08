@@ -206,8 +206,9 @@ Kept, by name (text unchanged unless marked new):
   canvas is not built (its kernel runs at the canvas's block size, which the message's tick does not reach)". Of the
   region filters, a float into `lop~` / `hip~`'s cutoff and `bp~`'s centre / q builds (rows `tests/cases/regfctl.mk`), and
   a float into `vcf~`'s q or `rpole~` / `rzero~`'s coefficient and a `[clear(` into `lop~` / `hip~` / `bp~` / `vcf~` (rows
-  `tests/cases/regfmeth.mk`, `tests/cases/fltclr.mk`); `set`, a float into a filter's left inlet, `slop~`'s inlets and
-  `rzero_rev~`'s coefficient keep this text (`unit/regionctl_tests.rs`).
+  `tests/cases/regfmeth.mk`, `tests/cases/fltclr.mk`), also through `[s]` / `[r]`, and a `set` into a float inlet, Pd's
+  post (`tests/cases/regmsg.mk`; `docs/DESIGN-block-unit.md`, the region check's carried shapes); a float into an unfed
+  `hip~` / `bp~` / `vcf~` left inlet keeps this text (`unit/regionctl_tests.rs`).
 - New: a signal -> control object other than `bang~` in a region (`snapshot~`, `env~`, `threshold~`, `vsnapshot~`,
   `print~`): "`block~` (node B): `X` (node N) inside the reblocked canvas sends to control once a run, which is not built
   for this class". `line~` and `tabread4~` build since step 3.

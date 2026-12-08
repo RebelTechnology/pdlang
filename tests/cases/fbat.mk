@@ -78,7 +78,7 @@ fbat-f83_ev12-libpd fbat-f83_ev12-pdlang:
 	refused $@ $^ '`env~` (object 1): `env~` creation arg 1 is not a number: vanilla Pd does not create the object (bad arguments)'
 
 fbat-f83_ev12-hvcc:
-	refused $@ $^ '`env~` (object 1): class `env~` is not lowered by pdlang; hvcc knows the class (libs/pd/env~.pd), pdlang does not lower it yet'
+	refused $@ $^ '`env~` (object 1): `env~` creation arg 1 is not a number: hvcc'"'"'s pd2hv fails the box (Heavy __env~f cannot convert argument "windowSize" with value "foo" to type float); hvcc rejects it too'
 
 # f70_add09: [+~ 0]
 fbat-f70_add09-libpd fbat-f70_add09-pdlang: golden/libpd/fbat-f70_add09.out
