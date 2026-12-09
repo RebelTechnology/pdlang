@@ -146,7 +146,40 @@ const SWITCH_TABOSCS: &[&str] = &["tabosc4~"];
 /// on again. pdlang's `line~` keeps the same cells, written by its messages outside the gate; its per-sample step
 /// (`abi.rs`, `rt.rs` `emit_pd_line_sample`) runs only while the canvas's flag is on, so it leaves the cells as they
 /// are while the canvas is off ([`switched_line`]).
-const SWITCH_LINES: &[&str] = &["line~"];
+///
+/// Pd's `vline~` too stores its segments in the message call, by logical time, whether or not its canvas runs
+/// (`vline_tilde_float`, `src/d_ctl.c:322-380`), and only its perform reads them (`vline_tilde_perform`, `:246-307`):
+/// while the canvas is off its value and slope freeze; the first tick on re-bases its block time on the tick's
+/// logical time (the `x_lastlogicaltime` test, true at every tick), takes each segment whose start time passed while
+/// off and ends a ramp at its scheduled time. pdlang's `vline~` perform re-bases at every tick start already
+/// (`eval/vline.rs` `vline_sample_fn`, `tick`); its call (`abi.rs`) runs only while the canvas's flag is on, the
+/// logical-time sum it reads (`VL_SYS`) growing outside that branch.
+const SWITCH_LINES: &[&str] = &["line~", "vline~"];
+
+/// The delay-line writer a switched sub-patch canvas also holds. While the canvas is off Pd skips
+/// `sigdelwrite_perform` (`src/d_delay.c:120-165`): the line's write phase `c_phase` and its buffer hold, and a
+/// `delread~` of the same canvas is skipped too (`sigdelread_perform`, `:251-270`, reads from `c_phase` when it runs),
+/// so the first tick on again reads on as if the off span had not been. pdlang's line is a per-sample ring with a write
+/// head and one read head per `delread~`, advanced together: the store and the write head's step, and each of the
+/// line's reads and its head's step, run only while the canvas's flag is on (`abi.rs`, `DelayRt::gates`). The
+/// writer's input is a gate of its own keyed by the writer ([`delwrite_gate`]), holding only that exit: the write
+/// is due before the canvas's `delread~`s are read, and the canvas's other exits read them. Every reader of the line
+/// is in its canvas ([`check_switched_delays`]); a node feeding both the writer's input and another exit of the
+/// canvas ([`delwrite_shares`]), a writer beside a holding sink or a `catch~`, is refused.
+const SWITCH_DELWRITES: &[&str] = &["delwrite~"];
+
+/// The fixed-delay reader a switched sub-patch canvas also holds. It reads its line at the sample it is evaluated,
+/// pre-seeded before the gate's branch: a reader of a line written outside every switched canvas reads it whether or
+/// not the canvas is on (its head stays in step with the writer's) and only the canvas's outputs see it; a reader of
+/// its own canvas's line reads and steps only while the canvas is on ([`SWITCH_DELWRITES`]).
+const SWITCH_DELREADS: &[&str] = &["delread~"];
+
+/// The signal classes a node feeding both a switched `delwrite~`'s input and another exit of its canvas may be: each
+/// is a function of its inputs' samples, or a value the sample loop pre-seeds, so the two gates evaluating it get the
+/// same value and step nothing twice.
+const SWITCH_PURE: &[&str] = &[
+    "*~", "+~", "-~", "/~", "max~", "min~", "sig~", "line~", "vline~", "delread~",
+];
 
 /// Does a switched canvas hold the signal class `cls` (with the signal lets, the `switch~` itself and, on the root
 /// canvas, `dac~`)? Every other signal class there is refused ([`SWITCH_CLASS_REFUSAL`]).
@@ -189,6 +222,14 @@ pub(crate) const SWITCH_CLASS_REFUSAL: &str =
 pub(crate) const SWITCH_DELWRITE_REFUSAL: &str =
     "inside a `switch~` canvas is not built (while the canvas is off Pd holds the delay line's write phase, so a \
      `delread~` repeats one block of it, which pdlang's delay line does not model)";
+pub(crate) const SWITCH_DELREAD_OUT_REFUSAL: &str =
+    "reads the delay line of a `delwrite~` inside a `switch~` canvas from outside that canvas, which is not built \
+     (while the canvas is off Pd holds the line's write phase, so the reader repeats one block of it)";
+pub(crate) const SWITCH_DELSHARE_REFUSAL: &str =
+    "inside a `switch~` canvas feeds both a `delwrite~` and another output of the canvas, which is not built (the \
+     writer's input and the canvas's other outputs are evaluated in two branches)";
+pub(crate) const SWITCH_DELHOLD_REFUSAL: &str =
+    "inside a `switch~` canvas that also holds a `tabsend~`, `s~`, `send~` or `catch~` is not built";
 pub(crate) const SWITCH_READ_REFUSAL: &str =
     "inside a `switch~` canvas reads a signal writer of a `switch~` canvas, which is not built (the writer's gate \
      would be evaluated inside another gate's branch)";
@@ -405,6 +446,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 || SWITCH_TABWRITES.contains(&cls)
                 || SWITCH_CATCHES.contains(&cls)
                 || SWITCH_LINES.contains(&cls)
+                || SWITCH_DELWRITES.contains(&cls)
             {
                 stateful = true;
             }
@@ -427,7 +469,27 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                     || SWITCH_RECEIVES.contains(&cls)
                     || SWITCH_PRINTS.contains(&cls)
                     || SWITCH_TABWRITES.contains(&cls)
-                    || SWITCH_CATCHES.contains(&cls));
+                    || SWITCH_CATCHES.contains(&cls)
+                    || SWITCH_DELWRITES.contains(&cls)
+                    || SWITCH_DELREADS.contains(&cls));
+            if sub && SWITCH_DELWRITES.contains(&cls) {
+                let holds = p.nodes.iter().any(|m| {
+                    m.kind == NodeKind::Object
+                        && inside(m)
+                        && (SWITCH_HOLDS.contains(&m.name.as_str())
+                            || SWITCH_CATCHES.contains(&m.name.as_str()))
+                });
+                if holds {
+                    return Err(err(n, &format!("`{}` {}", cls, SWITCH_DELHOLD_REFUSAL)));
+                }
+                if let Some(s) = delwrite_shares(p, c, n.index) {
+                    let sn = p.node(s).expect("shared node");
+                    return Err(err(
+                        sn,
+                        &format!("`{}` {}", sn.name, SWITCH_DELSHARE_REFUSAL),
+                    ));
+                }
+            }
             if signal && !switch_signal_ok(cls) && !sub && !(cls == "dac~" && c == 0) {
                 if cls == "delwrite~" {
                     return Err(err(n, &format!("`{}` {}", cls, SWITCH_DELWRITE_REFUSAL)));
@@ -481,8 +543,8 @@ pub(super) fn switched_catch(p: &Patch, i: usize) -> Option<(usize, usize)> {
         .map(|(c, f)| (*c, *f))
 }
 
-/// The flag (the hidden `sig~`) of the switched canvas holding node `i` when it is a `line~` ([`SWITCH_LINES`]) in
-/// one (the root canvas included); `None` otherwise.
+/// The flag (the hidden `sig~`) of the switched canvas holding node `i` when it is a `line~` or `vline~`
+/// ([`SWITCH_LINES`]) in one (the root canvas included); `None` otherwise.
 pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
     let n = p.node(i)?;
     if n.kind != NodeKind::Object || !SWITCH_LINES.contains(&n.name.as_str()) {
@@ -492,6 +554,140 @@ pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
         .iter()
         .find(|(c, _)| within(p, canvas_of(i), **c))
         .map(|(_, f)| *f)
+}
+
+/// The switched sub-patch canvas and its flag of node `i` when it is a `delwrite~` ([`SWITCH_DELWRITES`]) inside one,
+/// wired or not (an unwired writer still steps its write head only while the canvas is on).
+pub(super) fn delwrite_flag(p: &Patch, i: usize) -> Option<(usize, usize)> {
+    let n = p.node(i)?;
+    if n.kind != NodeKind::Object || !SWITCH_DELWRITES.contains(&n.name.as_str()) {
+        return None;
+    }
+    p.switched
+        .iter()
+        .find(|(c, _)| **c != 0 && within(p, canvas_of(i), **c))
+        .map(|(c, f)| (*c, *f))
+}
+
+/// The input of the `delwrite~` `i` inside a switched sub-patch canvas, wired into its inlet: a gate of the canvas
+/// keyed by the writer holding only the writer's exit ([`SWITCH_DELWRITES`]); `None` for every other node.
+pub(super) fn delwrite_gate(
+    patch: &Patch,
+    i: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Option<Signal>, String> {
+    let (c, flag) = match switched_of(patch, i, SWITCH_DELWRITES) {
+        Some(cf) => cf,
+        None => return Ok(None),
+    };
+    let mut spec = gate_spec(patch, c, flag, oscs_order, lops_order, noises_order, srp)?;
+    let s = resolve::resolve_signal_raw(patch, i, 0, oscs_order, lops_order, noises_order, srp)?;
+    spec.exits = vec![(node_key(i), s)];
+    Ok(Some(Signal::Gate(node_key(i), Box::new(spec))))
+}
+
+/// The signal nodes of canvas `c` (and the canvases below it) that feed one of `starts`, the starts included.
+fn upstream(p: &Patch, c: usize, starts: &[usize]) -> std::collections::BTreeSet<usize> {
+    let mut seen: std::collections::BTreeSet<usize> = starts.iter().copied().collect();
+    let mut todo: Vec<usize> = starts.to_vec();
+    while let Some(d) = todo.pop() {
+        for e in p.edges.iter().filter(|e| e.dst_node == d) {
+            let s = match p.node(e.src_node) {
+                Some(s) => s,
+                None => continue,
+            };
+            let signal = s.name.ends_with('~') || pdparse::is_sig_let(&s.name);
+            if signal && within(p, canvas_of(s.index), c) && seen.insert(s.index) {
+                todo.push(s.index);
+            }
+        }
+    }
+    seen
+}
+
+/// A node of the switched canvas `c` that feeds both the `delwrite~` `w`'s input and another exit of the canvas (an
+/// `outlet~`, a signal writer, a `print~`, a `tabwrite~` or another `delwrite~`) and is not a pure value
+/// ([`SWITCH_PURE`], [`SWITCH_MATHS`], a signal let): the two gates would step it twice a sample.
+fn delwrite_shares(p: &Patch, c: usize, w: usize) -> Option<usize> {
+    let others: Vec<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| n.index != w && within(p, canvas_of(n.index), c))
+        .filter(|n| {
+            (n.name == pdparse::SIG_LET_OUT && canvas_of(n.index) == c)
+                || (n.kind == NodeKind::Object
+                    && [
+                        SWITCH_SINKS,
+                        SWITCH_PRINTS,
+                        SWITCH_TABWRITES,
+                        SWITCH_DELWRITES,
+                    ]
+                    .iter()
+                    .any(|l| l.contains(&n.name.as_str())))
+        })
+        .map(|n| n.index)
+        .collect();
+    let mine = upstream(p, c, &[w]);
+    let theirs = upstream(p, c, &others);
+    mine.into_iter().find(|i| {
+        *i != w
+            && theirs.contains(i)
+            && p.node(*i)
+                .map(|n| {
+                    !(pdparse::is_sig_let(&n.name)
+                        || SWITCH_PURE.contains(&n.name.as_str())
+                        || SWITCH_MATHS.contains(&n.name.as_str()))
+                })
+                .unwrap_or(false)
+    })
+}
+
+/// Every reader of a delay line whose `delwrite~` is inside a switched sub-patch canvas is inside that canvas: a
+/// `delread~`, `vd~` or `delread4~` outside it is refused ([`SWITCH_DELREAD_OUT_REFUSAL`]).
+pub(super) fn check_switched_delays(p: &Patch, dp: &super::delay::DelayPlan) -> Result<(), String> {
+    if p.switched.is_empty() {
+        return Ok(());
+    }
+    let readers = dp
+        .readers
+        .iter()
+        .map(|r| (r.node, r.table))
+        .chain(dp.vds.iter().map(|v| (v.node, v.table)));
+    for (node, t) in readers {
+        let w = match dp.tables.get(t) {
+            Some(tb) if tb.bare.is_none() => tb.writer,
+            _ => continue,
+        };
+        if let Some((c, _)) = delwrite_flag(p, w) {
+            if !within(p, canvas_of(node), c) {
+                let n = p.node(node).expect("delay reader");
+                return Err(err(n, SWITCH_DELREAD_OUT_REFUSAL));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Per used delay line (`plan_tables`: its index in `DelayPlan::tables`), the flag of the switched canvas holding its
+/// `delwrite~` (`DelayRt::gates`): the line writes and reads only while that flag is on; `None` for every other line.
+pub(super) fn delay_gates(
+    p: &Patch,
+    dp: &super::delay::DelayPlan,
+    plan_tables: &[usize],
+) -> Vec<Option<usize>> {
+    if p.switched.is_empty() {
+        return Vec::new();
+    }
+    plan_tables
+        .iter()
+        .map(|t| match dp.tables.get(*t) {
+            Some(tb) if tb.bare.is_none() => delwrite_flag(p, tb.writer).map(|(_, f)| f),
+            _ => None,
+        })
+        .collect()
 }
 
 /// Node `i` is inside a switched sub-patch canvas (or a canvas below one).

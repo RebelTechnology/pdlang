@@ -613,6 +613,10 @@ pub(super) struct DelayRt<'ctx> {
     /// Per used table: the resolved signal feeding its `delwrite~` (`None` for
     /// a bare vd~ table, never written).
     pub(super) inputs: Vec<Option<Signal>>,
+    /// Per used table (`tables` order; empty without a `switch~`): `Some(flag)` for a line whose `delwrite~` is inside
+    /// a switched sub-patch canvas, the hidden `sig~` node of that canvas (`switch::delay_gates`): the write and every
+    /// read of the line, with their heads' steps, run only while the flag is on.
+    pub(super) gates: Vec<Option<usize>>,
     /// vd~. Per used table (empty without vd~): `Some((table head
     /// cell, SZ, SZ - 1))` when a vd~ reads the table.
     #[allow(clippy::type_complexity)]
@@ -828,8 +832,8 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) kosc: Vec<(usize, usize, PointerValue<'ctx>)>,
     /// Per message-driven `sig~`: (node, f32 value cell).
     pub(super) sigs: Vec<(usize, PointerValue<'ctx>)>,
-    /// Per `line~` inside a `switch~` canvas (the static schedule's or the queue's): (its node, the canvas's flag, the
-    /// hidden `sig~` node, `switch::switched_line`). The block loop steps such a `line~` only while the flag is
+    /// Per `line~` or `vline~` inside a `switch~` canvas (the static schedule's or the queue's): (its node, the canvas's
+    /// flag, the hidden `sig~` node, `switch::switched_line`). The block loop steps such a box only while the flag is
     /// non-zero; empty for every other patch (unchanged IR).
     pub(super) line_gates: Vec<(usize, usize)>,
     /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).

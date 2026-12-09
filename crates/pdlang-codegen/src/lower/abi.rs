@@ -397,7 +397,7 @@ thread_local! {
     pub(super) static LN_DUP_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Whether the `line~` `node` steps this sample when it is inside a `switch~` canvas (`CtlRt::line_gates`): its
+/// Whether the `line~` or `vline~` `node` steps this sample when it is inside a `switch~` canvas (`CtlRt::line_gates`): its
 /// canvas's flag, the hidden `sig~`'s static-schedule or queue cell, is non-zero (a flag no message reaches stays 0,
 /// off). `None` for a `line~` outside every switched canvas.
 fn line_gate_on<'ctx>(
@@ -407,17 +407,28 @@ fn line_gate_on<'ctx>(
     node: usize,
 ) -> Option<IntValue<'ctx>> {
     let (_, flag) = cl.line_gates.iter().find(|(n, _)| *n == node)?;
-    let cell = match cl.sigs.iter().find(|(n, _)| n == flag) {
+    Some(switch_flag_on(builder, f32t, cl, *flag))
+}
+
+/// Whether the switched canvas whose flag is the hidden `sig~` node `flag` is on this sample: that node's
+/// static-schedule or queue cell is non-zero (a flag no message reaches stays 0, off).
+fn switch_flag_on<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    cl: &CtlRt<'ctx>,
+    flag: usize,
+) -> IntValue<'ctx> {
+    let cell = match cl.sigs.iter().find(|(n, _)| *n == flag) {
         Some((_, vp)) => Some(*vp),
         None => cl.queue.as_ref().and_then(|q| {
             q.sig_words
                 .iter()
-                .find(|(k, _)| *k == node_key(*flag))
+                .find(|(k, _)| *k == node_key(flag))
                 .map(|(_, w)| qwc(builder, q.base, *w, "swln.fp"))
         }),
     };
     let ctx = f32t.get_context();
-    Some(match cell {
+    match cell {
         Some(p) => {
             let v = builder
                 .build_load(f32t, p, "swln.f")
@@ -433,10 +444,33 @@ fn line_gate_on<'ctx>(
                 .unwrap()
         }
         None => ctx.bool_type().const_zero(),
-    })
+    }
 }
 
-/// A `line~`'s per-sample step `step` (its output), run in a branch taken only while `on` (a `line~` in a `switch~`
+/// Emit `body` (stores only: nothing it computes is read after it) in a branch taken only while `on`; with `on`
+/// `None`, as it is.
+fn gated_do<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    on: Option<IntValue<'ctx>>,
+    nm: &str,
+    body: impl FnOnce(),
+) {
+    let on = match on {
+        Some(on) => on,
+        None => return body(),
+    };
+    let b_run = ctx.append_basic_block(func, &format!("{}.run", nm));
+    let b_end = ctx.append_basic_block(func, &format!("{}.end", nm));
+    builder.build_conditional_branch(on, b_run, b_end).unwrap();
+    builder.position_at_end(b_run);
+    body();
+    builder.build_unconditional_branch(b_end).unwrap();
+    builder.position_at_end(b_end);
+}
+
+/// A `line~`'s or `vline~`'s per-sample step `step` (its output), run in a branch taken only while `on` (one in a `switch~`
 /// canvas, [`line_gate_on`]): Pd skips its perform while the canvas is off, so its cells stay as they are and its
 /// output, which only the canvas's gate reads, is 0.0 then. With `on` `None` the step is emitted as it is.
 fn gated_line<'ctx>(
@@ -1729,23 +1763,28 @@ pub(super) fn emit_block_loop<'ctx>(
                                     builder.build_float_div(s, units, "vl.lt").unwrap()
                                 }
                             };
-                            let y = builder
-                                .build_call(
-                                    sf,
-                                    &[
-                                        cp.into(),
-                                        i32t.const_int(*cap as u64, false).into(),
-                                        tick.into(),
-                                        lt.into(),
-                                        msp.into(),
-                                    ],
-                                    "vl.y",
-                                )
-                                .unwrap()
-                                .try_as_basic_value()
-                                .basic()
-                                .expect("float")
-                                .into_float_value();
+                            // Inside a `switch~` canvas the perform runs only while the canvas is on; the time
+                            // above grows either way.
+                            let on = line_gate_on(builder, f32t, cl, *node);
+                            let y = gated_line(ctx, builder, func, f32t, on, || {
+                                builder
+                                    .build_call(
+                                        sf,
+                                        &[
+                                            cp.into(),
+                                            i32t.const_int(*cap as u64, false).into(),
+                                            tick.into(),
+                                            lt.into(),
+                                            msp.into(),
+                                        ],
+                                        "vl.y",
+                                    )
+                                    .unwrap()
+                                    .try_as_basic_value()
+                                    .basic()
+                                    .expect("float")
+                                    .into_float_value()
+                            });
                             cache.insert(node_key(*node), y);
                         }
                     }
@@ -2142,21 +2181,34 @@ pub(super) fn emit_block_loop<'ctx>(
                     buf
                 }
             };
+            // A line whose `delwrite~` is inside a `switch~` canvas (`DelayRt::gates`): whether that canvas is on this
+            // sample. Its write and reads, with their heads' steps, run only then; a read gives 0.0 otherwise, which only
+            // the canvas's gate reads.
+            let del_on = |ti: usize| -> Option<IntValue<'ctx>> {
+                let flag = dl.gates.get(ti).copied().flatten()?;
+                Some(match ctl {
+                    Some(cl) => switch_flag_on(builder, f32t, cl, flag),
+                    None => ctx.bool_type().const_zero(),
+                })
+            };
             let read =
                 |k: usize, cache: &mut std::collections::HashMap<MemoKey, FloatValue<'ctx>>| {
                     let (rp, ti, _, node) = dl.readers[k];
                     let (_, buf, size) = dl.tables[ti];
                     let buf = ring(ti, buf);
-                    let r = builder
-                        .build_load(i32t, rp, &format!("delr{}_r.v", k))
-                        .unwrap()
-                        .into_int_value();
-                    let p = elem(buf, r, &format!("delr{}_p", k));
-                    let v = builder
-                        .build_load(f32t, p, &format!("delr{}_y", k))
-                        .unwrap()
-                        .into_float_value();
-                    advance(rp, r, size, &format!("delr{}_r", k));
+                    let v = gated_line(ctx, builder, func, f32t, del_on(ti), || {
+                        let r = builder
+                            .build_load(i32t, rp, &format!("delr{}_r.v", k))
+                            .unwrap()
+                            .into_int_value();
+                        let p = elem(buf, r, &format!("delr{}_p", k));
+                        let v = builder
+                            .build_load(f32t, p, &format!("delr{}_y", k))
+                            .unwrap()
+                            .into_float_value();
+                        advance(rp, r, size, &format!("delr{}_r", k));
+                        v
+                    });
                     cache.insert(node_key(node), v);
                 };
             let write_table = |ti: usize,
@@ -2174,6 +2226,20 @@ pub(super) fn emit_block_loop<'ctx>(
                     input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 );
                 let (wp, buf, size) = dl.tables[ti];
+                if let Some(on) = del_on(ti) {
+                    // Only fixed `delread~`s of its own canvas read a switched line (`switch::check_switched_delays`;
+                    // a `vd~` there is refused): no guard copy, no `vd~` head.
+                    gated_do(ctx, builder, func, Some(on), &format!("del{}_sw", ti), || {
+                        let w = builder
+                            .build_load(i32t, wp, &format!("del{}_w.v", ti))
+                            .unwrap()
+                            .into_int_value();
+                        let p = elem(ring(ti, buf), w, &format!("del{}_p", ti));
+                        builder.build_store(p, x).unwrap();
+                        advance(wp, w, size, &format!("del{}_w", ti));
+                    });
+                    return;
+                }
                 let w = builder
                     .build_load(i32t, wp, &format!("del{}_w.v", ti))
                     .unwrap()
@@ -4589,6 +4655,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             .map(|(r, ti, first, node)| (remap(*r), *ti, *first, *node))
             .collect(),
         inputs: dl.inputs.clone(),
+        gates: dl.gates.clone(),
         vt: dl
             .vt
             .iter()

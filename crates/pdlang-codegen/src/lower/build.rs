@@ -678,6 +678,9 @@ fn build_graph_module_inner<'ctx>(
         bgm_state_slots(ir, pd_noise, &noise_inits, &noise_meth, &sigs.var_sends)?;
     let mut del_rt = bgm_blk_rings(ir, &sigs.blk_sends, sigs.tabrecv, &sigs.tab_seeds);
     bgm_delay_lines(ir, &srp.delay, del, &mut del_rt);
+    // A delay line written inside a `switch~` canvas writes and reads only while that canvas is on.
+    super::switch::check_switched_delays(patch, &srp.delay)?;
+    del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables);
     bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
     // A patch with units made its externals with them; one with only control classes makes them here.
     if sigs.unit.is_none() {
@@ -4424,7 +4427,7 @@ fn bgm_ctl_rt<'ctx>(
             patch.compat,
         )
     });
-    // A `line~` inside a `switch~` canvas steps only while its canvas's flag is on.
+    // A `line~` or `vline~` inside a `switch~` canvas steps only while its canvas's flag is on.
     if let Some(cl) = ctl_rt.as_mut() {
         cl.line_gates = patch
             .nodes

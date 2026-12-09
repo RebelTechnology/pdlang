@@ -48,7 +48,8 @@ pub(super) fn resolve_tabsend_input(
 ///
 /// The input of a signal writer inside a `switch~` canvas (`switch::switched_sink`: a `tabsend~`, `s~` or `throw~`) is
 /// what the writer stores, so it is that canvas's gate ([`Signal::Gate`] keyed by the writer): the input while the
-/// canvas is on, and while it is off what Pd's skipped perform leaves (`lower::switch`).
+/// canvas is on, and while it is off what Pd's skipped perform leaves (`lower::switch`); a `delwrite~`'s is a gate
+/// holding only its own exit (`switch::delwrite_gate`).
 pub(super) fn resolve_signal(
     patch: &Patch,
     dst_node: usize,
@@ -59,6 +60,17 @@ pub(super) fn resolve_signal(
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
     if dst_inlet == 0 {
+        // A `delwrite~` in a switched canvas stores its own gate's exit (`switch::SWITCH_DELWRITES`).
+        if let Some(g) = super::switch::delwrite_gate(
+            patch,
+            dst_node,
+            oscs_order,
+            lops_order,
+            noises_order,
+            srp,
+        )? {
+            return Ok(g);
+        }
         if let Some((c, flag)) = super::switch::switched_sink(patch, dst_node) {
             let spec = super::switch::gate_spec(
                 patch,
