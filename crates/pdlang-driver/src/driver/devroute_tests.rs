@@ -1,6 +1,6 @@
 //! `pdlang dev route`: the line it prints for each route the control plan takes (`static`, `timed`, `queue`, `none`)
-//! and for a refusal, and the embedding options `dev route` and `dev queue-diag` take as the render commands do (a
-//! missing `--embed-file` is a usage error).
+//! and for a refusal, and the embedding and `--ext-path` options `dev route` and `dev queue-diag` take as the render
+//! commands do (a missing `--embed-file` or `--ext-path` directory is a usage error).
 
 use std::path::PathBuf;
 
@@ -197,4 +197,143 @@ fn dev_route_and_queue_diag_take_the_embedding_options() {
         route(&pd, &["-fembed-files"]),
         (0, Some("route: static".to_string()))
     );
+}
+
+/// `harness/testdata/extpath/descriptors`, the dir holding `loop~.desc`.
+fn loop_descriptors() -> String {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../harness/testdata/extpath/descriptors")
+        .to_string_lossy()
+        .to_string()
+}
+
+/// `dev queue-diag <pd> <extra...>`'s verdict, or the exit status of a usage or load error.
+fn queue_diag(pd: &str, extra: &[&str]) -> Result<Result<String, String>, u8> {
+    let mut a = vec!["pdlang", "dev", "queue-diag", pd];
+    a.extend_from_slice(extra);
+    let o = crate::diag_opts(&argv(&a), "queue-diag", " [--all]")?;
+    let patch = crate::diag_patch(&o, &[])?;
+    Ok(crate::queue_verdict(
+        &patch,
+        o.exposed,
+        o.text_line_cap,
+        o.pool_cap,
+        o.host_atoms,
+        o.host_opts,
+    ))
+}
+
+/// A loadbang message into an `osc~` through Pd's `loop~` external: the static schedule.
+const LOOP_STATIC: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X msg 30 70 3;\n#X obj 30 110 osc~;\n\
+                           #X obj 30 150 loop~;\n#X obj 30 190 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                           #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 4 1;\n";
+
+/// [`QUEUE`]'s `metro` counter into an `osc~` through `loop~`: the run-time queue (with `pin` exposed).
+const LOOP_QUEUE: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r pin;\n#X obj 30 70 metro 100;\n#X obj 30 110 f;\n\
+                          #X obj 80 110 + 1;\n#X obj 30 150 * 100;\n#X obj 30 190 osc~;\n#X obj 30 230 loop~;\n\
+                          #X obj 30 270 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                          #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                          #X connect 6 0 7 0;\n#X connect 6 1 7 1;\n";
+
+/// A control external with two bang outlets (ELSE's `chance`'s shape), under a name no other test loads: the loaded
+/// registry is the process's.
+const BANG_DESC: &str = "class              pfxdrbang\nsetup              pfxdrbang_setup\n\
+    library            else ea4610c  Source/Control/chance.c  sha256 \
+    cd1ec885bb328f0bfa13f73ba0e4d7668b3b587d4c2aa31dce9b878b8b1574fb  licence WTFPL\n\
+    pd                 0.56-5 f009fd8d  shim 1\ncreation           A_GIMME\ninlets             c c:float\n\
+    outlets            c:bang c:bang\nmethods            list seed(g)\nsize               112\n\
+    heap_ctor          const 32\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
+    emits_from_perform no\nvariadic           none\nsends              list=0:1,1:1 seed=none\n";
+
+/// A `metro` banging `pfxdrbang`, each bang outlet into a `print`, beside an `osc~`.
+const BANG_PATCH: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X obj 30 70 metro 10;\n\
+                          #X obj 30 110 pfxdrbang 30 70;\n#X obj 30 150 print c0;\n#X obj 130 150 print c1;\n\
+                          #X obj 230 30 osc~ 440;\n#X obj 230 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                          #X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 5 0 6 0;\n#X connect 5 0 6 1;\n";
+
+#[test]
+fn dev_route_and_queue_diag_take_ext_path() {
+    let d = Dir::new("extpath");
+    let dir = loop_descriptors();
+    let joined = format!("--ext-path={}", dir);
+    let st = d.write("loop_static.pd", LOOP_STATIC);
+    let q = d.write("loop_queue.pd", LOOP_QUEUE);
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        for form in [vec![joined.as_str()], vec!["--ext-path", dir.as_str()]] {
+            // The route the compile builds these on (extpath_tests: the compile accepts `loop~` from this dir).
+            let mut a = vec![mode, "--host-receive=pin"];
+            a.extend(form.iter().copied());
+            assert_eq!(
+                route(&st, &a),
+                (0, Some("route: static".to_string())),
+                "{} {:?}",
+                mode,
+                form
+            );
+            assert_eq!(
+                route(&q, &a),
+                (0, Some("route: queue\nstatic: none".to_string())),
+                "{} {:?}",
+                mode,
+                form
+            );
+            let v = queue_diag(&q, &a).expect("the patch loads");
+            assert!(v.is_ok(), "{} {:?} {:?}", mode, form, v);
+        }
+    }
+    // A bang outlet of a loaded external: the compile's own refusal, where without the descriptor the class is
+    // unknown to the queue (asked first: a loaded descriptor stays registered in the process).
+    let ext = d.0.join("ext");
+    std::fs::create_dir_all(&ext).unwrap();
+    std::fs::write(ext.join("pfxdrbang.desc"), BANG_DESC).unwrap();
+    let ext = ext.to_string_lossy().to_string();
+    let bang = d.write("bang.pd", BANG_PATCH);
+    let cause = "control: `pfxdrbang` (node 2): a connection from an outlet of a C external that does not send a \
+                 float is not lowered in libpd / pdlang mode";
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let without = queue_diag(&bang, &[mode]).expect("the patch loads");
+        assert!(
+            without
+                .as_ref()
+                .is_err_and(|e| e.contains("class `pfxdrbang` is not lowered by pdlang")),
+            "{} {:?}",
+            mode,
+            without
+        );
+    }
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let joined = format!("--ext-path={}", ext);
+        for form in [vec![joined.as_str()], vec!["--ext-path", ext.as_str()]] {
+            let mut a = vec![mode];
+            a.extend(form.iter().copied());
+            assert_eq!(
+                route(&bang, &a),
+                (15, Some(format!("route: refused: {}", cause))),
+                "{} {:?}",
+                mode,
+                form
+            );
+            assert_eq!(
+                queue_diag(&bang, &a),
+                Ok(Err(cause.to_string())),
+                "{} {:?}",
+                mode,
+                form
+            );
+        }
+    }
+    // A dir that does not exist, and the flag with no value, are usage errors of both commands.
+    let missing = d.0.join("no_such_dir").to_string_lossy().to_string();
+    let missing_flag = format!("--ext-path={}", missing);
+    for cmd in ["route", "queue-diag"] {
+        for bad in [
+            vec![missing_flag.as_str()],
+            vec!["--ext-path", missing.as_str()],
+            vec!["--ext-path"],
+        ] {
+            let mut a = argv(&["pdlang", "dev", cmd, &st]);
+            a.extend(argv(&bad));
+            assert_eq!(crate::run(&a), crate::EXIT_USAGE, "{} {:?}", cmd, bad);
+        }
+    }
 }

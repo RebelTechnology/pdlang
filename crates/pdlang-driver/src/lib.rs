@@ -265,6 +265,8 @@ struct DiagOpts {
     host_opts: pdlang_control::control::HostOpts,
     exposed: Option<Vec<String>>,
     embed: Option<compile::Embed>,
+    /// The `--ext-path` dirs, in order, each an existing directory.
+    ext_path: Vec<String>,
 }
 
 /// Parse the options of `dev <cmd>` (`queue-diag`, `route`; `extra`: the command's own flags in its usage line). A
@@ -288,13 +290,22 @@ fn diag_opts(args: &[String], cmd: &str, extra: &str) -> Result<DiagOpts, u8> {
     let (rest, host_recv) = split_host_receive(&rest).map_err(usage_err)?;
     // `--embed-file=<file>`, `-fembed-files` / `-fno-embed-files`, as the render commands.
     let (rest, embed) = split_embed(&rest).map_err(usage_err)?;
+    // `--ext-path=<dir>` / `--ext-path <dir>`, as the render commands; a dir that does not exist is a usage error here
+    // (the compile refuses it before it loads a class, whatever the mode).
+    let (rest, ext_path) = split_ext_path(&rest).map_err(usage_err)?;
+    if let Some(d) = ext_path.iter().find(|d| !std::path::Path::new(d).is_dir()) {
+        return Err(usage_err(format!(
+            "pdlang: error: the --ext-path directory '{}' does not exist or is not a directory",
+            d
+        )));
+    }
     if rest.get(3).is_none() {
         return Err(usage_err(format!(
             "usage: pdlang dev {} <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
              [--max-pending-messages=<n>] [--host-atoms=float|all] [--max-host-pending=<K>] \
              [--max-host-atoms=<N>] [--host-send=<name>[,<name>...]] [--host-receive=<name>[,<name>...]] \
              [--host-receive-all] [-fhost-gui] [--embed-file=<file>]... [-fembed-files] [-fno-embed-files] \
-             [-I <dir>]...{}",
+             [--ext-path=<dir>]... [-I <dir>]...{}",
             cmd, extra
         )));
     }
@@ -308,11 +319,12 @@ fn diag_opts(args: &[String], cmd: &str, extra: &str) -> Result<DiagOpts, u8> {
         host_opts,
         exposed: host_recv.public(),
         embed,
+        ext_path,
     })
 }
 
-/// Load the patch of `dev queue-diag` / `dev route` as a build sees it before its lowering: the seeds and mode set,
-/// each `soundfiler read` the embedding options select embedded and the others host-loaded (`compile::build`'s
+/// Load the patch of `dev queue-diag` / `dev route` as a build sees it before its lowering: the `--ext-path`
+/// descriptors of its classes loaded (pd modes), the seeds and mode set, each `soundfiler read` the embedding options select embedded and the others host-loaded (`compile::build`'s
 /// order), and the receives that are not exposed and have no sender removed (their warnings on standard error, as the
 /// compile lowers them). The exit status of a failure (13 unreadable, 14 parse error, 15 refused), its text printed.
 fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
@@ -334,12 +346,36 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
             return Err(15);
         }
     };
-    patch.random_seeds = o.seeds.clone();
-    patch.compat = o.compat;
     let refused = |why: String| {
         eprintln!("{}", why);
         15u8
     };
+    // `--ext-path`: the descriptors of the classes the patch names, as the compile loads them before its checks (pd
+    // modes; hvcc mode reads none). Without it no box is a descriptor-loaded external, whatever an earlier load on
+    // this thread found.
+    if o.ext_path.is_empty() {
+        pdlang_control::cyclone_classes::set_ext_path_classes(Vec::new());
+    } else {
+        let names: Vec<&str> = if o.compat.follows_pd() {
+            patch
+                .nodes
+                .iter()
+                .filter(|n| n.kind == pdparse::NodeKind::Object)
+                .map(|n| n.name.as_str())
+                .collect()
+        } else {
+            eprintln!(
+                "pdlang: note: --ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"
+            );
+            Vec::new()
+        };
+        pdlang_control::control::ExtClass::load_ext_path(&o.ext_path, &names)
+            .map_err(refused)?
+            .into_iter()
+            .for_each(pdlang_control::control::warn::emit);
+    }
+    patch.random_seeds = o.seeds.clone();
+    patch.compat = o.compat;
     if let Some(e) = &o.embed {
         pdlang_control::control::soundfiler::embed_reads(&mut patch, pd, &text, include, e)
             .map_err(refused)?;

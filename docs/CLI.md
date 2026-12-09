@@ -464,12 +464,22 @@ The `render-emit-*` commands and `dev queue-diag` / `dev route` / `dev param-inf
 with the driver's meaning; `dev param-info` loads in hvcc mode, as it always has. A `-I` with no value is a usage
 error, exit 2.
 
+`dev queue-diag` and `dev route` accept `--ext-path=<dir>` / `--ext-path <dir>` anywhere in their argv, repeatable, as the
+render commands do: in libpd and pdlang mode the descriptors of the patch's classes are loaded before the verdict, as the
+compile loads them, so a box of a loaded C external is that external (a bang outlet of ELSE's `chance` into a `[f]` gives
+the compile's own refusal, `a connection from an outlet of a C external that does not send a float is not lowered in
+libpd / pdlang mode`, not the unknown class's `is not lowered by pdlang`). In hvcc mode no descriptor is read and standard
+error gets the note `pdlang: note: --ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external`. A
+directory that does not exist (`pdlang: error: the --ext-path directory '<dir>' does not exist or is not a directory`), or
+the flag with no value, is a usage error, exit 2; a descriptor that fails to load is a refusal, exit 15, its text on
+standard error.
+
 `dev route <file.pd>` prints the route the control plan of the patch takes (`ControlPlan::build` after the lowering's
 front-end rewrites, as `dev queue-diag` runs them), one line on standard output: `route: static` (the static loadbang
 schedule), `route: timed` (the timed path), `route: queue` (the run-time queue) or `route: none` (no control plan), exit 0;
 or `route: refused: <text>`, the plan's refusal, exit 15. It takes `dev queue-diag`'s options (`-fcompat=`, `--random-seed`,
-the host options, the embedding options) but not `--all`. Both commands load the patch as a build does before its
-lowering: each `soundfiler read` the embedding options select is embedded and the other load-time reads are host-loaded. The lowering's checks around the plan are not run, so a patch the
+the host options, the embedding options, `--ext-path`) but not `--all`. Both commands load the patch as a build does
+before its lowering: the `--ext-path` descriptors are loaded, each `soundfiler read` the embedding options select is embedded and the other load-time reads are host-loaded. The lowering's checks around the plan are not run, so a patch the
 emit refuses elsewhere may still print a route. After `route: queue` a second line gives the static loadbang
 schedule's own verdict on the patch (`ControlPlan::static_refusal`: the step the build runs before it hands a refused
 patch to the queue), which the public build does not report once the queue takes it: `static: refused: <text>`, the
