@@ -429,6 +429,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float on a second or third signal inlet of a lowered C external (`bob~` `maximum~` ...) is a constant signal; any other message is refused | PASS |
 | A method message into a C external unit's main inlet is a queue call: `bob~` `loop~` `zerox~` `onepole~` `triangle~`, exact + trace vs libpd | PASS |
 | A message a C external has no method for (`clear` into `lrshift~`, a bang into `delta~`) posts Pd's `no method` line, line-exact vs libpd | PASS |
+| A float into the main inlet of a C external with a `signal` method (`trunc~` `avg~`) posts Pd's `no method for 'float'`; a list method takes it | PASS |
 | A symbol-argument method (`set foo`) or a float beside a method in one message box into a C external unit | refused |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
 | `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
