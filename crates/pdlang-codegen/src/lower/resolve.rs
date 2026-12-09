@@ -45,7 +45,47 @@ pub(super) fn resolve_tabsend_input(
 /// pre-pass can allocate one phase slot per oscillator in that order. Honesty
 /// discipline: every unresolved/surprising endpoint is a hard error, never
 /// a silent default — scoped to the proven objects (osc~/sig~/*~/+~/-~//~/dac~).
+///
+/// The input of a signal writer inside a `switch~` canvas (`switch::switched_sink`: a `tabsend~`, `s~` or `throw~`) is
+/// what the writer stores, so it is that canvas's gate ([`Signal::Gate`] keyed by the writer): the input while the
+/// canvas is on, and while it is off what Pd's skipped perform leaves (`lower::switch`).
 pub(super) fn resolve_signal(
+    patch: &Patch,
+    dst_node: usize,
+    dst_inlet: usize,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    if dst_inlet == 0 {
+        if let Some((c, flag)) = super::switch::switched_sink(patch, dst_node) {
+            let spec = super::switch::gate_spec(
+                patch,
+                c,
+                flag,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            return Ok(Signal::Gate(node_key(dst_node), Box::new(spec)));
+        }
+    }
+    resolve_signal_raw(
+        patch,
+        dst_node,
+        dst_inlet,
+        oscs_order,
+        lops_order,
+        noises_order,
+        srp,
+    )
+}
+
+/// [`resolve_signal`] without its `switch~` writer case: the signal wired into `(dst_node, dst_inlet)` (the gate's own
+/// exit for such a writer).
+pub(super) fn resolve_signal_raw(
     patch: &Patch,
     dst_node: usize,
     dst_inlet: usize,

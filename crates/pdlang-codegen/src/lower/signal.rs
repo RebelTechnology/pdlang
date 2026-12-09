@@ -638,9 +638,12 @@ pub(super) struct GateSpec {
     pub(crate) canvas: usize,
     /// The hidden `sig~` that was the canvas's `switch~`: on while non-zero.
     pub(crate) flag: Signal,
-    /// Every output of the canvas: (its gate memo key, the signal computed inside the canvas).
+    /// Every output of the canvas: (its gate memo key, the signal computed inside the canvas). An `outlet~`'s is keyed
+    /// by the let, a signal writer's (`tabsend~`, `s~`, `throw~`) by the writer.
     pub(crate) exits: Vec<(MemoKey, Signal)>,
-    /// The parent's signals into the canvas's `inlet~`s, evaluated before the branch.
+    /// The signals evaluated before the branch: the parent's signals into the canvas's `inlet~`s, the writers outside
+    /// the canvas that a receive inside it reads at its own sample, and the ring read (keyed by
+    /// `tabrecv_ring_key(writer)`) that is a holding writer's exit value while the canvas is off.
     pub(crate) inputs: Vec<Signal>,
 }
 
