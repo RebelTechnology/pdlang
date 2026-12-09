@@ -466,9 +466,9 @@ error, exit 2.
 
 `dev queue-diag` and `dev route` accept `--ext-path=<dir>` / `--ext-path <dir>` anywhere in their argv, repeatable, as the
 render commands do: in libpd and pdlang mode the descriptors of the patch's classes are loaded before the verdict, as the
-compile loads them, so a box of a loaded C external is that external (a bang outlet of ELSE's `chance` into a `[f]` gives
-the compile's own refusal, `a connection from an outlet of a C external that does not send a float is not lowered in
-libpd / pdlang mode`, not the unknown class's `is not lowered by pdlang`). In hvcc mode no descriptor is read and standard
+compile loads them, so a box of a loaded C external is that external (a connected `c:anything` outlet gives the
+compile's own refusal, `a connection from an outlet of a C external that sends neither a float, a bang nor a list of
+floats is not lowered in libpd / pdlang mode`, not the unknown class's `is not lowered by pdlang`). In hvcc mode no descriptor is read and standard
 error gets the note `pdlang: note: --ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external`. A
 directory that does not exist (`pdlang: error: the --ext-path directory '<dir>' does not exist or is not a directory`), or
 the flag with no value, is a usage error, exit 2; a descriptor that fails to load is a refusal, exit 15, its text on

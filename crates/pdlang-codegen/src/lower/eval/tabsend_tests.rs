@@ -506,7 +506,7 @@ fn a_pair_whose_dsp_order_is_not_modelled_is_refused_naming_tabsend() {
 /// A `tabsend~` in a plain sub-patch of the root builds (Pd runs the sub-patch as one box of the root's DSP sort), and
 /// so does one in a `switch~` canvas (`lower::switch`: its input is the canvas's gate).
 #[test]
-fn a_tabsend_in_a_plain_sub_patch_builds_in_a_switch_canvas_is_refused() {
+fn a_tabsend_in_a_plain_sub_patch_or_a_switch_canvas_builds() {
     let text = |extra: &str| {
         format!(
             "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 inlet~;\n#X obj 0 0 tabsend~ tt;\n{extra}\

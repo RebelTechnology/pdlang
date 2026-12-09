@@ -2555,7 +2555,12 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
    when the flushed bodies touch neither the delay nor a delay that schedules on it (no schedule, flush or period
    write, directly or through a flush): such a delay takes the timing rules' bound of the plan without its flushes
    (`build_queue.rs` `flush_dropped`; a metro-fed flushed `pipe` or `makenote` is bounded as unflushed; hvcc mode keeps
-   its refusal). Above the cap, or with no bound, the delay
+   its refusal). A flushed delay no timing rule bounds takes the count of the messages ever scheduled on it, when
+   that is finite and at most 8 (`bounds.rs` `feed_total_bound`: target 0 runs once, a delay's target once per
+   message scheduled to it, a host, `env~` or GUI target any number of times; a target that reaches itself through
+   its feeders, or a schedule in a loop or a procedure, leaves it unbounded): a pending message was scheduled before,
+   and a flush only sends pending ones early, so a `pipe` or `makenote` fed from loadbang-started `del`s is bounded
+   (docs/DESIGN-delay.md; hvcc mode keeps its refusal). Above the cap, or with no bound, the delay
    keeps a capped pool of the cap's slots (`delay-pool-cap`, docs/DESIGN-delay.md section 11), or, flushed, the patch
    is refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text, naming the cap in force; hvcc mode keeps
    `QUEUE_SLOTS_REFUSAL` for a flushed delay and caps every other at hvcc's 8, dropping silently). Every pool that fitted

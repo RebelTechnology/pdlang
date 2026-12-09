@@ -235,17 +235,17 @@ const LOOP_QUEUE: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r pin;\n#X ob
                           #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
                           #X connect 6 0 7 0;\n#X connect 6 1 7 1;\n";
 
-/// A control external with two bang outlets (ELSE's `chance`'s shape), under a name no other test loads: the loaded
-/// registry is the process's.
+/// A control external of ELSE's `chance`'s shape whose second outlet is `c:anything` (a shape the queue refuses), under
+/// a name no other test loads: the loaded registry is the process's.
 const BANG_DESC: &str = "class              pfxdrbang\nsetup              pfxdrbang_setup\n\
     library            else ea4610c  Source/Control/chance.c  sha256 \
     cd1ec885bb328f0bfa13f73ba0e4d7668b3b587d4c2aa31dce9b878b8b1574fb  licence WTFPL\n\
     pd                 0.56-5 f009fd8d  shim 1\ncreation           A_GIMME\ninlets             c c:float\n\
-    outlets            c:bang c:bang\nmethods            list seed(g)\nsize               112\n\
+    outlets            c:bang c:anything\nmethods            list seed(g)\nsize               112\n\
     heap_ctor          const 32\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
     emits_from_perform no\nvariadic           none\nsends              list=0:1,1:1 seed=none\n";
 
-/// A `metro` banging `pfxdrbang`, each bang outlet into a `print`, beside an `osc~`.
+/// A `metro` banging `pfxdrbang`, each outlet into a `print`, beside an `osc~`.
 const BANG_PATCH: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X obj 30 70 metro 10;\n\
                           #X obj 30 110 pfxdrbang 30 70;\n#X obj 30 150 print c0;\n#X obj 130 150 print c1;\n\
                           #X obj 230 30 osc~ 440;\n#X obj 230 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
@@ -281,15 +281,15 @@ fn dev_route_and_queue_diag_take_ext_path() {
             assert!(v.is_ok(), "{} {:?} {:?}", mode, form, v);
         }
     }
-    // A bang outlet of a loaded external: the compile's own refusal, where without the descriptor the class is
+    // A connected `c:anything` outlet of a loaded external: the compile's own refusal, where without the descriptor the class is
     // unknown to the queue (asked first: a loaded descriptor stays registered in the process).
     let ext = d.0.join("ext");
     std::fs::create_dir_all(&ext).unwrap();
     std::fs::write(ext.join("pfxdrbang.desc"), BANG_DESC).unwrap();
     let ext = ext.to_string_lossy().to_string();
     let bang = d.write("bang.pd", BANG_PATCH);
-    let cause = "control: `pfxdrbang` (node 2): a connection from an outlet of a C external that does not send a \
-                 float is not lowered in libpd / pdlang mode";
+    let cause = "control: `pfxdrbang` (node 2): a connection from an outlet of a C external that sends neither a \
+                 float, a bang nor a list of floats is not lowered in libpd / pdlang mode";
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
         let without = queue_diag(&bang, &[mode]).expect("the patch loads");
         assert!(

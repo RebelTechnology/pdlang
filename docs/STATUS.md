@@ -453,6 +453,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into such a `ctor` signal inlet of a C external (libpd / pdlang): Pd's scalar write, read from the next `perform` | PASS |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
+| A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
+| A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
 | `mean` `accum` `peak` `trough` as cyclone's own C: 62 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
@@ -490,7 +492,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bang~` beside a block unit; in a `block~` region (also in a plain sub-patch of it): once per run, at the next tick start, in DSP order | PASS |
 | `bang~` in a `switch~` canvas, a region of hop below one tick, or beside another message to `pd` (`; pd dsp 0`); a connection into it | refused |
 | The per-sample maths, Pd's 13 filters, `tabreceive~` `tabread~` `tabread4~` in a `switch~` canvas (libpd / pdlang): frozen while off | PASS |
-| `tabsend~` `tabosc4~` `r~` `line~` `env~` `snapshot~` and the delay-line classes in a `switch~` canvas | refused |
+| `tabsend~` `s~` `throw~` `r~` in a `switch~` sub-patch (libpd / pdlang): off, a writer's last block held, no throw, a reader's zeros | PASS |
+| `tabosc4~` `line~` `env~` `snapshot~` `print~` `catch~`, the delay-line classes, a root-canvas writer or receive in a `switch~` canvas | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`tests`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
@@ -504,7 +507,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
 | `pipe <symbol>` (libpd / pdlang): Pd's one-float pipe of delay 0 on the queue and the static schedule, without its `bad time delay value` post | PASS |
 | A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
-| A `pipe`'s `flush` on the run-time queue (libpd / pdlang): Pd's newest-first order, any pending count; a `metro`-fed flushed pipe bounded | PASS |
+| A `pipe`'s `flush` on the run-time queue (libpd / pdlang): Pd's newest-first order, any pending count; a `metro`- or `del`-fed flushed pipe bounded | PASS |
 | A flushed `pipe` whose output re-enters it during the flush (libpd / pdlang) | refused |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
 | A nonzero number as a `table` / `delwrite~` / `delread~` / `vd~` / `delread4~` name (libpd / pdlang): Pd's bad arguments | refused |
