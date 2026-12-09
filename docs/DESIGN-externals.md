@@ -50,8 +50,9 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
   tracing and writes `alloc_in_perform: yes/no` in the descriptor; `yes` is accepted only with a `heap_perform` cap and is a
   second deviation row. None of the five classes of 1.7 allocates in `perform` (`lrshift~`, `avg~`: not at all; `bob~`,
   `peakamp~`, `choice`: only `getbytes` / `resizebytes` in the constructor or a message method).
-- `malloc`, `calloc`, `realloc`, `free` called directly by an external are refused (no internal allocation): 7 of the
-  201 cyclone classes (1.8).
+- `malloc`, `calloc`, `realloc`, `free` called directly by an external are the shim's, served from the same heap
+  (`externals/build.sh` and the generator compile a class with `-Dmalloc=pdlang_ext_malloc` ..., 2.2), so the heap
+  measurement counts their blocks and the module still allocates nothing.
 - The class and symbol tables (`class_new`, `class_addmethod`, `gensym`) live in the ctx too, in one `ext_shim` block per ctx
   (caps of the native and wasm32 library: 32 classes, 64 methods per class, 256 symbols; the Cortex-M library's are in 1.1a).
   `setup` runs once per `pdlang_init`, so a second `pdlang_init` on the same ctx rebuilds them (STATE-ABI: init
@@ -487,12 +488,19 @@ function-pointer table of its own units.
 
 `externals/shim/pdshim.c` (hand-written, one file) implements `m_pd.h`'s declared API (1.3) over fixed pools: there is no
 `malloc`, every table (classes, symbols, the instances, the hooks, the frame stack) lives in one static `struct shim`
-(`pdshim.c:109-129`), and `getbytes` / `resizebytes` / `freebytes` are served from its fixed heap. Pd's API has no ctx
+(`pdshim.c:109-129`), and `getbytes` / `resizebytes` / `freebytes` are served from its fixed heap. So are a class's own
+`malloc` / `calloc` / `realloc` / `free`: `externals/build.sh` and the generator compile the class with
+`-Dmalloc=pdlang_ext_malloc` (and the other three), whose blocks carry their size and a mark in a header of one heap unit; a
+`free` or `realloc` of a pointer without the mark (a block `getbytes` made, which Pd's libc build allows) posts and abandons
+the call instead of corrupting the heap. The first object a constructor makes with `pd_new` is the instance's, from the object
+pool; a further one (a proxy, or a second object of the class the constructor returns in place of its first, as ELSE's
+`listspread` does) comes from the heap, so `heap_ctor` counts it, and an outlet made on any object but the returned one is
+refused (`outlet_new on another object`), as an inlet to another object is (`inlet_new to another object`). Pd's API has no ctx
 argument (libpd without `PDINSTANCE` has the same global), so two threads must not run two ctxs of a patch with externals at
-once (section 3). A function `m_pd.h` declares that a class must not use here (GUI, files, threads, named state, `malloc`,
-stdio, the wall clock) is not defined, so a class that calls one fails to resolve it, and the descriptor generator names that
+once (section 3). A function `m_pd.h` declares that a class must not use here (GUI, files, threads, named state, stdio, the
+wall clock) is not defined, so a class that calls one fails to resolve it, and the descriptor generator names that
 symbol as its refusal cause: `harness/ext_descgen.py` reads `nm -u` of the class's object against the shim's defined symbols
-(`malloc` links natively, so a link error could not name it).
+(libc's functions link natively, so a link error could not name them).
 
 Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `reset` / `start` (the sample rate), `set_heap`,
 `hooks` (the print and outlet callbacks), `setup` (a class's setup function), `find_class`, `new` / `new_floats` (with the let
@@ -877,7 +885,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 6. `ext-post`: `post` / `pd_error` text goes to the print hook as a console line; compared by value like every console post.
 
 **What a patch with an external cannot do.** Use it in `-fcompat=hvcc`; create or load an external at run time; use a class the
-selection rule refuses (GUI, files, threads, named state, proxy inlets, `malloc`, wall clock); send a run-time symbol or a list
+selection rule refuses (GUI, files, threads, named state, proxy inlets, wall clock); send a run-time symbol or a list
 of run-time length into a method (`QUEUE_SYMID_REFUSAL`, `qsim.rs:1238`);
 put a signal external in a `switch~` or reblocked canvas (refused by name until the region unit exists); feed it a multichannel
 signal (pdlang's signals are mono: one channel); run two ctxs of the patch concurrently on two threads (the shim's current-ctx
