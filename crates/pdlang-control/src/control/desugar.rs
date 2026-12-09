@@ -3869,7 +3869,12 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 /// the passes do not know which boxes the host addresses: their warnings are kept from the output, and the lowering's
 /// own run, which knows them, emits its own.
 pub fn desugar_gui(patch: &Patch) -> Patch {
-    let run = || drop_inert_boxes(neverfire::never_fires(patch, desugar_gui_rewrites(patch)));
+    let run = || {
+        drop_inert_boxes(without_stale_gui_cells(neverfire::never_fires(
+            patch,
+            desugar_gui_rewrites(patch),
+        )))
+    };
     if super::host::gui_table_pending() {
         super::warn::collect(run).0
     } else {
@@ -5256,6 +5261,31 @@ pub(crate) const GUI_DISPLAY_TAG: &str = "@gui display";
 /// (`qsim::pd_value_maybe_gui`): a GUI has methods (`set`, ...) Pd's `float` class lacks. A comment, not a mark on the
 /// cell, as the value-object expansions replace the cell's box.
 pub(super) const GUI_CELL_TAG: &str = "@gui cell";
+
+/// `p` without the [`GUI_CELL_TAG`] comments whose cell is no longer an object box (a chain that never sends,
+/// dropped to comments): a patch with none is returned as it is.
+fn without_stale_gui_cells(mut p: Patch) -> Patch {
+    let live = |p: &Patch, m: &Node| {
+        m.body[2]
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| p.node(i))
+            .is_some_and(|c| c.kind == NodeKind::Object)
+    };
+    let stale: HashSet<usize> = p
+        .nodes
+        .iter()
+        .filter(|m| m.body.len() == 3 && m.body[0] == GUI_CELL_TAG && !live(&p, m))
+        .map(|m| m.index)
+        .collect();
+    if !stale.is_empty() {
+        p.nodes.retain(|m| !stale.contains(&m.index));
+        for i in &stale {
+            p.nesting.remove(i);
+        }
+    }
+    p
+}
 
 /// Is there a [`GUI_CELL_TAG`] comment for the box `idx` of `p`?
 pub(super) fn is_gui_cell(p: &Patch, idx: usize) -> bool {
