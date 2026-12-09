@@ -358,7 +358,12 @@ fn pd_modes_take_hv_init_as_an_ordinary_name() {
         crate::pdparse::CompatMode::Pdlang,
     ] {
         assert_eq!(pd_prints(&alone, mode), Vec::<String>::new(), "{:?}", mode);
-        assert_eq!(pd_prints(&rem, mode), vec!["oM: bang", "oR: bang"], "{:?}", mode);
+        assert_eq!(
+            pd_prints(&rem, mode),
+            vec!["oM: bang", "oR: bang"],
+            "{:?}",
+            mode
+        );
         // a GUI is a host input, which the static schedule leaves to the run-time queue: not hvcc's refusal
         let mut g = crate::pdparse::parse_patch(&gui).expect("parses");
         g.compat = mode;

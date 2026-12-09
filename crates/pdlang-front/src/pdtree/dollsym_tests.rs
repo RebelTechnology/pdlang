@@ -125,7 +125,12 @@ fn pd_modes_expand_dollar_one_dollar_ten_hvcc_refuses() {
         let mut s = symbols(&p);
         s.sort();
         // the root's box keeps its text (the parser's spelling of a symbol holding a `$`)
-        assert_eq!(s, vec!["\\$1-\\$10".to_string(), "a-j".to_string()], "{:?}", m);
+        assert_eq!(
+            s,
+            vec!["\\$1-\\$10".to_string(), "a-j".to_string()],
+            "{:?}",
+            m
+        );
     }
     match load(&d, CompatMode::Hvcc) {
         Err(LoadError::Refused(e)) => assert!(
