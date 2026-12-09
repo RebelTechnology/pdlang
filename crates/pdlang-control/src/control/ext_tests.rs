@@ -349,7 +349,7 @@ fn the_other_malformed_values_are_refused() {
     );
     assert_eq!(
         refused("pfxavg~", "heap_ctor", "heap_ctor          arg0 + 4"),
-        "descriptor of `pfxavg~`: key `heap_ctor`: `arg0 + 4` is not a size rule (`const N`, `arg<i> * c` or `arg<i> * c + d`)"
+        "descriptor of `pfxavg~`: key `heap_ctor`: `arg0 + 4` is not a size rule (`const N`, `arg<i> * c`, `arg<i> * c + d`, `count * c` or `count * c + d`)"
     );
     assert_eq!(
         refused("pfxavg~", "heap_ctor", "heap_ctor          argx * 4"),

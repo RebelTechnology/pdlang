@@ -144,6 +144,9 @@ pub enum SizeRule {
     Const(i64),
     /// `arg<i> * c` and `arg<i> * c + d`: creation argument `i` times `mul`, plus `add`.
     Affine { arg: usize, mul: i64, add: i64 },
+    /// `count * c` and `count * c + d`: the number of creation atoms times `mul`, plus `add` (a class that copies its
+    /// arguments, `initmess`).
+    Count { mul: i64, add: i64 },
 }
 
 /// The largest heap a rule may give: the shim counts bytes in a 32-bit word.
@@ -158,6 +161,10 @@ impl SizeRule {
         };
         match t.as_slice() {
             ["const", n] => Ok(SizeRule::Const(int(n)?)),
+            ["count", "*", c] | ["count", "*", c, "+", _] => Ok(SizeRule::Count {
+                mul: int(c)?,
+                add: if t.len() == 5 { int(t[4])? } else { 0 },
+            }),
             [a, "*", c] | [a, "*", c, "+", _] if a.starts_with("arg") => {
                 let arg = a[3..]
                     .parse::<usize>()
@@ -170,7 +177,7 @@ impl SizeRule {
                 })
             }
             _ => Err(format!(
-                "`{}` is not a size rule (`const N`, `arg<i> * c` or `arg<i> * c + d`)",
+                "`{}` is not a size rule (`const N`, `arg<i> * c`, `arg<i> * c + d`, `count * c` or `count * c + d`)",
                 v
             )),
         }
@@ -181,6 +188,7 @@ impl SizeRule {
     pub fn eval(&self, args: &[Arg]) -> Result<u32, String> {
         let v = match *self {
             SizeRule::Const(n) => n as f64,
+            SizeRule::Count { mul, add } => args.len() as f64 * mul as f64 + add as f64,
             SizeRule::Affine { arg, mul, add } => {
                 let a = match args.get(arg) {
                     None => return Err(format!("creation argument {} is missing", arg)),
@@ -946,6 +954,11 @@ pub enum ExtKind {
 }
 
 impl ExtClass {
+    /// The library the class comes from: the first word of its descriptor's `library` value (`else`, `cyclone`).
+    pub fn library_name(&self) -> &str {
+        self.library.split_whitespace().next().unwrap_or("")
+    }
+
     /// The kind the lowering builds the class as, or why it cannot build it: an external that sends from `perform`, and
     /// a unit with a clock and a signal outlet (whose outlets would be both signals and the clock's messages), are not
     /// lowered.
@@ -982,8 +995,11 @@ impl ExtClass {
     /// another class's descriptor. A dir that is not a directory or cannot be listed, a descriptor
     /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
     /// error naming the file. A name `cyclone/<class>` is searched for as `<class>`, unless `<class>` is a cyclone signal
-    /// class pdlang lowers itself (`cyclone_classes::is_cyclone_signal_class`); any other class name with a path
-    /// separator, or one that starts with a dot, is not searched for. The bare names a descriptor was found for are
+    /// class pdlang lowers itself (`cyclone_classes::is_cyclone_signal_class`). Any other name `<lib>/<class>` (one
+    /// separator, neither part empty) is searched for as `<class>` too, and its descriptor is taken only when its library
+    /// ([`ExtClass::library_name`]) is `<lib>`, as Pd loads `<lib>/<class>` from the library's folder
+    /// ([`lib_prefixed_class`]); a name with another separator, or one that starts with a dot, is not searched for.
+    /// The bare names a descriptor was taken for by a bare box or by a `<lib>/` box of its library (not `cyclone/`) are
     /// this thread's record (`cyclone_classes::set_ext_path_classes`): such a box is the external, not a kernel. A
     /// descriptor equal to a built-in one is not registered: the class stays built in. The result is the warnings: one
     /// `ext-descriptor-override` per loaded class that replaces a built-in descriptor with another.
@@ -998,14 +1014,12 @@ impl ExtClass {
             }
         }
         let mut warnings = Vec::new();
-        let mut seen: Vec<&str> = Vec::new();
-        // the names a descriptor was found for, each once
-        let mut found: Vec<&str> = Vec::new();
-        // each dir's entry names, read once, when the first name is searched for
-        let mut listings: Option<Vec<Vec<std::ffi::OsString>>> = None;
+        // each class searched for, once, with the spellings of the boxes that name it: `None` a bare box or a
+        // `cyclone/` one, `Some(lib)` a `<lib>/` one
+        let mut wanted: Vec<(&str, Vec<Option<&str>>)> = Vec::new();
         for &name in names {
             // `cyclone/<class>` is the box the desugar renames to `<class>` once the class is known
-            // (`desugar::cyclone_prefixed_external`): its descriptor is `<class>`'s, but for a cyclone signal class
+            // (`desugar::lib_prefixed_external`): its descriptor is `<class>`'s, but for a cyclone signal class
             // pdlang lowers itself, which keeps its kernel (the record of this load is still empty here)
             if name
                 .strip_prefix("cyclone/")
@@ -1013,15 +1027,26 @@ impl ExtClass {
             {
                 continue;
             }
-            let name = name.strip_prefix("cyclone/").unwrap_or(name);
-            if seen.contains(&name)
-                || name.is_empty()
-                || name.starts_with('.')
-                || name.contains(['/', '\\'])
-            {
+            let (class, lib) = match name.strip_prefix("cyclone/") {
+                Some(c) => (c, None),
+                None => match lib_prefixed_class(name) {
+                    Some((lib, c)) => (c, Some(lib)),
+                    None => (name, None),
+                },
+            };
+            if class.is_empty() || class.starts_with('.') || class.contains(['/', '\\']) {
                 continue;
             }
-            seen.push(name);
+            match wanted.iter_mut().find(|(c, _)| *c == class) {
+                Some((_, by)) => by.push(lib),
+                None => wanted.push((class, vec![lib])),
+            }
+        }
+        // the names a descriptor was taken for by a bare box or a `<lib>/` box of its library, each once
+        let mut found: Vec<&str> = Vec::new();
+        // each dir's entry names, read once, when the first name is searched for
+        let mut listings: Option<Vec<Vec<std::ffi::OsString>>> = None;
+        for (name, by) in wanted {
             if listings.is_none() {
                 listings = Some(
                     dirs.iter()
@@ -1038,7 +1063,6 @@ impl ExtClass {
             else {
                 continue;
             };
-            found.push(name);
             let shown = path.display();
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read the descriptor '{}': {}", shown, e))?;
@@ -1048,6 +1072,15 @@ impl ExtClass {
                     "{}: descriptor of `{}`: key `class`: the file is named for the class `{}`",
                     shown, cls.name, name
                 ));
+            }
+            // only `<lib>/` boxes of another library name the class: Pd would not find this file for them
+            let lib = cls.library_name();
+            if by.iter().all(|b| b.is_some_and(|l| l != lib)) {
+                continue;
+            }
+            let bare = names.contains(&name);
+            if bare || by.iter().any(|b| *b == Some(lib)) {
+                found.push(name);
             }
             cls.kind().map_err(|e| format!("{}: {}", shown, e))?;
             // the built-in descriptor itself (a directory holding a copy of `externals/descriptors/`): the class stays
@@ -1071,13 +1104,10 @@ impl ExtClass {
                 reg.insert(0, Box::leak(Box::new(cls)));
             }
         }
-        // a box written bare is the external even where pdlang has a kernel of the name; `cyclone/<class>` is not
+        // a box written bare, or `<lib>/<class>` of the class's library, is the external even where pdlang has a kernel
+        // of the name; `cyclone/<class>` is not
         crate::cyclone_classes::set_ext_path_classes(
-            found
-                .into_iter()
-                .filter(|n| names.contains(n))
-                .map(str::to_string)
-                .collect(),
+            found.into_iter().map(str::to_string).collect(),
         );
         Ok(warnings)
     }
@@ -1164,6 +1194,23 @@ impl ExtClass {
 }
 
 /// The entry names of the `--ext-path` directory `dir`.
+/// A box name `<lib>/<class>` split into `(lib, class)`: one `/`, neither part empty, no `\`, `<lib>` not starting with a
+/// dot. Pd searches its path for `<lib>/<class>`, the external `<class>` in the folder of the library `<lib>`, and the
+/// class it loads takes the longer name too (src/m_class.c:467-478 at f009fd8d): such a box is the class `<class>` of
+/// that library. `None` for any other name.
+pub(super) fn lib_prefixed_class(name: &str) -> Option<(&str, &str)> {
+    let (lib, class) = name.split_once('/')?;
+    if lib.is_empty()
+        || class.is_empty()
+        || lib.starts_with('.')
+        || class.contains(['/', '\\'])
+        || lib.contains('\\')
+    {
+        return None;
+    }
+    Some((lib, class))
+}
+
 fn dir_listing(dir: &str) -> Result<Vec<std::ffi::OsString>, String> {
     let err = |e: std::io::Error| format!("cannot list the --ext-path directory '{}': {}", dir, e);
     std::fs::read_dir(dir)

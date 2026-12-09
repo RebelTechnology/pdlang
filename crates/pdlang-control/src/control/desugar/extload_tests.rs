@@ -1,0 +1,135 @@
+//! The load-time `loadbang` call of a C external, and the library prefix `<lib>/<class>`, in libpd / pdlang mode.
+use super::super::lib_prefixed_external;
+use super::*;
+use crate::control::*;
+use crate::pdparse::CompatMode;
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+/// A descriptor of ELSE's `lb` (one bang outlet, a `loadbang` method), under the class name `name` and library `lib`.
+fn lb_desc(name: &str, lib: &str) -> String {
+    format!(
+        "class              {name}\nsetup              {name}_setup\n\
+         library            {lib} 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
+         pd                 0.56-5 f009fd8d  shim 1\ncreation           A_GIMME\ninlets             c\n\
+         outlets            c:bang\nmethods            bang anything loadbang(F) click(fffff)\nsize               88\n\
+         heap_ctor          const 0\nheap_msg           0\nclocks             1\nalloc_in_perform   no\n\
+         emits_from_perform no\nvariadic           none\n\
+         sends              bang=0:1 anything=0:1 loadbang=0:1 click=0:1\n",
+        name = name,
+        lib = lib,
+        sha = "0".repeat(64)
+    )
+}
+
+/// Write the descriptors to a directory of their own and load them for the box names `names`.
+fn load(tag: &str, descs: &[(&str, String)], names: &[&str]) {
+    let d = std::env::temp_dir().join(format!("pdlang_extload_{}_{}", tag, std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    for (n, t) in descs {
+        std::fs::write(d.join(format!("{}.desc", n)), t).expect("write");
+    }
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], names).expect("loads");
+}
+
+fn pt(body: &str, mode: CompatMode) -> Patch {
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+    p.compat = mode;
+    p
+}
+
+/// `[loadbang] -> [print a]`, `[<class>] -> [print b]`, `[loadbang] -> [print c]`.
+fn three(class: &str) -> String {
+    format!(
+        "#X obj 10 10 loadbang;\n#X obj 10 40 print a;\n#X obj 90 10 {};\n#X obj 90 40 print b;\n\
+         #X obj 170 10 loadbang;\n#X obj 170 40 print c;\n\
+         #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+        class
+    )
+}
+
+#[test]
+fn an_external_with_a_loadbang_method_becomes_a_loadbang_at_its_index() {
+    load("one", &[("pextlb", lb_desc("pextlb", "else"))], &["pextlb"]);
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = lower_ext_loadbang(&pt(&three("pextlb"), mode));
+        let at = p.node(2).expect("node 2");
+        assert_eq!((at.kind, at.name.as_str()), (NodeKind::Object, "loadbang"), "{:?}", mode);
+        let ext = p.nodes.iter().find(|n| n.name == "pextlb").expect("the external");
+        assert!(ext.index > 5, "moved to a new index: {}", ext.index);
+        let msg = p
+            .nodes
+            .iter()
+            .find(|n| n.kind == NodeKind::Placeholder && n.body == ["loadbang", "0"])
+            .expect("the call");
+        let has = |s: usize, d: usize| p.edges.iter().any(|e| e.src_node == s && e.dst_node == d);
+        assert!(has(2, msg.index) && has(msg.index, ext.index), "{:?}", p.edges);
+        // the external's own edge moved with it
+        assert!(has(ext.index, 3));
+        assert!(!has(2, 3));
+        // the patch's other boxes are unchanged
+        assert_eq!(p.node(0).map(|n| n.name.as_str()), Some("loadbang"));
+        assert_eq!(p.node(4).map(|n| n.name.as_str()), Some("loadbang"));
+    }
+}
+
+#[test]
+fn hvcc_mode_and_a_patch_without_one_are_unchanged() {
+    load("none", &[("pextlb2", lb_desc("pextlb2", "else"))], &["pextlb2"]);
+    let hv = pt(&three("pextlb2"), CompatMode::Hvcc);
+    assert_eq!(lower_ext_loadbang(&hv), hv);
+    let plain = pt(&three("print"), CompatMode::Pdlang);
+    assert_eq!(lower_ext_loadbang(&plain), plain);
+}
+
+#[test]
+fn a_box_with_its_library_prefix_is_the_class() {
+    load(
+        "pfx",
+        &[("pextlbp", lb_desc("pextlbp", "else"))],
+        &["else/pextlbp"],
+    );
+    assert!(is_lowered_external("pextlbp"));
+    assert_eq!(lib_prefixed_external("else/pextlbp"), Some("pextlbp"));
+    // another library's prefix, a nested path and an empty part are not
+    for other in ["cyc/pextlbp", "else/x/pextlbp", "/pextlbp", "else/"] {
+        assert_eq!(lib_prefixed_external(other), None, "{}", other);
+    }
+    // the box is renamed in the pd modes, kept in hvcc mode
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = else_knob_as_knob(&pt(&three("else/pextlbp"), mode));
+        assert_eq!(p.node(2).map(|n| n.name.as_str()), Some("pextlbp"), "{:?}", mode);
+    }
+    let hv = pt(&three("else/pextlbp"), CompatMode::Hvcc);
+    assert_eq!(
+        else_knob_as_knob(&hv).node(2).map(|n| n.name.as_str()),
+        Some("else/pextlbp")
+    );
+}
+
+/// A box `<lib>/<class>` loads the descriptor of `<class>` only when its library is `<lib>`: Pd would not find the file
+/// in another library's folder.
+#[test]
+fn a_prefix_of_another_library_loads_nothing() {
+    load(
+        "other",
+        &[("pextlbo", lb_desc("pextlbo", "cyclonex"))],
+        &["else/pextlbo"],
+    );
+    assert!(ext_class("pextlbo").is_none());
+    assert_eq!(lib_prefixed_external("else/pextlbo"), None);
+}
+
+/// A bare box and a prefixed box of one class in one patch: both are the external.
+#[test]
+fn a_bare_and_a_prefixed_box_share_the_descriptor() {
+    load(
+        "both",
+        &[("pextlbb", lb_desc("pextlbb", "else"))],
+        &["pextlbb", "else/pextlbb", "other/pextlbb"],
+    );
+    assert!(is_lowered_external("pextlbb"));
+    assert!(crate::cyclone_classes::is_ext_path_class("pextlbb"));
+    assert_eq!(lib_prefixed_external("else/pextlbb"), Some("pextlbb"));
+    assert_eq!(lib_prefixed_external("other/pextlbb"), None);
+}
