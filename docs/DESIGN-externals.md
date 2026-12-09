@@ -545,6 +545,17 @@ outlet, when that count is not one constant; the reader refuses `c:list`, `c:lis
 untyped outlet (`outlet_new(.., 0)`, `c:anything`) that sent one atom for every call whose message carried at most one is
 written `c:list1` (`scale`); a class with a `list` method and a `c:list1` outlet sends a list as long as the one it got
 (`ExtClass::sends_the_list_it_got`), so the queue refuses a list of two or more floats into it (`PD_EXT_LONG_LIST_REFUSAL`).
+A float outlet (`outlet_new(.., &s_float)`) out of which the class sends lists (`outlet_list`, ELSE's `noteinfo`) is written
+by what it sends: `c:list<N>` when every message from it has the same N >= 2 atoms; one that also sends a bang, a float or a
+list of another length is refused, naming the outlet and the lengths.
+
+A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
+`\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
+method of that name), and the empty selector (`gensym("")`: ELSE's `separate`) is `""` (`ext_descgen.py` `escape_selector`,
+`ext.rs` `unescape_selector`). The reader keeps the selector itself, so a forwarding inlet finds its method by name and every
+method keeps its index in the shim's table (`ExtClass::table_methods`); a `\` that starts no `\xHH`, a lone `"` and bytes
+that are not UTF-8 are refused. The generator reads the driver's rows split at newlines only and a description's words at
+single spaces, so a selector holding another whitespace byte stays one word.
 
 ### 2.4 The handle and the state block
 
@@ -680,7 +691,8 @@ and `perform` (**perform context**, inside a unit call).
   unset, or the delay in Pd time units), and `ext_clock_sync` (`lower/queue_gen/ext.rs`) takes the clock's pending node off the
   list (`pdlang_q_unlink`) and queues a new one with `pdlang_q_ins` at `time + delay`: Pd's `clock_set` and `clock_unset`
   (`src/m_sched.c:88-95`), one function for both contexts. `pdlang_ext_set_systime` gives the shim the same logical time
-  before each entry, so `clock_getlogicaltime` and `clock_delay` read Pd's. A clock a `perform` sets with delay 0 is a node at
+  before each entry, so `clock_getlogicaltime` and `clock_delay` read Pd's; a method call sets it for every instance, one
+  with no clock too (ELSE's `elapsed` reads `clock_getlogicaltime` / `clock_gettimesince` with none). A clock a `perform` sets with delay 0 is a node at
   `A`: it runs at the next tick start before that tick's signal, ordered by time and then insertion among the other due nodes
   (`tabplay~`'s done clock is queued the same way, `build_pd_tabpdone_kernel`). A host message at a clock's tick start runs
   before the clock: `pdlang_q_ins_host` puts a host message before the equal-time nodes a signal-side clock queued.
@@ -750,6 +762,14 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `cyclone_prefixed_external` renames the box once the class is known), so a patch that writes only the prefixed name finds the descriptor; any other name with a path
   separator, or one that starts with a dot, is not searched for. libpd / pdlang mode only: hvcc mode loads nothing and
   refuses the class as before.
+- **A loaded class over pdlang's own kernel.** Pd loads an external for a class it does not have built in, so a bare box
+  name that a loaded descriptor describes is that external even where pdlang lowers a cyclone transcendental of the name
+  itself (`tanh~`, `atan2~`, `poltocar~`, `cartopol~`, the `UNOPS` of `crates/pdlang-control/src/cyclone_classes.rs`):
+  ELSE's `cartopol~` with ELSE's descriptor runs ELSE's C. `cyclone/<name>` keeps the kernel (its descriptor is not
+  searched for), and so does hvcc mode, which loads no descriptor. The load records the bare names it found a descriptor
+  for on its thread (`cyclone_classes::set_ext_path_classes`; the driver builds a patch's modes at once, a thread each), and
+  `is_cyclone_unop` / `is_cyclone_trig2` / `lower/signal.rs` `cyclone_unop` answer no for them. A patch with both spellings
+  loads the descriptor for the bare one, and the desugar's rename then makes the prefixed box that external too.
 - **The exact file name.** A descriptor is found by its exact file name, whatever the filesystem's case rule: each
   directory is listed once per compile (`read_dir`; one that cannot be listed is an error naming it), and a dir holds
   `<class>.desc` only when one of its entries has that name byte for byte (`desc_in_listing`). Opening

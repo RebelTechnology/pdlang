@@ -8,8 +8,8 @@
 #
 # `loop~` has two signal inlets (the transposition, the window size in samples) and two signal outlets (the phase, 0 to
 # 1, and the window it holds until the phase wraps). Each patch puts the phase on [dac~]'s left inlet and the window,
-# scaled by `*~ 0.004`, on its right one. No patch sends `set` or `bang`: a method call of a unit with signal outlets
-# is not lowered (the refusal is a driver test).
+# scaled by `*~ 0.004`, on its right one. No patch here sends `set` or `bang`: those method calls are cases/xmeth.mk's
+# rows.
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.
