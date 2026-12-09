@@ -1106,20 +1106,20 @@ fn a_message_into_the_main_inlet_of_a_float_method_class_is_refused_with_the_cla
     }
 }
 
-/// A message into an inlet of a lowered external that is not a float is a method call, refused naming the class and
-/// pointing at the message box's connection.
+/// A message that is not a float into a signal inlet of a lowered external past the first (a method call goes to the
+/// main inlet) is refused naming the class and pointing at the message box's connection.
 #[test]
 fn a_method_message_into_a_lowered_external_is_refused_with_the_class_named() {
     let d = Dir::new("ext_method");
-    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 noise~;\n#X msg 30 50 saturation 3;\n#X obj 30 70 bob~;\n#X obj 30 110 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 noise~;\n#X msg 30 50 saturation 3;\n#X obj 30 70 bob~;\n#X obj 30 110 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n#X connect 2 0 3 0;\n";
     d.write("m.pd", src);
     let (rc, out, err) = drive_in(&d, &["m.pd", "-o", "x.o"]);
     assert_eq!(rc, 1);
     assert!(out.is_empty());
     // the driver wraps a long message onto a note line
-    assert!(err.contains("into `bob~` (object 2) inlet 0"), "{}", err);
-    assert!(err.contains("methods of C externals are not"), "{}", err);
-    assert!(err.contains("lowered yet"), "{}", err);
+    assert!(err.contains("into `bob~` (object 2) inlet 1"), "{}", err);
+    assert!(err.contains("a signal inlet of a C external past"), "{}", err);
+    assert!(err.contains("[external-method]"), "{}", err);
     assert!(!d.files().contains(&"x.o".to_string()));
 }
 

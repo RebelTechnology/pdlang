@@ -929,14 +929,24 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   units of that segment where the order is modelled. The patch is cut like any patch with a unit, even when the sink is
   its only unit. Its message side (`avg~`'s `bang`) is a control call of the same instance, `pdlang_ext_call_f` as for
   `choice`; the ctx gains no cell for it (the sums live in the external's own struct in the shim heap).
-- **A float into an inlet is that inlet's constant signal; any other message is refused.** Pd's `inlet_float` on a
-  signal inlet (`src/m_obj.c` at f009fd8d, lines 126-131) sets the scalar the inlet reads when nothing is connected, for
-  the main inlet (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)` alike. The lowering gives such
-  an inlet the message-driven `sig~` the FFT units get, so `bob~`'s three inlets take floats. A symbol, a list, a bang
-  or a method message (`saturation 3`) is a method call of the C class, which needs the control seam: the patch is
-  refused, naming the class (`... into `bob~` (node N) inlet I: the message `saturation 3` is not a float, so it is a
-  method call of the C external, and methods of C externals are not lowered yet`). A float into an inlet that also has
-  a signal connection keeps the control check's refusal. The exception is the main inlet of a class with a float method
+- **A float into a signal inlet is that inlet's constant signal; another message into the main inlet is a method
+  call.** Pd's `inlet_float` on a signal inlet (`src/m_obj.c` at f009fd8d, lines 126-131) sets the scalar the inlet reads
+  when nothing is connected, for the main inlet (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)`
+  alike. The lowering gives such an inlet the message-driven `sig~` the FFT units get, so `bob~`'s three inlets take
+  floats. A message into the main inlet that is not a float (`saturation 3`, `clear`, `set 2`, a bang from a
+  `loadbang`) is a call of the C class's method on the run-time queue, the same `pdlang_ext_call_f` of the unit's own
+  instance a control class gets (below), with the method index and float arguments picked by Pd's rules; it runs in
+  control time before the next tick's `perform`, as Pd's `sched_tick` runs the messages due before `dsp_tick`
+  (`src/m_sched.c`), so that tick's signal sees what the method changed. A unit's signal outlets are not arms of the
+  call. A message the class has no method for (`clear` into `lrshift~`, a bang into `delta~`) calls nothing: the queue
+  posts Pd's `<class>: no method for '<selector>'` (`pd_defaultanything`) as an `error` print. Any message into a
+  control inlet of a unit (a `floatinlet_new` inlet, `c:float`: `lastvalue~`'s) is the queue's write into the object, as
+  for a control class. Still refused, naming the class: a message with a symbol argument (`set foo`; run-time symbols
+  into C externals are not lowered), a message that is not a float into a signal inlet past the first (Pd's inlet
+  posts `inlet: expected 'signal'`), and a float or list of floats that reaches the main signal inlet beside a method
+  call of the same message box (`saturation 2, 0.5`: Pd sets the scalar, which the queue does not). A float into an
+  inlet that also has a signal connection keeps the control check's refusal (`... into the signal-only object ...`; a
+  mixed class's queue drops it). The exception is the main inlet of a class with a float method
   (`change~`, `overdrive~`, `mstosamps~`, `sampstoms~`: the descriptor's `methods` holds `float`): a float there is a call of
   that method, not a constant signal, so any edge into inlet 0 that is not a signal is refused naming the class (`... into
   `change~` (node N) inlet 0: the main inlet of `change~` has a float method ... not lowered yet`), and so is an edge out of
