@@ -487,7 +487,16 @@ text the build reports when the queue does not take the patch (a loadbang `metro
 refusal, `a periodic / runtime-timed control object is outside the static loadbang schedule`), or, for a patch the queue takes before the static schedule is tried (an exposed host receive, a
 `tabwrite~`, ...), `static: static` (the static schedule builds a plan too) or `static: none` (it builds the patch
 with no plan: an `[r pin]` into a `metro` with `pin` exposed, which the static schedule keeps inert). After every
-other route `dev route` prints the one line.
+other route `dev route` prints the one line, but for the line below.
+
+The plan builds a patch no route takes once more, the static schedule then modelling the value classes it lifts (a
+`list` / `unpack` / `sel` / `route` whose output reaches a signal object), and reports the first build's refusal when
+that build refuses too. When it ran, a last line gives its own verdict from the same `ControlPlan::build` call, where
+that says more than the lines above: `lift: <route>` when it built the patch (the route above is its plan's: a loadbang
+`[list append 3 5]` -> `[list length]` into a `*~` in the pd modes prints `route: static` then `lift: static`), or
+`lift: refused: <text>` when its refusal is not the one printed above (a loadbang `[ft1 0.25(` into a lone `osc~ 440`
+in the pd modes: `route: refused:` the hidden `route`, then `lift: refused:` the `ft1` message). The lines above it and
+the exit status do not change.
 
 They also accept `-O0` .. `-O3` anywhere in their argv (the last one wins), with the driver's meaning and default (`-O2`).
 The `.ll` they write is printed after emission, so at `-O1` .. `-O3` it is the optimised IR. The library's plain `emit_native_object`,
