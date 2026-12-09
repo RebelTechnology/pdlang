@@ -956,10 +956,13 @@ impl<'a> Sim<'a> {
     /// static schedule does not model, by the user's class: what is refused is where Pd and hvcc differ or where Pd
     /// has no method (a console error), and no row measures it.
     /// - `f` / `float` / `i` / `int`: a bang or one float (Pd reads a list's first atom, hvcc the whole message).
-    /// - `sel` / `select` / `moses`: one float (Pd has no bang, list or symbol method for a float case).
+    /// - `sel` / `select` / `moses`: one float (Pd has no bang, list or symbol method for a float case); in the pd
+    ///   modes a `sel` / `select` also a `symbol` message (Pd's `sel1_symbol` / `sel2_symbol`, the switchcase's
+    ///   compare).
     /// - `spigot`: a bang or one float, and one float into its right inlet (Pd's float inlet).
     /// - `route`: a bang or floats (Pd and hvcc match the first atom and send the rest; a symbol takes Pd's
-    ///   `outlet_anything`).
+    ///   `outlet_anything`); in the pd modes any message, matched as Pd's `route` does ([`Sim::pd_route_static`] for a
+    ///   symbol case).
     /// - `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb`: one float (Pd's only method).
     /// - `clip` / `swap`: a bang or one float, and one float into a right inlet (Pd's float inlets; Pd spreads a
     ///   list over `clip`'s inlets, hvcc does not).
@@ -974,9 +977,9 @@ impl<'a> Sim<'a> {
     ///   inlets).
     /// - `list` (append, prepend, split, trim, length): a bang (Pd's empty list), floats, or a `list` selector and
     ///   floats into its left inlet, and the same into `append` / `prepend`'s right inlet; one float into `split`'s
-    ///   right inlet (Pd's float inlet). A symbol takes Pd's `_anything` methods, which no row measures, except in
-    ///   the pd modes a message holding one into `split` / `length` (the `simsym` rows: hvcc's `__list` splits and
-    ///   counts it as Pd's does at a point of at least 0). In hvcc
+    ///   right inlet (Pd's float inlet). In hvcc mode a symbol, which takes Pd's `_anything` methods, is refused; the
+    ///   pd modes take a message holding one into every type (the `simsym` and `absarg` rows: hvcc's `__list`
+    ///   combines, trims, splits and counts it as Pd's does, a split at a point of at least 0). In hvcc
     ///   mode a bang into `split` / `length` is refused too: hvcc's `__list` passes it by outlet 2 / counts it as 1,
     ///   where Pd's empty list splits at 0 / counts 0.
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
