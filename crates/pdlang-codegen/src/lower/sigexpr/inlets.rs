@@ -140,6 +140,7 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
         }
     };
     let mut f_inlets = Vec::new();
+    let mut i_inlets = false;
     let mut sigs = Vec::new();
     for k in 0..b.inlets {
         let kind = if k == 0 {
@@ -154,11 +155,16 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
         let fed = !into(k).is_empty();
         match kind {
             Some(VarKind::V) if fed && messages_only(k) => sigs.push(k),
-            Some(VarKind::F) if k > 0 => {
+            Some(kd @ (VarKind::F | VarKind::I)) if k > 0 => {
                 if !messages_only(k) {
+                    // A signal or a message other than a float: the box is unchanged (and refused by name).
                     return None;
                 }
-                f_inlets.push(k);
+                if kd == VarKind::F {
+                    f_inlets.push(k);
+                } else {
+                    i_inlets = true;
+                }
                 if fed {
                     sigs.push(k);
                 }
@@ -166,12 +172,13 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
             _ => {}
         }
     }
-    if !f_inlets.is_empty() && !b.exprs.iter().all(|e| f_vec_operands_only(e, false)) {
-        return None;
-    }
-    // A box whose `$f` inlets no message reaches keeps its refusal (each would read Pd's 0).
-    if !f_inlets.is_empty() && !f_inlets.iter().any(|k| sigs.contains(k)) {
-        return None;
+    // The `$v` spelling only where every `$f` is a vector operator's operand and no `$i` is read: the same values
+    // as the scalar read, and the IR the box had before scalar reads were built.
+    if i_inlets
+        || f_inlets.iter().all(|k| !sigs.contains(k))
+        || !b.exprs.iter().all(|e| f_vec_operands_only(e, false))
+    {
+        f_inlets.clear();
     }
     (!f_inlets.is_empty() || !sigs.is_empty()).then_some((f_inlets, sigs))
 }
