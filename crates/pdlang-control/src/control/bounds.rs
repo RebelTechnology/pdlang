@@ -13,6 +13,10 @@ mod bounds_slot_tests;
 #[path = "loopcells_tests.rs"]
 mod loopcells_tests;
 
+#[cfg(test)]
+#[path = "feedbound_tests.rs"]
+mod feedbound_tests;
+
 // ---- a timing bound for a metro-fed delay -------
 //
 // DESIGN-control-runtime §14a. The counting proof above has no notion of time: a
@@ -115,7 +119,8 @@ pub(super) fn feed_total_bound(targets: &[QTarget], d: u32) -> Option<u32> {
         let tg = &targets[t];
         let base = if t == 0 {
             1
-        } else if tg.delay.is_some() && tg.host.is_none() && tg.env.is_none() && tg.gui_in.is_none() {
+        } else if tg.delay.is_some() && tg.host.is_none() && tg.env.is_none() && tg.gui_in.is_none()
+        {
             0
         } else {
             memo[t] = Some(None);
