@@ -305,7 +305,7 @@ built before changes (FascinationMachine II keeps its plan without those host re
 `pipe`s; unit test `a_plan_without_host_receivers_wins_over_a_capped_pool`). Still refused, with their texts: a flushed delay no rule
 bounds (a flush dispatches every pending message, so a drop would change what it sends:
 `QUEUE_PD_SLOTS_REFUSAL`, whose text names the cap in force, `the run-time control queue cannot prove a bound of at
-most 256 pending messages on this delay (...)`, or `PD_PIPE_FLUSH_REFUSAL` for a `pipe`), and a delay the counting walk
+most 256 pending messages on this delay (...)`), and a delay the counting walk
 cannot follow.
 
 hvcc mode has the same last resort with hvcc's own pool: a delay no rule bounds by 8 keeps exactly 8 slots, hvcc's
@@ -356,9 +356,13 @@ So every message gets the slot the unrolled first-free search gave it, and `clea
 the renders and traces do not move. That order is Pd's wherever a plan admits a flush: Pd's `delay` holds one clock (a
 new message reschedules it, `src/x_time.c:84-91`) and has no `flush`; a `pipe` prepends each message to its hang list
 (`src/x_time.c:611-612`) and `pipe_flush` ticks the list's head until it is empty (`:618-621`, each `hang_tick` unlinking
-its hang, `:529-543`), newest first. Slot order is oldest first whenever no slot was reused, so the two agree only while
-at most one message is pending, and the plan refuses a flushed pd-mode `pipe` with a larger bound
-(`PD_PIPE_FLUSH_REFUSAL`, `control/build_queue.rs`); a flushed delay keeps at most 8 slots. The pending-bound fixed point
+its hang, `:529-543`), newest first, as `makenote_stop` does (`src/x_midi.c:910-921`). Slot order is oldest first
+whenever no slot was reused, so the two agree only while at most one message is pending: a flushed pd-mode `pipe` or
+`makenote` with a larger bound is newest-first (`QDelay::newest_first`, `control/build_queue.rs`). Its pool keeps a
+schedule number per slot after the node slot words (a counter word, then the slots of each such delay; the counter is
+written into the slot a schedule takes, then counts on, mod 2^32), and its flush, in rounds, frees and dispatches the
+used slot of the least `counter - 1 - number` until none is used (no flushed body reaches its own delay, so at most
+`slots` rounds); hvcc mode and every other delay keep the slot walk. A flushed delay keeps at most 8 slots. The pending-bound fixed point
 counts its rounds only for the delays that are not capped (a capped delay's count is the cap by construction):
 `(max(cap, 8) + 1)` rounds per such delay, plus 2. The counting walk gives up past `PEND_WALK_CAP_PD` (4096) pending
 on one delay, or past 16 times the cap when that is larger (`pend_walk_cap_pd`: 65536 at a cap of 4096, where 4096

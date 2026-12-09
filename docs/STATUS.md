@@ -370,7 +370,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `line~`'s right inlet as Pd's: the ramp time of the next float only, static and run-time | PASS |
 | A right inlet's method by name into the left inlet: `ft1` into `delay` / `metro` / `line` (no float argument: Pd's post), `bang2` into `timer` | PASS |
 | `makenote`'s `stop` (note-offs now, newest first) and `clear` (dropped) | PASS |
-| `makenote`'s `stop` on the run-time queue: Pd's order with one note pending only; a `metro`-fed one is refused | partial |
+| `makenote`'s `stop` on the run-time queue: Pd's newest-first order with any notes pending, a `metro`-fed one bounded | PASS |
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` run-time from a bounded argument | PASS |
 | An empty message box (libpd / pdlang): any message into it sends and posts nothing, static and run-time | PASS |
 | A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
@@ -450,7 +450,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external linking a library's shared source; a table its setup caches in a static, kept across patch starts; a native heap past 64 KB | PASS |
 | An inlet scalar from a C external's last float creation argument, wherever it is (`arglast`: ELSE's `glide~` `smooth~` `drive~` `power~`) | PASS |
 | An inlet scalar only a C external's constructor knows (`ctor`), the shim's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |
-| A float into such a `ctor` signal inlet of a C external (libpd / pdlang) | refused |
+| A float into such a `ctor` signal inlet of a C external (libpd / pdlang): Pd's scalar write, read from the next `perform` | PASS |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
@@ -489,6 +489,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bang~` beside a `; pd dsp 1` (a no-op while DSP runs) | PASS |
 | `bang~` beside a block unit; in a `block~` region (also in a plain sub-patch of it): once per run, at the next tick start, in DSP order | PASS |
 | `bang~` in a `switch~` canvas, a region of hop below one tick, or beside another message to `pd` (`; pd dsp 0`); a connection into it | refused |
+| The per-sample maths, Pd's 13 filters, `tabreceive~` `tabread~` `tabread4~` in a `switch~` canvas (libpd / pdlang): frozen while off | PASS |
+| `tabsend~` `tabosc4~` `r~` `line~` `env~` `snapshot~` and the delay-line classes in a `switch~` canvas | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`tests`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
@@ -502,6 +504,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pipe` / `delay` pending messages: libpd / pdlang size the pool to a proven bound (<= 64) with Pd's ms periods | PASS |
 | `pipe <symbol>` (libpd / pdlang): Pd's one-float pipe of delay 0 on the queue and the static schedule, without its `bad time delay value` post | PASS |
 | A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
+| A `pipe`'s `flush` on the run-time queue (libpd / pdlang): Pd's newest-first order, any pending count; a `metro`-fed flushed pipe bounded | PASS |
+| A flushed `pipe` whose output re-enters it during the flush (libpd / pdlang) | refused |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
 | A nonzero number as a `table` / `delwrite~` / `delread~` / `vd~` / `delread4~` name (libpd / pdlang): Pd's bad arguments | refused |
 | `delwrite~ 0` as Pd's line named `delwrite~` (libpd / pdlang); a reader named 0 (Pd: zeros) | PASS |

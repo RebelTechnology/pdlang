@@ -564,6 +564,7 @@ table):
 | 1 | i32 | hvcc mode only, the LAST word of the block (after `q_hcnt` and the env~ words): `q_free`, the first node of the free list (`-1` = none). libpd / pdlang mode keep `q_free` in word 0 instead (below) |
 | U | u32 | libpd / pdlang mode only, after the pd words: per `__delay`, in delay order, its used-slot bitmap of `ceil(slots / 32)` words (bit `s % 32` of word `s / 32` set while slot `s` holds a node; the bits past the last slot always set). A schedule takes the lowest free slot from it (docs/DESIGN-delay.md section 11, "The pool as data") |
 | N | i32 | libpd / pdlang mode only: per node, the slot of its delay's pool it was last scheduled into (0 at init); a dispatch frees that slot when it still holds the node |
+| 1 + F | u32 | libpd / pdlang mode only, with a newest-first pool (a flushed `pipe` / `makenote` that may hold more than one message, `QDelay::newest_first`): the schedule counter (0 at init), then per such delay in delay order one word per slot, the schedule number of the slot's node (the counter's value when a schedule took the slot); its flush sends the used slots newest first by it. None without such a pool |
 | 2 x M | ptr | ctx ABI, after every other word: per run-time table of 256 points or more (M of them, plan order), its block's base-pointer word (two words, `align 4`); `pdlang_init_blocks` stores the block's base there and the queue functions load it |
 
 **hvcc mode's queue is hvcc's `HvMessageQueue`.** A pool of the N nodes, a free list and a

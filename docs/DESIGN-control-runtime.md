@@ -941,8 +941,11 @@ lower `bang~` as Pd's per-tick clock instead (`strict_tests.rs` `bang_tilde_lowe
 **`pipe` under `-fcompat=libpd`.** A user `pipe`'s `__delay` takes Pd's `pipe_list` instead of hvcc's copy of
 the whole message (`qsim.rs` `pd_pipe_msg`; the rule and its Pd source lines are in `docs/DESIGN-pd-ticks.md`, "`pipe`
 bang as built"): the slot's stored float is a state cell of the `__delay` node; a bang schedules it, a float or an
-all-float list stores atom 0 (atom 1 first sets the ms), the delay inlet takes a float only. Any other selector, and a
-`flush` while more than one message may be pending, is refused. makenote.pd's inner `pipe` keeps hvcc's `__delay`.
+all-float list stores atom 0 (atom 1 first sets the ms), the delay inlet takes a float only. Any other selector is
+refused. makenote.pd's inner `pipe` keeps hvcc's `__delay`. A `flush` (a makenote's `stop`, too) sends the pending
+messages newest first, as Pd's LIFO hang list (`pipe_flush`, `makenote_stop`): a pool that may hold more than one
+message (`QDelay::newest_first`) keeps each slot's schedule number, and its flush walks the used slots by it, newest
+first; every other flush, and every flush in hvcc mode (hvcc's `cDelay_onMessage`), walks the slots in slot order.
 
 At compile time each dispatch TARGET — the loadbang, and each `__delay`'s output for each message shape — becomes a
 body: the depth-first propagation from that outlet, hvcc's call order, with message TYPES known and float VALUES
@@ -2548,7 +2551,11 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
    delay's pool is `max(8, bound)` slots (`QDelay::slots`), its bound proven by the same rules, accepted up to
    the pool cap (`PD_DELAY_SLOTS_MAX`, 256 by default, `--max-pending-messages=<n>`). A delay that no timing rule
    bounds keeps its counting bound if that is at most the cap. A
-   flushed delay keeps 8 (the counting walk dispatches a flush 8 times). Above the cap, or with no bound, the delay
+   flushed delay keeps 8 (the counting walk dispatches a flush 8 times). A flush only lowers its delay's pending count
+   when the flushed bodies touch neither the delay nor a delay that schedules on it (no schedule, flush or period
+   write, directly or through a flush): such a delay takes the timing rules' bound of the plan without its flushes
+   (`build_queue.rs` `flush_dropped`; a metro-fed flushed `pipe` or `makenote` is bounded as unflushed; hvcc mode keeps
+   its refusal). Above the cap, or with no bound, the delay
    keeps a capped pool of the cap's slots (`delay-pool-cap`, docs/DESIGN-delay.md section 11), or, flushed, the patch
    is refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text, naming the cap in force; hvcc mode keeps
    `QUEUE_SLOTS_REFUSAL` for a flushed delay and caps every other at hvcc's 8, dropping silently). Every pool that fitted

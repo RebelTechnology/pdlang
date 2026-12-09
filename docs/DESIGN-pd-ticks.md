@@ -309,8 +309,9 @@ The code (libpd mode only; hvcc mode is unaffected):
 the tick").
 - **The static schedule** never lowers `pipe` (section "Step 1 as built", corrections), so nothing changes there.
 - **Refused in libpd mode**, with a clang-style error naming the `pipe`: any other message into the left inlet (a symbol,
-  `list ...` with a symbol, `stop`, ...; `PD_PIPE_MSG_REFUSAL`) and, on the queue, a `flush` of a pipe that may hold
-  more than one message (`PD_PIPE_FLUSH_REFUSAL`; slot order and Pd's newest-first order agree only for one).
+  `list ...` with a symbol, `stop`, ...; `PD_PIPE_MSG_REFUSAL`). On the queue a `flush` of a pipe that may hold more
+  than one message sends them newest first, by the schedule number its pool keeps per slot (`QDelay::newest_first`,
+  docs/DESIGN-delay.md section 11).
   A pipe with more than one creation arg (several slots) is refused in both modes.
 
 Measured: j106h, j106b and the probes p2-p4 are inf vs libpd at 48 and 44.1 kHz, block 64; p1 (a 2-slot
