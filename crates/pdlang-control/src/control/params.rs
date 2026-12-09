@@ -14,7 +14,7 @@ use super::{
     LIB_POLYTOUCHIN, LIB_POLYTOUCHOUT, LIB_TOUCHIN, LIB_TOUCHOUT, MIDI_OUT_SIGNAL_REFUSAL,
     MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL, MIDI_SIGNAL_REFUSAL, PD_LIB_BENDOUT,
     PD_LIB_CTLOUT, PD_LIB_MIDIOUT, PD_LIB_NOTEOUT, PD_LIB_PGMOUT, PD_LIB_POLYTOUCHOUT,
-    PD_LIB_TOUCHOUT, PD_PIPE_FLUSH_REFUSAL, PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL,
+    PD_LIB_TOUCHOUT, PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL,
     QUEUE_BINOP_REFUSAL, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL,
     QUEUE_PD_SLOTS_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
@@ -1727,7 +1727,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 32] = [
+const QUEUE_NEW: [&str; 31] = [
     // A `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
     // A user MIDI receive coupled to the signal graph.
@@ -1761,7 +1761,6 @@ const QUEUE_NEW: [&str; 32] = [
     QUEUE_ARGS_REFUSAL,
     // Pd mode's `pipe` (never produced in hvcc mode).
     PD_PIPE_MSG_REFUSAL,
-    PD_PIPE_FLUSH_REFUSAL,
     // Pd mode's pending-bound refusal (never produced in hvcc mode).
     QUEUE_PD_SLOTS_REFUSAL,
     // An `expr` in a patch only the queue lowers. The queue lowers it;

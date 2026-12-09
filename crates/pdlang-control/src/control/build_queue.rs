@@ -22,7 +22,7 @@ use super::{
     InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape,
     QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX,
     HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
-    MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE, QUEUE_FLUSH_REFUSAL,
+    MIDI_IN_RECEIVERS, PD_LINE_CELLS, QE, QUEUE_FLUSH_REFUSAL,
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
@@ -1317,6 +1317,7 @@ fn bq_delays(
                 bound: 0,
                 slots: HV_DELAY_SLOTS as u32,
                 flushed: false,
+                newest_first: false,
                 capped: None,
                 silent_cap: None,
             });
@@ -1324,9 +1325,8 @@ fn bq_delays(
     }
     // Under -fcompat=libpd, the delays of a user `pipe` take Pd's `pipe_list`
     // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
-    // has another origin and keeps hvcc's `__delay`: a pd-mode `makenote`'s `stop` (`msg::pd_makenote_method`, a `flush`)
-    // sends its note-offs in slot order, Pd's newest-first order only while at most one note is pending (Pd's
-    // `pipe` rule would refuse the flush past one, `PD_PIPE_FLUSH_REFUSAL`, and cannot bound a `metro`-fed one).
+    // has another origin and keeps hvcc's `__delay`; a pd-mode `makenote`'s `stop` (`msg::pd_makenote_method`, a `flush`)
+    // sends its note-offs newest first as a flushed `pipe` does (`QDelay::newest_first`, set with the bounds).
     let pd_pipe: HashSet<u32> = if patch.compat.follows_pd() {
         delays
             .iter()
@@ -3429,12 +3429,16 @@ fn bq_delay_bounds(
         } else {
             delay_slot_count(*b, pd_mode) as u32
         };
-        // Pd flushes a pipe newest first (`x_time.c:618-621`, a LIFO hang list); the
-        // queue's Flush walks the slots, which is the same order only while at most one message is pending.
-        if pd_pipe.contains(&(d as u32)) && delays[d].flushed && *b > 1 {
-            let n = patch.node(delays[d].origin).expect("delay origin");
-            return Err(cerr(n, PD_PIPE_FLUSH_REFUSAL));
-        }
+        // Pd flushes a pipe (`pipe_flush`, `x_time.c:618-621`) and stops a makenote (`makenote_stop`,
+        // `x_midi.c:910-921`) newest first, over a LIFO hang list; the slot walk is that order only while at most one
+        // message is pending, so a pool that may hold more flushes by its slots' schedule numbers.
+        delays[d].newest_first = delays[d].flushed
+            && *b > 1
+            && (pd_pipe.contains(&(d as u32))
+                || (pd_mode
+                    && patch
+                        .node(delays[d].origin)
+                        .is_some_and(|o| o.kind == NodeKind::Object && o.name == "makenote")));
         // The counting walk dispatches a flush 8 times (pend_walk), so a flushed delay keeps 8 slots.
         if delays[d].flushed && *b > HV_DELAY_SLOTS as u32 {
             let n = patch.node(delays[d].origin).expect("delay origin");

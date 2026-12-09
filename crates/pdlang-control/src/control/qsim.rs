@@ -891,12 +891,6 @@ pub(crate) const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=libpd or pdlang, a 
      float, a list of floats, `flush` or `clear` (Pd stores a symbol as 0 and refuses any other selector) is not \
      lowered";
 
-/// A pd-mode `pipe` that is flushed while more than one message may be pending (Pd's
-/// `pipe_flush` sends the newest first, `x_time.c:618-621`; the queue flushes in hvcc's slot order).
-pub(crate) const PD_PIPE_FLUSH_REFUSAL: &str =
-    "under -fcompat=libpd or pdlang, a `flush` into a `pipe` that may hold more than one \
-     pending message (Pd sends the newest first, hvcc's queue in slot order) is not lowered";
-
 /// One atom of a send's EXACT key: a bang, a symbol, a constant float's bits, or a run-time
 /// float as the index of its first occurrence among the message's run-time floats (a proc parameter).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
