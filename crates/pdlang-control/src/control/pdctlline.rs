@@ -24,9 +24,11 @@
 //! that close below a tick end.
 //!
 //! The static loadbang schedule (`Sim`, the pd modes) models the same object as a value class: a `line` that the
-//! loadbang instant and `del` bangs feed outputs Pd's values at compile time ([`PdLineSt`], the same functions), and each grain tick
+//! loadbang instant, `del` bangs and grain ticks feed outputs Pd's values at compile time ([`PdLineSt`], the same functions), and each grain tick
 //! is a scheduled dispatch of the schedule (as a `del` bang is) whose ops carry what the tick's value does to the
-//! signal graph. A tick's re-arm ms is the same rounded-up f32 as the queue's.
+//! signal graph. A tick's re-arm ms is the same rounded-up f32 as the queue's. A tick that reaches a `line` (another
+//! line, or a chain back into its own) feeds it as a `del` bang does: a jump outputs at the tick's time, a ramp arms
+//! the fed line's ticks as children of that tick.
 
 use super::sim::{Sim, MAX_LINE_DISPATCHES};
 use super::{cerr, pd_time_u, Arg, CtlOp, Dispatch, MAtom, Node, PD_UNITS_PER_MS};
@@ -139,12 +141,6 @@ pub(super) fn pd_line_text(f: f32, grain: f32) -> String {
 /// Pd's `DEFAULTLINEGRAIN` (`x_time.c`): the grain a `line` arms its clock with when its own is `<= 0`.
 const PD_LINE_DEFAULT_GRAIN: f32 = 20.0;
 
-/// The refusal of a message into a `line` on the static schedule from a line's grain tick (a line's output fed into
-/// a line, itself or another): only the loadbang instant and `del` bangs feed one there.
-pub(super) const LINE_DEL_REFUSAL: &str =
-    "a control `line` reached from a line's grain tick is not modelled by the static loadbang schedule \
-     (only the loadbang instant and del bangs feed one)";
-
 /// The refusal of a message a static-schedule `line` has no method for (Pd posts an error).
 pub(super) const LINE_MSG_REFUSAL: &str =
     "a bang, a symbol other than `stop` / `set <f>`, or a list holding one into `line` (vanilla Pd posts \
@@ -217,8 +213,8 @@ impl Sim<'_> {
         self.disp_now[k]
     }
 
-    /// Is the instant `cur` a modelled `line`'s grain tick? A message into a line from one is refused
-    /// ([`LINE_DEL_REFUSAL`]); what else a tick reaches is folded as a `del` bang's dispatch folds it (`Sim::folds_at`).
+    /// Is the instant `cur` a modelled `line`'s grain tick? A `del` such a tick reaches may also be reached from
+    /// another instant (`Sim::send_del`): the plan fires both in Pd's order.
     pub(super) fn at_line_tick(&self, cur: Option<usize>) -> bool {
         cur.is_some_and(|k| self.is_pd_line(self.disp[k].0.del_node))
     }
@@ -282,13 +278,12 @@ impl Sim<'_> {
         ops: &mut Vec<CtlOp>,
         depth: usize,
     ) -> Result<(), String> {
-        // A `del` bang's instant feeds a line as the loadbang's does: the plan fires its dispatches in Pd's order
-        // (`bmc_dispatches`), so every tick before the bang has fired and the line's pending tick is the one Pd's
-        // `clock_delay` / `clock_unset` would cancel. A grain tick's instant does not (a line's output fed back into
-        // a line: a chain the schedule does not bound).
-        if self.at_line_tick(cur) {
-            return Err(cerr(n, LINE_DEL_REFUSAL));
-        }
+        // A `del` bang's or a line's grain tick's instant feeds a line as the loadbang's does: the plan fires its
+        // dispatches in Pd's order (`bmc_dispatches`), so every tick before the instant has fired and the line's
+        // pending tick is the one Pd's `clock_delay` / `clock_unset` would cancel. A ramp armed from a tick is a
+        // child dispatch of it, ordered by its time as any other; a chain of lines (one feeding itself through a
+        // later tick included) is bounded by `MAX_LINE_DISPATCHES` (`LINE_TICKS_REFUSAL`), and a synchronous loop
+        // back into a line by `MAX_DEPTH_SIM`.
         if let std::collections::hash_map::Entry::Vacant(e) = self.pd_lines.entry(node) {
             let (f, grain) = pd_line_creation(n).ok_or_else(|| cerr(n, LINE_MSG_REFUSAL))?;
             e.insert(PdLineSt::new(f, grain));

@@ -3,7 +3,7 @@
 //! that models the lifted classes (so no patch an earlier route builds changes route). hvcc mode keeps the class
 //! refused, and so does every shape a tick reaches that the del dispatches do not fold. The renders against libpd:
 //! `tests/patches/linestatic/` (rows of `tests/cases/linestatic.mk`).
-use super::super::pdctlline::{LINE_DEL_REFUSAL, LINE_MSG_REFUSAL, LINE_TICKS_REFUSAL};
+use super::super::pdctlline::{LINE_MSG_REFUSAL, LINE_TICKS_REFUSAL};
 use super::super::*;
 use crate::pdparse::CompatMode;
 
@@ -270,22 +270,24 @@ fn a_lifted_class_a_grain_tick_reaches_is_folded_at_the_tick() {
                 .expect_err("refused");
             assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
         }
-        // A line fed from a line's grain tick (the first line's values into a second): only the loadbang instant
-        // and del bangs feed one. The loadbang instant's own output into the second line is modelled; the first
-        // tick's is refused.
+        // A line fed from a line's grain tick (the first line's values into a second, no ramp time): the second
+        // jumps to each value at the tick's time (`line_float` with no ramp time unsets its clock and outputs), so
+        // the plan is the first line's alone, its ticks and values, the second scheduling nothing.
         let p = pt(
             "#X obj 0 0 loadbang;\n#X msg 0 0 0 \\, 1 50;\n#X obj 0 0 line 0 10;\n#X obj 0 0 line 0 10;\n\
              #X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
              #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
             mode,
         );
-        let e = lifted(&p).expect_err("refused");
-        assert!(
-            e.contains(LINE_DEL_REFUSAL) && e.contains("(node 3)"),
-            "{}",
-            e
-        );
-        assert!(ControlPlan::build(&p)
+        let plan = static_plan(&p);
+        let one = static_plan(&pt(&chain("0 10", "0 \\, 1 50"), mode));
+        assert_eq!(timeline(&plan), timeline(&one), "{:?}", mode);
+        assert_eq!(times_ms(&plan), times_ms(&one), "{:?}", mode);
+        assert_eq!(plan.dispatches.len(), 5, "{:?}", mode);
+        // hvcc mode keeps the class refused.
+        let mut h = p.clone();
+        h.compat = CompatMode::Hvcc;
+        assert!(ControlPlan::build(&h)
             .expect_err("refused")
             .contains(NOT_MODELLED));
     }
@@ -636,5 +638,247 @@ fn hvcc_mode_keeps_the_refusal_of_a_del_fed_line() {
         let p = row(name, CompatMode::Hvcc);
         let e = ControlPlan::build(&p).expect_err("hvcc mode refuses");
         assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
+    }
+}
+
+/// A committed row patch of `tests/patches/linel/` (a line fed from a line's grain ticks).
+fn lnl(name: &str, mode: CompatMode) -> Patch {
+    let path = format!(
+        "{}/../../tests/patches/linel/{}.pd",
+        env!("CARGO_MANIFEST_DIR"),
+        name
+    );
+    let src = std::fs::read_to_string(&path).expect("the row patch");
+    let mut p = crate::pdtree::parse_patch_file(&path, &src).expect("parses");
+    p.compat = mode;
+    insert_binop_vars(&p)
+}
+
+/// Each print of `ops` as `LABEL value` (a bang as `LABEL bang`).
+fn printed(ops: &[CtlOp]) -> Vec<String> {
+    ops.iter()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => Some(match atoms.as_slice() {
+                [MAtom::F(v)] => format!("{} {}", label, v),
+                [MAtom::Bang] => format!("{} bang", label),
+                a => format!("{} {:?}", label, a),
+            }),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Per dispatch in Pd's delivery order: its Pd time in ms, the node whose clock it is, and what it prints.
+fn print_timeline(plan: &ControlPlan) -> Vec<(f64, usize, Vec<String>)> {
+    let ticks = plan.pd_ticks.as_ref().expect("a pd-mode static plan");
+    ticks
+        .ord
+        .iter()
+        .zip(times_ms(plan))
+        .map(|(&i, t)| {
+            let d = &plan.dispatches[i];
+            (t, d.del_node, printed(&d.ops))
+        })
+        .collect()
+}
+
+#[test]
+fn a_line_jumps_to_each_value_a_ticks_line_sends_it() {
+    // [200, 400 50( -> A [line 0 10] -> B [line 0 5]: no ramp time reaches B, so each of A's values jumps B at
+    // A's instant (B's print first: Pd's outlet order) and B schedules nothing.
+    for mode in PD_MODES {
+        let plan = static_plan(&lnl("lnl_a_jump", mode));
+        assert_eq!(
+            printed(&plan.root_ops),
+            ["B 200", "A 200", "B 200", "A 200"],
+            "{:?}",
+            mode
+        );
+        let tl = print_timeline(&plan);
+        assert_eq!(tl.len(), 5, "{:?}", mode);
+        for (k, (t, node, p)) in tl.iter().enumerate() {
+            let v = 200 + 40 * (k + 1);
+            assert_eq!(
+                (*t, *node, p.clone()),
+                (
+                    10.0 * (k + 1) as f64,
+                    2,
+                    vec![format!("B {}", v), format!("A {}", v)]
+                ),
+                "{:?}",
+                mode
+            );
+        }
+    }
+}
+
+#[test]
+fn a_ramp_started_from_a_tick_has_its_own_ticks_in_pds_order() {
+    // A [line 0 10] ramps 200 -> 400 over 60 ms; each of its values, as `v 25`, starts a 25 ms ramp of B [line 0 7]:
+    // B ticks 7 ms after each of A's instants, its next tick cancelled by A's following one (`line_float` re-arms
+    // the clock), and after A's last (60 ms) B runs to 400 at 85 ms, the last tick re-armed with the 4 ms left.
+    for mode in PD_MODES {
+        let plan = static_plan(&lnl("lnl_b_ramp", mode));
+        let tl = print_timeline(&plan);
+        let times: Vec<f64> = tl.iter().map(|e| e.0).collect();
+        let mut want: Vec<f64> = (0..6)
+            .flat_map(|k| [10.0 * k as f64 + 7.0, 10.0 * (k + 1) as f64])
+            .collect();
+        want.extend([67.0, 74.0, 81.0, 85.0]);
+        assert_eq!(times, want, "{:?}", mode);
+        // B's clock (node 4) for the 7 ms ticks, A's (node 2) at each tenth ms.
+        for (t, node, _) in &tl {
+            assert_eq!(
+                *node,
+                if t % 10.0 == 0.0 { 2 } else { 4 },
+                "{:?} {}",
+                mode,
+                t
+            );
+        }
+        // B's first tick: 7 ms into the ramp 0 -> 200 over 25 ms; A's last instant prints A's target after B's
+        // value there; B's last tick its own target.
+        assert_eq!(tl[0].2, [format!("B {}", seg(0.0, 200.0, 0.0, 25.0, 7.0))]);
+        assert_eq!(tl[11].2.last().map(String::as_str), Some("A 400"));
+        assert_eq!(tl.last().unwrap().2, ["B 400"]);
+        // hvcc mode keeps the class refused.
+        let e = ControlPlan::build(&lnl("lnl_b_ramp", CompatMode::Hvcc)).expect_err("refused");
+        assert!(e.contains(NOT_MODELLED) && e.contains("`line`"), "{}", e);
+    }
+}
+
+#[test]
+fn two_lines_a_tick_fans_out_to_tick_in_pds_order() {
+    // A [line 0 10] into B (`v 15`, grain 4) and, through `/ 1000`, C (`v 30`, grain 6), in Pd's outlet order at
+    // every instant of A. After A's last (40 ms) both ramp out; at 52 ms both tick, C first (its clock was set at
+    // 46 ms, B's at 48: Pd's scheduler fires clocks of one time in the order they were set).
+    for mode in PD_MODES {
+        let plan = static_plan(&lnl("lnl_c_fanout", mode));
+        assert_eq!(
+            printed(&plan.root_ops),
+            ["A 300", "B 0", "C 0", "A 300", "B 0", "C 0"],
+            "{:?}",
+            mode
+        );
+        let tl = print_timeline(&plan);
+        let a10 = tl.iter().find(|e| e.0 == 10.0).expect("A's first tick");
+        assert_eq!(a10.2, ["A 350", "B 200", "C 0.1"], "{:?}", mode);
+        let at52: Vec<usize> = tl.iter().filter(|e| e.0 == 52.0).map(|e| e.1).collect();
+        assert_eq!(at52, [7, 4], "{:?}", mode);
+        let last = |node: usize| tl.iter().rev().find(|e| e.1 == node).expect("ticks");
+        assert_eq!(
+            (last(4).0, last(4).2.clone()),
+            (55.0, vec!["B 500".to_string()])
+        );
+        assert_eq!(
+            (last(7).0, last(7).2.clone()),
+            (70.0, vec!["C 0.5".to_string()])
+        );
+    }
+}
+
+#[test]
+fn a_ticks_value_restarts_a_del() {
+    // A [line 0 10] ramps 10 -> 30 over 50 ms into a `del`'s left inlet: each value restarts it with that many ms.
+    // The del armed at load (10 ms) fires at 10 ms before A's tick of that time (its clock was set first) and starts
+    // B's ramp; A's last value (30, at 50 ms) arms it for 80 ms, where it starts B's ramp again.
+    for mode in PD_MODES {
+        let plan = static_plan(&lnl("lnl_d_del", mode));
+        let tl = print_timeline(&plan);
+        let bangs: Vec<f64> = tl
+            .iter()
+            .filter(|e| e.2.first().map(String::as_str) == Some("D bang"))
+            .map(|e| e.0)
+            .collect();
+        assert_eq!(bangs, [10.0, 80.0], "{:?}", mode);
+        assert_eq!(tl[0].1, 3, "{:?}", mode);
+        assert_eq!(tl[1], (10.0, 2, vec!["A 14".to_string()]), "{:?}", mode);
+        assert_eq!(
+            tl.last().unwrap(),
+            &(120.0, 7, vec!["B 880".to_string()]),
+            "{:?}",
+            mode
+        );
+    }
+}
+
+#[test]
+fn a_line_fed_back_into_itself_through_a_del_restarts_once() {
+    // A's last value (400, at 50 ms) bangs `del 20` through `sel 400`; the bang ramps A from 400 to 300 over 30 ms,
+    // whose first output (400) re-arms the del for 90 ms. At 90 ms the del fires before A's tick (set at 70 ms, the
+    // tick at 80) and restarts the ramp from A's value there, cancelling that tick; A then reaches 300 at 120 ms.
+    for mode in PD_MODES {
+        let plan = static_plan(&lnl("lnl_e_loop", mode));
+        let tl = print_timeline(&plan);
+        let dels: Vec<(f64, Vec<String>)> = tl
+            .iter()
+            .filter(|e| e.1 == 5)
+            .map(|e| (e.0, e.2.clone()))
+            .collect();
+        let v90 = seg(400.0, 300.0, 70.0, 30.0, 90.0);
+        assert_eq!(
+            dels,
+            [
+                (70.0, vec!["A 400".to_string()]),
+                (90.0, vec![format!("A {}", v90)])
+            ],
+            "{:?}",
+            mode
+        );
+        assert_eq!(
+            tl.last().unwrap(),
+            &(120.0, 2, vec!["A 300".to_string()]),
+            "{:?}",
+            mode
+        );
+    }
+}
+
+#[test]
+fn a_synchronous_loop_into_a_line_and_a_del_loop_a_tick_starts_stay_refused() {
+    let big_stack = |f: &(dyn Fn() + Sync)| {
+        std::thread::scope(|s| {
+            std::thread::Builder::new()
+                .stack_size(super::super::sim::CTL_STACK_BYTES)
+                .spawn_scoped(s, f)
+                .expect("spawns")
+                .join()
+                .expect("joins")
+        })
+    };
+    for mode in PD_MODES {
+        // A's last value (400) through `[t f f]` -> `[sel 400]` -> `[300 30(` back into A: the ramp's first output
+        // (400) reaches the `sel` again in the same instant, a message loop (Pd posts "stack overflow").
+        let fb = pt(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 200 \\, 400 50;\n#X obj 0 0 line 0 10;\n#X obj 0 0 t f f;\n\
+             #X obj 0 0 sel 400;\n#X msg 0 0 300 30;\n#X obj 0 0 print A;\n#X obj 0 0 osc~;\n#X obj 0 0 dac~;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 1 6 0;\n\
+             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 2 0;\n#X connect 3 1 7 0;\n\
+             #X connect 7 0 8 0;\n",
+            mode,
+        );
+        big_stack(&|| {
+            let e = lifted(&fb).expect_err("refused");
+            assert!(e.contains(super::super::sim::SIM_LOOP_REFUSAL), "{}", e);
+            assert!(ControlPlan::build(&fb)
+                .expect_err("refused")
+                .contains(NOT_MODELLED));
+        });
+        // A tick's `sel` starts a del that re-arms itself: its second bang reaches it from its own first, an
+        // instant that is no line's tick (a metro-like loop the static schedule does not hold).
+        let dl = pt(
+            "#X obj 0 0 loadbang;\n#X msg 0 0 0 \\, 1 50;\n#X obj 0 0 line 0 10;\n#X obj 0 0 sel 1;\n\
+             #X obj 0 0 del 10;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n#X obj 0 0 print D;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 4 0;\n\
+             #X connect 4 0 7 0;\n#X connect 2 0 5 0;\n#X connect 5 0 6 0;\n",
+            mode,
+        );
+        let e = lifted(&dl).expect_err("refused");
+        assert!(
+            e.contains("a del reached from more than one scheduled instant")
+                && e.contains("(node 4)"),
+            "{}",
+            e
+        );
     }
 }

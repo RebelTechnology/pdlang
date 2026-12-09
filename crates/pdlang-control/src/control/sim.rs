@@ -174,7 +174,7 @@ pub(super) struct Sim<'a> {
     /// its atoms now, every one a constant.
     pub(super) msg_set: HashMap<usize, Vec<MAtom>>,
     /// In the pd modes, on the build that models the lifted classes, the static schedule also models a control
-    /// `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`), a `print` a scheduled dispatch reaches and
+    /// `line` the loadbang instant, `del` bangs and grain ticks feed (`pdctlline.rs`), a `print` a scheduled dispatch reaches and
     /// the value computation a dispatch reaches ([`Self::folds_at`]); `false` everywhere else, where all three are refused.
     pub(super) line_static: bool,
     /// Each modelled `line`'s state, from the first message into it.
@@ -3321,7 +3321,8 @@ impl<'a> Sim<'a> {
     }
 
     /// `delay`: a bang (or a float, its new time) schedules one dispatch and cancels the pending one, `stop`
-    /// cancels; a float on inlet 1 sets the time. A `del` reached from two scheduled instants is refused. In the pd
+    /// cancels; a float on inlet 1 sets the time. A `del` reached from two scheduled instants is refused unless one
+    /// of them is a modelled `line`'s grain tick (the line build fires them in Pd's order). In the pd
     /// modes a `symbol` message into inlet 0 is Pd's post and changes nothing ([`pd_no_symbol_class`]).
     fn send_del(
         &mut self,
@@ -3337,6 +3338,17 @@ impl<'a> Sim<'a> {
             return self.pd_nomethod_post(n, "delay", "symbol", cur, ops);
         }
         let (init_ms, unit) = del_args(self.patch, n)?;
+        // On the build that models a control `line` (`line_static`) the plan fires every dispatch in Pd's order, so
+        // a del a line's grain tick reaches may be reached from another instant too (each tick, the loadbang, a del
+        // bang): its state passes from one to the next as Pd's does. The new instant becomes the owner, so a del
+        // re-armed from its own or another del's bangs alone stays refused.
+        let tick_shared = self.line_static
+            && (self.at_line_tick(cur)
+                || self
+                    .dels
+                    .get(&node)
+                    .and_then(|s| s.owner)
+                    .is_some_and(|o| self.at_line_tick(o)));
         let st = self.dels.entry(node).or_insert_with(|| DelSt {
             ms: init_ms,
             unit,
@@ -3345,6 +3357,7 @@ impl<'a> Sim<'a> {
         match st.owner {
             None => st.owner = Some(cur),
             Some(o) if o == cur => {}
+            Some(_) if tick_shared => st.owner = Some(cur),
             Some(_) => {
                 return Err(cerr(
                     n,
