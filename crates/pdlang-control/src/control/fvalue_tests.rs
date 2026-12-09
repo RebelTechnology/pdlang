@@ -4,8 +4,8 @@
 //! receive rule the receive it feeds is kept and gets the value; a selector the class has no method for (`set`,
 //! `foo`) and any message but a float or a one-float list into the right inlet are Pd's posts alone
 //! (`qsim::pd_value_nomethod`, `QSim::pd_pack_cold_q`, src/m_class.c `pd_defaultanything`, src/m_obj.c
-//! `inlet_wrong`). A cell that may be a value GUI's keeps the queue's value
-//! refusal for a selector in its left inlet. hvcc mode keeps its refusals. The rows of tests/cases/fvalue.mk check
+//! `inlet_wrong`). The cell of an unnamed value GUI (`desugar_gui`'s marked `[f]` / `[float 0]`) keeps the queue's
+//! value refusal for a selector in its left inlet. hvcc mode keeps its refusals. The rows of tests/cases/fvalue.mk check
 //! the same shapes line by line against libpd.
 use crate::control::*;
 use crate::pdparse::CompatMode;
@@ -305,24 +305,21 @@ fn a_bang_or_a_list_into_the_right_inlet_posts_on_both_paths() {
     }
 }
 
-/// A cell that may be a value GUI's (`[f]`, `[float 0]`: what `desugar_gui` makes of an unnamed `floatatom`, `nbx`,
-/// slider, ...) keeps the refusal of a selector in its left inlet, as an unnamed `floatatom` does: Pd's GUIs take
-/// `set`. Its right inlet posts.
+/// The user's own `[f]`, `[f 0]`, `[float]` and `[float 0]` post a selector with no method in their left inlet, on
+/// both paths, as `[f 3]` does: nothing is stored, so the bang outputs 0. Its right inlet posts too.
 #[test]
-fn a_cell_that_may_be_a_gui_keeps_the_refusal() {
+fn a_user_cell_holding_zero_posts_on_both_paths() {
     for m in PD {
         for obj in ["f", "f 0", "float", "float 0"] {
-            let e = queue_refusal(&tbb_patch("r pin", "set 5", obj, 0), m);
-            assert!(
-                e.contains(crate::control::host::QUEUE_VALUE_REFUSAL),
-                "{:?} {}: {}",
-                m,
-                obj,
-                e
-            );
-            let e = ControlPlan::build(&pt(&tbb_patch("loadbang", "set 5", obj, 0), m))
-                .expect_err("refused");
-            assert!(e.contains("which takes numbers"), "{:?} {}: {}", m, obj, e);
+            for (msg, sel) in [("set 5", "set"), ("foo 1", "foo")] {
+                let post = format!("error: float: no method for '{}'", sel);
+                let want = [post.as_str(), "F: 0"];
+                let body = tbb_patch("loadbang", msg, obj, 0);
+                let s = static_prints(&body, m, None);
+                assert_eq!(s, want, "{:?} static {} {}", m, msg, obj);
+                let q = queue_prints(&tbb_patch("r pin", msg, obj, 0), m, None);
+                assert_eq!(q, want, "{:?} queue {} {}", m, msg, obj);
+            }
         }
         let q = queue_prints(&tbb_patch("r pin", "symbol abc", "f", 1), m, None);
         assert_eq!(
@@ -331,6 +328,57 @@ fn a_cell_that_may_be_a_gui_keeps_the_refusal() {
             "{:?}",
             m
         );
+    }
+}
+
+/// `tbb_patch` with the record `gui` (an unnamed value GUI) in place of the object box, the message reaching it
+/// through a `[t a]` (8), as an IEM GUI's methods are read only from a message box wired straight into it.
+fn tbb_gui_patch(src: &str, msg: &str, gui: &str) -> String {
+    format!(
+        "#X obj 0 0 {};\n#X obj 0 0 t b b;\n#X msg 0 0 {};\n{}\n#X obj 0 0 print F;\n\
+         #X obj 0 0 osc~ 330;\n#X obj 0 0 *~ 0.1;\n#X obj 0 0 dac~;\n#X obj 0 0 t a;\n#X connect 0 0 1 0;\n\
+         #X connect 1 1 2 0;\n#X connect 2 0 8 0;\n#X connect 8 0 3 0;\n#X connect 1 0 3 0;\n#X connect 3 0 4 0;\n\
+         #X connect 5 0 6 0;\n#X connect 6 0 7 0;\n",
+        src, msg, gui
+    )
+}
+
+/// The cell `desugar_gui` makes of an unnamed value GUI (a `floatatom`'s `[f]`, an `nbx`'s, slider's or `knob`'s
+/// `[float 0]`) keeps the refusal of a selector in its left inlet: a GUI's methods (`set`, ...) are not Pd's `float`
+/// class's. The queue refuses with its value refusal, the static schedule refuses the symbol message.
+#[test]
+fn an_unnamed_gui_cell_keeps_the_refusal() {
+    let guis = [
+        "#X floatatom 0 0 5 0 0 0 - - - 0;",
+        "#X obj 0 0 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
+        "#X obj 0 0 hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;",
+        "#X obj 0 0 knob 50 0 127 0 0 empty empty #dfdfdf #7c7c7c #000000 1 2;",
+    ];
+    for m in PD {
+        for gui in guis {
+            for msg in ["set 5", "foo 1"] {
+                let p = desugar_gui(&pt(&tbb_gui_patch("r pin", msg, gui), m));
+                let e = build_queue(&p)
+                    .map(|_| ())
+                    .expect_err(&format!("{:?} {} {}: the queue builds", m, gui, msg));
+                assert!(
+                    e.contains(crate::control::host::QUEUE_VALUE_REFUSAL),
+                    "{:?} {} {}: {}",
+                    m,
+                    gui,
+                    msg,
+                    e
+                );
+                let p = desugar_gui(&pt(&tbb_gui_patch("loadbang", msg, gui), m));
+                assert!(
+                    ControlPlan::build(&p).is_err(),
+                    "{:?} {} {}: static builds",
+                    m,
+                    gui,
+                    msg
+                );
+            }
+        }
     }
 }
 

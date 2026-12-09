@@ -1,7 +1,7 @@
 //! A `set` message into a `floatatom` on the pd-mode run-time queue (`QSim::pd_atom_box_set`, src/g_text.c
 //! `gatom_set`): the value is stored and nothing is output; a later bang or float outputs as Pd does. A `set` into a
-//! plain `[f 3]` is Pd's "no method" post (its `float` class has no `set` method); into an unnamed floatatom, which
-//! desugars to a plain `[f]`, and every hvcc-mode `set` keep the queue's value refusal. Run
+//! plain `[f 3]` or `[f]` is Pd's "no method" post (its `float` class has no `set` method); into an unnamed
+//! floatatom, which desugars to a marked `[f]`, and every hvcc-mode `set` keep the queue's value refusal. Run
 //! through `desugar_gui` and the queue's reference machine; the renders against libpd are the p313 rows of
 //! `tests/cases/vanobj.mk`, whose patches (`tests/patches/vanobj`) these tests also load.
 use super::super::*;
@@ -102,12 +102,14 @@ fn a_set_into_a_plain_f_posts_and_into_an_unnamed_atom_keeps_the_value_refusal()
         // nothing is output.
         let got = prints(&patch("#X obj 0 0 f 3;\n", m), 9600);
         assert_eq!(got, ["error: float: no method for 'set'"; 2], "{:?}", m);
-        // A floatatom with neither name fed by a wire is not told apart from a plain `[f]` (`[f 0]`) once desugared:
-        // both keep the refusal (Pd's floatatom takes `set`).
-        for box_ in ["#X obj 0 0 f;\n", "#X floatatom 0 0 5 0 0 0 - - - 0;\n"] {
-            let e = refusal(&patch(box_, m));
-            assert!(e.contains(QUEUE_VALUE_REFUSAL), "{:?} {}: {}", m, box_, e);
-        }
+        // So does a plain `[f]`, which holds 0.
+        let got = prints(&patch("#X obj 0 0 f;\n", m), 9600);
+        assert_eq!(got, ["error: float: no method for 'set'"; 2], "{:?}", m);
+        // A floatatom with neither name fed by a wire desugars to a marked `[f]` and keeps the refusal (Pd's
+        // floatatom takes `set`).
+        let box_ = "#X floatatom 0 0 5 0 0 0 - - - 0;\n";
+        let e = refusal(&patch(box_, m));
+        assert!(e.contains(QUEUE_VALUE_REFUSAL), "{:?} {}: {}", m, box_, e);
     }
 }
 

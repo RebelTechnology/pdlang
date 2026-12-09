@@ -5095,6 +5095,8 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
     let mut sends: Vec<(usize, String)> = Vec::new();
     let mut recvs: Vec<(usize, String)> = Vec::new();
     let mut echoes: Vec<usize> = Vec::new();
+    // The value cells of the GUIs left unnamed, each marked by a `GUI_CELL_TAG` comment in the pd modes.
+    let mut cells: Vec<usize> = Vec::new();
     for c in &cands {
         let n = p
             .nodes
@@ -5140,11 +5142,13 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 n.name = "f".to_string();
                 n.args.clear();
                 n.body.clear();
+                cells.push(c.idx);
             }
             k if GUI_FLOAT_LIBS.contains(&k) => {
                 n.name = "float".to_string();
                 n.args = vec![Arg::Num(0.0)];
                 n.body.clear();
+                cells.push(c.idx);
             }
             _ => unreachable!("gui class"),
         }
@@ -5221,6 +5225,23 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
             p.nesting.insert(r, m);
         }
     }
+    for gui in cells.into_iter().filter(|_| pd) {
+        p.nodes.push(Node {
+            index: next,
+            kind: NodeKind::Placeholder,
+            name: "text".to_string(),
+            args: Vec::new(),
+            body: vec![
+                GUI_CELL_TAG.to_string(),
+                gui_class.get(&gui).cloned().unwrap_or_default(),
+                gui.to_string(),
+            ],
+        });
+        if let Some(m) = patch.nesting.get(&gui).cloned() {
+            p.nesting.insert(next, m);
+        }
+        next += 1;
+    }
     p
 }
 
@@ -5228,6 +5249,21 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
 /// no connection out) holds this tag and the receive name in its body, so the name stays a value GUI's receive for the
 /// host-fed GUI rule (`host::recv_exposed`).
 pub(crate) const GUI_DISPLAY_TAG: &str = "@gui display";
+
+/// libpd / pdlang mode: for each `f` / `float` cell [`desugar_gui`] makes of an unnamed value GUI (a `floatatom`, an
+/// `nbx`, slider, radio or `knob`) it adds a comment whose body is this tag, the GUI's class and the cell's index, so
+/// the run-time queue and the static schedule tell the cell from the user's own `[f]` / `[float 0]`
+/// (`qsim::pd_value_maybe_gui`): a GUI has methods (`set`, ...) Pd's `float` class lacks. A comment, not a mark on the
+/// cell, as the value-object expansions replace the cell's box.
+pub(super) const GUI_CELL_TAG: &str = "@gui cell";
+
+/// Is there a [`GUI_CELL_TAG`] comment for the box `idx` of `p`?
+pub(super) fn is_gui_cell(p: &Patch, idx: usize) -> bool {
+    let org = idx.to_string();
+    p.nodes
+        .iter()
+        .any(|m| m.body.len() == 3 && m.body[0] == GUI_CELL_TAG && m.body[2] == org)
+}
 
 /// The value a float GUI whose send name is its receive name (`hsl` `vsl` `nbx` `hradio` `vradio`) holds at creation
 /// with its init flag clear, the value its first bang sends, or `None` for a record the class's `_new` does not read
