@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ## Legend
 
@@ -503,6 +503,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A control `tabwrite` / `array set` in a sub-patch or abstraction of a patch with a signal sub-patch, read by `tabread~` too (libpd / pdlang) | PASS |
 | A `tabsend~` in a plain sub-patch of the root, in Pd's DSP order against its `tabreceive~` (libpd / pdlang; `tspl_*`) | PASS |
 | A root `tabsend~` beside a block unit, in Pd's DSP order against its `tabreceive~` (libpd / pdlang; `tsun_*`) | PASS |
+| A root `s~` / `r~` block send or `throw~` / `catch~` ring beside a block unit, in Pd's DSP order (libpd / pdlang; `srun_*`) | PASS |
+| A `tabplay~` whose done outlet is connected beside a block unit (libpd / pdlang) | refused |
 | A pd-mode `vd~` that reads its tick's samples in a cut tick's segment 0: its line written there (writer reads no unit) | PASS |
 | That `vd~` when its line's writer reads a unit, another `vd~` of the line is later, or it is in a later segment | refused |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
