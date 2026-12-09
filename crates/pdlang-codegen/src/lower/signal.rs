@@ -756,6 +756,28 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     ))
 }
 
+/// Measurement only, `pdlang dev route`: the route the control plan of `patch` takes after the same front-end
+/// rewrites as [`queue_diag`]: `queue` (a plan with a run-time queue), `timed` (a plan on the timed path), `static`
+/// (the static schedule) or `none` (no control plan), else the plan's refusal (in Pd's or pdlang's words in the pd
+/// modes, as the lowering prints it). The lowering's checks before and after the plan are not run, so a patch the
+/// emit refuses elsewhere may still name a route.
+pub fn route_diag(patch: &Patch) -> Result<&'static str, String> {
+    let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
+    let plan = pdlang_control::control::ControlPlan::build(&p).map_err(|e| {
+        if p.compat.follows_pd() {
+            pdlang_front::pdtree::pd_mode_text(&e)
+        } else {
+            e
+        }
+    })?;
+    Ok(match plan {
+        None => "none",
+        Some(c) if c.queue.is_some() => "queue",
+        Some(c) if c.timed.is_some() => "timed",
+        Some(_) => "static",
+    })
+}
+
 /// Measurement only, `pdlang dev queue-diag --all`: [`pdlang_control::control::queue_census`] after the same
 /// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line
 /// (a refusal of the rewrites themselves is the one line).
