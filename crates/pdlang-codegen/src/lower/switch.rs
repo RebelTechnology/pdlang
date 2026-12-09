@@ -71,6 +71,12 @@ const SWITCH_SINKS: &[&str] = &["tabsend~", "s~", "send~", "throw~"];
 /// The writers of [`SWITCH_SINKS`] whose store holds its last block while the canvas is off.
 const SWITCH_HOLDS: &[&str] = &["tabsend~", "s~", "send~"];
 
+/// The `print~` a switched sub-patch canvas also holds. Its input is an exit of the canvas's gate keyed by the box,
+/// as a writer's, and its per-sample kernel call (`abi.rs`) runs only while the canvas is on: Pd skips its perform
+/// while off, so a `bang` then only sets its count (`print_bang`, `src/d_misc.c:63-66`) and the first tick on again
+/// posts its block (`print_perform`, `:22`).
+const SWITCH_PRINTS: &[&str] = &["print~"];
+
 /// The signal receives a switched sub-patch canvas also holds: a reader with no state, which inside the gate's branch
 /// reads only while the canvas is on (its `outlet~`s give zeros otherwise, as Pd's do). The writer it reads from
 /// outside the canvas is evaluated before the branch ([`gate_spec`]), so a writer's sources run whether or not the
@@ -342,7 +348,10 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
             }
             let cls = n.name.as_str();
             // A writer's bang-time run would write its table or buffer (or add into its `catch~`).
-            if SWITCH_FILTERS.contains(&cls) || SWITCH_SINKS.contains(&cls) {
+            if SWITCH_FILTERS.contains(&cls)
+                || SWITCH_SINKS.contains(&cls)
+                || SWITCH_PRINTS.contains(&cls)
+            {
                 stateful = true;
             }
             if SWITCH_STATEFUL.contains(&cls) {
@@ -359,7 +368,10 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
             }
             let signal = cls.ends_with('~');
             // The root canvas's gate covers only its `dac~`: a writer or receive there keeps the class refusal.
-            let sub = c != 0 && (SWITCH_SINKS.contains(&cls) || SWITCH_RECEIVES.contains(&cls));
+            let sub = c != 0
+                && (SWITCH_SINKS.contains(&cls)
+                    || SWITCH_RECEIVES.contains(&cls)
+                    || SWITCH_PRINTS.contains(&cls));
             if signal && !switch_signal_ok(cls) && !sub && !(cls == "dac~" && c == 0) {
                 if cls == "delwrite~" {
                     return Err(err(n, &format!("`{}` {}", cls, SWITCH_DELWRITE_REFUSAL)));
@@ -388,11 +400,20 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
 /// The switched sub-patch canvas and its flag (the hidden `sig~`) of node `i` when it is a signal writer of
 /// [`SWITCH_SINKS`] inside one, wired into its inlet; `None` otherwise (an unwired writer stores zeros, on or off).
 pub(super) fn switched_sink(p: &Patch, i: usize) -> Option<(usize, usize)> {
+    switched_of(p, i, SWITCH_SINKS)
+}
+
+/// [`switched_sink`] for a `print~` ([`SWITCH_PRINTS`]) wired into its inlet.
+pub(super) fn switched_print(p: &Patch, i: usize) -> Option<(usize, usize)> {
+    switched_of(p, i, SWITCH_PRINTS)
+}
+
+fn switched_of(p: &Patch, i: usize, classes: &[&str]) -> Option<(usize, usize)> {
     if p.switched.is_empty() {
         return None;
     }
     let n = p.node(i)?;
-    if n.kind != NodeKind::Object || !SWITCH_SINKS.contains(&n.name.as_str()) {
+    if n.kind != NodeKind::Object || !classes.contains(&n.name.as_str()) {
         return None;
     }
     let (c, flag) = p
@@ -545,6 +566,19 @@ pub(super) fn gate_spec(
                     noises_order,
                     srp,
                 )?;
+                exits.push((node_key(n.index), s));
+            }
+            if switched_print(patch, n.index).is_some() {
+                let s = super::build::bgm_sc_input(
+                    patch,
+                    srp,
+                    Some(n.index),
+                    true,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                )?
+                .unwrap_or(Signal::Sig(zero_inlet_key(n.index), 0.0));
                 exits.push((node_key(n.index), s));
             }
             let (now, all) = read_writers(patch, n, srp, mtabs)?;

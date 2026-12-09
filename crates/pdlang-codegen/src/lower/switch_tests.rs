@@ -197,7 +197,6 @@ fn an_unmodelled_class_inside_is_refused() {
         "line~",
         "snapshot~",
         "env~",
-        "print~",
         "dac~",
         "vline~",
         "tabwrite~ p155t",
@@ -448,6 +447,7 @@ fn the_signal_writers_and_receives_are_built_inside() {
         ),
         ("s~ p155x", "#X obj 20 140 r~ p155x;\n"),
         ("throw~ p155x", "#X obj 20 140 catch~ p155x;\n"),
+        ("print~ p155p", "#X obj 20 140 sig~ 0;\n"),
     ] {
         let k = root.lines().count();
         let t = writer_patch(

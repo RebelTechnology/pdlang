@@ -2688,6 +2688,43 @@ pub(super) fn emit_block_loop<'ctx>(
                         if f.count_params() == 4 {
                             args.push(q.print_ctx.into());
                         }
+                        // A `print~` in a switched canvas (its input is the canvas's gate keyed by the box,
+                        // `lower::switch`) is called only while the gate's flag is on: Pd skips its perform while
+                        // the canvas is off, so its stage and its post wait for the canvas.
+                        let gated = match &g.sig_qsnap[k] {
+                            Some(Signal::Gate(key, gs)) if *key == node_key(q.snap_fns[k].0) => {
+                                Some(eval_node(
+                                    &gs.flag, module, builder, fma_fn, f32t, i32t, oscs, lops,
+                                    noises, vds, qrt, &mut cache,
+                                ))
+                            }
+                            _ => None,
+                        };
+                        if let Some(fl) = gated {
+                            let on = builder
+                                .build_float_compare(
+                                    inkwell::FloatPredicate::UNE,
+                                    fl,
+                                    f32t.const_zero(),
+                                    "qsnap.sw.on",
+                                )
+                                .unwrap();
+                            let func = builder
+                                .get_insert_block()
+                                .and_then(|b| b.get_parent())
+                                .expect("a print~ call is emitted inside a function");
+                            let llc = f32t.get_context();
+                            let b_call = llc.append_basic_block(func, "qsnap.sw.call");
+                            let b_next = llc.append_basic_block(func, "qsnap.sw.next");
+                            builder
+                                .build_conditional_branch(on, b_call, b_next)
+                                .unwrap();
+                            builder.position_at_end(b_call);
+                            builder.build_call(*f, &args, "").unwrap();
+                            builder.build_unconditional_branch(b_next).unwrap();
+                            builder.position_at_end(b_next);
+                            continue;
+                        }
                         builder.build_call(*f, &args, "").unwrap();
                     }
                 }

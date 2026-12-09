@@ -25,3 +25,8 @@ sws_c_throw-libpd sws_c_throw-pdlang: golden/libpd/sws_c_throw.out
 sws_d_recv-libpd sws_d_recv-pdlang: golden/libpd/sws_d_recv.out
 	exact $@ $^
 	trace $@ $^
+
+# print~: banged while on and while off (Pd posts a block banged while off at the first tick on again).
+sws_e_print-libpd sws_e_print-pdlang: golden/libpd/sws_e_print.out
+	exact $@ $^
+	trace $@ $^

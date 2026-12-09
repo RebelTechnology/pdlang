@@ -2710,7 +2710,13 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      as its own reader, seeded at the sample start under `tabrecv_ring_key(writer)`; `eval_gate` takes it for the
      phi): while off every tick reads the last tick on. The writer outside the canvas that a receive or
      `tabreceive~` there reads at its own sample is evaluated before the branch (`gate_spec`'s inputs), so its sources
-     run whether or not the canvas is on, and once a sample. A writer or receive makes the canvas stateful for item 3.
+     run whether or not the canvas is on, and once a sample. A writer or receive makes the canvas stateful for item 3;
+   - in a sub-patch canvas, `print~` (`SWITCH_PRINTS`). Pd posts no block while the canvas is off, and a `bang` then
+     only sets its count (`print_bang`, `src/d_misc.c:63-66`), so the first tick on again posts its block
+     (`print_perform`, `:22`; libpd: a bang at 100 ms, off, posts at 401.333 ms, when the canvas is on again). Its
+     input is an exit of the gate keyed by the box (`build.rs`'s queue `print~` inputs), and its per-sample kernel
+     call, which stages the sample and posts the block at the tick's last one, is taken only while the gate's flag is
+     on (`abi.rs`): its stage and post wait for the canvas, and its count holds the bang.
 5. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
@@ -2720,10 +2726,7 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    of item 4 (`SWITCH_READ_REFUSAL`: the writer's gate would be evaluated inside another gate's branch); a switched
    `tabsend~` into a table a control `tabread` reads (`SWITCH_CELLS_REFUSAL`); any other signal class inside a switched
    canvas (or its sub-canvases), and the writers and receives of item 4 in the root canvas (`SWITCH_CLASS_REFUSAL`):
-   `tabwrite~`, `print~` (its per-sample kernel call, which stages each sample and posts the block at the tick's last
-   one, is emitted outside the gate, in `abi.rs`, so it would stage and post while the canvas is off; Pd posts no
-   block while off and a `bang` then only sets its count, `print_bang`, `src/d_misc.c:63-66`, so the first tick on
-   again posts), and every other class not listed in item 4, whose lowering is not checked against the gate
+   `tabwrite~`, and every other class not listed in item 4, whose lowering is not checked against the gate
    (`line~` / `vline~`, `snapshot~` / `env~` / `threshold~`, `tabosc4~`, `catch~`, the delay readers, ...); a control
    message into an `osc~` / `phasor~` / `noise~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
    source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
