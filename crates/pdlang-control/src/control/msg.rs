@@ -1211,3 +1211,7 @@ mod hvphase_tests;
 #[cfg(test)]
 #[path = "atomtyp_tests.rs"]
 mod atomtyp_tests;
+
+#[cfg(test)]
+#[path = "emsg_tests.rs"]
+mod emsg_tests;

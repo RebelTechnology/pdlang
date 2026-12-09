@@ -235,8 +235,17 @@ fn queue_prints(body: &str, mode: CompatMode, samples: u64) -> Vec<String> {
         .collect()
 }
 
+/// The run-time queue's refusal of `body` in `mode`.
+fn queue_refusal(body: &str, mode: CompatMode) -> String {
+    match build_queue(&desugar_gui(&pt(body, mode))) {
+        Err(e) => e,
+        Ok(_) => panic!("expected a refusal"),
+    }
+}
+
 /// On the run-time queue a whole `$0` and a symbol holding only `$0` are Pd's constants (two metro ticks: 0 and
-/// 300 ms); a symbol that also holds `$1` keeps the queue's dollar-symbol refusal.
+/// 300 ms); a symbol that also holds `$1`, fed the metro's bang, names no argument (Pd posts "argument number out of
+/// range") and is refused by name.
 #[test]
 fn dollar_zero_on_the_queue() {
     for m in PD_MODES {
@@ -248,12 +257,101 @@ fn dollar_zero_on_the_queue() {
             queue_prints(&on_queue("symbol \\$0-x"), m, 24000),
             vec!["p: symbol 0-x", "p: symbol 0-x"]
         );
-        let e = match build_queue(&desugar_gui(&pt(&on_queue("foo \\$0-\\$1"), m))) {
-            Err(e) => e,
-            Ok(_) => panic!("expected a refusal"),
-        };
+        let e = queue_refusal(&on_queue("foo \\$0-\\$1"), m);
         assert!(
-            e.contains("message atom `$0-$1` ($0 / non-numeric $) is not supported"),
+            e.contains("message atom `0-$1`: `$1` beyond the incoming 0-atom message"),
+            "{}",
+            e
+        );
+    }
+}
+
+/// `[loadbang]` -> `[metro 300]` -> `SRC` (boxes and wires after the metro, node 2 on, its outlet node `last`) ->
+/// `[MSG(` -> `[print p]`, with a tone.
+fn on_queue_from(src: &str, last: usize, msg: &str) -> String {
+    let n = src.matches("#X ").count() - src.matches("#X connect").count();
+    let (mb, pb) = (2 + n, 3 + n);
+    format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 300;\n{}#X msg 0 0 {};\n#X obj 0 0 print p;\n#X obj 0 0 osc~ 440;\n\
+         #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect {} 0 {} 0;\n#X connect {} 0 {} 0;\n\
+         #X connect {} 0 {} 0;\n",
+        src,
+        msg,
+        last,
+        mb,
+        mb,
+        pb,
+        pb + 1,
+        pb + 2
+    )
+}
+
+/// On the run-time queue a dollar symbol is realised from the message (Pd 0.56-5: `[f 5]` -> `[$0-$1(` prints
+/// `d: 0-5`, `[$1-x(` `d: 5-x`; tests/cases/emsg.mk): a float the analysis bounds to one value is its `%g` text.
+#[test]
+fn float_of_one_value_on_the_queue() {
+    for m in PD_MODES {
+        assert_eq!(
+            queue_prints(
+                &on_queue_from("#X obj 0 0 f 5;\n", 2, "\\$0-\\$1"),
+                m,
+                24000
+            ),
+            vec!["p: 0-5", "p: 0-5"]
+        );
+        assert_eq!(
+            queue_prints(
+                &on_queue_from("#X obj 0 0 f 0.5;\n", 2, "foo \\$1-x \\$1"),
+                m,
+                24000
+            ),
+            vec!["p: foo 0.5-x 0.5", "p: foo 0.5-x 0.5"]
+        );
+    }
+}
+
+/// A run-time symbol is a lookup on its id: a counter `[f]` x `[+ 1]` x `[mod 2]` -> `[sel 0]` picks `[symbol foo(` or
+/// `[symbol bar(` into `[symbol]`, whose output is realised into `$1-x` and `$0-$1`.
+#[test]
+fn run_time_symbol_on_the_queue() {
+    let src = "#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 2;\n#X obj 0 0 sel 0;\n#X msg 0 0 symbol foo;\n\
+               #X msg 0 0 symbol bar;\n#X obj 0 0 symbol;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+               #X connect 4 0 2 1;\n#X connect 2 0 5 0;\n#X connect 5 0 6 0;\n#X connect 5 1 7 0;\n\
+               #X connect 6 0 8 0;\n#X connect 7 0 8 0;\n";
+    for m in PD_MODES {
+        assert_eq!(
+            queue_prints(&on_queue_from(src, 8, "\\$1-x \\$0-\\$1"), m, 36000),
+            vec!["p: foo-x 0-foo", "p: bar-x 0-bar", "p: foo-x 0-foo"]
+        );
+    }
+}
+
+/// A counter's float takes an open set of values: its `%g` text is refused by name (docs/DESIGN-symbols.md Q6).
+#[test]
+fn open_float_on_the_queue_is_refused() {
+    let src = "#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n";
+    for m in PD_MODES {
+        let e = queue_refusal(&on_queue_from(src, 2, "\\$1-x"), m);
+        assert!(
+            e.contains(
+                "message atom `$1-x` realised from `$1`, a run-time float the queue's interval analysis does not \
+                 bound to one value"
+            ),
+            "{}",
+            e
+        );
+    }
+}
+
+/// Two run-time arguments in one dollar symbol are refused by name.
+#[test]
+fn two_run_time_arguments_are_refused() {
+    let src = "#X obj 0 0 f 1;\n#X obj 0 0 + 1;\n#X obj 0 0 t f f;\n#X obj 0 0 pack f f;\n#X connect 2 0 3 0;\n\
+               #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 1 5 1;\n#X connect 4 0 5 0;\n";
+    for m in PD_MODES {
+        let e = queue_refusal(&on_queue_from(src, 5, "\\$1-\\$2"), m);
+        assert!(
+            e.contains("message atom `$1-$2`: a dollar symbol realised from two different run-time arguments"),
             "{}",
             e
         );

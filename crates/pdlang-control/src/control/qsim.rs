@@ -3287,6 +3287,11 @@ impl<'a> QSim<'a> {
                 return Err(cerr(n, QUEUE_REMOTE_REFUSAL));
             }
             if sp.local.is_empty() {
+                // libpd / pdlang mode: any message into an empty box is `binbuf_eval` of an empty binbuf
+                // (src/g_text.c, src/m_binbuf.c): nothing is sent and nothing posted.
+                if self.p.compat.follows_pd() {
+                    return Ok(());
+                }
                 return Err(cerr(n, "an empty message box is not supported"));
             }
             // libpd / pdlang mode: `$k` names argument k of a symbol message or of one holding a run-time symbol
@@ -3297,9 +3302,9 @@ impl<'a> QSim<'a> {
             } else {
                 msg
             };
-            for part in sp.local {
+            for (mi, part) in sp.local.into_iter().enumerate() {
                 let padded = self.pd_dollar_posts(n, &part, args, out)?;
-                let mut m = self.box_atoms(n, &part, padded.as_deref().unwrap_or(args))?;
+                let mut m = self.box_atoms(n, mi, &part, padded.as_deref().unwrap_or(args), out)?;
                 if self.p.compat.follows_pd() {
                     m = pd_box_list(m);
                     if pd_float_badarg_q(&m) {
@@ -3575,7 +3580,21 @@ impl<'a> QSim<'a> {
         if !self.p.compat.follows_pd() {
             return Ok(None);
         }
-        let past: Vec<usize> = parse_msg_tokens(self.p.compat, n, part, true)?
+        let body = super::msg::parse_msg_tokens_pd(self.p.compat, n, part, true, true)?;
+        // A dollar symbol's reference past the arguments is refused before they are padded (Pd posts and sends the
+        // symbol unrealised, `binbuf_realizedollsym`).
+        for a in &body {
+            if let BoxAtom::DollSym(s) = a {
+                let len = args.len();
+                if let Some(k) = super::dollsym::pd_dollsym_refs(s)
+                    .into_iter()
+                    .find(|&k| k < 1 || k as u64 > len as u64)
+                {
+                    return Err(cerr(n, &super::dollsym::dollsym_range_refusal(s, k, len)));
+                }
+            }
+        }
+        let past: Vec<usize> = body
             .into_iter()
             .filter_map(|a| match a {
                 BoxAtom::Dollar(k) if k > args.len() => Some(k),
@@ -3602,26 +3621,27 @@ impl<'a> QSim<'a> {
         Ok(Some(padded))
     }
 
-    /// One message of box `n` (its tokens `part`), `$k` read from `args`.
+    /// One message of box `n` (its tokens `part`, the box's message `mi`), `$k` read from `args`; in libpd / pdlang
+    /// mode a dollar symbol is realised from `args` ([`QSim::pd_dollsym_q`], its lookups pushed to `out`).
     pub(super) fn box_atoms(
-        &self,
+        &mut self,
         n: &Node,
+        mi: usize,
         part: &[String],
         args: &[QAtom],
+        out: &mut Vec<QStmt>,
     ) -> Result<Vec<QAtom>, String> {
         if super::dollsym::pd_dollsym_dest(n).is_some() {
             return Err(cerr(n, super::dollsym::DOLLSYM_DEST_QUEUE_REFUSAL));
         }
-        let body = parse_msg_tokens(self.p.compat, n, part, true)?;
+        let pd = self.p.compat.follows_pd();
+        let body = super::msg::parse_msg_tokens_pd(self.p.compat, n, part, true, pd)?;
         let mut m = Vec::with_capacity(body.len());
-        for a in body {
+        for (ai, a) in body.into_iter().enumerate() {
             match a {
-                // Never read here: the queue's parse keeps a dollar symbol's refusal.
                 BoxAtom::DollSym(s) => {
-                    return Err(cerr(
-                        n,
-                        &format!("message atom `{}` (a dollar symbol) is not supported on the run-time queue", s),
-                    ))
+                    let a = self.pd_dollsym_q(n.index, n, (mi, ai), &s, args, out)?;
+                    m.push(a);
                 }
                 BoxAtom::Lit(MAtom::F(v)) => m.push(QAtom::F(QV::K(v))),
                 BoxAtom::Lit(MAtom::Bang) => m.push(QAtom::Bang),

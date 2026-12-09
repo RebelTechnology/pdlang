@@ -9,7 +9,10 @@
 //! name (`Sim`'s message box). Every analysis that follows sends by name sees the candidates, a superset of where the
 //! message goes. The run-time queue refuses such a box ([`DOLLSYM_DEST_QUEUE_REFUSAL`]).
 
-use super::{is_recv_obj, Arg, MAtom, Node, NodeKind, Patch};
+use super::symvals::makefilename::{int_span, needs_escape, MkKind, MKFN_SET_CAP};
+use super::{
+    cerr, is_recv_obj, Arg, BinOp, MAtom, Node, NodeKind, Patch, QAtom, QSim, QStmt, QE, QV,
+};
 use pdlang_front::pdlex::{restore_raw, Restored};
 
 /// The run-time queue's refusal of a message box whose `;` destination is a dollar symbol (its name is known only
@@ -249,6 +252,189 @@ pub(crate) fn dollsym_dest_none_refusal(s: &str, name: &str) -> String {
          \"{}: no such object\" or delivers to another object bound to it) is not supported",
         s, name, name
     )
+}
+
+/// The `$N` references of dollar symbol `s` (each `$0` already realised, [`pd_dollsym`]), in order; `i64::MAX` for
+/// one past an `i64`.
+pub(crate) fn pd_dollsym_refs(s: &str) -> Vec<i64> {
+    pieces(s)
+        .into_iter()
+        .filter_map(|p| match p {
+            Piece::Arg(v) => Some(v.unwrap_or(i64::MAX)),
+            Piece::Text(_) => None,
+        })
+        .collect()
+}
+
+/// libpd / pdlang mode: is `n` a connected message box with a dollar-symbol argument that holds a `$N` reference
+/// (not a `;` destination, [`pd_dollsym_dest`])? On the run-time queue the incoming message realises it
+/// ([`QSim::pd_dollsym_q`]), so the queue's domain analysis runs for the patch.
+pub(crate) fn pd_dollsym_arg_box(p: &Patch, n: &Node) -> bool {
+    n.kind == NodeKind::Placeholder
+        && n.name == "msg"
+        && pd_dollsym_dest(n).is_none()
+        && n.body
+            .iter()
+            .any(|t| pd_dollsym(t).is_some_and(|s| !pd_dollsym_refs(&s).is_empty()))
+        && p.edges.iter().any(|e| e.dst_node == n.index)
+}
+
+/// The run-time queue's refusal of a dollar symbol realised from two different run-time arguments.
+fn dollsym_two_rt_refusal(s: &str) -> String {
+    format!(
+        "message atom `{}`: a dollar symbol realised from two different run-time arguments is not supported on the \
+         run-time queue",
+        s
+    )
+}
+
+/// The run-time queue's refusal of a dollar symbol realised from a run-time float that may take more than one value
+/// (its `%g` text over an open set of floats).
+fn dollsym_float_refusal(s: &str, k: usize) -> String {
+    format!(
+        "message atom `{}` realised from `${}`, a run-time float the queue's interval analysis does not bound to one \
+         value (its `%g` text over a range of floats), is not supported on the run-time queue",
+        s, k
+    )
+}
+
+/// The run-time queue's refusal of a dollar symbol realised from a run-time symbol whose ids the analysis does not
+/// bound to a finite set of at most 4096, or whose text `print` would escape.
+fn dollsym_id_refusal(s: &str, k: usize) -> String {
+    format!(
+        "message atom `{}` realised from `${}`, a run-time symbol the queue's interval analysis does not bound to a \
+         finite set of at most 4096 ids whose realised strings hold no space, `;`, `,`, `\\` or `$` and a digit, is \
+         not supported on the run-time queue",
+        s, k
+    )
+}
+
+/// `s` realised with each `$N` replaced by argument N's text: a symbol its name, a constant float its `%g` text,
+/// the run-time argument `rt` (1-based) the text `rt_text`. Every reference is in range and constant or `rt`.
+fn realize_q(s: &str, args: &[QAtom], rt: usize, rt_text: &str) -> String {
+    let mut out: Vec<u8> = Vec::new();
+    for p in pieces(s) {
+        match p {
+            Piece::Text(t) => out.extend(t),
+            Piece::Arg(v) => {
+                let k = v.unwrap_or(i64::MAX) as usize;
+                let t = match &args[k - 1] {
+                    _ if k == rt => rt_text.to_string(),
+                    QAtom::Sym(x) => x.clone(),
+                    QAtom::F(QV::K(x)) => super::symvals::makefilename::g_text(*x),
+                    a => unreachable!("realize_q: argument {} is {:?}", k, a),
+                };
+                out.extend(t.into_bytes());
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The atom a realised dollar symbol is on the queue ([`dollsym_atom`]).
+fn dollsym_qatom(text: String) -> QAtom {
+    match dollsym_atom(text) {
+        MAtom::Bang => QAtom::Bang,
+        MAtom::Stop => QAtom::Sym("stop".into()),
+        MAtom::Sym(s) => QAtom::Sym(s),
+        MAtom::F(_) => unreachable!("a dollar symbol is never a float"),
+    }
+}
+
+impl QSim<'_> {
+    /// libpd / pdlang mode: dollar symbol `s`, atom `ai` of message `mi` of box `node`, realised on the run-time queue
+    /// from the box's arguments `args` (Pd's `binbuf_realizedollsym`, [`pd_realize_dollsym`]). Constant arguments make
+    /// a constant symbol. One run-time argument `$k` (referenced any number of times) is bounded by the queue's
+    /// domain analysis (symvals/makefilename.rs, [`MkKind::DollSym`]): a float the analysis bounds to one value is
+    /// that value's `%g` text, a constant; a run-time symbol is a lookup on its id over the ids it is bounded to, each
+    /// id's realised string interned at compile time. Refused by name: a reference past the arguments (Pd posts
+    /// "argument number out of range"), two run-time arguments, a float that may take more than one value (the `%g`
+    /// text of an open set of floats) and an id from an open set.
+    pub(in crate::control) fn pd_dollsym_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        (mi, ai): (usize, usize),
+        s: &str,
+        args: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<QAtom, String> {
+        let mut rt: Option<usize> = None;
+        for k in pd_dollsym_refs(s) {
+            if k < 1 || k as u64 > args.len() as u64 {
+                return Err(cerr(n, &dollsym_range_refusal(s, k, args.len())));
+            }
+            let k = k as usize;
+            match &args[k - 1] {
+                QAtom::Sym(_) | QAtom::F(QV::K(_)) => {}
+                QAtom::Bang => {
+                    return Err(cerr(n, &dollsym_range_refusal(s, k as i64, args.len())))
+                }
+                QAtom::F(QV::L(_)) | QAtom::Id(_) => match rt {
+                    Some(j) if j != k => return Err(cerr(n, &dollsym_two_rt_refusal(s))),
+                    _ => rt = Some(k),
+                },
+            }
+        }
+        let Some(k) = rt else {
+            return Ok(dollsym_qatom(realize_q(s, args, 0, "")));
+        };
+        let kind = MkKind::DollSym(mi as u16, ai as u16);
+        let dom = self.mkfn.doms.get(&(node, kind)).cloned();
+        match args[k - 1].clone() {
+            QAtom::F(v) => {
+                let one = dom
+                    .filter(|iv| !iv.nan && !iv.empty() && iv.lo == iv.hi)
+                    .map(|iv| iv.lo as f32);
+                let probe = if self.mkfn.probe {
+                    Some(self.mkfn_probe(node, kind, &v, None, out)?)
+                } else {
+                    None
+                };
+                match (one, probe) {
+                    (Some(x), _) => {
+                        let t = super::symvals::makefilename::g_text(x);
+                        Ok(dollsym_qatom(realize_q(s, args, k, &t)))
+                    }
+                    (None, Some(id)) => Ok(QAtom::Id(id)),
+                    (None, None) => Err(cerr(n, &dollsym_float_refusal(s, k))),
+                }
+            }
+            QAtom::Id(v) => {
+                let nsyms = self.syms.names().len() as i64;
+                let span = dom
+                    .as_ref()
+                    .and_then(|iv| int_span(iv, 4_294_967_296.0))
+                    .filter(|(a, b)| *a >= 0 && *b < nsyms && ((b - a) as usize) < MKFN_SET_CAP);
+                let mut tb = None;
+                if let Some((a, b)) = span {
+                    let strs: Vec<String> = self.syms.names()[a as usize..=b as usize]
+                        .iter()
+                        .map(|x| realize_q(s, args, k, x))
+                        .collect();
+                    if !strs.iter().any(|x| needs_escape(x)) {
+                        tb = Some(self.mkfn_table(n, kind, 0, a, strs)?);
+                    }
+                }
+                if self.mkfn.probe {
+                    let ids = tb.as_ref().map(|t| (t.min_id, t.max_id));
+                    let id = self.mkfn_probe(node, kind, &v, ids, out)?;
+                    return Ok(QAtom::Id(id));
+                }
+                let Some(tb) = tb else {
+                    return Err(cerr(n, &dollsym_id_refusal(s, k)));
+                };
+                let x = if tb.lo > 0 {
+                    self.let_(out, QE::Bin(BinOp::Sub, v, QV::K(tb.lo as f32)))?
+                } else {
+                    v
+                };
+                let idx = self.let_(out, QE::PdIdx(tb.len as u32, x))?;
+                Ok(QAtom::Id(self.let_(out, QE::TabRead(tb.t, idx))?))
+            }
+            a => unreachable!("pd_dollsym_q: run-time argument {:?}", a),
+        }
+    }
 }
 
 #[cfg(test)]

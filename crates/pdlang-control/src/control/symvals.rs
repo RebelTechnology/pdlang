@@ -1414,13 +1414,14 @@ pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
     })
 }
 
-/// [`pd_name_switches`], or a `text` client whose name inlet is fed: a patch whose queue bounds run-time symbol ids
-/// (the ids' range analysis and the first-pass probe generations).
+/// [`pd_name_switches`], a `text` client whose name inlet is fed, or a fed message box with a dollar-symbol argument
+/// ([`super::dollsym::pd_dollsym_arg_box`]): a patch whose queue bounds run-time symbol ids or the arguments a dollar
+/// symbol is realised from (the range analysis and the first-pass probe generations).
 pub(crate) fn pd_name_ids(p: &super::Patch) -> bool {
     pd_name_switches(p)
-        || p.nodes
-            .iter()
-            .any(|n| text::text_rt_name_inlet(p, n).is_some())
+        || p.nodes.iter().any(|n| {
+            text::text_rt_name_inlet(p, n).is_some() || super::dollsym::pd_dollsym_arg_box(p, n)
+        })
 }
 
 /// A `symbol` into the table-name inlet of an `array` box whose table-name ids the analysis does not bound.
@@ -2029,15 +2030,19 @@ impl<'a> QSim<'a> {
         {
             return Err(cerr(n, PD_SEMI_DEST_REFUSAL));
         }
+        // Each message's index among the box's messages, locals first (the key of its dollar symbols' domains).
+        let mut mi = 0;
         for part in &local {
-            let m = self.box_atoms(n, part, &args)?;
+            let m = self.box_atoms(n, mi, part, &args, out)?;
+            mi += 1;
             self.emit(node, 0, &m, out, depth)?;
         }
         for (j, (to, parts)) in rem.iter().enumerate() {
-            let ms = parts
-                .iter()
-                .map(|p| self.box_atoms(n, p, &args))
-                .collect::<Result<Vec<_>, _>>()?;
+            let mut ms = Vec::with_capacity(parts.len());
+            for p in parts {
+                ms.push(self.box_atoms(n, mi, p, &args, out)?);
+                mi += 1;
+            }
             let to = match to {
                 SemiTo::Name(s) => SymIn::K(s.clone()),
                 SemiTo::Arg(k) => match args.get(k - 1) {
