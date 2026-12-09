@@ -94,15 +94,19 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
 ///
 /// * any message into a control inlet of the unit (a `floatinlet_new` inlet, `c:float`: the queue's write into the
 ///   object; an inlet that forwards a selector);
+/// * any message into the main signal inlet of a class that declares it with a `signal` method and has no float method
+///   ([`main_inlet_takes_no_float`]: `trunc~`, `avg~`, `delta~`), a float included: the inlet has no scalar, and the
+///   queue gives a float to the class's list method or posts Pd's `<class>: no method for 'float'` and drops it;
 /// * a message into the main signal inlet that is provably not a float (a `clear` or `set 2` message box, a bang from a
-///   `loadbang`): Pd's main signal inlet takes a float as its scalar and any other message as a method call. A class
-///   whose main inlet has a float method (`change~`) is not called there: every message into it is refused;
-/// * for a mixed class (`avg~`), also a message into the main inlet whose type is not known at build time (a receive, a
-///   `sel`, a `t b`): a float that arrives is dropped, as Pd does for a class with no float method.
+///   `loadbang`): a main signal inlet made by `CLASS_MAINSIGNALIN` (`bob~`, `maximum~`) takes a float as its scalar and
+///   any other message as a method call. A class whose main inlet has a float method (`change~`) is not called there:
+///   every message into it is refused;
+/// * for a mixed class with neither a `signal` nor a float method, also a message into the main inlet whose type is not
+///   known at build time (a receive, a `sel`, a `t b`).
 ///
-/// A message that is provably a float (a number in a message box, a number box) is the inlet's constant signal as for
-/// every unit, and so is one of unknown type into a unit that is not mixed. A message that is not a float into a signal
-/// inlet past the first is refused by [`ext_unit_inlets`].
+/// A message that is provably a float (a number in a message box, a number box) into a `CLASS_MAINSIGNALIN` inlet is the
+/// inlet's constant signal as for every unit, and so is one of unknown type into a unit that is not mixed. A message
+/// that is not a float into a signal inlet past the first is refused by [`ext_unit_inlets`].
 fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
     let Some(cls) = patch
         .node(e.dst_node)
@@ -116,6 +120,9 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
     };
     match cls.inlets.get(e.dst_inlet) {
         Some(Let::Control(_)) => true,
+        // a main inlet declared by a `signal` method and not by `CLASS_MAINSIGNALIN` has no scalar: every message into it
+        // is a call, a float included (`pd_defaultfloat` gives it to the list method, or posts `no method for 'float'`)
+        Some(Let::Signal) if e.dst_inlet == 0 && main_inlet_takes_no_float(cls) => true,
         // a main inlet with a float method (`change~`) takes no call: [`ext_unit_inlets`] refuses every message into it
         Some(Let::Signal) if e.dst_inlet == 0 && !cls.methods.iter().any(|m| m == "float") => {
             let msg_box = s.kind == NodeKind::Placeholder && s.name == "msg";
@@ -131,11 +138,26 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
     }
 }
 
+/// Does the main signal inlet of `cls` have no scalar, so that a float into it is a method call and not its constant
+/// signal? That is a class that declares the inlet with a `signal` method (`class_addmethod(c, nullfn,
+/// gensym("signal"), 0)`, which the descriptor's `methods` lists) and has no float method: Pd's `class_addmethod` sets
+/// `c_floatsignalin` to -1 for it (src/m_class.c at f009fd8d, lines 634-638), so `obj_findsignalscalar` finds no scalar
+/// and the inlet reads 0 when no signal is connected, while a float reaches `pd_defaultfloat` (lines 338-352): the list
+/// method when the class has one, else the anything method, whose default posts `<class>: no method for 'float'`. A
+/// class that calls `CLASS_MAINSIGNALIN` instead lists no `signal` method, and a float there sets the inlet's scalar.
+fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
+    let has = |m: &str| cls.methods.iter().any(|x| x == m);
+    cls.inlets.first() == Some(&Let::Signal) && has("signal") && !has("float")
+}
+
 /// libpd / pdlang mode: the control edges into the signal inlets of a lowered external. Pd's rule (`inlet_float` and
 /// `obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines 126-131 and 929-946): a float into a signal inlet sets that
-/// inlet's scalar, the constant signal it reads when no signal is connected. That holds for the main inlet
-/// (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)`, so a float into any inlet is the same
-/// message-driven `sig~` the FFT units get (`control::insert_binop_vars`). Any other message into the main inlet is a
+/// inlet's scalar, the constant signal it reads when no signal is connected. That holds for a main inlet made by
+/// `CLASS_MAINSIGNALIN` and for each `inlet_new(.., &s_signal, &s_signal)`, so a float into such an inlet is the same
+/// message-driven `sig~` the FFT units get (`control::insert_binop_vars`). A main inlet declared by a `signal` method
+/// has no scalar ([`main_inlet_takes_no_float`]): a float into it is a call like any other message, which the queue
+/// gives to the list method or drops with Pd's `no method for 'float'` post, and the inlet reads 0 (or its signal
+/// connection). Any other message into the main inlet is a
 /// method call of the C external (`bob~`'s `saturation`, `clear`): its edge stays, for the run-time queue
 /// ([`is_call_edge`]). One into a signal inlet past the first is refused here, naming the class. A float into an inlet
 /// that also has a signal connection is refused here too, with the control check's own text (a mixed class keeps the
@@ -1219,11 +1241,11 @@ mod tests {
         );
     }
 
-    /// A bang or `set 1` into a class with no method for it (`delta~` and `phasewrap~` have only `signal` and `dsp`) is
-    /// Pd's no-method post; a list of floats into the main signal inlet stays refused, naming the class.
+    /// A bang, `set 1`, a float or a list of floats into a class with no method for it (`delta~` and `phasewrap~` have
+    /// only `signal` and `dsp`), beside a signal connection, is Pd's no-method post: the main inlet has no scalar, and a
+    /// list reaches `pd_float` of its first atom (`obj_list`).
     #[test]
-    fn a_message_that_is_not_a_float_into_a_signal_only_unit_is_a_post_or_refused_naming_the_class()
-    {
+    fn a_message_into_a_signal_only_unit_beside_a_signal_is_a_no_method_post() {
         fixtures();
         for class in ["pfxdelta~", "pfxwrap~"] {
             let src = |msg: &str| {
@@ -1236,6 +1258,8 @@ mod tests {
                 for (msg, sel) in [
                     ("#X msg 0 20 bang;", "'bang'"),
                     ("#X msg 0 20 set 1;", "'set'"),
+                    ("#X msg 0 20 0.5;", "'float'"),
+                    ("#X msg 0 20 1 2;", "'float'"),
                 ] {
                     let ir = module_text(&src(msg), mode).expect("lowers");
                     assert!(ext_calls(&ir).is_empty(), "{} {}", class, msg);
@@ -1246,13 +1270,6 @@ mod tests {
                         msg
                     );
                 }
-                let e = module_text(&src("#X msg 0 20 1 2;"), mode).expect_err("refused");
-                assert!(
-                    e.contains(&format!("`{}` (node 2)", class))
-                        && e.contains("a float or a list of floats into the main signal inlet"),
-                    "{}",
-                    e
-                );
             }
         }
     }
@@ -1274,19 +1291,64 @@ mod tests {
         }
     }
 
+    /// `[loadbang] -> [0.5( -> [<class>] -> [dac~]`, and the same from a number box and from an `[f]`.
+    fn float_sources_into(class: &str) -> Vec<String> {
+        ["msg 0 20 0.5", "floatatom 0 20 5 0 0 0 - - - 0", "obj 0 20 f 0.5"]
+            .iter()
+            .map(|src| {
+                format!(
+                    "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X {};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
+                    src, class
+                )
+            })
+            .collect()
+    }
+
+    /// A float into a main signal inlet declared by a `signal` method (no `CLASS_MAINSIGNALIN`, no float method) is no
+    /// constant signal: its edge stays into the box, a call the queue answers with Pd's `no method for 'float'` post,
+    /// and the module builds, whatever sends the float. (The mixed `pfxavg~`, whose outlet is a message, is the queue's
+    /// `ext_q_tests.rs` case.)
     #[test]
-    fn a_float_into_a_loaded_class_is_its_constant_signal() {
+    fn a_float_into_a_signal_method_main_inlet_stays_a_call_edge() {
         for class in ["pfxdelta~", "pfxwrap~"] {
-            let src = format!(
-                "#N canvas 0 0 450 300 12;\n#X msg 0 20 0.5;\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
-                class
-            );
-            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                let q = ext_unit_inlets(&parsed(&src, mode)).expect("accepted");
-                let vars: Vec<&Node> = q.nodes.iter().filter(|n| n.name == "sig~").collect();
-                assert_eq!(vars.len(), 1, "{}", class);
-                module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}", class, e));
+            for src in float_sources_into(class) {
+                for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                    let q = ext_unit_inlets(&parsed(&src, mode)).expect("accepted");
+                    assert!(
+                        !q.nodes.iter().any(|n| n.name == "sig~"),
+                        "{}: {}",
+                        class,
+                        src
+                    );
+                    assert!(
+                        q.edges
+                            .iter()
+                            .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (1, 2, 0)),
+                        "{}: {}",
+                        class,
+                        src
+                    );
+                    module_text(&src, mode).unwrap_or_else(|e| panic!("{}: {}: {}", class, src, e));
+                }
             }
+        }
+    }
+
+    /// A main signal inlet made by `CLASS_MAINSIGNALIN` (`pfxmax~`: no `signal` method) keeps a float as its constant
+    /// signal: a message box's float is a `sig~` into inlet 0, its edge gone from the box.
+    #[test]
+    fn a_float_into_a_mainsignalin_main_inlet_is_its_constant_signal() {
+        let src = &float_sources_into("pfxmax~")[0];
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let q = ext_unit_inlets(&parsed(src, mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 2), vec![(0, 0.0)], "{:?}", mode);
+            assert!(
+                !q.edges.iter().any(|e| (e.src_node, e.dst_node) == (1, 2)),
+                "{:?}",
+                mode
+            );
+            module_text(src, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         }
     }
 
