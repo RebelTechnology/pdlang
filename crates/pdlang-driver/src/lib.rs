@@ -88,7 +88,8 @@ fn usage() -> String {
      \x20 render-emit-ctx-arm    persistent-state ABI module, thumbv7em object\n\
      \x20 dev param-info <file.pd>    the host-parameter descriptor of the ctx module\n\
      \x20 dev queue-diag <file.pd>    the run-time queue's own verdict (`queue: OK ...` or its refusal)\n\
-     \x20 dev route <file.pd>         the control plan's route (`route: static|timed|queue|none` or its refusal)\n"
+     \x20 dev route <file.pd>         the control plan's route (`route: static|timed|queue|none` or its refusal;\n\
+     \x20                             after `route: queue`, `static: static|none` or `static: refused: <text>`)\n"
         .to_string()
 }
 
@@ -357,7 +358,11 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
 /// `ControlPlan::build` after lower's front-end rewrites (`lower::route_diag`), so a caller need not grep a build's IR
 /// for the run-time queue's functions. The exit status and the line printed on standard output: `route: static`,
 /// `route: timed`, `route: queue` or `route: none` (exit 0), or `route: refused: <the plan's refusal>` (exit 15); no
-/// line after a usage error (2) or a patch that does not load (13, 14, 15), whose text is on standard error.
+/// line after a usage error (2) or a patch that does not load (13, 14, 15), whose text is on standard error. After
+/// `route: queue` a second line gives the static schedule's own verdict (`lower::static_route_diag`), which the
+/// public build does not report once the queue takes the patch: `static: refused: <its refusal>`, or, for a patch
+/// the queue takes before the static schedule is tried, `static: static` (it builds a plan too) or `static: none`
+/// (it builds the patch with no plan, e.g. with an exposed receive nothing sends to kept inert).
 fn dev_route(args: &[String], include: &[String]) -> (u8, Option<String>) {
     let o = match diag_opts(args, "route", "") {
         Ok(o) => o,
@@ -367,20 +372,25 @@ fn dev_route(args: &[String], include: &[String]) -> (u8, Option<String>) {
         Ok(p) => p,
         Err(code) => return (code, None),
     };
-    let route = pdlang_control::control::with_text_line_cap(o.text_line_cap, || {
+    let (route, stat) = pdlang_control::control::with_text_line_cap(o.text_line_cap, || {
         pdlang_control::control::with_max_pending_messages(o.pool_cap, || {
             pdlang_control::control::with_host_atoms(o.host_atoms, || {
                 pdlang_control::control::with_host_opts(o.host_opts, || {
                     pdlang_control::control::with_host_receives(o.exposed, || {
-                        pdlang_codegen::lower::route_diag(&patch)
+                        let route = pdlang_codegen::lower::route_diag(&patch);
+                        let stat = matches!(route, Ok("queue"))
+                            .then(|| pdlang_codegen::lower::static_route_diag(&patch));
+                        (route, stat)
                     })
                 })
             })
         })
     });
-    match route {
-        Ok(r) => (0, Some(format!("route: {}", r))),
-        Err(e) => (15, Some(format!("route: refused: {}", e))),
+    match (route, stat) {
+        (Ok(r), Some(Err(e))) => (0, Some(format!("route: {}\nstatic: refused: {}", r, e))),
+        (Ok(r), Some(Ok(s))) => (0, Some(format!("route: {}\nstatic: {}", r, s))),
+        (Ok(r), None) => (0, Some(format!("route: {}", r))),
+        (Err(e), _) => (15, Some(format!("route: refused: {}", e))),
     }
 }
 
