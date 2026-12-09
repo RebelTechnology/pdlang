@@ -13,10 +13,15 @@
  *    `outlet_new on another object`; pd_new outside a constructor is still refused;
  *  - malloc / calloc / realloc / free as the shim's pdlang_ext_* (the library compiles a class with -Dmalloc=...):
  *    each block from the heap, zeroed, its contents kept by realloc, the heap back to empty after free; a second free,
- *    and a realloc of a block getbytes made, refused with a post and the heap untouched.
+ *    and a realloc of a block getbytes made, refused with a post and the heap untouched;
+ *  - the signal connections a class asks of g_canvas.h's linetraverser (ELSE's and cyclone's magic): each instance's
+ *    `s` inlets of the kinds pdlang_ext_new got, none without kinds; m_imp.h's obj_findsignalscalar (the main inlet's
+ *    float field, each signal inlet's scalar, signalinlet_new's value), and a float written into an unconnected signal
+ *    inlet reaching that scalar, taken once by perform and set back to NaN.
  * Exit status 0 when every check holds. */
 #define PDSHIM_DESCRIBE 1
 #include <stdio.h>
+#include <math.h>
 #include "shim/pdshim.c"
 
 static int checks, fails;
@@ -87,6 +92,53 @@ static void prox_setup(void)
     withprox_class = class_new(gensym("withprox"), (t_newmethod)withprox_new, 0, sizeof(t_withprox), 0, 0);
     class_addbang(withprox_class, (t_method)withprox_bang);
     proxout_class = class_new(gensym("proxout"), (t_newmethod)proxout_new, 0, sizeof(t_withprox), 0, 0);
+}
+
+/* ---- a class that asks which of its signal inlets are connected and reads an unconnected one's scalar ---- */
+/* Three signal inlets: the main one (CLASS_MAINSIGNALIN), one of inlet_new and one of signalinlet_new with the scalar 5.
+ * Its dsp method asks the connection of each inlet as ELSE's and cyclone's magic does (g_canvas.h's linetraverser, a
+ * signal outlet into this object's inlet `inno`); perform, while inlet 1 is unconnected, takes its scalar once it is
+ * not NaN and sets it back to NaN, as ELSE's sine~ takes a phase reset. */
+typedef struct { t_object x_obj; t_float x_f; t_float *x_s1; int x_conn[3]; int x_took; t_float x_got, x_in1; } t_magic;
+static t_class *magic_class;
+static int magic_connected(t_object *x, int inno)
+{
+    t_linetraverser t;
+    linetraverser_start(&t, canvas_getcurrent());
+    while (linetraverser_next(&t))
+        if (t.tr_ob2 == x && t.tr_inno == inno && outlet_getsymbol(t.tr_outlet) == &s_signal) return 1;
+    return 0;
+}
+static int magic_isnan(t_float f) { return f != f; }
+static t_int *magic_perform(t_int *w)
+{
+    t_magic *x = (t_magic *)w[1];
+    t_sample *in1 = (t_sample *)w[2];
+    x->x_in1 = in1[0];
+    if (!x->x_conn[1] && !magic_isnan(*x->x_s1)) { x->x_took++; x->x_got = *x->x_s1; *x->x_s1 = (t_float)NAN; }
+    return w + 3;
+}
+static void magic_dsp(t_magic *x, t_signal **sp)
+{
+    int i;
+    for (i = 0; i < 3; i++) x->x_conn[i] = magic_connected(&x->x_obj, i);
+    dsp_add(magic_perform, 2, x, sp[1]->s_vec);
+}
+static void *magic_new(void)
+{
+    t_magic *x = (t_magic *)pd_new(magic_class);
+    inlet_new(&x->x_obj, &x->x_obj.ob_pd, &s_signal, &s_signal);
+    signalinlet_new(&x->x_obj, 5);
+    outlet_new(&x->x_obj, &s_signal);
+    x->x_s1 = obj_findsignalscalar(&x->x_obj, 1);
+    *x->x_s1 = (t_float)NAN;
+    return x;
+}
+static void magic_setup(void)
+{
+    magic_class = class_new(gensym("magic~"), (t_newmethod)magic_new, 0, sizeof(t_magic), 0, 0);
+    CLASS_MAINSIGNALIN(magic_class, t_magic, x_f);
+    class_addmethod(magic_class, (t_method)magic_dsp, gensym("dsp"), A_CANT, 0);
 }
 
 int main(void)
@@ -176,6 +228,47 @@ int main(void)
         check(pdlang_ext_realloc(b, 128) == 0 && nlines == 1 && strstr(lines[0], "realloc of a block malloc did not make")
             && S.heap_used == 64, "realloc of a block getbytes made is refused with a post, the block kept");
         freebytes(b, 64);
+    }
+
+    /* the compiled patch's signal connections and an unconnected inlet's scalar */
+    pdlang_ext_start(48000);
+    pdlang_ext_setup(magic_setup);
+    {
+        static t_sample v[2][4][64];
+        t_sample *vecs[4], *vecs2[4];
+        t_magic *x, *y;
+        t_atom a;
+        int k2, i;
+        for (i = 0; i < 4; i++) { vecs[i] = v[0][i]; vecs2[i] = v[1][i]; }
+        k = pdlang_ext_new("magic~", 0, 0, "sks", "s");
+        k2 = pdlang_ext_new("magic~", 0, 0, "kss", "s");
+        x = (t_magic *)S.insts[k].obj;
+        y = (t_magic *)S.insts[k2].obj;
+        check(k >= 0 && k2 >= 0 && !pdlang_ext_inert(k) && !pdlang_ext_inert(k2), "two instances with signal inlets, live");
+        check(obj_findsignalscalar(&x->x_obj, 0) == &x->x_f && x->x_s1 == &x->x_obj.ob_inlet->scalar
+            && *obj_findsignalscalar(&x->x_obj, 2) == 5 && obj_findsignalscalar(&x->x_obj, 3) != &x->x_f,
+            "obj_findsignalscalar: the main inlet's float field, then each signal inlet's scalar (signalinlet_new's 5)");
+        check(pdlang_ext_dsp(k, vecs, 4) && pdlang_ext_dsp(k2, vecs2, 4), "both dsp methods run");
+        check(x->x_conn[0] && !x->x_conn[1] && x->x_conn[2] && !y->x_conn[0] && y->x_conn[1] && y->x_conn[2],
+            "the traverser reports each instance's own `s` inlets only: 1 0 1 and 0 1 1");
+        pdlang_ext_perform(k);
+        check(x->x_took == 0 && magic_isnan(x->x_in1), "the NaN scalar is not taken, and fills the unconnected input");
+        SETFLOAT(&a, 0.25f);
+        check(pdlang_ext_call(k, PDLANG_EXT_INLET_METHOD + 1, 1, &a) && *x->x_s1 == 0.25f,
+            "a float written into the unconnected signal inlet 1 is its scalar");
+        pdlang_ext_perform(k);
+        check(x->x_took == 1 && x->x_got == 0.25f && magic_isnan(*x->x_s1) && x->x_in1 == 0.25f,
+            "perform takes the float once and sets the scalar back to NaN; the input held the float that block");
+        pdlang_ext_perform(k);
+        check(x->x_took == 1 && magic_isnan(x->x_in1), "the next block takes nothing");
+        y->x_f = 3;
+        vecs2[0][0] = 0;
+        pdlang_ext_perform(k2);
+        check(vecs2[0][0] == 3 && vecs2[0][63] == 3, "a `k` main inlet is filled from its CLASS_MAINSIGNALIN field");
+        k = pdlang_ext_new("magic~", 0, 0, 0, 0);
+        x = (t_magic *)S.insts[k].obj;
+        check(k >= 0 && pdlang_ext_dsp(k, vecs, 4) && !x->x_conn[0] && !x->x_conn[1] && !x->x_conn[2],
+            "an instance made without inlet kinds has no connections");
     }
 
     printf("test_pdshim_objects: %d checks, %d failures\n", checks, fails);

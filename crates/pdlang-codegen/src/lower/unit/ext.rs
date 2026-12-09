@@ -127,6 +127,10 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
         // a signal inlet whose scalar only the constructor knows (`<inlet>=ctor`): a float into it is the shim's write
         // of that scalar, which the inlet reads from the next `perform` on; a message that is provably no float stays
         // for [`ext_unit_inlets`] to refuse
+        // the main inlet of a class whose scalars are the constructor's (`0=ctor`, a class that asks which inlets are
+        // connected): no signal edge makes it connected, so every message into it is a call, as in Pd (a float sets the
+        // `CLASS_MAINSIGNALIN` field the shim fills the inlet from, or reaches the float or list method)
+        Some(Let::Signal) if e.dst_inlet == 0 && cls.ctor_scalar(0) => true,
         Some(Let::Signal) if e.dst_inlet > 0 && cls.ctor_scalar(e.dst_inlet) => {
             non_float_message(s, e.src_outlet).is_none()
         }

@@ -16,6 +16,8 @@
  * pd_typedmess (:1001-1198, in argument order so it is correct for ABIs that pass floats and pointers in one sequence),
  * inlet / outlet records (src/m_obj.c:58-90,547-570), class_domainsignalin (:819-841), the clock list (src/m_sched.c:60-125). */
 #include "m_pd.h"
+#include "m_imp.h"
+#include "g_canvas.h"
 #include <stdarg.h>
 #include <string.h>
 #include <setjmp.h>
@@ -124,6 +126,11 @@ typedef struct {
     t_sample *const *vecs; t_signal sig[MAX_SIG]; t_int chain[CHAIN_WORDS];
     /* per signal input, the inlet whose scalar fills it before each perform (a `k` in the caller's `in_lets`), or 0 */
     t_inlet *fill[MAX_SIG];
+    /* the inlet kinds the caller compiled against (`in_lets` of pdlang_ext_new, empty when it passed none): an `s` is an
+     * inlet with a signal connection, what linetraverser_next reports */
+    char conn[MAX_LETS + 2];
+    /* the main signal inlet is a `k`: filled before each perform from its CLASS_MAINSIGNALIN field (zeros without one) */
+    int fill_main;
     int n_alloc_perform, n_emit_perform, n_clocks, posted_shape;
     const char *refusal;
 } inst_t;
@@ -856,7 +863,7 @@ static t_inlet *add_inlet(t_object *o, t_pd *dest, t_symbol *from, t_symbol *to)
 }
 t_inlet *inlet_new(t_object *o, t_pd *dest, t_symbol *s1, t_symbol *s2) { return add_inlet(o, dest, s1, s2); }
 t_inlet *signalinlet_new(t_object *o, t_float f)
-{ (void)f; return add_inlet(o, &o->ob_pd, &s_signal, &s_signal); }
+{ t_inlet *x = add_inlet(o, &o->ob_pd, &s_signal, &s_signal); if (x) x->scalar = f; return x; }
 t_inlet *floatinlet_new(t_object *o, t_float *fp)
 { t_inlet *x = add_inlet(o, &o->ob_pd, &s_float, 0); if (x) x->fp = fp; return x; }
 t_inlet *symbolinlet_new(t_object *o, t_symbol **sp)
@@ -873,6 +880,53 @@ t_outlet *outlet_new(t_object *o, t_symbol *s)
     return x;
 }
 void outlet_free(t_outlet *o) { (void)o; }
+t_symbol *outlet_getsymbol(t_outlet *o) { return o->sym; }
+
+/* ---- the compiled patch's signal connections (g_canvas.h, m_imp.h) ------------------------------------------- */
+/* The scalar Pd reads at signal inlet `m` (counting signal inlets only) when nothing is connected to it: the main
+ * inlet's float field (CLASS_MAINSIGNALIN), else the inlet record's scalar, which fill_inlets copies into the input
+ * before each perform. As src/m_obj.c obj_findsignalscalar at f009fd8d, a shared zero when there is no such inlet. */
+t_float *obj_findsignalscalar(const t_object *x, int m)
+{
+    static t_float zero;
+    t_class *c = x->ob_pd;
+    t_inlet *i;
+    if (c->firstin && c->sigin && !m--) return c->sigin > 0 ? (t_float *)((char *)x + c->sigin) : &zero;
+    for (i = x->ob_inlet; i; i = i->next)
+        if (i->from == &s_signal && m-- == 0) return &i->scalar;
+    return &zero;
+}
+
+/* The source end of every connection linetraverser_next reports: a signal outlet of no object (a connection's source
+ * is a box the compiler lowers itself). */
+static struct _outlet conn_outlet = {0, 0, &s_signal, -1, 0};
+
+/* Pd walks a canvas's connections; the shim walks, whatever canvas is given, each live instance's signal-connected
+ * inlets (an `s` of the inlet kinds pdlang_ext_new got), in instance order and inlet order. Its place is kept in
+ * tr_nextoutno (the instance) and tr_nin (the next inlet position). */
+void linetraverser_start(t_linetraverser *t, t_canvas *x)
+{
+    memset(t, 0, sizeof *t);
+    t->tr_x = x;
+}
+t_outconnect *linetraverser_next(t_linetraverser *t)
+{
+    for (; t->tr_nextoutno < S.ninst; t->tr_nextoutno++, t->tr_nin = 0) {
+        inst_t *in = &S.insts[t->tr_nextoutno];
+        if (!in->live) continue;
+        while (t->tr_nin < (int)sizeof in->conn && in->conn[t->tr_nin]) {
+            int p = t->tr_nin++, k = p - (in->cls->firstin ? 1 : 0);
+            t_inlet *i = ((t_object *)in->obj)->ob_inlet;
+            if (in->conn[p] != 's') continue;
+            if (k < 0) i = 0;
+            else while (i && k--) i = i->next;
+            t->tr_ob = 0; t->tr_outno = 0; t->tr_outlet = &conn_outlet;
+            t->tr_ob2 = (t_object *)in->obj; t->tr_inlet = i; t->tr_inno = p;
+            return (t_outconnect *)&conn_outlet;
+        }
+    }
+    return 0;
+}
 
 /* The most atoms of one outlet message the running call's hook gets: its buffer, on the stack, holds this many floats and a
  * longer message is clipped to them. The descriptor's `c:list<N>` outlet type (N the atoms of every list the class sends) is
@@ -1297,12 +1351,14 @@ static int lets_match(const char *want, const char *got)
 /* For each `k` of `in_lets`, the inlet record whose scalar fills that signal input before each perform: Pd reads an
  * unconnected signal inlet as the constant signal of its scalar (src/m_obj.c at f009fd8d, obj_findsignalscalar, and
  * the dsp_add_scalarcopy of src/d_ugen.c lines 900-910, a copy every block), which the constructor may have set
- * (`pd_float` on the inlet it made) */
+ * (`pd_float` on the inlet it made); a `k` main inlet is filled from the object's CLASS_MAINSIGNALIN field, the scalar
+ * Pd reads there (zeros for a main inlet without one) */
 static void fill_inlets(inst_t *in, const char *in_lets)
 {
     t_inlet *i = ((t_object *)in->obj)->ob_inlet;
     int p = 0, j = 0;
     if (in->cls->firstin) {
+        if (in_lets[0] == 'k') in->fill_main = 1;
         if (in_lets[0] == 's' || in_lets[0] == 'k') j++;
         p = 1;
     }
@@ -1347,7 +1403,10 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     if ((in_lets && !lets_match(in_lets, ins)) || (out_lets && strcmp(out_lets, outs)) || in->refusal) {
         say(1, "pdlang: %s: let shape differs from its descriptor (inlets %s, outlets %s)", cls, ins, outs);
         in->inert = 1; S.failed++;
-    } else if (in_lets) fill_inlets(in, in_lets);
+    } else if (in_lets) {
+        fill_inlets(in, in_lets);
+        strncpy(in->conn, in_lets, sizeof in->conn - 1);
+    }
     return id;
 }
 /* pdlang_ext_new with float creation arguments, so a caller names no t_atom layout. At most 64 are passed on. */
@@ -1443,6 +1502,10 @@ void pdlang_ext_perform(int inst)
     in = &S.insts[inst];
     k.a = inst;
     if (!in->chain_n) return;
+    if (in->fill_main && in->nsigin) {
+        t_float f = in->cls->sigin > 0 ? *(t_float *)((char *)in->obj + in->cls->sigin) : 0;
+        for (s = 0; s < S.blk; s++) in->sig[0].s_vec[s] = f;
+    }
     for (i = 0; i < in->nsigin; i++)
         if (in->fill[i])
             for (s = 0; s < S.blk; s++) in->sig[i].s_vec[s] = in->fill[i]->scalar;
