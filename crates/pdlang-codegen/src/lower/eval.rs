@@ -1982,6 +1982,17 @@ fn eval_gate<'ctx>(
                     s, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
                 );
             }
+            // A writer's exit whose store holds its last block while the canvas is off (`switch::gate_spec`): its ring's
+            // point of this sample, one of the inputs, is the exit's value then; every other exit's is 0.0.
+            let offs: Vec<FloatValue<'ctx>> = g
+                .exits
+                .iter()
+                .map(|(k, _)| match k {
+                    MemoKey::Node(id) => cache.get(&tabrecv_ring_key(id.index())).copied(),
+                    _ => None,
+                })
+                .map(|v| v.unwrap_or_else(|| f32t.const_zero()))
+                .collect();
             let on = builder
                 .build_float_compare(inkwell::FloatPredicate::UNE, fl, f32t.const_zero(), "sw.on")
                 .unwrap();
@@ -2021,9 +2032,9 @@ fn eval_gate<'ctx>(
             if let Some(v) = phasor_run {
                 cache.insert(PD_PHASOR_RUN_KEY, v);
             }
-            for (k, v) in vals {
+            for ((k, v), off) in vals.into_iter().zip(offs) {
                 let phi = builder.build_phi(f32t, "sw.out").unwrap();
-                phi.add_incoming(&[(&v, on_end), (&f32t.const_zero(), from)]);
+                phi.add_incoming(&[(&v, on_end), (&off, from)]);
                 cache.insert(k, phi.as_basic_value().into_float_value());
             }
             *cache

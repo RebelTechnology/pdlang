@@ -2690,18 +2690,39 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      `samphold~` `set` / `reset`) sets a cell or a count carrier the filter reads when it next runs, which is what Pd's
      method, run at once, leaves for the next perform. A filter is state for item 3;
    - the table readers `tabreceive~` `tabread~` `tabread4~` (`SWITCH_READERS`): each reads its table at the sample it
-     runs.
+     runs;
+   - in a sub-patch canvas (not the root's, whose gate covers only `dac~`), the signal writers `tabsend~` `s~` /
+     `send~` `throw~` (`SWITCH_SINKS`) and the receives `r~` / `receive~` (`SWITCH_RECEIVES`). A writer reaches no
+     `outlet~`, so its input is one more exit of the canvas's gate, keyed by the writer (`gate_spec`), and every read
+     of what it writes (a root `tabreceive~`, `r~` or `catch~`, and the writer's 64-sample ring when a reader runs
+     before it in Pd's DSP order) reads that exit (`resolve::resolve_signal`). Pd's off state, as libpd renders it
+     (each patch switched on at load, off at 50 ms, on at 120 ms): a `tabsend~` or `s~` leaves its table or buffer as
+     its last tick on wrote it, so its root reader repeats that one 64-sample block while off (peak 0.084 of 0.1, the
+     off span 64-periodic); a `throw~` adds nothing to its `catch~` (a root `catch~` also fed by a root `osc~` holds
+     only the `osc~`'s part, peak 0.100 of 0.200); an `r~` in the canvas reads nothing (its `outlet~` gives zeros)
+     while the root `s~` and its `osc~` run on. So a `throw~`'s exit is 0.0 while off, and a `tabsend~`'s or `s~`'s
+     (`SWITCH_HOLDS`) is its ring's point of the sample, which the ring stores again (`srp.tab_ring` with the writer
+     as its own reader, seeded at the sample start under `tabrecv_ring_key(writer)`; `eval_gate` takes it for the
+     phi): while off every tick reads the last tick on. The writer outside the canvas that a receive or
+     `tabreceive~` there reads at its own sample is evaluated before the branch (`gate_spec`'s inputs), so its sources
+     run whether or not the canvas is on, and once a sample. A writer or receive makes the canvas stateful for item 3.
 5. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
-   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); any other signal class inside a switched canvas (or its
-   sub-canvases) (`SWITCH_CLASS_REFUSAL`): the writers `tabsend~` / `s~` / `throw~` / `delwrite~` / `tabwrite~` /
-   `print~` (the gate covers the canvas's `outlet~`s, so the write of a box that reaches none of them would run while
-   the canvas is off: a `tabsend~` there, built, gives 5 dB against libpd), and every other class not listed in item 4,
-   whose lowering is not checked against the gate (`line~` / `vline~`, `snapshot~` / `env~` / `threshold~`,
-   `tabosc4~`, `r~`, the delay readers, ...); a control message into an `osc~` / `phasor~` /
-   `noise~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a source that may bang a stateful canvas's
-   `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched canvas run as in Pd (switching affects DSP only).
+   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); `delwrite~` inside a switched canvas
+   (`SWITCH_DELWRITE_REFUSAL`: while off Pd holds the line's write phase, so a root `delread~ 5` repeats one 64-sample
+   block of it, peak 0.099, which pdlang's delay line does not model); a reader inside a switched canvas of a writer
+   of item 4 (`SWITCH_READ_REFUSAL`: the writer's gate would be evaluated inside another gate's branch); a switched
+   `tabsend~` into a table a control `tabread` reads (`SWITCH_CELLS_REFUSAL`); any other signal class inside a switched
+   canvas (or its sub-canvases), and the writers and receives of item 4 in the root canvas (`SWITCH_CLASS_REFUSAL`):
+   `tabwrite~`, `print~` (its per-sample kernel call, which stages each sample and posts the block at the tick's last
+   one, is emitted outside the gate, in `abi.rs`, so it would stage and post while the canvas is off; Pd posts no
+   block while off and a `bang` then only sets its count, `print_bang`, `src/d_misc.c:63-66`, so the first tick on
+   again posts), and every other class not listed in item 4, whose lowering is not checked against the gate
+   (`line~` / `vline~`, `snapshot~` / `env~` / `threshold~`, `tabosc4~`, `catch~`, the delay readers, ...); a control
+   message into an `osc~` / `phasor~` / `noise~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
+   source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
+   canvas run as in Pd (switching affects DSP only).
 
    A `block~` that reblocks (the same arguments `SWITCH_ARGS_REFUSAL` lists) is checked by the same pass
    (`check_reblocking`, which calls `unit/region.rs`'s `check`) when its canvas or a canvas below it holds a signal object
@@ -2731,8 +2752,9 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
 
 Tests: the p155 probes vs libpd (rows of `tests/cases/vanobj.mk`), the classes of item 4 in a canvas switched on /
 off / on / off / on vs libpd (`tests/cases/swclass.mk`, exact in both pd modes; `rsqrt~` / `q8_rsqrt~` / `exp~` have
-no row there: libpd.a's -ffast-math kernels are a few ulps from pdlang's at the root too, 146 / 142 dB), the unit
-tests `crates/pdlang-codegen/src/lower/switch_tests.rs`.
+no row there: libpd.a's -ffast-math kernels are a few ulps from pdlang's at the root too, 146 / 142 dB), the writers
+and receives of item 4 the same way (`tests/cases/swsink.mk`: root readers created before and after the writer's
+canvas, exact in both pd modes), the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs`.
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
 

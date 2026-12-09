@@ -503,8 +503,8 @@ fn a_pair_whose_dsp_order_is_not_modelled_is_refused_naming_tabsend() {
     }
 }
 
-/// A `tabsend~` in a plain sub-patch of the root builds (Pd runs the sub-patch as one box of the root's DSP sort); in
-/// a `switch~` canvas it is refused (pdlang does not model the canvas's off state).
+/// A `tabsend~` in a plain sub-patch of the root builds (Pd runs the sub-patch as one box of the root's DSP sort), and
+/// so does one in a `switch~` canvas (`lower::switch`: its input is the canvas's gate).
 #[test]
 fn a_tabsend_in_a_plain_sub_patch_builds_in_a_switch_canvas_is_refused() {
     let text = |extra: &str| {
@@ -517,11 +517,7 @@ fn a_tabsend_in_a_plain_sub_patch_builds_in_a_switch_canvas_is_refused() {
     };
     for mode in MODES {
         ir(&text(""), mode);
-        let e = refusal(&text("#X obj 0 0 switch~;\n"), mode);
-        assert!(
-            e.contains("`tabsend~` inside a `switch~` canvas is not built"),
-            "{mode:?}: {e}"
-        );
+        ir(&text("#X obj 0 0 switch~;\n"), mode);
     }
 }
 

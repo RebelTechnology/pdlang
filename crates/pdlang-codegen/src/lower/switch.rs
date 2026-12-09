@@ -23,8 +23,8 @@
 //! from the host), see [`bang_safe`].
 
 use super::memo::*;
-use super::{pdparse, resolve};
-use super::{FilterKind, GateSpec, Patch, SendRecvPlan, Signal};
+use super::{pdparse, resolve, tabsig};
+use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
 use pdlang_front::pdparse::{Arg, NodeKind};
 
 /// The generators and arithmetic every canvas lowered apart from the root's loop accepts (a `switch~` canvas, a
@@ -58,9 +58,24 @@ const SWITCH_MATHS: &[&str] = &[
 
 /// The table readers a switched canvas also holds: each reads its table at the sample it is evaluated, with no state
 /// of its own, so inside the gate's branch it reads only while the canvas is on, as Pd's perform routine does.
-/// `tabsend~`, which writes its table, stays refused: the gate covers the canvas's `outlet~`s, and the write of a box
-/// that reaches none of them would run while the canvas is off.
 const SWITCH_READERS: &[&str] = &["tabreceive~", "tabread~", "tabread4~"];
+
+/// The signal writers a switched sub-patch canvas also holds. A writer reaches no `outlet~`, so its input is an exit
+/// of the canvas's gate of its own, keyed by the writer ([`gate_spec`]), and every read of what it writes reads that
+/// exit (`resolve::resolve_signal`): its input while the canvas is on. While it is off Pd skips the writer's perform:
+/// a `throw~` adds nothing to its `catch~` (the exit is 0.0), and a `tabsend~` or `s~` leaves its table or buffer as
+/// its last run of the canvas wrote it, so every tick of the off span reads that same block (the exit is the
+/// writer's 64-sample ring, which stores the exit each sample: [`SWITCH_HOLDS`]).
+const SWITCH_SINKS: &[&str] = &["tabsend~", "s~", "send~", "throw~"];
+
+/// The writers of [`SWITCH_SINKS`] whose store holds its last block while the canvas is off.
+const SWITCH_HOLDS: &[&str] = &["tabsend~", "s~", "send~"];
+
+/// The signal receives a switched sub-patch canvas also holds: a reader with no state, which inside the gate's branch
+/// reads only while the canvas is on (its `outlet~`s give zeros otherwise, as Pd's do). The writer it reads from
+/// outside the canvas is evaluated before the branch ([`gate_spec`]), so a writer's sources run whether or not the
+/// canvas is on, as Pd's do.
+const SWITCH_RECEIVES: &[&str] = &["r~", "receive~"];
 
 /// The per-sample filters a switched canvas also holds: each keeps its state in its slot and steps it only when
 /// `eval_node` evaluates it, so inside the gate's branch it freezes while the canvas is off, as Pd's does (its perform
@@ -114,6 +129,14 @@ pub(crate) const SWITCH_NESTED_REFUSAL: &str =
     "a `switch~` canvas inside another `switch~` canvas is not built";
 pub(crate) const SWITCH_CLASS_REFUSAL: &str =
     "inside a `switch~` canvas is not built (pdlang does not model its off state)";
+pub(crate) const SWITCH_DELWRITE_REFUSAL: &str =
+    "inside a `switch~` canvas is not built (while the canvas is off Pd holds the delay line's write phase, so a \
+     `delread~` repeats one block of it, which pdlang's delay line does not model)";
+pub(crate) const SWITCH_READ_REFUSAL: &str =
+    "inside a `switch~` canvas reads a signal writer of a `switch~` canvas, which is not built (the writer's gate \
+     would be evaluated inside another gate's branch)";
+pub(crate) const SWITCH_CELLS_REFUSAL: &str =
+    "inside a `switch~` canvas writes a table that a control `tabread` reads, which is not built";
 pub(crate) const SWITCH_MSG_REFUSAL: &str =
     "a message into it inside a `switch~` canvas is not built (its kernel runs outside the switch)";
 pub(crate) const SWITCH_BANG_REFUSAL: &str = "a source that can send `bang` into a `switch~` whose canvas holds state (or \
@@ -318,7 +341,8 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 continue;
             }
             let cls = n.name.as_str();
-            if SWITCH_FILTERS.contains(&cls) {
+            // A writer's bang-time run would write its table or buffer (or add into its `catch~`).
+            if SWITCH_FILTERS.contains(&cls) || SWITCH_SINKS.contains(&cls) {
                 stateful = true;
             }
             if SWITCH_STATEFUL.contains(&cls) {
@@ -334,7 +358,12 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 }
             }
             let signal = cls.ends_with('~');
-            if signal && !switch_signal_ok(cls) && !(cls == "dac~" && c == 0) {
+            // The root canvas's gate covers only its `dac~`: a writer or receive there keeps the class refusal.
+            let sub = c != 0 && (SWITCH_SINKS.contains(&cls) || SWITCH_RECEIVES.contains(&cls));
+            if signal && !switch_signal_ok(cls) && !sub && !(cls == "dac~" && c == 0) {
+                if cls == "delwrite~" {
+                    return Err(err(n, &format!("`{}` {}", cls, SWITCH_DELWRITE_REFUSAL)));
+                }
                 return Err(err(n, &format!("`{}` {}", cls, SWITCH_CLASS_REFUSAL)));
             }
         }
@@ -356,8 +385,65 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
     Ok(out)
 }
 
+/// The switched sub-patch canvas and its flag (the hidden `sig~`) of node `i` when it is a signal writer of
+/// [`SWITCH_SINKS`] inside one, wired into its inlet; `None` otherwise (an unwired writer stores zeros, on or off).
+pub(super) fn switched_sink(p: &Patch, i: usize) -> Option<(usize, usize)> {
+    if p.switched.is_empty() {
+        return None;
+    }
+    let n = p.node(i)?;
+    if n.kind != NodeKind::Object || !SWITCH_SINKS.contains(&n.name.as_str()) {
+        return None;
+    }
+    let (c, flag) = p
+        .switched
+        .iter()
+        .find(|(c, _)| **c != 0 && within(p, canvas_of(i), **c))?;
+    if !p.edges.iter().any(|e| e.dst_node == i && e.dst_inlet == 0) {
+        return None;
+    }
+    Some((*c, *flag))
+}
+
+/// The signal writers that the reader `n` reads at its own sample (a `ReadKind` alias or sum element, or the
+/// `tabsend~` that runs before a `tabreceive~`), and every writer it reads at all, as `(same-sample, all)`.
+fn read_writers(
+    patch: &Patch,
+    n: &pdparse::Node,
+    srp: &SendRecvPlan,
+    mtabs: &[(String, u32, u32)],
+) -> Result<(Vec<usize>, Vec<usize>), String> {
+    let cls = n.name.as_str();
+    if SWITCH_RECEIVES.contains(&cls) {
+        return Ok(match srp.reads.get(&n.index) {
+            Some(ReadKind::Alias(s)) => (vec![*s], vec![*s]),
+            Some(ReadKind::Sum2(a, b)) => (vec![*a, *b], vec![*a, *b]),
+            Some(ReadKind::Delayed(s)) | Some(ReadKind::Block(s)) => (Vec::new(), vec![*s]),
+            Some(ReadKind::Mix(e)) | Some(ReadKind::PdSum(e)) => (
+                e.iter().filter(|(_, d)| !d).map(|(s, _)| *s).collect(),
+                e.iter().map(|(s, _)| *s).collect(),
+            ),
+            _ => (Vec::new(), Vec::new()),
+        });
+    }
+    if cls == "tabreceive~" {
+        if let Some((_, Some(s), None)) = tabsig::pd_tabrecv(patch, n, mtabs)? {
+            let sn = patch
+                .node(s)
+                .ok_or_else(|| format!("`tabsend~` (node {}) is missing", s))?;
+            let first = tabsig::tabsend_runs_first(patch, n, sn)?;
+            return Ok((if first { vec![s] } else { Vec::new() }, vec![s]));
+        }
+    }
+    Ok((Vec::new(), Vec::new()))
+}
+
 /// The gate of the switched canvas `c` (whose hidden `sig~` is `flag`): every signal `outlet~` of `c` with the signal
-/// feeding it, and every `inlet~`'s parent signal (evaluated before the branch).
+/// feeding it, and every `inlet~`'s parent signal (evaluated before the branch). A sub-patch canvas adds each signal
+/// writer inside it ([`SWITCH_SINKS`]) as an exit keyed by the writer, with, for a writer of [`SWITCH_HOLDS`], the
+/// read of its ring as an input (`eval.rs` `eval_gate` takes it for the exit's value while the canvas is off), and,
+/// for each receive or table reader inside it, the writer outside the canvas it reads at its own sample as an input:
+/// that writer's sources then run whether or not the canvas is on, and only once a sample.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gate_spec(
     patch: &Patch,
@@ -414,6 +500,82 @@ pub(super) fn gate_spec(
                 srp,
             )?;
             inputs.push(s);
+        }
+    }
+    if c != 0 {
+        let mtabs: &[(String, u32, u32)] = srp
+            .ctl
+            .as_ref()
+            .and_then(|q| q.queue.as_ref())
+            .map(|q| q.mtabs.as_slice())
+            .unwrap_or(&[]);
+        for n in patch
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::Object && within(patch, canvas_of(n.index), c))
+        {
+            let cls = n.name.as_str();
+            if switched_sink(patch, n.index).is_some() {
+                if SWITCH_HOLDS.contains(&cls) {
+                    // Pd's `s~` buffer starts zeroed; a `tabsend~`'s table holds its load-time points.
+                    let data: std::rc::Rc<[f32]> = if cls == "tabsend~" {
+                        if tabsig::tabsend_in_cells(mtabs, n.index) {
+                            return Err(err(n, SWITCH_CELLS_REFUSAL));
+                        }
+                        match tabsig::pd_tabsend(patch, n, mtabs)? {
+                            Some(d) => d,
+                            // No table name: Pd's `tabsend~` writes nothing.
+                            None => continue,
+                        }
+                    } else {
+                        vec![0.0f32; 64].into()
+                    };
+                    srp.tab_ring(n.index, n.index, &data);
+                    inputs.push(Signal::VarRead(
+                        tabrecv_ring_key(n.index),
+                        srp.block_slot(n.index),
+                    ));
+                }
+                let s = resolve::resolve_signal_raw(
+                    patch,
+                    n.index,
+                    0,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                )?;
+                exits.push((node_key(n.index), s));
+            }
+            let (now, all) = read_writers(patch, n, srp, mtabs)?;
+            if all.iter().any(|w| switched_sink(patch, *w).is_some()) {
+                return Err(err(n, SWITCH_READ_REFUSAL));
+            }
+            for w in now {
+                if within(patch, canvas_of(w), c) {
+                    continue;
+                }
+                let s = match patch.node(w) {
+                    Some(wn) if wn.name == "tabsend~" => resolve::resolve_tabsend_input(
+                        patch,
+                        wn,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?,
+                    _ => resolve::resolve_signal(
+                        patch,
+                        w,
+                        0,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?,
+                };
+                inputs.push(s);
+            }
         }
     }
     Ok(GateSpec {
