@@ -3383,6 +3383,22 @@ fn bq_delay_bounds(
                             timed.insert(d, b);
                             continue 'proof;
                         }
+                        // ... or fed both by such bodies and by one periodic feeder: the finite total plus the
+                        // periodic feeder's timing bound (bounds.rs `split_feed`), within the same 8.
+                        if let Some(b) = bq_split_feed_bound(
+                            tt,
+                            &sim.cells,
+                            delays,
+                            d,
+                            tp,
+                            te,
+                            &ranges,
+                            pdc,
+                            &mut sr_floor,
+                        ) {
+                            timed.insert(d, b);
+                            continue 'proof;
+                        }
                     }
                     if unknown.is_some() {
                         // Does a rule bound `d` with only the cells `w` unknown (None: the loops stepped over)?
@@ -3574,43 +3590,78 @@ fn bq_timing_bound(
         _ => None,
     };
     let targets = stripped.as_deref().unwrap_or(targets);
-    timing_bound(targets, cells, delays, d, pairs)
-        .or_else(|| timing_bound_rel(targets, cells, delays, d, pairs, ext))
-        .or_else(|| match ranges {
-            // Rule I, only with the internal switch ON.
-            Some(r) => {
-                let b = timing_bound_range(targets, cells, delays, d, pairs, ext, r, pdc);
-                if b.is_some() && pdc == Some(true) {
-                    *sr_floor = Some(TIMED_SR_FLOOR_HZ);
-                }
-                b
-            }
-            None => None,
-        })
-        .or_else(|| match ranges {
-            // Rule T, only with the internal switch ON; its bound holds for
-            // sr >= TIMED_SR_FLOOR_HZ, recorded in QueuePlan::sr_floor.
-            Some(r) => {
-                let b = timing_bound_feeder(targets, cells, delays, d, pairs, ext, r);
-                if b.is_some() {
-                    *sr_floor = Some(TIMED_SR_FLOOR_HZ);
-                }
-                b
-            }
-            None => None,
-        })
-        .or_else(|| match ranges {
-            // T4, only with the internal switch ON; its bound holds for
-            // sr >= TIMED_SR_FLOOR_HZ when a metro spaces the resets (recorded in QueuePlan::sr_floor).
-            Some(r) => {
-                let b = timing_bound_count(targets, cells, delays, d, pairs, ext, r, pdc);
-                if let Some((_, true)) = b {
-                    *sr_floor = Some(TIMED_SR_FLOOR_HZ);
-                }
-                b.map(|(n, _)| n)
-            }
-            None => None,
-        })
+    let (b, floor) = (0..BQ_TIMING_RULES)
+        .find_map(|i| bq_timing_rule(i, targets, cells, delays, d, pairs, ext, ranges, pdc))?;
+    if floor {
+        *sr_floor = Some(TIMED_SR_FLOOR_HZ);
+    }
+    Some(b)
+}
+
+/// The number of timing rules [`bq_timing_rule`] tries.
+const BQ_TIMING_RULES: usize = 5;
+
+/// Timing rule `i` of [`bq_timing_bound`]'s order on delay `d` of `targets`: its bound, and whether that bound needs
+/// sr >= TIMED_SR_FLOOR_HZ (recorded in QueuePlan::sr_floor).
+#[allow(clippy::too_many_arguments)]
+fn bq_timing_rule(
+    i: usize,
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    d: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+    ext: &HashSet<u32>,
+    ranges: &Option<HashMap<u32, (f32, f32)>>,
+    pdc: Option<bool>,
+) -> Option<(u32, bool)> {
+    match (i, ranges) {
+        (0, _) => timing_bound(targets, cells, delays, d, pairs).map(|b| (b, false)),
+        (1, _) => timing_bound_rel(targets, cells, delays, d, pairs, ext).map(|b| (b, false)),
+        // Rule I, only with the internal switch ON.
+        (2, Some(r)) => timing_bound_range(targets, cells, delays, d, pairs, ext, r, pdc)
+            .map(|b| (b, pdc == Some(true))),
+        // Rule T, only with the internal switch ON; its bound holds for sr >= TIMED_SR_FLOOR_HZ.
+        (3, Some(r)) => {
+            timing_bound_feeder(targets, cells, delays, d, pairs, ext, r).map(|b| (b, true))
+        }
+        // T4, only with the internal switch ON; its bound holds for sr >= TIMED_SR_FLOOR_HZ when a metro spaces
+        // the resets.
+        (4, Some(r)) => timing_bound_count(targets, cells, delays, d, pairs, ext, r, pdc),
+        _ => None,
+    }
+}
+
+/// pd modes: the bound of a flushed delay `d` fed both by finitely-run bodies and by a periodic feeder (bounds.rs
+/// `split_feed`): the finite feed total plus the smallest bound a timing rule proves on the plan holding only the
+/// periodic feeder's schedules on `d` (read without the flushes, as [`bq_timing_bound`] reads it), when the sum is
+/// at most 8 (the flush walk dispatches a flush 8 times); `sr_floor` is set when that rule needs sr >=
+/// TIMED_SR_FLOOR_HZ.
+#[allow(clippy::too_many_arguments)]
+fn bq_split_feed_bound(
+    targets: &[QTarget],
+    cells: &[f32],
+    delays: &[QDelay],
+    d: usize,
+    pairs: &HashMap<u32, Vec<u32>>,
+    ext: &HashSet<u32>,
+    ranges: &Option<HashMap<u32, (f32, f32)>>,
+    pdc: Option<bool>,
+    sr_floor: &mut Option<f64>,
+) -> Option<u32> {
+    let (finite, split) = super::bounds::split_feed(targets, d as u32)?;
+    let stripped = flush_dropped(&split, d as u32)?;
+    let (periodic, floor) = (0..BQ_TIMING_RULES)
+        .filter_map(|i| bq_timing_rule(i, &stripped, cells, delays, d, pairs, ext, ranges, pdc))
+        .min_by_key(|(b, floor)| (*b, *floor))?;
+    let b = finite.checked_add(periodic)?;
+    if b > HV_DELAY_SLOTS as u32 {
+        return None;
+    }
+    if floor {
+        *sr_floor = Some(TIMED_SR_FLOOR_HZ);
+    }
+    Some(b)
 }
 
 /// The plan with every `Flush(d)` removed, when a flush of `d` only lowers `d`'s pending count, so a timing rule's
