@@ -1079,7 +1079,7 @@ impl ExtClass {
                 continue;
             }
             let bare = names.contains(&name);
-            if bare || by.iter().any(|b| *b == Some(lib)) {
+            if bare || by.contains(&Some(lib)) {
                 found.push(name);
             }
             cls.kind().map_err(|e| format!("{}: {}", shown, e))?;

@@ -388,6 +388,14 @@ fn the_size_rule_forms() {
     let r = SizeRule::parse("arg1 * 8 + 16").unwrap();
     assert_eq!(r.eval(&[num(1.0), num(3.0)]), Ok(40));
     assert_eq!(r.eval(&[sym("a"), num(3.0), num(9.0)]), Ok(40));
+    // the number of creation atoms, whatever their types
+    let r = SizeRule::parse("count * 16").unwrap();
+    assert_eq!(r, SizeRule::Count { mul: 16, add: 0 });
+    assert_eq!(r.eval(&[]), Ok(0));
+    assert_eq!(r.eval(&[num(5.0), sym("x")]), Ok(32));
+    let r = SizeRule::parse("count * 16 + 8").unwrap();
+    assert_eq!(r, SizeRule::Count { mul: 16, add: 8 });
+    assert_eq!(r.eval(&[num(1.0)]), Ok(24));
 }
 
 #[test]

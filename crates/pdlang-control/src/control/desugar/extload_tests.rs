@@ -54,8 +54,17 @@ fn an_external_with_a_loadbang_method_becomes_a_loadbang_at_its_index() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let p = lower_ext_loadbang(&pt(&three("pextlb"), mode));
         let at = p.node(2).expect("node 2");
-        assert_eq!((at.kind, at.name.as_str()), (NodeKind::Object, "loadbang"), "{:?}", mode);
-        let ext = p.nodes.iter().find(|n| n.name == "pextlb").expect("the external");
+        assert_eq!(
+            (at.kind, at.name.as_str()),
+            (NodeKind::Object, "loadbang"),
+            "{:?}",
+            mode
+        );
+        let ext = p
+            .nodes
+            .iter()
+            .find(|n| n.name == "pextlb")
+            .expect("the external");
         assert!(ext.index > 5, "moved to a new index: {}", ext.index);
         let msg = p
             .nodes
@@ -63,7 +72,11 @@ fn an_external_with_a_loadbang_method_becomes_a_loadbang_at_its_index() {
             .find(|n| n.kind == NodeKind::Placeholder && n.body == ["loadbang", "0"])
             .expect("the call");
         let has = |s: usize, d: usize| p.edges.iter().any(|e| e.src_node == s && e.dst_node == d);
-        assert!(has(2, msg.index) && has(msg.index, ext.index), "{:?}", p.edges);
+        assert!(
+            has(2, msg.index) && has(msg.index, ext.index),
+            "{:?}",
+            p.edges
+        );
         // the external's own edge moved with it
         assert!(has(ext.index, 3));
         assert!(!has(2, 3));
@@ -75,7 +88,11 @@ fn an_external_with_a_loadbang_method_becomes_a_loadbang_at_its_index() {
 
 #[test]
 fn hvcc_mode_and_a_patch_without_one_are_unchanged() {
-    load("none", &[("pextlb2", lb_desc("pextlb2", "else"))], &["pextlb2"]);
+    load(
+        "none",
+        &[("pextlb2", lb_desc("pextlb2", "else"))],
+        &["pextlb2"],
+    );
     let hv = pt(&three("pextlb2"), CompatMode::Hvcc);
     assert_eq!(lower_ext_loadbang(&hv), hv);
     let plain = pt(&three("print"), CompatMode::Pdlang);
@@ -98,7 +115,12 @@ fn a_box_with_its_library_prefix_is_the_class() {
     // the box is renamed in the pd modes, kept in hvcc mode
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let p = else_knob_as_knob(&pt(&three("else/pextlbp"), mode));
-        assert_eq!(p.node(2).map(|n| n.name.as_str()), Some("pextlbp"), "{:?}", mode);
+        assert_eq!(
+            p.node(2).map(|n| n.name.as_str()),
+            Some("pextlbp"),
+            "{:?}",
+            mode
+        );
     }
     let hv = pt(&three("else/pextlbp"), CompatMode::Hvcc);
     assert_eq!(
