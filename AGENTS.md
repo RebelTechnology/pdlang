@@ -238,8 +238,11 @@ Tests, probes and evidence:
   `crates/pdlang-control/src/control/qloop_real_tests.rs`).
 - Debug output from inside the control-plan thread (`build_queue`, `ControlPlan::build`) goes to a file, never `eprintln!`: one there hung a compile for 30 min.
 - A gated probe row must be audible: a spec copied from a non-gated probe dir has no sound, so add one (and the idle `[r pin]`
-  where the static schedule needs it, template above); on the static loadbang schedule it is a constant tone (a list
-  object's output is not modelled there).
+  where the static schedule needs it, template above); on the static loadbang schedule it is a constant tone: that
+  schedule runs the control once, at load. It models the list objects there (`Sim::list_msg` in
+  `crates/pdlang-control/src/control/sim.rs`: `list append` / `prepend` / `split` / `length` / `trim` / `store`, and
+  `list fromsymbol` / `tosymbol`), and one whose output reaches a signal object sets a constant into it, except a
+  `list store` (`is_signal_lifted_value`, `control/desugar.rs`).
 - A `docs/STATUS.md` row fits 160 characters.
 - A unit test's expected value for a libm call the JIT makes is the image's glibc value, pinned as bits: Rust's `f32` / `f64`
   maths (e.g. `cbrt`) can differ by an ulp (`crates/pdlang-codegen/src/lower/fexpr_pd_tests.rs`,
