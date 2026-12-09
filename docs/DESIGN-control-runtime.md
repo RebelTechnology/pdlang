@@ -5569,3 +5569,34 @@ then holds the new atoms). hvcc mode keeps the refusal
 (`tests/cases/ctlvec.mk` `ctlvec-test-empty_message-hvcc`). Tests: `control/emsg_tests.rs` (a bang, a float and a list
 on each route, hvcc mode) and `tests/cases/emsg.mk` (`emsg_a_*` at load, `emsg_b_*` / `emsg_c_*` / `emsg_d_*` from a
 `metro`), `exact` + `trace` vs libpd in both pd modes.
+
+## 105. A `set` into a message box on the run-time queue, libpd / pdlang mode
+
+Pd's `message_set` (`src/g_text.c` at f009fd8d) is `binbuf_clear` then `binbuf_add(argc, argv)`: the box's atoms
+become the `set`'s, any count, and nothing is output; a later bang, float, list or other message makes the box
+`binbuf_eval` what it now holds (section 104: nothing for an empty box). The static loadbang schedule runs this as Pd
+does (`sim.rs` `pd_msg_method`). The run-time queue has no run-time message shape: a box's every output is generated
+at compile time, so it models a `set` only where the shapes the box can hold are known from the patch.
+
+What is built (`qsim.rs` `QSim::pd_msg_cells`, `pd_msg_set`, `pd_msg_output`): a box whose text is one message of
+float atoms alone, or none (no `$k`, `,` or `;`, wired to no `send`), into whose inlet a message box with a part
+starting with `set` is wired. Its possible atom counts are its own and each such setter part's (the atoms after
+`set`; a setter's `$k` is one atom, substituted from the setter's own input when it sends). The box keeps one value
+cell per atom of the largest count (each its own atom at creation, 0 past them) and, when the counts differ, a count
+cell (its own count at creation). A `set` stores its floats in the first cells and its count in the count cell; any
+other message into the box outputs, per possible count, that many value cells as one message (one float a float,
+more a list, as Pd's `binbuf_eval` sends them; count 0 nothing), in a `QStmt::If` chain on the count cell with
+exactly one arm taken. A box every setter gives its own count has no count cell and no branch: one cell per atom
+alone. So an empty box set to `7`, a one-float box set by `[set $1 7(`, a bare `[set(` that
+empties a box, and two setters of different counts into one box all follow Pd.
+
+What stays refused, and why: a `set` holding a symbol, or a count none of the wired setters gives (one that reaches
+the box through another object, such as `[t a]`, beside a setter), is `QUEUE_MSG_SET_SHAPE_REFUSAL`: the box would
+hold an atom type or a count no generated arm has. A box with a `$k`, a symbol atom, a `,` or `;` part, one wired to a
+`send` (the `;` desugar splits a box into parts a `set` would reach separately, `pd_msg_split_part`), and a box only a
+`set` through another object reaches are `QUEUE_MSG_SET_BOX_REFUSAL`: their output depends on the incoming message or
+on more than one box. The `add*` methods are `QUEUE_MSG_EDIT_REFUSAL`. hvcc mode keeps hvcc's message box, which has
+no `set` method (the box outputs its own atoms). Tests: `control/msgset_tests.rs`; the suite's rows p342
+(`tests/cases/vanobj.mk`) and `tests/cases/mset.mk` (`mset_a_*` an empty box set to `7`, `mset_b_*` one float to two,
+`mset_c_*` a bare `set` between two bangs, `mset_d_*` two setters of different counts through `[sel 0]`), `exact` +
+`trace` vs libpd in both pd modes.

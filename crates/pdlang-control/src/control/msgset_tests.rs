@@ -1,9 +1,10 @@
 //! A `set` message into a message box on the pd-mode run-time queue (`QSim::pd_msg_set`, src/g_text.c
-//! `message_set`): a box of float atoms alone, wired from a message box starting with `set`, holds its atoms in one
-//! state cell each; a `set` of as many floats replaces them with no output, and any later message makes the box output
-//! them. The `add*` methods, a `set` of another shape and a `set` into any other box are refused by name; hvcc mode
-//! keeps its output (the box's own atoms). The renders against libpd are the compliance test suite's p342 rows
-//! (tests/patches/vanobj/p342*, tests/cases/vanobj.mk).
+//! `message_set`): a box of float atoms alone (or none), wired from a message box starting with `set`, holds its atoms
+//! in state cells, one per atom of the largest count it or a setter gives, plus a count cell when the counts differ; a
+//! `set` of floats replaces them with no output, and any later message makes the box output as many as it now holds
+//! (none: nothing). The `add*` methods, a `set` holding a symbol and a `set` into any other box are refused by name;
+//! hvcc mode keeps its output (the box's own atoms). The renders against libpd are the compliance test suite's p342
+//! rows (tests/patches/vanobj/p342*, tests/cases/vanobj.mk) and mset rows (tests/patches/mset, tests/cases/mset.mk).
 use super::super::*;
 use super::{QUEUE_MSG_EDIT_REFUSAL, QUEUE_MSG_SET_BOX_REFUSAL, QUEUE_MSG_SET_SHAPE_REFUSAL};
 use crate::pdparse::CompatMode;
@@ -165,22 +166,125 @@ fn a_set_into_a_box_holds_one_cell_per_atom_and_outputs_nothing() {
 }
 
 #[test]
-fn a_set_of_another_shape_is_refused_by_name() {
+fn a_set_of_a_symbol_is_refused_by_name() {
     for m in PD_MODES {
-        // qms3: two atoms into a one-atom box; qms4: a symbol; a `set` with no atom (Pd empties the box)
-        for set in ["set \\$1 7", "set foo \\$1", "set"] {
-            let e = refusal(&counter_patch(set, "0.9", None, m));
+        // qms4: a symbol and a `$k`; a symbol alone, of the box's own count; a symbol into an empty box
+        for (set, b) in [("set foo \\$1", "0.9"), ("set foo", "0.9"), ("set foo", "")] {
+            let e = refusal(&counter_patch(set, b, None, m));
             assert!(
                 e.contains(QUEUE_MSG_SET_SHAPE_REFUSAL),
-                "{:?} {}: {}",
+                "{:?} {} into [{}(: {}",
                 m,
                 set,
+                b,
                 e
             );
         }
-        // one atom into a two-atom box
-        let e = refusal(&counter_patch("set \\$1", "1 343.75", None, m));
-        assert!(e.contains(QUEUE_MSG_SET_SHAPE_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
+/// libpd's trace of the mset rows (tests/patches/mset, tests/cases/mset.mk) without times and without the `pin`
+/// bang's extra tick at 0 (the queue plan here takes no host event): ticks 0 .. 1000 ms of `[metro 100]`, the
+/// counter `n` 0 .. 10.
+fn mset_prints(row: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    for n in 0..=10 {
+        match row {
+            "mset_a_setempty" => v.push("X: 7".to_string()),
+            "mset_b_onetotwo" => {
+                v.push(format!("X: {} 7", n));
+                v.push("U: 7".to_string());
+            }
+            "mset_c_bareset" => v.push(format!("X: {}", n)),
+            "mset_d_twosetters" if n % 2 == 0 => v.push("X: 1 2 3".to_string()),
+            "mset_d_twosetters" => v.push("X: 1".to_string()),
+            _ => panic!("no row {}", row),
+        }
+    }
+    v
+}
+
+fn mset_probe(row: &str, mode: CompatMode) -> Patch {
+    let path = format!("{}/../mset/{}.pd", PROBES, row);
+    let text = std::fs::read_to_string(&path).expect("probe file");
+    let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
+    p.compat = mode;
+    p
+}
+
+#[test]
+fn a_set_that_changes_the_boxs_count_outputs_the_new_atoms_as_pd_does() {
+    for m in PD_MODES {
+        for row in [
+            "mset_a_setempty",
+            "mset_b_onetotwo",
+            "mset_c_bareset",
+            "mset_d_twosetters",
+        ] {
+            assert_eq!(
+                prints(&mset_probe(row, m)),
+                mset_prints(row),
+                "{:?} {}",
+                m,
+                row
+            );
+        }
+    }
+}
+
+#[test]
+fn a_set_into_an_empty_box_fills_it() {
+    for m in PD_MODES {
+        // the box prints nothing until the first `set`, then the counter's float
+        let p = counter_patch("set \\$1", "", None, m);
+        let want: Vec<String> = (0..6).map(|n| format!("W: {}", n)).collect();
+        assert_eq!(prints(&p), want, "{:?}", m);
+        // a bang before any `set` sends nothing: the setter wired, never reached
+        let mut p = counter_patch("set \\$1", "", None, m);
+        p.edges.retain(|e| !(e.src_node == 4 && e.src_outlet == 1));
+        assert!(prints(&p).is_empty(), "{:?}", m);
+    }
+}
+
+#[test]
+fn a_set_of_two_floats_into_a_one_float_box_adds_a_count_cell() {
+    for m in PD_MODES {
+        // qms3: `set $1 7` into [0.9(: value cells 0.9 and 0 (past the box's own atom), then the count cell, 1
+        let p = counter_patch("set \\$1 7", "0.9", None, m);
+        let want: Vec<String> = (0..6).map(|n| format!("W: {} 7", n)).collect();
+        assert_eq!(prints(&p), want, "{:?}", m);
+        let q = build_queue(&desugar_gui(&p)).expect("lowers");
+        assert!(
+            q.cells.windows(3).any(|w| w == [0.9, 0.0, 1.0]),
+            "{:?} {:?}",
+            m,
+            q.cells
+        );
+        // never set: the box keeps its one float through the count cell's branch
+        let mut p = counter_patch("set \\$1 7", "0.9", None, m);
+        p.edges.retain(|e| !(e.src_node == 4 && e.src_outlet == 1));
+        assert_eq!(prints(&p), ["W: 0.9"; 6], "{:?}", m);
+    }
+}
+
+#[test]
+fn a_set_of_one_float_into_a_two_float_box_shrinks_it() {
+    for m in PD_MODES {
+        let p = counter_patch("set \\$1", "1 343.75", None, m);
+        let want: Vec<String> = (0..6).map(|n| format!("W: {}", n)).collect();
+        assert_eq!(prints(&p), want, "{:?}", m);
+    }
+}
+
+#[test]
+fn a_bare_set_empties_the_box() {
+    for m in PD_MODES {
+        // every tick empties [0.9( before its bang: nothing prints
+        assert!(
+            prints(&counter_patch("set", "0.9", None, m)).is_empty(),
+            "{:?}",
+            m
+        );
     }
 }
 
