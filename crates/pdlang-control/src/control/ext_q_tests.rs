@@ -263,7 +263,7 @@ fn a_feedback_path_into_the_same_instance_is_refused_by_name() {
 }
 
 #[test]
-fn a_symbol_or_an_unknown_selector_is_refused_naming_the_class() {
+fn a_symbol_or_a_method_call_with_a_symbol_argument_is_refused_naming_the_class() {
     for msg in ["symbol hello", "add x"] {
         let e = refusal(&pt(&chain(msg), CompatMode::Libpd));
         assert!(
@@ -353,6 +353,67 @@ fn avg_with_no_message_into_it_needs_no_run_time_queue() {
     let body = "#X obj 0 0 osc~ 440;\n#X obj 0 0 pfxavg~;\n#X obj 0 0 loadbang;\n#X connect 0 0 1 0;\n#X connect 2 0 1 0;\n";
     let p = pt(body, CompatMode::Pdlang);
     assert!(p.nodes.iter().any(|n| is_pd_ext_target(&p, n)));
+}
+
+/// `[loadbang] -> [<msg>( -> [<class>]`, the message's float into the main signal inlet.
+fn float_into(class: &str, msg: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        msg, class
+    )
+}
+
+/// A float into a main signal inlet declared by a `signal` method, with no float, list or anything method: Pd's
+/// `pd_defaultfloat` reaches `pd_defaultanything`, which posts `<class>: no method for 'float'`; nothing is called. The
+/// mixed `pfxavg~` (a bang method) and the units `pfxdelta~` / `pfxwrap~` alike, in both pd modes; a list of floats posts
+/// the same.
+#[test]
+fn a_float_into_a_signal_method_main_inlet_posts_no_method_and_calls_nothing() {
+    for class in ["pfxdelta~", "pfxwrap~", "pfxavg~"] {
+        for msg in ["0.5", "list 0.5 2"] {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let q = queue(&pt(&float_into(class, msg), mode)).expect("lowers");
+                let mut h = Script {
+                    calls: Vec::new(),
+                    answer: |_, _| Vec::new(),
+                };
+                let out = run(&q, &mut h, 64);
+                assert!(
+                    h.calls.is_empty(),
+                    "{} {} {:?}: {:?}",
+                    class,
+                    msg,
+                    mode,
+                    h.calls
+                );
+                assert_eq!(
+                    out,
+                    vec![format!("@0 error: {}: no method for 'float'", class)],
+                    "{} {} {:?}",
+                    class,
+                    msg,
+                    mode
+                );
+            }
+        }
+    }
+}
+
+/// A float into the `signal`-method main inlet of a class with a list method (`pfxlsig~`) is that method's call with a
+/// list of one float (`pd_defaultfloat`), and nothing is posted.
+#[test]
+fn a_float_into_a_signal_method_main_inlet_of_a_list_method_class_calls_the_list_method() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let q = queue(&pt(&float_into("pfxlsig~", "0.5"), mode)).expect("lowers");
+        let mut h = Script {
+            calls: Vec::new(),
+            answer: |_, _| Vec::new(),
+        };
+        let out = run(&q, &mut h, 64);
+        // the list method (slot 3) of instance 0, the float as its one argument
+        assert_eq!(h.calls, vec![(0, 3, vec![0.5])], "{:?}", mode);
+        assert!(out.is_empty(), "{:?}: {:?}", mode, out);
+    }
 }
 
 /// A scripted class with one clock: its `perform` of tick `t` issues `perform_ops[t]`, its method call issues

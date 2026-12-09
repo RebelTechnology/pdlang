@@ -571,7 +571,13 @@ patch loads; the five classes of 1.7 show no difference (their `dsp` only record
 vector filled from the field `CLASS_MAINSIGNALIN` names; the existing machinery that makes a float into a unit's inlet a constant
 signal (`docs/DESIGN-block-unit.md` 4) does that, and the shim also stores a control float into that field as
 `pd_floatforsignal` does (`src/m_class.c:819-826`). *Unknown:* whether an external reads that field itself in `perform`; the
-five do not; checked per class by the generator's audio probe. The scalar of an `inlet_new` signal inlet is not in that field: a
+five do not; checked per class by the generator's audio probe. A class that declares its main signal inlet with a `signal`
+method instead (`class_addmethod(c, nullfn, gensym("signal"), 0)`, which the descriptor's `methods` lists: cyclone's `trunc~`,
+`avg~`, `delta~`) has no such field (Pd's `c_floatsignalin` -1, `src/m_class.c:634-638`; the shim's `sigin` -1): the inlet reads 0
+when nothing is connected, and a float into it is no scalar but a message `pd_defaultfloat` passes on (`src/m_class.c:338-352`),
+to the list method when the class has one, else to the default anything method, which posts `<class>: no method for 'float'`.
+The lowering does the same: such a float is a call edge (`lower/unit/ext.rs` `main_inlet_takes_no_float`), never a `sig~`,
+and the queue calls the list method or posts that line (2.5's unit-call bullet). The scalar of an `inlet_new` signal inlet is not in that field: a
 constructor that gives it one (`pd_float` on the inlet it made) has it recorded in the descriptor's `inlet_scalars` (1.4), and the
 lowering, not the shim, makes it the inlet's constant signal: an inlet nothing reaches whose scalar is not 0 gets a `sig~` of it, and
 the message-driven `sig~` of a float message into the inlet starts at it (`lower/unit/ext.rs` `ext_unit_inlets`), so a signal or a
@@ -599,15 +605,18 @@ unit. Two additions the external needs and
   `peakamp~`): it is a queue target when a message edge reaches it (`ext_q.rs` `is_pd_ext_target`). `ext_unit_inlets`
   (`lower/unit/ext.rs`, `is_call_edge`) leaves as an edge into the box a message into the main signal inlet that is provably
   not a float (a message box that is not one number, a bang from a `loadbang`, `metro` or `delay`) and any message into a
-  control inlet of the unit (a `floatinlet_new` one, `c:float`: `lastvalue~`'s right inlet, the queue's write); for a mixed
-  class also a message of a type the build cannot know (`[r x]`). It turns a provable float, and for a unit that is not
-  mixed a message of unknown type, into the inlet's constant signal. The resolver reads only a unit's signal connections as
+  control inlet of the unit (a `floatinlet_new` one, `c:float`: `lastvalue~`'s right inlet, the queue's write); for a class
+  whose main inlet is a `signal` method with no float method (2.4: `trunc~`, `avg~`) every message into that inlet, a float
+  included, which the queue gives to the list method or answers with Pd's `no method for 'float'` post, the inlet reading 0
+  or its signal connection; for a mixed class with neither, also a message of a type the build cannot know (`[r x]`). Into a
+  `CLASS_MAINSIGNALIN` inlet (`bob~`, `maximum~`) it turns a provable float, and for a unit that is not mixed a message of
+  unknown type, into the inlet's constant signal. The resolver reads only a unit's signal connections as
   its input (`resolve.rs`), and the call's arms skip the unit's signal outlets. The queue runs the call in control time
   before the next tick's `perform`, as Pd does (`src/m_sched.c` `sched_tick`: the clocks due, then `dsp_tick`), and a
   `[loadbang]` call before the first tick. Refused, naming the class: a message that is not a float into a signal inlet past
   the first (`ext_unit_inlets`: Pd's `inlet_wrong` posts `inlet: expected 'signal'`), a float or list of floats that reaches
-  the main signal inlet from a message box that also calls a method (`PD_EXT_UNIT_FLOAT_REFUSAL`: Pd's scalar), a float
-  beside a signal connection (the control check's `signal-only object` text), and 2.6's refusals (a symbol argument:
+  a `CLASS_MAINSIGNALIN` main inlet from a message box that also calls a method (`PD_EXT_UNIT_FLOAT_REFUSAL`: Pd's scalar), a
+  float beside a signal connection there (the control check's `signal-only object` text), and 2.6's refusals (a symbol argument:
   `set foo`).
 - **A main inlet with a float method** (the descriptor's `methods` holds `float`: in Pd a float there is a call, not a
   signal): `ext_unit_inlets` refuses any edge into inlet 0 of such a class that is not a signal ("the main inlet of `<class>`

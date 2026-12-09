@@ -35,18 +35,19 @@
 //!   naming the class ([`PD_EXT_LIST_REFUSAL`]);
 //! * a method sends at most once out of each outlet per call as far as the analyses of the arms count (a class that
 //!   sends more is not lowered);
-//! * a float or a list of floats into the main signal inlet of a unit that the lowering did not make the inlet's
-//!   constant signal (beside a signal connection, or from a message box that also calls a method) is refused
-//!   ([`PD_EXT_UNIT_FLOAT_REFUSAL`]).
+//! * a float or a list of floats into a main signal inlet made by `CLASS_MAINSIGNALIN` that the lowering did not make
+//!   the inlet's constant signal (beside a signal connection, or from a message box that also calls a method) is
+//!   refused ([`PD_EXT_UNIT_FLOAT_REFUSAL`]).
 //!
 //! A message with no method for it (a bang into a class with no bang, list or anything method, `clear` into a class
-//! with no `clear` and no `anything` method) changes nothing and posts Pd's `<class>: no method for '<selector>'`
-//! line, as the queue's `error` print.
+//! with no `clear` and no `anything` method, a float into a class with no float, list or anything method) changes
+//! nothing and posts Pd's `<class>: no method for '<selector>'` line, as the queue's `error` print.
 //!
 //! A unit (a class with a signal let, `bob~`, `lrshift~`) is called the same way, between two of its `perform` calls:
-//! a message that is not a float into its main signal inlet, or any message into one of its control inlets (a
-//! `floatinlet_new` one, `c:float`), is a call (`lower/unit/ext.rs` `is_call_edge` leaves those edges in place; a float
-//! into a signal inlet is the inlet's constant signal). The queue runs a message in control time before the next tick's
+//! a message that is not a float into its main signal inlet, any message into a main signal inlet declared by a
+//! `signal` method (`trunc~`, `avg~`: no scalar, so a float there is a call too), or any message into one of its control
+//! inlets (a `floatinlet_new` one, `c:float`), is a call (`lower/unit/ext.rs` `is_call_edge` leaves those edges in place;
+//! a float into another signal inlet is the inlet's constant signal). The queue runs a message in control time before the next tick's
 //! signal, as Pd's `sched_tick` runs the clocks due before `dsp_tick` (src/m_sched.c), so that tick's `perform` sees
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
@@ -471,8 +472,9 @@ impl<'a> QSim<'a> {
         if inlet >= cls.inlets.len() {
             return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
         }
-        // A unit's methods hang on its main signal inlet (`avg~`'s `bang`, `bob~`'s `clear`); a float there is the
-        // unit's constant signal, which the lowering routes around the box, so only the messages that are calls reach it.
+        // A unit's methods hang on its main signal inlet (`avg~`'s `bang`, `bob~`'s `clear`); a float into a
+        // `CLASS_MAINSIGNALIN` inlet is the unit's constant signal, which the lowering routes around the box, so only the
+        // messages that are calls reach it.
         let sig_main = cls.is_unit() && cls.inlets[0] == Let::Signal;
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
         let forward = forwarded_selector(cls, inlet);
@@ -484,14 +486,17 @@ impl<'a> QSim<'a> {
         {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
         }
-        // A float (or a list of floats) that still reaches the main signal inlet of a unit with no float method sets the
+        // A float (or a list of floats) that still reaches a main signal inlet made by `CLASS_MAINSIGNALIN` sets the
         // inlet's scalar in Pd (and a list spreads over the inlets, `obj_list`); the lowering made a `sig~` of the floats
         // only where every message into the inlet is one, so this one comes beside a signal connection or from a message
-        // box that also calls a method. A mixed class drops it, as before (its float has no method).
+        // box that also calls a method. A main inlet declared by a `signal` method has no scalar: the float goes on to
+        // the list method or to the `no method for 'float'` post (`pd_defaultfloat`), and so it does into a mixed class.
+        let has = |m: &str| cls.methods.iter().any(|x| x == m);
         if inlet == 0
             && sig_main
             && !cls.is_mixed()
-            && !cls.methods.iter().any(|m| m == "float")
+            && !has("float")
+            && !has("signal")
             && is_float_msg(msg)
         {
             return Err(cerr(n, PD_EXT_UNIT_FLOAT_REFUSAL));

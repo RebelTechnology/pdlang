@@ -285,11 +285,11 @@ p250_zzz_core_control-libpd p250_zzz_core_control-pdlang: golden/libpd/p250_zzz_
 # A method call of a C external with signal outlets, from a [loadbang] message, on the run-time queue: `saturation 3`
 # into bob~, and `clear` into lrshift~, which has no `clear` method (Pd's post `lrshift~: no method for 'clear'`, in
 # the trace). More shapes: cases/xmeth.mk.
-p250_k_refused_symbol-libpd p250_k_refused_symbol-pdlang: golden/libpd/p250_k_refused_symbol.out
+p250_k_bob_saturation-libpd p250_k_bob_saturation-pdlang: golden/libpd/p250_k_bob_saturation.out
 	exact $@ $^
 	trace $@ $^
 
-p250_l_refused_lrshift-libpd p250_l_refused_lrshift-pdlang: golden/libpd/p250_l_refused_lrshift.out
+p250_l_lrshift_nomethod-libpd p250_l_lrshift_nomethod-pdlang: golden/libpd/p250_l_lrshift_nomethod.out
 	exact $@ $^
 	trace $@ $^
 
