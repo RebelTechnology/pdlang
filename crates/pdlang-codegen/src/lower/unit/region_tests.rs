@@ -1110,13 +1110,11 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
         assert!(sender.is_some(), "{:?}", mode);
         assert_eq!(super::region::fed_sender(&p, tr), sender, "{:?}", mode);
     }
-    let cases = [
-        (
-            "a `tabwrite~`",
-            base("#X obj 10 50 tabwrite~ tt;\n"),
-            "written at run time",
-        ),
-    ];
+    let cases = [(
+        "a `tabwrite~`",
+        base("#X obj 10 50 tabwrite~ tt;\n"),
+        "written at run time",
+    )];
     for mode in MODES {
         for (what, t, why) in &cases {
             let p = parsed(t, mode);
