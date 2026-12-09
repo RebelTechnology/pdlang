@@ -30,7 +30,8 @@
 //! * a message into an inlet past the first is a method call only where the inlet forwards a selector (`peakamp~`'s
 //!   `ft1`); a `floatinlet_new` inlet (`rdiv`'s right inlet) takes a float, or a list of one, as a write into the
 //!   object ([`EXT_INLET_METHOD`]: no method runs, nothing is sent) and drops any other message as Pd's `inlet_wrong`
-//!   does; any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
+//!   does, and so does a unit's signal inlet whose scalar only the constructor knows (`<inlet>=ctor`: the write sets
+//!   the scalar the shim fills the unconnected inlet with); any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
 //! * a call carries at most [`EXT_CALL_MAX_FLOATS`] (256) floats, the shim's call buffer; a longer message is refused
 //!   naming the class ([`PD_EXT_LIST_REFUSAL`]);
 //! * a method sends at most once out of each outlet per call as far as the analyses of the arms count (a class that
@@ -153,9 +154,18 @@ fn forwarded_selector(cls: &ExtClass, inlet: usize) -> Option<&str> {
 
 /// Is inlet `inlet` of the class a `floatinlet_new` inlet (the descriptor's `c:float` past the first inlet)? Pd's
 /// `floatinlet_float` writes the float into the object's slot and runs no method (`src/m_obj.c:247-250`); the call is
-/// the shim's write into the inlet ([`EXT_INLET_METHOD`]).
+/// the shim's write into the inlet ([`EXT_INLET_METHOD`]). So is a signal inlet past the first whose scalar only the
+/// constructor knows (`<inlet>=ctor`, [`ExtClass::ctor_scalar`]): Pd's `inlet_float` of a signal inlet sets its scalar
+/// (`src/m_obj.c:126-131`) and runs nothing, and the shim fills the inlet from that scalar before each `perform` while
+/// no signal reaches it. `inlet_list` and a `float` message reach `inlet_float` by the same rules as for a
+/// `floatinlet_new` inlet ([`written_float`]).
 fn writes_float(cls: &ExtClass, inlet: usize) -> bool {
-    inlet > 0 && cls.inlets.get(inlet) == Some(&Let::Control(Some("float".to_string())))
+    inlet > 0
+        && match cls.inlets.get(inlet) {
+            Some(Let::Control(Some(sel))) => sel == "float",
+            Some(Let::Signal) => cls.ctor_scalar(inlet),
+            _ => false,
+        }
 }
 
 /// The float a message writes into a `floatinlet_new` inlet, by Pd's rules for the class `floatinlet_class` (a `float`

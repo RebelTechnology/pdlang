@@ -94,6 +94,10 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
 ///
 /// * any message into a control inlet of the unit (a `floatinlet_new` inlet, `c:float`: the queue's write into the
 ///   object; an inlet that forwards a selector);
+/// * a message that may be a float into a signal inlet past the first whose scalar only the constructor knows
+///   (`<inlet>=ctor`): the queue's write of the inlet's scalar ([`EXT_INLET_METHOD`](pdlang_control::control::EXT_INLET_METHOD)),
+///   as Pd's `inlet_float` sets it (src/m_obj.c at f009fd8d, lines 126-131); the shim fills the unconnected inlet
+///   from that scalar before each `perform` ([`shim_in_lets`]);
 /// * any message into the main signal inlet of a class that declares it with a `signal` method and has no float method
 ///   ([`main_inlet_takes_no_float`]: `trunc~`, `avg~`, `delta~`), a float included: the inlet has no scalar, and the
 ///   queue gives a float to the class's list method or posts Pd's `<class>: no method for 'float'` and drops it;
@@ -120,6 +124,12 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
     };
     match cls.inlets.get(e.dst_inlet) {
         Some(Let::Control(_)) => true,
+        // a signal inlet whose scalar only the constructor knows (`<inlet>=ctor`): a float into it is the shim's write
+        // of that scalar, which the inlet reads from the next `perform` on; a message that is provably no float stays
+        // for [`ext_unit_inlets`] to refuse
+        Some(Let::Signal) if e.dst_inlet > 0 && cls.ctor_scalar(e.dst_inlet) => {
+            non_float_message(s, e.src_outlet).is_none()
+        }
         // a main inlet declared by a `signal` method and not by `CLASS_MAINSIGNALIN` has no scalar: every message into it
         // is a call, a float included (`pd_defaultfloat` gives it to the list method, or posts `no method for 'float'`)
         Some(Let::Signal) if e.dst_inlet == 0 && main_inlet_takes_no_float(cls) => true,
@@ -173,8 +183,8 @@ fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
 /// inlet reads until a signal or a float arrives. So an inlet nothing reaches, whose scalar is not 0, gets a constant
 /// `sig~` of it, and the `sig~` a float message drives starts at it instead of 0; an inlet with a signal connection
 /// ignores the scalar, as Pd does. A scalar the descriptor gives as the constructor's own (`<inlet>=ctor`, a value the
-/// compiler cannot compute) is supplied by the shim to an inlet nothing reaches ([`emit_init`]); a float into such an
-/// inlet is refused here, naming the class and the inlet.
+/// compiler cannot compute) is supplied by the shim to an inlet no signal reaches ([`emit_init`]); a float into such an
+/// inlet is a call edge ([`is_call_edge`]) that writes the inlet's scalar, and the shim's fill reads it from then on.
 /// hvcc mode, and a patch with no such box, are returned unchanged.
 pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> {
     if !patch.compat.follows_pd() {
@@ -254,24 +264,6 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                         src, e.src_node, n.name, n.index, inlet
                     ));
                 }
-            }
-            // a scalar only the constructor knows (`<inlet>=ctor`): the shim gives an inlet nothing reaches that value
-            // ([`emit_init`]), but the `sig~` a float would drive cannot start at it
-            if control > 0 && cls.ctor_scalar(inlet) {
-                let src = into
-                    .iter()
-                    .filter_map(|e| patch.node(e.src_node))
-                    .find(|s| !sig_src_node(s))
-                    .map_or(String::new(), |s| {
-                        format!("`{}` (node {})", s.name, s.index)
-                    });
-                return Err(format!(
-                    "control: message edge from {} into `{}` (node {}) inlet {}: the scalar the constructor of `{}` \
-                     gives that inlet is not known at compile time (its descriptor's `inlet_scalars` entry \
-                     `{}=ctor`), so a float into it, which the inlet would read from that scalar until the float \
-                     arrives, is not lowered in libpd / pdlang mode; a signal connection or none is",
-                    src, n.name, n.index, inlet, n.name, inlet
-                ));
             }
             // the scalar the constructor gave the inlet: what the message-driven `sig~` starts at, or the constant
             // signal of an inlet nothing reaches
@@ -377,9 +369,10 @@ pub(in crate::lower) fn emit_perform<'ctx>(
 }
 
 /// The let kinds `pdlang_ext_new_floats` is given for the box `e` (the descriptor's, [`ExtClass::let_kinds`]), with a
-/// `k` in place of the `s` of each signal inlet whose scalar is the constructor's own (`<inlet>=ctor`) and that no edge
-/// reaches: the shim fills that inlet's input vector with the scalar the inlet holds before each `perform`, the constant
-/// signal Pd reads at an unconnected signal inlet (`obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines 929-946).
+/// `k` in place of the `s` of each signal inlet whose scalar is the constructor's own (`<inlet>=ctor`) and that no signal
+/// edge reaches: the shim fills that inlet's input vector with the scalar the inlet holds before each `perform`, the
+/// constant signal Pd reads at an unconnected signal inlet (`obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines
+/// 929-946), which a float into the inlet (a call edge, [`is_call_edge`]) replaces.
 fn shim_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
     let Some(cls) = lowered_class(patch, &e.class) else {
         return e.in_lets.clone();
@@ -387,10 +380,11 @@ fn shim_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
     e.in_lets
         .char_indices()
         .map(|(k, c)| {
-            let reached = patch
-                .edges
-                .iter()
-                .any(|d| d.dst_node == e.node && d.dst_inlet == k);
+            let reached = patch.edges.iter().any(|d| {
+                d.dst_node == e.node
+                    && d.dst_inlet == k
+                    && patch.node(d.src_node).is_some_and(sig_src_node)
+            });
             if c == 's' && cls.ctor_scalar(k) && !reached {
                 'k'
             } else {
@@ -1512,8 +1506,8 @@ mod tests {
     }
 
     /// `pfxctor~`'s inlet 2 holds the constructor's own scalar (`2=ctor`): no `sig~` is added for it, and the box's
-    /// `in_lets` mark it `k` when nothing reaches it, so the shim fills it; a signal into it keeps `s`, and a float into
-    /// it is refused, naming the class and the inlet.
+    /// `in_lets` mark it `k` when no signal reaches it, so the shim fills it; a signal into it keeps `s`, a float into
+    /// it is the shim's write of its scalar, and a bang into it is refused.
     #[test]
     fn a_ctor_scalar_inlet_nothing_reaches_is_filled_by_the_shim() {
         let in_lets = |src: &str, mode| {
@@ -1523,7 +1517,8 @@ mod tests {
             line[line.find("c\"").unwrap() + 2..line.rfind("\\00").unwrap()].to_string()
         };
         let signal = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 phasor~ 3;\n#X obj 0 60 pfxctor~ 2;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 2;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
-        let float = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 0.5;\n#X obj 0 60 pfxctor~ 2;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 2;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        let float = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 0.5;\n#X obj 0 60 pfxctor~ 2;\n#X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n#X connect 0 0 2 0;\n#X connect 1 0 2 2;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n#X connect 4 0 1 0;\n";
+        let bang = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 loadbang;\n#X obj 0 60 pfxctor~ 2;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 2;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             // inlet 1 is argument 0 as before; inlet 2 gets no `sig~`
             let q = ext_unit_inlets(&parsed(&one_box("pfxctor~ 2 0.3"), mode)).expect("accepted");
@@ -1531,10 +1526,18 @@ mod tests {
             assert_eq!(in_lets(&one_box("pfxctor~ 2 0.3"), mode), "ssk");
             assert_eq!(in_lets(&one_box("pfxctor~"), mode), "ssk");
             assert_eq!(in_lets(signal, mode), "sss");
-            let e = module_text(float, mode).expect_err("refused");
+            // a float into it is the shim's write of the inlet's scalar (`EXT_INLET_METHOD + 2`), with no `sig~`, and
+            // the inlet stays the shim's to fill
+            let q = ext_unit_inlets(&parsed(float, mode)).expect("accepted");
+            assert!(consts_into(&q, 2).iter().all(|(k, _)| *k != 2));
+            assert_eq!(in_lets(float, mode), "ssk");
+            let write = (pdlang_control::control::EXT_INLET_METHOD + 2).to_string();
+            assert!(module_text(float, mode).expect("lowers").contains(&write));
+            // a bang into it is no float: refused
+            let e = module_text(bang, mode).expect_err("refused");
             assert!(
-                e.contains("message edge from `msg` (node 1) into `pfxctor~` (node 2) inlet 2")
-                    && e.contains("`2=ctor`"),
+                e.contains("message edge from `loadbang` (node 1) into `pfxctor~` (node 2) inlet 2")
+                    && e.contains("a bang is not a float"),
                 "{}",
                 e
             );
