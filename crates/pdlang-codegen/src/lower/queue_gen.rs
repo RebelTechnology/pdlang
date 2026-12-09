@@ -1,7 +1,7 @@
 //! The run-time queue's dispatch functions (`QGen`: a `QueuePlan` lowered to IR).
 
 use super::{
-    build_fp_binop_intrinsic, entry_alloca, freq_to_inc_pd, freq_to_inc_pd_osc, hv_q_push,
+    build_fp_binop_intrinsic, entry_alloca, fq_word, freq_to_inc_pd, freq_to_inc_pd_osc, hv_q_push,
     hv_q_unlink, libm_call_f32, load_f64, pd_nticks_val_at_ir, pd_nticks_val_ir, pd_print_ts_ir,
     pd_q_ins, pool_um_words, print_call_args, q_run, qnode_s, qt_add, qt_cmp, qt_load, qt_none,
     qt_store, qt_units, qt_units_u, qt_us, qw, qwc, sl_word, store_f64, timed_cstr, um_word,
@@ -2021,7 +2021,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                     .filter(|k| self.q.targets[*k].delay == Some(d as u32))
                     .collect();
                 if self.q.pd {
-                    // The same walk as a loop: each used slot's message, in slot order.
+                    // The same walk as a loop: each used slot's message, in slot order, or newest first
+                    // (`QDelay::newest_first`, Pd's LIFO hang list).
                     pd_pool_flush(b, self.base, &self.lay, self.q, d, |v| {
                         self.flush_one(&tks, v)
                     });

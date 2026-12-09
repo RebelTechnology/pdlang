@@ -22,9 +22,9 @@ use super::{
     InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape,
     QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX,
     HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
-    MIDI_IN_RECEIVERS, PD_LINE_CELLS, PD_PIPE_FLUSH_REFUSAL, QE, QUEUE_FLUSH_REFUSAL,
-    QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
-    SYMBOLATOM_REFUSAL, TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    MIDI_IN_RECEIVERS, PD_LINE_CELLS, QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL,
+    QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL,
+    TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -1317,6 +1317,7 @@ fn bq_delays(
                 bound: 0,
                 slots: HV_DELAY_SLOTS as u32,
                 flushed: false,
+                newest_first: false,
                 capped: None,
                 silent_cap: None,
             });
@@ -1324,9 +1325,8 @@ fn bq_delays(
     }
     // Under -fcompat=libpd, the delays of a user `pipe` take Pd's `pipe_list`
     // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
-    // has another origin and keeps hvcc's `__delay`: a pd-mode `makenote`'s `stop` (`msg::pd_makenote_method`, a `flush`)
-    // sends its note-offs in slot order, Pd's newest-first order only while at most one note is pending (Pd's
-    // `pipe` rule would refuse the flush past one, `PD_PIPE_FLUSH_REFUSAL`, and cannot bound a `metro`-fed one).
+    // has another origin and keeps hvcc's `__delay`; a pd-mode `makenote`'s `stop` (`msg::pd_makenote_method`, a `flush`)
+    // sends its note-offs newest first as a flushed `pipe` does (`QDelay::newest_first`, set with the bounds).
     let pd_pipe: HashSet<u32> = if patch.compat.follows_pd() {
         delays
             .iter()
@@ -3429,12 +3429,16 @@ fn bq_delay_bounds(
         } else {
             delay_slot_count(*b, pd_mode) as u32
         };
-        // Pd flushes a pipe newest first (`x_time.c:618-621`, a LIFO hang list); the
-        // queue's Flush walks the slots, which is the same order only while at most one message is pending.
-        if pd_pipe.contains(&(d as u32)) && delays[d].flushed && *b > 1 {
-            let n = patch.node(delays[d].origin).expect("delay origin");
-            return Err(cerr(n, PD_PIPE_FLUSH_REFUSAL));
-        }
+        // Pd flushes a pipe (`pipe_flush`, `x_time.c:618-621`) and stops a makenote (`makenote_stop`,
+        // `x_midi.c:910-921`) newest first, over a LIFO hang list; the slot walk is that order only while at most one
+        // message is pending, so a pool that may hold more flushes by its slots' schedule numbers.
+        delays[d].newest_first = delays[d].flushed
+            && *b > 1
+            && (pd_pipe.contains(&(d as u32))
+                || (pd_mode
+                    && patch
+                        .node(delays[d].origin)
+                        .is_some_and(|o| o.kind == NodeKind::Object && o.name == "makenote")));
         // The counting walk dispatches a flush 8 times (pend_walk), so a flushed delay keeps 8 slots.
         if delays[d].flushed && *b > HV_DELAY_SLOTS as u32 {
             let n = patch.node(delays[d].origin).expect("delay origin");
@@ -3554,6 +3558,12 @@ fn bq_timing_bound(
     pdc: Option<bool>,
     sr_floor: &mut Option<f64>,
 ) -> Option<u32> {
+    // pd modes: a flushed delay whose flush only drops its pending count is bounded as if unflushed.
+    let stripped = match pdc {
+        Some(_) if delays[d].flushed => flush_dropped(targets, d as u32),
+        _ => None,
+    };
+    let targets = stripped.as_deref().unwrap_or(targets);
     timing_bound(targets, cells, delays, d, pairs)
         .or_else(|| timing_bound_rel(targets, cells, delays, d, pairs, ext))
         .or_else(|| match ranges {
@@ -3591,6 +3601,65 @@ fn bq_timing_bound(
             }
             None => None,
         })
+}
+
+/// The plan with every `Flush(d)` removed, when a flush of `d` only lowers `d`'s pending count, so a timing rule's
+/// bound on `d` without the flushes bounds it with them (libpd / pdlang mode); `None` when it may do more, or when a
+/// `Flush(d)` sits where this does not remove it (a loop, a procedure, an external's arm: the rules then see it and
+/// refuse as before).
+///
+/// A flush sends `d`'s pending messages now (each then leaves the pool) and runs their targets' bodies early.
+/// The rules bound `d` by the schedules on it within its delay's window, which a flush never adds, provided the early
+/// bodies change nothing they read about those schedules: no body of a target of `d` schedules on, flushes or sets
+/// the period of `d` or of a delay that schedules on `d` (a feeder), directly or through a flush. Their other effects
+/// (stores to cells) the rules take from every body whenever it runs.
+pub(super) fn flush_dropped(targets: &[QTarget], d: u32) -> Option<Vec<QTarget>> {
+    let feeders: HashSet<u32> = targets
+        .iter()
+        .filter(|t| super::bounds::sched_count(&t.body, d) > 0)
+        .filter_map(|t| t.delay)
+        .collect();
+    let early_ok = |t: &QTarget| {
+        let mut all = Vec::new();
+        super::bounds::walk_stmts(&t.body, true, &mut all);
+        let sets = all.iter().any(|(s, _)| match s {
+            QStmt::SetMs { delay, .. } | QStmt::SetSamples { delay, .. } => {
+                *delay == d || feeders.contains(delay)
+            }
+            _ => false,
+        });
+        !sets
+            && !touches_delay(targets, &t.body, d, 0)
+            && feeders
+                .iter()
+                .all(|m| !touches_delay(targets, &t.body, *m, 0))
+    };
+    if !targets.iter().filter(|t| t.delay == Some(d)).all(early_ok) {
+        return None;
+    }
+    fn strip(body: &[QStmt], d: u32) -> Vec<QStmt> {
+        body.iter()
+            .filter(|s| !matches!(s, QStmt::Flush(e) if *e == d))
+            .map(|s| match s {
+                QStmt::If(c, a, b) => QStmt::If(c.clone(), strip(a, d), strip(b, d)),
+                s => s.clone(),
+            })
+            .collect()
+    }
+    let out: Vec<QTarget> = targets
+        .iter()
+        .map(|t| QTarget {
+            body: strip(&t.body, d),
+            ..t.clone()
+        })
+        .collect();
+    let left = out.iter().any(|t| {
+        let mut all = Vec::new();
+        super::bounds::walk_stmts(&t.body, true, &mut all);
+        all.iter()
+            .any(|(s, _)| matches!(s, QStmt::Flush(e) if *e == d))
+    });
+    (!left).then_some(out)
 }
 
 /// The plan itself: the queue capacity, the cell lists in node order and every table pass 0 built.

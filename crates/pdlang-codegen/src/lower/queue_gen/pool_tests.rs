@@ -1,6 +1,6 @@
 //! The libpd / pdlang-mode delay pool (`queue_gen/pool.rs`): its IR does not grow with the slot count, and the
 //! schedule, dispatch, `clear` and `flush` keep the unrolled pool's semantics (lowest free slot, a flush in slot
-//! order, a full pool drops the schedule). Each case is a hand-built one-delay pd plan; the JIT cases run its
+//! order, a full pool drops the schedule), and a newest-first pool flushes by schedule number. Each case is a hand-built one-delay pd plan; the JIT cases run its
 //! functions on a queue block set up by the pool's own init.
 
 use crate::lower::*;
@@ -228,6 +228,41 @@ fn schedule_takes_the_lowest_free_slot_and_flush_walks_slot_order() {
     // nothing is left pending
     r.run(100.0);
     assert_eq!(r.take_order(), 0.0);
+}
+
+/// A newest-first pool (a pd-mode flushed `pipe` / `makenote`, Pd's LIFO hang list) flushes by schedule number, not
+/// slot: after slot 0 is freed and taken again, the flush sends 4 (slot 0, the newest), 3, 2. Its IR does not grow
+/// with the slot count either.
+#[test]
+fn newest_first_flush_sends_by_schedule_number() {
+    let ctx = Context::create();
+    let lifo = |slots: u32| {
+        let mut q = plan(slots, false);
+        q.delays[0].newest_first = true;
+        q
+    };
+    let (m40, _) = module(&ctx, &lifo(40));
+    let (m200, _) = module(&ctx, &lifo(200));
+    assert_eq!(instructions(&m40), instructions(&m200));
+    let mut r = Run::new(&ctx, lifo(40));
+    r.sched(1.0, 1.0);
+    r.sched(2.0, 2.0);
+    r.sched(3.0, 3.0);
+    r.run(1.5);
+    assert_eq!(r.take_order(), 1.0);
+    r.sched(4.0, 5.0);
+    assert!(r.slots()[0] >= 0, "the schedule takes the lowest free slot");
+    r.target(2);
+    assert_eq!(r.take_order(), 432.0);
+    assert!(r.slots().iter().all(|s| *s == -1));
+    assert_eq!(r.bitmap(), vec![0, !0xffu32]);
+    r.run(100.0);
+    assert_eq!(r.take_order(), 0.0);
+    // the schedule counter counts on past the flush: a later flush is newest first again
+    r.sched(5.0, 1.0);
+    r.sched(6.0, 1.0);
+    r.target(2);
+    assert_eq!(r.take_order(), 65.0);
 }
 
 #[test]

@@ -197,18 +197,28 @@ const FLUSH2: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X obj 
 #X connect 1 0 4 0;\n#X connect 4 0 5 0;\n#X connect 2 0 6 0;\n#X connect 3 0 6 0;\n#X connect 5 0 6 0;\n\
 #X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 7 0 8 1;\n";
 
-/// Pd flushes newest first; the queue's Flush walks hvcc's slots: a pd-mode flush with two messages pending is
-/// refused, one with at most one pending lowers (and sends it at the flush).
+/// Pd flushes newest first (1 then 2 pending: 2, then 1, so the `sig~` holds 1); hvcc mode's flush walks its slots
+/// (1, then 2). A pd-mode pool that may hold two messages is newest-first, one that holds at most one is not (its
+/// flush sends the one message either way).
 #[test]
 fn pdpipe_flush_order() {
-    let e = refusal(FLUSH2, CompatMode::Libpd);
-    assert!(e.contains(PD_PIPE_FLUSH_REFUSAL), "{}", e);
-    queue(FLUSH2, CompatMode::Hvcc);
+    let q = queue(FLUSH2, CompatMode::Libpd);
+    assert!(q.delays.iter().any(|d| d.newest_first));
+    let h = queue(FLUSH2, CompatMode::Hvcc);
+    assert!(h.delays.iter().all(|d| !d.newest_first));
+    for sr in [48000.0, 44100.0] {
+        let n = (sr * 0.08) as usize;
+        let t = pd_time(0.0, 10.0);
+        let want = expect_pd(&[(t, 2.0), (t, 1.0)], sr, n, 0.0);
+        assert_cell(&q, 7, sr, n, &want);
+    }
     let one = FLUSH2.replace("#X connect 3 0 6 0;\n", "");
+    let q1 = queue(&one, CompatMode::Libpd);
+    assert!(q1.delays.iter().all(|d| !d.newest_first));
     for sr in [48000.0, 44100.0] {
         let n = (sr * 0.08) as usize;
         let want = expect_pd(&[(pd_time(0.0, 10.0), 1.0)], sr, n, 0.0);
-        assert_cell(&queue(&one, CompatMode::Libpd), 7, sr, n, &want);
+        assert_cell(&q1, 7, sr, n, &want);
     }
 }
 
@@ -275,4 +285,44 @@ fn pdpipe_timed_other_message_refused() {
     };
     assert!(e.contains(PD_PIPE_MSG_REFUSAL), "{}", e);
     tplan(pd, CompatMode::Hvcc);
+}
+
+/// A `metro 100` counter into a `pipe 300`, flushed by a `del 1000`.
+const MFLUSH: &str = "#N canvas 0 0 450 300 12;\n#X obj 30 20 loadbang;\n#X obj 30 50 metro 100;\n\
+#X obj 30 80 f;\n#X obj 80 80 + 1;\n#X obj 30 110 pipe 300;\n#X obj 150 50 del 1000;\n#X msg 150 80 flush;\n\
+#X obj 30 140 print pm;\n#X connect 0 0 1 0;\n#X connect 0 0 5 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 5 0 6 0;\n#X connect 6 0 4 0;\n#X connect 4 0 7 0;\n";
+
+/// A flush only lowers the pending count, so in the pd modes the metro-fed flushed pipe takes the timing bound of the
+/// same pipe unflushed, and its flush sends newest first: Pd prints 0 .. 6 as they come due, then 9, 8, 7 at the
+/// flush (1000 ms). Not when the flushed messages' body sets the metro's period (an early dispatch would change the
+/// spacing the bound reads), nor in hvcc mode (unchanged: its 8-slot proof refuses the flushed pipe).
+#[test]
+fn pdpipe_metro_fed_flush_is_bounded() {
+    let q = queue(MFLUSH, CompatMode::Libpd);
+    let p = q.delays.iter().find(|d| d.origin == 4).expect("the pipe");
+    assert!(p.newest_first && p.bound > 1 && p.bound <= 8, "{:?}", p);
+    let got: Vec<(f64, String)> = q
+        .run(48000.0, 48000 + 4800)
+        .into_iter()
+        .filter(|(_, l, _)| l == "pm")
+        .map(|(ts, _, v)| match v.as_slice() {
+            [TVal::F(f)] => (ts as f64 / 48.0, format!("{}", f)),
+            v => panic!("{:?}", v),
+        })
+        .collect();
+    let at = |ms: f64, v: &str| ((ms * 48.0).floor() / 48.0, v.to_string());
+    let mut want: Vec<(f64, String)> = (0..7)
+        .map(|i| at(300.0 + 100.0 * i as f64, &i.to_string()))
+        .collect();
+    want.extend(["9", "8", "7"].iter().map(|v| at(1000.0, v)));
+    assert_eq!(got, want);
+    let e = refusal(MFLUSH, CompatMode::Hvcc);
+    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+    let set_period = MFLUSH.replace(
+        "#X connect 4 0 7 0;\n",
+        "#X connect 4 0 7 0;\n#X connect 4 0 1 1;\n",
+    );
+    let e = refusal(&set_period, CompatMode::Libpd);
+    assert!(e.contains(QUEUE_PD_SLOTS_REFUSAL), "{}", e);
 }

@@ -214,12 +214,7 @@ fn a_flushed_unbounded_pipe_keeps_its_refusal() {
     assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
     for mode in PD_MODES {
         let e = build(pd, mode).expect_err("pd modes refuse");
-        assert!(
-            e.contains(QUEUE_PD_SLOTS_REFUSAL) || e.contains(PD_PIPE_FLUSH_REFUSAL),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        assert!(e.contains(QUEUE_PD_SLOTS_REFUSAL), "{:?}: {}", mode, e);
     }
 }
 

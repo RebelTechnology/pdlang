@@ -779,6 +779,12 @@ pub struct QDelay {
     pub slots: u32,
     /// Some dispatch flushes it.
     pub(crate) flushed: bool,
+    /// libpd / pdlang mode: a flushed `pipe` or `makenote` that may hold more than one pending message. Pd sends the
+    /// pending messages of a flush (`pipe_flush`, `makenote_stop`) newest first, over a LIFO hang list
+    /// (`x_time.c:618-621`, `x_midi.c:910-921`), so its pool keeps each slot's schedule number and the flush walks the
+    /// used slots by it, newest first. `false` for every other delay, whose flush walks the slots in slot order
+    /// (always in hvcc mode: hvcc's `cDelay_onMessage`).
+    pub newest_first: bool,
     /// In libpd / pdlang mode, a delay no rule bounds by the pool cap ([`super::pd_delay_slots_max`]: 64 by
     /// default, `--max-pending-messages`) gets a pool of exactly the cap's
     /// slots (the static capacity `delay-pool-cap`, docs/DESIGN-compat.md): a schedule into a full pool is
@@ -2840,7 +2846,17 @@ impl<'a> QMachine<'a> {
             }
             QStmt::Flush(d) => {
                 let d = *d as usize;
-                for i in 0..self.slots[d].len() {
+                // Slot order, or (`QDelay::newest_first`) the used slots by their nodes' schedule numbers, newest
+                // first: no flushed body reaches its own delay (`QUEUE_FLUSH_REFUSAL`), so the order is fixed here.
+                let mut order: Vec<usize> = (0..self.slots[d].len()).collect();
+                if self.p.delays[d].newest_first {
+                    let age = |i: &usize| match self.slots[d][*i] {
+                        k if k >= 0 => self.seq.wrapping_sub(self.sq[k as usize]),
+                        _ => u32::MAX,
+                    };
+                    order.sort_by_key(age);
+                }
+                for i in order {
                     let k = self.slots[d][i];
                     if k >= 0 {
                         let k = k as usize;

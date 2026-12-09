@@ -340,6 +340,12 @@ pub(super) struct QLayout {
     /// libpd / pdlang mode: the first of the `n` node words that each hold the pool slot its node was scheduled
     /// into ([`super::pd_pool_release`]); equal to `words` in hvcc mode and without a delay.
     pub(super) ns: usize,
+    /// libpd / pdlang mode with a [`QDelay::newest_first`] delay: the schedule counter (u32, the next schedule
+    /// number), then per such delay in delay order one word per slot, the schedule number of the slot's node
+    /// ([`fq_word`]); equal to `words` without one.
+    ///
+    /// [`QDelay::newest_first`]: pdlang_control::control::QDelay::newest_first
+    pub(super) fq: usize,
     /// libpd / pdlang mode with a delay: the bitmaps and the node -> slot words exist.
     pub(super) pooled: bool,
     pub(super) words: usize,
@@ -423,6 +429,28 @@ pub(super) fn um_word(lay: &QLayout, q: &pdlang_control::control::QueuePlan, d: 
             .sum::<usize>()
 }
 
+/// The word of slot `s`'s schedule number in newest-first delay `d`'s pool (libpd / pdlang mode,
+/// [`QDelay::newest_first`]; pools in delay order after the counter word [`QLayout::fq`]): set to the counter when a
+/// schedule takes the slot, read only while the slot is used.
+///
+/// [`QDelay::newest_first`]: pdlang_control::control::QDelay::newest_first
+pub(super) fn fq_word(
+    lay: &QLayout,
+    q: &pdlang_control::control::QueuePlan,
+    d: usize,
+    s: usize,
+) -> usize {
+    debug_assert!(q.pd && q.delays[d].newest_first && s < q.delays[d].slots as usize);
+    lay.fq
+        + 1
+        + q.delays[..d]
+            .iter()
+            .filter(|x| x.newest_first)
+            .map(|x| x.slots as usize)
+            .sum::<usize>()
+        + s
+}
+
 pub(super) const QW_MIN: usize = 0;
 /// Every mode: the head of the sorted pending list (-1 = empty).
 pub(super) const QW_HEAD: usize = 1;
@@ -497,6 +525,18 @@ impl QLayout {
         } else {
             (words, words, words)
         };
+        // pd modes: the schedule counter and the newest-first pools' schedule numbers (none without such a pool).
+        let nfq: usize = q
+            .delays
+            .iter()
+            .filter(|x| x.newest_first)
+            .map(|x| x.slots as usize)
+            .sum();
+        let (fq, words) = if q.pd && nfq > 0 {
+            (words, words + 1 + nfq)
+        } else {
+            (words, words)
+        };
         // Each moved table's base-pointer word: two words (a pointer on every target) after every other word.
         let mut words = words;
         for m in mt.iter_mut() {
@@ -524,6 +564,7 @@ impl QLayout {
             hint,
             um,
             ns,
+            fq,
             pooled,
             words,
             sc: (q.pd && q.sclock).then(pdlang_control::control::sclock_rule),
@@ -1310,6 +1351,10 @@ pub(super) fn build_queue_init<'ctx>(
                 st_i(sl_word(&lay, q, d, s), m1, "q.sl");
             }
         }
+    }
+    // The schedule counter of the newest-first pools (their slot numbers are read only while a slot is used).
+    if q.pd && q.delays.iter().any(|x| x.newest_first) {
+        st_i(lay.fq, i32t.const_zero(), "q.fq");
     }
     for (i, ms) in msk.iter().enumerate() {
         let v = if q.pd {

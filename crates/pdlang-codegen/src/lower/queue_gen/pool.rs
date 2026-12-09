@@ -9,13 +9,16 @@
 //!   the unrolled first-free search of hvcc mode picks, so a flush walks the messages in the same slot order;
 //! * a dispatch frees its node's slot from the node's slot word, without a scan (the slot is freed only while it
 //!   still holds the node: a flush's final reset may have freed it and a later schedule reused it);
-//! * `clear` and `flush` walk the slots in slot order, re-reading each slot word, as hvcc mode's unrolled blocks do.
+//! * `clear` and `flush` walk the slots in slot order, re-reading each slot word, as hvcc mode's unrolled blocks do;
+//!   except the flush of a newest-first delay (`QDelay::newest_first`: a flushed `pipe` / `makenote` that may hold
+//!   more than one message), which sends the used slots newest first by the schedule number [`fq_word`] keeps per
+//!   slot, as Pd's LIFO hang list does.
 //!
 //! hvcc mode keeps its eight-slot unrolled code (`queue_gen.rs`).
 
 use super::{
-    hv_q_unlink, pool_um_words, qw, qwc, sl_word, um_word, Builder, IntPredicate, IntValue, Module,
-    PointerValue, QLayout,
+    fq_word, hv_q_unlink, pool_um_words, qw, qwc, sl_word, um_word, Builder, IntPredicate,
+    IntValue, Module, PointerValue, QLayout,
 };
 use pdlang_control::control::QueuePlan;
 
@@ -234,6 +237,17 @@ pub(in crate::lower) fn pd_pool_take<'ctx>(
     b.build_store(p, x).unwrap();
     b.build_store(word(b, base, lay.ns, k, "pool.ns"), s)
         .unwrap();
+    if q.delays[d].newest_first {
+        // The slot's schedule number, the counter's value; the counter counts on (mod 2^32).
+        let cp = qwc(b, base, lay.fq, "pool.fqc");
+        let c = b.build_load(i32t, cp, "pool.fq").unwrap().into_int_value();
+        b.build_store(word(b, base, fq_word(lay, q, d, 0), s, "pool.fqs"), c)
+            .unwrap();
+        let c1 = b
+            .build_int_add(c, i32t.const_int(1, false), "pool.fq1")
+            .unwrap();
+        b.build_store(cp, c1).unwrap();
+    }
 }
 
 /// The dispatch of node `k` of delay `d` frees its slot: the slot its node word names, when that slot still holds
@@ -367,6 +381,10 @@ pub(in crate::lower) fn pd_pool_flush<'ctx>(
     d: usize,
     dispatch: impl Fn(IntValue<'ctx>),
 ) {
+    if q.delays[d].newest_first {
+        pd_pool_flush_newest(b, base, lay, q, d, dispatch);
+        return;
+    }
     let llctx = base.get_type().get_context();
     let i32t = llctx.i32_type();
     counted_loop(b, q.delays[d].slots as u64, "pool.fl", |s| {
@@ -387,4 +405,116 @@ pub(in crate::lower) fn pd_pool_flush<'ctx>(
         b.position_at_end(bm);
     });
     pd_pool_reset(b, base, lay, q, d, true);
+}
+
+/// The flush of a newest-first delay ([`QDelay::newest_first`]: Pd's `pipe_flush` / `makenote_stop` tick the head of a
+/// LIFO hang list): while a slot is used, the used slot whose schedule number is the newest (the least
+/// `counter - 1 - number`, mod 2^32) is freed (word -1 and its bit, before its message runs) and `dispatch(node)`
+/// runs. No flushed body reaches its own delay (the plan refuses that, `QUEUE_FLUSH_REFUSAL`), so each round frees
+/// one of the slots used when the flush began and the loop ends after at most `slots` rounds, every slot free.
+///
+/// [`QDelay::newest_first`]: pdlang_control::control::QDelay::newest_first
+fn pd_pool_flush_newest<'ctx>(
+    b: &Builder<'ctx>,
+    base: PointerValue<'ctx>,
+    lay: &QLayout,
+    q: &QueuePlan,
+    d: usize,
+    dispatch: impl Fn(IntValue<'ctx>),
+) {
+    let pre = b.get_insert_block().expect("insert block");
+    let llctx = pre.get_context();
+    let i32t = llctx.i32_type();
+    let f = pre.get_parent().expect("function");
+    let nslot = q.delays[d].slots as u64;
+    let bo = llctx.append_basic_block(f, "pool.fn");
+    let bs = llctx.append_basic_block(f, "pool.fns");
+    let be = llctx.append_basic_block(f, "pool.fne");
+    let bgo = llctx.append_basic_block(f, "pool.fn.go");
+    let bx = llctx.append_basic_block(f, "pool.fn.x");
+    b.build_unconditional_branch(bo).unwrap();
+    // A round: the counter (no schedule on this delay runs during the flush, so it holds for the round).
+    b.position_at_end(bo);
+    let c = b
+        .build_load(i32t, qwc(b, base, lay.fq, "pool.fnc"), "pool.fnk")
+        .unwrap()
+        .into_int_value();
+    let c1 = b
+        .build_int_sub(c, i32t.const_int(1, false), "pool.fnk1")
+        .unwrap();
+    b.build_unconditional_branch(bs).unwrap();
+    // The scan: the least age over the used slots (`nslot` = none used).
+    b.position_at_end(bs);
+    let ps = b.build_phi(i32t, "pool.fns.s").unwrap();
+    let pa = b.build_phi(i32t, "pool.fns.a").unwrap();
+    let pb = b.build_phi(i32t, "pool.fns.b").unwrap();
+    let s = ps.as_basic_value().into_int_value();
+    let ba = pa.as_basic_value().into_int_value();
+    let bb = pb.as_basic_value().into_int_value();
+    let v = b
+        .build_load(
+            i32t,
+            word(b, base, sl_word(lay, q, d, 0), s, "pool.fnp"),
+            "pool.fnv",
+        )
+        .unwrap()
+        .into_int_value();
+    let used = b
+        .build_int_compare(IntPredicate::SGE, v, i32t.const_zero(), "pool.fnu")
+        .unwrap();
+    let n = b
+        .build_load(
+            i32t,
+            word(b, base, fq_word(lay, q, d, 0), s, "pool.fnqp"),
+            "pool.fnq",
+        )
+        .unwrap()
+        .into_int_value();
+    let age = b.build_int_sub(c1, n, "pool.fnage").unwrap();
+    let lt = b
+        .build_int_compare(IntPredicate::ULT, age, ba, "pool.fnlt")
+        .unwrap();
+    let better = b.build_and(used, lt, "pool.fnbt").unwrap();
+    let na = b
+        .build_select(better, age, ba, "pool.fna")
+        .unwrap()
+        .into_int_value();
+    let nb = b
+        .build_select(better, s, bb, "pool.fnb")
+        .unwrap()
+        .into_int_value();
+    let s1 = b
+        .build_int_add(s, i32t.const_int(1, false), "pool.fns1")
+        .unwrap();
+    let more = b
+        .build_int_compare(
+            IntPredicate::ULT,
+            s1,
+            i32t.const_int(nslot, false),
+            "pool.fnm",
+        )
+        .unwrap();
+    no_unroll(b.build_conditional_branch(more, bs, be).unwrap());
+    ps.add_incoming(&[(&i32t.const_zero(), bo), (&s1, bs)]);
+    pa.add_incoming(&[(&i32t.const_all_ones(), bo), (&na, bs)]);
+    pb.add_incoming(&[(&i32t.const_int(nslot, false), bo), (&nb, bs)]);
+    // A used slot found: free it, then its message runs; then the next round.
+    b.position_at_end(be);
+    let any = b
+        .build_int_compare(
+            IntPredicate::ULT,
+            nb,
+            i32t.const_int(nslot, false),
+            "pool.fnany",
+        )
+        .unwrap();
+    b.build_conditional_branch(any, bgo, bx).unwrap();
+    b.position_at_end(bgo);
+    let p = word(b, base, sl_word(lay, q, d, 0), nb, "pool.fngp");
+    let k = b.build_load(i32t, p, "pool.fngk").unwrap().into_int_value();
+    b.build_store(p, i32t.const_all_ones()).unwrap();
+    um_clear(b, base, lay, q, d, nb);
+    dispatch(k);
+    b.build_unconditional_branch(bo).unwrap();
+    b.position_at_end(bx);
 }
