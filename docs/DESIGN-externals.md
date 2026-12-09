@@ -776,9 +776,13 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   itself (`tanh~`, `atan2~`, `poltocar~`, `cartopol~`, the `UNOPS` of `crates/pdlang-control/src/cyclone_classes.rs`):
   ELSE's `cartopol~` with ELSE's descriptor runs ELSE's C. `cyclone/<name>` keeps the kernel (its descriptor is not
   searched for), and so does hvcc mode, which loads no descriptor. The load records the bare names it found a descriptor
-  for on its thread (`cyclone_classes::set_ext_path_classes`; the driver builds a patch's modes at once, a thread each), and
+  for on its thread (`cyclone_classes::set_ext_path_classes`; the driver builds a patch's modes at once, a thread each; a
+  compile without `--ext-path` clears it, `crates/pdlang-codegen/src/compile.rs` `build`), and
   `is_cyclone_unop` / `is_cyclone_trig2` / `lower/signal.rs` `cyclone_unop` answer no for them. A patch with both spellings
-  loads the descriptor for the bare one, and the desugar's rename then makes the prefixed box that external too.
+  is the external for the bare box only, as Pd finds the external by the bare name and cyclone's class by the prefixed
+  one: the desugar does not rename `cyclone/<name>` for a cyclone signal class pdlang lowers
+  (`cyclone_prefixed_external`, `cyclone_classes::is_cyclone_signal_class`), so `cyclone/tanh~` keeps the kernel beside
+  ELSE's bare `tanh~`.
 - **The exact file name.** A descriptor is found by its exact file name, whatever the filesystem's case rule: each
   directory is listed once per compile (`read_dir`; one that cannot be listed is an error naming it), and a dir holds
   `<class>.desc` only when one of its entries has that name byte for byte (`desc_in_listing`). Opening

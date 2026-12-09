@@ -213,11 +213,15 @@ pub fn else_knob_as_knob(patch: &Patch) -> Patch {
 /// The class a box spelled `cyclone/<class>` stands for in libpd / pdlang mode: `<class>` when it is a lowered C
 /// external ([`is_lowered_external`]), as a patch set that spells its cyclone boxes with the library prefix means it.
 /// Any other `cyclone/<x>` (`cyclone/zl`, an abstraction of hvcc's `libs/cyclone` such as `cyclone/sinx~`) is `None`:
-/// it keeps the name as written.
+/// it keeps the name as written. Nor is a cyclone signal class pdlang lowers itself
+/// (`cyclone_classes::is_cyclone_signal_class`, `cyclone/tanh~`): Pd finds the external for the bare name only, so
+/// with an `--ext-path` descriptor of `tanh~` (ELSE's) a bare `tanh~` is that external and `cyclone/tanh~` keeps
+/// cyclone's kernel, in one patch too.
 pub fn cyclone_prefixed_external(class: &str) -> Option<&str> {
     class
         .strip_prefix("cyclone/")
         .filter(|c| super::is_lowered_external(c))
+        .filter(|_| !crate::cyclone_classes::is_cyclone_signal_class(class))
 }
 
 /// libpd / pdlang mode: every object box `cyclone/<class>` with a lowered `<class>` takes the name `<class>`

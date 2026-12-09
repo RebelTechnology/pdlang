@@ -171,3 +171,33 @@ fn a_prefixed_box_in_a_sub_patch_is_renamed() {
         .iter()
         .any(|n| n == "cyclone/pfxacos"));
 }
+
+/// A patch holding a bare `atanh~` and `cyclone/atanh~` with an `--ext-path` descriptor of `atanh~`: the bare box is
+/// the external, the prefixed one keeps its name and so cyclone's kernel (no other test of this binary names
+/// `atanh~`; the loaded registry is the process's).
+#[test]
+fn a_prefixed_cyclone_signal_class_is_not_renamed_to_a_loaded_external() {
+    let loop_desc = include_str!("../../../../harness/testdata/extpath/descriptors/loop~.desc");
+    let d = std::env::temp_dir().join(format!("pdlang_desugar_both_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    std::fs::write(
+        d.join("atanh~.desc"),
+        loop_desc.replace("class              loop~", "class              atanh~"),
+    )
+    .expect("write");
+    let body = "#X obj 10 10 osc~ 3;\n#X obj 10 40 atanh~;\n#X obj 80 40 cyclone/atanh~;\n#X obj 10 70 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 1 0 3 0;\n#X connect 2 0 3 1;\n";
+    let names_of: Vec<String> = names(&pt(body, CompatMode::Pdlang));
+    let refs: Vec<&str> = names_of.iter().map(String::as_str).collect();
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &refs).expect("loads");
+    assert!(is_lowered_external("atanh~"));
+    assert!(crate::cyclone_classes::is_ext_path_class("atanh~"));
+    assert_eq!(cyclone_prefixed_external("cyclone/atanh~"), None);
+    for mode in PD_MODES {
+        let p = else_knob_as_knob(&pt(body, mode));
+        assert_eq!(p.nodes[1].name, "atanh~", "{:?}", mode);
+        assert_eq!(p.nodes[2].name, "cyclone/atanh~", "{:?}", mode);
+        assert!(crate::cyclone_classes::is_cyclone_unop(&p.nodes[2].name));
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
