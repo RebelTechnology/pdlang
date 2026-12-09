@@ -506,8 +506,82 @@ fn scalar(inlet: usize, arg: Option<usize>, default: f64, min: Option<f64>) -> I
     InletScalar {
         inlet,
         arg,
+        last: false,
         default,
         min,
+    }
+}
+
+#[test]
+fn an_arglast_inlet_scalar_is_the_last_creation_argument_or_its_default() {
+    // `pfxcdeg~` is `A_GIMME`: the last argument at any position
+    let g = parse_descriptor(&with_line(
+        &text_of("pfxcdeg~"),
+        "inlet_scalars",
+        "inlet_scalars      1=arglast:0",
+    ))
+    .unwrap();
+    assert_eq!(
+        g.inlet_scalars,
+        vec![InletScalar {
+            inlet: 1,
+            arg: None,
+            last: true,
+            default: 0.0,
+            min: None
+        }]
+    );
+    assert_eq!(g.inlet_scalar(1, &[]), Some(0.0));
+    assert_eq!(g.inlet_scalar(1, &[num(3.5)]), Some(3.5));
+    assert_eq!(g.inlet_scalar(1, &[num(3.5), num(7.25)]), Some(7.25));
+    assert_eq!(
+        g.inlet_scalar(1, &[num(1.0), num(2.0), num(9.0)]),
+        Some(9.0)
+    );
+    // an inlet the line does not list has no record
+    assert_eq!(g.inlet_scalar(2, &[num(3.5)]), None);
+    // with a lower bound, as for `arg<i>`
+    let m = parse_descriptor(&with_line(
+        &text_of("pfxcdeg~"),
+        "inlet_scalars",
+        "inlet_scalars      1=arglast:1:min0.5",
+    ))
+    .unwrap();
+    assert_eq!(m.inlet_scalar(1, &[]), Some(1.0));
+    assert_eq!(m.inlet_scalar(1, &[num(4.0), num(0.25)]), Some(0.5));
+    assert_eq!(m.inlet_scalar(1, &[num(0.25), num(4.0)]), Some(4.0));
+    // a float-only constructor takes it too
+    let f = max_with("inlet_scalars      1=arglast:2").unwrap();
+    assert_eq!(f.inlet_scalar(1, &[num(6.0)]), Some(6.0));
+    assert_eq!(f.inlet_scalar(1, &[]), Some(2.0));
+}
+
+#[test]
+fn an_arglast_inlet_scalar_needs_float_creation_arguments() {
+    let sym_creation = with_line(
+        &with_line(
+            &text_of("pfxmax~"),
+            "creation",
+            "creation           A_DEFSYM",
+        ),
+        "inlet_scalars",
+        "inlet_scalars      1=arglast:0",
+    );
+    assert_eq!(
+        parse_descriptor(&sym_creation).unwrap_err(),
+        "descriptor of `pfxmax~`: key `inlet_scalars`: `1=arglast:0`: the last argument is not always a float (creation types: A_DEFSYM)"
+    );
+    let none = with_line(
+        &with_line(&text_of("pfxmax~"), "creation", "creation           (none)"),
+        "inlet_scalars",
+        "inlet_scalars      1=arglast:0",
+    );
+    assert!(parse_descriptor(&none)
+        .unwrap_err()
+        .contains("`1=arglast:0`: the last argument is not always a float (creation types: none)"));
+    for bad in ["1=arglast", "1=arglast:0:max1", "1=arglastx:0"] {
+        let e = max_with(&format!("inlet_scalars      {}", bad)).unwrap_err();
+        assert!(e.contains(&format!("malformed entry `{}`", bad)), "{}: {}", bad, e);
     }
 }
 

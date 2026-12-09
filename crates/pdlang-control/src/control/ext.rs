@@ -215,8 +215,12 @@ impl SizeRule {
 pub struct InletScalar {
     /// The inlet, counted from the main inlet as 0.
     pub inlet: usize,
-    /// The creation argument the value is; `None` when the constructor gives the same value whatever the arguments.
+    /// The creation argument the value is; `None` when the constructor gives the same value whatever the arguments, or
+    /// when the value is the last argument (`last`).
     pub arg: Option<usize>,
+    /// The value is the last creation argument, whatever its position (`glide~` keeps the last float it reads);
+    /// `arg` is `None`.
+    pub last: bool,
     /// The value when the argument is absent (the constant, for `arg: None`).
     pub default: f64,
     /// A lower bound the constructor raises a smaller argument to (`downsamp~` keeps its factor at 1 or more).
@@ -315,7 +319,12 @@ impl ExtClass {
     /// none (it reads 0). A symbol where the record wants a number gives the default: the box is refused elsewhere.
     pub fn inlet_scalar(&self, inlet: usize, args: &[Arg]) -> Option<f64> {
         let s = self.inlet_scalars.iter().find(|s| s.inlet == inlet)?;
-        Some(match s.arg.and_then(|j| args.get(j)) {
+        let given = if s.last {
+            args.last()
+        } else {
+            s.arg.and_then(|j| args.get(j))
+        };
+        Some(match given {
             Some(Arg::Num(v)) => match s.min {
                 Some(m) if *v < m => m,
                 _ => *v,
@@ -428,9 +437,10 @@ impl ExtClass {
     }
 }
 
-/// Parse the `inlet_scalars` value: entries `<inlet>=arg<i>:<default>`, `<inlet>=arg<i>:<default>:min<m>` and
-/// `<inlet>=const:<value>`. Each inlet must be a signal inlet of the class, listed once, and an argument must be a float
-/// the constructor's types list (any position for an `A_GIMME` constructor).
+/// Parse the `inlet_scalars` value: entries `<inlet>=arg<i>:<default>`, `<inlet>=arg<i>:<default>:min<m>`,
+/// `<inlet>=arglast:<default>[:min<m>]` and `<inlet>=const:<value>`. Each inlet must be a signal inlet of the class,
+/// listed once, and an argument must be a float the constructor's types list (any position for an `A_GIMME`
+/// constructor); `arglast` needs an `A_GIMME` constructor or one whose every type is a float.
 fn parse_inlet_scalars(
     v: &str,
     inlets: &[Let],
@@ -440,7 +450,7 @@ fn parse_inlet_scalars(
     for entry in v.split_whitespace() {
         let malformed = || {
             format!(
-                "malformed entry `{}` (expected `<inlet>=arg<i>:<default>[:min<m>]` or `<inlet>=const:<value>`)",
+                "malformed entry `{}` (expected `<inlet>=arg<i>:<default>[:min<m>]`, `<inlet>=arglast:<default>[:min<m>]` or `<inlet>=const:<value>`)",
                 entry
             )
         };
@@ -453,18 +463,37 @@ fn parse_inlet_scalars(
         let (inlet, rest) = entry.split_once('=').ok_or_else(malformed)?;
         let inlet = inlet.parse::<usize>().map_err(|_| malformed())?;
         let parts: Vec<&str> = rest.split(':').collect();
-        let (arg, default, min) = match parts.as_slice() {
-            ["const", value] => (None, number(value)?, None),
+        let (arg, last, default, min) = match parts.as_slice() {
+            ["const", value] => (None, false, number(value)?, None),
             [a, default] | [a, default, _] if a.starts_with("arg") => {
-                let arg = a[3..].parse::<usize>().map_err(|_| malformed())?;
                 let min = match parts.get(2) {
                     None => None,
                     Some(m) => Some(number(m.strip_prefix("min").ok_or_else(malformed)?)?),
                 };
-                (Some(arg), number(default)?, min)
+                if *a == "arglast" {
+                    (None, true, number(default)?, min)
+                } else {
+                    let arg = a[3..].parse::<usize>().map_err(|_| malformed())?;
+                    (Some(arg), false, number(default)?, min)
+                }
             }
             _ => return Err(malformed()),
         };
+        if last
+            && creation != [CreationType::Gimme]
+            && (creation.is_empty() || !creation.iter().all(|t| t.is_float()))
+        {
+            let types = creation.iter().map(|t| t.name()).collect::<Vec<_>>();
+            return Err(format!(
+                "`{}`: the last argument is not always a float (creation types: {})",
+                entry,
+                if types.is_empty() {
+                    "none".to_string()
+                } else {
+                    types.join(" ")
+                }
+            ));
+        }
         match inlets.get(inlet) {
             None => {
                 return Err(format!(
@@ -511,6 +540,7 @@ fn parse_inlet_scalars(
         out.push(InletScalar {
             inlet,
             arg,
+            last,
             default,
             min,
         });

@@ -281,10 +281,12 @@ nothing reads it), and the generator derives the line by running the constructor
 that differ at every position, with each prefix of the first, and with one argument held at values below 1. An entry is
 `<inlet>=arg<i>:<default>`: the inlet's scalar is creation argument `i` (the default is its value when the argument is absent: 0 for
 `maximum~`, but 1 and 24 for `degrade~`'s ratio and bit depth); `:min<m>` after it is a lower bound the constructor applies
-(`downsamp~` keeps its factor at 1 or more); `<inlet>=const:<value>` is a value the arguments do not change. A value the runs do not
+(`downsamp~` keeps its factor at 1 or more); `<inlet>=arglast:<default>[:min<m>]` is the last creation argument whatever its
+position, or the default with none (`glide~` and `smooth~` read every float they are given and keep the last: `glide~ 5 20` glides
+over 20 ms); `<inlet>=const:<value>` is a value the arguments do not change. A value the runs do not
 explain (the argument times two, a clamp from above) refuses the class, so a recorded line is a measured one. `control/ext.rs`
 validates it: the inlet must be a signal inlet of the class and listed once, the argument must be a float the creation types list (any
-position for an `A_GIMME` constructor), the numbers finite.
+position for an `A_GIMME` constructor; for `arglast` an `A_GIMME` constructor or one of floats only), the numbers finite.
 
 **`sends`** (optional; written for every class with no signal let and a fixed let shape). The control seam (2.6) runs each of a class's
 arms at most once per call, so a class whose call sends more than one message cannot be lowered until the descriptor says how many.
