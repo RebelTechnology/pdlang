@@ -434,6 +434,11 @@ fn pd_midiout_sends_the_port_with_each_byte() {
 /// The host sends and prints of `pd` in `mode` at load, in order: a send as `sends_in` writes it, a print as
 /// `<label>: <atoms>` (Pd's console line; a `pd_error` post is an `error: ...` line). The port send is left out.
 fn lines_in(mode: crate::pdparse::CompatMode, pd: &str) -> Vec<String> {
+    lines_on(mode, pd, &super::midiin_tests::events("process 1\n"))
+}
+
+/// `lines_in` with the host events `ev`.
+fn lines_on(mode: crate::pdparse::CompatMode, pd: &str, ev: &[HostEvent]) -> Vec<String> {
     let mut p = crate::pdparse::parse_patch(pd).expect("parses");
     p.compat = mode;
     let q = ControlPlan::build(&p)
@@ -441,7 +446,7 @@ fn lines_in(mode: crate::pdparse::CompatMode, pd: &str) -> Vec<String> {
         .expect("engaged")
         .queue
         .expect("a queue plan");
-    q.run_host(48000.0, &super::midiin_tests::events("process 1\n"))
+    q.run_host(48000.0, ev)
         .0
         .into_iter()
         .filter_map(|(_, l, a)| {
@@ -583,21 +588,61 @@ fn pd_midiout_port_posts_list_for_a_list_and_takes_a_one_float_list() {
     );
 }
 
-/// What the pd modes' midiout port inlet posts where it differs from Pd: the lowering's `route` reads the empty
-/// list as a bang and a one-symbol list as a symbol (as Pd's `route` does), so they post `'bang'` and `'symbol'`
-/// where Pd's float inlet posts `'list'` for both. The port is kept either way.
+/// The pd modes' midiout port inlet on an empty list and a one-symbol list, from the loadbang: Pd's float inlet has
+/// no bang or symbol method, so `pd_defaultlist` (src/m_class.c) hands both to `inlet_wrong` as `list`, which posts
+/// `inlet: expected 'float' but got 'list'` (where Pd's `route` would read them as a bang and a symbol) and keeps
+/// the port; a `bang` and a `symbol foo` still post their own selectors.
 #[test]
-fn pd_midiout_port_empty_and_one_symbol_lists_post_bang_and_symbol() {
+fn pd_midiout_port_empty_and_one_symbol_lists_post_list() {
     let pd = at_load(
         "midiout",
-        &[(1, "2"), (1, "list"), (1, "list foo"), (0, "61")],
+        &[
+            (1, "2"),
+            (1, "list"),
+            (1, "list foo"),
+            (1, "bang"),
+            (1, "symbol foo"),
+            (0, "61"),
+        ],
     );
     assert_eq!(
         pd_lines(&pd),
         [
+            "error: inlet: expected 'float' but got 'list'",
+            "error: inlet: expected 'float' but got 'list'",
             "error: inlet: expected 'float' but got 'bang'",
             "error: inlet: expected 'float' but got 'symbol'",
             "6511de55: 61 1"
+        ]
+    );
+}
+
+/// The same lists into the port from the run-time queue (a host `pin` into a `[delay 5]`, as the suite's rows send
+/// them): each posts `'list'` and the port is kept; a `[route bang symbol float list]` of the user's own beside the
+/// midiout keeps Pd's `route` rule, an empty list to its `bang` case and `list foo` to its `symbol` case.
+#[test]
+fn pd_midiout_port_lists_post_list_on_the_queue() {
+    let pd = "#N canvas 0 0 600 400 10;\n#X obj 20 20 r pin;\n#X obj 20 50 delay 5;\n#X obj 20 80 t b b b b;\n\
+              #X msg 20 110 2;\n#X msg 100 110 list;\n#X msg 180 110 list foo;\n#X msg 260 110 61;\n\
+              #X obj 20 160 midiout;\n#X obj 300 160 route bang symbol float list;\n#X obj 300 200 print b;\n\
+              #X obj 360 200 print s;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 3 3 0;\n\
+              #X connect 2 2 4 0;\n#X connect 2 1 5 0;\n#X connect 2 0 6 0;\n#X connect 3 0 7 1;\n\
+              #X connect 4 0 7 1;\n#X connect 5 0 7 1;\n#X connect 6 0 7 0;\n#X connect 4 0 8 0;\n\
+              #X connect 5 0 8 0;\n#X connect 8 0 9 0;\n#X connect 8 1 10 0;\n";
+    let ev: Vec<HostEvent> = vec![Ok((hv_hash_str("pin"), 0.0, Vec::new())), Err(48000)];
+    let libpd = lines_on(crate::pdparse::CompatMode::Libpd, pd, &ev);
+    assert_eq!(
+        libpd,
+        lines_on(crate::pdparse::CompatMode::Pdlang, pd, &ev)
+    );
+    assert_eq!(
+        libpd,
+        [
+            "error: inlet: expected 'float' but got 'list'",
+            "b: bang",
+            "error: inlet: expected 'float' but got 'list'",
+            "s: symbol foo",
+            "6511de55: 61 1",
         ]
     );
 }
