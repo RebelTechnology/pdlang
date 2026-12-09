@@ -611,9 +611,10 @@ fn is_signal(n: &Node) -> bool {
 }
 
 /// libpd / pdlang mode: `p` with what its tables ([`fold_resizes`]) and its reblocked canvases take from load time
-/// written in (the module text).
+/// written in (the module text), and the identity carrier in front of each `tabsend~` of a canvas below one tick
+/// (`unit/subtab.rs` `carry`), before any check or plan reads the patch.
 pub(in crate::lower) fn fold(p: &Patch) -> Patch {
-    fold_blocks(&fold_resizes(p))
+    super::subtab::carry(&fold_blocks(&fold_resizes(p)))
 }
 
 /// Every connection into `(d, inlet)` comes from a load-only box or one that never sends, one at least from the first.

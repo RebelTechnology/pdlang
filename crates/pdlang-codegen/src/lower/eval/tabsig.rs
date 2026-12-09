@@ -5287,6 +5287,16 @@ pub(in crate::lower) fn pd_tabsend(
             ));
         }
         let fed = patch.edges.iter().any(|e| e.dst_node == src.index);
+        if fed && !crate::lower::unit::subtab::windowed(patch, src.index) {
+            return Err(refuse(
+                src,
+                &format!(
+                    "it is in a canvas below one tick (`block~ {}`) and its input is not the window that stores the \
+                     canvas's last run of the tick: not built",
+                    n
+                ),
+            ));
+        }
         if !fed && data.iter().take(64).skip(n).any(|v| *v != 0.0) {
             return Err(refuse(
                 src,
