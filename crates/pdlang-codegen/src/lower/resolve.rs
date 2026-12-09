@@ -3540,6 +3540,82 @@ fn resolve_vcf(
     ))
 }
 
+/// The bus of the `catch~` `c` of a switched sub-patch canvas (`switch::SWITCH_CATCHES`): the ring's point of this
+/// sample (the bus as the last sample at this place in the tick left it), then each throw in the order Pd adds them.
+/// A `throw~` of the catch's own canvas adds only while the canvas runs: one Pd runs before the `catch~` adds its
+/// input of this sample, so with `run` false (the bus the gate evaluates before its branch, and its ring stores while
+/// the canvas is off, `switch::gate_spec`) it is left out, and with `run` true (what the `catch~` outputs, evaluated
+/// inside the branch) it adds its input; one Pd runs after it is a previous-block read of the throw's gate exit,
+/// 0.0 for a block the canvas was off. With no such same-block throw both sums are one signal, keyed
+/// `switch::CATCH_BUS_ACC`; otherwise the run sum is keyed `switch::CATCH_RUN_ACC`.
+pub(super) fn switched_catch_sum(
+    patch: &Patch,
+    c: usize,
+    run: bool,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Signal, String> {
+    use super::switch::{CATCH_BUS_ACC, CATCH_RUN_ACC, CATCH_RUN_BASE};
+    let zeros: Rc<[f32]> = vec![0.0f32; 64].into();
+    srp.tab_ring(c, c, &zeros);
+    let old = Signal::VarRead(super::tabrecv_ring_key(c), srp.block_slot(c));
+    let elems: Vec<(usize, bool)> = match srp.reads.get(&c) {
+        Some(ReadKind::Alias(s)) => vec![(*s, false)],
+        Some(ReadKind::Block(s)) => vec![(*s, true)],
+        Some(ReadKind::PdSum(e)) => e.clone(),
+        Some(ReadKind::Zero) => Vec::new(),
+        Some(ReadKind::Error(msg)) => return Err(msg.clone()),
+        _ => {
+            return Err(format!(
+                "control: `catch~` (node {}): inside a `switch~` canvas its read is not built (internal)",
+                c
+            ))
+        }
+    };
+    let canvas = super::switch::switched_catch(patch, c).map(|(cv, _)| cv);
+    let own_now = |s: usize, prev: bool| {
+        !prev && super::switch::switched_sink(patch, s).map(|(cv, _)| cv) == canvas
+    };
+    let split = elems.iter().any(|(s, prev)| own_now(*s, *prev));
+    let elems: Vec<(usize, (usize, bool))> = elems
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (s, prev))| run || !own_now(*s, *prev))
+        .collect();
+    let n = elems.len();
+    let one_block = n == 1 && matches!(srp.reads.get(&c), Some(ReadKind::Block(_)));
+    let mut acc = old;
+    for (k, (i, (s, prev))) in elems.into_iter().enumerate() {
+        // A previous-block read is seeded under the key the plan's read gives it (`seeded_reads`).
+        let v = if prev && one_block {
+            Signal::VarRead(node_key(c), srp.block_slot(s))
+        } else if prev {
+            Signal::VarRead(catch_elem_key(c, 2 * i), srp.block_slot(s))
+        } else if own_now(s, prev) {
+            resolve_signal_raw(patch, s, 0, oscs_order, lops_order, noises_order, srp)?
+        } else {
+            resolve_signal(patch, s, 0, oscs_order, lops_order, noises_order, srp)?
+        };
+        let key = match (k + 1 == n, run && split) {
+            (true, false) => catch_elem_key(c, CATCH_BUS_ACC),
+            (true, true) => catch_elem_key(c, CATCH_RUN_ACC),
+            (false, false) => catch_elem_key(c, 2 * i + 1),
+            (false, true) => catch_elem_key(c, CATCH_RUN_BASE + k),
+        };
+        acc = Signal::Add(key, Rc::new(acc), BinRight::Signal(Rc::new(v)));
+    }
+    if n == 0 {
+        acc = Signal::Add(
+            catch_elem_key(c, CATCH_BUS_ACC),
+            Rc::new(acc),
+            BinRight::Signal(Rc::new(Signal::Sig(zero_inlet_key(c), 0.0))),
+        );
+    }
+    Ok(acc)
+}
+
 /// Signal receives and delay reads: `r~`, `receive~`, `catch~`, `delread~`, `vd~` and `delread4~`
 /// (`resolve_edge`'s arms).
 fn resolve_receive_delay(
@@ -3599,62 +3675,17 @@ fn resolve_receive_delay(
             // was built; per-read errors (no send, 3+ sends, ..) surface here.
             // `catch~` takes the same arms plus `Mix` (>= 2 throw~).
             // A `catch~` in a switched canvas reads its bus, which keeps adding while the canvas is off
-            // (`switch::SWITCH_CATCHES`): the ring's point of this sample (the bus as the last sample at this place in
-            // the tick left it) is the first term of the sum, ahead of the throws in the order they add.
-            let bus = (src.name == "catch~"
-                && super::switch::switched_catch(patch, src.index).is_some())
-            .then(|| {
-                let zeros: Rc<[f32]> = vec![0.0f32; 64].into();
-                srp.tab_ring(src.index, src.index, &zeros);
-                Signal::VarRead(
-                    super::tabrecv_ring_key(src.index),
-                    srp.block_slot(src.index),
-                )
-            });
-            if let Some(old) = bus {
-                let acc_key = catch_elem_key(src.index, super::switch::CATCH_BUS_ACC);
-                let elems: Vec<(usize, bool)> = match srp.reads.get(&src.index) {
-                    Some(ReadKind::Alias(s)) => vec![(*s, false)],
-                    Some(ReadKind::Block(s)) => vec![(*s, true)],
-                    Some(ReadKind::PdSum(e)) => e.clone(),
-                    Some(ReadKind::Zero) => Vec::new(),
-                    Some(ReadKind::Error(msg)) => return Err(msg.clone()),
-                    _ => {
-                        return Err(format!(
-                            "control: `catch~` (node {}): inside a `switch~` canvas its read is not built (internal)",
-                            src.index
-                        ))
-                    }
-                };
-                let n = elems.len();
-                let mut acc = old;
-                for (i, (s, prev)) in elems.into_iter().enumerate() {
-                    // A previous-block read is seeded under the key the plan's read gives it (`seeded_reads`).
-                    let v = if prev
-                        && n == 1
-                        && matches!(srp.reads.get(&src.index), Some(ReadKind::Block(_)))
-                    {
-                        Signal::VarRead(node_key(src.index), srp.block_slot(s))
-                    } else if prev {
-                        Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.block_slot(s))
-                    } else {
-                        resolve_signal(patch, s, 0, oscs_order, lops_order, noises_order, srp)?
-                    };
-                    let key = if i + 1 == n {
-                        acc_key
-                    } else {
-                        catch_elem_key(src.index, 2 * i + 1)
-                    };
-                    acc = Signal::Add(key, Rc::new(acc), BinRight::Signal(Rc::new(v)));
-                }
-                if n == 0 {
-                    acc = Signal::Add(
-                        acc_key,
-                        Rc::new(acc),
-                        BinRight::Signal(Rc::new(Signal::Sig(zero_inlet_key(src.index), 0.0))),
-                    );
-                }
-                return Ok(acc);
+            // (`switch::SWITCH_CATCHES`, [`switched_catch_sum`]).
+            if src.name == "catch~" && super::switch::switched_catch(patch, src.index).is_some() {
+                return switched_catch_sum(
+                    patch,
+                    src.index,
+                    true,
+                    oscs_order,
+                    lops_order,
+                    noises_order,
+                    srp,
+                );
             }
             match srp.reads.get(&src.index) {
                 Some(ReadKind::Mix(elems)) => {

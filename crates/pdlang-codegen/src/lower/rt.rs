@@ -828,6 +828,10 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) kosc: Vec<(usize, usize, PointerValue<'ctx>)>,
     /// Per message-driven `sig~`: (node, f32 value cell).
     pub(super) sigs: Vec<(usize, PointerValue<'ctx>)>,
+    /// Per `line~` inside a `switch~` canvas (the static schedule's or the queue's): (its node, the canvas's flag, the
+    /// hidden `sig~` node, `switch::switched_line`). The block loop steps such a `line~` only while the flag is
+    /// non-zero; empty for every other patch (unchanged IR).
+    pub(super) line_gates: Vec<(usize, usize)>,
     /// The sr-dependent i32 constants (line~ ramp lengths, phasor~ increments).
     pub(super) k: Vec<IntValue<'ctx>>,
     /// The timed print-event table (docs/STATE-ABI.md 4m-4q); `None`
@@ -4098,6 +4102,7 @@ pub(super) fn build_ctl_rt<'ctx>(
         kph,
         kosc,
         sigs,
+        line_gates: Vec::new(),
         k,
         timed,
         queue,

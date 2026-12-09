@@ -397,6 +397,74 @@ thread_local! {
     pub(super) static LN_DUP_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Whether the `line~` `node` steps this sample when it is inside a `switch~` canvas (`CtlRt::line_gates`): its
+/// canvas's flag, the hidden `sig~`'s static-schedule or queue cell, is non-zero (a flag no message reaches stays 0,
+/// off). `None` for a `line~` outside every switched canvas.
+fn line_gate_on<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    cl: &CtlRt<'ctx>,
+    node: usize,
+) -> Option<IntValue<'ctx>> {
+    let (_, flag) = cl.line_gates.iter().find(|(n, _)| *n == node)?;
+    let cell = match cl.sigs.iter().find(|(n, _)| n == flag) {
+        Some((_, vp)) => Some(*vp),
+        None => cl.queue.as_ref().and_then(|q| {
+            q.sig_words
+                .iter()
+                .find(|(k, _)| *k == node_key(*flag))
+                .map(|(_, w)| qwc(builder, q.base, *w, "swln.fp"))
+        }),
+    };
+    let ctx = f32t.get_context();
+    Some(match cell {
+        Some(p) => {
+            let v = builder
+                .build_load(f32t, p, "swln.f")
+                .unwrap()
+                .into_float_value();
+            builder
+                .build_float_compare(
+                    inkwell::FloatPredicate::UNE,
+                    v,
+                    f32t.const_zero(),
+                    "swln.on",
+                )
+                .unwrap()
+        }
+        None => ctx.bool_type().const_zero(),
+    })
+}
+
+/// A `line~`'s per-sample step `step` (its output), run in a branch taken only while `on` (a `line~` in a `switch~`
+/// canvas, [`line_gate_on`]): Pd skips its perform while the canvas is off, so its cells stay as they are and its
+/// output, which only the canvas's gate reads, is 0.0 then. With `on` `None` the step is emitted as it is.
+fn gated_line<'ctx>(
+    ctx: &'ctx Context,
+    builder: &Builder<'ctx>,
+    func: FunctionValue<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    on: Option<IntValue<'ctx>>,
+    step: impl FnOnce() -> FloatValue<'ctx>,
+) -> FloatValue<'ctx> {
+    let on = match on {
+        Some(on) => on,
+        None => return step(),
+    };
+    let from = builder.get_insert_block().expect("insert block");
+    let b_run = ctx.append_basic_block(func, "swln.run");
+    let b_end = ctx.append_basic_block(func, "swln.end");
+    builder.build_conditional_branch(on, b_run, b_end).unwrap();
+    builder.position_at_end(b_run);
+    let y = step();
+    let run_end = builder.get_insert_block().expect("insert block");
+    builder.build_unconditional_branch(b_end).unwrap();
+    builder.position_at_end(b_end);
+    let phi = builder.build_phi(f32t, "swln.y").unwrap();
+    phi.add_incoming(&[(&y, run_end), (&f32t.const_zero(), from)]);
+    phi.as_basic_value().into_float_value()
+}
+
 /// Whether a test turned the line copies off ([`LN_DUP_OFF`]); never outside tests.
 fn ln_dup_off() -> bool {
     #[cfg(test)]
@@ -652,7 +720,9 @@ pub(super) fn emit_block_loop<'ctx>(
     // slot (`PdLineRun`). A loop with no block loop (a timed plan, or a plan `block_loop_kind` does not take) delivers
     // in each sample, so a line's cells can change at any sample, and a cut tick runs its samples in segments: both
     // keep the per-sample steps and their tick tests (`emit_pd_line_sample`).
-    let ln_run = blk_b.is_some() && !cut;
+    // A `line~` inside a `switch~` canvas (`CtlRt::line_gates`) keeps the per-sample steps: each sample's step runs
+    // only while its canvas's flag is on ([`gated_line`]).
+    let ln_run = blk_b.is_some() && !cut && ctl.map(|c| c.line_gates.is_empty()).unwrap_or(true);
     // A block loop with a pd-mode `tabwrite~` stepped by runs (`tabw_run`): the run's body is emitted twice, and the
     // header picks one copy per run. A writer's command applies in the header and no message reaches it inside a
     // run, so a writer idle at the run's start (Pd's `phase >= endphase`) is idle to its end: a run in which every
@@ -1544,8 +1614,10 @@ pub(super) fn emit_block_loop<'ctx>(
                             let c: [PointerValue; 7] =
                                 std::array::from_fn(|i| qwc(builder, q.base, *w + i, "qpdln.p"));
                             let bin = h_qln.get(k).copied();
-                            let y =
-                                emit_pd_line_sample(builder, f32t, i32t, now_v, c, bin, "qpdln");
+                            let on = line_gate_on(builder, f32t, cl, *node);
+                            let y = gated_line(ctx, builder, func, f32t, on, || {
+                                emit_pd_line_sample(builder, f32t, i32t, now_v, c, bin, "qpdln")
+                            });
                             cache.insert(node_key(*node), y);
                             continue;
                         }
@@ -1749,15 +1821,18 @@ pub(super) fn emit_block_loop<'ctx>(
                         continue;
                     }
                     if let Some([bi, f, rt]) = cl.line_pd.get(li) {
-                        let y = emit_pd_line_sample(
-                            builder,
-                            f32t,
-                            i32t,
-                            now_v,
-                            [*np, *xp, *mp, *tp, *bi, *f, *rt],
-                            h_kln.get(li).copied().flatten(),
-                            &format!("pdline{}", li),
-                        );
+                        let on = line_gate_on(builder, f32t, cl, *node);
+                        let y = gated_line(ctx, builder, func, f32t, on, || {
+                            emit_pd_line_sample(
+                                builder,
+                                f32t,
+                                i32t,
+                                now_v,
+                                [*np, *xp, *mp, *tp, *bi, *f, *rt],
+                                h_kln.get(li).copied().flatten(),
+                                &format!("pdline{}", li),
+                            )
+                        });
                         cache.insert(node_key(*node), y);
                         continue;
                     }
@@ -4339,6 +4414,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             .map(|(n, s, p)| (*n, *s, remap(*p)))
             .collect(),
         sigs: cl.sigs.iter().map(|(n, p)| (*n, remap(*p))).collect(),
+        line_gates: cl.line_gates.clone(),
         timed: cl.timed.as_ref().map(|t| TimedRt {
             next: remap(t.next),
             n: remap(t.n),

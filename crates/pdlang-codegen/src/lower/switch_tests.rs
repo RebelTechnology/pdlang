@@ -193,7 +193,6 @@ fn a_switch_inside_a_switched_canvas_is_refused() {
 #[test]
 fn an_unmodelled_class_inside_is_refused() {
     for c in [
-        "line~",
         "snapshot~",
         "env~",
         "dac~",
@@ -593,5 +592,64 @@ fn a_switched_catch_outputs_the_bus_thrown_while_off() {
         let pile = ticks[on][0];
         assert!(pile >= 2.0 && pile.fract() == 0.0, "{:?}: {}", mode, pile);
         assert_eq!(ticks[on + 1][0], 1.0, "{:?}", mode);
+    }
+}
+
+/// A `pd sw` sub-patch `[inlet] -> [line~] -> [outlet~]`, `[inlet] -> [switch~]`: at load `[1 10(` into the line~
+/// (7 ticks at 48 kHz) and `[1(` into the switch~; `[del 2] -> [0(` and `[del 5] -> [1(` (from samples 64 and 192).
+const LINE_SW: &str = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 20 20 inlet;\n#X obj 20 60 line~;\n\
+#X obj 20 100 outlet~;\n#X obj 100 20 inlet;\n#X obj 100 60 switch~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+#X connect 3 0 4 0;\n#X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n#X obj 100 10 loadbang;\n#X msg 100 40 1 10;\n\
+#X msg 200 40 1;\n#X obj 300 30 del 2;\n#X msg 300 50 0;\n#X obj 400 30 del 5;\n#X msg 400 50 1;\n#X connect 0 0 1 0;\n\
+#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n#X connect 2 0 4 0;\n#X connect 4 0 0 1;\n\
+#X connect 2 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 0 1;\n#X connect 2 0 7 0;\n#X connect 7 0 8 0;\n\
+#X connect 8 0 0 1;\n";
+
+#[test]
+fn a_catch_fed_by_a_throw_of_its_own_canvas_is_lowered() {
+    // `[osc~ 330] -> [throw~ b]` beside `[catch~ b] -> [outlet~]` in the switched canvas, the throw~ created after
+    // the catch~ (Pd reads it in the same block) or before it (the next block); `[1(` into the switch~ at load.
+    for throw_first in [false, true] {
+        let (a, b) = (
+            "#X obj 20 80 catch~ b;\n",
+            "#X obj 20 110 osc~ 330;\n#X obj 20 140 throw~ b;\n",
+        );
+        let (body, conns) = if throw_first {
+            (
+                format!("{}{}", b, a),
+                "#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+            )
+        } else {
+            (
+                format!("{}{}", a, b),
+                "#X connect 0 0 1 0;\n#X connect 3 0 4 0;\n#X connect 2 0 5 0;\n",
+            )
+        };
+        let t = format!(
+            "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 20 20 inlet;\n#X obj 20 50 switch~;\n{}\
+             #X obj 20 300 outlet~;\n{}#X restore 20 20 pd sw;\n#X obj 20 100 dac~;\n#X obj 20 20 loadbang;\n\
+             #X msg 20 40 1;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
+            body, conns
+        );
+        for mode in PD_MODES {
+            lower(&t, mode)
+                .unwrap_or_else(|e| panic!("{:?} throw first {}: {}", mode, throw_first, e));
+        }
+    }
+}
+
+#[test]
+fn a_line_ramp_inside_freezes_while_off_and_resumes_at_the_next_tick_on() {
+    // Pd's `line_tilde_perform` (d_ctl.c:92-123) runs only while the canvas is on: the first tick ramps from 0 by
+    // 1/7 a tick, the canvas is off for ticks 1-2, and tick 3 goes on with the ramp's second tick, from 1/7.
+    for mode in PD_MODES {
+        let l = render(LINE_SW, mode, 512, 64);
+        let big = 1.0f32 / 7.0;
+        assert_eq!(l[0], 0.0, "{:?}", mode);
+        assert!(l[63] > 0.0 && l[63] < big, "{:?} {}", mode, l[63]);
+        assert!(l[64..192].iter().all(|x| *x == 0.0), "{:?}", mode);
+        assert_eq!(l[192], big, "{:?} {:?}", mode, &l[190..194]);
+        assert!(l[255] > big && l[255] < 2.0 * big, "{:?} {}", mode, l[255]);
+        assert_eq!(l[256], 2.0 * big, "{:?}", mode);
     }
 }

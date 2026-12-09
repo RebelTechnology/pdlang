@@ -99,6 +99,10 @@ const SWITCH_CATCHES: &[&str] = &["catch~"];
 /// bus with this sample's throws added, the exit's value while the canvas is off), past every throw element's.
 pub(super) const CATCH_BUS_EXIT: usize = u32::MAX as usize;
 pub(super) const CATCH_BUS_ACC: usize = u32::MAX as usize - 1;
+/// The `catch_elem_key` elements of a switched `catch~`'s output when a `throw~` of its own canvas adds in the same
+/// block (`resolve::switched_catch_sum`): the sum's last element, and its earlier ones from `CATCH_RUN_BASE` on.
+pub(super) const CATCH_RUN_ACC: usize = u32::MAX as usize - 2;
+pub(super) const CATCH_RUN_BASE: usize = 1 << 30;
 
 /// The signal receives a switched sub-patch canvas also holds: a reader with no state, which inside the gate's branch
 /// reads only while the canvas is on (its `outlet~`s give zeros otherwise, as Pd's do). The writer it reads from
@@ -134,6 +138,16 @@ const SWITCH_FILTERS: &[&str] = &[
 /// left).
 const SWITCH_TABOSCS: &[&str] = &["tabosc4~"];
 
+/// The ramp generator a switched canvas also holds. Pd's `line~` takes its messages in the message call whether or
+/// not its canvas runs (`line_tilde_float`, `src/d_ctl.c:164-178`: a time > 0 only stores the target and sets the
+/// retarget, a time <= 0 jumps value and target at once; `line_tilde_stop`, `:180-184`), and only its perform, skipped
+/// while the canvas is off, turns a pending retarget into a ramp and advances it one tick (`line_tilde_perform`,
+/// `:92-123`): a ramp freezes while the canvas is off, and a target sent then starts its whole ramp at the first tick
+/// on again. pdlang's `line~` keeps the same cells, written by its messages outside the gate; its per-sample step
+/// (`abi.rs`, `rt.rs` `emit_pd_line_sample`) runs only while the canvas's flag is on, so it leaves the cells as they
+/// are while the canvas is off ([`switched_line`]).
+const SWITCH_LINES: &[&str] = &["line~"];
+
 /// Does a switched canvas hold the signal class `cls` (with the signal lets, the `switch~` itself and, on the root
 /// canvas, `dac~`)? Every other signal class there is refused ([`SWITCH_CLASS_REFUSAL`]).
 fn switch_signal_ok(cls: &str) -> bool {
@@ -143,6 +157,7 @@ fn switch_signal_ok(cls: &str) -> bool {
         SWITCH_FILTERS,
         SWITCH_READERS,
         SWITCH_TABOSCS,
+        SWITCH_LINES,
     ]
     .iter()
     .any(|l| l.contains(&cls))
@@ -389,6 +404,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 || SWITCH_PRINTS.contains(&cls)
                 || SWITCH_TABWRITES.contains(&cls)
                 || SWITCH_CATCHES.contains(&cls)
+                || SWITCH_LINES.contains(&cls)
             {
                 stateful = true;
             }
@@ -463,6 +479,19 @@ pub(super) fn switched_catch(p: &Patch, i: usize) -> Option<(usize, usize)> {
         .iter()
         .find(|(c, _)| **c != 0 && within(p, canvas_of(i), **c))
         .map(|(c, f)| (*c, *f))
+}
+
+/// The flag (the hidden `sig~`) of the switched canvas holding node `i` when it is a `line~` ([`SWITCH_LINES`]) in
+/// one (the root canvas included); `None` otherwise.
+pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
+    let n = p.node(i)?;
+    if n.kind != NodeKind::Object || !SWITCH_LINES.contains(&n.name.as_str()) {
+        return None;
+    }
+    p.switched
+        .iter()
+        .find(|(c, _)| within(p, canvas_of(i), **c))
+        .map(|(_, f)| *f)
 }
 
 /// Node `i` is inside a switched sub-patch canvas (or a canvas below one).
@@ -646,19 +675,13 @@ pub(super) fn gate_spec(
                 exits.push((node_key(n.index), s));
             }
             if switched_catch(patch, n.index).is_some() {
-                // The bus with this sample's throws (before the branch: the throws add whether or not the canvas
-                // runs), and the bus exit its ring stores (0.0 inside the branch, that sum outside it).
-                let ce = pdparse::Edge {
-                    src_node: n.index,
-                    src_outlet: 0,
-                    dst_node: n.index,
-                    dst_inlet: 0,
-                };
-                inputs.push(resolve::resolve_edge(
+                // The bus with this sample's throws (before the branch: the throws outside the canvas add whether or
+                // not it runs; one inside adds only in the branch, `resolve::switched_catch_sum`), and the bus exit
+                // its ring stores (0.0 inside the branch, that sum outside it).
+                inputs.push(resolve::switched_catch_sum(
                     patch,
-                    &ce,
                     n.index,
-                    0,
+                    false,
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -694,7 +717,15 @@ pub(super) fn gate_spec(
                 exits.push((node_key(n.index), s));
             }
             let (now, all) = read_writers(patch, n, srp, mtabs)?;
-            if all.iter().any(|w| switched_sink(patch, *w).is_some()) {
+            // A `catch~`'s `throw~` of its own canvas adds in its bus sum (`resolve::switched_catch_sum`).
+            let own = |w: usize| {
+                SWITCH_CATCHES.contains(&cls)
+                    && switched_sink(patch, w).map(|(cv, _)| cv) == Some(c)
+            };
+            if all
+                .iter()
+                .any(|w| switched_sink(patch, *w).is_some() && !own(*w))
+            {
                 return Err(err(n, SWITCH_READ_REFUSAL));
             }
             for w in now {
