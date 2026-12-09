@@ -298,6 +298,19 @@ inlet through the shim (`pdlang_ext_call` with `EXT_INLET_METHOD + <inlet>`, 2.6
 `inlet_float` of a signal inlet does (`src/m_obj.c` lines 126-131), and the shim's fill reads it from the next `perform` on; a
 message that is provably no float (a bang, a symbol) is refused, as for any signal inlet past the first. An inlet the constructor
 makes only for some arguments (past the inlets of the no-argument instance, the shape the descriptor records) gets no entry.
+
+A class that asks which of its inlets are connected (ELSE's and cyclone's "magic", `Source/Shared/magic.c`: a walk of its
+canvas's connections with `linetraverser_start` / `linetraverser_next` for a signal outlet into its inlet, then the
+unconnected inlet's scalar from `obj_findsignalscalar`, a float there taken once and the scalar set back to NaN) gets
+`<inlet>=ctor` for every signal inlet, its main one included, whatever the scalar runs give: the generator follows the
+class's calls (`reached_symbols`, through the manifest's shared objects) to `linetraverser_start`. So an inlet no signal
+edge reaches is a `k`, which the shim's traverser reports as unconnected (it reports one connection for each `s` of the
+kinds `pdlang_ext_new` got), and a float into it is the shim's write of its scalar, as in Pd. A float or any other message
+into such a class's main inlet is a call (`is_call_edge`): a `CLASS_MAINSIGNALIN` field takes the float, and the shim
+fills a `k` main inlet from that field before each `perform` (zeros for a main inlet declared by a `signal` method). The
+headers such a class includes, `m_imp.h` and `g_canvas.h`, are the shim's own (`externals/include`): they declare the
+traverser, `obj_findsignalscalar` and a few canvas functions and leave `t_class` and `t_glist` opaque, so a source that
+reads a class's or a canvas's fields does not compile and a canvas function the shim does not define is refused by name.
 `control/ext.rs` validates the line: the inlet must be a signal inlet of the class and listed once, the argument must be a float
 the creation types list (any position for an `A_GIMME` constructor; for `arglast` an `A_GIMME` constructor or one of floats only),
 the numbers finite.
