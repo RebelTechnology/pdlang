@@ -303,6 +303,14 @@ patch_oracle_c = $(foreach i,$(call oracle_c_items,$*),$(firstword $(subst =, ,$
     =, ,$(i))))
 patch_oracle_shared = $(call oracle_c_shared,$*)
 patch_oracle_inc = $(call oracle_c_inc,$*)
+# The C-external inputs a row's build reads are prerequisites of each of its outputs, so a row renders again when one
+# changes: every descriptor (`*.desc`) of a patch's EXT_PATH folders, and oracle_c_files for a patch with an ORACLE_C
+# argument (the sources render.sh links, its shared sources and the headers of its include folders). Rows only: no
+# golden takes them here (a libpd-c golden's key holds oracle_c_files already, below).
+EXT_PATH_PATCHES := $(patsubst EXT_PATH.%,%,$(filter EXT_PATH.%,$(.VARIABLES)))
+$(foreach p,$(EXT_PATH_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): \
+    $(wildcard $(foreach d,$(strip $(EXT_PATH.$(p))),$(ROOT_DIR)/$(d)/*.desc))))
+$(foreach p,$(ORACLE_C_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): $(call oracle_c_files,$(p))))
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
 # its golden's and its rows' outputs alike, takes them, the golden's from its folder name (the hvcc golden rules
