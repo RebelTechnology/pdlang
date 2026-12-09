@@ -465,6 +465,8 @@ fn symbol_holding_lists_into_signals() {
         pd_sigs(&into_sig("list 0.5 7", "unpack 0 0", 0)),
         [0.5 / 40.0]
     );
+    // `[foo 3( -> [route foo]`: the case matches the selector and sends `3` (absarg_tests.rs: `route` symbol cases).
+    assert_eq!(pd_sigs(&into_sig("foo 3", "route foo", 0)), [3.0 / 40.0]);
     for body in [
         into_sig("list foo 3", "unpack s 0", 1),
         into_sig("foo 3", "unpack s f", 1),
@@ -477,7 +479,7 @@ fn symbol_holding_lists_into_signals() {
 }
 
 /// What stays refused: a symbol itself into a signal object's path (`/` takes numbers), Pd's type mismatch and a
-/// pointer slot, a `pack` symbol slot (the run-time queue refuses it too) and a `route` symbol case.
+/// pointer slot, and a `pack` symbol slot (the run-time queue refuses it too).
 #[test]
 fn symbols_into_signals_and_mismatches_stay_refused() {
     let lifted = |b: &str, m| ControlPlan::build_mode_lift(&pt(b, m), false, true);
@@ -486,11 +488,7 @@ fn symbols_into_signals_and_mismatches_stay_refused() {
         assert!(e.contains("a symbol message into `/`"), "{:?}: {}", m, e);
         let e = lifted(&into_sig("foo 3", "unpack f f", 1), m).unwrap_err();
         assert!(e.contains(super::PD_UNPACK_TYPE_REFUSAL), "{:?}: {}", m, e);
-        for (msg, class) in [
-            ("symbol foo", "pack s 5"),
-            ("foo 3", "route foo"),
-            ("3 4", "unpack p f"),
-        ] {
+        for (msg, class) in [("symbol foo", "pack s 5"), ("3 4", "unpack p f")] {
             let e = build_in(&into_sig(msg, class, 0), m).unwrap_err();
             assert!(
                 e.contains("value computation is not modelled"),

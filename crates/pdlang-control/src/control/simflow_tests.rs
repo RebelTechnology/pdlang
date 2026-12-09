@@ -334,17 +334,25 @@ fn a_message_pd_has_no_method_for_is_refused_with_its_own_text_and_the_old_text_
     }
 }
 
+/// A box with no case is not lifted, and in hvcc mode one with a symbol case is not either; the pd modes lift a
+/// symbol case (`a_symbol_case_is_lifted_in_the_pd_modes`).
 #[test]
 fn a_symbol_case_or_no_case_is_not_lifted() {
     for mode in MODES {
-        for (class, name) in [
-            ("sel foo", "sel"),
-            ("select 1 foo", "select"),
-            ("route bang", "route"),
-            ("route float", "route"),
-            ("sel", "sel"),
-            ("route", "route"),
-        ] {
+        let symbol_cases: &[(&str, &str)] = if mode == CompatMode::Hvcc {
+            &[
+                ("sel foo", "sel"),
+                ("select 1 foo", "select"),
+                ("route bang", "route"),
+                ("route float", "route"),
+            ]
+        } else {
+            &[]
+        };
+        for &(class, name) in symbol_cases
+            .iter()
+            .chain([("sel", "sel"), ("route", "route")].iter())
+        {
             let p = pt(&chain(class, "1", 0), mode);
             assert_eq!(lifted(&p), base(&p), "{:?} {}", mode, class);
             assert!(
@@ -354,6 +362,42 @@ fn a_symbol_case_or_no_case_is_not_lifted() {
                 "{:?} {}",
                 mode,
                 class
+            );
+        }
+    }
+}
+
+/// The pd modes lift a `sel` / `select` / `route` with a symbol case: a float `1` into `sel foo` leaves by the
+/// reject outlet, `route bang` rejects it, `route float` matches it, `select 1 foo` bangs its case 0 (libpd's trace
+/// of the same shapes: the `sig~` gets 1 from outlets 1, 1 and 0, and a bang leaves it at its 0).
+#[test]
+fn a_symbol_case_is_lifted_in_the_pd_modes() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (class, outlet, want) in [
+            ("sel foo", 0, None),
+            ("sel foo", 1, Some(1.0)),
+            ("route bang", 0, None),
+            ("route bang", 1, Some(1.0)),
+            ("route float", 0, Some(1.0)),
+            ("select 1 foo", 2, None),
+        ] {
+            let p = pt(&chain(class, "1", outlet), mode);
+            let plan = static_plan(&p);
+            let got: Vec<f32> = plan
+                .root_ops
+                .iter()
+                .filter_map(|o| match o {
+                    CtlOp::SigSet { v, .. } => Some(*v),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(
+                got,
+                want.into_iter().collect::<Vec<f32>>(),
+                "{:?} {} {}",
+                mode,
+                class,
+                outlet
             );
         }
     }
