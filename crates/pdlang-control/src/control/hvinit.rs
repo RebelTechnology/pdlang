@@ -14,8 +14,10 @@
 //! depth * 1000 - 1]`, N = an upper bound on hvcc's instance counter ([`recv_bound`]). Inside that range the order
 //! depends on hvcc's exact counter, which pdlang does not reproduce: refused.
 //!
-//! The pd modes order the same receivers by Pd's load-time walk instead ([`pd_init_order`]): no priority, none of
-//! these refusals.
+//! The pd modes order the loadbangs by Pd's load-time walk instead ([`pd_init_order`]): no priority, none of
+//! these refusals. There `__hv_init` is an ordinary name, as in Pd: [`lower_hv_init`] leaves the patch as it is,
+//! so a `[r __hv_init]` is a plain receive that only a send to that name reaches, a send to it reaches only those
+//! receives, and a GUI may take it as its receive name.
 
 use super::{cerr, is_recv_obj, is_send_obj, split_msg, Arg, Node, NodeKind, Patch};
 
@@ -351,8 +353,12 @@ fn sends_to_hv_init(patch: &Patch, n: &Node) -> bool {
 /// outgoing connection (and none into it) becomes a `loadbang` node marked [`HV_INIT_RECV_MARK`] (its raw tokens
 /// kept after the mark), so every control path fires it with the init bang; the order is [`order_init`]'s. A
 /// patch with none is returned unchanged. Refused first: a send to `__hv_init`, an extern init receiver, a GUI
-/// receive named `__hv_init`.
+/// receive named `__hv_init`. hvcc mode only: in the pd modes the patch is returned unchanged (Pd's `loadbang` is
+/// no receive, and `__hv_init` names nothing special).
 pub fn lower_hv_init(patch: &Patch) -> Result<Patch, String> {
+    if patch.compat.follows_pd() {
+        return Ok(patch.clone());
+    }
     let has_init = patch
         .nodes
         .iter()

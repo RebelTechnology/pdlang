@@ -2709,6 +2709,67 @@ fn resolve_raw(
     Ok(Some(out))
 }
 
+/// One `$` atom resolved as Pd does at load (libpd / pdlang mode), on the RAW token text. A whole `\$N` (Pd's
+/// `A_DOLLAR`) is [`resolve_raw`]'s. In any other atom holding a `\$<digit>` (an `A_DOLLSYM`), each `\$` takes
+/// the longest number after it, read as `strtol` reads it (an optional sign, then digits), and becomes that
+/// argument's text; a number past the arguments stays as `\$<number>` (src/m_binbuf.c `binbuf_expanddollsym`
+/// with `tonew` set, `binbuf_realizedollsym`), a `\$` with no number after it stays as it is. So `\$1-\$10` with
+/// eleven arguments is the first's text, `-` and the tenth's, and with none it stays `\$1-\$10`. `missing_ok`
+/// false: a number past the arguments is refused as [`resolve_raw`] refuses it.
+fn resolve_raw_pd(
+    raw: &str,
+    vals: &[String],
+    hv_arg: HvArg,
+    missing_ok: bool,
+) -> Result<Option<String>, String> {
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let whole = raw
+        .strip_prefix("\\$")
+        .is_some_and(|d| !d.is_empty() && digits(d) == d.len() && d.parse::<u32>().is_ok());
+    if whole {
+        return resolve_raw(raw, vals, hv_arg, missing_ok);
+    }
+    if !raw
+        .match_indices("\\$")
+        .any(|(i, _)| raw.as_bytes().get(i + 2).is_some_and(u8::is_ascii_digit))
+    {
+        return Ok(None);
+    }
+    let mut out = String::new();
+    let mut rest = raw;
+    while let Some(at) = rest.find("\\$") {
+        out.push_str(&rest[..at]);
+        let tail = &rest[at + 2..];
+        let sign = usize::from(tail.starts_with(['+', '-']));
+        let nd = digits(&tail[sign..]);
+        if nd == 0 {
+            out.push_str("\\$");
+            rest = tail;
+            continue;
+        }
+        // `(int)strtol(...)`: saturated to a `long`, then its low 32 bits
+        let n: i128 = tail[sign..sign + nd]
+            .parse::<i128>()
+            .unwrap_or(i128::MAX)
+            .min(i64::MAX as i128 + 1);
+        let n = if tail.starts_with('-') { -n } else { n };
+        let argno = n.clamp(i64::MIN as i128, i64::MAX as i128) as i64 as i32;
+        match usize::try_from(argno).ok().and_then(|k| vals.get(k)) {
+            Some(v) => out.push_str(v),
+            None if !missing_ok => {
+                return Err(format!(
+                    "`{}`: `${}` has no argument{}",
+                    raw, argno, HV_OBJ_RESTORE_MISSING_ARG
+                ))
+            }
+            None => out.push_str(&format!("\\${}", argno)),
+        }
+        rest = &tail[sign + nd..];
+    }
+    out.push_str(rest);
+    Ok((out != raw).then_some(out))
+}
+
 /// A value that can be spliced into a record as ONE plain Pd atom.
 fn plain_value(v: &str) -> bool {
     !v.is_empty()
@@ -3011,7 +3072,12 @@ impl Expander {
                 if held && k > 4 && !only_dollar_zero(&tr) {
                     continue;
                 }
-                match resolve_raw(&tr, &vals, hv_mode, sel != Some("restore")) {
+                let resolve = if self.builtin_first {
+                    resolve_raw_pd
+                } else {
+                    resolve_raw
+                };
+                match resolve(&tr, &vals, hv_mode, sel != Some("restore")) {
                     Ok(Some(v)) => {
                         new_raw[k] = Some(v);
                         self.info.resolved_atoms += 1;
@@ -3194,8 +3260,13 @@ impl Expander {
     }
 
     /// hvcc's library abstraction `class` looks `fall` up outside its own dir, i.e. in the
-    /// user's search paths first ([A4]): a user file of that name would change it — refused.
+    /// user's search paths first ([A4]): a user file of that name would change it — refused. In a pd mode a
+    /// vanilla `class` is Pd's built-in (a C class, e.g. `poly` in src/x_midi.c), which loads no file: nothing
+    /// a user file names can change it.
     fn check_fallthrough(&mut self, f: &PdFile, pos: Pos, class: &str, fall: &[&str]) {
+        if self.builtin_first && crate::vanilla_classes::is_vanilla_class(class) {
+            return;
+        }
         for name in fall {
             if self.builtin_first && crate::vanilla_classes::is_vanilla_class(name) {
                 // In a pd mode such a name is Pd's built-in, never the user's file
