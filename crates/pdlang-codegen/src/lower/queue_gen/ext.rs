@@ -408,29 +408,27 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         };
         let out = self.ext_out_fn(arms);
         let post = self.ext_print_fn();
-        // The instance's clocks: the shim reads the dispatched node's Pd time, and what the call does to the clocks is
-        // applied to the queue after it (a clock callback is no longer pending when it runs).
+        // The shim reads the dispatched node's Pd time, for every instance: a class with no clock may still read the
+        // logical time (`clock_getlogicaltime`, `clock_gettimesince`). The instance's clocks: what the call does to
+        // them is applied to the queue after it (a clock callback is no longer pending when it runs).
         let clocks: Vec<&QExtClock> = self
             .q
             .ext_clocks
             .iter()
             .filter(|c| c.inst == inst)
             .collect();
-        let cur: Option<BasicValueEnum<'ctx>> = (!clocks.is_empty()).then(|| {
-            qt_load(
-                b,
-                qwc(b, self.base, self.lay.pd + QP_CUR, "xc.curp"),
-                &self.lay,
-                "xc.cur",
-            )
-        });
-        if let Some(t) = cur {
-            set_systime(self.module, b, &self.lay, t);
-            if method >= EXT_CLOCK_METHOD {
-                if let Some(c) = clocks.iter().find(|c| c.clock == method - EXT_CLOCK_METHOD) {
-                    let cp = qwc(b, self.base, self.lay.cw(c.cell as usize), "xc.cp");
-                    b.build_store(cp, f32t.const_float(0.0)).unwrap();
-                }
+        let now: BasicValueEnum<'ctx> = qt_load(
+            b,
+            qwc(b, self.base, self.lay.pd + QP_CUR, "xc.curp"),
+            &self.lay,
+            "xc.cur",
+        );
+        set_systime(self.module, b, &self.lay, now);
+        let cur: Option<BasicValueEnum<'ctx>> = (!clocks.is_empty()).then_some(now);
+        if method >= EXT_CLOCK_METHOD {
+            if let Some(c) = clocks.iter().find(|c| c.clock == method - EXT_CLOCK_METHOD) {
+                let cp = qwc(b, self.base, self.lay.cw(c.cell as usize), "xc.cp");
+                b.build_store(cp, f32t.const_float(0.0)).unwrap();
             }
         }
         let ptr_args = |extra: &[BasicMetadataValueEnum<'ctx>]| {
@@ -500,6 +498,60 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
         if let Some(t) = cur {
             ext_clock_sync(self.module, b, self.f, self.base, &self.lay, &clocks, t);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use inkwell::context::Context;
+    use pdlang_control::control::ExtClass;
+    use pdlang_front::pdparse::{self, CompatMode};
+
+    /// `pfxaccum`: a control class with no clock (`harness/testdata/extpath/fixtures/`).
+    const FIXTURES: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../harness/testdata/extpath/fixtures"
+    );
+
+    /// A `metro` banging a clockless control external whose outlet prints.
+    const ACCUM: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X obj 0 30 metro 25;\n#X obj 0 60 pfxaccum;\n\
+#X obj 0 90 print a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+
+    /// Every method call of an external sets the shim's logical time first, from the dispatched node's time, also
+    /// for an instance with no clock: a class may read the time without one (`clock_getlogicaltime`).
+    #[test]
+    fn a_clockless_externals_call_sets_the_shims_time_first() {
+        ExtClass::load_ext_path(&[FIXTURES.to_string()], &["pfxaccum"]).expect("the fixture loads");
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ctx = Context::create();
+            let mut p = pdparse::parse_patch(ACCUM).expect("parses");
+            p.compat = mode;
+            let ir = crate::lower::build_ctx_module_from_graph_opts(
+                &ctx,
+                "t",
+                &p,
+                None,
+                crate::lower::DEFAULT_MAX_SR,
+            )
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .print_to_string()
+            .to_string();
+            let calls = ir.matches("call i32 @pdlang_ext_call_f(").count();
+            assert!(calls >= 1, "{:?}\n{}", mode, ir);
+            assert!(!ir.contains("@pdlang_ext_clock_take("), "{:?}", mode);
+            // each call's own `set_systime` comes before it in the same function
+            for (at, _) in ir.match_indices("call i32 @pdlang_ext_call_f(") {
+                let head = &ir[..at];
+                let fn_start = head.rfind("\ndefine ").expect("in a function");
+                assert!(
+                    head[fn_start..].contains("call void @pdlang_ext_set_systime("),
+                    "{:?}\n{}",
+                    mode,
+                    ir
+                );
+            }
+            assert!(ir.matches("call void @pdlang_ext_set_systime(").count() >= calls, "{:?}", mode);
         }
     }
 }
