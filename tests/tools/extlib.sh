@@ -7,7 +7,8 @@
 # 2. Each library built the shim and every one of those classes (an `ok` line each in its classes.txt, no `fail`).
 # 3. The shim's own formatter (pdshim.c under -DPDSHIM_NO_STDIO, the arm build's) equals the host's vsnprintf, and
 #    pdlang_ext_set_heap past the pool posts once and is counted (externals/test_pdshim_fmt.c, compiled with $CC).
-#    Then pdlang_init's external calls for a bob~ box (externals/test_pdshim_init.c) on a native shim with the arm pools
+#    Three starts in one process give one output, a class setup's table kept in the setup pool and a constructor's heap
+#    of 160,000 B (externals/test_pdshim_keep.c). Then pdlang_init's external calls for a bob~ box (externals/test_pdshim_init.c) on a native shim with the arm pools
 #    (the -D flags of the arm case of externals/build.sh): no post, nothing failed; with the object pool at 128 bytes
 #    (bob~ is 176): one post reaches the hook pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert.
 #    And on a native shim built with a header's pools (externals/build.sh --pools-from, the lines -emit-header writes for a
@@ -67,6 +68,12 @@ done
   || { tail -n 45 "$w/test_pdshim_fmt.log"; fail "the shim's formatter differs from vsnprintf, or set_heap past the pool is not posted and counted ($w/test_pdshim_fmt.log)"; }
 tail -n 2 "$w/test_pdshim_fmt.log"
 ok "the shim's formatter (-DPDSHIM_NO_STDIO) equals vsnprintf, set_heap past the pool is posted and counted"
+"${CC:-cc}" -O1 -I "$ext/include" -DPDSHIM_KEEP_BYTES=33792 -DMAX_KEEP=4 -o "$w/test_pdshim_keep" "$ext/test_pdshim_keep.c" -lm \
+  > "$w/test_pdshim_keep.cc.log" 2>&1 || { cat "$w/test_pdshim_keep.cc.log"; fail "externals/test_pdshim_keep.c does not compile"; }
+"$w/test_pdshim_keep" > "$w/test_pdshim_keep.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_pdshim_keep.log"; fail "a setup's table is not kept across starts, or a 160,000-byte heap fails ($w/test_pdshim_keep.log)"; }
+tail -n 1 "$w/test_pdshim_keep.log"
+ok "three starts in one process give one output: a setup's cached table is kept, a setup's repeated allocation gets its block again, a 160,000-byte heap holds"
 
 # the arm library's pool flags (the `shimflags=` lines of the arm case of externals/build.sh), built natively
 armflags=$(sed -n '/^arm)/,/;;/p' "$ext/build.sh" | grep '^ *shimflags=' | grep -o -- '-D[A-Za-z_]*\(=[0-9]*\)\{0,1\}' | tr '\n' ' ')

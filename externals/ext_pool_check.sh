@@ -2,7 +2,10 @@
 # externals/ext_pool_check.sh: the pools of the Cortex-M externals library against the use of the lowered classes.
 #
 #   ci/container.sh run sh externals/ext_pool_check.sh [--self-test]
-#   ci/container.sh run sh externals/ext_pool_check.sh [--self-test] --classes FILE --src DIR [--inc DIR]... --desc-dir DIR
+#   ci/container.sh run sh externals/ext_pool_check.sh [--self-test] --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... --desc-dir DIR
+#
+# `--shared SOURCE` is a shared source of the library (externals/build.sh --shared, relative to --src); without one, the
+# `shared` lines of DIR/manifest.txt when DIR holds a library manifest.
 #
 # `externals/build.sh arm` builds the shim (externals/shim/pdshim.c) with pools sized by hand (-DPDSHIM_OBJ_BYTES, -DMAX_SYMS,
 # ...). A class added later that needs more than a pool holds misbehaves on the device only, so this check measures the use of
@@ -49,12 +52,13 @@ desc_over=${EXT_POOL_DESC_DIR:-}
 desc_dir=$root/externals/descriptors
 INSTANCES=32
 
-usage="usage: sh externals/ext_pool_check.sh [--self-test | --known FILE] [--classes FILE --src DIR [--inc DIR]... --desc-dir DIR]"
+usage="usage: sh externals/ext_pool_check.sh [--self-test | --known FILE] [--classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... --desc-dir DIR]"
 mode=check
 # the outside library (--classes): its list, its source dir, its build.sh options and its descriptors
 lib_classes=
 lib_src=
 lib_inc=
+lib_shared=
 lib_desc=
 known=
 while [ $# -gt 0 ]; do
@@ -63,6 +67,7 @@ while [ $# -gt 0 ]; do
     --classes) lib_classes=${2:-}; shift ;;
     --src) lib_src=${2:-}; shift ;;
     --inc) lib_inc="$lib_inc --inc ${2:-}"; shift ;;
+    --shared) lib_shared="$lib_shared --shared ${2:-}"; shift ;;
     --desc-dir) lib_desc=${2:-}; shift ;;
     --known) known=${2:-}; shift ;;
     *) echo "$usage" >&2; exit 2 ;;
@@ -73,6 +78,10 @@ if [ -n "$lib_classes$lib_src$lib_desc" ]; then
   [ -f "$lib_classes" ] && [ -d "$lib_src" ] && [ -d "$lib_desc" ] \
     || { echo "ext_pool_check: --classes FILE, --src DIR and --desc-dir DIR go together ($usage)" >&2; exit 2; }
   desc_dir=$lib_desc
+  # without --shared, the `shared` lines of the library's manifest (DIR/manifest.txt, harness/ext_descgen.py read_manifest)
+  if [ -z "$lib_shared" ] && [ -f "$lib_src/manifest.txt" ]; then
+    lib_shared=$(awk '$1 == "shared" && !/\|/ { printf " --shared %s", $2 }' "$lib_src/manifest.txt")
+  fi
 fi
 if [ -n "$known" ]; then
   [ "$mode" = check ] && [ -f "$known" ] || { echo "ext_pool_check: --known FILE needs a file, and no --self-test ($usage)" >&2; exit 2; }
@@ -103,7 +112,7 @@ measure () {
   rm -rf "$w/lib" "$w/measure.c" "$w/measure" "$w/measure.out"
   if [ -n "$lib_classes" ]; then
     # shellcheck disable=SC2086
-    sh "$root/externals/build.sh" native "$w/lib" --classes "$lib_classes" --src "$lib_src" $lib_inc --lib pdlang_pool_check \
+    sh "$root/externals/build.sh" native "$w/lib" --classes "$lib_classes" --src "$lib_src" $lib_inc $lib_shared --lib pdlang_pool_check \
       > "$w/build.log" 2>&1 || { tail -n 20 "$w/build.log"; die "externals/build.sh native --classes $lib_classes failed"; }
     # shellcheck disable=SC2013
     classes=$(for e in $(cat "$lib_classes"); do echo "${e%%:*}"; done)
@@ -128,11 +137,12 @@ measure () {
     cat "$here/ext_pool_main.inc"
   } > "$w/measure.c"
   objs=$(ls "$w"/lib/obj/*.o | grep -v '/pdshim\.o$')
-  # the pools are oversized so that every class fits and the use is read, not capped; -w: the vendored sources are not ours
+  # the pools are oversized so that every class fits and the use is read, not capped; -w: the vendored sources are not ours;
+  # --gc-sections: a shared source's functions no class reaches (and what they call) are left out
   # shellcheck disable=SC2086
   "${CC:-cc}" -O1 -w -DMAX_CLASSES=256 -DMAX_INST=256 -DMAX_LETS=2048 -DMAX_SYMS=4096 -DSYM_CHARS=65536 -DMAX_METHODS=128 \
-    -DPDSHIM_HEAP_BYTES=262144 -DPDSHIM_OBJ_BYTES=262144 -I "$root/externals/include" \
-    -o "$w/measure" "$w/measure.c" $objs -lm > "$w/cc.log" 2>&1 || { tail -n 20 "$w/cc.log"; die "the host program does not compile"; }
+    -DPDSHIM_HEAP_BYTES=67108864 -DPDSHIM_OBJ_BYTES=16777216 -DMAX_KEEP=256 -I "$root/externals/include" \
+    -o "$w/measure" "$w/measure.c" $objs -lm -Wl,--gc-sections > "$w/cc.log" 2>&1 || { tail -n 20 "$w/cc.log"; die "the host program does not compile"; }
   "$w/measure" > "$w/measure.out" || die "the host program failed"
   grep -v '^m ' "$w/measure.out"
   nl=$(echo "$classes" | wc -l)
