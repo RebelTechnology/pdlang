@@ -4795,6 +4795,19 @@ pub(in crate::lower) fn tabrecv_block<'a>(
     }
 }
 
+/// The number of points a tick of the `tabsend~` `s` stores from point 0, as the lowering builds it: 64 for a sender
+/// of a canvas below one tick, whose window unit stores the table's first 64 points after the tick's runs
+/// (`unit/subtab.rs`), [`tabrecv_block`] for every other one.
+pub(in crate::lower) fn tabsend_block<'a>(
+    patch: &'a Patch,
+    s: &pdparse::Node,
+) -> Result<usize, &'a pdparse::Node> {
+    match crate::lower::unit::subtab::sender_sub_tick(patch, s) {
+        Some(_) => Ok(64),
+        None => tabrecv_block(patch, s),
+    }
+}
+
 /// The region canvas node `i` runs in: the nearest canvas from `i`'s own up its recorded owner chain that holds a
 /// `block~` or `switch~`, when that box makes a region (`unit/region.rs` `shape_of`). `None` for a node outside every
 /// region, or whose chain the front end did not record.
@@ -4973,10 +4986,15 @@ pub(in crate::lower) fn pd_tabrecv(
         // `min(N', points)` at each run of its own, in the order of the whole patch's DSP sort. Only a sender and a
         // receiver of one region (one block length, one run, one sort: a plain sub-patch below the region's canvas runs
         // as one box of its parent's chain) are built across a block length other than 64.
-        let sender_block = tabrecv_block(patch, s);
+        // A sender of a canvas below one tick stores, through its window, the table's first 64 points a tick as a
+        // sender of 64 does (`unit/subtab.rs`). A region reading a table that a sender of 64 outside every reblocked
+        // canvas writes copies the first 64 points of the tick it runs in, or of the tick before when Pd runs it
+        // before the sender, and the load-time points after them (`unit/region.rs` `fed_receivers`).
+        let sender_block = tabsend_block(patch, s);
         let same_region = region_canvas(patch, s.index)
             .is_some_and(|c| Some(c) == region_canvas(patch, src.index));
-        if sender_block.ok() != Some(block) || (block != 64 && !same_region) {
+        let fed = crate::lower::unit::region::fed_sender(patch, src) == Some(s.index);
+        if !fed && (sender_block.ok() != Some(block) || (block != 64 && !same_region)) {
             return Err(refuse(
                 src,
                 &format!(
@@ -4984,8 +5002,9 @@ pub(in crate::lower) fn pd_tabrecv(
                      not built across canvases of different block lengths or two canvases of one reblocked length (Pd stores \
                      `min(N, points)` points at each run of the sender's canvas and the reader copies `min(N', points)` at \
                      each run of its own, in the order of the whole patch: measured against libpd, a plain reader holds the \
-                     first 64 points of the region's last window for N / 64 ticks and a region reading a 64-sample \
-                     sender's table sees the first 64 points of the tick it runs in, the rest unwritten)",
+                     first 64 points of the region's last window for N / 64 ticks; a region reading a 64-sample sender's \
+                     table is built only for a sender outside every canvas with a `block~` / `switch~`, and a reader below one \
+                     tick not at all)",
                     name,
                     s.index,
                     sender_block.map_or_else(|b| format!("an unplaced `{}`", b.name), |n| n.to_string()),
@@ -5085,10 +5104,25 @@ pub(in crate::lower) fn pd_tabrecv(
     Ok(Some((data, sender, writer)))
 }
 
-/// Whether the `tabsend~` `sender` runs before the `tabreceive~` `recv` of its table in Pd's DSP chain (a tick of the
-/// receiver then holds the sender's samples of the same tick), from the sort of d_ugen.c (`delay::pd_dsp_order_tab`), or
-/// the refusal when the patch's order is not modelled or one of the two is not scheduled.
+/// Whether the `tabreceive~` `recv` reads the input of the `tabsend~` `sender` at its own sample: when the sender runs
+/// before it in Pd's DSP chain ([`tabsend_pd_first`]: a tick of the receiver then holds the sender's samples of the same
+/// tick), except for a receiver of a region whose sender is outside it, which its region feeds from a copy of the
+/// sender's tick whatever the order (`unit/region.rs` `fed_receivers`); or the refusal of [`tabsend_pd_first`].
 pub(in crate::lower) fn tabsend_runs_first(
+    patch: &Patch,
+    recv: &pdparse::Node,
+    sender: &pdparse::Node,
+) -> Result<bool, String> {
+    if crate::lower::unit::region::fed_sender(patch, recv) == Some(sender.index) {
+        return Ok(false);
+    }
+    tabsend_pd_first(patch, recv, sender)
+}
+
+/// Whether the `tabsend~` `sender` runs before the `tabreceive~` `recv` of its table in Pd's DSP chain, from the sort of
+/// d_ugen.c (`delay::pd_dsp_order_tab`; a canvas's chain runs at its box's place in its parent's), or the refusal when the
+/// patch's order is not modelled or one of the two is not scheduled.
+pub(in crate::lower) fn tabsend_pd_first(
     patch: &Patch,
     recv: &pdparse::Node,
     sender: &pdparse::Node,
@@ -5171,8 +5205,9 @@ pub(in crate::lower) fn pd_tabsend(
         ));
     }
     // Pd stores `min(N, points)` points a run of the canvas, `N` its block length: 64 outside every reblocked canvas, the
-    // `block~` length inside a region, and a box that cannot be placed is named.
-    if let Err(b) = tabrecv_block(patch, src) {
+    // `block~` length inside a region, and a box that cannot be placed is named. A canvas below one tick stores 64 points
+    // a tick through its window ([`tabsend_block`]).
+    if let Err(b) = tabsend_block(patch, src) {
         return Err(refuse(
             src,
             &format!(
@@ -5236,6 +5271,32 @@ pub(in crate::lower) fn pd_tabsend(
             src,
             &format!("table `{}` is written by a `tabwrite~` too", name),
         ));
+    }
+    // A sender of a canvas below one tick stores the last of its canvas's runs, through a window unit in front of its
+    // input (`unit/subtab.rs`), so the points past its block keep their load-time values. Its stores into queue
+    // cells, and a sender with no input (which stores zeros over a block of 64 without a window), are not built.
+    if let Some(n) = crate::lower::unit::subtab::sender_sub_tick(patch, src) {
+        if cells {
+            return Err(refuse(
+                src,
+                &format!(
+                    "it is in a canvas below one tick (`block~ {}`) and a control `tabread` reads table `{}` between \
+                     ticks: its stores of the last run into the table's queue cells are not built",
+                    n, name
+                ),
+            ));
+        }
+        let fed = patch.edges.iter().any(|e| e.dst_node == src.index);
+        if !fed && data.iter().take(64).skip(n).any(|v| *v != 0.0) {
+            return Err(refuse(
+                src,
+                &format!(
+                    "it is in a canvas below one tick (`block~ {}`) with nothing connected, and table `{}` holds load-time \
+                     points past its block: Pd stores zeros in its first {} points only, which is not built",
+                    n, name, n
+                ),
+            ));
+        }
     }
     Ok(Some(data))
 }
