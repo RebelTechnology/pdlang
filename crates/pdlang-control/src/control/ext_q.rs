@@ -35,10 +35,22 @@
 //!   naming the class ([`PD_EXT_LIST_REFUSAL`]);
 //! * a method sends at most once out of each outlet per call as far as the analyses of the arms count (a class that
 //!   sends more is not lowered);
-//! * a message with no method for it (a bang into a class with no bang, list or anything method) changes nothing: Pd
-//!   posts `no method for ...`, which pdlang does not.
+//! * a float or a list of floats into the main signal inlet of a unit that the lowering did not make the inlet's
+//!   constant signal (beside a signal connection, or from a message box that also calls a method) is refused
+//!   ([`PD_EXT_UNIT_FLOAT_REFUSAL`]).
+//!
+//! A message with no method for it (a bang into a class with no bang, list or anything method, `clear` into a class
+//! with no `clear` and no `anything` method) changes nothing and posts Pd's `<class>: no method for '<selector>'`
+//! line, as the queue's `error` print.
+//!
+//! A unit (a class with a signal let, `bob~`, `lrshift~`) is called the same way, between two of its `perform` calls:
+//! a message that is not a float into its main signal inlet, or any message into one of its control inlets (a
+//! `floatinlet_new` one, `c:float`), is a call (`lower/unit/ext.rs` `is_call_edge` leaves those edges in place; a float
+//! into a signal inlet is the inlet's constant signal). The queue runs a message in control time before the next tick's
+//! signal, as Pd's `sched_tick` runs the clocks due before `dsp_tick` (src/m_sched.c), so that tick's `perform` sees
+//! what the method changed. A unit's signal outlets are never an arm of the call.
 
-use super::ext::{ext_class, is_ext_control, is_ext_mixed, ExtClass, Let};
+use super::ext::{ext_class, is_ext_control, is_ext_mixed, is_ext_unit, ExtClass, Let};
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
@@ -61,6 +73,11 @@ pub(crate) const PD_EXT_REENTER_REFUSAL: &str = "a message reaching a C external
 pub(crate) const PD_EXT_INLET_REFUSAL: &str =
     "a message into an inlet other than the first of a C external is not \
      lowered in libpd / pdlang mode";
+/// A float that reaches the main signal inlet of a unit as a message (beside a signal connection, or from a message box
+/// that also calls a method).
+pub(crate) const PD_EXT_UNIT_FLOAT_REFUSAL: &str = "a float or a list of floats into the main signal inlet of a C \
+     external that reaches it beside a signal connection, or from a message box that also calls one of its methods \
+     (Pd sets the inlet's scalar), is not lowered in libpd / pdlang mode";
 /// A list of two or more floats into a class whose outlet sends a list as long as the one it got.
 pub(crate) const PD_EXT_LONG_LIST_REFUSAL: &str =
     "a list of two or more floats into a C external that sends a list as long as the one it got \
@@ -88,15 +105,17 @@ thread_local! {
     static BUSY: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Is `n` a box of a C external the queue can call: a control class or a mixed one (a unit too; [`ExtClass::kind`])?
+/// Is `n` a box of a C external the queue can call: a control class or a unit (mixed or not; [`ExtClass::kind`])? A
+/// message reaches a unit only where the lowering left a call edge into it (`lower/unit/ext.rs` `is_call_edge`: a float
+/// into a signal inlet is that inlet's constant signal instead).
 pub(crate) fn is_pd_ext_box(n: &Node) -> bool {
-    n.kind == NodeKind::Object && (is_ext_control(&n.name) || is_ext_mixed(&n.name))
+    n.kind == NodeKind::Object && (is_ext_control(&n.name) || is_ext_unit(&n.name))
 }
 
-/// Is `n` a box the queue must exist for in `p`: a control class, a mixed one a message edge reaches (a source that is
-/// no signal object, which `avg~`'s `bang` comes from), or a mixed one with a clock whose outlet is connected (the
-/// clock's firing is a queue node and what it sends out runs the downstream)? A mixed box nothing calls and nothing
-/// listens to is a unit alone.
+/// Is `n` a box the queue must exist for in `p`: a control class, a unit a message edge reaches (a source that is no
+/// signal object: `avg~`'s `bang`, `bob~`'s `clear`), or a mixed one with a clock whose outlet is connected (the
+/// clock's firing is a queue node and what it sends out runs the downstream)? A unit nothing calls and nothing listens
+/// to is a unit alone.
 pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
     is_pd_ext_box(n)
         && (is_ext_control(&n.name)
@@ -261,7 +280,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
         for a in &n.args {
             match a {
                 Arg::Num(x) => creation.push(*x),
-                Arg::Sym(_) if is_pd_ext_box(n) => return Err(cerr(n, PD_EXT_ARGS_REFUSAL)),
+                Arg::Sym(_) if is_ext_control(&n.name) || is_ext_mixed(&n.name) => {
+                    return Err(cerr(n, PD_EXT_ARGS_REFUSAL))
+                }
                 Arg::Sym(s) => {
                     return Err(cerr(
                         n,
@@ -305,8 +326,49 @@ fn method_index(cls: &ExtClass, sel: &str) -> Option<u32> {
     Some(5 + i as u32)
 }
 
+/// Is `msg` a float or a list of floats (`list` or `float` and floats after it, or floats alone)?
+fn is_float_msg(msg: &[QAtom]) -> bool {
+    let rest = match msg {
+        [QAtom::Sym(s), rest @ ..] if s == "list" || s == "float" => rest,
+        _ => msg,
+    };
+    !rest.is_empty() && rest.iter().all(|a| matches!(a, QAtom::F(_)))
+}
+
+/// Pd's post for a message no method of the class `class` answers (`pd_defaultanything`, src/m_class.c:
+/// `<class>: no method for '<selector>'`), as the queue's `error` print. The selector is the one that reaches
+/// `pd_defaultanything`: `bang` for a bang or an empty list, `float` for a float or a list of floats, or the message's
+/// own selector.
+fn no_method_qpost(class: &str, msg: &[QAtom]) -> QStmt {
+    let sel = match msg {
+        [QAtom::Sym(s), rest @ ..] if s == "list" => {
+            if rest.is_empty() {
+                "bang"
+            } else {
+                "float"
+            }
+        }
+        [QAtom::Sym(s), ..] => s.as_str(),
+        [QAtom::Bang] | [] => "bang",
+        _ => "float",
+    };
+    QStmt::Print {
+        label: "error".to_string(),
+        atoms: [
+            format!("{}:", class),
+            "no".to_string(),
+            "method".to_string(),
+            "for".to_string(),
+            format!("'{}'", sel),
+        ]
+        .into_iter()
+        .map(QAtom::Sym)
+        .collect(),
+    }
+}
+
 /// The method a message calls and its float arguments, by Pd's default rules; `Ok(None)` when no method answers
-/// (Pd posts an error and changes nothing).
+/// (Pd posts `no method for` and changes nothing: [`no_method_qpost`]).
 pub(crate) fn resolve_ext_msg(
     cls: &ExtClass,
     msg: &[QAtom],
@@ -375,6 +437,9 @@ pub(crate) fn resolve_ext_msg(
                 "float" if fs.len() == 1 => float(fs[0].clone()),
                 s => match method_index(cls, s) {
                     Some(m) if !SLOTS.contains(&s) => Ok(Some((m, fs))),
+                    // a selector of no method of a class with no `anything` method: `pd_defaultanything` posts
+                    // `no method for` and changes nothing
+                    None if !SLOTS.contains(&s) && !has("anything") => Ok(None),
                     _ => Err(PD_EXT_MSG_REFUSAL),
                 },
             }
@@ -406,21 +471,30 @@ impl<'a> QSim<'a> {
         if inlet >= cls.inlets.len() {
             return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
         }
-        // A mixed class's methods hang on its main signal inlet (`avg~`: `bang` into the signal inlet); a float there is
-        // the unit's constant signal, which the lowering routes around the box, so only the messages the class has a
-        // method for reach it.
-        let mixed = cls.is_mixed();
+        // A unit's methods hang on its main signal inlet (`avg~`'s `bang`, `bob~`'s `clear`); a float there is the
+        // unit's constant signal, which the lowering routes around the box, so only the messages that are calls reach it.
+        let sig_main = cls.is_unit() && cls.inlets[0] == Let::Signal;
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
         let forward = forwarded_selector(cls, inlet);
         // A `floatinlet_new` inlet takes the float into the object: a write through the shim, no method and no outlet.
         let write = writes_float(cls, inlet);
         if forward.is_none()
             && !write
-            && (inlet != 0
-                || !(cls.inlets[inlet] == Let::Control(None)
-                    || (mixed && cls.inlets[0] == Let::Signal)))
+            && (inlet != 0 || !(cls.inlets[inlet] == Let::Control(None) || sig_main))
         {
             return Err(cerr(n, PD_EXT_INLET_REFUSAL));
+        }
+        // A float (or a list of floats) that still reaches the main signal inlet of a unit with no float method sets the
+        // inlet's scalar in Pd (and a list spreads over the inlets, `obj_list`); the lowering made a `sig~` of the floats
+        // only where every message into the inlet is one, so this one comes beside a signal connection or from a message
+        // box that also calls a method. A mixed class drops it, as before (its float has no method).
+        if inlet == 0
+            && sig_main
+            && !cls.is_mixed()
+            && !cls.methods.iter().any(|m| m == "float")
+            && is_float_msg(msg)
+        {
+            return Err(cerr(n, PD_EXT_UNIT_FLOAT_REFUSAL));
         }
         if BUSY.with(|b| b.borrow().contains(&node)) {
             return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
@@ -436,7 +510,12 @@ impl<'a> QSim<'a> {
                     .ok_or_else(|| cerr(n, "a forwarding inlet whose method the class lacks"))?;
                 Some((m, vec![x]))
             }
-            None => resolve_ext_msg(cls, msg).map_err(|why| cerr(n, why))?,
+            None => match resolve_ext_msg(cls, msg).map_err(|why| cerr(n, why))? {
+                Some(m) => Some(m),
+                // No method answers: Pd's `pd_defaultanything` posts `<class>: no method for '<selector>'` and changes
+                // nothing.
+                None => return self.push(out, no_method_qpost(&cls.name, msg)),
+            },
         };
         let (method, args) = match resolved {
             Some(m) => m,
@@ -476,6 +555,10 @@ impl<'a> QSim<'a> {
     ) -> Result<Vec<QExtArm>, String> {
         let mut arms = Vec::new();
         for (outlet, kind) in cls.outlets.iter().enumerate() {
+            // a unit's signal outlet carries its `perform` output, never a message of the call
+            if *kind == Let::Signal {
+                continue;
+            }
             let wired = self.out.get(&(node, outlet)).is_some_and(|d| !d.is_empty());
             if !wired {
                 continue;
@@ -568,5 +651,126 @@ impl<'a> QSim<'a> {
         }
         self.ext_clock_plan = clocks;
         Ok(())
+    }
+}
+
+/// The calls of a unit's methods (`bob~`, `lrshift~`: built-in units with signal lets only) on the queue.
+#[cfg(test)]
+mod unit_call_tests {
+    use super::super::{desugar_gui, ControlPlan, Patch, QStmt};
+    use super::*;
+    use crate::pdparse::CompatMode;
+
+    /// `osc~ 220` and `[loadbang] -> [<msg>(` into inlet 0 of `<class>`, into `dac~`.
+    fn patch(class: &str, msg: &str, mode: CompatMode) -> Patch {
+        let src = format!(
+            "#N canvas 0 0 400 300 10;\n#X obj 0 0 osc~ 220;\n#X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X obj 0 0 {};\n\
+             #X obj 0 0 dac~;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n",
+            msg, class
+        );
+        let mut p = crate::pdtree::parse_patch_file("t.pd", &src).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    /// Every statement of the queue plan's targets, flattened (arms and branches are not walked: the calls here are
+    /// top-level statements of the loadbang's target).
+    fn stmts(p: &Patch) -> Result<Vec<QStmt>, String> {
+        let q = ControlPlan::build(&desugar_gui(p))?
+            .expect("engaged")
+            .queue
+            .expect("a run-time queue plan");
+        Ok(q.targets.into_iter().flat_map(|t| t.body).collect())
+    }
+
+    #[test]
+    fn a_method_message_into_a_unit_is_one_call_with_its_float_arguments() {
+        let bob = ext_class("bob~").expect("built in");
+        let sat = method_index(bob, "saturation").expect("a method");
+        let clear = method_index(bob, "clear").expect("a method");
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for (msg, want, n) in [("saturation 3", sat, 1), ("clear", clear, 0)] {
+                let calls: Vec<(u32, u32, usize, usize)> = stmts(&patch("bob~", msg, mode))
+                    .expect("lowers")
+                    .into_iter()
+                    .filter_map(|s| match s {
+                        QStmt::ExtCall {
+                            inst,
+                            method,
+                            args,
+                            arms,
+                        } => Some((inst, method, args.len(), arms.len())),
+                        _ => None,
+                    })
+                    .collect();
+                // instance 0, no arm: bob~'s outlet is a signal
+                assert_eq!(calls, vec![(0, want, n, 0)], "{}", msg);
+            }
+        }
+    }
+
+    #[test]
+    fn a_message_a_unit_has_no_method_for_is_pds_post_and_no_call() {
+        for (class, msg, words) in [
+            (
+                "lrshift~ 2",
+                "clear",
+                ["lrshift~:", "no", "method", "for", "'clear'"],
+            ),
+            ("bob~", "bang", ["bob~:", "no", "method", "for", "'bang'"]),
+        ] {
+            let s = stmts(&patch(class, msg, CompatMode::Libpd)).expect("lowers");
+            assert!(
+                !s.iter().any(|s| matches!(s, QStmt::ExtCall { .. })),
+                "{}",
+                msg
+            );
+            let want: Vec<QAtom> = words.iter().map(|w| QAtom::Sym(w.to_string())).collect();
+            assert!(
+                s.iter().any(|s| matches!(s, QStmt::Print { label, atoms } if label == "error" && *atoms == want)),
+                "{} {}: {:?}",
+                class,
+                msg,
+                s
+            );
+        }
+    }
+
+    #[test]
+    fn a_float_into_the_main_signal_inlet_and_a_symbol_argument_stay_refused_naming_the_class() {
+        // `saturation 2, 0.5`: the float reaches the main signal inlet beside the call
+        let e =
+            stmts(&patch("bob~", "saturation 2 \\, 0.5", CompatMode::Pdlang)).expect_err("refused");
+        assert!(
+            e.contains("`bob~`") && e.contains(PD_EXT_UNIT_FLOAT_REFUSAL),
+            "{}",
+            e
+        );
+        let e = stmts(&patch("bob~", "saturation foo", CompatMode::Pdlang)).expect_err("refused");
+        assert!(
+            e.contains("`bob~`") && e.contains(PD_EXT_MSG_REFUSAL),
+            "{}",
+            e
+        );
+    }
+
+    #[test]
+    fn the_selector_of_pds_no_method_post() {
+        let f = |x: f32| QAtom::F(QV::K(x));
+        let s = |t: &str| QAtom::Sym(t.to_string());
+        let sel = |msg: &[QAtom]| match no_method_qpost("c", msg) {
+            QStmt::Print { atoms, .. } => match atoms.last() {
+                Some(QAtom::Sym(w)) => w.clone(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        };
+        assert_eq!(sel(&[QAtom::Bang]), "'bang'");
+        assert_eq!(sel(&[f(1.0)]), "'float'");
+        assert_eq!(sel(&[f(1.0), f(2.0)]), "'float'");
+        assert_eq!(sel(&[s("list")]), "'bang'");
+        assert_eq!(sel(&[s("clear")]), "'clear'");
+        assert!(is_float_msg(&[f(1.0)]) && is_float_msg(&[s("list"), f(1.0), f(2.0)]));
+        assert!(!is_float_msg(&[s("list")]) && !is_float_msg(&[s("set"), f(1.0)]));
     }
 }

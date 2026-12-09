@@ -79,8 +79,8 @@ pub(crate) const RULES: &[Rule] = &[
     Rule {
         code: "external-method",
         texts: &[
-            "methods of C externals are not lowered",
-            "so it is a method call",
+            "a signal inlet of a C external past the first takes only",
+            "into the main signal inlet of a C external that reaches it beside",
         ],
     },
     Rule {

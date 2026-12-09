@@ -107,13 +107,13 @@ fn resolve_fanin(
                 .unwrap_or(true)
         });
     }
-    // A mixed C external (`avg~`) also takes messages into its signal inlet, the calls of its methods (the run-time
-    // queue's `ExtCall`): only its signal connections are the input.
+    // A C external unit also takes messages into its signal inlet, the calls of its methods (the run-time queue's
+    // `ExtCall`: `avg~`'s `bang`, `bob~`'s `clear`): only its signal connections are the input.
     if patch.compat.follows_pd()
         && patch.node(dst_node).is_some_and(|n| {
             n.kind == pdparse::NodeKind::Object
                 && pdlang_control::control::ext_class(&n.name)
-                    .is_some_and(pdlang_control::control::ExtClass::is_mixed)
+                    .is_some_and(pdlang_control::control::ExtClass::is_unit)
         })
     {
         order.retain(|&i| {

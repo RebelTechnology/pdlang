@@ -42,7 +42,7 @@ is in [OBJECTS.md](OBJECTS.md).
 | `bad-argument` | A creation argument the box does not take: not a number where one is needed, too many or too few, a cast or a label the mode refuses, an empty expression. | Give the box the arguments the message names. |
 | `no-table-name` | A table, delay-line or text object with no name (or more than one), so it reads or writes nothing. | Give the box the name of its table, delay line or text. |
 | `no-method` | A message the box has no method for (vanilla Pd posts "no method" or an inlet error and does nothing). | Send the box a message it takes, or remove the connection. |
-| `external-method` | A method call (a message other than a float or a bang) into an external's box. | Send the external numbers only; its methods are not compiled yet. |
+| `external-method` | A message into a signal external's box that the compiled patch does not build as Pd runs it: one that is not a float into a signal inlet past the first, or a float into the main signal inlet beside a signal connection or from a message box that also calls a method. | Send methods to the main inlet and floats from a box of their own. |
 | `symbol-value` | A symbol where the mode stores or computes a number (hvcc mode keeps a symbol's hash), or a symbol into a number inlet. | Send numbers, or build in a pd mode where the message allows it. |
 | `runtime-symbol` | A symbol or selector made at run time, which the compiled patch cannot name in advance. | Use a symbol written in the patch. |
 | `list-function` | A `list` box with a function or arguments the mode does not build as Pd does (an unknown function, arguments after the function, a case Pd does not accept). | Write the function Pd's way, with its arguments into the right inlet. |

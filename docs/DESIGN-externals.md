@@ -583,10 +583,21 @@ unit. Two additions the external needs and
   `bgm_feedback_close` (`lower/build.rs`) interns it as a **sink unit** whatever reads it: instantiated, its inlet fed in its
   level's segment (the zero vector when nothing is connected), called once per tick, as Pd's DSP chain runs it; a segment that
   holds an external runs its units in `delay::pd_dsp_order` (`unit.rs`), since no tree orders a sink.
-- **A unit that is also a call target** (mixed, 2.10: `avg~`'s `bang`, `peakamp~`'s clock and `ft1`) is a queue target only
-  when a message edge reaches it or its outlet is connected (`ext_q.rs` `is_pd_ext_target`); `ext_unit_inlets`
-  (`lower/unit/ext.rs`) leaves a bang and a message of a type the build cannot know (`[r x]`) as an edge into the box, a call
-  of its method, and turns a provable float into the inlet's constant signal as for any unit.
+- **A unit is a call target when a message calls its method** (`bob~`'s `saturation 3` or `clear`, `loop~`'s `set 0.5` or a
+  bang, `zerox~`'s `set 2`, `follow~`'s `reset`; a mixed class, 2.10, also by its clock or a connected outlet: `avg~`,
+  `peakamp~`): it is a queue target when a message edge reaches it (`ext_q.rs` `is_pd_ext_target`). `ext_unit_inlets`
+  (`lower/unit/ext.rs`, `is_call_edge`) leaves as an edge into the box a message into the main signal inlet that is provably
+  not a float (a message box that is not one number, a bang from a `loadbang`, `metro` or `delay`) and any message into a
+  control inlet of the unit (a `floatinlet_new` one, `c:float`: `lastvalue~`'s right inlet, the queue's write); for a mixed
+  class also a message of a type the build cannot know (`[r x]`). It turns a provable float, and for a unit that is not
+  mixed a message of unknown type, into the inlet's constant signal. The resolver reads only a unit's signal connections as
+  its input (`resolve.rs`), and the call's arms skip the unit's signal outlets. The queue runs the call in control time
+  before the next tick's `perform`, as Pd does (`src/m_sched.c` `sched_tick`: the clocks due, then `dsp_tick`), and a
+  `[loadbang]` call before the first tick. Refused, naming the class: a message that is not a float into a signal inlet past
+  the first (`ext_unit_inlets`: Pd's `inlet_wrong` posts `inlet: expected 'signal'`), a float or list of floats that reaches
+  the main signal inlet from a message box that also calls a method (`PD_EXT_UNIT_FLOAT_REFUSAL`: Pd's scalar), a float
+  beside a signal connection (the control check's `signal-only object` text), and 2.6's refusals (a symbol argument:
+  `set foo`).
 - **A main inlet with a float method** (the descriptor's `methods` holds `float`: in Pd a float there is a call, not a
   signal): `ext_unit_inlets` refuses any edge into inlet 0 of such a class that is not a signal ("the main inlet of `<class>`
   has a float method, which a message would call, and the float method of a C external is not lowered yet"), and an edge
@@ -636,8 +647,10 @@ float arguments (`PD_EXT_MSG_REFUSAL`; also a list of two or more floats into th
 inlet and no `list` method, which Pd's `obj_list` would spread over the inlets); a message into any other inlet
 (`PD_EXT_INLET_REFUSAL`); a feedback path from an outlet back into the same instance (`PD_EXT_REENTER_REFUSAL`: Pd recurses to
 its stack limit; the arms are generated with the instance marked busy); a call of more than 256 floats (2.2); a connected
-outlet that is neither `c:float` nor `c:list<N>` (`PD_EXT_OUTLET_REFUSAL`). A message with no method for it changes nothing
-(Pd posts `no method for ...`, pdlang does not). The reference machine (`queue.rs`'s interpreter) takes an `ExtHost`
+outlet that is neither `c:float` nor `c:list<N>` (`PD_EXT_OUTLET_REFUSAL`). A message with no method for it (a bang into a
+class with no bang, list or anything method; a selector of no method of a class with no `anything` method: `clear` into
+`lrshift~`) calls nothing and is Pd's `pd_defaultanything` post, `<class>: no method for '<selector>'`, a queue `error` print
+(`no_method_qpost`). The same calls reach a unit (2.5). The reference machine (`queue.rs`'s interpreter) takes an `ExtHost`
 (`QueuePlan::run_ext`, `run_ext_ticks`) that answers a call with the messages the external sends, so a unit test runs a
 scripted external with no C (`ext_q_tests.rs`).
 
@@ -754,7 +767,9 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 - **The derived kinds.** Lowerability is read from the descriptor's lets (`ExtClass::kind`), not from a class list: a class
   with a signal let is a unit (the signal seam, 2.5); one with no signal let is a control class (the queue calls it, 2.6);
   a unit is also a call target (mixed) when it has a clock or when every outlet is a message one (at least one), so that
-  what it sends reaches the patch only as messages (`avg~`, `peakamp~`). A class that sends from `perform`, or that has a
+  what it sends reaches the patch only as messages (`avg~`, `peakamp~`). Every unit, mixed or not, takes a call of a
+  method a message into it names (2.5: the queue calls the unit's instance; only a mixed unit's outlets are arms of the
+  call). A class that sends from `perform`, or that has a
   clock and a signal outlet, is not lowered: its load is an error. `externals/descriptors/` holds the embedded descriptors
   byte for byte, and they derive `bob~` and `lrshift~` units and `choice` a control class (a unit test,
   `extpath_tests.rs`). No reader uses a class list: every one asks the descriptor (`ExtClass::is_unit`,
@@ -778,9 +793,10 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   loop_tilde_setup --src externals/src/pd/loop~.c` (`test_ext_descgen.py` checks it byte for byte). The 12 `p301` patches
   of the suite's `tests/cases/extpath.mk` (`tests/patches/extpath/`) render it bit for bit as libpd does (`exact`) with a
   line-exact trace in both pd modes.
-- **Not done.** A message that calls a method of a unit with signal outlets (`loop~`'s `set` and `bang`) is refused as for
-  every unit (only a float, the inlet's scalar, is lowered; 2.5): the mixed path treats every outlet of its class as a
-  message one, so it does not serve such a class. `dev queue-diag` does not take `--ext-path`.
+- **Its methods.** A message that calls a method of the unit (`loop~`'s `set 0.5` and a bang) is a call on the run-time
+  queue, as for every unit (2.5): the suite's `tests/cases/xmeth.mk` renders both bit for bit as libpd does, and keeps
+  `set foo` (a symbol argument) refused.
+- **Not done.** `dev queue-diag` does not take `--ext-path`.
 - **The cyclone repo.** The cyclone externals also live in their own repository, `pdlang-cyclone` (beside
   this one), written to be copied as the template of another externals library: the vendored C verbatim under `src/` with
   `PROVENANCE` and `licenses/` (the repo's own files are GPL-3.0-or-later), `manifest.txt` (one row per class: setup, source,
