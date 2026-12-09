@@ -1875,7 +1875,20 @@ fn bgm_tabs(
                         .map(|s| !pdlang_control::control::tabw_ctl_src(s))
                         .unwrap_or(false)
             });
-            let input = if has_sig {
+            let input = if let Some((c, flag)) = super::switch::switched_tabwrite(patch, n.index) {
+                // A `tabwrite~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs`
+                // steps the writer only while the gate's flag is on).
+                let spec = super::switch::gate_spec(
+                    patch,
+                    c,
+                    flag,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?;
+                Signal::Gate(node_key(n.index), Box::new(spec))
+            } else if has_sig {
                 resolve_signal(
                     patch,
                     n.index,

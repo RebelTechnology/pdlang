@@ -77,6 +77,14 @@ const SWITCH_HOLDS: &[&str] = &["tabsend~", "s~", "send~"];
 /// posts its block (`print_perform`, `:22`).
 const SWITCH_PRINTS: &[&str] = &["print~"];
 
+/// The message-driven table writer a switched sub-patch canvas also holds. Its input is an exit of the canvas's gate
+/// keyed by the box, as a writer's, and its per-sample step (`abi.rs`, `eval/tabsig.rs` `tabw_sample`) runs only
+/// while the canvas is on: Pd skips its perform while off, so its write phase holds and it writes nothing, and a
+/// `bang` then only sets the phase to 0 (`tabwrite_tilde_start`, `src/d_array.c:242-252`), so the write starts at
+/// the table's first point on the first tick on again. A command a bang leaves in its queue cell while the canvas is
+/// off is applied by that tick at the latest; the phase it sets does not move before.
+const SWITCH_TABWRITES: &[&str] = &["tabwrite~"];
+
 /// The signal receives a switched sub-patch canvas also holds: a reader with no state, which inside the gate's branch
 /// reads only while the canvas is on (its `outlet~`s give zeros otherwise, as Pd's do). The writer it reads from
 /// outside the canvas is evaluated before the branch ([`gate_spec`]), so a writer's sources run whether or not the
@@ -104,18 +112,31 @@ const SWITCH_FILTERS: &[&str] = &[
     "samphold~",
 ];
 
+/// The table oscillator a switched canvas also holds. Its phase and its place in Pd's tick live in its slot
+/// (`eval/tabsig.rs` `tabosc_sample`) and step only when `eval_node` evaluates it; inside the gate's branch its tick
+/// runs are off (`eval.rs` `eval_gate`), so it counts its own samples and its phase holds while the canvas is off, as
+/// Pd's does (`tabosc4_tilde_perform` is skipped; the first tick on again starts from the phase the last tick on
+/// left).
+const SWITCH_TABOSCS: &[&str] = &["tabosc4~"];
+
 /// Does a switched canvas hold the signal class `cls` (with the signal lets, the `switch~` itself and, on the root
 /// canvas, `dac~`)? Every other signal class there is refused ([`SWITCH_CLASS_REFUSAL`]).
 fn switch_signal_ok(cls: &str) -> bool {
-    [BASE_SIGNAL_OK, SWITCH_MATHS, SWITCH_FILTERS, SWITCH_READERS]
-        .iter()
-        .any(|l| l.contains(&cls))
+    [
+        BASE_SIGNAL_OK,
+        SWITCH_MATHS,
+        SWITCH_FILTERS,
+        SWITCH_READERS,
+        SWITCH_TABOSCS,
+    ]
+    .iter()
+    .any(|l| l.contains(&cls))
 }
 
-/// The generators of [`BASE_SIGNAL_OK`], whose state a message steps outside the gate: a message into one is refused
-/// in a switched canvas (its kernel then runs outside the gate), and a bang into the canvas's `switch~` would advance
-/// it ([`bang_safe`]).
-const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~"];
+/// The generators of [`BASE_SIGNAL_OK`] and [`SWITCH_TABOSCS`], whose state a message steps outside the gate: a
+/// message into one is refused in a switched canvas (its kernel then runs outside the gate), and a bang into the
+/// canvas's `switch~` would advance it ([`bang_safe`]).
+const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~", "tabosc4~"];
 
 /// A reblocking `switch~` is refused: it is not lowered yet.
 pub(crate) const SWITCH_ARGS_REFUSAL: &str =
@@ -351,6 +372,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
             if SWITCH_FILTERS.contains(&cls)
                 || SWITCH_SINKS.contains(&cls)
                 || SWITCH_PRINTS.contains(&cls)
+                || SWITCH_TABWRITES.contains(&cls)
             {
                 stateful = true;
             }
@@ -371,7 +393,8 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
             let sub = c != 0
                 && (SWITCH_SINKS.contains(&cls)
                     || SWITCH_RECEIVES.contains(&cls)
-                    || SWITCH_PRINTS.contains(&cls));
+                    || SWITCH_PRINTS.contains(&cls)
+                    || SWITCH_TABWRITES.contains(&cls));
             if signal && !switch_signal_ok(cls) && !sub && !(cls == "dac~" && c == 0) {
                 if cls == "delwrite~" {
                     return Err(err(n, &format!("`{}` {}", cls, SWITCH_DELWRITE_REFUSAL)));
@@ -406,6 +429,18 @@ pub(super) fn switched_sink(p: &Patch, i: usize) -> Option<(usize, usize)> {
 /// [`switched_sink`] for a `print~` ([`SWITCH_PRINTS`]) wired into its inlet.
 pub(super) fn switched_print(p: &Patch, i: usize) -> Option<(usize, usize)> {
     switched_of(p, i, SWITCH_PRINTS)
+}
+
+/// [`switched_sink`] for a `tabwrite~` ([`SWITCH_TABWRITES`]) with an edge into its inlet (its bang counts).
+pub(super) fn switched_tabwrite(p: &Patch, i: usize) -> Option<(usize, usize)> {
+    switched_of(p, i, SWITCH_TABWRITES)
+}
+
+/// Node `i` is inside a switched sub-patch canvas (or a canvas below one).
+pub(in crate::lower) fn in_switched_sub(p: &Patch, i: usize) -> bool {
+    p.switched
+        .keys()
+        .any(|c| *c != 0 && within(p, canvas_of(i), *c))
 }
 
 fn switched_of(p: &Patch, i: usize, classes: &[&str]) -> Option<(usize, usize)> {
@@ -579,6 +614,30 @@ pub(super) fn gate_spec(
                     noises_order,
                 )?
                 .unwrap_or(Signal::Sig(zero_inlet_key(n.index), 0.0));
+                exits.push((node_key(n.index), s));
+            }
+            if switched_tabwrite(patch, n.index).is_some() {
+                // The signal it records, as `build.rs` resolves a message-driven writer's (none: Pd's scalar, 0).
+                let has_sig = patch.edges.iter().any(|e| {
+                    e.dst_node == n.index
+                        && patch
+                            .node(e.src_node)
+                            .map(|s| !pdlang_control::control::tabw_ctl_src(s))
+                            .unwrap_or(false)
+                });
+                let s = if has_sig {
+                    resolve::resolve_signal(
+                        patch,
+                        n.index,
+                        0,
+                        oscs_order,
+                        lops_order,
+                        noises_order,
+                        srp,
+                    )?
+                } else {
+                    Signal::Sig(zero_inlet_key(n.index), 0.0)
+                };
                 exits.push((node_key(n.index), s));
             }
             let (now, all) = read_writers(patch, n, srp, mtabs)?;
