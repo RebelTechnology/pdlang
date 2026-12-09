@@ -12,7 +12,8 @@
  *    through the inlet reaches the proxy's method as it was sent; an outlet made on the proxy is refused as
  *    `outlet_new on another object`; pd_new outside a constructor is still refused;
  *  - malloc / calloc / realloc / free as the shim's pdlang_ext_* (the library compiles a class with -Dmalloc=...):
- *    each block from the heap, zeroed, its contents kept by realloc, the heap back to empty after free.
+ *    each block from the heap, zeroed, its contents kept by realloc, the heap back to empty after free; a second free,
+ *    and a realloc of a block getbytes made, refused with a post and the heap untouched.
  * Exit status 0 when every check holds. */
 #define PDSHIM_DESCRIBE 1
 #include <stdio.h>
@@ -166,6 +167,15 @@ int main(void)
         a = (unsigned char *)pdlang_ext_realloc(0, 5);
         check(a && S.heap_used == 32, "realloc(0, n) is malloc(n)");
         pdlang_ext_free(a);
+        nlines = 0;
+        pdlang_ext_free(a);
+        check(nlines == 1 && !strcmp(lines[0], "pdlang: ?: free of a block malloc did not make, call abandoned") && S.heap_used == 0,
+            "a second free of a block is refused with a post, the heap untouched");
+        b = (unsigned char *)getbytes(64);
+        nlines = 0;
+        check(pdlang_ext_realloc(b, 128) == 0 && nlines == 1 && strstr(lines[0], "realloc of a block malloc did not make")
+            && S.heap_used == 64, "realloc of a block getbytes made is refused with a post, the block kept");
+        freebytes(b, 64);
     }
 
     printf("test_pdshim_objects: %d checks, %d failures\n", checks, fails);

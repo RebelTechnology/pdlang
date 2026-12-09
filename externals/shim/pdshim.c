@@ -572,14 +572,28 @@ void *resizebytes(void *x, size_t oldn, size_t newn)
 /* ---- libc's allocator, for an external's own C ---------------------------------------------------------------------
  * externals/build.sh and the descriptor generator compile a class's source with `-Dmalloc=pdlang_ext_malloc` (and free,
  * realloc, calloc: build.sh's `allocflags`, ext_descgen.py's ALLOC_FLAGS), so its blocks come from this heap as getbytes' do: the compiled module
- * allocates nothing, and the generator's heap measurement counts them. A block carries its size in a header of one heap
- * unit, which free and realloc read. A request the heap cannot hold abandons the call, as getbytes does. */
+ * allocates nothing, and the generator's heap measurement counts them. A block carries its size and a mark in a header of
+ * one heap unit, which free and realloc read: a pointer without the mark (a block getbytes made, which Pd's libc build
+ * lets an external free or realloc) abandons the call with a post rather than corrupt the heap. A request the heap
+ * cannot hold abandons the call, as getbytes does. */
+#define ALLOC_MARK ((size_t)0x70646c61u)
+static unsigned char *alloc_block(void *p, const char *fn)
+{
+    unsigned char *b = (unsigned char *)p - UNIT;
+    inst_t *in = frame_inst();
+    if ((unsigned char *)p >= S.heap + UNIT && (unsigned char *)p <= S.heap + S.heap_limit && ((size_t *)b)[1] == ALLOC_MARK)
+        return b;
+    say(1, "pdlang: %s: %s of a block malloc did not make, call abandoned", in && in->cls ? in->cls->name->s_name : "?", fn);
+    S.heap_fail++;
+    if (S.frame) longjmp(S.frame->jb, 1);
+    return 0;
+}
 void *pdlang_ext_malloc(size_t n)
 {
     unsigned char *b;
     if (n > (size_t)-1 - UNIT) return alloc_fail(n, "call abandoned");
     b = (unsigned char *)heap_alloc(n + UNIT, 0);
-    *(size_t *)b = n;
+    ((size_t *)b)[0] = n; ((size_t *)b)[1] = ALLOC_MARK;
     return b + UNIT;
 }
 void *pdlang_ext_calloc(size_t k, size_t n)
@@ -589,17 +603,19 @@ void *pdlang_ext_calloc(size_t k, size_t n)
 }
 void pdlang_ext_free(void *p)
 {
-    unsigned char *b = (unsigned char *)p - UNIT;
-    if (p) heap_free(b, *(size_t *)b + UNIT);
+    unsigned char *b;
+    if (!p || !(b = alloc_block(p, "free"))) return;
+    ((size_t *)b)[1] = 0;   /* a second free of the block is refused */
+    heap_free(b, ((size_t *)b)[0] + UNIT);
 }
 void *pdlang_ext_realloc(void *p, size_t n)
 {
     unsigned char *b, *y;
     if (!p) return pdlang_ext_malloc(n);
+    if (!(b = alloc_block(p, "realloc"))) return 0;
     if (n > (size_t)-1 - UNIT) return alloc_fail(n, "call abandoned");
-    b = (unsigned char *)p - UNIT;
-    y = (unsigned char *)resizebytes(b, *(size_t *)b + UNIT, n + UNIT);
-    *(size_t *)y = n;
+    y = (unsigned char *)resizebytes(b, ((size_t *)b)[0] + UNIT, n + UNIT);
+    ((size_t *)y)[0] = n;
     return y + UNIT;
 }
 
