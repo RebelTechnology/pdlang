@@ -927,3 +927,72 @@ fn predicates_agree_with_lowers_tables() {
     assert_eq!(COMPARISONS.len() + BITWISE_BINOPS.len(), CYC_BIN.len());
     assert_eq!(UNOPS.len(), CYC_UN.len());
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// An --ext-path external named like a cyclone kernel
+// ---------------------------------------------------------------------------------------------------------------
+
+/// A unit descriptor (one signal inlet, one signal outlet) for the class `cosh~`, as `harness/ext_descgen.py` writes
+/// ELSE's `tanh~`. The registry of loaded descriptors is the process's: no other test of this crate builds a bare
+/// `cosh~` in a pd mode.
+const COSH_DESC: &str = "class              cosh~\n\
+setup              cosh_tilde_setup\n\
+library            else ea4610c  Source/Audio/cosh~.c  sha256 0  licence WTFPL\n\
+pd                 0.56-5 f009fd8d  shim 1\n\
+creation           (none)\n\
+inlets             s\n\
+outlets            s\n\
+methods            signal dsp(!)\n\
+size               48\n\
+heap_ctor          const 0\n\
+heap_msg           0\n\
+clocks             0\n\
+alloc_in_perform   no\n\
+emits_from_perform no\n\
+variadic           none\n";
+
+/// `sig~ 0.25 -> <obj> -> dac~`, lowered in `mode` after an `--ext-path` load of `names` from a directory holding
+/// [`COSH_DESC`] (the load the compile makes: the patch's names in a pd mode, none in hvcc mode).
+fn ext_path_ir(obj: &str, mode: CompatMode, names: &[&str]) -> String {
+    let d = std::env::temp_dir().join(format!("pdlang_cosh_ext_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    std::fs::write(d.join("cosh~.desc"), COSH_DESC).expect("write");
+    pdlang_control::control::ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], names)
+        .expect("the descriptor loads");
+    let text = format!(
+        "#N canvas 0 0 300 200 10;\n#X obj 23 21 sig~ 0.25;\n#X obj 23 51 {};\n#X obj 23 81 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n",
+        obj
+    );
+    let ctx = inkwell::context::Context::create();
+    let ir = crate::lower::build_ctx_module_from_graph_opts(
+        &ctx,
+        "t",
+        &pp(&text, mode),
+        None,
+        crate::lower::DEFAULT_MAX_SR,
+    )
+    .unwrap_or_else(|e| panic!("{} in {:?}: {}", obj, mode, e))
+    .print_to_string()
+    .to_string();
+    ir
+}
+
+/// Pd loads an external for a class it does not have built in: in libpd / pdlang mode a bare `cosh~` whose
+/// descriptor is on `--ext-path` is that external (the shim's `perform` and `dsp`, no `coshf`), while
+/// `cyclone/cosh~` and hvcc mode keep cyclone's kernel (one `coshf` call, no shim entry).
+#[test]
+fn an_ext_path_descriptor_of_a_cyclone_kernel_name_is_the_external_in_the_pd_modes() {
+    // hvcc mode loads no descriptor (`compile::with_ext_path`): first, so the process registry is still empty
+    let hv = ext_path_ir("cosh~", CompatMode::Hvcc, &[]);
+    assert!(hv.contains("call float @coshf(") && !hv.contains("pdlang_ext_"), "{}", hv);
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let ir = ext_path_ir("cosh~", mode, &["sig~", "cosh~", "dac~"]);
+        assert!(ir.contains("@pdlang_ext_perform(") && ir.contains("@pdlang_ext_dsp("), "{:?}\n{}", mode, ir);
+        assert!(!ir.contains("@coshf("), "{:?}\n{}", mode, ir);
+        let kept = ext_path_ir("cyclone/cosh~", mode, &["sig~", "cyclone/cosh~", "dac~"]);
+        assert!(kept.contains("@coshf(") && !kept.contains("@pdlang_ext_perform("), "{:?}\n{}", mode, kept);
+    }
+    let hv = ext_path_ir("cosh~", CompatMode::Hvcc, &[]);
+    assert!(hv.contains("call float @coshf(") && !hv.contains("pdlang_ext_"), "{}", hv);
+}

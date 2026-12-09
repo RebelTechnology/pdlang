@@ -877,8 +877,12 @@ impl UnOp {
 /// The one-inlet cyclone transcendental abstractions
 /// (`libs/cyclone/<name>~.pd`, quotes [L1]-[L12]): `(heavy op, followed by __bitsafe~f)`.
 /// pd2hv finds a bare name in `libs/cyclone/` (no `libs/pd` / `libs/else` file has these
-/// names, measured) and `cyclone/<name>~` through `libs/<sub>/` ([P3]).
+/// names, measured) and `cyclone/<name>~` through `libs/<sub>/` ([P3]). `None` for a bare name an `--ext-path`
+/// external replaces (`pdlang_control::cyclone_classes::is_ext_path_class`): the lowering builds that external.
 pub(super) fn cyclone_unop(name: &str) -> Option<(UnOp, bool)> {
+    if pdlang_control::cyclone_classes::is_ext_path_class(name) {
+        return None;
+    }
     let b = name.strip_prefix("cyclone/").unwrap_or(name);
     Some(match b {
         "sinx~" => (UnOp::Sin, false),

@@ -888,11 +888,14 @@ impl ExtClass {
     /// (macOS's default) opening `clip~.desc` would open cyclone's `Clip~.desc`, and vanilla's `clip~` box would load
     /// another class's descriptor. A dir that is not a directory or cannot be listed, a descriptor
     /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
-    /// error naming the file. A name `cyclone/<class>` is searched for as `<class>`; any other class name with a path
-    /// separator, or one that starts with a dot, is not searched for. A
+    /// error naming the file. A name `cyclone/<class>` is searched for as `<class>`, unless `<class>` is a cyclone signal
+    /// class pdlang lowers itself (`cyclone_classes::is_cyclone_signal_class`); any other class name with a path
+    /// separator, or one that starts with a dot, is not searched for. The bare names a descriptor was found for are
+    /// this thread's record (`cyclone_classes::set_ext_path_classes`): such a box is the external, not a kernel. A
     /// descriptor equal to a built-in one is not registered: the class stays built in. The result is the warnings: one
     /// `ext-descriptor-override` per loaded class that replaces a built-in descriptor with another.
     pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<super::Warning>, String> {
+        crate::cyclone_classes::set_ext_path_classes(Vec::new());
         for d in dirs {
             if !std::path::Path::new(d).is_dir() {
                 return Err(format!(
@@ -903,11 +906,20 @@ impl ExtClass {
         }
         let mut warnings = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
+        // the names a descriptor was found for, each once
+        let mut found: Vec<&str> = Vec::new();
         // each dir's entry names, read once, when the first name is searched for
         let mut listings: Option<Vec<Vec<std::ffi::OsString>>> = None;
         for &name in names {
             // `cyclone/<class>` is the box the desugar renames to `<class>` once the class is known
-            // (`desugar::cyclone_prefixed_external`): its descriptor is `<class>`'s
+            // (`desugar::cyclone_prefixed_external`): its descriptor is `<class>`'s, but for a cyclone signal class
+            // pdlang lowers itself, which keeps its kernel (the record of this load is still empty here)
+            if name
+                .strip_prefix("cyclone/")
+                .is_some_and(crate::cyclone_classes::is_cyclone_signal_class)
+            {
+                continue;
+            }
             let name = name.strip_prefix("cyclone/").unwrap_or(name);
             if seen.contains(&name)
                 || name.is_empty()
@@ -933,6 +945,7 @@ impl ExtClass {
             else {
                 continue;
             };
+            found.push(name);
             let shown = path.display();
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read the descriptor '{}': {}", shown, e))?;
@@ -965,6 +978,14 @@ impl ExtClass {
                 reg.insert(0, Box::leak(Box::new(cls)));
             }
         }
+        // a box written bare is the external even where pdlang has a kernel of the name; `cyclone/<class>` is not
+        crate::cyclone_classes::set_ext_path_classes(
+            found
+                .into_iter()
+                .filter(|n| names.contains(n))
+                .map(str::to_string)
+                .collect(),
+        );
         Ok(warnings)
     }
 
