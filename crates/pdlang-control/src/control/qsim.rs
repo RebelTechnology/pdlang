@@ -266,15 +266,16 @@ pub(super) fn pd_floatinlet_wrong_words(sel: &str) -> Vec<String> {
 
 /// Can the pd-mode value cell `node` (stored value `init` at creation), made from a box of class `f` / `float`, be a
 /// value GUI's cell rather than the user's own box? `desugar_gui` makes an unnamed `floatatom` a plain `f` and an
-/// unnamed `nbx`, slider, radio or `knob` a `float 0`, which keep no mark: a cell of an `f` / `float` holding 0 at
-/// creation is one of those or the user's `[f]` / `[float 0]`; a named or `-fhost-gui`-listed GUI's cell is told
-/// apart by its generated receive / send box or the box table. A GUI has methods (`set`, ...) Pd's `float` class
-/// lacks, so [`pd_value_nomethod`]'s left-inlet post is not made for such a cell.
+/// unnamed `nbx`, slider, radio or `knob` a `float 0`, each marked by a comment ([`super::desugar::is_gui_cell`]); a
+/// named or `-fhost-gui`-listed GUI's cell is told apart by its generated receive / send box or the box table. A GUI
+/// has methods (`set`, ...) Pd's `float` class lacks, so [`pd_value_nomethod`]'s left-inlet post is not made for such
+/// a cell. A cell of no known box may be one too.
 pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: usize, init: f32) -> bool {
     let Some((o, class)) = origin.get(&node) else {
         return true;
     };
-    if matches!(class.as_str(), "f" | "float") && init == 0.0 {
+    if matches!(class.as_str(), "f" | "float") && init == 0.0 && super::desugar::is_gui_cell(p, *o)
+    {
         return true;
     }
     let org = o.to_string();
