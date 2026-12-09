@@ -985,8 +985,16 @@ fn an_empty_or_unprintable_selector_is_read_from_its_escape() {
     assert_eq!(sends[3].selector, "");
     // the raw forms stay refused: an empty let, a method with no selector, a bad escape
     assert!(refused("pfxaccum", "inlets", "inlets c c: c:ft2").contains("malformed let `c:`"));
-    assert!(refused("pfxaccum", "methods", "methods bang float (f) ft2(f) set(f)")
-        .contains("malformed method `(f)`"));
+    assert!(refused(
+        "pfxaccum",
+        "methods",
+        "methods bang float (f) ft2(f) set(f)"
+    )
+    .contains("malformed method `(f)`"));
     let e = refused("pfxaccum", "inlets", "inlets c c:\\q c:ft2");
-    assert!(e.contains("key `inlets`") && e.contains("starts no"), "{}", e);
+    assert!(
+        e.contains("key `inlets`") && e.contains("starts no"),
+        "{}",
+        e
+    );
 }

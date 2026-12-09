@@ -985,14 +985,32 @@ fn ext_path_ir(obj: &str, mode: CompatMode, names: &[&str]) -> String {
 fn an_ext_path_descriptor_of_a_cyclone_kernel_name_is_the_external_in_the_pd_modes() {
     // hvcc mode loads no descriptor (`compile::with_ext_path`): first, so the process registry is still empty
     let hv = ext_path_ir("cosh~", CompatMode::Hvcc, &[]);
-    assert!(hv.contains("call float @coshf(") && !hv.contains("pdlang_ext_"), "{}", hv);
+    assert!(
+        hv.contains("call float @coshf(") && !hv.contains("pdlang_ext_"),
+        "{}",
+        hv
+    );
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let ir = ext_path_ir("cosh~", mode, &["sig~", "cosh~", "dac~"]);
-        assert!(ir.contains("@pdlang_ext_perform(") && ir.contains("@pdlang_ext_dsp("), "{:?}\n{}", mode, ir);
+        assert!(
+            ir.contains("@pdlang_ext_perform(") && ir.contains("@pdlang_ext_dsp("),
+            "{:?}\n{}",
+            mode,
+            ir
+        );
         assert!(!ir.contains("@coshf("), "{:?}\n{}", mode, ir);
         let kept = ext_path_ir("cyclone/cosh~", mode, &["sig~", "cyclone/cosh~", "dac~"]);
-        assert!(kept.contains("@coshf(") && !kept.contains("@pdlang_ext_perform("), "{:?}\n{}", mode, kept);
+        assert!(
+            kept.contains("@coshf(") && !kept.contains("@pdlang_ext_perform("),
+            "{:?}\n{}",
+            mode,
+            kept
+        );
     }
     let hv = ext_path_ir("cosh~", CompatMode::Hvcc, &[]);
-    assert!(hv.contains("call float @coshf(") && !hv.contains("pdlang_ext_"), "{}", hv);
+    assert!(
+        hv.contains("call float @coshf(") && !hv.contains("pdlang_ext_"),
+        "{}",
+        hv
+    );
 }

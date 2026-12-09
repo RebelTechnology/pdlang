@@ -551,7 +551,11 @@ mod tests {
                     ir
                 );
             }
-            assert!(ir.matches("call void @pdlang_ext_set_systime(").count() >= calls, "{:?}", mode);
+            assert!(
+                ir.matches("call void @pdlang_ext_set_systime(").count() >= calls,
+                "{:?}",
+                mode
+            );
         }
     }
 }
