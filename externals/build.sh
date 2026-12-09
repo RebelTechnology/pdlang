@@ -171,6 +171,9 @@ else
 fi
 failed=0
 objs=""
+# a class's malloc / calloc / realloc / free are the shim's, served from its heap (pdshim.c `pdlang_ext_malloc`); the
+# descriptor generator compiles with the same flags (harness/ext_descgen.py ALLOC_FLAGS)
+allocflags="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
 
 # compile <source> <object> <extra flags>: 0 when the object was written; the first error line is left in $err
 compile() {
@@ -214,7 +217,7 @@ for e in $CLASSES; do
     ;;
   esac
   # -w: the vendored sources are not ours to warn about
-  if compile "$src" "$o" "-w $inc"; then
+  if compile "$src" "$o" "-w $allocflags $inc"; then
     objs="$objs $o"
     built=$((built + 1))
     echo "ok $class" >>"$out/classes.txt"
