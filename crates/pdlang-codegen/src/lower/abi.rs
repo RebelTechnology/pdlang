@@ -424,7 +424,12 @@ fn line_gate_on<'ctx>(
                 .unwrap()
                 .into_float_value();
             builder
-                .build_float_compare(inkwell::FloatPredicate::UNE, v, f32t.const_zero(), "swln.on")
+                .build_float_compare(
+                    inkwell::FloatPredicate::UNE,
+                    v,
+                    f32t.const_zero(),
+                    "swln.on",
+                )
                 .unwrap()
         }
         None => ctx.bool_type().const_zero(),

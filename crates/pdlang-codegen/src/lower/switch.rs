@@ -99,6 +99,10 @@ const SWITCH_CATCHES: &[&str] = &["catch~"];
 /// bus with this sample's throws added, the exit's value while the canvas is off), past every throw element's.
 pub(super) const CATCH_BUS_EXIT: usize = u32::MAX as usize;
 pub(super) const CATCH_BUS_ACC: usize = u32::MAX as usize - 1;
+/// The `catch_elem_key` elements of a switched `catch~`'s output when a `throw~` of its own canvas adds in the same
+/// block (`resolve::switched_catch_sum`): the sum's last element, and its earlier ones from `CATCH_RUN_BASE` on.
+pub(super) const CATCH_RUN_ACC: usize = u32::MAX as usize - 2;
+pub(super) const CATCH_RUN_BASE: usize = 1 << 30;
 
 /// The signal receives a switched sub-patch canvas also holds: a reader with no state, which inside the gate's branch
 /// reads only while the canvas is on (its `outlet~`s give zeros otherwise, as Pd's do). The writer it reads from
@@ -671,19 +675,13 @@ pub(super) fn gate_spec(
                 exits.push((node_key(n.index), s));
             }
             if switched_catch(patch, n.index).is_some() {
-                // The bus with this sample's throws (before the branch: the throws add whether or not the canvas
-                // runs), and the bus exit its ring stores (0.0 inside the branch, that sum outside it).
-                let ce = pdparse::Edge {
-                    src_node: n.index,
-                    src_outlet: 0,
-                    dst_node: n.index,
-                    dst_inlet: 0,
-                };
-                inputs.push(resolve::resolve_edge(
+                // The bus with this sample's throws (before the branch: the throws outside the canvas add whether or
+                // not it runs; one inside adds only in the branch, `resolve::switched_catch_sum`), and the bus exit
+                // its ring stores (0.0 inside the branch, that sum outside it).
+                inputs.push(resolve::switched_catch_sum(
                     patch,
-                    &ce,
                     n.index,
-                    0,
+                    false,
                     oscs_order,
                     lops_order,
                     noises_order,
@@ -719,7 +717,15 @@ pub(super) fn gate_spec(
                 exits.push((node_key(n.index), s));
             }
             let (now, all) = read_writers(patch, n, srp, mtabs)?;
-            if all.iter().any(|w| switched_sink(patch, *w).is_some()) {
+            // A `catch~`'s `throw~` of its own canvas adds in its bus sum (`resolve::switched_catch_sum`).
+            let own = |w: usize| {
+                SWITCH_CATCHES.contains(&cls)
+                    && switched_sink(patch, w).map(|(cv, _)| cv) == Some(c)
+            };
+            if all
+                .iter()
+                .any(|w| switched_sink(patch, *w).is_some() && !own(*w))
+            {
                 return Err(err(n, SWITCH_READ_REFUSAL));
             }
             for w in now {

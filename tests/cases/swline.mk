@@ -31,3 +31,23 @@ swl_d_stop-libpd swl_d_stop-pdlang: golden/libpd/swl_d_stop.out
 swl_e_queue-libpd swl_e_queue-pdlang: golden/libpd/swl_e_queue.out
 	exact $@ $^
 	trace $@ $^
+
+# The swl_f-h rows: a `catch~` fed by a `throw~` (of an `osc~ 330`) of its own switched canvas, on at load, off at
+# 50 ms and on at 120 ms by `[inlet] -> [switch~]`. That `throw~` adds into the bus only while the canvas runs; Pd's
+# DSP order decides whether the `catch~` reads it in the same block or the next one.
+# The throw~ created after the catch~ (read in the same block), and a root throw~ (of a phasor~ 220) that keeps
+# adding while off: the first block on again outputs the pile-up.
+swl_f_catch-libpd swl_f_catch-pdlang: golden/libpd/swl_f_catch.out
+	exact $@ $^
+	trace $@ $^
+
+# The own-canvas throw~ alone, created after the catch~: read in the same block, nothing left in the bus while off.
+swl_g_catchown-libpd swl_g_catchown-pdlang: golden/libpd/swl_g_catchown.out
+	exact $@ $^
+	trace $@ $^
+
+# The own-canvas throw~ alone, created before the catch~: read in the next block, so the block it threw in the last
+# tick on stays in the bus and comes out in the first tick on again.
+swl_h_catchnext-libpd swl_h_catchnext-pdlang: golden/libpd/swl_h_catchnext.out
+	exact $@ $^
+	trace $@ $^
