@@ -58,6 +58,41 @@ by its host pid, while it runs: `perf stat -p <pid>` (or `perf record -p <pid>`)
 the container's `sh -c '...'` counts the compiles it starts from then on, and on a
 running `pdlang` (`pgrep -n -u "$(id -u)" -x pdlang`) that one compile.
 
+### A crash's or a hang's stack
+
+The image has no `gdb`, `perf`, `eu-stack` or `qemu-arm` (nor numpy), its `lldb`
+does not start (`libpython3.14.so.1.0` is missing), and `ci/container.sh` adds no
+`SYS_PTRACE`: no debugger runs inside the container. Two ways work:
+
+- A running (hung or slow) `pdlang`: the host's `eu-stack -n 100000 -p <pid>`, the
+  host pid as above. It attaches across the container (same uid) and prints each
+  thread's frames; the `pdlang` frames are named (Rust's mangled names: the driver's
+  `main_entry` thread joins the compile thread, whose frames show where the
+  compiler is), the image's libc frames are bare addresses (the host does not see
+  the container's libraries), and it exits 1 for those.
+- A crash in an external through the shim (`externals/shim/pdshim.c`, as the
+  descriptor generator `harness/ext_descgen.py` runs it): build the generator's
+  driver `harness/ext_descgen_driver.c`, the shim and the external with
+  AddressSanitizer, the flags `harness/ext_descgen.py` `build_class` uses plus
+  `-g -O1 -fsanitize=address -fno-omit-frame-pointer` on each compile and
+  `-fsanitize=address` on the link, all inside the image (`ci/container.sh run sh
+  <script>`, from the worktree root):
+
+      SAN="-g -O1 -fsanitize=address -fno-omit-frame-pointer"
+      cc -std=c99 $SAN -Wall -DPDSHIM_DESCRIBE -I externals/include -c externals/shim/pdshim.c -o shim.o
+      cc $SAN -w -DPD -Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc \
+        -Dfree=pdlang_ext_free -I externals/include -c <external.c> -o ext.o
+      cc -std=c99 $SAN -Wall -I externals/include -DPDSHIM_DESCRIBE "-DDRV_SETUPS=X(<name>_setup)" \
+        -c harness/ext_descgen_driver.c -o drv.o
+      cc -fsanitize=address drv.o ext.o shim.o -lm -o drv
+      printf 'reset 48000 64 0\nsetup\nnew <class>\n' | ./drv
+
+  (the driver's script commands: its header). A crash prints ASan's report with
+  each frame's file and line, the external's, the shim's and the driver's (an
+  external that calls `gensym(NULL)` from its constructor: `#1 gensym
+  externals/shim/pdshim.c:628`, `#2 <class>_new <external.c>:<line>`, `#3 call_new
+  externals/shim/pdshim.c`, ..., `main harness/ext_descgen_driver.c`).
+
 ## Test
 
 Run these from the root of the checkout. Each prints a short summary and the path
