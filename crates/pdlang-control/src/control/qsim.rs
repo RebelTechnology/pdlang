@@ -265,6 +265,24 @@ pub(super) fn pd_floatinlet_wrong_words(sel: &str) -> Vec<String> {
         .collect()
 }
 
+/// The cases of the `route` that stands for Pd's float inlet in the pd modes' midiout text (`PD_LIB_MIDIOUT`).
+const PD_FLOAT_INLET_CASES: [&str; 4] = ["bang", "symbol", "float", "list"];
+
+/// The case outlet (the `list` case) a message takes at the `route` standing for Pd's float inlet
+/// ([`QSim::pd_float_inlet_route`]) where Pd's float inlet and Pd's `route` disagree: an empty list and a list of
+/// one symbol. The float inlet's class has no bang or symbol method, so `pd_defaultlist` (src/m_class.c at f009fd8d)
+/// hands both to its anything method, `inlet_wrong`, with the selector `list`; Pd's `route_list` reads them as a
+/// bang and a symbol. `None`: any other message, which the `route` rule routes as Pd's float inlet does.
+fn pd_float_inlet_list_case(n: &Node, msg: &[QAtom]) -> Option<usize> {
+    match msg {
+        [QAtom::Sym(s)] | [QAtom::Sym(s), QAtom::Sym(_) | QAtom::Id(_)] if s == "list" => n
+            .args
+            .iter()
+            .position(|a| matches!(a, Arg::Sym(c) if c == "list")),
+        _ => None,
+    }
+}
+
 /// Can the pd-mode value cell `node` (stored value `init` at creation), made from a box of class `f` / `float`, be a
 /// value GUI's cell rather than the user's own box? `desugar_gui` makes an unnamed `floatatom` a plain `f` and an
 /// unnamed `nbx`, slider, radio or `knob` a `float 0`, each marked by a comment ([`super::desugar::is_gui_cell`]); a
@@ -6602,6 +6620,42 @@ impl<'a> QSim<'a> {
             && matches!(self.origin.get(&n.index), Some((_, c)) if c == "sel" || c == "select" || c == "route")
     }
 
+    /// Is `n` the `__switchcase` of the port inlet's `[route bang symbol float list]` in the pd modes' midiout text
+    /// (`PD_LIB_MIDIOUT`), which stands for Pd's float inlet (`floatinlet_new`, src/m_obj.c at f009fd8d)? Any other
+    /// `route` of the same text keeps Pd's `route` rule.
+    fn pd_float_inlet_route(&self, n: &Node) -> bool {
+        self.p.compat.follows_pd()
+            && matches!(self.origin.get(&n.index), Some((_, c)) if c == "midiout")
+            && n.args.len() == PD_FLOAT_INLET_CASES.len()
+            && n.args
+                .iter()
+                .zip(PD_FLOAT_INLET_CASES)
+                .all(|(a, c)| matches!(a, Arg::Sym(s) if s == c))
+    }
+
+    /// Case outlet `i` of the `__switchcase` `n` of a symbol `route` sends `msg` through its `__slice`, passed by:
+    /// `msg` is what Pd's outlet sends.
+    fn pd_route_case_q(
+        &mut self,
+        n: &Node,
+        i: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let dsts = self.out.get(&(n.index, i)).cloned().unwrap_or_default();
+        for (d, _) in dsts {
+            if self.node(d)?.name != super::HV_SLICE {
+                return Err(cerr(
+                    n,
+                    "a `route` case outlet without its `__slice` (internal)",
+                ));
+            }
+            self.emit(d, 0, msg, out, depth + 1)?;
+        }
+        Ok(())
+    }
+
     /// The generated `cSwitchcase_*_onMessage` (ControlSwitchcase.get_C_impl).
     fn switchcase(
         &mut self,
@@ -6629,6 +6683,11 @@ impl<'a> QSim<'a> {
             }
             _ => msg,
         };
+        if route && self.pd_float_inlet_route(n) {
+            if let Some(i) = pd_float_inlet_list_case(n, msg) {
+                return self.pd_route_case_q(n, i, msg, out, depth);
+            }
+        }
         // A `list` message into a pd-mode user `route` of float cases is Pd's `route_list` on its atoms
         // (`Sim::prim`'s rule): the empty list is rejected as a bang, and a list whose first atom is a float is
         // matched as that float list is.

@@ -1276,8 +1276,12 @@ pub(super) const PD_LIB_POLYTOUCHOUT: &str = r#"#N canvas 259 393 278 331 10;
 /// leaves the port, `<sel>` being `bang`, `symbol`, `list` (a list of two or more atoms, `pd_defaultlist`,
 /// src/m_class.c) or an anything's selector. The `[route bang symbol float list]` before the `[f \$1]` posts the first
 /// three, passes a float (or `list 7`, which `route` reads as a float) to the store, and its reject outlet, an
-/// anything, posts its selector as the data inlet does. `route` reads an empty list as a bang and a one-symbol list
-/// (`list foo`) as a symbol, as Pd's does, so those post `'bang'` and `'symbol'` where Pd posts `'list'`.
+/// anything, posts its selector as the data inlet does. The float inlet has no bang or symbol method, so Pd hands an
+/// empty list and a one-symbol list (`list foo`) to `inlet_wrong` as `list` (`pd_defaultlist`, src/m_class.c), where
+/// Pd's `route` reads them as a bang and a symbol: the run-time queue, on which midiout builds, sends both out of
+/// this `route`'s `list` case (`QSim::pd_float_inlet_route`, qsim.rs), so they post `'list'`; any other `route`
+/// keeps Pd's rule. The queue holds a list object's output of no atoms as a bang and of one symbol as `symbol foo`
+/// (a `[list]` fed a bang or `list foo`), so those still post `'bang'` and `'symbol'`.
 pub(super) const PD_LIB_MIDIOUT: &str = r#"#N canvas 1026 489 417 247 10;
 #X obj 56 22 inlet data;
 #X obj 160 22 inlet port;
