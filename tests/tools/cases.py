@@ -542,9 +542,21 @@ def make_vars(rows, paths):
     return "\n".join(lines) + "\n"
 
 
+def rows_with_check(rows, check):
+    """-> [(row, args, file:line)] of each check named `check` (a tests/checks/ name: `snr`, `trace`, ...) of `rows`,
+    in row order; a row with that check twice gives two entries."""
+    return [(row, args, where) for row, _, checks in rows for c, args, where in checks if c == check]
+
+
 if __name__ == "__main__":
     args = sys.argv[2:]
-    match = None
+    match = check = None
+    if sys.argv[1] == "--rows-with-check":
+        # --rows-with-check CHECK [--match PATTERNS] FILE...: each row (derived ones too) with check CHECK, one line
+        # `<row><TAB><its args><TAB><file:line>`; exit 1 with a note when no row has it.
+        if not args:
+            sys.exit("usage: cases.py --rows-with-check CHECK [--match PATTERNS] cases/*.mk")
+        check, args = args[0], args[1:]
     if args[:1] == ["--match"]:
         match, args = args[1], args[2:]
     rows, _ = read(args, derived=True)
@@ -558,6 +570,12 @@ if __name__ == "__main__":
         print(" ".join(str(n) for n in sorted({n for _, b in host_blocks(args).values() for n in b or []})))
     elif sys.argv[1] == "--rows":
         print(" ".join(r for r, _, _ in rows))
+    elif check is not None:
+        found = rows_with_check(rows, check)
+        for row, cargs, where in found:
+            print(f"{row}\t{' '.join(shlex.quote(a) for a in cargs)}\t{where}")
+        if not found:
+            sys.exit(f"cases.py: no row has the check {check!r} (the checks: the files of tests/checks/)")
     elif sys.argv[1] == "--derived-mk":
         sys.stdout.write(make_rules(rows, written) + make_vars(written + rows, args))
     else:

@@ -220,6 +220,8 @@ quick () {
   sh "$ROOT/tests/tools/test_irpipe.sh" || fail "tests/tools/test_irpipe.sh failed"
   say "harness self-test (tests/tools/test_irlint.sh: irlint.sh's clean / lint / verify / refused verdicts, build flags and --known, on committed modules through a fake pdlang)"
   sh "$ROOT/tests/tools/test_irlint.sh" || fail "tests/tools/test_irlint.sh failed"
+  say "harness self-test (tests/tools/test_cases.py: cases.py --rows-with-check on a fabricated row file)"
+  python3 "$ROOT/tests/tools/test_cases.py" || fail "tests/tools/test_cases.py failed"
   say "harness self-test (harness/test_mkprobe.py: mkprobe.py rebuilds six committed probes from specs, one with an #A record, one with an array, two with sub-patches, + the \$<n>, comma and semicolon escapes, raw records' box indices, sub-patch ports and its errors; a comma box and a raw-record probe read back through the debug pdlang)"
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   say "harness self-test (harness/test_blockers.py: blockers.py's error parser, node -> canvas / box map, neutralisation and loop stop rules on a fake pdlang)"
