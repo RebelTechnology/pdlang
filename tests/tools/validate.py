@@ -42,7 +42,8 @@ Fails (exit 1) when
   tests/checks/_tol.py), and its patch has a libpd or pdlang row (cases.inexact_rows); an ORACLE_C value is one or
   more `<setup>=<source.c>` items of distinct setups, each source a file by a path relative to the root, its patch
   has a libpd or pdlang row, no HOST_GUI or HOST_MIDI argument and no host-block row (those goldens are other
-  oracles'); an ORACLE_INC value is folders by paths relative to the root;
+  oracles'); an ORACLE_INC value is folders by paths relative to the root; an ORACLE_SHARED value is one or more
+  distinct files by paths relative to the root, its patch has an ORACLE_C argument;
 - a tests/patches/<family>/<patch>.gui file (tests/gui_events.h) has no patch beside it, is empty, or has a line not
   in its form;
 - a row names golden/libpd-gui/<patch>.out but is not a libpd or pdlang row of its own HOST_GUI patch, or a HOST_GUI
@@ -451,6 +452,16 @@ for name in cases.ARGS:
                                   f"oracle its rows are judged against)")
             if key in hb_patches:
                 errors.append(f"{where}: {name}.{key}: the patch has a host-block row (its golden has no linked C)")
+        if name == "ORACLE_SHARED":
+            srcs = value.split()
+            if not srcs or len(set(srcs)) != len(srcs):
+                errors.append(f"{where}: {name}.{key} := {value}: not one or more distinct shared sources")
+            for src in srcs:
+                if os.path.isabs(src) or not os.path.isfile(os.path.join(root, src)):
+                    errors.append(f"{where}: {name}.{key}: {src}: no such file by a path relative to the root {root}")
+            if key not in args["ORACLE_C"]:
+                errors.append(f"{where}: {name}.{key}: the patch has no ORACLE_C argument (shared sources are linked "
+                              f"beside its classes' C)")
         if name == "ORACLE_INC":
             for d in value.split() or [""]:
                 if not d or os.path.isabs(d) or not os.path.isdir(os.path.join(root, d)):

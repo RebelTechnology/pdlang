@@ -1,8 +1,8 @@
 """Self-test of tests/tools/cases.py's `--rows-with-check CHECK [--match PATTERNS] FILE...` on a fabricated row file:
 each row with the check is listed once per check line, with its arguments and its file:line, a row group's check
 reaches every target of the group, a derived row (an hvcc-golden row's `-wasm32` copy) is listed too, `--match`
-narrows the list, and a check no row has exits 1 with a note. Run: python3 tests/tools/test_cases.py (exit 0 iff
-every case passes)."""
+narrows the list, and a check no row has exits 1 with a note; an ORACLE_SHARED argument is read as one (no error)
+and makes its patch an ARG_PATCHES one. Run: python3 tests/tools/test_cases.py (exit 0 iff every case passes)."""
 import os
 import subprocess
 import sys
@@ -10,6 +10,8 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "cases.py")
+sys.path.insert(0, HERE)
+import cases  # noqa: E402
 
 ROWS = """\
 pa-libpd pa-pdlang: golden/libpd/pa.out
@@ -22,6 +24,15 @@ pb-libpd: golden/libpd/pb.out
 pc-hvcc: golden/hvcc/pc.out
 \tsnr $@ $^ 90
 \tsnr $@ $^ 60 --channel 1
+"""
+
+# A row file of another repository's classes with a shared source of helpers they call.
+EXT_ROWS = """\
+EXT_PATH.pe := descriptors
+ORACLE_C.pe := a_setup=src/a.c
+ORACLE_SHARED.pe := src/shared/a.c src/shared/b.c
+pe-libpd pe-pdlang: golden/libpd-c/pe.out
+\texact $@ $^
 """
 
 
@@ -70,6 +81,17 @@ def main():
                   "no row has the check 'spectral'" in err, f"rc={rc} out={out!r} err={err!r}")
             rc, out, err = run("--rows-with-check")
             check("no CHECK: exit 1 with the usage", rc == 1 and "usage:" in err, f"rc={rc} err={err!r}")
+            ext = os.path.join(t, "cases", "ext.mk")
+            with open(ext, "w") as f:
+                f.write(EXT_ROWS)
+            got, errs = cases.arguments([ext])
+            check("ORACLE_SHARED: an argument, its value the shared sources", errs == [] and
+                  got["ORACLE_SHARED"].get("pe", ("", ""))[0] == "src/shared/a.c src/shared/b.c",
+                  f"errors={errs!r} value={got['ORACLE_SHARED']!r}")
+            rc, out, err = run("--derived-mk", "cases/ext.mk")
+            arg_line = [line for line in out.splitlines() if line.startswith("ARG_PATCHES :=")]
+            check("ORACLE_SHARED: its patch is an ARG_PATCHES one", rc == 0 and arg_line == ["ARG_PATCHES := pe"],
+                  f"rc={rc} out={out!r} err={err!r}")
         finally:
             os.chdir(env_cwd)
     print(f"tests/tools/test_cases.py: {bad} failure(s)")

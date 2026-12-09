@@ -279,6 +279,14 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   - `ORACLE_INC.<name> := <folder>...`: the include folders, relative to `ROOT_DIR`, of both sides' builds of a
     patch's `ORACLE_C` sources (first on the include path); its key may be the row file's own family, as
     `RECEIVE_ALL`'s. `make validate` fails on a folder that is not one under `ROOT_DIR`.
+  - `ORACLE_SHARED.<patch> := <source.c>...`: the library's shared sources, relative to `ROOT_DIR`, that the
+    patch's `ORACLE_C` classes call (helpers defining no setup: ELSE's `random.c`, `buffer.c`, a manifest's `shared`
+    lines). Each is compiled once and linked beside the classes into the oracle, into `tools/render.sh`'s native
+    link (built with `-ffunction-sections -fdata-sections` and linked with `-Wl,--gc-sections`, so a helper that
+    calls what the shim does not define, a Pd array's, drops out when no class reaches it) and, as `--shared`, into
+    the patch's `EXT_LIB` library (its native and wasm32 links then with `-Wl,--gc-sections` too). A patch's own
+    argument only, so only its golden's key holds the sources. `make validate` fails on a source that is no file
+    under `ROOT_DIR`, a source named twice, and on the argument for a patch with no `ORACLE_C` argument.
   - `ARM_CPU.<patch> := cortex-m7`: the patch's hvcc-golden row also derives `<patch>-hvcc-thumbv7em-m7`, its
     thumbv7em build with `-mcpu=cortex-m7`, linked with `host.c` by `arm-none-eabi-gcc` for the Cortex-M7
     (`-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs`, OwlProgram's OWL3 flags), never
@@ -623,7 +631,7 @@ absolute path:
 | `PATCHES_DIR` | the patches, `<family>/<patch>.pd`, with their `.events` / `.gui` files | `tests/patches` |
 | `DEVIATIONS` | the deviations file | `tests/deviations.tsv` |
 | `CHECKS_DIR` | the check scripts | `tests/checks` |
-| `ROOT_DIR` | the folder the arguments' relative paths are relative to (`EXT_PATH`, `ORACLE_C`, `ORACLE_INC`; a `PROVENANCE` file beside `DEVIATIONS`) | the repository root |
+| `ROOT_DIR` | the folder the arguments' relative paths are relative to (`EXT_PATH`, `ORACLE_C`, `ORACLE_INC`, `ORACLE_SHARED`; a `PROVENANCE` file beside `DEVIATIONS`) | the repository root |
 
 A run that sets them runs the rows they hold and only those, with this tree's tools, oracles and checks: another
 repository keeps a family of rows (its row file, its patches folder, an empty deviations file) and runs them with
@@ -642,7 +650,8 @@ patches, written by their `scripts/gen_suite.py` into `tests/suite/` (each patch
 `exact` and `trace` against `golden/libpd-c/`; a probe that sends a C external a method call a `refused` row; a
 `tests/lib` patch's `EXT_LIB` rows, below), and run them with their `make suite` (their README), which the tier runs. An `EXT_LIB` patch with an `ORACLE_C`
 argument links, in place of `libpdlang_ext.a`, a library of its `ORACLE_C` classes (`externals/build.sh <target>
-<dir> --classes`, with its `ORACLE_INC` folders: `$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and the shim alone
+<dir> --classes`, with its `ORACLE_INC` folders and its `ORACLE_SHARED` sources as `--shared`:
+`$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and the shim alone
 (`externals/build.sh --shim-only`, `$BUILD/extshim/<target>/libpdlang_shim.a`), as a user of another library links
 it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
 hand, from this tree, with the repository mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE`

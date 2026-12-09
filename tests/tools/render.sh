@@ -168,6 +168,11 @@ if [ -n "$EXT_LIB" ]; then
     wasm32) extlink=-lsetjmp ;;
     thumbv7em) extlib="-fmath=host -fprecision=single -emit-header" extlink=-Wl,--gc-sections ;;
   esac
+  # a library with shared sources (ORACLE_SHARED) holds helpers that call what the shim does not define (a Pd array's):
+  # the link drops those its classes do not reach
+  if [ -n "$ORACLE_SHARED" ] && [ "$target" != thumbv7em ]; then
+    extlink="$extlink -Wl,--gc-sections"
+  fi
 fi
 # The settings tests/rules.mk passes (header): each one missing is named, and nothing is compiled.
 missing=
@@ -277,6 +282,20 @@ elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     $tcc -w -DPD $flags $inc -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
     ext="$ext $base.ext_$s.o"
   done
+  # The patch's shared sources (ORACLE_SHARED, absolute: the helpers its classes call, as the oracle links them), each
+  # function in a section of its own and the link with -Wl,--gc-sections, so a helper that calls what the shim does not
+  # define (buffer.c's Pd array functions) is dropped when no class reaches it.
+  n=0
+  for src in $ORACLE_SHARED; do
+    n=$((n + 1))
+    # shellcheck disable=SC2086
+    $tcc -w -DPD -O2 -ffunction-sections -fdata-sections $inc -I "$root/externals/include" -c "$src" \
+      -o "$base.shared_$n.o" || exit 1
+    ext="$ext $base.shared_$n.o"
+  done
+  if [ -n "$ORACLE_SHARED" ]; then
+    ext="$ext -Wl,--gc-sections"
+  fi
 fi
 # A patch with a load-time `soundfiler read` the object does not embed imports `pdlang_host_load`: link the reference
 # host's (examples/host-c/pdlang_soundfile.c), as harness/plibpd.py's `host_load_objects` does. It reads
