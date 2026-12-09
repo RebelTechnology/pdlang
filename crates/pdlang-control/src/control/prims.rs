@@ -296,6 +296,16 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
         let mut init = Vec::with_capacity(a.values.len());
         for v in &a.values {
             let x: f64 = v.parse().unwrap_or(f64::NAN);
+            if !x.is_finite() && patch.compat.follows_pd() {
+                // Pd reads a word (`inf`, `nan`) as a symbol, which `garray_list` (`src/g_array.c`) stores as 0
+                // (`atom_getfloat`); a number past the float range is read as an infinity.
+                return Err(format!(
+                    "{}: {} `{}`: the `#A` value `{}` is not a finite number: vanilla Pd stores 0 for a word such \
+                     as `inf` or `nan` and an infinity for a number past the float range, which pdlang's control \
+                     tables do not take",
+                    a.at, TABLE_REFUSAL, name, v
+                ));
+            }
             if !x.is_finite() {
                 return Err(format!(
                     "{}: {} `{}`: the `#A` value `{}` is not finite (hvcc writes `{{float(v)}}f` into \
@@ -374,6 +384,16 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
         let len = match n.args.get(1) {
             None => 0u64,
             Some(Arg::Num(v)) if v.is_finite() && *v >= 0.0 && v.fract() == 0.0 => *v as u64,
+            // Pd's `table_new` (`src/x_array.c`) passes its float size to an int parameter (truncated toward
+            // zero) and makes a size below 1 a table of 100 elements.
+            Some(_) if patch.compat.follows_pd() => {
+                return Err(format!(
+                    "{}: {} `{}`: a `table` size that is not a non-negative integer is not supported in libpd / \
+                     pdlang mode (vanilla Pd truncates a size toward zero and makes a size below 1 a table of 100 \
+                     elements)",
+                    at, TABLE_REFUSAL, name
+                ))
+            }
             Some(_) => {
                 return Err(format!(
                     "{}: {} `{}`: a `table` size that is not a non-negative integer is not \

@@ -9,6 +9,7 @@ use super::{
     queue_tabread, queue_tabwrite, table_defs, tgl_names_empty, uses_control_tables, Arg, Edge,
     HashMap, Node, NodeKind, Patch, SynOrigin, TObj, Tmpl, LIB_BANG, LIB_DEL, LIB_DELAY, LIB_LINE,
     LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL,
+    QUEUE_PIPE_ARGS_PD_REFUSAL,
 };
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
@@ -575,6 +576,10 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                     PD_TIMER_TEXT.replace("__pd_timer;", &format!("__pd_timer {unit:?};"))
                 };
                 lib_template(&text, &xl)?
+            }
+            // A pd-mode `pipe` of several slots is Pd's object, not libs/pd/pipe.pd of one delay arg.
+            (Some(_), _) if x.name == "pipe" && p.compat.follows_pd() && xl.args.len() > 1 => {
+                return Err(cerr(&x, QUEUE_PIPE_ARGS_PD_REFUSAL));
             }
             (Some(src), _) => lib_template(src, &xl)?,
             // A pd-mode `symbol` is Pd's, a cell holding a run-time symbol (symvals.rs).

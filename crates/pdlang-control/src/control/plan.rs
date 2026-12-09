@@ -35,9 +35,11 @@ use super::{
     MIDI_OUT_SIGNAL_REFUSAL, MIDI_RECV_SIGNAL_REFUSAL, MIDI_SEND_SIGNAL_REFUSAL,
     MIDI_SIGNAL_REFUSAL, NESTED_INDEX_BASE, PD_TABLIST_INDEX_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
     PD_TABLIST_READ_REFUSAL, PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, QUEUE_REFUSES_IT, SEQ_REFUSAL,
-    SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL, SIGCTL_MANY_REFUSAL,
-    SIGCTL_THR_OUT_REFUSAL, STATIC_RUNTIME_TIMED_REFUSAL, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
-    TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
+    SIGCTL_ARGS_REFUSAL, SIGCTL_INLET_REFUSAL, SIGCTL_LET_ORDER_REFUSAL,
+    SIGCTL_LET_ORDER_REFUSAL_PD, SIGCTL_MANY_REFUSAL, SIGCTL_MANY_REFUSAL_PD,
+    SIGCTL_THR_OUT_REFUSAL, STATIC_RUNTIME_TIMED_REFUSAL, SYMBOL_HASH_ARG_REFUSAL,
+    SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL, TIMED_TIMER_ARGS,
+    VCF_Q_STATIC_REFUSAL,
 };
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
@@ -159,6 +161,7 @@ impl ControlPlan {
                                 super::with_max_message_depth(depth, || {
                                     Self::build_on_stack(patch)
                                         .map_err(|e| Self::pd_garray_method_err(patch, e))
+                                        .map_err(|e| Self::pd_mode_text(patch, e))
                                         .and_then(|p| Self::check_pd_table_lists(patch, p))
                                 })
                             })
@@ -248,6 +251,17 @@ impl ControlPlan {
     /// A patch that no route builds and that sends a `garray` method message to a table's name: the queue's refusal
     /// of that message (prims.rs, "Pd's `garray` method messages") when it has one, so the diagnostic names the
     /// selector rather than the first refusal of the route the patch took; else the route's refusal `e`.
+    /// A refusal made where the patch's mode is not in scope (a host parameter declaration read by
+    /// [`super::extern_decl`], a `symbol` hash refused by the simulation), in libpd / pdlang mode given the reason
+    /// that states what vanilla Pd does. The routes read the refusal's text as made, so only the reported text moves.
+    fn pd_mode_text(patch: &Patch, e: String) -> String {
+        if !patch.compat.follows_pd() {
+            return e;
+        }
+        super::extern_decl_text(e, true)
+            .replace(SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD)
+    }
+
     fn pd_garray_method_err(patch: &Patch, e: String) -> String {
         if !patch.compat.follows_pd() || !uses_control_tables(patch) || !pd_sends_to_table(patch) {
             return e;
@@ -322,7 +336,14 @@ impl ControlPlan {
         if let Some(n) = patch.nodes.iter().find(|n| {
             n.kind == NodeKind::Object && n.name == "inlet~" && patch.nesting.contains_key(&n.index)
         }) {
-            return Err(cerr(n, SIGCTL_LET_ORDER_REFUSAL));
+            return Err(cerr(
+                n,
+                if patch.compat.follows_pd() {
+                    SIGCTL_LET_ORDER_REFUSAL_PD
+                } else {
+                    SIGCTL_LET_ORDER_REFUSAL
+                },
+            ));
         }
         // In a patch that uses control tables, every table declaration is checked as
         // hvcc builds it (a second table of one name, an `@hv_table` name that is not
@@ -2072,7 +2093,11 @@ impl ControlPlan {
                 } else {
                     snaps.iter().copied().find(nested).unwrap_or(snaps[1])
                 },
-                SIGCTL_MANY_REFUSAL,
+                if patch.compat.follows_pd() {
+                    SIGCTL_MANY_REFUSAL_PD
+                } else {
+                    SIGCTL_MANY_REFUSAL
+                },
             ));
         }
         let snaps = snapshot_signal_order(patch, &snaps);

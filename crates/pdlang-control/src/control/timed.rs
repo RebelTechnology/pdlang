@@ -14,6 +14,10 @@ use super::{
 #[path = "thset_tests.rs"]
 mod thset_tests;
 
+#[cfg(test)]
+#[path = "pdtext_tests.rs"]
+mod pdtext_tests;
+
 /// The TIMED static class runs on the pre-queue control
 /// schedule ([`Sim`], a `Patch`), BEFORE the run-time queue's bodies exist, so it never meets a [`QStmt::Loop`] in
 /// the real pipeline. For symmetry with the other flat-body analyses (work point 3) it still REFUSES a body holding a
@@ -102,12 +106,17 @@ pub(crate) const TIMED_TIMER_ARGS: &str =
 pub(crate) const TIMED_PIPE_ARGS: &str =
     "a `pipe` with more than one creation arg (Pd's typed pipe; \
      hvcc's libs/pd/pipe.pd keeps only `$1`) is not supported";
+/// [`TIMED_PIPE_ARGS`] in libpd / pdlang mode: Pd's `pipe_new` (`src/x_time.c`) takes the last creation arg as the
+/// delay and makes one slot, with an outlet of its own, of each arg before it.
+pub(crate) const TIMED_PIPE_ARGS_PD: &str = "a `pipe` with more than one creation arg is not built on the \
+     timed schedule in libpd / pdlang mode (vanilla Pd's `pipe` takes its last arg as the delay and each arg before \
+     it as one slot with an outlet of its own: a float, or `s` / `p` for a symbol / pointer)";
 pub(crate) const TIMED_BOUND_REFUSAL: &str = "the timed schedule is too large to tabulate (more \
      sample-rate-dependent orderings, print events or dispatches than pdlang's static table \
      holds) and needs the run-time queue";
 pub(crate) const TIMED_INLET_REFUSAL: &str = "has no such inlet on the timed path";
 
-const TIMED_NEW: [&str; 16] = [
+const TIMED_NEW: [&str; 17] = [
     // pd mode's `pipe` (never produced in hvcc mode).
     PD_PIPE_MSG_REFUSAL,
     TIMED_QUEUE_REFUSAL,
@@ -120,6 +129,7 @@ const TIMED_NEW: [&str; 16] = [
     TIMED_TIMER_OUT,
     TIMED_TIMER_ARGS,
     TIMED_PIPE_ARGS,
+    TIMED_PIPE_ARGS_PD,
     TIMED_BOUND_REFUSAL,
     TIMED_INLET_REFUSAL,
     // Reported from the timed path too (makenote / random in a timed patch).
@@ -146,6 +156,13 @@ pub(crate) const SYMBOL_HASH_ARG_REFUSAL: &str =
     "a `symbol` whose creation arg is a symbol: hvcc's \
      `__var` stores it as a hash and outputs that hash, which pdlang \
      does not lower, so it is not supported (a numeric arg is lowered)";
+/// [`SYMBOL_HASH_ARG_REFUSAL`] in libpd / pdlang mode, where a `symbol <word>` that feeds only `list store` messages
+/// is still carried as a hash: Pd's `symbol` (`src/x_connective.c`) outputs the word itself, so a
+/// `list store` holding it outputs `symbol <word>`.
+pub(crate) const SYMBOL_HASH_ARG_REFUSAL_PD: &str =
+    "a `symbol` whose creation arg is a symbol, into a `list store` \
+     message: vanilla Pd outputs the word itself (the `list store` then outputs `symbol <word>`), but pdlang \
+     stores it as a hash, which it lowers only as a `list store` `send` name, so it is not supported";
 /// hvcc's `depth * 1000 - instance` priority stops ordering by depth past 1000 receivers.
 pub(crate) const LOADBANG_1000_REFUSAL: &str =
     "several loadbangs in a patch of 1000 or more objects: \
@@ -324,6 +341,13 @@ pub(crate) const SIGCTL_MANY_REFUSAL: &str =
     "more than one `snapshot~` / more than one `threshold~` in a \
      patch: the order of their outputs within one sample follows hvcc's signal-function order, \
      which pdlang does not model";
+/// [`SIGCTL_MANY_REFUSAL`] in libpd / pdlang mode: Pd's `snapshot~` outputs, when banged, the sample its DSP routine
+/// last stored (`snapshot_tilde_bang`), and `threshold~` outputs from a clock its DSP routine sets (`src/d_ctl.c`).
+pub(crate) const SIGCTL_MANY_REFUSAL_PD: &str =
+    "more than one `snapshot~` (one of them in a sub-patch) / more \
+     than one `threshold~` in a patch: a vanilla Pd `snapshot~`, when banged, outputs at once the last sample of the \
+     previous DSP block, in message order, and a `threshold~` outputs from a clock its DSP routine sets; pdlang does \
+     not model the order of their outputs within one sample in such a patch";
 pub(crate) const SIGCTL_SNAP_OUT_REFUSAL: &str =
     "a `snapshot~` output that reaches anything but a \
      `print` inlet directly: its value is a run-time signal sample (like `timer`'s)";
@@ -341,9 +365,16 @@ pub(crate) const SIGCTL_INLET_REFUSAL: &str =
      than its left (signal) inlet";
 pub(crate) const SIGCTL_LET_ORDER_REFUSAL: &str = "a message into a sub-patch `inlet~` that has no signal \
      connection while its left outlet is connected: whether hvcc sends the message there is not modelled";
-pub(super) const SIGCTL_NEW: [&str; 7] = [
+/// [`SIGCTL_LET_ORDER_REFUSAL`] in libpd / pdlang mode: Pd's `inlet~` passes a message out of its right outlet
+/// (`src/g_io.c` `vinlet_fwd`).
+pub(crate) const SIGCTL_LET_ORDER_REFUSAL_PD: &str = "a message into a sub-patch `inlet~` that has no \
+     signal connection while its left outlet is connected: vanilla Pd's `inlet~` passes the message out of its right \
+     outlet, a sub-patch shape pdlang does not build in libpd / pdlang mode";
+pub(super) const SIGCTL_NEW: [&str; 9] = [
     SIGCTL_LET_ORDER_REFUSAL,
+    SIGCTL_LET_ORDER_REFUSAL_PD,
     SIGCTL_MANY_REFUSAL,
+    SIGCTL_MANY_REFUSAL_PD,
     SIGCTL_SNAP_OUT_REFUSAL,
     SIGCTL_THR_OUT_REFUSAL,
     SIGCTL_ARGS_REFUSAL,
@@ -388,6 +419,7 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, String> {
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
         [Arg::Sym(_)] if patch.compat.follows_pd() => Ok(0.0),
         [Arg::Sym(_)] => Err(cerr(n, "the pipe delay arg is not a number")),
+        _ if patch.compat.follows_pd() => Err(cerr(n, TIMED_PIPE_ARGS_PD)),
         _ => Err(cerr(n, TIMED_PIPE_ARGS)),
     }
 }

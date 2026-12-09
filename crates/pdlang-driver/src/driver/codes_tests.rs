@@ -282,3 +282,105 @@ fn a_diagnostic_with_another_code_keeps_it() {
     let d = super::diag::Diagnostic::error("p.pd", "refused", "something no rule names");
     assert_eq!(codes::assign(d).code, FALLBACK);
 }
+
+/// Refusals whose libpd / pdlang-mode text states vanilla Pd's outcome where hvcc mode names hvcc's reading: each
+/// patch's first error carries the same code in every mode, and in the pd modes names no hvcc, libs/, Python or hv2ir.
+#[test]
+fn a_pd_mode_reason_keeps_the_hvcc_mode_code() {
+    const H: &str = "#N canvas 0 0 600 400 10;\n";
+    const TONE: &str = "#X obj 300 300 osc~ 440;\n#X obj 300 340 dac~;\n";
+    let cases: [(&str, String); 9] = [
+        (
+            "host-parameter",
+            format!("{H}#X obj 10 10 r foo @hv_param 0 inf 0.5;\n#X obj 10 40 print out;\n#X connect 0 0 1 0;\n"),
+        ),
+        (
+            "bad-argument",
+            format!(
+                "{H}#X obj 10 10 loadbang;\n#X obj 10 25 metro 10;\n#X msg 10 40 2;\n#X obj 10 70 pipe 0 0 100;\n\
+                 #X obj 10 100 sig~;\n#X obj 100 100 print o;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 5 0;\n\
+                 #X connect 4 0 6 0;\n"
+            ),
+        ),
+        (
+            "bad-argument",
+            format!(
+                "{H}#X obj 10 10 loadbang;\n#X msg 10 40 7;\n#X obj 10 70 pipe 0 5;\n#X obj 10 100 print;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n"
+            ),
+        ),
+        (
+            "symbol-value",
+            format!(
+                "{H}#X obj 10 10 loadbang;\n#X obj 10 40 t b b;\n#X obj 10 70 symbol foo;\n#X msg 10 100 append \\$1;\n\
+                 #X obj 10 130 list store;\n#X obj 10 160 print L;\n#X msg 100 70 bang;\n#X connect 0 0 1 0;\n\
+                 #X connect 1 0 6 0;\n#X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+                 #X connect 6 0 4 0;\n#X connect 4 0 5 0;\n"
+            ),
+        ),
+        (
+            "hvcc-graph",
+            format!(
+                "{H}#X obj 20 20 loadbang;\n#X obj 120 20 phasor~ 375;\n#X obj 20 100 snapshot~;\n#X obj 20 140 print A;\n\
+                 #N canvas 0 0 300 300 sub 0;\n#X obj 20 20 inlet;\n#X obj 120 20 sig~ 1;\n#X obj 20 60 snapshot~;\n\
+                 #X obj 20 100 print B;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                 #X restore 200 100 pd sub;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                 #X connect 0 0 4 0;\n"
+            ),
+        ),
+        (
+            "hvcc-graph",
+            format!(
+                "{H}#X obj 20 20 loadbang;\n#X msg 20 50 hi;\n#N canvas 0 50 300 300 sub 0;\n#X obj 20 20 inlet~;\n\
+                 #X obj 20 100 print A;\n#X obj 120 100 print B;\n#X connect 0 1 2 0;\n#X connect 0 0 1 0;\n\
+                 #X restore 20 100 pd sub;\n#X obj 200 50 snapshot~;\n#X obj 200 80 print Z;\n#X connect 0 0 1 0;\n\
+                 #X connect 0 0 3 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n"
+            ),
+        ),
+        (
+            "mixed-inlet",
+            format!(
+                "{H}#X obj 20 20 osc~ 110;\n#X obj 120 20 osc~ 55;\n#X obj 20 100 pow~;\n#X obj 20 140 dac~;\n\
+                 #X obj 220 20 loadbang;\n#X msg 220 60 2;\n#X connect 0 0 2 0;\n#X connect 1 0 2 1;\n\
+                 #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 2 1;\n"
+            ),
+        ),
+        (
+            "bad-argument",
+            format!(
+                "{H}{TONE}#N canvas 0 22 450 278 (subpatch) 0;\n#X array ai 3 float 3;\n#A 0 1 inf 2;\n\
+                 #X coords 0 1 3 -1 200 140 1;\n#X restore 300 10 graph;\n#X obj 10 10 loadbang;\n#X msg 10 40 1;\n\
+                 #X obj 10 70 tabread ai;\n#X obj 10 100 print r;\n#X connect 0 0 1 0;\n#X connect 3 0 4 0;\n\
+                 #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n"
+            ),
+        ),
+        (
+            "bad-argument",
+            format!(
+                "{H}{TONE}#X obj 300 10 table tf 2.5;\n#X obj 10 10 loadbang;\n#X msg 10 40 1;\n\
+                 #X obj 10 70 tabread tf;\n#X obj 10 100 print r;\n#X connect 0 0 1 0;\n#X connect 3 0 4 0;\n\
+                 #X connect 4 0 5 0;\n#X connect 5 0 6 0;\n"
+            ),
+        ),
+    ];
+    for (i, (code, text)) in cases.iter().enumerate() {
+        for mode in ["libpd", "pdlang", "hvcc"] {
+            let (rc, err) = compile(
+                &format!("pdtext{i}{mode}"),
+                text,
+                &[&format!("-fcompat={mode}")],
+            );
+            assert_eq!(rc, 1, "{mode}: {err}");
+            let first = err.lines().find(|l| l.contains("error:")).unwrap_or("");
+            assert!(first.ends_with(&format!(" [{code}]")), "{mode}: {first}");
+            // The message without its code (`hvcc-graph` is a code's stable name, not a reason).
+            let msg = &first[..first.len() - code.len() - 3];
+            if mode != "hvcc" {
+                for w in ["hvcc", "libs/", "Python", "hv2ir"] {
+                    assert!(!msg.contains(w), "{mode}: `{w}` in {first}");
+                }
+            }
+        }
+    }
+}
