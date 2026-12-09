@@ -282,20 +282,26 @@ patch_host_midi = $(strip $(HOST_MIDI.$*))
 #   before the patch opens). render.sh links the same source for each of those setups the patch's build imports (a
 #   class pdlang hosts through its C externals shim), before it looks in externals/src/. ORACLE_INC.<patch or
 #   family> := <folder>...: the include folders, relative to ROOT_DIR, of both sides' builds of the sources.
+#   ORACLE_SHARED.<patch> := <source.c>...: the library's shared sources (helpers several classes call, defining no
+#   setup: a manifest's `shared` lines, ELSE's random.c), relative to ROOT_DIR, for a patch with an ORACLE_C argument
+#   whose classes call them: each compiled once into the oracle, into render.sh's native link of the patch's classes
+#   and into its EXT_LIB library (build.sh --shared); a patch's own argument only, so no other golden's key holds them.
 #   $(call oracle_c_items,<patch>) is the argument's words, oracle_c_setups the setups, oracle_c_srcs the absolute
-#   sources, oracle_c_inc the absolute include folders, oracle_c_files every file the build reads (the sources and
-#   the headers in the include folders and up to two folders below them, `#include <common/api.h>`: the golden's
-#   key).
+#   sources, oracle_c_shared the absolute shared sources, oracle_c_inc the absolute include folders, oracle_c_files
+#   every file the build reads (the sources, the shared sources and the headers in the include folders and up to two
+#   folders below them, `#include <common/api.h>`: the golden's key).
 ORACLE_C_PATCHES := $(patsubst ORACLE_C.%,%,$(filter ORACLE_C.%,$(.VARIABLES)))
 oracle_c_items = $(strip $(ORACLE_C.$(1)))
 oracle_c_setups = $(foreach i,$(call oracle_c_items,$(1)),$(firstword $(subst =, ,$(i))))
 oracle_c_srcs = $(foreach i,$(call oracle_c_items,$(1)),$(ROOT_DIR)/$(word 2,$(subst =, ,$(i))))
 oracle_c_inc = $(addprefix $(ROOT_DIR)/,$(strip $(or $(ORACLE_INC.$(1)),$(ORACLE_INC.$(call patch_family,$(1))))))
-oracle_c_files = $(call oracle_c_srcs,$(1)) $(foreach d,$(call oracle_c_inc,$(1)),$(wildcard $(d)/*.h $(d)/*/*.h \
-    $(d)/*/*/*.h))
-# render.sh's view of them: `<setup>=<absolute source>` words and the absolute include folders.
+oracle_c_shared = $(addprefix $(ROOT_DIR)/,$(strip $(ORACLE_SHARED.$(1))))
+oracle_c_files = $(call oracle_c_srcs,$(1)) $(call oracle_c_shared,$(1)) $(foreach d,$(call oracle_c_inc,$(1)), \
+    $(wildcard $(d)/*.h $(d)/*/*.h $(d)/*/*/*.h))
+# render.sh's view of them: `<setup>=<absolute source>` words, the absolute shared sources and include folders.
 patch_oracle_c = $(foreach i,$(call oracle_c_items,$*),$(firstword $(subst =, ,$(i)))=$(ROOT_DIR)/$(word 2,$(subst \
     =, ,$(i))))
+patch_oracle_shared = $(call oracle_c_shared,$*)
 patch_oracle_inc = $(call oracle_c_inc,$*)
 
 # The attributes of an hvcc golden's render, its folder's qualifiers (hvcc_goldens above): every render of the patch,
@@ -353,7 +359,7 @@ render_env = RENDER_TIMEOUT=$(RENDER_TIMEOUT) RECEIVE_ALL=$(patch_receive_all) E
     HOST_PENDING=$(patch_host_pending) HOST_MAX_ATOMS=$(patch_host_max_atoms) HOST_SEND=$(patch_host_send) \
     IR_FACTS=$(patch_ir_facts) HOST_GUI=$(patch_host_gui) GUI=$(patch_gui) WERROR='$(patch_werror)' \
     COMPILE_ONLY=$(patch_compile_only) HOST_MIDI=$(patch_host_midi) ORACLE_C='$(patch_oracle_c)' \
-    ORACLE_INC='$(patch_oracle_inc)'
+    ORACLE_SHARED='$(patch_oracle_shared)' ORACLE_INC='$(patch_oracle_inc)'
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
 # the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a
@@ -443,8 +449,9 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 # host-thumbv7em.o, never run.
 # An EXT_LIB patch with an ORACLE_C argument (another repository's classes) links, in place of libpdlang_ext.a, the
 # library of its ORACLE_C classes, extlib-c/<patch>/<target>/libpdlang_c.a (externals/build.sh --classes: the sources
-# relative to ROOT_DIR, the patch's ORACLE_INC folders, the build.sh flags of the target), and the shim alone,
-# extshim/<target>/libpdlang_shim.a (build.sh --shim-only), as a user of such a library links it; both are order-only
+# relative to ROOT_DIR, the patch's ORACLE_INC folders, its ORACLE_SHARED sources as --shared, the build.sh flags of
+# the target), and the shim alone, extshim/<target>/libpdlang_shim.a (build.sh --shim-only), as a user of such a
+# library links it (a native or wasm32 link with -Wl,--gc-sections when it has shared sources: render.sh); both are order-only
 # prerequisites of the patch's rows, the library built again when one of its sources or headers changes. A source
 # that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build here.
 EXT_DIR := $(TESTS)/../externals
@@ -468,7 +475,8 @@ extlib-c/%/$(1)/libpdlang_c.a: $$(EXT_SRC)
 	@printf '%s\n' $$(foreach i,$$(call oracle_c_items,$$*),$$(firstword $$(subst =, ,$$(i))):$$(word 2,$$(subst =, \
 	    ,$$(i)))) > $$(dir $$@)classes.in
 	@WASI_SDK=$$(WASI_SDK) ARM_GNU_BIN=$$(ARM_GNU_BIN) sh $$(EXT_DIR)/build.sh $(1) $$(dir $$@) --classes \
-	    $$(dir $$@)classes.in --src $$(ROOT_DIR) $$(addprefix --inc ,$$(call oracle_c_inc,$$*)) --lib pdlang_c \
+	    $$(dir $$@)classes.in --src $$(ROOT_DIR) $$(addprefix --inc ,$$(call oracle_c_inc,$$*)) \
+	    $$(addprefix --shared ,$$(ORACLE_SHARED.$$*)) --lib pdlang_c \
 	    > $$(dir $$@)build.log 2>&1 || { cat $$(dir $$@)build.log >&2; grep '^fail' $$(dir $$@)classes.txt >&2; \
 	    echo "$$@: externals/build.sh $(1) --classes failed" >&2; rm -f $$@; exit 1; }
 endef
@@ -595,19 +603,24 @@ golden/libpd-midi/%.verify: golden/libpd-midi/%.out %.pd | libpd_render_midi
 # The goldens of an ORACLE_C patch's rows (above): the linked-C oracle, oracle/libpd_c.c, which includes libpd_render.c
 # unchanged and calls each setup of ORACLE_C_SETUPS (`X(<setup>) ...`, -D) right after libpd_init(), before the patch
 # opens, with libpd's print hook still the start-up one (a setup's console posts are no part of the patch's trace). A
-# binary per patch, oracle-c/<patch>/libpd_render_c, with the patch's sources built by $(CC) -O2 -DPD (Pd's own build
-# of an external defines PD) against libpd's headers and the ORACLE_INC folders, and its golden folder,
-# golden/libpd-c/. The golden's key holds the oracle's files, the sources and the include folders' headers; only these
+# binary per patch, oracle-c/<patch>/libpd_render_c, with the patch's sources and its ORACLE_SHARED sources (each
+# once, linked beside the classes) built by $(CC) -O2 -DPD (Pd's own build of an external defines PD) against libpd's
+# headers and the ORACLE_INC folders, and its golden folder, golden/libpd-c/. The golden's key holds the oracle's
+# files, the sources, the shared sources and the include folders' headers; only these
 # goldens list them, so the libpd goldens' keys do not move with them. Rendered twice and kept only when both agree, as
 # a libpd golden; golden-check renders each again.
 C_ORACLE := $(TESTS)/oracle/libpd_c.c $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h
 oracle_c_cc = $(CC) -O2 -w -DPD -I$(LIBPD)/include/libpd $(addprefix -I,$(call oracle_c_inc,$*))
+# the object of the shared source $(s) (relative to ROOT_DIR), named by its path: shared_src_shared_random.o
+oracle_shared_o = shared_$(subst /,_,$(basename $(s))).o
 oracle-c/%/libpd_render_c: $(C_ORACLE) $(LIBPD)/lib/libpd.a
 	@mkdir -p $(dir $@)
 	@$(foreach i,$(call oracle_c_items,$*),$(oracle_c_cc) -c $(ROOT_DIR)/$(word 2,$(subst =, ,$(i))) \
 	    -o $(dir $@)$(firstword $(subst =, ,$(i))).o &&) \
+	  $(foreach s,$(ORACLE_SHARED.$*),$(oracle_c_cc) -c $(ROOT_DIR)/$(s) -o $(dir $@)$(oracle_shared_o) &&) \
 	  $(CC) -O2 -Wall -I$(LIBPD)/include/libpd '-DORACLE_C_SETUPS=$(foreach s,$(call oracle_c_setups,$*),X($(s)))' \
-	    $< $(foreach s,$(call oracle_c_setups,$*),$(dir $@)$(s).o) $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
+	    $< $(foreach s,$(call oracle_c_setups,$*),$(dir $@)$(s).o) \
+	    $(foreach s,$(ORACLE_SHARED.$*),$(dir $@)$(oracle_shared_o)) $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
 $(foreach p,$(ORACLE_C_PATCHES),$(eval golden/libpd-c/$(p).out oracle-c/$(p)/libpd_render_c: $(call oracle_c_files,$(p))))
 golden/libpd-c/%.out: %.pd $(LIBPD)/lib/libpd.a $(C_ORACLE) | oracle-c/%/libpd_render_c
 	@mkdir -p $(dir $@)$(call gc_get,-)
