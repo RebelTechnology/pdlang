@@ -8,7 +8,9 @@
 #
 # Bind mounts:
 #   * the repo / worktree root and $SCRATCH_DIR (both read-write; scratch holds the cargo home,
-#     target dir and builds), each at the same absolute path as on the host
+#     target dir and builds), each at the same absolute path as on the host, and also at its other spellings
+#     through a symlink (its physical path, and that path under the symlinked prefix of $HOME or $PWD, e.g.
+#     /home/u for /local/home/u: `spellings` below), so a path in either spelling works inside
 #   * the persistent cargo build cache $PDLANG_CARGO_CACHE when set (read-write, same path; its cargo_home
 #     and target replace the scratch ones, see use_cache_target and cached_run below)
 #   * the hvcc oracle checkout $PDLANG_HVCC_SRC (read-only)
@@ -43,7 +45,8 @@
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above), PDLANG_GOLDEN_CACHE (see above;
 # unset: no golden cache),
 # CARGO_TARGET_DIR (passed in when set; `run` defaults it to $SCRATCH_DIR/pdlang_cargo_target, or with
-# PDLANG_CARGO_CACHE to the cache's target; one under neither the worktree, $SCRATCH_DIR nor the cache
+# PDLANG_CARGO_CACHE to the cache's target; one under the worktree, $SCRATCH_DIR or the cache by its physical
+# path only is re-spelt under that mount's spelling, with a note; one under none of them
 # exits 2 before docker runs, naming the variable and the mounts), PDLANG_CARGO_CACHE (unset: no cache),
 # BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS (passed in when set, any path
 # in the worktree or $SCRATCH_DIR; the list is in `run` below),
@@ -152,12 +155,68 @@ path_under () {
   return 1
 }
 
+# The physical spelling of path $1: lexical_path's, with every symlink in its longest existing directory prefix
+# resolved (`pwd -P`); the components past that prefix (not yet created) are kept as written.
+physical_path () {
+  local head tail=""
+  head="$(lexical_path "$1")"
+  while [ "$head" != / ] && [ ! -d "$head" ]; do
+    tail="/${head##*/}$tail"
+    head="${head%/*}"
+    [ -n "$head" ] || head=/
+  done
+  head="$(cd "$head" && pwd -P)"
+  [ "$head" = / ] && [ -n "$tail" ] && head=""
+  printf '%s%s\n' "$head" "$tail"
+}
+
+# The symlinked prefixes the caller's paths are spelt through, as "<logical prefix>|<physical prefix>" lines: for
+# $HOME and $PWD (both as the shell spells them, e.g. /home/u for /local/home/u), the two spellings with their common
+# trailing components dropped (/home|/local/home). A path whose physical spelling lies under a physical prefix has
+# a second spelling under the logical one.
+alias_prefixes () {
+  local v l p
+  for v in "${HOME:-}" "$PWD"; do
+    [ -n "$v" ] && [ -d "$v" ] || continue
+    l="$(lexical_path "$v")"
+    p="$(physical_path "$v")"
+    while [ "$l" != "$p" ] && [ "${l##*/}" = "${p##*/}" ] && [ "${l%/*}" != "" ] && [ "${p%/*}" != "" ]; do
+      l="${l%/*}"
+      p="${p%/*}"
+    done
+    [ "$l" != "$p" ] && echo "$l|$p"
+  done
+  return 0
+}
+
+# Every spelling of directory $1 the container mounts it under, one per line, each once: $1 as given (lexical),
+# its physical path, and that path re-spelt under each logical prefix of alias_prefixes it lies under. So a path
+# written in either spelling (a script's, an argument's) names the same directory inside the container.
+spellings () {
+  local given phys pair l p s seen=""
+  given="$(lexical_path "$1")"
+  phys="$(physical_path "$1")"
+  for s in "$given" "$phys"; do
+    case "$seen" in *"|$s|"*) ;; *) seen="$seen|$s|"; echo "$s" ;; esac
+  done
+  while IFS= read -r pair; do
+    [ -n "$pair" ] || continue
+    l="${pair%%|*}"
+    p="${pair#*|}"
+    path_under "$phys" "$p" || continue
+    s="$l${phys#"$p"}"
+    case "$seen" in *"|$s|"*) ;; *) seen="$seen|$s|"; echo "$s" ;; esac
+  done <<< "$(alias_prefixes)"
+}
+
 # A CARGO_TARGET_DIR the container cannot write where the host sees it fails inside as a bare cargo error (or
 # builds into the container's throwaway filesystem): refuse it before docker runs, naming the variable and the
-# read-write mounts it must lie under.
+# read-write mounts it must lie under. One that lies under a mount by its physical path only (spelt through a
+# symlink the other way, /local/home/... for a /home/... SCRATCH_DIR) is re-spelt under that mount's own spelling,
+# with a note, so a hand run and the gates (10km's `gate` sets SCRATCH_DIR) build into one target by one path.
 check_target_dir () {
   [ -n "${CARGO_TARGET_DIR:-}" ] || return 0
-  local t root scratch cache=""
+  local t root scratch cache="" pt m pm
   t="$(lexical_path "$CARGO_TARGET_DIR")"
   root="$(lexical_path "$ROOT")"
   scratch="$(lexical_path "$SCRATCH_DIR")"
@@ -165,10 +224,27 @@ check_target_dir () {
   if path_under "$t" "$root" || path_under "$t" "$scratch" || { [ -n "$cache" ] && path_under "$t" "$cache"; }; then
     return 0
   fi
+  pt="$(physical_path "$t")"
+  for m in "$root" "$scratch" ${cache:+"$cache"}; do
+    pm="$(physical_path "$m")"
+    if path_under "$pt" "$pm"; then
+      echo "ci/container.sh: note: CARGO_TARGET_DIR=$CARGO_TARGET_DIR is $m${pt#"$pm"} by the mount's spelling; building there" >&2
+      CARGO_TARGET_DIR="$m${pt#"$pm"}"
+      return 0
+    fi
+  done
   echo "ci/container.sh: CARGO_TARGET_DIR=$CARGO_TARGET_DIR is under neither of the container's read-write mounts," \
        "the worktree $root and SCRATCH_DIR $scratch${cache:+ (nor the cargo cache PDLANG_CARGO_CACHE $cache)}:" \
        "cargo cannot build there; set it under one of them (e.g. \$SCRATCH_DIR/t_<worktree name>), or unset it" >&2
   exit 2
+}
+
+# The -v options that mount host directory $1 read-write at each of its spellings.
+mount_spellings () {
+  local s
+  while IFS= read -r s; do
+    [ -n "$s" ] && printf '%s\n' -v "$1:$s"
+  done <<< "$(spellings "$1")"
 }
 
 run () {
@@ -271,6 +347,11 @@ run () {
   fi
   local cache=()
   [ -n "$CARGO_CACHE" ] && cache=(-v "$CARGO_CACHE:$CARGO_CACHE")
+  # The worktree and the scratch, READ-WRITE, each at every spelling of its path (spellings): a path written
+  # through the other side of a symlink (/local/home/... for /home/...) names the same directory inside.
+  local root_mounts=() scratch_mounts=()
+  mapfile -t root_mounts < <(mount_spellings "$ROOT")
+  mapfile -t scratch_mounts < <(mount_spellings "$SCRATCH_DIR")
   # The shared golden cache, READ-WRITE at its host path (an absolute path; created when missing).
   local gcache=()
   if [ -n "${PDLANG_GOLDEN_CACHE:-}" ]; then
@@ -287,7 +368,7 @@ run () {
   local cmd=("$DOCKER" run --rm ${tty[@]+"${tty[@]}"}
              --ulimit core=0
              --user "$(id -u):$(id -g)"
-             -v "$ROOT:$ROOT"
+             "${root_mounts[@]}"
              -v "$HVCC_SRC:$C_HVCC:ro"
              ${fm[@]+"${fm[@]}"}
              ${plib[@]+"${plib[@]}"}
@@ -298,7 +379,7 @@ run () {
              ${rc[@]+"${rc[@]}"}
              ${cache[@]+"${cache[@]}"}
              ${gcache[@]+"${gcache[@]}"}
-             -v "$SCRATCH_DIR:$SCRATCH_DIR"
+             "${scratch_mounts[@]}"
              -w "$PWD"
              "${envs[@]}"
              "$IMAGE" "$@")
@@ -377,7 +458,7 @@ case "${1:-}" in
   # wins. `shell` keeps cargo's default ./target (the CONTRIBUTING.md / USER-GUIDE.md build steps).
   # With PDLANG_CARGO_CACHE set, the default is the cache's target instead (use_cache_target).
   run)      shift; [ $# -gt 0 ] || { echo "usage: ci/container.sh run <cmd> [...]" >&2; exit 2; }
-            : "${CARGO_TARGET_DIR:=$SCRATCH_TARGET}"; use_cache_target; run "$@" ;;
+            : "${CARGO_TARGET_DIR:=$SCRATCH_TARGET}"; check_target_dir; use_cache_target; run "$@" ;;
   shell)    run bash ;;
   *) echo "usage: ci/container.sh {build|run <cmd>...|shell|image-id}" >&2; exit 2 ;;
 esac

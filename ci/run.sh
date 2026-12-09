@@ -193,6 +193,8 @@ quick () {
   say "comment lint (ci/commentlint.py: no development-process references in comments, AGENTS.md section 3)"
   python3 "$ROOT/ci/commentlint.py" || fail "ci/commentlint.py: a comment carries a development-process reference"
   python3 "$ROOT/ci/test_commentlint.py" || fail "ci/test_commentlint.py failed"
+  say "ci self-test (ci/test_container_paths.sh: container.sh's mounts and CARGO_TARGET_DIR under either spelling of a symlinked path, on a fake docker)"
+  bash "$ROOT/ci/test_container_paths.sh" || fail "ci/test_container_paths.sh failed"
   say "harness self-test (harness/test_sweep.py: sweep.py ARM fma check + expect=error parser + mono layout + inexact report)"
   python3 "$HARNESS/test_sweep.py" || fail "harness/test_sweep.py failed"
   say "harness self-test (harness/test_control_vectors.py: control-vector runner + the --pdlang row verdict)"
