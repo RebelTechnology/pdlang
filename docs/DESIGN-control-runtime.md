@@ -5579,24 +5579,41 @@ does (`sim.rs` `pd_msg_method`). The run-time queue has no run-time message shap
 at compile time, so it models a `set` only where the shapes the box can hold are known from the patch.
 
 What is built (`qsim.rs` `QSim::pd_msg_cells`, `pd_msg_set`, `pd_msg_output`): a box whose text is one message of
-float atoms alone, or none (no `$k`, `,` or `;`, wired to no `send`), into whose inlet a message box with a part
-starting with `set` is wired. Its possible atom counts are its own and each such setter part's (the atoms after
-`set`; a setter's `$k` is one atom, substituted from the setter's own input when it sends). The box keeps one value
-cell per atom of the largest count (each its own atom at creation, 0 past them) and, when the counts differ, a count
-cell (its own count at creation). A `set` stores its floats in the first cells and its count in the count cell; any
-other message into the box outputs, per possible count, that many value cells as one message (one float a float,
-more a list, as Pd's `binbuf_eval` sends them; count 0 nothing), in a `QStmt::If` chain on the count cell with
-exactly one arm taken. A box every setter gives its own count has no count cell and no branch: one cell per atom
-alone. So an empty box set to `7`, a one-float box set by `[set $1 7(`, a bare `[set(` that
-empties a box, and two setters of different counts into one box all follow Pd.
+constant atoms, floats and symbols, or none (no `$k`, `,` or `;`, wired to no `send`), into whose inlet a message box
+with a part starting with `set` is wired. What it can hold is a set of shapes, each an atom pattern (`MsgAtom`): a
+symbol (or `bang`) in place as a constant, a float as a place whose value is a run-time cell. The shapes are the box's
+own (`[foo 1(` is `foo` then a float, its float 1) and each such setter part's (the atoms after `set`: a setter's `$k`
+a float place, filled from the setter's own input when it sends; `[set foo $1(` is `foo` then a float). The box keeps
+one value cell per place of the longest shape (each its own float there at creation, 0 elsewhere) and, when there is
+more than one shape, a shape cell holding the current shape's code (its own at creation): a shape of floats alone is
+coded by its count, so a box of floats alone keeps the cells and the branches it had when only counts were told
+apart, any other shape by -1, -2, ... A `set` whose atoms fit a shape (the same symbols at the same places, floats at
+its float places) stores its floats in the cells of their places and the shape's code in the shape cell; any other
+message into the box outputs, per shape, that shape's atoms, each float loaded from its cell, as one message, which
+the box's responder sends on as it does a box of those atoms (`QSim::pd_box_out_q`: a symbol first makes it that
+selector's message, as from `[foo $1(`; `bang`, `symbol`, `list` and `float` first are cut as the responder cuts a literal
+box's message, `pd_box_list` and `pd_responder_cut_q`; the empty shape sends nothing), in a `QStmt::If` chain on the shape cell with exactly one arm taken. A box
+every setter gives its own shape has no shape cell and no branch: one cell per place alone. So an empty box set to `7`
+or to `foo n` (`[set foo $1(`), a one-float box set by `[set $1 7(`, a bare `[set(` that empties a box, a box
+`[foo 1(` set to `bar n 2` or `5` by two setters, and `[set foo(` then `[set 3(` into one box (two shapes of one count)
+all follow Pd. A loadbang-only `set` of a symbol was already built on the static loadbang schedule (`sim.rs`
+`pd_msg_method`), and still builds there.
 
-What stays refused, and why: a `set` holding a symbol, or a count none of the wired setters gives (one that reaches
-the box through another object, such as `[t a]`, beside a setter), is `QUEUE_MSG_SET_SHAPE_REFUSAL`: the box would
-hold an atom type or a count no generated arm has. A box with a `$k`, a symbol atom, a `,` or `;` part, one wired to a
-`send` (the `;` desugar splits a box into parts a `set` would reach separately, `pd_msg_split_part`), and a box only a
-`set` through another object reaches are `QUEUE_MSG_SET_BOX_REFUSAL`: their output depends on the incoming message or
-on more than one box. The `add*` methods are `QUEUE_MSG_EDIT_REFUSAL`. hvcc mode keeps hvcc's message box, which has
-no `set` method (the box outputs its own atoms). Tests: `control/msgset_tests.rs`; the suite's rows p342
-(`tests/cases/vanobj.mk`) and `tests/cases/mset.mk` (`mset_a_*` an empty box set to `7`, `mset_b_*` one float to two,
-`mset_c_*` a bare `set` between two bangs, `mset_d_*` two setters of different counts through `[sel 0]`), `exact` +
-`trace` vs libpd in both pd modes.
+What stays refused, and why: a `set` whose atoms fit no shape is `QUEUE_MSG_SET_SHAPE_REFUSAL`: a run-time symbol (a
+setter's `$k` fed a symbol at run time, or a dollar symbol such as `[set foo$1(`, whose part gives no shape), or a
+shape none of the wired setters gives (one that reaches the box through another object, such as `[t a]`, beside a
+setter): the box would hold a symbol or a pattern no generated arm has. A box with a `$k` or a dollar symbol, a `,` or
+`;` part, one wired to a `send` (the `;` desugar splits a box into parts a `set` would reach separately,
+`pd_msg_split_part`), and a box only a `set` through another object reaches are `QUEUE_MSG_SET_BOX_REFUSAL`: their
+output depends on the incoming message or on more than one box. A `set` made by another object (`[list prepend set]
+-> [list trim]`, its shapes known at compile time) stays refused too: the shapes would have to be collected before the
+box's cells are made, but the queue's generation (`build_queue::bq_passes`) makes them as it goes, in pass 0, which
+is itself the program every analysis reads, and pass 1 must allocate exactly pass 0's cells: a box banged before the
+`set` is generated would already have its cells. Collecting them needs a pass of its own before pass 0. The `add*`
+methods are `QUEUE_MSG_EDIT_REFUSAL`. hvcc mode keeps hvcc's message box, which has no `set` method (the box outputs
+its own atoms). Tests: `control/msgset_tests.rs`; the suite's rows p342 (`tests/cases/vanobj.mk`),
+`tests/cases/mset.mk` (`mset_a_*` an empty box set to `7`, `mset_b_*` one float to two, `mset_c_*` a bare `set`
+between two bangs, `mset_d_*` two setters of different counts through `[sel 0]`) and `tests/cases/msets.mk`
+(`mss_a_*` `[set foo $1(` into an empty box, into `[print]` and `[route foo]`; `mss_b_*` `[foo 1(` set by
+`[set bar $1 2(` and `[set 5(`; `mss_c_*` `[set foo(` and `[set 3(` into `[7(`), `exact` + `trace` vs libpd in both pd
+modes.

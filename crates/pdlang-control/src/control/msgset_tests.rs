@@ -1,10 +1,12 @@
 //! A `set` message into a message box on the pd-mode run-time queue (`QSim::pd_msg_set`, src/g_text.c
-//! `message_set`): a box of float atoms alone (or none), wired from a message box starting with `set`, holds its atoms
-//! in state cells, one per atom of the largest count it or a setter gives, plus a count cell when the counts differ; a
-//! `set` of floats replaces them with no output, and any later message makes the box output as many as it now holds
-//! (none: nothing). The `add*` methods, a `set` holding a symbol and a `set` into any other box are refused by name;
-//! hvcc mode keeps its output (the box's own atoms). The renders against libpd are the compliance test suite's p342
-//! rows (tests/patches/vanobj/p342*, tests/cases/vanobj.mk) and mset rows (tests/patches/mset, tests/cases/mset.mk).
+//! `message_set`): a box of one message of floats and symbols (or none), wired from a message box starting with `set`,
+//! holds its floats in state cells, one per place of the longest shape it or a setter gives, plus a shape cell when the
+//! shapes differ; a `set` of one of those shapes replaces them with no output, and any later message makes the box
+//! output the shape it now holds (none: nothing). The `add*` methods, a `set` holding a run-time symbol or a shape no
+//! setter gives, and a `set` into any other box are refused by name; hvcc mode keeps its output (the box's own atoms).
+//! The renders against libpd are the compliance test suite's p342 rows (tests/patches/vanobj/p342*,
+//! tests/cases/vanobj.mk), mset rows (tests/patches/mset, tests/cases/mset.mk) and msets rows (tests/patches/msets,
+//! tests/cases/msets.mk).
 use super::super::*;
 use super::{QUEUE_MSG_EDIT_REFUSAL, QUEUE_MSG_SET_BOX_REFUSAL, QUEUE_MSG_SET_SHAPE_REFUSAL};
 use crate::pdparse::CompatMode;
@@ -166,20 +168,116 @@ fn a_set_into_a_box_holds_one_cell_per_atom_and_outputs_nothing() {
 }
 
 #[test]
-fn a_set_of_a_symbol_is_refused_by_name() {
+fn a_set_of_constant_symbols_replaces_the_boxs_atoms_as_pd_does() {
     for m in PD_MODES {
-        // qms4: a symbol and a `$k`; a symbol alone, of the box's own count; a symbol into an empty box
-        for (set, b) in [("set foo \\$1", "0.9"), ("set foo", "0.9"), ("set foo", "")] {
-            let e = refusal(&counter_patch(set, b, None, m));
-            assert!(
-                e.contains(QUEUE_MSG_SET_SHAPE_REFUSAL),
-                "{:?} {} into [{}(: {}",
-                m,
-                set,
-                b,
-                e
-            );
+        // a symbol and a `$k`; a symbol alone, of the box's own count; a symbol into an empty box; `bang`, `symbol`
+        // and `list` first, which the box's responder sends as a bang, a symbol and a float list
+        let n = |f: &dyn Fn(i32) -> String| (0..6).map(f).collect::<Vec<String>>();
+        for (set, b, want) in [
+            ("set foo \\$1", "0.9", n(&|i| format!("W: foo {}", i))),
+            ("set foo", "0.9", n(&|_| "W: foo".to_string())),
+            ("set foo \\$1", "", n(&|i| format!("W: foo {}", i))),
+            ("set bang", "0.9", n(&|_| "W: bang".to_string())),
+            ("set symbol foo", "", n(&|_| "W: symbol foo".to_string())),
+            ("set list \\$1 2", "", n(&|i| format!("W: {} 2", i))),
+        ] {
+            let p = counter_patch(set, b, None, m);
+            assert_eq!(prints(&p), want, "{:?} {} into [{}(", m, set, b);
         }
+    }
+}
+
+#[test]
+fn a_symbol_shape_and_a_float_shape_share_a_shape_cell() {
+    for m in PD_MODES {
+        // `set foo $1` into [0.9(: shapes [f] (code 1, the box's own) and [foo f] (code -1); value cells 0.9 and 0, then
+        // the shape cell at 1
+        let p = counter_patch("set foo \\$1", "0.9", None, m);
+        let q = build_queue(&desugar_gui(&p)).expect("lowers");
+        assert!(
+            q.cells.windows(3).any(|w| w == [0.9, 0.0, 1.0]),
+            "{:?} {:?}",
+            m,
+            q.cells
+        );
+        // never set: the box keeps its own float through the shape cell's branch
+        let mut p = counter_patch("set foo \\$1", "0.9", None, m);
+        p.edges.retain(|e| !(e.src_node == 4 && e.src_outlet == 1));
+        assert_eq!(prints(&p), ["W: 0.9"; 6], "{:?}", m);
+        // [foo 1( set only by `set foo $1`: one shape, no shape cell; a value cell for each place, 0 at the symbol's
+        let p = counter_patch("set foo \\$1", "foo 1", None, m);
+        let q = build_queue(&desugar_gui(&p)).expect("lowers");
+        assert!(
+            q.cells.windows(2).any(|w| w == [0.0, 1.0]),
+            "{:?} {:?}",
+            m,
+            q.cells
+        );
+        let want: Vec<String> = (0..6).map(|n| format!("W: foo {}", n)).collect();
+        assert_eq!(prints(&p), want, "{:?}", m);
+    }
+}
+
+/// libpd's trace of the msets rows (tests/patches/msets, tests/cases/msets.mk) without times and without the `pin`
+/// bang's extra tick at 0: ticks 0 .. 1000 ms of `[metro 100]`, the counter `n` 0 .. 10.
+fn msets_prints(row: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    for n in 0..=10 {
+        match row {
+            "mss_a_symset" => {
+                v.push(format!("X: foo {}", n));
+                v.push(format!("R: {}", n));
+            }
+            // `[moses 1]`'s left outlet passes `[mod 2]`'s 0: the setter's `$1` is 0
+            "mss_b_symbox" => {
+                let held = match n {
+                    0 => "X: foo 1",
+                    _ if n % 2 == 1 => "X: bar 0 2",
+                    _ => "X: 5",
+                };
+                v.push(held.to_string());
+                v.push(if n % 2 == 0 { "X: bar 0 2" } else { "X: 5" }.to_string());
+            }
+            "mss_c_symthenfloat" => {
+                v.push(if n == 0 { "X: 7" } else { "X: 3" }.to_string());
+                v.push("X: foo".to_string());
+                v.push("X: 3".to_string());
+            }
+            _ => panic!("no row {}", row),
+        }
+    }
+    v
+}
+
+#[test]
+fn a_box_of_symbols_set_by_shapes_of_symbols_and_floats_follows_pd() {
+    for m in PD_MODES {
+        for row in ["mss_a_symset", "mss_b_symbox", "mss_c_symthenfloat"] {
+            let path = format!("{}/../msets/{}.pd", PROBES, row);
+            let text = std::fs::read_to_string(&path).expect("probe file");
+            let mut p = crate::pdtree::load_patch_file(&path, &text).expect("loads");
+            p.compat = m;
+            assert_eq!(prints(&p), msets_prints(row), "{:?} {}", m, row);
+        }
+    }
+}
+
+#[test]
+fn a_set_of_a_run_time_symbol_or_another_shape_is_refused_by_name() {
+    for m in PD_MODES {
+        // a dollar symbol: the setter's `foo$1` is a symbol made at run time
+        let e = refusal(&counter_patch("set foo\\$1", "0.9", None, m));
+        assert!(e.contains(QUEUE_MSG_SET_SHAPE_REFUSAL), "{:?}: {}", m, e);
+        // `set foo` through [t a], beside a `[set 1(` the loadbang bangs: the box holds floats alone
+        let p = pt(
+            "#X obj 0 0 loadbang;\n#X obj 0 0 metro 200;\n#X msg 0 0 set foo;\n#X obj 0 0 t a;\n#X msg 0 0 set 1;\n\
+             #X msg 0 0 0.9;\n#X obj 0 0 print W;\n#X connect 0 0 1 0;\n#X connect 0 0 4 0;\n#X connect 1 0 2 0;\n\
+             #X connect 2 0 3 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 1 0 5 0;\n\
+             #X connect 5 0 6 0;\n",
+            m,
+        );
+        let e = refusal(&p);
+        assert!(e.contains(QUEUE_MSG_SET_SHAPE_REFUSAL), "{:?}: {}", m, e);
     }
 }
 
@@ -291,9 +389,9 @@ fn a_bare_set_empties_the_box() {
 #[test]
 fn a_set_into_a_box_the_queue_cannot_type_is_refused_by_name() {
     for m in PD_MODES {
-        // a `$k`, a symbol atom, a `,` part, a `;` part (desugared into its local part and a `[1( -> [s r]` chain
+        // a `$k`, a dollar symbol, a `,` part, a `;` part (desugared into its local part and a `[1( -> [s r]` chain
         // both wired from the setter), a box of `;` parts alone, and a box the patch wires into a `send`
-        for b in ["\\$1", "foo 1", "0.9 \\, 0.5", "0.9 \\; r 1", "\\; r 1"] {
+        for b in ["\\$1", "foo\\$1 1", "0.9 \\, 0.5", "0.9 \\; r 1", "\\; r 1"] {
             let e = refusal(&counter_patch("set \\$1", b, None, m));
             assert!(
                 e.contains(QUEUE_MSG_SET_BOX_REFUSAL),
