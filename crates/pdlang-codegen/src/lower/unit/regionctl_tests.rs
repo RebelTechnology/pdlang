@@ -1,6 +1,6 @@
 //! A float into a reblocked canvas (a region, `lower/unit/region.rs`), libpd / pdlang mode: the control boxes of the
-//! canvas build as at the root, a float into a binop's scalar inlet or `clip~`'s bounds builds through a value cell
-//! of the canvas, a float into `lop~` / `hip~`'s cutoff, `bp~`'s centre / q or `vcf~`'s q through the filter's
+//! canvas build as at the root, a float into a binop's scalar inlet, `clip~`'s bounds or a `sig~` builds through a
+//! value cell of the canvas, a float into `lop~` / `hip~`'s cutoff, `bp~`'s centre / q or `vcf~`'s q through the filter's
 //! coefficient cells, a float into `rpole~` / `rzero~` / `rzero_rev~`'s coefficient, `slop~`'s right inlets or a
 //! filter's main inlet with no signal into it through its value cell, a float Pd ignores (into a filter's signal inlet
 //! a signal feeds) dropped, a `[clear(` (with or without arguments) into `lop~` / `hip~` / `bp~` / `vcf~` through its
@@ -9,8 +9,8 @@
 //! with other targets or a second receive of the name), and every other message into a signal object keeps its refusal text
 //! (docs/DESIGN-region-control.md 2.2 items 1-2, section 3). A `bang~` of the canvas fires once per tick its region
 //! ran, at the next tick start, in Pd's clock order (2.2 item 4). The gated rows against libpd are
-//! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, and `tests/cases/regfctl.mk`'s, `regfmeth.mk`'s and `regmsg.mk`'s
-//! for the filters.
+//! `tests/cases/vanobj.mk`'s `p318*` and `p319*`, `tests/cases/regfctl.mk`'s, `regfmeth.mk`'s and `regmsg.mk`'s
+//! for the filters, and `tests/cases/exprf.mk`'s `exf_rsig*` for a `sig~`.
 use super::super::super::switch::BLOCK_REBLOCK_REFUSAL;
 use super::super::super::*;
 use super::canvas_of;
@@ -56,6 +56,11 @@ fn a_float_into_a_scalar_inlet_and_control_boxes_in_a_region_build() {
     let rows = [
         // `r -> *~ 1` (its scalar right inlet)
         format!("#X obj 10 40 *~ 1;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
+        // a user's `sig~` fed by a receive and by a message box of one number (its value cell)
+        "#X obj 10 40 sig~ 1;\n#X obj 100 40 r x;\n#X connect 3 0 1 0;\n#X connect 4 0 3 0;\n".to_string(),
+        "#X obj 10 40 sig~;\n#X obj 100 40 r x;\n#X msg 100 70 0.5;\n#X connect 3 0 1 0;\n#X connect 4 0 5 0;\n\
+         #X connect 5 0 3 0;\n"
+            .to_string(),
         // every binop with a creation argument
         format!("#X obj 10 40 max~ 0;\n#X obj 100 40 r x;\n{}#X connect 4 0 3 1;\n", THROUGH),
         // an argument-less `*~` (a signal right inlet that takes the float as a constant)
@@ -145,8 +150,11 @@ fn a_message_no_value_cell_carries_keeps_its_refusal() {
         // `osc~` / `phasor~` inlets (state, not a scalar)
         ("#X obj 10 40 osc~ 100;\n#X obj 100 40 r x;\n#X connect 3 0 1 0;\n#X connect 4 0 3 0;\n".to_string(), "osc~"),
         ("#X obj 10 40 phasor~ 100;\n#X obj 100 40 r x;\n#X connect 3 0 1 0;\n#X connect 4 0 3 1;\n".to_string(), "phasor~"),
-        // a `sig~`'s value: not a step-1 form
-        ("#X obj 10 40 sig~ 1;\n#X obj 100 40 r x;\n#X connect 3 0 1 0;\n#X connect 4 0 3 0;\n".to_string(), "sig~"),
+        // a non-float message into a `sig~` (its float is its value cell: a_float_into_a_scalar_inlet_...)
+        (
+            "#X obj 10 40 sig~ 1;\n#X obj 100 40 loadbang;\n#X connect 3 0 1 0;\n#X connect 4 0 3 0;\n".to_string(),
+            "sig~",
+        ),
     ];
     for mode in MODES {
         for (inner, class) in &rows {

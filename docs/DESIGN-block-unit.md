@@ -1387,16 +1387,20 @@ hvcc mode is unchanged.
   into it and the `sig~` listed in `tabosc_scalar_sigs` (Pd's DSP-order model drops it). In a region, `check` carries a
   float into such an inserted `sig~` as a value cell the region's run reads at its tick (as for the binop rewrite's
   `sig~`, BT5b9), so a load-time float, a GUI init through the canvas's control inlets and a `metro`'s counter all apply
-  from the region's first run at or after the tick they precede. A user's own `sig~` fed by a message in a region keeps
-  its refusal; a `$f` in a scalar subtree, an `if` condition, a function argument or a unary operand, a `$i`, a `$f1`, a
-  box whose `$f` inlets no message reaches, a signal into a `$f` inlet, an inlet fed by both signals and messages and a
-  message other than a float (a `set 4` box) keep the box's refusal (outside a region the `$f` or message text, in one
-  the region's message text).
+  from the region's first run at or after the tick they precede. Every other `$fN` / `$iN` (N > 1: in a scalar subtree,
+  an `if` condition, a function argument or a unary operand) keeps its text and gets the same `sig~` in front of its
+  inlet; the lowering reads the `sig~`'s value as the scalar (docs/DESIGN-parser.md 3.8), so in a region it is the same
+  value cell. A float into a user's own `sig~` in a region is its value cell too (Pd's `sig~` copies its float at each
+  block, `src/d_ctl.c` 22-34). A `$f1` / `$i1` (Pd does not create the box), a signal or a non-float message into a
+  `$f` / `$i` inlet, an inlet fed by both signals and messages and a message other than a float into a `$v` inlet or a
+  `sig~` (a `set 4` box) keep their refusals (outside a region the box's text, in one the region's message text for a
+  message into a signal object).
 - **An `adc~` in a patch whose tick a block unit cuts.** `build_plan` builds it: the tick loop passes the input channels to the
   first segment only (`TickEnv::inp`), which reads the tick's sample at `block_base + i`; a later segment reads the `adc~`
   value from its tap (`is_seeded_leaf`).
-- **Tests and rows:** unit tests `unit/regionexpr_tests.rs` and `sigexpr/inlets_tests.rs`; `tests/cases/morf.mk` (`pmorf_a` ..
-  `pmorf_h`, hand-written shapes; `pmorf_e_fftsel-pdlang`, two `rfft~`, `abs~`, the `expr~` mask, `rifft~` at `block~ 1024 4`,
+- **Tests and rows:** unit tests `unit/regionexpr_tests.rs`, `unit/regionctl_tests.rs` (a user `sig~`) and
+  `sigexpr/inlets_tests.rs`; `tests/cases/exprf.mk` (`exf_r*`, `$f` / `$i` reads in a `block~ 128` canvas, `exf_rsig*`, a
+  user `sig~` there, each from a loadbang and from a metro); `tests/cases/morf.mk` (`pmorf_a` .. `pmorf_h`, hand-written shapes; `pmorf_e_fftsel-pdlang`, two `rfft~`, `abs~`, the `expr~` mask, `rifft~` at `block~ 1024 4`,
   runs `fft-float` under an `snr` bar).
 
 *BT5b23 (a `select` and an init GUI on the way to a `block~`'s `set`: the load side of the corpus patch timbrestamp1).* hvcc mode

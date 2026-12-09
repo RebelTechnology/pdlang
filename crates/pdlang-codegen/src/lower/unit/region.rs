@@ -1203,14 +1203,13 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
         // [`filter_inlet_wrong`], also through a receive, [`receive_inlet_wrong`], and floats a receive mixes with such
         // messages, [`receive_floats_beside_wrong`]), when it is a `line~`'s (the queue writes
         // its cells at the tick start, its run consumes them) or a constant `set NAME` into a `tabread4~` (its
-        // table-select cell). A float into a `sig~` that a rewrite inserted in front of a scalar inlet (the pd-mode
-        // `expr~` inlets', `sigexpr/inlets.rs`; listed in `tabosc_scalar_sigs`) is its value cell, as for the `sig~`
-        // the binop rewrite inserts after this check; a user's own `sig~` keeps its refusal.
+        // table-select cell). A float into a `sig~` is its value cell, which the region's run reads at its tick as
+        // Pd's `sig~` copies its float at each block (`dsp_add_scalarcopy`, `src/d_ctl.c` 22-34): a user's own, one a rewrite
+        // inserted in front of a scalar inlet (the pd-mode `expr~` inlets', `sigexpr/inlets.rs`; listed in
+        // `tabosc_scalar_sigs`), and the one the binop rewrite inserts after this check.
         let carried = match d.name.as_str() {
             "line~" => true,
-            "sig~" if p.tabosc_scalar_sigs.contains(&d.index) => {
-                e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet)
-            }
+            "sig~" => e.dst_inlet == 0 && !sends_non_float(s, e.src_outlet),
             "tabread4~" if e.dst_inlet == 0 => pdlang_control::control::pd_sigset_box(p, s),
             "lop~" | "hip~" | "bp~" | "vcf~"
                 if e.dst_inlet == 0

@@ -1,8 +1,8 @@
 //! `abs~` and a message-fed `expr~` in a reblocked canvas (a region, `lower/unit/region.rs`), libpd / pdlang mode:
-//! `abs~` runs over the window as at the root; a float into an `expr~`'s `$v` inlet, or into a `$f` inlet read only
-//! as a vector operator's operand, is that inlet's Pd scalar (a `sig~` in front of it, `sigexpr/inlets.rs`), whose
-//! value cell the region's run reads; an `adc~` of a patch whose tick a block unit cuts is read in the first segment.
-//! The gated rows against libpd are `tests/cases/morf.mk`'s `pmorf*`.
+//! `abs~` runs over the window as at the root; a float into an `expr~`'s `$v`, `$f` or `$i` inlet is that inlet's Pd
+//! scalar (a `sig~` in front of it, `sigexpr/inlets.rs`), whose value cell the region's run reads; an `adc~` of a
+//! patch whose tick a block unit cuts is read in the first segment. The gated rows against libpd are
+//! `tests/cases/morf.mk`'s `pmorf*` and `tests/cases/exprf.mk`'s `exf_r*`.
 use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
@@ -113,31 +113,45 @@ fn a_load_time_float_into_an_expr_v_and_f_inlet_builds_at_the_root_and_in_a_regi
 }
 
 #[test]
-fn a_f_inlet_read_as_a_scalar_keeps_its_refusal() {
-    // A `$f` in a scalar subtree, a function argument or a unary operand is Pd's control typing: not rewritten. Outside
-    // a region the box's own refusal names the `$f`; in one the region's message refusal comes first.
-    for obj in [
-        "expr~ $v1*($f2+1)",
-        "expr~ min($v1, $f2)",
-        "expr~ $v1 + -$f2",
+fn a_f_inlet_read_as_a_scalar_is_its_float_in_and_out_of_a_region() {
+    // A `$f` / `$i` in a scalar subtree, an `if` condition, a function argument or a unary operand reads the float
+    // last sent (its `sig~`'s value cell, which the region's run reads), as control `expr` types it: `$i2 / 4` is
+    // the integer 0. At the root from the first block; in a `block~ 256` region from frame `N - 64` = 192, when the
+    // input's first window arrives.
+    for (obj, want) in [
+        ("expr~ $v1*($f2+1)", 0.75),
+        ("expr~ min($v1, $f2)", 0.25),
+        ("expr~ $v1 + -$f2", -1.75),
+        ("expr~ $v1 * if($f2 > 1, 4, 8)", 1.0),
+        ("expr~ $v1 + $i2 / 4", 0.25),
     ] {
-        for (block, want) in [
-            (
-                "",
-                "a `$f` / `$i` (control) inlet of an `expr~` is not built",
-            ),
-            ("block~ 256", "a float or message into `expr~` (node"),
-        ] {
-            let t = sub(
-                "0.25",
-                obj,
+        let extra =
+            "#X obj 100 40 loadbang;\n#X msg 100 70 2;\n#X connect 4 0 5 0;\n#X connect 5 0 1 1;\n";
+        for mode in MODES {
+            let l = render(&sub("0.25", obj, "", extra), mode, 64);
+            assert_eq!(l[0], want, "{:?} {}", mode, obj);
+            let l = render(&sub("0.25", obj, "block~ 256", extra), mode, 1024);
+            assert_eq!((l[192], l[1023]), (want, want), "{:?} {}", mode, obj);
+        }
+    }
+}
+
+#[test]
+fn a_signal_into_a_f_inlet_keeps_its_refusal_in_and_out_of_a_region() {
+    // `inlet~` into the `$f2` inlet too: Pd's inlet takes only a float.
+    for block in ["", "block~ 256"] {
+        let t = sub("0.25", "expr~ $v1*($f2+1)", block, "#X connect 0 0 1 1;\n");
+        for mode in MODES {
+            let e = lower(&t, mode).expect_err("refused");
+            assert!(
+                e.contains(
+                    "a signal or a message other than a float into a `$f` / `$i` (control) inlet"
+                ),
+                "{:?} {}: {}",
+                mode,
                 block,
-                "#X obj 100 40 loadbang;\n#X msg 100 70 2;\n#X connect 4 0 5 0;\n#X connect 5 0 1 1;\n",
+                e
             );
-            for mode in MODES {
-                let e = lower(&t, mode).expect_err("refused");
-                assert!(e.contains(want), "{:?} {} {}: {}", mode, obj, block, e);
-            }
         }
     }
 }

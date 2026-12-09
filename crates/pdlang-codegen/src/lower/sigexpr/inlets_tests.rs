@@ -71,7 +71,7 @@ fn message_fed_inlets_get_a_sig_and_a_vector_operand_f_reads_as_v() {
 }
 
 #[test]
-fn hvcc_mode_and_a_scalar_f_are_unchanged() {
+fn hvcc_mode_is_unchanged() {
     let p = patch("expr~ ($v1<$v2)*$f3", CompatMode::Hvcc);
     let q = pd_sig_expr_inlets(&p);
     assert_eq!(
@@ -79,16 +79,25 @@ fn hvcc_mode_and_a_scalar_f_are_unchanged() {
         (p.nodes.len(), p.edges.len())
     );
     assert_eq!(text_of(&q, 1), text_of(&p, 1));
-    for b in ["expr~ $v1*($f3+1)+$v2", "expr~ $v2+if($f3, $v1, 0)"] {
-        let p = patch(b, CompatMode::Libpd);
-        let q = pd_sig_expr_inlets(&p);
-        assert_eq!(
-            (q.nodes.len(), q.edges.len()),
-            (p.nodes.len(), p.edges.len()),
-            "{}",
-            b
-        );
-        assert_eq!(text_of(&q, 1), text_of(&p, 1), "{}", b);
+}
+
+#[test]
+fn a_scalar_f_or_an_i_gets_a_sig_and_keeps_its_text() {
+    // A `$f` read in a scalar subtree, an `if` condition, a function argument or as a unary operand, and any `$i`:
+    // each fed inlet gets its `sig~`, the text stays (the lowering reads the `$f` / `$i` as a scalar).
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for b in [
+            "expr~ $v1*($f3+1)+$v2",
+            "expr~ $v2+if($f3, $v1, 0)",
+            "expr~ $v2*abs($f3)",
+            "expr~ $v2*-$f3",
+            "expr~ $v2*$i3",
+        ] {
+            let p = patch(b, mode);
+            let q = pd_sig_expr_inlets(&p);
+            assert_eq!(sigs_into(&p, &q), vec![1, 2], "{:?} {}", mode, b);
+            assert_eq!(text_of(&q, 1), text_of(&p, 1), "{}", b);
+        }
     }
 }
 

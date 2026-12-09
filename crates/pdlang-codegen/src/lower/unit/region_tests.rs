@@ -1243,14 +1243,13 @@ fn expr_over_an_overlapped_window_is_added_per_window() {
 }
 
 #[test]
-fn an_expr_with_a_control_inlet_is_still_refused_in_a_region() {
-    // `$f` / `$i` inlets are not built outside a region either: the root's text, naming the box.
+fn an_expr_reading_its_main_inlet_as_a_control_inlet_is_refused_in_a_region() {
+    // `$f1` / `$i1` (Pd does not create the box) is refused outside a region too: the root's text, naming the box.
     for mode in MODES {
         for obj in ["expr~ $f1 + $v2", "expr~ $i1 + $v2"] {
             let e = refusal(&through("1", obj, "block~ 128"), mode);
             assert!(
-                e.contains("`expr~` (node")
-                    && e.contains("a `$f` / `$i` (control) inlet of an `expr~` is not built"),
+                e.contains("`expr~` (node") && e.contains("`$f1` / `$i1` in an `expr~` is refused"),
                 "{:?} {}: {}",
                 mode,
                 obj,

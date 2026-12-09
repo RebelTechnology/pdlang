@@ -573,7 +573,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control `expr` `value` variables (libpd / pdlang): a bare name reads its `value` float, `NAME = e` stores it; no box: int 0, Pd's posts | PASS |
 | `expr` in libpd / pdlang mode: `$s`, tables, strings, other `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
 | `expr~` as Pd's x_vexp: scalar subtrees as control `expr`, float vector elements, `cmpps` NaN compares, float libm, one `if` branch | PASS |
-| `expr~` in libpd / pdlang mode: `$f` / `$i` inlets, a message into an inlet, `$s`, tables, `value` names, `drem`, Pd's functions hvcc lacks | refused |
+| `expr~` in libpd / pdlang mode: floats into `$v` / `$f` / `$i` inlets, `$f` / `$i` a scalar at each block, also in a reblocked canvas | PASS |
+| `expr~` in libpd / pdlang mode: `$f1` / `$i1`, a signal or non-float message into `$f`, `$s`, tables, `value` names, `drem`, functions hvcc lacks | refused |
 | `fexpr~` as Pd's x_vexp: per sample in box order, control `expr` typing, `$x` / `$y` history across blocks, float libm | PASS |
 | `fexpr~` in libpd / pdlang mode: a fractional or run-time `$x` / `$y` index as Pd's eval_sigidx / cal_sigidx (128-sample history) | PASS |
 | `fexpr~` in libpd / pdlang mode: floats into `$x` / `$f` / `$i` inlets, read from the next block on (`$i` as a long), unfed ones 0 | PASS |

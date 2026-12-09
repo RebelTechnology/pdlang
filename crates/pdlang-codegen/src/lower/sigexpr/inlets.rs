@@ -8,16 +8,16 @@
 //! re-points the inlet's message edges into it, so the static plan and the run-time queue drive its value cell; in a
 //! reblocked canvas the region's run reads it at its tick (`unit/region.rs`, `check`).
 //!
-//! A `$fN` inlet (N > 1) is a float inlet whose last value the expression reads as an `ET_FLT` scalar
-//! (`exprproxy_float`, `src/x_vexp_if.c` 125-137). Where every `$fN` of the box is a direct operand of a binary
-//! operator whose other operand reads a `$v` (a vector), Pd's `EVAL` computes `scalar OP element` per element
-//! (`src/x_vexp.c` 859-1020: the `ET_FLT` / `ET_VEC` arms convert the scalar to `t_float` and apply the operator per
-//! element, as the `ET_VEC` / `ET_VEC` arm does with two elements), the same value as the inlet's float broadcast
-//! to a vector: there the `$fN` is read as a `$vN` fed by a `sig~` (when a message reaches one of the box's `$f`
-//! inlets; a box whose `$f` inlets nothing feeds keeps its refusal). Any other use of a `$f` (a scalar subtree, an
-//! `if` condition, a function argument, a unary operand), a `$i`, a signal into a `$f` inlet, an inlet that takes both
-//! signals and messages or a message other than a float (`unit::region::sends_non_float`), and hvcc mode keep the box
-//! as it is (and its refusal).
+//! A `$fN` / `$iN` inlet (N > 1) is a float inlet whose last value the expression reads as an `ET_FLT` scalar (`$i`
+//! its `long`, an `ET_INT`) at each block (`exprproxy_float`, `src/x_vexp_if.c` 125-145): each such inlet whose edges
+//! are all float messages gets the same `sig~`, the float's value cell, and the lowering reads its sample as the
+//! scalar (`sigexpr.rs`, `VEm`; an unfed inlet reads the zero input, Pd's initial 0). Where every `$fN` of the box is a
+//! direct operand of a binary operator whose other operand reads a `$v` (a vector) and the box reads no `$i`, Pd's
+//! `EVAL` computes `scalar OP element` per element (`src/x_vexp.c` 859-1020: the `ET_FLT` / `ET_VEC` arms convert the
+//! scalar to `t_float` and apply the operator per element, as the `ET_VEC` / `ET_VEC` arm does with two elements), the
+//! same value as the inlet's float broadcast to a vector: there the `$fN` is spelled `$vN`. A signal into a `$f` /
+//! `$i` inlet, an inlet that takes both signals and messages or a message other than a float
+//! (`unit::region::sends_non_float`), and hvcc mode keep the box as it is (and its refusal).
 //!
 //! `fexpr~` is made the same way (`src/x_vexp_if.c` 392-399, `CLASS_MAINSIGNALIN` at 895): a float into one of its
 //! `$x` inlets (the main one included) is that inlet's scalar, copied into its vector at every block. A `$fN` / `$iN`
@@ -140,6 +140,7 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
         }
     };
     let mut f_inlets = Vec::new();
+    let mut i_inlets = false;
     let mut sigs = Vec::new();
     for k in 0..b.inlets {
         let kind = if k == 0 {
@@ -154,11 +155,16 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
         let fed = !into(k).is_empty();
         match kind {
             Some(VarKind::V) if fed && messages_only(k) => sigs.push(k),
-            Some(VarKind::F) if k > 0 => {
+            Some(kd @ (VarKind::F | VarKind::I)) if k > 0 => {
                 if !messages_only(k) {
+                    // A signal or a message other than a float: the box is unchanged (and refused by name).
                     return None;
                 }
-                f_inlets.push(k);
+                if kd == VarKind::F {
+                    f_inlets.push(k);
+                } else {
+                    i_inlets = true;
+                }
                 if fed {
                     sigs.push(k);
                 }
@@ -166,12 +172,13 @@ fn plan(patch: &Patch, n: &pdparse::Node) -> Option<(Vec<usize>, Vec<usize>)> {
             _ => {}
         }
     }
-    if !f_inlets.is_empty() && !b.exprs.iter().all(|e| f_vec_operands_only(e, false)) {
-        return None;
-    }
-    // A box whose `$f` inlets no message reaches keeps its refusal (each would read Pd's 0).
-    if !f_inlets.is_empty() && !f_inlets.iter().any(|k| sigs.contains(k)) {
-        return None;
+    // The `$v` spelling only where every `$f` is a vector operator's operand and no `$i` is read: the same values
+    // as the scalar read, and the IR the box had before scalar reads were built.
+    if i_inlets
+        || f_inlets.iter().all(|k| !sigs.contains(k))
+        || !b.exprs.iter().all(|e| f_vec_operands_only(e, false))
+    {
+        f_inlets.clear();
     }
     (!f_inlets.is_empty() || !sigs.is_empty()).then_some((f_inlets, sigs))
 }

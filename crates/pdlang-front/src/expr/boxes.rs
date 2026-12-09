@@ -64,10 +64,59 @@ pub fn sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     Ok(b)
 }
 
-/// The refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode.
-pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / \
-     pdlang mode yet (vanilla Pd reads the float last sent to it at each block); feed the value through `sig~` and \
-     read it as `$v`";
+/// The refusal of a `$f` / `$i` (control) inlet of an `expr~` in libpd / pdlang mode that this lowering does not
+/// build: one a signal or a message other than a float reaches (vanilla Pd's inlet takes a float only).
+pub const EXPR_SIG_PD_CONTROL_INLET: &str = "a signal or a message other than a float into a `$f` / `$i` (control) \
+     inlet of an `expr~` is not built in libpd / pdlang mode (vanilla Pd's inlet takes only a float, which the \
+     expression reads at each block)";
+
+/// The refusal of `$f1` / `$i1` in an `expr~` (the main inlet is a signal inlet).
+pub const EXPR_SIG_PD_MAIN_CONTROL: &str = "`$f1` / `$i1` in an `expr~` is refused: vanilla Pd posts \"first inlet \
+     of expr~/fexpr~ can only be a vector\" and does not create the box; read the main inlet as `$v1`";
+
+/// The refusal of an `if` whose condition reads a `$f` / `$i` and whose branches Pd may type differently where the
+/// type changes the value.
+pub const EXPR_SIG_PD_IF_MIXED: &str = "an `if` whose condition reads a `$f` / `$i` inlet and whose branches have \
+     different types (an int and a float, or a scalar and a vector) is built only where its value is converted to \
+     `t_float` (the top of the expression, an operand beside a vector); elsewhere vanilla Pd's type is the chosen \
+     branch's, known only at run time";
+
+/// The inlets (0-based) an `expr~` box reads as `$f` / `$i`.
+pub fn pd_ctl_inlets(b: &ExprBox) -> Vec<usize> {
+    fn walk(e: &Ex, out: &mut Vec<usize>) {
+        match e {
+            Ex::Var { kind, n, idx, .. } => {
+                if matches!(kind, VarKind::F | VarKind::I) && !out.contains(&(*n as usize - 1)) {
+                    out.push(*n as usize - 1);
+                }
+                if let Some(i) = idx {
+                    walk(i, out);
+                }
+            }
+            Ex::Num { .. } => {}
+            Ex::Un { e, .. } => walk(e, out),
+            Ex::Bin { l, r, .. } => {
+                walk(l, out);
+                walk(r, out);
+            }
+            Ex::Call { args, .. } => args.iter().for_each(|a| walk(a, out)),
+        }
+    }
+    let mut out = Vec::new();
+    b.exprs.iter().for_each(|e| walk(e, &mut out));
+    out
+}
+
+/// Whether `e` reads a `$f` / `$i` inlet (a control inlet, read once per block as a scalar).
+pub fn has_ctl(e: &Ex) -> bool {
+    match e {
+        Ex::Var { kind, .. } => matches!(kind, VarKind::F | VarKind::I),
+        Ex::Num { .. } => false,
+        Ex::Un { e, .. } => has_ctl(e),
+        Ex::Bin { l, r, .. } => has_ctl(l) || has_ctl(r),
+        Ex::Call { args, .. } => args.iter().any(has_ctl),
+    }
+}
 
 /// The box's atoms as vanilla Pd's expr~ reads them (`binbuf_gettext`: a number atom is `%g` of its t_float), as
 /// control `expr` does in the pd modes (`control::ctlexpr::expr_atoms_pd`).
@@ -103,13 +152,13 @@ pub fn has_vec(e: &Ex) -> bool {
     }
 }
 
-/// A scalar (no `$v`) subtree's value, as Pd's control evaluation computes it (`pdfold::eval`).
+/// A constant (no `$v`, `$f` or `$i`) subtree's value, as Pd's control evaluation computes it (`pdfold::eval`).
 pub fn pd_scalar(e: &Ex) -> Result<expr::pdfold::PVal, expr::ExprError> {
     expr::pdfold::eval(e, &[], &mut expr::pdfold::PdCtx::default())
 }
 
-/// `e` with every `if` whose condition is a scalar replaced by the branch Pd evaluates (`ex_if`: one branch, its
-/// type kept); `Err` when a scalar subtree does not fold (an x86 `idiv` trap in Pd).
+/// `e` with every `if` whose condition is a constant replaced by the branch Pd evaluates (`ex_if`: one branch, its
+/// type kept); `Err` when a constant subtree does not fold (an x86 `idiv` trap in Pd).
 pub fn pd_simplify(e: &Ex) -> Result<Ex, expr::ExprError> {
     Ok(match e {
         Ex::Num { .. } | Ex::Var { .. } => e.clone(),
@@ -125,7 +174,7 @@ pub fn pd_simplify(e: &Ex) -> Result<Ex, expr::ExprError> {
             loc: *loc,
         },
         Ex::Call { f, args, loc } => {
-            if *f == "if" && !has_vec(&args[0]) {
+            if *f == "if" && !has_vec(&args[0]) && !has_ctl(&args[0]) {
                 let c = pd_scalar(&pd_simplify(&args[0])?)?;
                 return pd_simplify(if c.truth() { &args[1] } else { &args[2] });
             }
@@ -138,23 +187,58 @@ pub fn pd_simplify(e: &Ex) -> Result<Ex, expr::ExprError> {
     })
 }
 
-/// Every scalar subtree of a simplified expression folds (a trap is refused).
-fn pd_check_folds(e: &Ex) -> Result<(), expr::ExprError> {
+/// Every constant subtree of a simplified expression folds (a trap is refused), and every `if` with a `$f` / `$i`
+/// condition has its value's type known where the type matters ([`EXPR_SIG_PD_IF_MIXED`]). `float_ctx`: `e`'s value
+/// is converted to `t_float` (the top of the expression, an operand of an operator or function beside a vector
+/// operand, a branch of an `if` with a vector condition), where an int and a float of one value give one result.
+fn pd_check_folds(e: &Ex, float_ctx: bool) -> Result<(), expr::ExprError> {
     if !has_vec(e) {
+        if has_ctl(e) {
+            // A run-time scalar, computed as control `expr` computes it: an `if` with branches of two types only at
+            // the subtree's top (a vector operand's neighbour or the expression's top, so converted to `t_float`).
+            return expr::pdfold::check_rt(e).map_err(|x| {
+                if x.msg == expr::pdfold::PD_EXPR_IF_MIXED {
+                    expr::ExprError {
+                        loc: x.loc,
+                        msg: EXPR_SIG_PD_IF_MIXED.to_string(),
+                    }
+                } else {
+                    x
+                }
+            });
+        }
         return pd_scalar(e).map(|_| ());
     }
     match e {
         Ex::Num { .. } | Ex::Var { .. } => Ok(()),
-        Ex::Un { e, .. } => pd_check_folds(e),
+        Ex::Un { e, .. } => pd_check_folds(e, false),
         Ex::Bin { l, r, .. } => {
-            pd_check_folds(l)?;
-            pd_check_folds(r)
+            pd_check_folds(l, has_vec(r))?;
+            pd_check_folds(r, has_vec(l))
         }
-        Ex::Call { args, .. } => args.iter().try_for_each(pd_check_folds),
+        Ex::Call { f, args, loc } if *f == "if" && !has_vec(&args[0]) => {
+            // A `$f` / `$i` condition (a constant one was folded): one branch for the whole block, a scalar or a
+            // vector, so a scalar branch beside a vector one has the vector's float type only where the value is
+            // converted to `t_float` anyway.
+            if has_vec(&args[1]) != has_vec(&args[2]) && !float_ctx {
+                return Err(expr::ExprError::at(*loc, EXPR_SIG_PD_IF_MIXED));
+            }
+            pd_check_folds(&args[0], false)?;
+            pd_check_folds(&args[1], float_ctx)?;
+            pd_check_folds(&args[2], float_ctx)
+        }
+        Ex::Call { f, args, .. } => {
+            let vec_if = *f == "if";
+            args.iter().enumerate().try_for_each(|(i, a)| {
+                let beside = args.iter().enumerate().any(|(j, b)| j != i && has_vec(b));
+                pd_check_folds(a, (vec_if && i > 0) || (!vec_if && beside))
+            })
+        }
     }
 }
 
-/// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets and constants).
+/// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets, `$f` / `$i`
+/// inlets past the main one, constants).
 /// `Err` = the message (an `[expr-at A:O]` marker where the parser has a position).
 pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     use crate::expr::pdfold;
@@ -170,11 +254,12 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
         .map_err(|e| at(&pdfold::pd_parse_err(e)))?;
     fn gate(e: &Ex) -> Result<(), expr::ExprError> {
         match e {
-            Ex::Var { kind, loc, .. } => match kind {
+            Ex::Var { kind, n, loc, .. } => match kind {
                 VarKind::V => Ok(()),
-                VarKind::F | VarKind::I => {
-                    Err(expr::ExprError::at(*loc, EXPR_SIG_PD_CONTROL_INLET))
-                }
+                // A control inlet past the main one: the float last sent to it (a `sig~` in front of it,
+                // `lower/sigexpr/inlets.rs`), an unfed one Pd's initial 0.
+                VarKind::F | VarKind::I if *n > 1 => Ok(()),
+                VarKind::F | VarKind::I => Err(expr::ExprError::at(*loc, EXPR_SIG_PD_MAIN_CONTROL)),
                 _ => Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_SYMBOL_REFUSAL)),
             },
             Ex::Num { .. } => Ok(()),
@@ -198,7 +283,7 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     }
     for e in &b.exprs {
         gate(e).map_err(|e| at(&e))?;
-        pd_check_folds(&pd_simplify(e).map_err(|e| at(&e))?).map_err(|e| at(&e))?;
+        pd_check_folds(&pd_simplify(e).map_err(|e| at(&e))?, true).map_err(|e| at(&e))?;
     }
     if b.exprs.len() >= 128 {
         return Err(format!(

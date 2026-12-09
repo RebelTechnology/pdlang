@@ -18,9 +18,10 @@
 //! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
 //!
 //! libpd / pdlang mode: vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
-//! the section at the end of this file). A message-fed inlet is its Pd scalar, a `sig~` in front of it, and a `$f`
-//! read only as a vector operator's operand a `$v` ([`pd_sig_expr_inlets`], `sigexpr/inlets.rs`, before the checks);
-//! every other `$f` / `$i` control inlet and message connection is refused by name.
+//! the section at the end of this file). A message-fed inlet is its Pd scalar, a `sig~` in front of it, a `$f` read
+//! only as a vector operator's operand a `$v` ([`pd_sig_expr_inlets`], `sigexpr/inlets.rs`, before the checks), and
+//! every other `$f` / `$i` the `sig~`'s value read as a scalar; `$f1` / `$i1`, a signal into a `$f` / `$i` inlet and
+//! a message other than a float are refused by name.
 
 use super::memo::*;
 use super::pdparse;
@@ -96,7 +97,19 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
         } else {
             sig_expr_box(n)?
         };
+        // The pd modes' `$f` / `$i` inlets (0-based): each takes only the `sig~` `pd_sig_expr_inlets` put in front
+        // of it for its float messages.
+        let ctl = if pd { pd_ctl_inlets(&b) } else { Vec::new() };
         for e in &patch.edges {
+            if e.dst_node == n.index
+                && ctl.contains(&e.dst_inlet)
+                && !patch.tabosc_scalar_sigs.contains(&e.src_node)
+            {
+                return Err(format!(
+                    "`expr~` (node {}): inlet {} (from node {}): {}",
+                    n.index, e.dst_inlet, e.src_node, EXPR_SIG_PD_CONTROL_INLET
+                ));
+            }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
                 return Err(format!(
                     "`expr~` (node {}) inlet {} is connected (from node {}): the box has {} inlet(s) (its largest \
@@ -1557,13 +1570,15 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
 //
 // Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c). `ex_eval` evaluates the tree once
 // per block into temporaries whose type starts as 0 (x_vexp.c:1118), so a subtree with no `$v` is a SCALAR: it is
-// evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`), and, since a pd-mode expr~ here has no
-// control inlet, it is a constant this module folds at plan time. A subtree with a `$v` (ET_VI) is a VECTOR of
+// evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`): a constant this module folds at plan time,
+// or, when it reads a `$f` / `$i` (the float last sent to that inlet, x_vexp.c:1160-1188), the pd-mode control
+// expression emitter's value over the inlets' `sig~` samples ([`PEm`]). A subtree with a `$v` (ET_VI) is a VECTOR of
 // `t_float`: every operator / function with a vector operand works element by element in float, its scalar operand
 // first converted to `t_float` (`scalar = right.ex_int`, x_vexp.c:944; FUNC_EVAL's `scalar = right->ex_int`), an
 // int-converting operator `(int)` of each float (x_vexp.c:1360), a comparison / `!` 0 or 1 stored as a float. An
-// `if` with a scalar condition takes one branch, with its type (x_vexp_fun.c:1295-1310): folded here before lowering
-// ([`pd_simplify`]); a vector condition evaluates both branches and selects per element (x_vexp_fun.c:1113-1290).
+// `if` with a scalar condition takes one branch, with its type (x_vexp_fun.c:1295-1310): a constant one folded here
+// before lowering ([`pd_simplify`]), a `$f` / `$i` one selected by control expr's truth of it (a branch whose type
+// would matter is refused, `boxes::pd_check_folds`); a vector condition evaluates both branches and selects per element (x_vexp_fun.c:1113-1290).
 // At the top (optr = the output vector), a scalar value is broadcast as a `t_float`; a function that keeps an int
 // for int arguments (`abs`, `min`, `max`) stores `(t_float) func(...)` there, not `(int) func(...)` (FUNC_EVAL's
 // ET_VEC optr case). Outputs: each expression into its own buffer, copied out after all are computed when the box
@@ -1659,10 +1674,12 @@ fn vec_cmp(op: BinOp) -> Option<P> {
     })
 }
 
-/// One value of a pd-mode expr~ subtree: a scalar (folded) or this sample's element of a vector.
+/// One value of a pd-mode expr~ subtree: a constant scalar (folded), a scalar that reads a `$f` / `$i` inlet (control
+/// `expr`'s value, one per block), or this sample's element of a vector.
 #[derive(Clone, Copy)]
 enum VV<'ctx> {
     S(expr::pdfold::PVal),
+    R(PdV<'ctx>),
     V(FloatValue<'ctx>),
 }
 
@@ -1677,12 +1694,18 @@ impl<'a, 'ctx> VEm<'a, 'ctx> {
         let f32t = self.p.c.f32t();
         PdV::F(match v {
             VV::S(s) => f32t.const_float(s.to_f32() as f64),
+            VV::R(r) => self.p.to_f32(r),
             VV::V(x) => x,
         })
     }
 
     fn ev(&self, e: &Ex) -> VV<'ctx> {
         if !has_vec(e) {
+            if has_ctl(e) {
+                // Control `expr`'s value of the `$f` / `$i` floats (`args` = this sample of each inlet's `sig~`, the
+                // float last sent: one value per block, as Pd's ex_eval computes it once per block).
+                return VV::R(self.p.ev(e));
+            }
             return VV::S(pd_scalar(e).unwrap_or(expr::pdfold::PVal::F(0.0)));
         }
         let p = &self.p;
@@ -1712,12 +1735,20 @@ impl<'a, 'ctx> VEm<'a, 'ctx> {
                 out(p.bin(*op, a, c))
             }
             Ex::Call { f, args, .. } if *f == "if" => {
-                // A vector condition (a scalar one was folded by pd_simplify): both branches, selected per element;
-                // `if (*cp)` in the vector loop is `cmpneqps` (a NaN element is true; p141a_nan).
-                let PdV::F(cv) = self.vf(self.ev(&args[0])) else {
-                    unreachable!("vf gives a float")
+                // A vector condition: both branches, selected per element; `if (*cp)` in the vector loop is
+                // `cmpneqps` (a NaN element is true; p141a_nan). A `$f` / `$i` condition (a constant one was folded
+                // by pd_simplify) is ex_if's scalar test, one branch for the block: both computed, the one it picks
+                // selected (`boxes::pd_check_folds` keeps a scalar branch beside a vector one where its value is
+                // converted to `t_float`, as the select does).
+                let c = match self.ev(&args[0]) {
+                    VV::R(r) => p.truth(r),
+                    cv => {
+                        let PdV::F(cv) = self.vf(cv) else {
+                            unreachable!("vf gives a float")
+                        };
+                        cmp(p.c.b, P::UNE, cv, p.c.f32t().const_float(0.0))
+                    }
                 };
-                let c = cmp(p.c.b, P::UNE, cv, p.c.f32t().const_float(0.0));
                 let (x, y) = (self.vf(self.ev(&args[1])), self.vf(self.ev(&args[2])));
                 VV::V(
                     p.c.b
@@ -1742,8 +1773,8 @@ impl<'a, 'ctx> VEm<'a, 'ctx> {
                     // The vector loops' `x > y ? y : x` / `x > y ? x : y` (fast-math `minps` / `maxps`): Pd's value,
                     // and for a NaN element: two vectors -> min y, max x; a vector and a scalar -> the scalar
                     // (p141a_nan o8 o9 o15 o16 o25-o28).
-                    let left_s = matches!(vv[0], VV::S(_));
-                    let right_s = matches!(vv[1], VV::S(_));
+                    let left_s = !matches!(vv[0], VV::V(_));
+                    let right_s = !matches!(vv[1], VV::V(_));
                     let (c, t, u) = match (*f, left_s, right_s) {
                         ("min", true, _) => (cmp(p.c.b, P::OLT, y, x), y, x),
                         ("min", _, _) => (cmp(p.c.b, P::OLT, x, y), x, y),
@@ -1773,7 +1804,7 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
     builder: &Builder<'ctx>,
 ) -> FloatValue<'ctx> {
     let f32t = module.get_context().f32_type();
-    if !has_vec(e) {
+    if !has_vec(e) && !has_ctl(e) {
         return f32t.const_float(pd_top_scalar(e) as f64);
     }
     let em = VEm {
@@ -1781,16 +1812,54 @@ pub(super) fn eval_pd_sig_expr<'ctx>(
             c: CEm {
                 m: module,
                 b: builder,
-                args: &[],
+                args: ins,
             },
             ff: false,
         },
         ins,
     };
+    if !has_vec(e) {
+        return pd_top_ctl_scalar(&em.p, e);
+    }
     match em.ev(e) {
         VV::V(x) => x,
         VV::S(s) => f32t.const_float(s.to_f32() as f64),
+        VV::R(r) => em.p.to_f32(r),
     }
+}
+
+/// [`pd_top_scalar`] of an expression that reads a `$f` / `$i`: control `expr`'s value as a `t_float`, but `abs` /
+/// `min` / `max` of ints at the top store `(t_float) func((double) ...)` (FUNC_EVAL's ET_VEC optr case).
+fn pd_top_ctl_scalar<'ctx>(p: &PEm<'_, 'ctx>, e: &Ex) -> FloatValue<'ctx> {
+    if let Ex::Call { f, args, .. } = e {
+        if matches!(*f, "abs" | "min" | "max") {
+            let vs: Vec<PdV<'ctx>> = args.iter().map(|a| p.ev(a)).collect();
+            if vs.iter().all(|v| matches!(v, PdV::I(_))) {
+                let (b, f32t) = (p.c.b, p.c.f32t());
+                let d: Vec<FloatValue<'ctx>> = vs.iter().map(|v| p.to_f64(*v)).collect();
+                let r = match *f {
+                    "abs" => {
+                        let neg = b.build_float_neg(d[0], "pt_neg").unwrap();
+                        let lt = cmp(b, P::OLT, d[0], p.c.f64t().const_float(0.0));
+                        b.build_select(lt, neg, d[0], "pt_abs").unwrap()
+                    }
+                    // Pd's `min(x, y)` is `x > y ? y : x`, `max` `x > y ? x : y` (x_vexp_fun.c:556).
+                    "min" => {
+                        let gt = cmp(b, P::OGT, d[0], d[1]);
+                        b.build_select(gt, d[1], d[0], "pt_min").unwrap()
+                    }
+                    _ => {
+                        let gt = cmp(b, P::OGT, d[0], d[1]);
+                        b.build_select(gt, d[0], d[1], "pt_max").unwrap()
+                    }
+                };
+                return b
+                    .build_float_trunc(r.into_float_value(), f32t, "pt_f")
+                    .unwrap();
+            }
+        }
+    }
+    p.to_f32(p.ev(e))
 }
 
 // ---- `fexpr~` in libpd / pdlang mode, vanilla Pd's x_vexp --------------------

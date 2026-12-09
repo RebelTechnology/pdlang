@@ -311,8 +311,8 @@ fn two_outlets_of_one_box_keep_their_own_values() {
 
 #[test]
 fn refusals_name_their_cause() {
-    // The pd modes lower a box Pd accepts (no refusal), and refuse a `$f` control inlet by
-    // name, in the lowering and in the class check of an unconnected box.
+    // The pd modes lower a box Pd accepts (no refusal); they refuse a signal into a `$f` control inlet by name in
+    // the lowering (the class check passes the box), and `$f1` in the lowering and in the class check.
     let body = "$v1 * 2";
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         let mut p = patch(body, &[1.0], 0);
@@ -329,9 +329,20 @@ fn refusals_name_their_cause() {
             mode,
             e
         );
+        pdlang_control::control::check_lowered_classes(&p)
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        let mut p = patch("$f1 + $v2", &[1.0, 2.0], 0);
+        p.compat = mode;
+        let e = refusal(&p);
+        assert!(
+            e.contains(sigexpr::EXPR_SIG_PD_MAIN_CONTROL),
+            "{:?}: {}",
+            mode,
+            e
+        );
         let e = pdlang_control::control::check_lowered_classes(&p).unwrap_err();
         assert!(
-            e.contains(sigexpr::EXPR_SIG_PD_CONTROL_INLET),
+            e.contains(sigexpr::EXPR_SIG_PD_MAIN_CONTROL),
             "{:?}: {}",
             mode,
             e

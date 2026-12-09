@@ -1129,13 +1129,14 @@ fn a_method_message_into_a_lowered_external_is_refused_with_the_class_named() {
 }
 
 /// `expr~` in hvcc mode. The default (pdlang) mode and
-/// libpd mode lower it too (vanilla Pd's x_vexp semantics), and refuse a `$f` control inlet of it by name.
+/// libpd mode lower it too (vanilla Pd's x_vexp semantics), and refuse a `$f1` control inlet of it (Pd does not create
+/// the box) by name.
 #[test]
 fn expr_tilde_lowers_in_the_pd_modes_and_refuses_a_control_inlet_by_name() {
     let d = Dir::new("sigexpr137");
     let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
     d.write("e.pd", src);
-    let ctl = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$v1*\\$f2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    let ctl = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 expr~ \\$f1*\\$v2;\n#X obj 30 110 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
     d.write("f.pd", ctl);
     for mode in [None, Some("-fcompat=libpd"), Some("-fcompat=pdlang")] {
         let mut args = vec!["e.pd", "-o", "x.o"];
@@ -1148,7 +1149,7 @@ fn expr_tilde_lowers_in_the_pd_modes_and_refuses_a_control_inlet_by_name() {
         let (rc, _, err) = drive_in(&d, &args);
         assert_eq!(rc, 1, "{:?}", mode);
         assert!(
-            err.contains("a `$f` / `$i` (control) inlet of an `expr~` is not built in libpd / pdlang mode yet"),
+            err.contains("`$f1` / `$i1` in an `expr~` is refused: vanilla Pd posts"),
             "{:?}: {}",
             mode,
             err
