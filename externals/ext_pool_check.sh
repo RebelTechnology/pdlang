@@ -28,7 +28,9 @@
 # `--known FILE` (not with --self-test): the pools a library is known to outgrow, one `<pool label>|<measured>|<why>` line each
 # (`#` comments). A pool above its arm value but at or below its known measured use is a `KNOWN:` line, not a failure; above
 # the known use, or a pool FILE does not name, it fails as without --known. A library records an outgrown pool there while the
-# arm values or the class are changed, and any further growth still fails the check.
+# arm values or the class are changed, and any further growth still fails the check. A line `object pool of <class>|<size>|<why>`
+# names one class whose struct is known to outgrow the device: while its size is at most <size> it is a `KNOWN:` line and left
+# out of the object pool's measure, so the library's other classes stay held to the object pool's own line.
 #
 # The measurement: the host program is generated into $SCRATCH_DIR from the descriptors (the setup function of each class),
 # `#include`s pdshim.c, runs every setup in one shim, creates one instance of each class and runs its `dsp` method; its
@@ -172,7 +174,12 @@ compute_pools () {
       echo "note: $c: the descriptor says size $dsz, the class_new of the compiled class recorded $csz (the larger counts)" >> "$w/notes.txt"
       [ "$dsz" -gt "$sz" ] && sz=$dsz
     fi
-    if [ "$sz" -gt "$maxsz" ]; then maxsz=$sz; maxcls=$c; fi
+    # a class the --known file names (`object pool of <class>|<size>|<why>`) is left out of the pool's measure while its size
+    # is at most the known one, so the other classes stay held to the pool's own known use
+    ku=$(known_use "object pool of $c")
+    if [ -n "$ku" ] && [ "$sz" -le "$ku" ]; then
+      echo "KNOWN: object pool of $c: $sz B, at most the known $ku of $known (left out of the object pool's measure)" >> "$w/notes.txt"
+    elif [ "$sz" -gt "$maxsz" ]; then maxsz=$sz; maxcls=$c; fi
     hc=$(awk '$1 == "heap_ctor" && $2 == "const" {print $3; exit}' "$f")
     hm=$(awk '$1 == "heap_msg" {print $2; exit}' "$f")
     [ -n "$hc" ] || echo "note: $c: heap_ctor is not a constant, not counted in the heap line" >> "$w/notes.txt"
