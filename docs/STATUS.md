@@ -553,6 +553,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `threshold~` `ft1` (the state) and `set` at load or from the timed plan (Pd's `lo > hi` clamp; without four floats Pd's post, no change) | PASS |
 | `delwrite~` `clear` in libpd / pdlang mode | refused |
 | Control `line` as Pd's: each value once in double from the segment start, re-armed at `min(grain, ms left)`, grain <= 0 is 20; `stop`, `set`, lists | PASS |
+| Control `line` fed from another line's grain ticks on the static loadbang schedule: jump, ramp, fan-out, a `del` (libpd / pdlang) | PASS |
+| Control `line` whose tick feeds back into itself in the same instant (Pd overflows its stack) | refused |
 | A fed `tgl` as Pd's: a bang sends the record's nonzero (arg 14 of 14; a 0 is 1) when off or NaN, else +0; a float is stored and sent | PASS |
 | A fed init-on `tgl` with a nonzero other than 1 | refused |
 | A vanilla alias as its target (`toggle` is `tgl`, `rdb` is `hradio`, a `page` sub-canvas is `pd`, ...) | PASS |
@@ -631,7 +633,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An `#X array` only load-time `resize N` sends (`s NAME`) reach (libpd / pdlang): N points from the first tick, the first saved ones kept | PASS |
 | `tabwrite~` in a patch with a block unit (a `block~ N` canvas, FFT): staged per tick, committed after the units; readers run first | PASS |
 | `tabreceive~` (libpd / pdlang): a second writer or a run-time resize, two names, no such table, a message into it, a `tabwrite~` sorted first | refused |
-| `tabreceive~` in a `block~ N` canvas over a table a `tabsend~` outside its region writes, or a `tabwrite~`-written table shorter than N | refused |
+| `tabreceive~` in a `block~ N` canvas over a table a non-root `tabsend~` outside its region writes, or a `tabwrite~` table shorter than N | refused |
+| `tabreceive~` in a `block~ N` region (N > 64; or a plain sub-patch of one) of a root `tabsend~`'s table, in Pd's DSP order (`txb_r*`) | PASS |
+| `tabsend~` in a `block~ N` canvas (N < 64) read by a root `tabreceive~`: the last run's N points, in Pd's DSP order (`txb_s*`) | PASS |
 | `tabsend~` as Pd's d_array.c: first min(n, points) samples a tick, 0 for `PD_BIGORSMALL`; a `tabreceive~` sees this tick's or the last by DSP order | PASS |
 | `tabsend~` and `tabreceive~` of one `block~ N` canvas: min(N, points) a window, the receiver sees this window's or the last by the canvas's sort | PASS |
 | `tabsend~` / `tabreceive~` in plain sub-patches of a `block~ N` canvas, beside a transform: members of its region, in Pd's DSP order | PASS |
