@@ -25,7 +25,7 @@ dir, never the project tree.
 
 | Variable | Used by | Meaning |
 |---|---|---|
-| `SCRATCH_DIR` | all | Your own scratch directory: cargo home, target dir, builds, logs (10km's `gate` sets it to the session's scratch). `gate.sh`, `test.sh`, `probe.sh` and `container.sh` stop when it is not set; `ci/run.sh` called directly on the host defaults it to `/tmp/pdlang_ci_scratch`. Parallel runs in one scratch collide. |
+| `SCRATCH_DIR` | all | Your own scratch directory: cargo home, target dir, builds, logs (10km's `gate` sets it to the session's scratch). `gate.sh`, `test.sh`, `probe.sh` and `container.sh` stop when it is not set; `ci/run.sh` called directly on the host defaults it to `/tmp/pdlang_ci_scratch`. Parallel runs in one scratch collide. Keep the spelling `gate` sets; either spelling of a path through a symlink (`/home/...`, `/local/home/...`) works with `container.sh` (below). |
 | `PDLANG_HVCC_SRC` | all | The hvcc oracle checkout (v0.17.3), mounted read-only. Required: there is no default. |
 | `PDLANG_FM_SRC` | `fm`, `fm-gate`, `fmpd-gate`, `full` | The FascinationMachine corpus, mounted read-only. Unset (or absent) means not mounted, with a note, and those legs then fail saying so. |
 | `PDLANG_PLIB_SRC` | `plib`, `plib-gate`, `plibpd`, `plibpd-gate`, `full` | The OWL patch library, mounted read-only; same rule. |
@@ -39,12 +39,15 @@ dir, never the project tree.
 | `PDLANG_CARGO_CACHE` | all | A persistent cargo build cache, an absolute host path. Unset: no cache, the cargo home and target dir are in scratch. Set: mounted read-write at its host path; the cargo home is `$PDLANG_CARGO_CACHE/cargo_home`, and `run`'s default target dir (also when `CARGO_TARGET_DIR` names the scratch default, as `test.sh` and `probe.sh` do) is `$PDLANG_CARGO_CACHE/target`, with `$SCRATCH_DIR/pdlang_cargo_target` made a symlink to it so the binary paths stay the same (a real directory already there is kept, without the cache, with a note). Cargo rebuilds what depends on the worktree path, so one cache serves any worktree; keep the cache itself at one path (a moved or copied cache rebuilds every crate: the dep-info names the registry sources by absolute path). When such a run fails with an error that only damaged cache files cause (invalid crate metadata, a truncated archive, a bad registry download: `CACHE_DAMAGE` in `container.sh`), the cache is cleared and the run repeated once from cold, with a note. Never share it between Workers' worktrees: two builds from different worktrees at once rebuild each other's crates. |
 | `PDLANG_GOLDEN_CACHE` | tests | The shared golden cache (`tests/README.md` "Golden cache"), an absolute host path, mounted read-write at that path and created when missing; `ci/run.sh tests` passes it to the suite as `GOLDEN_CACHE`, so a golden is rendered only when no entry was rendered from the same inputs, and the leg's log has a `golden: <n> rendered, <m> from cache` line. Every session may write it. Unset: no cache, the goldens render in `$SCRATCH_DIR/pdlang_tests_golden/` as without it. |
 | `PDLANG_CARGO_JOBS` | all | `[build] jobs = N` for the cargo home's `config.toml`, written only when that file is missing (default 4, so several gate runs on one host do not exhaust it). |
-| `CARGO_TARGET_DIR` | all | Default `$SCRATCH_DIR/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`); with `PDLANG_CARGO_CACHE`, see above. `ci/container.sh shell` leaves cargo's `./target`. |
+| `CARGO_TARGET_DIR` | all | Default `$SCRATCH_DIR/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`); with `PDLANG_CARGO_CACHE`, see above. `ci/container.sh shell` leaves cargo's `./target`. A value under the worktree, the scratch or the cargo cache by its physical path only (spelt through a symlink the other way) is re-spelt under that mount's spelling, with a `note:` line, so a hand run and the gates build into one target; a value under none of them exits 2 before docker, naming the mounts. |
 | `DOCKER` | `container.sh` | The docker command, default `docker`. |
 
 The five inputs above have no host defaults. Inside the container they are always mounted at
 fixed paths (the `C_*` values at the top of `ci/container.sh`), which the harness, the corpus files
-and the baselines name; the repo root and the scratch are mounted at their host paths. The container runs as the host
+and the baselines name; the repo root and the scratch are mounted at their host paths, each at every spelling of it
+through a symlink (as given, physical, and under the symlinked prefix of `$HOME` or `$PWD`, e.g. `/home/u` for
+`/local/home/u`), so a script or argument naming either spelling finds its file inside (`ci/test_container_paths.sh`,
+in `quick`, tests the rule on a fake docker). The container runs as the host
 uid:gid with `HOME` in scratch, so nothing becomes root-owned. Passed into the container when set:
 `CARGO_TARGET_DIR`, `PDLANG_CTX_PARTITION`, `PDLANG_REFCACHE_STATS`.
 `ci/run.sh` appends every harness process's hvcc reference-store events

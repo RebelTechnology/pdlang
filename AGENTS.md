@@ -73,8 +73,10 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 
 Run every command from the root of your worktree, with `SCRATCH_DIR` set to your own scratch directory: export it in every
 tool call (a `cd` resets the shell; `ci/container.sh` stops with the `SCRATCH_DIR` message without it). `SCRATCH_DIR` is an
-absolute path without `..` (`realpath` it): a `<worktree>/../scratch` fails a driver unit test and a base build. Needs docker and
-bash. The inputs have no host defaults (`ci/container.sh` top, `ci/README.md` "Inputs"): `PDLANG_HVCC_SRC` (the hvcc
+absolute path without `..`: a `<worktree>/../scratch` fails a driver unit test and a base build. Keep the spelling 10km's `gate`
+sets (do not `realpath` it); a path spelt through a symlink the other way (`/local/home/...` for `/home/...`) works too:
+`ci/container.sh` mounts the worktree and the scratch at both spellings and re-spells such a `CARGO_TARGET_DIR` under
+`SCRATCH_DIR`'s, with a note (`ci/README.md` "Inputs"). Needs docker and bash. The inputs have no host defaults (`ci/container.sh` top, `ci/README.md` "Inputs"): `PDLANG_HVCC_SRC` (the hvcc
 checkout) is required, and `PDLANG_REFCACHE_DIR` (the hvcc reference store) unless `PDLANG_REFCACHE=off`;
 `PDLANG_FM_SRC` / `PDLANG_PLIB_SRC` (FascinationMachine, the OWL patch library) unset: not mounted (their legs say so). `harness/pd_src.sh` keeps Pd's source in `pure-data-f009fd8d` beside `$PDLANG_REFCACHE_DIR` unless
 `PDLANG_PD_SRC` is set. In the container every input has a fixed mount point (`ci/container.sh`'s `C_*`), named by the corpus
@@ -135,8 +137,8 @@ Builds and container runs:
   `T=$SCRATCH_DIR/base_target` on its own line, then `CARGO_TARGET_DIR=$T ci/container.sh run cargo build --release`
   from the base worktree. `ci/container.sh` mounts the worktree of the current directory, not the script's.
 - A container mounts its worktree and its `SCRATCH_DIR` (plus the read-only hvcc / library checkouts and the reference store):
-  every input, json, work and `CARGO_TARGET_DIR` path lies in the first two (`run` exits 2 before docker on a `CARGO_TARGET_DIR`
-  under neither, naming both). Several builds' binaries: one `SCRATCH_DIR`, a sub-dir each.
+  every input, json, work and `CARGO_TARGET_DIR` path lies in the first two, in either spelling of a symlinked path
+  (`run` exits 2 before docker on a `CARGO_TARGET_DIR` under neither, naming both). Several builds' binaries: one `SCRATCH_DIR`, a sub-dir each.
 - Image-only scripts (e.g. `harness/irdiff_mode.sh`) run as `ci/container.sh run ...` (inside the image `PDLANG_CONTAINER=1`).
 - `irdiff_mode.sh` compares release builds (debug ~2 h); its evidence keeps the whole log. A change with no `src/**` or
   `crates/**` change skips the hvcc irdiff and names the gate leg that runs its changed harness code.

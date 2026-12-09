@@ -54,7 +54,7 @@ points.
 
 | Command | What it runs | When |
 |---|---|---|
-| `ci/test.sh [filter]` | `cargo test`, only failures and the result lines shown; a filter that matches no test is an error (exit 4) | while you work |
+| `ci/test.sh [filter...]` | `cargo test`, only failures and the result lines shown; several filters run the tests matching any of them in one cargo run; a filter that matches no test is an error (exit 4) | while you work |
 | `ci/gate.sh quick` | fmt, clippy (`-D warnings`), the unit tests and the harness self-tests | before you hand a change in |
 | `ci/gate.sh full` | quick, then builds for every target, the corpus sweep against hvcc, the control, MIDI and parameter vectors, the library gate and the user guide | the gate a change must pass |
 | `ci/probe.sh <rows-file \| patch.pd>...` | pdlang against hvcc on just these patches, native and wasm | to check one case |

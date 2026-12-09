@@ -73,7 +73,9 @@ in no golden's prerequisites: setting it re-keys no golden.
   atoms equal when they differ by at most `<tol>` of the larger (relative), for a print one binary32 ulp from Pd's
   (Pd prints 6 significant digits, so an ulp can move the last digit: `1e-5`). The audio checks `exact` and `snr`
   hold the same NaN rule: a NaN sample equals any NaN sample, an infinity only itself (`snr` is taken over the
-  samples finite on both sides). `python3 tests/checks/_dsp.py --self-test` tests these compares and runs `refused`
+  samples finite on both sides). `snr` compares the unrounded worst-channel dB with the bar but prints it rounded to
+  2 places, so a hand-written bar is the printed value rounded down to 0.01 dB (`tools/mkrows.py` floors the same way):
+  a bar equal to a value printed rounded up fails. `python3 tests/checks/_dsp.py --self-test` tests these compares and runs `refused`
   / `warned` on the driver's logs and on one a terminal broke inside a word (the `tests` leg runs it).
 - `patches/`: the test patches, one folder per row family: `patches/<family>/` holds the patches of
   `cases/<family>.mk`, their `.events` files and the abstractions they load (Pd and pdlang
