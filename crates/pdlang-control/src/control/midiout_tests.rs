@@ -631,10 +631,7 @@ fn pd_midiout_port_lists_post_list_on_the_queue() {
               #X connect 5 0 8 0;\n#X connect 8 0 9 0;\n#X connect 8 1 10 0;\n";
     let ev: Vec<HostEvent> = vec![Ok((hv_hash_str("pin"), 0.0, Vec::new())), Err(48000)];
     let libpd = lines_on(crate::pdparse::CompatMode::Libpd, pd, &ev);
-    assert_eq!(
-        libpd,
-        lines_on(crate::pdparse::CompatMode::Pdlang, pd, &ev)
-    );
+    assert_eq!(libpd, lines_on(crate::pdparse::CompatMode::Pdlang, pd, &ev));
     assert_eq!(
         libpd,
         [
