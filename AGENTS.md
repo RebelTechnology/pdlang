@@ -202,11 +202,11 @@ Tests, probes and evidence:
   queue connects an `[r pin]` into the timer and has a `.events` file that sends `pin` (`tests/patches/pdmidi/`).
 - The static schedule refuses a symbol message (`[ft1 20(`): such a patch builds on the timed path or the queue.
 - The hidden `[route ft1]` `pd_sigmeth_inlets` (`crates/pdlang-control/src/control/desugar.rs`) adds from a box sending
-  `ft1` into a `vcf~`, `osc~`, `phasor~` or `threshold~` has a symbol case, and the static schedule lifts a `sel` /
-  `select` / `route` that reaches a signal object only with float cases (`is_signal_lifted_value`, desugar.rs): it
-  refuses that route (`` `route` (a box the compiler adds): value computation is not modelled by the static loadbang
-  schedule ``), as it refuses a user's `[route foo]` into a signal object (one reaching only `print` is simulated:
-  `Sim::pd_route_static`, `control/sim.rs`). Such a patch builds only where `c63_queue_entry` (`control/params.rs`)
+  `ft1` into a `vcf~`, `osc~`, `phasor~` or `threshold~` has a symbol case. The pd modes lift a `sel` / `select` /
+  `route` with symbol cases that reaches a signal object (`is_signal_lifted_value`, desugar.rs: an abstraction's
+  `[route $1]` given a symbol, `tests/cases/absarg.mk`; hvcc mode only float cases), but a loadbang `[ft1 ...(` into
+  such an object is still refused (`` `route` (a box the compiler adds): value computation is not modelled by the
+  static loadbang schedule ``, measured in both pd modes). Such a patch builds only where `c63_queue_entry` (`control/params.rs`)
   hands the static path's refusal to the run-time queue, e.g. for a control-driven `phasor~` (`q_phasor_target`): a
   loadbang `[ft1 0.25(` into a `phasor~` builds, on the queue (`tests/patches/covsigin/pcsi_f_ft1.pd`, whose `osc~`
   rides along), the same box into a lone `osc~ 440` is refused (measured in both pd modes). A hidden carrier with a

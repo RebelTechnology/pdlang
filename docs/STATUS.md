@@ -451,6 +451,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An inlet scalar from a C external's last float creation argument, wherever it is (`arglast`: ELSE's `glide~` `smooth~` `drive~` `power~`) | PASS |
 | An inlet scalar only a C external's constructor knows (`ctor`), the shim's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |
 | A float into such a `ctor` signal inlet of a C external (libpd / pdlang): Pd's scalar write, read from the next `perform` | PASS |
+| A C external that asks for its signal connections (ELSE's magic: `sine~` `saw~` `lowpass~`) through the shim's `m_imp.h` / `g_canvas.h` | PASS |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
@@ -494,7 +495,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | The per-sample maths, Pd's 13 filters, `tabreceive~` `tabread~` `tabread4~` in a `switch~` canvas (libpd / pdlang): frozen while off | PASS |
 | `tabsend~` `s~` `throw~` `r~` in a `switch~` sub-patch (libpd / pdlang): off, a writer's last block held, no throw, a reader's zeros | PASS |
 | `print~` `tabosc4~` `tabwrite~` `catch~` in a `switch~` sub-patch (libpd / pdlang): held while off, `catch~`'s bus piling up as Pd's | PASS |
-| `line~` `env~` `snapshot~`, the delay-line classes, a root-canvas writer or receive in a `switch~` canvas | refused |
+| `line~` in a `switch~` sub-patch (libpd / pdlang): its ramp frozen while off, a target sent while off ramps from the first tick on | PASS |
+| `catch~` fed by a `throw~` of its own `switch~` canvas (libpd / pdlang): the throw adds only while on, in Pd's DSP order | PASS |
+| `env~` `snapshot~`, the delay-line classes, a root-canvas writer or receive in a `switch~` canvas | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`tests`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
@@ -636,6 +639,10 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `const [g]` sent to a table something reads (libpd / pdlang): every point g (0 with none) at message time, queue and loadbang routes | PASS |
 | `const` into a table a control `tabwrite` or one `tabsend~` (with a control `tabread`) writes: one more writer of its cells, in message order | PASS |
 | A `[$0] -> [; $1-NAME ...(` message box whose `[$0]` only bangs reach (libpd / pdlang): its `$1-NAME` is `<$0>-NAME` | PASS |
+| An atom with several dollars (`$1-$10`) expanded as Pd's binbuf (libpd / pdlang): one past the arguments stays as written | PASS |
+| `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
+| `[r __hv_init]`, a send to `__hv_init`, a GUI receive named `__hv_init` (libpd / pdlang): an ordinary name, no init bang | PASS |
+| An abstraction's symbol creation arguments on the static schedule (libpd / pdlang): `list append $1 $2` -> `list trim` -> `route` / `sel` | PASS |
 | `resize`, `sinesum`, `cosinesum`, `normalize` that only load time sends to a table something reads (libpd / pdlang): its points from the first tick | PASS |
 | A run-time `normalize [f]`, f a constant or a `$1`, to a table something reads (libpd / pdlang): garray_normalize on its queue cells at message time | PASS |
 | Another garray method (`read`, a run-time `sinesum`, ...), or a `normalize` with a symbol or 2 atoms, to a table something reads (libpd / pdlang) | refused |
