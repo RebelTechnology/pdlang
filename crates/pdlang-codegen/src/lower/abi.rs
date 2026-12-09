@@ -3631,10 +3631,10 @@ fn emit_static_dispatch<'ctx>(
         .build_int_add(e, i32t.const_int(1, false), "ev.next")
         .unwrap();
     builder.build_store(cl.ev, e1).unwrap();
-    // One case per dispatch outside a group; a group's dispatches reach its case through the default's range checks.
-    let grouped = |k: usize| cl.groups.iter().any(|g| (g.lo..g.lo + g.n).contains(&k));
+    // One case per dispatch outside a group; a grouped dispatch takes the default, which routes it to its group's
+    // case by the compile-time tables (its group, its row).
     let cases: Vec<_> = (0..cl.ndisp)
-        .filter(|k| !grouped(*k))
+        .filter(|k| !cl.groups.as_ref().is_some_and(|gs| gs.grouped(*k)))
         .map(|k| {
             (
                 k,
@@ -3643,43 +3643,38 @@ fn emit_static_dispatch<'ctx>(
             )
         })
         .collect();
-    let dflt = if cl.groups.is_empty() {
-        bcheck
-    } else {
-        ctx.append_basic_block(func, "ev.g0.in")
+    let dflt = match cl.groups {
+        None => bcheck,
+        Some(_) => ctx.append_basic_block(func, "ev.grp"),
     };
     let sw: Vec<_> = cases.iter().map(|(_, v, bb)| (*v, *bb)).collect();
     builder.build_switch(d, dflt, &sw).unwrap();
-    let mut chk = dflt;
-    for (gi, g) in cl.groups.iter().enumerate() {
-        // `d - lo < n` (unsigned): dispatch `d` is the group's row `d - lo`.
-        builder.position_at_end(chk);
+    if let Some(gs) = &cl.groups {
+        builder.position_at_end(dflt);
+        let gp = ctl_elem(builder, gs.of, d, "ev.grp.op");
+        let g1 = builder
+            .build_load(i32t, gp, "ev.grp.of")
+            .unwrap()
+            .into_int_value();
+        let rp = ctl_elem(builder, gs.row, d, "ev.grp.rp");
         let j = builder
-            .build_int_sub(
-                d,
-                i32t.const_int(g.lo as u64, false),
-                &format!("ev.g{}.j", gi),
-            )
-            .unwrap();
-        let inr = builder
-            .build_int_compare(
-                IntPredicate::ULT,
-                j,
-                i32t.const_int(g.n as u64, false),
-                &format!("ev.g{}.ok", gi),
-            )
-            .unwrap();
-        let bg = ctx.append_basic_block(func, &format!("ev.g{}", gi));
-        let miss = if gi + 1 == cl.groups.len() {
-            bcheck
-        } else {
-            ctx.append_basic_block(func, &format!("ev.g{}.in", gi + 1))
-        };
-        builder.build_conditional_branch(inr, bg, miss).unwrap();
-        builder.position_at_end(bg);
-        super::emit_group_ops(module, builder, f32t, i32t, g, j, cl, oscs);
-        builder.build_unconditional_branch(bcheck).unwrap();
-        chk = miss;
+            .build_load(i32t, rp, "ev.grp.row")
+            .unwrap()
+            .into_int_value();
+        let gcases: Vec<_> = (0..gs.groups.len())
+            .map(|gi| {
+                (
+                    i32t.const_int(gi as u64 + 1, false),
+                    ctx.append_basic_block(func, &format!("ev.g{}", gi)),
+                )
+            })
+            .collect();
+        builder.build_switch(g1, bcheck, &gcases).unwrap();
+        for (g, (_, bb)) in gs.groups.iter().zip(&gcases) {
+            builder.position_at_end(*bb);
+            super::emit_group_ops(module, builder, f32t, i32t, g, j, cl, oscs);
+            builder.build_unconditional_branch(bcheck).unwrap();
+        }
     }
     for (k, _, bb) in &cases {
         let k = *k;

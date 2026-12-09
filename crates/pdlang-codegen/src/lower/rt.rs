@@ -807,9 +807,9 @@ pub(super) struct CtlRt<'ctx> {
     pub(super) ndisp: usize,
     /// Per dispatch index: its updates in order (empty for a dispatch of a [`DispGroup`]).
     pub(super) disp_ops: Vec<Vec<RtOp<'ctx>>>,
-    /// The runs of same-shaped dispatches that share one dispatch case (pd modes only; empty in hvcc mode and
-    /// on every plan without such a run, so their IR is unchanged).
-    pub(super) groups: Vec<DispGroup<'ctx>>,
+    /// The sets of same-shaped dispatches that share one dispatch case (pd modes only; `None` in hvcc mode and
+    /// on every plan without such a set, so their IR is unchanged).
+    pub(super) groups: Option<DispGroups<'ctx>>,
     /// The sample rate (f64) a group case computes its rate-dependent words from (`Some` only when one does): the
     /// init parameter in the render ABI, its ctx slot's value in `pdlang_process`.
     pub(super) grp_sr: Option<FloatValue<'ctx>>,
@@ -962,75 +962,99 @@ pub(super) fn group_shape(
     Some((shape, c))
 }
 
-/// The runs `(first dispatch index, length)` of at least `min` consecutive dispatches with one shape (`None`: a
-/// dispatch that keeps its own case), in index order.
-pub(super) fn group_runs(shapes: &[Option<&[GroupOp]>], min: usize) -> Vec<(usize, usize)> {
-    let mut runs = Vec::new();
-    let mut i = 0;
-    while i < shapes.len() {
-        let Some(s) = shapes[i] else {
-            i += 1;
-            continue;
-        };
-        let mut j = i + 1;
-        while j < shapes.len() && shapes[j] == Some(s) {
-            j += 1;
+/// The sets of at least `min` (and 2) dispatches with one shape (`None`: a dispatch that keeps its own case), each
+/// its dispatch indices in order, the sets ordered by their first index. The dispatches of one set need not be
+/// consecutive: two ramps at once interleave their grain ticks.
+pub(super) fn group_sets(shapes: &[Option<&[GroupOp]>], min: usize) -> Vec<Vec<usize>> {
+    let mut sets: Vec<(&[GroupOp], Vec<usize>)> = Vec::new();
+    for (d, s) in shapes.iter().enumerate() {
+        let Some(s) = *s else { continue };
+        match sets.iter_mut().find(|(k, _)| *k == s) {
+            Some((_, m)) => m.push(d),
+            None => sets.push((s, vec![d])),
         }
-        if j - i >= min.max(2) {
-            runs.push((i, j - i));
-        }
-        i = j;
     }
-    runs
+    sets.into_iter()
+        .map(|(_, m)| m)
+        .filter(|m| m.len() >= min.max(2))
+        .collect()
 }
 
-/// A run of consecutive same-shaped dispatches (indices `lo .. lo + n`) delivered by one dispatch case, which
-/// reads its constants from compile-time tables indexed by `d - lo`, so the code does not grow with the run's
-/// length (a long control `line` ramp's grain ticks).
+/// A set of same-shaped dispatches ([`group_sets`]) delivered by one dispatch case, which reads its constants
+/// from compile-time tables indexed by the dispatch's row ([`DispGroups::row`]), so the code does not grow with
+/// the set's size (a long control `line` ramp's grain ticks).
 #[derive(Clone)]
 pub(super) struct DispGroup<'ctx> {
-    pub(super) lo: usize,
-    pub(super) n: usize,
+    /// The dispatch indices, in order; dispatch `members[r]` is row `r` of each table.
+    pub(super) members: Vec<usize>,
     pub(super) ops: Vec<GroupOp>,
-    /// Per column: a private constant `[n x float]` table (`[n x i32]` for a phase).
+    /// Per column: a private constant `[n x float]` table (`[n x i32]` for a phase), `n` the member count.
     pub(super) cols: Vec<PointerValue<'ctx>>,
 }
 
-/// A run's private constant tables, one per column of its shape (`ctl_grp<g>_c<c>`).
+/// The dispatch groups of a static schedule and the two private constant `[ndisp x i32]` tables that route a
+/// dispatch to its group's case.
+#[derive(Clone)]
+pub(super) struct DispGroups<'ctx> {
+    pub(super) groups: Vec<DispGroup<'ctx>>,
+    /// Per dispatch index: its group's index + 1, 0 for a dispatch with a case of its own (`ctl_grp_of`).
+    pub(super) of: PointerValue<'ctx>,
+    /// Per dispatch index: its row in its group's tables, 0 outside a group (`ctl_grp_row`).
+    pub(super) row: PointerValue<'ctx>,
+}
+
+impl DispGroups<'_> {
+    /// Whether dispatch `d` is delivered by a group's case.
+    pub(super) fn grouped(&self, d: usize) -> bool {
+        self.groups
+            .iter()
+            .any(|g| g.members.binary_search(&d).is_ok())
+    }
+}
+
+/// A private constant `[n x i32]` table.
+fn i32_table<'ctx>(module: &Module<'ctx>, name: &str, vals: &[u32]) -> PointerValue<'ctx> {
+    let i32t = module.get_context().i32_type();
+    let v: Vec<IntValue> = vals
+        .iter()
+        .map(|u| i32t.const_int(*u as u64, false))
+        .collect();
+    let gv = module.add_global(i32t.array_type(vals.len() as u32), None, name);
+    gv.set_initializer(&i32t.const_array(&v));
+    gv.set_linkage(Linkage::Private);
+    gv.set_constant(true);
+    gv.as_pointer_value()
+}
+
+/// A group's private constant tables, one per column of its shape (`ctl_grp<g>_c<c>`).
 fn group_tables<'ctx>(
     module: &Module<'ctx>,
     g: usize,
     consts: &[&[GroupConst]],
 ) -> Vec<PointerValue<'ctx>> {
-    let llctx = module.get_context();
-    let (f32t, i32t) = (llctx.f32_type(), llctx.i32_type());
-    let n = consts.len() as u32;
+    let f32t = module.get_context().f32_type();
     (0..consts.first().map_or(0, |c| c.len()))
         .map(|c| {
             let name = format!("ctl_grp{}_c{}", g, c);
-            let gv = if matches!(consts[0][c], GroupConst::U(_)) {
-                let vals: Vec<IntValue> = consts
+            if matches!(consts[0][c], GroupConst::U(_)) {
+                let vals: Vec<u32> = consts
                     .iter()
                     .map(|r| match r[c] {
-                        GroupConst::U(u) => i32t.const_int(u as u64, false),
+                        GroupConst::U(u) => u,
                         GroupConst::F(_) => unreachable!("one shape, one column type"),
                     })
                     .collect();
-                let gv = module.add_global(i32t.array_type(n), None, &name);
-                gv.set_initializer(&i32t.const_array(&vals));
-                gv
-            } else {
-                let vals: Vec<FloatValue> = consts
-                    .iter()
-                    .map(|r| match r[c] {
-                        GroupConst::F(v) => f32t.const_float(v as f64),
-                        GroupConst::U(_) => unreachable!("one shape, one column type"),
-                    })
-                    .collect();
-                let gv = module.add_global(f32t.array_type(n), None, &name);
-                gv.set_initializer(&f32t.const_array(&vals));
-                gv
-            };
+                return i32_table(module, &name, &vals);
+            }
+            let vals: Vec<FloatValue> = consts
+                .iter()
+                .map(|r| match r[c] {
+                    GroupConst::F(v) => f32t.const_float(v as f64),
+                    GroupConst::U(_) => unreachable!("one shape, one column type"),
+                })
+                .collect();
+            let gv = module.add_global(f32t.array_type(consts.len() as u32), None, &name);
+            gv.set_initializer(&f32t.const_array(&vals));
             gv.set_linkage(Linkage::Private);
             gv.set_constant(true);
             gv.as_pointer_value()
@@ -1038,7 +1062,7 @@ fn group_tables<'ctx>(
         .collect()
 }
 
-/// A group case's updates for dispatch `lo + j` (`j` < `n`, checked by the caller): [`emit_rt_ops`]'s pd-mode
+/// A group case's updates for its row `j` (< its member count; the routing tables give it): [`emit_rt_ops`]'s pd-mode
 /// updates with each constant loaded from its table, the rate-dependent words (Pd's nticks, a phasor~'s or
 /// osc~'s increment) computed from `cl.grp_sr` by the arithmetic init uses for a case of its own.
 #[allow(clippy::too_many_arguments)]
@@ -3745,8 +3769,8 @@ pub(super) fn build_ctl_rt<'ctx>(
         out
     };
     let root_ops = conv(&cp.root_ops, &mut k);
-    // The pd modes' runs of same-shaped dispatches ([`DispGroup`]): their dispatches get no ops (and no
-    // init-time constants) here; each run's constants go to its tables.
+    // The pd modes' sets of same-shaped dispatches ([`DispGroup`]): their dispatches get no ops (and no
+    // init-time constants) here; each set's constants go to its tables.
     let shapes: Vec<Option<(Vec<GroupOp>, Vec<GroupConst>)>> = if cp.pd_ticks.is_some() {
         let gt = GroupTargets {
             lines: cp.lines.clone(),
@@ -3762,7 +3786,7 @@ pub(super) fn build_ctl_rt<'ctx>(
     } else {
         Vec::new()
     };
-    let runs = group_runs(
+    let sets = group_sets(
         &shapes
             .iter()
             .map(|s| s.as_ref().map(|(o, _)| o.as_slice()))
@@ -3770,24 +3794,27 @@ pub(super) fn build_ctl_rt<'ctx>(
         DISP_GROUP_MIN,
     );
     let mut grouped = vec![false; nd];
-    let groups: Vec<DispGroup> = runs
-        .iter()
+    let mut of = vec![0u32; nd];
+    let mut row = vec![0u32; nd];
+    let glist: Vec<DispGroup> = sets
+        .into_iter()
         .enumerate()
-        .map(|(gi, &(lo, n))| {
-            grouped[lo..lo + n].iter_mut().for_each(|g| *g = true);
-            let rows: Vec<&[GroupConst]> = shapes[lo..lo + n]
-                .iter()
-                .map(|s| s.as_ref().expect("a grouped dispatch").1.as_slice())
-                .collect();
+        .map(|(gi, members)| {
+            for (r, d) in members.iter().enumerate() {
+                grouped[*d] = true;
+                of[*d] = gi as u32 + 1;
+                row[*d] = r as u32;
+            }
+            let shape = |d: usize| shapes[d].as_ref().expect("a grouped dispatch");
+            let rows: Vec<&[GroupConst]> = members.iter().map(|d| shape(*d).1.as_slice()).collect();
             DispGroup {
-                lo,
-                n,
-                ops: shapes[lo].as_ref().expect("a grouped dispatch").0.clone(),
+                ops: shape(members[0]).0.clone(),
                 cols: group_tables(module, gi, &rows),
+                members,
             }
         })
         .collect();
-    let grp_sr = groups
+    let grp_sr = glist
         .iter()
         .flat_map(|g| &g.ops)
         .any(|o| {
@@ -3797,6 +3824,11 @@ pub(super) fn build_ctl_rt<'ctx>(
             )
         })
         .then_some(sr);
+    let groups = (!glist.is_empty()).then(|| DispGroups {
+        groups: glist,
+        of: i32_table(module, "ctl_grp_of", &of),
+        row: i32_table(module, "ctl_grp_row", &row),
+    });
     let disp_ops: Vec<Vec<RtOp>> = cp
         .dispatches
         .iter()
