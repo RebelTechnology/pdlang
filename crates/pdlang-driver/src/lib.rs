@@ -85,7 +85,10 @@ fn usage() -> String {
      \x20 render-emit-mul-arm    pdlang_render module, thumbv7em (Cortex-M4F) object\n\
      \x20 render-emit-ctx        persistent-state ABI module, native object\n\
      \x20 render-emit-ctx-wasm   persistent-state ABI module, wasm32 object\n\
-     \x20 render-emit-ctx-arm    persistent-state ABI module, thumbv7em object\n"
+     \x20 render-emit-ctx-arm    persistent-state ABI module, thumbv7em object\n\
+     \x20 dev param-info <file.pd>    the host-parameter descriptor of the ctx module\n\
+     \x20 dev queue-diag <file.pd>    the run-time queue's own verdict (`queue: OK ...` or its refusal)\n\
+     \x20 dev route <file.pd>         the control plan's route (`route: static|timed|queue|none` or its refusal)\n"
         .to_string()
 }
 
@@ -182,105 +185,23 @@ fn dev(raw_args: &[String]) -> u8 {
         Some("queue-diag") => {
             // Measurement only (844c83ab:harness/testdata/fire2-cycle64/fire_blockers64.py): the run-time queue's OWN verdict on a patch
             // (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes.
-            let (rest, seeds) = match split_seed_flag(args, "--random-seed") {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("pdlang: error: {}", e);
-                    return EXIT_USAGE;
-                }
+            let o = match diag_opts(args, "queue-diag", " [--all]") {
+                Ok(o) => o,
+                Err(code) => return code,
             };
-            // `-fcompat=` as the render commands (default pdlang), so a caller that explains an
-            // hvcc-mode emit (harness/plib/plib_report.py) asks in hvcc mode.
-            let (rest, compat) = match split_compat(&rest) {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("{}", e);
-                    return EXIT_USAGE;
-                }
-            };
-            let (rest, text_line_cap) = match split_text_line_cap(&rest) {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("{}", e);
-                    return EXIT_USAGE;
-                }
-            };
-            let (rest, pool_cap) = match split_max_pending_messages(&rest) {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("{}", e);
-                    return EXIT_USAGE;
-                }
-            };
-            let (rest, host_atoms) = match split_host_atoms(&rest) {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("{}", e);
-                    return EXIT_USAGE;
-                }
-            };
-            let (rest, host_opts) = match split_host_opts(&rest) {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("{}", e);
-                    return EXIT_USAGE;
-                }
-            };
-            if let Err(e) = host_gui_mode_check(&host_opts, compat) {
-                eprintln!("{}", e);
-                return EXIT_USAGE;
-            }
-            // The receives exposed to the host: the public driver's rule (`--host-receive`, `--host-receive-all`).
-            let (rest, host_recv) = match split_host_receive(&rest) {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("{}", e);
-                    return EXIT_USAGE;
-                }
-            };
-            let exposed = host_recv.public();
-            let Some(pd) = rest.get(3) else {
-                eprintln!(
-                    "usage: pdlang dev queue-diag <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
-                     [--max-pending-messages=<n>] [--host-atoms=float|all] [--max-host-pending=<K>] \
-                     [--max-host-atoms=<N>] [--host-send=<name>[,<name>...]] [--host-receive=<name>[,<name>...]] \
-                     [--host-receive-all] [-fhost-gui] [--all]"
-                );
-                return EXIT_USAGE;
-            };
-            let text = match std::fs::read_to_string(pd) {
-                Ok(t) => t,
-                Err(e) => {
-                    eprintln!("could not read patch {}: {}", pd, e);
-                    return 13;
-                }
-            };
-            let mut patch = match pdtree::load_patch_file_include(pd, &text, compat, &include)
-                .map(|(p, _)| p)
-            {
+            let patch = match diag_patch(&o, &include) {
                 Ok(p) => p,
-                Err(pdtree::LoadError::Parse(e)) => {
-                    eprintln!("PARSE FAILED: {}", e);
-                    return 14;
-                }
-                Err(pdtree::LoadError::Refused(ds)) => {
-                    for d in &ds {
-                        eprintln!("{}", d);
-                    }
-                    return 15;
-                }
+                Err(code) => return code,
             };
-            patch.random_seeds = seeds;
-            patch.compat = compat;
-            // A receive that is not exposed and has no sender never fires: it is diagnosed unconnected, as the compile
-            // lowers it (its warning on standard error).
-            let (patch, unexposed) =
-                pdlang_control::control::with_host_receives(exposed.clone(), || {
-                    pdlang_control::control::without_unexposed_recvs(&patch)
-                });
-            unexposed
-                .into_iter()
-                .for_each(pdlang_control::control::warn::emit);
+            let DiagOpts {
+                rest,
+                exposed,
+                text_line_cap,
+                pool_cap,
+                host_atoms,
+                host_opts,
+                ..
+            } = o;
             // Measurement only: `--all` lists EVERY refusal of the queue path (census).
             if rest.iter().skip(4).any(|a| a == "--all") {
                 for l in pdlang_control::control::with_text_line_cap(text_line_cap, || {
@@ -316,11 +237,150 @@ fn dev(raw_args: &[String]) -> u8 {
                 }
             }
         }
+        Some("route") => {
+            let (code, line) = dev_route(args, &include);
+            if let Some(l) = line {
+                println!("{}", l);
+            }
+            code
+        }
         _ => {
             eprintln!("pdlang: error: unknown dev command");
             eprint!("{}", usage());
             EXIT_USAGE
         }
+    }
+}
+
+/// The options `dev queue-diag` and `dev route` take, stripped from the argv; `rest` keeps the others (`rest[3]` the
+/// patch).
+struct DiagOpts {
+    rest: Vec<String>,
+    seeds: Option<Vec<i64>>,
+    compat: pdparse::CompatMode,
+    text_line_cap: usize,
+    pool_cap: u32,
+    host_atoms: pdlang_control::control::HostAtoms,
+    host_opts: pdlang_control::control::HostOpts,
+    exposed: Option<Vec<String>>,
+    embed: Option<compile::Embed>,
+}
+
+/// Parse the options of `dev <cmd>` (`queue-diag`, `route`; `extra`: the command's own flags in its usage line). A
+/// usage error, or no patch, prints its text and gives [`EXIT_USAGE`].
+fn diag_opts(args: &[String], cmd: &str, extra: &str) -> Result<DiagOpts, u8> {
+    let usage_err = |e: String| {
+        eprintln!("{}", e);
+        EXIT_USAGE
+    };
+    let (rest, seeds) = split_seed_flag(args, "--random-seed")
+        .map_err(|e| usage_err(format!("pdlang: error: {}", e)))?;
+    // `-fcompat=` as the render commands (default pdlang), so a caller that explains an
+    // hvcc-mode emit (harness/plib/plib_report.py) asks in hvcc mode.
+    let (rest, compat) = split_compat(&rest).map_err(usage_err)?;
+    let (rest, text_line_cap) = split_text_line_cap(&rest).map_err(usage_err)?;
+    let (rest, pool_cap) = split_max_pending_messages(&rest).map_err(usage_err)?;
+    let (rest, host_atoms) = split_host_atoms(&rest).map_err(usage_err)?;
+    let (rest, host_opts) = split_host_opts(&rest).map_err(usage_err)?;
+    host_gui_mode_check(&host_opts, compat).map_err(usage_err)?;
+    // The receives exposed to the host: the public driver's rule (`--host-receive`, `--host-receive-all`).
+    let (rest, host_recv) = split_host_receive(&rest).map_err(usage_err)?;
+    // `--embed-file=<file>`, `-fembed-files` / `-fno-embed-files`, as the render commands.
+    let (rest, embed) = split_embed(&rest).map_err(usage_err)?;
+    if rest.get(3).is_none() {
+        return Err(usage_err(format!(
+            "usage: pdlang dev {} <file.pd> [--random-seed s1,..] [-fcompat=<mode>] [--text-line-cap=<n>] \
+             [--max-pending-messages=<n>] [--host-atoms=float|all] [--max-host-pending=<K>] \
+             [--max-host-atoms=<N>] [--host-send=<name>[,<name>...]] [--host-receive=<name>[,<name>...]] \
+             [--host-receive-all] [-fhost-gui] [--embed-file=<file>]... [-fembed-files] [-fno-embed-files] \
+             [-I <dir>]...{}",
+            cmd, extra
+        )));
+    }
+    Ok(DiagOpts {
+        rest,
+        seeds,
+        compat,
+        text_line_cap,
+        pool_cap,
+        host_atoms,
+        host_opts,
+        exposed: host_recv.public(),
+        embed,
+    })
+}
+
+/// Load the patch of `dev queue-diag` / `dev route` as a build sees it before its lowering: the seeds and mode set,
+/// each `soundfiler read` the embedding options select embedded and the others host-loaded (`compile::build`'s
+/// order), and the receives that are not exposed and have no sender removed (their warnings on standard error, as the
+/// compile lowers them). The exit status of a failure (13 unreadable, 14 parse error, 15 refused), its text printed.
+fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
+    let pd = &o.rest[3];
+    let text = std::fs::read_to_string(pd).map_err(|e| {
+        eprintln!("could not read patch {}: {}", pd, e);
+        13u8
+    })?;
+    let mut patch = match pdtree::load_patch_file_include(pd, &text, o.compat, include) {
+        Ok((p, _)) => p,
+        Err(pdtree::LoadError::Parse(e)) => {
+            eprintln!("PARSE FAILED: {}", e);
+            return Err(14);
+        }
+        Err(pdtree::LoadError::Refused(ds)) => {
+            for d in &ds {
+                eprintln!("{}", d);
+            }
+            return Err(15);
+        }
+    };
+    patch.random_seeds = o.seeds.clone();
+    patch.compat = o.compat;
+    let refused = |why: String| {
+        eprintln!("{}", why);
+        15u8
+    };
+    if let Some(e) = &o.embed {
+        pdlang_control::control::soundfiler::embed_reads(&mut patch, pd, &text, include, e)
+            .map_err(refused)?;
+    }
+    pdlang_control::control::soundfiler::host_reads(&mut patch, &text).map_err(refused)?;
+    let (patch, unexposed) = pdlang_control::control::with_host_receives(o.exposed.clone(), || {
+        pdlang_control::control::without_unexposed_recvs(&patch)
+    });
+    unexposed
+        .into_iter()
+        .for_each(pdlang_control::control::warn::emit);
+    Ok(patch)
+}
+
+/// `pdlang dev route <file.pd> [options]` (measurement only): which route the control plan takes, from
+/// `ControlPlan::build` after lower's front-end rewrites (`lower::route_diag`), so a caller need not grep a build's IR
+/// for the run-time queue's functions. The exit status and the line printed on standard output: `route: static`,
+/// `route: timed`, `route: queue` or `route: none` (exit 0), or `route: refused: <the plan's refusal>` (exit 15); no
+/// line after a usage error (2) or a patch that does not load (13, 14, 15), whose text is on standard error.
+fn dev_route(args: &[String], include: &[String]) -> (u8, Option<String>) {
+    let o = match diag_opts(args, "route", "") {
+        Ok(o) => o,
+        Err(code) => return (code, None),
+    };
+    let patch = match diag_patch(&o, include) {
+        Ok(p) => p,
+        Err(code) => return (code, None),
+    };
+    let route = pdlang_control::control::with_text_line_cap(o.text_line_cap, || {
+        pdlang_control::control::with_max_pending_messages(o.pool_cap, || {
+            pdlang_control::control::with_host_atoms(o.host_atoms, || {
+                pdlang_control::control::with_host_opts(o.host_opts, || {
+                    pdlang_control::control::with_host_receives(o.exposed, || {
+                        pdlang_codegen::lower::route_diag(&patch)
+                    })
+                })
+            })
+        })
+    });
+    match route {
+        Ok(r) => (0, Some(format!("route: {}", r))),
+        Err(e) => (15, Some(format!("route: refused: {}", e))),
     }
 }
 

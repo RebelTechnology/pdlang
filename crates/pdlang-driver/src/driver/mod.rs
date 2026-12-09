@@ -16,6 +16,8 @@ mod bangrx_tests;
 pub(crate) mod codes;
 #[cfg(test)]
 mod codes_tests;
+#[cfg(test)]
+mod devroute_tests;
 pub(crate) mod diag;
 mod header;
 mod help;
