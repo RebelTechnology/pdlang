@@ -99,7 +99,10 @@ pub const SIGSUB_SENDRECV_CLASSES: &[&str] = &["s~", "send~", "r~", "receive~"];
 ///   (`pd_tabsend`). In a plain sub-patch of the root, with no `block~` / `switch~` up to the root
 ///   ([`in_root_dsp_chain`]), `pd_tabsend` orders it against its table's `tabreceive~` by the nested DSP order, as a
 ///   root `tabsend~`: measured on libpd, one and two plain sub-patches down, the receiver created before the sub-patch
-///   and after it. Elsewhere in a signal sub-patch (a `switch~` canvas, a `block~` of 64 or less) it keeps the refusal.
+///   and after it. In a canvas below one tick (`block~ N`, `N` a power of two below 64, [`in_sub_tick_canvas`]) the
+///   lowering stores the canvas's last run of each tick through a window unit (`lower/unit/subtab.rs`), ordered as a
+///   sender of its owner's canvas, and names the shapes it does not build (`region::check_sub_tick`). Elsewhere in a
+///   signal sub-patch (a `switch~` canvas, a `block~ 64`) it keeps the refusal.
 /// - `throw~` / `catch~`: a `catch~` reads its throws' current or previous block by Pd's DSP sort
 ///   (`lower::SendRecvPlan::pd_reads`), or that read names why the sort cannot decide it.
 /// - `tabosc4~` / `tabplay~` read a table that, with no `tabwrite~` / `tabsend~` in the patch, only changes on the
@@ -116,8 +119,57 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
             n.name.as_str(),
             "tabwrite~" | "tabread~" | "tabread4~" | "tabreceive~" | "throw~" | "catch~"
         ) || (n.name == "tabsend~"
-            && (reblocked || in_root_dsp_chain(patch, n.index / crate::pdparse::SUB_BASE)))
+            && (reblocked
+                || in_root_dsp_chain(patch, n.index / crate::pdparse::SUB_BASE)
+                || in_sub_tick_canvas(patch, n.index / crate::pdparse::SUB_BASE)))
             || (matches!(n.name.as_str(), "tabosc4~" | "tabplay~") && !sig_table_writer))
+}
+
+/// Is canvas `c` run below one tick: the nearest canvas from `c` up its owner chain that holds a `block~` or `switch~`
+/// holds one `block~ N` alone, `N` a power of two below 64 with no overlap, resampling or offset? The owner chain must be
+/// recorded up to that canvas.
+fn in_sub_tick_canvas(patch: &Patch, mut c: usize) -> bool {
+    let canvas = |i: usize| i / crate::pdparse::SUB_BASE;
+    for _ in 0..64 {
+        if c == 0 {
+            return false;
+        }
+        let blocks: Vec<&Node> = patch
+            .nodes
+            .iter()
+            .filter(|b| {
+                b.kind == NodeKind::Object
+                    && matches!(b.name.as_str(), "block~" | "switch~")
+                    && canvas(b.index) == c
+            })
+            .collect();
+        if let [b] = blocks.as_slice() {
+            let num = |i: usize| match b.args.get(i) {
+                None => Some(0.0),
+                Some(crate::pdparse::Arg::Num(v)) => Some(*v),
+                Some(_) => None,
+            };
+            let (Some(size), Some(o), Some(u), Some(off)) = (num(0), num(1), num(2), num(3)) else {
+                return false;
+            };
+            return b.name == "block~"
+                && b.args.len() <= 4
+                && size.fract() == 0.0
+                && (1.0..64.0).contains(&size)
+                && (size as u64).is_power_of_two()
+                && (o == 0.0 || o == 1.0)
+                && (u == 0.0 || u == 1.0)
+                && off == 0.0;
+        }
+        if !blocks.is_empty() {
+            return false;
+        }
+        match patch.canvases.get(&c) {
+            Some((parent, _)) if *parent != c => c = *parent,
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// Does canvas `c` run in the root's DSP chain: no canvas from `c` up its owner chain to the root holds a `block~` or a

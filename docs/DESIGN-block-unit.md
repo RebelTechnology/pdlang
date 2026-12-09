@@ -689,10 +689,10 @@ only; hvcc mode keeps its refusals and IR.
   (`UnitBody::Tail`) copies the tick's last `N` samples to 0..N and the table's loaded points `N..min(points, 64)` (zeros
   past them) after them. The carrier is a box of the control patch because the resolver's fan-in order (`inlet_order`) is
   built from it: a node added in the signal lowering alone has no inputs. The `tabsend~` then reads the 64-sample window like
-  a root sender (`tabsend_block` gives 64) and a root `tabreceive~` reads it in either order (`tabsend_runs_first`). Rows
-  need `control/classes.rs` to let a `tabsend~` into a signal sub-patch below one tick (it lets one in only in a reblocking
-  canvas or the root's chain); the change and the rows `txb_s32r` (receiver first) and `txb_s16s` (sender first, a 64-point
-  table with saved points past 16) are not in the tree.
+  a root sender (`tabsend_block` gives 64) and a root `tabreceive~` reads it in either order (`tabsend_runs_first`).
+  `control/classes.rs` (`in_sub_tick_canvas`) lets such a `tabsend~` into a signal sub-patch: a canvas whose nearest
+  `block~` / `switch~` is one `block~ N`, `N` a power of two below 64, with no overlap, resampling or offset. Rows
+  `txb_s32r` (receiver first) and `txb_s16s` (sender first, a 64-point table with saved points past 16).
 - **Still refused:** a sub-tick `tabsend~` whose canvas sits inside another `block~` canvas below one tick (it runs a
   different number of times per tick: "reads the block length"); a delay line beside it in its canvas (the window is a block
   unit, which cuts the tick, and a cut tick's delay lines below one tick are not built); a sub-tick `tabsend~` whose input

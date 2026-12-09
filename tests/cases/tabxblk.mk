@@ -15,3 +15,18 @@ txb_r128r-libpd txb_r128r-pdlang: golden/libpd/txb_r128r.out
 txb_r256s-libpd txb_r256s-pdlang: golden/libpd/txb_r256s.out
 	exact $@ $^
 	trace $@ $^
+
+# A root `tabreceive~` reads a table a `tabsend~` in a `block~ 32` / `block~ 16` canvas writes: the canvas runs 64 / N
+# times a tick, each run storing from point 0, so after the tick the table holds the last run's N points and its
+# points from N on keep their saved values. In txb_s32r the sender's canvas is fed by a root `osc~` through its
+# `inlet~` and the `tabreceive~` (a source, created last) runs first, reading the tick before's points; in txb_s16s the
+# canvas holds its own `osc~`, created after the `tabreceive~`, so the canvas runs first and the reader sees this tick's
+# last run, then the saved 0.25 / 0.5 points of a 64-point table from point 16.
+
+txb_s32r-libpd txb_s32r-pdlang: golden/libpd/txb_s32r.out
+	exact $@ $^
+	trace $@ $^
+
+txb_s16s-libpd txb_s16s-pdlang: golden/libpd/txb_s16s.out
+	exact $@ $^
+	trace $@ $^

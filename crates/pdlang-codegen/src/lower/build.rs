@@ -4659,7 +4659,8 @@ fn bgm_units<'ctx>(
     // stored a tick ago, a leaf the first segment seeds from the sender's ring (`unit::is_ring_read`), and the ring's
     // input (with its store into the queue cells a control `tabread` reads, `root_tabsend_stores`) is a sink of the
     // last segment, so each tick's point lands after every segment read the last tick's. A `tabsend~` inside a region
-    // is placed by the canvas's own loop (`unit/region.rs` `tab_rings`); one in a canvas below a tick is refused there.
+    // is placed by the canvas's own loop (`unit/region.rs` `tab_rings`); one in a canvas below a tick stores the
+    // canvas's last run of each tick through a window unit (`unit/subtab.rs`).
     // A root `s~` / `throw~` block ring and its `r~` / `catch~` follow the same order (`sendrecv.rs`: a `ReadKind::Alias` /
     // `Sum2` read, or a `PdSum` element of a throw Pd runs first, is the sender's input, evaluated in the reader's
     // segment; a `ReadKind::Block` read, or a `PdSum` element of a throw Pd runs after the `catch~`, is a
