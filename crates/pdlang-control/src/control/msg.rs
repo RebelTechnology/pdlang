@@ -178,6 +178,22 @@ pub(super) fn plain_symbol(t: &str) -> bool {
             .all(|b| (0x21..0x7f).contains(&b) && b != b'\\' && b != b'$' && b != b'"')
 }
 
+/// A symbol whose every `\$` is followed by a number and which is otherwise a [`plain_symbol`]: in the pd modes,
+/// the load leaves a dollar past the canvas's arguments inside a longer atom as written (Pd's
+/// `binbuf_expanddollsym`, so a root `[s \$1-stop]` is the name `$1-stop`); hvcc mode has replaced every such
+/// dollar by then. Used as a send / receive name, it only has to equal the same text elsewhere in the patch.
+pub(super) fn kept_dollar_symbol(t: &str) -> bool {
+    let mut parts = t.split("\\$");
+    let head = parts.next().unwrap_or_default();
+    let mut any = false;
+    let rest_ok = parts.all(|p| {
+        any = true;
+        let sign = usize::from(p.starts_with(['+', '-']));
+        p[sign..].bytes().next().is_some_and(|b| b.is_ascii_digit()) && plain_symbol(p)
+    });
+    any && rest_ok && (head.is_empty() || plain_symbol(head))
+}
+
 /// hvcc's `print` label: the RAW first argument token
 /// (`libs/pd/print.pd` `@hv_arg \$1 label string print false`; measured: `print 012`
 /// -> `012`, `print 1.50` -> `1.50`, `print x y` -> `x`), default `print`.
@@ -471,11 +487,12 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
 /// A control send / receive name (`s` / `send` / `r` / `receive`):
 /// the first arg, `""` when there is none (`PdSendObject` / `PdReceiveObject`:
 /// "send objects don't necessarily need to have a name"; a bare `s` reaches a
-/// bare `r`, test-send_receive.pd). Only a plain symbol name is supported.
+/// bare `r`, test-send_receive.pd). Only a plain symbol name is supported, or one whose dollars the pd modes' load
+/// kept as written ([`kept_dollar_symbol`]).
 pub(crate) fn bus_name(n: &Node) -> Result<String, String> {
     match n.args.as_slice() {
         [] => Ok(String::new()),
-        [Arg::Sym(s)] if plain_symbol(s) => Ok(s.clone()),
+        [Arg::Sym(s)] if plain_symbol(s) || kept_dollar_symbol(s) => Ok(s.clone()),
         [Arg::Sym(s)] => Err(cerr(
             n,
             &format!(
@@ -1215,3 +1232,7 @@ mod atomtyp_tests;
 #[cfg(test)]
 #[path = "emsg_tests.rs"]
 mod emsg_tests;
+
+#[cfg(test)]
+#[path = "busdollar_tests.rs"]
+mod busdollar_tests;
