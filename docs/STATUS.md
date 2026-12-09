@@ -371,7 +371,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A right inlet's method by name into the left inlet: `ft1` into `delay` / `metro` / `line` (no float argument: Pd's post), `bang2` into `timer` | PASS |
 | `makenote`'s `stop` (note-offs now, newest first) and `clear` (dropped) | PASS |
 | `makenote`'s `stop` on the run-time queue: Pd's order with one note pending only; a `metro`-fed one is refused | partial |
-| A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` static only | PASS |
+| A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` run-time from a bounded argument | PASS |
+| An empty message box (libpd / pdlang): any message into it sends and posts nothing, static and run-time | PASS |
 | A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
 | A bang into a message box with a `$k` (libpd / pdlang): no atoms, Pd's out-of-range post and 0, static, timed and run-time | PASS |
 | A sub-patch's or abstraction's `inlet` / `outlet` objects at one x numbered as Pd's: the later one in the file first (hvcc: file order) | PASS |
