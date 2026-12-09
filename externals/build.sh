@@ -3,7 +3,7 @@
 #
 #   sh externals/build.sh native|wasm32|arm <outdir>
 #   sh externals/build.sh native|wasm32|arm <outdir> [--shim-only] [--pools-from HEADER] [--shim-flags FLAGS]
-#   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME
+#   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... [--cross-flags FLAGS] --lib NAME
 #   sh externals/build.sh classes
 #
 # Writes <outdir>/libpdlang_ext.a (the shim, externals/shim/pdshim.c, and the C of the Pd extra/ classes the compiler
@@ -15,7 +15,12 @@
 # outside this tree (e.g. the pdlang-cyclone repository's Makefile): the classes FILE lists, whitespace-separated `<class>:<source>` items
 # with each source relative to `--src DIR`, with the include directories `--inc` and, for wasm32 and arm only, the C
 # flags `--cross-flags`, into <outdir>/lib<NAME>.a with no shim; it is linked beside libpdlang_shim.a. Both use the
-# flags below for the target, so a class compiles as it does in libpdlang_ext.a.
+# flags below for the target, so a class compiles as it does in libpdlang_ext.a. `--shared SOURCE` (repeatable, relative
+# to --src) is a source of the library's helpers that several classes call (a manifest's `shared` line: ELSE's
+# Source/Shared/random.c), compiled once, with the classes' flags, into the same library (`ok shared <source>` in
+# classes.txt). Its functions are each in a section of their own: a patch that links it with -Wl,--gc-sections keeps
+# only those its classes reach, so a helper that calls what the shim does not define (a Pd array's) costs nothing to a
+# class that does not reach it (the descriptor generator refuses one that does).
 #
 # `--shim-flags FLAGS` (with the shim: not with --classes) compiles the shim with FLAGS after the target's own: a
 # `-DNAME=VALUE` of a pool the target sets (the arm case's `PDSHIM_HEAP_BYTES`, ...) replaces that value, so a device
@@ -69,7 +74,7 @@ native | wasm32 | arm) ;;
   ;;
 esac
 if [ -z "$out" ]; then
-  echo "usage: sh build.sh native|wasm32|arm <outdir> [--shim-only] [--pools-from HEADER] [--shim-flags FLAGS] | --classes FILE --src DIR [--inc DIR]... [--cross-flags FLAGS] --lib NAME" >&2
+  echo "usage: sh build.sh native|wasm32|arm <outdir> [--shim-only] [--pools-from HEADER] [--shim-flags FLAGS] | --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... [--cross-flags FLAGS] --lib NAME" >&2
   exit 2
 fi
 shift 2
@@ -82,9 +87,11 @@ user_inc=""
 cross_flags=""
 shim_extra=""
 pools_from=""
+shared=""
 while [ $# -gt 0 ]; do
   case "$1" in
   --shim-only) mode=shim lib=pdlang_shim ;;
+  --shared) shared="$shared ${2:?--shared needs a source}" && shift ;;
   --classes) mode=lib classes_file=${2:?--classes needs a file} && shift ;;
   --src) src_dir=${2:?--src needs a directory} && shift ;;
   --inc) user_inc="$user_inc -I ${2:?--inc needs a directory}" && shift ;;
@@ -103,6 +110,9 @@ if [ "$mode" = lib ]; then
   [ -f "$classes_file" ] || { echo "build.sh: --classes $classes_file: no such file" >&2; exit 2; }
   [ "$lib" != pdlang_ext ] && [ "$lib" != pdlang_shim ] || { echo "build.sh: --classes needs --lib NAME (not $lib)" >&2; exit 2; }
   CLASSES=$(cat "$classes_file")
+elif [ -n "$shared" ]; then
+  echo "build.sh: --shared is a source of a --classes library" >&2
+  exit 2
 fi
 
 case "$target" in
@@ -131,6 +141,8 @@ arm)
   # values, 175,248 B with the defaults of the native and wasm32 libraries). Each is a measured use of the 56 classes with room.
   shimflags="-Werror -DPDSHIM_NO_STDIO -DPDSHIM_HEAP_BYTES=36864 -DPDSHIM_OBJ_BYTES=6144 -DMAX_METHODS=16 -DMAX_SYMS=128"
   shimflags="$shimflags -DSYM_CHARS=1024 -DMAX_SIG=8 -DCHAIN_WORDS=24"
+  # the setup pool (`K`, outside S): no class built for the device allocates in its setup; a few blocks of room
+  shimflags="$shimflags -DPDSHIM_KEEP_BYTES=1024 -DMAX_KEEP=4"
   ;;
 esac
 shimflags=${shimflags:-}
@@ -171,9 +183,11 @@ else
 fi
 failed=0
 objs=""
-# a class's malloc / calloc / realloc / free are the shim's, served from its heap (pdshim.c `pdlang_ext_malloc`); the
-# descriptor generator compiles with the same flags (harness/ext_descgen.py ALLOC_FLAGS)
+# a class's malloc / calloc / realloc / free are the shim's, served from its heap (pdshim.c `pdlang_ext_malloc`), and its
+# `time` the shim's, which reads 0 (`pdlang_ext_time`); the descriptor generator compiles with the same flags
+# (harness/ext_descgen.py ALLOC_FLAGS)
 allocflags="-Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc -Dfree=pdlang_ext_free"
+allocflags="$allocflags -Dtime=pdlang_ext_time"
 
 # compile <source> <object> <extra flags>: 0 when the object was written; the first error line is left in $err
 compile() {
@@ -223,6 +237,17 @@ for e in $CLASSES; do
     echo "ok $class" >>"$out/classes.txt"
   else
     echo "fail $class: $err" >>"$out/classes.txt"
+    failed=1
+  fi
+done
+
+for rel in $shared; do
+  o="$out/obj/shared_$(printf '%s' "${rel%.c}" | tr / _).o"
+  if compile "$src_dir/$rel" "$o" "-w $allocflags $inc"; then
+    objs="$objs $o"
+    echo "ok shared $rel" >>"$out/classes.txt"
+  else
+    echo "fail shared $rel: $err" >>"$out/classes.txt"
     failed=1
   fi
 done

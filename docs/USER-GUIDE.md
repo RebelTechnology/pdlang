@@ -397,8 +397,9 @@ What a host must know:
   ```
 - **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
   stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its pools are smaller than
-  the native and wasm32 library's: a heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods
-  per class, in 77,456 B of state in all ([DESIGN-externals.md](DESIGN-externals.md) 1.1a). A patch whose externals need more heap
+  the native and wasm32 library's (a heap of 4 MiB, 1 MiB of object structs and a 1 MiB pool for what class setups allocate): a
+  heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 77,456 B of state in
+  all, and a 1,024-byte setup pool ([DESIGN-externals.md](DESIGN-externals.md) 1.1a, 2.2). A patch whose externals need more heap
   posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the shim's print hook (above) and
   counts it in `pdlang_ext_failed()`.
 - **A device builds the shim for its patch.** The header `-emit-header` writes for a patch with externals gives the pools

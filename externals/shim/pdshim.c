@@ -1,11 +1,12 @@
 /* pdshim.c: the part of Pd's m_pd.h API (Pd 0.56-5, vendored unmodified in externals/include/m_pd.h) that a compiled
- * external calls, implemented over fixed pools. There is no malloc: every table lives in the one `struct shim` below,
- * and getbytes / resizebytes / freebytes, and an external's own malloc / calloc / realloc / free (renamed to
- * `pdlang_ext_malloc` ... when it is compiled), are served from its fixed heap. Functions Pd's m_pd.h declares that a class
- * must not use here (GUI, files, threads, named state, stdio, the wall clock) are deliberately not defined, so a
- * class that calls one fails to resolve it and the descriptor generator names that symbol as its refusal cause.
+ * external calls, implemented over fixed pools. There is no malloc: every table lives in the one `struct shim` below
+ * (and a class setup's allocations in the setup pool `K`), and getbytes / resizebytes / freebytes, and an external's own
+ * malloc / calloc / realloc / free (renamed to `pdlang_ext_malloc` ... when it is compiled), are served from its fixed
+ * heap. Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state, stdio, the wall
+ * clock but `time`, which reads 0: `pdlang_ext_time`) are deliberately not defined, so a class that calls one fails to
+ * resolve it and the descriptor generator names that symbol as its refusal cause.
  *
- * Plain C99: string.h, stdarg.h, setjmp.h, vsnprintf, math.h only. With -DPDSHIM_NO_STDIO (the Cortex-M build) the one
+ * Plain C99: string.h, stdarg.h, setjmp.h, time.h (time_t only), vsnprintf, math.h only. With -DPDSHIM_NO_STDIO (the Cortex-M build) the one
  * stdio call, vsnprintf in `vsay`, is replaced by the formatter below, so the library references no libc stdio.
  * Host entry points are `pdlang_ext_*`: those a compiled patch calls, and the host's own (`pdlang_ext_set_print`,
  * `pdlang_ext_failed`, `pdlang_ext_inert`), are declared in the header `-emit-header` writes for a patch with externals.
@@ -18,17 +19,32 @@
 #include <stdarg.h>
 #include <string.h>
 #include <setjmp.h>
+#include <time.h>
 
 #undef class_addbang
 #undef class_addsymbol
 #undef class_addlist
 #undef class_addanything
 
+/* The heap a patch's external boxes allocate from (their constructors, methods and `dsp`): 4 MiB by default, which holds a
+ * reverb's delay lines at their default sizes (ELSE's comb.rev~ asks 768 KiB); `pdlang_ext_set_heap` posts a patch that
+ * needs more. It is part of `S`, a zero-initialised static, so it costs no file size. */
 #ifndef PDSHIM_HEAP_BYTES
-#define PDSHIM_HEAP_BYTES (1 << 16)
+#define PDSHIM_HEAP_BYTES (1 << 22)
 #endif
+/* The setup pool: what a class's setup function allocates (a table its source caches in a static, ELSE's sine and fade
+ * tables) lives as long as the process, as in Pd, where a setup runs once. It is `K` below, kept by pdlang_ext_reset, and
+ * MAX_KEEP blocks at most. */
+#ifndef PDSHIM_KEEP_BYTES
+#define PDSHIM_KEEP_BYTES (1 << 20)
+#endif
+#ifndef MAX_KEEP
+#define MAX_KEEP 32
+#endif
+/* The object pool `pd_new` takes the instances' structs from: 1 MiB by default, which holds a class whose struct keeps
+ * its state for many channels (ELSE's pink~, 163,936 B). */
 #ifndef PDSHIM_OBJ_BYTES
-#define PDSHIM_OBJ_BYTES (1 << 14)
+#define PDSHIM_OBJ_BYTES (1 << 20)
 #endif
 /* The tables hold one patch: by default 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets
  * `inlet_new` and its kin make and the outlets `outlet_new` makes, each counted alone), the compiler's caps: it refuses a
@@ -133,6 +149,19 @@ static struct shim {
     struct frame *frame;
     int failed;
 } S;
+
+/* The setup pool (PDSHIM_KEEP_BYTES), outside `S` so that a reset keeps it. pdlang_ext_start runs every class's setup
+ * again, and a setup that finds its table already made (its source's static still set) allocates nothing: the table is
+ * still here. A setup that allocates again gets the block it got the first time (the same setup function, the same
+ * place in its sequence of allocations, the same size), zeroed, so repeated starts do not fill the pool. A block of the
+ * pool is never freed. */
+static struct keep {
+    struct { void (*setup)(void); unsigned seq; size_t off, n; } rec[MAX_KEEP];
+    int nrec;
+    size_t top;
+    void (*setup)(void); unsigned seq;   /* the running setup and the allocations it has made */
+    unsigned char pool[PDSHIM_KEEP_BYTES] __attribute__((aligned(16)));
+} K;
 
 /* ---- the formatter of a build without libc stdio (-DPDSHIM_NO_STDIO) ------------------------------------------------------
  * `pdshim_vformat` is vsnprintf for what a post needs: `%d %i %u %x %X %c %s %%` with the `l` and `z` length modifiers, a
@@ -474,13 +503,40 @@ static void heap_reset(size_t limit)
     }
 }
 
+static int in_keep(const void *p) { return (const unsigned char *)p >= K.pool && (const unsigned char *)p < K.pool + PDSHIM_KEEP_BYTES; }
+/* an allocation of a class's setup, from the setup pool */
+static void *keep_alloc(size_t n)
+{
+    unsigned seq = K.seq++;
+    size_t bytes = (n + UNIT - 1) / UNIT * UNIT;
+    int i;
+    for (i = 0; i < K.nrec; i++)
+        if (K.rec[i].setup == K.setup && K.rec[i].seq == seq && K.rec[i].n == n) {
+            memset(K.pool + K.rec[i].off, 0, bytes);
+            return K.pool + K.rec[i].off;
+        }
+    if (K.nrec == MAX_KEEP || bytes > PDSHIM_KEEP_BYTES - K.top) {
+        say(1, "pdlang: a class setup allocates %lu bytes, which the setup pool (%lu bytes, %d blocks) does not hold",
+            (unsigned long)n, (unsigned long)PDSHIM_KEEP_BYTES, MAX_KEEP);
+        S.heap_fail++;
+        if (S.frame) longjmp(S.frame->jb, 1);
+        return 0;
+    }
+    K.rec[K.nrec].setup = K.setup; K.rec[K.nrec].seq = seq; K.rec[K.nrec].off = K.top; K.rec[K.nrec].n = n;
+    K.nrec++;
+    K.top += bytes;
+    memset(K.pool + K.rec[K.nrec - 1].off, 0, bytes);
+    return K.pool + K.rec[K.nrec - 1].off;
+}
+
 static void *heap_alloc(size_t n, int may_fail)
 {
     unsigned want, prev = 0, cur;
     size_t bytes;
     inst_t *in = frame_inst();
-    S.heap_calls++;
     if (n < 1) n = 1;
+    if (S.frame && S.frame->mode == M_SETUP) return keep_alloc(n);
+    S.heap_calls++;
     if (n > S.heap_limit) return may_fail ? 0 : alloc_fail(n, S.frame && S.frame->mode == M_METHOD ? "message dropped" : "call abandoned");
     want = (unsigned)((n + UNIT - 1) / UNIT);
     for (cur = S.free_head; cur; prev = cur, cur = chunk_at(cur - 1)->next) {
@@ -510,7 +566,7 @@ static void *heap_alloc(size_t n, int may_fail)
 static void heap_free(void *p, size_t n)
 {
     unsigned off, units, prev = 0, cur;
-    if (!p) return;
+    if (!p || in_keep(p)) return;
     if (n < 1) n = 1;
     units = (unsigned)((n + UNIT - 1) / UNIT);
     off = (unsigned)(((unsigned char *)p - S.heap) / UNIT);
@@ -537,8 +593,8 @@ static int heap_try_grow(void *p, size_t oldn, size_t newn)
 {
     unsigned off, ou, nu, prev = 0, cur, need, rest, nxt, repl;
     struct chunk *c;
-    if (!p || oldn < 1 || newn <= oldn) return 0;
-    off = (unsigned)(((unsigned char *)p - S.heap) / UNIT);
+    if (!p || in_keep(p) || oldn < 1 || newn <= oldn) return 0;
+    off =(unsigned)(((unsigned char *)p - S.heap) / UNIT);
     ou = (unsigned)((oldn + UNIT - 1) / UNIT);
     nu = (unsigned)((newn + UNIT - 1) / UNIT);
     if (nu == ou) return 1;
@@ -581,8 +637,9 @@ static unsigned char *alloc_block(void *p, const char *fn)
 {
     unsigned char *b = (unsigned char *)p - UNIT;
     inst_t *in = frame_inst();
-    if ((unsigned char *)p >= S.heap + UNIT && (unsigned char *)p <= S.heap + S.heap_limit && ((size_t *)b)[1] == ALLOC_MARK)
-        return b;
+    if (((unsigned char *)p >= S.heap + UNIT && (unsigned char *)p <= S.heap + S.heap_limit) ||
+        ((unsigned char *)p >= K.pool + UNIT && (unsigned char *)p < K.pool + PDSHIM_KEEP_BYTES))
+        if (((size_t *)b)[1] == ALLOC_MARK) return b;
     say(1, "pdlang: %s: %s of a block malloc did not make, call abandoned", in && in->cls ? in->cls->name->s_name : "?", fn);
     S.heap_fail++;
     if (S.frame) longjmp(S.frame->jb, 1);
@@ -618,6 +675,12 @@ void *pdlang_ext_realloc(void *p, size_t n)
     ((size_t *)y)[0] = n;
     return y + UNIT;
 }
+
+/* ---- the wall clock, for an external's own C ----------------------------------------------------------------------
+ * A class's `time` is this one (`-Dtime=pdlang_ext_time`, with the allocator's flags): it reads 0, so a class that seeds
+ * a random generator from the clock when it is given no seed (ELSE's `get_seed`) draws the same numbers on every run,
+ * where Pd's differ from run to run. The compiled module reads no clock. */
+time_t pdlang_ext_time(time_t *t) { if (t) *t = 0; return 0; }
 
 /* ---- symbols ----------------------------------------------------------------------------------------------- */
 t_symbol *gensym(const char *s)
@@ -1174,8 +1237,12 @@ static void do_setup(void *p) { ((void (*)(void))((struct call *)p)->p)(); }
 int pdlang_ext_setup(void (*setup)(void))
 {
     struct call k;
+    int ok;
     k.p = (void *)setup;
-    return run_frame(M_SETUP, -1, do_setup, &k);
+    K.setup = setup; K.seq = 0;
+    ok = run_frame(M_SETUP, -1, do_setup, &k);
+    K.setup = 0;
+    return ok;
 }
 
 int pdlang_ext_find_class(const char *name)

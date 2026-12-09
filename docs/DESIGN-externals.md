@@ -69,8 +69,8 @@ allocate: 1.8), set when each is audited.
 
 ### 1.1a The shim's pools in the Cortex-M library
 
-The shim's whole state is one static `struct shim` (`S` in `externals/shim/pdshim.c`): 175,248 B with the defaults of the native and
-wasm32 libraries, which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the shim takes about 30,000 B)
+The shim's whole state is one static `struct shim` (`S` in `externals/shim/pdshim.c`): 5,393,104 B with the defaults of the native and
+wasm32 libraries (a 4 MiB heap and a 1 MiB object pool, 2.2; zero-initialised, so no file size), which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the shim takes about 30,000 B)
 cannot hold. `externals/build.sh arm` builds the shim with smaller pools, set by `-D` (`PDSHIM_HEAP_BYTES`, `PDSHIM_OBJ_BYTES`,
 `MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
 64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
@@ -86,11 +86,12 @@ the heap is an information line, as below), so a class added later cannot silent
 | `MAX_SYMS` x 12 B and `SYM_CHARS` | 256, 4,096 | 128, 1,024 | 77 symbols and 542 characters interned by the 56 setups and one instance of each; a patch's run-time `pdlang_ext_send` selectors add a few |
 | `MAX_SIG` signal records of one instance (48 B, 32 instances) | 16 | 8 | 7: `svf~` and `scale~` (their signal lets) |
 | `CHAIN_WORDS` of one instance's perform chain (4 B, 32 instances) | 160 | 24 | 11 words: `svf~` and `scale~`; a longer chain is refused with `pdlang: dsp chain full` |
-| `PDSHIM_OBJ_BYTES`, the object structs | 16,384 | 6,144 | the largest `size` of a lowered class is 176 B (`bob~`) x the 32 instances a patch holds = 5,632 B; one instance of each of the 56 classes is 4,320 B (`midiflush`, 2,104 B, and `click~`, 1,104 B, are not lowered) |
-| `PDSHIM_HEAP_BYTES`, the heap | 65,536 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
+| `PDSHIM_OBJ_BYTES`, the object structs | 1,048,576 | 6,144 | the largest `size` of a lowered class is 176 B (`bob~`) x the 32 instances a patch holds = 5,632 B; one instance of each of the 56 classes is 4,320 B (`midiflush`, 2,104 B, and `click~`, 1,104 B, are not lowered) |
+| `PDSHIM_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, outside `S`; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
+| `PDSHIM_HEAP_BYTES`, the heap | 4,194,304 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
 
-With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `pdshim.o`; `make -C tests extlib` fails at 100,000 B), 39 KB less than the
-pedal's remaining 117,000 B allow. A patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
+With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `pdshim.o`; `make -C tests extlib` fails at 100,000 B) and `K` 1,104 B,
+38 KB less than the pedal's remaining 117,000 B allow. A patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
 is not refused at compile time: `pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n>
 bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, and a `choice` that then runs out of heap drops its
 message as in 1.1. The tables of the native and wasm32 libraries and these pools hold the same gated rows: `cyclone-ext`'s and
@@ -488,7 +489,7 @@ function-pointer table of its own units.
 
 `externals/shim/pdshim.c` (hand-written, one file) implements `m_pd.h`'s declared API (1.3) over fixed pools: there is no
 `malloc`, every table (classes, symbols, the instances, the hooks, the frame stack) lives in one static `struct shim`
-(`pdshim.c:109-129`), and `getbytes` / `resizebytes` / `freebytes` are served from its fixed heap. So are a class's own
+(`S`), and `getbytes` / `resizebytes` / `freebytes` are served from its fixed heap. So are a class's own
 `malloc` / `calloc` / `realloc` / `free`: `externals/build.sh` and the generator compile the class with
 `-Dmalloc=pdlang_ext_malloc` (and the other three), whose blocks carry their size and a mark in a header of one heap unit; a
 `free` or `realloc` of a pointer without the mark (a block `getbytes` made, which Pd's libc build allows) posts and abandons
@@ -500,7 +501,34 @@ argument (libpd without `PDINSTANCE` has the same global), so two threads must n
 once (section 3). A function `m_pd.h` declares that a class must not use here (GUI, files, threads, named state, stdio, the
 wall clock) is not defined, so a class that calls one fails to resolve it, and the descriptor generator names that
 symbol as its refusal cause: `harness/ext_descgen.py` reads `nm -u` of the class's object against the shim's defined symbols
-(libc's functions link natively, so a link error could not name them).
+(libc's functions link natively, so a link error could not name them). One clock call is served: a class's `time` is
+compiled as `pdlang_ext_time` (with the allocator's `-D` flags), which reads 0. ELSE's `get_seed` (Source/Shared/random.c)
+seeds a generator with `time(NULL) * n` when it is given no seed, so under the shim such a class draws the same numbers on
+every run, where Pd's differ from run to run (Pd's own run is no oracle then); with a seed (`-seed 1`) both draw the same.
+
+- **Shared sources.** A library's helpers that several classes call (ELSE's `Source/Shared/random.c`, `buffer.c`) are a
+  manifest's `shared` lines (`harness/ext_descgen.py` `read_manifest`). The generator compiles each once, with the classes'
+  flags and `-ffunction-sections -fdata-sections`, links them into every class's driver with `-Wl,--gc-sections`, and links
+  them into the libpd oracle of `--check`; `externals/build.sh --shared SOURCE` puts each into the library once (a patch's
+  link with `-Wl,--gc-sections` keeps only the functions its classes reach). `refusal_symbol` follows a class's undefined
+  symbols into the shared objects section by section (each section's relocations, depth first, `objdump -t -r`), so a class
+  is refused by name for what the helpers it reaches call (`buffer.c`'s `buffer_get` calls `pd_findbyclass` and
+  `garray_getfloatwords`: `tabreader~` is `calls garray_class`), and not for what the source's other functions call (`sin~`
+  reaches only `init_sine_table` and `read_sintab`).
+- **The setup pool.** In Pd a class's setup runs once per process; a compiled patch runs every setup again at each
+  `pdlang_ext_start`, which clears `S`. What a setup allocates (`getbytes` in mode `SETUP`) comes from the setup pool `K`
+  (`PDSHIM_KEEP_BYTES`, 1 MiB natively, `MAX_KEEP` blocks), outside `S`, which no start clears: a table a setup makes once and
+  caches in a static (`buffer.c`'s `if(sintable) return;`, 131,080 B for ELSE's sine table) still holds its values at the
+  second start, and a second start gives the first start's output (`externals/test_pdshim_keep.c`). A setup that allocates at
+  every start gets the block it got the first time (the same setup function, the same place in its sequence of allocations,
+  the same size), zeroed, so the pool does not fill. A block of the pool is never freed, and it is not in `heap_ctor` (sin~'s
+  is `const 0`); a setup the pool cannot hold fails with `pdlang: a class setup allocates <n> bytes, which the setup pool (<m>
+  bytes, <k> blocks) does not hold`. No descriptor names the setup pool, so `--pools-from` leaves it at the target's size.
+- **The default pools.** The native and wasm32 heap is 4 MiB (`PDSHIM_HEAP_BYTES`) and the object pool 1 MiB
+  (`PDSHIM_OBJ_BYTES`): ELSE's `comb.rev~` takes `heap_ctor` 768,080 B, `giga.rev~` 906,064 B, `comb.filt~` 1,473,648 B at
+  their default sizes, and `pink~`'s struct is 163,936 B. Both are part of `S`, a zero-initialised static the module does not
+  allocate (the module never allocates: the pools are sized at build time). A patch whose boxes' heaps add to more than the
+  library's heap posts and counts it at `pdlang_ext_set_heap` (1.1a); `--pools-from` sizes the heap to one patch.
 
 Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `reset` / `start` (the sample rate), `set_heap`,
 `hooks` (the print and outlet callbacks), `setup` (a class's setup function), `find_class`, `new` / `new_floats` (with the let
