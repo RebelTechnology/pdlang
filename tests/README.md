@@ -601,7 +601,8 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   `PDLANG_OWLPROG_SRC=<OwlProgram> ci/container.sh run sh harness/inexact/build_owl_hostmath.sh <dir>` (each
   `pdlang_*` import OwlProgram's kernel with the firmware-size tables, as on the pedal; `ci/run.sh tests` builds it
   and passes it). Unset, each `-fmathowl` / `-fsingleowl` row's render is empty and its `.log` names the variable, so
-  its `tol` fails with `no render: OWL_HOSTMATH is unset ...` (as an hvcc golden fails without `$PDLANG_HVCC_SRC`).
+  its `tol` fails with `no render: OWL_HOSTMATH is unset ...` (as an hvcc golden fails without `$PDLANG_HVCC_SRC`);
+  `make coverage-code` instead skips those rows, with one `coverage code: note:` line, and runs them when it is set.
   The inexact leg (`harness/inexact/leg.py`) runs no probe; its library and FascinationMachine rows stay there.
   `make validate` fails on a spec not in `INEXACT_SPECS`, a spec named twice or without a limit, a limit not in that
   form or of an unknown measure, or a patch with no libpd or pdlang row; its summary counts the inexact-build rows,

@@ -40,7 +40,8 @@
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
 #                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,
 #                       $(BUILD)/cov/pdlang.lcov, for tools/coverage.py covdiff). Needs PD_SRC (Pd 0.56-5's source;
-#                       default below) and cargo, llvm-profdata, llvm-cov (the CI image).
+#                       default below) and cargo, llvm-profdata, llvm-cov (the CI image). Without OWL_HOSTMATH,
+#                       coverage-code skips the -fmathowl / -fsingleowl rows with one note (not a failure).
 #   make clean          remove the build directory (patch builds and results)
 #   make realclean      remove the build directory and the goldens (not the golden cache)
 #   make golden-prune GOLDEN_CACHE=<dir> [DAYS=N]   remove the cache entries no golden of this tree uses whose last
@@ -50,7 +51,8 @@
 # Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC, ROWS, GOLDEN_CACHE
 # (the shared golden cache's folder: a golden whose inputs an entry was rendered from is linked from it, not rendered;
 # unset: no cache; tests/README.md "Golden cache"), OWL_HOSTMATH (an absolute path to the OWL map libowl_hostmath.a,
-# harness/inexact/build_owl_hostmath.sh, which the -fmathowl / -fsingleowl rows link; unset: those rows fail, naming it).
+# harness/inexact/build_owl_hostmath.sh, which the -fmathowl / -fsingleowl rows link; unset: those rows fail, naming it,
+# except in coverage-code, which skips them).
 # ROWS="<pattern> ..." runs `check` and `golden` on the rows whose name (`<patch>-<mode>`) matches one of the
 # space-separated shell patterns (`*`, `?`, `[...]`, or make's `%` for `*`): `make check ROWS='p301*'`,
 # `ROWS='%-hvcc'`, `ROWS='p164a_ramp-hvcc p301*-pdlang'`; their goldens only, and the report counts only them. A
@@ -140,6 +142,10 @@ coverage-behaviour:
 # profiles that LLVM's runtime merges into under a lock (`%8m`): a per-process name (`%p`) is reused when the
 # container's pids wrap (pid_max 32768) over a run's thousands of processes, and the later compile overwrote the
 # earlier one's profile (about 100 of 3460 lost a run, so the line count moved from run to run).
+# The -fmathowl / -fsingleowl rows link the OWL map: OWL_HOSTMATH (as for `check`) is passed on when set; unset, the
+# run makes every other row (of ROWS, when given) as its goals in place of `check`, skips those rows with one
+# `coverage code: note:` line and prints no check report (the rows' results are in $(COV)/run/results).
+OWL_ROWS_RE := -f(mathowl|singleowl)$$
 coverage-code:
 	@mkdir -p $(COV) $(GOLDEN)
 	cd $(TESTS)/.. && LLVM_PROFILE_FILE=$(COV)/cargo-%p.profraw RUSTFLAGS="-C instrument-coverage" \
@@ -147,8 +153,16 @@ coverage-code:
 	rm -rf $(COV)/run $(COV)/prof
 	@mkdir -p $(COV)/run
 	@ln -sfn $(GOLDEN) $(COV)/run/golden
+	@if [ -n "$(OWL_HOSTMATH)" ]; then echo check > $(COV)/goals; else \
+	    PATCHES_DIR=$(PATCHES_DIR) ROOT_DIR=$(ROOT_DIR) python3 $(TESTS)/tools/cases.py --rows \
+	        $(if $(ROWS),--match '$(ROWS)') $(sort $(wildcard $(CASES_DIR)/*.mk)) | tr ' ' '\n' | grep . > $(COV)/rows; \
+	    grep -Ev -- '$(OWL_ROWS_RE)' $(COV)/rows > $(COV)/goals; \
+	    echo "coverage code: note: OWL_HOSTMATH unset, the $$(grep -Ec -- '$(OWL_ROWS_RE)' $(COV)/rows) -fmathowl /" \
+	        "-fsingleowl rows are skipped (set it to the OWL map libowl_hostmath.a to run them)"; fi
+	@test -s $(COV)/goals || { echo "coverage code: ROWS='$(ROWS)' leaves no row to run"; exit 2; }
 	-@LLVM_PROFILE_FILE=$(COV)/prof/pdlang-%8m.profraw $(MAKE) --no-print-directory -C $(COV)/run \
-	    -f $(TESTS)/rules.mk TESTS=$(TESTS) PDLANG=$(COV)/target/release/pdlang check > $(COV)/run.log 2>&1
+	    -f $(TESTS)/rules.mk TESTS=$(TESTS) PDLANG=$(COV)/target/release/pdlang \
+	    $(if $(OWL_HOSTMATH),OWL_HOSTMATH=$(OWL_HOSTMATH)) $$(cat $(COV)/goals) > $(COV)/run.log 2>&1
 	@$(LLVM_BIN)/llvm-profdata merge -sparse -o $(COV)/pdlang.profdata $(COV)/prof/*.profraw
 	@$(LLVM_BIN)/llvm-cov export -summary-only -instr-profile=$(COV)/pdlang.profdata \
 	    -ignore-filename-regex='(^|/)(tests?|.*_tests?)(/|\.rs$$)|/rustc/|\.cargo/|/registry/' \
