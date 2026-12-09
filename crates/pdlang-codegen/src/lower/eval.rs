@@ -1991,12 +1991,13 @@ fn eval_gate<'ctx>(
                 .iter()
                 .map(|(k, _)| match k {
                     MemoKey::Node(id) => cache.get(&tabrecv_ring_key(id.index())).copied(),
-                    MemoKey::CatchElem { catch, j } if *j as usize == super::switch::CATCH_BUS_EXIT => cache
-                        .get(&catch_elem_key(
-                            catch.index(),
-                            super::switch::CATCH_BUS_ACC,
-                        ))
-                        .copied(),
+                    MemoKey::CatchElem { catch, j }
+                        if *j as usize == super::switch::CATCH_BUS_EXIT =>
+                    {
+                        cache
+                            .get(&catch_elem_key(catch.index(), super::switch::CATCH_BUS_ACC))
+                            .copied()
+                    }
                     _ => None,
                 })
                 .map(|v| v.unwrap_or_else(|| f32t.const_zero()))

@@ -3630,7 +3630,10 @@ fn resolve_receive_delay(
                 let mut acc = old;
                 for (i, (s, prev)) in elems.into_iter().enumerate() {
                     // A previous-block read is seeded under the key the plan's read gives it (`seeded_reads`).
-                    let v = if prev && n == 1 && matches!(srp.reads.get(&src.index), Some(ReadKind::Block(_))) {
+                    let v = if prev
+                        && n == 1
+                        && matches!(srp.reads.get(&src.index), Some(ReadKind::Block(_)))
+                    {
                         Signal::VarRead(node_key(src.index), srp.block_slot(s))
                     } else if prev {
                         Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.block_slot(s))
