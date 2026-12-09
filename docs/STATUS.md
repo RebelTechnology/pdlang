@@ -493,7 +493,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bang~` in a `switch~` canvas, a region of hop below one tick, or beside another message to `pd` (`; pd dsp 0`); a connection into it | refused |
 | The per-sample maths, Pd's 13 filters, `tabreceive~` `tabread~` `tabread4~` in a `switch~` canvas (libpd / pdlang): frozen while off | PASS |
 | `tabsend~` `s~` `throw~` `r~` in a `switch~` sub-patch (libpd / pdlang): off, a writer's last block held, no throw, a reader's zeros | PASS |
-| `tabosc4~` `line~` `env~` `snapshot~` `print~` `catch~`, the delay-line classes, a root-canvas writer or receive in a `switch~` canvas | refused |
+| `print~` `tabosc4~` `tabwrite~` `catch~` in a `switch~` sub-patch (libpd / pdlang): held while off, `catch~`'s bus piling up as Pd's | PASS |
+| `line~` `env~` `snapshot~`, the delay-line classes, a root-canvas writer or receive in a `switch~` canvas | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`tests`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
@@ -508,7 +509,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `pipe <symbol>` (libpd / pdlang): Pd's one-float pipe of delay 0 on the queue and the static schedule, without its `bad time delay value` post | PASS |
 | A `pipe` no rule bounds (`env~`- or host-fed), libpd / pdlang: a pool of 64, a full one drops and posts once (`delay-pool-cap`) | PASS |
 | A `pipe`'s `flush` on the run-time queue (libpd / pdlang): Pd's newest-first order, any pending count; a `metro`- or `del`-fed flushed pipe bounded | PASS |
-| A flushed `pipe` whose output re-enters it during the flush (libpd / pdlang) | refused |
+| A flushed `pipe` / stopped `makenote` fed by finite `del`s and one `metro` or self-rearming `del` (libpd / pdlang): bound <= 8 | PASS |
+| A flushed `pipe` whose output re-enters it during the flush, two periodic feeders, or a feed bound over 8 (libpd / pdlang) | refused |
 | `delwrite~` `delread~` `delread4~` `vd~` with a `$0` name in the root file (libpd / pdlang) | PASS |
 | A nonzero number as a `table` / `delwrite~` / `delread~` / `vd~` / `delread4~` name (libpd / pdlang): Pd's bad arguments | refused |
 | `delwrite~ 0` as Pd's line named `delwrite~` (libpd / pdlang); a reader named 0 (Pd: zeros) | PASS |
