@@ -36,6 +36,8 @@
 # default: PDLANG_HVCC_SRC is required, PDLANG_REFCACHE_DIR is required unless PDLANG_REFCACHE=off, and an unset
 # PDLANG_FM_SRC / PDLANG_PLIB_SRC / PDLANG_OWLPROG_SRC / PDLANG_CYCLONE_SRC / PDLANG_ELSE_SRC / PDLANG_BENCH_SRC is not
 # mounted (with the note above).
+# Any other host path is absent inside: `run` notes each argument of its command that names one (a bare absolute
+# path, `--opt=/path` or `NAME=/path`) and runs the command anyway (note_unmounted_args).
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
@@ -239,6 +241,33 @@ check_target_dir () {
   exit 2
 }
 
+# A note per argument of the command that names a path the container does not have, run anyway: an absolute path
+# given bare, as an option's value (`--out=/path`, `-o=/path`) or as a variable's (`env NAME=/path cmd`) that lies
+# under none of the in-container mount points $MOUNTED (one per line, lexical) and outside the image's own system
+# directories. Such a path is an empty or missing directory inside (an evidence dir, a host `/tmp` file, a host
+# input's own path rather than its C_* mount point), which otherwise fails silently.
+note_unmounted_args () {
+  local a p m seen
+  for a in "$@"; do
+    case "$a" in
+      /*) p="$a" ;;
+      -*=/*) p="${a#*=}" ;;
+      [A-Za-z_]*=/*) case "${a%%=*}" in *[!A-Za-z0-9_]*) continue ;; esac; p="${a#*=}" ;;
+      *) continue ;;
+    esac
+    p="$(lexical_path "$p")"
+    case "$p" in
+      /usr|/usr/*|/opt|/opt/*|/bin|/bin/*|/sbin|/sbin/*|/lib|/lib/*|/lib32|/lib32/*|/lib64|/lib64/*|/etc|/etc/*|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*) continue ;;
+    esac
+    seen=""
+    while IFS= read -r m; do
+      [ -n "$m" ] && path_under "$p" "$m" && { seen=1; break; }
+    done <<< "$MOUNTED"
+    [ -n "$seen" ] || echo "ci/container.sh: note: $a: not under a mounted path; the container does not see it" >&2
+  done
+  return 0
+}
+
 # The -v options that mount host directory $1 read-write at each of its spellings.
 mount_spellings () {
   local s
@@ -386,6 +415,14 @@ run () {
              -w "$PWD"
              "${envs[@]}"
              "$IMAGE" "$@")
+  # The in-container mount points, read from the -v options above (HOST:CONTAINER[:ro]).
+  local i MOUNTED="" vol
+  for ((i = 0; i < ${#cmd[@]} - 1; i++)); do
+    [ "${cmd[i]}" = -v ] || continue
+    vol="${cmd[i + 1]#*:}"
+    MOUNTED="$MOUNTED${vol%:ro}"$'\n'
+  done
+  note_unmounted_args "$@"
   if [ -z "$CACHE_TARGET" ] || [ ${#tty[@]} -gt 0 ]; then
     exec "${cmd[@]}"
   fi
