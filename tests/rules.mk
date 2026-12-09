@@ -451,8 +451,8 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 # library of its ORACLE_C classes, extlib-c/<patch>/<target>/libpdlang_c.a (externals/build.sh --classes: the sources
 # relative to ROOT_DIR, the patch's ORACLE_INC folders, its ORACLE_SHARED sources as --shared, the build.sh flags of
 # the target), and the shim alone, extshim/<target>/libpdlang_shim.a (build.sh --shim-only), as a user of such a
-# library links it (a native or wasm32 link with -Wl,--gc-sections when it has shared sources: render.sh); both are order-only
-# prerequisites of the patch's rows, the library built again when one of its sources or headers changes. A source
+# library links it (a native or wasm32 link with -Wl,--gc-sections when it has shared sources: render.sh); both are
+# order-only prerequisites of the patch's rows, the library built again when one of its sources or headers changes. A source
 # that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build here.
 EXT_DIR := $(TESTS)/../externals
 EXT_SRC := $(EXT_DIR)/build.sh $(wildcard $(EXT_DIR)/shim/*.c $(EXT_DIR)/include/*.h $(EXT_DIR)/src/pd/*.c)

@@ -167,7 +167,13 @@ and `ROOT_DIR` (the base of `EXT_PATH` and the arguments' paths), defaulting to 
 with a per-patch build of `tests/oracle/libpd_c.c`, the external's C linked into the oracle and each setup called
 after `libpd_init()`; `render.sh` links the same source for a setup the pdlang build imports. For a patch with an
 `ORACLE_C` argument, `tests/rules.mk` links its `-extlib*` rows with a library of its `ORACLE_C` classes and the
-shim alone. An externals library repository's `scripts/gen_suite.py` writes its `tests/pd`, `tests/signal` and
+shim alone. A library's shared sources, helpers its classes call that define no setup (ELSE's `random.c` and
+`buffer.c`), are a per-patch list, `ORACLE_SHARED.<patch> := <source.c>...`: each is compiled once into that
+patch's oracle, into `render.sh`'s link of its classes and (`build.sh --shared`) into its `-extlib*` library, and
+only that patch's golden key holds them. A per-patch list, not a family one, so that a library's other goldens keep
+their keys; pdlang's links of them use `-Wl,--gc-sections` with each function in a section of its own, so a helper
+that calls what the shim does not define (`buffer.c`'s Pd array functions) costs nothing to a class that does not
+reach it. An externals library repository's `scripts/gen_suite.py` writes its `tests/pd`, `tests/signal` and
 `tests/lib` rows into its `tests/suite/` family (each `-libpd` and `-pdlang`, `exact` and `trace` against
 `golden/libpd-c/`), held to the script by its `make check-suite` and run by its `make suite`, which its tier calls:
 `cyclone-ext` for pdlang-cyclone, `else-ext` for pdlang-else (`ci/run.sh`'s `ext_lib`, one leg taking the repository's

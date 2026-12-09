@@ -344,7 +344,8 @@ Link the library after the object, with your host as in the previous section. Th
 
 ```sh
 # native: compile for the baseline x86-64 if the render must match wasm32 bit for bit (a CPU with fused multiply-add
-# rounds the patch's own code differently)
+# rounds the patch's own code differently); a library with shared sources (build.sh --shared) links with
+# -Wl,--gc-sections, so its helpers that call what the shim does not define (a Pd array's) drop out
 pdlang -c -march=x86-64 patch.pd -o patch.o
 cc -O2 -I include -o host main.c patch.o <outdir>/libpdlang_ext.a -lm
 
