@@ -1118,7 +1118,11 @@ fn a_method_message_into_a_lowered_external_is_refused_with_the_class_named() {
     assert!(out.is_empty());
     // the driver wraps a long message onto a note line
     assert!(err.contains("into `bob~` (object 2) inlet 1"), "{}", err);
-    assert!(err.contains("a signal inlet of a C external past"), "{}", err);
+    assert!(
+        err.contains("a signal inlet of a C external past"),
+        "{}",
+        err
+    );
     assert!(err.contains("[external-method]"), "{}", err);
     assert!(!d.files().contains(&"x.o".to_string()));
 }
