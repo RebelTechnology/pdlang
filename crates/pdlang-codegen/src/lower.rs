@@ -36,7 +36,7 @@ mod signal;
 #[cfg(test)]
 pub(crate) use signal::is_cyclone_comparison;
 pub(crate) use signal::{adc_channels, ExprSem};
-pub use signal::{adc_num_inputs, queue_diag, queue_refusal_census, route_diag};
+pub use signal::{adc_num_inputs, queue_diag, queue_refusal_census, route_diag, static_route_diag};
 pub(in crate::lower) use signal::{
     cyclone_binop, cyclone_unop, is_cyclone_bitnot, is_cyclone_trig2, BiquadState, CmpOp,
     FilterInstance, FilterKind, GateSpec, OscInstance, Signal, UnOp, PD_CFILT_WORDS, PD_FILT_WORDS,

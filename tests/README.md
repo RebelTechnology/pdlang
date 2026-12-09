@@ -231,7 +231,10 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     (`harness/testdata/extpath/descriptors`); `tools/render.sh` then builds it with `--ext-path=<that
     folder>` and links the class's C as for a built-in external (above). Only pdlang's side reads it: libpd carries
     the class itself, or an `ORACLE_C` argument links it into the oracle. Per patch, not per family, so a row of any
-    family can load a descriptor. `make validate` fails on a value that is not one folder under `ROOT_DIR`.
+    family can load a descriptor. Each descriptor of the folder (`*.desc`) is a prerequisite of the patch's rows'
+    outputs, so a row renders again when one changes (a regenerated descriptor), the rows of every patch naming
+    that folder and no other; no golden takes them. `make validate` fails on a value that is not one folder under
+    `ROOT_DIR`.
   - `HOST_ATOMS.<patch> := float`: a libpd / pdlang patch whose receivers must take floats only, and a bang only as
     an `@hv_event` receiver (`phab_h3float`: its bang and `symbol` events are `!` events); `tools/render.sh` then
     builds it with `--host-atoms=float` (docs/CLI.md). `make validate` fails on another value and on a patch with no
@@ -272,7 +275,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     for each of those setups the patch's build imports (a class pdlang hosts through its C externals shim, built at
     `-O2` as there), before it looks in `externals/src/`. The golden's key holds the oracle's files, the sources and
     the include folders' headers (up to two folders deep); only that golden rule lists them, so the other goldens'
-    keys do not move with them. `make try` takes that golden as its default `REF`. `make validate` fails on an item
+    keys do not move with them. The same files (with the patch's `ORACLE_SHARED` sources) are prerequisites of the
+    patch's rows' outputs, so its rows render again when one changes; the golden is rendered again only when one's
+    content changes (its key). `make try` takes that golden as its default `REF`. `make validate` fails on an item
     not `<setup>=<source.c>`, a setup named twice, a source that is no file under `ROOT_DIR`, a patch with no libpd
     or pdlang row, with a `HOST_GUI` or `HOST_MIDI` argument or a host-block row, on such a patch's row judged
     against another golden, and on a `golden/libpd-c/` golden of any other row.

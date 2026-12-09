@@ -59,6 +59,14 @@ const QUEUE: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r pin;\n#X obj 30 
                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
                      #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 5 0 6 1;\n";
 
+/// A loadbang into a `metro` counter driving an `osc~` frequency: the run-time queue, which takes the patch after the
+/// static schedule refuses its `metro`.
+const QUEUE_LB: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 loadbang;\n#X obj 30 70 metro 100;\n\
+                        #X obj 30 110 f;\n#X obj 80 110 + 1;\n#X obj 30 150 * 100;\n#X obj 30 190 osc~;\n\
+                        #X obj 30 230 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+                        #X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+                        #X connect 5 0 6 1;\n";
+
 /// No control at all: no plan.
 const NONE: &str =
     "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 0;\n\
@@ -75,7 +83,8 @@ fn dev_route_names_each_route_in_every_mode() {
     let cases = [
         ("static.pd", STATIC, "route: static"),
         ("timed.pd", TIMED, "route: timed"),
-        ("queue.pd", QUEUE, "route: queue"),
+        // The exposed `[r pin]` goes to the queue first; the static schedule would keep it inert, with no plan.
+        ("queue.pd", QUEUE, "route: queue\nstatic: none"),
         ("none.pd", NONE, "route: none"),
     ];
     for (name, text, want) in cases {
@@ -89,6 +98,27 @@ fn dev_route_names_each_route_in_every_mode() {
                 mode
             );
         }
+    }
+}
+
+#[test]
+fn dev_route_names_the_static_refusal_the_queue_took_over() {
+    let d = Dir::new("static");
+    let pd = d.write("queue_lb.pd", QUEUE_LB);
+    for mode in ["-fcompat=hvcc", "-fcompat=libpd", "-fcompat=pdlang"] {
+        assert_eq!(
+            route(&pd, &[mode]),
+            (
+                0,
+                Some(
+                    "route: queue\nstatic: refused: control: `metro` (node 1): a periodic / runtime-timed control \
+                     object is outside the static loadbang schedule"
+                        .to_string()
+                )
+            ),
+            "{}",
+            mode
+        );
     }
 }
 

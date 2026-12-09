@@ -956,6 +956,67 @@ impl ControlPlan {
         }
     }
 
+    /// Measurement only (`pdlang dev route`): the static schedule's own verdict on `patch`, the step [`Self::build`]
+    /// runs before it hands a refused patch to the timed path or the run-time queue: `Ok(true)` when the static
+    /// schedule builds a plan for the patch, `Ok(false)` when it builds the patch with no plan (e.g. an exposed
+    /// receive nothing sends to kept inert, and nothing else engaged), else its refusal, the text the public build
+    /// reports when no other route takes the patch. It runs [`Self::build_mode_lift`] without the lifted classes and, on a refusal, once more with them, as
+    /// `build_on_stack` does (the first refusal is reported unless the second names [`LINE_TICKS_REFUSAL`]), on a
+    /// thread of [`CTL_STACK_BYTES`] carrying the caller's build settings as [`Self::build`] does. The checks the
+    /// build runs before any route (`check_hvcc_rejects`, ...) are not run: a patch they refuse has no route.
+    pub fn static_refusal(patch: &Patch) -> Result<bool, String> {
+        let cap = text_line_cap();
+        let pool_cap = super::pd_delay_slots_max();
+        let depth = super::qsim::pd_stackiter();
+        let exposed = super::host_receives();
+        let atoms = super::host_atoms();
+        let host_opts = super::host_opts();
+        let body = move || {
+            with_text_line_cap(cap, || {
+                super::with_max_pending_messages(pool_cap, || {
+                    super::with_host_receives(exposed, || {
+                        super::with_host_atoms(atoms, || {
+                            super::with_host_opts(host_opts, || {
+                                super::with_max_message_depth(depth, || {
+                                    let lowered = lower_hv_init(patch)?;
+                                    let one = |lift| {
+                                        Self::build_mode_lift(&lowered, false, lift)
+                                            .map(|p| p.is_some())
+                                    };
+                                    one(false).or_else(|e| {
+                                        one(true).map_err(|le| {
+                                            if le.contains(LINE_TICKS_REFUSAL) {
+                                                le
+                                            } else {
+                                                e
+                                            }
+                                        })
+                                    })
+                                })
+                            })
+                        })
+                    })
+                })
+            })
+        };
+        #[cfg(target_family = "wasm")]
+        let r = body();
+        #[cfg(not(target_family = "wasm"))]
+        let r = std::thread::scope(|s| {
+            match std::thread::Builder::new()
+                .stack_size(CTL_STACK_BYTES)
+                .spawn_scoped(s, body)
+            {
+                Ok(h) => h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)),
+                Err(e) => Err(format!(
+                    "control: could not start the control-plan thread: {}",
+                    e
+                )),
+            }
+        });
+        r
+    }
+
     fn build_mode_core(
         patch: &Patch,
         timed: bool,

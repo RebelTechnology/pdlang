@@ -778,6 +778,21 @@ pub fn route_diag(patch: &Patch) -> Result<&'static str, String> {
     })
 }
 
+/// Measurement only, `pdlang dev route` on a patch [`route_diag`] routes to the timed path or the run-time queue:
+/// the static schedule's own verdict after the same front-end rewrites
+/// ([`pdlang_control::control::ControlPlan::static_refusal`]): `static` when it builds a plan for the patch too,
+/// `none` when it builds the patch with no plan, else its refusal, in Pd's or pdlang's words in the pd modes as
+/// [`route_diag`] prints a refusal.
+pub fn static_route_diag(patch: &Patch) -> Result<&'static str, String> {
+    let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
+    match pdlang_control::control::ControlPlan::static_refusal(&p) {
+        Ok(true) => Ok("static"),
+        Ok(false) => Ok("none"),
+        Err(e) if p.compat.follows_pd() => Err(pdlang_front::pdtree::pd_mode_text(&e)),
+        Err(e) => Err(e),
+    }
+}
+
 /// Measurement only, `pdlang dev queue-diag --all`: [`pdlang_control::control::queue_census`] after the same
 /// front-end rewrites as [`queue_diag`]: every reason the run-time queue path refuses the patch, one per line
 /// (a refusal of the rewrites themselves is the one line).
