@@ -389,9 +389,10 @@ fn a_ring_closes_a_loop_through_the_unit() {
     }
 }
 
-/// A `tabplay~` whose done outlet is connected beside the unit is not carried by a cut tick: refused by name.
+/// A metro-driven `tabplay~` (node 4) whose done outlet is connected, beside the unit: the player steps in the last
+/// segment, where its done test reads its phase, and no tap carries it.
 #[test]
-fn a_done_connected_tabplay_beside_the_unit_keeps_its_refusal() {
+fn a_done_connected_tabplay_beside_the_unit_steps_in_the_last_segment() {
     let t = format!(
         "#N canvas 0 0 900 700 10;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array tp 32 float 1;\n\
          #X coords 0 1 32 -1 200 140 1 0 0;\n#X restore 20 20 graph;\n{}#X obj 20 80 loadbang;\n\
@@ -401,21 +402,34 @@ fn a_done_connected_tabplay_beside_the_unit_keeps_its_refusal() {
          #X connect 1 0 7 0;\n#X connect 7 0 8 0;\n",
         SRC_UNIT
     );
-    let p = parsed(&t, CompatMode::Libpd);
-    let b = p
-        .nodes
-        .iter()
-        .find(|n| n.name == "block~")
-        .expect("block~")
-        .index;
+    for (mode, v) in plans(&t) {
+        assert_eq!(
+            place(&v, node_key(4)),
+            (Some(1), vec![], false),
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// A done-connected `tabplay~` (node 2) whose signal feeds the unit's `inlet~` would step through the tick in the
+/// unit's segment, before the last segment's done test: refused by name.
+#[test]
+fn a_done_connected_tabplay_into_the_unit_is_refused() {
+    let t = format!(
+        "#N canvas 0 0 900 700 10;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array tp 32 float 1;\n\
+         #X coords 0 1 32 -1 200 140 1 0 0;\n#X restore 20 20 graph;\n#X obj 20 80 metro 10;\n\
+         #X obj 20 110 tabplay~ tp;\n#X obj 20 140 print done;\n{}#X obj 20 200 dac~;\n#X obj 20 230 loadbang;\n\
+         #X obj 20 260 r pin;\n#X connect 6 0 1 0;\n#X connect 7 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 1 3 0;\n\
+         #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 4 0 5 1;\n",
+        PASS_UNIT
+    );
     for mode in MODES {
         assert_eq!(
             refusal(&t, mode),
-            format!(
-                "block~ (node {}) is a block unit, and a patch with a block unit does not build a `tabplay~` whose \
-                 done outlet is connected yet",
-                b
-            ),
+            "`tabplay~` (node 2) has its done outlet connected and its signal is read before the tick's last segment \
+             (by a block unit's input or an early `tabwrite~`), which steps it through the tick before the done test \
+             there: not built",
             "{:?}",
             mode
         );
