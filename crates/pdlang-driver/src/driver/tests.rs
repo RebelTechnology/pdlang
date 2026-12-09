@@ -434,7 +434,8 @@ fn default_output_is_named_after_the_input_in_the_current_directory() {
     let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let d = Dir::new("cwd");
     let pd = d.write("hello.pd", HELLO);
-    let old = std::env::current_dir().unwrap();
+    // Declared after `d`, so dropped first: the directory is put back before `d` is removed, also on a panic.
+    let _back = Cwd(std::env::current_dir().unwrap());
     std::env::set_current_dir(&d.0).unwrap();
     let mut codes = Vec::new();
     for a in [
@@ -447,7 +448,6 @@ fn default_output_is_named_after_the_input_in_the_current_directory() {
         codes.push(drive(&a).0);
     }
     let files = d.files();
-    std::env::set_current_dir(&old).unwrap();
     assert_eq!(codes, vec![0; 5]);
     assert_eq!(
         files,
@@ -634,7 +634,9 @@ fn an_output_in_a_missing_directory_and_two_outputs_with_one_name_are_refused_be
     let _g = CWD.lock().unwrap_or_else(|e| e.into_inner());
     let d = Dir::new("destinations");
     d.write("hello.pd", HELLO);
-    let old = std::env::current_dir().unwrap();
+    // Declared after `d`, so dropped first: the directory is put back before `d` is removed, also when an assertion
+    // below fails (a test left in a removed directory fails every later test that reads the working directory).
+    let _back = Cwd(std::env::current_dir().unwrap());
     std::env::set_current_dir(&d.0).unwrap();
     let before = d.files();
 
@@ -676,7 +678,6 @@ fn an_output_in_a_missing_directory_and_two_outputs_with_one_name_are_refused_be
         "hello.pd: error: the output and the dependency file would both be written to 'same.o' [emit]\n"
     );
     let after = d.files();
-    std::env::set_current_dir(old).unwrap();
     assert_eq!(after, before, "a refused compile wrote a file");
 }
 

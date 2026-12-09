@@ -972,7 +972,14 @@ mod tests {
         let dir = base.join(format!("pdlang_cli_usage_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let old = std::env::current_dir().unwrap();
+        /// Puts the working directory back when dropped, also when `run` panics.
+        struct Back(PathBuf);
+        impl Drop for Back {
+            fn drop(&mut self) {
+                let _ = std::env::set_current_dir(&self.0);
+            }
+        }
+        let back = Back(std::env::current_dir().unwrap());
         std::env::set_current_dir(&dir).unwrap();
         let cases: &[(&[&str], u8)] = &[
             (&[], 1),
@@ -1022,7 +1029,7 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
-        std::env::set_current_dir(&old).unwrap();
+        drop(back);
         let _ = std::fs::remove_dir_all(&dir);
         for ((c, want), code) in cases.iter().zip(&codes) {
             assert_eq!(code, want, "argv {:?}", c);
