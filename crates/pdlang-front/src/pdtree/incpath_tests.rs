@@ -267,6 +267,46 @@ fn library_fallthrough_sees_include_dirs() {
     }
 }
 
+/// hvcc's `libs/pd/poly.pd` looks `x` up in the user's search paths first: an `x.pd` in a `-I` dir is refused in
+/// hvcc mode; a pd mode's `poly` is Pd's C class, which no file in a `-I` dir changes.
+#[test]
+fn poly_fallthrough_sees_include_dirs_in_hvcc_mode_only() {
+    let d = dir(
+        "polyx",
+        &[
+            (
+                "r/root.pd",
+                format!(
+                    "{}#X obj 0 0 loadbang;\n#X msg 0 30 60 100;\n#X obj 0 60 poly 2;\n#X obj 0 90 print;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                    C
+                ),
+            ),
+            (
+                "i1/x.pd",
+                format!("{}#X obj 0 0 inlet;\n#X obj 0 30 outlet;\n#X connect 0 0 1 0;\n", C),
+            ),
+        ],
+    );
+    for m in MODES {
+        let r = load(&d, "r/root.pd", m, &["i1"]);
+        if m == CompatMode::Hvcc {
+            match r {
+                Err(LoadError::Refused(e)) => assert!(
+                    e.iter()
+                        .any(|x| x.contains("library abstraction `poly` looks up `x`")),
+                    "{:?}",
+                    e
+                ),
+                other => panic!("hvcc: expected the refusal, got {:?}", other.map(|x| x.1)),
+            }
+            assert!(load(&d, "r/root.pd", m, &[]).is_ok());
+        } else {
+            assert!(r.is_ok(), "{:?}", m);
+        }
+    }
+}
+
 /// With no `-I` the loader is exactly [`load_patch_file_mode`] (and hvcc mode [`load_patch_file_info`]).
 #[test]
 fn no_include_is_todays_lookup() {

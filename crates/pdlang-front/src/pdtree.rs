@@ -4264,6 +4264,10 @@ mod abslookup_tests;
 #[cfg(test)]
 mod incpath_tests;
 
+/// The pd modes' load-time `$` expansion of an atom with several dollars ([`resolve_raw_pd`]).
+#[cfg(test)]
+mod dollsym_tests;
+
 /// The canvas nesting and count limits (`pdparse::MAX_CANVAS_DEPTH`, `pdparse::MAX_CANVASES`).
 #[cfg(test)]
 mod depth_tests;
