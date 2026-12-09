@@ -536,6 +536,8 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
             if selector.is_empty() {
                 return Err(malformed());
             }
+            let selector = unescape_selector(selector)?;
+            let selector = selector.as_str();
             if !methods.iter().any(|m| m == selector) {
                 return Err(format!(
                     "`{}`: `{}` is not one of the methods of the class",
@@ -603,6 +605,46 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
         }
     }
     Ok(ordered)
+}
+
+/// The selector a descriptor token writes (`harness/ext_descgen.py` `escape_selector`): `""` is the empty selector
+/// (`gensym("")`), `\xHH` one byte (lower- or upper-case hex), every other character itself; a `\` that starts no
+/// `\xHH`, a `"` elsewhere and bytes that are not UTF-8 are errors. A selector of printable ASCII with none of
+/// `\ " ( ) : = ,` is written as it is.
+pub(crate) fn unescape_selector(tok: &str) -> Result<String, String> {
+    if tok == "\"\"" {
+        return Ok(String::new());
+    }
+    let b = tok.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => {
+                let hex = (b.get(i + 1) == Some(&b'x'))
+                    .then(|| tok.get(i + 2..i + 4))
+                    .flatten()
+                    .filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()))
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
+                match hex {
+                    Some(v) => out.push(v),
+                    None => return Err(format!("`{}`: a `\\` starts no `\\xHH` escape", tok)),
+                }
+                i += 4;
+            }
+            b'"' => {
+                return Err(format!(
+                    "`{}`: a `\"` outside the empty selector `\"\"`",
+                    tok
+                ))
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| format!("`{}`: the selector is not UTF-8", tok))
 }
 
 /// Parse and validate one descriptor. The error names the class (when the text has a `class` line) and the key.
@@ -702,9 +744,10 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                 ("s", _) => Ok(Let::Signal),
                 ("c", _) if !outlet => Ok(Let::Control(None)),
                 (_, Some(("c", sel))) if !sel.is_empty() && !sel.contains(':') => {
+                    let sel = unescape_selector(sel).map_err(|e| refuse(key, &e))?;
                     // A `list` outlet names the length of the list it sends (`list2`): the queue builds an arm of that
                     // many floats, so a token with no length, a bad one or one past the shim's outlet hook is refused.
-                    if outlet && sel.starts_with("list") && list_length(sel).is_none() {
+                    if outlet && sel.starts_with("list") && list_length(&sel).is_none() {
                         return Err(refuse(
                             key,
                             &format!(
@@ -714,7 +757,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                             ),
                         ));
                     }
-                    Ok(Let::Control(Some(sel.to_string())))
+                    Ok(Let::Control(Some(sel)))
                 }
                 _ => Err(refuse(
                     key,
@@ -745,7 +788,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                 {
                     Err(refuse("methods", &format!("malformed method `{}`", t)))
                 } else {
-                    Ok(sel.to_string())
+                    unescape_selector(sel).map_err(|e| refuse("methods", &e))
                 }
             })
             .collect::<Result<Vec<_>, _>>()?,

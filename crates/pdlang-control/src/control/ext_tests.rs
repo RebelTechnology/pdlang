@@ -945,3 +945,48 @@ fn shim_pools_are_the_sums_and_counts_of_the_boxes() {
     let e = ExtClass::shim_pools(&[(&affine, &[])]).unwrap_err();
     assert!(e.contains("creation argument 0 is missing"), "{}", e);
 }
+
+/// A selector the descriptor cannot write as it is, empty (`gensym("")`, ELSE's separate) or holding a byte that is
+/// no printable token character (`gensym("\f")`, ELSE's sig2float~), is written escaped: `""` and `\xHH`. The lets,
+/// the methods and the `sends` entries read it back as the selector itself, each method kept in its place in the
+/// shim's table.
+#[test]
+fn an_empty_or_unprintable_selector_is_read_from_its_escape() {
+    assert_eq!(unescape_selector("ft1").unwrap(), "ft1");
+    assert_eq!(unescape_selector("\"\"").unwrap(), "");
+    assert_eq!(unescape_selector("\\x0c").unwrap(), "\u{c}");
+    assert_eq!(unescape_selector("a\\x20b\\x5C").unwrap(), "a b\\");
+    assert_eq!(unescape_selector("\\xc3\\xa9").unwrap(), "\u{e9}");
+    for bad in ["\\q", "\\x4", "\\x+4", "a\"b", "\"", "\\xff"] {
+        assert!(unescape_selector(bad).is_err(), "{}", bad);
+    }
+    let text = with_line(
+        &with_line(
+            &with_line(&text_of("pfxaccum"), "inlets", "inlets c c:\\x0c c:\"\""),
+            "methods",
+            "methods bang float \\x0c(f) \"\"(f) set(f)",
+        ),
+        "sends",
+        "sends bang=0:1 float=0:1 \\x0c=none \"\"=none set=none",
+    );
+    let c = parse_descriptor(&text).expect("parses");
+    assert_eq!(
+        c.inlets,
+        vec![
+            Let::Control(None),
+            Let::Control(Some("\u{c}".to_string())),
+            Let::Control(Some(String::new())),
+        ]
+    );
+    assert_eq!(c.methods, vec!["bang", "float", "\u{c}", "", "set"]);
+    assert_eq!(c.table_methods(), 3);
+    let sends = c.sends.as_ref().expect("sends");
+    assert_eq!(sends[2].selector, "\u{c}");
+    assert_eq!(sends[3].selector, "");
+    // the raw forms stay refused: an empty let, a method with no selector, a bad escape
+    assert!(refused("pfxaccum", "inlets", "inlets c c: c:ft2").contains("malformed let `c:`"));
+    assert!(refused("pfxaccum", "methods", "methods bang float (f) ft2(f) set(f)")
+        .contains("malformed method `(f)`"));
+    let e = refused("pfxaccum", "inlets", "inlets c c:\\q c:ft2");
+    assert!(e.contains("key `inlets`") && e.contains("starts no"), "{}", e);
+}
