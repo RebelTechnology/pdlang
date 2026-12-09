@@ -261,6 +261,10 @@ int main(void)
             "perform takes the float once and sets the scalar back to NaN; the input held the float that block");
         pdlang_ext_perform(k);
         check(x->x_took == 1 && magic_isnan(x->x_in1), "the next block takes nothing");
+        y->x_f = 3;
+        vecs2[0][0] = 0;
+        pdlang_ext_perform(k2);
+        check(vecs2[0][0] == 3 && vecs2[0][63] == 3, "a `k` main inlet is filled from its CLASS_MAINSIGNALIN field");
         k = pdlang_ext_new("magic~", 0, 0, 0, 0);
         x = (t_magic *)S.insts[k].obj;
         check(k >= 0 && pdlang_ext_dsp(k, vecs, 4) && !x->x_conn[0] && !x->x_conn[1] && !x->x_conn[2],

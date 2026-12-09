@@ -129,6 +129,8 @@ typedef struct {
     /* the inlet kinds the caller compiled against (`in_lets` of pdlang_ext_new, empty when it passed none): an `s` is an
      * inlet with a signal connection, what linetraverser_next reports */
     char conn[MAX_LETS + 2];
+    /* the main signal inlet is a `k`: filled before each perform from its CLASS_MAINSIGNALIN field (zeros without one) */
+    int fill_main;
     int n_alloc_perform, n_emit_perform, n_clocks, posted_shape;
     const char *refusal;
 } inst_t;
@@ -1349,12 +1351,14 @@ static int lets_match(const char *want, const char *got)
 /* For each `k` of `in_lets`, the inlet record whose scalar fills that signal input before each perform: Pd reads an
  * unconnected signal inlet as the constant signal of its scalar (src/m_obj.c at f009fd8d, obj_findsignalscalar, and
  * the dsp_add_scalarcopy of src/d_ugen.c lines 900-910, a copy every block), which the constructor may have set
- * (`pd_float` on the inlet it made) */
+ * (`pd_float` on the inlet it made); a `k` main inlet is filled from the object's CLASS_MAINSIGNALIN field, the scalar
+ * Pd reads there (zeros for a main inlet without one) */
 static void fill_inlets(inst_t *in, const char *in_lets)
 {
     t_inlet *i = ((t_object *)in->obj)->ob_inlet;
     int p = 0, j = 0;
     if (in->cls->firstin) {
+        if (in_lets[0] == 'k') in->fill_main = 1;
         if (in_lets[0] == 's' || in_lets[0] == 'k') j++;
         p = 1;
     }
@@ -1498,6 +1502,10 @@ void pdlang_ext_perform(int inst)
     in = &S.insts[inst];
     k.a = inst;
     if (!in->chain_n) return;
+    if (in->fill_main && in->nsigin) {
+        t_float f = in->cls->sigin > 0 ? *(t_float *)((char *)in->obj + in->cls->sigin) : 0;
+        for (s = 0; s < S.blk; s++) in->sig[0].s_vec[s] = f;
+    }
     for (i = 0; i < in->nsigin; i++)
         if (in->fill[i])
             for (s = 0; s < S.blk; s++) in->sig[i].s_vec[s] = in->fill[i]->scalar;
