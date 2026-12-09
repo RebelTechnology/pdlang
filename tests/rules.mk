@@ -22,7 +22,8 @@ ROOT_DIR ?= $(abspath $(TESTS)/..)
 export PATCHES_DIR ROOT_DIR
 
 PDLANG_BIN := $(shell command -v $(PDLANG))
-ifneq ($(filter check golden golden-check try,$(MAKECMDGOALS)),)
+# Only the goals that compile a row need the compiler: a golden is rendered by libpd's or hvcc's own build.
+ifneq ($(filter check try,$(MAKECMDGOALS)),)
 ifeq ($(PDLANG_BIN),)
 $(error pdlang not found: set PDLANG=<path to the compiler>)
 endif
