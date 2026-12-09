@@ -715,6 +715,13 @@ cases (sweep.py's self-tests' cases, the ARM ones through the real backend, `llc
 cache. `make coverage-code` also writes the per-line export `$BUILD/cov/pdlang.lcov` of its instrumented pdlang
 (`$BUILD/cov/target/release/pdlang`).
 
+The behaviour reading is static (`tests/tools/coverage.py` `covered_cells`, `delivered`; its rules
+`docs/DESIGN-suite-legs.md` section 6): a row covers a cell of a box on its patch's top-level canvas when a connection
+into that inlet delivers the method, and a message box delivers only its first message's first atom (a number is
+`float`, a word that method). So `[ft1 0.25, clear(` covers `ft1` alone, and a later message of a box (after `\,` or
+`\;`) covers nothing whatever the trace shows: give each method a box of its own. Only a row in libpd or pdlang mode
+with a check other than `refused` or `compiles` counts.
+
 A probe leg of `ci/run.sh` moves here as rows (`cases/<family>.mk`, `patches/<family>/`), and the leg is deleted in the same
 change. What `ci/run.sh full` runs beside the suite, the checks that are suite rows and as which families, and the
 generators kept outside `tests/`: `docs/DESIGN-suite-legs.md` sections 1-3. `tools/mkrows.py` writes the rows from the leg's rows file (`exact` and `trace`, or with `--held` an `snr` bar

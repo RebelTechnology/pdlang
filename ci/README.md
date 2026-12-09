@@ -85,6 +85,31 @@ read the `note:` lines at the head of the log, and give each detached run its ow
 container that `ci/container.sh` does not forward (the list above) goes in as `ci/container.sh run env NAME=value
 <cmd>`.
 
+A host path outside the mounts (the worktree, the scratch, the cargo and golden caches, each input at its `C_*`
+point) does not exist inside the container: an evidence dir, a host `/tmp` file, or an input named by its host path
+rather than its `C_*` point reads as missing, and a file written there is lost with the container. `run` prints a
+`ci/container.sh: note: <arg>: not under a mounted path; the container does not see it` line for each argument of
+its command that names one (a bare absolute path, `--opt=/path` or `NAME=/path`; the image's own `/usr`, `/opt`, `/bin`,
+`/lib`, `/etc`, ... are not noted) and runs the command anyway; a path inside a `sh -c` string is not checked. Write
+to scratch and `cp` the result out.
+
+The container sets no memory limit (only `--ulimit core=0`), and no tier or harness runner takes one: cap a run's
+virtual memory with the shell's `ulimit -v` (KiB) inside the container, which holds for every process the command
+starts, e.g. `ci/container.sh run sh -c 'ulimit -v 8000000; <pdlang> -c p.pd -o p.o'` (8 GB) or `ci/container.sh run
+sh -c 'ulimit -v 8000000; bash ci/run.sh pdref --rows FILE'`. A process past the cap fails its allocation (pdlang
+then dies with SIGSEGV, exit 139, measured under a 100 MB cap); a compile that passes under 8 GB is unaffected.
+
+A build of an old commit (a base build, a bisect) runs the current `ci/container.sh`: an old copy may name an image
+tag this host no longer has (a commit before `pdlang-ci:c32` names `c31`, which its `ensure` builds from the old
+`ci/Dockerfile` first) or lack a later rule (the
+symlinked-spelling mounts: an old copy refuses a `CARGO_TARGET_DIR` spelt the other way from `SCRATCH_DIR`). The
+script mounts the worktree it lies in (and takes `PDLANG_COMMIT` from it), not the current directory's, so `cp` the
+current `ci/container.sh` into the old worktree, e.g. `git worktree add --detach $SCRATCH_DIR/wt-old <commit>`, `cp
+ci/container.sh $SCRATCH_DIR/wt-old/ci/`, run it from there, then `git -C $SCRATCH_DIR/wt-old checkout --
+ci/container.sh`. `PDLANG_COMMIT` then names the old commit, with `PDLANG_COMMIT_DIRTY=1` for the copied script. The
+current script run from the old worktree also builds it (the old worktree is under the scratch mount), but its
+`PDLANG_COMMIT` names the current worktree's commit.
+
 ## The image
 
 `ci/Dockerfile`: Ubuntu 24.04 pinned by digest, apt packages pinned to exact versions from the

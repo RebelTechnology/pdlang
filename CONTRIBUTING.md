@@ -46,6 +46,18 @@ None of these has a default on the host; set them to your own copies.
 The binary is built for the image: use it inside the container. A build outside
 the container is possible but untested; the user guide lists what it needs.
 
+The `pdlang` binary is the root crate's (`Cargo.toml` `[[bin]]`, `src/main.rs`),
+which forwards to the driver library: `cargo build -p pdlang-driver` rebuilds the
+library and leaves the binary as it was. Rebuild the binary with `cargo build`
+(or `-p pdlang`) after a driver change.
+
+`perf` is not in the image; the host's `perf` sees the container's processes, which
+run under your own uid. Wrapping the container (`perf stat -- ci/container.sh run
+...`) counts only the host's docker client. Attach to the process inside instead,
+by its host pid, while it runs: `perf stat -p <pid>` (or `perf record -p <pid>`) on
+the container's `sh -c '...'` counts the compiles it starts from then on, and on a
+running `pdlang` (`pgrep -n -u "$(id -u)" -x pdlang`) that one compile.
+
 ## Test
 
 Run these from the root of the checkout. Each prints a short summary and the path
