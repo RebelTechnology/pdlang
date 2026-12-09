@@ -134,6 +134,16 @@ const SWITCH_FILTERS: &[&str] = &[
 /// left).
 const SWITCH_TABOSCS: &[&str] = &["tabosc4~"];
 
+/// The ramp generator a switched canvas also holds. Pd's `line~` takes its messages in the message call whether or
+/// not its canvas runs (`line_tilde_float`, `src/d_ctl.c:164-178`: a time > 0 only stores the target and sets the
+/// retarget, a time <= 0 jumps value and target at once; `line_tilde_stop`, `:180-184`), and only its perform, skipped
+/// while the canvas is off, turns a pending retarget into a ramp and advances it one tick (`line_tilde_perform`,
+/// `:92-123`): a ramp freezes while the canvas is off, and a target sent then starts its whole ramp at the first tick
+/// on again. pdlang's `line~` keeps the same cells, written by its messages outside the gate; its per-sample step
+/// (`abi.rs`, `rt.rs` `emit_pd_line_sample`) runs only while the canvas's flag is on, so it leaves the cells as they
+/// are while the canvas is off ([`switched_line`]).
+const SWITCH_LINES: &[&str] = &["line~"];
+
 /// Does a switched canvas hold the signal class `cls` (with the signal lets, the `switch~` itself and, on the root
 /// canvas, `dac~`)? Every other signal class there is refused ([`SWITCH_CLASS_REFUSAL`]).
 fn switch_signal_ok(cls: &str) -> bool {
@@ -143,6 +153,7 @@ fn switch_signal_ok(cls: &str) -> bool {
         SWITCH_FILTERS,
         SWITCH_READERS,
         SWITCH_TABOSCS,
+        SWITCH_LINES,
     ]
     .iter()
     .any(|l| l.contains(&cls))
@@ -389,6 +400,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 || SWITCH_PRINTS.contains(&cls)
                 || SWITCH_TABWRITES.contains(&cls)
                 || SWITCH_CATCHES.contains(&cls)
+                || SWITCH_LINES.contains(&cls)
             {
                 stateful = true;
             }
@@ -463,6 +475,19 @@ pub(super) fn switched_catch(p: &Patch, i: usize) -> Option<(usize, usize)> {
         .iter()
         .find(|(c, _)| **c != 0 && within(p, canvas_of(i), **c))
         .map(|(c, f)| (*c, *f))
+}
+
+/// The flag (the hidden `sig~`) of the switched canvas holding node `i` when it is a `line~` ([`SWITCH_LINES`]) in
+/// one (the root canvas included); `None` otherwise.
+pub(super) fn switched_line(p: &Patch, i: usize) -> Option<usize> {
+    let n = p.node(i)?;
+    if n.kind != NodeKind::Object || !SWITCH_LINES.contains(&n.name.as_str()) {
+        return None;
+    }
+    p.switched
+        .iter()
+        .find(|(c, _)| within(p, canvas_of(i), **c))
+        .map(|(_, f)| *f)
 }
 
 /// Node `i` is inside a switched sub-patch canvas (or a canvas below one).

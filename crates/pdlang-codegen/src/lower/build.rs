@@ -4424,6 +4424,14 @@ fn bgm_ctl_rt<'ctx>(
             patch.compat,
         )
     });
+    // A `line~` inside a `switch~` canvas steps only while its canvas's flag is on.
+    if let Some(cl) = ctl_rt.as_mut() {
+        cl.line_gates = patch
+            .nodes
+            .iter()
+            .filter_map(|n| super::switch::switched_line(patch, n.index).map(|f| (n.index, f)))
+            .collect();
+    }
     // A queue-driven bp~'s coefficient cells start at the loadbang chain's values (the
     // constant bp~'s own init, bp_coeffs_ir); a queue-driven line~'s four cells are zero (sLine_init).
     if let (Some(cl), Some(cp)) = (ctl_rt.as_mut(), srp.ctl.as_ref()) {
