@@ -44,9 +44,8 @@
 # - pmido_pany: anythings into the port inlet between two bytes, `foo` and `foo 2` on the load, `bar` and `bar 3 x`
 #   on the run-time queue: Pd posts `inlet: expected 'float' but got 'foo'` (`'bar'`) and keeps the port.
 # - pmido_plist: lists into the port inlet: `list 3 4`, `3 4`, `list 8 9 10` and `list foo bar` post `... but got
-#   'list'` and keep the port; `list 7` and `list 4`, one float, set it (port 6, then 3). The empty list is not a
-#   row: pdlang posts `'bang'` for it where Pd posts `'list'` (crates/pdlang-control/src/control/libs.rs
-#   `PD_LIB_MIDIOUT`).
+#   'list'` and keep the port; `list 7` and `list 4`, one float, set it (port 6, then 3). The empty list and `list
+#   foo`, which also post `'list'`, are cases/mdop.mk's rows.
 
 HOST_MIDI.pmido_note := 1
 pmido_note-libpd pmido_note-pdlang: golden/libpd-midi/pmido_note.out
