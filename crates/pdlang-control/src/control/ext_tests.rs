@@ -581,7 +581,12 @@ fn an_arglast_inlet_scalar_needs_float_creation_arguments() {
         .contains("`1=arglast:0`: the last argument is not always a float (creation types: none)"));
     for bad in ["1=arglast", "1=arglast:0:max1", "1=arglastx:0"] {
         let e = max_with(&format!("inlet_scalars      {}", bad)).unwrap_err();
-        assert!(e.contains(&format!("malformed entry `{}`", bad)), "{}: {}", bad, e);
+        assert!(
+            e.contains(&format!("malformed entry `{}`", bad)),
+            "{}: {}",
+            bad,
+            e
+        );
     }
 }
 
