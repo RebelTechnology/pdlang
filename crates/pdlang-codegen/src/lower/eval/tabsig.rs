@@ -3519,7 +3519,9 @@ pub(in crate::lower) fn pd_tabosc(
             ),
         ));
     }
-    if src.index >= pdparse::SUB_BASE {
+    // A switched sub-patch canvas is the exception: its gate evaluates the oscillator per sample, with no tick runs
+    // (`lower::switch` `SWITCH_TABOSCS`).
+    if src.index >= pdparse::SUB_BASE && !crate::lower::switch::in_switched_sub(patch, src.index) {
         return Err(refuse(
             src,
             "it is inside a sub-patch or abstraction (a tabosc4~ inside a signal sub-patch is not lowered)",

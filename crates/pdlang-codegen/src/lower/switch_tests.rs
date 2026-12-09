@@ -193,14 +193,11 @@ fn a_switch_inside_a_switched_canvas_is_refused() {
 #[test]
 fn an_unmodelled_class_inside_is_refused() {
     for c in [
-        "tabosc4~ p155t",
         "line~",
         "snapshot~",
         "env~",
-        "print~",
         "dac~",
         "vline~",
-        "tabwrite~ p155t",
         "threshold~ 0.5 10 0.1 10",
     ] {
         let e = refused("", &format!("#X obj 200 60 {};\n", c), "");
@@ -448,6 +445,7 @@ fn the_signal_writers_and_receives_are_built_inside() {
         ),
         ("s~ p155x", "#X obj 20 140 r~ p155x;\n"),
         ("throw~ p155x", "#X obj 20 140 catch~ p155x;\n"),
+        ("print~ p155p", "#X obj 20 140 sig~ 0;\n"),
     ] {
         let k = root.lines().count();
         let t = writer_patch(
@@ -517,5 +515,83 @@ fn a_switched_s_holds_its_last_block_while_off() {
         );
         assert!(!per(b - 64), "{:?}", mode);
         assert!(l[b..b + 64].iter().any(|x| *x != 0.0), "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_tabosc4_inside_is_built() {
+    // sig~ 330 (2) -> tabosc4~ (3) -> outlet~ (4), over a table of 2^k + 3 points (5).
+    let t = built(
+        "#X obj 200 60 sig~ 330;\n#X obj 200 80 tabosc4~ p155o;\n#X obj 200 100 outlet~;\n\
+         #X obj 300 20 table p155o 67;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+    );
+    for mode in PD_MODES {
+        lower(&t, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+    }
+}
+
+#[test]
+fn a_message_into_a_tabosc4_inside_is_refused() {
+    // A phase message into its inlet 1 would be applied outside the gate.
+    let t = built(
+        "#X obj 200 60 sig~ 330;\n#X obj 200 80 tabosc4~ p155o;\n#X obj 200 100 outlet~;\n#X msg 260 60 0.5;\n\
+         #X obj 300 20 table p155o 67;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 3 1;\n",
+    );
+    for mode in PD_MODES {
+        let e = lower(&t, mode).expect_err("refused");
+        assert!(e.contains(switch::SWITCH_MSG_REFUSAL), "{:?}: {}", mode, e);
+    }
+}
+
+#[test]
+fn a_tabwrite_inside_is_built() {
+    // phasor~ 220 (2) -> tabwrite~ (3), banged by a loadbang (4) inside; a root tabread~ reads the table.
+    let t = writer_patch(
+        "#X obj 20 20 phasor~ 220;\n#X obj 20 40 tabwrite~ p155w;\n#X obj 60 0 loadbang;\n",
+        "#X connect 2 0 3 0;\n#X connect 4 0 3 0;\n",
+        4,
+        "#X obj 20 140 tabread~ p155w;\n#X obj 300 20 table p155w 64;\n",
+        &writer_root_wires(2),
+    );
+    for mode in PD_MODES {
+        lower(&t, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+    }
+}
+
+#[test]
+fn a_switched_catch_outputs_the_bus_thrown_while_off() {
+    // catch~ (2) -> outlet~ (3) in the canvas, a root sig~ 1 -> throw~ into it; on at load, off at 4 ms, on at 8 ms.
+    // While off the throw keeps adding into the bus, so the first tick on again outputs the sum of every block thrown
+    // since the last tick on (an integer >= 2 here), and the ticks after it 1.0 again.
+    let t = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n\
+             #X obj 20 20 catch~ p155c;\n#X obj 20 40 outlet~;\n#X connect 1 0 0 0;\n#X connect 2 0 3 0;\n\
+             #X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n#X obj 20 20 loadbang;\n#X msg 20 40 1;\n\
+             #X obj 60 20 del 4;\n#X msg 60 40 0;\n#X obj 100 20 del 8;\n#X msg 100 40 1;\n#X obj 200 20 r pin;\n\
+             #X obj 200 50 print p;\n#X obj 300 20 sig~ 1;\n#X obj 300 40 throw~ p155c;\n\
+             #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n#X connect 2 0 4 0;\n\
+             #X connect 2 0 6 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n#X connect 3 0 0 0;\n\
+             #X connect 5 0 0 0;\n#X connect 7 0 0 0;\n#X connect 8 0 9 0;\n#X connect 10 0 11 0;\n";
+    for mode in PD_MODES {
+        let l = render(t, mode, 1024, 64);
+        let ticks: Vec<&[f32]> = l.chunks(64).collect();
+        assert!(
+            ticks.iter().all(|b| b.iter().all(|x| *x == b[0])),
+            "{:?}",
+            mode
+        );
+        let off = ticks
+            .iter()
+            .position(|b| b[0] == 0.0)
+            .unwrap_or_else(|| panic!("{:?}: never off", mode));
+        let on = off
+            + ticks[off..]
+                .iter()
+                .position(|b| b[0] != 0.0)
+                .unwrap_or_else(|| panic!("{:?}: never on again", mode));
+        let pile = ticks[on][0];
+        assert!(pile >= 2.0 && pile.fract() == 0.0, "{:?}: {}", mode, pile);
+        assert_eq!(ticks[on + 1][0], 1.0, "{:?}", mode);
     }
 }

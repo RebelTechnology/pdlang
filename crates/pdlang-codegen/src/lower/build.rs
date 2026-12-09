@@ -1427,7 +1427,7 @@ fn bgm_feedback_close(
 // signal inlet does, hvcc's left fold of `__add~f` in `InletOrder`'s order (only the signal edges count; the arming
 // messages are the control plan's). Every other signal -> control object keeps the fan-in refusal.
 #[allow(clippy::needless_borrow)]
-fn bgm_sc_input(
+pub(super) fn bgm_sc_input(
     patch: &Patch,
     srp: &SendRecvPlan,
     node: Option<usize>,
@@ -1659,6 +1659,21 @@ fn bgm_sigctl(
     };
     let mut sig_qsnap: Vec<Option<Signal>> = Vec::new();
     for sn in qsnap_nodes {
+        // A `print~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs` calls its kernel
+        // only while the gate's flag is on).
+        if let Some((c, flag)) = super::switch::switched_print(patch, sn) {
+            let spec = super::switch::gate_spec(
+                patch,
+                c,
+                flag,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                srp,
+            )?;
+            sig_qsnap.push(Some(Signal::Gate(node_key(sn), Box::new(spec))));
+            continue;
+        }
         sig_qsnap.push(sc_input(
             Some(sn),
             true,
@@ -1860,7 +1875,20 @@ fn bgm_tabs(
                         .map(|s| !pdlang_control::control::tabw_ctl_src(s))
                         .unwrap_or(false)
             });
-            let input = if has_sig {
+            let input = if let Some((c, flag)) = super::switch::switched_tabwrite(patch, n.index) {
+                // A `tabwrite~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs`
+                // steps the writer only while the gate's flag is on).
+                let spec = super::switch::gate_spec(
+                    patch,
+                    c,
+                    flag,
+                    &mut oscs_order,
+                    &mut lops_order,
+                    &mut noises_order,
+                    &srp,
+                )?;
+                Signal::Gate(node_key(n.index), Box::new(spec))
+            } else if has_sig {
                 resolve_signal(
                     patch,
                     n.index,

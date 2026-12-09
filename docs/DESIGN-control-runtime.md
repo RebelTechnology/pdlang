@@ -2676,7 +2676,7 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    the run.
 3. **A bang** is ignored by the hidden `sig~` (a float only). That equals Pd only where the bang cannot be seen, so a
    source that may send one is accepted only (`bang_safe`) when the canvas holds no state (`osc~` `phasor~` `noise~`
-   or a filter of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
+   `tabosc4~`, a filter, writer, receive, `print~`, `tabwrite~` or `catch~` of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
    mentions). A float-only source is accepted everywhere: a message box of one number, `f` / `int` / `tgl` / a control
    binop's outlet 0, a `trigger` `f` outlet, and `loadbang` (its bang comes during load).
 4. **The classes a switched canvas holds** (`switch_signal_ok`), with the signal lets and, on the root canvas, `dac~`:
@@ -2710,7 +2710,39 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      as its own reader, seeded at the sample start under `tabrecv_ring_key(writer)`; `eval_gate` takes it for the
      phi): while off every tick reads the last tick on. The writer outside the canvas that a receive or
      `tabreceive~` there reads at its own sample is evaluated before the branch (`gate_spec`'s inputs), so its sources
-     run whether or not the canvas is on, and once a sample. A writer or receive makes the canvas stateful for item 3.
+     run whether or not the canvas is on, and once a sample. A writer or receive makes the canvas stateful for item 3;
+   - in a sub-patch canvas, `print~` (`SWITCH_PRINTS`). Pd posts no block while the canvas is off, and a `bang` then
+     only sets its count (`print_bang`, `src/d_misc.c:63-66`), so the first tick on again posts its block
+     (`print_perform`, `:22`; libpd: a bang at 100 ms, off, posts at 401.333 ms, when the canvas is on again). Its
+     input is an exit of the gate keyed by the box (`build.rs`'s queue `print~` inputs), and its per-sample kernel
+     call, which stages the sample and posts the block at the tick's last one, is taken only while the gate's flag is
+     on (`abi.rs`): its stage and post wait for the canvas, and its count holds the bang;
+   - in a sub-patch canvas, `tabosc4~` (`SWITCH_TABOSCS`; outside a switched canvas a sub-patch `tabosc4~` stays
+     refused, `eval/tabsig.rs` `pd_tabosc`). Pd skips `tabosc4_tilde_perform` while off, so its phase holds and the
+     first tick on again starts where the last tick on left it (libpd, a `sig~ 330` into it over a root 515-point
+     sine: 0 while off, the first tick on again 0.0980 of 0.1, then 0.1000). Its slot keeps its phase and its own
+     place in Pd's tick, which step only when it is evaluated, and the gate takes tick runs off inside its branch, so
+     it counts its own samples there. A message into it (its phase inlet) is refused, as for the generators;
+   - in a sub-patch canvas, a message-driven `tabwrite~` (`SWITCH_TABWRITES`). Pd skips its perform while off, so its
+     write phase holds and it writes nothing (libpd, a `phasor~ 220` into it, banged at load, at 70 ms while off and
+     at 140 ms, read by a root `tabread~` swept at 10 Hz: the reader is not 64-periodic while off, the table keeps the
+     points the last tick on wrote, peak 0.0999, and it changes again after the 140 ms bang), and a `bang` then only
+     sets the phase to 0 (`tabwrite_tilde_start`, `src/d_array.c:242-252`), so the write starts at point 0 on the
+     first tick on again. Its input is an exit of the gate keyed by the box (`build.rs`), and its per-sample step
+     (`eval/tabsig.rs` `tabw_sample` / `tabw_sample_sel`) is taken only while the gate's flag is on (`abi.rs`): its
+     phase holds, it stages nothing, and a tick end commits no new write; a command a bang leaves in its queue cell
+     while off is applied by the first tick on at the latest, and the phase it sets does not move before;
+   - in a sub-patch canvas, `catch~` (`SWITCH_CATCHES`). Pd's `throw~`s add into the `catch~`'s 64-sample bus
+     whether or not the canvas runs (`sigthrow_perform`, `src/d_global.c:348-360`), and only the skipped
+     `sigcatch_perform` (`:284-296`) outputs the bus and zeroes it, so the blocks thrown over an off span pile up and
+     come out together on the first tick on again (libpd, a root `phasor~ 220` into a `throw~`: 0 while off, the first
+     tick on again peaks at 2.7820 against 0.1 otherwise). pdlang keeps the bus in a 64-sample ring of the `catch~`'s
+     own (`srp.tab_ring` with the `catch~` as writer and reader): the `catch~` reads the ring's point of the sample
+     plus this sample's throws, added in Pd's order (the bus first, then the throws in the order they add, a throw
+     that runs after the canvas as its previous block; `resolve.rs`). That sum is an input of the gate, so the
+     throws' sources run whether or not the canvas is on, and the ring stores the gate's bus exit
+     (`switch::CATCH_BUS_EXIT`): 0.0 while on (the canvas read the bus), the sum while off (`eval_gate`). A `throw~`
+     inside a switched canvas into it is a reader of a writer of this item (`SWITCH_READ_REFUSAL`).
 5. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
@@ -2719,13 +2751,10 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    block of it, peak 0.099, which pdlang's delay line does not model); a reader inside a switched canvas of a writer
    of item 4 (`SWITCH_READ_REFUSAL`: the writer's gate would be evaluated inside another gate's branch); a switched
    `tabsend~` into a table a control `tabread` reads (`SWITCH_CELLS_REFUSAL`); any other signal class inside a switched
-   canvas (or its sub-canvases), and the writers and receives of item 4 in the root canvas (`SWITCH_CLASS_REFUSAL`):
-   `tabwrite~`, `print~` (its per-sample kernel call, which stages each sample and posts the block at the tick's last
-   one, is emitted outside the gate, in `abi.rs`, so it would stage and post while the canvas is off; Pd posts no
-   block while off and a `bang` then only sets its count, `print_bang`, `src/d_misc.c:63-66`, so the first tick on
-   again posts), and every other class not listed in item 4, whose lowering is not checked against the gate
-   (`line~` / `vline~`, `snapshot~` / `env~` / `threshold~`, `tabosc4~`, `catch~`, the delay readers, ...); a control
-   message into an `osc~` / `phasor~` / `noise~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
+   canvas (or its sub-canvases), and the sub-patch classes of item 4 in the root canvas (`SWITCH_CLASS_REFUSAL`):
+   every class not listed in item 4, whose lowering is not checked against the gate (`line~` / `vline~`,
+   `snapshot~` / `env~` / `threshold~`, the delay readers, ...); a control message into an `osc~` / `phasor~` /
+   `noise~` / `tabosc4~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
    source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
    canvas run as in Pd (switching affects DSP only).
 
@@ -2759,7 +2788,9 @@ Tests: the p155 probes vs libpd (rows of `tests/cases/vanobj.mk`), the classes o
 off / on / off / on vs libpd (`tests/cases/swclass.mk`, exact in both pd modes; `rsqrt~` / `q8_rsqrt~` / `exp~` have
 no row there: libpd.a's -ffast-math kernels are a few ulps from pdlang's at the root too, 146 / 142 dB), the writers
 and receives of item 4 the same way (`tests/cases/swsink.mk`: root readers created before and after the writer's
-canvas, exact in both pd modes), the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs`.
+canvas, exact in both pd modes), `print~` (`sws_e_print`), `tabosc4~`, `tabwrite~` and `catch~` (the `swp_` rows, `catch~` also fed
+by two root `throw~`s, one created before the canvas and one after: exact and trace-exact in both pd modes), the unit
+tests `crates/pdlang-codegen/src/lower/switch_tests.rs`.
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
 

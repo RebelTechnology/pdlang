@@ -25,3 +25,30 @@ sws_c_throw-libpd sws_c_throw-pdlang: golden/libpd/sws_c_throw.out
 sws_d_recv-libpd sws_d_recv-pdlang: golden/libpd/sws_d_recv.out
 	exact $@ $^
 	trace $@ $^
+
+# print~: banged while on and while off (Pd posts a block banged while off at the first tick on again).
+sws_e_print-libpd sws_e_print-pdlang: golden/libpd/sws_e_print.out
+	exact $@ $^
+	trace $@ $^
+
+# The swp_ rows' canvases are on at load, off at 50 ms and on at 120 ms (swp_catch2: off again at 200 ms, on at 203 ms).
+# tabosc4~ fed by a sig~ inside, over a root table: its phase holds while off and resumes at the first tick on.
+swp_tosc-libpd swp_tosc-pdlang: golden/libpd/swp_tosc.out
+	exact $@ $^
+	trace $@ $^
+
+# tabwrite~ of a phasor~ inside, banged at load, at 70 ms (while off) and at 140 ms, read by a root tabread~: while
+# off it writes nothing and the bang only resets its phase.
+swp_tabw-libpd swp_tabw-pdlang: golden/libpd/swp_tabw.out
+	exact $@ $^
+	trace $@ $^
+
+# catch~ inside, fed by a root throw~: the bus keeps adding while off and the first tick on outputs the pile-up.
+swp_catch-libpd swp_catch-pdlang: golden/libpd/swp_catch.out
+	exact $@ $^
+	trace $@ $^
+
+# catch~ inside, fed by a root throw~ created before the canvas and one created after it (Pd's add order).
+swp_catch2-libpd swp_catch2-pdlang: golden/libpd/swp_catch2.out
+	exact $@ $^
+	trace $@ $^
