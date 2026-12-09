@@ -114,16 +114,85 @@ fn feedbound_rearmed_del() {
     assert_eq!(got, want);
 }
 
-/// A `del` that re-arms itself runs any number of times, so a flushed pipe it feeds has no finite feed: still
-/// refused, as is one fed more than 8 messages (a flush walk covers 8).
+/// The (ms, value) list of `v` at each of `ms`.
+fn at_each(ms: &[f64], v: &str) -> Vec<(f64, String)> {
+    ms.iter().map(|t| (*t, v.to_string())).collect()
+}
+
+/// `pfm_mix`: a `pipe 100` fed 1, 2, 3 at 0, 10, 20 ms (two from `del`s) and 8 by a `metro 30` started at load,
+/// flushed at 45 ms. The loadbang body sends 1 and the metro's first 8, so the finite part is 4, and the smallest
+/// timing bound on what the metro's own ticks keep pending is 4 (bounds.rs `split_feed`): 8, the most a flush walk
+/// covers. Pd
+/// flushes 8 3 2 8 1, newest first, then prints the metro's 8 every 30 ms from 160 ms (the `metro` stops at 200 ms).
+#[test]
+fn feedbound_finite_and_metro() {
+    let pd = text("pfm_mix");
+    let d = delay_of(&pd, 10);
+    assert!(d.flushed && d.newest_first, "{:?}", d);
+    assert_eq!((d.bound, d.slots), (8, 8), "{:?}", d);
+    let got = prints(&queue(&pd, CompatMode::Libpd), "pf", 400);
+    let mut want = at_each(&[45.0], "8");
+    want.extend(at_each(&[45.0], "3"));
+    want.extend(at_each(&[45.0], "2"));
+    want.extend(at_each(&[45.0, 160.0, 190.0, 220.0, 250.0, 280.0], "8"));
+    want.insert(4, (45.0, "1".to_string()));
+    assert_eq!(got, want);
+    let e = build(&pd, CompatMode::Hvcc).expect_err("hvcc mode refuses");
+    assert!(e.contains(QUEUE_SLOTS_REFUSAL), "{}", e);
+}
+
+/// `pfm_rearm`: a `pipe 100` fed 1 at load, 2 from a `del 10` and 7 by a `del 30` that re-arms itself, flushed at
+/// 45 ms: 7 2 1, then the re-armed `del`'s 7 every 30 ms from 160 ms until its `stop` at 200 ms.
+#[test]
+fn feedbound_finite_and_rearmed_del() {
+    let pd = text("pfm_rearm");
+    let d = delay_of(&pd, 9);
+    assert!(d.flushed && d.newest_first, "{:?}", d);
+    assert_eq!((d.bound, d.slots), (6, 8), "{:?}", d);
+    let got = prints(&queue(&pd, CompatMode::Libpd), "pf", 400);
+    let mut want = at_each(&[45.0], "7");
+    want.extend(at_each(&[45.0], "2"));
+    want.extend(at_each(&[45.0], "1"));
+    want.extend(at_each(&[160.0, 190.0, 220.0, 250.0, 280.0], "7"));
+    assert_eq!(got, want);
+}
+
+/// `pfm_mk`: a `makenote 64 100` fed 60 at load, 61 from a `del 10` and 66 by a `metro 50`, stopped at 45 ms: the
+/// same rule bounds its note-offs (the loadbang body's 60 and first 66 and the `del`'s 61, plus the metro's ticks).
+#[test]
+fn feedbound_makenote_finite_and_metro() {
+    let d = delay_of(&text("pfm_mk"), 8);
+    assert!(d.flushed && d.newest_first, "{:?}", d);
+    assert_eq!((d.bound, d.slots), (6, 8), "{:?}", d);
+}
+
+/// The finite part and the periodic part add: a `pipe 300` behind the `metro 30` keeps up to 11 of its messages
+/// pending, past the 8 a flush walk covers, so `pfm_mix` with that pipe is refused; so is one fed by two periodic
+/// sources (a second `metro` into the pipe), which no timing rule bounds.
+#[test]
+fn feedbound_split_feed_refused() {
+    let long = text("pfm_mix").replace("pipe 100;", "pipe 300;");
+    let e = build(&long, CompatMode::Libpd).expect_err("refused");
+    assert!(e.contains("cannot prove a bound"), "{}", e);
+    let two = text("pfm_mix").replace(
+        "#X connect 0 0 1 0;\n",
+        "#X obj 200 200 metro 40;\n#X connect 0 0 1 0;\n#X connect 0 0 17 0;\n#X connect 17 0 7 0;\n",
+    );
+    let e = build(&two, CompatMode::Libpd).expect_err("refused");
+    assert!(e.contains("cannot prove a bound"), "{}", e);
+}
+
+/// A flushed pipe fed both by finitely-run bodies and by a `del` that re-arms itself builds (the finite total plus
+/// the periodic part, [`feedbound_finite_and_rearmed_del`]); one fed more than 8 messages is still refused (a flush
+/// walk covers 8).
 #[test]
 fn feedbound_unbounded_feed_refused() {
     let selfloop = text("pfd_rearm").replace(
         "#X connect 0 0 1 0;\n",
         "#X connect 0 0 1 0;\n#X connect 9 0 9 0;\n",
     );
-    let e = build(&selfloop, CompatMode::Libpd).expect_err("refused");
-    assert!(e.contains("cannot prove a bound"), "{}", e);
+    let d = delay_of(&selfloop, 11);
+    assert!(d.flushed && d.newest_first && d.bound <= 8, "{:?}", d);
     // The flushing `del` also sends 4, 5 and 6 straight into their messages: nine messages in all.
     let nine = text("pfd_four").replace(
         "#X connect 15 0 10 0;\n",

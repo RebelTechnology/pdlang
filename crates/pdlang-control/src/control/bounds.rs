@@ -99,9 +99,9 @@ fn one_run_scheds(body: &[QStmt], hit: &dyn Fn(u32, u32) -> bool) -> Option<u64>
     Some(n)
 }
 
-/// The most messages ever scheduled on delay `d` in a whole run, when that is finite (the section above): a bound
-/// on `d`'s pending count that holds whatever the timing, for a flushed delay too.
-pub(super) fn feed_total_bound(targets: &[QTarget], d: u32) -> Option<u32> {
+/// The most runs of each target in a whole run (the section above), `None` for a target that may run any number of
+/// times.
+fn target_runs(targets: &[QTarget]) -> Vec<Option<u64>> {
     /// Past this many runs of one target the total is not used (a pool that large is refused anyway).
     const RUNS_MAX: u64 = 1 << 20;
     fn runs(
@@ -147,14 +147,80 @@ pub(super) fn feed_total_bound(targets: &[QTarget], d: u32) -> Option<u32> {
     }
     let mut memo = vec![None; targets.len()];
     let mut open = vec![false; targets.len()];
+    (0..targets.len())
+        .map(|t| runs(targets, t, &mut memo, &mut open))
+        .collect()
+}
+
+/// The most messages ever scheduled on delay `d` in a whole run, when that is finite (the section above): a bound
+/// on `d`'s pending count that holds whatever the timing, for a flushed delay too.
+pub(super) fn feed_total_bound(targets: &[QTarget], d: u32) -> Option<u32> {
+    let runs = target_runs(targets);
     let mut total = 0u64;
     for (s, ts) in targets.iter().enumerate() {
         let k = one_run_scheds(&ts.body, &|x, _| x == d)?;
         if k > 0 {
-            total = total.checked_add(runs(targets, s, &mut memo, &mut open)?.checked_mul(k)?)?;
+            total = total.checked_add(runs[s]?.checked_mul(k)?)?;
         }
     }
     u32::try_from(total).ok()
+}
+
+// ---- a bound from a finite feed and one periodic feeder -------
+//
+// A delay `d` fed both by bodies that run a fixed number of times (target 0, a loadbang-started `del`) and by a
+// periodic source (a `metro`, a `del` that re-arms itself) has an unbounded feed total, and the timing rules refuse
+// it because a body other than the loadbang body and the periodic delay's own schedules on it. Every message pending
+// on `d` was scheduled by one of the two kinds of feeder, so `d`'s pending count is at most the sum of
+//  - the FINITE part: the messages the finitely-run feeders ever schedule on `d` (as `feed_total_bound` counts them),
+//    whatever the timing, and
+//  - the PERIODIC part: the messages the other feeders' schedules keep pending, which a timing rule bounds on a copy
+//    of the plan holding only those schedules on `d` ([`split_feed`]: every `Sched(d)` of a finitely-run body
+//    removed).
+// The copy differs from the plan only in those statements, which add messages of `d` and change nothing a timing
+// rule reads about the periodic feeder (its schedules, clears and period, and the cells): the bodies of `d`'s
+// targets stay in the copy, and the rules take their effects from every body whenever it runs. So the periodic
+// messages of the plan obey the bound the rule proves on the copy. A flush of `d` only ends pending messages early:
+// the rule is read on the copy without its flushes (`build_queue.rs` `flush_dropped`, which also checks that the
+// bodies a flush runs early never schedule on, flush or set the period of `d` or of the periodic feeder), and the
+// finite total holds whatever the timing. Two periodic feeders are refused by the rules themselves (each bounds a
+// delay fed by one delay), and a sum above 8 by the flush walk (`bq_delay_bounds`).
+
+/// The two parts of `d`'s feed (the section above): the messages the finitely-run targets ever schedule on `d`, and
+/// the plan with every `Sched(d)` of those targets removed, for a timing rule's bound on what the other targets keep
+/// pending. The rule: `d`'s pending count is at most the first plus that timing bound. `None` when no target of either kind schedules on `d`, or when a finitely-run
+/// target's `Sched(d)` sits in an external's arm (where this does not remove it).
+pub(super) fn split_feed(targets: &[QTarget], d: u32) -> Option<(u32, Vec<QTarget>)> {
+    fn strip(body: &[QStmt], d: u32) -> Option<Vec<QStmt>> {
+        body.iter()
+            .filter(|s| !matches!(s, QStmt::Sched { delay, .. } if *delay == d))
+            .map(|s| match s {
+                QStmt::If(c, a, b) => Some(QStmt::If(c.clone(), strip(a, d)?, strip(b, d)?)),
+                QStmt::ExtCall { arms, .. } if arms.iter().any(|a| sched_count(&a.body, d) > 0) => {
+                    None
+                }
+                s => Some(s.clone()),
+            })
+            .collect()
+    }
+    let runs = target_runs(targets);
+    let mut finite = 0u64;
+    let mut periodic = false;
+    let mut out = targets.to_vec();
+    for (s, ts) in targets.iter().enumerate() {
+        let k = one_run_scheds(&ts.body, &|x, _| x == d)?;
+        if k == 0 {
+            continue;
+        }
+        match runs[s] {
+            Some(r) => {
+                finite = finite.checked_add(r.checked_mul(k)?)?;
+                out[s].body = strip(&ts.body, d)?;
+            }
+            None => periodic = true,
+        }
+    }
+    (periodic && finite > 0).then_some((u32::try_from(finite).ok()?, out))
 }
 
 /// REFUSES a plan body holding a [`QStmt::Loop`] whose body (through `If` arms and nested loops) may leave more
