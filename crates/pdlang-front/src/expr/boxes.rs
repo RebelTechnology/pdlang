@@ -237,7 +237,8 @@ fn pd_check_folds(e: &Ex, float_ctx: bool) -> Result<(), expr::ExprError> {
     }
 }
 
-/// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets and constants).
+/// Parse an `expr~` box with vanilla Pd's grammar and check what this lowering builds (`$v` inlets, `$f` / `$i`
+/// inlets past the main one, constants).
 /// `Err` = the message (an `[expr-at A:O]` marker where the parser has a position).
 pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
     use crate::expr::pdfold;

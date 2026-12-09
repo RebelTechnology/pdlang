@@ -1275,12 +1275,25 @@ The box parses with `Profile::PdSignal` (Pd's one x_vexp grammar:
 `sigexpr::eval_pd_sig_expr` (`Signal::Expr`'s `ExprSem::Pd`).
 
 * **Scalar and vector.** `ex_eval`'s temporaries start untyped, so a subtree with no `$v` is a scalar computed exactly
-  as control `expr` (§3.7: longs, Pd's typing); with no control inlet built it is a constant, folded at plan time
-  (`pdfold::eval`). A subtree with a `$v` is a vector of `t_float`: each operator / function works element by element in
-  float, a scalar operand first converted to `t_float`, the int-converting operators `(int)` of each float, a
-  comparison / `!` 0 or 1 as a float. An `if` with a scalar condition takes one branch and keeps its type (folded before
-  lowering, `pd_simplify`); a vector condition computes both and selects per element. At the top a scalar is broadcast
-  as a `t_float`; `abs` / `min` / `max` of ints store `(t_float) func(double)` there, not the control `(int)`.
+  as control `expr` (§3.7: longs, Pd's typing): a constant one (no `$f` / `$i`) folded at plan time (`pdfold::eval`),
+  one that reads a `$f` / `$i` computed by the pd-mode control `expr` emitter (`PEm`, the queue's) over the inlets'
+  floats, once per block in Pd and here at each sample of the same value. A subtree with a `$v` is a vector of
+  `t_float`: each operator / function works element by element in float, a scalar operand first converted to
+  `t_float`, the int-converting operators `(int)` of each float, a comparison / `!` 0 or 1 as a float. An `if` with a
+  scalar condition takes one branch and keeps its type: a constant condition is folded before lowering
+  (`pd_simplify`), a `$f` / `$i` one tests the scalar as `ex_if` does (control expr's truth) and selects between the
+  branches; a vector condition computes both and selects per element. At the top a scalar is broadcast as a `t_float`;
+  `abs` / `min` / `max` of ints store `(t_float) func(double)` there, not the control `(int)`.
+* **`$f` / `$i` inlets** (N > 1). Pd makes each a float-only proxy (`exprproxy_float`, `src/x_vexp_if.c` 125-145)
+  that stores the float (`$i` its `long`, `ex_int = f`); `ex_eval` reads it as an `ET_FLT` / `ET_INT` scalar at each
+  run of the DSP routine (`src/x_vexp.c` 1160-1188), an unfed one Pd's initial 0. `sigexpr::pd_sig_expr_inlets`
+  (`lower/sigexpr/inlets.rs`) puts a `sig~ 0` in front of each inlet whose edges are all float messages, its edges
+  moved into it (in a reblocked canvas its value cell, read at the region's run); the lowering reads the `sig~`'s
+  sample as the `$f`, its `(long)` as the `$i`. Where every `$f` is a direct operand of a binary operator beside a
+  `$v` and no `$i` is read, the box reads it as `$vN` (the same value). An `if` with a `$f` / `$i` condition whose
+  branches are a scalar and a vector, or (inside a scalar subtree, below an operator) an int and a float, is built
+  only where its value is converted to `t_float` (the top, an operand beside a vector): elsewhere Pd's type is the
+  branch's, known only at run time (`EXPR_SIG_PD_IF_MIXED`).
 * **The fast-math vector loops** (libpd.a `-ffast-math`, measured by probes): comparisons are `cmpps` (IEEE: ordered,
   `!=` unordered; a NaN element is unequal to itself), `!x` is `x == 0` ordered, a vector `if` condition is `!= 0`
   unordered (a NaN is true), `min` / `max` are `minps` / `maxps` (a NaN element gives the scalar operand; of two vectors
@@ -1289,15 +1302,20 @@ The box parses with `Profile::PdSignal` (Pd's one x_vexp grammar:
   glibc's libmvec `_ZGVbN4v_<f>f`, which differs by an ulp on some inputs (not modelled: the target's scalar `<f>f`).
   `pow` / `atan2` stay double.
 * **Outputs**: several expressions are all computed before any output is written (expr_perform's temporary buffers).
-* **Refused in the pd modes, each named**: a `$f` / `$i` control inlet (`EXPR_SIG_PD_CONTROL_INLET`: a message-written
-  cell read per sample is not built), a message connection into an inlet (`EXPR_SIG_PD_MESSAGE_REFUSAL`), and §3.7's
-  `$s` / tables / strings / `drem` / unary `+` / Pd's functions the grammar lacks / a scalar `idiv` trap.
+* **Refused in the pd modes, each named**: `$f1` / `$i1` (`EXPR_SIG_PD_MAIN_CONTROL`: Pd posts "first inlet of
+  expr~/fexpr~ can only be a vector" and does not create the box), a signal or a non-float message into a `$f` / `$i`
+  inlet (`EXPR_SIG_PD_CONTROL_INLET`), the mixed `if` above (`EXPR_SIG_PD_IF_MIXED`), a message other than a float into
+  a `$v` inlet or one beside a signal (`EXPR_SIG_PD_MESSAGE_REFUSAL`), and §3.7's `$s` / tables / strings / `drem` /
+  unary `+` / Pd's functions the grammar lacks / a constant scalar's `idiv` trap.
 * **Measured** (the compliance test suite's `tests/cases/sigexpr.mk`, a leg of `full`; each row's patch with a `dac~`
   on every `expr~` outlet): of hvcc's 49 `signal_expr` test patches (test-var-types left out) and the 8 p141 probes,
   every print trace identical to libpd's in both pd modes but four (`tests/deviations.tsv`: test-cbrt and
   test-tan-atan-tanh-atanh, a libmvec ulp, `trace-value`; test-div and `p141f_dz`, Pd's divide-by-zero console post,
   `trace-except`), and every row's audio bit-identical (a NaN equal to any NaN) but five held by `snr` at 142-219 dB
-  (test-cbrt, test-exp, test-expm1, test-log10, test-sqrt: ulp-level sample differences).
+  (test-cbrt, test-exp, test-expm1, test-log10, test-sqrt: ulp-level sample differences). `tests/cases/exprf.mk`: `$f2`
+  in an `if` condition, a scalar subtree, `abs` / `cos` arguments, under unary `-` / `!`, `$i2` / `$i3` in an integer
+  `/` and `%`, a mixed `if` beside a vector, at the root and in a `block~ 128` canvas, each from a loadbang and from a
+  metro: every row's audio and trace identical to libpd's in both pd modes.
 
 ### 3.9 Built (S8 step 5): `fexpr~` with vanilla Pd's x_vexp semantics in libpd / pdlang mode
 

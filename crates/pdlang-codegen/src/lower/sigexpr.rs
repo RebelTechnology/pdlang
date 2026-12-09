@@ -18,9 +18,10 @@
 //! C) is given the x86 `cvttss2si` value INT_MIN (what hvcc's native build computes), never LLVM poison.
 //!
 //! libpd / pdlang mode: vanilla Pd's x_vexp semantics ([`eval_pd_sig_expr`],
-//! the section at the end of this file). A message-fed inlet is its Pd scalar, a `sig~` in front of it, and a `$f`
-//! read only as a vector operator's operand a `$v` ([`pd_sig_expr_inlets`], `sigexpr/inlets.rs`, before the checks);
-//! every other `$f` / `$i` control inlet and message connection is refused by name.
+//! the section at the end of this file). A message-fed inlet is its Pd scalar, a `sig~` in front of it, a `$f` read
+//! only as a vector operator's operand a `$v` ([`pd_sig_expr_inlets`], `sigexpr/inlets.rs`, before the checks), and
+//! every other `$f` / `$i` the `sig~`'s value read as a scalar; `$f1` / `$i1`, a signal into a `$f` / `$i` inlet and
+//! a message other than a float are refused by name.
 
 use super::memo::*;
 use super::pdparse;
@@ -1569,13 +1570,15 @@ pub(super) fn emit_pd_ctl_expr<'ctx>(
 //
 // Pd 0.56-5's expr~ (pure-data f009fd8d, x_vexp.c / x_vexp_fun.c / x_vexp_if.c). `ex_eval` evaluates the tree once
 // per block into temporaries whose type starts as 0 (x_vexp.c:1118), so a subtree with no `$v` is a SCALAR: it is
-// evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`), and, since a pd-mode expr~ here has no
-// control inlet, it is a constant this module folds at plan time. A subtree with a `$v` (ET_VI) is a VECTOR of
+// evaluated exactly as a control `expr` (`pdfold`: a `long` or a `t_float`): a constant this module folds at plan time,
+// or, when it reads a `$f` / `$i` (the float last sent to that inlet, x_vexp.c:1160-1188), the pd-mode control
+// expression emitter's value over the inlets' `sig~` samples ([`PEm`]). A subtree with a `$v` (ET_VI) is a VECTOR of
 // `t_float`: every operator / function with a vector operand works element by element in float, its scalar operand
 // first converted to `t_float` (`scalar = right.ex_int`, x_vexp.c:944; FUNC_EVAL's `scalar = right->ex_int`), an
 // int-converting operator `(int)` of each float (x_vexp.c:1360), a comparison / `!` 0 or 1 stored as a float. An
-// `if` with a scalar condition takes one branch, with its type (x_vexp_fun.c:1295-1310): folded here before lowering
-// ([`pd_simplify`]); a vector condition evaluates both branches and selects per element (x_vexp_fun.c:1113-1290).
+// `if` with a scalar condition takes one branch, with its type (x_vexp_fun.c:1295-1310): a constant one folded here
+// before lowering ([`pd_simplify`]), a `$f` / `$i` one selected by control expr's truth of it (a branch whose type
+// would matter is refused, `boxes::pd_check_folds`); a vector condition evaluates both branches and selects per element (x_vexp_fun.c:1113-1290).
 // At the top (optr = the output vector), a scalar value is broadcast as a `t_float`; a function that keeps an int
 // for int arguments (`abs`, `min`, `max`) stores `(t_float) func(...)` there, not `(int) func(...)` (FUNC_EVAL's
 // ET_VEC optr case). Outputs: each expression into its own buffer, copied out after all are computed when the box
