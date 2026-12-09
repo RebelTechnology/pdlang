@@ -470,7 +470,14 @@ schedule), `route: timed` (the timed path), `route: queue` (the run-time queue) 
 or `route: refused: <text>`, the plan's refusal, exit 15. It takes `dev queue-diag`'s options (`-fcompat=`, `--random-seed`,
 the host options, the embedding options) but not `--all`. Both commands load the patch as a build does before its
 lowering: each `soundfiler read` the embedding options select is embedded and the other load-time reads are host-loaded. The lowering's checks around the plan are not run, so a patch the
-emit refuses elsewhere may still print a route. The route alone does not tell which static refusal the queue lifted.
+emit refuses elsewhere may still print a route. After `route: queue` a second line gives the static loadbang
+schedule's own verdict on the patch (`ControlPlan::static_refusal`: the step the build runs before it hands a refused
+patch to the queue), which the public build does not report once the queue takes it: `static: refused: <text>`, the
+text the build reports when the queue does not take the patch (a loadbang `metro` counter into an `osc~`: the `metro`'s
+refusal, `a periodic / runtime-timed control object is outside the static loadbang schedule`), or, for a patch the queue takes before the static schedule is tried (an exposed host receive, a
+`tabwrite~`, ...), `static: static` (the static schedule builds a plan too) or `static: none` (it builds the patch
+with no plan: an `[r pin]` into a `metro` with `pin` exposed, which the static schedule keeps inert). After every
+other route `dev route` prints the one line.
 
 They also accept `-O0` .. `-O3` anywhere in their argv (the last one wins), with the driver's meaning and default (`-O2`).
 The `.ll` they write is printed after emission, so at `-O1` .. `-O3` it is the optimised IR. The library's plain `emit_native_object`,
