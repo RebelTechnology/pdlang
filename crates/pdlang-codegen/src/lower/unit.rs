@@ -237,6 +237,26 @@ pub(in crate::lower) struct SegPlan {
     /// is one too, keyed by the sender (`build.rs` `root_tabsend_store`).
     #[cfg(test)]
     pub(in crate::lower) tab_recvs: Vec<(usize, bool)>,
+    /// The tests' view of every memo key this segment evaluates (a seeded leaf's: the first segment), with whether
+    /// it is the read of an `s~` / `throw~` block ring (`Signal::VarRead`, seeded from the sender's ring).
+    #[cfg(test)]
+    pub(in crate::lower) keys: Vec<(MemoKey, bool)>,
+}
+
+/// The tests' view of the last cut tick `bgm_units` planned, by memo key: per segment, the keys it evaluates and the
+/// ones it takes from an earlier segment's tap, and the keys of the block-ring reads ([`SegPlan::keys`]).
+#[cfg(test)]
+#[derive(Clone, Debug, Default)]
+pub(in crate::lower) struct KeyPlanView {
+    pub(in crate::lower) evals: Vec<HashSet<MemoKey>>,
+    pub(in crate::lower) tapped: Vec<HashSet<MemoKey>>,
+    pub(in crate::lower) rings: HashSet<MemoKey>,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(in crate::lower) static KEY_PLAN: std::cell::RefCell<Option<KeyPlanView>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 /// The tests' view of the last cut tick `bgm_units` planned: per segment, its `tabreceive~` reads
@@ -254,9 +274,27 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// Records `plan`'s [`TabPlanView`] for the tests.
+/// Records `plan`'s [`TabPlanView`] and [`KeyPlanView`] for the tests.
 #[cfg(test)]
 pub(in crate::lower) fn record_tab_plan(plan: &UnitPlan) {
+    let keys = KeyPlanView {
+        evals: plan
+            .segs
+            .iter()
+            .map(|s| s.keys.iter().map(|(k, _)| *k).collect())
+            .collect(),
+        tapped: plan
+            .segs
+            .iter()
+            .map(|s| s.tap_seeds.iter().map(|(k, _)| *k).collect())
+            .collect(),
+        rings: plan
+            .segs
+            .iter()
+            .flat_map(|s| s.keys.iter().filter(|(_, r)| *r).map(|(k, _)| *k))
+            .collect(),
+    };
+    KEY_PLAN.with(|p| *p.borrow_mut() = Some(keys));
     let recvs: HashSet<usize> = plan
         .segs
         .iter()
@@ -900,6 +938,10 @@ fn segment(
                 w.segs[*e].tab_recvs.push((n, ring));
             }
         }
+        #[cfg(test)]
+        w.segs[*e]
+            .keys
+            .push((sig.memo_key(), matches!(sig, Signal::VarRead(..))));
     }
     for s in w.segs.iter_mut() {
         s.vds.sort_unstable();
@@ -1508,6 +1550,8 @@ mod movedline_tests;
 mod region_tests;
 #[cfg(test)]
 mod sigctl_tests;
+#[cfg(test)]
+mod srunit_tests;
 #[cfg(test)]
 mod subtick_tests;
 #[cfg(test)]
