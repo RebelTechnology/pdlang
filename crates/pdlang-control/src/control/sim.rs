@@ -956,10 +956,13 @@ impl<'a> Sim<'a> {
     /// static schedule does not model, by the user's class: what is refused is where Pd and hvcc differ or where Pd
     /// has no method (a console error), and no row measures it.
     /// - `f` / `float` / `i` / `int`: a bang or one float (Pd reads a list's first atom, hvcc the whole message).
-    /// - `sel` / `select` / `moses`: one float (Pd has no bang, list or symbol method for a float case).
+    /// - `sel` / `select` / `moses`: one float (Pd has no bang, list or symbol method for a float case); in the pd
+    ///   modes a `sel` / `select` also a `symbol` message (Pd's `sel1_symbol` / `sel2_symbol`, the switchcase's
+    ///   compare).
     /// - `spigot`: a bang or one float, and one float into its right inlet (Pd's float inlet).
     /// - `route`: a bang or floats (Pd and hvcc match the first atom and send the rest; a symbol takes Pd's
-    ///   `outlet_anything`).
+    ///   `outlet_anything`); in the pd modes any message, matched as Pd's `route` does ([`Sim::pd_route_static`] for a
+    ///   symbol case).
     /// - `mtof` / `ftom` / `dbtopow` / `dbtorms` / `powtodb` / `rmstodb`: one float (Pd's only method).
     /// - `clip` / `swap`: a bang or one float, and one float into a right inlet (Pd's float inlets; Pd spreads a
     ///   list over `clip`'s inlets, hvcc does not).
@@ -974,9 +977,9 @@ impl<'a> Sim<'a> {
     ///   inlets).
     /// - `list` (append, prepend, split, trim, length): a bang (Pd's empty list), floats, or a `list` selector and
     ///   floats into its left inlet, and the same into `append` / `prepend`'s right inlet; one float into `split`'s
-    ///   right inlet (Pd's float inlet). A symbol takes Pd's `_anything` methods, which no row measures, except in
-    ///   the pd modes a message holding one into `split` / `length` (the `simsym` rows: hvcc's `__list` splits and
-    ///   counts it as Pd's does at a point of at least 0). In hvcc
+    ///   right inlet (Pd's float inlet). In hvcc mode a symbol, which takes Pd's `_anything` methods, is refused; the
+    ///   pd modes take a message holding one into every type (the `simsym` and `absarg` rows: hvcc's `__list`
+    ///   combines, trims, splits and counts it as Pd's does, a split at a point of at least 0). In hvcc
     ///   mode a bang into `split` / `length` is refused too: hvcc's `__list` passes it by outlet 2 / counts it as 1,
     ///   where Pd's empty list splits at 0 / counts 0.
     fn lifted_input_refusal(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<String> {
@@ -1007,7 +1010,7 @@ impl<'a> Sim<'a> {
             "list" if inlet == 0 && bang && !self.patch.compat.follows_pd() && (split || ty("length")) => {
                 "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
             }
-            "list" if pd_list_floats(msg).is_none() && !(pd && (split || ty("length"))) => {
+            "list" if pd_list_floats(msg).is_none() && !pd => {
                 "a symbol, or a list holding one, into"
             }
             "unpack" if !(floats || pd) => {
@@ -1018,6 +1021,7 @@ impl<'a> Sim<'a> {
             // A bang into a pd-mode `sel`'s left inlet is Pd's post (the `__switchcase` arm of `Sim::prim`).
             "sel" | "select"
                 if !(float
+                    || (pd && matches!(msg, [MAtom::Sym(s), MAtom::Sym(_)] if s == "symbol"))
                     || (pd
                         && bang
                         && self.node(node).is_ok_and(|x| x.name.starts_with(HV_SWITCH)))) =>
@@ -1030,7 +1034,9 @@ impl<'a> Sim<'a> {
             }
             "spigot" if !(float || bang) => "a list or a symbol into",
             "route"
-                if !(bang || (!msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_))))) =>
+                if !(pd
+                    || bang
+                    || (!msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_))))) =>
             {
                 "a symbol, or a list holding one, into"
             }
@@ -1052,6 +1058,37 @@ impl<'a> Sim<'a> {
             "{} `{}` is not modelled by the static loadbang schedule",
             what, class
         ))
+    }
+
+    /// The Pd class (`float` or `int`) of a lifted pd-mode `f` / `float` / `i` / `int` whose left inlet's
+    /// `__var` (synthetic node `node`) gets a message whose selector is a symbol other than `list`, `float`,
+    /// `symbol` and `send` (a `route` reject outlet's `gain 0.5`): Pd's float and int classes have no method for
+    /// it, so `pd_defaultanything` (src/m_class.c) posts "<class>: no method for '<sel>'" and nothing is stored or
+    /// sent. `None` for every other message, which [`Sim::lifted_input_refusal`] judges.
+    fn pd_float_nomethod_class(
+        &self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+    ) -> Option<&'static str> {
+        if !self.patch.compat.follows_pd() || inlet != 0 {
+            return None;
+        }
+        let (_, c) = self.syn_origin.get(&node)?;
+        let class = match c.as_str() {
+            "f" | "float" => "float",
+            "i" | "int" => "int",
+            _ => return None,
+        };
+        if self.node(node).ok()?.name != HV_VAR {
+            return None;
+        }
+        match msg.first() {
+            Some(MAtom::Sym(s)) if !matches!(s.as_str(), "list" | "float" | "symbol" | "send") => {
+                Some(class)
+            }
+            _ => None,
+        }
     }
 
     /// Is synthetic node `node` part of a one-case `sel` / `select` / `route` with a float case (Pd's `floatinlet_new`
@@ -2933,6 +2970,12 @@ impl<'a> Sim<'a> {
             if !self.folds_at(cur) {
                 return Err(cerr(n, VALUE_DEL_REFUSAL));
             }
+            if let Some(class) = self.pd_float_nomethod_class(node, inlet, msg) {
+                let sel = sym_of(&msg[0]).unwrap_or_default().to_string();
+                return self
+                    .pd_nomethod_post(n, class, &sel, cur, ops)
+                    .map(|()| true);
+            }
             if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
                 return Err(cerr(n, &why));
             }
@@ -3954,6 +3997,12 @@ mod lssend_tests;
 #[cfg(test)]
 #[path = "simsym_tests.rs"]
 mod simsym_tests;
+
+/// An abstraction's symbol-holding creation arguments (`list append` / `prepend`, a symbol `sel` / `route` case,
+/// `symbol`) reaching a signal object on the pd modes' static schedule, against libpd's trace.
+#[cfg(test)]
+#[path = "absarg_tests.rs"]
+mod absarg_tests;
 
 /// `trigger`'s `l` outlet in the pd modes: casts, the message it sends, static / timed / queue prints vs libpd.
 #[cfg(test)]

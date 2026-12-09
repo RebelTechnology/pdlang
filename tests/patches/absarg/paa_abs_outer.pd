@@ -1,0 +1,11 @@
+#N canvas 0 0 400 300 12;
+#X obj 20 20 inlet~;
+#X obj 20 80 paa_abs_trim_up \$1 \$2;
+#X obj 20 140 outlet~;
+#X obj 120 20 loadbang;
+#X obj 120 50 symbol \$1;
+#X obj 120 80 print outer;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 4 0 5 0;

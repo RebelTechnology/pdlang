@@ -337,14 +337,16 @@ control object and a `print` is among them, or it has no input at all (inert; hv
 fed one reaching no print, keeps its diagnostic verbatim ("value computation is not modelled by the static loadbang
 schedule", or "a loadbang / bng with an input"), so `herr35_h02_value_f` / `herr35_qe1_float_obj` keep passing and no signal patch
 moves (compare-bin 2388/0). Signal-parity of value objects driving `line~` / `osc~` is not verified for the classes that stay
-refused; it is measured for twenty-one, which are lifted:
+refused; it is measured for twenty-two, which are lifted:
 
 - **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`, `clip`, `mtof`, `ftom`,
   `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`, `pack` / `unpack` with float slots, `list append` / `prepend` /
-  `split` / `trim` / `length`** (the one constant `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`; a `sel` / `select` / `route` with a
-  symbol case or, in hvcc mode, with no argument, a `pack` / `unpack` with a symbol or pointer slot (in the pd modes an
-  `unpack` symbol slot is lifted: "Symbol atoms carried by the simulation" below), and a `list` with a symbol
-  creation argument or, in hvcc mode, any creation argument, stay refused with their old text; in the pd modes a bare `sel` /
+  `split` / `trim` / `length`, and, in the pd modes, `symbol`** (the one constant `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`;
+  in hvcc mode a `sel` / `select` / `route` with a symbol case or with no argument, a `pack` / `unpack` with a symbol or pointer
+  slot (in the pd modes an `unpack` symbol slot is lifted: "Symbol atoms carried by the simulation" below), and a `list` with
+  a symbol creation argument or any creation argument, stay refused with their old text; the pd modes lift a symbol case and
+  a `list append` / `prepend` with symbol arguments ("An abstraction's creation arguments" below) and keep the refusal of a
+  `[list <symbol> ...]` whose symbol names no list function; in the pd modes a bare `sel` /
   `select` / `route` is `<class> 0` and a bare `unpack` is `unpack 0 0`, below). One of them whose output
   reaches a signal object (`sig~`, `osc~`, a `*~` / binop right inlet) is lowered on the static schedule in all
   three modes: the chain is folded at the loadbang instant like a control binop's, and the signal object takes the constants. A
@@ -630,9 +632,31 @@ refused; it is measured for twenty-one, which are lifted:
   message holding a symbol (`[list foo 3( -> [list split 1]` sends the tail `3`). Refused with their own text: an atom of another
   type than its `unpack` slot or a pointer slot (Pd posts "unpack: type mismatch"), and, as before, a symbol message into a box
   that takes numbers (`/`, `f`, `sig~`: `pd_sym_sink_refusal`). Still refused with the old text: a `pack` symbol slot (the
-  run-time queue refuses its run-time symbol too) and a `sel` / `route` symbol case. hvcc mode is unchanged. The run-time
+  run-time queue refuses its run-time symbol too). hvcc mode is unchanged. The run-time
   queue's same rules: `qsim.rs` (`tests/cases/listsel.mk`). Unit tests: `simsym_tests.rs`; rows: `tests/cases/simsym.mk`,
   `listsel.mk`'s `plsel_d_static`.
+- **An abstraction's creation arguments (the pd modes).** An abstraction given `gain 0.5` that parses its arguments at load
+  and sets the float into a signal object builds on the static schedule: its `$1 $2` are substituted when it is expanded, so
+  `[list append $1 $2]` is `list append gain 0.5`, `[route $1]` is `route gain` and `[symbol $1]` is `symbol gain`, and the
+  lift admits them (`is_signal_lifted_value`): a `list append` / `prepend` with any creation arguments, a `sel` / `select` /
+  `route` with symbol cases (the simulation's `__switchcase` and `pd_route_types` match a symbol case as Pd does: `route`
+  by the selector, `route float` / `bang` / `list` / `symbol` by type) and Pd's `symbol`. Measured against libpd, exact and
+  line-exact (rows `tests/cases/absarg.mk`, unit tests `absarg_tests.rs`), with Pd's reason for each outcome:
+  - built, audible: `list append $1 $2 -> list trim -> route gain` (Pd's list `gain 0.5`, trimmed to the message `gain
+    0.5`, `list_trim_list`, src/x_list.c; `route_anything` matches the selector), the same through `unpack f`, `list append
+    $1 $2 -> list split 1` (the tail), `-> list length` (two atoms), `symbol $1 -> sel gain` (`sel_symbol`), `f $2 -> list
+    prepend $1 -> list trim -> route freq gain`, two instances with other arguments, and an abstraction passing `$1 $2` on
+    to one inside it;
+  - built, silent as in Pd: `list append $1 $2 -> route gain` (route's list method matches a list's first atom against
+    float cases only, so nothing leaves), `symbol $1 -> route gain` (a `symbol gain` message's selector is `symbol`: no case
+    matches), and a reject outlet's `gain 0.5` into `[f]` / `[i]` (Pd's `float` / `int` have no method for the selector:
+    "float: no method for 'gain'" is posted, as here, and nothing is sent; `pd_defaultanything`, src/m_class.c);
+  - refused: the symbol, or a list or message led by it, reaching the signal object itself (Pd posts "inlet: expected
+    'signal' but got 'symbol'" / "... 'gain'"; the lifted build refuses "a list from `<class>` into a signal object", and the
+    patch reports its first build's refusal), a symbol into `[f]` (Pd's `pdfloat_symbol` converts the text or posts), and
+    `[list $1 $2]` given `gain` (`[list gain 0.5]`: vanilla Pd creates no box, "list gain: unknown function", `list_new`,
+    src/x_list.c; the static route gives the generic refusal, the run-time queue Pd's reason).
+  hvcc mode keeps every refusal.
 - **The empty symbol (the pd modes).** A message `symbol` with no argument (a bare `[symbol(` box, `[foo symbol(` through
   `route foo`, `[list symbol(` through `list trim`) reaches an inlet as the symbol method with the empty symbol
   (`pd_typedmess`, src/m_class.c: `&s_` unless a symbol argument follows), and so does a `symbol` whose first argument

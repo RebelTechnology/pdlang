@@ -1,0 +1,6 @@
+#N canvas 0 0 400 300 12;
+#X obj 20 20 osc~ 220;
+#X obj 20 80 paa_abs_rtrej gain 0.5;
+#X obj 20 140 dac~ 1;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;

@@ -33,7 +33,7 @@ atyp_k_plus-libpd atyp_k_plus-pdlang:
 	refused $@ $^ 'symbol atom `+5`: symbols other than `stop` are not supported by the static schedule'
 
 # A symbol `inf` reaching a value box: `[symbol inf(` -> `[$1 2(` (its list into `+~` is unpacked), `[list inf 2(`
-# -> `[unpack f f]`, `[2 inf(` -> `[pack 0 0]`, `[inf(` -> `[f]`.
+# -> `[unpack f f]`, `[2 inf(` -> `[pack 0 0]`; `[inf(` -> `[f]` builds (below).
 atyp_e_dollar-libpd atyp_e_dollar-pdlang:
 	refused $@ $^ '`unpack` (a box the compiler adds): value computation is not modelled by the static loadbang schedule'
 
@@ -43,8 +43,11 @@ atyp_f_unpack-libpd atyp_f_unpack-pdlang:
 atyp_g_pack-libpd atyp_g_pack-pdlang:
 	refused $@ $^ '`pack` (object 2): value computation is not modelled by the static loadbang schedule'
 
-atyp_h_float-libpd atyp_h_float-pdlang:
-	refused $@ $^ '`f` (object 2): value computation is not modelled by the static loadbang schedule'
+# `[inf(` -> `[f]`: Pd's `float` has no method for the selector `inf`; it posts "float: no method for 'inf'" and
+# sends nothing, so the `sig~` keeps its 0, as here (the post in both traces).
+atyp_h_float-libpd atyp_h_float-pdlang: golden/libpd/atyp_h_float.out
+	exact $@ $^
+	trace $@ $^
 
 # A creation argument is typed by the same rule. `[+~ inf]`: a symbol argument of an `A_GIMME` class, read as 0.
 atyp_c_sigarg-libpd atyp_c_sigarg-pdlang: golden/libpd/atyp_c_sigarg.out

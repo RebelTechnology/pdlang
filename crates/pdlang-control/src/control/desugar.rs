@@ -5593,27 +5593,34 @@ pub(super) fn self_inlet_targets(
 pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
     "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof", "ftom",
     "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack", "list",
+    "symbol",
 ];
 
 /// The `list` sub-selectors [`SIGNAL_LIFTED_VALUE_CLASSES`]'s `list` covers (`list store` keeps its refusal; the
 /// pd modes also lift `list fromsymbol` and `list tosymbol`, Pd's objects there: [`is_signal_lifted_value`]).
 const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim", "length"];
 
-/// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one only with float cases: a
-/// symbol case (and, in hvcc mode, a box with none, which hvcc refuses; the pd modes have written in Pd's case 0 by
-/// then, [`PD_BARE_CONTROL`]) keeps its refusal. A `pack` / `unpack`
+/// Is `n` one of [`SIGNAL_LIFTED_VALUE_CLASSES`]? A `sel` / `select` / `route` is one with at least one case, in hvcc
+/// mode only with float cases: there a symbol case (and a box with none, which hvcc refuses; the pd modes have written
+/// in Pd's case 0 by then, [`PD_BARE_CONTROL`]) keeps its refusal. `symbol` is one in the pd modes only. A `pack` / `unpack`
 /// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
 /// symbol or pointer slot keeps its refusal, except an `unpack` symbol slot (`s` / `symbol`) in the pd modes. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
 /// none: `list append`) and no creation argument after it; in the pd modes (`pd`) also `list append` / `list
-/// prepend` with float arguments, `list split` with one float argument, `[list <float>...]` (Pd's `list_new`:
+/// prepend` with any arguments (an abstraction's `$1 $2` given a symbol), `list split` with one float argument, `[list <float>...]` (Pd's `list_new`:
 /// `list append` with those arguments) and `list fromsymbol` / `list tosymbol`.
 fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
     if n.kind != NodeKind::Object || !SIGNAL_LIFTED_VALUE_CLASSES.contains(&n.name.as_str()) {
         return false;
     }
     match n.name.as_str() {
+        // Pd's `symbol` object (the pd modes' expansion): the symbol it holds reaches a signal object only through
+        // a lifted box that turns it into a float (a `sel` / `route` case, a `list length`); one reaching the
+        // signal object itself is refused by the simulation.
+        "symbol" => pd,
+        // The pd modes' simulation compares a symbol case as Pd does (`Sim`'s `__switchcase`, `pd_route_types`);
+        // a symbol that then reaches a signal object is refused there.
         "sel" | "select" | "route" => {
-            !n.args.is_empty() && n.args.iter().all(|a| matches!(a, Arg::Num(_)))
+            !n.args.is_empty() && (pd || n.args.iter().all(|a| matches!(a, Arg::Num(_))))
         }
         "pack" => n.args.iter().all(|a| match a {
             Arg::Num(_) => true,
@@ -5631,7 +5638,7 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
                 [] => true,
                 [Arg::Sym(s), ..] if s == "fromsymbol" || s == "tosymbol" => pd,
                 [Arg::Sym(s)] => SIGNAL_LIFTED_LIST_TYPES.contains(&s.as_str()),
-                [Arg::Sym(s), rest @ ..] if s == "append" || s == "prepend" => pd && nums(rest),
+                [Arg::Sym(s), _, ..] if s == "append" || s == "prepend" => pd,
                 [Arg::Sym(s), Arg::Num(_)] if s == "split" => pd,
                 [Arg::Num(_), ..] => pd && nums(&n.args),
                 _ => false,
