@@ -987,7 +987,8 @@ fn a_tabsend_flushes_what_pd_flags_as_big_or_small() {
 #[test]
 fn a_tabsend_and_tabreceive_across_canvases_of_different_blocks_are_refused_by_name() {
     // Measured against libpd (docs/DESIGN-block-unit.md, BT5b2): a plain reader beside a region holds the first 64
-    // points of the region's last window, and a region reading a root `tabsend~` sees the tick's 64 points: not built.
+    // points of the region's last window: not built. A region reading a root `tabsend~` sees the first 64 points of the
+    // tick it runs in (or of the tick before), then the table's load-time points: built.
     let region_send = |plain_reader: bool| {
         let (r_in, top_obj, top_conn) = if plain_reader {
             (
@@ -1029,12 +1030,25 @@ fn a_tabsend_and_tabreceive_across_canvases_of_different_blocks_are_refused_by_n
             mode,
             e
         );
-        // a root `tabsend~` read by a region's `tabreceive~`
-        let e = refusal(&region_send(false), mode);
+        // a root `tabsend~` read by a region's `tabreceive~`: built, the region fed from a copy of the sender's ticks
+        // (`fed_receivers`; the rows against libpd are `tests/cases/tabxblk.mk`)
+        lower(&region_send(false), mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        // a `tabsend~` below one tick read by a region's `tabreceive~`: refused
+        let t = text(
+            "#X obj 10 10 sig~ 1;\n",
+            "#X obj 10 10 tabreceive~ tt;\n#X obj 10 40 outlet~;\n#X obj 100 10 block~ 256;\n#X connect 0 0 1 0;\n",
+            "#X obj 10 130 dac~;\n#X connect 1 0 2 0;\n#N canvas 0 0 1 1 (subpatch) 0;\n#X array tt 8 float 1;\n\
+             #A 0 1 2 3 4 5 6 7 8;\n#X restore 0 0 graph;\n#N canvas 0 0 1 1 low 0;\n#X obj 10 10 osc~ 100;\n\
+             #X obj 10 40 tabsend~ tt;\n#X obj 10 70 block~ 32;\n#X connect 0 0 1 0;\n#X restore 0 0 pd low;\n",
+        );
+        let p = parsed(&t, mode);
+        let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
+        let e = super::super::eval::tabsig::pd_tabrecv(&p, tr, &[]).expect_err("refused");
         assert!(
             e.contains("`tabreceive~` (node")
                 && e.contains("written by `tabsend~`")
-                && e.contains("in a canvas of 64 samples and read in a canvas of 256"),
+                && e.contains("in a canvas of 64 samples and read in a canvas of 256")
+                && e.contains("a reader below one tick not at all"),
             "{:?}: {}",
             mode,
             e
@@ -1072,9 +1086,9 @@ fn a_tabreceive_takes_the_block_length_of_its_canvas() {
 #[test]
 fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_control_written_one_reads_it(
 ) {
-    // A table a `tabsend~` in another canvas or a `tabwrite~` writes keeps its refusal for a region's `tabreceive~`,
-    // naming the writer. A table a control `tabwrite` writes is read: its load-time points, the lowering reads its
-    // queue cells.
+    // A table a `tabwrite~` writes keeps its refusal for a region's `tabreceive~`, naming the writer; one a root
+    // `tabsend~` writes is read through the sender (`region::fed_sender`). A table a control `tabwrite` writes is read:
+    // its load-time points, the lowering reads its queue cells.
     use super::super::eval::tabsig::pd_tabrecv;
     let base = |extra: &str| {
         text(
@@ -1087,18 +1101,20 @@ fn a_region_tabreceive_of_a_signal_written_table_is_refused_by_name_and_of_a_con
             ),
         )
     };
-    let cases = [
-        (
-            "a `tabsend~`",
-            base("#X obj 10 50 tabsend~ tt;\n"),
-            "`tabsend~` (node",
-        ),
-        (
-            "a `tabwrite~`",
-            base("#X obj 10 50 tabwrite~ tt;\n"),
-            "written at run time",
-        ),
-    ];
+    for mode in MODES {
+        let p = parsed(&base("#X obj 10 50 tabsend~ tt;\n"), mode);
+        let tr = p.node(SUB_BASE).expect("the region's tabreceive~");
+        let (_, sender, _) = pd_tabrecv(&p, tr, &[])
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .expect("a table");
+        assert!(sender.is_some(), "{:?}", mode);
+        assert_eq!(super::region::fed_sender(&p, tr), sender, "{:?}", mode);
+    }
+    let cases = [(
+        "a `tabwrite~`",
+        base("#X obj 10 50 tabwrite~ tt;\n"),
+        "written at run time",
+    )];
     for mode in MODES {
         for (what, t, why) in &cases {
             let p = parsed(t, mode);

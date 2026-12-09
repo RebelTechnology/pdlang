@@ -295,6 +295,10 @@ pub(in crate::lower) fn tab_rings(patch: &Patch, c: usize) -> Vec<TabRing> {
         let Some(s) = patch.node(sender) else {
             continue;
         };
+        // A sender outside the region feeds its receivers from the unit's inputs instead ([`fed_receivers`]).
+        if tabsig::region_canvas(patch, sender) != Some(c) {
+            continue;
+        }
         if tabsig::tabsend_runs_first(patch, r, s) == Ok(false) {
             rings.push(TabRing {
                 recv: r.index,
@@ -375,6 +379,83 @@ pub(in crate::lower) fn tab_stores(patch: &Patch, c: usize) -> Vec<TabStore> {
         .collect()
 }
 
+/// The `tabsend~` that feeds the `tabreceive~` `recv` of a region from outside every reblocked canvas: `recv`'s nearest
+/// canvas with a `block~` / `switch~` (its own or an owner's, the plain sub-patches between them run as its boxes) is a
+/// region, and its table's one `tabsend~` lies in a canvas whose owner chain to the root holds no `block~` / `switch~`.
+/// Pd's sender then stores the table's first `min(64, points)` points each tick and the region copies `min(N, points)`
+/// at each of its runs, the load-time points from 64 on ([`fed_receivers`]). `None` for every other receiver.
+pub(in crate::lower) fn fed_sender(patch: &Patch, recv: &pdparse::Node) -> Option<usize> {
+    if recv.kind != NodeKind::Object || recv.name != "tabreceive~" {
+        return None;
+    }
+    let [Arg::Sym(name)] = recv.args.as_slice() else {
+        return None;
+    };
+    let owner_up = |k: usize| match patch.canvases.get(&k) {
+        Some((parent, _)) if *parent != k => Some(*parent),
+        _ => None,
+    };
+    let mut k = canvas_of(recv.index);
+    for _ in 0..64 {
+        if k == 0 {
+            return None;
+        }
+        if !blocks_of(patch, k).is_empty() {
+            break;
+        }
+        k = owner_up(k)?;
+    }
+    match blocks_of(patch, k).as_slice() {
+        [b] if is_region_block(b) => {}
+        _ => return None,
+    }
+    let mut senders = patch.nodes.iter().filter(|s| {
+        s.kind == NodeKind::Object
+            && s.name == "tabsend~"
+            && s.args.iter().any(|a| matches!(a, Arg::Sym(t) if t == name))
+    });
+    let (Some(s), None) = (senders.next(), senders.next()) else {
+        return None;
+    };
+    let mut j = canvas_of(s.index);
+    for _ in 0..64 {
+        if !blocks_of(patch, j).is_empty() {
+            return None;
+        }
+        if j == 0 {
+            return Some(s.index);
+        }
+        j = owner_up(j)?;
+    }
+    None
+}
+
+/// The receivers of region canvas `c` that [`fed_sender`] feeds, each with its sender, by receiver node.
+fn fed_pairs(patch: &Patch, c: usize) -> Vec<(usize, usize)> {
+    let mut v: Vec<(usize, usize)> = patch
+        .nodes
+        .iter()
+        .filter(|r| strictly_within(patch, canvas_of(r.index), c))
+        .filter_map(|r| fed_sender(patch, r).map(|s| (r.index, s)))
+        .filter(|(r, _)| {
+            // `fed_sender` placed `r` in the nearest canvas with a `block~`; it is `c` when no canvas between holds one.
+            let mut k = canvas_of(*r);
+            while k != c {
+                if !blocks_of(patch, k).is_empty() {
+                    return false;
+                }
+                match patch.canvases.get(&k) {
+                    Some((parent, _)) if *parent != k => k = *parent,
+                    _ => return false,
+                }
+            }
+            true
+        })
+        .collect();
+    v.sort_unstable();
+    v
+}
+
 /// A region's receiver that runs before its sender needs the previous window's samples in a ring of its region
 /// ([`tab_rings`]): every segment of the region's run reads the ring, and its last stores the sender's input. `Ok` when
 /// the receiver is tied to a region ([`tabsig::region_canvas`]), the refusal otherwise.
@@ -416,6 +497,7 @@ pub(in crate::lower) struct RegionRt<'ctx> {
     pub(in crate::lower) taps: Vec<PointerValue<'ctx>>,
     pub(in crate::lower) scratch: Option<PointerValue<'ctx>>,
     /// The `N`-word rings of the canvas's [`TabRing`]s (`reg<R>_tabring<K>`), loaded with the tables' points.
+    /// After them, the `N`-word table copies of the canvas's [`FedRecv`]s (`reg<R>_fed<K>`), loaded the same way.
     pub(in crate::lower) tab_rings: Vec<PointerValue<'ctx>>,
     /// The region's `bang~` boxes ([`Shape::bangs`]) and its ticks between two runs: the block loop calls a `bang~`'s
     /// clock kernel at the tick's last sample only in a tick in which the region ran ([`ran_this_tick`]).
@@ -456,9 +538,16 @@ pub(in crate::lower) struct Shape {
     pub(in crate::lower) n: usize,
     /// The ticks between two runs, `N / overlap / 64`.
     pub(in crate::lower) period: usize,
-    /// The canvas's signal `inlet~` nodes and `outlet~` nodes, in node order: the unit's inputs and outputs.
+    /// The canvas's signal `inlet~` nodes and `outlet~` nodes, in node order: the unit's inputs and outputs. After the
+    /// `inlet~`s (the first [`Shape::lets`]) come the senders of [`Shape::fed`], each once: the unit's input there is
+    /// the signal into that `tabsend~`.
     pub(in crate::lower) ins: Vec<usize>,
     pub(in crate::lower) outs: Vec<usize>,
+    /// The number of the canvas's `inlet~` nodes, the first of [`Shape::ins`].
+    pub(in crate::lower) lets: usize,
+    /// The receivers of the region that a `tabsend~` outside every reblocked canvas feeds ([`fed_sender`]), each with
+    /// its sender, by receiver node.
+    pub(in crate::lower) fed: Vec<(usize, usize)>,
     /// The `bang~` boxes of the canvas and of the plain sub-patches below it, in node order. Each runs once per run of
     /// the region (Pd's `bang_tilde_perform`, `src/d_misc.c:97-102`, is in the canvas's DSP chain): its clock is
     /// queued at the end of a tick in which the region ran, and at no other.
@@ -996,9 +1085,16 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         v.sort_unstable();
         v
     };
-    let (ins, outs) = (lets(pdparse::SIG_LET_IN), lets(pdparse::SIG_LET_OUT));
+    let (mut ins, outs) = (lets(pdparse::SIG_LET_IN), lets(pdparse::SIG_LET_OUT));
     if ins.is_empty() && outs.is_empty() {
         return None;
+    }
+    let n_lets = ins.len();
+    let fed = fed_pairs(patch, canvas);
+    for (_, s) in &fed {
+        if !ins[n_lets..].contains(s) {
+            ins.push(*s);
+        }
     }
     let mut bangs: Vec<usize> = patch
         .nodes
@@ -1016,6 +1112,8 @@ pub(in crate::lower) fn shape_of(patch: &Patch, b: &pdparse::Node) -> Option<Sha
         period,
         ins,
         outs,
+        lets: n_lets,
+        fed,
         bangs,
     })
 }
@@ -1266,8 +1364,9 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
 /// The signal classes a canvas below one tick may hold, with its `inlet~` / `outlet~`: the per-sample classes of a
 /// `switch~` canvas ([`SWITCH_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~` (Pd's kernels are per-sample loops,
 /// `samphold~`'s state carried in the object), and the delay line `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
-/// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every class whose Pd code reads the block
-/// length (a transform, `line~`, `tabreceive~` / `tabsend~`, `env~`) is refused by name.
+/// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every other class whose Pd code reads the
+/// block length (a transform, `line~`, `tabreceive~`, `env~`) is refused by name; `tabsend~`, which stores the last run's
+/// samples, [`check_sub_tick`] takes in a canvas that runs at every run of its owner (`unit/subtab.rs`).
 pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
     SWITCH_SIGNAL_OK.contains(&name)
         || matches!(
@@ -1370,12 +1469,32 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
     if signal.is_empty() {
         return Ok(());
     }
+    // A `tabsend~` stores the last run's samples, which a window unit in front of it builds (`unit/subtab.rs`), unless
+    // a canvas between it and this one runs less often than its owner ([`nest::canvas_nest`]): that canvas's run is not
+    // the tick's last.
+    let nested = |k0: usize| {
+        let mut k = k0;
+        for _ in 0..64 {
+            if nest::canvas_nest(p, k).is_some() {
+                return true;
+            }
+            if k == c || k == 0 {
+                return false;
+            }
+            match p.canvases.get(&k) {
+                Some((parent, _)) if *parent != k => k = *parent,
+                _ => return true,
+            }
+        }
+        true
+    };
     if let Some(s) = signal
         .iter()
         .filter(|n| {
             !(sub_tick_signal_ok(&n.name)
                 || n.name == pdparse::SIG_LET_IN
-                || n.name == pdparse::SIG_LET_OUT)
+                || n.name == pdparse::SIG_LET_OUT
+                || (n.name == "tabsend~" && !nested(canvas_of(n.index))))
         })
         .min_by_key(|n| n.index)
     {
@@ -1432,6 +1551,27 @@ pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(
         d.kind == NodeKind::Object && is_delay_class(&d.name)
     }) {
         return Err(err(b, &e));
+    }
+    // The window in front of a `tabsend~` is a block unit too, which cuts the tick as the lagged `inlet~` does.
+    if let (Some(t), Some(d)) = (
+        signal.iter().find(|n| n.name == "tabsend~"),
+        signal
+            .iter()
+            .filter(|n| is_delay_class(&n.name))
+            .min_by_key(|n| n.index),
+    ) {
+        return Err(err(
+            b,
+            &format!(
+                "`{}` (node {}) is a delay line beside `tabsend~` (node {}) in a canvas below one tick (`block~ {}`): the \
+                 `tabsend~` stores its canvas's last run through a block unit, which cuts the tick, and a delay line in a \
+                 cut tick below one tick is not built",
+                d.name,
+                d.index,
+                t.index,
+                sub_tick_n(b).unwrap_or(0)
+            ),
+        ));
     }
     // An owner canvas with a `block~` / `switch~` of its own gives this one a block length of its own to divide: built
     // only when the owner is itself below one tick (with a block at least this one's, or a smaller one, which Pd runs
@@ -1545,7 +1685,8 @@ pub(in crate::lower) fn alloc<'ctx>(
             .unwrap();
         p
     };
-    let ins = (0..n_in)
+    // The unit's inputs past the `inlet~`s are the senders' inputs of the fed receivers, kept in their copies instead.
+    let ins = (0..n_in.min(body.in_keys.len()))
         .map(|e| ring(format!("reg{}_in{}", r, e)))
         .collect();
     let outs = (0..n_out)
@@ -1572,11 +1713,21 @@ pub(in crate::lower) fn alloc<'ctx>(
             scratch = Some(buf(format!("reg{}_scratch", r), plan.scratch_words));
         }
     }
-    // A ring starts as its table's points as loaded (the zeros of `ring` beyond them).
+    // A ring, and a fed receiver's copy, starts as its table's points as loaded (the zeros of `ring` beyond them).
     let mut tab_rings = Vec::new();
-    for (k, t) in body.tab_rings.iter().enumerate() {
-        let p = ring(format!("reg{}_tabring{}", r, k));
-        for (i, v) in t.init.iter().take(n).enumerate() {
+    let rings = body
+        .tab_rings
+        .iter()
+        .map(|t| (format!("reg{}_tabring", r), &t.init))
+        .chain(body.fed.iter().map(|f| (format!("reg{}_fed", r), &f.init)));
+    for (k, (stem, init)) in rings.enumerate() {
+        let is_ring = k < body.tab_rings.len();
+        let p = ring(format!(
+            "{}{}",
+            stem,
+            if is_ring { k } else { k - body.tab_rings.len() }
+        ));
+        for (i, v) in init.iter().take(n).enumerate() {
             if *v != 0.0 {
                 let at = unsafe {
                     builder.build_in_bounds_gep(
@@ -1616,6 +1767,50 @@ pub(in crate::lower) struct RingBody {
     pub(in crate::lower) init: Vec<f32>,
 }
 
+/// A receiver of the region that a `tabsend~` outside every reblocked canvas feeds ([`fed_sender`]). Pd's sender stores
+/// the table's first `min(64, points)` points at each tick and the region copies `min(N, points)` at each of its runs, so
+/// the window's sample `s < 64` is the sender's flushed input at sample `s` of the tick the region runs in when Pd runs the
+/// sender first, of the tick before otherwise, and the samples from 64 on are the table's load-time points. The region
+/// keeps an `N`-word copy of the table (`reg<R>_fed<K>`), loaded with those points, whose first 64 words it overwrites
+/// with the tick's input of the sender (the unit's input [`FedRecv::input`]) before the run or after it.
+pub(in crate::lower) struct FedRecv {
+    /// The memo key the window's loop seeds with the copy's word at the sample ([`tabsig::tabrecv_ring_key`]).
+    pub(in crate::lower) key: MemoKey,
+    /// The unit input holding the sender's input of the tick.
+    pub(in crate::lower) input: usize,
+    /// Pd runs the sender before the receiver: the copy takes the tick's input before the run.
+    pub(in crate::lower) first: bool,
+    /// The table's points as loaded: the copy's content before the first tick.
+    pub(in crate::lower) init: Vec<f32>,
+}
+
+/// The [`FedRecv`]s of region `sh`, in the order of [`Shape::fed`], or the refusal when Pd's DSP order of a pair is
+/// not modelled.
+fn fed_receivers(patch: &Patch, sh: &Shape) -> Result<Vec<FedRecv>, String> {
+    let mut v = Vec::new();
+    for (r, s) in &sh.fed {
+        let (Some(rn), Some(sn)) = (patch.node(*r), patch.node(*s)) else {
+            continue;
+        };
+        let init = match tabsig::pd_tabrecv(patch, rn, &[])? {
+            Some((data, _, _)) => data.to_vec(),
+            None => Vec::new(),
+        };
+        let input = sh.lets
+            + sh.ins[sh.lets..]
+                .iter()
+                .position(|x| x == s)
+                .expect("a fed receiver's sender is an input of its region");
+        v.push(FedRecv {
+            key: tabrecv_ring_key(*r),
+            input,
+            first: tabsig::tabsend_pd_first(patch, rn, sn)?,
+            init,
+        });
+    }
+    Ok(v)
+}
+
 /// The inner graph of one region: its block shape, the memo keys its `inlet~` leaves are seeded under, the tree of
 /// each `outlet~` and, when the canvas holds a transform, the cut of the graph around its units.
 pub(in crate::lower) struct Body {
@@ -1626,6 +1821,8 @@ pub(in crate::lower) struct Body {
     pub(in crate::lower) plan: Option<UnitPlan>,
     /// The canvas's [`TabRing`]s, one entry per ring in the order of [`tab_rings`].
     pub(in crate::lower) tab_rings: Vec<RingBody>,
+    /// The canvas's [`FedRecv`]s.
+    pub(in crate::lower) fed: Vec<FedRecv>,
     /// The canvas's [`TabStore`]s in the order of [`tab_stores`], each with the sender's input: the last segment of a
     /// run stores it into the table's queue cells.
     cell_stores: Vec<(TabStore, Signal)>,
@@ -1880,10 +2077,14 @@ impl Body {
         Ok(Body {
             n: sh.n,
             period: sh.period,
-            in_keys: sh.ins.iter().map(|i| unit_out_key(*i, 0)).collect(),
+            in_keys: sh.ins[..sh.lets]
+                .iter()
+                .map(|i| unit_out_key(*i, 0))
+                .collect(),
             trees,
             plan,
             tab_rings,
+            fed: fed_receivers(patch, sh)?,
             cell_stores: stores,
             tabrecv,
             ctl,
@@ -1977,6 +2178,63 @@ fn seed_tabrecv<'ctx>(
     cache.insert(TABRECV_TICK_KEY, idx);
 }
 
+/// The stores of the tick's input of each sender into the first 64 words of its fed receivers' copies ([`FedRecv`]): the
+/// ones Pd runs the sender first for (`first`) before the run, the others after it. Each sample is flushed as Pd's
+/// `tabsend_perform` stores it (`PD_BIGORSMALL`: 0).
+fn fed_copy<'ctx>(
+    env: &TickEnv<'_, 'ctx>,
+    body: &Body,
+    rt: &RegionRt<'ctx>,
+    ins: &[PointerValue<'ctx>],
+    first: bool,
+) {
+    let (ctx, builder, func) = (env.ctx, env.builder, env.func);
+    let (f32t, i32t) = (ctx.f32_type(), ctx.i32_type());
+    for (k, f) in body
+        .fed
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.first == first)
+    {
+        let copy = rt.tab_rings[body.tab_rings.len() + k];
+        let src = ins[f.input];
+        for_range(
+            ctx,
+            builder,
+            func,
+            &format!("reg.fed{}", k),
+            i32t.const_zero(),
+            i32t.const_int(TICK, false),
+            &mut |j| {
+                let v = load_f(
+                    builder,
+                    f32t,
+                    elem(builder, f32t, src, j, "reg.fedi"),
+                    "reg.fedv",
+                );
+                let v = tabsig::tabsend_flush(builder, i32t, v, &format!("reg.fedf{}", k));
+                store_f(builder, elem(builder, f32t, copy, j, "reg.fedo"), v);
+            },
+        );
+    }
+}
+
+/// Seed the memo with the word at window sample `s` (an i64) of each fed receiver's copy ([`FedRecv`]).
+fn seed_fed<'ctx>(
+    env: &TickEnv<'_, 'ctx>,
+    body: &Body,
+    rt: &RegionRt<'ctx>,
+    s: IntValue<'ctx>,
+    cache: &mut std::collections::HashMap<MemoKey, inkwell::values::FloatValue<'ctx>>,
+) {
+    let f32t = env.ctx.f32_type();
+    for (k, f) in body.fed.iter().enumerate() {
+        let copy = rt.tab_rings[body.tab_rings.len() + k];
+        let p = elem(env.builder, f32t, copy, s, "reg.fedp");
+        cache.insert(f.key, load_f(env.builder, f32t, p, "reg.fed"));
+    }
+}
+
 /// Emit one tick of region `body` over the ring state `rt`: `ins` are the tick's input vectors, `outs` its output vectors.
 pub(in crate::lower) fn emit<'ctx>(
     env: &TickEnv<'_, 'ctx>,
@@ -2044,11 +2302,12 @@ pub(in crate::lower) fn emit<'ctx>(
         .unwrap();
     let off = builder.build_int_mul(slot, c64(TICK), "reg.off").unwrap();
     let bytes = i32t.const_int(TICK * 4, false);
-    for (e, inp) in ins.iter().enumerate() {
+    for (e, inp) in ins.iter().enumerate().take(rt.ins.len()) {
         builder
             .build_memcpy(gep(rt.ins[e], off), 4, *inp, 4, bytes)
             .unwrap();
     }
+    fed_copy(env, body, rt, ins, true);
     let run = ctx.append_basic_block(func, "reg.run");
     let after = ctx.append_basic_block(func, "reg.after");
     if body.period > 1 {
@@ -2123,6 +2382,7 @@ pub(in crate::lower) fn emit<'ctx>(
                 .into_float_value();
             cache.insert(ring.key, v);
         }
+        seed_fed(env, body, rt, s, &mut cache);
         let wr = wrap(builder.build_int_add(off, s, "reg.wr0").unwrap(), "reg.wr");
         let qrt = env.ctl.and_then(|c| c.queue.as_ref());
         for (p, tree) in body.trees.iter().enumerate() {
@@ -2191,6 +2451,7 @@ pub(in crate::lower) fn emit<'ctx>(
     }
     builder.build_unconditional_branch(after).unwrap();
     builder.position_at_end(after);
+    fed_copy(env, body, rt, ins, false);
     // The tick's output: 64 samples of each ring at this tick's slot, read and zeroed.
     for (p, o) in outs.iter().enumerate() {
         let src = gep(rt.outs[p], off);
@@ -2310,6 +2571,7 @@ fn emit_cut<'ctx>(
                     let p = elem(builder, f32t, rt.tab_rings[k], smp, "reg.trp");
                     cache.insert(ring.key, load_f(builder, f32t, p, "reg.tr"));
                 }
+                seed_fed(env, body, rt, s64, &mut cache);
                 let mut eval = |sig: &Signal| {
                     eval_node(
                         sig,

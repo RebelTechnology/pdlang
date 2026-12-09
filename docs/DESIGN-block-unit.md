@@ -663,10 +663,42 @@ Measured on libpd at both creation orders (a `phasor~ 10` ramp as the sender's i
 - **Refused by name, with what Pd does** (unit tests per pd mode): a region's `tabsend~` read outside its canvas or a reader of a
   `tabsend~` outside its canvas (`pd_tabrecv`: "written by `tabsend~` ... in a canvas of N samples and read in a canvas of N'"):
   the plain reader would hold the first 64 points of the last window for `N / 64` ticks, and the order across canvases is the
-  whole patch's sort, which the region's own loop does not carry. A control reader of a `tabsend~` table is BT5b19's.
+  whole patch's sort, which the region's own loop does not carry. A control reader of a `tabsend~` table is BT5b19's. The two
+  shapes below are the exceptions that are built.
 - **Not refused:** a `floatatom` or a control `tabread tt` with no incoming message inside a region compiles (neither is a
   signal object, and the region's message check fires only when a connection reaches a box). A message into any box of the
   canvas keeps the refusal "a float or message into `X` ... inside the reblocked canvas" (but the shapes BT5b9 .. BT5b13 build).
+
+*Built (a region's `tabreceive~` of a root `tabsend~`; a `tabsend~` below one tick read at the root).* libpd / pdlang mode
+only; hvcc mode keeps its refusals and IR.
+- **A region's `tabreceive~` of a 64-sample `tabsend~`** (`region::fed_sender`): the receiver's nearest blocked canvas is a
+  region and the table's one `tabsend~` has no `block~` / `switch~` canvas on its chain to the root. The sender's input rides
+  into the region as an extra input after its `inlet~`s (`Shape::fed`, `Shape::lets` counts the `inlet~`s alone), and the
+  region keeps one copy of `N` words per fed receiver, appended after the rings in `tab_rings` (`reg<R>_fed<K>`), filled with
+  the table's loaded points. Each tick the copy's first 64 words take the sender's input, flushed as `tabsend_flush` does:
+  before the region runs when Pd sorts the sender first (`tabsend_pd_first`), after it otherwise, so a run reads the tick it
+  runs in or the one before (`region::fed_copy`). The loop seeds the receiver's memo cell from the copy at the window index
+  (`seed_fed`); from 64 on the copy keeps the loaded points, and `tabrecv_fed` writes zeros from `min(points, N)` on, as Pd's
+  reader does. Rows `txb_r128r` (`block~ 128`, region first) and `txb_r256s` (`block~ 256 2`, sender first) of
+  `tests/cases/tabxblk.mk`.
+- **A `tabsend~` in a canvas below one tick** (`block~ N`, `N < 64`; `unit/subtab.rs`): Pd's canvas runs `64 / N` times a tick
+  back to back, each run storing `min(N, points)` points from point 0, so after the tick point `j < N` holds the tick's
+  input at `64 - N + j` and points from `N` on keep their loaded values. The front end (`loadfix::fold` -> `subtab::carry`)
+  puts a `*~ 1` carrier before each connected such `tabsend~`, in its canvas with a fresh ordinal; the signal lowering
+  (`nest::lag_inlets` -> `subtab::window_tabsends`) renames it to a one-in one-out block-unit class whose body
+  (`UnitBody::Tail`) copies the tick's last `N` samples to 0..N and the table's loaded points `N..min(points, 64)` (zeros
+  past them) after them. The carrier is a box of the control patch because the resolver's fan-in order (`inlet_order`) is
+  built from it: a node added in the signal lowering alone has no inputs. The `tabsend~` then reads the 64-sample window like
+  a root sender (`tabsend_block` gives 64) and a root `tabreceive~` reads it in either order (`tabsend_runs_first`). Rows
+  need `control/classes.rs` to let a `tabsend~` into a signal sub-patch below one tick (it lets one in only in a reblocking
+  canvas or the root's chain); the change and the rows `txb_s32r` (receiver first) and `txb_s16s` (sender first, a 64-point
+  table with saved points past 16) are not in the tree.
+- **Still refused:** a sub-tick `tabsend~` whose canvas sits inside another `block~` canvas below one tick (it runs a
+  different number of times per tick: "reads the block length"); a delay line beside it in its canvas (the window is a block
+  unit, which cuts the tick, and a cut tick's delay lines below one tick are not built); a sub-tick `tabsend~` whose input
+  has queue cells, an unconnected one over a table with non-zero loaded points in `N..64`, and any reader of its table
+  other than a 64-sample canvas's (`pd_tabrecv`: "... a reader below one tick not at all"), a region's included: the
+  region's window would mix the tail rule with its own copy and is not built.
 
 *BT5b3 Design (a table class in a plain signal sub-patch; the order Pd gives, measured).* A plain `pd` sub-patch (no
 `block~`) is one object of its parent's DSP sort. Measured on libpd (table `T` of 64 or 200 points, all -1 at load,
@@ -830,7 +862,8 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   root canvas, the chain) that feeds its writer is therefore sorted after the writer, as in Pd (measured: rows
   `tests/cases/vdwf.mk`; unit tests `lower/delay/pdvdctl_tests.rs`).
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
-  reads the block length (`line~`, `env~`, `tabsend~`, `tabreceive~`, a transform, `dac~`: "reads the block length"); a signal
+  reads the block length (`line~`, `env~`, `tabreceive~`, a transform, `dac~`: "reads the block length"; a `tabsend~` is
+  built but where its canvas runs less often than `64 / N` times a tick, BT5b2 "a `tabsend~` below one tick"); a signal
   object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
   built, BT5b16 "Nested"); two `block~` / `switch~` in one canvas; the canvas inside another `block~` canvas that is not itself
   below one tick (its block to divide); a message into the `block~`; a root-canvas `block~ N` (the toplevel's tick); a delay line

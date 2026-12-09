@@ -32,6 +32,7 @@ pub(in crate::lower) mod loadfix;
 mod lrshift;
 pub(in crate::lower) mod nest;
 pub(in crate::lower) mod region;
+pub(in crate::lower) mod subtab;
 
 use super::abi::{emit_block_loop, OutBufs, SampleGraph, SegRole};
 use super::eval::TabW;
@@ -93,6 +94,9 @@ pub(in crate::lower) enum UnitBody {
     /// The signal `inlet~` of a canvas of a larger block inside a canvas below one tick, with its lag in samples
     /// (`unit/nest.rs`).
     Lag(usize),
+    /// The window in front of a `tabsend~` of a canvas below one tick, with that canvas's block length
+    /// (`unit/subtab.rs`).
+    Tail(usize),
 }
 
 /// What a unit class is: its signal inlets and outlets and its body.
@@ -128,6 +132,12 @@ pub(in crate::lower) fn unit_class(patch: &Patch, name: &str) -> Option<UnitClas
             n_out: 2,
             body: UnitBody::Lag(0),
         }),
+        // The block length is the box's argument ([`unit_class_at`]).
+        subtab::SUB_TAB => Some(UnitClass {
+            n_in: 1,
+            n_out: 1,
+            body: UnitBody::Tail(0),
+        }),
         _ => ext::lowered_class(patch, name).map(|c| UnitClass {
             n_in: pdlang_control::control::ExtClass::signal_lets(&c.inlets),
             n_out: pdlang_control::control::ExtClass::signal_lets(&c.outlets),
@@ -149,6 +159,13 @@ pub(in crate::lower) fn unit_class_at(
             n_in: 1,
             n_out: 2,
             body: UnitBody::Lag(nest::lag_of(node)),
+        });
+    }
+    if node.name == subtab::SUB_TAB {
+        return Some(UnitClass {
+            n_in: 1,
+            n_out: 1,
+            body: UnitBody::Tail(subtab::tail_n(node)),
         });
     }
     unit_class(patch, &node.name)
@@ -212,6 +229,8 @@ pub(in crate::lower) struct UnitInst {
     pub(in crate::lower) ext_inst: Option<usize>,
     /// The inner graph of a reblocked canvas ([`UnitBody::Region`]), `None` for every other unit.
     pub(in crate::lower) region: Option<region::Body>,
+    /// A [`UnitBody::Tail`] unit's table points past the block (`subtab::tail_points`), empty for every other unit.
+    pub(in crate::lower) tail: Vec<f32>,
 }
 
 /// What one segment's loop does beyond the roots every segment shares.
@@ -537,6 +556,10 @@ pub(in crate::lower) fn build_plan(
             out_base: n_out,
             ext_inst: None,
             region,
+            tail: match (class.body, nd) {
+                (UnitBody::Tail(_), Some(b)) => subtab::tail_points(b),
+                _ => Vec::new(),
+            },
         });
         n_in += class.n_in;
         n_out += class.n_out;
@@ -977,6 +1000,7 @@ fn inner_plan(
             out_base: n_out,
             ext_inst: None,
             region: None,
+            tail: Vec::new(),
         });
         n_in += class.n_in;
         n_out += class.n_out;
@@ -1486,6 +1510,20 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
                         outs,
                     },
                     d,
+                ),
+                (UnitBody::Tail(n), _) => subtab::emit_tail(
+                    &UnitCall {
+                        ctx,
+                        module: env.module,
+                        builder,
+                        float: inst.float,
+                        n: TICK as usize,
+                        scratch: None,
+                        ins,
+                        outs,
+                    },
+                    n,
+                    &inst.tail,
                 ),
             }
         }

@@ -58,10 +58,25 @@ pub(in crate::lower) fn canvas_nest(p: &Patch, c: usize) -> Option<(usize, usize
     (m > n).then_some((m, n))
 }
 
-/// libpd / pdlang mode: `p` with each signal `inlet~` of a canvas [`canvas_nest`] names renamed [`NEST_LAG`], its
-/// argument the lag `M - N`; `None` when there is none. Only the signal lowering reads the renamed patch: the control
-/// plans and the class check keep the `inlet~`.
+/// libpd / pdlang mode: the patch the signal lowering reads for a patch with canvases below one tick, `None` when it is
+/// `p` itself: each signal `inlet~` of a canvas [`canvas_nest`] names renamed [`NEST_LAG`] ([`rename_lagged`]), then a
+/// window unit in front of each `tabsend~` of a canvas below one tick (`subtab::window_tabsends`). The control plans
+/// and the class check keep the patch as written.
 pub(in crate::lower) fn lag_inlets(p: &Patch) -> Option<Patch> {
+    let lagged = rename_lagged(p);
+    let q = lagged.as_ref().unwrap_or(p);
+    let points = |s: &pdparse::Node| {
+        super::super::eval::tabsig::pd_tabsend(p, s, &[])
+            .ok()
+            .flatten()
+            .map(|d| d.to_vec())
+    };
+    super::subtab::window_tabsends(q, &points).or(lagged)
+}
+
+/// `p` with each signal `inlet~` of a canvas [`canvas_nest`] names renamed [`NEST_LAG`], its argument the lag `M - N`;
+/// `None` when there is none.
+fn rename_lagged(p: &Patch) -> Option<Patch> {
     if !p.compat.follows_pd() {
         return None;
     }
