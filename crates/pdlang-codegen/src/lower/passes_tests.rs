@@ -355,8 +355,6 @@ fn lower_hv_init_is_idempotent_on_corpus() {
     assert_eq!(moved, NOT_IDEMPOTENT, "lower_hv_init after the pass list");
 }
 
-/// The measured rows where `lower_hv_init` of the pass list's output is not the output (path, mode, result).
-const NOT_IDEMPOTENT: &[&str] = &[
-    "crates/pdlang-codegen/testdata/init/ctl/p85_hv15.pd Libpd Err control: `s` (node 5)",
-    "crates/pdlang-codegen/testdata/init/ctl/p85_hv15.pd Pdlang Err control: `s` (node 5)",
-];
+/// The measured rows where `lower_hv_init` of the pass list's output is not the output (path, mode, result): none
+/// (the pd modes, where the pass list's `s __hv_init` was one, leave every patch to `lower_hv_init` as it is).
+const NOT_IDEMPOTENT: &[&str] = &[];

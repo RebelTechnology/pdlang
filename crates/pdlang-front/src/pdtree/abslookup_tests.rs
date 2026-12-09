@@ -276,3 +276,50 @@ fn library_fallthrough_to_a_pd_class_is_refused_in_hvcc_mode_only() {
         }
     }
 }
+
+/// hvcc's `libs/pd/poly.pd` looks `x` up in the user's search paths first, so an `x.pd` in a declared folder is
+/// refused in hvcc mode; in a pd mode `poly` is Pd's C class (src/x_midi.c), which loads no file: the patch
+/// loads, `poly` kept as the box, and `x.pd` is never read.
+#[test]
+fn library_fallthrough_of_a_pd_class_is_refused_in_hvcc_mode_only() {
+    let d = dir(
+        "polyx",
+        &[
+            (
+                "root.pd",
+                &format!(
+                    "{}#X declare -path d;\n#X obj 0 0 loadbang;\n#X msg 0 30 60 100;\n#X obj 0 60 poly 2;\n\
+                     #X obj 0 90 print;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+                    C
+                ),
+            ),
+            (
+                "d/x.pd",
+                &format!("{}#X obj 0 0 inlet;\n#X obj 0 30 outlet;\n#X connect 0 0 1 0;\n", C),
+            ),
+        ],
+    );
+    for m in MODES {
+        let r = load(&d, "root.pd", m);
+        if m == CompatMode::Hvcc {
+            match r {
+                Err(LoadError::Refused(e)) => assert!(
+                    e.iter().any(|x| x.contains(
+                        "hvcc's library abstraction `poly` looks up `x` in the user's search paths"
+                    )),
+                    "{:?}",
+                    e
+                ),
+                other => panic!(
+                    "hvcc: expected the fall-through refusal, got {:?}",
+                    other.map(|x| x.1)
+                ),
+            }
+        } else {
+            let (n, i) = ok(r, m);
+            assert!(n.contains(&"poly 2".to_string()), "{:?}: {:?}", m, n);
+            assert_eq!(i.instances, 0, "{:?}", m);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -305,4 +305,81 @@ fn until_arg_and_symbolatom_text() {
     }
 }
 
+/// "label: atoms" of every loadbang-instant print of `pd` built in the pd mode `mode` (none when the plan is not
+/// engaged).
+fn pd_prints(pd: &str, mode: crate::pdparse::CompatMode) -> Vec<String> {
+    let mut p = crate::pdparse::parse_patch(pd).expect("parses");
+    p.compat = mode;
+    match ControlPlan::build(&p).unwrap_or_else(|e| panic!("{:?}: {}", mode, e)) {
+        None => Vec::new(),
+        Some(plan) => plan
+            .root_ops
+            .iter()
+            .filter_map(|o| match o {
+                CtlOp::Print { label, atoms } => Some(format!(
+                    "{}: {}",
+                    label,
+                    atoms
+                        .iter()
+                        .map(|a| match a {
+                            MAtom::F(f) => format!("{}", f),
+                            MAtom::Bang => "bang".to_string(),
+                            MAtom::Stop => "stop".to_string(),
+                            MAtom::Sym(s) => s.clone(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                )),
+                _ => None,
+            })
+            .collect(),
+    }
+}
+
+/// In the pd modes `__hv_init` is an ordinary name, as in Pd: a lone `[r __hv_init]` gets nothing at load, a send
+/// to it reaches only its receives (the sends hvcc mode refuses), and a GUI may take it as its receive name.
+/// [`lower_hv_init`] leaves such a patch as it is.
+#[test]
+fn pd_modes_take_hv_init_as_an_ordinary_name() {
+    let alone =
+        format!("{H}#X obj 20 20 r __hv_init;\n#X obj 150 20 print oR;\n#X connect 0 0 1 0;\n");
+    let rem = format!(
+        "{H}#X obj 20 20 r __hv_init;\n#X obj 150 20 print oR;\n#X obj 280 20 loadbang;\n\
+         #X msg 410 20 bang \\; __hv_init bang;\n#X obj 540 20 print oM;\n#X connect 0 0 1 0;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 4 0;\n"
+    );
+    let gui = format!(
+        "{H}#X obj 20 20 tgl 15 0 empty __hv_init empty 17 7 0 10 -262144 -1 -1 0 1;\n\
+         #X obj 150 20 print oT;\n#X obj 280 20 loadbang;\n#X obj 410 20 print o0;\n#X connect 0 0 1 0;\n\
+         #X connect 2 0 3 0;\n"
+    );
+    for mode in [
+        crate::pdparse::CompatMode::Libpd,
+        crate::pdparse::CompatMode::Pdlang,
+    ] {
+        assert_eq!(pd_prints(&alone, mode), Vec::<String>::new(), "{:?}", mode);
+        assert_eq!(
+            pd_prints(&rem, mode),
+            vec!["oM: bang", "oR: bang"],
+            "{:?}",
+            mode
+        );
+        // a GUI is a host input, which the static schedule leaves to the run-time queue: not hvcc's refusal
+        let mut g = crate::pdparse::parse_patch(&gui).expect("parses");
+        g.compat = mode;
+        if let Err(e) = ControlPlan::build(&g) {
+            assert!(!e.contains(HV_INIT_GUI_REFUSAL), "{:?}: {}", mode, e);
+        }
+        for pd in [&alone, &rem, &gui] {
+            let mut p = crate::pdparse::parse_patch(pd).expect("parses");
+            p.compat = mode;
+            assert_eq!(lower_hv_init(&p).expect("ok").nodes, p.nodes, "{:?}", mode);
+        }
+    }
+    // hvcc mode: the receive is an init receiver, the send and the GUI refused (hv_init_refusals)
+    assert_eq!(prints(&alone), vec!["oR: bang"]);
+    assert!(build(&rem).unwrap_err().contains(HV_INIT_SEND_REFUSAL));
+    assert!(build(&gui).unwrap_err().contains(HV_INIT_GUI_REFUSAL));
+}
+
 mod symbolatom_tests;

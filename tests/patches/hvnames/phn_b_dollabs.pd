@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 20 50 phn_dollsyms a b c d e f g h i j k;
+#X obj 20 80 print;
+#X obj 20 110 osc~ 440;
+#X obj 20 140 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
