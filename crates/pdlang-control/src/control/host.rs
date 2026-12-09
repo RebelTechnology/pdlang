@@ -134,6 +134,13 @@ pub(crate) fn queue_list_right_refusal_at(ty: &str, detail: &str) -> String {
 }
 pub(crate) const QUEUE_ARGS_REFUSAL: &str =
     "creation args of a libs/pd abstraction that pdlang does not verify on the run-time queue path";
+/// A `pipe` of several creation args on the run-time queue in libpd / pdlang mode, where [`QUEUE_ARGS_REFUSAL`]'s
+/// abstraction is not Pd's object: Pd's `pipe_new` (`src/x_time.c`) takes the last arg as the delay and makes one
+/// slot, with an outlet of its own, of each arg before it.
+pub(crate) const QUEUE_PIPE_ARGS_PD_REFUSAL: &str = "a `pipe` with more than one creation arg is not built on \
+     the run-time queue path in libpd / pdlang mode (vanilla Pd's `pipe` takes its last arg as the delay and each arg \
+     before it as one slot with an outlet of its own: a float, or `s` / `p` for a symbol / pointer; once the delay \
+     has passed, the slots leave their outlets right to left)";
 
 /// One step of a host event list: `Ok((hash, delay_ms, floats))` = a host message to the receiver of that
 /// hvcc hash between blocks (a `pdlang_send` to its input entry's index), `Err(n)` = a `pdlang_process` of n samples.

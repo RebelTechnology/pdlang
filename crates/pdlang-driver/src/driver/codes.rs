@@ -302,6 +302,7 @@ pub(crate) const RULES: &[Rule] = &[
             "hvcc leaves such a sub-graph out",
             "through the identity object",
             "whether hvcc sends the message there",
+            "`inlet~` passes the message out of its right outlet",
             "zero-buffer",
             "hvcc orders the two by",
         ],

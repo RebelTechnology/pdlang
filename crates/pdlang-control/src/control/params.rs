@@ -16,8 +16,8 @@ use super::{
     PD_LIB_CTLOUT, PD_LIB_MIDIOUT, PD_LIB_NOTEOUT, PD_LIB_PGMOUT, PD_LIB_POLYTOUCHOUT,
     PD_LIB_TOUCHOUT, PD_PIPE_MSG_REFUSAL, QUEUE_ARGS_REFUSAL, QUEUE_BINOP_REFUSAL,
     QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL, QUEUE_OBJ_REFUSAL, QUEUE_PD_SLOTS_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_TABSET_REFUSAL,
-    QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
+    QUEUE_PERIOD_REFUSAL, QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
+    QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
 
 // ---- host PARAMETERS ----------------------------------
@@ -109,6 +109,25 @@ fn py_float_sym(s: &str) -> Result<f64, bool> {
     Err(!maybe)
 }
 
+/// Why [`extern_decl`] refuses a min / max / default word that Python's `float()` may read as a number (`inf`, `nan`,
+/// `1_0`): hvcc's reading of it is not reproduced.
+const PARAM_PY_FLOAT_WHY: &str = "(Python's float() may read it as a number)";
+
+/// [`PARAM_PY_FLOAT_WHY`] in libpd / pdlang mode: Pd's `receive` / `send` (`src/x_connective.c`) reads only its
+/// first creation arg, the name, so vanilla Pd makes a plain receive / send of such a box.
+pub(crate) const PARAM_PY_FLOAT_PD_WHY: &str =
+    "is not a number in vanilla Pd, whose `r` / `s` reads only its \
+     first arg, the name, and ignores the args after it (a plain receive / send in Pd)";
+
+/// `e`, an [`extern_decl`] refusal, with the pd modes' reason where the patch follows Pd (`pd`).
+pub(crate) fn extern_decl_text(e: String, pd: bool) -> String {
+    if pd {
+        e.replace(PARAM_PY_FLOAT_WHY, PARAM_PY_FLOAT_PD_WHY)
+    } else {
+        e
+    }
+}
+
 fn ext_err(n: &Node, why: &str) -> String {
     cerr(n, &format!("{}: {}", PARAM_SHAPE_REFUSAL, why))
 }
@@ -185,10 +204,7 @@ pub(crate) fn extern_decl(n: &Node) -> Result<Option<(ExternKind, ExternAttrs)>,
                         ))
                     }
                     Err(false) => {
-                        return Err(ext_err(
-                            n,
-                            &format!("`{}` (Python's float() may read it as a number)", s),
-                        ))
+                        return Err(ext_err(n, &format!("`{}` {}", s, PARAM_PY_FLOAT_WHY)))
                     }
                 },
             };
@@ -292,10 +308,7 @@ fn parse_pd_raw_args(n: &Node) -> Result<ExternAttrs, String> {
             Some(RawTok::S(s)) => match py_float_sym(s) {
                 Ok(v) => Ok(Some(v)),
                 Err(true) => Ok(None),
-                Err(false) => Err(ext_err(
-                    n,
-                    &format!("`{}` (Python's float() may read it as a number)", s),
-                )),
+                Err(false) => Err(ext_err(n, &format!("`{}` {}", s, PARAM_PY_FLOAT_WHY))),
             },
         }
     };
@@ -444,7 +457,7 @@ pub fn host_params(
         if is_send_obj(n) && host_send_of(n).is_some() {
             continue; // the MIDI output sends
         }
-        let d = extern_decl(n)?;
+        let d = extern_decl(n).map_err(|e| extern_decl_text(e, patch.compat.follows_pd()))?;
         let Some(Arg::Sym(nm)) = n.args.first() else {
             continue;
         };
@@ -756,6 +769,12 @@ pub(crate) const QUEUE_SNAP_ENV_REFUSAL: &str = "a run-time-queue `snapshot~` in
 /// connection to the same inlet").
 pub(crate) const MIXED_INLET_REFUSAL: &str = "a signal binop inlet has both a signal and a control connection \
      (hvcc rejects it: \"A binary operator cannot have both a signal and control connection to the same inlet\")";
+/// [`MIXED_INLET_REFUSAL`] in libpd / pdlang mode: Pd keeps a float sent to a signal inlet as that inlet's scalar
+/// (`src/m_obj.c` `inlet_float`), which the DSP graph reads only for an inlet no signal is connected to
+/// (`src/d_ugen.c`), so the float has no effect while the signal is connected.
+pub(crate) const MIXED_INLET_REFUSAL_PD: &str = "a signal binop inlet has both a signal and a control \
+     connection: vanilla Pd keeps the control value as the inlet's scalar, which it reads only while no signal is \
+     connected, so the value has no effect here; pdlang does not build such an inlet in libpd / pdlang mode";
 
 /// Does inlet `inlet` of `n`, a VANILLA signal binop or a cyclone comparison, have both a signal and a control
 /// edge (hvcc rejects it, [`MIXED_INLET_REFUSAL`])? False for any other node.
@@ -832,7 +851,7 @@ pub(super) fn flat_subpatch_let(p: &Patch) -> Option<&Node> {
 /// inlet. The gate that refuses the patch is unchanged ([`mixed_binop_inlet`], [`binop_inlet_is_mixed`]); only the CLAIM is
 /// narrowed to what is true: hvcc's rejection (`MIXED_INLET_REFUSAL`) only where the graph pdlang read is the patch's own and
 /// every source has a type. A flat-parsed sub-patch ([`FLAT_SUBPATCH_REFUSAL`]) is named first, then a `pd @hv_obj` box source
-/// ([`IR_BOX_REFUSAL`]).
+/// ([`IR_BOX_REFUSAL`]). In libpd / pdlang mode the last text states Pd's outcome instead ([`MIXED_INLET_REFUSAL_PD`]).
 pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> String {
     if let Some(l) = flat_subpatch_let(p) {
         return cerr(
@@ -851,6 +870,9 @@ pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> String {
         .find(|s| s.kind == NodeKind::Placeholder && s.name == "restore");
     if let Some(r) = ir {
         return cerr(n, &format!("{} {}", IR_BOX_REFUSAL, r.index));
+    }
+    if p.compat.follows_pd() {
+        return cerr(n, MIXED_INLET_REFUSAL_PD);
     }
     cerr(n, MIXED_INLET_REFUSAL)
 }
@@ -1727,7 +1749,7 @@ pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
         .collect()
 }
 
-const QUEUE_NEW: [&str; 31] = [
+const QUEUE_NEW: [&str; 32] = [
     // A `set` of another table into a queue-driven `tabread`.
     QUEUE_TABSET_REFUSAL,
     // A user MIDI receive coupled to the signal graph.
@@ -1761,6 +1783,7 @@ const QUEUE_NEW: [&str; 31] = [
     QUEUE_ARGS_REFUSAL,
     // Pd mode's `pipe` (never produced in hvcc mode).
     PD_PIPE_MSG_REFUSAL,
+    QUEUE_PIPE_ARGS_PD_REFUSAL,
     // Pd mode's pending-bound refusal (never produced in hvcc mode).
     QUEUE_PD_SLOTS_REFUSAL,
     // An `expr` in a patch only the queue lowers. The queue lowers it;
