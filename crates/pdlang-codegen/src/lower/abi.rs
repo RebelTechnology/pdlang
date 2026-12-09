@@ -2229,15 +2229,22 @@ pub(super) fn emit_block_loop<'ctx>(
                 if let Some(on) = del_on(ti) {
                     // Only fixed `delread~`s of its own canvas read a switched line (`switch::check_switched_delays`;
                     // a `vd~` there is refused): no guard copy, no `vd~` head.
-                    gated_do(ctx, builder, func, Some(on), &format!("del{}_sw", ti), || {
-                        let w = builder
-                            .build_load(i32t, wp, &format!("del{}_w.v", ti))
-                            .unwrap()
-                            .into_int_value();
-                        let p = elem(ring(ti, buf), w, &format!("del{}_p", ti));
-                        builder.build_store(p, x).unwrap();
-                        advance(wp, w, size, &format!("del{}_w", ti));
-                    });
+                    gated_do(
+                        ctx,
+                        builder,
+                        func,
+                        Some(on),
+                        &format!("del{}_sw", ti),
+                        || {
+                            let w = builder
+                                .build_load(i32t, wp, &format!("del{}_w.v", ti))
+                                .unwrap()
+                                .into_int_value();
+                            let p = elem(ring(ti, buf), w, &format!("del{}_p", ti));
+                            builder.build_store(p, x).unwrap();
+                            advance(wp, w, size, &format!("del{}_w", ti));
+                        },
+                    );
                     return;
                 }
                 let w = builder

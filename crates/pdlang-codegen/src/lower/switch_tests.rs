@@ -196,7 +196,8 @@ fn an_unmodelled_class_inside_is_refused() {
         "snapshot~",
         "env~",
         "dac~",
-        "vline~",
+        "vd~ p155v",
+        "delread4~ p155v",
         "threshold~ 0.5 10 0.1 10",
     ] {
         let e = refused("", &format!("#X obj 200 60 {};\n", c), "");
@@ -391,11 +392,123 @@ fn a_filter_inside_holds_its_state_while_off() {
     }
 }
 
+/// The root of a patch around a `pd sw` canvas holding `sub` (objects 2.. after `[switch~]` = 0 and `[inlet]` = 1 ->
+/// switch~, wired by `conns`, its `outlet~` into the root's `dac~`), then the root's `root` objects (from object 5);
+/// on at load, off at 2 ms and on again at 5 ms (Pd's ticks 1-2 off at 48 kHz) unless `toggle` is false.
+fn del_patch(sub: &str, conns: &str, root: &str, toggle: bool) -> String {
+    let mut s = format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n{}\
+         #X connect 1 0 0 0;\n{}#X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n#X obj 20 20 loadbang;\n#X msg 20 40 1;\n\
+         #X obj 200 20 r pin;\n{}#X obj 300 30 del 2;\n#X msg 300 50 0;\n#X obj 400 30 del 5;\n#X msg 400 50 1;\n\
+         #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
+        sub, conns, root
+    );
+    let k = 5 + root.lines().count();
+    if toggle {
+        s += &format!(
+            "#X connect 2 0 {a} 0;\n#X connect {a} 0 {b} 0;\n#X connect {b} 0 0 0;\n#X connect 2 0 {c} 0;\n\
+             #X connect {c} 0 {d} 0;\n#X connect {d} 0 0 0;\n",
+            a = k,
+            b = k + 1,
+            c = k + 2,
+            d = k + 3
+        );
+    }
+    s
+}
+
+/// `[phasor~ 1000] -> [delwrite~ p155d 5]` and `[delread~ p155d 1] -> [outlet~]` in the switched canvas.
+const DEL_SUB: &str = "#X obj 20 20 phasor~ 1000;\n#X obj 20 60 delwrite~ p155d 5;\n#X obj 120 20 delread~ p155d 1;\n\
+#X obj 120 100 outlet~;\n";
+const DEL_CONNS: &str = "#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n";
+
 #[test]
-fn a_delwrite_inside_is_refused_with_its_reason() {
-    let e = refused("", "#X obj 200 60 delwrite~ p155x 10;\n", "");
+fn a_delay_line_inside_holds_while_off() {
+    // Pd skips the canvas's `delwrite~` and `delread~` while it is off (d_delay.c:120-165, 251-270): the line's write
+    // phase and buffer hold, so the ticks on are those of the same canvas never switched off, the off ticks removed.
+    for mode in PD_MODES {
+        let a = render(&del_patch(DEL_SUB, DEL_CONNS, "", true), mode, 512, 64);
+        let b = render(&del_patch(DEL_SUB, DEL_CONNS, "", false), mode, 512, 64);
+        assert!(b[64..].iter().any(|x| *x != 0.0), "{:?}: audible", mode);
+        assert_eq!(a[..64], b[..64], "{:?}", mode);
+        assert!(a[64..192].iter().all(|x| *x == 0.0), "{:?}", mode);
+        assert_eq!(a[192..], b[64..384], "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_root_delwrite_read_inside_runs_on_while_off() {
+    // A root `[phasor~ 1000] -> [delwrite~]` read by the canvas's `delread~`: the line runs on while the canvas is
+    // off, so the ticks on are the unswitched canvas's own ticks.
+    let sub = "#X obj 120 20 delread~ p155r 1;\n#X obj 120 100 outlet~;\n";
+    let conns = "#X connect 2 0 3 0;\n";
+    let root = "#X obj 20 200 phasor~ 1000;\n#X obj 20 240 delwrite~ p155r 5;\n";
+    for mode in PD_MODES {
+        let mut ta = del_patch(sub, conns, root, true);
+        let mut tb = del_patch(sub, conns, root, false);
+        for t in [&mut ta, &mut tb] {
+            *t += "#X connect 5 0 6 0;\n";
+        }
+        let a = render(&ta, mode, 512, 64);
+        let b = render(&tb, mode, 512, 64);
+        assert!(b[64..].iter().any(|x| *x != 0.0), "{:?}: audible", mode);
+        assert_eq!(a[..64], b[..64], "{:?}", mode);
+        assert!(a[64..192].iter().all(|x| *x == 0.0), "{:?}", mode);
+        assert_eq!(a[192..], b[192..], "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_delay_line_inside_read_from_outside_is_refused() {
+    // A root `delread~` of the switched canvas's line repeats one block of it while the canvas is off in Pd.
+    let root = "#X obj 20 200 delread~ p155d 1;\n";
+    for mode in PD_MODES {
+        let t = del_patch(DEL_SUB, DEL_CONNS, root, true);
+        let e = lower(&t, mode).expect_err("refused");
+        assert!(e.contains(switch::SWITCH_DELREAD_OUT_REFUSAL), "{}", e);
+        assert!(e.contains("`delread~` (node 5)"), "{}", e);
+    }
+}
+
+#[test]
+fn a_root_canvas_delwrite_keeps_its_refusal() {
+    let t = format!("{}#X obj 10 200 delwrite~ p155x 10;\n", ROOT);
+    for mode in PD_MODES {
+        let e = lower(&t, mode).expect_err("refused");
+        assert!(
+            e.contains(&format!("`delwrite~` {}", switch::SWITCH_DELWRITE_REFUSAL)),
+            "{}",
+            e
+        );
+    }
+}
+
+#[test]
+fn a_delwrite_inside_sharing_its_input_or_beside_a_holding_writer_is_refused() {
+    // `phasor~` (2) into both the writer (3) and the `outlet~` (5): two gates would step it twice a sample.
+    let e = refused(
+        "",
+        DEL_SUB,
+        "#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 2 0 5 0;\n",
+    );
     assert!(
-        e.contains(&format!("`delwrite~` {}", switch::SWITCH_DELWRITE_REFUSAL)),
+        e.contains(&format!("`phasor~` {}", switch::SWITCH_DELSHARE_REFUSAL)),
+        "{}",
+        e
+    );
+    // A pure node may feed both: `delread~` (4) -> `*~ 0.5` (6) -> the writer and the `outlet~`.
+    let sub = format!("{}#X obj 20 40 *~ 0.5;\n", DEL_SUB);
+    let conns = "#X connect 4 0 6 0;\n#X connect 6 0 3 0;\n#X connect 6 0 5 0;\n";
+    for mode in PD_MODES {
+        lower(&del_patch(&sub, conns, "", true), mode).expect("lowers");
+    }
+    let e = refused(
+        "",
+        &format!("{}#X obj 20 140 s~ p155s;\n", DEL_SUB),
+        DEL_CONNS,
+    );
+    assert!(
+        e.contains(&format!("`delwrite~` {}", switch::SWITCH_DELHOLD_REFUSAL)),
         "{}",
         e
     );
@@ -651,5 +764,37 @@ fn a_line_ramp_inside_freezes_while_off_and_resumes_at_the_next_tick_on() {
         assert_eq!(l[192], big, "{:?} {:?}", mode, &l[190..194]);
         assert!(l[255] > big && l[255] < 2.0 * big, "{:?} {}", mode, l[255]);
         assert_eq!(l[256], 2.0 * big, "{:?}", mode);
+    }
+}
+
+#[test]
+fn a_vline_ramp_inside_freezes_while_off_and_still_ends_on_time() {
+    // Pd's `vline_tilde_perform` (d_ctl.c:246-307) runs only while the canvas is on: `[1 10(` ramps by 1/480 a
+    // sample (sample k of the first tick outputs (k + 1) / 480), the value and slope freeze over ticks 1-2, tick 3
+    // goes on from 65/480, and the ramp still ends at its scheduled 10 ms, short of where it would be.
+    let t = LINE_SW.replace("line~", "vline~");
+    for mode in PD_MODES {
+        let l = render(&t, mode, 512, 64);
+        let at = |k: usize, n: f64| {
+            let want = (n / 480.0) as f32;
+            assert!(
+                (l[k] - want).abs() < 1e-6,
+                "{:?}: sample {}: {} vs {}",
+                mode,
+                k,
+                l[k],
+                want
+            );
+        };
+        at(0, 1.0);
+        at(63, 64.0);
+        assert!(l[64..192].iter().all(|x| *x == 0.0), "{:?}", mode);
+        at(192, 65.0);
+        at(255, 128.0);
+        // The sum of the tick's start and 32 sample lengths puts sample 479's end just short of 10 ms, as in Pd's
+        // doubles: the target is reached in sample 480.
+        at(479, 352.0);
+        assert_eq!(l[480], 1.0, "{:?} {:?}", mode, &l[476..484]);
+        assert_eq!(l[511], 1.0, "{:?}", mode);
     }
 }
