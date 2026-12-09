@@ -2663,20 +2663,38 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    kernels' state stays where it was. The flag is a load of the `sig~` cell each sample, which LLVM can keep out of
    the run.
 3. **A bang** is ignored by the hidden `sig~` (a float only). That equals Pd only where the bang cannot be seen, so a
-   source that may send one is accepted only (`bang_safe`) when the canvas holds no state (`osc~` `phasor~` `noise~`)
-   and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
+   source that may send one is accepted only (`bang_safe`) when the canvas holds no state (`osc~` `phasor~` `noise~`
+   or a filter of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
    mentions). A float-only source is accepted everywhere: a message box of one number, `f` / `int` / `tgl` / a control
    binop's outlet 0, a `trigger` `f` outlet, and `loadbang` (its bang comes during load).
-4. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
+4. **The classes a switched canvas holds** (`switch_signal_ok`), with the signal lets and, on the root canvas, `dac~`:
+   each is lowered only through `eval_node`, so the gate's branch holds all of its per-sample work, and while the
+   canvas is off nothing of it runs, as Pd skips its perform routine.
+   - the generators and arithmetic `osc~` `phasor~` `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~`
+     (`BASE_SIGNAL_OK`, the base the regions of `unit/region.rs` share);
+   - the per-sample maths, with no state, block count or per-block cache: `clip~` `wrap~` `abs~` `sqrt~` `rsqrt~`
+     `q8_sqrt~` `q8_rsqrt~` `cos~` `mtof~` `ftom~` `dbtopow~` `powtodb~` `dbtorms~` `rmstodb~` `exp~` `pow~` `log~`
+     (`SWITCH_MATHS`);
+   - the filters `lop~` `hip~` `bp~` `vcf~` `slop~` `rpole~` `rzero~` `rzero_rev~` `cpole~` `czero~` `czero_rev~`
+     `biquad~` `samphold~` (`SWITCH_FILTERS`): each steps its slot only when evaluated, so it freezes while the canvas
+     is off. A filter whose Pd perform flushes its state at the block's end counts its own samples inside the gate
+     (`PD_TICK_RUN_KEY` is taken out of the cache there, `eval.rs` `eval_gate`), so the flush falls after every 64
+     samples the canvas runs, as in Pd. A control message into one (a cutoff, a q, `clear`, a `biquad~` list, a
+     `samphold~` `set` / `reset`) sets a cell or a count carrier the filter reads when it next runs, which is what Pd's
+     method, run at once, leaves for the next perform. A filter is state for item 3;
+   - the table readers `tabreceive~` `tabread~` `tabread4~` (`SWITCH_READERS`): each reads its table at the sample it
+     runs.
+5. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
-   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); any signal class inside a switched canvas (or its
-   sub-canvases) other than `osc~` `phasor~` `noise~` `sig~` `*~` `+~` `-~` `/~` `max~` `min~`, the signal lets and, on
-   the root canvas, `dac~` (`SWITCH_CLASS_REFUSAL`: e.g. `s~` / `throw~` / `delwrite~` / `tabwrite~` read from
-   outside, `snapshot~` / `env~` / `threshold~`, `print~`, filters and `line~`, whose kernels run outside the gate); a
-   control message into an `osc~` / `phasor~` / `noise~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate);
-   a source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
-   canvas run as in Pd (switching affects DSP only).
+   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); any other signal class inside a switched canvas (or its
+   sub-canvases) (`SWITCH_CLASS_REFUSAL`): the writers `tabsend~` / `s~` / `throw~` / `delwrite~` / `tabwrite~` /
+   `print~` (the gate covers the canvas's `outlet~`s, so the write of a box that reaches none of them would run while
+   the canvas is off: a `tabsend~` there, built, gives 5 dB against libpd), and every other class not listed in item 4,
+   whose lowering is not checked against the gate (`line~` / `vline~`, `snapshot~` / `env~` / `threshold~`,
+   `tabosc4~`, `r~`, the delay readers, ...); a control message into an `osc~` / `phasor~` /
+   `noise~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a source that may bang a stateful canvas's
+   `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched canvas run as in Pd (switching affects DSP only).
 
    A `block~` that reblocks (the same arguments `SWITCH_ARGS_REFUSAL` lists) is checked by the same pass
    (`check_reblocking`, which calls `unit/region.rs`'s `check`) when its canvas or a canvas below it holds a signal object
@@ -2704,8 +2722,10 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    Over control objects only, or with arguments that keep 64, it is lowered as before, and hvcc mode (which ignores
    `block~`) is untouched.
 
-Tests: the p155 probes vs libpd (rows of `tests/cases/vanobj.mk`), the unit tests
-`crates/pdlang-codegen/src/lower/switch_tests.rs`.
+Tests: the p155 probes vs libpd (rows of `tests/cases/vanobj.mk`), the classes of item 4 in a canvas switched on /
+off / on / off / on vs libpd (`tests/cases/swclass.mk`, exact in both pd modes; `rsqrt~` / `q8_rsqrt~` / `exp~` have
+no row there: libpd.a's -ffast-math kernels are a few ulps from pdlang's at the root too, 146 / 142 dB), the unit
+tests `crates/pdlang-codegen/src/lower/switch_tests.rs`.
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
 
