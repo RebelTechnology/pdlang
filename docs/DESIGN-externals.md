@@ -360,7 +360,7 @@ suite's `tests/cases/externals.mk`: every row `exact` (bit for bit) with a line-
 suite's libpd oracle (`tests/oracle/`), the compiled patch linked with the shim and the class's C by `tests/tools/render.sh`.
 A class compiled from a descriptor loaded with `--ext-path` and carried by libpd (`loop~`) is a row family of the suite
 too, `tests/cases/extpath.mk`, held to the same `exact` and line-exact trace (each patch's `EXT_PATH` argument gives the
-descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`), whose classes libpd lacks, are a
+descriptor folder, `tests/README.md`). An externals library's rows (`cyclone-ext`, `else-ext`), whose classes libpd lacks, are a
 family of the same suite kept in the library's repository (`tests/README.md` "Running another repository's rows"): its
 probes of control and signal behaviour (`tests/pd`), its signal probes (`tests/signal`) and its library patches
 (`tests/lib`), each `exact` and `trace` in both pd modes against vanilla Pd running the real external, a check below
@@ -795,7 +795,9 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
   pin, runs `make check`, the arm pool checks and the repo's `make suite`: its family through `make -C tests validate
   check` with `--ext-path=<repo>/descriptors` and the repo's C, the `tests/lib` patches also linked with a library of their
-  classes and the shim alone (`ci/README.md`). The repo also
+  classes and the shim alone (`ci/README.md`). The leg is one for every externals library repo (`ci/run.sh`'s `ext_lib`,
+  given the repo's label, its variable and its pin file): the pdlang-else repo, built on this template, is pinned in
+  `ci/else.pin`, mounted from `PDLANG_ELSE_SRC` and run by `else-ext`. The cyclone repo also
   holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the shim.
   Pd's `extra/` classes (`lrshift~`, `bob~`, `loop~`, `choice`) stay here: they are vanilla Pd's and the core's test
   externals for the descriptor and link path.
@@ -867,7 +869,7 @@ device. The `bob~` SER of 1.6 is host `cc` against host `cc`, not against libpd.
 A class with a descriptor (built in, `externals/descriptors/`, or loaded from `--ext-path`, 2.10) whose kind the lowering
 builds is a lowered external (`is_lowered_external`, `crates/pdlang-control/src/control/classes.rs`); its rows vs libpd
 with the real external loaded are the compliance suite's `tests/cases/externals.mk`, and an externals library's rows
-are `cyclone-ext`'s suite family.
+are its leg's suite family (`cyclone-ext`, `else-ext`).
 
 ## 6. Escalations
 

@@ -75,9 +75,10 @@
 #                     # checks (tests/tools/extlib.sh: the library of externals/build.sh for native, wasm32 and arm,
 #                     # the arm library's references and state size, its pools, the shim's formatter; the library's
 #                     # patches are the -extlib rows of externals.mk); FAIL on a validate error, a FAIL or a missing result
-#   ci/run.sh cyclone-ext
-#                     # GATED, NOT a leg of quick or full: the cyclone externals library (the pdlang-cyclone repo,
-#                     # mounted from PDLANG_CYCLONE_SRC) at the tree ci/cyclone.pin names: its `make check`, the arm
+#   ci/run.sh cyclone-ext | else-ext
+#                     # GATED, NOT legs of quick or full: an externals library repo (cyclone-ext: pdlang-cyclone,
+#                     # mounted from PDLANG_CYCLONE_SRC, pinned by ci/cyclone.pin; else-ext: pdlang-else, from
+#                     # PDLANG_ELSE_SRC, pinned by ci/else.pin) at the tree its pin names: its `make check`, the arm
 #                     # shim's pools, and its `make suite`: its tests/suite family (tests/pd, tests/signal, tests/lib)
 #                     # through make -C tests validate check, vs libpd running the real external, every compile with
 #                     # --ext-path=<repo>/descriptors, the tests/lib patches' EXT_LIB rows linked with their classes
@@ -634,9 +635,11 @@ tests () {
   say "tests tier: PASS"
 }
 
-# cyclone-ext: GATED, but NOT a leg of `quick` or `full` (they never read the cyclone repo): the cyclone externals
-# library, the repo pdlang-cyclone, mounted read-only by ci/container.sh from PDLANG_CYCLONE_SRC (ci/README.md "Inputs").
-#   1. The mount must exist, and the git tree of its files must be the one ci/cyclone.pin names (the tree, not a commit:
+# cyclone-ext / else-ext: GATED, but NOT legs of `quick` or `full` (they never read these repos): one externals library
+# repo each, run by ext_lib with the repo's label, the variable it is mounted from and its pin file. cyclone-ext: the
+# pdlang-cyclone repo, PDLANG_CYCLONE_SRC, ci/cyclone.pin; else-ext: the pdlang-else repo, PDLANG_ELSE_SRC, ci/else.pin.
+# ci/container.sh mounts each read-only (ci/README.md "Inputs"). The steps, the same for every library repo:
+#   1. The mount must exist, and the git tree of its files must be the one the pin file names (the tree, not a commit:
 #      it is the same after a merge commit). The tree is computed from the files themselves, in a scratch git dir, so
 #      an uncommitted change counts and the checkout's own .git (outside the mount for a worktree) is not read.
 #   2. `make -C <repo> check PDLANG=<this tree> O=<scratch>`: the repo's provenance, its descriptors regenerated through
@@ -652,36 +655,39 @@ tests () {
 #      `exact` and `trace` against vanilla Pd running the real external (the `ORACLE_C` goldens) but the checks below
 #      exact its deviations.tsv explains, every compile with --ext-path=<repo>/descriptors; the tests/lib patches'
 #      `EXT_LIB` rows link a library of their classes and the shim alone, native == wasm32 bit for bit, and for
-#      thumbv7em with the OWL flags, its header naming the setup symbols. Then the avg~ patch without --ext-path must
-#      be refused as an unknown class: the compiler embeds no cyclone class.
-CYCLONE_PIN="$ROOT/ci/cyclone.pin"
+#      thumbv7em with the OWL flags, its header naming the setup symbols. Then the repo's first tests/lib patch (by
+#      name) without --ext-path must be refused as an unknown class, naming the first of its `#X obj` boxes whose class
+#      the manifest lists (cyclone: avg~ of pextlib_a_avg_phasor.pd): the compiler embeds none of the repo's classes.
 
-# cyclone_ext_tree DIR: the git tree id of DIR's files (`git rev-parse HEAD^{tree}` of a clean checkout of it)
-cyclone_ext_tree () {
-  local g="$SCRATCH_DIR/pdlang_cyclone_ext/tree.git"
+# ext_lib_tree DIR GITDIR: the git tree id of DIR's files (`git rev-parse HEAD^{tree}` of a clean checkout of it)
+ext_lib_tree () {
+  local g="$2"
   rm -rf "$g"
   git init -q --bare "$g" || return 1
   git --git-dir="$g" --work-tree="$1" -C "$1" add -A . || return 1
   git --git-dir="$g" write-tree
 }
 
-cyclone_ext () {
-  local c="${PDLANG_CYCLONE_SRC:-}" w want got t0 b inc rc n p
+# ext_lib LABEL VAR PIN: the tier LABEL-ext on the repo pdlang-LABEL, mounted from the variable named VAR, at the tree
+# the file PIN (relative to the root) names
+ext_lib () {
+  local l="$1" var="$2" pin="$3" c w want got t0 b inc rc n p cls
+  c="${!var:-}"
   t0=$(date +%s)
   versions
-  say "cyclone-ext: the cyclone repo's mount and its pin"
+  say "$l-ext: the $l repo's mount and its pin"
   [ -n "$c" ] && [ -d "$c" ] \
-    || fail "cyclone-ext: the cyclone externals repo is not mounted: set PDLANG_CYCLONE_SRC to the host path of a pdlang-cyclone checkout (ci/container.sh mounts it read-only)"
-  [ -f "$c/manifest.txt" ] && [ -f "$c/Makefile" ] || fail "cyclone-ext: $c (PDLANG_CYCLONE_SRC) has no manifest.txt and Makefile"
-  want=$(awk '!/^#/ && NF { print $1; exit }' "$CYCLONE_PIN")
-  [ -n "$want" ] || fail "cyclone-ext: no tree id in $CYCLONE_PIN"
-  w="$SCRATCH_DIR/pdlang_cyclone_ext"
+    || fail "$l-ext: the $l externals repo is not mounted: set $var to the host path of a pdlang-$l checkout (ci/container.sh mounts it read-only)"
+  [ -f "$c/manifest.txt" ] && [ -f "$c/Makefile" ] || fail "$l-ext: $c ($var) has no manifest.txt and Makefile"
+  want=$(awk '!/^#/ && NF { print $1; exit }' "$ROOT/$pin")
+  [ -n "$want" ] || fail "$l-ext: no tree id in $ROOT/$pin"
+  w="$SCRATCH_DIR/pdlang_${l}_ext"
   rm -rf "$w"
   mkdir -p "$w"
-  got=$(cyclone_ext_tree "$c") || fail "cyclone-ext: cannot compute the git tree of $c"
+  got=$(ext_lib_tree "$c" "$w/tree.git") || fail "$l-ext: cannot compute the git tree of $c"
   [ "$got" = "$want" ] \
-    || fail "cyclone-ext: the cyclone repo (PDLANG_CYCLONE_SRC) has the tree $got, ci/cyclone.pin pins $want: test this pdlang with the pinned cyclone tree, or move the pin"
-  echo "cyclone-ext: PDLANG_CYCLONE_SRC is mounted at $c, its tree $got is the pin's"
+    || fail "$l-ext: the $l repo ($var) has the tree $got, $pin pins $want: test this pdlang with the pinned $l tree, or move the pin"
+  echo "$l-ext: $var is mounted at $c, its tree $got is the pin's"
 
   cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
@@ -690,12 +696,12 @@ cyclone_ext () {
   [ -x "$BIN" ] || fail "pdlang binary not found at $BIN"
   cd "$ROOT" || fail "no repo root"
 
-  say "cyclone-ext: make check in the cyclone repo (provenance, descriptors, lets, the library for native, wasm32 and arm)"
+  say "$l-ext: make check in the $l repo (provenance, descriptors, lets, the library for native, wasm32 and arm)"
   make -C "$c" check PDLANG="$ROOT" O="$w/make" > "$w/make.log" 2>&1 \
-    || { tail -n 40 "$w/make.log"; fail "cyclone-ext: make check failed in the cyclone repo ($w/make.log)"; }
+    || { tail -n 40 "$w/make.log"; fail "$l-ext: make check failed in the $l repo ($w/make.log)"; }
   grep -E '^(check|check-[a-z]+|descriptors): |^externals/build.sh ' "$w/make.log"
 
-  say "cyclone-ext: the cyclone classes fit the pools of the arm shim (externals/ext_pool_check.sh --classes, the repo's known outgrown pools)"
+  say "$l-ext: the $l classes fit the pools of the arm shim (externals/ext_pool_check.sh --classes, the repo's known outgrown pools)"
   # the classes as the repo's `make lib` lists them (its Makefile), its include dirs, its descriptors
   awk -F '|' '!/^ *#/ && /\|/ { gsub(/ /, "", $1); gsub(/ /, "", $3); print $1 ":" $3 }' "$c/manifest.txt" > "$w/pool.classes.in"
   inc=$(awk '$1 == "include" && !/\|/ { for (i = 2; i <= NF; i++) printf " --inc %s/%s", root, $i }' root="$c" "$c/manifest.txt")
@@ -703,7 +709,7 @@ cyclone_ext () {
   sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
     --desc-dir "$c/descriptors" > "$w/ext_pool_check.log" 2>&1; rc=$?
   cat "$w/ext_pool_check.log"
-  [ "$rc" = 0 ] || fail "cyclone-ext: a cyclone class outgrows a pool of the arm shim (externals/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
+  [ "$rc" = 0 ] || fail "$l-ext: a $l class outgrows a pool of the arm shim (externals/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
   # a tampered copy of the descriptors (the first class 4000 B) outgrows the object pool past the known use; a copy of
   # externals/build.sh with MAX_SIG one below the measured use fails the signals pool
   rm -rf "$w/pool_tampered"
@@ -714,32 +720,40 @@ cyclone_ext () {
   sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
     --desc-dir "$w/pool_tampered" > "$w/ext_pool_tampered.log" 2>&1; rc=$?
   grep -E '^FAIL: object pool: ' "$w/ext_pool_tampered.log" && [ "$rc" = 1 ] \
-    || { cat "$w/ext_pool_tampered.log"; fail "cyclone-ext: $b at size 4000 gave exit $rc and no FAIL line naming the object pool"; }
+    || { cat "$w/ext_pool_tampered.log"; fail "$l-ext: $b at size 4000 gave exit $rc and no FAIL line naming the object pool"; }
   n=$(awk '$1 == "signals" && $2 == "of" {print $5; exit}' "$w/ext_pool_check.log")
-  [ -n "$n" ] || fail "cyclone-ext: no signals line in $w/ext_pool_check.log"
+  [ -n "$n" ] || fail "$l-ext: no signals line in $w/ext_pool_check.log"
   sed "s/-DMAX_SIG=[0-9][0-9]*/-DMAX_SIG=$((n - 1))/" "$ROOT/externals/build.sh" > "$w/pool_build.sh"
   # shellcheck disable=SC2086
   EXT_POOL_BUILD_SH="$w/pool_build.sh" sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" \
     --classes "$w/pool.classes.in" --src "$c" $inc --desc-dir "$c/descriptors" > "$w/ext_pool_sig.log" 2>&1; rc=$?
   grep -E '^FAIL: signals of one instance: ' "$w/ext_pool_sig.log" && [ "$rc" = 1 ] \
-    || { cat "$w/ext_pool_sig.log"; fail "cyclone-ext: MAX_SIG=$((n - 1)) gave exit $rc and no FAIL line naming the signals pool"; }
+    || { cat "$w/ext_pool_sig.log"; fail "$l-ext: MAX_SIG=$((n - 1)) gave exit $rc and no FAIL line naming the signals pool"; }
 
-  say "cyclone-ext: make suite in the cyclone repo (its tests/suite rows through make -C tests validate check, -j $(sweep_quick_jobs))"
+  say "$l-ext: make suite in the $l repo (its tests/suite rows through make -C tests validate check, -j $(sweep_quick_jobs))"
   make --no-print-directory -C "$c" suite PDLANG="$ROOT" BIN="$BIN" O="$w/suite" \
     ${PDLANG_GOLDEN_CACHE:+GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE"} -j"$(sweep_quick_jobs)" > "$w/suite.log" 2>&1
   rc=$?
   grep -E "^(validate|check|golden|FAIL|MISSING|ERROR|NOTE)[: ]" "$w/suite.log"
-  [ $rc -eq 0 ] || { tail -n 5 "$w/suite.log"; fail "cyclone-ext: make suite failed in the cyclone repo (rc=$rc, $w/suite.log)"; }
-  grep -qE "^check: [0-9]+ passed, 0 failed, 0 missing" "$w/suite.log" || fail "cyclone-ext: no clean check total line ($w/suite.log)"
+  [ $rc -eq 0 ] || { tail -n 5 "$w/suite.log"; fail "$l-ext: make suite failed in the $l repo (rc=$rc, $w/suite.log)"; }
+  grep -qE "^check: [0-9]+ passed, 0 failed, 0 missing" "$w/suite.log" || fail "$l-ext: no clean check total line ($w/suite.log)"
 
-  say "cyclone-ext: without --ext-path a cyclone class is an unknown class (the compiler embeds none)"
-  p="$c/tests/lib/pextlib_a_avg_phasor.pd"
-  ! "$BIN" -c -fcompat=pdlang -march=x86-64 "$p" -o "$w/avg_none.o" 2> "$w/avg_none.err" \
-    || fail "cyclone-ext: the avg~ patch compiled without --ext-path (the compiler embeds a cyclone descriptor)"
-  grep -q "unknown object class 'avg~'" "$w/avg_none.err" \
-    || { cat "$w/avg_none.err"; fail "cyclone-ext: the avg~ patch without --ext-path is not refused as an unknown class"; }
-  echo "cyclone-ext wall time: $(( $(date +%s) - t0 )) s"
-  echo "cyclone-ext: PASS (the cyclone repo at the pinned tree $got: make check; its classes fit the arm shim's pools; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the shim alone, native == wasm32 bit for bit and for thumbv7em; avg~ without --ext-path an unknown class)"
+  say "$l-ext: without --ext-path a $l class is an unknown class (the compiler embeds none)"
+  # the repo's first tests/lib patch by name, and the first class of the manifest one of its `#X obj` boxes creates
+  p=""
+  for b in "$c"/tests/lib/*.pd; do [ -f "$b" ] && { p="$b"; break; }; done
+  [ -n "$p" ] || fail "$l-ext: the $l repo has no tests/lib patch ($c/tests/lib/*.pd) to compile without --ext-path"
+  cls=$(awk -F '|' 'FNR == NR { if (!/^ *#/ && /\|/) { gsub(/ /, "", $1); m[$1] = 1 } next }
+          { split($0, f, " ") }
+          f[1] == "#X" && f[2] == "obj" { k = f[5]; sub(/[;,]$/, "", k); if (k in m) { print k; exit } }' \
+        "$c/manifest.txt" "$p")
+  [ -n "$cls" ] || fail "$l-ext: no #X obj box of $p creates a class of $c/manifest.txt"
+  ! "$BIN" -c -fcompat=pdlang -march=x86-64 "$p" -o "$w/unknown_none.o" 2> "$w/unknown_none.err" \
+    || fail "$l-ext: the $cls patch $p compiled without --ext-path (the compiler embeds a $l descriptor)"
+  grep -qF "unknown object class '$cls'" "$w/unknown_none.err" \
+    || { cat "$w/unknown_none.err"; fail "$l-ext: the $cls patch $p without --ext-path is not refused as an unknown class '$cls'"; }
+  echo "$l-ext wall time: $(( $(date +%s) - t0 )) s"
+  echo "$l-ext: PASS (the $l repo at the pinned tree $got: make check; its classes fit the arm shim's pools; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the shim alone, native == wasm32 bit for bit and for thumbv7em; $cls without --ext-path an unknown class)"
 }
 
 # fm tier: REPORT-ONLY, NOT in `full`. harness/fm_report.py on the
@@ -1094,8 +1108,9 @@ case "${1:-}" in
   plib-gate) shift; plib_gate "$@" ;;
   sweep) shift; sweep "$@" ;;
   tests) tests ;;
-  cyclone-ext) shift; cyclone_ext "$@" ;;
+  cyclone-ext) ext_lib cyclone PDLANG_CYCLONE_SRC ci/cyclone.pin ;;
+  else-ext) ext_lib else PDLANG_ELSE_SRC ci/else.pin ;;
   inexact) shift; inexact "$@" ;;
   inexact-gate) shift; inexact_gate "$@" ;;
-  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]}" >&2; exit 2 ;;
+  *) echo "usage: ci/run.sh {quick|full|bench|fm [fm_report.py args]|plib [plib_report.py args]|pdref [pdref.py args]|pdref-gate [--baseline FILE]|plibpd [plibpd.py args]|plibpd-gate [--baseline FILE]|fmpd-gate [--baseline FILE] [--deviations FILE] [--modes 'M...']|pdcheck [pdcheck.py args]|plib-gate [plib_report.py args]|fm-gate|midi-gate|example|sweep [sweep.py args]|tests|cyclone-ext|else-ext|inexact [--spec SPEC] [--rows FILE] [leg.py args]|inexact-gate|irlint [--rows FILE] [--jobs N]}" >&2; exit 2 ;;
 esac

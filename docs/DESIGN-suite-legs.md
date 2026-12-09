@@ -37,7 +37,8 @@ The tiers outside `full` (`ci/run.sh:1009-1027`, `ci/README.md` "Tiers"): the wr
 (`pdref-gate`, `plibpd-gate`, `fmpd-gate`, `plib-gate`, `fm-gate`, `midi-gate`, `tests`, `example`, `inexact-gate`, `pdcheck`);
 the report-only end-to-end runs `sweep` (the corpus at full strength), `pdref`, `plibpd`, `fm`, `plib` and
 `inexact`; `bench`, a measurement, which runs the benchmark scripts mounted from `PDLANG_BENCH_SRC`; and
-`cyclone-ext`, which checks the pdlang-cyclone repository at the tree `ci/cyclone.pin` names and runs its `make
+`cyclone-ext` and `else-ext`, one leg for an externals library repository, which checks the repository
+(pdlang-cyclone, pdlang-else) at the tree its pin file (`ci/cyclone.pin`, `ci/else.pin`) names and runs its `make
 check`, its classes against the arm shim's pools (`externals/ext_pool_check.sh`) and its `make suite` (2.6).
 
 ## 2. The checks that are suite rows
@@ -54,7 +55,7 @@ Each check below is a row family of `tests/` (or a mechanism of its rows) and ha
 | the hvcc-mode control probes | `ctlprobe.mk`, `ctlabs.mk` | `-hvcc` rows vs hvcc's own C (2.5) |
 | hvcc mode's expected refusals; mainline hvcc's `supported.md` | `hvrefused.mk`; `hvscope.mk` | `refused` rows; one probe per `supported.md` row (`harness/hvcc_scope.py`) |
 | the corpus patches that are suite patches | `vanobj.mk` | `-hvcc` rows vs hvcc's own C, with their `-wasm32` / `-thumbv7em` rows (2.7) |
-| another repository's probes (pdlang-cyclone) | that repository's `tests/suite/` | the location variables and `ORACLE_C` (2.6) |
+| another repository's probes (pdlang-cyclone, pdlang-else) | that repository's `tests/suite/` | the location variables and `ORACLE_C` (2.6) |
 | probes of `harness/testdata/` entries no gate read, each reaching compiler lines no other row reaches | `jbat.mk`, `jtop.mk` | verbatim copies (7.5) |
 
 ### 2.1 The vanilla inventory (`cases/vanilla.mk`)
@@ -157,7 +158,7 @@ the end-to-end runners (`harness/fm_report.py`); its `main`, hvcc's side of `tes
 The sweep's SNR bar is held by `harness/test_sweep.py`'s `SnrBar` self-test (a planted row 0.1 % louder than its
 oracle fails it, its identity control passes), not by a negative corpus.
 
-### 2.6 Another repository's rows (pdlang-cyclone)
+### 2.6 Another repository's rows (pdlang-cyclone, pdlang-else)
 
 The suite's locations are make variables a run may set, `CASES_DIR`, `PATCHES_DIR`, `DEVIATIONS`, `CHECKS_DIR`
 and `ROOT_DIR` (the base of `EXT_PATH` and the arguments' paths), defaulting to this tree's (`tests/README.md`
@@ -166,10 +167,11 @@ and `ROOT_DIR` (the base of `EXT_PATH` and the arguments' paths), defaulting to 
 with a per-patch build of `tests/oracle/libpd_c.c`, the external's C linked into the oracle and each setup called
 after `libpd_init()`; `render.sh` links the same source for a setup the pdlang build imports. For a patch with an
 `ORACLE_C` argument, `tests/rules.mk` links its `-extlib*` rows with a library of its `ORACLE_C` classes and the
-shim alone. The pdlang-cyclone repository's `scripts/gen_suite.py` writes its `tests/pd`, `tests/signal` and
+shim alone. An externals library repository's `scripts/gen_suite.py` writes its `tests/pd`, `tests/signal` and
 `tests/lib` rows into its `tests/suite/` family (each `-libpd` and `-pdlang`, `exact` and `trace` against
-`golden/libpd-c/`), held to the script by its `make check-suite` and run by its `make suite`, which the
-`cyclone-ext` tier calls.
+`golden/libpd-c/`), held to the script by its `make check-suite` and run by its `make suite`, which its tier calls:
+`cyclone-ext` for pdlang-cyclone, `else-ext` for pdlang-else (`ci/run.sh`'s `ext_lib`, one leg taking the repository's
+label, the variable it is mounted from and its pin file; nothing in it names a library but those three).
 
 ### 2.7 The corpus patches that are suite patches (`cases/vanobj.mk`)
 
@@ -193,7 +195,7 @@ A generator stays with its leg or its data, outside `tests/` (the migration rule
 - `harness/inexact/limits.tsv` and `build_owl_hostmath.sh`: the source of the `INEXACT` limits and the builder of the
   OWL map, an input build.
 - `tests/tools/mkrows.py` is the suite's own: it writes a family's rows from a leg's rows file (`tests/README.md`).
-- The pdlang-cyclone repository's `scripts/gen_suite.py`, in that repository.
+- The pdlang-cyclone and pdlang-else repositories' `scripts/gen_suite.py`, each in its repository.
 
 ## 4. Moving a leg into the suite
 
@@ -285,8 +287,8 @@ gate runs as a checker. No probe is judged by a leg of its own.
 
 `quick`; `full` with the legs of section 1; the wrappers of those legs; the report-only end-to-end runs `sweep`,
 `pdref`, `plibpd`, `fm`, `plib`, `inexact`; `bench`, the runner of the benchmark scripts under `PDLANG_BENCH_SRC`
-(a measurement: hvcc-mode speed and thumbv7em `.text`, no verdict); `cyclone-ext`, the pin check, `make check`, the
-arm pool check and `make suite` of the pdlang-cyclone repository (2.6). No tier runs a probe checker of its own.
+(a measurement: hvcc-mode speed and thumbv7em `.text`, no verdict); `cyclone-ext` and `else-ext`, the pin check, `make
+check`, the arm pool check and `make suite` of the pdlang-cyclone and the pdlang-else repository (2.6). No tier runs a probe checker of its own.
 
 ### 7.2 `harness/` outside `testdata/`
 

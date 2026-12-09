@@ -23,20 +23,22 @@
 #   * the shared golden cache $PDLANG_GOLDEN_CACHE when set (read-write, at the same path; created when missing;
 #     tests/README.md "Golden cache"): the suite's goldens are symbolic links into it, which resolve alike on the
 #     host and in the container. The container also gets PDLANG_GOLDEN_CACHE.
-#   * the cyclone externals library $PDLANG_CYCLONE_SRC (read-only; a checkout of the pdlang-cyclone repo, which
-#     `ci/run.sh cyclone-ext` checks against ci/cyclone.pin and runs; skipped with a note when unset or absent)
+#   * the externals library repos, each read-only and skipped with a note when unset or absent: the cyclone library
+#     $PDLANG_CYCLONE_SRC (a checkout of the pdlang-cyclone repo, which `ci/run.sh cyclone-ext` checks against
+#     ci/cyclone.pin and runs) and the ELSE library $PDLANG_ELSE_SRC (a checkout of the pdlang-else repo, which
+#     `ci/run.sh else-ext` checks against ci/else.pin and runs)
 #   * the benchmark scripts $PDLANG_BENCH_SRC (read-only; a pdlang-tools/bench checkout outside this repository, which `ci/run.sh bench`
 #     runs; skipped with a note when unset or absent)
-# These seven inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE,
-# C_CYCLONE, C_BENCH below), which the harness assumes; the env vars say where they are on the host and have no default:
-# PDLANG_HVCC_SRC is required, PDLANG_REFCACHE_DIR is required unless PDLANG_REFCACHE=off, and an unset
-# PDLANG_FM_SRC / PDLANG_PLIB_SRC / PDLANG_OWLPROG_SRC / PDLANG_CYCLONE_SRC / PDLANG_BENCH_SRC is not mounted
-# (with the note above).
+# These eight inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE,
+# C_CYCLONE, C_ELSE, C_BENCH below), which the harness assumes; the env vars say where they are on the host and have no
+# default: PDLANG_HVCC_SRC is required, PDLANG_REFCACHE_DIR is required unless PDLANG_REFCACHE=off, and an unset
+# PDLANG_FM_SRC / PDLANG_PLIB_SRC / PDLANG_OWLPROG_SRC / PDLANG_CYCLONE_SRC / PDLANG_ELSE_SRC / PDLANG_BENCH_SRC is not
+# mounted (with the note above).
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
 # Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c32), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
-# PDLANG_OWLPROG_SRC, PDLANG_CYCLONE_SRC, PDLANG_BENCH_SRC,
+# PDLANG_OWLPROG_SRC, PDLANG_CYCLONE_SRC, PDLANG_ELSE_SRC, PDLANG_BENCH_SRC,
 # SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above), PDLANG_GOLDEN_CACHE (see above;
 # unset: no golden cache),
@@ -57,7 +59,7 @@ ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c32}"
 # Inside the container the inputs are always at these paths, which the harness assumes (and the image's
 # HVCC_SRC build arg bakes in); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
-# PDLANG_OWLPROG_SRC, PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC and PDLANG_BENCH_SRC say where they are.
+# PDLANG_OWLPROG_SRC, PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC, PDLANG_ELSE_SRC and PDLANG_BENCH_SRC say where they are.
 WS=/work/crew/workspace
 C_HVCC="$WS/owl-hvcc-migration/upstream/hvcc"
 C_FM="$WS/owl-patch-repos/FascinationMachine"
@@ -65,6 +67,7 @@ C_PLIB="$WS/owl-patch-repos/PatchLibrary"
 C_OWLPROG="$WS/OwlProgram"
 C_REFCACHE="$WS/pdlang-cache/hvcc-refs"
 C_CYCLONE="$WS/pdlang-cyclone"
+C_ELSE="$WS/pdlang-else"
 C_BENCH="$WS/pdlang-bench"
 : "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
@@ -79,6 +82,7 @@ FM_SRC="${PDLANG_FM_SRC:-}"
 PLIB_SRC="${PDLANG_PLIB_SRC:-}"
 OWLPROG_SRC="${PDLANG_OWLPROG_SRC:-}"
 CYCLONE_SRC="${PDLANG_CYCLONE_SRC:-}"
+ELSE_SRC="${PDLANG_ELSE_SRC:-}"
 BENCH_SRC="${PDLANG_BENCH_SRC:-}"
 # The persistent cargo build cache (PDLANG_CARGO_CACHE, an absolute host path, e.g. for a
 # shared gate runner): when set, it is mounted read-write at the same path, the cargo home is
@@ -239,15 +243,22 @@ run () {
   else
     echo "ci/container.sh: note: OwlProgram checkout PDLANG_OWLPROG_SRC=${OWLPROG_SRC:-(unset)} absent, not mounted" >&2
   fi
-  # The cyclone externals library, READ-ONLY (its Makefile writes only under its O= directory, in scratch);
-  # skipped with a note when PDLANG_CYCLONE_SRC is unset or absent (`ci/run.sh cyclone-ext` then stops naming it).
-  # No other leg reads it.
+  # The externals library repos, READ-ONLY (their Makefiles write only under their O= directory, in scratch);
+  # each skipped with a note when its variable is unset or absent (its tier, `ci/run.sh cyclone-ext` /
+  # `ci/run.sh else-ext`, then stops naming it). No other leg reads them.
   local cyclone=()
   if [ -n "$CYCLONE_SRC" ] && [ -d "$CYCLONE_SRC" ]; then
     cyclone=(-v "$CYCLONE_SRC:$C_CYCLONE:ro")
     envs+=(-e "PDLANG_CYCLONE_SRC=$C_CYCLONE")
   else
     echo "ci/container.sh: note: cyclone externals library PDLANG_CYCLONE_SRC=${CYCLONE_SRC:-(unset)} absent, not mounted" >&2
+  fi
+  local else_lib=()
+  if [ -n "$ELSE_SRC" ] && [ -d "$ELSE_SRC" ]; then
+    else_lib=(-v "$ELSE_SRC:$C_ELSE:ro")
+    envs+=(-e "PDLANG_ELSE_SRC=$C_ELSE")
+  else
+    echo "ci/container.sh: note: ELSE externals library PDLANG_ELSE_SRC=${ELSE_SRC:-(unset)} absent, not mounted" >&2
   fi
   # The benchmark scripts, READ-ONLY (they write only under $SCRATCH_DIR); skipped with a note when
   # PDLANG_BENCH_SRC is unset or absent (`ci/run.sh bench` then stops naming it). No other leg reads it.
@@ -282,6 +293,7 @@ run () {
              ${plib[@]+"${plib[@]}"}
              ${owlprog[@]+"${owlprog[@]}"}
              ${cyclone[@]+"${cyclone[@]}"}
+             ${else_lib[@]+"${else_lib[@]}"}
              ${bench[@]+"${bench[@]}"}
              ${rc[@]+"${rc[@]}"}
              ${cache[@]+"${cache[@]}"}

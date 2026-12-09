@@ -612,22 +612,26 @@ entries. `make validate` holds the other repository's files to the same rules, l
 same name outside the patches folder (a patch the repository keeps where its other tools read it). `PATCHES_DIR` and
 `ROOT_DIR` are exported to the tools (`tools/cases.py` `patches_dir` and `root_dir`, `tools/render.sh`).
 
-The cyclone externals repository (`PDLANG_CYCLONE_SRC`, pinned by `ci/cyclone.pin`) holds its test patches so
-(its `tests/pd` rows, its `tests/signal` probes and its `tests/lib` patches), written by its `scripts/gen_suite.py`
-into `tests/suite/` (each patch a `-libpd` and a `-pdlang` row, `exact` and `trace` against `golden/libpd-c/`; a
-probe that sends a C external a method call a `refused` row; a `tests/lib` patch's `EXT_LIB` rows, below), and runs
-them with its `make suite` (its README), which `ci/run.sh cyclone-ext` runs. An `EXT_LIB` patch with an `ORACLE_C`
+An externals library repository holds its test patches so: the cyclone repository (`PDLANG_CYCLONE_SRC`, pinned by
+`ci/cyclone.pin`, run by `ci/run.sh cyclone-ext`) and the ELSE repository (`PDLANG_ELSE_SRC`, pinned by
+`ci/else.pin`, run by `ci/run.sh else-ext`) each keep their `tests/pd` rows, `tests/signal` probes and `tests/lib`
+patches, written by their `scripts/gen_suite.py` into `tests/suite/` (each patch a `-libpd` and a `-pdlang` row,
+`exact` and `trace` against `golden/libpd-c/`; a probe that sends a C external a method call a `refused` row; a
+`tests/lib` patch's `EXT_LIB` rows, below), and run them with their `make suite` (their README), which the tier runs. An `EXT_LIB` patch with an `ORACLE_C`
 argument links, in place of `libpdlang_ext.a`, a library of its `ORACLE_C` classes (`externals/build.sh <target>
 <dir> --classes`, with its `ORACLE_INC` folders: `$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and the shim alone
 (`externals/build.sh --shim-only`, `$BUILD/extshim/<target>/libpdlang_shim.a`), as a user of another library links
 it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
 hand, from this tree, with the repository mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE`
-path):
+path, `PDLANG_ELSE_SRC` at its `C_ELSE` path, `$WS/pdlang-else`):
 
     C=/work/crew/workspace/pdlang-cyclone
     PDLANG_CYCLONE_SRC=$(realpath ../pdlang-cyclone) ci/container.sh run make -C tests validate check \
       CASES_DIR=$C/tests/suite/cases PATCHES_DIR=$C/tests/suite/patches DEVIATIONS=$C/tests/suite/deviations.tsv \
       ROOT_DIR=$C PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" -j4
+
+For the ELSE repository, `C=/work/crew/workspace/pdlang-else` and
+`PDLANG_ELSE_SRC=$(realpath ../pdlang-else)` in place of the cyclone ones.
 
 ## The forms sig leg in the suite
 
