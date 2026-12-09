@@ -6,7 +6,7 @@
 # both, with input 1 (y), into one inlet: Pd's sum `(b + a) + y` is y exactly, the sources' chain order
 # `(y + b) + a` rounds it. Each row checks the audio and the print trace. Same row form as signal.mk.
 
-# The fan-in into a `[pd mix]`'s `inlet~`, a `*~ 3` before its `outlet~` (harness/testdata/sigsub-cycle62's n62).
+# The fan-in into a `[pd mix]`'s `inlet~`, a `*~ 3` before its `outlet~`.
 pfanin_n62-libpd pfanin_n62-pdlang: golden/libpd/pfanin_n62.out
 	exact $@ $^
 	trace $@ $^

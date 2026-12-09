@@ -9,7 +9,7 @@ only when the two renders are identical.
 Seeds: hvcc also draws a fresh seed per build for each `random` and `noise~` (its `cRandom_init(&cRandom_<id>,
 <seed>)` in Heavy_heavy.cpp's constructor), so a golden that reads one would never render twice the same. pdlang's
 hvcc mode without seed options seeds the k-th `random` / `noise~` (file order) with the state Pd's k-th object
-starts at (decision D120; docs/CLI.md `--noise-seed`, `--random-seed`), and this script writes those same seeds
+starts at (docs/CLI.md `--noise-seed`, `--random-seed`), and this script writes those same seeds
 into hvcc's C: the boxes of the patch file in record order (sub-patches where they appear), each matched to the
 `cRandom_init` at its place in the constructor (hvcc's order) and checked by the constant its `cRandom` output is
 multiplied by (the box's range: `random N`, default 2; a `noise~`'s `random 8.38861e+06`), so a mapping that

@@ -72,6 +72,8 @@ FAIL = [
     ("ci/tool.py", 'def g():\n    """Worker 3 wrote this."""\n    return 2\n', 9, "task"),
     ("ci/run.sh", "# see PLAN.md\n", 4, "doc"),
     ("examples/host.c", "/* the D105 rule */\n", 3, "id"),
+    ("tests/oracle/render.c", "/* cycle 12 */\n", 2, "cycle"),
+    ("tests/cases/osc.mk", "# cycle 12\n", 2, "cycle"),
 ]
 
 # (file, appended text): each must pass.
@@ -80,8 +82,6 @@ PASS = [
     ("crates/pdlang-codegen/src/lower/osc.rs", "// hvcc's rule [D2] as quoted.\n"),
     ("crates/pdlang-codegen/src/lower/osc.rs", 'pub fn s() -> &\'static str { "cycle 3" }\n'),
     ("crates/pdlang-front/src/pdtree.rs", "// Defect D2 of the parser design.\n"),
-    ("tests/oracle/render.c", "/* cycle 12 */\n"),
-    ("tests/cases/osc.mk", "# cycle 12\n"),
 ]
 
 

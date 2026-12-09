@@ -1,10 +1,8 @@
 # The forms batches' probes that reach a line of pdlang no other row reaches: each patch is a verbatim copy of a probe
-# the 19 forms batches wrote (docs/FORMS.md; their probes, scripts and results are in history at 3539ec72,
-# `git show 3539ec72:harness/forms/probes/<probe>.pd`), named `fbat-<probe>`. The batches compiled them, as irdiff's
-# driver kind did, with `--host-receive-all` (this family's RECEIVE_ALL argument), and each probe here reaches
-# compiler lines the other rows did not (tests/README.md "Coverage"). Per probe: its `-libpd` and `-pdlang` rows,
-# against libpd's golden (`exact`, and `trace`, or `trace-except` with the console post Pd makes and pdlang does not)
-# when the mode compiles the patch, else `refused` with today's diagnostic; and an `-hvcc` row where the hvcc-mode
+# of the 19 forms batches (docs/FORMS.md), named `fbat-<probe>` and compiled with `--host-receive-all` (this family's
+# RECEIVE_ALL argument); each reaches compiler lines the other rows do not (tests/README.md "Coverage"). Per probe:
+# its `-libpd` and `-pdlang` rows, against libpd's golden (`exact`, and `trace`, or `trace-except` with the console
+# post Pd makes and pdlang does not) when the mode compiles the patch, else `refused` with the diagnostic; and an `-hvcc` row where the hvcc-mode
 # compile reaches such a line: against hvcc's own C (golden/hvcc/) when it compiles, `warned` with its warning when
 # hvcc's C cannot render it (f72_pi18: hvcc's `__delay` asserts), else `refused`. Each check below exact has its
 # tests/deviations.tsv line. A reworded diagnostic fails its row: update the text here, never the patch. The comment
