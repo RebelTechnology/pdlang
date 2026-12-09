@@ -805,8 +805,14 @@ pub(super) struct CtlRt<'ctx> {
     /// Per rank: the dispatch index (`[ndisp x i32]`).
     pub(super) ord: PointerValue<'ctx>,
     pub(super) ndisp: usize,
-    /// Per dispatch index: its updates in order.
+    /// Per dispatch index: its updates in order (empty for a dispatch of a [`DispGroup`]).
     pub(super) disp_ops: Vec<Vec<RtOp<'ctx>>>,
+    /// The runs of same-shaped dispatches that share one dispatch case (pd modes only; empty in hvcc mode and
+    /// on every plan without such a run, so their IR is unchanged).
+    pub(super) groups: Vec<DispGroup<'ctx>>,
+    /// The sample rate (f64) a group case computes its rate-dependent words from (`Some` only when one does): the
+    /// init parameter in the render ABI, its ctx slot's value in `pdlang_process`.
+    pub(super) grp_sr: Option<FloatValue<'ctx>>,
     /// Per dispatch index: the i32 cell holding the sample its prints report (set at init, [`dispatch_print_ts`]);
     /// `Some` only for a dispatch with a print (libpd / pdlang mode), so every other plan's IR is unchanged.
     pub(super) disp_pts: Vec<Option<PointerValue<'ctx>>>,
@@ -848,6 +854,266 @@ pub(super) struct CtlRt<'ctx> {
 pub(super) struct PdTickRt<'ctx> {
     pub(super) a: PointerValue<'ctx>,
     pub(super) tpt: PointerValue<'ctx>,
+}
+
+/// The shortest run of same-shaped dispatches that shares one dispatch case ([`DispGroup`]); a shorter run keeps
+/// one case per dispatch.
+pub(super) const DISP_GROUP_MIN: usize = 8;
+
+/// One update of a dispatch group's case, the [`RtOp`] it stands for with its per-dispatch constants taken from
+/// the group's tables ([`DispGroup::cols`], one column per constant, in op order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum GroupOp {
+    /// A pd-mode `line~` ramp: two columns, the target and the ramp time (ms), Pd's nticks computed at dispatch.
+    Ramp { line: usize },
+    /// A pd-mode `line~` jump: one column, the value.
+    Jump { line: usize },
+    /// A pd-mode `line~` stop: no column.
+    Stop { line: usize },
+    /// A pd-mode `phasor~`'s frequency: one column, its increment computed at dispatch.
+    Freq { kph: usize },
+    /// A pd-mode message-driven `osc~`'s frequency: one column, its (inc, steplo) computed at dispatch.
+    OscFreq { kosc: usize },
+    /// A message-driven `sig~`'s value: one column.
+    Sig { sig: usize },
+    /// A phase message: one i32 column, the phase bits.
+    Phase { slot: usize },
+}
+
+/// One per-dispatch constant of a [`GroupOp`]: a float (a frequency, value or ramp time) or a phase's bits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum GroupConst {
+    F(f32),
+    U(u32),
+}
+
+/// The update targets a dispatch's [`CtlOp`]s resolve to, as `build_ctl_rt`'s cells index them: the `line~`
+/// nodes (file order), the message-driven `phasor~` and `osc~` nodes (each with its slot's pd flag), the
+/// message-driven `sig~` nodes and the oscillator slots' nodes.
+pub(super) struct GroupTargets {
+    pub(super) lines: Vec<usize>,
+    pub(super) kph: Vec<(usize, bool)>,
+    pub(super) kosc: Vec<(usize, bool)>,
+    pub(super) sigs: Vec<usize>,
+    pub(super) slots: Vec<usize>,
+}
+
+/// A pd-mode dispatch's updates as a group shape and its constants, the updates `build_ctl_rt`'s `conv` makes
+/// of them (an update of an unreached target dropped); `None` when the dispatch keeps a case of its own: it
+/// prints (its print reports its own sample), drives a non-pd oscillator slot, or names a `line~` with no cells.
+pub(super) fn group_shape(
+    ops: &[CtlOp],
+    t: &GroupTargets,
+) -> Option<(Vec<GroupOp>, Vec<GroupConst>)> {
+    let mut shape = Vec::new();
+    let mut c = Vec::new();
+    let line_of = |node: usize| t.lines.iter().position(|n| *n == node);
+    for op in ops {
+        match *op {
+            CtlOp::Print { .. } => return None,
+            CtlOp::LineRamp { node, v, ms } => {
+                let line = line_of(node)?;
+                if pdlang_control::control::pd_line_is_ramp(ms) {
+                    shape.push(GroupOp::Ramp { line });
+                    c.extend([GroupConst::F(v), GroupConst::F(ms)]);
+                } else {
+                    shape.push(GroupOp::Jump { line });
+                    c.push(GroupConst::F(v));
+                }
+            }
+            CtlOp::LineJump { node, v } => {
+                shape.push(GroupOp::Jump {
+                    line: line_of(node)?,
+                });
+                c.push(GroupConst::F(v));
+            }
+            CtlOp::LineStop { node } => shape.push(GroupOp::Stop {
+                line: line_of(node)?,
+            }),
+            CtlOp::PhasorFreq { node, f } => {
+                if let Some(i) = t.kph.iter().position(|x| x.0 == node) {
+                    if !t.kph[i].1 {
+                        return None;
+                    }
+                    shape.push(GroupOp::Freq { kph: i });
+                    c.push(GroupConst::F(f));
+                } else if let Some(i) = t.kosc.iter().position(|x| x.0 == node) {
+                    if !t.kosc[i].1 {
+                        return None;
+                    }
+                    shape.push(GroupOp::OscFreq { kosc: i });
+                    c.push(GroupConst::F(f));
+                }
+            }
+            CtlOp::SigSet { node, v } => {
+                if let Some(sig) = t.sigs.iter().position(|n| *n == node) {
+                    shape.push(GroupOp::Sig { sig });
+                    c.push(GroupConst::F(v));
+                }
+            }
+            CtlOp::PhasorPhase { node, phase } => {
+                if let Some(slot) = t.slots.iter().position(|n| *n == node) {
+                    shape.push(GroupOp::Phase { slot });
+                    c.push(GroupConst::U(phase));
+                }
+            }
+        }
+    }
+    Some((shape, c))
+}
+
+/// The runs `(first dispatch index, length)` of at least `min` consecutive dispatches with one shape (`None`: a
+/// dispatch that keeps its own case), in index order.
+pub(super) fn group_runs(shapes: &[Option<&[GroupOp]>], min: usize) -> Vec<(usize, usize)> {
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < shapes.len() {
+        let Some(s) = shapes[i] else {
+            i += 1;
+            continue;
+        };
+        let mut j = i + 1;
+        while j < shapes.len() && shapes[j] == Some(s) {
+            j += 1;
+        }
+        if j - i >= min.max(2) {
+            runs.push((i, j - i));
+        }
+        i = j;
+    }
+    runs
+}
+
+/// A run of consecutive same-shaped dispatches (indices `lo .. lo + n`) delivered by one dispatch case, which
+/// reads its constants from compile-time tables indexed by `d - lo`, so the code does not grow with the run's
+/// length (a long control `line` ramp's grain ticks).
+#[derive(Clone)]
+pub(super) struct DispGroup<'ctx> {
+    pub(super) lo: usize,
+    pub(super) n: usize,
+    pub(super) ops: Vec<GroupOp>,
+    /// Per column: a private constant `[n x float]` table (`[n x i32]` for a phase).
+    pub(super) cols: Vec<PointerValue<'ctx>>,
+}
+
+/// A run's private constant tables, one per column of its shape (`ctl_grp<g>_c<c>`).
+fn group_tables<'ctx>(
+    module: &Module<'ctx>,
+    g: usize,
+    consts: &[&[GroupConst]],
+) -> Vec<PointerValue<'ctx>> {
+    let llctx = module.get_context();
+    let (f32t, i32t) = (llctx.f32_type(), llctx.i32_type());
+    let n = consts.len() as u32;
+    (0..consts.first().map_or(0, |c| c.len()))
+        .map(|c| {
+            let name = format!("ctl_grp{}_c{}", g, c);
+            let gv = if matches!(consts[0][c], GroupConst::U(_)) {
+                let vals: Vec<IntValue> = consts
+                    .iter()
+                    .map(|r| match r[c] {
+                        GroupConst::U(u) => i32t.const_int(u as u64, false),
+                        GroupConst::F(_) => unreachable!("one shape, one column type"),
+                    })
+                    .collect();
+                let gv = module.add_global(i32t.array_type(n), None, &name);
+                gv.set_initializer(&i32t.const_array(&vals));
+                gv
+            } else {
+                let vals: Vec<FloatValue> = consts
+                    .iter()
+                    .map(|r| match r[c] {
+                        GroupConst::F(v) => f32t.const_float(v as f64),
+                        GroupConst::U(_) => unreachable!("one shape, one column type"),
+                    })
+                    .collect();
+                let gv = module.add_global(f32t.array_type(n), None, &name);
+                gv.set_initializer(&f32t.const_array(&vals));
+                gv
+            };
+            gv.set_linkage(Linkage::Private);
+            gv.set_constant(true);
+            gv.as_pointer_value()
+        })
+        .collect()
+}
+
+/// A group case's updates for dispatch `lo + j` (`j` < `n`, checked by the caller): [`emit_rt_ops`]'s pd-mode
+/// updates with each constant loaded from its table, the rate-dependent words (Pd's nticks, a phasor~'s or
+/// osc~'s increment) computed from `cl.grp_sr` by the arithmetic init uses for a case of its own.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emit_group_ops<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    i32t: inkwell::types::IntType<'ctx>,
+    g: &DispGroup<'ctx>,
+    j: IntValue<'ctx>,
+    cl: &CtlRt<'ctx>,
+    oscs: &[OscInstance<'ctx>],
+) {
+    let mut col = 0usize;
+    let mut next = |ty: BasicTypeEnum<'ctx>, nm: &str| {
+        let c = col;
+        col += 1;
+        // SAFETY: 0 <= j < n, inside the column's `[n x T]` table.
+        let p = unsafe { builder.build_in_bounds_gep(ty, g.cols[c], &[j], &format!("{}.p", nm)) }
+            .unwrap();
+        builder.build_load(ty, p, nm).unwrap()
+    };
+    let sr = || cl.grp_sr.expect("a group case's rate");
+    for op in &g.ops {
+        match *op {
+            GroupOp::Ramp { line } => {
+                let v = next(f32t.into(), "evg.v");
+                let ms = next(f32t.into(), "evg.ms").into_float_value();
+                let [_, _, _, tp] = cl.lines[line].1;
+                builder.build_store(tp, v).unwrap();
+                let n = pd_nticks_val_ir(module, builder, sr(), ms, "evg");
+                builder.build_store(cl.line_pd[line][2], n).unwrap();
+            }
+            GroupOp::Jump { line } => {
+                let v = next(f32t.into(), "evg.v");
+                let [np, xp, _, tp] = cl.lines[line].1;
+                builder.build_store(tp, v).unwrap();
+                builder.build_store(xp, v).unwrap();
+                builder.build_store(np, i32t.const_zero()).unwrap();
+                builder
+                    .build_store(cl.line_pd[line][2], i32t.const_zero())
+                    .unwrap();
+            }
+            GroupOp::Stop { line } => {
+                emit_rt_ops(builder, f32t, i32t, &[RtOp::Stop { line }], cl, oscs, None)
+            }
+            GroupOp::Freq { kph } => {
+                let f = next(f32t.into(), "evg.f").into_float_value();
+                let inc = freq_to_inc_pd(module, builder, f32t, i32t, sr(), f);
+                builder.build_store(cl.kph[kph].2, inc).unwrap();
+            }
+            GroupOp::OscFreq { kosc } => {
+                let f = next(f32t.into(), "evg.f").into_float_value();
+                let (inc, lo) = freq_to_inc_pd_osc(module, builder, f32t, i32t, sr(), f);
+                builder.build_store(cl.kosc[kosc].2, inc).unwrap();
+                // The phase (words 0, 1) is kept: Pd's osc~ does not reset it.
+                let slp = pd_osc_word(
+                    builder,
+                    i32t,
+                    oscs[cl.kosc[kosc].1].phase_ptr,
+                    2,
+                    "pdosc_slp",
+                );
+                builder.build_store(slp, lo).unwrap();
+            }
+            GroupOp::Sig { sig } => {
+                let v = next(f32t.into(), "evg.v");
+                builder.build_store(cl.sigs[sig].1, v).unwrap();
+            }
+            GroupOp::Phase { slot } => {
+                let u = next(i32t.into(), "evg.u");
+                builder.build_store(oscs[slot].phase_ptr, u).unwrap();
+            }
+        }
+    }
 }
 
 /// An `align 4` f64 load (a pd-mode ctx f64 cell sits on a 4-byte slot boundary).
@@ -3479,7 +3745,64 @@ pub(super) fn build_ctl_rt<'ctx>(
         out
     };
     let root_ops = conv(&cp.root_ops, &mut k);
-    let disp_ops: Vec<Vec<RtOp>> = cp.dispatches.iter().map(|d| conv(&d.ops, &mut k)).collect();
+    // The pd modes' runs of same-shaped dispatches ([`DispGroup`]): their dispatches get no ops (and no
+    // init-time constants) here; each run's constants go to its tables.
+    let shapes: Vec<Option<(Vec<GroupOp>, Vec<GroupConst>)>> = if cp.pd_ticks.is_some() {
+        let gt = GroupTargets {
+            lines: cp.lines.clone(),
+            kph: kph.iter().map(|(n, s, _)| (*n, oscs[*s].pd)).collect(),
+            kosc: kosc.iter().map(|(n, s, _)| (*n, oscs[*s].pd)).collect(),
+            sigs: sigs.iter().map(|(n, _)| *n).collect(),
+            slots: oscs_order.iter().map(|(n, _)| *n).collect(),
+        };
+        cp.dispatches
+            .iter()
+            .map(|d| group_shape(&d.ops, &gt))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let runs = group_runs(
+        &shapes
+            .iter()
+            .map(|s| s.as_ref().map(|(o, _)| o.as_slice()))
+            .collect::<Vec<_>>(),
+        DISP_GROUP_MIN,
+    );
+    let mut grouped = vec![false; nd];
+    let groups: Vec<DispGroup> = runs
+        .iter()
+        .enumerate()
+        .map(|(gi, &(lo, n))| {
+            grouped[lo..lo + n].iter_mut().for_each(|g| *g = true);
+            let rows: Vec<&[GroupConst]> = shapes[lo..lo + n]
+                .iter()
+                .map(|s| s.as_ref().expect("a grouped dispatch").1.as_slice())
+                .collect();
+            DispGroup {
+                lo,
+                n,
+                ops: shapes[lo].as_ref().expect("a grouped dispatch").0.clone(),
+                cols: group_tables(module, gi, &rows),
+            }
+        })
+        .collect();
+    let grp_sr = groups
+        .iter()
+        .flat_map(|g| &g.ops)
+        .any(|o| {
+            matches!(
+                o,
+                GroupOp::Ramp { .. } | GroupOp::Freq { .. } | GroupOp::OscFreq { .. }
+            )
+        })
+        .then_some(sr);
+    let disp_ops: Vec<Vec<RtOp>> = cp
+        .dispatches
+        .iter()
+        .zip(&grouped)
+        .map(|(d, g)| if *g { Vec::new() } else { conv(&d.ops, &mut k) })
+        .collect();
     let disp_pts = dispatch_print_ts(module, builder, st, sr, cp, &disp_ops);
     // Dispatch timestamps: ts(parent) + ms2samples(ms), u32 wrapping (hvcc's
     // `msg_setTimestamp(m, ts + o->delay)`).
@@ -3719,6 +4042,8 @@ pub(super) fn build_ctl_rt<'ctx>(
         ord,
         ndisp: nd,
         disp_ops,
+        groups,
+        grp_sr,
         disp_pts,
         lines,
         line_pd,

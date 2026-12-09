@@ -828,7 +828,7 @@ pub(super) fn emit_block_loop<'ctx>(
             }
         }
         if cl.ndisp > 0 {
-            emit_static_dispatch(ctx, builder, func, cl, oscs, now_d);
+            emit_static_dispatch(ctx, module, builder, func, cl, oscs, now_d);
         }
         builder.build_unconditional_branch(bjoin).unwrap();
         builder.position_at_end(bjoin);
@@ -1735,7 +1735,7 @@ pub(super) fn emit_block_loop<'ctx>(
                     }
                 }
                 if cl.ndisp > 0 && !blk_on {
-                    emit_static_dispatch(ctx, builder, func, cl, oscs, now_v);
+                    emit_static_dispatch(ctx, module, builder, func, cl, oscs, now_v);
                 }
                 for (li, (node, [np, xp, mp, tp])) in cl.lines.iter().enumerate() {
                     // Rule L: a pd-mode line~ is Pd's block ramp.
@@ -3553,6 +3553,7 @@ fn emit_tick_run_end<'ctx>(
 /// The static schedule's dispatches due at `now_v` (`emit_block_loop` also calls it from its block header).
 fn emit_static_dispatch<'ctx>(
     ctx: &'ctx Context,
+    module: &Module<'ctx>,
     builder: &Builder<'ctx>,
     func: FunctionValue<'ctx>,
     cl: &CtlRt<'ctx>,
@@ -3630,16 +3631,58 @@ fn emit_static_dispatch<'ctx>(
         .build_int_add(e, i32t.const_int(1, false), "ev.next")
         .unwrap();
     builder.build_store(cl.ev, e1).unwrap();
+    // One case per dispatch outside a group; a group's dispatches reach its case through the default's range checks.
+    let grouped = |k: usize| cl.groups.iter().any(|g| (g.lo..g.lo + g.n).contains(&k));
     let cases: Vec<_> = (0..cl.ndisp)
+        .filter(|k| !grouped(*k))
         .map(|k| {
             (
+                k,
                 i32t.const_int(k as u64, false),
                 ctx.append_basic_block(func, &format!("ev.d{}", k)),
             )
         })
         .collect();
-    builder.build_switch(d, bcheck, &cases).unwrap();
-    for (k, (_, bb)) in cases.iter().enumerate() {
+    let dflt = if cl.groups.is_empty() {
+        bcheck
+    } else {
+        ctx.append_basic_block(func, "ev.g0.in")
+    };
+    let sw: Vec<_> = cases.iter().map(|(_, v, bb)| (*v, *bb)).collect();
+    builder.build_switch(d, dflt, &sw).unwrap();
+    let mut chk = dflt;
+    for (gi, g) in cl.groups.iter().enumerate() {
+        // `d - lo < n` (unsigned): dispatch `d` is the group's row `d - lo`.
+        builder.position_at_end(chk);
+        let j = builder
+            .build_int_sub(
+                d,
+                i32t.const_int(g.lo as u64, false),
+                &format!("ev.g{}.j", gi),
+            )
+            .unwrap();
+        let inr = builder
+            .build_int_compare(
+                IntPredicate::ULT,
+                j,
+                i32t.const_int(g.n as u64, false),
+                &format!("ev.g{}.ok", gi),
+            )
+            .unwrap();
+        let bg = ctx.append_basic_block(func, &format!("ev.g{}", gi));
+        let miss = if gi + 1 == cl.groups.len() {
+            bcheck
+        } else {
+            ctx.append_basic_block(func, &format!("ev.g{}.in", gi + 1))
+        };
+        builder.build_conditional_branch(inr, bg, miss).unwrap();
+        builder.position_at_end(bg);
+        super::emit_group_ops(module, builder, f32t, i32t, g, j, cl, oscs);
+        builder.build_unconditional_branch(bcheck).unwrap();
+        chk = miss;
+    }
+    for (k, _, bb) in &cases {
+        let k = *k;
         builder.position_at_end(*bb);
         // A dispatch that prints (libpd / pdlang mode) reports the sample init computed for it.
         let ts = cl.disp_pts[k].map(|p| {
@@ -4019,6 +4062,12 @@ pub(super) fn emit_ctx_process<'ctx>(
                 .collect()
         })
         .unwrap_or_default();
+    // The rate a dispatch group's case computes from (only when one does).
+    let grp_sr_slot: Option<usize> = ctl.and_then(|cl| cl.grp_sr).map(|v| {
+        let p = st.alloc_f64(builder, "ctl_grp_sr");
+        store_f64(builder, p, v);
+        st.index_of(p)
+    });
     builder.build_return(None).unwrap();
     // Every slot is allocated (each block's base pointer word is known, so `pdlang_process` below loads them);
     // the block table's order is set once the per-sample body has been built, which records the run-time tables
@@ -4196,6 +4245,9 @@ pub(super) fn emit_ctx_process<'ctx>(
                     .collect()
             })
             .collect(),
+        // A group's tables are constant globals (valid in every function).
+        groups: cl.groups.clone(),
+        grp_sr: grp_sr_slot.map(|sl| load_f64(builder, pp[sl], "ctl_grp_sr.v")),
         disp_pts: cl.disp_pts.iter().map(|p| p.map(remap)).collect(),
         lines: cl
             .lines
