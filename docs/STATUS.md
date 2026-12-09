@@ -449,6 +449,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's `malloc` / `calloc` / `realloc` / `free` on the shim's per-patch heap; freeing a block malloc did not make posts, abandoned | PASS |
 | A C external linking a library's shared source; a table its setup caches in a static, kept across patch starts; a native heap past 64 KB | PASS |
 | An inlet scalar from a C external's last float creation argument, wherever it is (`arglast`: ELSE's `glide~` `smooth~` `drive~` `power~`) | PASS |
+| An inlet scalar only a C external's constructor knows (`ctor`), the shim's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |
+| A float into such a `ctor` signal inlet of a C external (libpd / pdlang) | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
@@ -513,7 +515,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `tabsend~` in a plain sub-patch of the root, in Pd's DSP order against its `tabreceive~` (libpd / pdlang; `tspl_*`) | PASS |
 | A root `tabsend~` beside a block unit, in Pd's DSP order against its `tabreceive~` (libpd / pdlang; `tsun_*`) | PASS |
 | A root `s~` / `r~` block send or `throw~` / `catch~` ring beside a block unit, in Pd's DSP order (libpd / pdlang; `srun_*`) | PASS |
-| A `tabplay~` whose done outlet is connected beside a block unit (libpd / pdlang) | refused |
+| A `tabplay~` whose done outlet is connected beside a block unit (libpd / pdlang; `tpdu_*`) | PASS |
+| That `tabplay~` when its signal feeds a block unit or an early `tabwrite~` (libpd / pdlang) | refused |
 | A pd-mode `vd~` that reads its tick's samples in a cut tick's segment 0: its line written there (writer reads no unit) | PASS |
 | That `vd~` when its line's writer reads a unit, another `vd~` of the line is later, or it is in a later segment | refused |
 | A float into `osc~`'s frequency on the run-time queue sets Pd's whole step, its low 11 bits too (libpd and pdlang mode) | PASS |
