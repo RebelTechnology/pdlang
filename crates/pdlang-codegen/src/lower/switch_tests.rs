@@ -193,15 +193,10 @@ fn a_switch_inside_a_switched_canvas_is_refused() {
 #[test]
 fn an_unmodelled_class_inside_is_refused() {
     for c in [
-        "tabsend~ p155t",
         "tabosc4~ p155t",
-        "r~ p155x",
         "line~",
         "snapshot~",
         "env~",
-        "s~ p155x",
-        "throw~ p155x",
-        "delwrite~ p155x 10",
         "print~",
         "dac~",
         "vline~",
@@ -397,5 +392,130 @@ fn a_filter_inside_holds_its_state_while_off() {
             l[e],
             want
         );
+    }
+}
+
+#[test]
+fn a_delwrite_inside_is_refused_with_its_reason() {
+    let e = refused("", "#X obj 200 60 delwrite~ p155x 10;\n", "");
+    assert!(
+        e.contains(&format!("`delwrite~` {}", switch::SWITCH_DELWRITE_REFUSAL)),
+        "{}",
+        e
+    );
+}
+
+/// The root of a test patch around a `pd sw` canvas (`sub`: its objects after `[switch~]` = 0 and `[inlet]` = 1 ->
+/// switch~, wired by `conns`), switched on at load and off at `off_ms`, then the root's `root` objects (the first is
+/// object 1 of the root) and their wires `rconns`, the first root object into both `dac~` channels.
+fn writer_patch(sub: &str, conns: &str, off_ms: u32, root: &str, rconns: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n{}\
+         #X connect 1 0 0 0;\n{}#X restore 20 60 pd sw;\n{}#X obj 20 100 dac~;\n#X obj 20 20 loadbang;\n\
+         #X msg 20 40 1;\n#X obj 60 20 del {};\n#X msg 60 40 0;\n#X obj 200 20 r pin;\n#X obj 200 50 print p;\n{}",
+        sub,
+        conns,
+        root,
+        off_ms,
+        rconns
+    )
+}
+
+/// The root wires of [`writer_patch`] when the root holds `k` objects: the first into the `dac~`, the switch's
+/// loadbang `[1(` and `del` `[0(` into the canvas, `[r pin]` into `[print]`.
+fn writer_root_wires(k: usize) -> String {
+    let d = k + 1;
+    format!(
+        "#X connect 1 0 {d} 0;\n#X connect 1 0 {d} 1;\n#X connect {lb} 0 {m1} 0;\n#X connect {lb} 0 {dl} 0;\n\
+         #X connect {dl} 0 {m0} 0;\n#X connect {m1} 0 0 0;\n#X connect {m0} 0 0 0;\n#X connect {rp} 0 {pr} 0;\n",
+        d = d,
+        lb = d + 1,
+        m1 = d + 2,
+        dl = d + 3,
+        m0 = d + 4,
+        rp = d + 5,
+        pr = d + 6
+    )
+}
+
+#[test]
+fn the_signal_writers_and_receives_are_built_inside() {
+    // phasor~ 220 (2) -> the writer (3), and the root reader (object 1) of what it writes; an r~ inside reads a root s~.
+    for (w, root) in [
+        (
+            "tabsend~ p155t",
+            "#X obj 20 140 tabreceive~ p155t;\n#X obj 300 20 table p155t 64;\n",
+        ),
+        ("s~ p155x", "#X obj 20 140 r~ p155x;\n"),
+        ("throw~ p155x", "#X obj 20 140 catch~ p155x;\n"),
+    ] {
+        let k = root.lines().count();
+        let t = writer_patch(
+            &format!("#X obj 20 20 phasor~ 220;\n#X obj 20 40 {};\n", w),
+            "#X connect 2 0 3 0;\n",
+            4,
+            root,
+            &writer_root_wires(k),
+        );
+        for mode in PD_MODES {
+            lower(&t, mode).unwrap_or_else(|e| panic!("{:?} `{}`: {}", mode, w, e));
+        }
+    }
+    let t = writer_patch(
+        "#X obj 20 20 r~ p155x;\n#X obj 20 40 outlet~;\n",
+        "#X connect 2 0 3 0;\n",
+        4,
+        "#X obj 20 140 osc~ 330;\n#X obj 20 160 s~ p155x;\n",
+        &(writer_root_wires(2) + "#X connect 1 0 2 0;\n"),
+    )
+    .replace(
+        "#X connect 1 0 3 0;\n#X connect 1 0 3 1;\n",
+        "#X connect 0 0 3 0;\n",
+    );
+    for mode in PD_MODES {
+        lower(&t, mode).unwrap_or_else(|e| panic!("{:?} r~: {}", mode, e));
+    }
+}
+
+#[test]
+fn a_reader_inside_of_a_switched_writer_is_refused() {
+    // sig~ 1 (2) -> s~ (3); r~ (4) -> outlet~ (5) -> the root's dac~.
+    let t = built(
+        "#X obj 200 60 sig~ 1;\n#X obj 200 80 s~ p155x;\n#X obj 200 100 r~ p155x;\n#X obj 200 120 outlet~;\n",
+        "#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+    );
+    for mode in PD_MODES {
+        let e = lower(&t, mode).expect_err("refused");
+        assert!(e.contains(switch::SWITCH_READ_REFUSAL), "{:?}: {}", mode, e);
+    }
+}
+
+#[test]
+fn a_switched_s_holds_its_last_block_while_off() {
+    // phasor~ 1000 -> s~ in the canvas, read by a root r~; on at load, off at 4 ms: from the first tick off on, the r~
+    // repeats the block of the last tick on, which is not silent.
+    let t = writer_patch(
+        "#X obj 20 20 phasor~ 1000;\n#X obj 20 40 s~ p155x;\n",
+        "#X connect 2 0 3 0;\n",
+        4,
+        "#X obj 20 140 r~ p155x;\n",
+        &writer_root_wires(1),
+    );
+    for mode in PD_MODES {
+        let l = render(&t, mode, 1024, 64);
+        // While on, the phasor's period of 48 samples is not a tick's 64; from the last tick on, every tick repeats it.
+        let per = |b: usize| (b + 64..1024).all(|i| l[i] == l[i - 64]);
+        let b = (0..16)
+            .map(|k| 64 * k)
+            .find(|b| per(*b))
+            .expect("periodic once off");
+        assert!(
+            (128..=256).contains(&b),
+            "{:?}: the last tick on is {}",
+            mode,
+            b
+        );
+        assert!(!per(b - 64), "{:?}", mode);
+        assert!(l[b..b + 64].iter().any(|x| *x != 0.0), "{:?}", mode);
     }
 }
