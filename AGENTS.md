@@ -110,7 +110,9 @@ files and baselines.
 | Where an object is handled | `bash ci/where.sh <object>` | seconds |
 | A shell in the container | `ci/container.sh shell` | — |
 
-- `irdiff_mode.sh --sel` matches the whole class name (`--sel scale`, never `^scale$`; `scale~` is not selected; line 95): check
+- `irdiff_mode.sh --sel` matches the whole class name (`--sel scale`, never `^scale$`; `scale~` is not selected; line 95) of
+  an `#X obj` line, and `--sel floatatom` / `symbolatom` / `listbox` also selects Pd's own records of those boxes (`#X
+  floatatom ...`; any other record keyword, e.g. `msg`, selects nothing): check
   a selector on one row with `--tag` before a 25-minute run. A `\|` in the table is markdown's escape for a pipe in a cell: the
   shell form is `--sel 'cpole~|rpole~'` (`grep -E` reads `\|` as a literal pipe and selects 0 rows); the table's other `\|` are
   usage alternatives or printed values. A release `pdlang` built in the container needs its libc (on the
