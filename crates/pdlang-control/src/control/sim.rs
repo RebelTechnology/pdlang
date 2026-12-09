@@ -1007,7 +1007,7 @@ impl<'a> Sim<'a> {
             "list" if inlet == 0 && bang && !self.patch.compat.follows_pd() && (split || ty("length")) => {
                 "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
             }
-            "list" if pd_list_floats(msg).is_none() && !(pd && (split || ty("length"))) => {
+            "list" if pd_list_floats(msg).is_none() && !pd => {
                 "a symbol, or a list holding one, into"
             }
             "unpack" if !(floats || pd) => {
@@ -1018,6 +1018,7 @@ impl<'a> Sim<'a> {
             // A bang into a pd-mode `sel`'s left inlet is Pd's post (the `__switchcase` arm of `Sim::prim`).
             "sel" | "select"
                 if !(float
+                    || (pd && matches!(msg, [MAtom::Sym(s), MAtom::Sym(_)] if s == "symbol"))
                     || (pd
                         && bang
                         && self.node(node).is_ok_and(|x| x.name.starts_with(HV_SWITCH)))) =>
@@ -1030,7 +1031,9 @@ impl<'a> Sim<'a> {
             }
             "spigot" if !(float || bang) => "a list or a symbol into",
             "route"
-                if !(bang || (!msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_))))) =>
+                if !(pd
+                    || bang
+                    || (!msg.is_empty() && msg.iter().all(|a| matches!(a, MAtom::F(_))))) =>
             {
                 "a symbol, or a list holding one, into"
             }
@@ -1052,6 +1055,32 @@ impl<'a> Sim<'a> {
             "{} `{}` is not modelled by the static loadbang schedule",
             what, class
         ))
+    }
+
+    /// The Pd class (`float` or `int`) of a lifted pd-mode `f` / `float` / `i` / `int` whose left inlet's
+    /// `__var` (synthetic node `node`) gets a message whose selector is a symbol other than `list`, `float`,
+    /// `symbol` and `send` (a `route` reject outlet's `gain 0.5`): Pd's float and int classes have no method for
+    /// it, so `pd_defaultanything` (src/m_class.c) posts "<class>: no method for '<sel>'" and nothing is stored or
+    /// sent. `None` for every other message, which [`Sim::lifted_input_refusal`] judges.
+    fn pd_float_nomethod_class(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<&'static str> {
+        if !self.patch.compat.follows_pd() || inlet != 0 {
+            return None;
+        }
+        let (_, c) = self.syn_origin.get(&node)?;
+        let class = match c.as_str() {
+            "f" | "float" => "float",
+            "i" | "int" => "int",
+            _ => return None,
+        };
+        if self.node(node).ok()?.name != HV_VAR {
+            return None;
+        }
+        match msg.first() {
+            Some(MAtom::Sym(s)) if !matches!(s.as_str(), "list" | "float" | "symbol" | "send") => {
+                Some(class)
+            }
+            _ => None,
+        }
     }
 
     /// Is synthetic node `node` part of a one-case `sel` / `select` / `route` with a float case (Pd's `floatinlet_new`
@@ -2932,6 +2961,10 @@ impl<'a> Sim<'a> {
             // primitives' own refusal, given here for every node of the expansion, its binops and triggers too.
             if !self.folds_at(cur) {
                 return Err(cerr(n, VALUE_DEL_REFUSAL));
+            }
+            if let Some(class) = self.pd_float_nomethod_class(node, inlet, msg) {
+                let sel = sym_of(&msg[0]).unwrap_or_default().to_string();
+                return self.pd_nomethod_post(n, class, &sel, cur, ops).map(|()| true);
             }
             if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
                 return Err(cerr(n, &why));

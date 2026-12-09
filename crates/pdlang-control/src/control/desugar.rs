@@ -5593,6 +5593,7 @@ pub(super) fn self_inlet_targets(
 pub(super) const SIGNAL_LIFTED_VALUE_CLASSES: &[&str] = &[
     "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof", "ftom",
     "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack", "list",
+    "symbol",
 ];
 
 /// The `list` sub-selectors [`SIGNAL_LIFTED_VALUE_CLASSES`]'s `list` covers (`list store` keeps its refusal; the
@@ -5612,8 +5613,14 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
         return false;
     }
     match n.name.as_str() {
+        // Pd's `symbol` object (the pd modes' expansion): the symbol it holds reaches a signal object only through
+        // a lifted box that turns it into a float (a `sel` / `route` case, a `list length`); one reaching the
+        // signal object itself is refused by the simulation.
+        "symbol" => pd,
+        // The pd modes' simulation compares a symbol case as Pd does (`Sim`'s `__switchcase`, `pd_route_types`);
+        // a symbol that then reaches a signal object is refused there.
         "sel" | "select" | "route" => {
-            !n.args.is_empty() && n.args.iter().all(|a| matches!(a, Arg::Num(_)))
+            !n.args.is_empty() && (pd || n.args.iter().all(|a| matches!(a, Arg::Num(_))))
         }
         "pack" => n.args.iter().all(|a| match a {
             Arg::Num(_) => true,
@@ -5631,7 +5638,7 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
                 [] => true,
                 [Arg::Sym(s), ..] if s == "fromsymbol" || s == "tosymbol" => pd,
                 [Arg::Sym(s)] => SIGNAL_LIFTED_LIST_TYPES.contains(&s.as_str()),
-                [Arg::Sym(s), rest @ ..] if s == "append" || s == "prepend" => pd && nums(rest),
+                [Arg::Sym(s), _, ..] if s == "append" || s == "prepend" => pd,
                 [Arg::Sym(s), Arg::Num(_)] if s == "split" => pd,
                 [Arg::Num(_), ..] => pd && nums(&n.args),
                 _ => false,

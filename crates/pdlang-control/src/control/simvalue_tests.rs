@@ -61,7 +61,7 @@ fn the_lifted_classes_are_one_named_constant() {
         [
             "f", "float", "i", "int", "sel", "select", "route", "spigot", "moses", "clip", "mtof",
             "ftom", "dbtopow", "dbtorms", "powtodb", "rmstodb", "change", "swap", "pack", "unpack",
-            "list"
+            "list", "symbol"
         ]
     );
 }
