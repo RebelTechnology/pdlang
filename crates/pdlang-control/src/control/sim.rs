@@ -1062,7 +1062,12 @@ impl<'a> Sim<'a> {
     /// `symbol` and `send` (a `route` reject outlet's `gain 0.5`): Pd's float and int classes have no method for
     /// it, so `pd_defaultanything` (src/m_class.c) posts "<class>: no method for '<sel>'" and nothing is stored or
     /// sent. `None` for every other message, which [`Sim::lifted_input_refusal`] judges.
-    fn pd_float_nomethod_class(&self, node: usize, inlet: usize, msg: &[MAtom]) -> Option<&'static str> {
+    fn pd_float_nomethod_class(
+        &self,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+    ) -> Option<&'static str> {
         if !self.patch.compat.follows_pd() || inlet != 0 {
             return None;
         }
@@ -2964,7 +2969,9 @@ impl<'a> Sim<'a> {
             }
             if let Some(class) = self.pd_float_nomethod_class(node, inlet, msg) {
                 let sel = sym_of(&msg[0]).unwrap_or_default().to_string();
-                return self.pd_nomethod_post(n, class, &sel, cur, ops).map(|()| true);
+                return self
+                    .pd_nomethod_post(n, class, &sel, cur, ops)
+                    .map(|()| true);
             }
             if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
                 return Err(cerr(n, &why));
@@ -3987,6 +3994,12 @@ mod lssend_tests;
 #[cfg(test)]
 #[path = "simsym_tests.rs"]
 mod simsym_tests;
+
+/// An abstraction's symbol-holding creation arguments (`list append` / `prepend`, a symbol `sel` / `route` case,
+/// `symbol`) reaching a signal object on the pd modes' static schedule, against libpd's trace.
+#[cfg(test)]
+#[path = "absarg_tests.rs"]
+mod absarg_tests;
 
 /// `trigger`'s `l` outlet in the pd modes: casts, the message it sends, static / timed / queue prints vs libpd.
 #[cfg(test)]
