@@ -4818,10 +4818,25 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    a dollar symbol: `pd_dollsym` puts 0 in place of its `$0` (`zero_dollar0`), and the rules above realise the rest.
    A symbol whose constant text would read as a number (`$0.5`) is left to that path too. No warning: this is Pd's
    value. hvcc mode keeps the refusal (`h13_dollar0-hvcc`).
-5. **The run-time queue** keeps a refusal (the arguments are known only at run time there): a dollar-symbol
-   argument the message-atom text (`$0-$1` too), a dollar-symbol destination `DOLLSYM_DEST_QUEUE_REFUSAL` ("a `;`
-   message whose destination is a dollar symbol (`$1-NAME`) is not supported on the run-time queue ..."). Item 4's
-   constants are not dollar symbols there.
+5. **The run-time queue** realises a dollar-symbol argument (`qsim.rs` `QSim::box_atoms`, `dollsym.rs`
+   `QSim::pd_dollsym_q`; libpd: `[f 5] -> [$0-$1(` prints `d: 0-5` each `metro` tick, `[$1-x(` `d: 5-x`). Constant
+   arguments (a box's constant atoms, a constant symbol) make a constant symbol by item 1's rule. One run-time
+   argument `$k` (referenced any number of times in the symbol) is bounded by the queue's domain analysis
+   (`makefilename.rs`'s probe generations, `MkKind::DollSym` per message and atom; `symvals.rs` `pd_name_ids` runs
+   it for a patch with a fed box holding such a symbol, `dollsym.rs` `pd_dollsym_arg_box`): a float the analysis
+   bounds to one value is that value's `%g` text, a constant; a run-time symbol (an id) is a lookup on the id over
+   the ids it is bounded to (at most 4096), each id's realised string interned at compile time, so the output is an
+   id of the queue's symbol table (docs/DESIGN-symbols.md section 1) that `print`, `sel`, `route`, `symbol` ... take
+   as any run-time symbol. Refused by name: a float that may take more than one value ("message atom `$1-x`
+   realised from `$1`, a run-time float the queue's interval analysis does not bound to one value (its `%g` text over
+   a range of floats), is not supported on the run-time queue": the `%g` text of an open set of floats is
+   docs/DESIGN-symbols.md Q6, which keeps run-time float formats refused; a counter's float is one), an id from an
+   open set or whose realised string `print` would escape, two different run-time arguments in one symbol, and a
+   reference past the incoming message (item 2's `dollsym_range_refusal`, checked before `pd_dollar_posts` pads the
+   arguments; a bang into the box names no argument). A dollar-symbol destination keeps
+   `DOLLSYM_DEST_QUEUE_REFUSAL` ("a `;` message whose destination is a dollar symbol (`$1-NAME`) is not supported on
+   the run-time queue ..."). Item 4's constants are not dollar symbols there. hvcc mode keeps the message-atom
+   refusal.
 6. **Not lowered.** A load-time `resize` of a table something reads stays refused as before (a constant `;` part's too:
    `prims.rs`'s second-writer refusal of `array size` / `tabread` over it), so a row cannot print the new size.
 7. **Tests.** `control/dollsym_tests.rs` (the rule, an argument, two dollars in one symbol, the float text, a
@@ -4829,8 +4844,11 @@ loadbang schedule, at the loadbang instant and at the dispatches of the build th
    arguments into `print`, a destination into `[r 7-x]`, two abstraction instances each resizing its `$0` table, one
    from a `del` bang), `exact` + `trace` vs libpd in both pd modes. A message box's `$0`: the `dollar_zero_*` tests
    (the constants, a whole `$0`, `$0-x`, `pre$0`, `$0-$1` on the static route, the queue's values and its refusal of
-   `$0-$1`, the `;` receiver, hvcc mode) and `tests/cases/msgdollar0.mk` (`pmd0_*`: at load, mixed with `$1`, from a
-   `metro` on the queue, a `;` receiver).
+   `$0-$1` fed a bang, the `;` receiver, hvcc mode) and `tests/cases/msgdollar0.mk` (`pmd0_*`: at load, mixed with
+   `$1`, from a `metro` on the queue, a `;` receiver). The queue's dollar symbols (item 5): the `*_on_the_queue` and
+   `*_are_refused` tests of `dollsym_tests.rs` (a one-valued float, a run-time symbol, an open float, two run-time
+   arguments) and `tests/cases/emsg.mk` (`emsg_e_*`, `emsg_f_*`, `emsg_g_*`: `[f 5]` into `[$0-$1(` and `[$1-x(`,
+   a run-time symbol into `[$1-x $0-$1(`, each from a `metro`).
 8. **A `$N` past the incoming message** (`$2` of a one-atom message). Pd's `binbuf_eval` (case `A_DOLLAR`, ~722-737) posts
    `error: $N: argument number out of range` for a message box and uses the float 0, one post per such atom in the
    message's order, then sends the message. In libpd and pdlang mode both routes do the same: on the static
@@ -5534,3 +5552,20 @@ hvcc mode keeps every refusal. Unit tests: `control/lstpd_tests.rs`, `control/ls
 `control/lsqueue_tests.rs` (a bang through a receive or a trigger, `get`), `listprep_cl0_tests.rs` (the split point)
 and `lower/queue_delivery_tests.rs` `pd_list_store_send_runtime_list`; the suite's `tests/cases/lstpd.mk`,
 `tests/cases/lssend.mk` and `tests/cases/lsqueue.mk`, `exact` + `trace` vs libpd in both pd modes.
+
+## 104. An empty message box, libpd / pdlang mode
+
+Pd's message box evaluates its binbuf for every message it takes (`src/g_text.c` at f009fd8d `message_bang`,
+`message_float`, `message_symbol`, `message_list`, `message_anything`, ~407-430: `binbuf_eval(x->m_text.te_binbuf,
+&x->m_messresponder.mr_pd, ac, av)`); an empty binbuf has no atoms, so `binbuf_eval` (`src/m_binbuf.c` ~588) sends
+nothing and posts nothing (libpd: `[loadbang] -> [t b b]` into an empty box -> `[print X]` beside `[1( -> [print Y]`
+prints only `Y: 1`; the same from a `metro`, its bang, `[f 3]`'s float, a list and `[foo 4(`). In libpd and pdlang
+mode both routes do the same: the static schedule (`sim.rs`, the message box's send once the body is substituted:
+an empty message returns with nothing sent; `Sim::pd_range_posts` has posted nothing, the body holding no `$N`) and
+the run-time queue (`qsim.rs` `QSim::send_msg_box`: a box with no local message and no `;` part returns with nothing
+sent), so the box's outlet makes no queue cell and no statement. A `set` into the box keeps its own method (the box
+then holds the new atoms). hvcc mode keeps the refusal
+"an empty message box is not supported" for a fed box (`refused`); an unfed one builds with hvcc's warning, as before
+(`tests/cases/ctlvec.mk` `ctlvec-test-empty_message-hvcc`). Tests: `control/emsg_tests.rs` (a bang, a float and a list
+on each route, hvcc mode) and `tests/cases/emsg.mk` (`emsg_a_*` at load, `emsg_b_*` / `emsg_c_*` / `emsg_d_*` from a
+`metro`), `exact` + `trace` vs libpd in both pd modes.

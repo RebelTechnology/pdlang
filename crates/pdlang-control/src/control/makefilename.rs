@@ -653,7 +653,7 @@ pub(crate) fn pd_mkfn_shape_refusal(nodes: &[Node]) -> Option<(&Node, &'static s
 
 /// Does `s` need `atom_string`'s escapes (src/m_atom.c), which the queue's `print` of a run-time symbol does not
 /// write?
-fn needs_escape(s: &str) -> bool {
+pub(in crate::control) fn needs_escape(s: &str) -> bool {
     let b = s.as_bytes();
     b.iter().enumerate().any(|(i, c)| {
         matches!(c, b';' | b',' | b'\\' | b' ')
@@ -663,12 +663,14 @@ fn needs_escape(s: &str) -> bool {
 
 /// The kinds of run-time input the analysis bounds: a float (into an integer conversion), an id (into `%s`), or the
 /// id that names a send's target (the send-name switches of symvals.rs: part `k` of a message box's `;` parts, 0 for
-/// a `send` or a `value`).
+/// a `send` or a `value`), or the run-time argument a message box's dollar symbol is realised from (dollsym.rs: atom
+/// `a` of the box's message `m`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum MkKind {
     F,
     Id,
     Name(u16),
+    DollSym(u16, u16),
 }
 
 /// The intervals of each box's run-time inputs, from the last probe generation ([`mkfn_domains`]).
@@ -685,12 +687,12 @@ pub(crate) struct MkSim {
 }
 
 /// One box's lookup: its table, the integer (or id) of entry 0, the entries and whether one is the empty string.
-struct MkTab {
-    t: u32,
-    lo: i64,
-    len: usize,
-    min_id: u32,
-    max_id: u32,
+pub(in crate::control) struct MkTab {
+    pub(in crate::control) t: u32,
+    pub(in crate::control) lo: i64,
+    pub(in crate::control) len: usize,
+    pub(in crate::control) min_id: u32,
+    pub(in crate::control) max_id: u32,
     has_empty: bool,
 }
 
@@ -746,7 +748,7 @@ pub(crate) fn mkfn_domains(
 }
 
 /// The integers `(int) f` takes for every non-NaN `f` of `iv` (None: open, NaN or past `lim`).
-pub(super) fn int_span(iv: &Iv, lim: f64) -> Option<(i64, i64)> {
+pub(in crate::control) fn int_span(iv: &Iv, lim: f64) -> Option<(i64, i64)> {
     if iv.nan || iv.empty() || !(iv.lo > -lim - 1.0 && iv.hi < lim) {
         return None;
     }
@@ -916,7 +918,7 @@ impl<'a> QSim<'a> {
     /// A probe generation's recording of a run-time input `v` of box `node` (module doc): the value, read from the
     /// box's recording table so the analysis finds it, and the output id it stands for (the interval of the ids
     /// of the box's table when its domain is known, otherwise any value).
-    pub(super) fn mkfn_probe(
+    pub(in crate::control) fn mkfn_probe(
         &mut self,
         node: usize,
         kind: MkKind,
@@ -961,7 +963,7 @@ impl<'a> QSim<'a> {
 
     /// The table of box `node`'s strings `strs` (entry `k` the string of input `lo + k`) under its format `fk`,
     /// registered once per box and format.
-    fn mkfn_table(
+    pub(in crate::control) fn mkfn_table(
         &mut self,
         n: &Node,
         kind: MkKind,

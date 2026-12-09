@@ -3094,6 +3094,12 @@ impl<'a> Sim<'a> {
         let (mut m, past) = substitute(n, &body, msg, self.patch.compat.follows_pd())?;
         self.pd_range_posts(n, msg.len(), past, cur, ops)?;
         if m.is_empty() {
+            // libpd / pdlang mode: any message into an empty box is `binbuf_eval` of an empty binbuf
+            // (src/g_text.c `message_bang` / `message_float` / `message_list`, src/m_binbuf.c): nothing is
+            // sent and nothing posted.
+            if self.patch.compat.follows_pd() {
+                return Ok(());
+            }
             return Err(cerr(n, "an empty message box is not supported"));
         }
         if pd {
