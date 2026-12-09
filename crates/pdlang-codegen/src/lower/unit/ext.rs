@@ -28,8 +28,10 @@
 //! zero). The shim keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
 //! `pdlang_init`, and it keeps one global state: a process holds one ctx with externals.
 //!
-//! Messages into a unit's inlets are decided before the walk ([`ext_unit_inlets`]): a float is the inlet's constant
-//! signal, anything else would be a method call of the C class and is refused.
+//! Messages into a unit's inlets are decided before the walk ([`ext_unit_inlets`]): a float into a signal inlet is the
+//! inlet's constant signal; a message that is not a float into the main inlet, and any message into a control inlet, is
+//! a call of the C class's method, which the run-time queue makes between two `perform` calls, as Pd runs a message
+//! before the next DSP tick ([`is_call_edge`]).
 
 use super::UnitPlan;
 use crate::lower::{
@@ -42,17 +44,11 @@ use inkwell::AddressSpace;
 use pdlang_control::control::{ext_boxes, ext_class, ExtClass, Let, QExtClock};
 use pdlang_front::pdparse::{sig_src_node, Arg, Edge, Node, NodeKind};
 
-/// Is `name` a mixed class: a unit the run-time queue's `ExtCall` also calls (`avg~`: a control outlet)?
-fn is_mixed(name: &str) -> bool {
-    ext_class(name).is_some_and(ExtClass::is_mixed)
-}
-
 /// The descriptor of the external class `name`, when `patch`'s mode follows Pd (hvcc mode has no externals) and the
 /// lowering builds the class as a unit: a descriptor (built in, or loaded from `--ext-path`) with a signal let
 /// ([`ExtClass::is_unit`]). The unit's inlets and outlets are the descriptor's signal inlets and outlets in order, and
-/// there is no outlet emission from `perform`. All have only signal lets but the mixed ones (`avg~`: a control outlet
-/// the run-time queue's `ExtCall` drives). A message method of the class is not callable here ([`ext_unit_inlets`]) but
-/// for the `bang` of a mixed class.
+/// there is no outlet emission from `perform`. All have only signal outlets but the mixed ones (`avg~`: a control outlet
+/// the run-time queue's `ExtCall` drives). A message method of the class is called by the queue ([`is_call_edge`]).
 pub(in crate::lower) fn lowered_class(patch: &Patch, name: &str) -> Option<&'static ExtClass> {
     if !patch.compat.follows_pd() {
         return None;
@@ -91,38 +87,59 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
     }
 }
 
-/// Is `e` a call of a mixed class's method: a message into inlet 0 of an `avg~` that is a bang, or whose type is not known
-/// at build time (a receive, a `sel`, a `t b`)? It stays an edge into the box, which the run-time queue turns into the
-/// class's method call ([`pdlang_control::control::QStmt::ExtCall`]: a bang is `bang`, and a float that arrives is dropped,
-/// as Pd does for a class with no float method); no constant signal comes of it. A message that is provably a float (a
-/// number in a message box, a number box) is the inlet's constant signal as for every unit, and one that provably is
-/// another message is refused by [`ext_unit_inlets`].
+/// Is `e` a call of a method of the unit it goes into, an edge the run-time queue turns into the class's method call
+/// ([`pdlang_control::control::QStmt::ExtCall`]) instead of the inlet's constant signal? It stays an edge into the box;
+/// the queue picks the method by Pd's rules, posts Pd's `no method` line for a message the class has none for, and
+/// refuses what it does not build, naming the class. A call edge comes from a source that is no signal object and is:
+///
+/// * any message into a control inlet of the unit (a `floatinlet_new` inlet, `c:float`: the queue's write into the
+///   object; an inlet that forwards a selector);
+/// * a message into the main signal inlet that is provably not a float (a `clear` or `set 2` message box, a bang from a
+///   `loadbang`): Pd's main signal inlet takes a float as its scalar and any other message as a method call. A class
+///   whose main inlet has a float method (`change~`) is not called there: every message into it is refused;
+/// * for a mixed class (`avg~`), also a message into the main inlet whose type is not known at build time (a receive, a
+///   `sel`, a `t b`): a float that arrives is dropped, as Pd does for a class with no float method.
+///
+/// A message that is provably a float (a number in a message box, a number box) is the inlet's constant signal as for
+/// every unit, and so is one of unknown type into a unit that is not mixed. A message that is not a float into a signal
+/// inlet past the first is refused by [`ext_unit_inlets`].
 fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
-    let Some(dst) = patch.node(e.dst_node) else {
+    let Some(cls) = patch
+        .node(e.dst_node)
+        .filter(|d| d.kind == NodeKind::Object)
+        .and_then(|d| lowered_class(patch, &d.name))
+    else {
         return false;
     };
-    if e.dst_inlet != 0 || !is_mixed(&dst.name) {
+    let Some(s) = patch.node(e.src_node).filter(|s| !sig_src_node(s)) else {
         return false;
+    };
+    match cls.inlets.get(e.dst_inlet) {
+        Some(Let::Control(_)) => true,
+        // a main inlet with a float method (`change~`) takes no call: [`ext_unit_inlets`] refuses every message into it
+        Some(Let::Signal) if e.dst_inlet == 0 && !cls.methods.iter().any(|m| m == "float") => {
+            let msg_box = s.kind == NodeKind::Placeholder && s.name == "msg";
+            match non_float_message(s, e.src_outlet) {
+                Some(_) => true,
+                None => {
+                    cls.is_mixed()
+                        && !(msg_box || (s.kind == NodeKind::Placeholder && s.name == "floatatom"))
+                }
+            }
+        }
+        _ => false,
     }
-    patch.node(e.src_node).is_some_and(|s| {
-        if sig_src_node(s) {
-            return false;
-        }
-        let msg_box = s.kind == NodeKind::Placeholder && s.name == "msg";
-        match non_float_message(s, e.src_outlet) {
-            Some(what) => what == "a bang" || (msg_box && s.body == ["bang"]),
-            None => !(msg_box || (s.kind == NodeKind::Placeholder && s.name == "floatatom")),
-        }
-    })
 }
 
 /// libpd / pdlang mode: the control edges into the signal inlets of a lowered external. Pd's rule (`inlet_float` and
 /// `obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines 126-131 and 929-946): a float into a signal inlet sets that
 /// inlet's scalar, the constant signal it reads when no signal is connected. That holds for the main inlet
 /// (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)`, so a float into any inlet is the same
-/// message-driven `sig~` the FFT units get (`control::insert_binop_vars`). Any other message is a method call of the
-/// C external (`bob~`'s `saturation`, `clear`), which needs the control seam: it is refused here, naming the class.
-/// A float into an inlet that also has a signal connection is left as it is for the control check's own refusal.
+/// message-driven `sig~` the FFT units get (`control::insert_binop_vars`). Any other message into the main inlet is a
+/// method call of the C external (`bob~`'s `saturation`, `clear`): its edge stays, for the run-time queue
+/// ([`is_call_edge`]). One into a signal inlet past the first is refused here, naming the class. A float into an inlet
+/// that also has a signal connection is refused here too, with the control check's own text (a mixed class keeps the
+/// edge, whose float the queue drops).
 ///
 /// A class whose main inlet has a float method (the descriptor's `methods` holds `float`: `change~`, `overdrive~`,
 /// `mstosamps~`, `sampstoms~`) runs its signal path only. There a float is not the inlet's constant signal but a call of
@@ -187,11 +204,30 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                         src.name, src.index, n.name, n.index, n.name
                     ));
                 }
+                // a non-float into the main inlet is a call edge; into a signal inlet past the first, Pd's inlet takes
+                // only a float or a signal (`inlet_wrong` posts `inlet: expected 'signal' ...` for anything else)
                 if let Some(what) = non_float_message(src, e.src_outlet) {
                     return Err(format!(
-                        "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: {} is not a float, \
-                         so it is a method call of the C external, and methods of C externals are not lowered yet",
+                        "control: message edge from `{}` (node {}) into `{}` (node {}) inlet {}: {} is not a float, and \
+                         a signal inlet of a C external past the first takes only a float or a signal (Pd posts \
+                         `inlet: expected 'signal'`), which is not lowered in libpd / pdlang mode",
                         src.name, src.index, n.name, n.index, inlet, what
+                    ));
+                }
+            }
+            // a float beside a signal connection: no lowering sets the scalar of an inlet a signal reads, and the box is
+            // a call target of the queue once anything calls it, so the control check's own text is given here (a
+            // mixed class keeps its edge, whose float the queue drops)
+            if control > 0 && control != into.len() && !cls.is_mixed() {
+                if let Some(e) = into
+                    .iter()
+                    .find(|e| patch.node(e.src_node).is_some_and(|s| !sig_src_node(s)))
+                {
+                    let src = patch.node(e.src_node).map_or("", |s| s.name.as_str());
+                    return Err(format!(
+                        "control: message edge from `{}` (node {}) into the signal-only object `{}` (node {}) inlet {}: \
+                         a message edge into a signal-only object is not supported",
+                        src, e.src_node, n.name, n.index, inlet
                     ));
                 }
             }
@@ -705,34 +741,63 @@ mod tests {
         assert_eq!(ext_unit_inlets(&hv).expect("unchanged").nodes.len(), 5);
     }
 
+    /// noise~ and `<msg>` (sent by a `loadbang`) into inlet 0 of `<class>`, into `dac~`.
+    fn msg_into(class: &str, msg: &str) -> String {
+        format!(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n{};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 1 0;\n",
+            msg, class
+        )
+    }
+
     #[test]
-    fn a_method_message_into_a_lowered_external_is_refused_naming_the_class() {
-        let cases = [
-            (
-                "bob~",
-                "#X msg 0 20 saturation 3;",
-                "the message `saturation 3`",
-            ),
-            ("bob~", "#X msg 0 20 1 2;", "the message `1 2`"),
-            ("bob~", "#X msg 0 20 bang;", "the message `bang`"),
-            ("lrshift~ 1", "#X msg 0 20 clear;", "the message `clear`"),
-        ];
-        for (class, msg, what) in cases {
-            let src = format!(
-                "#N canvas 0 0 450 300 12;\n#X obj 0 0 noise~;\n{};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
-                msg, class
-            );
-            let name = class.split(' ').next().unwrap();
-            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                let e = module_text(&src, mode).expect_err("refused");
-                assert!(
-                    e.contains(&format!("into `{}` (node 2) inlet 0", name))
-                        && e.contains(what)
-                        && e.contains("methods of C externals are not lowered yet"),
-                    "{}",
-                    e
+    fn a_method_message_into_the_main_inlet_of_a_unit_is_a_call_or_pds_no_method_post() {
+        let sat = method_of("bob~", "saturation");
+        let clear = method_of("bob~", "clear");
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            // a method of the class: one call of instance 0 with its float arguments, beside the unit's perform
+            for (msg, call) in [
+                ("#X msg 0 20 saturation 3;", (0, sat, 1)),
+                ("#X msg 0 20 clear;", (0, clear, 0)),
+            ] {
+                let ir = module_text(&msg_into("bob~", msg), mode).expect("lowers");
+                assert_eq!(ext_calls(&ir), vec![call], "{} {}", msg, mode_name(mode));
+                assert_eq!(
+                    function(&ir, "pdlang_process")
+                        .matches("@pdlang_ext_perform(")
+                        .count(),
+                    1
                 );
             }
+            // no method for it (bob~ has no bang, lrshift~ no clear): no call, Pd's post
+            for (class, msg, post) in [
+                ("bob~", "#X msg 0 20 bang;", "bob~: no method for 'bang'"),
+                (
+                    "lrshift~ 1",
+                    "#X msg 0 20 clear;",
+                    "lrshift~: no method for 'clear'",
+                ),
+            ] {
+                let ir = module_text(&msg_into(class, msg), mode).expect("lowers");
+                assert!(ext_calls(&ir).is_empty(), "{} {}", class, msg);
+                let words: Vec<&str> = post.split(' ').collect();
+                assert!(
+                    words.iter().all(|w| ir.contains(w)),
+                    "{} {}: {}",
+                    class,
+                    msg,
+                    post
+                );
+            }
+            // a list of floats into the main signal inlet (Pd's `obj_list` spreads it over the scalars) is refused
+            let e = module_text(&msg_into("bob~", "#X msg 0 20 1 2;"), mode).expect_err("refused");
+            assert!(
+                e.contains("`bob~` (node 2)")
+                    && e.contains(
+                        "a float or a list of floats into the main signal inlet of a C external"
+                    ),
+                "{}",
+                e
+            );
         }
         // a bang from a source object, and a symbol from a trigger, into the right inlet
         for (src_obj, why) in [("loadbang", "a bang"), ("t b s", "a symbol")] {
@@ -842,18 +907,49 @@ mod tests {
     }
 
     #[test]
-    fn a_message_into_zerox_is_refused_naming_the_class() {
-        // `set` is a method of the C class (a message), which the seam does not call
-        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 set 2;\n#X obj 0 60 pfxzerox~;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n";
+    fn a_set_into_zerox_is_a_call_of_its_method() {
+        // `set 2` is the `set(f)` method of the C class: a call on the run-time queue, its argument the float
+        let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 set 2;\n#X obj 0 60 pfxzerox~;\n#X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 3 1;\n#X connect 4 0 1 0;\n";
+        fixtures();
+        let set = method_of("pfxzerox~", "set");
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-            let e = module_text(src, mode).expect_err("refused");
-            assert!(
-                e.contains("into `pfxzerox~` (node 2) inlet 0")
-                    && e.contains("the message `set 2`")
-                    && e.contains("methods of C externals are not lowered yet"),
-                "{}",
-                e
-            );
+            let ir = module_text(src, mode).expect("lowers");
+            assert_eq!(ext_calls(&ir), vec![(0, set, 1)], "{}", mode_name(mode));
+        }
+    }
+
+    /// The shim's method index of `sel` in the class `name` (0..=4 the slots, `5 + i` the `i`-th table entry).
+    fn method_of(name: &str, sel: &str) -> u32 {
+        let c = ext_class(name).expect("has a descriptor");
+        let i = c
+            .methods
+            .iter()
+            .filter(|m| !["bang", "float", "symbol", "list", "anything"].contains(&m.as_str()))
+            .position(|m| m == sel)
+            .unwrap_or_else(|| panic!("{} has no method {}", name, sel));
+        5 + i as u32
+    }
+
+    /// Each `pdlang_ext_call_f(..., inst, method, nargs, ...)` of a printed module: `(inst, method, nargs)`.
+    fn ext_calls(ir: &str) -> Vec<(u32, u32, u32)> {
+        ir.lines()
+            .filter(|l| l.contains("call i32 @pdlang_ext_call_f("))
+            .map(|l| {
+                let ints: Vec<u32> = l
+                    .split("i32 ")
+                    .skip(1)
+                    .filter_map(|s| s.split([',', ')']).next()?.trim().parse().ok())
+                    .collect();
+                (ints[0], ints[1], ints[2])
+            })
+            .collect()
+    }
+
+    fn mode_name(mode: CompatMode) -> &'static str {
+        if mode == CompatMode::Libpd {
+            "libpd"
+        } else {
+            "pdlang"
         }
     }
 
@@ -946,8 +1042,11 @@ mod tests {
         }
     }
 
+    /// A message no method of the class answers (these classes have only `signal` and `dsp`) calls nothing: the queue
+    /// posts Pd's `<class>: no method for '<selector>'` line.
     #[test]
-    fn a_method_message_into_an_audio_batch_class_is_refused_naming_the_class() {
+    fn a_message_an_audio_batch_class_has_no_method_for_is_pds_post() {
+        fixtures();
         for (class, msg) in [
             ("pfxclip~", "clear"),
             ("pfxclip~", "hz"),
@@ -956,18 +1055,19 @@ mod tests {
             ("pfxdown~", "lo 0.5"),
         ] {
             let src = format!(
-                "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n",
+                "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 {};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n#X connect 4 0 1 0;\n",
                 msg, class
             );
+            let sel = msg.split(' ').next().unwrap();
             for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                let e = module_text(&src, mode).expect_err("refused");
+                let ir =
+                    module_text(&src, mode).unwrap_or_else(|e| panic!("{} {}: {}", class, msg, e));
+                assert!(ext_calls(&ir).is_empty(), "{} {}", class, msg);
                 assert!(
-                    e.contains(&format!("into `{}` (node 2) inlet 0", class))
-                        && e.contains(&format!("the message `{}`", msg))
-                        && e.contains("methods of C externals are not lowered yet"),
-                    "{}: {}",
+                    ir.contains(&format!("{}:", class)) && ir.contains(&format!("'{}'", sel)),
+                    "{} {}",
                     class,
-                    e
+                    msg
                 );
             }
         }
@@ -1119,28 +1219,40 @@ mod tests {
         );
     }
 
+    /// A bang or `set 1` into a class with no method for it (`delta~` and `phasewrap~` have only `signal` and `dsp`) is
+    /// Pd's no-method post; a list of floats into the main signal inlet stays refused, naming the class.
     #[test]
-    fn a_message_that_is_not_a_float_into_a_signal_only_unit_is_refused_naming_the_class() {
+    fn a_message_that_is_not_a_float_into_a_signal_only_unit_is_a_post_or_refused_naming_the_class()
+    {
+        fixtures();
         for class in ["pfxdelta~", "pfxwrap~"] {
-            for (msg, what) in [
-                ("#X msg 0 20 bang;", "the message `bang`"),
-                ("#X msg 0 20 set 1;", "the message `set 1`"),
-                ("#X msg 0 20 1 2;", "the message `1 2`"),
-            ] {
-                let src = format!(
-                    "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n{};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            let src = |msg: &str| {
+                format!(
+                    "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n{};\n#X obj 0 60 {};\n#X obj 0 90 dac~;\n#X obj 0 120 loadbang;\n#X connect 0 0 2 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 4 0 1 0;\n",
                     msg, class
-                );
-                for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-                    let e = module_text(&src, mode).expect_err("refused");
+                )
+            };
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                for (msg, sel) in [
+                    ("#X msg 0 20 bang;", "'bang'"),
+                    ("#X msg 0 20 set 1;", "'set'"),
+                ] {
+                    let ir = module_text(&src(msg), mode).expect("lowers");
+                    assert!(ext_calls(&ir).is_empty(), "{} {}", class, msg);
                     assert!(
-                        e.contains(&format!("into `{}` (node 2) inlet 0", class))
-                            && e.contains(what)
-                            && e.contains("methods of C externals are not lowered yet"),
-                        "{}",
-                        e
+                        ir.contains(&format!("{}:", class)) && ir.contains(sel),
+                        "{} {}",
+                        class,
+                        msg
                     );
                 }
+                let e = module_text(&src("#X msg 0 20 1 2;"), mode).expect_err("refused");
+                assert!(
+                    e.contains(&format!("`{}` (node 2)", class))
+                        && e.contains("a float or a list of floats into the main signal inlet"),
+                    "{}",
+                    e
+                );
             }
         }
     }
@@ -1499,9 +1611,13 @@ mod tests {
             }
             let ir = module_text(&src("#X msg 0 120 0.5"), mode).expect("lowers");
             assert_eq!(ir.matches("@pdlang_ext_call_f(").count(), 0);
-            let e = module_text(&src("#X msg 0 120 symbol x"), mode).expect_err("refused");
+            // a `loadbang` sends the symbol message
+            let sym = src("#X msg 0 120 symbol x;\n#X obj 0 150 loadbang;\n#X connect 5 0 4 0");
+            let e = module_text(&sym, mode).expect_err("refused");
             assert!(
-                e.contains("into `pfxavg~` (node 1) inlet 0") && e.contains("is not a float"),
+                e.contains(
+                    "`pfxavg~` (node 1): a message into a C external other than a bang, a float"
+                ),
                 "{}",
                 e
             );

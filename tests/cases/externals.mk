@@ -282,13 +282,16 @@ p250_zzz_core_control-libpd p250_zzz_core_control-pdlang: golden/libpd/p250_zzz_
 	exact $@ $^
 	trace $@ $^
 
-# A method call of a C external with signal outlets is refused: `saturation 3` into bob~, `clear` into lrshift~, each
-# from a [loadbang] message.
-p250_k_refused_symbol-libpd p250_k_refused_symbol-pdlang:
-	refused $@ $^ 'is a method call of the C external, and methods of C externals are not lowered yet'
+# A method call of a C external with signal outlets, from a [loadbang] message, on the run-time queue: `saturation 3`
+# into bob~, and `clear` into lrshift~, which has no `clear` method (Pd's post `lrshift~: no method for 'clear'`, in
+# the trace). More shapes: cases/xmeth.mk.
+p250_k_refused_symbol-libpd p250_k_refused_symbol-pdlang: golden/libpd/p250_k_refused_symbol.out
+	exact $@ $^
+	trace $@ $^
 
-p250_l_refused_lrshift-libpd p250_l_refused_lrshift-pdlang:
-	refused $@ $^ 'is a method call of the C external, and methods of C externals are not lowered yet'
+p250_l_refused_lrshift-libpd p250_l_refused_lrshift-pdlang: golden/libpd/p250_l_refused_lrshift.out
+	exact $@ $^
+	trace $@ $^
 
 # pextlib: the patches a user links with the C externals library of externals/build.sh (docs/USER-GUIDE.md "C
 # externals"): lrshift~ 5 on a phasor~, lrshift~ -3 on a noise~, lrshift~ 1 on a phasor~ times a sig~, and a choice

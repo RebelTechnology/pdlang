@@ -170,8 +170,8 @@ fn the_default_rules_pick_the_method() {
     assert_eq!(m(&[s("add"), f(1.0), f(2.0)]), Ok(Some((5, 2))));
     assert_eq!(m(&[s("clear")]), Ok(Some((6, 0))));
     assert_eq!(m(&[s("print")]), Ok(Some((7, 0))));
-    // a symbol, a selector the class lacks and a symbol argument are refused
-    assert_eq!(m(&[s("frob"), f(1.0)]), Err(PD_EXT_MSG_REFUSAL));
+    // a selector the class lacks calls nothing (Pd's no-method post); a symbol argument and a symbol are refused
+    assert_eq!(m(&[s("frob"), f(1.0)]), Ok(None));
     assert_eq!(m(&[s("add"), s("x")]), Err(PD_EXT_MSG_REFUSAL));
     assert_eq!(m(&[f(1.0), s("x")]), Err(PD_EXT_MSG_REFUSAL));
     drop(p);
@@ -264,7 +264,7 @@ fn a_feedback_path_into_the_same_instance_is_refused_by_name() {
 
 #[test]
 fn a_symbol_or_an_unknown_selector_is_refused_naming_the_class() {
-    for msg in ["symbol hello", "frob 1"] {
+    for msg in ["symbol hello", "add x"] {
         let e = refusal(&pt(&chain(msg), CompatMode::Libpd));
         assert!(
             e.contains("`choice`") && e.contains(PD_EXT_MSG_REFUSAL),
@@ -1668,7 +1668,7 @@ fn a_list_of_two_or_more_floats_into_pfxscale_is_refused_by_name() {
 fn a_symbol_message_and_a_symbol_creation_argument_of_pfxscale_are_refused_by_name() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
         // (`float x` never reaches the box: its message box's responder drops it with Pd's bad-arguments post.)
-        for msg in ["symbol x", "foo", "foo 1", "list a b"] {
+        for msg in ["symbol x", "list a b"] {
             let e = refusal(&pt(&chain_of("pfxscale", msg), mode));
             assert!(
                 e.contains("`pfxscale`") && e.contains(PD_EXT_MSG_REFUSAL),
