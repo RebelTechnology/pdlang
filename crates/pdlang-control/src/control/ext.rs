@@ -225,6 +225,10 @@ pub struct InletScalar {
     pub default: f64,
     /// A lower bound the constructor raises a smaller argument to (`downsamp~` keeps its factor at 1 or more).
     pub min: Option<f64>,
+    /// The value is the constructor's own, which the descriptor does not say how to compute (`<inlet>=ctor`: `rand.f~`
+    /// truncates its arguments): the shim gives the inlet that value at run time when nothing reaches it. `arg` is
+    /// `None`, `last` false and `default` 0.
+    pub ctor: bool,
 }
 
 /// How many messages one call of a method sends from one outlet.
@@ -316,9 +320,13 @@ impl ExtClass {
     }
 
     /// The scalar signal inlet `inlet` holds for these creation atoms, or `None` when the constructor gives that inlet
-    /// none (it reads 0). A symbol where the record wants a number gives the default: the box is refused elsewhere.
+    /// none (it reads 0) or when only the constructor knows it ([`ExtClass::ctor_scalar`]). A symbol where the record
+    /// wants a number gives the default: the box is refused elsewhere.
     pub fn inlet_scalar(&self, inlet: usize, args: &[Arg]) -> Option<f64> {
-        let s = self.inlet_scalars.iter().find(|s| s.inlet == inlet)?;
+        let s = self
+            .inlet_scalars
+            .iter()
+            .find(|s| s.inlet == inlet && !s.ctor)?;
         let given = if s.last {
             args.last()
         } else {
@@ -331,6 +339,14 @@ impl ExtClass {
             },
             _ => s.default,
         })
+    }
+
+    /// Is the scalar of signal inlet `inlet` the constructor's own (`<inlet>=ctor`), a value the compiler cannot compute,
+    /// so that the shim supplies it to the inlet when nothing reaches it?
+    pub fn ctor_scalar(&self, inlet: usize) -> bool {
+        self.inlet_scalars
+            .iter()
+            .any(|s| s.inlet == inlet && s.ctor)
     }
 
     /// The let kinds the shim's `pdlang_ext_new` compares an instance against: one letter per let, `s` a signal
@@ -438,7 +454,8 @@ impl ExtClass {
 }
 
 /// Parse the `inlet_scalars` value: entries `<inlet>=arg<i>:<default>`, `<inlet>=arg<i>:<default>:min<m>`,
-/// `<inlet>=arglast:<default>[:min<m>]` and `<inlet>=const:<value>`. Each inlet must be a signal inlet of the class,
+/// `<inlet>=arglast:<default>[:min<m>]`, `<inlet>=const:<value>` and `<inlet>=ctor` (a value only the constructor
+/// knows). Each inlet must be a signal inlet of the class,
 /// listed once, and an argument must be a float the constructor's types list (any position for an `A_GIMME`
 /// constructor); `arglast` needs an `A_GIMME` constructor or one whose every type is a float.
 fn parse_inlet_scalars(
@@ -450,7 +467,7 @@ fn parse_inlet_scalars(
     for entry in v.split_whitespace() {
         let malformed = || {
             format!(
-                "malformed entry `{}` (expected `<inlet>=arg<i>:<default>[:min<m>]`, `<inlet>=arglast:<default>[:min<m>]` or `<inlet>=const:<value>`)",
+                "malformed entry `{}` (expected `<inlet>=arg<i>:<default>[:min<m>]`, `<inlet>=arglast:<default>[:min<m>]`, `<inlet>=const:<value>` or `<inlet>=ctor`)",
                 entry
             )
         };
@@ -463,7 +480,9 @@ fn parse_inlet_scalars(
         let (inlet, rest) = entry.split_once('=').ok_or_else(malformed)?;
         let inlet = inlet.parse::<usize>().map_err(|_| malformed())?;
         let parts: Vec<&str> = rest.split(':').collect();
+        let ctor = parts == ["ctor"];
         let (arg, last, default, min) = match parts.as_slice() {
+            ["ctor"] => (None, false, 0.0, None),
             ["const", value] => (None, false, number(value)?, None),
             [a, default] | [a, default, _] if a.starts_with("arg") => {
                 let min = match parts.get(2) {
@@ -543,6 +562,7 @@ fn parse_inlet_scalars(
             last,
             default,
             min,
+            ctor,
         });
     }
     Ok(out)

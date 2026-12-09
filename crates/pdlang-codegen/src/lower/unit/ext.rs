@@ -170,9 +170,11 @@ fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
 /// unit class, which only a method sends from.
 ///
 /// The scalar a constructor gave an inlet (the descriptor's `inlet_scalars`: `maximum~ 5` compares with 5) is what Pd's
-/// inlet reads until a signal or a float arrives, and the shim drops it at run time. So an inlet nothing reaches, whose
-/// scalar is not 0, gets a constant `sig~` of it, and the `sig~` a float message drives starts at it instead of 0; an
-/// inlet with a signal connection ignores the scalar, as Pd does.
+/// inlet reads until a signal or a float arrives. So an inlet nothing reaches, whose scalar is not 0, gets a constant
+/// `sig~` of it, and the `sig~` a float message drives starts at it instead of 0; an inlet with a signal connection
+/// ignores the scalar, as Pd does. A scalar the descriptor gives as the constructor's own (`<inlet>=ctor`, a value the
+/// compiler cannot compute) is supplied by the shim to an inlet nothing reaches ([`emit_init`]); a float into such an
+/// inlet is refused here, naming the class and the inlet.
 /// hvcc mode, and a patch with no such box, are returned unchanged.
 pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> {
     if !patch.compat.follows_pd() {
@@ -252,6 +254,24 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
                         src, e.src_node, n.name, n.index, inlet
                     ));
                 }
+            }
+            // a scalar only the constructor knows (`<inlet>=ctor`): the shim gives an inlet nothing reaches that value
+            // ([`emit_init`]), but the `sig~` a float would drive cannot start at it
+            if control > 0 && cls.ctor_scalar(inlet) {
+                let src = into
+                    .iter()
+                    .filter_map(|e| patch.node(e.src_node))
+                    .find(|s| !sig_src_node(s))
+                    .map_or(String::new(), |s| {
+                        format!("`{}` (node {})", s.name, s.index)
+                    });
+                return Err(format!(
+                    "control: message edge from {} into `{}` (node {}) inlet {}: the scalar the constructor of `{}` \
+                     gives that inlet is not known at compile time (its descriptor's `inlet_scalars` entry \
+                     `{}=ctor`), so a float into it, which the inlet would read from that scalar until the float \
+                     arrives, is not lowered in libpd / pdlang mode; a signal connection or none is",
+                    src, n.name, n.index, inlet, n.name, inlet
+                ));
             }
             // the scalar the constructor gave the inlet: what the message-driven `sig~` starts at, or the constant
             // signal of an inlet nothing reaches
@@ -356,6 +376,30 @@ pub(in crate::lower) fn emit_perform<'ctx>(
     }
 }
 
+/// The let kinds `pdlang_ext_new_floats` is given for the box `e` (the descriptor's, [`ExtClass::let_kinds`]), with a
+/// `k` in place of the `s` of each signal inlet whose scalar is the constructor's own (`<inlet>=ctor`) and that no edge
+/// reaches: the shim fills that inlet's input vector with the scalar the inlet holds before each `perform`, the constant
+/// signal Pd reads at an unconnected signal inlet (`obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines 929-946).
+fn shim_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
+    let Some(cls) = lowered_class(patch, &e.class) else {
+        return e.in_lets.clone();
+    };
+    e.in_lets
+        .char_indices()
+        .map(|(k, c)| {
+            let reached = patch
+                .edges
+                .iter()
+                .any(|d| d.dst_node == e.node && d.dst_inlet == k);
+            if c == 's' && cls.ctor_scalar(k) && !reached {
+                'k'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the shim cannot take as floats, is
@@ -452,7 +496,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
             str_ptr(&e.class, "class").into(),
             i32t.const_int(e.creation.len() as u64, false).into(),
             args_ptr.into(),
-            str_ptr(&e.in_lets, "in").into(),
+            str_ptr(&shim_in_lets(patch, e), "in").into(),
             str_ptr(&e.out_lets, "out").into(),
         ];
         builder
@@ -524,7 +568,8 @@ mod tests {
 
     /// The fixture unit classes these tests read, the built-in ones after them: every class the lowering builds as a
     /// unit here.
-    const UNITS: [&str; 15] = [
+    const UNITS: [&str; 16] = [
+        "pfxctor~",
         "pfxavg~",
         "pfxpeakamp~",
         "pfxzerox~",
@@ -1464,6 +1509,38 @@ mod tests {
                 .any(|e| (e.src_node, e.dst_node, e.dst_inlet) == (1, var.index, 0)));
             module_text(float, mode).expect("lowers");
         }
+    }
+
+    /// `pfxctor~`'s inlet 2 holds the constructor's own scalar (`2=ctor`): no `sig~` is added for it, and the box's
+    /// `in_lets` mark it `k` when nothing reaches it, so the shim fills it; a signal into it keeps `s`, and a float into
+    /// it is refused, naming the class and the inlet.
+    #[test]
+    fn a_ctor_scalar_inlet_nothing_reaches_is_filled_by_the_shim() {
+        let in_lets = |src: &str, mode| {
+            let ir = module_text(src, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+            let at = ir.find("@ext0.in = ").expect("the in_lets string");
+            let line = &ir[at..at + ir[at..].find('\n').unwrap()];
+            line[line.find("c\"").unwrap() + 2..line.rfind("\\00").unwrap()].to_string()
+        };
+        let signal = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 20 phasor~ 3;\n#X obj 0 60 pfxctor~ 2;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 2;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        let float = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X msg 0 20 0.5;\n#X obj 0 60 pfxctor~ 2;\n#X obj 0 90 dac~;\n#X connect 0 0 2 0;\n#X connect 1 0 2 2;\n#X connect 2 0 3 0;\n#X connect 2 0 3 1;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            // inlet 1 is argument 0 as before; inlet 2 gets no `sig~`
+            let q = ext_unit_inlets(&parsed(&one_box("pfxctor~ 2 0.3"), mode)).expect("accepted");
+            assert_eq!(consts_into(&q, 1), vec![(1, 2.0)]);
+            assert_eq!(in_lets(&one_box("pfxctor~ 2 0.3"), mode), "ssk");
+            assert_eq!(in_lets(&one_box("pfxctor~"), mode), "ssk");
+            assert_eq!(in_lets(signal, mode), "sss");
+            let e = module_text(float, mode).expect_err("refused");
+            assert!(
+                e.contains("message edge from `msg` (node 1) into `pfxctor~` (node 2) inlet 2")
+                    && e.contains("`2=ctor`"),
+                "{}",
+                e
+            );
+        }
+        // a class with no `ctor` entry keeps the descriptor's kinds
+        assert_eq!(in_lets(&one_box("pfxclip~ 1 2"), CompatMode::Pdlang), "sss");
     }
 
     #[test]

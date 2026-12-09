@@ -278,17 +278,26 @@ One `key value` pair per line, the key padded to 19 columns; the file has no com
 **`inlet_scalars`** (optional). A constructor can give a signal inlet its first scalar value with `pd_float((t_pd *)x->x_inlet, f)`
 (`maximum~ 5` compares with 5 until a signal or a float arrives: Pd reads an unconnected signal inlet as the constant signal of
 its scalar, `obj_findsignalscalar`, `src/m_obj.c` at f009fd8d lines 126-131 and 929-946). The shim keeps the last float a signal
-inlet received (its description prints `inlet_scalar <inlet> <value>`, for the generator and the host driver only; at run time
-nothing reads it), and the generator derives the line by running the constructor with no arguments, with two argument vectors
+inlet received (its description prints `inlet_scalar <inlet> <value>`, for the generator and the host driver; at run time it
+fills only a `ctor` inlet, below), and the generator derives the line by running the constructor with no arguments, with two argument vectors
 that differ at every position, with each prefix of the first, and with one argument held at values below 1. An entry is
 `<inlet>=arg<i>:<default>`: the inlet's scalar is creation argument `i` (the default is its value when the argument is absent: 0 for
 `maximum~`, but 1 and 24 for `degrade~`'s ratio and bit depth); `:min<m>` after it is a lower bound the constructor applies
 (`downsamp~` keeps its factor at 1 or more); `<inlet>=arglast:<default>[:min<m>]` is the last creation argument whatever its
 position, or the default with none (`glide~` and `smooth~` read every float they are given and keep the last: `glide~ 5 20` glides
-over 20 ms); `<inlet>=const:<value>` is a value the arguments do not change. A value the runs do not
-explain (the argument times two, a clamp from above) refuses the class, so a recorded line is a measured one. `control/ext.rs`
-validates it: the inlet must be a signal inlet of the class and listed once, the argument must be a float the creation types list (any
-position for an `A_GIMME` constructor; for `arglast` an `A_GIMME` constructor or one of floats only), the numbers finite.
+over 20 ms); `<inlet>=const:<value>` is a value the arguments do not change. These four are the compiler's to compute: an inlet
+nothing reaches whose scalar is not 0 gets a constant `sig~` of it, and the `sig~` a float drives starts at it
+(`lower/unit/ext.rs`, `ext_unit_inlets`). A value the runs do not explain (the argument truncated, as `rand.f~`'s bounds by
+`atom_getintarg`, or times two, a clamp from above, an inlet whose index moves with an argument, as `xfade~`'s mix inlet with
+its channel count) is `<inlet>=ctor`: the constructor's own. The compiler cannot compute it, so the shim supplies it: for a `ctor`
+inlet no edge reaches, `emit_init` passes a `k` in place of its `s` in the let kinds of `pdlang_ext_new_floats`, and the shim
+fills that inlet's input vector with the scalar the inlet holds before each `perform` (Pd's `dsp_add_scalarcopy` of an
+unconnected inlet's scalar, `src/d_ugen.c` lines 900-910). A signal into a `ctor` inlet replaces it, as in Pd; a float into one
+is refused, naming the class and the inlet, since the `sig~` it drives could not start at the scalar. An inlet the constructor
+makes only for some arguments (past the inlets of the no-argument instance, the shape the descriptor records) gets no entry.
+`control/ext.rs` validates the line: the inlet must be a signal inlet of the class and listed once, the argument must be a float
+the creation types list (any position for an `A_GIMME` constructor; for `arglast` an `A_GIMME` constructor or one of floats only),
+the numbers finite.
 
 **`sends`** (optional; written for every class with no signal let and a fixed let shape). The control seam (2.6) runs each of a class's
 arms at most once per call, so a class whose call sends more than one message cannot be lowered until the descriptor says how many.
@@ -619,7 +628,10 @@ and the queue calls the list method or posts that line (2.5's unit-call bullet).
 constructor that gives it one (`pd_float` on the inlet it made) has it recorded in the descriptor's `inlet_scalars` (1.4), and the
 lowering, not the shim, makes it the inlet's constant signal: an inlet nothing reaches whose scalar is not 0 gets a `sig~` of it, and
 the message-driven `sig~` of a float message into the inlet starts at it (`lower/unit/ext.rs` `ext_unit_inlets`), so a signal or a
-float that arrives replaces it as in Pd. The module keeps the rule that nothing calls the shim for control values at run time.
+float that arrives replaces it as in Pd. A scalar the descriptor records as the constructor's own (`<inlet>=ctor`, 1.4) is the
+one the shim keeps: for such an inlet nothing reaches, the let kinds the module passes mark it `k`, and `pdlang_ext_perform`
+fills its input vector with the inlet's scalar before the perform chain runs, every block, as Pd copies it. The module keeps the
+rule that nothing calls the shim for control values at run time.
 
 ### 2.5 The signal seam
 
@@ -654,8 +666,9 @@ unit. Two additions the external needs and
   `[loadbang]` call before the first tick. Refused, naming the class: a message that is not a float into a signal inlet past
   the first (`ext_unit_inlets`: Pd's `inlet_wrong` posts `inlet: expected 'signal'`), a float or list of floats that reaches
   a `CLASS_MAINSIGNALIN` main inlet from a message box that also calls a method (`PD_EXT_UNIT_FLOAT_REFUSAL`: Pd's scalar), a
-  float beside a signal connection there (the control check's `signal-only object` text), and 2.6's refusals (a symbol argument:
-  `set foo`).
+  float beside a signal connection there (the control check's `signal-only object` text), a float into an inlet whose scalar
+  is the constructor's own (`<inlet>=ctor`, 1.4: the `sig~` it drives could not start at that scalar), and 2.6's refusals (a
+  symbol argument: `set foo`).
 - **A main inlet with a float method** (the descriptor's `methods` holds `float`: in Pd a float there is a call, not a
   signal): `ext_unit_inlets` refuses any edge into inlet 0 of such a class that is not a signal ("the main inlet of `<class>`
   has a float method, which a message would call, and the float method of a C external is not lowered yet"), and an edge

@@ -121,6 +121,8 @@ struct _clock { t_pd *owner; t_method fn; double settime, unit; int inst, used, 
 typedef struct {
     t_class *cls; t_pd *obj; int live, inert, posted_full, nsigin, nsigout, nsig, chain_n;
     t_sample *const *vecs; t_signal sig[MAX_SIG]; t_int chain[CHAIN_WORDS];
+    /* per signal input, the inlet whose scalar fills it before each perform (a `k` in the caller's `in_lets`), or 0 */
+    t_inlet *fill[MAX_SIG];
     int n_alloc_perform, n_emit_perform, n_clocks, posted_shape;
     const char *refusal;
 } inst_t;
@@ -1283,8 +1285,36 @@ static void do_new(void *p)
     k->result = 1;
 }
 
+/* Do the caller's let kinds `want` match the instance's `got`? A `k` in `want` is a signal inlet (`s`) the caller
+ * connects nothing to and whose scalar the shim supplies (fill_inlets). */
+static int lets_match(const char *want, const char *got)
+{
+    for (; *want && *got; want++, got++)
+        if (*want != *got && !(*want == 'k' && *got == 's')) return 0;
+    return !*want && !*got;
+}
+/* For each `k` of `in_lets`, the inlet record whose scalar fills that signal input before each perform: Pd reads an
+ * unconnected signal inlet as the constant signal of its scalar (src/m_obj.c at f009fd8d, obj_findsignalscalar, and
+ * the dsp_add_scalarcopy of src/d_ugen.c lines 900-910, a copy every block), which the constructor may have set
+ * (`pd_float` on the inlet it made) */
+static void fill_inlets(inst_t *in, const char *in_lets)
+{
+    t_inlet *i = ((t_object *)in->obj)->ob_inlet;
+    int p = 0, j = 0;
+    if (in->cls->firstin) {
+        if (in_lets[0] == 's' || in_lets[0] == 'k') j++;
+        p = 1;
+    }
+    for (; i && in_lets[p] && j < MAX_SIG; i = i->next, p++)
+        if (in_lets[p] == 's' || in_lets[p] == 'k') {
+            if (in_lets[p] == 'k') in->fill[j] = i;
+            j++;
+        }
+}
+
 /* Create an instance. `in_lets` / `out_lets` (or NULL) are the let kinds the caller compiled against; a difference
- * leaves the instance inert (every later call is a no-op, its outputs are zero) and counts in pdlang_ext_failed(). */
+ * leaves the instance inert (every later call is a no-op, its outputs are zero) and counts in pdlang_ext_failed(). A
+ * `k` in `in_lets` is a signal inlet the caller connects nothing to: the shim fills its input with the inlet's scalar. */
 int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets, const char *out_lets)
 {
     struct call k;
@@ -1313,10 +1343,10 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     for (j = 0; j < S.noutlets; j++)
         if (S.outlets[j].inst == id && S.outlets[j].owner != (t_object *)in->obj) in->refusal = "outlet_new on another object";
     lets(in, ins, outs);
-    if ((in_lets && strcmp(in_lets, ins)) || (out_lets && strcmp(out_lets, outs)) || in->refusal) {
+    if ((in_lets && !lets_match(in_lets, ins)) || (out_lets && strcmp(out_lets, outs)) || in->refusal) {
         say(1, "pdlang: %s: let shape differs from its descriptor (inlets %s, outlets %s)", cls, ins, outs);
         in->inert = 1; S.failed++;
-    }
+    } else if (in_lets) fill_inlets(in, in_lets);
     return id;
 }
 /* pdlang_ext_new with float creation arguments, so a caller names no t_atom layout. At most 64 are passed on. */
@@ -1407,11 +1437,14 @@ void pdlang_ext_perform(int inst)
 {
     struct call k;
     inst_t *in;
-    int i;
+    int i, s;
     if (pdlang_ext_inert(inst)) return;
     in = &S.insts[inst];
     k.a = inst;
     if (!in->chain_n) return;
+    for (i = 0; i < in->nsigin; i++)
+        if (in->fill[i])
+            for (s = 0; s < S.blk; s++) in->sig[i].s_vec[s] = in->fill[i]->scalar;
     if (!run_frame(M_PERFORM, inst, do_perform, &k))
         for (i = in->nsigin; i < in->nsig; i++) memset(in->sig[i].s_vec, 0, (size_t)S.blk * sizeof(t_sample));
 }
