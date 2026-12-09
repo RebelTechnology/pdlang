@@ -1887,6 +1887,15 @@ pub(super) fn emit_block_loop<'ctx>(
                         cache.insert(vcf_coef_key(*slot, j), ld(*w + j, "seg.qvcf"));
                     }
                 }
+                // The last segment's done-connected tabplay~ players (`unit::emit_tick_loop`): each one's phase before
+                // this sample's step, after the first segment applied the tick's commands.
+                for (k, (_, slot, _)) in g.sig_tabpd.iter().enumerate() {
+                    tabpd_ph0.push(super::eval::tabsig::tabplay_phase(
+                        builder,
+                        lops[*slot].ym_ptr,
+                        &format!("tpd{}_ph0", k),
+                    ));
+                }
             }
             if seg.last() {
                 let now1 = builder
