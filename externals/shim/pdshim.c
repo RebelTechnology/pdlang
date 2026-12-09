@@ -1,7 +1,8 @@
 /* pdshim.c: the part of Pd's m_pd.h API (Pd 0.56-5, vendored unmodified in externals/include/m_pd.h) that a compiled
  * external calls, implemented over fixed pools. There is no malloc: every table lives in the one `struct shim` below,
- * and getbytes / resizebytes / freebytes are served from its fixed heap. Functions Pd's m_pd.h declares that a class
- * must not use here (GUI, files, threads, named state, malloc, stdio, the wall clock) are deliberately not defined, so a
+ * and getbytes / resizebytes / freebytes, and an external's own malloc / calloc / realloc / free (renamed to
+ * `pdlang_ext_malloc` ... when it is compiled), are served from its fixed heap. Functions Pd's m_pd.h declares that a class
+ * must not use here (GUI, files, threads, named state, stdio, the wall clock) are deliberately not defined, so a
  * class that calls one fails to resolve it and the descriptor generator names that symbol as its refusal cause.
  *
  * Plain C99: string.h, stdarg.h, setjmp.h, vsnprintf, math.h only. With -DPDSHIM_NO_STDIO (the Cortex-M build) the one

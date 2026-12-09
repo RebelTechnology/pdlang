@@ -116,6 +116,7 @@ extlib:
 	@mkdir -p $(BUILD)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $(EXT_LIB_FILES)
 	@sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib
+	@$(CC) -std=c99 -O1 -Wall -Werror -I $(TESTS)/../externals/include -o $(BUILD)/test_pdshim_objects $(TESTS)/../externals/test_pdshim_objects.c -lm && $(BUILD)/test_pdshim_objects > $(BUILD)/test_pdshim_objects.log || { cat $(BUILD)/test_pdshim_objects.log; echo "extlib: FAIL externals/test_pdshim_objects.c"; exit 1; }; tail -n 1 $(BUILD)/test_pdshim_objects.log
 
 clean:
 	rm -rf $(BUILD)
