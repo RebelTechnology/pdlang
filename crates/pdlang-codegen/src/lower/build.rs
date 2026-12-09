@@ -4660,16 +4660,18 @@ fn bgm_units<'ctx>(
     // input (with its store into the queue cells a control `tabread` reads, `root_tabsend_stores`) is a sink of the
     // last segment, so each tick's point lands after every segment read the last tick's. A `tabsend~` inside a region
     // is placed by the canvas's own loop (`unit/region.rs` `tab_rings`); one in a canvas below a tick is refused there.
-    // An `s~` / `throw~` block ring and a `tabplay~` are not carried: a ring of a node other than a `tabsend~`.
-    let s_rings = sigs
-        .blk_sends
-        .iter()
-        .any(|s| patch.node(*s).is_none_or(|n| n.name != "tabsend~"));
+    // A root `s~` / `throw~` block ring and its `r~` / `catch~` follow the same order (`sendrecv.rs`: a `ReadKind::Alias` /
+    // `Sum2` read, or a `PdSum` element of a throw Pd runs first, is the sender's input, evaluated in the reader's
+    // segment; a `ReadKind::Block` read, or a `PdSum` element of a throw Pd runs after the `catch~`, is a
+    // `Signal::VarRead`, a seeded leaf the first segment loads from the sender's ring, `abi.rs`), and the ring's input is
+    // a sink of the last segment (`blk_inputs`). A ring read and its sender in a canvas of another block size are
+    // refused before this (`unit/region.rs`).
     // A message-driven `tabwrite~` is a sink of the last segment: it stages the tick's stores there and commits them
     // at the tick's last sample, after the units ran, so a reader the units' loops evaluate sees the table as it stood
     // at the tick's start (Pd's order for a reader sorted before its writer, which `tabw_writer` checks).
-    if s_rings || !sigs.sig_tabpd.is_empty() {
-        unsupported.push("table writers or `tabreceive~`");
+    // A `tabplay~` whose done outlet is connected (`QueuePlan::tabp_dones`) is not carried.
+    if !sigs.sig_tabpd.is_empty() {
+        unsupported.push("a `tabplay~` whose done outlet is connected");
     }
     let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
     // (a `vsnapshot~` and a `print~` are named below, not as a generic signal -> control object)

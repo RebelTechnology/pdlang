@@ -41,12 +41,6 @@ fn plan_of(text: &str, mode: CompatMode) -> unit::TabPlanView {
         .expect("a cut tick was planned")
 }
 
-fn refusal(text: &str, mode: CompatMode) -> String {
-    let ctx = Context::create();
-    let r = build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|_| ());
-    r.expect_err("refused")
-}
-
 /// `osc~ 440 -> tabsend~ ts` and `tabreceive~ ts -> *~ 0.1 -> dac~` right, the unit into `*~ 0.1 -> dac~` left; the
 /// receiver created after the sender (`rfirst` false) or before it.
 fn beside(rfirst: bool) -> String {
@@ -208,31 +202,6 @@ fn a_sender_storing_into_queue_cells_stores_in_the_last_segment() {
         assert_eq!(
             plan_of(&t, mode),
             two([&[(r, true)], &[(w, false)]], [&[], &[r]]),
-            "{:?}",
-            mode
-        );
-    }
-}
-
-/// An `s~` / `r~` block ring beside the unit is not carried by a cut tick: refused with the text the table writers
-/// share (`osc~ 440 -> s~ x`, `r~ x -> *~ 0.1 -> dac~` right).
-#[test]
-fn a_block_send_beside_the_unit_keeps_its_refusal() {
-    let t = format!(
-        "{}#X obj 20 80 osc~ 440;\n#X obj 20 110 s~ x;\n#X obj 20 140 r~ x;\n#X obj 20 170 *~ 0.1;\n\
-         #X obj 20 200 *~ 0.1;\n#X obj 20 230 dac~;\n#X obj 20 260 r pin;\n#X connect 1 0 6 0;\n#X connect 6 0 7 0;\n\
-         #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 7 1;\n",
-        HEAD
-    );
-    let b = node_of(&parsed(&t, CompatMode::Libpd), "block~");
-    for mode in MODES {
-        assert_eq!(
-            refusal(&t, mode),
-            format!(
-                "block~ (node {}) is a block unit, and a patch with a block unit does not build table writers or \
-                 `tabreceive~` yet",
-                b
-            ),
             "{:?}",
             mode
         );
