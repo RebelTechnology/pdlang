@@ -186,9 +186,9 @@ pub(super) fn feed_total_bound(targets: &[QTarget], d: u32) -> Option<u32> {
 // finite total holds whatever the timing. Two periodic feeders are refused by the rules themselves (each bounds a
 // delay fed by one delay), and a sum above 8 by the flush walk (`bq_delay_bounds`).
 
-/// The two parts of `d`'s feed ([`feed_total_bound`]'s section above): the messages the finitely-run targets ever
-/// schedule on `d`, and the plan with every `Sched(d)` of those targets removed, for a timing rule's bound on what
-/// the other targets keep pending. `None` when no target of either kind schedules on `d`, or when a finitely-run
+/// The two parts of `d`'s feed (the section above): the messages the finitely-run targets ever schedule on `d`, and
+/// the plan with every `Sched(d)` of those targets removed, for a timing rule's bound on what the other targets keep
+/// pending. The rule: `d`'s pending count is at most the first plus that timing bound. `None` when no target of either kind schedules on `d`, or when a finitely-run
 /// target's `Sched(d)` sits in an external's arm (where this does not remove it).
 pub(super) fn split_feed(targets: &[QTarget], d: u32) -> Option<(u32, Vec<QTarget>)> {
     fn strip(body: &[QStmt], d: u32) -> Option<Vec<QStmt>> {

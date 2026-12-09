@@ -370,8 +370,15 @@ loadbang-started `del`s, one re-armed once). That count takes target 0 (the load
 target once per message scheduled to it and a host, `env~` or GUI target as run any number of times; a feeder that
 reaches itself (a self-rearming `del`, a `metro`) or a schedule in a loop or a procedure leaves it unbounded. A
 message pending at any time was scheduled before it, and a flush or `stop` only sends pending messages early, so the
-count bounds the box whatever the timing. One fed more than 8, or bounded by neither, is refused
-(`QUEUE_PD_SLOTS_REFUSAL`); hvcc mode keeps its 8-slot proof. The pending-bound fixed point
+count bounds the box whatever the timing. A box fed both by such finitely-run bodies and by one periodic source (a
+`metro`, a `del` that re-arms itself) takes the sum of two parts (`control/bounds.rs` `split_feed`;
+`tests/cases/pfdel.mk` rows `pfm_*`): the messages the finitely-run bodies ever schedule on it, counted as above, and
+the smallest bound a timing rule proves on the plan holding only the other feeders' schedules on it (every schedule
+on it from a finitely-run body removed), read without its flushes as above. Each pending message was scheduled by one
+kind of feeder, and the removed statements only add messages to the box, so the periodic feeder's schedules keep at
+most the rule's bound pending in the plan too. A box with two periodic feeders (no timing rule bounds a delay fed by
+two delays), or one whose sum, a total or a timing bound is above 8, is refused (`QUEUE_PD_SLOTS_REFUSAL`); hvcc mode
+keeps its 8-slot proof. The pending-bound fixed point
 counts its rounds only for the delays that are not capped (a capped delay's count is the cap by construction):
 `(max(cap, 8) + 1)` rounds per such delay, plus 2. The counting walk gives up past `PEND_WALK_CAP_PD` (4096) pending
 on one delay, or past 16 times the cap when that is larger (`pend_walk_cap_pd`: 65536 at a cap of 4096, where 4096

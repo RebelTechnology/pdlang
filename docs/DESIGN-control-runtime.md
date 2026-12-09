@@ -2560,7 +2560,13 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
    message scheduled to it, a host, `env~` or GUI target any number of times; a target that reaches itself through
    its feeders, or a schedule in a loop or a procedure, leaves it unbounded): a pending message was scheduled before,
    and a flush only sends pending ones early, so a `pipe` or `makenote` fed from loadbang-started `del`s is bounded
-   (docs/DESIGN-delay.md; hvcc mode keeps its refusal). Above the cap, or with no bound, the delay
+   (docs/DESIGN-delay.md; hvcc mode keeps its refusal). A flushed delay fed both by such finitely-run targets and by
+   a periodic feeder (a `metro`, a self-rearming `del`) takes the finite targets' feed total plus the smallest bound a
+   timing rule proves on the plan with every `Sched` of the delay in a finitely-run target removed (`bounds.rs`
+   `split_feed`, `build_queue.rs` `bq_split_feed_bound`), read without its flushes (`flush_dropped`), when the sum is
+   at most 8: every pending message came from one kind of feeder, and the removed schedules change nothing the rule
+   reads about the periodic one. Two periodic feeders (no timing rule takes a delay fed by two delays) or a sum above 8
+   stay refused. Above the cap, or with no bound, the delay
    keeps a capped pool of the cap's slots (`delay-pool-cap`, docs/DESIGN-delay.md section 11), or, flushed, the patch
    is refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text, naming the cap in force; hvcc mode keeps
    `QUEUE_SLOTS_REFUSAL` for a flushed delay and caps every other at hvcc's 8, dropping silently). Every pool that fitted
