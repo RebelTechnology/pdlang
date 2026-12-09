@@ -11,7 +11,7 @@
 #     target dir and builds), each at the same absolute path as on the host, and also at its other spellings
 #     through a symlink (its physical path, and that path under the symlinked prefix of $HOME or $PWD, e.g.
 #     /home/u for /local/home/u: `spellings` below), so a path in either spelling works inside
-#   * the persistent cargo build cache $PDLANG_CARGO_CACHE when set (read-write, same path; its cargo_home
+#   * the persistent cargo build cache $PDLANG_CARGO_CACHE when set (read-write, at every spelling as above; its cargo_home
 #     and target replace the scratch ones, see use_cache_target and cached_run below)
 #   * the hvcc oracle checkout $PDLANG_HVCC_SRC (read-only)
 #   * the FascinationMachine corpus $PDLANG_FM_SRC (read-only; `ci/run.sh fm` and the FascinationMachine
@@ -22,7 +22,7 @@
 #     `-fmath=host` OWL map, harness/inexact/build_owl_hostmath.sh; skipped with a note when unset or absent)
 #   * the hvcc reference store $PDLANG_REFCACHE_DIR (read-write; created when missing; not mounted
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
-#   * the shared golden cache $PDLANG_GOLDEN_CACHE when set (read-write, at the same path; created when missing;
+#   * the shared golden cache $PDLANG_GOLDEN_CACHE when set (read-write, at every spelling as above; created when missing;
 #     tests/README.md "Golden cache"): the suite's goldens are symbolic links into it, which resolve alike on the
 #     host and in the container. The container also gets PDLANG_GOLDEN_CACHE. Unset: not mounted, with a note.
 #   * the externals library repos, each read-only and skipped with a note when unset or absent: the cyclone library
@@ -90,7 +90,7 @@ CYCLONE_SRC="${PDLANG_CYCLONE_SRC:-}"
 ELSE_SRC="${PDLANG_ELSE_SRC:-}"
 BENCH_SRC="${PDLANG_BENCH_SRC:-}"
 # The persistent cargo build cache (PDLANG_CARGO_CACHE, an absolute host path, e.g. for a
-# shared gate runner): when set, it is mounted read-write at the same path, the cargo home is
+# shared gate runner): when set, it is mounted read-write at each spelling of its path, the cargo home is
 # $PDLANG_CARGO_CACHE/cargo_home and `run`'s default target dir is $PDLANG_CARGO_CACHE/target (see
 # use_cache_target), so builds are incremental across sessions and worktrees. Unset: both in scratch.
 CARGO_CACHE="${PDLANG_CARGO_CACHE:-}"
@@ -374,14 +374,14 @@ run () {
   else
     echo "ci/container.sh: note: benchmark scripts PDLANG_BENCH_SRC=${BENCH_SRC:-(unset)} absent, not mounted" >&2
   fi
-  local cache=()
-  [ -n "$CARGO_CACHE" ] && cache=(-v "$CARGO_CACHE:$CARGO_CACHE")
-  # The worktree and the scratch, READ-WRITE, each at every spelling of its path (spellings): a path written
-  # through the other side of a symlink (/local/home/... for /home/...) names the same directory inside.
-  local root_mounts=() scratch_mounts=()
+  # The worktree, the scratch and the cargo cache, READ-WRITE, each at every spelling of its path (spellings): a
+  # path written through the other side of a symlink (/local/home/... for /home/...) names the same directory inside.
+  local root_mounts=() scratch_mounts=() cache=()
   mapfile -t root_mounts < <(mount_spellings "$ROOT")
   mapfile -t scratch_mounts < <(mount_spellings "$SCRATCH_DIR")
-  # The shared golden cache, READ-WRITE at its host path (an absolute path; created when missing).
+  [ -n "$CARGO_CACHE" ] && mapfile -t cache < <(mount_spellings "$CARGO_CACHE")
+  # The shared golden cache, READ-WRITE at every spelling of its host path (an absolute path; created when missing):
+  # a golden's symbolic link names it by the spelling of the run that made it.
   local gcache=()
   if [ -n "${PDLANG_GOLDEN_CACHE:-}" ]; then
     case "$PDLANG_GOLDEN_CACHE" in
@@ -389,7 +389,7 @@ run () {
       *) echo "ci/container.sh: PDLANG_GOLDEN_CACHE must be an absolute path, not '$PDLANG_GOLDEN_CACHE'" >&2; exit 2 ;;
     esac
     mkdir -p "$PDLANG_GOLDEN_CACHE"
-    gcache=(-v "$PDLANG_GOLDEN_CACHE:$PDLANG_GOLDEN_CACHE")
+    mapfile -t gcache < <(mount_spellings "$PDLANG_GOLDEN_CACHE")
     envs+=(-e "PDLANG_GOLDEN_CACHE=$PDLANG_GOLDEN_CACHE")
   else
     # Noted as the other unset inputs are: a detached run whose shell lacks it renders every golden again.

@@ -7,6 +7,7 @@
 #   * a CARGO_TARGET_DIR under no mount still exits 2 before docker, naming the mounts;
 #   * the default target dir is SCRATCH_DIR's own, unchanged;
 #   * an unset PDLANG_GOLDEN_CACHE is noted on stderr, a set one mounted and passed in without the note;
+#   * the golden cache and PDLANG_CARGO_CACHE are mounted at every spelling, as the scratch is;
 #   * a command argument naming an absolute path under no mount is noted, once per argument, and the command run.
 # The layout is a temporary directory `T` with `real/` and `link -> real`, a symlinked worktree `wl` -> the
 # repository root, and a fake `docker` that prints its argv one per line.
@@ -97,6 +98,14 @@ run_case gcache "$ROOT_PHYS" "$CS" "$T/real/h" "$T/link/s" - "PDLANG_GOLDEN_CACH
 expect gcache 0 "$T/real/g:$T/real/g" "PDLANG_GOLDEN_CACHE=$T/real/g"
 grep -q "PDLANG_GOLDEN_CACHE unset" "$T/gcache.err" && fail "gcache: an unset note with the cache set"
 
+# 9. The golden cache and the cargo cache, each spelt through the link: mounted at both spellings (as the scratch
+#    is), so a golden's link or a target path written the other way resolves inside.
+mkdir -p "$T/real/g2" "$T/real/cc"
+run_case gcache-link "$ROOT_PHYS" "$CS" "$T/link/h" "$T/link/s" - "PDLANG_GOLDEN_CACHE=$T/link/g2"
+expect gcache-link 0 "$T/link/g2:$T/link/g2" "$T/link/g2:$T/real/g2" "PDLANG_GOLDEN_CACHE=$T/link/g2"
+run_case ccache-link "$ROOT_PHYS" "$CS" "$T/link/h" "$T/link/s" "$T/link/s/t_c" "PDLANG_CARGO_CACHE=$T/link/cc"
+expect ccache-link 0 "$T/link/cc:$T/link/cc" "$T/link/cc:$T/real/cc"
+
 # 8. Command arguments naming a path the container lacks: one note each (bare, `--opt=`, `NAME=`), the command
 #    still run; paths under a mount (either spelling of the scratch, the worktree), the
 #    image's own directories and relative or non-path words get none.
@@ -117,4 +126,4 @@ if [ "$fails" -ne 0 ]; then
   echo "ci/test_container_paths.sh: $fails failure(s)"
   exit 1
 fi
-echo "ci/test_container_paths.sh: PASS (8 cases)"
+echo "ci/test_container_paths.sh: PASS (9 cases)"
