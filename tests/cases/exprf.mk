@@ -52,3 +52,9 @@ exf_rsig-libpd exf_rsig-pdlang: golden/libpd/exf_rsig.out
 exf_rsig_m-libpd exf_rsig_m-pdlang: golden/libpd/exf_rsig_m.out
 	exact $@ $^
 	trace $@ $^
+
+# The hvcc-mode refusal probe crates/pdlang-codegen/testdata/sigexpr/probes/p137_msginlet.pd, verbatim: `$v1 + $f2 *
+# 10` (a `$f2` in a scalar subtree) fed 2 at load and 5 later from a `delay` chain, printed through `snapshot~`.
+exf_p137-libpd exf_p137-pdlang: golden/libpd/exf_p137.out
+	exact $@ $^
+	trace $@ $^
