@@ -77,7 +77,10 @@ code lines by tokei. 26 files are over 45 KiB; the largest are `crates/pdlang-co
 
 **Re-measured on 2efa0db5d.** The files are the 110 non-test `.rs` files under `crates/*/src/` and `src/` (not `tests.rs` / `*_tests.rs`, nor the
 two `#[cfg(test)]` modules `lower/abi/test_proc.rs` and `lower/test_send.rs`; inline `#[cfg(test)]` modules inside a
-file are counted, as part 2 did). rust-code-analysis-cli 0.0.25 (`cargo install --locked`, in the image), metrics
+file are counted, as part 2 did). rust-code-analysis-cli 0.0.25 (not in the image: built with the image's cargo into
+the scratch dir, `ci/container.sh run env CARGO_TARGET_DIR=$SCRATCH_DIR/t_rca cargo install --locked
+rust-code-analysis-cli --version 0.0.25 --root $SCRATCH_DIR/tools`, and run as `ci/container.sh run
+$SCRATCH_DIR/tools/bin/rust-code-analysis-cli -m -O json -p <dir> -o <out>`), metrics
 `cognitive.sum`, `cyclomatic.sum`, `loc.sloc`, "over" meaning strictly greater: **3,452 named functions; 227 over
 cognitive complexity 25, 301 over cyclomatic 25, 247 over 100 source lines** (part 2 on 044c6bf6: 3,885; 111 / 127 /
 118). rca 0.0.25 also reports each closure as a function named `<anonymous>` (6,555; 5 / 3 / 3 over the bounds):
