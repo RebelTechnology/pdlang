@@ -423,25 +423,41 @@ refused; it is measured for twenty-one, which are lifted:
   it now takes `ControlPlan::sclock_order`, the same sort at compile time (the sample-clock times are exact constants, so it does
   not depend on the sample rate), and an init loop (`pdlang_ctl_sc_init`, `lower/rt.rs` `sclock_table_init`) fills the state's
   `sts` (the start of the tick that holds each time, the unrolled path's arithmetic) and `ord` from two constant tables. A plan of
-  at most 64 dispatches is built as before, so no earlier row's IR moves. Each dispatch stays one case of the run-time dispatch
-  switch (`lower/abi.rs` `emit_static_dispatch`); at the default level LLVM turns a ramp's cases into a lookup table, so `.text`
-  stays constant and `.rodata` grows by about 16 bytes a tick. A ramp of `[0, 1 T(` into `[line 0 20] -> [sig~] -> [*~]` (`T/20`
-  ticks), release build, best of three:
+  at most 64 dispatches is built as before, so no earlier row's IR moves. In the pd modes the dispatches whose updates have one
+  shape (the same update kinds into the same targets, only the constants differ: a ramp's grain ticks into one `osc~`, `sig~` or
+  `line~`) share one case of the run-time dispatch switch (`lower/abi.rs` `emit_static_dispatch`; `lower/rt.rs` `group_shape`,
+  `group_sets`). A set of at least `DISP_GROUP_MIN` = 8 such dispatches, consecutive or not (two ramps at once interleave their
+  ticks), is one case, reached from the switch's default through two constant `[ndisp x i32]` tables (`ctl_grp_of`, the
+  dispatch's set; `ctl_grp_row`, its row). The case loads the dispatch's constants (a frequency, a value, a ramp time, phase bits)
+  from the set's constant tables (`ctl_grp<g>_c<c>`, one per constant) and computes the rate-dependent words (an `osc~`'s or
+  `phasor~`'s increment, Pd's nticks) at dispatch time from the sample rate (in the ctx ABI a slot of its own, `ctl_grp_sr`), by
+  the arithmetic init uses for a case of its own, so the output is the same bit for bit (`lower/rt/linetab_tests.rs`). A
+  dispatch that prints keeps its own case (its print reports its own sample), and so does every hvcc-mode dispatch (at most 64;
+  hvcc mode's IR does not move). Neither level's code grows with the ticks; `.rodata` grows by about 20 bytes a tick (24 at
+  `-O0`, which keeps a single set's `ctl_grp_of` table). Release build, one run each, `.text` in bytes and the compile time, one switch case a tick (before) and the shared case (now); a ramp of `[0, 1 T(` into `[line 0 20] -> [sig~] ->
+  [*~]` (`T/20` ticks; at the default level LLVM had already turned the cases' stores into a lookup table):
 
-  | ticks | libpd `.text` / `.rodata` / time | pdlang `.text` / `.rodata` / time | libpd `-O0` | pdlang `-O0` |
+  | ticks | libpd before / now | pdlang before / now | libpd `-O0` before / now | pdlang `-O0` before / now |
   |---|---|---|---|---|
-  | 63 | 916 / 9340 / 25 ms | 6180 / 8700 / 59 ms | 1524 / 17 ms | 5956 / 37 ms |
-  | 500 | 964 / 16324 / 34 ms | 3046 / 16472 / 49 ms | 6740 / 56 ms | 6880 / 55 ms |
-  | 1000 | 964 / 24324 / 49 ms | 3046 / 24472 / 64 ms | 12740 / 214 ms | 12880 / 214 ms |
-  | 2000 | 964 / 40324 / 97 ms | 3046 / 40472 / 111 ms | 24740 / 1295 ms | 24880 / 1294 ms |
-  | 4000 | 964 / 72324 / 272 ms | 3046 / 72472 / 279 ms | 48740 / 9404 ms | 48880 / 9391 ms |
+  | 500 | 1418 / 45 ms; 1450 / 34 ms | 2394 / 50 ms; 2442 / 41 ms | 6778 / 61 ms; 794 / 23 ms | 6922 / 62 ms; 954 / 24 ms |
+  | 1000 | 1418 / 60 ms; 1450 / 34 ms | 2394 / 65 ms; 2442 / 42 ms | 12778 / 225 ms; 794 / 24 ms | 12922 / 221 ms; 954 / 24 ms |
+  | 2000 | 1450 / 115 ms; 1498 / 38 ms | 2394 / 114 ms; 2554 / 43 ms | 24778 / 1304 ms; 794 / 26 ms | 24922 / 1303 ms; 954 / 26 ms |
+  | 4000 | 1450 / 292 ms; 1498 / 43 ms | 2394 / 284 ms; 2554 / 47 ms | 48778 / 9409 ms; 794 / 29 ms | 48922 / 9398 ms; 954 / 30 ms |
 
-  (63 ticks is the base's build, unchanged; pdlang mode's `.text` falls past 64 as the unrolled selection goes.) At the default
-  level size and time grow linearly up to 2000 ticks and a little faster past it. At `-O0` `.text` is linear (one switch case a
-  tick) but LLVM's `-O0` back end takes worse than quadratic time on the switch (4000 ticks: 9.4 s), which is what the 4096 bound
-  keeps near 10 s; one switch case for a whole tick chain, walking a compile-time value table, would lift it. A ramp's values in
-  pdlang mode equal libpd mode's over the whole render (rows `pls_l_65` .. `pls_q_longdel`: 65, 100, 300 and 1000 ticks, two long
-  ramps at once, a long ramp beside a `del`, exact and line-exact in both pd modes).
+  and a ramp of `[0, 1 T(` into `[line 0 1] -> [osc~]` (`T` ticks), whose increment words were init-time values, one ctx slot
+  each loaded at `pdlang_process`'s entry, so the cases did not fold:
+
+  | ticks | libpd before / now | pdlang before / now | libpd `-O0` before / now | pdlang `-O0` before / now |
+  |---|---|---|---|---|
+  | 500 | 76714 / 0.61 s; 1530 / 38 ms | 75930 / 0.63 s; 2250 / 41 ms | 79482 / 0.59 s; 970 / 26 ms | 87002 / 0.52 s; 1290 / 26 ms |
+  | 1000 | 139178 / 1.65 s; 1530 / 36 ms | 184570 / 1.84 s; 2250 / 40 ms | 145962 / 2.08 s; 970 / 24 ms | 160154 / 1.57 s; 1290 / 26 ms |
+  | 2000 | 266378 / 5.18 s; 1626 / 38 ms | 334938 / 5.38 s; 2314 / 44 ms | 282026 / 6.65 s; 970 / 26 ms | 292890 / 5.97 s; 1290 / 28 ms |
+  | 4000 | 528010 / 23.7 s; 1626 / 44 ms | 587354 / 17.5 s; 2314 / 47 ms | 559338 / 34.2 s; 970 / 30 ms | 553882 / 31.2 s; 1290 / 31 ms |
+
+  A ramp's values in pdlang mode equal libpd mode's over the whole render (rows `pls_l_65` .. `pls_q_longdel`: 65, 100, 300 and
+  1000 ticks, two long ramps at once, a long ramp beside a `del`; `plt_a_osc1000` .. `plt_d_osc4000`: 1000-tick ramps into an
+  `osc~`'s and a `phasor~`'s frequency (the `phasor~` builds on the run-time queue), two interleaved ramps into two `osc~`s, a
+  4000-tick ramp; exact and line-exact in both pd modes).
   `sel` / `select` / `route` / `spigot` / `moses` (rows p295 / p296, `tests/cases/vanobj.mk`): a match bangs the case
   outlet, a reject sends the input out of the last outlet, `route` sends a list's rest (a lone float's empty rest is a bang) and a bang
   out of its reject outlet, `spigot` passes while its state (creation argument, right inlet) is nonzero, `moses` sends below its

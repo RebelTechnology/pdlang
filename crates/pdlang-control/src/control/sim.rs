@@ -323,9 +323,9 @@ pub(crate) const MAX_DISPATCHES: usize = 64;
 /// `line` (`pdctlline.rs`). Such a plan is built only in the pd modes, whose order is sorted at compile time (libpd
 /// mode's Pd-time table, pdlang mode's sample-clock table past [`MAX_DISPATCHES`], `lower/rt.rs` `build_ctl_rt`),
 /// so its order code is O(1) and its tables O(D) (docs/DESIGN-control-runtime.md, "Long control `line` ramps").
-/// Each dispatch is still one case of the run-time dispatch switch (`lower/abi.rs` `emit_static_dispatch`), which
-/// LLVM's `-O0` back end compiles in worse than quadratic time (4000 dispatches: 9.4 s); the bound keeps a `-O0`
-/// build near 10 s. 4096 ticks are 82 s at Pd's default 20 ms grain.
+/// A ramp's grain ticks share one case of the run-time dispatch switch, its constants in compile-time tables
+/// (`lower/abi.rs` `emit_static_dispatch`, `lower/rt.rs` `DispGroup`), so its code does not grow with the ticks
+/// either; the bound caps the tables. 4096 ticks are 82 s at Pd's default 20 ms grain.
 pub(super) const MAX_LINE_DISPATCHES: usize = 4096;
 
 /// The atoms of a message Pd's `list` objects take by their list method: a bang is the empty list, a leading `list`

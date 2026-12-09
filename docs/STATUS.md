@@ -447,6 +447,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A clock a C external sets in `perform` fires at the next tick start, before that tick's DSP, as one queue node per clock (`peakamp~`) | PASS |
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
 | A C external's `malloc` / `calloc` / `realloc` / `free` on the shim's per-patch heap; freeing a block malloc did not make posts, abandoned | PASS |
+| A C external linking a library's shared source; a table its setup caches in a static, kept across patch starts; a native heap past 64 KB | PASS |
 | An inlet scalar from a C external's last float creation argument, wherever it is (`arglast`: ELSE's `glide~` `smooth~` `drive~` `power~`) | PASS |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
@@ -747,7 +748,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, (libpd / pdlang) | refused |
 | A `set` message box no path of which reaches a table object leaves `tabwrite~` / `tabreceive~` tables as they are (libpd / pdlang) | PASS |
 | Run-time queue (libpd / pdlang): `set` into a message box as Pd's message_set, floats of any count (empty box, bare `set`), sent by a later bang | PASS |
-| Run-time queue (libpd / pdlang): `add*` into a message box; a symbol `set`, or `set` into a box with `$k`, a symbol, `,` `;` or a `send` | refused |
+| Run-time queue (libpd / pdlang): a `set` of constant symbols and floats into a box of floats and symbols, sent as Pd's message_set by a bang | PASS |
+| Run-time queue (libpd / pdlang): `add*` into a message box; a run-time symbol `set`, a `set` via another object, a box with `$k` `,` `;` `send` | refused |
 | Run-time queue (libpd / pdlang): `list append` / `prepend` / `split` right inlet set at run time in the creation atoms' shape, floats in cells | PASS |
 | Run-time queue (libpd / pdlang): a `list append` / `prepend` / `split` right-inlet message of another shape (a run-time length or symbol) | refused |
 | Static schedule (libpd / pdlang): `list store <atoms>` as Pd's stored list; a bang into a bare `list length` / `list split` as Pd's empty list | PASS |
