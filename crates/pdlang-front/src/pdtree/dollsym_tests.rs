@@ -1,6 +1,6 @@
 //! The pd modes' load-time `$` expansion of a box argument holding several dollars ([`resolve_raw_pd`], Pd's
 //! `binbuf_realizedollsym`, src/m_binbuf.c): each `$` takes the longest number after it, a number past the
-//! arguments stays as written. hvcc mode refuses an atom where one `$N` is a prefix of another (`$1` / `$10`).
+//! arguments stays as written, except as an atom's only dollar ([`resolve_raw`]'s `0`). hvcc mode refuses an atom where one `$N` is a prefix of another (`$1` / `$10`).
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -38,9 +38,25 @@ fn a_number_past_the_arguments_stays_as_written() {
     // nothing changes: no replacement
     let root = vec!["1001".to_string()];
     assert_eq!(pd("\\$1-\\$10", &root), None);
-    assert_eq!(pd("\\$1-foo", &root), None);
     // Pd prints the number it read: `$007` past the arguments is `$7`
-    assert_eq!(pd("\\$007-x", &root).as_deref(), Some("\\$7-x"));
+    assert_eq!(pd("\\$007-x-\\$1", &root).as_deref(), Some("\\$7-x-\\$1"));
+}
+
+#[test]
+fn a_single_dollar_past_the_arguments_is_resolve_raws() {
+    // a root `[s \$1-stop]` / `[delwrite~ \$1-d]` keeps a plain name: hvcc's `0`, not Pd's `$1-stop`
+    let root = vec!["1001".to_string()];
+    for raw in ["\\$1-foo", "\\$007-x", "a\\$12"] {
+        assert_eq!(
+            resolve_raw_pd(raw, &root, HvArg::No, true),
+            resolve_raw(raw, &root, HvArg::No, true),
+            "{}",
+            raw
+        );
+    }
+    assert_eq!(pd("\\$1-foo", &root).as_deref(), Some("0-foo"));
+    // in range, the single dollar is the argument's text either way
+    assert_eq!(pd("\\$2-x", &args11()).as_deref(), Some("b-x"));
     // a restore record's missing argument stays refused
     let e = resolve_raw_pd("\\$1-\\$10", &root, HvArg::No, false).unwrap_err();
     assert!(e.ends_with(HV_OBJ_RESTORE_MISSING_ARG), "{}", e);

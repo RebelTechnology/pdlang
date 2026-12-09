@@ -2714,8 +2714,11 @@ fn resolve_raw(
 /// the longest number after it, read as `strtol` reads it (an optional sign, then digits), and becomes that
 /// argument's text; a number past the arguments stays as `\$<number>` (src/m_binbuf.c `binbuf_expanddollsym`
 /// with `tonew` set, `binbuf_realizedollsym`), a `\$` with no number after it stays as it is. So `\$1-\$10` with
-/// eleven arguments is the first's text, `-` and the tenth's, and with none it stays `\$1-\$10`. `missing_ok`
-/// false: a number past the arguments is refused as [`resolve_raw`] refuses it.
+/// eleven arguments is the first's text, `-` and the tenth's, and with none it stays `\$1-\$10`. An atom whose
+/// only `\$<number>` is past the arguments is [`resolve_raw`]'s instead (`0`, where Pd keeps it): a root
+/// `[delwrite~ \$1-d]` or `[s \$1-stop]` is then the plain name `0-d`, which the lowering of a named object takes
+/// (it refuses a name holding a `$`). `missing_ok` false: a number past the arguments is refused as
+/// [`resolve_raw`] refuses it.
 fn resolve_raw_pd(
     raw: &str,
     vals: &[String],
@@ -2737,6 +2740,7 @@ fn resolve_raw_pd(
     }
     let mut out = String::new();
     let mut rest = raw;
+    let (mut refs, mut past) = (0, false);
     while let Some(at) = rest.find("\\$") {
         out.push_str(&rest[..at]);
         let tail = &rest[at + 2..];
@@ -2754,6 +2758,7 @@ fn resolve_raw_pd(
             .min(i64::MAX as i128 + 1);
         let n = if tail.starts_with('-') { -n } else { n };
         let argno = n.clamp(i64::MIN as i128, i64::MAX as i128) as i64 as i32;
+        refs += 1;
         match usize::try_from(argno).ok().and_then(|k| vals.get(k)) {
             Some(v) => out.push_str(v),
             None if !missing_ok => {
@@ -2762,9 +2767,15 @@ fn resolve_raw_pd(
                     raw, argno, HV_OBJ_RESTORE_MISSING_ARG
                 ))
             }
-            None => out.push_str(&format!("\\${}", argno)),
+            None => {
+                past = true;
+                out.push_str(&format!("\\${}", argno))
+            }
         }
         rest = &tail[sign + nd..];
+    }
+    if refs == 1 && past {
+        return resolve_raw(raw, vals, hv_arg, missing_ok);
     }
     out.push_str(rest);
     Ok((out != raw).then_some(out))
