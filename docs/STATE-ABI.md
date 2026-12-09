@@ -933,7 +933,10 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   call.** Pd's `inlet_float` on a signal inlet (`src/m_obj.c` at f009fd8d, lines 126-131) sets the scalar the inlet reads
   when nothing is connected, for the main inlet (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)`
   alike. The lowering gives such an inlet the message-driven `sig~` the FFT units get, so `bob~`'s three inlets take
-  floats. A message into the main inlet that is not a float (`saturation 3`, `clear`, `set 2`, a bang from a
+  floats. A main inlet that a class declares with a `signal` method instead (the descriptor's `methods` holds `signal`
+  and no `float`: cyclone's `trunc~`, `avg~`, `delta~`) has no scalar: a float into it is a call like the messages
+  below, which the queue gives to the class's list method or answers with Pd's `<class>: no method for 'float'` post
+  (`pd_defaultfloat`), and the inlet reads 0 or its signal connection. A message into the main inlet that is not a float (`saturation 3`, `clear`, `set 2`, a bang from a
   `loadbang`) is a call of the C class's method on the run-time queue, the same `pdlang_ext_call_f` of the unit's own
   instance a control class gets (below), with the method index and float arguments picked by Pd's rules; it runs in
   control time before the next tick's `perform`, as Pd's `sched_tick` runs the messages due before `dsp_tick`
@@ -943,10 +946,10 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   control inlet of a unit (a `floatinlet_new` inlet, `c:float`: `lastvalue~`'s) is the queue's write into the object, as
   for a control class. Still refused, naming the class: a message with a symbol argument (`set foo`; run-time symbols
   into C externals are not lowered), a message that is not a float into a signal inlet past the first (Pd's inlet
-  posts `inlet: expected 'signal'`), and a float or list of floats that reaches the main signal inlet beside a method
-  call of the same message box (`saturation 2, 0.5`: Pd sets the scalar, which the queue does not). A float into an
-  inlet that also has a signal connection keeps the control check's refusal (`... into the signal-only object ...`; a
-  mixed class's queue drops it). The exception is the main inlet of a class with a float method
+  posts `inlet: expected 'signal'`), and a float or list of floats that reaches a `CLASS_MAINSIGNALIN` main inlet beside a
+  method call of the same message box (`saturation 2, 0.5`: Pd sets the scalar, which the queue does not). A float into
+  such an inlet that also has a signal connection keeps the control check's refusal (`... into the signal-only object
+  ...`). The exception is the main inlet of a class with a float method
   (`change~`, `overdrive~`, `mstosamps~`, `sampstoms~`: the descriptor's `methods` holds `float`): a float there is a call of
   that method, not a constant signal, so any edge into inlet 0 that is not a signal is refused naming the class (`... into
   `change~` (node N) inlet 0: the main inlet of `change~` has a float method ... not lowered yet`), and so is an edge out of
