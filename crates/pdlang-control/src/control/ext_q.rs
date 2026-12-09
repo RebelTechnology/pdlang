@@ -11,8 +11,8 @@
 //! `linedrive`) a list of exactly N floats, which the arm binds to N consecutive locals and sends downstream as one list
 //! message. The shim's outlet hook carries the atoms of a message, not its kind, so a one-atom `outlet_list` and an
 //! `outlet_float` look alike, which Pd's `pd_defaultlist` treats alike downstream as well (`scale` sends the one by a bang
-//! before any message and the other after it: its outlet is `c:list1`). An outlet of another type that is connected is
-//! refused ([`PD_EXT_OUTLET_REFUSAL`]).
+//! before any message and the other after it: its outlet is `c:list1`). `c:bang` sends no atom (`outlet_bang`), and its
+//! arm sends a bang downstream. An outlet of another type that is connected is refused ([`PD_EXT_OUTLET_REFUSAL`]).
 //!
 //! The method is picked at build time with Pd's own rules for a message the class has no exact method for
 //! (`src/m_class.c:298-415`, `pd_defaultbang` / `pd_defaultfloat` / `pd_defaultlist`): a bang becomes an empty list for
@@ -95,8 +95,8 @@ pub(crate) const PD_EXT_LIST_REFUSAL: &str =
      buffer holds 256: a call of a longer list cannot run) is not lowered in libpd / pdlang mode";
 /// An outlet whose message shape the queue does not build.
 pub(crate) const PD_EXT_OUTLET_REFUSAL: &str =
-    "a connection from an outlet of a C external that does not send a float \
-     is not lowered in libpd / pdlang mode";
+    "a connection from an outlet of a C external that sends neither a float, \
+     a bang nor a list of floats is not lowered in libpd / pdlang mode";
 /// A creation argument the shim cannot take as a float.
 pub(crate) const PD_EXT_ARGS_REFUSAL: &str =
     "a C external with a symbol creation argument is not lowered in libpd / \
@@ -560,7 +560,8 @@ impl<'a> QSim<'a> {
     }
 
     /// The arms of a call of the external box `node`: the downstream of each connected outlet, with the sent floats bound
-    /// to the arm's consecutive locals (one for a `float` outlet, N for a `list<N>` one) and sent on as one message.
+    /// to the arm's consecutive locals (one for a `float` outlet, N for a `list<N>` one, none for a `bang` one) and sent
+    /// on as one message.
     fn ext_arms(
         &mut self,
         node: usize,
@@ -580,17 +581,26 @@ impl<'a> QSim<'a> {
             }
             // A `float` outlet sends one float, a `list<N>` outlet a list of N floats (the descriptor's length, 1 to
             // `LIST_OUTLET_MAX`; `list1` is `scale`'s): the arm binds one local per float and sends them all on as one message.
+            // A `bang` outlet sends no atom (`outlet_bang`): its arm binds none and sends a bang on.
             let nfloats = if *kind == Let::Control(Some("float".to_string())) {
                 1
+            } else if *kind == Let::Control(Some("bang".to_string())) {
+                0
             } else {
                 kind.list_len()
                     .ok_or_else(|| cerr(n, PD_EXT_OUTLET_REFUSAL))?
             };
+            // `param` is a definition to every pass that renumbers locals: a bang arm still takes one (never read), so
+            // its number is not the first local its body defines.
             let param = self.nloc;
-            self.nloc += nfloats as u32;
-            let msg: Vec<QAtom> = (0..nfloats as u32)
-                .map(|i| QAtom::F(QV::L(param + i)))
-                .collect();
+            self.nloc += nfloats.max(1) as u32;
+            let msg: Vec<QAtom> = if nfloats == 0 {
+                vec![QAtom::Bang]
+            } else {
+                (0..nfloats as u32)
+                    .map(|i| QAtom::F(QV::L(param + i)))
+                    .collect()
+            };
             let mut body = Vec::new();
             BUSY.with(|b| b.borrow_mut().push(node));
             // A loop header outside the arm cannot be jumped to from the external's callback: the arm starts with no
