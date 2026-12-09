@@ -159,16 +159,11 @@ fn assert_named(e: &str, cause: &str) {
 
 #[test]
 fn a_class_that_reads_the_block_length_is_refused() {
-    // Pd's code of these objects reads the block length (`line~`'s ramp step, a transform, `tabsend~`'s copy, `env~`'s window).
+    // Pd's code of these objects reads the block length (`line~`'s ramp step, a transform, `tabreceive~`'s copy,
+    // `env~`'s window). A `tabsend~` is built through its window (`unit/subtab.rs`), with the refusals of
+    // `a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often`.
     for mode in MODES {
-        for class in [
-            "line~",
-            "env~",
-            "tabsend~ t",
-            "tabreceive~ t",
-            "rfft~",
-            "dac~",
-        ] {
+        for class in ["line~", "env~", "tabreceive~ t", "rfft~", "dac~"] {
             let t = text(
                 RAMP_TOP,
                 &format!(
@@ -180,6 +175,61 @@ fn a_class_that_reads_the_block_length_is_refused() {
             );
             assert_named(&refusal(&t, mode), "reads the block length");
         }
+    }
+}
+
+#[test]
+fn a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often() {
+    // The canvas's own check takes a `tabsend~` of a canvas run at every run of its owner, and refuses one in a
+    // `block~ 32` canvas inside a `block~ 16` one (Pd runs it once every second run of its owner, so its last run is
+    // not the tick's), or beside a delay line (the window cuts the tick).
+    let nested = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array t 32 float 0;\n\
+                  #X restore 0 0 graph;\n#X obj 10 10 osc~ 100;\n#N canvas 0 0 450 300 a 0;\n#X obj 10 10 inlet~;\n\
+                  #N canvas 0 0 450 300 b 0;\n#X obj 10 10 inlet~;\n#X obj 10 40 tabsend~ t;\n#X obj 100 10 BLOCK;\n\
+                  #X connect 0 0 1 0;\n#X restore 10 40 pd b;\n#X obj 100 10 block~ 16;\n#X connect 0 0 1 0;\n\
+                  #X restore 10 40 pd a;\n#X connect 1 0 2 0;\n";
+    let beside = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 (subpatch) 0;\n#X array t 32 float 0;\n\
+                  #X restore 0 0 graph;\n#X obj 10 10 osc~ 100;\n#N canvas 0 0 450 300 a 0;\n#X obj 10 10 inlet~;\n\
+                  #X obj 10 40 tabsend~ t;\n#X obj 100 10 block~ 16;\n#X obj 10 70 delwrite~ d 10;\n\
+                  #X connect 0 0 1 0;\n#X connect 0 0 3 0;\n#X restore 10 40 pd a;\n#X connect 1 0 2 0;\n";
+    let checked = |t: &str, mode| -> Vec<Result<(), String>> {
+        let p = parsed(t, mode);
+        p.nodes
+            .iter()
+            .filter(|b| b.name == "block~")
+            .map(|b| super::region::check_sub_tick(&p, b))
+            .collect()
+    };
+    for mode in MODES {
+        assert!(
+            checked(&nested.replace("BLOCK", "block~ 8"), mode)
+                .iter()
+                .all(Result::is_ok),
+            "{:?}",
+            mode
+        );
+        let e: Vec<String> = checked(&nested.replace("BLOCK", "block~ 32"), mode)
+            .into_iter()
+            .filter_map(Result::err)
+            .collect();
+        assert!(
+            e.iter()
+                .any(|e| e.contains("holds `tabsend~`") && e.contains("reads the block length")),
+            "{:?}: {:?}",
+            mode,
+            e
+        );
+        let e: Vec<String> = checked(beside, mode)
+            .into_iter()
+            .filter_map(Result::err)
+            .collect();
+        assert!(
+            e.iter()
+                .any(|e| e.contains("`delwrite~`") && e.contains("beside `tabsend~`")),
+            "{:?}: {:?}",
+            mode,
+            e
+        );
     }
 }
 
