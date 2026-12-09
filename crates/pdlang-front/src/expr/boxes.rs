@@ -258,9 +258,7 @@ pub fn pd_sig_expr_box(n: &pdparse::Node) -> Result<ExprBox, String> {
                 // A control inlet past the main one: the float last sent to it (a `sig~` in front of it,
                 // `lower/sigexpr/inlets.rs`), an unfed one Pd's initial 0.
                 VarKind::F | VarKind::I if *n > 1 => Ok(()),
-                VarKind::F | VarKind::I => {
-                    Err(expr::ExprError::at(*loc, EXPR_SIG_PD_MAIN_CONTROL))
-                }
+                VarKind::F | VarKind::I => Err(expr::ExprError::at(*loc, EXPR_SIG_PD_MAIN_CONTROL)),
                 _ => Err(expr::ExprError::at(*loc, pdfold::PD_EXPR_SYMBOL_REFUSAL)),
             },
             Ex::Num { .. } => Ok(()),

@@ -165,9 +165,17 @@ fn every_outlet_keeps_its_own_expression() {
 #[test]
 fn pd_mode_refusals_name_their_cause() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // A signal into a `$i` inlet (it takes only floats), named with the inlet and its source.
         let e = refusal(&patch("$v1 + $i2", &[1.0, 2.0], false, mode));
         assert!(
-            e.contains(sigexpr::EXPR_SIG_PD_CONTROL_INLET),
+            e.contains(sigexpr::EXPR_SIG_PD_CONTROL_INLET) && e.contains("inlet 1 (from node "),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let e = refusal(&patch("$i1 + $v2", &[1.0, 2.0], false, mode));
+        assert!(
+            e.contains(sigexpr::EXPR_SIG_PD_MAIN_CONTROL),
             "{:?}: {}",
             mode,
             e
@@ -200,5 +208,70 @@ fn pd_mode_refusals_name_their_cause() {
             mode,
         );
         assert_eq!(render_lr(&p), (8.0, 0.0), "{:?}", mode);
+    }
+}
+
+/// `sig~ v1` into inlet 0 of `expr~ <body>` and `loadbang -> [f(` into inlet 1 (the message box unwired when `f` is
+/// `None`), outlet 0 into `dac~` left.
+fn ctl_patch(body: &str, v1: f32, f: Option<f32>, mode: CompatMode) -> Patch {
+    let wire = if f.is_some() {
+        "#X connect 2 0 3 1;\n"
+    } else {
+        ""
+    };
+    from_text(
+        &format!(
+            "#N canvas 0 0 900 700 10;\n#X obj 20 20 sig~ {};\n#X obj 100 20 loadbang;\n#X msg 100 50 {};\n\
+             #X obj 20 100 expr~ {};\n#X obj 20 200 dac~;\n#X connect 0 0 3 0;\n#X connect 1 0 2 0;\n{}\
+             #X connect 3 0 4 0;\n",
+            v1,
+            f.unwrap_or(0.0),
+            body,
+            wire
+        ),
+        mode,
+    )
+}
+
+#[test]
+fn a_control_inlet_reads_its_float_at_any_position() {
+    // `$f2` / `$i2` read the float last sent as a scalar, typed as control expr types it (`$i2 / 2` an integer
+    // divide, a mixed `if` beside a vector converted to float); an unfed one reads Pd's initial 0.
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (body, f, want) in [
+            ("$v1 * if($f2 > 0, 1, 0.5)", Some(-2.5), 1.5),
+            ("$v1 * if($f2 > 0, 1, 0.5)", Some(2.0), 3.0),
+            ("$v1 * ($f2 + 1)", Some(-2.5), -4.5),
+            ("$v1 * abs($f2)", Some(-2.5), 7.5),
+            ("$v1 * -$f2 + !$f2", Some(-2.5), 7.5),
+            ("$v1 * ($i2 / 2) + $i2 % 3", Some(-2.5), -5.0),
+            ("$v1 + if($f2 < 0, $v1, 0.5)", Some(-2.5), 6.0),
+            ("$v1 + if($f2 < 0, $v1, 0.5)", Some(1.0), 3.5),
+            ("$f2 * 2 + 1", Some(-2.5), -4.0),
+            ("abs($i2)", Some(-2.5), 2.0),
+            ("$v1 * ($f2 + 1)", None, 3.0),
+            ("$v1 + $i2", None, 3.0),
+        ] {
+            let p = ctl_patch(body, 3.0, f, mode);
+            assert_eq!(render_lr(&p).0, want, "{:?} {} {:?}", mode, body, f);
+        }
+    }
+}
+
+#[test]
+fn a_mixed_if_on_a_control_condition_is_refused_where_its_type_counts() {
+    // A scalar branch beside a vector one whose int / float type the next operator keeps, and an int / float `if`
+    // below an operator inside a scalar subtree: Pd's type is the chosen branch's.
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for body in ["if($f2 > 0, $v1, 3) / 2", "$v1 * (if($f2 > 0, 3, 0.5) / 2)"] {
+            let e = refusal(&ctl_patch(body, 3.0, Some(1.0), mode));
+            assert!(
+                e.contains(pdlang_front::expr::boxes::EXPR_SIG_PD_IF_MIXED),
+                "{:?} {}: {}",
+                mode,
+                body,
+                e
+            );
+        }
     }
 }

@@ -106,10 +106,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
             {
                 return Err(format!(
                     "`expr~` (node {}): inlet {} (from node {}): {}",
-                    n.index,
-                    e.dst_inlet,
-                    e.src_node,
-                    EXPR_SIG_PD_CONTROL_INLET
+                    n.index, e.dst_inlet, e.src_node, EXPR_SIG_PD_CONTROL_INLET
                 ));
             }
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
