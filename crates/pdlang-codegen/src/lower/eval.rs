@@ -1983,12 +1983,20 @@ fn eval_gate<'ctx>(
                 );
             }
             // A writer's exit whose store holds its last block while the canvas is off (`switch::gate_spec`): its ring's
-            // point of this sample, one of the inputs, is the exit's value then; every other exit's is 0.0.
+            // point of this sample, one of the inputs, is the exit's value then; a switched `catch~`'s bus exit's is
+            // the bus with this sample's throws added (`switch::SWITCH_CATCHES`), an input too; every other exit's is
+            // 0.0.
             let offs: Vec<FloatValue<'ctx>> = g
                 .exits
                 .iter()
                 .map(|(k, _)| match k {
                     MemoKey::Node(id) => cache.get(&tabrecv_ring_key(id.index())).copied(),
+                    MemoKey::CatchElem { catch, j } if *j as usize == super::switch::CATCH_BUS_EXIT => cache
+                        .get(&catch_elem_key(
+                            catch.index(),
+                            super::switch::CATCH_BUS_ACC,
+                        ))
+                        .copied(),
                     _ => None,
                 })
                 .map(|v| v.unwrap_or_else(|| f32t.const_zero()))

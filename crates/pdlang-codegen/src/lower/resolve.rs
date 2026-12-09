@@ -71,6 +71,23 @@ pub(super) fn resolve_signal(
             )?;
             return Ok(Signal::Gate(node_key(dst_node), Box::new(spec)));
         }
+        // The bus ring of a `catch~` in a switched canvas stores its gate's bus exit: 0 once the canvas has read it,
+        // else the bus with this sample's throws added.
+        if let Some((c, flag)) = super::switch::switched_catch(patch, dst_node) {
+            let spec = super::switch::gate_spec(
+                patch,
+                c,
+                flag,
+                oscs_order,
+                lops_order,
+                noises_order,
+                srp,
+            )?;
+            return Ok(Signal::Gate(
+                catch_elem_key(dst_node, super::switch::CATCH_BUS_EXIT),
+                Box::new(spec),
+            ));
+        }
     }
     resolve_signal_raw(
         patch,
@@ -3581,6 +3598,61 @@ fn resolve_receive_delay(
             // one-sample var read). Structural errors were raised when the plan
             // was built; per-read errors (no send, 3+ sends, ..) surface here.
             // `catch~` takes the same arms plus `Mix` (>= 2 throw~).
+            // A `catch~` in a switched canvas reads its bus, which keeps adding while the canvas is off
+            // (`switch::SWITCH_CATCHES`): the ring's point of this sample (the bus as the last sample at this place in
+            // the tick left it) is the first term of the sum, ahead of the throws in the order they add.
+            let bus = (src.name == "catch~"
+                && super::switch::switched_catch(patch, src.index).is_some())
+            .then(|| {
+                let zeros: Rc<[f32]> = vec![0.0f32; 64].into();
+                srp.tab_ring(src.index, src.index, &zeros);
+                Signal::VarRead(
+                    super::tabrecv_ring_key(src.index),
+                    srp.block_slot(src.index),
+                )
+            });
+            if let Some(old) = bus {
+                let acc_key = catch_elem_key(src.index, super::switch::CATCH_BUS_ACC);
+                let elems: Vec<(usize, bool)> = match srp.reads.get(&src.index) {
+                    Some(ReadKind::Alias(s)) => vec![(*s, false)],
+                    Some(ReadKind::Block(s)) => vec![(*s, true)],
+                    Some(ReadKind::PdSum(e)) => e.clone(),
+                    Some(ReadKind::Zero) => Vec::new(),
+                    Some(ReadKind::Error(msg)) => return Err(msg.clone()),
+                    _ => {
+                        return Err(format!(
+                            "control: `catch~` (node {}): inside a `switch~` canvas its read is not built (internal)",
+                            src.index
+                        ))
+                    }
+                };
+                let n = elems.len();
+                let mut acc = old;
+                for (i, (s, prev)) in elems.into_iter().enumerate() {
+                    // A previous-block read is seeded under the key the plan's read gives it (`seeded_reads`).
+                    let v = if prev && n == 1 && matches!(srp.reads.get(&src.index), Some(ReadKind::Block(_))) {
+                        Signal::VarRead(node_key(src.index), srp.block_slot(s))
+                    } else if prev {
+                        Signal::VarRead(catch_elem_key(src.index, 2 * i), srp.block_slot(s))
+                    } else {
+                        resolve_signal(patch, s, 0, oscs_order, lops_order, noises_order, srp)?
+                    };
+                    let key = if i + 1 == n {
+                        acc_key
+                    } else {
+                        catch_elem_key(src.index, 2 * i + 1)
+                    };
+                    acc = Signal::Add(key, Rc::new(acc), BinRight::Signal(Rc::new(v)));
+                }
+                if n == 0 {
+                    acc = Signal::Add(
+                        acc_key,
+                        Rc::new(acc),
+                        BinRight::Signal(Rc::new(Signal::Sig(zero_inlet_key(src.index), 0.0))),
+                    );
+                }
+                return Ok(acc);
+            }
             match srp.reads.get(&src.index) {
                 Some(ReadKind::Mix(elems)) => {
                     let mut vals: Vec<Signal> = Vec::new();
