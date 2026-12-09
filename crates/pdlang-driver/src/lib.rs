@@ -89,7 +89,8 @@ fn usage() -> String {
      \x20 dev param-info <file.pd>    the host-parameter descriptor of the ctx module\n\
      \x20 dev queue-diag <file.pd>    the run-time queue's own verdict (`queue: OK ...` or its refusal)\n\
      \x20 dev route <file.pd>         the control plan's route (`route: static|timed|queue|none` or its refusal;\n\
-     \x20                             after `route: queue`, `static: static|none` or `static: refused: <text>`)\n"
+     \x20                             after `route: queue`, `static: static|none` or `static: refused: <text>`;\n\
+     \x20                             last, the lifted-class build's `lift: <route>` or `lift: refused: <text>`)\n"
         .to_string()
 }
 
@@ -399,6 +400,11 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
 /// public build does not report once the queue takes the patch: `static: refused: <its refusal>`, or, for a patch
 /// the queue takes before the static schedule is tried, `static: static` (it builds a plan too) or `static: none`
 /// (it builds the patch with no plan, e.g. with an exposed receive nothing sends to kept inert).
+/// Last, when the plan's first build refused the patch and its second build, the one modelling the lifted value
+/// classes, ran (`lower::route_diag`'s second value), a line with that build's verdict where it says more than the
+/// lines before: `lift: <route>` when it built the patch (the route above is its plan's), or `lift: refused: <its
+/// refusal>` when its text is not the refusal printed above (the refusal reported is the first build's). Its exit
+/// status is that of the lines before it.
 fn dev_route(args: &[String], include: &[String]) -> (u8, Option<String>) {
     let o = match diag_opts(args, "route", "") {
         Ok(o) => o,
@@ -408,26 +414,33 @@ fn dev_route(args: &[String], include: &[String]) -> (u8, Option<String>) {
         Ok(p) => p,
         Err(code) => return (code, None),
     };
-    let (route, stat) = pdlang_control::control::with_text_line_cap(o.text_line_cap, || {
+    let (route, lift, stat) = pdlang_control::control::with_text_line_cap(o.text_line_cap, || {
         pdlang_control::control::with_max_pending_messages(o.pool_cap, || {
             pdlang_control::control::with_host_atoms(o.host_atoms, || {
                 pdlang_control::control::with_host_opts(o.host_opts, || {
                     pdlang_control::control::with_host_receives(o.exposed, || {
-                        let route = pdlang_codegen::lower::route_diag(&patch);
+                        let (route, lift) = pdlang_codegen::lower::route_diag(&patch);
                         let stat = matches!(route, Ok("queue"))
                             .then(|| pdlang_codegen::lower::static_route_diag(&patch));
-                        (route, stat)
+                        (route, lift, stat)
                     })
                 })
             })
         })
     });
-    match (route, stat) {
-        (Ok(r), Some(Err(e))) => (0, Some(format!("route: {}\nstatic: refused: {}", r, e))),
-        (Ok(r), Some(Ok(s))) => (0, Some(format!("route: {}\nstatic: {}", r, s))),
-        (Ok(r), None) => (0, Some(format!("route: {}", r))),
-        (Err(e), _) => (15, Some(format!("route: refused: {}", e))),
+    let lift_line = match (&route, lift) {
+        (Ok(r), Some(Ok(()))) => Some(format!("\nlift: {}", r)),
+        (Err(e), Some(Err(le))) if le != *e => Some(format!("\nlift: refused: {}", le)),
+        _ => None,
     }
+    .unwrap_or_default();
+    let (code, text) = match (route, stat) {
+        (Ok(r), Some(Err(e))) => (0, format!("route: {}\nstatic: refused: {}", r, e)),
+        (Ok(r), Some(Ok(s))) => (0, format!("route: {}\nstatic: {}", r, s)),
+        (Ok(r), None) => (0, format!("route: {}", r)),
+        (Err(e), _) => (15, format!("route: refused: {}", e)),
+    };
+    (code, Some(text + &lift_line))
 }
 
 /// The run-time queue's own verdict on `patch` (its unexposed receives already removed): `queue_diag` with the
