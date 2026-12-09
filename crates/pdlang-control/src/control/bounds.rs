@@ -13,6 +13,10 @@ mod bounds_slot_tests;
 #[path = "loopcells_tests.rs"]
 mod loopcells_tests;
 
+#[cfg(test)]
+#[path = "feedbound_tests.rs"]
+mod feedbound_tests;
+
 // ---- a timing bound for a metro-fed delay -------
 //
 // DESIGN-control-runtime §14a. The counting proof above has no notion of time: a
@@ -54,6 +58,103 @@ pub(super) fn sched_count(body: &[QStmt], x: u32) -> u32 {
         }
     }
     n
+}
+
+// ---- a bound from a finite feed -------
+//
+// The counting walk lets every body run any number of times, each from every delay's bound, so a delay fed from
+// other delays' bodies gains one pending message per round although each feeder may run only once (a `pipe` fed by
+// loadbang-started `del`s). `feed_total_bound` bounds a delay by the messages ever scheduled on it in a whole run:
+// target 0 (the loadbang body) runs once, a host, `env~` or GUI target any number of times, and a delay's target
+// once per message scheduled to it. A message pending at some time was scheduled before it, so the delay's pending
+// count is at most that total. A flush or a clear only ends a pending message early (each runs its target at most
+// once, on time or flushed), so neither adds runs. The total is finite when no delay target reaches itself through
+// the targets that schedule it (a self-rearming `del`, a metro) and no schedule on the chain sits in a loop or a
+// procedure (a run-time count of runs).
+
+/// The most `Sched`s for which `hit(delay, target)` holds along one run of `body` (`if` = the larger arm, each of an
+/// external's arms once); `None` when one sits in a [`QStmt::Loop`] or a [`QStmt::Reentrant`] body.
+fn one_run_scheds(body: &[QStmt], hit: &dyn Fn(u32, u32) -> bool) -> Option<u64> {
+    let mut n = 0u64;
+    for s in body {
+        n += match s {
+            QStmt::Sched { delay, target, .. } => u64::from(hit(*delay, *target)),
+            QStmt::If(_, a, b) => one_run_scheds(a, hit)?.max(one_run_scheds(b, hit)?),
+            QStmt::ExtCall { arms, .. } => {
+                let mut k = 0u64;
+                for a in arms {
+                    k += one_run_scheds(&a.body, hit)?;
+                }
+                k
+            }
+            QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+                if one_run_scheds(body, hit)? > 0 {
+                    return None;
+                }
+                0
+            }
+            _ => 0,
+        };
+    }
+    Some(n)
+}
+
+/// The most messages ever scheduled on delay `d` in a whole run, when that is finite (the section above): a bound
+/// on `d`'s pending count that holds whatever the timing, for a flushed delay too.
+pub(super) fn feed_total_bound(targets: &[QTarget], d: u32) -> Option<u32> {
+    /// Past this many runs of one target the total is not used (a pool that large is refused anyway).
+    const RUNS_MAX: u64 = 1 << 20;
+    fn runs(
+        targets: &[QTarget],
+        t: usize,
+        memo: &mut [Option<Option<u64>>],
+        open: &mut [bool],
+    ) -> Option<u64> {
+        if let Some(r) = memo[t] {
+            return r;
+        }
+        if open[t] {
+            return None;
+        }
+        let tg = &targets[t];
+        let base = if t == 0 {
+            1
+        } else if tg.delay.is_some() && tg.host.is_none() && tg.env.is_none() && tg.gui_in.is_none()
+        {
+            0
+        } else {
+            memo[t] = Some(None);
+            return None;
+        };
+        open[t] = true;
+        let mut r: Option<u64> = Some(base);
+        for (s, ts) in targets.iter().enumerate() {
+            r = match (r, one_run_scheds(&ts.body, &|_, x| x as usize == t)) {
+                (Some(r), Some(0)) => Some(r),
+                (Some(r), Some(k)) => runs(targets, s, memo, open)
+                    .and_then(|rs| rs.checked_mul(k))
+                    .and_then(|v| r.checked_add(v))
+                    .filter(|v| *v <= RUNS_MAX),
+                _ => None,
+            };
+            if r.is_none() {
+                break;
+            }
+        }
+        open[t] = false;
+        memo[t] = Some(r);
+        r
+    }
+    let mut memo = vec![None; targets.len()];
+    let mut open = vec![false; targets.len()];
+    let mut total = 0u64;
+    for (s, ts) in targets.iter().enumerate() {
+        let k = one_run_scheds(&ts.body, &|x, _| x == d)?;
+        if k > 0 {
+            total = total.checked_add(runs(targets, s, &mut memo, &mut open)?.checked_mul(k)?)?;
+        }
+    }
+    u32::try_from(total).ok()
 }
 
 /// REFUSES a plan body holding a [`QStmt::Loop`] whose body (through `If` arms and nested loops) may leave more

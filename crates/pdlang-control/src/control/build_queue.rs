@@ -3374,6 +3374,16 @@ fn bq_delay_bounds(
                         timed.insert(d, b);
                         continue 'proof;
                     }
+                    // pd modes: a flushed delay fed a finite number of times in a whole run holds at most that many
+                    // (bounds.rs `feed_total_bound`), within the 8 a flush walk covers (below).
+                    if pd_mode && delays[d].flushed {
+                        if let Some(b) = super::bounds::feed_total_bound(targets, d as u32)
+                            .filter(|b| *b <= HV_DELAY_SLOTS as u32)
+                        {
+                            timed.insert(d, b);
+                            continue 'proof;
+                        }
+                    }
                     if unknown.is_some() {
                         // Does a rule bound `d` with only the cells `w` unknown (None: the loops stepped over)?
                         let dl: &[QDelay] = delays;

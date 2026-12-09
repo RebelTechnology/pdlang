@@ -362,7 +362,16 @@ whenever no slot was reused, so the two agree only while at most one message is 
 schedule number per slot after the node slot words (a counter word, then the slots of each such delay; the counter is
 written into the slot a schedule takes, then counts on, mod 2^32), and its flush, in rounds, frees and dispatches the
 used slot of the least `counter - 1 - number` until none is used (no flushed body reaches its own delay, so at most
-`slots` rounds); hvcc mode and every other delay keep the slot walk. A flushed delay keeps at most 8 slots. The pending-bound fixed point
+`slots` rounds); hvcc mode and every other delay keep the slot walk. A flushed delay keeps at most 8 slots, so a
+flushed pd-mode `pipe` or `makenote` builds on the queue when a rule proves it holds at most 8: a timing rule on the
+plan without its flushes (`flush_dropped`: a metro-fed one, `tests/cases/pflush.mk`), or the count of the messages ever
+scheduled on it, when that is finite (`control/bounds.rs` `feed_total_bound`; `tests/cases/pfdel.mk`, a box fed from
+loadbang-started `del`s, one re-armed once). That count takes target 0 (the loadbang body) as run once, a delay's
+target once per message scheduled to it and a host, `env~` or GUI target as run any number of times; a feeder that
+reaches itself (a self-rearming `del`, a `metro`) or a schedule in a loop or a procedure leaves it unbounded. A
+message pending at any time was scheduled before it, and a flush or `stop` only sends pending messages early, so the
+count bounds the box whatever the timing. One fed more than 8, or bounded by neither, is refused
+(`QUEUE_PD_SLOTS_REFUSAL`); hvcc mode keeps its 8-slot proof. The pending-bound fixed point
 counts its rounds only for the delays that are not capped (a capped delay's count is the cap by construction):
 `(max(cap, 8) + 1)` rounds per such delay, plus 2. The counting walk gives up past `PEND_WALK_CAP_PD` (4096) pending
 on one delay, or past 16 times the cap when that is larger (`pend_walk_cap_pd`: 65536 at a cap of 4096, where 4096
