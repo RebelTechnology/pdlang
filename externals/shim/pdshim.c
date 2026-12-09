@@ -568,6 +568,40 @@ void *resizebytes(void *x, size_t oldn, size_t newn)
     return y;
 }
 
+/* ---- libc's allocator, for an external's own C ---------------------------------------------------------------------
+ * externals/build.sh and the descriptor generator compile a class's source with `-Dmalloc=pdlang_ext_malloc` (and free,
+ * realloc, calloc: build.sh's `allocflags`, ext_descgen.py's ALLOC_FLAGS), so its blocks come from this heap as getbytes' do: the compiled module
+ * allocates nothing, and the generator's heap measurement counts them. A block carries its size in a header of one heap
+ * unit, which free and realloc read. A request the heap cannot hold abandons the call, as getbytes does. */
+void *pdlang_ext_malloc(size_t n)
+{
+    unsigned char *b;
+    if (n > (size_t)-1 - UNIT) return alloc_fail(n, "call abandoned");
+    b = (unsigned char *)heap_alloc(n + UNIT, 0);
+    *(size_t *)b = n;
+    return b + UNIT;
+}
+void *pdlang_ext_calloc(size_t k, size_t n)
+{
+    if (n && k > (size_t)-1 / n) return alloc_fail((size_t)-1, "call abandoned");
+    return pdlang_ext_malloc(k * n);   /* heap_alloc zeroes the block */
+}
+void pdlang_ext_free(void *p)
+{
+    unsigned char *b = (unsigned char *)p - UNIT;
+    if (p) heap_free(b, *(size_t *)b + UNIT);
+}
+void *pdlang_ext_realloc(void *p, size_t n)
+{
+    unsigned char *b, *y;
+    if (!p) return pdlang_ext_malloc(n);
+    if (n > (size_t)-1 - UNIT) return alloc_fail(n, "call abandoned");
+    b = (unsigned char *)p - UNIT;
+    y = (unsigned char *)resizebytes(b, *(size_t *)b + UNIT, n + UNIT);
+    *(size_t *)y = n;
+    return y + UNIT;
+}
+
 /* ---- symbols ----------------------------------------------------------------------------------------------- */
 t_symbol *gensym(const char *s)
 {
@@ -684,12 +718,28 @@ static int inst_of(const void *obj)
     return -1;
 }
 
+/* The instance a let or a clock made on `obj` belongs to: the one whose object it is or, in a constructor, the instance
+ * being made (an object the constructor made after its first, which it may return in its place). */
+static int owner_inst(const void *obj)
+{
+    int i = inst_of(obj);
+    return i < 0 && S.frame && S.frame->mode == M_INIT ? S.frame->inst : i;
+}
+
+/* The first object a constructor makes is the instance's, from the object pool (a box's `size`, as the module sizes it).
+ * A further one (a proxy, or a second object of the class that the constructor returns in place of the first, which Pd
+ * then never frees) comes from the heap, so the constructor's heap measurement counts it. */
 t_pd *pd_new(t_class *c)
 {
     t_pd *x;
     size_t n = (c->size + UNIT - 1) & ~(size_t)(UNIT - 1);
     inst_t *in = frame_inst();
-    if (!in || in->obj) { say(1, "pdlang: pd_new outside a constructor"); return 0; }
+    if (!in || (in->obj && S.frame->mode != M_INIT)) { say(1, "pdlang: pd_new outside a constructor"); return 0; }
+    if (in->obj) {
+        x = (t_pd *)heap_alloc(n, 0);
+        *x = c;
+        return x;
+    }
     in->cls = c;   /* so that a refusal below names the class */
     if (S.obj_top + n > PDSHIM_OBJ_BYTES) { pool_fail("object pool", c->size, "call abandoned"); return 0; }
     x = (t_pd *)(S.objpool + S.obj_top);
@@ -735,7 +785,7 @@ t_outlet *outlet_new(t_object *o, t_symbol *s)
     t_outlet *x, *y;
     if (S.noutlets == MAX_LETS) { alloc_fail(sizeof *x, "call abandoned"); return 0; }
     x = &S.outlets[S.noutlets++];
-    x->owner = o; x->sym = s; x->inst = inst_of(o); x->index = 0;
+    x->owner = o; x->sym = s; x->inst = owner_inst(o); x->index = 0;
     if ((y = o->ob_outlet)) { while (y->next) { y = y->next; x->index++; } x->index++; y->next = x; } else o->ob_outlet = x;
     return x;
 }
@@ -825,6 +875,7 @@ static void inlet_recv(t_inlet *i, t_symbol *s, int argc, t_atom *argv)
     }
     if (i->fp && s == &s_float && argc == 1 && argv->a_type == A_FLOAT) { *i->fp = argv->a_w.w_float; return; }
     if (i->sp && s == &s_symbol && argc == 1 && argv->a_type == A_SYMBOL) { *i->sp = argv->a_w.w_symbol; return; }
+    if (!i->from) { typed(i->dest, s, argc, argv); return; }  /* inlet_new(.., 0, 0): every message, as it is */
     if (i->to && (s == i->from || (i->from == &s_list && s == &s_float))) typed(i->dest, i->to, s == &s_bang ? 0 : argc, argv);
     else pd_error(i->owner, "inlet: expected '%s' but got '%s'", i->from->s_name, s->s_name);
 }
@@ -1067,7 +1118,7 @@ void signal_setmultiout(t_signal **sp, int nchans)
 t_clock *clock_new(void *owner, t_method fn)
 {
     t_clock *c;
-    int i = inst_of(owner);
+    int i = owner_inst(owner);
     if (S.nclocks == MAX_CLOCKS) { alloc_fail(sizeof *c, "call abandoned"); return 0; }
     c = &S.clocks[S.nclocks++];
     c->owner = (t_pd *)owner; c->fn = fn; c->settime = -1; c->unit = TIMEUNITPERMSEC; c->inst = i; c->used = 1; c->touched = 0;
@@ -1154,7 +1205,7 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
 {
     struct call k;
     inst_t *in;
-    int ci = pdlang_ext_find_class(cls), id;
+    int ci = pdlang_ext_find_class(cls), id, j;
     char ins[LETS_IN], outs[LETS_OUT];
     if (ci < 0 || S.ninst == MAX_INST) { say(1, "pdlang: %s: no such class", cls); S.failed++; return -1; }
     id = S.ninst++;
@@ -1162,10 +1213,21 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     memset(in, 0, sizeof *in);
     in->live = 1;
     k.a = ci; k.argc = argc; k.argv = argv; k.p = 0; k.result = 0;
-    if (!run_frame(M_INIT, id, do_new, &k) || !k.result || !in->obj || k.p != (void *)in->obj) {
+    if (!run_frame(M_INIT, id, do_new, &k) || !k.result || !in->obj || !k.p) {
         in->live = 0; S.failed++;
         return -1;
     }
+    if (k.p != (void *)in->obj) {
+        /* the constructor returned a further object it made (pd_new from the heap) in place of its first */
+        if ((unsigned char *)k.p < S.heap || (unsigned char *)k.p >= S.heap + S.heap_limit) {
+            in->live = 0; S.failed++;
+            return -1;
+        }
+        in->obj = (t_pd *)k.p; in->cls = *in->obj;
+    }
+    /* an outlet the constructor made on another of its objects (a proxy's) is not one of the instance's lets */
+    for (j = 0; j < S.noutlets; j++)
+        if (S.outlets[j].inst == id && S.outlets[j].owner != (t_object *)in->obj) in->refusal = "outlet_new on another object";
     lets(in, ins, outs);
     if ((in_lets && strcmp(in_lets, ins)) || (out_lets && strcmp(out_lets, outs)) || in->refusal) {
         say(1, "pdlang: %s: let shape differs from its descriptor (inlets %s, outlets %s)", cls, ins, outs);
@@ -1508,6 +1570,7 @@ int pdlang_ext_describe(int inst, char *buf, size_t n)
     if (c->firstin) at = put(buf, n, at, " %c", c->sigin ? 's' : 'c');
     for (i = o->ob_inlet; i; i = i->next) {
         if (i->from == &s_signal) at = put(buf, n, at, " s");
+        else if (!i->from) at = put(buf, n, at, " c");   /* inlet_new(.., 0, 0): every message, as it is */
         else at = put(buf, n, at, " c:%s", (i->to ? i->to : i->from)->s_name);
     }
     at = put(buf, n, at, "\noutlets");
