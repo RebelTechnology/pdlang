@@ -1427,11 +1427,13 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             sig_l: if last { g.sig_l } else { &no_sig },
             sig_r: if last { g.sig_r } else { &no_sig },
             var_inputs: if last { g.var_inputs } else { &[] },
-            // The signal -> control kernels (`env~`, `threshold~`, `snapshot~`) are sinks: they run at their sample's
-            // own time, which the last segment's clock gives, after every unit of the tick.
+            // The signal -> control kernels (`env~`, `threshold~`, `snapshot~`, a `tabplay~`'s done test) are sinks:
+            // they run at their sample's own time, which the last segment's clock gives, after every unit of the tick.
             sig_env: if last { g.sig_env } else { &[] },
             sig_qthr: if last { g.sig_qthr } else { &[] },
             sig_qsnap: if last { g.sig_qsnap } else { &[] },
+            // A done-connected `tabplay~` steps in the last segment, which reads its phase before each sample's step.
+            sig_tabpd: if last { g.sig_tabpd } else { &[] },
             qsnap_order: if last { g.qsnap_order } else { &[] },
             pd_sigctl_order: if last { g.pd_sigctl_order } else { &[] },
             blk_inputs: if last { g.blk_inputs } else { &[] },

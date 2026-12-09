@@ -273,7 +273,16 @@ stores its cell, as on a patch without a unit, and the first segment of the next
 times and their order (Pd's DSP order, `pd_sigctl_order`) are unchanged. The static schedule's `snapshot~` / `threshold~` (a
 patch with no timing class) run on its timed plan, which a cut tick does not carry: refused by name ("a `snapshot~` /
 `threshold~` of the static control schedule"); `vsnapshot~` and `print~` keep their own refusals (section 8). A `bang~`'s
-clock is one of these last-segment kernels; a region's `bang~` queues only in a tick its region ran (BT5b10).
+clock is one of these last-segment kernels; a region's `bang~` queues only in a tick its region ran (BT5b10). So is the done
+test of a queue-driven `tabplay~` whose done outlet is connected (`QueuePlan::tabp_dones`): the player's signal is a sink of
+the last segment, which steps it once per sample (memoised with the `dac~` tree that reads it), reads its phase at each
+sample's start (after the first segment applied the tick's play commands) and queues the done clock at the sample that reached
+the play's end, in `pd_sigctl_order`. A player an earlier segment evaluates (its signal feeds a unit's input, or an early
+`tabwrite~`'s) would have stepped through the whole tick before that test: refused by name ("`tabplay~` (node N) has its done
+outlet connected and its signal is read before the tick's last segment ..."). A `tabplay~` inside a reblocked canvas is
+refused by the control layer's region check. Rows: `tests/cases/tpdunit.mk` (`exact` + `trace`, both pd modes: a loadbang
+player into a print beside the unit, a player re-triggered by its own done outlet, a metro-driven player, one whose signal
+reaches nothing, each creation order of the unit and the player); unit tests `lower/unit/srunit_tests.rs`.
 
 ### 2.3 Whole ticks, the host call and the host-message split
 
@@ -756,7 +765,8 @@ only; hvcc mode keeps its refusals and IR.
 - **A `tabwrite~` in a patch with a unit.** `bgm_units` takes a non-empty `tab_ws`: each writer's input is a sink of the patch's
   last segment (`build_plan` sinks) and `emit_tick_loop` hands `SampleGraph::tab_ws` to that segment only, so the writer's
   `tabw_sample` runs once per sample, after the units. A `tabsend~` outside a region (but BT5b19's), a previous-block ring
-  (`blk_sends`) and a done-connected `tabplay~` keep the refusal.
+  (`blk_sends`) keep the refusal; a done-connected `tabplay~` builds as a sink of the last segment (2.2 "Signal -> control
+  objects in a cut tick").
 - **A table filled at load.** `[loadbang] -> [const V( -> [s NAME]` (Pd's array method `const`, `garray_const`: every point `V`, 0
   with no argument) runs before the first tick, so `tabsig::loadfill_of` takes the table as `V` throughout: `writer_of_fill`
   passes such a send over (the pd modes' readers and writers only; the hvcc readers keep the refusal), and `table_of_skip` fills
@@ -1300,8 +1310,9 @@ unchanged (`*~ feeds tabsend~ which has no outgoing edge` at the root, the signa
   later one, the ring's input a sink of the last segment. A `catch~` sums one term per `throw~`, each placed by its own throw's
   order (two rings, two inputs, or one of each). Pd starts its sort from the objects without signal inputs, the last created
   first, so a reader created after its sender reads the ring, and a sender fed by a unit runs before its reader only when the
-  unit was created after both. A `tabplay~` whose done outlet is connected beside a unit keeps the "a `tabplay~` whose done
-  outlet is connected" refusal; a `tabsend~` or `tabreceive~` in a canvas below a tick, or a receiver in a canvas of another
+  unit was created after both. A `tabplay~` whose done outlet is connected beside a unit builds, its done test a sink of the
+  last segment (2.2 "Signal -> control objects in a cut tick"); one whose signal feeds a unit is refused by name. A `tabsend~`
+  or `tabreceive~` in a canvas below a tick, or a receiver in a canvas of another
   block length than its sender's, keep theirs. Rows: `tests/cases/tsunit.mk` and `tests/cases/srunit.mk` (`exact`, the queue
   rows `trace` too, both pd modes; `srun_*`: each creation order of `s~` / `r~` and of two throws and a `catch~`, a sender fed
   by the unit, a reader into the unit, a loop through the ring, an `env~` of a ring read); unit tests

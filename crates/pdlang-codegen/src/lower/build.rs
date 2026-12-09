@@ -4670,10 +4670,16 @@ fn bgm_units<'ctx>(
     // A message-driven `tabwrite~` is a sink of the last segment: it stages the tick's stores there and commits them
     // at the tick's last sample, after the units ran, so a reader the units' loops evaluate sees the table as it stood
     // at the tick's start (Pd's order for a reader sorted before its writer, which `tabw_writer` checks).
-    // A `tabplay~` whose done outlet is connected (`QueuePlan::tabp_dones`) is not carried.
-    if !sigs.sig_tabpd.is_empty() {
-        unsupported.push("a `tabplay~` whose done outlet is connected");
-    }
+    // A `tabplay~` whose done outlet is connected (`QueuePlan::tabp_dones`) is a sink of the last segment, like the
+    // queue's `env~` / `threshold~` kernels: its done test there reads the player's phase at each sample's start and
+    // after the sample's step, and queues the done clock at the sample's own time. The player must step in that
+    // segment: one an earlier segment evaluates is refused by name (checked against the plan below). A `tabplay~`
+    // inside a reblocked canvas is refused before this (the control layer's region check).
+    let tpd_nodes: Vec<usize> = sigs
+        .sig_tabpd
+        .iter()
+        .filter_map(|(s, _, _)| s.memo_key().as_node())
+        .collect();
     let some = |v: &[Option<Signal>]| v.iter().any(|s| s.is_some());
     // (a `vsnapshot~` and a `print~` are named below, not as a generic signal -> control object)
     let vsnaps: Vec<bool> = srp
@@ -4788,6 +4794,7 @@ fn bgm_units<'ctx>(
             .chain(sigs.sig_env.iter().flatten())
             .chain(sigs.sig_qthr.iter().flatten())
             .chain(sigs.sig_qsnap.iter().flatten())
+            .chain(sigs.sig_tabpd.iter().map(|(s, _, _)| s))
             .collect();
         let lines: Vec<&Signal> = first
             .iter()
@@ -4821,6 +4828,24 @@ fn bgm_units<'ctx>(
         super::unit::plan_lines(build, &del_rt.inputs, &del_rt.vds, same_tick, &want)?;
     #[cfg(test)]
     super::unit::record_tab_plan(&plan);
+    // A done-connected `tabplay~` that an earlier segment evaluates (a block unit or an early writer reads it) has
+    // stepped through the whole tick before the last segment's done test reads its phase.
+    if let Some((_, earlier)) = plan.segs.split_last() {
+        if let Some(&p) = tpd_nodes.iter().find(|&&p| {
+            earlier.iter().any(|seg| {
+                seg.tap_stores
+                    .iter()
+                    .any(|(s, _)| s.memo_key() == node_key(p))
+            })
+        }) {
+            return Err(format!(
+                "`tabplay~` (node {}) has its done outlet connected and its signal is read before the tick's last \
+                 segment (by a block unit's input or an early `tabwrite~`), which steps it through the tick before the \
+                 done test there: not built",
+                p
+            ));
+        }
+    }
     // A wanted line `plan_lines` kept in the last segment (a `vd~` of it is evaluated in a later segment).
     super::delay::refuse_split_delay_pairs(&srp.delay, patch, &sigs.unit_nodes, |pt| {
         let t = line_of(pt)?;
