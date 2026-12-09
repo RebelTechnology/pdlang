@@ -372,7 +372,7 @@ fn a_filter_inside_holds_its_state_while_off() {
              #X connect 6 0 0 0;\n#X connect 4 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 0 0;\n#X connect 4 0 9 0;\n\
              #X connect 9 0 10 0;\n#X connect 10 0 0 0;\n";
     // sigl_ft1 (src/d_filter.c): coef = f * (2 * 3.14159) / sr, in double, stored as a float; feedback 1 - coef.
-    let c = (100.0f64 * (2.0 * 3.14159) / 48000.0) as f32;
+    let c = (100.0f64 * crate::lower::eval::PD_FILT_TWOPI / 48000.0) as f32;
     let fb = 1.0f32 - c;
     for mode in PD_MODES {
         let l = render(t, mode, 1024, 64);
