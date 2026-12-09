@@ -860,6 +860,22 @@ pub(super) struct PdTickRt<'ctx> {
 /// one case per dispatch.
 pub(super) const DISP_GROUP_MIN: usize = 8;
 
+#[cfg(test)]
+thread_local! {
+    /// A unit test's group minimum in place of [`DISP_GROUP_MIN`] (`usize::MAX`: every dispatch its own case).
+    pub(super) static DISP_GROUP_MIN_TEST: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// [`DISP_GROUP_MIN`], or a unit test's override.
+fn disp_group_min() -> usize {
+    #[cfg(test)]
+    if let Some(m) = DISP_GROUP_MIN_TEST.with(|c| c.get()) {
+        return m;
+    }
+    DISP_GROUP_MIN
+}
+
 /// One update of a dispatch group's case, the [`RtOp`] it stands for with its per-dispatch constants taken from
 /// the group's tables ([`DispGroup::cols`], one column per constant, in op order).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -3791,7 +3807,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             .iter()
             .map(|s| s.as_ref().map(|(o, _)| o.as_slice()))
             .collect::<Vec<_>>(),
-        DISP_GROUP_MIN,
+        disp_group_min(),
     );
     let mut grouped = vec![false; nd];
     let mut of = vec![0u32; nd];
@@ -4109,3 +4125,8 @@ mod layout_tests;
 #[cfg(test)]
 #[path = "rt/blocks_tests.rs"]
 mod blocks_tests;
+
+// The static schedule's dispatch groups: one case per set of same-shaped dispatches, its constants from tables.
+#[cfg(test)]
+#[path = "rt/linetab_tests.rs"]
+mod linetab_tests;
