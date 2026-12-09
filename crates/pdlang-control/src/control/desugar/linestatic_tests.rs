@@ -1,8 +1,9 @@
-//! The pd modes' static loadbang schedule models a control `line` the loadbang instant and `del` bangs feed (`pdctlline.rs`,
-//! `Sim::pd_line_send`): its outputs are Pd's per-grain values, each grain tick a scheduled dispatch, on the build
-//! that models the lifted classes (so no patch an earlier route builds changes route). hvcc mode keeps the class
-//! refused, and so does every shape a tick reaches that the del dispatches do not fold. The renders against libpd:
-//! `tests/patches/linestatic/` (rows of `tests/cases/linestatic.mk`).
+//! The pd modes' static loadbang schedule models a control `line` the loadbang instant, `del` bangs and grain ticks
+//! feed (`pdctlline.rs`, `Sim::pd_line_send`): its outputs are Pd's per-grain values, each grain tick a scheduled
+//! dispatch, on the build that models the lifted classes (so no patch an earlier route builds changes route). hvcc
+//! mode keeps the class refused, and so does every shape a tick reaches that the del dispatches do not fold. The
+//! renders against libpd: `tests/patches/linestatic/` and, for a line fed from a line's ticks, `tests/patches/linel/`
+//! (rows of `tests/cases/linestatic.mk` and `tests/cases/linel.mk`).
 use super::super::pdctlline::{LINE_MSG_REFUSAL, LINE_TICKS_REFUSAL};
 use super::super::*;
 use crate::pdparse::CompatMode;

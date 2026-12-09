@@ -363,7 +363,7 @@ refused; it is measured for twenty-one, which are lifted:
   pd modes (the dispatch rule below); in hvcc mode it gives `VALUE_DEL_REFUSAL` in the static build, and the patch is refused
   with its old text.
 - **Control `line` (the pd modes).** The same lifted build also models, in libpd and pdlang mode, a control `line` with Pd's
-  creation arguments (`line_new`: two floats at most) that the loadbang instant and `del` bangs feed, whatever it reaches (`Sim::pd_line_send`,
+  creation arguments (`line_new`: two floats at most) that the loadbang instant, `del` bangs and grain ticks feed, whatever it reaches (`Sim::pd_line_send`,
   `pdctlline.rs`, over the run-time queue's own `pd_line_value` / `pd_line_done` / `pd_line_go`; src/x_time.c 241-335): `line_float`
   (a jump outputs the float; a ramp outputs the value at the instant and arms `min(grain, ramp time)`, a grain `<= 0` becoming 20),
   `line_ft1`, the grain inlet, `line_stop`, `line_set` and Pd's `obj_list` (a list's second atom into the ramp time, its third into
@@ -374,14 +374,22 @@ refused; it is measured for twenty-one, which are lifted:
   message at the loadbang instant is, at the bang's Pd time. Pd's order fires every tick before the bang first (a tick of the same
   time first only when its clock was set before the del's: `clock_set` inserts after every clock of the same time), so the line's
   pending tick is the one Pd's `clock_delay` (a ramp) or `clock_unset` (a jump, `stop`, `set`) cancels; a delayed start, a retarget
-  mid-ramp, a second ramp after the first ends, `stop`, `set` and a jump all follow. What the dispatches do not fold stays
-  refused at a tick (the dispatch rule's list below), and so does a message into a line from a
-  line's grain tick (a line's output fed into a line: `LINE_DEL_REFUSAL`) and one
-  Pd has no method for (a bang, another symbol, `set` without a float: `LINE_MSG_REFUSAL`); each such patch reports its old text
-  ("value computation is not modelled ..."). A ramp whose ticks, with the plan's other dispatches, pass the schedule's 4096
+  mid-ramp, a second ramp after the first ends, `stop`, `set` and a jump all follow. A line's grain tick feeds a line (another, or
+  its own through a clock) as a `del` bang does: with no ramp time since its last float the fed line jumps to the tick's value at
+  the tick's time (Pd's `line_float` unsets its clock and outputs), with one it starts a ramp whose ticks are children of that tick,
+  ordered with every other dispatch by Pd's order, and cancelled by the next tick that re-arms it. A `del` a tick reaches may be
+  reached from other instants too (each tick restarting it, the loadbang, a del bang): its state passes from one to the next in
+  Pd's order, and the instant that reached it last owns it, so a del re-armed by its own or another del's bangs alone stays
+  refused ("a del reached from more than one scheduled instant ..."). What the dispatches do not fold stays refused at a tick (the
+  dispatch rule's list below), and so does a message Pd has no method for (a bang, another symbol, `set` without a float:
+  `LINE_MSG_REFUSAL`); each such patch reports its old text ("value computation is not modelled ..."). A tick's value fed back
+  into its own line in the same instant (through a `[sel]` into a ramp message, whose first output reaches the `sel` again) is a
+  message loop, refused with `SIM_LOOP_REFUSAL` in the lifted build (Pd posts "stack overflow"), and the patch reports its old
+  text. A ramp whose ticks, with the plan's other dispatches, pass the schedule's 4096
   (`LINE_TICKS_REFUSAL`, next item) is refused with that text, which the public build reports in place of the old one.
   A patch an earlier route builds keeps it (`line -> print` and a `metro`-fed line are the queue's). hvcc mode keeps the refusal.
-  Rows `tests/cases/linestatic.mk` (exact and line-exact in both pd modes); unit tests `desugar/linestatic_tests.rs`. Still refused
+  Rows `tests/cases/linestatic.mk` and, for a line fed from a line's ticks, `tests/cases/linel.mk` (exact and line-exact in both
+  pd modes); unit tests `desugar/linestatic_tests.rs`. Still refused
   on the static schedule: `vline~` (the queue's, `vline.rs`), and hvcc mode's `value` / `v` / `makefilename`, which hvcc rejects
   itself (`ERROR_UNKNOWN_OBJECT`).
 - **Value computation a scheduled dispatch reaches (the pd modes): the dispatch rule.** The same lifted build folds, in libpd and
@@ -397,8 +405,7 @@ refused; it is measured for twenty-one, which are lifted:
   only when each reaches a scalar input (a `sig~`, an `osc~` / `phasor~` frequency: the last part of an instant is the value the
   signal reads, Pd's `sig_tilde_float`); one into any other signal object (a `line~`'s jump and ramp) keeps `SEQ_REFUSAL`. Still
   refused at a dispatch in the pd modes, each with its text (a control send is routed there: section 95): a control `expr`
-  (`EXPR_STATIC_ONLY`), an embedded `soundfiler read`, a message into a line from a grain tick
-  (`LINE_DEL_REFUSAL`), and a value class outside the lifted classes whose output reaches a signal object (`random`, `value`,
+  (`EXPR_STATIC_ONLY`), an embedded `soundfiler read`, and a value class outside the lifted classes whose output reaches a signal object (`random`, `value`,
   `until`, ...: "value computation is not modelled ..."), and the patch reports the first build's text. hvcc mode keeps every del refusal
   (`VALUE_DEL_REFUSAL`, `LIST_DEL_REFUSAL`, `SEQ_REFUSAL`, the binop / unop / number-object texts). A patch an earlier route builds
   keeps it. Rows `tests/cases/deldval.mk` (exact and line-exact in both pd modes); unit tests `control/simdeldval_tests.rs` and the
