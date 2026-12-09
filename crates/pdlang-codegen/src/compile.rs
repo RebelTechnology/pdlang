@@ -530,6 +530,10 @@ pub fn build<'ctx, E>(
         } else {
             info.warnings.extend(warnings.iter().map(|w| w.line()));
         }
+    } else {
+        // no `--ext-path`: no box is an external a descriptor load found, whatever an earlier compile on this
+        // thread loaded
+        pdlang_control::cyclone_classes::set_ext_path_classes(Vec::new());
     }
     patch.random_seeds = req.random_seeds.clone();
     patch.compat = req.compat;
@@ -961,5 +965,39 @@ mod tests {
             .ok()
             .expect("patch builds");
         m.print_to_string().to_string()
+    }
+
+    /// The record of the classes an `--ext-path` load found is the compile's: a later compile on the same thread
+    /// without an `--ext-path` holds no such class. The class is `loop~`'s descriptor under a name no other test
+    /// loads (the loaded registry is the process's).
+    #[test]
+    fn cyclone_classes_extpath_record_is_cleared_by_a_compile_without_one() {
+        use pdlang_control::cyclone_classes::is_ext_path_class;
+        let loop_desc = include_str!("../../../harness/testdata/extpath/descriptors/loop~.desc");
+        let d = std::env::temp_dir().join(format!("pdlang_compile_extpath_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).expect("temp dir");
+        std::fs::write(
+            d.join("pcompextp~.desc"),
+            loop_desc.replace("class              loop~", "class              pcompextp~"),
+        )
+        .expect("write");
+        let with_ext =
+            "#N canvas 0 0 450 300 12;\n#X obj 30 30 osc~ 3;\n#X obj 30 60 pcompextp~;\n\
+                        #X obj 30 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+        let compile = |text: &str| {
+            let ctx = Context::create();
+            let mut r = req(text, Abi::Ctx);
+            r.compat = CompatMode::Pdlang;
+            build(&ctx, &r, |_, _| -> Result<(), ()> { Ok(()) })
+                .ok()
+                .map(|_| ())
+        };
+        let dirs = [d.to_string_lossy().to_string()];
+        assert!(with_ext_path(&dirs, || compile(with_ext)).is_some());
+        assert!(is_ext_path_class("pcompextp~"));
+        assert!(compile(OSC).is_some());
+        assert!(!is_ext_path_class("pcompextp~"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

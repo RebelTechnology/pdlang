@@ -396,25 +396,34 @@ static void pdshim_vformat(char *buf, size_t n, const char *fmt, va_list ap)
 #endif
 
 static void say(int level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
-static void vsay(int level, const char *fmt, va_list ap)
+/* the line `prefix` then the formatted message: Pd's print hook gets a pd_error line as `error: <message>`
+ * (src/s_print.c doerror) */
+static void vsay_as(int level, const char *prefix, const char *fmt, va_list ap)
 {
     char buf[NPRINT];
+    size_t k = 0;
+    while (prefix[k] && k + 1 < sizeof buf) { buf[k] = prefix[k]; k++; }
 #ifdef PDSHIM_NO_STDIO
-    pdshim_vformat(buf, sizeof buf, fmt, ap);
+    pdshim_vformat(buf + k, sizeof buf - k, fmt, ap);
 #else
-    vsnprintf(buf, sizeof buf, fmt, ap);
+    vsnprintf(buf + k, sizeof buf - k, fmt, ap);
 #endif
     /* a post inside a pdlang_ext_call_f goes to that call's hook (the module's, which knows its ctx); any other post (all
      * those of pdlang_init: a class it cannot create, a let shape, a pool too small) to the host's print hook, if set */
     if (S.cprint) S.cprint(S.callud, level, buf);
     else if (S.print) S.print(S.pud, level, buf);
 }
+static void vsay(int level, const char *fmt, va_list ap) { vsay_as(level, "", fmt, ap); }
 static void say(int level, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(level, fmt, ap); va_end(ap); }
 
 void post(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(2, fmt, ap); va_end(ap); }
 void pd_post(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(2, fmt, ap); va_end(ap); }
-void pd_error(const void *x, const char *fmt, ...) { va_list ap; (void)x; va_start(ap, fmt); vsay(1, fmt, ap); va_end(ap); }
-void bug(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(1, fmt, ap); va_end(ap); }
+void pd_error(const void *x, const char *fmt, ...)
+{
+    va_list ap; (void)x; va_start(ap, fmt); vsay_as(1, "error: ", fmt, ap); va_end(ap);
+}
+/* Pd's bug() is pd_error(0, "consistency check failed: %s", ...) */
+void bug(const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay_as(1, "error: consistency check failed: ", fmt, ap); va_end(ap); }
 void logpost(const void *x, int level, const char *fmt, ...) { va_list ap; (void)x; va_start(ap, fmt); vsay(level, fmt, ap); va_end(ap); }
 
 /* ---- frames: the call site of every entry point, so a refused allocation can abandon the call -------------------- */
