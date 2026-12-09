@@ -148,7 +148,7 @@ const SWITCH_TABOSCS: &[&str] = &["tabosc4~"];
 /// are while the canvas is off ([`switched_line`]).
 ///
 /// Pd's `vline~` too stores its segments in the message call, by logical time, whether or not its canvas runs
-/// (`vline_tilde_float`, `src/d_ctl.c:322-380`), and only its perform reads them (`vline_tilde_perform`, `:246-307`):
+/// (`vline_tilde_float`, `src/d_ctl.c:322-390`), and only its perform reads them (`vline_tilde_perform`, `:246-307`):
 /// while the canvas is off its value and slope freeze; the first tick on re-bases its block time on the tick's
 /// logical time (the `x_lastlogicaltime` test, true at every tick), takes each segment whose start time passed while
 /// off and ends a ramp at its scheduled time. pdlang's `vline~` perform re-bases at every tick start already
