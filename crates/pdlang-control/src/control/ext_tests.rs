@@ -509,6 +509,7 @@ fn scalar(inlet: usize, arg: Option<usize>, default: f64, min: Option<f64>) -> I
         last: false,
         default,
         min,
+        ctor: false,
     }
 }
 
@@ -528,7 +529,8 @@ fn an_arglast_inlet_scalar_is_the_last_creation_argument_or_its_default() {
             arg: None,
             last: true,
             default: 0.0,
-            min: None
+            min: None,
+            ctor: false,
         }]
     );
     assert_eq!(g.inlet_scalar(1, &[]), Some(0.0));
@@ -660,6 +662,49 @@ fn a_constant_inlet_scalar_and_the_absent_line_parse() {
     ))
     .unwrap();
     assert_eq!(g.inlet_scalars, vec![scalar(1, Some(5), 2.0, None)]);
+}
+
+#[test]
+fn a_ctor_inlet_scalar_is_the_constructors_own_and_has_no_compile_time_value() {
+    let c = max_with("inlet_scalars      1=ctor").unwrap();
+    assert_eq!(
+        c.inlet_scalars,
+        vec![InletScalar {
+            ctor: true,
+            ..scalar(1, None, 0.0, None)
+        }]
+    );
+    assert!(c.ctor_scalar(1));
+    assert!(!c.ctor_scalar(0));
+    // the value is not computed at compile time: the shim supplies it
+    assert_eq!(c.inlet_scalar(1, &[]), None);
+    assert_eq!(c.inlet_scalar(1, &[num(5.0)]), None);
+    // beside the other forms, per inlet
+    let g = parse_descriptor(&with_line(
+        &text_of("pfxcdeg~"),
+        "inlet_scalars",
+        "inlet_scalars      1=arg0:1 2=ctor",
+    ))
+    .unwrap();
+    assert_eq!(g.inlet_scalar(1, &[num(3.0)]), Some(3.0));
+    assert!(!g.ctor_scalar(1) && g.ctor_scalar(2));
+    assert_eq!(g.inlet_scalar(2, &[num(3.0), num(4.0)]), None);
+    // a descriptor without one has no ctor inlet
+    assert!(!fx("pfxmax~").unwrap().ctor_scalar(1));
+    // the inlet checks hold for it as for the other forms
+    assert_eq!(
+        max_with("inlet_scalars      2=ctor").unwrap_err(),
+        "descriptor of `pfxmax~`: key `inlet_scalars`: `2=ctor`: inlet 2 is past the 2 inlets of the class"
+    );
+    for bad in ["1=ctor:0", "1=ctorx"] {
+        let e = max_with(&format!("inlet_scalars      {}", bad)).unwrap_err();
+        assert!(
+            e.contains(&format!("malformed entry `{}`", bad)),
+            "{}: {}",
+            bad,
+            e
+        );
+    }
 }
 
 #[test]
