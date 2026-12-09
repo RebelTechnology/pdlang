@@ -17,8 +17,8 @@
 //! hvcc mode keeps its eight-slot unrolled code (`queue_gen.rs`).
 
 use super::{
-    fq_word, hv_q_unlink, pool_um_words, qw, qwc, sl_word, um_word, Builder, IntPredicate, IntValue, Module,
-    PointerValue, QLayout,
+    fq_word, hv_q_unlink, pool_um_words, qw, qwc, sl_word, um_word, Builder, IntPredicate,
+    IntValue, Module, PointerValue, QLayout,
 };
 use pdlang_control::control::QueuePlan;
 
@@ -487,7 +487,12 @@ fn pd_pool_flush_newest<'ctx>(
         .build_int_add(s, i32t.const_int(1, false), "pool.fns1")
         .unwrap();
     let more = b
-        .build_int_compare(IntPredicate::ULT, s1, i32t.const_int(nslot, false), "pool.fnm")
+        .build_int_compare(
+            IntPredicate::ULT,
+            s1,
+            i32t.const_int(nslot, false),
+            "pool.fnm",
+        )
         .unwrap();
     no_unroll(b.build_conditional_branch(more, bs, be).unwrap());
     ps.add_incoming(&[(&i32t.const_zero(), bo), (&s1, bs)]);
@@ -496,7 +501,12 @@ fn pd_pool_flush_newest<'ctx>(
     // A used slot found: free it, then its message runs; then the next round.
     b.position_at_end(be);
     let any = b
-        .build_int_compare(IntPredicate::ULT, nb, i32t.const_int(nslot, false), "pool.fnany")
+        .build_int_compare(
+            IntPredicate::ULT,
+            nb,
+            i32t.const_int(nslot, false),
+            "pool.fnany",
+        )
         .unwrap();
     b.build_conditional_branch(any, bgo, bx).unwrap();
     b.position_at_end(bgo);
