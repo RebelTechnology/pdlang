@@ -49,7 +49,17 @@
 # after a grace; the process itself, not only this shell), `render-timeout <limit>` follows the compiler's lines in
 # .log, the audio and trace are left empty and the render exits 0, a result as a refused compile: every check of
 # the row then fails naming the limit (checks/_dsp.py), and the other rows go on.
+#
+# tests/rules.mk sets the rest of its environment and runs it in the build folder: PDLANG_BIN (the compiler), the
+# target's C compiler (CC, WASM_CC, ARM_CC or ARM_M7_CC) and nm (WASM_NM, ARM_NM), SR and FRAMES (a run's sample
+# rate and length; not read for thumbv7em) and the target's host object (host.o, host-wasm32.o, host-thumbv7em.o,
+# host-thumbv7em-m7.o or host-gui.o) in the current directory. A run by hand that lacks one of them stops before
+# the compile, exit 2, naming each one missing.
 mode=$1 pd=$2 out=$3 events=$4
+if [ -z "$mode" ] || [ -z "$pd" ] || [ -z "$out" ]; then
+  echo "usage: render.sh <mode> <patch.pd> <name-mode.out> [<patch.events>] (tests/rules.mk sets its environment)" >&2
+  exit 2
+fi
 base=${out%.out}
 root=$(cd "$(dirname "$0")/../.." && pwd)
 mkdir -p "$(dirname "$out")"
@@ -158,6 +168,39 @@ if [ -n "$EXT_LIB" ]; then
     wasm32) extlink=-lsetjmp ;;
     thumbv7em) extlib="-fmath=host -fprecision=single -emit-header" extlink=-Wl,--gc-sections ;;
   esac
+fi
+# The settings tests/rules.mk passes (header): each one missing is named, and nothing is compiled.
+missing=
+if [ -z "$PDLANG_BIN" ] || [ ! -x "$PDLANG_BIN" ]; then
+  missing="$missing
+  PDLANG_BIN (the compiler, an executable path; make sets it from PDLANG)${PDLANG_BIN:+: '$PDLANG_BIN' is not executable}"
+fi
+case $target in
+  native) ccvar=CC nmvar= ;;
+  wasm32) ccvar=WASM_CC nmvar=WASM_NM ;;
+  *) ccvar=ARM_CC nmvar=ARM_NM; [ -n "$cpuflag" ] && ccvar=ARM_M7_CC ;;
+esac
+if [ -z "$tcc" ]; then
+  missing="$missing
+  $ccvar (the $target target's C compiler)"
+fi
+if [ -n "$nmvar" ] && [ -z "$nm" ]; then
+  missing="$missing
+  $nmvar (the $target target's nm)"
+fi
+if [ "$target" != thumbv7em ]; then
+  [ -n "$SR" ] || missing="$missing
+  SR (the sample rate; tests/rules.mk: 48000)"
+  [ -n "$FRAMES" ] || missing="$missing
+  FRAMES (the frames rendered; tests/rules.mk: 48128)"
+fi
+if [ ! -f "$host" ]; then
+  missing="$missing
+  $host in the current directory $(pwd) (the suite's host object, built by tests/rules.mk in the build folder)"
+fi
+if [ -n "$missing" ]; then
+  echo "render.sh: $pd: missing what tests/rules.mk sets (nothing compiled; run the row through make -C tests):$missing" >&2
+  exit 2
 fi
 rm -f "$base.info" "$base.devinfo" "$base.undef" "$base.O0.ll" "$base.ll" "$base.h" "$base.native.h"
 "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \

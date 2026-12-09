@@ -24,7 +24,7 @@
 #     with PDLANG_REFCACHE=off). The container also gets PDLANG_IMAGE_ID (this image's ID) for the cache key.
 #   * the shared golden cache $PDLANG_GOLDEN_CACHE when set (read-write, at the same path; created when missing;
 #     tests/README.md "Golden cache"): the suite's goldens are symbolic links into it, which resolve alike on the
-#     host and in the container. The container also gets PDLANG_GOLDEN_CACHE.
+#     host and in the container. The container also gets PDLANG_GOLDEN_CACHE. Unset: not mounted, with a note.
 #   * the externals library repos, each read-only and skipped with a note when unset or absent: the cyclone library
 #     $PDLANG_CYCLONE_SRC (a checkout of the pdlang-cyclone repo, which `ci/run.sh cyclone-ext` checks against
 #     ci/cyclone.pin and runs) and the ELSE library $PDLANG_ELSE_SRC (a checkout of the pdlang-else repo, which
@@ -362,6 +362,9 @@ run () {
     mkdir -p "$PDLANG_GOLDEN_CACHE"
     gcache=(-v "$PDLANG_GOLDEN_CACHE:$PDLANG_GOLDEN_CACHE")
     envs+=(-e "PDLANG_GOLDEN_CACHE=$PDLANG_GOLDEN_CACHE")
+  else
+    # Noted as the other unset inputs are: a detached run whose shell lacks it renders every golden again.
+    echo "ci/container.sh: note: golden cache PDLANG_GOLDEN_CACHE unset, not mounted (a suite run renders every golden)" >&2
   fi
   # Core dumps off in every container, so a driver that aborts leaves no core file in the worktree
   # (harness/test_pdcheck.py in `quick` fails on one).
