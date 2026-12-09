@@ -214,7 +214,9 @@ elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   for d in $ORACLE_INC; do
     inc="$inc -I $d"
   done
-  for s in $(printf '%s\n' "$undef" | grep '_setup$' | grep -v '^pdlang_ext_'); do
+  # a setup is `<class>_setup`, or `setup_<class>` with Pd's hex escapes for a class name that is not an identifier
+  # (`setup_freq0x2eshift_tilde` for ELSE's freq.shift~)
+  for s in $(printf '%s\n' "$undef" | grep -E '_setup$|^setup_' | grep -v '^pdlang_ext_'); do
     src=
     for item in $ORACLE_C; do
       if [ "${item%%=*}" = "$s" ]; then src=${item#*=}; fi

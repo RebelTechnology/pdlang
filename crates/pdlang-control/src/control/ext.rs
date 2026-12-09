@@ -536,6 +536,8 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
             if selector.is_empty() {
                 return Err(malformed());
             }
+            let selector = unescape_selector(selector)?;
+            let selector = selector.as_str();
             if !methods.iter().any(|m| m == selector) {
                 return Err(format!(
                     "`{}`: `{}` is not one of the methods of the class",
@@ -603,6 +605,46 @@ fn parse_sends(v: &str, methods: &[String], outlets: &[Let]) -> Result<Vec<Metho
         }
     }
     Ok(ordered)
+}
+
+/// The selector a descriptor token writes (`harness/ext_descgen.py` `escape_selector`): `""` is the empty selector
+/// (`gensym("")`), `\xHH` one byte (lower- or upper-case hex), every other character itself; a `\` that starts no
+/// `\xHH`, a `"` elsewhere and bytes that are not UTF-8 are errors. A selector of printable ASCII with none of
+/// `\ " ( ) : = ,` is written as it is.
+pub(crate) fn unescape_selector(tok: &str) -> Result<String, String> {
+    if tok == "\"\"" {
+        return Ok(String::new());
+    }
+    let b = tok.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'\\' => {
+                let hex = (b.get(i + 1) == Some(&b'x'))
+                    .then(|| tok.get(i + 2..i + 4))
+                    .flatten()
+                    .filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()))
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
+                match hex {
+                    Some(v) => out.push(v),
+                    None => return Err(format!("`{}`: a `\\` starts no `\\xHH` escape", tok)),
+                }
+                i += 4;
+            }
+            b'"' => {
+                return Err(format!(
+                    "`{}`: a `\"` outside the empty selector `\"\"`",
+                    tok
+                ))
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).map_err(|_| format!("`{}`: the selector is not UTF-8", tok))
 }
 
 /// Parse and validate one descriptor. The error names the class (when the text has a `class` line) and the key.
@@ -702,9 +744,10 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                 ("s", _) => Ok(Let::Signal),
                 ("c", _) if !outlet => Ok(Let::Control(None)),
                 (_, Some(("c", sel))) if !sel.is_empty() && !sel.contains(':') => {
+                    let sel = unescape_selector(sel).map_err(|e| refuse(key, &e))?;
                     // A `list` outlet names the length of the list it sends (`list2`): the queue builds an arm of that
                     // many floats, so a token with no length, a bad one or one past the shim's outlet hook is refused.
-                    if outlet && sel.starts_with("list") && list_length(sel).is_none() {
+                    if outlet && sel.starts_with("list") && list_length(&sel).is_none() {
                         return Err(refuse(
                             key,
                             &format!(
@@ -714,7 +757,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                             ),
                         ));
                     }
-                    Ok(Let::Control(Some(sel.to_string())))
+                    Ok(Let::Control(Some(sel)))
                 }
                 _ => Err(refuse(
                     key,
@@ -745,7 +788,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                 {
                     Err(refuse("methods", &format!("malformed method `{}`", t)))
                 } else {
-                    Ok(sel.to_string())
+                    unescape_selector(sel).map_err(|e| refuse("methods", &e))
                 }
             })
             .collect::<Result<Vec<_>, _>>()?,
@@ -888,11 +931,14 @@ impl ExtClass {
     /// (macOS's default) opening `clip~.desc` would open cyclone's `Clip~.desc`, and vanilla's `clip~` box would load
     /// another class's descriptor. A dir that is not a directory or cannot be listed, a descriptor
     /// that cannot be read, fails validation, names another class or describes a class the lowering cannot build is an
-    /// error naming the file. A name `cyclone/<class>` is searched for as `<class>`; any other class name with a path
-    /// separator, or one that starts with a dot, is not searched for. A
+    /// error naming the file. A name `cyclone/<class>` is searched for as `<class>`, unless `<class>` is a cyclone signal
+    /// class pdlang lowers itself (`cyclone_classes::is_cyclone_signal_class`); any other class name with a path
+    /// separator, or one that starts with a dot, is not searched for. The bare names a descriptor was found for are
+    /// this thread's record (`cyclone_classes::set_ext_path_classes`): such a box is the external, not a kernel. A
     /// descriptor equal to a built-in one is not registered: the class stays built in. The result is the warnings: one
     /// `ext-descriptor-override` per loaded class that replaces a built-in descriptor with another.
     pub fn load_ext_path(dirs: &[String], names: &[&str]) -> Result<Vec<super::Warning>, String> {
+        crate::cyclone_classes::set_ext_path_classes(Vec::new());
         for d in dirs {
             if !std::path::Path::new(d).is_dir() {
                 return Err(format!(
@@ -903,11 +949,20 @@ impl ExtClass {
         }
         let mut warnings = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
+        // the names a descriptor was found for, each once
+        let mut found: Vec<&str> = Vec::new();
         // each dir's entry names, read once, when the first name is searched for
         let mut listings: Option<Vec<Vec<std::ffi::OsString>>> = None;
         for &name in names {
             // `cyclone/<class>` is the box the desugar renames to `<class>` once the class is known
-            // (`desugar::cyclone_prefixed_external`): its descriptor is `<class>`'s
+            // (`desugar::cyclone_prefixed_external`): its descriptor is `<class>`'s, but for a cyclone signal class
+            // pdlang lowers itself, which keeps its kernel (the record of this load is still empty here)
+            if name
+                .strip_prefix("cyclone/")
+                .is_some_and(crate::cyclone_classes::is_cyclone_signal_class)
+            {
+                continue;
+            }
             let name = name.strip_prefix("cyclone/").unwrap_or(name);
             if seen.contains(&name)
                 || name.is_empty()
@@ -933,6 +988,7 @@ impl ExtClass {
             else {
                 continue;
             };
+            found.push(name);
             let shown = path.display();
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("cannot read the descriptor '{}': {}", shown, e))?;
@@ -965,6 +1021,14 @@ impl ExtClass {
                 reg.insert(0, Box::leak(Box::new(cls)));
             }
         }
+        // a box written bare is the external even where pdlang has a kernel of the name; `cyclone/<class>` is not
+        crate::cyclone_classes::set_ext_path_classes(
+            found
+                .into_iter()
+                .filter(|n| names.contains(n))
+                .map(str::to_string)
+                .collect(),
+        );
         Ok(warnings)
     }
 
