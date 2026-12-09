@@ -689,9 +689,15 @@ ext_lib () {
   rm -rf "$w"
   mkdir -p "$w"
   got=$(ext_lib_tree "$c" "$w/tree.git") || fail "$l-ext: cannot compute the git tree of $c"
-  [ "$got" = "$want" ] \
-    || fail "$l-ext: the $l repo ($var) has the tree $got, $pin pins $want: test this pdlang with the pinned $l tree, or move the pin"
-  echo "$l-ext: $var is mounted at $c, its tree $got is the pin's"
+  # PDLANG_EXT_NO_PIN=1, a dry run of a changed repo before its pin moves: every step but this compare, and a
+  # non-zero exit at the end, so a dry run is never read as the leg's PASS
+  if [ "${PDLANG_EXT_NO_PIN:-}" = 1 ]; then
+    echo "$l-ext: DRY RUN (PDLANG_EXT_NO_PIN=1): $var is mounted at $c, its tree $got; the pin was not checked ($pin pins $want)"
+  else
+    [ "$got" = "$want" ] \
+      || fail "$l-ext: the $l repo ($var) has the tree $got, $pin pins $want: test this pdlang with the pinned $l tree, or move the pin"
+    echo "$l-ext: $var is mounted at $c, its tree $got is the pin's"
+  fi
 
   cd "$SRC" || fail "cannot cd to $SRC"
   say "cargo build"
@@ -757,6 +763,11 @@ ext_lib () {
   grep -qF "unknown object class '$cls'" "$w/unknown_none.err" \
     || { cat "$w/unknown_none.err"; fail "$l-ext: the $cls patch $p without --ext-path is not refused as an unknown class '$cls'"; }
   echo "$l-ext wall time: $(( $(date +%s) - t0 )) s"
+  if [ "${PDLANG_EXT_NO_PIN:-}" = 1 ]; then
+    echo "$l-ext: every step after the pin check passed on the tree $got"
+    echo "$l-ext: DRY (pin not checked)"
+    exit 4
+  fi
   echo "$l-ext: PASS (the $l repo at the pinned tree $got: make check; its classes fit the arm shim's pools; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the shim alone, native == wasm32 bit for bit and for thumbv7em; $cls without --ext-path an unknown class)"
 }
 
