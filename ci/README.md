@@ -37,7 +37,7 @@ dir, never the project tree.
 | `PDLANG_REFCACHE` | all | `on` (default), `verify` or `off` (nothing mounted). |
 | `PDLANG_IMAGE` | all | Image tag, default `pdlang-ci:c32`. |
 | `PDLANG_CARGO_CACHE` | all | A persistent cargo build cache, an absolute host path. Unset: no cache, the cargo home and target dir are in scratch. Set: mounted read-write at its host path; the cargo home is `$PDLANG_CARGO_CACHE/cargo_home`, and `run`'s default target dir (also when `CARGO_TARGET_DIR` names the scratch default, as `test.sh` and `probe.sh` do) is `$PDLANG_CARGO_CACHE/target`, with `$SCRATCH_DIR/pdlang_cargo_target` made a symlink to it so the binary paths stay the same (a real directory already there is kept, without the cache, with a note). Cargo rebuilds what depends on the worktree path, so one cache serves any worktree; keep the cache itself at one path (a moved or copied cache rebuilds every crate: the dep-info names the registry sources by absolute path). When such a run fails with an error that only damaged cache files cause (invalid crate metadata, a truncated archive, a bad registry download: `CACHE_DAMAGE` in `container.sh`), the cache is cleared and the run repeated once from cold, with a note. Never share it between Workers' worktrees: two builds from different worktrees at once rebuild each other's crates. |
-| `PDLANG_GOLDEN_CACHE` | tests | The shared golden cache (`tests/README.md` "Golden cache"), an absolute host path, mounted read-write at that path and created when missing; `ci/run.sh tests` passes it to the suite as `GOLDEN_CACHE`, so a golden is rendered only when no entry was rendered from the same inputs, and the leg's log has a `golden: <n> rendered, <m> from cache` line. Every session may write it. Unset: no cache, the goldens render in `$SCRATCH_DIR/pdlang_tests_golden/` as without it. |
+| `PDLANG_GOLDEN_CACHE` | tests | The shared golden cache (`tests/README.md` "Golden cache"), an absolute host path, mounted read-write at that path and created when missing; `ci/run.sh tests` passes it to the suite as `GOLDEN_CACHE`, so a golden is rendered only when no entry was rendered from the same inputs, and the leg's log has a `golden: <n> rendered, <m> from cache` line. Every session may write it. Unset: no cache (a `note:` line says so), the goldens render in `$SCRATCH_DIR/pdlang_tests_golden/` as without it. |
 | `PDLANG_CARGO_JOBS` | all | `[build] jobs = N` for the cargo home's `config.toml`, written only when that file is missing (default 4, so several gate runs on one host do not exhaust it). |
 | `CARGO_TARGET_DIR` | all | Default `$SCRATCH_DIR/pdlang_cargo_target`, the binary the gates use (`.../debug/pdlang`, `.../release/pdlang`); with `PDLANG_CARGO_CACHE`, see above. `ci/container.sh shell` leaves cargo's `./target`. A value under the worktree, the scratch or the cargo cache by its physical path only (spelt through a symlink the other way) is re-spelt under that mount's spelling, with a `note:` line, so a hand run and the gates build into one target; a value under none of them exits 2 before docker, naming the mounts. |
 | `DOCKER` | `container.sh` | The docker command, default `docker`. |
@@ -69,6 +69,21 @@ env -i HOME="$HOME" PATH=/usr/bin:/bin SCRATCH_DIR="$SCRATCH_DIR/ci" \
   PDLANG_HVCC_SRC="$PDLANG_HVCC_SRC" PDLANG_FM_SRC="$PDLANG_FM_SRC" PDLANG_PLIB_SRC="$PDLANG_PLIB_SRC" \
   PDLANG_REFCACHE_DIR="$PDLANG_REFCACHE_DIR" bash ci/run.sh full
 ```
+
+A detached run (`nohup sh -c '<cmd>; echo $? > <log>.rc' > <log> 2>&1 &`) has only the variables its launching shell
+exports, not those a wrapper such as 10km's `gate` sets for its own runs. `ci/container.sh` reads every input above
+from that environment: `SCRATCH_DIR`, `PDLANG_HVCC_SRC` and `PDLANG_REFCACHE_DIR` (the run stops without them; the
+store not with `PDLANG_REFCACHE=off`), and
+the ones a leg needs, which are otherwise not mounted, each with a `note:` line on stderr naming it:
+`PDLANG_FM_SRC` / `PDLANG_PLIB_SRC` (the FascinationMachine and library legs), `PDLANG_OWLPROG_SRC` (the `-fmath=host`
+OWL map), `PDLANG_CYCLONE_SRC` / `PDLANG_ELSE_SRC` (`cyclone-ext` / `else-ext`), `PDLANG_BENCH_SRC` (`bench`) and
+`PDLANG_GOLDEN_CACHE` (a suite run: without it every golden renders again; its note says so). Pass the missing ones
+in the `sh -c`, e.g. `nohup sh -c 'PDLANG_CYCLONE_SRC=<checkout> bash ci/gate.sh cyclone-ext; echo $? > <log>.rc'`,
+read the `note:` lines at the head of the log, and give each detached run its own output and work dirs (an irdiff's
+`out`, a plibpd `--work`, a suite run's `BUILD` / `GOLDEN`), read only after its `.rc` exists (`sh ci/waitrc.sh
+<log>.rc`): a second run in the same dirs overwrites the first's results. A variable for the command inside the
+container that `ci/container.sh` does not forward (the list above) goes in as `ci/container.sh run env NAME=value
+<cmd>`.
 
 ## The image
 

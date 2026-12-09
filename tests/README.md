@@ -28,6 +28,23 @@ check of the row fails with `FAIL render-timeout: <row> ran past the <limit> s l
 killed` (`checks/_dsp.py` `timed_out`); `make check` goes on with the other rows. The limit is a recipe variable,
 in no golden's prerequisites: setting it re-keys no golden.
 
+`tools/render.sh` runs in the build folder with the environment `rules.mk` sets (its header): `PDLANG_BIN`, the
+target's C compiler and `nm`, `SR`, `FRAMES` and the target's host object (`host.o`, ...) in the current directory.
+Run by hand without one of them it stops before the compile, exit 2, with a `render.sh: <patch>: missing what
+tests/rules.mk sets ...` line and one line per missing setting; run one row through `make check ROWS=<row>` (or
+`make try`) instead.
+
+A scratch patch's print trace and audio against vanilla Pd, before it is a row (no row file, no golden): put each
+`.pd` in a folder of its own under `$SCRATCH_DIR` (plibpd names a row by its folder), list the paths
+(`<dir>/<row>/<row>.pd`, one per line) in a rows file and run `ci/container.sh run python3 harness/plibpd.py --rows
+<file> --mode libpd --work $SCRATCH_DIR/<work> --bin <pdlang>` (or `--mode pdlang`). Pd's trace is
+`<work>/<mode>/<row>/pd.trace.txt` and pdlang's `<mode>.trace.txt` beside it, the report line says whether they are
+line-exact, and `python3 harness/plibpd.py --first-diff <row> --mode <mode> --work <work>` prints where the audio
+first differs; Pd's trace is written even when pdlang refuses the row. Its limits are plibpd's (AGENTS.md section
+6): 94 host blocks of 512 frames at 48 kHz; host events from a `<stem>.events.txt` beside the patch (one `process
+512` line per block, 94; `send NAME 0 v`: a bang or one float, sent at its block's start whatever its delay), else
+generated from the receives hvcc lists, as the library leg's; a probe that makes Pd post an error is not line-exact.
+
 - `cases/*.mk`: the rows, one file per object family. One rule per patch; its targets are `<patch>-<mode>` for each
   mode (`libpd`, `pdlang`, `hvcc`) the checks apply to, its prerequisite is the golden, and each recipe line is one
   check with its threshold. A mode that needs other checks (a deviation) gets its own rule for that patch. The

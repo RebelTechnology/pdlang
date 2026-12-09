@@ -5,7 +5,8 @@
 #   * the scratch and the worktree are mounted at every spelling (as given, physical, and under the symlinked
 #     prefix of $HOME), so a path written either way exists inside the container;
 #   * a CARGO_TARGET_DIR under no mount still exits 2 before docker, naming the mounts;
-#   * the default target dir is SCRATCH_DIR's own, unchanged.
+#   * the default target dir is SCRATCH_DIR's own, unchanged;
+#   * an unset PDLANG_GOLDEN_CACHE is noted on stderr, a set one mounted and passed in without the note.
 # The layout is a temporary directory `T` with `real/` and `link -> real`, a symlinked worktree `wl` -> the
 # repository root, and a fake `docker` that prints its argv one per line.
 # Usage: bash ci/test_container_paths.sh   (exit 0 iff every case passes)
@@ -31,11 +32,12 @@ fail () { echo "FAIL: $*"; fails=$((fails + 1)); }
 
 # run_case NAME CWD SCRIPT HOME SCRATCH TARGET: run SCRIPT `run true` from CWD with a clean environment; its
 # stdout (the fake docker's argv) in $T/NAME.out, stderr in $T/NAME.err, exit code in $rc. TARGET '-' leaves
-# CARGO_TARGET_DIR unset.
+# CARGO_TARGET_DIR unset. A 7th argument NAME=VALUE is set in that environment too.
 run_case () {
   local name="$1" cwd="$2" script="$3" home="$4" scratch="$5" target="$6"
   local tenv=()
   [ "$target" = - ] || tenv=("CARGO_TARGET_DIR=$target")
+  [ -z "${7:-}" ] || tenv+=("$7")
   (cd "$cwd" && env -i PATH="$PATH" HOME="$home" PWD="$cwd" DOCKER="$T/docker" SCRATCH_DIR="$scratch" \
      PDLANG_HVCC_SRC="$T/hvcc" PDLANG_REFCACHE=off ${tenv[@]+"${tenv[@]}"} \
      bash "$script" run true) > "$T/$name.out" 2> "$T/$name.err" < /dev/null
@@ -86,8 +88,14 @@ expect default 0 "CARGO_TARGET_DIR=$T/link/s/pdlang_cargo_target"
 run_case worktree "$T/wl" "$T/wl/ci/container.sh" "$T/real/h" "$T/real/s" "$ROOT_PHYS/t_w"
 expect worktree 0 "$T/wl:$T/wl" "$T/wl:$ROOT_PHYS" "$T/wl" "CARGO_TARGET_DIR=$T/wl/t_w"
 
+# 7. The golden cache: unset (case 5's run), a note naming it; set, mounted at its path and passed in, no note.
+grep -q "note: golden cache PDLANG_GOLDEN_CACHE unset, not mounted" "$T/default.err" || fail "default: no golden cache note"
+run_case gcache "$ROOT_PHYS" "$CS" "$T/real/h" "$T/link/s" - "PDLANG_GOLDEN_CACHE=$T/real/g"
+expect gcache 0 "$T/real/g:$T/real/g" "PDLANG_GOLDEN_CACHE=$T/real/g"
+grep -q "PDLANG_GOLDEN_CACHE unset" "$T/gcache.err" && fail "gcache: an unset note with the cache set"
+
 if [ "$fails" -ne 0 ]; then
   echo "ci/test_container_paths.sh: $fails failure(s)"
   exit 1
 fi
-echo "ci/test_container_paths.sh: PASS (6 cases)"
+echo "ci/test_container_paths.sh: PASS (7 cases)"
