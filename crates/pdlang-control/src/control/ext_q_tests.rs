@@ -7,7 +7,7 @@
 use super::super::*;
 use super::{
     ext_boxes, is_ext_call_inlet, is_pd_ext_target, resolve_ext_msg, EXT_CALL_MAX_FLOATS,
-    PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_REENTER_REFUSAL,
+    PD_EXT_LIST_REFUSAL, PD_EXT_MSG_REFUSAL, PD_EXT_OUTLET_REFUSAL, PD_EXT_REENTER_REFUSAL,
 };
 use crate::pdparse::CompatMode;
 
@@ -1801,5 +1801,57 @@ fn a_described_method_is_a_call_whatever_the_class_is_named() {
             named
         );
         assert_eq!(named, r(loaded));
+    }
+}
+
+/// A `c:bang` outlet (`pfxcbang`'s left one, ELSE's `chance` / `tempo` shape) sends a bang downstream: its arm binds no
+/// local and the print gets a bang, whichever method ran; a connected `c:anything` outlet beside it is still refused.
+#[test]
+fn a_bang_outlet_sends_a_bang_downstream() {
+    fn bang_out(_method: u32, _args: &[f32]) -> Sent {
+        vec![(0, vec![])]
+    }
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (msg, call) in [("1.5", (0, 1, vec![1.5])), ("bang", (0, 0, vec![]))] {
+            let q = queue(&pt(&chain_of("pfxcbang", msg), mode))
+                .unwrap_or_else(|e| panic!("{:?} {}: does not lower: {}", mode, msg, e));
+            let mut h = Script {
+                calls: Vec::new(),
+                answer: bang_out,
+            };
+            let out = run(&q, &mut h, 64);
+            assert_eq!(h.calls, vec![call], "{:?} {}", mode, msg);
+            assert_eq!(out, vec!["@0 out: bang".to_string()], "{:?} {}", mode, msg);
+        }
+        // each bang outlet into a counter `[f]x[+ 1]`: the arms' bodies define locals of their own
+        let counters = "#X obj 0 0 loadbang;\n#X obj 0 0 pfxcbang;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n\
+                        #X obj 0 0 print c0;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 print c1;\n\
+                        #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+                        #X connect 2 0 4 0;\n#X connect 1 1 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 5 1;\n\
+                        #X connect 5 0 7 0;\n";
+        fn both_out(_method: u32, _args: &[f32]) -> Sent {
+            vec![(0, vec![]), (1, vec![]), (0, vec![])]
+        }
+        let q = queue(&pt(counters, mode))
+            .unwrap_or_else(|e| panic!("{:?} counters: does not lower: {}", mode, e));
+        let mut h = Script {
+            calls: Vec::new(),
+            answer: both_out,
+        };
+        assert_eq!(
+            run(&q, &mut h, 64),
+            ["@0 c0: 0", "@0 c1: 0", "@0 c0: 1"].map(String::from),
+            "{:?}",
+            mode
+        );
+        let other = "#X obj 0 0 loadbang;\n#X obj 0 0 pfxcbang;\n#X obj 0 0 print out;\n\
+                     #X connect 0 0 1 0;\n#X connect 1 2 2 0;\n";
+        let e = refusal(&pt(other, mode));
+        assert!(
+            e.contains("`pfxcbang`") && e.contains(PD_EXT_OUTLET_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }

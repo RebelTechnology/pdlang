@@ -598,7 +598,9 @@ written `c:list1` (`scale`); a class with a `list` method and a `c:list1` outlet
 (`ExtClass::sends_the_list_it_got`), so the queue refuses a list of two or more floats into it (`PD_EXT_LONG_LIST_REFUSAL`).
 A float outlet (`outlet_new(.., &s_float)`) out of which the class sends lists (`outlet_list`, ELSE's `noteinfo`) is written
 by what it sends: `c:list<N>` when every message from it has the same N >= 2 atoms; one that also sends a bang, a float or a
-list of another length is refused, naming the outlet and the lengths.
+list of another length is refused, naming the outlet and the lengths. A bang outlet (`outlet_new(.., &s_bang)`, `c:bang`:
+ELSE's `chance` and `tempo`) sends no atom (`outlet_bang`); the queue sends a bang downstream of it. A connected outlet of
+any other type (`c:anything`, `c:symbol`) is refused (`PD_EXT_OUTLET_REFUSAL`).
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
@@ -703,7 +705,7 @@ pub const EXT_INLET_METHOD: u32 = 1 << 30;   // method - EXT_INLET_METHOD: a wri
 ```
 
 `ExtCall` carries the downstream of each connected outlet as an arm: the floats the external sends out of `outlet` are bound to
-the locals `param ..` (`nfloats` of them: one for a `c:float` outlet, N for `c:list<N>`) and `body` runs at once, depth first,
+the locals `param ..` (`nfloats` of them: one for a `c:float` outlet, N for `c:list<N>`, none for `c:bang`, whose arm sends a bang) and `body` runs at once, depth first,
 as Pd's `outlet_float` does (`src/m_obj.c:601-610`). The arms are part of the statement, so every walker of a dispatch body (the
 delay bound, the cell analyses, the size count, the pending-slot count) sees what the external's outlets reach as it sees an
 `If` arm; the timing rules (Rule I / T / T4) do not walk arms, and `bounds::ext_arm_refusal` refuses a plan whose arm writes a
@@ -724,7 +726,7 @@ float arguments (`PD_EXT_MSG_REFUSAL`; also a list of two or more floats into th
 inlet and no `list` method, which Pd's `obj_list` would spread over the inlets); a message into any other inlet
 (`PD_EXT_INLET_REFUSAL`); a feedback path from an outlet back into the same instance (`PD_EXT_REENTER_REFUSAL`: Pd recurses to
 its stack limit; the arms are generated with the instance marked busy); a call of more than 256 floats (2.2); a connected
-outlet that is neither `c:float` nor `c:list<N>` (`PD_EXT_OUTLET_REFUSAL`). A message with no method for it (a bang into a
+outlet that is neither `c:float`, `c:bang` nor `c:list<N>` (`PD_EXT_OUTLET_REFUSAL`). A message with no method for it (a bang into a
 class with no bang, list or anything method; a selector of no method of a class with no `anything` method: `clear` into
 `lrshift~`) calls nothing and is Pd's `pd_defaultanything` post, `<class>: no method for '<selector>'`, a queue `error` print
 (`no_method_qpost`). The same calls reach a unit (2.5). The reference machine (`queue.rs`'s interpreter) takes an `ExtHost`
