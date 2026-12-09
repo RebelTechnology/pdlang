@@ -3,7 +3,6 @@
 //! runs at `sr * overlap / (1000 N)` ticks a ms (`src/d_ctl.c:186-194`); a `tabread4~` reads its table per sample, its
 //! onset float a value cell (also at the root) and a `set` its table-select cell. The gated rows against libpd are
 //! `tests/cases/vanobj.mk`'s p329.
-use super::super::super::switch::SWITCH_CLASS_REFUSAL;
 use super::super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
@@ -355,20 +354,14 @@ fn the_kept_refusals_of_tabread4_and_line_tilde_name_their_cause() {
             mode,
             e
         );
-        // under `switch~`: the class text
+        // under a `switch~` that does not reblock: built (the gate reads the table only while the canvas is on)
         let t = tab_region(
             "256 1",
             "#X obj 10 40 sig~ 3;\n#X obj 10 70 tabread4~ t;\n#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n",
             "",
         )
         .replace("block~ 256 1", "switch~");
-        let e = lower(&t, mode).expect_err("refused");
-        assert!(
-            e.contains("`tabread4~`") && e.contains(SWITCH_CLASS_REFUSAL),
-            "{:?}: {}",
-            mode,
-            e
-        );
+        lower(&t, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
         // a region `line~` read on both sides of a transform
         let t = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 450 300 r 0;\n#X obj 10 200 outlet~;\n\
              #X obj 200 10 block~ 256;\n#X obj 10 40 loadbang;\n#X msg 10 70 1 50;\n#X obj 10 100 line~;\n\

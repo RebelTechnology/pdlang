@@ -27,15 +27,73 @@ use super::{pdparse, resolve};
 use super::{FilterKind, GateSpec, Patch, SendRecvPlan, Signal};
 use pdlang_front::pdparse::{Arg, NodeKind};
 
-/// The signal classes a switched canvas may hold (with the signal lets, the `switch~` itself and, on the root canvas,
-/// `dac~`): each is lowered only through `eval_node`, so the gate's branch covers all of its per-sample work. Every
-/// other signal class there is refused ([`SWITCH_CLASS_REFUSAL`]).
-pub(super) const SWITCH_SIGNAL_OK: &[&str] = &[
+/// The generators and arithmetic every canvas lowered apart from the root's loop accepts (a `switch~` canvas, a
+/// reblocking `block~` region, a canvas below one tick, `unit/region.rs`): each is lowered only through `eval_node`.
+pub(super) const BASE_SIGNAL_OK: &[&str] = &[
     "osc~", "phasor~", "noise~", "sig~", "*~", "+~", "-~", "/~", "max~", "min~",
 ];
 
-/// The classes of [`SWITCH_SIGNAL_OK`] with state of their own: a message into one is refused there (its kernel then
-/// runs outside the gate), and a bang into the canvas's `switch~` would advance it ([`bang_safe`]).
+/// The per-sample maths classes a switched canvas also holds: each is a function of its inputs' samples with no
+/// state, no block count and no per-block cache, lowered only through `eval_node`, so the gate's branch covers all
+/// of its work and it has nothing to advance while the canvas is off.
+const SWITCH_MATHS: &[&str] = &[
+    "clip~",
+    "wrap~",
+    "abs~",
+    "sqrt~",
+    "rsqrt~",
+    "q8_sqrt~",
+    "q8_rsqrt~",
+    "cos~",
+    "mtof~",
+    "ftom~",
+    "dbtopow~",
+    "powtodb~",
+    "dbtorms~",
+    "rmstodb~",
+    "exp~",
+    "pow~",
+    "log~",
+];
+
+/// The table readers a switched canvas also holds: each reads its table at the sample it is evaluated, with no state
+/// of its own, so inside the gate's branch it reads only while the canvas is on, as Pd's perform routine does.
+/// `tabsend~`, which writes its table, stays refused: the gate covers the canvas's `outlet~`s, and the write of a box
+/// that reaches none of them would run while the canvas is off.
+const SWITCH_READERS: &[&str] = &["tabreceive~", "tabread~", "tabread4~"];
+
+/// The per-sample filters a switched canvas also holds: each keeps its state in its slot and steps it only when
+/// `eval_node` evaluates it, so inside the gate's branch it freezes while the canvas is off, as Pd's does (its perform
+/// routine is skipped). A filter whose Pd perform flushes its state at the block's end counts its samples itself
+/// inside the gate (`eval.rs` `eval_gate`), so the flush falls after every 64 samples the canvas runs, as in Pd. A
+/// control message into one (a cutoff, `clear`) sets a cell the filter reads when it runs.
+const SWITCH_FILTERS: &[&str] = &[
+    "lop~",
+    "hip~",
+    "bp~",
+    "vcf~",
+    "slop~",
+    "rpole~",
+    "rzero~",
+    "rzero_rev~",
+    "cpole~",
+    "czero~",
+    "czero_rev~",
+    "biquad~",
+    "samphold~",
+];
+
+/// Does a switched canvas hold the signal class `cls` (with the signal lets, the `switch~` itself and, on the root
+/// canvas, `dac~`)? Every other signal class there is refused ([`SWITCH_CLASS_REFUSAL`]).
+fn switch_signal_ok(cls: &str) -> bool {
+    [BASE_SIGNAL_OK, SWITCH_MATHS, SWITCH_FILTERS, SWITCH_READERS]
+        .iter()
+        .any(|l| l.contains(&cls))
+}
+
+/// The generators of [`BASE_SIGNAL_OK`], whose state a message steps outside the gate: a message into one is refused
+/// in a switched canvas (its kernel then runs outside the gate), and a bang into the canvas's `switch~` would advance
+/// it ([`bang_safe`]).
 const SWITCH_STATEFUL: &[&str] = &["osc~", "phasor~", "noise~"];
 
 /// A reblocking `switch~` is refused: it is not lowered yet.
@@ -192,7 +250,7 @@ fn is_block(n: &pdparse::Node) -> bool {
 }
 
 /// libpd / pdlang mode: a `block~` that reblocks (arguments [`args_ok`] does not accept) is lowered as a region
-/// (`unit/region.rs`) when it is a static sub-patch canvas of the signal classes [`SWITCH_SIGNAL_OK`] with an `outlet~`;
+/// (`unit/region.rs`) when it is a static sub-patch canvas of the signal classes it accepts with an `outlet~`;
 /// every other shape is refused there, naming the `block~` and the cause (a canvas holding another signal object names
 /// the lowest-numbered one). A reblocking `switch~` is refused earlier, by [`SWITCH_ARGS_REFUSAL`], whatever its canvas
 /// holds.
@@ -260,6 +318,9 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 continue;
             }
             let cls = n.name.as_str();
+            if SWITCH_FILTERS.contains(&cls) {
+                stateful = true;
+            }
             if SWITCH_STATEFUL.contains(&cls) {
                 stateful = true;
                 let msg_in = p.edges.iter().any(|e| {
@@ -273,7 +334,7 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 }
             }
             let signal = cls.ends_with('~');
-            if signal && !SWITCH_SIGNAL_OK.contains(&cls) && !(cls == "dac~" && c == 0) {
+            if signal && !switch_signal_ok(cls) && !(cls == "dac~" && c == 0) {
                 return Err(err(n, &format!("`{}` {}", cls, SWITCH_CLASS_REFUSAL)));
             }
         }

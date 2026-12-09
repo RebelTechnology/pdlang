@@ -33,7 +33,7 @@ use super::super::eval::sigmeth_md;
 use super::super::eval::tabsig::{self, TABRECV_TICK_KEY};
 use super::super::memo::*;
 use super::super::queue_init::qwc;
-use super::super::switch::{args_ok, BLOCK_REBLOCK_REFUSAL, SWITCH_SIGNAL_OK, SWITCH_TWO_REFUSAL};
+use super::super::switch::{args_ok, BASE_SIGNAL_OK, BLOCK_REBLOCK_REFUSAL, SWITCH_TWO_REFUSAL};
 use super::super::{
     emit_pd_line_step, entry_alloca, eval_node, pd_osc_1word_node, pd_osc_word, q_bp_coefs,
     Builder, Context, FilterInstance, FilterKind, IntPredicate, IntValue, OscInstance, Patch,
@@ -45,7 +45,7 @@ use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
-/// These are the classes of a `switch~` canvas ([`SWITCH_SIGNAL_OK`]), the per-sample classes without state that
+/// These are the generators and arithmetic ([`BASE_SIGNAL_OK`]), the per-sample classes without state that
 /// `eval_node` lowers (`sqrt~`, `q8_sqrt~`, `rsqrt~`, `q8_rsqrt~`, `clip~`, `expr~`), `tabreceive~`, which reads the
 /// sample's index in the window ([`TABRECV_TICK_KEY`]), and `tabsend~`, which stores the window's samples where a
 /// `tabreceive~` of the same region reads them ([`tab_rings`]); the resolver checks the shapes of both
@@ -58,7 +58,7 @@ use pdlang_front::pdparse::{self, Arg, NodeKind};
 /// `fabs` with neither (`abs_tilde_perform`, `src/d_math.c` 802-836). The per-sample filters of [`REGION_FILTERS`] run
 /// their Pd loop over the canvas's `N` samples with their state carried across runs ([`Body::filt_slots`]).
 pub(in crate::lower) fn region_signal_ok(name: &str) -> bool {
-    SWITCH_SIGNAL_OK.contains(&name)
+    BASE_SIGNAL_OK.contains(&name)
         || REGION_FILTERS.contains(&name)
         || matches!(
             name,
@@ -1361,14 +1361,14 @@ pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String
     Ok(())
 }
 
-/// The signal classes a canvas below one tick may hold, with its `inlet~` / `outlet~`: the per-sample classes of a
-/// `switch~` canvas ([`SWITCH_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~` (Pd's kernels are per-sample loops,
+/// The signal classes a canvas below one tick may hold, with its `inlet~` / `outlet~`: the generators and arithmetic
+/// ([`BASE_SIGNAL_OK`]), `lop~`, `cos~`, `wrap~`, `samphold~` (Pd's kernels are per-sample loops,
 /// `samphold~`'s state carried in the object), and the delay line `delwrite~` / `vd~` (`delread4~`) / `delread~`, whose
 /// lag depends on the block size (`lower/delay.rs`, [`sub_tick_of_canvas`]). Every other class whose Pd code reads the
 /// block length (a transform, `line~`, `tabreceive~`, `env~`) is refused by name; `tabsend~`, which stores the last run's
 /// samples, [`check_sub_tick`] takes in a canvas that runs at every run of its owner (`unit/subtab.rs`).
 pub(in crate::lower) fn sub_tick_signal_ok(name: &str) -> bool {
-    SWITCH_SIGNAL_OK.contains(&name)
+    BASE_SIGNAL_OK.contains(&name)
         || matches!(
             name,
             "lop~"

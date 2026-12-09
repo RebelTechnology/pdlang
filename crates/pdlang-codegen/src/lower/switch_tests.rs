@@ -193,7 +193,9 @@ fn a_switch_inside_a_switched_canvas_is_refused() {
 #[test]
 fn an_unmodelled_class_inside_is_refused() {
     for c in [
-        "lop~ 100",
+        "tabsend~ p155t",
+        "tabosc4~ p155t",
+        "r~ p155x",
         "line~",
         "snapshot~",
         "env~",
@@ -253,5 +255,147 @@ fn a_bang_source_into_a_stateful_canvas_is_refused() {
     for mode in PD_MODES {
         lower(&f, mode).expect("through [f]");
         lower(&s, mode).expect("stateless");
+    }
+    // A filter is state too: the same bang source into a canvas holding a lop~ is refused; a clip~ is not state.
+    let l = t.replace("#X obj 20 20 osc~ 100;\n", "#X obj 20 20 lop~ 100;\n");
+    let c = t.replace("osc~ 100", "clip~ 0.2 0.8");
+    for mode in PD_MODES {
+        let e = lower(&l, mode).expect_err("a filter is state");
+        assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
+        lower(&c, mode).expect("clip~ is stateless");
+    }
+}
+
+/// A canvas holding `body` (objects 2.. after `[switch~]` = 0 and `[inlet]` = 1 -> switch~, its `outlet~` the last
+/// object) whose outlet~ reaches the root's `dac~`, switched on at load.
+fn built(body: &str, conns: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n{}\
+         #X connect 1 0 0 0;\n{}#X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n#X obj 20 20 loadbang;\n#X msg 20 40 1;\n\
+         #X obj 200 20 r pin;\n#X obj 200 50 print p;\n#X connect 2 0 3 0;\n#X connect 3 0 0 0;\n#X connect 4 0 5 0;\n\
+         #X connect 0 0 1 0;\n",
+        body, conns
+    )
+}
+
+#[test]
+fn the_maths_filters_and_table_readers_are_built_inside() {
+    let tables = "#X obj 300 20 table p155t 64;\n";
+    for c in [
+        "clip~ 0.2 0.8",
+        "wrap~",
+        "abs~",
+        "sqrt~",
+        "rsqrt~",
+        "q8_sqrt~",
+        "q8_rsqrt~",
+        "cos~",
+        "mtof~",
+        "ftom~",
+        "dbtopow~",
+        "powtodb~",
+        "dbtorms~",
+        "rmstodb~",
+        "exp~",
+        "pow~ 2",
+        "log~",
+        "lop~ 100",
+        "hip~ 100",
+        "bp~ 800 5",
+        "vcf~ 5",
+        "slop~ 1000 0.5 0.5 0.5 0.5",
+        "rpole~ 0.9",
+        "rzero~ 0.5",
+        "rzero_rev~ 0.5",
+        "cpole~ 0.9 0.1",
+        "czero~ 0.9 0.1",
+        "czero_rev~ 0.9 0.1",
+        "biquad~ 1.8 -0.9 0.1 0.2 0.1",
+        "samphold~",
+        "tabread~ p155t",
+        "tabread4~ p155t",
+        "tabreceive~ p155t",
+    ] {
+        // phasor~ 220 (2) -> the class (3) -> outlet~ (4); tabreceive~ has no inlet
+        let feed = if c.starts_with("tabreceive~") {
+            ""
+        } else {
+            "#X connect 2 0 3 0;\n"
+        };
+        let t = built(
+            &format!(
+                "#X obj 20 20 phasor~ 220;\n#X obj 20 40 {};\n#X obj 20 60 outlet~;\n{}",
+                c, tables
+            ),
+            &format!("{}#X connect 3 0 4 0;\n", feed),
+        );
+        for mode in PD_MODES {
+            lower(&t, mode).unwrap_or_else(|e| panic!("{:?} `{}`: {}", mode, c, e));
+        }
+    }
+}
+
+#[test]
+fn a_message_into_a_filter_inside_is_accepted() {
+    // [r x] (5) -> [3000( (6) -> lop~'s cutoff, and -> [clear( (7) into its left inlet: the switch's checks take it
+    // (the driver's front-end passes then lower the messages: the gated rows are tests/cases/swclass.mk's).
+    let t = built(
+        "#X obj 20 20 phasor~ 220;\n#X obj 20 40 lop~ 300;\n#X obj 20 60 outlet~;\n#X obj 200 20 r x;\n\
+         #X msg 200 40 3000;\n#X msg 250 40 clear;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n#X connect 6 0 3 1;\n#X connect 5 0 7 0;\n\
+         #X connect 7 0 3 0;\n",
+    );
+    for mode in PD_MODES {
+        let p = switch::lower_switches(&patch(&t, mode))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
+        assert_eq!(p.switched.len(), 1, "{:?}", mode);
+    }
+    // the same message into an osc~ is refused
+    let o = t.replace("lop~ 300", "osc~ 300");
+    for mode in PD_MODES {
+        let e = switch::lower_switches(&patch(&o, mode)).expect_err("refused");
+        assert!(e.contains(switch::SWITCH_MSG_REFUSAL), "{}", e);
+    }
+}
+
+#[test]
+fn a_filter_inside_holds_its_state_while_off() {
+    // [sig~ 1] -> [lop~ 100] -> outlet~ in a canvas switched on at 2 ms, off at 4 ms, on again at 8 ms: the lop~ starts
+    // from 0 when first on, and when on again steps on from the last output it made, not from where a running filter
+    // would be.
+    let t = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 20 20 sig~ 1;\n#X obj 20 40 lop~ 100;\n\
+             #X obj 20 60 outlet~;\n#X obj 100 20 inlet;\n#X obj 100 60 switch~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n\
+             #X obj 200 20 r pin;\n#X obj 200 50 print p;\n#X obj 100 10 loadbang;\n#X obj 100 30 del 2;\n\
+             #X msg 100 40 1;\n#X obj 150 30 del 4;\n#X msg 150 40 0;\n#X obj 200 30 del 8;\n#X msg 200 40 1;\n\
+             #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+             #X connect 6 0 0 0;\n#X connect 4 0 7 0;\n#X connect 7 0 8 0;\n#X connect 8 0 0 0;\n#X connect 4 0 9 0;\n\
+             #X connect 9 0 10 0;\n#X connect 10 0 0 0;\n";
+    // sigl_ft1 (src/d_filter.c): coef = f * (2 * 3.14159) / sr, in double, stored as a float; feedback 1 - coef.
+    let c = (100.0f64 * (2.0 * 3.14159) / 48000.0) as f32;
+    let fb = 1.0f32 - c;
+    for mode in PD_MODES {
+        let l = render(t, mode, 1024, 64);
+        let a = l.iter().position(|x| *x != 0.0).expect("on");
+        assert_eq!(a % 64, 0, "{:?}: on at a tick start", mode);
+        assert!((l[a] - c).abs() < 1e-7, "{:?}: {} vs {}", mode, l[a], c);
+        let b = a + l[a..].iter().position(|x| *x == 0.0).expect("off");
+        let e = b + l[b..].iter().position(|x| *x != 0.0).expect("on again");
+        assert!(
+            b % 64 == 0 && e % 64 == 0 && e - b >= 128,
+            "{:?}: {} {} {}",
+            mode,
+            a,
+            b,
+            e
+        );
+        let want = fb * l[b - 1] + c;
+        assert!(
+            (l[e] - want).abs() < 1e-6,
+            "{:?}: {} vs {}",
+            mode,
+            l[e],
+            want
+        );
     }
 }
