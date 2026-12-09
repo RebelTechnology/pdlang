@@ -26,11 +26,12 @@
 #undef class_addlist
 #undef class_addanything
 
-/* The heap a patch's external boxes allocate from (their constructors, methods and `dsp`): 4 MiB by default, which holds a
- * reverb's delay lines at their default sizes (ELSE's comb.rev~ asks 768 KiB); `pdlang_ext_set_heap` posts a patch that
- * needs more. It is part of `S`, a zero-initialised static, so it costs no file size. */
+/* The heap a patch's external boxes allocate from (their constructors, methods and `dsp`): 8 MiB by default, which holds a
+ * reverb's delay lines at their default sizes (ELSE's comb.rev~ asks 768 KiB) and a delay line of 2^20 floats (ELSE's
+ * filterdelay~ asks 4 MiB and a few small blocks); `pdlang_ext_set_heap` posts a patch that needs more. It is part of
+ * `S`, a zero-initialised static, so it costs no file size. */
 #ifndef PDSHIM_HEAP_BYTES
-#define PDSHIM_HEAP_BYTES (1 << 22)
+#define PDSHIM_HEAP_BYTES (1 << 23)
 #endif
 /* The setup pool: what a class's setup function allocates (a table its source caches in a static, ELSE's sine and fade
  * tables) lives as long as the process, as in Pd, where a setup runs once. It is `K` below, kept by pdlang_ext_reset, and
