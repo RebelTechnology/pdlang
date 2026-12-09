@@ -144,7 +144,11 @@ Builds and container runs:
 - `irdiff_mode.sh` compares release builds (debug ~2 h); its evidence keeps the whole log. A change with no `src/**` or
   `crates/**` change skips the hvcc irdiff and names the gate leg that runs its changed harness code.
 - An irdiff reads COPIES of the base and branch release binaries (`cp .../release/pdlang $SCRATCH_DIR/pdlang_<name>` first):
-  a later rebuild changes the default binary mid-run.
+  a later rebuild changes the default binary mid-run. Run a copy of the script too (`cp harness/irdiff_mode.sh
+  $SCRATCH_DIR/irdiff_mode.sh`, then `ci/container.sh run bash $SCRATCH_DIR/irdiff_mode.sh ...` from the worktree root:
+  it reads the corpora, probes and suite by paths relative to the current directory): bash reads a script as it runs,
+  so an edit to it breaks the running irdiff, and the patches (`tests/patches`, the probes) are read row by row, so
+  leave them unedited until the run ends.
 - `ci/container.sh` caps cargo's parallel jobs: a missing `$SCRATCH_DIR/cargo_home/config.toml` is written with
   `jobs = ${PDLANG_CARGO_JOBS:-4}`; set `PDLANG_CARGO_JOBS` on a fresh scratch (or edit the file) to change it.
 - `ci/container.sh run cargo fmt` is always allowed.
@@ -194,7 +198,16 @@ Tests, probes and evidence:
 - A suite row's loadbang + `delay` patch is folded by the static schedule in the pd modes: a row that needs the run-time
   queue connects an `[r pin]` into the timer and has a `.events` file that sends `pin` (`tests/patches/pdmidi/`).
 - The static schedule refuses a symbol message (`[ft1 20(`): such a patch builds on the timed path or the queue.
-- A hidden `route` node a desugar pass adds (`crates/pdlang-control/src/control/desugar.rs`) does not carry a method on the static schedule: it refuses the route's symbol cases like any symbol message; a hidden carrier with a method inlet does (`pd_sigmeth_inlets`).
+- The hidden `[route ft1]` `pd_sigmeth_inlets` (`crates/pdlang-control/src/control/desugar.rs`) adds from a box sending
+  `ft1` into a `vcf~`, `osc~`, `phasor~` or `threshold~` has a symbol case, and the static schedule lifts a `sel` /
+  `select` / `route` that reaches a signal object only with float cases (`is_signal_lifted_value`, desugar.rs): it
+  refuses that route (`` `route` (a box the compiler adds): value computation is not modelled by the static loadbang
+  schedule ``), as it refuses a user's `[route foo]` into a signal object (one reaching only `print` is simulated:
+  `Sim::pd_route_static`, `control/sim.rs`). Such a patch builds only where `c63_queue_entry` (`control/params.rs`)
+  hands the static path's refusal to the run-time queue, e.g. for a control-driven `phasor~` (`q_phasor_target`): a
+  loadbang `[ft1 0.25(` into a `phasor~` builds, on the queue (`tests/patches/covsigin/pcsi_f_ft1.pd`, whose `osc~`
+  rides along), the same box into a lone `osc~ 440` is refused (measured in both pd modes). A hidden carrier with a
+  method inlet (`bp~` / `hip~`, `pd_sigmeth_inlets`) carries its method on the static schedule.
 - A golden from the golden cache is read-only and `cp` keeps that mode, so a second `cp` over the copy fails: `rm -f` the target first.
 - A static-path probe needs an idle `[r pin]` and a `[*~ 0]` carrier (template: `tests/patches/vanilla/pvan_abs_t.pd`).
   The lowering folds `*~ 0` and drops what feeds only it: a probe of code upstream of the carrier also wires it to `dac~`.
