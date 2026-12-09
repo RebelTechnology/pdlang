@@ -60,8 +60,8 @@ pub(super) const QUEUE_MSG_SET_BOX_REFUSAL: &str = "a `set` message into a messa
      queue only for a box of float atoms alone (no `$k`, `,` or `;`, wired to no `send`) that a message box starting \
      with `set` is wired into";
 pub(super) const QUEUE_MSG_SET_SHAPE_REFUSAL: &str = "a `set` message into a message box is modelled on the run-time \
-     queue only with as many floats as the box holds (another count, a symbol or no atom changes the box's shape at run \
-     time)";
+     queue only with floats alone, as many as the box holds or as a message box starting with `set` wired into it gives \
+     (a symbol, or another count, gives the box a shape the patch does not show)";
 
 /// A message's element 1 when it is a FLOAT -- what hvcc's cBinop / cBinop_k
 /// read as the right operand of a list into the left inlet (`msg_isFloat(m, 1)`). A single float, a bang or a
@@ -564,6 +564,18 @@ pub(super) struct LPrep {
     pub(super) later: u32,
 }
 
+/// libpd / pdlang mode: the state of a message box a `set` may replace the atoms of ([`QSim::pd_msg_cells`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct MsgCells {
+    /// One value cell per atom of the largest shape the box can hold, each the box's own atom at creation (0 past
+    /// them).
+    pub(super) vals: Vec<u32>,
+    /// The atom counts the box can hold, ascending: its own and each wired setter's.
+    pub(super) counts: Vec<usize>,
+    /// The cell holding the box's current atom count (its own at creation), when `counts` holds more than one.
+    pub(super) count: Option<u32>,
+}
+
 /// Clone: a host target's optional arm is generated on the sim and the sim restored from a copy when the arm does
 /// not compile (`build_queue.rs` `bq_host_targets`).
 #[derive(Clone)]
@@ -595,9 +607,9 @@ pub(super) struct QSim<'a> {
     /// already been generated for ([`QSim::pd_list_q`]).
     pub(super) lprep: HashMap<usize, LPrep>,
     pub(super) lprep_used: HashSet<usize>,
-    /// libpd / pdlang mode, per message box asked about so far: its state cells (one per atom) when a `set` may
-    /// replace its atoms on the run-time queue, `None` when not ([`QSim::pd_msg_cells`]).
-    pub(super) msg_cells: HashMap<usize, Option<Vec<u32>>>,
+    /// libpd / pdlang mode, per message box asked about so far: its state cells when a `set` may replace its atoms on
+    /// the run-time queue, `None` when not ([`QSim::pd_msg_cells`]).
+    pub(super) msg_cells: HashMap<usize, Option<MsgCells>>,
     /// Each control `expr`'s first `args` cell (one per inlet, 0.0f at init, `cExpr_init`).
     pub(super) expr_cells: HashMap<usize, u32>,
     /// Each `vu`'s first state cell (`x_fr`; `x_fp` follows it), -101 at creation (vu.rs).
@@ -3268,12 +3280,8 @@ impl<'a> QSim<'a> {
                 }
                 // Any other message makes a box `set` may edit output its atoms as they now are (`message_bang`,
                 // `message_float`, ...: the box holds no `$k`, so the message's own atoms are not read).
-                if let Some(cells) = self.pd_msg_cells(node, n)? {
-                    let mut m = Vec::with_capacity(cells.len());
-                    for c in cells {
-                        m.push(QAtom::F(self.let_(out, QE::Load(c))?));
-                    }
-                    return self.emit(node, 0, &m, out, depth);
+                if let Some(mc) = self.pd_msg_cells(node, n)? {
+                    return self.pd_msg_output(node, &mc, out, depth);
                 }
             }
             // libpd / pdlang mode: a box with a `;` target `$k` is Pd's `binbuf_eval` (symvals.rs).
@@ -3439,9 +3447,9 @@ impl<'a> QSim<'a> {
     }
 
     /// libpd / pdlang mode: `message_set` (src/g_text.c) on message box `node`: its atoms become `args` (already
-    /// evaluated: a `$k` the setter held was substituted when it sent), with no output. Modelled with one state cell
-    /// per atom, so the box's shape stays the compile-time one: a box of float atoms alone, and a `set` of as many
-    /// floats ([`QSim::pd_msg_cells`]); anything else is refused by name.
+    /// evaluated: a `$k` the setter held was substituted when it sent), with no output. Modelled on the box's state
+    /// cells ([`QSim::pd_msg_cells`]): a box of float atoms alone, and a `set` of floats alone, as many as one of the
+    /// counts the box can hold; anything else is refused by name.
     fn pd_msg_set(
         &mut self,
         node: usize,
@@ -3449,42 +3457,100 @@ impl<'a> QSim<'a> {
         args: &[QAtom],
         out: &mut Vec<QStmt>,
     ) -> Result<(), String> {
-        let Some(cells) = self.pd_msg_cells(node, n)? else {
+        let Some(mc) = self.pd_msg_cells(node, n)? else {
             return Err(cerr(n, QUEUE_MSG_SET_BOX_REFUSAL));
         };
-        if args.len() != cells.len() || !args.iter().all(|a| matches!(a, QAtom::F(_))) {
+        if !mc.counts.contains(&args.len()) || !args.iter().all(|a| matches!(a, QAtom::F(_))) {
             return Err(cerr(n, QUEUE_MSG_SET_SHAPE_REFUSAL));
         }
-        for (c, a) in cells.into_iter().zip(args) {
+        for (c, a) in mc.vals.iter().zip(args) {
             if let QAtom::F(v) = a {
-                self.push(out, QStmt::Store(c, v.clone()))?;
+                self.push(out, QStmt::Store(*c, v.clone()))?;
             }
+        }
+        if let Some(c) = mc.count {
+            self.push(out, QStmt::Store(c, QV::K(args.len() as f32)))?;
         }
         Ok(())
     }
 
-    /// libpd / pdlang mode: the state cells of message box `node`, one per atom (each the box's own atom at creation),
-    /// when a `set` may replace its atoms on the run-time queue: a message box whose text holds a part starting with
-    /// `set` is wired into it (a static property of the patch, so the box's every dispatch reads the cells whichever
-    /// target is generated first), and its text is one message of float atoms alone (no `$k`, `,` or `;`), so its
-    /// output never depends on the message it receives. `None` for any other box: its output stays the compile-time
-    /// one, and a `set` that reaches it is refused ([`QSim::pd_msg_set`]).
+    /// libpd / pdlang mode: a message box modelled by [`QSim::pd_msg_cells`] outputs the atoms it now holds
+    /// (`message_bang`, `message_float`, ...: `binbuf_eval` of its binbuf, which holds no `$k`): its value cells as
+    /// one message of that many floats, nothing when it holds none. With more than one possible count, one branch per
+    /// count on the count cell, exactly one taken.
+    fn pd_msg_output(
+        &mut self,
+        node: usize,
+        mc: &MsgCells,
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let deliver = |s: &mut Self, k: usize, o: &mut Vec<QStmt>| -> Result<(), String> {
+            if k == 0 {
+                return Ok(());
+            }
+            let mut m = Vec::with_capacity(k);
+            for c in &mc.vals[..k] {
+                m.push(QAtom::F(s.let_(o, QE::Load(*c))?));
+            }
+            s.emit(node, 0, &m, o, depth)
+        };
+        let Some(c) = mc.count else {
+            return deliver(self, mc.counts[0], out);
+        };
+        let k = self.let_(out, QE::Load(c))?;
+        // `if k == c0 {..} else if k == c1 {..} ... else {last}`, built from the last count back.
+        let (last, rest) = mc.counts.split_last().expect("two counts or more");
+        let mut tail = self.arm(out, |s, a| deliver(s, *last, a))?;
+        for &i in rest.iter().rev() {
+            let a = self.arm(out, |s, a| deliver(s, i, a))?;
+            let cond = QCond::BitsEq(k.clone(), (i as f32).to_bits());
+            tail = vec![QStmt::If(cond, a, tail)];
+        }
+        for st in tail {
+            self.push(out, st)?;
+        }
+        Ok(())
+    }
+
+    /// libpd / pdlang mode: the state cells of message box `node` when a `set` may replace its atoms on the run-time
+    /// queue: a message box whose text holds a part starting with `set` is wired into it (a static property of the
+    /// patch, so the box's every dispatch reads the cells whichever target is generated first), and its text is one
+    /// message of float atoms alone (no `$k`, `,` or `;`; none at all for an empty box), so its output never depends
+    /// on the message it receives. The counts it can hold are its own and each wired setter part's (the atoms after
+    /// `set`), known from the patch: value cells for the largest (each the box's own atom at creation, 0 past them),
+    /// and a count cell (the box's own count at creation) only when there is more than one, so a box every setter
+    /// gives its own count keeps one cell per atom alone. `None` for any other box: its output stays the
+    /// compile-time one, and a `set` that reaches it is refused ([`QSim::pd_msg_set`]).
     pub(super) fn pd_msg_cells(
         &mut self,
         node: usize,
         n: &Node,
-    ) -> Result<Option<Vec<u32>>, String> {
+    ) -> Result<Option<MsgCells>, String> {
         if let Some(c) = self.msg_cells.get(&node) {
             return Ok(c.clone());
         }
         let cells = self.pd_msg_float_atoms(node, n)?.map(|vals| {
-            vals.into_iter()
-                .map(|v| {
-                    let c = self.cells.len() as u32;
-                    self.cells.push(v);
-                    c
-                })
-                .collect::<Vec<u32>>()
+            let mut counts = self.pd_msg_set_counts(node);
+            counts.push(vals.len());
+            counts.sort_unstable();
+            counts.dedup();
+            let max = counts.last().copied().unwrap_or(0);
+            let mut cell = |v: f32| {
+                let c = self.cells.len() as u32;
+                self.cells.push(v);
+                c
+            };
+            let own = vals.len();
+            let vals = (0..max)
+                .map(|i| cell(vals.get(i).copied().unwrap_or(0.0)))
+                .collect::<Vec<u32>>();
+            let count = (counts.len() > 1).then(|| cell(own as f32));
+            MsgCells {
+                vals,
+                counts,
+                count,
+            }
         });
         self.msg_cells.insert(node, cells.clone());
         Ok(cells)
@@ -3499,18 +3565,21 @@ impl<'a> QSim<'a> {
             return Ok(None);
         }
         let sp = super::msg::split_msg_in(self.p.compat, n)?;
-        let part = match (sp.local.as_slice(), sp.remote.is_empty()) {
+        let part: &[String] = match (sp.local.as_slice(), sp.remote.is_empty()) {
+            ([], true) => &[],
             ([part], true) => part,
             _ => return Ok(None),
         };
         let mut vals = Vec::with_capacity(part.len());
-        for a in parse_msg_tokens(self.p.compat, n, part, true)? {
-            match a {
-                BoxAtom::Lit(MAtom::F(v)) => vals.push(v),
-                _ => return Ok(None),
+        if !part.is_empty() {
+            for a in parse_msg_tokens(self.p.compat, n, part, true)? {
+                match a {
+                    BoxAtom::Lit(MAtom::F(v)) => vals.push(v),
+                    _ => return Ok(None),
+                }
             }
         }
-        Ok((!vals.is_empty()).then_some(vals))
+        Ok(Some(vals))
     }
 
     /// May message box `node` be one part of a box with `;` parts? `lower_pd_sends` (desugar.rs) splits such a box
@@ -3553,16 +3622,27 @@ impl<'a> QSim<'a> {
 
     /// Is a message box with a part starting with `set` wired into inlet 0 of `node`?
     fn pd_msg_set_fed(&self, node: usize) -> bool {
-        self.senders_of(node, Some(0)).into_iter().any(|s| {
-            let Ok(m) = self.node(s) else { return false };
-            m.kind == NodeKind::Placeholder
-                && m.name == "msg"
-                && super::msg::split_msg_in(self.p.compat, m).is_ok_and(|sp| {
-                    sp.local
-                        .iter()
-                        .any(|part| part.first().is_some_and(|t| t == "set"))
-                })
-        })
+        !self.pd_msg_set_counts(node).is_empty()
+    }
+
+    /// The atom count of each part starting with `set` of each message box wired into inlet 0 of `node` (the atoms
+    /// after `set`, a `$k` one atom).
+    fn pd_msg_set_counts(&self, node: usize) -> Vec<usize> {
+        let mut counts = Vec::new();
+        for s in self.senders_of(node, Some(0)) {
+            let Ok(m) = self.node(s) else { continue };
+            if m.kind != NodeKind::Placeholder || m.name != "msg" {
+                continue;
+            }
+            if let Ok(sp) = super::msg::split_msg_in(self.p.compat, m) {
+                for part in &sp.local {
+                    if part.first().is_some_and(|t| t == "set") {
+                        counts.push(part.len() - 1);
+                    }
+                }
+            }
+        }
+        counts
     }
 
     /// libpd / pdlang mode: Pd's `binbuf_eval` on a `$k` past the incoming message's `args.len()` atoms
