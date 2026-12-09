@@ -1536,8 +1536,9 @@ mod tests {
             // a bang into it is no float: refused
             let e = module_text(bang, mode).expect_err("refused");
             assert!(
-                e.contains("message edge from `loadbang` (node 1) into `pfxctor~` (node 2) inlet 2")
-                    && e.contains("a bang is not a float"),
+                e.contains(
+                    "message edge from `loadbang` (node 1) into `pfxctor~` (node 2) inlet 2"
+                ) && e.contains("a bang is not a float"),
                 "{}",
                 e
             );

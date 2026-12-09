@@ -69,8 +69,8 @@ allocate: 1.8), set when each is audited.
 
 ### 1.1a The shim's pools in the Cortex-M library
 
-The shim's whole state is one static `struct shim` (`S` in `externals/shim/pdshim.c`): 5,393,104 B with the defaults of the native and
-wasm32 libraries (a 4 MiB heap and a 1 MiB object pool, 2.2; zero-initialised, so no file size), which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the shim takes about 30,000 B)
+The shim's whole state is one static `struct shim` (`S` in `externals/shim/pdshim.c`): 9,591,504 B with the defaults of the native and
+wasm32 libraries (an 8 MiB heap and a 1 MiB object pool, 2.2; zero-initialised, so no file size), which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the shim takes about 30,000 B)
 cannot hold. `externals/build.sh arm` builds the shim with smaller pools, set by `-D` (`PDSHIM_HEAP_BYTES`, `PDSHIM_OBJ_BYTES`,
 `MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
 64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
@@ -290,10 +290,13 @@ nothing reaches whose scalar is not 0 gets a constant `sig~` of it, and the `sig
 (`lower/unit/ext.rs`, `ext_unit_inlets`). A value the runs do not explain (the argument truncated, as `rand.f~`'s bounds by
 `atom_getintarg`, or times two, a clamp from above, an inlet whose index moves with an argument, as `xfade~`'s mix inlet with
 its channel count) is `<inlet>=ctor`: the constructor's own. The compiler cannot compute it, so the shim supplies it: for a `ctor`
-inlet no edge reaches, `emit_init` passes a `k` in place of its `s` in the let kinds of `pdlang_ext_new_floats`, and the shim
-fills that inlet's input vector with the scalar the inlet holds before each `perform` (Pd's `dsp_add_scalarcopy` of an
-unconnected inlet's scalar, `src/d_ugen.c` lines 900-910). A signal into a `ctor` inlet replaces it, as in Pd; a float into one
-is refused, naming the class and the inlet, since the `sig~` it drives could not start at the scalar. An inlet the constructor
+inlet no signal edge reaches, `emit_init` passes a `k` in place of its `s` in the let kinds of `pdlang_ext_new_floats`, and the
+shim fills that inlet's input vector with the scalar the inlet holds before each `perform` (Pd's `dsp_add_scalarcopy` of an
+unconnected inlet's scalar, `src/d_ugen.c` lines 900-910). A signal into a `ctor` inlet replaces it, as in Pd. A float into one
+(or a list of one float, or a `float` message) is a call edge, not a `sig~`: the queue or the static schedule writes it into the
+inlet through the shim (`pdlang_ext_call` with `EXT_INLET_METHOD + <inlet>`, 2.6), which sets the inlet's scalar as Pd's
+`inlet_float` of a signal inlet does (`src/m_obj.c` lines 126-131), and the shim's fill reads it from the next `perform` on; a
+message that is provably no float (a bang, a symbol) is refused, as for any signal inlet past the first. An inlet the constructor
 makes only for some arguments (past the inlets of the no-argument instance, the shape the descriptor records) gets no entry.
 `control/ext.rs` validates the line: the inlet must be a signal inlet of the class and listed once, the argument must be a float
 the creation types list (any position for an `A_GIMME` constructor; for `arglast` an `A_GIMME` constructor or one of floats only),
@@ -533,9 +536,9 @@ every run, where Pd's differ from run to run (Pd's own run is no oracle then); w
   the same size), zeroed, so the pool does not fill. A block of the pool is never freed, and it is not in `heap_ctor` (sin~'s
   is `const 0`); a setup the pool cannot hold fails with `pdlang: a class setup allocates <n> bytes, which the setup pool (<m>
   bytes, <k> blocks) does not hold`. No descriptor names the setup pool, so `--pools-from` leaves it at the target's size.
-- **The default pools.** The native and wasm32 heap is 4 MiB (`PDSHIM_HEAP_BYTES`) and the object pool 1 MiB
+- **The default pools.** The native and wasm32 heap is 8 MiB (`PDSHIM_HEAP_BYTES`) and the object pool 1 MiB
   (`PDSHIM_OBJ_BYTES`): ELSE's `comb.rev~` takes `heap_ctor` 768,080 B, `giga.rev~` 906,064 B, `comb.filt~` 1,473,648 B at
-  their default sizes, and `pink~`'s struct is 163,936 B. Both are part of `S`, a zero-initialised static the module does not
+  their default sizes, `filterdelay~` 4,194,432 B (a delay line of 2^20 floats, more than a 4 MiB heap holds), and `pink~`'s struct is 163,936 B. Both are part of `S`, a zero-initialised static the module does not
   allocate (the module never allocates: the pools are sized at build time). A patch whose boxes' heaps add to more than the
   library's heap posts and counts it at `pdlang_ext_set_heap` (1.1a); `--pools-from` sizes the heap to one patch.
 
@@ -564,7 +567,8 @@ method, `tick skipped` in `perform`, `call abandoned` otherwise).
   treats a list of one float as a float downstream too).
 - **A write into an inlet.** A method index from `PDLANG_EXT_INLET_METHOD` (`1 << 30`) on is a write into inlet `method -
   PDLANG_EXT_INLET_METHOD`: `pdlang_ext_call` sends the float to that inlet as a `float` message, so a `floatinlet_new` inlet
-  stores it in the object's slot (the queue's `EXT_INLET_METHOD` is the same number, 2.6).
+  stores it in the object's slot and a signal inlet takes it as its scalar (what the fill of a `k` inlet reads, 1.4) (the
+  queue's `EXT_INLET_METHOD` is the same number, 2.6).
 
 ### 2.3 The descriptor
 
@@ -629,9 +633,9 @@ constructor that gives it one (`pd_float` on the inlet it made) has it recorded 
 lowering, not the shim, makes it the inlet's constant signal: an inlet nothing reaches whose scalar is not 0 gets a `sig~` of it, and
 the message-driven `sig~` of a float message into the inlet starts at it (`lower/unit/ext.rs` `ext_unit_inlets`), so a signal or a
 float that arrives replaces it as in Pd. A scalar the descriptor records as the constructor's own (`<inlet>=ctor`, 1.4) is the
-one the shim keeps: for such an inlet nothing reaches, the let kinds the module passes mark it `k`, and `pdlang_ext_perform`
-fills its input vector with the inlet's scalar before the perform chain runs, every block, as Pd copies it. The module keeps the
-rule that nothing calls the shim for control values at run time.
+one the shim keeps: for such an inlet no signal reaches, the let kinds the module passes mark it `k`, and `pdlang_ext_perform`
+fills its input vector with the inlet's scalar before the perform chain runs, every block, as Pd copies it; a float into the
+inlet is the queue's write of that scalar (1.4), the one control value the module gives the shim at run time.
 
 ### 2.5 The signal seam
 
@@ -655,7 +659,9 @@ unit. Two additions the external needs and
   `peakamp~`): it is a queue target when a message edge reaches it (`ext_q.rs` `is_pd_ext_target`). `ext_unit_inlets`
   (`lower/unit/ext.rs`, `is_call_edge`) leaves as an edge into the box a message into the main signal inlet that is provably
   not a float (a message box that is not one number, a bang from a `loadbang`, `metro` or `delay`) and any message into a
-  control inlet of the unit (a `floatinlet_new` one, `c:float`: `lastvalue~`'s right inlet, the queue's write); for a class
+  control inlet of the unit (a `floatinlet_new` one, `c:float`: `lastvalue~`'s right inlet, the queue's write); a message
+  that may be a float into a signal inlet whose scalar is the constructor's own (`<inlet>=ctor`, 1.4: `xfade~ 1 0.3`'s mix
+  inlet), the queue's write of that scalar; for a class
   whose main inlet is a `signal` method with no float method (2.4: `trunc~`, `avg~`) every message into that inlet, a float
   included, which the queue gives to the list method or answers with Pd's `no method for 'float'` post, the inlet reading 0
   or its signal connection; for a mixed class with neither, also a message of a type the build cannot know (`[r x]`). Into a
@@ -666,8 +672,7 @@ unit. Two additions the external needs and
   `[loadbang]` call before the first tick. Refused, naming the class: a message that is not a float into a signal inlet past
   the first (`ext_unit_inlets`: Pd's `inlet_wrong` posts `inlet: expected 'signal'`), a float or list of floats that reaches
   a `CLASS_MAINSIGNALIN` main inlet from a message box that also calls a method (`PD_EXT_UNIT_FLOAT_REFUSAL`: Pd's scalar), a
-  float beside a signal connection there (the control check's `signal-only object` text), a float into an inlet whose scalar
-  is the constructor's own (`<inlet>=ctor`, 1.4: the `sig~` it drives could not start at that scalar), and 2.6's refusals (a
+  float beside a signal connection there (the control check's `signal-only object` text), and 2.6's refusals (a
   symbol argument: `set foo`).
 - **A main inlet with a float method** (the descriptor's `methods` holds `float`: in Pd a float there is a call, not a
   signal): `ext_unit_inlets` refuses any edge into inlet 0 of such a class that is not a signal ("the main inlet of `<class>`
@@ -713,7 +718,8 @@ where the inlet forwards a selector (`peakamp~`'s `ft1`: a float, or a list as i
 dropped, as Pd's `inlet_wrong` drops it, minus the post); a `floatinlet_new` inlet (written `c:float`, the class's own `float`
 slot: `rdiv`'s right inlet) takes a float, or a list of one, as an `ExtCall` of `EXT_INLET_METHOD + k` with one argument and
 no arms (Pd's `floatinlet_class` `float` method, `*slot = f`, `src/m_obj.c:247-250`) and drops any other message as
-`inlet_wrong` does. Refused, naming the class: a message that is not a bang, a float, a list of floats or a class method with
+`inlet_wrong` does; so does a unit's signal inlet whose scalar is the constructor's own (`<inlet>=ctor`: `inlet_float` sets
+the signal inlet's scalar, `src/m_obj.c:126-131`). Refused, naming the class: a message that is not a bang, a float, a list of floats or a class method with
 float arguments (`PD_EXT_MSG_REFUSAL`; also a list of two or more floats into the main inlet of a class with more than one
 inlet and no `list` method, which Pd's `obj_list` would spread over the inlets); a message into any other inlet
 (`PD_EXT_INLET_REFUSAL`); a feedback path from an outlet back into the same instance (`PD_EXT_REENTER_REFUSAL`: Pd recurses to
