@@ -12,7 +12,9 @@ fn a_kept_dollar_with_a_number_is_a_bus_name() {
 
 #[test]
 fn other_dollars_backslashes_and_quotes_are_not() {
-    for s in ["stop", "", "\\$", "\\$x", "$1-stop", "\\$1-\"a", "\\$1\\,", "a\\b", "\\$1 b"] {
+    for s in [
+        "stop", "", "\\$", "\\$x", "$1-stop", "\\$1-\"a", "\\$1\\,", "a\\b", "\\$1 b",
+    ] {
         assert!(!kept_dollar_symbol(s), "{}", s);
     }
 }
