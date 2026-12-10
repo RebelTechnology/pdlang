@@ -77,4 +77,4 @@ expect "report, no hit" "golden: 1 rendered, 0 from cache" "$($GC report "$T/l4"
 expect "report, no log" "golden: 0 rendered, 0 from cache" "$($GC report "$T/none")"
 
 if [ "$fails" -ne 0 ]; then echo "test_goldcache.sh: $fails failed"; exit 1; fi
-echo "test_goldcache.sh: OK"
+echo "test_goldcache: PASS (the pinned key, key / get / put on a miss and a hit, a hit's render time, report against the start)"
