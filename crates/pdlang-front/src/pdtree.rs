@@ -1690,6 +1690,9 @@ fn load_with(
         .to_patch_ties(PRODUCTION, builtin_first)
         .map_err(LoadError::Parse)?;
     base.arrays = array_decls(&root);
+    if builtin_first {
+        pdparse::pd_atom_names(&mut base);
+    }
     let dir = std::path::Path::new(path)
         .parent()
         .map(|d| d.to_path_buf())
@@ -1779,6 +1782,9 @@ fn load_with(
     };
     // The `#X array` records of the `$`-resolved file ([A16], [P3]).
     patch.arrays = array_decls(&vf);
+    if builtin_first {
+        pdparse::pd_atom_names(&mut patch);
+    }
     ex.info.places = places::build(&patch, &vf, |ri| {
         by_offset.get(&vf.records[ri].start.offset).cloned()
     });

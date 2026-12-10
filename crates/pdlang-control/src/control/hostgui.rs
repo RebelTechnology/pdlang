@@ -93,6 +93,40 @@ const INPUT: &[&str] = &[
 /// reaches it.
 pub(crate) const GUI_LISTBOX: &str = "@gui listbox";
 
+/// The body tag of the `[t a]` that `desugar::lower_pd_list_atoms` makes of a fed pd-mode `listbox`: the class check
+/// and the drop passes see a box that takes any message and outputs a list; the static schedule runs it as Pd's list
+/// box (`Sim::pd_listbox`), the run-time queue as [`PD_LISTBOX`].
+pub(crate) const PD_LISTBOX_TAG: &str = "@pd listbox";
+
+/// The name of a fed pd-mode `listbox` on the run-time queue ([`with_gui_sources`]): a name no library or Pd class
+/// has, so the queue's expansion leaves the box as it is; [`QSim::pd_listbox_q`] lowers what reaches it.
+pub(crate) const PD_LISTBOX: &str = "@pd listbox q";
+
+/// The most atoms a fed pd-mode `listbox` holds on the run-time queue ([`QSim::pd_listbox_q`]).
+const PD_LISTBOX_MAX: usize = 64;
+
+/// The pd modes' refusal of a fed `listbox` that `desugar::lower_pd_list_atoms` leaves as it is.
+pub(crate) const PD_LISTBOX_REFUSAL: &str = "a `listbox` whose send name is its receive name or is not a plain \
+     symbol, or with a connection to a port vanilla Pd does not give it (an outlet beside a send name, an inlet \
+     beside a receive name), is not lowered by pdlang";
+
+/// The pd modes' refusal of a message into a fed `listbox` that its lowering does not take (`Sim::pd_listbox`,
+/// [`QSim::pd_listbox_q`]).
+pub(crate) const PD_LISTBOX_MSG_REFUSAL: &str = "a message into a `listbox` other than a bang, a float, a `symbol` \
+     message of one symbol, a list or `set` (vanilla Pd posts \"gatom: no method for ...\" for another selector) is \
+     not lowered by pdlang";
+
+/// The prefix of a fed pd-mode `listbox`'s refusal on the run-time queue ([`QSim::pd_listbox_q`]); the cause follows.
+pub(crate) const PD_LISTBOX_QUEUE_REFUSAL: &str =
+    "the run-time queue lowers a `listbox` holding lists of one shape, floats in its cells and constant symbols";
+
+/// Is `n` the `[t a]` of a fed pd-mode `listbox` ([`PD_LISTBOX_TAG`])?
+pub(crate) fn is_pd_listbox(n: &crate::control::Node) -> bool {
+    n.kind == crate::control::NodeKind::Object
+        && n.name == "t"
+        && n.body.first().is_some_and(|s| s == PD_LISTBOX_TAG)
+}
+
 /// The most atoms a listed `listbox` holds on the run-time queue: `--max-host-atoms` up to 4. Its input target has
 /// one arm per count and kinds of atoms (30 at 4), and its header's f32 value stays exact.
 const LISTBOX_MAX: u32 = 4;
@@ -576,7 +610,33 @@ pub(crate) const GUI_SOURCE: &str = "@gui input";
 /// the box's input target sends out of it ([`QSim::gui_input_targets`]). A lowered `listbox`'s tagged box is named
 /// [`GUI_LISTBOX`] here, its table index its argument. Nothing sends into a source. `None` when there is no such box
 /// (every build without the flag).
+///
+/// Before that, in every build, each fed pd-mode `listbox` the desugaring lowered (a `[t a]` tagged
+/// [`PD_LISTBOX_TAG`]) is named [`PD_LISTBOX`] for the queue ([`QSim::pd_listbox_q`]); `None` when there is neither.
 pub(crate) fn with_gui_sources(p: &Patch) -> Option<Patch> {
+    let named = with_pd_listboxes(p);
+    match with_listed_gui_sources(named.as_ref().unwrap_or(p)) {
+        Some(x) => Some(x),
+        None => named,
+    }
+}
+
+/// `p` with each [`is_pd_listbox`] box named [`PD_LISTBOX`] (its arguments and body cleared); `None` when it has none.
+fn with_pd_listboxes(p: &Patch) -> Option<Patch> {
+    if !p.nodes.iter().any(is_pd_listbox) {
+        return None;
+    }
+    let mut out = p.clone();
+    for n in out.nodes.iter_mut().filter(|n| is_pd_listbox(n)) {
+        n.name = PD_LISTBOX.to_string();
+        n.args.clear();
+        n.body.clear();
+    }
+    Some(out)
+}
+
+/// The listed IN boxes' sources of [`with_gui_sources`].
+fn with_listed_gui_sources(p: &Patch) -> Option<Patch> {
     use crate::control::{Arg, Edge, Node, NodeKind};
     let boxes: Vec<GuiBox> = input_gui_boxes()
         .into_iter()
@@ -1219,4 +1279,137 @@ impl<'a> QSim<'a> {
         }
         self.emit(node, 0, &m, out, depth)
     }
+
+    /// A message into a fed pd-mode `listbox` ([`PD_LISTBOX`]), Pd's methods as `Sim::pd_listbox` runs them
+    /// (src/g_text.c `gatom_*` at f009fd8d), on cells: the box holds lists of one shape (the first list the lowering
+    /// stores sets it: each float in a cell of its own, each symbol a constant every stored list has there) and a cell
+    /// that is 1 while it holds one (0 at load and after an empty `set`). A bang or an empty list outputs the stored
+    /// list, a bang while there is none; a float, a `symbol` message or a non-empty list stores and outputs; `set`
+    /// stores (or empties) without output. Refused ([`PD_LISTBOX_QUEUE_REFUSAL`]): a list of another shape, a run-time
+    /// symbol, a list longer than [`PD_LISTBOX_MAX`] atoms, and a stored list after a bang was lowered while the box
+    /// had none (that bang's output would not read it); another message, as on the static schedule
+    /// ([`PD_LISTBOX_MSG_REFUSAL`]).
+    pub(in crate::control) fn pd_listbox_q(
+        &mut self,
+        node: usize,
+        n: &crate::control::Node,
+        inlet: usize,
+        msg: &[crate::control::QAtom],
+        out: &mut Vec<crate::control::QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use crate::control::qsim::{q_list_untrim, LPrep, LSlot, LStore};
+        use crate::control::{QAtom, QCond, QStmt, QE, QV};
+        let refuse = |what: &str| {
+            Err(listbox_err(
+                n,
+                &format!("{}: {}", PD_LISTBOX_QUEUE_REFUSAL, what),
+            ))
+        };
+        if inlet != 0 {
+            return Err(listbox_err(n, &format!("`listbox` has no inlet {}", inlet)));
+        }
+        // (the atoms stored, output?), as `Sim::pd_listbox` reads the message
+        let (store, output): (Option<&[QAtom]>, bool) = match msg {
+            [QAtom::Bang] => (None, true),
+            [QAtom::Sym(s)] if s == "bang" || s == "list" => (None, true),
+            [QAtom::Sym(s), rest @ ..] if s == "set" => (Some(rest), false),
+            [QAtom::Sym(s), rest @ ..] if s == "list" => (Some(rest), true),
+            [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_))] if s == "symbol" => {
+                (Some(std::slice::from_ref(a)), true)
+            }
+            [QAtom::Sym(s), a @ QAtom::F(_)] if s == "float" => (Some(std::slice::from_ref(a)), true),
+            [QAtom::F(_), ..] => (Some(msg), true),
+            _ => return Err(listbox_err(n, PD_LISTBOX_MSG_REFUSAL)),
+        };
+        let full = self.cell(node, 0.0);
+        match store {
+            Some([]) if !output => self.push(out, QStmt::Store(full, QV::K(0.0)))?,
+            Some(atoms) if !atoms.is_empty() => {
+                if atoms.len() > PD_LISTBOX_MAX {
+                    return refuse(&format!("a list of more than {} atoms", PD_LISTBOX_MAX));
+                }
+                if atoms.iter().any(|a| matches!(a, QAtom::Id(_) | QAtom::Bang)) {
+                    return refuse("a run-time symbol");
+                }
+                let slots = match self.lprep.get(&node).map(|l| l.store.clone()) {
+                    Some(LStore::Cells(slots)) => slots,
+                    Some(LStore::Static(_)) => unreachable!("a listbox's list is held in cells"),
+                    None => {
+                        if self.lprep_used.contains(&node) {
+                            return refuse("a list stored after a bang the queue lowered while the box held none");
+                        }
+                        let slots: Vec<LSlot> = atoms
+                            .iter()
+                            .map(|a| match a {
+                                QAtom::F(_) => {
+                                    let c = self.cells.len() as u32;
+                                    self.cells.push(0.0);
+                                    LSlot::Cell(c)
+                                }
+                                a => LSlot::K(a.clone()),
+                            })
+                            .collect();
+                        self.lprep.insert(
+                            node,
+                            LPrep {
+                                store: LStore::Cells(slots.clone()),
+                                later: 0,
+                            },
+                        );
+                        slots
+                    }
+                };
+                let fits = slots.len() == atoms.len()
+                    && slots.iter().zip(atoms).all(|(s, a)| match (s, a) {
+                        (LSlot::Cell(_), QAtom::F(_)) => true,
+                        (LSlot::K(k), a) => k == a,
+                        _ => false,
+                    });
+                if !fits {
+                    return refuse("a list of another shape than the first it stores");
+                }
+                for (s, a) in slots.iter().zip(atoms) {
+                    if let (LSlot::Cell(c), QAtom::F(v)) = (s, a) {
+                        self.push(out, QStmt::Store(*c, v.clone()))?;
+                    }
+                }
+                self.push(out, QStmt::Store(full, QV::K(1.0)))?;
+                if output {
+                    return self.emit(node, 0, &q_list_untrim(atoms), out, depth);
+                }
+            }
+            _ => {}
+        }
+        if !output {
+            return Ok(());
+        }
+        // A bang: the stored list while the box holds one, else a bang.
+        let Some(LStore::Cells(slots)) = self.lprep.get(&node).map(|l| l.store.clone()) else {
+            self.lprep_used.insert(node);
+            return self.emit(node, 0, &[QAtom::Bang], out, depth);
+        };
+        let f = self.let_(out, QE::Load(full))?;
+        let held = self.arm(out, |s, a| {
+            let mut m = Vec::with_capacity(slots.len());
+            for slot in &slots {
+                m.push(match slot {
+                    LSlot::Cell(c) => QAtom::F(s.let_(a, QE::Load(*c))?),
+                    LSlot::K(k) => k.clone(),
+                });
+            }
+            s.emit(node, 0, &q_list_untrim(&m), a, depth)
+        })?;
+        let none = self.arm(out, |s, a| s.emit(node, 0, &[QAtom::Bang], a, depth))?;
+        self.push(
+            out,
+            QStmt::If(QCond::BitsEq(f, 1.0f32.to_bits()), held, none),
+        )
+    }
+}
+
+/// A fed pd-mode `listbox`'s diagnostic, named by its class (its node is a `[t a]` on the static schedule and
+/// [`PD_LISTBOX`] on the queue).
+pub(crate) fn listbox_err(n: &crate::control::Node, what: &str) -> String {
+    format!("control: `listbox` (node {}): {}", n.index, what)
 }

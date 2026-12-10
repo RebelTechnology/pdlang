@@ -646,6 +646,10 @@ pub(crate) use hostgui::{
     listed_gui_boxes, lower_listed_atom_boxes, lower_listed_bngs, lower_listed_tgls,
     start_listed_sliders, with_gui_sources, GuiBox, GUI_LISTBOX,
 };
+pub(crate) use hostgui::{
+    is_pd_listbox, listbox_err, PD_LISTBOX, PD_LISTBOX_MSG_REFUSAL, PD_LISTBOX_REFUSAL,
+    PD_LISTBOX_TAG,
+};
 
 impl Default for HostOpts {
     fn default() -> Self {

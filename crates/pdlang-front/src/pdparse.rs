@@ -512,6 +512,34 @@ pub(crate) fn split_records(text: &str) -> Vec<&str> {
     out
 }
 
+/// An atom box's name field as Pd 0.56-5 reads it from a file (`gatom_unescapit`, src/g_text.c:627-631 at f009fd8d):
+/// one leading `-` is dropped, so `-x` is the name `x`. `None` (the field is kept as written) for a field without a
+/// leading `-`, for `-` (no name, the token every reader takes as none) and for `--` (Pd's name `-`, which no reader
+/// can tell from none). A `#` (Pd bashes it to `$` in a field without the `-`) is kept as written.
+fn pd_atom_name(t: &str) -> Option<String> {
+    match t.strip_prefix('-') {
+        Some(rest) if !rest.is_empty() && rest != "-" => Some(rest.to_string()),
+        _ => None,
+    }
+}
+
+/// libpd / pdlang mode: the label, receive and send fields of each `floatatom` / `symbolatom` / `listbox` box
+/// (`body[4..=6]`, the record's atoms after x / y) read through [`pd_atom_name`], as Pd's `canvas_atom` reads them,
+/// so every later reader sees Pd's name. The pd modes' load calls it once on the loaded patch
+/// (`pdtree::load_patch_file_include`); hvcc mode keeps the fields verbatim, as pd2hv reads them.
+pub fn pd_atom_names(p: &mut Patch) {
+    for n in p.nodes.iter_mut().filter(|n| {
+        n.kind == NodeKind::Placeholder
+            && matches!(n.name.as_str(), "floatatom" | "symbolatom" | "listbox")
+    }) {
+        for t in n.body.iter_mut().skip(4).take(3) {
+            if let Some(s) = pd_atom_name(t) {
+                *t = s;
+            }
+        }
+    }
+}
+
 /// [`parse_patch`] pinned to hvcc mode, for the unit tests that check hvcc's output (the default is
 /// pdlang, so an hvcc-parity test names hvcc explicitly).
 pub fn parse_patch_hvcc(text: &str) -> Result<Patch, ParseError> {
