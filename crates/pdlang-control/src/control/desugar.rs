@@ -720,6 +720,11 @@ fn pd_drop_sig_into_float_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
 /// the carrier from a user's `sig~` wherever its edge into a filter is read.
 pub(crate) const SIGMETH_TAG: &str = "__sigmeth";
 
+/// The `body` of the `__switchcase` [`expand_values`] makes for a `sel` / `select` / `route` box of the patch (not
+/// one inside another class's expansion, such as `change`'s `route bang set`): it tells that box's switchcase from
+/// the others wherever a message box's targets are read (`sim::pd_sym_case_switch`).
+pub(crate) const USER_CASES_TAG: &str = "__usercases";
+
 /// libpd / pdlang mode: the left-inlet methods of a signal filter that pdlang lowers (Pd 0.56-5): `set` and
 /// `clear` of `rpole~` `rzero~` `rzero_rev~` (`src/d_filter.c` 643 715 788) and `cpole~` `czero~` `czero_rev~`
 /// (881 971 1063), `samphold~`'s `set` and `reset` (570 572), `bp~`'s `ft1` / `ft2` and `clear` (370 372 373),
@@ -5422,6 +5427,9 @@ pub(super) fn expand_values(
         }
         let t =
             expansion_mode(&x, has_input, p.compat.follows_pd())?.expect("value objects expand");
+        // A `sel` / `select` / `route` of the patch itself, not of an expansion ([`USER_CASES_TAG`]).
+        let user_cases =
+            !origin.contains_key(&x.index) && matches!(x.name.as_str(), "sel" | "select" | "route");
         let org = origin
             .get(&x.index)
             .cloned()
@@ -5459,7 +5467,11 @@ pub(super) fn expand_values(
                     kind: NodeKind::Object,
                     name: name.clone(),
                     args: args.clone(),
-                    body: Vec::new(),
+                    body: if user_cases && name.starts_with(super::prims::HV_SWITCH) {
+                        vec![USER_CASES_TAG.to_string()]
+                    } else {
+                        Vec::new()
+                    },
                 },
                 TObj::ObjBody(name, toks) => Node {
                     index: next,

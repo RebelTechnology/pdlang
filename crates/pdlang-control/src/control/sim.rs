@@ -1018,12 +1018,13 @@ impl<'a> Sim<'a> {
             }
             "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
             "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
-            // A bang into a pd-mode `sel`'s left inlet is Pd's post (the `__switchcase` arm of `Sim::prim`).
+            // A bang into a pd-mode `sel`'s left inlet, and a message whose selector `select` has no method for
+            // (`-mode 4`), are Pd's posts (the `__switchcase` arm of `Sim::prim`).
             "sel" | "select"
                 if !(float
                     || (pd && matches!(msg, [MAtom::Sym(s), MAtom::Sym(_)] if s == "symbol"))
                     || (pd
-                        && bang
+                        && (bang || pd_sel_nomethod_sel(msg).is_some())
                         && self.node(node).is_ok_and(|x| x.name.starts_with(HV_SWITCH)))) =>
             {
                 "a bang, a list or a symbol into"
@@ -4041,6 +4042,12 @@ mod selmix_tests;
 #[path = "sellist_tests.rs"]
 mod sellist_tests;
 
+/// A constant symbol-selector message into `route` / `select` with symbol cases on the pd modes' static schedule,
+/// against libpd's traces; what stays refused.
+#[cfg(test)]
+#[path = "symroute_tests.rs"]
+mod symroute_tests;
+
 /// A one-atom or empty `list` into a float-only `pack` and a float-case `route` in the pd modes (Pd's `obj_list` and
 /// `route_list`) on the static schedule, the timed path and the run-time queue, against libpd's trace; hvcc mode
 /// keeps hvcc's `__pack`.
@@ -4125,8 +4132,8 @@ pub(super) fn pd_unpack_slice(n: &Node) -> bool {
 /// `__switchcase` and `__slice`, Pd's `random` and `until`, `spigot`'s `__if`, which models Pd's symbol methods but which a box of
 /// another class, `change` say, is made of too) but counting an `unpack`'s slices ([`pd_unpack_slice`]) and a
 /// value cell (`__var`: `Sim`'s arm models `float` / `int`'s `send` and `symbol` methods and the posts for a selector
-/// they have no method for, and refuses any other symbol by its own text)? A box feeding another keeps the message
-/// box's refusal.
+/// they have no method for, and refuses any other symbol by its own text) and the switchcase of a `sel` / `route`
+/// with symbol cases ([`pd_sym_case_switch`])? A box feeding another keeps the message box's refusal.
 pub(super) fn pd_box_targets_ready(
     patch: &Patch,
     out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
@@ -4135,6 +4142,7 @@ pub(super) fn pd_box_targets_ready(
     let ready = |d: &Node| {
         pd_unpack_slice(d)
             || d.name == HV_VAR
+            || pd_sym_case_switch(d)
             || (pd_sym_ready(d)
                 && !(d.name.starts_with(HV_SWITCH)
                     || d.name == HV_SLICE
@@ -4144,6 +4152,18 @@ pub(super) fn pd_box_targets_ready(
     };
     out.get(&(n.index, 0))
         .is_none_or(|ds| ds.iter().all(|(d, _)| patch.node(*d).is_some_and(ready)))
+}
+
+/// Is `d` the `__switchcase` of a patch's `sel` / `select` / `route` box whose first case is a symbol
+/// (`expand::sel_route_tmpl`, tagged [`super::desugar::USER_CASES_TAG`])? The simulation runs Pd's methods on any
+/// message into one: `route_anything` / `route_list` ([`Sim::pd_route_static`]), `sel1_symbol` / `sel2_symbol` and the
+/// posts for the selectors `select` has no method for. The switchcases inside another class's expansion (`swap`,
+/// `clip`, a toggle, `change`'s `route bang set`) are not such a box: the message box keeps its refusal there.
+pub(super) fn pd_sym_case_switch(d: &Node) -> bool {
+    d.kind == NodeKind::Object
+        && d.name.starts_with(HV_SWITCH)
+        && d.body.first().map(String::as_str) == Some(super::desugar::USER_CASES_TAG)
+        && matches!(d.args.first(), Some(Arg::Sym(_)))
 }
 
 /// `(t_float)(int64_t)f` as Pd's `pdint_send` / `pdint_float` compute it on x86-64 (`cvttss2si`): truncated toward
