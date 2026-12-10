@@ -1,6 +1,7 @@
 /* extrt.c: the part of Pd's m_pd.h API (Pd 0.56-5, vendored unmodified in externals/include/m_pd.h) that a compiled
- * external calls, implemented over fixed pools. There is no malloc: every table lives in the one `struct extrt` below
- * (and a class setup's allocations in the setup pool `K`), and getbytes / resizebytes / freebytes, and an external's own
+ * external calls, implemented over fixed pools. There is no malloc: every table lives in the runtime's state, one block
+ * laid out from counts (`struct extrt` and its tables below: a block the host gives, or the runtime's static storage), and
+ * a class setup's allocations in the setup pool `K`; getbytes / resizebytes / freebytes, and an external's own
  * malloc / calloc / realloc / free (renamed to `pdlang_ext_malloc` ... when it is compiled), are served from its fixed
  * heap. Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state, stdio, the wall
  * clock but `time`, which reads 0: `pdlang_ext_time`) are deliberately not defined, so a class that calls one fails to
@@ -35,8 +36,8 @@
 #endif
 /* The heap a patch's external boxes allocate from (their constructors, methods and `dsp`): 8 MiB by default, which holds a
  * reverb's delay lines at their default sizes (ELSE's comb.rev~ asks 768 KiB) and a delay line of 2^20 floats (ELSE's
- * filterdelay~ asks 4 MiB and a few small blocks); `pdlang_ext_set_heap` posts a patch that needs more. It is part of
- * the state `S`, a zero-initialised static, so it costs no file size. */
+ * filterdelay~ asks 4 MiB and a few small blocks); `pdlang_ext_set_heap` posts a patch that needs more. It is a table of
+ * the state's block; in the static storage, a zero-initialised static, it costs no file size. */
 #ifndef EXTRT_HEAP_BYTES
 #define EXTRT_HEAP_BYTES (1 << 23)
 #endif
@@ -56,12 +57,14 @@
 #endif
 /* The tables hold one patch: by default 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets
  * `inlet_new` and its kin make and the outlets `outlet_new` makes, each counted alone), the compiler's caps: it refuses a
- * patch past one at build time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs). The whole state is `struct extrt`
- * below, one global: a class slot is sizeof(t_class) and an instance slot sizeof(inst_t), so these sizes set how big it
- * is. Every size below can be set with -D: externals/build.sh sets the Cortex-M ones, and with `--pools-from <header>`
+ * patch past one at build time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs). These sizes are the counts of
+ * the static storage `pdlang_ext_start` lays the state out in (`extrt_defaults`); a host that gives a block of its own
+ * (`pdlang_ext_start_block`) gives its counts with it, and `extrt_block_bytes` says how big that block is. Every size
+ * below can be set with -D: externals/build.sh sets the Cortex-M ones, and with `--pools-from <header>`
  * those of one patch, which the header `-emit-header` writes for it gives from its boxes' descriptors (the heap, the
  * object pool, the class, instance, let, method, signal and clock tables; docs/DESIGN-externals.md 1.1a). The run-time
- * refusals below stay for a host that builds its own patch, or links a runtime built for another. */
+ * refusals below, each reading its table's count, stay for a host that builds its own patch, or links a runtime built
+ * for another. */
 #ifndef MAX_CLASSES
 #define MAX_CLASSES 32
 #endif
@@ -116,8 +119,7 @@ struct _class {
     int sigin;                       /* c_floatsignalin: > 0 the field's offset, -1 a "signal" method, 0 none */
     int firstin, patchable;
     t_method slot[5];                /* bang, float, symbol, list, anything; 0 = Pd's default rule */
-    struct meth meth[MAX_METHODS];
-    int nmeth;
+    int nmeth;                       /* the entries of its method table (class_meths), at most the count `methods` */
 };
 enum { S_BANG, S_FLOAT, S_SYMBOL, S_LIST, S_ANY };
 /* `scalar` is the last float a signal inlet received (`has_scalar`): the constant signal Pd reads at an unconnected signal inlet */
@@ -126,14 +128,15 @@ struct _outlet { struct _outlet *next; t_object *owner; t_symbol *sym; int inst,
 /* `touched`: the external set or unset the clock since the host last read it (pdlang_ext_clock_take) */
 struct _clock { t_pd *owner; t_method fn; double settime, unit; int inst, used, touched; };
 
+/* An instance record. Its signals, fills, chain and inlet kinds are its rows of the state's tables of those names
+ * (inst_sig, inst_fill, inst_chain, inst_conn): `sig` and `fill` hold the count `sig` entries per instance, `chain` the
+ * count `chain_words`, `conn` the count `lets` + 2. A `fill` entry is the inlet whose scalar fills that signal input
+ * before each perform (a `k` in the caller's `in_lets`), or 0; `conn` the inlet kinds the caller compiled against
+ * (`in_lets` of pdlang_ext_new, empty when it passed none): an `s` is an inlet with a signal connection, what
+ * linetraverser_next reports. */
 typedef struct {
     t_class *cls; t_pd *obj; int live, inert, posted_full, nsigin, nsigout, nsig, chain_n;
-    t_sample *const *vecs; t_signal sig[MAX_SIG]; t_int chain[CHAIN_WORDS];
-    /* per signal input, the inlet whose scalar fills it before each perform (a `k` in the caller's `in_lets`), or 0 */
-    t_inlet *fill[MAX_SIG];
-    /* the inlet kinds the caller compiled against (`in_lets` of pdlang_ext_new, empty when it passed none): an `s` is an
-     * inlet with a signal connection, what linetraverser_next reports */
-    char conn[MAX_LETS + 2];
+    t_sample *const *vecs;
     /* the main signal inlet is a `k`: filled before each perform from its CLASS_MAINSIGNALIN field (zeros without one) */
     int fill_main;
     int n_alloc_perform, n_emit_perform, n_clocks, posted_shape;
@@ -142,13 +145,22 @@ typedef struct {
 
 struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
 
-/* The runtime's per-ctx state. Every access goes through `extrt_cur`, the current state (`S` below is `*extrt_cur`),
- * which points at the one static `extrt_state`: the runtime finds its state through that pointer, never by the
- * static's name, so the state can be placed elsewhere without touching the code that reads it. */
-static struct extrt {
+#define UNIT 16u
+
+/* The sizes of a state's tables: the heap and the object pool in bytes; then the class table, the methods of one class,
+ * the instance table, the inlet table and the outlet table (each `lets` records), the signal lets of one instance and
+ * the clock table, the eight `PDLANG_EXT_POOL_*` values the header -emit-header writes for a patch with externals; then
+ * the three no descriptor bounds: the symbol table, its characters and the perform chain words of one instance. */
+struct pdlang_ext_counts {
+    unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words;
+};
+
+/* The runtime's per-ctx state: this header, then its tables, in one block laid out from the counts `n` (extrt_layout).
+ * Every access goes through `extrt_cur`, the current state (`S` below is `*extrt_cur`): the runtime finds its state
+ * through that pointer, never by the name of the storage that holds it. */
+struct extrt {
+    struct pdlang_ext_counts n;
     t_float sr; int blk;
-    /* the host's hooks (pdlang_ext_hooks, pdlang_ext_set_print): `print` with `pud`, `out` with `ud` */
-    pdlang_ext_print_fn print; void *pud; pdlang_ext_out_fn out; void *ud;
     /* the hooks of the running pdlang_ext_call_f (nested calls restore the caller's) */
     pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; void *callud;
     double systime;
@@ -156,19 +168,110 @@ static struct extrt {
     size_t heap_limit, heap_used, heap_hi, heap_peak_used;
     int heap_calls, heap_fail;
     unsigned free_head; /* offset of the first free chunk + 1, 0 = none */
-    unsigned char heap[EXTRT_HEAP_BYTES] __attribute__((aligned(16)));
-    size_t obj_top; unsigned char objpool[EXTRT_OBJ_BYTES] __attribute__((aligned(16)));
-    t_symbol syms[MAX_SYMS]; int nsyms; char symchars[SYM_CHARS]; int nchars;
-    t_class classes[MAX_CLASSES]; int nclasses;
-    inst_t insts[MAX_INST]; int ninst;
-    struct _inlet inlets[MAX_LETS]; int ninlets;
-    struct _outlet outlets[MAX_LETS]; int noutlets;
-    struct _clock clocks[MAX_CLOCKS]; int nclocks;
+    size_t obj_top;
+    int nsyms, nchars, nclasses, ninst, ninlets, noutlets, nclocks;
     struct frame *frame;
     int failed;
+    /* the tables, in the block after this header in this order (extrt_layout): the heap and the object pool, the
+     * clocks, the classes and their methods (class k's are `meths` from k * n.methods), the instances and their
+     * rows (inst_t), the symbols, the inlets and outlets, the symbols' characters and the instances' inlet kinds */
+    unsigned char *heap, *objpool;
+    struct _clock *clocks;
+    t_class *classes; struct meth *meths;
+    inst_t *insts; t_signal *sigs; t_inlet **fills; t_int *chains;
+    t_symbol *syms;
+    struct _inlet *inlets; struct _outlet *outlets;
+    char *symchars, *conns;
+};
+
+/* The alignment of a table's type, as C lays out a member of it after a char */
+#define ALIGN_PROBE(name, T) struct align_##name { char c; T t; }
+#define ALIGN_OF(name) offsetof(struct align_##name, t)
+ALIGN_PROBE(clock, struct _clock); ALIGN_PROBE(class, t_class); ALIGN_PROBE(meth, struct meth); ALIGN_PROBE(inst, inst_t);
+ALIGN_PROBE(signal, t_signal); ALIGN_PROBE(fill, t_inlet *); ALIGN_PROBE(word, t_int); ALIGN_PROBE(sym, t_symbol);
+ALIGN_PROBE(inlet, struct _inlet); ALIGN_PROBE(outlet, struct _outlet);
+
+/* The next table, `count` x `times` records of `size` bytes, at the first offset from *off that `align` divides: its
+ * offset, with *off moved past it. 0 (and *off 0, so every later table is 0) when the block passes a size_t. */
+static size_t lay(size_t *off, size_t align, size_t count, size_t times, size_t size)
+{
+    size_t at = (*off + align - 1) / align * align, n;
+    if (!*off || at < *off || (times && count > (size_t)-1 / times)) return *off = 0;
+    n = count * times;
+    if (n && size > ((size_t)-1 - at) / n) return *off = 0;
+    *off = at + n * size;
+    return at;
+}
+
+/* The layout of a state of counts `n`: the header, then each table at the first offset its type's alignment divides, the
+ * heap and the object pool at a multiple of 16 (UNIT), in the order of struct extrt_static below; the block's size is a
+ * multiple of 16. A block is placed at an address 16 divides. With `s`, the header's table pointers are set for a block
+ * at `s`. Returns the block's size in bytes, 0 when it passes a size_t. */
+static size_t extrt_layout(const struct pdlang_ext_counts *n, struct extrt *s)
+{
+    size_t off = sizeof(struct extrt);
+    size_t heap = lay(&off, UNIT, n->heap_bytes, 1, 1), obj = lay(&off, UNIT, n->obj_bytes, 1, 1);
+    size_t clocks = lay(&off, ALIGN_OF(clock), n->clocks, 1, sizeof(struct _clock));
+    size_t classes = lay(&off, ALIGN_OF(class), n->classes, 1, sizeof(t_class));
+    size_t meths = lay(&off, ALIGN_OF(meth), n->classes, n->methods, sizeof(struct meth));
+    size_t insts = lay(&off, ALIGN_OF(inst), n->inst, 1, sizeof(inst_t));
+    size_t sigs = lay(&off, ALIGN_OF(signal), n->inst, n->sig, sizeof(t_signal));
+    size_t fills = lay(&off, ALIGN_OF(fill), n->inst, n->sig, sizeof(t_inlet *));
+    size_t chains = lay(&off, ALIGN_OF(word), n->inst, n->chain_words, sizeof(t_int));
+    size_t syms = lay(&off, ALIGN_OF(sym), n->syms, 1, sizeof(t_symbol));
+    size_t inlets = lay(&off, ALIGN_OF(inlet), n->lets, 1, sizeof(struct _inlet));
+    size_t outlets = lay(&off, ALIGN_OF(outlet), n->lets, 1, sizeof(struct _outlet));
+    size_t symchars = lay(&off, 1, n->sym_chars, 1, 1);
+    size_t conns = lay(&off, 1, n->inst, (size_t)n->lets + 2, 1);
+    lay(&off, UNIT, 0, 1, 1);
+    if (s && off) {
+        unsigned char *b = (unsigned char *)s;
+        s->heap = b + heap; s->objpool = b + obj; s->clocks = (struct _clock *)(b + clocks);
+        s->classes = (t_class *)(b + classes); s->meths = (struct meth *)(b + meths);
+        s->insts = (inst_t *)(b + insts); s->sigs = (t_signal *)(b + sigs); s->fills = (t_inlet **)(b + fills);
+        s->chains = (t_int *)(b + chains); s->syms = (t_symbol *)(b + syms);
+        s->inlets = (struct _inlet *)(b + inlets); s->outlets = (struct _outlet *)(b + outlets);
+        s->symchars = (char *)(b + symchars); s->conns = (char *)(b + conns);
+    }
+    return off;
+}
+/* The bytes of a block that holds a state of counts `n` (pdlang_ext_start_block); 0 when no size_t does. */
+size_t extrt_block_bytes(const struct pdlang_ext_counts *n) { return n ? extrt_layout(n, 0) : 0; }
+
+/* The static storage pdlang_ext_start lays the state out in, for the counts of the -D sizes above. Its members are the
+ * header and the tables in extrt_layout's order, so C lays it out as extrt_layout does: pdlang_ext_reset refuses it, as
+ * any block too small, if the two ever differ. */
+static const struct pdlang_ext_counts extrt_defaults = {EXTRT_HEAP_BYTES, EXTRT_OBJ_BYTES, MAX_CLASSES, MAX_METHODS,
+    MAX_INST, MAX_LETS, MAX_SIG, MAX_CLOCKS, MAX_SYMS, SYM_CHARS, CHAIN_WORDS};
+static struct extrt_static {
+    struct extrt hdr;
+    unsigned char heap[EXTRT_HEAP_BYTES] __attribute__((aligned(16)));
+    unsigned char objpool[EXTRT_OBJ_BYTES] __attribute__((aligned(16)));
+    struct _clock clocks[MAX_CLOCKS];
+    t_class classes[MAX_CLASSES]; struct meth meths[MAX_CLASSES * MAX_METHODS];
+    inst_t insts[MAX_INST]; t_signal sigs[MAX_INST * MAX_SIG]; t_inlet *fills[MAX_INST * MAX_SIG];
+    t_int chains[MAX_INST * CHAIN_WORDS];
+    t_symbol syms[MAX_SYMS];
+    struct _inlet inlets[MAX_LETS]; struct _outlet outlets[MAX_LETS];
+    char symchars[SYM_CHARS]; char conns[MAX_INST * (MAX_LETS + 2)];
 } extrt_state;
-static struct extrt *extrt_cur = &extrt_state;
+/* The state before the first start and after a refused block (pdlang_ext_start_block): no tables (every count 0), and
+ * every call that would run an external's code inert; after a refusal its `failed` is 1. */
+static struct extrt extrt_refused;
+static struct extrt *extrt_cur = &extrt_refused;
 #define S (*extrt_cur)
+#define REFUSED (extrt_cur == &extrt_refused)
+
+/* A class's method table and an instance's rows of the per-instance tables */
+static struct meth *class_meths(const t_class *c) { return S.meths + (size_t)(c - S.classes) * S.n.methods; }
+static t_signal *inst_sig(const inst_t *in) { return S.sigs + (size_t)(in - S.insts) * S.n.sig; }
+static t_inlet **inst_fill(const inst_t *in) { return S.fills + (size_t)(in - S.insts) * S.n.sig; }
+static t_int *inst_chain(const inst_t *in) { return S.chains + (size_t)(in - S.insts) * S.n.chain_words; }
+static char *inst_conn(const inst_t *in) { return S.conns + (size_t)(in - S.insts) * ((size_t)S.n.lets + 2); }
+
+/* The host's hooks (pdlang_ext_hooks, pdlang_ext_set_print): `print` with `pud`, `out` with `ud`. Process-wide, as `K`
+ * is: a host sets them once, before pdlang_init, and every start, on any block, keeps them. */
+static struct { pdlang_ext_print_fn print; void *pud; pdlang_ext_out_fn out; void *ud; } H;
 
 /* The setup pool (EXTRT_KEEP_BYTES), outside `S` so that a reset keeps it. pdlang_ext_start runs every class's setup
  * again, and a setup that finds its table already made (its source's static still set) allocates nothing: the table is
@@ -461,7 +564,7 @@ static void vsay_as(int level, const char *prefix, const char *fmt, va_list ap)
     /* a post inside a pdlang_ext_call_f goes to that call's hook (the module's, which knows its ctx); any other post (all
      * those of pdlang_init: a class it cannot create, a let shape, a pool too small) to the host's print hook, if set */
     if (S.cprint) S.cprint(S.callud, level, buf);
-    else if (S.print) S.print(S.pud, level, buf);
+    else if (H.print) H.print(H.pud, level, buf);
 }
 static void vsay(int level, const char *fmt, va_list ap) { vsay_as(level, "", fmt, ap); }
 static void say(int level, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(level, fmt, ap); va_end(ap); }
@@ -505,13 +608,12 @@ static void *pool_fail(const char *pool, size_t n, const char *what)
 static void *alloc_fail(size_t n, const char *what) { return pool_fail("heap", n, what); }
 
 /* ---- the heap ---------------------------------------------------------------------------------------------- */
-#define UNIT 16u
 struct chunk { unsigned units, next; }; /* next: offset + 1 of the next free chunk in address order, 0 = end */
 static struct chunk *chunk_at(unsigned off) { return (struct chunk *)(S.heap + (size_t)off * UNIT); }
 
 static void heap_reset(size_t limit)
 {
-    if (limit == 0 || limit > EXTRT_HEAP_BYTES) limit = EXTRT_HEAP_BYTES;
+    if (limit == 0 || limit > S.n.heap_bytes) limit = S.n.heap_bytes;
     S.heap_limit = limit & ~(size_t)(UNIT - 1);
     S.heap_used = S.heap_hi = S.heap_peak_used = 0;
     S.heap_calls = S.heap_fail = 0;
@@ -712,7 +814,7 @@ t_symbol *gensym(const char *s)
     for (i = 0; i < S.nsyms; i++)
         if (!strcmp(S.syms[i].s_name, s)) return &S.syms[i];
     n = strlen(s) + 1;
-    if (S.nsyms == MAX_SYMS || S.nchars + (int)n > SYM_CHARS) {
+    if ((unsigned)S.nsyms >= S.n.syms || (size_t)S.nchars + n > S.n.sym_chars) {
         say(1, "pdlang: symbol table full, '%s' not interned", s);
         return &s_;
     }
@@ -752,7 +854,7 @@ t_class *class_new(t_symbol *name, t_newmethod newm, t_method freem, size_t size
     va_list ap;
     t_atomtype t = a1;
     int n = 0, type = flags & CLASS_TYPEMASK;
-    if (S.nclasses == MAX_CLASSES) { say(1, "pdlang: class table full"); return 0; }
+    if ((unsigned)S.nclasses >= S.n.classes) { say(1, "pdlang: class table full"); return 0; }
     c = &S.classes[S.nclasses++];
     memset(c, 0, sizeof *c);
     c->name = name; c->newm = newm; c->freem = freem; c->size = size; c->flags = flags;
@@ -789,8 +891,8 @@ void class_addmethod(t_class *c, t_method fn, t_symbol *sel, t_atomtype a1, ...)
     if (sel == &s_float) { class_doaddfloat(c, fn); return; }
     if (sel == &s_symbol) { class_addsymbol(c, fn); return; }
     if (sel == &s_list) { class_addlist(c, fn); return; }
-    if (c->nmeth == MAX_METHODS) { say(1, "pdlang: class %s: method table full", c->name->s_name); return; }
-    m = &c->meth[c->nmeth++];
+    if ((unsigned)c->nmeth >= S.n.methods) { say(1, "pdlang: class %s: method table full", c->name->s_name); return; }
+    m = &class_meths(c)[c->nmeth++];
     m->sel = sel; m->fn = fn;
     va_start(ap, a1);
     while (t != A_NULL && n < MAXPDARG) { m->args[n++] = (unsigned char)t; t = (t_atomtype)va_arg(ap, int); }
@@ -841,7 +943,7 @@ t_pd *pd_new(t_class *c)
         return x;
     }
     in->cls = c;   /* so that a refusal below names the class */
-    if (S.obj_top + n > EXTRT_OBJ_BYTES) { pool_fail("object pool", c->size, "call abandoned"); return 0; }
+    if (S.obj_top + n > S.n.obj_bytes) { pool_fail("object pool", c->size, "call abandoned"); return 0; }
     x = (t_pd *)(S.objpool + S.obj_top);
     memset(x, 0, n);
     S.obj_top += n;
@@ -861,7 +963,7 @@ void pd_free(t_pd *x)
 static t_inlet *add_inlet(t_object *o, t_pd *dest, t_symbol *from, t_symbol *to)
 {
     t_inlet *x, *y;
-    if (S.ninlets == MAX_LETS) { alloc_fail(sizeof *x, "call abandoned"); return 0; }
+    if ((unsigned)S.ninlets >= S.n.lets) { alloc_fail(sizeof *x, "call abandoned"); return 0; }
     x = &S.inlets[S.ninlets++];
     x->owner = o; x->dest = dest; x->from = from; x->to = to;
     if (dest != &o->ob_pd) {
@@ -883,7 +985,7 @@ void inlet_free(t_inlet *i) { (void)i; }
 t_outlet *outlet_new(t_object *o, t_symbol *s)
 {
     t_outlet *x, *y;
-    if (S.noutlets == MAX_LETS) { alloc_fail(sizeof *x, "call abandoned"); return 0; }
+    if ((unsigned)S.noutlets >= S.n.lets) { alloc_fail(sizeof *x, "call abandoned"); return 0; }
     x = &S.outlets[S.noutlets++];
     x->owner = o; x->sym = s; x->inst = owner_inst(o); x->index = 0;
     if ((y = o->ob_outlet)) { while (y->next) { y = y->next; x->index++; } x->index++; y->next = x; } else o->ob_outlet = x;
@@ -923,11 +1025,12 @@ t_outconnect *linetraverser_next(t_linetraverser *t)
 {
     for (; t->tr_nextoutno < S.ninst; t->tr_nextoutno++, t->tr_nin = 0) {
         inst_t *in = &S.insts[t->tr_nextoutno];
+        const char *conn = inst_conn(in);
         if (!in->live) continue;
-        while (t->tr_nin < (int)sizeof in->conn && in->conn[t->tr_nin]) {
+        while (t->tr_nin < (int)S.n.lets + 2 && conn[t->tr_nin]) {
             int p = t->tr_nin++, k = p - (in->cls->firstin ? 1 : 0);
             t_inlet *i = ((t_object *)in->obj)->ob_inlet;
-            if (in->conn[p] != 's') continue;
+            if (conn[p] != 's') continue;
             if (k < 0) i = 0;
             else while (i && k--) i = i->next;
             t->tr_ob = 0; t->tr_outno = 0; t->tr_outlet = &conn_outlet;
@@ -966,7 +1069,7 @@ static void emit(t_outlet *o, t_symbol *sel, int argc, t_atom *argv)
         S.cout(S.callud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, argc < PDLANG_EXT_OUTLET_MAX ? argc : PDLANG_EXT_OUTLET_MAX, f);
         return;
     }
-    if (S.out) S.out(S.ud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel, argc, argv);
+    if (H.out) H.out(H.ud, o->inst, o->index, S.frame ? S.frame->mode : M_METHOD, sel, argc, argv);
 }
 void outlet_bang(t_outlet *o) { emit(o, &s_bang, 0, 0); }
 void outlet_float(t_outlet *o, t_float f) { t_atom a; SETFLOAT(&a, f); emit(o, &s_float, 1, &a); }
@@ -1054,7 +1157,7 @@ static void call_list(t_pd *x, t_symbol *s, int argc, t_atom *argv)
 static t_inlet *as_inlet(t_pd *x)
 {
     t_inlet *i = (t_inlet *)x;
-    return i >= S.inlets && i < S.inlets + MAX_LETS ? i : 0;
+    return S.inlets && i >= S.inlets && i < S.inlets + S.n.lets ? i : 0;
 }
 void pd_bang(t_pd *x) { t_inlet *i = as_inlet(x); if (i) inlet_recv(i, &s_bang, 0, 0); else call_bang(x); }
 void pd_float(t_pd *x, t_float f)
@@ -1178,7 +1281,7 @@ static void typed(t_pd *x, t_symbol *s, int argc, t_atom *argv)
     if (s == &s_list) { call_list(x, s, argc, argv); return; }
     if (s == &s_symbol) { call_symbol(x, argc && argv->a_type == A_SYMBOL ? argv->a_w.w_symbol : &s_); return; }
     for (i = 0; i < c->nmeth; i++) {
-        struct meth *m = &c->meth[i];
+        struct meth *m = &class_meths(c)[i];
         if (m->sel != s) continue;
         if (m->args[0] == A_GIMME) { ((void (*)(t_pd *, t_symbol *, int, t_atom *))m->fn)(x, s, argc, argv); return; }
         if (!marshal(m->args, argc, argv, 0, a, &key)) goto bad;
@@ -1198,11 +1301,13 @@ static t_int *chain_end(t_int *w) { (void)w; return 0; }
 void dsp_addv(t_perfroutine f, int n, t_int *vec)
 {
     inst_t *in = frame_inst();
+    t_int *chain;
     int i;
     if (!in) return;
-    if (in->chain_n + n + 1 + 1 > CHAIN_WORDS) { pd_error(0, "pdlang: dsp chain full"); return; }
-    in->chain[in->chain_n++] = (t_int)f;
-    for (i = 0; i < n; i++) in->chain[in->chain_n++] = vec[i];
+    if ((size_t)in->chain_n + (size_t)n + 1 + 1 > S.n.chain_words) { pd_error(0, "pdlang: dsp chain full"); return; }
+    chain = inst_chain(in);
+    chain[in->chain_n++] = (t_int)f;
+    for (i = 0; i < n; i++) chain[in->chain_n++] = vec[i];
 }
 void dsp_add(t_perfroutine f, int n, ...)
 {
@@ -1266,7 +1371,7 @@ t_clock *clock_new(void *owner, t_method fn)
 {
     t_clock *c;
     int i = owner_inst(owner);
-    if (S.nclocks == MAX_CLOCKS) { alloc_fail(sizeof *c, "call abandoned"); return 0; }
+    if ((unsigned)S.nclocks >= S.n.clocks) { alloc_fail(sizeof *c, "call abandoned"); return 0; }
     c = &S.clocks[S.nclocks++];
     c->owner = (t_pd *)owner; c->fn = fn; c->settime = -1; c->unit = TIMEUNITPERMSEC; c->inst = i; c->used = 1; c->touched = 0;
     if (i >= 0) S.insts[i].n_clocks++;
@@ -1282,20 +1387,43 @@ double clock_gettimesince(double prev) { return (S.systime - prev) / TIMEUNITPER
 double clock_getsystimeafter(double ms) { return S.systime + ms * TIMEUNITPERMSEC; }
 
 /* ---- host entry points ------------------------------------------------------------------------------------- */
-/* The host's hooks, kept by pdlang_ext_reset and pdlang_ext_start (so a host sets them once, before pdlang_init): `print`
- * gets every post made outside a pdlang_ext_call_f (pdlang_init's above all), `out` each message an outlet sends outside one.
- * Without a print hook those posts are dropped. */
-void pdlang_ext_hooks(pdlang_ext_print_fn print, pdlang_ext_out_fn out, void *ud) { S.print = print; S.pud = ud; S.out = out; S.ud = ud; }
+/* The host's hooks (`H`, kept by every start, so a host sets them once, before pdlang_init): `print` gets every post made
+ * outside a pdlang_ext_call_f (pdlang_init's above all), `out` each message an outlet sends outside one. Without a print
+ * hook those posts are dropped. */
+void pdlang_ext_hooks(pdlang_ext_print_fn print, pdlang_ext_out_fn out, void *ud) { H.print = print; H.pud = ud; H.out = out; H.ud = ud; }
 /* the print hook alone, for a host of a compiled patch (the generated header declares it; no Pd type in its signature) */
-void pdlang_ext_set_print(pdlang_ext_print_fn print, void *ud) { S.print = print; S.pud = ud; }
+void pdlang_ext_set_print(pdlang_ext_print_fn print, void *ud) { H.print = print; H.pud = ud; }
 
-void pdlang_ext_reset(t_float sr, int blocksize, size_t heap_limit)
+/* A fresh state of counts `n` in `block` (`bytes` long): the block zeroed up to extrt_block_bytes(n), its tables laid out,
+ * and the state current. A block shorter than that, not at an address 16 (UNIT) divides, or none, is refused: one post
+ * naming it, the state `extrt_refused` with `failed` 1, and every later call inert, nothing written to the block. */
+static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts *n, t_float sr, int blocksize, size_t heap_limit)
 {
-    pdlang_ext_print_fn p = S.print; pdlang_ext_out_fn o = S.out; void *pud = S.pud, *ud = S.ud;
-    memset(&S, 0, sizeof S);
-    S.print = p; S.pud = pud; S.out = o; S.ud = ud;
+    size_t need = extrt_block_bytes(n);
+    if (!block) bytes = 0;
+    if (!need || bytes < need || ((size_t)block & (UNIT - 1))) {
+        extrt_cur = &extrt_refused;
+        memset(&S, 0, sizeof S);
+        S.failed = 1;
+        if (!need) say(1, "pdlang: the externals counts need a block larger than the address space");
+        else if (bytes < need)
+            say(1, "pdlang: the externals block is %lu bytes, the patch's counts need %lu", (unsigned long)bytes, (unsigned long)need);
+        else say(1, "pdlang: the externals block is not at an address 16 divides");
+        return 0;
+    }
+    memset(block, 0, need);
+    extrt_cur = (struct extrt *)block;
+    S.n = *n;
+    extrt_layout(n, extrt_cur);
     S.sr = sr; S.blk = blocksize;
     heap_reset(heap_limit);
+    return 1;
+}
+
+/* a fresh state in the static storage, for the -D counts, with `heap_limit` bytes of its heap (0: all of it) */
+void pdlang_ext_reset(t_float sr, int blocksize, size_t heap_limit)
+{
+    start_state(&extrt_state, sizeof extrt_state, &extrt_defaults, sr, blocksize, heap_limit);
 }
 
 struct call { int a; int b; int argc; t_atom *argv; t_symbol *sel; void *p; int result; };
@@ -1305,6 +1433,7 @@ int pdlang_ext_setup(void (*setup)(void))
 {
     struct call k;
     int ok;
+    if (REFUSED) return 0;
     k.p = (void *)setup;
     K.setup = setup; K.seq = 0;
     ok = run_frame(M_SETUP, -1, do_setup, &k);
@@ -1320,9 +1449,9 @@ int pdlang_ext_find_class(const char *name)
 }
 
 /* one letter per let: s signal, c control; the main inlet first. `ins` holds LETS_IN characters (the main inlet, at most
- * MAX_LETS inlet records and the terminator), `outs` LETS_OUT. */
-#define LETS_IN (MAX_LETS + 2)
-#define LETS_OUT (MAX_LETS + 1)
+ * the count `lets` of inlet records and the terminator), `outs` LETS_OUT. */
+#define LETS_IN ((size_t)S.n.lets + 2)
+#define LETS_OUT ((size_t)S.n.lets + 1)
 static int lets(inst_t *in, char *ins, char *outs)
 {
     t_object *o = (t_object *)in->obj;
@@ -1365,16 +1494,16 @@ static int lets_match(const char *want, const char *got)
  * Pd reads there (zeros for a main inlet without one) */
 static void fill_inlets(inst_t *in, const char *in_lets)
 {
-    t_inlet *i = ((t_object *)in->obj)->ob_inlet;
+    t_inlet *i = ((t_object *)in->obj)->ob_inlet, **fill = inst_fill(in);
     int p = 0, j = 0;
     if (in->cls->firstin) {
         if (in_lets[0] == 'k') in->fill_main = 1;
         if (in_lets[0] == 's' || in_lets[0] == 'k') j++;
         p = 1;
     }
-    for (; i && in_lets[p] && j < MAX_SIG; i = i->next, p++)
+    for (; i && in_lets[p] && (unsigned)j < S.n.sig; i = i->next, p++)
         if (in_lets[p] == 's' || in_lets[p] == 'k') {
-            if (in_lets[p] == 'k') in->fill[j] = i;
+            if (in_lets[p] == 'k') fill[j] = i;
             j++;
         }
 }
@@ -1386,12 +1515,18 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
 {
     struct call k;
     inst_t *in;
-    int ci = pdlang_ext_find_class(cls), id, j;
+    int ci, id, j;
     char ins[LETS_IN], outs[LETS_OUT];
-    if (ci < 0 || S.ninst == MAX_INST) { say(1, "pdlang: %s: no such class", cls); S.failed++; return -1; }
+    if (REFUSED) return -1;
+    ci = pdlang_ext_find_class(cls);
+    if (ci < 0 || (unsigned)S.ninst >= S.n.inst) { say(1, "pdlang: %s: no such class", cls); S.failed++; return -1; }
     id = S.ninst++;
     in = &S.insts[id];
     memset(in, 0, sizeof *in);
+    memset(inst_sig(in), 0, S.n.sig * sizeof(t_signal));
+    memset(inst_fill(in), 0, S.n.sig * sizeof(t_inlet *));
+    memset(inst_chain(in), 0, S.n.chain_words * sizeof(t_int));
+    memset(inst_conn(in), 0, (size_t)S.n.lets + 2);
     in->live = 1;
     k.a = ci; k.argc = argc; k.argv = argv; k.p = 0; k.result = 0;
     if (!run_frame(M_INIT, id, do_new, &k) || !k.result || !in->obj || !k.p) {
@@ -1415,7 +1550,7 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
         in->inert = 1; S.failed++;
     } else if (in_lets) {
         fill_inlets(in, in_lets);
-        strncpy(in->conn, in_lets, sizeof in->conn - 1);
+        strncpy(inst_conn(in), in_lets, (size_t)S.n.lets + 1);
     }
     return id;
 }
@@ -1432,6 +1567,13 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
 /* the start of a patch's externals: a fresh runtime at the ctx's sample rate, 64-sample blocks, the whole heap. A
  * compiled patch calls this, not pdlang_ext_reset, so its IR names neither float nor size_t of the target. */
 void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
+/* pdlang_ext_start on a block the host gives: `bytes` at `block`, an address 16 divides, laid out for the counts `n`. A
+ * block shorter than extrt_block_bytes(n) is refused (start_state's post, one count in pdlang_ext_failed(), every later
+ * call inert). Returns 1 when the runtime started on the block, 0 when it was refused. */
+int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr)
+{
+    return start_state(block, bytes, n, (t_float)sr, 64, 0);
+}
 /* The runtime's entry-point ABI version, EXTRT_ABI: a function that does nothing, named `pdlang_extrt_abi_<EXTRT_ABI>`.
  * A compiled patch with externals calls `pdlang_extrt_abi_1` first in pdlang_init, so linking it with a runtime of another
  * version fails (`undefined reference to pdlang_extrt_abi_1`) instead of running entry points or pools that differ from
@@ -1442,12 +1584,14 @@ void EXTRT_ABI_NAME(EXTRT_ABI)(void);
 void EXTRT_ABI_NAME(EXTRT_ABI)(void) {}
 /* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
  * `heap_ctor` and `heap_msg`. Called right after pdlang_ext_start, before any class is set up. A patch that needs more than
- * the library's heap (EXTRT_HEAP_BYTES) gets the whole heap, one post that names both sizes, and one count in
- * pdlang_ext_failed(): its allocations then fail by the heap-full rule above, not silently. */
+ * the state's heap (the count `heap_bytes`; EXTRT_HEAP_BYTES in the static storage) gets the whole heap, one post that
+ * names both sizes, and one count in pdlang_ext_failed(): its allocations then fail by the heap-full rule above, not
+ * silently. */
 void pdlang_ext_set_heap(unsigned bytes)
 {
-    if (bytes > EXTRT_HEAP_BYTES) {
-        say(1, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu", bytes, (unsigned long)EXTRT_HEAP_BYTES);
+    if (REFUSED) return;
+    if (bytes > S.n.heap_bytes) {
+        say(1, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu", bytes, (unsigned long)S.n.heap_bytes);
         S.failed++;
     }
     heap_reset((size_t)bytes);
@@ -1462,8 +1606,9 @@ int pdlang_ext_inert(int inst) { return inst < 0 || inst >= S.ninst || !S.insts[
 static t_method find_method(t_class *c, const char *name, struct meth **mp)
 {
     int i;
+    struct meth *meths = class_meths(c);
     for (i = 0; i < c->nmeth; i++)
-        if (!strcmp(c->meth[i].sel->s_name, name)) { if (mp) *mp = &c->meth[i]; return c->meth[i].fn; }
+        if (!strcmp(meths[i].sel->s_name, name)) { if (mp) *mp = &meths[i]; return meths[i].fn; }
     return 0;
 }
 
@@ -1471,19 +1616,20 @@ static void do_dsp(void *p)
 {
     struct call *k = (struct call *)p;
     inst_t *in = &S.insts[k->a];
-    t_signal *sp[MAX_SIG];
+    t_signal *sig = inst_sig(in), *sp[in->nsig + 1];
     struct meth *m = 0;
     int i;
-    for (i = 0; i < in->nsig; i++) sp[i] = &in->sig[i];
+    for (i = 0; i < in->nsig; i++) sp[i] = &sig[i];
     in->chain_n = 0;
     if (find_method(in->cls, "dsp", &m)) ((void (*)(t_pd *, t_signal **))m->fn)(in->obj, sp);
-    in->chain[in->chain_n++] = (t_int)chain_end;
+    inst_chain(in)[in->chain_n++] = (t_int)chain_end;
     k->result = 1;
 }
 /* prepare the instance's signal vectors (inputs first, then outputs) and run its dsp method */
 int pdlang_ext_dsp(int inst, t_sample *const *vecs, int nvecs)
 {
     inst_t *in;
+    t_signal *sig;
     char ins[LETS_IN], outs[LETS_OUT];
     struct call k;
     int i, nsi = 0, nso = 0;
@@ -1492,12 +1638,14 @@ int pdlang_ext_dsp(int inst, t_sample *const *vecs, int nvecs)
     lets(in, ins, outs);
     for (i = 0; ins[i]; i++) nsi += ins[i] == 's';
     for (i = 0; outs[i]; i++) nso += outs[i] == 's';
-    if (nsi + nso != nvecs || nvecs > MAX_SIG) return 0;
+    /* the chain's end marker needs one word even when the dsp method adds nothing */
+    if (nsi + nso != nvecs || (unsigned)nvecs > S.n.sig || !S.n.chain_words) return 0;
     in->nsigin = nsi; in->nsigout = nso; in->nsig = nvecs; in->vecs = vecs;
+    sig = inst_sig(in);
     for (i = 0; i < nvecs; i++) {
-        memset(&in->sig[i], 0, sizeof in->sig[i]);
-        in->sig[i].s_length = S.blk; in->sig[i].s_vec = vecs[i]; in->sig[i].s_sr = S.sr;
-        in->sig[i].s_nchans = 1; in->sig[i].s_overlap = 1; in->sig[i].s_refcount = 1;
+        memset(&sig[i], 0, sizeof sig[i]);
+        sig[i].s_length = S.blk; sig[i].s_vec = vecs[i]; sig[i].s_sr = S.sr;
+        sig[i].s_nchans = 1; sig[i].s_overlap = 1; sig[i].s_refcount = 1;
     }
     k.a = inst; k.result = 0;
     if (!run_frame(M_INIT, inst, do_dsp, &k) || in->refusal) { in->inert = 1; S.failed++; return 0; }
@@ -1507,7 +1655,7 @@ int pdlang_ext_dsp(int inst, t_sample *const *vecs, int nvecs)
 static void do_perform(void *p)
 {
     inst_t *in = &S.insts[((struct call *)p)->a];
-    t_int *w = in->chain;
+    t_int *w = inst_chain(in);
     while (w) w = ((t_perfroutine)w[0])(w);
 }
 /* run the perform chain over one block; a call the heap abandoned leaves the instance's outputs zero for that block */
@@ -1515,20 +1663,23 @@ void pdlang_ext_perform(int inst)
 {
     struct call k;
     inst_t *in;
+    t_signal *sig;
+    t_inlet **fill;
     int i, s;
     if (pdlang_ext_inert(inst)) return;
     in = &S.insts[inst];
     k.a = inst;
     if (!in->chain_n) return;
+    sig = inst_sig(in); fill = inst_fill(in);
     if (in->fill_main && in->nsigin) {
         t_float f = in->cls->sigin > 0 ? *(t_float *)((char *)in->obj + in->cls->sigin) : 0;
-        for (s = 0; s < S.blk; s++) in->sig[0].s_vec[s] = f;
+        for (s = 0; s < S.blk; s++) sig[0].s_vec[s] = f;
     }
     for (i = 0; i < in->nsigin; i++)
-        if (in->fill[i])
-            for (s = 0; s < S.blk; s++) in->sig[i].s_vec[s] = in->fill[i]->scalar;
+        if (fill[i])
+            for (s = 0; s < S.blk; s++) sig[i].s_vec[s] = fill[i]->scalar;
     if (!run_frame(M_PERFORM, inst, do_perform, &k))
-        for (i = in->nsigin; i < in->nsig; i++) memset(in->sig[i].s_vec, 0, (size_t)S.blk * sizeof(t_sample));
+        for (i = in->nsigin; i < in->nsig; i++) memset(sig[i].s_vec, 0, (size_t)S.blk * sizeof(t_sample));
 }
 
 static void do_call(void *p)
@@ -1547,7 +1698,7 @@ static void do_call(void *p)
         if (k->argc && k->argv->a_type == A_SYMBOL) call_any(x, k->argv->a_w.w_symbol, k->argc - 1, k->argv + 1);
         break;
     default: {
-        struct meth *mm = &in->cls->meth[m - 5];
+        struct meth *mm = &class_meths(in->cls)[m - 5];
         if (mm->args[0] == A_GIMME) ((void (*)(t_pd *, t_symbol *, int, t_atom *))mm->fn)(x, mm->sel, k->argc, k->argv);
         else if (!marshal(mm->args, k->argc, k->argv, 0, a, &key)) { pd_error(x, "bad arguments for message '%s'", mm->sel->s_name); return; }
         else call_meth((void *)mm->fn, x, key, a);
@@ -1562,7 +1713,7 @@ int pdlang_ext_method_index(int inst, const char *sel)
     int i;
     if (inst < 0 || inst >= S.ninst || !S.insts[inst].live) return -1;
     for (i = 0; i < 5; i++) if (!strcmp(sel, slots[i])) return i;
-    for (i = 0; i < S.insts[inst].cls->nmeth; i++) if (!strcmp(S.insts[inst].cls->meth[i].sel->s_name, sel)) return 5 + i;
+    for (i = 0; i < S.insts[inst].cls->nmeth; i++) if (!strcmp(class_meths(S.insts[inst].cls)[i].sel->s_name, sel)) return 5 + i;
     return -1;
 }
 /* The method index of a write into an inlet: PDLANG_EXT_INLET_METHOD + k writes the float `argv[0]` into inlet k of the
@@ -1784,9 +1935,10 @@ int pdlang_ext_describe(int inst, char *buf, size_t n)
     for (k = 0; k < 5; k++)
         if (c->slot[k] && c->slot[k] != (t_method)floatforsignal_marker) at = put(buf, n, at, " %s", slots[k]);
     for (k = 0; k < c->nmeth; k++) {
-        if (c->meth[k].sel == &s_signal) { at = put(buf, n, at, " signal"); continue; }
-        at = put(buf, n, at, " %s(", c->meth[k].sel->s_name);
-        for (j = 0; c->meth[k].args[j]; j++) at = put(buf, n, at, "%s", atype(c->meth[k].args[j]));
+        const struct meth *m = &class_meths(c)[k];
+        if (m->sel == &s_signal) { at = put(buf, n, at, " signal"); continue; }
+        at = put(buf, n, at, " %s(", m->sel->s_name);
+        for (j = 0; m->args[j]; j++) at = put(buf, n, at, "%s", atype(m->args[j]));
         at = put(buf, n, at, ")");
     }
     at = put(buf, n, at, "\nclocks %d\nheap_hi %lu\nheap_peak %lu\nheap_calls %d\nheap_fail %d\n", in->n_clocks,
