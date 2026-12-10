@@ -87,7 +87,7 @@ for the three tables no descriptor bounds:
 
 | Count | The patch's value |
 |---|---|
-| `heap_bytes` | the boxes' heaps added (`heap_ctor` for the box's arguments + `heap_msg`, the sum `pdlang_ext_set_heap` is given), rounded up to 16, at least 16 |
+| `heap_bytes` | the heap table: the heaps below 1 KiB (`heap_ctor` for the box's arguments + `heap_msg`) each rounded up to 16 and added, at least 16; a heap of 1 KiB or more is a block of its own and not counted |
 | `obj_bytes` | each box's `size` rounded up to 16 (what `pd_new` takes), added |
 | `classes`, `inst` | the patch's classes (each setup makes one class: `ext_pool_check.sh` checks it for every lowered class) and boxes |
 | `lets` | the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added |
@@ -121,10 +121,13 @@ the `tests` leg) runs it:
 | `EXTRT_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, the library's own; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
 | the heap (information) | per patch | per patch | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`) |
 
-A patch's block holds the heap its boxes need, and `pdlang_ext_set_heap` caps it at their sum, so a message past a descriptor's
-heap is dropped as in 1.1. A host that starts the runtime on counts of its own with a heap below that sum is not refused:
-`pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n> bytes of heap, the library
-holds <m>` and counts it in `pdlang_ext_failed()`.
+Each instance has a heap of its own, its descriptor's `heap_ctor + heap_msg` rounded up to 16, so a message past it is
+dropped as in 1.1 and one box never fills another's. `pdlang_ext_heap(mem, bytes)` names the heap of the next `new`: a heap
+below 1 KiB (`mem` NULL) is carved from the externals block's heap table, one of 1 KiB or more is a block of the block table
+named `externals <class> <k> heap` (its access SAMPLE for a unit or mixed class, CONTROL for a control class; the render ABI
+a zeroed module array), which a host may place apart (USER-GUIDE.md "C externals"). A host that starts the runtime on counts
+of its own with a heap table below the carves is not refused: the carve that does not fit gives that instance no heap, posts
+`pdlang: the patch's externals need <n> bytes of heap, the externals block holds <m>` and counts in `pdlang_ext_failed()`.
 
 **A pool too small is seen by the host, not by the patch.** A constructor that outgrows the object pool or the heap during
 `pdlang_init` is abandoned (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`, or `heap full`), and so is a
@@ -564,7 +567,7 @@ every run, where Pd's differ from run to run (Pd's own run is no oracle then); w
   and a 1 MiB object pool, which holds each of them.
 
 Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `start_block` (the block, its counts, the sample rate; `reset`, the introspection
-build's start on its static state), `set_heap`,
+build's start on its static state, one heap the instances share), `heap` (the next instance's heap),
 `hooks` (the print and outlet callbacks), `setup` (a class's setup function), `find_class`, `new` / `new_floats` (with the let
 kinds the caller compiled against: a difference leaves the instance inert, every later call a no-op and its outputs zero,
 counted by `failed`; `inert` asks), `dsp`, `perform`, `method_index`, `call` / `call_f` (a method with float arguments and the
@@ -669,8 +672,8 @@ body: UnitBody }` with `UnitBody::Emitted(UnitBodyFn) | External | Region | Shif
 emitted where the emitted bodies are called; the cut, levels, taps, `UnitOut` seeds and the cycle check apply to the external as
 to `fft~`. The instance number of a box is its index among every external box of the patch in node order (`ext_boxes`, unit and
 control boxes alike), the number `UnitInst::ext_inst`, `QStmt::ExtCall::inst` and the init sequence read. `pdlang_init` runs
-`emit_init` (`lower/unit/ext.rs`): `pdlang_ext_start_block` on the patch's block, `pdlang_ext_set_heap` when the patch holds a control class (the sum of
-the instances' `heap_ctor + heap_msg`), `pdlang_ext_setup` per class, `pdlang_ext_new_floats` per box, then `pdlang_ext_dsp` per
+`emit_init` (`lower/unit/ext.rs`): `pdlang_ext_start_block` on the patch's block, `pdlang_ext_setup` per class, then per box
+`pdlang_ext_heap` (when the box has a heap: its heap block, or NULL to carve a heap below 1 KiB) and `pdlang_ext_new_floats`, then `pdlang_ext_dsp` per
 unit. Two additions the external needs and
 `fft~` did not:
 
