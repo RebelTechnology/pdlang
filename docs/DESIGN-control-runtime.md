@@ -1298,14 +1298,42 @@ reverse order is rejected). A symbolatom's names are ignored by pd2hv [G2].
 **pdlang** (`desugar_gui`) rewrites exactly that: floatatom -> `f` (init 0), the float-bodied GUIs -> `float 0`, a
 NAMED bng / tgl -> names cleared (their library expansion as before), + the generated `send` / `receive` nodes and
 edges appended in hvcc's order. A FED GUI whose value never leaves (no outgoing connection, no send name) and an
-unconnected symbolatom are inert (a comment); a fully unconnected floatatom / IEM GUI becomes its lowered body (never
+unconnected symbolatom (in libpd / pdlang mode one without both a send name and a receive name the patch sends to)
+are inert (a comment); a fully unconnected floatatom / IEM GUI becomes its lowered body (never
 dropped silently). An unnamed bng / tgl is not touched. Left exactly as it was (its refusal fires): a name that is a number or holds `$` / `\` / `"` / a space; a record shorter than pd2hv's index; a connection to
 an inlet / from an outlet other than 0; send == receive; a receive name with no in-patch sender on a GUI whose value
 never leaves it; a receive name with a second receiver (the instance-counter order of generated receives is not
 modelled), unless the GUI is a display (an in-patch sender feeds it, its value never leaves: a comment, it has no
 effect); a GUI send whose outlet feeds a
-message box with `,` / `;` (pd2hv wires those remote sends first); `popmenu`; a connected symbolatom (`symbol <word>`
-is hashed by hvcc, refused).
+message box with `,` / `;` (pd2hv wires those remote sends first); `popmenu`. hvcc mode builds a connected
+symbolatom as pd2hv does (`HV_SYMATOM`, a `__var` holding hash(`symbolatom`)), refused where the stored hash reaches
+more than a print (`SYMBOLATOM_REFUSAL`).
+
+**`symbolatom` in libpd / pdlang mode.** A symbolatom whose outlet or plain send name is used is Pd's symbol atom box
+(src/g_text.c `gatom_*` at f009fd8d; `desugar::lower_pd_symbol_atoms`, after `desugar_gui`'s hvcc rewrites): a `symbol`
+box tagged `PD_SYMATOM_TAG`, whose expansion is one `PD_SYMATOM` cell (`symvals::pd_symbol_tmpl`), the empty symbol at
+load (a saved atom box keeps no value). Its methods, on the static loadbang schedule (`Sim::pd_symatom`) and on the
+run-time queue (`QSim::pd_symatom_q`, the symbol an id of the plan's table, docs/DESIGN-symbols.md): a bang outputs
+the stored symbol (`gatom_bang`, `outlet_symbol`); a `symbol` message, a float, a `float` message or a list stores
+`atom_getsymbol` of its first atom (`gatom_set`: a float reads `float`, a `symbol` message with a float argument the
+empty symbol) and outputs it (`gatom_symbol`, `gatom_float`, `gatom_list`: an empty list is a bang); `set` stores so
+with no output and does nothing with no atom; any other selector is Pd's `gatom: no method for '<sel>'` post (the class
+has no anything method), nothing sent; `param` is refused by name, and so is a message whose selector is a run-time
+symbol on the queue. A send name is a generated `send NAME` from its outlet (`pd_symbol` to the name's receivers; Pd
+gives the box no outlet then), a receive name some box in the patch sends to a generated `receive NAME` into its inlet
+(no inlet then), each tagged `GUI_GEN_TAG` with the box, so the receive binds where the box is created (Pd's bind
+order, section 20). A box with no connection, a send name and a receive name the patch sends to is not inert. One
+nothing feeds (no connection into it, no receive name) never outputs: the never-fires pass drops it with its warning,
+as before. Left as a placeholder and refused
+(`PD_SYMBOLATOM_REFUSAL`, the static schedule's and the queue's text): a send name equal to the receive name (Pd posts
+"atom with same send/receive name (infinite loop)" on every output), a name that is no plain symbol (`$1`, a number), a
+connection out of a send-named box or into a receive-named one, a port other than 0, and a box `-fhost-gui` lists
+(its own lowering, docs/DESIGN-host-gui.md section 3). A display (no outgoing connection, no send name) is dropped
+with its chain as before (`display-chain`, `tests/cases/dispatom.mk`), and a receive name nothing sends to keeps the
+`host-symbol-receive` rule below. The `[+ 1]` such a box may feed takes its `symbol` as Pd does: a `symbol` message
+into the left inlet of an arithmetic box (src/x_arithmetic.c: a bang and a float method only) is Pd's
+`<class>: no method for 'symbol'` post on the static schedule. Rows: `tests/cases/symatom.mk` (`syat_*`, each exact and
+trace vs libpd in both pd modes; `syat_queue` and `syat_qmeth` on the queue) and `fbat-f84_sa05` (a send name).
 
 **Host input.** A value GUI (`floatatom`, `tgl`, `bng`, an IEM GUI) whose receive name has no in-patch sender and whose value
 leaves it (an outgoing connection or a send name) is rewritten as above whatever its output reaches: pd2hv adds its

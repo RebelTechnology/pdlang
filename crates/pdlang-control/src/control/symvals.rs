@@ -103,6 +103,42 @@ pub(super) mod makefilename;
 /// The libpd / pdlang mode run-time queue's `[symbol]` (the one primitive of its expansion, [`pd_symbol_tmpl`]).
 pub(crate) const PD_SYMBOL: &str = "@hv __pd_symbol";
 
+/// The libpd / pdlang modes' connected `symbolatom`: Pd's symbol atom box (src/g_text.c `gatom_*` at f009fd8d), one
+/// cell holding the shown symbol (the empty symbol at load: a saved atom box keeps no value). A bang outputs it; a
+/// `symbol` message, a float, a list or a `float` message stores `atom_getsymbol` of the first atom (a float reads
+/// `float`; `gatom_set`) and outputs it (`gatom_symbol`, `gatom_float`, `gatom_list`: an empty list is a bang);
+/// `set` stores so without output (with no atom it does nothing); any other selector is Pd's `gatom: no method for
+/// '<sel>'` post (the class has no anything method). The box's send name is a generated `send` after it.
+pub(crate) const PD_SYMATOM: &str = "@hv __pd_symatom";
+
+/// The body of the `symbol` box [`super::desugar::lower_pd_symbol_atoms`] makes of a connected `symbolatom`: its
+/// expansion is [`PD_SYMATOM`], not Pd's `[symbol]` ([`pd_symbol_tmpl`]).
+pub(crate) const PD_SYMATOM_TAG: &str = "@pd symbolatom";
+
+/// Is `n` the `symbol` box of a lowered `symbolatom` ([`PD_SYMATOM_TAG`])?
+pub(crate) fn is_symatom_box(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "symbol"
+        && n.body.first().is_some_and(|b| b == PD_SYMATOM_TAG)
+}
+
+/// A fed pd-mode `symbolatom` the lowering leaves as it is ([`super::desugar::lower_pd_symbol_atoms`]): its send name
+/// equal to its receive name, a name that is not a plain symbol (a `$` name, a number), a connection into it while it
+/// has a receive name or out of it while it has a send name (Pd gives it no inlet / outlet then), a port other than
+/// 0, or one that `-fhost-gui` lists with a name.
+pub(crate) const PD_SYMBOLATOM_REFUSAL: &str = "a `symbolatom` whose send name is its receive name or is not a plain \
+     symbol, or with a connection to a port vanilla Pd does not give it (an outlet beside a send name, an inlet \
+     beside a receive name), is not lowered under -fcompat=libpd or pdlang (a fed symbol atom box whose outlet or \
+     plain send name is used is lowered as Pd runs it)";
+
+/// A `param` message into a lowered `symbolatom` (Pd's `gatom_param`, which edits the box's properties).
+pub(crate) const PD_SYMATOM_PARAM_REFUSAL: &str =
+    "a `param` message into a `symbolatom` (vanilla Pd edits the box's properties) is not lowered";
+
+/// A message whose selector is a run-time symbol into a lowered `symbolatom` on the run-time queue.
+pub(crate) const PD_SYMATOM_RTSEL_REFUSAL: &str =
+    "a message whose selector is a run-time symbol into a `symbolatom` is not lowered by the run-time queue";
+
 /// A run-time symbol reaching an object that does not lower one.
 pub(crate) const QUEUE_SYMID_REFUSAL: &str = "a run-time symbol (a `symbol` box's stored value) into this object is \
      not lowered by the run-time queue (under -fcompat=libpd or pdlang it is lowered into `symbol`, `sel` / `select`, \
@@ -381,8 +417,19 @@ impl SymTab {
 }
 
 /// The pd-mode queue expansion of `[symbol]`: its two inlets and its outlet around one [`PD_SYMBOL`] holding the
-/// creation symbol (`pdsymbol_new`).
+/// creation symbol (`pdsymbol_new`). A connected `symbolatom` (a `symbol` box whose body is [`PD_SYMATOM_TAG`],
+/// [`super::desugar::lower_pd_symbol_atoms`]) is its one inlet and its outlet around one [`PD_SYMATOM`].
 pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, String> {
+    if is_symatom_box(n) {
+        return Ok(Tmpl {
+            objs: vec![
+                TObj::Inlet(0),
+                TObj::Outlet(0),
+                TObj::Obj(PD_SYMATOM.to_string(), Vec::new()),
+            ],
+            conns: vec![(0, 0, 2, 0), (2, 0, 1, 0)],
+        });
+    }
     let a = match n.args.first() {
         None => Vec::new(),
         Some(Arg::Sym(s)) => vec![Arg::Sym(s.clone())],
@@ -438,6 +485,45 @@ fn pd_symbol_in1(msg: &[QAtom]) -> Result<SymIn, &'static str> {
         [QAtom::Sym(s), QAtom::Id(v)] if s == "list" => Ok(SymIn::Id(v.clone())),
         _ => Err(PD_SYMBOL_IN1_REFUSAL),
     }
+}
+
+/// What a message into a lowered `symbolatom` ([`PD_SYMATOM`]) does on the run-time queue.
+enum AtomIn {
+    /// Output the stored symbol (`gatom_bang`).
+    Bang,
+    /// Store the symbol and output it (`gatom_set`, then `gatom_bang`).
+    Out(SymIn),
+    /// Store the symbol, no output (`set`).
+    Set(SymIn),
+    /// Nothing (`set` with no atom).
+    Nothing,
+    /// Pd's `gatom: no method for '<sel>'` post.
+    Post(String),
+}
+
+/// [`AtomIn`] of `msg` (the [`PD_SYMATOM`] doc): `atom_getsymbol` of the first atom (`gatom_set`), a float `float`.
+fn pd_symatom_in(msg: &[QAtom]) -> Result<AtomIn, &'static str> {
+    let first = |rest: &[QAtom]| match rest.first() {
+        Some(QAtom::Sym(x)) => Ok(SymIn::K(x.clone())),
+        Some(QAtom::Id(v)) => Ok(SymIn::Id(v.clone())),
+        Some(QAtom::F(_)) => Ok(SymIn::K("float".into())),
+        _ => Err(PD_SYMBOL_MSG_REFUSAL),
+    };
+    Ok(match msg {
+        [] | [QAtom::Bang, ..] => AtomIn::Bang,
+        [QAtom::Sym(s)] if s == "bang" || s == "list" => AtomIn::Bang,
+        [QAtom::Sym(s)] | [QAtom::Sym(s), QAtom::F(_), ..] if s == "symbol" => {
+            AtomIn::Out(SymIn::K(String::new()))
+        }
+        [QAtom::Sym(s), rest @ ..] if s == "symbol" || s == "list" => AtomIn::Out(first(rest)?),
+        [QAtom::Sym(s), ..] if s == "float" => AtomIn::Out(SymIn::K("float".into())),
+        [QAtom::F(_), ..] => AtomIn::Out(SymIn::K("float".into())),
+        [QAtom::Sym(s)] if s == "set" => AtomIn::Nothing,
+        [QAtom::Sym(s), rest @ ..] if s == "set" => AtomIn::Set(first(rest)?),
+        [QAtom::Sym(s), ..] if s == "param" => return Err(PD_SYMATOM_PARAM_REFUSAL),
+        [QAtom::Sym(s), ..] => AtomIn::Post(s.clone()),
+        [QAtom::Id(_), ..] => return Err(PD_SYMATOM_RTSEL_REFUSAL),
+    })
 }
 
 /// The atoms a pd-mode message box's `$k` names (module doc): `message_symbol` / `message_list` (src/g_text.c) pass
@@ -1155,6 +1241,7 @@ impl<'a> QSim<'a> {
             return nm == "msg";
         }
         nm == PD_SYMBOL
+            || nm == PD_SYMATOM
             || nm == PD_SEL1
             || nm == PD_ROUTE1
             // a `route` case's `__slice` (it drops the selector); `unpack`'s slices would make a lone symbol
@@ -1247,6 +1334,56 @@ impl<'a> QSim<'a> {
             }
         };
         self.emit(node, 0, &m, out, depth)
+    }
+
+    /// A lowered `symbolatom` ([`PD_SYMATOM`]): one cell holding the shown symbol's id, the empty symbol (id 0) at
+    /// load.
+    pub(super) fn pd_symatom_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        inlet: usize,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if inlet != 0 {
+            return Err(cerr(n, &format!("`symbolatom` has no inlet {}", inlet)));
+        }
+        let c = self.cell(node, 0.0);
+        let store = |q: &mut Self, s: SymIn, out: &mut Vec<QStmt>| -> Result<QAtom, String> {
+            match s {
+                SymIn::K(s) => {
+                    let k = q.syms.intern(&s);
+                    q.push(out, QStmt::Store(c, QV::K(k as f32)))?;
+                    Ok(QAtom::Sym(s))
+                }
+                SymIn::Id(v) => {
+                    q.push(out, QStmt::Store(c, v.clone()))?;
+                    Ok(QAtom::Id(v))
+                }
+            }
+        };
+        let a = match pd_symatom_in(msg).map_err(|w| cerr(n, w))? {
+            AtomIn::Nothing => return Ok(()),
+            AtomIn::Set(s) => return store(self, s, out).map(|_| ()),
+            AtomIn::Post(sel) => {
+                let atoms = super::prims::pd_nomethod_words("gatom", &sel)
+                    .into_iter()
+                    .map(QAtom::Sym)
+                    .collect();
+                return self.push(
+                    out,
+                    QStmt::Print {
+                        label: "error".to_string(),
+                        atoms,
+                    },
+                );
+            }
+            AtomIn::Bang => QAtom::Id(self.let_(out, QE::Load(c))?),
+            AtomIn::Out(s) => store(self, s, out)?,
+        };
+        self.emit(node, 0, &[QAtom::Sym("symbol".into()), a], out, depth)
     }
 
     /// `sel` / `select` (its `__switchcase`) on the run-time symbol `v`, element `idx` of `msg` (module doc): the first

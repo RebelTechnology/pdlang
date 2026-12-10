@@ -219,13 +219,15 @@ fn list_objects_and_the_read_chain() {
     );
 }
 
-/// A symbol into a box that takes numbers (Pd posts and the box does nothing) is refused naming the box.
+/// A symbol into a box that takes numbers (Pd posts and the box does nothing): Pd's post for an arithmetic box and
+/// `f`, refused naming the box for the others.
 #[test]
 fn symbol_into_a_number_box_is_refused_by_name() {
-    pd_refusal(
+    // An arithmetic box has a bang and a float method only (src/x_arithmetic.c): `pd_defaultsymbol`'s post.
+    pd_prints(
         "#X obj 0 0 loadbang;\n#X obj 0 0 symbol foo;\n#X obj 0 0 + 1;\n#X obj 0 0 print P;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
-        "a symbol message into `+`, which takes numbers",
+        &["error: +: no method for 'symbol'"],
     );
     // `f` has Pd's symbol method (`pdfloat_symbol`): `foo` does not convert, so Pd posts and outputs nothing.
     pd_prints(
@@ -239,10 +241,10 @@ fn symbol_into_a_number_box_is_refused_by_name() {
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
         &["error: couldn't convert foo to float"],
     );
-    pd_refusal(
+    pd_prints(
         "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 + 1;\n#X obj 0 0 s x;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
-        "a symbol message into `+`, which takes numbers",
+        &["error: +: no method for 'symbol'"],
     );
 }
 
@@ -478,14 +480,24 @@ fn symbol_holding_lists_into_signals() {
     }
 }
 
-/// What stays refused: a symbol itself into a signal object's path (`/` takes numbers), Pd's type mismatch and a
-/// pointer slot, and a `pack` symbol slot (the run-time queue refuses it too).
+/// What stays refused: Pd's type mismatch and a pointer slot, and a `pack` symbol slot (the run-time queue refuses it
+/// too). A symbol itself into a signal object's path through `/` (which takes numbers) is Pd's post, `/` sending
+/// nothing.
 #[test]
 fn symbols_into_signals_and_mismatches_stay_refused() {
     let lifted = |b: &str, m| ControlPlan::build_mode_lift(&pt(b, m), false, true);
     for m in PD {
-        let e = lifted(&into_sig("list foo 3", "unpack s 0", 0), m).unwrap_err();
-        assert!(e.contains("a symbol message into `/`"), "{:?}: {}", m, e);
+        let p = lifted(&into_sig("list foo 3", "unpack s 0", 0), m)
+            .unwrap_or_else(|e| panic!("{:?}: {}", m, e))
+            .expect("engaged");
+        assert!(
+            p.root_ops
+                .iter()
+                .any(|o| matches!(o, CtlOp::Print { label, atoms }
+                if label == "error" && atoms.first() == Some(&MAtom::Sym("/:".into())))),
+            "{:?}",
+            m
+        );
         let e = lifted(&into_sig("foo 3", "unpack f f", 1), m).unwrap_err();
         assert!(e.contains(super::PD_UNPACK_TYPE_REFUSAL), "{:?}: {}", m, e);
         for (msg, class) in [("symbol foo", "pack s 5"), ("3 4", "unpack p f")] {

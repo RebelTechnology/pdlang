@@ -124,6 +124,8 @@ pub(crate) use desugar::{lower_pd_sends, symbol_led_msg, BF5_SIG_BINOPS, PD_VALU
 mod dollsym;
 pub use dollsym::{dollsym_atom, pd_dollsym_matches, pd_realize_dollsym};
 mod msg;
+#[cfg(test)]
+pub(crate) use msg::SYMBOLATOM_REFUSAL;
 pub(in crate::control) use msg::{
     augment_remote, bng_names_empty, cast_s, cerr, ctl_succ, del_args, is_list_store, is_recv_obj,
     is_send_obj, parse_msg_tokens, plain_symbol, raw_reaches_signal, reaches_signal,
@@ -133,7 +135,7 @@ pub(in crate::control) use msg::{
 };
 pub(crate) use msg::{
     bus_name, is_seq_msg, phasor_phase_bits, phasor_phase_defined, print_label, split_msg,
-    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL, SYMBOLATOM_REFUSAL,
+    LS_SEND_NAME_REFUSAL, LS_SEND_RECV_REFUSAL, SEQ_REFUSAL,
 };
 pub use msg::{c_float_literal, HV_TABREAD_REFUSAL, MULTI_ARG_BUS_REFUSAL};
 mod sim;

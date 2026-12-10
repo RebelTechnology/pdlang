@@ -3116,6 +3116,9 @@ impl<'a> QSim<'a> {
         if n.name == PD_SYMBOL && n.kind == NodeKind::Object {
             return self.pd_symbol_q(node, n, inlet, msg, out, depth);
         }
+        if n.name == super::symvals::PD_SYMATOM && n.kind == NodeKind::Object {
+            return self.pd_symatom_q(node, n, inlet, msg, out, depth);
+        }
         if n.name == PD_SEL1 && n.kind == NodeKind::Object {
             return self.pd_sel1_q(node, n, inlet, msg, out, depth);
         }

@@ -673,8 +673,9 @@ fbat-f84_hs05-libpd fbat-f84_hs05-pdlang: golden/libpd/fbat-f84_hs05.out
 	trace $@ $^
 
 # f84_sa05: [loadbang]
-fbat-f84_sa05-libpd fbat-f84_sa05-pdlang:
-	refused $@ $^ '`symbolatom` (object 0): a `symbolatom` is libs/pd/symbolatom.pd = [symbol $$1] with $$1 = the class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), which pdlang does not lower'
+fbat-f84_sa05-libpd fbat-f84_sa05-pdlang: golden/libpd/fbat-f84_sa05.out
+	exact $@ $^
+	trace $@ $^
 
 # f84_tg18: [tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1]
 fbat-f84_tg18-libpd fbat-f84_tg18-pdlang:

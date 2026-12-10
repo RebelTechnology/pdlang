@@ -420,22 +420,23 @@ fn a_bad_connection_in_an_abstraction_names_its_instances() {
     assert_eq!(err, format!("{both}{both}"));
 }
 
-/// An atom box refused in the pd modes is placed at its record, in a flat root canvas as in a sub-patch, and named
-/// by its record (its atoms are not a box text), in text and JSON.
+/// An atom box refused in the pd modes (a symbolatom with a receive name and a connection into it: Pd gives it no
+/// inlet) is placed at its record, in a flat root canvas as in a sub-patch, and named by its record (its atoms are
+/// not a box text), in text and JSON.
 #[test]
 fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
     let d = Dir::new("place_atom");
-    let root = "#N canvas 0 0 400 300 12;\n#X obj 20 20 r pin;\n#X symbolatom 20 60 10 0 0 0 - - xs 0;\n\
+    let root = "#N canvas 0 0 400 300 12;\n#X obj 20 20 r pin;\n#X symbolatom 20 60 10 0 0 0 - xr xs 0;\n\
                 #X obj 220 20 osc~ 440;\n#X obj 220 60 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
     d.write("p_atroot.pd", root);
     d.write(
         "p_atsub.pd",
         "#N canvas 0 0 400 300 12;\n#X obj 220 20 osc~ 440;\n#X obj 220 60 dac~;\n#N canvas 0 0 450 300 inner 0;\n\
-         #X obj 20 20 r pin;\n#X symbolatom 20 60 10 0 0 0 - - xs 0;\n#X connect 0 0 1 0;\n#X restore 30 80 pd inner;\n\
+         #X obj 20 20 r pin;\n#X symbolatom 20 60 10 0 0 0 - xr xs 0;\n#X connect 0 0 1 0;\n#X restore 30 80 pd inner;\n\
          #X connect 0 0 1 0;\n",
     );
     let error = "error: `symbolatom` (object 1): the `#X symbolatom` record is not lowered by pdlang yet \
-                 [class-not-lowered]\n#X symbolatom 20 60 10 0 0 0 - - xs 0;\n                    ^\n";
+                 [class-not-lowered]\n#X symbolatom 20 60 10 0 0 0 - xr xs 0;\n                    ^\n";
     for (file, line, sub) in [
         ("p_atroot.pd", 3, ""),
         ("p_atsub.pd", 6, " in the sub-patch [pd inner]"),

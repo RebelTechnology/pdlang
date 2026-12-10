@@ -2242,6 +2242,10 @@ impl<'a> Sim<'a> {
             self.pd_symbol(n, inlet, msg, cur, ops, depth)?;
             return Ok(true);
         }
+        if nm == super::symvals::PD_SYMATOM {
+            self.pd_symatom(n, inlet, msg, cur, ops, depth)?;
+            return Ok(true);
+        }
         if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
             let org = self.syn_origin.get(&node).map_or(node, |o| o.0);
             let out = if nm == PD_LIST_FROMSYM {
@@ -2980,6 +2984,21 @@ impl<'a> Sim<'a> {
             if let Some(why) = self.lifted_input_refusal(node, inlet, msg) {
                 return Err(cerr(n, &why));
             }
+        }
+        // A `symbol` message into the left inlet of a pd-mode arithmetic box (src/x_arithmetic.c: its classes have a
+        // bang and a float method only, so `pd_defaultsymbol` calls the default anything method): Pd's
+        // `<class>: no method for 'symbol'` post, and nothing is sent.
+        if self.pd_static()
+            && inlet == 0
+            && !self.syn_origin.contains_key(&node)
+            && n.kind == NodeKind::Object
+            && PD_ARITH_CLASSES.contains(&n.name.as_str())
+            && matches!(msg.first(), Some(MAtom::Sym(s)) if s == "symbol")
+        {
+            let class = n.name.clone();
+            return self
+                .pd_nomethod_post(n, &class, "symbol", cur, ops)
+                .map(|()| true);
         }
         if self.pd_static()
             && pd_has_sym(msg)
@@ -4092,7 +4111,7 @@ pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
 }
 
 /// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
-/// `trigger`, `send`, `bang`, Pd's `symbol`, a `pack` with a symbol slot, the list objects, `sel` / `route`, Pd's
+/// `trigger`, `send`, `bang`, Pd's `symbol`, a lowered `symbolatom`, a `pack` with a symbol slot, the list objects, `sel` / `route`, Pd's
 /// `random` and `until`, `soundfiler`, a control `line` (`set`; each models Pd's methods for it, or refuses by its
 /// own text) and `spigot`'s `__if` (Pd's `spigot_anything` passes any message whole while open, as `__if` does).
 pub(super) fn pd_sym_ready(n: &Node) -> bool {
@@ -4104,6 +4123,7 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             n.name.as_str(),
             "print" | "t" | "trigger" | "s" | "send" | "soundfiler" | "line"
         ) || n.name == super::PD_SYMBOL
+            || n.name == super::symvals::PD_SYMATOM
             || n.name == HV_LIST
             || n.name == HV_CAST_B
             || n.name.starts_with(HV_SWITCH)
@@ -4175,6 +4195,14 @@ pub(super) fn pd_int64_cast(f: f32) -> f32 {
     }
     (f as i64) as f32
 }
+
+/// Pd's arithmetic classes (src/x_arithmetic.c `x_arithmetic_setup`): each has a bang and a float method on its left
+/// inlet and no symbol, list or anything method.
+const PD_ARITH_CLASSES: &[&str] = &[
+    "+", "-", "*", "/", "pow", "max", "min", "log", "==", "!=", ">", "<", ">=", "<=", "&", "&&",
+    "|", "||", "<<", ">>", "%", "mod", "div", "sin", "cos", "tan", "atan", "atan2", "sqrt", "exp",
+    "abs", "wrap",
+];
 
 /// The refusal of a symbol message into `class`, a box the static schedule does not give one to.
 pub(super) fn pd_sym_sink_refusal(class: &str) -> String {
@@ -4508,6 +4536,71 @@ impl<'a> Sim<'a> {
             }
             None => held,
         };
+        self.emit(node, 0, &sym_msg(out), cur, ops, depth)
+    }
+
+    /// A lowered `symbolatom` ([`super::symvals::PD_SYMATOM`], src/g_text.c `gatom_*`): the cell starts as the empty
+    /// symbol. A bang (or an empty list) outputs it; a `symbol` message, a float, a `float` message or a list stores
+    /// `atom_getsymbol` of its first atom (`gatom_set`: a float reads `float`; a `symbol` message with a float
+    /// argument is the empty symbol, `pd_typedmess`) and outputs it; `set` stores so without output, and does nothing
+    /// with no atom; any other selector is Pd's `gatom: no method for '<sel>'` post.
+    fn pd_symatom(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use super::symvals::PD_SYMATOM_PARAM_REFUSAL;
+        use super::symvals::PD_SYMBOL_MSG_REFUSAL;
+        if inlet != 0 {
+            return Err(cerr(n, &format!("`symbolatom` has no inlet {}", inlet)));
+        }
+        let node = n.index;
+        let held = self
+            .pack_vals
+            .entry(node)
+            .or_insert_with(|| vec![MAtom::Sym(String::new())])[0]
+            .clone();
+        let first = |rest: &[MAtom]| match rest.first() {
+            Some(x) if is_sym(x) => Ok(x.clone()),
+            Some(MAtom::F(_)) => Ok(sym_atom("float")),
+            _ => Err(cerr(n, PD_SYMBOL_MSG_REFUSAL)),
+        };
+        // (store, output)
+        let (store, output) = match msg {
+            [] | [MAtom::Bang, ..] => (None, true),
+            [MAtom::Sym(s)] if s == "bang" || s == "list" => (None, true),
+            [MAtom::Sym(s)] | [MAtom::Sym(s), MAtom::F(_), ..] if s == "symbol" => {
+                (Some(MAtom::Sym(String::new())), true)
+            }
+            [MAtom::Sym(s), rest @ ..] if s == "symbol" || s == "list" => {
+                (Some(first(rest)?), true)
+            }
+            [MAtom::Sym(s), ..] if s == "float" => (Some(sym_atom("float")), true),
+            [MAtom::F(_), ..] => (Some(sym_atom("float")), true),
+            [MAtom::Sym(s)] if s == "set" => (None, false),
+            [MAtom::Sym(s), rest @ ..] if s == "set" => (Some(first(rest)?), false),
+            [MAtom::Sym(s), ..] if s == "param" => return Err(cerr(n, PD_SYMATOM_PARAM_REFUSAL)),
+            [MAtom::Sym(s), ..] if hash_atom(&msg[0]).is_none() => {
+                let s = s.clone();
+                return self.pd_nomethod_post(n, "gatom", &s, cur, ops);
+            }
+            [MAtom::Stop, ..] => return self.pd_nomethod_post(n, "gatom", "stop", cur, ops),
+            _ => return Err(cerr(n, PD_SYMBOL_MSG_REFUSAL)),
+        };
+        let out = match store {
+            Some(v) => {
+                self.pack_vals.insert(node, vec![v.clone()]);
+                v
+            }
+            None => held,
+        };
+        if !output {
+            return Ok(());
+        }
         self.emit(node, 0, &sym_msg(out), cur, ops, depth)
     }
 

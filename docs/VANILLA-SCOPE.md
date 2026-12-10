@@ -116,8 +116,9 @@ Use of in-scope rows in the ELSE library's 275 abstractions, by boxes:
    symbols as send names (a nameless `s`'s right inlet, a `;` target `$k`, a nameless `v`'s name inlet); an open
    input and a run-time `set` format stay refused.
 
-Items 4 and 5 (and a connected `symbolatom`) need symbol values made at run time; their census, design and build
-steps are `docs/DESIGN-symbols.md`.
+Items 4 and 5 need symbol values made at run time; their census, design and build steps are `docs/DESIGN-symbols.md`.
+A connected `symbolatom` is built on that design: Pd's symbol atom box, its symbol a constant on the static loadbang
+schedule and an id of the symbol table on the run-time queue (docs/DESIGN-control-runtime.md section 19).
 
 Then `clone` (18), `tabsend~` / `tabreceive~` (18: done over a table that nothing else writes and only `tabreceive~`
 reads, the sender before or after the receiver in Pd's DSP order; a table another object also writes or reads stays

@@ -26,7 +26,8 @@ pub(super) const LIST_DEL_REFUSAL: &str =
     "a `list` object reached from a scheduled del bang is not \
      supported (only the loadbang instant folds hvcc's `__list`)";
 
-/// Why a `symbolatom` is refused (it is not host input: hvcc wires no send / receive for one).
+/// hvcc mode: why a connected `symbolatom` is refused where its stored hash reaches more than a print (it is not host
+/// input: hvcc wires no send / receive for one).
 pub(crate) const SYMBOLATOM_REFUSAL: &str = "a `symbolatom` is libs/pd/symbolatom.pd = [symbol $1] with $1 = the \
      class name (hvcc wires no send / receive for it): a symbol-valued `__var` (it starts as hash(symbolatom)), \
      which pdlang does not lower";
@@ -55,9 +56,9 @@ pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     if n.kind == NodeKind::Placeholder {
         return match nm {
             "floatatom" => Some("a GUI atom is runtime / host input"),
-            // The shared text is FALSE for a symbolatom (hvcc wires no send / receive for it):
-            // it is libs/pd [symbol $1], a symbol `__var`.
-            "symbolatom" => Some(SYMBOLATOM_REFUSAL),
+            // A `symbolatom` left as a placeholder is one the pd modes' lowering does not take
+            // (`desugar::lower_pd_symbol_atoms`); hvcc mode rewrites every one (`desugar::symbolatom_hvcc`).
+            "symbolatom" => Some(super::symvals::PD_SYMBOLATOM_REFUSAL),
             "msg" | "text" | "restore" => None,
             _ => Some("not part of the static loadbang schedule"),
         };
