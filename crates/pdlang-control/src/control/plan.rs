@@ -1395,6 +1395,9 @@ impl ControlPlan {
             }
             return Ok(());
         }
+        if let Some(why) = super::msg::pd_placeholder_reason(patch, n) {
+            return Err(cerr(n, why));
+        }
         if let Some(why) = refused_reason_m(n, timed) {
             return Err(cerr(n, why));
         }

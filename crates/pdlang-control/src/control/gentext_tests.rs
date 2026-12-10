@@ -123,6 +123,41 @@ fn pd_modes_class_check_names_else_sr_nyquist_and_click_causes() {
     }
 }
 
+/// A `listbox` whose send and receive names are both `abnx`, beside `[loadbang] -> [1 2( -> [s abnx]` and
+/// `[r abnx] -> [print out1]`: the pd modes' static schedule refuses it with the class check's
+/// [`PD_LISTBOX_REFUSAL`](crate::control::host::PD_LISTBOX_REFUSAL); hvcc mode keeps its static text.
+#[test]
+fn the_static_schedule_names_a_placeholder_listboxs_cause_in_the_pd_modes() {
+    let pd = format!(
+        "{H}#X obj 20 20 loadbang;\n#X msg 20 50 1 2;\n#X obj 20 80 s abnx;\n\
+         #X listbox 20 110 10 0 0 0 - abnx abnx 0;\n#X obj 20 140 r abnx;\n#X obj 20 170 print out1;\n\
+         #X obj 20 200 osc~ 440;\n#X obj 20 230 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 4 0 5 0;\n#X connect 6 0 7 0;\n"
+    );
+    // Built with no plain receive exposed to the host, so `[r abnx]` is an internal bus, not a host entry.
+    let plan_err = |mode| {
+        crate::control::with_host_receives(Some(Vec::new()), || {
+            crate::control::ControlPlan::build(&in_mode(&pd, mode)).expect_err("refused")
+        })
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let e = plan_err(mode);
+        assert_eq!(
+            e,
+            format!(
+                "control: `listbox` (node 3): {}",
+                crate::control::host::PD_LISTBOX_REFUSAL
+            ),
+            "{:?}",
+            mode
+        );
+    }
+    assert_eq!(
+        plan_err(CompatMode::Hvcc),
+        "control: `listbox` (node 3): not part of the static loadbang schedule"
+    );
+}
+
 /// hvcc mode knows no ELSE class: its class check keeps hvcc's verdict.
 #[test]
 fn hvcc_mode_class_check_keeps_its_unknown_class_text() {

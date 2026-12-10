@@ -50,6 +50,14 @@ pub(super) const HV_TABOSC_REFUSAL: &str =
      2 points that nothing writes, that one top-level `tabwrite~` writes or that control `tabwrite` boxes alone \
      write, with no `set` into it";
 
+/// The static schedule's reason for a placeholder box of `patch` that the mode words apart from [`refused_reason`]:
+/// in libpd / pdlang mode a `listbox` left as a placeholder is one `desugar::lower_pd_list_atoms` does not take, so
+/// its refusal is the class check's ([`super::host::PD_LISTBOX_REFUSAL`]); hvcc mode keeps [`refused_reason`]'s.
+pub(super) fn pd_placeholder_reason(patch: &Patch, n: &Node) -> Option<&'static str> {
+    (patch.compat.follows_pd() && n.kind == NodeKind::Placeholder && n.name == "listbox")
+        .then_some(super::host::PD_LISTBOX_REFUSAL)
+}
+
 /// A short reason for a control class outside the static schedule (section 5).
 pub(super) fn refused_reason(n: &Node) -> Option<&'static str> {
     let nm = n.name.as_str();
