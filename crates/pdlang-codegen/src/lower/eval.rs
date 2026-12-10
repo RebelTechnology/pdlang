@@ -2342,8 +2342,34 @@ fn eval_cfilt<'ctx>(
                 FilterKind::PdVcf => {
                     // Pd's sigvcf_perform; ins = [in1, in2 (centre), q, isr].
                     let g = |j: usize| v[j].expect("pd vcf~ inputs are set (resolve)");
+                    let md = sigmeth_md(module, *ni);
+                    // A q carrier (`desugar::SigMethRole::VcfQ`, r 1) holds the last q sent, which sigvcf_ft1 clamps
+                    // (`f < 0 -> 0`, `f > BIGFLOAT -> BIGFLOAT`, a NaN kept); else the creation q or the queue's cell.
+                    let q = match md
+                        .as_ref()
+                        .and_then(|(cs, _)| carrier_value(cache, cs.get(1).copied().flatten()))
+                    {
+                        Some(c) => {
+                            let fcmp = |p, a, b, n: &str| {
+                                builder.build_float_compare(p, a, b, n).unwrap()
+                            };
+                            let zero = f32t.const_float(0.0);
+                            let big = f32t.const_float(1.0e19f32 as f64);
+                            let neg = fcmp(inkwell::FloatPredicate::OLT, c, zero, "pdvcf_qneg");
+                            let c = builder
+                                .build_select(neg, zero, c, "pdvcf_qlo")
+                                .unwrap()
+                                .into_float_value();
+                            let over = fcmp(inkwell::FloatPredicate::OGT, c, big, "pdvcf_qbig");
+                            builder
+                                .build_select(over, big, c, "pdvcf_qc")
+                                .unwrap()
+                                .into_float_value()
+                        }
+                        None => g(2),
+                    };
                     // A lowered `clear` (its count carrier, r 0; the seen count is word `PD_VCF_WORDS`).
-                    if sigmeth_md(module, *ni).is_some() {
+                    if md.as_ref().is_some_and(|(cs, _)| cs.first().copied().flatten().is_some()) {
                         let seen = pd_osc_word(
                             builder,
                             i32t,
@@ -2364,7 +2390,7 @@ fn eval_cfilt<'ctx>(
                             "pdvcf_c",
                         );
                     }
-                    pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), g(2), g(3), c0, run)
+                    pd_vcf_step(module, builder, f32t, i32t, g(0), g(1), q, g(3), c0, run)
                 }
                 FilterKind::PdSlop => cfilt_pd_slop(cx, cache, p),
                 FilterKind::PdLopSig => {
@@ -3306,7 +3332,7 @@ pub(super) fn sigmeth_shape(name: &str) -> Option<(usize, usize)> {
         "cpole~" | "czero~" | "czero_rev~" => Some((4, 3)),
         "samphold~" => Some((2, 4)),
         "bp~" => Some((3, 3)),
-        "vcf~" => Some((3, 1)),
+        "vcf~" => Some((3, 2)),
         "hip~" => Some((2, 2)),
         "lop~" => Some((2, 1)),
         "biquad~" => Some((1, 3)),

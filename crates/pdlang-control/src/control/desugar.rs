@@ -742,7 +742,7 @@ fn sigmeth_class(n: &Node) -> Option<(usize, usize, &'static [&'static str])> {
         "cpole~" | "czero~" | "czero_rev~" => (4, 3, &["set", "clear"]),
         "samphold~" => (2, 4, &["set", "reset"]),
         "bp~" => (3, 3, &["ft1", "ft2", "clear"]),
-        "vcf~" => (3, 1, &["ft1", "clear"]),
+        "vcf~" => (3, 2, &["ft1", "clear"]),
         "hip~" => (2, 2, &["ft1", "clear"]),
         "lop~" => (2, 1, &["clear"]),
         "osc~" | "phasor~" => (2, 0, &["ft1"]),
@@ -788,7 +788,8 @@ pub(crate) fn fexpr_act(m: &FexprMeth) -> bool {
 /// `ResetVal` (r 2 / 3) for `reset` (`x_lastin`). `bp~`'s `BpFc` / `BpQ` (r 0 / 1) hold its centre frequency and q:
 /// a float into the carrier's inlet 0 (from the `bp~`'s inlet 1 / 2) sets it, as a `sig~`'s; its inlet 1 takes the
 /// left inlet's messages, of which `ft1` / `ft2` set it ([`SigMethRole::takes_floats`]). `hip~`'s `HipFc` (r 0) holds
-/// its cutoff the same way (from inlet 1 and `ft1`). `ClearGen` (`hip~` r 1, `lop~` r 0, `bp~` r 2,
+/// its cutoff the same way (from inlet 1 and `ft1`), and `vcf~`'s `VcfQ` (r 1) its q (from inlet 2, which the hidden
+/// `[route ft1]` feeds too; the kernel clamps it as `sigvcf_ft1` does). `ClearGen` (`hip~` r 1, `lop~` r 0, `bp~` r 2,
 /// `vcf~` r 0) counts its filter's `clear` messages; the kernel zeroes its state (`hip~` / `lop~` `c_x`, `bp~` `c_x1`
 /// and `c_x2`, `vcf~` `c_re` and `c_im`) when the count changes. `fexpr~`'s `FxStop` (r 0) holds
 /// its stop flag (`stop` 1, `start` 0; Pd's `EF_STOP`): while it is set the kernel outputs zeros and keeps its history
@@ -808,6 +809,7 @@ pub(crate) enum SigMethRole {
     BpFc,
     BpQ,
     HipFc,
+    VcfQ,
     ClearGen,
     BqGen,
     BqLast,
@@ -827,7 +829,7 @@ impl SigMethRole {
     pub(crate) fn takes_floats(self) -> bool {
         matches!(
             self,
-            SigMethRole::BpFc | SigMethRole::BpQ | SigMethRole::HipFc
+            SigMethRole::BpFc | SigMethRole::BpQ | SigMethRole::HipFc | SigMethRole::VcfQ
         )
     }
 }
@@ -862,6 +864,7 @@ pub(crate) fn sigmeth_role(patch: &Patch, carrier: usize) -> Option<SigMethRole>
                 ("bp~", 0) => SigMethRole::BpFc,
                 ("bp~", 1) => SigMethRole::BpQ,
                 ("hip~", 0) => SigMethRole::HipFc,
+                ("vcf~", 1) => SigMethRole::VcfQ,
                 ("hip~" | "lop~" | "bp~" | "vcf~", _) => SigMethRole::ClearGen,
                 ("biquad~", 0) => SigMethRole::BqGen,
                 ("biquad~", 1) => SigMethRole::BqLast,
@@ -1040,6 +1043,21 @@ fn src_sends(patch: &Patch, src: usize, meths: &[&str]) -> SrcSends {
         }
     }
     s
+}
+
+/// Whether every control edge into inlet `k` of node `d` comes from a source that sends only numbers as far as the
+/// patch shows ([`src_sends`] names no other word: a `[symbol x(` or `[bang(` box into a float inlet is Pd's
+/// `inlet_wrong` post, which a carrier would drop), with at least one such edge.
+fn plain_float_inlet(patch: &Patch, d: usize, k: usize, ctl_src: &dyn Fn(usize) -> bool) -> bool {
+    let es: Vec<&Edge> = patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == d && e.dst_inlet == k && ctl_src(e.src_node))
+        .collect();
+    !es.is_empty()
+        && es
+            .iter()
+            .all(|e| src_sends(patch, e.src_node, &[]).other.is_none())
 }
 
 /// Whether object `n` may send a message whose selector is a word (it passes on what it receives, or builds a
@@ -1835,7 +1853,9 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     vec![Arg::Num(0.0)],
                     vec![SIGMETH_TAG.to_string()],
                 );
-                p.edges.push(edge(c, 0, n.index, nin + nc - 1));
+                // `ClearGen` is `bp~`'s carrier r 2, `vcf~`'s r 0.
+                let r = if n.name == "bp~" { 2 } else { 0 };
+                p.edges.push(edge(c, 0, n.index, nin + r));
                 for e in clear {
                     p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
                 }
@@ -1858,7 +1878,9 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         .iter()
                         .any(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
                 };
-                if msrc.is_empty() && !ctl_in(1) && !ctl_in(2) && !cleared {
+                // A loadbang-time or run-time float into the centre inlet 1 gets its carrier too.
+                let fc_in = plain_float_inlet(patch, n.index, 1, &ctl_src);
+                if msrc.is_empty() && !fc_in && !ctl_in(2) && !cleared {
                     continue;
                 }
                 let num = |j: usize| match n.args.get(j) {
@@ -1901,22 +1923,61 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 }
             }
             "vcf~" | "osc~" | "phasor~" => {
-                if msrc.is_empty() {
-                    continue;
-                }
                 // `ft1` is the method the float inlet calls: vcf~'s q inlet 2, osc~'s / phasor~'s phase inlet 1.
                 let into = if n.name == "vcf~" { 2 } else { 1 };
-                let r = add(
-                    &mut p,
-                    n.index,
-                    "route",
-                    vec![Arg::Sym("ft1".into())],
-                    Vec::new(),
-                );
-                for e in &msrc {
-                    p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
+                if !msrc.is_empty() {
+                    let r = add(
+                        &mut p,
+                        n.index,
+                        "route",
+                        vec![Arg::Sym("ft1".into())],
+                        Vec::new(),
+                    );
+                    for e in &msrc {
+                        p.edges.push(edge(e.src_node, e.src_outlet, r, 0));
+                    }
+                    p.edges.push(edge(r, 0, n.index, into));
                 }
-                p.edges.push(edge(r, 0, n.index, into));
+                // A `vcf~`'s q inlet 2 with control edges (the `[route ft1]` above among them) keeps its q in a
+                // carrier (`VcfQ`, a `sig~` holding the creation q, feeding inlet 4); every control edge into inlet 2
+                // is re-pointed into the carrier's inlet 0, and the kernel clamps the carrier's value as `sigvcf_ft1`
+                // (src/d_osc.c) clamps each q. A creation q that clamp would change (below 0, above `BIGFLOAT`) keeps
+                // the edges: Pd uses it unclamped until the first q message.
+                let q = match n.args.first() {
+                    None => Some(0.0),
+                    Some(a) => a.as_num(),
+                };
+                if let Some(q) = q.filter(|q| n.name == "vcf~" && (0.0..=1.0e19).contains(q)) {
+                    let into_q = |p: &Patch, e: &Edge| {
+                        e.dst_node == n.index
+                            && e.dst_inlet == 2
+                            && p.node(e.src_node)
+                                .is_some_and(|s| !is_signal_obj(s) || ctl_outlet_class(p, s))
+                    };
+                    let moved: Vec<Edge> =
+                        p.edges.iter().filter(|e| into_q(&p, e)).cloned().collect();
+                    // A source that may send a word (`[symbol x(`, `[bang(`) keeps every edge: Pd posts for it.
+                    if !moved.is_empty()
+                        && moved
+                            .iter()
+                            .all(|e| src_sends(&p, e.src_node, &[]).other.is_none())
+                    {
+                        let c = add(
+                            &mut p,
+                            n.index,
+                            "sig~",
+                            vec![Arg::Num(q)],
+                            vec![SIGMETH_TAG.to_string()],
+                        );
+                        let keep: Vec<bool> = p.edges.iter().map(|e| !into_q(&p, e)).collect();
+                        let mut k = keep.iter();
+                        p.edges.retain(|_| *k.next().expect("one flag per edge"));
+                        for e in moved {
+                            p.edges.push(edge(e.src_node, e.src_outlet, c, 0));
+                        }
+                        p.edges.push(edge(c, 0, n.index, nin + 1));
+                    }
+                }
             }
             "threshold~" => {
                 // `ft1` is the method its right inlet calls (`inlet_new(.., &s_float, gensym("ft1"))`): an added
@@ -1969,10 +2030,8 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     None => Some(0.0),
                     Some(a) => a.as_num(),
                 };
-                let ctl1 = patch
-                    .edges
-                    .iter()
-                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && ctl_src(e.src_node));
+                // A loadbang-time or run-time float into the cutoff inlet 1 gets the carrier too.
+                let ctl1 = plain_float_inlet(patch, n.index, 1, &ctl_src);
                 if let (true, Some(fc)) = (!ft1.is_empty() || ctl1, fc) {
                     // `HipFc` into inlet 2: every control edge into the cutoff inlet 1 re-pointed into its inlet 0,
                     // each `ft1` source into its inlet 1.
@@ -3013,14 +3072,19 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
         let unit = unit || sigscalar;
         // libpd / pdlang mode: `lop~`'s cutoff inlet 1 is a signal inlet with a scalar that starts at the creation
         // cutoff (`signalinlet_new(&x->x_obj, f)`, `siglop_new`, src/d_filter.c), which a float sets
-        // ([`pd_lop_cutoff_scalar`]): a control-only inlet 1 gets a message-driven `sig~ <cutoff>`.
+        // ([`pd_lop_cutoff_scalar`]): an inlet 1 fed only by sources of numbers gets a message-driven `sig~ <cutoff>`.
         if let Some(fc) = pd_lop_cutoff_scalar(patch, n) {
             let right: Vec<&Edge> = patch
                 .edges
                 .iter()
                 .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
                 .collect();
-            if !right.is_empty() && right.iter().all(|e| !sig_src(e.src_node)) {
+            // A source that may send a word (`[symbol x(`, `[bang(`: Pd's `inlet_wrong` post) keeps the edges.
+            if !right.is_empty()
+                && right.iter().all(|e| {
+                    !sig_src(e.src_node) && src_sends(patch, e.src_node, &[]).other.is_none()
+                })
+            {
                 todo.push((n.index, 1, fc, false));
             }
             continue;
