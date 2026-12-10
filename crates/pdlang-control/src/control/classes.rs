@@ -521,7 +521,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "send~",
 ];
 
-/// Is `class` a C external the lowering builds, a unit or a control class or both: one that has an instance in the shim?
+/// Is `class` a C external the lowering builds, a unit or a control class or both: one that has an instance in the externals runtime?
 /// That is a class with a descriptor, built in or loaded from `--ext-path`, whose kind the lowering builds
 /// ([`super::ext::ExtKind`], derived from the lets).
 pub fn is_lowered_external(class: &str) -> bool {

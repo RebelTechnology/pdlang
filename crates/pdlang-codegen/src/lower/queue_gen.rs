@@ -29,7 +29,7 @@ pub(super) fn pd_maxlog_f32() -> f32 {
     }
 }
 
-/// A C external's method call (`QStmt::ExtCall`) and the outlet and post hooks it hands the shim.
+/// A C external's method call (`QStmt::ExtCall`) and the outlet and post hooks it hands the externals runtime.
 mod ext;
 pub(super) use ext::{ext_clock_sync, set_systime};
 

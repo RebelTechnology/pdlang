@@ -537,7 +537,7 @@ impl ControlPlan {
             return tabw_queue_plan(patch);
         }
         // A libpd / pdlang-mode patch with a C external a message can call (`choice`, or an `avg~` a message edge
-        // reaches) goes to the run-time queue too: a message into it is a method call of C code run by the shim, and no
+        // reaches) goes to the run-time queue too: a message into it is a method call of C code run by the externals runtime, and no
         // static schedule holds that (ext_q.rs). A box's creation arguments are checked first, naming the class.
         if patch.compat.follows_pd()
             && patch

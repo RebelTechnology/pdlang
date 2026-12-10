@@ -397,14 +397,14 @@ pub struct QExtArm {
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct QExt {
     pub node: usize,
-    /// The class name as the shim knows it, its `setup` function and its constant creation arguments.
+    /// The class name as the externals runtime knows it, its `setup` function and its constant creation arguments.
     pub class: String,
     pub setup: String,
     pub creation: Vec<f64>,
     /// The let kinds the descriptor declares (`ExtClass::let_kinds`), which the constructor's lets must equal.
     pub in_lets: String,
     pub out_lets: String,
-    /// The bytes of the shim's heap this instance may hold: the descriptor's `heap_ctor` for its creation arguments plus
+    /// The bytes of the runtime's heap this instance may hold: the descriptor's `heap_ctor` for its creation arguments plus
     /// its `heap_msg` cap. A message that needs more is dropped with one post (docs/DESIGN-compat.md `ext-heap-cap`).
     pub heap: u32,
 }
@@ -416,7 +416,7 @@ pub const EXT_CLOCK_METHOD: u32 = 1 << 31;
 /// [`QStmt::ExtCall::method`] from this value up to [`EXT_CLOCK_METHOD`] is not a method either: `method -
 /// EXT_INLET_METHOD` is an inlet `k` of the instance and the call writes its one float argument into it, as Pd's
 /// `floatinlet_new` inlet does (`float` = `*slot = f`, `src/m_obj.c:247-250`): the class's method does not run and
-/// nothing is sent out, so the statement has no arms. The shim's `PDLANG_EXT_INLET_METHOD` is the same number.
+/// nothing is sent out, so the statement has no arms. The externals runtime's `PDLANG_EXT_INLET_METHOD` is the same number.
 pub const EXT_INLET_METHOD: u32 = 1 << 30;
 
 /// One clock a C external creates (`clock_new`) in a plan: the queue holds at most one pending node for it, which runs
