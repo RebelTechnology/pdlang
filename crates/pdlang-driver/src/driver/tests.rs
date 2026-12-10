@@ -4322,16 +4322,20 @@ fn host_send_a_clicked_box_sends_each_part() {
 }
 
 /// A patch on the host-parameter route only through `--host-send` (no extern box) whose control part meets the
-/// signal graph in a way the queue does not lower is refused with the coupling's cause, not a compiler panic.
+/// signal graph in a way the queue does not lower is refused with the coupling's cause, not a compiler panic: in
+/// hvcc mode, a control edge into the phase inlet of a signal-frequency `phasor~` (the pd modes' queue sets that
+/// phase, so they build it).
 #[test]
 fn host_send_with_a_signal_coupling_the_queue_refuses_is_an_error() {
     let d = Dir::new("hs_couple");
     let text = "#N canvas 0 0 400 300 12;\n#X obj 10 10 loadbang;\n#X obj 10 40 s x;\n#X obj 120 10 r x;\n\
                 #X obj 10 100 noise~;\n#X obj 10 140 phasor~ 1;\n#X obj 10 180 dac~;\n#X connect 0 0 1 0;\n\
                 #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
-    let (rc, err, _) = hr_ir(&d, text, &[]);
+    let (rc, err, _) = hr_ir(&d, text, &["-fcompat=hvcc"]);
     assert_eq!((rc, err.as_str()), (0, ""));
     let (rc, err, _) = hr_ir(&d, text, &["--host-send=x"]);
+    assert_eq!(rc, 0, "{}", err);
+    let (rc, err, _) = hr_ir(&d, text, &["-fcompat=hvcc", "--host-send=x"]);
     assert_eq!(rc, EXIT_ERROR, "{}", err);
     assert!(
         err.contains("error: ") && err.contains("`phasor~` (object 4) inlet 1"),
