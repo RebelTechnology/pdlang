@@ -963,7 +963,8 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 /// external, and a `<lib>/<class>` of a lowered external of the library `<lib>` (`else/order`), is known too: the
 /// lowering reads it as `<class>`. So are ELSE's `args` and `default` (`else/args`, `else/default`, or the bare name
 /// with an ELSE descriptor loaded), which the loader replaces with vanilla boxes (`pdtree::elseargs`,
-/// `pdtree::elsedefault`).
+/// `pdtree::elsedefault`), and ELSE's `sr~` and `nyquist~`, spelt the same way, which the desugaring replaces
+/// (`pdtree::elseargs::else_init_class`).
 ///
 /// A box of an unknown class with no connection in or out of its canvas (it may be a missing abstraction; Pd
 /// posts `... couldn't create` and goes on) is dropped: its diagnostic is a [`warn::DROPPED_UNKNOWN_CLASS`] warning
@@ -988,7 +989,8 @@ fn class_diagnostics(
         .filter(|u| !(pd && pdlang_control::control::cyclone_prefixed_external(&u.class).is_some()))
         .filter(|u| {
             !(pd && (pdtree::elseargs::is_args_class(&u.class)
-                || pdtree::elsedefault::is_default_class(&u.class)))
+                || pdtree::elsedefault::is_default_class(&u.class)
+                || pdtree::elseargs::else_init_class(&u.class).is_some()))
         })
         .map(|u| {
             let mut d = if connected(u.canvas, u.ordinal) {

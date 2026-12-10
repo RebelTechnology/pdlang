@@ -275,7 +275,7 @@ sa.pd:4:14: help: this patch builds with -fcompat=hvcc
 
 | Refusal | Modes | Help |
 |---|---|---|
-| A send / receive with words after its name that the mode does not drop (`extra-arguments`): a number among them (`[s jf 3]`, `[r ...]`, `[send ...]`, `[receive ...]` in the pd modes' run-time queue; a receiver priority `[r jf 5]` in hvcc mode), no word an `@` flag, the name not a number | each mode that refuses it | write [s jf] here: Pd's `s` reads only its name and ignores `3` |
+| A receive with words after its name that hvcc mode does not drop (`extra-arguments`): a receiver priority (`[r jf 5]`, `[receive jf 5 x]`), no word an `@` flag, the name not a number (the pd modes drop such words, as Pd does) | hvcc | write [r jf] here: Pd's `r` reads only its name and ignores `5` |
 | `unknown object class 'output~'` (Pd's own abstraction, in its `extra` folder) | libpd, pdlang | replace it with `[dac~]`, or pass `-I` with the folder holding Pd's `extra/output~.pd` |
 | the same | hvcc (which does not build Pd's `output~.pd`) | replace it with `[dac~]` |
 | `[select]` / `[sel]` with no argument (`bad-argument`; Pd reads it as `[select 0]`, the pd modes build it) | hvcc | write [select 0] here: Pd's `select` with no argument matches 0 |
@@ -413,14 +413,14 @@ Positioned (`file:line:col`) today:
   box puts the patch on, refuses it too. The error is the queue's cause, at the first box it names other than the static
   refusal's (wherever that box is, with the notes above), and a last note names the box the static route refused, its place
   and its text. A refusal the queue gives no such cause for (it builds the patch, or its cause names no other box) keeps the
-  static diagnostic. `[loadbang] -> [440( -> [s jf 3]` beside `[r jf c] -> [osc~] -> [dac~]` in libpd mode (the
-  `extra-arguments` warning on `[r jf c]` left out):
+  static diagnostic. `[loadbang] -> [440( -> [s jf 3 @hv_event]` beside `[r jf c] -> [osc~] -> [dac~]` in libpd mode
+  (the `extra-arguments` warning on `[r jf c]` left out):
 
   ```text
   sa.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported [send-receive]
-  #X obj 20 80 s jf 3;
+  #X obj 20 80 s jf 3 @hv_event;
                ^
-  sa.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)
+  sa.pd:4:14: note: object 2 is [s jf 3 @hv_event] at canvas position (20, 80)
   sa.pd:4:14: note: reached through `r` (object 3) at sa.pd:5:15: runtime / host input is outside the static loadbang schedule
   ```
 

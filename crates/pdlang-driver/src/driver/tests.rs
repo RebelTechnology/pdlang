@@ -4379,3 +4379,26 @@ fn host_send_with_a_signal_coupling_the_queue_refuses_is_an_error() {
         err
     );
 }
+
+/// ELSE's `sr~` / `nyquist~` in the root file: known in the pd modes as `else/<class>` (the desugaring lowers them,
+/// with no descriptor), an unknown class in hvcc mode.
+#[test]
+fn else_sr_in_the_root_file_is_known_in_the_pd_modes() {
+    for class in ["else/sr~ -khz", "else/nyquist~"] {
+        let d = Dir::new("else_sr_root");
+        d.write(
+            "l.pd",
+            &format!(
+                "#N canvas 0 0 400 300 10;\n#X obj 30 40 {};\n#X obj 30 70 print a;\n#X connect 0 0 1 0;\n",
+                class
+            ),
+        );
+        for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+            let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", mode]);
+            assert_eq!((rc, err.as_str()), (0, ""), "{} {}", class, mode);
+        }
+        let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
+        assert_eq!(rc, 1, "{}", class);
+        assert!(err.contains("[unknown-class]"), "{}", err);
+    }
+}
