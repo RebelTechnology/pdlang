@@ -1,9 +1,10 @@
-//! Two signal-graph shapes vanilla Pd runs although one of their connections does nothing, as libpd / pdlang mode
+//! Three signal-graph shapes vanilla Pd runs although one of their connections does nothing, as libpd / pdlang mode
 //! lower them: a signal into the right inlet of a signal binop with a creation argument (a float inlet in Pd: its DSP
 //! sort ignores the connection), dropped with a `dropped-connection` warning ([`pd_drop_sig_into_float_inlets`]);
-//! and a float into the frequency inlet 0 of an `osc~` / `phasor~` that also has a signal there (Pd sets the scalar
-//! the signal replaces), dropped with an `ignored-signal-message` warning ([`pd_osc_freq_float`]). hvcc mode keeps
-//! both edges (its lowering refuses them). The rows vs libpd: the compliance suite's `tests/cases/sigedge.mk`.
+//! a signal into an `r~` / `receive~` / `catch~` (a message inlet in Pd), dropped the same way
+//! ([`pd_drop_sig_into_bus_receives`]); and a float into the frequency inlet 0 of an `osc~` / `phasor~` that also
+//! has a signal there (Pd sets the scalar the signal replaces), dropped with an `ignored-signal-message` warning
+//! ([`pd_osc_freq_float`]). hvcc mode keeps every such edge (its lowering refuses them). The rows vs libpd: the compliance suite's `tests/cases/sigedge.mk`.
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -154,4 +155,73 @@ fn the_phase_inlet_a_lone_frequency_float_a_method_and_hvcc_mode_keep_their_edge
         drop_plain_inlet_messages_named(&osc_patch("osc~ 0", "220", 0, true, CompatMode::Hvcc));
     assert!(has_edge(&q, 2, 3, 0), "hvcc");
     assert!(w.is_empty(), "hvcc: {w:?}");
+}
+
+/// `[sig~ 1]` (node 0) -> `<bus>` (node 1) -> `[dac~]` (2); `[loadbang]` (3) -> `[set bar(` (4) -> `<bus>`, and
+/// `[sig~ 1]` -> `[env~]` (5) -> `<bus>` too when `ctl`.
+fn bus_patch(bus: &str, ctl: bool, mode: CompatMode) -> Patch {
+    let c = if ctl {
+        "#X connect 3 0 4 0;\n#X connect 4 0 1 0;\n#X connect 0 0 5 0;\n#X connect 5 0 1 0;\n"
+    } else {
+        ""
+    };
+    parse(
+        &format!(
+            "#N canvas 0 0 400 300 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n\
+             #X obj 0 0 loadbang;\n#X msg 0 0 set bar;\n#X obj 0 0 env~;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n{}",
+            bus, c
+        ),
+        mode,
+    )
+}
+
+#[test]
+fn a_signal_into_a_signal_receive_or_catch_is_dropped_in_pd_modes() {
+    for mode in PD_MODES {
+        for bus in ["r~ foo", "receive~ foo", "catch~ foo"] {
+            let cls = bus.split(' ').next().unwrap();
+            let (q, w) = drop_plain_inlet_messages_named(&bus_patch(bus, false, mode));
+            assert!(
+                !has_edge(&q, 0, 1, 0),
+                "{mode:?} {bus}: the signal edge is dropped"
+            );
+            assert!(has_edge(&q, 1, 2, 0), "{mode:?} {bus}: its output stays");
+            assert_eq!(w.len(), 1, "{mode:?} {bus}: {w:?}");
+            assert_eq!(w[0].name, crate::control::warn::DROPPED_CONNECTION);
+            assert_eq!(w[0].node, Some(1));
+            assert_eq!(
+                w[0].text,
+                format!(
+                    "control: `{cls}` (node 1): the signal connection from `sig~` (node 0) outlet 0 into inlet 0 \
+                     is dropped, as vanilla Pd ignores it (\"audio signal outlet connected to nonsignal inlet \
+                     (ignored)\"): `{cls}` has no signal inlet and reads only its bus"
+                ),
+                "{mode:?} {bus}"
+            );
+            // A message and a control outlet's float into the box are kept, for their own lowering or refusal.
+            let (q, w) = pd_drop_sig_into_bus_receives(&bus_patch(bus, true, mode));
+            assert!(!has_edge(&q, 0, 1, 0), "{mode:?} {bus}");
+            assert!(has_edge(&q, 4, 1, 0), "{mode:?} {bus}: the message stays");
+            assert!(has_edge(&q, 5, 1, 0), "{mode:?} {bus}: env~'s float stays");
+            assert_eq!(w.len(), 1, "{mode:?} {bus}: {w:?}");
+        }
+    }
+}
+
+#[test]
+fn hvcc_mode_and_a_signal_send_keep_their_signal_edges() {
+    for bus in ["r~ foo", "receive~ foo", "catch~ foo"] {
+        let p = bus_patch(bus, false, CompatMode::Hvcc);
+        let (q, w) = drop_plain_inlet_messages_named(&p);
+        assert!(has_edge(&q, 0, 1, 0), "hvcc {bus}");
+        assert!(w.is_empty(), "hvcc {bus}: {w:?}");
+    }
+    for mode in PD_MODES {
+        for bus in ["s~ foo", "throw~ foo"] {
+            let (q, w) = pd_drop_sig_into_bus_receives(&bus_patch(bus, false, mode));
+            assert!(has_edge(&q, 0, 1, 0), "{mode:?} {bus}");
+            assert!(w.is_empty(), "{mode:?} {bus}: {w:?}");
+        }
+    }
 }

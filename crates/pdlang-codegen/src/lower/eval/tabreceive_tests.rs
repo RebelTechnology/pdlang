@@ -699,18 +699,17 @@ fn readers_on_both_sides_of_the_writer_keep_the_refusal() {
 /// In a signal sub-patch (one with an `outlet~`) over a table no signal object writes, the order-class refusal does not
 /// apply in the pd modes: a `tabosc4~` and a `tabplay~` that nothing bangs lower (their table changes only between
 /// ticks, so their place in the sort does not matter), and so does a `throw~` (its `catch~`, if any, reads it by Pd's
-/// sort); a `catch~` with a connection in is refused as at the root.
+/// sort); a `catch~` or an `r~` with a signal connection in lowers too, the connection dropped as at the root (Pd
+/// ignores a signal into their message inlet).
 #[test]
 fn table_readers_and_throws_in_a_signal_sub_patch() {
     for mode in MODES {
         for (obj, refused) in [
-            ("tabosc4~ tt", None),
+            ("tabosc4~ tt", None::<&str>),
             ("tabplay~ tt", None),
             ("throw~ x", None),
-            (
-                "catch~ x",
-                Some("catch~ (node 1048577) has an incoming edge"),
-            ),
+            ("catch~ x", None),
+            ("r~ x", None),
         ] {
             let text = format!(
                 "#N canvas 0 0 1 1 10;\n#N canvas 0 0 1 1 sub 0;\n#X obj 0 0 sig~ 100;\n#X obj 0 0 {obj};\n#X obj 0 0 outlet~;\n\

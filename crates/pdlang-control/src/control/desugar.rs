@@ -643,6 +643,8 @@ pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
         let (bus, mut w) = sigset::pd_sig_bus_messages(patch);
         let (p, mut w1) = pd_drop_sig_into_float_inlets(&bus);
         w.append(&mut w1);
+        let (p, mut w1) = pd_drop_sig_into_bus_receives(&p);
+        w.append(&mut w1);
         let p = pd_mixed_clear_receives(&pd_filter_inlet_wrong(&p));
         lifted = pd_sigmeth_inlets(&p);
         (&lifted, w)
@@ -707,6 +709,51 @@ fn pd_drop_sig_into_float_inlets(patch: &Patch) -> (Patch, Vec<Warning>) {
                      ignores it (\"audio signal outlet connected to nonsignal inlet (ignored)\"): the creation \
                      argument makes inlet {} of `{}` a float inlet",
                     s, e.src_node, e.src_outlet, e.dst_inlet, e.dst_inlet, d.name
+                ),
+            ),
+        ));
+    }
+    let mut p = patch.clone();
+    p.edges.retain(|e| !is_drop(e));
+    (p, warns)
+}
+
+/// libpd / pdlang mode: a signal connection into the inlet of an `r~` / `receive~` / `catch~`. Their only inlet is a
+/// message inlet (`r~`'s `set`, `catch~`'s `channels`: `src/d_global.c` 223-230, 315-320 at f009fd8d), so Pd's DSP
+/// sort ignores the connection, posting "audio signal outlet connected to nonsignal inlet (ignored)" (`ugen_connect`,
+/// `src/d_ugen.c:804-813`), and the box reads its bus alone. Each such edge (from a signal outlet: not a control
+/// outlet, `pd_ctl_edge`, nor `env~`'s) is dropped, with one `dropped-connection` warning per edge; a message into
+/// the box is kept, for [`sigset::pd_sig_bus_messages`]' lowering or refusal. Every other patch, and hvcc mode (whose
+/// lowering refuses the edge), is returned unchanged.
+fn pd_drop_sig_into_bus_receives(patch: &Patch) -> (Patch, Vec<Warning>) {
+    let is_drop = |e: &Edge| {
+        patch.node(e.dst_node).is_some_and(|d| {
+            d.kind == NodeKind::Object && matches!(d.name.as_str(), "r~" | "receive~" | "catch~")
+        }) && patch
+            .node(e.src_node)
+            .is_some_and(|s| crate::pdparse::sig_src_node(s) && !super::params::pd_sigctl_src(s))
+            && !super::build_queue::pd_ctl_edge(patch, e)
+    };
+    if !patch.compat.follows_pd() || !patch.edges.iter().any(is_drop) {
+        return (patch.clone(), Vec::new());
+    }
+    let mut warns = Vec::new();
+    for e in patch.edges.iter().filter(|e| is_drop(e)) {
+        let d = patch.node(e.dst_node).expect("edge target exists");
+        let s = patch
+            .node(e.src_node)
+            .map(|n| n.name.as_str())
+            .unwrap_or("");
+        warns.push(Warning::new(
+            super::warn::DROPPED_CONNECTION,
+            Some(d.index),
+            cerr(
+                d,
+                &format!(
+                    "the signal connection from `{}` (node {}) outlet {} into inlet {} is dropped, as vanilla Pd \
+                     ignores it (\"audio signal outlet connected to nonsignal inlet (ignored)\"): `{}` has no \
+                     signal inlet and reads only its bus",
+                    s, e.src_node, e.src_outlet, e.dst_inlet, d.name
                 ),
             ),
         ));
@@ -3814,9 +3861,10 @@ const HOST_ANNOTATIONS: [&str; 4] = ["@hv_param", "@hv_event", "@raw", "@owl"];
 /// box are dropped, one `extra-arguments` warning per box naming them. Pd's constructors take one `A_DEFSYM`
 /// (`send_new`, `receive_new`: src/x_connective.c 286-299, 348-366; `sigreceive_new`, `sigthrow_new`:
 /// src/d_global.c 223-229, 396-399 at f009fd8d) and `pd_typedmess` drops the arguments past the last one it reads
-/// without a post (src/m_class.c 1094-1156). A box is kept as it is (its refusal unchanged) when a word after its
-/// name is a number (a receiver priority, refused) or a host annotation ([`HOST_ANNOTATIONS`], read by the host
-/// path), or its name is not a symbol. `s~` / `send~` / `catch~` read a channel count after the name (`A_DEFFLOAT`:
+/// without a post (src/m_class.c 1094-1156); a number after the name of a control `s` / `send` / `r` / `receive`
+/// (`[r foo 3]`, which hvcc reads as a receiver priority) is such a word too. A box is kept as it is (its refusal
+/// unchanged) when a word after its name is a host annotation ([`HOST_ANNOTATIONS`], read by the host path), or a
+/// number after an `r~` / `receive~` / `throw~` name, or its name is not a symbol. `s~` / `send~` / `catch~` read a channel count after the name (`A_DEFFLOAT`:
 /// a symbol there fails the box's creation in Pd), so they are not touched. hvcc mode drops the words hvcc ignores
 /// instead ([`drop_hvcc_bus_words`]) and nothing else.
 ///
@@ -3892,10 +3940,16 @@ pub fn drop_extra_bus_words(patch: &Patch) -> (Patch, Vec<Warning>) {
         let Some(Arg::Sym(name)) = n.args.first() else {
             continue;
         };
+        // A number after a control bus's name is a word Pd drops too (`receive_new` / `send_new` read one symbol);
+        // after an `r~` / `throw~` name it stays refused.
+        let control = matches!(n.name.as_str(), "s" | "send" | "r" | "receive");
         let mut words = Vec::new();
         for a in &n.args[1..] {
             match a {
-                Arg::Sym(s) if !HOST_ANNOTATIONS.contains(&s.as_str()) => words.push(s.as_str()),
+                Arg::Sym(s) if !HOST_ANNOTATIONS.contains(&s.as_str()) => {
+                    words.push(xargs::word(a))
+                }
+                Arg::Num(_) if control => words.push(xargs::word(a)),
                 _ => break,
             }
         }

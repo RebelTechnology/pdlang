@@ -127,6 +127,12 @@ fn extra_symbol_words_after_a_bus_name_are_dropped_with_one_warning() {
             ("r~ time x2", "the word `x2`"),
             ("receive~ time x2", "the word `x2`"),
             ("throw~ time x2", "the word `x2`"),
+            // A number after a control bus's name (hvcc's receiver priority) is a word Pd ignores too.
+            ("r time 5", "the word `5`"),
+            ("receive time 3 bar", "the words `3 bar`"),
+            ("r time x2 2.5", "the words `x2 2.5`"),
+            ("s time 2", "the word `2`"),
+            ("send time -1 0", "the words `-1 0`"),
         ] {
             let p = one_box(obj, mode);
             let (q, w) = drop_extra_bus_words(&p);
@@ -161,11 +167,11 @@ fn extra_symbol_words_after_a_bus_name_are_dropped_with_one_warning() {
     }
 }
 
-/// Kept as they are, with their refusal: a numeric word (a receiver priority), a host annotation beside the extra
-/// word, a non-symbol name, `s~` / `send~` / `catch~` (Pd reads a channel count after the name); in hvcc mode a word
-/// hvcc reads.
+/// Kept as they are, with their refusal: a host annotation beside the extra word, a numeric word after a signal
+/// bus's name, a non-symbol name, `s~` / `send~` / `catch~` (Pd reads a channel count after the name); in hvcc mode a
+/// word hvcc reads.
 #[test]
-fn a_number_an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
+fn an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
     let kept = |obj: &str, mode: CompatMode| {
         let p = one_box(obj, mode);
         let (q, w) = drop_extra_bus_words(&p);
@@ -175,12 +181,13 @@ fn a_number_an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
     };
     for mode in PD_MODES {
         for obj in [
-            "r time 5",
-            "r time x2 5",
-            "s time 5",
             "r time x2 @hv_param",
+            "r time 5 @hv_param",
             "s time @raw x2",
             "r time @hv_param 0 1 0.5",
+            "r~ time 5",
+            "throw~ time x2 5",
+            "r 5 x2",
             "s~ time x2",
             "send~ time x2",
             "catch~ time x2",
@@ -189,8 +196,8 @@ fn a_number_an_annotation_a_channel_count_and_hvcc_mode_keep_the_box() {
         ] {
             kept(obj, mode);
         }
-        // A receiver priority stays refused.
-        let q = kept("r time 5", mode);
+        // An annotation beside a number stays refused.
+        let q = kept("r time 5 @hv_param", mode);
         assert!(
             bus_name(&q.nodes[2])
                 .unwrap_err()

@@ -74,16 +74,11 @@ fn refused_with(d: &Dir, modes: &[&str], flags: &[&str], file: &str, text: &str,
 
 const PD_MODES: [&str; 2] = ["-fcompat=libpd", "-fcompat=pdlang"];
 
-/// The text of a send with an argument, which the queue refuses.
+/// The text of a send with a word and a host annotation after its name (`[s jf 3 @hv_event]`, kept as it is in
+/// every mode), which the queue refuses; no help names an edit (the words are hvcc's).
 const SEND_ARG: &str =
     "a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver \
                         priority) is not supported";
-
-/// The help on it: Pd's `s` ignores the `3` (`help_tests.rs` builds the patch with `[s jf]`).
-const SEND_HELP: &str = "write [s jf] here: Pd's `s` reads only its name and ignores `3`";
-
-/// hvcc mode builds the patch: its send reads no number after the name (`drop_extra_bus_words`).
-const HV_HELP: &str = "this patch builds with -fcompat=hvcc";
 
 /// The warning on `[r jf c]`'s extra word, at `place` (`file:line:col`).
 fn extra_word(place: &str, ordinal: usize) -> String {
@@ -98,26 +93,25 @@ fn a_root_receive_the_static_route_refuses_shows_the_queues_cause_at_the_send() 
     let d = Dir::new("qcause_root");
     d.write(
         "pq_root.pd",
-        "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3;\n\
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3 @hv_event;\n\
          #X obj 20 110 r jf c;\n#X obj 20 140 osc~;\n#X obj 20 170 dac~;\n#X connect 0 0 1 0;\n\
          #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
     );
     let text = format!(
         "{}#X obj 20 110 r jf c;\n              ^\n\
-         pq_root.pd:4:14: error: `s` (object 2): {SEND_ARG} [send-receive]\n#X obj 20 80 s jf 3;\n             ^\n\
-         pq_root.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)\n\
+         pq_root.pd:4:14: error: `s` (object 2): {SEND_ARG} [send-receive]\n#X obj 20 80 s jf 3 @hv_event;\n             ^\n\
+         pq_root.pd:4:14: note: object 2 is [s jf 3 @hv_event] at canvas position (20, 80)\n\
          pq_root.pd:4:14: note: reached through `r` (object 3) at pq_root.pd:5:15: runtime / host input is outside \
-         the static loadbang schedule\n\
-         pq_root.pd:4:14: help: {SEND_HELP}\npq_root.pd:4:14: help: {HV_HELP}\n",
+         the static loadbang schedule\n",
         extra_word("pq_root.pd:5:15", 3)
     );
     let json = format!(
         "[{{\"file\":\"pq_root.pd\",\"line\":5,\"column\":15,\"severity\":\"warning\",\"code\":\"extra-arguments\",\
          \"message\":\"`r` (object 3): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
          \"notes\":[]}},{{\"file\":\"pq_root.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
-         \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3] at canvas position (20, 80)\",\
+         \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3 @hv_event] at canvas position (20, 80)\",\
          \"reached through `r` (object 3) at pq_root.pd:5:15: runtime / host input is outside the static loadbang \
-         schedule\"],\"help\":[\"{SEND_HELP}\",\"{HV_HELP}\"]}}]"
+         schedule\"]}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_root.pd", &text, &json);
 }
@@ -127,18 +121,17 @@ fn a_sub_patch_receive_shows_the_queues_cause_at_the_send_in_the_sub_patch() {
     let d = Dir::new("qcause_sub");
     d.write(
         "pq_sub.pd",
-        "#N canvas 0 0 900 700 10;\n#N canvas 0 22 450 300 inner 0;\n#X obj 20 20 r jf c;\n#X obj 20 50 s jf 3;\n\
+        "#N canvas 0 0 900 700 10;\n#N canvas 0 22 450 300 inner 0;\n#X obj 20 20 r jf c;\n#X obj 20 50 s jf 3 @hv_event;\n\
          #X obj 20 80 loadbang;\n#X msg 20 110 440;\n#X connect 2 0 3 0;\n#X connect 3 0 1 0;\n\
          #X restore 20 20 pd inner;\n#X obj 20 50 osc~ 220;\n#X obj 20 80 dac~;\n#X connect 1 0 2 0;\n",
     );
     let text = format!(
         "{}#X obj 20 20 r jf c;\n             ^\n\
          pq_sub.pd:3:14: note: object 0 is [r jf c] at canvas position (20, 20) in the sub-patch [pd inner]\n\
-         pq_sub.pd:4:14: error: `s` (object 1): {SEND_ARG} [send-receive]\n#X obj 20 50 s jf 3;\n             ^\n\
-         pq_sub.pd:4:14: note: object 1 is [s jf 3] at canvas position (20, 50) in the sub-patch [pd inner]\n\
+         pq_sub.pd:4:14: error: `s` (object 1): {SEND_ARG} [send-receive]\n#X obj 20 50 s jf 3 @hv_event;\n             ^\n\
+         pq_sub.pd:4:14: note: object 1 is [s jf 3 @hv_event] at canvas position (20, 50) in the sub-patch [pd inner]\n\
          pq_sub.pd:4:14: note: reached through `r` (object 0) at pq_sub.pd:3:14 in the sub-patch [pd inner]: runtime \
-         / host input is outside the static loadbang schedule\n\
-         pq_sub.pd:4:14: help: {SEND_HELP}\npq_sub.pd:4:14: help: {HV_HELP}\n",
+         / host input is outside the static loadbang schedule\n",
         extra_word("pq_sub.pd:3:14", 0)
     );
     let json = format!(
@@ -146,9 +139,9 @@ fn a_sub_patch_receive_shows_the_queues_cause_at_the_send_in_the_sub_patch() {
          \"message\":\"`r` (object 0): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
          \"notes\":[\"object 0 is [r jf c] at canvas position (20, 20) in the sub-patch [pd inner]\"]}},\
          {{\"file\":\"pq_sub.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
-         \"message\":\"`s` (object 1): {SEND_ARG}\",\"notes\":[\"object 1 is [s jf 3] at canvas position (20, 50) in \
+         \"message\":\"`s` (object 1): {SEND_ARG}\",\"notes\":[\"object 1 is [s jf 3 @hv_event] at canvas position (20, 50) in \
          the sub-patch [pd inner]\",\"reached through `r` (object 0) at pq_sub.pd:3:14 in the sub-patch [pd inner]: \
-         runtime / host input is outside the static loadbang schedule\"],\"help\":[\"{SEND_HELP}\",\"{HV_HELP}\"]}}]"
+         runtime / host input is outside the static loadbang schedule\"]}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_sub.pd", &text, &json);
 }
@@ -163,7 +156,7 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
     );
     d.write(
         "pqsendarg.pd",
-        "#N canvas 0 0 450 300 12;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3;\n\
+        "#N canvas 0 0 450 300 12;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3 @hv_event;\n\
          #X obj 20 110 r jf c;\n#X obj 20 140 osc~;\n#X obj 20 170 outlet~;\n#X connect 0 0 1 0;\n\
          #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
     );
@@ -172,12 +165,11 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
         "{}#X obj 20 110 r jf c;\n              ^\n\
          pqsendarg.pd:5:15: note: object 3 is [r jf c] at canvas position (20, 110)\n\
          pqsendarg.pd:5:15: note: {inst}\n\
-         pqsendarg.pd:4:14: error: `s` (object 2): {SEND_ARG} [send-receive]\n#X obj 20 80 s jf 3;\n             ^\n\
-         pqsendarg.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)\n\
+         pqsendarg.pd:4:14: error: `s` (object 2): {SEND_ARG} [send-receive]\n#X obj 20 80 s jf 3 @hv_event;\n             ^\n\
+         pqsendarg.pd:4:14: note: object 2 is [s jf 3 @hv_event] at canvas position (20, 80)\n\
          pqsendarg.pd:4:14: note: {inst}\n\
          pqsendarg.pd:4:14: note: reached through `r` (object 3) at pqsendarg.pd:5:15: runtime / host input is outside \
-         the static loadbang schedule\n\
-         pqsendarg.pd:4:14: help: {SEND_HELP}\npqsendarg.pd:4:14: help: {HV_HELP}\n",
+         the static loadbang schedule\n",
         extra_word("pqsendarg.pd:5:15", 3)
     );
     let json = format!(
@@ -185,9 +177,9 @@ fn an_abstraction_receive_shows_the_queues_cause_at_the_send_in_the_instance() {
          \"message\":\"`r` (object 3): the word `c` after the name `jf` is ignored (Pd's `r` reads only its name)\",\
          \"notes\":[\"object 3 is [r jf c] at canvas position (20, 110)\",\"{inst}\"]}},\
          {{\"file\":\"pqsendarg.pd\",\"line\":4,\"column\":14,\"severity\":\"error\",\"code\":\"send-receive\",\
-         \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3] at canvas position (20, 80)\",\
+         \"message\":\"`s` (object 2): {SEND_ARG}\",\"notes\":[\"object 2 is [s jf 3 @hv_event] at canvas position (20, 80)\",\
          \"{inst}\",\"reached through `r` (object 3) at pqsendarg.pd:5:15: runtime / host input is outside the static \
-         loadbang schedule\"],\"help\":[\"{SEND_HELP}\",\"{HV_HELP}\"]}}]"
+         loadbang schedule\"]}}]"
     );
     refused_with(&d, &PD_MODES, &[], "pq_abs.pd", &text, &json);
 }
@@ -252,7 +244,7 @@ fn a_refusal_the_queue_gives_no_cause_for_keeps_the_static_diagnostic() {
 #[test]
 fn a_joined_cause_loses_its_stage_prefix_and_a_cause_on_the_same_box_changes_nothing() {
     let path = "pq_unit.pd";
-    let text = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3;\n\
+    let text = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 440;\n#X obj 20 80 s jf 3 @hv_event;\n\
                 #X obj 20 110 r jf c;\n#X obj 20 140 osc~;\n#X obj 20 170 dac~;\n#X connect 0 0 1 0;\n\
                 #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n";
     let (_, info) = pdlang_front::pdtree::load_patch_file_mode(
