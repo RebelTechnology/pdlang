@@ -1787,16 +1787,20 @@ fn names_meth_or_clear(patch: &Patch, src: usize, m: &str) -> bool {
 ///   ([`src_sends`]) gets its carriers (`sig~ 0` with [`SIGMETH_TAG`], one per [`SigMethRole`]), each feeding the
 ///   filter's inlet `nin + r`, and each such source gets an edge into every carrier: the control plan turns the
 ///   method into the carriers' values ([`sigmeth_act`]), the kernel the values into its state.
-/// * A `bp~` with such a source (`ft1` / `ft2`), or with a control edge into its q inlet 2, keeps its centre frequency
+/// * A `bp~` with such a source (`ft1` / `ft2`), with a control edge into its q inlet 2, or with control edges into its
+///   centre inlet 1 from sources of numbers ([`plain_float_inlet`]), keeps its centre frequency
 ///   and q in two carriers (`sig~`s holding its creation fc / q, feeding inlets 3 / 4; `BpFc` / `BpQ`): every control
 ///   edge into inlet 1 / 2 is re-pointed into the carrier's inlet 0, and each method source gets an edge into each
 ///   carrier's inlet 1 (Pd's `ft1` / `ft2` are the methods inlets 1 / 2 call). The kernel computes `sigbp_docoef` from
 ///   the two. A carrier nothing writes is left out (the kernel uses the creation value).
 /// * A `vcf~` with such a source (`ft1`) gets an added `[route ft1]` from it into its q inlet 2; an `osc~` / `phasor~`
-///   with a message box naming `ft1` ([`boxed_meths`]) one into its phase inlet 1.
+///   with a message box naming `ft1` ([`boxed_meths`]) one into its phase inlet 1. A `vcf~` whose q inlet 2 then has
+///   control edges keeps its q in a carrier (`VcfQ`, its creation q, feeding inlet 4) when [`vcf_q_carried`] holds:
+///   every control edge into inlet 2 is re-pointed into the carrier's inlet 0.
 /// * A `bp~` / `vcf~` with a message box naming `clear`, or a receive only `clear` reaches ([`receive_only_meth`]),
 ///   gets a count carrier (`ClearGen`, inlet 5 / 3), into which each such box is wired.
-/// * A `hip~` with a message box naming `ft1` keeps its cutoff in a carrier (`HipFc`, the creation cutoff, feeding
+/// * A `hip~` with a message box naming `ft1`, or with control edges into its cutoff inlet 1 from sources of numbers
+///   ([`plain_float_inlet`]), keeps its cutoff in a carrier (`HipFc`, the creation cutoff, feeding
 ///   inlet 2), into whose inlet 0 every control edge into the cutoff inlet 1 is re-pointed and into whose inlet 1 each
 ///   such box is wired; a `hip~` / `lop~` with a box naming `clear`, or a receive only `clear` reaches, gets a count
 ///   carrier (`ClearGen`, inlet 3 / 2).
@@ -1854,11 +1858,11 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
             })
             .cloned()
             .collect();
-        // `bp~`'s / `vcf~`'s `clear` count carrier (`ClearGen`, their last carrier), from each message box naming it;
-        // their `ft1` / `ft2` below only from the sources that may send those. The run-time queue drives a `vcf~`'s q
-        // inlet 2 only while nothing reaches an inlet past Pd's (`params::q_vcf_target`), so a `vcf~` with a control
-        // edge there keeps its `clear` ignored; a `bp~`'s fc floats then go through its `BpFc` carrier instead of the
-        // queue's fc cell (`params::q_bp_target`, the same rule).
+        // `bp~`'s / `vcf~`'s `clear` count carrier (`ClearGen`: `bp~`'s r 2, `vcf~`'s r 0), from each message box naming
+        // it; their `ft1` / `ft2` below only from the sources that may send those. The run-time queue drives a `vcf~`'s
+        // q cells (`params::q_vcf_target`) only while nothing reaches an inlet past Pd's, so a `vcf~` whose q its
+        // carrier does not take ([`vcf_q_ctl`]) keeps its `clear` ignored; a `bp~`'s fc floats then go through its
+        // `BpFc` carrier instead of the queue's fc cell (`params::q_bp_target`, the same rule).
         let mut cleared = false;
         let msrc = if matches!(n.name.as_str(), "bp~" | "vcf~") {
             let clear: Vec<&Edge> = msrc
