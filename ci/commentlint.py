@@ -31,13 +31,10 @@ Categories (each match fails the lint):
           planning repository, its evidence folders or its state folder
 
 Skipped (SKIP and FUNC_SKIP below, each entry with its reason):
-  whole files   this lint and its self-test, and the harness files the hvcc reference store keys by the hash of their whole text
-                (harness/refcache.py, the native and emcc routes' scripts and the C mains the routes link)
-  functions     in Python files, the module-level functions and classes the store keys by `inspect.getsource`
-                (each route's `code_key` / `refcache_code_inputs` / `gen_facts` list) and the functions that build
-                those keys: a finding inside such a definition (its decorators to its last line, the segment
-                `inspect.getsource` returns) is not reported. A comment edit there re-keys the store (every hvcc
-                reference is rebuilt), so those comments are cleaned together with a planned re-key.
+  whole files   this lint and its self-test
+  functions     in Python files, the module-level functions and classes FUNC_SKIP names (none today): a finding
+                inside such a definition (its decorators to its last line, the segment `inspect.getsource`
+                returns) is not reported.
 A FUNC_SKIP name that is no longer defined at module level in its file, or a listed file missing under a linted
 folder, is an error (exit 2), so the list follows renames instead of silently skipping nothing.
 
@@ -54,45 +51,15 @@ import tokenize
 # The roots the quick tier checks.
 SCOPE = ["crates", "src", "ci", "examples", "tests", "harness", "devx"]
 
-STORE_FILE = "in the hvcc reference store's keys as a whole file: a comment edit re-keys the store"
-STORE_FUNC = "in the hvcc reference store's keys by inspect.getsource: a comment edit re-keys the store"
-STORE_KEYFN = "builds an hvcc reference store key; cleaned with the keyed functions' re-key"
-
 # Files the lint does not read, each with its reason: (path or folder prefix ending in `/`, or a glob over one
 # folder's file names as `folder/*.ext`, reason).
 SKIP = [
     ("ci/commentlint.py", "this lint: its own docstring and patterns spell out what it rejects"),
     ("ci/test_commentlint.py", "the lint's self-test: it describes the cases it plants"),
-    ("harness/refcache.py", STORE_FILE),
-    ("harness/harness.py", STORE_FILE),
-    ("harness/emcc_oracle.py", STORE_FILE),
-    ("harness/render_driver.c", STORE_FILE),
-    ("harness/param_hv_main.c", STORE_FILE),
-    ("harness/midi_hv_main.c", STORE_FILE),
-    ("harness/midi_out_hv_main.c", STORE_FILE),
 ]
 
-# Module-level definitions the lint does not read, in Python files: (path, names, reason). The keyed names are
-# those the routes' key calls list (harness/fm_report.py `hvcc_probe_ref`, midi_vectors.py `midi_code_inputs`,
-# param_vectors.py `param_code_inputs` and `hvcc_desc_ref`, plib/plib_report.py `probe_ref`,
-# control_vectors.py `refcache_code_inputs`, sweep.py `gen_facts`).
-FUNC_SKIP = [
-    ("harness/control_vectors.py", ["run_hvcc", "judge_notifs", "TestCall", "_lines", "_no_core", "build_heavy",
-                                    "hvcc_emcc_trace", "_run", "hvcc_ctl_ref"], STORE_FUNC),
-    ("harness/control_vectors.py", ["refcache_code_inputs"], STORE_KEYFN),
-    ("harness/midi_vectors.py", ["run", "lines", "hvcc_c", "hvcc_native", "hvcc_emcc", "_midi_fresh",
-                                 "hvcc_midi_ref"], STORE_FUNC),
-    ("harness/midi_vectors.py", ["midi_code_inputs"], STORE_KEYFN),
-    ("harness/param_vectors.py", ["run_hvcc_pinned", "hvcc_build", "write_meta", "c_lit", "hvcc_emcc", "hvcc_seeds",
-                                  "seed_boxes_deep", "structural_seed_order", "pd_records", "_f32_nums", "f32",
-                                  "blocks_of", "decode_audio", "audio_raw", "pin_of", "_param_fresh", "hvcc_param_ref",
-                                  "_desc_fresh", "hvcc_desc_ref"], STORE_FUNC),
-    ("harness/param_vectors.py", ["param_code_inputs"], STORE_KEYFN),
-    ("harness/fm_report.py", ["hvcc_result", "_probe_fresh", "hvcc_probe_ref"], STORE_FUNC),
-    ("harness/plib/plib_report.py", ["_probe_fresh", "probe_ref"], STORE_FUNC),
-    ("harness/sweep.py", ["hvcc_dead_fmas", "hvcc_name_free"], STORE_FUNC),
-    ("harness/sweep.py", ["gen_facts"], STORE_KEYFN),
-]
+# Module-level definitions the lint does not read, in Python files: (path, names, reason).
+FUNC_SKIP = []
 
 # Folders never walked: build output and caches, by name anywhere, and the suite's output folders by path.
 PRUNE = {".git", "target", "__pycache__"}
