@@ -169,11 +169,31 @@ def known_classes():
         | hvcc_lib_classes() | HVCC_CLASSES
 
 
+def descriptor_library(folder, name):
+    """The library word of the descriptor `<folder>/<name>.desc` (its `library` line's first value), or None."""
+    try:
+        for line in open(os.path.join(folder, name + ".desc")):
+            t = line.split()
+            if len(t) >= 2 and t[0] == "library":
+                return t[1]
+    except OSError:
+        pass
+    return None
+
+
 def missing(patch, known, ext_path=None):
     """The (file, class) pairs of walk()'s unresolved classes that are not in `known` nor in the descriptors of the
-    folder `ext_path` (the patch's EXT_PATH argument, relative to the repository root)."""
-    extra = descriptor_classes(os.path.join(ROOT, ext_path)) if ext_path else set()
-    return [(f, c) for f, c in walk(patch)[1] if c not in known and c not in extra]
+    folder `ext_path` (the patch's EXT_PATH argument, relative to the repository root). A box `<lib>/<class>` is the
+    class of a descriptor `<class>` there whose library is `<lib>`, as pdlang reads it in libpd / pdlang mode
+    (docs/DESIGN-externals.md, the library prefix)."""
+    folder = os.path.join(ROOT, ext_path) if ext_path else None
+    extra = descriptor_classes(folder) if folder else set()
+
+    def described(c):
+        lib, _, cls = c.partition("/")
+        return c in extra or (folder and lib and cls in extra and descriptor_library(folder, cls) == lib)
+
+    return [(f, c) for f, c in walk(patch)[1] if c not in known and not described(c)]
 
 
 def row_patches(paths):

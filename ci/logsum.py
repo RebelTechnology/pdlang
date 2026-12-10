@@ -33,6 +33,8 @@ import sys
 
 VERDICT = re.compile(r"(: (PASS|FAIL)\b|tier: (PASS|FAIL)|SWEEP (PASS|FAIL)|^test result: |"
                      r"RESULT\s*: (PASS|FAIL)|^EXIT=|"
+                     # an externals leg's dry run (PDLANG_EXT_NO_PIN=1): its pin-skip line and its end line
+                     r"-ext: DRY|"
                      r"^pdcheck compat=|^refused only in |"  # pdcheck's tallies
                      # a finished report-only pdref run: its band counts and end line
                      r"^pdref summary: |^  banded by worst-channel |^  not banded: |"
