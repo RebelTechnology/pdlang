@@ -806,7 +806,8 @@ mod tests {
         fixtures();
         let lr = ext_class("lrshift~").unwrap();
         let ch = ext_class("choice").unwrap();
-        let cases: [(&str, Vec<(&ExtClass, &[f64])>, u32); 2] = [
+        type Boxes<'a> = Vec<(&'a ExtClass, &'a [f64])>;
+        let cases: [(&str, Boxes, u32); 2] = [
             (CHAIN, vec![(lr, &[16.0]), (lr, &[-5.0])], 0),
             (CHOICE, vec![(ch, &[])], 1),
         ];
