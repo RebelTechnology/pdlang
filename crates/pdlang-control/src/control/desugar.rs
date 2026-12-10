@@ -3958,7 +3958,9 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     if p.compat.follows_hvcc() {
         return symbolatom_hvcc(p);
     }
-    let p = trace::lower_pd_traces(&dial::lower_pd_dials(&drop_unfed_symbol_atoms(p, &unfed)));
+    let p = trace::lower_pd_traces(&dial::lower_pd_dials(&lower_pd_symbol_atoms(
+        drop_unfed_symbol_atoms(p, &unfed),
+    )));
     // `-fhost-gui` last: a listed `tgl` as Pd's toggle, a listed slider at its creation value, a listed `bng` counted
     // (a patch without one is unchanged).
     // Then the IEM GUIs' methods sent from a message box (`iemmeth`, a patch without one is unchanged).
@@ -4188,9 +4190,94 @@ fn drop_unfed_symbol_atoms(mut p: Patch, unfed: &[usize]) -> Patch {
     p
 }
 
+/// libpd / pdlang mode: each `symbolatom` whose outlet or send name is used, rewritten as Pd's symbol atom box
+/// (src/g_text.c `gatom_new`, `gatom_bang` at f009fd8d; docs/DESIGN-control-runtime.md section 19): a `symbol` box
+/// whose body is [`super::symvals::PD_SYMATOM_TAG`] (its expansion is [`super::symvals::PD_SYMATOM`]), a generated
+/// `send NAME` from its outlet for a send name (`pd_symbol` to the name's receivers; Pd gives the box no outlet then)
+/// and a generated `receive NAME` into its inlet for a receive name (`pd_bind` where the box is created; Pd gives it
+/// no inlet then), each tagged [`GUI_GEN_TAG`] with the box. A receive name nothing sends to was dropped before
+/// ([`drop_unfed_symbol_atoms`]). Left as it is (the class check refuses it,
+/// [`super::symvals::PD_SYMBOLATOM_REFUSAL`]): a box with neither an outgoing connection nor a send name (a display,
+/// the display-chain and inert passes' case), a name that is no plain symbol, a send name equal to its receive name
+/// (Pd's "atom with same send/receive name" post on every output), a connection into a box with a receive name or out
+/// of one with a send name, a port other than 0, and a box `-fhost-gui` lists. A patch without such a box is
+/// returned unchanged.
+fn lower_pd_symbol_atoms(patch: Patch) -> Patch {
+    let listed: HashSet<usize> = super::host::listed_gui_boxes()
+        .iter()
+        .filter_map(|b| b.node)
+        .collect();
+    let mut todo: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
+    for n in &patch.nodes {
+        if n.kind != NodeKind::Placeholder || n.name != "symbolatom" || listed.contains(&n.index) {
+            continue;
+        }
+        let tok = |i: usize| n.body.get(i).map(|s| s.as_str());
+        let (Ok(recv), Ok(send)) = (gui_name(tok(5), "-"), gui_name(tok(6), "-")) else {
+            continue;
+        };
+        let into = patch.edges.iter().filter(|e| e.dst_node == n.index);
+        let from = patch.edges.iter().filter(|e| e.src_node == n.index);
+        let has_in = into.clone().next().is_some();
+        let has_out = from.clone().next().is_some();
+        if (send.is_some() && send == recv)
+            || (recv.is_some() && has_in)
+            || (send.is_some() && has_out)
+            || !(has_out || send.is_some())
+            || into.clone().any(|e| e.dst_inlet != 0)
+            || from.clone().any(|e| e.src_outlet != 0)
+        {
+            continue;
+        }
+        todo.push((n.index, recv, send));
+    }
+    if todo.is_empty() {
+        return patch;
+    }
+    let mut p = patch;
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (i, recv, send) in todo {
+        let n = p
+            .nodes
+            .iter_mut()
+            .find(|n| n.index == i)
+            .expect("symbolatom");
+        n.kind = NodeKind::Object;
+        n.name = "symbol".to_string();
+        n.args.clear();
+        n.body = vec![super::symvals::PD_SYMATOM_TAG.to_string()];
+        for (class, name, out) in [("send", send, true), ("receive", recv, false)] {
+            let Some(name) = name else { continue };
+            p.nodes.push(Node {
+                index: next,
+                kind: NodeKind::Object,
+                name: class.to_string(),
+                args: vec![Arg::Sym(name)],
+                body: vec![
+                    GUI_GEN_TAG.to_string(),
+                    "symbolatom".to_string(),
+                    i.to_string(),
+                ],
+            });
+            let (src, dst) = if out { (i, next) } else { (next, i) };
+            p.edges.push(Edge {
+                src_node: src,
+                src_outlet: 0,
+                dst_node: dst,
+                dst_inlet: 0,
+            });
+            if let Some(m) = p.nesting.get(&i).cloned() {
+                p.nesting.insert(next, m);
+            }
+            next += 1;
+        }
+    }
+    p
+}
+
 /// hvcc mode: a `symbolatom` that survived the inert pass (it has a connection) is libs/pd/symbolatom.pd, a `__var`
 /// started as hash(`symbolatom`) (see [`HV_SYMATOM`]); pd2hv ignores its send / receive fields. The libpd / pdlang
-/// modes keep the placeholder, which they refuse.
+/// modes lower it as Pd's symbol atom box ([`lower_pd_symbol_atoms`]).
 fn symbolatom_hvcc(mut p: Patch) -> Patch {
     for n in p.nodes.iter_mut() {
         if n.kind == NodeKind::Placeholder && n.name == "symbolatom" {

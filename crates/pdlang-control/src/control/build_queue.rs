@@ -23,8 +23,8 @@ use super::{
     QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX,
     HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
     MIDI_IN_RECEIVERS, PD_LINE_CELLS, QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, SYMBOLATOM_REFUSAL,
-    TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
+    QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, TIMED_MS_REFUSAL,
+    TIMED_SR_FLOOR_HZ,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -960,9 +960,10 @@ fn bq_prechecks(patch: &Patch) -> Result<(), String> {
         if n.kind == NodeKind::Placeholder && n.name == "floatatom" {
             return Err(cerr(n, QUEUE_HOST_REFUSAL));
         }
-        // A symbolatom is not host input (hvcc wires no send / receive for it).
+        // A `symbolatom` left as a placeholder is one the pd modes' lowering does not take
+        // (`desugar::lower_pd_symbol_atoms`; hvcc mode rewrites every one).
         if n.kind == NodeKind::Placeholder && n.name == "symbolatom" {
-            return Err(cerr(n, SYMBOLATOM_REFUSAL));
+            return Err(cerr(n, super::symvals::PD_SYMBOLATOM_REFUSAL));
         }
     }
     Ok(())
