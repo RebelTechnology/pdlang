@@ -4947,8 +4947,12 @@ texts.
    steps the normal phase, so with a non-zero frequency the two end that tick at different phases.
 5. **Entry.** A control route (a `metro`, a `del`, ...) into the phase of an `osc~` whose frequency is a signal
    (`q_osc_phase_target`) takes the queue in the pd modes (`c63_queue_entry`); hvcc mode keeps the static schedule's
-   refusal. A `phasor~` with a signal frequency and a control phase edge is still refused: its signal-rate form
-   (`resolve.rs` `PhasorMode::Signal`) has no queue phase.
+   refusal. The same holds for a `phasor~` whose frequency is a signal (`q_phasor_phase_target`, the pd modes only):
+   the queue gives it `osc~`'s phase cells and the plan keeps its signal-rate form (`queue_signal_phasors`,
+   `PhasorMode::Signal`), whose phase word `apply_queue_phase` writes as `QPhase::PdPhasor`. A message box into its
+   frequency inlet 0 is taken too: a float there is Pd's scalar, unused beside the signal, and `ft1 <f>` reaches the
+   phase through the `[route ft1]` desugar.rs adds; any other message there is refused (`PD_PHASOR_INLET0_REFUSAL`).
+   hvcc mode keeps the refusal. Rows: `tests/cases/phsph.mk`.
 6. **Host sends.** Pd stamps a message with its logical time; libpd mode's `pdlang_host_send` (`queue_gen.rs`
    `QStmt::HostSend`) passes `print_ts()`, the time a `[print]` reports, as pdlang mode's does: a `metro 1` into an OWL
    output reports `@0.000, @1.000, @2.000, ...` as Pd does, not the tick starts. The reference machine (`queue.rs`)

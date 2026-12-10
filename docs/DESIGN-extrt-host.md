@@ -80,9 +80,9 @@ So a patch pays about half of the runtime's code but all of its state. The state
 
 ### 1.3 The pools one patch needs
 
-`-emit-header` gives, for a patch with externals, the pools its boxes need (`ExtClass::shim_pools`,
-`crates/pdlang-control/src/control/ext.rs:1148-1163`, written by `crates/pdlang-driver/src/driver/header.rs`).
-`externals/build.sh arm <dir> --shim-only --pools-from <header>` builds the runtime with exactly those values. These are
+`-emit-header` gives, for a patch with externals, the pools its boxes need (`ExtClass::extrt_pools`,
+`crates/pdlang-control/src/control/ext.rs`, written by `crates/pdlang-driver/src/driver/header.rs`).
+`externals/build.sh arm <dir> --extrt-only --pools-from <header>` builds the runtime with exactly those values. These are
 four patches compiled for `thumbv7em-none-eabihf`: three suite rows and one ELSE leg row (m2, m3; the headers are in the
 evidence's `headers/`):
 
@@ -107,7 +107,7 @@ memory (the descriptor's `heap_ctor`, allocated by the constructor), which a hos
   calls `pdlang_ext_set_print`, `pdlang_ext_failed` and `pdlang_ext_inert` (header.rs `EXT_HOST_BLOCK`). None of these is
   prefixed by `--symbol-prefix`.
 - **The host builds and orders it.** Per target, from the pdlang checkout that compiled the patch:
-  `externals/build.sh <target> <dir> --shim-only`. The host links the patch object, then the class libraries, then
+  `externals/build.sh <target> <dir> --extrt-only`. The host links the patch object, then the class libraries, then
   the runtime archive, in that order (docs/USER-GUIDE.md "C externals"; pdlang-cyclone `README.md` "Using the library").
 - **Nothing checks the match.** The descriptor format, the entry points and the pool sizes belong to one pdlang version.
   A runtime of another version links without complaint. A pool too small for the patch is found only at run time, when
@@ -152,7 +152,7 @@ let, clock), the object pool and the heap. Its size is the `--pools-from` state 
 p4 771,792 B on thumbv7em). The host allocates it like any other block, and `pdlang_init` (single-tier) puts it at its
 offset in the ctx.
 
-- **Sizing.** The compiler computes the bytes from the counts it already derives (`shim_pools`) and the runtime's record
+- **Sizing.** The compiler computes the bytes from the counts it already derives (`extrt_pools`) and the runtime's record
   sizes per target (1.1: they depend on the pointer width and on caps), so the compiler and the runtime must agree on
   the layout. Until the runtime is part of the compiler (section 3), that is a layout function mirrored in Rust, a test
   that compares it with the runtime's own `extrt_block_bytes(counts)` on each target, and the link-time version symbol of
@@ -286,7 +286,7 @@ Costs and risks to measure before building it:
   the compiler's process.
 - **Cortex-M with clang.** The arm runtime is built with `arm-none-eabi-gcc` today (`-Werror` because of a GCC-only
   `va_arg` trap, build.sh:137-138). As bitcode it is compiled by clang against newlib's headers. The suite's thumbv7em
-  link rows, `externals/test_pdshim_fmt.c` and the cyclone and ELSE legs must show that clang's build behaves the same.
+  link rows, `externals/test_extrt_fmt.c` and the cyclone and ELSE legs must show that clang's build behaves the same.
 - **libc imports.** `memset`, `memcpy`, `strcmp`, `setjmp` / `longjmp`, and on native and wasm32 `vsnprintf` become
   imports of the patch object. Every host links a libc already.
 - **The module's globals.** The current-state pointer and `K` become globals of the patch object, which changes
@@ -328,7 +328,7 @@ Steps (each one outcome; the files it changes; its check):
 | E1 | A runtime of another version does not link (R1) | `crates/pdlang-codegen/src/lower/unit/ext.rs` (the import in `pdlang_init`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_IMPORTS`), `externals/extrt/extrt.c`, `docs/STATE-ABI.md` | a codegen unit test: the IR of a patch with externals references `pdlang_extrt_abi_1` and that of a patch without none does; `tests/tools/extlib.sh`: the patch linked with a runtime built `-DEXTRT_ABI=0` fails naming the symbol; the suite's externals rows and both externals legs pass |
 | E2 | The runtime's state is reached through a pointer, with no behaviour change | `externals/extrt/extrt.c` | `make -C tests extlib` (`test_*.c`), the suite's externals and `EXT_LIB` rows and `cyclone-ext` / `else-ext` pass unchanged; arm `S` of `extrt.o` within 64 B of 80,784 |
 | E3 | The runtime lays out its per-ctx state in a block it is given, and refuses a block too small by name | `externals/extrt/extrt.c`, `externals/test_extrt_init.c` (new case) | a host-given block of `extrt_block_bytes(counts)` runs `bob~` with nothing posted; one 16 B smaller posts the block and its size and counts 1 in `pdlang_ext_failed()` |
-| E4 | The compiler emits the `externals` block (M1) and passes it on every `pdlang_ext_*` call; the static pools and `--pools-from` go | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-codegen/src/lower/rt.rs` (the block), `crates/pdlang-control/src/control/ext.rs` (`shim_pools` to a layout in bytes per target), `crates/pdlang-driver/src/driver/header.rs`, `externals/extrt/extrt.c`, `externals/build.sh`, `externals/ext_pool_check.sh`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/DESIGN-externals.md` 1.1a, `docs/USER-GUIDE.md` | the compiler's block size equals the runtime's `extrt_block_bytes` on native, wasm32 and thumbv7em for p1-p4 of 1.3; arm `.bss` of `extrt.o` under 2,048 B (the pointer, `K`, the builtin symbols); `examples/check_example.py` renders a patch with externals flat and with placed blocks bit for bit equal; the suite (`tests` leg), both externals legs and `plibpd-gate` pass; the hvcc-mode irdiff `differing=0` |
+| E4 | The compiler emits the `externals` block (M1) and passes it on every `pdlang_ext_*` call; the static pools and `--pools-from` go | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-codegen/src/lower/rt.rs` (the block), `crates/pdlang-control/src/control/ext.rs` (`extrt_pools` to a layout in bytes per target), `crates/pdlang-driver/src/driver/header.rs`, `externals/extrt/extrt.c`, `externals/build.sh`, `externals/ext_pool_check.sh`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/DESIGN-externals.md` 1.1a, `docs/USER-GUIDE.md` | the compiler's block size equals the runtime's `extrt_block_bytes` on native, wasm32 and thumbv7em for p1-p4 of 1.3; arm `.bss` of `extrt.o` under 2,048 B (the pointer, `K`, the builtin symbols); `examples/check_example.py` renders a patch with externals flat and with placed blocks bit for bit equal; the suite (`tests` leg), both externals legs and `plibpd-gate` pass; the hvcc-mode irdiff `differing=0` |
 | E5 | Each instance heap of 1 KiB or more is a block of its own (M2) | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `externals/extrt/extrt.c` (a heap per instance), `docs/STATE-ABI.md` | p4's block table lists a heap block of 768,080 B and an `externals` block of about 3.7 KB; `pel_s_comb_rev` renders the same with that block placed apart; the `ext-heap-cap` probe posts and drops as before |
 | E6 | Two ctxs with externals run in one process | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
 | E7 | Measured: the runtime as bitcode linked into a module works on each target | none in the tree: a scratch spike (or `research/extrt-embed/`) | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |

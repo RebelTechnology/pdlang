@@ -322,6 +322,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A control-only vanilla signal binop inlet becomes a `var` (pd2hv; `fc` var = the arg), queued value applied before its sample | PASS |
 | A queued value into `osc~`'s frequency updates the increment and keeps the phase | PASS |
 | A phase into `phasor~`'s inlet 1 (constant or run-time) and its frequency from any queue route (`t`, `metro`, `del`, a receive) | PASS |
+| A run-time phase (a float, or `ft1` into inlet 0) into a signal-frequency `phasor~` on the pd modes' queue (Pd's `phasor_ft1`) | PASS |
 | `clip~` thresholds from control messages: hvcc's `min~` / `max~` pair in hvcc mode, a value cell per bound into Pd's `CLIP_DO` in the pd modes | PASS |
 | A fed `lop~` / `hip~` / `bp~` / `biquad~` / `clip~` with a symbol argument: hvcc's never-fired chain's init coefficients, a symbol `clip~` bound 0 | PASS |
 | Signal fan-in into `delwrite~` summed in hvcc's cascade order (also with a `delread~` feedback source) | PASS |
@@ -682,6 +683,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An infinite `del` time on the timed path (libpd / pdlang): never fires, as Pd's clock; a later finite time re-arms it | PASS |
 | A timed timestamp reaching 2^32 samples, an infinite `pipe` time or a NaN `del` time on the timed path (libpd / pdlang) | refused |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
+| `value` `v` in libpd / pdlang mode with only loadbang-time inputs on the static loadbang schedule; a run-time input keeps the queue | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
 | `bag` in libpd / pdlang mode: a creation flag other than `-u` is Pd's plain bag, without its `unknown flag` post | PASS |
