@@ -1,6 +1,6 @@
 /* test_extrt_keep.c: the externals runtime's setup pool and a heap past 64 KiB, over several starts in one process.
  *
- * A compiled patch calls pdlang_ext_start_block, pdlang_ext_set_heap and each class's setup again at every start. A table a class
+ * A compiled patch calls pdlang_ext_start_block, each class's setup and pdlang_ext_heap again at every start. A table a class
  * setup makes once and caches in a static (ELSE's buffer.c `init_sine_table`: `if (sintable) return;`) must still hold its
  * values at the second start, when the setup returns without allocating: the setup pool is kept across starts. A setup
  * that allocates at every start gets its first block back, so the pool does not fill. The test builds the runtime into
@@ -65,7 +65,8 @@ static void grab_setup(void)
 }
 
 /* the counts of the block each start lays the state out in, as a compiled patch's pdlang_init passes them: a heap of
- * 256 KiB (tab~'s 160,000 B and the set_heap below), room for the two classes and their instances */
+ * 256 KiB (holding tab~'s instance heap below, its 160,000 B and room to spare), room for the two classes and their
+ * instances */
 static const struct pdlang_ext_counts counts = {1 << 18, 4096, 4, 8, 4, 8, 4, 2, 256, 4096, 160};
 static unsigned char block[(1 << 18) + 65536] __attribute__((aligned(16)));
 
@@ -83,8 +84,8 @@ int main(void)
     check(extrt_block_bytes(&counts) <= sizeof block, "the test's block holds extrt_block_bytes of its counts");
     for (run = 0; run < 3; run++) {
         check(pdlang_ext_start_block(block, extrt_block_bytes(&counts), &counts, 48000), "the runtime starts on the block");
-        pdlang_ext_set_heap(BIGN * sizeof(double) + 4096);
         check(pdlang_ext_setup(tab_tilde_setup) && pdlang_ext_setup(grab_setup), "the setups run");
+        pdlang_ext_heap(0, BIGN * sizeof(double) + 4096);
         k = pdlang_ext_new_floats("tab~", 0, 0, "c", "s");
         check(k == 0 && pdlang_ext_new_floats("grab", 0, 0, "c", "") == 1, "tab~ (160,000 B of heap) and grab are created");
         memset(out, 0, sizeof out);

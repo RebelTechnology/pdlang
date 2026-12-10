@@ -1,5 +1,5 @@
 /* test_extrt_fmt.c: the formatter of the externals runtime's Cortex-M build (extrt.c under -DEXTRT_NO_STDIO) against the
- * host's vsnprintf, and the runtime's refusal of a patch whose externals need more heap than the library holds.
+ * host's vsnprintf, and the runtime's refusal of an instance heap the patch's externals block does not hold.
  *
  *   cc -O1 -I externals/include -o test_extrt_fmt externals/test_extrt_fmt.c -lm && ./test_extrt_fmt
  *
@@ -10,8 +10,9 @@
  *  - a grid of integers and strings, and of the conversions and widths of the integer formats,
  *  - doubles: the values the classes print (|x| < 1e9) at six decimals and at `%5.2f`, then the whole double range (random
  *    bit patterns, denormals, ties, inf, nan, -0.0) at `%f %e %g` and precisions up to the formatter's 40.
- * Also: a buffer of any size is terminated and never written past, and `pdlang_ext_set_heap` past the pool posts once and is
- * counted by `pdlang_ext_failed`. Exit status 0 when every check holds. */
+ * Also: a buffer of any size is terminated and never written past, and an instance heap (`pdlang_ext_heap`) past the
+ * block's heap table, or a heap block at an address 16 does not divide, posts once and is counted by `pdlang_ext_failed`.
+ * Exit status 0 when every check holds. */
 #ifndef EXTRT_NO_STDIO
 #define EXTRT_NO_STDIO 1
 #endif
@@ -239,8 +240,10 @@ int main(void)
         if (strcmp(a, b)) report("%.60f", b, a);
     }
 
-    /* pdlang_ext_set_heap past the pool: one post, one count; at the pool's size, none. The runtime starts on a block of
-     * the counts' extrt_block_bytes, as a compiled patch's does, with a heap of HEAP bytes. */
+    /* pdlang_ext_heap past the block's heap table: one post, one count; the heaps that fill it exactly, none. The runtime
+     * starts on a block of the counts' extrt_block_bytes, as a compiled patch's does, with a heap table of HEAP bytes,
+     * which two instance heaps of HEAP - 16 and 16 bytes fill; a third heap of 1 byte (16 once rounded) is past it. A heap
+     * block of its own at an address 16 does not divide is refused the same way. */
     {
         enum { HEAP = 4096 };
         static const struct pdlang_ext_counts n = {HEAP, 256, 1, 1, 1, 1, 1, 1, 16, 256, 16};
@@ -252,19 +255,26 @@ int main(void)
             fails++;
             printf("the runtime did not start on a block of %lu bytes\n", (unsigned long)extrt_block_bytes(&n));
         }
-        pdlang_ext_set_heap(HEAP);
+        pdlang_ext_heap(0, HEAP - 16);
+        pdlang_ext_heap(0, 16);
         checks++;
-        if (nlines != 0 || pdlang_ext_failed() != 0) { fails++; printf("set_heap at the pool size posted or failed (%d lines, failed %d)\n", nlines, pdlang_ext_failed()); }
-        pdlang_ext_set_heap(HEAP + 1);
-        snprintf(want, sizeof want, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu",
-            (unsigned)HEAP + 1, (unsigned long)HEAP);
+        if (nlines != 0 || pdlang_ext_failed() != 0) { fails++; printf("heaps that fill the table posted or failed (%d lines, failed %d)\n", nlines, pdlang_ext_failed()); }
+        pdlang_ext_heap(0, 1);
+        snprintf(want, sizeof want, "pdlang: the patch's externals need %lu bytes of heap, the externals block holds %lu",
+            (unsigned long)HEAP + 16, (unsigned long)HEAP);
         checks++;
         if (nlines != 1 || strcmp(lines[0], want) || pdlang_ext_failed() != 1) {
             fails++;
-            printf("set_heap past the pool: %d lines, first \"%s\", failed %d; wanted one line \"%s\" and failed 1\n", nlines, lines[0],
+            printf("pdlang_ext_heap past the table: %d lines, first \"%s\", failed %d; wanted one line \"%s\" and failed 1\n", nlines, lines[0],
                 pdlang_ext_failed(), want);
-        } else printf("set_heap(%u) past the %lu-byte pool: 1 post \"%s\", pdlang_ext_failed() = 1\n", (unsigned)HEAP + 1,
+        } else printf("pdlang_ext_heap(0, 1) past the %lu-byte heap table: 1 post \"%s\", pdlang_ext_failed() = 1\n",
             (unsigned long)HEAP, lines[0]);
+        pdlang_ext_heap(block + sizeof block - 1032, 1024);
+        checks++;
+        if (nlines != 2 || strcmp(lines[1], "pdlang: the heap block of 1024 bytes is not at an address 16 divides") || pdlang_ext_failed() != 2) {
+            fails++;
+            printf("a heap block at an address 16 does not divide: %d lines, failed %d\n", nlines, pdlang_ext_failed());
+        }
     }
 
     printf("test_extrt_fmt: %ld checks, %ld failures\n", checks, fails);

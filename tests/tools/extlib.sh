@@ -14,8 +14,8 @@
 #    pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert. A block of exactly
 #    extrt_block_bytes(counts) runs bob~ and nothing past it is written; a block 16 bytes smaller is refused with one
 #    post naming the block's size and the size needed, pdlang_ext_failed() is 1, and nothing is written to it.
-#    The same calls, which begin with pdlang_extrt_abi_1 as pdlang_init's do, fail to link with a runtime of another ABI
-#    version (built -DEXTRT_ABI=0), the linker naming pdlang_extrt_abi_1. `externals/build.sh --pools-from`, an option
+#    The same calls, which begin with pdlang_extrt_abi_2 as pdlang_init's do, fail to link with a runtime of another ABI
+#    version (built -DEXTRT_ABI=1), the linker naming pdlang_extrt_abi_2. `externals/build.sh --pools-from`, an option
 #    the library no longer has, is a usage error (exit 2) naming the patch's externals block.
 # 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
 #    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and its runtime object holds no
@@ -106,17 +106,17 @@ for v in block short; do
 done
 ok "pdlang_init's calls on a host's block of extrt_block_bytes(counts) post nothing and fail nothing; on one 16 bytes smaller the block is refused with one post, counted, nothing written"
 
-# A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_1 first, as pdlang_init of a patch with
-# externals does, so its link with a runtime built -DEXTRT_ABI=0 (which defines pdlang_extrt_abi_0 only) fails naming it.
-"${CC:-cc}" -std=c99 -O1 -I "$ext/include" -DEXTRT_ABI=0 -c "$ext/extrt/extrt.c" -o "$w/init_extrt_abi0.o" \
-  > "$w/test_extrt_abi0.cc.log" 2>&1 || { cat "$w/test_extrt_abi0.cc.log"; fail "externals/extrt/extrt.c -DEXTRT_ABI=0 does not compile"; }
-"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_abi0" "$ext/test_extrt_init.c" "$w/init_extrt_abi0.o" "$w/init_bob.o" -lm \
-  > "$w/test_extrt_abi0.ld.log" 2>&1
+# A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_2 first, as pdlang_init of a patch with
+# externals does, so its link with a runtime built -DEXTRT_ABI=1 (which defines pdlang_extrt_abi_1 only) fails naming it.
+"${CC:-cc}" -std=c99 -O1 -I "$ext/include" -DEXTRT_ABI=1 -c "$ext/extrt/extrt.c" -o "$w/init_extrt_abi1.o" \
+  > "$w/test_extrt_abi1.cc.log" 2>&1 || { cat "$w/test_extrt_abi1.cc.log"; fail "externals/extrt/extrt.c -DEXTRT_ABI=1 does not compile"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_abi1" "$ext/test_extrt_init.c" "$w/init_extrt_abi1.o" "$w/init_bob.o" -lm \
+  > "$w/test_extrt_abi1.ld.log" 2>&1
 rc=$?
-[ "$rc" != 0 ] && grep -q 'pdlang_extrt_abi_1' "$w/test_extrt_abi0.ld.log" \
-  || { cat "$w/test_extrt_abi0.ld.log"; fail "linking a patch's calls with a runtime built -DEXTRT_ABI=0 gave exit $rc, not a failure naming pdlang_extrt_abi_1"; }
-grep -m 1 'pdlang_extrt_abi_1' "$w/test_extrt_abi0.ld.log"
-ok "a runtime of another ABI version (-DEXTRT_ABI=0) does not link with a patch's calls: the linker names pdlang_extrt_abi_1"
+[ "$rc" != 0 ] && grep -q 'pdlang_extrt_abi_2' "$w/test_extrt_abi1.ld.log" \
+  || { cat "$w/test_extrt_abi1.ld.log"; fail "linking a patch's calls with a runtime built -DEXTRT_ABI=1 gave exit $rc, not a failure naming pdlang_extrt_abi_2"; }
+grep -m 1 'pdlang_extrt_abi_2' "$w/test_extrt_abi1.ld.log"
+ok "a runtime of another ABI version (-DEXTRT_ABI=1) does not link with a patch's calls: the linker names pdlang_extrt_abi_2"
 
 # The library has no per-patch pools: an old `--pools-from` is a usage error naming what replaced it.
 printf '%s\n' '/* a header */' > "$w/old_pools.h"

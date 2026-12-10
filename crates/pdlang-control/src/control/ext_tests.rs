@@ -1062,7 +1062,8 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
         "heap_bytes=16 obj_bytes=64 classes=1 methods=2 inst=1 lets=1 sig=1 clocks=1"
     );
     // two `bob~` (176 B, six table methods, three signal inlets and a signal outlet), `choice 3` (heap 16 + 16384, its
-    // `list` a slot) and `pfxpeakamp~ 10` (88 B rounded to 96, an `ft1` inlet, a clock)
+    // `list` a slot: a heap block of its own, not in the externals block's heap) and `pfxpeakamp~ 10` (88 B rounded to
+    // 96, an `ft1` inlet, a clock)
     let (bob, choice, peak) = (class("bob~"), class("choice"), class("pfxpeakamp~"));
     assert_eq!(
         (
@@ -1074,23 +1075,48 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     );
     assert_eq!(
         pools(&[(bob, &[]), (bob, &[]), (choice, &[3.0]), (peak, &[10.0])]),
-        "heap_bytes=16400 obj_bytes=512 classes=3 methods=6 inst=4 lets=5 sig=4 clocks=1"
+        "heap_bytes=16 obj_bytes=512 classes=3 methods=6 inst=4 lets=5 sig=4 clocks=1"
     );
-    // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, rounded up to 16416; without its argument it is an error
+    assert_eq!(choice.instance_heap(&[3.0]), Ok(16400));
+    assert!(ExtClass::heap_is_block(16400));
+    // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, a block of its own; without its argument it is an error
     let affine = parse_descriptor(&with_line(
         &text_of("choice"),
         "heap_ctor",
         "heap_ctor arg0 * 4 + 8",
     ))
     .unwrap();
-    assert!(pools(&[(&affine, &[3.0])]).starts_with("heap_bytes=16416 obj_bytes=64 "));
+    assert_eq!(affine.instance_heap(&[3.0]), Ok(16404));
+    assert!(pools(&[(&affine, &[3.0])]).starts_with("heap_bytes=16 obj_bytes=64 "));
     let e = ExtClass::extrt_counts(&[(&affine, &[])], ExtClass::EXTRT_NATIVE).unwrap_err();
     assert!(e.contains("creation argument 0 is missing"), "{}", e);
+    // heaps below 1 KiB stay in the externals block, each rounded up to 16 there: 3 * 4 + 8 = 20 and 5 * 4 + 8 = 28,
+    // 32 bytes each; 1,023 bytes stay (1,024 once rounded), 1,024 are a block of their own
+    let small = parse_descriptor(&with_line(
+        &with_line(&text_of("choice"), "heap_ctor", "heap_ctor arg0 * 4 + 8"),
+        "heap_msg",
+        "heap_msg 0",
+    ))
+    .unwrap();
+    assert!(
+        pools(&[(&small, &[3.0]), (&small, &[5.0])]).starts_with("heap_bytes=64 obj_bytes=128 ")
+    );
+    let bytes = parse_descriptor(&with_line(
+        &with_line(&text_of("choice"), "heap_ctor", "heap_ctor arg0 * 1"),
+        "heap_msg",
+        "heap_msg 0",
+    ))
+    .unwrap();
+    assert_eq!(bytes.instance_heap(&[1023.0]), Ok(1023));
+    assert_eq!(bytes.instance_heap(&[1024.0]), Ok(1024));
+    assert!(!ExtClass::heap_is_block(1023) && ExtClass::heap_is_block(1024));
+    assert!(pools(&[(&bytes, &[1023.0]), (&small, &[3.0])]).starts_with("heap_bytes=1056 "));
+    assert!(pools(&[(&bytes, &[1024.0]), (&small, &[3.0])]).starts_with("heap_bytes=32 "));
 }
 
 /// The externals block's counts take the pools and the target library's symbol, character and chain counts, and its
 /// size is the runtime's `extrt_block_bytes` of them: `lrshift~` and `bob~` (tests/patches/externals/p250_e_lrshiftbob.pd)
-/// on thumbv7em is 4,224 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E3, measured"); its native and
+/// on thumbv7em is 4,272 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E5, measured"); its native and
 /// wasm32 sizes are the runtime's of the same counts (`make -C tests extlib` compares all three); an empty table adds
 /// no padding past the header.
 #[test]
@@ -1102,7 +1128,7 @@ fn the_externals_block_is_the_runtimes_layout_of_the_counts() {
         [16, 240, 2, 6, 2, 2, 4, 1, 128, 1024, 24],
         "the pools of design 1.3, then the arm library's three"
     );
-    assert_eq!(arm.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4224);
+    assert_eq!(arm.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4272);
     let native = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_NATIVE).unwrap();
     assert_eq!(&native.values()[8..], &[256, 4096, 160]);
     assert_eq!(
@@ -1126,9 +1152,9 @@ fn the_externals_block_is_the_runtimes_layout_of_the_counts() {
         sym_chars: 0,
         chain_words: 0,
     };
-    // the header alone: 192 B on the 32-bit targets (`extrt_refused`), 288 B on LP64
-    assert_eq!(zero.block_bytes(ExtClass::EXTRT_THUMBV7EM), 192);
-    assert_eq!(zero.block_bytes(ExtClass::EXTRT_NATIVE), 288);
+    // the header alone: 208 B on the 32-bit targets (`extrt_refused`), 320 B on LP64
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_THUMBV7EM), 208);
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_NATIVE), 320);
 }
 
 /// A selector the descriptor cannot write as it is, empty (`gensym("")`, ELSE's separate) or holding a byte that is

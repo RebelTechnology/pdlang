@@ -50,7 +50,10 @@ const KEYS: [&str; 17] = [
     "sends",
 ];
 
-/// The only `pd` line the runtime accepts: the Pd release and commit the runtime's `m_pd.h` is, and the runtime ABI version.
+/// The only `pd` line the runtime accepts: the Pd release and commit the runtime's `m_pd.h` is, and the version of the
+/// runtime's introspection the descriptor was measured with (`-DEXTRT_DESCRIBE`, `harness/ext_descgen.py`). It is not
+/// the entry-point ABI a compiled patch links against (`EXTRT_ABI`, `externals/extrt/extrt.c`), which moves with the
+/// calls `pdlang_init` makes while the measurements stay valid.
 const PD_LINE: &str = "0.56-5 f009fd8d extrt 1";
 
 /// An argument type `class_new` was given for the constructor (`src/m_class.c`, `pd_typedmess`).
@@ -1145,6 +1148,24 @@ impl ExtClass {
             .count()
     }
 
+    /// The heap of one box of the class with the float creation arguments `args`, in bytes: `heap_ctor` for those
+    /// arguments plus `heap_msg`, the most the runtime lets the instance allocate (`pdlang_ext_heap`,
+    /// `externals/extrt/extrt.c`). An error when the heap rule cannot be evaluated for the arguments.
+    pub fn instance_heap(&self, args: &[f64]) -> Result<u64, String> {
+        let args: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
+        Ok(u64::from(self.heap_ctor_bytes(&args)?) + u64::from(self.heap_msg))
+    }
+
+    /// An instance heap of this many bytes or more is a block of the ctx's block table of its own (`externals <class>
+    /// <k> heap`, docs/STATE-ABI.md "C externals as units"), so a host can place it apart from the `externals` block:
+    /// 1 KiB, the size from which the ctx gives any slot a block of its own (docs/DESIGN-memory.md 2.1).
+    pub const HEAP_BLOCK_MIN: u64 = 1024;
+
+    /// Is an instance heap of `bytes` ([`ExtClass::instance_heap`]) a block of its own ([`ExtClass::HEAP_BLOCK_MIN`])?
+    pub fn heap_is_block(bytes: u64) -> bool {
+        bytes >= Self::HEAP_BLOCK_MIN
+    }
+
     /// The targets of [`ExtClass::extrt_counts`] and `ExtrtCounts::block_bytes`, by the name a caller outside this
     /// module uses.
     pub const EXTRT_NATIVE: ExtrtTarget = ExtrtTarget::Native;
@@ -1155,8 +1176,9 @@ impl ExtClass {
     /// patch whose external boxes are `boxes`, each its class and its float creation arguments, built for `target`.
     /// The first eight are computed from the descriptors (docs/DESIGN-externals.md 1.1a):
     ///
-    /// - `heap_bytes`: the boxes' heaps added (`heap_ctor` for the box's arguments, plus `heap_msg`), the sum
-    ///   `pdlang_ext_set_heap` is given, rounded up to the heap's 16-byte unit and at least 16;
+    /// - `heap_bytes`: the heaps the externals block holds, each box's [`ExtClass::instance_heap`] below
+    ///   [`ExtClass::HEAP_BLOCK_MIN`] rounded up to the heap's 16-byte unit (the bytes `pdlang_ext_heap` takes from the
+    ///   block for it), added, at least 16; a heap of `HEAP_BLOCK_MIN` or more is a block of its own;
     /// - `obj_bytes`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
     /// - `classes`, `inst`: the patch's classes (one `class_new` per setup) and boxes;
     /// - `lets`: the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added;
@@ -1177,8 +1199,10 @@ impl ExtClass {
         let (mut methods, mut sig) = (0u64, 0u64);
         let mut classes: Vec<&str> = Vec::new();
         for (cls, args) in boxes {
-            let args: Vec<Arg> = args.iter().map(|v| Arg::Num(*v)).collect();
-            heap += u64::from(cls.heap_ctor_bytes(&args)?) + u64::from(cls.heap_msg);
+            let h = cls.instance_heap(args)?;
+            if !Self::heap_is_block(h) {
+                heap += round16(h);
+            }
             obj += round16(u64::from(cls.size));
             if !classes.contains(&cls.name.as_str()) {
                 classes.push(cls.name.as_str());
@@ -1195,7 +1219,7 @@ impl ExtClass {
             ExtrtTarget::Thumbv7em => (128, 1024, 24),
         };
         let n = ExtrtCounts {
-            heap_bytes: round16(heap).max(16),
+            heap_bytes: heap.max(16),
             obj_bytes: obj.max(16),
             classes: (classes.len() as u64).max(1),
             methods: methods.max(1),
@@ -1253,11 +1277,11 @@ pub struct ExtrtCounts {
 /// thumbv7em (both ILP32, an 8-aligned `double`) agree record for record. `make -C tests extlib` compares the blocks
 /// these give with the runtime's own `extrt_block_bytes` on each target.
 const EXTRT_RECORDS_LP64: [(u64, u64); 11] = [
-    (288, 8),
+    (320, 8),
     (48, 8),
     (104, 8),
     (24, 8),
-    (88, 8),
+    (120, 8),
     (72, 8),
     (8, 8),
     (8, 8),
@@ -1266,11 +1290,11 @@ const EXTRT_RECORDS_LP64: [(u64, u64); 11] = [
     (32, 8),
 ];
 const EXTRT_RECORDS_ILP32: [(u64, u64); 11] = [
-    (192, 8),
+    (208, 8),
     (40, 8),
     (64, 4),
     (16, 4),
-    (64, 4),
+    (80, 4),
     (48, 4),
     (4, 4),
     (4, 4),

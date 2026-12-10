@@ -170,7 +170,7 @@ int main(void)
     check(k >= 0 && !pdlang_ext_inert(k) && pdlang_ext_failed() == 0 && nlines == 0,
         "a constructor that returns its second object makes a live instance with its descriptor's lets");
     check(k >= 0 && ((t_twice *)S.insts[k].obj)->x_n == 2 && (unsigned char *)S.insts[k].obj >= S.heap
-        && (unsigned char *)S.insts[k].obj < S.heap + S.heap_limit, "the instance is the returned object, from the heap");
+        && (unsigned char *)S.insts[k].obj < S.heap + S.h.limit, "the instance is the returned object, from the heap");
     pdlang_ext_describe(k, desc, sizeof desc);
     {
         char hi[64];
@@ -219,30 +219,30 @@ int main(void)
         S.frame = 0;
         unsigned char *a = (unsigned char *)pdlang_ext_malloc(10), *b;
         int z = 1, kept = 1, i;
-        size_t used = S.heap_used;
-        check(a >= S.heap && a < S.heap + S.heap_limit && used == 32, "malloc(10): a block of the heap, with its size header");
+        size_t used = S.h.used;
+        check(a >= S.heap && a < S.heap + S.h.limit && used == 32, "malloc(10): a block of the heap, with its size header");
         for (i = 0; i < 10; i++) { z &= a[i] == 0; a[i] = (unsigned char)(i + 1); }
         check(z, "the block is zeroed");
         a = (unsigned char *)pdlang_ext_realloc(a, 100);
         for (i = 0; i < 10; i++) kept &= a[i] == i + 1;
-        check(kept && S.heap_used == 128, "realloc to 100 bytes keeps the contents, the heap holds 112 + 16 bytes");
+        check(kept && S.h.used == 128, "realloc to 100 bytes keeps the contents, the heap holds 112 + 16 bytes");
         b = (unsigned char *)pdlang_ext_calloc(4, 8);
-        check(b && S.heap_used == 128 + 48, "calloc(4, 8): 32 bytes and the header");
+        check(b && S.h.used == 128 + 48, "calloc(4, 8): 32 bytes and the header");
         pdlang_ext_free(a);
         pdlang_ext_free(b);
         pdlang_ext_free(0);
-        check(S.heap_used == 0, "free gives every block back; free(0) does nothing");
+        check(S.h.used == 0, "free gives every block back; free(0) does nothing");
         a = (unsigned char *)pdlang_ext_realloc(0, 5);
-        check(a && S.heap_used == 32, "realloc(0, n) is malloc(n)");
+        check(a && S.h.used == 32, "realloc(0, n) is malloc(n)");
         pdlang_ext_free(a);
         nlines = 0;
         pdlang_ext_free(a);
-        check(nlines == 1 && !strcmp(lines[0], "pdlang: ?: free of a block malloc did not make, call abandoned") && S.heap_used == 0,
+        check(nlines == 1 && !strcmp(lines[0], "pdlang: ?: free of a block malloc did not make, call abandoned") && S.h.used == 0,
             "a second free of a block is refused with a post, the heap untouched");
         b = (unsigned char *)getbytes(64);
         nlines = 0;
         check(pdlang_ext_realloc(b, 128) == 0 && nlines == 1 && strstr(lines[0], "realloc of a block malloc did not make")
-            && S.heap_used == 64, "realloc of a block getbytes made is refused with a post, the block kept");
+            && S.h.used == 64, "realloc of a block getbytes made is refused with a post, the block kept");
         freebytes(b, 64);
     }
 

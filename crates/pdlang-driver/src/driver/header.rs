@@ -28,7 +28,8 @@
 //! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it. The
 //! block also names the ctx's block of the runtime's state (`PDLANG_EXT_BLOCK`) and the counts it is
 //! laid out for (`PDLANG_EXT_COUNTS`, read from the module's `pdlang_ext_new_floats` calls and the
-//! descriptors: `ExtClass::extrt_counts`).
+//! descriptors: `ExtClass::extrt_counts`), and each instance heap that is a block of its own
+//! (`PDLANG_EXT_HEAP_BLOCKS`, the blocks named `externals <class> <k> heap`).
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValueEnum, InstructionOpcode, InstructionValue};
@@ -252,8 +253,8 @@ const TABLE: &[Entry] = &[
 /// runtime defines (`externals/extrt/extrt.c`), without Pd's headers.
 const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
-        "pdlang_extrt_abi_1",
-        "void pdlang_extrt_abi_1(void);",
+        "pdlang_extrt_abi_2",
+        "void pdlang_extrt_abi_2(void);",
         "The runtime's ABI version (does nothing; called first by pdlang_init): a runtime of another version does not define it, so the link fails naming it.",
     ),
     (
@@ -262,14 +263,14 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Starts the externals runtime for a ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_1).",
     ),
     (
-        "pdlang_ext_set_heap",
-        "void pdlang_ext_set_heap(unsigned bytes);",
-        "Limits the externals runtime's heap to the bytes the patch's control externals need.",
-    ),
-    (
         "pdlang_ext_setup",
         "int pdlang_ext_setup(void (*setup)(void));",
         "Runs one class's setup function (its <class>_setup symbol).",
+    ),
+    (
+        "pdlang_ext_heap",
+        "void pdlang_ext_heap(void *mem, unsigned bytes);",
+        "Gives the next box created its own heap of bytes: a block of the ctx (the block `externals <class> <k> heap`) from 1 KiB, else NULL, the next bytes of the externals block's heap.",
     ),
     (
         "pdlang_ext_new_floats",
@@ -472,20 +473,42 @@ fn ext_counts(module: &Module, triple: &str) -> Option<[u64; 11]> {
         .map(|n| n.values())
 }
 
-/// The index in the block table of the externals runtime's block: the block whose name `pdlang_block_info` gives is
-/// `externals` (its name constant `bi.<index>.name`, `lower/abi.rs` `emit_block_info`). `None` without one.
+/// Each block's index in the block table and the name `pdlang_block_info` gives it (its name constant
+/// `bi.<index>.name`, `lower/abi.rs` `emit_block_info`), in index order.
+fn block_names(module: &Module) -> Vec<(usize, String)> {
+    let mut out: Vec<(usize, String)> = module
+        .get_globals()
+        .filter_map(|g| {
+            let name = g.get_name().to_str().ok()?.to_string();
+            let index = name
+                .strip_prefix("bi.")?
+                .strip_suffix(".name")?
+                .parse()
+                .ok()?;
+            let init = g.get_initializer()?.into_array_value();
+            let text = init.as_const_string()?;
+            let text = text.strip_suffix(b"\0").unwrap_or(text);
+            Some((index, String::from_utf8_lossy(text).into_owned()))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// The index in the block table of the externals runtime's block, the block named `externals`. `None` without one.
 fn ext_block_index(module: &Module) -> Option<usize> {
-    module.get_globals().find_map(|g| {
-        let name = g.get_name().to_str().ok()?.to_string();
-        let index = name
-            .strip_prefix("bi.")?
-            .strip_suffix(".name")?
-            .parse()
-            .ok()?;
-        let init = g.get_initializer()?.into_array_value();
-        let text = init.as_const_string()?;
-        (text.strip_suffix(b"\0").unwrap_or(text) == b"externals").then_some(index)
-    })
+    block_names(module)
+        .into_iter()
+        .find_map(|(i, n)| (n == "externals").then_some(i))
+}
+
+/// The instance heaps that are blocks of their own (`externals <class> <k> heap`, the codegen's `unit::ext`): each
+/// block's index and name.
+fn ext_heap_blocks(module: &Module) -> Vec<(usize, String)> {
+    block_names(module)
+        .into_iter()
+        .filter(|(_, n)| n.starts_with("externals ") && n.ends_with(" heap"))
+        .collect()
 }
 
 /// `PDLANG_<STEM>_H`: the include guard for the patch `stem`.
@@ -598,12 +621,14 @@ fn ext_build_target(triple: &str) -> &'static str {
 
 /// The header's block for a patch with C externals: a comment naming each class (from the setup
 /// symbols the module imports), its setup symbol and the library to link, then the declarations
-/// of what the library defines: the runtime's entry points and the setup functions.
+/// of what the library defines: the runtime's entry points and the setup functions. `heaps` are the instance heaps
+/// that are blocks of their own ([`ext_heap_blocks`]).
 fn ext_block(
     setups: &[String],
     imports: &[&(&str, &str, &str)],
     triple: &str,
     block: Option<(usize, [u64; 11])>,
+    heaps: &[(usize, String)],
 ) -> String {
     let class_of = |setup: &str| {
         ext_class_names()
@@ -647,6 +672,19 @@ fn ext_block(
                 .map(|v| v.to_string())
                 .collect::<Vec<_>>()
                 .join(", ")
+        ));
+    }
+    if !heaps.is_empty() {
+        h.push_str("/* The instance heaps of 1 KiB or more, each a block of its own that a host may place apart from the externals block\n * (pdlang_init hands each to the runtime, pdlang_ext_heap):");
+        for (i, name) in heaps {
+            h.push_str(&format!(
+                "\n *   block {} `{}`, PDLANG_BLOCK_{}_SIZE bytes",
+                i, name, i
+            ));
+        }
+        h.push_str(&format!(
+            " */\n#define PDLANG_EXT_HEAP_BLOCKS {}\n\n",
+            heaps.len()
         ));
     }
     h.push_str(
@@ -980,7 +1018,13 @@ pub(crate) fn generate(
         }
         if !ext_imports.is_empty() {
             let block = ext_block_index(module).zip(ext_counts(module, triple));
-            h.push_str(&ext_block(&ext_setups, &ext_imports, triple, block));
+            h.push_str(&ext_block(
+                &ext_setups,
+                &ext_imports,
+                triple,
+                block,
+                &ext_heap_blocks(module),
+            ));
         }
         h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     }
