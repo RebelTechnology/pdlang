@@ -601,4 +601,9 @@ host's to put in SDRAM.
   as before, its `choice` heap now a block.
 - **Placed apart.** `make -C tests extlib` renders `p259g_two_boxes` (two `choice` boxes, block 2 and block 3 of
   16,400 B each) flat and with each block placed apart by `pdlang_init_blocks`: equal.
-- **Output.** E5_IRDIFF_PENDING
+- **Output.** `harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
+  comparisons=3314 differing=0`). `libpd`: `comparisons=5825 identical=5769 differing=56` (suite: `rows=2140
+  comparisons=4280 differing=56`), the 56 the `drv` and `arm` kinds of 28 suite rows, each holding a C external
+  (`--tag --sel 'bob~|choice|lrshift~|loop~'`: `own` for all 28, `loop~` the extpath descriptor's): their IR names
+  `pdlang_extrt_abi_2` and, with a heap, calls `pdlang_ext_heap`. The suite's externals rows (`check: 344 passed,
+  0 failed`), `cyclone-ext`, `else-ext` and `plibpd-gate` pass.
