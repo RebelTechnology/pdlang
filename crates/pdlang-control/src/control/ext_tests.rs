@@ -1078,6 +1078,49 @@ fn extrt_pools_are_the_sums_and_counts_of_the_boxes() {
     assert!(e.contains("creation argument 0 is missing"), "{}", e);
 }
 
+/// The externals block's counts take the pools and the target library's symbol, character and chain counts, and its
+/// size is the runtime's `extrt_block_bytes` of them: `lrshift~` and `bob~` (tests/patches/externals/p250_e_lrshiftbob.pd)
+/// on thumbv7em is 4,224 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E3, measured"); its native and
+/// wasm32 sizes are the runtime's of the same counts (`make -C tests extlib` compares all three); an empty table adds
+/// no padding past the header.
+#[test]
+fn the_externals_block_is_the_runtimes_layout_of_the_counts() {
+    let boxes: [(&ExtClass, &[f64]); 2] = [(class("lrshift~"), &[]), (class("bob~"), &[])];
+    let arm = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_THUMBV7EM).unwrap();
+    assert_eq!(
+        arm.values(),
+        [16, 240, 2, 6, 2, 2, 4, 1, 128, 1024, 24],
+        "the pools of design 1.3, then the arm library's three"
+    );
+    assert_eq!(arm.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4224);
+    let native = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_NATIVE).unwrap();
+    assert_eq!(&native.values()[8..], &[256, 4096, 160]);
+    assert_eq!(
+        ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_WASM32)
+            .unwrap()
+            .values(),
+        native.values()
+    );
+    assert_eq!(native.block_bytes(ExtClass::EXTRT_NATIVE) % 16, 0);
+    assert_eq!(native.block_bytes(ExtClass::EXTRT_WASM32) % 16, 0);
+    let zero = ExtrtCounts {
+        heap_bytes: 0,
+        obj_bytes: 0,
+        classes: 0,
+        methods: 0,
+        inst: 0,
+        lets: 0,
+        sig: 0,
+        clocks: 0,
+        syms: 0,
+        sym_chars: 0,
+        chain_words: 0,
+    };
+    // the header alone: 192 B on the 32-bit targets (`extrt_refused`), 288 B on LP64
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_THUMBV7EM), 192);
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_NATIVE), 288);
+}
+
 /// A selector the descriptor cannot write as it is, empty (`gensym("")`, ELSE's separate) or holding a byte that is
 /// no printable token character (`gensym("\f")`, ELSE's sig2float~), is written escaped: `""` and `\xHH`. The lets,
 /// the methods and the `sends` entries read it back as the selector itself, each method kept in its place in the

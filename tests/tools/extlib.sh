@@ -23,11 +23,15 @@
 #    `extrt_state` of its obj/extrt.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
 # 5. The built-in classes fit the pools of the arm runtime (externals/ext_pool_check.sh), and the check's --self-test
 #    (a pool one below its use, a class of size 900) fails naming the pool.
+# 6. A compiled patch's `externals` block (its -emit-header's PDLANG_EXT_BLOCK) is the runtime's extrt_block_bytes of the
+#    header's PDLANG_EXT_COUNTS on native, wasm32 and thumbv7em, for p250_e_lrshiftbob and p259g_two_boxes.
+# 7. p250_e_lrshiftbob renders bit for bit the same on one allocation (pdlang_init) and on placed blocks (pdlang_init_blocks).
 #
 # The rows' own audio (native, wasm32 under wasmtime, the thumbv7em link and its header) is judged by the
 # `-extlib`, `-extlib-wasm32` and `-extlib-thumbv7em` rows of cases/externals.mk.
 # Work files go to <libdir>/check/ (made afresh). Environment: CC (default cc), ARM_GNU_BIN (the directory of
-# arm-none-eabi-nm, default /opt/arm-gnu/bin, as rules.mk). Exit 0 when every check holds, 1 naming the first that
+# arm-none-eabi-nm, default /opt/arm-gnu/bin, as rules.mk), WASI_SDK and WASMTIME (as rules.mk), PDLANG (the compiler of 6
+# and 7, default the gates' debug build: $CARGO_TARGET_DIR, else $SCRATCH_DIR/pdlang_cargo_target, then debug/pdlang). Exit 0 when every check holds, 1 naming the first that
 # does not, 2 on a usage error.
 set -u
 
@@ -175,5 +179,147 @@ rc=$?
 tail -n 1 "$w/ext_pool_selftest.log"
 [ "$rc" = 0 ] || { cat "$w/ext_pool_selftest.log"; fail "the self-test of externals/ext_pool_check.sh failed"; }
 ok "externals/ext_pool_check.sh --self-test"
+
+# 6. The externals block of a compiled patch. For each patch below and each target, the size of the block the compiler
+# gives the runtime's state (its -emit-header: block PDLANG_EXT_BLOCK's PDLANG_BLOCK_<i>_SIZE, for the counts
+# PDLANG_EXT_COUNTS) equals the runtime's own extrt_block_bytes of those counts on that target: natively and on wasm32
+# (under wasmtime) a program linked with the library's obj/extrt.o prints it; on thumbv7em, which the image does not
+# run, arm-none-eabi-gcc folds it in a unit that includes extrt.c (a function returning it for the constant counts,
+# __attribute__((flatten)), -O2), read from its assembly.
+[ -n "${PDLANG:-}" ] || PDLANG=${CARGO_TARGET_DIR:-${SCRATCH_DIR:-}/pdlang_cargo_target}/debug/pdlang
+case $PDLANG in */*) ;; *) PDLANG=$(command -v "$PDLANG") ;; esac
+[ -x "$PDLANG" ] || fail "no pdlang to compile the externals block's patches with: set PDLANG (default the gates' debug build, \$CARGO_TARGET_DIR or \$SCRATCH_DIR/pdlang_cargo_target, debug/pdlang)"
+wasi_sdk=${WASI_SDK:-/opt/wasi-sdk}
+wasm_cc="$wasi_sdk/bin/clang --target=wasm32-wasip1 --sysroot=$wasi_sdk/share/wasi-sysroot"
+wasmtime=${WASMTIME:-/opt/wasmtime/wasmtime}
+arm_cc="${ARM_GNU_BIN:-/opt/arm-gnu/bin}/arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16"
+b=$w/block
+mkdir -p "$b"
+cat > "$b/bytes.c" <<'EOF'
+/* extrt_block_bytes of the eleven counts on the command line (struct pdlang_ext_counts, its field order) */
+#include <stdio.h>
+#include <stdlib.h>
+#include <stddef.h>
+struct pdlang_ext_counts { unsigned v[11]; };
+size_t extrt_block_bytes(const struct pdlang_ext_counts *n);
+int main(int argc, char **argv)
+{
+    struct pdlang_ext_counts n;
+    int i;
+    if (argc != 12) return 2;
+    for (i = 0; i < 11; i++) n.v[i] = (unsigned)strtoul(argv[i + 1], 0, 10);
+    printf("%lu\n", (unsigned long)extrt_block_bytes(&n));
+    return 0;
+}
+EOF
+"${CC:-cc}" -O1 -o "$b/bytes_native" "$b/bytes.c" "$lib/native/obj/extrt.o" -lm > "$b/bytes.cc.log" 2>&1 \
+  || { cat "$b/bytes.cc.log"; fail "the native extrt_block_bytes program does not link with $lib/native/obj/extrt.o"; }
+# shellcheck disable=SC2086
+$wasm_cc -O1 -o "$b/bytes_wasm32.wasm" "$b/bytes.c" "$lib/wasm32/obj/extrt.o" -lsetjmp >> "$b/bytes.cc.log" 2>&1 \
+  || { cat "$b/bytes.cc.log"; fail "the wasm32 extrt_block_bytes program does not link with $lib/wasm32/obj/extrt.o"; }
+# the arm build's runtime flags (the `extrtflags=` lines of the arm case of externals/build.sh)
+armrt=$(sed -n '/^arm)/,/;;/p' "$ext/build.sh" | grep '^ *extrtflags=' | grep -o -- '-[DW][A-Za-z_]*\(=[0-9]*\)\{0,1\}' | tr '\n' ' ')
+for p in p250_e_lrshiftbob p259g_two_boxes; do
+  for t in native wasm32 thumbv7em; do
+    case $t in native) tf= ;; wasm32) tf=--target=wasm32 ;; *) tf=--target=thumbv7em-none-eabihf ;; esac
+    # shellcheck disable=SC2086
+    "$PDLANG" "$root/tests/patches/externals/$p.pd" $tf -emit-header="$b/$p.$t.h" -c -o "$b/$p.$t.o" > "$b/$p.$t.log" 2>&1 \
+      || { cat "$b/$p.$t.log"; fail "$p ($t) does not compile"; }
+    i=$(sed -n 's/^#define PDLANG_EXT_BLOCK \([0-9][0-9]*\)$/\1/p' "$b/$p.$t.h")
+    counts=$(sed -n 's/^#define PDLANG_EXT_COUNTS {\([0-9, ]*\)}$/\1/p' "$b/$p.$t.h")
+    [ -n "$i" ] && [ -n "$counts" ] || fail "$p ($t): its header has no PDLANG_EXT_BLOCK and PDLANG_EXT_COUNTS lines ($b/$p.$t.h)"
+    size=$(sed -n "s/^#define PDLANG_BLOCK_${i}_SIZE \([0-9][0-9]*\)$/\1/p" "$b/$p.$t.h")
+    [ -n "$size" ] || fail "$p ($t): its header has no PDLANG_BLOCK_${i}_SIZE line ($b/$p.$t.h)"
+    args=$(echo "$counts" | tr -d ',')
+    case $t in
+      native)
+        # shellcheck disable=SC2086
+        rt=$("$b/bytes_native" $args) ;;
+      wasm32)
+        # shellcheck disable=SC2086
+        rt=$("$wasmtime" run "$b/bytes_wasm32.wasm" $args) ;;
+      *)
+        printf '#include "extrt.c"\n__attribute__((flatten)) size_t ext_block_bytes(void)\n{\n    static const struct pdlang_ext_counts n = {%s};\n    return extrt_block_bytes(&n);\n}\n' \
+          "$counts" > "$b/$p.arm.c"
+        # shellcheck disable=SC2086
+        $arm_cc $armrt -O2 -I "$ext/include" -I "$ext/extrt" -S -o "$b/$p.arm.s" "$b/$p.arm.c" > "$b/$p.arm.log" 2>&1 \
+          || { cat "$b/$p.arm.log"; fail "$p: the arm unit returning extrt_block_bytes does not compile"; }
+        # the function's body: `mov r0, #N` (or movw / movt), or `ldr r0, .L` of a `.word N`; a call is not a constant
+        rt=$(awk '
+          /^ext_block_bytes:/ { on = 1; next }
+          on && /^\t\.size/ { on = 0 }
+          !on { next }
+          /\tbl\t/ { call = 1 }
+          $1 == "mov" || $1 == "movw" { v = $3; sub(/^#/, "", v); lo = v + 0; have = 1 }
+          $1 == "movt" { v = $3; sub(/^#/, "", v); hi = v + 0 }
+          $1 == ".word" { lo = $2 + 0; have = 1 }
+          END { if (have && !call) printf "%d\n", lo + hi * 65536 }' "$b/$p.arm.s") ;;
+    esac
+    [ -n "$rt" ] || fail "$p ($t): no extrt_block_bytes value from the runtime ($b)"
+    [ "$rt" = "$size" ] \
+      || fail "$p ($t): the compiler's externals block is $size bytes (block $i of $b/$p.$t.h, counts {$counts}), the runtime's extrt_block_bytes $rt"
+    echo "extlib: $p $t: externals block $i = $size B, the runtime's extrt_block_bytes {$counts} = $rt B"
+  done
+done
+ok "the compiler's externals block is the runtime's extrt_block_bytes of its counts, native, wasm32 and thumbv7em"
+
+# 7. A native host renders p250_e_lrshiftbob (lrshift~, bob~) with pdlang_init on one allocation of pdlang_ctx_size()
+# bytes and with pdlang_init_blocks on one aligned_alloc per block, each filled with 0xA5 first: the same samples bit for
+# bit, nothing failed, and the output is not silent.
+cat > "$b/host.c" <<'EOF'
+/* host.c flat|placed <out.f32>: 750 blocks of 64 frames of the patch at 48 kHz, left then right per block */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "pdlang.h"
+int pdlang_ext_failed(void);
+int main(int argc, char **argv)
+{
+    void *blocks[64], *ctx;
+    float l[64], r[64], *out[2] = {l, r};
+    pdlang_block_info_t bi;
+    int nb = pdlang_block_info(0, 0), i, k, loud = 0;
+    FILE *f;
+    if (argc != 3 || nb > 64) return 2;
+    if (!strcmp(argv[1], "flat")) {
+        size_t n = ((size_t)pdlang_ctx_size() + 15) / 16 * 16;
+        ctx = aligned_alloc(16, n);
+        memset(ctx, 0xA5, n);
+        pdlang_init(ctx, 48000.0);
+    } else {
+        for (i = 0; i < nb; i++) {
+            pdlang_block_info(i, &bi);
+            blocks[i] = aligned_alloc(bi.align, bi.size);
+            memset(blocks[i], 0xA5, bi.size);
+            printf("block %d %s %u B\n", i, bi.name, bi.size);
+        }
+        pdlang_init_blocks(blocks, 48000.0);
+        ctx = blocks[0];
+    }
+    if (pdlang_ext_failed()) { printf("pdlang_ext_failed() %d\n", pdlang_ext_failed()); return 1; }
+    f = fopen(argv[2], "wb");
+    if (!f) return 1;
+    for (k = 0; k < 750; k++) {
+        pdlang_process(ctx, out, 64);
+        for (i = 0; i < 64; i++) loud |= l[i] != 0 || r[i] != 0;
+        fwrite(l, sizeof l, 1, f);
+        fwrite(r, sizeof r, 1, f);
+    }
+    fclose(f);
+    return loud ? 0 : 3;
+}
+EOF
+p=p250_e_lrshiftbob
+"${CC:-cc}" -O1 -I "$root/include" -o "$b/host_$p" "$b/host.c" "$b/$p.native.o" "$lib/native/libpdlang_ext.a" -lm > "$b/host.cc.log" 2>&1 \
+  || { cat "$b/host.cc.log"; fail "the flat / placed host of $p does not link"; }
+for v in flat placed; do
+  "$b/host_$p" "$v" "$b/$p.$v.f32" > "$b/host_$v.log" 2>&1 \
+    || { cat "$b/host_$v.log"; fail "$p rendered with pdlang_init$([ $v = placed ] && echo _blocks) failed or was silent ($b/host_$v.log)"; }
+done
+grep '^block' "$b/host_placed.log" | sed 's/^/extlib: '"$p"' placed: /'
+cmp -s "$b/$p.flat.f32" "$b/$p.placed.f32" \
+  || fail "$p renders differently with pdlang_init (flat) and pdlang_init_blocks (a block per allocation): $b/$p.flat.f32 $b/$p.placed.f32"
+echo "extlib: $p: flat and placed renders equal, $(wc -c < "$b/$p.flat.f32") B each"
+ok "$p renders bit for bit the same with pdlang_init (one allocation) and pdlang_init_blocks (an aligned_alloc per block)"
 
 echo "extlib: $nchecks passed, 0 failed"

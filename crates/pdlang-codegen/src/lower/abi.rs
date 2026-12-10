@@ -4043,7 +4043,8 @@ fn emit_thr_flush<'ctx>(
 /// a delay ring by the reads and writes of its table (a vd~ read counts four, its interpolation), a written
 /// table's points and a large fexpr~ ring by a fixed per-sample estimate (a reader per sample), a run-time table's
 /// points (`mtab_<name>`) by one reader per sample when a signal reader reads it (`mtab_read`), else 0 (CONTROL:
-/// touched per message only). `per_sample` is an estimate to rank blocks, never a contract (3.1).
+/// touched per message only), and a block its maker describes (`StateAlloc::alloc_own_block`, the externals runtime's
+/// state) by the estimate it gave. `per_sample` is an estimate to rank blocks, never a contract (3.1).
 fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>, mtab_read: &[String]) -> Vec<u32> {
     let n = st.blocks();
     let mut ps = vec![0u32; n];
@@ -4056,7 +4057,10 @@ fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>, mtab_read: &[String])
         .sum();
     for s in slots.iter().filter(|s| s.block != 0) {
         let name = &s.name;
-        let est = if let Some(t) = name.strip_prefix(MTAB_SLOT) {
+        let est = if let Some(b) = st.own_block(s.block) {
+            // A block its maker describes (the externals runtime's state): its own estimate.
+            b.per_sample
+        } else if let Some(t) = name.strip_prefix(MTAB_SLOT) {
             // A run-time table's points: a signal reader reads them every sample, else only the queue does.
             mtab_read.iter().any(|r| r == t) as u32
         } else if let Some(i) = name
@@ -4090,7 +4094,8 @@ fn block_per_sample(st: &StateAlloc<'_>, dl: &DelayRt<'_>, mtab_read: &[String])
 /// returns the count, an index out of range leaves `info` untouched, the strings are module constants, the
 /// return value is the block count. `align` is 16 (CTX_ALIGN); `access` is CONTROL (1) for a run-time table no
 /// signal reader reads, else SAMPLE (0) (hot, delay, table, fexpr; a large hvcc-mode control table is written by
-/// init only, `per_sample` 0).
+/// init only, `per_sample` 0); a block its maker describes (`StateAlloc::alloc_own_block`) has the name and access
+/// its maker gave.
 fn emit_block_info<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -4156,6 +4161,9 @@ fn emit_block_info<'ctx>(
             .find(|s| s.block == internal)
             .expect("block has a slot")
             .name;
+        if let Some(b) = st.own_block(internal) {
+            return b.label;
+        }
         let kind = if let Some(t) = nm.strip_prefix(MTAB_SLOT) {
             return format!("table {}", t);
         } else if nm.starts_with("del") && nm.ends_with("_buf") {
@@ -4174,11 +4182,12 @@ fn emit_block_info<'ctx>(
         let nm = name_of(internal);
         // A run-time table no signal reader reads is touched per message only (CONTROL); every other block is
         // SAMPLE (a large hvcc-mode init-only table too, `per_sample` 0).
-        let control = internal != 0
-            && per_sample[internal] == 0
-            && slots
-                .iter()
-                .any(|s| s.block == internal && s.name.starts_with(MTAB_SLOT));
+        let control = st.own_block(internal).is_some_and(|b| b.control)
+            || (internal != 0
+                && per_sample[internal] == 0
+                && slots
+                    .iter()
+                    .any(|s| s.block == internal && s.name.starts_with(MTAB_SLOT)));
         let name_g = builder
             .build_global_string_ptr(&nm, &format!("bi.{}.name", exp))
             .unwrap()

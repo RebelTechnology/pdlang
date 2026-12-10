@@ -1161,6 +1161,33 @@ impl ExtClass {
     /// chain (`CHAIN_WORDS`) are not given: no descriptor bounds them, so they keep the target's values. A box whose
     /// heap rule cannot be evaluated for its arguments is an error, as the lowering refuses it.
     pub fn extrt_pools(boxes: &[(&ExtClass, &[f64])]) -> Result<Vec<(&'static str, u64)>, String> {
+        let n = Self::extrt_counts(boxes, Self::EXTRT_NATIVE)?;
+        Ok(vec![
+            ("EXTRT_HEAP_BYTES", n.heap_bytes),
+            ("EXTRT_OBJ_BYTES", n.obj_bytes),
+            ("MAX_CLASSES", n.classes),
+            ("MAX_METHODS", n.methods),
+            ("MAX_INST", n.inst),
+            ("MAX_LETS", n.lets),
+            ("MAX_SIG", n.sig),
+            ("MAX_CLOCKS", n.clocks),
+        ])
+    }
+
+    /// The targets of [`ExtClass::extrt_counts`] and `ExtrtCounts::block_bytes`, by the name a caller outside this
+    /// module uses.
+    pub const EXTRT_NATIVE: ExtrtTarget = ExtrtTarget::Native;
+    pub const EXTRT_WASM32: ExtrtTarget = ExtrtTarget::Wasm32;
+    pub const EXTRT_THUMBV7EM: ExtrtTarget = ExtrtTarget::Thumbv7em;
+
+    /// The runtime's counts (`struct pdlang_ext_counts`, `externals/extrt/extrt.c`) of the externals block of one
+    /// patch whose external boxes are `boxes`, built for `target`: the eight [`ExtClass::extrt_pools`] values from the
+    /// descriptors, then the symbol table, its characters and the perform chain words of one instance, which no
+    /// descriptor bounds, at the values of the runtime library `externals/build.sh` builds for that target.
+    pub fn extrt_counts(
+        boxes: &[(&ExtClass, &[f64])],
+        target: ExtrtTarget,
+    ) -> Result<ExtrtCounts, String> {
         let round16 = |n: u64| n.div_ceil(16) * 16;
         let (mut heap, mut obj, mut inlets, mut outlets, mut clocks) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -1180,16 +1207,142 @@ impl ExtClass {
             sig =
                 sig.max((Self::signal_lets(&cls.inlets) + Self::signal_lets(&cls.outlets)) as u64);
         }
-        Ok(vec![
-            ("EXTRT_HEAP_BYTES", round16(heap).max(16)),
-            ("EXTRT_OBJ_BYTES", obj.max(16)),
-            ("MAX_CLASSES", (classes.len() as u64).max(1)),
-            ("MAX_METHODS", methods.max(1)),
-            ("MAX_INST", (boxes.len() as u64).max(1)),
-            ("MAX_LETS", inlets.max(outlets).max(1)),
-            ("MAX_SIG", sig.max(1)),
-            ("MAX_CLOCKS", clocks.max(1)),
-        ])
+        let (syms, sym_chars, chain_words) = match target {
+            ExtrtTarget::Native | ExtrtTarget::Wasm32 => (256, 4096, 160),
+            ExtrtTarget::Thumbv7em => (128, 1024, 24),
+        };
+        let n = ExtrtCounts {
+            heap_bytes: round16(heap).max(16),
+            obj_bytes: obj.max(16),
+            classes: (classes.len() as u64).max(1),
+            methods: methods.max(1),
+            inst: (boxes.len() as u64).max(1),
+            lets: inlets.max(outlets).max(1),
+            sig: sig.max(1),
+            clocks: clocks.max(1),
+            syms,
+            sym_chars,
+            chain_words,
+        };
+        if n.values().iter().any(|&v| v > u64::from(u32::MAX)) {
+            return Err(format!(
+                "the externals runtime's counts {:?} pass its `unsigned` fields",
+                n.values()
+            ));
+        }
+        Ok(n)
+    }
+}
+
+/// The targets whose externals runtime [`ExtrtCounts::block_bytes`] mirrors: the record sizes of
+/// `externals/extrt/extrt.c` depend on the pointer width (and so do the counts of [`ExtClass::extrt_counts`] by target).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtrtTarget {
+    /// A 64-bit host (LP64: x86-64, aarch64).
+    Native,
+    /// `wasm32-unknown-unknown`, the runtime built by wasi-sdk.
+    Wasm32,
+    /// `thumbv7em-none-eabihf`, the runtime built by `arm-none-eabi-gcc`.
+    Thumbv7em,
+}
+
+/// `struct pdlang_ext_counts` of `externals/extrt/extrt.c`: the sizes of the tables of one externals block, in the C
+/// struct's field order (each an `unsigned` there).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtrtCounts {
+    pub heap_bytes: u64,
+    pub obj_bytes: u64,
+    pub classes: u64,
+    pub methods: u64,
+    pub inst: u64,
+    pub lets: u64,
+    pub sig: u64,
+    pub clocks: u64,
+    pub syms: u64,
+    pub sym_chars: u64,
+    pub chain_words: u64,
+}
+
+/// (size, alignment) in bytes of each record `extrt_layout` lays out, by target: the header `struct extrt`, then
+/// `struct _clock`, `t_class`, `struct meth`, `inst_t`, `t_signal`, `t_inlet *`, `t_int`, `t_symbol`, `struct _inlet`,
+/// `struct _outlet`. Measured with `sizeof` and the runtime's `ALIGN_OF` in a unit that includes `extrt.c`, built with
+/// `externals/build.sh`'s flags for each target (`cc` on x86-64, wasi-sdk's clang, `arm-none-eabi-gcc`); wasm32 and
+/// thumbv7em (both ILP32, an 8-aligned `double`) agree record for record. `make -C tests extlib` compares the blocks
+/// these give with the runtime's own `extrt_block_bytes` on each target.
+const EXTRT_RECORDS_LP64: [(u64, u64); 11] = [
+    (288, 8),
+    (48, 8),
+    (104, 8),
+    (24, 8),
+    (88, 8),
+    (72, 8),
+    (8, 8),
+    (8, 8),
+    (24, 8),
+    (64, 8),
+    (32, 8),
+];
+const EXTRT_RECORDS_ILP32: [(u64, u64); 11] = [
+    (192, 8),
+    (40, 8),
+    (64, 4),
+    (16, 4),
+    (64, 4),
+    (48, 4),
+    (4, 4),
+    (4, 4),
+    (12, 4),
+    (36, 4),
+    (20, 4),
+];
+
+impl ExtrtCounts {
+    /// The eleven counts in the C struct's field order.
+    pub fn values(&self) -> [u64; 11] {
+        [
+            self.heap_bytes,
+            self.obj_bytes,
+            self.classes,
+            self.methods,
+            self.inst,
+            self.lets,
+            self.sig,
+            self.clocks,
+            self.syms,
+            self.sym_chars,
+            self.chain_words,
+        ]
+    }
+
+    /// The runtime's `extrt_block_bytes(&counts)` on `target`: `extrt_layout`'s header, then each table at the first
+    /// offset its record's alignment divides (the heap and the object pool at a multiple of 16), in the runtime's
+    /// order, the two character tables unaligned after the outlets, the whole rounded up to a multiple of 16.
+    pub fn block_bytes(&self, target: ExtrtTarget) -> u64 {
+        let r = match target {
+            ExtrtTarget::Native => &EXTRT_RECORDS_LP64,
+            ExtrtTarget::Wasm32 | ExtrtTarget::Thumbv7em => &EXTRT_RECORDS_ILP32,
+        };
+        let mut off = r[0].0;
+        let mut lay = |align: u64, entries: u64, size: u64| {
+            off = off.div_ceil(align) * align + entries * size;
+        };
+        let n = self;
+        lay(16, n.heap_bytes, 1);
+        lay(16, n.obj_bytes, 1);
+        lay(r[1].1, n.clocks, r[1].0);
+        lay(r[2].1, n.classes, r[2].0);
+        lay(r[3].1, n.classes * n.methods, r[3].0);
+        lay(r[4].1, n.inst, r[4].0);
+        lay(r[5].1, n.inst * n.sig, r[5].0);
+        lay(r[6].1, n.inst * n.sig, r[6].0);
+        lay(r[7].1, n.inst * n.chain_words, r[7].0);
+        lay(r[8].1, n.syms, r[8].0);
+        lay(r[9].1, n.lets, r[9].0);
+        lay(r[10].1, n.lets, r[10].0);
+        lay(1, n.sym_chars, 1);
+        lay(1, n.inst * (n.lets + 2), 1);
+        lay(16, 0, 1);
+        off
     }
 }
 

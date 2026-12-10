@@ -195,7 +195,8 @@ always matches the object it describes.
    bytes with 16-byte alignment (e.g. `aligned_alloc(16, pdlang_ctx_size())`; the
    size is always a whole number of 16-byte units, so C11 `aligned_alloc` is valid).
    pdlang never allocates and uses no globals: the ctx module defines no global
-   variables (unit test `ctx_instances_independent_and_reinit_resets`).
+   variables (unit test `ctx_instances_independent_and_reinit_resets`); its constants
+   (strings, the counts of a patch with C externals) never change.
 2. **`pdlang_init` before the first `pdlang_process`.** The ctx contents before init
    are irrelevant (the shims pre-fill it with `0xA5` garbage to prove it).
 3. **`sr` is fixed per init.** Every k-rate constant (osc~/phasor~ increment, lop~
@@ -303,7 +304,7 @@ an `index` in range and `info != NULL`, fills one entry; `info == NULL` returns 
 
 | field | meaning |
 |---|---|
-| `name` | for tools: `hot`, `table <name>`, `delwrite~ <slot>`, ... (a module constant) |
+| `name` | for tools: `hot`, `table <name>`, `delwrite~ <slot>`, `externals` (the C externals runtime's state, "C externals as units"), ... (a module constant) |
 | `size` | bytes, a multiple of 16 |
 | `align` | bytes, 16 |
 | `access` | `PDLANG_ACCESS_SAMPLE` (0): touched every sample; `PDLANG_ACCESS_CONTROL` (1): touched per message or tick only |
@@ -874,8 +875,8 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
 | Import | Called | With |
 |---|---|---|
 | `pdlang_extrt_abi_1(void)` | in `pdlang_init`, first | no argument, and it does nothing: its name is the runtime's entry-point ABI version (`EXTRT_ABI`, 1), which only a runtime of this version defines, so a host that links a runtime of another version fails the link with `undefined reference to pdlang_extrt_abi_1` (a patch without externals references none) |
-| `pdlang_ext_start(double sr)` | in `pdlang_init`, after `pdlang_extrt_abi_1` | the ctx's sample rate: a fresh runtime, 64-sample blocks, the whole heap |
-| `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice` or one of the twenty cyclone control classes; 0 when none allocates; `scale` needs 48 bytes a box) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
+| `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr)` | in `pdlang_init` (`pdlang_init_blocks`), after `pdlang_extrt_abi_1` | the ctx's `externals` block, its size, the counts it is laid out for (a constant of the module) and the ctx's sample rate: a fresh runtime whose state is in that block, 64-sample blocks, the heap the counts give (the next item) |
+| `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice` or one of the twenty cyclone control classes; 0 when none allocates; `scale` needs 48 bytes a box) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg`: the block's heap is that sum rounded up to 16, and this call caps it at the sum itself, so a message that would grow an instance past its descriptor's heap is dropped at the same byte as before the block |
 | `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
 | `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the runtime fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero) |
 | `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
@@ -897,18 +898,37 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   `-emit-header` writes for a patch with externals (the object never calls them). A post made inside a method call
   (`pdlang_ext_call_f`, a clock callback) goes to that call's hook, the module's, which forwards it to
   `pdlang_host_print` (label `pdlang_post`, the line its one atom).
+- **The `externals` block.** The runtime's state for the ctx (its header, heap, object pool and the clock, class, method,
+  instance, symbol, inlet and outlet tables; docs/DESIGN-extrt-host.md 1.1) is a block of the ctx's block table named
+  `externals`, always a block of its own whatever its size (a few KB for most patches). Its size is the runtime's
+  `extrt_block_bytes` of the patch's counts (`struct pdlang_ext_counts`: the eleven sizes of those tables), which the
+  compiler computes with a mirror of the runtime's layout for the target it builds for: the eight pools below from the
+  descriptors, and the symbol table, its characters and the perform chain words of one instance at the values of the
+  target's library (256, 4,096 and 160 native and wasm32; 128, 1,024 and 24 thumbv7em). The mirror holds for the runtime
+  built by `externals/build.sh` for x86-64 and the other LP64 hosts (aarch64: the same record sizes are assumed, not
+  measured), wasm32 and thumbv7em; `make -C tests extlib` checks it against the runtime on the three targets. Its access is
+  `PDLANG_ACCESS_SAMPLE` with `per_sample` the number of the patch's boxes the runtime performs (a unit or mixed class,
+  whose `perform` reads its object every tick: an estimate, no descriptor records how often a class reads its memory),
+  and `PDLANG_ACCESS_CONTROL` with `per_sample` 0 in a patch of control classes only. `pdlang_init` passes it with its
+  size and the counts to `pdlang_ext_start_block`, which zeroes it, so its contents before init are irrelevant like any
+  block's. The header gives its index and the counts (`#define PDLANG_EXT_BLOCK <i>`, its size `PDLANG_BLOCK_<i>_SIZE`;
+  `#define PDLANG_EXT_COUNTS {...}`, in the struct's field order) and declares the struct with the start. The render ABI
+  (`pdlang_render`), which has no blocks, still starts the runtime with `pdlang_ext_start(double sr)` in the runtime's own
+  static storage.
 - **The runtime's pools for the patch.** The same header gives, as `#define PDLANG_EXT_POOL_<NAME> <value>` lines, the size of
   each runtime pool and table the patch's external boxes need, computed from their descriptors (`EXTRT_HEAP_BYTES`,
   `EXTRT_OBJ_BYTES`, `MAX_CLASSES`, `MAX_METHODS`, `MAX_INST`, `MAX_LETS`, `MAX_SIG`, `MAX_CLOCKS`;
-  docs/DESIGN-externals.md 1.1a). `externals/build.sh <target> <out> --extrt-only --pools-from <header>` compiles the runtime
-  with them; the object is the same whichever runtime it links, and a runtime too small for the patch it is linked with fails
-  `pdlang_init` by the posts above. The lines are information for the host, not declarations: a host may ignore them.
-- **One ctx with externals per process.** The runtime keeps one global state, `pdlang_init` resets it, and it keeps the
-  addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
-  externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets
-  and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `extrt.c`; the lets are the inlets `inlet_new` /
-  `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
-  bytes in all. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
+  docs/DESIGN-externals.md 1.1a): the first eight counts of the `externals` block. `externals/build.sh <target> <out>
+  --extrt-only --pools-from <header>` compiles the runtime's static storage with them, which a compiled ctx module no
+  longer uses. The lines are information for the host, not declarations: a host may ignore them.
+- **One ctx with externals per process.** The runtime keeps one current state, the block the last `pdlang_init` started it
+  on, and it keeps the addresses of the vectors it was given, so the ctx (each of its blocks) must not move or be copied
+  after `pdlang_init`, and two ctxs with externals (two patches, or one patch twice) cannot run at once: every later
+  `pdlang_ext_*` call runs on the state the last start set (passing the block on every call is a later step,
+  docs/DESIGN-extrt-host.md E6). A patch holds at most 32 classes, 32 instances and 64 inlets
+  and 64 outlets (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `extrt.c`, the tables of the runtime's static storage; the lets
+  are the inlets `inlet_new` / `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets
+  `outlet_new` makes); its `externals` block holds as many as its boxes use. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
   the cap; the 56 lowered classes together (35 units and 21 control classes) do not fit one patch (the 35 unit classes alone are
   past the 32 classes). The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
@@ -917,7 +937,7 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   boxes use 64 entries and the 17th is refused at 68; `peak` and `trough` have three: 21 boxes use 63 and the 22nd is refused
   at 66, and two-outlet classes fill it with 32 instances exactly). The lets are counted from the
   descriptors' `inlets` / `outlets` lines (`externals/descriptors/<class>.desc`), which the constructor's own calls
-  produced. Moving the state into the ctx is a later step.
+  produced.
 - **Order of `dsp` against `loadbang`:** `pdlang_init` runs every `dsp` before any message of the patch is delivered. Pd's
   own order is unmeasured (DESIGN-externals.md U10); none of the lowered classes depends on it.
 - **One numbering of all external boxes.** The instance number of a box is its position among every external box of the

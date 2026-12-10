@@ -684,7 +684,7 @@ fn build_graph_module_inner<'ctx>(
     bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
     // A patch with units made its externals with them; one with only control classes makes them here.
     if sigs.unit.is_none() {
-        super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.sr, patch, None)?;
+        super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.st, ir.sr, patch, None)?;
     }
     // A host-loaded `-resize` read swaps its table's block pointer: only the ctx ABI has blocks.
     if ir.st.ctxp.is_none() {
@@ -5052,6 +5052,7 @@ fn bgm_units<'ctx>(
         ir.ctx,
         ir.module,
         ir.builder,
+        ir.st,
         ir.sr,
         patch,
         Some((&plan, del_rt)),

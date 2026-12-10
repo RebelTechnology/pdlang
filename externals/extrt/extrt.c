@@ -207,7 +207,10 @@ static size_t lay(size_t *off, size_t align, size_t count, size_t times, size_t 
 /* The layout of a state of counts `n`: the header, then each table at the first offset its type's alignment divides, the
  * heap and the object pool at a multiple of 16 (UNIT), in the order of struct extrt_static below; the block's size is a
  * multiple of 16. A block is placed at an address 16 divides. With `s`, the header's table pointers are set for a block
- * at `s`. Returns the block's size in bytes, 0 when it passes a size_t. */
+ * at `s`. Returns the block's size in bytes, 0 when it passes a size_t. The compiler sizes a patch's `externals` block
+ * with a mirror of this function and of the records' sizes per target (`ExtrtCounts::block_bytes`,
+ * crates/pdlang-control/src/control/ext.rs): a change to the layout or to a record changes it too, and `make -C tests
+ * extlib` compares the two on native, wasm32 and thumbv7em. */
 static size_t extrt_layout(const struct pdlang_ext_counts *n, struct extrt *s)
 {
     size_t off = sizeof(struct extrt);
@@ -1565,10 +1568,13 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
     for (i = 0; i < n; i++) SETFLOAT(&a[i], (t_float)args[i]);
     return pdlang_ext_new(cls, n, a, in_lets, out_lets);
 }
-/* the start of a patch's externals: a fresh runtime at the ctx's sample rate, 64-sample blocks, the whole heap. A
- * compiled patch calls this, not pdlang_ext_reset, so its IR names neither float nor size_t of the target. */
+/* the start of a patch's externals in the static storage: a fresh runtime at the sample rate, 64-sample blocks, the whole
+ * heap. A patch compiled for the render ABI (`pdlang_render`, which has no blocks) calls this, not pdlang_ext_reset, so its
+ * IR names no float type of the runtime. */
 void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
 /* pdlang_ext_start on a block the host gives: `bytes` at `block`, an address 16 divides, laid out for the counts `n`. A
+ * ctx module's pdlang_init calls this with its `externals` block, its size the compiler's mirror of extrt_layout for the
+ * patch's counts and the counts a constant of the module (docs/STATE-ABI.md "C externals as units"). A
  * block shorter than extrt_block_bytes(n) is refused (start_state's post, one count in pdlang_ext_failed(), every later
  * call inert). Returns 1 when the runtime started on the block, 0 when it was refused. */
 int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr)
@@ -1584,7 +1590,7 @@ int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_co
 void EXTRT_ABI_NAME(EXTRT_ABI)(void);
 void EXTRT_ABI_NAME(EXTRT_ABI)(void) {}
 /* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
- * `heap_ctor` and `heap_msg`. Called right after pdlang_ext_start, before any class is set up. A patch that needs more than
+ * `heap_ctor` and `heap_msg`. Called right after the start (pdlang_ext_start_block or pdlang_ext_start), before any class is set up. A patch that needs more than
  * the state's heap (the count `heap_bytes`; EXTRT_HEAP_BYTES in the static storage) gets the whole heap, one post that
  * names both sizes, and one count in pdlang_ext_failed(): its allocations then fail by the heap-full rule above, not
  * silently. */

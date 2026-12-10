@@ -353,8 +353,16 @@ In order, each leg failing the tier:
   (the options `externals/build.sh --classes` takes; its arm build links beside the arm runtime, so the pools are the same `-D`
   values), and `--known FILE` lets a library record a pool its classes are known to outgrow (`<pool label>|<measured>|<why>`:
   at or below that use a `KNOWN:` line, above it a failure); cyclone-ext and else-ext run it on their repo. The arm runtime is
-  compiled with `-Werror` (`build.sh arm`), which makes GCC's `va_arg` type-promotion warning a build failure. The script's
-  work files are in `<build>/extlib/check/`; it needs no `pdlang`.
+  compiled with `-Werror` (`build.sh arm`), which makes GCC's `va_arg` type-promotion warning a build failure. Last, the
+  `externals` block of a compiled patch: `tests/patches/externals/p250_e_lrshiftbob.pd` and `p259g_two_boxes.pd`, each
+  compiled with `-emit-header` for native, wasm32 and thumbv7em, give a block (`PDLANG_EXT_BLOCK`'s `PDLANG_BLOCK_<i>_SIZE`)
+  equal to the runtime's `extrt_block_bytes` of the header's `PDLANG_EXT_COUNTS` on that target (a program linked with the
+  library's `obj/extrt.o`, natively and under wasmtime; on thumbv7em the constant `arm-none-eabi-gcc` folds it to, read from
+  the assembly), one `extlib: <patch> <target>: externals block ...` line each; and a native host renders `p250_e_lrshiftbob`
+  with `pdlang_init` on one allocation and with `pdlang_init_blocks` on one `aligned_alloc` per block, bit for bit equal
+  (`extlib: p250_e_lrshiftbob: flat and placed renders equal`). Those patches are compiled by `PDLANG` (unset: the gates'
+  debug build, `$CARGO_TARGET_DIR` or `$SCRATCH_DIR/pdlang_cargo_target`, `debug/pdlang`). The script's work files are in
+  `<build>/extlib/check/`.
 - **cyclone-ext and else-ext** (not legs of `full`): an externals library kept in its own repo (`docs/DESIGN-externals.md`
   2.10), one leg (`ci/run.sh`'s `ext_lib`) run with the repo's label, the variable it is mounted from and its pin file:
   `cyclone-ext` the repo `pdlang-cyclone`, `PDLANG_CYCLONE_SRC` (mounted read-only at `C_CYCLONE`), `ci/cyclone.pin`;
