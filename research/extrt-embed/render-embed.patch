@@ -1,28 +1,38 @@
 --- a/tests/tools/render.sh	2026-12-10 11:13:43.283543054 +0000
-+++ b/tests/tools/render.sh	2026-12-10 11:14:03.203627376 +0000
-@@ -241,6 +241,21 @@
++++ b/tests/tools/render.sh	2026-12-10 11:22:37.875804071 +0000
+@@ -241,6 +241,31 @@
  # so both sides run one build of the same C; any other with -O2.
  undef=$($nm -u "$base.o" | awk '{print $NF}')
  printf '%s\n' "$undef" | sort -u > "$base.undef"
-+# research/extrt-embed: a native patch that imports the runtime is built again as bitcode, the runtime's bitcode
-+# EXTRT_BC linked into its module (llvm-link) and the one module emitted as $base.o (lib.sh `embed`); the runtime
-+# object below is then not built, and the classes are linked as before.
++# research/extrt-embed: a native or wasm32 patch that imports the runtime is built again as bitcode, the runtime's
++# bitcode for the target (EXTRT_BC native, EXTRT_BC_WASM32) linked into its module (llvm-link) and the one module
++# emitted as $base.o (lib.sh `embed`, a wasm32 one with the llc options EXTRT_LLC_WASM32); the runtime object below
++# is then not built, and the classes (or the -extlib row's library, whose runtime member nothing pulls) are linked as
++# before.
 +embedded=
-+if [ "$target" = native ] && [ -n "$EXTRT_BC" ] && printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
++rtbc=
++case $target in
++  native) rtbc=$EXTRT_BC ;;
++  wasm32) rtbc=$EXTRT_BC_WASM32 ;;
++esac
++if [ -n "$rtbc" ] && printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
 +  "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \
 +    ${prec:+"$prec"} ${atoms:+"$atoms"} $hostabi $extlib -c -emit-llvm -o "$base.patch.bc" 2> "$base.embed.log" || exit 1
 +  cpu=native
 +  case " $extlib " in *" -march=x86-64 "*) cpu=x86-64 ;; esac
++  llcf=
++  [ "$target" = wasm32 ] && llcf=$EXTRT_LLC_WASM32
 +  mv "$base.o" "$base.archive.o"
-+  (ROOT=$root NATIVE_CPU=$cpu && . "$root/research/extrt-embed/lib.sh" && embed native "$base.patch.bc" "$EXTRT_BC" "$base.o") \
-+    >> "$base.embed.log" 2>&1 || exit 1
-+  echo "embedded cpu=$cpu" >> "$base.embed.log"
++  # shellcheck disable=SC2086
++  (ROOT=$root NATIVE_CPU=$cpu && . "$root/research/extrt-embed/lib.sh" && embed $target "$base.patch.bc" "$rtbc" "$base.o" $llcf) \
++    >> "$base.embed.log" 2>&1 || { cat "$base.embed.log"; exit 1; }
++  echo "embedded target=$target cpu=$cpu llc=$llcf" >> "$base.embed.log"
 +  embedded=1
 +fi
  ext=
  if [ -n "$FMATH_HOST" ]; then
    ext=$FMATH_HOST
-@@ -256,8 +271,10 @@
+@@ -256,8 +281,10 @@
      exit 1
    fi
    # shellcheck disable=SC2086
@@ -35,7 +45,7 @@
    inc=
    for d in $ORACLE_INC; do
      inc="$inc -I $d"
-@@ -325,7 +342,13 @@
+@@ -325,14 +352,25 @@
  case $target in
    native)
      # shellcheck disable=SC2086
@@ -50,3 +60,16 @@
      if [ -n "$info" ]; then
        limited "./$base.exe" --info "$base.info" || exit 1
      fi
+     limited env PDLANG_FILE_DIR="$filedir" "./$base.exe" $sends "$out" "$base.trace" "$SR" "$FRAMES" $events ;;
+   wasm32)
+     # shellcheck disable=SC2086
+-    $tcc "$base.o" $ext "$host" -lm -o "$base.wasm" || exit 1
++    if [ -n "$embedded" ]; then
++      $tcc "$base.o" $ext "$host" -lm -o "$base.wasm" -Wl,--trace-symbol=gensym >> "$base.embed.log" 2>&1 \
++        || { cat "$base.embed.log"; exit 1; }
++    else
++      $tcc "$base.o" $ext "$host" -lm -o "$base.wasm" || exit 1
++    fi
+     # The host's root is preopened as the module's, and every path is passed absolute: a sound file's name relative
+     # to the patch's folder (`../snd/<file>`) may lead out of that folder, which a narrower preopen refuses.
+     here=$(pwd)
