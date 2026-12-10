@@ -94,28 +94,33 @@ fn bus_extra_words_help() {
         ("s time", "r time 2.5"),
     ] {
         d.write("pbus.pd", &bus_patch(send, recv));
-        // A number after a name is no word the pd modes drop (`bus_extra_words_help_pd_modes`).
-        let modes: &[&str] = if recv.ends_with("2.5") {
-            &["-fcompat=hvcc"]
-        } else {
-            &["-fcompat=hvcc", "-fcompat=libpd", "-fcompat=pdlang"]
-        };
-        for mode in modes {
+        for mode in ["-fcompat=hvcc", "-fcompat=libpd", "-fcompat=pdlang"] {
             let (rc, err) = compile(&d, &[mode], "pbus.pd");
             assert_eq!(rc, 0, "{} {} / {}: {}", mode, send, recv, err);
             assert!(helps(&err).is_empty(), "{}", err);
             assert!(err.contains("[-Wextra-arguments]"), "{} {}", mode, err);
         }
     }
-    // A receiver priority: the help says to drop it (Pd's `r` ignores it), and the box as the help writes it builds
-    // (the pd modes refuse the number too, so no mode help).
+    // A receiver priority: the pd modes drop it as Pd does (`bus_number_words_build_in_the_pd_modes`); hvcc mode
+    // refuses it, and the help says to drop it (Pd's `r` ignores it) and that the pd modes build the patch as it is;
+    // the box as the help writes it builds.
     d.write("pbus.pd", &bus_patch("s time", "r time 5"));
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, err) = compile(&d, &[mode], "pbus.pd");
+        assert_eq!(rc, 0, "{} r time 5: {}", mode, err);
+        assert!(helps(&err).is_empty(), "{}", err);
+        assert!(err.contains("[-Wextra-arguments]"), "{} {}", mode, err);
+    }
     let help = "write [r time] here: Pd's `r` reads only its name and ignores `5`";
     let (rc, err) = compile(&d, &["-fcompat=hvcc"], "pbus.pd");
     assert_eq!(rc, EXIT_ERROR, "{}", err);
+    let mode_help = "this patch builds with -fcompat=libpd or -fcompat=pdlang";
     assert_eq!(
         helps(&err),
-        [format!("pbus.pd:5:15: help: {}", help)],
+        [
+            format!("pbus.pd:5:15: help: {}", help),
+            format!("pbus.pd:5:15: help: {}", mode_help)
+        ],
         "{}",
         err
     );
@@ -124,7 +129,12 @@ fn bus_extra_words_help() {
         &["-fcompat=hvcc", "-fdiagnostics-format=json"],
         "pbus.pd",
     );
-    assert_eq!(json_help(&json), format!("[\"{}\"]", help), "{}", json);
+    assert_eq!(
+        json_help(&json),
+        format!("[\"{}\",\"{}\"]", help, mode_help),
+        "{}",
+        json
+    );
     d.write("pbus_e.pd", &bus_patch("s time", "r time"));
     assert_eq!(
         compile(&d, &["-fcompat=hvcc"], "pbus_e.pd"),
@@ -137,11 +147,11 @@ fn bus_extra_words_help() {
     assert!(!err.contains("write ["), "{}", err);
 }
 
-/// The libpd and pdlang modes: the run-time queue refuses a loadbang-fed `[s jf 3]` that a `[r jf c]` hears (the
-/// patches of `queue_cause_tests.rs`, root canvas, sub-patch and abstraction), and the help says to drop the `3`;
-/// with `[s jf]` each builds (the `[r jf c]` keeps its `-Wextra-arguments` warning).
+/// The libpd and pdlang modes: a loadbang-fed `[s jf 3]` that a `[r jf c]` hears (the patches of
+/// `queue_cause_tests.rs`, root canvas, sub-patch and abstraction) builds as `[s jf]` does, Pd's `s` ignoring the
+/// `3`, with a `-Wextra-arguments` warning and no help (the `[r jf c]` keeps its own warning).
 #[test]
-fn bus_extra_words_help_pd_modes() {
+fn bus_number_words_build_in_the_pd_modes() {
     let d = Dir::new("buspd");
     let root = |send: &str| {
         format!(
@@ -164,19 +174,12 @@ fn bus_extra_words_help_pd_modes() {
         "#N canvas 0 0 450 300 12;\n#X obj 20 20 osc~ 220;\n#X obj 20 60 pbsendarg;\n#X obj 20 100 dac~;\n\
          #X connect 0 0 2 0;\n",
     );
-    let help = "help: write [s jf] here: Pd's `s` reads only its name and ignores `3`";
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
-        for (file, at, text, edited) in [
-            (
-                "pb_root.pd",
-                "pb_root.pd:4:14",
-                root("s jf 3"),
-                root("s jf"),
-            ),
-            ("pb_sub.pd", "pb_sub.pd:4:14", sub("s jf 3"), sub("s jf")),
+        for (file, text, edited) in [
+            ("pb_root.pd", root("s jf 3"), root("s jf")),
+            ("pb_sub.pd", sub("s jf 3"), sub("s jf")),
             (
                 "pb_abs.pd",
-                "pbsendarg.pd:4:14",
                 root("s jf 3").replace("dac~", "outlet~"),
                 root("s jf").replace("dac~", "outlet~"),
             ),
@@ -186,24 +189,24 @@ fn bus_extra_words_help_pd_modes() {
             } else {
                 file
             };
+            // The `3` is dropped as Pd drops it: one warning each for the send and the receive, no help.
             d.write(target, &text);
             let (rc, err) = compile(&d, &[mode], file);
-            assert_eq!(rc, EXIT_ERROR, "{} {}", mode, err);
-            // hvcc mode builds the patch as it is (its send reads no number after the name).
-            assert_eq!(
-                helps(&err),
-                [
-                    format!("{}: {}", at, help),
-                    format!("{}: help: this patch builds with -fcompat=hvcc", at)
-                ],
+            assert_eq!(rc, 0, "{} {}: {}", mode, file, err);
+            assert!(helps(&err).is_empty(), "{} {}", mode, err);
+            assert!(
+                err.contains(
+                    "the word `3` after the name `jf` is ignored (Pd's `s` reads only its name)"
+                ),
                 "{} {}",
                 mode,
                 err
             );
+            assert_eq!(err.matches("[-Wextra-arguments]").count(), 2, "{}", err);
             d.write(target, &edited);
             let (rc, err) = compile(&d, &[mode], file);
             assert_eq!(rc, 0, "{} {}: {}", mode, file, err);
-            assert!(err.contains("[-Wextra-arguments]"), "{}", err);
+            assert_eq!(err.matches("[-Wextra-arguments]").count(), 1, "{}", err);
         }
     }
 }

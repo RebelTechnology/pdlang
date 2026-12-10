@@ -9,7 +9,7 @@
 //!
 //! | Refusal | Mode | Help |
 //! |---|---|---|
-//! | `[s NAME WORD...]` / `[r NAME WORD...]` (a send / receive with words after its name, none an `@` flag, one a number: the words each mode drops itself are gone) | all | `write [s NAME] here: ...` |
+//! | `[r NAME WORD...]` (a receive with words after its name, none an `@` flag, the second a non-zero integer: hvcc's receiver priority; the pd modes drop every such word themselves) | hvcc | `write [r NAME] here: ...` |
 //! | `unknown object class 'output~'` | all | `replace [output~] with [dac~]` (pd modes: or `-I` Pd's `extra` folder) |
 //! | `[select]` / `[sel]` with no argument (`bad-argument`) | hvcc | `write [select 0] here: ...` |
 //! | any refusal of a patch with an `unexposed-receive` warning that builds with `--host-receive-all` | all | `this patch builds with --host-receive-all ...` |
@@ -19,8 +19,9 @@ use pdlang_control::control::warn::UNEXPOSED_RECEIVE;
 use pdlang_control::control::MULTI_ARG_BUS_REFUSAL;
 use pdlang_front::pdparse::{CompatMode, Patch};
 
-/// The send / receive classes whose words after the name Pd ignores (`send_new` / `receive_new` read one symbol).
-const BUS_CLASSES: [&str; 4] = ["s", "send", "r", "receive"];
+/// The receive classes whose words after the name Pd ignores (`receive_new` reads one symbol) and hvcc reads as a
+/// priority (a send's words are each dropped in every mode).
+const BUS_CLASSES: [&str; 2] = ["r", "receive"];
 
 /// The names of Pd's `select` class (`select_new` takes no argument as one float argument 0).
 const SELECT_CLASSES: [&str; 2] = ["sel", "select"];
@@ -81,9 +82,10 @@ pub(crate) fn check_help(d: &Diagnostic, compat: CompatMode) -> Vec<String> {
     Vec::new()
 }
 
-/// `[s jf 3]` in the pd modes, `[r jf 5]` in hvcc mode (each mode drops the words its reference ignores, so what is
-/// left refused holds a number): Pd's `s` / `r` reads only its name, so the words after it change nothing in Pd;
-/// `[s jf]` builds. Not for a word that is an `@` flag (`@hv_param`: the words are hvcc's) or a name that is a number.
+/// `[r jf 5]` in hvcc mode (hvcc mode drops the words hvcc ignores, so what is left refused is a receiver priority;
+/// the pd modes drop a number after the name too, so no pd-mode refusal reaches this): Pd's `r` reads only its name,
+/// so the words after it change nothing in Pd; `[r jf]` builds. Not for a word that is an `@` flag (`@hv_param`: the
+/// words are hvcc's) or a name that is a number.
 fn bus_words(d: &Diagnostic, w: &Where) -> Option<String> {
     let p = w.places.get(&d.node?)?;
     let words: Vec<&str> = p.text.split_whitespace().collect();
