@@ -1,0 +1,5 @@
+#N canvas 0 0 400 300 12;
+#X obj 20 20 ssg_abs_up 330 hello;
+#X obj 20 80 dac~;
+#X connect 0 0 1 0;
+#X connect 0 0 1 1;

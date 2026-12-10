@@ -1415,6 +1415,60 @@ pub(crate) fn inlet_wrong_selector(patch: &Patch, b: &Node) -> Option<String> {
     .then(|| sel.clone())
 }
 
+/// The selector of the message box `b` when it sends one message led by a symbol word that no inlet of a signal
+/// object reads as a number ([`inlet_wrong_selector`]'s selectors, and `symbol`: `[symbol x(`, `[symbol(`).
+fn sig_inlet_wrong_selector(patch: &Patch, b: &Node) -> Option<String> {
+    inlet_wrong_selector(patch, b).or_else(|| {
+        let sp = super::msg::split_msg_in(patch.compat, b).ok()?;
+        let [l] = sp.local.as_slice() else {
+            return None;
+        };
+        (sp.remote.is_empty() && l.first().map(String::as_str) == Some("symbol") && l.len() <= 2)
+            .then(|| "symbol".to_string())
+    })
+}
+
+/// The signal binops whose main inlet and right inlet [`pd_sig_inlet_wrong_post`] answers (src/d_arithmetic.c at
+/// f009fd8d: each class and its scalar class have only the `dsp` method beside `CLASS_MAINSIGNALIN`'s float).
+const PD_WRONG_BINOPS: &[&str] = &["+~", "-~", "*~", "/~", "max~", "min~"];
+
+/// Pd's console line for a message whose selector `sel` inlet `k` of the signal object `n` has no method for, the
+/// object's error post when one of the message boxes of [`sig_inlet_wrong_selector`] is wired into it; `None` where
+/// the inlet reads the message or another rewrite models it.
+/// - A float inlet (`inlet_new(.., &s_float, ..)` or `floatinlet_new`) and a secondary signal inlet
+///   (`inlet_new(.., &s_signal, &s_signal)`) answer every such selector with `inlet_wrong` (src/m_obj.c:84-88; from
+///   `inlet_symbol`:143-157 and `inlet_anything`:188-205, or `floatinlet_class`'s anything method, :1006-1009):
+///   `inlet: expected 'float' but got '<sel>'` (or `'signal'`). Those inlets: a [`pd_scalar_binop`]'s right inlet
+///   (`floatinlet_new`, src/d_arithmetic.c:128) and an argument-less [`PD_WRONG_BINOPS`] one's (a signal inlet,
+///   :137), `osc~` / `phasor~`'s phase inlet 1 (`inlet_new(.., &s_float, gensym("ft1"))`, src/d_osc.c:80 and 246),
+///   and the filter inlets of [`filter_inlet_type`].
+/// - The main inlet of `osc~`, `phasor~`, `cos~` and a [`PD_WRONG_BINOPS`] class takes a selector the class has no
+///   method for (each has `dsp` and, `osc~` / `phasor~`, `ft1`; none a symbol or list method, src/d_osc.c:127-133,
+///   221-225, 280-284) to `pd_defaultanything` (src/m_class.c:298-301, from `pd_defaultsymbol` for a symbol):
+///   `<class>: no method for '<sel>'`. So does a filter's (`lop~`, `hip~`, `bp~`, `vcf~`) for a `symbol` message;
+///   its methods are [`pd_sigmeth_inlets`]'s.
+pub(super) fn pd_sig_inlet_wrong_post(n: &Node, k: usize, sel: &str) -> Option<String> {
+    if n.kind != NodeKind::Object || matches!(sel, "dsp" | "signal" | "ft1" | "clear") {
+        return None;
+    }
+    let class = n.name.as_str();
+    let binop = PD_WRONG_BINOPS.contains(&class);
+    let ty = match (class, k) {
+        _ if k == 1 && pd_scalar_binop(n) => Some("float"),
+        _ if k == 1 && binop => Some("signal"),
+        ("osc~" | "phasor~", 1) => Some("float"),
+        _ => filter_inlet_type(n, k),
+    };
+    if let Some(ty) = ty {
+        return (sel != ty).then(|| format!("inlet: expected '{ty}' but got '{sel}'"));
+    }
+    let main = k == 0
+        && (binop
+            || matches!(class, "osc~" | "phasor~" | "cos~")
+            || (sel == "symbol" && matches!(class, "lop~" | "hip~" | "bp~" | "vcf~")));
+    main.then(|| format!("{class}: no method for '{sel}'"))
+}
+
 /// The selector of the messages that reach node `src`, a control receive ([`receive_send_edges`]), when every box
 /// wired into its `[s NAME]` boxes is a message box of one message a float inlet has no method for
 /// ([`inlet_wrong_selector`]), all of one selector. Pd's `[r NAME]` hands each of them to its outlet unchanged
@@ -1487,9 +1541,11 @@ fn mixed_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, &'static str, String)>
 }
 
 /// Where a message an inlet-wrong rewrite takes off its edge goes instead: a hidden post of Pd's `inlet_wrong` line
-/// (the inlet's type, the message's selector, the node whose canvas holds the post), or straight into a box's inlet.
+/// (the inlet's type, the message's selector, the node whose canvas holds the post), a hidden post of another console
+/// line (the line, the node whose canvas holds it), or straight into a box's inlet.
 enum WrongOut {
     Post(&'static str, String, usize),
+    Line(String, usize),
     To(usize, usize),
 }
 
@@ -1575,8 +1631,11 @@ fn spread_receive_inlet_wrong(patch: &Patch) -> Vec<(Edge, Vec<WrongOut>)> {
 /// (the inlet hands it to the object, `inlet_anything`) and keeps its edge. The edge (for a receive's sender, the
 /// sender's edge into its `[s NAME]`) is re-pointed into a hidden `[t b]` -> `[inlet: expected '<type>' but got
 /// '<sel>'(` -> `[print error]`, which posts Pd's console line each time a message arrives; a sender of a name whose
-/// receives have other targets gets one edge per target in their place, a post or the target itself. Every other edge,
-/// and hvcc mode, is unchanged.
+/// receives have other targets gets one edge per target in their place, a post or the target itself. A message box
+/// wired straight into another inlet of a signal object that has no method for its message, or into a filter inlet
+/// with a `symbol` message ([`sig_inlet_wrong_selector`]; `[symbol foo(` into `osc~`, `[-gain 0.5(` into `[*~ 1]`'s
+/// right inlet), is re-pointed the same way into a post of Pd's line for that inlet ([`pd_sig_inlet_wrong_post`]).
+/// Every other edge, and hvcc mode, is unchanged.
 pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
     if !patch.compat.follows_pd() {
         return patch.clone();
@@ -1589,12 +1648,19 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
         .edges
         .iter()
         .filter_map(|e| {
-            let ty = filter_inlet_type(patch.node(e.dst_node)?, e.dst_inlet)?;
+            let d = patch.node(e.dst_node)?;
             let s = patch.node(e.src_node)?;
-            inlet_wrong_selector(patch, s)
-                .or_else(|| receive_inlet_wrong_selector(patch, e.src_node))
-                .filter(|sel| sel != ty)
-                .map(|sel| post(e, ty, sel))
+            let filter = filter_inlet_type(d, e.dst_inlet).and_then(|ty| {
+                inlet_wrong_selector(patch, s)
+                    .or_else(|| receive_inlet_wrong_selector(patch, e.src_node))
+                    .filter(|sel| sel != ty)
+                    .map(|sel| post(e, ty, sel))
+            });
+            filter.or_else(|| {
+                let sel = sig_inlet_wrong_selector(patch, s)?;
+                let line = pd_sig_inlet_wrong_post(d, e.dst_inlet, &sel)?;
+                Some((e.clone(), vec![WrongOut::Line(line, e.src_node)]))
+            })
         })
         .collect();
     hits.extend(
@@ -1615,7 +1681,7 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
         };
         let mut new_edges = Vec::new();
         for o in outs {
-            let (ty, sel, holder) = match o {
+            let (line, holder) = match o {
                 WrongOut::To(d, k) => {
                     new_edges.push(Edge {
                         src_node: e.src_node,
@@ -1625,7 +1691,10 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
                     });
                     continue;
                 }
-                WrongOut::Post(ty, sel, holder) => (ty, sel, holder),
+                WrongOut::Post(ty, sel, holder) => {
+                    (format!("inlet: expected '{ty}' but got '{sel}'"), holder)
+                }
+                WrongOut::Line(line, holder) => (line, holder),
             };
             new_edges.push(Edge {
                 src_node: e.src_node,
@@ -1633,23 +1702,12 @@ pub(crate) fn pd_filter_inlet_wrong(patch: &Patch) -> Patch {
                 dst_node: next,
                 dst_inlet: 0,
             });
-            add_post(&mut p, patch.nesting.get(&holder).cloned(), next, ty, &sel);
+            add_post_line(&mut p, patch.nesting.get(&holder).cloned(), next, &line);
             next += 3;
         }
         p.edges.splice(at..=at, new_edges);
     }
     p
-}
-
-/// Add the hidden `[t b]` (node `next`) -> `[inlet: expected '<ty>' but got '<sel>'(` -> `[print error]` chain of
-/// [`pd_filter_inlet_wrong`], at the canvas place `nest` (none for the root of a flat patch).
-fn add_post(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, ty: &str, sel: &str) {
-    add_post_line(
-        p,
-        nest,
-        next,
-        &format!("inlet: expected '{ty}' but got '{sel}'"),
-    );
 }
 
 /// Add a hidden `[t b]` (node `next`) -> `[<body>(` -> `[print error]` chain, which posts Pd's console line
@@ -5856,7 +5914,7 @@ const SIGNAL_LIFTED_LIST_TYPES: &[&str] = &["append", "prepend", "split", "trim"
 /// mode only with float cases: there a symbol case (and a box with none, which hvcc refuses; the pd modes have written
 /// in Pd's case 0 by then, [`PD_BARE_CONTROL`]) keeps its refusal. `symbol` is one in the pd modes only. A `pack` / `unpack`
 /// is one only with float slots (a number, `f` or `float`; `pack`'s no-argument default is two float slots): a
-/// symbol or pointer slot keeps its refusal, except an `unpack` symbol slot (`s` / `symbol`) in the pd modes. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
+/// symbol or pointer slot keeps its refusal, except a symbol slot (`s` / `symbol`) in the pd modes. A `list` is one with a [`SIGNAL_LIFTED_LIST_TYPES`] sub-selector (or
 /// none: `list append`) and no creation argument after it; in the pd modes (`pd`) also `list append` / `list
 /// prepend` with any arguments (an abstraction's `$1 $2` given a symbol), `list split` with one float argument, `[list <float>...]` (Pd's `list_new`:
 /// `list append` with those arguments) and `list fromsymbol` / `list tosymbol`.
@@ -5874,9 +5932,11 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
         "sel" | "select" | "route" => {
             !n.args.is_empty() && (pd || n.args.iter().all(|a| matches!(a, Arg::Num(_))))
         }
+        // The pd modes' simulation runs Pd's `pack` (`Sim::pd_pack`), symbol slots too; a symbol that then reaches
+        // a signal object is Pd's post there or refused.
         "pack" => n.args.iter().all(|a| match a {
             Arg::Num(_) => true,
-            Arg::Sym(s) => s == "f" || s == "float",
+            Arg::Sym(s) => s == "f" || s == "float" || (pd && (s == "s" || s == "symbol")),
         }),
         // The pd modes' simulation carries a symbol atom out of an `unpack` symbol slot (`Sim`'s `__slice`); the
         // symbol itself reaching a signal object is refused there.

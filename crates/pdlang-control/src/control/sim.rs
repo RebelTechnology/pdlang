@@ -583,7 +583,7 @@ impl<'a> Sim<'a> {
         };
         if self.patch.compat.follows_pd() && self.in_lifted(src) {
             if msg.len() > 1 {
-                self.lifted_list_refusal(src, &dsts)?;
+                self.lifted_list_refusal(src, &dsts, msg)?;
             } else if msg == [MAtom::Bang] && self.node(src)?.name == HV_LIST {
                 self.lifted_empty_list_refusal(src, &dsts)?;
             }
@@ -643,10 +643,21 @@ impl<'a> Sim<'a> {
     /// `obj_list` spreads it over the object's inlets (into `osc~`'s phase inlet, say), where the static schedule
     /// reads element 0 as hvcc does. A `sig~` is refused too: the pd modes put a `sig~` of their own in front of a
     /// message-fed signal inlet (`osc~`'s, a binop's), which stands for that object's inlet (`send` names the
-    /// user's box after the synthetic one).
-    fn lifted_list_refusal(&self, src: usize, dsts: &[(usize, usize)]) -> Result<(), String> {
+    /// user's box after the synthetic one). A `symbol` message into an `osc~` / `phasor~` is no list: the class's or
+    /// the inlet's post (`Sim::send_pd_entry`).
+    fn lifted_list_refusal(
+        &self,
+        src: usize,
+        dsts: &[(usize, usize)],
+        msg: &[MAtom],
+    ) -> Result<(), String> {
+        let sym = matches!(msg, [MAtom::Sym(s), _] if s == "symbol");
         for (d, _) in dsts {
             let dn = self.node(*d)?;
+            if sym && dn.kind == NodeKind::Object && matches!(dn.name.as_str(), "osc~" | "phasor~")
+            {
+                continue;
+            }
             if super::is_signal_obj(dn) {
                 let class = self.syn_origin.get(&src).map_or("", |(_, c)| c.as_str());
                 return Err(cerr(
@@ -978,7 +989,7 @@ impl<'a> Sim<'a> {
     ///   passes the bang on, so hvcc mode refuses it).
     /// - `pack`: a bang, one float or a list of floats into its left inlet (Pd's `obj_list` spreads a list over
     ///   the inlets, hvcc's `__pack` stores the same elements), and one float into a right inlet (Pd's float
-    ///   inlets).
+    ///   inlets); in the pd modes any message, which Pd's `pack` takes or posts for ([`Sim::pd_pack`]).
     /// - `list` (append, prepend, split, trim, length): a bang (Pd's empty list), floats, or a `list` selector and
     ///   floats into its left inlet, and the same into `append` / `prepend`'s right inlet; one float into `split`'s
     ///   right inlet (Pd's float inlet). In hvcc mode a symbol, which takes Pd's `_anything` methods, is refused; the
@@ -1020,8 +1031,10 @@ impl<'a> Sim<'a> {
             "unpack" if !(floats || pd) => {
                 "a bang or a symbol, or a list holding one, into"
             }
-            "pack" if inlet >= 1 && !float => "a bang, a list or a symbol into a right inlet of",
-            "pack" if !(floats || bang) => "a symbol, or a list holding one, into",
+            "pack" if !pd && inlet >= 1 && !float => {
+                "a bang, a list or a symbol into a right inlet of"
+            }
+            "pack" if !(pd || floats || bang) => "a symbol, or a list holding one, into",
             // A bang into a pd-mode `sel`'s left inlet, and a message whose selector `select` has no method for
             // (`-mode 4`), are Pd's posts (the `__switchcase` arm of `Sim::prim`).
             "sel" | "select"
@@ -3006,6 +3019,33 @@ impl<'a> Sim<'a> {
             return self
                 .pd_nomethod_post(n, &class, "symbol", cur, ops)
                 .map(|()| true);
+        }
+        // A symbol, or a selector the inlet has no method for, from a value object into an `osc~` / `phasor~` the
+        // schedule drives (`unpack`'s symbol slot): the inlet's or the class's error post
+        // (`desugar::pd_sig_inlet_wrong_post`), and nothing is set.
+        if self.pd_static()
+            && n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "osc~" | "phasor~")
+        {
+            let sel = match msg {
+                [MAtom::Sym(s), ..] if s != "list" && s != "float" && s != "bang" => {
+                    Some(s.as_str())
+                }
+                _ => None,
+            };
+            if let Some(line) =
+                sel.and_then(|s| super::desugar::pd_sig_inlet_wrong_post(n, inlet, s))
+            {
+                let words = line.split(' ').map(str::to_string).collect();
+                let refusal = format!(
+                    "a message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is not \
+                     modelled by the static schedule",
+                    n.name, line
+                );
+                return self
+                    .pd_error_post(n, words, refusal, cur, ops)
+                    .map(|()| true);
+            }
         }
         if self.pd_static()
             && pd_has_sym(msg)

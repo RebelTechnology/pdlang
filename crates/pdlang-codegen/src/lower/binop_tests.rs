@@ -34,6 +34,11 @@ fn render(p: &Patch, bs: usize, blocks: usize) -> (Vec<f32>, Vec<f32>) {
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit engine");
+    // A probe whose message Pd answers with an error post prints it through the host's print hook.
+    if let Some(f) = m.get_function("pdlang_host_print") {
+        extern "C" fn quiet(_: *mut u8, _: *const u8, _: u32, _: *const u8, _: i32) {}
+        ee.add_global_mapping(&f, quiet as *const () as usize);
+    }
     type RenderFn = unsafe extern "C" fn(*mut f32, f64, i32, i32);
     let f = unsafe { ee.get_function::<RenderFn>("pdlang_render") }.expect("pdlang_render");
     let mut out = vec![f32::NAN; 2 * bs * blocks];

@@ -247,19 +247,72 @@ fn a_rejected_selector_into_f_is_pds_post() {
     }
 }
 
+/// The driver's order of the rewrites the static schedule's build sees: [`drop_plain_inlet_messages_named`], then
+/// [`insert_binop_vars`]; the prints of the built plan.
+fn driver_prints(body: &str, mode: CompatMode) -> Vec<String> {
+    let mut p = crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+    p.compat = mode;
+    let (p, _) = drop_plain_inlet_messages_named(&p);
+    let p = insert_binop_vars(&p);
+    let pl = with_host_receives(Some(Vec::new()), || ControlPlan::build(&desugar_gui(&p)))
+        .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+        .expect("engaged");
+    prints(&pl.root_ops)
+}
+
 #[test]
-fn a_symbol_selector_into_a_signal_object_stays_refused() {
-    // Straight into `*~`: the message box keeps its refusal.
+fn a_symbol_into_a_signal_object_is_pds_post() {
+    // The `ssg_symosc`, `ssg_symgain` and `ssg_upsym` rows' shapes, with libpd's error lines.
+    let osc =
+        "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 0.1;\n\
+               #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n\
+               #X connect 3 0 4 0;\n";
+    let gain =
+        "#X obj 0 0 loadbang;\n#X msg 0 0 symbol foo;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 0.1;\n\
+                #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n\
+                #X connect 3 0 4 0;\n";
+    let up = "#X obj 0 0 loadbang;\n#X obj 0 0 t b b;\n#X msg 0 0 3;\n#X msg 0 0 symbol x;\n#X obj 0 0 pack s f;\n\
+              #X obj 0 0 unpack s f;\n#X obj 0 0 osc~;\n#X obj 0 0 *~ 0.1;\n#X obj 0 0 dac~;\n\
+              #X obj 0 0 print n;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n#X connect 1 0 3 0;\n\
+              #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n\
+              #X connect 5 1 9 0;\n#X connect 6 0 7 0;\n#X connect 7 0 8 0;\n";
+    for m in PD_MODES {
+        assert_eq!(
+            driver_prints(osc, m),
+            s(&["error: osc~: no method for 'symbol'"]),
+            "{:?}",
+            m
+        );
+        assert_eq!(
+            driver_prints(gain, m),
+            s(&["error: inlet: expected 'float' but got 'symbol'"]),
+            "{:?}",
+            m
+        );
+        assert_eq!(
+            driver_prints(up, m),
+            s(&["n: 3", "error: osc~: no method for 'symbol'"]),
+            "{:?}",
+            m
+        );
+    }
+    // hvcc mode drops the box into the float inlet as hvcc's `sVarf` ignores it: no post.
+    assert!(driver_prints(gain, CompatMode::Hvcc).is_empty());
+}
+
+#[test]
+fn a_symbol_selector_into_a_signal_object_is_pds_post_or_refused() {
+    // Straight into `*~ 1`'s float inlet: Pd's `inlet_wrong` post (the `ssg_selgain` row), once the driver's
+    // `drop_plain_inlet_messages_named` has re-pointed the box; the gain stays 1.
     let b = "#X obj 0 0 loadbang;\n#X msg 0 0 -gain 0.5;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 1;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n\
              #X connect 3 0 4 0;\n";
     for m in PD_MODES {
-        let e = build(b, m).expect_err("refused");
-        assert!(
-            e.contains("symbol atom `-gain`: symbols other than `stop` are not supported by the static schedule"),
-            "{:?}: {}",
-            m,
-            e
+        assert_eq!(
+            driver_prints(b, m),
+            s(&["error: inlet: expected 'float' but got '-gain'"]),
+            "{:?}",
+            m
         );
     }
     // Through `route`'s reject outlet into `*~`: refused at the route (Pd posts "inlet: expected 'float' but got
