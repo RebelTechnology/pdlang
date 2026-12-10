@@ -1858,7 +1858,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                         .iter()
                         .any(|e| e.dst_node == n.index && e.dst_inlet == k && ctl_src(e.src_node))
                 };
-                if msrc.is_empty() && !ctl_in(2) && !cleared {
+                if msrc.is_empty() && !ctl_in(1) && !ctl_in(2) && !cleared {
                     continue;
                 }
                 let num = |j: usize| match n.args.get(j) {
@@ -1969,7 +1969,11 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     None => Some(0.0),
                     Some(a) => a.as_num(),
                 };
-                if let (false, Some(fc)) = (ft1.is_empty(), fc) {
+                let ctl1 = patch
+                    .edges
+                    .iter()
+                    .any(|e| e.dst_node == n.index && e.dst_inlet == 1 && ctl_src(e.src_node));
+                if let (true, Some(fc)) = (!ft1.is_empty() || ctl1, fc) {
                     // `HipFc` into inlet 2: every control edge into the cutoff inlet 1 re-pointed into its inlet 0,
                     // each `ft1` source into its inlet 1.
                     let c = add(
@@ -2274,6 +2278,19 @@ fn pd_sigscalar_inlet(n: &Node, inlet: usize) -> bool {
             "dac~" => true,
             _ => inlet == 0 && pd_unary_sigscalar(n),
         }
+}
+
+/// libpd / pdlang mode, a `lop~`: the initial scalar of its cutoff inlet 1, the creation cutoff (A_DEFFLOAT, 0 when
+/// absent) rounded once to a t_float. `None` for another node, hvcc mode or a non-number argument (its resolve error
+/// stands).
+fn pd_lop_cutoff_scalar(patch: &Patch, n: &Node) -> Option<f64> {
+    if !patch.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "lop~" {
+        return None;
+    }
+    match n.args.first() {
+        None => Some(0.0),
+        Some(a) => a.as_num().map(|v| v as f32 as f64),
+    }
 }
 
 /// libpd / pdlang mode: whether control edge `e` into `osc~` / `phasor~` node `d` is a float into the frequency inlet
@@ -2994,6 +3011,20 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
                 || pd_unary_sigscalar(n)
                 || pd_log_noarg(patch, n));
         let unit = unit || sigscalar;
+        // libpd / pdlang mode: `lop~`'s cutoff inlet 1 is a signal inlet with a scalar that starts at the creation
+        // cutoff (`signalinlet_new(&x->x_obj, f)`, `siglop_new`, src/d_filter.c), which a float sets
+        // ([`pd_lop_cutoff_scalar`]): a control-only inlet 1 gets a message-driven `sig~ <cutoff>`.
+        if let Some(fc) = pd_lop_cutoff_scalar(patch, n) {
+            let right: Vec<&Edge> = patch
+                .edges
+                .iter()
+                .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+                .collect();
+            if !right.is_empty() && right.iter().all(|e| !sig_src(e.src_node)) {
+                todo.push((n.index, 1, fc, false));
+            }
+            continue;
+        }
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
         {
