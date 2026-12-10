@@ -263,14 +263,15 @@ pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:
 Where a refusal has an obvious edit that builds, its diagnostic names it in a `help:` line after the notes, in the patch's
 own terms (the box as written, the box to put in), before the "Another mode" line:
 
+`[loadbang] -> [440( -> [s jf]` beside `[r jf 5] -> [print a]` in hvcc mode:
+
 ```
-sa.pd:4:14: error: `s` (object 2): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported [send-receive]
-#X obj 20 80 s jf 3;
-             ^
-sa.pd:4:14: note: object 2 is [s jf 3] at canvas position (20, 80)
-sa.pd:4:14: note: reached through `r` (object 3) at sa.pd:5:15: runtime / host input is outside the static loadbang schedule
-sa.pd:4:14: help: write [s jf] here: Pd's `s` reads only its name and ignores `3`
-sa.pd:4:14: help: this patch builds with -fcompat=hvcc
+sa.pd:5:15: error: `r` (object 3): a control send / receive with more than one argument (`@hv_param`, `@hv_event`, a receiver priority) is not supported [send-receive]
+#X obj 20 110 r jf 5;
+              ^
+sa.pd:5:15: note: object 3 is [r jf 5] at canvas position (20, 110)
+sa.pd:5:15: help: write [r jf] here: Pd's `r` reads only its name and ignores `5`
+sa.pd:5:15: help: this patch builds with -fcompat=libpd or -fcompat=pdlang
 ```
 
 | Refusal | Modes | Help |

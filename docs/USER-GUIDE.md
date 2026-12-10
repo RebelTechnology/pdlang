@@ -406,7 +406,7 @@ What a host must know:
   ```
 - **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
   stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its own static storage
-  (which a compiled patch no longer uses: its state is the `externals` block) is smaller than the native and wasm32 library's
+  (which a patch compiled for the ctx ABI does not use: its state is the `externals` block) is smaller than the native and wasm32 library's
   (a heap of 8 MiB, 1 MiB of object structs and a 1 MiB pool for what class setups allocate): a heap of 36,864 B (two `choice`
   boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 80,768 B of state in all, and a 1,024-byte setup
   pool ([DESIGN-externals.md](DESIGN-externals.md) 1.1a, 2.2); its symbol table (128 symbols, 1,024 characters) and perform
@@ -423,7 +423,7 @@ What a host must know:
 
   (without `--extrt-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's runtime then leaves it
   48 KiB of stack in an OWL2 pedal's 80 KiB, where the arm library's pools leave none ([OWL-PROFILING.md](OWL-PROFILING.md)
-  11.1, measured before the state moved into the ctx: the patch's ctx now holds its `externals` block too). The patch runs on
+  11.1, measured with the runtime's state in its static storage; the patch's ctx also holds its `externals` block). The patch runs on
   its block whichever library it links. `--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` sets single pools by
   hand (after `--pools-from`'s, which it replaces).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares

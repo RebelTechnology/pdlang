@@ -632,7 +632,8 @@ pub fn drop_plain_inlet_messages(patch: &Patch) -> (Patch, Vec<String>) {
 /// [`drop_plain_inlet_messages`] with `ignored-signal-message` warnings.
 pub fn drop_plain_inlet_messages_named(patch: &Patch) -> (Patch, Vec<Warning>) {
     // libpd / pdlang mode: a signal into the float inlet of a signal binop with an argument is dropped first, as Pd's
-    // DSP sort ignores it ([`pd_drop_sig_into_float_inlets`]); then the methods of a filter's left inlet get their
+    // DSP sort ignores it ([`pd_drop_sig_into_float_inlets`]), and so is a signal into `r~` / `catch~`
+    // ([`pd_drop_sig_into_bus_receives`]); then the methods of a filter's left inlet get their
     // carriers ([`pd_sigmeth_inlets`]), after a message a filter's float inlet has no method for becomes Pd's post
     // ([`pd_filter_inlet_wrong`]) and a receive that mixes `clear` and floats is followed to its `clear` boxes
     // ([`pd_mixed_clear_receives`]); the drops below then remove only what Pd ignores (a float beside a signal).
