@@ -295,6 +295,39 @@ fn sr_becomes_an_init_bang_into_the_sample_rate_and_its_arithmetic() {
 }
 
 #[test]
+fn the_boxes_replacing_sr_and_initmess_are_in_its_canvas_not_a_resampled_one_after_it() {
+    load_initmess();
+    // a root box, then a sub-patch that up-samples: the root's `[samplerate~]` still reads the host rate
+    let sub =
+        "#N canvas 0 0 300 200 up 0;\n#X obj 10 10 block~ 64 1 2;\n#X restore 10 100 pd up;\n";
+    for (root, class) in [
+        ("#X obj 10 10 else/sr~ -khz;\n", "@pd samplerate"),
+        ("#X obj 10 10 initmess foo 1;\n", "msg"),
+    ] {
+        let body = format!(
+            "{}#X obj 10 40 print a;\n{}#X connect 0 0 1 0;\n",
+            root, sub
+        );
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let p = lower_ext_loadbang(&pt(&body, mode));
+            let n = p
+                .nodes
+                .iter()
+                .find(|n| n.name == class)
+                .unwrap_or_else(|| panic!("{}: {:?}", class, names(&p)));
+            assert_eq!(n.index / crate::pdparse::SUB_BASE, 0, "{} {:?}", class, n);
+            if class == "@pd samplerate" {
+                assert_eq!(
+                    n.args,
+                    vec![Arg::Num(1.0)],
+                    "the host rate, not the sub-patch's"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn sr_is_refused_by_name_for_what_it_does_not_lower() {
     for (body, want) in [
         (

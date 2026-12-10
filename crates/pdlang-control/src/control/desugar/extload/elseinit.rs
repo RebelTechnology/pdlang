@@ -21,6 +21,20 @@ use super::super::super::ext_q::{
 };
 use super::super::super::ext_q::{is_else_initmess, InitAtom, InitMsg};
 use super::{Arg, Edge, Node, NodeKind, Patch};
+use crate::pdparse::SUB_BASE;
+
+/// The next free node index in the canvas of node `g` of `p` (one past the canvas's highest). A node's index names
+/// its canvas (`SUB_BASE` per canvas), which later passes read (`[samplerate~]`'s resampling factor, an abstraction's
+/// boxes for the `lb -init` escape rule), so a box replacing `g` is numbered in `g`'s canvas.
+fn next_in_canvas_of(p: &Patch, g: usize) -> usize {
+    let c = g / SUB_BASE;
+    p.nodes
+        .iter()
+        .filter(|n| n.index / SUB_BASE == c)
+        .map(|n| n.index + 1)
+        .max()
+        .unwrap_or(c * SUB_BASE)
+}
 
 /// A new object box.
 fn obj(index: usize, name: &str, args: Vec<Arg>) -> Node {
@@ -77,7 +91,6 @@ pub(crate) fn msg_body(msgs: &[InitMsg]) -> Vec<String> {
 /// `ext_q::ext_boxes` with its reason.
 pub(super) fn lower_else_initmess(p: &Patch) -> Patch {
     let mut out = p.clone();
-    let mut next = out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut sends = false;
     for n in p.nodes.iter().filter(|n| is_else_initmess(n)) {
         let Ok(msgs) = else_initmess_plan(p, n) else {
@@ -94,8 +107,7 @@ pub(super) fn lower_else_initmess(p: &Patch) -> Patch {
             out.edges.retain(|e| e.src_node != g && e.dst_node != g);
             continue;
         }
-        let msg = next;
-        next += 1;
+        let msg = next_in_canvas_of(&out, g);
         sends |= msgs.iter().any(|m| m.to.is_some());
         out.nodes[at] = obj(g, "loadbang", Vec::new());
         for e in out.edges.iter_mut() {
@@ -132,7 +144,6 @@ pub(super) fn lower_else_initmess(p: &Patch) -> Patch {
 /// `[samplerate~]`). A refused one stays, refused by `ext_q::ext_boxes` with its reason.
 pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<usize>) {
     let mut out = p.clone();
-    let mut next = out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let mut boxes = Vec::new();
     for n in p.nodes.iter().filter(|n| else_sr_class(n).is_some()) {
         if else_sr_refusal(p, n).is_some() {
@@ -140,6 +151,7 @@ pub(super) fn lower_else_sr(p: &Patch) -> (Patch, Vec<usize>) {
         }
         let Ok(f) = else_sr_form(n) else { continue };
         let g = n.index;
+        let mut next = next_in_canvas_of(&out, g);
         let mut take = || {
             next += 1;
             next - 1
