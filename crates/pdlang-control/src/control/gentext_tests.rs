@@ -40,7 +40,8 @@ fn message_right_inlet() -> String {
     )
 }
 
-const MESSAGE_RIGHT_INLET: &str = "control: `else/message` (node 2): a connection into the right inlet of ELSE's \
+const MESSAGE_RIGHT_INLET: &str =
+    "control: `else/message` (node 2): a connection into the right inlet of ELSE's \
      `message` from `msg` (node 1): it replaces the stored message, which is not modelled";
 
 #[test]
@@ -50,7 +51,13 @@ fn pd_modes_queue_diagnosis_names_a_placeholder_symbolatoms_cause() {
         let rows = queue_census(&p);
         assert_eq!(
             rows.first().map(String::as_str),
-            Some(format!("refusal: control: `symbolatom` (node 3): {}", PD_SYMBOLATOM_REFUSAL).as_str()),
+            Some(
+                format!(
+                    "refusal: control: `symbolatom` (node 3): {}",
+                    PD_SYMBOLATOM_REFUSAL
+                )
+                .as_str()
+            ),
             "{:?}: {:?}",
             mode,
             rows

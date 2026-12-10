@@ -502,7 +502,9 @@ fn a_refused_else_message_in_an_abstraction_keeps_its_reason_after_a_first_error
         let (rc, err) = compile(&d, &[mode, "-ferror-limit=0"], "pall_em.pd");
         assert_eq!(rc, EXIT_ERROR, "{}", mode);
         assert!(
-            err.starts_with("pall_em.pd:3:14: error: `lop~` (object 1): `lop~` creation arg 1 is not a number"),
+            err.starts_with(
+                "pall_em.pd:3:14: error: `lop~` (object 1): `lop~` creation arg 1 is not a number"
+            ),
             "{}: {}",
             mode,
             err
@@ -516,7 +518,12 @@ fn a_refused_else_message_in_an_abstraction_keeps_its_reason_after_a_first_error
             mode,
             err
         );
-        assert!(!err.contains("is not a vanilla Pd class"), "{}: {}", mode, err);
+        assert!(
+            !err.contains("is not a vanilla Pd class"),
+            "{}: {}",
+            mode,
+            err
+        );
         assert!(err.ends_with("2 errors generated.\n"), "{}: {}", mode, err);
     }
 }
