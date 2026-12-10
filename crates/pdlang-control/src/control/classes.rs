@@ -1451,6 +1451,22 @@ pub(crate) fn check_node_class(
         {
             return Err(super::host::listbox_err(n, super::host::PD_LISTBOX_REFUSAL));
         }
+        // And a connected or named `symbolatom` (`desugar::lower_pd_symbol_atoms` lowers every fed one whose output
+        // is used; hvcc mode rewrites every one, so none is left here).
+        if patch.compat.follows_pd()
+            && n.kind == NodeKind::Placeholder
+            && n.name == "symbolatom"
+            && (touched(n.index) || !atom_names_empty(&n.body))
+        {
+            return Err(cerr(n, super::symvals::PD_SYMBOLATOM_REFUSAL));
+        }
+        // libpd / pdlang mode: an ELSE `sr~` / `nyquist~`, `message` or `click` the desugaring left as it is
+        // (`desugar::extload`) is refused with its own reason, as the externals' table refuses it
+        // (`ext_q::ext_boxes`), so every route that runs this check (the run-time queue's diagnosis, a re-build
+        // with earlier refusals neutralised) names the same cause.
+        if let Some(why) = super::ext_q::else_box_refusal(patch, n) {
+            return Err(cerr(n, &why));
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.

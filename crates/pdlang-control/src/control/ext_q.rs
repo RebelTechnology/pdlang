@@ -1265,6 +1265,24 @@ pub(crate) fn is_else_message(n: &Node) -> bool {
         && pdlang_front::pdtree::elseargs::else_init_class(&n.name) == Some("message")
 }
 
+/// libpd / pdlang mode: why the ELSE `sr~` / `nyquist~`, `message` or `click` box `n` of `p`, which the desugaring
+/// left as it is, is not lowered ([`else_sr_refusal`], [`else_message_plan`], [`else_click_refusal`]); `None` for
+/// any other box, in hvcc mode, and when the box's own check finds no cause.
+pub(crate) fn else_box_refusal(p: &super::Patch, n: &Node) -> Option<String> {
+    if !p.compat.follows_pd() {
+        return None;
+    }
+    if else_sr_class(n).is_some() {
+        else_sr_refusal(p, n)
+    } else if is_else_message(n) {
+        else_message_plan(p, n).err()
+    } else if is_else_click(n) {
+        else_click_refusal(p)
+    } else {
+        None
+    }
+}
+
 /// Is `n` a box of ELSE's `click` (`Source/Control/click.c`), spelt as [`is_else_message`]?
 pub(crate) fn is_else_click(n: &Node) -> bool {
     n.kind == NodeKind::Object
