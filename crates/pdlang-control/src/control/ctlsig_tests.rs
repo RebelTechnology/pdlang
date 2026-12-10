@@ -312,3 +312,45 @@ fn a_metro_sets_a_signal_frequency_osc_phase_in_the_pd_modes() {
     let e = build(text).unwrap_err();
     assert!(e.contains(STATIC_RUNTIME_TIMED_REFUSAL), "{}", e);
 }
+
+/// The same for a `phasor~` whose frequency is a signal (Pd's `phasor_ft1`), its phase also set by an `ft1` box into
+/// the frequency inlet 0 beside a float box (Pd's unused scalar there): in the pd modes the queue holds its phase
+/// cells and the plan keeps the signal-rate form; hvcc mode refuses it, and `q_phasor_phase_target` never holds there.
+#[test]
+fn a_metro_sets_a_signal_frequency_phasor_phase_in_the_pd_modes() {
+    use pdlang_front::pdparse::CompatMode;
+    let text = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 100;\n#X msg 0 0 0.3;\n#X obj 0 0 sig~ 300;\n#X obj 0 0 phasor~;\n\
+                #X obj 0 0 dac~;\n#X msg 0 0 ft1 0.6;\n#X msg 0 0 0.9;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X connect 2 0 4 1;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 1 0 6 0;\n#X connect 6 0 4 0;\n\
+                #X connect 1 0 7 0;\n#X connect 7 0 4 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = pp(text);
+        p.compat = mode;
+        let ph = p.nodes.iter().find(|n| n.name == "phasor~").unwrap();
+        assert!(
+            q_phasor_phase_target(&p, ph) && !q_phasor_target(&p, ph),
+            "{:?}",
+            mode
+        );
+        let plan = ControlPlan::build(&desugar_gui(&p))
+            .unwrap_or_else(|e| panic!("{:?}: {}", mode, e))
+            .expect("a plan");
+        assert_eq!(plan.phasor_mode(4), Some(PhasorMode::Signal), "{:?}", mode);
+        let q = plan.queue.expect("a queue plan");
+        assert_eq!(
+            q.phase_cells.iter().map(|c| c.0).collect::<Vec<_>>(),
+            vec![4],
+            "{:?}",
+            mode
+        );
+        assert!(
+            q.phasor_nodes.is_empty() && q.osc_cells.is_empty(),
+            "{:?}",
+            mode
+        );
+    }
+    let p = pp(text);
+    let ph = p.nodes.iter().find(|n| n.name == "phasor~").unwrap();
+    assert!(!q_phasor_phase_target(&p, ph));
+    assert!(build(text).is_err());
+}
