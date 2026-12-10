@@ -28,6 +28,12 @@ phq_wrap-libpd phq_wrap-pdlang: golden/libpd/phq_wrap.out
 	exact $@ $^
 	trace $@ $^
 
+# One phase message into a signal-frequency `phasor~` and a signal-frequency `osc~` of one `sig~` (each its own
+# phase form: Pd's `phasor_ft1` and `osc_ft1`).
+phq_osc-libpd phq_osc-pdlang: golden/libpd/phq_osc.out
+	exact $@ $^
+	trace $@ $^
+
 # `ft1 <f>` into the frequency inlet 0 (the same `phasor_ft1`), beside an `ft1` into an `osc~`.
 phq_ft1-libpd phq_ft1-pdlang: golden/libpd/phq_ft1.out
 	exact $@ $^
