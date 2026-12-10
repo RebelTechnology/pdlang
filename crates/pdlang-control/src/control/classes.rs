@@ -22,6 +22,10 @@ mod pcrarg_tests;
 #[path = "hvsymarg_tests.rs"]
 mod hvsymarg_tests;
 
+#[cfg(test)]
+#[path = "gentext_tests.rs"]
+mod gentext_tests;
+
 /// The marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
