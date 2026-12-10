@@ -772,7 +772,7 @@ ext_lib () {
     echo "$l-ext: DRY (pin not checked)"
     exit 4
   fi
-  echo "$l-ext: PASS (the $l repo at the pinned tree $got: make check; its classes fit the arm runtime's pools; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the runtime alone, native == wasm32 bit for bit and for thumbv7em; $cls without --ext-path an unknown class)"
+  echo "$l-ext: PASS (the $l repo at the pinned tree $got: make check; its classes fit the arm runtime's symbol, symbol-character and chain-word caps; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the runtime alone, native == wasm32 bit for bit and for thumbv7em; $cls without --ext-path an unknown class)"
 }
 
 # fm tier: REPORT-ONLY, NOT in `full`. harness/fm_report.py on the

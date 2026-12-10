@@ -468,6 +468,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `lb -init` inside an abstraction whose bang reaches a box or a receiver outside the instance | refused |
 | ELSE's `initmess`, `sr~` (`-khz` `-ms` `-sec`), `nyquist~` (libpd / pdlang): lowered to vanilla boxes at load, exact + trace vs libpd | PASS |
 | ELSE's `sr~` / `nyquist~` fed more than a bang, with a `[value]` name or in a resampled canvas; an unresolved `$` in `initmess` | refused |
+| ELSE's `message` (bang-fed, right inlet free) and `click` (dropped, never fires) (libpd / pdlang): exact + trace vs libpd | PASS |
+| ELSE's `message` fed more than a bang or into its right inlet; `click` with a send to a `pd-` canvas name | refused |
 | A wire from past a C external's outlets: dropped with `-Wdropped-connection`, as Pd fails it (libpd / pdlang) | PASS |
 | ELSE's `args` banged at load (libpd / pdlang): its instance's or an owner's arguments, its `-` break mode, lowered by pdlang's loader | PASS |
 | ELSE's `args` fed anything but a bang (a list, `set-args`), which replaces the arguments it sends | refused |

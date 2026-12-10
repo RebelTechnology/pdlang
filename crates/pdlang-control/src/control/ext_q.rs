@@ -228,9 +228,10 @@ fn is_pd_lowered_box(n: &Node) -> bool {
     n.kind == NodeKind::Object && super::is_lowered_external(&n.name)
 }
 
-/// The runtime's table sizes (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `externals/extrt/extrt.c`): one patch's classes,
-/// instances and (separately) inlets and outlets made by `inlet_new` / `floatinlet_new` / `signalinlet_new` and
-/// `outlet_new`.
+/// The caps on one patch's classes, instances and (separately) inlets and outlets made by `inlet_new` /
+/// `floatinlet_new` / `signalinlet_new` and `outlet_new`. The runtime's tables in the patch's `externals` block are
+/// sized from the patch's own counts, up to these; `MAX_CLASSES`, `MAX_INST` and `MAX_LETS` in
+/// `externals/extrt/extrt.c` are the same values, for its introspection build.
 const EXTRT_MAX_CLASSES: usize = 32;
 const EXTRT_MAX_INSTANCES: usize = 32;
 const EXTRT_MAX_LETS: usize = 64;

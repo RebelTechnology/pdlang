@@ -964,6 +964,29 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   abstraction whose output leaves the instance (lb's `-init` rule). A root-file `sr~` / `nyquist~` passes the
   driver's class check only with `class_diagnostics` (`crates/pdlang-driver/src/driver/mod.rs`) taking
   `else_init_class` as it takes `args`. Rows: pdlang-else `tests/pd/pel_j_*`.
+- **ELSE's `message` and `click`.** Decided: the desugar lowers `message` to a vanilla message box and drops `click`
+  (`extload/elseinit.rs` `lower_else_message`, `lower_else_click`; the forms and refusals in `control/ext_q.rs`
+  `else_message_plan`, `else_click_refusal`), before `initmess`. Neither has a descriptor: `message`'s `anything`
+  method calls `canvas_realizedollar`, and `click`'s setup adds a `click` method to Pd's canvas class (`struct
+  _glist`, which the runtime does not have); both are ELSE's as `sr~` is (`else/<class>` always, the bare name with an
+  ELSE descriptor loaded, `pdtree::elseargs::else_init_class`, so the driver's root-file class check and
+  `tests/tools/absdeps.py` know them in the pd modes; hvcc mode leaves them unknown). `message`
+  (`Source/Control/message.c`) stores its creation arguments (a first symbol the selector, else `list`) and on each
+  bang (and `click`) sends them through `message_send`, which is `initmess_send` with only its comments changed
+  (`initmess_msgs`); with no arguments it sends a bang. A box whose every input is a bang (`bang_only_inputs`) and
+  whose right inlet is unconnected becomes, at its own index, a message box of those messages, its `;` parts made
+  `[s NAME]` boxes (`lower_pd_sends`): a message box sent a bang sends its `,` parts out of its outlet and then each
+  `;` part to its receiver, which is what `message_send` does for the same atoms; `message_output`'s copy of the atoms
+  before the first send changes nothing observable. Refused by name (`ext_q::ext_boxes`, which the static schedule
+  reaches first through `is_pd_ext_target`): a connection into the right inlet (its proxy replaces the stored
+  message), a message into the left inlet that may be more than a bang (`anything` replaces it, then sends it), and
+  `initmess`'s argument and `;` refusals. `click` (`Source/Control/click.c`, `CLASS_NOINLET`, one bang outlet) bangs
+  only from `click_click`, the canvas method Pd's editor calls on a mouse click on the abstraction's box: nothing on a
+  headless device sends it, so the box becomes a comment, its connections are dropped and a `never-fires` warning
+  names it. What only it fed stays and never fires (the dead-chain pass, `desugar/neverfire.rs`, drops a chain only
+  where it holds a refused box). A patch that sends to a canvas name (`[s pd-...]`, a `; pd-...` part) keeps every
+  `click` box and refuses it by name: a `click` message there reaches `click_click`. Pd's `class_addmethod` on
+  `canvas_class` posts nothing (the oracle's trace of `pel_k_click`). Rows: pdlang-else `tests/pd/pel_k_*`.
 - **A loaded class over pdlang's own kernel.** Pd loads an external for a class it does not have built in, so a bare box
   name that a loaded descriptor describes is that external even where pdlang lowers a cyclone transcendental of the name
   itself (`tanh~`, `atan2~`, `poltocar~`, `cartopol~`, the `UNOPS` of `crates/pdlang-control/src/cyclone_classes.rs`):
