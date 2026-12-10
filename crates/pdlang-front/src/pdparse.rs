@@ -515,7 +515,8 @@ pub(crate) fn split_records(text: &str) -> Vec<&str> {
 /// An atom box's name field as Pd 0.56-5 reads it from a file (`gatom_unescapit`, src/g_text.c:627-631 at f009fd8d):
 /// one leading `-` is dropped, so `-x` is the name `x`. `None` (the field is kept as written) for a field without a
 /// leading `-`, for `-` (no name, the token every reader takes as none) and for `--` (Pd's name `-`, which no reader
-/// can tell from none). A `#` (Pd bashes it to `$` in a field without the `-`) is kept as written.
+/// can tell from none). A field's `#` is not this function's: the pd modes' `$` resolution has already bashed each `#`
+/// of a field without the `-` to `$` and realised it (`pdtree`'s `Expander`), and a field with the `-` keeps its `#`.
 fn pd_atom_name(t: &str) -> Option<String> {
     match t.strip_prefix('-') {
         Some(rest) if !rest.is_empty() && rest != "-" => Some(rest.to_string()),

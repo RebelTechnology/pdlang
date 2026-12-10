@@ -1,0 +1,15 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X msg 20 50 4;
+#X obj 20 80 s \$0-fr;
+#X floatatom 20 110 5 0 0 0 - #0-fr - 0;
+#X obj 20 140 print out1;
+#X obj 20 170 osc~ 440;
+#X obj 20 200 *~ 0.1;
+#X obj 20 230 dac~;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 3 0 4 0;
+#X connect 5 0 6 0;
+#X connect 6 0 7 0;
+#X connect 6 0 7 1;

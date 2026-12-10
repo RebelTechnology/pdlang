@@ -1,0 +1,9 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 ahs_abs one 1;
+#X obj 20 50 ahs_abs two 2;
+#X obj 20 80 osc~ 440;
+#X obj 20 110 *~ 0.1;
+#X obj 20 140 dac~;
+#X connect 2 0 3 0;
+#X connect 3 0 4 0;
+#X connect 3 0 4 1;
