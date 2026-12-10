@@ -378,8 +378,20 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   mounts) and nothing renders; on a miss the golden renders as without the cache (twice, kept only when identical)
   and is stored through a temporary folder in the cache renamed to `<key>` in one step (when another run stored the
   key first, its entry is kept and linked). The order-only prerequisites (`libpd_render`, the tapped and sound-file
-  copies) are made from files in `$^`, so they are not in the key. `check` and `golden` print `golden: <n> rendered,
-  <m> from cache`; `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden of the tree links
+  copies) are made from files in `$^`, so they are not in the key. An entry's render time is its `MANIFEST`'s
+  modification time (a hit refreshes only the entry folder's time), not an input of the key. `check` and `golden`
+  begin `goldcache.log` (in `BUILD`) with the run's start time, log each render as `rendered <golden>` and each hit as
+  `cache <golden> (rendered <UTC time>)`, and print `golden: <n> rendered, <m> from cache (<b> rendered before this run
+  began, the newest <UTC time>)`: a hit rendered before the run began was rendered for an earlier run, from the same
+  inputs, and one rendered after it was stored by another run meanwhile; the clause is left out when <m> is 0.
+  `make golden-key GOLDEN_CACHE=<folder> ROW=<row>` (ROW a row name or a pattern, as in ROWS) prints the key and
+  `MANIFEST` of each golden of the matching rows and whether the cache holds it, rendering nothing (it builds only the
+  oracle binary the golden's rule orders, e.g. `libpd_render`, when `BUILD` lacks it):
+  `golden/libpd/swl_d_stop.out key 28a14a2654bae62f (in the cache, rendered 2026-12-09T19:50:19Z)` or `... (not in
+  the cache)`, then the manifest's lines indented. An emcc golden's key holds the hash of its native golden, so it
+  needs that golden in `GOLDEN` (`make golden ROWS=<the -hvcc row>` first, from the cache); without it `golden-key`
+  fails, naming the missing input. `tools/test_goldcache.sh` (the quick tier) tests the key, the log lines and
+  the report on a temporary cache. `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden of the tree links
   to whose last use (a hit or a store) is older than N days (default 14), and temporary folders older than a day;
   `make realclean` leaves the cache. Unset, there is no lookup and no store: every golden renders again (a whole-suite
   run then takes 85-90 min under the load of several parallel runs). So a run by hand passes the gate's cache, as

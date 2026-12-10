@@ -663,9 +663,13 @@ HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVC
 # looks its golden up there first (tools/goldcache.sh get: the key is the golden's folder name and the content of its
 # prerequisites, $^, libpd.a standing for the CI image tag and hvcc's files for GC_HVCC, the hash of them all,
 # computed once per run) and on a hit links the entry's files and skips its render lines (gc_skip); after a render it
-# stores the golden (gc_put). `check` and `golden` print `golden: <n> rendered, <m> from cache` (goldcache.log), and
-# `golden-prune` removes the entries no golden of the tree links to whose last use is older than DAYS days. Unset:
-# gc_get, gc_skip, gc_put and gc_report are empty, so the recipes are the same.
+# stores the golden (gc_put). `check` and `golden` begin goldcache.log with the run's start time and print `golden: <n>
+# rendered, <m> from cache`, with how many hits were rendered before the run began and the newest hit's render time,
+# and `golden-prune` removes the entries no golden of the tree links to whose last use is older than DAYS days.
+# `golden-key ROW=<row>` prints the key and manifest of each golden of the rows ROW matches (a pattern as in ROWS),
+# rendering nothing: each of those goldens is made out of date (the prerequisite gc-key-force, left out of the key),
+# and its recipe runs gc_get as `goldcache.sh key` with every other line skipped. Unset: gc_get, gc_skip, gc_put and
+# gc_report are empty, so the recipes are the same.
 ifneq ($(GOLDEN_CACHE),)
 GC_SH := sh $(TESTS)/tools/goldcache.sh
 GC_HVCC := $(or $(if $(HVCC_FILES),$(shell cd $(PDLANG_HVCC_SRC) && find hvcc -type f -not -path '*/__pycache__/*' \
@@ -675,13 +679,31 @@ GC_HVCC := $(or $(if $(HVCC_FILES),$(shell cd $(PDLANG_HVCC_SRC) && find hvcc -t
 # tests/): a file is named alike in every checkout and session, and a patch of another repository's
 # PATCHES_DIR as `patches/<family>/<patch>.pd`, as the suite's own.
 GC_ROOTS := .=$(TESTS):patches=$(PATCHES_DIR):cases=$(CASES_DIR):root=$(ROOT_DIR)
-gc_get = && $(GC_SH) get $(GOLDEN_CACHE) $(GC_ROOTS) $(1) $@ $(filter-out $(HVCC_FILES) $(LIBPD)/lib/libpd.a,$^)
+gc_files = $(filter-out $(HVCC_FILES) $(LIBPD)/lib/libpd.a gc-key-force,$^)
+ifneq ($(filter golden-key,$(MAKECMDGOALS)),)
+ifneq ($(filter-out golden-key,$(MAKECMDGOALS)),)
+$(error golden-key: run it alone, without other goals)
+endif
+GC_KEY_GOLDENS := $(if $(ROW),$(shell python3 $(TESTS)/tools/cases.py --goldens --match '$(ROW)' $(CASES)))
+ifeq ($(GC_KEY_GOLDENS),)
+$(error golden-key: ROW='$(ROW)' names no golden of cases/*.mk)
+endif
+.PHONY: golden-key gc-key-force
+golden-key: $(GC_KEY_GOLDENS)
+$(GC_KEY_GOLDENS): gc-key-force
+gc-key-force: ;
+gc_get = && $(GC_SH) key $(GOLDEN_CACHE) $(GC_ROOTS) $(1) $@ $(gc_files)
+gc_skip = true ||
+gc_put =
+else
+gc_get = && $(GC_SH) get $(GOLDEN_CACHE) $(GC_ROOTS) $(1) $@ $(gc_files)
 gc_skip = [ -e $(@:.out=.gchit) ] ||
 gc_put = && $(GC_SH) put $(GOLDEN_CACHE) $@ $(CURDIR)/goldcache.log
+endif
 gc_report = @$(GC_SH) report $(CURDIR)/goldcache.log
 $(shell mkdir -p $(GOLDEN_CACHE))
 ifneq ($(filter check golden golden-prune,$(MAKECMDGOALS)),)
-$(shell rm -f goldcache.log)
+$(shell $(GC_SH) start $(CURDIR)/goldcache.log)
 endif
 golden: ; $(gc_report)
 DAYS ?= 14
@@ -689,6 +711,8 @@ golden-prune: $(GOLDENS)
 	@$(GC_SH) prune $(GOLDEN_CACHE) $(DAYS) $(GOLDENS)
 else ifneq ($(filter golden-prune,$(MAKECMDGOALS)),)
 $(error golden-prune: set GOLDEN_CACHE=<the golden cache folder>)
+else ifneq ($(filter golden-key,$(MAKECMDGOALS)),)
+$(error golden-key: set GOLDEN_CACHE=<the golden cache folder>)
 endif
 # $(call hvcc_render,<sends>): the hvcc oracle, tracing each host send when <sends> is 1.
 hvcc_render = HOST_SENDS=$(1) sh $(TESTS)/oracle/hvcc_render.sh

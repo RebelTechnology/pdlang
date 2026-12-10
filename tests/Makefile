@@ -46,6 +46,9 @@
 #   make realclean      remove the build directory and the goldens (not the golden cache)
 #   make golden-prune GOLDEN_CACHE=<dir> [DAYS=N]   remove the cache entries no golden of this tree uses whose last
 #                       use is older than N days (default 14)
+#   make golden-key GOLDEN_CACHE=<dir> ROW=<row>   print the cache key and manifest of each golden of the rows ROW
+#                       matches (a pattern as in ROWS), and whether the cache holds it and when it was rendered;
+#                       renders nothing
 #
 # make -j N runs rows in parallel. Builds and results go to $(BUILD), goldens to $(GOLDEN); git ignores both.
 # Variables: PDLANG (the compiler, default: pdlang on PATH), LIBPD (default /opt/libpd), CC, ROWS, GOLDEN_CACHE
@@ -89,11 +92,11 @@ PD_SRC ?= $(if $(PDLANG_PD_SRC),$(shell sh $(TESTS)/../harness/pd_src.sh 2>/dev/
 LLVM_BIN ?= /opt/llvm/bin
 COV := $(BUILD)/cov
 
-.PHONY: check golden golden-check golden-wasm-check golden-prune validate try clean realclean coverage coverage-behaviour coverage-code
+.PHONY: check golden golden-check golden-wasm-check golden-prune golden-key validate try clean realclean coverage coverage-behaviour coverage-code
 # The goals run one after another (`make golden golden-check -j4`: two sub-makes at once would each build a missing
 # golden, both writing its files and its hvcc work dir); each sub-make still runs its own rules with -j.
 .NOTPARALLEL:
-check golden golden-check golden-wasm-check golden-prune validate try:
+check golden golden-check golden-wasm-check golden-prune golden-key validate try:
 	@mkdir -p $(BUILD) $(GOLDEN)
 	@ln -sfn $(GOLDEN) $(BUILD)/golden
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@
