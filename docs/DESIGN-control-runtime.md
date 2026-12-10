@@ -355,6 +355,17 @@ refused; it is measured for twenty-two, which are lifted:
   patch the schedule still refuses reports the refusal it gave before: the build runs once without the lift and, only if every
   route refused, once with it). A patch an earlier route builds keeps that route: an `f` into `line~` or `phasor~` is the run-time
   queue's (`c63_queue_entry`), not the static schedule's.
+  In the pd modes a constant message whose selector is a symbol (`[-gain 0.5, -lo -0.25(`, or `[$1 $2(` given a list led
+  by one) goes into a `sel` / `select` / `route` whose first case is a symbol (`pd_sym_case_switch`, `sim.rs`), at the top
+  level or in an abstraction (a `[route $1]` given a symbol too): `route` is Pd's `route_anything` / `route_list` (a
+  symbol case matches the selector and sends the rest, a list is matched by its type only), `select` takes a `symbol`
+  message and posts `select: no method for '<sel>'` for another selector, an `f` the rejected message reaches posts
+  `float: no method for '<sel>'`, and a routed float reaches signal objects as a lifted value does
+  (`tests/cases/symroute.mk`). Such a message stays refused, with the old text, straight into a box with no method for it (a
+  signal object: the message box's `symbol atom ...: symbols other than stop` text), out of `route`'s reject outlet into a
+  signal object (`a list from route into a signal object ...`), from a `,` box whose parts the route can carry to an `osc~`
+  phase inlet (`message boxes with , or ; ...`), into a `sel bang` (its switchcase is not told from `swap`'s), and in hvcc
+  mode.
   Measured against libpd (the pd modes, line-exact traces) and hvcc (hvcc mode, native and wasm): a bang outputs the stored value,
   a float stores and outputs, the right inlet stores without output (in the pd modes, as on the run-time queue, any message but a
   float or a one-float list there is Pd's `inlet: expected 'float'` post alone, its float inlet's `inlet_wrong`), the creation argument is the first output, `i` / `int`
