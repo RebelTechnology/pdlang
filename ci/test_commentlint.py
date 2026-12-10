@@ -5,8 +5,7 @@ Builds a small tree in a temporary directory (under $SCRATCH_DIR when set, never
 clean tree passes, then plants one rejected comment at a time in a copy and checks that the lint fails on that
 file and line with the expected category; and plants accepted text (a CPU name, a bracketed quote label, a string
 literal, a label the LABELS table gives the file, a rejected comment in a skipped file or inside a FUNC_SKIP
-definition) and checks that it passes. The fake tree has its own FUNC_SKIP list (the real one names files the fake
-tree lacks); with it, a rejected comment in an unlisted function of a listed file fails, and a listed name or file
+definition) and checks that it passes. The fake tree has its own FUNC_SKIP list (the real one is empty); with it, a rejected comment in an unlisted function of a listed file fails, and a listed name or file
 missing from the tree exits 2. Exit 0 when every case holds, 1 otherwise.
 """
 
