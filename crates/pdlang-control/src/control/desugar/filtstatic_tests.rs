@@ -244,3 +244,53 @@ fn hvcc_mode_is_unchanged() {
         assert!(new_sigs(&q).is_empty(), "{} {}", obj, k);
     }
 }
+
+/// A patch the static schedule refuses for another box (a `pack` list after a `delay`) whose list reaches a
+/// coefficient's `sig~` takes the run-time queue (`params::q_filt_coef_sig`), as it took the queue's own fc / q cells.
+#[test]
+fn a_static_refusal_elsewhere_hands_a_coefficient_sig_to_the_queue() {
+    // loadbang (3) -> delay 50 (4) -> t b b (5): the right outlet's `msg 700` (6) into `pack 0 0` (7)'s right inlet,
+    // the left bangs it; `pack` -> `<obj>` inlet `k`.
+    for mode in PD_MODES {
+        for (obj, k) in [
+            ("lop~ 1000", 1),
+            ("hip~ 1000", 1),
+            ("bp~ 1000 2", 1),
+            ("vcf~ 1", 2),
+        ] {
+            let mut conns = vec![
+                (1, 0, 0, 0),
+                (0, 0, 2, 0),
+                (3, 0, 4, 0),
+                (4, 0, 5, 0),
+                (5, 1, 6, 0),
+                (6, 0, 7, 1),
+                (5, 0, 7, 0),
+                (7, 0, 0, k),
+            ];
+            if obj.starts_with("vcf~") {
+                conns.push((8, 0, 0, 1));
+            }
+            let p = pm(
+                &[
+                    obj,
+                    "noise~",
+                    "dac~",
+                    "loadbang",
+                    "delay 50",
+                    "t b b",
+                    "msg 700",
+                    "pack 0 0",
+                    "sig~ 1000",
+                ],
+                &conns,
+                mode,
+            );
+            let q = desugared(&p);
+            let pl = ControlPlan::build(&q)
+                .unwrap_or_else(|e| panic!("{:?} {} {}: {}", mode, obj, k, e))
+                .expect("engaged");
+            assert!(pl.queue.is_some(), "{:?} {} {}", mode, obj, k);
+        }
+    }
+}

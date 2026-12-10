@@ -1362,7 +1362,11 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
             // A `lop~` whose inlet 0 is fed by a message-driven `sig~`
             // (the var PdLibSignalGraph puts in front of it; TralfamadorianDelay): hvcc runs the same `sVarf_onMessage`
             // whatever sends the message.
-            || patch.nodes.iter().any(|n| q_lop_input_var(patch, n)))
+            || patch.nodes.iter().any(|n| q_lop_input_var(patch, n))
+            // The pd modes: a filter coefficient's `sig~` (`lop~`'s cutoff scalar, a `hip~` / `bp~` / `vcf~`
+            // carrier) on ANY control route: the static schedule sets it from loadbang-time floats, and a patch it
+            // refuses for another box takes the queue here, as with the queue's own fc / q cells above.
+            || patch.nodes.iter().any(|n| q_filt_coef_sig(patch, n)))
         // A control `expr` (the static schedule folds one only at the loadbang
         // instant, and `timed_eligible` leaves a coupled patch with a connected one to this entry), with the
         // couplings the host-parameter path lowers (a `snapshot~` armed by a control edge included, as c97).
@@ -1425,6 +1429,26 @@ pub(super) fn q_lop_input_var(p: &Patch, n: &Node) -> bool {
                     })
                     .unwrap_or(false)
         })
+}
+
+/// libpd / pdlang mode: a message-driven `sig~` ([`q_sig_target_c62`]) that holds a filter coefficient: the one in
+/// front of a `lop~`'s cutoff inlet 1, or a `hip~` / `bp~` / `vcf~` carrier of its cutoff, centre, or q
+/// (`desugar::SigMethRole::HipFc` / `BpFc` / `BpQ` / `VcfQ`).
+pub(super) fn q_filt_coef_sig(p: &Patch, n: &Node) -> bool {
+    use super::desugar::SigMethRole::{BpFc, BpQ, HipFc, VcfQ};
+    p.compat.follows_pd()
+        && n.kind == NodeKind::Object
+        && n.name == "sig~"
+        && q_sig_target_c62(p, n)
+        && (matches!(
+            super::desugar::sigmeth_role(p, n.index),
+            Some(HipFc | BpFc | BpQ | VcfQ)
+        ) || p.edges.iter().any(|e| {
+            e.src_node == n.index
+                && e.dst_inlet == 1
+                && p.node(e.dst_node)
+                    .is_some_and(|d| d.kind == NodeKind::Object && d.name == "lop~")
+        }))
 }
 
 /// [`c63_queue_entry`] holds for this patch ONLY because of a queue-driven `vcf~` q.
