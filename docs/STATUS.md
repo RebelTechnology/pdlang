@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ## Legend
 
@@ -455,6 +455,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
+| A box `<lib>/<class>` (`else/order`, `else/ceil~`) is the class of that library's `--ext-path` descriptor (libpd / pdlang) | PASS |
+| A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |
 | A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
@@ -497,13 +499,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `print~` `tabosc4~` `tabwrite~` `catch~` in a `switch~` sub-patch (libpd / pdlang): held while off, `catch~`'s bus piling up as Pd's | PASS |
 | `line~` in a `switch~` sub-patch (libpd / pdlang): its ramp frozen while off, a target sent while off ramps from the first tick on | PASS |
 | `catch~` fed by a `throw~` of its own `switch~` canvas (libpd / pdlang): the throw adds only while on, in Pd's DSP order | PASS |
-| `env~` `snapshot~`, the delay-line classes, a root-canvas writer or receive in a `switch~` canvas | refused |
+| `vline~` in a `switch~` sub-patch (libpd / pdlang): its value frozen while off, a segment still ends at its scheduled time | PASS |
+| `delwrite~` with its `delread~`s in one `switch~` sub-patch, a `delread~` there of a root line (libpd / pdlang): held while off | PASS |
+| `env~` `snapshot~` `vd~` `delread4~`, a delay line read outside its `switch~` canvas, a root-canvas writer or receive in one | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`tests`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
 | `vline~` in `pdlang` mode: deviation `vline-time`, segment starts at the sample clock's message times, >= 148.40 dB | PASS |
 | `vline~` past its segment cap: the new segment dropped, one post (deviation `vline-cap`) | PASS |
-| `vline~` in hvcc mode, in a `block~` / `switch~` canvas, with a signal into it | refused |
+| `vline~` in hvcc mode, in a `block~` or reblocking `switch~` canvas, with a signal into it | refused |
 | `print~` as Pd's: `label:` and 8 rows of `%.4g` at the tick end, count by bang or float, Pd's DSP order, a host hook (`tests`) | PASS |
 | `print~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol, a label over 64 bytes or with a `$` | refused |
 | `framp~` frequency outlet over an `rfft~` in pdlang mode (a patch with `framp~` keeps binary64 transforms; a 777 Hz sine, a sweep): inf dB | PASS |
