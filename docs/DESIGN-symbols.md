@@ -173,9 +173,11 @@ byte-identical (checked by the release irdiff of each step).
 | the pool (S6, open producers only) | ctx after the 4r cells | `P * L / 4 + P` (e.g. P 256, L 64: 4352 words = 17 KiB, sized by option) |
 
 hvcc mode: no change. hvcc has no `makefilename` or `text` (docs/FORMS.md, both refused in every mode today), so they
-stay refused there (the pd modes lower them). hvcc DOES compile `symbolatom` (libs/pd/symbolatom.pd, a `__var`
-holding a symbol's hash, `SYMBOLATOM_REFUSAL`); building that is hvcc-mode work with hvcc's hash representation,
-not part of this design.
+stay refused there (the pd modes lower them). hvcc mode builds a connected `symbolatom` as hvcc does
+(libs/pd/symbolatom.pd, a `__var` holding a symbol's hash; refused with `SYMBOLATOM_REFUSAL` where the hash reaches
+more than a print), with hvcc's hash representation, not this design. The pd modes lower it as Pd's symbol atom box
+(docs/DESIGN-control-runtime.md section 19): on the run-time queue its cell holds a symbol id of this table
+(`PD_SYMATOM`, `QSim::pd_symatom_q`), taking the ids the S1 consumers take.
 
 ## 4. How each step is checked
 
