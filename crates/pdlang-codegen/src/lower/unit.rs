@@ -231,6 +231,9 @@ pub(in crate::lower) struct UnitInst {
     pub(in crate::lower) region: Option<region::Body>,
     /// A [`UnitBody::Tail`] unit's table points past the block (`subtab::tail_points`), empty for every other unit.
     pub(in crate::lower) tail: Vec<f32>,
+    /// The tap the first segment stores the flag of a C external's switched canvas into (`switch::switched_unit`):
+    /// its `perform` runs only on a tick whose flag is non-zero. `None` for every other unit.
+    pub(in crate::lower) gate_tap: Option<usize>,
 }
 
 /// What one segment's loop does beyond the roots every segment shares.
@@ -560,6 +563,7 @@ pub(in crate::lower) fn build_plan(
                 (UnitBody::Tail(_), Some(b)) => subtab::tail_points(b),
                 _ => Vec::new(),
             },
+            gate_tap: None,
         });
         n_in += class.n_in;
         n_out += class.n_out;
@@ -583,7 +587,18 @@ pub(in crate::lower) fn build_plan(
         }
     }
     let outer_inputs: Vec<&[Signal]> = outer.iter().map(|&i| inputs[i].as_slice()).collect();
-    let (mut segs, n_taps) = segment(patch, &mut units, &outer_inputs, sinks, early, lines, true)?;
+    let (mut segs, mut n_taps) =
+        segment(patch, &mut units, &outer_inputs, sinks, early, lines, true)?;
+    // A C external in a switched canvas: the first segment stores the canvas's flag in a tap of its own, which the
+    // tick reads before the unit's `perform` (`emit_tick_loop`). Messages into the flag land at the tick start in a
+    // patch with a unit, so every sample of the tap holds the same value.
+    for (u, ins) in units.iter_mut().zip(&outer_inputs) {
+        if let Some(flag) = super::switch::unit_gate_flag(u.node, ins) {
+            segs[0].tap_stores.push((flag, n_taps));
+            u.gate_tap = Some(n_taps);
+            n_taps += 1;
+        }
+    }
     // Units of one level run in Pd's DSP order (d_ugen.c's chain), where the patch's order is modelled: a segment that
     // holds a C external, whose sink units no tree orders. (The order of independent emitted units is unobservable and
     // stays the resolver's, which keeps every patch without an external as it was.)
@@ -1001,6 +1016,7 @@ fn inner_plan(
             ext_inst: None,
             region: None,
             tail: Vec::new(),
+            gate_tap: None,
         });
         n_in += class.n_in;
         n_out += class.n_out;
@@ -1468,6 +1484,38 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
             let inst = &plan.units[u];
             let ins = &env.dl.unit_in[inst.in_base..inst.in_base + inst.class.n_in];
             let outs = &env.dl.unit_out[inst.out_base..inst.out_base + inst.class.n_out];
+            // A switched C external runs only on a tick its canvas is on ([`UnitInst::gate_tap`]); while off its
+            // vectors keep the last tick on's, which only the canvas's gates read, as zeros.
+            let skip = inst.gate_tap.map(|t| {
+                let f32t = ctx.f32_type();
+                // SAFETY: a tap is 64 words; word 63 is the tick's last sample.
+                let at = unsafe {
+                    builder.build_in_bounds_gep(
+                        f32t,
+                        env.dl.taps[t],
+                        &[i64t.const_int(TICK - 1, false)],
+                        "unit.sw.at",
+                    )
+                }
+                .unwrap();
+                let fl = builder
+                    .build_load(f32t, at, "unit.sw.flag")
+                    .unwrap()
+                    .into_float_value();
+                let on = builder
+                    .build_float_compare(
+                        inkwell::FloatPredicate::UNE,
+                        fl,
+                        f32t.const_zero(),
+                        "unit.sw.on",
+                    )
+                    .unwrap();
+                let run = ctx.append_basic_block(func, "unit.sw.run");
+                let skip = ctx.append_basic_block(func, "unit.sw.skip");
+                builder.build_conditional_branch(on, run, skip).unwrap();
+                builder.position_at_end(run);
+                skip
+            });
             match (inst.class.body, inst.ext_inst) {
                 (UnitBody::Region, _) => {
                     let r = plan.units[..u]
@@ -1527,6 +1575,10 @@ pub(in crate::lower) fn emit_tick_loop<'ctx>(
                     n,
                     &inst.tail,
                 ),
+            }
+            if let Some(skip) = skip {
+                builder.build_unconditional_branch(skip).unwrap();
+                builder.position_at_end(skip);
             }
         }
     }

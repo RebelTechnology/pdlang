@@ -187,6 +187,66 @@ const SWITCH_DELWRITES: &[&str] = &["delwrite~"];
 /// its own canvas's line reads and steps only while the canvas is on ([`SWITCH_DELWRITES`]).
 const SWITCH_DELREADS: &[&str] = &["delread~"];
 
+/// A C external's signal box (`unit/ext.rs`) a switched sub-patch canvas also holds. Its body is the external's
+/// `perform`, run once a tick by `pdlang_ext_perform`; Pd skips that call while the canvas is off (`block_prolog`), so
+/// the external's state holds and the canvas's `outlet~`s give zeros. Each of its signal inputs is an exit of a gate of
+/// the canvas keyed by the inlet ([`unit_gate`], [`UNIT_IN_EXIT`]), holding only the unit's inputs, so what feeds it
+/// inside the canvas runs only while the canvas is on; its `perform` call is taken only while the canvas's flag is on
+/// (`unit.rs` `emit_tick_loop`), read once a tick, where a patch with a block unit delivers every message into the
+/// flag (a host message too: `sample-clock`, docs/DESIGN-compat.md), so the unit and the gates around it see one value
+/// all tick; and its outputs are read inside the gates of the canvas's other exits, zeros while off. A message into one
+/// is a call of the class's method, which Pd makes whether or not the canvas runs. Each node the unit's inputs read
+/// inside the canvas feeds nothing else there ([`unit_shares`]): the unit's input gate and the canvas's other gates
+/// are evaluated in different segments of the tick.
+pub(super) fn switched_unit(p: &Patch, i: usize) -> Option<(usize, usize)> {
+    let n = p.node(i)?;
+    if n.kind != NodeKind::Object || super::unit::ext::lowered_class(p, &n.name).is_none() {
+        return None;
+    }
+    p.switched
+        .iter()
+        .find(|(c, _)| **c != 0 && within(p, canvas_of(i), **c))
+        .map(|(c, f)| (*c, *f))
+}
+
+/// The `fanin_add_key` element of a switched external unit's input `e`, the exit of its input gate ([`unit_gate`]),
+/// past every fan-in add's.
+pub(super) const UNIT_IN_EXIT: usize = u32::MAX as usize;
+
+/// The inputs `ins` of the unit `u` (one per signal inlet), each the exit of one gate of its switched canvas holding
+/// them all ([`switched_unit`]); `ins` unchanged for every other unit.
+pub(super) fn unit_gate(
+    patch: &Patch,
+    u: usize,
+    ins: Vec<Signal>,
+    oscs_order: &mut Vec<(usize, f64)>,
+    lops_order: &mut Vec<(usize, f32, FilterKind)>,
+    noises_order: &mut Vec<usize>,
+    srp: &SendRecvPlan,
+) -> Result<Vec<Signal>, String> {
+    let (c, flag) = match switched_unit(patch, u) {
+        Some(cf) => cf,
+        None => return Ok(ins),
+    };
+    let mut spec = gate_spec(patch, c, flag, oscs_order, lops_order, noises_order, srp)?;
+    spec.exits = ins
+        .into_iter()
+        .enumerate()
+        .map(|(e, s)| (fanin_add_key(u, e, UNIT_IN_EXIT), s))
+        .collect();
+    Ok((0..spec.exits.len())
+        .map(|e| Signal::Gate(fanin_add_key(u, e, UNIT_IN_EXIT), Box::new(spec.clone())))
+        .collect())
+}
+
+/// The flag of the switched canvas of unit `u` when `ins`, its inputs, are its input gate's ([`unit_gate`]).
+pub(super) fn unit_gate_flag(u: usize, ins: &[Signal]) -> Option<Signal> {
+    match ins.first() {
+        Some(Signal::Gate(k, g)) if *k == fanin_add_key(u, 0, UNIT_IN_EXIT) => Some(g.flag.clone()),
+        _ => None,
+    }
+}
+
 /// The signal classes a node feeding both a switched `delwrite~`'s input and another exit of its canvas may be: each
 /// is a function of its inputs' samples, or a value the sample loop pre-seeds, so the two gates evaluating it get the
 /// same value and step nothing twice.
@@ -267,6 +327,12 @@ pub(crate) const SWITCH_CELLS_REFUSAL: &str =
     "inside a `switch~` canvas writes a table that a control `tabread` reads, which is not built";
 pub(crate) const SWITCH_MSG_REFUSAL: &str =
     "a message into it inside a `switch~` canvas is not built (its kernel runs outside the switch)";
+pub(crate) const SWITCH_UNIT_NOIN_REFUSAL: &str =
+    "inside a `switch~` canvas is not built (a C external with no signal inlet: pdlang runs a switched external's \
+     `perform` through the gate of its inputs)";
+pub(crate) const SWITCH_UNIT_SHARE_REFUSAL: &str =
+    "inside a `switch~` canvas feeds both a C external's signal inlet and another output of the canvas, which is not \
+     built (the external's inputs and the canvas's other outputs are evaluated in two segments of the tick)";
 pub(crate) const SWITCH_BANG_REFUSAL: &str = "a source that can send `bang` into a `switch~` whose canvas holds state (or \
      into a root-canvas `switch~`, unless the host sends it) is not built (Pd runs the canvas once at the bang)";
 
@@ -511,6 +577,24 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
                 }
             }
             let signal = cls.ends_with('~');
+            // A C external's signal box in a sub-patch canvas ([`switched_unit`]); on the root canvas, whose gate
+            // covers only its `dac~`, it keeps the class refusal.
+            let unit = c != 0 && super::unit::ext::lowered_class(p, cls).is_some();
+            if unit {
+                stateful = true;
+                let n_in = super::unit::unit_class_at(p, n).map_or(0, |u| u.n_in);
+                if n_in == 0 {
+                    return Err(err(n, &format!("`{}` {}", cls, SWITCH_UNIT_NOIN_REFUSAL)));
+                }
+                if let Some(s) = unit_shares(p, c, n.index) {
+                    let sn = p.node(s).expect("shared node");
+                    return Err(err(
+                        sn,
+                        &format!("`{}` {}", sn.name, SWITCH_UNIT_SHARE_REFUSAL),
+                    ));
+                }
+                continue;
+            }
             // The root canvas's gate covers only its `dac~`: a writer or receive there keeps the class refusal.
             let sub = c != 0 && switch_sub_ok(cls);
             if sub && SWITCH_DELWRITES.contains(&cls) {
@@ -696,6 +780,70 @@ fn delwrite_shares(p: &Patch, c: usize, w: usize) -> Option<usize> {
                         || SWITCH_PURE.contains(&n.name.as_str())
                         || SWITCH_MATHS.contains(&n.name.as_str()))
                 })
+                .unwrap_or(false)
+    })
+}
+
+/// The signal nodes of canvas `c` (and the canvases below it) that feed one of `starts`, the starts included, not
+/// going past a C external unit that is not a start: its outputs are read from its vectors, not evaluated.
+fn upstream_cut(p: &Patch, c: usize, starts: &[usize]) -> std::collections::BTreeSet<usize> {
+    let is_unit = |i: usize| {
+        p.node(i)
+            .is_some_and(|n| super::unit::ext::lowered_class(p, &n.name).is_some())
+    };
+    let mut seen: std::collections::BTreeSet<usize> = starts.iter().copied().collect();
+    let mut todo: Vec<usize> = starts.to_vec();
+    while let Some(d) = todo.pop() {
+        if is_unit(d) && !starts.contains(&d) {
+            continue;
+        }
+        for e in p.edges.iter().filter(|e| e.dst_node == d) {
+            let s = match p.node(e.src_node) {
+                Some(s) => s,
+                None => continue,
+            };
+            let signal = s.name.ends_with('~') || pdparse::is_sig_let(&s.name);
+            if signal && within(p, canvas_of(s.index), c) && seen.insert(s.index) {
+                todo.push(s.index);
+            }
+        }
+    }
+    seen
+}
+
+/// A node of the switched canvas `c` that feeds both the C external unit `u`'s inputs and another exit of the canvas
+/// (an `outlet~`, a signal writer, a `print~`, a signal -> control object, a `tabwrite~`, a `delwrite~` or another
+/// external's inputs), other than a signal let or a unit ([`switched_unit`]: the unit's input gate is evaluated in an
+/// earlier segment of the tick than the gates reading its outputs).
+fn unit_shares(p: &Patch, c: usize, u: usize) -> Option<usize> {
+    let unit = |n: &pdparse::Node| super::unit::ext::lowered_class(p, &n.name).is_some();
+    let others: Vec<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| n.index != u && within(p, canvas_of(n.index), c))
+        .filter(|n| {
+            (n.name == pdparse::SIG_LET_OUT && canvas_of(n.index) == c)
+                || (n.kind == NodeKind::Object
+                    && (unit(n)
+                        || [
+                            SWITCH_SINKS,
+                            SWITCH_PRINTS,
+                            SWITCH_SIGCTLS,
+                            SWITCH_TABWRITES,
+                            SWITCH_DELWRITES,
+                        ]
+                        .iter()
+                        .any(|l| l.contains(&n.name.as_str()))))
+        })
+        .map(|n| n.index)
+        .collect();
+    let mine = upstream_cut(p, c, &[u]);
+    let theirs = upstream_cut(p, c, &others);
+    mine.into_iter().find(|i| {
+        *i != u
+            && theirs.contains(i)
+            && p.node(*i)
+                .map(|n| !(pdparse::is_sig_let(&n.name) || unit(n)))
                 .unwrap_or(false)
     })
 }
