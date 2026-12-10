@@ -248,6 +248,12 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     if !p.compat.follows_pd() {
         return Ok(Vec::new());
     }
+    // An ELSE `sr~` / `nyquist~` (no descriptor) the desugaring left as it is (`desugar::extload`): its own reason.
+    if let Some(n) = p.nodes.iter().find(|n| else_sr_class(n).is_some()) {
+        let why = else_sr_refusal(p, n)
+            .unwrap_or_else(|| "a box the desugaring did not lower (internal)".to_string());
+        return Err(cerr(n, &why));
+    }
     let mut v = Vec::new();
     let mut boxes: Vec<&Node> = p.nodes.iter().filter(|n| is_pd_lowered_box(n)).collect();
     boxes.sort_by_key(|n| n.index);
@@ -257,6 +263,11 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
         // An ELSE `lb` / `loadbanger` the desugaring left as it is (`desugar::extload`): its own reason.
         if is_else_lb(n) {
             if let Some(why) = else_lb_refusal(p, n) {
+                return Err(cerr(n, &why));
+            }
+        }
+        if is_else_initmess(n) {
+            if let Err(why) = else_initmess_plan(p, n) {
                 return Err(cerr(n, &why));
             }
         }
@@ -847,6 +858,366 @@ pub(crate) fn else_lb_refusal(p: &super::Patch, n: &Node) -> Option<String> {
         Ok(f) if f.init => else_lb_init_escape(p, n.index),
         Ok(_) => None,
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// ELSE's `initmess`, `sr~` and `nyquist~`, which the desugaring also lowers to vanilla boxes (`desugar::extload`).
+// ---------------------------------------------------------------------------------------------
+
+/// What an `sr~` / `nyquist~` box is (ELSE `Source/Audio/sr~.c`, `Source/Audio/nyquist~.c`, pd-else ea4610c): the
+/// class and the unit its creation flags choose.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ElseSr {
+    /// `nyquist~`: half the sample rate.
+    pub nyquist: bool,
+    /// `-khz` or `-ms`: the rate times 0.001.
+    pub khz: bool,
+    /// `-ms` or `-sec`: the reciprocal of that.
+    pub period: bool,
+}
+
+/// Is `n` a box of ELSE's `sr~` or `nyquist~` (`Some(true)` for `nyquist~`)? These have no descriptor (their C calls
+/// `value_get`, which pdlang's externals runtime lacks): `else/sr~` always, the bare name with an ELSE descriptor
+/// loaded (`pdtree::elseargs::else_init_class`).
+pub(crate) fn else_sr_class(n: &Node) -> Option<bool> {
+    if n.kind != NodeKind::Object {
+        return None;
+    }
+    match pdlang_front::pdtree::elseargs::else_init_class(&n.name) {
+        Some("sr~") => Some(false),
+        Some("nyquist~") => Some(true),
+        _ => None,
+    }
+}
+
+/// Is `n` a box of ELSE's `initmess` (its descriptor of the library `else`; `else/initmess` is renamed to it first)?
+pub(crate) fn is_else_initmess(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && n.name == "initmess"
+        && ext_class(&n.name).is_some_and(|c| c.library_name() == "else")
+}
+
+/// The form of an `sr~` / `nyquist~` box from its creation arguments, as `sr_new` / `nyquist_new` read them: symbols
+/// only (`sr~` at most two); `-khz`, `-ms` and `-sec` set the unit, in order, each overriding the one before only in
+/// the bits it sets (`-khz` then `-sec` is `-ms`). Any other symbol names a `[value]` the class writes on each output,
+/// which is refused here; a float, or a third argument to `sr~`, makes it post "improper args" and create no box.
+pub(crate) fn else_sr_form(n: &Node) -> Result<ElseSr, String> {
+    let nyquist = else_sr_class(n) == Some(true);
+    let cls = if nyquist { "nyquist~" } else { "sr~" };
+    let improper = || {
+        format!(
+            "the creation arguments of ELSE's `{}` are not ones it takes (the symbols `-khz`, `-ms`, `-sec` or a \
+             `[value]` name{}): its constructor posts \"[{}]: improper args\" and creates no box, which is not \
+             modelled",
+            cls,
+            if nyquist { "" } else { ", at most two" },
+            cls
+        )
+    };
+    if !nyquist && n.args.len() > 2 {
+        return Err(improper());
+    }
+    let (mut khz, mut period) = (false, false);
+    for a in &n.args {
+        match a {
+            Arg::Sym(s) if s == "-khz" => khz = true,
+            Arg::Sym(s) if s == "-ms" => (khz, period) = (true, true),
+            Arg::Sym(s) if s == "-sec" => period = true,
+            Arg::Sym(s) => {
+                return Err(format!(
+                    "the symbol argument `{}` of ELSE's `{}` names a `[value]` the box writes on each output \
+                     (`value_setfloat`), which is not lowered",
+                    s, cls
+                ))
+            }
+            Arg::Num(_) => return Err(improper()),
+        }
+    }
+    Ok(ElseSr {
+        nyquist,
+        khz,
+        period,
+    })
+}
+
+/// Does every connection into the box `g` come from a box that sends only bangs (`pdtree::elseargs::
+/// bang_only_source`, the outlet of `metro`, `del` / `delay` or `bang` / `b`, or a message box `[bang(`)? `None` when
+/// it does, else the text naming the first other source.
+fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Option<String> {
+    for e in p.edges.iter().filter(|e| e.dst_node == g) {
+        let Some(s) = p.node(e.src_node) else {
+            continue;
+        };
+        let args: Vec<String> = s
+            .args
+            .iter()
+            .map(|a| match a {
+                Arg::Sym(t) => t.clone(),
+                Arg::Num(x) => format!("{}", x),
+            })
+            .collect();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let bang = match s.kind {
+            NodeKind::Object
+                if matches!(s.name.as_str(), "metro" | "del" | "delay" | "bang" | "b") =>
+            {
+                e.src_outlet == 0
+            }
+            NodeKind::Object => {
+                pdlang_front::pdtree::elseargs::bang_only_source(&s.name, &args, e.src_outlet)
+            }
+            _ => s.name == "msg" && s.body == ["bang"],
+        };
+        if !bang {
+            return Some(format!(
+                "a message into ELSE's `{}` from `{}` (node {}), which may send something other than a bang: its \
+                 other methods ({}) and Pd's \"no method\" post for any other message are not modelled",
+                cls, s.name, s.index, methods
+            ));
+        }
+    }
+    None
+}
+
+/// Is any canvas holding node `g` (its own and every owner) reblocked with a sampling factor other than 1 (a
+/// `block~` / `switch~` third argument)? Its `[block~ N 1 F]` then gives the box another sample rate at DSP time.
+fn resampled_canvas(p: &super::Patch, g: usize) -> Option<&Node> {
+    let chain = canvas_chain(p, g);
+    p.nodes.iter().find(|n| {
+        n.kind == NodeKind::Object
+            && matches!(n.name.as_str(), "block~" | "switch~")
+            && chain.contains(&(n.index / crate::pdparse::SUB_BASE))
+            && n.args
+                .get(2)
+                .is_some_and(|a| !matches!(a, Arg::Num(f) if *f == 1.0))
+    })
+}
+
+/// Why the `sr~` / `nyquist~` box `n` of `p` is not lowered, `None` when the desugaring lowers it: its creation
+/// arguments ([`else_sr_form`]), a message into it that may not be a bang, a canvas resampled at DSP time (where the
+/// box's `dsp` method outputs the canvas's own rate again, `sr_dsp` / `nyquist_tick`), and an output inside an
+/// abstraction that leaves its instance ([`else_lb_init_escape`]: the box bangs on `LB_INIT`, as `lb -init` does).
+pub(crate) fn else_sr_refusal(p: &super::Patch, n: &Node) -> Option<String> {
+    if let Err(e) = else_sr_form(n) {
+        return Some(e);
+    }
+    let cls = if else_sr_class(n) == Some(true) {
+        "nyquist~"
+    } else {
+        "sr~"
+    };
+    if let Some(why) = bang_only_inputs(p, n.index, cls, "`hz`, `khz`, `ms`, `sec`, `click`") {
+        return Some(why);
+    }
+    if let Some(b) = resampled_canvas(p, n.index) {
+        return Some(format!(
+            "ELSE's `{}` in a canvas whose `{}` (node {}) resamples it: its `dsp` method outputs the canvas's own \
+             sample rate again when DSP starts, which is not modelled",
+            cls, b.name, b.index
+        ));
+    }
+    else_lb_init_escape(p, n.index)
+}
+
+/// An atom of an `initmess` box's creation arguments, as its constructor stored it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum InitAtom {
+    F(f64),
+    S(String),
+}
+
+/// One message `initmess_send` sends: out of the box's outlet (`to` `None`) or to the receiver `to`, the selector
+/// `sel` and its atoms.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct InitMsg {
+    pub to: Option<String>,
+    pub sel: String,
+    pub atoms: Vec<InitAtom>,
+}
+
+/// The messages an `initmess` box sends each time it outputs (`initmess_send`, `Source/Control/initmess.c:18-133` at
+/// pd-else ea4610c), from its creation arguments: none without arguments; else a first symbol is the selector (`list`
+/// without one), and the atoms are split at each symbol starting with `,` (the next message out of the outlet) or
+/// `;` (from then on, messages to the receiver named next), as a message box splits them. A part that starts with a
+/// float is a `list`; a lone `list` selector is a bang. `bound` says whether a receiver name has a receiver when the
+/// box outputs: the C sends to it only then. An object box's escaped `\,` / `\;` are the symbols `,` / `;`.
+pub(crate) fn initmess_msgs(
+    args: &[InitAtom],
+    bound: &dyn Fn(&str) -> bool,
+) -> Result<Vec<InitMsg>, String> {
+    let mut out = Vec::new();
+    let Some(first) = args.first() else {
+        return Ok(out);
+    };
+    let (s, av): (String, &[InitAtom]) = match first {
+        InitAtom::S(t) => (t.clone(), &args[1..]),
+        InitAtom::F(_) => ("list".to_string(), args),
+    };
+    let msg = |to: Option<&str>, sel: &str, atoms: &[InitAtom]| InitMsg {
+        to: to.map(str::to_string),
+        sel: sel.to_string(),
+        atoms: atoms.to_vec(),
+    };
+    let starts = |a: &InitAtom, c: char| matches!(a, InitAtom::S(t) if t.starts_with(c));
+    let is_sep = |a: &InitAtom| matches!(a, InitAtom::S(t) if t == "," || t == ";");
+    let sym_of = |a: &InitAtom| match a {
+        InitAtom::F(_) => "float".to_string(),
+        InitAtom::S(t) => t.clone(),
+    };
+    if av.is_empty() {
+        if s != ";" && s != "," {
+            out.push(msg(None, &s, &[]));
+        }
+        return Ok(out);
+    }
+    let ac = av.len();
+    let (mut send_flag, mut last_send, mut last_comma) = (false, false, false);
+    let mut send_sym: Option<String> = None;
+    // a message to `to`, as `typedmess` gets it: a part starting with a float is a list
+    let send = |out: &mut Vec<InitMsg>, to: &str, part: &[InitAtom]| match part.first() {
+        Some(InitAtom::F(_)) => out.push(msg(Some(to), "list", part)),
+        Some(InitAtom::S(t)) => out.push(msg(Some(to), t, &part[1..])),
+        None => {}
+    };
+    let mut i = 0;
+    while i < ac {
+        if last_send {
+            send_flag = true;
+        }
+        let mut send_this = last_send;
+        let split_this = last_comma;
+        if send_this && split_this {
+            send_this = false;
+        }
+        let mut j = i;
+        while j < ac {
+            if starts(&av[j], ';') {
+                (last_comma, last_send) = (false, true);
+                break;
+            } else if starts(&av[j], ',') {
+                (last_send, last_comma) = (false, true);
+                break;
+            }
+            j += 1;
+        }
+        let n = j - i;
+        if i == 0 {
+            if n == 0 {
+                if s == "list" {
+                    out.push(msg(None, "bang", &[]));
+                } else if s != ";" && s != "," {
+                    out.push(msg(None, &s, &[]));
+                }
+            } else if s == ";" {
+                let to = sym_of(&av[0]);
+                if bound(&to) && n > 1 {
+                    send(&mut out, &to, &av[1..n]);
+                }
+                send_sym = Some(to);
+                last_send = true;
+            } else if s == "," {
+                match &av[0] {
+                    InitAtom::F(_) => out.push(msg(None, "list", &av[..n])),
+                    InitAtom::S(t) => out.push(msg(None, t, &av[1..n])),
+                }
+            } else {
+                out.push(msg(None, &s, &av[..n]));
+            }
+        } else if send_flag {
+            if send_this {
+                let to = sym_of(&av[i]);
+                if bound(&to) && n > 1 {
+                    send(&mut out, &to, &av[i + 1..i + n]);
+                }
+                send_sym = Some(to);
+            } else if split_this {
+                let to = send_sym.clone().unwrap_or_default();
+                if bound(&to) && !(is_sep(&av[i]) && n == 0) {
+                    if n == 0 {
+                        return Err(empty_part());
+                    }
+                    send(&mut out, &to, &av[i..i + n]);
+                }
+            }
+        } else {
+            match &av[i] {
+                InitAtom::S(_) if is_sep(&av[i]) && n == 0 => {}
+                InitAtom::S(t) => {
+                    if n == 0 {
+                        return Err(empty_part());
+                    }
+                    out.push(msg(None, t, &av[i + 1..i + n]));
+                }
+                InitAtom::F(_) => out.push(msg(None, "list", &av[i..i + n])),
+            }
+        }
+        i = j + 1;
+    }
+    Ok(out)
+}
+
+/// A part of no atoms whose separator symbol is not exactly `,` or `;` (`,a`): the C reads one atom before the
+/// part.
+fn empty_part() -> String {
+    "a part of ELSE's `initmess` arguments that is a separator symbol longer than `,` / `;` followed by another \
+     separator: its C sends a message of -1 atoms, which is not modelled"
+        .to_string()
+}
+
+/// An `initmess` box's creation arguments as [`InitAtom`]s: an escaped `\,` / `\;` is the symbol `,` / `;`, any
+/// other symbol its text. A symbol holding a `$` (not one of the instance's arguments) is refused: the message box
+/// the desugaring writes would read it as a message-time argument.
+pub(crate) fn initmess_atoms(n: &Node) -> Result<Vec<InitAtom>, String> {
+    n.args
+        .iter()
+        .map(|a| match a {
+            Arg::Num(f) if f.is_finite() => Ok(InitAtom::F(*f)),
+            Arg::Num(_) => Err(
+                "a creation argument of ELSE's `initmess` that is not a finite float is not lowered".to_string(),
+            ),
+            Arg::Sym(s) if s == "\\," => Ok(InitAtom::S(",".to_string())),
+            Arg::Sym(s) if s == "\\;" => Ok(InitAtom::S(";".to_string())),
+            Arg::Sym(s) if s.contains('$') || s.contains('\\') => Err(format!(
+                "the creation argument `{}` of ELSE's `initmess` holds a `$` or `\\` that is not one of the \
+                 abstraction's arguments: not lowered",
+                s
+            )),
+            Arg::Sym(s) => Ok(InitAtom::S(s.clone())),
+        })
+        .collect()
+}
+
+/// Does a receive box of `p` (`[r NAME]` / `[receive NAME]`) hold `name`?
+pub(crate) fn has_receiver(p: &super::Patch, name: &str) -> bool {
+    p.nodes
+        .iter()
+        .any(|n| super::is_recv_obj(n) && matches!(n.args.first(), Some(Arg::Sym(s)) if s == name))
+}
+
+/// The messages of the `initmess` box `n` of `p` ([`initmess_msgs`]), or why it is not lowered: its arguments
+/// ([`initmess_atoms`]), a message into it that may not be a bang, and a `;` part to a name no receive box holds
+/// (another object may hold it, or none, where the C sends nothing and a message box posts an error).
+pub(crate) fn else_initmess_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, String> {
+    let atoms = initmess_atoms(n)?;
+    if let Some(why) = bang_only_inputs(p, n.index, "initmess", "`click`") {
+        return Err(why);
+    }
+    let unbound = std::cell::RefCell::new(None::<String>);
+    let msgs = initmess_msgs(&atoms, &|name: &str| {
+        let ok = has_receiver(p, name);
+        if !ok && unbound.borrow().is_none() {
+            *unbound.borrow_mut() = Some(name.to_string());
+        }
+        ok
+    })?;
+    if let Some(name) = unbound.into_inner() {
+        return Err(format!(
+            "a `;` part of ELSE's `initmess` arguments to `{}`, which no `[r {}]` holds: the C sends to it only when \
+             something holds the name, which is not modelled",
+            name, name
+        ));
+    }
+    Ok(msgs)
 }
 
 /// The calls of a unit's methods (`bob~`, `lrshift~`: built-in units with signal lets only) on the queue.

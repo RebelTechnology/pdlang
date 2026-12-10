@@ -186,8 +186,9 @@ def missing(patch, known, ext_path=None):
     folder `ext_path` (the patch's EXT_PATH argument, relative to the repository root). A box `<lib>/<class>` is the
     class of a descriptor `<class>` there whose library is `<lib>`, as pdlang reads it in libpd / pdlang mode
     (docs/DESIGN-externals.md, the library prefix). ELSE's `args` and `default`, which pdlang's loader lowers itself
-    with no descriptor (crates/pdlang-front/src/pdtree/elseargs.rs, elsedefault.rs), are known as `else/args` and
-    `else/default`, and as `args` and `default` when the folder holds a descriptor of the library `else`."""
+    with no descriptor (crates/pdlang-front/src/pdtree/elseargs.rs, elsedefault.rs), and `sr~` and `nyquist~`, which
+    its desugaring lowers with no descriptor (crates/pdlang-control/src/control/desugar/extload/elseinit.rs), are
+    known as `else/<class>`, and by the bare name when the folder holds a descriptor of the library `else`."""
     folder = os.path.join(ROOT, ext_path) if ext_path else None
     extra = descriptor_classes(folder) if folder else set()
 
@@ -199,8 +200,8 @@ def missing(patch, known, ext_path=None):
         return any(descriptor_library(folder, d) == "else" for d in sorted(extra))
 
     def lowered(c):
-        return c in ("else/args", "else/default") or (
-            c in ("args", "default") and folder is not None and else_loaded())
+        names = ("args", "default", "sr~", "nyquist~")
+        return c in ["else/" + n for n in names] or (c in names and folder is not None and else_loaded())
 
     return [(f, c) for f, c in walk(patch)[1] if c not in known and not described(c) and not lowered(c)]
 

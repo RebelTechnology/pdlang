@@ -12,7 +12,11 @@
 //! `LB_INIT` (`canvas_initbang`, sent when a file has been read, before any `LB_LOAD`) is not sent to a C external:
 //! the one class described so far that acts on it, ELSE's `lb` / `loadbanger` with `-init`, is lowered here to
 //! vanilla boxes before the externals are (`lower_else_lb`, which also takes its outlet count and `-fin`), and its
-//! C is not called. A connection from an outlet a C external does not have is dropped with a warning, as Pd drops it.
+//! C is not called. So are ELSE's `initmess` (on `LB_LOAD`) and `sr~` / `nyquist~` (on `LB_INIT`, which have no
+//! descriptor), first ([`elseinit`]). A connection from an outlet a C external does not have is dropped with a
+//! warning, as Pd drops it.
+mod elseinit;
+
 use super::super::ext_q::{else_lb_form, else_lb_refusal, is_else_lb};
 use super::super::hvinit::INIT_CANVAS_PARENT;
 use super::super::warn::DROPPED_CONNECTION;
@@ -89,16 +93,30 @@ fn drop_missing_ext_outlets(p: &Patch) -> Patch {
 ///
 /// The `loadbang` method sent as a message (`[loadbang(` into the box, which acts as the flag says) is taken as any
 /// other message. A refused box stays as it is and is refused with its reason (`ext_q::ext_boxes`).
-fn lower_else_lb(p: &Patch) -> Patch {
+///
+/// The boxes `inits` (the `sr~` / `nyquist~` boxes [`elseinit::lower_else_sr`] has given their value boxes) are
+/// lowered as `lb -init` boxes of one outlet.
+fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
     let mut out = p.clone();
     let mut next = out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     let ranks = super::super::hvinit::pd_canvas_ranks(&p.pd_canvases);
     let root = ranks.get(&0).copied().unwrap_or(0);
+    let one_init = super::super::ext_q::ElseLb {
+        outs: 1,
+        init: true,
+        fin: false,
+    };
     let mut todo: Vec<(&Node, super::super::ext_q::ElseLb)> = p
         .nodes
         .iter()
         .filter(|n| is_else_lb(n) && else_lb_refusal(p, n).is_none())
         .filter_map(|n| else_lb_form(n).ok().map(|f| (n, f)))
+        .chain(
+            p.nodes
+                .iter()
+                .filter(|n| inits.contains(&n.index))
+                .map(|n| (n, one_init)),
+        )
         .collect();
     // the init boxes in Pd's init order first, so their loadbangs are numbered in it
     todo.sort_by_key(|(n, f)| {
@@ -210,6 +228,7 @@ pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
 fn has_loadbang_method(n: &Node) -> bool {
     n.kind == NodeKind::Object
         && !is_else_lb(n)
+        && !super::super::ext_q::is_else_initmess(n)
         && super::super::is_lowered_external(&n.name)
         && super::super::ext::ext_class(&n.name)
             .is_some_and(|c| c.methods.iter().any(|m| m == "loadbang"))
@@ -223,9 +242,21 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
     if p.compat.follows_hvcc() {
         return p.clone();
     }
+    let initmess;
+    let p = if p.nodes.iter().any(super::super::ext_q::is_else_initmess) {
+        initmess = elseinit::lower_else_initmess(p);
+        &initmess
+    } else {
+        p
+    };
     let lowered;
-    let p = if p.nodes.iter().any(is_else_lb) {
-        lowered = lower_else_lb(p);
+    let p = if p
+        .nodes
+        .iter()
+        .any(|n| is_else_lb(n) || super::super::ext_q::else_sr_class(n).is_some())
+    {
+        let (with_sr, inits) = elseinit::lower_else_sr(p);
+        lowered = lower_else_lb(&with_sr, &inits);
         &lowered
     } else {
         p
@@ -310,3 +341,7 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
 #[cfg(test)]
 #[path = "extload_tests.rs"]
 mod extload_tests;
+
+#[cfg(test)]
+#[path = "extload/elseinit_tests.rs"]
+mod elseinit_tests;
