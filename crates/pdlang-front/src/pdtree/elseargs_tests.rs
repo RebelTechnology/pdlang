@@ -309,14 +309,10 @@ fn hvcc_mode_keeps_the_box() {
             ("pea_a.pd", &abs("else/args")),
         ],
     );
-    match load(&d, CompatMode::Hvcc) {
-        Ok((p, _)) => assert!(
-            !names(&p).iter().any(|s| s.starts_with("list append")),
-            "{:?}",
-            names(&p)
-        ),
-        Err(_) => {}
-    }
+    let (p, _) = load(&d, CompatMode::Hvcc).expect("hvcc mode loads the patch");
+    let n = names(&p);
+    assert!(n.contains(&"else/args".to_string()), "{:?}", n);
+    assert!(!n.iter().any(|s| s.starts_with("list append")), "{:?}", n);
 }
 
 #[test]
