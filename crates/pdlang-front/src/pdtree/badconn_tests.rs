@@ -361,11 +361,18 @@ fn a_listbox_takes_an_ordinal_in_the_pd_modes() {
     ));
     assert_eq!(f.canvases[0].items.len(), 3);
     assert_eq!(bad_connects(&f, &none), vec![]);
-    // a connect past the list box to a box that does not exist
+    // a connect past the list box to a box that does not exist, and one from a list box outlet it lacks (it has one)
     let s = format!("{}#X connect 2 0 3 0;\n#X connect 1 4 2 0;\n", LISTBOX);
     let b = bad(&s);
-    assert_eq!(b.len(), 1, "{:?}", b);
+    assert_eq!(b.len(), 2, "{:?}", b);
     assert_eq!(b[0].what, BadEnd::DstBox { have: 3 });
+    assert_eq!(
+        b[1].what,
+        BadEnd::Outlet {
+            class: "listbox".into(),
+            have: 1
+        }
+    );
     assert!(b[0]
         .describe(&PdFile::parse("t.pd", &s))
         .contains("(the patch has 3 object(s))"));
@@ -568,4 +575,134 @@ fn abstraction_connects_are_dropped_in_the_pd_modes() {
     for d in [good, badd, d2] {
         let _ = std::fs::remove_dir_all(&d);
     }
+}
+
+/// `[loadbang] -> [5( -> <atom box> -> [print out]`: the atom box (object 2, `kind` its record keyword) has
+/// `receive` / `send` as its name fields.
+fn atom_patch(kind: &str, receive: &str, send: &str) -> String {
+    format!(
+        "{}#X obj 10 10 loadbang;\n#X msg 10 40 5;\n#X {} 10 70 5 0 0 0 - {} {} 0;\n#X obj 10 100 print out;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+        C, kind, receive, send
+    )
+}
+
+const ATOM_KINDS: [&str; 3] = ["floatatom", "symbolatom", "listbox"];
+
+/// pd modes: an atom box with a receive name has no inlet and one with a send name no outlet (Pd's `canvas_atom`
+/// makes the inlet / outlet only without the name), so a connect into / out of it is a finding; with both names `-`
+/// (no name) both are kept.
+#[test]
+fn an_atom_box_with_a_receive_or_send_name_has_no_inlet_or_outlet() {
+    for kind in ATOM_KINDS {
+        let b = bad(&atom_patch(kind, "pbc_r", "-"));
+        assert_eq!(b.len(), 1, "{}: {:?}", kind, b);
+        assert_eq!((b[0].connect.src, b[0].connect.dst), (1, 2), "{}", kind);
+        assert_eq!(
+            b[0].what,
+            BadEnd::Inlet {
+                class: kind.into(),
+                have: 0
+            }
+        );
+        let b = bad(&atom_patch(kind, "-", "pbc_s"));
+        assert_eq!(b.len(), 1, "{}: {:?}", kind, b);
+        assert_eq!((b[0].connect.src, b[0].connect.dst), (2, 3), "{}", kind);
+        assert_eq!(
+            b[0].what,
+            BadEnd::Outlet {
+                class: kind.into(),
+                have: 0
+            }
+        );
+        // both names: both connects are findings
+        assert_eq!(
+            bad(&atom_patch(kind, "pbc_r", "pbc_s")).len(),
+            2,
+            "{}",
+            kind
+        );
+        // `-` is no name (`gatom_unescapit`); a float is none either; `-x` is the name `x`
+        assert_eq!(bad(&atom_patch(kind, "-", "-")), vec![], "{}", kind);
+        assert_eq!(bad(&atom_patch(kind, "0", "1")), vec![], "{}", kind);
+        let b = bad(&atom_patch(kind, "-x", "-"));
+        assert_eq!(b.len(), 1, "{}: {:?}", kind, b);
+        assert!(matches!(b[0].what, BadEnd::Inlet { have: 0, .. }));
+        // a `$0` name is a name; a bare `$1` is not known until load: not a finding
+        assert_eq!(bad(&atom_patch(kind, "\\$0-r", "-")).len(), 1, "{}", kind);
+        assert_eq!(bad(&atom_patch(kind, "\\$1", "-")), vec![], "{}", kind);
+        // the one inlet / outlet an unnamed atom box has: a connect past it is a finding
+        let past = format!("{}#X connect 1 0 2 1;\n", atom_patch(kind, "-", "-"));
+        let b = bad(&past);
+        assert_eq!(b.len(), 1, "{}: {:?}", kind, b);
+        assert!(matches!(b[0].what, BadEnd::Inlet { have: 1, .. }));
+    }
+}
+
+/// An atom box's record with fewer fields (Pd reads a missing name field as no name): its inlet and outlet are kept.
+#[test]
+fn an_atom_box_without_name_fields_keeps_its_inlet_and_outlet() {
+    let s = format!(
+        "{}#X msg 10 40 5;\n#X floatatom 10 70 5;\n#X obj 10 100 print out;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n",
+        C
+    );
+    assert_eq!(bad(&s), vec![]);
+}
+
+/// The pd modes drop each such connect with one `dropped-connection` warning; hvcc mode keeps the edges and lists no
+/// refusal for them (a `floatatom` / `symbolatom`; hvcc does not parse `#X listbox`).
+#[test]
+fn atom_box_connects_are_dropped_in_the_pd_modes_and_kept_in_hvcc_mode() {
+    for kind in ATOM_KINDS {
+        let rcv = atom_patch(kind, "pbc_r", "-");
+        let snd = atom_patch(kind, "-", "pbc_s");
+        let d = dir(
+            &format!("atom_{}", kind),
+            &[("pbc_rcv.pd", &rcv), ("pbc_snd.pd", &snd)],
+        );
+        for m in PD_MODES {
+            let (p, i) = load(&d, "pbc_rcv.pd", m).expect("loads in a pd mode");
+            assert_eq!(i.warnings.len(), 1, "{} {:?}: {:?}", kind, m, i.warnings);
+            assert!(
+                i.warnings[0].contains(&format!(
+                    "pbc_rcv.pd:7:1: `#X connect 1 0 2 0`: [{}] (object 2) has no inlet 0 (it has 0); the \
+                     connection is dropped",
+                    kind
+                )),
+                "{}",
+                i.warnings[0]
+            );
+            assert_eq!(p.edges.len(), 2, "{} {:?}", kind, m);
+            let (p, i) = load(&d, "pbc_snd.pd", m).expect("loads in a pd mode");
+            assert_eq!(i.warnings.len(), 1, "{} {:?}: {:?}", kind, m, i.warnings);
+            assert!(
+                i.warnings[0].contains(&format!(
+                    "pbc_snd.pd:8:1: `#X connect 2 0 3 0`: [{}] (object 2) has no outlet 0 (it has 0)",
+                    kind
+                )),
+                "{}",
+                i.warnings[0]
+            );
+            assert_eq!(p.edges.len(), 2, "{} {:?}", kind, m);
+        }
+        if kind != "listbox" {
+            for f in ["pbc_rcv.pd", "pbc_snd.pd"] {
+                let (p, i) = load(&d, f, CompatMode::Hvcc).expect("loads in hvcc mode");
+                assert!(
+                    i.hvcc_refusals.is_empty(),
+                    "{} {}: {:?}",
+                    kind,
+                    f,
+                    i.hvcc_refusals
+                );
+                assert!(i.warnings.is_empty(), "{} {}: {:?}", kind, f, i.warnings);
+                assert_eq!(p.edges.len(), 3, "{} {}", kind, f);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    // the tree as hvcc reads it gives an atom box no port counts
+    let f = PdFile::parse_hvcc("t.pd", &atom_patch("floatatom", "pbc_r", "pbc_s"));
+    assert_eq!(bad_connects(&f, &none), vec![]);
 }

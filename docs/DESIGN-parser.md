@@ -580,7 +580,14 @@ connection failed"`, drops the connection and loads the patch. The counts:
   argument is not modelled;
 * a sub-patch (`pd` or `graph`) and a user abstraction (in this mode's lookup, §2.3 / §2.20): its root canvas's `inlet(~)` /
   `outlet(~)` objects; a message box 1 / 1, a comment 0 / 0;
-* not checked (never a finding): an unknown class (Pd gives a box it cannot create dummy lets), an atom box, an `@hv_obj` box, an
+* an atom box (`floatatom`, `symbolatom`, `listbox`), in a file read as Pd reads it (`Reading::Pd`: the pd modes;
+  `atom_box_ports`): one inlet only without a receive name and one outlet only without a send name, as `canvas_atom`
+  (`src/g_text.c:1183-1194`) makes them. The names are the record's fields 7 and 8 after the keyword, read as
+  `gatom_unescapit` does: a missing field, a float or `-` is no name, any other symbol is one (`-x` is the name `x`; Pd
+  saves a name starting with `-` with a second `-`); a bare `$N` name (Pd expands it at load) is not modelled. hvcc keeps an
+  atom box's wires whatever its names, so a file read as hvcc reads it gives an atom box no counts and hvcc mode is unchanged
+  (`tests/cases/gatomlet.mk` measures the pd modes vs libpd);
+* not checked (never a finding): an unknown class (Pd gives a box it cannot create dummy lets), an atom box in hvcc mode, an `@hv_obj` box, an
   empty box, a class whose counts follow arguments in a way not modelled (`expr` family, iemguis, `pipe`, `clone`,
   data-structure fields, `readsf~` / `writesf~`, `snake~`, ...: `PORTS_UNMODELLED`), a `$` class, and a whole file holding a record the
   tree refuses (an `unknown-record` error: in hvcc mode e.g. `#X scalar` or `#X listbox`, in the pd modes a canvas command such as
@@ -588,7 +595,7 @@ connection failed"`, drops the connection and loads the patch. The counts:
   Pd either: such a file is checked.
 
 **`#X listbox`** (Pd's list box, saved like a `floatatom`; `canvas_atom` of `A_LIST`, `src/g_text.c`) takes a node ordinal and is
-an atom box (`ItemKind::ListBox`, never an outlet / inlet finding) in the pd modes: `PdFile::parse`. hvcc does not parse the
+an atom box (`ItemKind::ListBox`, its counts those of any atom box above) in the pd modes: `PdFile::parse`. hvcc does not parse the
 record: `PdFile::parse_hvcc` (hvcc's root file, hvcc mode's abstractions) keeps the `unknown-record` and leaves the record without an
 ordinal, so a later `#X connect` past it is a `connect-range` error there. Pd's own `extra/output~.pd` holds two.
 

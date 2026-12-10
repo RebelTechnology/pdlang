@@ -2418,6 +2418,27 @@ fn canvas_lets(c: &Canvas) -> (usize, usize) {
     (count(&["inlet", "inlet~"]), count(&["outlet", "outlet~"]))
 }
 
+/// `(inlets, outlets)` of an atom box (`#X floatatom` / `symbolatom` / `listbox`; `atoms` are the record's fields
+/// after x / y: width, low, high, label position, label, receive name, send name, ...), as Pd 0.56-5 makes it
+/// (`canvas_atom`, src/g_text.c): an inlet only without a receive name and an outlet only without a send name. A
+/// name field reads through `gatom_unescapit`: a missing field, a float or a `-` is no name; any other symbol
+/// (`-x` is the name `x`, a `$0-x` a name once expanded) is one. `None` when a name is a bare `$N`, which Pd
+/// expands to the instance's argument at load (a float or a symbol, not known here).
+fn atom_box_ports(atoms: &[Token]) -> Option<(usize, usize)> {
+    let named = |i: usize| -> Option<bool> {
+        match atoms.get(i) {
+            None => Some(false),
+            Some(t) => match t.kind {
+                Kind::Float(_) => Some(false),
+                Kind::Dollar(_) => None,
+                _ => Some(t.text != "-"),
+            },
+        }
+    };
+    let (receive, send) = (named(5)?, named(6)?);
+    Some((usize::from(!receive), usize::from(!send)))
+}
+
 /// What [`bad_connects`] learns of a class from the loader: `Some(lets)` when it is a user
 /// abstraction (`Some(None)`: unreadable), `None` for any other class.
 pub(crate) type AbsLets = Option<Option<(usize, usize)>>;
@@ -2425,8 +2446,10 @@ pub(crate) type AbsLets = Option<Option<(usize, usize)>>;
 /// Every `#X connect` of `f` (all its canvases) that names a box, an outlet or an inlet that
 /// does not exist, as vanilla Pd 0.56-5 sees it (`canvas_connect`). `abstraction` gives the `(inlets, outlets)`
 /// of a class that is a user abstraction in this mode's lookup (`Some(None)`: an abstraction that cannot be
-/// read), `None` for any other class. A box whose counts are not modelled ([`vanilla_ports`], an atom box, an
-/// `@hv_obj` box, an empty box) is never an outlet / inlet finding. A file holding a record the tree does not
+/// read), `None` for any other class. In a file read as Pd reads it ([`Reading::Pd`]) an atom box has the ports
+/// [`atom_box_ports`] gives; under [`Reading::Hvcc`] (hvcc keeps an atom box's edges whatever its names) it has
+/// none modelled. A box whose counts are not modelled ([`vanilla_ports`], an atom box in hvcc mode or with a
+/// `$N` name, an `@hv_obj` box, an empty box) is never an outlet / inlet finding. A file holding a record the tree does not
 /// number but Pd might (an `unknown-record` error, e.g. `#X listbox` under [`PdFile::parse_hvcc`], `#X bng` under
 /// [`PdFile::parse`]) is not checked at all: its ordinals may not be Pd's. An `unknown-record` warning (Pd's reading:
 /// a selector the canvas has no method for) takes no index in Pd either: such a file is checked.
@@ -2449,6 +2472,13 @@ pub(crate) fn bad_connects(f: &PdFile, abstraction: &dyn Fn(&str) -> AbsLets) ->
                 }
                 let a: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
                 vanilla_ports(&c.text, &a)
+            }
+            ItemKind::FloatAtom { atoms }
+            | ItemKind::SymbolAtom { atoms }
+            | ItemKind::ListBox { atoms }
+                if f.reading == Reading::Pd =>
+            {
+                atom_box_ports(atoms)
             }
             ItemKind::Msg { .. } => Some((1, 1)),
             ItemKind::Text { .. } | ItemKind::Scalar { .. } => Some((0, 0)),

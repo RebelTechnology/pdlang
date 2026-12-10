@@ -420,23 +420,22 @@ fn a_bad_connection_in_an_abstraction_names_its_instances() {
     assert_eq!(err, format!("{both}{both}"));
 }
 
-/// An atom box refused in the pd modes (a symbolatom with a receive name and a connection into it: Pd gives it no
-/// inlet) is placed at its record, in a flat root canvas as in a sub-patch, and named by its record (its atoms are
-/// not a box text), in text and JSON.
+/// An atom box refused in the pd modes (a listbox with a send name that a receive feeds) is placed at its record, in
+/// a flat root canvas as in a sub-patch, and named by its record (its atoms are not a box text), in text and JSON.
 #[test]
 fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
     let d = Dir::new("place_atom");
-    let root = "#N canvas 0 0 400 300 12;\n#X obj 20 20 r pin;\n#X symbolatom 20 60 10 0 0 0 - xr xs 0;\n\
+    let root = "#N canvas 0 0 400 300 12;\n#X obj 20 20 r pin;\n#X listbox 20 60 10 0 0 0 - - xs 0;\n\
                 #X obj 220 20 osc~ 440;\n#X obj 220 60 dac~;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
     d.write("p_atroot.pd", root);
     d.write(
         "p_atsub.pd",
         "#N canvas 0 0 400 300 12;\n#X obj 220 20 osc~ 440;\n#X obj 220 60 dac~;\n#N canvas 0 0 450 300 inner 0;\n\
-         #X obj 20 20 r pin;\n#X symbolatom 20 60 10 0 0 0 - xr xs 0;\n#X connect 0 0 1 0;\n#X restore 30 80 pd inner;\n\
+         #X obj 20 20 r pin;\n#X listbox 20 60 10 0 0 0 - - xs 0;\n#X connect 0 0 1 0;\n#X restore 30 80 pd inner;\n\
          #X connect 0 0 1 0;\n",
     );
-    let error = "error: `symbolatom` (object 1): the `#X symbolatom` record is not lowered by pdlang yet \
-                 [class-not-lowered]\n#X symbolatom 20 60 10 0 0 0 - xr xs 0;\n                    ^\n";
+    let error = "error: `listbox` (object 1): the `#X listbox` record is not lowered by pdlang \
+                 [class-not-lowered]\n#X listbox 20 60 10 0 0 0 - - xs 0;\n                 ^\n";
     for (file, line, sub) in [
         ("p_atroot.pd", 3, ""),
         ("p_atsub.pd", 6, " in the sub-patch [pd inner]"),
@@ -444,14 +443,13 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
         let (rc, err) = compile(&d, &["-fcompat=libpd", "--host-receive=pin"], file);
         assert_eq!(rc, EXIT_ERROR, "{}", err);
         // The `r pin` the refused run-time queue leaves inert is warned first (`-Wunsent-receive`).
-        let at = err.find(&format!("{file}:{line}:21: error")).unwrap_or(0);
+        let at = err.find(&format!("{file}:{line}:18: error")).unwrap_or(0);
         assert!(err[..at].contains("[-Wunsent-receive]"), "{}", err);
         assert_eq!(
             err[at..],
             format!(
-                "{file}:{line}:21: {error}\
-                 {file}:{line}:21: note: object 1 is a `symbolatom` box at canvas position (20, 60){sub}\n\
-                 {file}:{line}:21: help: this patch builds with -fcompat=hvcc\n"
+                "{file}:{line}:18: {error}\
+                 {file}:{line}:18: note: object 1 is a `listbox` box at canvas position (20, 60){sub}\n"
             )
         );
         let (_, err) = compile(
@@ -474,10 +472,10 @@ fn an_atom_box_is_placed_in_a_flat_root_and_in_a_sub_patch() {
         assert_eq!(
             err[at..].trim_end(),
             format!(
-                "{{\"file\":\"{file}\",\"line\":{line},\"column\":21,\"severity\":\"error\",\
-                 \"code\":\"class-not-lowered\",\"message\":\"`symbolatom` (object 1): the `#X symbolatom` record is \
-                 not lowered by pdlang yet\",\"notes\":[\"object 1 is a `symbolatom` box at canvas position (20, \
-                 60){sub}\"],\"help\":[\"this patch builds with -fcompat=hvcc\"]}}]"
+                "{{\"file\":\"{file}\",\"line\":{line},\"column\":18,\"severity\":\"error\",\
+                 \"code\":\"class-not-lowered\",\"message\":\"`listbox` (object 1): the `#X listbox` record is \
+                 not lowered by pdlang\",\"notes\":[\"object 1 is a `listbox` box at canvas position (20, \
+                 60){sub}\"]}}]"
             )
         );
     }
