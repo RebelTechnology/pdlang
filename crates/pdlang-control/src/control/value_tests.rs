@@ -2,9 +2,10 @@
 //! src/x_connective.c:1572-1708): one float per NAME shared by every box of that name (sub-patches and abstractions
 //! too; a `$0-` name per instance), 0 at creation; a float sets it, a bang outputs it, a list goes through Pd's default
 //! list method; a float sent to the name (`[s]`, a `;` part, a host message to a receive of the name) sets it, in Pd's
-//! bind order among the name's receivers. Built by `lower_pd_values` (desugar.rs) and the run-time queue (qsim.rs),
-//! run here through `desugar_gui` and `ControlPlan::build` on the queue's reference machine. Every shape pdlang does not
-//! build is refused with its own text naming `value`; hvcc mode keeps its refusal.
+//! bind order among the name's receivers. Built by `lower_pd_values` (desugar.rs) and, for a chain every input of which
+//! is a loadbang's, the static loadbang schedule (`Sim::pd_value_send`, its prints read from the plan), else the
+//! run-time queue (qsim.rs, run on its reference machine), here through `desugar_gui` and `ControlPlan::build`. Every
+//! shape pdlang does not build is refused with its own text naming `value`; hvcc mode keeps its refusal.
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -63,6 +64,32 @@ fn qprints(p: &Patch, samples: u64) -> Vec<String> {
     fmt(queue(p).run(48000.0, samples))
 }
 
+/// The prints `@0 label: value` of a patch the static loadbang schedule builds (a loadbang-only `value` chain): its
+/// load-time ops, every one at sample 0.
+fn sprints(p: &Patch) -> Vec<String> {
+    let plan = build(p).expect("lowers").expect("engaged");
+    assert!(plan.queue.is_none(), "a static-schedule plan");
+    assert!(plan.dispatches.is_empty(), "no scheduled dispatch");
+    plan.root_ops
+        .iter()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => Some(format!(
+                "@0 {}: {}",
+                label,
+                atoms
+                    .iter()
+                    .map(|a| match a {
+                        MAtom::F(f) => format!("{}", f),
+                        a => format!("{:?}", a),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
 fn refusal(p: &Patch) -> String {
     match build(p) {
         Err(e) => e,
@@ -78,9 +105,9 @@ fn a_float_sets_and_a_bang_outputs_the_value_shared_by_name() {
                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n\
                 #X connect 3 0 6 0;\n#X connect 6 0 7 0;\n";
     for m in PD_MODES {
-        // `y` is another name: still 0.
+        // `y` is another name: still 0. Every input is a loadbang's: the static schedule builds it.
         assert_eq!(
-            qprints(&pt(body, m), 64),
+            sprints(&pt(body, m)),
             vec!["@0 va: 220", "@0 vy: 0"],
             "{:?}",
             m
@@ -109,7 +136,7 @@ fn a_longer_list_sets_its_first_float_and_a_non_float_to_the_name_changes_nothin
 
 #[test]
 fn the_probes_print_what_libpd_prints() {
-    // Each expected line is libpd's own print.
+    // Each expected line is libpd's own print. Each probe runs from its loadbangs only: the static schedule builds it.
     let cases: [(&str, &[&str]); 5] = [
         ("p154a_load", &["@0 va: 220"]),
         ("p154d_subs", &["@0 vd: 330"]),
@@ -119,13 +146,7 @@ fn the_probes_print_what_libpd_prints() {
     ];
     for m in PD_MODES {
         for (row, want) in cases {
-            assert_eq!(
-                qprints(&probe(row, m), 64),
-                want.to_vec(),
-                "{} {:?}",
-                row,
-                m
-            );
+            assert_eq!(sprints(&probe(row, m)), want.to_vec(), "{} {:?}", row, m);
         }
     }
 }

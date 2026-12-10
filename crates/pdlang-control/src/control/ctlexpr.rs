@@ -14,11 +14,11 @@
 //!
 //! libpd / pdlang mode: vanilla Pd's x_vexp semantics
 //! ([`crate::expr::pdfold`], docs/DESIGN-parser.md section 3.7) and Pd's `expr_bang` (expression n-1 evaluated and
-//! output first, outlet k = expression k); the same inlet rules. A bare name is Pd's `value` variable: a patch
-//! with a `value` box builds on the run-time control queue, where each name with a box reads (and `NAME = e`
-//! stores) the name's one value cell, loaded into an extra `$f` slot of the expression ([`bind_q`]); a name with
-//! no box (always so on the static fold) reads an int 0 after Pd's two `error` posts (`ex_error`); `sys_idx` reads
-//! an int 0.
+//! output first, outlet k = expression k); the same inlet rules. A bare name is Pd's `value` variable: each name
+//! with a `value` box reads (and `NAME = e` stores) the name's one float, on the static fold the simulation's
+//! (`Sim`'s `pd_values`, the build modelling the lifted classes only) and on the run-time control queue the name's
+//! value cell, loaded into an extra `$f` slot of the expression ([`bind_q`]); a name with no box reads an int 0
+//! after Pd's two `error` posts (`ex_error`); `sys_idx` reads an int 0.
 //!
 //! A NaN result is output like any other value (the oracle's NaN rule: a NaN equals
 //! any NaN). `copysign` whose sign
@@ -162,6 +162,28 @@ fn value_box_named(patch: &Patch, name: &str) -> bool {
         .nodes
         .iter()
         .any(|m| super::desugar::pd_value_name(m).as_deref() == Some(name))
+}
+
+/// A pd-mode control `expr` box's bare names (`sys_idx` left out) and, of them, the names its `=` stores write;
+/// `None` for another box or one that does not parse.
+pub(crate) fn pd_expr_value_names(n: &Node) -> Option<(Vec<String>, Vec<String>)> {
+    if !is_expr_obj(n) {
+        return None;
+    }
+    let b = expr_box_in(n, true).ok()?;
+    let names = b
+        .names
+        .iter()
+        .filter(|nm| *nm != pdfold::SYS_IDX)
+        .cloned()
+        .collect();
+    let stored = b
+        .stores
+        .iter()
+        .flatten()
+        .filter_map(|s| b.names.get(*s as usize - 1).cloned())
+        .collect();
+    Some((names, stored))
 }
 
 /// The plan-time checks of every `expr` box: it parses, and every connection uses one of its
@@ -387,32 +409,46 @@ impl<'a> Sim<'a> {
             // Pd's `expr_bang` (x_vexp_if.c): expression k-1 is evaluated with Pd's
             // semantics (pdfold) and output on outlet k-1, then expression k-2 (which sees what that output fed
             // back into a cold inlet), ... A NaN is the value libpd computes (x86, the container's glibc).
-            // A patch with a `value` box builds on the run-time control queue, so here every bare name but `sys_idx`
-            // is one no `value` box has.
-            let mut names = Vec::new();
-            for name in &b.names {
-                if name != pdfold::SYS_IDX && value_box_named(self.patch, name) {
-                    return Err(cerr(
-                        n,
-                        &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
-                    ));
-                }
-                names.push(if name == pdfold::SYS_IDX {
-                    pdfold::PdName::Idx
-                } else {
-                    pdfold::PdName::Missing
-                });
+            // A bare name a `value` box has reads the name's float (`Sim`'s `pd_values`, each expression seeing
+            // the stores made before it), only on the build that models the lifted classes, where every `value` box
+            // of the patch is modelled (`observable_values`); elsewhere such a patch keeps the run-time control
+            // queue. Every other bare name but `sys_idx` is one no `value` box has.
+            let valued = |name: &str| name != pdfold::SYS_IDX && value_box_named(self.patch, name);
+            if !self.line_static && b.names.iter().any(|nm| valued(nm)) {
+                return Err(cerr(
+                    n,
+                    &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
+                ));
             }
             for o in (0..k).rev() {
-                if b.stores.get(o).copied().flatten().is_some() {
+                let store = b.stores.get(o).copied().flatten();
+                let stored = store.map(|s| b.names[s as usize - 1].clone());
+                if stored.as_deref().is_some_and(|nm| !valued(nm)) {
                     return Err(cerr(n, &format!("expr: {}", pdfold::PD_EXPR_STORE_NOVAR)));
                 }
+                let names = b
+                    .names
+                    .iter()
+                    .map(|name| {
+                        if name == pdfold::SYS_IDX {
+                            pdfold::PdName::Idx
+                        } else if valued(name) {
+                            pdfold::PdName::Val(self.pd_values.get(name).copied().unwrap_or(0.0))
+                        } else {
+                            pdfold::PdName::Missing
+                        }
+                    })
+                    .collect();
                 let snap = self.expr_args[&node].clone();
                 let mut cx = pdfold::PdCtx::default();
-                cx.names = names.clone();
+                cx.names = names;
                 let v = pdfold::eval(&b.exprs[o], &snap, &mut cx)
                     .map_err(|e| xerr(n, &e))?
                     .to_f32();
+                // `max_ex_var_store`: the stored float is the value's, the expression's result `e`'s.
+                if let Some(nm) = stored {
+                    self.pd_values.insert(nm, v);
+                }
                 // Pd's `ex_error` posts, two per read of a name with no `value` box, before the output.
                 for words in novar_prints(n, &b, &cx.novar)? {
                     ops.push(CtlOp::Print {

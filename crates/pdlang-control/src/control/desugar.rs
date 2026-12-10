@@ -4321,6 +4321,17 @@ pub(crate) fn pd_value_name(n: &Node) -> Option<String> {
     }
 }
 
+/// The `value` name of a named `value` box ([`pd_value_name`]) or of a [`PD_VCOMMON`] node, else `None`.
+pub(crate) fn pd_value_or_vcommon_name(n: &Node) -> Option<String> {
+    if n.kind == NodeKind::Object && n.name == PD_VCOMMON {
+        return match n.args.as_slice() {
+            [Arg::Sym(s)] => Some(s.clone()),
+            _ => None,
+        };
+    }
+    pd_value_name(n)
+}
+
 /// A `value` / `v` box with no name: Pd gives it a right inlet (`symbol2`) that renames it at run time and
 /// it shares the empty-name variable until then.
 pub(crate) const PD_VALUE_RENAME_REFUSAL: &str =
@@ -5789,6 +5800,9 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
 /// [`SIGNAL_LIFTED_VALUE_CLASSES`] object when `lift` is set: it is kept when it
 /// reaches a signal object and every value object it reaches is itself kept (a
 /// lifted object that reaches a refused one would only move the refusal's text).
+/// In the pd modes that build also judges each named `value` box and `vcommon` (Pd's one float per name, which
+/// `Sim::pd_value_send` models) the same way: what one of them reaches includes the name's other boxes and the
+/// control `expr`s that read the name, and an `expr` that stores into a name reaches the name's boxes.
 /// Returns every kept node and, of them, the lifted ones.
 pub(super) fn observable_values(
     patch: &Patch,
@@ -5796,6 +5810,19 @@ pub(super) fn observable_values(
     sigctl: bool,
     lift: bool,
 ) -> (HashSet<usize>, HashSet<usize>) {
+    let pd_value_lift = lift && patch.compat.follows_pd();
+    // On that build, each control `expr`'s bare names and the names it stores into, in a patch with a `value` box.
+    let expr_names: Vec<(usize, Vec<String>, Vec<String>)> = if pd_value_lift
+        && patch.nodes.iter().any(|n| pd_value_name(n).is_some())
+    {
+        patch
+            .nodes
+            .iter()
+            .filter_map(|n| super::ctlexpr::pd_expr_value_names(n).map(|(a, b)| (n.index, a, b)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     for n in &patch.nodes {
         if is_recv_obj(n) {
@@ -5842,15 +5869,45 @@ pub(super) fn observable_values(
                     }
                 }
             }
+            // On the pd modes' lifted build a float stored into a `value` name (by a box of the name or by its
+            // `vcommon`, the name's receiver) is what every box of the name outputs on a bang: each reaches the
+            // others.
+            // So does a control `expr` that reads the name; one that stores into a name reaches its boxes.
+            if pd_value_lift {
+                let boxes_of = |nm: &str| -> Vec<usize> {
+                    patch
+                        .nodes
+                        .iter()
+                        .filter(|m| m.index != i && pd_value_name(m).as_deref() == Some(nm))
+                        .map(|m| m.index)
+                        .collect()
+                };
+                if let Some(nm) = pd_value_or_vcommon_name(n) {
+                    v.extend(boxes_of(&nm));
+                    v.extend(
+                        expr_names
+                            .iter()
+                            .filter(|(_, names, _)| names.contains(&nm))
+                            .map(|(x, _, _)| *x),
+                    );
+                }
+                if let Some((_, _, stored)) = expr_names.iter().find(|(x, _, _)| *x == i) {
+                    for nm in stored {
+                        v.extend(boxes_of(nm));
+                    }
+                }
+            }
         }
         v
     };
     let is_fed = |n: &Node| patch.edges.iter().any(|e| e.dst_node == n.index);
-    // The nodes this function judges: a value object, a declared table's reader / writer, a fed `bng` / `tgl`.
+    // The nodes this function judges: a value object, a declared table's reader / writer, a fed `bng` / `tgl`;
+    // on the pd modes' lifted build also a named `value` box and a `vcommon`.
     // A `tabread` / `tabwrite` of a declared table is a value object here.
     let judged = |n: &Node| {
         let fed = is_fed(n);
         is_value_obj(n)
+            || (pd_value_lift && pd_value_or_vcommon_name(n).is_some())
             || (is_table_obj(n) && table_resolves(n, defs))
             || (n.kind == NodeKind::Object && n.name == "bng" && fed)
             || (n.name == "tgl" && is_fed_gui_lib(n, fed))
@@ -5908,7 +5965,11 @@ pub(super) fn observable_values(
         }
         if !sig && (print || !fed) {
             ok.insert(n.index);
-        } else if lift && sig && is_signal_lifted_value(n, patch.compat.follows_pd()) {
+        } else if lift
+            && sig
+            && (is_signal_lifted_value(n, patch.compat.follows_pd())
+                || (pd_value_lift && pd_value_or_vcommon_name(n).is_some()))
+        {
             lifted.insert(n.index, seen);
         }
     }
