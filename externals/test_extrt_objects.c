@@ -40,6 +40,9 @@ static void start(void)
         block = (unsigned char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
     }
     if (!pdlang_ext_start_block(block, bytes, &extrt_defaults, 48000)) { printf("FAIL: the runtime refused its block\n"); exit(1); }
+    /* the instances share the whole heap table as the introspection build's do (pdlang_ext_reset), so the checks below
+     * read one heap, `S.h` */
+    heap_reset(extrt_defaults.heap_bytes);
 }
 static char lines[8][256];
 static int nlines;
