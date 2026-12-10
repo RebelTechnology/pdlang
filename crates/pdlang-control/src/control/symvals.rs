@@ -122,14 +122,14 @@ pub(crate) fn is_symatom_box(n: &Node) -> bool {
         && n.body.first().is_some_and(|b| b == PD_SYMATOM_TAG)
 }
 
-/// A pd-mode `symbolatom` the lowering leaves as it is: one with a receive name nothing in the patch sends to and an
-/// outgoing connection, its send name equal to its receive name, a name that is not a plain symbol (a `$` name, a
-/// number), a connection into it while it has a receive name or out of it while it has a send name (Pd gives it no
-/// inlet / outlet then), or one that `-fhost-gui` lists.
-pub(crate) const PD_SYMBOLATOM_REFUSAL: &str = "a `symbolatom` with a receive name, a send name that is its receive \
-     name or is not a plain symbol, or a connection to a port vanilla Pd does not give it, is not lowered under \
-     -fcompat=libpd or pdlang (a symbol atom box is lowered as Pd runs it when its outlet or plain send name is \
-     used and its receive name, if any, is sent to in the patch)";
+/// A fed pd-mode `symbolatom` the lowering leaves as it is ([`super::desugar::lower_pd_symbol_atoms`]): its send name
+/// equal to its receive name, a name that is not a plain symbol (a `$` name, a number), a connection into it while it
+/// has a receive name or out of it while it has a send name (Pd gives it no inlet / outlet then), a port other than
+/// 0, or one that `-fhost-gui` lists with a name.
+pub(crate) const PD_SYMBOLATOM_REFUSAL: &str = "a `symbolatom` whose send name is its receive name or is not a plain \
+     symbol, or with a connection to a port vanilla Pd does not give it (an outlet beside a send name, an inlet \
+     beside a receive name), is not lowered under -fcompat=libpd or pdlang (a fed symbol atom box whose outlet or \
+     plain send name is used is lowered as Pd runs it)";
 
 /// A `param` message into a lowered `symbolatom` (Pd's `gatom_param`, which edits the box's properties).
 pub(crate) const PD_SYMATOM_PARAM_REFUSAL: &str =
