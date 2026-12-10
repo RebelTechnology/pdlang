@@ -11,11 +11,13 @@
 #    of 160,000 B (externals/test_extrt_keep.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c) on a native runtime with the arm pools
 #    (the -D flags of the arm case of externals/build.sh): no post, nothing failed; with the object pool at 128 bytes
 #    (bob~ is 176): one post reaches the hook pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert.
+#    The same calls, which begin with pdlang_extrt_abi_1 as pdlang_init's do, fail to link with a runtime of another ABI
+#    version (built -DEXTRT_ABI=0), the linker naming pdlang_extrt_abi_1.
 #    And on a native runtime built with a header's pools (externals/build.sh --pools-from, the lines -emit-header writes for a
-#    patch of one bob~): no post, nothing failed, a state S smaller than the arm pools'; a header without them is refused.
+#    patch of one bob~): no post, nothing failed, a state smaller than the arm pools'; a header without them is refused.
 # 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
 #    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and the runtime's state, the symbol
-#    `S` of its obj/extrt.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
+#    `extrt_state` of its obj/extrt.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
 # 5. The built-in classes fit the pools of the arm runtime (externals/ext_pool_check.sh), and the check's --self-test
 #    (a pool one below its use, a class of size 900) fails naming the pool.
 #
@@ -93,6 +95,19 @@ for v in fits small; do
 done
 ok "pdlang_init with the arm pools posts nothing and fails nothing; with a 128-byte object pool bob~'s failure reaches the host's print hook and pdlang_ext_failed()"
 
+# A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_1 first, as pdlang_init of a patch with
+# externals does, so its link with a runtime built -DEXTRT_ABI=0 (which defines pdlang_extrt_abi_0 only) fails naming it.
+# shellcheck disable=SC2086
+"${CC:-cc}" -std=c99 -O1 -I "$ext/include" $armflags -DEXTRT_ABI=0 -c "$ext/extrt/extrt.c" -o "$w/init_extrt_abi0.o" \
+  > "$w/test_extrt_abi0.cc.log" 2>&1 || { cat "$w/test_extrt_abi0.cc.log"; fail "externals/extrt/extrt.c -DEXTRT_ABI=0 does not compile"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_abi0" "$ext/test_extrt_init.c" "$w/init_extrt_abi0.o" "$w/init_bob.o" -lm \
+  > "$w/test_extrt_abi0.ld.log" 2>&1
+rc=$?
+[ "$rc" != 0 ] && grep -q 'pdlang_extrt_abi_1' "$w/test_extrt_abi0.ld.log" \
+  || { cat "$w/test_extrt_abi0.ld.log"; fail "linking a patch's calls with a runtime built -DEXTRT_ABI=0 gave exit $rc, not a failure naming pdlang_extrt_abi_1"; }
+grep -m 1 'pdlang_extrt_abi_1' "$w/test_extrt_abi0.ld.log"
+ok "a runtime of another ABI version (-DEXTRT_ABI=0) does not link with a patch's calls: the linker names pdlang_extrt_abi_1"
+
 # A runtime with one patch's own pools: the PDLANG_EXT_POOL_ lines `pdlang -emit-header` writes for a patch of one bob~ (the
 # driver test the_header_of_a_patch_with_externals_gives_the_runtimes_pools pins them), through externals/build.sh
 # --pools-from: pdlang_init posts nothing and fails nothing, and the runtime's state is smaller than with the arm pools.
@@ -109,16 +124,16 @@ sh "$ext/build.sh" native "$w/poolrt" --extrt-only --pools-from "$w/bob_pools.h"
 "$w/test_extrt_init_pools" fits > "$w/test_extrt_init_pools.log" 2>&1 \
   || { cat "$w/test_extrt_init_pools.log"; fail "pdlang_init with a header's pools (--pools-from $w/bob_pools.h) posted or failed ($w/test_extrt_init_pools.log)"; }
 grep -E '^test_extrt_init' "$w/test_extrt_init_pools.log"
-s_pools=$(nm -S "$w/poolrt/obj/extrt.o" | awk '$4 == "S" {print $2}')
-s_arm=$(nm -S "$w/init_extrt_fits.o" | awk '$4 == "S" {print $2}')
+s_pools=$(nm -S "$w/poolrt/obj/extrt.o" | awk '$4 == "extrt_state" {print $2}')
+s_arm=$(nm -S "$w/init_extrt_fits.o" | awk '$4 == "extrt_state" {print $2}')
 [ -n "$s_pools" ] && [ -n "$s_arm" ] && [ "$(printf '%d' "0x$s_pools")" -lt "$(printf '%d' "0x$s_arm")" ] \
-  || fail "the runtime built --pools-from $w/bob_pools.h has a state S of 0x$s_pools bytes, not below the arm pools' 0x$s_arm"
+  || fail "the runtime built --pools-from $w/bob_pools.h has a state extrt_state of 0x$s_pools bytes, not below the arm pools' 0x$s_arm"
 printf '%s\n' '#define PDLANG_EXT_POOLS_NONE 1' > "$w/no_pools.h"
 sh "$ext/build.sh" native "$w/poolrt_none" --extrt-only --pools-from "$w/no_pools.h" > "$w/poolrt_none.log" 2>&1
 rc=$?
 [ "$rc" = 2 ] && grep -q 'no PDLANG_EXT_POOL_ line' "$w/poolrt_none.log" \
   || { cat "$w/poolrt_none.log"; fail "externals/build.sh --pools-from a header without pools gave exit $rc, not 2 naming the missing lines"; }
-ok "a runtime with a header's pools (--pools-from, one bob~): pdlang_init posts nothing and fails nothing, S $(printf '%d' "0x$s_pools") B (arm pools $(printf '%d' "0x$s_arm") B natively); a header without pools is refused"
+ok "a runtime with a header's pools (--pools-from, one bob~): pdlang_init posts nothing and fails nothing, state $(printf '%d' "0x$s_pools") B (arm pools $(printf '%d' "0x$s_arm") B natively); a header without pools is refused"
 
 a=$lib/arm/libpdlang_ext.a
 "$nm" -u "$a" > "$w/arm_nm_u.txt" || fail "$nm -u $a failed"
@@ -131,11 +146,11 @@ for s in $banned; do
 done
 ok "arm-none-eabi-nm -u: $(wc -l < "$w/arm_undef.txt") undefined names, none of $banned"
 echo "extlib: undefined in the arm library and defined by none of its objects: $(comm -23 "$w/arm_undef.txt" "$w/arm_defined.txt" | tr '\n' ' ')"
-s_hex=$("$nm" -S "$lib/arm/obj/extrt.o" | awk '$4 == "S" {print $2}')
-[ -n "$s_hex" ] || fail "no symbol S in the arm runtime object $lib/arm/obj/extrt.o"
+s_hex=$("$nm" -S "$lib/arm/obj/extrt.o" | awk '$4 == "extrt_state" {print $2}')
+[ -n "$s_hex" ] || fail "no symbol extrt_state in the arm runtime object $lib/arm/obj/extrt.o"
 s_size=$(printf '%d' "0x$s_hex")
-[ "$s_size" -lt 100000 ] || fail "the arm runtime's state S is $s_size bytes, not below 100000"
-ok "arm extrt.o: S (the runtime's state) = $s_size bytes (limit 99999; the OWL2 pedal's PATCHRAM is 147456 bytes for everything)"
+[ "$s_size" -lt 100000 ] || fail "the arm runtime's state extrt_state is $s_size bytes, not below 100000"
+ok "arm extrt.o: extrt_state (the runtime's state) = $s_size bytes (limit 99999; the OWL2 pedal's PATCHRAM is 147456 bytes for everything)"
 
 # the pool check writes its host program under SCRATCH_DIR: this run's own work dir
 SCRATCH_DIR=$w/pool sh "$ext/ext_pool_check.sh" > "$w/ext_pool_check.log" 2>&1

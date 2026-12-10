@@ -3,9 +3,10 @@
 tools/cases.py ext_lib_rows) names the library to link and each class's setup symbol, and the header of the same
 patch built for the host is C and C++. Reads what tools/render.sh writes for such a row: <row>.log (the compiler's
 `pdlang-rc N`), <row>.h (`-emit-header` of the thumbv7em build), <row>.undef (its object's undefined symbols: each
-`<class>_setup` it imports, `pdlang_ext_*` aside) and <row>.native.h (`-emit-header` of the `-march=x86-64` build).
-Fails on a refused compile, a missing header, an object that imports no setup symbol, a thumbv7em header without
-`libpdlang_ext.a` or one of the setup symbols, and a native header that `gcc` or `g++ -fsyntax-only -Wall -Werror -I
+`<class>_setup` it imports, `pdlang_ext_*` aside, and the runtime's ABI version symbol `pdlang_extrt_abi_<N>`) and
+<row>.native.h (`-emit-header` of the `-march=x86-64` build).
+Fails on a refused compile, a missing header, an object that imports no setup symbol or not one ABI symbol, a thumbv7em
+header without `libpdlang_ext.a`, the ABI symbol or one of the setup symbols, and a native header that `gcc` or `g++ -fsyntax-only -Wall -Werror -I
 include` does not compile (a C file that includes it and defines an empty main)."""
 import os
 import subprocess
@@ -26,8 +27,11 @@ setups = sorted(s for s in open(base + ".undef").read().split() if s.endswith("_
                 s.startswith("pdlang_ext_"))
 if not setups:
     _dsp.result(name, row, False, f"the object imports no <class>_setup ({base}.undef): no C external to name")
+abi = sorted(s for s in open(base + ".undef").read().split() if s.startswith("pdlang_extrt_abi_"))
+if len(abi) != 1:
+    _dsp.result(name, row, False, f"the object imports {len(abi)} runtime ABI symbols ({base}.undef: {abi}), not one")
 text = open(base + ".h").read()
-missing = [s for s in ["libpdlang_ext.a", *setups] if s not in text]
+missing = [s for s in ["libpdlang_ext.a", *abi, *setups] if s not in text]
 if missing:
     _dsp.result(name, row, False, f"{base}.h does not name {', '.join(missing)}")
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -40,4 +44,4 @@ for cc in (["gcc"], ["g++", "-x", "c++"]):
     if r.returncode:
         err = (r.stderr.strip().splitlines() or ["(no output)"])[0]
         _dsp.result(name, row, False, f"the native header is not {'C++' if cc[0] == 'g++' else 'C'}: {err!r}")
-_dsp.result(name, row, True, f"names libpdlang_ext.a and {' '.join(setups)}; the native header is C and C++")
+_dsp.result(name, row, True, f"names libpdlang_ext.a, {abi[0]} and {' '.join(setups)}; the native header is C and C++")

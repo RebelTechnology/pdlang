@@ -28,10 +28,15 @@
 #undef class_addlist
 #undef class_addanything
 
+/* The entry-point ABI version (`pdlang_extrt_abi_<EXTRT_ABI>` below); another value builds a runtime a compiled patch
+ * of this version does not link with. */
+#ifndef EXTRT_ABI
+#define EXTRT_ABI 1
+#endif
 /* The heap a patch's external boxes allocate from (their constructors, methods and `dsp`): 8 MiB by default, which holds a
  * reverb's delay lines at their default sizes (ELSE's comb.rev~ asks 768 KiB) and a delay line of 2^20 floats (ELSE's
  * filterdelay~ asks 4 MiB and a few small blocks); `pdlang_ext_set_heap` posts a patch that needs more. It is part of
- * `S`, a zero-initialised static, so it costs no file size. */
+ * the state `S`, a zero-initialised static, so it costs no file size. */
 #ifndef EXTRT_HEAP_BYTES
 #define EXTRT_HEAP_BYTES (1 << 23)
 #endif
@@ -137,6 +142,9 @@ typedef struct {
 
 struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
 
+/* The runtime's per-ctx state. Every access goes through `extrt_cur`, the current state (`S` below is `*extrt_cur`),
+ * which points at the one static `extrt_state`: the runtime finds its state through that pointer, never by the
+ * static's name, so the state can be placed elsewhere without touching the code that reads it. */
 static struct extrt {
     t_float sr; int blk;
     /* the host's hooks (pdlang_ext_hooks, pdlang_ext_set_print): `print` with `pud`, `out` with `ud` */
@@ -158,7 +166,9 @@ static struct extrt {
     struct _clock clocks[MAX_CLOCKS]; int nclocks;
     struct frame *frame;
     int failed;
-} S;
+} extrt_state;
+static struct extrt *extrt_cur = &extrt_state;
+#define S (*extrt_cur)
 
 /* The setup pool (EXTRT_KEEP_BYTES), outside `S` so that a reset keeps it. pdlang_ext_start runs every class's setup
  * again, and a setup that finds its table already made (its source's static still set) allocates nothing: the table is
@@ -1422,6 +1432,14 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
 /* the start of a patch's externals: a fresh runtime at the ctx's sample rate, 64-sample blocks, the whole heap. A
  * compiled patch calls this, not pdlang_ext_reset, so its IR names neither float nor size_t of the target. */
 void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
+/* The runtime's entry-point ABI version, EXTRT_ABI: a function that does nothing, named `pdlang_extrt_abi_<EXTRT_ABI>`.
+ * A compiled patch with externals calls `pdlang_extrt_abi_1` first in pdlang_init, so linking it with a runtime of another
+ * version fails (`undefined reference to pdlang_extrt_abi_1`) instead of running entry points or pools that differ from
+ * the ones the compiler emitted calls for. The number moves with any change to an entry point a compiled patch calls. */
+#define EXTRT_ABI_NAME_(n) pdlang_extrt_abi_##n
+#define EXTRT_ABI_NAME(n) EXTRT_ABI_NAME_(n)
+void EXTRT_ABI_NAME(EXTRT_ABI)(void);
+void EXTRT_ABI_NAME(EXTRT_ABI)(void) {}
 /* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
  * `heap_ctor` and `heap_msg`. Called right after pdlang_ext_start, before any class is set up. A patch that needs more than
  * the library's heap (EXTRT_HEAP_BYTES) gets the whole heap, one post that names both sizes, and one count in

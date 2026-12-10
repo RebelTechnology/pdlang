@@ -873,15 +873,16 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
 
 | Import | Called | With |
 |---|---|---|
-| `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh runtime, 64-sample blocks, the whole heap |
+| `pdlang_extrt_abi_1(void)` | in `pdlang_init`, first | no argument, and it does nothing: its name is the runtime's entry-point ABI version (`EXTRT_ABI`, 1), which only a runtime of this version defines, so a host that links a runtime of another version fails the link with `undefined reference to pdlang_extrt_abi_1` (a patch without externals references none) |
+| `pdlang_ext_start(double sr)` | in `pdlang_init`, after `pdlang_extrt_abi_1` | the ctx's sample rate: a fresh runtime, 64-sample blocks, the whole heap |
 | `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice` or one of the twenty cyclone control classes; 0 when none allocates; `scale` needs 48 bytes a box) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
 | `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
 | `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the runtime fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero) |
 | `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
 | `pdlang_ext_perform(int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number: the box's position among every external box of the patch (unit, control and mixed alike) in node order, 0 for the first |
 
-- **The names are the runtime's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*` or an external's setup
-  symbol (two modules with different prefixes in one program share one runtime).
+- **The names are the runtime's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*`, `pdlang_extrt_abi_1` or an
+  external's setup symbol (two modules with different prefixes in one program share one runtime).
 - **What the host does around `pdlang_init`.** A failure in `pdlang_init`'s external sequence does not stop it and is not
   returned: a box whose class the library lacks (`pdlang: <class>: no such class`), whose let shape differs from its
   descriptor (`pdlang: <class>: let shape differs from its descriptor (inlets <..>, outlets <..>)`), whose constructor

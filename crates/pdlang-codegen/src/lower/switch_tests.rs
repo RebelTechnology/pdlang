@@ -990,7 +990,8 @@ fn ext_performs(text: &str, mode: CompatMode, ticks: usize) -> Vec<bool> {
             ee.add_global_mapping(&f, perform as *const () as usize);
         } else if name == "pdlang_host_print" {
             ee.add_global_mapping(&f, quiet as *const () as usize);
-        } else if name.starts_with("pdlang_ext_") || name.ends_with("_setup") {
+        } else if name.starts_with("pdlang_ext") || name.ends_with("_setup") {
+            // the runtime's `pdlang_ext_*` entries and its ABI version symbol `pdlang_extrt_abi_<N>`
             ee.add_global_mapping(&f, stub as *const () as usize);
         }
     }

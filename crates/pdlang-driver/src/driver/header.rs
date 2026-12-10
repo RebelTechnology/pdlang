@@ -252,9 +252,14 @@ const TABLE: &[Entry] = &[
 /// runtime defines (`externals/extrt/extrt.c`), without Pd's headers.
 const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
+        "pdlang_extrt_abi_1",
+        "void pdlang_extrt_abi_1(void);",
+        "The runtime's ABI version (does nothing; called first by pdlang_init): a runtime of another version does not define it, so the link fails naming it.",
+    ),
+    (
         "pdlang_ext_start",
         "void pdlang_ext_start(double sr);",
-        "Resets the externals runtime for a ctx at sample rate sr (called first by pdlang_init).",
+        "Resets the externals runtime for a ctx at sample rate sr (called by pdlang_init after pdlang_extrt_abi_1).",
     ),
     (
         "pdlang_ext_set_heap",
