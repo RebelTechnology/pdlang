@@ -3079,9 +3079,14 @@ impl Expander {
             };
             let sel = if w(0) == Some("#X") { w(1) } else { None };
             // which atoms hvcc resolves at parse time in this record
+            // an atom box: `#X <class> x y width min max flag label receive send ...`
+            let atom_box = matches!(sel, Some("floatatom" | "symbolatom" | "listbox"));
             let first_resolved = match sel {
                 Some("obj") => 4,
                 Some("floatatom") | Some("symbolatom") => 1,
+                // libpd / pdlang mode: Pd's `canvas_atom` realises a list box's names as an atom box's (hvcc does
+                // not read `#X listbox`)
+                Some("listbox") if self.builtin_first => 1,
                 Some("array") => 2,
                 Some("restore") if w(5) == Some("@hv_obj") => 7,
                 _ => usize::MAX,
@@ -3117,9 +3122,22 @@ impl Expander {
                 if k < first_resolved || k >= last_resolved {
                     continue;
                 }
-                let tr = t.raw(src).into_owned();
+                let mut tr = t.raw(src).into_owned();
                 if held && k > 4 && !only_dollar_zero(&tr) {
                     continue;
+                }
+                // libpd / pdlang mode: an atom box's label, receive or send field read as Pd's `gatom_unescapit`
+                // reads it (src/g_text.c:627-631 at f009fd8d): without a leading `-`, each `#` (how Pd before 0.52
+                // saved a `$`) becomes `$`, then realised against the canvas below as `canvas_realizedollar`
+                // realises it; a field with the `-` keeps its `#` (`-#0-x` is the name `#0-x`), the `-` dropped
+                // later by `pdparse::pd_atom_names`.
+                let bashed = self.builtin_first
+                    && atom_box
+                    && (8..=10).contains(&k)
+                    && !tr.starts_with('-')
+                    && tr.contains('#');
+                if bashed {
+                    tr = tr.replace('#', "\\$");
                 }
                 let resolve = if self.builtin_first {
                     resolve_raw_pd
@@ -3131,6 +3149,8 @@ impl Expander {
                         new_raw[k] = Some(v);
                         self.info.resolved_atoms += 1;
                     }
+                    // a bashed name with no `$<number>` to realise keeps its `$` (`a#b` is Pd's `a$b`)
+                    Ok(None) if bashed => new_raw[k] = Some(tr),
                     Ok(None) => {}
                     // libpd / pdlang mode: a restore's `$N` with no argument said as Pd's outcome (m_binbuf.c).
                     Err(m) if self.builtin_first && m.ends_with(HV_OBJ_RESTORE_MISSING_ARG) => {
@@ -4460,6 +4480,10 @@ mod incpath_tests;
 /// The pd modes' load-time `$` expansion of an atom with several dollars ([`resolve_raw_pd`]).
 #[cfg(test)]
 mod dollsym_tests;
+
+/// The pd modes' atom box names with a `#` or `$` (Pd's `gatom_unescapit`, then `canvas_realizedollar`).
+#[cfg(test)]
+mod atomhash_tests;
 
 /// The canvas nesting and count limits (`pdparse::MAX_CANVAS_DEPTH`, `pdparse::MAX_CANVASES`).
 #[cfg(test)]

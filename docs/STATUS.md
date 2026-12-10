@@ -384,7 +384,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A signal inlet with no connection reads Pd's zeros (`lop~` `abs~` `cos~` `mtof~` `biquad~`, `vcf~`'s centre, a `delwrite~`, a sub-patch `inlet~`) | PASS |
 | A wire into a MIDI input box (`notein` .. `polytouchin`) or from an outlet its channel arg removes is dropped, as Pd (libpd / pdlang) | PASS |
 | A wire into a receive-named or out of a send-named `floatatom` / `symbolatom` / `listbox` is dropped, as Pd (libpd / pdlang) | PASS |
-| An atom box's name fields read as Pd's `gatom_unescapit` (libpd / pdlang): one leading `-` dropped (`-x` is `x`); hvcc mode keeps them as written | PASS |
+| An atom box's name fields as Pd reads them (libpd / pdlang): one leading `-` dropped, else `#` is `$`; `$0` / `$N` realised; hvcc mode verbatim | PASS |
 | A fed `listbox` (libpd / pdlang): Pd's store / output (bang, float, symbol, list, empty list, `set`), send / receive names, static and run-time | PASS |
 | A `listbox` with send == receive name, another selector into one; on the queue a run-time symbol or a second list shape with a symbol in it | refused |
 | `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc or q (list: first float), the block-end flush | PASS |

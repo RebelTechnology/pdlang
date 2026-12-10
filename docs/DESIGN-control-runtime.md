@@ -1359,9 +1359,17 @@ the static schedule's text or, past it, `host::PD_LISTBOX_REFUSAL`.
 **Atom box names.** The pd modes' load reads the label, receive and send fields of every `floatatom`, `symbolatom` and
 `listbox` through Pd's `gatom_unescapit` (src/g_text.c:627-631; `pdparse::pd_atom_names`, called by `pdtree`'s load):
 one leading `-` is dropped, so `-x` is the name `x`; `-` (no name) and `--` (Pd's name `-`, which no reader tells from
-none) are kept as written, and so is a `#` (Pd bashes it to `$` only in a field without the `-`). hvcc mode keeps the
-fields as written, as pd2hv reads them. Rows: `tests/cases/atomname.mk` (`abn_*`, each exact and trace vs libpd in both
-pd modes; `abn_i_queue` on the queue).
+none) are kept as written, and so is a `#` in a field with the `-` (`-#0-x` is the name `#0-x`). Before that, the load's
+`$` resolution (`pdtree`'s `Expander`) bashes each `#` of a field without the `-` to `$` (how Pd before 0.52 saved a
+`$`) and realises every `$0` / `$N` of the three classes' fields against the box's canvas, as the box's
+`canvas_realizedollar` does when it binds its receive name and sends to its send name (src/g_text.c:1183-1189,
+src/g_canvas.c:290-302): the root's `$0` 1001, a sub-patch its owner's, an abstraction instance its own and its
+arguments; a `$N` past the arguments follows `resolve_raw_pd` (alone in the field it is `0`, beside another `$` it
+stays). A name still holding a `$` (a `#` or `$` with no number after it, a `$N` left as written) is no plain symbol and
+keeps its refusal. hvcc mode keeps the fields as written, as pd2hv
+reads them. Rows: `tests/cases/atomname.mk` (`abn_*`, each exact and trace vs libpd in both pd modes; `abn_i_queue` on
+the queue) and `tests/cases/atomhash.mk` (`ahs_*`: `#0` / `#1` / `\$0` names at the root, in a sub-patch and in two
+abstraction instances, for each class, and `-#0-x`).
 
 **Host input.** A value GUI (`floatatom`, `tgl`, `bng`, an IEM GUI) whose receive name has no in-patch sender and whose value
 leaves it (an outgoing connection or a send name) is rewritten as above whatever its output reaches: pd2hv adds its

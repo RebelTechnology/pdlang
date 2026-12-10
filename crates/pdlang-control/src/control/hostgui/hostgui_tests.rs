@@ -271,6 +271,36 @@ fn a_dash_escaped_atom_box_name_is_pds_name_in_the_pd_modes() {
     assert_eq!(names(&p)[0], ["-lab", "-fr", "-fs"]);
 }
 
+/// A `#0` receive name (how Pd before 0.52 saved `$0`) of a floatatom, symbolatom and listbox takes what is sent to
+/// `$0`'s name, in the pd modes (`gatom_unescapit` bashes the `#` to `$`, `canvas_realizedollar` realises it).
+#[test]
+fn a_hash_zero_receive_name_takes_what_is_sent_to_dollar_zero() {
+    for (rec, msg, want) in [
+        ("floatatom 20 80 5 0 0 0 - #0-ahr - 0", "9", "out1: 9"),
+        (
+            "symbolatom 20 80 10 0 0 0 - #0-ahr - 0",
+            "symbol foo",
+            "out1: symbol foo",
+        ),
+        ("listbox 20 80 20 0 0 0 - #0-ahr - 0", "4 5", "out1: 4 5"),
+    ] {
+        let text = format!(
+            "#X obj 20 20 loadbang;\n#X msg 20 50 {};\n#X obj 20 60 s \\$0-ahr;\n#X {};\n\
+             #X obj 20 110 print out1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            msg, rec
+        );
+        for mode in PD_MODES {
+            assert_eq!(
+                static_lines(&loaded(&text, mode)),
+                [want],
+                "{:?} {}",
+                mode,
+                rec
+            );
+        }
+    }
+}
+
 /// A `-`-escaped receive name of a floatatom, symbolatom and listbox takes what is sent to the name, in the pd modes.
 #[test]
 fn a_dash_escaped_receive_name_takes_what_is_sent_to_it() {
