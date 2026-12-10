@@ -314,7 +314,7 @@ const CYCLONE_CLIP_DESC: &str = "\
 class              Clip~
 setup              Clip_tilde_setup
 library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/clip.c  licence BSD-3
-pd                 0.56-5 f009fd8d  shim 1
+pd                 0.56-5 f009fd8d  extrt 1
 creation           A_GIMME
 inlets             s s s
 outlets            s

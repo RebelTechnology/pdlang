@@ -1,12 +1,12 @@
 /* The `main` of externals/ext_pool_check.sh: the script writes the includes, the `extern` of each lowered class's setup
- * function and the table `cls` (class name, setup) above this text and compiles the result with the shim's own source
- * (externals/shim/pdshim.c is #included, so `S` and `lets` are the shim's) and the native class objects.
+ * function and the table `cls` (class name, setup) above this text and compiles the result with the externals runtime's own source
+ * (externals/extrt/extrt.c is #included, so `S` and `lets` are the runtime's) and the native class objects.
  *
- * It runs every setup in one shim, creates one instance of each class and runs its `dsp` method, then prints one `m <key> ...`
+ * It runs every setup in one runtime, creates one instance of each class and runs its `dsp` method, then prints one `m <key> ...`
  * line per figure for the script to read:
  *   m classes <n> <lowered>   m syms <n>   m chars <n>   m methods <n> <class>   m size <bytes> <class>
  *   m sig <n> <class>         m chain <n> <class>        m objsum <bytes>        m heap_peak <bytes>
- *   m csize <class> <bytes>   (one per class: its struct size as the shim recorded it at class_new) */
+ *   m csize <class> <bytes>   (one per class: its struct size as the runtime recorded it at class_new) */
 int main(void)
 {
     int i, n = (int)(sizeof cls / sizeof *cls), maxm = 0, maxmi = 0, maxsig = 0, maxsigi = 0, maxchain = 0, maxchaini = 0;

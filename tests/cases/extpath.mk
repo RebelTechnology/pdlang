@@ -3,7 +3,7 @@
 # external (libpd.a defines `loop~` itself, so the oracle links nothing more). Each patch has an argument
 # EXT_PATH.<patch> naming the descriptor folder harness/testdata/extpath/descriptors (its
 # loop~.desc written by `harness/ext_descgen.py --class 'loop~' --setup loop_tilde_setup --src externals/src/pd/loop~.c`),
-# so tools/render.sh builds it with --ext-path and links the shim and loop~.c, built with libpd.a's flags. One rule per
+# so tools/render.sh builds it with --ext-path and links the externals runtime and loop~.c, built with libpd.a's flags. One rule per
 # patch; each row checks the audio (`exact`) and the print trace (`trace`). hvcc mode refuses the class and has no row.
 #
 # `loop~` has two signal inlets (the transposition, the window size in samples) and two signal outlets (the phase, 0 to

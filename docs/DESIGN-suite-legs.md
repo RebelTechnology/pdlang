@@ -39,7 +39,7 @@ the report-only end-to-end runs `sweep` (the corpus at full strength), `pdref`, 
 `inexact`; `bench`, a measurement, which runs the benchmark scripts mounted from `PDLANG_BENCH_SRC`; and
 `cyclone-ext` and `else-ext`, one leg for an externals library repository, which checks the repository
 (pdlang-cyclone, pdlang-else) at the tree its pin file (`ci/cyclone.pin`, `ci/else.pin`) names and runs its `make
-check`, its classes against the arm shim's pools (`externals/ext_pool_check.sh`) and its `make suite` (2.6).
+check`, its classes against the arm runtime's pools (`externals/ext_pool_check.sh`) and its `make suite` (2.6).
 
 ## 2. The checks that are suite rows
 
@@ -100,7 +100,7 @@ flags; the library of `externals/build.sh` builds every class at `-O2` with IEEE
 own, from the argument `EXT_LIB.<patch> := 1` on a patch's `-pdlang` row (`tools/cases.py` `ext_lib_rows`).
 `tests/rules.mk` builds the library once a run into `$BUILD/extlib/{native,wasm32,arm}/libpdlang_ext.a` (rebuilt
 when a file of `externals/` it comes from changes), an order-only prerequisite of the rows, and `tools/render.sh`
-(`EXT_LIB=<library>`) links it in place of the shim and classes it builds for a native row:
+(`EXT_LIB=<library>`) links it in place of the externals runtime and classes it builds for a native row:
 
 - `<row>-extlib`: the row's build for `-march=x86-64` with the native library, `exact` and `trace` against
   `<row>.out` (`validate.py` refuses `EXT_LIB` on a patch with a `bob~`, whose library build differs from libpd.a's
@@ -115,9 +115,9 @@ when a file of `externals/` it comes from changes), an order-only prerequisite o
 The patches are `tests/patches/externals/pextlib_*.pd`, with `-libpd` / `-pdlang` rows vs libpd. The library's
 checks that judge no row are `make -C tests extlib` (`tests/tools/extlib.sh`, run by `tests_run` before `validate
 check` in the same build dir): the classes of `externals/build.sh classes` are the descriptors of
-`externals/descriptors/`; each library holds the shim and its classes; the shim's formatter equals `vsnprintf`
-(`externals/test_pdshim_fmt.c`) and `set_heap` past the pool posts; the arm library references no stdio, heap or
-syscall symbol and its shim state is below 100000 bytes; the classes fit the arm pools
+`externals/descriptors/`; each library holds the runtime and its classes; the runtime's formatter equals `vsnprintf`
+(`externals/test_extrt_fmt.c`) and `set_heap` past the pool posts; the arm library references no stdio, heap or
+syscall symbol and its runtime state is below 100000 bytes; the classes fit the arm pools
 (`externals/ext_pool_check.sh` and its self-test).
 
 A pd-mode row's other targets have no oracle of their own (Pd has no wasm32 build), so the only check they can carry
@@ -167,12 +167,12 @@ and `ROOT_DIR` (the base of `EXT_PATH` and the arguments' paths), defaulting to 
 with a per-patch build of `tests/oracle/libpd_c.c`, the external's C linked into the oracle and each setup called
 after `libpd_init()`; `render.sh` links the same source for a setup the pdlang build imports. For a patch with an
 `ORACLE_C` argument, `tests/rules.mk` links its `-extlib*` rows with a library of its `ORACLE_C` classes and the
-shim alone. A library's shared sources, helpers its classes call that define no setup (ELSE's `random.c` and
+runtime alone. A library's shared sources, helpers its classes call that define no setup (ELSE's `random.c` and
 `buffer.c`), are a per-patch list, `ORACLE_SHARED.<patch> := <source.c>...`: each is compiled once into that
 patch's oracle, into `render.sh`'s link of its classes and (`build.sh --shared`) into its `-extlib*` library, and
 only that patch's golden key holds them. A per-patch list, not a family one, so that a library's other goldens keep
 their keys; pdlang's links of them use `-Wl,--gc-sections` with each function in a section of its own, so a helper
-that calls what the shim does not define (`buffer.c`'s Pd array functions) costs nothing to a class that does not
+that calls what the externals runtime does not define (`buffer.c`'s Pd array functions) costs nothing to a class that does not
 reach it. An externals library repository's `scripts/gen_suite.py` writes its `tests/pd`, `tests/signal` and
 `tests/lib` rows into its `tests/suite/` family (each `-libpd` and `-pdlang`, `exact` and `trace` against
 `golden/libpd-c/`), held to the script by its `make check-suite` and run by its `make suite`, which its tier calls:

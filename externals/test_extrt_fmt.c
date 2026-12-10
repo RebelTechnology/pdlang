@@ -1,19 +1,19 @@
-/* test_pdshim_fmt.c: the formatter of the C externals shim's Cortex-M build (pdshim.c under -DPDSHIM_NO_STDIO) against the
- * host's vsnprintf, and the shim's refusal of a patch whose externals need more heap than the library holds.
+/* test_extrt_fmt.c: the formatter of the externals runtime's Cortex-M build (extrt.c under -DEXTRT_NO_STDIO) against the
+ * host's vsnprintf, and the runtime's refusal of a patch whose externals need more heap than the library holds.
  *
- *   cc -O1 -I externals/include -o test_pdshim_fmt externals/test_pdshim_fmt.c -lm && ./test_pdshim_fmt
+ *   cc -O1 -I externals/include -o test_extrt_fmt externals/test_extrt_fmt.c -lm && ./test_extrt_fmt
  *
- * The file includes pdshim.c, so `pdshim_vformat` and the shim's own state are the code the library is built from.
+ * The file includes extrt.c, so `extrt_vformat` and the runtime's own state are the code the library is built from.
  * Compared byte for byte with vsnprintf (glibc):
- *  - every format string the shim and the classes pass to post / pd_error / logpost / bug / say (the lists below come from
- *    `git grep -n -E "(post|pd_error|logpost|bug)\(" -- externals/src | grep %` and `grep -n 'say(\|post(\|pd_error(' pdshim.c`),
+ *  - every format string the runtime and the classes pass to post / pd_error / logpost / bug / say (the lists below come from
+ *    `git grep -n -E "(post|pd_error|logpost|bug)\(" -- externals/src | grep %` and `grep -n 'say(\|post(\|pd_error(' extrt.c`),
  *  - a grid of integers and strings, and of the conversions and widths of the integer formats,
  *  - doubles: the values the classes print (|x| < 1e9) at six decimals and at `%5.2f`, then the whole double range (random
  *    bit patterns, denormals, ties, inf, nan, -0.0) at `%f %e %g` and precisions up to the formatter's 40.
  * Also: a buffer of any size is terminated and never written past, and `pdlang_ext_set_heap` past the pool posts once and is
  * counted by `pdlang_ext_failed`. Exit status 0 when every check holds. */
-#ifndef PDSHIM_NO_STDIO
-#define PDSHIM_NO_STDIO 1
+#ifndef EXTRT_NO_STDIO
+#define EXTRT_NO_STDIO 1
 #endif
 #include <float.h>
 #include <limits.h>
@@ -21,16 +21,16 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "shim/pdshim.c"
+#include "extrt/extrt.c"
 
 static long checks, fails;
 
 static void report(const char *fmt, const char *want, const char *got)
 {
-    if (fails++ < 40) printf("MISMATCH %s\n  vsnprintf: %s\n  shim:      %s\n", fmt, want, got);
+    if (fails++ < 40) printf("MISMATCH %s\n  vsnprintf: %s\n  runtime:      %s\n", fmt, want, got);
 }
 
-/* the same format and arguments through vsnprintf and the shim's formatter */
+/* the same format and arguments through vsnprintf and the runtime's formatter */
 static void cmp(const char *fmt, ...)
 {
     static char a[4096], b[4096];
@@ -38,7 +38,7 @@ static void cmp(const char *fmt, ...)
     va_start(ap, fmt);
     va_copy(bp, ap);
     vsnprintf(a, sizeof a, fmt, ap);
-    pdshim_vformat(b, sizeof b, fmt, bp);
+    extrt_vformat(b, sizeof b, fmt, bp);
     va_end(ap);
     va_end(bp);
     checks++;
@@ -56,7 +56,7 @@ static void cmp_n(size_t n, const char *fmt, ...)
     va_start(ap, fmt);
     va_copy(bp, ap);
     vsnprintf(a, n, fmt, ap);
-    pdshim_vformat(b, n, fmt, bp);
+    extrt_vformat(b, n, fmt, bp);
     va_end(ap);
     va_end(bp);
     checks++;
@@ -65,11 +65,11 @@ static void cmp_n(size_t n, const char *fmt, ...)
         if (b[i] != 0x55) { report(fmt, "(bytes past the buffer untouched)", "(a byte past the buffer was written)"); break; }
 }
 
-static void shim_format(char *buf, size_t n, const char *fmt, ...)
+static void extrt_format(char *buf, size_t n, const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    pdshim_vformat(buf, n, fmt, ap);
+    extrt_vformat(buf, n, fmt, ap);
     va_end(ap);
 }
 
@@ -121,7 +121,7 @@ int main(void)
     size_t i, j, k;
     int v;
 
-    /* the formats of the shim and the classes (see the header), with arguments of the kinds they get */
+    /* the formats of the runtime and the classes (see the header), with arguments of the kinds they get */
     cmp("pdlang: %s %s full (%lu bytes requested), %s", "choice", "heap", (unsigned long)16385, "message dropped");
     cmp("pdlang: %s %s full (%lu bytes requested), %s", "?", "heap", (unsigned long)1, "call abandoned");
     cmp("pdlang: %s %s full (%lu bytes requested), %s", "bob~", "object pool", (unsigned long)176, "call abandoned");
@@ -233,7 +233,7 @@ int main(void)
     /* a precision past the formatter's 40 is 40 */
     {
         char a[200], b[200];
-        shim_format(a, sizeof a, "%.60f", 0.1);
+        extrt_format(a, sizeof a, "%.60f", 0.1);
         snprintf(b, sizeof b, "%.40f", 0.1);
         checks++;
         if (strcmp(a, b)) report("%.60f", b, a);
@@ -244,21 +244,21 @@ int main(void)
         char want[256];
         pdlang_ext_hooks(hook, 0, 0);
         pdlang_ext_start(48000);
-        pdlang_ext_set_heap(PDSHIM_HEAP_BYTES);
+        pdlang_ext_set_heap(EXTRT_HEAP_BYTES);
         checks++;
         if (nlines != 0 || pdlang_ext_failed() != 0) { fails++; printf("set_heap at the pool size posted or failed (%d lines, failed %d)\n", nlines, pdlang_ext_failed()); }
-        pdlang_ext_set_heap(PDSHIM_HEAP_BYTES + 1);
+        pdlang_ext_set_heap(EXTRT_HEAP_BYTES + 1);
         snprintf(want, sizeof want, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu",
-            (unsigned)PDSHIM_HEAP_BYTES + 1, (unsigned long)PDSHIM_HEAP_BYTES);
+            (unsigned)EXTRT_HEAP_BYTES + 1, (unsigned long)EXTRT_HEAP_BYTES);
         checks++;
         if (nlines != 1 || strcmp(lines[0], want) || pdlang_ext_failed() != 1) {
             fails++;
             printf("set_heap past the pool: %d lines, first \"%s\", failed %d; wanted one line \"%s\" and failed 1\n", nlines, lines[0],
                 pdlang_ext_failed(), want);
-        } else printf("set_heap(%u) past the %lu-byte pool: 1 post \"%s\", pdlang_ext_failed() = 1\n", (unsigned)PDSHIM_HEAP_BYTES + 1,
-            (unsigned long)PDSHIM_HEAP_BYTES, lines[0]);
+        } else printf("set_heap(%u) past the %lu-byte pool: 1 post \"%s\", pdlang_ext_failed() = 1\n", (unsigned)EXTRT_HEAP_BYTES + 1,
+            (unsigned long)EXTRT_HEAP_BYTES, lines[0]);
     }
 
-    printf("test_pdshim_fmt: %ld checks, %ld failures\n", checks, fails);
+    printf("test_extrt_fmt: %ld checks, %ld failures\n", checks, fails);
     return fails ? 1 : 0;
 }

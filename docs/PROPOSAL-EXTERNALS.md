@@ -27,7 +27,7 @@ means for externals:
   segment boundary. A patch using an external unit therefore takes the libpd-style tick-start delivery, listed as a
   `docs/DESIGN-compat.md` deviation.
 - **The control seam is not part of the block-unit seam.** The control seam of section 3.2 (the queue calls an
-  external message method; `outlet_*` injects back into the queue), the generic shim and the generated per-external
+  external message method; `outlet_*` injects back into the queue), the generic runtime and the generated per-external
   descriptor (section 3.3) are designed in `docs/DESIGN-externals.md` on top of the signal seam.
 - **The target library is a curated subset.** The library inventory counts ~201 compiled cyclone and ~400 ELSE class
   names pdlang does not know, many GUI or multichannel: the library is a subset chosen by the descriptor generator's
@@ -47,7 +47,7 @@ Two steps, incremental value:
 - **A handful of working externals (proof of mechanism).** A small set (3-5) of real, widely-used externals,
   picked for coverage of the mechanism (at least one signal-only, one control-only, one MIXED signal+control object),
   lowered end to end: a patch using them compiles, links, runs on native + wasm, and (where feasible) on the OWL
-  device. Value: proves the whole path — descriptor, shim, both seams, link — on real code.
+  device. Value: proves the whole path — descriptor, runtime, both seams, link — on real code.
 - **A larger library (proof of scale).** Extend to a substantial external library. The natural target is the
   compiled-C **cyclone** objects that hvcc's `pd2hv` does NOT already cover. (pdlang already lowers the cyclone
   objects hvcc supports, as hvcc abstractions, `docs/HVCC-SCOPE.md`; this is the remainder: cyclone's real C
@@ -59,7 +59,7 @@ Two steps, incremental value:
 
 The signal half of external integration IS the block-unit seam (`docs/DESIGN-block-unit.md`) built for the FFT
 cluster: break the fused per-sample loop at a boundary, buffer the signal edges, call a block-rate body, resume.
-Externals reuse that seam rather than inventing their own, and add the SECOND seam (control) and the shim/descriptor
+Externals reuse that seam rather than inventing their own, and add the SECOND seam (control) and the externals runtime/descriptor
 machinery on top of it.
 
 ## 3. The mechanism
@@ -80,7 +80,7 @@ each let's kind fixed at creation (`CLASS_MAINSIGNALIN`, `signalinlet_new`, `out
 - **Control seam (block-header / queue level).** For control lets: when pdlang's run-time queue (`pdlang_q_run`,
   the `QStmt` dispatch) delivers a message to a let the descriptor marks control, it calls an external MESSAGE
   METHOD (`ext_float(handle, f)`, `ext_list(handle, argc, argv)`, ...). When the external calls `outlet_*`, the
-  shim must inject a new message event back INTO pdlang's queue so downstream objects see it. The outlet->queue
+  runtime must inject a new message event back INTO pdlang's queue so downstream objects see it. The outlet->queue
   injection is the harder direction and must fit the queue's statement model (`QStmt`, `MAX_QUEUE_STMTS`).
 - **Shared handle.** One `init` per instance returns a handle; `perform` (signal) and the message methods
   (control) share it, exactly as Pd keeps all of an object's state in one struct.
@@ -88,8 +88,8 @@ each let's kind fixed at creation (`CLASS_MAINSIGNALIN`, `signalinlet_new`, `out
 A pure control external uses only the control seam (no `perform`). A pure signal external uses only the signal
 seam. A mixed object uses both on the same handle.
 
-### 3.3 The shim is GENERIC; the descriptor is per-external and GENERATED
-- **Shim (generic, written once).** An `m_pd.h` emulation: `class_new`, `signalinlet_new`, `inlet_new`,
+### 3.3 The externals runtime is GENERIC; the descriptor is per-external and GENERATED
+- **Runtime (generic, written once).** An `m_pd.h` emulation: `class_new`, `signalinlet_new`, `inlet_new`,
   `outlet_new`, `dsp_add`, `outlet_float`/`bang`/`list`, `clock_*`, the atom/symbol system. Same for every
   external; one auditable library linked by all of them. Only a tiny per-external glue maps pdlang's init/perform/
   message seam onto the external's `new` routine and its `dsp_add`-registered perform.
@@ -103,7 +103,7 @@ seam. A mixed object uses both on the same handle.
 - **The pd->pdlang gap (the crux).** Pd DISCOVERS the descriptor by EXECUTING the constructor at patch-load
   (`setup()` + `new()` create the lets as a side effect). pdlang needs the descriptor as a STATIC input BEFORE
   codegen and will not run arbitrary C at compile time. So the descriptor is produced once, at integration time, by
-  a GENERATOR: compile the external against the shim on a dev host, run its constructor under an instrumented shim
+  a GENERATOR: compile the external against the runtime on a dev host, run its constructor under an instrumented runtime
   that logs each `signalinlet_new`/`outlet_new` and its kind; that transcript is the descriptor. Variadic externals
   (let shape depends on creation args) need per-arg probing or a captured arg->shape rule — an open question for
   the first variadic external.
@@ -118,13 +118,13 @@ seam. A mixed object uses both on the same handle.
    least one that does, to prove the device path; the rest may be native/wasm only, listed.
 4. The outlet->queue injection (control seam exit): does the queue's `QStmt` model admit an external injecting a
    message mid-dispatch, or does it need a new statement kind / a raised cap? This is the hardest single piece.
-5. Trust surface: a generated descriptor with a wrong let kind or a shim bug is a memory-safety issue in GENERATED
+5. Trust surface: a generated descriptor with a wrong let kind or a runtime bug is a memory-safety issue in GENERATED
    code. The generator should cross-check (symbol presence at link, let-kind sanity) and refuse on mismatch rather
    than trust blindly.
 6. Scope line: is third-party/arbitrary external support in, or only a curated set pdlang's generator has processed? Recommend: curated-set first (generator-processed,
    descriptors committed), arbitrary user-supplied externals a later sub-decision.
 
 ## 5. What is asked
-The mechanism in section 3 (two seams + generic shim + generated descriptor, internal realization a direct call
+The mechanism in section 3 (two seams + generic runtime + generated descriptor, internal realization a direct call
 with typed ctx state, no function-pointer struct for pdlang's own units) is the proposed shape;
 `docs/DESIGN-externals.md` is the design built from it.

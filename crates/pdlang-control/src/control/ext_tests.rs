@@ -229,16 +229,16 @@ fn a_malformed_let_token_is_refused() {
     .is_ok());
 }
 
-/// The reader's bound on a list outlet is the shim's outlet hook buffer: the two constants are the same number.
+/// The reader's bound on a list outlet is the externals runtime's outlet hook buffer: the two constants are the same number.
 #[test]
-fn the_list_outlet_bound_is_the_shims_outlet_hook_buffer() {
-    let c = include_str!("../../../../externals/shim/pdshim.c");
+fn the_list_outlet_bound_is_the_runtimes_outlet_hook_buffer() {
+    let c = include_str!("../../../../externals/extrt/extrt.c");
     assert!(
         c.contains(&format!(
             "#define PDLANG_EXT_OUTLET_MAX {}\n",
             LIST_OUTLET_MAX
         )),
-        "the shim's PDLANG_EXT_OUTLET_MAX is not {}",
+        "the runtime's PDLANG_EXT_OUTLET_MAX is not {}",
         LIST_OUTLET_MAX
     );
     assert_eq!(LIST_OUTLET_MAX, 64);
@@ -275,7 +275,7 @@ fn a_list_outlet_carries_its_length_one_to_sixty_four() {
     );
     let s = fx("pfxscale").unwrap();
     assert_eq!(s.outlets[0].list_len(), Some(1));
-    // a length past the shim's outlet hook buffer (64), no length, a zero or non-decimal one are refused
+    // a length past the runtime's outlet hook buffer (64), no length, a zero or non-decimal one are refused
     for bad in [
         "c:list65", "c:list0", "c:list", "c:list02", "c:list01", "c:list+2", "c:list2x", "c:listx",
         "c:list-2",
@@ -317,14 +317,14 @@ fn an_unsupported_alloc_in_perform_variadic_or_pd_line_is_refused() {
         "descriptor of `pfxavg~`: key `variadic`: `outlets = arg0 + 1`: only `none` is supported"
     );
     assert_eq!(
-        refused("pfxavg~", "pd", "pd                 0.56-5 f009fd8d  shim 2"),
-        "descriptor of `pfxavg~`: key `pd`: `0.56-5 f009fd8d shim 2` is not `0.56-5 f009fd8d shim 1`: the shim in this \
+        refused("pfxavg~", "pd", "pd                 0.56-5 f009fd8d  extrt 2"),
+        "descriptor of `pfxavg~`: key `pd`: `0.56-5 f009fd8d extrt 2` is not `0.56-5 f009fd8d extrt 1`: the externals runtime in this \
          compiler is another one"
     );
     assert!(refused(
         "pfxavg~",
         "pd",
-        "pd                 0.57-0 f009fd8d  shim 1"
+        "pd                 0.57-0 f009fd8d  extrt 1"
     )
     .contains("key `pd`"));
 }
@@ -488,7 +488,7 @@ fn required_and_symbol_creation_types() {
 }
 
 #[test]
-fn let_kinds_are_the_letters_the_shim_compares_an_instance_against() {
+fn let_kinds_are_the_letters_the_runtime_compares_an_instance_against() {
     let kinds = |n: &str| {
         let c = fx(n).unwrap();
         (
@@ -684,7 +684,7 @@ fn a_ctor_inlet_scalar_is_the_constructors_own_and_has_no_compile_time_value() {
     );
     assert!(c.ctor_scalar(1));
     assert!(!c.ctor_scalar(0));
-    // the value is not computed at compile time: the shim supplies it
+    // the value is not computed at compile time: the runtime supplies it
     assert_eq!(c.inlet_scalar(1, &[]), None);
     assert_eq!(c.inlet_scalar(1, &[num(5.0)]), None);
     // beside the other forms, per inlet
@@ -1026,13 +1026,13 @@ fn a_class_with_a_list_method_a_one_atom_outlet_and_five_float_inlets_sends_the_
     );
 }
 
-/// The shim's pools of a patch, from its boxes' descriptors: sums for the heap, the object pool, the lets and the clocks,
+/// The runtime's pools of a patch, from its boxes' descriptors: sums for the heap, the object pool, the lets and the clocks,
 /// counts for the classes and boxes, the largest class for the method table and the signals; each at least 1 (the heap
 /// 16), a heap rule evaluated for the box's arguments.
 #[test]
-fn shim_pools_are_the_sums_and_counts_of_the_boxes() {
+fn extrt_pools_are_the_sums_and_counts_of_the_boxes() {
     let pools = |boxes: &[(&ExtClass, &[f64])]| {
-        ExtClass::shim_pools(boxes)
+        ExtClass::extrt_pools(boxes)
             .unwrap()
             .into_iter()
             .map(|(n, v)| format!("{}={}", n, v))
@@ -1041,14 +1041,14 @@ fn shim_pools_are_the_sums_and_counts_of_the_boxes() {
     };
     assert_eq!(
         pools(&[]),
-        "PDSHIM_HEAP_BYTES=16 PDSHIM_OBJ_BYTES=16 MAX_CLASSES=1 MAX_METHODS=1 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
+        "EXTRT_HEAP_BYTES=16 EXTRT_OBJ_BYTES=16 MAX_CLASSES=1 MAX_METHODS=1 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
     );
     // `avg~`'s shape: no heap, a 64-byte struct, `signal` and `dsp` in the table, one signal inlet, one control outlet
     let avg = class("pfxavg~");
     assert_eq!(avg.table_methods(), 2);
     assert_eq!(
         pools(&[(avg, &[])]),
-        "PDSHIM_HEAP_BYTES=16 PDSHIM_OBJ_BYTES=64 MAX_CLASSES=1 MAX_METHODS=2 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
+        "EXTRT_HEAP_BYTES=16 EXTRT_OBJ_BYTES=64 MAX_CLASSES=1 MAX_METHODS=2 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
     );
     // two `bob~` (176 B, six table methods, three signal inlets and a signal outlet), `choice 3` (heap 16 + 16384, its
     // `list` a slot) and `pfxpeakamp~ 10` (88 B rounded to 96, an `ft1` inlet, a clock)
@@ -1063,7 +1063,7 @@ fn shim_pools_are_the_sums_and_counts_of_the_boxes() {
     );
     assert_eq!(
         pools(&[(bob, &[]), (bob, &[]), (choice, &[3.0]), (peak, &[10.0])]),
-        "PDSHIM_HEAP_BYTES=16400 PDSHIM_OBJ_BYTES=512 MAX_CLASSES=3 MAX_METHODS=6 MAX_INST=4 MAX_LETS=5 MAX_SIG=4 \
+        "EXTRT_HEAP_BYTES=16400 EXTRT_OBJ_BYTES=512 MAX_CLASSES=3 MAX_METHODS=6 MAX_INST=4 MAX_LETS=5 MAX_SIG=4 \
          MAX_CLOCKS=1"
     );
     // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, rounded up to 16416; without its argument it is an error
@@ -1073,15 +1073,15 @@ fn shim_pools_are_the_sums_and_counts_of_the_boxes() {
         "heap_ctor arg0 * 4 + 8",
     ))
     .unwrap();
-    assert!(pools(&[(&affine, &[3.0])]).starts_with("PDSHIM_HEAP_BYTES=16416 PDSHIM_OBJ_BYTES=64 "));
-    let e = ExtClass::shim_pools(&[(&affine, &[])]).unwrap_err();
+    assert!(pools(&[(&affine, &[3.0])]).starts_with("EXTRT_HEAP_BYTES=16416 EXTRT_OBJ_BYTES=64 "));
+    let e = ExtClass::extrt_pools(&[(&affine, &[])]).unwrap_err();
     assert!(e.contains("creation argument 0 is missing"), "{}", e);
 }
 
 /// A selector the descriptor cannot write as it is, empty (`gensym("")`, ELSE's separate) or holding a byte that is
 /// no printable token character (`gensym("\f")`, ELSE's sig2float~), is written escaped: `""` and `\xHH`. The lets,
 /// the methods and the `sends` entries read it back as the selector itself, each method kept in its place in the
-/// shim's table.
+/// runtime's table.
 #[test]
 fn an_empty_or_unprintable_selector_is_read_from_its_escape() {
     assert_eq!(unescape_selector("ft1").unwrap(), "ft1");

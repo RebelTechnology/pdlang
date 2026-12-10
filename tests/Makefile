@@ -112,7 +112,7 @@ golden/%: FORCE
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@
 
 # make extlib: the C externals library's checks that judge no row (tools/extlib.sh: classes vs descriptors, the three
-# libraries' class lists, the shim's formatter, its init failures reaching the host, the arm library's references and state size, the pools and their
+# libraries' class lists, the externals runtime's formatter, its init failures reaching the host, the arm library's references and state size, the pools and their
 # self-test), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/, built again when
 # a file of externals/ they come from changes). Needs no PDLANG; ci/run.sh's tests leg runs it before validate check.
 EXT_LIB_FILES := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
@@ -121,7 +121,7 @@ extlib:
 	@mkdir -p $(BUILD)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $(EXT_LIB_FILES)
 	@sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib
-	@$(CC) -std=c99 -O1 -Wall -Werror -I $(TESTS)/../externals/include -o $(BUILD)/test_pdshim_objects $(TESTS)/../externals/test_pdshim_objects.c -lm && $(BUILD)/test_pdshim_objects > $(BUILD)/test_pdshim_objects.log || { cat $(BUILD)/test_pdshim_objects.log; echo "extlib: FAIL externals/test_pdshim_objects.c"; exit 1; }; tail -n 1 $(BUILD)/test_pdshim_objects.log
+	@$(CC) -std=c99 -O1 -Wall -Werror -I $(TESTS)/../externals/include -o $(BUILD)/test_extrt_objects $(TESTS)/../externals/test_extrt_objects.c -lm && $(BUILD)/test_extrt_objects > $(BUILD)/test_extrt_objects.log || { cat $(BUILD)/test_extrt_objects.log; echo "extlib: FAIL externals/test_extrt_objects.c"; exit 1; }; tail -n 1 $(BUILD)/test_extrt_objects.log
 
 clean:
 	rm -rf $(BUILD)

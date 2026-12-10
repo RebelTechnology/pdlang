@@ -93,7 +93,7 @@ host-block rows.
 
 ext_lib_rows(rows, paths) -> the rows linked with the C externals library (externals/build.sh native|wasm32|arm,
 one libpdlang_ext.a per target, which rules.mk builds once a run; for a patch with an ORACLE_C argument a library of
-those classes and the shim alone), for the `<patch>-pdlang` row of each EXT_LIB patch:
+those classes and the externals runtime alone), for the `<patch>-pdlang` row of each EXT_LIB patch:
 `<row>-extlib`, the row's build for `-march=x86-64` linked with the native library, judged against the row's own
 render, `exact` and `trace` (the library builds every class at -O2 with IEEE arithmetic, the row's render a class
 libpd.a has with libpd.a's -O3 -ffast-math: one bit pattern for lrshift~ and choice, measured; bob~'s filter differs

@@ -1,6 +1,6 @@
 # Pd's own C externals of extra/ the compiler builds in (`lrshift~`, `bob~`, `choice`: externals/descriptors/) in libpd
 # and pdlang mode, vs libpd running the real external (the image's libpd.a carries all three). The compiled patch calls
-# the external's own C: tools/render.sh links the pd shim (externals/shim/pdshim.c) and, for each `<class>_setup` the
+# the external's own C: tools/render.sh links the externals runtime (externals/extrt/extrt.c) and, for each `<class>_setup` the
 # object leaves undefined, the class's C from externals/src/<library>/, built with libpd.a's flags (-O3 -ffast-math)
 # when libpd.a defines the class, so every row matches Pd bit for bit. One rule per patch; each row checks the audio
 # (`exact`) and the print trace (`trace`). No row needs --ext-path; the two `_zz` patches (p249_zz_core_units,
@@ -201,7 +201,7 @@ p259o_host_float-libpd p259o_host_float-pdlang: golden/libpd/p259o_host_float.ou
 	trace $@ $^
 
 # p259z: choice's heap cap (docs/DESIGN-compat.md `ext-heap-cap`; libpd has none): a [metro 1] sends about 750 adds,
-# the shim's heap holds 372 templates, and the `list 1 0` at 800 ms answers from them (`idx: 0`). The audio, whose wet
+# the runtime's heap holds 372 templates, and the `list 1 0` at 800 ms answers from them (`idx: 0`). The audio, whose wet
 # channel follows the index, matches Pd bit for bit. The trace is checked with pdlang's one line Pd does not post
 # (`pdlang: choice heap full (16412 bytes requested), message dropped`, at 372 ms) left out (`trace-extra`); the
 # rest, `idx: 0` at 800 ms, is line-exact.

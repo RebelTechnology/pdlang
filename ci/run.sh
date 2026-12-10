@@ -73,16 +73,16 @@
 #                     # objects' probes, hvcyclone.mk, and hvcc's test_midi.py / test_midi_out.py vectors and the
 #                     # MIDI probes, hvmidi.mk); before them `make -C tests extlib`, the C externals library's own
 #                     # checks (tests/tools/extlib.sh: the library of externals/build.sh for native, wasm32 and arm,
-#                     # the arm library's references and state size, its pools, the shim's formatter; the library's
+#                     # the arm library's references and state size, its pools, the externals runtime's formatter; the library's
 #                     # patches are the -extlib rows of externals.mk); FAIL on a validate error, a FAIL or a missing result
 #   ci/run.sh cyclone-ext | else-ext
 #                     # GATED, NOT legs of quick or full: an externals library repo (cyclone-ext: pdlang-cyclone,
 #                     # mounted from PDLANG_CYCLONE_SRC, pinned by ci/cyclone.pin; else-ext: pdlang-else, from
 #                     # PDLANG_ELSE_SRC, pinned by ci/else.pin) at the tree its pin names: its `make check`, the arm
-#                     # shim's pools, and its `make suite`: its tests/suite family (tests/pd, tests/signal, tests/lib)
+#                     # runtime's pools, and its `make suite`: its tests/suite family (tests/pd, tests/signal, tests/lib)
 #                     # through make -C tests validate check, vs libpd running the real external, every compile with
 #                     # --ext-path=<repo>/descriptors, the tests/lib patches' EXT_LIB rows linked with their classes
-#                     # and the shim alone (native == wasm32 bit for bit, thumbv7em linked)
+#                     # and the runtime alone (native == wasm32 bit for bit, thumbv7em linked)
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -299,7 +299,7 @@ full () {
   fm_gate_run "$BIN"
   midi_gate_run "$BIN"
   plib_gate_run "$BIN"
-  say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as harness/forms/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows, and the C externals library of externals/build.sh for native, wasm32 and thumbv7em linked with its lrshift~ / choice patches, natively, on wasm32 under wasmtime bit for bit the native render, and for thumbv7em with the OWL flags, its -emit-header naming the library and the setup symbols) passes, and so do the library's own checks (make -C tests extlib: no stdio, heap or syscall reference in the arm library, its shim state and pools, the shim's formatter); FascinationMachine I + II + III + IV + V match hvcc; hvcc's test_midi.py and test_midi_out.py vectors (host MIDI in and out) match hvcc's build and golden, native, wasm32 and a thumbv7em link; the gated OWL library patches keep matching hvcc)"
+  say "full tier: PASS (quick corpus sweep passes, its wasm32 runs and ARM links among its rows; in each of $PDREF_GATE_MODES: no corpus patch crashes pdlang and every pdref row >= 90 dB vs libpd in the pre-D1 baseline stays >= 90 dB, and the driven OWL library patches (plibpd) keep every passing row, line-exact trace and compiling row of harness/baselines/plibpd-<mode>.json, and FascinationMachine I-V vs libpd (fmpd) keep harness/baselines/fmpd-<mode>.json (rows >= 90 dB stay >= 90 dB, listed rows >= 80 dB); pdlang print traces line-exact; every check of the compliance test suite (tests/: expr~, fexpr~, control expr (expr~ and control expr in hvcc mode vs hvcc's own C too, native and wasm32, a thumbv7em link) and the table signal objects tabread~ / tabread4~ / tabwrite~ / tabosc4~ / tabplay~, value / v, switch~, the array subcommands, run-time tables, constant set / symbol re-targets, route with symbol arguments, tabsend~ / tabreceive~, vsnapshot~, print~, delread~'s delay time and live control in reblocked canvases, the built-in C externals lrshift~ / bob~ / choice and loop~ compiled from a descriptor loaded with --ext-path vs libpd, and hvcc-mode tabread~ / tabread4~, tabwrite~, tabosc4~, the cyclone signal objects, host MIDI input and output, and host parameters, their descriptors and the run-time control they drive vs hvcc's own C, and the maths objects' -fmath=host builds with the libm map, byte for byte the default build's render, and every box vanilla Pd 0.56-5 creates compiled or refused per mode as harness/forms/vanilla-0.56-5.tsv says (tests/cases/vanilla.mk), among its rows, and the C externals library of externals/build.sh for native, wasm32 and thumbv7em linked with its lrshift~ / choice patches, natively, on wasm32 under wasmtime bit for bit the native render, and for thumbv7em with the OWL flags, its -emit-header naming the library and the setup symbols) passes, and so do the library's own checks (make -C tests extlib: no stdio, heap or syscall reference in the arm library, its runtime state and pools, the runtime's formatter); FascinationMachine I + II + III + IV + V match hvcc; hvcc's test_midi.py and test_midi_out.py vectors (host MIDI in and out) match hvcc's build and golden, native, wasm32 and a thumbv7em link; the gated OWL library patches keep matching hvcc)"
 }
 
 # bench tier: MEASUREMENT, not a pass/fail gate. The bench lives in pdlang-tools/bench, outside this repository,
@@ -581,8 +581,8 @@ pdcheck () {
 # checks' compares: NaN-aware text, trace-value's numbers, the audio NaN rule) and tests/tools/absdeps.py (the
 # abstraction lookup behind each row's prerequisites and validate's missing-abstraction check), then `make -C tests extlib`
 # (tests/tools/extlib.sh: the C externals library of externals/build.sh built for native, wasm32 and arm with every
-# class, the arm library's stdio / heap / syscall references and shim state size, the pools of the arm shim
-# (externals/ext_pool_check.sh and its self-test) and the shim's formatter vs vsnprintf (externals/test_pdshim_fmt.c);
+# class, the arm library's stdio / heap / syscall references and runtime state size, the pools of the arm runtime
+# (externals/ext_pool_check.sh and its self-test) and the runtime's formatter vs vsnprintf (externals/test_extrt_fmt.c);
 # the libraries it builds in the build dir are the ones the -extlib rows link), then `make -C tests validate check`
 # with the leg's pdlang. validate checks the row files
 # (tests/cases/*.mk) against tests/deviations.tsv and tests/checks/; check renders each golden with
@@ -652,7 +652,7 @@ tests () {
 #      harness/ext_descgen.py --manifest and equal byte for byte to the committed ones, its classes created in libpd
 #      with their descriptors' lets, and its library built for native, wasm32 and arm (externals/build.sh --classes).
 #      Then externals/ext_pool_check.sh --classes over the repo's classes (its manifest, include dirs and descriptors) against
-#      the arm shim's pools, with the outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt): any other
+#      the arm runtime's pools, with the outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt): any other
 #      pool outgrown, or a known one grown past its recorded use, fails naming the pool, which a tampered copy of the
 #      descriptors (the object pool) and of externals/build.sh (MAX_SIG one below the use) must show.
 #   3. `make -C <repo> suite`: its tests/suite family (the tests/pd, tests/signal and tests/lib patches, written by its
@@ -660,7 +660,7 @@ tests () {
 #      locations in the repo (tests/README.md "Running another repository's rows"): every row in libpd and pdlang mode,
 #      `exact` and `trace` against vanilla Pd running the real external (the `ORACLE_C` goldens) but the checks below
 #      exact its deviations.tsv explains, every compile with --ext-path=<repo>/descriptors; the tests/lib patches'
-#      `EXT_LIB` rows link a library of their classes and the shim alone, native == wasm32 bit for bit, and for
+#      `EXT_LIB` rows link a library of their classes and the runtime alone, native == wasm32 bit for bit, and for
 #      thumbv7em with the OWL flags, its header naming the setup symbols. Then the repo's first tests/lib patch (by
 #      name) without --ext-path must be refused as an unknown class, naming the first of its `#X obj` boxes whose class
 #      the manifest lists (cyclone: avg~ of pextlib_a_avg_phasor.pd): the compiler embeds none of the repo's classes.
@@ -713,7 +713,7 @@ ext_lib () {
     || { tail -n 40 "$w/make.log"; fail "$l-ext: make check failed in the $l repo ($w/make.log)"; }
   grep -E '^(check|check-[a-z]+|descriptors): |^externals/build.sh ' "$w/make.log"
 
-  say "$l-ext: the $l classes fit the pools of the arm shim (externals/ext_pool_check.sh --classes, the repo's known outgrown pools)"
+  say "$l-ext: the $l classes fit the pools of the arm runtime (externals/ext_pool_check.sh --classes, the repo's known outgrown pools)"
   # the classes as the repo's `make lib` lists them (its Makefile), its include dirs, its descriptors
   awk -F '|' '!/^ *#/ && /\|/ { gsub(/ /, "", $1); gsub(/ /, "", $3); print $1 ":" $3 }' "$c/manifest.txt" > "$w/pool.classes.in"
   inc=$(awk '$1 == "include" && !/\|/ { for (i = 2; i <= NF; i++) printf " --inc %s/%s", root, $i }' root="$c" "$c/manifest.txt")
@@ -721,7 +721,7 @@ ext_lib () {
   sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
     --desc-dir "$c/descriptors" > "$w/ext_pool_check.log" 2>&1; rc=$?
   cat "$w/ext_pool_check.log"
-  [ "$rc" = 0 ] || fail "$l-ext: a $l class outgrows a pool of the arm shim (externals/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
+  [ "$rc" = 0 ] || fail "$l-ext: a $l class outgrows a pool of the arm runtime (externals/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
   # a tampered copy of the descriptors (the first class 4000 B) outgrows the object pool past the known use; a copy of
   # externals/build.sh with MAX_SIG one below the measured use fails the signals pool
   rm -rf "$w/pool_tampered"
@@ -770,7 +770,7 @@ ext_lib () {
     echo "$l-ext: DRY (pin not checked)"
     exit 4
   fi
-  echo "$l-ext: PASS (the $l repo at the pinned tree $got: make check; its classes fit the arm shim's pools; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the shim alone, native == wasm32 bit for bit and for thumbv7em; $cls without --ext-path an unknown class)"
+  echo "$l-ext: PASS (the $l repo at the pinned tree $got: make check; its classes fit the arm runtime's pools; every row of its tests/suite family (tests/pd, tests/signal, tests/lib) in libpd and pdlang mode with --ext-path, exact vs libpd running its C but where its deviations.tsv says, its tests/lib patches also linked with their classes and the runtime alone, native == wasm32 bit for bit and for thumbv7em; $cls without --ext-path an unknown class)"
 }
 
 # fm tier: REPORT-ONLY, NOT in `full`. harness/fm_report.py on the

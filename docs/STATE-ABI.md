@@ -864,31 +864,31 @@ and `peakamp~`, which have no signal outlet: sink units, see below, and the audi
 outlets), `scale~` and `trapezoid~`, and the four whose main inlet has a float method, run for their signal path only
 (`change~`, `overdrive~`, `mstosamps~` and `sampstoms~`, the last two with a control outlet nothing may connect to);
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
-is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
+is the external's own `perform` routine, run by the externals runtime `externals/extrt/extrt.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (calls of any length, host messages at
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
-shim code: it imports these symbols, which the host links from `pdshim.c` and the external's C (a user builds both into
+runtime code: it imports these symbols, which the host links from `extrt.c` and the external's C (a user builds both into
 `libpdlang_ext.a` with `externals/build.sh`; `docs/USER-GUIDE.md` "C externals" has the link line per target, and `-emit-header`
 names the library; the tests build them themselves, `tests/tools/render.sh`):
 
 | Import | Called | With |
 |---|---|---|
-| `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh shim, 64-sample blocks, the whole heap |
+| `pdlang_ext_start(double sr)` | in `pdlang_init`, first | the ctx's sample rate: a fresh runtime, 64-sample blocks, the whole heap |
 | `pdlang_ext_set_heap(unsigned bytes)` | in `pdlang_init`, after `start`, only in a patch with a control external (`choice` or one of the twenty cyclone control classes; 0 when none allocates; `scale` needs 48 bytes a box) | the sum over the patch's external boxes of `heap_ctor` and `heap_msg` |
 | `pdlang_ext_setup(void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
-| `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the shim fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero) |
+| `pdlang_ext_new_floats(const char *class, int n, const double *args, const char *in_lets, const char *out_lets)` | in `pdlang_init`, per external box of the patch in the order of the boxes' node indices | the box's constant creation arguments, the descriptor's let kinds (`s` signal, `c` control, the main inlet first; `k` a signal inlet whose scalar is the constructor's own, `<inlet>=ctor`, and that no signal reaches: the runtime fills its input with the inlet's scalar before each `perform`, which a float into the inlet, a `pdlang_ext_call_f` of `EXT_INLET_METHOD + <inlet>`, sets); a class whose lets differ is inert (outputs stay zero) |
 | `pdlang_ext_dsp(int inst, float *const *vecs, int n)` | in `pdlang_init`, per unit, after every box is created | the instance's signal vectors (inputs first, then outputs) in the ctx |
 | `pdlang_ext_perform(int inst)` | in `pdlang_process`, once per tick, where an emitted unit body would run | the instance number: the box's position among every external box of the patch (unit, control and mixed alike) in node order, 0 for the first |
 
-- **The names are the shim's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*` or an external's setup
-  symbol (two modules with different prefixes in one program share one shim).
+- **The names are the runtime's, not the module's:** `--symbol-prefix` does not prefix `pdlang_ext_*` or an external's setup
+  symbol (two modules with different prefixes in one program share one runtime).
 - **What the host does around `pdlang_init`.** A failure in `pdlang_init`'s external sequence does not stop it and is not
   returned: a box whose class the library lacks (`pdlang: <class>: no such class`), whose let shape differs from its
   descriptor (`pdlang: <class>: let shape differs from its descriptor (inlets <..>, outlets <..>)`), whose constructor
-  outgrows the shim's object pool or heap (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`,
+  outgrows the runtime's object pool or heap (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`,
   likewise `heap full`), or a patch heap past the library's (`pdlang_ext_set_heap`'s post) leaves that box inert (it does
   nothing and its outputs stay zero) and the rest of the patch running. Each failure is posted once and counted. The posts
-  of `pdlang_init` are made outside any method call, so they reach only the shim's own print hook: the host calls
+  of `pdlang_init` are made outside any method call, so they reach only the runtime's own print hook: the host calls
   `pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud)` before `pdlang_init` (the hook is
   kept across every later `pdlang_init`; without it those posts are dropped), and after it tests `pdlang_ext_failed()`
   (the failures since this `pdlang_init` began, 0 when every external box runs) and, per box, `pdlang_ext_inert(k)` (1
@@ -896,22 +896,22 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   `-emit-header` writes for a patch with externals (the object never calls them). A post made inside a method call
   (`pdlang_ext_call_f`, a clock callback) goes to that call's hook, the module's, which forwards it to
   `pdlang_host_print` (label `pdlang_post`, the line its one atom).
-- **The shim's pools for the patch.** The same header gives, as `#define PDLANG_EXT_POOL_<NAME> <value>` lines, the size of
-  each shim pool and table the patch's external boxes need, computed from their descriptors (`PDSHIM_HEAP_BYTES`,
-  `PDSHIM_OBJ_BYTES`, `MAX_CLASSES`, `MAX_METHODS`, `MAX_INST`, `MAX_LETS`, `MAX_SIG`, `MAX_CLOCKS`;
-  docs/DESIGN-externals.md 1.1a). `externals/build.sh <target> <out> --shim-only --pools-from <header>` compiles the shim
-  with them; the object is the same whichever shim it links, and a shim too small for the patch it is linked with fails
+- **The runtime's pools for the patch.** The same header gives, as `#define PDLANG_EXT_POOL_<NAME> <value>` lines, the size of
+  each runtime pool and table the patch's external boxes need, computed from their descriptors (`EXTRT_HEAP_BYTES`,
+  `EXTRT_OBJ_BYTES`, `MAX_CLASSES`, `MAX_METHODS`, `MAX_INST`, `MAX_LETS`, `MAX_SIG`, `MAX_CLOCKS`;
+  docs/DESIGN-externals.md 1.1a). `externals/build.sh <target> <out> --extrt-only --pools-from <header>` compiles the runtime
+  with them; the object is the same whichever runtime it links, and a runtime too small for the patch it is linked with fails
   `pdlang_init` by the posts above. The lines are information for the host, not declarations: a host may ignore them.
-- **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
+- **One ctx with externals per process.** The runtime keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
   externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets
-  and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
+  and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `extrt.c`; the lets are the inlets `inlet_new` /
   `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
   bytes in all. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
   the cap; the 56 lowered classes together (35 units and 21 control classes) do not fit one patch (the 35 unit classes alone are
   past the 32 classes). The caps are enforced at build time,
   per patch, not per library: the compiler refuses the box that takes a table past its size, naming the table and the count
-  (`a patch with 33 C external instances is not lowered ...: the shim's table of C external instances holds 32 per patch`;
+  (`a patch with 33 C external instances is not lowered ...: the externals runtime's table of C external instances holds 32 per patch`;
   likewise `classes`, `inlets` and `outlets`; the outlet table is reached by `svf~`, which has four outlets: 16
   boxes use 64 entries and the 17th is refused at 68; `peak` and `trough` have three: 21 boxes use 63 and the 22nd is refused
   at 66, and two-outlet classes fill it with 32 instances exactly). The lets are counted from the
@@ -929,7 +929,7 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   vector, and one `pdlang_ext_perform` call per tick in the segment of its level, in Pd's DSP order among the other
   units of that segment where the order is modelled. The patch is cut like any patch with a unit, even when the sink is
   its only unit. Its message side (`avg~`'s `bang`) is a control call of the same instance, `pdlang_ext_call_f` as for
-  `choice`; the ctx gains no cell for it (the sums live in the external's own struct in the shim heap).
+  `choice`; the ctx gains no cell for it (the sums live in the external's own struct in the runtime heap).
 - **A float into a signal inlet is that inlet's constant signal; another message into the main inlet is a method
   call.** Pd's `inlet_float` on a signal inlet (`src/m_obj.c` at f009fd8d, lines 126-131) sets the scalar the inlet reads
   when nothing is connected, for the main inlet (`CLASS_MAINSIGNALIN`) and for each `inlet_new(.., &s_signal, &s_signal)`
@@ -957,7 +957,7 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   the control outlet of `mstosamps~` or `sampstoms~`, which only that method sends from.
 - **A creation argument that is an inlet's scalar is that inlet's constant signal.** A constructor that gives a signal
   inlet its first value (`maximum~ 5`: `pd_float` on the inlet it made) has it in the descriptor's `inlet_scalars` line
-  (docs/DESIGN-externals.md 1.4). The shim drops that float at run time, so the lowering makes it: an inlet nothing
+  (docs/DESIGN-externals.md 1.4). The runtime drops that float at run time, so the lowering makes it: an inlet nothing
   reaches whose scalar is not 0 is fed a constant `sig~` of it (a creation argument, or the class's default: `degrade~`'s
   ratio is 1 and its bit depth 24 with none), and the `sig~` a float message drives starts at it instead of 0. A signal
   connected to the inlet replaces the scalar, as in Pd. The module gains no import.
@@ -966,7 +966,7 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
 - **Control-only externals (a descriptor with no signal let: `choice`, and cyclone's (`--ext-path`) `acos` `asin` `acosh`
   `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state.** The class has no unit, no
-  signal vector and no queue cell: its template vector is in the shim's static heap, so the ctx layout and `pdlang_ctx_size`
+  signal vector and no queue cell: its template vector is in the runtime's static heap, so the ctx layout and `pdlang_ctx_size`
   are those of the same patch without the box. `pdlang_init` makes the instances (`pdlang_ext_start(sr)`,
   `pdlang_ext_set_heap(bytes)`, `pdlang_ext_setup(<class>_setup)` once per class, `pdlang_ext_new_floats(...)` per box in box
   order, which is the instance number a call names; a patch that also holds a unit external numbers all the boxes together
@@ -978,28 +978,28 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   goes on (depth first; the arm that runs is the one whose outlet and number of floats match the message: one float for a
   `c:float` outlet, N for a `c:list<N>` one, `linedrive`'s `c:list2` and `scale`'s `c:list1`), and `post` hands each `post` line to the host's print hook as a print labelled `pdlang_post` with the line
   as its one symbol atom. The module imports `pdlang_host_print` for it, so a patch with such a box needs the print hook
-  linked, as for a `[print]`. The shim holds one global state, so the same one-ctx rule applies.
-- **The `method` of `pdlang_ext_call_f` is part of the ABI** (the module's call and the shim's `pdlang_ext_call` agree on
+  linked, as for a `[print]`. The runtime holds one global state, so the same one-ctx rule applies.
+- **The `method` of `pdlang_ext_call_f` is part of the ABI** (the module's call and the runtime's `pdlang_ext_call` agree on
   it; `QStmt::ExtCall::method` in `crates/pdlang-control/src/control/queue.rs`): 0 to 4 are the class's `bang`, `float`,
   `symbol`, `list` and `anything` slots and `5 + i` the `i`-th entry of its method table (a method past the table is
-  refused with a return of 0); from `1 << 30` (`EXT_INLET_METHOD`, `PDLANG_EXT_INLET_METHOD` in the shim) up to `1 << 31` the
+  refused with a return of 0); from `1 << 30` (`EXT_INLET_METHOD`, `PDLANG_EXT_INLET_METHOD` in the runtime) up to `1 << 31` the
   call is a **write into an inlet**: `method - (1 << 30)` is the inlet (the descriptor's numbering: the object's own first
-  inlet is 0, so a write names an inlet from 1 on) and `argv[0]` the float, which the shim passes to the inlet as a `float`
+  inlet is 0, so a write names an inlet from 1 on) and `argv[0]` the float, which the runtime passes to the inlet as a `float`
   message does in Pd. A `floatinlet_new` inlet (the descriptor's `c:float` past the first inlet: the right inlet of `rdiv`,
   `rminus`, `poltocar`, `cartopol`, `maximum` and `minimum`, both of `split`) stores it in the object's slot (`src/m_obj.c:247-250`) and no
   method runs, so the call sends nothing out of an outlet and the statement has no arms; any other inlet handles it as the
-  shim's `inlet_recv` does (the main inlet, and a signal inlet's scalar). The call needs `argc` 1 and a float, and returns 0
+  runtime's `inlet_recv` does (the main inlet, and a signal inlet's scalar). The call needs `argc` 1 and a float, and returns 0
   otherwise. A message the inlet would reject in Pd (a bang, a symbol, a list of two or more atoms: `inlet_wrong`, which posts
   and changes nothing) never reaches the call: the queue lowers it to no statement.
   **The message-length bound is part of the call's contract:** one `pdlang_ext_call_f` carries at most 256 floats
-  (`EXT_CALL_MAX_FLOATS` in `ext_q.rs`, `PDLANG_EXT_CALL_MAX` in the shim, kept equal: the shim's call buffer, on its stack
+  (`EXT_CALL_MAX_FLOATS` in `ext_q.rs`, `PDLANG_EXT_CALL_MAX` in the runtime, kept equal: the runtime's call buffer, on its stack
   because a call inside an outlet hook nests, and cyclone's own bound on a list, `PDCYMAXN` of `maximum` and `minimum`). The
   compiler refuses at build time a message that would call a method with more floats, naming the class and the bound (a list
-  of 256 into `maximum` is a call with 256 arguments, 257 is refused); the shim's `pdlang_ext_call_f` returns 0 and runs
+  of 256 into `maximum` is a call with 256 arguments, 257 is refused); the runtime's `pdlang_ext_call_f` returns 0 and runs
   nothing for an `argc` past it, which only a hand-written host can send: it never truncates, so a call never runs a
   shorter message than the one sent. A message that reaches a method of one float (a list into a class with only a `float`
   method) is no longer than the call, whatever the message's length. **The outlet hook carries at most 64 floats** (`float f[64]`
-  in the shim's `emit`, `LIST_OUTLET_MAX` in `ext.rs`, kept equal): a message out of an outlet is clipped past them, so the
+  in the runtime's `emit`, `LIST_OUTLET_MAX` in `ext.rs`, kept equal): a message out of an outlet is clipped past them, so the
   descriptor's `c:list<N>` outlet type is refused for an N above 64 and the generator refuses a list outlet that sends more.
   `EXT_CLOCK_METHOD` (`1 << 31` and up) names a
   clock of the instance and is `pdlang_ext_clock_fire_f`'s call, not `pdlang_ext_call_f`'s. hvcc mode has no external, so
@@ -1008,7 +1008,7 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   numbered in creation order) is one state cell of the queue (`QueuePlan::ext_clocks`, appended after the cells that exist
   without it) holding the clock's pending node's index plus one as an f32 (0 = not set), one dispatch target that fires
   the clock, and two queue nodes in the capacity (the pending one, and the running one while its callback sets the clock
-  again); a patch with no external clock has none of them. Three more shim entries
+  again); a patch with no external clock has none of them. Three more runtime entries
   carry the clock path, all called only in a patch with such a box: `pdlang_ext_set_systime(double units)` before each
   `perform` (the tick end `A` in Pd time units) and each call or firing (the dispatched node's time), so `clock_delay` reads
   Pd's logical time; `pdlang_ext_clock_take(int inst, int n)` after each of them, which returns -1 when the external did not

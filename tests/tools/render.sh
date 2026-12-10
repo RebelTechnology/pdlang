@@ -38,10 +38,10 @@
 # The reference host's sound-file loader (below) is built by the target's compiler; a C external, native only, unless
 # EXT_LIB names the target's C externals library.
 # EXT_LIB non-empty (a derived `<row>-extlib*` row, tools/cases.py ext_lib_rows) is the target's libpdlang_ext.a
-# (externals/build.sh, rules.mk), or for a patch with an ORACLE_C argument the library of those classes and the shim
-# library, in that order: the object is linked with it in place of the shim and classes built here, the native
+# (externals/build.sh, rules.mk), or for a patch with an ORACLE_C argument the library of those classes and the externals runtime
+# library, in that order: the object is linked with it in place of the runtime and classes built here, the native
 # build for -march=x86-64 (a CPU with fused multiply-add would round the patch's own code otherwise than wasm32), the
-# wasm32 link with -lsetjmp (the shim's longjmp), the thumbv7em build with the OWL device flags (-fmath=host
+# wasm32 link with -lsetjmp (the runtime's longjmp), the thumbv7em build with the OWL device flags (-fmath=host
 # -fprecision=single) and -emit-header (<name-mode>.h), linked with -Wl,--gc-sections; a thumbv7em build also writes
 # the header of the patch's native build, <name-mode>.native.h (the `header` check reads both).
 # RENDER_TIMEOUT (rules.mk, default 300) is the wall-clock limit in seconds of each run of the compiled patch (the
@@ -168,7 +168,7 @@ if [ -n "$EXT_LIB" ]; then
     wasm32) extlink=-lsetjmp ;;
     thumbv7em) extlib="-fmath=host -fprecision=single -emit-header" extlink=-Wl,--gc-sections ;;
   esac
-  # a library with shared sources (ORACLE_SHARED) holds helpers that call what the shim does not define (a Pd array's):
+  # a library with shared sources (ORACLE_SHARED) holds helpers that call what the runtime does not define (a Pd array's):
   # the link drops those its classes do not reach
   if [ -n "$ORACLE_SHARED" ] && [ "$target" != thumbv7em ]; then
     extlink="$extlink -Wl,--gc-sections"
@@ -233,7 +233,7 @@ if [ -n "$IR_FACTS" ]; then
       ${prec:+"$prec"} ${atoms:+"$atoms"} $hostabi -$lv -S -emit-llvm -o "$ll" 2>> "$base.log" || echo "ir-$lv-rc $?" >> "$base.log"
   done
 fi
-# A patch that hosts a C external (an import `pdlang_ext_*`: Pd's `lrshift~`, ...) links the pd shim and, for each
+# A patch that hosts a C external (an import `pdlang_ext_*`: Pd's `lrshift~`, ...) links the externals runtime and, for each
 # undefined `<class>_setup`, the external's own C, as harness/plibpd.py's `ext_link_objects` does: the source the
 # patch's ORACLE_C argument names for that setup (ORACLE_C, `<setup>=<absolute source>` words, built with the
 # ORACLE_INC folders first on the include path: the C the linked-C oracle runs, rules.mk), else the file of
@@ -248,7 +248,7 @@ fi
 if [ -n "$EXT_LIB" ]; then
   ext="$ext $EXT_LIB $extlink"
 elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
-  # The shim's wasm32 and thumbv7em builds take their own flags (externals/build.sh: setjmp through wasm exception
+  # The runtime's wasm32 and thumbv7em builds take their own flags (externals/build.sh: setjmp through wasm exception
   # handling; the device's stdio-free formatter and pools): such a row links externals/build.sh's library (EXT_LIB),
   # and an hvcc-golden row's, the other rows built for those targets, hosts none (hvcc refuses C externals).
   if [ "$target" != native ]; then
@@ -256,8 +256,8 @@ elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     exit 1
   fi
   # shellcheck disable=SC2086
-  $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/shim/pdshim.c" -o "$base.pdshim.o" || exit 1
-  ext="$ext $base.pdshim.o"
+  $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/extrt/extrt.c" -o "$base.extrt.o" || exit 1
+  ext="$ext $base.extrt.o"
   inc=
   for d in $ORACLE_INC; do
     inc="$inc -I $d"
@@ -283,7 +283,7 @@ elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     ext="$ext $base.ext_$s.o"
   done
   # The patch's shared sources (ORACLE_SHARED, absolute: the helpers its classes call, as the oracle links them), each
-  # function in a section of its own and the link with -Wl,--gc-sections, so a helper that calls what the shim does not
+  # function in a section of its own and the link with -Wl,--gc-sections, so a helper that calls what the runtime does not
   # define (buffer.c's Pd array functions) is dropped when no class reaches it.
   n=0
   for src in $ORACLE_SHARED; do

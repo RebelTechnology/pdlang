@@ -1,17 +1,17 @@
-/* test_pdshim_init.c: what a host of a compiled patch sees when the C externals shim fails during pdlang_init.
+/* test_extrt_init.c: what a host of a compiled patch sees when the externals runtime fails during pdlang_init.
  *
- *   cc -std=c99 -O1 -I externals/include <pool flags> -c externals/shim/pdshim.c -o pdshim.o
+ *   cc -std=c99 -O1 -I externals/include <pool flags> -c externals/extrt/extrt.c -o extrt.o
  *   cc -O1 -I externals/include -w -c externals/src/pd/bob~.c -o bob.o
- *   cc -O1 -I externals/include -o test_pdshim_init externals/test_pdshim_init.c pdshim.o bob.o -lm
- *   ./test_pdshim_init fits | small
+ *   cc -O1 -I externals/include -o test_extrt_init externals/test_extrt_init.c extrt.o bob.o -lm
+ *   ./test_extrt_init fits | small
  *
  * The program makes the calls `pdlang_init` makes for a patch of one `bob~` (crates/pdlang-codegen/src/lower/unit/ext.rs
  * `emit_init`: pdlang_ext_start, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's lets, pdlang_ext_dsp), after
  * the host's one call before pdlang_init, pdlang_ext_set_print, with the declarations the header `-emit-header` writes for
  * such a patch (no Pd header). Then it checks what the header says a host tests:
- *  - `fits` (a shim whose pools hold bob~, e.g. the arm library's): no post, pdlang_ext_failed() == 0, the instance not
+ *  - `fits` (a runtime whose pools hold bob~, e.g. the arm library's): no post, pdlang_ext_failed() == 0, the instance not
  *    inert, and it runs (its output is not all zero for a non-zero input);
- *  - `small` (a shim whose object pool is below bob~'s 176 bytes): one post naming bob~ and the object pool reached the
+ *  - `small` (a runtime whose object pool is below bob~'s 176 bytes): one post naming bob~ and the object pool reached the
  *    host's hook, pdlang_ext_failed() == 1, the instance inert and its output zero;
  * and in both, that a class never set up (a box of a class the library lacks) posts `pdlang: <class>: no such class` to
  * the hook and counts, and that a box whose lets differ from its descriptor posts the let shape, counts and is inert.
@@ -70,7 +70,7 @@ int main(int argc, char **argv)
     int small = argc > 1 && !strcmp(argv[1], "small");
     float peak;
     int k;
-    if (argc != 2 || (!small && strcmp(argv[1], "fits"))) { fprintf(stderr, "usage: test_pdshim_init fits|small\n"); return 2; }
+    if (argc != 2 || (!small && strcmp(argv[1], "fits"))) { fprintf(stderr, "usage: test_extrt_init fits|small\n"); return 2; }
     pdlang_ext_set_print(on_print, lines);
 
     k = init_bob("sss", "s", &peak);
@@ -100,6 +100,6 @@ int main(int argc, char **argv)
             && pdlang_ext_inert(k) && peak == 0, "a let shape that differs: one post, counted, inert, output zero");
     }
 
-    printf("test_pdshim_init %s: %d checks, %d failures\n", argv[1], checks, fails);
+    printf("test_extrt_init %s: %d checks, %d failures\n", argv[1], checks, fails);
     return fails ? 1 : 0;
 }

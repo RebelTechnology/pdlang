@@ -2,7 +2,7 @@
 //!
 //! A **unit** is a node whose body is a function over 64-sample vectors (`fft~`, `ifft~`, `rfft~` and `rifft~`,
 //! `unit/fft.rs`; `framp~`, `unit/framp.rs`; the tests add the identity `block_unit_copy~`; a C external such as
-//! `lrshift~` is one whose body is the external's own `perform` run by the shim, `unit/ext.rs`, except inside a
+//! `lrshift~` is one whose body is the external's own `perform` run by the externals runtime, `unit/ext.rs`, except inside a
 //! reblocked canvas, where its body is emitted over the canvas's block length, `unit/lrshift.rs`; one with no signal
 //! outlet, `avg~`, is a sink no tree reaches, which the resolver adds to the units itself). Its inputs are whole
 //! tick vectors, so a tick that holds a unit runs as segments: segment 0 is
@@ -79,7 +79,7 @@ pub(in crate::lower) struct UnitCall<'a, 'ctx> {
 /// A unit body: emits the block-rate function of the tick's input vectors into its output vectors.
 type UnitBodyFn = for<'a, 'ctx> fn(&UnitCall<'a, 'ctx>);
 
-/// What runs a unit each tick: IR the compiler emits, or the `perform` routine of a C external through the shim.
+/// What runs a unit each tick: IR the compiler emits, or the `perform` routine of a C external through the runtime.
 #[derive(Clone, Copy)]
 pub(in crate::lower) enum UnitBody {
     /// A body emitted into the tick function ([`UnitBodyFn`]).
@@ -223,7 +223,7 @@ pub(in crate::lower) struct UnitInst {
     /// The first `unit<K>_in<E>` / `unit<K>_out<P>` buffer of this unit in [`DelayRt::unit_in`] / `unit_out`.
     pub(in crate::lower) in_base: usize,
     pub(in crate::lower) out_base: usize,
-    /// The shim's instance number of a C external's unit (`unit/ext.rs`), `None` for an emitted body: the instances are
+    /// The runtime's instance number of a C external's unit (`unit/ext.rs`), `None` for an emitted body: the instances are
     /// numbered by the position of their box among all the patch's external boxes in node order, the order
     /// `pdlang_init` creates them in and the number a queue `ExtCall` of the same box carries.
     pub(in crate::lower) ext_inst: Option<usize>,

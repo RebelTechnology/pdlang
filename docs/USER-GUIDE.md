@@ -323,9 +323,9 @@ call like any method). `change~`,
 `overdrive~`, `mstosamps~` and `sampstoms~` have a float method on the main inlet and run their signal path only: a message
 into that inlet (a float included) and a connection out of the control outlet of `mstosamps~` or `sampstoms~` are refused at
 build time naming the class, while `overdrive~`'s drive inlet takes a float as any other signal inlet does. A message into any of them
-carries at most 256 floats, the bound of the shim's call buffer and of cyclone's lists: a message box of more is refused at
+carries at most 256 floats, the bound of the externals runtime's call buffer and of cyclone's lists: a message box of more is refused at
 build time, naming the class. The object does not contain the external's C:
-it imports the small runtime that hosts the classes (`externals/shim/pdshim.c`, entry points `pdlang_ext_*`) and each class's
+it imports the small runtime that hosts the classes (`externals/extrt/extrt.c`, entry points `pdlang_ext_*`) and each class's
 `<class>_setup`, and you link both from one library, built for your target from the vendored sources:
 
 ```sh
@@ -333,7 +333,7 @@ sh externals/build.sh native|wasm32|arm <outdir>     # writes <outdir>/libpdlang
 pdlang -c --ext-path=externals/descriptors -emit-header patch.pd -o patch.o   # the header names the classes, their setup symbols and the library
 ```
 
-`build.sh` reads `CC` (native), `WASI_SDK` and `ARM_GNU_BIN` like `examples/host-c/build.sh`, builds the shim and every class
+`build.sh` reads `CC` (native), `WASI_SDK` and `ARM_GNU_BIN` like `examples/host-c/build.sh`, builds the runtime and every class
 (`<outdir>/classes.txt` has one line per class; the script exits 1 and names the first error of a class that does not compile
 for the target, and leaves it out), and runs in the build container: `ci/container.sh run sh externals/build.sh native out`.
 The header of a patch with externals has a comment block that names each class and its setup symbol and says which library
@@ -345,11 +345,11 @@ Link the library after the object, with your host as in the previous section. Th
 ```sh
 # native: compile for the baseline x86-64 if the render must match wasm32 bit for bit (a CPU with fused multiply-add
 # rounds the patch's own code differently); a library with shared sources (build.sh --shared) links with
-# -Wl,--gc-sections, so its helpers that call what the shim does not define (a Pd array's) drop out
+# -Wl,--gc-sections, so its helpers that call what the externals runtime does not define (a Pd array's) drop out
 pdlang -c -march=x86-64 patch.pd -o patch.o
 cc -O2 -I include -o host main.c patch.o <outdir>/libpdlang_ext.a -lm
 
-# wasm32: -lsetjmp, because the shim leaves a refused allocation by longjmp; the engine must run the exception-handling
+# wasm32: -lsetjmp, because the externals runtime leaves a refused allocation by longjmp; the engine must run the exception-handling
 # proposal (wasmtime 50 does, with no option; the library is built for its new form, docs/TOOLCHAIN.md)
 pdlang -c --target=wasm32 patch.pd -o patch.o
 $WASI_SDK/bin/clang --target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -O2 -I include -o host.wasm main.c patch.o \
@@ -366,13 +366,13 @@ Each host compile passes `-I include` (the repository's `include/`, where `pdlan
 
 The compliance suite's `EXT_LIB` rows build and run exactly these (with the suite's test host in place of `main.c`) on
 `lrshift~` and `choice` patches (`tests/patches/externals/pextlib_*.pd`, `tests/README.md`), and `ci/run.sh cyclone-ext` (one leg with `ci/run.sh else-ext`, for any externals library repository) on the pdlang-cyclone repository's `avg~`
-patches with its library and the shim alone: native and wasm32 renders are equal bit for bit, and the thumbv7em link is
+patches with its library and the externals runtime alone: native and wasm32 renders are equal bit for bit, and the thumbv7em link is
 made but not run. Measured sizes and the soft-double calls the library makes on a Cortex-M4 are in
 [OWL-PROFILING.md](OWL-PROFILING.md) section 11.
 
 What a host must know:
 
-- **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
+- **One ctx with externals per process.** The runtime keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given: two ctxs with externals (two patches, or one patch twice) cannot run at once, and
   the ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) "C externals as units"). A patch
   without externals has no such limit.
@@ -381,8 +381,8 @@ What a host must know:
 - **A class that posts inside a message reaches the host's print hook.** A post made while a message runs (`choice` posts
   when its heap is full) goes to `pdlang_host_print` with the label `pdlang_post`; the object then imports it (the
   generated header declares it), so a host must define it whenever a class can post.
-- **What fails in `pdlang_init` reaches the shim's print hook, which the host sets first.** A box whose class the library
-  lacks, whose lets differ from its descriptor, or whose constructor outgrows the shim's object pool or heap is left inert
+- **What fails in `pdlang_init` reaches the runtime's print hook, which the host sets first.** A box whose class the library
+  lacks, whose lets differ from its descriptor, or whose constructor outgrows the runtime's object pool or heap is left inert
   (it does nothing, its outputs stay zero) while the rest of the patch runs; `pdlang_init` returns nothing about it. Those
   posts are made outside any message, so they reach only the hook the host gives `pdlang_ext_set_print` before
   `pdlang_init` (without it they are dropped); after `pdlang_init`, `pdlang_ext_failed()` is the number of failures (0: every
@@ -390,9 +390,9 @@ What a host must know:
   The header `-emit-header` writes for a patch with externals declares all three:
 
   ```c
-  static void shim_post(void *ud, int level, const char *line) { (void)ud; (void)level; fprintf(stderr, "%s\n", line); }
+  static void extrt_post(void *ud, int level, const char *line) { (void)ud; (void)level; fprintf(stderr, "%s\n", line); }
   ...
-  pdlang_ext_set_print(shim_post, NULL);   /* before pdlang_init */
+  pdlang_ext_set_print(extrt_post, NULL);   /* before pdlang_init */
   pdlang_init(ctx, sr);
   if (pdlang_ext_failed()) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed());
   ```
@@ -401,21 +401,21 @@ What a host must know:
   the native and wasm32 library's (a heap of 8 MiB, 1 MiB of object structs and a 1 MiB pool for what class setups allocate): a
   heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 77,456 B of state in
   all, and a 1,024-byte setup pool ([DESIGN-externals.md](DESIGN-externals.md) 1.1a, 2.2). A patch whose externals need more heap
-  posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the shim's print hook (above) and
+  posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the runtime's print hook (above) and
   counts it in `pdlang_ext_failed()`.
-- **A device builds the shim for its patch.** The header `-emit-header` writes for a patch with externals gives the pools
+- **A device builds the runtime for its patch.** The header `-emit-header` writes for a patch with externals gives the pools
   its external boxes need, from their descriptors (`#define PDLANG_EXT_POOL_<NAME> <value>`: the heap, the object structs,
-  the class, box, let, method, signal and clock tables), and `--pools-from` builds the shim with them:
+  the class, box, let, method, signal and clock tables), and `--pools-from` builds the runtime with them:
 
   ```sh
   pdlang -c --target=thumbv7em-none-eabihf -emit-header patch.pd -o patch.o     # writes patch.h
-  sh externals/build.sh arm <out> --shim-only --pools-from patch.h            # <out>/libpdlang_shim.a for this patch
+  sh externals/build.sh arm <out> --extrt-only --pools-from patch.h            # <out>/libpdlang_extrt.a for this patch
   ```
 
-  (without `--shim-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's shim then leaves it
+  (without `--extrt-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's runtime then leaves it
   48 KiB of stack in an OWL2 pedal's 80 KiB, where the arm library's pools leave none ([OWL-PROFILING.md](OWL-PROFILING.md)
-  11.1). Such a shim holds that patch only: linked with another, a pool too small shows as a post and
-  `pdlang_ext_failed()`. `--shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"` sets single pools by hand (after
+  11.1). Such a runtime holds that patch only: linked with another, a pool too small shows as a post and
+  `pdlang_ext_failed()`. `--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` sets single pools by hand (after
   `--pools-from`'s, which it replaces).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
@@ -434,8 +434,8 @@ A class with no built-in descriptor can be compiled from its own: describe its C
 python3 harness/ext_descgen.py --class 'loop~' --setup loop_tilde_setup --src 'externals/src/pd/loop~.c' > mydesc/loop~.desc
 ```
 
-The generator runs the C under the shim (in the build container, with `SCRATCH_DIR` set) and refuses a class that calls
-what the shim does not provide (files, the GUI, threads), naming the symbol. The descriptor is a text file of the lets, the
+The generator runs the C under the externals runtime (in the build container, with `SCRATCH_DIR` set) and refuses a class that calls
+what the runtime does not provide (files, the GUI, threads), naming the symbol. The descriptor is a text file of the lets, the
 methods, the object size and the heap; the file is named `<class>.desc`. Then compile with the folder and read the header:
 
 ```sh gate
@@ -448,8 +448,8 @@ grep -E 'loop' "$OUT/loop.h"
 void loop_tilde_setup(void);
 ```
 
-and link the external's C, compiled with `-DPD` (as Pd compiles its externals) against the shim's `m_pd.h`, after the object
-and before `libpdlang_ext.a` (which holds the shim):
+and link the external's C, compiled with `-DPD` (as Pd compiles its externals) against the runtime's `m_pd.h`, after the object
+and before `libpdlang_ext.a` (which holds the runtime):
 
 ```sh
 cc -O2 -DPD -I externals/include -c 'externals/src/pd/loop~.c' -o loop.o
@@ -466,12 +466,12 @@ reads no descriptor. The compliance suite's rows `tests/cases/extpath.mk` (patch
 
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
-PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --shim-only` builds the shim alone
-(`libpdlang_shim.a`; with `--pools-from <patch.h>` sized for that patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
-links the library before the shim:
+PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --extrt-only` builds the runtime alone
+(`libpdlang_extrt.a`; with `--pools-from <patch.h>` sized for that patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
+links the library before the runtime:
 
 ```sh
-cc -O2 -I include -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <shimdir>/libpdlang_shim.a -lm
+cc -O2 -I include -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <extrtdir>/libpdlang_extrt.a -lm
 ```
 
 ## Maths from the host (`-fmath=host`)

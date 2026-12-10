@@ -280,7 +280,7 @@ patch_host_midi = $(strip $(HOST_MIDI.$*))
 #   each source relative to ROOT_DIR. Its rows are judged against golden/libpd-c/<patch>.out, the linked-C oracle's
 #   render (oracle/libpd_c.c, below: the sources compiled and linked into libpd_render.c's driver, each setup called
 #   before the patch opens). render.sh links the same source for each of those setups the patch's build imports (a
-#   class pdlang hosts through its C externals shim), before it looks in externals/src/. ORACLE_INC.<patch or
+#   class pdlang hosts through its externals runtime), before it looks in externals/src/. ORACLE_INC.<patch or
 #   family> := <folder>...: the include folders, relative to ROOT_DIR, of both sides' builds of the sources.
 #   ORACLE_SHARED.<patch> := <source.c>...: the library's shared sources (helpers several classes call, defining no
 #   setup: a manifest's `shared` lines, ELSE's random.c), relative to ROOT_DIR, for a patch with an ORACLE_C argument
@@ -450,7 +450,7 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 	@$(call owl_render,pdlang,FPRECISION=single)
 # The C externals library rows (an EXT_LIB.<patch> := 1 argument, tools/cases.py ext_lib_rows): the pdlang row's build
 # linked with externals/build.sh's library for its target, extlib/<target>/libpdlang_ext.a (native, wasm32, arm: the
-# shim and every built-in class), each built once a run, an order-only prerequisite of the rows' outputs, as
+# runtime and every built-in class), each built once a run, an order-only prerequisite of the rows' outputs, as
 # libpd_render is of the goldens; it is built again when a file of externals/ it is built from changes. render.sh
 # links it (EXT_LIB) in place of the classes it builds for a native row: `<row>-extlib` natively for -march=x86-64,
 # `<row>-extlib-wasm32` with host-wasm32.o under wasmtime, `<row>-extlib-thumbv7em` with the OWL device flags and
@@ -458,23 +458,23 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 # An EXT_LIB patch with an ORACLE_C argument (another repository's classes) links, in place of libpdlang_ext.a, the
 # library of its ORACLE_C classes, extlib-c/<patch>/<target>/libpdlang_c.a (externals/build.sh --classes: the sources
 # relative to ROOT_DIR, the patch's ORACLE_INC folders, its ORACLE_SHARED sources as --shared, the build.sh flags of
-# the target), and the shim alone, extshim/<target>/libpdlang_shim.a (build.sh --shim-only), as a user of such a
+# the target), and the runtime alone, extrt/<target>/libpdlang_extrt.a (build.sh --extrt-only), as a user of such a
 # library links it (a native or wasm32 link with -Wl,--gc-sections when it has shared sources: render.sh); both are
 # order-only prerequisites of the patch's rows, the library built again when one of its sources or headers changes. A source
 # that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build here.
 EXT_DIR := $(TESTS)/../externals
-EXT_SRC := $(EXT_DIR)/build.sh $(wildcard $(EXT_DIR)/shim/*.c $(EXT_DIR)/include/*.h $(EXT_DIR)/src/pd/*.c)
+EXT_SRC := $(EXT_DIR)/build.sh $(wildcard $(EXT_DIR)/extrt/*.c $(EXT_DIR)/include/*.h $(EXT_DIR)/src/pd/*.c)
 EXT_LIBS := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
 $(EXT_LIBS): extlib/%/libpdlang_ext.a: $(EXT_SRC)
 	@mkdir -p $(dir $@)
 	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extlib/$* > extlib/$*.log 2>&1 || \
 	    { cat extlib/$*.log >&2; grep '^fail' extlib/$*/classes.txt >&2; echo "$@: externals/build.sh $* failed" >&2; \
 	    rm -f $@; exit 1; }
-EXT_SHIMS := $(foreach t,native wasm32 arm,extshim/$(t)/libpdlang_shim.a)
-$(EXT_SHIMS): extshim/%/libpdlang_shim.a: $(EXT_SRC)
+EXT_RTS := $(foreach t,native wasm32 arm,extrt/$(t)/libpdlang_extrt.a)
+$(EXT_RTS): extrt/%/libpdlang_extrt.a: $(EXT_SRC)
 	@mkdir -p $(dir $@)
-	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extshim/$* --shim-only \
-	    > extshim/$*.log 2>&1 || { cat extshim/$*.log >&2; echo "$@: externals/build.sh $* --shim-only failed" >&2; \
+	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extrt/$* --extrt-only \
+	    > extrt/$*.log 2>&1 || { cat extrt/$*.log >&2; echo "$@: externals/build.sh $* --extrt-only failed" >&2; \
 	    rm -f $@; exit 1; }
 # ext_lib_c_rule <target>: the rule of extlib-c/<patch>/<target>/libpdlang_c.a, the stem the patch
 define ext_lib_c_rule
@@ -491,15 +491,15 @@ endef
 $(foreach t,native wasm32 arm,$(eval $(call ext_lib_c_rule,$(t))))
 EXT_LIB_C_PATCHES := $(filter $(patsubst EXT_LIB.%,%,$(filter EXT_LIB.%,$(.VARIABLES))),$(ORACLE_C_PATCHES))
 # ext_lib <target>: the libraries the patch's `-extlib*` row for that target links
-ext_lib = $(if $(filter $*,$(EXT_LIB_C_PATCHES)),extlib-c/$*/$(1)/libpdlang_c.a extshim/$(1)/libpdlang_shim.a,extlib/$(1)/libpdlang_ext.a)
+ext_lib = $(if $(filter $*,$(EXT_LIB_C_PATCHES)),extlib-c/$*/$(1)/libpdlang_c.a extrt/$(1)/libpdlang_extrt.a,extlib/$(1)/libpdlang_ext.a)
 $(foreach p,$(EXT_LIB_C_PATCHES),$(foreach t,native wasm32 arm,$(eval extlib-c/$(p)/$(t)/libpdlang_c.a: \
     $(call oracle_c_files,$(p)))))
 $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib.out: | extlib-c/$(p)/native/libpdlang_c.a \
-    extshim/native/libpdlang_shim.a))
+    extrt/native/libpdlang_extrt.a))
 $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib-wasm32.out: | extlib-c/$(p)/wasm32/libpdlang_c.a \
-    extshim/wasm32/libpdlang_shim.a))
+    extrt/wasm32/libpdlang_extrt.a))
 $(foreach p,$(EXT_LIB_C_PATCHES),$(eval $(p)-pdlang-extlib-thumbv7em.out: | extlib-c/$(p)/arm/libpdlang_c.a \
-    extshim/arm/libpdlang_shim.a))
+    extrt/arm/libpdlang_extrt.a))
 %-pdlang-extlib.out: %.pd $(PDLANG_BIN) host.o | extlib/native/libpdlang_ext.a
 	@$(render_env) EXT_LIB='$(call ext_lib,native)' sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ \
 	    $(patch_events)

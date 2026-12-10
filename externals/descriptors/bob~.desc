@@ -1,7 +1,7 @@
 class              bob~
 setup              bob_tilde_setup
 library            pd-extra f009fd8d  extra/bob~/bob~.c  sha256 c613a6feb27c2961e34a5dfa03ab726eb9295c45c30f0564f933ad43a7ee1c98  licence BSD-3
-pd                 0.56-5 f009fd8d  shim 1
+pd                 0.56-5 f009fd8d  extrt 1
 creation           (none)
 inlets             s s s
 outlets            s

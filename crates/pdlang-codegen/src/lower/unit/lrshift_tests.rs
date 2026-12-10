@@ -108,12 +108,15 @@ fn render(text: &str, mode: CompatMode, n: usize) -> Vec<f32> {
     // The box is still one of the patch's C external instances, created at init (its number is shared with the queue's
     // `ExtCall`), but nothing performs it: the region runs the emitted kernel.
     let ir = m.print_to_string().to_string();
-    assert!(!ir.contains("@pdlang_ext_perform("), "the shim performs it");
+    assert!(
+        !ir.contains("@pdlang_ext_perform("),
+        "the externals runtime performs it"
+    );
     let ee = m
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit");
-    // The shim's entries that create it, which the JIT does not link: each a no-op here.
-    extern "C" fn shim_stub() -> i32 {
+    // The runtime's entries that create it, which the JIT does not link: each a no-op here.
+    extern "C" fn extrt_stub() -> i32 {
         0
     }
     for f in m.get_functions() {
@@ -121,7 +124,7 @@ fn render(text: &str, mode: CompatMode, n: usize) -> Vec<f32> {
         if f.count_basic_blocks() == 0
             && (name.starts_with("pdlang_ext_") || name.ends_with("_setup"))
         {
-            ee.add_global_mapping(&f, shim_stub as *const () as usize);
+            ee.add_global_mapping(&f, extrt_stub as *const () as usize);
         }
     }
     type SizeFn = unsafe extern "C" fn() -> i32;

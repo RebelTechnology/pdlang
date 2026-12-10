@@ -2460,9 +2460,9 @@ fn a_float_into_a_right_inlet_compiles_in_the_pd_modes_and_hvcc_mode_refuses_the
     assert!(err.contains("unknown object class 'pfxdrive~'"), "{}", err);
 }
 
-/// A list of 256 floats (the shim's call buffer) from a message box into a loaded control class with a list method
+/// A list of 256 floats (the externals runtime's call buffer) from a message box into a loaded control class with a list method
 /// (`pfxmaximum`) compiles in the pd modes; one of 257 is refused at build time naming the class and the cap: a
-/// control class's list never reaches the shim truncated.
+/// control class's list never reaches the runtime truncated.
 #[test]
 fn a_list_of_256_floats_into_a_loaded_control_class_compiles_and_257_is_refused() {
     let d = Dir::new("ext_control_list_cap");
@@ -2725,13 +2725,13 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
 }
 
-/// The header of a patch with externals gives the shim's pools for its boxes (`ExtClass::shim_pools`), the lines
+/// The header of a patch with externals gives the runtime's pools for its boxes (`ExtClass::extrt_pools`), the lines
 /// `externals/build.sh --pools-from` reads. The `avg~` reproducer of the OWL2 stack measurement (pdlang-cyclone
 /// `tests/lib/pextlib_a_avg_phasor.pd`, with the fixture `pfxavg~`, whose descriptor has `avg~`'s pools): one class of
 /// 64 bytes, no heap. A patch of three classes in four boxes: sums of the heaps (`choice`'s 16 + 16384), the structs and
 /// the outlets, counts of the classes and boxes, the largest method table and signal count of one class.
 #[test]
-fn the_header_of_a_patch_with_externals_gives_the_shims_pools() {
+fn the_header_of_a_patch_with_externals_gives_the_runtimes_pools() {
     let d = Dir::new("header_ext_pools");
     let avg = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 dac~;\n#X obj 30 110 pfxavg~;\n\
 #X obj 30 150 sig~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
@@ -2742,8 +2742,8 @@ fn the_header_of_a_patch_with_externals_gives_the_shims_pools() {
 #X connect 4 0 5 0;\n#X connect 5 0 1 0;\n";
     let pools = |p: &str, values: [u64; 8]| {
         let names = [
-            "PDSHIM_HEAP_BYTES",
-            "PDSHIM_OBJ_BYTES",
+            "EXTRT_HEAP_BYTES",
+            "EXTRT_OBJ_BYTES",
             "MAX_CLASSES",
             "MAX_METHODS",
             "MAX_INST",
@@ -2757,12 +2757,12 @@ fn the_header_of_a_patch_with_externals_gives_the_shims_pools() {
             .map(|(n, v)| format!("#define PDLANG_EXT_POOL_{} {}\n", n, v))
             .collect();
         format!(
-            "/* The shim's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --shim-only --pools-from <this header>` builds the shim with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n{}\n",
+            "/* The externals runtime's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the runtime with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n{}\n",
             p, lines
         )
     };
     // one `bob~` (176 B, six table methods, three signal inlets, two of them `inlet_new`'s, and a signal outlet): the pools
-    // `tests/tools/extlib.sh` builds `externals/test_pdshim_init.c` with
+    // `tests/tools/extlib.sh` builds `externals/test_extrt_init.c` with
     let bob = sig_box_patch("bob~");
     for (stem, text, want) in [
         ("avg", avg, [16, 64, 1, 2, 1, 1, 1, 1]),

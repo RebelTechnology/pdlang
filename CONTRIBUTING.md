@@ -70,28 +70,28 @@ does not start (`libpython3.14.so.1.0` is missing), and `ci/container.sh` adds n
   `main_entry` thread joins the compile thread, whose frames show where the
   compiler is), the image's libc frames are bare addresses (the host does not see
   the container's libraries), and it exits 1 for those.
-- A crash in an external through the shim (`externals/shim/pdshim.c`, as the
+- A crash in an external through the externals runtime (`externals/extrt/extrt.c`, as the
   descriptor generator `harness/ext_descgen.py` runs it): build the generator's
-  driver `harness/ext_descgen_driver.c`, the shim and the external with
+  driver `harness/ext_descgen_driver.c`, the runtime and the external with
   AddressSanitizer, the flags `harness/ext_descgen.py` `build_class` uses plus
   `-g -O1 -fsanitize=address -fno-omit-frame-pointer` on each compile and
   `-fsanitize=address` on the link, all inside the image (`ci/container.sh run sh
   <script>`, from the worktree root):
 
       SAN="-g -O1 -fsanitize=address -fno-omit-frame-pointer"
-      cc -std=c99 $SAN -Wall -DPDSHIM_DESCRIBE -I externals/include -c externals/shim/pdshim.c -o shim.o
+      cc -std=c99 $SAN -Wall -DEXTRT_DESCRIBE -I externals/include -c externals/extrt/extrt.c -o extrt.o
       cc $SAN -w -DPD -Dmalloc=pdlang_ext_malloc -Dcalloc=pdlang_ext_calloc -Drealloc=pdlang_ext_realloc \
         -Dfree=pdlang_ext_free -I externals/include -c <external.c> -o ext.o
-      cc -std=c99 $SAN -Wall -I externals/include -DPDSHIM_DESCRIBE "-DDRV_SETUPS=X(<name>_setup)" \
+      cc -std=c99 $SAN -Wall -I externals/include -DEXTRT_DESCRIBE "-DDRV_SETUPS=X(<name>_setup)" \
         -c harness/ext_descgen_driver.c -o drv.o
-      cc -fsanitize=address drv.o ext.o shim.o -lm -o drv
+      cc -fsanitize=address drv.o ext.o extrt.o -lm -o drv
       printf 'reset 48000 64 0\nsetup\nnew <class>\n' | ./drv
 
   (the driver's script commands: its header). A crash prints ASan's report with
-  each frame's file and line, the external's, the shim's and the driver's (an
+  each frame's file and line, the external's, the runtime's and the driver's (an
   external that calls `gensym(NULL)` from its constructor: `#1 gensym
-  externals/shim/pdshim.c:628`, `#2 <class>_new <external.c>:<line>`, `#3 call_new
-  externals/shim/pdshim.c`, ..., `main harness/ext_descgen_driver.c`).
+  externals/extrt/extrt.c:628`, `#2 <class>_new <external.c>:<line>`, `#3 call_new
+  externals/extrt/extrt.c`, ..., `main harness/ext_descgen_driver.c`).
 
 ## Test
 

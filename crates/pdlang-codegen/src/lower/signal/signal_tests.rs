@@ -938,7 +938,7 @@ fn predicates_agree_with_lowers_tables() {
 const COSH_DESC: &str = "class              cosh~\n\
 setup              cosh_tilde_setup\n\
 library            else ea4610c  Source/Audio/cosh~.c  sha256 0  licence WTFPL\n\
-pd                 0.56-5 f009fd8d  shim 1\n\
+pd                 0.56-5 f009fd8d  extrt 1\n\
 creation           (none)\n\
 inlets             s\n\
 outlets            s\n\
@@ -979,8 +979,8 @@ fn ext_path_ir(obj: &str, mode: CompatMode, names: &[&str]) -> String {
 }
 
 /// Pd loads an external for a class it does not have built in: in libpd / pdlang mode a bare `cosh~` whose
-/// descriptor is on `--ext-path` is that external (the shim's `perform` and `dsp`, no `coshf`), while
-/// `cyclone/cosh~` and hvcc mode keep cyclone's kernel (one `coshf` call, no shim entry).
+/// descriptor is on `--ext-path` is that external (the externals runtime's `perform` and `dsp`, no `coshf`), while
+/// `cyclone/cosh~` and hvcc mode keep cyclone's kernel (one `coshf` call, no runtime entry).
 #[test]
 fn an_ext_path_descriptor_of_a_cyclone_kernel_name_is_the_external_in_the_pd_modes() {
     // hvcc mode loads no descriptor (`compile::with_ext_path`): first, so the process registry is still empty
