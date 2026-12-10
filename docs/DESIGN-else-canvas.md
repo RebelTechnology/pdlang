@@ -14,7 +14,8 @@ Measured basis: the box census below, three scripts (`boxes.py`: one row per box
 where its output goes; `shapes.py`: the rows grouped into shapes and counted; `classes.py`: every ELSE class the
 Merda modules use and its state in pdlang-else), run together by `run.sh`, kept with this design's measurements
 outside the tree (AGENTS.md section 3). They read ELSE's abstractions and C read-only from the host checkout
-`/work/pd-libs/pd-else` at ea4610c (not in the container; no committed file quotes a box)
+`/work/pd-libs/pd-else` at ea4610c (not in the container; the forms below are generalised,
+no box is quoted)
 and pdlang-else's descriptors at 2155e7d. The targets are the census's 126 patches (ELSE `Abstractions/Audio` and
 `Abstractions/Merda/Modules`, help files left out) and the 8 ELSE abstractions they instantiate that are no target
 (`midi.learn`, `presets`, `count`, `dir`, `keypress`, `midi2note`, `ms2samps`, `samps2ms`). Pd's source is cited at
@@ -74,27 +75,27 @@ module's shape counts once per module, the `Learn` unit once per knob: 105 knobs
 
 | Class | Shape | Boxes | Files | Fed by | Depth | Output to |
 |---|---|---|---|---|---|---|
-| `dollsym` | D1 preset counter name | 23 | 23 | `[symbol <mod>-id_\$0]` (escaped) at load (`loadbanger 2`) | 1 | a nameless `[value]`'s name inlet |
-| | D2 preset name | 23 | 23 | `[makefilename \$0-<mod>-%d]` (escaped) of that counter at load | 1 | an `outlet` -> D2's receiver name and `[name $1(` -> S1 |
-| | D3 argument name | 7 | 4 | an instance's creation argument (`args` -> `route`) or `[symbol sample_\$0]`, at load | 1 | a message box (`set $1`, `all set $1`), `[s $0-name]`, `[t b s]` |
-| | D4 run-time symbol | 3 | 2 | a symbol from an inlet (presets.pd's target names, midi.learn's `set <name>`) | 1 | `[set $1(` -> ELSE `retrieve`; `[s $0-send]` |
-| `receiver` | R1 preset receiver | 23 | 23 | D2's symbol, once, at load | 0 | `[route list]` -> `dispatch`, and the preset `var` (V1) |
-| | R2 learn command | 210 | 22 | `[format $0-%s-learn]` / `-forget` of the knob's constant symbol at load | 0 | `[t b b]` (the learn / forget sequence) |
-| | R3 local bus | 420 | 22 | nothing: `[receiver -local sym]`, a creation name | 0 | `[symbol]`'s right inlet, `[format $0-set-%s]`, savestate sub-patches |
-| | R4 learner | 105 | 22 | `learn` / `forget` / `deactivate` (via `changed`, `r $0-deactivate`) and a saved name (savestate) | 1 | `[rescale]` -> the knob's `set`; learn outlet -> `[route2 none]` |
-| | R5 presets bus | 1 | 1 | nothing: `[receiver 1 \$0-presets]` (escaped), a creation name | 1 | `[route name]` |
-| `sender` | S1 presets sender | 23 | 23 | `[name $1(` of D2's symbol, at load | 1 | `\$0-presets` (escaped): R5 of the parent's `presets.m` |
-| | S2 local bus | 105 | 22 | the knob's constant `[symbol <knob>]` at `loadbanger -init` | 0 | `-local sym`: the unit's four R3 |
-| `var` | V1 preset values | 23 | 23 | R1 (a bang reads, a list writes) | — | nothing (a read's list goes back by the presets bus) |
+| `dollsym` | D1 preset counter name | 23 | 23 | a constant symbol box holding the module's prefix and an escaped `$0`, at load | 1 | a nameless `value`'s name inlet |
+| | D2 preset name | 23 | 23 | a `makefilename` of an escaped `$0`, the module's name and the counter, at load | 1 | an outlet: R1's name, and a `name` message into S1 |
+| | D3 argument name | 7 | 4 | an instance's creation argument (`args` through `route`) or a constant symbol with an escaped `$0`, at load | 1 | a message box, a named send, a `trigger` |
+| | D4 run-time symbol | 3 | 2 | a symbol from an inlet (presets' target names, midi.learn's `set` method) | 1 | a message box into ELSE's `retrieve`; a named send |
+| `receiver` | R1 preset receiver | 23 | 23 | D2's symbol, once, at load | 0 | a `route list` into ELSE's `dispatch`, and V1 |
+| | R2 learn command | 210 | 22 | F1's symbol, once, at load | 0 | a `trigger` (the learn / forget sequence) |
+| | R3 local bus | 420 | 22 | nothing: `-local` and a constant name | 0 | a `symbol` box's right inlet, F2, savestate sub-patches |
+| | R4 learner | 105 | 22 | `learn` / `forget` / `deactivate` (through ELSE's `changed` and a named receive) and a saved name (savestate) | 1 | ELSE's `rescale`, then the knob's `set`; its learn outlet into T1 |
+| | R5 presets bus | 1 | 1 | nothing: a constant name with an escaped `$0` | 1 | a `route` |
+| `sender` | S1 presets sender | 23 | 23 | a `name` message of D2's symbol, at load | 1 | a constant name with an escaped `$0`: R5 of the parent's `presets.m` |
+| | S2 local bus | 105 | 22 | the knob's constant symbol at `loadbanger -init` | 0 | `-local` and R3's name: the unit's four R3 |
+| `var` | V1 preset values | 23 | 23 | R1 (a bang reads, a list writes) | — | nothing (no outlet connection) |
 | | V2 savestate values | 22 | 22 | `savestate`'s save outlet (a bang) | — | `savestate` |
-| | V3 other | 16 | 5 | `t b f`, `r $0-from-savestate`, `route bang` / `loadbang`, a message | — | `dispatch`, `list prepend`, `t l b`, ... |
-| `format` | F1 learn names | 210 | 22 | the knob's constant symbol at load | — | R2's name |
-| | F2 set name | 105 | 22 | R3's symbol at load | — | a nameless `[s]`'s name inlet |
-| | F3 saved names | 210 | 22 | a savestate sub-patch's inlet (the learned or saved name) | — | `route x`, `list prepend` |
-| | F4 number display | 81 | 17 | a run-time float (`%.Nf`, `%.Ng`, `%g`, `%s%d`) | — | a GUI's `set $1`, an outlet |
+| | V3 other | 16 | 5 | a `trigger`, a named receive, `route bang` / `loadbang`, a message box | — | ELSE's `dispatch`, `list prepend`, a `trigger` |
+| `format` | F1 learn names | 210 | 22 | the knob's constant symbol at load (a `$0` prefix, `%s` and a suffix) | — | R2's name |
+| | F2 set name | 105 | 22 | R3's symbol at load | — | a nameless `s`'s name inlet |
+| | F3 saved names | 210 | 22 | a savestate sub-patch's inlet (the learned or saved name) | — | a `route`, `list prepend` |
+| | F4 number display | 81 | 17 | a run-time float (`%f` / `%g` conversions, a `%s%d` pair) | — | a GUI's `set` message, an outlet |
 | | F5 other | 5 | 4 | a file path, a button's send name | — | |
-| `canvas.edit` | C1 edit mode | 25 | 25 | nothing | 1 | `[== 0]` / `[!= 0]` (a GUI's collapse logic) |
-| `route2` | T1 learned name | 105 | 22 | R4's learn outlet (`symbol <name>` or `none`) | — | the knob's saved-name path |
+| `canvas.edit` | C1 edit mode | 25 | 25 | nothing | 1 | a comparison with 0 (a GUI's collapse logic) |
+| `route2` | T1 learned name | 105 | 22 | R4's learn outlet (a symbol, or `none`) | — | the knob's saved-name path |
 | | T2 other | 13 | 5 | | — | |
 | `hot` | H1 | 80 | 27 | (no canvas read) | — | |
 
@@ -118,7 +119,7 @@ is a line of `run.sh`'s `sums.txt`; the four classes and `canvas.edit` hold 1,02
 - **Not names**: F4 (81, numbers formatted for a GUI label), F5 (5), T1 / T2, H1.
 
 So the first hypothesis holds with a correction: the modules' names are load-time but for the learner; the
-`[name $1(` message goes into the presets `sender` (S1) as data for `presets.m`, not into a `receiver`. The one
+`name` message goes into the presets `sender` (S1) as data for `presets.m`, not into a `receiver`. The one
 receiver re-bound at run time is R4. The second holds: `[dollsym 1]` in a module at a user patch's top level names
 the user patch's root (`$0` 1001 in pdlang's numbering), through `canvas_getrootfor`'s walk above.
 
@@ -130,7 +131,7 @@ modules: `button`, `canvas.edit`, `canvas.setname`, `dollsym`, `receiver`, `sele
 `sender`, `var` 23; `bend.in`, `changed`, `ctl.in`, `format`, `note.in`, `pgm.in`, `ptouch.in`, `touch.in` 22 (the
 MIDI inputs through `midi.learn`); `hot` 18; `slice` 12; ... And vanilla `savestate`, excluded by
 docs/VANILLA-SCOPE.md ("needs the Pd editor"): 245 boxes in 30 files (every module's `init-savestate` and two per
-Learn knob). `canvas.setname` (35 boxes in 33 files, `$0-m 2` in every module) names the module's owner canvas so
+Learn knob). `canvas.setname` (35 boxes in 33 files, a `$0` name at depth 2 in every module) names the module's owner canvas so
 `goprect`, `dirty`, `vis` and `donecanvasdialog` messages reach it: GUI state only under libpd. So building the four
 classes makes no module compile: each step's check is the census's rows of its class, and the modules' remaining
 blockers are counted by the same re-run (section 3).
@@ -242,14 +243,17 @@ are finite anyway. (c) keeps ELSE's C out of the shipping path for these classes
 the queue's built name machinery, and costs no ctx for 924 of the 1,029 boxes (all but the learners).
 
 The steps, in order; each is one Worker task of about 100-150 tool calls in pdlang (and pdlang-else for its rows
-and `LOWERED_BY_PDLANG`). Every step's census check is the census README's two `harness/blockers.py` commands
-re-run on the step's release build, its class's "blockers by class" rows compared with the previous run (the
-compare script beside the census results); the hvcc-mode irdiff is `differing=0` in every step.
+and `LOWERED_BY_PDLANG`). Every step's census check is the ELSE census re-run on the step's release build and on
+its base's, over a flat copy of ELSE's abstractions (`OUT/flat`, `OUT/lib/else`) and both externals repos'
+descriptors: `ci/container.sh run python3 harness/blockers.py <the 126 targets in OUT/flat> -I OUT/lib --mode
+pdlang --bin "<pdlang> --ext-path=OUT/desc_else --ext-path=OUT/desc_cyc" --max 20 --timeout 60 --err-width 0
+--json OUT/blk.json`, the two "blockers by class" tables compared class by class; the hvcc-mode irdiff is
+`differing=0` in every step.
 
 | Step | Outcome | Files | Acceptance check |
 |---|---|---|---|
 | E1 `var`, `canvas.edit` | V1-V3 (61) and C1 (25) lowered by the loader: `var` to its `[value]` sub-patch, `canvas.edit` to `[loadbang]` -> `[0(`; refused by name: a symbol or `anything` into `var`, any input into `canvas.edit` but a bang | `crates/pdlang-front/src/pdtree/` (a new `elsevar.rs`), pdlang-else `scripts/gen_suite.py`, `tests/pd/pel_*` | pdlang-else rows exact + trace in both pd modes; census: `else/var`, `else/canvas.edit` rows 0 |
-| E2 the canvas environment; creation names | instance frames carry `$0`; `receiver` / `sender` with creation names only (depth, `-local`, two names) become `[r]` / `[s]` (R3, R5, S1, S2: 549 boxes), the sender's ping dropped where no learner exists; refused by name: a fed `receiver`, a fed sender name inlet, a ping a learner could take (until E5) | `pdtree/elseargs.rs`, a new `pdtree/elsenames.rs`, `control/dollsym.rs`; pdlang-else rows | rows of each depth (0, 1, past the root) and `-local` in two instances; census: `else/sender` rows 0 |
+| E2 the canvas environment; creation names | instance frames carry `$0`; `receiver` / `sender` with creation names only (depth, `-local`, two names) become `[r]` / `[s]` (R3, R5, S1, S2: 549 boxes), the sender's ping dropped where no learner exists; refused by name: a fed `receiver`, a fed sender name inlet, a ping a learner could take (until E6) | `pdtree/elseargs.rs`, a new `pdtree/elsenames.rs`, `control/dollsym.rs`; pdlang-else rows | rows of each depth (0, 1, past the root) and `-local` in two instances; census: `else/sender` rows 0 |
 | E3 `dollsym` | a control-layer primitive carrying its walked root's frame: a constant input a constant symbol on the static schedule, a run-time id from a finite set a rodata lookup of realised ids (DESIGN-symbols.md section 2's dollar-symbol row), `bang` the stored id (D1-D4: 56) | `control/dollsym.rs`, `control/symvals.rs`; pdlang-else rows | rows of a constant, a load-time `makefilename` and a `sel`-chosen symbol; census: `else/dollsym` rows 0 |
 | E4 `format` over symbols | `%s` / `%d` of constants and finite ids formatted at compile time as `makefilename`'s (F1-F3: 525); F4 / F5 refused by name (a run-time float format, a path) | a new `control/elseformat.rs` beside `control/makefilename.rs`; pdlang-else rows | glibc-pinned rows as `makefilename`'s; census: `else/format` rows only F4 / F5 |
 | E5 names set by a message | the re-bindable receive (a nameless `[v]`'s shared name, a `receiver`'s `symbol` / two-name list / `clear` / `bang`), the load-time fold (R1, R2, D1's `value`, F2's `s`) | `control/symvals.rs`, `control/plan.rs` (the fold's bind serial), `control/qsim.rs` | `vanobj.mk` probes of the fold and of a run-time re-bind's bus order vs libpd; census: `else/receiver` rows only R4 |
@@ -262,10 +266,13 @@ names come from them); E6 needs E5. The Learn unit's `savestate` boxes and `canv
 ## 4. Open questions for the operator
 
 - **Q1 `savestate`.** Every module holds `savestate` (245 boxes in 30 files), excluded by docs/VANILLA-SCOPE.md.
-  Under libpd its save outlet never fires (no editor saves) and at load it outputs the instance's saved lists, which
-  a compiled patch holds as constants. Options: (a) keep it excluded (no module builds); (b) lower it as a load-time
-  replay of the instance's saved lists with a save outlet that never fires and a store with no effect, a listed
-  deviation. Recommendation: (b), as a step after E6, because no module compiles without it.
+  Its bang outlet fires only when the parent patch is saved (`savestate_doit`, src/g_readwrite.c:41-46), which no
+  editor does under libpd; its list outlet sends each `#A saved` record that follows the instance's box in the parent
+  file, as the file is read, before any `loadbang` (`canvas_saved`, :78-86): constants of the compiled patch. A list
+  sent to it when no save runs is Pd's post `savestate: ignoring message sent when not saving parent` (:52-61).
+  Options: (a) keep it excluded (no module builds); (b) lower it as that read-time replay of the instance's saved
+  records, a bang outlet that never fires and the post for a list. Recommendation: (b), as a step after E6, because
+  no module compiles without it.
 - **Q2 canvas names.** `canvas.setname` (35 boxes) and the vanilla `pd-<name>` sends carry canvas methods
   (`goprect`, `vis`, `dirty`, `donecanvasdialog`) that change only GUI state under libpd. Options: (a) refuse them;
   (b) drop those methods with a warning (as `click` is dropped), refusing every editing method (`obj`, `connect`,
