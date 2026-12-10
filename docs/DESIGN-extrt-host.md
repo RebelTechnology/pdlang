@@ -1,0 +1,350 @@
+# Design: the C externals runtime's memory from the host, and the runtime in the patch object
+
+The C externals runtime (`externals/extrt/extrt.c`, built into `libpdlang_extrt.a`; its compile-time sizes are
+`EXTRT_*` and `MAX_*` macros; the descriptor's `pd` line ends `extrt 1`) is the hand-written C that implements the part of
+Pd's `m_pd.h` a compiled external calls. Two things about it are this design's subject:
+
+- **Its memory.** Every allocation an external makes (`getbytes`, its own `malloc`, `pd_new`'s instance struct, a class
+  setup's cached table) comes from fixed static arrays in the runtime, not from memory the host gives, as the host
+  gives the ctx blocks (docs/DESIGN-memory.md, docs/STATE-ABI.md "Blocks").
+- **Where it lives.** It is a separate library that each host builds per target and links after the class libraries,
+  with nothing that checks it matches the compiler that built the patch.
+
+Section 1 measures today's model, section 2 sets out the options for host-provided memory, section 3 the options for
+carrying the runtime in the patch object, and section 4 gives the recommendation and its build steps. Every size below is
+a measurement, made in the pinned image with `externals/build.sh`'s flags for each target. The two measurement scripts
+(`measure.sh`, `measure2.sh`, with the helpers `sizes.c` and `hoststub.c`) and their logs are kept with this design's
+evidence, outside the tree. Their numbered sections are cited as "(m1)" ... "(m6)". The code read is the tree before the rename, where the file is `externals/shim/pdshim.c`, the
+macros are `PDSHIM_*` and the library is `libpdlang_shim.a`. Line numbers below are that file's.
+
+## 1. Today, measured
+
+### 1.1 The state: `S` and `K`
+
+The runtime's whole state is two statics: `static struct shim S` (pdshim.c:140-161: the heap, the object pool and the
+class, method, symbol, instance, let and clock tables) and `static struct keep K` (:168-174: the setup pool, outside `S`
+so that a reset keeps it). Their sizes are fixed when the runtime is compiled: the `#ifndef` defaults at :35-86, and for
+the arm library the `-D` flags of `externals/build.sh` :142-145.
+
+| Target (build) | `S` | `K` | object `.bss` (or wasm DATA) | Command |
+|---|---|---|---|---|
+| native (defaults) | 9,593,808 B | 1,049,632 B | 10,643,508 B | (m1) `nm -S`, `size` of `obj/pdshim.o` |
+| wasm32 (defaults) | 9,534,864 B | 1,049,104 B | DATA section 10,585,996 B | (m1) `llvm-nm -S`, `llvm-objdump -h` |
+| thumbv7em (build.sh's arm flags) | 80,784 B | 1,104 B | 81,956 B | (m1) `arm-none-eabi-nm -S`, `arm-none-eabi-size -A` |
+
+A note on the documented values: `externals/build.sh`'s comment and docs/DESIGN-externals.md 1.1a give 77,456 B for the
+arm `S` and 175,248 B (build.sh) or 9,591,504 B (DESIGN-externals.md) for the native one. Today's source measures 80,784 B
+and 9,593,808 B. The arm value is still under the 100,000 B bound that `make -C tests extlib` checks.
+
+Field by field (m5: `sizes.c` includes the runtime's source and defines one array per field, so `nm -S` prints the
+sizes for each target's flags):
+
+| Field | native | wasm32 | thumbv7em |
+|---|---|---|---|
+| `heap` | 8,388,608 | 8,388,608 | 36,864 |
+| `objpool` | 1,048,576 | 1,048,576 | 6,144 |
+| `insts` (32 instance records) | 86,784 | 51,328 | 20,608 |
+| `classes` (32 class records) | 52,480 | 34,816 | 10,240 |
+| `syms` + `symchars` | 6,144 + 4,096 | 3,072 + 4,096 | 1,536 + 1,024 |
+| `inlets` + `outlets` (64 each) | 4,096 + 2,048 | 2,304 + 1,280 | 2,304 + 1,280 |
+| `clocks` (16) | 768 | 640 | 640 |
+| one class record (`t_class`) | 1,640 | 1,088 | 320 |
+| one instance record (`inst_t`) | 2,712 | 1,604 | 644 |
+| `K.pool` + `K.rec` | 1,048,576 + 1,024 | 1,048,576 + 512 | 1,024 + 64 |
+
+The record sizes depend on the target's pointer width and on other caps (`MAX_METHODS` in a class record; `MAX_SIG`,
+`CHAIN_WORDS` and `MAX_LETS` in an instance record), so no fixed per-record size holds across targets or builds.
+
+### 1.2 The runtime's code
+
+| Target | Code | Read-only data | Command |
+|---|---|---|---|
+| native | 23,573 B (`.text*`) | 2,943 B | (m1) `size -A`, summed by section prefix |
+| wasm32 | 32,084 B (CODE section) | (in DATA) | (m1) `llvm-size -A` |
+| thumbv7em | 19,060 B (`.text*`), 138 functions, 19,018 B of code symbols | 1,522 B | (m1), (m6) |
+
+The largest arm functions (m4: `arm-none-eabi-nm -S --size-sort -t d`) are `call_meth` 2,026 B (the typed-argument
+marshalling of a method call), `vsay_as` 1,668 B (posts), `do_new` 1,388 B, `pdlang_ext_new` 792 B and `heap_alloc` 572 B.
+
+**What a patch pays.** The runtime is built with `-ffunction-sections -fdata-sections`, so a link with `--gc-sections`
+drops the functions a patch does not reach. Two thumbv7em links of a patch with `hoststub.c` (a host that calls
+`pdlang_init`, `pdlang_process` and `pdlang_ext_failed`) and the arm `libpdlang_ext.a`, measured by summing the sizes of
+the runtime's own symbols in the image (m6):
+
+| Patch | Runtime code kept | Runtime state kept |
+|---|---|---|
+| `tests/patches/externals/p250_e_lrshiftbob.pd` (`lrshift~`, `bob~`) | 39 functions, 9,684 B | `S` + `K` 81,888 B |
+| `tests/patches/externals/p259g_two_boxes.pd` (two `choice`) | 49 functions, 13,156 B | `S` + `K` 81,888 B |
+
+So a patch pays about half of the runtime's code but all of its state. The state is one array whatever the patch uses.
+
+### 1.3 The pools one patch needs
+
+`-emit-header` gives, for a patch with externals, the pools its boxes need (`ExtClass::shim_pools`,
+`crates/pdlang-control/src/control/ext.rs:1148-1163`, written by `crates/pdlang-driver/src/driver/header.rs`).
+`externals/build.sh arm <dir> --shim-only --pools-from <header>` builds the runtime with exactly those values. These are
+four patches compiled for `thumbv7em-none-eabihf`: three suite rows and one ELSE leg row (m2, m3; the headers are in the
+evidence's `headers/`):
+
+| Patch | Classes | `HEAP` | `OBJ` | `CLASSES` / `METHODS` / `INST` / `LETS` / `SIG` / `CLOCKS` | arm `S` built `--pools-from` | ctx (`PDLANG_BLOCK_0_SIZE`) |
+|---|---|---|---|---|---|---|
+| p1 `tests/patches/externals/p250_e_lrshiftbob.pd` | `lrshift~`, `bob~` | 16 | 240 | 2 / 6 / 2 / 2 / 4 / 1 | 4,176 B | 2,848 B |
+| p2 `tests/patches/externals/p259g_two_boxes.pd` | `choice` x 2 | 32,800 | 128 | 1 / 3 / 2 / 2 / 1 / 1 | 36,320 B | 1,952 B |
+| p3 pdlang-cyclone `tests/signal/p270_zb_series_trapezoid_scale_svf.pd` | `trapezoid~`, `scale~`, `svf~` | 16 | 288 | 3 / 7 / 3 / 9 / 7 / 1 | 5,680 B | 5,392 B |
+| p4 pdlang-else `tests/signal/pel_s_comb_rev.pd` | `comb.rev~` | 768,080 | 144 | 1 / 4 / 1 / 4 / 6 / 1 | 771,792 B | 2,160 B |
+
+`K` is 1,104 B in each of the four (the arm target's `EXTRT_KEEP_BYTES`: no descriptor bounds a setup's allocations, so
+`--pools-from` keeps the target's value). The patch's own state (the ctx) is the smaller part in p1 and p2: 2,848 B of
+ctx against 4,176 B of runtime state, and 1,952 B against 36,320 B. p4's runtime state, 771,792 B, does not fit the patch
+RAM of any OWL pedal (144 KiB on OWL2) at any build of the library. A host-placed block could hold it: it is load-time
+memory (the descriptor's `heap_ctor`, allocated by the constructor), which a host can put in SDRAM.
+
+### 1.4 The link model
+
+- **The module imports the runtime.** A patch with externals calls `pdlang_ext_start`, `pdlang_ext_set_heap`,
+  `pdlang_ext_setup`, `pdlang_ext_new_floats`, `pdlang_ext_dsp`, `pdlang_ext_perform`, `pdlang_ext_call_f`,
+  `pdlang_ext_set_systime`, `pdlang_ext_clock_take` and `pdlang_ext_clock_fire_f` (header.rs `EXT_IMPORTS`). The host
+  calls `pdlang_ext_set_print`, `pdlang_ext_failed` and `pdlang_ext_inert` (header.rs `EXT_HOST_BLOCK`). None of these is
+  prefixed by `--symbol-prefix`.
+- **The host builds and orders it.** Per target, from the pdlang checkout that compiled the patch:
+  `externals/build.sh <target> <dir> --shim-only`. The host links the patch object, then the class libraries, then
+  the runtime archive, in that order (docs/USER-GUIDE.md "C externals"; pdlang-cyclone `README.md` "Using the library").
+- **Nothing checks the match.** The descriptor format, the entry points and the pool sizes belong to one pdlang version.
+  A runtime of another version links without complaint. A pool too small for the patch is found only at run time, when
+  `pdlang_init` posts it and counts it in `pdlang_ext_failed()`.
+- **One process, one state.** `pdlang_init` resets `S`. Two ctxs with externals (two patches, or one patch twice) cannot
+  run at once (STATE-ABI.md "C externals as units").
+- **The module's own rule.** STATE-ABI.md lifetime rule 1: the ctx module defines no global variables. Today the
+  runtime's statics are in the separate library, so the rule holds for the patch object.
+
+### 1.5 What the externals' own C keeps process-wide
+
+An external's source keeps state in its own statics, which a link has once per program whatever the number of ctxs:
+
+- **Its class pointer**, `static t_class *x_class`, set by its setup. The vendored sources have 65 such statics in
+  pdlang-cyclone's `src/` and 230 in pdlang-else's (`grep -rn 'static t_class \*' src | wc -l`). The runtime refuses
+  `pd_new` outside a constructor (pdshim.c:827), so the pointer is read only during the setup and the constructor of a
+  `pdlang_init` that has just run that setup. In both repositories' `src/` no class compares an object's class with its
+  static (`grep -rnE '(==|!=) *[a-z_]+_class\b'`: 0 lines), and none guards its setup with an `if (!x_class)`
+  (`grep -rnE 'if *\( *!? *[a-z_]+_class *\)'`: 0 lines).
+- **A setup's cached tables.** For example, ELSE's sine and fade tables are allocated once and kept in a static. The
+  runtime serves these from `K` and keeps `K` across resets (pdshim.c:163-167), because the static survives and a later
+  setup allocates nothing.
+
+So the setup pool has process lifetime by the external's own design. Every other allocation (instance structs, heaps, a
+message's allocations) belongs to one ctx.
+
+## 2. Memory from the host: the options
+
+### 2.1 What moves and what stays
+
+The per-ctx part of `S` moves to host memory: the heap, the object pool, the instance, let and clock tables, the class
+and symbol tables, and the scalars (`sr`, `systime`, the hooks, the frame chain, the failure count). The class and symbol
+tables can move with it: each `pdlang_init` runs every setup again into a fresh table (it does so today), and 1.5 shows
+that the classes' statics are read only right after their own ctx's setup. The setup pool `K` cannot move into a ctx,
+because a ctx freed before another would leave the second ctx's class statics pointing into freed memory.
+
+### 2.2 Option M1: one externals block per ctx
+
+The compiler adds one block to the ctx's block table, `externals`, which holds the runtime's per-ctx state for this
+patch. The runtime lays it out from counts the module passes: the header, the tables (class, method, symbol, instance,
+let, clock), the object pool and the heap. Its size is the `--pools-from` state of 1.3 (p1 4,176 B, p2 36,320 B, p3 5,680 B,
+p4 771,792 B on thumbv7em). The host allocates it like any other block, and `pdlang_init` (single-tier) puts it at its
+offset in the ctx.
+
+- **Sizing.** The compiler computes the bytes from the counts it already derives (`shim_pools`) and the runtime's record
+  sizes per target (1.1: they depend on the pointer width and on caps), so the compiler and the runtime must agree on
+  the layout. Until the runtime is part of the compiler (section 3), that is a layout function mirrored in Rust, a test
+  that compares it with the runtime's own `extrt_block_bytes(counts)` on each target, and the link-time version symbol of
+  3.2 so that a mismatched library does not link.
+- **Access.** A unit's `perform` reads the heap and its object every tick, so the block is `PDLANG_ACCESS_SAMPLE`. Its
+  `per_sample` would be an estimate from the units' signal lets (no descriptor records how often a class reads its
+  memory).
+- **ABI change (STATE-ABI.md "Blocks", "C externals as units").**
+  - The block table gains one entry. This is additive: the table is data, `pdlang.h` and `PDLANG_BLOCKS_ABI` are
+    unchanged, and the new `PDLANG_BLOCK_<i>_SIZE` lines replace the `PDLANG_EXT_POOL_*` lines.
+  - The module-to-runtime calls change: `pdlang_ext_start(double sr)` becomes a start that takes the block's base and
+    the counts, and every later `pdlang_ext_*` call passes the block. These imports are declared only in the per-patch
+    header, not in `pdlang.h`, so `PDLANG_CTX_ABI` keeps its value. They are still an incompatible change for any host
+    that builds its own runtime.
+  - `externals/build.sh --pools-from` and the arm library's pool flags have no use left. `externals/ext_pool_check.sh`
+    keeps checking the caps no descriptor bounds (`MAX_SYMS`, `SYM_CHARS`, `CHAIN_WORDS`).
+
+### 2.3 Option M2: M1, with a block per large instance heap
+
+The ctx already gives a slot of 256 words (1 KiB) or more a block of its own (DESIGN-memory.md 2.1). Applied to the
+externals, each instance whose heap (`heap_ctor` for its arguments plus `heap_msg`) is 1 KiB or more gets its own block,
+named `externals <class> <k> heap`. The small heaps stay in the `externals` block. In p4 this moves `comb.rev~`'s
+768,080 B delay memory into a block the host can put in SDRAM, and leaves 771,792 − 768,080 = 3,712 B (arithmetic on the
+two measured values) in the externals block, which fits fast RAM. A heap block's access is SAMPLE for a unit or mixed
+class and CONTROL for a control class (`choice`'s templates are touched per message only).
+
+The runtime gets one heap per instance. It already knows which instance is running: `frame_inst()`, pdshim.c:479, is the
+instance of the constructor, method, `dsp` or `perform` in progress. An allocation goes to that instance's heap, and an
+allocation in a setup goes to `K`. One instance can then no longer exhaust another's heap, which is closer to the
+descriptor's per-class `heap_msg` cap than today's shared heap is. The ABI change is M1's, plus block-table entries per
+instance (additive).
+
+### 2.4 Option M3: keep the static pools, size them per patch
+
+This is today's `--pools-from`. It fits each patch's needs, but the memory stays in the patch binary's `.bss`, where the
+host cannot place it, and the state stays process-global. It answers neither placement nor two patches per process.
+There is no ABI change.
+
+### 2.5 Option M4: the host allocates at the runtime's request
+
+The runtime calls a host hook (for example `pdlang_host_alloc(bytes)`) for its pools during `pdlang_init`. This is
+consistent with the project rule that the module never allocates and the host allocates all memory, the rule that
+already lets `pdlang_host_load` allocate a table during `pdlang_init`. But the compiler knows every size at compile time,
+so a hook adds a host obligation and a failure path that the block table already avoids. A hook called at message time
+(to grow `choice`'s templates) would be allocation at run time, which the same rule forbids ("every mode stays static").
+
+### 2.6 Two patches in one process: per-ctx state
+
+The m_pd.h API has no context argument: `gensym`, `pd_new`, `getbytes`, `outlet_float` and `clock_delay` find the
+runtime's state themselves. So per-ctx state means a **current-state pointer** in the runtime. Each `pdlang_ext_*` entry
+point sets it from the block it is given and restores the caller's on return; the runtime nests calls already through an
+outlet hook (`S.frame`, pdshim.c:138, 470-478). With it:
+
+- Two ctxs with externals in one process work, one call at a time. Two threads calling two ctxs at once would race on the
+  pointer. On native it can be `_Thread_local`; wasm32 (no threads in the build) and Cortex-M (one thread) keep a plain
+  pointer. This changes lifetime rule 5 ("distinct ctxs are fully independent ... any threads") for ctxs with externals.
+- `pdlang_ext_failed()`, `pdlang_ext_inert(k)` and `pdlang_ext_set_print` read per-ctx state, so they need the ctx. They
+  become functions the module defines (prefixed under `--symbol-prefix`) that take the ctx, find the externals block
+  through its base-pointer word and call the runtime. This is a change to the host's API.
+- `K` stays process-wide (2.1), with two choices:
+  - **K1:** a static of the runtime, as today, sized per target (1,104 B on arm). It stays in the patch binary's
+    `.bss`, but it is small, and no class built for the device allocates in its setup (DESIGN-externals.md 1.1a).
+  - **K2:** a pool the host provides once per process (`pdlang_ext_set_keep(mem, bytes)`), sized by a new descriptor key
+    for the setup's allocations, which the descriptor generator can measure because it runs the setups. This is needed
+    only if a class that caches large setup tables (ELSE's sine tables on native) must stay out of the binary's `.bss`.
+- STATE-ABI.md lifetime rule 1 ("the ctx module defines no global variables") still holds for the patch object while the
+  runtime is a separate library. It no longer holds once the runtime is inside the object (section 3), because the
+  object then defines the current pointer and `K`.
+
+### 2.7 An allocation past the block
+
+- **Pd's behaviour.** `getbytes` is `calloc` and `resizebytes` is `realloc`, unbounded. On failure they post
+  `pd: getbytes() failed -- out of memory` (or `resizebytes() failed`) and return NULL (`src/m_memory.c:17-31,48-64`
+  at f009fd8d), and the external usually dereferences the NULL.
+- **A refusal (today's rule, kept).** The runtime posts once per instance (`pdlang: <class> heap full (<n> bytes
+  requested), message dropped` / `call abandoned` / `tick skipped`) and leaves the external's call by `longjmp`; the
+  instance keeps the state it had before the failing allocation (pdshim.c:481-495, 542-574; docs/DESIGN-compat.md
+  `ext-heap-cap`). With a block sized from the descriptors, only a `heap_msg` past its cap can reach this (a `choice`
+  given more `add`s than its 16 KiB holds), as today.
+- **What the project's memory rule allows.** The module never allocates, the host allocates all memory, and where Pd is
+  unbounded there is a compile-time cap whose overflow is posted once and listed as a deviation with a probe. The refusal
+  is exactly that. Pd's unbounded growth would need allocation at run time, which the rule rules out.
+
+## 3. The runtime in the patch object: the options
+
+### 3.1 The constraint that shapes every option: one m_pd.h namespace per program
+
+The class libraries call the m_pd.h API by its global names (`gensym`, `class_new`, `outlet_float`, ...), and a program
+links each class library once. So a program has exactly one definition of each API function, whatever the number of
+patch objects. Two patch objects that each carried a private, per-patch-sized copy of the runtime would define every API
+function twice, and a class library can bind to only one of them. This rules out "the runtime compiled per patch with
+the pools as constants": per-patch constants would need private copies. Under M1 or M2 the sizes reach the runtime with
+the block at run time anyway, so no constant is left to fold.
+
+### 3.2 Option R1: keep the archive, add a link-time version check
+
+The module references one undefined symbol named by the runtime's ABI version, `pdlang_extrt_abi_<N>`, and the runtime
+defines it. A runtime of another version then fails the link with `undefined reference to pdlang_extrt_abi_<N>`,
+which costs nothing at run time. The host still builds, ships and orders the archive. The ABI change is one new import,
+named in the per-patch header.
+
+### 3.3 Option R2: pdlang writes the runtime object
+
+pdlang carries the runtime per target as LLVM bitcode, built when pdlang is built, and a driver command writes it as an
+object (`pdlang -emit-extrt --target=<t> -o extrt.o`) through pdlang's own `TargetMachine`. The runtime then always
+comes from the same pdlang as the patch, with R1's symbol to check it. An object, unlike an archive, links whole and in
+any order, so link order no longer matters. A host still has one more file to make and link per program.
+
+### 3.4 Option R3: pdlang links the runtime into each patch object
+
+The driver links the runtime's bitcode into the patch's LLVM module before emission. All of it goes in one COMDAT group
+whose name carries the ABI version, `pdlang_extrt_<N>`, and the API functions keep strong external linkage. A host then
+links the patch objects and the class libraries, and nothing else:
+
+- **Several patch objects of the same pdlang** carry the same group, and the linker keeps one copy (ELF and wasm COMDAT).
+- **Patch objects of two pdlang versions** carry groups of different names that both define `gensym` as a strong symbol.
+  The link fails with a duplicate definition rather than picking one silently. This is the version check a link gets
+  for free.
+- **Mach-O has no COMDAT** (LLVM refuses a comdat for a Mach-O target). A macOS host needs the definitions weak, where
+  the linker keeps one silently, or R2's separate object.
+
+Costs and risks to measure before building it:
+
+- **Function sections.** pdlang's objects have one `.text` (a thumbv7em `p250_e_lrshiftbob.o` has `.text`, `.ARM.exidx`
+  and `.rodata.str1.1` only: `arm-none-eabi-size -A`). So a `--gc-sections` link could not drop the runtime functions a
+  patch does not reach (1.2: about half of them) unless each runtime function is emitted in its own section (a `section`
+  attribute per function in the linked module).
+- **wasm32 setjmp.** The runtime leaves a refused allocation by `longjmp`. The wasm32 library is built with
+  `-mllvm -wasm-enable-sjlj -mexception-handling -mllvm -wasm-use-legacy-eh=false` (build.sh:129). These are LLVM command-line
+  options of the backend, so pdlang's own wasm32 emission would have to set them, and they are global to the LLVM in
+  the compiler's process.
+- **Cortex-M with clang.** The arm runtime is built with `arm-none-eabi-gcc` today (`-Werror` because of a GCC-only
+  `va_arg` trap, build.sh:137-138). As bitcode it is compiled by clang against newlib's headers. The suite's thumbv7em
+  link rows, `externals/test_pdshim_fmt.c` and the cyclone and ELSE legs must show that clang's build behaves the same.
+- **libc imports.** `memset`, `memcpy`, `strcmp`, `setjmp` / `longjmp`, and on native and wasm32 `vsnprintf` become
+  imports of the patch object. Every host links a libc already.
+- **The module's globals.** The current-state pointer and `K` become globals of the patch object, which changes
+  lifetime rule 1 (2.6).
+
+### 3.5 What the project's rules allow
+
+- **The goal of a real compiler** ("an external's own perform / message methods are pre-existing compiled C that
+  pdlang links, the same as any host code; pdlang emits the call sites and host-placed state, and still generates no
+  C. The generic m_pd.h shim is hand-written C"): under R2 and R3 the runtime stays hand-written C, compiled once when
+  pdlang is built. pdlang generates no C, and "pdlang links" becomes literal. Whether linking it into the patch's own
+  object is within the goal is a reading the operator makes (decision B in section 4).
+- **AGENTS.md section 3** ("Every target is emitted through pdlang's own inkwell `TargetMachine`; clang only for
+  non-DSP shims"): the runtime is a non-DSP shim (the externals' DSP is their own C), so clang may compile it to
+  bitcode. Under R2 and R3 its machine code is then emitted by pdlang's `TargetMachine`, which keeps the first half of
+  the rule more closely than today's gcc and wasi-sdk builds do.
+- **The toolchain at pdlang build time.** Building the bitcode needs a clang of the same LLVM as pdlang's inkwell.
+  The pinned image has one: `/opt/llvm/bin/clang --version` prints 23.1.4 and `llvm-config --version` 23.1.4
+  (`Cargo.toml`: inkwell `llvm23-1`). A user who builds pdlang against an LLVM without clang has no runtime to embed.
+  This dependency is the operator's decision (decision C in section 4).
+
+## 4. Recommendation and steps
+
+**Recommendation.**
+
+1. **Memory first, with M2.** One `externals` block per ctx, plus a block per instance heap of 1 KiB or more, laid out
+   by the runtime from counts the module passes. The state is per ctx, reached through a current-state pointer. `K`
+   stays process-wide as K1. The refusal past a block is kept.
+   - This fixes the high-severity problems without touching where the runtime lives: the RAM a patch pays for in
+     `.bss` (80,784 B on arm today, whatever the patch), the placement the host cannot choose, the size a prebuilt
+     library cannot fit, and two patches per process.
+2. **Then the runtime, with R3.** R1's version symbol goes first, as M2's guard. R2's separate object remains the
+   opt-out (`-fextrt=external`) for Mach-O hosts and for builds of pdlang without clang.
+
+Steps (each one outcome; the files it changes; its check):
+
+| Step | Outcome | Files | Acceptance check |
+|---|---|---|---|
+| E1 | A runtime of another version does not link (R1) | `crates/pdlang-codegen/src/lower/unit/ext.rs` (the import in `pdlang_init`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_IMPORTS`), `externals/extrt/extrt.c`, `docs/STATE-ABI.md` | a codegen unit test: the IR of a patch with externals references `pdlang_extrt_abi_1` and that of a patch without none does; `tests/tools/extlib.sh`: the patch linked with a runtime built `-DEXTRT_ABI=0` fails naming the symbol; the suite's externals rows and both externals legs pass |
+| E2 | The runtime's state is reached through a pointer, with no behaviour change | `externals/extrt/extrt.c` | `make -C tests extlib` (`test_*.c`), the suite's externals and `EXT_LIB` rows and `cyclone-ext` / `else-ext` pass unchanged; arm `S` of `extrt.o` within 64 B of 80,784 |
+| E3 | The runtime lays out its per-ctx state in a block it is given, and refuses a block too small by name | `externals/extrt/extrt.c`, `externals/test_extrt_init.c` (new case) | a host-given block of `extrt_block_bytes(counts)` runs `bob~` with nothing posted; one 16 B smaller posts the block and its size and counts 1 in `pdlang_ext_failed()` |
+| E4 | The compiler emits the `externals` block (M1) and passes it on every `pdlang_ext_*` call; the static pools and `--pools-from` go | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-codegen/src/lower/rt.rs` (the block), `crates/pdlang-control/src/control/ext.rs` (`shim_pools` to a layout in bytes per target), `crates/pdlang-driver/src/driver/header.rs`, `externals/extrt/extrt.c`, `externals/build.sh`, `externals/ext_pool_check.sh`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/DESIGN-externals.md` 1.1a, `docs/USER-GUIDE.md` | the compiler's block size equals the runtime's `extrt_block_bytes` on native, wasm32 and thumbv7em for p1-p4 of 1.3; arm `.bss` of `extrt.o` under 2,048 B (the pointer, `K`, the builtin symbols); `examples/check_example.py` renders a patch with externals flat and with placed blocks bit for bit equal; the suite (`tests` leg), both externals legs and `plibpd-gate` pass; the hvcc-mode irdiff `differing=0` |
+| E5 | Each instance heap of 1 KiB or more is a block of its own (M2) | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `externals/extrt/extrt.c` (a heap per instance), `docs/STATE-ABI.md` | p4's block table lists a heap block of 768,080 B and an `externals` block of about 3.7 KB; `pel_s_comb_rev` renders the same with that block placed apart; the `ext-heap-cap` probe posts and drops as before |
+| E6 | Two ctxs with externals run in one process | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
+| E7 | Measured: the runtime as bitcode linked into a module works on each target | none in the tree: a scratch spike (or `research/extrt-embed/`) | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |
+| E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
+| E9 | Hosts link a patch with externals as any other patch plus its class libraries | `docs/USER-GUIDE.md`, `tests/tools/render.sh`, `harness/plibpd.py` (`ext_link_objects`), `tests/tools/extlib.sh`, pdlang-cyclone and pdlang-else `README.md` and `Makefile` | the suite's `EXT_LIB` rows, `cyclone-ext`, `else-ext` and `plibpd-gate` pass with link lines that name no runtime library |
+
+Each step depends on the one before it, except E7, which may run at any time. E1 to E5 need no decision: they change no
+`pdlang.h` declaration and keep every project rule. The later steps wait for these decisions:
+
+- **A (before E6).** The host functions `pdlang_ext_failed`, `pdlang_ext_inert` and `pdlang_ext_set_print` take the ctx
+  and are defined by the module. A ctx with externals may not be called from two threads at once, unless the native
+  current pointer is `_Thread_local`.
+- **B (before E8).** Is linking the hand-written runtime into the patch object, from bitcode the compiler carries, within
+  the goal that pdlang links externals' compiled C and generates no C?
+- **C (before E8).** A clang of the same LLVM is needed to build pdlang with an embedded runtime. Is it required, optional
+  (without it, only `-fextrt=external`), or replaced by committed bitcode?
+- **D (before E8).** On Mach-O (no COMDAT), should a mismatch go unchecked (weak definitions), or should `-fextrt=external`
+  be the default there?
+- **Also before E8.** Lifetime rule 1 changes: a patch object with externals defines the runtime's current pointer and `K`.
