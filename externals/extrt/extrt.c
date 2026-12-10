@@ -174,14 +174,15 @@ struct extrt {
     int failed;
     /* the tables, in the block after this header in this order (extrt_layout): the heap and the object pool, the
      * clocks, the classes and their methods (class k's are `meths` from k * n.methods), the instances and their
-     * rows (inst_t), the symbols, the inlets and outlets, the symbols' characters and the instances' inlet kinds */
+     * rows (inst_t), the symbols, the inlets and outlets; then the two tables of characters, which need no alignment
+     * and so start right after the outlets, and have no pointer here: the symbols' characters (state_symchars) and
+     * the instances' inlet kinds (inst_conn) */
     unsigned char *heap, *objpool;
     struct _clock *clocks;
     t_class *classes; struct meth *meths;
     inst_t *insts; t_signal *sigs; t_inlet **fills; t_int *chains;
     t_symbol *syms;
     struct _inlet *inlets; struct _outlet *outlets;
-    char *symchars, *conns;
 };
 
 /* The alignment of a table's type, as C lays out a member of it after a char */
@@ -221,8 +222,8 @@ static size_t extrt_layout(const struct pdlang_ext_counts *n, struct extrt *s)
     size_t syms = lay(&off, ALIGN_OF(sym), n->syms, 1, sizeof(t_symbol));
     size_t inlets = lay(&off, ALIGN_OF(inlet), n->lets, 1, sizeof(struct _inlet));
     size_t outlets = lay(&off, ALIGN_OF(outlet), n->lets, 1, sizeof(struct _outlet));
-    size_t symchars = lay(&off, 1, n->sym_chars, 1, 1);
-    size_t conns = lay(&off, 1, n->inst, (size_t)n->lets + 2, 1);
+    lay(&off, 1, n->sym_chars, 1, 1);
+    lay(&off, 1, n->inst, (size_t)n->lets + 2, 1);
     lay(&off, UNIT, 0, 1, 1);
     if (s && off) {
         unsigned char *b = (unsigned char *)s;
@@ -231,7 +232,6 @@ static size_t extrt_layout(const struct pdlang_ext_counts *n, struct extrt *s)
         s->insts = (inst_t *)(b + insts); s->sigs = (t_signal *)(b + sigs); s->fills = (t_inlet **)(b + fills);
         s->chains = (t_int *)(b + chains); s->syms = (t_symbol *)(b + syms);
         s->inlets = (struct _inlet *)(b + inlets); s->outlets = (struct _outlet *)(b + outlets);
-        s->symchars = (char *)(b + symchars); s->conns = (char *)(b + conns);
     }
     return off;
 }
@@ -267,7 +267,8 @@ static struct meth *class_meths(const t_class *c) { return S.meths + (size_t)(c 
 static t_signal *inst_sig(const inst_t *in) { return S.sigs + (size_t)(in - S.insts) * S.n.sig; }
 static t_inlet **inst_fill(const inst_t *in) { return S.fills + (size_t)(in - S.insts) * S.n.sig; }
 static t_int *inst_chain(const inst_t *in) { return S.chains + (size_t)(in - S.insts) * S.n.chain_words; }
-static char *inst_conn(const inst_t *in) { return S.conns + (size_t)(in - S.insts) * ((size_t)S.n.lets + 2); }
+static char *state_symchars(void) { return (char *)(S.outlets + S.n.lets); }
+static char *inst_conn(const inst_t *in) { return state_symchars() + S.n.sym_chars + (size_t)(in - S.insts) * ((size_t)S.n.lets + 2); }
 
 /* The host's hooks (pdlang_ext_hooks, pdlang_ext_set_print): `print` with `pud`, `out` with `ud`. Process-wide, as `K`
  * is: a host sets them once, before pdlang_init, and every start, on any block, keeps them. */
@@ -818,8 +819,8 @@ t_symbol *gensym(const char *s)
         say(1, "pdlang: symbol table full, '%s' not interned", s);
         return &s_;
     }
-    memcpy(S.symchars + S.nchars, s, n);
-    S.syms[S.nsyms].s_name = S.symchars + S.nchars;
+    memcpy(state_symchars() + S.nchars, s, n);
+    S.syms[S.nsyms].s_name = state_symchars() + S.nchars;
     S.nchars += (int)n;
     return &S.syms[S.nsyms++];
 }
