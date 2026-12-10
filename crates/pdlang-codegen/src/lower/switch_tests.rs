@@ -192,14 +192,7 @@ fn a_switch_inside_a_switched_canvas_is_refused() {
 
 #[test]
 fn an_unmodelled_class_inside_is_refused() {
-    for c in [
-        "snapshot~",
-        "env~",
-        "dac~",
-        "vd~ p155v",
-        "delread4~ p155v",
-        "threshold~ 0.5 10 0.1 10",
-    ] {
+    for c in ["dac~", "vd~ p155v", "delread4~ p155v"] {
         let e = refused("", &format!("#X obj 200 60 {};\n", c), "");
         let cls = c.split(' ').next().unwrap();
         assert!(
@@ -796,5 +789,107 @@ fn a_vline_ramp_inside_freezes_while_off_and_still_ends_on_time() {
         at(479, 352.0);
         assert_eq!(l[480], 1.0, "{:?} {:?}", mode, &l[476..484]);
         assert_eq!(l[511], 1.0, "{:?}", mode);
+    }
+}
+
+/// A `pd sw` sub-patch holding `body` after its `[switch~]` (object 0), the `[inlet]` into it (object 1, the right
+/// inlet) and a left `[inlet]` (object 2): its objects 3 (a generator) and 4 (the signal -> control object, wired from
+/// object 3 and, with `bang`, from object 2) and 5 (`[outlet]`, wired from object 4). The root: `[loadbang]` starts a
+/// `[metro 1]` into the left inlet (the run-time queue route) and sends `[1(` into the switch; with `off` a `[del 5]`
+/// sends `[0(` (Pd turns the canvas off at the tick holding 5 ms, sample 192). The outlet reaches the `dac~` through
+/// a `[sig~]`, straight or, with `count`, through a `[f] x [+ 1]` counter of its bangs.
+fn sigctl_patch(body: &str, bang: bool, count: bool, off: bool) -> String {
+    let mut s = format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n\
+         #X obj 20 20 inlet;\n{}#X obj 20 100 outlet;\n#X connect 1 0 0 0;\n#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n",
+        body
+    );
+    if bang {
+        s += "#X connect 2 0 4 0;\n";
+    }
+    s += "#X restore 20 60 pd sw;\n#X obj 20 10 loadbang;\n#X obj 20 30 metro 1;\n#X msg 100 30 1;\n#X obj 160 30 del 5;\n\
+          #X msg 160 50 0;\n#X obj 20 200 sig~;\n#X obj 20 240 dac~;\n#X obj 100 150 f;\n#X obj 140 150 + 1;\n";
+    s += "#X connect 1 0 2 0;\n#X connect 2 0 0 0;\n#X connect 1 0 3 0;\n#X connect 3 0 0 1;\n#X connect 4 0 5 0;\n\
+          #X connect 5 0 0 1;\n#X connect 6 0 7 0;\n#X connect 6 0 7 1;\n";
+    if off {
+        s += "#X connect 1 0 4 0;\n";
+    }
+    if count {
+        s += "#X connect 0 0 8 0;\n#X connect 8 0 9 0;\n#X connect 9 0 8 1;\n#X connect 8 0 6 0;\n";
+    } else {
+        s += "#X connect 0 0 6 0;\n";
+    }
+    s
+}
+
+/// Render [`sigctl_patch`] with the canvas switched off at 5 ms and left on: once off, its output holds (nothing it
+/// computes reaches the `sig~` any more) where the canvas left on goes on changing.
+fn sigctl_holds_while_off(body: &str, bang: bool, count: bool) {
+    for mode in PD_MODES {
+        let off = render(&sigctl_patch(body, bang, count, true), mode, 2048, 64);
+        let on = render(&sigctl_patch(body, bang, count, false), mode, 2048, 64);
+        assert_eq!(off[..192], on[..192], "{:?}: {}", mode, body);
+        assert!(off[400] != 0.0, "{:?}: {}", mode, body);
+        assert!(
+            off[400..].iter().all(|x| *x == off[400]),
+            "{:?}: {}: {:?}",
+            mode,
+            body,
+            &off[400..420]
+        );
+        assert!(
+            on[400..].iter().any(|x| *x != on[400]),
+            "{:?}: {}",
+            mode,
+            body
+        );
+    }
+}
+
+#[test]
+fn a_snapshot_inside_keeps_its_value_while_off() {
+    // `snapshot_tilde_perform` (d_ctl.c:454-463) runs only while the canvas is on; the metro's bang still outputs the
+    // value stored by the last tick on (`snapshot_tilde_bang`, :480-483).
+    sigctl_holds_while_off(
+        "#X obj 20 40 phasor~ 1000;\n#X obj 20 60 snapshot~;\n",
+        true,
+        false,
+    );
+}
+
+#[test]
+fn an_env_inside_stops_while_off() {
+    // `env_tilde_perform` (d_ctl.c:654-690) runs only while the canvas is on: no clock, so no output, while off.
+    sigctl_holds_while_off(
+        "#X obj 20 40 phasor~ 7;\n#X obj 20 60 env~ 256 128;\n",
+        false,
+        false,
+    );
+}
+
+#[test]
+fn a_threshold_inside_stops_while_off() {
+    // `threshold_tilde_perform` (d_ctl.c:804-840) runs only while the canvas is on: no crossing, so no bang, while off.
+    sigctl_holds_while_off(
+        "#X obj 20 40 phasor~ 1000;\n#X obj 20 60 threshold~ 0.5 0 0.4 0;\n",
+        false,
+        true,
+    );
+}
+
+#[test]
+fn a_bang_source_into_a_canvas_holding_a_signal_to_control_object_is_refused() {
+    // A bang into the `switch~` would run the canvas's perform routines once, which stores or sums: state.
+    for c in ["snapshot~", "env~", "threshold~ 0.5 10 0.1 10"] {
+        let t = format!(
+            "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n\
+             #X obj 20 20 osc~ 100;\n#X obj 20 60 {};\n#X connect 1 0 0 0;\n#X connect 2 0 3 0;\n\
+             #X restore 20 60 pd sw;\n#X obj 200 20 r pin;\n#X connect 1 0 0 0;\n",
+            c
+        );
+        for mode in PD_MODES {
+            let e = lower(&t, mode).expect_err("refused");
+            assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}: {}", c, e);
+        }
     }
 }
