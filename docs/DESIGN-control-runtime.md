@@ -344,7 +344,8 @@ refused; it is measured for twenty-two, which are lifted:
   `split` / `trim` / `length`, and, in the pd modes, `symbol`** (the one constant `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`;
   the pd modes also model a named `value` / `v` and its `vcommon` on this build, section 47;
   in hvcc mode a `sel` / `select` / `route` with a symbol case or with no argument, a `pack` / `unpack` with a symbol or pointer
-  slot (in the pd modes an `unpack` symbol slot is lifted: "Symbol atoms carried by the simulation" below), and a `list` with
+  slot (in the pd modes an `unpack` symbol slot is lifted: "Symbol atoms carried by the simulation" below; so is a `pack`
+  one, section 106), and a `list` with
   a symbol creation argument or any creation argument, stay refused with their old text; the pd modes lift a symbol case and
   a `list append` / `prepend` with symbol arguments ("An abstraction's creation arguments" below) and keep the refusal of a
   `[list <symbol> ...]` whose symbol names no list function; in the pd modes a bare `sel` /
@@ -643,8 +644,8 @@ refused; it is measured for twenty-two, which are lifted:
   / `symbol` slots is lifted, so `[list foo 3( -> [unpack s 0]` puts `3` into a `sig~`. `list split` / `list length` take a
   message holding a symbol (`[list foo 3( -> [list split 1]` sends the tail `3`). Refused with their own text: an atom of another
   type than its `unpack` slot or a pointer slot (Pd posts "unpack: type mismatch"), and, as before, a symbol message into a box
-  that takes numbers (`/`, `f`, `sig~`: `pd_sym_sink_refusal`). Still refused with the old text: a `pack` symbol slot (the
-  run-time queue refuses its run-time symbol too). hvcc mode is unchanged. The run-time
+  that takes numbers (`/`, `f`, `sig~`: `pd_sym_sink_refusal`). A `pack` symbol slot is lifted too ("A loadbang-time
+  symbol on its way to a signal object", section 106). hvcc mode is unchanged. The run-time
   queue's same rules: `qsim.rs` (`tests/cases/listsel.mk`). Unit tests: `simsym_tests.rs`; rows: `tests/cases/simsym.mk`,
   `listsel.mk`'s `plsel_d_static`.
 - **An abstraction's creation arguments (the pd modes).** An abstraction given `gain 0.5` that parses its arguments at load
@@ -5956,10 +5957,11 @@ static loadbang schedule (or of a `del` dispatch it folds) and a store of the ru
 **Scope rule.** The static loadbang schedule takes every loadbang-time float (a message box, a `t`, a `value` chain
 whose inputs are loadbang-time constants, section 47) into those inlets, and the last one sent before the first DSP
 tick is the one the filter starts with. A run-time source (a `metro`, a host-fed receive) reaches the same `sig~` and
-keeps the run-time queue, which stores each float into it at its tick. What stays as it was: an inlet with a source
-that may send a word (`[symbol x(`, `[bang(`: Pd's `inlet_wrong` post, which a carrier would drop; `src_sends` names
-the word) keeps its edges, and the static schedule's refusal stands (`fbat-f81_bp13`: "a message edge into a
-signal-only object is not supported"); a `vcf~` whose creation q `sigvcf_ft1` would clamp (below 0 or above
+keeps the run-time queue, which stores each float into it at its tick. A message box of one `symbol` message wired
+into such an inlet is Pd's `inlet_wrong` post (next paragraph). What stays as it was: an inlet with another source
+that may send a word (`[bang(`, a receive whose senders send one: Pd's `inlet_wrong` post, which a carrier would drop;
+`src_sends` names the word) keeps its edges, and the static schedule's refusal stands (`fbat-f81_bp13`: "a message
+edge into a signal-only object is not supported"); a `vcf~` whose creation q `sigvcf_ft1` would clamp (below 0 or above
 `BIGFLOAT`; Pd uses it unclamped until the first q message) keeps the queue's q cells (section 35, Rule I) and the
 static text `VCF_Q_STATIC_REFUSAL`; a `lop~` cutoff beside a signal on inlet 1 is ignored as before (`pd_lop_inlets`).
 hvcc mode is unchanged. Tests: `control/desugar/filtstatic_tests.rs`, `control/desugar/sigscalar_tests.rs`; the
@@ -5967,3 +5969,32 @@ suite's `tests/cases/filtstatic.mk` (`fst_a`..`fst_d` one float into each inlet,
 `fst_g` `bp~`'s q, `fst_h` two floats into each, the later one kept, `fst_i` a `vcf~` q beside a `clear`, all on the
 static schedule; `fst_r_*` a `metro` counter into each inlet kind, on the queue), `exact` + `trace` vs libpd in both pd
 modes.
+
+**A loadbang-time symbol on its way to a signal object (the pd modes).** Two shapes build on the static schedule, as
+Pd runs them:
+- A `pack` with a symbol slot (`s` / `symbol`) whose output reaches a signal object is lifted (`is_signal_lifted_value`):
+  the simulation runs Pd's `pack` (`Sim::pd_pack`: a symbol slot starts as `symbol`, a message of the wrong type for its
+  slot is Pd's `pack_symbol: wrong type` / `inlet: expected ...` post), and what it sends goes on by the other lifted
+  classes' rules. `[symbol freq( -> [pack s f]` with `440` into its right inlet sends the list `freq 440`, which `[route
+  freq]` does not match (`route_list` compares a symbol case with the selector, `list`; src/x_connective.c at f009fd8d),
+  so the `osc~` behind it keeps 0 Hz; through `[unpack s f]` the float reaches the `osc~` and the symbol a `print`; an
+  abstraction's `[f $1]` and `[symbol $2]` into `[pack f s] -> [unpack f s]` set the float.
+- A symbol, or a selector the inlet has no method for, arriving at a signal object is dropped with Pd's console error,
+  posted as an `error:` print at that point of the schedule. A message box wired straight into the inlet is re-pointed
+  into a hidden post (`desugar::pd_filter_inlet_wrong`, `pd_sig_inlet_wrong_post`); a `symbol` message an `unpack` symbol
+  slot sends into an `osc~` / `phasor~` posts from the simulation (`Sim::send_pd_entry`). The text per inlet kind: a float
+  inlet (a `[*~ 0.1]`'s right inlet, `floatinlet_new`, src/d_arithmetic.c:128; `osc~` / `phasor~`'s phase inlet, `inlet_new(..,
+  &s_float, gensym("ft1"))`, src/d_osc.c:80 and 246; `vcf~`'s q, `hip~`'s cutoff, `bp~`'s inlets) posts `inlet: expected
+  'float' but got '<sel>'`, a secondary signal inlet (an argument-less binop's right inlet, src/d_arithmetic.c:137; `lop~`'s
+  cutoff) `inlet: expected 'signal' but got '<sel>'` (`inlet_wrong`, src/m_obj.c:84-88, from `inlet_symbol` /
+  `inlet_anything`, :143-205, or `floatinlet_class`'s anything method, :1006-1009), and the main inlet of `osc~`,
+  `phasor~`, `cos~` or a `+~` / `-~` / `*~` / `/~` / `max~` / `min~` `<class>: no method for '<sel>'` (`pd_defaultanything`,
+  src/m_class.c:298-301; a symbol reaches it through `pd_defaultsymbol`, these classes having no list method), as does a
+  filter's main inlet for a `symbol` message.
+
+Still refused: a symbol or a list that a lifted value object computes into any other signal inlet (the `sig~` the pd
+modes put in front of a message-fed inlet: `route`'s reject outlet sending `-gain 0.5` into `[*~ 1]`, "a list from
+`route` into a signal object"), a selector that is a method of the class (`[ft1 0.25(` into a lone `osc~`, above), a
+`bang` or a list into a signal inlet, and a symbol into a signal class other than those named here. hvcc mode is
+unchanged. Rows: `tests/cases/symsig.mk` (`ssg_*`, `exact` + `trace` vs libpd in both pd modes, the error lines
+included); unit tests `simpack_tests.rs`, `symroute_tests.rs`, `desugar/filtstatic_tests.rs`.
