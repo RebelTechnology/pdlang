@@ -11,6 +11,9 @@
 #    of 160,000 B (externals/test_extrt_keep.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c) on a native runtime with the arm pools
 #    (the -D flags of the arm case of externals/build.sh): no post, nothing failed; with the object pool at 128 bytes
 #    (bob~ is 176): one post reaches the hook pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert.
+#    The same calls started on a block the host gives (pdlang_ext_start_block, bob~'s counts): a block of
+#    extrt_block_bytes(counts) runs bob~ with no post and nothing failed; a block 16 bytes smaller is refused with one
+#    post naming the block's size and the size needed, pdlang_ext_failed() is 1, and nothing is written to it.
 #    The same calls, which begin with pdlang_extrt_abi_1 as pdlang_init's do, fail to link with a runtime of another ABI
 #    version (built -DEXTRT_ABI=0), the linker naming pdlang_extrt_abi_1.
 #    And on a native runtime built with a header's pools (externals/build.sh --pools-from, the lines -emit-header writes for a
@@ -94,6 +97,15 @@ for v in fits small; do
   grep -E '^(small pools: the post|test_extrt_init)' "$w/test_extrt_init_$v.log"
 done
 ok "pdlang_init with the arm pools posts nothing and fails nothing; with a 128-byte object pool bob~'s failure reaches the host's print hook and pdlang_ext_failed()"
+
+# The same calls on a block of the host's (pdlang_ext_start_block, bob~'s counts): one of extrt_block_bytes(counts) runs
+# bob~ with nothing posted; one 16 bytes smaller is refused with one post naming both sizes, counted, nothing written.
+for v in block short; do
+  "$w/test_extrt_init_fits" "$v" > "$w/test_extrt_init_$v.log" 2>&1 \
+    || { cat "$w/test_extrt_init_$v.log"; fail "the runtime on a host's block ($v) does not run bob~, or a block too small is not refused by name and counted ($w/test_extrt_init_$v.log)"; }
+  grep -E "^(bob~'s counts|block:|short: the post|test_extrt_init)" "$w/test_extrt_init_$v.log"
+done
+ok "pdlang_init's calls on a host's block of extrt_block_bytes(counts) post nothing and fail nothing; on one 16 bytes smaller the block is refused with one post, counted, nothing written"
 
 # A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_1 first, as pdlang_init of a patch with
 # externals does, so its link with a runtime built -DEXTRT_ABI=0 (which defines pdlang_extrt_abi_0 only) fails naming it.
