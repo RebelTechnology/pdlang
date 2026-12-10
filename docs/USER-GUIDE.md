@@ -339,6 +339,9 @@ for the target, and leaves it out), and runs in the build container: `ci/contain
 The header of a patch with externals has a comment block that names each class and its setup symbol and says which library
 to link, and declares the `pdlang_ext_*` entry points and setup functions the object imports (they stay out of `pdlang.h`:
 only a patch with externals links that library); a patch without externals gets no such block.
+The object also imports `pdlang_extrt_abi_1`, which only a runtime of the compiler's own entry-point version defines:
+build the library from the pdlang checkout of the compiler, since a library whose runtime has another version fails the
+link with `undefined reference to pdlang_extrt_abi_1` (a patch without externals does not reference it).
 
 Link the library after the object, with your host as in the previous section. The patch is compiled for the same target:
 
@@ -399,7 +402,7 @@ What a host must know:
 - **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
   stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its pools are smaller than
   the native and wasm32 library's (a heap of 8 MiB, 1 MiB of object structs and a 1 MiB pool for what class setups allocate): a
-  heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 77,456 B of state in
+  heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 80,784 B of state in
   all, and a 1,024-byte setup pool ([DESIGN-externals.md](DESIGN-externals.md) 1.1a, 2.2). A patch whose externals need more heap
   posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the runtime's print hook (above) and
   counts it in `pdlang_ext_failed()`.

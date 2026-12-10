@@ -14,6 +14,7 @@
 //! [`UnitInst::ext_inst`](super::UnitInst) and the `inst` of a queue `ExtCall`):
 //!
 //! ```text
+//! pdlang_extrt_abi_1()                       does nothing: the runtime's ABI version, so a runtime of another fails the link
 //! pdlang_ext_start(sr)                       a fresh runtime at the ctx's sample rate, 64-sample blocks
 //! pdlang_ext_set_heap(bytes)                 only a patch with a control class: the sum of the instances' heaps
 //! pdlang_ext_setup(<class>_setup)            once per class, in the order the instances first use them
@@ -398,6 +399,12 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
         .collect()
 }
 
+/// The runtime's ABI version symbol: `externals/extrt/extrt.c` defines `pdlang_extrt_abi_<EXTRT_ABI>`, a function that
+/// does nothing, and `pdlang_init` of a patch with externals calls this one first. A runtime of another entry-point ABI
+/// does not define it, so the host's link fails naming it (`undefined reference to pdlang_extrt_abi_1`) instead of
+/// running a runtime whose entry points or pools differ.
+pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_1";
+
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
@@ -419,6 +426,8 @@ pub(in crate::lower) fn emit_init<'ctx>(
     let ptr = ctx.ptr_type(AddressSpace::default());
     let host = |name: &str, ty: inkwell::types::FunctionType<'ctx>| host_fn(module, name, || ty);
 
+    let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
+    builder.build_call(abi, &[], "").unwrap();
     let start = host("pdlang_ext_start", voidt.fn_type(&[f64t.into()], false));
     builder
         .build_call(start, &[sr.into()], "ext.start")
@@ -696,6 +705,25 @@ mod tests {
             assert!(!module_text(src, mode)
                 .expect("lowers")
                 .contains("pdlang_ext_"));
+        }
+    }
+
+    /// A patch with externals references the runtime's ABI version symbol, called once before `pdlang_ext_start` and
+    /// declared, not defined, so a runtime of another version fails the link naming it; one without externals does not.
+    #[test]
+    fn a_patch_with_externals_references_the_runtime_abi() {
+        let none = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 dac~;\n#X connect 0 0 1 0;\n";
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(CHAIN, mode).expect("lowers");
+            assert!(ir.contains("declare void @pdlang_extrt_abi_1()"), "{}", ir);
+            assert!(!ir.contains("define void @pdlang_extrt_abi_1("));
+            let init = function(&ir, "pdlang_init_blocks");
+            assert_eq!(init.matches("call void @pdlang_extrt_abi_1()").count(), 1);
+            let abi = init.find("@pdlang_extrt_abi_1(").unwrap();
+            assert!(abi < init.find("@pdlang_ext_start(").expect("start"));
+            assert!(!module_text(none, mode)
+                .expect("lowers")
+                .contains("pdlang_extrt_abi"));
         }
     }
 

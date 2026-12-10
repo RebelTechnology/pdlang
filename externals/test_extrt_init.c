@@ -6,7 +6,7 @@
  *   ./test_extrt_init fits | small
  *
  * The program makes the calls `pdlang_init` makes for a patch of one `bob~` (crates/pdlang-codegen/src/lower/unit/ext.rs
- * `emit_init`: pdlang_ext_start, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's lets, pdlang_ext_dsp), after
+ * `emit_init`: pdlang_extrt_abi_1, pdlang_ext_start, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's lets, pdlang_ext_dsp), after
  * the host's one call before pdlang_init, pdlang_ext_set_print, with the declarations the header `-emit-header` writes for
  * such a patch (no Pd header). Then it checks what the header says a host tests:
  *  - `fits` (a runtime whose pools hold bob~, e.g. the arm library's): no post, pdlang_ext_failed() == 0, the instance not
@@ -20,6 +20,7 @@
 #include <string.h>
 
 /* the declarations of the header -emit-header writes for a patch with externals */
+void pdlang_extrt_abi_1(void);
 void pdlang_ext_start(double sr);
 int pdlang_ext_setup(void (*setup)(void));
 int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);
@@ -53,6 +54,7 @@ static int init_bob(const char *in_lets, const char *out_lets, float *peak)
     float *vecs[4] = {in0, in1, in2, out};
     int i, k;
     nlines = 0;
+    pdlang_extrt_abi_1();
     pdlang_ext_start(48000);
     pdlang_ext_setup(bob_tilde_setup);
     k = pdlang_ext_new_floats("bob~", 0, 0, in_lets, out_lets);

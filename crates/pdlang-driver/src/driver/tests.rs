@@ -2662,6 +2662,7 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         // The imports of a patch with a unit and a mixed class: the setup of each, `start`, the boxes, the vectors, the
         // per-tick call and the message call; a patch with no control external has no `set_heap`.
         for decl in [
+            "void pdlang_extrt_abi_1(void);",
             "void pdlang_ext_start(double sr);",
             "int pdlang_ext_setup(void (*setup)(void));",
             "int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
@@ -2707,6 +2708,7 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("p.h")).unwrap();
     for name in [
+        "pdlang_extrt_abi_1",
         "pdlang_ext_start",
         "pdlang_ext_set_heap",
         "pdlang_ext_setup",

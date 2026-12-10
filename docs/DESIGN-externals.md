@@ -70,8 +70,9 @@ allocate: 1.8), set when each is audited.
 
 ### 1.1a The externals runtime's pools in the Cortex-M library
 
-The runtime's whole state is one static `struct extrt` (`S` in `externals/extrt/extrt.c`): 9,591,504 B with the defaults of the native and
-wasm32 libraries (an 8 MiB heap and a 1 MiB object pool, 2.2; zero-initialised, so no file size), which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the runtime takes about 30,000 B)
+The runtime's whole state is one static `struct extrt` (`extrt_state` in `externals/extrt/extrt.c`, which the runtime reaches only
+through its current-state pointer, `S` there): 9,593,808 B with the defaults of the native library (9,534,864 B in the wasm32
+one) (an 8 MiB heap and a 1 MiB object pool, 2.2; zero-initialised, so no file size), which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the runtime takes about 30,000 B)
 cannot hold. `externals/build.sh arm` builds the runtime with smaller pools, set by `-D` (`EXTRT_HEAP_BYTES`, `EXTRT_OBJ_BYTES`,
 `MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
 64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
@@ -91,8 +92,8 @@ the heap is an information line, as below), so a class added later cannot silent
 | `EXTRT_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, outside `S`; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
 | `EXTRT_HEAP_BYTES`, the heap | 4,194,304 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
 
-With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `extrt.o`; `make -C tests extlib` fails at 100,000 B) and `K` 1,104 B,
-38 KB less than the pedal's remaining 117,000 B allow. A patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
+With these the state is 80,784 B on arm (`arm-none-eabi-nm -S` of `extrt.o`, the symbol `extrt_state`; `make -C tests extlib` fails at 100,000 B) and `K` 1,104 B,
+35 KB less than the pedal's remaining 117,000 B allow. A patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
 is not refused at compile time: `pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n>
 bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, and a `choice` that then runs out of heap drops its
 message as in 1.1. The tables of the native and wasm32 libraries and these pools hold the same gated rows: `cyclone-ext`'s and
