@@ -84,8 +84,11 @@ const SWITCH_PRINTS: &[&str] = &["print~"];
 /// (`snapshot_tilde_bang`, `:480-483`), so a bang while the canvas is off outputs the value its last tick on stored.
 /// An `env~`'s perform adds the block into its window sums and, when its period count runs out, sets the clock that
 /// outputs (`env_tilde_perform`, `:654-690`, `clock_delay(x->x_clock, 0)`): while the canvas is off its sums and its
-/// count freeze and it outputs nothing, and the first tick on again goes on with them.
-const SWITCH_SIGCTLS: &[&str] = &["snapshot~", "env~"];
+/// count freeze and it outputs nothing, and the first tick on again goes on with them. A `threshold~`'s perform spends
+/// its dead time a tick at a time and looks for a crossing, setting its clock at one (`threshold_tilde_perform`,
+/// `:804-840`): while the canvas is off its state and its dead time freeze; its messages (`set`, a float into its
+/// right inlet, `:776-794`) set its fields at once, on or off.
+const SWITCH_SIGCTLS: &[&str] = &["snapshot~", "env~", "threshold~"];
 
 /// The message-driven table writer a switched sub-patch canvas also holds. Its input is an exit of the canvas's gate
 /// keyed by the box, as a writer's, and its per-sample step (`abi.rs`, `eval/tabsig.rs` `tabw_sample`) runs only
@@ -547,8 +550,9 @@ pub(super) fn switched_print(p: &Patch, i: usize) -> Option<(usize, usize)> {
     switched_of(p, i, SWITCH_PRINTS)
 }
 
-/// The switched sub-patch canvas and its flag of node `i` when it is a `snapshot~` or `env~` ([`SWITCH_SIGCTLS`])
-/// inside one, wired or not (an unwired `env~` still counts its period only while the canvas is on).
+/// The switched sub-patch canvas and its flag of node `i` when it is a `snapshot~`, `env~` or `threshold~`
+/// ([`SWITCH_SIGCTLS`]) inside one, wired or not (an unwired `env~` still counts its period only while the canvas is
+/// on).
 pub(super) fn switched_sigctl(p: &Patch, i: usize) -> Option<(usize, usize)> {
     let n = p.node(i)?;
     if n.kind != NodeKind::Object || !SWITCH_SIGCTLS.contains(&n.name.as_str()) {
@@ -787,7 +791,9 @@ fn read_writers(
 /// writer inside it ([`SWITCH_SINKS`]) as an exit keyed by the writer, with, for a writer of [`SWITCH_HOLDS`], the
 /// read of its ring as an input (`eval.rs` `eval_gate` takes it for the exit's value while the canvas is off), and,
 /// for each receive or table reader inside it, the writer outside the canvas it reads at its own sample as an input:
-/// that writer's sources then run whether or not the canvas is on, and only once a sample.
+/// that writer's sources then run whether or not the canvas is on, and only once a sample. Each `print~`,
+/// `tabwrite~`, `catch~` and signal -> control object ([`SWITCH_SIGCTLS`]) inside it adds its input as an exit keyed
+/// by the box.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn gate_spec(
     patch: &Patch,

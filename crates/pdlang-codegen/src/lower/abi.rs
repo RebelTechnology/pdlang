@@ -861,17 +861,25 @@ pub(super) fn emit_block_loop<'ctx>(
     let pd_parts = qrt
         .filter(|q| q.pd.is_some() && blk_b.is_some() && !cut)
         .map(|q| &q.pd_tick_parts);
-    // An env~ inside a `switch~` canvas (its input is the canvas's gate) keeps its per-sample kernel, called only while
-    // the canvas is on, so every env~ and threshold~ keeps its per-sample kernel there (their clocks keep their order).
+    // An env~ or threshold~ inside a `switch~` canvas (its input is the canvas's gate) keeps its per-sample kernel,
+    // called only while the canvas is on, so every env~ and threshold~ keeps its per-sample kernel there (their clocks
+    // keep their order).
     let sc_split = pd_parts.is_some()
         && g.pd_sigctl_order
             .iter()
             .all(|s| matches!(s, SigCtl::Thr(_) | SigCtl::Env(_)))
         && qrt.is_some_and(|q| {
-            q.env_fns
+            let env_gated = q
+                .env_fns
                 .iter()
                 .enumerate()
-                .all(|(k, (n, _))| gate_flag(&g.sig_env[k], *n).is_none())
+                .any(|(k, (n, _))| gate_flag(&g.sig_env[k], *n).is_some());
+            let thr_gated = q
+                .thr_nodes
+                .iter()
+                .enumerate()
+                .any(|(k, n)| gate_flag(&g.sig_qthr[k], *n).is_some());
+            !env_gated && !thr_gated
         });
     // Each split snapshot~'s last input in the run (an entry alloca, a register after mem2reg), by snapshot~.
     let mut snap_last: Vec<(usize, PointerValue<'ctx>)> = Vec::new();
@@ -3001,17 +3009,20 @@ pub(super) fn emit_block_loop<'ctx>(
                                 }),
                             _ => ts,
                         };
-                        // An env~ inside a `switch~` canvas runs only while the canvas is on: Pd skips its perform
-                        // while off, so its window sums and its period count freeze and it sets no clock.
-                        let fl = match sc {
-                            SigCtl::Env(k) => gate_flag(&g.sig_env[k], q.env_fns[k].0).map(|fl| {
-                                eval_node(
-                                    fl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
-                                    vds, qrt, &mut cache,
-                                )
-                            }),
+                        // An env~ or threshold~ inside a `switch~` canvas runs only while the canvas is on: Pd skips
+                        // its perform while off, so an env~'s window sums and period count and a threshold~'s state
+                        // and dead time freeze, and neither sets its clock.
+                        let flag = match sc {
+                            SigCtl::Env(k) => gate_flag(&g.sig_env[k], q.env_fns[k].0),
+                            SigCtl::Thr(k) => gate_flag(&g.sig_qthr[k], q.thr_nodes[k]),
                             _ => None,
                         };
+                        let fl = flag.map(|fl| {
+                            eval_node(
+                                fl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                                qrt, &mut cache,
+                            )
+                        });
                         let call = || {
                             builder
                                 .build_call(f, &[q.base.into(), x.into(), ts.into()], "")
@@ -4608,6 +4619,7 @@ pub(super) fn emit_ctx_process<'ctx>(
             env_fns: q.env_fns.clone(),
             snap_fns: q.snap_fns.clone(),
             thr_fns: q.thr_fns.clone(),
+            thr_nodes: q.thr_nodes.clone(),
             pd_tick_parts: q.pd_tick_parts.clone(),
             tabpd_fns: q.tabpd_fns.clone(),
             bang_fns: q.bang_fns.clone(),

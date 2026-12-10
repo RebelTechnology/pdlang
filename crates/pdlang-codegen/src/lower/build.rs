@@ -1827,6 +1827,21 @@ fn bgm_tabs(
     };
     let mut sig_qthr: Vec<Option<Signal>> = Vec::new();
     for tn in qthr_nodes {
+        // A `threshold~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs` calls its
+        // kernel only while the gate's flag is on).
+        if let Some((c, flag)) = super::switch::switched_sigctl(patch, tn) {
+            let spec = super::switch::gate_spec(
+                patch,
+                c,
+                flag,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                srp,
+            )?;
+            sig_qthr.push(Some(Signal::Gate(node_key(tn), Box::new(spec))));
+            continue;
+        }
         sig_qthr.push(sc_input(
             Some(tn),
             true,
