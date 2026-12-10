@@ -157,23 +157,38 @@ fn the_later_of_two_loadbang_floats_is_set_last() {
     }
 }
 
-/// A `[symbol x(` into a coefficient inlet is Pd's `inlet_wrong` post, which a carrier would drop: the edge stays
-/// (the static schedule's refusal, `fbat-f81_bp13`), and so does a `vcf~` whose creation q `sigvcf_ft1` would clamp.
+/// A `[symbol x(` into a coefficient inlet is Pd's `inlet_wrong` post, which a carrier would drop: the edge goes to
+/// the post's hidden `[t b]` and no carrier is made; a `vcf~` whose creation q `sigvcf_ft1` would clamp keeps its edge.
 #[test]
 fn a_word_source_and_a_clamped_creation_q_keep_their_edges() {
     for mode in PD_MODES {
-        for (obj, k) in [
-            ("lop~ 1000", 1),
-            ("hip~ 1000", 1),
-            ("bp~ 1000 2", 1),
-            ("vcf~ 1", 2),
+        for (obj, k, ty) in [
+            ("lop~ 1000", 1, "signal"),
+            ("hip~ 1000", 1, "float"),
+            ("bp~ 1000 2", 1, "float"),
+            ("vcf~ 1", 2, "float"),
         ] {
             let q = desugared(&lb(obj, "symbol x", k, mode));
             assert!(new_sigs(&q).is_empty(), "{:?} {} {}", mode, obj, k);
-            assert!(q
+            let t = q
                 .edges
                 .iter()
-                .any(|e| e.src_node == 4 && e.dst_node == 0 && e.dst_inlet == k));
+                .find(|e| e.src_node == 4)
+                .map(|e| e.dst_node)
+                .expect("the box's edge");
+            let post = q
+                .edges
+                .iter()
+                .find(|e| e.src_node == t)
+                .and_then(|e| q.node(e.dst_node))
+                .expect("the post's message box");
+            assert_eq!(
+                post.body.join(" "),
+                format!("inlet: expected '{ty}' but got 'symbol'"),
+                "{:?} {}",
+                mode,
+                obj
+            );
         }
         let q = desugared(&lb("vcf~ -1", "3", 2, mode));
         assert!(new_sigs(&q).is_empty(), "{:?}", mode);

@@ -344,6 +344,22 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
             ),
         ] {
             let p = pt(&three(class, msgs, 0), mode);
+            // The pd modes run Pd's `pack` (`Sim::pd_pack`): its float inlet's post, then one output per float.
+            if mode != CompatMode::Hvcc {
+                let plan = static_plan(&p);
+                let got = if msgs[0].0 == "bang" { "bang" } else { "list" };
+                let post = plan.root_ops.iter().any(|o| {
+                    matches!(o, CtlOp::Print { label, atoms } if label == "error"
+                        && atoms.iter().map(|a| match a {
+                            MAtom::Sym(s) => s.as_str(),
+                            _ => "",
+                        }).collect::<Vec<_>>().join(" ")
+                            == format!("inlet: expected 'float' but got '{}'", got))
+                });
+                assert!(post, "{:?} {:?}: {:?}", mode, msgs, plan.root_ops);
+                assert_eq!(sig_values(&plan), [1.0, 1.0], "{:?} {:?}", mode, msgs);
+                continue;
+            }
             let e = lifted(&p).unwrap_err();
             assert!(e.contains(why), "{:?} {} {:?}: {}", mode, class, msgs, e);
             let e = ControlPlan::build(&p).unwrap_err();
@@ -372,10 +388,25 @@ fn a_message_pd_and_hvcc_differ_on_is_refused_with_its_own_text_and_the_old_text
         } else {
             assert!(sig_values(&static_plan(&p)).is_empty(), "{:?}", mode);
         }
-        // a symbol: the static schedule's message box refuses it first, and the public build keeps the old text
+        // a symbol: the static schedule's message box refuses it first, and the public build keeps the old text; in
+        // the pd modes a `pack` takes `symbol x` as Pd's `pack` does, its `pack_symbol: wrong type` posted and
+        // nothing sent (`1 x` is the lifted build's refusal of the list `1 0` into the `sig~`)
         for msg in ["symbol x", "1 x"] {
             for class in ["unpack 0 0", "pack 0 0"] {
                 let p = pt(&chain(class, msg, 0), mode);
+                if mode != CompatMode::Hvcc && class == "pack 0 0" && msg == "symbol x" {
+                    let plan = static_plan(&p);
+                    let posted = plan.root_ops.iter().any(|o| {
+                        matches!(o, CtlOp::Print { label, atoms } if label == "error"
+                            && atoms.iter().map(|a| match a {
+                                MAtom::Sym(s) => s.as_str(),
+                                _ => "",
+                            }).collect::<Vec<_>>().join(" ") == "pack_symbol: wrong type")
+                    });
+                    assert!(posted, "{:?} [{}]: {:?}", mode, msg, plan.root_ops);
+                    assert!(sig_values(&plan).is_empty(), "{:?} [{}]", mode, msg);
+                    continue;
+                }
                 assert!(lifted(&p).is_err(), "{:?} {} [{}]", mode, class, msg);
                 let e = ControlPlan::build(&p).unwrap_err();
                 let name = class.split(' ').next().unwrap();
@@ -412,6 +443,20 @@ fn a_symbol_or_pointer_slot_keeps_the_old_text() {
                 let e = lifted(&p).unwrap_err();
                 assert!(
                     e.contains(super::PD_UNPACK_TYPE_REFUSAL),
+                    "{:?}: {}",
+                    mode,
+                    e
+                );
+                let e = ControlPlan::build(&p).unwrap_err();
+                assert!(e.contains(&old_text(name, 2)), "{:?}: {}", mode, e);
+                continue;
+            }
+            // The pd modes lift a `pack` symbol slot too (Pd's `pack`): its list `1 symbol` into the `sig~` is the
+            // lifted build's refusal, and the public build keeps the old text.
+            if mode != CompatMode::Hvcc && name == "pack" {
+                let e = lifted(&p).unwrap_err();
+                assert!(
+                    e.contains("a list from `pack` into a signal object"),
                     "{:?}: {}",
                     mode,
                     e

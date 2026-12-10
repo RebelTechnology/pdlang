@@ -248,18 +248,26 @@ fn a_rejected_selector_into_f_is_pds_post() {
 }
 
 #[test]
-fn a_symbol_selector_into_a_signal_object_stays_refused() {
-    // Straight into `*~`: the message box keeps its refusal.
+fn a_symbol_selector_into_a_signal_object_is_pds_post_or_refused() {
+    // Straight into `*~ 1`'s float inlet: Pd's `inlet_wrong` post (the `ssg_selgain` row), once the driver's
+    // `drop_plain_inlet_messages_named` has re-pointed the box; the gain stays 1.
     let b = "#X obj 0 0 loadbang;\n#X msg 0 0 -gain 0.5;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 *~ 1;\n\
              #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 3 1;\n#X connect 2 0 3 0;\n\
              #X connect 3 0 4 0;\n";
     for m in PD_MODES {
-        let e = build(b, m).expect_err("refused");
-        assert!(
-            e.contains("symbol atom `-gain`: symbols other than `stop` are not supported by the static schedule"),
-            "{:?}: {}",
-            m,
-            e
+        let mut p =
+            crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, b)).expect("parses");
+        p.compat = m;
+        let (p, _) = drop_plain_inlet_messages_named(&p);
+        let p = insert_binop_vars(&p);
+        let pl = with_host_receives(Some(Vec::new()), || ControlPlan::build(&desugar_gui(&p)))
+            .unwrap_or_else(|e| panic!("{:?}: {}", m, e))
+            .expect("engaged");
+        assert_eq!(
+            prints(&pl.root_ops),
+            s(&["error: inlet: expected 'float' but got '-gain'"]),
+            "{:?}",
+            m
         );
     }
     // Through `route`'s reject outlet into `*~`: refused at the route (Pd posts "inlet: expected 'float' but got
