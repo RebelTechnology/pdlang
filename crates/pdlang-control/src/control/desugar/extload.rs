@@ -13,7 +13,8 @@
 //! the one class described so far that acts on it, ELSE's `lb` / `loadbanger` with `-init`, is lowered here to
 //! vanilla boxes before the externals are (`lower_else_lb`, which also takes its outlet count and `-fin`), and its
 //! C is not called. So are ELSE's `initmess` (on `LB_LOAD`) and `sr~` / `nyquist~` (on `LB_INIT`, which have no
-//! descriptor), first ([`elseinit`]). A connection from an outlet a C external does not have is dropped with a
+//! descriptor), first ([`elseinit`]), and before them ELSE's `message` (no descriptor, a message box) and `click`
+//! (dropped: nothing headless sends it). A connection from an outlet a C external does not have is dropped with a
 //! warning, as Pd drops it.
 mod elseinit;
 
@@ -234,7 +235,8 @@ fn has_loadbang_method(n: &Node) -> bool {
             .is_some_and(|c| c.methods.iter().any(|m| m == "loadbang"))
 }
 
-/// libpd / pdlang mode: ELSE's `lb` / `loadbanger` lowered to vanilla boxes ([`lower_else_lb`]), a connection from
+/// libpd / pdlang mode: ELSE's `click` dropped and its `message`, `initmess`, `sr~` / `nyquist~` ([`elseinit`]) and
+/// `lb` / `loadbanger` lowered to vanilla boxes ([`lower_else_lb`]), a connection from
 /// an outlet a C external lacks dropped ([`drop_missing_ext_outlets`]), then each lowered C external with a
 /// `loadbang` method gets its load-time call (module doc). A patch with none of these, and hvcc mode (which loads
 /// no descriptor), is returned unchanged.
@@ -242,6 +244,20 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
     if p.compat.follows_hvcc() {
         return p.clone();
     }
+    let clicked;
+    let p = if p.nodes.iter().any(super::super::ext_q::is_else_click) {
+        clicked = elseinit::lower_else_click(p);
+        &clicked
+    } else {
+        p
+    };
+    let messaged;
+    let p = if p.nodes.iter().any(super::super::ext_q::is_else_message) {
+        messaged = elseinit::lower_else_message(p);
+        &messaged
+    } else {
+        p
+    };
     let initmess;
     let p = if p.nodes.iter().any(super::super::ext_q::is_else_initmess) {
         initmess = elseinit::lower_else_initmess(p);

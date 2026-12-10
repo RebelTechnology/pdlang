@@ -254,6 +254,18 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
             .unwrap_or_else(|| "a box the desugaring did not lower (internal)".to_string());
         return Err(cerr(n, &why));
     }
+    // An ELSE `message` / `click` (no descriptor) the desugaring left as it is: its own reason.
+    if let Some(n) = p.nodes.iter().find(|n| is_else_message(n)) {
+        let why = else_message_plan(p, n)
+            .err()
+            .unwrap_or_else(|| "a box the desugaring did not lower (internal)".to_string());
+        return Err(cerr(n, &why));
+    }
+    if let Some(n) = p.nodes.iter().find(|n| is_else_click(n)) {
+        let why = else_click_refusal(p)
+            .unwrap_or_else(|| "a box the desugaring did not lower (internal)".to_string());
+        return Err(cerr(n, &why));
+    }
     let mut v = Vec::new();
     let mut boxes: Vec<&Node> = p.nodes.iter().filter(|n| is_pd_lowered_box(n)).collect();
     boxes.sort_by_key(|n| n.index);
@@ -1040,8 +1052,10 @@ pub(crate) struct InitMsg {
 /// without one), and the atoms are split at each symbol starting with `,` (the next message out of the outlet) or
 /// `;` (from then on, messages to the receiver named next), as a message box splits them. A part that starts with a
 /// float is a `list`; a lone `list` selector is a bang. `bound` says whether a receiver name has a receiver when the
-/// box outputs: the C sends to it only then. An object box's escaped `\,` / `\;` are the symbols `,` / `;`.
+/// box outputs: the C sends to it only then. An object box's escaped `\,` / `\;` are the symbols `,` / `;`. `cls`
+/// is the class a refusal names: `initmess`, or `message`, whose `message_send` is the same function.
 pub(crate) fn initmess_msgs(
+    cls: &str,
     args: &[InitAtom],
     bound: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<InitMsg>, String> {
@@ -1134,7 +1148,7 @@ pub(crate) fn initmess_msgs(
                 let to = send_sym.clone().unwrap_or_default();
                 if bound(&to) && !(is_sep(&av[i]) && n == 0) {
                     if n == 0 {
-                        return Err(empty_part());
+                        return Err(empty_part(cls));
                     }
                     send(&mut out, &to, &av[i..i + n]);
                 }
@@ -1144,7 +1158,7 @@ pub(crate) fn initmess_msgs(
                 InitAtom::S(_) if is_sep(&av[i]) && n == 0 => {}
                 InitAtom::S(t) => {
                     if n == 0 {
-                        return Err(empty_part());
+                        return Err(empty_part(cls));
                     }
                     out.push(msg(None, t, &av[i + 1..i + n]));
                 }
@@ -1158,29 +1172,37 @@ pub(crate) fn initmess_msgs(
 
 /// A part of no atoms whose separator symbol is not exactly `,` or `;` (`,a`): the C reads one atom before the
 /// part.
-fn empty_part() -> String {
-    "a part of ELSE's `initmess` arguments that is a separator symbol longer than `,` / `;` followed by another \
-     separator: its C sends a message of -1 atoms, which is not modelled"
-        .to_string()
+fn empty_part(cls: &str) -> String {
+    format!(
+        "a part of ELSE's `{}` arguments that is a separator symbol longer than `,` / `;` followed by another \
+         separator: its C sends a message of -1 atoms, which is not modelled",
+        cls
+    )
 }
 
 /// An `initmess` box's creation arguments as [`InitAtom`]s: an escaped `\,` / `\;` is the symbol `,` / `;`, any
 /// other symbol its text. A symbol holding a `$` (not one of the instance's arguments) is refused: the message box
 /// the desugaring writes would read it as a message-time argument.
 pub(crate) fn initmess_atoms(n: &Node) -> Result<Vec<InitAtom>, String> {
+    stored_atoms(n, "initmess")
+}
+
+/// [`initmess_atoms`] for a box of the class `cls`, whose name a refusal gives.
+fn stored_atoms(n: &Node, cls: &str) -> Result<Vec<InitAtom>, String> {
     n.args
         .iter()
         .map(|a| match a {
             Arg::Num(f) if f.is_finite() => Ok(InitAtom::F(*f)),
-            Arg::Num(_) => Err(
-                "a creation argument of ELSE's `initmess` that is not a finite float is not lowered".to_string(),
-            ),
+            Arg::Num(_) => Err(format!(
+                "a creation argument of ELSE's `{}` that is not a finite float is not lowered",
+                cls
+            )),
             Arg::Sym(s) if s == "\\," => Ok(InitAtom::S(",".to_string())),
             Arg::Sym(s) if s == "\\;" => Ok(InitAtom::S(";".to_string())),
             Arg::Sym(s) if s.contains('$') || s.contains('\\') => Err(format!(
-                "the creation argument `{}` of ELSE's `initmess` holds a `$` or `\\` that is not one of the \
+                "the creation argument `{}` of ELSE's `{}` holds a `$` or `\\` that is not one of the \
                  abstraction's arguments: not lowered",
-                s
+                s, cls
             )),
             Arg::Sym(s) => Ok(InitAtom::S(s.clone())),
         })
@@ -1202,8 +1224,14 @@ pub(crate) fn else_initmess_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitM
     if let Some(why) = bang_only_inputs(p, n.index, "initmess", "`click`") {
         return Err(why);
     }
+    bound_msgs(p, "initmess", &atoms)
+}
+
+/// The messages of the class `cls`'s stored atoms `atoms` ([`initmess_msgs`]), refused for a `;` part to a name no
+/// receive box of `p` holds.
+fn bound_msgs(p: &super::Patch, cls: &str, atoms: &[InitAtom]) -> Result<Vec<InitMsg>, String> {
     let unbound = std::cell::RefCell::new(None::<String>);
-    let msgs = initmess_msgs(&atoms, &|name: &str| {
+    let msgs = initmess_msgs(cls, atoms, &|name: &str| {
         let ok = has_receiver(p, name);
         if !ok && unbound.borrow().is_none() {
             *unbound.borrow_mut() = Some(name.to_string());
@@ -1212,12 +1240,85 @@ pub(crate) fn else_initmess_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitM
     })?;
     if let Some(name) = unbound.into_inner() {
         return Err(format!(
-            "a `;` part of ELSE's `initmess` arguments to `{}`, which no `[r {}]` holds: the C sends to it only when \
+            "a `;` part of ELSE's `{}` arguments to `{}`, which no `[r {}]` holds: the C sends to it only when \
              something holds the name, which is not modelled",
-            name, name
+            cls, name, name
         ));
     }
     Ok(msgs)
+}
+
+// ---------------------------------------------------------------------------------------------
+// ELSE's `message` and `click`, which the desugaring lowers with no descriptor (`desugar::extload`).
+// ---------------------------------------------------------------------------------------------
+
+/// Is `n` a box of ELSE's `message` (`Source/Control/message.c`, pd-else ea4610c)? No descriptor (its `anything`
+/// method calls `canvas_realizedollar`): `else/message` always, the bare name with an ELSE descriptor loaded
+/// (`pdtree::elseargs::else_init_class`).
+pub(crate) fn is_else_message(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && pdlang_front::pdtree::elseargs::else_init_class(&n.name) == Some("message")
+}
+
+/// Is `n` a box of ELSE's `click` (`Source/Control/click.c`), spelt as [`is_else_message`]?
+pub(crate) fn is_else_click(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && pdlang_front::pdtree::elseargs::else_init_class(&n.name) == Some("click")
+}
+
+/// The messages the `message` box `n` of `p` sends on each bang, or why it is not lowered. `message_new` stores its
+/// creation arguments (a first symbol the selector, `list` without one) and `message_output` sends them through
+/// `message_send`, which is `initmess_send` ([`initmess_msgs`]); with no arguments it sends a bang. Refused: a
+/// connection into its right inlet (a proxy that replaces the stored message), a message into its left inlet that
+/// may not be a bang (`anything` replaces the stored message, then sends it), and the arguments and `;` parts
+/// [`else_initmess_plan`] refuses.
+pub(crate) fn else_message_plan(p: &super::Patch, n: &Node) -> Result<Vec<InitMsg>, String> {
+    let atoms = stored_atoms(n, "message")?;
+    if let Some(e) = p
+        .edges
+        .iter()
+        .find(|e| e.dst_node == n.index && e.dst_inlet > 0)
+    {
+        let from = p.node(e.src_node).map(|s| s.name.as_str()).unwrap_or("");
+        return Err(format!(
+            "a connection into the right inlet of ELSE's `message` from `{}` (node {}): it replaces the stored \
+             message, which is not modelled",
+            from, e.src_node
+        ));
+    }
+    if let Some(why) = bang_only_inputs(p, n.index, "message", "`click` and `anything`") {
+        return Err(why);
+    }
+    if atoms.is_empty() {
+        return Ok(vec![InitMsg {
+            to: None,
+            sel: "bang".to_string(),
+            atoms: Vec::new(),
+        }]);
+    }
+    bound_msgs(p, "message", &atoms)
+}
+
+/// Why the `click` boxes of `p` are not dropped, `None` when they are: a send to a canvas name (`[s pd-...]`, which
+/// a message box's `;` part to it has become), where a `click` message makes the canvas bang its `click` boxes
+/// (`click_click`, the method click.c adds to Pd's canvas class). Nothing else sends it headless: Pd's editor does
+/// on a mouse click.
+pub(crate) fn else_click_refusal(p: &super::Patch) -> Option<String> {
+    let s = p.nodes.iter().find(|s| {
+        s.kind == NodeKind::Object
+            && matches!(s.name.as_str(), "s" | "send")
+            && matches!(s.args.first(), Some(Arg::Sym(t)) if t.starts_with("pd-"))
+    })?;
+    Some(format!(
+        "ELSE's `click` in a patch that sends to the canvas name `{}` (`{}`, node {}): a `click` message to a \
+         canvas bangs its `click` boxes, which is not modelled",
+        match s.args.first() {
+            Some(Arg::Sym(t)) => t.as_str(),
+            _ => "",
+        },
+        s.name,
+        s.index
+    ))
 }
 
 /// The calls of a unit's methods (`bob~`, `lrshift~`: built-in units with signal lets only) on the queue.

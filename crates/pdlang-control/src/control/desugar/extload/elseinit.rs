@@ -1,5 +1,5 @@
-//! libpd / pdlang mode: ELSE's load-time `initmess`, `sr~` and `nyquist~` lowered to vanilla boxes (the parent
-//! module's doc; docs/DESIGN-externals.md, "`loadbang`").
+//! libpd / pdlang mode: ELSE's load-time `initmess`, `sr~` and `nyquist~`, and its `message` and `click`, lowered to
+//! vanilla boxes (the parent module's doc; docs/DESIGN-externals.md, "`loadbang`").
 //!
 //! * `initmess` (`Source/Control/initmess.c`, pd-else ea4610c) outputs on `LB_LOAD` the messages of its creation
 //!   arguments ([`super::super::super::ext_q::initmess_msgs`]), and again on each bang. The box becomes a
@@ -16,11 +16,24 @@
 //!   is at least 2^-34 of its size from any such midpoint, far beyond the product's 2^-52 error. `1. / sr` in double
 //!   rounded to float is the float `1 / sr` (a double holds more than twice a float's bits), `[swap 1]` into `[/]`;
 //!   `sr * 0.5` is exact in both.
+//! * `message` (`Source/Control/message.c`) sends on each bang (and `click`) the messages of its creation arguments
+//!   through `message_send`, which is `initmess_send`; with no arguments a bang. A box whose every input is a bang
+//!   and whose right inlet is unconnected ([`super::super::super::ext_q::else_message_plan`]) becomes, at its
+//!   index, a message box of those messages, as `initmess`'s; a vanilla message box sent a bang sends its `,` parts
+//!   out of its outlet and its `;` parts to their receivers, as `message_send` does.
+//! * `click` (`Source/Control/click.c`) has no inlet and bangs only from `click_click`, the method it adds to Pd's
+//!   canvas class, which Pd's editor calls on a mouse click on the canvas's box. It is dropped with its connections
+//!   and a `never-fires` warning, unless the patch sends to a canvas name (`pd-...`), where a `click` message
+//!   reaches that method ([`super::super::super::ext_q::else_click_refusal`]).
+use super::super::super::ext_q::{
+    else_click_refusal, else_message_plan, is_else_click, is_else_message,
+};
 use super::super::super::ext_q::{
     else_initmess_plan, else_sr_class, else_sr_form, else_sr_refusal,
 };
 use super::super::super::ext_q::{is_else_initmess, InitAtom, InitMsg};
-use super::{Arg, Edge, Node, NodeKind, Patch};
+use super::super::super::warn::NEVER_FIRES;
+use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
 use crate::pdparse::SUB_BASE;
 
 /// The next free node index in the canvas of node `g` of `p` (one past the canvas's highest). A node's index names
@@ -136,6 +149,75 @@ pub(super) fn lower_else_initmess(p: &Patch) -> Patch {
     } else {
         out
     }
+}
+
+/// Each `message` box that `else_message_plan` lets through, lowered (module doc); a refused one stays, refused by
+/// `ext_q::ext_boxes` with its reason.
+pub(super) fn lower_else_message(p: &Patch) -> Patch {
+    let mut out = p.clone();
+    let mut sends = false;
+    for n in p.nodes.iter().filter(|n| is_else_message(n)) {
+        let Ok(msgs) = else_message_plan(p, n) else {
+            continue;
+        };
+        sends |= msgs.iter().any(|m| m.to.is_some());
+        let at = out
+            .nodes
+            .iter()
+            .position(|m| m.index == n.index)
+            .expect("message node");
+        out.nodes[at] = Node {
+            index: n.index,
+            kind: NodeKind::Placeholder,
+            name: "msg".to_string(),
+            args: Vec::new(),
+            body: msg_body(&msgs),
+        };
+    }
+    if sends {
+        super::super::lower_pd_sends(&out)
+    } else {
+        out
+    }
+}
+
+/// Each `click` box, when `else_click_refusal` lets them through, dropped with its connections and a `never-fires`
+/// warning (module doc): it becomes a comment (a `#X text` placeholder), so every node keeps its index. A refused
+/// one stays, refused by `ext_q::ext_boxes` with its reason.
+pub(super) fn lower_else_click(p: &Patch) -> Patch {
+    if else_click_refusal(p).is_some() {
+        return p.clone();
+    }
+    let mut out = p.clone();
+    for n in p.nodes.iter().filter(|n| is_else_click(n)) {
+        let g = n.index;
+        let wires = out
+            .edges
+            .iter()
+            .filter(|e| e.src_node == g || e.dst_node == g)
+            .count();
+        out.edges.retain(|e| e.src_node != g && e.dst_node != g);
+        if let Some(m) = out.nodes.iter_mut().find(|m| m.index == g) {
+            m.kind = NodeKind::Placeholder;
+            m.name = "text".to_string();
+            m.args.clear();
+            m.body.clear();
+        }
+        super::super::super::warn::emit(Warning::new(
+            NEVER_FIRES,
+            Some(g),
+            cerr(
+                n,
+                &format!(
+                    "ELSE's `click` sends only when Pd's editor clicks the box of its canvas, which never happens \
+                     on a headless device: the box and its {} connection{} dropped",
+                    wires,
+                    if wires == 1 { "" } else { "s" }
+                ),
+            ),
+        ));
+    }
+    out
 }
 
 /// Each `sr~` / `nyquist~` box that `else_sr_refusal` lets through gets its value boxes: its outlet's connections

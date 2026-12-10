@@ -108,10 +108,11 @@ pub fn is_args_class(class: &str) -> bool {
 }
 
 /// The ELSE class a box of class `class` is when the pd modes' desugaring lowers it with no descriptor (`sr~`,
-/// `nyquist~`: their C calls `value_get`, which pdlang's externals runtime lacks): `else/<class>` always, the bare
+/// `nyquist~`: their C calls `value_get`, which pdlang's externals runtime lacks; `message`, whose C calls
+/// `canvas_realizedollar`; `click`, whose C adds a method to Pd's canvas class): `else/<class>` always, the bare
 /// name when the compile loads a descriptor of the library `else`, as [`is_args_class`].
 pub fn else_init_class(class: &str) -> Option<&'static str> {
-    ["sr~", "nyquist~"]
+    ["sr~", "nyquist~", "message", "click"]
         .into_iter()
         .find(|c| class.strip_prefix("else/") == Some(*c) || (class == *c && else_loaded()))
 }

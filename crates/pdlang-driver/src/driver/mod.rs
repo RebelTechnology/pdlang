@@ -19,6 +19,8 @@ mod codes_tests;
 #[cfg(test)]
 mod devroute_tests;
 pub(crate) mod diag;
+#[cfg(test)]
+mod elsemsg_tests;
 mod header;
 mod help;
 #[cfg(test)]
@@ -963,8 +965,8 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 /// external, and a `<lib>/<class>` of a lowered external of the library `<lib>` (`else/order`), is known too: the
 /// lowering reads it as `<class>`. So are ELSE's `args` and `default` (`else/args`, `else/default`, or the bare name
 /// with an ELSE descriptor loaded), which the loader replaces with vanilla boxes (`pdtree::elseargs`,
-/// `pdtree::elsedefault`), and ELSE's `sr~` and `nyquist~`, spelt the same way, which the desugaring replaces
-/// (`pdtree::elseargs::else_init_class`).
+/// `pdtree::elsedefault`), and ELSE's `sr~`, `nyquist~`, `message` and `click`, spelt the same way, which the
+/// desugaring replaces or drops (`pdtree::elseargs::else_init_class`).
 ///
 /// A box of an unknown class with no connection in or out of its canvas (it may be a missing abstraction; Pd
 /// posts `... couldn't create` and goes on) is dropped: its diagnostic is a [`warn::DROPPED_UNKNOWN_CLASS`] warning
