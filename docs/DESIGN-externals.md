@@ -32,7 +32,8 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
 
 - `heap_ctor` is what the constructor and the `dsp` method allocate. It is a function of the creation arguments (a pitch
   tracker's window length, a delay line's size), so the descriptor holds it as a **size rule over the creation arguments**
-  (`const N`, `arg<i> * c`, `arg<i> * c + d`, a table of the arguments the committed patches use), found by the generator
+  (`const N`, `arg<i> * c`, `arg<i> * c + d`, `count * c [+ d]` over the number of arguments for a class that copies
+  them, ELSE's `initmess`; a table of the arguments the committed patches use), found by the generator
   (section 2.3), which runs the constructor and `dsp` for several argument vectors and refuses a class whose measured peak is
   not matched by one rule at every probe. pdlang evaluates the rule at compile time on the patch's constant creation
   arguments (they are patch text after `$` expansion). A class whose size depends on a run-time value, or on an argument the
@@ -263,7 +264,7 @@ inlets             s                       # one token per let, inlet 0 first: s
 outlets            c:float                 # s signal, c:<type symbol> control (`c:float`; `c:anything` for outlet_new(o, 0))
 methods            bang signal dsp(!)      # the fixed slots set, then the table as registered; ! = A_CANT, (none) if empty
 size               64                      # class_new's size argument
-heap_ctor          const 0                 # a size rule (const N / argI * c [+ d]) over the heap peak of constructor + dsp
+heap_ctor          const 0                 # a size rule (const N / argI * c [+ d] / count * c [+ d]) over the heap peak of constructor + dsp
 heap_msg           0                       # the audited message-time cap (choice: 16384)
 clocks             0
 alloc_in_perform   no
@@ -840,9 +841,33 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   files. A descriptor equal to the built-in one (a directory holding a copy of `externals/descriptors/`) is not
   registered: the class stays built in, with no warning. This runs before the driver's class check (a loaded class is a
   known one) and the lowering. A name `cyclone/<class>` is searched for as `<class>` (`control/desugar.rs`
-  `cyclone_prefixed_external` renames the box once the class is known), so a patch that writes only the prefixed name finds the descriptor; any other name with a path
-  separator, or one that starts with a dot, is not searched for. libpd / pdlang mode only: hvcc mode loads nothing and
+  `lib_prefixed_external`, exported as `cyclone_prefixed_external`, renames the box once the class is known), so a patch
+  that writes only the prefixed name finds the descriptor. libpd / pdlang mode only: hvcc mode loads nothing and
   refuses the class as before.
+- **The library prefix.** Pd searches its path for a box `<lib>/<class>` as the file `<class>` in the folder `<lib>`, and
+  the external it loads registers that longer name beside `<class>` (src/m_class.c:467-478 at f009fd8d): `[else/order]`
+  is ELSE's `order`. So any name `<lib>/<class>` (one `/`, neither part empty, `control/ext.rs` `lib_prefixed_class`) is
+  searched for as `<class>`, and its descriptor is taken only when the descriptor's library (`ExtClass::library_name`,
+  the first word of its `library` line: `else`, `cyclone`) is `<lib>`; the desugar then renames the box `<class>`
+  (`lib_prefixed_external`) and the driver's class check knows it. `<lib>/<class>` with a descriptor of another
+  library keeps the name and stays an unknown class, as Pd finds no file there. `cyclone/` keeps its older, wider rule
+  above (any lowered `<class>`, a cyclone signal class pdlang lowers excepted), and `else/knob` / `else/popmenu` stay
+  pdlang's own GUIs (`crates/pdlang-front/src/pdtree.rs`). A bare box, or a `<lib>/` box of the class's library, is the
+  external over a kernel of pdlang's of the name (the record below). A name with any other separator, or one that
+  starts with a dot, is not searched for. The ELSE family's rows `pel_p_order` / `pel_p_ceil` (pdlang-else) write
+  `else/order` and `else/ceil~`; their oracle registers the prefixed creators (pdlang-else's `tests/suite/prefix.c`).
+- **The `loadbang` method.** Pd sends `loadbang` with `LB_LOAD` (0) to every object of a canvas that has the method,
+  after the canvas's sub-patches, in the canvas's object order (`canvas_loadbangsubpatches`, src/g_canvas.c:1157-1173): a
+  vanilla `[loadbang]` and an external's method share one walk. In libpd / pdlang mode a lowered C external whose
+  descriptor lists `loadbang` (ELSE's `lb`, `loadbanger`, `initmess`) gets that call: the desugar
+  (`control/desugar/extload.rs` `lower_ext_loadbang`) makes the box's node a `[loadbang]` that sends the message
+  `loadbang 0` into the external, moved to a new index with its edges and nesting, so the init order
+  (`hvinit::pd_init_order`, Pd's load-time walk) fires it where Pd sends the box its `loadbang`, and the run-time queue
+  delivers the message as a call of the method. The shim's `g_canvas.h` defines `LB_LOAD`, `LB_INIT` and `LB_CLOSE`
+  with Pd's values. `LB_INIT` (`canvas_initbang`, sent once a file is read, before any `LB_LOAD`) and `LB_CLOSE` are
+  never sent: pdlang has no pass before the loadbang walk, and the classes described so far act on `LB_INIT` only with a
+  symbol creation argument (`lb -init`), which pdlang refuses for a C external. The descriptor generator probes the
+  method with `loadbang 0` (`harness/ext_descgen.py` `send_probes`).
 - **A loaded class over pdlang's own kernel.** Pd loads an external for a class it does not have built in, so a bare box
   name that a loaded descriptor describes is that external even where pdlang lowers a cyclone transcendental of the name
   itself (`tanh~`, `atan2~`, `poltocar~`, `cartopol~`, the `UNOPS` of `crates/pdlang-control/src/cyclone_classes.rs`):

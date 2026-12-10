@@ -204,7 +204,7 @@ pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
 pub fn else_knob_as_knob(patch: &Patch) -> Patch {
     let p = else_knob_rename(patch);
     if patch.compat.follows_pd() {
-        pd_class_aliases(&cyclone_prefix_rename(&p))
+        pd_class_aliases(&lib_prefix_rename(&p))
     } else {
         p
     }
@@ -217,21 +217,35 @@ pub fn else_knob_as_knob(patch: &Patch) -> Patch {
 /// (`cyclone_classes::is_cyclone_signal_class`, `cyclone/tanh~`): Pd finds the external for the bare name only, so
 /// with an `--ext-path` descriptor of `tanh~` (ELSE's) a bare `tanh~` is that external and `cyclone/tanh~` keeps
 /// cyclone's kernel, in one patch too.
-pub fn cyclone_prefixed_external(class: &str) -> Option<&str> {
-    class
-        .strip_prefix("cyclone/")
+///
+/// Any other library prefix, `<lib>/<class>` (`else/order`, [`super::ext::lib_prefixed_class`]), stands for `<class>`
+/// when that is a lowered C external whose descriptor's library is `<lib>` ([`super::ExtClass::library_name`]): Pd
+/// loads the box from the library's folder and the class takes the longer name too (src/m_class.c:467-478 at
+/// f009fd8d). `else/order` with ELSE's `order` descriptor is `order`; with a descriptor of another library it keeps
+/// the name as written.
+pub fn lib_prefixed_external(class: &str) -> Option<&str> {
+    if let Some(c) = class.strip_prefix("cyclone/") {
+        return Some(c)
+            .filter(|c| super::is_lowered_external(c))
+            .filter(|_| !crate::cyclone_classes::is_cyclone_signal_class(class));
+    }
+    let (lib, c) = super::ext::lib_prefixed_class(class)?;
+    Some(c)
         .filter(|c| super::is_lowered_external(c))
-        .filter(|_| !crate::cyclone_classes::is_cyclone_signal_class(class))
+        .filter(|c| super::ext::ext_class(c).is_some_and(|d| d.library_name() == lib))
 }
 
-/// libpd / pdlang mode: every object box `cyclone/<class>` with a lowered `<class>` takes the name `<class>`
-/// ([`cyclone_prefixed_external`]); creation arguments and connections stay. A patch without one is returned unchanged.
-fn cyclone_prefix_rename(patch: &Patch) -> Patch {
+/// [`lib_prefixed_external`] under the name the control layer exports it by.
+pub use self::lib_prefixed_external as cyclone_prefixed_external;
+
+/// libpd / pdlang mode: every object box `<lib>/<class>` that stands for a lowered `<class>` takes the name `<class>`
+/// ([`lib_prefixed_external`]); creation arguments and connections stay. A patch without one is returned unchanged.
+fn lib_prefix_rename(patch: &Patch) -> Patch {
     let renamed = |n: &Node| -> Option<String> {
         if n.kind != NodeKind::Object {
             return None;
         }
-        cyclone_prefixed_external(&n.name).map(str::to_string)
+        lib_prefixed_external(&n.name).map(str::to_string)
     };
     if !patch.nodes.iter().any(|n| renamed(n).is_some()) {
         return patch.clone();
@@ -3890,6 +3904,8 @@ mod neverfire;
 
 mod xargs;
 
+mod extload;
+
 /// Drop every box the class check (`classes::check_node_class`) would refuse that has no connection, no name and no
 /// effect without input (`classes::dropped_box`), each with its [`super::warn::DROPPED_BOX`] warning
 /// ([`super::warn::emit`]): the box becomes a comment (a `#X text` placeholder), so every node keeps its index and no
@@ -3943,9 +3959,11 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     // Then the IEM GUIs' methods sent from a message box (`iemmeth`, a patch without one is unchanged).
     let p = super::host::lower_listed_tgls(iemmeth::lower_pd_iemgui_methods(
         patch,
-        &super::vu::lower_pd_vu_receive(&lower_pd_values(&lower_iemgui_init(
-            patch,
-            &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
+        &super::vu::lower_pd_vu_receive(&lower_pd_values(&extload::lower_ext_loadbang(
+            &lower_iemgui_init(
+                patch,
+                &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
+            ),
         ))),
     ));
     super::host::lower_listed_atom_boxes(super::host::lower_listed_bngs(

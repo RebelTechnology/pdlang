@@ -63,6 +63,12 @@ EXTERN t_canvas *canvas_getrootfor(t_canvas *x);
 EXTERN int text_xpix(t_text *x, t_glist *glist);
 EXTERN int text_ypix(t_text *x, t_glist *glist);
 
+/* the argument of a class's `loadbang` method, Pd's values: the compiled patch calls the method with LB_LOAD when it
+ * loads, in Pd's load order (pdlang's docs/DESIGN-externals.md, "loadbang"); LB_INIT and LB_CLOSE are never sent */
+#define LB_LOAD 0
+#define LB_INIT 1
+#define LB_CLOSE 2
+
 #if defined(_LANGUAGE_C_PLUS_PLUS) || defined(__cplusplus)
 }
 #endif
