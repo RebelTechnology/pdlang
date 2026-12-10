@@ -214,7 +214,8 @@ pub(super) fn switched_unit(p: &Patch, i: usize) -> Option<(usize, usize)> {
 pub(super) const UNIT_IN_EXIT: usize = u32::MAX as usize;
 
 /// The inputs `ins` of the unit `u` (one per signal inlet), each the exit of one gate of its switched canvas holding
-/// them all ([`switched_unit`]); `ins` unchanged for every other unit.
+/// them all ([`switched_unit`]), followed by the canvas's flag, which the block-unit plan reads past the unit's inlets
+/// ([`unit_gate_flag`]; a unit with no signal inlet has the flag alone); `ins` unchanged for every other unit.
 pub(super) fn unit_gate(
     patch: &Patch,
     u: usize,
@@ -229,22 +230,24 @@ pub(super) fn unit_gate(
         None => return Ok(ins),
     };
     let mut spec = gate_spec(patch, c, flag, oscs_order, lops_order, noises_order, srp)?;
+    let flag = spec.flag.clone();
     spec.exits = ins
         .into_iter()
         .enumerate()
         .map(|(e, s)| (fanin_add_key(u, e, UNIT_IN_EXIT), s))
         .collect();
-    Ok((0..spec.exits.len())
+    let mut out: Vec<Signal> = (0..spec.exits.len())
         .map(|e| Signal::Gate(fanin_add_key(u, e, UNIT_IN_EXIT), Box::new(spec.clone())))
-        .collect())
+        .collect();
+    out.push(flag);
+    Ok(out)
 }
 
-/// The flag of the switched canvas of unit `u` when `ins`, its inputs, are its input gate's ([`unit_gate`]).
-pub(super) fn unit_gate_flag(u: usize, ins: &[Signal]) -> Option<Signal> {
-    match ins.first() {
-        Some(Signal::Gate(k, g)) if *k == fanin_add_key(u, 0, UNIT_IN_EXIT) => Some(g.flag.clone()),
-        _ => None,
-    }
+/// The flag of the switched canvas of the C external unit `u` of `n_in` signal inlets, from its inputs `ins` as
+/// [`unit_gate`] made them; `None` for every other unit.
+pub(super) fn unit_gate_flag(p: &Patch, u: usize, ins: &[Signal], n_in: usize) -> Option<Signal> {
+    switched_unit(p, u)?;
+    ins.get(n_in).cloned()
 }
 
 /// The signal classes a node feeding both a switched `delwrite~`'s input and another exit of its canvas may be: each
@@ -327,9 +330,6 @@ pub(crate) const SWITCH_CELLS_REFUSAL: &str =
     "inside a `switch~` canvas writes a table that a control `tabread` reads, which is not built";
 pub(crate) const SWITCH_MSG_REFUSAL: &str =
     "a message into it inside a `switch~` canvas is not built (its kernel runs outside the switch)";
-pub(crate) const SWITCH_UNIT_NOIN_REFUSAL: &str =
-    "inside a `switch~` canvas is not built (a C external with no signal inlet: pdlang runs a switched external's \
-     `perform` through the gate of its inputs)";
 pub(crate) const SWITCH_UNIT_SHARE_REFUSAL: &str =
     "inside a `switch~` canvas feeds both a C external's signal inlet and another output of the canvas, which is not \
      built (the external's inputs and the canvas's other outputs are evaluated in two segments of the tick)";
@@ -582,10 +582,6 @@ pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
             let unit = c != 0 && super::unit::ext::lowered_class(p, cls).is_some();
             if unit {
                 stateful = true;
-                let n_in = super::unit::unit_class_at(p, n).map_or(0, |u| u.n_in);
-                if n_in == 0 {
-                    return Err(err(n, &format!("`{}` {}", cls, SWITCH_UNIT_NOIN_REFUSAL)));
-                }
                 if let Some(s) = unit_shares(p, c, n.index) {
                     let sn = p.node(s).expect("shared node");
                     return Err(err(

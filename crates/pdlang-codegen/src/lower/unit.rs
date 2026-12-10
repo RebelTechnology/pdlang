@@ -589,11 +589,12 @@ pub(in crate::lower) fn build_plan(
     let outer_inputs: Vec<&[Signal]> = outer.iter().map(|&i| inputs[i].as_slice()).collect();
     let (mut segs, mut n_taps) =
         segment(patch, &mut units, &outer_inputs, sinks, early, lines, true)?;
-    // A C external in a switched canvas: the first segment stores the canvas's flag in a tap of its own, which the
-    // tick reads before the unit's `perform` (`emit_tick_loop`). Messages into the flag land at the tick start in a
-    // patch with a unit, so every sample of the tap holds the same value.
+    // A C external in a switched canvas: the first segment stores the canvas's flag (its input past the unit's inlets,
+    // `switch::unit_gate`) in a tap of its own, which the tick reads before the unit's `perform` (`emit_tick_loop`).
+    // Messages into the flag land at the tick start in a patch with a unit, so every sample of the tap holds the same
+    // value.
     for (u, ins) in units.iter_mut().zip(&outer_inputs) {
-        if let Some(flag) = super::switch::unit_gate_flag(u.node, ins) {
+        if let Some(flag) = super::switch::unit_gate_flag(patch, u.node, ins, u.class.n_in) {
             segs[0].tap_stores.push((flag, n_taps));
             u.gate_tap = Some(n_taps);
             n_taps += 1;

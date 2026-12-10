@@ -940,3 +940,181 @@ fn a_bang_source_into_a_canvas_holding_a_signal_to_control_object_is_refused() {
         }
     }
 }
+
+/// A `pd sw` canvas holding `body` (objects 2.. after `[switch~]` = 0 and `[inlet]` = 1 -> switch~), its wires
+/// `conns`, out to the root `dac~`: `[1(` at load, `[0(` from `[del 10]` and `[1(` from `[del 21]`, on the run-time
+/// queue (the idle `[r pin] -> [print p]`). Pd runs a clock before the DSP of the tick that holds its time
+/// (`sched_tick`): at 48 kHz 10 ms is in tick 7 (7.5 ticks), 21 ms in tick 15 (15.75).
+fn ext_patch(body: &str, conns: &str) -> String {
+    format!(
+        "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n{}\
+         #X connect 1 0 0 0;\n{}#X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n#X obj 100 10 loadbang;\n\
+         #X msg 100 30 1;\n#X obj 200 10 del 10;\n#X msg 200 30 0;\n#X obj 300 10 del 21;\n#X msg 300 30 1;\n\
+         #X obj 200 20 r pin;\n#X obj 200 50 print p;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n\
+         #X connect 2 0 3 0;\n#X connect 3 0 0 0;\n#X connect 2 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 0 0;\n\
+         #X connect 2 0 6 0;\n#X connect 6 0 7 0;\n#X connect 7 0 0 0;\n#X connect 8 0 9 0;\n",
+        body, conns
+    )
+}
+
+thread_local! {
+    static PERFORMS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// JIT `text` with the shim's entries as no-ops (no external is created, so its vectors stay as the ctx holds them)
+/// and `pdlang_ext_perform` counted, render `ticks` ticks one call each; per tick, whether a `perform` ran.
+fn ext_performs(text: &str, mode: CompatMode, ticks: usize) -> Vec<bool> {
+    use inkwell::targets::{InitializationConfig, Target};
+    use inkwell::OptimizationLevel;
+    Target::initialize_native(&InitializationConfig::default()).expect("native target");
+    let ctx = Context::create();
+    let m =
+        build_ctx_module_from_graph_seeded(&ctx, "t", &patch(text, mode), None).expect("lowers");
+    m.verify().expect("verifies");
+    let ee = m
+        .create_jit_execution_engine(OptimizationLevel::None)
+        .expect("jit");
+    extern "C" fn stub() -> i32 {
+        0
+    }
+    extern "C" fn perform(_inst: i32) {
+        PERFORMS.with(|c| c.set(c.get() + 1));
+    }
+    extern "C" fn quiet(_: *mut u8, _: *const u8, _: u32, _: *const u8, _: i32) {}
+    for f in m.get_functions() {
+        let name = f.get_name().to_string_lossy().into_owned();
+        if f.count_basic_blocks() != 0 {
+            continue;
+        }
+        if name == "pdlang_ext_perform" {
+            ee.add_global_mapping(&f, perform as *const () as usize);
+        } else if name == "pdlang_host_print" {
+            ee.add_global_mapping(&f, quiet as *const () as usize);
+        } else if name.starts_with("pdlang_ext_") || name.ends_with("_setup") {
+            ee.add_global_mapping(&f, stub as *const () as usize);
+        }
+    }
+    type SizeFn = unsafe extern "C" fn() -> i32;
+    type InitFn = unsafe extern "C" fn(*mut u8, f64);
+    let size = unsafe { ee.get_function::<SizeFn>("pdlang_ctx_size") }.unwrap();
+    let init = unsafe { ee.get_function::<InitFn>("pdlang_init") }.unwrap();
+    let proc_ = crate::lower::abi::test_proc::PlanarProc::get(&ee).unwrap();
+    let sz = unsafe { size.call() } as usize;
+    let mut ctxbuf = vec![0u128; sz / 16 + 1];
+    let cp = ctxbuf.as_mut_ptr() as *mut u8;
+    let mut out = vec![0f32; 2 * 64];
+    unsafe { init.call(cp, 48000.0) };
+    PERFORMS.with(|c| c.set(0));
+    let mut ran = Vec::new();
+    for _ in 0..ticks {
+        let before = PERFORMS.with(|c| c.get());
+        unsafe { proc_.call(cp, out.as_mut_ptr(), 64) };
+        ran.push(PERFORMS.with(|c| c.get()) > before);
+    }
+    ran
+}
+
+#[test]
+fn a_c_external_inside_performs_only_while_on() {
+    // `[phasor~ 1000] -> [lrshift~ 1] -> [outlet~]`: Pd skips the external's perform while the canvas is off.
+    let t = ext_patch(
+        "#X obj 20 20 phasor~ 1000;\n#X obj 20 40 lrshift~ 1;\n#X obj 20 60 outlet~;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+    );
+    let want: Vec<bool> = (0..24).map(|k| !(7..15).contains(&k)).collect();
+    for mode in PD_MODES {
+        assert_eq!(ext_performs(&t, mode, 24), want, "{:?}", mode);
+    }
+    // The same canvas never switched on (its `switch~` unwired) never performs; unswitched, it performs every tick.
+    let off = t
+        .replace("#X connect 3 0 0 0;\n", "")
+        .replace("#X connect 5 0 0 0;\n", "")
+        .replace("#X connect 7 0 0 0;\n", "");
+    let plain = t.replace("#X obj 100 60 switch~;\n", "#X obj 100 60 f;\n");
+    for mode in PD_MODES {
+        assert_eq!(
+            ext_performs(&off, mode, 12),
+            vec![false; 12],
+            "{:?} off",
+            mode
+        );
+        assert_eq!(
+            ext_performs(&plain, mode, 12),
+            vec![true; 12],
+            "{:?} unswitched",
+            mode
+        );
+    }
+}
+
+#[test]
+fn an_unswitched_c_external_keeps_its_ir() {
+    // The gate of a switched external (its input gate, the flag's tap, the branch around its perform) is absent
+    // from a patch with no `switch~`.
+    let t = ext_patch(
+        "#X obj 20 20 phasor~ 1000;\n#X obj 20 40 lrshift~ 1;\n#X obj 20 60 outlet~;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
+    );
+    let plain = t.replace("#X obj 100 60 switch~;\n", "#X obj 100 60 f;\n");
+    for mode in PD_MODES {
+        let ctx = Context::create();
+        let m = build_ctx_module_from_graph_seeded(&ctx, "t", &patch(&plain, mode), None)
+            .expect("lowers");
+        let ir = m.print_to_string().to_string();
+        assert!(
+            !ir.contains("unit.sw.") && !ir.contains("sw.run"),
+            "{:?}",
+            mode
+        );
+        let m =
+            build_ctx_module_from_graph_seeded(&ctx, "t", &patch(&t, mode), None).expect("lowers");
+        let ir = m.print_to_string().to_string();
+        assert!(
+            ir.contains("unit.sw.run") && ir.contains("sw.run"),
+            "{:?}",
+            mode
+        );
+    }
+}
+
+#[test]
+fn a_c_external_inside_sharing_its_input_or_on_the_root_canvas_is_refused() {
+    // A `phasor~` into both the external and an `outlet~`: the two gates are evaluated in two segments of the tick.
+    let shared = ext_patch(
+        "#X obj 20 20 phasor~ 1000;\n#X obj 20 40 lrshift~ 1;\n#X obj 20 60 outlet~;\n#X obj 120 60 outlet~;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 2 0 5 0;\n",
+    );
+    // An `inlet~` into both is the parent's signal, evaluated before either gate: built.
+    let inlet = ext_patch(
+        "#X obj 200 20 inlet~;\n#X obj 20 40 lrshift~ 1;\n#X obj 20 60 +~;\n#X obj 20 80 outlet~;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 2 0 4 1;\n#X connect 4 0 5 0;\n",
+    );
+    // A root-canvas `switch~` gates only its `dac~`.
+    let root = "#N canvas 0 0 450 300 12;\n#X obj 100 60 switch~;\n#X obj 20 20 phasor~ 1000;\n#X obj 20 40 lrshift~ 1;\n\
+                #X obj 20 100 dac~;\n#X obj 100 10 loadbang;\n#X msg 100 30 1;\n#X connect 1 0 2 0;\n\
+                #X connect 2 0 3 0;\n#X connect 4 0 5 0;\n#X connect 5 0 0 0;\n";
+    // A bang source: the external is state.
+    let bang = ext_patch(
+        "#X obj 20 20 phasor~ 1000;\n#X obj 20 40 lrshift~ 1;\n#X obj 20 60 outlet~;\n#X obj 200 20 r sw;\n",
+        "#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 0 0;\n",
+    );
+    for mode in PD_MODES {
+        let e = lower(&shared, mode).expect_err("shared");
+        assert!(
+            e.contains(&format!("`phasor~` {}", switch::SWITCH_UNIT_SHARE_REFUSAL)),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        lower(&inlet, mode).unwrap_or_else(|e| panic!("{:?} inlet~: {}", mode, e));
+        let e = lower(root, mode).expect_err("root");
+        assert!(
+            e.contains(&format!("`lrshift~` {}", switch::SWITCH_CLASS_REFUSAL)),
+            "{:?}: {}",
+            mode,
+            e
+        );
+        let e = lower(&bang, mode).expect_err("bang");
+        assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{:?}: {}", mode, e);
+    }
+}
