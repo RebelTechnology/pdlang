@@ -2,7 +2,7 @@
 # Build the C externals a patch with externals links: one static library per target.
 #
 #   sh externals/build.sh native|wasm32|arm <outdir>
-#   sh externals/build.sh native|wasm32|arm <outdir> [--extrt-only] [--pools-from HEADER] [--extrt-flags FLAGS]
+#   sh externals/build.sh native|wasm32|arm <outdir> [--extrt-only] [--extrt-flags FLAGS]
 #   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... [--cross-flags FLAGS] --lib NAME
 #   sh externals/build.sh classes
 #
@@ -23,17 +23,14 @@
 # class that does not reach it (the descriptor generator refuses one that does).
 #
 # `--extrt-flags FLAGS` (with the runtime: not with --classes) compiles the runtime with FLAGS after the target's own: a
-# `-DNAME=VALUE` of a pool the target sets (the arm case's `EXTRT_HEAP_BYTES`, ...) replaces that value, so a device
-# with less RAM can take smaller pools, e.g. `--extrt-flags "-DEXTRT_HEAP_BYTES=4096 -DEXTRT_OBJ_BYTES=2048"`
-# (docs/OWL-PROFILING.md has the pools one patch needs).
+# `-DNAME=VALUE` of a value the target sets (the arm case's `EXTRT_KEEP_BYTES`, ...) replaces that value, e.g.
+# `--extrt-flags "-DEXTRT_KEEP_BYTES=4096"` for a device whose classes cache a table in their setup, or adds a flag
+# (`-fstack-usage`).
 #
-# `--pools-from HEADER` (with the runtime: not with --classes) sizes the runtime's pools for one patch: HEADER is the header
-# `pdlang -emit-header` wrote for it, whose `#define PDLANG_EXT_POOL_<NAME> <value>` lines (the heap, the object pool and
-# the tables its external boxes need, from their descriptors) become `-D<NAME>=<value>`, each in place of the target's
-# value as a --extrt-flags one is; a pool the header does not name keeps the target's value, and a --extrt-flags value
-# replaces a header's. A header with no such line (a patch without externals) is an error. They size the runtime's static
-# storage (`extrt_state`), where `pdlang_ext_start` (a patch built for the render ABI) lays out its state; a patch built for
-# the ctx ABI does not use it: its state is its ctx's `externals` block (docs/STATE-ABI.md "C externals as units").
+# The library holds no per-patch state and no pool sized for a patch: a compiled patch lays the runtime's state out in a
+# block of its own, sized by the compiler from the patch's boxes (a ctx's `externals` block, or the render ABI module's
+# array; docs/STATE-ABI.md "C externals as units"), so one library serves every patch of its target. The runtime's own
+# storage is the setup pool `K` and a few hundred bytes of symbols and hooks.
 #
 # Link <outdir>/libpdlang_ext.a after the object `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object
 # imports `pdlang_ext_*` from the runtime and each class's `<class>_setup` from the library. A library of `--classes` goes
@@ -52,7 +49,7 @@
 # its double-precision arithmetic).
 #
 # The arm library is built for a device without a hosted libc: its runtime compiles with -Werror, formats its own posts
-# (-DEXTRT_NO_STDIO) and holds smaller pools than the native and wasm32 ones (the `extrtflags` below).
+# (-DEXTRT_NO_STDIO) and holds a smaller setup pool than the native and wasm32 ones (the `extrtflags` below).
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -74,7 +71,7 @@ native | wasm32 | arm) ;;
   ;;
 esac
 if [ -z "$out" ]; then
-  echo "usage: sh build.sh native|wasm32|arm <outdir> [--extrt-only] [--pools-from HEADER] [--extrt-flags FLAGS] | --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... [--cross-flags FLAGS] --lib NAME" >&2
+  echo "usage: sh build.sh native|wasm32|arm <outdir> [--extrt-only] [--extrt-flags FLAGS] | --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... [--cross-flags FLAGS] --lib NAME" >&2
   exit 2
 fi
 shift 2
@@ -86,7 +83,6 @@ src_dir=$here/src
 user_inc=""
 cross_flags=""
 extrt_extra=""
-pools_from=""
 shared=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -97,7 +93,10 @@ while [ $# -gt 0 ]; do
   --inc) user_inc="$user_inc -I ${2:?--inc needs a directory}" && shift ;;
   --cross-flags) cross_flags=${2?--cross-flags needs flags} && shift ;;
   --extrt-flags) extrt_extra=${2?--extrt-flags needs flags} && shift ;;
-  --pools-from) pools_from=${2:?--pools-from needs a header} && shift ;;
+  --pools-from)
+    echo "build.sh: --pools-from is gone: the library has no per-patch pools; a compiled patch sizes the runtime's state itself, in its \`externals\` block (docs/STATE-ABI.md \"C externals as units\")" >&2
+    exit 2
+    ;;
   --lib) lib=${2:?--lib needs a name} && shift ;;
   *)
     echo "build.sh: unknown option $1" >&2
@@ -137,13 +136,13 @@ arm)
   # -Werror: GCC warns, and the object it writes traps, when va_arg names a type the default argument promotions change
   #   (`va_arg(ap, t_atomtype)`: the warning belongs to no -W option);
   # -DEXTRT_NO_STDIO: the runtime formats its posts itself, so the library references no libc stdio;
-  # the pool sizes: the 144 KiB of an OWL2 pedal's patch RAM hold the runtime's state (`extrt_state` of extrt.o is 80,768 B
-  # with these values, 9,593,952 B with the defaults of the native library). Each is a measured use of the 56 classes with room.
-  # MAX_SYMS, SYM_CHARS and CHAIN_WORDS, which no descriptor bounds, are also the counts the compiler lays a thumbv7em patch's
-  # `externals` block out for (`ExtClass::extrt_counts`, crates/pdlang-control/src/control/ext.rs; the defaults of extrt.c
-  # for native and wasm32): a change here changes those too.
-  extrtflags="-Werror -DEXTRT_NO_STDIO -DEXTRT_HEAP_BYTES=36864 -DEXTRT_OBJ_BYTES=6144 -DMAX_METHODS=16 -DMAX_SYMS=128"
-  extrtflags="$extrtflags -DSYM_CHARS=1024 -DMAX_SIG=8 -DCHAIN_WORDS=24"
+  # MAX_SYMS, SYM_CHARS and CHAIN_WORDS: the three caps no descriptor bounds (the symbol table, its characters, the perform
+  # chain words of one instance), which the compiler passes as the last counts of a thumbv7em patch's `externals` block
+  # (`ExtClass::extrt_counts`, crates/pdlang-control/src/control/ext.rs; 256, 4096 and 160 for native and wasm32), and
+  # which externals/ext_pool_check.sh holds the classes' measured use to. The runtime sizes its tables by the counts it is
+  # given, so these flags size nothing in the library: they are the thumbv7em values, and a change here changes the
+  # compiler's too.
+  extrtflags="-Werror -DEXTRT_NO_STDIO -DMAX_SYMS=128 -DSYM_CHARS=1024 -DCHAIN_WORDS=24"
   # the setup pool (`K`, outside the state): no class built for the device allocates in its setup; a few blocks of room
   extrtflags="$extrtflags -DEXTRT_KEEP_BYTES=1024 -DMAX_KEEP=4"
   ;;
@@ -159,13 +158,6 @@ override() {
   done
   extrtflags="$extrtflags $1"
 }
-if [ -n "$pools_from" ]; then
-  [ "$mode" != lib ] || { echo "build.sh: --pools-from builds the runtime, which --classes does not" >&2; exit 2; }
-  [ -f "$pools_from" ] || { echo "build.sh: --pools-from $pools_from: no such file" >&2; exit 2; }
-  pools=$(sed -n 's/^#define PDLANG_EXT_POOL_\([A-Z_][A-Z0-9_]*\) \([0-9][0-9]*\)$/-D\1=\2/p' "$pools_from" | tr '\n' ' ')
-  [ -n "$pools" ] || { echo "build.sh: --pools-from $pools_from: no PDLANG_EXT_POOL_ line (the header of a patch with externals has them)" >&2; exit 2; }
-  override "$pools"
-fi
 if [ -n "$extrt_extra" ]; then
   [ "$mode" != lib ] || { echo "build.sh: --extrt-flags builds the runtime, which --classes does not" >&2; exit 2; }
   override "$extrt_extra"

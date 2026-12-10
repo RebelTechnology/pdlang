@@ -113,8 +113,8 @@ golden/%: FORCE
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@
 
 # make extlib: the C externals library's checks that judge no row (tools/extlib.sh: classes vs descriptors, the three
-# libraries' class lists, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, the arm library's references and state size, the pools and their
-# self-test, a compiled patch's externals block against the runtime's size of it on each target and a patch rendered on
+# libraries' class lists, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, the arm library's references and the `.bss` of its runtime, the arm
+# caps no descriptor bounds and their self-test, a compiled patch's externals block against the runtime's size of it on each target and a patch rendered on
 # one allocation and on placed blocks), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/,
 # built again when a file of externals/ they come from changes). PDLANG (unset: the gates' debug build,
 # $CARGO_TARGET_DIR/debug/pdlang) compiles the block checks' patches; ci/run.sh's tests leg runs it before validate check.

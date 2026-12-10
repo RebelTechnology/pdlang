@@ -239,24 +239,32 @@ int main(void)
         if (strcmp(a, b)) report("%.60f", b, a);
     }
 
-    /* pdlang_ext_set_heap past the pool: one post, one count; at the pool's size, none */
+    /* pdlang_ext_set_heap past the pool: one post, one count; at the pool's size, none. The runtime starts on a block of
+     * the counts' extrt_block_bytes, as a compiled patch's does, with a heap of HEAP bytes. */
     {
+        enum { HEAP = 4096 };
+        static const struct pdlang_ext_counts n = {HEAP, 256, 1, 1, 1, 1, 1, 1, 16, 256, 16};
+        static unsigned char block[65536] __attribute__((aligned(16)));
         char want[256];
         pdlang_ext_hooks(hook, 0, 0);
-        pdlang_ext_start(48000);
-        pdlang_ext_set_heap(EXTRT_HEAP_BYTES);
+        checks++;
+        if (extrt_block_bytes(&n) > sizeof block || !pdlang_ext_start_block(block, extrt_block_bytes(&n), &n, 48000)) {
+            fails++;
+            printf("the runtime did not start on a block of %lu bytes\n", (unsigned long)extrt_block_bytes(&n));
+        }
+        pdlang_ext_set_heap(HEAP);
         checks++;
         if (nlines != 0 || pdlang_ext_failed() != 0) { fails++; printf("set_heap at the pool size posted or failed (%d lines, failed %d)\n", nlines, pdlang_ext_failed()); }
-        pdlang_ext_set_heap(EXTRT_HEAP_BYTES + 1);
+        pdlang_ext_set_heap(HEAP + 1);
         snprintf(want, sizeof want, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu",
-            (unsigned)EXTRT_HEAP_BYTES + 1, (unsigned long)EXTRT_HEAP_BYTES);
+            (unsigned)HEAP + 1, (unsigned long)HEAP);
         checks++;
         if (nlines != 1 || strcmp(lines[0], want) || pdlang_ext_failed() != 1) {
             fails++;
             printf("set_heap past the pool: %d lines, first \"%s\", failed %d; wanted one line \"%s\" and failed 1\n", nlines, lines[0],
                 pdlang_ext_failed(), want);
-        } else printf("set_heap(%u) past the %lu-byte pool: 1 post \"%s\", pdlang_ext_failed() = 1\n", (unsigned)EXTRT_HEAP_BYTES + 1,
-            (unsigned long)EXTRT_HEAP_BYTES, lines[0]);
+        } else printf("set_heap(%u) past the %lu-byte pool: 1 post \"%s\", pdlang_ext_failed() = 1\n", (unsigned)HEAP + 1,
+            (unsigned long)HEAP, lines[0]);
     }
 
     printf("test_extrt_fmt: %ld checks, %ld failures\n", checks, fails);

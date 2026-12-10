@@ -1145,35 +1145,6 @@ impl ExtClass {
             .count()
     }
 
-    /// The pools of the externals runtime (`externals/extrt/extrt.c`, each a `-D` of its `#ifndef`s) that hold one patch
-    /// whose external boxes are `boxes`, each its class and its float creation arguments: `(name, value)` in the runtime's
-    /// order. Each is computed from the descriptors (docs/DESIGN-externals.md 1.1a):
-    ///
-    /// - `EXTRT_HEAP_BYTES`: the boxes' heaps added (`heap_ctor` for the box's arguments, plus `heap_msg`), the sum
-    ///   `pdlang_ext_set_heap` is given, rounded up to the heap's 16-byte unit and at least 16;
-    /// - `EXTRT_OBJ_BYTES`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
-    /// - `MAX_CLASSES`, `MAX_INST`: the patch's classes (one `class_new` per setup) and boxes;
-    /// - `MAX_LETS`: the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added;
-    /// - `MAX_METHODS`: the most [`ExtClass::table_methods`] of one class; `MAX_SIG`: the most signal lets of one box;
-    /// - `MAX_CLOCKS`: the boxes' `clocks` added.
-    ///
-    /// Each table is at least 1 (a C array is not empty). The symbol table (`MAX_SYMS`, `SYM_CHARS`) and the perform
-    /// chain (`CHAIN_WORDS`) are not given: no descriptor bounds them, so they keep the target's values. A box whose
-    /// heap rule cannot be evaluated for its arguments is an error, as the lowering refuses it.
-    pub fn extrt_pools(boxes: &[(&ExtClass, &[f64])]) -> Result<Vec<(&'static str, u64)>, String> {
-        let n = Self::extrt_counts(boxes, Self::EXTRT_NATIVE)?;
-        Ok(vec![
-            ("EXTRT_HEAP_BYTES", n.heap_bytes),
-            ("EXTRT_OBJ_BYTES", n.obj_bytes),
-            ("MAX_CLASSES", n.classes),
-            ("MAX_METHODS", n.methods),
-            ("MAX_INST", n.inst),
-            ("MAX_LETS", n.lets),
-            ("MAX_SIG", n.sig),
-            ("MAX_CLOCKS", n.clocks),
-        ])
-    }
-
     /// The targets of [`ExtClass::extrt_counts`] and `ExtrtCounts::block_bytes`, by the name a caller outside this
     /// module uses.
     pub const EXTRT_NATIVE: ExtrtTarget = ExtrtTarget::Native;
@@ -1181,9 +1152,21 @@ impl ExtClass {
     pub const EXTRT_THUMBV7EM: ExtrtTarget = ExtrtTarget::Thumbv7em;
 
     /// The runtime's counts (`struct pdlang_ext_counts`, `externals/extrt/extrt.c`) of the externals block of one
-    /// patch whose external boxes are `boxes`, built for `target`: the eight [`ExtClass::extrt_pools`] values from the
-    /// descriptors, then the symbol table, its characters and the perform chain words of one instance, which no
-    /// descriptor bounds, at the values of the runtime library `externals/build.sh` builds for that target.
+    /// patch whose external boxes are `boxes`, each its class and its float creation arguments, built for `target`.
+    /// The first eight are computed from the descriptors (docs/DESIGN-externals.md 1.1a):
+    ///
+    /// - `heap_bytes`: the boxes' heaps added (`heap_ctor` for the box's arguments, plus `heap_msg`), the sum
+    ///   `pdlang_ext_set_heap` is given, rounded up to the heap's 16-byte unit and at least 16;
+    /// - `obj_bytes`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
+    /// - `classes`, `inst`: the patch's classes (one `class_new` per setup) and boxes;
+    /// - `lets`: the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added;
+    /// - `methods`: the most [`ExtClass::table_methods`] of one class; `sig`: the most signal lets of one box;
+    /// - `clocks`: the boxes' `clocks` added.
+    ///
+    /// Each table is at least 1. The last three, the symbol table, its characters and the perform chain words of one
+    /// instance, no descriptor bounds: they are the target's values (the `-DMAX_SYMS`, `-DSYM_CHARS`, `-DCHAIN_WORDS`
+    /// of `externals/build.sh`'s arm case on thumbv7em, which `externals/ext_pool_check.sh` holds the classes to). A box
+    /// whose heap rule cannot be evaluated for its arguments is an error, as the lowering refuses it.
     pub fn extrt_counts(
         boxes: &[(&ExtClass, &[f64])],
         target: ExtrtTarget,

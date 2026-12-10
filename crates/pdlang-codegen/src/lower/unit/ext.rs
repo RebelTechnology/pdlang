@@ -16,7 +16,8 @@
 //! ```text
 //! pdlang_extrt_abi_1()                       does nothing: the runtime's ABI version, so a runtime of another fails the link
 //! pdlang_ext_start_block(block, bytes, &counts, sr)   a fresh runtime at the ctx's sample rate, 64-sample blocks, its
-//!                                            state in the ctx's `externals` block (the render ABI: pdlang_ext_start(sr))
+//!                                            state in the ctx's `externals` block (the render ABI: the module's
+//!                                            `ext.block` array of the same size)
 //! pdlang_ext_set_heap(bytes)                 only a patch with a control class: the sum of the instances' heaps
 //! pdlang_ext_setup(<class>_setup)            once per class, in the order the instances first use them
 //! pdlang_ext_new_floats(class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
@@ -410,12 +411,14 @@ pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_1";
 /// The tool-facing name of the externals runtime's block in the block table (docs/STATE-ABI.md "Blocks").
 pub(in crate::lower) const EXTERNALS_BLOCK: &str = "externals";
 
-/// Ctx ABI: the block of the externals runtime's state for the patch's external boxes `boxes` (docs/STATE-ABI.md "C
-/// externals as units"): a block of its own, named [`EXTERNALS_BLOCK`], of the runtime's `extrt_block_bytes` of the
-/// boxes' counts on the lowering's target ([`ExtClass::extrt_counts`]), and the counts as a constant of the module
-/// (`struct pdlang_ext_counts`, eleven `unsigned`). Its access is SAMPLE with one access per sample for each box the
-/// runtime performs (a unit or mixed class), CONTROL for a patch of control classes only, whose block is touched per
-/// message. Returns (the block's base in `pdlang_init_blocks`, its bytes, the counts' address).
+/// The block of the externals runtime's state for the patch's external boxes `boxes` (docs/STATE-ABI.md "C externals as
+/// units"), of the runtime's `extrt_block_bytes` of the boxes' counts on the lowering's target
+/// ([`ExtClass::extrt_counts`]), and the counts as a constant of the module (`struct pdlang_ext_counts`, eleven
+/// `unsigned`). Ctx ABI: a block of the block table of its own, named [`EXTERNALS_BLOCK`], whose access is SAMPLE with
+/// one access per sample for each box the runtime performs (a unit or mixed class), CONTROL for a patch of control
+/// classes only, whose block is touched per message. Render ABI, which has no blocks: a zero-initialised array of the
+/// module (`ext.block`, 16-aligned as the runtime's heap needs), which `pdlang_render`'s one start lays the state out in.
+/// Returns (the block's base, its bytes, the counts' address).
 fn externals_block<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -447,14 +450,29 @@ fn externals_block<'ctx>(
     let counts = ExtClass::extrt_counts(&classes, target)?;
     let bytes = counts.block_bytes(target);
     let performed = classes.iter().filter(|(c, _)| c.is_unit()).count() as u32;
-    let block = st.alloc_own_block(
-        builder,
-        "ext_block",
-        (bytes / CTX_SLOT_BYTES) as usize,
-        EXTERNALS_BLOCK,
-        performed,
-        performed == 0,
-    );
+    let block = if st.ctxp.is_some() {
+        st.alloc_own_block(
+            builder,
+            "ext_block",
+            (bytes / CTX_SLOT_BYTES) as usize,
+            EXTERNALS_BLOCK,
+            performed,
+            performed == 0,
+        )
+    } else {
+        let n = u32::try_from(bytes).map_err(|_| {
+            format!(
+                "the externals runtime's block of {} bytes passes the render ABI's array",
+                bytes
+            )
+        })?;
+        let ty = ctx.i8_type().array_type(n);
+        let g = module.add_global(ty, None, "ext.block");
+        g.set_initializer(&ty.const_zero());
+        g.set_linkage(Linkage::Private);
+        g.set_alignment(16);
+        g.as_pointer_value()
+    };
     let u32t = ctx.i32_type();
     let vals: Vec<_> = counts
         .values()
@@ -494,35 +512,27 @@ pub(in crate::lower) fn emit_init<'ctx>(
 
     let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
     builder.build_call(abi, &[], "").unwrap();
-    if st.ctxp.is_some() {
-        let (block, bytes, counts) = externals_block(ctx, module, builder, st, &boxes)?;
-        let size_t = match crate::compile::lowering_target() {
-            crate::compile::Target::Native => ctx.i64_type(),
-            crate::compile::Target::Wasm | crate::compile::Target::Arm => ctx.i32_type(),
-        };
-        let start = host(
-            "pdlang_ext_start_block",
-            i32t.fn_type(&[ptr.into(), size_t.into(), ptr.into(), f64t.into()], false),
-        );
-        builder
-            .build_call(
-                start,
-                &[
-                    block.into(),
-                    size_t.const_int(bytes, false).into(),
-                    counts.into(),
-                    sr.into(),
-                ],
-                "ext.start",
-            )
-            .unwrap();
-    } else {
-        // The render ABI has no blocks: the runtime lays its state out in its static storage.
-        let start = host("pdlang_ext_start", voidt.fn_type(&[f64t.into()], false));
-        builder
-            .build_call(start, &[sr.into()], "ext.start")
-            .unwrap();
-    }
+    let (block, bytes, counts) = externals_block(ctx, module, builder, st, &boxes)?;
+    let size_t = match crate::compile::lowering_target() {
+        crate::compile::Target::Native => ctx.i64_type(),
+        crate::compile::Target::Wasm | crate::compile::Target::Arm => ctx.i32_type(),
+    };
+    let start = host(
+        "pdlang_ext_start_block",
+        i32t.fn_type(&[ptr.into(), size_t.into(), ptr.into(), f64t.into()], false),
+    );
+    builder
+        .build_call(
+            start,
+            &[
+                block.into(),
+                size_t.const_int(bytes, false).into(),
+                counts.into(),
+                sr.into(),
+            ],
+            "ext.start",
+        )
+        .unwrap();
     // A patch whose externals allocate when a message arrives (a control class) gets the heap the descriptors allow its
     // instances, so a message that would grow one past its cap is dropped; a patch of signal units keeps the default.
     if boxes
@@ -873,7 +883,61 @@ mod tests {
         }
     }
 
-    /// A patch with externals references the runtime's ABI version symbol, called once before `pdlang_ext_start` and
+    /// A patch compiled for the render ABI, which has no blocks, starts the runtime on an array of its own: a private,
+    /// zero-initialised, 16-aligned global `ext.block` of the runtime's layout of its boxes' counts on the target (the
+    /// size the ctx ABI's `externals` block has), with the same counts constant; it imports no `pdlang_ext_start`. (The
+    /// render ABI builds a patch of control classes; one with a block unit is refused before its externals.)
+    #[test]
+    fn a_render_abi_patch_with_externals_starts_the_runtime_on_an_array_of_its_own() {
+        fixtures();
+        let ch = ext_class("choice").unwrap();
+        type Boxes<'a> = Vec<(&'a ExtClass, &'a [f64])>;
+        let cases: [(&str, Boxes); 1] = [(CHOICE, vec![(ch, &[])])];
+        for (src, boxes) in cases {
+            let n = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_NATIVE).unwrap();
+            let bytes = n.block_bytes(ExtClass::EXTRT_NATIVE);
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                fixtures();
+                let ctx = Context::create();
+                let mut p = pdparse::parse_patch(src).expect("parses");
+                p.compat = mode;
+                let ir = crate::lower::build_module_from_graph_opts(
+                    &ctx,
+                    "t",
+                    &p,
+                    None,
+                    crate::lower::DEFAULT_MAX_SR,
+                )
+                .map(|m| m.print_to_string().to_string())
+                .expect("lowers");
+                assert!(
+                    ir.contains(&format!(
+                        "@ext.block = private global [{} x i8] zeroinitializer, align 16",
+                        bytes
+                    )),
+                    "{}",
+                    ir
+                );
+                assert!(
+                    ir.contains(&format!(
+                        "call i32 @pdlang_ext_start_block(ptr @ext.block, i64 {}, ptr @ext.counts, double ",
+                        bytes
+                    )),
+                    "{}",
+                    ir
+                );
+                assert_eq!(ir.matches("call i32 @pdlang_ext_start_block(").count(), 1);
+                let vals: Vec<String> = n.values().iter().map(|v| format!("i32 {}", v)).collect();
+                assert!(ir.contains(&format!(
+                    "@ext.counts = private unnamed_addr constant [11 x i32] [{}]",
+                    vals.join(", ")
+                )));
+                assert!(!ir.contains("@pdlang_ext_start("), "{}", ir);
+            }
+        }
+    }
+
+    /// A patch with externals references the runtime's ABI version symbol, called once before `pdlang_ext_start_block` and
     /// declared, not defined, so a runtime of another version fails the link naming it; one without externals does not.
     #[test]
     fn a_patch_with_externals_references_the_runtime_abi() {

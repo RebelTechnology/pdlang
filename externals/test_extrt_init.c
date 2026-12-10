@@ -1,23 +1,24 @@
 /* test_extrt_init.c: what a host of a compiled patch sees when the externals runtime fails during pdlang_init, and the
  * runtime started on a block the host gives.
  *
- *   cc -std=c99 -O1 -I externals/include <pool flags> -c externals/extrt/extrt.c -o extrt.o
+ *   cc -std=c99 -O1 -I externals/include -c externals/extrt/extrt.c -o extrt.o
  *   cc -O1 -I externals/include -w -c externals/src/pd/bob~.c -o bob.o
  *   cc -O1 -I externals/include -o test_extrt_init externals/test_extrt_init.c extrt.o bob.o -lm
  *   ./test_extrt_init fits | small | block | short
  *
  * The program makes the calls `pdlang_init` makes for a patch of one `bob~` (crates/pdlang-codegen/src/lower/unit/ext.rs
- * `emit_init`: pdlang_extrt_abi_1, pdlang_ext_start, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's lets, pdlang_ext_dsp), after
- * the host's one call before pdlang_init, pdlang_ext_set_print, with the declarations the header `-emit-header` writes for
- * such a patch (no Pd header). Then it checks what the header says a host tests:
- *  - `fits` (a runtime whose pools hold bob~, e.g. the arm library's): no post, pdlang_ext_failed() == 0, the instance not
+ * `emit_init`: pdlang_extrt_abi_1, pdlang_ext_start_block, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's
+ * lets, pdlang_ext_dsp), after the host's one call before pdlang_init, pdlang_ext_set_print, with the declarations the
+ * header `-emit-header` writes for such a patch (no Pd header). The runtime starts on a block of the host's for counts:
+ * bob~'s (those `-emit-header` writes for a patch of one bob~: its pools, and the thumbv7em symbol table and chain words),
+ * or bob~'s with a smaller object pool. Then it checks what the header says a host tests:
+ *  - `fits` (bob~'s counts, a block of their extrt_block_bytes): no post, pdlang_ext_failed() == 0, the instance not
  *    inert, and it runs (its output is not all zero for a non-zero input);
- *  - `small` (a runtime whose object pool is below bob~'s 176 bytes): one post naming bob~ and the object pool reached the
+ *  - `small` (an object pool of 128 bytes, below bob~'s 176): one post naming bob~ and the object pool reached the
  *    host's hook, pdlang_ext_failed() == 1, the instance inert and its output zero;
  * and in both, that a class never set up (a box of a class the library lacks) posts `pdlang: <class>: no such class` to
  * the hook and counts, and that a box whose lets differ from its descriptor posts the let shape, counts and is inert.
- * The same sequence with pdlang_ext_start_block in place of pdlang_ext_start, on a block of the host's for bob~'s counts
- * (its pools, those `-emit-header` writes for a patch of one bob~, and the arm library's symbol table and chain words):
+ * The block itself, for bob~'s counts:
  *  - `block` (a block of exactly extrt_block_bytes(counts)): the start succeeds, no post, pdlang_ext_failed() == 0, the
  *    instance runs, and the guard region after the block is untouched;
  *  - `short` (a block 16 bytes smaller): the start is refused with one post naming the block and both sizes,
@@ -29,7 +30,6 @@
 
 /* the declarations of the header -emit-header writes for a patch with externals */
 void pdlang_extrt_abi_1(void);
-void pdlang_ext_start(double sr);
 int pdlang_ext_setup(void (*setup)(void));
 int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);
 int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);
@@ -66,22 +66,23 @@ static void check(int ok, const char *what)
 #define GUARD 256
 #define FILL 0xa5
 static union { unsigned char b[BLOCK_ROOM + GUARD]; double d; void *p; } mem __attribute__((aligned(16)));
-/* bob~'s counts: the pools -emit-header writes for a patch of one bob~ (EXTRT_HEAP_BYTES 16, EXTRT_OBJ_BYTES 176,
- * MAX_CLASSES 1, MAX_METHODS 6, MAX_INST 1, MAX_LETS 2, MAX_SIG 4, MAX_CLOCKS 1), then the arm library's symbol table,
- * symbol characters and chain words (externals/build.sh) */
+/* bob~'s counts: those -emit-header writes for a patch of one bob~ (heap 16, object pool 176, 1 class, 6 methods,
+ * 1 instance, 2 lets, 4 signals, 1 clock), then the thumbv7em symbol table, symbol characters and chain words
+ * (ExtClass::extrt_counts); and the same with an object pool of 128 bytes, below bob~'s struct */
 static const struct pdlang_ext_counts bob_counts = {16, 176, 1, 6, 1, 2, 4, 1, 128, 1024, 24};
+static const struct pdlang_ext_counts small_counts = {16, 128, 1, 6, 1, 2, 4, 1, 128, 1024, 24};
 
 /* pdlang_init's external sequence for one bob~ box with the lets `in_lets` / `out_lets`, then one tick of a constant input;
- * started with pdlang_ext_start, or with `block` (`bytes` long, for bob_counts) when it is set */
-static int init_bob(const char *in_lets, const char *out_lets, float *peak, void *block, size_t bytes, int *started)
+ * the runtime started on `block` (`bytes` long) for the counts `n` */
+static int init_bob(const char *in_lets, const char *out_lets, float *peak, void *block, size_t bytes,
+    const struct pdlang_ext_counts *n, int *started)
 {
     static float in0[64], in1[64], in2[64], out[64];
     float *vecs[4] = {in0, in1, in2, out};
     int i, k;
     nlines = 0;
     pdlang_extrt_abi_1();
-    if (block) *started = pdlang_ext_start_block(block, bytes, &bob_counts, 48000);
-    else pdlang_ext_start(48000);
+    *started = pdlang_ext_start_block(block, bytes, n, 48000);
     pdlang_ext_setup(bob_tilde_setup);
     k = pdlang_ext_new_floats("bob~", 0, 0, in_lets, out_lets);
     if (k < 0) k = 0;   /* the instance number of the first box, created or not */
@@ -110,7 +111,7 @@ static int on_block(int is_short)
     printf("bob~'s counts: extrt_block_bytes = %lu\n", (unsigned long)need);
     if (need < 16 || need > BLOCK_ROOM) { check(0, "extrt_block_bytes of bob~'s counts fits the test's memory"); return 1; }
     memset(mem.b, FILL, sizeof mem.b);
-    k = init_bob("sss", "s", &peak, mem.b, bytes, &started);
+    k = init_bob("sss", "s", &peak, mem.b, bytes, &bob_counts, &started);
     if (!is_short) {
         check(started == 1, "a block of extrt_block_bytes(counts): pdlang_ext_start_block starts on it");
         check(nlines == 0, "a block of extrt_block_bytes(counts): no post");
@@ -135,8 +136,10 @@ static int on_block(int is_short)
 int main(int argc, char **argv)
 {
     int small = argc > 1 && !strcmp(argv[1], "small");
+    const struct pdlang_ext_counts *n = small ? &small_counts : &bob_counts;
+    size_t bytes = extrt_block_bytes(n);
     float peak;
-    int k;
+    int k, started;
     if (argc != 2 || (!small && strcmp(argv[1], "fits") && strcmp(argv[1], "block") && strcmp(argv[1], "short"))) {
         fprintf(stderr, "usage: test_extrt_init fits|small|block|short\n");
         return 2;
@@ -144,7 +147,9 @@ int main(int argc, char **argv)
     pdlang_ext_set_print(on_print, lines);
     if (!strcmp(argv[1], "block") || !strcmp(argv[1], "short")) return on_block(!strcmp(argv[1], "short"));
 
-    k = init_bob("sss", "s", &peak, 0, 0, 0);
+    if (bytes < 16 || bytes > BLOCK_ROOM) { check(0, "extrt_block_bytes of the counts fits the test's memory"); return 1; }
+    k = init_bob("sss", "s", &peak, mem.b, bytes, n, &started);
+    check(started == 1, "the runtime starts on a block of extrt_block_bytes(counts)");
     if (small) {
         check(nlines == 1 && strstr(lines[0], "bob~") && strstr(lines[0], "object pool full"),
             "small pools: pdlang_init's one post (bob~, the object pool) reached the host's hook");
@@ -159,14 +164,14 @@ int main(int argc, char **argv)
 
     /* a class the library lacks: no setup ran for it */
     nlines = 0;
-    pdlang_ext_start(48000);
+    pdlang_ext_start_block(mem.b, bytes, n, 48000);
     k = pdlang_ext_new_floats("nosuch~", 0, 0, "s", "s");
     check(k < 0 && nlines == 1 && !strcmp(lines[0], "pdlang: nosuch~: no such class") && pdlang_ext_failed() == 1
         && pdlang_ext_inert(0), "a class never set up: one post `pdlang: nosuch~: no such class`, counted, inert");
 
     /* a box compiled against other lets than the class makes */
     if (!small) {
-        k = init_bob("ss", "s", &peak, 0, 0, 0);
+        k = init_bob("ss", "s", &peak, mem.b, bytes, n, &started);
         check(nlines == 1 && strstr(lines[0], "bob~: let shape differs from its descriptor") && pdlang_ext_failed() == 1
             && pdlang_ext_inert(k) && peak == 0, "a let shape that differs: one post, counted, inert, output zero");
     }
