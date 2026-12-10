@@ -497,3 +497,47 @@ allocation and with `pdlang_init_blocks` on one `aligned_alloc` per block (each 
 E4b. hvcc mode, which has no externals, is unchanged (`harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859
 differing=0`); in libpd mode the 56 differing comparisons (`differing=56` of 5,815) are the drv and arm builds of 28 suite
 patches, each with a C external: each base build calls `pdlang_ext_start`, each branch build `pdlang_ext_start_block`.
+
+### E4b, measured
+
+The runtime has one start, `pdlang_ext_start_block(block, bytes, &counts, sr)`, and no state of its own. A ctx-ABI patch
+starts it on its `externals` block (E4a). A render-ABI module, which has no blocks, defines a private
+`[ExtrtCounts::block_bytes x i8]` array, `ext.block`, zero-initialised and 16-aligned, and starts it there with the same
+`ext.counts` constant (a codegen unit test reads the IR; the render ABI builds only control classes, so the test's patch
+is a `choice`). The thumbv7em `extrt.o`'s `.bss`, from `ci/container.sh run sh externals/build.sh arm <dir> --extrt-only`,
+then `arm-none-eabi-size -A <dir>/obj/extrt.o` and `arm-none-eabi-nm -S`:
+
+| Section | Before (the base) | After |
+|---|---|---|
+| `.bss.extrt_state` | 80,768 B | (none) |
+| `.bss.K` (the setup pool and its records) | 1,104 B | 1,104 B |
+| `.bss.extrt_refused` (the state of a refused block) | 192 B | 192 B |
+| `.bss.dummy_canvas`, `.bss.H` (the hooks), `.bss.zero.1` | 64 + 16 + 4 B | 64 + 16 + 4 B |
+| all `.bss*` | 82,148 B | 1,380 B |
+
+`make -C tests extlib` checks the sum is under 2,048 B and that `arm-none-eabi-nm` shows no `extrt_state`.
+
+- **What stays static, and why.** The introspection build (`-DEXTRT_DESCRIBE`) keeps `extrt_state`, `extrt_defaults`
+  (the `-D` counts) and `pdlang_ext_reset`. The descriptor generator (`harness/ext_descgen_driver.c`) and
+  `externals/ext_pool_check.sh`'s measure (`externals/ext_pool_main.inc`) run classes outside any patch and so have no
+  block; neither is linked into a patch. `K` stays process-wide (1.5).
+- **The pool `-D` macros.** `EXTRT_HEAP_BYTES`, `EXTRT_OBJ_BYTES` and `MAX_CLASSES` ... `CHAIN_WORDS` are defaults of the
+  introspection build only. build.sh's arm `-DMAX_SYMS=128 -DSYM_CHARS=1024 -DCHAIN_WORDS=24` size nothing in the library:
+  they are the values `ExtClass::extrt_counts` gives a thumbv7em patch, which `externals/ext_pool_check.sh` reads to check
+  a library's classes against. `EXTRT_KEEP_BYTES` / `MAX_KEEP` size `K` and stay.
+- **`EXTRT_ABI` stays 1.** No entry point a patch calls changed its signature or meaning. A patch built before E4b for the
+  render ABI calls `pdlang_ext_start`, which the runtime no longer defines, so its link fails naming it, which is what a
+  new number would give.
+- **The header and build.sh.** `-emit-header` writes no `PDLANG_EXT_POOL_*` line (a driver unit test);
+  `PDLANG_EXT_BLOCK` and `PDLANG_EXT_COUNTS` stay. `externals/build.sh --pools-from` exits 2 naming the patch's
+  `externals` block (`make -C tests extlib`).
+- **The pool check.** `externals/ext_pool_check.sh` checks the symbols, their characters and the chain words of one
+  instance; the object pool, the methods of one class, the signals and the heap are information lines. pdlang-cyclone's
+  known `object pool` line and pdlang-else's eight object-pool lines and its methods line print `known (not checked)`;
+  pdlang-else's symbols (447) and characters (3,099) stay `KNOWN:`. The legs' tamper cases lower build.sh's chain words,
+  then its symbols (with the repo's `symbols` known line dropped), one below the use, and each must fail naming the pool.
+- **Unchanged output.** `harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
+  comparisons=3314 differing=0`); `libpd`: `comparisons=5819 identical=5819 differing=0` (suite: `rows=2137
+  comparisons=4274 differing=0`). The ctx-ABI builds the irdiff compares already called `pdlang_ext_start_block`, and its
+  suite rows use only the driver kinds, so the render ABI's new array is not among them. The suite's externals rows
+  (`check: 344 passed, 0 failed`), `cyclone-ext`, `else-ext` and `plibpd-gate` pass.
