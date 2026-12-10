@@ -246,6 +246,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A receive the plan cannot make a host receiver: `pdlang_send` returns 0, with a compile-time warning | PASS |
 | `list store` `send` delivered at the next block, stamped with the sending block | PASS |
 | Symbol words after an `s` `r` `r~` `throw~` name dropped with an `extra-arguments` warning (libpd / pdlang) | PASS |
+| Number words after an `s` `send` `r` `receive` name, no `@` word, dropped with an `extra-arguments` warning (libpd / pdlang) | PASS |
 | Words after an `s` `r` name that hvcc ignores dropped with an `extra-arguments` warning (hvcc; a priority or `@` word stays refused) | PASS |
 | Sub-patch `inlet~` carries a signal and messages (control half on outlet 1) | PASS |
 | Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |
@@ -392,6 +393,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An `r~` / `catch~` that Pd's DSP order runs before its `s~` / `throw~` reads the previous block | PASS |
 | An `r~` / `catch~` with no connected `s~` / `throw~` of its name reads zero, an `unsent-receive` warning at the box (hvcc mode: refused) | PASS |
 | A load-time `set` re-targets `r~` / `throw~`; a float into `r~` / `catch~`, a `set` into `s~` / `catch~` posts Pd's no-method line (libpd / pdlang) | PASS |
+| A signal edge into `r~` / `receive~` / `catch~` dropped with a `dropped-connection` warning, as Pd ignores it (libpd / pdlang) | PASS |
 | An init `hsl` `vsl` `tgl` `nbx` `hradio` `vradio` starts at its saved value, sends its current value at load (cross-canvas order: open) | PASS |
 | The IEM GUIs' editor methods (`color` `delta` `pos` `size` `label*` `orientation`) and `vu`'s: no output, as Pd's | PASS |
 | A wired message box sends an IEM GUI a message Pd rejects (a symbol for a float, no method): Pd's error post, the GUI unchanged | PASS |
@@ -461,6 +463,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |
 | ELSE's `lb` / `loadbanger` with N outlets, `-init`, `-fin` (libpd / pdlang): lowered to vanilla boxes, exact + trace vs libpd | PASS |
 | ELSE's `lb -init` inside an abstraction whose bang reaches a box or a receiver outside the instance | refused |
+| ELSE's `initmess`, `sr~` (`-khz` `-ms` `-sec`), `nyquist~` (libpd / pdlang): lowered to vanilla boxes at load, exact + trace vs libpd | PASS |
+| ELSE's `sr~` / `nyquist~` fed more than a bang, with a `[value]` name or in a resampled canvas; an unresolved `$` in `initmess` | refused |
 | A wire from past a C external's outlets: dropped with `-Wdropped-connection`, as Pd fails it (libpd / pdlang) | PASS |
 | ELSE's `args` banged at load (libpd / pdlang): its instance's or an owner's arguments, its `-` break mode, lowered by pdlang's loader | PASS |
 | ELSE's `args` fed anything but a bang (a list, `set-args`), which replaces the arguments it sends | refused |
