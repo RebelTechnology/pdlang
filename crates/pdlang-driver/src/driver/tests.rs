@@ -2676,6 +2676,12 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         ] {
             assert!(h.contains(decl), "no `{}`\n{}", decl, h);
         }
+        // two patches' headers in one source define the shared runtime's counts struct once
+        assert!(
+            h.contains("#ifndef PDLANG_EXT_COUNTS_DEFINED\n#define PDLANG_EXT_COUNTS_DEFINED\nstruct pdlang_ext_counts {"),
+            "{}",
+            h
+        );
         assert!(!h.contains("pdlang_ext_set_heap"), "{}", h);
         // the object starts the runtime on its block, never in the runtime's own storage
         assert!(!h.contains("void pdlang_ext_start(double sr);"), "{}", h);
