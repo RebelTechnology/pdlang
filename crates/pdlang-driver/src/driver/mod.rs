@@ -89,8 +89,8 @@ pub(crate) fn run_io(args: &[String], out: &mut dyn Write, err: &mut dyn Write) 
             let _ = writeln!(out, "{}", midend::pipeline(level).unwrap_or(""));
             0
         }
-        // The libraries of the `--ext-path` descriptors decide whether a bare `args` box is ELSE's (the loader's
-        // `pdtree::elseargs`).
+        // The libraries of the `--ext-path` descriptors decide whether a bare `args` or `default` box is ELSE's (the
+        // loader's `pdtree::elseargs`, `pdtree::elsedefault`).
         Ok(Parsed::Compile(o)) => pdtree::elseargs::with_ext_libraries(
             pdtree::elseargs::ext_libraries(&o.ext_path),
             || compile(&o, &host, out, err),
@@ -961,8 +961,9 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 /// not build yet) and unknown in hvcc mode. They are not passed to the front end's `user_classes`, which would
 /// also switch off its signal-into-control check for them. In the same modes (`pd`) a `cyclone/<class>` of a lowered
 /// external, and a `<lib>/<class>` of a lowered external of the library `<lib>` (`else/order`), is known too: the
-/// lowering reads it as `<class>`. So is ELSE's `args` (`else/args`, or `args` with an ELSE descriptor loaded), which
-/// the loader replaces with vanilla boxes (`pdtree::elseargs`).
+/// lowering reads it as `<class>`. So are ELSE's `args` and `default` (`else/args`, `else/default`, or the bare name
+/// with an ELSE descriptor loaded), which the loader replaces with vanilla boxes (`pdtree::elseargs`,
+/// `pdtree::elsedefault`).
 ///
 /// A box of an unknown class with no connection in or out of its canvas (it may be a missing abstraction; Pd
 /// posts `... couldn't create` and goes on) is dropped: its diagnostic is a [`warn::DROPPED_UNKNOWN_CLASS`] warning
@@ -985,7 +986,10 @@ fn class_diagnostics(
         .into_iter()
         .filter(|u| !ext.contains(&u.class.as_str()))
         .filter(|u| !(pd && pdlang_control::control::cyclone_prefixed_external(&u.class).is_some()))
-        .filter(|u| !(pd && pdtree::elseargs::is_args_class(&u.class)))
+        .filter(|u| {
+            !(pd && (pdtree::elseargs::is_args_class(&u.class)
+                || pdtree::elsedefault::is_default_class(&u.class)))
+        })
         .map(|u| {
             let mut d = if connected(u.canvas, u.ordinal) {
                 Diagnostic::error(

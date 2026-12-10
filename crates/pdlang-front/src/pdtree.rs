@@ -57,6 +57,7 @@ pub use boxindex::Reading;
 use boxindex::XRecord;
 
 pub mod elseargs;
+pub mod elsedefault;
 /// Where the lowering's nodes are in the user's files.
 mod places;
 use places::Origin;
@@ -3140,7 +3141,8 @@ impl Expander {
                 }
             }
             let mut inlined: Option<(String, Vec<(usize, Origin)>)> = None;
-            // the record that replaces an ELSE `args` box ([`Expander::else_args`])
+            // the record that replaces an ELSE `args` box ([`Expander::else_args`]), or the records of the
+            // sub-patch that replaces an ELSE `default` box ([`Expander::else_default`])
             let mut replaced: Option<String> = None;
             if sel == Some("obj") && r.atoms.len() > 4 && r.role == Role::Plain {
                 let class = text_of(4, &new_raw).replace("\\ ", " ");
@@ -3177,6 +3179,11 @@ impl Expander {
                     .collect();
                 if found.is_none() && self.builtin_first && elseargs::is_args_class(&class) {
                     replaced = self.else_args(f, ri, &new_raw);
+                } else if found.is_none()
+                    && self.builtin_first
+                    && elsedefault::is_default_class(&class)
+                {
+                    replaced = self.else_default(f, ri, &new_raw);
                 } else if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {
@@ -3249,6 +3256,21 @@ impl Expander {
                     ));
                     if let Some(rep) = replaced {
                         changed = true;
+                        // a replacement of several records (a sub-patch): every record but its closing
+                        // `#X restore`, which makes it a `[pd]` sub-patch and not an instance, comes from the box
+                        let at = out.len();
+                        let starts: Vec<usize> =
+                            rep.match_indices(";\n").map(|(k, _)| at + k + 2).collect();
+                        for &s in starts.iter().take(starts.len().saturating_sub(1)) {
+                            origins.push((
+                                s,
+                                Origin {
+                                    file: f.clone(),
+                                    rec: ri,
+                                    chain: self.chain.clone(),
+                                },
+                            ));
+                        }
                         out.push_str(&rep);
                     } else if new_raw.iter().any(Option::is_some) {
                         changed = true;
@@ -3334,6 +3356,54 @@ impl Expander {
             &elseargs::instance_frames(),
             r.width,
         ))
+    }
+
+    /// libpd / pdlang mode: the records of the sub-patch that replaces the ELSE `default` box at record `ri` of `f`
+    /// (its atoms resolved in `new_raw`; [`elsedefault::replacement`]); `None`, with an error, when its right inlet
+    /// is connected: a message there replaces the stored message at run time.
+    fn else_default(
+        &mut self,
+        f: &PdFile,
+        ri: usize,
+        new_raw: &[Option<String>],
+    ) -> Option<String> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let text = |k: usize| {
+            new_raw[k]
+                .clone()
+                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+        };
+        let class = text(4);
+        let canvas = r.canvas.and_then(|c| f.canvases.get(c));
+        let me = canvas.and_then(|c| c.items.iter().find(|it| it.rec == ri));
+        if let (Some(c), Some(me)) = (canvas, me) {
+            if let Some(k) = c
+                .connects
+                .iter()
+                .find(|k| k.dst == me.ordinal && k.inlet == 1)
+            {
+                let from = c
+                    .items
+                    .get(k.src)
+                    .map(|s| item_text(f, s))
+                    .unwrap_or_default();
+                self.err(
+                    f,
+                    r.atoms[4].start,
+                    "else-default-input",
+                    format!(
+                        "`{}` gets messages into its right inlet from outlet {} of `{}`: pdlang lowers ELSE's \
+                         `default` only with its right inlet unconnected; a message there replaces the message it \
+                         sends on a bang (ELSE's default.c `default_proxy_anything`), which is not modelled",
+                        class, k.outlet, from
+                    ),
+                );
+                return None;
+            }
+        }
+        let atoms: Vec<String> = (5..r.atoms.len()).map(text).collect();
+        Some(elsedefault::replacement(&text(2), &text(3), &atoms))
     }
 
     /// hvcc's library abstraction `class` looks `fall` up outside its own dir, i.e. in the
@@ -4342,6 +4412,10 @@ mod abslookup_tests;
 /// ELSE's `args` lowered at expansion ([`elseargs`]).
 #[cfg(test)]
 mod elseargs_tests;
+
+/// ELSE's `default` lowered at expansion ([`elsedefault`]).
+#[cfg(test)]
+mod elsedefault_tests;
 
 /// The `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
