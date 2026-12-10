@@ -1449,10 +1449,7 @@ pub(crate) fn check_node_class(
             && n.name == "listbox"
             && (touched(n.index) || !atom_names_empty(&n.body))
         {
-            return Err(super::host::listbox_err(
-                n,
-                super::host::PD_LISTBOX_REFUSAL,
-            ));
+            return Err(super::host::listbox_err(n, super::host::PD_LISTBOX_REFUSAL));
         }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /

@@ -146,7 +146,14 @@ fn into_listbox(msgs: &[&str]) -> String {
 #[test]
 fn a_fed_listbox_is_pds_list_box_on_the_static_schedule() {
     for mode in PD_MODES {
-        let p = pt(&into_listbox(&["bang", "3 4 5", "bang", "list", "symbol foo", "bang"]));
+        let p = pt(&into_listbox(&[
+            "bang",
+            "3 4 5",
+            "bang",
+            "list",
+            "symbol foo",
+            "bang",
+        ]));
         let mut p = p;
         p.compat = mode;
         assert_eq!(
@@ -162,7 +169,9 @@ fn a_fed_listbox_is_pds_list_box_on_the_static_schedule() {
             "{:?}",
             mode
         );
-        let mut p = pt(&into_listbox(&["5", "list a 2", "set 1", "bang", "set", "bang"]));
+        let mut p = pt(&into_listbox(&[
+            "5", "list a 2", "set 1", "bang", "set", "bang",
+        ]));
         p.compat = mode;
         assert_eq!(
             static_lines(&p),
@@ -241,11 +250,11 @@ fn a_fed_listbox_is_lowered_on_the_run_time_queue() {
 /// kept); hvcc mode keeps them as written, as pd2hv reads them.
 #[test]
 fn a_dash_escaped_atom_box_name_is_pds_name_in_the_pd_modes() {
-    let text = "#X floatatom 20 20 5 0 0 0 -lab -fr -fs 0;\n#X symbolatom 20 50 10 0 0 0 - -sr - 0;\n\
+    let text =
+        "#X floatatom 20 20 5 0 0 0 -lab -fr -fs 0;\n#X symbolatom 20 50 10 0 0 0 - -sr - 0;\n\
                 #X listbox 20 80 20 0 0 0 - -- -ls 0;\n";
-    let names = |p: &Patch| -> Vec<Vec<String>> {
-        p.nodes.iter().map(|n| n.body[4..7].to_vec()).collect()
-    };
+    let names =
+        |p: &Patch| -> Vec<Vec<String>> { p.nodes.iter().map(|n| n.body[4..7].to_vec()).collect() };
     for mode in PD_MODES {
         assert_eq!(
             names(&loaded(text, mode)),
@@ -267,7 +276,11 @@ fn a_dash_escaped_atom_box_name_is_pds_name_in_the_pd_modes() {
 fn a_dash_escaped_receive_name_takes_what_is_sent_to_it() {
     for (rec, msg, want) in [
         ("floatatom 20 80 5 0 0 0 - -abnex - 0", "9", "out1: 9"),
-        ("symbolatom 20 80 10 0 0 0 - -abnex - 0", "symbol foo", "out1: symbol foo"),
+        (
+            "symbolatom 20 80 10 0 0 0 - -abnex - 0",
+            "symbol foo",
+            "out1: symbol foo",
+        ),
         ("listbox 20 80 20 0 0 0 - -abnex - 0", "4 5", "out1: 4 5"),
     ] {
         let text = format!(
@@ -276,7 +289,13 @@ fn a_dash_escaped_receive_name_takes_what_is_sent_to_it() {
             msg, rec
         );
         for mode in PD_MODES {
-            assert_eq!(static_lines(&loaded(&text, mode)), [want], "{:?} {}", mode, rec);
+            assert_eq!(
+                static_lines(&loaded(&text, mode)),
+                [want],
+                "{:?} {}",
+                mode,
+                rec
+            );
         }
     }
 }

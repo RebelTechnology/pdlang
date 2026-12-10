@@ -1323,7 +1323,9 @@ impl<'a> QSim<'a> {
             [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_))] if s == "symbol" => {
                 (Some(std::slice::from_ref(a)), true)
             }
-            [QAtom::Sym(s), a @ QAtom::F(_)] if s == "float" => (Some(std::slice::from_ref(a)), true),
+            [QAtom::Sym(s), a @ QAtom::F(_)] if s == "float" => {
+                (Some(std::slice::from_ref(a)), true)
+            }
             [QAtom::F(_), ..] => (Some(msg), true),
             _ => return Err(listbox_err(n, PD_LISTBOX_MSG_REFUSAL)),
         };
@@ -1336,7 +1338,10 @@ impl<'a> QSim<'a> {
                 if atoms.len() > cap {
                     return refuse(&format!("a list of more than {} atoms", cap));
                 }
-                if atoms.iter().any(|a| matches!(a, QAtom::Id(_) | QAtom::Bang)) {
+                if atoms
+                    .iter()
+                    .any(|a| matches!(a, QAtom::Id(_) | QAtom::Bang))
+                {
                     return refuse("a run-time symbol");
                 }
                 let slots: Vec<LSlot> = atoms
@@ -1354,7 +1359,9 @@ impl<'a> QSim<'a> {
                         Some(LStore::Cells(s)) if *s == slots => {}
                         Some(_) => return refuse("a second list shape holding a symbol"),
                         None if self.lprep_used.contains(&node) => {
-                            return refuse("a list holding a symbol stored after a bang was lowered")
+                            return refuse(
+                                "a list holding a symbol stored after a bang was lowered",
+                            )
                         }
                         None => {
                             let store = LStore::Cells(slots.clone());
