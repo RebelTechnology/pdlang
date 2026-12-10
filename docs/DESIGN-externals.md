@@ -856,8 +856,9 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   external over a kernel of pdlang's of the name (the record below). A name with any other separator, or one that
   starts with a dot, is not searched for. The ELSE family's rows `pel_p_order` / `pel_p_ceil` (pdlang-else) write
   `else/order` and `else/ceil~`; their oracle registers the prefixed creators (pdlang-else's `tests/suite/prefix.c`).
-- **ELSE classes pdlang lowers itself.** Two ELSE classes need no descriptor: `knob`, a GUI value box
-  (`docs/VANILLA-SCOPE.md`), and `args`, an abstraction's creation arguments. ELSE's `args.c` does not build against
+- **ELSE classes pdlang lowers itself.** Three ELSE classes need no descriptor: `knob`, a GUI value box
+  (`docs/VANILLA-SCOPE.md`), `args`, an abstraction's creation arguments, and `default`, an abstraction's fallback
+  message (below). ELSE's `args.c` does not build against
   the shim (it reads the canvas's struct) and its list outlet's length is per instance, which no descriptor holds; but
   every instance's arguments are known when the loader inlines the abstraction. So in libpd / pdlang mode the loader
   (`crates/pdlang-front/src/pdtree/elseargs.rs`) replaces the box by vanilla boxes that send on a bang what `args`
@@ -874,6 +875,21 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `pdtree::elseargs::ext_libraries`), as vanilla Pd without ELSE posts "args ... couldn't create": with no ELSE
   descriptor it stays an unknown class. hvcc mode keeps the box as before. The ELSE family's `pel_a_args_*` rows
   (pdlang-else) link ELSE's `args.c` into the oracle (its `scripts/gen_suite.py` `LOWERED_BY_PDLANG`).
+
+  `[default <atoms>]` (ELSE's `default.c`) stores a message at creation (nothing with no arguments; a first symbol is
+  its selector, a first float makes it the list of every argument); its left inlet sends that message on a bang and
+  passes every other message through unchanged, and a message into its right inlet (a proxy, which no descriptor
+  holds) replaces the stored message. With the right inlet unconnected the stored message never changes, so in libpd /
+  pdlang mode the loader (`crates/pdlang-front/src/pdtree/elsedefault.rs`) replaces the box by a `[pd default]`
+  sub-patch at its place, `[inlet] -> [route bang]`, the bang outlet into a message box of the stored message (`bang`
+  for none, the float alone for one float, `list <atoms>` for more atoms led by a float, `<selector> <atoms>`
+  otherwise) and the reject outlet and the message box into `[outlet]`: Pd's `route bang` sends a list of no atoms to
+  its bang case and every other message to its reject outlet as it came (src/x_connective.c `route_list`,
+  `route_anything` at f009fd8d), which is `default_any`'s pass-through, and a list of one float reaches every receiver
+  as the float does (src/m_class.c `pd_defaultlist`, src/m_obj.c `inlet_list`). A box with a connected right inlet is
+  refused (`else-default-input`). The rule for the name is `args`'s: `else/default` always, a bare `default` only with
+  an ELSE descriptor on `--ext-path`; hvcc mode keeps the box. The ELSE family's `pel_d_default_*` rows (pdlang-else)
+  link ELSE's `default.c` into the oracle.
 - **The `loadbang` method.** Pd sends `loadbang` with `LB_LOAD` (0) to every object of a canvas that has the method,
   after the canvas's sub-patches, in the canvas's object order (`canvas_loadbangsubpatches`, src/g_canvas.c:1157-1173): a
   vanilla `[loadbang]` and an external's method share one walk. In libpd / pdlang mode a lowered C external whose

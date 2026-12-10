@@ -56,7 +56,8 @@ pub(super) fn instance_frames() -> Vec<Vec<String>> {
 }
 
 /// Run `f` with `libs` as the libraries the compile loads descriptors of, then restore the previous ones (on a
-/// panic too). The loader reads them to know whether a bare `args` is ELSE's ([`is_args_class`]).
+/// panic too). The loader reads them to know whether a bare `args` or `default` is ELSE's ([`is_args_class`],
+/// [`super::elsedefault::is_default_class`]).
 pub fn with_ext_libraries<R>(libs: Vec<String>, f: impl FnOnce() -> R) -> R {
     struct Restore(Vec<String>);
     impl Drop for Restore {
@@ -103,8 +104,12 @@ pub fn ext_libraries(dirs: &[String]) -> Vec<String> {
 /// Is the box class `class` ELSE's `args` in a pd mode: `else/args`, or `args` when the compile loads a descriptor of
 /// the library `else`.
 pub fn is_args_class(class: &str) -> bool {
-    class == "else/args"
-        || (class == "args" && EXT_LIBRARIES.with(|l| l.borrow().iter().any(|n| n == "else")))
+    class == "else/args" || (class == "args" && else_loaded())
+}
+
+/// Does the compile on this thread load a descriptor of the library `else` ([`with_ext_libraries`])?
+pub fn else_loaded() -> bool {
+    EXT_LIBRARIES.with(|l| l.borrow().iter().any(|n| n == "else"))
 }
 
 /// Does outlet `outlet` of a box of class `class` (arguments `args`) send only bangs? `loadbang`, ELSE's `lb` and
