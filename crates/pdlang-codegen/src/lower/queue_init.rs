@@ -985,6 +985,8 @@ pub(super) struct QueueRt<'ctx> {
     pub(super) snap_fns: Vec<(usize, FunctionValue<'ctx>)>,
     /// Per pd-mode queue-lowered threshold~ (plan order), its `pdlang_qthr<k>` kernel.
     pub(super) thr_fns: Vec<FunctionValue<'ctx>>,
+    /// Per pd-mode queue-lowered threshold~ (plan order), its node.
+    pub(super) thr_nodes: Vec<usize>,
     /// The parts of the pd-mode env~ / threshold~ / snapshot~ kernels a block loop's run calls apart.
     pub(super) pd_tick_parts: PdTickParts<'ctx>,
     /// Per done-connected pd-mode queue-driven tabplay~ (`QueuePlan::tabp_dones` order):
@@ -1731,6 +1733,7 @@ pub(super) fn build_queue_init<'ctx>(
             .collect(),
         snap_fns,
         thr_fns,
+        thr_nodes: q.thrs.iter().map(|t| t.node).collect(),
         pd_tick_parts,
         tabpd_fns,
         bang_fns,

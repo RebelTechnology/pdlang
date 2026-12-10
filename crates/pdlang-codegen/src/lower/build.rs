@@ -1563,6 +1563,28 @@ fn bgm_sigctl(
         )
     };
     let scp = srp.ctl.as_ref().and_then(|c| c.sigctl.clone());
+    // The timed path's signal -> control objects are not gated: one inside a `switch~` canvas is built on the run-time
+    // queue only (the hidden `sig~` of its `switch~` couples the patch's control to its signal graph, so the timed path
+    // does not take it).
+    if let Some(s) = scp.as_ref() {
+        for n in s
+            .snaps
+            .iter()
+            .copied()
+            .chain(s.thr.as_ref().map(|t| t.node))
+        {
+            if super::switch::switched_sigctl(patch, n).is_some() {
+                let nn = patch.node(n).expect("signal -> control node");
+                return Err(format!(
+                    "control: `{}` (node {}): `{}` {}",
+                    nn.name,
+                    n,
+                    nn.name,
+                    super::switch::SWITCH_CLASS_REFUSAL
+                ));
+            }
+        }
+    }
     // One input per `snapshot~` (SigCtl::snaps order).
     let mut sig_snap: Vec<Option<Signal>> = Vec::new();
     for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
@@ -1599,6 +1621,21 @@ fn bgm_sigctl(
         .unwrap_or(false);
     let mut sig_env: Vec<Option<Signal>> = Vec::new();
     for en in env_nodes {
+        // An `env~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs` calls its kernel
+        // only while the gate's flag is on).
+        if let Some((c, flag)) = super::switch::switched_sigctl(patch, en) {
+            let spec = super::switch::gate_spec(
+                patch,
+                c,
+                flag,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                srp,
+            )?;
+            sig_env.push(Some(Signal::Gate(node_key(en), Box::new(spec))));
+            continue;
+        }
         sig_env.push(sc_input(
             Some(en),
             env_fanin,
@@ -1662,9 +1699,11 @@ fn bgm_sigctl(
     };
     let mut sig_qsnap: Vec<Option<Signal>> = Vec::new();
     for sn in qsnap_nodes {
-        // A `print~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs` calls its kernel
-        // only while the gate's flag is on).
-        if let Some((c, flag)) = super::switch::switched_print(patch, sn) {
+        // A `print~` or `snapshot~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs`
+        // calls its kernel only while the gate's flag is on).
+        if let Some((c, flag)) = super::switch::switched_print(patch, sn)
+            .or_else(|| super::switch::switched_sigctl(patch, sn))
+        {
             let spec = super::switch::gate_spec(
                 patch,
                 c,
@@ -1810,6 +1849,21 @@ fn bgm_tabs(
     };
     let mut sig_qthr: Vec<Option<Signal>> = Vec::new();
     for tn in qthr_nodes {
+        // A `threshold~` in a switched canvas: its input is the canvas's gate, keyed by the box (`abi.rs` calls its
+        // kernel only while the gate's flag is on).
+        if let Some((c, flag)) = super::switch::switched_sigctl(patch, tn) {
+            let spec = super::switch::gate_spec(
+                patch,
+                c,
+                flag,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                srp,
+            )?;
+            sig_qthr.push(Some(Signal::Gate(node_key(tn), Box::new(spec))));
+            continue;
+        }
         sig_qthr.push(sc_input(
             Some(tn),
             true,
