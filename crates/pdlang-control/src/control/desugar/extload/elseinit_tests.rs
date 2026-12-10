@@ -25,7 +25,10 @@ fn initmess_desc() -> String {
 fn load_initmess() {
     let d = std::env::temp_dir().join(format!("pdlang_elseinit_{}", std::process::id()));
     std::fs::create_dir_all(&d).expect("temp dir");
-    std::fs::write(d.join("initmess.desc"), initmess_desc()).expect("write");
+    // written beside it and renamed, so a test loading it on another thread never reads it half written
+    let tmp = d.join(format!("initmess.desc.{:?}", std::thread::current().id()));
+    std::fs::write(&tmp, initmess_desc()).expect("write");
+    std::fs::rename(&tmp, d.join("initmess.desc")).expect("rename");
     ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["initmess"]).expect("loads");
 }
 
@@ -110,12 +113,13 @@ fn initmess_sends_the_messages_of_its_arguments_as_its_c_splits_them() {
         (vec![s(","), f(4.0), f(5.0)], vec!["list 4 5"]),
     ];
     for (args, want) in cases {
-        let got = initmess_msgs(&args, &all).expect("lowered");
+        let got = initmess_msgs("initmess", &args, &all).expect("lowered");
         assert_eq!(texts(&got), want, "{:?}", args);
     }
     // a receiver nothing holds: the C sends nothing to it
     let only_ry = |n: &str| n == "ry";
     let got = initmess_msgs(
+        "initmess",
         &[s(";"), s("rx"), f(7.0), s(";"), s("ry"), f(2.0)],
         &only_ry,
     )
@@ -126,6 +130,7 @@ fn initmess_sends_the_messages_of_its_arguments_as_its_c_splits_them() {
 #[test]
 fn the_message_box_holds_the_outlet_parts_then_each_receivers() {
     let m = initmess_msgs(
+        "initmess",
         &[s("go"), f(1.0), s(";"), s("rx"), f(0.5), s(","), s("bar")],
         &|_| true,
     )
@@ -134,7 +139,7 @@ fn the_message_box_holds_the_outlet_parts_then_each_receivers() {
         msg_body(&m),
         vec!["go", "1", "\\;", "rx", "list", "0.5", "\\;", "rx", "bar"]
     );
-    let m = initmess_msgs(&[f(1.0), s(","), f(2.0)], &|_| true).expect("lowered");
+    let m = initmess_msgs("initmess", &[f(1.0), s(","), f(2.0)], &|_| true).expect("lowered");
     assert_eq!(msg_body(&m), vec!["list", "1", "\\,", "list", "2"]);
 }
 
@@ -361,7 +366,136 @@ fn sr_is_refused_by_name_for_what_it_does_not_lower() {
 
 #[test]
 fn hvcc_mode_keeps_the_boxes() {
-    let body = "#X obj 10 40 else/sr~;\n#X obj 10 70 print a;\n#X connect 0 0 1 0;\n";
-    let p = pt(body, CompatMode::Hvcc);
-    assert_eq!(lower_ext_loadbang(&p).nodes, p.nodes);
+    for body in [
+        "#X obj 10 40 else/sr~;\n#X obj 10 70 print a;\n#X connect 0 0 1 0;\n",
+        "#X obj 10 10 loadbang;\n#X obj 10 40 else/message 1;\n#X obj 10 70 print a;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n",
+        "#X obj 10 40 else/click;\n#X obj 10 70 print a;\n#X connect 0 0 1 0;\n",
+    ] {
+        let p = pt(body, CompatMode::Hvcc);
+        let low = lower_ext_loadbang(&p);
+        assert_eq!(low.nodes, p.nodes, "{}", body);
+        assert_eq!(low.edges, p.edges, "{}", body);
+    }
+}
+
+/// The box at node `i` of `p`.
+fn at(p: &Patch, i: usize) -> &Node {
+    p.nodes.iter().find(|n| n.index == i).expect("node")
+}
+
+#[test]
+fn a_message_box_of_else_becomes_a_message_box_of_its_parts_at_its_index() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let body = "#X obj 10 10 loadbang;\n#X obj 10 40 else/message go 1 \\, 2 \\; rx bar 5;\n\
+                    #X obj 10 70 print a;\n#X obj 10 100 r rx;\n#X obj 10 130 print b;\n#X obj 90 10 bng;\n\
+                    #X connect 0 0 1 0;\n#X connect 5 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+        let low = lower_ext_loadbang(&pt(body, mode));
+        let m = at(&low, 1);
+        assert_eq!((m.kind, m.name.as_str()), (NodeKind::Placeholder, "msg"));
+        // the outlet parts stay; the `;` part has gone to a box of its own (below)
+        assert_eq!(m.body, vec!["go", "1", "\\,", "list", "2"]);
+        let s = low
+            .nodes
+            .iter()
+            .find(|n| n.name == "s" && n.args == vec![Arg::Sym("rx".to_string())])
+            .expect("[s rx]");
+        // the `;` part's own box, fed as the message box is, into `[s rx]`
+        let part = low
+            .nodes
+            .iter()
+            .find(|n| n.name == "msg" && n.body == ["bar", "5"])
+            .expect("the `;` part's box");
+        assert!(low
+            .edges
+            .iter()
+            .any(|e| e.src_node == part.index && e.dst_node == s.index));
+        assert!(low
+            .edges
+            .iter()
+            .any(|e| e.src_node == 0 && e.dst_node == part.index));
+        for (a, b) in [(0, 1), (5, 1), (1, 2)] {
+            assert!(
+                low.edges.iter().any(|e| e.src_node == a && e.dst_node == b),
+                "{}->{}",
+                a,
+                b
+            );
+        }
+        assert!(ext_boxes(&low).is_ok());
+        // no arguments: a bang; the bare name is ELSE's only with an ELSE descriptor loaded
+        let low = lower_ext_loadbang(&pt(
+            "#X obj 10 10 loadbang;\n#X obj 10 40 else/message;\n#X obj 10 70 print a;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n",
+            mode,
+        ));
+        assert_eq!(at(&low, 1).body, vec!["bang"]);
+    }
+}
+
+#[test]
+fn a_message_box_of_else_is_refused_by_name_for_what_it_does_not_lower() {
+    for (body, want) in [
+        (
+            "#X obj 10 10 loadbang;\n#X obj 10 40 else/message 1;\n#X obj 10 70 print a;\n#X msg 90 10 7;\n\
+             #X connect 0 0 1 0;\n#X connect 3 0 1 1;\n#X connect 1 0 2 0;\n",
+            "right inlet of ELSE's `message` from `msg` (node 3)",
+        ),
+        (
+            "#X msg 10 10 foo;\n#X obj 10 40 else/message 1;\n#X obj 10 70 print a;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n",
+            "a message into ELSE's `message` from `msg` (node 0), which may send something other than a bang: \
+             its other methods (`click` and `anything`)",
+        ),
+        (
+            "#X obj 10 10 loadbang;\n#X obj 10 40 else/message \\; nobody 1;\n#X connect 0 0 1 0;\n",
+            "a `;` part of ELSE's `message` arguments to `nobody`",
+        ),
+        (
+            "#X obj 10 10 loadbang;\n#X obj 10 40 else/message a\\$1;\n#X obj 10 70 print a;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+            "of ELSE's `message` holds a `$`",
+        ),
+    ] {
+        let p = pt(body, CompatMode::Libpd);
+        let low = lower_ext_loadbang(&p);
+        assert!(low.nodes.iter().any(|m| m.name == "else/message"), "kept: {}", body);
+        let e = ext_boxes(&low).expect_err("refused");
+        assert!(e.contains("`else/message`") && e.contains(want), "{}", e);
+    }
+}
+
+#[test]
+fn a_click_box_of_else_is_dropped_with_its_connections_and_a_never_fires_warning() {
+    let body = "#X obj 10 40 else/click;\n#X obj 10 70 print c;\n#X obj 90 40 loadbang;\n#X obj 90 70 print lb;\n\
+                #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let p = pt(body, mode);
+        let (low, w) = crate::control::warn::collect(|| lower_ext_loadbang(&p));
+        let c = at(&low, 0);
+        assert_eq!((c.kind, c.name.as_str()), (NodeKind::Placeholder, "text"));
+        assert!(!low.edges.iter().any(|e| e.src_node == 0 || e.dst_node == 0));
+        assert!(low.edges.iter().any(|e| e.src_node == 2 && e.dst_node == 3));
+        assert_eq!(w.len(), 1, "{:?}", w);
+        assert_eq!(w[0].name, crate::control::warn::NEVER_FIRES);
+        assert_eq!(w[0].node, Some(0));
+        assert!(
+            w[0].text.contains("`else/click`") && w[0].text.contains("its 1 connection dropped"),
+            "{}",
+            w[0].text
+        );
+        assert!(ext_boxes(&low).is_ok());
+    }
+    // a send to a canvas name, where `click` bangs the canvas's click boxes: kept and refused by name
+    let body = "#X obj 10 40 else/click;\n#X obj 10 70 print c;\n#X msg 90 10 click;\n#X obj 90 40 s pd-l.pd;\n\
+                #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n";
+    let p = pt(body, CompatMode::Libpd);
+    let low = lower_ext_loadbang(&p);
+    assert!(low.nodes.iter().any(|m| m.name == "else/click"));
+    let e = ext_boxes(&low).expect_err("refused");
+    assert!(
+        e.contains("`else/click`") && e.contains("canvas name `pd-l.pd`"),
+        "{}",
+        e
+    );
 }
