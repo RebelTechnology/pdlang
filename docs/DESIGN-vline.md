@@ -51,6 +51,13 @@ libpd.a's `-ffast-math` build runs (`objdump -d` of `d_ctl.o`).
   clock). The perform's time at a tick start is the queue's tick end `A` in libpd mode; in pdlang mode each box sums
   Pd's `SYSTIMEPERTICK` (`(double)(64.0f / sr) * 14112000`, `src/m_sched.c:22-23`, 367-386) itself, since the sample
   clock holds the tick end exactly where Pd's double sum rounds.
+- Inside a `switch~` canvas that does not reblock (docs/DESIGN-control-runtime.md section 48 item 4): Pd's messages still store segments while the canvas is off, and only the perform is skipped, so the
+  value and slope freeze and the first tick on again takes each segment whose start passed (the perform re-bases its
+  block time on the logical time at every tick, `x_lastlogicaltime`, `src/d_ctl.c:255-260`). pdlang's perform call is
+  taken only while the canvas's flag is on (`lower/switch.rs` `SWITCH_LINES`, `abi.rs` `CtlRt::line_gates`); it
+  re-bases at every tick start already, and `VL_SYS` grows outside the branch, so nothing else changes. The
+  `swv_a`-`swv_c` rows of `tests/cases/swvline.mk` (static `del`s and the run-time queue) are exact and line-exact
+  vs libpd in both pd modes.
 
 ## The segment cap
 
@@ -63,7 +70,7 @@ reset), and the box's first drop prints `vline~: segment list full, segment drop
 ## What stays refused
 
 hvcc mode; a signal into a `vline~` (Pd's has no signal inlet; `vline_shape_refusal`); a `vline~` inside a `switch~`
-canvas or a reblocked (`block~`) canvas (`switch.rs`, `unit/region.rs`: not built); a symbol atom inside a list into
+canvas that reblocks (`SWITCH_ARGS_REFUSAL`) or inside a reblocked (`block~`) canvas (`unit/region.rs`: not built); a symbol atom inside a list into
 it, a message held in a run-time symbol, an empty message.
 
 ## Results

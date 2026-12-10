@@ -2706,7 +2706,7 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    the run.
 3. **A bang** is ignored by the hidden `sig~` (a float only). That equals Pd only where the bang cannot be seen, so a
    source that may send one is accepted only (`bang_safe`) when the canvas holds no state (`osc~` `phasor~` `noise~`
-   `tabosc4~`, a filter, writer, receive, `print~`, `tabwrite~`, `catch~` or `line~` of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
+   `tabosc4~`, a filter, writer, receive, `print~`, `tabwrite~`, `catch~`, `line~`, `vline~` or `delwrite~` of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
    mentions). A float-only source is accepted everywhere: a message box of one number, `f` / `int` / `tgl` / a control
    binop's outlet 0, a `trigger` `f` outlet, and `loadbang` (its bang comes during load).
 4. **The classes a switched canvas holds** (`switch_signal_ok`), with the signal lets and, on the root canvas, `dac~`:
@@ -2795,19 +2795,49 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      and its output, which only the gate reads, is 0.0 then. Such a loop keeps the per-sample step (no `line~` run
      steps, `ln_run`): within a block loop's run the flag is constant, as the header alone delivers. In pdlang mode a
      host message can switch the canvas, or reach the `line~`, mid-tick, which Pd cannot: the step then starts or stops
-     at that sample, as the gate does for the canvas's other kernels.
+     at that sample, as the gate does for the canvas's other kernels;
+   - `vline~` (`SWITCH_LINES` too). Pd's `vline~` stores its segments in the message call, by logical time, whether
+     or not its canvas runs (`vline_tilde_float`, `src/d_ctl.c:322-390`), and only its perform, skipped while off,
+     reads them (`vline_tilde_perform`, `:246-307`): the value and slope freeze while off; the perform re-bases its
+     block time on the logical time whenever that time is not the one it last ran at (`x_lastlogicaltime`, true at
+     every tick), so the first tick on again takes each segment whose start passed while off and ends a ramp at its
+     scheduled time (libpd, `[0.8 500(` at load, off at 100 ms, on at 300 ms: 0.1584 at 99 ms, 0.1616 at 301 ms, 0.32
+     at 400 ms, 0.8 from 500 ms; `[0.6 200 50(` sent at 150 ms while off: 0.4515 at 301 ms, 0.6 at 400 ms). pdlang's
+     `vline~` is on the run-time queue (`docs/DESIGN-vline.md`): its messages write its cells outside the gate, and its
+     perform re-bases on the queue's tick time at every tick start already (`eval/vline.rs` `vline_sample_fn`), so the
+     resynchronisation needs no state of its own; its per-sample call (`abi.rs`) is taken only while the canvas's flag
+     is on (`CtlRt::line_gates`), the logical-time sum it reads in pdlang mode (`VL_SYS`) growing outside that branch;
+   - in a sub-patch canvas, `delwrite~` with the `delread~`s of its line in the same canvas (`SWITCH_DELWRITES`), and
+     a `delread~` of a line written outside every switched canvas (`SWITCH_DELREADS`). Pd skips `sigdelwrite_perform`
+     (`src/d_delay.c:120-165`) and the canvas's `sigdelread_perform` (`:251-270`) while off: the line's write phase
+     `c_phase` and its buffer hold, and the first tick on again reads on as if the off span had not been (libpd, `osc~
+     440 -> delwrite~ 20`, `delread~ 5 -> outlet~`, off 100-300 ms: 0 while off, 0.0628 at 301 ms); a `delread~` of a
+     root line has no state of its own and reads the line's current block when its canvas runs. pdlang's line is a
+     per-sample ring with a write head and one read head per `delread~`, advanced together, so the store and the
+     write head's step, and each of the line's reads and its head's step, are a branch taken only while the canvas's
+     flag is on (`abi.rs`, `DelayRt::gates` from `switch::delay_gates`); a read gives 0.0 otherwise, which only the
+     gate reads. A `delread~` of a root line is read every sample, before the gate, its head in step with the
+     writer's. The writer's input is a gate of its own keyed by the writer, holding only that exit
+     (`switch::delwrite_gate`): Pd's order needs the line written before the canvas's `delread~`s are read, and the
+     canvas's other exits read them. So a node with state that feeds both the writer's input and another exit of the
+     canvas would step in both branches: it is refused (`SWITCH_DELSHARE_REFUSAL`), a pure one (`SWITCH_PURE`,
+     `SWITCH_MATHS`, a signal let) is not; and a writer in a canvas that also holds a `tabsend~` / `s~` / `send~` or a
+     `catch~` (whose gate inputs are ring reads, `SWITCH_HOLDS`) is refused (`SWITCH_DELHOLD_REFUSAL`). A `delwrite~`
+     is state for item 3.
 5. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
-   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); `delwrite~` inside a switched canvas
-   (`SWITCH_DELWRITE_REFUSAL`: while off Pd holds the line's write phase, so a root `delread~ 5` repeats one 64-sample
-   block of it, peak 0.099, which pdlang's delay line does not model); a reader inside a switched canvas of a writer
+   `switch~` canvas inside another (`SWITCH_NESTED_REFUSAL`); a `delread~`, `vd~` or `delread4~` outside a switched
+   canvas of a line its `delwrite~` writes there (`SWITCH_DELREAD_OUT_REFUSAL`, on the reader: while off Pd holds the
+   line's write phase, so a root `delread~ 5` repeats one 64-sample block of it, peak 0.099, which pdlang's delay line
+   does not model; libpd, an `osc~ 440` line off 100-300 ms: every tick of the off span the same block), and a
+   `delwrite~` on a switched root canvas (`SWITCH_DELWRITE_REFUSAL`); a reader inside a switched canvas of a writer
    of item 4, other than a `catch~`'s `throw~` of its own canvas (`SWITCH_READ_REFUSAL`: the writer's gate would be
    evaluated inside another gate's branch); a switched
    `tabsend~` into a table a control `tabread` reads (`SWITCH_CELLS_REFUSAL`); any other signal class inside a switched
    canvas (or its sub-canvases), and the sub-patch classes of item 4 in the root canvas (`SWITCH_CLASS_REFUSAL`):
-   every class not listed in item 4, whose lowering is not checked against the gate (`vline~`,
-   `snapshot~` / `env~` / `threshold~`, the delay readers, ...); a control message into an `osc~` / `phasor~` /
+   every class not listed in item 4, whose lowering is not checked against the gate (`snapshot~` / `env~` /
+   `threshold~`, `vd~` / `delread4~`, ...); a control message into an `osc~` / `phasor~` /
    `noise~` / `tabosc4~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
    source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
    canvas run as in Pd (switching affects DSP only).
@@ -2846,7 +2876,10 @@ canvas, exact in both pd modes), `print~` (`sws_e_print`), `tabosc4~`, `tabwrite
 by two root `throw~`s, one created before the canvas and one after: exact and trace-exact in both pd modes), `line~`
 (a ramp, a target, a jump and a `stop` sent while off, on the static schedule and on the run-time queue) and a
 `catch~` fed by a `throw~` of its own canvas (created after it and before it, and with a root `throw~` too) in
-`tests/cases/swline.mk` (exact and trace-exact in both pd modes), the unit tests
+`tests/cases/swline.mk` (exact and trace-exact in both pd modes), `vline~` (a ramp, a delayed segment sent while
+off, and on the run-time queue a ramp, a `stop`, a delayed segment and a jump sent while off) and the delay lines of
+item 4 (a line and its `delread~` in the canvas, a feedback line fed through the canvas's `inlet~`, a root line read
+in the canvas) in `tests/cases/swvline.mk` (exact and trace-exact in both pd modes), the unit tests
 `crates/pdlang-codegen/src/lower/switch_tests.rs`.
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
