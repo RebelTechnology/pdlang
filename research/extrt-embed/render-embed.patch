@@ -1,0 +1,52 @@
+--- a/tests/tools/render.sh	2026-12-10 11:13:43.283543054 +0000
++++ b/tests/tools/render.sh	2026-12-10 11:14:03.203627376 +0000
+@@ -241,6 +241,21 @@
+ # so both sides run one build of the same C; any other with -O2.
+ undef=$($nm -u "$base.o" | awk '{print $NF}')
+ printf '%s\n' "$undef" | sort -u > "$base.undef"
++# research/extrt-embed: a native patch that imports the runtime is built again as bitcode, the runtime's bitcode
++# EXTRT_BC linked into its module (llvm-link) and the one module emitted as $base.o (lib.sh `embed`); the runtime
++# object below is then not built, and the classes are linked as before.
++embedded=
++if [ "$target" = native ] && [ -n "$EXTRT_BC" ] && printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
++  "$PDLANG_BIN" "$pd" -fcompat="$mode" ${recv:+"$recv"} ${extpath:+"$extpath"} ${tflag:+"$tflag"} ${cpuflag:+"$cpuflag"} ${fmath:+"$fmath"} \
++    ${prec:+"$prec"} ${atoms:+"$atoms"} $hostabi $extlib -c -emit-llvm -o "$base.patch.bc" 2> "$base.embed.log" || exit 1
++  cpu=native
++  case " $extlib " in *" -march=x86-64 "*) cpu=x86-64 ;; esac
++  mv "$base.o" "$base.archive.o"
++  (ROOT=$root NATIVE_CPU=$cpu && . "$root/research/extrt-embed/lib.sh" && embed native "$base.patch.bc" "$EXTRT_BC" "$base.o") \
++    >> "$base.embed.log" 2>&1 || exit 1
++  echo "embedded cpu=$cpu" >> "$base.embed.log"
++  embedded=1
++fi
+ ext=
+ if [ -n "$FMATH_HOST" ]; then
+   ext=$FMATH_HOST
+@@ -256,8 +271,10 @@
+     exit 1
+   fi
+   # shellcheck disable=SC2086
+-  $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/extrt/extrt.c" -o "$base.extrt.o" || exit 1
+-  ext="$ext $base.extrt.o"
++  if [ -z "$embedded" ]; then
++    $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/extrt/extrt.c" -o "$base.extrt.o" || exit 1
++    ext="$ext $base.extrt.o"
++  fi
+   inc=
+   for d in $ORACLE_INC; do
+     inc="$inc -I $d"
+@@ -325,7 +342,13 @@
+ case $target in
+   native)
+     # shellcheck disable=SC2086
+-    $tcc "$base.o" $ext "$host" -lm -o "$base.exe" || exit 1
++    if [ -n "$embedded" ]; then
++      # which input defines gensym (the patch object, not the archive's runtime member)
++      $tcc "$base.o" $ext "$host" -lm -o "$base.exe" -Wl,--trace-symbol=gensym >> "$base.embed.log" 2>&1 \
++        || { cat "$base.embed.log"; exit 1; }
++    else
++      $tcc "$base.o" $ext "$host" -lm -o "$base.exe" || exit 1
++    fi
+     if [ -n "$info" ]; then
+       limited "./$base.exe" --info "$base.info" || exit 1
+     fi
