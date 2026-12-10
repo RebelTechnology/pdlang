@@ -122,8 +122,10 @@ fn reaches(p: &Patch, want: &str) -> bool {
     let (src, dst) = want.split_once(" -> ").expect("a wire");
     let w = wires(p);
     let via = |port: &str| {
-        w.iter().any(|a| a.starts_with(src) && a.ends_with(&format!("-> {}:0", port)))
-            && w.iter().any(|b| b.starts_with(&format!("{}:0 -> ", port)) && b.ends_with(dst))
+        w.iter()
+            .any(|a| a.starts_with(src) && a.ends_with(&format!("-> {}:0", port)))
+            && w.iter()
+                .any(|b| b.starts_with(&format!("{}:0 -> ", port)) && b.ends_with(dst))
     };
     via("inlet") || via("outlet")
 }
@@ -216,7 +218,10 @@ fn a_connected_right_inlet_is_refused() {
     );
     let d = dir(
         "right",
-        &[("root.pd", &format!("{C}#X obj 0 0 ped_a;\n")), ("ped_a.pd", &a)],
+        &[
+            ("root.pd", &format!("{C}#X obj 0 0 ped_a;\n")),
+            ("ped_a.pd", &a),
+        ],
     );
     for m in PD_MODES {
         let e = refused(&d, m);
