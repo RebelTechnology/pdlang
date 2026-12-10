@@ -3861,7 +3861,8 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 ///   no name; a symbolatom's names are IGNORED by pd2hv.
 /// * a GUI that is fed (an edge or a receive name) but has no outgoing connection and no send
 ///   name is inert (its value is never read), and an unconnected `symbolatom` is inert (
-///   `symbol $1` = `symbol symbolatom`, a var nothing reads) -> a comment. A fully unconnected
+///   `symbol $1` = `symbol symbolatom`, a var nothing reads; in libpd / pdlang mode one without a send name) -> a
+///   comment. A fully unconnected
 ///   floatatom / IEM GUI is not inert: it becomes its library body (`f` / `float 0`).
 ///
 /// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
@@ -5085,7 +5086,9 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 }
             }
             (NodeKind::Placeholder, "symbolatom") => {
-                if !has_in(n.index) && !has_out(n.index) && !listed.contains(&n.index) {
+                // libpd / pdlang mode: one with a send name outputs to it ([`lower_pd_symbol_atoms`]).
+                let sends = pd && !matches!(n.body.get(6).map(|s| s.as_str()), None | Some("-"));
+                if !has_in(n.index) && !has_out(n.index) && !listed.contains(&n.index) && !sends {
                     cands.push(Cand {
                         idx: n.index,
                         send: None,

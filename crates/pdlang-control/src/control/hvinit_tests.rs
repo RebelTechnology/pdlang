@@ -292,16 +292,19 @@ fn until_arg_and_symbolatom_text() {
     );
     // hvcc mode lowers it (libs/pd/symbolatom.pd = [symbol $1]): the `symbol foo` message is forwarded to the print.
     assert_eq!(symbolatom_tests::lines(&sa), vec!["o0: symbol foo"]);
-    // the pd modes keep the refusal
+    // the pd modes lower it as Pd's symbol atom box (`gatom_symbol`: store, then output)
     for mode in [
         crate::pdparse::CompatMode::Libpd,
         crate::pdparse::CompatMode::Pdlang,
     ] {
         let mut p = crate::pdparse::parse_patch(&sa).expect("parses");
         p.compat = mode;
-        let e = ControlPlan::build(&p).unwrap_err();
-        assert!(e.contains(SYMBOLATOM_REFUSAL), "{}", e);
-        assert!(!e.contains("host input"), "{}", e);
+        assert_eq!(
+            symbolatom_tests::pd_lines(&desugar_gui(&p)),
+            vec!["o0: symbol foo"],
+            "{:?}",
+            mode
+        );
     }
 }
 

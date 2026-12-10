@@ -98,11 +98,16 @@ fn unproven_shapes_are_left_alone() {
         class(&d, 1),
         (NodeKind::Object, "@hv __symatom".into(), vec![])
     );
-    // libpd mode: wired to a `print`, so it is not a display box that
-    // desugar/neverfire.rs drops with its chain
+    // libpd mode: wired to a `print`, so it is not a display box that desugar/neverfire.rs drops with its chain; it
+    // is Pd's symbol atom box, a `symbol` box tagged for its expansion
     let mut pd = pp(&format!("{}#X obj 0 0 print s;\n#X connect 1 0 2 0;\n", sa));
     pd.compat = crate::pdparse::CompatMode::Libpd;
-    assert_eq!(class(&desugar_gui(&pd), 1).1, "symbolatom");
+    let d = desugar_gui(&pd);
+    assert_eq!(class(&d, 1), (NodeKind::Object, "symbol".into(), vec![]));
+    assert_eq!(
+        d.node(1).map(|n| n.body.clone()),
+        Some(vec![super::symvals::PD_SYMATOM_TAG.to_string()])
+    );
 }
 
 /// Inert: FED but its value never leaves -> a comment, its inputs dropped; an unconnected
