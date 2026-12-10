@@ -4154,17 +4154,16 @@ pub(super) fn pd_box_targets_ready(
         .is_none_or(|ds| ds.iter().all(|(d, _)| patch.node(*d).is_some_and(ready)))
 }
 
-/// Is `d` the `__switchcase` of a `sel` / `select` / `route` whose first case is a symbol (`expand::sel_route_tmpl`;
-/// `route`'s is named `__switchcase route`)? The simulation runs Pd's methods on any message into one: `route_anything`
-/// / `route_list` ([`Sim::pd_route_static`]), `sel1_symbol` / `sel2_symbol` and the posts for the selectors `select`
-/// has no method for. The other classes' switchcases (`swap`, `clip`, a toggle: one case, the symbol `bang`) are not
-/// such a box, nor is a `sel bang`, which they cannot be told from.
+/// Is `d` the `__switchcase` of a patch's `sel` / `select` / `route` box whose first case is a symbol
+/// (`expand::sel_route_tmpl`, tagged [`super::desugar::USER_CASES_TAG`])? The simulation runs Pd's methods on any
+/// message into one: `route_anything` / `route_list` ([`Sim::pd_route_static`]), `sel1_symbol` / `sel2_symbol` and the
+/// posts for the selectors `select` has no method for. The switchcases inside another class's expansion (`swap`,
+/// `clip`, a toggle, `change`'s `route bang set`) are not such a box: the message box keeps its refusal there.
 pub(super) fn pd_sym_case_switch(d: &Node) -> bool {
     d.kind == NodeKind::Object
         && d.name.starts_with(HV_SWITCH)
+        && d.body.first().map(String::as_str) == Some(super::desugar::USER_CASES_TAG)
         && matches!(d.args.first(), Some(Arg::Sym(_)))
-        && (d.name.ends_with(" route")
-            || !matches!(d.args.as_slice(), [Arg::Sym(s)] if s == "bang"))
 }
 
 /// `(t_float)(int64_t)f` as Pd's `pdint_send` / `pdint_float` compute it on x86-64 (`cvttss2si`): truncated toward

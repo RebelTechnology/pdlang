@@ -304,21 +304,49 @@ fn hvcc_mode_keeps_its_refusal() {
 #[test]
 fn only_a_sel_or_route_with_symbol_cases_takes_the_symbol() {
     use super::{pd_sym_case_switch, HV_SWITCH};
-    let n = |name: &str, args: &[&str]| Node {
+    use crate::control::desugar::USER_CASES_TAG;
+    let n = |name: &str, args: &[&str], user: bool| Node {
         index: 0,
         kind: NodeKind::Object,
         name: name.to_string(),
         args: args.iter().map(|a| Arg::Sym(a.to_string())).collect(),
-        body: Vec::new(),
+        body: if user {
+            vec![USER_CASES_TAG.to_string()]
+        } else {
+            Vec::new()
+        },
     };
-    assert!(pd_sym_case_switch(&n(HV_SWITCH, &["-mode", "-ramp"])));
-    assert!(pd_sym_case_switch(&n(
-        &format!("{} route", HV_SWITCH),
-        &["bang"]
-    )));
-    // `swap` / `clip` / a toggle's switchcase, and a `sel bang`, which it cannot be told from.
-    assert!(!pd_sym_case_switch(&n(HV_SWITCH, &["bang"])));
-    let mut f = n(HV_SWITCH, &[]);
+    let route = format!("{} route", HV_SWITCH);
+    assert!(pd_sym_case_switch(&n(HV_SWITCH, &["-mode", "-ramp"], true)));
+    assert!(pd_sym_case_switch(&n(&route, &["bang"], true)));
+    // A switchcase of another class's expansion (`swap`'s `bang`, `change`'s `route bang set`).
+    assert!(!pd_sym_case_switch(&n(HV_SWITCH, &["bang"], false)));
+    assert!(!pd_sym_case_switch(&n(&route, &["bang", "set"], false)));
+    // Float cases.
+    let mut f = n(HV_SWITCH, &[], true);
     f.args = vec![Arg::Num(1.0)];
     assert!(!pd_sym_case_switch(&f));
+}
+
+#[test]
+fn the_switchcases_of_a_user_box_alone_are_tagged() {
+    // `expand_values` tags the switchcase of the patch's own `route` / `sel`, not the one `change` is made of.
+    use crate::control::desugar::{expand_values, USER_CASES_TAG};
+    let b = "#X obj 0 0 route -a;\n#X obj 0 0 sel -b;\n#X obj 0 0 change;\n#X obj 0 0 print P;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    for m in PD_MODES {
+        let (p, origin) = expand_values(&pt(b, m), &Default::default()).expect("expands");
+        let tagged: Vec<String> = p
+            .nodes
+            .iter()
+            .filter(|n| n.body.first().map(String::as_str) == Some(USER_CASES_TAG))
+            .map(|n| origin[&n.index].1.clone())
+            .collect();
+        assert_eq!(
+            tagged,
+            vec!["route".to_string(), "sel".to_string()],
+            "{:?}",
+            m
+        );
+    }
 }
