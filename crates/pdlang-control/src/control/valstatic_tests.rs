@@ -16,6 +16,13 @@ fn pt(body: &str, mode: CompatMode) -> Patch {
     insert_binop_vars(&desugar_gui(&p))
 }
 
+fn refused(r: Result<Option<ControlPlan>, String>) -> String {
+    match r {
+        Err(e) => e,
+        Ok(_) => panic!("expected a refusal"),
+    }
+}
+
 fn plan(p: &Patch) -> ControlPlan {
     ControlPlan::build(p).expect("lowers").expect("engaged")
 }
@@ -62,15 +69,20 @@ fn a_loadbang_value_chain_builds_on_the_static_schedule() {
 #[test]
 fn the_builds_before_the_lifted_one_and_hvcc_mode_keep_the_value_refusal() {
     for m in PD_MODES {
-        let e = ControlPlan::build_mode_lift(&pt(CHAIN, m), false, false)
-            .err()
-            .expect("refused");
-        assert!(e.contains(&format!("`value` (node 3): {}", NOT_MODELLED)), "{:?}: {}", m, e);
-        assert!(ControlPlan::build_mode_lift(&pt(CHAIN, m), false, true).is_ok(), "{:?}", m);
+        let e = refused(ControlPlan::build_mode_lift(&pt(CHAIN, m), false, false));
+        assert!(
+            e.contains(&format!("`value` (node 3): {}", NOT_MODELLED)),
+            "{:?}: {}",
+            m,
+            e
+        );
+        assert!(
+            ControlPlan::build_mode_lift(&pt(CHAIN, m), false, true).is_ok(),
+            "{:?}",
+            m
+        );
     }
-    let e = ControlPlan::build(&pt(CHAIN, CompatMode::Hvcc))
-        .err()
-        .expect("hvcc mode refuses `value`");
+    let e = refused(ControlPlan::build(&pt(CHAIN, CompatMode::Hvcc)));
     assert!(e.contains("`value` (node 3)"), "{}", e);
 }
 
@@ -142,7 +154,7 @@ fn a_message_the_schedule_does_not_model_keeps_the_queue_and_its_text() {
     // A symbol into the box: the static schedule refuses it, the queue refuses it with its own text.
     let body = CHAIN.replace("#X msg 0 0 0.5;", "#X msg 0 0 symbol foo;");
     for m in PD_MODES {
-        let e = ControlPlan::build(&pt(&body, m)).err().expect("refused");
+        let e = refused(ControlPlan::build(&pt(&body, m)));
         assert!(e.contains(PD_VALUE_SYMBOL_REFUSAL), "{:?}: {}", m, e);
     }
 }

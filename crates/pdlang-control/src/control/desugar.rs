@@ -5800,6 +5800,9 @@ fn is_signal_lifted_value(n: &Node, pd: bool) -> bool {
 /// [`SIGNAL_LIFTED_VALUE_CLASSES`] object when `lift` is set: it is kept when it
 /// reaches a signal object and every value object it reaches is itself kept (a
 /// lifted object that reaches a refused one would only move the refusal's text).
+/// In the pd modes that build also judges each named `value` box and `vcommon` (Pd's one float per name, which
+/// `Sim::pd_value_send` models) the same way: what one of them reaches includes the name's other boxes and the
+/// control `expr`s that read the name, and an `expr` that stores into a name reaches the name's boxes.
 /// Returns every kept node and, of them, the lifted ones.
 pub(super) fn observable_values(
     patch: &Patch,
@@ -5809,18 +5812,17 @@ pub(super) fn observable_values(
 ) -> (HashSet<usize>, HashSet<usize>) {
     let pd_value_lift = lift && patch.compat.follows_pd();
     // On that build, each control `expr`'s bare names and the names it stores into, in a patch with a `value` box.
-    let expr_names: Vec<(usize, Vec<String>, Vec<String>)> =
-        if pd_value_lift && patch.nodes.iter().any(|n| pd_value_name(n).is_some()) {
-            patch
-                .nodes
-                .iter()
-                .filter_map(|n| {
-                    super::ctlexpr::pd_expr_value_names(n).map(|(a, b)| (n.index, a, b))
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+    let expr_names: Vec<(usize, Vec<String>, Vec<String>)> = if pd_value_lift
+        && patch.nodes.iter().any(|n| pd_value_name(n).is_some())
+    {
+        patch
+            .nodes
+            .iter()
+            .filter_map(|n| super::ctlexpr::pd_expr_value_names(n).map(|(a, b)| (n.index, a, b)))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     for n in &patch.nodes {
         if is_recv_obj(n) {

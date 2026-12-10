@@ -2,9 +2,10 @@
 //! src/x_connective.c:1572-1708): one float per NAME shared by every box of that name (sub-patches and abstractions
 //! too; a `$0-` name per instance), 0 at creation; a float sets it, a bang outputs it, a list goes through Pd's default
 //! list method; a float sent to the name (`[s]`, a `;` part, a host message to a receive of the name) sets it, in Pd's
-//! bind order among the name's receivers. Built by `lower_pd_values` (desugar.rs) and the run-time queue (qsim.rs),
-//! run here through `desugar_gui` and `ControlPlan::build` on the queue's reference machine. Every shape pdlang does not
-//! build is refused with its own text naming `value`; hvcc mode keeps its refusal.
+//! bind order among the name's receivers. Built by `lower_pd_values` (desugar.rs) and, for a chain every input of which
+//! is a loadbang's, the static loadbang schedule (`Sim::pd_value_send`, its prints read from the plan), else the
+//! run-time queue (qsim.rs, run on its reference machine), here through `desugar_gui` and `ControlPlan::build`. Every
+//! shape pdlang does not build is refused with its own text naming `value`; hvcc mode keeps its refusal.
 use super::*;
 use crate::pdparse::CompatMode;
 
@@ -145,13 +146,7 @@ fn the_probes_print_what_libpd_prints() {
     ];
     for m in PD_MODES {
         for (row, want) in cases {
-            assert_eq!(
-                sprints(&probe(row, m)),
-                want.to_vec(),
-                "{} {:?}",
-                row,
-                m
-            );
+            assert_eq!(sprints(&probe(row, m)), want.to_vec(), "{} {:?}", row, m);
         }
     }
 }
