@@ -107,6 +107,15 @@ pub fn is_args_class(class: &str) -> bool {
     class == "else/args" || (class == "args" && else_loaded())
 }
 
+/// The ELSE class a box of class `class` is when the pd modes' desugaring lowers it with no descriptor (`sr~`,
+/// `nyquist~`: their C calls `value_get`, which pdlang's externals runtime lacks): `else/<class>` always, the bare
+/// name when the compile loads a descriptor of the library `else`, as [`is_args_class`].
+pub fn else_init_class(class: &str) -> Option<&'static str> {
+    ["sr~", "nyquist~"]
+        .into_iter()
+        .find(|c| class.strip_prefix("else/") == Some(*c) || (class == *c && else_loaded()))
+}
+
 /// Does the compile on this thread load a descriptor of the library `else` ([`with_ext_libraries`])?
 pub fn else_loaded() -> bool {
     EXT_LIBRARIES.with(|l| l.borrow().iter().any(|n| n == "else"))
