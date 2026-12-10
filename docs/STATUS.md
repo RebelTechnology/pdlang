@@ -197,7 +197,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bng` | bang GUI; a receive name with no in-patch sender is host input; `flashtime`, `send`, `receive`, `init`, `loadbang` messages | subset | trace | trace |
 | `floatatom` | number box; a receive name with no in-patch sender is host input | subset | trace | trace |
 | `symbolatom` | symbol box (pd modes: Pd's methods, send / receive names); a receive name nothing sends to never fires | subset | trace | trace |
-| `listbox` | list box; a receive name nothing sends to never fires (the host sends floats only); dead / display chains dropped | subset | pd only | pd only |
+| `listbox` | list box (pd modes: Pd's methods, send / receive names); a receive name no box sends to never fires; displays dropped | subset | pd only | pd only |
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value; IEM GUI messages (desugar/iemmeth.rs), send == receive (pd) | subset | trace | trace |
 | `vu` | VU meter | subset | pd only | pd only |
 | `cnv` | canvas (no lets) | full | trace | trace |
@@ -384,6 +384,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A signal inlet with no connection reads Pd's zeros (`lop~` `abs~` `cos~` `mtof~` `biquad~`, `vcf~`'s centre, a `delwrite~`, a sub-patch `inlet~`) | PASS |
 | A wire into a MIDI input box (`notein` .. `polytouchin`) or from an outlet its channel arg removes is dropped, as Pd (libpd / pdlang) | PASS |
 | A wire into a receive-named or out of a send-named `floatatom` / `symbolatom` / `listbox` is dropped, as Pd (libpd / pdlang) | PASS |
+| An atom box's name fields read as Pd's `gatom_unescapit` (libpd / pdlang): one leading `-` dropped (`-x` is `x`); hvcc mode keeps them as written | PASS |
+| A fed `listbox` (libpd / pdlang): Pd's store / output (bang, float, symbol, list, empty list, `set`), send / receive names, static and run-time | PASS |
+| A `listbox` with send == receive name, another selector into one; on the queue a run-time symbol or a second list shape with a symbol in it | refused |
 | `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc or q (list: first float), the block-end flush | PASS |
 | A float into a signal inlet of `vcf~` (0, 1), `samphold~` (0, 1), `bp~` (0) with no signal there is its Pd scalar, from 0 (p340) | PASS |
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |

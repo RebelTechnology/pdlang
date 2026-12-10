@@ -1338,6 +1338,31 @@ into the left inlet of an arithmetic box (src/x_arithmetic.c: a bang and a float
 `<class>: no method for 'symbol'` post on the static schedule. Rows: `tests/cases/symatom.mk` (`syat_*`, each exact and
 trace vs libpd in both pd modes; `syat_queue` and `syat_qmeth` on the queue) and `fbat-f84_sa05` (a send name).
 
+**`listbox` in libpd / pdlang mode.** A listbox fed by a connection or a receive name whose outlet or send name is used
+is Pd's list box (src/g_text.c `gatom_list`, `gatom_set`, `gatom_bang` at f009fd8d; `desugar::lower_pd_list_atoms`,
+the boxes it leaves and its generated `send` / `receive` as for the symbolatom above): a `[t a]` tagged
+`host::PD_LISTBOX_TAG`, which the class check and the drop passes read as a box that passes its input on. The stored
+list starts empty. A bang or an empty list outputs it (`outlet_list`: one float a float, one symbol a `symbol`
+message, a list led by a symbol with its `list` selector, no atoms a bang); a float, a `symbol` message or a non-empty
+list stores its atoms and outputs them; `set` stores without output (`set` alone empties the box). Any other selector
+(Pd's `gatom: no method for ...` post) and `param` are refused (`host::PD_LISTBOX_MSG_REFUSAL`). The static schedule
+runs the tagged box (`Sim::pd_listbox`); before the queue's expansion `host::with_gui_sources` names it
+`host::PD_LISTBOX`, which `QSim::pd_listbox_q` lowers on cells: a value cell per atom up to the host's atom cap
+(`--max-host-atoms`, at least 4) and a code cell (0 empty, `k` for `k` floats, -1 for the box's one list shape holding a
+symbol, its symbols constants); a bang branches on the code. On the queue a run-time symbol, a list past the cap, a
+second list shape holding a symbol and a first one after a bang was lowered are refused
+(`host::PD_LISTBOX_QUEUE_REFUSAL`). A chain that never fires keeps being dropped with its `never-fires` warning when it
+holds such a box (`desugar/neverfire.rs`, Pd's `extra/output~.pd` `pd color`). A listbox left as a placeholder (a send
+name equal to its receive name, a name that is no plain symbol, a wire to a port Pd does not give it) is refused, with
+the static schedule's text or, past it, `host::PD_LISTBOX_REFUSAL`.
+
+**Atom box names.** The pd modes' load reads the label, receive and send fields of every `floatatom`, `symbolatom` and
+`listbox` through Pd's `gatom_unescapit` (src/g_text.c:627-631; `pdparse::pd_atom_names`, called by `pdtree`'s load):
+one leading `-` is dropped, so `-x` is the name `x`; `-` (no name) and `--` (Pd's name `-`, which no reader tells from
+none) are kept as written, and so is a `#` (Pd bashes it to `$` only in a field without the `-`). hvcc mode keeps the
+fields as written, as pd2hv reads them. Rows: `tests/cases/atomname.mk` (`abn_*`, each exact and trace vs libpd in both
+pd modes; `abn_i_queue` on the queue).
+
 **Host input.** A value GUI (`floatatom`, `tgl`, `bng`, an IEM GUI) whose receive name has no in-patch sender and whose value
 leaves it (an outgoing connection or a send name) is rewritten as above whatever its output reaches: pd2hv adds its
 `receive` unconditionally, and a receive nothing sends to is a host receiver on the run-time queue (section 20), listed by
