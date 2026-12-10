@@ -31,8 +31,7 @@ Categories (each match fails the lint):
           planning repository, its evidence folders or its state folder
 
 Skipped (SKIP and FUNC_SKIP below, each entry with its reason):
-  whole files   the golden cache key's inputs under tests/ (a comment edit re-renders goldens), this lint and its
-                self-test, and the harness files the hvcc reference store keys by the hash of their whole text
+  whole files   this lint and its self-test, and the harness files the hvcc reference store keys by the hash of their whole text
                 (harness/refcache.py, the native and emcc routes' scripts and the C mains the routes link)
   functions     in Python files, the module-level functions and classes the store keys by `inspect.getsource`
                 (each route's `code_key` / `refcache_code_inputs` / `gen_facts` list) and the functions that build
@@ -62,10 +61,6 @@ STORE_KEYFN = "builds an hvcc reference store key; cleaned with the keyed functi
 # Files the lint does not read, each with its reason: (path or folder prefix ending in `/`, or a glob over one
 # folder's file names as `folder/*.ext`, reason).
 SKIP = [
-    ("tests/oracle/", "the oracle's sources are in every golden's cache key: a comment edit re-renders every golden"),
-    ("tests/input.h", "a prerequisite of every golden, so in every golden's cache key"),
-    ("tests/events.h", "a prerequisite of every golden, so in every golden's cache key"),
-    ("tests/cases/*.mk", "the row files are in their goldens' cache keys"),
     ("ci/commentlint.py", "this lint: its own docstring and patterns spell out what it rejects"),
     ("ci/test_commentlint.py", "the lint's self-test: it describes the cases it plants"),
     ("harness/refcache.py", STORE_FILE),

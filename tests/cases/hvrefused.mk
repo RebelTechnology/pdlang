@@ -1,6 +1,6 @@
 # hvcc mode's refusals: each patch is a shape hvcc mode refuses, with a diagnostic naming the box and the cause
 # (hvcc rejects it too, or its hvcc behaviour is not verified). Every row compiles the patch natively in hvcc mode
-# and passes when the compile is refused with today's diagnostic text (no golden: nothing renders). A reworded
+# and passes when the compile is refused with the diagnostic text (no golden: nothing renders). A reworded
 # diagnostic fails its row: update the text here, never the patch. One patch refuses only when its plain
 # receives are exposed to the host, as every hvcc parity build exposes them (its RECEIVE_ALL argument).
 
@@ -480,7 +480,7 @@ r62_03_msg_into_inlet-hvcc:
 e71a_lone_symbol_into_delay-hvcc:
 	refused $@ $^ '`msg` (object 2): symbol atom `symbol`: symbols other than `stop` are not supported by the static schedule'
 
-# A root `r~` of an `s~` inside a signal sub-patch: no longer refused, it compiles in hvcc's order across graphs
+# A root `r~` of an `s~` inside a signal sub-patch compiles in hvcc's order across graphs
 # (cases/hvbus.mk) and is judged against hvcc's own C like those rows.
 e71b_sr_root_and_sub-hvcc: golden/hvcc/e71b_sr_root_and_sub.out
 	exact $@ $^

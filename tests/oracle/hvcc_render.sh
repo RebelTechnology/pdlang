@@ -6,7 +6,7 @@
 # with the C++ compiler), all in <work dir> (emptied first), and runs it. Exits non-zero, leaving no output, when a
 # step fails.
 #
-# HVCC_TARGET=wasm32 builds the same sources with emscripten instead (the wasm oracle of decision D54, as
+# HVCC_TARGET=wasm32 builds the same sources with emscripten instead (the wasm oracle, as
 # harness/emcc_oracle.py builds it: emcc / em++ -O2, linked with em++ -O2 -sSTANDALONE_WASM; $EMCC / $EMXX, default
 # the image's /opt/emsdk) and runs the module under wasmtime ($WASMTIME, default /opt/wasmtime/wasmtime).
 # STANDALONE_WASM's libc opens no file, so hvcc_render.c alone is compiled with -include hvcc_wasm_stdio.h, which

@@ -147,7 +147,7 @@ p165n_mul-hvcc: golden/hvcc/p165n_mul.out
 
 # t101: tabwrite~ shapes over a phasor~ 1000, read back by a tabread~: a loadbang start (start0), a `stop` after
 # 10 ms (stop), a 700-point table written to its end (end), `start 300` (startf), a float 300 (float), a `metro 7`
-# after `del 3.3` (metro). Copies of 844c83ab:harness/testdata/tabw-cycle101/probes/.
+# after `del 3.3` (metro).
 t101_start0-hvcc: golden/hvcc/t101_start0.out
 	exact $@ $^
 	trace $@ $^

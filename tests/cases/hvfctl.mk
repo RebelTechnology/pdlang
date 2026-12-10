@@ -1,4 +1,4 @@
-# pdlang's hvcc-mode print probes of the form inventory (harness/forms/), every batch's: `delay`, `metro`,
+# pdlang's hvcc-mode print probes of the form inventory (docs/FORMS.md), every batch's: `delay`, `metro`,
 # `float`; `pack`, `unpack`, `route`, `select`, `trigger`, `moses`, `spigot`, control `line`; `int`, `change`,
 # `swap`, control `clip`, `pipe`, `timer`; `random`, `send` / `receive`, `symbol`, `bang`, `print`, control `mtof`;
 # the control binops `+ - * / div mod % pow`; the comparisons `> < >= <= == !=` and `min` / `max`; the bitwise /
@@ -9,18 +9,12 @@
 # (every subcommand); the MIDI receivers sent to from inside the patch; `else/knob`; `bitand~`: with and without
 # arguments, their cold inlets, lists and edge values), each run from its own loadbang, vs mainline hvcc's own C
 # (the hvcc goldens, golden/hvcc/; tests/README.md). Each patch is a verbatim copy of a probe of the forms batches
-# (`3539ec72:harness/forms/probes/`, `3539ec72:harness/testdata/forms14-cycle83/`, `forms15-cycle84/`) or of
-# harness/testdata/ (`5d0d5ee1:harness/testdata/ctlbin-cycle81/`, `ctllist-cycle44/`,
-# `abstractions2-cycle49/`, `cyclone-cycle56/`) and crates/pdlang-codegen/testdata/ (dac-cycle84, init-cycle85); the five abstractions six of them load (f84x_lb, f84x_tg, p85x_hvr, p85x_lbarg, p85x_lbnest) are
-# copies beside them under their own names. Every row's trace is line-exact and its audio exact, each also on wasm32
-# and thumbv7em (the derived rows); f77_ta12's wasm32 row is judged against hvcc's emcc golden (its WASM_GOLDEN
-# argument: tan(5) prints one digit apart in glibc's and emscripten's / wasi-libc's tanf; tests/README.md). Each
-# probe but 10 (judged by hvcc alone) had a hand-written trace beside it covering its first ITERS x 1024 frames (1 to
-# 100 blocks of 1024), which its golden's trace equals line for line over those frames, but for 27 `env~` /
-# `threshold~` / `list store` rows whose prints hvcc times by its process() call (the hand traces ran 1024-frame
-# calls, the goldens 64-frame ones);
-# the golden renders FRAMES frames, and the two rows whose hand trace ran longer (f72_tm14, 49 blocks, and
-# f70_met01, 100) render that long (their -f<N> goldens).
+# or of their follow-up topic probes; the five abstractions six of them load (f84x_lb, f84x_tg, p85x_hvr, p85x_lbarg,
+# p85x_lbnest) are copies beside them under their own names. Every row's trace is line-exact and its audio exact,
+# each also on wasm32 and thumbv7em (the derived rows); f77_ta12's wasm32 row is judged against hvcc's emcc golden
+# (its WASM_GOLDEN argument: tan(5) prints one digit apart in glibc's and emscripten's / wasi-libc's tanf;
+# tests/README.md). A golden renders FRAMES frames, but f72_tm14 (49 blocks of 1024) and f70_met01 (100) render
+# longer (their -f<N> goldens), so that their traces reach the prints those probes test.
 
 # The arguments of this file's patches (tools/cases.py, tests/README.md "Arguments"), each written only where it
 # deviates from the default.
@@ -5152,7 +5146,7 @@ hvfctl-f78_sn22-hvcc: golden/hvcc/hvfctl-f78_sn22.out
 	exact $@ $^
 	trace $@ $^
 
-# Control binops of batches 5-7 (`+ - * / div mod %`, comparisons, bitwise / logical, atan2) in the forms the earlier lowering refused (bf81's list).
+# Control binops of batches 5-7 (`+ - * / div mod %`, comparisons, bitwise / logical, atan2) in the forms of bf81's list.
 hvfctl-f74_pl12-hvcc: golden/hvcc/hvfctl-f74_pl12.out
 	exact $@ $^
 	trace $@ $^
