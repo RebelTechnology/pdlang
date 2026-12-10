@@ -4321,6 +4321,17 @@ pub(crate) fn pd_value_name(n: &Node) -> Option<String> {
     }
 }
 
+/// The `value` name of a named `value` box ([`pd_value_name`]) or of a [`PD_VCOMMON`] node, else `None`.
+pub(crate) fn pd_value_or_vcommon_name(n: &Node) -> Option<String> {
+    if n.kind == NodeKind::Object && n.name == PD_VCOMMON {
+        return match n.args.as_slice() {
+            [Arg::Sym(s)] => Some(s.clone()),
+            _ => None,
+        };
+    }
+    pd_value_name(n)
+}
+
 /// A `value` / `v` box with no name: Pd gives it a right inlet (`symbol2`) that renames it at run time and
 /// it shares the empty-name variable until then.
 pub(crate) const PD_VALUE_RENAME_REFUSAL: &str =
@@ -5796,6 +5807,7 @@ pub(super) fn observable_values(
     sigctl: bool,
     lift: bool,
 ) -> (HashSet<usize>, HashSet<usize>) {
+    let pd_value_lift = lift && patch.compat.follows_pd();
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     for n in &patch.nodes {
         if is_recv_obj(n) {
@@ -5842,15 +5854,31 @@ pub(super) fn observable_values(
                     }
                 }
             }
+            // On the pd modes' lifted build a float stored into a `value` name (by a box of the name or by its
+            // `vcommon`, the name's receiver) is what every box of the name outputs on a bang: each reaches the
+            // others.
+            if pd_value_lift {
+                if let Some(nm) = pd_value_or_vcommon_name(n) {
+                    v.extend(
+                        patch
+                            .nodes
+                            .iter()
+                            .filter(|m| m.index != i && pd_value_name(m).as_deref() == Some(&nm))
+                            .map(|m| m.index),
+                    );
+                }
+            }
         }
         v
     };
     let is_fed = |n: &Node| patch.edges.iter().any(|e| e.dst_node == n.index);
-    // The nodes this function judges: a value object, a declared table's reader / writer, a fed `bng` / `tgl`.
+    // The nodes this function judges: a value object, a declared table's reader / writer, a fed `bng` / `tgl`;
+    // on the pd modes' lifted build also a named `value` box and a `vcommon`.
     // A `tabread` / `tabwrite` of a declared table is a value object here.
     let judged = |n: &Node| {
         let fed = is_fed(n);
         is_value_obj(n)
+            || (pd_value_lift && pd_value_or_vcommon_name(n).is_some())
             || (is_table_obj(n) && table_resolves(n, defs))
             || (n.kind == NodeKind::Object && n.name == "bng" && fed)
             || (n.name == "tgl" && is_fed_gui_lib(n, fed))
@@ -5908,7 +5936,11 @@ pub(super) fn observable_values(
         }
         if !sig && (print || !fed) {
             ok.insert(n.index);
-        } else if lift && sig && is_signal_lifted_value(n, patch.compat.follows_pd()) {
+        } else if lift
+            && sig
+            && (is_signal_lifted_value(n, patch.compat.follows_pd())
+                || (pd_value_lift && pd_value_or_vcommon_name(n).is_some()))
+        {
             lifted.insert(n.index, seen);
         }
     }

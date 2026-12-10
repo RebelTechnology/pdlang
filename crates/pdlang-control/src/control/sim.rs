@@ -21,7 +21,7 @@ use super::{
     HV_TABREAD, HV_TABWRITE, HV_UNUSED_INLET, HV_VAR, LIST_DEL_REFUSAL, LS_SEND_NAME_REFUSAL,
     LS_SEND_RECV_REFUSAL, PD_RANDOM, PD_TABCONST_ARG_REFUSAL, PD_TABLIST_ORDER_REFUSAL,
     PD_TABLIST_RUNTIME_REFUSAL, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL, SEQ_REFUSAL,
-    TABLE_REFUSAL, VALUE_DEL_REFUSAL,
+    TABLE_REFUSAL, PD_VCOMMON, VALUE_DEL_REFUSAL,
 };
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
@@ -108,6 +108,10 @@ pub(super) struct Sim<'a> {
     /// Each bare-number object's stored value (`__var`, `cVar_init_f`); in the pd modes also, under its
     /// `__switchcase`'s node, the case a one-case `sel` / `route`'s right inlet stored (`pd_set_case`).
     pub(super) var_val: HashMap<usize, f32>,
+    /// In the pd modes, on the build that models the lifted classes, each `value` name's float once a message stored
+    /// one (absent: 0, `value_get`'s new `vcommon`): Pd's one `vcommon` per name, which every box of the name and the
+    /// name's receiver share (src/x_connective.c).
+    pub(super) pd_values: HashMap<String, f32>,
     /// Each `__if`'s `k` (`cIf_init(&o, k != 0)`).
     pub(super) if_k: HashMap<usize, bool>,
     /// Each `__pack`'s stored message (`cPack_init` floats).
@@ -2898,6 +2902,9 @@ impl<'a> Sim<'a> {
             "sig~" => self.send_sig(node, inlet, msg, ops),
             "osc~" => self.send_osc(n, node, inlet, msg, ops),
             "print" => self.send_print(n, inlet, msg, cur, ops),
+            "value" | "v" | PD_VCOMMON if self.pd_static() => {
+                self.pd_value_send(n, node, inlet, msg, cur, ops, depth)
+            }
             _ => Err(cerr(
                 n,
                 "receives a control message but is not a supported control target (msg, t, \
@@ -3670,7 +3677,81 @@ impl<'a> Sim<'a> {
         });
         Ok(())
     }
+
+    /// A message into a named `value` / `v` box or a name's `vcommon` (src/x_connective.c at f009fd8d), on the pd
+    /// modes' build that models the lifted classes (`observable_values` keeps the boxes only there): one float per
+    /// name, 0 until a message stores one. A box's bang (or an empty list, `pd_defaultlist`) outputs the name's
+    /// float (`value_bang`); a float stores it with no output (`value_float`), and a longer list stores its first
+    /// float (`obj_list`: a named box has no further inlet). The `vcommon` (a float sent to the name, Pd's
+    /// `vcommon_float`) takes a float or a one-float list. Every other message, which Pd answers with an error post
+    /// or a method the schedule does not model (`value_send`, `symbol2`), is refused, so the patch keeps the
+    /// run-time queue and its texts.
+    #[allow(clippy::too_many_arguments)]
+    fn pd_value_send(
+        &mut self,
+        n: &'a Node,
+        node: usize,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use super::desugar::{
+            pd_value_or_vcommon_name, PD_VALUE_INLET_REFUSAL, PD_VALUE_SEND_REFUSAL,
+            PD_VALUE_SYMBOL_REFUSAL,
+        };
+        if !self.folds_at(cur) {
+            return Err(cerr(n, VALUE_DEL_REFUSAL));
+        }
+        let name = pd_value_or_vcommon_name(n).ok_or_else(|| cerr(n, PD_VALUE_SYMBOL_REFUSAL))?;
+        if inlet != 0 {
+            return Err(cerr(n, PD_VALUE_INLET_REFUSAL));
+        }
+        let typed = pd_typed_in(msg);
+        if n.name == PD_VCOMMON {
+            let v = match typed {
+                Some(PdTypedIn::Float(v)) => v,
+                Some(PdTypedIn::List(a)) => match a.as_slice() {
+                    [MAtom::F(v)] => *v,
+                    _ => return Err(cerr(n, PD_VCOMMON_MSG_REFUSAL)),
+                },
+                _ => return Err(cerr(n, PD_VCOMMON_MSG_REFUSAL)),
+            };
+            self.pd_values.insert(name, v);
+            return Ok(());
+        }
+        match typed {
+            Some(PdTypedIn::Bang) => {
+                let v = self.pd_values.get(&name).copied().unwrap_or(0.0);
+                self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)
+            }
+            Some(PdTypedIn::Float(v)) => {
+                self.pd_values.insert(name, v);
+                Ok(())
+            }
+            Some(PdTypedIn::List(a)) => match a.first() {
+                None => {
+                    let v = self.pd_values.get(&name).copied().unwrap_or(0.0);
+                    self.emit(node, 0, &[MAtom::F(v)], cur, ops, depth)
+                }
+                Some(MAtom::F(v)) => {
+                    self.pd_values.insert(name, *v);
+                    Ok(())
+                }
+                Some(_) => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
+            },
+            Some(PdTypedIn::Any(s, _)) if s == "send" => Err(cerr(n, PD_VALUE_SEND_REFUSAL)),
+            _ => Err(cerr(n, PD_VALUE_SYMBOL_REFUSAL)),
+        }
+    }
 }
+
+/// A message other than a float (or a one-float list) sent to a `value` name: Pd's `vcommon` has a float method only,
+/// so it posts "no method"; the static schedule does not model the post.
+const PD_VCOMMON_MSG_REFUSAL: &str =
+    "a message other than a float sent to a `value` name (vanilla Pd's `vcommon` posts \"no method\") is not \
+     modelled by the static loadbang schedule";
 
 /// The value each case of a pd-mode `sel` / `select` / `route` compares a float with, by Pd's `==`
 /// (`sel1_float`, `sel2_float`, `route_list`; src/x_connective.c): the box's type is its first argument's

@@ -121,6 +121,9 @@ thread_local! {
     /// not run. Set on the control-plan thread, then on the caller's by [`ControlPlan::build`], where
     /// [`ControlPlan::take_lift_verdict`] reads it.
     static LIFT_VERDICT: std::cell::RefCell<Option<Result<(), String>>> = const { std::cell::RefCell::new(None) };
+    /// Set while [`ControlPlan::pd_value_static_plan`] runs its trial build of a libpd / pdlang-mode `value` patch:
+    /// the trial takes the routes a patch with no `value` box takes.
+    static VALUE_STATIC_TRIAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl ControlPlan {
@@ -332,6 +335,26 @@ impl ControlPlan {
         LIFT_VERDICT.with(|c| c.take())
     }
 
+    /// The static-schedule plan of a libpd / pdlang-mode patch with a `value` box, or `None` when the patch takes the
+    /// run-time queue: [`Self::build_on_stack_lift`] once more, on the build modelling the lifted classes (each
+    /// `value` name's float among them, `Sim`'s `pd_values`), taking the routes a patch with no `value` box takes.
+    /// Only a plan of the static loadbang schedule is taken: a patch that trial refuses, builds with no plan, or
+    /// sends to another route (a run-time input into the chain: a `metro`, a host receive, ...) keeps the queue
+    /// and its texts. The warnings the trial left for a plan-less build are dropped with it.
+    fn pd_value_static_plan(patch: &Patch) -> Option<ControlPlan> {
+        let inert = INERT_RECV_WARNINGS.with(|c| c.borrow().clone());
+        VALUE_STATIC_TRIAL.with(|c| c.set(true));
+        let r = Self::build_on_stack_lift(patch, true);
+        VALUE_STATIC_TRIAL.with(|c| c.set(false));
+        match r {
+            Ok(Some(p)) if p.queue.is_none() && p.timed.is_none() => Some(p),
+            _ => {
+                INERT_RECV_WARNINGS.with(|c| *c.borrow_mut() = inert);
+                None
+            }
+        }
+    }
+
     fn build_on_stack_lift(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
         // A user `[r __hv_init]` is an init receiver. This rewrite into a marked
         // loadbang node (hvinit::lower_hv_init) is load-bearing here, NOT a no-op: `ControlPlan::build`
@@ -442,10 +465,13 @@ impl ControlPlan {
         {
             return hv_tabw_queue_plan(patch);
         }
-        // A libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`)
-        // goes to the run-time queue on every control route too (its shared per-name cell lives there); a box's shape
-        // refusal (no name, its arguments, inlet 1) comes first, naming `value`.
+        // A libpd / pdlang-mode patch with a `value` / `v` box (or its generated `vcommon`) builds on the static
+        // loadbang schedule when the build modelling the lifted classes, which models each name's float, takes it on
+        // the route a patch with no `value` box takes ([`Self::pd_value_static_plan`]); otherwise it goes to the
+        // run-time queue on every control route (its shared per-name cell lives there). A box's shape refusal (no
+        // name, its arguments, inlet 1) comes first, naming `value`.
         if patch.compat.follows_pd()
+            && !VALUE_STATIC_TRIAL.with(|c| c.get())
             && patch
                 .nodes
                 .iter()
@@ -458,6 +484,9 @@ impl ControlPlan {
                 .find_map(|n| pd_value_shape_refusal(patch, n).map(|w| (n, w)))
             {
                 return Err(cerr(n, why));
+            }
+            if let Some(p) = Self::pd_value_static_plan(patch) {
+                return Ok(Some(p));
             }
             return tabw_queue_plan(patch);
         }
@@ -1260,6 +1289,10 @@ impl ControlPlan {
         if (is_value_obj(n) || is_table_obj(n)) && observable.contains(&n.index) {
             return Ok(());
         }
+        // A `value` box or `vcommon` the pd modes' lifted build models (`observable_values`).
+        if super::desugar::pd_value_or_vcommon_name(n).is_some() && observable.contains(&n.index) {
+            return Ok(());
+        }
         // A named, unconnected `table` is a declaration (table_defs).
         if n.kind == NodeKind::Object
             && n.name == "table"
@@ -1553,6 +1586,12 @@ impl ControlPlan {
         let static_line = |n: &Node| {
             !timed && patch.compat.follows_pd() && n.kind == NodeKind::Object && n.name == "line"
         };
+        // So does a named `value` box or a `vcommon` (`observable_values` kept it on that build only).
+        let static_value = |n: &Node| {
+            !timed
+                && patch.compat.follows_pd()
+                && super::desugar::pd_value_or_vcommon_name(n).is_some()
+        };
         // A pd-mode `trace` left by `desugar::trace::lower_pd_traces` (its count inlet connected in a patch that can
         // turn Pd's tracing on): its own refusal.
         let pd_trace = |n: &Node| {
@@ -1566,7 +1605,7 @@ impl ControlPlan {
                 return Err(cerr(n, super::desugar::trace::TRACE_TRACING_REFUSAL));
             }
         }
-        if !is_ctl_supported_m(s, timed) && !static_line(s) {
+        if !is_ctl_supported_m(s, timed) && !static_line(s) && !static_value(s) {
             return Err(cerr(
                 s,
                 "is not a supported control source (loadbang, msg, t, del, bng)",
@@ -1673,7 +1712,8 @@ impl ControlPlan {
                 s.name, s.index, d.name, d.index, e.dst_inlet
             ));
         }
-        if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) && !static_line(d) {
+        if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) && !static_line(d) && !static_value(d)
+        {
             return Err(cerr(d, "is not a supported control target"));
         }
         if d.name == "loadbang" || d.name == "bng" {
@@ -2218,6 +2258,7 @@ impl ControlPlan {
             binop_stateful,
             pd_binop_f1: HashMap::new(),
             var_val: HashMap::new(),
+            pd_values: HashMap::new(),
             if_k: HashMap::new(),
             pack_vals: HashMap::new(),
             lists: HashMap::new(),
