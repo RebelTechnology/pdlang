@@ -317,7 +317,7 @@ In order, each leg failing the tier:
   suite's `tests/cases/externals.mk` rows compile with no `--ext-path` (the classes are built in) but for its two `_zz`
   patches and its `pextlib_*` patches, built with `--ext-path=externals/descriptors` (their `EXT_PATH` arguments); its `tests/cases/extpath.mk`
   rows (`loop~`) with `--ext-path=harness/testdata/extpath/descriptors`.
-- **C externals in a plibpd row**: `harness/plibpd.py` links the pdlang side with `externals/shim/pdshim.c` and the
+- **C externals in a plibpd row**: `harness/plibpd.py` links the pdlang side with `externals/extrt/extrt.c` and the
   C under `externals/src/` of each `<class>_setup` the object imports; the C of a class `libpd.a` also defines is built
   with the flags `libpd.a` was built with (`-O3 -ffast-math`: `bob~` is a double-precision solver whose IEEE build
   differs from the fast-math one in the last bits), any other with `EXT_LINKED_FLAGS` (IEEE `-O2`). The built-in
@@ -332,13 +332,13 @@ In order, each leg failing the tier:
   patch's heap-full post proves the shim's `longjmp` exit runs there), and for thumbv7em with the OWL flags, linked, its
   `-emit-header` naming the library and compiling as C and C++ (`header`). `tests/tools/extlib.sh` then checks what judges
   no row: `build.sh classes` equals the descriptors of `externals/descriptors/`, each library holds the shim and every
-  class, and four things of the library itself: `externals/test_pdshim_fmt.c` (compiled with the host `cc`;
-  it includes `pdshim.c` under `-DPDSHIM_NO_STDIO`, so the formatter the arm library posts with is compared with `vsnprintf`
+  class, and four things of the library itself: `externals/test_extrt_fmt.c` (compiled with the host `cc`;
+  it includes `extrt.c` under `-DEXTRT_NO_STDIO`, so the formatter the arm library posts with is compared with `vsnprintf`
   on the formats of the shim and the classes, integers, strings and doubles, and `pdlang_ext_set_heap` past the pool must post
   once and be counted by `pdlang_ext_failed`); `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` must name none of `vsnprintf`,
   `snprintf`, `printf`, `puts`, `putchar`, `malloc`, `free`, `_write`, `_read`, `_close`, `_lseek`, `_sbrk`, `fopen` (the
   link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the script also prints the library's
-  other undefined names); `nm -S` gives the shim's state `S` in the arm `pdshim.o` below 100,000 bytes; and
+  other undefined names); `nm -S` gives the shim's state `S` in the arm `extrt.o` below 100,000 bytes; and
   `externals/ext_pool_check.sh` measures the use of the lowered classes in one native shim and checks it against the `-D` values
   of the arm case of `externals/build.sh` (object pool = the largest class struct x the 32 instances of a patch, symbols and
   their characters, named methods of one class, signals and chain words of one instance), printing the table
@@ -370,8 +370,8 @@ In order, each leg failing the tier:
   `tests/pd`, `tests/signal` and `tests/lib` patches a `-libpd` and a `-pdlang` row, `exact` and `trace` against
   `golden/libpd-c/`, vanilla Pd running the repo's C (`ORACLE_C`), every compile with `--ext-path=<repo>/descriptors`; a
   `_refused_` probe a `refused` row and every other check below exact a line of its `tests/suite/deviations.tsv`; the
-  `tests/lib` patches' `EXT_LIB` rows linked with a library of their classes and `externals/build.sh --shim-only`'s
-  `libpdlang_shim.a` alone, native and wasm32 bit for bit, and for thumbv7em with the OWL flags, its `-emit-header`
+  `tests/lib` patches' `EXT_LIB` rows linked with a library of their classes and `externals/build.sh --extrt-only`'s
+  `libpdlang_extrt.a` alone, native and wasm32 bit for bit, and for thumbv7em with the OWL flags, its `-emit-header`
   naming the setup symbols. It fails unless the log has a clean `check:` line. Last, the repo's first `tests/lib` patch
   by name, compiled without `--ext-path`, must be refused as `unknown object class '<class>'`, the first of its `#X obj`
   boxes whose class the repo's manifest lists (cyclone: `avg~` of `pextlib_a_avg_phasor.pd`; the compiler embeds none of

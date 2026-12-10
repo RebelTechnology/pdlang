@@ -1,6 +1,6 @@
 # Pd's own C externals of extra/ the compiler builds in (`lrshift~`, `bob~`, `choice`: externals/descriptors/) in libpd
 # and pdlang mode, vs libpd running the real external (the image's libpd.a carries all three). The compiled patch calls
-# the external's own C: tools/render.sh links the pd shim (externals/shim/pdshim.c) and, for each `<class>_setup` the
+# the external's own C: tools/render.sh links the pd shim (externals/extrt/extrt.c) and, for each `<class>_setup` the
 # object leaves undefined, the class's C from externals/src/<library>/, built with libpd.a's flags (-O3 -ffast-math)
 # when libpd.a defines the class, so every row matches Pd bit for bit. One rule per patch; each row checks the audio
 # (`exact`) and the print trace (`trace`). No row needs --ext-path; the two `_zz` patches (p249_zz_core_units,

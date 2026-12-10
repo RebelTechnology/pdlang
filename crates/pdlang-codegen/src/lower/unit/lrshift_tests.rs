@@ -113,7 +113,7 @@ fn render(text: &str, mode: CompatMode, n: usize) -> Vec<f32> {
         .create_jit_execution_engine(OptimizationLevel::None)
         .expect("jit");
     // The shim's entries that create it, which the JIT does not link: each a no-op here.
-    extern "C" fn shim_stub() -> i32 {
+    extern "C" fn extrt_stub() -> i32 {
         0
     }
     for f in m.get_functions() {
@@ -121,7 +121,7 @@ fn render(text: &str, mode: CompatMode, n: usize) -> Vec<f32> {
         if f.count_basic_blocks() == 0
             && (name.starts_with("pdlang_ext_") || name.ends_with("_setup"))
         {
-            ee.add_global_mapping(&f, shim_stub as *const () as usize);
+            ee.add_global_mapping(&f, extrt_stub as *const () as usize);
         }
     }
     type SizeFn = unsafe extern "C" fn() -> i32;

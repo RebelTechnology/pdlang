@@ -116,7 +116,7 @@ The patches are `tests/patches/externals/pextlib_*.pd`, with `-libpd` / `-pdlang
 checks that judge no row are `make -C tests extlib` (`tests/tools/extlib.sh`, run by `tests_run` before `validate
 check` in the same build dir): the classes of `externals/build.sh classes` are the descriptors of
 `externals/descriptors/`; each library holds the shim and its classes; the shim's formatter equals `vsnprintf`
-(`externals/test_pdshim_fmt.c`) and `set_heap` past the pool posts; the arm library references no stdio, heap or
+(`externals/test_extrt_fmt.c`) and `set_heap` past the pool posts; the arm library references no stdio, heap or
 syscall symbol and its shim state is below 100000 bytes; the classes fit the arm pools
 (`externals/ext_pool_check.sh` and its self-test).
 
@@ -301,7 +301,7 @@ check`, the arm pool check and `make suite` of the pdlang-cyclone and the pdlang
 - The runners of `full`'s end-to-end legs: `sweep.py`, `pdcheck.py`, `pdref.py`, `pdref_baseline.py`, `plibpd.py`,
   `fmpd.py`, `fm_report.py`, `plib/plib_report.py`, `plib/inventory.py`, `inexact/leg.py`, `inexact/tolerance.py`.
 - Their libraries, shims and drivers: `harness.py`, `emcc_oracle.py`, `refcache.py`, `control_vectors.py`,
-  `param_vectors.py`, `midi_vectors.py`, the C shims (`pdlang_*_shim*.c`) and drivers (`render_driver.c`,
+  `param_vectors.py`, `midi_vectors.py`, the C shims (`pdlang_*_extrt*.c`) and drivers (`render_driver.c`,
   `pd_io_driver.c`, `pd_render_driver.c`, `param_hv_main.c`, `midi_*hv_main.c`), `inexact/*.c`,
   `inexact/owl_hostmath.h`.
 - Their inputs: `corpus.txt`, `plib/gate-patches.txt`, `plib/main-files.txt`, `midi_test_events.txt`,

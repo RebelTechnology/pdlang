@@ -521,7 +521,7 @@ mod tests {
     /// Every method call of an external sets the shim's logical time first, from the dispatched node's time, also
     /// for an instance with no clock: a class may read the time without one (`clock_getlogicaltime`).
     #[test]
-    fn a_clockless_externals_call_sets_the_shims_time_first() {
+    fn a_clockless_externals_call_sets_the_runtimes_time_first() {
         ExtClass::load_ext_path(&[FIXTURES.to_string()], &["pfxaccum"]).expect("the fixture loads");
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ctx = Context::create();

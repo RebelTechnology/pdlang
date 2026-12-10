@@ -1,21 +1,21 @@
 #!/bin/sh
 # extlib.sh <libdir>: the checks of the C externals library (externals/build.sh) that judge no row, run by
 # `make -C tests extlib` on the three libraries rules.mk builds for the `-extlib*` rows:
-# <libdir>/{native,wasm32,arm}/libpdlang_ext.a, each with its classes.txt and obj/pdshim.o.
+# <libdir>/{native,wasm32,arm}/libpdlang_ext.a, each with its classes.txt and obj/extrt.o.
 #
 # 1. The classes `externals/build.sh classes` prints are the descriptors of externals/descriptors/.
 # 2. Each library built the shim and every one of those classes (an `ok` line each in its classes.txt, no `fail`).
-# 3. The shim's own formatter (pdshim.c under -DPDSHIM_NO_STDIO, the arm build's) equals the host's vsnprintf, and
-#    pdlang_ext_set_heap past the pool posts once and is counted (externals/test_pdshim_fmt.c, compiled with $CC).
+# 3. The shim's own formatter (extrt.c under -DEXTRT_NO_STDIO, the arm build's) equals the host's vsnprintf, and
+#    pdlang_ext_set_heap past the pool posts once and is counted (externals/test_extrt_fmt.c, compiled with $CC).
 #    Three starts in one process give one output, a class setup's table kept in the setup pool and a constructor's heap
-#    of 160,000 B (externals/test_pdshim_keep.c). Then pdlang_init's external calls for a bob~ box (externals/test_pdshim_init.c) on a native shim with the arm pools
+#    of 160,000 B (externals/test_extrt_keep.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c) on a native shim with the arm pools
 #    (the -D flags of the arm case of externals/build.sh): no post, nothing failed; with the object pool at 128 bytes
 #    (bob~ is 176): one post reaches the hook pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert.
 #    And on a native shim built with a header's pools (externals/build.sh --pools-from, the lines -emit-header writes for a
 #    patch of one bob~): no post, nothing failed, a state S smaller than the arm pools'; a header without them is refused.
 # 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
 #    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and the shim's state, the symbol
-#    `S` of its obj/pdshim.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
+#    `S` of its obj/extrt.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
 # 5. The built-in classes fit the pools of the arm shim (externals/ext_pool_check.sh), and the check's --self-test
 #    (a pool one below its use, a class of size 900) fails naming the pool.
 #
@@ -62,62 +62,62 @@ for t in native wasm32 arm; do
   ok "$t: the library holds the shim and the $((want - 1)) classes"
 done
 
-"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_pdshim_fmt" "$ext/test_pdshim_fmt.c" -lm > "$w/test_pdshim_fmt.cc.log" 2>&1 \
-  || { cat "$w/test_pdshim_fmt.cc.log"; fail "externals/test_pdshim_fmt.c does not compile"; }
-"$w/test_pdshim_fmt" > "$w/test_pdshim_fmt.log" 2>&1 \
-  || { tail -n 45 "$w/test_pdshim_fmt.log"; fail "the shim's formatter differs from vsnprintf, or set_heap past the pool is not posted and counted ($w/test_pdshim_fmt.log)"; }
-tail -n 2 "$w/test_pdshim_fmt.log"
-ok "the shim's formatter (-DPDSHIM_NO_STDIO) equals vsnprintf, set_heap past the pool is posted and counted"
-"${CC:-cc}" -O1 -I "$ext/include" -DPDSHIM_KEEP_BYTES=33792 -DMAX_KEEP=4 -o "$w/test_pdshim_keep" "$ext/test_pdshim_keep.c" -lm \
-  > "$w/test_pdshim_keep.cc.log" 2>&1 || { cat "$w/test_pdshim_keep.cc.log"; fail "externals/test_pdshim_keep.c does not compile"; }
-"$w/test_pdshim_keep" > "$w/test_pdshim_keep.log" 2>&1 \
-  || { grep -v '^ok' "$w/test_pdshim_keep.log"; fail "a setup's table is not kept across starts, or a 160,000-byte heap fails ($w/test_pdshim_keep.log)"; }
-tail -n 1 "$w/test_pdshim_keep.log"
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_fmt" "$ext/test_extrt_fmt.c" -lm > "$w/test_extrt_fmt.cc.log" 2>&1 \
+  || { cat "$w/test_extrt_fmt.cc.log"; fail "externals/test_extrt_fmt.c does not compile"; }
+"$w/test_extrt_fmt" > "$w/test_extrt_fmt.log" 2>&1 \
+  || { tail -n 45 "$w/test_extrt_fmt.log"; fail "the shim's formatter differs from vsnprintf, or set_heap past the pool is not posted and counted ($w/test_extrt_fmt.log)"; }
+tail -n 2 "$w/test_extrt_fmt.log"
+ok "the shim's formatter (-DEXTRT_NO_STDIO) equals vsnprintf, set_heap past the pool is posted and counted"
+"${CC:-cc}" -O1 -I "$ext/include" -DEXTRT_KEEP_BYTES=33792 -DMAX_KEEP=4 -o "$w/test_extrt_keep" "$ext/test_extrt_keep.c" -lm \
+  > "$w/test_extrt_keep.cc.log" 2>&1 || { cat "$w/test_extrt_keep.cc.log"; fail "externals/test_extrt_keep.c does not compile"; }
+"$w/test_extrt_keep" > "$w/test_extrt_keep.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_extrt_keep.log"; fail "a setup's table is not kept across starts, or a 160,000-byte heap fails ($w/test_extrt_keep.log)"; }
+tail -n 1 "$w/test_extrt_keep.log"
 ok "three starts in one process give one output: a setup's cached table is kept, a setup's repeated allocation gets its block again, a 160,000-byte heap holds"
 
-# the arm library's pool flags (the `shimflags=` lines of the arm case of externals/build.sh), built natively
-armflags=$(sed -n '/^arm)/,/;;/p' "$ext/build.sh" | grep '^ *shimflags=' | grep -o -- '-D[A-Za-z_]*\(=[0-9]*\)\{0,1\}' | tr '\n' ' ')
-case "$armflags" in *-DPDSHIM_OBJ_BYTES=*) ;; *) fail "no -DPDSHIM_OBJ_BYTES in the arm case of externals/build.sh ($armflags)" ;; esac
-smallflags=$(echo "$armflags" | sed 's/-DPDSHIM_OBJ_BYTES=[0-9]*/-DPDSHIM_OBJ_BYTES=128/')
-"${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/bob~.c" -o "$w/init_bob.o" > "$w/test_pdshim_init.cc.log" 2>&1 \
-  || { cat "$w/test_pdshim_init.cc.log"; fail "externals/src/pd/bob~.c does not compile"; }
+# the arm library's pool flags (the `extrtflags=` lines of the arm case of externals/build.sh), built natively
+armflags=$(sed -n '/^arm)/,/;;/p' "$ext/build.sh" | grep '^ *extrtflags=' | grep -o -- '-D[A-Za-z_]*\(=[0-9]*\)\{0,1\}' | tr '\n' ' ')
+case "$armflags" in *-DEXTRT_OBJ_BYTES=*) ;; *) fail "no -DEXTRT_OBJ_BYTES in the arm case of externals/build.sh ($armflags)" ;; esac
+smallflags=$(echo "$armflags" | sed 's/-DEXTRT_OBJ_BYTES=[0-9]*/-DEXTRT_OBJ_BYTES=128/')
+"${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/bob~.c" -o "$w/init_bob.o" > "$w/test_extrt_init.cc.log" 2>&1 \
+  || { cat "$w/test_extrt_init.cc.log"; fail "externals/src/pd/bob~.c does not compile"; }
 for v in fits small; do
   if [ "$v" = fits ]; then f=$armflags; else f=$smallflags; fi
   # shellcheck disable=SC2086
-  { "${CC:-cc}" -std=c99 -O1 -I "$ext/include" $f -c "$ext/shim/pdshim.c" -o "$w/init_shim_$v.o" \
-    && "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_pdshim_init_$v" "$ext/test_pdshim_init.c" "$w/init_shim_$v.o" "$w/init_bob.o" -lm; } \
-    >> "$w/test_pdshim_init.cc.log" 2>&1 || { cat "$w/test_pdshim_init.cc.log"; fail "externals/test_pdshim_init.c ($v: $f) does not build"; }
-  "$w/test_pdshim_init_$v" "$v" > "$w/test_pdshim_init_$v.log" 2>&1 \
-    || { cat "$w/test_pdshim_init_$v.log"; fail "a shim failure during pdlang_init is not posted to the host's hook and counted ($v: $f; $w/test_pdshim_init_$v.log)"; }
-  grep -E '^(small pools: the post|test_pdshim_init)' "$w/test_pdshim_init_$v.log"
+  { "${CC:-cc}" -std=c99 -O1 -I "$ext/include" $f -c "$ext/extrt/extrt.c" -o "$w/init_extrt_$v.o" \
+    && "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_$v" "$ext/test_extrt_init.c" "$w/init_extrt_$v.o" "$w/init_bob.o" -lm; } \
+    >> "$w/test_extrt_init.cc.log" 2>&1 || { cat "$w/test_extrt_init.cc.log"; fail "externals/test_extrt_init.c ($v: $f) does not build"; }
+  "$w/test_extrt_init_$v" "$v" > "$w/test_extrt_init_$v.log" 2>&1 \
+    || { cat "$w/test_extrt_init_$v.log"; fail "a shim failure during pdlang_init is not posted to the host's hook and counted ($v: $f; $w/test_extrt_init_$v.log)"; }
+  grep -E '^(small pools: the post|test_extrt_init)' "$w/test_extrt_init_$v.log"
 done
 ok "pdlang_init with the arm pools posts nothing and fails nothing; with a 128-byte object pool bob~'s failure reaches the host's print hook and pdlang_ext_failed()"
 
 # A shim with one patch's own pools: the PDLANG_EXT_POOL_ lines `pdlang -emit-header` writes for a patch of one bob~ (the
-# driver test the_header_of_a_patch_with_externals_gives_the_shims_pools pins them), through externals/build.sh
+# driver test the_header_of_a_patch_with_externals_gives_the_runtimes_pools pins them), through externals/build.sh
 # --pools-from: pdlang_init posts nothing and fails nothing, and the shim's state is smaller than with the arm pools.
 {
   echo "/* the pools of a patch of one bob~ */"
-  for p in PDSHIM_HEAP_BYTES=16 PDSHIM_OBJ_BYTES=176 MAX_CLASSES=1 MAX_METHODS=6 MAX_INST=1 MAX_LETS=2 MAX_SIG=4 MAX_CLOCKS=1; do
+  for p in EXTRT_HEAP_BYTES=16 EXTRT_OBJ_BYTES=176 MAX_CLASSES=1 MAX_METHODS=6 MAX_INST=1 MAX_LETS=2 MAX_SIG=4 MAX_CLOCKS=1; do
     echo "#define PDLANG_EXT_POOL_${p%%=*} ${p#*=}"
   done
 } > "$w/bob_pools.h"
-sh "$ext/build.sh" native "$w/poolshim" --shim-only --pools-from "$w/bob_pools.h" > "$w/poolshim.log" 2>&1 \
-  || { cat "$w/poolshim.log"; fail "externals/build.sh native --shim-only --pools-from $w/bob_pools.h failed"; }
-"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_pdshim_init_pools" "$ext/test_pdshim_init.c" "$w/poolshim/obj/pdshim.o" "$w/init_bob.o" -lm \
-  >> "$w/test_pdshim_init.cc.log" 2>&1 || { cat "$w/test_pdshim_init.cc.log"; fail "externals/test_pdshim_init.c with the header's pools does not build"; }
-"$w/test_pdshim_init_pools" fits > "$w/test_pdshim_init_pools.log" 2>&1 \
-  || { cat "$w/test_pdshim_init_pools.log"; fail "pdlang_init with a header's pools (--pools-from $w/bob_pools.h) posted or failed ($w/test_pdshim_init_pools.log)"; }
-grep -E '^test_pdshim_init' "$w/test_pdshim_init_pools.log"
-s_pools=$(nm -S "$w/poolshim/obj/pdshim.o" | awk '$4 == "S" {print $2}')
-s_arm=$(nm -S "$w/init_shim_fits.o" | awk '$4 == "S" {print $2}')
+sh "$ext/build.sh" native "$w/poolrt" --extrt-only --pools-from "$w/bob_pools.h" > "$w/poolrt.log" 2>&1 \
+  || { cat "$w/poolrt.log"; fail "externals/build.sh native --extrt-only --pools-from $w/bob_pools.h failed"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_pools" "$ext/test_extrt_init.c" "$w/poolrt/obj/extrt.o" "$w/init_bob.o" -lm \
+  >> "$w/test_extrt_init.cc.log" 2>&1 || { cat "$w/test_extrt_init.cc.log"; fail "externals/test_extrt_init.c with the header's pools does not build"; }
+"$w/test_extrt_init_pools" fits > "$w/test_extrt_init_pools.log" 2>&1 \
+  || { cat "$w/test_extrt_init_pools.log"; fail "pdlang_init with a header's pools (--pools-from $w/bob_pools.h) posted or failed ($w/test_extrt_init_pools.log)"; }
+grep -E '^test_extrt_init' "$w/test_extrt_init_pools.log"
+s_pools=$(nm -S "$w/poolrt/obj/extrt.o" | awk '$4 == "S" {print $2}')
+s_arm=$(nm -S "$w/init_extrt_fits.o" | awk '$4 == "S" {print $2}')
 [ -n "$s_pools" ] && [ -n "$s_arm" ] && [ "$(printf '%d' "0x$s_pools")" -lt "$(printf '%d' "0x$s_arm")" ] \
   || fail "the shim built --pools-from $w/bob_pools.h has a state S of 0x$s_pools bytes, not below the arm pools' 0x$s_arm"
 printf '%s\n' '#define PDLANG_EXT_POOLS_NONE 1' > "$w/no_pools.h"
-sh "$ext/build.sh" native "$w/poolshim_none" --shim-only --pools-from "$w/no_pools.h" > "$w/poolshim_none.log" 2>&1
+sh "$ext/build.sh" native "$w/poolrt_none" --extrt-only --pools-from "$w/no_pools.h" > "$w/poolrt_none.log" 2>&1
 rc=$?
-[ "$rc" = 2 ] && grep -q 'no PDLANG_EXT_POOL_ line' "$w/poolshim_none.log" \
-  || { cat "$w/poolshim_none.log"; fail "externals/build.sh --pools-from a header without pools gave exit $rc, not 2 naming the missing lines"; }
+[ "$rc" = 2 ] && grep -q 'no PDLANG_EXT_POOL_ line' "$w/poolrt_none.log" \
+  || { cat "$w/poolrt_none.log"; fail "externals/build.sh --pools-from a header without pools gave exit $rc, not 2 naming the missing lines"; }
 ok "a shim with a header's pools (--pools-from, one bob~): pdlang_init posts nothing and fails nothing, S $(printf '%d' "0x$s_pools") B (arm pools $(printf '%d' "0x$s_arm") B natively); a header without pools is refused"
 
 a=$lib/arm/libpdlang_ext.a
@@ -131,11 +131,11 @@ for s in $banned; do
 done
 ok "arm-none-eabi-nm -u: $(wc -l < "$w/arm_undef.txt") undefined names, none of $banned"
 echo "extlib: undefined in the arm library and defined by none of its objects: $(comm -23 "$w/arm_undef.txt" "$w/arm_defined.txt" | tr '\n' ' ')"
-s_hex=$("$nm" -S "$lib/arm/obj/pdshim.o" | awk '$4 == "S" {print $2}')
-[ -n "$s_hex" ] || fail "no symbol S in the arm shim object $lib/arm/obj/pdshim.o"
+s_hex=$("$nm" -S "$lib/arm/obj/extrt.o" | awk '$4 == "S" {print $2}')
+[ -n "$s_hex" ] || fail "no symbol S in the arm shim object $lib/arm/obj/extrt.o"
 s_size=$(printf '%d' "0x$s_hex")
 [ "$s_size" -lt 100000 ] || fail "the arm shim's state S is $s_size bytes, not below 100000"
-ok "arm pdshim.o: S (the shim's state) = $s_size bytes (limit 99999; the OWL2 pedal's PATCHRAM is 147456 bytes for everything)"
+ok "arm extrt.o: S (the shim's state) = $s_size bytes (limit 99999; the OWL2 pedal's PATCHRAM is 147456 bytes for everything)"
 
 # the pool check writes its host program under SCRATCH_DIR: this run's own work dir
 SCRATCH_DIR=$w/pool sh "$ext/ext_pool_check.sh" > "$w/ext_pool_check.log" 2>&1

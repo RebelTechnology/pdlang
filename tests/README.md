@@ -321,7 +321,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `make extlib` (no `PDLANG` needed; `ci/run.sh`'s tests leg runs it before `validate check`) builds the same three
     libraries in `$BUILD/extlib/` and checks what judges no row (`tools/extlib.sh`): `externals/build.sh classes`
     equals the descriptors of `externals/descriptors/`; each library holds the shim and every class; the shim's own
-    formatter equals `vsnprintf` (`externals/test_pdshim_fmt.c`); the arm library references no stdio, heap or
+    formatter equals `vsnprintf` (`externals/test_extrt_fmt.c`); the arm library references no stdio, heap or
     syscall symbol (`arm-none-eabi-nm -u`) and its shim state `S` is below 100000 bytes; the classes fit the arm
     shim's pools (`externals/ext_pool_check.sh` and its `--self-test`). It ends `extlib: <n> passed, 0 failed`.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
@@ -669,7 +669,7 @@ patches, written by their `scripts/gen_suite.py` into `tests/suite/` (each patch
 argument links, in place of `libpdlang_ext.a`, a library of its `ORACLE_C` classes (`externals/build.sh <target>
 <dir> --classes`, with its `ORACLE_INC` folders and its `ORACLE_SHARED` sources as `--shared`:
 `$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and the shim alone
-(`externals/build.sh --shim-only`, `$BUILD/extshim/<target>/libpdlang_shim.a`), as a user of another library links
+(`externals/build.sh --extrt-only`, `$BUILD/extrt/<target>/libpdlang_extrt.a`), as a user of another library links
 it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
 hand, from this tree, with the repository mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE`
 path, `PDLANG_ELSE_SRC` at its `C_ELSE` path, `$WS/pdlang-else`):

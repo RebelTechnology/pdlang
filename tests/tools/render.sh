@@ -256,8 +256,8 @@ elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     exit 1
   fi
   # shellcheck disable=SC2086
-  $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/shim/pdshim.c" -o "$base.pdshim.o" || exit 1
-  ext="$ext $base.pdshim.o"
+  $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/extrt/extrt.c" -o "$base.extrt.o" || exit 1
+  ext="$ext $base.extrt.o"
   inc=
   for d in $ORACLE_INC; do
     inc="$inc -I $d"

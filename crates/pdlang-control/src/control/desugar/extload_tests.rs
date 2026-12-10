@@ -11,7 +11,7 @@ fn lb_desc(name: &str, lib: &str) -> String {
     format!(
         "class              {name}\nsetup              {name}_setup\n\
          library            {lib} 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
-         pd                 0.56-5 f009fd8d  shim 1\ncreation           A_GIMME\ninlets             c\n\
+         pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             c\n\
          outlets            c:bang\nmethods            bang anything loadbang(F) click(fffff)\nsize               88\n\
          heap_ctor          const 0\nheap_msg           0\nclocks             1\nalloc_in_perform   no\n\
          emits_from_perform no\nvariadic           none\n\

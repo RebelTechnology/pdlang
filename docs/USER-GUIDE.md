@@ -325,7 +325,7 @@ into that inlet (a float included) and a connection out of the control outlet of
 build time naming the class, while `overdrive~`'s drive inlet takes a float as any other signal inlet does. A message into any of them
 carries at most 256 floats, the bound of the shim's call buffer and of cyclone's lists: a message box of more is refused at
 build time, naming the class. The object does not contain the external's C:
-it imports the small runtime that hosts the classes (`externals/shim/pdshim.c`, entry points `pdlang_ext_*`) and each class's
+it imports the small runtime that hosts the classes (`externals/extrt/extrt.c`, entry points `pdlang_ext_*`) and each class's
 `<class>_setup`, and you link both from one library, built for your target from the vendored sources:
 
 ```sh
@@ -390,9 +390,9 @@ What a host must know:
   The header `-emit-header` writes for a patch with externals declares all three:
 
   ```c
-  static void shim_post(void *ud, int level, const char *line) { (void)ud; (void)level; fprintf(stderr, "%s\n", line); }
+  static void extrt_post(void *ud, int level, const char *line) { (void)ud; (void)level; fprintf(stderr, "%s\n", line); }
   ...
-  pdlang_ext_set_print(shim_post, NULL);   /* before pdlang_init */
+  pdlang_ext_set_print(extrt_post, NULL);   /* before pdlang_init */
   pdlang_init(ctx, sr);
   if (pdlang_ext_failed()) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed());
   ```
@@ -409,13 +409,13 @@ What a host must know:
 
   ```sh
   pdlang -c --target=thumbv7em-none-eabihf -emit-header patch.pd -o patch.o     # writes patch.h
-  sh externals/build.sh arm <out> --shim-only --pools-from patch.h            # <out>/libpdlang_shim.a for this patch
+  sh externals/build.sh arm <out> --extrt-only --pools-from patch.h            # <out>/libpdlang_extrt.a for this patch
   ```
 
-  (without `--shim-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's shim then leaves it
+  (without `--extrt-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's shim then leaves it
   48 KiB of stack in an OWL2 pedal's 80 KiB, where the arm library's pools leave none ([OWL-PROFILING.md](OWL-PROFILING.md)
   11.1). Such a shim holds that patch only: linked with another, a pool too small shows as a post and
-  `pdlang_ext_failed()`. `--shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"` sets single pools by hand (after
+  `pdlang_ext_failed()`. `--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` sets single pools by hand (after
   `--pools-from`'s, which it replaces).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
@@ -466,12 +466,12 @@ reads no descriptor. The compliance suite's rows `tests/cases/extpath.mk` (patch
 
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
-PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --shim-only` builds the shim alone
-(`libpdlang_shim.a`; with `--pools-from <patch.h>` sized for that patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
+PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --extrt-only` builds the shim alone
+(`libpdlang_extrt.a`; with `--pools-from <patch.h>` sized for that patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
 links the library before the shim:
 
 ```sh
-cc -O2 -I include -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <shimdir>/libpdlang_shim.a -lm
+cc -O2 -I include -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <shimdir>/libpdlang_extrt.a -lm
 ```
 
 ## Maths from the host (`-fmath=host`)

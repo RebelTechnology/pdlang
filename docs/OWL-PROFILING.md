@@ -659,12 +659,12 @@ calls cost.
 | baseline, `--gc-sections` | 59,836 | 2,188 | 828 |
 
 With `--gc-sections` the `avg~` patch adds 14,552 bytes of `.text`, 144 of `.data` and 175,256 of `.bss` to the baseline;
-the `peakamp~` patch adds 2,556 more `.text`. The `.text` is the shim (`pdshim.o` is 14,270 bytes of `.text` before gc),
+the `peakamp~` patch adds 2,556 more `.text`. The `.text` is the shim (`extrt.o` is 14,270 bytes of `.text` before gc),
 `avg.o` (348) and, in the archive members the link map lists beyond the baseline's, newlib's `vsnprintf`, `setjmp`,
 `memclr` and `memset` and libgcc's ARM unwinder (`unwind-arm`, `libunwind`, `pr-support`). The `.bss` is the shim's one
 global state (`S`, 175,248 bytes on this 32-bit target; `docs/STATE-ABI.md` gives 231,984 for a 64-bit host): its fixed heap
-(`PDSHIM_HEAP_BYTES`, 64 KiB), object pool (`PDSHIM_OBJ_BYTES`, 16 KiB) and class, instance and clock tables. They are
-compile-time macros of `externals/shim/pdshim.c` that `build.sh` does not set; whether 175 KB of `.bss` fits the OWL's RAM
+(`EXTRT_HEAP_BYTES`, 64 KiB), object pool (`EXTRT_OBJ_BYTES`, 16 KiB) and class, instance and clock tables. They are
+compile-time macros of `externals/extrt/extrt.c` that `build.sh` does not set; whether 175 KB of `.bss` fits the OWL's RAM
 region for a patch is not measured.
 
 **Undefined soft-double and libm symbols of the library's members** (`nm -u` of the objects `build.sh arm` writes; a class
@@ -672,7 +672,7 @@ not listed has none):
 
 | Member | Soft-double helpers | libm |
 |---|---|---|
-| `pdshim.o` | `d2f dadd ddiv dmul dsub dcmpge dcmpgt dcmple dcmplt` | none |
+| `extrt.o` | `d2f dadd ddiv dmul dsub dcmpge dcmpgt dcmple dcmplt` | none |
 | `bob~.o` | `d2f dadd ddiv dmul dsub f2d i2d dcmpgt dcmple dcmplt` | none |
 | `phasewrap.o` | `d2f dadd dmul dsub f2d i2d` | none |
 | `degrade.o` | `d2f dadd dmul f2d` | `fmod`, `pow` |
@@ -722,17 +722,17 @@ OwlProgram's OWL2 link script ends the stack at the patch RAM's start + 80 KiB (
    --desc-dir <cyclone>/descriptors`.
 3. The Cortex-M link: `pdlang -c -fcompat=pdlang --target=thumbv7em-none-eabihf -fmath=host -fprecision=single
    --ext-path=<cyclone>/descriptors p.pd -emit-header -o p.o`, the library `make lib TARGET=arm`, the shim `externals/build.sh
-   arm <out> --shim-only [--shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"]`, linked `arm-none-eabi-gcc -mcpu=cortex-m4
+   arm <out> --extrt-only [--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"]`, linked `arm-none-eabi-gcc -mcpu=cortex-m4
    -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 --specs=nosys.specs -O2 -Wl,--gc-sections -Wl,-Map=x.map` with the least host
    (no stdio, no malloc: a static ctx of the patch's one block, the print hook, `pdlang_init`, a `pdlang_process` loop), then
-   `arm-none-eabi-size`; the shim's stack use from `--shim-flags -fstack-usage`.
+   `arm-none-eabi-size`; the shim's stack use from `--extrt-flags -fstack-usage`.
 
 **The pools `avg~` uses** (one box; `avg~` is `size 64`, `heap_ctor const 0`, `heap_msg 0` in its descriptor):
 
 | Pool | `avg~` patch uses | arm value |
 |---|---|---|
-| `PDSHIM_HEAP_BYTES` | 0 (16 B, the smallest array, passes) | 36,864 |
-| `PDSHIM_OBJ_BYTES` | 64 (48 fails: `pdlang: avg~ object pool full (64 bytes requested), call abandoned`, the box inert) | 6,144 |
+| `EXTRT_HEAP_BYTES` | 0 (16 B, the smallest array, passes) | 36,864 |
+| `EXTRT_OBJ_BYTES` | 64 (48 fails: `pdlang: avg~ object pool full (64 bytes requested), call abandoned`, the box inert) | 6,144 |
 | `MAX_SYMS` / `SYM_CHARS` | 2 symbols, 9 characters | 128 / 1,024 |
 | `MAX_METHODS` | 2 | 16 |
 | `MAX_SIG` | 1 | 8 |
@@ -741,7 +741,7 @@ OwlProgram's OWL2 link script ends the stack at the patch RAM's start + 80 KiB (
 `ext_pool_check.sh` reports the object pool as 2,048 (64 B x the 32 instances a patch may hold); one box uses 64. The 64 B is
 the 64-bit host's struct; on Cortex-M it is no larger (its pointers are 4 B).
 
-**The OWL2 stack** (bytes; `S` is the shim's state, `arm-none-eabi-nm -S` of `pdshim.o`):
+**The OWL2 stack** (bytes; `S` is the shim's state, `arm-none-eabi-nm -S` of `extrt.o`):
 
 | Shim pools (heap / object) | `.text` | `.data` | `.bss` | `S` | stack under 80 KiB |
 |---|---|---|---|---|---|
@@ -754,7 +754,7 @@ the 64-bit host's struct; on Cortex-M it is no larger (its pointers are 4 B).
 The host here is smaller than OwlProgram's (the operator's 8 KB / 4 KB heap builds left 3,400 / 8,520 B), so on the device each
 figure is lower by that difference, about 2 KB. With only the heap and the object pool at the patch's use the shim's state is
 still 34,528 B: the tables sized for the compiler's limits (32 classes of 16 methods, 32 instances with their signal records and
-chains, 64 inlets and outlets). The last row is the shim built for the patch (`externals/build.sh arm <out> --shim-only
+chains, 64 inlets and outlets). The last row is the shim built for the patch (`externals/build.sh arm <out> --extrt-only
 --pools-from p.h`, the pools the header `-emit-header` wrote for it give, docs/DESIGN-externals.md 1.1a): every table at the
 patch's count, the symbols (128 / 1,024) and the chain (24 words) at the arm values; natively the same patch renders the same
 checksum with that shim as with the default one, `pdlang_ext_failed()` 0.
@@ -787,12 +787,12 @@ Patches pdlang-cyclone's `tests/lib/pextlib_a_avg_phasor.pd` and `pextlib_b_avg_
 (`-fcompat=pdlang -fmath=host -fprecision=single`) and linked with `libpdlang_ext.a` (51 of 51 classes built).
 
 - **OWL2 pedal: does not link.** `.bss` overflows PATCHRAM by 87,112 B, and by 57,808 B with the wrapper fixes. The
-  shim's static state is 175 KB (`PDSHIM_HEAP_BYTES` 64 KB, `PDSHIM_OBJ_BYTES` 16 KB, plus the tables).
+  shim's static state is 175 KB (`EXTRT_HEAP_BYTES` 64 KB, `EXTRT_OBJ_BYTES` 16 KB, plus the tables).
 - **Genius: links only with two wrapper fixes.** The wrapper must define `pdlang_host_print` (referenced from
   `pdlang_q_xpost`). The shim's `vsnprintf` pulls in newlib stdio and its file syscalls (`_close`, `_lseek`, `_read`,
   `_write`), which an OWL patch has none of; the wrapper now supplies a `vsnprintf` built on OWL's `msg_itoa` /
   `msg_ftoa`. Then about 29.4 KB binary, 176 KB `.bss` (fits the Genius's 512 KB PATCHRAM).
-- **Load fails: a trap in the shim.** `externals/shim/pdshim.c` lines 328 and 360 read `va_arg(ap, t_atomtype)`. GCC
+- **Load fails: a trap in the shim.** `externals/extrt/extrt.c` lines 328 and 360 read `va_arg(ap, t_atomtype)`. GCC
   warns the code aborts and emits `udf #255` in `class_new` and `class_addmethod`, so the first external's setup
   traps. A value of a type narrower than `int` passed through `...` is promoted to `int`, so reading it back as the
   enum is undefined; on `arm-none-eabi` (AAPCS short enums, likely the reason) GCC replaces it with a trap. CI builds

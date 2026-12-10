@@ -1,9 +1,9 @@
-/* test_pdshim_objects.c: the C externals shim's objects past a constructor's first, its inlets of every message and its
+/* test_extrt_objects.c: the C externals shim's objects past a constructor's first, its inlets of every message and its
  * libc allocator, on synthetic classes.
  *
- *   cc -std=c99 -O1 -I externals/include -o test_pdshim_objects externals/test_pdshim_objects.c -lm && ./test_pdshim_objects
+ *   cc -std=c99 -O1 -I externals/include -o test_extrt_objects externals/test_extrt_objects.c -lm && ./test_extrt_objects
  *
- * The file includes pdshim.c (with PDSHIM_DESCRIBE), so the shim's own state and `pdlang_ext_describe` are the code the
+ * The file includes extrt.c (with EXTRT_DESCRIBE), so the shim's own state and `pdlang_ext_describe` are the code the
  * library and the descriptor generator are built from. It checks:
  *  - a constructor that makes a second object of its class and returns it in place of the first (ELSE's listspread):
  *    the instance is the returned object with the outlets it made, not inert, and the second object is on the heap;
@@ -19,10 +19,10 @@
  *    float field, each signal inlet's scalar, signalinlet_new's value), and a float written into an unconnected signal
  *    inlet reaching that scalar, taken once by perform and set back to NaN.
  * Exit status 0 when every check holds. */
-#define PDSHIM_DESCRIBE 1
+#define EXTRT_DESCRIBE 1
 #include <stdio.h>
 #include <math.h>
-#include "shim/pdshim.c"
+#include "extrt/extrt.c"
 
 static int checks, fails;
 static char lines[8][256];
@@ -271,6 +271,6 @@ int main(void)
             "an instance made without inlet kinds has no connections");
     }
 
-    printf("test_pdshim_objects: %d checks, %d failures\n", checks, fails);
+    printf("test_extrt_objects: %d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

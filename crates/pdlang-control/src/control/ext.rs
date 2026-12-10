@@ -51,7 +51,7 @@ const KEYS: [&str; 17] = [
 ];
 
 /// The only `pd` line the shim accepts: the Pd release and commit the shim's `m_pd.h` is, and the shim ABI version.
-const PD_LINE: &str = "0.56-5 f009fd8d shim 1";
+const PD_LINE: &str = "0.56-5 f009fd8d extrt 1";
 
 /// An argument type `class_new` was given for the constructor (`src/m_class.c`, `pd_typedmess`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,7 +114,7 @@ pub enum Let {
 }
 
 /// The most atoms one message out of an outlet carries to the queue: the shim's outlet hook buffer
-/// (`PDLANG_EXT_OUTLET_MAX` in externals/shim/pdshim.c, which a unit test keeps equal) clips a longer one, so a `list<N>`
+/// (`PDLANG_EXT_OUTLET_MAX` in externals/extrt/extrt.c, which a unit test keeps equal) clips a longer one, so a `list<N>`
 /// outlet type of more is refused.
 const LIST_OUTLET_MAX: usize = 64;
 
@@ -1133,7 +1133,7 @@ impl ExtClass {
         self.kind() == Ok(ExtKind::Mixed)
     }
 
-    /// The entries of the shim's method table of the class (`struct _class` `meth`, `externals/shim/pdshim.c`): every
+    /// The entries of the shim's method table of the class (`struct _class` `meth`, `externals/extrt/extrt.c`): every
     /// `class_addmethod` but those of the four selectors the shim files in a fixed slot (`bang`, `float`, `symbol`,
     /// `list`). The descriptor lists a slot method without its argument types, so a method is a table entry when it is
     /// not one of the five slot names, as the method index of a call counts it.
@@ -1145,13 +1145,13 @@ impl ExtClass {
             .count()
     }
 
-    /// The pools of the C externals shim (`externals/shim/pdshim.c`, each a `-D` of its `#ifndef`s) that hold one patch
+    /// The pools of the C externals shim (`externals/extrt/extrt.c`, each a `-D` of its `#ifndef`s) that hold one patch
     /// whose external boxes are `boxes`, each its class and its float creation arguments: `(name, value)` in the shim's
     /// order. Each is computed from the descriptors (docs/DESIGN-externals.md 1.1a):
     ///
-    /// - `PDSHIM_HEAP_BYTES`: the boxes' heaps added (`heap_ctor` for the box's arguments, plus `heap_msg`), the sum
+    /// - `EXTRT_HEAP_BYTES`: the boxes' heaps added (`heap_ctor` for the box's arguments, plus `heap_msg`), the sum
     ///   `pdlang_ext_set_heap` is given, rounded up to the heap's 16-byte unit and at least 16;
-    /// - `PDSHIM_OBJ_BYTES`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
+    /// - `EXTRT_OBJ_BYTES`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
     /// - `MAX_CLASSES`, `MAX_INST`: the patch's classes (one `class_new` per setup) and boxes;
     /// - `MAX_LETS`: the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added;
     /// - `MAX_METHODS`: the most [`ExtClass::table_methods`] of one class; `MAX_SIG`: the most signal lets of one box;
@@ -1160,7 +1160,7 @@ impl ExtClass {
     /// Each table is at least 1 (a C array is not empty). The symbol table (`MAX_SYMS`, `SYM_CHARS`) and the perform
     /// chain (`CHAIN_WORDS`) are not given: no descriptor bounds them, so they keep the target's values. A box whose
     /// heap rule cannot be evaluated for its arguments is an error, as the lowering refuses it.
-    pub fn shim_pools(boxes: &[(&ExtClass, &[f64])]) -> Result<Vec<(&'static str, u64)>, String> {
+    pub fn extrt_pools(boxes: &[(&ExtClass, &[f64])]) -> Result<Vec<(&'static str, u64)>, String> {
         let round16 = |n: u64| n.div_ceil(16) * 16;
         let (mut heap, mut obj, mut inlets, mut outlets, mut clocks) =
             (0u64, 0u64, 0u64, 0u64, 0u64);
@@ -1181,8 +1181,8 @@ impl ExtClass {
                 sig.max((Self::signal_lets(&cls.inlets) + Self::signal_lets(&cls.outlets)) as u64);
         }
         Ok(vec![
-            ("PDSHIM_HEAP_BYTES", round16(heap).max(16)),
-            ("PDSHIM_OBJ_BYTES", obj.max(16)),
+            ("EXTRT_HEAP_BYTES", round16(heap).max(16)),
+            ("EXTRT_OBJ_BYTES", obj.max(16)),
             ("MAX_CLASSES", (classes.len() as u64).max(1)),
             ("MAX_METHODS", methods.max(1)),
             ("MAX_INST", (boxes.len() as u64).max(1)),

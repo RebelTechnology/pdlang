@@ -27,7 +27,7 @@
 //! imports, then the shim's entry points for the host (`EXT_HOST_BLOCK`: the print hook of
 //! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it. The
 //! block also gives the shim's pools for the patch's boxes (`#define PDLANG_EXT_POOL_<NAME>`, read
-//! from the module's `pdlang_ext_new_floats` calls and the descriptors: `ExtClass::shim_pools`),
+//! from the module's `pdlang_ext_new_floats` calls and the descriptors: `ExtClass::extrt_pools`),
 //! which `externals/build.sh --pools-from <header>` turns into the shim's `-D` flags.
 
 use inkwell::module::{Linkage, Module};
@@ -249,7 +249,7 @@ const TABLE: &[Entry] = &[
 /// The shim entry points a module with C externals imports (docs/STATE-ABI.md "C externals as
 /// units"): (symbol, C declaration, comment). The names are never prefixed by `--symbol-prefix`:
 /// two modules in one program share one shim. A call hook is declared with the signature the
-/// shim defines (`externals/shim/pdshim.c`), without Pd's headers.
+/// shim defines (`externals/extrt/extrt.c`), without Pd's headers.
 const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
         "pdlang_ext_start",
@@ -448,7 +448,7 @@ fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
     Some(out)
 }
 
-/// The shim's pools for the module's external boxes ([`ext_new_calls`], `ExtClass::shim_pools`): `None` when a box's
+/// The shim's pools for the module's external boxes ([`ext_new_calls`], `ExtClass::extrt_pools`): `None` when a box's
 /// class has no descriptor or a call is not read.
 fn ext_pools(module: &Module) -> Option<Vec<(&'static str, u64)>> {
     let calls = ext_new_calls(module)?;
@@ -456,14 +456,14 @@ fn ext_pools(module: &Module) -> Option<Vec<(&'static str, u64)>> {
         .iter()
         .map(|(c, a)| pdlang_control::control::ext_class(c).map(|d| (d, a.as_slice())))
         .collect::<Option<_>>()?;
-    ExtClass::shim_pools(&boxes).ok()
+    ExtClass::extrt_pools(&boxes).ok()
 }
 
 /// The header's pool lines: one `#define PDLANG_EXT_POOL_<NAME> <value>` per pool of the shim, each the `-D<NAME>`
 /// `externals/build.sh --pools-from` passes when it builds the shim.
 fn pool_lines(pools: &[(&str, u64)], target: &str) -> String {
     let mut h = format!(
-        "/* The shim's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --shim-only --pools-from <this header>` builds the shim with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n",
+        "/* The shim's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the shim with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n",
         target
     );
     for (n, v) in pools {

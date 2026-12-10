@@ -1,7 +1,7 @@
 class              lrshift~
 setup              lrshift_tilde_setup
 library            pd-extra f009fd8d  extra/lrshift~/lrshift~.c  sha256 4e654d5537cb3bb94079d73b9119930baec42e55425fa795a9f4d4e00a3c2cb0  licence BSD-3
-pd                 0.56-5 f009fd8d  shim 1
+pd                 0.56-5 f009fd8d  extrt 1
 creation           A_DEFFLOAT
 inlets             s
 outlets            s

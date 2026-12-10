@@ -243,7 +243,7 @@ const LOOP_QUEUE: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 r pin;\n#X ob
 const BANG_DESC: &str = "class              pfxdrbang\nsetup              pfxdrbang_setup\n\
     library            else ea4610c  Source/Control/chance.c  sha256 \
     cd1ec885bb328f0bfa13f73ba0e4d7668b3b587d4c2aa31dce9b878b8b1574fb  licence WTFPL\n\
-    pd                 0.56-5 f009fd8d  shim 1\ncreation           A_GIMME\ninlets             c c:float\n\
+    pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             c c:float\n\
     outlets            c:bang c:anything\nmethods            list seed(g)\nsize               112\n\
     heap_ctor          const 32\nheap_msg           0\nclocks             0\nalloc_in_perform   no\n\
     emits_from_perform no\nvariadic           none\nsends              list=0:1,1:1 seed=none\n";

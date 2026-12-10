@@ -582,7 +582,7 @@ pdcheck () {
 # abstraction lookup behind each row's prerequisites and validate's missing-abstraction check), then `make -C tests extlib`
 # (tests/tools/extlib.sh: the C externals library of externals/build.sh built for native, wasm32 and arm with every
 # class, the arm library's stdio / heap / syscall references and shim state size, the pools of the arm shim
-# (externals/ext_pool_check.sh and its self-test) and the shim's formatter vs vsnprintf (externals/test_pdshim_fmt.c);
+# (externals/ext_pool_check.sh and its self-test) and the shim's formatter vs vsnprintf (externals/test_extrt_fmt.c);
 # the libraries it builds in the build dir are the ones the -extlib rows link), then `make -C tests validate check`
 # with the leg's pdlang. validate checks the row files
 # (tests/cases/*.mk) against tests/deviations.tsv and tests/checks/; check renders each golden with

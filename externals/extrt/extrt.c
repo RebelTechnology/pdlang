@@ -1,16 +1,16 @@
-/* pdshim.c: the part of Pd's m_pd.h API (Pd 0.56-5, vendored unmodified in externals/include/m_pd.h) that a compiled
- * external calls, implemented over fixed pools. There is no malloc: every table lives in the one `struct shim` below
+/* extrt.c: the part of Pd's m_pd.h API (Pd 0.56-5, vendored unmodified in externals/include/m_pd.h) that a compiled
+ * external calls, implemented over fixed pools. There is no malloc: every table lives in the one `struct extrt` below
  * (and a class setup's allocations in the setup pool `K`), and getbytes / resizebytes / freebytes, and an external's own
  * malloc / calloc / realloc / free (renamed to `pdlang_ext_malloc` ... when it is compiled), are served from its fixed
  * heap. Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state, stdio, the wall
  * clock but `time`, which reads 0: `pdlang_ext_time`) are deliberately not defined, so a class that calls one fails to
  * resolve it and the descriptor generator names that symbol as its refusal cause.
  *
- * Plain C99: string.h, stdarg.h, setjmp.h, time.h (time_t only), vsnprintf, math.h only. With -DPDSHIM_NO_STDIO (the Cortex-M build) the one
+ * Plain C99: string.h, stdarg.h, setjmp.h, time.h (time_t only), vsnprintf, math.h only. With -DEXTRT_NO_STDIO (the Cortex-M build) the one
  * stdio call, vsnprintf in `vsay`, is replaced by the formatter below, so the library references no libc stdio.
  * Host entry points are `pdlang_ext_*`: those a compiled patch calls, and the host's own (`pdlang_ext_set_print`,
  * `pdlang_ext_failed`, `pdlang_ext_inert`), are declared in the header `-emit-header` writes for a patch with externals.
- * Compile with -DPDSHIM_DESCRIBE to add `pdlang_ext_describe`, the introspection the descriptor generator reads.
+ * Compile with -DEXTRT_DESCRIBE to add `pdlang_ext_describe`, the introspection the descriptor generator reads.
  *
  * Ported from Pd: the class slots and their default rules (src/m_class.c:298-390), the typed-argument marshalling of
  * pd_typedmess (:1001-1198, in argument order so it is correct for ABIs that pass floats and pointers in one sequence),
@@ -32,26 +32,26 @@
  * reverb's delay lines at their default sizes (ELSE's comb.rev~ asks 768 KiB) and a delay line of 2^20 floats (ELSE's
  * filterdelay~ asks 4 MiB and a few small blocks); `pdlang_ext_set_heap` posts a patch that needs more. It is part of
  * `S`, a zero-initialised static, so it costs no file size. */
-#ifndef PDSHIM_HEAP_BYTES
-#define PDSHIM_HEAP_BYTES (1 << 23)
+#ifndef EXTRT_HEAP_BYTES
+#define EXTRT_HEAP_BYTES (1 << 23)
 #endif
 /* The setup pool: what a class's setup function allocates (a table its source caches in a static, ELSE's sine and fade
  * tables) lives as long as the process, as in Pd, where a setup runs once. It is `K` below, kept by pdlang_ext_reset, and
  * MAX_KEEP blocks at most. */
-#ifndef PDSHIM_KEEP_BYTES
-#define PDSHIM_KEEP_BYTES (1 << 20)
+#ifndef EXTRT_KEEP_BYTES
+#define EXTRT_KEEP_BYTES (1 << 20)
 #endif
 #ifndef MAX_KEEP
 #define MAX_KEEP 32
 #endif
 /* The object pool `pd_new` takes the instances' structs from: 1 MiB by default, which holds a class whose struct keeps
  * its state for many channels (ELSE's pink~, 163,936 B). */
-#ifndef PDSHIM_OBJ_BYTES
-#define PDSHIM_OBJ_BYTES (1 << 20)
+#ifndef EXTRT_OBJ_BYTES
+#define EXTRT_OBJ_BYTES (1 << 20)
 #endif
 /* The tables hold one patch: by default 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets
  * `inlet_new` and its kin make and the outlets `outlet_new` makes, each counted alone), the compiler's caps: it refuses a
- * patch past one at build time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs). The whole state is `struct shim`
+ * patch past one at build time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs). The whole state is `struct extrt`
  * below, one global: a class slot is sizeof(t_class) and an instance slot sizeof(inst_t), so these sizes set how big it
  * is. Every size below can be set with -D: externals/build.sh sets the Cortex-M ones, and with `--pools-from <header>`
  * those of one patch, which the header `-emit-header` writes for it gives from its boxes' descriptors (the heap, the
@@ -137,7 +137,7 @@ typedef struct {
 
 struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
 
-static struct shim {
+static struct extrt {
     t_float sr; int blk;
     /* the host's hooks (pdlang_ext_hooks, pdlang_ext_set_print): `print` with `pud`, `out` with `ud` */
     pdlang_ext_print_fn print; void *pud; pdlang_ext_out_fn out; void *ud;
@@ -148,8 +148,8 @@ static struct shim {
     size_t heap_limit, heap_used, heap_hi, heap_peak_used;
     int heap_calls, heap_fail;
     unsigned free_head; /* offset of the first free chunk + 1, 0 = none */
-    unsigned char heap[PDSHIM_HEAP_BYTES] __attribute__((aligned(16)));
-    size_t obj_top; unsigned char objpool[PDSHIM_OBJ_BYTES] __attribute__((aligned(16)));
+    unsigned char heap[EXTRT_HEAP_BYTES] __attribute__((aligned(16)));
+    size_t obj_top; unsigned char objpool[EXTRT_OBJ_BYTES] __attribute__((aligned(16)));
     t_symbol syms[MAX_SYMS]; int nsyms; char symchars[SYM_CHARS]; int nchars;
     t_class classes[MAX_CLASSES]; int nclasses;
     inst_t insts[MAX_INST]; int ninst;
@@ -160,7 +160,7 @@ static struct shim {
     int failed;
 } S;
 
-/* The setup pool (PDSHIM_KEEP_BYTES), outside `S` so that a reset keeps it. pdlang_ext_start runs every class's setup
+/* The setup pool (EXTRT_KEEP_BYTES), outside `S` so that a reset keeps it. pdlang_ext_start runs every class's setup
  * again, and a setup that finds its table already made (its source's static still set) allocates nothing: the table is
  * still here. A setup that allocates again gets the block it got the first time (the same setup function, the same
  * place in its sequence of allocations, the same size), zeroed, so repeated starts do not fill the pool. A block of the
@@ -170,11 +170,11 @@ static struct keep {
     int nrec;
     size_t top;
     void (*setup)(void); unsigned seq;   /* the running setup and the allocations it has made */
-    unsigned char pool[PDSHIM_KEEP_BYTES] __attribute__((aligned(16)));
+    unsigned char pool[EXTRT_KEEP_BYTES] __attribute__((aligned(16)));
 } K;
 
-/* ---- the formatter of a build without libc stdio (-DPDSHIM_NO_STDIO) ------------------------------------------------------
- * `pdshim_vformat` is vsnprintf for what a post needs: `%d %i %u %x %X %c %s %%` with the `l` and `z` length modifiers, a
+/* ---- the formatter of a build without libc stdio (-DEXTRT_NO_STDIO) ------------------------------------------------------
+ * `extrt_vformat` is vsnprintf for what a post needs: `%d %i %u %x %X %c %s %%` with the `l` and `z` length modifiers, a
  * width (a number or `*`), the `-` and `0` flags, a precision (`%.3s`, and the decimals of a double), and `%f %e %g` of a
  * double, `inf` and `nan` as glibc prints them (`-nan` for a NaN with its sign bit set). Anything else is copied as written
  * (`%` and the character). The output is always terminated and never past `n`; a precision of a double above FMT_PREC_MAX is
@@ -182,7 +182,7 @@ static struct keep {
  * A double is converted exactly (the digits are those of glibc, which rounds the true binary value half to even): the value
  * m * 2^e2 * 10^k is a big integer built with 16-bit limbs, so that every product and quotient stays in 32-bit arithmetic
  * (no libgcc division). */
-#ifdef PDSHIM_NO_STDIO
+#ifdef EXTRT_NO_STDIO
 #define FMT_LIMBS 80      /* 1280 bits: the largest double (1081 bits with the half bit) scaled by 10^FMT_PREC_MAX */
 #define FMT_PREC_MAX 40
 #define FMT_DIGITS 360    /* the 309 integer digits of the largest double and FMT_PREC_MAX decimals, with the digit pairs' slack */
@@ -363,7 +363,7 @@ static int fmt_double(char *t, const unsigned w[2], int conv, int prec)
     return len;
 }
 
-static void pdshim_vformat(char *buf, size_t n, const char *fmt, va_list ap)
+static void extrt_vformat(char *buf, size_t n, const char *fmt, va_list ap)
 {
     struct fmt_out o;
     o.b = buf; o.n = n; o.len = 0;
@@ -443,8 +443,8 @@ static void vsay_as(int level, const char *prefix, const char *fmt, va_list ap)
     char buf[NPRINT];
     size_t k = 0;
     while (prefix[k] && k + 1 < sizeof buf) { buf[k] = prefix[k]; k++; }
-#ifdef PDSHIM_NO_STDIO
-    pdshim_vformat(buf + k, sizeof buf - k, fmt, ap);
+#ifdef EXTRT_NO_STDIO
+    extrt_vformat(buf + k, sizeof buf - k, fmt, ap);
 #else
     vsnprintf(buf + k, sizeof buf - k, fmt, ap);
 #endif
@@ -501,7 +501,7 @@ static struct chunk *chunk_at(unsigned off) { return (struct chunk *)(S.heap + (
 
 static void heap_reset(size_t limit)
 {
-    if (limit == 0 || limit > PDSHIM_HEAP_BYTES) limit = PDSHIM_HEAP_BYTES;
+    if (limit == 0 || limit > EXTRT_HEAP_BYTES) limit = EXTRT_HEAP_BYTES;
     S.heap_limit = limit & ~(size_t)(UNIT - 1);
     S.heap_used = S.heap_hi = S.heap_peak_used = 0;
     S.heap_calls = S.heap_fail = 0;
@@ -513,7 +513,7 @@ static void heap_reset(size_t limit)
     }
 }
 
-static int in_keep(const void *p) { return (const unsigned char *)p >= K.pool && (const unsigned char *)p < K.pool + PDSHIM_KEEP_BYTES; }
+static int in_keep(const void *p) { return (const unsigned char *)p >= K.pool && (const unsigned char *)p < K.pool + EXTRT_KEEP_BYTES; }
 /* an allocation of a class's setup, from the setup pool */
 static void *keep_alloc(size_t n)
 {
@@ -525,9 +525,9 @@ static void *keep_alloc(size_t n)
             memset(K.pool + K.rec[i].off, 0, bytes);
             return K.pool + K.rec[i].off;
         }
-    if (K.nrec == MAX_KEEP || bytes > PDSHIM_KEEP_BYTES - K.top) {
+    if (K.nrec == MAX_KEEP || bytes > EXTRT_KEEP_BYTES - K.top) {
         say(1, "pdlang: a class setup allocates %lu bytes, which the setup pool (%lu bytes, %d blocks) does not hold",
-            (unsigned long)n, (unsigned long)PDSHIM_KEEP_BYTES, MAX_KEEP);
+            (unsigned long)n, (unsigned long)EXTRT_KEEP_BYTES, MAX_KEEP);
         S.heap_fail++;
         if (S.frame) longjmp(S.frame->jb, 1);
         return 0;
@@ -648,7 +648,7 @@ static unsigned char *alloc_block(void *p, const char *fn)
     unsigned char *b = (unsigned char *)p - UNIT;
     inst_t *in = frame_inst();
     if (((unsigned char *)p >= S.heap + UNIT && (unsigned char *)p <= S.heap + S.heap_limit) ||
-        ((unsigned char *)p >= K.pool + UNIT && (unsigned char *)p < K.pool + PDSHIM_KEEP_BYTES))
+        ((unsigned char *)p >= K.pool + UNIT && (unsigned char *)p < K.pool + EXTRT_KEEP_BYTES))
         if (((size_t *)b)[1] == ALLOC_MARK) return b;
     say(1, "pdlang: %s: %s of a block malloc did not make, call abandoned", in && in->cls ? in->cls->name->s_name : "?", fn);
     S.heap_fail++;
@@ -831,7 +831,7 @@ t_pd *pd_new(t_class *c)
         return x;
     }
     in->cls = c;   /* so that a refusal below names the class */
-    if (S.obj_top + n > PDSHIM_OBJ_BYTES) { pool_fail("object pool", c->size, "call abandoned"); return 0; }
+    if (S.obj_top + n > EXTRT_OBJ_BYTES) { pool_fail("object pool", c->size, "call abandoned"); return 0; }
     x = (t_pd *)(S.objpool + S.obj_top);
     memset(x, 0, n);
     S.obj_top += n;
@@ -1424,12 +1424,12 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
 void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
 /* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
  * `heap_ctor` and `heap_msg`. Called right after pdlang_ext_start, before any class is set up. A patch that needs more than
- * the library's heap (PDSHIM_HEAP_BYTES) gets the whole heap, one post that names both sizes, and one count in
+ * the library's heap (EXTRT_HEAP_BYTES) gets the whole heap, one post that names both sizes, and one count in
  * pdlang_ext_failed(): its allocations then fail by the heap-full rule above, not silently. */
 void pdlang_ext_set_heap(unsigned bytes)
 {
-    if (bytes > PDSHIM_HEAP_BYTES) {
-        say(1, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu", bytes, (unsigned long)PDSHIM_HEAP_BYTES);
+    if (bytes > EXTRT_HEAP_BYTES) {
+        say(1, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu", bytes, (unsigned long)EXTRT_HEAP_BYTES);
         S.failed++;
     }
     heap_reset((size_t)bytes);
@@ -1706,7 +1706,7 @@ int pdlang_ext_run_clocks(double ms)
 }
 
 /* ---- introspection for the descriptor generator ---------------------------------------------------------------- */
-#ifdef PDSHIM_DESCRIBE
+#ifdef EXTRT_DESCRIBE
 static int put(char *buf, size_t n, int at, const char *fmt, ...) __attribute__((format(printf, 4, 5)));
 static int put(char *buf, size_t n, int at, const char *fmt, ...)
 {

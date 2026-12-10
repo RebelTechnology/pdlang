@@ -864,10 +864,10 @@ and `peakamp~`, which have no signal outlet: sink units, see below, and the audi
 outlets), `scale~` and `trapezoid~`, and the four whose main inlet has a float method, run for their signal path only
 (`change~`, `overdrive~`, `mstosamps~` and `sampstoms~`, the last two with a control outlet nothing may connect to);
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
-is the external's own `perform` routine, run by the shim `externals/shim/pdshim.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
+is the external's own `perform` routine, run by the shim `externals/extrt/extrt.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (calls of any length, host messages at
 the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
-shim code: it imports these symbols, which the host links from `pdshim.c` and the external's C (a user builds both into
+shim code: it imports these symbols, which the host links from `extrt.c` and the external's C (a user builds both into
 `libpdlang_ext.a` with `externals/build.sh`; `docs/USER-GUIDE.md` "C externals" has the link line per target, and `-emit-header`
 names the library; the tests build them themselves, `tests/tools/render.sh`):
 
@@ -897,15 +897,15 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   (`pdlang_ext_call_f`, a clock callback) goes to that call's hook, the module's, which forwards it to
   `pdlang_host_print` (label `pdlang_post`, the line its one atom).
 - **The shim's pools for the patch.** The same header gives, as `#define PDLANG_EXT_POOL_<NAME> <value>` lines, the size of
-  each shim pool and table the patch's external boxes need, computed from their descriptors (`PDSHIM_HEAP_BYTES`,
-  `PDSHIM_OBJ_BYTES`, `MAX_CLASSES`, `MAX_METHODS`, `MAX_INST`, `MAX_LETS`, `MAX_SIG`, `MAX_CLOCKS`;
-  docs/DESIGN-externals.md 1.1a). `externals/build.sh <target> <out> --shim-only --pools-from <header>` compiles the shim
+  each shim pool and table the patch's external boxes need, computed from their descriptors (`EXTRT_HEAP_BYTES`,
+  `EXTRT_OBJ_BYTES`, `MAX_CLASSES`, `MAX_METHODS`, `MAX_INST`, `MAX_LETS`, `MAX_SIG`, `MAX_CLOCKS`;
+  docs/DESIGN-externals.md 1.1a). `externals/build.sh <target> <out> --extrt-only --pools-from <header>` compiles the shim
   with them; the object is the same whichever shim it links, and a shim too small for the patch it is linked with fails
   `pdlang_init` by the posts above. The lines are information for the host, not declarations: a host may ignore them.
 - **One ctx with externals per process.** The shim keeps one global state, `pdlang_init` resets it, and it keeps the
   addresses of the vectors it was given, so the ctx must not move or be copied after `pdlang_init`, and two ctxs with
   externals (two patches, or one patch twice) cannot run at once. The state holds 32 classes, 32 instances and 64 inlets
-  and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `pdshim.c`; the lets are the inlets `inlet_new` /
+  and 64 outlets at once (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `extrt.c`; the lets are the inlets `inlet_new` /
   `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets `outlet_new` makes), 231,984
   bytes in all. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
   the cap; the 56 lowered classes together (35 units and 21 control classes) do not fit one patch (the 35 unit classes alone are

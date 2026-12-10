@@ -7,7 +7,7 @@
 # `--shared SOURCE` is a shared source of the library (externals/build.sh --shared, relative to --src); without one, the
 # `shared` lines of DIR/manifest.txt when DIR holds a library manifest.
 #
-# `externals/build.sh arm` builds the shim (externals/shim/pdshim.c) with pools sized by hand (-DPDSHIM_OBJ_BYTES, -DMAX_SYMS,
+# `externals/build.sh arm` builds the shim (externals/extrt/extrt.c) with pools sized by hand (-DEXTRT_OBJ_BYTES, -DMAX_SYMS,
 # ...). A class added later that needs more than a pool holds misbehaves on the device only, so this check measures the use of
 # every lowered class (`sh externals/build.sh classes`) in one native shim, reads the arm values out of the `-D` flags of the
 # `arm` case of externals/build.sh (a changed flag moves the check) and prints
@@ -22,7 +22,7 @@
 # With `--classes FILE --src DIR [--inc DIR]...` the classes are those of an externals library kept outside this tree, given as
 # externals/build.sh takes them (the `<class>:<source>` items of FILE, each source relative to DIR, e.g. the pdlang-cyclone
 # repository's `make lib` list), and `--desc-dir DIR` holds their descriptors. The library is built for native with those
-# options; its arm build links beside `build.sh arm --shim-only`'s libpdlang_shim.a, whose pools are the same `arm` case's
+# options; its arm build links beside `build.sh arm --extrt-only`'s libpdlang_extrt.a, whose pools are the same `arm` case's
 # values. The tree's 3 classes are not measured then.
 #
 # `--known FILE` (not with --self-test): the pools a library is known to outgrow, one `<pool label>|<measured>|<why>` line each
@@ -33,7 +33,7 @@
 # out of the object pool's measure, so the library's other classes stay held to the object pool's own line.
 #
 # The measurement: the host program is generated into $SCRATCH_DIR from the descriptors (the setup function of each class),
-# `#include`s pdshim.c, runs every setup in one shim, creates one instance of each class and runs its `dsp` method; its
+# `#include`s extrt.c, runs every setup in one shim, creates one instance of each class and runs its `dsp` method; its
 # `main` is externals/ext_pool_main.inc. The object pool is the largest class struct (the larger of the shim's `class_new` size
 # and the descriptor's `size`), rounded up to 16 as `pd_new` does, times the 32 instances one patch holds (ext_boxes,
 # crates/pdlang-control/src/control/ext_q.rs): the worst patch, not the sum of one instance of each class.
@@ -123,7 +123,7 @@ measure () {
     classes=$(sh "$root/externals/build.sh" classes)
   fi
   {
-    echo '#include "'"$root"'/externals/shim/pdshim.c"'
+    echo '#include "'"$root"'/externals/extrt/extrt.c"'
     echo '#include <stdio.h>'
     for c in $classes; do
       s=$(awk '$1 == "setup" {print $2; exit}' "$(desc_file "$c" "$desc_over")")
@@ -138,12 +138,12 @@ measure () {
     echo '};'
     cat "$here/ext_pool_main.inc"
   } > "$w/measure.c"
-  objs=$(ls "$w"/lib/obj/*.o | grep -v '/pdshim\.o$')
+  objs=$(ls "$w"/lib/obj/*.o | grep -v '/extrt\.o$')
   # the pools are oversized so that every class fits and the use is read, not capped; -w: the vendored sources are not ours;
   # --gc-sections: a shared source's functions no class reaches (and what they call) are left out
   # shellcheck disable=SC2086
   "${CC:-cc}" -O1 -w -DMAX_CLASSES=256 -DMAX_INST=256 -DMAX_LETS=2048 -DMAX_SYMS=4096 -DSYM_CHARS=65536 -DMAX_METHODS=128 \
-    -DPDSHIM_HEAP_BYTES=67108864 -DPDSHIM_OBJ_BYTES=16777216 -DMAX_KEEP=256 -I "$root/externals/include" \
+    -DEXTRT_HEAP_BYTES=67108864 -DEXTRT_OBJ_BYTES=16777216 -DMAX_KEEP=256 -I "$root/externals/include" \
     -o "$w/measure" "$w/measure.c" $objs -lm -Wl,--gc-sections > "$w/cc.log" 2>&1 || { tail -n 20 "$w/cc.log"; die "the host program does not compile"; }
   "$w/measure" > "$w/measure.out" || die "the host program failed"
   grep -v '^m ' "$w/measure.out"
@@ -188,7 +188,7 @@ compute_pools () {
   done
   rounded=$(( (maxsz + 15) / 16 * 16 ))
   {
-    echo "PDSHIM_OBJ_BYTES|object pool|$(( rounded * INSTANCES ))|$maxsz B ($maxcls) rounded to $rounded x $INSTANCES instances"
+    echo "EXTRT_OBJ_BYTES|object pool|$(( rounded * INSTANCES ))|$maxsz B ($maxcls) rounded to $rounded x $INSTANCES instances"
     echo "MAX_SYMS|symbols|$(mget syms 1)|symbols interned by the setups and one instance of each class"
     echo "SYM_CHARS|symbol characters|$(mget chars 1)|characters of those symbols"
     echo "MAX_METHODS|methods of one class|$(mget methods 1)|named methods of $(mget methods 2)"
@@ -226,7 +226,7 @@ FAIL: $label: measured $measured is above the arm value $arm (-D$name in $bsh): 
       fi
     fi
   done < "$w/pools.txt"
-  heap=$(armval PDSHIM_HEAP_BYTES "$bsh")
+  heap=$(armval EXTRT_HEAP_BYTES "$bsh")
   hbig=$(cut -d'|' -f1 "$w/heap.txt")
   hcls=$(cut -d'|' -f2 "$w/heap.txt")
   if [ "$hbig" -gt 0 ] && [ -n "$heap" ]; then

@@ -938,7 +938,7 @@ fn predicates_agree_with_lowers_tables() {
 const COSH_DESC: &str = "class              cosh~\n\
 setup              cosh_tilde_setup\n\
 library            else ea4610c  Source/Audio/cosh~.c  sha256 0  licence WTFPL\n\
-pd                 0.56-5 f009fd8d  shim 1\n\
+pd                 0.56-5 f009fd8d  extrt 1\n\
 creation           (none)\n\
 inlets             s\n\
 outlets            s\n\

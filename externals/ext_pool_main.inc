@@ -1,6 +1,6 @@
 /* The `main` of externals/ext_pool_check.sh: the script writes the includes, the `extern` of each lowered class's setup
  * function and the table `cls` (class name, setup) above this text and compiles the result with the shim's own source
- * (externals/shim/pdshim.c is #included, so `S` and `lets` are the shim's) and the native class objects.
+ * (externals/extrt/extrt.c is #included, so `S` and `lets` are the shim's) and the native class objects.
  *
  * It runs every setup in one shim, creates one instance of each class and runs its `dsp` method, then prints one `m <key> ...`
  * line per figure for the script to read:

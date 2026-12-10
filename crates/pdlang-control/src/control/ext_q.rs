@@ -87,7 +87,7 @@ pub(crate) const PD_EXT_LONG_LIST_REFUSAL: &str =
      of one float are";
 /// The most floats one call of a C external carries: the shim's call buffer holds this many (`pdlang_ext_call_f`), which is
 /// cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). Kept equal to `PDLANG_EXT_CALL_MAX` in
-/// externals/shim/pdshim.c (docs/STATE-ABI.md); the shim runs nothing for a longer call.
+/// externals/extrt/extrt.c (docs/STATE-ABI.md); the shim runs nothing for a longer call.
 pub(crate) const EXT_CALL_MAX_FLOATS: usize = 256;
 /// A message with more floats than one call carries ([`EXT_CALL_MAX_FLOATS`]).
 pub(crate) const PD_EXT_LIST_REFUSAL: &str =
@@ -224,15 +224,15 @@ fn is_pd_lowered_box(n: &Node) -> bool {
     n.kind == NodeKind::Object && super::is_lowered_external(&n.name)
 }
 
-/// The shim's table sizes (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `externals/shim/pdshim.c`): one patch's classes,
+/// The shim's table sizes (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `externals/extrt/extrt.c`): one patch's classes,
 /// instances and (separately) inlets and outlets made by `inlet_new` / `floatinlet_new` / `signalinlet_new` and
 /// `outlet_new`.
-const SHIM_MAX_CLASSES: usize = 32;
-const SHIM_MAX_INSTANCES: usize = 32;
-const SHIM_MAX_LETS: usize = 64;
+const EXTRT_MAX_CLASSES: usize = 32;
+const EXTRT_MAX_INSTANCES: usize = 32;
+const EXTRT_MAX_LETS: usize = 64;
 
 /// The refusal of a patch whose C external boxes need more of one shim table than it holds.
-pub(crate) fn shim_cap_refusal(what: &str, count: usize, cap: usize) -> String {
+pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String {
     format!(
         "a patch with {} C external {} is not lowered in libpd / pdlang mode: the shim's table of C external {} holds {} \
          per patch",
@@ -256,33 +256,36 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     for (k, n) in boxes.iter().enumerate() {
         let cls =
             ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
-        // The shim's tables (`externals/shim/pdshim.c`) are global and hold one patch: the first box past a cap is
+        // The shim's tables (`externals/extrt/extrt.c`) are global and hold one patch: the first box past a cap is
         // refused here instead of failing when the patch runs.
         if !classes.contains(&n.name.as_str()) {
             classes.push(n.name.as_str());
-            if classes.len() > SHIM_MAX_CLASSES {
+            if classes.len() > EXTRT_MAX_CLASSES {
                 return Err(cerr(
                     n,
-                    &shim_cap_refusal("classes", classes.len(), SHIM_MAX_CLASSES),
+                    &extrt_cap_refusal("classes", classes.len(), EXTRT_MAX_CLASSES),
                 ));
             }
         }
-        if k + 1 > SHIM_MAX_INSTANCES {
+        if k + 1 > EXTRT_MAX_INSTANCES {
             return Err(cerr(
                 n,
-                &shim_cap_refusal("instances", k + 1, SHIM_MAX_INSTANCES),
+                &extrt_cap_refusal("instances", k + 1, EXTRT_MAX_INSTANCES),
             ));
         }
         // `inlet_new` / `floatinlet_new` / `signalinlet_new` each take a table entry; the first inlet is the object's own
         inlets += cls.inlets.len().saturating_sub(1);
-        if inlets > SHIM_MAX_LETS {
-            return Err(cerr(n, &shim_cap_refusal("inlets", inlets, SHIM_MAX_LETS)));
-        }
-        outlets += cls.outlets.len();
-        if outlets > SHIM_MAX_LETS {
+        if inlets > EXTRT_MAX_LETS {
             return Err(cerr(
                 n,
-                &shim_cap_refusal("outlets", outlets, SHIM_MAX_LETS),
+                &extrt_cap_refusal("inlets", inlets, EXTRT_MAX_LETS),
+            ));
+        }
+        outlets += cls.outlets.len();
+        if outlets > EXTRT_MAX_LETS {
+            return Err(cerr(
+                n,
+                &extrt_cap_refusal("outlets", outlets, EXTRT_MAX_LETS),
             ));
         }
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;

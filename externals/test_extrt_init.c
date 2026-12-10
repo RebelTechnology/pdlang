@@ -1,9 +1,9 @@
-/* test_pdshim_init.c: what a host of a compiled patch sees when the C externals shim fails during pdlang_init.
+/* test_extrt_init.c: what a host of a compiled patch sees when the C externals shim fails during pdlang_init.
  *
- *   cc -std=c99 -O1 -I externals/include <pool flags> -c externals/shim/pdshim.c -o pdshim.o
+ *   cc -std=c99 -O1 -I externals/include <pool flags> -c externals/extrt/extrt.c -o extrt.o
  *   cc -O1 -I externals/include -w -c externals/src/pd/bob~.c -o bob.o
- *   cc -O1 -I externals/include -o test_pdshim_init externals/test_pdshim_init.c pdshim.o bob.o -lm
- *   ./test_pdshim_init fits | small
+ *   cc -O1 -I externals/include -o test_extrt_init externals/test_extrt_init.c extrt.o bob.o -lm
+ *   ./test_extrt_init fits | small
  *
  * The program makes the calls `pdlang_init` makes for a patch of one `bob~` (crates/pdlang-codegen/src/lower/unit/ext.rs
  * `emit_init`: pdlang_ext_start, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's lets, pdlang_ext_dsp), after
@@ -70,7 +70,7 @@ int main(int argc, char **argv)
     int small = argc > 1 && !strcmp(argv[1], "small");
     float peak;
     int k;
-    if (argc != 2 || (!small && strcmp(argv[1], "fits"))) { fprintf(stderr, "usage: test_pdshim_init fits|small\n"); return 2; }
+    if (argc != 2 || (!small && strcmp(argv[1], "fits"))) { fprintf(stderr, "usage: test_extrt_init fits|small\n"); return 2; }
     pdlang_ext_set_print(on_print, lines);
 
     k = init_bob("sss", "s", &peak);
@@ -100,6 +100,6 @@ int main(int argc, char **argv)
             && pdlang_ext_inert(k) && peak == 0, "a let shape that differs: one post, counted, inert, output zero");
     }
 
-    printf("test_pdshim_init %s: %d checks, %d failures\n", argv[1], checks, fails);
+    printf("test_extrt_init %s: %d checks, %d failures\n", argv[1], checks, fails);
     return fails ? 1 : 0;
 }

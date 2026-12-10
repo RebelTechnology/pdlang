@@ -1,10 +1,10 @@
-/* test_pdshim_keep.c: the shim's setup pool and a heap past 64 KiB, over several starts in one process.
+/* test_extrt_keep.c: the shim's setup pool and a heap past 64 KiB, over several starts in one process.
  *
  * A compiled patch calls pdlang_ext_start, pdlang_ext_set_heap and each class's setup again at every start. A table a class
  * setup makes once and caches in a static (ELSE's buffer.c `init_sine_table`: `if (sintable) return;`) must still hold its
  * values at the second start, when the setup returns without allocating: the setup pool is kept across resets. A setup
  * that allocates at every start gets its first block back, so the pool does not fill. The test builds the shim into
- * itself (`#include "shim/pdshim.c"`) with a setup pool of 33,792 B, which holds the table and one block of `grab`, not
+ * itself (`#include "extrt/extrt.c"`) with a setup pool of 33,792 B, which holds the table and one block of `grab`, not
  * two, and two classes of its own:
  *
  *  - `tab~`: its setup fills a 4096-double table (32,768 B) once; its constructor allocates 160,000 B of the heap (past
@@ -14,8 +14,8 @@
  * Three starts must give the same output block, no post and pdlang_ext_failed() == 0, and the setup pool must not grow
  * after the first. Exit 0 when every check holds.
  *
- *   cc -O1 -I externals/include -DPDSHIM_KEEP_BYTES=33792 -DMAX_KEEP=4 externals/test_pdshim_keep.c -lm */
-#include "shim/pdshim.c"
+ *   cc -O1 -I externals/include -DEXTRT_KEEP_BYTES=33792 -DMAX_KEEP=4 externals/test_extrt_keep.c -lm */
+#include "extrt/extrt.c"
 #include <stdio.h>
 
 #define TABN 4096
@@ -96,6 +96,6 @@ int main(void)
         }
         check(pdlang_ext_failed() == 0 && nposts == 0, "no failure and no post");
     }
-    printf("test_pdshim_keep: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
+    printf("test_extrt_keep: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
 }

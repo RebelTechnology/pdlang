@@ -1,7 +1,7 @@
 class              choice
 setup              choice_setup
 library            pd-extra f009fd8d  extra/choice/choice.c  sha256 dac0da0f3c48ade4a4113efe1298120b2011674b4d2cbca225ae19f96b1b87cf  licence BSD-3 + MSP permission notice
-pd                 0.56-5 f009fd8d  shim 1
+pd                 0.56-5 f009fd8d  extrt 1
 creation           A_DEFFLOAT
 inlets             c
 outlets            c:float

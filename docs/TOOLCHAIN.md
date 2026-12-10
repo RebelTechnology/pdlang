@@ -248,7 +248,7 @@ image; the in-container mode does not.
   `--triple=thumbv7em-none-eabihf --mcpu=cortex-m7` (without it they print as `<unknown>`).
   Still NO run path (no `qemu-system-arm`) — the image does not add one.
 - **C externals on wasm32 (`externals/build.sh wasm32`; measured with wasi-sdk 34 and wasmtime 50):**
-  the shim leaves a call whose allocation was refused with `longjmp` (`externals/shim/pdshim.c` `alloc_fail`), which wasm
+  the shim leaves a call whose allocation was refused with `longjmp` (`externals/extrt/extrt.c` `alloc_fail`), which wasm
   needs exception handling for: with none of the flags below wasi-sdk's `setjmp.h` is an `#error` ("Setjmp/longjmp
   support requires Exception handling support"). The library is compiled with
   `--target=wasm32-wasip1 --sysroot=$WASI_SDK/share/wasi-sysroot -mllvm -wasm-enable-sjlj -mexception-handling -mllvm -wasm-use-legacy-eh=false`.

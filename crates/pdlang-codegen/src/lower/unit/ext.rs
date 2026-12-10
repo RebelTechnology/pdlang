@@ -4,9 +4,9 @@
 //! from `--ext-path`, read through `pdlang_control::control::ext_class`) is a unit like `fft~`: the cut, the levels,
 //! the taps and the signal-loop check
 //! are `unit.rs`'s. Its body is not emitted IR but the external's own `perform` routine, run by the shim
-//! (`externals/shim/pdshim.c`) over the unit's `unit<K>_in<E>` / `unit<K>_out<P>` vectors. The module only calls the
+//! (`externals/extrt/extrt.c`) over the unit's `unit<K>_in<E>` / `unit<K>_out<P>` vectors. The module only calls the
 //! shim's host entries and the external's `setup` function, none of them defined in it: the host links
-//! `pdshim.c` and the external's C. The `pdlang_ext_*` names belong to the shim, so `--symbol-prefix` does not touch
+//! `extrt.c` and the external's C. The `pdlang_ext_*` names belong to the shim, so `--symbol-prefix` does not touch
 //! them.
 //!
 //! `pdlang_init` makes the instances of every external box of the patch, units and control classes alike, in the order
@@ -97,7 +97,7 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
 /// * a message that may be a float into a signal inlet past the first whose scalar only the constructor knows
 ///   (`<inlet>=ctor`): the queue's write of the inlet's scalar ([`EXT_INLET_METHOD`](pdlang_control::control::EXT_INLET_METHOD)),
 ///   as Pd's `inlet_float` sets it (src/m_obj.c at f009fd8d, lines 126-131); the shim fills the unconnected inlet
-///   from that scalar before each `perform` ([`shim_in_lets`]);
+///   from that scalar before each `perform` ([`extrt_in_lets`]);
 /// * any message into the main signal inlet of a class that declares it with a `signal` method and has no float method
 ///   ([`main_inlet_takes_no_float`]: `trunc~`, `avg~`, `delta~`), a float included: the inlet has no scalar, and the
 ///   queue gives a float to the class's list method or posts Pd's `<class>: no method for 'float'` and drops it;
@@ -377,7 +377,7 @@ pub(in crate::lower) fn emit_perform<'ctx>(
 /// edge reaches: the shim fills that inlet's input vector with the scalar the inlet holds before each `perform`, the
 /// constant signal Pd reads at an unconnected signal inlet (`obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines
 /// 929-946), which a float into the inlet (a call edge, [`is_call_edge`]) replaces.
-fn shim_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
+fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
     let Some(cls) = lowered_class(patch, &e.class) else {
         return e.in_lets.clone();
     };
@@ -494,7 +494,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
             str_ptr(&e.class, "class").into(),
             i32t.const_int(e.creation.len() as u64, false).into(),
             args_ptr.into(),
-            str_ptr(&shim_in_lets(patch, e), "in").into(),
+            str_ptr(&extrt_in_lets(patch, e), "in").into(),
             str_ptr(&e.out_lets, "out").into(),
         ];
         builder
@@ -690,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn a_patch_without_an_external_names_no_shim_entry() {
+    fn a_patch_without_an_external_names_no_runtime_entry() {
         let src = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 dac~;\n#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             assert!(!module_text(src, mode)
@@ -1513,7 +1513,7 @@ mod tests {
     /// `in_lets` mark it `k` when no signal reaches it, so the shim fills it; a signal into it keeps `s`, a float into
     /// it is the shim's write of its scalar, and a bang into it is refused.
     #[test]
-    fn a_ctor_scalar_inlet_nothing_reaches_is_filled_by_the_shim() {
+    fn a_ctor_scalar_inlet_nothing_reaches_is_filled_by_the_runtime() {
         let in_lets = |src: &str, mode| {
             let ir = module_text(src, mode).unwrap_or_else(|e| panic!("{:?}: {}", mode, e));
             let at = ir.find("@ext0.in = ").expect("the in_lets string");
@@ -1605,7 +1605,7 @@ mod tests {
     /// one `pdlang_ext_call_f` with its own outlet hook and the module's post hook; a patch with no external has none of
     /// it, and hvcc mode refuses the class.
     #[test]
-    fn a_control_external_is_called_through_the_shim_and_a_patch_without_one_is_unchanged() {
+    fn a_control_external_is_called_through_the_runtime_and_a_patch_without_one_is_unchanged() {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(CHOICE, mode).expect("lowers");
             let init = function(&ir, "pdlang_init_blocks");
@@ -1785,7 +1785,7 @@ mod tests {
     /// `A` in the shim's time, and queued; the queue's firing of it calls `pdlang_ext_clock_fire_f`. A patch with no
     /// external clock calls none of them.
     #[test]
-    fn the_clock_path_reads_the_shim_after_perform_and_fires_it_from_the_queue() {
+    fn the_clock_path_reads_the_runtime_after_perform_and_fires_it_from_the_queue() {
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(PEAK, mode).expect("lowers");
             let process = function(&ir, "pdlang_process");

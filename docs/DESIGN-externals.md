@@ -70,12 +70,12 @@ allocate: 1.8), set when each is audited.
 
 ### 1.1a The shim's pools in the Cortex-M library
 
-The shim's whole state is one static `struct shim` (`S` in `externals/shim/pdshim.c`): 9,591,504 B with the defaults of the native and
+The shim's whole state is one static `struct extrt` (`S` in `externals/extrt/extrt.c`): 9,591,504 B with the defaults of the native and
 wasm32 libraries (an 8 MiB heap and a 1 MiB object pool, 2.2; zero-initialised, so no file size), which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the shim takes about 30,000 B)
-cannot hold. `externals/build.sh arm` builds the shim with smaller pools, set by `-D` (`PDSHIM_HEAP_BYTES`, `PDSHIM_OBJ_BYTES`,
+cannot hold. `externals/build.sh arm` builds the shim with smaller pools, set by `-D` (`EXTRT_HEAP_BYTES`, `EXTRT_OBJ_BYTES`,
 `MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
 64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
-measurement is a host program that includes `pdshim.c`, runs the `<class>_setup` of all 56 classes in one shim, then creates one
+measurement is a host program that includes `extrt.c`, runs the `<class>_setup` of all 56 classes in one shim, then creates one
 instance of each and runs its `dsp` method). `externals/ext_pool_check.sh` is that measurement as a check: it reads the `-D` values out
 of the `arm` case of `externals/build.sh`, prints each pool's measured use against its value, and exits 1 naming a pool the 56 classes
 outgrow (the object pool, the symbols and their characters, the methods of one class, the signals and the chain words of one instance;
@@ -87,11 +87,11 @@ the heap is an information line, as below), so a class added later cannot silent
 | `MAX_SYMS` x 12 B and `SYM_CHARS` | 256, 4,096 | 128, 1,024 | 77 symbols and 542 characters interned by the 56 setups and one instance of each; a patch's run-time `pdlang_ext_send` selectors add a few |
 | `MAX_SIG` signal records of one instance (48 B, 32 instances) | 16 | 8 | 7: `svf~` and `scale~` (their signal lets) |
 | `CHAIN_WORDS` of one instance's perform chain (4 B, 32 instances) | 160 | 24 | 11 words: `svf~` and `scale~`; a longer chain is refused with `pdlang: dsp chain full` |
-| `PDSHIM_OBJ_BYTES`, the object structs | 1,048,576 | 6,144 | the largest `size` of a lowered class is 176 B (`bob~`) x the 32 instances a patch holds = 5,632 B; one instance of each of the 56 classes is 4,320 B (`midiflush`, 2,104 B, and `click~`, 1,104 B, are not lowered) |
-| `PDSHIM_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, outside `S`; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
-| `PDSHIM_HEAP_BYTES`, the heap | 4,194,304 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
+| `EXTRT_OBJ_BYTES`, the object structs | 1,048,576 | 6,144 | the largest `size` of a lowered class is 176 B (`bob~`) x the 32 instances a patch holds = 5,632 B; one instance of each of the 56 classes is 4,320 B (`midiflush`, 2,104 B, and `click~`, 1,104 B, are not lowered) |
+| `EXTRT_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, outside `S`; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
+| `EXTRT_HEAP_BYTES`, the heap | 4,194,304 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
 
-With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `pdshim.o`; `make -C tests extlib` fails at 100,000 B) and `K` 1,104 B,
+With these `S` is 77,456 B on arm (`arm-none-eabi-nm -S` of `extrt.o`; `make -C tests extlib` fails at 100,000 B) and `K` 1,104 B,
 38 KB less than the pedal's remaining 117,000 B allow. A patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
 is not refused at compile time: `pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n>
 bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, and a `choice` that then runs out of heap drops its
@@ -106,22 +106,22 @@ outside any method call, so they reach only the shim's own print hook: the host 
 `pdlang_init` (it survives `pdlang_ext_start`), and tests `pdlang_ext_failed()` and `pdlang_ext_inert(k)` after it; the header
 `-emit-header` writes for a patch with externals declares the three (STATE-ABI.md "C externals as units"). Posts inside a method
 call keep going to that call's hook, the module's (`pdlang_host_print`). `make -C tests extlib` pins it with
-`externals/test_pdshim_init.c`: `pdlang_init`'s calls for a `bob~` box on a native shim with these arm pools post nothing and fail
+`externals/test_extrt_init.c`: `pdlang_init`'s calls for a `bob~` box on a native shim with these arm pools post nothing and fail
 nothing, and with a 128-byte object pool (`bob~` is 176 B) post `pdlang: bob~ object pool full (176 bytes requested), call
 abandoned` to the host's hook and count 1.
 
 **A patch's own pools.** OwlProgram's OWL2 link script ends the stack at the patch RAM's start + 80 KiB, so with the arm pools
 above an `avg~` patch has no stack there ([OWL-PROFILING.md](OWL-PROFILING.md) 11.1). The shim a device links can instead be
 built for one patch: the header `-emit-header` writes for a patch with externals gives the pools its boxes need, computed from
-their descriptors (`ExtClass::shim_pools`, `crates/pdlang-control/src/control/ext.rs`; the boxes are read from the object's
+their descriptors (`ExtClass::extrt_pools`, `crates/pdlang-control/src/control/ext.rs`; the boxes are read from the object's
 `pdlang_ext_new_floats` calls), one `#define PDLANG_EXT_POOL_<NAME> <value>` each, and `externals/build.sh <target> <out>
---shim-only --pools-from <patch.h>` compiles the shim with `-D<NAME>=<value>` for each, in place of the target's value
-(`--shim-flags` still replaces either):
+--extrt-only --pools-from <patch.h>` compiles the shim with `-D<NAME>=<value>` for each, in place of the target's value
+(`--extrt-flags` still replaces either):
 
 | Pool | The patch's value |
 |---|---|
-| `PDSHIM_HEAP_BYTES` | the boxes' heaps added (`heap_ctor` for the box's arguments + `heap_msg`, the sum `pdlang_ext_set_heap` is given), rounded up to 16, at least 16 |
-| `PDSHIM_OBJ_BYTES` | each box's `size` rounded up to 16 (what `pd_new` takes), added |
+| `EXTRT_HEAP_BYTES` | the boxes' heaps added (`heap_ctor` for the box's arguments + `heap_msg`, the sum `pdlang_ext_set_heap` is given), rounded up to 16, at least 16 |
+| `EXTRT_OBJ_BYTES` | each box's `size` rounded up to 16 (what `pd_new` takes), added |
 | `MAX_CLASSES`, `MAX_INST` | the patch's classes (each setup makes one class: `ext_pool_check.sh` checks it for every lowered class) and boxes |
 | `MAX_LETS` | the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added |
 | `MAX_METHODS` | the most method-table entries of one class: its `methods` but the five slot names (`bang`, `float`, `symbol`, `list` are filed in slots; `anything` is `class_addanything`'s) |
@@ -135,16 +135,16 @@ other values were checked the same way: for each of those 65 classes the shim's 
 object pool equal what its descriptor gives. A shim built for one patch holds that patch only; linked with another, the run-time
 checks above post the pool or table that is too small and count it in `pdlang_ext_failed()`. The `avg~` reproducer's shim
 `--pools-from` its header leaves 48,268 B of stack on OWL2 (`S` 3,184 B; OWL-PROFILING.md 11.1). `make -C tests extlib` builds
-`test_pdshim_init.c` with the pools a header gives a `bob~` patch: nothing posted, nothing failed.
+`test_extrt_init.c` with the pools a header gives a `bob~` patch: nothing posted, nothing failed.
 
-`--shim-flags "-DPDSHIM_HEAP_BYTES=<n> -DPDSHIM_OBJ_BYTES=<m>"` replaces single values by hand, for a library built once for
+`--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` replaces single values by hand, for a library built once for
 several patches.
 
-The arm shim formats its posts with its own formatter (`pdshim_vformat`, compiled with `-DPDSHIM_NO_STDIO`) in place of
+The arm shim formats its posts with its own formatter (`extrt_vformat`, compiled with `-DEXTRT_NO_STDIO`) in place of
 `vsnprintf`, so the library references no libc stdio, heap or syscall; native and wasm32 keep `vsnprintf`, whose lines are gated
 against libpd. The formatter does what a post needs: `%d %i %u %x %X %c %s %%`, the `l` and `z` length modifiers, a width, the `-` and `0`
 flags, a precision, and `%f %e %g` of a double converted exactly (glibc's digits, `inf` and `nan` as glibc prints them), up to a
-precision of 40; `externals/test_pdshim_fmt.c` compares it with `vsnprintf` on every format the shim and the classes use, on integers,
+precision of 40; `externals/test_extrt_fmt.c` compares it with `vsnprintf` on every format the shim and the classes use, on integers,
 strings and the whole range of doubles. `externals/build.sh arm` also compiles the shim with `-Werror`: GCC's warning that
 `va_arg(ap, t_atomtype)` names a type the default argument promotions change belongs to no `-W` option, and the object it
 writes aborts at run time.
@@ -257,7 +257,7 @@ The descriptor is
 class              avg~
 setup              avg_tilde_setup
 library            cyclone 9bc7fd1  cyclone_objects/binaries/audio/avg.c  sha256 <hex>  licence BSD-3
-pd                 0.56-5 f009fd8d  shim 1
+pd                 0.56-5 f009fd8d  extrt 1
 creation           (none)                  # argument types as class_new lists them: A_DEFFLOAT ...
 inlets             s                       # one token per let, inlet 0 first: s signal, c control; c:<selector> names
                                            #   the message the let forwards (peakamp~: `s c:ft1`)
@@ -401,7 +401,7 @@ How libpd gets the real external: three of the five (`lrshift~`, `bob~`, `choice
 class of 1.8) the suite's linked-C oracle (`tests/oracle/libpd_c.c`, a row's `ORACLE_C` argument) is built with the class's C
 compiled against the image's `m_pd.h` and its `*_setup` called after `libpd_init`, while libpd's start-up print hook still
 drops every post (a class's setup-time posts belong to loading the class, and pdlang runs no setup). The pdlang side of a
-row is linked by `tests/tools/render.sh` with `externals/shim/pdshim.c` and the same C for each `<class>_setup` the
+row is linked by `tests/tools/render.sh` with `externals/extrt/extrt.c` and the same C for each `<class>_setup` the
 compiled object imports. The
 prototype did the same on `harness/forms/pd_classes.c` (`proto/oracle_lets.sh`): `avg~`, `peakamp~` created by libpd with the
 cyclone objects linked, the lets read through `obj_issignalinlet`, identical to the shim's (4.1).
@@ -513,8 +513,8 @@ function-pointer table of its own units.
 
 ### 2.2 The shim
 
-`externals/shim/pdshim.c` (hand-written, one file) implements `m_pd.h`'s declared API (1.3) over fixed pools: there is no
-`malloc`, every table (classes, symbols, the instances, the hooks, the frame stack) lives in one static `struct shim`
+`externals/extrt/extrt.c` (hand-written, one file) implements `m_pd.h`'s declared API (1.3) over fixed pools: there is no
+`malloc`, every table (classes, symbols, the instances, the hooks, the frame stack) lives in one static `struct extrt`
 (`S`), and `getbytes` / `resizebytes` / `freebytes` are served from its fixed heap. So are a class's own
 `malloc` / `calloc` / `realloc` / `free`: `externals/build.sh` and the generator compile the class with
 `-Dmalloc=pdlang_ext_malloc` (and the other three), whose blocks carry their size and a mark in a header of one heap unit; a
@@ -543,15 +543,15 @@ every run, where Pd's differ from run to run (Pd's own run is no oracle then); w
   reaches only `init_sine_table` and `read_sintab`).
 - **The setup pool.** In Pd a class's setup runs once per process; a compiled patch runs every setup again at each
   `pdlang_ext_start`, which clears `S`. What a setup allocates (`getbytes` in mode `SETUP`) comes from the setup pool `K`
-  (`PDSHIM_KEEP_BYTES`, 1 MiB natively, `MAX_KEEP` blocks), outside `S`, which no start clears: a table a setup makes once and
+  (`EXTRT_KEEP_BYTES`, 1 MiB natively, `MAX_KEEP` blocks), outside `S`, which no start clears: a table a setup makes once and
   caches in a static (`buffer.c`'s `if(sintable) return;`, 131,080 B for ELSE's sine table) still holds its values at the
-  second start, and a second start gives the first start's output (`externals/test_pdshim_keep.c`). A setup that allocates at
+  second start, and a second start gives the first start's output (`externals/test_extrt_keep.c`). A setup that allocates at
   every start gets the block it got the first time (the same setup function, the same place in its sequence of allocations,
   the same size), zeroed, so the pool does not fill. A block of the pool is never freed, and it is not in `heap_ctor` (sin~'s
   is `const 0`); a setup the pool cannot hold fails with `pdlang: a class setup allocates <n> bytes, which the setup pool (<m>
   bytes, <k> blocks) does not hold`. No descriptor names the setup pool, so `--pools-from` leaves it at the target's size.
-- **The default pools.** The native and wasm32 heap is 8 MiB (`PDSHIM_HEAP_BYTES`) and the object pool 1 MiB
-  (`PDSHIM_OBJ_BYTES`): ELSE's `comb.rev~` takes `heap_ctor` 768,080 B, `giga.rev~` 906,064 B, `comb.filt~` 1,473,648 B at
+- **The default pools.** The native and wasm32 heap is 8 MiB (`EXTRT_HEAP_BYTES`) and the object pool 1 MiB
+  (`EXTRT_OBJ_BYTES`): ELSE's `comb.rev~` takes `heap_ctor` 768,080 B, `giga.rev~` 906,064 B, `comb.filt~` 1,473,648 B at
   their default sizes, `filterdelay~` 4,194,432 B (a delay line of 2^20 floats, more than a 4 MiB heap holds), and `pink~`'s struct is 163,936 B. Both are part of `S`, a zero-initialised static the module does not
   allocate (the module never allocates: the pools are sized at build time). A patch whose boxes' heaps add to more than the
   library's heap posts and counts it at `pdlang_ext_set_heap` (1.1a); `--pools-from` sizes the heap to one patch.
@@ -561,14 +561,14 @@ Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `re
 kinds the caller compiled against: a difference leaves the instance inert, every later call a no-op and its outputs zero,
 counted by `failed`; `inert` asks), `dsp`, `perform`, `method_index`, `call` / `call_f` (a method with float arguments and the
 hooks of that one call), `send` (a message to an inlet by selector), `set_systime`, `clock_pending`, `clock_take`,
-`clock_fire` / `clock_fire_f`, `run_clocks`, and, compiled with `-DPDSHIM_DESCRIBE`, `describe` (the introspection the
+`clock_fire` / `clock_fire_f`, `run_clocks`, and, compiled with `-DEXTRT_DESCRIBE`, `describe` (the introspection the
 generator reads). A `frame` (a `jmp_buf`, the mode `SETUP` / `INIT` / `METHOD` / `PERFORM`, the instance) is pushed by each
 call into the external and popped on return (re-entrancy is refused at build time, 1.2). An allocation the heap cannot serve
 leaves the call by `longjmp` with one post naming the class (`heap full (N bytes requested)`, then `message dropped` in a
 method, `tick skipped` in `perform`, `call abandoned` otherwise).
 
 - **Tables.** 32 classes and 32 instances (`MAX_CLASSES`, `MAX_INST`), 64 inlets and 64 outlets; `ext_boxes`
-  (`control/ext_q.rs`) refuses a patch past any of them at build time (`shim_cap_refusal`: "the shim's table of C external
+  (`control/ext_q.rs`) refuses a patch past any of them at build time (`extrt_cap_refusal`: "the shim's table of C external
   <what> holds <n> per patch").
 - **The heap** holds only what the external allocates (the object struct and the let records are fixed pools), so a
   descriptor's `heap_ctor` may be `const 0` (`choice`: `const 16`, `getbytes(0)` is one 16-byte unit). `resizebytes` grows a
@@ -594,7 +594,7 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 `hvcc` mode the class is refused as before.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
-line other than `0.56-5 f009fd8d shim 1`, `alloc_in_perform yes` and a `variadic` other than `none`. `SizeRule::eval` refuses
+line other than `0.56-5 f009fd8d extrt 1`, `alloc_in_perform yes` and a `variadic` other than `none`. `SizeRule::eval` refuses
 a size rule's argument that is missing, a symbol or negative, and a size that is negative or does not fit 32 bits.
 `ExtClass::check_creation` is Pd's `pd_typedmess` marshalling for the object maker: each argument of the type `class_new`
 listed, a required one present, a float where a symbol is wanted only as 0 (an unfilled `$`); a box that fails is refused with
@@ -783,7 +783,7 @@ and `perform` (**perform context**, inside a unit call).
 
 ### 2.8 Build, link, header
 
-`externals/`: `shim/pdshim.c`, `include/m_pd.h` (Pd's, vendored with its licence), `src/<library>/<class>.c`
+`externals/`: `extrt/extrt.c`, `include/m_pd.h` (Pd's, vendored with its licence), `src/<library>/<class>.c`
 (vendored unmodified with licence and a `PROVENANCE` line: upstream path, commit, sha256), `descriptors/<class>.desc`,
 `build.sh`. `pdlang -c -emit-header` lists the setup symbols and the ext ABI version in the header (`driver/header.rs`);
 `examples/host-c/build.sh` is unchanged (`tone.pd` has no external) and the harness builds the classes it links itself
@@ -815,7 +815,7 @@ that fails to compile is named with its first error in `classes.txt` and the scr
   glibc natively, wasi-libc on wasm32) and it renders equal too; a class that calls `log`, `pow` or `fmod` in the
   rendered path would differ by what the two libraries differ by (U6), which is why the patches avoid `osc~`'s cosine table.
 - **The header.** `-emit-header` declares the `pdlang_ext_*` imports (`header.rs`
-  `EXT_IMPORTS`, from the signatures of `pdshim.c`), with the comment block that names each class, its setup symbol and
+  `EXT_IMPORTS`, from the signatures of `extrt.c`), with the comment block that names each class, its setup symbol and
   the library. A patch without externals gets the header byte for byte as before (a unit test on `examples/host-c/tone.pd`).
 - **Linking for thumbv7em.** An `avg~` patch (`-fmath=host -fprecision=single`) links with `arm-none-eabi-gcc`; sizes and the
   soft-double and libm calls of each class are in `docs/OWL-PROFILING.md` section 11. `.text` +14,552 bytes over the same
@@ -971,7 +971,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   (`harness/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
   `externals/descriptors/` byte for byte), `check-descriptors`, `check-lets` (`ext_descgen.py --check --manifest`), `lib
   TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked beside the shim alone, `build.sh
-  --shim-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
+  --extrt-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
   read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
   pin, runs `make check`, the arm pool checks and the repo's `make suite`: its family through `make -C tests validate
   check` with `--ext-path=<repo>/descriptors` and the repo's C, the `tests/lib` patches also linked with a library of their
