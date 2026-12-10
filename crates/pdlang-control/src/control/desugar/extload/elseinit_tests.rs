@@ -392,10 +392,7 @@ fn a_message_box_of_else_becomes_a_message_box_of_its_parts_at_its_index() {
                     #X connect 0 0 1 0;\n#X connect 5 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
         let low = lower_ext_loadbang(&pt(body, mode));
         let m = at(&low, 1);
-        assert_eq!(
-            (m.kind.clone(), m.name.as_str()),
-            (NodeKind::Placeholder, "msg")
-        );
+        assert_eq!((m.kind, m.name.as_str()), (NodeKind::Placeholder, "msg"));
         // the outlet parts stay; the `;` part has gone to a box of its own (below)
         assert_eq!(m.body, vec!["go", "1", "\\,", "list", "2"]);
         let s = low
@@ -476,10 +473,7 @@ fn a_click_box_of_else_is_dropped_with_its_connections_and_a_never_fires_warning
         let p = pt(body, mode);
         let (low, w) = crate::control::warn::collect(|| lower_ext_loadbang(&p));
         let c = at(&low, 0);
-        assert_eq!(
-            (c.kind.clone(), c.name.as_str()),
-            (NodeKind::Placeholder, "text")
-        );
+        assert_eq!((c.kind, c.name.as_str()), (NodeKind::Placeholder, "text"));
         assert!(!low.edges.iter().any(|e| e.src_node == 0 || e.dst_node == 0));
         assert!(low.edges.iter().any(|e| e.src_node == 2 && e.dst_node == 3));
         assert_eq!(w.len(), 1, "{:?}", w);
