@@ -2,12 +2,15 @@
 # a signal into the right inlet of a signal binop with a creation argument (`+~` `-~` `*~` `/~` `max~` `min~` `log~`
 # `pow~`: the argument makes the inlet a float inlet, src/d_arithmetic.c at f009fd8d), which Pd's DSP sort ignores
 # with the console post "audio signal outlet connected to nonsignal inlet (ignored)" (`ugen_connect`,
-# src/d_ugen.c:804-813) and pdlang drops with a `dropped-connection` warning; a float into the frequency inlet of an
-# `osc~` / `phasor~` that also has a signal there (the float sets the scalar the signal replaces: no post), dropped
-# with an `ignored-signal-message` warning; an unconnected `rmstodb~` / `ftom~` / `powtodb~` input, Pd's main-inlet
-# scalar 0 (src/d_math.c). Each row checks the audio, the print trace (without Pd's post where it makes one:
-# `trace-except`) and the warning. hvcc mode refuses each shape (tests/cases/hvrefused.mk pins those texts), so no
-# hvcc row. Each patch is committed, harness/mkprobe.py's from a spec kept outside this repository.
+# src/d_ugen.c:804-813) and pdlang drops with a `dropped-connection` warning; a signal into the inlet of an `r~` /
+# `catch~` (a message inlet: Pd's sort ignores it with the same post, src/d_global.c), dropped the same way; a float
+# into the frequency inlet of an `osc~` / `phasor~` that also has a signal there (the float sets the scalar the signal
+# replaces: no post), dropped with an `ignored-signal-message` warning; an unconnected `rmstodb~` / `ftom~` /
+# `powtodb~` input, Pd's main-inlet scalar 0 (src/d_math.c); and a control `s` / `r` / `receive` with a number word
+# after its name (`receive_new` / `send_new` read one symbol, src/x_connective.c: Pd drops the rest with no post),
+# dropped with an `extra-arguments` warning. Each row checks the audio, the print trace (without Pd's post where it
+# makes one: `trace-except`) and the warning. hvcc mode refuses each signal shape (tests/cases/hvrefused.mk pins
+# those texts) and reads a receive's non-zero integer word as a priority, so no hvcc row. Each patch is committed, harness/mkprobe.py's from a spec kept outside this repository.
 
 # `[osc~ 110] -> [pow~ 2]`, `[osc~ 55]` into its right inlet: Pd's `pow~ 2` of the left signal.
 sedg_a_pow_sig-libpd sedg_a_pow_sig-pdlang: golden/libpd/sedg_a_pow_sig.out
@@ -49,3 +52,29 @@ sedg_f_rmstodb-libpd sedg_f_rmstodb-pdlang: golden/libpd/sedg_f_rmstodb.out
 sedg_g_ftom-libpd sedg_g_ftom-pdlang: golden/libpd/sedg_g_ftom.out
 	exact $@ $^
 	trace $@ $^
+
+# `[osc~ 440] -> [s~ foo]`, `[r~ foo] -> [dac~]`, `[sig~ 1]` into the `r~`'s inlet: Pd's `r~` reads only its bus.
+sedg_h_rsig-libpd sedg_h_rsig-pdlang: golden/libpd/sedg_h_rsig.out
+	exact $@ $^
+	trace-except $@ $^ '^error: audio signal outlet connected to nonsignal inlet'
+	warned $@ $^ '`r~` (object 2): the signal connection from `sig~` (object 4) outlet 0 into inlet 0 is dropped, as vanilla Pd ignores it'
+
+# `[osc~ 220.7] -> [throw~ a]`, `[catch~ a] -> [dac~]`, `[osc~ 331.3]` into the `catch~`'s inlet: Pd's `catch~` sums
+# only its throws.
+sedg_i_catchsig-libpd sedg_i_catchsig-pdlang: golden/libpd/sedg_i_catchsig.out
+	exact $@ $^
+	trace-except $@ $^ '^error: audio signal outlet connected to nonsignal inlet'
+	warned $@ $^ '`catch~` (object 2): the signal connection from `osc~` (object 4) outlet 0 into inlet 0 is dropped, as vanilla Pd ignores it'
+
+# A loadbang `[7(` into `[s foo]`, heard by `[r foo 0] -> [print a]` and `[receive foo 3 bar] -> [print b]`: Pd's
+# receives read only their name, and print `b: 7` then `a: 7` (the last-bound receive first).
+sedg_j_rnum-libpd sedg_j_rnum-pdlang: golden/libpd/sedg_j_rnum.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`receive` (object 5): the words `3 bar` after the name `foo` are ignored'
+
+# A loadbang `[5(` into `[s foo 2]`, heard by `[r foo] -> [print a]`: Pd's `s` reads only its name, `a: 5`.
+sedg_k_snum-libpd sedg_k_snum-pdlang: golden/libpd/sedg_k_snum.out
+	exact $@ $^
+	trace $@ $^
+	warned $@ $^ '`s` (object 2): the word `2` after the name `foo` is ignored'
