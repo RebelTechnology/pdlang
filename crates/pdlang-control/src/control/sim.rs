@@ -3747,6 +3747,10 @@ impl<'a> Sim<'a> {
     }
 }
 
+#[cfg(test)]
+#[path = "valstatic_tests.rs"]
+mod valstatic_tests;
+
 /// A message other than a float (or a one-float list) sent to a `value` name: Pd's `vcommon` has a float method only,
 /// so it posts "no method"; the static schedule does not model the post.
 const PD_VCOMMON_MSG_REFUSAL: &str =
