@@ -1317,8 +1317,6 @@ pvan_snake_t_q-hvcc	refused	`snake~` is excluded from the vanilla scope (Multich
 pvan_snake_t_q-libpd	refused	`snake~` is excluded from the vanilla scope (Multichannel signals: the ABI has fixed mono signal connections); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in libpd mode	docs/VANILLA-SCOPE.md
 pvan_snake_t_q-pdlang	refused	`snake~` is excluded from the vanilla scope (Multichannel signals: the ABI has fixed mono signal connections); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_phasor_t-hvcc	refused	hvcc mode does not lower `phasor~`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_phasor_t-libpd	refused	`phasor~` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_phasor_t-pdlang	refused	`phasor~` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_noise_t-hvcc	refused	hvcc mode does not lower `noise~`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_noise_t-libpd	refused	`noise~` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
 pvan_noise_t-pdlang	refused	`noise~` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md

@@ -1875,8 +1875,10 @@ pvan_snake_t_q-hvcc pvan_snake_t_q-libpd pvan_snake_t_q-pdlang:
 	refused $@ $^ 'unsupported object class '"'"'snake~'"'"': pdlang does not lower it yet'
 
 # [phasor~]
-pvan_phasor_t-hvcc pvan_phasor_t-libpd pvan_phasor_t-pdlang:
+pvan_phasor_t-hvcc:
 	refused $@ $^ 'a control edge into a signal object the queue does not drive: `r` (object 0) outlet 0 -> `phasor~` (object 4) inlet 1'
+pvan_phasor_t-libpd pvan_phasor_t-pdlang:
+	compiles $@ $^
 pvan_phasor_t_a-hvcc pvan_phasor_t_a-libpd pvan_phasor_t_a-pdlang:
 	compiles $@ $^
 
