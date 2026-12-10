@@ -26,7 +26,8 @@ echo "rows: $(echo "$rows" | wc -w)"
 # the copy of the tree, render.sh patched
 mkdir -p "$W/tree"
 tar --exclude=./.git -cf - . | tar -xf - -C "$W/tree"
-(cd "$W/tree" && patch -p1 < research/extrt-embed/render-embed.patch) > "$W/patch.log" 2>&1 \
+# the copy is no repository: git apply patches it as a plain directory (the image has no `patch`)
+(cd "$W/tree" && rm -f .git && git apply research/extrt-embed/render-embed.patch) > "$W/patch.log" 2>&1 \
   || { cat "$W/patch.log"; exit 2; }
 
 group_tool || exit 2
