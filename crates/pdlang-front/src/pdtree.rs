@@ -56,6 +56,7 @@ pub mod boxindex;
 pub use boxindex::Reading;
 use boxindex::XRecord;
 
+pub mod elseargs;
 /// Where the lowering's nodes are in the user's files.
 mod places;
 use places::Origin;
@@ -3139,6 +3140,8 @@ impl Expander {
                 }
             }
             let mut inlined: Option<(String, Vec<(usize, Origin)>)> = None;
+            // the record that replaces an ELSE `args` box ([`Expander::else_args`])
+            let mut replaced: Option<String> = None;
             if sel == Some("obj") && r.atoms.len() > 4 && r.role == Role::Plain {
                 let class = text_of(4, &new_raw).replace("\\ ", " ");
                 // hvcc's call-stack guard ([A20]) never fires in the pinned hvcc: PdGraph.__init__
@@ -3172,7 +3175,9 @@ impl Expander {
                 self.zero_args = std::iter::once(true)
                     .chain(zero_at.iter().skip(5).copied())
                     .collect();
-                if class == "block~" {
+                if found.is_none() && self.builtin_first && elseargs::is_args_class(&class) {
+                    replaced = self.else_args(f, ri, &new_raw);
+                } else if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {
                     self.err(
@@ -3242,7 +3247,10 @@ impl Expander {
                             chain: self.chain.clone(),
                         },
                     ));
-                    if new_raw.iter().any(Option::is_some) {
+                    if let Some(rep) = replaced {
+                        changed = true;
+                        out.push_str(&rep);
+                    } else if new_raw.iter().any(Option::is_some) {
                         changed = true;
                         let base = r.start.offset;
                         let mut s = String::new();
@@ -3268,6 +3276,64 @@ impl Expander {
         } else {
             None
         }
+    }
+
+    /// libpd / pdlang mode: the record that replaces the ELSE `args` box at record `ri` of `f` (its atoms resolved
+    /// in `new_raw`), from the arguments of the instance it reads ([`elseargs::replacement`]); `None`, with an error,
+    /// when a box wired into it may send it something other than a bang, which replaces the arguments at run time.
+    fn else_args(&mut self, f: &PdFile, ri: usize, new_raw: &[Option<String>]) -> Option<String> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let text = |k: usize| {
+            new_raw[k]
+                .clone()
+                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+        };
+        let class = text(4);
+        let canvas = r.canvas.and_then(|c| f.canvases.get(c));
+        let me = canvas.and_then(|c| c.items.iter().find(|it| it.rec == ri));
+        if let (Some(c), Some(me)) = (canvas, me) {
+            for k in c.connects.iter().filter(|k| k.dst == me.ordinal) {
+                let Some(s) = c.items.get(k.src) else {
+                    continue;
+                };
+                let bangs = match &s.kind {
+                    ItemKind::Obj {
+                        class: Some(sc),
+                        args,
+                    } => {
+                        let a: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
+                        elseargs::bang_only_source(&sc.text, &a, k.outlet)
+                    }
+                    _ => false,
+                };
+                if !bangs {
+                    self.err(
+                        f,
+                        r.atoms[4].start,
+                        "else-args-input",
+                        format!(
+                            "`{}` gets messages from outlet {} of `{}`: pdlang lowers ELSE's `args` only for a bang \
+                             into it (from `loadbang`, `lb`, `loadbanger`, `bng` or a `trigger` bang outlet); any \
+                             other message replaces the arguments it sends (ELSE's args.c `args_list`), which is not \
+                             modelled",
+                            class,
+                            k.outlet,
+                            item_text(f, s)
+                        ),
+                    );
+                    return None;
+                }
+            }
+        }
+        let atoms: Vec<String> = (5..r.atoms.len()).map(text).collect();
+        Some(elseargs::replacement(
+            &text(2),
+            &text(3),
+            &atoms,
+            &elseargs::instance_frames(),
+            r.width,
+        ))
     }
 
     /// hvcc's library abstraction `class` looks `fall` up outside its own dir, i.e. in the
@@ -3431,7 +3497,9 @@ impl Expander {
         }
         self.chain = Rc::new(chain);
         let mut origins = Vec::new();
-        let body = self.expand(&af, &args, false, &mut origins);
+        let body = elseargs::in_instance(args.clone(), || {
+            self.expand(&af, &args, false, &mut origins)
+        });
         self.chain = outer.clone();
         self.stack.pop();
         // An unchanged body is its records joined as `expand` writes them: `origins` holds for it too.
@@ -4270,6 +4338,10 @@ mod legacy {
 /// The class lookup per mode.
 #[cfg(test)]
 mod abslookup_tests;
+
+/// ELSE's `args` lowered at expansion ([`elseargs`]).
+#[cfg(test)]
+mod elseargs_tests;
 
 /// The `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
