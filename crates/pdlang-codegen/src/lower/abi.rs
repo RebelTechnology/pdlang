@@ -470,6 +470,47 @@ fn gated_do<'ctx>(
     builder.position_at_end(b_end);
 }
 
+/// The flag of the switched canvas whose gate is `sig`, when `sig` is that gate's exit keyed by the box `node` (the
+/// input of a `print~`, `snapshot~` or `env~` inside a `switch~` canvas, `lower::switch`); `None` otherwise.
+fn gate_flag(sig: &Option<Signal>, node: usize) -> Option<&Signal> {
+    match sig {
+        Some(Signal::Gate(key, gs)) if *key == node_key(node) => Some(&gs.flag),
+        _ => None,
+    }
+}
+
+/// Emit `call` (a kernel call) in a branch taken only while the switch flag value `fl` is non-zero.
+fn gated_call<'ctx>(
+    builder: &Builder<'ctx>,
+    f32t: inkwell::types::FloatType<'ctx>,
+    fl: FloatValue<'ctx>,
+    nm: &str,
+    call: impl FnOnce(),
+) {
+    let on = builder
+        .build_float_compare(
+            inkwell::FloatPredicate::UNE,
+            fl,
+            f32t.const_zero(),
+            &format!("{}.on", nm),
+        )
+        .unwrap();
+    let func = builder
+        .get_insert_block()
+        .and_then(|b| b.get_parent())
+        .expect("a kernel call is emitted inside a function");
+    let llc = f32t.get_context();
+    let b_call = llc.append_basic_block(func, &format!("{}.call", nm));
+    let b_next = llc.append_basic_block(func, &format!("{}.next", nm));
+    builder
+        .build_conditional_branch(on, b_call, b_next)
+        .unwrap();
+    builder.position_at_end(b_call);
+    call();
+    builder.build_unconditional_branch(b_next).unwrap();
+    builder.position_at_end(b_next);
+}
+
 /// A `line~`'s or `vline~`'s per-sample step `step` (its output), run in a branch taken only while `on` (one in a `switch~`
 /// canvas, [`line_gate_on`]): Pd skips its perform while the canvas is off, so its cells stay as they are and its
 /// output, which only the canvas's gate reads, is 0.0 then. With `on` `None` the step is emitted as it is.
@@ -820,10 +861,18 @@ pub(super) fn emit_block_loop<'ctx>(
     let pd_parts = qrt
         .filter(|q| q.pd.is_some() && blk_b.is_some() && !cut)
         .map(|q| &q.pd_tick_parts);
+    // An env~ inside a `switch~` canvas (its input is the canvas's gate) keeps its per-sample kernel, called only while
+    // the canvas is on, so every env~ and threshold~ keeps its per-sample kernel there (their clocks keep their order).
     let sc_split = pd_parts.is_some()
         && g.pd_sigctl_order
             .iter()
-            .all(|s| matches!(s, SigCtl::Thr(_) | SigCtl::Env(_)));
+            .all(|s| matches!(s, SigCtl::Thr(_) | SigCtl::Env(_)))
+        && qrt.is_some_and(|q| {
+            q.env_fns
+                .iter()
+                .enumerate()
+                .all(|(k, (n, _))| gate_flag(&g.sig_env[k], *n).is_none())
+        });
     // Each split snapshot~'s last input in the run (an entry alloca, a register after mem2reg), by snapshot~.
     let mut snap_last: Vec<(usize, PointerValue<'ctx>)> = Vec::new();
     // An env~ message's stamp is the process() call's START + 1
@@ -2817,8 +2866,18 @@ pub(super) fn emit_block_loop<'ctx>(
                             ),
                             None => f32t.const_float(0.0),
                         };
+                        // A `print~` or `snapshot~` in a switched canvas (its input is the canvas's gate keyed by the
+                        // box, `lower::switch`) is called only while the gate's flag is on: Pd skips its perform while
+                        // the canvas is off, so a `print~`'s stage and its post wait for the canvas, and a
+                        // `snapshot~` keeps the value its last tick on stored.
+                        let gated = gate_flag(&g.sig_qsnap[k], q.snap_fns[k].0).map(|fl| {
+                            eval_node(
+                                fl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds,
+                                qrt, &mut cache,
+                            )
+                        });
                         // A split pd `snapshot~` (`pd_parts`) keeps the sample; the run's end stores the tick's last.
-                        if pd_parts.is_some_and(|pp| pp.snap[k].is_some()) {
+                        if gated.is_none() && pd_parts.is_some_and(|pp| pp.snap[k].is_some()) {
                             let slot = match snap_last.iter().find(|(j, _)| *j == k) {
                                 Some((_, s)) => *s,
                                 None => {
@@ -2836,41 +2895,10 @@ pub(super) fn emit_block_loop<'ctx>(
                         if f.count_params() == 4 {
                             args.push(q.print_ctx.into());
                         }
-                        // A `print~` in a switched canvas (its input is the canvas's gate keyed by the box,
-                        // `lower::switch`) is called only while the gate's flag is on: Pd skips its perform while
-                        // the canvas is off, so its stage and its post wait for the canvas.
-                        let gated = match &g.sig_qsnap[k] {
-                            Some(Signal::Gate(key, gs)) if *key == node_key(q.snap_fns[k].0) => {
-                                Some(eval_node(
-                                    &gs.flag, module, builder, fma_fn, f32t, i32t, oscs, lops,
-                                    noises, vds, qrt, &mut cache,
-                                ))
-                            }
-                            _ => None,
-                        };
                         if let Some(fl) = gated {
-                            let on = builder
-                                .build_float_compare(
-                                    inkwell::FloatPredicate::UNE,
-                                    fl,
-                                    f32t.const_zero(),
-                                    "qsnap.sw.on",
-                                )
-                                .unwrap();
-                            let func = builder
-                                .get_insert_block()
-                                .and_then(|b| b.get_parent())
-                                .expect("a print~ call is emitted inside a function");
-                            let llc = f32t.get_context();
-                            let b_call = llc.append_basic_block(func, "qsnap.sw.call");
-                            let b_next = llc.append_basic_block(func, "qsnap.sw.next");
-                            builder
-                                .build_conditional_branch(on, b_call, b_next)
-                                .unwrap();
-                            builder.position_at_end(b_call);
-                            builder.build_call(*f, &args, "").unwrap();
-                            builder.build_unconditional_branch(b_next).unwrap();
-                            builder.position_at_end(b_next);
+                            gated_call(builder, f32t, fl, "qsnap.sw", || {
+                                builder.build_call(*f, &args, "").unwrap();
+                            });
                             continue;
                         }
                         builder.build_call(*f, &args, "").unwrap();
@@ -2973,9 +3001,26 @@ pub(super) fn emit_block_loop<'ctx>(
                                 }),
                             _ => ts,
                         };
-                        builder
-                            .build_call(f, &[q.base.into(), x.into(), ts.into()], "")
-                            .unwrap();
+                        // An env~ inside a `switch~` canvas runs only while the canvas is on: Pd skips its perform
+                        // while off, so its window sums and its period count freeze and it sets no clock.
+                        let fl = match sc {
+                            SigCtl::Env(k) => gate_flag(&g.sig_env[k], q.env_fns[k].0).map(|fl| {
+                                eval_node(
+                                    fl, module, builder, fma_fn, f32t, i32t, oscs, lops, noises,
+                                    vds, qrt, &mut cache,
+                                )
+                            }),
+                            _ => None,
+                        };
+                        let call = || {
+                            builder
+                                .build_call(f, &[q.base.into(), x.into(), ts.into()], "")
+                                .unwrap();
+                        };
+                        match fl {
+                            Some(fl) => gated_call(builder, f32t, fl, "qenv.sw", call),
+                            None => call(),
+                        }
                     }
                 }
             }
