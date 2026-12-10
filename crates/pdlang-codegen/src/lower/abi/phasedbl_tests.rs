@@ -21,8 +21,9 @@ const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 const TOTAL: usize = 64 * 12;
 
 /// `[adc~] -> [<class>] -> [dac~]`, with `phase` an `[r <phase>]` (a host receive: a control plan, the block loop)
-/// into an `osc~`'s right (phase) inlet, or for a `phasor~` (whose phase inlet the run-time queue does not drive)
-/// into a `[sig~]` on the dac~'s right channel; `freq` an `[r <freq>]` into the left inlet in place of the `adc~`.
+/// into an `osc~`'s right (phase) inlet, or for a `phasor~` into a `[sig~]` on the dac~'s right channel (the host
+/// receive then still reaches the block loop; the queue-set phase of a signal-frequency `phasor~` is
+/// `tests/cases/phsph.mk`'s); `freq` an `[r <freq>]` into the left inlet in place of the `adc~`.
 fn patch(class: &str, freq: Option<&str>, phase: Option<&str>) -> String {
     let osc = class == "osc~";
     let mut s = format!(
@@ -293,7 +294,7 @@ fn a_run_carries_the_double_phase() {
 
 /// Several carried phases in one run, beside a `lop~` (whose block count gives a loop with no control plan its place
 /// in the tick): an `osc~` frequency-modulating another (negative frequencies too), a `phasor~`, and, with a host
-/// receive, phase messages into the modulated `osc~` inside runs. Both forms alike, output and state.
+/// receive, phase messages into the modulated `osc~` and the `phasor~` inside runs. Both forms alike, output and state.
 #[test]
 fn several_carried_phases_in_one_run_alike_in_both_forms() {
     let sr = 48000.0;
@@ -308,7 +309,7 @@ fn several_carried_phases_in_one_run_alike_in_both_forms() {
         );
         if let Some(p) = ph {
             text = text.replace("r idle", &format!("r {}", p));
-            text.push_str("#X connect 2 0 5 1;\n");
+            text.push_str("#X connect 2 0 5 1;\n#X connect 2 0 6 1;\n");
         }
         let rv = recvs(None, ph);
         let steps = [

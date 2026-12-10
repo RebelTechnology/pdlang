@@ -13,18 +13,18 @@ use super::{
     lower_midi_remote_sends, order_init, pd_array_count_dyn, pd_array_onset_dyn, pd_array_specs,
     pd_bind_serial, pd_biquad_list, pd_delay_slots_max, pd_mtab_init, pd_sigset_box,
     pd_tab_set_names_rt, pend_walk_cap, pend_walk_cap_pd, plain_host_recvs_all, q_biquad_target,
-    q_bp_target, q_has_phase_edge, q_line_target, q_lop_target, q_osc_phase_target, q_print_class,
-    q_print_label, q_sig_target, q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name,
-    queue_pd_slots_refusal, random_seed_map, recv_bound, refused_reason, runtime_named_sender,
-    snapshot_signal_order, split_sent_host, table_defs, table_resolves, timing_bound,
-    timing_bound_count, timing_bound_feeder, timing_bound_range, timing_bound_rel, touches_delay,
-    unop_of, uses_control_tables, vcf_q_values, Arg, Edge, ExternKind, HashMap, HashSet, HostParam,
-    InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom, QCond, QDelay, QEnv, QMemo, QProc, QShape,
-    QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin, TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX,
-    HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS, MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS,
-    MIDI_IN_RECEIVERS, PD_LINE_CELLS, QE, QUEUE_FLUSH_REFUSAL, QUEUE_HOST_REFUSAL,
-    QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV, TIMED_MS_REFUSAL,
-    TIMED_SR_FLOOR_HZ,
+    q_bp_target, q_has_phase_edge, q_line_target, q_lop_target, q_osc_phase_target,
+    q_phasor_phase_target, q_print_class, q_print_label, q_sig_target, q_snap_node, q_thr_source,
+    q_vcf_target, q_vsnap_class, qbus_name, queue_pd_slots_refusal, random_seed_map, recv_bound,
+    refused_reason, runtime_named_sender, snapshot_signal_order, split_sent_host, table_defs,
+    table_resolves, timing_bound, timing_bound_count, timing_bound_feeder, timing_bound_range,
+    timing_bound_rel, touches_delay, unop_of, uses_control_tables, vcf_q_values, Arg, Edge,
+    ExternKind, HashMap, HashSet, HostParam, InitRx, Node, NodeKind, Patch, PdArraySpec, QAtom,
+    QCond, QDelay, QEnv, QMemo, QProc, QShape, QSim, QSnap, QStmt, QTarget, QueuePlan, SynOrigin,
+    TableDef, HOST_MAX_FLOATS, HOST_SEL_ID_MAX, HV_DELAY_SLOTS, HV_IF, MAX_QUEUE_FLAT_STMTS,
+    MAX_QUEUE_STMTS, MAX_QUEUE_TARGETS, MIDI_IN_RECEIVERS, PD_LINE_CELLS, QE, QUEUE_FLUSH_REFUSAL,
+    QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
+    TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -1900,8 +1900,8 @@ fn bq_sig_cells(
         if bq_filter_cells(sim, n)? {
             continue;
         }
-        if q_osc_phase_target(p, n) {
-            // Rule E: a signal-frequency osc~'s phase cells (bits, pending flag), both 0.
+        if q_osc_phase_target(p, n) || q_phasor_phase_target(p, n) {
+            // Rule E: a signal-frequency osc~'s or (the pd modes) phasor~'s phase cells (value, pending flag), both 0.
             let c = sim.cells.len() as u32;
             sim.cells.extend([0.0f32, 0.0]);
             sim.phase_cell.insert(n.index, c);

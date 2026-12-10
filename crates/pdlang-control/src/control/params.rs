@@ -888,6 +888,7 @@ pub(super) fn q_sig_target(p: &Patch, n: &Node) -> bool {
         || q_phasor_target(p, n)
         || q_lop_target(p, n)
         || q_osc_phase_target(p, n)
+        || q_phasor_phase_target(p, n)
         || q_vcf_target(p, n)
         || q_biquad_target(p, n)
 }
@@ -1002,6 +1003,29 @@ pub(super) fn q_osc_phase_target(p: &Patch, n: &Node) -> bool {
         && ins.iter().any(|e| e.dst_inlet == 1)
         && ins.iter().all(|e| match e.dst_inlet {
             0 => is_sig(e),
+            1 => !is_sig(e),
+            _ => false,
+        })
+}
+
+/// libpd / pdlang mode: a `phasor~` with a SIGNAL frequency (every inlet-0 edge from a signal object, at least one)
+/// and at least one CONTROL edge into its phase inlet 1 (every inlet-1 edge from a control object): the queue sets
+/// the phase as Pd's `phasor_ft1` does (`x_phase = f`, read by the next tick's `phasor_perform`). hvcc mode: never.
+pub(super) fn q_phasor_phase_target(p: &Patch, n: &Node) -> bool {
+    if !p.compat.follows_pd() || n.kind != NodeKind::Object || n.name != "phasor~" {
+        return false;
+    }
+    let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
+    let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
+    let is_msg = |e: &Edge| {
+        p.node(e.src_node)
+            .map(|s| s.kind == NodeKind::Placeholder && s.name == "msg")
+            .unwrap_or(false)
+    };
+    ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e))
+        && ins.iter().any(|e| e.dst_inlet == 1)
+        && ins.iter().all(|e| match e.dst_inlet {
+            0 => is_sig(e) || is_msg(e),
             1 => !is_sig(e),
             _ => false,
         })
@@ -1351,12 +1375,16 @@ pub(super) fn c63_queue_entry(patch: &Patch) -> bool {
         // does not admit; the host-parameter path's own check ([`param_coupling_ok_c67`]) does.
         || c97_snap_sig_entry(patch)
         // The pd modes: a signal-frequency `osc~` whose phase a control route sets (a `metro`, a `del`, ...;
-        // [`q_osc_phase_target`]): Pd's `osc_ft1` takes the float whatever sends it.
+        // [`q_osc_phase_target`]), or a signal-frequency `phasor~`'s ([`q_phasor_phase_target`]): Pd's `osc_ft1` /
+        // `phasor_ft1` takes the float whatever sends it.
         || (patch.compat.follows_pd()
             && !midi_decoupled(patch)
             && mixed_binop_inlet(patch).is_none()
             && param_coupling_ok_c67(patch)
-            && patch.nodes.iter().any(|n| q_osc_phase_target(patch, n)))
+            && patch
+                .nodes
+                .iter()
+                .any(|n| q_osc_phase_target(patch, n) || q_phasor_phase_target(patch, n)))
 }
 
 /// A patch with a [`q_snap_sig_target`] whose every coupling is one the host-parameter path lowers
@@ -1724,13 +1752,17 @@ pub(super) fn queue_plan_with_signal_cells(patch: &Patch, q: QueuePlan) -> Contr
 /// Rule H: on the run-time queue, every `phasor~` whose frequency inlet 0 takes only SIGNAL
 /// edges (>= 1) and whose phase inlet 1 takes nothing is hvcc's signal-rate `__phasor~f` (HLangPhasor.reduce,
 /// format `f_`) -- the same `PhasorMode::Signal` lower lowers on the static path
-/// (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). Node order.
+/// (FascinationMachine III's random_source.pd: `sig~` -> `phasor~`). In the pd modes a phase inlet the queue sets
+/// ([`q_phasor_phase_target`]) keeps that form. Node order.
 pub(super) fn queue_signal_phasors(patch: &Patch) -> Vec<(usize, PhasorMode)> {
     patch
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object && n.name == "phasor~")
         .filter(|n| {
+            if q_phasor_phase_target(patch, n) {
+                return true;
+            }
             let ins: Vec<&Edge> = patch
                 .edges
                 .iter()

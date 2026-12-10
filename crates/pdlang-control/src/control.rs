@@ -232,9 +232,9 @@ pub(in crate::control) use params::{
     coupled_queue_eligible_c62, is_new_queue_refusal, midi_decoupled, midi_lib, mixed_binop_inlet,
     param_coupling_ok_c62, param_coupling_ok_c67, param_signal_refusal_with, q_biquad_target,
     q_bp_target, q_has_phase_edge, q_line_target, q_lop_target, q_osc_phase_target,
-    q_phasor_target, q_print_class, q_print_label, q_sig_target, q_snap_node, q_thr_source,
-    q_vcf_target, q_vsnap_class, qbus_name, queue_plan_with_signal_cells,
-    STATIC_RUNTIME_TIMED_REFUSAL,
+    q_phasor_phase_target, q_phasor_target, q_print_class, q_print_label, q_sig_target,
+    q_snap_node, q_thr_source, q_vcf_target, q_vsnap_class, qbus_name,
+    queue_plan_with_signal_cells, STATIC_RUNTIME_TIMED_REFUSAL,
 };
 pub use params::{env_args, has_host_param, pd_biquad_list, queue_census, vcf_q_values};
 pub(crate) use params::{

@@ -4070,7 +4070,7 @@ pub(super) fn build_ctl_rt<'ctx>(
                 if let Some(slot) = slot_of(*node) {
                     let kind = if !oscs[slot].pd {
                         QPhase::Bits
-                    } else if q.phasor_nodes.contains(node) {
+                    } else if q.phasor_nodes.contains(node) || cp.phasor_mode(*node).is_some() {
                         QPhase::PdPhasor
                     } else if super::pd_osc_1word_node(module, *node) {
                         QPhase::PdOsc1
