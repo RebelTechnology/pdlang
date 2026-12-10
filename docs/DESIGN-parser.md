@@ -948,6 +948,11 @@ libpd; both modes give the same result on every row. No probe renders inf, nan o
 | `atyp_e_dollar`, `atyp_f_unpack`, `atyp_g_pack`, `atyp_h_float` | refused: the symbol reaches an `unpack` (a hidden one for e), `pack` or `f`: value computation is not modelled by the static loadbang schedule | `refused` |
 | `atyp_c_sigarg`, `atyp_d_ctlarg` | refused as before, with hvcc's `creation argument 1 is the text inf` (until step 3, below) | `refused` |
 
+Since the static schedule posts Pd's error for a symbol or a selector a signal object's inlet has no method for
+(docs/DESIGN-control-runtime.md section 106), `atyp_a_msg`, `atyp_i_nan`, `atyp_j_minf` and `atyp_k_plus` build with
+Pd's `+~: no method for '<sel>'` post and `atyp_g_pack` (a pd-mode `pack` is Pd's) with `inlet: expected 'float' but
+got 'symbol'`, each `exact` and `trace`; `atyp_b_list`, `atyp_e_dollar` and `atyp_f_unpack` stay refused.
+
 **After step 3** the creation-argument probes are `atyp_` rows too, in libpd and pdlang mode against libpd, each
 giving the same result in both modes:
 

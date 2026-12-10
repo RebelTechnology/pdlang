@@ -426,8 +426,9 @@ fbat-f79_cl15-libpd fbat-f79_cl15-pdlang: golden/libpd/fbat-f79_cl15.out
 	trace-except $@ $^ '^error: inlet: expected '
 
 # f81_bp13: [bp~ 1000 5]
-fbat-f81_bp13-libpd fbat-f81_bp13-pdlang:
-	refused $@ $^ 'message edge from `msg` (object 4) into the signal-only object `bp~` (object 0) inlet 1: a message edge into a signal-only object is not supported'
+fbat-f81_bp13-libpd fbat-f81_bp13-pdlang: golden/libpd/fbat-f81_bp13.out
+	exact $@ $^
+	trace $@ $^
 
 fbat-f81_bp13-hvcc:
 	refused $@ $^ 'message edge from `msg` (object 4) into the signal-only object `bp~` (object 0) inlet 1: a message edge into a signal-only object is not supported'

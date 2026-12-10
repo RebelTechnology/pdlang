@@ -459,6 +459,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
 | A box `<lib>/<class>` (`else/order`, `else/ceil~`) is the class of that library's `--ext-path` descriptor (libpd / pdlang) | PASS |
 | A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |
+| ELSE's `lb` / `loadbanger` with N outlets, `-init`, `-fin` (libpd / pdlang): lowered to vanilla boxes, exact + trace vs libpd | PASS |
+| ELSE's `lb -init` inside an abstraction whose bang reaches a box or a receiver outside the instance | refused |
+| A wire from past a C external's outlets: dropped with `-Wdropped-connection`, as Pd fails it (libpd / pdlang) | PASS |
 | ELSE's `args` banged at load (libpd / pdlang): its instance's or an owner's arguments, its `-` break mode, lowered by pdlang's loader | PASS |
 | ELSE's `args` fed anything but a bang (a list, `set-args`), which replaces the arguments it sends | refused |
 | ELSE's `default` (libpd / pdlang): its stored message on a bang, every other message passed through, lowered by pdlang's loader | PASS |
@@ -722,6 +725,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into a region filter's signal inlet a signal feeds (libpd / pdlang): ignored, as Pd does | PASS |
 | A `set` into a `hip~` / `bp~` / `vcf~` float inlet, region or root (libpd / pdlang): Pd's `inlet: expected 'float'` post, no change | PASS |
 | A `set` / `clear` into `lop~`'s signal cutoff, region or root (libpd / pdlang): Pd's `inlet: expected 'signal'` post, no change | PASS |
+| A loadbang-time symbol message into a signal object's inlet (`osc~`, a `*~` inlet, `vcf~` q, `lop~` cutoff; libpd / pdlang): Pd's post | PASS |
+| A loadbang-time `pack` with symbol slots whose output reaches a signal object (through `route`, `unpack`; libpd / pdlang): static | PASS |
 | The same `set` through `[s]` / `[r]`, region or root, at load or from the queue, beside a `clear` receive (libpd / pdlang): Pd's post | PASS |
 | A root receive into a filter cutoff that a `set` and a float reach (libpd / pdlang): Pd's post for the `set`, the float sets the cutoff | PASS |
 | That mixed receive in a region or with another target or receive of its name; a receive two selectors alone reach (libpd / pdlang) | PASS |

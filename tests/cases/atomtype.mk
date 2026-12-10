@@ -6,42 +6,46 @@
 # message the static loadbang schedule does not lower is a `refused` row holding the refusal, and so is a control
 # binop given a symbol creation argument (Pd does not create `[+ inf]`, so that patch has no golden).
 
-# `[inf 2(` and `[nan(` into `+~`'s signal inlet: Pd posts `no method for` the selector and drops the message, so the
-# inlet keeps its 0; pdlang drops it with no post.
+# `[inf 2(`, `[nan(`, `[-infinity(` and `[+5(` into `+~`'s signal inlet: Pd posts `+~: no method for` the selector
+# and drops the message, so the inlet keeps its 0; pdlang posts the same line.
 atyp_a_msg-libpd atyp_a_msg-pdlang: golden/libpd/atyp_a_msg.out
 	exact $@ $^
-	trace-except $@ $^ 'no method for'
+	trace $@ $^
 
 atyp_i_nan-libpd atyp_i_nan-pdlang: golden/libpd/atyp_i_nan.out
 	exact $@ $^
-	trace-except $@ $^ 'no method for'
+	trace $@ $^
+
+atyp_j_minf-libpd atyp_j_minf-pdlang: golden/libpd/atyp_j_minf.out
+	exact $@ $^
+	trace $@ $^
+
+atyp_k_plus-libpd atyp_k_plus-pdlang: golden/libpd/atyp_k_plus.out
+	exact $@ $^
+	trace $@ $^
 
 # `[inf(` into `[route float]`: a symbol message, so it leaves by the reject outlet (`rej: inf`).
 atyp_l_route-libpd atyp_l_route-pdlang: golden/libpd/atyp_l_route.out
 	exact $@ $^
 	trace $@ $^
 
-# A symbol atom the static schedule takes nowhere: `[2 inf(` (a list into `+~`), `[-infinity(` and `[+5(` (a
-# selector that starts with a sign, into `+~`).
+# A symbol atom the static schedule takes nowhere: `[2 inf(` (a list into `+~`).
 atyp_b_list-libpd atyp_b_list-pdlang:
 	refused $@ $^ 'symbol atom `inf`: symbols other than `stop` are not supported by the static schedule'
 
-atyp_j_minf-libpd atyp_j_minf-pdlang:
-	refused $@ $^ 'symbol atom `-infinity`: symbols other than `stop` are not supported by the static schedule'
-
-atyp_k_plus-libpd atyp_k_plus-pdlang:
-	refused $@ $^ 'symbol atom `+5`: symbols other than `stop` are not supported by the static schedule'
-
 # A symbol `inf` reaching a value box: `[symbol inf(` -> `[$1 2(` (its list into `+~` is unpacked), `[list inf 2(`
-# -> `[unpack f f]`, `[2 inf(` -> `[pack 0 0]`; `[inf(` -> `[f]` builds (below).
+# -> `[unpack f f]`; `[2 inf(` -> `[pack 0 0]` and `[inf(` -> `[f]` build (below).
 atyp_e_dollar-libpd atyp_e_dollar-pdlang:
 	refused $@ $^ '`unpack` (a box the compiler adds): value computation is not modelled by the static loadbang schedule'
 
 atyp_f_unpack-libpd atyp_f_unpack-pdlang:
 	refused $@ $^ '`unpack` (object 2): value computation is not modelled by the static loadbang schedule'
 
-atyp_g_pack-libpd atyp_g_pack-pdlang:
-	refused $@ $^ '`pack` (object 2): value computation is not modelled by the static loadbang schedule'
+# `[2 inf(` -> `[pack 0 0]`: Pd's `pack` spreads the list (`obj_list`), its float inlet posts "inlet: expected
+# 'float' but got 'symbol'" for `inf`, then `2` goes out as `2 0`.
+atyp_g_pack-libpd atyp_g_pack-pdlang: golden/libpd/atyp_g_pack.out
+	exact $@ $^
+	trace $@ $^
 
 # `[inf(` -> `[f]`: Pd's `float` has no method for the selector `inf`; it posts "float: no method for 'inf'" and
 # sends nothing, so the `sig~` keeps its 0, as here (the post in both traces).

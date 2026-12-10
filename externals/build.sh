@@ -137,8 +137,8 @@ arm)
   # -Werror: GCC warns, and the object it writes traps, when va_arg names a type the default argument promotions change
   #   (`va_arg(ap, t_atomtype)`: the warning belongs to no -W option);
   # -DEXTRT_NO_STDIO: the runtime formats its posts itself, so the library references no libc stdio;
-  # the pool sizes: the 144 KiB of an OWL2 pedal's patch RAM hold the runtime's state (`extrt_state` of extrt.o is 80,784 B
-  # with these values, 9,593,808 B with the defaults of the native library). Each is a measured use of the 56 classes with room.
+  # the pool sizes: the 144 KiB of an OWL2 pedal's patch RAM hold the runtime's state (`extrt_state` of extrt.o is 80,768 B
+  # with these values, 9,593,952 B with the defaults of the native library). Each is a measured use of the 56 classes with room.
   extrtflags="-Werror -DEXTRT_NO_STDIO -DEXTRT_HEAP_BYTES=36864 -DEXTRT_OBJ_BYTES=6144 -DMAX_METHODS=16 -DMAX_SYMS=128"
   extrtflags="$extrtflags -DSYM_CHARS=1024 -DMAX_SIG=8 -DCHAIN_WORDS=24"
   # the setup pool (`K`, outside the state): no class built for the device allocates in its setup; a few blocks of room

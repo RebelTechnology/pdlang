@@ -32,8 +32,8 @@ the arm library the `-D` flags of `externals/build.sh` :142-145.
 | wasm32 (defaults) | 9,534,864 B | 1,049,104 B | DATA section 10,585,996 B | (m1) `llvm-nm -S`, `llvm-objdump -h` |
 | thumbv7em (build.sh's arm flags) | 80,784 B | 1,104 B | 81,956 B | (m1) `arm-none-eabi-nm -S`, `arm-none-eabi-size -A` |
 
-`externals/build.sh`'s comment and docs/DESIGN-externals.md 1.1a give these measured values (80,784 B arm, 9,593,808 B
-native). The arm value is under the 100,000 B bound that `make -C tests extlib` checks. The runtime reaches its state only
+This table is the state before the block layout; `externals/build.sh`'s comment and docs/DESIGN-externals.md 1.1a give
+the sizes since (below). The arm value is under the 100,000 B bound that `make -C tests extlib` checks. The runtime reaches its state only
 through its current-state pointer `extrt_cur` (`S` in extrt.c is `*extrt_cur`). Since E3 the state is a header and its
 tables laid out in one block from counts (the layout below the field table), and `extrt_state` is the static storage
 `pdlang_ext_start` lays it out in for the `-D` counts: 80,768 B arm, 9,593,952 B native, 9,534,848 B wasm32 (`nm -S`).
@@ -340,7 +340,7 @@ Costs and risks to measure before building it:
    by the runtime from counts the module passes. The state is per ctx, reached through a current-state pointer. `K`
    stays process-wide as K1. The refusal past a block is kept.
    - This fixes the high-severity problems without touching where the runtime lives: the RAM a patch pays for in
-     `.bss` (80,784 B on arm today, whatever the patch), the placement the host cannot choose, the size a prebuilt
+     `.bss` (80,768 B on arm, whatever the patch), the placement the host cannot choose, the size a prebuilt
      library cannot fit, and two patches per process.
 2. **Then the runtime, with R3.** R1's version symbol goes first, as M2's guard. R2's separate object remains the
    opt-out (`-fextrt=external`) for Mach-O hosts and for builds of pdlang without clang.
