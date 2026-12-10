@@ -405,27 +405,14 @@ What a host must know:
   if (pdlang_ext_failed()) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed());
   ```
 - **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
-  stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its own static storage
-  (which a patch compiled for the ctx ABI does not use: its state is the `externals` block) is smaller than the native and wasm32 library's
-  (a heap of 8 MiB, 1 MiB of object structs and a 1 MiB pool for what class setups allocate): a heap of 36,864 B (two `choice`
-  boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 80,768 B of state in all, and a 1,024-byte setup
-  pool ([DESIGN-externals.md](DESIGN-externals.md) 1.1a, 2.2); its symbol table (128 symbols, 1,024 characters) and perform
-  chain (24 words) are the sizes a thumbv7em patch's block is laid out for.
-- **The pools in the header.** The header `-emit-header` writes for a patch with externals gives the pools its external boxes
-  need, from their descriptors (`#define PDLANG_EXT_POOL_<NAME> <value>`: the heap, the object structs, the class, box, let,
-  method, signal and clock tables; the first eight of `PDLANG_EXT_COUNTS`), and `--pools-from` builds the runtime's static
-  storage with them, which shrinks the library's `.bss` (the block holds the patch's state):
-
-  ```sh
-  pdlang -c --target=thumbv7em-none-eabihf -emit-header patch.pd -o patch.o     # writes patch.h
-  sh externals/build.sh arm <out> --extrt-only --pools-from patch.h            # <out>/libpdlang_extrt.a for this patch
-  ```
-
-  (without `--extrt-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's runtime then leaves it
-  48 KiB of stack in an OWL2 pedal's 80 KiB, where the arm library's pools leave none ([OWL-PROFILING.md](OWL-PROFILING.md)
-  11.1, measured with the runtime's state in its static storage; the patch's ctx also holds its `externals` block). The patch runs on
-  its block whichever library it links. `--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` sets single pools by
-  hand (after `--pools-from`'s, which it replaces).
+  stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers).
+- **The runtime holds no per-patch pools.** Its state (heap, object structs, class, box, let, method, signal and clock
+  tables, symbol table and perform chain) is a block the patch gives it: the `externals` block of a ctx-ABI patch's ctx, or
+  a zeroed 16-byte-aligned array of the render ABI's module, both laid out from the counts the compiler writes into the
+  patch (the header gives them as `PDLANG_EXT_COUNTS` and the block's size as `PDLANG_EXT_BLOCK`; [STATE-ABI.md](STATE-ABI.md)
+  "C externals as units"). The library's own static storage is the setup pool class setups allocate from and a few words:
+  the arm `extrt.o`'s `.bss` is 1,380 B, which `make -C tests extlib` checks is under 2,048 B. No library build depends on
+  the patch: `build.sh` has no option that sizes the runtime for one (an old `--pools-from` is a usage error).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
   bit for bit.
@@ -476,7 +463,7 @@ reads no descriptor. The compliance suite's rows `tests/cases/extpath.mk` (patch
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
 PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --extrt-only` builds the runtime alone
-(`libpdlang_extrt.a`; with `--pools-from <patch.h>` sized for that patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
+(`libpdlang_extrt.a`, the same for every patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
 links the library before the runtime:
 
 ```sh

@@ -71,81 +71,79 @@ allocate: 1.8), set when each is audited.
 ### 1.1a The externals runtime's pools in the Cortex-M library
 
 The runtime's state is a header and its tables, laid out in one block from counts (docs/DESIGN-extrt-host.md 1.1), which the
-runtime reaches only through its current-state pointer (`S` in `externals/extrt/extrt.c`). A patch compiled for the ctx ABI
-gives the block: its ctx's `externals` block, sized by the compiler for the patch's boxes, on which its `pdlang_init` calls
-`pdlang_ext_start_block` (docs/STATE-ABI.md "C externals as units"; docs/DESIGN-extrt-host.md "E4a, measured": 4,224 B on
-arm for `lrshift~` and `bob~`). `pdlang_ext_start`, which a patch compiled for the render ABI calls, lays the state out in
-the static storage `extrt_state` for the `-D` sizes below, whose symbol, character and chain counts are also those a
-patch's block is laid out for on that target: 9,593,952 B with the defaults of the native library (9,534,848 B in the wasm32
-one) (an 8 MiB heap and a 1 MiB object pool, 2.2; zero-initialised, so no file size), which an OWL2 pedal (144 KiB of patch RAM for the whole patch, of which everything but the runtime takes about 30,000 B)
-cannot hold. `externals/build.sh arm` builds the runtime with smaller pools, set by `-D` (`EXTRT_HEAP_BYTES`, `EXTRT_OBJ_BYTES`,
-`MAX_METHODS`, `MAX_SYMS`, `SYM_CHARS`, `MAX_SIG`, `CHAIN_WORDS`); the tables of the compiler's own limits (32 classes, 32 instances,
-64 inlets and 64 outlets) keep their size. Each value is the measured use of the 56 lowered classes, rounded up with room (the
-measurement is a host program that includes `extrt.c`, runs the `<class>_setup` of all 56 classes in one runtime, then creates one
-instance of each and runs its `dsp` method). `externals/ext_pool_check.sh` is that measurement as a check: it reads the `-D` values out
-of the `arm` case of `externals/build.sh`, prints each pool's measured use against its value, and exits 1 naming a pool the 56 classes
-outgrow (the object pool, the symbols and their characters, the methods of one class, the signals and the chain words of one instance;
-the heap is an information line, as below), so a class added later cannot silently outgrow a pool. `make -C tests extlib` (`tests/tools/extlib.sh`, the `tests` leg) runs it:
+runtime reaches only through its current-state pointer (`S` in `externals/extrt/extrt.c`). The patch gives the block, sized by
+the compiler for its boxes, and starts the runtime on it with `pdlang_ext_start_block` (docs/STATE-ABI.md "C externals as
+units"): a ctx module's `pdlang_init` on its ctx's `externals` block (docs/DESIGN-extrt-host.md "E4a, measured": 4,224 B on arm
+for `lrshift~` and `bob~`), a render-ABI module's `pdlang_render`, which has no blocks, on a zero-initialised, 16-aligned array
+of the module of the same size (`ext.block`). The library holds no state and no pool of its own, so one library serves every
+patch of its target, and the RAM a patch pays for the runtime is its block plus the library's fixed storage: on arm the `.bss`
+of `extrt.o` is 1,380 B (the setup pool `K` 1,104 B, the state before a start `extrt_refused` 192 B, a dummy canvas 64 B, the
+host's hooks 16 B; `make -C tests extlib` fails at 2,048 B; docs/DESIGN-extrt-host.md "E4b, measured"), against the 144 KiB of
+patch RAM of an OWL2 pedal.
 
-| Pool (arm sizes) | native, wasm32 | arm | The use it holds |
+A patch's counts (`ExtClass::extrt_counts`, `crates/pdlang-control/src/control/ext.rs`; `PDLANG_EXT_COUNTS` of the header
+`-emit-header` writes) are computed from its boxes' descriptors (the boxes are the module's `pdlang_ext_new_floats` calls), but
+for the three tables no descriptor bounds:
+
+| Count | The patch's value |
+|---|---|
+| `heap_bytes` | the boxes' heaps added (`heap_ctor` for the box's arguments + `heap_msg`, the sum `pdlang_ext_set_heap` is given), rounded up to 16, at least 16 |
+| `obj_bytes` | each box's `size` rounded up to 16 (what `pd_new` takes), added |
+| `classes`, `inst` | the patch's classes (each setup makes one class: `ext_pool_check.sh` checks it for every lowered class) and boxes |
+| `lets` | the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added |
+| `methods` | the most method-table entries of one class: its `methods` but the five slot names (`bang`, `float`, `symbol`, `list` are filed in slots; `anything` is `class_addanything`'s) |
+| `sig` | the most signal lets of one box |
+| `clocks` | the boxes' `clocks` added |
+| `syms`, `sym_chars`, `chain_words` | the target's: 256, 4,096 and 160 on native and wasm32, 128, 1,024 and 24 on thumbv7em (the `-DMAX_SYMS`, `-DSYM_CHARS`, `-DCHAIN_WORDS` of the `arm` case of `externals/build.sh`, which size nothing in the library: they are the values the compiler mirrors) |
+
+Each table is at least 1. No descriptor bounds the symbols a class interns or the words its `dsp` method gives `dsp_add`
+(measured on the 65 pdlang-cyclone classes, each alone in a runtime: 1 to 7 symbols of at most 40 characters, and a chain of the
+signal count + 3 or + 4 words, but that is each class's own code). The other counts were checked the same way: for each of those
+65 classes the runtime's method-table entries, signal records, clocks and object pool equal what its descriptor gives. A block laid
+out for one patch's counts holds that patch only; run with another, the run-time checks above post the pool or table that is too
+small and count it in `pdlang_ext_failed()`.
+
+`externals/ext_pool_check.sh` holds the classes to the thumbv7em values of the three: a host program that includes `extrt.c`
+(built for introspection, `-DEXTRT_DESCRIBE`, whose static state holds any class), runs the `<class>_setup` of all 56 classes in
+one runtime, then creates one instance of each and runs its `dsp` method; the check reads the values out of the `arm` case of
+`externals/build.sh`, prints each one's measured use against it, and exits 1 naming one the 56 classes outgrow, so a class added
+later cannot silently outgrow the device's symbol table or chain. The object pool, the methods of one class, the signals of one
+instance and the heap are information lines: the compiler sizes them per patch. `make -C tests extlib` (`tests/tools/extlib.sh`,
+the `tests` leg) runs it:
+
+| Table (arm value) | native, wasm32 | arm | The use it holds |
 |---|---|---|---|
-| `MAX_METHODS`, named methods of one class (16 B each, 32 classes) | 64 | 16 | 7: `onepole~` (`bang`, `float` and the like are slots, not counted) |
-| `MAX_SYMS` x 12 B and `SYM_CHARS` | 256, 4,096 | 128, 1,024 | 77 symbols and 542 characters interned by the 56 setups and one instance of each; a patch's run-time `pdlang_ext_send` selectors add a few |
-| `MAX_SIG` signal records of one instance (48 B, 32 instances) | 16 | 8 | 7: `svf~` and `scale~` (their signal lets) |
-| `CHAIN_WORDS` of one instance's perform chain (4 B, 32 instances) | 160 | 24 | 11 words: `svf~` and `scale~`; a longer chain is refused with `pdlang: dsp chain full` |
-| `EXTRT_OBJ_BYTES`, the object structs | 1,048,576 | 6,144 | the largest `size` of a lowered class is 176 B (`bob~`) x the 32 instances a patch holds = 5,632 B; one instance of each of the 56 classes is 4,320 B (`midiflush`, 2,104 B, and `click~`, 1,104 B, are not lowered) |
-| `EXTRT_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, outside `S`; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
-| `EXTRT_HEAP_BYTES`, the heap | 4,194,304 | 36,864 | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`): two `choice` boxes and 30 `scale` boxes take 34,240 B |
+| `MAX_SYMS` x 12 B and `SYM_CHARS` (checked) | 256, 4,096 | 128, 1,024 | 77 symbols and 542 characters interned by the 56 setups and one instance of each; a patch's run-time `pdlang_ext_send` selectors add a few |
+| `CHAIN_WORDS` of one instance's perform chain (4 B; checked) | 160 | 24 | 11 words: `svf~` and `scale~`; a longer chain is refused with `pdlang: dsp chain full` |
+| named methods of one class (information) | per patch | per patch | 7: `onepole~` (`bang`, `float` and the like are slots, not counted) |
+| signal records of one instance (information) | per patch | per patch | 7: `svf~` and `scale~` (their signal lets) |
+| the object structs (information) | per patch | per patch | the largest `size` of a lowered class is 176 B (`bob~`), 5,632 B for the 32 instances a patch holds |
+| `EXTRT_KEEP_BYTES`, `MAX_KEEP`, the setup pool (`K`, the library's own; 2.2) | 1,048,576, 32 | 1,024, 4 | no lowered class allocates in its setup |
+| the heap (information) | per patch | per patch | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`) |
 
-With these the state is 80,768 B on arm (`arm-none-eabi-nm -S` of `extrt.o`, the symbol `extrt_state`; `make -C tests extlib` fails at 100,000 B) and `K` 1,104 B,
-35 KB less than the pedal's remaining 117,000 B allow. A patch's own block holds the heap its boxes need, so this static heap
-bounds only a runtime started with `pdlang_ext_start`: there a patch whose externals need more heap than the arm library holds (three `choice` boxes: 49,200 B)
-is not refused at compile time: `pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n>
-bytes of heap, the library holds <m>` and counts it in `pdlang_ext_failed()`, and a `choice` that then runs out of heap drops its
-message as in 1.1. The tables of the native and wasm32 libraries and these pools hold the same gated rows: `cyclone-ext`'s and
-the compliance suite's `tests/cases/externals.mk` rows give the same results with the arm values as the defaults of a native build.
+A patch's block holds the heap its boxes need, and `pdlang_ext_set_heap` caps it at their sum, so a message past a descriptor's
+heap is dropped as in 1.1. A host that starts the runtime on counts of its own with a heap below that sum is not refused:
+`pdlang_ext_set_heap` gives it the whole heap, posts once `pdlang: the patch's externals need <n> bytes of heap, the library
+holds <m>` and counts it in `pdlang_ext_failed()`.
 
 **A pool too small is seen by the host, not by the patch.** A constructor that outgrows the object pool or the heap during
 `pdlang_init` is abandoned (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`, or `heap full`), and so is a
 box of a class the library lacks or whose lets differ from its descriptor: each leaves its box inert (it does nothing, its
 outputs stay zero), is posted once and counted in `pdlang_ext_failed()`, and the rest of the patch runs. These posts are made
 outside any method call, so they reach only the runtime's own print hook: the host sets it with `pdlang_ext_set_print` before
-`pdlang_init` (it survives `pdlang_ext_start`), and tests `pdlang_ext_failed()` and `pdlang_ext_inert(k)` after it; the header
+`pdlang_init` (every start keeps it), and tests `pdlang_ext_failed()` and `pdlang_ext_inert(k)` after it; the header
 `-emit-header` writes for a patch with externals declares the three (STATE-ABI.md "C externals as units"). Posts inside a method
 call keep going to that call's hook, the module's (`pdlang_host_print`). `make -C tests extlib` pins it with
-`externals/test_extrt_init.c`: `pdlang_init`'s calls for a `bob~` box on a native runtime with these arm pools post nothing and fail
-nothing, and with a 128-byte object pool (`bob~` is 176 B) post `pdlang: bob~ object pool full (176 bytes requested), call
-abandoned` to the host's hook and count 1.
+`externals/test_extrt_init.c`: `pdlang_init`'s calls for a `bob~` box on the native library's runtime, started on a block for
+`bob~`'s counts, post nothing and fail nothing, and on a block for the same counts with a 128-byte object pool (`bob~` is 176 B)
+post `pdlang: bob~ object pool full (176 bytes requested), call abandoned` to the host's hook and count 1.
 
-**A patch's own pools.** OwlProgram's OWL2 link script ends the stack at the patch RAM's start + 80 KiB, so with the arm pools
-above an `avg~` patch has no stack there ([OWL-PROFILING.md](OWL-PROFILING.md) 11.1). The runtime a device links can instead be
-built for one patch: the header `-emit-header` writes for a patch with externals gives the pools its boxes need, computed from
-their descriptors (`ExtClass::extrt_pools`, `crates/pdlang-control/src/control/ext.rs`; the boxes are read from the object's
-`pdlang_ext_new_floats` calls), one `#define PDLANG_EXT_POOL_<NAME> <value>` each, and `externals/build.sh <target> <out>
---extrt-only --pools-from <patch.h>` compiles the runtime with `-D<NAME>=<value>` for each, in place of the target's value
-(`--extrt-flags` still replaces either):
-
-| Pool | The patch's value |
-|---|---|
-| `EXTRT_HEAP_BYTES` | the boxes' heaps added (`heap_ctor` for the box's arguments + `heap_msg`, the sum `pdlang_ext_set_heap` is given), rounded up to 16, at least 16 |
-| `EXTRT_OBJ_BYTES` | each box's `size` rounded up to 16 (what `pd_new` takes), added |
-| `MAX_CLASSES`, `MAX_INST` | the patch's classes (each setup makes one class: `ext_pool_check.sh` checks it for every lowered class) and boxes |
-| `MAX_LETS` | the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added |
-| `MAX_METHODS` | the most method-table entries of one class: its `methods` but the five slot names (`bang`, `float`, `symbol`, `list` are filed in slots; `anything` is `class_addanything`'s) |
-| `MAX_SIG` | the most signal lets of one box |
-| `MAX_CLOCKS` | the boxes' `clocks` added |
-
-Each table is at least 1. `MAX_SYMS`, `SYM_CHARS` and `CHAIN_WORDS` keep the target's values: no descriptor bounds the symbols a
-class interns or the words its `dsp` method gives `dsp_add` (measured on the 65 pdlang-cyclone classes, each alone in a runtime: 1 to
-7 symbols of at most 40 characters, and a chain of the signal count + 3 or + 4 words, but that is each class's own code). The
-other values were checked the same way: for each of those 65 classes the runtime's method-table entries, signal records, clocks and
-object pool equal what its descriptor gives. A runtime built for one patch holds that patch only; linked with another, the run-time
-checks above post the pool or table that is too small and count it in `pdlang_ext_failed()`. The `avg~` reproducer's runtime
-`--pools-from` its header leaves 48,268 B of stack on OWL2 (`S` 3,184 B; OWL-PROFILING.md 11.1). `make -C tests extlib` builds
-`test_extrt_init.c` with the pools a header gives a `bob~` patch: nothing posted, nothing failed.
-
-`--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` replaces single values by hand, for a library built once for
-several patches.
+**A device's RAM.** OwlProgram's OWL2 link script ends the stack at the patch RAM's start + 80 KiB, so with a runtime of fixed
+pools (80,768 B of static state before the per-patch block) an `avg~` patch had no stack there ([OWL-PROFILING.md](OWL-PROFILING.md)
+11.1, which measured 48,268 B of stack left with a runtime of that patch's own pools, a state of 3,184 B). The library no longer
+holds that state: the patch's block takes its place, sized for the patch's counts as that measurement's state was; the stack on
+the device with the block has not been measured. `--extrt-flags` (`externals/build.sh`) still sets the setup pool by hand
+(`-DEXTRT_KEEP_BYTES=<n> -DMAX_KEEP=<k>`) and adds compiler flags.
 
 The arm runtime formats its posts with its own formatter (`extrt_vformat`, compiled with `-DEXTRT_NO_STDIO`) in place of
 `vsnprintf`, so the library references no libc stdio, heap or syscall; native and wasm32 keep `vsnprintf`, whose lines are gated
@@ -549,21 +547,24 @@ every run, where Pd's differ from run to run (Pd's own run is no oracle then); w
   `garray_getfloatwords`: `tabreader~` is `calls garray_class`), and not for what the source's other functions call (`sin~`
   reaches only `init_sine_table` and `read_sintab`).
 - **The setup pool.** In Pd a class's setup runs once per process; a compiled patch runs every setup again at each
-  `pdlang_ext_start`, which clears `S`. What a setup allocates (`getbytes` in mode `SETUP`) comes from the setup pool `K`
+  start (`pdlang_ext_start_block`), which clears `S`. What a setup allocates (`getbytes` in mode `SETUP`) comes from the setup pool `K`
   (`EXTRT_KEEP_BYTES`, 1 MiB natively, `MAX_KEEP` blocks), outside `S`, which no start clears: a table a setup makes once and
   caches in a static (`buffer.c`'s `if(sintable) return;`, 131,080 B for ELSE's sine table) still holds its values at the
   second start, and a second start gives the first start's output (`externals/test_extrt_keep.c`). A setup that allocates at
   every start gets the block it got the first time (the same setup function, the same place in its sequence of allocations,
   the same size), zeroed, so the pool does not fill. A block of the pool is never freed, and it is not in `heap_ctor` (sin~'s
   is `const 0`); a setup the pool cannot hold fails with `pdlang: a class setup allocates <n> bytes, which the setup pool (<m>
-  bytes, <k> blocks) does not hold`. No descriptor names the setup pool, so `--pools-from` leaves it at the target's size.
-- **The default pools.** The native and wasm32 heap is 8 MiB (`EXTRT_HEAP_BYTES`) and the object pool 1 MiB
-  (`EXTRT_OBJ_BYTES`): ELSE's `comb.rev~` takes `heap_ctor` 768,080 B, `giga.rev~` 906,064 B, `comb.filt~` 1,473,648 B at
-  their default sizes, `filterdelay~` 4,194,432 B (a delay line of 2^20 floats, more than a 4 MiB heap holds), and `pink~`'s struct is 163,936 B. Both are part of `S`, a zero-initialised static the module does not
-  allocate (the module never allocates: the pools are sized at build time). A patch whose boxes' heaps add to more than the
-  library's heap posts and counts it at `pdlang_ext_set_heap` (1.1a); `--pools-from` sizes the heap to one patch.
+  bytes, <k> blocks) does not hold`. No descriptor names the setup pool: it is the library's own, of the target's size (`K`, the one pool the
+  library still holds).
+- **The per-patch pools.** The heap and the object pool are tables of the patch's block, sized by its counts (1.1a): ELSE's
+  `comb.rev~` takes `heap_ctor` 768,080 B, `giga.rev~` 906,064 B, `comb.filt~` 1,473,648 B at their default sizes,
+  `filterdelay~` 4,194,432 B (a delay line of 2^20 floats), and `pink~`'s struct is 163,936 B, each its box's share of its
+  patch's block. The module never allocates: the block is the host's (a ctx block) or the module's (the render ABI's array).
+  The introspection build of the runtime (`-DEXTRT_DESCRIBE`, the descriptor generator's) keeps a static state of an 8 MiB heap
+  and a 1 MiB object pool, which holds each of them.
 
-Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `reset` / `start` (the sample rate), `set_heap`,
+Its entry points (all `pdlang_ext_*`, called from the emitted IR or a host): `start_block` (the block, its counts, the sample rate; `reset`, the introspection
+build's start on its static state), `set_heap`,
 `hooks` (the print and outlet callbacks), `setup` (a class's setup function), `find_class`, `new` / `new_floats` (with the let
 kinds the caller compiled against: a difference leaves the instance inert, every later call a no-op and its outputs zero,
 counted by `failed`; `inert` asks), `dsp`, `perform`, `method_index`, `call` / `call_f` (a method with float arguments and the
@@ -668,7 +669,7 @@ body: UnitBody }` with `UnitBody::Emitted(UnitBodyFn) | External | Region | Shif
 emitted where the emitted bodies are called; the cut, levels, taps, `UnitOut` seeds and the cycle check apply to the external as
 to `fft~`. The instance number of a box is its index among every external box of the patch in node order (`ext_boxes`, unit and
 control boxes alike), the number `UnitInst::ext_inst`, `QStmt::ExtCall::inst` and the init sequence read. `pdlang_init` runs
-`emit_init` (`lower/unit/ext.rs`): `pdlang_ext_start`, `pdlang_ext_set_heap` when the patch holds a control class (the sum of
+`emit_init` (`lower/unit/ext.rs`): `pdlang_ext_start_block` on the patch's block, `pdlang_ext_set_heap` when the patch holds a control class (the sum of
 the instances' `heap_ctor + heap_msg`), `pdlang_ext_setup` per class, `pdlang_ext_new_floats` per box, then `pdlang_ext_dsp` per
 unit. Two additions the external needs and
 `fft~` did not:

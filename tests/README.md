@@ -322,8 +322,12 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     libraries in `$BUILD/extlib/` and checks what judges no row (`tools/extlib.sh`): `externals/build.sh classes`
     equals the descriptors of `externals/descriptors/`; each library holds the runtime and every class; the runtime's own
     formatter equals `vsnprintf` (`externals/test_extrt_fmt.c`); the arm library references no stdio, heap or
-    syscall symbol (`arm-none-eabi-nm -u`) and its runtime state `S` is below 100000 bytes; the classes fit the arm
-    runtime's pools (`externals/ext_pool_check.sh` and its `--self-test`). It ends `extlib: <n> passed, 0 failed`.
+    syscall symbol (`arm-none-eabi-nm -u`); the arm `extrt.o` defines no `extrt_state` and its `.bss` sections sum
+    to under 2,048 bytes (`arm-none-eabi-size -A`, printed as `extlib: arm extrt.o: .bss <n> B (...)`: the runtime's
+    state is the patch's `externals` block); `externals/build.sh --pools-from` is a usage error naming that block; the
+    classes fit the symbol table and perform chain a thumbv7em patch's block is laid out for
+    (`externals/ext_pool_check.sh` and its `--self-test`; the object pool, methods and signals are information lines,
+    sized per patch). It ends `extlib: <n> passed, 0 failed`.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
