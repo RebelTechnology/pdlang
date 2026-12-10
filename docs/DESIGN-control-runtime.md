@@ -2058,7 +2058,9 @@ Layout: docs/STATE-ABI.md "env~ on the run-time queue".
 
 ## 33. FascinationMachine step 4: a run-time `lop~` / `hip~` cutoff, a constant `osc~` phase and an unfed unnamed `tgl` on the run-time queue
 
-All three rules are on the run-time queue only; every static / timed path is unchanged.
+All three rules are on the run-time queue only; every static / timed path is unchanged. In libpd / pdlang mode a
+`lop~` / `hip~` cutoff from sources of numbers, loadbang-time or run-time, goes through the `sig~` or carrier of section
+106 instead of Rule D's cells.
 
 1. **Rule D: a run-time `lop~` / `hip~` cutoff.** `q_lop_target`: a `lop~` / `hip~` with >= 1 edge into the cutoff inlet 1,
    every one from a control object, every inlet-0 edge from a signal object, nothing into another inlet. It joins
@@ -2171,7 +2173,9 @@ FascinationMachine III compiles for all three targets and MATCHES hvcc.
    2 is `VCF_Q_STATIC_REFUSAL` (a control inlet, lowered only on the queue), never "signal-only object"; when no
    queue path takes the patch, "; the run-time control queue does not take this patch: <first unlowered coupling | MIDI
    | mixed inlet>" is appended, and a vcf-only queue entry that the class check / queue refuses appends that cause
-   (corpus-errors `r70_01`).
+   (corpus-errors `r70_01`). This is hvcc mode's rule; libpd / pdlang mode keep a `vcf~`'s q in a carrier the static
+   schedule sets from a loadbang-time float and the queue from a run-time one, and use these q cells and this text
+   only for a creation q below 0 or above `BIGFLOAT` or a q source that may send a word (section 106).
 6. **Limits.** I: the queue-size bound and, behind it, the same snapshot~ shapes (not re-measured with the bound
    lifted); II: the `pipe` 8-slot bound, and its abstraction noise~ seeds are not mapped (two noise~ of one class);
    IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (`census_step6.txt`) is unchanged from master: it sees
@@ -5927,4 +5931,39 @@ its own atoms). Tests: `control/msgset_tests.rs`; the suite's rows p342 (`tests/
 between two bangs, `mset_d_*` two setters of different counts through `[sel 0]`) and `tests/cases/msets.mk`
 (`mss_a_*` `[set foo $1(` into an empty box, into `[print]` and `[route foo]`; `mss_b_*` `[foo 1(` set by
 `[set bar $1 2(` and `[set 5(`; `mss_c_*` `[set foo(` and `[set 3(` into `[7(`), `exact` + `trace` vs libpd in both pd
+modes.
+
+## 106. A control float into a filter's coefficient inlet, libpd / pdlang mode, static loadbang schedule
+
+Pd 0.56-5 (src at f009fd8d): `lop~`'s cutoff inlet 1 is a signal inlet with a scalar (`signalinlet_new(&x->x_obj, f)`,
+src/d_filter.c:158), so a float there sets the scalar the DSP reads while no signal is connected; `hip~`'s cutoff 1 is a
+float inlet calling `sighip_ft1` (d_filter.c:32), `bp~`'s 1 / 2 call `sigbp_ft1` / `sigbp_ft2` (d_filter.c:270-271) and
+`vcf~`'s q 2 calls `sigvcf_ft1` (src/d_osc.c:312, 323: `f < 0 -> 0`, `f > BIGFLOAT -> BIGFLOAT`, then `c_q = f`). Each
+value is read by the next DSP tick.
+
+The front end gives each such inlet a `sig~` the control plan writes, so a float into it is a `CtlOp::SigSet` of the
+static loadbang schedule (or of a `del` dispatch it folds) and a store of the run-time queue:
+
+- `lop~` 1: `insert_binop_vars` puts a message-driven `sig~ <creation cutoff>` in front of an inlet fed only by control
+  edges (`desugar::pd_lop_cutoff_scalar`); the lowering reads it as a signal cutoff (Pd's `siglop_perf_vector`, which
+  forms the same coefficient each sample as `siglop_perf_scalar` forms each block, so the output is the same).
+- `hip~` 1, `bp~` 1 / 2, `vcf~` 2: `desugar::pd_sigmeth_inlets` gives the filter its carrier (`SigMethRole::HipFc`,
+  `BpFc`, `BpQ`, `VcfQ`: a `sig~` holding the creation value, feeding an inlet past Pd's) and re-points every control
+  edge into the inlet into the carrier's inlet 0 (a `vcf~`'s hidden `[route ft1]` too). The kernels compute
+  `sighip_ft1`'s / `sigbp_docoef`'s coefficients from the carrier's value; `vcf~`'s kernel clamps it as `sigvcf_ft1`
+  does (eval.rs, the `PdVcf` arm). A `vcf~` whose q is so carried also lowers its `clear` (its `ClearGen` carrier).
+
+**Scope rule.** The static loadbang schedule takes every loadbang-time float (a message box, a `t`, a `value` chain
+whose inputs are loadbang-time constants, section 47) into those inlets, and the last one sent before the first DSP
+tick is the one the filter starts with. A run-time source (a `metro`, a host-fed receive) reaches the same `sig~` and
+keeps the run-time queue, which stores each float into it at its tick. What stays as it was: an inlet with a source
+that may send a word (`[symbol x(`, `[bang(`: Pd's `inlet_wrong` post, which a carrier would drop; `src_sends` names
+the word) keeps its edges, and the static schedule's refusal stands (`fbat-f81_bp13`: "a message edge into a
+signal-only object is not supported"); a `vcf~` whose creation q `sigvcf_ft1` would clamp (below 0 or above
+`BIGFLOAT`; Pd uses it unclamped until the first q message) keeps the queue's q cells (section 35, Rule I) and the
+static text `VCF_Q_STATIC_REFUSAL`; a `lop~` cutoff beside a signal on inlet 1 is ignored as before (`pd_lop_inlets`).
+hvcc mode is unchanged. Tests: `control/desugar/filtstatic_tests.rs`, `control/desugar/sigscalar_tests.rs`; the
+suite's `tests/cases/filtstatic.mk` (`fst_a`..`fst_d` one float into each inlet, `fst_e` / `fst_f` through a `value`,
+`fst_g` `bp~`'s q, `fst_h` two floats into each, the later one kept, `fst_i` a `vcf~` q beside a `clear`, all on the
+static schedule; `fst_r_*` a `metro` counter into each inlet kind, on the queue), `exact` + `trace` vs libpd in both pd
 modes.

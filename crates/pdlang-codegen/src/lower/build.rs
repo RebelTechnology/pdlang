@@ -3087,17 +3087,20 @@ fn sigmeth_slot(patch: &Patch, node: usize) -> bool {
             })
 }
 
-/// Whether the `bp~` / `vcf~` filter `node` has a lowered `clear` (its `ClearGen` carrier, the class's last one): its
-/// slot then has a seen-count word (eval.rs `sigmeth_clear_words`).
+/// Whether the `bp~` / `vcf~` filter `node` has a lowered `clear` (its `ClearGen` carrier: `bp~`'s r 2, `vcf~`'s r 0):
+/// its slot then has a seen-count word (eval.rs `sigmeth_clear_words`).
 fn sigmeth_clear_slot(patch: &Patch, node: usize) -> bool {
     patch.compat.follows_pd()
         && patch
             .node(node)
             .filter(|n| matches!(n.name.as_str(), "bp~" | "vcf~"))
-            .and_then(|n| super::eval::sigmeth_shape(&n.name))
-            .is_some_and(|(nin, nc)| {
+            .and_then(|n| {
+                let r = if n.name == "bp~" { 2 } else { 0 };
+                super::eval::sigmeth_shape(&n.name).map(|s| (s, r))
+            })
+            .is_some_and(|((nin, nc), r)| {
                 super::resolve::sigmeth_carriers(patch, node, nin, nc)
-                    .last()
+                    .get(r)
                     .is_some_and(Option::is_some)
             })
 }

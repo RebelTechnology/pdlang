@@ -139,32 +139,21 @@ fn hvcc_mode_drops_the_float() {
     }
 }
 
-/// The float inlets (`bp~` 1 / 2, `vcf~` 2) are control inlets in every mode: kept, silent, and given no `sig~`
-/// (in libpd / pdlang mode `bp~`'s q inlet 2 is its carrier's, `q_inlet_of_bp_is_its_carrier`).
+/// The float inlets (`bp~` 1 / 2, `vcf~` 2) are control inlets in hvcc mode: kept, silent, and given no `sig~` (in
+/// libpd / pdlang mode each is its carrier's: `q_inlet_of_bp_is_its_carrier`, `filtstatic_tests`).
 #[test]
 fn float_inlets_are_untouched() {
-    for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
-        for (obj, k) in [
-            ("bp~ 1000 5", 1),
-            ("bp~ 1000 5", 2),
-            ("vcf~ 1", 2),
-            ("bp~", 1),
-        ] {
-            if mode != CompatMode::Hvcc && (obj, k) == ("bp~ 1000 5", 2) {
-                continue;
-            }
-            let p = pp(obj, k, false, mode);
-            let (q, w) = drop_plain_inlet_messages_named(&p);
-            assert!(w.is_empty(), "{:?} {} {}: {:?}", mode, obj, k, w);
-            assert_eq!(q.edges.len(), p.edges.len(), "{:?} {} {}", mode, obj, k);
-            assert!(
-                new_sigs(&insert_binop_vars(&q)).is_empty(),
-                "{:?} {} {}",
-                mode,
-                obj,
-                k
-            );
-        }
+    for (obj, k) in [
+        ("bp~ 1000 5", 1),
+        ("bp~ 1000 5", 2),
+        ("vcf~ 1", 2),
+        ("bp~", 1),
+    ] {
+        let p = pp(obj, k, false, CompatMode::Hvcc);
+        let (q, w) = drop_plain_inlet_messages_named(&p);
+        assert!(w.is_empty(), "{} {}: {:?}", obj, k, w);
+        assert_eq!(q.edges.len(), p.edges.len(), "{} {}", obj, k);
+        assert!(new_sigs(&insert_binop_vars(&q)).is_empty(), "{} {}", obj, k);
     }
 }
 
@@ -314,7 +303,7 @@ fn methods_as_pd_reads_them() {
 }
 
 /// `bp~`'s `ft1` / `ft2` reach its fc / q carriers (its creation values, feeding inlets 3 / 4) on their method inlet 1;
-/// `vcf~`'s `ft1` reaches its q inlet 2 through a `route ft1`.
+/// `vcf~`'s `ft1` reaches its q carrier (`VcfQ`, its creation q, feeding inlet 4) through a `route ft1`.
 #[test]
 fn ft_methods_of_bp_and_vcf_are_routed() {
     for mode in PD_MODES {
@@ -341,11 +330,19 @@ fn ft_methods_of_bp_and_vcf_are_routed() {
         assert!(w.is_empty(), "{:?}", w);
         let r = q.nodes.iter().find(|n| n.name == "route").expect("a route");
         assert_eq!(format!("{:?}", r.args), "[Sym(\"ft1\")]");
+        let cs = carriers(&q);
+        assert_eq!(cs.len(), 1);
+        assert_eq!(format!("{:?}", cs[0].args), "[Num(2.0)]");
         assert!(q
             .edges
             .iter()
-            .any(|e| e.src_node == r.index && e.dst_node == 0 && e.dst_inlet == 2));
-        assert!(carriers(&q).is_empty());
+            .any(|e| e.src_node == r.index && e.dst_node == cs[0].index && e.dst_inlet == 0));
+        assert!(q
+            .edges
+            .iter()
+            .any(|e| e.src_node == cs[0].index && e.dst_node == 0 && e.dst_inlet == 4));
+        assert!(!q.edges.iter().any(|e| e.dst_node == 0 && e.dst_inlet == 2));
+        assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::VcfQ));
     }
 }
 
@@ -437,27 +434,34 @@ fn a_clear_into_bp_or_vcf_gets_its_count_carrier() {
             assert_eq!(sigmeth_role(&q, cs[0].index), Some(SigMethRole::ClearGen));
             assert!(!q.nodes.iter().any(|n| n.name == "route"));
         }
-        // A `vcf~` whose q inlet 2 takes a control edge keeps its `clear` ignored, with the warning naming it.
-        let p = pm(
-            &[
-                "vcf~ 2",
-                "osc~ 300",
-                "loadbang",
-                "msg clear",
-                "dac~",
-                "msg 3",
-            ],
-            &[
-                (1, 0, 0, 0),
-                (2, 0, 3, 0),
-                (3, 0, 0, 0),
-                (0, 0, 4, 0),
-                (2, 0, 5, 0),
-                (5, 0, 0, 2),
-            ],
-            mode,
+        // A `vcf~` whose q inlet 2 takes a float keeps it in its q carrier, beside its `clear` count carrier; one
+        // whose q its carrier does not take (a creation q below 0) keeps its `clear` ignored, with the warning naming
+        // it.
+        let qp = |obj: &str| {
+            pm(
+                &[obj, "osc~ 300", "loadbang", "msg clear", "dac~", "msg 3"],
+                &[
+                    (1, 0, 0, 0),
+                    (2, 0, 3, 0),
+                    (3, 0, 0, 0),
+                    (0, 0, 4, 0),
+                    (2, 0, 5, 0),
+                    (5, 0, 0, 2),
+                ],
+                mode,
+            )
+        };
+        let (q, w) = drop_plain_inlet_messages_named(&qp("vcf~ 2"));
+        assert!(w.is_empty(), "{:?}", w);
+        let roles: Vec<_> = carriers(&q)
+            .iter()
+            .map(|c| sigmeth_role(&q, c.index))
+            .collect();
+        assert_eq!(
+            roles,
+            vec![Some(SigMethRole::ClearGen), Some(SigMethRole::VcfQ)]
         );
-        let (q, w) = drop_plain_inlet_messages_named(&p);
+        let (q, w) = drop_plain_inlet_messages_named(&qp("vcf~ -1"));
         assert!(carriers(&q).is_empty());
         assert_eq!(w.len(), 1, "{:?}", w);
         assert!(

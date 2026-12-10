@@ -1,0 +1,17 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 20 50 t b b;
+#X msg 20 80 700;
+#X obj 20 110 value fst_e;
+#X obj 20 140 value fst_e;
+#X obj 20 170 lop~ 1000;
+#X obj 20 200 noise~;
+#X obj 20 230 dac~ 1;
+#X obj 20 260 r pin;
+#X connect 0 0 1 0;
+#X connect 1 1 2 0;
+#X connect 2 0 3 0;
+#X connect 1 0 4 0;
+#X connect 6 0 5 0;
+#X connect 5 0 7 0;
+#X connect 4 0 5 1;
