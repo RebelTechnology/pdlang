@@ -202,20 +202,26 @@ fn pass_list_equals_old_chains_on_corpus() {
             let sw = has(&p, |n| n.name == "switch~");
             sw_pd += (sw && mode != CompatMode::Hvcc) as usize;
             let (mut ow, mut nw) = (Vec::new(), Vec::new());
-            let old = old_graph_chain(&p, &mut ow);
+            // The pd modes' drop of the words after a send / receive name (`drop_extra_bus_words`, a number among
+            // them: `[r __hv_init 0]`) comes before the old chain's passes.
+            let old_in = if mode == CompatMode::Hvcc {
+                p.clone()
+            } else {
+                pdlang_control::control::drop_extra_bus_words(&p).0
+            };
+            let old = old_graph_chain(&old_in, &mut ow);
             let new = new_graph_chain(&p, &mut nw);
             assert_eq!(old, new, "graph chain: {} {:?}", path.display(), mode);
-            // hvcc mode's `extra-arguments` warning on the words hvcc ignores after a send / receive name
+            // Each mode's `extra-arguments` warning on the words it ignores after a send / receive name
             // (`drop_extra_bus_words`) has no counterpart in the old chain.
-            let hv_bus = |w: &String| {
-                mode == CompatMode::Hvcc
-                    && w.contains("(hvcc's `")
+            let bus = |w: &String| {
+                (w.contains("(hvcc's `") || w.contains("(Pd's `"))
                     && w.contains("` reads only its name")
             };
-            let nw_old: Vec<String> = nw.iter().filter(|w| !hv_bus(w)).cloned().collect();
+            let nw_old: Vec<String> = nw.iter().filter(|w| !bus(w)).cloned().collect();
             assert_eq!(ow, nw_old, "graph warnings: {} {:?}", path.display(), mode);
             warned += !nw.is_empty() as usize;
-            let (oq, nq) = (old_queue_chain(&p), new_queue_chain(&p));
+            let (oq, nq) = (old_queue_chain(&old_in), new_queue_chain(&p));
             if oq != nq {
                 assert!(
                     sw && mode != CompatMode::Hvcc,
