@@ -2350,9 +2350,8 @@ fn eval_cfilt<'ctx>(
                         .and_then(|(cs, _)| carrier_value(cache, cs.get(1).copied().flatten()))
                     {
                         Some(c) => {
-                            let fcmp = |p, a, b, n: &str| {
-                                builder.build_float_compare(p, a, b, n).unwrap()
-                            };
+                            let fcmp =
+                                |p, a, b, n: &str| builder.build_float_compare(p, a, b, n).unwrap();
                             let zero = f32t.const_float(0.0);
                             let big = f32t.const_float(1.0e19f32 as f64);
                             let neg = fcmp(inkwell::FloatPredicate::OLT, c, zero, "pdvcf_qneg");
@@ -2369,7 +2368,10 @@ fn eval_cfilt<'ctx>(
                         None => g(2),
                     };
                     // A lowered `clear` (its count carrier, r 0; the seen count is word `PD_VCF_WORDS`).
-                    if md.as_ref().is_some_and(|(cs, _)| cs.first().copied().flatten().is_some()) {
+                    if md
+                        .as_ref()
+                        .is_some_and(|(cs, _)| cs.first().copied().flatten().is_some())
+                    {
                         let seen = pd_osc_word(
                             builder,
                             i32t,

@@ -1177,8 +1177,9 @@ fn ignored_sends(
     other.map(|w| format!("a `{}` message", w))
 }
 
-/// Whether `n` is a `vcf~` with a control edge into its q inlet 2: [`pd_sigmeth_inlets`] lowers no `clear` for it
-/// (the run-time queue that drives that q takes no carrier past Pd's inlets), so its `clear` stays ignored.
+/// Whether `n` is a `vcf~` with a control edge into its q inlet 2 that its q carrier does not take
+/// ([`vcf_q_carried`]): [`pd_sigmeth_inlets`] lowers no `clear` for it (the run-time queue that drives that q takes no
+/// carrier past Pd's inlets), so its `clear` stays ignored.
 fn vcf_q_ctl(patch: &Patch, n: &Node, ctl_src: &dyn Fn(usize) -> bool) -> bool {
     n.kind == NodeKind::Object
         && n.name == "vcf~"
@@ -1186,6 +1187,26 @@ fn vcf_q_ctl(patch: &Patch, n: &Node, ctl_src: &dyn Fn(usize) -> bool) -> bool {
             .edges
             .iter()
             .any(|e| e.dst_node == n.index && e.dst_inlet == 2 && ctl_src(e.src_node))
+        && vcf_q_carried(patch, n, ctl_src).is_none()
+}
+
+/// libpd / pdlang mode, a `vcf~` whose q inlet 2 [`pd_sigmeth_inlets`] gives a carrier (`VcfQ`): its creation q, when
+/// `sigvcf_ft1`'s clamp leaves it as it is (0 ..= `BIGFLOAT`; Pd uses the creation q unclamped until the first q
+/// message) and no control source into inlet 2 may send a word (Pd's `inlet_wrong` post, which a carrier would drop).
+fn vcf_q_carried(patch: &Patch, n: &Node, ctl_src: &dyn Fn(usize) -> bool) -> Option<f64> {
+    if n.kind != NodeKind::Object || n.name != "vcf~" {
+        return None;
+    }
+    let q = match n.args.first() {
+        None => Some(0.0),
+        Some(a) => a.as_num(),
+    }?;
+    let plain = patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == 2 && ctl_src(e.src_node))
+        .all(|e| src_sends(patch, e.src_node, &[]).other.is_none());
+    ((0.0..=1.0e19).contains(&q) && plain).then_some(q)
 }
 
 /// The classes of [`sigmeth_class`] whose methods are lowered only from a message box that names them
@@ -1941,13 +1962,8 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                 // A `vcf~`'s q inlet 2 with control edges (the `[route ft1]` above among them) keeps its q in a
                 // carrier (`VcfQ`, a `sig~` holding the creation q, feeding inlet 4); every control edge into inlet 2
                 // is re-pointed into the carrier's inlet 0, and the kernel clamps the carrier's value as `sigvcf_ft1`
-                // (src/d_osc.c) clamps each q. A creation q that clamp would change (below 0, above `BIGFLOAT`) keeps
-                // the edges: Pd uses it unclamped until the first q message.
-                let q = match n.args.first() {
-                    None => Some(0.0),
-                    Some(a) => a.as_num(),
-                };
-                if let Some(q) = q.filter(|q| n.name == "vcf~" && (0.0..=1.0e19).contains(q)) {
+                // (src/d_osc.c) clamps each q ([`vcf_q_carried`]: otherwise the edges stay).
+                if let Some(q) = vcf_q_carried(patch, n, &ctl_src) {
                     let into_q = |p: &Patch, e: &Edge| {
                         e.dst_node == n.index
                             && e.dst_inlet == 2
@@ -1956,12 +1972,7 @@ pub(crate) fn pd_sigmeth_inlets(patch: &Patch) -> Patch {
                     };
                     let moved: Vec<Edge> =
                         p.edges.iter().filter(|e| into_q(&p, e)).cloned().collect();
-                    // A source that may send a word (`[symbol x(`, `[bang(`) keeps every edge: Pd posts for it.
-                    if !moved.is_empty()
-                        && moved
-                            .iter()
-                            .all(|e| src_sends(&p, e.src_node, &[]).other.is_none())
-                    {
+                    if !moved.is_empty() {
                         let c = add(
                             &mut p,
                             n.index,
@@ -3087,7 +3098,6 @@ pub fn insert_binop_vars(patch: &Patch) -> Patch {
             {
                 todo.push((n.index, 1, fc, false));
             }
-            continue;
         }
         if n.kind != NodeKind::Object
             || !(VANILLA_SIG_BINOPS.contains(&n.name.as_str()) || cmp || unit)
@@ -6125,6 +6135,10 @@ mod xargs_tests;
 #[cfg(test)]
 #[path = "desugar/sigscalar_tests.rs"]
 mod sigscalar_tests;
+
+#[cfg(test)]
+#[path = "desugar/filtstatic_tests.rs"]
+mod filtstatic_tests;
 
 #[cfg(test)]
 #[path = "desugar/linestatic_tests.rs"]

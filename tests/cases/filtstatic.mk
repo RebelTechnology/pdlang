@@ -41,6 +41,12 @@ fst_h_two-libpd fst_h_two-pdlang: golden/libpd/fst_h_two.out
 	exact $@ $^
 	trace $@ $^
 
+# A `vcf~` whose q its carrier holds also lowers its `clear` (a `[clear(` 300 ms after load, folded by the static
+# schedule's `delay` dispatch).
+fst_i_vclear-libpd fst_i_vclear-pdlang: golden/libpd/fst_i_vclear.out
+	exact $@ $^
+	trace $@ $^
+
 # A run-time source (a `metro` counter) into each inlet kind keeps the run-time queue: `lop~`'s signal-scalar cutoff,
 # the `hip~` / `bp~` float inlets (`bp~`'s centre and q), `vcf~`'s q.
 fst_r_lop-libpd fst_r_lop-pdlang: golden/libpd/fst_r_lop.out
