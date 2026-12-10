@@ -31,9 +31,9 @@
 # `pdlang -emit-header` wrote for it, whose `#define PDLANG_EXT_POOL_<NAME> <value>` lines (the heap, the object pool and
 # the tables its external boxes need, from their descriptors) become `-D<NAME>=<value>`, each in place of the target's
 # value as a --extrt-flags one is; a pool the header does not name keeps the target's value, and a --extrt-flags value
-# replaces a header's. A header with no such line (a patch without externals) is an error. The runtime then holds that
-# patch: linked with another, its pdlang_init posts the pool or table that is too small and counts it in
-# pdlang_ext_failed().
+# replaces a header's. A header with no such line (a patch without externals) is an error. They size the runtime's static
+# storage (`extrt_state`), where `pdlang_ext_start` (a patch built for the render ABI) lays out its state; a patch built for
+# the ctx ABI does not use it: its state is its ctx's `externals` block (docs/STATE-ABI.md "C externals as units").
 #
 # Link <outdir>/libpdlang_ext.a after the object `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object
 # imports `pdlang_ext_*` from the runtime and each class's `<class>_setup` from the library. A library of `--classes` goes
@@ -139,6 +139,9 @@ arm)
   # -DEXTRT_NO_STDIO: the runtime formats its posts itself, so the library references no libc stdio;
   # the pool sizes: the 144 KiB of an OWL2 pedal's patch RAM hold the runtime's state (`extrt_state` of extrt.o is 80,768 B
   # with these values, 9,593,952 B with the defaults of the native library). Each is a measured use of the 56 classes with room.
+  # MAX_SYMS, SYM_CHARS and CHAIN_WORDS, which no descriptor bounds, are also the counts the compiler lays a thumbv7em patch's
+  # `externals` block out for (`ExtClass::extrt_counts`, crates/pdlang-control/src/control/ext.rs; the defaults of extrt.c
+  # for native and wasm32): a change here changes those too.
   extrtflags="-Werror -DEXTRT_NO_STDIO -DEXTRT_HEAP_BYTES=36864 -DEXTRT_OBJ_BYTES=6144 -DMAX_METHODS=16 -DMAX_SYMS=128"
   extrtflags="$extrtflags -DSYM_CHARS=1024 -DMAX_SIG=8 -DCHAIN_WORDS=24"
   # the setup pool (`K`, outside the state): no class built for the device allocates in its setup; a few blocks of room

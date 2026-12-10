@@ -23,11 +23,15 @@
 #    `extrt_state` of its obj/extrt.o, is below 100000 bytes (an OWL2 pedal has 144 KiB of patch RAM for the whole patch).
 # 5. The built-in classes fit the pools of the arm runtime (externals/ext_pool_check.sh), and the check's --self-test
 #    (a pool one below its use, a class of size 900) fails naming the pool.
+# 6. A compiled patch's `externals` block (its -emit-header's PDLANG_EXT_BLOCK) is the runtime's extrt_block_bytes of the
+#    header's PDLANG_EXT_COUNTS on native, wasm32 and thumbv7em, for p250_e_lrshiftbob and p259g_two_boxes.
+# 7. p250_e_lrshiftbob renders bit for bit the same on one allocation (pdlang_init) and on placed blocks (pdlang_init_blocks).
 #
 # The rows' own audio (native, wasm32 under wasmtime, the thumbv7em link and its header) is judged by the
 # `-extlib`, `-extlib-wasm32` and `-extlib-thumbv7em` rows of cases/externals.mk.
 # Work files go to <libdir>/check/ (made afresh). Environment: CC (default cc), ARM_GNU_BIN (the directory of
-# arm-none-eabi-nm, default /opt/arm-gnu/bin, as rules.mk). Exit 0 when every check holds, 1 naming the first that
+# arm-none-eabi-nm, default /opt/arm-gnu/bin, as rules.mk), WASI_SDK and WASMTIME (as rules.mk), PDLANG (the compiler of 6
+# and 7, default the gates' debug build: $CARGO_TARGET_DIR, else $SCRATCH_DIR/pdlang_cargo_target, then debug/pdlang). Exit 0 when every check holds, 1 naming the first that
 # does not, 2 on a usage error.
 set -u
 

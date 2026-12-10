@@ -15,7 +15,8 @@
 //!
 //! ```text
 //! pdlang_extrt_abi_1()                       does nothing: the runtime's ABI version, so a runtime of another fails the link
-//! pdlang_ext_start(sr)                       a fresh runtime at the ctx's sample rate, 64-sample blocks
+//! pdlang_ext_start_block(block, bytes, &counts, sr)   a fresh runtime at the ctx's sample rate, 64-sample blocks, its
+//!                                            state in the ctx's `externals` block (the render ABI: pdlang_ext_start(sr))
 //! pdlang_ext_set_heap(bytes)                 only a patch with a control class: the sum of the instances' heaps
 //! pdlang_ext_setup(<class>_setup)            once per class, in the order the instances first use them
 //! pdlang_ext_new_floats(class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
@@ -27,7 +28,7 @@
 //! itself and it runs once per tick in Pd's DSP order whether or not anything reads it. The let kinds
 //! passed to `pdlang_ext_new_floats` are the descriptor's: an external whose lets differ is inert (its outputs stay
 //! zero). The runtime keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
-//! `pdlang_init`, and it keeps one global state: a process holds one ctx with externals.
+//! `pdlang_init`, and every later call runs on the state the last start set: a process holds one ctx with externals.
 //!
 //! Messages into a unit's inlets are decided before the walk ([`ext_unit_inlets`]): a float into a signal inlet is the
 //! inlet's constant signal; a message that is not a float into the main inlet, and any message into a control inlet, is

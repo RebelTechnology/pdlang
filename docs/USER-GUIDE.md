@@ -375,10 +375,15 @@ made but not run. Measured sizes and the soft-double calls the library makes on 
 
 What a host must know:
 
-- **One ctx with externals per process.** The runtime keeps one global state, `pdlang_init` resets it, and it keeps the
-  addresses of the vectors it was given: two ctxs with externals (two patches, or one patch twice) cannot run at once, and
-  the ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) "C externals as units"). A patch
-  without externals has no such limit.
+- **The runtime's state is a block of the ctx.** A patch with externals has a block named `externals` in its block table,
+  sized for its external boxes (a few KB for most patches: 4,224 B for `lrshift~` and `bob~` on thumbv7em, 14,912 B
+  natively; 771,856 B on thumbv7em for ELSE's `comb.rev~` with its delay memory), which the host allocates like any other
+  block (or which `pdlang_ctx_size()` includes in the flat form), and `pdlang_init` starts the runtime on it. The header
+  gives its index, `PDLANG_EXT_BLOCK` ([STATE-ABI.md](STATE-ABI.md) "C externals as units").
+- **One ctx with externals per process.** The runtime keeps one current state, the block the last `pdlang_init` started it
+  on, and it keeps the addresses of the vectors it was given: two ctxs with externals (two patches, or one patch twice)
+  cannot run at once, and the ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) "C externals
+  as units"). A patch without externals has no such limit.
 - **`pdlang_process` takes whole ticks.** A patch with a signal external is processed in multiples of 64 frames; any other
   `n` writes nothing (the example host's 64-frame blocks are fine; a host with 480-frame blocks must stage them).
 - **A class that posts inside a message reaches the host's print hook.** A post made while a message runs (`choice` posts
@@ -400,15 +405,16 @@ What a host must know:
   if (pdlang_ext_failed()) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed());
   ```
 - **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
-  stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its pools are smaller than
-  the native and wasm32 library's (a heap of 8 MiB, 1 MiB of object structs and a 1 MiB pool for what class setups allocate): a
-  heap of 36,864 B (two `choice` boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 80,768 B of state in
-  all, and a 1,024-byte setup pool ([DESIGN-externals.md](DESIGN-externals.md) 1.1a, 2.2). A patch whose externals need more heap
-  posts `pdlang: the patch's externals need <n> bytes of heap, the library holds <m>` through the runtime's print hook (above) and
-  counts it in `pdlang_ext_failed()`.
-- **A device builds the runtime for its patch.** The header `-emit-header` writes for a patch with externals gives the pools
-  its external boxes need, from their descriptors (`#define PDLANG_EXT_POOL_<NAME> <value>`: the heap, the object structs,
-  the class, box, let, method, signal and clock tables), and `--pools-from` builds the runtime with them:
+  stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers). Its own static storage
+  (which a compiled patch no longer uses: its state is the `externals` block) is smaller than the native and wasm32 library's
+  (a heap of 8 MiB, 1 MiB of object structs and a 1 MiB pool for what class setups allocate): a heap of 36,864 B (two `choice`
+  boxes), 6,144 B of object structs, 128 symbols, and 16 methods per class, in 80,768 B of state in all, and a 1,024-byte setup
+  pool ([DESIGN-externals.md](DESIGN-externals.md) 1.1a, 2.2); its symbol table (128 symbols, 1,024 characters) and perform
+  chain (24 words) are the sizes a thumbv7em patch's block is laid out for.
+- **The pools in the header.** The header `-emit-header` writes for a patch with externals gives the pools its external boxes
+  need, from their descriptors (`#define PDLANG_EXT_POOL_<NAME> <value>`: the heap, the object structs, the class, box, let,
+  method, signal and clock tables; the first eight of `PDLANG_EXT_COUNTS`), and `--pools-from` builds the runtime's static
+  storage with them, which shrinks the library's `.bss` (the block holds the patch's state):
 
   ```sh
   pdlang -c --target=thumbv7em-none-eabihf -emit-header patch.pd -o patch.o     # writes patch.h
@@ -417,9 +423,9 @@ What a host must know:
 
   (without `--extrt-only`, `<out>/libpdlang_ext.a` with the built-in classes too). An `avg~` patch's runtime then leaves it
   48 KiB of stack in an OWL2 pedal's 80 KiB, where the arm library's pools leave none ([OWL-PROFILING.md](OWL-PROFILING.md)
-  11.1). Such a runtime holds that patch only: linked with another, a pool too small shows as a post and
-  `pdlang_ext_failed()`. `--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` sets single pools by hand (after
-  `--pools-from`'s, which it replaces).
+  11.1, measured before the state moved into the ctx: the patch's ctx now holds its `externals` block too). The patch runs on
+  its block whichever library it links. `--extrt-flags "-DEXTRT_HEAP_BYTES=<n> -DEXTRT_OBJ_BYTES=<m>"` sets single pools by
+  hand (after `--pools-from`'s, which it replaces).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
   bit for bit.
