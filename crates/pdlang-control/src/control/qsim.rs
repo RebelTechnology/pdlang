@@ -885,6 +885,11 @@ fn q_table_list_atoms(msg: &[QAtom]) -> Option<Vec<Option<f32>>> {
     )
 }
 
+/// A message box into the frequency inlet of a pd-mode `phasor~` of a signal frequency that is neither a float (Pd's
+/// unused scalar) nor `ft1` (Pd's `phasor_ft1`, the phase).
+pub(crate) const PD_PHASOR_INLET0_REFUSAL: &str = "under -fcompat=libpd or pdlang, a message into the frequency \
+     inlet of a signal-rate `phasor~` other than a float or `ft1` (Pd's `phasor_ft1`) is not lowered";
+
 /// A message into a pd-mode `pipe`'s left inlet that is not a bang, a float, a list of
 /// floats, `flush` or `clear`.
 pub(crate) const PD_PIPE_MSG_REFUSAL: &str = "under -fcompat=libpd or pdlang, a message into `pipe`'s left inlet other than a bang, a \
@@ -6108,6 +6113,16 @@ impl<'a> QSim<'a> {
         // carries only signals, so nothing else reaches it here.
         if !self.osc_cell.contains_key(&node) {
             if let Some(c) = self.phase_cell.get(&node).cloned() {
+                if inlet == 0 && n.name == "phasor~" {
+                    // A message box into the signal frequency inlet: a float is Pd's scalar, unused beside the
+                    // signal; `ft1` reaches the phase inlet through the `[route ft1]` the method desugaring adds
+                    // (`desugar::pd_sigmeth_inlets`).
+                    return match msg.first() {
+                        Some(QAtom::F(_)) => Ok(()),
+                        Some(QAtom::Sym(s)) if s == "ft1" => Ok(()),
+                        _ => Err(cerr(n, PD_PHASOR_INLET0_REFUSAL)),
+                    };
+                }
                 if inlet != 1 {
                     return Err(cerr(
                         n,

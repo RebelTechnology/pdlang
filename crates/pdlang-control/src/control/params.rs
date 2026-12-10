@@ -1017,10 +1017,15 @@ pub(super) fn q_phasor_phase_target(p: &Patch, n: &Node) -> bool {
     }
     let ins: Vec<&Edge> = p.edges.iter().filter(|e| e.dst_node == n.index).collect();
     let is_sig = |e: &Edge| p.node(e.src_node).map(is_signal_obj).unwrap_or(false);
-    ins.iter().any(|e| e.dst_inlet == 0)
+    let is_msg = |e: &Edge| {
+        p.node(e.src_node)
+            .map(|s| s.kind == NodeKind::Placeholder && s.name == "msg")
+            .unwrap_or(false)
+    };
+    ins.iter().any(|e| e.dst_inlet == 0 && is_sig(e))
         && ins.iter().any(|e| e.dst_inlet == 1)
         && ins.iter().all(|e| match e.dst_inlet {
-            0 => is_sig(e),
+            0 => is_sig(e) || is_msg(e),
             1 => !is_sig(e),
             _ => false,
         })

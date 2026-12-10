@@ -27,3 +27,14 @@ phq_freq-libpd phq_freq-pdlang: golden/libpd/phq_freq.out
 phq_wrap-libpd phq_wrap-pdlang: golden/libpd/phq_wrap.out
 	exact $@ $^
 	trace $@ $^
+
+# `ft1 <f>` into the frequency inlet 0 (the same `phasor_ft1`), beside an `ft1` into an `osc~`.
+phq_ft1-libpd phq_ft1-pdlang: golden/libpd/phq_ft1.out
+	exact $@ $^
+	trace $@ $^
+
+# Floats into the frequency inlet 0 beside the signal (Pd's unused scalar) around `ft1` messages, one box sending
+# `ft1 1.3` then `0.2`.
+phq_ft1f-libpd phq_ft1f-pdlang: golden/libpd/phq_ft1f.out
+	exact $@ $^
+	trace $@ $^

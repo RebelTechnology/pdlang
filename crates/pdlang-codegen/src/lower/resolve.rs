@@ -191,6 +191,22 @@ fn resolve_fanin(
                 .is_none_or(pdparse::sig_src_node)
         });
     }
+    // A pd-mode signal-frequency `phasor~` whose phase the run-time queue sets (`control::q_phasor_phase_target`) also
+    // takes message boxes into its frequency inlet (a float there is Pd's unused scalar, an `ft1` the phase): only its
+    // signal connections are the frequency.
+    if patch.compat.follows_pd()
+        && list_inlet == 0
+        && q_phase_driven(srp, dst_node)
+        && patch
+            .node(dst_node)
+            .is_some_and(|n| n.kind == pdparse::NodeKind::Object && n.name == "phasor~")
+    {
+        order.retain(|&i| {
+            patch
+                .node(patch.edges[i].src_node)
+                .is_none_or(pdparse::sig_src_node)
+        });
+    }
     // A pd-mode `tabread~` / `tabread4~` re-targeted by a constant `set` (a message box wired to
     // its inlet 0, `pd_sigset_box`; the run-time queue's) takes only its signal connections as the index.
     if patch.compat.follows_pd()
