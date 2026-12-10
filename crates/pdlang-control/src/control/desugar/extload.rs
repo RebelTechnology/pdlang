@@ -9,10 +9,198 @@
 //! `[loadbang]` keeps the box's place, so the init order (`hvinit::pd_init_order`, Pd's load-time walk) fires it where
 //! Pd sends the box its `loadbang`, and the message reaches the external as a call of its method.
 //!
-//! `LB_INIT` (`canvas_initbang`, sent when a file has been read, before any `LB_LOAD`) is not sent: the classes
-//! described so far act on it only with a symbol creation argument (`lb -init`), which pdlang refuses for a C
-//! external.
-use super::{Arg, Edge, Node, NodeKind, Patch};
+//! `LB_INIT` (`canvas_initbang`, sent when a file has been read, before any `LB_LOAD`) is not sent to a C external:
+//! the one class described so far that acts on it, ELSE's `lb` / `loadbanger` with `-init`, is lowered here to
+//! vanilla boxes before the externals are (`lower_else_lb`, which also takes its outlet count and `-fin`), and its
+//! C is not called. A connection from an outlet a C external does not have is dropped with a warning, as Pd drops it.
+use super::super::ext_q::{else_lb_form, else_lb_refusal, is_else_lb};
+use super::super::hvinit::INIT_CANVAS_PARENT;
+use super::super::warn::DROPPED_CONNECTION;
+use super::{cerr, Arg, Edge, Node, NodeKind, Patch, Warning};
+use crate::pdparse::{PdCanvas, SUB_BASE};
+
+/// The C external whose outlet edge `e` leaves when the class has no outlet of that number: the class's outlets.
+fn missing_ext_outlet(p: &Patch, e: &Edge) -> Option<usize> {
+    let n = p.node(e.src_node)?;
+    if n.kind != NodeKind::Object || !super::super::is_lowered_external(&n.name) {
+        return None;
+    }
+    let outs = super::super::ext::ext_class(&n.name)?.outlets.len();
+    (e.src_outlet >= outs).then_some(outs)
+}
+
+/// The `dropped-connection` warning of the edge `e` from outlet `e.src_outlet` of `n`, which has `outs` outlets.
+fn dropped_warning(p: &Patch, n: &Node, e: &Edge, outs: usize) -> Warning {
+    let to = p.node(e.dst_node).map(|d| d.name.as_str()).unwrap_or("");
+    Warning::new(
+        DROPPED_CONNECTION,
+        Some(n.index),
+        cerr(
+            n,
+            &format!(
+                "the connection from outlet {} into `{}` (node {}) inlet {} is dropped, as vanilla Pd drops it \
+                 (\"connection failed\"): the box has {} outlet{}",
+                e.src_outlet,
+                to,
+                e.dst_node,
+                e.dst_inlet,
+                outs,
+                if outs == 1 { "" } else { "s" }
+            ),
+        ),
+    )
+}
+
+/// libpd / pdlang mode: every connection from an outlet a lowered C external does not have (its descriptor's
+/// outlets) is dropped with a `dropped-connection` warning. Pd's `canvas_connect` finds no such outlet, posts
+/// "connection failed" and loads the patch without it (src/g_editor.c at f009fd8d).
+fn drop_missing_ext_outlets(p: &Patch) -> Patch {
+    let mut out = p.clone();
+    out.edges.retain(|e| match missing_ext_outlet(p, e) {
+        Some(outs) => {
+            let n = p.node(e.src_node).expect("edge source");
+            super::super::warn::emit(dropped_warning(p, n, e, outs));
+            false
+        }
+        None => true,
+    });
+    out
+}
+
+/// libpd / pdlang mode: each ELSE `lb` / `loadbanger` box ([`is_else_lb`]) that [`else_lb_refusal`] lets through
+/// becomes vanilla boxes that send what it sends, when it sends it (ELSE `Source/Control/loadbanger.c`):
+///
+/// * a `[t b ... b]` of its N outlets takes its edges: `loadbanger_bang` bangs the outlets from the last to the
+///   first, as the trigger does, and every message into the box (its `bang`, `anything` and `click` methods) bangs
+///   them all, as any message into the trigger does. A connection from an outlet past the N-th is dropped with a
+///   `dropped-connection` warning, as Pd's `canvas_connect` fails it;
+/// * without a flag a `[loadbang]` at the box's index feeds the trigger: Pd sends `LB_LOAD` to the box in the
+///   load-time walk among the canvas's other boxes (`canvas_loadbangsubpatches`), where that `[loadbang]` fires;
+/// * `-fin`: the `[loadbang]` feeds a `[del 0]` into the trigger: `clock_delay(x_clock, 0)` set in the same walk,
+///   firing at time 0 after it, in the order the clocks were set (Pd's clock list keeps equal times in that order);
+/// * `-init`: a `[loadbang]` of an init canvas ([`INIT_CANVAS_PARENT`]) feeds the trigger. Pd sends `LB_INIT`
+///   when it has read a file (`canvas_initbang` from `binbuf_evalfile`): an abstraction instance's when the
+///   instance is created, the root file's last, each before every `LB_LOAD`. Each file's own walk goes into its
+///   `[pd]` sub-patches first, then its boxes in order, and an instance's file is read (and its `LB_INIT` sent)
+///   before the box after it is created: the instances' order is the load-time walk's ([`super::super::hvinit::
+///   pd_canvas_ranks`]: an instance whole before its parent's sub-patches and boxes), so the init loadbangs are
+///   numbered in that rank and the box index. An `-init` inside an abstraction reaches only its instance
+///   ([`super::super::ext_q::else_lb_init_escape`]).
+///
+/// The `loadbang` method sent as a message (`[loadbang(` into the box, which acts as the flag says) is taken as any
+/// other message. A refused box stays as it is and is refused with its reason (`ext_q::ext_boxes`).
+fn lower_else_lb(p: &Patch) -> Patch {
+    let mut out = p.clone();
+    let mut next = out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    let ranks = super::super::hvinit::pd_canvas_ranks(&p.pd_canvases);
+    let root = ranks.get(&0).copied().unwrap_or(0);
+    let mut todo: Vec<(&Node, super::super::ext_q::ElseLb)> = p
+        .nodes
+        .iter()
+        .filter(|n| is_else_lb(n) && else_lb_refusal(p, n).is_none())
+        .filter_map(|n| else_lb_form(n).ok().map(|f| (n, f)))
+        .collect();
+    // the init boxes in Pd's init order first, so their loadbangs are numbered in it
+    todo.sort_by_key(|(n, f)| {
+        let c = n.index / SUB_BASE;
+        (!f.init, ranks.get(&c).copied().unwrap_or(root), n.index)
+    });
+    let canvas_max = p
+        .pd_canvases
+        .keys()
+        .copied()
+        .chain(p.nodes.iter().map(|n| n.index / SUB_BASE))
+        .max()
+        .unwrap_or(0);
+    let init_canvas = canvas_max + 1;
+    let mut inits = 0usize;
+    for (n, f) in todo {
+        let g = n.index;
+        let nest = out.nesting.get(&g).cloned();
+        let trig = next;
+        next += 1;
+        out.nodes.retain(|m| m.index != g);
+        let obj = |index: usize, name: &str, args: Vec<Arg>| Node {
+            index,
+            kind: NodeKind::Object,
+            name: name.to_string(),
+            args,
+            body: Vec::new(),
+        };
+        out.nodes.push(obj(
+            trig,
+            "t",
+            (0..f.outs).map(|_| Arg::Sym("b".to_string())).collect(),
+        ));
+        let mut kept = Vec::with_capacity(out.edges.len());
+        for e in std::mem::take(&mut out.edges) {
+            if e.src_node == g && e.src_outlet >= f.outs {
+                super::super::warn::emit(dropped_warning(p, n, &e, f.outs));
+                continue;
+            }
+            let mut e = e;
+            if e.src_node == g {
+                e.src_node = trig;
+            }
+            if e.dst_node == g {
+                e.dst_node = trig;
+            }
+            kept.push(e);
+        }
+        out.edges = kept;
+        let lb = if f.init {
+            let i = init_canvas * SUB_BASE + inits;
+            inits += 1;
+            i
+        } else {
+            g
+        };
+        out.nodes.push(obj(lb, "loadbang", Vec::new()));
+        let mut news = vec![trig, lb];
+        if f.fin {
+            let del = next;
+            next += 1;
+            out.nodes.push(obj(del, "del", vec![Arg::Num(0.0)]));
+            for (s, d) in [(lb, del), (del, trig)] {
+                out.edges.push(Edge {
+                    src_node: s,
+                    src_outlet: 0,
+                    dst_node: d,
+                    dst_inlet: 0,
+                });
+            }
+            news.push(del);
+        } else {
+            out.edges.push(Edge {
+                src_node: lb,
+                src_outlet: 0,
+                dst_node: trig,
+                dst_inlet: 0,
+            });
+        }
+        for t in out.nonfinite_args.iter_mut() {
+            if t.0 == g {
+                t.0 = trig;
+            }
+        }
+        if let Some(m) = nest {
+            for i in news {
+                out.nesting.insert(i, m);
+            }
+        }
+    }
+    if inits > 0 {
+        out.pd_canvases.insert(
+            init_canvas,
+            PdCanvas {
+                parent: INIT_CANVAS_PARENT,
+                ordinal: 0,
+                abstraction: false,
+            },
+        );
+    }
+    out
+}
 
 /// The message the new `[loadbang]` sends into the external: its `loadbang` method with Pd's `LB_LOAD`.
 pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
@@ -25,10 +213,29 @@ fn has_loadbang_method(n: &Node) -> bool {
             .is_some_and(|c| c.methods.iter().any(|m| m == "loadbang"))
 }
 
-/// libpd / pdlang mode: each lowered C external with a `loadbang` method gets its load-time call (module doc). A
-/// patch with none, and hvcc mode (which loads no descriptor), is returned unchanged.
+/// libpd / pdlang mode: ELSE's `lb` / `loadbanger` lowered to vanilla boxes ([`lower_else_lb`]), a connection from
+/// an outlet a C external lacks dropped ([`drop_missing_ext_outlets`]), then each lowered C external with a
+/// `loadbang` method gets its load-time call (module doc). A patch with none of these, and hvcc mode (which loads
+/// no descriptor), is returned unchanged.
 pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
-    if p.compat.follows_hvcc() || !p.nodes.iter().any(has_loadbang_method) {
+    if p.compat.follows_hvcc() {
+        return p.clone();
+    }
+    let lowered;
+    let p = if p.nodes.iter().any(is_else_lb) {
+        lowered = lower_else_lb(p);
+        &lowered
+    } else {
+        p
+    };
+    let dropped;
+    let p = if p.edges.iter().any(|e| missing_ext_outlet(p, e).is_some()) {
+        dropped = drop_missing_ext_outlets(p);
+        &dropped
+    } else {
+        p
+    };
+    if !p.nodes.iter().any(has_loadbang_method) {
         return p.clone();
     }
     let mut out = p.clone();
