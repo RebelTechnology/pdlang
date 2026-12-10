@@ -459,6 +459,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |
 | ELSE's `args` banged at load (libpd / pdlang): its instance's or an owner's arguments, its `-` break mode, lowered by pdlang's loader | PASS |
 | ELSE's `args` fed anything but a bang (a list, `set-args`), which replaces the arguments it sends | refused |
+| ELSE's `default` (libpd / pdlang): its stored message on a bang, every other message passed through, lowered by pdlang's loader | PASS |
+| ELSE's `default` with its right inlet connected, which replaces the message it sends | refused |
 | A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
 | `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
@@ -505,6 +507,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `delwrite~` with its `delread~`s in one `switch~` sub-patch, a `delread~` there of a root line (libpd / pdlang): held while off | PASS |
 | `snapshot~` `env~` `threshold~` in a `switch~` sub-patch (libpd / pdlang): frozen while off, `snapshot~`'s bang answered, on the queue | PASS |
 | `vd~` `delread4~`, a delay line read outside its `switch~` canvas, a root-canvas writer or receive in one | refused |
+| A C external's signal box in a `switch~` sub-patch (libpd / pdlang): its perform skipped and its inputs frozen while off (`cyclone-ext`) | PASS |
+| A `pipe` float-slot outlet into the `switch~` of a stateful canvas (libpd / pdlang): ELSE's `[0( -> [pipe 50]` switch-off (`swx_*`) | PASS |
+| A C external in a root-canvas `switch~`; a node feeding both a switched external's inputs and another exit; a `pipe` symbol slot into one | refused |
 | `vsnapshot~` as Pd's: the previous tick's block at the message's own time; a host bang at its own sample in pdlang mode (`tests`) | PASS |
 | `vsnapshot~` in hvcc mode, beside a block unit, in a `block~` / `switch~` canvas, or beside `; pd dsp`; a symbol into it | refused |
 | `vline~` as Pd's: float, list, `stop`, the right inlets, delays at sub-sample times, Pd's insertion rules (`pvl_*` rows) | PASS |
