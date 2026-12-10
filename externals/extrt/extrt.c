@@ -2,8 +2,8 @@
  * external calls, implemented over fixed pools. There is no malloc: every table lives in the runtime's state, one block
  * laid out from counts (`struct extrt` and its tables below) in a block the patch gives (pdlang_ext_start_block), and
  * a class setup's allocations in the setup pool `K`; getbytes / resizebytes / freebytes, and an external's own
- * malloc / calloc / realloc / free (renamed to `pdlang_ext_malloc` ... when it is compiled), are served from its fixed
- * heap. Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state, stdio, the wall
+ * malloc / calloc / realloc / free (renamed to `pdlang_ext_malloc` ... when it is compiled), are served from the fixed
+ * heap of the instance whose call is running (pdlang_ext_heap). Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state, stdio, the wall
  * clock but `time`, which reads 0: `pdlang_ext_time`) are deliberately not defined, so a class that calls one fails to
  * resolve it and the descriptor generator names that symbol as its refusal cause.
  *
@@ -32,7 +32,7 @@
 /* The entry-point ABI version (`pdlang_extrt_abi_<EXTRT_ABI>` below); another value builds a runtime a compiled patch
  * of this version does not link with. */
 #ifndef EXTRT_ABI
-#define EXTRT_ABI 1
+#define EXTRT_ABI 2
 #endif
 /* The setup pool: what a class's setup function allocates (a table its source caches in a static, ELSE's sine and fade
  * tables) lives as long as the process, as in Pd, where a setup runs once. It is `K` below, kept by every start, and
@@ -125,6 +125,15 @@ struct _outlet { struct _outlet *next; t_object *owner; t_symbol *sym; int inst,
 /* `touched`: the external set or unset the clock since the host last read it (pdlang_ext_clock_take) */
 struct _clock { t_pd *owner; t_method fn; double settime, unit; int inst, used, touched; };
 
+/* A heap: a first-fit free list kept inside the free chunks of `limit` bytes at `base` (a multiple of 16, at an address
+ * 16 divides); offsets are in 16-byte units. Each instance has its own (`inst_t` `h`), given by pdlang_ext_heap before
+ * its pdlang_ext_new; the state has one more, `S.h`, the introspection build's one heap for every instance. */
+struct xheap {
+    unsigned char *base;
+    size_t limit, used;
+    unsigned free_head; /* offset of the first free chunk + 1, 0 = none */
+};
+
 /* An instance record. Its signals, fills, chain and inlet kinds are its rows of the state's tables of those names
  * (inst_sig, inst_fill, inst_chain, inst_conn): `sig` and `fill` hold the count `sig` entries per instance, `chain` the
  * count `chain_words`, `conn` the count `lets` + 2. A `fill` entry is the inlet whose scalar fills that signal input
@@ -138,6 +147,7 @@ typedef struct {
     int fill_main;
     int n_alloc_perform, n_emit_perform, n_clocks, posted_shape;
     const char *refusal;
+    struct xheap h;   /* the instance's heap: every allocation of its constructor, methods, dsp and perform */
 } inst_t;
 
 struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
@@ -162,10 +172,14 @@ struct extrt {
     /* the hooks of the running pdlang_ext_call_f (nested calls restore the caller's) */
     pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; void *callud;
     double systime;
-    /* heap: first-fit free list kept inside the free chunks; offsets are in 16-byte units */
-    size_t heap_limit, heap_used, heap_hi, heap_peak_used;
+    /* the shared heap (the introspection build's; empty in a patch's state, whose instances each have their own), the
+     * bytes of the block's heap table given to instances so far (pdlang_ext_heap), the heap the next instance gets, and
+     * the measurements the introspection build reports (heap_hi an offset in S.h) */
+    struct xheap h;
+    size_t heap_carved, next_heap_bytes;
+    unsigned char *next_heap;
+    size_t heap_hi, heap_peak_used;
     int heap_calls, heap_fail;
-    unsigned free_head; /* offset of the first free chunk + 1, 0 = none */
     size_t obj_top;
     int nsyms, nchars, nclasses, ninst, ninlets, noutlets, nclocks;
     struct frame *frame;
@@ -613,20 +627,47 @@ static void *alloc_fail(size_t n, const char *what) { return pool_fail("heap", n
 
 /* ---- the heap ---------------------------------------------------------------------------------------------- */
 struct chunk { unsigned units, next; }; /* next: offset + 1 of the next free chunk in address order, 0 = end */
-static struct chunk *chunk_at(unsigned off) { return (struct chunk *)(S.heap + (size_t)off * UNIT); }
+static struct chunk *chunk_at(const struct xheap *h, unsigned off) { return (struct chunk *)(h->base + (size_t)off * UNIT); }
 
+/* `h` an empty heap of `bytes` (rounded down to 16) at `base`; below 16 bytes, a heap that holds nothing */
+static void heap_init(struct xheap *h, unsigned char *base, size_t bytes)
+{
+    h->base = base;
+    h->limit = bytes & ~(size_t)(UNIT - 1);
+    h->used = 0;
+    h->free_head = 0;
+    if (h->limit >= UNIT) {
+        chunk_at(h, 0)->units = (unsigned)(h->limit / UNIT);
+        chunk_at(h, 0)->next = 0;
+        h->free_head = 1;
+    }
+}
+/* the shared heap S.h: `limit` bytes of the block's heap table (at most the count `heap_bytes`; 0: none), and the
+ * measurements reset */
 static void heap_reset(size_t limit)
 {
-    if (limit == 0 || limit > S.n.heap_bytes) limit = S.n.heap_bytes;
-    S.heap_limit = limit & ~(size_t)(UNIT - 1);
-    S.heap_used = S.heap_hi = S.heap_peak_used = 0;
+    if (limit > S.n.heap_bytes) limit = S.n.heap_bytes;
+    heap_init(&S.h, S.heap, limit);
+    S.heap_hi = S.heap_peak_used = 0;
     S.heap_calls = S.heap_fail = 0;
-    S.free_head = 0;
-    if (S.heap_limit >= UNIT) {
-        chunk_at(0)->units = (unsigned)(S.heap_limit / UNIT);
-        chunk_at(0)->next = 0;
-        S.free_head = 1;
-    }
+}
+/* The heap of instance `in`: its own when pdlang_ext_heap gave it one, else the shared heap (the introspection
+ * build's; in a patch's state it holds nothing, so an instance given no heap allocates nothing). */
+static struct xheap *inst_heap(inst_t *in) { return in && in->h.limit ? &in->h : &S.h; }
+static int heap_has(const struct xheap *h, const void *p)
+{
+    return h->limit && (const unsigned char *)p >= h->base && (const unsigned char *)p < h->base + h->limit;
+}
+/* The heap that holds `p`: the running instance's, the shared one or another instance's; 0 when none does. */
+static struct xheap *heap_of(const void *p)
+{
+    struct xheap *h = inst_heap(frame_inst());
+    int i;
+    if (heap_has(h, p)) return h;
+    if (heap_has(&S.h, p)) return &S.h;
+    for (i = 0; i < S.ninst; i++)
+        if (heap_has(&S.insts[i].h, p)) return &S.insts[i].h;
+    return 0;
 }
 
 static int in_keep(const void *p) { return (const unsigned char *)p >= K.pool && (const unsigned char *)p < K.pool + EXTRT_KEEP_BYTES; }
@@ -660,28 +701,29 @@ static void *heap_alloc(size_t n, int may_fail)
     unsigned want, prev = 0, cur;
     size_t bytes;
     inst_t *in = frame_inst();
+    struct xheap *h = inst_heap(in);
     if (n < 1) n = 1;
     if (S.frame && S.frame->mode == M_SETUP) return keep_alloc(n);
     S.heap_calls++;
-    if (n > S.heap_limit) return may_fail ? 0 : alloc_fail(n, S.frame && S.frame->mode == M_METHOD ? "message dropped" : "call abandoned");
+    if (n > h->limit) return may_fail ? 0 : alloc_fail(n, S.frame && S.frame->mode == M_METHOD ? "message dropped" : "call abandoned");
     want = (unsigned)((n + UNIT - 1) / UNIT);
-    for (cur = S.free_head; cur; prev = cur, cur = chunk_at(cur - 1)->next) {
-        struct chunk *c = chunk_at(cur - 1);
+    for (cur = h->free_head; cur; prev = cur, cur = chunk_at(h, cur - 1)->next) {
+        struct chunk *c = chunk_at(h, cur - 1);
         if (c->units < want) continue;
         {
             unsigned off = cur - 1, rest = c->units - want, nxt = c->next, repl;
             if (rest) {
-                chunk_at(off + want)->units = rest; chunk_at(off + want)->next = nxt;
+                chunk_at(h, off + want)->units = rest; chunk_at(h, off + want)->next = nxt;
                 repl = off + want + 1;
             } else repl = nxt;
-            if (prev) chunk_at(prev - 1)->next = repl; else S.free_head = repl;
+            if (prev) chunk_at(h, prev - 1)->next = repl; else h->free_head = repl;
             bytes = (size_t)want * UNIT;
-            memset(S.heap + (size_t)off * UNIT, 0, bytes);
-            S.heap_used += bytes;
-            if (S.heap_used > S.heap_peak_used) S.heap_peak_used = S.heap_used;
+            memset(h->base + (size_t)off * UNIT, 0, bytes);
+            h->used += bytes;
+            if (h->used > S.heap_peak_used) S.heap_peak_used = h->used;
             if ((size_t)off * UNIT + bytes > S.heap_hi) S.heap_hi = (size_t)off * UNIT + bytes;
             if (in && S.frame && S.frame->mode == M_PERFORM) in->n_alloc_perform++;
-            return S.heap + (size_t)off * UNIT;
+            return h->base + (size_t)off * UNIT;
         }
     }
     if (may_fail) return 0;
@@ -692,20 +734,21 @@ static void *heap_alloc(size_t n, int may_fail)
 static void heap_free(void *p, size_t n)
 {
     unsigned off, units, prev = 0, cur;
-    if (!p || in_keep(p)) return;
+    struct xheap *h;
+    if (!p || in_keep(p) || !(h = heap_of(p))) return;
     if (n < 1) n = 1;
     units = (unsigned)((n + UNIT - 1) / UNIT);
-    off = (unsigned)(((unsigned char *)p - S.heap) / UNIT);
-    S.heap_used -= (size_t)units * UNIT;
-    for (cur = S.free_head; cur && cur - 1 < off; prev = cur, cur = chunk_at(cur - 1)->next)
+    off = (unsigned)(((unsigned char *)p - h->base) / UNIT);
+    h->used -= (size_t)units * UNIT;
+    for (cur = h->free_head; cur && cur - 1 < off; prev = cur, cur = chunk_at(h, cur - 1)->next)
         ;
-    chunk_at(off)->units = units; chunk_at(off)->next = cur;
-    if (prev) chunk_at(prev - 1)->next = off + 1; else S.free_head = off + 1;
+    chunk_at(h, off)->units = units; chunk_at(h, off)->next = cur;
+    if (prev) chunk_at(h, prev - 1)->next = off + 1; else h->free_head = off + 1;
     if (cur && off + units == cur - 1) { /* merge with the following chunk */
-        chunk_at(off)->units += chunk_at(cur - 1)->units; chunk_at(off)->next = chunk_at(cur - 1)->next;
+        chunk_at(h, off)->units += chunk_at(h, cur - 1)->units; chunk_at(h, off)->next = chunk_at(h, cur - 1)->next;
     }
-    if (prev && prev - 1 + chunk_at(prev - 1)->units == off) { /* merge with the preceding chunk */
-        chunk_at(prev - 1)->units += chunk_at(off)->units; chunk_at(prev - 1)->next = chunk_at(off)->next;
+    if (prev && prev - 1 + chunk_at(h, prev - 1)->units == off) { /* merge with the preceding chunk */
+        chunk_at(h, prev - 1)->units += chunk_at(h, off)->units; chunk_at(h, prev - 1)->next = chunk_at(h, off)->next;
     }
 }
 
@@ -719,26 +762,29 @@ static int heap_try_grow(void *p, size_t oldn, size_t newn)
 {
     unsigned off, ou, nu, prev = 0, cur, need, rest, nxt, repl;
     struct chunk *c;
-    if (!p || in_keep(p) || oldn < 1 || newn <= oldn) return 0;
-    off =(unsigned)(((unsigned char *)p - S.heap) / UNIT);
+    struct xheap *h;
+    if (!p || in_keep(p) || oldn < 1 || newn <= oldn || !(h = heap_of(p))) return 0;
+    off =(unsigned)(((unsigned char *)p - h->base) / UNIT);
     ou = (unsigned)((oldn + UNIT - 1) / UNIT);
     nu = (unsigned)((newn + UNIT - 1) / UNIT);
     if (nu == ou) return 1;
-    for (cur = S.free_head; cur && cur - 1 < off + ou; prev = cur, cur = chunk_at(cur - 1)->next)
+    /* only within the running instance's heap: a block of another's never grows into it */
+    if (h != inst_heap(frame_inst())) return 0;
+    for (cur = h->free_head; cur && cur - 1 < off + ou; prev = cur, cur = chunk_at(h, cur - 1)->next)
         ;
     if (!cur || cur - 1 != off + ou) return 0;
-    c = chunk_at(cur - 1);
+    c = chunk_at(h, cur - 1);
     need = nu - ou;
     if (c->units < need) return 0;
     rest = c->units - need; nxt = c->next;
     if (rest) {
-        chunk_at(off + nu)->units = rest; chunk_at(off + nu)->next = nxt;
+        chunk_at(h, off + nu)->units = rest; chunk_at(h, off + nu)->next = nxt;
         repl = off + nu + 1;
     } else repl = nxt;
-    if (prev) chunk_at(prev - 1)->next = repl; else S.free_head = repl;
-    memset(S.heap + (size_t)(off + ou) * UNIT, 0, (size_t)need * UNIT);
-    S.heap_used += (size_t)need * UNIT;
-    if (S.heap_used > S.heap_peak_used) S.heap_peak_used = S.heap_used;
+    if (prev) chunk_at(h, prev - 1)->next = repl; else h->free_head = repl;
+    memset(h->base + (size_t)(off + ou) * UNIT, 0, (size_t)need * UNIT);
+    h->used += (size_t)need * UNIT;
+    if (h->used > S.heap_peak_used) S.heap_peak_used = h->used;
     if ((size_t)(off + nu) * UNIT > S.heap_hi) S.heap_hi = (size_t)(off + nu) * UNIT;
     return 1;
 }
@@ -763,7 +809,7 @@ static unsigned char *alloc_block(void *p, const char *fn)
 {
     unsigned char *b = (unsigned char *)p - UNIT;
     inst_t *in = frame_inst();
-    if (((unsigned char *)p >= S.heap + UNIT && (unsigned char *)p <= S.heap + S.heap_limit) ||
+    if (heap_of(b) ||
         ((unsigned char *)p >= K.pool + UNIT && (unsigned char *)p < K.pool + EXTRT_KEEP_BYTES))
         if (((size_t *)b)[1] == ALLOC_MARK) return b;
     say(1, "pdlang: %s: %s of a block malloc did not make, call abandoned", in && in->cls ? in->cls->name->s_name : "?", fn);
@@ -1399,9 +1445,10 @@ void pdlang_ext_hooks(pdlang_ext_print_fn print, pdlang_ext_out_fn out, void *ud
 void pdlang_ext_set_print(pdlang_ext_print_fn print, void *ud) { H.print = print; H.pud = ud; }
 
 /* A fresh state of counts `n` in `block` (`bytes` long): the block zeroed up to extrt_block_bytes(n), its tables laid out,
- * and the state current. A block shorter than that, not at an address 16 (UNIT) divides, or none, is refused: one post
- * naming it, the state `extrt_refused` with `failed` 1, and every later call inert, nothing written to the block. */
-static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts *n, t_float sr, int blocksize, size_t heap_limit)
+ * `shared` bytes of its heap table the shared heap (0 in a patch's state: its heap table is its instances'), and the
+ * state current. A block shorter than that, not at an address 16 (UNIT) divides, or none, is refused: one post naming
+ * it, the state `extrt_refused` with `failed` 1, and every later call inert, nothing written to the block. */
+static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts *n, t_float sr, int blocksize, size_t shared)
 {
     size_t need = extrt_block_bytes(n);
     if (!block) bytes = 0;
@@ -1420,16 +1467,16 @@ static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts
     S.n = *n;
     extrt_layout(n, extrt_cur);
     S.sr = sr; S.blk = blocksize;
-    heap_reset(heap_limit);
+    heap_reset(shared);
     return 1;
 }
 
 #ifdef EXTRT_DESCRIBE
-/* the introspection build only: a fresh state in its static state, for the -D counts, with `heap_limit` bytes of its
- * heap (0: all of it) */
+/* the introspection build only: a fresh state in its static state, for the -D counts, whose instances share one heap of
+ * `heap_limit` bytes (0: all of the heap table), so a measurement of one class sees every allocation it makes */
 void pdlang_ext_reset(t_float sr, int blocksize, size_t heap_limit)
 {
-    start_state(&extrt_state, sizeof extrt_state, &extrt_defaults, sr, blocksize, heap_limit);
+    start_state(&extrt_state, sizeof extrt_state, &extrt_defaults, sr, blocksize, heap_limit ? heap_limit : EXTRT_HEAP_BYTES);
 }
 #endif
 
@@ -1524,7 +1571,12 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     inst_t *in;
     int ci, id, j;
     char ins[LETS_IN], outs[LETS_OUT];
+    unsigned char *heap;
+    size_t heap_bytes;
     if (REFUSED) return -1;
+    /* the heap pdlang_ext_heap gave this box, and none for the next */
+    heap = S.next_heap; heap_bytes = S.next_heap_bytes;
+    S.next_heap = 0; S.next_heap_bytes = 0;
     ci = pdlang_ext_find_class(cls);
     if (ci < 0 || (unsigned)S.ninst >= S.n.inst) { say(1, "pdlang: %s: no such class", cls); S.failed++; return -1; }
     id = S.ninst++;
@@ -1534,6 +1586,7 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     memset(inst_fill(in), 0, S.n.sig * sizeof(t_inlet *));
     memset(inst_chain(in), 0, S.n.chain_words * sizeof(t_int));
     memset(inst_conn(in), 0, (size_t)S.n.lets + 2);
+    heap_init(&in->h, heap, heap_bytes);
     in->live = 1;
     k.a = ci; k.argc = argc; k.argv = argv; k.p = 0; k.result = 0;
     if (!run_frame(M_INIT, id, do_new, &k) || !k.result || !in->obj || !k.p) {
@@ -1542,7 +1595,7 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     }
     if (k.p != (void *)in->obj) {
         /* the constructor returned a further object it made (pd_new from the heap) in place of its first */
-        if ((unsigned char *)k.p < S.heap || (unsigned char *)k.p >= S.heap + S.heap_limit) {
+        if (!heap_has(inst_heap(in), k.p)) {
             in->live = 0; S.failed++;
             return -1;
         }
@@ -1571,7 +1624,8 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
     for (i = 0; i < n; i++) SETFLOAT(&a[i], (t_float)args[i]);
     return pdlang_ext_new(cls, n, a, in_lets, out_lets);
 }
-/* The start of a patch's externals: a fresh runtime at the sample rate, 64-sample blocks, the whole heap, its state in
+/* The start of a patch's externals: a fresh runtime at the sample rate, 64-sample blocks, its heap table for the
+ * instances' heaps (pdlang_ext_heap), its state in
  * `bytes` at `block`, an address 16 divides, laid out for the counts `n`. A ctx module's pdlang_init calls this with its
  * `externals` block, a render-ABI module's pdlang_render with an array of its own (zero-initialised, 16-aligned), each of
  * the size the compiler's mirror of extrt_layout gives for the patch's counts, the counts a constant of the module
@@ -1583,31 +1637,53 @@ int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_co
     return start_state(block, bytes, n, (t_float)sr, 64, 0);
 }
 /* The runtime's entry-point ABI version, EXTRT_ABI: a function that does nothing, named `pdlang_extrt_abi_<EXTRT_ABI>`.
- * A compiled patch with externals calls `pdlang_extrt_abi_1` first in pdlang_init, so linking it with a runtime of another
- * version fails (`undefined reference to pdlang_extrt_abi_1`) instead of running entry points or pools that differ from
+ * A compiled patch with externals calls `pdlang_extrt_abi_2` first in pdlang_init, so linking it with a runtime of another
+ * version fails (`undefined reference to pdlang_extrt_abi_2`) instead of running entry points or pools that differ from
  * the ones the compiler emitted calls for. The number moves with any change to the signature or meaning of an entry point
  * a compiled patch calls. An entry point removed from the runtime needs no new number: a patch that calls it fails the
- * link naming it, and a patch that does not runs unchanged. */
+ * link naming it, and a patch that does not runs unchanged. In version 2 an instance's heap is the one pdlang_ext_heap
+ * gave it right before its pdlang_ext_new (none without that call), and the count `heap_bytes` holds only the heaps a
+ * patch keeps in its externals block. */
 #define EXTRT_ABI_NAME_(n) pdlang_extrt_abi_##n
 #define EXTRT_ABI_NAME(n) EXTRT_ABI_NAME_(n)
 void EXTRT_ABI_NAME(EXTRT_ABI)(void);
 void EXTRT_ABI_NAME(EXTRT_ABI)(void) {}
-/* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
- * `heap_ctor` and `heap_msg`. Called right after the start (pdlang_ext_start_block), before any class is set up. A patch
- * that needs more than the state's heap (the count `heap_bytes`) gets the whole heap, one post that
- * names both sizes, and one count in pdlang_ext_failed(): its allocations then fail by the heap-full rule above, not
- * silently. */
-void pdlang_ext_set_heap(unsigned bytes)
+/* The heap of the instance the next pdlang_ext_new creates: `bytes`, its descriptor's `heap_ctor` for its arguments plus
+ * `heap_msg`, which every allocation of its constructor, methods, dsp and perform comes from, and which no other
+ * instance's allocation reaches; one past it is the heap-full rule above. `mem` NULL: the next `bytes` (rounded up to
+ * 16) of the state's heap table (the count `heap_bytes`, the sum of the heaps a patch keeps in its externals block); else a block
+ * of its own of `bytes` (rounded down to 16) at `mem`, an address 16 divides (a heap of 1 KiB or more: the ctx's block
+ * `externals <class> <k> heap`). An instance given none has an empty heap. A heap past what is left of the table, or a block not at an
+ * address 16 divides, is one post and one count in pdlang_ext_failed(), and the instance gets an empty heap: its
+ * allocations then fail by the heap-full rule, not silently. Called right before that pdlang_ext_new; the
+ * introspection build's instances share its one heap whatever this call gives. */
+void pdlang_ext_heap(void *mem, unsigned bytes)
 {
+    size_t n = ((size_t)bytes + UNIT - 1) & ~(size_t)(UNIT - 1);
     if (REFUSED) return;
-    if (bytes > S.n.heap_bytes) {
-        say(1, "pdlang: the patch's externals need %u bytes of heap, the library holds %lu", bytes, (unsigned long)S.n.heap_bytes);
+    S.next_heap = 0; S.next_heap_bytes = 0;
+    if (!n) return;
+    if (!mem) {
+        if (n > S.n.heap_bytes - S.heap_carved) {
+            say(1, "pdlang: the patch's externals need %lu bytes of heap, the externals block holds %lu",
+                (unsigned long)(S.heap_carved + n), (unsigned long)S.n.heap_bytes);
+            S.failed++;
+            return;
+        }
+        S.next_heap = S.heap + S.heap_carved;
+        S.heap_carved += n;
+    } else if ((size_t)mem & (UNIT - 1)) {
+        say(1, "pdlang: the heap block of %u bytes is not at an address 16 divides", bytes);
         S.failed++;
+        return;
+    } else {
+        S.next_heap = (unsigned char *)mem;
+        n = bytes & ~(size_t)(UNIT - 1);   /* the block's own bytes: never past its end */
     }
-    heap_reset((size_t)bytes);
+    S.next_heap_bytes = n;
 }
 /* After pdlang_init: the number of failures since the start (a box not created, a let shape that differs, a dsp
- * method refused, a heap past the library's), each posted once; 0 when every external box runs. */
+ * method refused, a heap pdlang_ext_heap could not give), each posted once; 0 when every external box runs. */
 int pdlang_ext_failed(void) { return S.failed; }
 /* 1 when instance `inst` (pdlang_init numbers the external boxes from 0 in the order it creates them) does nothing:
  * not created, a let shape that differs, its dsp refused, or no such instance; its outputs stay zero */

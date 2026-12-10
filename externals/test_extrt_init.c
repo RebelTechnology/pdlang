@@ -7,7 +7,7 @@
  *   ./test_extrt_init fits | small | block | short
  *
  * The program makes the calls `pdlang_init` makes for a patch of one `bob~` (crates/pdlang-codegen/src/lower/unit/ext.rs
- * `emit_init`: pdlang_extrt_abi_1, pdlang_ext_start_block, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's
+ * `emit_init`: pdlang_extrt_abi_2, pdlang_ext_start_block, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's
  * lets, pdlang_ext_dsp), after the host's one call before pdlang_init, pdlang_ext_set_print, with the declarations the
  * header `-emit-header` writes for such a patch (no Pd header). The runtime starts on a block of the host's for counts:
  * bob~'s (those `-emit-header` writes for a patch of one bob~: its pools, and the thumbv7em symbol table and chain words),
@@ -29,7 +29,7 @@
 #include <stddef.h>
 
 /* the declarations of the header -emit-header writes for a patch with externals */
-void pdlang_extrt_abi_1(void);
+void pdlang_extrt_abi_2(void);
 int pdlang_ext_setup(void (*setup)(void));
 int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);
 int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);
@@ -81,7 +81,7 @@ static int init_bob(const char *in_lets, const char *out_lets, float *peak, void
     float *vecs[4] = {in0, in1, in2, out};
     int i, k;
     nlines = 0;
-    pdlang_extrt_abi_1();
+    pdlang_extrt_abi_2();
     *started = pdlang_ext_start_block(block, bytes, n, 48000);
     pdlang_ext_setup(bob_tilde_setup);
     k = pdlang_ext_new_floats("bob~", 0, 0, in_lets, out_lets);

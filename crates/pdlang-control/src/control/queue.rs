@@ -404,8 +404,10 @@ pub struct QExt {
     /// The let kinds the descriptor declares (`ExtClass::let_kinds`), which the constructor's lets must equal.
     pub in_lets: String,
     pub out_lets: String,
-    /// The bytes of the runtime's heap this instance may hold: the descriptor's `heap_ctor` for its creation arguments plus
-    /// its `heap_msg` cap. A message that needs more is dropped with one post (docs/DESIGN-compat.md `ext-heap-cap`).
+    /// The bytes of this instance's own heap (`ExtClass::instance_heap`): the descriptor's `heap_ctor` for its creation
+    /// arguments plus its `heap_msg` cap, which no other instance allocates from; a block of the ctx's own from 1 KiB
+    /// (`ExtClass::HEAP_BLOCK_MIN`). A message that needs more is dropped with one post (docs/DESIGN-compat.md
+    /// `ext-heap-cap`).
     pub heap: u32,
 }
 

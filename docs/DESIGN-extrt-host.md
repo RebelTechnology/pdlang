@@ -126,7 +126,8 @@ memory (the descriptor's `heap_ctor`, allocated by the constructor), which a hos
 ### 1.4 The link model
 
 - **The module imports the runtime.** A patch with externals calls `pdlang_ext_start` (since E4a `pdlang_ext_start_block`
-  in the ctx ABI, since E4b in the render ABI too, and `pdlang_ext_start` is gone), `pdlang_ext_set_heap`,
+  in the ctx ABI, since E4b in the render ABI too, and `pdlang_ext_start` is gone), `pdlang_ext_heap` (since E5, in place
+  of `pdlang_ext_set_heap`),
   `pdlang_ext_setup`, `pdlang_ext_new_floats`, `pdlang_ext_dsp`, `pdlang_ext_perform`, `pdlang_ext_call_f`,
   `pdlang_ext_set_systime`, `pdlang_ext_clock_take` and `pdlang_ext_clock_fire_f` (header.rs `EXT_IMPORTS`). The host
   calls `pdlang_ext_set_print`, `pdlang_ext_failed` and `pdlang_ext_inert` (header.rs `EXT_HOST_BLOCK`). None of these is
@@ -209,9 +210,10 @@ state of 1.3 plus at most 64 B (p1 4,224 B, p2 36,384 B, p3 5,744 B, p4 771,856 
   the target library's symbol, character and chain counts (256, 4,096, 160 native and wasm32; build.sh's arm 128, 1,024,
   24), a constant of the module (`[11 x i32]`, private: lifetime rule 1 forbids a global that changes, not a constant).
   `pdlang_init_blocks` calls `pdlang_ext_start_block(block, bytes, &counts, sr)` where it called `pdlang_ext_start(sr)`;
-  the render ABI, which has no blocks, kept `pdlang_ext_start` until E4b ("E4b, measured"). `pdlang_ext_set_heap` stays: the block's heap is the sum of
-  the instances' heaps rounded up to 16, and the call caps it at the sum, so a message past a descriptor's heap is dropped
-  at the byte it was before. `EXTRT_ABI` stays 1: no entry point a compiled patch calls changed its signature or meaning
+  the render ABI, which has no blocks, kept `pdlang_ext_start` until E4b ("E4b, measured"). `pdlang_ext_set_heap` stayed
+  until E5: the block's heap was the sum of the instances' heaps rounded up to 16, and the call capped it at the sum, so a
+  message past a descriptor's heap was dropped at the byte it was before (since E5 each instance has its own heap, "E5,
+  measured"; the record sizes here are E4a's, E5's header and instance are larger). `EXTRT_ABI` stayed 1 at E4a: no entry point a compiled patch calls changed its signature or meaning
   (`pdlang_ext_start_block` is E3's, in every runtime of ABI 1 since then), and a runtime of ABI 1 from before E3 lacks it,
   so the link fails naming `pdlang_ext_start_block`. The header gives `#define PDLANG_EXT_BLOCK <i>` and `#define
   PDLANG_EXT_COUNTS {...}` and declares `struct pdlang_ext_counts` with the start; E4b removed the `PDLANG_EXT_POOL_*`
@@ -231,6 +233,9 @@ instance of the constructor, method, `dsp` or `perform` in progress. An allocati
 allocation in a setup goes to `K`. One instance can then no longer exhaust another's heap, which is closer to the
 descriptor's per-class `heap_msg` cap than today's shared heap is. The ABI change is M1's, plus block-table entries per
 instance (additive).
+
+As built (E5): the heaps below 1 KiB are carved, in box order, from a heap table in the `externals` block, and
+`pdlang_ext_set_heap` is replaced by `pdlang_ext_heap(mem, bytes)` before each `new` ("E5, measured" in section 4).
 
 ### 2.4 Option M3: keep the static pools, size them per patch
 
@@ -378,7 +383,7 @@ Steps (each one outcome; the files it changes; its check):
 | E3 | The runtime lays out its per-ctx state in a block it is given, and refuses a block too small by name (done: `struct pdlang_ext_counts`, `size_t extrt_block_bytes(const struct pdlang_ext_counts *)` and `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *, double sr)`; a block shorter than its counts need posts `pdlang: the externals block is <n> bytes, the patch's counts need <m>`, one not at an address 16 divides `pdlang: the externals block is not at an address 16 divides`; "E3, measured" below) | `externals/extrt/extrt.c`, `externals/test_extrt_init.c` (new case) | a host-given block of `extrt_block_bytes(counts)` runs `bob~` with nothing posted; one 16 B smaller posts the block and its size and counts 1 in `pdlang_ext_failed()` |
 | E4a | The compiler emits the `externals` block (M1) and `pdlang_init` starts the runtime on it (done: "E4a, measured" below) | `crates/pdlang-control/src/control/ext.rs` (`ExtClass::extrt_counts`, `ExtrtCounts::block_bytes`: the counts and a mirror of `extrt_layout` per target), `crates/pdlang-codegen/src/lower/rt.rs` (`StateAlloc::alloc_own_block`), `crates/pdlang-codegen/src/lower/unit/ext.rs` (the block, the start), `crates/pdlang-codegen/src/lower/abi.rs` (its block-table entry), `crates/pdlang-driver/src/driver/header.rs` (`PDLANG_EXT_BLOCK`, `PDLANG_EXT_COUNTS`, the start's declaration), `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/USER-GUIDE.md` | the compiler's block size equals the runtime's `extrt_block_bytes` on native, wasm32 and thumbv7em for p1-p4 of 1.3 (p1, p2 in `make -C tests extlib`); a native host renders p1 flat and with placed blocks bit for bit equal (`make -C tests extlib`); the suite's externals rows, both externals legs and `plibpd-gate` pass; the hvcc-mode irdiff `differing=0` |
 | E4b | The static storage and the static pools go (done: `pdlang_ext_start(double)` removed; `extrt_state`, `extrt_defaults` and `pdlang_ext_reset` only in the introspection build, `-DEXTRT_DESCRIBE`; the render ABI starts on a private zeroed 16-aligned `[N x i8]` array of its module; the header's `PDLANG_EXT_POOL_*` lines and `build.sh --pools-from` gone, `--pools-from` a usage error; `ext_pool_check.sh` checks the symbols, their characters and the chain words, the rest information lines; `EXTRT_ABI` stays 1; "E4b, measured" below) | `externals/extrt/extrt.c`, `externals/test_extrt_*.c`, `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs` (`extrt_pools` folded into `extrt_counts`), `externals/build.sh`, `externals/ext_pool_check.sh`, `ci/run.sh` (the legs' tamper cases), `crates/pdlang-driver/src/driver/header.rs`, `tests/tools/extlib.sh`, `docs/DESIGN-externals.md` 1.1a, `docs/STATE-ABI.md`, `docs/USER-GUIDE.md` | arm `.bss` of `extrt.o` under 2,048 B (`K`, the builtin symbols, the hooks, `extrt_refused`): 1,380 B, checked by `make -C tests extlib`; the suite's externals rows, both externals legs and `plibpd-gate` pass |
-| E5 | Each instance heap of 1 KiB or more is a block of its own (M2) | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `externals/extrt/extrt.c` (a heap per instance), `docs/STATE-ABI.md` | p4's block table lists a heap block of 768,080 B and an `externals` block of about 3.7 KB; `pel_s_comb_rev` renders the same with that block placed apart; the `ext-heap-cap` probe posts and drops as before |
+| E5 | Each instance heap of 1 KiB or more is a block of its own (M2) (done: a heap per instance; `void pdlang_ext_heap(void *mem, unsigned bytes)` names the next `new`'s heap, a block or a carve of the externals block's heap table; `pdlang_ext_set_heap` removed; `EXTRT_ABI` 2; the header's `PDLANG_EXT_HEAP_BLOCKS` and a line per heap block; "E5, measured" below) | `externals/extrt/extrt.c`, `externals/test_extrt_*.c` (`test_extrt_heap.c` new), `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `crates/pdlang-driver/src/driver/header.rs`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/USER-GUIDE.md`, `docs/DESIGN-externals.md`, `docs/DESIGN-compat.md` | p4's thumbv7em block table lists a heap block of 768,080 B and an `externals` block of 3,824 B; `p259g_two_boxes` renders the same flat and with its two `choice` heap blocks placed apart (`make -C tests extlib`); the `ext-heap-cap` probe posts and drops as before |
 | E6 | Two ctxs with externals run in one process: every `pdlang_ext_*` call after the start passes the block (the current-state pointer of 2.6) | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
 | E7 | Measured: the runtime as bitcode linked into a module works on each target (done: "E7, measured" below) | `research/extrt-embed/` | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |
 | E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1.gensym`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
@@ -406,7 +411,7 @@ lays out for the `-D` values as counts, so a compiled patch's calls are unchange
 reads its table's count. A block shorter than `extrt_block_bytes(&counts)` is refused: one post, `pdlang: the externals
 block is <n> bytes, the patch's counts need <m>` (one not at an address 16 divides: `pdlang: the externals block is not
 at an address 16 divides`), `pdlang_ext_failed()` 1, and the state is `extrt_refused`, a header with no tables, on which
-`pdlang_ext_setup`, `pdlang_ext_new` and `pdlang_ext_set_heap` do nothing and every instance is inert; nothing is written
+`pdlang_ext_setup`, `pdlang_ext_new` and `pdlang_ext_heap` do nothing and every instance is inert; nothing is written
 to the block. A block that fits is zeroed up to `extrt_block_bytes`, as the static state was before each start.
 
 - **The host's hooks.** `pdlang_ext_set_print` and `pdlang_ext_hooks` set process-wide hooks, outside every state, as `K`
@@ -541,3 +546,64 @@ then `arm-none-eabi-size -A <dir>/obj/extrt.o` and `arm-none-eabi-nm -S`:
   comparisons=4274 differing=0`). The ctx-ABI builds the irdiff compares already called `pdlang_ext_start_block`, and its
   suite rows use only the driver kinds, so the render ABI's new array is not among them. The suite's externals rows
   (`check: 344 passed, 0 failed`), `cyclone-ext`, `else-ext` and `plibpd-gate` pass.
+
+### E5, measured
+
+Each instance has a heap of its own (`struct xheap` in its record), and an allocation goes to the heap of `frame_inst()`;
+a setup's allocation goes to `K` as before, and the introspection build (`pdlang_ext_reset`) keeps one heap its instances
+share. `pdlang_init` calls `pdlang_ext_heap(mem, bytes)` before each box's `pdlang_ext_new_floats` when the box has a heap
+(its descriptor's `heap_ctor` for its arguments plus `heap_msg`, rounded up to 16):
+
+- **A heap of 1 KiB or more** (`HEAP_BLOCK_MIN`, the ctx's own rule for a block of its own) is a block of the block table,
+  `StateAlloc::alloc_own_block`, named `externals <class> <k> heap` with `k` the box's instance number, its access SAMPLE
+  for a unit or mixed class and CONTROL for a control class; `mem` is the block. The render ABI, which has no blocks, gives
+  it a private zeroed 16-aligned `[n x i8]` array of the module, `ext.heap<k>`.
+- **A smaller heap** is carved, in box order, from the `externals` block's heap table (`mem` NULL), whose count
+  `heap_bytes` is the sum of these heaps, at least 16. A host that started the runtime on counts of its own with a table
+  too small gets the post `pdlang: the patch's externals need <n> bytes of heap, the externals block holds <m>` and a count
+  in `pdlang_ext_failed()`, and that instance no heap (each of its allocations is dropped as a full heap's). A `mem` not at
+  an address 16 divides posts `pdlang: the heap block of <n> bytes is not at an address 16 divides` and is counted the same.
+
+`-emit-header` lists each heap block with its index (` *   block <i> \`externals <class> <k> heap\`` and
+`#define PDLANG_EXT_HEAP_BLOCKS <n>`), and declares `pdlang_ext_heap` when the patch has one.
+
+**p4, before and after** (`pel_s_comb_rev`, ELSE's `comb.rev~`; `ci/container.sh run <pdlang> -c pel_s_comb_rev.pd -o x.o
+--ext-path=<desc> [--target=thumbv7em-none-eabihf] -emit-header=p4.h` with `<desc>` the patch's pdlang-else descriptors,
+at the base and at this step):
+
+| Block (thumbv7em) | Before | After |
+|---|---|---|
+| 0 `hot` | 2,160 B | 2,176 B |
+| 1 `externals` | 771,856 B | 3,824 B |
+| 2 `externals comb.rev~ 0 heap` (SAMPLE) | (none) | 768,080 B |
+
+Natively the `externals` block goes from 781,248 B to 13,248 B plus the same 768,080 B heap block. The hot block grows by
+the new block's base-pointer word; the `externals` block is 2.3's 3,712 B plus the larger records below and a 16 B heap
+table (thumbv7em counts `{16,144,1,4,1,4,6,1,128,1024,24}`). The 3,824 B fit an OWL's fast RAM; the heap block is the
+host's to put in SDRAM.
+
+- **The records.** The header is 320 B on x86-64 and 208 B on wasm32 and thumbv7em (288 and 192 before), the instance
+  120 and 80 B (88 and 64): each holds a heap (base, limit, used, free list). `ExtrtCounts::block_bytes` mirrors them and
+  `make -C tests extlib` checks the compiler's block equals `extrt_block_bytes` on the three targets (p250: 15,008,
+  9,968 and 4,272 B; p259g: 14,096, 9,344 and 3,648 B). The arm `extrt.o`'s `.bss` is 1,396 B (`.bss.extrt_refused`
+  208 B, the header's size; the rest as E4b).
+- **`pdlang_ext_set_heap` goes, `EXTRT_ABI` is 2.** One cap over a shared heap has no meaning when each instance has its
+  own: the heap a `new` takes is given per instance, which `pdlang_ext_heap` does. Two entry points a compiled patch
+  relies on changed meaning, `pdlang_ext_new` (the instance's heap is the pending one, with none it allocates nothing) and
+  the `heap_bytes` count (the table of small heaps, not every heap), so a patch of ABI 1 run on this runtime would start
+  every instance without a heap. The version symbol is `pdlang_extrt_abi_2`, and a patch of either version linked with a
+  runtime of the other fails naming the symbol (`make -C tests extlib`, the runtime built `-DEXTRT_ABI=1`). The
+  descriptors' `pd ... extrt 1` line is the introspection build's version, which this step leaves as it was (one shared
+  heap, the same measures), so it stays 1 and no descriptor is regenerated.
+- **The cap.** `test_extrt_heap.c` gives two instances 256 B carves, one a 4,096 B block and one no heap: each allocates
+  only in its own, the first's overflow posts `pdlang: eat heap full (100 bytes requested), message dropped` with the
+  second's heap untouched, and the one without a heap allocates nothing. `p259z_heap_cap` (`ext-heap-cap`) posts and drops
+  as before, its `choice` heap now a block.
+- **Placed apart.** `make -C tests extlib` renders `p259g_two_boxes` (two `choice` boxes, block 2 and block 3 of
+  16,400 B each) flat and with each block placed apart by `pdlang_init_blocks`: equal.
+- **Output.** `harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
+  comparisons=3314 differing=0`). `libpd`: `comparisons=5825 identical=5769 differing=56` (suite: `rows=2140
+  comparisons=4280 differing=56`), the 56 the `drv` and `arm` kinds of 28 suite rows, each holding a C external
+  (`--tag --sel 'bob~|choice|lrshift~|loop~'`: `own` for all 28, `loop~` the extpath descriptor's): their IR names
+  `pdlang_extrt_abi_2` and, with a heap, calls `pdlang_ext_heap`. The suite's externals rows (`check: 344 passed,
+  0 failed`), `cyclone-ext`, `else-ext` and `plibpd-gate` pass.

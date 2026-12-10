@@ -6,16 +6,17 @@
 # 1. The classes `externals/build.sh classes` prints are the descriptors of externals/descriptors/.
 # 2. Each library built the externals runtime and every one of those classes (an `ok` line each in its classes.txt, no `fail`).
 # 3. The runtime's own formatter (extrt.c under -DEXTRT_NO_STDIO, the arm build's) equals the host's vsnprintf, and
-#    pdlang_ext_set_heap past the pool posts once and is counted (externals/test_extrt_fmt.c, compiled with $CC).
-#    Three starts in one process give one output, a class setup's table kept in the setup pool and a constructor's heap
-#    of 160,000 B (externals/test_extrt_keep.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
+#    an instance heap past the externals block's heap table posts once and is counted (externals/test_extrt_fmt.c,
+#    compiled with $CC). Three starts in one process give one output, a class setup's table kept in the setup pool and a
+#    constructor's heap of 160,000 B (externals/test_extrt_keep.c). Each instance allocates from its own heap and from
+#    no other's (externals/test_extrt_heap.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
 #    on the native library's runtime, started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
 #    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook
 #    pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert. A block of exactly
 #    extrt_block_bytes(counts) runs bob~ and nothing past it is written; a block 16 bytes smaller is refused with one
 #    post naming the block's size and the size needed, pdlang_ext_failed() is 1, and nothing is written to it.
-#    The same calls, which begin with pdlang_extrt_abi_1 as pdlang_init's do, fail to link with a runtime of another ABI
-#    version (built -DEXTRT_ABI=0), the linker naming pdlang_extrt_abi_1. `externals/build.sh --pools-from`, an option
+#    The same calls, which begin with pdlang_extrt_abi_2 as pdlang_init's do, fail to link with a runtime of another ABI
+#    version (built -DEXTRT_ABI=1), the linker naming pdlang_extrt_abi_2. `externals/build.sh --pools-from`, an option
 #    the library no longer has, is a usage error (exit 2) naming the patch's externals block.
 # 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
 #    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and its runtime object holds no
@@ -24,8 +25,10 @@
 # 5. The built-in classes fit the arm caps no descriptor bounds (externals/ext_pool_check.sh: the symbols, their
 #    characters, the chain words of one instance), and the check's --self-test (a cap one below its use) fails naming it.
 # 6. A compiled patch's `externals` block (its -emit-header's PDLANG_EXT_BLOCK) is the runtime's extrt_block_bytes of the
-#    header's PDLANG_EXT_COUNTS on native, wasm32 and thumbv7em, for p250_e_lrshiftbob and p259g_two_boxes.
-# 7. p250_e_lrshiftbob renders bit for bit the same on one allocation (pdlang_init) and on placed blocks (pdlang_init_blocks).
+#    header's PDLANG_EXT_COUNTS on native, wasm32 and thumbv7em, for p250_e_lrshiftbob and p259g_two_boxes, and each
+#    heap block (PDLANG_EXT_HEAP_BLOCKS: p259g_two_boxes's two `choice`) is the heap the runtime takes for its instance.
+# 7. p250_e_lrshiftbob and p259g_two_boxes (whose two heaps are blocks of their own) render bit for bit the same on one
+#    allocation (pdlang_init) and on placed blocks (pdlang_init_blocks).
 #
 # The rows' own audio (native, wasm32 under wasmtime, the thumbv7em link and its header) is judged by the
 # `-extlib`, `-extlib-wasm32` and `-extlib-thumbv7em` rows of cases/externals.mk.
@@ -75,15 +78,21 @@ done
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_fmt" "$ext/test_extrt_fmt.c" -lm > "$w/test_extrt_fmt.cc.log" 2>&1 \
   || { cat "$w/test_extrt_fmt.cc.log"; fail "externals/test_extrt_fmt.c does not compile"; }
 "$w/test_extrt_fmt" > "$w/test_extrt_fmt.log" 2>&1 \
-  || { tail -n 45 "$w/test_extrt_fmt.log"; fail "the runtime's formatter differs from vsnprintf, or set_heap past the pool is not posted and counted ($w/test_extrt_fmt.log)"; }
+  || { tail -n 45 "$w/test_extrt_fmt.log"; fail "the runtime's formatter differs from vsnprintf, or an instance heap past the heap table is not posted and counted ($w/test_extrt_fmt.log)"; }
 tail -n 2 "$w/test_extrt_fmt.log"
-ok "the runtime's formatter (-DEXTRT_NO_STDIO) equals vsnprintf, set_heap past the pool is posted and counted"
+ok "the runtime's formatter (-DEXTRT_NO_STDIO) equals vsnprintf, an instance heap past the heap table is posted and counted"
 "${CC:-cc}" -O1 -I "$ext/include" -DEXTRT_KEEP_BYTES=33792 -DMAX_KEEP=4 -o "$w/test_extrt_keep" "$ext/test_extrt_keep.c" -lm \
   > "$w/test_extrt_keep.cc.log" 2>&1 || { cat "$w/test_extrt_keep.cc.log"; fail "externals/test_extrt_keep.c does not compile"; }
 "$w/test_extrt_keep" > "$w/test_extrt_keep.log" 2>&1 \
   || { grep -v '^ok' "$w/test_extrt_keep.log"; fail "a setup's table is not kept across starts, or a 160,000-byte heap fails ($w/test_extrt_keep.log)"; }
 tail -n 1 "$w/test_extrt_keep.log"
 ok "three starts in one process give one output: a setup's cached table is kept, a setup's repeated allocation gets its block again, a 160,000-byte heap holds"
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_heap" "$ext/test_extrt_heap.c" -lm \
+  > "$w/test_extrt_heap.cc.log" 2>&1 || { cat "$w/test_extrt_heap.cc.log"; fail "externals/test_extrt_heap.c does not compile"; }
+"$w/test_extrt_heap" > "$w/test_extrt_heap.log" 2>&1 \
+  || { grep -v '^ok' "$w/test_extrt_heap.log"; fail "an instance allocates from another's heap, or its own heap does not serve it ($w/test_extrt_heap.log)"; }
+tail -n 1 "$w/test_extrt_heap.log"
+ok "each instance allocates from its own heap (the externals block's heap table, or a block of its own) and from no other's"
 
 # pdlang_init's calls for a bob~ box on the native library's runtime (its obj/extrt.o), each start on a block of the host's
 "${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/bob~.c" -o "$w/init_bob.o" > "$w/test_extrt_init.cc.log" 2>&1 \
@@ -106,17 +115,17 @@ for v in block short; do
 done
 ok "pdlang_init's calls on a host's block of extrt_block_bytes(counts) post nothing and fail nothing; on one 16 bytes smaller the block is refused with one post, counted, nothing written"
 
-# A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_1 first, as pdlang_init of a patch with
-# externals does, so its link with a runtime built -DEXTRT_ABI=0 (which defines pdlang_extrt_abi_0 only) fails naming it.
-"${CC:-cc}" -std=c99 -O1 -I "$ext/include" -DEXTRT_ABI=0 -c "$ext/extrt/extrt.c" -o "$w/init_extrt_abi0.o" \
-  > "$w/test_extrt_abi0.cc.log" 2>&1 || { cat "$w/test_extrt_abi0.cc.log"; fail "externals/extrt/extrt.c -DEXTRT_ABI=0 does not compile"; }
-"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_abi0" "$ext/test_extrt_init.c" "$w/init_extrt_abi0.o" "$w/init_bob.o" -lm \
-  > "$w/test_extrt_abi0.ld.log" 2>&1
+# A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_2 first, as pdlang_init of a patch with
+# externals does, so its link with a runtime built -DEXTRT_ABI=1 (which defines pdlang_extrt_abi_1 only) fails naming it.
+"${CC:-cc}" -std=c99 -O1 -I "$ext/include" -DEXTRT_ABI=1 -c "$ext/extrt/extrt.c" -o "$w/init_extrt_abi1.o" \
+  > "$w/test_extrt_abi1.cc.log" 2>&1 || { cat "$w/test_extrt_abi1.cc.log"; fail "externals/extrt/extrt.c -DEXTRT_ABI=1 does not compile"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_abi1" "$ext/test_extrt_init.c" "$w/init_extrt_abi1.o" "$w/init_bob.o" -lm \
+  > "$w/test_extrt_abi1.ld.log" 2>&1
 rc=$?
-[ "$rc" != 0 ] && grep -q 'pdlang_extrt_abi_1' "$w/test_extrt_abi0.ld.log" \
-  || { cat "$w/test_extrt_abi0.ld.log"; fail "linking a patch's calls with a runtime built -DEXTRT_ABI=0 gave exit $rc, not a failure naming pdlang_extrt_abi_1"; }
-grep -m 1 'pdlang_extrt_abi_1' "$w/test_extrt_abi0.ld.log"
-ok "a runtime of another ABI version (-DEXTRT_ABI=0) does not link with a patch's calls: the linker names pdlang_extrt_abi_1"
+[ "$rc" != 0 ] && grep -q 'pdlang_extrt_abi_2' "$w/test_extrt_abi1.ld.log" \
+  || { cat "$w/test_extrt_abi1.ld.log"; fail "linking a patch's calls with a runtime built -DEXTRT_ABI=1 gave exit $rc, not a failure naming pdlang_extrt_abi_2"; }
+grep -m 1 'pdlang_extrt_abi_2' "$w/test_extrt_abi1.ld.log"
+ok "a runtime of another ABI version (-DEXTRT_ABI=1) does not link with a patch's calls: the linker names pdlang_extrt_abi_2"
 
 # The library has no per-patch pools: an old `--pools-from` is a usage error naming what replaced it.
 printf '%s\n' '/* a header */' > "$w/old_pools.h"
@@ -237,13 +246,32 @@ for p in p250_e_lrshiftbob p259g_two_boxes; do
     [ "$rt" = "$size" ] \
       || fail "$p ($t): the compiler's externals block is $size bytes (block $i of $b/$p.$t.h, counts {$counts}), the runtime's extrt_block_bytes $rt"
     echo "extlib: $p $t: externals block $i = $size B, the runtime's extrt_block_bytes {$counts} = $rt B"
+    # each heap block (the header's ` *   block <i> `externals <class> <k> heap`` lines) is the bytes the runtime takes
+    # as that instance's heap: its descriptor's heap_ctor (a `const`) plus heap_msg, rounded up to 16
+    nheap=$(sed -n 's/^#define PDLANG_EXT_HEAP_BLOCKS \([0-9][0-9]*\)$/\1/p' "$b/$p.$t.h")
+    sed -n 's/^ \*   block \([0-9][0-9]*\) `externals \([^ ]*\) [0-9][0-9]* heap`.*/\1 \2/p' "$b/$p.$t.h" > "$b/$p.$t.heaps"
+    [ "${nheap:-0}" = "$(wc -l < "$b/$p.$t.heaps" | tr -d ' ')" ] \
+      || fail "$p ($t): PDLANG_EXT_HEAP_BLOCKS ${nheap:-(none)} is not the header's $(wc -l < "$b/$p.$t.heaps") heap block lines ($b/$p.$t.h)"
+    while read -r hi hc; do
+      d=$ext/descriptors/$hc.desc
+      hctor=$(sed -n 's/^heap_ctor *const \([0-9][0-9]*\)$/\1/p' "$d")
+      hmsg=$(sed -n 's/^heap_msg *\([0-9][0-9]*\)$/\1/p' "$d")
+      [ -n "$hctor" ] && [ -n "$hmsg" ] || fail "$p ($t): no constant heap_ctor and heap_msg in $d"
+      want=$(( (hctor + hmsg + 15) / 16 * 16 ))
+      hsize=$(sed -n "s/^#define PDLANG_BLOCK_${hi}_SIZE \([0-9][0-9]*\)$/\1/p" "$b/$p.$t.h")
+      [ "$hsize" = "$want" ] && [ "$want" -ge 1024 ] \
+        || fail "$p ($t): the heap block $hi of $hc is ${hsize:-(none)} bytes, its heap $hctor + $hmsg rounded to 16 is $want (from 1,024 a block)"
+      echo "extlib: $p $t: heap block $hi ($hc) = $hsize B, heap_ctor $hctor + heap_msg $hmsg"
+    done < "$b/$p.$t.heaps"
   done
 done
-ok "the compiler's externals block is the runtime's extrt_block_bytes of its counts, native, wasm32 and thumbv7em"
+[ -s "$b/p259g_two_boxes.thumbv7em.heaps" ] && [ "$(wc -l < "$b/p259g_two_boxes.thumbv7em.heaps" | tr -d ' ')" = 2 ] \
+  || fail "p259g_two_boxes (thumbv7em): not two heap blocks ($b/p259g_two_boxes.thumbv7em.h)"
+ok "the compiler's externals block is the runtime's extrt_block_bytes of its counts, and each heap block the heap the runtime takes, native, wasm32 and thumbv7em"
 
-# 7. A native host renders p250_e_lrshiftbob (lrshift~, bob~) with pdlang_init on one allocation of pdlang_ctx_size()
-# bytes and with pdlang_init_blocks on one aligned_alloc per block, each filled with 0xA5 first: the same samples bit for
-# bit, nothing failed, and the output is not silent.
+# 7. A native host renders p250_e_lrshiftbob (lrshift~, bob~) and p259g_two_boxes (two choice, each heap a block of its
+# own) with pdlang_init on one allocation of pdlang_ctx_size() bytes and with pdlang_init_blocks on one aligned_alloc per
+# block, each filled with 0xA5 first: the same samples bit for bit, nothing failed, and the output is not silent.
 cat > "$b/host.c" <<'EOF'
 /* host.c flat|placed <out.f32>: 750 blocks of 64 frames of the patch at 48 kHz, left then right per block */
 #include <stdio.h>
@@ -251,6 +279,11 @@ cat > "$b/host.c" <<'EOF'
 #include <string.h>
 #include "pdlang.h"
 int pdlang_ext_failed(void);
+/* a [print] of a control external's patch (the runtime's posts), dropped: the check compares audio */
+void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n)
+{
+    (void)ctx; (void)label; (void)ts_samples; (void)atoms; (void)n;
+}
 int main(int argc, char **argv)
 {
     void *blocks[64], *ctx;
@@ -287,17 +320,20 @@ int main(int argc, char **argv)
     return loud ? 0 : 3;
 }
 EOF
-p=p250_e_lrshiftbob
-"${CC:-cc}" -O1 -I "$root/include" -o "$b/host_$p" "$b/host.c" "$b/$p.native.o" "$lib/native/libpdlang_ext.a" -lm > "$b/host.cc.log" 2>&1 \
-  || { cat "$b/host.cc.log"; fail "the flat / placed host of $p does not link"; }
-for v in flat placed; do
-  "$b/host_$p" "$v" "$b/$p.$v.f32" > "$b/host_$v.log" 2>&1 \
-    || { cat "$b/host_$v.log"; fail "$p rendered with pdlang_init$([ $v = placed ] && echo _blocks) failed or was silent ($b/host_$v.log)"; }
+for p in p250_e_lrshiftbob p259g_two_boxes; do
+  "${CC:-cc}" -O1 -I "$root/include" -o "$b/host_$p" "$b/host.c" "$b/$p.native.o" "$lib/native/libpdlang_ext.a" -lm > "$b/host_$p.cc.log" 2>&1 \
+    || { cat "$b/host_$p.cc.log"; fail "the flat / placed host of $p does not link"; }
+  for v in flat placed; do
+    "$b/host_$p" "$v" "$b/$p.$v.f32" > "$b/host_$p.$v.log" 2>&1 \
+      || { cat "$b/host_$p.$v.log"; fail "$p rendered with pdlang_init$([ $v = placed ] && echo _blocks) failed or was silent ($b/host_$p.$v.log)"; }
+  done
+  grep '^block' "$b/host_$p.placed.log" | sed 's/^/extlib: '"$p"' placed: /'
+  cmp -s "$b/$p.flat.f32" "$b/$p.placed.f32" \
+    || fail "$p renders differently with pdlang_init (flat) and pdlang_init_blocks (a block per allocation): $b/$p.flat.f32 $b/$p.placed.f32"
+  echo "extlib: $p: flat and placed renders equal, $(wc -c < "$b/$p.flat.f32") B each"
+  ok "$p renders bit for bit the same with pdlang_init (one allocation) and pdlang_init_blocks (an aligned_alloc per block)"
 done
-grep '^block' "$b/host_placed.log" | sed 's/^/extlib: '"$p"' placed: /'
-cmp -s "$b/$p.flat.f32" "$b/$p.placed.f32" \
-  || fail "$p renders differently with pdlang_init (flat) and pdlang_init_blocks (a block per allocation): $b/$p.flat.f32 $b/$p.placed.f32"
-echo "extlib: $p: flat and placed renders equal, $(wc -c < "$b/$p.flat.f32") B each"
-ok "$p renders bit for bit the same with pdlang_init (one allocation) and pdlang_init_blocks (an aligned_alloc per block)"
+grep -q '^block [0-9]* externals choice 1 heap 16400 B$' "$b/host_p259g_two_boxes.placed.log" \
+  || fail "p259g_two_boxes placed: no heap block of its own for its second choice ($b/host_p259g_two_boxes.placed.log)"
 
 echo "extlib: $nchecks passed, 0 failed"

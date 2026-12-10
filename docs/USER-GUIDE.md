@@ -339,9 +339,9 @@ for the target, and leaves it out), and runs in the build container: `ci/contain
 The header of a patch with externals has a comment block that names each class and its setup symbol and says which library
 to link, and declares the `pdlang_ext_*` entry points and setup functions the object imports (they stay out of `pdlang.h`:
 only a patch with externals links that library); a patch without externals gets no such block.
-The object also imports `pdlang_extrt_abi_1`, which only a runtime of the compiler's own entry-point version defines:
+The object also imports `pdlang_extrt_abi_2`, which only a runtime of the compiler's own entry-point version defines:
 build the library from the pdlang checkout of the compiler, since a library whose runtime has another version fails the
-link with `undefined reference to pdlang_extrt_abi_1` (a patch without externals does not reference it).
+link with `undefined reference to pdlang_extrt_abi_2` (a patch without externals does not reference it).
 
 Link the library after the object, with your host as in the previous section. The patch is compiled for the same target:
 
@@ -376,10 +376,27 @@ made but not run. Measured sizes and the soft-double calls the library makes on 
 What a host must know:
 
 - **The runtime's state is a block of the ctx.** A patch with externals has a block named `externals` in its block table,
-  sized for its external boxes (a few KB for most patches: 4,224 B for `lrshift~` and `bob~` on thumbv7em, 14,912 B
-  natively; 771,856 B on thumbv7em for ELSE's `comb.rev~` with its delay memory), which the host allocates like any other
-  block (or which `pdlang_ctx_size()` includes in the flat form), and `pdlang_init` starts the runtime on it. The header
-  gives its index, `PDLANG_EXT_BLOCK` ([STATE-ABI.md](STATE-ABI.md) "C externals as units").
+  sized for its external boxes (a few KB: 4,272 B for `lrshift~` and `bob~` on thumbv7em, 15,008 B natively; 3,824 B on
+  thumbv7em for ELSE's `comb.rev~`), which the host allocates like any other block (or which `pdlang_ctx_size()` includes
+  in the flat form), and `pdlang_init` starts the runtime on it. The header gives its index, `PDLANG_EXT_BLOCK`
+  ([STATE-ABI.md](STATE-ABI.md) "C externals as units").
+- **A large heap is a block you can place.** Each box whose heap (its descriptor's `heap_ctor` plus `heap_msg`) is 1 KiB
+  or more has a block of its own, named `externals <class> <k> heap` (`k` the box's number among the external boxes):
+  `comb.rev~`'s delay memory is a block of 768,080 B, `choice`'s templates one of 16,400 B. With `pdlang_init_blocks` the
+  host puts it where it likes, e.g. the delay memory in SDRAM and the rest of the ctx in fast RAM:
+
+  ```c
+  for (int i = 0; i < PDLANG_NUM_BLOCKS; i++) {
+      pdlang_block_info_t bi;
+      pdlang_block_info(i, &bi);
+      int heap = strncmp(bi.name, "externals ", 10) == 0 && strstr(bi.name, " heap") != NULL;
+      blocks[i] = heap ? sdram_alloc(bi.size, bi.align) : sram_alloc(bi.size, bi.align);
+  }
+  pdlang_init_blocks(blocks, sr);
+  ```
+
+  The header lists these blocks with their indices (`PDLANG_EXT_HEAP_BLOCKS` and a comment line each). A box allocates
+  only from its own heap: one box cannot fill another's.
 - **One ctx with externals per process.** The runtime keeps one current state, the block the last `pdlang_init` started it
   on, and it keeps the addresses of the vectors it was given: two ctxs with externals (two patches, or one patch twice)
   cannot run at once, and the ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) "C externals
@@ -411,7 +428,7 @@ What a host must know:
   a zeroed 16-byte-aligned array of the render ABI's module, both laid out from the counts the compiler writes into the
   patch (the header gives them as `PDLANG_EXT_COUNTS` and the block's size as `PDLANG_EXT_BLOCK`; [STATE-ABI.md](STATE-ABI.md)
   "C externals as units"). The library's own static storage is the setup pool class setups allocate from and a few words:
-  the arm `extrt.o`'s `.bss` is 1,380 B, which `make -C tests extlib` checks is under 2,048 B. No library build depends on
+  the arm `extrt.o`'s `.bss` is 1,396 B, which `make -C tests extlib` checks is under 2,048 B. No library build depends on
   the patch: `build.sh` has no option that sizes the runtime for one (an old `--pools-from` is a usage error).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
