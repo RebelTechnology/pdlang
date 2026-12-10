@@ -482,7 +482,8 @@ fn a_delwrite_with_no_reader_keeps_its_error() {
 }
 
 /// An ELSE `message` fed into its right inlet inside an abstraction, listed after a first refusal elsewhere (the root
-/// canvas's fed `[lop~ foo]`), is refused with its own reason, as at the root, not as a class vanilla Pd lacks.
+/// canvas's fed `[lop~ foo]`), is refused with its own reason, as at the root, not as a class vanilla Pd lacks. The
+/// abstraction's `value` box takes its patch to the run-time queue, whose class check finds the `message`.
 #[test]
 fn a_refused_else_message_in_an_abstraction_keeps_its_reason_after_a_first_error() {
     let d = Dir::new("elsemsg");
@@ -494,14 +495,14 @@ fn a_refused_else_message_in_an_abstraction_keeps_its_reason_after_a_first_error
     d.write(
         "pall_emabs.pd",
         "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 1;\n#X obj 20 80 else/message 5;\n\
-         #X obj 20 110 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 1;\n#X connect 0 0 2 0;\n\
-         #X connect 2 0 3 0;\n",
+         #X obj 20 110 v pall_emv;\n#X obj 20 140 print b;\n#X connect 0 0 1 0;\n#X connect 1 0 2 1;\n\
+         #X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n",
     );
     for mode in MODES {
         let (rc, err) = compile(&d, &[mode, "-ferror-limit=0"], "pall_em.pd");
         assert_eq!(rc, EXIT_ERROR, "{}", mode);
         assert!(
-            err.contains("pall_em.pd:3:14: error: lop~ (object 1) cutoff arg is not a number"),
+            err.starts_with("pall_em.pd:3:14: error: `lop~` (object 1): `lop~` creation arg 1 is not a number"),
             "{}: {}",
             mode,
             err
