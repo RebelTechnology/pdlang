@@ -10,8 +10,8 @@
 #   4. control: the two objects with the runtime in no group: the link fails on a duplicate `gensym` as in 3.
 # Each with the one group for the whole runtime (`group`: extrt_group --comdat pdlang_extrt_<N>, native and arm also
 # --sections) and with a group per definition (`each`: --comdat-each pdlang_extrt_<N>), the form that keeps
-# --gc-sections working (arm.sh). Mach-O is not tested: the image has no Mach-O linker or SDK, and LLVM refuses a
-# COMDAT for a Mach-O target.
+# --gc-sections working (arm.sh). Mach-O links are not tested (the image has no Mach-O linker or SDK); the last step
+# emits the grouped runtime for x86_64-apple-macosx, which LLVM refuses.
 #
 #   ci/container.sh run sh research/extrt-embed/comdat.sh $SCRATCH_DIR/t_pdlang/release/pdlang
 #
@@ -112,3 +112,7 @@ for t in native arm wasm32; do
     done
   done
 done
+
+echo "=== Mach-O: the native runtime's bitcode in its group, emitted for x86_64-apple-macosx"
+"$LLVM/llc" -mtriple=x86_64-apple-macosx -filetype=obj "$W/native/rt.group.1.bc" -o "$W/macho.o" 2>&1 | grep -m1 'LLVM ERROR'
+echo "llc for Mach-O: $([ -s "$W/macho.o" ] && echo 'an object' || echo 'no object')"
