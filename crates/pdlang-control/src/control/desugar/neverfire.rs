@@ -177,9 +177,12 @@ fn chains(p: &Patch, members: &HashSet<usize>) -> Vec<Vec<usize>> {
     out
 }
 
-/// Does the class check refuse `n` in `p`?
+/// Does the class check refuse `n` in `p`? A fed `listbox` the pd modes lower (`lower_pd_list_atoms`) counts as
+/// refused too: a chain holding one that never fires is dropped with its warning, as it was while the class check
+/// refused every `listbox` (Pd's `extra/output~.pd` `pd color`).
 fn refused(p: &Patch, n: &Node) -> bool {
     super::super::classes::check_node_class(p, n, true, false).is_err()
+        || super::super::host::is_pd_listbox(n)
 }
 
 /// The chains of `members` worth dropping: some connection touches the chain and some member is refused, or, with

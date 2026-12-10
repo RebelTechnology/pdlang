@@ -2885,6 +2885,9 @@ impl<'a> Sim<'a> {
         if self.prim(n, inlet, msg, cur, ops, depth)? {
             return Ok(());
         }
+        if super::host::is_pd_listbox(n) {
+            return self.pd_listbox(n, inlet, msg, cur, ops, depth);
+        }
         if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
             return self.send_embedded_read(n, node, rd, cur, ops, depth);
         }
@@ -4730,6 +4733,58 @@ impl<'a> Sim<'a> {
             return Ok(());
         }
         self.emit(node, 0, &sym_msg(out), cur, ops, depth)
+    }
+
+    /// A fed `listbox` (`desugar::lower_pd_list_atoms`; src/g_text.c `gatom_*` at f009fd8d): the stored list starts
+    /// empty (a saved box keeps no value). A bang or an empty list outputs it (`gatom_bang`: `outlet_list` of the
+    /// stored atoms, a bang when there are none); a float, a `symbol` message or a non-empty list stores its atoms
+    /// (`gatom_set`) and outputs them (`gatom_float`, `gatom_symbol`, `gatom_list`); `set` stores its atoms without
+    /// output (with none it empties the box). Any other selector (Pd's `gatom: no method for '<sel>'` post, the class
+    /// has no anything method), `param`, and a `symbol` / `float` message of another atom type are refused
+    /// ([`super::host::PD_LISTBOX_MSG_REFUSAL`]).
+    fn pd_listbox(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        use super::host::{listbox_err, PD_LISTBOX_MSG_REFUSAL};
+        if inlet != 0 {
+            return Err(listbox_err(n, &format!("`listbox` has no inlet {}", inlet)));
+        }
+        let node = n.index;
+        let refuse = || Err(listbox_err(n, PD_LISTBOX_MSG_REFUSAL));
+        if msg.iter().any(|a| hash_atom(a).is_some()) {
+            return refuse();
+        }
+        // (the atoms stored, output?)
+        let (store, output) = match msg {
+            [] | [MAtom::Bang] => (None, true),
+            [MAtom::Sym(s)] if s == "bang" || s == "list" => (None, true),
+            [MAtom::Sym(s), rest @ ..] if s == "set" => (Some(rest.to_vec()), false),
+            [MAtom::Sym(s), rest @ ..] if s == "list" => (Some(rest.to_vec()), true),
+            [MAtom::Sym(s), a] if s == "symbol" && is_sym(a) => (Some(vec![a.clone()]), true),
+            [MAtom::Sym(s), a @ MAtom::F(_)] if s == "float" => (Some(vec![a.clone()]), true),
+            [MAtom::F(_), ..] => (Some(msg.to_vec()), true),
+            _ => return refuse(),
+        };
+        // `gatom_list`: an empty list stores nothing (it is a bang); `set` with no atom empties the box.
+        if let Some(a) = store.filter(|a| !a.is_empty() || !output) {
+            self.pack_vals.insert(node, a);
+        }
+        if !output {
+            return Ok(());
+        }
+        let held = self.pack_vals.get(&node).cloned().unwrap_or_default();
+        let out = if held.is_empty() {
+            vec![MAtom::Bang]
+        } else {
+            list_untrim(&held)
+        };
+        self.emit(node, 0, &out, cur, ops, depth)
     }
 
     /// Pd's `pack` (src/x_connective.c `pack_*` at f009fd8d) in the pd modes, on the static schedule and the timed

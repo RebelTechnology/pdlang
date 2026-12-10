@@ -1442,6 +1442,15 @@ pub(crate) fn check_node_class(
         {
             return Ok(());
         }
+        // libpd / pdlang mode: a connected or named `listbox` the desugaring left as it is
+        // (`desugar::lower_pd_list_atoms` lowers every fed one whose output is used).
+        if patch.compat.follows_pd()
+            && n.kind == NodeKind::Placeholder
+            && n.name == "listbox"
+            && (touched(n.index) || !atom_names_empty(&n.body))
+        {
+            return Err(super::host::listbox_err(n, super::host::PD_LISTBOX_REFUSAL));
+        }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
             // `graph`) whose contents are nodes of their own, checked one by one.
