@@ -4042,6 +4042,12 @@ mod selmix_tests;
 #[path = "sellist_tests.rs"]
 mod sellist_tests;
 
+/// A constant symbol-selector message into `route` / `select` with symbol cases on the pd modes' static schedule,
+/// against libpd's traces; what stays refused.
+#[cfg(test)]
+#[path = "symroute_tests.rs"]
+mod symroute_tests;
+
 /// A one-atom or empty `list` into a float-only `pack` and a float-case `route` in the pd modes (Pd's `obj_list` and
 /// `route_list`) on the static schedule, the timed path and the run-time queue, against libpd's trace; hvcc mode
 /// keeps hvcc's `__pack`.
@@ -4157,7 +4163,8 @@ pub(super) fn pd_sym_case_switch(d: &Node) -> bool {
     d.kind == NodeKind::Object
         && d.name.starts_with(HV_SWITCH)
         && matches!(d.args.first(), Some(Arg::Sym(_)))
-        && (d.name.ends_with(" route") || !matches!(d.args.as_slice(), [Arg::Sym(s)] if s == "bang"))
+        && (d.name.ends_with(" route")
+            || !matches!(d.args.as_slice(), [Arg::Sym(s)] if s == "bang"))
 }
 
 /// `(t_float)(int64_t)f` as Pd's `pdint_send` / `pdint_float` compute it on x86-64 (`cvttss2si`): truncated toward
