@@ -35,7 +35,8 @@
 #                       folders, the arguments and golden qualifiers, and that each abstraction a row's patch
 #                       loads exists
 #   make extlib         build the C externals library for native, wasm32 and arm (as the -extlib rows link it) and
-#                       run its own checks (tools/extlib.sh, below); needs no PDLANG
+#                       run its own checks (tools/extlib.sh, below); PDLANG compiles its externals block's patches
+#                       (default: the gates' debug build)
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
 #                       source lines, from a build of pdlang with -C instrument-coverage; also exported per line,
@@ -113,14 +114,16 @@ golden/%: FORCE
 
 # make extlib: the C externals library's checks that judge no row (tools/extlib.sh: classes vs descriptors, the three
 # libraries' class lists, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, the arm library's references and state size, the pools and their
-# self-test), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/, built again when
-# a file of externals/ they come from changes). Needs no PDLANG; ci/run.sh's tests leg runs it before validate check.
+# self-test, a compiled patch's externals block against the runtime's size of it on each target and a patch rendered on
+# one allocation and on placed blocks), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/,
+# built again when a file of externals/ they come from changes). PDLANG (unset: the gates' debug build,
+# $CARGO_TARGET_DIR/debug/pdlang) compiles the block checks' patches; ci/run.sh's tests leg runs it before validate check.
 EXT_LIB_FILES := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
 .PHONY: extlib
 extlib:
 	@mkdir -p $(BUILD)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $(EXT_LIB_FILES)
-	@sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib
+	@PDLANG='$(PDLANG)' sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib
 	@$(CC) -std=c99 -O1 -Wall -Werror -I $(TESTS)/../externals/include -o $(BUILD)/test_extrt_objects $(TESTS)/../externals/test_extrt_objects.c -lm && $(BUILD)/test_extrt_objects > $(BUILD)/test_extrt_objects.log || { cat $(BUILD)/test_extrt_objects.log; echo "extlib: FAIL externals/test_extrt_objects.c"; exit 1; }; tail -n 1 $(BUILD)/test_extrt_objects.log
 
 clean:
