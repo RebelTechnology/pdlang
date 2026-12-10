@@ -39,7 +39,8 @@ the report-only end-to-end runs `sweep` (the corpus at full strength), `pdref`, 
 `inexact`; `bench`, a measurement, which runs the benchmark scripts mounted from `PDLANG_BENCH_SRC`; and
 `cyclone-ext` and `else-ext`, one leg for an externals library repository, which checks the repository
 (pdlang-cyclone, pdlang-else) at the tree its pin file (`ci/cyclone.pin`, `ci/else.pin`) names and runs its `make
-check`, its classes against the arm runtime's pools (`externals/ext_pool_check.sh`) and its `make suite` (2.6).
+check`, its classes against the symbol table and perform chain of a thumbv7em patch's block
+(`externals/ext_pool_check.sh`) and its `make suite` (2.6).
 
 ## 2. The checks that are suite rows
 
@@ -117,8 +118,8 @@ checks that judge no row are `make -C tests extlib` (`tests/tools/extlib.sh`, ru
 check` in the same build dir): the classes of `externals/build.sh classes` are the descriptors of
 `externals/descriptors/`; each library holds the runtime and its classes; the runtime's formatter equals `vsnprintf`
 (`externals/test_extrt_fmt.c`) and `set_heap` past the pool posts; the arm library references no stdio, heap or
-syscall symbol and its runtime state is below 100000 bytes; the classes fit the arm pools
-(`externals/ext_pool_check.sh` and its self-test).
+syscall symbol, and its `extrt.o` has no static state and under 2,048 B of `.bss`; the classes fit the symbol table
+and perform chain a thumbv7em patch's block is laid out for (`externals/ext_pool_check.sh` and its self-test).
 
 A pd-mode row's other targets have no oracle of their own (Pd has no wasm32 build), so the only check they can carry
 is "the other target equals the native build", which is the `-extlib-wasm32` row; the ordinary pd-mode rows derive

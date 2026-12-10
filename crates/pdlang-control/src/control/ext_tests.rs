@@ -1026,29 +1026,40 @@ fn a_class_with_a_list_method_a_one_atom_outlet_and_five_float_inlets_sends_the_
     );
 }
 
-/// The runtime's pools of a patch, from its boxes' descriptors: sums for the heap, the object pool, the lets and the clocks,
-/// counts for the classes and boxes, the largest class for the method table and the signals; each at least 1 (the heap
-/// 16), a heap rule evaluated for the box's arguments.
+/// The descriptor-derived counts of a patch's externals block, from its boxes' descriptors: sums for the heap, the object
+/// pool, the lets and the clocks, counts for the classes and boxes, the largest class for the method table and the
+/// signals; each at least 1 (the heap 16), a heap rule evaluated for the box's arguments.
 #[test]
-fn extrt_pools_are_the_sums_and_counts_of_the_boxes() {
+fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
     let pools = |boxes: &[(&ExtClass, &[f64])]| {
-        ExtClass::extrt_pools(boxes)
-            .unwrap()
-            .into_iter()
+        let names = [
+            "heap_bytes",
+            "obj_bytes",
+            "classes",
+            "methods",
+            "inst",
+            "lets",
+            "sig",
+            "clocks",
+        ];
+        let n = ExtClass::extrt_counts(boxes, ExtClass::EXTRT_NATIVE).unwrap();
+        names
+            .iter()
+            .zip(n.values())
             .map(|(n, v)| format!("{}={}", n, v))
             .collect::<Vec<_>>()
             .join(" ")
     };
     assert_eq!(
         pools(&[]),
-        "EXTRT_HEAP_BYTES=16 EXTRT_OBJ_BYTES=16 MAX_CLASSES=1 MAX_METHODS=1 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
+        "heap_bytes=16 obj_bytes=16 classes=1 methods=1 inst=1 lets=1 sig=1 clocks=1"
     );
     // `avg~`'s shape: no heap, a 64-byte struct, `signal` and `dsp` in the table, one signal inlet, one control outlet
     let avg = class("pfxavg~");
     assert_eq!(avg.table_methods(), 2);
     assert_eq!(
         pools(&[(avg, &[])]),
-        "EXTRT_HEAP_BYTES=16 EXTRT_OBJ_BYTES=64 MAX_CLASSES=1 MAX_METHODS=2 MAX_INST=1 MAX_LETS=1 MAX_SIG=1 MAX_CLOCKS=1"
+        "heap_bytes=16 obj_bytes=64 classes=1 methods=2 inst=1 lets=1 sig=1 clocks=1"
     );
     // two `bob~` (176 B, six table methods, three signal inlets and a signal outlet), `choice 3` (heap 16 + 16384, its
     // `list` a slot) and `pfxpeakamp~ 10` (88 B rounded to 96, an `ft1` inlet, a clock)
@@ -1063,8 +1074,7 @@ fn extrt_pools_are_the_sums_and_counts_of_the_boxes() {
     );
     assert_eq!(
         pools(&[(bob, &[]), (bob, &[]), (choice, &[3.0]), (peak, &[10.0])]),
-        "EXTRT_HEAP_BYTES=16400 EXTRT_OBJ_BYTES=512 MAX_CLASSES=3 MAX_METHODS=6 MAX_INST=4 MAX_LETS=5 MAX_SIG=4 \
-         MAX_CLOCKS=1"
+        "heap_bytes=16400 obj_bytes=512 classes=3 methods=6 inst=4 lets=5 sig=4 clocks=1"
     );
     // an argument-dependent heap: 3 * 4 + 8 + 16384 = 16404, rounded up to 16416; without its argument it is an error
     let affine = parse_descriptor(&with_line(
@@ -1073,8 +1083,8 @@ fn extrt_pools_are_the_sums_and_counts_of_the_boxes() {
         "heap_ctor arg0 * 4 + 8",
     ))
     .unwrap();
-    assert!(pools(&[(&affine, &[3.0])]).starts_with("EXTRT_HEAP_BYTES=16416 EXTRT_OBJ_BYTES=64 "));
-    let e = ExtClass::extrt_pools(&[(&affine, &[])]).unwrap_err();
+    assert!(pools(&[(&affine, &[3.0])]).starts_with("heap_bytes=16416 obj_bytes=64 "));
+    let e = ExtClass::extrt_counts(&[(&affine, &[])], ExtClass::EXTRT_NATIVE).unwrap_err();
     assert!(e.contains("creation argument 0 is missing"), "{}", e);
 }
 

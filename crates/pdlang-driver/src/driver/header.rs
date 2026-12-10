@@ -26,9 +26,9 @@
 //! the classes, their setup symbols and that library in a comment block and declares the
 //! imports, then the runtime's entry points for the host (`EXT_HOST_BLOCK`: the print hook of
 //! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it. The
-//! block also gives the runtime's pools for the patch's boxes (`#define PDLANG_EXT_POOL_<NAME>`, read
-//! from the module's `pdlang_ext_new_floats` calls and the descriptors: `ExtClass::extrt_pools`),
-//! which `externals/build.sh --pools-from <header>` turns into the runtime's `-D` flags.
+//! block also names the ctx's block of the runtime's state (`PDLANG_EXT_BLOCK`) and the counts it is
+//! laid out for (`PDLANG_EXT_COUNTS`, read from the module's `pdlang_ext_new_floats` calls and the
+//! descriptors: `ExtClass::extrt_counts`).
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValueEnum, InstructionOpcode, InstructionValue};
@@ -262,11 +262,6 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "Starts the externals runtime for a ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_1).",
     ),
     (
-        "pdlang_ext_start",
-        "void pdlang_ext_start(double sr);",
-        "Resets the externals runtime at sample rate sr, its state in the runtime's own storage (called by pdlang_render after pdlang_extrt_abi_1).",
-    ),
-    (
         "pdlang_ext_set_heap",
         "void pdlang_ext_set_heap(unsigned bytes);",
         "Limits the externals runtime's heap to the bytes the patch's control externals need.",
@@ -458,20 +453,9 @@ fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
     Some(out)
 }
 
-/// The runtime's pools for the module's external boxes ([`ext_new_calls`], `ExtClass::extrt_pools`): `None` when a box's
-/// class has no descriptor or a call is not read.
-fn ext_pools(module: &Module) -> Option<Vec<(&'static str, u64)>> {
-    let calls = ext_new_calls(module)?;
-    let boxes: Vec<(&ExtClass, &[f64])> = calls
-        .iter()
-        .map(|(c, a)| pdlang_control::control::ext_class(c).map(|d| (d, a.as_slice())))
-        .collect::<Option<_>>()?;
-    ExtClass::extrt_pools(&boxes).ok()
-}
-
 /// The counts of the runtime's externals block for the module's external boxes on the target of `triple`
 /// ([`ext_new_calls`], `ExtClass::extrt_counts`: the values `pdlang_init` passes `pdlang_ext_start_block`), in the
-/// field order of `struct pdlang_ext_counts`: `None` as [`ext_pools`].
+/// field order of `struct pdlang_ext_counts`: `None` when a box's class has no descriptor or a call is not read.
 fn ext_counts(module: &Module, triple: &str) -> Option<[u64; 11]> {
     let calls = ext_new_calls(module)?;
     let boxes: Vec<(&ExtClass, &[f64])> = calls
@@ -502,20 +486,6 @@ fn ext_block_index(module: &Module) -> Option<usize> {
         let text = init.as_const_string()?;
         (text.strip_suffix(b"\0").unwrap_or(text) == b"externals").then_some(index)
     })
-}
-
-/// The header's pool lines: one `#define PDLANG_EXT_POOL_<NAME> <value>` per pool of the runtime, each the `-D<NAME>`
-/// `externals/build.sh --pools-from` passes when it builds the runtime.
-fn pool_lines(pools: &[(&str, u64)], target: &str) -> String {
-    let mut h = format!(
-        "/* The externals runtime's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the runtime with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n",
-        target
-    );
-    for (n, v) in pools {
-        h.push_str(&format!("#define PDLANG_EXT_POOL_{} {}\n", n, v));
-    }
-    h.push('\n');
-    h
 }
 
 /// `PDLANG_<STEM>_H`: the include guard for the patch `stem`.
@@ -633,7 +603,6 @@ fn ext_block(
     setups: &[String],
     imports: &[&(&str, &str, &str)],
     triple: &str,
-    pools: Option<&[(&str, u64)]>,
     block: Option<(usize, [u64; 11])>,
 ) -> String {
     let class_of = |setup: &str| {
@@ -667,9 +636,6 @@ fn ext_block(
         h.push_str(" * A class loaded from --ext-path is not in that library: link its own C too (the library named above, built by that\n * library, or its source compiled with -DPD and -I externals/include; docs/USER-GUIDE.md, \"Your own external\").\n");
     }
     h.push_str(" * One ctx with externals can run in a process: the runtime keeps one global state (docs/STATE-ABI.md). */\n\n");
-    if let Some(p) = pools {
-        h.push_str(&pool_lines(p, ext_build_target(triple)));
-    }
     if let Some((index, counts)) = block {
         h.push_str(&format!(
             "/* The externals runtime's state is block {} of the block table (`externals`, PDLANG_BLOCK_{}_SIZE bytes): the runtime's\n * extrt_block_bytes of these counts (struct pdlang_ext_counts, in its field order), which pdlang_init passes it. */\n#define PDLANG_EXT_BLOCK {}\n#define PDLANG_EXT_COUNTS {{{}}}\n\n",
@@ -1013,15 +979,8 @@ pub(crate) fn generate(
             }
         }
         if !ext_imports.is_empty() {
-            let pools = ext_pools(module);
             let block = ext_block_index(module).zip(ext_counts(module, triple));
-            h.push_str(&ext_block(
-                &ext_setups,
-                &ext_imports,
-                triple,
-                pools.as_deref(),
-                block,
-            ));
+            h.push_str(&ext_block(&ext_setups, &ext_imports, triple, block));
         }
         h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");
     }

@@ -2737,13 +2737,14 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
 }
 
-/// The header of a patch with externals gives the runtime's pools for its boxes (`ExtClass::extrt_pools`), the lines
-/// `externals/build.sh --pools-from` reads. The `avg~` reproducer of the OWL2 stack measurement (pdlang-cyclone
-/// `tests/lib/pextlib_a_avg_phasor.pd`, with the fixture `pfxavg~`, whose descriptor has `avg~`'s pools): one class of
-/// 64 bytes, no heap. A patch of three classes in four boxes: sums of the heaps (`choice`'s 16 + 16384), the structs and
-/// the outlets, counts of the classes and boxes, the largest method table and signal count of one class.
+/// The header of a patch with externals gives the counts of its externals block (`ExtClass::extrt_counts`) and the block's
+/// index, and no pool line: the runtime library has no pools of its own to size. The `avg~` reproducer of the OWL2 stack
+/// measurement (pdlang-cyclone `tests/lib/pextlib_a_avg_phasor.pd`, with the fixture `pfxavg~`, whose descriptor has
+/// `avg~`'s pools): one class of 64 bytes, no heap. A patch of three classes in four boxes: sums of the heaps (`choice`'s
+/// 16 + 16384), the structs and the outlets, counts of the classes and boxes, the largest method table and signal count
+/// of one class.
 #[test]
-fn the_header_of_a_patch_with_externals_gives_the_runtimes_pools() {
+fn the_header_of_a_patch_with_externals_gives_its_block_counts_and_no_pool_lines() {
     let d = Dir::new("header_ext_pools");
     let avg = "#N canvas 0 50 450 300 12;\n#X obj 30 30 phasor~ 220;\n#X obj 30 70 dac~;\n#X obj 30 110 pfxavg~;\n\
 #X obj 30 150 sig~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n\
@@ -2752,29 +2753,8 @@ fn the_header_of_a_patch_with_externals_gives_the_runtimes_pools() {
 #X obj 30 150 dac~;\n#X obj 30 190 loadbang;\n#X obj 30 230 metro 25;\n#X obj 30 270 lrshift~ -1;\n#X obj 30 310 choice 3;\n\
 #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 0 0 7 0;\n#X connect 7 0 3 1;\n\
 #X connect 4 0 5 0;\n#X connect 5 0 1 0;\n";
-    let pools = |p: &str, values: [u64; 8]| {
-        let names = [
-            "EXTRT_HEAP_BYTES",
-            "EXTRT_OBJ_BYTES",
-            "MAX_CLASSES",
-            "MAX_METHODS",
-            "MAX_INST",
-            "MAX_LETS",
-            "MAX_SIG",
-            "MAX_CLOCKS",
-        ];
-        let lines: String = names
-            .iter()
-            .zip(values)
-            .map(|(n, v)| format!("#define PDLANG_EXT_POOL_{} {}\n", n, v))
-            .collect();
-        format!(
-            "/* The externals runtime's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the runtime with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n{}\n",
-            p, lines
-        )
-    };
-    // one `bob~` (176 B, six table methods, three signal inlets, two of them `inlet_new`'s, and a signal outlet): the pools
-    // `tests/tools/extlib.sh` builds `externals/test_extrt_init.c` with
+    // one `bob~` (176 B, six table methods, three signal inlets, two of them `inlet_new`'s, and a signal outlet): the
+    // counts `externals/test_extrt_init.c` starts the runtime with
     let bob = sig_box_patch("bob~");
     for (stem, text, want) in [
         ("avg", avg, [16, 64, 1, 2, 1, 1, 1, 1]),
@@ -2799,15 +2779,12 @@ fn the_header_of_a_patch_with_externals_gives_the_runtimes_pools() {
             assert_eq!(rc, 0, "{}", err);
             let h = std::fs::read_to_string(d.p(&format!("{}.{}.h", stem, build))).unwrap();
             assert!(
-                h.contains(&pools(build, want)),
-                "{} {}:\n{}",
-                stem,
-                target,
+                !h.contains("PDLANG_EXT_POOL") && !h.contains("--pools-from"),
+                "{}",
                 h
             );
-            assert_eq!(h.matches("PDLANG_EXT_POOL_").count(), 8, "{}", h);
             // the externals block: its index in the block table, and the counts pdlang_init starts the runtime with,
-            // the pools then the target library's symbol, character and chain counts
+            // the descriptors' eight then the target library's symbol, character and chain counts
             let tail = if build == "arm" {
                 [128, 1024, 24]
             } else {

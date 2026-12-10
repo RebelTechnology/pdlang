@@ -22,9 +22,25 @@
 #define EXTRT_DESCRIBE 1
 #include <stdio.h>
 #include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
 #include "extrt/extrt.c"
 
 static int checks, fails;
+
+/* A fresh runtime on a block of the host's, as a compiled patch's pdlang_init starts it: extrt_block_bytes of the
+ * introspection build's default counts, at an address 16 divides, the same block at every start. */
+static void start(void)
+{
+    static unsigned char *block;
+    size_t bytes = extrt_block_bytes(&extrt_defaults);
+    if (!block) {
+        unsigned char *p = (unsigned char *)malloc(bytes + 15);
+        if (!p) { printf("FAIL: no memory for a block of %lu bytes\n", (unsigned long)bytes); exit(1); }
+        block = (unsigned char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
+    }
+    if (!pdlang_ext_start_block(block, bytes, &extrt_defaults, 48000)) { printf("FAIL: the runtime refused its block\n"); exit(1); }
+}
 static char lines[8][256];
 static int nlines;
 static void hook(void *ud, int level, const char *line)
@@ -147,7 +163,7 @@ int main(void)
     pdlang_ext_hooks(hook, 0, 0);
 
     /* a second object returned in place of the first */
-    pdlang_ext_start(48000);
+    start();
     pdlang_ext_setup(twice_setup);
     nlines = 0;
     k = pdlang_ext_new("twice", 0, 0, "c", "cc");
@@ -164,7 +180,7 @@ int main(void)
     }
 
     /* a proxy and an inlet of every message to it */
-    pdlang_ext_start(48000);
+    start();
     pdlang_ext_setup(prox_setup);
     nlines = 0;
     k = pdlang_ext_new("withprox", 0, 0, 0, 0);
@@ -198,7 +214,7 @@ int main(void)
     }
 
     /* libc's allocator on the heap */
-    pdlang_ext_start(48000);
+    start();
     {
         S.frame = 0;
         unsigned char *a = (unsigned char *)pdlang_ext_malloc(10), *b;
@@ -231,7 +247,7 @@ int main(void)
     }
 
     /* the compiled patch's signal connections and an unconnected inlet's scalar */
-    pdlang_ext_start(48000);
+    start();
     pdlang_ext_setup(magic_setup);
     {
         static t_sample v[2][4][64];

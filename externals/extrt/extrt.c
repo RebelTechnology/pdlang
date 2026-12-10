@@ -1,6 +1,6 @@
 /* extrt.c: the part of Pd's m_pd.h API (Pd 0.56-5, vendored unmodified in externals/include/m_pd.h) that a compiled
  * external calls, implemented over fixed pools. There is no malloc: every table lives in the runtime's state, one block
- * laid out from counts (`struct extrt` and its tables below: a block the host gives, or the runtime's static storage), and
+ * laid out from counts (`struct extrt` and its tables below) in a block the patch gives (pdlang_ext_start_block), and
  * a class setup's allocations in the setup pool `K`; getbytes / resizebytes / freebytes, and an external's own
  * malloc / calloc / realloc / free (renamed to `pdlang_ext_malloc` ... when it is compiled), are served from its fixed
  * heap. Functions Pd's m_pd.h declares that a class must not use here (GUI, files, threads, named state, stdio, the wall
@@ -34,37 +34,33 @@
 #ifndef EXTRT_ABI
 #define EXTRT_ABI 1
 #endif
-/* The heap a patch's external boxes allocate from (their constructors, methods and `dsp`): 8 MiB by default, which holds a
- * reverb's delay lines at their default sizes (ELSE's comb.rev~ asks 768 KiB) and a delay line of 2^20 floats (ELSE's
- * filterdelay~ asks 4 MiB and a few small blocks); `pdlang_ext_set_heap` posts a patch that needs more. It is a table of
- * the state's block; in the static storage, a zero-initialised static, it costs no file size. */
-#ifndef EXTRT_HEAP_BYTES
-#define EXTRT_HEAP_BYTES (1 << 23)
-#endif
 /* The setup pool: what a class's setup function allocates (a table its source caches in a static, ELSE's sine and fade
- * tables) lives as long as the process, as in Pd, where a setup runs once. It is `K` below, kept by pdlang_ext_reset, and
- * MAX_KEEP blocks at most. */
+ * tables) lives as long as the process, as in Pd, where a setup runs once. It is `K` below, kept by every start, and
+ * MAX_KEEP blocks at most: the runtime's one static store besides the builtin symbols, the host's hooks and the state
+ * before a start (`extrt_refused`). */
 #ifndef EXTRT_KEEP_BYTES
 #define EXTRT_KEEP_BYTES (1 << 20)
 #endif
 #ifndef MAX_KEEP
 #define MAX_KEEP 32
 #endif
-/* The object pool `pd_new` takes the instances' structs from: 1 MiB by default, which holds a class whose struct keeps
- * its state for many channels (ELSE's pink~, 163,936 B). */
+/* The state's tables are sized by the counts a start is given (`struct pdlang_ext_counts` below): a compiled patch passes
+ * those of its own boxes, from their descriptors, and the symbol table, its characters and the perform chain words of one
+ * instance, which no descriptor bounds, at its target's values (`ExtClass::extrt_counts`,
+ * crates/pdlang-control/src/control/ext.rs). The library itself holds no state of its own.
+ *
+ * The introspection build (-DEXTRT_DESCRIBE: the descriptor generator's driver, externals/ext_pool_check.sh's measure,
+ * externals/test_extrt_objects.c) keeps a static state that `pdlang_ext_reset` lays out for the sizes below (8 MiB of heap,
+ * which holds ELSE's filterdelay~'s 4 MiB, 1 MiB of object pool, which holds ELSE's pink~'s 163,936 B; 32 classes, 32
+ * instances and 64 inlets and 64 outlets, the compiler's caps, ext_boxes in crates/pdlang-control/src/control/ext_q.rs),
+ * each settable with -D: a tool measures one class there without knowing its counts first. */
+#ifdef EXTRT_DESCRIBE
+#ifndef EXTRT_HEAP_BYTES
+#define EXTRT_HEAP_BYTES (1 << 23)
+#endif
 #ifndef EXTRT_OBJ_BYTES
 #define EXTRT_OBJ_BYTES (1 << 20)
 #endif
-/* The tables hold one patch: by default 32 classes, 32 instances and 64 inlets and 64 outlets (MAX_LETS, the inlets
- * `inlet_new` and its kin make and the outlets `outlet_new` makes, each counted alone), the compiler's caps: it refuses a
- * patch past one at build time (ext_boxes in crates/pdlang-control/src/control/ext_q.rs). These sizes are the counts of
- * the static storage `pdlang_ext_start` lays the state out in (`extrt_defaults`); a host that gives a block of its own
- * (`pdlang_ext_start_block`) gives its counts with it, and `extrt_block_bytes` says how big that block is. Every size
- * below can be set with -D: externals/build.sh sets the Cortex-M ones, and with `--pools-from <header>`
- * those of one patch, which the header `-emit-header` writes for it gives from its boxes' descriptors (the heap, the
- * object pool, the class, instance, let, method, signal and clock tables; docs/DESIGN-externals.md 1.1a). The run-time
- * refusals below, each reading its table's count, stay for a host that builds its own patch, or links a runtime built
- * for another. */
 #ifndef MAX_CLASSES
 #define MAX_CLASSES 32
 #endif
@@ -91,6 +87,7 @@
 #endif
 #ifndef CHAIN_WORDS
 #define CHAIN_WORDS 160
+#endif
 #endif
 #define NPRINT 1000
 #define TIMEUNITPERMSEC (32. * 441.)
@@ -149,8 +146,9 @@ struct frame { jmp_buf jb; int mode, inst; struct frame *prev; };
 
 /* The sizes of a state's tables: the heap and the object pool in bytes; then the class table, the methods of one class,
  * the instance table, the inlet table and the outlet table (each `lets` records), the signal lets of one instance and
- * the clock table, the eight `PDLANG_EXT_POOL_*` values the header -emit-header writes for a patch with externals; then
- * the three no descriptor bounds: the symbol table, its characters and the perform chain words of one instance. */
+ * the clock table, the eight a compiled patch derives from its boxes' descriptors; then the three no descriptor bounds:
+ * the symbol table, its characters and the perform chain words of one instance. The header -emit-header writes for a
+ * patch with externals gives its counts as `PDLANG_EXT_COUNTS`. */
 struct pdlang_ext_counts {
     unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words;
 };
@@ -241,9 +239,10 @@ static size_t extrt_layout(const struct pdlang_ext_counts *n, struct extrt *s)
 /* The bytes of a block that holds a state of counts `n` (pdlang_ext_start_block); 0 when no size_t does. */
 size_t extrt_block_bytes(const struct pdlang_ext_counts *n) { return n ? extrt_layout(n, 0) : 0; }
 
-/* The static storage pdlang_ext_start lays the state out in, for the counts of the -D sizes above. Its members are the
- * header and the tables in extrt_layout's order, so C lays it out as extrt_layout does: pdlang_ext_reset refuses it, as
- * any block too small, if the two ever differ. */
+#ifdef EXTRT_DESCRIBE
+/* The introspection build's static state, which pdlang_ext_reset lays out for the counts of the -D sizes above. Its
+ * members are the header and the tables in extrt_layout's order, so C lays it out as extrt_layout does: pdlang_ext_reset
+ * refuses it, as any block too small, if the two ever differ. */
 static const struct pdlang_ext_counts extrt_defaults = {EXTRT_HEAP_BYTES, EXTRT_OBJ_BYTES, MAX_CLASSES, MAX_METHODS,
     MAX_INST, MAX_LETS, MAX_SIG, MAX_CLOCKS, MAX_SYMS, SYM_CHARS, CHAIN_WORDS};
 static struct extrt_static {
@@ -258,6 +257,7 @@ static struct extrt_static {
     struct _inlet inlets[MAX_LETS]; struct _outlet outlets[MAX_LETS];
     char symchars[SYM_CHARS]; char conns[MAX_INST * (MAX_LETS + 2)];
 } extrt_state;
+#endif
 /* The state before the first start and after a refused block (pdlang_ext_start_block): no tables (every count 0), and
  * every call that would run an external's code inert; after a refusal its `failed` is 1. */
 static struct extrt extrt_refused;
@@ -277,8 +277,8 @@ static char *inst_conn(const inst_t *in) { return state_symchars() + S.n.sym_cha
  * is: a host sets them once, before pdlang_init, and every start, on any block, keeps them. */
 static struct { pdlang_ext_print_fn print; void *pud; pdlang_ext_out_fn out; void *ud; } H;
 
-/* The setup pool (EXTRT_KEEP_BYTES), outside `S` so that a reset keeps it. pdlang_ext_start runs every class's setup
- * again, and a setup that finds its table already made (its source's static still set) allocates nothing: the table is
+/* The setup pool (EXTRT_KEEP_BYTES), outside `S` so that a start keeps it. A compiled patch runs every class's setup
+ * again at each start, and a setup that finds its table already made (its source's static still set) allocates nothing: the table is
  * still here. A setup that allocates again gets the block it got the first time (the same setup function, the same
  * place in its sequence of allocations, the same size), zeroed, so repeated starts do not fill the pool. A block of the
  * pool is never freed. */
@@ -1424,11 +1424,14 @@ static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts
     return 1;
 }
 
-/* a fresh state in the static storage, for the -D counts, with `heap_limit` bytes of its heap (0: all of it) */
+#ifdef EXTRT_DESCRIBE
+/* the introspection build only: a fresh state in its static state, for the -D counts, with `heap_limit` bytes of its
+ * heap (0: all of it) */
 void pdlang_ext_reset(t_float sr, int blocksize, size_t heap_limit)
 {
     start_state(&extrt_state, sizeof extrt_state, &extrt_defaults, sr, blocksize, heap_limit);
 }
+#endif
 
 struct call { int a; int b; int argc; t_atom *argv; t_symbol *sel; void *p; int result; };
 
@@ -1568,15 +1571,13 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
     for (i = 0; i < n; i++) SETFLOAT(&a[i], (t_float)args[i]);
     return pdlang_ext_new(cls, n, a, in_lets, out_lets);
 }
-/* the start of a patch's externals in the static storage: a fresh runtime at the sample rate, 64-sample blocks, the whole
- * heap. A patch compiled for the render ABI (`pdlang_render`, which has no blocks) calls this, not pdlang_ext_reset, so its
- * IR names no float type of the runtime. */
-void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
-/* pdlang_ext_start on a block the host gives: `bytes` at `block`, an address 16 divides, laid out for the counts `n`. A
- * ctx module's pdlang_init calls this with its `externals` block, its size the compiler's mirror of extrt_layout for the
- * patch's counts and the counts a constant of the module (docs/STATE-ABI.md "C externals as units"). A
- * block shorter than extrt_block_bytes(n) is refused (start_state's post, one count in pdlang_ext_failed(), every later
- * call inert). Returns 1 when the runtime started on the block, 0 when it was refused. */
+/* The start of a patch's externals: a fresh runtime at the sample rate, 64-sample blocks, the whole heap, its state in
+ * `bytes` at `block`, an address 16 divides, laid out for the counts `n`. A ctx module's pdlang_init calls this with its
+ * `externals` block, a render-ABI module's pdlang_render with an array of its own (zero-initialised, 16-aligned), each of
+ * the size the compiler's mirror of extrt_layout gives for the patch's counts, the counts a constant of the module
+ * (docs/STATE-ABI.md "C externals as units"). A block shorter than extrt_block_bytes(n) is refused (start_state's post,
+ * one count in pdlang_ext_failed(), every later call inert). Returns 1 when the runtime started on the block, 0 when it
+ * was refused. */
 int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr)
 {
     return start_state(block, bytes, n, (t_float)sr, 64, 0);
@@ -1584,14 +1585,16 @@ int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_co
 /* The runtime's entry-point ABI version, EXTRT_ABI: a function that does nothing, named `pdlang_extrt_abi_<EXTRT_ABI>`.
  * A compiled patch with externals calls `pdlang_extrt_abi_1` first in pdlang_init, so linking it with a runtime of another
  * version fails (`undefined reference to pdlang_extrt_abi_1`) instead of running entry points or pools that differ from
- * the ones the compiler emitted calls for. The number moves with any change to an entry point a compiled patch calls. */
+ * the ones the compiler emitted calls for. The number moves with any change to the signature or meaning of an entry point
+ * a compiled patch calls. An entry point removed from the runtime needs no new number: a patch that calls it fails the
+ * link naming it, and a patch that does not runs unchanged. */
 #define EXTRT_ABI_NAME_(n) pdlang_extrt_abi_##n
 #define EXTRT_ABI_NAME(n) EXTRT_ABI_NAME_(n)
 void EXTRT_ABI_NAME(EXTRT_ABI)(void);
 void EXTRT_ABI_NAME(EXTRT_ABI)(void) {}
 /* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
- * `heap_ctor` and `heap_msg`. Called right after the start (pdlang_ext_start_block or pdlang_ext_start), before any class is set up. A patch that needs more than
- * the state's heap (the count `heap_bytes`; EXTRT_HEAP_BYTES in the static storage) gets the whole heap, one post that
+ * `heap_ctor` and `heap_msg`. Called right after the start (pdlang_ext_start_block), before any class is set up. A patch
+ * that needs more than the state's heap (the count `heap_bytes`) gets the whole heap, one post that
  * names both sizes, and one count in pdlang_ext_failed(): its allocations then fail by the heap-full rule above, not
  * silently. */
 void pdlang_ext_set_heap(unsigned bytes)
@@ -1603,7 +1606,7 @@ void pdlang_ext_set_heap(unsigned bytes)
     }
     heap_reset((size_t)bytes);
 }
-/* After pdlang_init: the number of failures since pdlang_ext_start (a box not created, a let shape that differs, a dsp
+/* After pdlang_init: the number of failures since the start (a box not created, a let shape that differs, a dsp
  * method refused, a heap past the library's), each posted once; 0 when every external box runs. */
 int pdlang_ext_failed(void) { return S.failed; }
 /* 1 when instance `inst` (pdlang_init numbers the external boxes from 0 in the order it creates them) does nothing:

@@ -913,20 +913,17 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   size and the counts to `pdlang_ext_start_block`, which zeroes it, so its contents before init are irrelevant like any
   block's. The header gives its index and the counts (`#define PDLANG_EXT_BLOCK <i>`, its size `PDLANG_BLOCK_<i>_SIZE`;
   `#define PDLANG_EXT_COUNTS {...}`, in the struct's field order) and declares the struct with the start. The render ABI
-  (`pdlang_render`), which has no blocks, still starts the runtime with `pdlang_ext_start(double sr)` in the runtime's own
-  static storage.
-- **The runtime's pools for the patch.** The same header gives, as `#define PDLANG_EXT_POOL_<NAME> <value>` lines, the size of
-  each runtime pool and table the patch's external boxes need, computed from their descriptors (`EXTRT_HEAP_BYTES`,
-  `EXTRT_OBJ_BYTES`, `MAX_CLASSES`, `MAX_METHODS`, `MAX_INST`, `MAX_LETS`, `MAX_SIG`, `MAX_CLOCKS`;
-  docs/DESIGN-externals.md 1.1a): the first eight counts of the `externals` block. `externals/build.sh <target> <out>
-  --extrt-only --pools-from <header>` compiles the runtime's static storage with them, which a compiled ctx module no
-  longer uses. The lines are information for the host, not declarations: a host may ignore them.
+  (`pdlang_render`), which has no blocks, starts the runtime the same way on an array of the module (`ext.block`, private,
+  zero-initialised, 16-aligned, of the same size for the same counts): the one global a render-ABI module with externals
+  defines. The runtime library holds no state and no pool of its own (`externals/extrt/extrt.c`: the setup pool, the
+  builtin symbols and the host's hooks are its only storage), so the header gives no pool lines and one library of a target
+  serves every patch.
 - **One ctx with externals per process.** The runtime keeps one current state, the block the last `pdlang_init` started it
   on, and it keeps the addresses of the vectors it was given, so the ctx (each of its blocks) must not move or be copied
   after `pdlang_init`, and two ctxs with externals (two patches, or one patch twice) cannot run at once: every later
   `pdlang_ext_*` call runs on the state the last start set (passing the block on every call is a later step,
   docs/DESIGN-extrt-host.md E6). A patch holds at most 32 classes, 32 instances and 64 inlets
-  and 64 outlets (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `extrt.c`, the tables of the runtime's static storage; the lets
+  and 64 outlets (the compiler's caps, `ext_boxes` in `crates/pdlang-control/src/control/ext_q.rs`; the lets
   are the inlets `inlet_new` / `floatinlet_new` / `signalinlet_new` make, so every inlet but a box's first, and the outlets
   `outlet_new` makes); its `externals` block holds as many as its boxes use. A patch with one box of each of 31 of the 35 lowered unit classes and `choice` uses 32 of each of the first two,
   the cap; the 56 lowered classes together (35 units and 21 control classes) do not fit one patch (the 35 unit classes alone are
@@ -986,9 +983,10 @@ names the library; the tests build them themselves, `tests/tools/render.sh`):
   with no creation type drops every argument as Pd does (`trunc~ 3`, `delta~ 1 2`). Only float arguments reach
   `pdlang_ext_new_floats`: a symbol argument is refused (`... the symbol argument `foo` is not lowered for a C external yet`).
 - **Control-only externals (a descriptor with no signal let: `choice`, and cyclone's (`--ext-path`) `acos` `asin` `acosh`
-  `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state.** The class has no unit, no
-  signal vector and no queue cell: its template vector is in the runtime's static heap, so the ctx layout and `pdlang_ctx_size`
-  are those of the same patch without the box. `pdlang_init` makes the instances (`pdlang_ext_start(sr)`,
+  `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` `mean` `accum` `peak` `trough` `poltocar` `cartopol` `split` `maximum` `minimum`) add no ctx state but their share of the
+  `externals` block.** The class has no unit, no signal vector and no queue cell: its object and its heap are in the
+  `externals` block (above), and the rest of the ctx layout is that of the same patch without the box. `pdlang_init` makes
+  the instances (`pdlang_ext_start_block(block, bytes, &counts, sr)`,
   `pdlang_ext_set_heap(bytes)`, `pdlang_ext_setup(<class>_setup)` once per class, `pdlang_ext_new_floats(...)` per box in box
   order, which is the instance number a call names; a patch that also holds a unit external numbers all the boxes together
   and the units' `dsp` calls follow the creations). `bytes` is the sum over the boxes of the descriptor's `heap_ctor` for the creation arguments

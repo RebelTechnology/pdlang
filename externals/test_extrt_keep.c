@@ -1,8 +1,8 @@
 /* test_extrt_keep.c: the externals runtime's setup pool and a heap past 64 KiB, over several starts in one process.
  *
- * A compiled patch calls pdlang_ext_start, pdlang_ext_set_heap and each class's setup again at every start. A table a class
+ * A compiled patch calls pdlang_ext_start_block, pdlang_ext_set_heap and each class's setup again at every start. A table a class
  * setup makes once and caches in a static (ELSE's buffer.c `init_sine_table`: `if (sintable) return;`) must still hold its
- * values at the second start, when the setup returns without allocating: the setup pool is kept across resets. A setup
+ * values at the second start, when the setup returns without allocating: the setup pool is kept across starts. A setup
  * that allocates at every start gets its first block back, so the pool does not fill. The test builds the runtime into
  * itself (`#include "extrt/extrt.c"`) with a setup pool of 33,792 B, which holds the table and one block of `grab`, not
  * two, and two classes of its own:
@@ -64,6 +64,11 @@ static void grab_setup(void)
     grabbed = (char *)getbytes(600);
 }
 
+/* the counts of the block each start lays the state out in, as a compiled patch's pdlang_init passes them: a heap of
+ * 256 KiB (tab~'s 160,000 B and the set_heap below), room for the two classes and their instances */
+static const struct pdlang_ext_counts counts = {1 << 18, 4096, 4, 8, 4, 8, 4, 2, 256, 4096, 160};
+static unsigned char block[(1 << 18) + 65536] __attribute__((aligned(16)));
+
 static int nposts, fails;
 static void on_print(void *ud, int level, const char *line) { (void)ud; (void)level; printf("post: %s\n", line); nposts++; }
 static void check(int ok, const char *what) { printf("%s: %s\n", ok ? "ok" : "FAIL", what); if (!ok) fails++; }
@@ -75,8 +80,9 @@ int main(void)
     size_t top = 0;
     int run, k, i, same;
     pdlang_ext_set_print(on_print, 0);
+    check(extrt_block_bytes(&counts) <= sizeof block, "the test's block holds extrt_block_bytes of its counts");
     for (run = 0; run < 3; run++) {
-        pdlang_ext_start(48000);
+        check(pdlang_ext_start_block(block, extrt_block_bytes(&counts), &counts, 48000), "the runtime starts on the block");
         pdlang_ext_set_heap(BIGN * sizeof(double) + 4096);
         check(pdlang_ext_setup(tab_tilde_setup) && pdlang_ext_setup(grab_setup), "the setups run");
         k = pdlang_ext_new_floats("tab~", 0, 0, "c", "s");

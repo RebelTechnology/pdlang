@@ -581,8 +581,8 @@ pdcheck () {
 # checks' compares: NaN-aware text, trace-value's numbers, the audio NaN rule) and tests/tools/absdeps.py (the
 # abstraction lookup behind each row's prerequisites and validate's missing-abstraction check), then `make -C tests extlib`
 # (tests/tools/extlib.sh: the C externals library of externals/build.sh built for native, wasm32 and arm with every
-# class, the arm library's stdio / heap / syscall references and runtime state size, the pools of the arm runtime
-# (externals/ext_pool_check.sh and its self-test) and the runtime's formatter vs vsnprintf (externals/test_extrt_fmt.c);
+# class, the arm library's stdio / heap / syscall references and the `.bss` of its runtime object, the arm caps no
+# descriptor bounds (externals/ext_pool_check.sh and its self-test) and the runtime's formatter vs vsnprintf (externals/test_extrt_fmt.c);
 # the libraries it builds in the build dir are the ones the -extlib rows link), then `make -C tests validate check`
 # with the leg's pdlang. validate checks the row files
 # (tests/cases/*.mk) against tests/deviations.tsv and tests/checks/; check renders each golden with
@@ -652,9 +652,11 @@ tests () {
 #      harness/ext_descgen.py --manifest and equal byte for byte to the committed ones, its classes created in libpd
 #      with their descriptors' lets, and its library built for native, wasm32 and arm (externals/build.sh --classes).
 #      Then externals/ext_pool_check.sh --classes over the repo's classes (its manifest, include dirs and descriptors) against
-#      the arm runtime's pools, with the outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt): any other
-#      pool outgrown, or a known one grown past its recorded use, fails naming the pool, which a tampered copy of the
-#      descriptors (the object pool) and of externals/build.sh (MAX_SIG one below the use) must show.
+#      the arm caps no descriptor bounds (the symbols, their characters, the chain words of one instance), with the
+#      outgrown pools the repo records (--known <repo>/tests/arm-pools-known.txt; a line of a pool the compiler sizes per
+#      patch is reported as not checked): any other cap outgrown, or a known one grown past its recorded use, fails naming
+#      the pool, which tampered copies of externals/build.sh (CHAIN_WORDS one below the use; MAX_SYMS one below, without
+#      the known file's `symbols` line) must show.
 #   3. `make -C <repo> suite`: its tests/suite family (the tests/pd, tests/signal and tests/lib patches, written by its
 #      scripts/gen_suite.py) through this tree's compliance suite, `make -C tests validate check` with the suite's
 #      locations in the repo (tests/README.md "Running another repository's rows"): every row in libpd and pdlang mode,
@@ -722,25 +724,25 @@ ext_lib () {
     --desc-dir "$c/descriptors" > "$w/ext_pool_check.log" 2>&1; rc=$?
   cat "$w/ext_pool_check.log"
   [ "$rc" = 0 ] || fail "$l-ext: a $l class outgrows a pool of the arm runtime (externals/ext_pool_check.sh exit $rc; the FAIL line above names the pool)"
-  # a tampered copy of the descriptors (the first class 4000 B) outgrows the object pool past the known use; a copy of
-  # externals/build.sh with MAX_SIG one below the measured use fails the signals pool
-  rm -rf "$w/pool_tampered"
-  cp -r "$c/descriptors" "$w/pool_tampered"
-  b=$(head -n 1 "$w/pool.classes.in" | cut -d: -f1)
-  sed 's/^size .*/size               4000/' "$c/descriptors/$b.desc" > "$w/pool_tampered/$b.desc"
-  # shellcheck disable=SC2086
-  sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" --classes "$w/pool.classes.in" --src "$c" $inc \
-    --desc-dir "$w/pool_tampered" > "$w/ext_pool_tampered.log" 2>&1; rc=$?
-  grep -E '^FAIL: object pool: ' "$w/ext_pool_tampered.log" && [ "$rc" = 1 ] \
-    || { cat "$w/ext_pool_tampered.log"; fail "$l-ext: $b at size 4000 gave exit $rc and no FAIL line naming the object pool"; }
-  n=$(awk '$1 == "signals" && $2 == "of" {print $5; exit}' "$w/ext_pool_check.log")
-  [ -n "$n" ] || fail "$l-ext: no signals line in $w/ext_pool_check.log"
-  sed "s/-DMAX_SIG=[0-9][0-9]*/-DMAX_SIG=$((n - 1))/" "$ROOT/externals/build.sh" > "$w/pool_build.sh"
+  # a copy of externals/build.sh with CHAIN_WORDS one below the measured use fails the chain-words pool; one with MAX_SYMS
+  # one below, checked with a copy of the known file without its `symbols` line, fails the symbols pool
+  n=$(awk '$1 == "chain" && $2 == "words" && $3 == "of" {print $6; exit}' "$w/ext_pool_check.log")
+  [ -n "$n" ] || fail "$l-ext: no chain words line in $w/ext_pool_check.log"
+  sed "s/-DCHAIN_WORDS=[0-9][0-9]*/-DCHAIN_WORDS=$((n - 1))/" "$ROOT/externals/build.sh" > "$w/pool_build.sh"
   # shellcheck disable=SC2086
   EXT_POOL_BUILD_SH="$w/pool_build.sh" sh "$ROOT/externals/ext_pool_check.sh" --known "$c/tests/arm-pools-known.txt" \
-    --classes "$w/pool.classes.in" --src "$c" $inc --desc-dir "$c/descriptors" > "$w/ext_pool_sig.log" 2>&1; rc=$?
-  grep -E '^FAIL: signals of one instance: ' "$w/ext_pool_sig.log" && [ "$rc" = 1 ] \
-    || { cat "$w/ext_pool_sig.log"; fail "$l-ext: MAX_SIG=$((n - 1)) gave exit $rc and no FAIL line naming the signals pool"; }
+    --classes "$w/pool.classes.in" --src "$c" $inc --desc-dir "$c/descriptors" > "$w/ext_pool_chain.log" 2>&1; rc=$?
+  grep -E '^FAIL: chain words of one instance: ' "$w/ext_pool_chain.log" && [ "$rc" = 1 ] \
+    || { cat "$w/ext_pool_chain.log"; fail "$l-ext: CHAIN_WORDS=$((n - 1)) gave exit $rc and no FAIL line naming the chain-words pool"; }
+  n=$(awk '$1 == "symbols" {print $2; exit}' "$w/ext_pool_check.log")
+  [ -n "$n" ] || fail "$l-ext: no symbols line in $w/ext_pool_check.log"
+  sed "s/-DMAX_SYMS=[0-9][0-9]*/-DMAX_SYMS=$((n - 1))/" "$ROOT/externals/build.sh" > "$w/pool_build.sh"
+  grep -v '^symbols|' "$c/tests/arm-pools-known.txt" > "$w/pool_known.txt"
+  # shellcheck disable=SC2086
+  EXT_POOL_BUILD_SH="$w/pool_build.sh" sh "$ROOT/externals/ext_pool_check.sh" --known "$w/pool_known.txt" \
+    --classes "$w/pool.classes.in" --src "$c" $inc --desc-dir "$c/descriptors" > "$w/ext_pool_syms.log" 2>&1; rc=$?
+  grep -E '^FAIL: symbols: ' "$w/ext_pool_syms.log" && [ "$rc" = 1 ] \
+    || { cat "$w/ext_pool_syms.log"; fail "$l-ext: MAX_SYMS=$((n - 1)) gave exit $rc and no FAIL line naming the symbols pool"; }
 
   say "$l-ext: make suite in the $l repo (its tests/suite rows through make -C tests validate check, -j $(sweep_quick_jobs))"
   make --no-print-directory -C "$c" suite PDLANG="$ROOT" BIN="$BIN" O="$w/suite" \
