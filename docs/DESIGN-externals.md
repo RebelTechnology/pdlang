@@ -856,6 +856,24 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   external over a kernel of pdlang's of the name (the record below). A name with any other separator, or one that
   starts with a dot, is not searched for. The ELSE family's rows `pel_p_order` / `pel_p_ceil` (pdlang-else) write
   `else/order` and `else/ceil~`; their oracle registers the prefixed creators (pdlang-else's `tests/suite/prefix.c`).
+- **ELSE classes pdlang lowers itself.** Two ELSE classes need no descriptor: `knob`, a GUI value box
+  (`docs/VANILLA-SCOPE.md`), and `args`, an abstraction's creation arguments. ELSE's `args.c` does not build against
+  the shim (it reads the canvas's struct) and its list outlet's length is per instance, which no descriptor holds; but
+  every instance's arguments are known when the loader inlines the abstraction. So in libpd / pdlang mode the loader
+  (`crates/pdlang-front/src/pdtree/elseargs.rs`) replaces the box by vanilla boxes that send on a bang what `args`
+  sends: `[list append <args>]` with no separator (`outlet_list` of the arguments; none, a list of no atoms), and in
+  break mode (`[args <sep>]`) a message box of one message per segment, as `args_break` cuts them (`list <atoms>` for a
+  first segment that does not start with the separator, `<-sep...> <atoms>` for each other). The arguments are the
+  ones of the abstraction holding the box, through any sub-patch, or of the one `depth` owners up (a float argument),
+  the walk stopping at the top-level patch, whose arguments are none (args.c `args_new`; measured in libpd: a depth
+  past the root sends a bang). A box something other than a bang may reach is refused (`else-args-input`): only
+  `loadbang`, ELSE's `lb` / `loadbanger`, `bng` and a `trigger` bang outlet are taken as its input, as any other
+  message (a float, a symbol, a list) replaces the arguments at run time (args.c `args_list`). The rule for the name:
+  `else/args` is ELSE's class always (Pd creates it from ELSE's folder); a bare `args` is ELSE's only when the compile's
+  `--ext-path` holds a descriptor of the library `else` (the driver reads the directories' `library` lines,
+  `pdtree::elseargs::ext_libraries`), as vanilla Pd without ELSE posts "args ... couldn't create": with no ELSE
+  descriptor it stays an unknown class. hvcc mode keeps the box as before. The ELSE family's `pel_a_args_*` rows
+  (pdlang-else) link ELSE's `args.c` into the oracle (its `scripts/gen_suite.py` `LOWERED_BY_PDLANG`).
 - **The `loadbang` method.** Pd sends `loadbang` with `LB_LOAD` (0) to every object of a canvas that has the method,
   after the canvas's sub-patches, in the canvas's object order (`canvas_loadbangsubpatches`, src/g_canvas.c:1157-1173): a
   vanilla `[loadbang]` and an external's method share one walk. In libpd / pdlang mode a lowered C external whose
