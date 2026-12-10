@@ -2718,9 +2718,16 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
 3. **A bang** is ignored by the hidden `sig~` (a float only). That equals Pd only where the bang cannot be seen, so a
    source that may send one is accepted only (`bang_safe`) when the canvas holds no state (`osc~` `phasor~` `noise~`
    `tabosc4~`, a filter, writer, receive, `print~`, `snapshot~`, `env~`, `threshold~`, `tabwrite~`, `catch~`, `line~`,
-   `vline~` or `delwrite~` of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
+   `vline~`, `delwrite~` or C external of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
    mentions). A float-only source is accepted everywhere: a message box of one number, `f` / `int` / `tgl` / a control
-   binop's outlet 0, a `trigger` `f` outlet, and `loadbang` (its bang comes during load).
+   binop's outlet 0, a `trigger` `f` outlet, `loadbang` (its bang comes during load), and a `pipe` outlet whose
+   creation slot is a float (`pipe_new`, `src/x_time.c:437-514`: the last argument is the delay, each one before it a
+   slot with an outlet of its own, `outlet_new(.., &s_float)` for a number or a symbol other than `s...` / `p...`, one
+   float slot when there is none; `hang_tick`, `:530-560`, sends a float slot with `outlet_float` only), as ELSE's
+   mixers switch off through `[0( -> [pipe 50]` (libpd, `tests/cases/swext.mk`: on, off 50 ms after the `0`, on, off,
+   exact and trace-exact in both pd modes). A symbol or pointer slot's outlet is refused; the run-time queue builds
+   `pipe` with at most one argument, so a `pipe` of several slots passes this check and is refused by the queue's own
+   text.
 4. **The classes a switched canvas holds** (`switch_signal_ok`), with the signal lets and, on the root canvas, `dac~`:
    each is lowered only through `eval_node`, so the gate's branch holds all of its per-sample work, and while the
    canvas is off nothing of it runs, as Pd skips its perform routine.
@@ -2855,7 +2862,30 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      canvas would step in both branches: it is refused (`SWITCH_DELSHARE_REFUSAL`), a pure one (`SWITCH_PURE`,
      `SWITCH_MATHS`, a signal let) is not; and a writer in a canvas that also holds a `tabsend~` / `s~` / `send~` or a
      `catch~` (whose gate inputs are ring reads, `SWITCH_HOLDS`) is refused (`SWITCH_DELHOLD_REFUSAL`). A `delwrite~`
-     is state for item 3.
+     is state for item 3;
+   - in a sub-patch canvas, a C external's signal box (a block unit whose body is the external's `perform`,
+     `unit/ext.rs`; `switch::switched_unit`): cyclone's `lores~` / `rampsmooth~`, ELSE's `vsaw~` / `white~`, ... Pd
+     skips its perform while the canvas is off (`block_prolog`), so its state holds, and the canvas's `outlet~`s give
+     zeros; a message into it is a call of the class's method, which Pd makes whether or not the canvas runs. Its
+     signal inputs are the exits of one gate of the canvas keyed by the inlet (`switch::unit_gate`, `fanin_add_key(u,
+     e, UNIT_IN_EXIT)`), holding only those inputs, so what feeds it inside the canvas steps only while the canvas is
+     on; the canvas's flag rides past its inlets in the unit's inputs (a unit with no signal inlet, `white~`, has the
+     flag alone), and the cut tick's first segment stores it in a tap of its own (`UnitInst::gate_tap`), whose last
+     word the tick reads before the unit's `pdlang_ext_perform` call, taken only while it is non-zero
+     (`unit.rs` `emit_tick_loop`); its output vectors then keep the last tick on's, which only the gates of the
+     canvas's other exits read, as zeros. The flag is read once a tick, at the unit's call: a patch with a block unit
+     delivers every message at a tick start in both pd modes (a host message in pdlang mode too: `sample-clock`,
+     `docs/DESIGN-compat.md`), so the unit, its input gate and the gates reading it see one value all tick, Pd's tick
+     rule. The unit's input gate is evaluated in the segment that feeds it and the gates reading its outputs in a
+     later one, so a node of the canvas that feeds both the unit's inputs and another exit of the canvas (an
+     `outlet~`, a writer, a `print~`, a signal -> control object, a `tabwrite~`, a `delwrite~`, another external's
+     inputs) is refused, pure or not (`SWITCH_UNIT_SHARE_REFUSAL`, `switch::unit_shares`); a signal let (the parent's
+     signal, evaluated before every gate) or another unit (read from its vectors) is not. An unswitched unit's IR is
+     unchanged. The libpd renders (each canvas switched by host floats into `[r sw] -> [f]`, on, off, on): `phasor~
+     110 -> lores~ 1000 0.5` with a `clear` sent while off, and an `inlet~ -> lop~ 50 -> rampsmooth~ 100 100` summed
+     with the `inlet~` (pdlang-cyclone `p360a` / `p360b`), `vsaw~ 3 0.3` into an `outlet~` and a `lop~`, and a seeded
+     `white~` (pdlang-else `pel_s_vsaw_switch*`): 0 while off, the first tick on again where the last tick on left it,
+     exact and trace-exact in both pd modes. An external is state for item 3.
 5. **Refused**, control layer first, each text naming `switch~`: reblocking arguments (a block size other than 0 / 64,
    an overlap other than 0 / 1, resampling, an offset, a symbol; `SWITCH_ARGS_REFUSAL`); a `set`
    message box into it (`SWITCH_SET_REFUSAL`); two `block~` / `switch~` in one canvas (`SWITCH_TWO_REFUSAL`); a
@@ -2866,10 +2896,12 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    `delwrite~` on a switched root canvas (`SWITCH_DELWRITE_REFUSAL`); a reader inside a switched canvas of a writer
    of item 4, other than a `catch~`'s `throw~` of its own canvas (`SWITCH_READ_REFUSAL`: the writer's gate would be
    evaluated inside another gate's branch); a switched
-   `tabsend~` into a table a control `tabread` reads (`SWITCH_CELLS_REFUSAL`); any other signal class inside a switched
-   canvas (or its sub-canvases), and the sub-patch classes of item 4 in the root canvas (`SWITCH_CLASS_REFUSAL`):
+   `tabsend~` into a table a control `tabread` reads (`SWITCH_CELLS_REFUSAL`); a node feeding both a switched C
+   external's inputs and another exit of its canvas (`SWITCH_UNIT_SHARE_REFUSAL`, on that node); any other signal class inside a switched
+   canvas (or its sub-canvases), and the sub-patch classes of item 4 in the root canvas, a C external included (`SWITCH_CLASS_REFUSAL`):
    every class not listed in item 4, whose lowering is not checked against the gate (`vd~` / `delread4~`,
-   `vsnapshot~`, ...); a control message into an `osc~` / `phasor~` /
+   `vsnapshot~`, the vanilla block units `fft~` / `ifft~` / `rfft~` / `rifft~` / `framp~`, whose emitted bodies the
+   perform gate does not cover, ...); a control message into an `osc~` / `phasor~` /
    `noise~` / `tabosc4~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
    source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
    canvas run as in Pd (switching affects DSP only).
@@ -2913,8 +2945,10 @@ off, and on the run-time queue a ramp, a `stop`, a delayed segment and a jump se
 item 4 (a line and its `delread~` in the canvas, a feedback line fed through the canvas's `inlet~`, a root line read
 in the canvas) in `tests/cases/swvline.mk` (exact and trace-exact in both pd modes), `snapshot~`, `env~` and
 `threshold~` (each alone, a `snapshot~` beside an `env~` switched by queue messages, and switched by host floats) in
-`tests/cases/swctl.mk` (exact and trace-exact in both pd modes), the unit tests
-`crates/pdlang-codegen/src/lower/switch_tests.rs`.
+`tests/cases/swctl.mk` (exact and trace-exact in both pd modes), a canvas switched through a `pipe` in
+`tests/cases/swext.mk`, the C externals of item 4 in the externals repositories' rows named there (exact and
+trace-exact in both pd modes), the unit tests `crates/pdlang-codegen/src/lower/switch_tests.rs` (a switched
+external's `perform` counted per tick: on, off at the tick holding 10 ms, on at the tick holding 21 ms).
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode
 

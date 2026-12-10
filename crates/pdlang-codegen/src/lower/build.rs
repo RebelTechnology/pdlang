@@ -1370,6 +1370,16 @@ fn bgm_feedback_close(
                     &srp,
                 )?);
             }
+            // A C external inside a switched canvas reads its inputs through a gate of the canvas (`switch::unit_gate`).
+            let ins = super::switch::unit_gate(
+                patch,
+                u,
+                ins,
+                &mut oscs_order,
+                &mut lops_order,
+                &mut noises_order,
+                &srp,
+            )?;
             fb.unit_inputs.push(ins);
         }
         loop {
