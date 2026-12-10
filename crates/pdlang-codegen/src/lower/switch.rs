@@ -365,6 +365,23 @@ fn float_only(n: &pdparse::Node, o: usize) -> bool {
         || (c == "loadbang")
         || (matches!(c, "t" | "trigger")
             && matches!(n.args.get(o), Some(Arg::Sym(s)) if s == "f" || s == "float"))
+        || (c == "pipe" && pipe_float_outlet(n, o))
+}
+
+/// Outlet `o` of a `pipe` sends only floats: Pd's `pipe_new` (`src/x_time.c:437-514`) takes the last argument as the
+/// delay and makes one outlet per argument before it (one float outlet when there is none), a float outlet for a
+/// number or a symbol other than `s...` / `p...` (`outlet_new(.., &s_float)`), and `hang_tick` (`:530-560`) sends a
+/// float slot's value with `outlet_float` only.
+fn pipe_float_outlet(n: &pdparse::Node, o: usize) -> bool {
+    let slots = &n.args[..n.args.len().saturating_sub(1)];
+    if slots.is_empty() {
+        return o == 0;
+    }
+    match slots.get(o) {
+        Some(Arg::Num(_)) => true,
+        Some(Arg::Sym(s)) => !(s.starts_with('s') || s.starts_with('p')),
+        None => false,
+    }
 }
 
 /// An `[r NAME]` / `[receive NAME]` whose name no other box of the patch mentions: only the host sends to it, between

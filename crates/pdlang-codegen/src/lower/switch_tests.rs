@@ -251,6 +251,53 @@ fn a_bang_source_into_a_stateful_canvas_is_refused() {
     }
 }
 
+#[test]
+fn a_pipe_float_outlet_into_a_stateful_canvas_is_accepted() {
+    // The same canvas fed `[r pin] -> [pipe ARGS]` outlet `o`: a float slot's outlet sends only floats (Pd's
+    // `pipe_new`, src/x_time.c:437-514: the last argument is the delay), a symbol or pointer slot's does not.
+    let t = "#N canvas 0 0 450 300 12;\n#N canvas 0 0 300 200 sw 0;\n#X obj 100 60 switch~;\n#X obj 100 20 inlet;\n\
+             #X obj 20 20 osc~ 100;\n#X obj 20 60 outlet~;\n#X connect 1 0 0 0;\n#X connect 2 0 3 0;\n\
+             #X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n#X obj 200 20 r pin;\n#X obj 200 40 pipe ARGS;\n\
+             #X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 3 OUT 0 0;\n";
+    let case = |args: &str, o: &str| t.replace("ARGS", args).replace("OUT", o);
+    for args in ["50", "0"] {
+        for mode in PD_MODES {
+            lower(&case(args, "0"), mode).unwrap_or_else(|e| panic!("[pipe {}]: {}", args, e));
+        }
+    }
+    // A `pipe` with a slot argument passes the switch~ check; the run-time queue refuses it with its own text.
+    for (args, o) in [
+        ("f 50", "0"),
+        ("x 50", "0"),
+        ("0 7 50", "0"),
+        ("0 7 50", "1"),
+        ("s 0 50", "1"),
+    ] {
+        for mode in PD_MODES {
+            let e = lower(&case(args, o), mode).expect_err("the queue's pipe refusal");
+            assert!(
+                !e.contains(switch::SWITCH_BANG_REFUSAL),
+                "[pipe {}] outlet {}: {}",
+                args,
+                o,
+                e
+            );
+        }
+    }
+    for (args, o) in [("s 50", "0"), ("p 50", "0"), ("0 symbol 50", "1")] {
+        for mode in PD_MODES {
+            let e = lower(&case(args, o), mode).expect_err("refused");
+            assert!(
+                e.contains(switch::SWITCH_BANG_REFUSAL),
+                "[pipe {}] outlet {}: {}",
+                args,
+                o,
+                e
+            );
+        }
+    }
+}
+
 /// A canvas holding `body` (objects 2.. after `[switch~]` = 0 and `[inlet]` = 1 -> switch~, its `outlet~` the last
 /// object) whose outlet~ reaches the root's `dac~`, switched on at load.
 fn built(body: &str, conns: &str) -> String {
