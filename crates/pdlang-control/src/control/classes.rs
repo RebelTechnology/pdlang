@@ -22,6 +22,10 @@ mod pcrarg_tests;
 #[path = "hvsymarg_tests.rs"]
 mod hvsymarg_tests;
 
+#[cfg(test)]
+#[path = "gentext_tests.rs"]
+mod gentext_tests;
+
 /// The marker of a diagnostic for a shape hvcc rejects at generation too
 /// (pd2hv / the hvcc stage), so pdlang's refusal is hvcc's own verdict.
 pub const HVCC_REJECTS: &str = "hvcc rejects it too";
@@ -1450,6 +1454,22 @@ pub(crate) fn check_node_class(
             && (touched(n.index) || !atom_names_empty(&n.body))
         {
             return Err(super::host::listbox_err(n, super::host::PD_LISTBOX_REFUSAL));
+        }
+        // And a connected or named `symbolatom` (`desugar::lower_pd_symbol_atoms` lowers every fed one whose output
+        // is used; hvcc mode rewrites every one, so none is left here).
+        if patch.compat.follows_pd()
+            && n.kind == NodeKind::Placeholder
+            && n.name == "symbolatom"
+            && (touched(n.index) || !atom_names_empty(&n.body))
+        {
+            return Err(cerr(n, super::symvals::PD_SYMBOLATOM_REFUSAL));
+        }
+        // libpd / pdlang mode: an ELSE `sr~` / `nyquist~`, `message` or `click` the desugaring left as it is
+        // (`desugar::extload`) is refused with its own reason, as the externals' table refuses it
+        // (`ext_q::ext_boxes`), so every route that runs this check (the run-time queue's diagnosis, a re-build
+        // with earlier refusals neutralised) names the same cause.
+        if let Some(why) = super::ext_q::else_box_refusal(patch, n) {
+            return Err(cerr(n, &why));
         }
         let why: String = match n.kind {
             // `text` = pd2hv's comment; `restore` = a sub-canvas box (`pd NAME` /
