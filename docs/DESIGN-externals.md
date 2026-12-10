@@ -929,6 +929,36 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   instance everything exists, so an `-init` that stays inside it is exact. Not modelled: a message `loadbang` sent
   into the box (it acts as the flags say in Pd; here it bangs as any message), and a table named by a box an
   abstraction's `-init` reaches but defined outside the instance after it. Rows: pdlang-else `tests/pd/pel_i_*`.
+- **ELSE's `initmess`, `sr~` and `nyquist~`, lowered to vanilla boxes.** Decided: the desugar lowers these too
+  (`extload/elseinit.rs`; the forms and the refusals in `control/ext_q.rs` `initmess_msgs`, `else_initmess_plan`,
+  `else_sr_form`, `else_sr_refusal`), for lb's reasons: `initmess` outputs an `anything` message of symbol creation
+  arguments (neither a float outlet nor float arguments, which is all the runtime's calls carry), and `sr~` /
+  `nyquist~` call `value_get`, which the runtime lacks, and bang on `LB_INIT`. `initmess` keeps its descriptor; `sr~`
+  / `nyquist~` have none and are ELSE's as `args` is (`else/<class>` always, the bare name with an ELSE descriptor
+  loaded, `pdtree::elseargs::else_init_class`). `initmess` becomes a `[loadbang]` at its index (Pd's `LB_LOAD` walk
+  sends `initmess_loadbang` there, among the canvas's `[loadbang]`s) into a message box that takes its edges and holds
+  the messages `initmess_send` makes of the arguments (`Source/Control/initmess.c:18-133`, ported as it reads: a first
+  symbol is the selector, else `list`; a symbol starting with `,` starts the next outlet message, one starting with
+  `;` the messages to the receiver named next; a part that starts with a float is a `list`; a lone `list` selector
+  before a part is a bang; no arguments: no output and the box goes), its `;` parts made `[s NAME]` boxes as every
+  message box's are (`desugar.rs` `lower_pd_sends`). The arguments are the box's, `$` words already the instance's.
+  A bang into it outputs again, as `initmess_output` does. `sr~` / `nyquist~` become an `lb -init` of one outlet
+  (`lower_else_lb`, so the init numbering and the escape refusal are lb's) into `[samplerate~]` (Pd's `canvas_getsr`,
+  which is `sys_getsr()` in a canvas that is not resampled), then `[* 0.5]` for `nyquist~`, `[/ 1000]` for `-khz` /
+  `-ms` and `[swap 1] -> [/]` for `-ms` / `-sec`. ELSE writes `sr *= 0.001` (a float times the double 0.001, rounded
+  to float) and `1./sr`: the float quotient `sr / 1000` is the same float for every float `sr` (`sr / 1000` lies at
+  least 2^-34 of its size from any float rounding midpoint, the double product within 2^-52 of it), and a double
+  quotient rounded to float is the float quotient (a double holds more than twice a float's bits); `[* 0.001]` is
+  not (`48000 * 0.001f` rounds to 48.000004, ELSE's to 48; `44100 * 0.001f` to 44.100002, ELSE's to 44.099998). Refused by name (`ext_q::ext_boxes`): a message
+  into any of the three from a box that may send more than a bang (`elseargs::bang_only_source` or `[bang(`: their
+  methods `hz` / `khz` / `ms` / `sec` / `click` and Pd's "no method" post are not lowered), an `initmess` argument
+  holding a `$` that is not the instance's, a `;` part to a name no `[r]` holds (the C sends to a name only when
+  something holds it), a `[value]` name argument of `sr~` / `nyquist~` (`value_setfloat` on each output), their
+  improper arguments (a float; a third argument to `sr~`), a canvas resampled by its or an owner's `block~` /
+  `switch~` (their `dsp` method outputs the canvas's rate again when DSP starts), and an `sr~` / `nyquist~` inside an
+  abstraction whose output leaves the instance (lb's `-init` rule). A root-file `sr~` / `nyquist~` passes the
+  driver's class check only with `class_diagnostics` (`crates/pdlang-driver/src/driver/mod.rs`) taking
+  `else_init_class` as it takes `args`. Rows: pdlang-else `tests/pd/pel_j_*`.
 - **A loaded class over pdlang's own kernel.** Pd loads an external for a class it does not have built in, so a bare box
   name that a loaded descriptor describes is that external even where pdlang lowers a cyclone transcendental of the name
   itself (`tanh~`, `atan2~`, `poltocar~`, `cartopol~`, the `UNOPS` of `crates/pdlang-control/src/cyclone_classes.rs`):

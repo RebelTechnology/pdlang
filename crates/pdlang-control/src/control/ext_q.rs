@@ -941,7 +941,8 @@ pub(crate) fn else_sr_form(n: &Node) -> Result<ElseSr, String> {
 }
 
 /// Does every connection into the box `g` come from a box that sends only bangs (`pdtree::elseargs::
-/// bang_only_source`, or a message box `[bang(`)? `None` when it does, else the text naming the first other source.
+/// bang_only_source`, the outlet of `metro`, `del` / `delay` or `bang` / `b`, or a message box `[bang(`)? `None` when
+/// it does, else the text naming the first other source.
 fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Option<String> {
     for e in p.edges.iter().filter(|e| e.dst_node == g) {
         let Some(s) = p.node(e.src_node) else {
@@ -957,6 +958,11 @@ fn bang_only_inputs(p: &super::Patch, g: usize, cls: &str, methods: &str) -> Opt
             .collect();
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let bang = match s.kind {
+            NodeKind::Object
+                if matches!(s.name.as_str(), "metro" | "del" | "delay" | "bang" | "b") =>
+            {
+                e.src_outlet == 0
+            }
             NodeKind::Object => {
                 pdlang_front::pdtree::elseargs::bang_only_source(&s.name, &args, e.src_outlet)
             }
