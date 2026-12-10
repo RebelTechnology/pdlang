@@ -9,8 +9,8 @@
 //!
 //! With the right inlet unconnected the stored message never changes, so the loader replaces the box with a `[pd
 //! default]` sub-patch of vanilla boxes that does the same: `[inlet] -> [route bang]`, whose bang outlet sends a
-//! message box of the stored message (`bang` when nothing is stored, `list <atoms>` for a float first argument,
-//! `<selector> <atoms>` otherwise: a message box sends a message starting with a symbol under that selector,
+//! message box of the stored message (`bang` when nothing is stored, `list <atoms>` for a float first argument, the
+//! float alone for one float argument, `<selector> <atoms>` otherwise: a message box sends a message starting with a symbol under that selector,
 //! src/m_binbuf.c `binbuf_eval` at f009fd8d) and whose reject outlet, like the message box, feeds `[outlet]`. Pd's
 //! `route bang` sends a list of no atoms (a bang) to its bang case and every other message to its reject outlet as
 //! it came (src/x_connective.c `route_list`, `route_anything`), which is `default_any`'s pass-through. A box whose
@@ -26,12 +26,23 @@ pub fn is_default_class(class: &str) -> bool {
 }
 
 /// The body of the message box that sends what a `default` box created with the arguments `atoms` (their text, as
-/// written in the box) sends on a bang: `bang` with no arguments, `list <atoms>` when the first is a float, else the
-/// atoms as they are (the first, a symbol, the selector).
+/// written in the box) sends on a bang: `bang` with no arguments, the float alone for one float, `list <atoms>` for
+/// more atoms the first of which is a float, else the atoms as they are (the first, a symbol, the selector).
+///
+/// A list of one float reaches every receiver as that float does: an object without a list method of its own
+/// takes it as a float (src/m_class.c `pd_defaultlist` at f009fd8d), an inlet as a float (src/m_obj.c
+/// `inlet_list`). The message box `list <f>` into a signal object's inlet sets nothing in pdlang's lowering, the
+/// float alone does.
 pub fn stored_message(atoms: &[String]) -> String {
     match atoms.first() {
         None => "bang".to_string(),
-        Some(a) if crate::pdlex::pd_float_text(a).is_some() => format!("list {}", atoms.join(" ")),
+        Some(a) if crate::pdlex::pd_float_text(a).is_some() => {
+            if atoms.len() == 1 {
+                a.clone()
+            } else {
+                format!("list {}", atoms.join(" "))
+            }
+        }
         Some(_) => atoms.join(" "),
     }
 }

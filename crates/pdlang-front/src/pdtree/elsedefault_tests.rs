@@ -191,7 +191,8 @@ fn stored_message_follows_default_new() {
         elsedefault::stored_message(&a.iter().map(|x| x.to_string()).collect::<Vec<_>>())
     };
     assert_eq!(s(&[]), "bang");
-    assert_eq!(s(&["5"]), "list 5");
+    // one float: the float alone (a list of one float is that float to every receiver)
+    assert_eq!(s(&["5"]), "5");
     assert_eq!(s(&["-1e3", "x"]), "list -1e3 x");
     assert_eq!(s(&["set", "2"]), "set 2");
     assert_eq!(s(&["symbol", "x"]), "symbol x");
@@ -202,7 +203,7 @@ fn the_sub_patch_takes_the_box_place() {
     assert_eq!(
         elsedefault::replacement("10", "20", &["7".into()]),
         "#N canvas 0 0 450 300 default 0;\n#X obj 10 10 inlet;\n#X obj 10 40 route bang;\n\
-         #X msg 10 70 list 7;\n#X obj 10 100 outlet;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X msg 10 70 7;\n#X obj 10 100 outlet;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
          #X connect 1 1 3 0;\n#X connect 2 0 3 0;\n#X restore 10 20 pd default"
     );
 }
@@ -242,7 +243,7 @@ fn bare_default_is_else_only_with_an_else_descriptor() {
     // no ELSE descriptor: the box stays `default` (an unknown class the later checks refuse)
     assert!(names(&ok(&d, CompatMode::Libpd)).contains(&"default 2".to_string()));
     let p = elseargs::with_ext_libraries(vec!["else".into()], || ok(&d, CompatMode::Libpd));
-    lowered(&p, "list 2").unwrap();
+    lowered(&p, "2").unwrap();
     let p = elseargs::with_ext_libraries(vec!["cyclone".into()], || ok(&d, CompatMode::Libpd));
     assert!(names(&p).contains(&"default 2".to_string()));
 }
@@ -258,8 +259,8 @@ fn a_default_in_the_root_patch_and_a_sub_patch_is_lowered() {
     let d = dir("root", &[("root.pd", &root)]);
     for m in PD_MODES {
         let p = ok(&d, m);
-        lowered(&p, "list 1").unwrap_or_else(|e| panic!("{:?}: {}", m, e));
-        lowered(&p, "list 2").unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        lowered(&p, "1").unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        lowered(&p, "2").unwrap_or_else(|e| panic!("{:?}: {}", m, e));
     }
 }
 
