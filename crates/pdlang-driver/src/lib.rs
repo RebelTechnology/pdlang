@@ -96,6 +96,13 @@ fn usage() -> String {
 
 /// Dispatch `args` (argv, `args[0]` = program name); returns the exit status.
 fn run(args: &[String]) -> u8 {
+    // The libraries of the `--ext-path` descriptors decide whether a bare `args` box is ELSE's (the loader's
+    // `pdtree::elseargs`), in the internal commands as in the public driver.
+    let ext = split_ext_path(args).map(|(_, d)| d).unwrap_or_default();
+    pdtree::elseargs::with_ext_libraries(pdtree::elseargs::ext_libraries(&ext), || run_cmd(args))
+}
+
+fn run_cmd(args: &[String]) -> u8 {
     match args.get(1).map(|s| s.as_str()) {
         Some("render-emit-mul") => render_emit_mul(args, Target::Native, false),
         Some("render-emit-mul-wasm") => render_emit_mul(args, Target::Wasm, false),
