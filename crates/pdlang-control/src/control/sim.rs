@@ -4192,7 +4192,8 @@ pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
 }
 
 /// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
-/// `trigger`, `send`, `bang`, Pd's `symbol`, a lowered `symbolatom`, a `pack` with a symbol slot, the list objects, `sel` / `route`, Pd's
+/// `trigger`, `send`, `bang`, Pd's `symbol`, a lowered `symbolatom`, a `pack` with a symbol slot, a named `value` and a
+/// `vcommon`, the list objects, `sel` / `route`, Pd's
 /// `random` and `until`, `soundfiler`, a control `line` (`set`; each models Pd's methods for it, or refuses by its
 /// own text) and `spigot`'s `__if` (Pd's `spigot_anything` passes any message whole while open, as `__if` does).
 pub(super) fn pd_sym_ready(n: &Node) -> bool {
@@ -4216,6 +4217,8 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || n.name == HV_IF
             || n.name == super::soundfiler::SF_EMBEDDED
             || is_bang_obj(n)
+            // `Sim::pd_value_send`: a named `value` box's list method (`list 2 3`), any other symbol refused.
+            || super::desugar::pd_value_or_vcommon_name(n).is_some()
             // `Sim::pd_pack`: Pd's `pack`, a symbol of the wrong type for its slot Pd's post.
             || n.name == HV_PACK
             // A filter method's carrier (`desugar::pd_sigmeth_inlets`): `Sim`'s `sig~` reads the method.
