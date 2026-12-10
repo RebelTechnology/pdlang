@@ -92,7 +92,9 @@ impl SendRecvPlan {
                     ))
                 }
             };
-            // Structural checks (hard errors).
+            // Structural checks (hard errors). The pd modes have dropped a signal edge into an `r~` / `catch~`
+            // before this (Pd ignores it: `desugar::pd_drop_sig_into_bus_receives`), so an incoming edge left here
+            // is hvcc mode's or carries messages.
             for e in &patch.edges {
                 if e.src_node == n.index && is_send {
                     return Err(format!(
