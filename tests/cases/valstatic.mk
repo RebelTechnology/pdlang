@@ -56,3 +56,9 @@ vst_j_abs0-libpd vst_j_abs0-pdlang: golden/libpd/vst_j_abs0.out
 vst_k_expr-libpd vst_k_expr-pdlang: golden/libpd/vst_k_expr.out
 	exact $@ $^
 	trace $@ $^
+
+# A `del` dispatch that stores a new float into the name and reads it into the `*~` gain: the schedule folds the value
+# at the dispatch's time (`Sim::folds_at`).
+vst_l_del-libpd vst_l_del-pdlang: golden/libpd/vst_l_del.out
+	exact $@ $^
+	trace $@ $^

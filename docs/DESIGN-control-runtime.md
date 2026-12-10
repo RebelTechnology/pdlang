@@ -342,6 +342,7 @@ refused; it is measured for twenty-two, which are lifted:
 - **Lifted: `f` / `float` / `i` / `int`, `sel` / `select` / `route` with float cases, `spigot`, `moses`, `clip`, `mtof`, `ftom`,
   `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`, `change`, `swap`, `pack` / `unpack` with float slots, `list append` / `prepend` /
   `split` / `trim` / `length`, and, in the pd modes, `symbol`** (the one constant `SIGNAL_LIFTED_VALUE_CLASSES`, `desugar.rs`;
+  the pd modes also model a named `value` / `v` and its `vcommon` on this build, section 47;
   in hvcc mode a `sel` / `select` / `route` with a symbol case or with no argument, a `pack` / `unpack` with a symbol or pointer
   slot (in the pd modes an `unpack` symbol slot is lifted: "Symbol atoms carried by the simulation" below), and a `list` with
   a symbol creation argument or any creation argument, stay refused with their old text; the pd modes lift a symbol case and
@@ -408,8 +409,8 @@ refused; it is measured for twenty-two, which are lifted:
 - **Value computation a scheduled dispatch reaches (the pd modes): the dispatch rule.** The same lifted build folds, in libpd and
   pdlang mode, what a `del` bang or a control `line`'s grain tick reaches as the loadbang instant folds it, at the dispatch's time
   (`Sim::folds_at`): a control binop / unop, a value / routing / conversion object (`f` `int` `sel` `route` `spigot` `moses`
-  `change` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb`, the lifted classes above), a `list`
-  object, and a `,` message box. The plan fires its dispatches at compile time in Pd's order (time, the parent's rank, the insertion
+  `change` `swap` `pack` `unpack` `clip` `mtof` `ftom` `dbtopow` `dbtorms` `powtodb` `rmstodb`, the lifted classes above, and a
+  named `value`), a `list` object, and a `,` message box. The plan fires its dispatches at compile time in Pd's order (time, the parent's rank, the insertion
   rank: `pd_order`'s key, `bmc_dispatches`), the order the run-time tables replay, so the state each object stores (an `f`'s value,
   a counter, a binop's operands, `pack`'s slots, `change`'s last value) carries from the loadbang instant through the dispatches as
   Pd's does: two dels of one time fire in the order they were armed (`clock_set` puts a clock after those already set for its
@@ -418,7 +419,7 @@ refused; it is measured for twenty-two, which are lifted:
   only when each reaches a scalar input (a `sig~`, an `osc~` / `phasor~` frequency: the last part of an instant is the value the
   signal reads, Pd's `sig_tilde_float`); one into any other signal object (a `line~`'s jump and ramp) keeps `SEQ_REFUSAL`. Still
   refused at a dispatch in the pd modes, each with its text (a control send is routed there: section 95): a control `expr`
-  (`EXPR_STATIC_ONLY`), an embedded `soundfiler read`, and a value class outside the lifted classes whose output reaches a signal object (`random`, `value`,
+  (`EXPR_STATIC_ONLY`), an embedded `soundfiler read`, and a value class outside the lifted classes whose output reaches a signal object (`random`,
   `until`, ...: "value computation is not modelled ..."), and the patch reports the first build's text. hvcc mode keeps every del refusal
   (`VALUE_DEL_REFUSAL`, `LIST_DEL_REFUSAL`, `SEQ_REFUSAL`, the binop / unop / number-object texts). A patch an earlier route builds
   keeps it. Rows `tests/cases/deldval.mk` (exact and line-exact in both pd modes); unit tests `control/simdeldval_tests.rs` and the
@@ -678,7 +679,8 @@ refused; it is measured for twenty-two, which are lifted:
   `list trim` sends the selector `` and `list length` counts 1. hvcc mode keeps the bare word. Unit tests:
   `emptysym_tests.rs`; rows: `tests/cases/emptysym.mk`, `tests/cases/symflt.mk` (a float argument). A `symbolatom` stays refused (`SYMBOLATOM_REFUSAL`). `list
   fromsymbol` takes the empty symbol as Pd does (the empty list) and `list tosymbol` makes it from a bang (section 12).
-- **Still refused when they reach a signal object:** `list store`, `list fromsymbol` / `tosymbol` (hvcc mode), `value` / `v`, `until`, `line`,
+- **Still refused when they reach a signal object:** `list store`, `list fromsymbol` / `tosymbol` (hvcc mode), `value` / `v` (hvcc
+  mode; the pd modes' lifted build models it, section 47), `until`, `line`,
   `random`, `makefilename` (unit tests
   `every_other_value_class_reaching_a_signal_object_keeps_its_text`, `the_classes_not_lifted_keep_their_text`; measured on the
   base of the first lift, `random 10` into a signal object builds in all three modes and `value` / `v` / `makefilename` in the pd
@@ -2674,10 +2676,21 @@ method" post and changes nothing.
 
 How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `value`):
 
-1. **Route.** A libpd / pdlang-mode patch with a `value` / `v` box goes to the run-time queue on every control route
-   (`ControlPlan::build_on_stack`, beside the message-driven table objects; `tabw_queue_plan`), after each box's shape
-   check (`pd_value_shape_refusal`). A message into a signal object that the queue does not lower is refused with
-   `PD_VALUE_COUPLING_REFUSAL`.
+1. **Route.** After each box's shape check (`pd_value_shape_refusal`), a libpd / pdlang-mode patch with a `value` /
+   `v` box builds on the static loadbang schedule when every input of its chain is a loadbang-time constant, and on the
+   run-time queue otherwise (`ControlPlan::build_on_stack_lift`, beside the message-driven table objects). The static
+   try is `ControlPlan::pd_value_static_plan`: the build modelling the lifted classes (`observable_values` keeps a named
+   box and a `vcommon` there, each box of a name reaching the others and the control `expr`s that read the name, and an
+   `expr` that stores into a name reaching its boxes), run through the routes a patch with no `value` box takes. Its plan
+   is taken only when it is the static schedule's: a patch it refuses, builds with no plan, or sends to another route (a
+   `metro`, a `del` the schedule does not fold, a receive exposed to the host, an `array`, a `text`, ...) takes the queue
+   with every text unchanged (rows p154b_metro, p154g_send, p154k_hostsent). On the static schedule `Sim::pd_value_send`
+   (sim.rs) keeps one float per name (`Sim::pd_values`, 0 until stored) with Pd's bang / float / list rules below; a
+   symbol, a `send`, a `symbol2`, a non-float message to the name's `vcommon` or a message from a dispatch the schedule
+   does not fold is refused there, so the queue takes the patch. A control `expr` reads a name a `value` box has as the
+   name's float and a `NAME = e` store sets it (`Sim::expr_obj`, ctlexpr.rs). A message into a signal object that the
+   queue does not lower is refused with `PD_VALUE_COUPLING_REFUSAL`. A loadbang chain into a `lop~` cutoff or a `vcf~`
+   q stays on the queue, as the same message with no `value` does (the static schedule has no such target).
 2. **One cell per name.** The queue (`QSim::send_inner`, qsim.rs) keys the cell on the NAME: it is the cell of the
    name's first-created box (`pd_value_cell_node`, lowest `pd_bind_serial`), 0 at creation. `$0-` names are already
    per instance (pdtree substitutes `$0`), so two abstraction instances get two cells and two boxes of one plain name
@@ -2696,8 +2709,8 @@ How pdlang lowers it (hvcc mode keeps its refusal: hvcc has no `value`):
    a named box's inlet 1 (`PD_VALUE_INLET_REFUSAL`), a `send` message (`PD_VALUE_SEND_REFUSAL`) and a symbol or any
    other selector, `symbol2` included (`PD_VALUE_SYMBOL_REFUSAL`).
 
-Tests: the p154 probes vs libpd (rows of `tests/cases/vanobj.mk`), the unit tests
-`crates/pdlang-control/src/control/value_tests.rs`.
+Tests: the p154 probes vs libpd (rows of `tests/cases/vanobj.mk`), the static-schedule rows `tests/cases/valstatic.mk`,
+the unit tests `crates/pdlang-control/src/control/value_tests.rs` and `valstatic_tests.rs`.
 
 ## 48. Vanilla Pd's `switch~` without reblocking in libpd / pdlang mode
 
