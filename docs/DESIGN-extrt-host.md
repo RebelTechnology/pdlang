@@ -33,9 +33,10 @@ the arm library the `-D` flags of `externals/build.sh` :142-145.
 | thumbv7em (build.sh's arm flags) | 80,784 B | 1,104 B | 81,956 B | (m1) `arm-none-eabi-nm -S`, `arm-none-eabi-size -A` |
 
 `externals/build.sh`'s comment and docs/DESIGN-externals.md 1.1a give these measured values (80,784 B arm, 9,593,808 B
-native). The arm value is under the 100,000 B bound that `make -C tests extlib` checks. Since E2 the state's symbol is
-`extrt_state`, which the runtime reaches only through its current-state pointer `extrt_cur` (`S` in extrt.c is
-`*extrt_cur`); its size is unchanged (80,784 B arm, `arm-none-eabi-nm -S`).
+native). The arm value is under the 100,000 B bound that `make -C tests extlib` checks. The runtime reaches its state only
+through its current-state pointer `extrt_cur` (`S` in extrt.c is `*extrt_cur`). Since E3 the state is a header and its
+tables laid out in one block from counts (the layout below the field table), and `extrt_state` is the static storage
+`pdlang_ext_start` lays it out in for the `-D` counts: 80,768 B arm, 9,593,952 B native, 9,534,848 B wasm32 (`nm -S`).
 
 Field by field (m5: `sizes.c` includes the runtime's source and defines one array per field, so `nm -S` prints the
 sizes for each target's flags):
@@ -55,6 +56,26 @@ sizes for each target's flags):
 
 The record sizes depend on the target's pointer width and on other caps (`MAX_METHODS` in a class record; `MAX_SIG`,
 `CHAIN_WORDS` and `MAX_LETS` in an instance record), so no fixed per-record size holds across targets or builds.
+
+**The layout as built (E3).** The table above is the state before E3, one struct of fixed arrays. Now the state is laid out
+from `struct pdlang_ext_counts` (extrt.c): `heap_bytes`, `obj_bytes`, `classes`, `methods`, `inst`, `lets`, `sig`, `clocks`
+(the eight `PDLANG_EXT_POOL_*` values) and `syms`, `sym_chars`, `chain_words` (the three no descriptor bounds). The
+records no longer hold arrays sized by other caps: a class's methods and an instance's signal records, fills, chain words
+and inlet kinds are its rows of tables of their own, indexed by the record's number. In block order:
+
+| Part | Entries | Alignment |
+|---|---|---|
+| the header `struct extrt` (the counts, the scalars, a pointer to each table but the last two) | 1 | its type's (8) |
+| `heap`, `objpool` | `heap_bytes`, `obj_bytes` bytes | 16 |
+| `clocks` | `clocks` | its type's |
+| `classes`, `meths` | `classes`; `classes` x `methods` | its type's |
+| `insts`, `sigs`, `fills`, `chains` | `inst`; `inst` x `sig`, `inst` x `sig`, `inst` x `chain_words` | its type's |
+| `syms`, `inlets`, `outlets` | `syms`; `lets`; `lets` | its type's |
+| the symbols' characters, the instances' inlet kinds | `sym_chars`; `inst` x (`lets` + 2) | 1 (they follow the outlets) |
+
+Each part starts at the first offset its alignment divides, so the only padding is before the heap and at the end. The
+block's address is a multiple of 16 (the heap's `UNIT`), and its size, `extrt_block_bytes(counts)`, is rounded up to a
+multiple of 16. The header is 192 B on thumbv7em (the size of `extrt_refused`, a header alone).
 
 ### 1.2 The runtime's code
 
@@ -148,10 +169,11 @@ because a ctx freed before another would leave the second ctx's class statics po
 ### 2.2 Option M1: one externals block per ctx
 
 The compiler adds one block to the ctx's block table, `externals`, which holds the runtime's per-ctx state for this
-patch. The runtime lays it out from counts the module passes: the header, the tables (class, method, symbol, instance,
-let, clock), the object pool and the heap. Its size is the `--pools-from` state of 1.3 (p1 4,176 B, p2 36,320 B, p3 5,680 B,
-p4 771,792 B on thumbv7em). The host allocates it like any other block, and `pdlang_init` (single-tier) puts it at its
-offset in the ctx.
+patch. The runtime lays it out from counts the module passes (as built in E3, 1.1's layout): the header, the heap and the
+object pool, then the clock, class, method, instance, per-instance (signal, fill, chain), symbol, inlet and outlet tables,
+then the symbol characters and the instances' inlet kinds. Its size is `extrt_block_bytes(counts)`, the `--pools-from`
+state of 1.3 plus at most 64 B (p1 4,224 B, p2 36,384 B, p3 5,744 B, p4 771,856 B on thumbv7em: "E3, measured" in section
+4). The host allocates it like any other block, and `pdlang_init` (single-tier) puts it at its offset in the ctx.
 
 - **Sizing.** The compiler computes the bytes from the counts it already derives (`extrt_pools`) and the runtime's record
   sizes per target (1.1: they depend on the pointer width and on caps), so the compiler and the runtime must agree on
@@ -329,7 +351,7 @@ Steps (each one outcome; the files it changes; its check):
 |---|---|---|---|
 | E1 | A runtime of another version does not link (R1) | `crates/pdlang-codegen/src/lower/unit/ext.rs` (the import in `pdlang_init`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_IMPORTS`), `externals/extrt/extrt.c`, `docs/STATE-ABI.md` | a codegen unit test: the IR of a patch with externals references `pdlang_extrt_abi_1` and that of a patch without none does; `tests/tools/extlib.sh`: the patch linked with a runtime built `-DEXTRT_ABI=0` fails naming the symbol; the suite's externals rows and both externals legs pass |
 | E2 | The runtime's state is reached through a pointer, with no behaviour change | `externals/extrt/extrt.c` | `make -C tests extlib` (`test_*.c`), the suite's externals and `EXT_LIB` rows and `cyclone-ext` / `else-ext` pass unchanged; arm state of `extrt.o` (`extrt_state`) within 64 B of 80,784 |
-| E3 | The runtime lays out its per-ctx state in a block it is given, and refuses a block too small by name | `externals/extrt/extrt.c`, `externals/test_extrt_init.c` (new case) | a host-given block of `extrt_block_bytes(counts)` runs `bob~` with nothing posted; one 16 B smaller posts the block and its size and counts 1 in `pdlang_ext_failed()` |
+| E3 | The runtime lays out its per-ctx state in a block it is given, and refuses a block too small by name (done: `struct pdlang_ext_counts`, `size_t extrt_block_bytes(const struct pdlang_ext_counts *)` and `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *, double sr)`; a block shorter than its counts need posts `pdlang: the externals block is <n> bytes, the patch's counts need <m>`, one not at an address 16 divides `pdlang: the externals block is not at an address 16 divides`; "E3, measured" below) | `externals/extrt/extrt.c`, `externals/test_extrt_init.c` (new case) | a host-given block of `extrt_block_bytes(counts)` runs `bob~` with nothing posted; one 16 B smaller posts the block and its size and counts 1 in `pdlang_ext_failed()` |
 | E4 | The compiler emits the `externals` block (M1) and passes it on every `pdlang_ext_*` call; the static pools and `--pools-from` go | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-codegen/src/lower/rt.rs` (the block), `crates/pdlang-control/src/control/ext.rs` (`extrt_pools` to a layout in bytes per target), `crates/pdlang-driver/src/driver/header.rs`, `externals/extrt/extrt.c`, `externals/build.sh`, `externals/ext_pool_check.sh`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/DESIGN-externals.md` 1.1a, `docs/USER-GUIDE.md` | the compiler's block size equals the runtime's `extrt_block_bytes` on native, wasm32 and thumbv7em for p1-p4 of 1.3; arm `.bss` of `extrt.o` under 2,048 B (the pointer, `K`, the builtin symbols); `examples/check_example.py` renders a patch with externals flat and with placed blocks bit for bit equal; the suite (`tests` leg), both externals legs and `plibpd-gate` pass; the hvcc-mode irdiff `differing=0` |
 | E5 | Each instance heap of 1 KiB or more is a block of its own (M2) | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `externals/extrt/extrt.c` (a heap per instance), `docs/STATE-ABI.md` | p4's block table lists a heap block of 768,080 B and an `externals` block of about 3.7 KB; `pel_s_comb_rev` renders the same with that block placed apart; the `ext-heap-cap` probe posts and drops as before |
 | E6 | Two ctxs with externals run in one process | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
@@ -351,7 +373,39 @@ Each step depends on the one before it, except E7, which may run at any time. E1
   be the default there?
 - **Also before E8.** Lifetime rule 1 changes: a patch object with externals defines the runtime's current pointer and `K`.
 
-### E7, measured
+### E3, measured
+
+The runtime lays its state out from `struct pdlang_ext_counts` (1.1, "The layout as built") in a block the host gives,
+`pdlang_ext_start_block(block, bytes, &counts, sr)`, or in its static storage `extrt_state`, which `pdlang_ext_start(sr)`
+lays out for the `-D` values as counts, so a compiled patch's calls are unchanged and `EXTRT_ABI` stays 1. Every cap test
+reads its table's count. A block shorter than `extrt_block_bytes(&counts)` is refused: one post, `pdlang: the externals
+block is <n> bytes, the patch's counts need <m>` (one not at an address 16 divides: `pdlang: the externals block is not
+at an address 16 divides`), `pdlang_ext_failed()` 1, and the state is `extrt_refused`, a header with no tables, on which
+`pdlang_ext_setup`, `pdlang_ext_new` and `pdlang_ext_set_heap` do nothing and every instance is inert; nothing is written
+to the block. A block that fits is zeroed up to `extrt_block_bytes`, as the static state was before each start.
+
+- **The host's hooks.** `pdlang_ext_set_print` and `pdlang_ext_hooks` set process-wide hooks, outside every state, as `K`
+  is: every start keeps them, on the static storage or on any block, so a host still sets them once before `pdlang_init`.
+  E6 (decision A) makes them per ctx.
+- **The static storage.** `extrt_state` is 80,768 B on thumbv7em with build.sh's arm flags (E2's 80,784 B less 16),
+  9,593,952 B native and 9,534,848 B wasm32 with the defaults (`nm -S` of the libraries' `obj/extrt.o`). The arm `extrt.o`
+  also holds `extrt_refused` (192 B) and the hooks (16 B).
+- **p1-p4 of 1.3.** `extrt_block_bytes` for their pools (1.3's columns; the symbol table, its characters and the chain words
+  at the arm values 128, 1,024 and 24, as `--pools-from` keeps them), evaluated by `arm-none-eabi-gcc` with build.sh's arm
+  flags: a function `size_t pN(void)` returning it for constant counts, in a unit that includes `extrt.c`, built with
+  `__attribute__((flatten))`, which folds it to a constant read from `arm-none-eabi-objdump -d` (the image runs no
+  Cortex-M code); beside it the static storage of the runtime built with the counts as `-D` flags (`arm-none-eabi-nm -S`
+  of `extrt_state`), 1.3's measure:
+
+| Patch | 1.3 "arm S built `--pools-from`" | `extrt_block_bytes`, arm | `extrt_state` built with the counts | Difference |
+|---|---|---|---|---|
+| p1 | 4,176 B | 4,224 B | 4,224 B | +48 B |
+| p2 | 36,320 B | 36,384 B | 36,384 B | +64 B |
+| p3 | 5,680 B | 5,744 B | 5,744 B | +64 B |
+| p4 | 771,792 B | 771,856 B | 771,856 B | +64 B |
+
+The difference is the header: it now holds the eleven counts (44 B) and twelve table pointers (48 B), and no longer the
+host's hooks (16 B), while the padding the old struct had between its arrays is gone.
 
 R3 built by hand, outside the compiler (`research/extrt-embed/README.md` has the recipe, its scripts and the table of
 results). The runtime is compiled by the image's clang 23.1.4 to bitcode with `externals/build.sh`'s flags, rewritten

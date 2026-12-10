@@ -338,7 +338,10 @@ In order, each leg failing the tier:
   once and be counted by `pdlang_ext_failed`); `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` must name none of `vsnprintf`,
   `snprintf`, `printf`, `puts`, `putchar`, `malloc`, `free`, `_write`, `_read`, `_close`, `_lseek`, `_sbrk`, `fopen` (the
   link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the script also prints the library's
-  other undefined names); `nm -S` gives the runtime's state `extrt_state` in the arm `extrt.o` below 100,000 bytes; a
+  other undefined names); `nm -S` gives the runtime's state `extrt_state` in the arm `extrt.o` below 100,000 bytes; the
+  calls `pdlang_init` makes, started on a block of the host's (`externals/test_extrt_init.c` `block` / `short`), run `bob~`
+  on a block of `extrt_block_bytes(counts)` with nothing posted, and a block 16 bytes smaller is refused with one post
+  naming both sizes, counted in `pdlang_ext_failed`, nothing written to it; a
   runtime built `-DEXTRT_ABI=0` fails to link with `externals/test_extrt_init.c`, the calls `pdlang_init` makes, the linker
   naming `pdlang_extrt_abi_1`; and
   `externals/ext_pool_check.sh` measures the use of the lowered classes in one native runtime and checks it against the `-D` values
