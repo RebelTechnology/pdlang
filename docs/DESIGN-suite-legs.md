@@ -117,7 +117,8 @@ The patches are `tests/patches/externals/pextlib_*.pd`, with `-libpd` / `-pdlang
 checks that judge no row are `make -C tests extlib` (`tests/tools/extlib.sh`, run by `tests_run` before `validate
 check` in the same build dir): the classes of `externals/build.sh classes` are the descriptors of
 `externals/descriptors/`; each library holds the runtime and its classes; the runtime's formatter equals `vsnprintf`
-(`externals/test_extrt_fmt.c`) and `set_heap` past the pool posts; the arm library references no stdio, heap or
+(`externals/test_extrt_fmt.c`) and a heap carve past the heap table posts; each instance allocates in its own heap
+(`externals/test_extrt_heap.c`); the arm library references no stdio, heap or
 syscall symbol, and its `extrt.o` has no static state and under 2,048 B of `.bss`; the classes fit the symbol table
 and perform chain a thumbv7em patch's block is laid out for (`externals/ext_pool_check.sh` and its self-test).
 

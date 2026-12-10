@@ -867,6 +867,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   external over a kernel of pdlang's of the name (the record below). A name with any other separator, or one that
   starts with a dot, is not searched for. The ELSE family's rows `pel_p_order` / `pel_p_ceil` (pdlang-else) write
   `else/order` and `else/ceil~`; their oracle registers the prefixed creators (pdlang-else's `tests/suite/prefix.c`).
+- **ELSE's canvas-reading classes** (`dollsym`, `receiver`, `sender`, `var`, `canvas.edit`, `format`): their census, options and build steps are [DESIGN-else-canvas.md](DESIGN-else-canvas.md).
 - **ELSE classes pdlang lowers itself.** Three ELSE classes need no descriptor: `knob`, a GUI value box
   (`docs/VANILLA-SCOPE.md`), `args`, an abstraction's creation arguments, and `default`, an abstraction's fallback
   message (below). ELSE's `args.c` does not build against

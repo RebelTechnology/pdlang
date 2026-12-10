@@ -453,7 +453,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `peakamp~` as cyclone's own C, the first clock: 18 rows inf dB vs libpd, waits 0 to 100, `ft1`, host `ft1` / bang at a clock tick, both pd modes | PASS |
 | A clock a C external sets in `perform` fires at the next tick start, before that tick's DSP, as one queue node per clock (`peakamp~`) | PASS |
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
-| A C external's `malloc` / `calloc` / `realloc` / `free` on the runtime's per-patch heap; freeing a block malloc did not make posts, abandoned | PASS |
+| A C external's `malloc` / `calloc` / `realloc` / `free` on the instance's own heap (a block of its own from 1 KiB); freeing a block malloc did not make posts, abandoned | PASS |
 | A C external linking a library's shared source; a table its setup caches in a static, kept across patch starts; a native heap past 64 KB | PASS |
 | An inlet scalar from a C external's last float creation argument, wherever it is (`arglast`: ELSE's `glide~` `smooth~` `drive~` `power~`) | PASS |
 | An inlet scalar only a C external's constructor knows (`ctor`), the externals runtime's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |

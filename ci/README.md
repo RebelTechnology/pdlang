@@ -334,8 +334,10 @@ In order, each leg failing the tier:
   no row: `build.sh classes` equals the descriptors of `externals/descriptors/`, each library holds the runtime and every
   class, and four things of the library itself: `externals/test_extrt_fmt.c` (compiled with the host `cc`;
   it includes `extrt.c` under `-DEXTRT_NO_STDIO`, so the formatter the arm library posts with is compared with `vsnprintf`
-  on the formats of the runtime and the classes, integers, strings and doubles, and `pdlang_ext_set_heap` past the pool must post
-  once and be counted by `pdlang_ext_failed`); `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` must name none of `vsnprintf`,
+  on the formats of the runtime and the classes, integers, strings and doubles, and a `pdlang_ext_heap` carve past the heap
+  table, or a heap block not 16-aligned, must post once and be counted by `pdlang_ext_failed`);
+  `externals/test_extrt_heap.c` gives each instance a heap of its own (two carves, a block, none) and checks an
+  allocation lands in its instance's heap and one heap's overflow leaves the others untouched; `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` must name none of `vsnprintf`,
   `snprintf`, `printf`, `puts`, `putchar`, `malloc`, `free`, `_write`, `_read`, `_close`, `_lseek`, `_sbrk`, `fopen` (the
   link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the script also prints the library's
   other undefined names); the arm `extrt.o` defines no static state (no `extrt_state` in `arm-none-eabi-nm`) and the sum of
@@ -345,8 +347,8 @@ In order, each leg failing the tier:
   calls `pdlang_init` makes, started on a block of the host's (`externals/test_extrt_init.c` `block` / `short`), run `bob~`
   on a block of `extrt_block_bytes(counts)` with nothing posted, and a block 16 bytes smaller is refused with one post
   naming both sizes, counted in `pdlang_ext_failed`, nothing written to it; a
-  runtime built `-DEXTRT_ABI=0` fails to link with `externals/test_extrt_init.c`, the calls `pdlang_init` makes, the linker
-  naming `pdlang_extrt_abi_1`; and
+  runtime built `-DEXTRT_ABI=1` fails to link with `externals/test_extrt_init.c`, the calls `pdlang_init` makes, the linker
+  naming `pdlang_extrt_abi_2`; and
   `externals/ext_pool_check.sh` measures the use of the lowered classes in one native runtime and checks it against the
   values a thumbv7em patch's block is laid out for, the `-D` values of the arm case of `externals/build.sh` (symbols, their
   characters, chain words of one instance), printing the table `pool | measured | arm value | headroom` and failing with a
