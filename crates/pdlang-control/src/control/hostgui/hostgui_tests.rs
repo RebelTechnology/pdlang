@@ -63,3 +63,220 @@ fn a_set_into_listed_boxes_is_stored_and_reported() {
     // nothing prints: a `set` outputs nothing
     assert!(q.run(48000.0, 512).is_empty());
 }
+
+const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+/// `body` loaded as the pd modes' driver loads a file (`pdtree::load_patch_file_mode`: the atom boxes' name fields
+/// read as Pd reads them) in `mode`.
+fn loaded(body: &str, mode: CompatMode) -> Patch {
+    let (mut p, _) = crate::pdtree::load_patch_file_mode("t.pd", &format!("{}{}", H, body), mode)
+        .expect("loads");
+    p.compat = mode;
+    p
+}
+
+/// "label: atoms" of every print of the plan of `p` (desugared first) in its first 512 samples: the loadbang
+/// instant's prints of the static schedule, or the run-time queue's run when the plan takes the queue.
+fn static_lines(p: &Patch) -> Vec<String> {
+    let plan = ControlPlan::build(&desugar_gui(p))
+        .unwrap_or_else(|e| panic!("lowers: {}", e))
+        .expect("engaged");
+    if let Some(q) = &plan.queue {
+        return q
+            .run(48000.0, 512)
+            .into_iter()
+            .map(|(_, l, v)| {
+                let t: Vec<String> = v
+                    .iter()
+                    .map(|a| match a {
+                        TVal::Bang => "bang".to_string(),
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                format!("{}: {}", l, t.join(" "))
+            })
+            .collect();
+    }
+    plan.root_ops
+        .iter()
+        .filter_map(|o| match o {
+            CtlOp::Print { label, atoms } => {
+                let t: Vec<String> = atoms
+                    .iter()
+                    .map(|a| match a {
+                        MAtom::F(f) => format!("{}", f),
+                        MAtom::Bang => "bang".to_string(),
+                        MAtom::Stop => "stop".to_string(),
+                        MAtom::Sym(s) => s.clone(),
+                    })
+                    .collect();
+                Some(format!("{}: {}", label, t.join(" ")))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `[loadbang] -> [t b b b b b b]` whose outlets, right to left, send the messages `msgs` (at most 6) into one
+/// unnamed `listbox` wired to `[print out1]`.
+fn into_listbox(msgs: &[&str]) -> String {
+    let k = msgs.len();
+    let mut s = format!(
+        "#X obj 20 20 loadbang;\n#X obj 20 50 t{};\n#X listbox 20 200 20 0 0 0 - - - 0;\n\
+         #X obj 20 230 print out1;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+        " b".repeat(k)
+    );
+    for (i, m) in msgs.iter().enumerate() {
+        s.push_str(&format!(
+            "#X msg 20 {} {};\n#X connect 1 {} {} 0;\n#X connect {} 0 2 0;\n",
+            80 + 20 * i,
+            m,
+            k - 1 - i,
+            4 + i,
+            4 + i
+        ));
+    }
+    s
+}
+
+/// A fed `listbox` whose outlet is used is Pd's list box on the static schedule (src/g_text.c `gatom_*`): a bang into
+/// the empty box outputs a bang, a list, a float or a symbol is stored and output as `outlet_list` sends it, a bang
+/// or an empty list outputs the stored list, `set` stores without output and `set` alone empties the box.
+#[test]
+fn a_fed_listbox_is_pds_list_box_on_the_static_schedule() {
+    for mode in PD_MODES {
+        let p = pt(&into_listbox(&["bang", "3 4 5", "bang", "list", "symbol foo", "bang"]));
+        let mut p = p;
+        p.compat = mode;
+        assert_eq!(
+            static_lines(&p),
+            [
+                "out1: bang",
+                "out1: 3 4 5",
+                "out1: 3 4 5",
+                "out1: 3 4 5",
+                "out1: symbol foo",
+                "out1: symbol foo"
+            ],
+            "{:?}",
+            mode
+        );
+        let mut p = pt(&into_listbox(&["5", "list a 2", "set 1", "bang", "set", "bang"]));
+        p.compat = mode;
+        assert_eq!(
+            static_lines(&p),
+            ["out1: 5", "out1: list a 2", "out1: 1", "out1: bang"],
+            "{:?}",
+            mode
+        );
+    }
+}
+
+/// A listbox with a send name sends its output to the name's receivers; one with a receive name takes what is sent
+/// to it (Pd's `pd_list` / `pd_bind`, src/g_text.c `gatom_bang`, `canvas_atom`).
+#[test]
+fn a_send_or_receive_named_listbox_is_lowered() {
+    let send = "#X obj 20 20 loadbang;\n#X msg 20 50 7 8;\n#X listbox 20 80 10 0 0 0 - - abnds 0;\n\
+                #X obj 20 110 r abnds;\n#X obj 20 140 print viasend;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+                #X connect 3 0 4 0;\n";
+    let recv = "#X obj 20 20 loadbang;\n#X msg 20 50 4 5;\n#X obj 20 80 s abndr;\n\
+                #X listbox 20 110 10 0 0 0 - abndr - 0;\n#X obj 20 140 print out1;\n#X connect 0 0 1 0;\n\
+                #X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+    for mode in PD_MODES {
+        for (text, want) in [(send, "viasend: 7 8"), (recv, "out1: 4 5")] {
+            let mut p = pt(text);
+            p.compat = mode;
+            assert_eq!(static_lines(&p), [want], "{:?}", mode);
+        }
+    }
+}
+
+/// A listbox on the run-time queue: a host bang starts a metro whose counter feeds the box, which stores each count
+/// and prints it; a host bang into another receive bangs the box, which prints the count it holds again.
+#[test]
+fn a_fed_listbox_is_lowered_on_the_run_time_queue() {
+    let text = "#X obj 20 20 r pin;\n#X obj 20 50 metro 5;\n#X obj 20 80 f;\n#X obj 20 110 + 1;\n\
+                #X obj 20 140 r pin2;\n#X listbox 20 170 10 0 0 0 - - - 0;\n#X obj 20 200 print Q;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+                #X connect 2 0 5 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n";
+    for mode in PD_MODES {
+        let mut p = pt(text);
+        p.compat = mode;
+        let q = with_host_receives(Some(vec!["pin".into(), "pin2".into()]), || {
+            build_queue(&desugar_gui(&p))
+        })
+        .unwrap_or_else(|e| panic!("{:?}: lowers: {}", mode, e));
+        // pin2 first (the empty box: a bang), pin (the metro: 0 at once, then every 5 ms), pin2 after 512 samples
+        let events: Vec<HostEvent> = vec![
+            Err(64),
+            Ok((hv_hash_str("pin2"), 0.0, Vec::new())),
+            Ok((hv_hash_str("pin"), 0.0, Vec::new())),
+            Err(512),
+            Ok((hv_hash_str("pin2"), 0.0, Vec::new())),
+            Err(64),
+        ];
+        let lines: Vec<String> = q
+            .run_host(48000.0, &events)
+            .0
+            .into_iter()
+            .filter(|(_, l, _)| l == "Q")
+            .map(|(_, _, v)| {
+                v.iter()
+                    .map(|a| match a {
+                        TVal::Bang => "bang".to_string(),
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        // 512 samples at 48 kHz are 10.7 ms: the counts 0, 1 and 2, then 2 again
+        assert_eq!(lines, ["bang", "0", "1", "2", "2"], "{:?}", mode);
+    }
+}
+
+/// The pd modes read an atom box's name fields as Pd's `gatom_unescapit` does (one leading `-` dropped; `-` and `--`
+/// kept); hvcc mode keeps them as written, as pd2hv reads them.
+#[test]
+fn a_dash_escaped_atom_box_name_is_pds_name_in_the_pd_modes() {
+    let text = "#X floatatom 20 20 5 0 0 0 -lab -fr -fs 0;\n#X symbolatom 20 50 10 0 0 0 - -sr - 0;\n\
+                #X listbox 20 80 20 0 0 0 - -- -ls 0;\n";
+    let names = |p: &Patch| -> Vec<Vec<String>> {
+        p.nodes.iter().map(|n| n.body[4..7].to_vec()).collect()
+    };
+    for mode in PD_MODES {
+        assert_eq!(
+            names(&loaded(text, mode)),
+            [
+                vec!["lab", "fr", "fs"],
+                vec!["-", "sr", "-"],
+                vec!["-", "--", "ls"]
+            ],
+            "{:?}",
+            mode
+        );
+    }
+    let p = loaded(text, CompatMode::Hvcc);
+    assert_eq!(names(&p)[0], ["-lab", "-fr", "-fs"]);
+}
+
+/// A `-`-escaped receive name of a floatatom, symbolatom and listbox takes what is sent to the name, in the pd modes.
+#[test]
+fn a_dash_escaped_receive_name_takes_what_is_sent_to_it() {
+    for (rec, msg, want) in [
+        ("floatatom 20 80 5 0 0 0 - -abnex - 0", "9", "out1: 9"),
+        ("symbolatom 20 80 10 0 0 0 - -abnex - 0", "symbol foo", "out1: symbol foo"),
+        ("listbox 20 80 20 0 0 0 - -abnex - 0", "4 5", "out1: 4 5"),
+    ] {
+        let text = format!(
+            "#X obj 20 20 loadbang;\n#X msg 20 50 {};\n#X obj 20 60 s abnex;\n#X {};\n#X obj 20 110 print out1;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n",
+            msg, rec
+        );
+        for mode in PD_MODES {
+            assert_eq!(static_lines(&loaded(&text, mode)), [want], "{:?} {}", mode, rec);
+        }
+    }
+}

@@ -354,7 +354,7 @@ fn a_live_fed_display_atom_box_is_a_display_chain() {
     }
 }
 
-/// An atom box a live box feeds whose output is observable keeps its refusal: one with a send name, one wired to a
+/// An atom box a live box feeds whose output is observable is kept and lowered: one with a send name, one wired to a
 /// `print`.
 #[test]
 fn a_live_fed_atom_box_that_sends_keeps_its_refusal() {
@@ -371,7 +371,8 @@ fn a_live_fed_atom_box_that_sends_keeps_its_refusal() {
             "#X obj 20 110 loadbang;\n#X msg 20 140 5;\n#X listbox 20 170 20 0 0 0 - - - 0;\n\
              #X obj 20 200 print L;\n",
             "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n",
-            "listbox",
+            // lowered as Pd's list box (`desugar::lower_pd_list_atoms`), not dropped
+            "t",
             5,
         ),
     ] {
@@ -415,7 +416,8 @@ fn a_chain_into_a_print_send_or_signal_keeps_its_refusal() {
     }
 }
 
-/// An `hsl` with its init flag set sends at load: its chain is live, so the `listbox` keeps its refusal.
+/// An `hsl` with its init flag set sends at load: its chain is live, so the `listbox` is kept, lowered as Pd's list
+/// box.
 #[test]
 fn a_gui_with_init_set_is_kept() {
     let boxes = format!(
@@ -426,15 +428,12 @@ fn a_gui_with_init_set_is_kept() {
     for mode in PD_MODES {
         let (d, w) = desugar(&boxes, edges, mode);
         assert!(chain_warnings(&w).is_empty(), "{:?}: {:?}", mode, w);
-        assert_eq!(
-            d.node(5).map(|n| n.name.as_str()),
-            Some("listbox"),
-            "{:?}",
-            mode
+        assert!(
+            d.node(5).is_some_and(crate::control::host::is_pd_listbox),
+            "{:?}: {:?}",
+            mode,
+            d.node(5)
         );
-        assert!(check_lowered_classes(&d)
-            .unwrap_err()
-            .contains("`listbox` (node 5): the `#X listbox` record is not lowered by pdlang"));
     }
     // The same `hsl` with its init flag clear: dropped.
     let boxes = format!(
