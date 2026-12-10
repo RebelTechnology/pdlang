@@ -205,9 +205,11 @@ fn lower_else_lb(p: &Patch) -> Patch {
 /// The message the new `[loadbang]` sends into the external: its `loadbang` method with Pd's `LB_LOAD`.
 pub(crate) const LOADBANG_CALL: [&str; 2] = ["loadbang", "0"];
 
-/// Does the box `n` stand for a lowered C external with a `loadbang` method?
+/// Does the box `n` stand for a lowered C external with a `loadbang` method? An ELSE `lb` / `loadbanger` left as it
+/// is ([`lower_else_lb`] refused it) keeps its index, so its refusal names its box.
 fn has_loadbang_method(n: &Node) -> bool {
     n.kind == NodeKind::Object
+        && !is_else_lb(n)
         && super::super::is_lowered_external(&n.name)
         && super::super::ext::ext_class(&n.name)
             .is_some_and(|c| c.methods.iter().any(|m| m == "loadbang"))
