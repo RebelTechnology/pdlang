@@ -584,7 +584,13 @@ connection failed"`, drops the connection and loads the patch. The counts:
   `atom_box_ports`): one inlet only without a receive name and one outlet only without a send name, as `canvas_atom`
   (`src/g_text.c:1183-1194`) makes them. The names are the record's fields 7 and 8 after the keyword, read as
   `gatom_unescapit` does: a missing field, a float or `-` is no name, any other symbol is one (`-x` is the name `x`; Pd
-  saves a name starting with `-` with a second `-`); a bare `$N` name (Pd expands it at load) is not modelled. hvcc keeps an
+  saves a name starting with `-` with a second `-`); a bare `$N` name (Pd expands it at load) is not modelled. The names
+  every later reader sees are Pd's too: in the pd modes the load's `$` resolution reads each atom box's label, receive and
+  send field (all three classes) as `gatom_unescapit` then `canvas_realizedollar` do (`src/g_text.c:627-631`,
+  `src/g_canvas.c:290-302`): a field without a leading `-` has each `#` (Pd's saved `$` before 0.52) bashed to `$`, then
+  every `$0` / `$N` is realised as a box argument's is (the root's `$0` 1001, a sub-patch its owner's, an abstraction
+  instance its own and its arguments), and `pdparse::pd_atom_names` then drops the `-` of the others, so `-#0-x` is the
+  name `#0-x` (`tests/cases/atomhash.mk`). hvcc keeps an
   atom box's wires whatever its names, so a file read as hvcc reads it gives an atom box no counts and hvcc mode is unchanged
   (`tests/cases/gatomlet.mk` measures the pd modes vs libpd);
 * not checked (never a finding): an unknown class (Pd gives a box it cannot create dummy lets), an atom box in hvcc mode, an `@hv_obj` box, an
