@@ -1298,7 +1298,8 @@ reverse order is rejected). A symbolatom's names are ignored by pd2hv [G2].
 **pdlang** (`desugar_gui`) rewrites exactly that: floatatom -> `f` (init 0), the float-bodied GUIs -> `float 0`, a
 NAMED bng / tgl -> names cleared (their library expansion as before), + the generated `send` / `receive` nodes and
 edges appended in hvcc's order. A FED GUI whose value never leaves (no outgoing connection, no send name) and an
-unconnected symbolatom (in libpd / pdlang mode one without a send name) are inert (a comment); a fully unconnected floatatom / IEM GUI becomes its lowered body (never
+unconnected symbolatom (in libpd / pdlang mode one without both a send name and a receive name the patch sends to)
+are inert (a comment); a fully unconnected floatatom / IEM GUI becomes its lowered body (never
 dropped silently). An unnamed bng / tgl is not touched. Left exactly as it was (its refusal fires): a name that is a number or holds `$` / `\` / `"` / a space; a record shorter than pd2hv's index; a connection to
 an inlet / from an outlet other than 0; send == receive; a receive name with no in-patch sender on a GUI whose value
 never leaves it; a receive name with a second receiver (the instance-counter order of generated receives is not
@@ -1321,7 +1322,9 @@ has no anything method), nothing sent; `param` is refused by name, and so is a m
 symbol on the queue. A send name is a generated `send NAME` from its outlet (`pd_symbol` to the name's receivers; Pd
 gives the box no outlet then), a receive name some box in the patch sends to a generated `receive NAME` into its inlet
 (no inlet then), each tagged `GUI_GEN_TAG` with the box, so the receive binds where the box is created (Pd's bind
-order, section 20). A send-named box with no connection is not inert. Left as a placeholder and refused
+order, section 20). A box with no connection, a send name and a receive name the patch sends to is not inert. One
+nothing feeds (no connection into it, no receive name) never outputs: the never-fires pass drops it with its warning,
+as before. Left as a placeholder and refused
 (`PD_SYMBOLATOM_REFUSAL`, the static schedule's and the queue's text): a send name equal to the receive name (Pd posts
 "atom with same send/receive name (infinite loop)" on every output), a name that is no plain symbol (`$1`, a number), a
 connection out of a send-named box or into a receive-named one, a port other than 0, and a box `-fhost-gui` lists

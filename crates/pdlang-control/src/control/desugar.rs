@@ -3861,8 +3861,8 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 ///   no name; a symbolatom's names are IGNORED by pd2hv.
 /// * a GUI that is fed (an edge or a receive name) but has no outgoing connection and no send
 ///   name is inert (its value is never read), and an unconnected `symbolatom` is inert (
-///   `symbol $1` = `symbol symbolatom`, a var nothing reads; in libpd / pdlang mode one without a send name) -> a
-///   comment. A fully unconnected
+///   `symbol $1` = `symbol symbolatom`, a var nothing reads; in libpd / pdlang mode one without both a send name and
+///   a receive name the patch sends to) -> a comment. A fully unconnected
 ///   floatatom / IEM GUI is not inert: it becomes its library body (`f` / `float 0`).
 ///
 /// Not proven, so left as it was: a name that is a number or holds `$` / `\` / `"` / a space; a
@@ -4191,7 +4191,8 @@ fn drop_unfed_symbol_atoms(mut p: Patch, unfed: &[usize]) -> Patch {
     p
 }
 
-/// libpd / pdlang mode: each `symbolatom` whose outlet or send name is used, rewritten as Pd's symbol atom box
+/// libpd / pdlang mode: each `symbolatom` that is fed (a connection into it or a receive name) and whose outlet or
+/// send name is used, rewritten as Pd's symbol atom box
 /// (src/g_text.c `gatom_new`, `gatom_bang` at f009fd8d; docs/DESIGN-control-runtime.md section 19): a `symbol` box
 /// whose body is [`super::symvals::PD_SYMATOM_TAG`] (its expansion is [`super::symvals::PD_SYMATOM`]), a generated
 /// `send NAME` from its outlet for a send name (`pd_symbol` to the name's receivers; Pd gives the box no outlet then)
@@ -4199,7 +4200,8 @@ fn drop_unfed_symbol_atoms(mut p: Patch, unfed: &[usize]) -> Patch {
 /// no inlet then), each tagged [`GUI_GEN_TAG`] with the box. A receive name nothing sends to was dropped before
 /// ([`drop_unfed_symbol_atoms`]). Left as it is (the class check refuses it,
 /// [`super::symvals::PD_SYMBOLATOM_REFUSAL`]): a box with neither an outgoing connection nor a send name (a display,
-/// the display-chain and inert passes' case), a name that is no plain symbol, a send name equal to its receive name
+/// the display-chain and inert passes' case), one nothing feeds (it never outputs: the never-fires pass drops it with
+/// its warning), a name that is no plain symbol, a send name equal to its receive name
 /// (Pd's "atom with same send/receive name" post on every output), a connection into a box with a receive name or out
 /// of one with a send name, a port other than 0, and a box `-fhost-gui` lists. A patch without such a box is
 /// returned unchanged.
@@ -4225,6 +4227,7 @@ fn lower_pd_symbol_atoms(patch: Patch) -> Patch {
             || (recv.is_some() && has_in)
             || (send.is_some() && has_out)
             || !(has_out || send.is_some())
+            || !(has_in || recv.is_some())
             || into.clone().any(|e| e.dst_inlet != 0)
             || from.clone().any(|e| e.src_outlet != 0)
         {
@@ -5048,6 +5051,12 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
         })
         .filter(|&i| super::host::atom_box_lowered(patch, i))
         .collect();
+    // libpd / pdlang mode: the symbolatoms whose receive name nothing in the patch sends to.
+    let unfed_sym: Vec<usize> = if pd {
+        unfed_symbol_atoms(patch)
+    } else {
+        Vec::new()
+    };
     let mut cands: Vec<Cand> = Vec::new();
     for n in &patch.nodes {
         if GUI_HVCC_ONLY.contains(&n.name.as_str()) && !patch.compat.follows_hvcc() {
@@ -5086,8 +5095,11 @@ fn desugar_gui_hvcc(patch: &Patch) -> Patch {
                 }
             }
             (NodeKind::Placeholder, "symbolatom") => {
-                // libpd / pdlang mode: one with a send name outputs to it ([`lower_pd_symbol_atoms`]).
-                let sends = pd && !matches!(n.body.get(6).map(|s| s.as_str()), None | Some("-"));
+                // libpd / pdlang mode: one with a send name and a receive name the patch sends to outputs to the send
+                // name ([`lower_pd_symbol_atoms`]).
+                let named =
+                    |i: usize| !matches!(n.body.get(i).map(|s| s.as_str()), None | Some("-"));
+                let sends = pd && named(6) && named(5) && !unfed_sym.contains(&n.index);
                 if !has_in(n.index) && !has_out(n.index) && !listed.contains(&n.index) && !sends {
                     cands.push(Cand {
                         idx: n.index,

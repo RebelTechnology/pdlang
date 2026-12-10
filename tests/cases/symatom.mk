@@ -31,8 +31,8 @@ syat_nometh-libpd syat_nometh-pdlang: golden/libpd/syat_nometh.out
 	exact $@ $^
 	trace $@ $^
 
-# A box with a send name fed at load (`[r ss]` prints it) and one with a receive name fed by `[s rr]` beside a plain
-# `[r rr]` (Pd's bind order: the later-created plain receive first).
+# A box with a send name fed at load (`[r ss]` prints it), one with a receive name fed by `[s rr]` beside a plain
+# `[r rr]` (Pd's bind order: the later-created plain receive first), and one with both names and no connection.
 syat_names-libpd syat_names-pdlang: golden/libpd/syat_names.out
 	exact $@ $^
 	trace $@ $^
