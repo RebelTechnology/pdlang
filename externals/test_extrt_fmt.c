@@ -1,11 +1,11 @@
-/* test_extrt_fmt.c: the formatter of the C externals shim's Cortex-M build (extrt.c under -DEXTRT_NO_STDIO) against the
- * host's vsnprintf, and the shim's refusal of a patch whose externals need more heap than the library holds.
+/* test_extrt_fmt.c: the formatter of the externals runtime's Cortex-M build (extrt.c under -DEXTRT_NO_STDIO) against the
+ * host's vsnprintf, and the runtime's refusal of a patch whose externals need more heap than the library holds.
  *
  *   cc -O1 -I externals/include -o test_extrt_fmt externals/test_extrt_fmt.c -lm && ./test_extrt_fmt
  *
- * The file includes extrt.c, so `extrt_vformat` and the shim's own state are the code the library is built from.
+ * The file includes extrt.c, so `extrt_vformat` and the runtime's own state are the code the library is built from.
  * Compared byte for byte with vsnprintf (glibc):
- *  - every format string the shim and the classes pass to post / pd_error / logpost / bug / say (the lists below come from
+ *  - every format string the runtime and the classes pass to post / pd_error / logpost / bug / say (the lists below come from
  *    `git grep -n -E "(post|pd_error|logpost|bug)\(" -- externals/src | grep %` and `grep -n 'say(\|post(\|pd_error(' extrt.c`),
  *  - a grid of integers and strings, and of the conversions and widths of the integer formats,
  *  - doubles: the values the classes print (|x| < 1e9) at six decimals and at `%5.2f`, then the whole double range (random
@@ -27,10 +27,10 @@ static long checks, fails;
 
 static void report(const char *fmt, const char *want, const char *got)
 {
-    if (fails++ < 40) printf("MISMATCH %s\n  vsnprintf: %s\n  shim:      %s\n", fmt, want, got);
+    if (fails++ < 40) printf("MISMATCH %s\n  vsnprintf: %s\n  runtime:      %s\n", fmt, want, got);
 }
 
-/* the same format and arguments through vsnprintf and the shim's formatter */
+/* the same format and arguments through vsnprintf and the runtime's formatter */
 static void cmp(const char *fmt, ...)
 {
     static char a[4096], b[4096];
@@ -121,7 +121,7 @@ int main(void)
     size_t i, j, k;
     int v;
 
-    /* the formats of the shim and the classes (see the header), with arguments of the kinds they get */
+    /* the formats of the runtime and the classes (see the header), with arguments of the kinds they get */
     cmp("pdlang: %s %s full (%lu bytes requested), %s", "choice", "heap", (unsigned long)16385, "message dropped");
     cmp("pdlang: %s %s full (%lu bytes requested), %s", "?", "heap", (unsigned long)1, "call abandoned");
     cmp("pdlang: %s %s full (%lu bytes requested), %s", "bob~", "object pool", (unsigned long)176, "call abandoned");

@@ -1,16 +1,16 @@
-/* g_canvas.h: the shim's own declarations of a few functions and the connection traverser of Pd 0.56-5's internal
+/* g_canvas.h: the externals runtime's own declarations of a few functions and the connection traverser of Pd 0.56-5's internal
  * header g_canvas.h (its src/g_canvas.h at f009fd8d), for the sources that include it by name. It is not Pd's header:
- * Pd's defines `struct _glist` (a canvas) and the editor's records with Pd's layout, and the shim has no canvas, only
+ * Pd's defines `struct _glist` (a canvas) and the editor's records with Pd's layout, and the runtime has no canvas, only
  * the placeholder `canvas_getcurrent` returns. Here `t_glist` stays opaque, as m_pd.h leaves it, so a source that reads
  * a canvas's fields (`gl_edit`, `gl_zoom`, `gl_owner`, ...) does not compile, and the descriptor generator names that
  * error as its refusal.
  *
- * The connection traverser is the shim's: `linetraverser_start` / `linetraverser_next` walk the signal connections of
+ * The connection traverser is the runtime's: `linetraverser_start` / `linetraverser_next` walk the signal connections of
  * the compiled patch's external boxes, one for each signal inlet the compiler connected (an `s` of the inlet kinds it
  * passed to `pdlang_ext_new`), whatever canvas is given. A connection's source is not an external, so `tr_ob` is 0 and
  * `tr_outlet` a signal outlet of no object: what a class asks of a connection into one of its inlets (`tr_ob2`,
  * `tr_inno`, `outlet_getsymbol(tr_outlet)`, ELSE's and cyclone's "magic") is answered as Pd answers it. The other
- * functions are declared only: the shim does not define them (they draw, or read a canvas), so a class that calls one
+ * functions are declared only: the runtime does not define them (they draw, or read a canvas), so a class that calls one
  * fails to link and is refused for that symbol. */
 #ifndef PDLANG_G_CANVAS_H
 #define PDLANG_G_CANVAS_H
@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-/* the fields of Pd's record, by Pd's names; the shim sets tr_x, tr_ob (0), tr_outno (0), tr_ob2, tr_outlet,
+/* the fields of Pd's record, by Pd's names; the runtime sets tr_x, tr_ob (0), tr_outno (0), tr_ob2, tr_outlet,
  * tr_inlet (0 for an object's own first inlet) and tr_inno, and keeps its place in tr_nextoutno and tr_nin */
 typedef struct _linetraverser
 {

@@ -1,7 +1,7 @@
 //! `lrshift~` inside a reblocked canvas: Pd's kernel (`extra/lrshift~/lrshift~.c` at f009fd8d) over the canvas's block
 //! length, as an emitted block unit of the region's inner cut (`unit/region.rs`).
 //!
-//! At the root a `lrshift~` is the C external run by the shim over the patch's 64-sample tick (`unit/ext.rs`); inside
+//! At the root a `lrshift~` is the C external run by the externals runtime over the patch's 64-sample tick (`unit/ext.rs`); inside
 //! a region its vector is the window of `N` samples, so its body is emitted here over `UnitCall::n`. Pd's
 //! `lrshift_tilde_dsp` takes the creation argument (a float stored in an `int`: truncated toward zero), clamps it to
 //! `[-n, n]` for the vector length `n`, and runs:

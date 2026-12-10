@@ -1,4 +1,4 @@
-/* test_extrt_init.c: what a host of a compiled patch sees when the C externals shim fails during pdlang_init.
+/* test_extrt_init.c: what a host of a compiled patch sees when the externals runtime fails during pdlang_init.
  *
  *   cc -std=c99 -O1 -I externals/include <pool flags> -c externals/extrt/extrt.c -o extrt.o
  *   cc -O1 -I externals/include -w -c externals/src/pd/bob~.c -o bob.o
@@ -9,9 +9,9 @@
  * `emit_init`: pdlang_ext_start, pdlang_ext_setup, pdlang_ext_new_floats with the descriptor's lets, pdlang_ext_dsp), after
  * the host's one call before pdlang_init, pdlang_ext_set_print, with the declarations the header `-emit-header` writes for
  * such a patch (no Pd header). Then it checks what the header says a host tests:
- *  - `fits` (a shim whose pools hold bob~, e.g. the arm library's): no post, pdlang_ext_failed() == 0, the instance not
+ *  - `fits` (a runtime whose pools hold bob~, e.g. the arm library's): no post, pdlang_ext_failed() == 0, the instance not
  *    inert, and it runs (its output is not all zero for a non-zero input);
- *  - `small` (a shim whose object pool is below bob~'s 176 bytes): one post naming bob~ and the object pool reached the
+ *  - `small` (a runtime whose object pool is below bob~'s 176 bytes): one post naming bob~ and the object pool reached the
  *    host's hook, pdlang_ext_failed() == 1, the instance inert and its output zero;
  * and in both, that a class never set up (a box of a class the library lacks) posts `pdlang: <class>: no such class` to
  * the hook and counts, and that a box whose lets differ from its descriptor posts the let shape, counts and is inert.

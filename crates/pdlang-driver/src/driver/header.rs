@@ -20,15 +20,15 @@
 //!   function with external linkage that the tables do not know is an error (the table is the one
 //!   place a new ABI symbol is documented for C), never a silent omission.
 //!
-//! A patch's C externals stay per patch: the module imports the shim's `pdlang_ext_*` entry
+//! A patch's C externals stay per patch: the module imports the externals runtime's `pdlang_ext_*` entry
 //! points and each class's `<class>_setup`, which the library `externals/build.sh` builds defines
 //! (`EXT_IMPORTS`); only a patch with externals links that library. The per-patch header names
 //! the classes, their setup symbols and that library in a comment block and declares the
-//! imports, then the shim's entry points for the host (`EXT_HOST_BLOCK`: the print hook of
+//! imports, then the runtime's entry points for the host (`EXT_HOST_BLOCK`: the print hook of
 //! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it. The
-//! block also gives the shim's pools for the patch's boxes (`#define PDLANG_EXT_POOL_<NAME>`, read
+//! block also gives the runtime's pools for the patch's boxes (`#define PDLANG_EXT_POOL_<NAME>`, read
 //! from the module's `pdlang_ext_new_floats` calls and the descriptors: `ExtClass::extrt_pools`),
-//! which `externals/build.sh --pools-from <header>` turns into the shim's `-D` flags.
+//! which `externals/build.sh --pools-from <header>` turns into the runtime's `-D` flags.
 
 use inkwell::module::{Linkage, Module};
 use inkwell::values::{BasicValueEnum, InstructionOpcode, InstructionValue};
@@ -246,20 +246,20 @@ const TABLE: &[Entry] = &[
     ),
 ];
 
-/// The shim entry points a module with C externals imports (docs/STATE-ABI.md "C externals as
+/// The runtime entry points a module with C externals imports (docs/STATE-ABI.md "C externals as
 /// units"): (symbol, C declaration, comment). The names are never prefixed by `--symbol-prefix`:
-/// two modules in one program share one shim. A call hook is declared with the signature the
-/// shim defines (`externals/extrt/extrt.c`), without Pd's headers.
+/// two modules in one program share one runtime. A call hook is declared with the signature the
+/// runtime defines (`externals/extrt/extrt.c`), without Pd's headers.
 const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
         "pdlang_ext_start",
         "void pdlang_ext_start(double sr);",
-        "Resets the shim for a ctx at sample rate sr (called first by pdlang_init).",
+        "Resets the externals runtime for a ctx at sample rate sr (called first by pdlang_init).",
     ),
     (
         "pdlang_ext_set_heap",
         "void pdlang_ext_set_heap(unsigned bytes);",
-        "Limits the shim heap to the bytes the patch's control externals need.",
+        "Limits the externals runtime's heap to the bytes the patch's control externals need.",
     ),
     (
         "pdlang_ext_setup",
@@ -303,17 +303,17 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// The shim entry points the host of a patch with C externals calls (the object never does), in
-/// every such header: how the shim's posts made during `pdlang_init` reach the host, and how the
+/// The runtime entry points the host of a patch with C externals calls (the object never does), in
+/// every such header: how the runtime's posts made during `pdlang_init` reach the host, and how the
 /// host learns that an external box failed there (docs/STATE-ABI.md "C externals as units").
 const EXT_HOST_BLOCK: &str = "\
 /* libpdlang_ext.a also defines these for the host; the object never calls them.
- * The shim posts what fails during pdlang_init (a class it cannot create, a let shape that differs from the descriptor,
+ * The externals runtime posts what fails during pdlang_init (a class it cannot create, a let shape that differs from the descriptor,
  * a heap or object pool too small) outside any method call, so only to the hook pdlang_ext_set_print sets: call it
  * before pdlang_init (it is kept across pdlang_init), or those posts are dropped. After pdlang_init, test
  * pdlang_ext_failed() and pdlang_ext_inert(k): an inert instance does nothing and its outputs stay zero. */
 
-/* Sets the hook that gets each shim post made outside a method call (level 1 error, 2 info); NULL drops them. */
+/* Sets the hook that gets each runtime post made outside a method call (level 1 error, 2 info); NULL drops them. */
 void pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud);
 
 /* The failures since pdlang_init began (each posted once); 0 when every external box runs. */
@@ -448,7 +448,7 @@ fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
     Some(out)
 }
 
-/// The shim's pools for the module's external boxes ([`ext_new_calls`], `ExtClass::extrt_pools`): `None` when a box's
+/// The runtime's pools for the module's external boxes ([`ext_new_calls`], `ExtClass::extrt_pools`): `None` when a box's
 /// class has no descriptor or a call is not read.
 fn ext_pools(module: &Module) -> Option<Vec<(&'static str, u64)>> {
     let calls = ext_new_calls(module)?;
@@ -459,11 +459,11 @@ fn ext_pools(module: &Module) -> Option<Vec<(&'static str, u64)>> {
     ExtClass::extrt_pools(&boxes).ok()
 }
 
-/// The header's pool lines: one `#define PDLANG_EXT_POOL_<NAME> <value>` per pool of the shim, each the `-D<NAME>`
-/// `externals/build.sh --pools-from` passes when it builds the shim.
+/// The header's pool lines: one `#define PDLANG_EXT_POOL_<NAME> <value>` per pool of the runtime, each the `-D<NAME>`
+/// `externals/build.sh --pools-from` passes when it builds the runtime.
 fn pool_lines(pools: &[(&str, u64)], target: &str) -> String {
     let mut h = format!(
-        "/* The shim's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the shim with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n",
+        "/* The externals runtime's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the runtime with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n",
         target
     );
     for (n, v) in pools {
@@ -583,7 +583,7 @@ fn ext_build_target(triple: &str) -> &'static str {
 
 /// The header's block for a patch with C externals: a comment naming each class (from the setup
 /// symbols the module imports), its setup symbol and the library to link, then the declarations
-/// of what the library defines: the shim's entry points and the setup functions.
+/// of what the library defines: the runtime's entry points and the setup functions.
 fn ext_block(
     setups: &[String],
     imports: &[&(&str, &str, &str)],
@@ -614,13 +614,13 @@ fn ext_block(
         }
     }
     h.push_str(&format!(
-        " * The object defines neither the shim's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the shim and the C of the built-in classes (docs/USER-GUIDE.md, \"C externals\").\n",
+        " * The object defines neither the externals runtime's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the runtime and the C of the built-in classes (docs/USER-GUIDE.md, \"C externals\").\n",
         ext_build_target(triple)
     ));
     if setups.iter().any(|s| loaded(s)) {
         h.push_str(" * A class loaded from --ext-path is not in that library: link its own C too (the library named above, built by that\n * library, or its source compiled with -DPD and -I externals/include; docs/USER-GUIDE.md, \"Your own external\").\n");
     }
-    h.push_str(" * One ctx with externals can run in a process: the shim keeps one global state (docs/STATE-ABI.md). */\n\n");
+    h.push_str(" * One ctx with externals can run in a process: the runtime keeps one global state (docs/STATE-ABI.md). */\n\n");
     if let Some(p) = pools {
         h.push_str(&pool_lines(p, ext_build_target(triple)));
     }
@@ -1111,7 +1111,7 @@ mod tests {
         );
         assert!(
             !h.contains("pdlang_ext_"),
-            "the externals shim stays per patch"
+            "the externals runtime stays per patch"
         );
     }
 

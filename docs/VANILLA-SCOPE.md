@@ -53,7 +53,7 @@ the chain only it feeds dropped with a `never-fires` warning (`docs/CLI.md`); hv
 
 None of these is lowered today; each is refused with a diagnostic in every mode until it is built, and then moves
 into scope ("built stays in"). `lrshift~`, `bob~` and `choice` have moved: libpd and pdlang mode lower each by running
-the external's own C through the shim (`lrshift~` and `bob~` as signal units, `choice` as method calls on the run-time
+the external's own C through the externals runtime (`lrshift~` and `bob~` as signal units, `choice` as method calls on the run-time
 queue; `docs/DESIGN-externals.md`), hvcc mode refuses it.
 
 ## In scope (248 rows)
@@ -79,7 +79,7 @@ in-scope rows have a rule of their own:
 The tsv holds only what vanilla Pd 0.56-5 creates, and this page's counts (the in-scope vanilla rows among them) are
 over it. libpd and pdlang mode also lower some boxes of two external libraries, each with that library's behaviour:
 
-- **cyclone**: the class's own C, run through the shim against a committed descriptor
+- **cyclone**: the class's own C, run through the externals runtime against a committed descriptor
   (`docs/DESIGN-externals.md`).
 - **ELSE's `knob`** (also spelled `else/knob`). Pd 0.56-5 has no `knob` class: its `src/` names it only in a comment,
   `src/g_all_guis.c:1163` at f009fd8d ("for compatibility with pre-0.47 unofficial IEM GUIS like "knob""), so the
@@ -88,7 +88,7 @@ over it. libpd and pdlang mode also lower some boxes of two external libraries, 
   its range, with its send and receive names (`control/desugar.rs` `GUI_FLOAT_LIBS`, `else_knob_as_knob`), and with
   `-fhost-gui` a listed host box (`control/hostgui.rs`, [DESIGN-host-gui.md](DESIGN-host-gui.md)); its listed
   deviation, the loadbang flag it does not read, is `gui-knob-loadbang` ([DESIGN-compat.md](DESIGN-compat.md)).
-  Unlike a cyclone class, it is pdlang's own model of ELSE's C, not that C run through the shim.
+  Unlike a cyclone class, it is pdlang's own model of ELSE's C, not that C run through the runtime.
 
 `knob` has no libpd oracle: its pd-mode rows would need ELSE loaded into the suite's libpd. So it is not one of the
 317 tsv rows and is not counted in the in-scope rows. Its suite rows are hvcc-mode rows (`tests/cases/hvfctl.mk`,

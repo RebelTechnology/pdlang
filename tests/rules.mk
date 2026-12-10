@@ -280,7 +280,7 @@ patch_host_midi = $(strip $(HOST_MIDI.$*))
 #   each source relative to ROOT_DIR. Its rows are judged against golden/libpd-c/<patch>.out, the linked-C oracle's
 #   render (oracle/libpd_c.c, below: the sources compiled and linked into libpd_render.c's driver, each setup called
 #   before the patch opens). render.sh links the same source for each of those setups the patch's build imports (a
-#   class pdlang hosts through its C externals shim), before it looks in externals/src/. ORACLE_INC.<patch or
+#   class pdlang hosts through its externals runtime), before it looks in externals/src/. ORACLE_INC.<patch or
 #   family> := <folder>...: the include folders, relative to ROOT_DIR, of both sides' builds of the sources.
 #   ORACLE_SHARED.<patch> := <source.c>...: the library's shared sources (helpers several classes call, defining no
 #   setup: a manifest's `shared` lines, ELSE's random.c), relative to ROOT_DIR, for a patch with an ORACLE_C argument
@@ -450,7 +450,7 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 	@$(call owl_render,pdlang,FPRECISION=single)
 # The C externals library rows (an EXT_LIB.<patch> := 1 argument, tools/cases.py ext_lib_rows): the pdlang row's build
 # linked with externals/build.sh's library for its target, extlib/<target>/libpdlang_ext.a (native, wasm32, arm: the
-# shim and every built-in class), each built once a run, an order-only prerequisite of the rows' outputs, as
+# runtime and every built-in class), each built once a run, an order-only prerequisite of the rows' outputs, as
 # libpd_render is of the goldens; it is built again when a file of externals/ it is built from changes. render.sh
 # links it (EXT_LIB) in place of the classes it builds for a native row: `<row>-extlib` natively for -march=x86-64,
 # `<row>-extlib-wasm32` with host-wasm32.o under wasmtime, `<row>-extlib-thumbv7em` with the OWL device flags and
@@ -458,7 +458,7 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 # An EXT_LIB patch with an ORACLE_C argument (another repository's classes) links, in place of libpdlang_ext.a, the
 # library of its ORACLE_C classes, extlib-c/<patch>/<target>/libpdlang_c.a (externals/build.sh --classes: the sources
 # relative to ROOT_DIR, the patch's ORACLE_INC folders, its ORACLE_SHARED sources as --shared, the build.sh flags of
-# the target), and the shim alone, extrt/<target>/libpdlang_extrt.a (build.sh --extrt-only), as a user of such a
+# the target), and the runtime alone, extrt/<target>/libpdlang_extrt.a (build.sh --extrt-only), as a user of such a
 # library links it (a native or wasm32 link with -Wl,--gc-sections when it has shared sources: render.sh); both are
 # order-only prerequisites of the patch's rows, the library built again when one of its sources or headers changes. A source
 # that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build here.

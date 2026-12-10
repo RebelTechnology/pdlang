@@ -56,7 +56,7 @@
  * is. Every size below can be set with -D: externals/build.sh sets the Cortex-M ones, and with `--pools-from <header>`
  * those of one patch, which the header `-emit-header` writes for it gives from its boxes' descriptors (the heap, the
  * object pool, the class, instance, let, method, signal and clock tables; docs/DESIGN-externals.md 1.1a). The run-time
- * refusals below stay for a host that builds its own patch, or links a shim built for another. */
+ * refusals below stay for a host that builds its own patch, or links a runtime built for another. */
 #ifndef MAX_CLASSES
 #define MAX_CLASSES 32
 #endif
@@ -901,7 +901,7 @@ t_float *obj_findsignalscalar(const t_object *x, int m)
  * is a box the compiler lowers itself). */
 static struct _outlet conn_outlet = {0, 0, &s_signal, -1, 0};
 
-/* Pd walks a canvas's connections; the shim walks, whatever canvas is given, each live instance's signal-connected
+/* Pd walks a canvas's connections; the externals runtime walks, whatever canvas is given, each live instance's signal-connected
  * inlets (an `s` of the inlet kinds pdlang_ext_new got), in instance order and inlet order. Its place is kept in
  * tr_nextoutno (the instance) and tr_nin (the next inlet position). */
 void linetraverser_start(t_linetraverser *t, t_canvas *x)
@@ -1154,7 +1154,7 @@ static int marshal(const unsigned char *wp, int argc, t_atom *argv, int is_new, 
     return 1;
 }
 
-/* pd_typedmess for an object of a shim class: fixed slots first, then the method table, then the "anything" rule */
+/* pd_typedmess for an object of a runtime class: fixed slots first, then the method table, then the "anything" rule */
 static void typed(t_pd *x, t_symbol *s, int argc, t_atom *argv)
 {
     t_class *c = *x;
@@ -1341,7 +1341,7 @@ static void do_new(void *p)
 }
 
 /* Do the caller's let kinds `want` match the instance's `got`? A `k` in `want` is a signal inlet (`s`) the caller
- * connects nothing to and whose scalar the shim supplies (fill_inlets). */
+ * connects nothing to and whose scalar the runtime supplies (fill_inlets). */
 static int lets_match(const char *want, const char *got)
 {
     for (; *want && *got; want++, got++)
@@ -1371,7 +1371,7 @@ static void fill_inlets(inst_t *in, const char *in_lets)
 
 /* Create an instance. `in_lets` / `out_lets` (or NULL) are the let kinds the caller compiled against; a difference
  * leaves the instance inert (every later call is a no-op, its outputs are zero) and counts in pdlang_ext_failed(). A
- * `k` in `in_lets` is a signal inlet the caller connects nothing to: the shim fills its input with the inlet's scalar. */
+ * `k` in `in_lets` is a signal inlet the caller connects nothing to: the runtime fills its input with the inlet's scalar. */
 int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets, const char *out_lets)
 {
     struct call k;
@@ -1419,7 +1419,7 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
     for (i = 0; i < n; i++) SETFLOAT(&a[i], (t_float)args[i]);
     return pdlang_ext_new(cls, n, a, in_lets, out_lets);
 }
-/* the start of a patch's externals: a fresh shim at the ctx's sample rate, 64-sample blocks, the whole heap. A
+/* the start of a patch's externals: a fresh runtime at the ctx's sample rate, 64-sample blocks, the whole heap. A
  * compiled patch calls this, not pdlang_ext_reset, so its IR names neither float nor size_t of the target. */
 void pdlang_ext_start(double sr) { pdlang_ext_reset((t_float)sr, 64, 0); }
 /* the heap of a patch whose externals allocate when a message arrives: `bytes` is the sum of its instances' descriptor
@@ -1648,13 +1648,13 @@ int pdlang_ext_clock_fire(int inst, int n)
 }
 
 /* The compiled patch's clock path (docs/DESIGN-externals.md 2.7). The module runs the queue on Pd's logical time and
- * keeps the clock's pending firing as a queue node; the shim only records what the external did to its clocks. */
+ * keeps the clock's pending firing as a queue node; the runtime only records what the external did to its clocks. */
 
 /* the logical time clock_delay / clock_set / clock_getlogicaltime read, in Pd time units (the queue's `A` in `perform`, the
  * dispatched node's time in a method) */
 void pdlang_ext_set_systime(double units) { S.systime = units; }
 
-/* What the external did to clock `n` of the instance since the last take, in Pd time units from the shim's time: -1 nothing,
+/* What the external did to clock `n` of the instance since the last take, in Pd time units from the runtime's time: -1 nothing,
  * -2 the clock was unset, else the delay until it fires (0 or more). Reading it clears the record; the clock itself
  * stays as the external left it (the module owns the firing). */
 double pdlang_ext_clock_take(int inst, int n)
@@ -1668,7 +1668,7 @@ double pdlang_ext_clock_take(int inst, int n)
 
 /* Fire clock `n` of the instance (its callback, in method context), with the hooks of pdlang_ext_call_f: `outf` gets each
  * message the callback sends out of an outlet, `pr` each post. The clock counts as fired whether or not it was set in the
- * shim's own list: the compiled module's queue decided it is due. */
+ * runtime's own list: the compiled module's queue decided it is due. */
 int pdlang_ext_clock_fire_f(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
 {
     int r;

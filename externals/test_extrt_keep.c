@@ -1,9 +1,9 @@
-/* test_extrt_keep.c: the shim's setup pool and a heap past 64 KiB, over several starts in one process.
+/* test_extrt_keep.c: the externals runtime's setup pool and a heap past 64 KiB, over several starts in one process.
  *
  * A compiled patch calls pdlang_ext_start, pdlang_ext_set_heap and each class's setup again at every start. A table a class
  * setup makes once and caches in a static (ELSE's buffer.c `init_sine_table`: `if (sintable) return;`) must still hold its
  * values at the second start, when the setup returns without allocating: the setup pool is kept across resets. A setup
- * that allocates at every start gets its first block back, so the pool does not fill. The test builds the shim into
+ * that allocates at every start gets its first block back, so the pool does not fill. The test builds the runtime into
  * itself (`#include "extrt/extrt.c"`) with a setup pool of 33,792 B, which holds the table and one block of `grab`, not
  * two, and two classes of its own:
  *

@@ -7,9 +7,9 @@
 # `--shared SOURCE` is a shared source of the library (externals/build.sh --shared, relative to --src); without one, the
 # `shared` lines of DIR/manifest.txt when DIR holds a library manifest.
 #
-# `externals/build.sh arm` builds the shim (externals/extrt/extrt.c) with pools sized by hand (-DEXTRT_OBJ_BYTES, -DMAX_SYMS,
+# `externals/build.sh arm` builds the externals runtime (externals/extrt/extrt.c) with pools sized by hand (-DEXTRT_OBJ_BYTES, -DMAX_SYMS,
 # ...). A class added later that needs more than a pool holds misbehaves on the device only, so this check measures the use of
-# every lowered class (`sh externals/build.sh classes`) in one native shim, reads the arm values out of the `-D` flags of the
+# every lowered class (`sh externals/build.sh classes`) in one native runtime, reads the arm values out of the `-D` flags of the
 # `arm` case of externals/build.sh (a changed flag moves the check) and prints
 #
 #   pool | measured | arm value | headroom
@@ -33,8 +33,8 @@
 # out of the object pool's measure, so the library's other classes stay held to the object pool's own line.
 #
 # The measurement: the host program is generated into $SCRATCH_DIR from the descriptors (the setup function of each class),
-# `#include`s extrt.c, runs every setup in one shim, creates one instance of each class and runs its `dsp` method; its
-# `main` is externals/ext_pool_main.inc. The object pool is the largest class struct (the larger of the shim's `class_new` size
+# `#include`s extrt.c, runs every setup in one runtime, creates one instance of each class and runs its `dsp` method; its
+# `main` is externals/ext_pool_main.inc. The object pool is the largest class struct (the larger of the runtime's `class_new` size
 # and the descriptor's `size`), rounded up to 16 as `pd_new` does, times the 32 instances one patch holds (ext_boxes,
 # crates/pdlang-control/src/control/ext_q.rs): the worst patch, not the sum of one instance of each class.
 #

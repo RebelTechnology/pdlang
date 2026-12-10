@@ -1,10 +1,10 @@
-/* m_imp.h: the shim's own declarations of the functions Pd 0.56-5's internal header m_imp.h gives an external (its
+/* m_imp.h: the externals runtime's own declarations of the functions Pd 0.56-5's internal header m_imp.h gives an external (its
  * src/m_imp.h at f009fd8d), for the sources that include it by name. It is not Pd's header: Pd's defines `struct _class`
- * with Pd's layout, which is not the shim's (externals/extrt/extrt.c keeps its own class record), so a source that
+ * with Pd's layout, which is not the runtime's (externals/extrt/extrt.c keeps its own class record), so a source that
  * reads a class's fields (`c_name`, `c_wb`, ...) would read the wrong memory. Here `t_class` stays opaque, as m_pd.h
  * leaves it: such a source does not compile, and the descriptor generator names that error as its refusal.
  *
- * Of the functions below the shim defines only `obj_findsignalscalar` (the scalar Pd reads at an unconnected signal
+ * Of the functions below the runtime defines only `obj_findsignalscalar` (the scalar Pd reads at an unconnected signal
  * inlet); a class that calls another one fails to link and is refused for that symbol. */
 #ifndef PDLANG_M_IMP_H
 #define PDLANG_M_IMP_H

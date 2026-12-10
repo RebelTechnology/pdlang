@@ -391,7 +391,7 @@ load-time `set 2048 4` with no warning (`unit/loadfix.rs`, which asks `pdlang_co
 receive rule, whether a GUI's receive is a host source). Under `--host-receive-all`, or with `--host-receive=window-size`, the
 `block~` keeps its message and its refusal text (the queue's `tabwrite~` coupling). `lrshift~` inside a region runs Pd's
 kernel (`extra/lrshift~/lrshift~.c`) over the canvas's block length as an emitted unit (`unit/lrshift.rs`); at the root
-it stays the shim-run external. Rows `p331a` .. `p331r` (`tests/cases/vanobj.mk`: the
+it stays the runtime-run external. Rows `p331a` .. `p331r` (`tests/cases/vanobj.mk`: the
 fold at `256 1`, `1024 4`, `2048 4` under the default rule, as the suite builds every patch without host events; `lrshift~` 1, -1, 0,
 N, -N - 5 at `256 1`, `512 2`, `1024 4`): inf dB and line-exact in both pd modes. `p331s` .. `p331z` (`tests/cases/blockunit.mk`, I07L's
 lock shape: each part of `rfft~`'s spectrum plus its `lrshift~ 1` and `lrshift~ -1` into `rifft~`, eight block sizes):

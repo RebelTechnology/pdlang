@@ -2,14 +2,14 @@
 //!
 //! A message into a control inlet of a box of a control class (a descriptor with no signal let, [`ExtClass::kind`]) is a
 //! [`QStmt::ExtCall`]: the
-//! compiled patch calls the class's method through the shim, and what the external sends out of an outlet while it runs
+//! compiled patch calls the class's method through the externals runtime, and what the external sends out of an outlet while it runs
 //! (`outlet_float`, `outlet_list`) runs the outlet's downstream at once, depth first, as Pd's `outlet_float` does
 //! (`src/m_obj.c:601-610`). The downstream of each connected outlet is generated here as an arm of the statement, so
 //! every analysis of a dispatch body sees it.
 //!
 //! What an outlet sends is read from the descriptor's outlet token: `c:float` is one float, `c:list<N>` (`c:list2` of
 //! `linedrive`) a list of exactly N floats, which the arm binds to N consecutive locals and sends downstream as one list
-//! message. The shim's outlet hook carries the atoms of a message, not its kind, so a one-atom `outlet_list` and an
+//! message. The runtime's outlet hook carries the atoms of a message, not its kind, so a one-atom `outlet_list` and an
 //! `outlet_float` look alike, which Pd's `pd_defaultlist` treats alike downstream as well (`scale` sends the one by a bang
 //! before any message and the other after it: its outlet is `c:list1`). `c:bang` sends no atom (`outlet_bang`), and its
 //! arm sends a bang downstream. An outlet of another type that is connected is refused ([`PD_EXT_OUTLET_REFUSAL`]).
@@ -31,8 +31,8 @@
 //!   `ft1`); a `floatinlet_new` inlet (`rdiv`'s right inlet) takes a float, or a list of one, as a write into the
 //!   object ([`EXT_INLET_METHOD`]: no method runs, nothing is sent) and drops any other message as Pd's `inlet_wrong`
 //!   does, and so does a unit's signal inlet whose scalar only the constructor knows (`<inlet>=ctor`: the write sets
-//!   the scalar the shim fills the unconnected inlet with); any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
-//! * a call carries at most [`EXT_CALL_MAX_FLOATS`] (256) floats, the shim's call buffer; a longer message is refused
+//!   the scalar the runtime fills the unconnected inlet with); any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
+//! * a call carries at most [`EXT_CALL_MAX_FLOATS`] (256) floats, the runtime's call buffer; a longer message is refused
 //!   naming the class ([`PD_EXT_LIST_REFUSAL`]);
 //! * a method sends at most once out of each outlet per call as far as the analyses of the arms count (a class that
 //!   sends more is not lowered);
@@ -85,19 +85,19 @@ pub(crate) const PD_EXT_LONG_LIST_REFUSAL: &str =
     "a list of two or more floats into a C external that sends a list as long as the one it got \
      (`scale` scales every float of a list) is not lowered in libpd / pdlang mode: only a float, a bang and a list \
      of one float are";
-/// The most floats one call of a C external carries: the shim's call buffer holds this many (`pdlang_ext_call_f`), which is
+/// The most floats one call of a C external carries: the runtime's call buffer holds this many (`pdlang_ext_call_f`), which is
 /// cyclone's own bound on a list (`PDCYMAXN` of `maximum` and `minimum`). Kept equal to `PDLANG_EXT_CALL_MAX` in
-/// externals/extrt/extrt.c (docs/STATE-ABI.md); the shim runs nothing for a longer call.
+/// externals/extrt/extrt.c (docs/STATE-ABI.md); the runtime runs nothing for a longer call.
 pub(crate) const EXT_CALL_MAX_FLOATS: usize = 256;
 /// A message with more floats than one call carries ([`EXT_CALL_MAX_FLOATS`]).
 pub(crate) const PD_EXT_LIST_REFUSAL: &str =
-    "a message of more than 256 floats into a C external (the shim's call \
+    "a message of more than 256 floats into a C external (the externals runtime's call \
      buffer holds 256: a call of a longer list cannot run) is not lowered in libpd / pdlang mode";
 /// An outlet whose message shape the queue does not build.
 pub(crate) const PD_EXT_OUTLET_REFUSAL: &str =
     "a connection from an outlet of a C external that sends neither a float, \
      a bang nor a list of floats is not lowered in libpd / pdlang mode";
-/// A creation argument the shim cannot take as a float.
+/// A creation argument the runtime cannot take as a float.
 pub(crate) const PD_EXT_ARGS_REFUSAL: &str =
     "a C external with a symbol creation argument is not lowered in libpd / \
      pdlang mode";
@@ -154,9 +154,9 @@ fn forwarded_selector(cls: &ExtClass, inlet: usize) -> Option<&str> {
 
 /// Is inlet `inlet` of the class a `floatinlet_new` inlet (the descriptor's `c:float` past the first inlet)? Pd's
 /// `floatinlet_float` writes the float into the object's slot and runs no method (`src/m_obj.c:247-250`); the call is
-/// the shim's write into the inlet ([`EXT_INLET_METHOD`]). So is a signal inlet past the first whose scalar only the
+/// the runtime's write into the inlet ([`EXT_INLET_METHOD`]). So is a signal inlet past the first whose scalar only the
 /// constructor knows (`<inlet>=ctor`, [`ExtClass::ctor_scalar`]): Pd's `inlet_float` of a signal inlet sets its scalar
-/// (`src/m_obj.c:126-131`) and runs nothing, and the shim fills the inlet from that scalar before each `perform` while
+/// (`src/m_obj.c:126-131`) and runs nothing, and the runtime fills the inlet from that scalar before each `perform` while
 /// no signal reaches it. `inlet_list` and a `float` message reach `inlet_float` by the same rules as for a
 /// `floatinlet_new` inlet ([`written_float`]).
 fn writes_float(cls: &ExtClass, inlet: usize) -> bool {
@@ -219,22 +219,22 @@ pub(super) fn ext_numbers(p: &super::Patch) -> std::collections::HashMap<usize, 
         .collect()
 }
 
-/// Is `n` a box of a C external with an instance in the shim: a unit, a control class or both?
+/// Is `n` a box of a C external with an instance in the runtime: a unit, a control class or both?
 fn is_pd_lowered_box(n: &Node) -> bool {
     n.kind == NodeKind::Object && super::is_lowered_external(&n.name)
 }
 
-/// The shim's table sizes (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `externals/extrt/extrt.c`): one patch's classes,
+/// The runtime's table sizes (`MAX_CLASSES`, `MAX_INST`, `MAX_LETS` in `externals/extrt/extrt.c`): one patch's classes,
 /// instances and (separately) inlets and outlets made by `inlet_new` / `floatinlet_new` / `signalinlet_new` and
 /// `outlet_new`.
 const EXTRT_MAX_CLASSES: usize = 32;
 const EXTRT_MAX_INSTANCES: usize = 32;
 const EXTRT_MAX_LETS: usize = 64;
 
-/// The refusal of a patch whose C external boxes need more of one shim table than it holds.
+/// The refusal of a patch whose C external boxes need more of one runtime table than it holds.
 pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String {
     format!(
-        "a patch with {} C external {} is not lowered in libpd / pdlang mode: the shim's table of C external {} holds {} \
+        "a patch with {} C external {} is not lowered in libpd / pdlang mode: the externals runtime's table of C external {} holds {} \
          per patch",
         count, what, what, cap
     )
@@ -242,7 +242,7 @@ pub(crate) fn extrt_cap_refusal(what: &str, count: usize, cap: usize) -> String 
 
 /// The C external instances of `p` in box order (libpd / pdlang mode; none in hvcc mode): every box of a lowered class,
 /// unit or control or both, so the number of a box is the same in its unit's `perform` call, in [`QStmt::ExtCall::inst`]
-/// and in the init sequence. A box whose creation arguments Pd would not accept, or that the shim cannot take as floats,
+/// and in the init sequence. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats,
 /// is refused here, reached or not.
 pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     if !p.compat.follows_pd() {
@@ -256,7 +256,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     for (k, n) in boxes.iter().enumerate() {
         let cls =
             ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
-        // The shim's tables (`externals/extrt/extrt.c`) are global and hold one patch: the first box past a cap is
+        // The runtime's tables (`externals/extrt/extrt.c`) are global and hold one patch: the first box past a cap is
         // refused here instead of failing when the patch runs.
         if !classes.contains(&n.name.as_str()) {
             classes.push(n.name.as_str());
@@ -321,10 +321,10 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     Ok(v)
 }
 
-/// The slots `class_addbang` .. `class_addanything` fill, in the shim's method-index order.
+/// The slots `class_addbang` .. `class_addanything` fill, in the runtime's method-index order.
 const SLOTS: [&str; 5] = ["bang", "float", "symbol", "list", "anything"];
 
-/// The shim's index of a class method by selector: 0..=4 the slots, `5 + i` the `i`-th entry of the table.
+/// The runtime's index of a class method by selector: 0..=4 the slots, `5 + i` the `i`-th entry of the table.
 fn method_index(cls: &ExtClass, sel: &str) -> Option<u32> {
     if !cls.methods.iter().any(|m| m == sel) {
         return None;
@@ -491,7 +491,7 @@ impl<'a> QSim<'a> {
         let sig_main = cls.is_unit() && cls.inlets[0] == Let::Signal;
         // An inlet that forwards one selector (`inlet_new(.., &s_float, gensym("ft1"))`) calls that method with the float.
         let forward = forwarded_selector(cls, inlet);
-        // A `floatinlet_new` inlet takes the float into the object: a write through the shim, no method and no outlet.
+        // A `floatinlet_new` inlet takes the float into the object: a write through the runtime, no method and no outlet.
         let write = writes_float(cls, inlet);
         if forward.is_none()
             && !write

@@ -134,7 +134,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   `$PDLANG_FILE_DIR/<name>`, PDLANG_FILE_DIR the copy's folder. `host.c` runs a compiled patch; `oracle/libpd_render.c` renders the libpd goldens (the hvcc goldens: below).
   A patch pdlang builds with a hosted C external (`lrshift~` in the `p331` rows; Pd's built-in externals `lrshift~`,
   `bob~` and `choice` are the family `cases/externals.mk`) is linked by `tools/render.sh` with the
-  pd shim and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
+  externals runtime and the external's own C from `externals/src/`, built with libpd.a's flags when libpd.a has the class. A C
   external's post reaches `host.c` as a print labelled `pdlang_post`, written as the console line Pd's trace holds. Both
   render `FRAMES` (48128, about 1 s at 48 kHz) stereo frames and feed an `adc~` the same two input channels,
   `input.h` (4096 deterministic frames, then silence), so a patch reading `adc~` compares exactly.
@@ -272,7 +272,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     included unchanged, with the sources compiled by `$(CC) -O2 -w -DPD` against libpd's headers and linked in, and
     each setup called right after `libpd_init()`, before the patch opens, while libpd's start-up print hook still
     drops every post, so a setup's console lines are no part of the trace). `tools/render.sh` links the same source
-    for each of those setups the patch's build imports (a class pdlang hosts through its C externals shim, built at
+    for each of those setups the patch's build imports (a class pdlang hosts through its externals runtime, built at
     `-O2` as there), before it looks in `externals/src/`. The golden's key holds the oracle's files, the sources and
     the include folders' headers (up to two folders deep); only that golden rule lists them, so the other goldens'
     keys do not move with them. The same files (with the patch's `ORACLE_SHARED` sources) are prerequisites of the
@@ -288,7 +288,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     patch's `ORACLE_C` classes call (helpers defining no setup: ELSE's `random.c`, `buffer.c`, a manifest's `shared`
     lines). Each is compiled once and linked beside the classes into the oracle, into `tools/render.sh`'s native
     link (built with `-ffunction-sections -fdata-sections` and linked with `-Wl,--gc-sections`, so a helper that
-    calls what the shim does not define, a Pd array's, drops out when no class reaches it) and, as `--shared`, into
+    calls what the runtime does not define, a Pd array's, drops out when no class reaches it) and, as `--shared`, into
     the patch's `EXT_LIB` library (its native and wasm32 links then with `-Wl,--gc-sections` too). A patch's own
     argument only, so only its golden's key holds the sources. `make validate` fails on a source that is no file
     under `ROOT_DIR`, a source named twice, and on the argument for a patch with no `ORACLE_C` argument.
@@ -301,8 +301,8 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `make validate` fails on another CPU and on a patch with no `-hvcc` row against its hvcc golden.
   - `EXT_LIB.<patch> := 1`: a patch with C externals (`cases/externals.mk`'s `pextlib_*`) whose `-pdlang` row also
     derives three rows no row file writes, each linked with the C externals library a user links,
-    `externals/build.sh native|wasm32|arm <outdir>` (`libpdlang_ext.a`: the shim and every built-in class; for a patch
-    with an `ORACLE_C` argument, a library of those classes and the shim alone: "Running another repository's rows"),
+    `externals/build.sh native|wasm32|arm <outdir>` (`libpdlang_ext.a`: the runtime and every built-in class; for a patch
+    with an `ORACLE_C` argument, a library of those classes and the runtime alone: "Running another repository's rows"),
     in place of the classes `tools/render.sh` builds for a native row (`tools/cases.py` `ext_lib_rows`, their rules in
     `$BUILD/derived.mk`). The three libraries are built once a run into `$BUILD/extlib/<target>/` (`rules.mk`), an
     order-only prerequisite of the rows' outputs, and again when a file of `externals/` they are built from changes.
@@ -310,7 +310,7 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     code otherwise than wasm32) linked with the native library, judged `exact` and `trace` against the row's own
     render, `<row>.out` (the library builds each class at `-O2` with IEEE arithmetic, the row's render a class
     libpd.a has with its `-O3 -ffast-math`: the same bits for `lrshift~` and `choice`); `<row>-extlib-wasm32` its
-    wasm32 build linked with the wasm32 library (and `-lsetjmp`, the shim's longjmp) and run under wasmtime, `exact`
+    wasm32 build linked with the wasm32 library (and `-lsetjmp`, the runtime's longjmp) and run under wasmtime, `exact`
     and `trace` against `<row>-extlib.out`, so the two targets render bit for bit alike and post the same lines (the
     heap-full post of `pextlib_f_choice_heapfull`, which its `-pdlang` row's `trace-extra` finds, is in both);
     `<row>-extlib-thumbv7em` its thumbv7em build with the OWL device flags (`-fmath=host -fprecision=single
@@ -320,10 +320,10 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `-extlib` row could not be exact); its summary counts the rows, and `ROWS='%-extlib*'` selects them.
     `make extlib` (no `PDLANG` needed; `ci/run.sh`'s tests leg runs it before `validate check`) builds the same three
     libraries in `$BUILD/extlib/` and checks what judges no row (`tools/extlib.sh`): `externals/build.sh classes`
-    equals the descriptors of `externals/descriptors/`; each library holds the shim and every class; the shim's own
+    equals the descriptors of `externals/descriptors/`; each library holds the runtime and every class; the runtime's own
     formatter equals `vsnprintf` (`externals/test_extrt_fmt.c`); the arm library references no stdio, heap or
-    syscall symbol (`arm-none-eabi-nm -u`) and its shim state `S` is below 100000 bytes; the classes fit the arm
-    shim's pools (`externals/ext_pool_check.sh` and its `--self-test`). It ends `extlib: <n> passed, 0 failed`.
+    syscall symbol (`arm-none-eabi-nm -u`) and its runtime state `S` is below 100000 bytes; the classes fit the arm
+    runtime's pools (`externals/ext_pool_check.sh` and its `--self-test`). It ends `extlib: <n> passed, 0 failed`.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
@@ -668,7 +668,7 @@ patches, written by their `scripts/gen_suite.py` into `tests/suite/` (each patch
 `tests/lib` patch's `EXT_LIB` rows, below), and run them with their `make suite` (their README), which the tier runs. An `EXT_LIB` patch with an `ORACLE_C`
 argument links, in place of `libpdlang_ext.a`, a library of its `ORACLE_C` classes (`externals/build.sh <target>
 <dir> --classes`, with its `ORACLE_INC` folders and its `ORACLE_SHARED` sources as `--shared`:
-`$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and the shim alone
+`$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and the externals runtime alone
 (`externals/build.sh --extrt-only`, `$BUILD/extrt/<target>/libpdlang_extrt.a`), as a user of another library links
 it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
 hand, from this tree, with the repository mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE`

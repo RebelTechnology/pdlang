@@ -44,8 +44,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fft~` `ifft~` | complex transform over the tick | subset | pd only | pd only |
 | `rfft~` `rifft~` | real transform over the tick, half spectrum | subset | pd only | pd only |
 | `framp~` | frequency and amplitude of each spectrum bin | subset | pd only | pd only |
-| `lrshift~` | shift the tick by N samples, a C external run by the shim | subset | pd only | pd only |
-| `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the shim | subset | via audio | — |
+| `lrshift~` | shift the tick by N samples, a C external run by the externals runtime | subset | pd only | pd only |
+| `bob~` | Moog-style ladder low-pass over three signal inlets, a C external run by the externals runtime | subset | via audio | — |
 | `atodb~` | amplitude to dB, floored at -999, cyclone's C via --ext-path | subset | via audio | — |
 | `dbtoa~` | dB to amplitude, cyclone's C via --ext-path | subset | via audio | — |
 | `delta~` | difference from the previous sample, kept across ticks, cyclone's C via --ext-path | subset | via audio | — |
@@ -148,7 +148,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `symbol` | symbol storage (libpd / pdlang: a symbol value at load on the static schedule, with `pack s`, `$k`, `set`) | subset | trace | trace |
 | `value`/`v` | shared named float | subset | pd only | pd only |
 | `bag` | list of floats (add / remove by velocity, `-u`, count, flush; at most 32 elements) | subset | pd only | pd only |
-| `choice` | best of the stored templates for a list, Pd's extra C run by the shim as methods on the queue | subset | pd only | pd only |
+| `choice` | best of the stored templates for a list, Pd's extra C run by the externals runtime as methods on the queue | subset | pd only | pd only |
 | `acos` | arc cosine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
 | `asin` | arc sine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
 | `acosh` | inverse hyperbolic cosine of a float, cyclone's C via --ext-path, methods on the queue | subset | pd only | pd only |
@@ -416,15 +416,15 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `fft~` `ifft~` as Pd's: unnormalised radix-2 over the 64-point tick, binary64 in libpd mode, binary32 in pdlang mode (`fft-float`) | PASS |
 | `rfft~` `rifft~` as Pd's: the packed half spectrum (zeros above bin 32), `rifft~` unnormalised, binary64 in libpd mode, binary32 in pdlang mode | PASS |
 | `framp~` as Pd's: bins 1-30 by the neighbour formula, `pow > 1e-19`, zeros elsewhere, binary32 and a square root in every mode | PASS |
-| `lrshift~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
-| `bob~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
-| `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
+| `lrshift~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
+| `bob~` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
+| `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the runtime) | refused |
 | `maximum~` `minimum~` `rdiv~` `rminus~` `modulo~` `Pow~` `downsamp~` `Clip~` `thresh~` `degrade~` `zerox~` in hvcc mode (an unknown class there) | refused |
-| `avg~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
-| `peakamp~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
+| `avg~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the externals runtime) | refused |
+| `peakamp~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the externals runtime) | refused |
 | `onepole~` `lores~` `reson~` `phaseshift~` `deltaclip~` `round~` `cross~` `triangle~` in hvcc mode (an unknown class there) | refused |
-| `svf~` `scale~` `trapezoid~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
-| `change~` `overdrive~` `mstosamps~` `sampstoms~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the shim) | refused |
+| `svf~` `scale~` `trapezoid~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the externals runtime) | refused |
+| `change~` `overdrive~` `mstosamps~` `sampstoms~` in hvcc mode (an unknown class there; libpd / pdlang mode run the cyclone C through the runtime) | refused |
 | A float or other message into the main inlet of `change~` `overdrive~` `mstosamps~` `sampstoms~` (a float method, not lowered yet) | refused |
 | An edge out of the control outlet of `mstosamps~` or `sampstoms~` (only their float method sends from it, not lowered yet) | refused |
 | A float on a second or third signal inlet of a lowered C external (`bob~` `maximum~` ...) is a constant signal; any other message is refused | PASS |
@@ -433,12 +433,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into the main inlet of a C external with a `signal` method (`trunc~` `avg~`) posts Pd's `no method for 'float'`; a list method takes it | PASS |
 | A symbol-argument method (`set foo`) or a float beside a method in one message box into a C external unit | refused |
 | A creation argument a class gives a signal inlet as its scalar (`maximum~ 5`) is that inlet's constant signal until a signal or float arrives | PASS |
-| `bob~` vs the shim-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
-| `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the shim-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence is the C, not libpd) | inf dB |
-| The ten third-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (21 rows; not libpd) | inf dB |
-| The eight fourth-batch cyclone classes vs the shim-hosted C: arguments, defaults, signal or float over an argument, series (41 rows; not libpd) | inf dB |
-| `lrshift~` as Pd's own C through the shim: 12 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
-| `bob~` as Pd's own C through the shim: 13 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
+| `bob~` vs the runtime-hosted C: 3 signal inlets, floats and sweeps, series, after `lrshift~` (evidence is the C, not libpd) | inf dB |
+| `atodb~` `dbtoa~` `delta~` `phasewrap~` `trunc~` vs the runtime-hosted C: ramps, `osc~`, noise, floats, clamps, series (evidence: the C, not libpd) | inf dB |
+| The ten third-batch cyclone classes vs the runtime-hosted C: arguments, defaults, signal or float over an argument, series (21 rows; not libpd) | inf dB |
+| The eight fourth-batch cyclone classes vs the runtime-hosted C: arguments, defaults, signal or float over an argument, series (41 rows; not libpd) | inf dB |
+| `lrshift~` as Pd's own C through the runtime: 12 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
+| `bob~` as Pd's own C through the runtime: 13 rows exact vs libpd with the real C, traces line-exact, both pd modes (`tests/cases/externals.mk`) | PASS |
 | `zerox~` as cyclone's own C: 21 rows inf dB vs libpd running the real C, both outlets, a first-sample hit, volumes, both pd modes (`cyclone-ext`) | PASS |
 | `avg~` as cyclone's own C, a sink unit called by a `bang`: 16 rows inf dB vs libpd, bang timing, outlet order, beside `choice`, both pd modes | PASS |
 | `choice` as Pd's own C on the queue: 15 rows inf dB vs libpd, add / list / clear / print / `choice 1`, outlet order, `[delay]`, both pd modes | PASS |
@@ -446,12 +446,12 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `peakamp~` as cyclone's own C, the first clock: 18 rows inf dB vs libpd, waits 0 to 100, `ft1`, host `ft1` / bang at a clock tick, both pd modes | PASS |
 | A clock a C external sets in `perform` fires at the next tick start, before that tick's DSP, as one queue node per clock (`peakamp~`) | PASS |
 | `choice` heap cap (`heap_ctor` + `heap_msg`): the add past 372 templates is dropped with one post, the rest kept (`ext-heap-cap`) | PASS |
-| A C external's `malloc` / `calloc` / `realloc` / `free` on the shim's per-patch heap; freeing a block malloc did not make posts, abandoned | PASS |
+| A C external's `malloc` / `calloc` / `realloc` / `free` on the runtime's per-patch heap; freeing a block malloc did not make posts, abandoned | PASS |
 | A C external linking a library's shared source; a table its setup caches in a static, kept across patch starts; a native heap past 64 KB | PASS |
 | An inlet scalar from a C external's last float creation argument, wherever it is (`arglast`: ELSE's `glide~` `smooth~` `drive~` `power~`) | PASS |
-| An inlet scalar only a C external's constructor knows (`ctor`), the shim's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |
+| An inlet scalar only a C external's constructor knows (`ctor`), the externals runtime's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |
 | A float into such a `ctor` signal inlet of a C external (libpd / pdlang): Pd's scalar write, read from the next `perform` | PASS |
-| A C external that asks for its signal connections (ELSE's magic: `sine~` `saw~` `lowpass~`) through the shim's `m_imp.h` / `g_canvas.h` | PASS |
+| A C external that asks for its signal connections (ELSE's magic: `sine~` `saw~` `lowpass~`) through the externals runtime's `m_imp.h` / `g_canvas.h` | PASS |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
@@ -462,7 +462,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `default` (libpd / pdlang): its stored message on a bang, every other message passed through, lowered by pdlang's loader | PASS |
 | ELSE's `default` with its right inlet connected, which replaces the message it sends | refused |
 | A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
-| `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the shim) | refused |
+| `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
 | `mean` `accum` `peak` `trough` as cyclone's own C: 62 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
 | `poltocar` `cartopol` `split` as cyclone's own C: 44 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
@@ -476,13 +476,13 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `maximum` `minimum` in hvcc mode (an unknown object there); a message of more than 256 floats in the pd modes | refused |
 | `linedrive` in hvcc mode (an unknown object there); a list of two floats into its main inlet in the pd modes | refused |
 | `scale` in hvcc mode (an unknown object there); in the pd modes a list of two floats, a symbol, `@classic` | refused |
-| A patch with more than 32 C external instances or classes, or 64 inlets or outlets the shim makes, is refused at build time by name | refused |
-| The twenty-one control classes in one shim-hosted probe within the shim's tables (`cyclone-ext`, `p262_zzz_control_classes`) | PASS |
-| `atodb~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`cyclone-ext`) | PASS |
-| `dbtoa~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, -60..60 dB, a `sig~` constant, both pd modes (`cyclone-ext`) | PASS |
-| `delta~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`cyclone-ext`) | PASS |
-| `phasewrap~` as cyclone's own C through the shim: 3 rows inf dB vs libpd running the real C, +-7 and +-1e6, both pd modes (`cyclone-ext`) | PASS |
-| `trunc~` as cyclone's own C through the shim: 2 rows inf dB vs libpd running the real C, with and without an argument, both pd modes (`cyclone-ext`) | PASS |
+| A patch with more than 32 C external instances or classes, or 64 inlets or outlets the externals runtime makes, is refused at build time by name | refused |
+| The twenty-one control classes in one runtime-hosted probe within the externals runtime's tables (`cyclone-ext`, `p262_zzz_control_classes`) | PASS |
+| `atodb~` as cyclone's own C through the runtime: 2 rows inf dB vs libpd running the real C, negative samples a NaN, both pd modes (`cyclone-ext`) | PASS |
+| `dbtoa~` as cyclone's own C through the runtime: 2 rows inf dB vs libpd running the C, -60..60 dB, a `sig~` constant, both pd modes (`cyclone-ext`) | PASS |
+| `delta~` as cyclone's own C through the runtime: 3 rows inf dB vs libpd running the real C, wrap, noise, block edges, both pd modes (`cyclone-ext`) | PASS |
+| `phasewrap~` as cyclone's own C through the runtime: 3 rows inf dB vs libpd running the real C, +-7 and +-1e6, both pd modes (`cyclone-ext`) | PASS |
+| `trunc~` as cyclone's own C through the runtime: 2 rows inf dB vs libpd running the C, with and without an argument, both pd modes (`cyclone-ext`) | PASS |
 | `maximum~` as cyclone's own C: 6 rows inf dB vs libpd running the real C, argument, signals, a float over it, both pd modes (`cyclone-ext`) | PASS |
 | `minimum~` as cyclone's own C: 3 rows inf dB vs libpd running the real C, argument, noise, a signal in inlet 1, both pd modes (`cyclone-ext`) | PASS |
 | `rdiv~` as cyclone's own C: 4 rows inf dB vs libpd running the real C, divisor 0, no argument, both pd modes (`cyclone-ext`) | PASS |
@@ -696,7 +696,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | The same through a nameless `floatatom` or two `r` of one name that reach apart (libpd / pdlang; a static-route `floatatom` stays refused) | PASS |
 | The same with a number box receiving the name the patch also sends to, under the default receive rule (a readout, I07L) | PASS |
 | The same with a GUI receive that is a host entry (`--host-receive-all`, named, an IEM GUI), two `r` into one sink, a `set` into the `floatatom` | refused |
-| `lrshift~` in a region (libpd / pdlang): Pd's shift over the canvas's block length, clamped to [-N, N]; at the root the shim runs the external | PASS |
+| `lrshift~` in a region (libpd / pdlang): Pd's shift over the canvas's block length, clamped to [-N, N]; at the root the runtime runs the external | PASS |
 | A run-time float (host, number box, the canvas's control boxes) into a region binop's right inlet or `clip~`'s bounds: from the next run | PASS |
 | A message into another inlet of a region's signal object (`osc~`, `sig~`, a binop's left), a non-float | refused |
 | `line~` in a region (libpd / pdlang): Pd's ramp in runs of the canvas, `sr * overlap / (1000 N)` ticks a ms, stepped once a run | PASS |

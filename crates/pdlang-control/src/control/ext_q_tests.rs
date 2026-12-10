@@ -1339,7 +1339,7 @@ fn a_list_method_class_lowers_a_float_a_bang_and_a_list_to_their_own_methods() {
     }
 }
 
-/// The shim's call buffer holds 256 floats: a list of 256 into `pfxmaximum` is one call with 256 arguments (the
+/// The externals runtime's call buffer holds 256 floats: a list of 256 into `pfxmaximum` is one call with 256 arguments (the
 /// last float stays the last), and 257 is refused at build time naming the class and the cap. The constant is the C one.
 #[test]
 fn a_list_of_256_floats_is_a_call_with_256_args_and_257_is_refused_naming_the_class() {
@@ -1349,7 +1349,7 @@ fn a_list_of_256_floats_is_a_call_with_256_args_and_257_is_refused_naming_the_cl
             "#define PDLANG_EXT_CALL_MAX {}\n",
             EXT_CALL_MAX_FLOATS
         )),
-        "the shim's PDLANG_EXT_CALL_MAX is not {}",
+        "the runtime's PDLANG_EXT_CALL_MAX is not {}",
         EXT_CALL_MAX_FLOATS
     );
     assert_eq!(EXT_CALL_MAX_FLOATS, 256);
@@ -1778,7 +1778,7 @@ fn pfxscale_is_refused_by_name_in_hvcc_mode() {
 
 /// The queue reads no class name: a method a descriptor lists is a call whatever the class is called. `classic` of
 /// a class named `scale` (parsed from the fixture's text, never registered) and of the loaded `pfxscale` resolve to
-/// the same method with its float, and with no argument to the same method with none (`A_DEFFLOAT`: the shim gives
+/// the same method with its float, and with no argument to the same method with none (`A_DEFFLOAT`: the runtime gives
 /// the default).
 #[test]
 fn a_described_method_is_a_call_whatever_the_class_is_named() {

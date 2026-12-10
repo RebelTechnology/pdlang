@@ -2460,9 +2460,9 @@ fn a_float_into_a_right_inlet_compiles_in_the_pd_modes_and_hvcc_mode_refuses_the
     assert!(err.contains("unknown object class 'pfxdrive~'"), "{}", err);
 }
 
-/// A list of 256 floats (the shim's call buffer) from a message box into a loaded control class with a list method
+/// A list of 256 floats (the externals runtime's call buffer) from a message box into a loaded control class with a list method
 /// (`pfxmaximum`) compiles in the pd modes; one of 257 is refused at build time naming the class and the cap: a
-/// control class's list never reaches the shim truncated.
+/// control class's list never reaches the runtime truncated.
 #[test]
 fn a_list_of_256_floats_into_a_loaded_control_class_compiles_and_257_is_refused() {
     let d = Dir::new("ext_control_list_cap");
@@ -2725,7 +2725,7 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     assert!(h.contains("externals/build.sh native <outdir>"), "{}", h);
 }
 
-/// The header of a patch with externals gives the shim's pools for its boxes (`ExtClass::extrt_pools`), the lines
+/// The header of a patch with externals gives the runtime's pools for its boxes (`ExtClass::extrt_pools`), the lines
 /// `externals/build.sh --pools-from` reads. The `avg~` reproducer of the OWL2 stack measurement (pdlang-cyclone
 /// `tests/lib/pextlib_a_avg_phasor.pd`, with the fixture `pfxavg~`, whose descriptor has `avg~`'s pools): one class of
 /// 64 bytes, no heap. A patch of three classes in four boxes: sums of the heaps (`choice`'s 16 + 16384), the structs and
@@ -2757,7 +2757,7 @@ fn the_header_of_a_patch_with_externals_gives_the_runtimes_pools() {
             .map(|(n, v)| format!("#define PDLANG_EXT_POOL_{} {}\n", n, v))
             .collect();
         format!(
-            "/* The shim's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the shim with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n{}\n",
+            "/* The externals runtime's pools for this patch's external boxes, from their descriptors (docs/DESIGN-externals.md 1.1a):\n * `sh externals/build.sh {} <outdir> --extrt-only --pools-from <this header>` builds the runtime with them, each in place of\n * the target's value; the symbol table and the perform chain, which no descriptor bounds, keep the target's. */\n{}\n",
             p, lines
         )
     };

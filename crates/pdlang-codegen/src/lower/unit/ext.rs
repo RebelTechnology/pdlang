@@ -3,18 +3,18 @@
 //! A class whose descriptor has a signal let ([`lowered_class`]; `externals/descriptors/<class>.desc` or one loaded
 //! from `--ext-path`, read through `pdlang_control::control::ext_class`) is a unit like `fft~`: the cut, the levels,
 //! the taps and the signal-loop check
-//! are `unit.rs`'s. Its body is not emitted IR but the external's own `perform` routine, run by the shim
+//! are `unit.rs`'s. Its body is not emitted IR but the external's own `perform` routine, run by the externals runtime
 //! (`externals/extrt/extrt.c`) over the unit's `unit<K>_in<E>` / `unit<K>_out<P>` vectors. The module only calls the
-//! shim's host entries and the external's `setup` function, none of them defined in it: the host links
-//! `extrt.c` and the external's C. The `pdlang_ext_*` names belong to the shim, so `--symbol-prefix` does not touch
+//! runtime's host entries and the external's `setup` function, none of them defined in it: the host links
+//! `extrt.c` and the external's C. The `pdlang_ext_*` names belong to the runtime, so `--symbol-prefix` does not touch
 //! them.
 //!
 //! `pdlang_init` makes the instances of every external box of the patch, units and control classes alike, in the order
-//! of their boxes' node indices (the shim numbers them as they are created: that number is
+//! of their boxes' node indices (the runtime numbers them as they are created: that number is
 //! [`UnitInst::ext_inst`](super::UnitInst) and the `inst` of a queue `ExtCall`):
 //!
 //! ```text
-//! pdlang_ext_start(sr)                       a fresh shim at the ctx's sample rate, 64-sample blocks
+//! pdlang_ext_start(sr)                       a fresh runtime at the ctx's sample rate, 64-sample blocks
 //! pdlang_ext_set_heap(bytes)                 only a patch with a control class: the sum of the instances' heaps
 //! pdlang_ext_setup(<class>_setup)            once per class, in the order the instances first use them
 //! pdlang_ext_new_floats(class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
@@ -25,7 +25,7 @@
 //! signal outlet (`avg~`) is a sink: no tree reads it, so `bgm_feedback_close` (`lower/build.rs`) adds it to the units
 //! itself and it runs once per tick in Pd's DSP order whether or not anything reads it. The let kinds
 //! passed to `pdlang_ext_new_floats` are the descriptor's: an external whose lets differ is inert (its outputs stay
-//! zero). The shim keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
+//! zero). The runtime keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
 //! `pdlang_init`, and it keeps one global state: a process holds one ctx with externals.
 //!
 //! Messages into a unit's inlets are decided before the walk ([`ext_unit_inlets`]): a float into a signal inlet is the
@@ -96,7 +96,7 @@ fn non_float_message(src: &Node, outlet: usize) -> Option<String> {
 ///   object; an inlet that forwards a selector);
 /// * a message that may be a float into a signal inlet past the first whose scalar only the constructor knows
 ///   (`<inlet>=ctor`): the queue's write of the inlet's scalar ([`EXT_INLET_METHOD`](pdlang_control::control::EXT_INLET_METHOD)),
-///   as Pd's `inlet_float` sets it (src/m_obj.c at f009fd8d, lines 126-131); the shim fills the unconnected inlet
+///   as Pd's `inlet_float` sets it (src/m_obj.c at f009fd8d, lines 126-131); the runtime fills the unconnected inlet
 ///   from that scalar before each `perform` ([`extrt_in_lets`]);
 /// * any message into the main signal inlet of a class that declares it with a `signal` method and has no float method
 ///   ([`main_inlet_takes_no_float`]: `trunc~`, `avg~`, `delta~`), a float included: the inlet has no scalar, and the
@@ -124,12 +124,12 @@ fn is_call_edge(patch: &Patch, e: &Edge) -> bool {
     };
     match cls.inlets.get(e.dst_inlet) {
         Some(Let::Control(_)) => true,
-        // a signal inlet whose scalar only the constructor knows (`<inlet>=ctor`): a float into it is the shim's write
+        // a signal inlet whose scalar only the constructor knows (`<inlet>=ctor`): a float into it is the runtime's write
         // of that scalar, which the inlet reads from the next `perform` on; a message that is provably no float stays
         // for [`ext_unit_inlets`] to refuse
         // the main inlet of a class whose scalars are the constructor's (`0=ctor`, a class that asks which inlets are
         // connected): no signal edge makes it connected, so every message into it is a call, as in Pd (a float sets the
-        // `CLASS_MAINSIGNALIN` field the shim fills the inlet from, or reaches the float or list method)
+        // `CLASS_MAINSIGNALIN` field the runtime fills the inlet from, or reaches the float or list method)
         Some(Let::Signal) if e.dst_inlet == 0 && cls.ctor_scalar(0) => true,
         Some(Let::Signal) if e.dst_inlet > 0 && cls.ctor_scalar(e.dst_inlet) => {
             non_float_message(s, e.src_outlet).is_none()
@@ -187,8 +187,8 @@ fn main_inlet_takes_no_float(cls: &ExtClass) -> bool {
 /// inlet reads until a signal or a float arrives. So an inlet nothing reaches, whose scalar is not 0, gets a constant
 /// `sig~` of it, and the `sig~` a float message drives starts at it instead of 0; an inlet with a signal connection
 /// ignores the scalar, as Pd does. A scalar the descriptor gives as the constructor's own (`<inlet>=ctor`, a value the
-/// compiler cannot compute) is supplied by the shim to an inlet no signal reaches ([`emit_init`]); a float into such an
-/// inlet is a call edge ([`is_call_edge`]) that writes the inlet's scalar, and the shim's fill reads it from then on.
+/// compiler cannot compute) is supplied by the runtime to an inlet no signal reaches ([`emit_init`]); a float into such an
+/// inlet is a call edge ([`is_call_edge`]) that writes the inlet's scalar, and the runtime's fill reads it from then on.
 /// hvcc mode, and a patch with no such box, are returned unchanged.
 pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> {
     if !patch.compat.follows_pd() {
@@ -319,7 +319,7 @@ pub(in crate::lower) fn ext_unit_inlets(patch: &Patch) -> Result<Patch, String> 
     Ok(p)
 }
 
-/// The shim's host entry `name`, declared on first use.
+/// The runtime's host entry `name`, declared on first use.
 fn host_fn<'ctx>(
     module: &Module<'ctx>,
     name: &str,
@@ -331,7 +331,7 @@ fn host_fn<'ctx>(
 }
 
 /// `pdlang_process`: one `pdlang_ext_perform(inst)`. An instance with clocks (`q`'s `ext_clocks`) runs in the queue's
-/// logical time: the shim's time is the tick end `A` during the call, which is where a `clock_delay(c, 0)` of `perform`
+/// logical time: the runtime's time is the tick end `A` during the call, which is where a `clock_delay(c, 0)` of `perform`
 /// lands, and the clocks the call set are queued after it, to fire at the next tick start before that tick's signal
 /// (`queue_gen/ext.rs` `ext_clock_sync`).
 pub(in crate::lower) fn emit_perform<'ctx>(
@@ -374,7 +374,7 @@ pub(in crate::lower) fn emit_perform<'ctx>(
 
 /// The let kinds `pdlang_ext_new_floats` is given for the box `e` (the descriptor's, [`ExtClass::let_kinds`]), with a
 /// `k` in place of the `s` of each signal inlet whose scalar is the constructor's own (`<inlet>=ctor`) and that no signal
-/// edge reaches: the shim fills that inlet's input vector with the scalar the inlet holds before each `perform`, the
+/// edge reaches: the runtime fills that inlet's input vector with the scalar the inlet holds before each `perform`, the
 /// constant signal Pd reads at an unconnected signal inlet (`obj_findsignalscalar`, src/m_obj.c at f009fd8d, lines
 /// 929-946), which a float into the inlet (a call edge, [`is_call_edge`]) replaces.
 fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
@@ -400,7 +400,7 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
 
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
-/// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the shim cannot take as floats, is
+/// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
 /// refused. The instance number of a box is its index in the list `ext_boxes` gives (the control crate's), which is the
 /// number in [`UnitInst::ext_inst`](super::UnitInst) and in `QStmt::ExtCall::inst`.
 pub(in crate::lower) fn emit_init<'ctx>(
@@ -983,7 +983,7 @@ mod tests {
         }
     }
 
-    /// The shim's method index of `sel` in the class `name` (0..=4 the slots, `5 + i` the `i`-th table entry).
+    /// The runtime's method index of `sel` in the class `name` (0..=4 the slots, `5 + i` the `i`-th table entry).
     fn method_of(name: &str, sel: &str) -> u32 {
         let c = ext_class(name).expect("has a descriptor");
         let i = c
@@ -1510,8 +1510,8 @@ mod tests {
     }
 
     /// `pfxctor~`'s inlet 2 holds the constructor's own scalar (`2=ctor`): no `sig~` is added for it, and the box's
-    /// `in_lets` mark it `k` when no signal reaches it, so the shim fills it; a signal into it keeps `s`, a float into
-    /// it is the shim's write of its scalar, and a bang into it is refused.
+    /// `in_lets` mark it `k` when no signal reaches it, so the runtime fills it; a signal into it keeps `s`, a float into
+    /// it is the runtime's write of its scalar, and a bang into it is refused.
     #[test]
     fn a_ctor_scalar_inlet_nothing_reaches_is_filled_by_the_runtime() {
         let in_lets = |src: &str, mode| {
@@ -1530,8 +1530,8 @@ mod tests {
             assert_eq!(in_lets(&one_box("pfxctor~ 2 0.3"), mode), "ssk");
             assert_eq!(in_lets(&one_box("pfxctor~"), mode), "ssk");
             assert_eq!(in_lets(signal, mode), "sss");
-            // a float into it is the shim's write of the inlet's scalar (`EXT_INLET_METHOD + 2`), with no `sig~`, and
-            // the inlet stays the shim's to fill
+            // a float into it is the runtime's write of the inlet's scalar (`EXT_INLET_METHOD + 2`), with no `sig~`, and
+            // the inlet stays the runtime's to fill
             let q = ext_unit_inlets(&parsed(float, mode)).expect("accepted");
             assert!(consts_into(&q, 2).iter().all(|(k, _)| *k != 2));
             assert_eq!(in_lets(float, mode), "ssk");
@@ -1601,7 +1601,7 @@ mod tests {
 
     const CHOICE: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X msg 0 30 1 0 0;\n#X obj 0 60 choice;\n#X obj 0 90 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
 
-    /// A control external: the init is the shim's `start`, `set_heap`, `setup` and `new` in that order; each call site is
+    /// A control external: the init is the runtime's `start`, `set_heap`, `setup` and `new` in that order; each call site is
     /// one `pdlang_ext_call_f` with its own outlet hook and the module's post hook; a patch with no external has none of
     /// it, and hvcc mode refuses the class.
     #[test]
@@ -1782,7 +1782,7 @@ mod tests {
     const PEAK: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 440;\n#X obj 0 30 pfxpeakamp~ 10;\n#X obj 0 60 print pk;\n#X obj 0 90 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n";
 
     /// A clock the external sets from `perform` is read after the unit's call (`pdlang_ext_clock_take`), at the tick end
-    /// `A` in the shim's time, and queued; the queue's firing of it calls `pdlang_ext_clock_fire_f`. A patch with no
+    /// `A` in the runtime's time, and queued; the queue's firing of it calls `pdlang_ext_clock_fire_f`. A patch with no
     /// external clock calls none of them.
     #[test]
     fn the_clock_path_reads_the_runtime_after_perform_and_fires_it_from_the_queue() {
@@ -1803,7 +1803,7 @@ mod tests {
             assert_eq!(process.matches("@pdlang_ext_perform(").count(), 1);
             assert!(process.contains("@pdlang_q_unlink("), "{:?}", mode);
             assert!(ir.contains("@pdlang_ext_clock_fire_f("), "{:?}", mode);
-            // the firing's target also sets the shim's time first, from the dispatched node's own time
+            // the firing's target also sets the runtime's time first, from the dispatched node's own time
             assert!(
                 ir.matches("@pdlang_ext_set_systime(").count() >= 2,
                 "{:?}",

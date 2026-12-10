@@ -961,7 +961,7 @@ thread_local! {
     static PERFORMS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// JIT `text` with the shim's entries as no-ops (no external is created, so its vectors stay as the ctx holds them)
+/// JIT `text` with the externals runtime's entries as no-ops (no external is created, so its vectors stay as the ctx holds them)
 /// and `pdlang_ext_perform` counted, render `ticks` ticks one call each; per tick, whether a `perform` ran.
 fn ext_performs(text: &str, mode: CompatMode, ticks: usize) -> Vec<bool> {
     use inkwell::targets::{InitializationConfig, Target};

@@ -1106,7 +1106,7 @@ GUI receiving the bus name as a host source only when the build exposes the name
 rule shared with `host.rs`): with an in-patch sender, only under `--host-receive-all` or when `--host-receive` names it. An IEM
 GUI counts as a sender (its send and receive atoms are not told apart). `lrshift~` in a region is an emitted unit
 (`UnitBody::Shift`, `unit/lrshift.rs`): Pd's `lrshift_tilde_dsp` clamp to `[-N, N]` and its left / right copy over the window;
-the box stays a shim instance created at init (its number is shared with the queue's `ExtCall`) that nothing performs. Unit
+the box stays an instance of the externals runtime created at init (its number is shared with the queue's `ExtCall`) that nothing performs. Unit
 tests: `unit/lrshift_tests.rs` (the kernel bit for bit against a model of Pd's at 64 .. 2048 points, left, right, 0, clamped; a
 region against its `lrshift~ 0` copy shifted per window), `unit/loadfix_tests.rs`
 `a_gui_receive_the_patch_also_sends_to_is_no_host_entry_under_the_default_rule`. Rows `p331`: `tests/cases/vanobj.mk` and the
@@ -1932,7 +1932,7 @@ Two designs, one shared primitive. The primitive is **a perform-time clock queue
 `pd_queue_now` called from a per-sample kernel slot in `pd_sigctl_order` (`build_pd_tabpdone_kernel`), which section 2.7 of
 the externals design names for `clock_delay(c, 0)` from `perform` (`peakamp~`, DE7), plus the rule that a node with no signal
 edge is still instantiated and ordered (2.5). CT1 builds exactly that and nothing else. What CT1 does **not** share: `QStmt::ExtCall`,
-the callback table and the shim, which belong to a method called from the queue and an outlet that re-enters it; `bang~`'s
+the callback table and the externals runtime, which belong to a method called from the queue and an outlet that re-enters it; `bang~`'s
 body is the existing propagation of a bang. So the control seam of the externals design (DE5) is unaffected by CT1-CT3, and the first externals
 compiler task (DE3, the signal seam) reuses nothing of them; DE7 (clocks) shrinks, because the slot, the clock-at-`A` call and
 the signal-less ordering already exist and are tested. Nothing in this section depends on the externals design being built.

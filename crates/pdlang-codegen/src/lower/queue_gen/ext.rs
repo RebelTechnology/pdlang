@@ -1,8 +1,8 @@
 //! A C external's method call on the run-time queue ([`QStmt::ExtCall`], docs/DESIGN-externals.md 1.2 and 2.6).
 //!
-//! The call site builds the message's floats on the stack and calls the shim's `pdlang_ext_call_f(ud, outf, pr, inst,
+//! The call site builds the message's floats on the stack and calls the externals runtime's `pdlang_ext_call_f(ud, outf, pr, inst,
 //! method, argc, argv)`, where `ud` points at a three-word frame on the stack: the dispatch's `base`, the host's `pctx`
-//! and the dispatch's `ts`. The shim runs the method; every `outlet_float` in it calls `outf`, an internal function of
+//! and the dispatch's `ts`. The runtime runs the method; every `outlet_float` in it calls `outf`, an internal function of
 //! this site that reads the frame and runs the arm of that outlet (the downstream of the outlet, as statements of the
 //! dispatch with the sent floats bound to the arm's parameters, one per float of the message) before the method goes on,
 //! depth first as Pd's does. Every
@@ -16,7 +16,7 @@ use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FloatValue};
 use pdlang_control::control::{QExtArm, QExtClock, EXT_CLOCK_METHOD, QV};
 use std::collections::HashMap;
 
-/// The shim's logical time, `pdlang_ext_set_systime(double units)`: `time` is a queue Pd time (the dispatched node's
+/// The runtime's logical time, `pdlang_ext_set_systime(double units)`: `time` is a queue Pd time (the dispatched node's
 /// `cur`, or the tick end `A` in `perform`), in the queue's own representation, converted to Pd time units.
 pub(in crate::lower) fn set_systime<'ctx>(
     module: &Module<'ctx>,
@@ -51,7 +51,7 @@ pub(in crate::lower) fn set_systime<'ctx>(
 }
 
 /// Apply what instance `inst`'s call (or `perform`) did to its clocks to the queue, at queue Pd time `time`: for each of
-/// the instance's `clocks` the shim says whether the external set it (a delay in Pd time units) or unset it
+/// the instance's `clocks` the runtime says whether the external set it (a delay in Pd time units) or unset it
 /// (`pdlang_ext_clock_take`); a clock touched has its pending node taken off the list (Pd's `clock_set` and
 /// `clock_unset` both unset first), and one that is set again queues a node `delay` later for the clock's target, whose
 /// index plus one is kept in the clock's cell. Builds blocks in `f`, leaving the builder after them.
@@ -408,7 +408,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         };
         let out = self.ext_out_fn(arms);
         let post = self.ext_print_fn();
-        // The shim reads the dispatched node's Pd time, for every instance: a class with no clock may still read the
+        // The runtime reads the dispatched node's Pd time, for every instance: a class with no clock may still read the
         // logical time (`clock_getlogicaltime`, `clock_gettimesince`). The instance's clocks: what the call does to
         // them is applied to the queue after it (a clock callback is no longer pending when it runs).
         let clocks: Vec<&QExtClock> = self
@@ -518,7 +518,7 @@ mod tests {
     const ACCUM: &str = "#N canvas 0 0 450 300 12;\n#X obj 0 0 loadbang;\n#X obj 0 30 metro 25;\n#X obj 0 60 pfxaccum;\n\
 #X obj 0 90 print a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
 
-    /// Every method call of an external sets the shim's logical time first, from the dispatched node's time, also
+    /// Every method call of an external sets the runtime's logical time first, from the dispatched node's time, also
     /// for an instance with no clock: a class may read the time without one (`clock_getlogicaltime`).
     #[test]
     fn a_clockless_externals_call_sets_the_runtimes_time_first() {

@@ -7,7 +7,7 @@
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
 //! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
-//! key, a malformed value, a `pd` line other than the shim this compiler was written against, an external that
+//! key, a malformed value, a `pd` line other than the externals runtime this compiler was written against, an external that
 //! allocates in its `perform` routine, and a variadic let shape (the table form is a later stage).
 //!
 //! The classes are consulted in `libpd` / `pdlang` mode only; `hvcc` mode never sees them.
@@ -50,7 +50,7 @@ const KEYS: [&str; 17] = [
     "sends",
 ];
 
-/// The only `pd` line the shim accepts: the Pd release and commit the shim's `m_pd.h` is, and the shim ABI version.
+/// The only `pd` line the runtime accepts: the Pd release and commit the runtime's `m_pd.h` is, and the runtime ABI version.
 const PD_LINE: &str = "0.56-5 f009fd8d extrt 1";
 
 /// An argument type `class_new` was given for the constructor (`src/m_class.c`, `pd_typedmess`).
@@ -113,7 +113,7 @@ pub enum Let {
     Control(Option<String>),
 }
 
-/// The most atoms one message out of an outlet carries to the queue: the shim's outlet hook buffer
+/// The most atoms one message out of an outlet carries to the queue: the runtime's outlet hook buffer
 /// (`PDLANG_EXT_OUTLET_MAX` in externals/extrt/extrt.c, which a unit test keeps equal) clips a longer one, so a `list<N>`
 /// outlet type of more is refused.
 const LIST_OUTLET_MAX: usize = 64;
@@ -149,7 +149,7 @@ pub enum SizeRule {
     Count { mul: i64, add: i64 },
 }
 
-/// The largest heap a rule may give: the shim counts bytes in a 32-bit word.
+/// The largest heap a rule may give: the runtime counts bytes in a 32-bit word.
 const MAX_HEAP: f64 = u32::MAX as f64;
 
 impl SizeRule {
@@ -234,7 +234,7 @@ pub struct InletScalar {
     /// A lower bound the constructor raises a smaller argument to (`downsamp~` keeps its factor at 1 or more).
     pub min: Option<f64>,
     /// The value is the constructor's own, which the descriptor does not say how to compute (`<inlet>=ctor`: `rand.f~`
-    /// truncates its arguments): the shim gives the inlet that value at run time when nothing reaches it. `arg` is
+    /// truncates its arguments): the runtime gives the inlet that value at run time when nothing reaches it. `arg` is
     /// `None`, `last` false and `default` 0.
     pub ctor: bool,
 }
@@ -350,14 +350,14 @@ impl ExtClass {
     }
 
     /// Is the scalar of signal inlet `inlet` the constructor's own (`<inlet>=ctor`), a value the compiler cannot compute,
-    /// so that the shim supplies it to the inlet when nothing reaches it?
+    /// so that the runtime supplies it to the inlet when nothing reaches it?
     pub fn ctor_scalar(&self, inlet: usize) -> bool {
         self.inlet_scalars
             .iter()
             .any(|s| s.inlet == inlet && s.ctor)
     }
 
-    /// The let kinds the shim's `pdlang_ext_new` compares an instance against: one letter per let, `s` a signal
+    /// The let kinds the runtime's `pdlang_ext_new` compares an instance against: one letter per let, `s` a signal
     /// let and `c` a control let, the main inlet first.
     pub fn let_kinds(lets: &[Let]) -> String {
         lets.iter()
@@ -767,7 +767,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         return Err(refuse(
             "pd",
             &format!(
-                "`{}` is not `{}`: the shim in this compiler is another one",
+                "`{}` is not `{}`: the externals runtime in this compiler is another one",
                 pd, PD_LINE
             ),
         ));
@@ -804,7 +804,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
                 (_, Some(("c", sel))) if !sel.is_empty() && !sel.contains(':') => {
                     let sel = unescape_selector(sel).map_err(|e| refuse(key, &e))?;
                     // A `list` outlet names the length of the list it sends (`list2`): the queue builds an arm of that
-                    // many floats, so a token with no length, a bad one or one past the shim's outlet hook is refused.
+                    // many floats, so a token with no length, a bad one or one past the runtime's outlet hook is refused.
                     if outlet && sel.starts_with("list") && list_length(&sel).is_none() {
                         return Err(refuse(
                             key,
@@ -940,12 +940,12 @@ pub fn ext_class_names() -> Vec<&'static str> {
 }
 
 /// How the lowering builds a class, derived from its descriptor's lets (docs/DESIGN-externals.md, "The descriptor
-/// path"): a class with a signal let is a unit the shim runs each tick; one with no signal let is a control class the
+/// path"): a class with a signal let is a unit the runtime runs each tick; one with no signal let is a control class the
 /// run-time queue calls; a unit is also a call target of the queue (mixed) when it has a clock, or when every outlet
 /// is a message one (at least one: `avg~`, `peakamp~`), since what it sends then reaches the patch only as messages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtKind {
-    /// Signal lets only through the shim's `perform` (`bob~`, `loop~`).
+    /// Signal lets only through the runtime's `perform` (`bob~`, `loop~`).
     Unit,
     /// Control lets only, every message a [`super::QStmt::ExtCall`] (`choice`).
     Control,
@@ -1133,8 +1133,8 @@ impl ExtClass {
         self.kind() == Ok(ExtKind::Mixed)
     }
 
-    /// The entries of the shim's method table of the class (`struct _class` `meth`, `externals/extrt/extrt.c`): every
-    /// `class_addmethod` but those of the four selectors the shim files in a fixed slot (`bang`, `float`, `symbol`,
+    /// The entries of the runtime's method table of the class (`struct _class` `meth`, `externals/extrt/extrt.c`): every
+    /// `class_addmethod` but those of the four selectors the runtime files in a fixed slot (`bang`, `float`, `symbol`,
     /// `list`). The descriptor lists a slot method without its argument types, so a method is a table entry when it is
     /// not one of the five slot names, as the method index of a call counts it.
     pub fn table_methods(&self) -> usize {
@@ -1145,8 +1145,8 @@ impl ExtClass {
             .count()
     }
 
-    /// The pools of the C externals shim (`externals/extrt/extrt.c`, each a `-D` of its `#ifndef`s) that hold one patch
-    /// whose external boxes are `boxes`, each its class and its float creation arguments: `(name, value)` in the shim's
+    /// The pools of the externals runtime (`externals/extrt/extrt.c`, each a `-D` of its `#ifndef`s) that hold one patch
+    /// whose external boxes are `boxes`, each its class and its float creation arguments: `(name, value)` in the runtime's
     /// order. Each is computed from the descriptors (docs/DESIGN-externals.md 1.1a):
     ///
     /// - `EXTRT_HEAP_BYTES`: the boxes' heaps added (`heap_ctor` for the box's arguments, plus `heap_msg`), the sum
