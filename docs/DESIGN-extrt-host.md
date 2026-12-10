@@ -263,9 +263,10 @@ any order, so link order no longer matters. A host still has one more file to ma
 
 ### 3.4 Option R3: pdlang links the runtime into each patch object
 
-The driver links the runtime's bitcode into the patch's LLVM module before emission. All of it goes in one COMDAT group
-whose name carries the ABI version, `pdlang_extrt_<N>`, and the API functions keep strong external linkage. A host then
-links the patch objects and the class libraries, and nothing else:
+The driver links the runtime's bitcode into the patch's LLVM module before emission. Each of its definitions goes in a
+COMDAT group whose name carries the ABI version, `pdlang_extrt_<N>.<name>` (one group for the whole runtime defeats
+`--gc-sections`: "E7, measured" in section 4), and the API functions keep strong external linkage. A host then links
+the patch objects and the class libraries, and nothing else:
 
 - **Several patch objects of the same pdlang** carry the same group, and the linker keeps one copy (ELF and wasm COMDAT).
 - **Patch objects of two pdlang versions** carry groups of different names that both define `gensym` as a strong symbol.
@@ -331,8 +332,8 @@ Steps (each one outcome; the files it changes; its check):
 | E4 | The compiler emits the `externals` block (M1) and passes it on every `pdlang_ext_*` call; the static pools and `--pools-from` go | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-codegen/src/lower/rt.rs` (the block), `crates/pdlang-control/src/control/ext.rs` (`extrt_pools` to a layout in bytes per target), `crates/pdlang-driver/src/driver/header.rs`, `externals/extrt/extrt.c`, `externals/build.sh`, `externals/ext_pool_check.sh`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/DESIGN-externals.md` 1.1a, `docs/USER-GUIDE.md` | the compiler's block size equals the runtime's `extrt_block_bytes` on native, wasm32 and thumbv7em for p1-p4 of 1.3; arm `.bss` of `extrt.o` under 2,048 B (the pointer, `K`, the builtin symbols); `examples/check_example.py` renders a patch with externals flat and with placed blocks bit for bit equal; the suite (`tests` leg), both externals legs and `plibpd-gate` pass; the hvcc-mode irdiff `differing=0` |
 | E5 | Each instance heap of 1 KiB or more is a block of its own (M2) | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `externals/extrt/extrt.c` (a heap per instance), `docs/STATE-ABI.md` | p4's block table lists a heap block of 768,080 B and an `externals` block of about 3.7 KB; `pel_s_comb_rev` renders the same with that block placed apart; the `ext-heap-cap` probe posts and drops as before |
 | E6 | Two ctxs with externals run in one process | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
-| E7 | Measured: the runtime as bitcode linked into a module works on each target | none in the tree: a scratch spike (or `research/extrt-embed/`) | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |
-| E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
+| E7 | Measured: the runtime as bitcode linked into a module works on each target (done: "E7, measured" below) | `research/extrt-embed/` | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |
+| E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1.gensym`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
 | E9 | Hosts link a patch with externals as any other patch plus its class libraries | `docs/USER-GUIDE.md`, `tests/tools/render.sh`, `harness/plibpd.py` (`ext_link_objects`), `tests/tools/extlib.sh`, pdlang-cyclone and pdlang-else `README.md` and `Makefile` | the suite's `EXT_LIB` rows, `cyclone-ext`, `else-ext` and `plibpd-gate` pass with link lines that name no runtime library |
 
 Each step depends on the one before it, except E7, which may run at any time. E1 to E5 need no decision: they change no
@@ -348,3 +349,44 @@ Each step depends on the one before it, except E7, which may run at any time. E1
 - **D (before E8).** On Mach-O (no COMDAT), should a mismatch go unchecked (weak definitions), or should `-fextrt=external`
   be the default there?
 - **Also before E8.** Lifetime rule 1 changes: a patch object with externals defines the runtime's current pointer and `K`.
+
+### E7, measured
+
+R3 built by hand, outside the compiler (`research/extrt-embed/README.md` has the recipe, its scripts and the table of
+results). The runtime is compiled by the image's clang 23.1.4 to bitcode with `externals/build.sh`'s flags, rewritten
+through LLVM's C API (a section per function, COMDAT groups), `llvm-link`ed with the patch's `-emit-llvm` module and
+emitted by `llc` with the settings of pdlang's TargetMachine. That `llc` gives pdlang's own native objects byte for
+byte (`emitcheck.sh`). The runtime is the one at the commit measured, before its state pointer and version symbol.
+
+- **Native: no difference.** All 164 native rows of `tests/cases/externals.mk`, `extpath.mk` and `swext.mk` render
+  `.out` and `.trace` equal to today's link, 160 of them with the runtime in the module (the four `swx_*` rows import
+  none of it). The `-extlib` rows link the archive beside the object, and nothing pulls its runtime (`rows.sh native`).
+- **wasm32: works, with two global backend options.** The four `-extlib-wasm32` rows run under wasmtime equal to
+  today's, `pextlib_f_choice_heapfull`'s refused allocation posted the same. The module must be emitted with
+  `-wasm-enable-sjlj -wasm-use-legacy-eh=false`; without them every link fails on `undefined symbol: setjmp`. They
+  leave a patch without `setjmp` byte for byte the same, so pdlang can set them once per process (`rows.sh wasm32`,
+  `wasm32-nosjlj`, `comdat.sh`).
+- **COMDAT: the version check works, but only with a group per definition.** On native, thumbv7em and wasm32 two
+  patch objects of one version link with the classes and keep one `gensym`, and two versions fail on a duplicate
+  `gensym` (`comdat.sh`). GNU ld keeps or drops a group whole, so one group for the whole runtime keeps all of it in a
+  thumbv7em `--gc-sections` link (133 functions, 29,490 B for either patch). With a group per definition,
+  `pdlang_extrt_<N>.<name>`, the link keeps what a separate object of the same build keeps. The groups need one
+  rule: every object of one version must carry the same definitions, so the runtime is linked in after the mid-end
+  and no pass removes or inlines its parts. Mach-O has no COMDAT: `llc` refuses the grouped module (decision D).
+- **thumbv7em: clang's build costs code, and its enums differ.** Kept by `p250_e_lrshiftbob` / `p259g_two_boxes`
+  (design 1.2: 39 functions, 9,684 B / 49, 13,156 B with gcc): 34, 16,726 B / 45, 19,896 B at clang `-O2`, and
+  42, 8,890 B / 53, 12,128 B at clang `-Os` (`arm.sh`). The difference is the compiler, not the embedding: clang's
+  `-O2` runtime is 29,490 B of code against gcc's 19,018 B (the posts' `vsay_as` alone is 4,074 B against 1,668 B), its
+  `-Os` one 17,234 B. clang's default enums are 4 bytes where gcc's arm-none-eabi ones, and so the classes', are 1, so every
+  link warns about enum sizes. `-fshort-enums` matches them, and needs `-Wno-varargs` under `-Werror`: clang refuses
+  `class_new`'s and `class_addmethod`'s `va_start` after a `t_atomtype` parameter.
+- **The formatter.** `externals/test_extrt_fmt.c` built by clang passes (1,567,529 checks, 0 failures), run natively.
+  The image runs no Cortex-M code, so clang's thumbv7em build itself is not run.
+- **The object carries the whole runtime.** One patch object grows from 7,040 B to 129,408 B native, from 3,708 B to
+  104,064 B on thumbv7em, and from 2,376 B to 10.6 MB on wasm32, whose object holds the zero state `S` and `K` as
+  data, as today's `extrt.o` does. A link drops the copies and the unreached code (above), but not the state: M1 and
+  M2 take the state out of the object.
+
+For R3's costs: E8 builds the runtime for thumbv7em with `-Os -fshort-enums -Wno-varargs`, which keeps less code than
+today's gcc build, links it in after the pipeline with a section and a group per definition, and sets the two wasm32
+options. The objects' size and the wasm32 state are the costs left. Mach-O still needs R2 or weak definitions.

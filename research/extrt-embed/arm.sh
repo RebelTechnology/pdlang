@@ -76,6 +76,11 @@ for c in $sets; do
   "$A-nm" --defined-only "$W/rt_$c.o" | awk '$2 == "t" || $2 == "T" {print $3}' | sort -u > "$W/syms.$c"
   echo "runtime clang $c: $(code "$W/rt_$c.o"), $("$A-readelf" -A "$W/rt_$c.o" | grep enum_size)"
 done
+for o in "$W/lib/obj/extrt.o" "$W/rt_o2.o" "$W/rt_oss.o"; do
+  echo "the five largest functions of $o:"
+  "$A-nm" -S -t d --size-sort --defined-only "$o" | awk '$3 == "t" || $3 == "T" {print $4, $2 + 0}' | tail -n 5 | tr '\n' ' '
+  echo
+done
 run "$EE/extrt_group" "$W/rt.o2.bc" "$W/rt.o2.group.bc" --sections --comdat pdlang_extrt_1
 run "$EE/extrt_group" "$W/rt.o2.bc" "$W/rt.o2.nosect.bc" --comdat pdlang_extrt_1
 
