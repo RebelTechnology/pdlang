@@ -1130,3 +1130,251 @@ fn an_empty_or_unprintable_selector_is_read_from_its_escape() {
         e
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// ELSE's `lb` / `loadbanger`, lowered to vanilla boxes by the desugaring (`desugar::extload`).
+// ---------------------------------------------------------------------------------------------
+
+use super::super::ext_q::{else_lb_form, else_lb_refusal, ElseLb};
+use crate::pdparse::{CompatMode, Node, NodeKind, Patch, SUB_BASE};
+
+/// Load descriptors of `lb` and `loadbanger` of the library `else` (one bang outlet, a `loadbang` method), as a
+/// compile with ELSE's descriptors on `--ext-path` does (once per process: the tests run in parallel).
+fn load_else_lb() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(write_and_load_else_lb);
+}
+
+fn write_and_load_else_lb() {
+    let d = std::env::temp_dir().join(format!("pdlang_ext_elselb_{}", std::process::id()));
+    std::fs::create_dir_all(&d).expect("temp dir");
+    for name in ["lb", "loadbanger"] {
+        let text = format!(
+            "class              {name}\nsetup              {name}_setup\n\
+             library            else 0000000  fixture.c  sha256 {sha}  licence WTFPL\n\
+             pd                 0.56-5 f009fd8d  extrt 1\ncreation           A_GIMME\ninlets             c\n\
+             outlets            c:bang\nmethods            bang anything loadbang(F) click(fffff)\n\
+             size               88\nheap_ctor          const 0\nheap_msg           0\nclocks             1\n\
+             alloc_in_perform   no\nemits_from_perform no\nvariadic           none\n\
+             sends              bang=0:1 anything=0:1 loadbang=0:1 click=0:1\n",
+            name = name,
+            sha = "0".repeat(64)
+        );
+        std::fs::write(d.join(format!("{}.desc", name)), text).expect("write");
+    }
+    ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["lb", "loadbanger"])
+        .expect("loads");
+}
+
+fn lb_node(args: Vec<Arg>) -> Node {
+    Node {
+        index: 0,
+        kind: NodeKind::Object,
+        name: "lb".to_string(),
+        args,
+        body: Vec::new(),
+    }
+}
+
+/// The patch of the root file `main` (with the files `files` beside it, in a fresh scratch folder) as libpd mode
+/// loads it, after the desugaring.
+fn desugared(tag: &str, main: &str, files: &[(&str, &str)]) -> Patch {
+    let base = std::env::var_os("SCRATCH_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let d = base.join(format!("pdlang_ext_elselb_{}_{}", tag, std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("dir");
+    for (n, t) in files {
+        std::fs::write(d.join(n), t).expect("write");
+    }
+    let path = d.join("main.pd");
+    std::fs::write(&path, main).expect("write");
+    let (mut p, _) =
+        crate::pdtree::load_patch_file_mode(&path.to_string_lossy(), main, CompatMode::Libpd)
+            .expect("loads");
+    p.compat = CompatMode::Libpd;
+    super::super::desugar_gui(&p)
+}
+
+const H: &str = "#N canvas 0 0 400 300 10;\n";
+
+#[test]
+fn lb_creation_arguments_are_read_as_loadbanger_new_reads_them() {
+    load_else_lb();
+    let f = |a: Vec<Arg>| else_lb_form(&lb_node(a));
+    let lb = |outs, init, fin| Ok(ElseLb { outs, init, fin });
+    assert_eq!(f(vec![]), lb(1, false, false));
+    assert_eq!(f(vec![num(3.0)]), lb(3, false, false));
+    assert_eq!(f(vec![num(2.9)]), lb(2, false, false));
+    assert_eq!(f(vec![num(0.0)]), lb(1, false, false));
+    assert_eq!(f(vec![num(-5.0)]), lb(1, false, false));
+    assert_eq!(f(vec![num(100.0)]), lb(64, false, false));
+    assert_eq!(f(vec![num(1e300)]), lb(1, false, false));
+    assert_eq!(f(vec![sym("-init")]), lb(1, true, false));
+    assert_eq!(f(vec![sym("-init"), num(3.0)]), lb(3, true, false));
+    assert_eq!(f(vec![sym("-fin"), num(2.0)]), lb(2, false, true));
+    // `-init` wins: loadbanger_loadbang tests x_init first
+    assert_eq!(f(vec![sym("-fin"), sym("-init")]), lb(1, true, false));
+    for bad in [
+        vec![num(2.0), sym("-init")],
+        vec![sym("x")],
+        vec![num(1.0), num(2.0)],
+        vec![sym("-init"), sym("-fin"), num(2.0)],
+    ] {
+        let e = f(bad.clone()).expect_err("improper");
+        assert!(e.contains("improper args"), "{:?}: {}", bad, e);
+    }
+}
+
+#[test]
+fn lb_with_n_outlets_becomes_a_loadbang_at_its_index_into_a_trigger() {
+    load_else_lb();
+    let p = desugared(
+        "n",
+        &format!(
+            "{}#X obj 10 10 lb 3;\n#X obj 10 40 print a;\n#X obj 60 40 print b;\n#X obj 110 40 print c;\n\
+             #X connect 0 0 1 0;\n#X connect 0 1 2 0;\n#X connect 0 2 3 0;\n",
+            H
+        ),
+        &[],
+    );
+    assert!(p.nodes.iter().all(|n| n.name != "lb"), "{:?}", p.nodes);
+    assert_eq!(p.node(0).map(|n| n.name.as_str()), Some("loadbang"));
+    let t = p.nodes.iter().find(|n| n.name == "t").expect("the trigger");
+    assert_eq!(t.args, vec![sym("b"), sym("b"), sym("b")]);
+    for (o, to) in [(0, 1), (1, 2), (2, 3)] {
+        assert!(p
+            .edges
+            .iter()
+            .any(|e| e.src_node == t.index && e.src_outlet == o && e.dst_node == to));
+    }
+    assert!(p
+        .edges
+        .iter()
+        .any(|e| e.src_node == 0 && e.dst_node == t.index));
+}
+
+#[test]
+fn lb_fin_waits_for_a_del_0_and_a_missing_outlet_is_dropped() {
+    load_else_lb();
+    let (p, w) = super::super::warn::collect(|| {
+        desugared(
+            "fin",
+            &format!(
+                "{}#X obj 10 10 loadbanger -fin;\n#X obj 10 40 print a;\n#X obj 60 40 print b;\n\
+                 #X connect 0 0 1 0;\n#X connect 0 1 2 0;\n",
+                H
+            ),
+            &[],
+        )
+    });
+    let del = p.nodes.iter().find(|n| n.name == "del").expect("the del 0");
+    assert_eq!(del.args, vec![num(0.0)]);
+    assert!(p
+        .edges
+        .iter()
+        .any(|e| e.src_node == 0 && e.dst_node == del.index));
+    assert!(!p.edges.iter().any(|e| e.dst_node == 2), "{:?}", p.edges);
+    assert!(
+        w.iter()
+            .any(|w| w.name == "dropped-connection" && w.contains("outlet 1")),
+        "{:?}",
+        w
+    );
+}
+
+#[test]
+fn lb_init_fires_in_pds_init_walk_before_every_loadbang() {
+    load_else_lb();
+    let abs = format!(
+        "{}#X obj 10 10 lb -init;\n#X obj 10 40 print in;\n#X connect 0 0 1 0;\n",
+        H
+    );
+    let p = desugared(
+        "init",
+        &format!(
+            "{}#X obj 10 10 loadbang;\n#X obj 10 40 lb -init;\n#X obj 10 70 pelb_abs;\n",
+            H
+        ),
+        &[("pelb_abs.pd", &abs)],
+    );
+    let lbs: Vec<usize> = p
+        .nodes
+        .iter()
+        .filter(|n| n.name == "loadbang")
+        .map(|n| n.index)
+        .collect();
+    let inits: Vec<usize> = lbs
+        .iter()
+        .copied()
+        .filter(|i| {
+            p.pd_canvases
+                .get(&(i / SUB_BASE))
+                .is_some_and(|c| c.parent == super::super::hvinit::INIT_CANVAS_PARENT)
+        })
+        .collect();
+    assert_eq!(inits.len(), 2, "{:?}", p.nodes);
+    let order = super::super::hvinit::pd_init_order(&p.pd_canvases, &lbs, |_| None);
+    // the instance's file is read (and its `LB_INIT` sent) before the root's: the instance's first
+    assert_eq!(&order[..2], &inits[..]);
+    assert_eq!(order[2], 0);
+    let into = |l: usize| {
+        let t = p
+            .edges
+            .iter()
+            .find(|e| e.src_node == l)
+            .expect("edge")
+            .dst_node;
+        p.edges
+            .iter()
+            .filter(|e| e.src_node == t)
+            .map(|e| e.dst_node / SUB_BASE)
+            .collect::<Vec<_>>()
+    };
+    assert_ne!(into(inits[0]), vec![0], "the abstraction's print");
+}
+
+#[test]
+fn lb_init_reaching_outside_its_abstraction_is_refused() {
+    load_else_lb();
+    let abs = format!(
+        "{}#X obj 10 10 lb -init;\n#X obj 10 40 outlet;\n#X connect 0 0 1 0;\n",
+        H
+    );
+    let p = desugared(
+        "out",
+        &format!(
+            "{}#X obj 10 10 pelb_out;\n#X obj 10 40 print p;\n#X connect 0 0 1 0;\n",
+            H
+        ),
+        &[("pelb_out.pd", &abs)],
+    );
+    let n = p
+        .nodes
+        .iter()
+        .find(|n| n.name == "lb")
+        .expect("left as it is");
+    let e = else_lb_refusal(&p, n).expect("refused");
+    assert!(
+        e.contains("`print`") && e.contains("outside the abstraction"),
+        "{}",
+        e
+    );
+    let abs = format!(
+        "{}#X obj 10 10 lb -init;\n#X obj 10 40 s pelb_x;\n#X connect 0 0 1 0;\n",
+        H
+    );
+    let p = desugared(
+        "send",
+        &format!("{}#X obj 10 10 pelb_send;\n#X obj 10 40 r pelb_x;\n", H),
+        &[("pelb_send.pd", &abs)],
+    );
+    let n = p
+        .nodes
+        .iter()
+        .find(|n| n.name == "lb")
+        .expect("left as it is");
+    let e = else_lb_refusal(&p, n).expect("refused");
+    assert!(e.contains("through the send `pelb_x`"), "{}", e);
+}

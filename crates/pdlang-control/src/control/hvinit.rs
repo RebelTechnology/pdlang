@@ -303,12 +303,19 @@ pub(super) fn pd_canvas_ranks(
     out.into_iter().enumerate().map(|(r, c)| (c, r)).collect()
 }
 
+/// The `parent` of an init canvas: a canvas of [`crate::pdparse::Patch::pd_canvases`] that no box holds, which the
+/// desugaring adds to hold the loadbangs that stand for Pd's `LB_INIT` bangs (`canvas_initbang`, ELSE's `lb -init`,
+/// `desugar::extload`). No walk reaches it (no canvas has this id); [`pd_init_order`] fires its loadbangs before
+/// every other one, in index order.
+pub(crate) const INIT_CANVAS_PARENT: usize = usize::MAX;
+
 /// The pd modes' init order: the loadbangs `idx` (and the GUI init loadbangs the desugaring adds, which keep the
 /// GUI's index) in Pd's load-time walk ([`pd_canvas_ranks`]), equal places in `idx`'s order. A loadbang a library
 /// expansion made inside an object (`origin(i)` is that object) sets the object up, which Pd does when it creates
-/// the object: every such one fires first, in its object's place in the walk. A node of a canvas `tree` does not
-/// list (a flat patch, a node a rewrite numbered past the last canvas) is the root's. hvcc's priorities play no
-/// part: Pd's `loadbang` has none.
+/// the object: every such one fires first, in its object's place in the walk. Then the loadbangs of an init canvas
+/// ([`INIT_CANVAS_PARENT`]) in index order: Pd sends `LB_INIT` while it reads the files, before the walk that
+/// sends `LB_LOAD`. A node of a canvas `tree` does not list (a flat patch, a node a rewrite numbered past the last
+/// canvas) is the root's. hvcc's priorities play no part: Pd's `loadbang` has none.
 pub(super) fn pd_init_order(
     tree: &std::collections::BTreeMap<usize, crate::pdparse::PdCanvas>,
     idx: &[usize],
@@ -320,9 +327,14 @@ pub(super) fn pd_init_order(
         let c = p / crate::pdparse::SUB_BASE;
         (rank.get(&c).copied().unwrap_or(root), p)
     };
+    let init = |p: usize| {
+        tree.get(&(p / crate::pdparse::SUB_BASE))
+            .is_some_and(|c| c.parent == INIT_CANVAS_PARENT)
+    };
     let key = |i: usize| match origin(i) {
-        Some(o) => (false, place(o)),
-        None => (true, place(i)),
+        Some(o) => (0u8, place(o)),
+        None if init(i) => (1, (0, i)),
+        None => (2, place(i)),
     };
     let mut v: Vec<usize> = idx.to_vec();
     v.sort_by_key(|i| key(*i));

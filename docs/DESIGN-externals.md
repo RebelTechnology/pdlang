@@ -896,15 +896,39 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 - **The `loadbang` method.** Pd sends `loadbang` with `LB_LOAD` (0) to every object of a canvas that has the method,
   after the canvas's sub-patches, in the canvas's object order (`canvas_loadbangsubpatches`, src/g_canvas.c:1157-1173): a
   vanilla `[loadbang]` and an external's method share one walk. In libpd / pdlang mode a lowered C external whose
-  descriptor lists `loadbang` (ELSE's `lb`, `loadbanger`, `initmess`) gets that call: the desugar
+  descriptor lists `loadbang` (`initmess`) gets that call: the desugar
   (`control/desugar/extload.rs` `lower_ext_loadbang`) makes the box's node a `[loadbang]` that sends the message
   `loadbang 0` into the external, moved to a new index with its edges and nesting, so the init order
   (`hvinit::pd_init_order`, Pd's load-time walk) fires it where Pd sends the box its `loadbang`, and the run-time queue
   delivers the message as a call of the method. The runtime's `g_canvas.h` defines `LB_LOAD`, `LB_INIT` and `LB_CLOSE`
-  with Pd's values. `LB_INIT` (`canvas_initbang`, sent once a file is read, before any `LB_LOAD`) and `LB_CLOSE` are
-  never sent: pdlang has no pass before the loadbang walk, and the classes described so far act on `LB_INIT` only with a
-  symbol creation argument (`lb -init`), which pdlang refuses for a C external. The descriptor generator probes the
-  method with `loadbang 0` (`harness/ext_descgen.py` `send_probes`).
+  with Pd's values; `LB_INIT` and `LB_CLOSE` are never sent to a C external. The descriptor generator probes the
+  method with `loadbang 0` (`harness/ext_descgen.py` `send_probes`). The same desugar drops a connection from an
+  outlet a C external's descriptor does not list, with a `dropped-connection` warning, as Pd's `canvas_connect` fails it.
+- **ELSE's `lb` / `loadbanger`, lowered to vanilla boxes.** Decided: the desugar lowers these two classes itself
+  (`extload.rs` `lower_else_lb`; the form and the refusals in `control/ext_q.rs` `else_lb_form`,
+  `else_lb_init_escape`), and their C is not called; their descriptors stay, so the bare names are ELSE's classes when
+  the library is loaded. Why not the C with a variadic outlet count in the descriptor: that gives `[lb N]` only, while
+  `-init` and `-fin` are symbol creation arguments the runtime's constructor call cannot carry (floats only), and
+  `-init` needs a bang at a time no C call of pdlang's has (`LB_INIT`). Vanilla boxes give all three forms. The box
+  becomes a `[t b ... b]` of its N outlets (`loadbanger_bang` bangs them from the last to the first; every message
+  into the box bangs them, as into the trigger), fed by a `[loadbang]`: at the box's index without a flag (Pd's
+  `LB_LOAD` walk sends it there, among the canvas's `[loadbang]`s), through a `[del 0]` with `-fin` (its
+  `clock_delay(x_clock, 0)` set in that walk, so it fires after the walk, among the other time-0 clocks in the order
+  they were set), and for `-init` in an init canvas, a canvas no box holds whose parent is
+  `hvinit::INIT_CANVAS_PARENT`: `pd_init_order` fires its loadbangs after the creation-time ones and before every
+  other, in index order. Pd sends `LB_INIT` when it has read a file (`canvas_initbang`, src/g_canvas.c:1188-1201, from
+  `binbuf_evalfile`, src/m_binbuf.c:1500): an abstraction instance's when the instance is created, the root file's
+  last, every one before the `LB_LOAD` walk; each file's walk enters its `[pd]` sub-patches first. That order is the
+  load-time walk's canvas ranks (`hvinit::pd_canvas_ranks`), so the init loadbangs are numbered by rank and box index.
+  N follows `loadbanger_new`: truncated, clipped to 1..64; a connection from an outlet past N is dropped with a
+  `dropped-connection` warning. Refused by name (`ext_q::ext_boxes`): creation arguments the constructor rejects
+  ("[loadbanger]: improper args", no box: a third argument, a symbol after the count, a symbol other than the two
+  flags), and an `-init` inside an abstraction whose bang may reach what does not exist yet when Pd sends it: a box
+  outside the instance (through an outlet into the parent: the parent's `#X connect` lines come later), a send to a
+  receiver outside the instance (it may be created later), or a send whose name is set at run time. Within the
+  instance everything exists, so an `-init` that stays inside it is exact. Not modelled: a message `loadbang` sent
+  into the box (it acts as the flags say in Pd; here it bangs as any message), and a table named by a box an
+  abstraction's `-init` reaches but defined outside the instance after it. Rows: pdlang-else `tests/pd/pel_i_*`.
 - **A loaded class over pdlang's own kernel.** Pd loads an external for a class it does not have built in, so a bare box
   name that a loaded descriptor describes is that external even where pdlang lowers a cyclone transcendental of the name
   itself (`tanh~`, `atan2~`, `poltocar~`, `cartopol~`, the `UNOPS` of `crates/pdlang-control/src/cyclone_classes.rs`):

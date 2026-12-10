@@ -254,6 +254,12 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     let mut classes: Vec<&str> = Vec::new();
     let (mut inlets, mut outlets) = (0usize, 0usize);
     for (k, n) in boxes.iter().enumerate() {
+        // An ELSE `lb` / `loadbanger` the desugaring left as it is (`desugar::extload`): its own reason.
+        if is_else_lb(n) {
+            if let Some(why) = else_lb_refusal(p, n) {
+                return Err(cerr(n, &why));
+            }
+        }
         let cls =
             ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
         // The runtime's tables (`externals/extrt/extrt.c`) are global and hold one patch: the first box past a cap is
@@ -679,6 +685,167 @@ impl<'a> QSim<'a> {
         }
         self.ext_clock_plan = clocks;
         Ok(())
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// ELSE's `lb` / `loadbanger`, which the desugaring lowers to vanilla boxes (`desugar::extload`).
+// ---------------------------------------------------------------------------------------------
+
+/// What an `lb` / `loadbanger` box is (ELSE `Source/Control/loadbanger.c`, `Source/Extra/Aliases/lb.c` the same
+/// code, pd-else ea4610c): its bang outlets, and its `-init` / `-fin` flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ElseLb {
+    /// The outlets, 1 to 64.
+    pub outs: usize,
+    /// `-init`: it bangs on `LB_INIT` only.
+    pub init: bool,
+    /// `-fin` (without `-init`): its `LB_LOAD` bang waits for the clock's time 0.
+    pub fin: bool,
+}
+
+/// Is `n` a box of ELSE's `lb` or `loadbanger` (a descriptor of the library `else` under that name)?
+pub(crate) fn is_else_lb(n: &Node) -> bool {
+    n.kind == NodeKind::Object
+        && matches!(n.name.as_str(), "lb" | "loadbanger")
+        && ext_class(&n.name).is_some_and(|c| c.library_name() == "else")
+}
+
+/// The form of an `lb` / `loadbanger` box from its creation arguments, as `loadbanger_new` reads them: at most two
+/// arguments; the flags `-init` / `-fin` only before the count; one float, the count, truncated as C's `int` (a
+/// float past its range is `INT_MIN`, as x86's conversion gives) and clipped to 1..64. Any other argument list makes
+/// it post "[loadbanger]: improper args" and create no box: the refusal's text.
+pub(crate) fn else_lb_form(n: &Node) -> Result<ElseLb, String> {
+    let improper = || {
+        format!(
+            "the creation arguments of ELSE's `{}` are not one it takes (at most two: the flags `-init` / `-fin`, \
+             then the outlet count): its constructor posts \"[loadbanger]: improper args\" and creates no box \
+             (loadbanger.c `loadbanger_new`), which is not modelled",
+            n.name
+        )
+    };
+    if n.args.len() > 2 {
+        return Err(improper());
+    }
+    let (mut outs, mut init, mut fin, mut counted) = (1i64, false, false, false);
+    for a in &n.args {
+        match a {
+            Arg::Num(f) if !counted => {
+                outs = if *f > -2147483649.0 && *f < 2147483648.0 {
+                    f.trunc() as i64
+                } else {
+                    i32::MIN as i64
+                };
+                counted = true;
+            }
+            Arg::Sym(s) if !counted && s == "-init" => init = true,
+            Arg::Sym(s) if !counted && s == "-fin" => fin = true,
+            _ => return Err(improper()),
+        }
+    }
+    Ok(ElseLb {
+        outs: outs.clamp(1, 64) as usize,
+        init,
+        fin: fin && !init,
+    })
+}
+
+/// The canvas of node index `i` and each canvas above it, innermost first, up to the root (0).
+fn canvas_chain(p: &super::Patch, i: usize) -> Vec<usize> {
+    let mut c = i / crate::pdparse::SUB_BASE;
+    let mut out = vec![c];
+    while let Some(pc) = p.pd_canvases.get(&c) {
+        if c == 0 || out.len() > p.pd_canvases.len() + 1 {
+            break;
+        }
+        c = pc.parent;
+        out.push(c);
+    }
+    out
+}
+
+/// The abstraction instance whose file holds node `i`: its canvas id, `None` for the root file (the patch's own file
+/// and its `[pd]` sub-patches).
+fn instance_of(p: &super::Patch, i: usize) -> Option<usize> {
+    canvas_chain(p, i)
+        .into_iter()
+        .find(|c| p.pd_canvases.get(c).is_some_and(|pc| pc.abstraction))
+}
+
+/// Why an `lb -init` box `g` inside an abstraction cannot be lowered, `None` when it can (or is in the root file).
+///
+/// Pd sends `LB_INIT` to an abstraction's boxes when it has read the abstraction's file (`canvas_initbang`,
+/// src/g_canvas.c:1188-1201, from `binbuf_evalfile`, src/m_binbuf.c:1500 at f009fd8d), while the parent is still
+/// being read: the connections from the abstraction's outlets and the parent's later boxes do not exist yet. Within
+/// the instance's own canvases everything does. So the bang is lowered where everything it reaches is inside the
+/// instance: following the connections from the box, every box reached lies in the instance's canvases, and every
+/// `[s NAME]` reached sends to receivers (boxes naming `NAME`) inside it only, which then go on. Anything else (an
+/// outlet into the parent, a send to a receiver outside, a send without a name) may find Pd's object or connection
+/// missing at that time and is refused.
+pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> {
+    let inst = instance_of(p, g)?;
+    let inside = |i: usize| canvas_chain(p, i).contains(&inst);
+    let what = |n: &Node| format!("`{}` (node {})", n.name, n.index);
+    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::from([g]);
+    let mut todo = vec![g];
+    let why = |reach: String| {
+        Some(format!(
+            "an `-init` box inside an abstraction bangs when Pd has read the abstraction's file, before the parent's \
+             later boxes and its connections exist (`canvas_initbang`, src/g_canvas.c:1188-1201 at f009fd8d); its \
+             bang reaches {}, which may not exist then: not modelled",
+            reach
+        ))
+    };
+    while let Some(u) = todo.pop() {
+        let Some(un) = p.node(u) else { continue };
+        let mut next: Vec<usize> = p
+            .edges
+            .iter()
+            .filter(|e| e.src_node == u)
+            .map(|e| e.dst_node)
+            .collect();
+        if super::is_send_obj(un) {
+            let Some(Arg::Sym(name)) = un.args.first() else {
+                return why(format!(
+                    "{}, a send whose name is set at run time",
+                    what(un)
+                ));
+            };
+            for w in p.nodes.iter().filter(|w| {
+                w.index != u
+                    && !super::is_send_obj(w)
+                    && w.args.iter().any(|a| matches!(a, Arg::Sym(s) if s == name))
+            }) {
+                if !inside(w.index) {
+                    return why(format!(
+                        "{} through the send `{}`, outside the abstraction",
+                        what(w),
+                        name
+                    ));
+                }
+                next.push(w.index);
+            }
+        }
+        for v in next {
+            let Some(vn) = p.node(v) else { continue };
+            if !inside(v) && !super::is_send_obj(vn) {
+                return why(format!("{}, outside the abstraction", what(vn)));
+            }
+            if seen.insert(v) {
+                todo.push(v);
+            }
+        }
+    }
+    None
+}
+
+/// Why the `lb` / `loadbanger` box `n` of `p` is not lowered ([`else_lb_form`], [`else_lb_init_escape`]); `None`
+/// when the desugaring lowers it.
+pub(crate) fn else_lb_refusal(p: &super::Patch, n: &Node) -> Option<String> {
+    match else_lb_form(n) {
+        Err(e) => Some(e),
+        Ok(f) if f.init => else_lb_init_escape(p, n.index),
+        Ok(_) => None,
     }
 }
 
