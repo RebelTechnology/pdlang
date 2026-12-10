@@ -764,21 +764,33 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
 /// (the static schedule) or `none` (no control plan), else the plan's refusal (in Pd's or pdlang's words in the pd
 /// modes, as the lowering prints it). The lowering's checks before and after the plan are not run, so a patch the
 /// emit refuses elsewhere may still name a route.
-pub fn route_diag(patch: &Patch) -> Result<&'static str, String> {
-    let p = super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {})?;
-    let plan = pdlang_control::control::ControlPlan::build(&p).map_err(|e| {
+///
+/// The second value is the verdict of the plan's second build, the one modelling the lifted value classes, from the
+/// same [`pdlang_control::control::ControlPlan::build`] call
+/// ([`pdlang_control::control::ControlPlan::take_lift_verdict`]): `None` when the first build took the patch (or the
+/// rewrites refused it), `Some(Ok(()))` when the second build did (the route is its plan's), else its own refusal in
+/// the words a refusal of the route is printed in.
+pub fn route_diag(patch: &Patch) -> (Result<&'static str, String>, Option<Result<(), String>>) {
+    let p = match super::build::front_end_passes(patch, &super::build::no_checks, &mut |_| {}) {
+        Ok(p) => p,
+        Err(e) => return (Err(e), None),
+    };
+    let words = |e: String| {
         if p.compat.follows_pd() {
             pdlang_front::pdtree::pd_mode_text(&e)
         } else {
             e
         }
-    })?;
-    Ok(match plan {
+    };
+    let plan = pdlang_control::control::ControlPlan::build(&p);
+    let lift = pdlang_control::control::ControlPlan::take_lift_verdict().map(|v| v.map_err(words));
+    let route = plan.map_err(words).map(|plan| match plan {
         None => "none",
         Some(c) if c.queue.is_some() => "queue",
         Some(c) if c.timed.is_some() => "timed",
         Some(_) => "static",
-    })
+    });
+    (route, lift)
 }
 
 /// Measurement only, `pdlang dev route` on a patch [`route_diag`] routes to the timed path or the run-time queue:

@@ -145,6 +145,8 @@ fn dev_route_prints_the_plans_refusal_with_exit_15() {
             )
         )
     );
+    // The pd modes report the first build's refusal of the hidden `route`; the build modelling the lifted classes
+    // gets past it and refuses the `ft1` message, as hvcc mode does.
     for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
         assert_eq!(
             route(&pd, &[mode]),
@@ -152,7 +154,8 @@ fn dev_route_prints_the_plans_refusal_with_exit_15() {
                 15,
                 Some(
                     "route: refused: control: `route` (node 4): value computation is not modelled by the static \
-                     loadbang schedule"
+                     loadbang schedule\nlift: refused: control: `msg` (node 1): symbol atom `ft1`: symbols other \
+                     than `stop` are not supported by the static schedule"
                         .to_string()
                 )
             ),
@@ -336,4 +339,59 @@ fn dev_route_and_queue_diag_take_ext_path() {
             assert_eq!(crate::run(&a), crate::EXIT_USAGE, "{} {:?}", cmd, bad);
         }
     }
+}
+
+/// A loadbang `[list append 3 5]` -> `[list length]` into a `*~`'s right inlet: the first build refuses the `list`,
+/// the build modelling the lifted classes builds it in the pd modes; hvcc mode refuses it with the same text twice.
+const LIFTED: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 220;\n#X obj 30 150 *~;\n#X obj 30 190 dac~;\n\
+                      #X obj 150 30 loadbang;\n#X obj 150 70 list append 3 5;\n#X obj 150 110 list length;\n\
+                      #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n#X connect 3 0 4 0;\n\
+                      #X connect 4 0 5 0;\n#X connect 5 0 1 1;\n";
+
+/// The suite's `tests/patches/simsym/pss_g_floats.pd`: a loadbang `[list 0.5 7(` into an `unpack f f` feeding two
+/// `sig~`, beside an idle `[r pin]`. In hvcc mode the first build refuses the `unpack`, the lift build gets past it
+/// and refuses the `r`; the pd modes' lift build builds it.
+const LIFT_REFUSED: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 150 150 list 0.5 7;\n\
+                            #X obj 20 240 unpack f f;\n#X obj 20 300 sig~;\n#X obj 120 270 / 40;\n\
+                            #X obj 120 300 sig~;\n#X obj 20 360 dac~;\n#X obj 300 20 r pin;\n#X connect 0 0 1 0;\n\
+                            #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 2 1 4 0;\n#X connect 4 0 5 0;\n\
+                            #X connect 3 0 6 0;\n#X connect 5 0 6 1;\n";
+
+#[test]
+fn dev_route_names_the_lift_builds_verdict_after_the_first_builds_refusal() {
+    let d = Dir::new("lift");
+    let lifted = d.write("lifted.pd", LIFTED);
+    let refused = d.write("lift_refused.pd", LIFT_REFUSED);
+    let list = "route: refused: control: `list` (node 4): value computation is not modelled by the static loadbang \
+                schedule";
+    assert_eq!(
+        route(&lifted, &["-fcompat=hvcc"]),
+        (15, Some(list.to_string()))
+    );
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        assert_eq!(
+            route(&lifted, &[mode]),
+            (0, Some("route: static\nlift: static".to_string())),
+            "{}",
+            mode
+        );
+        assert_eq!(
+            route(&refused, &[mode]),
+            (0, Some("route: static\nlift: static".to_string())),
+            "{}",
+            mode
+        );
+    }
+    assert_eq!(
+        route(&refused, &["-fcompat=hvcc"]),
+        (
+            15,
+            Some(
+                "route: refused: control: `unpack` (node 2): value computation is not modelled by the static \
+                 loadbang schedule\nlift: refused: control: `r` (node 7): runtime / host input is outside the \
+                 static loadbang schedule"
+                    .to_string()
+            )
+        )
+    );
 }

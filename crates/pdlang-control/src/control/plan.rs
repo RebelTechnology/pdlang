@@ -116,6 +116,11 @@ thread_local! {
     /// The warnings of a build that returns no plan (`Ok(None)`), which has no `warnings` to carry them: set on the
     /// control-plan thread, emitted by [`ControlPlan::build`] on the caller's.
     static INERT_RECV_WARNINGS: std::cell::RefCell<Vec<super::Warning>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// The verdict of the second build `build_on_stack` runs (the one modelling the lifted classes) after the first
+    /// refused: `Some(Ok(()))` when it built the patch, `Some(Err(text))` with its own refusal, `None` when it did
+    /// not run. Set on the control-plan thread, then on the caller's by [`ControlPlan::build`], where
+    /// [`ControlPlan::take_lift_verdict`] reads it.
+    static LIFT_VERDICT: std::cell::RefCell<Option<Result<(), String>>> = const { std::cell::RefCell::new(None) };
 }
 
 impl ControlPlan {
@@ -153,6 +158,7 @@ impl ControlPlan {
             #[cfg(test)]
             super::build_queue::HOST_BANG_FAIL_TEST.with(|c| *c.borrow_mut() = bang_fail);
             INERT_RECV_WARNINGS.with(|c| c.take());
+            LIFT_VERDICT.with(|c| c.take());
             let r = with_text_line_cap(cap, || {
                 super::with_max_pending_messages(pool_cap, || {
                     super::with_host_receives(exposed, || {
@@ -169,13 +175,20 @@ impl ControlPlan {
                     })
                 })
             });
-            (r, INERT_RECV_WARNINGS.with(|c| c.take()))
+            let lift = LIFT_VERDICT
+                .with(|c| c.take())
+                .map(|v| v.map_err(|e| Self::pd_mode_text(patch, e)));
+            (r, INERT_RECV_WARNINGS.with(|c| c.take()), lift)
         };
         // A wasm host built without threads cannot spawn one: there the build runs on the main stack, which the
         // wasm link sizes (`-sSTACK_SIZE`, research/wasm-compiler/build.sh). Every other target spawns the thread.
         #[cfg(target_family = "wasm")]
         let started: Result<
-            (Result<Option<ControlPlan>, String>, Vec<super::Warning>),
+            (
+                Result<Option<ControlPlan>, String>,
+                Vec<super::Warning>,
+                Option<Result<(), String>>,
+            ),
             String,
         > = Ok(body());
         #[cfg(not(target_family = "wasm"))]
@@ -191,7 +204,9 @@ impl ControlPlan {
                 )),
             }
         });
-        started.and_then(|(r, inert)| {
+        LIFT_VERDICT.with(|c| c.take());
+        started.and_then(|(r, inert, lift)| {
+            LIFT_VERDICT.with(|c| *c.borrow_mut() = lift);
             // The warnings of a build with no plan to carry them go out on the caller's thread, where the driver
             // collects its warnings.
             if matches!(r, Ok(None)) {
@@ -287,9 +302,18 @@ impl ControlPlan {
     /// patch that still fails reports the refusal of the first build, so no refusal's text moves and no patch a route
     /// took before takes another. The one exception is a modelled control `line` ramp past the schedule's dispatch
     /// bound ([`LINE_TICKS_REFUSAL`]): the second build's refusal names that limit, so it is reported.
+    /// The second build's own verdict is kept for [`Self::take_lift_verdict`] (set after each build, so a nested
+    /// `build` of a desugaring trial leaves no verdict of its own).
     fn build_on_stack(patch: &Patch) -> Result<Option<ControlPlan>, String> {
-        Self::build_on_stack_lift(patch, false).or_else(|e| {
-            Self::build_on_stack_lift(patch, true).map_err(|le| {
+        let first = Self::build_on_stack_lift(patch, false);
+        if first.is_ok() {
+            LIFT_VERDICT.with(|c| c.take());
+        }
+        first.or_else(|e| {
+            let r = Self::build_on_stack_lift(patch, true);
+            let verdict = r.as_ref().map(|_| ()).map_err(|le| le.clone());
+            LIFT_VERDICT.with(|c| *c.borrow_mut() = Some(verdict));
+            r.map_err(|le| {
                 if le.contains(LINE_TICKS_REFUSAL) {
                     le
                 } else {
@@ -297,6 +321,15 @@ impl ControlPlan {
                 }
             })
         })
+    }
+
+    /// Measurement only (`pdlang dev route`): the verdict of the second build of the last [`Self::build`] on this
+    /// thread, the one modelling the `SIGNAL_LIFTED_VALUE_CLASSES` objects, which runs only when the first build
+    /// refused the patch: `None` when it did not run, `Some(Ok(()))` when it built the patch (its plan is the one
+    /// `build` returned), else `Some(Err(text))`, its own refusal in the words `build` reports a refusal in, which
+    /// `build` does not report unless it names [`LINE_TICKS_REFUSAL`]. Taking it clears it.
+    pub fn take_lift_verdict() -> Option<Result<(), String>> {
+        LIFT_VERDICT.with(|c| c.take())
     }
 
     fn build_on_stack_lift(patch: &Patch, lift: bool) -> Result<Option<ControlPlan>, String> {
