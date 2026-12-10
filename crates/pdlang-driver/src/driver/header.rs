@@ -257,9 +257,14 @@ const EXT_IMPORTS: &[(&str, &str, &str)] = &[
         "The runtime's ABI version (does nothing; called first by pdlang_init): a runtime of another version does not define it, so the link fails naming it.",
     ),
     (
+        "pdlang_ext_start_block",
+        "struct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };\nint pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr);",
+        "Starts the externals runtime for a ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_1).",
+    ),
+    (
         "pdlang_ext_start",
         "void pdlang_ext_start(double sr);",
-        "Resets the externals runtime for a ctx at sample rate sr (called by pdlang_init after pdlang_extrt_abi_1).",
+        "Resets the externals runtime at sample rate sr, its state in the runtime's own storage (called by pdlang_render after pdlang_extrt_abi_1).",
     ),
     (
         "pdlang_ext_set_heap",
@@ -464,6 +469,41 @@ fn ext_pools(module: &Module) -> Option<Vec<(&'static str, u64)>> {
     ExtClass::extrt_pools(&boxes).ok()
 }
 
+/// The counts of the runtime's externals block for the module's external boxes on the target of `triple`
+/// ([`ext_new_calls`], `ExtClass::extrt_counts`: the values `pdlang_init` passes `pdlang_ext_start_block`), in the
+/// field order of `struct pdlang_ext_counts`: `None` as [`ext_pools`].
+fn ext_counts(module: &Module, triple: &str) -> Option<[u64; 11]> {
+    let calls = ext_new_calls(module)?;
+    let boxes: Vec<(&ExtClass, &[f64])> = calls
+        .iter()
+        .map(|(c, a)| pdlang_control::control::ext_class(c).map(|d| (d, a.as_slice())))
+        .collect::<Option<_>>()?;
+    let target = match ext_build_target(triple) {
+        "wasm32" => ExtClass::EXTRT_WASM32,
+        "arm" => ExtClass::EXTRT_THUMBV7EM,
+        _ => ExtClass::EXTRT_NATIVE,
+    };
+    ExtClass::extrt_counts(&boxes, target)
+        .ok()
+        .map(|n| n.values())
+}
+
+/// The index in the block table of the externals runtime's block: the block whose name `pdlang_block_info` gives is
+/// `externals` (its name constant `bi.<index>.name`, `lower/abi.rs` `emit_block_info`). `None` without one.
+fn ext_block_index(module: &Module) -> Option<usize> {
+    module.get_globals().find_map(|g| {
+        let name = g.get_name().to_str().ok()?.to_string();
+        let index = name
+            .strip_prefix("bi.")?
+            .strip_suffix(".name")?
+            .parse()
+            .ok()?;
+        let init = g.get_initializer()?.into_array_value();
+        let text = init.as_const_string()?;
+        (text.strip_suffix(b"\0").unwrap_or(text) == b"externals").then_some(index)
+    })
+}
+
 /// The header's pool lines: one `#define PDLANG_EXT_POOL_<NAME> <value>` per pool of the runtime, each the `-D<NAME>`
 /// `externals/build.sh --pools-from` passes when it builds the runtime.
 fn pool_lines(pools: &[(&str, u64)], target: &str) -> String {
@@ -594,6 +634,7 @@ fn ext_block(
     imports: &[&(&str, &str, &str)],
     triple: &str,
     pools: Option<&[(&str, u64)]>,
+    block: Option<(usize, [u64; 11])>,
 ) -> String {
     let class_of = |setup: &str| {
         ext_class_names()
@@ -629,7 +670,22 @@ fn ext_block(
     if let Some(p) = pools {
         h.push_str(&pool_lines(p, ext_build_target(triple)));
     }
-    h.push_str("/* libpdlang_ext.a defines these: the object calls them. */\n\n");
+    if let Some((index, counts)) = block {
+        h.push_str(&format!(
+            "/* The externals runtime's state is block {} of the block table (`externals`, PDLANG_BLOCK_{}_SIZE bytes): the runtime's\n * extrt_block_bytes of these counts (struct pdlang_ext_counts, in its field order), which pdlang_init passes it. */\n#define PDLANG_EXT_BLOCK {}\n#define PDLANG_EXT_COUNTS {{{}}}\n\n",
+            index,
+            index,
+            index,
+            counts
+                .iter()
+                .map(|v| v.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    h.push_str(
+        "#include <stddef.h>\n\n/* libpdlang_ext.a defines these: the object calls them. */\n\n",
+    );
     for e in imports {
         h.push_str(&format!("/* {} */\n{}\n\n", e.2, e.1));
     }
@@ -958,11 +1014,13 @@ pub(crate) fn generate(
         }
         if !ext_imports.is_empty() {
             let pools = ext_pools(module);
+            let block = ext_block_index(module).zip(ext_counts(module, triple));
             h.push_str(&ext_block(
                 &ext_setups,
                 &ext_imports,
                 triple,
                 pools.as_deref(),
+                block,
             ));
         }
         h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");

@@ -78,8 +78,20 @@ pub(super) struct StateAlloc<'ctx> {
     /// Ctx ABI only: (header slot, points slot) of each written table whose points are their own block
     /// ([`Self::alloc_tabw`]).
     tabw_split: std::cell::RefCell<Vec<(usize, usize)>>,
+    /// Ctx ABI only: the blocks [`Self::alloc_own_block`] made, each with what the block table says of it.
+    own_blocks: std::cell::RefCell<Vec<OwnBlock>>,
     /// Set by [`Self::finish`]: the layout is final, no slot may be added.
     finished: std::cell::Cell<bool>,
+}
+
+/// A block whose block-table entry its maker sets ([`StateAlloc::alloc_own_block`]): its creation-order index, its
+/// tool-facing name, its `per_sample` estimate and whether it is touched per message only (`PDLANG_ACCESS_CONTROL`).
+#[derive(Clone, Debug)]
+pub(super) struct OwnBlock {
+    pub(super) block: usize,
+    pub(super) label: String,
+    pub(super) per_sample: u32,
+    pub(super) control: bool,
 }
 
 impl<'ctx> StateAlloc<'ctx> {
@@ -93,6 +105,7 @@ impl<'ctx> StateAlloc<'ctx> {
             block_elem_gep: std::cell::RefCell::new(Vec::new()),
             exposed: std::cell::RefCell::new(Vec::new()),
             tabw_split: std::cell::RefCell::new(Vec::new()),
+            own_blocks: std::cell::RefCell::new(Vec::new()),
             finished: std::cell::Cell::new(false),
         }
     }
@@ -230,6 +243,40 @@ impl<'ctx> StateAlloc<'ctx> {
         bw.push(word);
         self.block_elem_gep.borrow_mut().push(elem);
         base
+    }
+
+    /// Ctx ABI: a block of its own of `words` 4-byte words whatever its size (one below [`BLOCK_MIN_WORDS`] too), for
+    /// state the module does not lay out itself (the externals runtime's, `unit::ext::emit_init`). The block table
+    /// names it `label` and gives it `per_sample` and the access `control` says ([`OwnBlock`]). Returns its base in
+    /// `pdlang_init_blocks`.
+    pub(super) fn alloc_own_block(
+        &self,
+        builder: &Builder<'ctx>,
+        name: &str,
+        words: usize,
+        label: &str,
+        per_sample: u32,
+        control: bool,
+    ) -> PointerValue<'ctx> {
+        let c = self.ctxp.expect("ctx ABI");
+        let p = self.alloc_slot(builder, c, name, words, false);
+        let block = self.slots.borrow()[self.index_of(p)].block;
+        self.own_blocks.borrow_mut().push(OwnBlock {
+            block,
+            label: label.to_string(),
+            per_sample,
+            control,
+        });
+        p
+    }
+
+    /// Ctx ABI: the entry [`Self::alloc_own_block`] set for creation-order block `block`, if it made it.
+    pub(super) fn own_block(&self, block: usize) -> Option<OwnBlock> {
+        self.own_blocks
+            .borrow()
+            .iter()
+            .find(|b| b.block == block)
+            .cloned()
     }
 
     /// `n` cells of type `ty` that stay in the hot block whatever their size (the queue block, `q_state`,

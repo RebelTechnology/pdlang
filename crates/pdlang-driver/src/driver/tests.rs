@@ -2663,7 +2663,9 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         // per-tick call and the message call; a patch with no control external has no `set_heap`.
         for decl in [
             "void pdlang_extrt_abi_1(void);",
-            "void pdlang_ext_start(double sr);",
+            "struct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };",
+            "int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr);",
+            "#include <stddef.h>",
             "int pdlang_ext_setup(void (*setup)(void));",
             "int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
             "int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);",
@@ -2675,6 +2677,8 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
             assert!(h.contains(decl), "no `{}`\n{}", decl, h);
         }
         assert!(!h.contains("pdlang_ext_set_heap"), "{}", h);
+        // the object starts the runtime on its block, never in the runtime's own storage
+        assert!(!h.contains("void pdlang_ext_start(double sr);"), "{}", h);
         // the host's side: the print hook of pdlang_init's posts, set before it, and the failure tests after it
         for decl in [
             "void pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud);",
@@ -2709,7 +2713,7 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     let h = std::fs::read_to_string(d.p("p.h")).unwrap();
     for name in [
         "pdlang_extrt_abi_1",
-        "pdlang_ext_start",
+        "pdlang_ext_start_block",
         "pdlang_ext_set_heap",
         "pdlang_ext_setup",
         "pdlang_ext_new_floats",
@@ -2796,15 +2800,45 @@ fn the_header_of_a_patch_with_externals_gives_the_runtimes_pools() {
                 h
             );
             assert_eq!(h.matches("PDLANG_EXT_POOL_").count(), 8, "{}", h);
+            // the externals block: its index in the block table, and the counts pdlang_init starts the runtime with,
+            // the pools then the target library's symbol, character and chain counts
+            let tail = if build == "arm" {
+                [128, 1024, 24]
+            } else {
+                [256, 4096, 160]
+            };
+            let counts: Vec<String> = want
+                .iter()
+                .chain(tail.iter())
+                .map(|v| v.to_string())
+                .collect();
+            assert!(
+                h.contains(&format!(
+                    "#define PDLANG_EXT_COUNTS {{{}}}\n",
+                    counts.join(", ")
+                )),
+                "{} {}:\n{}",
+                stem,
+                target,
+                h
+            );
+            let index = h
+                .lines()
+                .find_map(|l| l.strip_prefix("#define PDLANG_EXT_BLOCK "))
+                .unwrap_or_else(|| panic!("no PDLANG_EXT_BLOCK\n{}", h));
+            assert!(
+                h.contains(&format!("#define PDLANG_BLOCK_{}_SIZE ", index)) && index != "0",
+                "{}",
+                h
+            );
         }
     }
     // a patch without externals has none
     let plain = d.write("plain.pd", "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 70 dac~;\n#X connect 0 0 1 0;\n");
     let (rc, _, err) = drive(&["-c", "-emit-header", &plain, "-o", &d.p("plain.o")]);
     assert_eq!(rc, 0, "{}", err);
-    assert!(!std::fs::read_to_string(d.p("plain.h"))
-        .unwrap()
-        .contains("PDLANG_EXT_POOL"));
+    let plain_h = std::fs::read_to_string(d.p("plain.h")).unwrap();
+    assert!(!plain_h.contains("PDLANG_EXT_POOL") && !plain_h.contains("PDLANG_EXT_BLOCK"));
 }
 
 /// `phasor~ -> [<obj>] -> *~ 0.1 -> dac~`.

@@ -35,6 +35,7 @@
 //! before the next DSP tick ([`is_call_edge`]).
 
 use super::UnitPlan;
+use crate::lower::rt::{StateAlloc, CTX_SLOT_BYTES};
 use crate::lower::{
     entry_alloca, ext_clock_sync, q_pd_now, set_systime, Builder, Context, DelayRt, Module, Patch,
     QueueRt,
@@ -405,6 +406,69 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
 /// running a runtime whose entry points or pools differ.
 pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_1";
 
+/// The tool-facing name of the externals runtime's block in the block table (docs/STATE-ABI.md "Blocks").
+pub(in crate::lower) const EXTERNALS_BLOCK: &str = "externals";
+
+/// Ctx ABI: the block of the externals runtime's state for the patch's external boxes `boxes` (docs/STATE-ABI.md "C
+/// externals as units"): a block of its own, named [`EXTERNALS_BLOCK`], of the runtime's `extrt_block_bytes` of the
+/// boxes' counts on the lowering's target ([`ExtClass::extrt_counts`]), and the counts as a constant of the module
+/// (`struct pdlang_ext_counts`, eleven `unsigned`). Its access is SAMPLE with one access per sample for each box the
+/// runtime performs (a unit or mixed class), CONTROL for a patch of control classes only, whose block is touched per
+/// message. Returns (the block's base in `pdlang_init_blocks`, its bytes, the counts' address).
+fn externals_block<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
+    boxes: &[pdlang_control::control::QExt],
+) -> Result<
+    (
+        inkwell::values::PointerValue<'ctx>,
+        u64,
+        inkwell::values::PointerValue<'ctx>,
+    ),
+    String,
+> {
+    let classes: Vec<(&ExtClass, &[f64])> = boxes
+        .iter()
+        .map(|e| {
+            ext_class(&e.class)
+                .map(|c| (c, e.creation.as_slice()))
+                .ok_or_else(|| format!("`{}`: no descriptor of the external class", e.class))
+        })
+        .collect::<Result<_, _>>()?;
+    // The runtime the module calls is built for the lowering's target.
+    let target = match crate::compile::lowering_target() {
+        crate::compile::Target::Native => ExtClass::EXTRT_NATIVE,
+        crate::compile::Target::Wasm => ExtClass::EXTRT_WASM32,
+        crate::compile::Target::Arm => ExtClass::EXTRT_THUMBV7EM,
+    };
+    let counts = ExtClass::extrt_counts(&classes, target)?;
+    let bytes = counts.block_bytes(target);
+    let performed = classes.iter().filter(|(c, _)| c.is_unit()).count() as u32;
+    let block = st.alloc_own_block(
+        builder,
+        "ext_block",
+        (bytes / CTX_SLOT_BYTES) as usize,
+        EXTERNALS_BLOCK,
+        performed,
+        performed == 0,
+    );
+    let u32t = ctx.i32_type();
+    let vals: Vec<_> = counts
+        .values()
+        .iter()
+        .map(|&v| u32t.const_int(v, false))
+        .collect();
+    let g = module.add_global(u32t.array_type(vals.len() as u32), None, "ext.counts");
+    g.set_initializer(&u32t.const_array(&vals));
+    g.set_constant(true);
+    g.set_linkage(Linkage::Private);
+    g.set_unnamed_addr(true);
+    g.set_alignment(4);
+    Ok((block, bytes, g.as_pointer_value()))
+}
+
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
@@ -414,6 +478,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
     builder: &Builder<'ctx>,
+    st: &StateAlloc<'ctx>,
     sr: FloatValue<'ctx>,
     patch: &Patch,
     units: Option<(&UnitPlan, &DelayRt<'ctx>)>,
@@ -428,10 +493,35 @@ pub(in crate::lower) fn emit_init<'ctx>(
 
     let abi = host(EXTRT_ABI_SYMBOL, voidt.fn_type(&[], false));
     builder.build_call(abi, &[], "").unwrap();
-    let start = host("pdlang_ext_start", voidt.fn_type(&[f64t.into()], false));
-    builder
-        .build_call(start, &[sr.into()], "ext.start")
-        .unwrap();
+    if st.ctxp.is_some() {
+        let (block, bytes, counts) = externals_block(ctx, module, builder, st, &boxes)?;
+        let size_t = match crate::compile::lowering_target() {
+            crate::compile::Target::Native => ctx.i64_type(),
+            crate::compile::Target::Wasm | crate::compile::Target::Arm => ctx.i32_type(),
+        };
+        let start = host(
+            "pdlang_ext_start_block",
+            i32t.fn_type(&[ptr.into(), size_t.into(), ptr.into(), f64t.into()], false),
+        );
+        builder
+            .build_call(
+                start,
+                &[
+                    block.into(),
+                    size_t.const_int(bytes, false).into(),
+                    counts.into(),
+                    sr.into(),
+                ],
+                "ext.start",
+            )
+            .unwrap();
+    } else {
+        // The render ABI has no blocks: the runtime lays its state out in its static storage.
+        let start = host("pdlang_ext_start", voidt.fn_type(&[f64t.into()], false));
+        builder
+            .build_call(start, &[sr.into()], "ext.start")
+            .unwrap();
+    }
     // A patch whose externals allocate when a message arrives (a control class) gets the heap the descriptors allow its
     // instances, so a message that would grow one past its cap is dropped; a patch of signal units keeps the default.
     if boxes
@@ -684,7 +774,7 @@ mod tests {
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 2);
             assert_eq!(init.matches("@pdlang_ext_dsp(").count(), 2);
             let new0 = at("@pdlang_ext_new_floats(");
-            assert!(at("@pdlang_ext_start(") < at("@pdlang_ext_setup("));
+            assert!(at("@pdlang_ext_start_block(") < at("@pdlang_ext_setup("));
             assert!(at("@pdlang_ext_setup(") < new0);
             assert!(init.rfind("@pdlang_ext_new_floats(").unwrap() < at("@pdlang_ext_dsp("));
             assert!(init.contains("%ext0.vecs") && init.contains("%ext1.vecs"));
@@ -696,6 +786,79 @@ mod tests {
             assert_eq!(performs.len(), 2, "{:?}", performs);
             assert!(performs[0].contains("i32 0") && performs[1].contains("i32 1"));
         }
+    }
+
+    /// The text of the function `name` (returning `ret`) in a printed module.
+    fn function_ret<'a>(ir: &'a str, ret: &str, name: &str) -> &'a str {
+        let at = ir
+            .find(&format!("define {} @{}(", ret, name))
+            .unwrap_or_else(|| panic!("no {} in the module", name));
+        let rest = &ir[at..];
+        &rest[..rest.find("\n}\n").expect("function end")]
+    }
+
+    /// A patch with externals has a block of its own named `externals` whose size is the runtime's layout of its
+    /// boxes' counts on the target (`ExtClass::extrt_counts`, native here), and `pdlang_init_blocks` starts the runtime
+    /// on that block with the counts as a constant of the module; its access is SAMPLE with a performed unit, CONTROL
+    /// for control classes only. A patch without externals has no such block and no start.
+    #[test]
+    fn a_patch_with_externals_has_the_externals_block_and_starts_the_runtime_on_it() {
+        fixtures();
+        let lr = ext_class("lrshift~").unwrap();
+        let ch = ext_class("choice").unwrap();
+        let cases: [(&str, Vec<(&ExtClass, &[f64])>, u32); 2] = [
+            (CHAIN, vec![(lr, &[16.0]), (lr, &[-5.0])], 0),
+            (CHOICE, vec![(ch, &[])], 1),
+        ];
+        for (src, boxes, access) in cases {
+            let n = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_NATIVE).unwrap();
+            let bytes = n.block_bytes(ExtClass::EXTRT_NATIVE);
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let ir = module_text(src, mode).expect("lowers");
+                let init = function(&ir, "pdlang_init_blocks");
+                assert_eq!(init.matches("@pdlang_ext_start_block(").count(), 1);
+                assert!(!init.contains("@pdlang_ext_start("), "{}", init);
+                assert!(
+                    init.contains(&format!(
+                        "%ext_block = getelementptr inbounds i8, ptr %block1_base.v, i32 0\n  %ext.start = \
+                         call i32 @pdlang_ext_start_block(ptr %ext_block, i64 {}, ptr @ext.counts, double %sr)",
+                        bytes
+                    )),
+                    "{}",
+                    init
+                );
+                let vals: Vec<String> = n.values().iter().map(|v| format!("i32 {}", v)).collect();
+                assert!(
+                    ir.contains(&format!(
+                        "@ext.counts = private unnamed_addr constant [11 x i32] [{}]",
+                        vals.join(", ")
+                    )),
+                    "{}",
+                    ir
+                );
+                assert!(ir.contains("c\"externals\\00\""), "{}", ir);
+                let info = function_ret(&ir, "i32", "pdlang_block_info");
+                // the block's entry: its name, its size, align 16, its access
+                let case = info
+                    .split("\nb")
+                    .find(|c| c.contains("store ptr @bi.1.name"))
+                    .unwrap_or_else(|| panic!("no entry of block 1: {}", info));
+                let stored: Vec<&str> = case
+                    .lines()
+                    .filter_map(|l| l.trim().strip_prefix("store i32 "))
+                    .map(|l| l.split(',').next().unwrap())
+                    .collect();
+                assert_eq!(
+                    &stored[..3],
+                    &[bytes.to_string(), "16".to_string(), access.to_string()],
+                    "{}",
+                    case
+                );
+            }
+        }
+        let none = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 dac~;\n#X connect 0 0 1 0;\n";
+        let ir = module_text(none, CompatMode::Pdlang).expect("lowers");
+        assert!(!ir.contains("externals") && !ir.contains("ext.counts"));
     }
 
     #[test]
@@ -720,7 +883,7 @@ mod tests {
             let init = function(&ir, "pdlang_init_blocks");
             assert_eq!(init.matches("call void @pdlang_extrt_abi_1()").count(), 1);
             let abi = init.find("@pdlang_extrt_abi_1(").unwrap();
-            assert!(abi < init.find("@pdlang_ext_start(").expect("start"));
+            assert!(abi < init.find("@pdlang_ext_start_block(").expect("start"));
             assert!(!module_text(none, mode)
                 .expect("lowers")
                 .contains("pdlang_extrt_abi"));
@@ -1641,7 +1804,7 @@ mod tests {
                 init.find(s)
                     .unwrap_or_else(|| panic!("`{}` not in pdlang_init_blocks", s))
             };
-            assert!(at("@pdlang_ext_start(") < at("@pdlang_ext_set_heap("));
+            assert!(at("@pdlang_ext_start_block(") < at("@pdlang_ext_set_heap("));
             assert!(at("@pdlang_ext_set_heap(") < at("@pdlang_ext_setup("));
             assert!(at("@pdlang_ext_setup(") < at("@pdlang_ext_new_floats("));
             assert!(init.contains("i32 16400)"), "heap_ctor 16 + heap_msg 16384");
@@ -1666,7 +1829,7 @@ mod tests {
             let ir = module_text(MIXED, mode).expect("lowers");
             let init = function(&ir, "pdlang_init_blocks");
             // one start, the heap of the control class, one setup per class, three instances, two `dsp` (the units)
-            assert_eq!(init.matches("@pdlang_ext_start(").count(), 1);
+            assert_eq!(init.matches("@pdlang_ext_start_block(").count(), 1);
             assert_eq!(init.matches("@pdlang_ext_set_heap(").count(), 1);
             assert_eq!(init.matches("@pdlang_ext_setup(").count(), 3);
             assert_eq!(init.matches("@pdlang_ext_new_floats(").count(), 3);
