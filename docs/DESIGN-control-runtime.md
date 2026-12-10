@@ -364,8 +364,8 @@ refused; it is measured for twenty-two, which are lifted:
   (`tests/cases/symroute.mk`). Such a message stays refused, with the old text, straight into a box with no method for it (a
   signal object: the message box's `symbol atom ...: symbols other than stop` text), out of `route`'s reject outlet into a
   signal object (`a list from route into a signal object ...`), from a `,` box whose parts the route can carry to an `osc~`
-  phase inlet (`message boxes with , or ; ...`), into a `sel bang` (its switchcase is not told from `swap`'s), and in hvcc
-  mode.
+  phase inlet (`message boxes with , or ; ...`), into a box whose expansion holds a `route` (`change`'s `set`: the message
+  box's text), and in hvcc mode.
   Measured against libpd (the pd modes, line-exact traces) and hvcc (hvcc mode, native and wasm): a bang outputs the stored value,
   a float stores and outputs, the right inlet stores without output (in the pd modes, as on the run-time queue, any message but a
   float or a one-float list there is Pd's `inlet: expected 'float'` post alone, its float inlet's `inlet_wrong`), the creation argument is the first output, `i` / `int`
