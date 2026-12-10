@@ -5808,6 +5808,19 @@ pub(super) fn observable_values(
     lift: bool,
 ) -> (HashSet<usize>, HashSet<usize>) {
     let pd_value_lift = lift && patch.compat.follows_pd();
+    // On that build, each control `expr`'s bare names and the names it stores into, in a patch with a `value` box.
+    let expr_names: Vec<(usize, Vec<String>, Vec<String>)> =
+        if pd_value_lift && patch.nodes.iter().any(|n| pd_value_name(n).is_some()) {
+            patch
+                .nodes
+                .iter()
+                .filter_map(|n| {
+                    super::ctlexpr::pd_expr_value_names(n).map(|(a, b)| (n.index, a, b))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
     let mut bus: HashMap<String, Vec<usize>> = HashMap::new();
     for n in &patch.nodes {
         if is_recv_obj(n) {
@@ -5857,15 +5870,29 @@ pub(super) fn observable_values(
             // On the pd modes' lifted build a float stored into a `value` name (by a box of the name or by its
             // `vcommon`, the name's receiver) is what every box of the name outputs on a bang: each reaches the
             // others.
+            // So does a control `expr` that reads the name; one that stores into a name reaches its boxes.
             if pd_value_lift {
+                let boxes_of = |nm: &str| -> Vec<usize> {
+                    patch
+                        .nodes
+                        .iter()
+                        .filter(|m| m.index != i && pd_value_name(m).as_deref() == Some(nm))
+                        .map(|m| m.index)
+                        .collect()
+                };
                 if let Some(nm) = pd_value_or_vcommon_name(n) {
+                    v.extend(boxes_of(&nm));
                     v.extend(
-                        patch
-                            .nodes
+                        expr_names
                             .iter()
-                            .filter(|m| m.index != i && pd_value_name(m).as_deref() == Some(&nm))
-                            .map(|m| m.index),
+                            .filter(|(_, names, _)| names.contains(&nm))
+                            .map(|(x, _, _)| *x),
                     );
+                }
+                if let Some((_, _, stored)) = expr_names.iter().find(|(x, _, _)| *x == i) {
+                    for nm in stored {
+                        v.extend(boxes_of(nm));
+                    }
                 }
             }
         }
