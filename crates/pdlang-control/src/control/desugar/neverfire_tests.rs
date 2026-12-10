@@ -363,7 +363,8 @@ fn a_live_fed_atom_box_that_sends_keeps_its_refusal() {
             "#X obj 20 110 loadbang;\n#X msg 20 140 symbol ionian;\n#X symbolatom 20 170 7 0 0 0 - - out 0;\n\
              #X obj 20 200 r out;\n#X obj 20 230 print S;\n",
             "#X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 6 0 7 0;\n",
-            "symbolatom",
+            // lowered as Pd's symbol atom box (`desugar::lower_pd_symbol_atoms`), not dropped
+            "symbol",
             5,
         ),
         (
