@@ -806,7 +806,10 @@ pub(crate) fn else_lb_init_escape(p: &super::Patch, g: usize) -> Option<String> 
             .collect();
         if super::is_send_obj(un) {
             let Some(Arg::Sym(name)) = un.args.first() else {
-                return why(format!("{}, a send whose name is set at run time", what(un)));
+                return why(format!(
+                    "{}, a send whose name is set at run time",
+                    what(un)
+                ));
             };
             for w in p.nodes.iter().filter(|w| {
                 w.index != u
