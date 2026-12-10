@@ -197,7 +197,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `bng` | bang GUI; a receive name with no in-patch sender is host input; `flashtime`, `send`, `receive`, `init`, `loadbang` messages | subset | trace | trace |
 | `floatatom` | number box; a receive name with no in-patch sender is host input | subset | trace | trace |
 | `symbolatom` | symbol box (pd modes: Pd's methods, send / receive names); a receive name nothing sends to never fires | subset | trace | trace |
-| `listbox` | list box (pd modes: Pd's methods, send / receive names); a receive name no box sends to never fires; displays dropped | subset | pd only | pd only |
+| `listbox` | list box (pd modes: Pd's methods and names); a receive name nothing sends to never fires; displays dropped | subset | pd only | pd only |
 | `nbx` `hsl` `vsl` `hradio` `vradio` `knob` `popmenu` | GUI value; IEM GUI messages (desugar/iemmeth.rs), send == receive (pd) | subset | trace | trace |
 | `vu` | VU meter | subset | pd only | pd only |
 | `cnv` | canvas (no lets) | full | trace | trace |
