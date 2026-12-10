@@ -2706,7 +2706,8 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    the run.
 3. **A bang** is ignored by the hidden `sig~` (a float only). That equals Pd only where the bang cannot be seen, so a
    source that may send one is accepted only (`bang_safe`) when the canvas holds no state (`osc~` `phasor~` `noise~`
-   `tabosc4~`, a filter, writer, receive, `print~`, `tabwrite~`, `catch~`, `line~`, `vline~` or `delwrite~` of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
+   `tabosc4~`, a filter, writer, receive, `print~`, `snapshot~`, `env~`, `threshold~`, `tabwrite~`, `catch~`, `line~`,
+   `vline~` or `delwrite~` of item 4) and is not the root, or on a stateless root canvas when only the host sends it (an `[r]` whose name no other box
    mentions). A float-only source is accepted everywhere: a message box of one number, `f` / `int` / `tgl` / a control
    binop's outlet 0, a `trigger` `f` outlet, and `loadbang` (its bang comes during load).
 4. **The classes a switched canvas holds** (`switch_signal_ok`), with the signal lets and, on the root canvas, `dac~`:
@@ -2747,6 +2748,26 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
      input is an exit of the gate keyed by the box (`build.rs`'s queue `print~` inputs), and its per-sample kernel
      call, which stages the sample and posts the block at the tick's last one, is taken only while the gate's flag is
      on (`abi.rs`): its stage and post wait for the canvas, and its count holds the bang;
+   - in a sub-patch canvas, the signal -> control objects `snapshot~` `env~` `threshold~` on the run-time queue
+     (`SWITCH_SIGCTLS`). Pd skips their perform while the canvas is off (`src/d_ctl.c`): `snapshot_tilde_perform`
+     (`:454-463`) stores the block's last sample and its bang outputs the stored value whatever the DSP state
+     (`snapshot_tilde_bang`, `:480-483`); `env_tilde_perform` (`:654-690`) adds the block into its window sums and,
+     when its period count runs out, sets the clock that outputs (`clock_delay(x->x_clock, 0L)`, `:687`);
+     `threshold_tilde_perform` (`:804-840`) spends its dead time a tick at a time and sets its clock at a crossing,
+     while its `set` and right-inlet float (`:776-794`) set its fields at once. So while off a `snapshot~` answers
+     each bang with the value its last tick on stored, and an `env~`'s sums and period count and a `threshold~`'s
+     state and dead time freeze and neither outputs; the first tick on again goes on as if no time had passed (libpd,
+     each canvas on at load, off at 100 ms, on at 300 ms: `[phasor~ 5] -> [snapshot~]` banged every 10 ms prints
+     0.499895 from 100 ms to 300 ms and 0.546562 at 310 ms; `[osc~ 100] -> [env~ 256 128]` prints every 2.667 ms up
+     to 94.488 at 100 ms, then nothing until 98.6039 at 302.667 ms, its value at 22.667 ms). The queue takes each
+     one's output when its kernel produces it (the pd-mode kernels hold all of the perform's state in queue cells
+     and queue its clock at the tick's last sample at Pd's time), so gating the kernel gives Pd's times: each one's
+     input is an exit of the gate keyed by the box (`build.rs`'s queue `snapshot~`, `env~` and `threshold~`
+     inputs), and its per-sample kernel call is taken only while the gate's flag is on (`abi.rs`). The block loop's
+     split kernels (`PdTickParts`) are not used for a switched one: a switched `snapshot~` keeps its per-sample
+     kernel, and a switched `env~` or `threshold~` keeps every `env~` and `threshold~` of the patch on theirs, so
+     their clocks keep their per-sample call order. A switch by a host float (`[r sw] -> [f] -> [switch~]`) or by a
+     queue message takes the same gate; an `[r]` straight into the `switch~` may bang it and is refused (item 3);
    - in a sub-patch canvas, `tabosc4~` (`SWITCH_TABOSCS`; outside a switched canvas a sub-patch `tabosc4~` stays
      refused, `eval/tabsig.rs` `pd_tabosc`). Pd skips `tabosc4_tilde_perform` while off, so its phase holds and the
      first tick on again starts where the last tick on left it (libpd, a `sig~ 330` into it over a root 515-point
@@ -2836,8 +2857,8 @@ How pdlang lowers it (`crates/pdlang-codegen/src/lower/switch.rs`; hvcc mode kee
    evaluated inside another gate's branch); a switched
    `tabsend~` into a table a control `tabread` reads (`SWITCH_CELLS_REFUSAL`); any other signal class inside a switched
    canvas (or its sub-canvases), and the sub-patch classes of item 4 in the root canvas (`SWITCH_CLASS_REFUSAL`):
-   every class not listed in item 4, whose lowering is not checked against the gate (`snapshot~` / `env~` /
-   `threshold~`, `vd~` / `delread4~`, ...); a control message into an `osc~` / `phasor~` /
+   every class not listed in item 4, whose lowering is not checked against the gate (`vd~` / `delread4~`,
+   `vsnapshot~`, ...); a control message into an `osc~` / `phasor~` /
    `noise~` / `tabosc4~` there (`SWITCH_MSG_REFUSAL`: its kernel runs before the gate); a
    source that may bang a stateful canvas's `switch~` (`SWITCH_BANG_REFUSAL`). Control objects inside a switched
    canvas run as in Pd (switching affects DSP only).
@@ -2879,7 +2900,9 @@ by two root `throw~`s, one created before the canvas and one after: exact and tr
 `tests/cases/swline.mk` (exact and trace-exact in both pd modes), `vline~` (a ramp, a delayed segment sent while
 off, and on the run-time queue a ramp, a `stop`, a delayed segment and a jump sent while off) and the delay lines of
 item 4 (a line and its `delread~` in the canvas, a feedback line fed through the canvas's `inlet~`, a root line read
-in the canvas) in `tests/cases/swvline.mk` (exact and trace-exact in both pd modes), the unit tests
+in the canvas) in `tests/cases/swvline.mk` (exact and trace-exact in both pd modes), `snapshot~`, `env~` and
+`threshold~` (each alone, a `snapshot~` beside an `env~` switched by queue messages, and switched by host floats) in
+`tests/cases/swctl.mk` (exact and trace-exact in both pd modes), the unit tests
 `crates/pdlang-codegen/src/lower/switch_tests.rs`.
 
 ## 49. Vanilla Pd's reading `array` subcommands in libpd / pdlang mode

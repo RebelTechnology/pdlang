@@ -1563,6 +1563,28 @@ fn bgm_sigctl(
         )
     };
     let scp = srp.ctl.as_ref().and_then(|c| c.sigctl.clone());
+    // The timed path's signal -> control objects are not gated: one inside a `switch~` canvas is built on the run-time
+    // queue only (the hidden `sig~` of its `switch~` couples the patch's control to its signal graph, so the timed path
+    // does not take it).
+    if let Some(s) = scp.as_ref() {
+        for n in s
+            .snaps
+            .iter()
+            .copied()
+            .chain(s.thr.as_ref().map(|t| t.node))
+        {
+            if super::switch::switched_sigctl(patch, n).is_some() {
+                let nn = patch.node(n).expect("signal -> control node");
+                return Err(format!(
+                    "control: `{}` (node {}): `{}` {}",
+                    nn.name,
+                    n,
+                    nn.name,
+                    super::switch::SWITCH_CLASS_REFUSAL
+                ));
+            }
+        }
+    }
     // One input per `snapshot~` (SigCtl::snaps order).
     let mut sig_snap: Vec<Option<Signal>> = Vec::new();
     for sn in scp.as_ref().map(|s| s.snaps.clone()).unwrap_or_default() {
