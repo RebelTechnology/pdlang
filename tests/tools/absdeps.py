@@ -185,7 +185,9 @@ def missing(patch, known, ext_path=None):
     """The (file, class) pairs of walk()'s unresolved classes that are not in `known` nor in the descriptors of the
     folder `ext_path` (the patch's EXT_PATH argument, relative to the repository root). A box `<lib>/<class>` is the
     class of a descriptor `<class>` there whose library is `<lib>`, as pdlang reads it in libpd / pdlang mode
-    (docs/DESIGN-externals.md, the library prefix)."""
+    (docs/DESIGN-externals.md, the library prefix). ELSE's `args`, which pdlang's loader lowers itself with no
+    descriptor (crates/pdlang-front/src/pdtree/elseargs.rs), is known as `else/args`, and as `args` when the folder
+    holds a descriptor of the library `else`."""
     folder = os.path.join(ROOT, ext_path) if ext_path else None
     extra = descriptor_classes(folder) if folder else set()
 
@@ -193,7 +195,13 @@ def missing(patch, known, ext_path=None):
         lib, _, cls = c.partition("/")
         return c in extra or (folder and lib and cls in extra and descriptor_library(folder, cls) == lib)
 
-    return [(f, c) for f, c in walk(patch)[1] if c not in known and not described(c)]
+    def else_loaded():
+        return any(descriptor_library(folder, d) == "else" for d in sorted(extra))
+
+    def lowered(c):
+        return c == "else/args" or (c == "args" and folder is not None and else_loaded())
+
+    return [(f, c) for f, c in walk(patch)[1] if c not in known and not described(c) and not lowered(c)]
 
 
 def row_patches(paths):
