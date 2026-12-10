@@ -6104,13 +6104,14 @@ impl<'a> QSim<'a> {
             };
         }
         // A message into a signal-frequency osc~'s phase inlet (sPhasor_onMessage
-        // inlet 1, [O4]); its frequency inlet carries only signals, so nothing else reaches it here.
+        // inlet 1, [O4]) or, in the pd modes, a signal-frequency phasor~'s (`phasor_ft1`); the frequency inlet
+        // carries only signals, so nothing else reaches it here.
         if !self.osc_cell.contains_key(&node) {
             if let Some(c) = self.phase_cell.get(&node).cloned() {
                 if inlet != 1 {
                     return Err(cerr(
                         n,
-                        &format!("osc~ inlet {} is not driven by the queue", inlet),
+                        &format!("{} inlet {} is not driven by the queue", n.name, inlet),
                     ));
                 }
                 return self.phase_msg(out, msg, c);
