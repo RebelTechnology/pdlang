@@ -490,4 +490,6 @@ In each cell the compiler's size and the runtime's are equal; the thumbv7em colu
 from 2,848 B to 2,864 B (the block's base-pointer word). A native host rendering p1 750 ticks with `pdlang_init` on one
 allocation and with `pdlang_init_blocks` on one `aligned_alloc` per block (each filled with `0xA5` first) writes the same
 384,000 bytes (`make -C tests extlib`). The arm `extrt.o` is unchanged (`extrt_state` 80,768 B): its static storage goes in
-E4b.
+E4b. hvcc mode, which has no externals, is unchanged (`harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859
+differing=0`); in libpd mode the 56 differing comparisons (`differing=56` of 5,815) are the drv and arm builds of 28 suite
+patches, each with a C external: each base build calls `pdlang_ext_start`, each branch build `pdlang_ext_start_block`.
