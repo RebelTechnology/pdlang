@@ -2030,8 +2030,6 @@ fbat-f83_tw09-libpd	trace-except	Pd posts "<class>: no method for '<selector>'" 
 fbat-f83_tw09-pdlang	trace-except	Pd posts "<class>: no method for '<selector>'" for a message the box has no method for, which it ignores; pdlang ignores it with no post; the print lines match	src/m_class.c:300 at f009fd8d
 fbat-f83_tw20-libpd	refused	the forms batches' probe f83_tw20 (`table t 4`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f83_tw20-pdlang	refused	the forms batches' probe f83_tw20 (`table t 4`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f84_sa05-libpd	refused	the forms batches' probe f84_sa05 (`loadbang`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
-fbat-f84_sa05-pdlang	refused	the forms batches' probe f84_sa05 (`loadbang`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f84_tg18-libpd	refused	the forms batches' probe f84_tg18 (`tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f84_tg18-pdlang	refused	the forms batches' probe f84_tg18 (`tgl 15 0 empty empty empty 17 7 0 10 -262144 -1 -1 0 1`): pdlang mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
 fbat-f84_un08-libpd	refused	the forms batches' probe f84_un08 (`until`): libpd mode refuses the form (its diagnostic is the row's text)	tests/cases/fbat.mk
