@@ -26,8 +26,8 @@ vst_g_line-libpd vst_g_line-pdlang: golden/libpd/vst_g_line.out
 	exact $@ $^
 	trace $@ $^
 
-# The same chain into a `lop~` cutoff and a `vcf~` q: a loadbang message into either inlet builds on the run-time
-# queue (with or without a `value`), so these two rows run there.
+# The same chain into a `lop~` cutoff and a `vcf~` q, on the static schedule too (the inlet's `sig~` or carrier,
+# docs/DESIGN-control-runtime.md section 106; tests/cases/filtstatic.mk).
 vst_d_lop-libpd vst_d_lop-pdlang: golden/libpd/vst_d_lop.out
 	exact $@ $^
 	trace $@ $^

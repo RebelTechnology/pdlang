@@ -32,9 +32,10 @@ the arm library the `-D` flags of `externals/build.sh` :142-145.
 | wasm32 (defaults) | 9,534,864 B | 1,049,104 B | DATA section 10,585,996 B | (m1) `llvm-nm -S`, `llvm-objdump -h` |
 | thumbv7em (build.sh's arm flags) | 80,784 B | 1,104 B | 81,956 B | (m1) `arm-none-eabi-nm -S`, `arm-none-eabi-size -A` |
 
-A note on the documented values: `externals/build.sh`'s comment and docs/DESIGN-externals.md 1.1a give 77,456 B for the
-arm `S` and 175,248 B (build.sh) or 9,591,504 B (DESIGN-externals.md) for the native one. Today's source measures 80,784 B
-and 9,593,808 B. The arm value is still under the 100,000 B bound that `make -C tests extlib` checks.
+`externals/build.sh`'s comment and docs/DESIGN-externals.md 1.1a give these measured values (80,784 B arm, 9,593,808 B
+native). The arm value is under the 100,000 B bound that `make -C tests extlib` checks. Since E2 the state's symbol is
+`extrt_state`, which the runtime reaches only through its current-state pointer `extrt_cur` (`S` in extrt.c is
+`*extrt_cur`); its size is unchanged (80,784 B arm, `arm-none-eabi-nm -S`).
 
 Field by field (m5: `sizes.c` includes the runtime's source and defines one array per field, so `nm -S` prints the
 sizes for each target's flags):
@@ -327,7 +328,7 @@ Steps (each one outcome; the files it changes; its check):
 | Step | Outcome | Files | Acceptance check |
 |---|---|---|---|
 | E1 | A runtime of another version does not link (R1) | `crates/pdlang-codegen/src/lower/unit/ext.rs` (the import in `pdlang_init`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_IMPORTS`), `externals/extrt/extrt.c`, `docs/STATE-ABI.md` | a codegen unit test: the IR of a patch with externals references `pdlang_extrt_abi_1` and that of a patch without none does; `tests/tools/extlib.sh`: the patch linked with a runtime built `-DEXTRT_ABI=0` fails naming the symbol; the suite's externals rows and both externals legs pass |
-| E2 | The runtime's state is reached through a pointer, with no behaviour change | `externals/extrt/extrt.c` | `make -C tests extlib` (`test_*.c`), the suite's externals and `EXT_LIB` rows and `cyclone-ext` / `else-ext` pass unchanged; arm `S` of `extrt.o` within 64 B of 80,784 |
+| E2 | The runtime's state is reached through a pointer, with no behaviour change | `externals/extrt/extrt.c` | `make -C tests extlib` (`test_*.c`), the suite's externals and `EXT_LIB` rows and `cyclone-ext` / `else-ext` pass unchanged; arm state of `extrt.o` (`extrt_state`) within 64 B of 80,784 |
 | E3 | The runtime lays out its per-ctx state in a block it is given, and refuses a block too small by name | `externals/extrt/extrt.c`, `externals/test_extrt_init.c` (new case) | a host-given block of `extrt_block_bytes(counts)` runs `bob~` with nothing posted; one 16 B smaller posts the block and its size and counts 1 in `pdlang_ext_failed()` |
 | E4 | The compiler emits the `externals` block (M1) and passes it on every `pdlang_ext_*` call; the static pools and `--pools-from` go | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-codegen/src/lower/rt.rs` (the block), `crates/pdlang-control/src/control/ext.rs` (`extrt_pools` to a layout in bytes per target), `crates/pdlang-driver/src/driver/header.rs`, `externals/extrt/extrt.c`, `externals/build.sh`, `externals/ext_pool_check.sh`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/DESIGN-externals.md` 1.1a, `docs/USER-GUIDE.md` | the compiler's block size equals the runtime's `extrt_block_bytes` on native, wasm32 and thumbv7em for p1-p4 of 1.3; arm `.bss` of `extrt.o` under 2,048 B (the pointer, `K`, the builtin symbols); `examples/check_example.py` renders a patch with externals flat and with placed blocks bit for bit equal; the suite (`tests` leg), both externals legs and `plibpd-gate` pass; the hvcc-mode irdiff `differing=0` |
 | E5 | Each instance heap of 1 KiB or more is a block of its own (M2) | `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `externals/extrt/extrt.c` (a heap per instance), `docs/STATE-ABI.md` | p4's block table lists a heap block of 768,080 B and an `externals` block of about 3.7 KB; `pel_s_comb_rev` renders the same with that block placed apart; the `ext-heap-cap` probe posts and drops as before |

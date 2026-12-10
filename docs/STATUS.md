@@ -382,6 +382,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `lop~` / `hip~` as Pd's `siglop_perf_scalar` / `sighip_perform`: Pd's coefficients, a cutoff from its block on, `hip~ 0` passes, the block-end flush | PASS |
 | A signal inlet with no connection reads Pd's zeros (`lop~` `abs~` `cos~` `mtof~` `biquad~`, `vcf~`'s centre, a `delwrite~`, a sub-patch `inlet~`) | PASS |
 | A wire into a MIDI input box (`notein` .. `polytouchin`) or from an outlet its channel arg removes is dropped, as Pd (libpd / pdlang) | PASS |
+| A wire into a receive-named or out of a send-named `floatatom` / `symbolatom` / `listbox` is dropped, as Pd (libpd / pdlang) | PASS |
 | `bp~` as Pd's `sigbp`: fc / q defaults 0, Pd's coefficients at the DSP rate, a run-time fc or q (list: first float), the block-end flush | PASS |
 | A float into a signal inlet of `vcf~` (0, 1), `samphold~` (0, 1), `bp~` (0) with no signal there is its Pd scalar, from 0 (p340) | PASS |
 | `rpole~` `rzero~` `rzero_rev~` as Pd's: a creation arg is the coefficient while inlet 1 has no signal, `rpole~`'s block-end flush | PASS |
@@ -684,6 +685,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A timed timestamp reaching 2^32 samples, an infinite `pipe` time or a NaN `del` time on the timed path (libpd / pdlang) | refused |
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
 | `value` `v` in libpd / pdlang mode with only loadbang-time inputs on the static loadbang schedule; a run-time input keeps the queue | PASS |
+| A loadbang-time float into `lop~` / `hip~` cutoff, `bp~` centre / q, `vcf~` q on the static schedule (libpd / pdlang); a run-time one: queue | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
 | `bag` in libpd / pdlang mode: a creation flag other than `-u` is Pd's plain bag, without its `unknown flag` post | PASS |

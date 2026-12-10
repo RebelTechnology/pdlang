@@ -67,7 +67,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.
 - `examples/` — a C host for a compiled patch; the user guide's commands are checked against it.
 - `devx/` — the developer-experience suite (report-only).
-- `research/` — spike build recipes outside every gate: `wasm-compiler/` builds the compiler as a wasm32 module (`docs/RESEARCH-wasm-compiler.md`).
+- `research/` — spike build recipes outside every gate: `wasm-compiler/` builds the compiler as a wasm32 module (`docs/RESEARCH-wasm-compiler.md`), `extrt-embed/` links the C externals runtime's bitcode into a patch's module (`docs/DESIGN-extrt-host.md` "E7, measured").
 
 ## 5. Build and test
 

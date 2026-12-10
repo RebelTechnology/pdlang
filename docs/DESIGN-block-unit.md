@@ -1622,8 +1622,9 @@ region's run reads; each other message into a region signal object keeps its ref
   cutoff, `slop~`'s right inlets, the raw filters' coefficient), which Pd ignores with no console line; the desugar drops
   its edge.
 - `sends_only_clear`: a `[clear(` with arguments (`[clear 1(`), one message: `pd_typedmess` drops the atoms past those a
-  method declares. A `vcf~` whose q inlet takes messages too lowers no `clear` (the run-time queue's q drive takes no
-  carrier), so a `[clear(` into it is refused.
+  method declares. A `vcf~` whose q is a carrier (loadbang-time floats on the static schedule,
+  `docs/DESIGN-control-runtime.md` section 106) lowers its `clear` beside it; one whose q takes run-time messages lowers
+  no `clear` (the run-time queue's q drive takes no carrier), so a `[clear(` into it is refused.
 - `receive_only_clear`: a receive every source of which (`receive_sources`) is a `sends_only_clear` box. The receive is the
   carrier's source: the desugar wires it into the count carrier as it does a `[clear(` wired in (`desugar.rs`
   `receive_only_meth`, `names_meth_or_clear`), so Pd's `clear` through `[s]` / `[r]` clears the state at the canvas's next
