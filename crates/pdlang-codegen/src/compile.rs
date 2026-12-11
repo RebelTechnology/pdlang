@@ -706,7 +706,7 @@ pub fn emit_object_with(
     cpu: Option<&str>,
     extrt: ExtrtMode,
 ) -> Result<String, String> {
-    match (target, cpu) {
+    codegen_scope(target == Target::Wasm, || match (target, cpu) {
         (Target::Native, _) => emit_native_object_mode(module, out, opt, cpu, extrt),
         (Target::Arm, _) => {
             let (cpu_name, features) = arm_cpu_features(cpu)
@@ -726,7 +726,62 @@ pub fn emit_object_with(
             opt,
             extrt,
         ),
+    })
+}
+
+/// Held by each object emit ([`codegen_scope`]).
+static CODEGEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+thread_local! {
+    /// Whether this thread is in a [`codegen_scope`] ([`emit_object_with`] opens one, and the
+    /// [`write_object_with`] it calls opens none again).
+    static IN_CODEGEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f`, the mid-end and code generation of one object (`wasm`: a wasm32 one), with every other emit of the
+/// process held off and LLVM's `-min-jump-table-entries` (the fewest cases of a switch lowered to a jump table) at
+/// its default, 4, unless the object is wasm32's. That option is one value for the whole process
+/// (`TargetLoweringBase`'s), and the wasm32 backend sets it to 2 whenever it builds its lowering (a switch of two
+/// cases is a `br_table`), so a native or thumbv7em object emitted after a wasm32 one in the same process, or while
+/// one was emitted, lowered a switch of two or three cases (a patch with C externals' `pdlang_block_info`) to a jump
+/// table where the object emitted alone has compares. The default is set again before each emit for another target
+/// and after each wasm32 one. Code generation outside a scope (the driver's assembly output, its thumbv7em object's
+/// mid-end, `crate::emit_*` called directly) is not held off.
+fn codegen_scope<R>(wasm: bool, f: impl FnOnce() -> R) -> R {
+    if IN_CODEGEN.with(|c| c.get()) {
+        return f();
     }
+    let _one = CODEGEN.lock().unwrap_or_else(|p| p.into_inner());
+    struct Scope(bool);
+    impl Drop for Scope {
+        fn drop(&mut self) {
+            if self.0 {
+                default_jump_tables();
+            }
+            IN_CODEGEN.with(|c| c.set(false));
+        }
+    }
+    IN_CODEGEN.with(|c| c.set(true));
+    let _scope = Scope(wasm);
+    if !wasm {
+        default_jump_tables();
+    }
+    f()
+}
+
+/// Set LLVM's `-min-jump-table-entries` to its default ([`codegen_scope`]).
+fn default_jump_tables() {
+    let args = [c"pdlang", c"-min-jump-table-entries=4"];
+    let argv: Vec<*const std::ffi::c_char> = args.iter().map(|a| a.as_ptr()).collect();
+    // SAFETY: argv holds NUL-terminated strings that outlive the call, and LLVM keeps no pointer to them. An option
+    // given again takes the last value.
+    unsafe {
+        inkwell::llvm_sys::support::LLVMParseCommandLineOptions(
+            argv.len() as i32,
+            argv.as_ptr(),
+            c"".as_ptr(),
+        )
+    };
 }
 
 /// How a patch object that imports the C externals runtime ([`imports_extrt`]) carries it: the driver's
@@ -785,6 +840,17 @@ pub fn write_object(module: &Module, tm: &TargetMachine, out: &Path) -> Result<(
 /// [`write_object`] with the runtime carried as `extrt` says: [`ExtrtMode::External`] writes `module` as it is,
 /// importing the runtime; [`ExtrtMode::Embed`] is an error where [`extrt_embed_refusal`] names a reason.
 pub fn write_object_with(
+    module: &Module,
+    tm: &TargetMachine,
+    out: &Path,
+    extrt: ExtrtMode,
+) -> Result<(), String> {
+    let wasm = tm.get_triple().as_str().to_bytes().starts_with(b"wasm32");
+    codegen_scope(wasm, || write_object_scoped(module, tm, out, extrt))
+}
+
+/// [`write_object_with`] in its [`codegen_scope`].
+fn write_object_scoped(
     module: &Module,
     tm: &TargetMachine,
     out: &Path,
