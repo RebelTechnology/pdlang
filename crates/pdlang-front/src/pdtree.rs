@@ -48,7 +48,7 @@
 //! differently (an escaped keyword byte); the adapter reports the latter as a positioned
 //! `ParseError` instead of guessing.
 
-use crate::pdlex::{self, Diag, Kind, Pos, Severity, Token};
+use crate::pdlex::{self, Diag, Kind, Pos, Restored, Severity, Token};
 use crate::pdparse::{self, Arg, Edge, Node, NodeKind, ParseError, Patch};
 
 /// Which records take a box index.
@@ -2761,7 +2761,9 @@ fn resolve_raw(
 /// only `\$<number>` is past the arguments is [`resolve_raw`]'s instead (`0`, where Pd keeps it): a root
 /// `[delwrite~ \$1-d]` or `[s \$1-stop]` is then the plain name `0-d`, which the lowering of a named object takes
 /// (it refuses a name holding a `$`). `missing_ok` false: a number past the arguments is refused as
-/// [`resolve_raw`] refuses it.
+/// [`resolve_raw`] refuses it. An atom with an escaped dollar (`\\\$0-x`) is Pd's atom of it
+/// ([`pd_restored_escaped`]): the plain symbol `$0-x`, unexpanded, or beside a `\$<digit>` every `$` expanded
+/// (`\\\$0-\$1` is `\$0-\$1`'s result); one whose symbol holds a space, backslash, `;` or `,` is left as written.
 fn resolve_raw_pd(
     raw: &str,
     vals: &[String],
@@ -2780,6 +2782,18 @@ fn resolve_raw_pd(
         .any(|(i, _)| raw.as_bytes().get(i + 2).is_some_and(u8::is_ascii_digit))
     {
         return Ok(None);
+    }
+    if let Some(r) = pd_restored_escaped(raw) {
+        return match r {
+            Restored::Symbol(s) if bare_symbol(&s) => Ok(Some(s)),
+            Restored::DollSym(s) if bare_symbol(&s) => {
+                let all = s.replace('$', "\\$");
+                Ok(Some(
+                    resolve_raw_pd(&all, vals, hv_arg, missing_ok)?.unwrap_or(all),
+                ))
+            }
+            _ => Ok(None),
+        };
     }
     let mut out = String::new();
     let mut rest = raw;
@@ -2822,6 +2836,29 @@ fn resolve_raw_pd(
     }
     out.push_str(rest);
     Ok((out != raw).then_some(out))
+}
+
+/// Pd's atom for a raw box token holding an escaped dollar (`\\\$0-x`), `binbuf_text` then `binbuf_restore`
+/// (src/m_binbuf.c, [`crate::pdlex::restored`]): with no other dollar it is the plain symbol (`$0-x`), which Pd
+/// never expands; beside a `\$<digit>` (`\\\$0-\$1`) it is a dollar symbol whose every `$` expands (`$0-$1`).
+/// `None` for a token without an escaped dollar.
+fn pd_restored_escaped(raw: &str) -> Option<Restored> {
+    if raw.contains("\\\\\\$") {
+        crate::pdlex::restore_raw(raw)
+    } else {
+        None
+    }
+}
+
+/// Is raw token `raw` one whose dollars Pd keeps as text ([`pd_restored_escaped`]'s plain symbol)?
+fn pd_literal_dollars(raw: &str) -> bool {
+    matches!(pd_restored_escaped(raw), Some(Restored::Symbol(_)))
+}
+
+/// Can `s` be written back into a record as its raw token unchanged (no space, backslash, `;` or `,`)?
+fn bare_symbol(s: &str) -> bool {
+    !s.bytes()
+        .any(|c| c <= b' ' || matches!(c, b'\\' | b';' | b','))
 }
 
 /// A value that can be spliced into a record as ONE plain Pd atom.
@@ -3225,12 +3262,17 @@ impl Expander {
                     .map(|p| self.stack.contains(&canon(p)))
                     .unwrap_or(false);
                 // the class and creation arguments (by atom index) written with a `$` that carries a `$0` number
+                // (in the pd modes not one whose every `$` is escaped, which Pd keeps as it is)
+                let pd = self.builtin_first;
                 let zero_at: Vec<bool> = r
                     .atoms
                     .iter()
                     .enumerate()
                     .map(|(k, t)| {
-                        k > 3 && escaped_dollars(&t.raw(src)).into_iter().any(carries_zero)
+                        let raw = t.raw(src);
+                        k > 3
+                            && !(pd && pd_literal_dollars(&raw))
+                            && escaped_dollars(&raw).into_iter().any(carries_zero)
                     })
                     .collect();
                 if found.is_none() && self.builtin_first && zero_at.contains(&true) {

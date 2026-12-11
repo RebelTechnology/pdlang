@@ -1,0 +1,16 @@
+#N canvas 0 0 450 300 10;
+#X obj 20 20 loadbang;
+#X obj 20 50 t b b b;
+#X obj 20 80 list append \\\$0-x \\\$1-y a\\\$2 \$1-z;
+#X obj 20 110 print esc;
+#X obj 200 80 symbol \\\$0-s;
+#X obj 200 110 print sym;
+#X obj 350 80 list prepend \\\$10 x\\\$1y\\\$2;
+#X obj 350 110 print pre;
+#X connect 0 0 1 0;
+#X connect 1 0 2 0;
+#X connect 1 1 4 0;
+#X connect 1 2 6 0;
+#X connect 2 0 3 0;
+#X connect 4 0 5 0;
+#X connect 6 0 7 0;

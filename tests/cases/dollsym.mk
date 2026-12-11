@@ -29,3 +29,17 @@ pdollsym_d_abs-libpd pdollsym_d_abs-pdlang: golden/libpd/pdollsym_d_abs.out
 pdollsym_e_del-libpd pdollsym_e_del-pdlang: golden/libpd/pdollsym_e_del.out
 	exact $@ $^
 	trace $@ $^
+
+# Escaped dollars in box arguments (the file's `\\\$0-x`): Pd's `binbuf_restore` keeps each the plain symbol `$0-x`,
+# never expanded, in an abstraction instance (pdollsym_f_abs.pd, with arguments 7 8: `list append`, `symbol`,
+# `list prepend`) and in the root; a plain `\$1-z` beside them still expands.
+pdollsym_f_esc-libpd pdollsym_f_esc-pdlang: golden/libpd/pdollsym_f_esc.out
+	exact $@ $^
+	trace $@ $^
+
+# An atom holding an escaped and a plain dollar (`\\\$1-\$2`): Pd's `binbuf_restore` makes it the dollar symbol
+# `$1-$2`, so every `$` expands (`7-8`), in an abstraction instance (pdollsym_f_mixabs.pd) and in the root (no
+# arguments: `$2-$1` stays as written).
+pdollsym_f_mix-libpd pdollsym_f_mix-pdlang: golden/libpd/pdollsym_f_mix.out
+	exact $@ $^
+	trace $@ $^
