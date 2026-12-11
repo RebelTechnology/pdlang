@@ -115,7 +115,10 @@ fn pair(sender: &str, receiver: &str) -> String {
 
 #[test]
 fn a_creation_name_becomes_a_receive_and_a_send() {
-    let d = dir("one", &[("root.pd", &pair("else/sender foo", "else/receiver foo"))]);
+    let d = dir(
+        "one",
+        &[("root.pd", &pair("else/sender foo", "else/receiver foo"))],
+    );
     for m in PD_MODES {
         let p = ok(&d, m);
         let n = names(&p);
@@ -164,20 +167,34 @@ fn two_names_bind_both_and_send_first_name_first() {
 
 #[test]
 fn no_name_never_fires_and_sends_nowhere() {
-    let d = dir("none", &[("root.pd", &pair("else/sender", "else/receiver"))]);
+    let d = dir(
+        "none",
+        &[("root.pd", &pair("else/sender", "else/receiver"))],
+    );
     for m in PD_MODES {
         let p = ok(&d, m);
-        assert!(receives(&p).is_empty() && sends(&p).is_empty(), "{:?}", names(&p));
+        assert!(
+            receives(&p).is_empty() && sends(&p).is_empty(),
+            "{:?}",
+            names(&p)
+        );
         assert!(!names(&p).iter().any(|s| s.contains("else/")));
         assert!(!wires(&p).iter().any(|w| w.ends_with("-> print r:0")));
     }
     // a depth with no name, and a float where a name would be, name nothing
     let d = dir(
         "nonef",
-        &[("root.pd", &pair("else/sender 1 2 x", "else/receiver -local 0"))],
+        &[(
+            "root.pd",
+            &pair("else/sender 1 2 x", "else/receiver -local 0"),
+        )],
     );
     let p = ok(&d, CompatMode::Libpd);
-    assert!(receives(&p).is_empty() && sends(&p).is_empty(), "{:?}", names(&p));
+    assert!(
+        receives(&p).is_empty() && sends(&p).is_empty(),
+        "{:?}",
+        names(&p)
+    );
 }
 
 /// The root holding `[pen_a 7]`, whose box holds `[pen_b 8]`, whose file holds `inner` (a box per line).
@@ -269,7 +286,10 @@ fn local_names_are_one_per_canvas() {
     let d = dir(
         "local",
         &[
-            ("root.pd", &format!("{C}#X obj 0 0 pen_l;\n#X obj 0 30 pen_l;\n")),
+            (
+                "root.pd",
+                &format!("{C}#X obj 0 0 pen_l;\n#X obj 0 30 pen_l;\n"),
+            ),
             ("pen_l.pd", &abs),
         ],
     );
@@ -282,7 +302,11 @@ fn local_names_are_one_per_canvas() {
         u.sort();
         u.dedup();
         assert_eq!(u.len(), 4, "every canvas its own name: {:?}", r);
-        assert!(r.iter().all(|n| n.starts_with(".x") && n.ends_with("-q")), "{:?}", r);
+        assert!(
+            r.iter().all(|n| n.starts_with(".x") && n.ends_with("-q")),
+            "{:?}",
+            r
+        );
     }
     assert_eq!(elsenames::local_prefix(1002, 1), ".x1002.1-");
 }
@@ -297,7 +321,9 @@ fn a_box_wired_into_a_receiver_is_refused() {
     for m in PD_MODES {
         let e = refused(&d, m);
         assert!(
-            e.contains("root.pd:3:13: error: `else/receiver` gets messages from outlet 0 of `message box`"),
+            e.contains(
+                "root.pd:3:13: error: `else/receiver` gets messages from outlet 0 of `message box`"
+            ),
             "{}",
             e
         );
@@ -341,12 +367,18 @@ fn bare_names_are_else_only_with_an_else_descriptor() {
     let n = names(&ok(&d, CompatMode::Libpd));
     assert!(n.contains(&"sender foo".to_string()), "{:?}", n);
     let p = elseargs::with_ext_libraries(vec!["else".into()], || ok(&d, CompatMode::Libpd));
-    assert_eq!((receives(&p), sends(&p)), (vec!["foo".into()], vec!["foo".into()]));
+    assert_eq!(
+        (receives(&p), sends(&p)),
+        (vec!["foo".into()], vec!["foo".into()])
+    );
 }
 
 #[test]
 fn hvcc_mode_keeps_the_boxes() {
-    let d = dir("hvcc", &[("root.pd", &pair("else/sender foo", "else/receiver foo"))]);
+    let d = dir(
+        "hvcc",
+        &[("root.pd", &pair("else/sender foo", "else/receiver foo"))],
+    );
     let (p, _) = load(&d, CompatMode::Hvcc).expect("hvcc mode loads the patch");
     let n = names(&p);
     assert!(n.contains(&"else/sender foo".to_string()), "{:?}", n);
@@ -362,18 +394,30 @@ fn creation_reads_the_arguments_as_the_classes_do() {
         depth,
         names: names.iter().map(|n| n.to_string()).collect(),
     };
-    assert_eq!(creation(&[s("-local"), Float(2.7), s("a"), s("b"), s("c")]), c(true, 2, &["a", "b"]));
+    assert_eq!(
+        creation(&[s("-local"), Float(2.7), s("a"), s("b"), s("c")]),
+        c(true, 2, &["a", "b"])
+    );
     assert_eq!(creation(&[Float(-3.0), s("a")]), c(false, 0, &["a"]));
     assert_eq!(creation(&[s("a"), Float(1.0), s("b")]), c(false, 0, &["a"]));
-    assert_eq!(creation(&[Float(1.0), s("-local")]), c(false, 1, &["-local"]));
+    assert_eq!(
+        creation(&[Float(1.0), s("-local")]),
+        c(false, 1, &["-local"])
+    );
 }
 
 #[test]
 fn an_atom_is_read_as_pd_loads_it() {
     use elsenames::{atom, Atom::*};
     // a kept dollar from the file's text, an expanded one from the loader's
-    assert_eq!(atom("\\\\\\$0-x", Some("\\\\1002-x")), Some(Symbol("$0-x".into())));
-    assert_eq!(atom("\\$0-x", Some("1002-x")), Some(Symbol("1002-x".into())));
+    assert_eq!(
+        atom("\\\\\\$0-x", Some("\\\\1002-x")),
+        Some(Symbol("$0-x".into()))
+    );
+    assert_eq!(
+        atom("\\$0-x", Some("1002-x")),
+        Some(Symbol("1002-x".into()))
+    );
     assert_eq!(atom("\\$1", Some("5")), Some(Float(5.0)));
     assert_eq!(atom("-local", None), Some(Symbol("-local".into())));
     assert_eq!(atom("\\\\\\$0-\\$1", Some("x")), None);

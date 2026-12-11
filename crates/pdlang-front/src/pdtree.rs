@@ -3679,13 +3679,13 @@ impl Expander {
             }
         }
         let mut atoms = Vec::new();
-        for k in 5..r.atoms.len() {
-            match elsenames::atom(&r.atoms[k].raw(src), new_raw[k].as_deref()) {
+        for (k, (t, resolved)) in r.atoms.iter().zip(new_raw).enumerate().skip(5) {
+            match elsenames::atom(&t.raw(src), resolved.as_deref()) {
                 Some(a) => atoms.push(a),
                 None => {
                     self.err(
                         f,
-                        r.atoms[k].start,
+                        t.start,
                         "else-names-arg",
                         format!(
                             "creation argument `{}` of `{}` is not one float or symbol once Pd has loaded the box: \
