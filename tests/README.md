@@ -402,7 +402,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   the cache)`, then the manifest's lines indented. An emcc golden's key holds the hash of its native golden, so it
   needs that golden in `GOLDEN` (`make golden ROWS=<the -hvcc row>` first, from the cache); without it `golden-key`
   fails, naming the missing input. `tools/test_goldcache.sh` (the quick tier) tests the key, the log lines and
-  the report on a temporary cache. `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden of the tree links
+  the report on a temporary cache. hvcc's fma facts of a patch (`golden/hvcc/<patch>.fma`, "The forms sig leg in the
+  suite" below) are kept the same way, an entry of that one file whose `MANIFEST` adds a `kind fma` line, and are
+  counted in the `golden:` line as goldens are. `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden (or fma facts file) of the tree links
   to whose last use (a hit or a store) is older than N days (default 14), and temporary folders older than a day;
   `make realclean` leaves the cache. Unset, there is no lookup and no store: every golden renders again (a whole-suite
   run then takes 85-90 min under the load of several parallel runs). So a run by hand passes the gate's cache, as
@@ -652,11 +654,14 @@ building in `$SCRATCH_DIR`.
 
 The leg prints `tests step wall times: extlib <s> s, validate check <s> s` before its `tests wall time:` line. Host
 load moves both (one tree's runs measured 920 to 1620 s on a 16-CPU host under other agents' load): compare two
-commits only in runs made back to back on one host, and compare CPU time where the load differs. Each sub-make
-(`extlib`, `validate`, `check`, and the restart after it remakes `derived.mk`) parses `rules.mk`, which runs
-`tools/cases.py` three times and adds about 10 to 15 s of make's own work over the rows' rules. That is most of the
-leg's serial part: about 45 s of the extlib step (its parse and restart about 32 s, `tools/extlib.sh` about 11 s),
-about 30 s of `validate` and the check parse before the first row, 2 s of report after the last; the rows run `-j`.
+commits only in runs made back to back on one host, and compare CPU time where the load differs. The `validate` and
+`check` sub-makes each parse `rules.mk`, which runs `tools/cases.py` three times and adds about 6 s of make's own work
+over the rows' rules; in a fresh build folder `validate`'s first reads only the rules of `derived.mk` and `absdeps.mk`,
+writes them (about 2 s) and restarts. The extlib step's sub-make reads only the libraries' rules (`EXTLIB_ONLY=1`,
+tests/Makefile). The leg's serial part is about 14 s of the extlib step (`tools/extlib.sh` about 11 s), about 35 s of
+`validate` and the check parse before the first row, and 2 s of report after the last; the rows run `-j`. hvcc's fma
+facts (`golden/hvcc/<patch>.fma`, about 1270 patches, one hvcc run each, about 450 CPU s) come from the golden cache
+when it holds them.
 
 Each recipe line's wall and CPU time comes from a make `SHELL` wrapper; make passes the target and its first
 prerequisite through `.SHELLFLAGS`, and the sub-makes take both from the command line:
@@ -771,8 +776,11 @@ What the `fma` check reads: `tools/render.sh` writes each build's IR at -O0 and 
 `-S -emit-llvm` with the row's flags) for a patch with an `fma` row (`FMA_PATCHES` in `derived.mk`, its `IR_FACTS`),
 and the thumbv7em object is the row's own `<row>.o`. hvcc's facts are `golden/hvcc/<patch>.fma` (`fma_calls`, `dead`
 and the rule's `status`), made by `rules.mk` from `oracle/hvcc_gen.py`'s C in `$BUILD/hvccfma/<patch>/` with
-`checks/_fma.py --hvcc`: one hvcc run, not a render, so not a golden and not in the golden cache (it names no hvcc
-object id, so every run writes the same file); every row of the patch waits for it. `make validate` fails on an
+`checks/_fma.py --hvcc`: one hvcc run, not a render (it names no hvcc object id, so every run writes the same file);
+every row of the patch waits for it. It depends on what the patch's hvcc golden's C does (the patch, the
+abstractions it loads, `tools/tap.py` for a tapped copy, hvcc's files) and on `oracle/hvcc_gen.py` and
+`checks/_fma.py`, and with `GOLDEN_CACHE` set it is kept in the golden cache keyed on those (and the image), so a
+warm cache runs no hvcc for it ("Golden cache"). `make validate` fails on an
 `fma` check on any other row than a `-hvcc` row against its patch's hvcc golden. The rules are copies of
 `harness/sweep.py`'s, so the suite reads nothing of `harness/`; `python3 tests/checks/_fma.py --self-test` holds their
 cases (sweep.py's self-tests' cases, the ARM ones through the real backend, `llc`; the `tests` leg runs it).

@@ -76,5 +76,46 @@ printf 'start 2020-01-01T00:00:00Z\nrendered a\n' > "$T/l4"
 expect "report, no hit" "golden: 1 rendered, 0 from cache" "$($GC report "$T/l4")"
 expect "report, no log" "golden: 0 rendered, 0 from cache" "$($GC report "$T/none")"
 
+# A one-file entry (hvcc's fma facts, <patch>.fma) beside a golden of the same stem: its own key (the `kind` line),
+# its get and put touching only its own file, its hit linked, and prune keeping the entry a given .fma links to.
+h=$T/build/golden/hvcc
+mkdir -p "$h"
+hout=$h/px.out fma=$h/px.fma
+# shellcheck disable=SC2086
+$GC get "$cache" "$roots" - "$hout" $inputs
+printf 'hvcc audio' > "$hout"
+: > "$h/px.trace"
+$GC put "$cache" "$hout" "$log"
+# shellcheck disable=SC2086
+okey=$($GC key "$cache" "$roots" - "$hout" $inputs | sed -n '1s/.* key \([0-9a-f]*\) .*/\1/p')
+# shellcheck disable=SC2086
+out=$($GC key "$cache" "$roots" - "$fma" $inputs)
+fkey=$(echo "$out" | sed -n '1s/.* key \([0-9a-f]*\) .*/\1/p')
+expect "fma key on a miss" "$fma key $fkey (not in the cache)" "$(echo "$out" | head -n 1)"
+expect "fma manifest's kind line" "  kind fma" "$(echo "$out" | sed -n 3p)"
+[ "$fkey" != "$okey" ] || fail "the fma facts share the golden's key $okey"
+# shellcheck disable=SC2086
+$GC get "$cache" "$roots" - "$fma" $inputs
+[ -e "$hout" ] && [ -e "$h/px.trace" ] || fail "get of px.fma removed the golden px.out's files"
+[ -f "$fma.gcman" ] && [ ! -e "$fma.gchit" ] || fail "get of px.fma on a miss: no px.fma.gcman, or a hit marked"
+printf 'fma_calls 1\n' > "$fma"
+$GC put "$cache" "$fma" "$log"
+expect "fma entry's files" "MANIFEST px.fma" "$(ls "$cache/$fkey" | paste -sd' ')"
+[ -L "$fma" ] || fail "put left px.fma unlinked"
+expect "put's line on an fma miss" "rendered $fma" "$(tail -n 1 "$log")"
+rm -f "$fma"
+# shellcheck disable=SC2086
+$GC get "$cache" "$roots" - "$fma" $inputs
+[ -L "$fma" ] && [ -e "$fma.gchit" ] || fail "get of px.fma on a hit: no link, or no hit marked"
+expect "fma hit's content" "fma_calls 1" "$(cat "$fma")"
+[ -e "$hout" ] || fail "a hit of px.fma removed px.out"
+$GC put "$cache" "$fma" "$log"
+# shellcheck disable=SC2086
+$GC get "$cache" "$roots" - "$hout" $inputs
+[ -e "$fma" ] || fail "get of px.out removed px.fma"
+touch -d '2020-01-02 03:04:05 UTC' "$cache/$fkey"
+$GC prune "$cache" 1 "$fma" > /dev/null
+[ -d "$cache/$fkey" ] || fail "prune removed the entry a given px.fma links to"
+
 if [ "$fails" -ne 0 ]; then echo "test_goldcache.sh: $fails failed"; exit 1; fi
-echo "test_goldcache: PASS (the pinned key, key / get / put on a miss and a hit, a hit's render time, report against the start)"
+echo "test_goldcache: PASS (the pinned key, key / get / put on a miss and a hit, a hit's render time, report against the start, a one-file fma entry beside a golden)"
