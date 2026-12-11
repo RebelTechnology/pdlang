@@ -1506,6 +1506,15 @@ pub(crate) fn check_node_class(
                 {
                     return Ok(());
                 }
+                // The pd modes: Pd's `fudiformat` / `fudiparse` (`Sim::pd_fudi`), a `fudiformat` in a mode it models.
+                if patch.compat.follows_pd() && super::sim::fudi::is_pd_fudi(n) {
+                    return match c {
+                        "fudiformat" => super::sim::fudi::fudiformat_udp(n)
+                            .map(|_| ())
+                            .map_err(|why| cerr(n, &why)),
+                        _ => Ok(()),
+                    };
+                }
                 // A `tabread` / `tabwrite` of a declared table is lowered; one that
                 // names no table keeps this check's text (hvcc rejects it too: "Cannot find
                 // table named").

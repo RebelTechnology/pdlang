@@ -2918,6 +2918,7 @@ impl<'a> Sim<'a> {
             "sig~" => self.send_sig(node, inlet, msg, ops),
             "osc~" => self.send_osc(n, node, inlet, msg, ops),
             "print" => self.send_print(n, inlet, msg, cur, ops),
+            "fudiformat" | "fudiparse" if pd => self.pd_fudi(n, msg, cur, ops, depth),
             "value" | "v" | PD_VCOMMON if self.pd_static() => {
                 self.pd_value_send(n, node, inlet, msg, cur, ops, depth)
             }
@@ -3710,7 +3711,17 @@ impl<'a> Sim<'a> {
             return Err(cerr(n, &format!("print has no inlet {}", inlet)));
         }
         let atoms = if self.patch.compat.follows_pd() {
-            pd_print_msg(msg.to_vec())
+            // Pd's print writes each atom after the first with `atom_string`, which quotes a symbol's `;` `,` `\`,
+            // space and `$` before a digit.
+            let mut m = pd_print_msg(msg.to_vec());
+            for a in m.iter_mut().skip(1) {
+                if hash_atom(a).is_none() {
+                    if let MAtom::Sym(s) = a {
+                        *s = fudi::print_sym_text(s);
+                    }
+                }
+            }
+            m
         } else {
             msg.to_vec()
         };
@@ -3920,6 +3931,8 @@ pub(super) fn print_only_nodes(
                     || n.name == PD_UNTIL
                     // A pd-mode `list fromsymbol` takes a symbol and outputs only floats.
                     || n.name == PD_LIST_FROMSYM
+                    // A pd-mode `fudiformat` takes any message and outputs only floats.
+                    || (patch.compat.follows_pd() && n.name == "fudiformat")
                     // `__tabread` drops a non-float on inlet 0 and takes a symbol on
                     // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
                     // inlet 2 and never sends; the length source outputs one float.
@@ -3957,6 +3970,8 @@ pub(super) fn print_only_nodes(
                         || n.name == HV_LIST
                         // A pd-mode `list tosymbol` outputs a symbol.
                         || n.name == PD_LIST_TOSYM
+                        // A pd-mode `fudiparse` outputs the messages it reads, symbols among them.
+                        || (patch.compat.follows_pd() && n.name == "fudiparse")
                         // `pipe` schedules a copy of the whole
                         // message (`flush` / `clear` are its commands).
                         || (timed && n.name == "pipe")));
@@ -4208,6 +4223,10 @@ mod tlist_tests;
 #[path = "simmsgtype_tests.rs"]
 mod simmsgtype_tests;
 
+/// Pd's `fudiformat` / `fudiparse` (`Sim::pd_fudi`), with their unit tests.
+#[path = "fudi.rs"]
+pub(super) mod fudi;
+
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
     if s == "stop" {
@@ -4241,7 +4260,7 @@ pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
 /// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
 /// `trigger`, `send`, `bang`, Pd's `symbol`, a lowered `symbolatom`, a `pack` with a symbol slot, a named `value` and a
 /// `vcommon`, the list objects, `sel` / `route`, Pd's
-/// `random` and `until`, `soundfiler`, a control `line` (`set`; each models Pd's methods for it, or refuses by its
+/// `random` and `until`, `fudiformat` / `fudiparse`, `soundfiler`, a control `line` (`set`; each models Pd's methods for it, or refuses by its
 /// own text) and `spigot`'s `__if` (Pd's `spigot_anything` passes any message whole while open, as `__if` does).
 pub(super) fn pd_sym_ready(n: &Node) -> bool {
     if n.kind == NodeKind::Placeholder {
@@ -4261,6 +4280,7 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || n.name == PD_UNTIL
             || n.name == PD_LIST_FROMSYM
             || n.name == PD_LIST_TOSYM
+            || fudi::is_pd_fudi(n)
             || n.name == HV_IF
             || n.name == super::soundfiler::SF_EMBEDDED
             || is_bang_obj(n)
@@ -4607,6 +4627,45 @@ impl<'a> Sim<'a> {
             atoms: words.into_iter().map(MAtom::Sym).collect(),
         });
         Ok(())
+    }
+
+    /// Pd's `fudiformat` / `fudiparse` box `n` ([`fudi`]) on a message into its one inlet: `fudiformat` sends the
+    /// list of the message's text bytes; `fudiparse` sends each message its bytes spell in order, a message holding
+    /// a dollar Pd's post instead, and a selector it has no method for Pd's post.
+    fn pd_fudi(
+        &mut self,
+        n: &'a Node,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let node = n.index;
+        if n.name == "fudiformat" {
+            let udp = fudi::fudiformat_udp(n).map_err(|why| cerr(n, &why))?;
+            let out = fudi::pd_fudiformat(msg, udp).map_err(|why| cerr(n, &why))?;
+            return self.emit(node, 0, &out, cur, ops, depth);
+        }
+        match fudi::pd_fudiparse(msg).map_err(|why| cerr(n, &why))? {
+            fudi::FudiParse::NoMethod(sel) => self.pd_nomethod_post(n, "fudiparse", &sel, cur, ops),
+            fudi::FudiParse::Msgs(msgs) => {
+                for m in msgs {
+                    match m {
+                        Some(m) => self.emit(node, 0, &m, cur, ops, depth)?,
+                        None => {
+                            let words = fudi::fudiparse_dollar_words();
+                            let refusal = format!(
+                                "a message holding a dollar from a scheduled del bang (vanilla Pd posts \"{}\" at \
+                                 that time) is not modelled by the static schedule",
+                                words.join(" ")
+                            );
+                            self.pd_error_post(n, words, refusal, cur, ops)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+        }
     }
 
     /// Pd's `symbol` ([`super::PD_SYMBOL`], src/x_connective.c `pdsymbol_*`) at the loadbang instant: the cell starts

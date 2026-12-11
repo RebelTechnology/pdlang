@@ -3279,6 +3279,9 @@ impl<'a> QSim<'a> {
         if nm == PD_LIST_FROMSYM || nm == PD_LIST_TOSYM {
             return Err(cerr(n, PD_LIST_SYM_QUEUE_REFUSAL));
         }
+        if self.p.compat.follows_pd() && super::sim::fudi::is_pd_fudi(n) {
+            return Err(cerr(n, super::sim::fudi::PD_FUDI_QUEUE_REFUSAL));
+        }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
         }
