@@ -992,6 +992,8 @@ fn class_diagnostics(
         .filter(|u| {
             !(pd && (pdtree::elseargs::is_args_class(&u.class)
                 || pdtree::elsedefault::is_default_class(&u.class)
+                || pdtree::elsevar::is_var_class(&u.class)
+                || pdtree::elsevar::is_canvas_edit_class(&u.class)
                 || pdtree::elseargs::else_init_class(&u.class).is_some()))
         })
         .map(|u| {
