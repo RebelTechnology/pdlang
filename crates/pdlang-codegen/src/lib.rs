@@ -149,18 +149,18 @@ fn cross_target_machine(
 fn wasm_sjlj_options() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        let args: [&[u8]; 3] = [
-            b"pdlang\0",
-            b"-wasm-enable-sjlj\0",
-            b"-wasm-use-legacy-eh=false\0",
+        let args = [
+            c"pdlang",
+            c"-wasm-enable-sjlj",
+            c"-wasm-use-legacy-eh=false",
         ];
-        let argv: Vec<*const std::ffi::c_char> = args.iter().map(|a| a.as_ptr().cast()).collect();
+        let argv: Vec<*const std::ffi::c_char> = args.iter().map(|a| a.as_ptr()).collect();
         // SAFETY: argv holds NUL-terminated strings that outlive the call, and LLVM keeps no pointer to them.
         unsafe {
             inkwell::llvm_sys::support::LLVMParseCommandLineOptions(
                 argv.len() as i32,
                 argv.as_ptr(),
-                b"\0".as_ptr().cast(),
+                c"".as_ptr(),
             )
         };
     });
