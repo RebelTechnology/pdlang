@@ -73,6 +73,17 @@ ifneq ($(EXTLIB_ONLY),1)
 VPATH := $(patsubst %/,%,$(sort $(dir $(wildcard $(PATCHES_DIR)/*/*.pd))))
 
 CASES := $(sort $(wildcard $(CASES_DIR)/*.mk))
+# The two files written from the row files, derived.mk and absdeps.mk (each described where it is included, below).
+# In a build folder that lacks one, make reads only these rules and the two includes, writes the files and reads
+# this file again (a restart): the rest is parsed once, with both files there.
+derived.mk: $(CASES) $(TESTS)/tools/cases.py
+	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
+absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcard $(PATCHES_DIR)/*/*.pd \
+    $(PATCHES_DIR)/*/*/*.pd)
+	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
+ifneq ($(words $(wildcard derived.mk absdeps.mk)),2)
+include derived.mk absdeps.mk
+else
 # The rows of cases/*.mk and those the suite derives from its hvcc-golden rows (tools/cases.py derived_rows): each
 # `<patch>-hvcc` row judged against its patch's hvcc golden also runs as `<patch>-hvcc-wasm32` (pdlang's wasm32
 # build, run under wasmtime, with the row's checks against the same golden) and `<patch>-hvcc-thumbv7em` (pdlang's
@@ -168,9 +179,8 @@ $(foreach r,$(ALL_ROWS),$(eval $(r): $(r).out))
 include $(CASES)
 # The derived rows' rules, written from cases/*.mk, and the patches' generated variables (tools/cases.py make_vars):
 # HVCC_GOLDEN.<patch>, SR.<patch>, FRAMES.<patch>, HOST_SENDS.<patch>, PARAM_INFO.<patch> from the qualifiers of a
-# patch's hvcc golden, and ARG_PATCHES; make remakes this file when a row file changes and restarts.
-derived.mk: $(CASES) $(TESTS)/tools/cases.py
-	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
+# patch's hvcc golden, and ARG_PATCHES; make remakes this file when a row file changes and restarts. Its rule is at
+# the top, with absdeps.mk's.
 include derived.mk
 # $(call fma_of,<patch>): hvcc's fma facts of the patch, golden/hvcc/<patch>.fma, for a patch of FMA_PATCHES (the
 # `fma` check, below); empty for any other. It takes the prerequisites the patch's hvcc golden takes from the copy it
@@ -844,13 +854,11 @@ $(foreach d,$(WASM_DIRS),$(eval $(call wasm_golden_rules,$(d),$(call golden_sr,$
 # patch that loads one, and ABS_PATCHES; a patch that loads none gets no prerequisite. The file is written again when
 # a row file, absdeps.py or any .pd of patches/ changes, so a row built while an abstraction was missing (pdlang
 # refuses the patch) is built again once the file comes: the new file is newer than the row's output. make validate
-# fails on such a missing abstraction (absdeps.problems).
-absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcard $(PATCHES_DIR)/*/*.pd \
-    $(PATCHES_DIR)/*/*/*.pd)
-	@python3 $(TESTS)/tools/absdeps.py --mk $(CASES) > $@.tmp && mv $@.tmp $@
+# fails on such a missing abstraction (absdeps.problems). Its rule is at the top, with derived.mk's.
 include absdeps.mk
 ABS_GOLDENS := libpd libpd-gui libpd-midi libpd-c $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
 $(foreach p,$(ABS_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out) \
     $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
     $(call fma_of,$(p)): $(absdeps.$(p))))
+endif
 endif
