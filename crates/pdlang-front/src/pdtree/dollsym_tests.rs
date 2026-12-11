@@ -160,3 +160,87 @@ fn pd_modes_expand_dollar_one_dollar_ten_hvcc_refuses() {
     }
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// An escaped dollar (the file's `\\\$0-x`) is Pd's plain symbol `$0-x`, never expanded, wherever it is in the atom
+/// and whatever its number; a plain `\$N` beside it is unchanged.
+#[test]
+fn an_escaped_dollar_is_the_plain_symbol() {
+    let v = args11();
+    assert_eq!(pd("\\\\\\$0-x", &v).as_deref(), Some("$0-x"));
+    assert_eq!(pd("\\\\\\$1-y", &v).as_deref(), Some("$1-y"));
+    assert_eq!(pd("a\\\\\\$2", &v).as_deref(), Some("a$2"));
+    assert_eq!(pd("\\\\\\$10", &v).as_deref(), Some("$10"));
+    assert_eq!(pd("x\\\\\\$1y\\\\\\$0", &v).as_deref(), Some("x$1y$0"));
+    // in the root (no arguments) too
+    assert_eq!(
+        pd("\\\\\\$1-y", &["1001".to_string()]).as_deref(),
+        Some("$1-y")
+    );
+    assert_eq!(pd("\\$1-z", &v).as_deref(), Some("a-z"));
+    // a symbol that would need escapes to be written back is left as written
+    assert_eq!(pd("\\\\\\$0\\ x", &v), None);
+}
+
+/// An atom with an escaped and a plain dollar is Pd's dollar symbol of both (`binbuf_restore` strips the escape
+/// and finds a `$<digit>`), so every `$` expands; one past the arguments stays as written. Pd's results (plibpd,
+/// an abstraction `[pq_dolmix_a 7 8]` and the root): `\\\$0-\$1` is `<$0>-7`, `\$1-\\\$2` is `7-8`,
+/// `\\\$1-\$2-\\\$0` is `7-8-<$0>`, the root's `\$0-\\\$1` is `<$0>-\$1`.
+#[test]
+fn an_escaped_dollar_beside_a_plain_one_expands_with_it() {
+    let v: Vec<String> = ["1002", "7", "8"].iter().map(|s| s.to_string()).collect();
+    assert_eq!(pd("\\\\\\$0-\\$1", &v).as_deref(), Some("1002-7"));
+    assert_eq!(pd("\\$1-\\\\\\$2", &v).as_deref(), Some("7-8"));
+    assert_eq!(
+        pd("\\\\\\$1-\\$2-\\\\\\$0", &v).as_deref(),
+        Some("7-8-1002")
+    );
+    let root = vec!["1001".to_string()];
+    assert_eq!(pd("\\$0-\\\\\\$1", &root).as_deref(), Some("1001-\\$1"));
+}
+
+/// hvcc mode's reading of an escaped dollar is unchanged: hvcc replaces the `\$N` inside it.
+#[test]
+fn hvcc_mode_reads_an_escaped_dollar_as_before() {
+    let v = args11();
+    assert_eq!(
+        resolve_raw("\\\\\\$1-y", &v, HvArg::No, true)
+            .unwrap()
+            .as_deref(),
+        Some("\\\\a-y")
+    );
+}
+
+/// Loaded in the pd modes, an abstraction's escaped-dollar arguments reach the class as Pd's symbols, the box gets
+/// no `dollar-zero-value` warning (no `$0` number is used), and a mixed atom expands.
+#[test]
+fn pd_modes_load_escaped_dollars_unexpanded() {
+    let d = dir(
+        "esc",
+        &[
+            (
+                "root.pd",
+                format!("{}#X obj 0 0 pdse 7 8;\n#X obj 0 30 symbol \\\\\\$1-r;\n", C),
+            ),
+            (
+                "pdse.pd",
+                format!(
+                    "{}#X obj 0 0 symbol \\\\\\$0-x;\n#X obj 0 30 symbol \\\\\\$1-\\$2;\n#X obj 0 60 symbol a\\\\\\$2;\n",
+                    C
+                ),
+            ),
+        ],
+    );
+    for m in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let (p, info) = load(&d, m).unwrap_or_else(|e| panic!("{:?}: {:?}", m, e));
+        let mut s = symbols(&p);
+        s.sort();
+        assert_eq!(s, vec!["$0-x", "$1-r", "7-8", "a$2"], "{:?}", m);
+        assert!(
+            !info.warnings.iter().any(|w| w.contains("`$0` number")),
+            "{:?}: {:?}",
+            m,
+            info.warnings
+        );
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
