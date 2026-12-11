@@ -1,8 +1,9 @@
 //! ELSE's `receiver` and `sender` with creation names lowered at expansion ([`elsenames`]): in the pd modes an
 //! `else/receiver` box (a bare `receiver` only with an ELSE descriptor loaded) becomes a `[pd receiver]` sub-patch
 //! of an `[r]` per name into a `[route bang float symbol]`, an `else/sender` box an `[s]` (or a sub-patch of a `[t a
-//! a]` into two), each name realised against the canvas its depth walks to; a box wired into a receiver or into a
-//! sender's name inlets is refused; hvcc mode is unchanged.
+//! a]` into two), each name realised against the canvas its depth walks to; a receiver given one constant `symbol`
+//! once at load binds that name after every box; any other box wired into a receiver, or into a sender's name
+//! inlets, is refused; hvcc mode is unchanged.
 
 use super::*;
 use crate::pdparse::CompatMode;
@@ -314,7 +315,7 @@ fn local_names_are_one_per_canvas() {
 #[test]
 fn a_box_wired_into_a_receiver_is_refused() {
     let t = format!(
-        "{C}#X msg 0 0 symbol foo;\n#X obj 0 30 else/receiver a;\n#X obj 0 60 print r;\n\
+        "{C}#X msg 0 0 list foo bar;\n#X obj 0 30 else/receiver a;\n#X obj 0 60 print r;\n\
          #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
     );
     let d = dir("rin", &[("root.pd", &t)]);
@@ -437,4 +438,180 @@ fn realize_is_binbuf_realizedollsym() {
     assert_eq!(r("$x$"), "$x$");
     assert_eq!(r("$-1"), "$-1");
     assert_eq!(r("$01"), "1.5");
+}
+
+/// A root patch: `[loadbang] -> [t b b]`, its right outlet into `[symbol foo( -> [<receiver>] -> [print r]`, then
+/// `[r foo] -> [print c]` and `extra` (more boxes, from index 7).
+fn load_set(receiver: &str, extra: &str) -> String {
+    format!(
+        "{C}#X obj 0 0 loadbang;\n#X obj 0 30 t b b;\n#X msg 0 60 symbol foo;\n#X obj 0 90 {receiver};\n\
+         #X obj 0 120 print r;\n#X obj 200 0 r foo;\n#X obj 200 30 print c;\n{extra}#X connect 0 0 1 0;\n\
+         #X connect 1 1 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 5 0 6 0;\n"
+    )
+}
+
+/// The serial (creation order, `Patch::nesting`) of the first node named `n`.
+fn serial(p: &Patch, n: &str) -> usize {
+    let i = p
+        .nodes
+        .iter()
+        .find(|m| name(m) == n)
+        .unwrap_or_else(|| panic!("no `{}` in {:?}", n, names(p)))
+        .index;
+    p.nesting.get(&i).map(|(_, s)| *s).unwrap_or(i)
+}
+
+#[test]
+fn a_symbol_once_at_load_binds_its_name_after_every_box() {
+    let d = dir("fold", &[("root.pd", &load_set("else/receiver a", ""))]);
+    for m in PD_MODES {
+        let p = ok(&d, m);
+        let hop = elsenames::load_bind_hop(0);
+        let mut r = receives(&p);
+        r.sort();
+        assert_eq!(r, vec!["foo", "foo", hop.as_str()], "{:?}", names(&p));
+        assert_eq!(sends(&p), vec![hop.clone()], "{:?}", names(&p));
+        let w = wires(&p);
+        for want in [
+            format!("r foo:0 -> s {}:0", hop),
+            format!("r {}:0 -> route bang float symbol:0", hop),
+            "route bang float symbol:0 -> print r:0".to_string(),
+            "r foo:0 -> print c:0".to_string(),
+        ] {
+            assert!(w.contains(&want), "{:?}: {:?}", want, w);
+        }
+        // the load-time receive is the newest binding of `foo`: after the `[r foo]` the patch makes at creation
+        let mine = p
+            .edges
+            .iter()
+            .find(|e| p.node(e.dst_node).map(name) == Some(format!("s {}", hop)))
+            .map(|e| e.src_node)
+            .expect("the load-time receive");
+        let s = p.nesting.get(&mine).map(|(_, s)| *s).unwrap_or(mine);
+        assert!(s > serial(&p, "print c"), "{:?}", p.nesting);
+        // the symbol message's wire ends at the sub-patch's idle inlet
+        assert!(
+            !w.iter().any(|x| x.starts_with("msg symbol foo")),
+            "{:?}",
+            w
+        );
+    }
+}
+
+#[test]
+fn a_two_name_receiver_set_at_load_binds_the_symbol_alone() {
+    let d = dir("fold2", &[("root.pd", &load_set("else/receiver a b", ""))]);
+    for m in PD_MODES {
+        let p = ok(&d, m);
+        let r = receives(&p);
+        assert!(!r.iter().any(|n| n == "a" || n == "b"), "{:?}", r);
+        assert_eq!(r.iter().filter(|n| *n == "foo").count(), 2, "{:?}", r);
+    }
+}
+
+#[test]
+fn a_local_receiver_set_at_load_takes_its_canvas_prefix() {
+    // two instances, each a `-local` receiver set to `q` at load beside a `-local` sender of `q`
+    let abs = format!(
+        "{C}#X obj 0 0 loadbang;\n#X msg 0 30 symbol q;\n#X obj 0 60 else/receiver -local a;\n\
+         #X obj 0 90 print r;\n#X obj 100 0 else/sender -local q;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 2 0 3 0;\n"
+    );
+    let d = dir(
+        "foldlocal",
+        &[
+            (
+                "root.pd",
+                &format!("{C}#X obj 0 0 pef_l;\n#X obj 0 30 pef_l;\n"),
+            ),
+            ("pef_l.pd", &abs),
+        ],
+    );
+    for m in PD_MODES {
+        let p = ok(&d, m);
+        let w = wires(&p);
+        let mut bound: Vec<String> = (0..2)
+            .map(|k| {
+                let hop = elsenames::load_bind_hop(k);
+                let tail = format!(" -> s {}:0", hop);
+                let x = w
+                    .iter()
+                    .find(|x| x.ends_with(&tail))
+                    .unwrap_or_else(|| panic!("{:?}", w));
+                x.strip_prefix("r ")
+                    .and_then(|x| x.strip_suffix(&format!(":0{}", tail)))
+                    .expect("r <name>")
+                    .to_string()
+            })
+            .collect();
+        bound.sort();
+        let mut s: Vec<String> = sends(&p)
+            .into_iter()
+            .filter(|n| n.starts_with(".x"))
+            .collect();
+        s.sort();
+        assert_eq!(bound, s, "each instance's sender meets its own receiver");
+        assert_ne!(bound[0], bound[1]);
+        assert!(bound.iter().all(|n| n.ends_with("-q")), "{:?}", bound);
+    }
+}
+
+#[test]
+fn a_symbol_set_twice_or_at_run_time_is_refused_as_a_rebind() {
+    // twice: both trigger outlets into the symbol message
+    let twice = format!(
+        "{C}#X obj 0 0 loadbang;\n#X obj 0 30 t b b;\n#X msg 0 60 symbol foo;\n#X obj 0 90 else/receiver a;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 2 0;\n#X connect 2 0 3 0;\n"
+    );
+    // at run time: from a receive
+    let rt = format!(
+        "{C}#X obj 0 0 r go;\n#X msg 0 30 symbol foo;\n#X obj 0 60 else/receiver a;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+    );
+    // two symbols, each once at load
+    let two = format!(
+        "{C}#X obj 0 0 loadbang;\n#X obj 0 30 t b b;\n#X msg 0 60 symbol foo;\n#X msg 100 60 symbol bar;\n\
+         #X obj 0 90 else/receiver a;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 1 3 0;\n\
+         #X connect 2 0 4 0;\n#X connect 3 0 4 0;\n"
+    );
+    for (tag, t) in [("twice", twice), ("rt", rt), ("two", two)] {
+        let d = dir(&format!("rebind_{}", tag), &[("root.pd", &t)]);
+        for m in PD_MODES {
+            let e = refused(&d, m);
+            assert!(
+                e.contains("[else-receiver-rebind]") || e.contains("gets `symbol "),
+                "{}",
+                e
+            );
+            assert!(e.contains("`receiver_proxy_symbol`"), "{}: {}", tag, e);
+            assert_eq!(e.matches("error:").count(), 1, "{}: {}", tag, e);
+        }
+    }
+}
+
+#[test]
+fn a_receiver_fed_another_message_at_load_keeps_its_refusal() {
+    for msg in ["list foo bar", "clear", "bang", "learn", "forget", "symbol"] {
+        let t = format!(
+            "{C}#X obj 0 0 loadbang;\n#X msg 0 30 {msg};\n#X obj 0 60 else/receiver a;\n\
+             #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n"
+        );
+        let d = dir("other", &[("root.pd", &t)]);
+        for m in PD_MODES {
+            let e = refused(&d, m);
+            assert!(e.contains("`receiver_proxy_*`"), "{}: {}", msg, e);
+            assert_eq!(e.matches("error:").count(), 1, "{}: {}", msg, e);
+        }
+    }
+}
+
+#[test]
+fn hvcc_mode_keeps_a_receiver_set_at_load() {
+    let d = dir("foldhv", &[("root.pd", &load_set("else/receiver a", ""))]);
+    let p = ok(&d, CompatMode::Hvcc);
+    assert!(
+        names(&p).iter().any(|n| n == "else/receiver a"),
+        "{:?}",
+        names(&p)
+    );
 }

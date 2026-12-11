@@ -332,7 +332,7 @@ fn every_shape_that_is_not_built_is_refused_by_name() {
                 once(&["*msg 0 0 5", "obj 0 0 v"], &[(2, 0, 3, 1)], m),
                 PD_VALUE_NAME_MSG_REFUSAL,
             ),
-            // a nameless value that may take `zz`, which a send names: its re-bind is seen by `[s zz]`
+            // a nameless value that takes `zz` twice, which a send names: its re-bind is seen by `[s zz]`
             (
                 once(
                     &[
@@ -348,6 +348,7 @@ fn every_shape_that_is_not_built_is_refused_by_name() {
                     &[
                         (2, 0, 3, 1),
                         (4, 0, 3, 0),
+                        (4, 0, 2, 0),
                         (5, 0, 6, 0),
                         (7, 0, 8, 0),
                         (3, 0, 9, 0),

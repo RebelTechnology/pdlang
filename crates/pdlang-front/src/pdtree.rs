@@ -2900,6 +2900,13 @@ struct Expander {
     zero_warned: std::collections::HashSet<(String, usize)>,
 }
 
+thread_local! {
+    /// libpd / pdlang mode: the names ELSE `receiver`s bind at load in the expansion running on this thread
+    /// ([`Expander::else_names`], in file order), each with the box it came from: the root canvas ends with their
+    /// receives ([`elsenames::load_bind_records`]).
+    static LOAD_BINDS: std::cell::RefCell<Vec<(String, Origin)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 impl Expander {
     /// libpd / pdlang mode: the `dollar-zero-value` warning of the `#X obj` record `ri` of `f`, a box of the
     /// vanilla or unknown class `class` whose atoms `zero_at` (by atom index, the class at 4) carry a `$0` number,
@@ -2994,6 +3001,10 @@ impl Expander {
         if let Some(d) = hv_ir_box_mode(f, self.builtin_first) {
             self.errs.push(d.render(&f.path));
             return None;
+        }
+        if is_root {
+            // an earlier expansion this thread refused may have left its own
+            LOAD_BINDS.with(|b| b.borrow_mut().clear());
         }
         self.counter += 1;
         let zero = self.counter;
@@ -3430,6 +3441,23 @@ impl Expander {
                 }
             }
         }
+        let binds = if is_root {
+            LOAD_BINDS.with(|b| std::mem::take(&mut *b.borrow_mut()))
+        } else {
+            Vec::new()
+        };
+        if !binds.is_empty() {
+            // after every box's own record, so each receive is the newest binding of its name (Pd binds it at load)
+            changed = true;
+            let first = f.canvases.first().map(|c| c.items.len()).unwrap_or(0);
+            for (k, (name, origin)) in binds.into_iter().enumerate() {
+                let rec = elsenames::load_bind_records(first + 2 * k, &name, k);
+                for (o, _) in rec.match_indices("#X ") {
+                    origins.push((out.len() + o, origin.clone()));
+                }
+                out.push_str(&rec);
+            }
+        }
         if changed {
             Some(out)
         } else {
@@ -3686,10 +3714,17 @@ impl Expander {
 
     /// libpd / pdlang mode: the record(s) that replace the ELSE `receiver` or `sender` box at record `ri` of `f` (its
     /// atoms resolved in `new_raw`) by vanilla `[r]` / `[s]` boxes of the names it binds or sends to
-    /// ([`elsenames::bound_names`], [`elsenames::receiver_replacement`], [`elsenames::sender_replacement`]); `None`,
-    /// with an error, for a box wired into a receiver or into a sender's name inlets, or a name that is not one plain
-    /// symbol.
-    fn else_names(&mut self, f: &PdFile, ri: usize, new_raw: &[Option<String>]) -> Option<String> {
+    /// ([`elsenames::bound_names`], [`elsenames::receiver_replacement`], [`elsenames::sender_replacement`]); a
+    /// receiver whose one input is a constant `symbol` once at load ([`elsenames::load_symbol_into`]) binds that name
+    /// at load instead ([`elsenames::receiver_fold_replacement`], the receive [`LOAD_BINDS`] adds at the root's end).
+    /// `None`, with an error, for any other box wired into a receiver, a box wired into a sender's name inlets, or a
+    /// name that is not one plain symbol.
+    fn else_names(
+        &mut self,
+        f: &Rc<PdFile>,
+        ri: usize,
+        new_raw: &[Option<String>],
+    ) -> Option<String> {
         let r = &f.records[ri];
         let src = f.src.as_bytes();
         let text = |k: usize| {
@@ -3703,7 +3738,12 @@ impl Expander {
         let mut ok = true;
         let canvas = r.canvas.and_then(|c| f.canvases.get(c));
         let me = canvas.and_then(|c| c.items.iter().find(|it| it.rec == ri));
-        if let (Some(c), Some(me)) = (canvas, me) {
+        // a receiver whose one input is a constant `symbol` once at load binds that name then ([`elsenames`]'s fold)
+        let fold = match (canvas, me) {
+            (Some(c), Some(me)) if receiver => elsenames::load_symbol_into(c, me.ordinal),
+            _ => None,
+        };
+        if let (Some(c), Some(me), None) = (canvas, me, &fold) {
             for k in c.connects.iter().filter(|k| k.dst == me.ordinal) {
                 if !receiver && k.inlet == 0 {
                     continue;
@@ -3713,7 +3753,17 @@ impl Expander {
                     .get(k.src)
                     .map(|s| item_text(f, s))
                     .unwrap_or_default();
-                let msg = if receiver {
+                let sym = c.items.get(k.src).and_then(elsenames::symbol_msg);
+                let msg = if let (true, Some(s)) = (receiver, &sym) {
+                    format!(
+                        "`{}` gets `symbol {}` from outlet {} of `{}`, which is not its one input firing once at \
+                         load: pdlang lowers ELSE's `receiver` fed a `symbol` only when one constant `symbol` \
+                         message reaches it once, from a `loadbang` (through `trigger`s), so it binds that name at \
+                         load; a name set more than once, or while the patch runs, re-binds it (ELSE's receiver.c \
+                         `receiver_proxy_symbol`), which is not modelled",
+                        class, s, k.outlet, from
+                    )
+                } else if receiver {
                     format!(
                         "`{}` gets messages from outlet {} of `{}`: pdlang lowers ELSE's `receiver` only with its \
                          names as creation arguments and nothing wired into it; a message into it binds other names, \
@@ -3729,7 +3779,9 @@ impl Expander {
                         class, k.inlet, k.outlet, from
                     )
                 };
-                let code = if receiver {
+                let code = if receiver && sym.is_some() {
+                    "else-receiver-rebind"
+                } else if receiver {
                     "else-receiver-input"
                 } else {
                     "else-sender-name"
@@ -3761,7 +3813,12 @@ impl Expander {
                 }
             }
         }
-        let creation = elsenames::creation(&atoms);
+        let mut creation = elsenames::creation(&atoms);
+        if let Some(s) = &fold {
+            // `receiver_proxy_symbol`: the creation names are unbound and the symbol bound alone, realised and
+            // prefixed as a creation name is
+            creation.names = vec![s.clone()];
+        }
         let names = elsenames::bound_names(
             &creation,
             &elseargs::instance_frames(),
@@ -3788,6 +3845,19 @@ impl Expander {
         }
         if !ok {
             return None;
+        }
+        if let (Some(_), [name]) = (&fold, names.as_slice()) {
+            let origin = Origin {
+                file: f.clone(),
+                rec: ri,
+                chain: self.chain.clone(),
+            };
+            let k = LOAD_BINDS.with(|b| {
+                let mut b = b.borrow_mut();
+                b.push((name.clone(), origin));
+                b.len() - 1
+            });
+            return Some(elsenames::receiver_fold_replacement(&text(2), &text(3), k));
         }
         Some(if receiver {
             elsenames::receiver_replacement(&text(2), &text(3), &names)

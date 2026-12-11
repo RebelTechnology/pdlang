@@ -2872,6 +2872,13 @@ pub(super) fn pd_bind_serial(patch: &Patch, i: usize) -> usize {
     patch.nesting.get(&i).map(|(_, s)| *s).unwrap_or(i)
 }
 
+/// The [`pd_bind_serial`] of the `k`-th binding made at load rather than at creation (a name a nameless `value` takes
+/// once at load, symvals.rs `pd_value_folds`): after every box's creation, so first in its name's bus. A generated
+/// node carries it as its body's serial (the `GUI_GEN_TAG` form [`pd_bind_serial`] reads).
+pub(super) fn pd_load_bind_serial(k: usize) -> usize {
+    (usize::MAX >> 2) + k
+}
+
 /// The place in Pd's creation order (as [`pd_bind_serial`]) where table `name` binds its name, for the libpd /
 /// pdlang bus order of a message sent to a name that a table and `receive` boxes share (docs/DESIGN-control-runtime.md,
 /// "A name bound by a table and receives"). A `table NAME` / `array define NAME` box binds when it is created
