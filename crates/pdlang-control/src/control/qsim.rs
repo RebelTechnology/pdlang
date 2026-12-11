@@ -3234,6 +3234,10 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && super::dollsym::is_else_dollsym(n) {
             return self.pd_else_dollsym_q(node, n, msg, out, depth);
         }
+        // libpd / pdlang mode's ELSE `format` over finite input sets (elseformat.rs).
+        if self.p.compat.follows_pd() && super::elseformat::is_else_format(n) {
+            return self.pd_else_format_q(node, n, inlet, msg, out, depth);
+        }
         // libpd / pdlang mode's `makefilename` over finite input sets (x_connective.c; symvals/makefilename.rs).
         if self.p.compat.follows_pd() && super::symvals::makefilename::is_pd_mkfn_box(n) {
             return self.pd_mkfn_q(node, n, inlet, msg, out, depth);

@@ -59,6 +59,7 @@ use boxindex::XRecord;
 pub mod elseargs;
 pub mod elsedefault;
 pub mod elsedollsym;
+pub mod elseformat;
 pub mod elsenames;
 pub mod elsevar;
 /// Where the lowering's nodes are in the user's files.
@@ -3307,6 +3308,19 @@ impl Expander {
                     && elsedollsym::is_dollsym_class(&class)
                 {
                     replaced = self.else_dollsym(f, ri, &new_raw);
+                } else if found.is_none()
+                    && self.builtin_first
+                    && class != elseformat::FORMAT_CLASS
+                    && elseformat::is_format_class(&class)
+                {
+                    // the bare `format` with ELSE loaded: spelt as the control layer lowers it
+                    let text = |k: usize| {
+                        new_raw[k]
+                            .clone()
+                            .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+                    };
+                    let args: Vec<String> = (5..r.atoms.len()).map(text).collect();
+                    replaced = Some(elseformat::replacement(&text(2), &text(3), &args));
                 } else if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {

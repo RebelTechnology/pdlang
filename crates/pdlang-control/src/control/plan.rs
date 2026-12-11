@@ -435,6 +435,10 @@ impl ControlPlan {
             {
                 return Err(cerr(n, why));
             }
+            // And an ELSE `format` whose argument or format is refused.
+            if let Some((n, why)) = super::elseformat::pd_format_shape_refusal(&patch.nodes) {
+                return Err(cerr(n, why));
+            }
         }
         // A libpd / pdlang-mode patch whose `tabwrite~` takes messages goes to the
         // run-time queue on every control route (a loadbang chain is folded at load there, a `metro` / host receive
@@ -589,6 +593,10 @@ impl ControlPlan {
                 .iter()
                 .any(super::symvals::makefilename::is_pd_mkfn_box)
         {
+            return tabw_queue_plan(patch);
+        }
+        // And one with an ELSE `format`, for the same reason (elseformat.rs).
+        if patch.compat.follows_pd() && patch.nodes.iter().any(super::elseformat::is_else_format) {
             return tabw_queue_plan(patch);
         }
         // So does one with a send-name switch (a nameless `send` with a connected right inlet, a `;` target `$k`, a

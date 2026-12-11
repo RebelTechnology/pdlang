@@ -648,7 +648,7 @@ pub(crate) fn box_format(n: &Node) -> Result<MkFmt, &'static str> {
 /// (src/m_binbuf.c) take its escapes off, so `a\;%d` and `a\\\;%d` are `a;%d` and `a\\%d` is `a%d`
 /// ([`pdlang_front::pdlex::restore_raw`]), and `\\\$0-%d` is the plain `$0-%d`. A text that restores to a dollar
 /// symbol (`\$1-%d`, the front end's spelling of an unexpanded dollar) is kept as it is.
-fn loaded_format(s: &str) -> String {
+pub(crate) fn loaded_format(s: &str) -> String {
     use pdlang_front::pdlex::{restore_raw, Restored};
     match restore_raw(s) {
         Some(Restored::Symbol(r)) if s.contains('\\') => r,
@@ -684,7 +684,7 @@ fn escapes(s: &str) -> usize {
 /// Does Pd's `print` cut `s`? `atom_string` writes a quoted symbol into `MAXPDSTRING - 2` bytes (src/m_atom.c:96-106).
 /// A quoted text of exactly that length, which Pd writes whole, counts too: the queue's quoting
 /// ([`super::super::print_sym_text`]) leaves such a text unquoted.
-fn print_cut(s: &str) -> bool {
+pub(crate) fn print_cut(s: &str) -> bool {
     let e = escapes(s);
     e > 0 && s.len() + e >= MAXPDSTRING - 2
 }
@@ -692,13 +692,15 @@ fn print_cut(s: &str) -> bool {
 /// The kinds of run-time input the analysis bounds: a float (into an integer conversion), an id (into `%s`), or the
 /// id that names a send's target (the send-name switches of symvals.rs: part `k` of a message box's `;` parts, 0 for
 /// a `send` or a `value`), or the run-time argument a message box's dollar symbol is realised from (dollsym.rs: atom
-/// `a` of the box's message `m`).
+/// `a` of the box's message `m`), or an input of ELSE's `format` (elseformat.rs: slot `k`'s run-time float, 0, or
+/// symbol, 1, the id its cell holds, 2, and the box's output id, 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum MkKind {
     F,
     Id,
     Name(u16),
     DollSym(u16, u16),
+    Fmt(u16, u8),
 }
 
 /// The intervals of each box's run-time inputs, from the last probe generation ([`mkfn_domains`]).

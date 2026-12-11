@@ -968,7 +968,8 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 /// lowering reads it as `<class>`. So are ELSE's `args`, `default`, `var`, `canvas.edit`, `receiver` and `sender`
 /// (`else/args`, ..., or the bare name with an ELSE descriptor loaded), which the loader replaces with vanilla boxes
 /// (`pdtree::elseargs`, `pdtree::elsedefault`, `pdtree::elsevar`, `pdtree::elsenames`), ELSE's `dollsym`, which
-/// the loader rewrites with its canvas environment for the control layer (`pdtree::elsedollsym`), and ELSE's `sr~`,
+/// the loader rewrites with its canvas environment for the control layer (`pdtree::elsedollsym`), ELSE's `format`,
+/// which the control layer lowers (`pdtree::elseformat`), and ELSE's `sr~`,
 /// `nyquist~`, `message` and `click`, spelt the same way, which the desugaring replaces or drops
 /// (`pdtree::elseargs::else_init_class`).
 ///
@@ -1001,6 +1002,7 @@ fn class_diagnostics(
                 || pdtree::elsenames::is_receiver_class(&u.class)
                 || pdtree::elsenames::is_sender_class(&u.class)
                 || pdtree::elsedollsym::is_dollsym_class(&u.class)
+                || pdtree::elseformat::is_format_class(&u.class)
                 || pdtree::elseargs::else_init_class(&u.class).is_some()))
         })
         .map(|u| {
