@@ -690,7 +690,7 @@ The libm names come from newlib's libm (`-lm`), not from `-fmath=host`: eight of
 one; an `avg~` or `lrshift~` patch links none of it.
 
 **What the `avg~` link pulls in.** With `--gc-sections` the library's functions that call a soft-double helper in the
-`avg~` image are `pdlang_ext_start` and `pdlang_ext_new_floats`: one `__aeabi_d2f` each (the sample rate and the creation
+`avg~` image are the start (then `pdlang_ext_start`, now `pdlang_ext_start_block`) and `pdlang_ext_new_floats`: one `__aeabi_d2f` each (the sample rate and the creation
 arguments arrive as `double`), run once at init. The `avg~` link adds no helper symbol to the baseline's, whose own object
 (`-fprecision=single` keeps the double time of the queue, section 9.3) and the host's `vfprintf` already hold every helper
 symbol the `avg~` image has (27, counting the `__muldf3` / `__aeabi_dmul` aliases).
@@ -749,13 +749,14 @@ the 64-bit host's struct; on Cortex-M it is no larger (its pointers are 4 B).
 | 8,192 / 3,072 | 27,268 | 680 | 48,616 | 45,712 | 5,356 |
 | 4,096 / 2,048 | 27,268 | 680 | 43,496 | 40,592 | 10,476 |
 | 16 / 64 (the `avg~` patch's use) | 27,204 | 680 | 37,432 | 34,528 | 16,604 |
-| `--pools-from` the patch's header: 16 / 64, 1 class of 2 methods, 1 instance, 1 let, 1 signal, 1 clock | 26,884 | 680 | 6,088 | 3,184 | 48,268 |
+| the patch's own pools (then `--pools-from` its header; now its `externals` block): 16 / 64, 1 class of 2 methods, 1 instance, 1 let, 1 signal, 1 clock | 26,884 | 680 | 6,088 | 3,184 | 48,268 |
 
 The host here is smaller than OwlProgram's (the operator's 8 KB / 4 KB heap builds left 3,400 / 8,520 B), so on the device each
 figure is lower by that difference, about 2 KB. With only the heap and the object pool at the patch's use the runtime's state is
 still 34,528 B: the tables sized for the compiler's limits (32 classes of 16 methods, 32 instances with their signal records and
 chains, 64 inlets and outlets). The last row is the runtime built for the patch (`externals/build.sh arm <out> --extrt-only
---pools-from p.h`, the pools the header `-emit-header` wrote for it give, docs/DESIGN-externals.md 1.1a): every table at the
+--pools-from p.h` as the library was then built; today the compiler sizes the same tables in the patch's `externals` block,
+docs/DESIGN-externals.md 1.1a, and `--pools-from` is a usage error): every table at the
 patch's count, the symbols (128 / 1,024) and the chain (24 words) at the arm values; natively the same patch renders the same
 checksum with that runtime as with the default one, `pdlang_ext_failed()` 0.
 

@@ -6,32 +6,36 @@
 //! are `unit.rs`'s. Its body is not emitted IR but the external's own `perform` routine, run by the externals runtime
 //! (`externals/extrt/extrt.c`) over the unit's `unit<K>_in<E>` / `unit<K>_out<P>` vectors. The module only calls the
 //! runtime's host entries and the external's `setup` function, none of them defined in it: the host links
-//! `extrt.c` and the external's C. The `pdlang_ext_*` names belong to the runtime, so `--symbol-prefix` does not touch
-//! them.
+//! `extrt.c` and the external's C. The `pdlang_ext_*` and `pdlang_extrt_*` names belong to the runtime, so
+//! `--symbol-prefix` does not touch them; it prefixes the three host entries the module defines over the runtime's
+//! (`pdlang_ext_set_print(ctx, ..)`, `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`: [`emit_init`]).
 //!
 //! `pdlang_init` makes the instances of every external box of the patch, units and control classes alike, in the order
 //! of their boxes' node indices (the runtime numbers them as they are created: that number is
 //! [`UnitInst::ext_inst`](super::UnitInst) and the `inst` of a queue `ExtCall`):
 //!
 //! ```text
-//! pdlang_extrt_abi_2()                       does nothing: the runtime's ABI version, so a runtime of another fails the link
-//! pdlang_ext_start_block(block, bytes, &counts, sr)   a fresh runtime at the ctx's sample rate, 64-sample blocks, its
-//!                                            state in the ctx's `externals` block (the render ABI: the module's
-//!                                            `ext.block` array of the same size)
-//! pdlang_ext_setup(<class>_setup)            once per class, in the order the instances first use them
-//! pdlang_ext_heap(mem, bytes)                per instance with a heap, right before its creation: its own heap, a block
+//! pdlang_extrt_abi_3()                       does nothing: the runtime's ABI version, so a runtime of another fails the link
+//! pdlang_ext_start_block(block, bytes, &counts, sr, ctx)   a fresh runtime at the ctx's sample rate, 64-sample blocks,
+//!                                            its state in the ctx's `externals` block (the render ABI: the module's
+//!                                            `ext.block` array of the same size, and no ctx)
+//! pdlang_ext_setup(block, <class>_setup)     once per class, in the order the instances first use them
+//! pdlang_ext_heap(block, mem, bytes)         per instance with a heap, right before its creation: its own heap, a block
 //!                                            `externals <class> <k> heap` from 1 KiB (the render ABI: an `ext.heap<k>`
 //!                                            array), else NULL, the next bytes of the externals block's heap table
-//! pdlang_ext_new_floats(class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
-//! pdlang_ext_dsp(inst, vecs, nvecs)          per unit: its signal vectors (inputs first, then outputs)
+//! pdlang_ext_new_floats(block, class, n, args, in_lets, out_lets)   per instance: the box's constant creation arguments
+//! pdlang_ext_dsp(block, inst, vecs, nvecs)   per unit: its signal vectors (inputs first, then outputs)
 //! ```
 //!
-//! and `pdlang_process` calls `pdlang_ext_perform(inst)` once per tick where an emitted body would run. A unit with no
+//! and `pdlang_process` calls `pdlang_ext_perform(block, inst)` once per tick where an emitted body would run. Every
+//! call after the start passes the ctx's `externals` block ([`ext_block_in`]: the block's base pointer, which the
+//! module's private `ext.state(ctx)` loads from the hot block; the render ABI's `ext.block`), and the runtime runs the
+//! call on that block's state, so ctxs of any patches run in one process. A unit with no
 //! signal outlet (`avg~`) is a sink: no tree reads it, so `bgm_feedback_close` (`lower/build.rs`) adds it to the units
 //! itself and it runs once per tick in Pd's DSP order whether or not anything reads it. The let kinds
 //! passed to `pdlang_ext_new_floats` are the descriptor's: an external whose lets differ is inert (its outputs stay
 //! zero). The runtime keeps the vector addresses `pdlang_ext_dsp` was given, so the ctx must not move after
-//! `pdlang_init`, and every later call runs on the state the last start set: a process holds one ctx with externals.
+//! `pdlang_init`.
 //!
 //! Messages into a unit's inlets are decided before the walk ([`ext_unit_inlets`]): a float into a signal inlet is the
 //! inlet's constant signal; a message that is not a float into the main inlet, and any message into a control inlet, is

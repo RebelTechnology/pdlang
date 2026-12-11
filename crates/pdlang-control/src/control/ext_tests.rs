@@ -1116,7 +1116,7 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
 
 /// The externals block's counts take the pools and the target library's symbol, character and chain counts, and its
 /// size is the runtime's `extrt_block_bytes` of them: `lrshift~` and `bob~` (tests/patches/externals/p250_e_lrshiftbob.pd)
-/// on thumbv7em is 4,272 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E5, measured"); its native and
+/// on thumbv7em is 4,288 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E6, measured"); its native and
 /// wasm32 sizes are the runtime's of the same counts (`make -C tests extlib` compares all three); an empty table adds
 /// no padding past the header.
 #[test]

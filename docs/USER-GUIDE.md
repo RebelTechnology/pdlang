@@ -339,9 +339,9 @@ for the target, and leaves it out), and runs in the build container: `ci/contain
 The header of a patch with externals has a comment block that names each class and its setup symbol and says which library
 to link, and declares the `pdlang_ext_*` entry points and setup functions the object imports (they stay out of `pdlang.h`:
 only a patch with externals links that library); a patch without externals gets no such block.
-The object also imports `pdlang_extrt_abi_2`, which only a runtime of the compiler's own entry-point version defines:
+The object also imports `pdlang_extrt_abi_3`, which only a runtime of the compiler's own entry-point version defines:
 build the library from the pdlang checkout of the compiler, since a library whose runtime has another version fails the
-link with `undefined reference to pdlang_extrt_abi_2` (a patch without externals does not reference it).
+link with `undefined reference to pdlang_extrt_abi_3` (a patch without externals does not reference it).
 
 Link the library after the object, with your host as in the previous section. The patch is compiled for the same target:
 
@@ -376,7 +376,7 @@ made but not run. Measured sizes and the soft-double calls the library makes on 
 What a host must know:
 
 - **The runtime's state is a block of the ctx.** A patch with externals has a block named `externals` in its block table,
-  sized for its external boxes (a few KB: 4,272 B for `lrshift~` and `bob~` on thumbv7em, 15,008 B natively; 3,824 B on
+  sized for its external boxes (a few KB: 4,288 B for `lrshift~` and `bob~` on thumbv7em, 15,024 B natively; 3,840 B on
   thumbv7em for ELSE's `comb.rev~`), which the host allocates like any other block (or which `pdlang_ctx_size()` includes
   in the flat form), and `pdlang_init` starts the runtime on it. The header gives its index, `PDLANG_EXT_BLOCK`
   ([STATE-ABI.md](STATE-ABI.md) "C externals as units").
@@ -397,29 +397,34 @@ What a host must know:
 
   The header lists these blocks with their indices (`PDLANG_EXT_HEAP_BLOCKS` and a comment line each). A box allocates
   only from its own heap: one box cannot fill another's.
-- **One ctx with externals per process.** The runtime keeps one current state, the block the last `pdlang_init` started it
-  on, and it keeps the addresses of the vectors it was given: two ctxs with externals (two patches, or one patch twice)
-  cannot run at once, and the ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) "C externals
-  as units"). A patch without externals has no such limit.
+- **Many ctxs with externals in one process.** Each ctx keeps the runtime's state in its own `externals` block, which the
+  object passes on every runtime call, so two patches (each compiled with its own `--symbol-prefix`), or one patch twice,
+  run in one program side by side, each ctx rendering what it renders alone. One ctx takes one call at a time; on native
+  two ctxs may run on two threads at once (the runtime's pointer to the running state is thread-local), but not their
+  `pdlang_init` calls (the classes' setups share the process). The runtime keeps the addresses of the vectors it was
+  given, so a ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) lifetime rule 5 and "C
+  externals as units").
 - **`pdlang_process` takes whole ticks.** A patch with a signal external is processed in multiples of 64 frames; any other
   `n` writes nothing (the example host's 64-frame blocks are fine; a host with 480-frame blocks must stage them).
 - **A class that posts inside a message reaches the host's print hook.** A post made while a message runs (`choice` posts
   when its heap is full) goes to `pdlang_host_print` with the label `pdlang_post`; the object then imports it (the
   generated header declares it), so a host must define it whenever a class can post.
-- **What fails in `pdlang_init` reaches the runtime's print hook, which the host sets first.** A box whose class the library
+- **What fails in `pdlang_init` reaches the ctx's print hook, which the host sets first.** A box whose class the library
   lacks, whose lets differ from its descriptor, or whose constructor outgrows the runtime's object pool or heap is left inert
   (it does nothing, its outputs stay zero) while the rest of the patch runs; `pdlang_init` returns nothing about it. Those
-  posts are made outside any message, so they reach only the hook the host gives `pdlang_ext_set_print` before
-  `pdlang_init` (without it they are dropped); after `pdlang_init`, `pdlang_ext_failed()` is the number of failures (0: every
-  external box runs) and `pdlang_ext_inert(k)` is 1 for an inert box `k` (the external boxes numbered from 0 in node order).
-  The header `-emit-header` writes for a patch with externals declares all three:
+  posts are made outside any message, so they reach only the hook the host gives `pdlang_ext_set_print(ctx, ...)` before
+  `pdlang_init` (kept for that ctx's address; without it they are dropped); after `pdlang_init`, `pdlang_ext_failed(ctx)` is
+  the number of that ctx's failures (0: every external box runs; another ctx's failures are not counted) and
+  `pdlang_ext_inert(ctx, k)` is 1 for an inert box `k` (the external boxes numbered from 0 in node order). The object
+  defines the three (`<id>pdlang_ext_failed` and so on under `--symbol-prefix=<id>`) and the header `-emit-header` writes for
+  a patch with externals declares them:
 
   ```c
   static void extrt_post(void *ud, int level, const char *line) { (void)ud; (void)level; fprintf(stderr, "%s\n", line); }
   ...
-  pdlang_ext_set_print(extrt_post, NULL);   /* before pdlang_init */
+  pdlang_ext_set_print(ctx, extrt_post, NULL);   /* before pdlang_init */
   pdlang_init(ctx, sr);
-  if (pdlang_ext_failed()) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed());
+  if (pdlang_ext_failed(ctx)) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed(ctx));
   ```
 - **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
   stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers).
