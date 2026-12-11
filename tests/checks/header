@@ -28,6 +28,11 @@ setups = sorted(s for s in open(base + ".undef").read().split() if s.endswith("_
 if not setups:
     _dsp.result(name, row, False, f"the object imports no <class>_setup ({base}.undef): no C external to name")
 abi = sorted(s for s in open(base + ".undef").read().split() if s.startswith("pdlang_extrt_abi_"))
+if not abi:
+    # an object pdlang linked the runtime into defines its ABI symbol
+    nm = subprocess.run(["nm", "--defined-only", base + ".o"], capture_output=True, text=True)
+    abi = sorted(w[-1] for w in (ln.split() for ln in nm.stdout.splitlines()) if w and
+                 w[-1].startswith("pdlang_extrt_abi_"))
 if len(abi) != 1:
     _dsp.result(name, row, False, f"the object imports {len(abi)} runtime ABI symbols ({base}.undef: {abi}), not one")
 text = open(base + ".h").read()

@@ -1356,10 +1356,11 @@ fn emit_all(
             staged.push(s);
             match (o.action, o.emit_llvm) {
                 // A thumbv7em object takes `-fsample-unroll=` (the mid-end's sample-loop limit):
-                // `stamp` builds the TargetMachine `compile::emit_object` would.
+                // `stamp` builds the TargetMachine `compile::emit_object` would, and
+                // `compile::write_object` links the externals runtime in as that does.
                 (Action::Object, false) if o.target == Target::Arm => {
                     let tm = stamp(module, o.target, cpu, opt, unroll)?;
-                    tm.write_to_file(module, FileType::Object, &tmp)
+                    compile::write_object(module, &tm, &tmp)
                         .map_err(|e| format!("could not generate code: {}", e))?
                 }
                 (Action::Object, false) => {

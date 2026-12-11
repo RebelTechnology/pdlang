@@ -241,13 +241,15 @@ fi
 # so both sides run one build of the same C; any other with -O2.
 undef=$($nm -u "$base.o" | awk '{print $NF}')
 printf '%s\n' "$undef" | sort -u > "$base.undef"
+# an object pdlang linked the externals runtime into defines it (its `pdlang_extrt_abi_<N>`) and imports no pdlang_ext_*
+embedded=$($nm --defined-only "$base.o" | awk '$NF ~ /^pdlang_extrt_abi_/ { print $NF }')
 ext=
 if [ -n "$FMATH_HOST" ]; then
   ext=$FMATH_HOST
 fi
 if [ -n "$EXT_LIB" ]; then
   ext="$ext $EXT_LIB $extlink"
-elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
+elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   # The runtime's wasm32 and thumbv7em builds take their own flags (externals/build.sh: setjmp through wasm exception
   # handling; the device's stdio-free formatter and pools): such a row links externals/build.sh's library (EXT_LIB),
   # and an hvcc-golden row's, the other rows built for those targets, hosts none (hvcc refuses C externals).
@@ -255,9 +257,11 @@ elif printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     echo "render.sh: $pd: a C external (pdlang_ext_*) is linked for the native target only, not $target, without EXT_LIB" >&2
     exit 1
   fi
-  # shellcheck disable=SC2086
-  $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/extrt/extrt.c" -o "$base.extrt.o" || exit 1
-  ext="$ext $base.extrt.o"
+  if [ -z "$embedded" ]; then
+    # shellcheck disable=SC2086
+    $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/extrt/extrt.c" -o "$base.extrt.o" || exit 1
+    ext="$ext $base.extrt.o"
+  fi
   inc=
   for d in $ORACLE_INC; do
     inc="$inc -I $d"
