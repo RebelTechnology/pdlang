@@ -234,9 +234,11 @@ always matches the object it describes.
    `externals` block and makes it the current state for the call. That pointer is
    thread-local in the native runtime, so two such ctxs may run on two threads at once;
    the wasm32 and Cortex-M runtimes keep one plain pointer (one thread). Their
-   `pdlang_init` calls must not run at once on two threads: the classes' setups run
-   there, and the setup pool, the classes' own statics and the print hook table are
-   the process's.
+   `pdlang_init` and `pdlang_ext_set_print` calls must not run at once on two threads
+   (nor while another ctx runs): the classes' setups run in `pdlang_init`, and the setup
+   pool, the classes' own statics and the print hook table (16 ctxs) are the process's.
+   A class whose method keeps a run-time value in a static (cyclone's `scale`) shares
+   it between threads (docs/DESIGN-extrt-host.md "Threads and many ctxs, measured").
 
 ## Ctx layout (pdlang-private; hosts must not read or write it)
 

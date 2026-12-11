@@ -412,7 +412,8 @@ done
 ok "four ctxs of three objects carrying the runtime (ABI $abi; a_, b_, unprefixed twice), linked with the classes alone and no runtime library, define gensym once and in one process render each as alone, bit for bit; a refused state's failure is its own"
 
 # 8b. The same program's `threads`: two ctxs of p250_e_lrshiftbob (unprefixed) and one of p259g_two_boxes (b_), each
-# started on the main thread, then rendered on three threads at once: each equals its patch's alone render bit for bit.
+# started on the main thread, then rendered on three threads at once, 8 rounds each from a new pdlang_init: each round
+# renders what the first did, and the first equals its patch's alone render bit for bit.
 mkdir -p "$t2/thr"
 "$t2/test_extrt_two" threads "$t2/thr" > "$t2/threads.log" 2>&1 \
   || { cat "$t2/threads.log"; fail "test_extrt_two threads: a ctx rendered on a thread of its own failed, posted, went inert or was silent ($t2/threads.log)"; }

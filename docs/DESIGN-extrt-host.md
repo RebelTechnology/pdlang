@@ -206,8 +206,8 @@ state of 1.3 plus at most 64 B (p1 4,224 B, p2 36,384 B, p3 5,744 B, p4 771,856 
   `ext.rs`): `extrt_layout` mirrored in Rust with each record's size and alignment per target, measured with `sizeof` and
   the runtime's `ALIGN_OF` (LP64 on x86-64: header 288 B, clock 48, class 104, method 24, instance 88, signal 72, fill and
   chain word 8, symbol 24, inlet 64, outlet 32, all 8-aligned; wasm32 and thumbv7em agree record for record: 192, 40, 64,
-  16, 64, 48, 4, 4, 12, 36, 20, the header and the clock 8-aligned, the rest 4). aarch64 is taken to be x86-64's (both
-  LP64); the image has no aarch64 host to measure it on. The counts (`ExtClass::extrt_counts`) are `extrt_pools`'s eight and
+  16, 64, 48, 4, 4, 12, 36, 20, the header and the clock 8-aligned, the rest 4). aarch64 is x86-64's (both LP64),
+  measured by a cross-compile with no aarch64 host ("Threads and many ctxs, measured"). The counts (`ExtClass::extrt_counts`) are `extrt_pools`'s eight and
   the target library's symbol, character and chain counts (256, 4,096, 160 native and wasm32; build.sh's arm 128, 1,024,
   24), a constant of the module (`[11 x i32]`, private: lifetime rule 1 forbids a global that changes, not a constant).
   `pdlang_init_blocks` calls `pdlang_ext_start_block(block, bytes, &counts, sr)` where it called `pdlang_ext_start(sr)`;
@@ -746,3 +746,60 @@ native, wasm32 and arm): `libpdlang_ext.a` `pd_lrshift~.o pd_bob~.o pd_choice.o`
   of which 4 wasm32 renders, 4 thumbv7em links, 12 C externals library rows, ...)`. `cyclone-ext`: PASS, `check: 2956
   passed, 0 failed, 0 missing (1478 rows, ..., 6 C externals library rows, ...)`. `else-ext`: PASS, `check: 1230 passed,
   0 failed, 0 missing (625 rows, ..., 9 C externals library rows, ...)`. `plibpd-gate`: PASS in both pd modes.
+
+### Threads and many ctxs, measured
+
+What E6 left to the host: two ctxs on two threads, the classes' statics, the hook table's cap and the records on aarch64.
+No compiler change: the runtime, the IR and every mode's output are as before.
+
+- **Three ctxs on three threads.** `externals/test_extrt_two.c threads` (`make -C tests extlib`, check 8b) starts, on the
+  main thread, two ctxs of `p250_e_lrshiftbob` (unprefixed) and one of `p259g_two_boxes` (`b_`), then renders each on a
+  thread of its own (pthreads), the three released at once by a barrier, 750 blocks of 64 frames; it does so 8 times,
+  each round from a new `pdlang_init` of the three on the main thread, and checks that every round renders what the
+  first did. Each ctx's first round equals its patch's alone render bit for bit (`extlib: ctx p2 on its own thread
+  equals p alone, 384000 B`), no ctx posts, fails or has an inert box. The same program on a runtime whose current pointer
+  is a plain static (objects built `-fextrt=external`, `extrt.c` compiled `-D__thread=`) crashed in each of 50 runs (49
+  `Segmentation fault`, 1 `Bus error`), while the same link with the runtime as built passed all 50, each render equal to
+  alone. With one round instead of 8 the plain pointer failed 15 runs of 20 and with a barrier before every block 22 of
+  50: one round need not show it. The calls that must stay on one thread at a time are those that touch what the process
+  shares: every `pdlang_init` (the setups, the setup pool `K`, the classes' statics) and `pdlang_ext_set_print` (the hook
+  table, which has no lock). A host sets the hooks and runs every `pdlang_init` before its threads start, as the test does.
+- **The classes' statics.** Every file-scope and function-scope variable of the source of each class pdlang-cyclone
+  (65 descriptors) and pdlang-else (247) describe, of the local headers it includes and of the manifest's `shared`
+  sources, with each function that names it, classified by the class's setup (the manifest's setup and any `*setup`
+  alias), the newmethods a setup passes to `class_new`, and every other function (run time). The grep that finds them,
+  per repository: `grep -rnE '^[[:space:]]*static[[:space:]]' src | grep -vE '^[^:]*:[0-9]*:[[:space:]]*static[^=;(]*[(][^*]'`
+  (72 lines in pdlang-cyclone's `src/`, 259 in pdlang-else's, none inside a function); non-static file-scope variables
+  are 5 more class pointers in pdlang-else (`peak~`, `rms~`, `vu~`, `xmod2~`, `giga.rev~`). The vendored sources are
+  read, not modified (pdlang-cyclone fecb1bd, pdlang-else aa44783). A class pointer or a symbol a setup caches and only
+  the setup or the constructor reads is not listed: the constructor runs in the `pdlang_init` that has just run that
+  setup, so it reads its own ctx's (pdlang-cyclone: 65 class pointers, and `onepole~` and `svf~`'s `ps_hz`, `ps_linear`,
+  `ps_radians`, read by their constructors; pdlang-else: 247 class pointers). The variables a run-time function reads,
+  or that the process shares in a way that reaches two ctxs:
+
+  | Class (repository) | Static | Read or written | Two ctxs |
+  |---|---|---|---|
+  | `scale` (pdlang-cyclone, `src/control/scale.c`) | `ptrtoscaling`, a function pointer | written by `check` (called by `scale_list` and `scale_classic`) from the instance's own mode; read by `scale_list` right after its `check` | on one thread none: each call sets it right before it reads it. On two threads at once a data race: one ctx's `scale` may scale with another's mode. Not setup-cached |
+  | 24 classes of pdlang-else calling `random_get_id` in their constructor (`brown~`, `chance`, `dust~`, `lfnoise~`, `moog~`, `pink~`, `rand.f`, `rand.i~`, `stepnoise~`, `white~`, ...) (`src/shared/random.c`) | `instance_number`, a counter | incremented by each constructor; the id seeds the instance (`get_seed`: an argument, else `time(NULL) * id`) | none: a class's `time` reads 0 (`pdlang_ext_time`), so an unseeded instance's seed is 0 whatever its id, as in its alone render; the counter moves in `pdlang_init` only, which runs on one thread |
+  | 36 classes of pdlang-else calling `init_sine_table`, `init_cosine_table`, `init_gauss_table`, `init_parabolic_table`, `init_sinsqr_table` or `init_fade_tables` in their setup (`src/shared/buffer.c`) | `sintable`, `costable`, `gausstable`, `partable`, `sinsqrtable`, `fadetables` and the six `tab_fade_*` | written once, by the first setup (each `init_*` returns when its table is set); read at run time by `read_sintab`, `read_fadetab`, ... | none: each table is in the setup pool `K`, which lives as long as the process and is the same in every ctx, read-only after it is made (`make -C tests extlib`'s `test_extrt_keep.c`: three starts, one table) |
+
+  No other run-time read of a static: the other 64 cyclone classes read none, and the 247 ELSE classes only the shared
+  tables above. Two ctxs of one or two patches see their own class tables and symbols in every call; only `scale` needs
+  one thread at a time across ctxs.
+- **The hook table's cap.** 16 ctxs of a process can hold a print hook (`EXTRT_PRINT_HOOKS`, `P[]` in extrt.c, 192 B on
+  arm). For a 17th `pdlang_ext_set_print` returns 0 and sets nothing; a ctx in the table can still change its hook, and
+  one set to NULL frees its entry for another. The posts of a ctx with no entry go to the process hook of
+  `pdlang_ext_hooks`, else are dropped. `externals/test_extrt_two.c hooks` (check 8c) checks each: `the 18th ctx's
+  state: bob~ -1, 1 posts to the process hook, the first: pdlang: bob~ object pool full (176 bytes requested), call
+  abandoned; 0 to the ctxs' hooks`. `docs/USER-GUIDE.md` ("C externals") says the same for hosts.
+- **The records on aarch64.** The image's clang compiles for `--target=aarch64-linux-gnu` but has no aarch64 sysroot,
+  so the records are read from a cross-compile, not a run: a file that includes `extrt.c` and holds each record's
+  `sizeof` and alignment (`ALIGN_OF`, `_Alignof` for the header) in a constant array, compiled `-S -ffreestanding` over
+  declaration-only `string.h`, `stdio.h`, `setjmp.h`, `time.h` and `assert.h` (no record holds a libc type), its array's
+  directives read. aarch64: header 328 B, clock 48, class 104, method 24, instance 120, signal 72, fill and chain word 8,
+  symbol 24, inlet 64, outlet 32, all 8-aligned: x86-64's record for record, so `EXTRT_RECORDS_LP64` holds for both. The
+  same file compiled for x86-64, wasm32 and thumbv7em gives `EXTRT_RECORDS_LP64` and `EXTRT_RECORDS_ILP32` exactly.
+- **`ExtrtCounts` and `ExtrtTarget` stay unexported.** No code outside `control/ext.rs` and its tests names either
+  (`git grep -n 'ExtrtCounts\|ExtrtTarget' crates`: `ext_tests.rs` only); the code generator reaches both through
+  `ExtClass::extrt_counts` and `ExtClass::EXTRT_NATIVE`, so `control.rs` needs no re-export.
+- **Results.** `make -C tests extlib`: `22 passed, 0 failed`.

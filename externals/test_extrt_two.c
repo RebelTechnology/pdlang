@@ -24,7 +24,7 @@
  * the three released at once by a barrier, into <dir>/{p,p2,b}.f32; it does so ROUNDS times, each round from a new
  * pdlang_init of the three, and checks that every later round renders what the first did, with the checks of `two` on
  * each ctx. A runtime whose current state is not thread-local runs one thread's calls on another's state, which one
- * round of three threads need not show: the rounds make it near certain to (docs/DESIGN-extrt-host.md, "Threads").
+ * round of three threads need not show: the rounds make it near certain to (docs/DESIGN-extrt-host.md, "Threads and many ctxs, measured").
  * The caller compares each file of `two` and `threads` with the same patch's `alone` render (tests/tools/extlib.sh:
  * equal bit for bit, p and p2 both with p's).
  * `hooks` fills the runtime's print-hook table (EXTRT_PRINT_HOOKS, 16 ctxs) through the unprefixed object's
