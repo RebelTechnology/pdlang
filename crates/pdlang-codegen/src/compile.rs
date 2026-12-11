@@ -738,16 +738,17 @@ thread_local! {
     static IN_CODEGEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Run `f`, the mid-end and code generation of one object (`wasm`: a wasm32 one), with every other emit of the
-/// process held off and LLVM's `-min-jump-table-entries` (the fewest cases of a switch lowered to a jump table) at
-/// its default, 4, unless the object is wasm32's. That option is one value for the whole process
+/// Run `f`, the mid-end and code generation of one module through a TargetMachine (`wasm`: a wasm32 one), with every
+/// other scope of the process held off and LLVM's `-min-jump-table-entries` (the fewest cases of a switch lowered to
+/// a jump table) at its default, 4, unless the target is wasm32. That option is one value for the whole process
 /// (`TargetLoweringBase`'s), and the wasm32 backend sets it to 2 whenever it builds its lowering (a switch of two
-/// cases is a `br_table`), so a native or thumbv7em object emitted after a wasm32 one in the same process, or while
-/// one was emitted, lowered a switch of two or three cases (a patch with C externals' `pdlang_block_info`) to a jump
-/// table where the object emitted alone has compares. The default is set again before each emit for another target
-/// and after each wasm32 one. Code generation outside a scope (the driver's assembly output, its thumbv7em object's
-/// mid-end, `crate::emit_*` called directly) is not held off.
-fn codegen_scope<R>(wasm: bool, f: impl FnOnce() -> R) -> R {
+/// cases is a `br_table`): a native or thumbv7em object emitted after a wasm32 one in the same process, or while one
+/// is, would lower a switch of two or three cases (`pdlang_block_info` of a patch with C externals) to a jump table
+/// where the object emitted alone has compares. The default is set again at the start of each scope for another
+/// target and at the end of each wasm32 one. [`emit_object_with`] and [`write_object_with`] open their own scope; a
+/// caller that runs the mid-end or writes through a TargetMachine of its own opens one around both. A scope opened
+/// inside another on the same thread is the outer one.
+pub fn codegen_scope<R>(wasm: bool, f: impl FnOnce() -> R) -> R {
     if IN_CODEGEN.with(|c| c.get()) {
         return f();
     }
