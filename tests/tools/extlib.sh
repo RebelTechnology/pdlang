@@ -34,7 +34,11 @@
 #    --symbol-prefix=a_, p259g_two_boxes under b_ and p250_e_lrshiftbob unprefixed twice, rendered block by block in
 #    turn, each equal bit for bit to its patch rendered alone; between their pdlang_init a runtime state of the host's
 #    whose object pool is below bob~'s counts its failure and posts it to its own hook, and every ctx's
-#    pdlang_ext_failed(ctx) is 0 with no post to its hook.
+#    pdlang_ext_failed(ctx) is 0 with no post to its hook. When the objects carry the runtime (9), the link takes no
+#    gensym from the library's extrt.o (`--trace-symbol`).
+# 9. The runtime pdlang links into each of those objects: with the classes alone and no runtime library the program
+#    defines gensym once and renders each ctx as 8 does, bit for bit; with the b_ object carrying a runtime of the next
+#    ABI version (made by research/extrt-embed/extrt_group.c, llvm-link and llc) the link fails on a duplicate gensym.
 #
 # The rows' own audio (native, wasm32 under wasmtime, the thumbv7em link and its header) is judged by the
 # `-extlib`, `-extlib-wasm32` and `-extlib-thumbv7em` rows of cases/externals.mk.
@@ -352,8 +356,12 @@ mkdir -p "$t2/out"
   && "$PDLANG" "$root/tests/patches/externals/p259g_two_boxes.pd" --symbol-prefix=b_ -c -o "$t2/b.o" >> "$t2/cc.log" 2>&1 \
   || { cat "$t2/cc.log"; fail "p250_e_lrshiftbob (a_) or p259g_two_boxes (b_) does not compile under --symbol-prefix"; }
 "${CC:-cc}" -O1 -I "$ext/include" -o "$t2/test_extrt_two" "$ext/test_extrt_two.c" "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o" \
-  "$lib/native/libpdlang_ext.a" -lm >> "$t2/cc.log" 2>&1 \
-  || { cat "$t2/cc.log"; fail "externals/test_extrt_two.c does not link the a_, b_ and unprefixed objects with $lib/native/libpdlang_ext.a"; }
+  "$lib/native/libpdlang_ext.a" -lm -Wl,--trace-symbol=gensym > "$t2/link.log" 2>&1 \
+  || { cat "$t2/cc.log" "$t2/link.log"; fail "externals/test_extrt_two.c does not link the a_, b_ and unprefixed objects with $lib/native/libpdlang_ext.a"; }
+# objects that carry the runtime (9) leave the library's runtime member unread
+if nm "$t2/a.o" | grep -q ' T gensym$' && grep -q 'extrt\.o): definition of gensym' "$t2/link.log"; then
+  fail "the a_, b_ and unprefixed objects define the runtime, yet the link took gensym from $lib/native/libpdlang_ext.a's extrt.o ($t2/link.log)"
+fi
 for x in a b p; do
   "$t2/test_extrt_two" alone "$x" "$t2/out" > "$t2/alone_$x.log" 2>&1 \
     || { cat "$t2/alone_$x.log"; fail "test_extrt_two alone $x: a ctx alone failed, posted, has an inert box or is silent ($t2/alone_$x.log)"; }
@@ -370,5 +378,67 @@ for x in a b p p2; do
   echo "extlib: ctx $x among four equals $y alone, $(wc -c < "$t2/out/$x.f32" | tr -d ' ') B"
 done
 ok "four ctxs of three objects with externals (a_, b_, unprefixed twice) in one process render each as alone, bit for bit; a refused state's failure is its own"
+
+# 9. The runtime in the patch objects: 8's three objects, each carrying the runtime (a COMDAT group per definition,
+# pdlang_extrt_<N>.<name>, N extrt.c's EXTRT_ABI), linked with test_extrt_two.c and the native library's classes alone
+# (its objects but obj/extrt.o), no runtime library: the program defines gensym once (nm), and each ctx alone and the
+# four in one process render as 8's alone renders, bit for bit. Then the b_ object made with a runtime of ABI N+1 in
+# its place (extrt.c built -DEXTRT_ABI=<N+1> by the image's clang, each definition grouped pdlang_extrt_<N+1>.<name>
+# by research/extrt-embed/extrt_group.c, linked into p259g_two_boxes's -emit-llvm module and emitted by llc as pdlang's
+# native TargetMachine does): the link fails on a duplicate gensym.
+t3=$w/embed
+mkdir -p "$t3/out"
+llvm=${LLVM_SYS_231_PREFIX:-/opt/llvm}/bin
+abi=$(sed -n 's/^#define EXTRT_ABI \([0-9][0-9]*\)$/\1/p' "$ext/extrt/extrt.c")
+[ -n "$abi" ] || fail "externals/extrt/extrt.c defines no EXTRT_ABI"
+nm "$t2/a.o" | grep -q ' T gensym$' \
+  || fail "$t2/a.o defines no gensym: $PDLANG links no externals runtime into a patch object (built without clang?)"
+readelf -g "$t2/a.o" | grep -q "\[pdlang_extrt_$abi\.gensym\]" || fail "$t2/a.o has no COMDAT group pdlang_extrt_$abi.gensym"
+# shellcheck disable=SC2046
+ar rcs "$t3/libclasses.a" $(ls "$lib"/native/obj/*.o | grep -v '/extrt\.o$')
+"${CC:-cc}" -O1 -I "$ext/include" -o "$t3/test_extrt_two" "$ext/test_extrt_two.c" "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o" \
+  "$t3/libclasses.a" -lm > "$t3/cc.log" 2>&1 \
+  || { cat "$t3/cc.log"; fail "externals/test_extrt_two.c does not link the a_, b_ and unprefixed objects with the classes alone ($t3/libclasses.a)"; }
+n=$(nm "$t3/test_extrt_two" | grep -c ' T gensym$')
+[ "$n" = 1 ] || fail "the program of three objects carrying the runtime defines gensym $n times, not once ($t3/test_extrt_two)"
+for x in a b p; do
+  "$t3/test_extrt_two" alone "$x" "$t3/out" > "$t3/alone_$x.log" 2>&1 \
+    || { cat "$t3/alone_$x.log"; fail "test_extrt_two alone $x, the runtime in the objects: failed ($t3/alone_$x.log)"; }
+  cmp -s "$t3/out/$x.f32" "$t2/out/$x.alone.f32" \
+    || fail "ctx $x alone, the runtime in the objects, differs from 8's: $t3/out/$x.f32 $t2/out/$x.alone.f32"
+  rm -f "$t3/out/$x.f32"
+done
+"$t3/test_extrt_two" two "$t3/out" > "$t3/two.log" 2>&1 \
+  || { cat "$t3/two.log"; fail "test_extrt_two two, the runtime in the objects: failed ($t3/two.log)"; }
+for x in a b p p2; do
+  y=$x
+  [ "$x" = p2 ] && y=p
+  cmp -s "$t3/out/$x.f32" "$t2/out/$y.alone.f32" \
+    || fail "ctx $x among the others, the runtime in the objects, differs from $y rendered alone: $t3/out/$x.f32 $t2/out/$y.alone.f32"
+done
+echo "extlib: $(readelf -g "$t2/a.o" | grep -c '^COMDAT group') COMDAT groups in a_'s object; the program's gensym defined once"
+ok "three objects carrying the runtime (ABI $abi) link with the classes alone, define gensym once and render each ctx as with the runtime library, bit for bit"
+
+other=$((abi + 1))
+cc -O1 $("$llvm/llvm-config" --cflags) -c "$root/research/extrt-embed/extrt_group.c" -o "$t3/extrt_group.o" > "$t3/tool.log" 2>&1 \
+  && "$llvm/clang++" "$t3/extrt_group.o" -o "$t3/extrt_group" \
+    $("$llvm/llvm-config" --ldflags --link-static --libs core bitreader bitwriter analysis) \
+    $("$llvm/llvm-config" --link-static --system-libs) >> "$t3/tool.log" 2>&1 \
+  || { cat "$t3/tool.log"; fail "research/extrt-embed/extrt_group.c does not build"; }
+"$PDLANG" "$root/tests/patches/externals/p259g_two_boxes.pd" --symbol-prefix=b_ -c -emit-llvm -o "$t3/b.bc" > "$t3/other.log" 2>&1 \
+  && "$llvm/clang" --target="$("$llvm/clang" -print-target-triple)" -O2 -fPIC -std=c99 -I "$ext/include" -DEXTRT_ABI="$other" \
+    -emit-llvm -c "$ext/extrt/extrt.c" -o "$t3/rt.bc" >> "$t3/other.log" 2>&1 \
+  && "$t3/extrt_group" "$t3/rt.bc" "$t3/rt.grouped.bc" --sections --comdat-each "pdlang_extrt_$other" >> "$t3/other.log" 2>&1 \
+  && "$llvm/llvm-link" "$t3/b.bc" "$t3/rt.grouped.bc" -o "$t3/b_other.bc" >> "$t3/other.log" 2>&1 \
+  && "$llvm/llc" -O3 -relocation-model=pic -filetype=obj "$t3/b_other.bc" -o "$t3/b_other.o" >> "$t3/other.log" 2>&1 \
+  || { cat "$t3/other.log"; fail "the b_ object with a runtime of ABI $other could not be made ($t3/other.log)"; }
+if "${CC:-cc}" -O1 -I "$ext/include" -o "$t3/test_extrt_mixed" "$ext/test_extrt_two.c" "$t2/a.o" "$t3/b_other.o" \
+  "$b/p250_e_lrshiftbob.native.o" "$t3/libclasses.a" -lm > "$t3/mixed.log" 2>&1; then
+  fail "objects carrying runtimes of ABI $abi and $other linked into one program ($t3/test_extrt_mixed)"
+fi
+grep -q "multiple definition of .gensym'" "$t3/mixed.log" \
+  || { tail -n 5 "$t3/mixed.log"; fail "the link of runtimes of ABI $abi and $other failed, but not naming a duplicate gensym ($t3/mixed.log)"; }
+echo "extlib: $(grep -m1 "multiple definition of .gensym'" "$t3/mixed.log" | sed 's|[^ ]*/||g')"
+ok "objects carrying runtimes of ABI $abi and $other fail the link, a duplicate gensym among $(grep -c 'multiple definition of' "$t3/mixed.log") duplicate definitions"
 
 echo "extlib: $nchecks passed, 0 failed"
