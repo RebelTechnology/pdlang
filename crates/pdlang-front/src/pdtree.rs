@@ -3472,7 +3472,7 @@ impl Expander {
     }
 
     /// The boxes wired into the box at record `ri` of `f`: each wire's source item and outlet.
-    fn sources<'a>(f: &'a PdFile, ri: usize) -> Vec<(&'a Item, usize)> {
+    fn sources(f: &PdFile, ri: usize) -> Vec<(&Item, usize)> {
         let r = &f.records[ri];
         let Some(c) = r.canvas.and_then(|c| f.canvases.get(c)) else {
             return Vec::new();
