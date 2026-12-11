@@ -11,8 +11,8 @@ license = "GPL-3.0-or-later"
 # command-line driver is the member crate `crates/pdlang-driver`; the root crate keeps only the
 # thin `pdlang` binary (`src/main.rs`) and the lib re-exports.
 [workspace]
-members = ["crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen", "crates/pdlang-driver"]
-default-members = [".", "crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-codegen", "crates/pdlang-driver"]
+members = ["crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-extrt", "crates/pdlang-codegen", "crates/pdlang-driver"]
+default-members = [".", "crates/pdlang-front", "crates/pdlang-control", "crates/pdlang-extrt", "crates/pdlang-codegen", "crates/pdlang-driver"]
 
 [[bin]]
 name = "pdlang"

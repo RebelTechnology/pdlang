@@ -8,7 +8,7 @@
 
 use inkwell::module::Module;
 use inkwell::targets::{
-    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+    CodeModel, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
 };
 use inkwell::OptimizationLevel;
 use std::path::Path;
@@ -124,6 +124,9 @@ fn cross_target_machine(
     features: &str,
 ) -> Result<(TargetTriple, TargetMachine), String> {
     let triple = TargetMachine::normalize_triple(&TargetTriple::create(triple_str));
+    if triple.as_str().to_bytes().starts_with(b"wasm32-") {
+        wasm_sjlj_options();
+    }
     let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
     let tm = target
         .create_target_machine(
@@ -136,6 +139,31 @@ fn cross_target_machine(
         )
         .ok_or_else(|| format!("could not create TargetMachine for {}", triple_str))?;
     Ok((triple, tm))
+}
+
+/// Set the wasm32 backend's options the C externals runtime needs (`-wasm-enable-sjlj -wasm-use-legacy-eh=false`, as
+/// `externals/build.sh` builds it): it leaves a refused allocation by `longjmp`, which wasm32 lowers to exception
+/// handling, and without them a link of an object carrying the runtime fails on `undefined symbol: setjmp`. They
+/// are options of the process's LLVM, set once, before the first wasm32 TargetMachine; a module that calls no
+/// `setjmp` is emitted byte for byte as without them.
+fn wasm_sjlj_options() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let args = [
+            c"pdlang",
+            c"-wasm-enable-sjlj",
+            c"-wasm-use-legacy-eh=false",
+        ];
+        let argv: Vec<*const std::ffi::c_char> = args.iter().map(|a| a.as_ptr()).collect();
+        // SAFETY: argv holds NUL-terminated strings that outlive the call, and LLVM keeps no pointer to them.
+        unsafe {
+            inkwell::llvm_sys::support::LLVMParseCommandLineOptions(
+                argv.len() as i32,
+                argv.as_ptr(),
+                c"".as_ptr(),
+            )
+        };
+    });
 }
 
 /// Stamp `module`, before anything is built in it, with the triple and data layout of the object
@@ -185,8 +213,7 @@ pub fn emit_object_for_triple_opt(
     // libc `fmaf`. wasi-sdk 34's `fmaf` is correctly rounded (0 mismatches vs
     // glibc on 6,500,002 triples), so the intrinsic is emitted as-is on every target.
     midend::run(module, &tm, opt)?;
-    tm.write_to_file(module, FileType::Object, out)
-        .map_err(|e| e.to_string())?;
+    compile::write_object(module, &tm, out)?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 
@@ -336,8 +363,7 @@ pub fn emit_native_object_cpu(
         module.set_data_layout(&tm.get_target_data().get_data_layout());
     }
     midend::run(module, &tm, opt)?;
-    tm.write_to_file(module, FileType::Object, out)
-        .map_err(|e| e.to_string())?;
+    compile::write_object(module, &tm, out)?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 

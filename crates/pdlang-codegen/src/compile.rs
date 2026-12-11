@@ -16,8 +16,10 @@
 use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 use crate::{emit_arm_object_cpu, emit_native_object_cpu, emit_object_for_triple_opt};
 use inkwell::context::Context;
-use inkwell::module::Module;
-use inkwell::values::{CallSiteValue, FastMathFlags, InstructionOpcode};
+use inkwell::memory_buffer::MemoryBuffer;
+use inkwell::module::{Linkage, Module};
+use inkwell::targets::{FileType, TargetMachine};
+use inkwell::values::{AsValueRef, CallSiteValue, FastMathFlags, InstructionOpcode};
 pub use pdlang_control::control::soundfiler::Embed;
 use pdlang_control::control::warn::{self, Warning};
 pub use pdlang_front::pdparse::Precision;
@@ -25,6 +27,8 @@ use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
 use std::path::Path;
 
+#[cfg(test)]
+mod extrt_tests;
 pub mod hostmath;
 #[cfg(test)]
 mod unwind_tests;
@@ -700,6 +704,126 @@ pub fn emit_object(
         (Target::Wasm, None) => {
             emit_object_for_triple_opt(module, out, "wasm32-unknown-unknown", "generic", "", opt)
         }
+    }
+}
+
+/// Write `module`, after the mid-end, as an object at `out` through `tm`. A module that imports the C externals
+/// runtime (a declared `pdlang_ext_*` function) gets the runtime of `tm`'s target ([`pdlang_extrt::for_triple`])
+/// linked into a copy of it first ([`with_extrt`]), so the object defines the runtime and a host links only the
+/// class libraries beside it; `module` itself is left as it was. Any other module, a Mach-O target's and a target
+/// pdlang was built without a runtime for are written as they are.
+pub fn write_object(module: &Module, tm: &TargetMachine, out: &Path) -> Result<(), String> {
+    if let Some(linked) = with_extrt(module, tm)? {
+        return tm
+            .write_to_file(&linked, FileType::Object, out)
+            .map_err(|e| e.to_string());
+    }
+    // Under the wasm32 setjmp options (`wasm_sjlj_options`) the code generator's setjmp lowering declares
+    // `llvm.wasm.throw` in every module it writes, used or not; the object is the same, and the declaration is
+    // dropped again so the module reads as before the emit (the `render-emit-*` commands print it afterwards).
+    const THROW: &str = "llvm.wasm.throw";
+    let had_throw = module.get_function(THROW).is_some();
+    tm.write_to_file(module, FileType::Object, out)
+        .map_err(|e| e.to_string())?;
+    if let Some(f) = module.get_function(THROW) {
+        if !had_throw
+            && inkwell::values::BasicValue::get_first_use(&f.as_global_value().as_pointer_value())
+                .is_none()
+        {
+            // SAFETY: an unused declaration the emit added; nothing refers to it.
+            unsafe { f.delete() };
+        }
+    }
+    Ok(())
+}
+
+/// Whether `module` declares a `pdlang_ext_*` function: a patch with C externals, whose `pdlang_init` starts the
+/// runtime. The module's own definitions of that prefix (`pdlang_ext_failed`, ...) do not count.
+pub fn imports_extrt(module: &Module) -> bool {
+    module.get_functions().any(|f| {
+        f.as_global_value().is_declaration() && f.get_name().to_bytes().starts_with(b"pdlang_ext_")
+    })
+}
+
+/// A copy of `module` with the C externals runtime for `tm`'s triple linked in, or `None` when `module` imports
+/// none of it ([`imports_extrt`]), the triple is Mach-O's (which has no COMDAT) or pdlang has no runtime for it.
+///
+/// Each of the runtime's definitions goes in a COMDAT group of its own, `pdlang_extrt_<ABI>.<name>`
+/// ([`pdlang_extrt::ABI`]), so the objects of several patches keep one copy of each definition in a link, and
+/// a `--gc-sections` link drops the ones no patch reaches; on ELF each also goes in a section of its own
+/// ([`group_runtime`]). The runtime is linked after the mid-end, so every object of one pdlang carries the same
+/// definitions: no pass removes, merges or inlines its parts into the patch's code. Objects of two ABI versions
+/// carry groups of two names that both define `gensym`, and their link fails on the duplicate.
+pub fn with_extrt<'ctx>(
+    module: &Module<'ctx>,
+    tm: &TargetMachine,
+) -> Result<Option<Module<'ctx>>, String> {
+    if !imports_extrt(module) {
+        return Ok(None);
+    }
+    let triple = tm.get_triple();
+    let t = triple.as_str().to_string_lossy().to_string();
+    if ["apple", "darwin", "macos"].iter().any(|s| t.contains(s)) {
+        return Ok(None);
+    }
+    let Some(bc) = pdlang_extrt::for_triple(&t) else {
+        return Ok(None);
+    };
+    let buf = MemoryBuffer::create_from_memory_range(bc, "pdlang_extrt");
+    let rt = Module::parse_bitcode_from_buffer(&buf, module.get_context())
+        .map_err(|e| format!("the externals runtime's bitcode: {}", e))?;
+    let layout = tm.get_target_data().get_data_layout();
+    rt.set_triple(&triple);
+    rt.set_data_layout(&layout);
+    group_runtime(&rt, !t.starts_with("wasm32"));
+    let linked = module.clone();
+    linked.set_triple(&triple);
+    linked.set_data_layout(&layout);
+    linked
+        .link_in_module(rt)
+        .map_err(|e| format!("linking the externals runtime: {}", e))?;
+    Ok(Some(linked))
+}
+
+/// Put each definition of the runtime's module `rt` in its COMDAT group `pdlang_extrt_<ABI>.<name>`, and with
+/// `sections` (ELF) each function in `.text.<name>` and each named global in `.rodata.<name>`, `.bss.<name>`,
+/// `.data.<name>` or, thread-local, `.tbss.<name>` / `.tdata.<name>`: what clang's `-ffunction-sections
+/// -fdata-sections` give, which a TargetMachine made through LLVM's C API cannot be asked for. A private global
+/// (a string literal) keeps the code generator's mergeable section. LLVM's own globals (`llvm.used`, ...) are left.
+fn group_runtime(rt: &Module, sections: bool) {
+    let group = |name: &str| {
+        rt.get_or_insert_comdat(&format!("pdlang_extrt_{}.{}", pdlang_extrt::ABI, name))
+    };
+    for f in rt.get_functions() {
+        if f.as_global_value().is_declaration() {
+            continue;
+        }
+        let name = f.get_name().to_string_lossy().to_string();
+        if sections {
+            f.set_section(Some(&format!(".text.{}", name)));
+        }
+        f.as_global_value().set_comdat(group(&name));
+    }
+    for g in rt.get_globals() {
+        let name = g.get_name().to_string_lossy().to_string();
+        if g.is_declaration() || name.starts_with("llvm.") {
+            continue;
+        }
+        if sections && g.get_linkage() != Linkage::Private && g.get_section().is_none() {
+            let zero = g.get_initializer().is_some_and(|i| {
+                // SAFETY: `i` is a live constant of `rt`.
+                unsafe { inkwell::llvm_sys::core::LLVMIsNull(i.as_value_ref()) != 0 }
+            });
+            let kind = match (g.is_thread_local(), g.is_constant(), zero) {
+                (true, _, true) => "tbss",
+                (true, _, false) => "tdata",
+                (false, true, _) => "rodata",
+                (false, false, true) => "bss",
+                (false, false, false) => "data",
+            };
+            g.set_section(Some(&format!(".{}.{}", kind, name)));
+        }
+        g.set_comdat(group(&name));
     }
 }
 

@@ -1,0 +1,14 @@
+[package]
+name = "pdlang-extrt"
+version = "0.0.1"
+edition = "2021"
+description = "The C externals runtime (externals/extrt/extrt.c) as LLVM bitcode per target, compiled when pdlang is built."
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+[lib]
+name = "pdlang_extrt"
+path = "src/lib.rs"
+
+[lints.rust]
+unreachable_pub = "warn"

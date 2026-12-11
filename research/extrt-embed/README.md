@@ -67,3 +67,7 @@ ci/container.sh run sh research/extrt-embed/comdat.sh $P
 Not tested: a Mach-O link (the image has no Mach-O linker or SDK). The grouped runtime emitted for
 `x86_64-apple-macosx` stops `llc` with `LLVM ERROR: MachO doesn't support COMDATs, 'pdlang_extrt_1' cannot be lowered.`
 (`comdat.sh`'s last step): a Mach-O object needs the runtime without a group.
+
+The compiler now does this itself: `crates/pdlang-extrt/` carries the bitcode and `compile::write_object`
+(`crates/pdlang-codegen/src/compile.rs`) links it in, a group per definition (`docs/DESIGN-extrt-host.md` "E8,
+measured"). `tests/tools/extlib.sh` builds `extrt_group.c` for its check that two ABI versions do not link.

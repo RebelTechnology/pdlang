@@ -261,6 +261,17 @@ image; the in-container mode does not.
   (cyclone's `shared.h` names the byte order of a `double` for Linux, the BSDs and Windows only), which `build.sh` passes for
   wasm32 and arm. A ctx with externals runs blocks of a multiple of 64 frames: `harness/pdlang_ctx_shim_wasm.c` is built with
   `-DBS=512 -DNBLK=94 -DPDLANG_PRINT_HOOK` for them, as its default 480 is not one.
+- **The externals runtime in pdlang (`crates/pdlang-extrt/build.rs`):** a build of pdlang compiles
+  `externals/extrt/extrt.c` to LLVM bitcode with `$LLVM_SYS_231_PREFIX/bin/clang` (the image's `/opt/llvm/bin/clang`
+  23.1.4, the LLVM pdlang links; `PDLANG_EXTRT_CLANG` names another) when it is present, for the native triple pdlang is
+  built for (`-O2 -fPIC`), wasm32-wasip1 (`--sysroot=${WASI_SDK:-/opt/wasi-sdk}/share/wasi-sysroot -mexception-handling -O2`)
+  and thumbv7em-none-eabihf (`-mcpu=cortex-m4 -mfpu=fpv4-sp-d16 -mfloat-abi=hard -Os -fshort-enums`, newlib's headers
+  under `${ARM_GNU:-/opt/arm-gnu}/arm-none-eabi/include`, the `extrtflags` of `externals/build.sh`'s arm case, then
+  `-Wno-varargs`), and the object emit links it into each module that imports `pdlang_ext_*` (`docs/DESIGN-extrt-host.md`
+  "E8, measured"). With no clang there (a cargo warning says so), or no sysroot or headers for a target, pdlang is built
+  without that runtime and emits those objects without it, byte for byte as before. pdlang's own wasm32 emit sets the
+  backend options `-wasm-enable-sjlj -wasm-use-legacy-eh=false` once per process, which leave an object that calls no
+  `setjmp` unchanged.
 
 ---
 

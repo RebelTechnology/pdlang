@@ -3,6 +3,9 @@
 The compiler is a Cargo workspace. `crates/pdlang-front/src/` is the front end (`pdlex.rs`, `pdtree.rs`, `pdparse.rs`,
 `expr/`); `crates/pdlang-control/src/` the control layer (`control.rs` + `control/`, no LLVM);
 `crates/pdlang-codegen/src/` the lowering, mid-end and object emit (`lower.rs` + `lower/`, `midend.rs`, `compile.rs`);
+`crates/pdlang-extrt/` the C externals runtime (`externals/extrt/extrt.c`) as LLVM bitcode per target, which its
+`build.rs` compiles with the LLVM prefix's clang and `compile.rs`'s `write_object` links into the object of a patch that
+imports `pdlang_ext_*` (`src/lib.rs`: the bitcode of each target, or none, and the ABI version);
 `crates/pdlang-driver/src/` the command-line driver (`lib.rs`, `driver/`). The root crate's `src/` holds only
 `lib.rs` (which re-exports the member crates' modules under their old paths, e.g. `pdlang::control`,
 `pdlang::lower`), the thin `pdlang` binary `main.rs`, and one test module. The tables below map the two large

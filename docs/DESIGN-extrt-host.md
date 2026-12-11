@@ -387,7 +387,7 @@ Steps (each one outcome; the files it changes; its check):
 | E5 | Each instance heap of 1 KiB or more is a block of its own (M2) (done: a heap per instance; `void pdlang_ext_heap(void *mem, unsigned bytes)` names the next `new`'s heap, a block or a carve of the externals block's heap table; `pdlang_ext_set_heap` removed; `EXTRT_ABI` 2; the header's `PDLANG_EXT_HEAP_BLOCKS` and a line per heap block; "E5, measured" below) | `externals/extrt/extrt.c`, `externals/test_extrt_*.c` (`test_extrt_heap.c` new), `crates/pdlang-codegen/src/lower/unit/ext.rs`, `crates/pdlang-control/src/control/ext.rs`, `crates/pdlang-driver/src/driver/header.rs`, `tests/tools/extlib.sh`, `docs/STATE-ABI.md`, `docs/USER-GUIDE.md`, `docs/DESIGN-externals.md`, `docs/DESIGN-compat.md` | p4's thumbv7em block table lists a heap block of 768,080 B and an `externals` block of 3,824 B; `p259g_two_boxes` renders the same flat and with its two `choice` heap blocks placed apart (`make -C tests extlib`); the `ext-heap-cap` probe posts and drops as before |
 | E6 | Two ctxs with externals run in one process: every `pdlang_ext_*` call after the start passes the block (the current-state pointer of 2.6) (done: `EXTRT_ABI` 3, the start takes the ctx; the module defines `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)` and `pdlang_ext_set_print(ctx, ...)` over the runtime's `pdlang_extrt_*`; `PDLANG_CTX_ABI` stays 2; "E6, measured" below) | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
 | E7 | Measured: the runtime as bitcode linked into a module works on each target (done: "E7, measured" below) | `research/extrt-embed/` | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |
-| E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1.gensym`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
+| E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive (the embedding built: `crates/pdlang-extrt/`, `compile::write_object`, groups `pdlang_extrt_3.<name>`; the flag and the driver's thumbv7em write next: "E8, measured" below) | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1.gensym`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
 | E9 | Hosts link a patch with externals as any other patch plus its class libraries | `docs/USER-GUIDE.md`, `tests/tools/render.sh`, `harness/plibpd.py` (`ext_link_objects`), `tests/tools/extlib.sh`, pdlang-cyclone and pdlang-else `README.md` and `Makefile` | the suite's `EXT_LIB` rows, `cyclone-ext`, `else-ext` and `plibpd-gate` pass with link lines that name no runtime library |
 
 Each step depends on the one before it, except E7, which may run at any time. E1 to E5 need no decision: they change no
@@ -657,3 +657,49 @@ static state (the descriptor generator and `externals/ext_pool_main.inc` call it
   comparisons=3314 differing=0`). The suite's rows `p25* p26* %-extlib %-extlib-wasm32 %-extlib-thumbv7em`
   (`check: 340 passed, 0 failed, 0 missing`), `make -C tests extlib` (`19 passed, 0 failed`), `cyclone-ext` and
   `else-ext` pass.
+
+### E8, measured
+
+R3 is built for the embedding, with no opt-out yet. The crate `crates/pdlang-extrt/` compiles `externals/extrt/extrt.c`
+to bitcode when pdlang is built (`build.rs`, with `$LLVM_SYS_231_PREFIX/bin/clang`: the native triple at `-O2 -fPIC`,
+wasm32-wasip1 and thumbv7em-none-eabihf with `externals/build.sh`'s flags, thumbv7em at `-Os -fshort-enums -Wno-varargs`;
+`docs/TOOLCHAIN.md`). `compile::write_object` (`crates/pdlang-codegen/src/compile.rs`), which the object emit calls after
+the mid-end, links the target's runtime into a copy of a module that declares a `pdlang_ext_*` function, each definition
+in its own COMDAT group `pdlang_extrt_<EXTRT_ABI>.<name>` (now `pdlang_extrt_3.gensym`) and, on ELF, its own section
+(`.text.<name>`, `.rodata.<name>`, `.bss.<name>`, `.data.<name>`, `.tbss.<name>` / `.tdata.<name>` for the native
+current-state pointer). The module the caller holds is left as it was, so a `render-emit-*` command's `.ll` and
+`-emit-llvm` are unchanged. A module without externals, a Mach-O triple and a pdlang built with no clang (no runtime:
+`PDLANG_EXTRT_CLANG=/nonexistent` at build time) write the object as before: p250_e_lrshiftbob, p259g_two_boxes and
+a patch without externals compiled by that build are byte for byte the base's on all three targets, and the branch's
+objects of 41 patches without externals (`tests/patches/{vanilla,control,fexpr}`, 123 objects, every target) are the
+base's. pdlang's wasm32 emit sets `-wasm-enable-sjlj -wasm-use-legacy-eh=false` once per process.
+
+- **Object sizes** (p250_e_lrshiftbob / p259g_two_boxes, the base's object, then with the runtime): native 7,800 ->
+  140,280 B / 26,616 -> 158,992 B; wasm32 2,893 -> 1,107,996 B / 19,275 -> 1,124,626 B (the setup pool `K`, 1 MiB at the
+  default `EXTRT_KEEP_BYTES`, is zero data in a wasm object); thumbv7em 4,320 -> 101,416 B / 18,804 -> 115,760 B. A
+  native object has 211 COMDAT groups.
+- **What a thumbv7em `--gc-sections` link keeps** (with `research/extrt-embed/hoststub.c` and the classes alone, no
+  runtime library; the runtime's 146 functions in the object): p250_e_lrshiftbob 47 functions, 10,902 B; p259g_two_boxes
+  58 functions, 14,266 B, against today's link of the archive (gcc's runtime) 44 functions, 11,516 B and 56 functions,
+  15,308 B; the images' `.text` 26,057 B against 26,916 B and 43,428 B against 44,832 B. E7's 42 / 8,890 B and 53 /
+  12,128 B were of the runtime before E4b-E6 (the blocks, the current-state pointer); the archive kept 39 / 9,684 B and
+  49 / 13,156 B then. No link warns about enum sizes.
+- **Two objects, one program** (`make -C tests extlib` 9): p250_e_lrshiftbob as `a_`, p259g_two_boxes as `b_` and
+  p250_e_lrshiftbob unprefixed, linked with `externals/test_extrt_two.c` and the classes alone, define `gensym` once and
+  render each ctx alone and the four in one process bit for bit as with the runtime library. The `b_` object made with a
+  runtime built `-DEXTRT_ABI=4` fails the link: 118 duplicate definitions, `multiple definition of 'gensym'`
+  (`.text.gensym[pdlang_extrt_4.gensym]` against `[pdlang_extrt_3.gensym]`). Linked beside the runtime library, as
+  today's lines do, the objects take no member of it (`--trace-symbol=gensym`: the definition is `a_`'s object's).
+- **The hosts that compile the runtime themselves.** `tests/tools/render.sh` and `harness/plibpd.py`
+  (`ext_link_objects`) tell a patch with externals by an undefined `pdlang_ext_*`, then compile `extrt.c` and link it
+  as an object beside the patch's; an object carrying the runtime imports none, so they link no class C (`undefined
+  reference to 'lrshift_tilde_setup'`), and an `extrt.o` beside it would define `gensym` twice. They need to tell such an
+  object by its defined `pdlang_extrt_abi_<N>` and link the classes alone, as does `tests/checks/header`, which reads the
+  ABI symbol from the undefined ones; with that, the suite's externals, `extpath` and `swext` rows pass with the runtime
+  in every native object (`check: 376 passed, 0 failed`), and `cyclone-ext`, `else-ext` and `plibpd-gate` pass.
+- **IR.** The IR is unchanged: `harness/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite:
+  `rows=1657 comparisons=3314 differing=0`).
+- **Left for the next step.** The public driver's thumbv7em object is written by the driver itself (`stamp`), not
+  through `compile::emit_object`: it carries the runtime once that write calls `compile::write_object`. The flag
+  `-fextrt=embed|external` (`external` the Mach-O default, decision D), `docs/CLI.md`, and the hosts' link lines without
+  the runtime library (E9).
