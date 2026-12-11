@@ -118,13 +118,15 @@ golden/%: FORCE
 # one allocation and on placed blocks, four ctxs of three objects with externals in one process each rendering as
 # alone, three of them on three threads at once, and the print-hook table's 16 ctxs), on the class libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/) and the runtime
 # alone (build.sh --extrt-only, $(BUILD)/extrt/<target>/, what an object built with -fextrt=external links), each
-# built again when a file of externals/ it comes from changes. PDLANG (unset: the gates' debug build,
+# built again when a file of externals/ it comes from changes. The sub-make that builds them sets EXTLIB_ONLY=1, so
+# rules.mk reads only these libraries' rules (not the row files, derived.mk, absdeps.mk or the rows' rules: the
+# parse of every row's rules, about 30 s, is left to validate check). PDLANG (unset: the gates' debug build,
 # $CARGO_TARGET_DIR/debug/pdlang) compiles the block checks' patches; ci/run.sh's tests leg runs it before validate check.
 EXT_LIB_FILES := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a extrt/$(t)/libpdlang_extrt.a)
 .PHONY: extlib
 extlib:
 	@mkdir -p $(BUILD)
-	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $(EXT_LIB_FILES)
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) EXTLIB_ONLY=1 $(EXT_LIB_FILES)
 	@PDLANG='$(PDLANG)' sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib $(BUILD)/extrt
 	@$(CC) -std=c99 -O1 -Wall -Werror -I $(TESTS)/../externals/include -o $(BUILD)/test_extrt_objects $(TESTS)/../externals/test_extrt_objects.c -lm && $(BUILD)/test_extrt_objects > $(BUILD)/test_extrt_objects.log || { cat $(BUILD)/test_extrt_objects.log; echo "extlib: FAIL externals/test_extrt_objects.c"; exit 1; }; tail -n 1 $(BUILD)/test_extrt_objects.log
 

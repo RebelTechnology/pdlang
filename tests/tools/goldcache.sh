@@ -13,6 +13,9 @@
 # mounts (EXDEV). The entry's files are read-only, so a render never writes through a link. An entry's render time
 # is its MANIFEST's modification time (written once, when the entry is stored; a hit refreshes only the folder's),
 # printed in UTC as `YYYY-MM-DDTHH:MM:SSZ`; it is not an input of the key.
+# A golden argument not ending in `.out` (hvcc's fma facts, golden/hvcc/<patch>.fma) is a one-file entry: that file
+# alone, its stem (`.gcman`, `.gchit`) the whole path, and a manifest line `kind <suffix>` after the `dir` line, so it
+# never shares a key with a golden.
 #
 #   goldcache.sh start <log>
 #       Begins a run's log: <log> holds one line, `start <UTC time>`.
@@ -41,8 +44,11 @@ set -eu
 
 SUFFIXES="out trace info"
 
-files_of () {  # the golden's files: <stem>.<suffix> for each suffix
-  for s in $SUFFIXES; do echo "$1.$s"; done
+files_of () {  # files_of <golden>: <stem>.<suffix> for each suffix of a `.out` golden, any other file alone
+  case $1 in
+    *.out) for s in $SUFFIXES; do echo "${1%.out}.$s"; done ;;
+    *) echo "$1" ;;
+  esac
 }
 
 name_of () {  # name_of <roots> <file>: the file's name in a key, relative to the first root that holds it
@@ -67,6 +73,7 @@ manifest () {  # manifest <roots> <hvcc hash | -> <golden.out> <file>...: the ke
     [ -f "$f" ] || { echo "goldcache.sh: $golden: its input $f does not exist" >&2; return 1; }
   done
   echo "dir $(basename "$(dirname "$golden")")"
+  case $golden in *.out) ;; *) echo "kind ${golden##*.}" ;; esac
   echo "image ${PDLANG_IMAGE:--}"
   echo "hvcc $hvcc"
   echo "sr ${SR:?}"
@@ -95,7 +102,7 @@ case "${1:-}" in
     manifest "$@" > "$stem.gcman"
     key=$(sha256sum < "$stem.gcman" | cut -c1-16)
     echo "key $key" >> "$stem.gcman"
-    rm -f "$stem.gchit" $(files_of "$stem")
+    rm -f "$stem.gchit" $(files_of "$golden")
     if [ -f "$cache/$key/$(basename "$golden")" ]; then
       for f in "$cache/$key"/*; do
         if [ "$(basename "$f")" != MANIFEST ]; then ln -s "$f" "$(dirname "$golden")/$(basename "$f")"; fi
@@ -126,7 +133,7 @@ case "${1:-}" in
     key=$(sed -n 's/^key //p' "$stem.gcman")
     [ -n "$key" ] || { echo "goldcache.sh: $stem.gcman: no key" >&2; exit 1; }
     tmp=$(mktemp -d "$cache/.tmp-$key-XXXXXX")
-    for f in $(files_of "$stem"); do
+    for f in $(files_of "$golden"); do
       if [ -e "$f" ]; then cp "$f" "$tmp/"; fi
     done
     sed '/^key /d' "$stem.gcman" > "$tmp/MANIFEST"
@@ -173,7 +180,7 @@ case "${1:-}" in
     shift 3
     used=$(mktemp)
     for g in "$@"; do
-      for f in $(files_of "${g%.out}"); do
+      for f in $(files_of "$g"); do
         if [ -L "$f" ]; then basename "$(dirname "$(readlink "$f")")"; fi
       done
     done | LC_ALL=C sort -u > "$used"

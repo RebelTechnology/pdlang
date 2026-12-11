@@ -45,6 +45,27 @@ ARM_NM := $(ARM_GNU_BIN)/arm-none-eabi-nm
 export WASMTIME WASM_CC WASM_NM ARM_CC ARM_M7_CC ARM_NM
 export PATH := $(CHECKS_DIR):$(PATH)
 
+# The C externals libraries the `-extlib*` rows link, extlib/<target>/libpdlang_ext.a, and the runtimes alone,
+# extrt/<target>/libpdlang_extrt.a (the C externals library rows, below). They read no row, so they come before the
+# rows' rules: `make extlib` (tests/Makefile) builds them with EXTLIB_ONLY=1, which skips the rest of this file (the
+# row files, derived.mk, absdeps.mk and every row's rules).
+EXT_DIR := $(TESTS)/../externals
+EXT_SRC := $(EXT_DIR)/build.sh $(wildcard $(EXT_DIR)/extrt/*.c $(EXT_DIR)/include/*.h $(EXT_DIR)/src/pd/*.c)
+EXT_LIBS := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
+$(EXT_LIBS): extlib/%/libpdlang_ext.a: $(EXT_SRC)
+	@mkdir -p $(dir $@)
+	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extlib/$* > extlib/$*.log 2>&1 || \
+	    { cat extlib/$*.log >&2; grep '^fail' extlib/$*/classes.txt >&2; echo "$@: externals/build.sh $* failed" >&2; \
+	    rm -f $@; exit 1; }
+EXT_RTS := $(foreach t,native wasm32 arm,extrt/$(t)/libpdlang_extrt.a)
+$(EXT_RTS): extrt/%/libpdlang_extrt.a: $(EXT_SRC)
+	@mkdir -p $(dir $@)
+	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extrt/$* --extrt-only \
+	    > extrt/$*.log 2>&1 || { cat extrt/$*.log >&2; echo "$@: externals/build.sh $* --extrt-only failed" >&2; \
+	    rm -f $@; exit 1; }
+
+ifneq ($(EXTLIB_ONLY),1)
+
 # The patches are in one folder per row family, $(PATCHES_DIR)/<family>/ for $(CASES_DIR)/<family>.mk
 # (tools/relocate.py keeps them there, make validate checks it), plus patches/shared/ for an abstraction several
 # families load (each of their folders holds a link to it). A patch's name is unique across the folders, so a row
@@ -151,6 +172,12 @@ include $(CASES)
 derived.mk: $(CASES) $(TESTS)/tools/cases.py
 	@python3 $(TESTS)/tools/cases.py --derived-mk $(CASES) > $@.tmp && mv $@.tmp $@
 include derived.mk
+# $(call fma_of,<patch>): hvcc's fma facts of the patch, golden/hvcc/<patch>.fma, for a patch of FMA_PATCHES (the
+# `fma` check, below); empty for any other. It takes the prerequisites the patch's hvcc golden takes from the copy it
+# reads (tap.py, sound files) and the abstractions it loads, which are inputs of hvcc's C as of the golden.
+fma_of = $(if $(filter $(1),$(FMA_PATCHES)),golden/hvcc/$(1).fma)
+# Every patch's fma facts (golden-prune).
+FMA_FACTS := $(FMA_PATCHES:%=golden/hvcc/%.fma)
 # A patch with an argument or a qualified golden (ARG_PATCHES): its row file decides how its rows render, so the file
 # is a prerequisite of each of its rows' outputs.
 $(foreach p,$(ARG_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): \
@@ -175,7 +202,7 @@ $(foreach p,$(TAPPED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): tap/$(p).p
 # A golden, libpd's or hvcc's, depends on the patch, tap.py and the abstractions, not on the copy (order-only), so it
 # survives make clean.
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).out $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
-    $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): $(TESTS)/tools/tap.py \
+    $(call fma_of,$(p)) $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): $(TESTS)/tools/tap.py \
     $(TAP_ABS:tap/%=%) | tap/$(p).pd))
 $(foreach p,$(TAPPED),$(eval golden/libpd/$(p).verify $(patsubst %.out,%.verify,$(call hvcc_golden_of,$(p))) \
     hvcc-wasm32/$(p).verify: | tap/$(p).pd))
@@ -196,7 +223,7 @@ $(foreach p,$(SOUNDED),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out): sf/$(p).p
 # A golden depends on the patch, gen_sounds.py and the oracle, not on the copy or the sounds (order-only), so it
 # survives make clean.
 $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).out $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
-    $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): \
+    $(call fma_of,$(p)) $(foreach b,$(HOST_BLOCKS),golden/libpd-hb$(b)/$(p).out golden/libpd-hb$(b)-in/$(p).out): \
     $(TESTS)/tools/gen_sounds.py | sf/$(p).pd snd/.made))
 $(foreach p,$(SOUNDED),$(eval golden/libpd/$(p).verify: | sf/$(p).pd snd/.made))
 
@@ -370,16 +397,11 @@ render_env = RENDER_TIMEOUT=$(RENDER_TIMEOUT) RECEIVE_ALL=$(patch_receive_all) E
     ORACLE_SHARED='$(patch_oracle_shared)' ORACLE_INC='$(patch_oracle_inc)'
 # The `fma` check (tests/checks/fma, _fma.py): a patch whose rows have it (FMA_PATCHES, derived.mk) has render.sh write
 # each build's IR at -O0 and -O2 (IR_FACTS), and its rows wait for hvcc's facts of its C, golden/hvcc/<patch>.fma:
-# the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (not a
-# golden: one hvcc run, nothing rendered, not in the golden cache; deterministic, as it names no hvcc object id).
+# the `__hv_fma_f` count and the dead-chain analysis of tests/oracle/hvcc_gen.py's C, in hvccfma/<patch>/ (one hvcc
+# run, nothing rendered; deterministic, as it names no hvcc object id). Its rule is after the hvcc goldens' (it
+# depends on hvcc's files as they do, and is kept in the golden cache as they are).
 patch_ir_facts = $(if $(filter $*,$(FMA_PATCHES)),1)
 $(foreach p,$(FMA_PATCHES),$(eval $(p)-hvcc $(p)-hvcc-wasm32 $(p)-hvcc-thumbv7em: | golden/hvcc/$(p).fma))
-golden/hvcc/%.fma: %.pd $(TESTS)/oracle/hvcc_gen.py $(CHECKS_DIR)/_fma.py $(HVCC_FILES)
-	@mkdir -p $(dir $@) && rm -rf hvccfma/$* && mkdir -p hvccfma/$*
-	@"$${PDLANG_HVCC_PY:?set PDLANG_HVCC_PY (the hvcc venv's python; the CI image sets it)}" \
-	    $(TESTS)/oracle/hvcc_gen.py $(patch_pd) hvccfma/$* > hvccfma/$*.log 2>&1 || \
-	    { cat hvccfma/$*.log >&2; echo "$@: hvcc failed" >&2; exit 1; }
-	@python3 $(CHECKS_DIR)/_fma.py --hvcc hvccfma/$*/c > $@.tmp && mv $@.tmp $@
 %-pdlang.out: %.pd $(PDLANG_BIN) host.o
 	@$(render_env) sh $(TESTS)/tools/render.sh pdlang $(patch_pd) $@ $(patch_events)
 %-libpd.out: %.pd $(PDLANG_BIN) host.o
@@ -463,20 +485,7 @@ owl_render = $(if $(OWL_HOSTMATH),$(render_env) $(2) FMATH_HOST=$(OWL_HOSTMATH) 
 # sources or headers changes. A source that needs C flags of its own for a cross target (a library's `cross-cflags`)
 # does not build here. No row links a runtime library; extrt/<target>/libpdlang_extrt.a (build.sh --extrt-only), what an
 # object built with -fextrt=external links, is built for `make extlib`'s checks of the runtime itself.
-EXT_DIR := $(TESTS)/../externals
-EXT_SRC := $(EXT_DIR)/build.sh $(wildcard $(EXT_DIR)/extrt/*.c $(EXT_DIR)/include/*.h $(EXT_DIR)/src/pd/*.c)
-EXT_LIBS := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
-$(EXT_LIBS): extlib/%/libpdlang_ext.a: $(EXT_SRC)
-	@mkdir -p $(dir $@)
-	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extlib/$* > extlib/$*.log 2>&1 || \
-	    { cat extlib/$*.log >&2; grep '^fail' extlib/$*/classes.txt >&2; echo "$@: externals/build.sh $* failed" >&2; \
-	    rm -f $@; exit 1; }
-EXT_RTS := $(foreach t,native wasm32 arm,extrt/$(t)/libpdlang_extrt.a)
-$(EXT_RTS): extrt/%/libpdlang_extrt.a: $(EXT_SRC)
-	@mkdir -p $(dir $@)
-	@WASI_SDK=$(WASI_SDK) ARM_GNU_BIN=$(ARM_GNU_BIN) sh $(EXT_DIR)/build.sh $* extrt/$* --extrt-only \
-	    > extrt/$*.log 2>&1 || { cat extrt/$*.log >&2; echo "$@: externals/build.sh $* --extrt-only failed" >&2; \
-	    rm -f $@; exit 1; }
+# (EXT_DIR, EXT_SRC and the rules of the libraries and runtimes are at the top of this file.)
 # ext_lib_c_rule <target>: the rule of extlib-c/<patch>/<target>/libpdlang_c.a, the stem the patch
 define ext_lib_c_rule
 extlib-c/%/$(1)/libpdlang_c.a: $$(EXT_SRC)
@@ -663,7 +672,8 @@ HVCC_FILES := $(if $(HVCC_REF),$(if $(PDLANG_HVCC_SRC),$(shell find $(PDLANG_HVC
 # computed once per run) and on a hit links the entry's files and skips its render lines (gc_skip); after a render it
 # stores the golden (gc_put). `check` and `golden` begin goldcache.log with the run's start time and print `golden: <n>
 # rendered, <m> from cache`, with how many hits were rendered before the run began and the newest hit's render time,
-# and `golden-prune` removes the entries no golden of the tree links to whose last use is older than DAYS days.
+# and `golden-prune` removes the entries no golden of the tree links to whose last use is older than DAYS days. An
+# fma facts file (golden/hvcc/<patch>.fma, FMA_FACTS) is kept, counted and pruned as a golden is.
 # `golden-key ROW=<row>` prints the key and manifest of each golden of the rows ROW matches (a pattern as in ROWS),
 # rendering nothing: each of those goldens is made out of date (the prerequisite gc-key-force, left out of the key),
 # and its recipe runs gc_get as `goldcache.sh key` with every other line skipped. Unset: gc_get, gc_skip, gc_put and
@@ -695,7 +705,7 @@ gc_skip = true ||
 gc_put =
 else
 gc_get = && $(GC_SH) get $(GOLDEN_CACHE) $(GC_ROOTS) $(1) $@ $(gc_files)
-gc_skip = [ -e $(@:.out=.gchit) ] ||
+gc_skip = [ -e $(patsubst %.out,%,$@).gchit ] ||
 gc_put = && $(GC_SH) put $(GOLDEN_CACHE) $@ $(CURDIR)/goldcache.log
 endif
 gc_report = @$(GC_SH) report $(CURDIR)/goldcache.log
@@ -705,8 +715,8 @@ $(shell $(GC_SH) start $(CURDIR)/goldcache.log)
 endif
 golden: ; $(gc_report)
 DAYS ?= 14
-golden-prune: $(GOLDENS)
-	@$(GC_SH) prune $(GOLDEN_CACHE) $(DAYS) $(GOLDENS)
+golden-prune: $(GOLDENS) $(FMA_FACTS)
+	@$(GC_SH) prune $(GOLDEN_CACHE) $(DAYS) $(GOLDENS) $(FMA_FACTS)
 else ifneq ($(filter golden-prune,$(MAKECMDGOALS)),)
 $(error golden-prune: set GOLDEN_CACHE=<the golden cache folder>)
 else ifneq ($(filter golden-key,$(MAKECMDGOALS)),)
@@ -745,6 +755,17 @@ golden/$(1)/%.verify: golden/$(1)/%.out %.pd
 endef
 $(foreach d,$(HVCC_DIRS),$(eval $(call hvcc_golden_rules,$(d),$(call golden_sr,$(d)),$(call golden_frames,$(d)),$(call \
     golden_sends,$(d)),$(call golden_info,$(d)))))
+# hvcc's fma facts of a patch (patch_ir_facts, above): in the golden cache as a golden is, keyed on the same inputs
+# as its hvcc golden's C (the patch, the copy's and abstractions' prerequisites fma_of adds, hvcc's files as GC_HVCC,
+# the image) and on hvcc_gen.py and _fma.py, so a hit runs no hvcc.
+golden/hvcc/%.fma: %.pd $(TESTS)/oracle/hvcc_gen.py $(CHECKS_DIR)/_fma.py $(HVCC_FILES)
+	@mkdir -p $(dir $@)$(call gc_get,$(GC_HVCC))
+	@$(gc_skip)rm -rf hvccfma/$* && mkdir -p hvccfma/$*
+	@$(gc_skip)"$${PDLANG_HVCC_PY:?set PDLANG_HVCC_PY (the hvcc venv's python; the CI image sets it)}" \
+	    $(TESTS)/oracle/hvcc_gen.py $(patch_pd) hvccfma/$* > hvccfma/$*.log 2>&1 || \
+	    { cat hvccfma/$*.log >&2; echo "$@: hvcc failed" >&2; exit 1; }
+	@$(gc_skip)python3 $(CHECKS_DIR)/_fma.py --hvcc hvccfma/$*/c > $@.tmp
+	@$(gc_skip)mv $@.tmp $@$(gc_put)
 
 # The wasm oracle for the hvcc goldens: hvcc's C built with emscripten and run under wasmtime
 # (hvcc_render.sh with HVCC_TARGET=wasm32) into hvcc-wasm32/<patch>.out (+ .trace), compared with the native golden
@@ -829,5 +850,6 @@ absdeps.mk: $(CASES) $(TESTS)/tools/absdeps.py $(TESTS)/tools/cases.py $(wildcar
 include absdeps.mk
 ABS_GOLDENS := libpd libpd-gui libpd-midi libpd-c $(foreach b,$(HOST_BLOCKS),libpd-hb$(b) libpd-hb$(b)-in)
 $(foreach p,$(ABS_PATCHES),$(eval $(foreach m,$(OUT_MODES),$(p)-$(m).out) \
-    $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)): \
-    $(absdeps.$(p))))
+    $(foreach g,$(ABS_GOLDENS),golden/$(g)/$(p).out) $(call hvcc_golden_of,$(p)) $(call wasm_golden_of,$(p)) \
+    $(call fma_of,$(p)): $(absdeps.$(p))))
+endif
