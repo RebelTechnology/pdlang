@@ -875,7 +875,8 @@ pub(super) fn case_hash(n: &Node, a: &Arg) -> Result<u32, String> {
                 n.name, s
             ),
         )),
-        Arg::Sym(s) if plain_symbol(s) => Ok(hv_hash_str(s)),
+        // a literal `$` (Pd's symbol `$0-rm-2`) is compared as written, as a run-time symbol's raw text is
+        Arg::Sym(s) if super::msg::literal_dollar_symbol(s) => Ok(hv_hash_str(s)),
         Arg::Sym(s) => Err(cerr(
             n,
             &format!(
