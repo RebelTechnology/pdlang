@@ -3,9 +3,10 @@
 The design for ELSE's classes that read their canvas (`struct _glist`: the owner chain, the canvas environment's
 `$0` and arguments, the canvas's address as a name), led by the four the ELSE abstraction census ranks highest:
 `dollsym`, `receiver`, `sender` and `var`, with `format`, `canvas.edit`, `route2` and `hot` beside them in the same
-modules. Today pdlang-else's generator refuses `dollsym`, `receiver`, `sender` and `canvas.edit` (`does not
+modules. pdlang's loader lowers `var` and `canvas.edit` (step E1) and `receiver` and `sender` with creation names
+(E2) itself, with no descriptor; pdlang-else's generator refuses `dollsym` (`does not
 compile: <file>.c:<line>: error: invalid use of undefined type 'struct _glist'`: the externals runtime has no
-`g_canvas.h`, pdlang-else `docs/INVENTORY.md`), `var` (`calls value_get`), `format` (`calls atom_string`),
+`g_canvas.h`, pdlang-else `docs/INVENTORY.md`), `format` (`calls atom_string`),
 `route2` (a list outlet whose length is not one constant) and `hot` (`calls class_addpointer`). hvcc mode is not
 touched: ELSE is a pd-mode library. Section 1 is the census, section 2 the options, section 3 the recommendation and
 the build steps, section 4 the operator's questions.
@@ -148,8 +149,10 @@ becomes `[r <name>]`, `[s <name>]`, `[value <name>]`, a symbol box or a message 
   (elseargs.rs:52) holds every open instance's arguments, outermost first, and the expander numbers `$0` per instance
   (pdtree.rs:3592, `dollar_zeros`); a frame gains its `$0` so a depth-`d` box realises against frame `len - 1 - d`
   (`args` walks the same frames, elseargs.rs `replacement`). `canvas_realizedollar` is then
-  `control/dollsym.rs` `pd_realize_dollsym` with that frame's atoms. A `-local` name becomes a name no patch can
-  spell (`.x<k>-<name>`, `k` a per-canvas number; Pd's text is a run-to-run address, so no row can pin it).
+  `control/dollsym.rs` `pd_realize_dollsym` with that frame's atoms (built for E2 as `pdtree/elsenames.rs`
+  `realize`, `binbuf_realizedollsym` with `tonew` set). A `-local` name becomes `.x<z>.<c>-<name>`, `z` the `$0` of
+  the file instance holding the box and `c` its canvas's index there (Pd's text is a run-to-run address, so no row can
+  pin it).
 - **Covers.** The 635 creation-argument boxes: R3, R5, S1, S2 (sender names fixed: no box feeds a sender's name
   inlets), V1-V3 (`var` becomes a sub-patch of `[value]`s behind a `[route bang]`: a bang, or an empty list, into
   `[t b ... b]` reading each name into a `[pack f ... f]`, last name first so `pack`'s left inlet fires last; any
@@ -253,7 +256,7 @@ pdlang --bin "<pdlang> --ext-path=OUT/desc_else --ext-path=OUT/desc_cyc" --max 2
 | Step | Outcome | Files | Acceptance check |
 |---|---|---|---|
 | E1 `var`, `canvas.edit` (built) | V1-V3 (61) and C1 (25) lowered by the loader: `var` to its `[value]` sub-patch, `canvas.edit` to an init `nbx` of value 0 at its own index (a `[loadbang]` in a sub-patch would fire before its canvas's own loadbang boxes); refused by name: a `var` with no name, a source that may send a symbol or another selector into `var`, any input into `canvas.edit` but a bang | `crates/pdlang-front/src/pdtree/elsevar.rs`, pdlang-else `scripts/gen_suite.py`, `tests/pd/pel_l_*` | pdlang-else rows exact + trace in both pd modes; census: `else/var`, `else/canvas.edit` rows 0 |
-| E2 the canvas environment; creation names | instance frames carry `$0`; `receiver` / `sender` with creation names only (depth, `-local`, two names) become `[r]` / `[s]` (R3, R5, S1, S2: 549 boxes), the sender's ping dropped where no learner exists; refused by name: a fed `receiver`, a fed sender name inlet, a ping a learner could take (until E6) | `pdtree/elseargs.rs`, a new `pdtree/elsenames.rs`, `control/dollsym.rs`; pdlang-else rows | rows of each depth (0, 1, past the root) and `-local` in two instances; census: `else/sender` rows 0 |
+| E2 the canvas environment; creation names (built) | instance frames carry `$0` (`elseargs::Frame`, the root patch's frame included); `receiver` / `sender` with creation names only (depth, `-local`, two names) become a `[pd receiver]` of an `[r]` per name into a `[route bang float symbol]` (a list of one atom out as that atom, as `receiver_list`) and a right outlet that never fires, and an `[s]`, a `[pd sender]` of `[t a a]` into two `[s]` (first name first) or a lone `[inlet]` (R3, R5, S1, S2: 549 boxes), each name realised as `canvas_realizedollar` against the walked root's frame, a `-local` name prefixed `.x<$0 of the file instance>.<canvas index>-`; the sender's ping dropped: only a receiver fed `learn` can take it, and every fed receiver is refused; refused by name (one error per box): a box wired into a `receiver`, into a sender's inlet 1 or 2, a name that is not one plain symbol once realised (a `$k` past the root's arguments) | `pdtree/elseargs.rs`, `pdtree/elsenames.rs`; pdlang-else rows | pdlang-else `pel_n_*` rows (depth 0, 1, past the root, `-local` in two instances and a sub-patch, two names, none, three refused) exact + trace in both pd modes; census: `else/sender` rows 0, `else/receiver` rows only fed receivers (R1, R2, R4) |
 | E3 `dollsym` | a control-layer primitive carrying its walked root's frame: a constant input a constant symbol on the static schedule, a run-time id from a finite set a rodata lookup of realised ids (DESIGN-symbols.md section 2's dollar-symbol row), `bang` the stored id (D1-D4: 56) | `control/dollsym.rs`, `control/symvals.rs`; pdlang-else rows | rows of a constant, a load-time `makefilename` and a `sel`-chosen symbol; census: `else/dollsym` rows 0 |
 | E4 `format` over symbols | `%s` / `%d` of constants and finite ids formatted at compile time as `makefilename`'s (F1-F3: 525); F4 / F5 refused by name (a run-time float format, a path) | a new `control/elseformat.rs` beside `control/makefilename.rs`; pdlang-else rows | glibc-pinned rows as `makefilename`'s; census: `else/format` rows only F4 / F5 |
 | E5 names set by a message | the re-bindable receive (a nameless `[v]`'s shared name, a `receiver`'s `symbol` / two-name list / `clear` / `bang`), the load-time fold (R1, R2, D1's `value`, F2's `s`) | `control/symvals.rs`, `control/plan.rs` (the fold's bind serial), `control/qsim.rs` | `vanobj.mk` probes of the fold and of a run-time re-bind's bus order vs libpd; census: `else/receiver` rows only R4 |

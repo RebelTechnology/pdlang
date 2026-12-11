@@ -28,31 +28,37 @@ use std::cell::RefCell;
 thread_local! {
     /// The libraries whose descriptors the compiles on this thread load ([`with_ext_libraries`]).
     static EXT_LIBRARIES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    /// The creation arguments of the abstraction instances the loader is expanding on this thread, outermost first
-    /// ([`in_instance`]).
-    static INSTANCES: RefCell<Vec<Vec<String>>> = const { RefCell::new(Vec::new()) };
+    /// The canvas environments of the root patch and the abstraction instances the loader is expanding on this
+    /// thread, outermost first ([`in_instance`]).
+    static INSTANCES: RefCell<Vec<Frame>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Run `f` (the expansion of an abstraction instance) with `args` as the innermost instance's creation arguments,
-/// then drop them (on a panic too).
-pub(super) fn in_instance<R>(args: Vec<String>, f: impl FnOnce() -> R) -> R {
+/// The canvas environment of the root patch or of one abstraction instance: its `$0` (pdlang's numbering) and its
+/// creation arguments (none for the root patch), as the loader resolved them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    pub zero: u32,
+    pub args: Vec<String>,
+}
+
+/// Run `f` (the expansion of the root patch or an abstraction instance) with `zero` and `args` as the innermost
+/// canvas environment, then drop it (on a panic too).
+pub(super) fn in_instance<R>(zero: u32, args: Vec<String>, f: impl FnOnce() -> R) -> R {
     struct Pop;
     impl Drop for Pop {
         fn drop(&mut self) {
             INSTANCES.with(|s| s.borrow_mut().pop());
         }
     }
-    INSTANCES.with(|s| s.borrow_mut().push(args));
+    INSTANCES.with(|s| s.borrow_mut().push(Frame { zero, args }));
     let _pop = Pop;
     f()
 }
 
-/// The arguments an `args` box reads at each depth, outermost first: the root patch's (none), then each instance's
-/// being expanded ([`in_instance`]); the last is the file being expanded.
-pub(super) fn instance_frames() -> Vec<Vec<String>> {
-    std::iter::once(Vec::new())
-        .chain(INSTANCES.with(|s| s.borrow().clone()))
-        .collect()
+/// The canvas environment at each depth, outermost first: the root patch's, then each instance's being expanded
+/// ([`in_instance`]); the last is the file being expanded.
+pub(super) fn instance_frames() -> Vec<Frame> {
+    INSTANCES.with(|s| s.borrow().clone())
 }
 
 /// Run `f` with `libs` as the libraries the compile loads descriptors of, then restore the previous ones (on a

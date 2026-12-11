@@ -58,6 +58,7 @@ use boxindex::XRecord;
 
 pub mod elseargs;
 pub mod elsedefault;
+pub mod elsenames;
 pub mod elsevar;
 /// Where the lowering's nodes are in the user's files.
 mod places;
@@ -1724,7 +1725,10 @@ fn load_with(
     };
     // the user-file record each record of the inlined text came from, by its offset there
     let mut origins: Vec<(usize, Origin)> = Vec::new();
-    let virt = ex.expand(&root, &[], true, &mut origins);
+    // the root patch's canvas environment: the `$0` `expand` takes, no arguments
+    let virt = elseargs::in_instance(ex.counter + 1, Vec::new(), || {
+        ex.expand(&root, &[], true, &mut origins)
+    });
     if !ex.errs.is_empty() {
         return Err(LoadError::Refused(ex.errs));
     }
@@ -3200,7 +3204,8 @@ impl Expander {
             let mut inlined: Option<(String, Vec<(usize, Origin)>)> = None;
             // the record that replaces an ELSE `args` box ([`Expander::else_args`]), or the records of the
             // sub-patch that replaces an ELSE `default` or `var` box ([`Expander::else_default`],
-            // [`Expander::else_var`]), or the record that replaces a `canvas.edit` box
+            // [`Expander::else_var`]), or the record that replaces a `canvas.edit` box, or the record(s) that replace
+            // a `receiver` or `sender` box ([`Expander::else_names`])
             let mut replaced: Option<String> = None;
             if sel == Some("obj") && r.atoms.len() > 4 && r.role == Role::Plain {
                 let class = text_of(4, &new_raw).replace("\\ ", " ");
@@ -3249,6 +3254,11 @@ impl Expander {
                     && elsevar::is_canvas_edit_class(&class)
                 {
                     replaced = self.else_canvas_edit(f, ri, &new_raw);
+                } else if found.is_none()
+                    && self.builtin_first
+                    && (elsenames::is_receiver_class(&class) || elsenames::is_sender_class(&class))
+                {
+                    replaced = self.else_names(f, ri, &new_raw);
                 } else if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {
@@ -3414,11 +3424,15 @@ impl Expander {
             }
         }
         let atoms: Vec<String> = (5..r.atoms.len()).map(text).collect();
+        let frames: Vec<Vec<String>> = elseargs::instance_frames()
+            .into_iter()
+            .map(|e| e.args)
+            .collect();
         Some(elseargs::replacement(
             &text(2),
             &text(3),
             &atoms,
-            &elseargs::instance_frames(),
+            &frames,
             r.width,
         ))
     }
@@ -3608,6 +3622,118 @@ impl Expander {
         Some(elsevar::canvas_edit_replacement(&text(2), &text(3)))
     }
 
+    /// libpd / pdlang mode: the record(s) that replace the ELSE `receiver` or `sender` box at record `ri` of `f` (its
+    /// atoms resolved in `new_raw`) by vanilla `[r]` / `[s]` boxes of the names it binds or sends to
+    /// ([`elsenames::bound_names`], [`elsenames::receiver_replacement`], [`elsenames::sender_replacement`]); `None`,
+    /// with an error, for a box wired into a receiver or into a sender's name inlets, or a name that is not one plain
+    /// symbol.
+    fn else_names(&mut self, f: &PdFile, ri: usize, new_raw: &[Option<String>]) -> Option<String> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let text = |k: usize| {
+            new_raw[k]
+                .clone()
+                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+        };
+        let class = text(4);
+        let receiver = elsenames::is_receiver_class(&class);
+        let what = if receiver { "receiver" } else { "sender" };
+        let mut ok = true;
+        let canvas = r.canvas.and_then(|c| f.canvases.get(c));
+        let me = canvas.and_then(|c| c.items.iter().find(|it| it.rec == ri));
+        if let (Some(c), Some(me)) = (canvas, me) {
+            for k in c.connects.iter().filter(|k| k.dst == me.ordinal) {
+                if !receiver && k.inlet == 0 {
+                    continue;
+                }
+                let from = c
+                    .items
+                    .get(k.src)
+                    .map(|s| item_text(f, s))
+                    .unwrap_or_default();
+                let msg = if receiver {
+                    format!(
+                        "`{}` gets messages from outlet {} of `{}`: pdlang lowers ELSE's `receiver` only with its \
+                         names as creation arguments and nothing wired into it; a message into it binds other names, \
+                         clears them, sends them out or starts learn mode (ELSE's receiver.c `receiver_proxy_*`), \
+                         which is not modelled",
+                        class, k.outlet, from
+                    )
+                } else {
+                    format!(
+                        "`{}` gets messages into its inlet {} from outlet {} of `{}`: pdlang lowers ELSE's `sender` \
+                         only with nothing wired into its name inlets (1 and 2); a symbol there sets the name it \
+                         sends to (ELSE's sender.c `symbolinlet_new`), which is not modelled",
+                        class, k.inlet, k.outlet, from
+                    )
+                };
+                let code = if receiver {
+                    "else-receiver-input"
+                } else {
+                    "else-sender-name"
+                };
+                // one error per box: the first wire refused names it
+                self.err(f, r.atoms[4].start, code, msg);
+                ok = false;
+                break;
+            }
+        }
+        let mut atoms = Vec::new();
+        for (k, (t, resolved)) in r.atoms.iter().zip(new_raw).enumerate().skip(5) {
+            match elsenames::atom(&t.raw(src), resolved.as_deref()) {
+                Some(a) => atoms.push(a),
+                None => {
+                    self.err(
+                        f,
+                        t.start,
+                        "else-names-arg",
+                        format!(
+                            "creation argument `{}` of `{}` is not one float or symbol once Pd has loaded the box: \
+                             pdlang lowers ELSE's `{}` only for those",
+                            text(k),
+                            class,
+                            what
+                        ),
+                    );
+                    return None;
+                }
+            }
+        }
+        let creation = elsenames::creation(&atoms);
+        let names = elsenames::bound_names(
+            &creation,
+            &elseargs::instance_frames(),
+            r.canvas.unwrap_or(0),
+        );
+        for (n, written) in names.iter().zip(&creation.names) {
+            if !elsenames::plain_name(n) {
+                self.err(
+                    f,
+                    r.atoms[4].start,
+                    "else-names-name",
+                    format!(
+                        "`{}` names `{}` (realised `{}`), which is not one plain symbol: pdlang lowers ELSE's `{}` \
+                         only with names it can write as a vanilla `{}` box's argument",
+                        class,
+                        written,
+                        n,
+                        what,
+                        if receiver { "r" } else { "s" }
+                    ),
+                );
+                ok = false;
+            }
+        }
+        if !ok {
+            return None;
+        }
+        Some(if receiver {
+            elsenames::receiver_replacement(&text(2), &text(3), &names)
+        } else {
+            elsenames::sender_replacement(&text(2), &text(3), &names)
+        })
+    }
+
     /// hvcc's library abstraction `class` looks `fall` up outside its own dir, i.e. in the
     /// user's search paths first ([A4]): a user file of that name would change it — refused. In a pd mode a
     /// vanilla `class` is Pd's built-in (a C class, e.g. `poly` in src/x_midi.c), which loads no file: nothing
@@ -3769,7 +3895,7 @@ impl Expander {
         }
         self.chain = Rc::new(chain);
         let mut origins = Vec::new();
-        let body = elseargs::in_instance(args.clone(), || {
+        let body = elseargs::in_instance(self.counter + 1, args.clone(), || {
             self.expand(&af, &args, false, &mut origins)
         });
         self.chain = outer.clone();
@@ -4622,6 +4748,10 @@ mod elsedefault_tests;
 /// ELSE's `var` and `canvas.edit` lowered at expansion ([`elsevar`]).
 #[cfg(test)]
 mod elsevar_tests;
+
+/// ELSE's `receiver` and `sender` with creation names lowered at expansion ([`elsenames`]).
+#[cfg(test)]
+mod elsenames_tests;
 
 /// The `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
