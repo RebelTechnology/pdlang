@@ -19,3 +19,9 @@ pdlm_b_nameless-libpd pdlm_b_nameless-pdlang: golden/libpd/pdlm_b_nameless.out
 pdlm_c_print-libpd pdlm_c_print-pdlang: golden/libpd/pdlm_c_print.out
 	exact $@ $^
 	trace $@ $^
+
+# A loadbang `[list x 3(` into `[symbol \\\$0-\$1 \$2(`, an atom that is also a message-time dollar (Pd's dollar
+# symbol `$0-$1`, `0-x`), and into `[\\\$0-q \$1 a\\\$1(`, a literal-`$` selector, each into a `[print]`.
+pdlm_d_dollsym-libpd pdlm_d_dollsym-pdlang: golden/libpd/pdlm_d_dollsym.out
+	exact $@ $^
+	trace $@ $^
