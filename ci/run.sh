@@ -228,8 +228,6 @@ quick () {
   python3 "$HARNESS/test_mkprobe.py" || fail "harness/test_mkprobe.py failed"
   say "harness self-test (harness/test_blockers.py: blockers.py's error parser, node -> canvas / box map, neutralisation and loop stop rules on a fake pdlang)"
   python3 -I "$HARNESS/test_blockers.py" || fail "harness/test_blockers.py failed"
-  say "harness self-test (harness/test_aeabi_census.py: aeabi_census.py's helper map, loops / rates, attribution on committed objdump + IR)"
-  python3 "$HARNESS/test_aeabi_census.py" || fail "harness/test_aeabi_census.py failed"
   say "harness self-test (harness/test_inexact.py: tolerance.py's SER / max error / cents / verdict and limits parsing on synthetic renders)"
   python3 "$HARNESS/test_inexact.py" || fail "harness/test_inexact.py failed"
   say "harness self-test (harness/inexact/test_leg.py: the inexact leg's spec rule, nm -u selection on a fixture, rows, --only, patch-level limits and verdicts)"

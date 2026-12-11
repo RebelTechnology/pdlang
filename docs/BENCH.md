@@ -141,7 +141,7 @@ audio parity and the optimisation study: `docs/OWL-PROFILING.md` section 8.
 - `tabread4~`'s f32 split, against a build without it: MonoLooper 1085 -> 700 cycles/sample, GlitchyMonoLooper
   1155 -> 735 (pdlang mode).
 - The library column is server builds with an older hvcc, not the hvcc that hvcc mode is held to. Local hvcc 0.17.3 builds of
-  `r Channel-X` patches need the c2owl default fix (`harness/owl/README.md`, `docs/OWL-PROFILING.md` section 8.3).
+  `r Channel-X` patches need the c2owl default fix (`pdlang-tools/harness/owl/README.md`, `docs/OWL-PROFILING.md` section 8.3).
 - On-device audio parity (USB capture): every generator probe sits at the 16-bit transport floor (84-93 dB) in both
   modes, equal to the native render and libpd (`docs/OWL-PROFILING.md` section 8.2).
 

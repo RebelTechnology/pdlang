@@ -397,7 +397,7 @@ inline wrapper. Files: `lower/abi.rs` (the entry point, section 5), `lower/build
 bang, index out of range (0), a `$0` receive in two instances. The historical `harness/testdata/*/corpus-errors.master*.txt`
 and the `harness/testdata/<topic>-cycleNN/` probes that only mention the old names in comments or quotes stay as they
 are (they record what was measured then). Probably two tasks: H2a the compiler and header, H2b the shims, examples and
-the harness's Python drivers (`harness/midi_vectors.py`, the bench scripts' `bench_pd.py`, `test_plib.py`, `aeabi_census.py`,
+the harness's Python drivers (`harness/midi_vectors.py`, the bench scripts' `bench_pd.py`, `test_plib.py`, `pdlang-tools/harness/aeabi_census.py`,
 `harness/forms/*`).
 
 H2 is split into two steps. **H2a (built)** is additive: every module that exports `pdlang_send_message` also exports
@@ -452,7 +452,7 @@ drops the MIDI output sends from its out parameters (hvcc/compiler.py `filter_mi
 applies that filter too, and `cases/hostabi.mk`'s `phab_midiout` row checks the descriptor of a patch with MIDI output
 and parameters against hvcc's (`harness/param_vectors.py` `write_meta`, part of the hvcc reference store's code key,
 keeps listing them); `PDLANG_CTX_ABI` stays 2 (ABI 2 has not been released); the descriptor's `hash` field stays,
-informational; the Python drivers (the bench scripts' `bench_pd.py`, `harness/aeabi_census.py`, `harness/owl/devtest/devtest.py`)
+informational; the Python drivers (the bench scripts' `bench_pd.py`, `pdlang-tools/harness/aeabi_census.py`, `pdlang-tools/harness/owl/devtest/devtest.py`)
 keep writing hashes, which their C hosts map to an index through `pdlang_param_info`. Measured: OWL-PROFILING section 26,
 "H2b2-rm". The OwlProgram wrapper (`PdlangPatch.cpp`) is outside this tree and moves to `pdlang_send` by index
 (`harness/owl/README.md`).

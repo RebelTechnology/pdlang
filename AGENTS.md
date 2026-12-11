@@ -61,7 +61,9 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `harness/` — parity harness against hvcc and libpd (`harness.py`, `sweep.py`, `pdref.py`, `pdcheck.py`), corpora
   (`corpus*.txt`), models, C shims; `harness/testdata/` holds only the inputs a corpus, gate leg, self-test or the `pdref`
   tier reads (probes, rows, expected outputs, committed references); a unit test's fixtures are in its crate's
-  `testdata/` (section 3). Earlier evidence is history: `git show 35ea9b65:harness/evidence/<path>`.
+  `testdata/` (section 3). The measuring tools no gate, test or command here runs (the soft-double and loop censuses,
+  the OWL device test kit, hvcc's OWL reference script) are outside this tree, in `pdlang-tools/harness/`; the docs
+  cite them there.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
   the target layering and the ranked refactor steps), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
   `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.
@@ -180,7 +182,7 @@ References and parity:
 Tests, probes and evidence:
 - "A test fails on the old code" is checked in a detached worktree of the parent commit (`git worktree add --detach <dir> <parent>`,
   `git worktree remove` afterwards), never by editing and reverting in place. A test that touches a struct field the change adds:
-  apply only the test-side diff there, the new field removed by hand (`35ea9b65:harness/evidence/vdfloat-cycle139/parent-tests.diff`).
+  apply only the test-side diff there, the new field removed by hand.
 - Unit-test modules are declared in `crates/pdlang-codegen/src/lower.rs` / `crates/pdlang-control/src/control.rs` (shared files):
   a change that does not own them declares its test module from a file it owns (e.g. `crates/pdlang-codegen/src/lower/delay.rs`
   declares the tests in `crates/pdlang-codegen/src/lower/delay/`).

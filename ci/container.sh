@@ -53,7 +53,7 @@
 # BENCH_ARGS, PDLANG_CTX_PARTITION, PDLANG_REFCACHE_STATS, PDLANG_EXT_NO_PIN (passed in when set, any path
 # in the worktree or $SCRATCH_DIR; the list is in `run` below),
 # PDLANG_COMMIT (not a knob: set in the container to the host's `git -C <worktree root> rev-parse HEAD`,
-# unset when that fails; harness/owl/devtest/build.sh writes it to its manifest, `pdlang --version` names it),
+# unset when that fails; pdlang-tools/harness/owl/devtest/build.sh writes it to its manifest, `pdlang --version` names it),
 # PDLANG_COMMIT_DIRTY (not a knob: 1 when a tracked file of the worktree differs from that commit),
 # PDLANG_CARGO_JOBS (N in the cargo home's config.toml `[build] jobs = N` written when that
 # file is missing, default 4; an existing file is never changed), DOCKER (the docker command, default docker).
