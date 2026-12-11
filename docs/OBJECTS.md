@@ -206,6 +206,8 @@ Message-rate objects. Names in one row are variants of one object.
 | `makefilename` | symbol formatting (finite inputs) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `fudiformat` | a message as its FUDI text's bytes (static schedule, timed path) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `fudiparse` | FUDI text bytes as messages (static schedule, timed path) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `oscformat` | a list as an OSC message's bytes; `set`, `format` (static schedule, timed path) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
+| `oscparse` | OSC message / bundle bytes as address parts and values (static schedule, timed path) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `soundfiler` | `soundfiler read` at load, by the host (`pdlang_host_load`) or embedded (`--embed-file`, `-fembed-files`) | `subset` | checked against vanilla Pd in libpd / pdlang mode, refused in hvcc mode (hvcc has no such object, or pdlang does not lower hvcc's form of it yet), except `tabplay~`, which hvcc mode lowers as Pd's class (native and wasm) |
 | `tabhead` | table I/O | `none` | not supported |
 | `makenote` `stripnote` | MIDI note helpers | `subset` | prints and sends exactly what hvcc does (native and wasm) |
@@ -236,9 +238,9 @@ Object names counted in the tables above (a row with several names counts each n
 | | Signal | Control | Together |
 |---|---|---|---|
 | `full` | 25 | 25 | 50 |
-| `subset` | 110 | 133 | 243 |
+| `subset` | 110 | 135 | 245 |
 | `static` | 0 | 17 | 17 |
 | `none` | 1 | 1 | 2 |
-| all | 136 | 176 | 312 |
+| all | 136 | 178 | 314 |
 
 The project's wider test counts (hvcc's own test patches, the OWL patch library, FascinationMachine) are in the *Rollup* of `docs/STATUS.md`.

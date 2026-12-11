@@ -1515,6 +1515,16 @@ pub(crate) fn check_node_class(
                         _ => Ok(()),
                     };
                 }
+                // The pd modes: Pd's `oscformat` / `oscparse` (`Sim::pd_osc`), an `oscformat` whose creation
+                // arguments it models.
+                if patch.compat.follows_pd() && super::sim::oscpkt::is_pd_osc(n) {
+                    return match c {
+                        "oscformat" => super::sim::oscpkt::oscformat_new(n)
+                            .map(|_| ())
+                            .map_err(|why| cerr(n, &why)),
+                        _ => Ok(()),
+                    };
+                }
                 // A `tabread` / `tabwrite` of a declared table is lowered; one that
                 // names no table keeps this check's text (hvcc rejects it too: "Cannot find
                 // table named").

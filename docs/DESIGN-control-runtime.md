@@ -847,6 +847,28 @@ symbols the same way. Refused by name: a `fudiformat` mode other than none, `-t`
 and a patch that needs the queue reports it after the static text (`plan.rs` `queue_names_cause`). hvcc mode keeps hvcc's refusal
 (hvcc rejects both classes). Unit tests: `fudi_tests.rs`; rows: `tests/cases/fudi.mk`.
 
+**oscformat / oscparse (the pd modes).** Pd's objects (src/x_misc.c at f009fd8d), kept as their own boxes and run by the
+simulation on the static loadbang schedule and the timed path (`Sim::pd_osc`, `control/oscpkt.rs`; `plan.rs` takes them as control
+sources and targets, the class check lowers them). `oscformat` holds an address and a type string: its creation arguments are
+`-f <types>` first (two symbols) and the address, each atom `atom_string`'s after a `/` (a symbol that starts with `/` without
+another; `set` replaces it). `format` sets the type string, or posts Pd's error for a letter other than `f` `i` `s` `b` and keeps the
+old one. Its list method, which a bang, a float and a symbol reach too, writes the address (0-ended, padded to 4), `,` and one type
+letter per atom (the next of the type string, or with none left `s` for a symbol and `f` otherwise) and the data: `f` the float's IEEE
+bits and `i` its `(int)`, each four bytes high first, `s` the name padded to 4, `b` a size (the atom's `(int)` when a float not below
+0, else all the atoms after it, cut to what is left) and that many bytes (a float as it is, a symbol its first byte); a float where
+`s` is asked is Pd's `expected symbol` post and nothing is sent. `oscparse` (`-n`: an address part `strtod` reads, a partial parse
+included, is a float) has only a list method: a symbol in the list is Pd's `takes numbers only` post; a `#bundle` is read element by
+element; a message's address parts (each `/`-separated name), then its values (`f` as the float of its bits, a denormal and an
+infinity as 0 by `PD_BADFLOAT`; `i` the signed int; `s` a string; `b` its size and bytes) are sent as a list after the address part
+count on the right outlet; an unknown tag is Pd's post and the rest is still sent; a malformed packet is the post Pd makes for it and
+nothing is sent. Refused by name: a creation `-f` with a bad letter (Pd posts at load), a float outside a C `int` or `char` where Pd
+converts it, an `-n` part `strtod` reads as hexadecimal, infinite or not a number, an `f` whose bits are a NaN, a packet Pd reads past
+the end of (a type string or a bundle element past the list), an unprintable unknown tag, a name that is not UTF-8, and a `float` or
+`format` message of the wrong type (Pd's `badarg` post). The run-time queue refuses both by name (`oscpkt::PD_OSC_QUEUE_REFUSAL`: a
+list whose length is a run-time packet's), and a patch that needs the queue reports it after the static text (`plan.rs`
+`queue_names_cause`). hvcc mode keeps hvcc's refusal (hvcc rejects both classes). Unit tests: `oscpkt_tests.rs`; rows:
+`tests/cases/oscpkt.mk`.
+
 **Memory hazards in hvcc's C (refused, measured).** (1) `insert` / `delete` / `append` / `prepend` on a store build the new list from
 POINTER copies of the old list's elements and then `msg_free(o->list)`: a kept symbol whose string came in through the right inlet
 (`msg_copy`) dangles — probe l4 printed `G: list list \x02 9 x list c 7` from emcc hvcc vs `a` from native hvcc

@@ -2919,6 +2919,7 @@ impl<'a> Sim<'a> {
             "osc~" => self.send_osc(n, node, inlet, msg, ops),
             "print" => self.send_print(n, inlet, msg, cur, ops),
             "fudiformat" | "fudiparse" if pd => self.pd_fudi(n, msg, cur, ops, depth),
+            "oscformat" | "oscparse" if pd => self.pd_osc(n, inlet, msg, cur, ops, depth),
             "value" | "v" | PD_VCOMMON if self.pd_static() => {
                 self.pd_value_send(n, node, inlet, msg, cur, ops, depth)
             }
@@ -3933,6 +3934,8 @@ pub(super) fn print_only_nodes(
                     || n.name == PD_LIST_FROMSYM
                     // A pd-mode `fudiformat` takes any message and outputs only floats.
                     || (patch.compat.follows_pd() && n.name == "fudiformat")
+                    // A pd-mode `oscformat` takes any message and outputs only floats.
+                    || (patch.compat.follows_pd() && n.name == "oscformat")
                     // `__tabread` drops a non-float on inlet 0 and takes a symbol on
                     // inlet 1 (`set`), outputting only floats; `__tabwrite` takes a symbol on
                     // inlet 2 and never sends; the length source outputs one float.
@@ -3972,6 +3975,8 @@ pub(super) fn print_only_nodes(
                         || n.name == PD_LIST_TOSYM
                         // A pd-mode `fudiparse` outputs the messages it reads, symbols among them.
                         || (patch.compat.follows_pd() && n.name == "fudiparse")
+                        // A pd-mode `oscparse` outputs the address it reads, symbols among it.
+                        || (patch.compat.follows_pd() && n.name == "oscparse")
                         // `pipe` schedules a copy of the whole
                         // message (`flush` / `clear` are its commands).
                         || (timed && n.name == "pipe")));
@@ -4227,6 +4232,10 @@ mod simmsgtype_tests;
 #[path = "fudi.rs"]
 pub(super) mod fudi;
 
+/// Pd's `oscformat` / `oscparse` (`Sim::pd_osc`), with their unit tests.
+#[path = "oscpkt.rs"]
+pub(super) mod oscpkt;
+
 /// The atom spelling a symbol `s` (the simulation's `stop` is its own atom).
 fn sym_atom(s: &str) -> MAtom {
     if s == "stop" {
@@ -4260,7 +4269,7 @@ pub(super) fn pd_has_sym(msg: &[MAtom]) -> bool {
 /// Can `n` take a message holding a symbol on the static schedule (`pd_has_sym`)? A message box, `print`,
 /// `trigger`, `send`, `bang`, Pd's `symbol`, a lowered `symbolatom`, a `pack` with a symbol slot, a named `value` and a
 /// `vcommon`, the list objects, `sel` / `route`, Pd's
-/// `random` and `until`, `fudiformat` / `fudiparse`, `soundfiler`, a control `line` (`set`; each models Pd's methods for it, or refuses by its
+/// `random` and `until`, `fudiformat` / `fudiparse`, `oscformat` / `oscparse`, `soundfiler`, a control `line` (`set`; each models Pd's methods for it, or refuses by its
 /// own text) and `spigot`'s `__if` (Pd's `spigot_anything` passes any message whole while open, as `__if` does).
 pub(super) fn pd_sym_ready(n: &Node) -> bool {
     if n.kind == NodeKind::Placeholder {
@@ -4281,6 +4290,7 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || n.name == PD_LIST_FROMSYM
             || n.name == PD_LIST_TOSYM
             || fudi::is_pd_fudi(n)
+            || oscpkt::is_pd_osc(n)
             || n.name == HV_IF
             || n.name == super::soundfiler::SF_EMBEDDED
             || is_bang_obj(n)
@@ -4666,6 +4676,54 @@ impl<'a> Sim<'a> {
                 Ok(())
             }
         }
+    }
+
+    /// Pd's `oscformat` / `oscparse` box `n` ([`oscpkt`]) on a message into its one inlet: `oscformat` (its address
+    /// and type string kept in `pack_vals`) takes `set` / `format` and sends a list's OSC bytes; `oscparse` sends
+    /// each message of the packet, its address part count on outlet 1 first; Pd's posts in their place.
+    fn pd_osc(
+        &mut self,
+        n: &'a Node,
+        inlet: usize,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        if inlet != 0 {
+            return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
+        }
+        let node = n.index;
+        let outs = if n.name == "oscformat" {
+            let mut st = match self.pack_vals.get(&node).map(Vec::as_slice) {
+                Some([MAtom::Sym(path), MAtom::Sym(format)]) => oscpkt::OscFormat {
+                    path: path.clone(),
+                    format: format.clone(),
+                },
+                _ => oscpkt::oscformat_new(n).map_err(|why| cerr(n, &why))?,
+            };
+            let outs = oscpkt::pd_oscformat(&mut st, msg).map_err(|why| cerr(n, &why))?;
+            self.pack_vals
+                .insert(node, vec![MAtom::Sym(st.path), MAtom::Sym(st.format)]);
+            outs
+        } else {
+            oscpkt::pd_oscparse(n, msg).map_err(|why| cerr(n, &why))?
+        };
+        for o in outs {
+            match o {
+                oscpkt::OscOut::Send(outlet, m) => self.emit(node, outlet, &m, cur, ops, depth)?,
+                oscpkt::OscOut::Post(words) => {
+                    let refusal = format!(
+                        "a message into `{}` from a scheduled del bang (vanilla Pd posts \"{}\" at that time) is \
+                         not modelled by the static schedule",
+                        n.name,
+                        words.join(" ")
+                    );
+                    self.pd_error_post(n, words, refusal, cur, ops)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Pd's `symbol` ([`super::PD_SYMBOL`], src/x_connective.c `pdsymbol_*`) at the loadbang instant: the cell starts
