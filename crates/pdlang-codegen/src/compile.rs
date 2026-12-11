@@ -713,11 +713,28 @@ pub fn emit_object(
 /// class libraries beside it; `module` itself is left as it was. Any other module, a Mach-O target's and a target
 /// pdlang was built without a runtime for are written as they are.
 pub fn write_object(module: &Module, tm: &TargetMachine, out: &Path) -> Result<(), String> {
-    match with_extrt(module, tm)? {
-        Some(linked) => tm.write_to_file(&linked, FileType::Object, out),
-        None => tm.write_to_file(module, FileType::Object, out),
+    if let Some(linked) = with_extrt(module, tm)? {
+        return tm
+            .write_to_file(&linked, FileType::Object, out)
+            .map_err(|e| e.to_string());
     }
-    .map_err(|e| e.to_string())
+    // Under the wasm32 setjmp options (`wasm_sjlj_options`) the code generator's setjmp lowering declares
+    // `llvm.wasm.throw` in every module it writes, used or not; the object is the same, and the declaration is
+    // dropped again so the module reads as before the emit (the `render-emit-*` commands print it afterwards).
+    const THROW: &str = "llvm.wasm.throw";
+    let had_throw = module.get_function(THROW).is_some();
+    tm.write_to_file(module, FileType::Object, out)
+        .map_err(|e| e.to_string())?;
+    if let Some(f) = module.get_function(THROW) {
+        if !had_throw
+            && inkwell::values::BasicValue::get_first_use(&f.as_global_value().as_pointer_value())
+                .is_none()
+        {
+            // SAFETY: an unused declaration the emit added; nothing refers to it.
+            unsafe { f.delete() };
+        }
+    }
+    Ok(())
 }
 
 /// Whether `module` declares a `pdlang_ext_*` function: a patch with C externals, whose `pdlang_init` starts the
