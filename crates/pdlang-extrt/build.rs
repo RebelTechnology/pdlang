@@ -1,6 +1,6 @@
 //! Compiles the C externals runtime, `externals/extrt/extrt.c`, to LLVM bitcode for the native target (the triple
 //! pdlang is built for), wasm32-wasip1 and thumbv7em-none-eabihf, with the clang of the LLVM pdlang links
-//! (`$LLVM_SYS_231_PREFIX/bin/clang`, or `PDLANG_EXTRT_CLANG`), and writes `$OUT_DIR/extrt.rs`, which `src/lib.rs`
+//! (`$LLVM_SYS_231_PREFIX/bin/clang`, or `PDLANG_EXTRT_CLANG`), and writes `$OUT_DIR/extrt_consts.inc`, which `src/lib.rs`
 //! includes: each target's bitcode, or `None` where it could not be built. With no clang there is no runtime at all,
 //! and pdlang emits a patch object without one.
 //!
@@ -142,7 +142,7 @@ fn main() {
     for c in consts {
         rs.push_str(&c);
     }
-    fs::write(out.join("extrt.rs"), rs).expect("write extrt.rs");
+    fs::write(out.join("extrt_consts.inc"), rs).expect("the runtime's constants written to OUT_DIR");
 }
 
 /// The value of `#define EXTRT_ABI <n>` in extrt.c.

@@ -5,7 +5,7 @@
 //! links the runtime's library as before.
 
 mod generated {
-    include!(concat!(env!("OUT_DIR"), "/extrt.rs"));
+    include!(concat!(env!("OUT_DIR"), "/extrt_consts.inc"));
 }
 
 /// The runtime's entry-point ABI version, extrt.c's `EXTRT_ABI`: the runtime defines `pdlang_extrt_abi_<ABI>`, and
