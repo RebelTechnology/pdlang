@@ -336,10 +336,37 @@ fn host_fn<'ctx>(
         .unwrap_or_else(|| module.add_function(name, make(), Some(Linkage::External)))
 }
 
-/// `pdlang_process`: one `pdlang_ext_perform(inst)`. An instance with clocks (`q`'s `ext_clocks`) runs in the queue's
-/// logical time: the runtime's time is the tick end `A` during the call, which is where a `clock_delay(c, 0)` of `perform`
-/// lands, and the clocks the call set are queued after it, to fire at the next tick start before that tick's signal
-/// (`queue_gen/ext.rs` `ext_clock_sync`).
+/// The module's private function that returns the ctx's externals block from the ctx (the hot block's base), by its
+/// base-pointer word: [`emit_init`] defines it on the ctx ABI, and every runtime call after `pdlang_init`'s passes its
+/// result.
+const EXT_STATE_FN: &str = "ext.state";
+
+/// The patch's externals block, at the builder's position in a function whose `pctx` is the ctx (the hot block's base):
+/// the render ABI's `ext.block` array, else a call of [`EXT_STATE_FN`]. Only after [`emit_init`] made them.
+pub(in crate::lower) fn ext_block_in<'ctx>(
+    module: &Module<'ctx>,
+    builder: &Builder<'ctx>,
+    pctx: inkwell::values::PointerValue<'ctx>,
+) -> inkwell::values::PointerValue<'ctx> {
+    if let Some(g) = module.get_global("ext.block") {
+        return g.as_pointer_value();
+    }
+    let f = module
+        .get_function(EXT_STATE_FN)
+        .expect("pdlang_init made the externals block before the runtime's later calls");
+    builder
+        .build_call(f, &[pctx.into()], "ext.blk")
+        .unwrap()
+        .try_as_basic_value()
+        .basic()
+        .expect("a pointer")
+        .into_pointer_value()
+}
+
+/// `pdlang_process`: one `pdlang_ext_perform(block, inst)`. An instance with clocks (`q`'s `ext_clocks`) runs in the
+/// queue's logical time: the runtime's time is the tick end `A` during the call, which is where a `clock_delay(c, 0)` of
+/// `perform` lands, and the clocks the call set are queued after it, to fire at the next tick start before that tick's
+/// signal (`queue_gen/ext.rs` `ext_clock_sync`). `func`'s first parameter is the ctx.
 pub(in crate::lower) fn emit_perform<'ctx>(
     ctx: &'ctx Context,
     module: &Module<'ctx>,
@@ -349,9 +376,15 @@ pub(in crate::lower) fn emit_perform<'ctx>(
     q: Option<&QueueRt<'ctx>>,
 ) {
     let (i32t, voidt) = (ctx.i32_type(), ctx.void_type());
+    let ptr = ctx.ptr_type(AddressSpace::default());
     let f = host_fn(module, "pdlang_ext_perform", || {
-        voidt.fn_type(&[i32t.into()], false)
+        voidt.fn_type(&[ptr.into(), i32t.into()], false)
     });
+    let pctx = func
+        .get_nth_param(0)
+        .map(|p| p.into_pointer_value())
+        .unwrap_or(ptr.const_null());
+    let blk = ext_block_in(module, builder, pctx);
     let clocks: Vec<&QExtClock> = q
         .map(|q| {
             q.ext_clocks
@@ -364,17 +397,17 @@ pub(in crate::lower) fn emit_perform<'ctx>(
         .filter(|_| !clocks.is_empty())
         .map(|q| q_pd_now(builder, q.base, &q.lay));
     if let (Some(q), Some(a)) = (q, now) {
-        set_systime(module, builder, &q.lay, a);
+        set_systime(module, builder, blk, &q.lay, a);
     }
     builder
         .build_call(
             f,
-            &[i32t.const_int(inst as u64, false).into()],
+            &[blk.into(), i32t.const_int(inst as u64, false).into()],
             "ext.perform",
         )
         .unwrap();
     if let (Some(q), Some(a)) = (q, now) {
-        ext_clock_sync(module, builder, func, q.base, &q.lay, &clocks, a);
+        ext_clock_sync(module, builder, func, blk, q.base, &q.lay, &clocks, a);
     }
 }
 
@@ -406,9 +439,9 @@ fn extrt_in_lets(patch: &Patch, e: &pdlang_control::control::QExt) -> String {
 
 /// The runtime's ABI version symbol: `externals/extrt/extrt.c` defines `pdlang_extrt_abi_<EXTRT_ABI>`, a function that
 /// does nothing, and `pdlang_init` of a patch with externals calls this one first. A runtime of another entry-point ABI
-/// does not define it, so the host's link fails naming it (`undefined reference to pdlang_extrt_abi_2`) instead of
+/// does not define it, so the host's link fails naming it (`undefined reference to pdlang_extrt_abi_3`) instead of
 /// running a runtime whose entry points or pools differ.
-pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_2";
+pub(in crate::lower) const EXTRT_ABI_SYMBOL: &str = "pdlang_extrt_abi_3";
 
 /// The tool-facing name of the externals runtime's block in the block table (docs/STATE-ABI.md "Blocks").
 pub(in crate::lower) const EXTERNALS_BLOCK: &str = "externals";
@@ -558,6 +591,84 @@ fn instance_heaps<'ctx>(
     Ok(out)
 }
 
+/// Ctx ABI: [`EXT_STATE_FN`], which loads the `externals` block's base (`block`, its pointer in `pdlang_init`) from its
+/// base-pointer word in the ctx, and the three host entries of a patch with externals, each defined by the module
+/// (prefixed by `--symbol-prefix`, as every entry point it defines) over the runtime's `pdlang_extrt_*` (docs/STATE-ABI.md
+/// "C externals as units"):
+///
+/// ```text
+/// int pdlang_ext_set_print(void *ctx, print, ud)   pdlang_extrt_set_print(ctx, print, ud): the ctx's print hook
+/// int pdlang_ext_failed(void *ctx)                 pdlang_extrt_failed(block): the failures of the ctx's runtime
+/// int pdlang_ext_inert(void *ctx, int inst)        pdlang_extrt_inert(block, inst)
+/// ```
+fn host_entries<'ctx>(
+    ctx: &'ctx Context,
+    module: &Module<'ctx>,
+    st: &StateAlloc<'ctx>,
+    block: inkwell::values::PointerValue<'ctx>,
+) {
+    let (i32t, ptr) = (ctx.i32_type(), ctx.ptr_type(AddressSpace::default()));
+    let b = ctx.create_builder();
+    let state = module.add_function(
+        EXT_STATE_FN,
+        ptr.fn_type(&[ptr.into()], false),
+        Some(Linkage::Private),
+    );
+    b.position_at_end(ctx.append_basic_block(state, "entry"));
+    let pctx = state.get_nth_param(0).unwrap().into_pointer_value();
+    let p = st.slot_ptr_from_ctx(&b, pctx, block, "ext.blk");
+    b.build_return(Some(&p)).unwrap();
+    // (entry name, the runtime's function, its type, whether it takes the block in place of the ctx)
+    let entries = [
+        (
+            "pdlang_ext_set_print",
+            "pdlang_extrt_set_print",
+            i32t.fn_type(&[ptr.into(), ptr.into(), ptr.into()], false),
+            false,
+        ),
+        (
+            "pdlang_ext_failed",
+            "pdlang_extrt_failed",
+            i32t.fn_type(&[ptr.into()], false),
+            true,
+        ),
+        (
+            "pdlang_ext_inert",
+            "pdlang_extrt_inert",
+            i32t.fn_type(&[ptr.into(), i32t.into()], false),
+            true,
+        ),
+    ];
+    for (name, rt, ty, by_block) in entries {
+        let callee = host_fn(module, rt, || ty);
+        let f = module.add_function(
+            &crate::compile::entry_sym(name),
+            ty,
+            Some(Linkage::External),
+        );
+        b.position_at_end(ctx.append_basic_block(f, "entry"));
+        let mut args: Vec<BasicMetadataValueEnum<'ctx>> =
+            f.get_param_iter().map(|v| v.into()).collect();
+        if by_block {
+            let c = f.get_nth_param(0).unwrap().into_pointer_value();
+            let v = b
+                .build_call(state, &[c.into()], "ext.blk")
+                .unwrap()
+                .try_as_basic_value()
+                .basic()
+                .expect("a pointer");
+            args[0] = v.into();
+        }
+        let r = b
+            .build_call(callee, &args, "r")
+            .unwrap()
+            .try_as_basic_value()
+            .basic()
+            .expect("an int");
+        b.build_return(Some(&r)).unwrap();
+    }
+}
+
 /// `pdlang_init`'s external sequence (the module doc), emitted at the builder's position: the creation of every external
 /// box of the patch in node order, then, when the patch has units (`units`: the plan and its buffers, allocated), the
 /// `dsp` call of each. A box whose creation arguments Pd would not accept, or that the runtime cannot take as floats, is
@@ -589,8 +700,19 @@ pub(in crate::lower) fn emit_init<'ctx>(
     };
     let start = host(
         "pdlang_ext_start_block",
-        i32t.fn_type(&[ptr.into(), size_t.into(), ptr.into(), f64t.into()], false),
+        i32t.fn_type(
+            &[
+                ptr.into(),
+                size_t.into(),
+                ptr.into(),
+                f64t.into(),
+                ptr.into(),
+            ],
+            false,
+        ),
     );
+    // the ctx (the hot block's base) is the key of its print hook; the render ABI has none
+    let key = st.ctxp.unwrap_or(ptr.const_null());
     builder
         .build_call(
             start,
@@ -599,12 +721,19 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 size_t.const_int(bytes, false).into(),
                 counts.into(),
                 sr.into(),
+                key.into(),
             ],
             "ext.start",
         )
         .unwrap();
+    if st.ctxp.is_some() {
+        host_entries(ctx, module, st, block);
+    }
     let heaps = instance_heaps(ctx, module, builder, st, &boxes)?;
-    let setup = host("pdlang_ext_setup", i32t.fn_type(&[ptr.into()], false));
+    let setup = host(
+        "pdlang_ext_setup",
+        i32t.fn_type(&[ptr.into(), ptr.into()], false),
+    );
     let mut done: Vec<&str> = Vec::new();
     for e in &boxes {
         if !done.contains(&e.class.as_str()) {
@@ -613,7 +742,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
             builder
                 .build_call(
                     setup,
-                    &[f.as_global_value().as_pointer_value().into()],
+                    &[block.into(), f.as_global_value().as_pointer_value().into()],
                     "ext.setup",
                 )
                 .unwrap();
@@ -622,7 +751,14 @@ pub(in crate::lower) fn emit_init<'ctx>(
     let new_floats = host(
         "pdlang_ext_new_floats",
         i32t.fn_type(
-            &[ptr.into(), i32t.into(), ptr.into(), ptr.into(), ptr.into()],
+            &[
+                ptr.into(),
+                ptr.into(),
+                i32t.into(),
+                ptr.into(),
+                ptr.into(),
+                ptr.into(),
+            ],
             false,
         ),
     );
@@ -630,7 +766,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     let heap_fn = heaps.iter().any(Option::is_some).then(|| {
         host(
             "pdlang_ext_heap",
-            voidt.fn_type(&[ptr.into(), i32t.into()], false),
+            voidt.fn_type(&[ptr.into(), ptr.into(), i32t.into()], false),
         )
     });
     for (k, e) in boxes.iter().enumerate() {
@@ -641,6 +777,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
                 .build_call(
                     heap_fn,
                     &[
+                        block.into(),
                         mem.unwrap_or(ptr.const_null()).into(),
                         i32t.const_int(bytes, false).into(),
                     ],
@@ -676,7 +813,8 @@ pub(in crate::lower) fn emit_init<'ctx>(
             }
             arr
         };
-        let call_args: [BasicMetadataValueEnum<'ctx>; 5] = [
+        let call_args: [BasicMetadataValueEnum<'ctx>; 6] = [
+            block.into(),
             str_ptr(&e.class, "class").into(),
             i32t.const_int(e.creation.len() as u64, false).into(),
             args_ptr.into(),
@@ -698,7 +836,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
     exts.sort_by_key(|(k, _)| *k);
     let dsp = host(
         "pdlang_ext_dsp",
-        i32t.fn_type(&[i32t.into(), ptr.into(), i32t.into()], false),
+        i32t.fn_type(&[ptr.into(), i32t.into(), ptr.into(), i32t.into()], false),
     );
     for (k, u) in &exts {
         let n_vecs = u.class.n_in + u.class.n_out;
@@ -726,6 +864,7 @@ pub(in crate::lower) fn emit_init<'ctx>(
             .build_call(
                 dsp,
                 &[
+                    block.into(),
                     i32t.const_int(*k as u64, false).into(),
                     vecs.into(),
                     i32t.const_int(n_vecs as u64, false).into(),
@@ -909,7 +1048,7 @@ mod tests {
                 assert!(
                     init.contains(&format!(
                         "%ext_block = getelementptr inbounds i8, ptr %block1_base.v, i32 0\n  %ext.start = \
-                         call i32 @pdlang_ext_start_block(ptr %ext_block, i64 {}, ptr @ext.counts, double %sr)",
+                         call i32 @pdlang_ext_start_block(ptr %ext_block, i64 {}, ptr @ext.counts, double %sr, ptr %ctx)",
                         bytes
                     )),
                     "{}",
@@ -965,7 +1104,9 @@ mod tests {
             assert!(ir.contains("c\"externals choice 0 heap\\00\""), "{}", ir);
             let init = function(&ir, "pdlang_init_blocks");
             assert!(
-                init.contains("call void @pdlang_ext_heap(ptr %ext_heap0, i32 16400)"),
+                init.contains(
+                    "call void @pdlang_ext_heap(ptr %ext_block, ptr %ext_heap0, i32 16400)"
+                ),
                 "{}",
                 init
             );
@@ -1012,7 +1153,7 @@ mod tests {
             ir
         );
         assert!(
-            ir.contains("call void @pdlang_ext_heap(ptr @ext.heap0, i32 16400)"),
+            ir.contains("call void @pdlang_ext_heap(ptr @ext.block, ptr @ext.heap0, i32 16400)"),
             "{}",
             ir
         );
@@ -1023,7 +1164,7 @@ mod tests {
         let ir = module_text(scale, CompatMode::Pdlang).expect("lowers");
         let init = function(&ir, "pdlang_init_blocks");
         assert!(
-            init.contains("call void @pdlang_ext_heap(ptr null, i32 48)"),
+            init.contains("call void @pdlang_ext_heap(ptr %ext_block, ptr null, i32 48)"),
             "{}",
             init
         );
@@ -1089,12 +1230,24 @@ mod tests {
                     ir
                 );
                 assert_eq!(ir.matches("call i32 @pdlang_ext_start_block(").count(), 1);
+                assert!(ir.contains(", ptr null)\n"), "{}", ir);
                 let vals: Vec<String> = n.values().iter().map(|v| format!("i32 {}", v)).collect();
                 assert!(ir.contains(&format!(
                     "@ext.counts = private unnamed_addr constant [11 x i32] [{}]",
                     vals.join(", ")
                 )));
                 assert!(!ir.contains("@pdlang_ext_start("), "{}", ir);
+                // no ctx: no host entries and no state function; every call names the array
+                assert!(!ir.contains("define i32 @pdlang_ext_failed("), "{}", ir);
+                assert!(!ir.contains("@ext.state("), "{}", ir);
+                let calls: Vec<&str> = ir
+                    .lines()
+                    .filter(|l| l.contains("call ") && l.contains("@pdlang_ext_"))
+                    .collect();
+                assert!(calls.len() > 2, "{}", ir);
+                for l in calls {
+                    assert!(l.contains("(ptr @ext.block, "), "{}", l);
+                }
             }
         }
     }
@@ -1106,15 +1259,69 @@ mod tests {
         let none = "#N canvas 0 0 450 300 12;\n#X obj 0 0 phasor~ 100;\n#X obj 0 30 dac~;\n#X connect 0 0 1 0;\n";
         for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
             let ir = module_text(CHAIN, mode).expect("lowers");
-            assert!(ir.contains("declare void @pdlang_extrt_abi_2()"), "{}", ir);
-            assert!(!ir.contains("define void @pdlang_extrt_abi_2("));
+            assert!(ir.contains("declare void @pdlang_extrt_abi_3()"), "{}", ir);
+            assert!(!ir.contains("define void @pdlang_extrt_abi_3("));
             let init = function(&ir, "pdlang_init_blocks");
-            assert_eq!(init.matches("call void @pdlang_extrt_abi_2()").count(), 1);
-            let abi = init.find("@pdlang_extrt_abi_2(").unwrap();
+            assert_eq!(init.matches("call void @pdlang_extrt_abi_3()").count(), 1);
+            let abi = init.find("@pdlang_extrt_abi_3(").unwrap();
             assert!(abi < init.find("@pdlang_ext_start_block(").expect("start"));
             assert!(!module_text(none, mode)
                 .expect("lowers")
                 .contains("pdlang_extrt_abi"));
+        }
+    }
+
+    /// Ctx ABI: every runtime call after the start passes the ctx's externals block (`pdlang_init_blocks` its pointer
+    /// there, every other function the block `ext.state` loads from its ctx), for a unit's `perform` and a control
+    /// class's queue calls alike; the start gets the ctx; and the module defines the host's `pdlang_ext_set_print(ctx,
+    /// ..)` over `pdlang_extrt_set_print(ctx, ..)`, and `pdlang_ext_failed(ctx)` and `pdlang_ext_inert(ctx, k)` over
+    /// the runtime's on the ctx's block.
+    #[test]
+    fn every_runtime_call_passes_the_ctxs_externals_block_and_the_host_entries_take_the_ctx() {
+        fixtures();
+        for src in [CHAIN, CHOICE] {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let ir = module_text(src, mode).expect("lowers");
+                let mut later = 0;
+                for f in ir.split("\ndefine ").skip(1) {
+                    let name = f.split('(').next().unwrap_or("");
+                    for l in f
+                        .lines()
+                        .filter(|l| l.contains("call ") && l.contains("@pdlang_ext_"))
+                    {
+                        let arg = l.split_once("@pdlang_ext_").unwrap().1;
+                        let arg = &arg[arg.find('(').unwrap() + 1..];
+                        if l.contains("@pdlang_ext_start_block(") {
+                            assert!(l.ends_with(", ptr %ctx)"), "{}", l);
+                        } else if name.ends_with("@pdlang_init_blocks") {
+                            assert!(arg.starts_with("ptr %ext_block, "), "{}", l);
+                        } else {
+                            assert!(arg.starts_with("ptr %ext.blk"), "{}: {}", name, l);
+                            later += 1;
+                        }
+                    }
+                }
+                assert!(later > 0, "no runtime call after pdlang_init: {}", ir);
+                for (entry, rt, args) in [
+                    ("set_print", "set_print", "ptr %0, ptr %1, ptr %2"),
+                    ("failed", "failed", "ptr %0"),
+                    ("inert", "inert", "ptr %0, i32 %1"),
+                ] {
+                    let body = function_ret(&ir, "i32", &format!("pdlang_ext_{}", entry));
+                    assert!(
+                        body.starts_with(&format!("define i32 @pdlang_ext_{}({})", entry, args)),
+                        "{}",
+                        body
+                    );
+                    assert!(body.contains(&format!("@pdlang_extrt_{}(", rt)), "{}", body);
+                    assert_eq!(
+                        body.contains("@ext.state(ptr %0)"),
+                        entry != "set_print",
+                        "{}",
+                        body
+                    );
+                }
+            }
         }
     }
 

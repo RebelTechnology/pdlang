@@ -107,7 +107,7 @@ for t in native arm wasm32; do
       fi
       if [ "$t" = native ] && [ $rc = 0 ]; then
         "$d/prog.$form.$v"
-        echo "run: exit $? (pdlang_ext_failed())"
+        echo "run: exit $? (a_pdlang_ext_failed(ctx) + b_pdlang_ext_failed(ctx))"
       fi
     done
   done

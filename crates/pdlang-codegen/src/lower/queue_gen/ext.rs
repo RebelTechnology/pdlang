@@ -16,16 +16,19 @@ use inkwell::values::{BasicMetadataValueEnum, BasicValueEnum, FloatValue};
 use pdlang_control::control::{QExtArm, QExtClock, EXT_CLOCK_METHOD, QV};
 use std::collections::HashMap;
 
-/// The runtime's logical time, `pdlang_ext_set_systime(double units)`: `time` is a queue Pd time (the dispatched node's
-/// `cur`, or the tick end `A` in `perform`), in the queue's own representation, converted to Pd time units.
+/// The runtime's logical time, `pdlang_ext_set_systime(block, double units)`: `time` is a queue Pd time (the dispatched
+/// node's `cur`, or the tick end `A` in `perform`), in the queue's own representation, converted to Pd time units; `blk`
+/// the patch's externals block (`unit::ext::ext_block_in`).
 pub(in crate::lower) fn set_systime<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,
+    blk: PointerValue<'ctx>,
     lay: &QLayout,
     time: BasicValueEnum<'ctx>,
 ) {
     let llctx = module.get_context();
     let f64t = llctx.f64_type();
+    let ptrt = llctx.ptr_type(AddressSpace::default());
     let units = match (time, lay.sc) {
         (BasicValueEnum::IntValue(t), Some(c)) => {
             let x = b.build_signed_int_to_float(t, f64t, "xt.f").unwrap();
@@ -43,22 +46,27 @@ pub(in crate::lower) fn set_systime<'ctx>(
         .unwrap_or_else(|| {
             module.add_function(
                 "pdlang_ext_set_systime",
-                llctx.void_type().fn_type(&[f64t.into()], false),
+                llctx
+                    .void_type()
+                    .fn_type(&[ptrt.into(), f64t.into()], false),
                 Some(Linkage::External),
             )
         });
-    b.build_call(f, &[units.into()], "").unwrap();
+    b.build_call(f, &[blk.into(), units.into()], "").unwrap();
 }
 
 /// Apply what instance `inst`'s call (or `perform`) did to its clocks to the queue, at queue Pd time `time`: for each of
 /// the instance's `clocks` the runtime says whether the external set it (a delay in Pd time units) or unset it
 /// (`pdlang_ext_clock_take`); a clock touched has its pending node taken off the list (Pd's `clock_set` and
 /// `clock_unset` both unset first), and one that is set again queues a node `delay` later for the clock's target, whose
-/// index plus one is kept in the clock's cell. Builds blocks in `f`, leaving the builder after them.
+/// index plus one is kept in the clock's cell. `blk` is the patch's externals block, `base` the queue's. Builds blocks
+/// in `f`, leaving the builder after them.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::lower) fn ext_clock_sync<'ctx>(
     module: &Module<'ctx>,
     b: &Builder<'ctx>,
     f: FunctionValue<'ctx>,
+    blk: PointerValue<'ctx>,
     base: PointerValue<'ctx>,
     lay: &QLayout,
     clocks: &[&QExtClock],
@@ -66,12 +74,13 @@ pub(in crate::lower) fn ext_clock_sync<'ctx>(
 ) {
     let llctx = module.get_context();
     let (i32t, f32t, f64t) = (llctx.i32_type(), llctx.f32_type(), llctx.f64_type());
+    let ptrt = llctx.ptr_type(AddressSpace::default());
     let take = module
         .get_function("pdlang_ext_clock_take")
         .unwrap_or_else(|| {
             module.add_function(
                 "pdlang_ext_clock_take",
-                f64t.fn_type(&[i32t.into(), i32t.into()], false),
+                f64t.fn_type(&[ptrt.into(), i32t.into(), i32t.into()], false),
                 Some(Linkage::External),
             )
         });
@@ -83,6 +92,7 @@ pub(in crate::lower) fn ext_clock_sync<'ctx>(
             .build_call(
                 take,
                 &[
+                    blk.into(),
                     i32t.const_int(c.inst as u64, false).into(),
                     i32t.const_int(c.clock as u64, false).into(),
                 ],
@@ -423,7 +433,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             &self.lay,
             "xc.cur",
         );
-        set_systime(self.module, b, &self.lay, now);
+        let blk = crate::lower::unit::ext::ext_block_in(self.module, b, self.pctx);
+        set_systime(self.module, b, blk, &self.lay, now);
         let cur: Option<BasicValueEnum<'ctx>> = (!clocks.is_empty()).then_some(now);
         if method >= EXT_CLOCK_METHOD {
             if let Some(c) = clocks.iter().find(|c| c.clock == method - EXT_CLOCK_METHOD) {
@@ -433,6 +444,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         }
         let ptr_args = |extra: &[BasicMetadataValueEnum<'ctx>]| {
             let mut v: Vec<BasicMetadataValueEnum<'ctx>> = vec![
+                blk.into(),
                 fr.into(),
                 out.as_global_value().as_pointer_value().into(),
                 post.as_global_value().as_pointer_value().into(),
@@ -449,6 +461,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                         "pdlang_ext_clock_fire_f",
                         i32t.fn_type(
                             &[
+                                ptrt.into(),
                                 ptrt.into(),
                                 ptrt.into(),
                                 ptrt.into(),
@@ -478,6 +491,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                                 ptrt.into(),
                                 ptrt.into(),
                                 ptrt.into(),
+                                ptrt.into(),
                                 i32t.into(),
                                 i32t.into(),
                                 i32t.into(),
@@ -497,7 +511,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
             b.build_call(call, &av, "x.call").unwrap();
         }
         if let Some(t) = cur {
-            ext_clock_sync(self.module, b, self.f, self.base, &self.lay, &clocks, t);
+            ext_clock_sync(
+                self.module,
+                b,
+                self.f,
+                blk,
+                self.base,
+                &self.lay,
+                &clocks,
+                t,
+            );
         }
     }
 }

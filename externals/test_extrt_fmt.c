@@ -11,7 +11,7 @@
  *  - doubles: the values the classes print (|x| < 1e9) at six decimals and at `%5.2f`, then the whole double range (random
  *    bit patterns, denormals, ties, inf, nan, -0.0) at `%f %e %g` and precisions up to the formatter's 40.
  * Also: a buffer of any size is terminated and never written past, and an instance heap (`pdlang_ext_heap`) past the
- * block's heap table, or a heap block at an address 16 does not divide, posts once and is counted by `pdlang_ext_failed`.
+ * block's heap table, or a heap block at an address 16 does not divide, posts once and is counted (`pdlang_extrt_failed` of the block).
  * Exit status 0 when every check holds. */
 #ifndef EXTRT_NO_STDIO
 #define EXTRT_NO_STDIO 1
@@ -251,29 +251,29 @@ int main(void)
         char want[256];
         pdlang_ext_hooks(hook, 0, 0);
         checks++;
-        if (extrt_block_bytes(&n) > sizeof block || !pdlang_ext_start_block(block, extrt_block_bytes(&n), &n, 48000)) {
+        if (extrt_block_bytes(&n) > sizeof block || !pdlang_ext_start_block(block, extrt_block_bytes(&n), &n, 48000, 0)) {
             fails++;
             printf("the runtime did not start on a block of %lu bytes\n", (unsigned long)extrt_block_bytes(&n));
         }
-        pdlang_ext_heap(0, HEAP - 16);
-        pdlang_ext_heap(0, 16);
+        pdlang_ext_heap(block, 0,HEAP - 16);
+        pdlang_ext_heap(block, 0,16);
         checks++;
-        if (nlines != 0 || pdlang_ext_failed() != 0) { fails++; printf("heaps that fill the table posted or failed (%d lines, failed %d)\n", nlines, pdlang_ext_failed()); }
-        pdlang_ext_heap(0, 1);
+        if (nlines != 0 || pdlang_extrt_failed(block) != 0) { fails++; printf("heaps that fill the table posted or failed (%d lines, failed %d)\n", nlines, pdlang_extrt_failed(block)); }
+        pdlang_ext_heap(block, 0,1);
         snprintf(want, sizeof want, "pdlang: the patch's externals need %lu bytes of heap, the externals block holds %lu",
             (unsigned long)HEAP + 16, (unsigned long)HEAP);
         checks++;
-        if (nlines != 1 || strcmp(lines[0], want) || pdlang_ext_failed() != 1) {
+        if (nlines != 1 || strcmp(lines[0], want) || pdlang_extrt_failed(block) != 1) {
             fails++;
             printf("pdlang_ext_heap past the table: %d lines, first \"%s\", failed %d; wanted one line \"%s\" and failed 1\n", nlines, lines[0],
-                pdlang_ext_failed(), want);
-        } else printf("pdlang_ext_heap(0, 1) past the %lu-byte heap table: 1 post \"%s\", pdlang_ext_failed() = 1\n",
+                pdlang_extrt_failed(block), want);
+        } else printf("pdlang_ext_heap(0, 1) past the %lu-byte heap table: 1 post \"%s\", pdlang_extrt_failed(block) = 1\n",
             (unsigned long)HEAP, lines[0]);
-        pdlang_ext_heap(block + sizeof block - 1032, 1024);
+        pdlang_ext_heap(block, block + sizeof block - 1032, 1024);
         checks++;
-        if (nlines != 2 || strcmp(lines[1], "pdlang: the heap block of 1024 bytes is not at an address 16 divides") || pdlang_ext_failed() != 2) {
+        if (nlines != 2 || strcmp(lines[1], "pdlang: the heap block of 1024 bytes is not at an address 16 divides") || pdlang_extrt_failed(block) != 2) {
             fails++;
-            printf("a heap block at an address 16 does not divide: %d lines, failed %d\n", nlines, pdlang_ext_failed());
+            printf("a heap block at an address 16 does not divide: %d lines, failed %d\n", nlines, pdlang_extrt_failed(block));
         }
     }
 

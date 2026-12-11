@@ -9,8 +9,9 @@
  *
  * Plain C99: string.h, stdarg.h, setjmp.h, time.h (time_t only), vsnprintf, math.h only. With -DEXTRT_NO_STDIO (the Cortex-M build) the one
  * stdio call, vsnprintf in `vsay`, is replaced by the formatter below, so the library references no libc stdio.
- * Host entry points are `pdlang_ext_*`: those a compiled patch calls, and the host's own (`pdlang_ext_set_print`,
- * `pdlang_ext_failed`, `pdlang_ext_inert`), are declared in the header `-emit-header` writes for a patch with externals.
+ * Host entry points are `pdlang_ext_*`, those a compiled patch calls, each given the patch's externals block, and
+ * `pdlang_extrt_*`, which the module's own `pdlang_ext_set_print`, `pdlang_ext_failed` and `pdlang_ext_inert` (the host's,
+ * which take its ctx) call; the header `-emit-header` writes for a patch with externals declares them.
  * Compile with -DEXTRT_DESCRIBE to add `pdlang_ext_describe`, the introspection the descriptor generator reads.
  *
  * Ported from Pd: the class slots and their default rules (src/m_class.c:298-390), the typed-argument marshalling of
@@ -32,7 +33,11 @@
 /* The entry-point ABI version (`pdlang_extrt_abi_<EXTRT_ABI>` below); another value builds a runtime a compiled patch
  * of this version does not link with. */
 #ifndef EXTRT_ABI
-#define EXTRT_ABI 2
+#define EXTRT_ABI 3
+#endif
+/* The print hooks of the ctxs (pdlang_extrt_set_print): at most this many ctxs of a process have one. */
+#ifndef EXTRT_PRINT_HOOKS
+#define EXTRT_PRINT_HOOKS 16
 #endif
 /* The setup pool: what a class's setup function allocates (a table its source caches in a static, ELSE's sine and fade
  * tables) lives as long as the process, as in Pd, where a setup runs once. It is `K` below, kept by every start, and
@@ -165,9 +170,13 @@ struct pdlang_ext_counts {
 
 /* The runtime's per-ctx state: this header, then its tables, in one block laid out from the counts `n` (extrt_layout).
  * Every access goes through `extrt_cur`, the current state (`S` below is `*extrt_cur`): the runtime finds its state
- * through that pointer, never by the name of the storage that holds it. */
+ * through that pointer, never by the name of the storage that holds it. Each entry point a patch calls sets it from the
+ * block it is given (state_of: `magic` tells a started block from one refused or never started) and puts the caller's
+ * back on return. `key` is the ctx the state belongs to, whose print hook gets the posts made outside a method call. */
 struct extrt {
+    unsigned magic;
     struct pdlang_ext_counts n;
+    const void *key;
     t_float sr; int blk;
     /* the hooks of the running pdlang_ext_call_f (nested calls restore the caller's) */
     pdlang_ext_print_fn cprint; pdlang_ext_outf_fn cout; void *callud;
@@ -272,12 +281,42 @@ static struct extrt_static {
     char symchars[SYM_CHARS]; char conns[MAX_INST * (MAX_LETS + 2)];
 } extrt_state;
 #endif
-/* The state before the first start and after a refused block (pdlang_ext_start_block): no tables (every count 0), and
- * every call that would run an external's code inert; after a refusal its `failed` is 1. */
+/* The state before the first start and of a refused or never started block (pdlang_ext_start_block, state_of): no
+ * tables (every count 0), and every call that would run an external's code inert; after a refusal its `failed` is 1. */
 static struct extrt extrt_refused;
-static struct extrt *extrt_cur = &extrt_refused;
+/* The current state. Thread-local on a native target, so two threads may each run a ctx of their own; wasm32 and
+ * Cortex-M have one thread and a plain pointer. */
+#if defined(__wasm__) || (defined(__arm__) && !defined(__unix__) && !defined(__APPLE__))
+#define EXTRT_TLS
+#else
+#define EXTRT_TLS __thread
+#endif
+static EXTRT_TLS struct extrt *extrt_cur = &extrt_refused;
 #define S (*extrt_cur)
 #define REFUSED (extrt_cur == &extrt_refused)
+/* `magic` of a state a start laid out; any other value (a refused start writes 0) is the refused state */
+#define EXTRT_MAGIC 0x65787472u
+
+/* The state of `block`, a patch's externals block: the current state for NULL, the refused state for a block not
+ * at an address 16 divides or that no start laid out. */
+static struct extrt *state_of(void *block)
+{
+    struct extrt *s = (struct extrt *)block;
+    if (!s) return extrt_cur;
+    return ((size_t)s & 15u) || s->magic != EXTRT_MAGIC ? &extrt_refused : s;
+}
+/* The block parameter of each entry point a compiled patch calls (its externals block, NULL the current state),
+ * and the entry's own: ENTER makes the block's state current, LEAVE puts the caller's back. The introspection build
+ * has one static state and no patch, so its entry points take no block and run on the current state. */
+#ifdef EXTRT_DESCRIBE
+#define BLOCK_ARG
+#define BLOCK 0
+#else
+#define BLOCK_ARG void *block,
+#define BLOCK block
+#endif
+#define ENTER struct extrt *const extrt_caller = extrt_cur; extrt_cur = state_of(BLOCK)
+#define LEAVE (extrt_cur = extrt_caller)
 
 /* A class's method table and an instance's rows of the per-instance tables */
 static struct meth *class_meths(const t_class *c) { return S.meths + (size_t)(c - S.classes) * S.n.methods; }
@@ -287,9 +326,14 @@ static t_int *inst_chain(const inst_t *in) { return S.chains + (size_t)(in - S.i
 static char *state_symchars(void) { return (char *)(S.outlets + S.n.lets); }
 static char *inst_conn(const inst_t *in) { return state_symchars() + S.n.sym_chars + (size_t)(in - S.insts) * ((size_t)S.n.lets + 2); }
 
-/* The host's hooks (pdlang_ext_hooks, pdlang_ext_set_print): `print` with `pud`, `out` with `ud`. Process-wide, as `K`
- * is: a host sets them once, before pdlang_init, and every start, on any block, keeps them. */
+/* The process-wide hooks (pdlang_ext_hooks, the descriptor generator's and the runtime tests'): `print` with `pud`,
+ * `out` with `ud`. Every start, on any block, keeps them. */
 static struct { pdlang_ext_print_fn print; void *pud; pdlang_ext_out_fn out; void *ud; } H;
+
+/* The print hook of each ctx (pdlang_extrt_set_print), by the ctx's address: kept outside every state, so a host sets
+ * it before pdlang_init, which zeroes the state, and the hook gets that init's posts. */
+static struct { const void *key; pdlang_ext_print_fn print; void *ud; } P[EXTRT_PRINT_HOOKS];
+static int nprint;
 
 /* The setup pool (EXTRT_KEEP_BYTES), outside `S` so that a start keeps it. A compiled patch runs every class's setup
  * again at each start, and a setup that finds its table already made (its source's static still set) allocates nothing: the table is
@@ -580,9 +624,15 @@ static void vsay_as(int level, const char *prefix, const char *fmt, va_list ap)
     vsnprintf(buf + k, sizeof buf - k, fmt, ap);
 #endif
     /* a post inside a pdlang_ext_call_f goes to that call's hook (the module's, which knows its ctx); any other post (all
-     * those of pdlang_init: a class it cannot create, a let shape, a pool too small) to the host's print hook, if set */
+     * those of pdlang_init: a class it cannot create, a let shape, a pool too small) to the print hook of the state's
+     * ctx, else the process-wide one, if set */
     if (S.cprint) S.cprint(S.callud, level, buf);
-    else if (H.print) H.print(H.pud, level, buf);
+    else {
+        int i;
+        for (i = 0; i < nprint && (!S.key || P[i].key != S.key); i++) {}
+        if (i < nprint) { if (P[i].print) P[i].print(P[i].ud, level, buf); }
+        else if (H.print) H.print(H.pud, level, buf);
+    }
 }
 static void vsay(int level, const char *fmt, va_list ap) { vsay_as(level, "", fmt, ap); }
 static void say(int level, const char *fmt, ...) { va_list ap; va_start(ap, fmt); vsay(level, fmt, ap); va_end(ap); }
@@ -1437,25 +1487,46 @@ double clock_gettimesince(double prev) { return (S.systime - prev) / TIMEUNITPER
 double clock_getsystimeafter(double ms) { return S.systime + ms * TIMEUNITPERMSEC; }
 
 /* ---- host entry points ------------------------------------------------------------------------------------- */
-/* The host's hooks (`H`, kept by every start, so a host sets them once, before pdlang_init): `print` gets every post made
- * outside a pdlang_ext_call_f (pdlang_init's above all), `out` each message an outlet sends outside one. Without a print
- * hook those posts are dropped. */
+/* The process-wide hooks (`H`, kept by every start): `print` gets every post made outside a pdlang_ext_call_f by a state
+ * whose ctx has no print hook of its own (pdlang_extrt_set_print), `out` each message an outlet sends outside one.
+ * Without a print hook those posts are dropped. */
 void pdlang_ext_hooks(pdlang_ext_print_fn print, pdlang_ext_out_fn out, void *ud) { H.print = print; H.pud = ud; H.out = out; H.ud = ud; }
-/* the print hook alone, for a host of a compiled patch (the generated header declares it; no Pd type in its signature) */
-void pdlang_ext_set_print(pdlang_ext_print_fn print, void *ud) { H.print = print; H.pud = ud; }
+/* The print hook of the ctx `key` (a compiled patch's pdlang_ext_set_print passes its ctx): every post its state makes
+ * outside a method call (pdlang_init's above all) goes to `print` with `ud`; NULL drops them. Kept across every later
+ * start of that ctx, so a host sets it before pdlang_init. Returns 1, or 0 when EXTRT_PRINT_HOOKS other ctxs hold a
+ * hook (one set to NULL frees its entry) or `key` is NULL. */
+int pdlang_extrt_set_print(const void *key, pdlang_ext_print_fn print, void *ud)
+{
+    int i, free_at = -1;
+    if (!key) return 0;
+    for (i = 0; i < nprint && P[i].key != key; i++)
+        if (!P[i].print && free_at < 0) free_at = i;
+    if (i == nprint) {
+        if (free_at >= 0) i = free_at;
+        else if (nprint < EXTRT_PRINT_HOOKS) nprint++;
+        else return 0;
+    }
+    P[i].key = key; P[i].print = print; P[i].ud = ud;
+    return 1;
+}
 
-/* A fresh state of counts `n` in `block` (`bytes` long): the block zeroed up to extrt_block_bytes(n), its tables laid out,
- * `shared` bytes of its heap table the shared heap (0 in a patch's state: its heap table is its instances'), and the
- * state current. A block shorter than that, not at an address 16 (UNIT) divides, or none, is refused: one post naming
- * it, the state `extrt_refused` with `failed` 1, and every later call inert, nothing written to the block. */
-static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts *n, t_float sr, int blocksize, size_t shared)
+/* A fresh state of counts `n` in `block` (`bytes` long) for the ctx `key`: the block zeroed up to
+ * extrt_block_bytes(n), its tables laid out, `shared` bytes of its heap table the shared heap (0 in a patch's state: its
+ * heap table is its instances'), and the state current. A block shorter than that, not at an address 16 (UNIT)
+ * divides, or none, is refused: one post naming it, the state `extrt_refused` with `failed` 1, and every later call on
+ * the block inert; nothing is written to the block but its first word, zeroed (when the block holds it) so that no later
+ * call takes it for a state. */
+static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts *n, t_float sr, int blocksize, size_t shared,
+    const void *key)
 {
     size_t need = extrt_block_bytes(n);
     if (!block) bytes = 0;
     if (!need || bytes < need || ((size_t)block & (UNIT - 1))) {
+        if (block && !((size_t)block & (UNIT - 1)) && bytes >= sizeof(unsigned)) ((struct extrt *)block)->magic = 0;
         extrt_cur = &extrt_refused;
         memset(&S, 0, sizeof S);
         S.failed = 1;
+        S.key = key;
         if (!need) say(1, "pdlang: the externals counts need a block larger than the address space");
         else if (bytes < need)
             say(1, "pdlang: the externals block is %lu bytes, the patch's counts need %lu", (unsigned long)bytes, (unsigned long)need);
@@ -1464,6 +1535,8 @@ static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts
     }
     memset(block, 0, need);
     extrt_cur = (struct extrt *)block;
+    S.magic = EXTRT_MAGIC;
+    S.key = key;
     S.n = *n;
     extrt_layout(n, extrt_cur);
     S.sr = sr; S.blk = blocksize;
@@ -1476,22 +1549,26 @@ static int start_state(void *block, size_t bytes, const struct pdlang_ext_counts
  * `heap_limit` bytes (0: all of the heap table), so a measurement of one class sees every allocation it makes */
 void pdlang_ext_reset(t_float sr, int blocksize, size_t heap_limit)
 {
-    start_state(&extrt_state, sizeof extrt_state, &extrt_defaults, sr, blocksize, heap_limit ? heap_limit : EXTRT_HEAP_BYTES);
+    start_state(&extrt_state, sizeof extrt_state, &extrt_defaults, sr, blocksize, heap_limit ? heap_limit : EXTRT_HEAP_BYTES, 0);
 }
 #endif
 
 struct call { int a; int b; int argc; t_atom *argv; t_symbol *sel; void *p; int result; };
 
 static void do_setup(void *p) { ((void (*)(void))((struct call *)p)->p)(); }
-int pdlang_ext_setup(void (*setup)(void))
+/* run a class's setup function in the block's state; 1 when it ran to its end */
+int pdlang_ext_setup(BLOCK_ARG void (*setup)(void))
 {
     struct call k;
-    int ok;
-    if (REFUSED) return 0;
-    k.p = (void *)setup;
-    K.setup = setup; K.seq = 0;
-    ok = run_frame(M_SETUP, -1, do_setup, &k);
-    K.setup = 0;
+    int ok = 0;
+    ENTER;
+    if (!REFUSED) {
+        k.p = (void *)setup;
+        K.setup = setup; K.seq = 0;
+        ok = run_frame(M_SETUP, -1, do_setup, &k);
+        K.setup = 0;
+    }
+    LEAVE;
     return ok;
 }
 
@@ -1563,7 +1640,7 @@ static void fill_inlets(inst_t *in, const char *in_lets)
 }
 
 /* Create an instance. `in_lets` / `out_lets` (or NULL) are the let kinds the caller compiled against; a difference
- * leaves the instance inert (every later call is a no-op, its outputs are zero) and counts in pdlang_ext_failed(). A
+ * leaves the instance inert (every later call is a no-op, its outputs are zero) and counts in pdlang_extrt_failed(). A
  * `k` in `in_lets` is a signal inlet the caller connects nothing to: the runtime fills its input with the inlet's scalar. */
 int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets, const char *out_lets)
 {
@@ -1615,7 +1692,7 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     return id;
 }
 /* pdlang_ext_new with float creation arguments, so a caller names no t_atom layout. At most 64 are passed on. */
-int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets)
+static int new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets)
 {
     t_atom a[64];
     int i;
@@ -1624,26 +1701,38 @@ int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char
     for (i = 0; i < n; i++) SETFLOAT(&a[i], (t_float)args[i]);
     return pdlang_ext_new(cls, n, a, in_lets, out_lets);
 }
+/* new_floats in the block's state: the entry a compiled patch calls */
+int pdlang_ext_new_floats(BLOCK_ARG const char *cls, int n, const double *args, const char *in_lets, const char *out_lets)
+{
+    int r;
+    ENTER;
+    r = new_floats(cls, n, args, in_lets, out_lets);
+    LEAVE;
+    return r;
+}
 /* The start of a patch's externals: a fresh runtime at the sample rate, 64-sample blocks, its heap table for the
  * instances' heaps (pdlang_ext_heap), its state in
- * `bytes` at `block`, an address 16 divides, laid out for the counts `n`. A ctx module's pdlang_init calls this with its
- * `externals` block, a render-ABI module's pdlang_render with an array of its own (zero-initialised, 16-aligned), each of
+ * `bytes` at `block`, an address 16 divides, laid out for the counts `n`, for the ctx `key` (its print hook,
+ * pdlang_extrt_set_print, gets the posts). A ctx module's pdlang_init calls this with its
+ * `externals` block and its ctx, a render-ABI module's pdlang_render with an array of its own (zero-initialised,
+ * 16-aligned) and no ctx, each of
  * the size the compiler's mirror of extrt_layout gives for the patch's counts, the counts a constant of the module
  * (docs/STATE-ABI.md "C externals as units"). A block shorter than extrt_block_bytes(n) is refused (start_state's post,
- * one count in pdlang_ext_failed(), every later call inert). Returns 1 when the runtime started on the block, 0 when it
- * was refused. */
-int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr)
+ * one count in the refused state's failures, every later call on the block inert). The state stays current after the
+ * call. Returns 1 when the runtime started on the block, 0 when it was refused. */
+int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *key)
 {
-    return start_state(block, bytes, n, (t_float)sr, 64, 0);
+    return start_state(block, bytes, n, (t_float)sr, 64, 0, key);
 }
 /* The runtime's entry-point ABI version, EXTRT_ABI: a function that does nothing, named `pdlang_extrt_abi_<EXTRT_ABI>`.
- * A compiled patch with externals calls `pdlang_extrt_abi_2` first in pdlang_init, so linking it with a runtime of another
- * version fails (`undefined reference to pdlang_extrt_abi_2`) instead of running entry points or pools that differ from
+ * A compiled patch with externals calls `pdlang_extrt_abi_3` first in pdlang_init, so linking it with a runtime of another
+ * version fails (`undefined reference to pdlang_extrt_abi_3`) instead of running entry points or pools that differ from
  * the ones the compiler emitted calls for. The number moves with any change to the signature or meaning of an entry point
  * a compiled patch calls. An entry point removed from the runtime needs no new number: a patch that calls it fails the
  * link naming it, and a patch that does not runs unchanged. In version 2 an instance's heap is the one pdlang_ext_heap
  * gave it right before its pdlang_ext_new (none without that call), and the count `heap_bytes` holds only the heaps a
- * patch keeps in its externals block. */
+ * patch keeps in its externals block. In version 3 every entry point a patch calls after the start takes its externals
+ * block first, and the start takes the ctx. */
 #define EXTRT_ABI_NAME_(n) pdlang_extrt_abi_##n
 #define EXTRT_ABI_NAME(n) EXTRT_ABI_NAME_(n)
 void EXTRT_ABI_NAME(EXTRT_ABI)(void);
@@ -1654,10 +1743,10 @@ void EXTRT_ABI_NAME(EXTRT_ABI)(void) {}
  * 16) of the state's heap table (the count `heap_bytes`, the sum of the heaps a patch keeps in its externals block); else a block
  * of its own of `bytes` (rounded down to 16) at `mem`, an address 16 divides (a heap of 1 KiB or more: the ctx's block
  * `externals <class> <k> heap`). An instance given none has an empty heap. A heap past what is left of the table, or a block not at an
- * address 16 divides, is one post and one count in pdlang_ext_failed(), and the instance gets an empty heap: its
+ * address 16 divides, is one post and one count in pdlang_extrt_failed(), and the instance gets an empty heap: its
  * allocations then fail by the heap-full rule, not silently. Called right before that pdlang_ext_new; the
  * introspection build's instances share its one heap whatever this call gives. */
-void pdlang_ext_heap(void *mem, unsigned bytes)
+static void next_heap(void *mem, unsigned bytes)
 {
     size_t n = ((size_t)bytes + UNIT - 1) & ~(size_t)(UNIT - 1);
     if (REFUSED) return;
@@ -1682,12 +1771,24 @@ void pdlang_ext_heap(void *mem, unsigned bytes)
     }
     S.next_heap_bytes = n;
 }
-/* After pdlang_init: the number of failures since the start (a box not created, a let shape that differs, a dsp
- * method refused, a heap pdlang_ext_heap could not give), each posted once; 0 when every external box runs. */
-int pdlang_ext_failed(void) { return S.failed; }
-/* 1 when instance `inst` (pdlang_init numbers the external boxes from 0 in the order it creates them) does nothing:
- * not created, a let shape that differs, its dsp refused, or no such instance; its outputs stay zero */
-int pdlang_ext_inert(int inst) { return inst < 0 || inst >= S.ninst || !S.insts[inst].live || S.insts[inst].inert; }
+void pdlang_ext_heap(BLOCK_ARG void *mem, unsigned bytes)
+{
+    ENTER;
+    next_heap(mem, bytes);
+    LEAVE;
+}
+/* After pdlang_init: the number of failures of the block's state (NULL: the current one) since its start (a box not
+ * created, a let shape that differs, a dsp method refused, a heap pdlang_ext_heap could not give), each posted once; 0
+ * when every external box runs. A compiled patch's pdlang_ext_failed(ctx) calls it with the ctx's externals block. */
+int pdlang_extrt_failed(void *block) { return state_of(block)->failed; }
+/* 1 when instance `inst` (pdlang_init numbers the external boxes from 0 in the order it creates them) of the block's
+ * state (NULL: the current one) does nothing: not created, a let shape that differs, its dsp refused, or no such
+ * instance; its outputs stay zero. A compiled patch's pdlang_ext_inert(ctx, inst) calls it. */
+int pdlang_extrt_inert(void *block, int inst)
+{
+    const struct extrt *s = state_of(block);
+    return inst < 0 || inst >= s->ninst || !s->insts[inst].live || s->insts[inst].inert;
+}
 
 static t_method find_method(t_class *c, const char *name, struct meth **mp)
 {
@@ -1712,14 +1813,14 @@ static void do_dsp(void *p)
     k->result = 1;
 }
 /* prepare the instance's signal vectors (inputs first, then outputs) and run its dsp method */
-int pdlang_ext_dsp(int inst, t_sample *const *vecs, int nvecs)
+static int dsp_on(int inst, t_sample *const *vecs, int nvecs)
 {
     inst_t *in;
     t_signal *sig;
     char ins[LETS_IN], outs[LETS_OUT];
     struct call k;
     int i, nsi = 0, nso = 0;
-    if (pdlang_ext_inert(inst)) return 0;
+    if (pdlang_extrt_inert(0, inst)) return 0;
     in = &S.insts[inst];
     lets(in, ins, outs);
     for (i = 0; ins[i]; i++) nsi += ins[i] == 's';
@@ -1737,6 +1838,14 @@ int pdlang_ext_dsp(int inst, t_sample *const *vecs, int nvecs)
     if (!run_frame(M_INIT, inst, do_dsp, &k) || in->refusal) { in->inert = 1; S.failed++; return 0; }
     return 1;
 }
+int pdlang_ext_dsp(BLOCK_ARG int inst, t_sample *const *vecs, int nvecs)
+{
+    int r;
+    ENTER;
+    r = dsp_on(inst, vecs, nvecs);
+    LEAVE;
+    return r;
+}
 
 static void do_perform(void *p)
 {
@@ -1745,14 +1854,14 @@ static void do_perform(void *p)
     while (w) w = ((t_perfroutine)w[0])(w);
 }
 /* run the perform chain over one block; a call the heap abandoned leaves the instance's outputs zero for that block */
-void pdlang_ext_perform(int inst)
+static void perform_on(int inst)
 {
     struct call k;
     inst_t *in;
     t_signal *sig;
     t_inlet **fill;
     int i, s;
-    if (pdlang_ext_inert(inst)) return;
+    if (pdlang_extrt_inert(0, inst)) return;
     in = &S.insts[inst];
     k.a = inst;
     if (!in->chain_n) return;
@@ -1766,6 +1875,12 @@ void pdlang_ext_perform(int inst)
             for (s = 0; s < S.blk; s++) sig[i].s_vec[s] = fill[i]->scalar;
     if (!run_frame(M_PERFORM, inst, do_perform, &k))
         for (i = in->nsigin; i < in->nsig; i++) memset(sig[i].s_vec, 0, (size_t)S.blk * sizeof(t_sample));
+}
+void pdlang_ext_perform(BLOCK_ARG int inst)
+{
+    ENTER;
+    perform_on(inst);
+    LEAVE;
 }
 
 static void do_call(void *p)
@@ -1813,7 +1928,7 @@ static void do_send(void *p);
 int pdlang_ext_call(int inst, int method, int argc, t_atom *argv)
 {
     struct call k;
-    if (pdlang_ext_inert(inst) || method < 0) return 0;
+    if (pdlang_extrt_inert(0, inst) || method < 0) return 0;
     if (method >= PDLANG_EXT_INLET_METHOD) {                  /* a write into inlet `method - PDLANG_EXT_INLET_METHOD` */
         if (argc != 1 || argv->a_type != A_FLOAT) return 0;
         k.a = inst; k.b = method - PDLANG_EXT_INLET_METHOD; k.argc = argc; k.argv = argv; k.sel = &s_float; k.result = 0;
@@ -1834,7 +1949,7 @@ int pdlang_ext_call(int inst, int method, int argc, t_atom *argv)
 /* pdlang_ext_call with float arguments, and the hooks of this one call: `outf` gets each message the method sends out of an
  * outlet (floats only; another shape is dropped with one post), `pr` each post. Both get `ud`. A call inside a hook (the
  * downstream reaching another instance) runs with its own hooks and the caller's are back when it returns. */
-int pdlang_ext_call_f(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc, const float *argv)
+static int call_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc, const float *argv)
 {
     t_atom a[PDLANG_EXT_CALL_MAX];
     int i, r;
@@ -1847,6 +1962,15 @@ int pdlang_ext_call_f(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr,
     S.cout = outf; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_call(inst, method, argc, a);
     S.cout = oo; S.cprint = op; S.callud = oud;
+    return r;
+}
+int pdlang_ext_call_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int method, int argc,
+    const float *argv)
+{
+    int r;
+    ENTER;
+    r = call_f_on(ud, outf, pr, inst, method, argc, argv);
+    LEAVE;
     return r;
 }
 
@@ -1867,7 +1991,7 @@ static void do_send(void *p)
 int pdlang_ext_send(int inst, int inlet, const char *sel, int argc, t_atom *argv)
 {
     struct call k;
-    if (pdlang_ext_inert(inst)) return 0;
+    if (pdlang_extrt_inert(0, inst)) return 0;
     k.a = inst; k.b = inlet; k.argc = argc; k.argv = argv; k.sel = gensym(sel); k.result = 0;
     return run_frame(M_METHOD, inst, do_send, &k) && k.result;
 }
@@ -1897,7 +2021,7 @@ int pdlang_ext_clock_fire(int inst, int n)
 {
     struct call k;
     t_clock *c = clock_of(inst, n);
-    if (!c || c->settime < 0 || pdlang_ext_inert(inst)) return 0;
+    if (!c || c->settime < 0 || pdlang_extrt_inert(0, inst)) return 0;
     k.a = inst; k.b = n; k.result = 0;
     return run_frame(M_METHOD, inst, do_clock, &k) && k.result;
 }
@@ -1907,12 +2031,17 @@ int pdlang_ext_clock_fire(int inst, int n)
 
 /* the logical time clock_delay / clock_set / clock_getlogicaltime read, in Pd time units (the queue's `A` in `perform`, the
  * dispatched node's time in a method) */
-void pdlang_ext_set_systime(double units) { S.systime = units; }
+void pdlang_ext_set_systime(BLOCK_ARG double units)
+{
+    ENTER;
+    S.systime = units;
+    LEAVE;
+}
 
 /* What the external did to clock `n` of the instance since the last take, in Pd time units from the runtime's time: -1 nothing,
  * -2 the clock was unset, else the delay until it fires (0 or more). Reading it clears the record; the clock itself
  * stays as the external left it (the module owns the firing). */
-double pdlang_ext_clock_take(int inst, int n)
+static double clock_take_on(int inst, int n)
 {
     t_clock *c = clock_of(inst, n);
     if (!c || !c->touched) return -1;
@@ -1920,22 +2049,38 @@ double pdlang_ext_clock_take(int inst, int n)
     if (c->settime < 0) return -2;
     return c->settime - S.systime;
 }
+double pdlang_ext_clock_take(BLOCK_ARG int inst, int n)
+{
+    double r;
+    ENTER;
+    r = clock_take_on(inst, n);
+    LEAVE;
+    return r;
+}
 
 /* Fire clock `n` of the instance (its callback, in method context), with the hooks of pdlang_ext_call_f: `outf` gets each
  * message the callback sends out of an outlet, `pr` each post. The clock counts as fired whether or not it was set in the
  * runtime's own list: the compiled module's queue decided it is due. */
-int pdlang_ext_clock_fire_f(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
+static int clock_fire_f_on(void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
 {
     int r;
     t_clock *c = clock_of(inst, n);
     pdlang_ext_outf_fn oo = S.cout;
     pdlang_ext_print_fn op = S.cprint;
     void *oud = S.callud;
-    if (!c || pdlang_ext_inert(inst)) return 0;
+    if (!c || pdlang_extrt_inert(0, inst)) return 0;
     c->settime = 0; /* due: pdlang_ext_clock_fire runs a set clock only */
     S.cout = outf; S.cprint = pr; S.callud = ud;
     r = pdlang_ext_clock_fire(inst, n);
     S.cout = oo; S.cprint = op; S.callud = oud;
+    return r;
+}
+int pdlang_ext_clock_fire_f(BLOCK_ARG void *ud, pdlang_ext_outf_fn outf, pdlang_ext_print_fn pr, int inst, int n)
+{
+    int r;
+    ENTER;
+    r = clock_fire_f_on(ud, outf, pr, inst, n);
+    LEAVE;
     return r;
 }
 /* fire every clock due at or before `ms`, earliest first (a clock a callback sets for a due time fires too) */

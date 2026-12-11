@@ -11,12 +11,13 @@
 #    constructor's heap of 160,000 B (externals/test_extrt_keep.c). Each instance allocates from its own heap and from
 #    no other's (externals/test_extrt_heap.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
 #    on the native library's runtime, started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
-#    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook
-#    pdlang_ext_set_print set before init, pdlang_ext_failed() is 1, the box inert. A block of exactly
-#    extrt_block_bytes(counts) runs bob~ and nothing past it is written; a block 16 bytes smaller is refused with one
-#    post naming the block's size and the size needed, pdlang_ext_failed() is 1, and nothing is written to it.
-#    The same calls, which begin with pdlang_extrt_abi_2 as pdlang_init's do, fail to link with a runtime of another ABI
-#    version (built -DEXTRT_ABI=1), the linker naming pdlang_extrt_abi_2. `externals/build.sh --pools-from`, an option
+#    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook set for
+#    the ctx before init, the block's failures (pdlang_extrt_failed, which the object's pdlang_ext_failed(ctx) returns)
+#    are 1, the box inert. A block of exactly extrt_block_bytes(counts) runs bob~ and nothing past it is written; a block
+#    16 bytes smaller is refused with one post naming the block's size and the size needed, its failures 1, and nothing
+#    written to it past its first word (zeroed, so no later call takes it for a started block).
+#    The same calls, which begin with pdlang_extrt_abi_3 as pdlang_init's do, fail to link with a runtime of another ABI
+#    version (built -DEXTRT_ABI=2), the linker naming pdlang_extrt_abi_3. `externals/build.sh --pools-from`, an option
 #    the library no longer has, is a usage error (exit 2) naming the patch's externals block.
 # 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
 #    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and its runtime object holds no
@@ -29,6 +30,11 @@
 #    heap block (PDLANG_EXT_HEAP_BLOCKS: p259g_two_boxes's two `choice`) is the heap the runtime takes for its instance.
 # 7. p250_e_lrshiftbob and p259g_two_boxes (whose two heaps are blocks of their own) render bit for bit the same on one
 #    allocation (pdlang_init) and on placed blocks (pdlang_init_blocks).
+# 8. Ctxs of several patches with externals in one process (externals/test_extrt_two.c): p250_e_lrshiftbob under
+#    --symbol-prefix=a_, p259g_two_boxes under b_ and p250_e_lrshiftbob unprefixed twice, rendered block by block in
+#    turn, each equal bit for bit to its patch rendered alone; between their pdlang_init a runtime state of the host's
+#    whose object pool is below bob~'s counts its failure and posts it to its own hook, and every ctx's
+#    pdlang_ext_failed(ctx) is 0 with no post to its hook.
 #
 # The rows' own audio (native, wasm32 under wasmtime, the thumbv7em link and its header) is judged by the
 # `-extlib`, `-extlib-wasm32` and `-extlib-thumbv7em` rows of cases/externals.mk.
@@ -104,7 +110,7 @@ for v in fits small; do
     || { cat "$w/test_extrt_init_$v.log"; fail "a runtime failure during pdlang_init is not posted to the host's hook and counted ($v; $w/test_extrt_init_$v.log)"; }
   grep -E '^(small pools: the post|test_extrt_init)' "$w/test_extrt_init_$v.log"
 done
-ok "pdlang_init on a block for bob~'s counts posts nothing and fails nothing; with a 128-byte object pool bob~'s failure reaches the host's print hook and pdlang_ext_failed()"
+ok "pdlang_init on a block for bob~'s counts posts nothing and fails nothing; with a 128-byte object pool bob~'s failure reaches the ctx's print hook and the block's failures"
 
 # The block itself (bob~'s counts): one of extrt_block_bytes(counts) runs bob~ with nothing posted and nothing written past
 # it; one 16 bytes smaller is refused with one post naming both sizes, counted, nothing written.
@@ -113,19 +119,19 @@ for v in block short; do
     || { cat "$w/test_extrt_init_$v.log"; fail "the runtime on a host's block ($v) does not run bob~, or a block too small is not refused by name and counted ($w/test_extrt_init_$v.log)"; }
   grep -E "^(bob~'s counts|block:|short: the post|test_extrt_init)" "$w/test_extrt_init_$v.log"
 done
-ok "pdlang_init's calls on a host's block of extrt_block_bytes(counts) post nothing and fail nothing; on one 16 bytes smaller the block is refused with one post, counted, nothing written"
+ok "pdlang_init's calls on a host's block of extrt_block_bytes(counts) post nothing and fail nothing; on one 16 bytes smaller the block is refused with one post, counted, nothing written past its first word"
 
-# A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_2 first, as pdlang_init of a patch with
-# externals does, so its link with a runtime built -DEXTRT_ABI=1 (which defines pdlang_extrt_abi_1 only) fails naming it.
-"${CC:-cc}" -std=c99 -O1 -I "$ext/include" -DEXTRT_ABI=1 -c "$ext/extrt/extrt.c" -o "$w/init_extrt_abi1.o" \
-  > "$w/test_extrt_abi1.cc.log" 2>&1 || { cat "$w/test_extrt_abi1.cc.log"; fail "externals/extrt/extrt.c -DEXTRT_ABI=1 does not compile"; }
-"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_abi1" "$ext/test_extrt_init.c" "$w/init_extrt_abi1.o" "$w/init_bob.o" -lm \
-  > "$w/test_extrt_abi1.ld.log" 2>&1
+# A runtime of another ABI version: test_extrt_init.c calls pdlang_extrt_abi_3 first, as pdlang_init of a patch with
+# externals does, so its link with a runtime built -DEXTRT_ABI=2 (which defines pdlang_extrt_abi_2 only) fails naming it.
+"${CC:-cc}" -std=c99 -O1 -I "$ext/include" -DEXTRT_ABI=2 -c "$ext/extrt/extrt.c" -o "$w/init_extrt_abi2.o" \
+  > "$w/test_extrt_abi2.cc.log" 2>&1 || { cat "$w/test_extrt_abi2.cc.log"; fail "externals/extrt/extrt.c -DEXTRT_ABI=2 does not compile"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init_abi2" "$ext/test_extrt_init.c" "$w/init_extrt_abi2.o" "$w/init_bob.o" -lm \
+  > "$w/test_extrt_abi2.ld.log" 2>&1
 rc=$?
-[ "$rc" != 0 ] && grep -q 'pdlang_extrt_abi_2' "$w/test_extrt_abi1.ld.log" \
-  || { cat "$w/test_extrt_abi1.ld.log"; fail "linking a patch's calls with a runtime built -DEXTRT_ABI=1 gave exit $rc, not a failure naming pdlang_extrt_abi_2"; }
-grep -m 1 'pdlang_extrt_abi_2' "$w/test_extrt_abi1.ld.log"
-ok "a runtime of another ABI version (-DEXTRT_ABI=1) does not link with a patch's calls: the linker names pdlang_extrt_abi_2"
+[ "$rc" != 0 ] && grep -q 'pdlang_extrt_abi_3' "$w/test_extrt_abi2.ld.log" \
+  || { cat "$w/test_extrt_abi2.ld.log"; fail "linking a patch's calls with a runtime built -DEXTRT_ABI=2 gave exit $rc, not a failure naming pdlang_extrt_abi_3"; }
+grep -m 1 'pdlang_extrt_abi_3' "$w/test_extrt_abi2.ld.log"
+ok "a runtime of another ABI version (-DEXTRT_ABI=2) does not link with a patch's calls: the linker names pdlang_extrt_abi_3"
 
 # The library has no per-patch pools: an old `--pools-from` is a usage error naming what replaced it.
 printf '%s\n' '/* a header */' > "$w/old_pools.h"
@@ -278,7 +284,7 @@ cat > "$b/host.c" <<'EOF'
 #include <stdlib.h>
 #include <string.h>
 #include "pdlang.h"
-int pdlang_ext_failed(void);
+int pdlang_ext_failed(void *ctx);
 /* a [print] of a control external's patch (the runtime's posts), dropped: the check compares audio */
 void pdlang_host_print(void *ctx, const char *label, uint32_t ts_samples, const pdlang_atom *atoms, int32_t n)
 {
@@ -307,7 +313,7 @@ int main(int argc, char **argv)
         pdlang_init_blocks(blocks, 48000.0);
         ctx = blocks[0];
     }
-    if (pdlang_ext_failed()) { printf("pdlang_ext_failed() %d\n", pdlang_ext_failed()); return 1; }
+    if (pdlang_ext_failed(ctx)) { printf("pdlang_ext_failed(ctx) %d\n", pdlang_ext_failed(ctx)); return 1; }
     f = fopen(argv[2], "wb");
     if (!f) return 1;
     for (k = 0; k < 750; k++) {
@@ -335,5 +341,34 @@ for p in p250_e_lrshiftbob p259g_two_boxes; do
 done
 grep -q '^block [0-9]* externals choice 1 heap 16400 B$' "$b/host_p259g_two_boxes.placed.log" \
   || fail "p259g_two_boxes placed: no heap block of its own for its second choice ($b/host_p259g_two_boxes.placed.log)"
+
+# 8. Ctxs of several patches with externals in one process: p250_e_lrshiftbob as a_, p259g_two_boxes as b_ and
+# p250_e_lrshiftbob unprefixed (two ctxs) linked into one program with the native library, each rendered alone (one
+# process each), then all four in one process block by block in turn, with a refused runtime state of the host's among
+# their starts (externals/test_extrt_two.c): each of the four renders equals its patch's alone render bit for bit.
+t2=$w/two
+mkdir -p "$t2/out"
+"$PDLANG" "$root/tests/patches/externals/p250_e_lrshiftbob.pd" --symbol-prefix=a_ -c -o "$t2/a.o" > "$t2/cc.log" 2>&1 \
+  && "$PDLANG" "$root/tests/patches/externals/p259g_two_boxes.pd" --symbol-prefix=b_ -c -o "$t2/b.o" >> "$t2/cc.log" 2>&1 \
+  || { cat "$t2/cc.log"; fail "p250_e_lrshiftbob (a_) or p259g_two_boxes (b_) does not compile under --symbol-prefix"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$t2/test_extrt_two" "$ext/test_extrt_two.c" "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o" \
+  "$lib/native/libpdlang_ext.a" -lm >> "$t2/cc.log" 2>&1 \
+  || { cat "$t2/cc.log"; fail "externals/test_extrt_two.c does not link the a_, b_ and unprefixed objects with $lib/native/libpdlang_ext.a"; }
+for x in a b p; do
+  "$t2/test_extrt_two" alone "$x" "$t2/out" > "$t2/alone_$x.log" 2>&1 \
+    || { cat "$t2/alone_$x.log"; fail "test_extrt_two alone $x: a ctx alone failed, posted, has an inert box or is silent ($t2/alone_$x.log)"; }
+  mv "$t2/out/$x.f32" "$t2/out/$x.alone.f32"
+done
+"$t2/test_extrt_two" two "$t2/out" > "$t2/two.log" 2>&1 \
+  || { cat "$t2/two.log"; fail "test_extrt_two two: a ctx among others failed, posted or went inert, or the refused state's failure was not its own ($t2/two.log)"; }
+grep -E '^(the refused state|test_extrt_two)' "$t2/two.log" | sed 's/^/extlib: /'
+for x in a b p p2; do
+  y=$x
+  [ "$x" = p2 ] && y=p
+  cmp -s "$t2/out/$x.f32" "$t2/out/$y.alone.f32" \
+    || fail "ctx $x rendered among the others differs from $y rendered alone: $t2/out/$x.f32 $t2/out/$y.alone.f32"
+  echo "extlib: ctx $x among four equals $y alone, $(wc -c < "$t2/out/$x.f32" | tr -d ' ') B"
+done
+ok "four ctxs of three objects with externals (a_, b_, unprefixed twice) in one process render each as alone, bit for bit; a refused state's failure is its own"
 
 echo "extlib: $nchecks passed, 0 failed"

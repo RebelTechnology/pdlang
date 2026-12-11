@@ -327,7 +327,10 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     state is the patch's `externals` block); `externals/build.sh --pools-from` is a usage error naming that block; the
     classes fit the symbol table and perform chain a thumbv7em patch's block is laid out for
     (`externals/ext_pool_check.sh` and its `--self-test`; the object pool, methods and signals are information lines,
-    sized per patch). It ends `extlib: <n> passed, 0 failed`.
+    sized per patch); and four ctxs of three objects with externals in one process (`externals/test_extrt_two.c`:
+    `p250_e_lrshiftbob` under `--symbol-prefix=a_`, `p259g_two_boxes` under `b_`, `p250_e_lrshiftbob` unprefixed twice)
+    render, block by block in turn, each bit for bit as its patch alone, a failure of one runtime state counted in that
+    state only. It ends `extlib: <n> passed, 0 failed`.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").

@@ -1,13 +1,14 @@
 /* twostub.c: a host of two compiled patches in one program, objects built with --symbol-prefix=a_ and b_ (comdat.sh).
- * It runs a block of each, so the link keeps what both reach, and returns the runtime's failure count. */
+ * It runs a block of each, so the link keeps what both reach, and returns the sum of the two ctxs' failure counts. */
 #include "pdlang.h"
 
 void a_pdlang_init(void *ctx, double sr);
 void a_pdlang_process(void *ctx, float *const *out, int32_t n);
 void b_pdlang_init(void *ctx, double sr);
 void b_pdlang_process(void *ctx, float *const *out, int32_t n);
-/* the runtime's, as a patch header with externals declares it */
-int pdlang_ext_failed(void);
+/* each object's, as its patch header with externals declares it */
+int a_pdlang_ext_failed(void *ctx);
+int b_pdlang_ext_failed(void *ctx);
 
 static char ca[65536] __attribute__((aligned(16))), cb[65536] __attribute__((aligned(16)));
 static float o0[64], o1[64];
@@ -28,5 +29,5 @@ int main(void)
     a_pdlang_process(ca, out, 64);
     b_pdlang_init(cb, 48000.0);
     b_pdlang_process(cb, out, 64);
-    return pdlang_ext_failed();
+    return a_pdlang_ext_failed(ca) + b_pdlang_ext_failed(cb);
 }

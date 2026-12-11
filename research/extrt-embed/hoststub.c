@@ -20,5 +20,5 @@ int main(void)
     float *const out[2] = {o0, o1};
     pdlang_init(ctx, 48000.0);
     pdlang_process(ctx, out, 64);
-    return pdlang_ext_failed();
+    return pdlang_ext_failed(ctx);
 }

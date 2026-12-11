@@ -115,7 +115,8 @@ golden/%: FORCE
 # make extlib: the C externals library's checks that judge no row (tools/extlib.sh: classes vs descriptors, the three
 # libraries' class lists, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, each instance's own heap, the arm library's references and the `.bss` of its runtime, the arm
 # caps no descriptor bounds and their self-test, a compiled patch's externals block and heap blocks against the runtime's sizes on each target and two patches rendered on
-# one allocation and on placed blocks), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/,
+# one allocation and on placed blocks, and four ctxs of three objects with externals in one process each rendering as
+# alone), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/,
 # built again when a file of externals/ they come from changes). PDLANG (unset: the gates' debug build,
 # $CARGO_TARGET_DIR/debug/pdlang) compiles the block checks' patches; ci/run.sh's tests leg runs it before validate check.
 EXT_LIB_FILES := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
