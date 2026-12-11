@@ -142,7 +142,8 @@ fn main() {
     for c in consts {
         rs.push_str(&c);
     }
-    fs::write(out.join("extrt_consts.inc"), rs).expect("the runtime's constants written to OUT_DIR");
+    fs::write(out.join("extrt_consts.inc"), rs)
+        .expect("the runtime's constants written to OUT_DIR");
 }
 
 /// The value of `#define EXTRT_ABI <n>` in extrt.c.
