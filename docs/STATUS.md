@@ -485,6 +485,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `default` with its right inlet connected, which replaces the message it sends | refused |
 | ELSE's `receiver` / `sender` with creation names (depth, `-local`, one or two names) (libpd / pdlang): lowered to vanilla r / s boxes, exact + trace | PASS |
 | ELSE's `receiver` with a box wired in, `sender` with a box wired into a name inlet | refused |
+| ELSE's `dollsym` (libpd / pdlang): creation symbol, `symbol`, a no-argument anything, `bang`, a constant or a finite run-time set, exact + trace | PASS |
+| ELSE's `dollsym` fed a run-time symbol from an open set, or a symbol that is not one plain symbol once realised | refused |
 | The C externals runtime linked into a native / wasm32 / thumbv7em patch object, a COMDAT per definition by ABI; two ABIs fail the link | PASS |
 | A host links a patch with C externals plus its class libraries, no runtime library; `-fextrt=external` objects also link `libpdlang_extrt.a` | PASS |
 | A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
@@ -812,6 +814,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A written text (libpd / pdlang): `tolist`, `sequence`, more than 64 shapes, `-k` lines past 64 | refused |
 | `makefilename` (libpd / pdlang): glibc's strings of a constant, of an analysed bounded float or of a finite symbol set, as ids | PASS |
 | `makefilename` (libpd / pdlang): an open input, a run-time `set` format, two conversions, `%p`, a float conversion or `%s` of a run-time float | refused |
+| `makefilename` (libpd / pdlang): a run-time string holding a space, `;`, `,`, `\` or `$` and a digit; refused past Pd's print buffer | PASS |
+| `print` on the run-time queue (libpd / pdlang): each symbol after the selector written as Pd's `atom_string` quotes it | PASS |
 | `makefilename` `set` among the constant `set <format>` boxes connected to it (libpd / pdlang): a format cell, each message dispatched | PASS |
 | A run-time send name (libpd / pdlang): a nameless `s` right inlet, a `;` target `$k`, a nameless `v` name inlet, a switch over bound names | PASS |
 | A run-time send name (libpd / pdlang): an open id set, a name a table / text / delay line binds, a `;` target `$k` that is no symbol | refused |
