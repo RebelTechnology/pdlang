@@ -13,6 +13,10 @@ const P250: &str = concat!(
 const HELLO: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n\
                      #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
 
+/// Held by each test that compares objects: p250_e_lrshiftbob's native object compiled while another test of this
+/// file compiled in the same process was measured to differ (7,960 B against the 7,800 B of a compile alone).
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// A fresh directory under `SCRATCH_DIR` (else the system temp dir), removed when dropped.
 struct Dir(PathBuf);
 
@@ -121,6 +125,7 @@ fn imports(syms: &[(String, bool)], name: &str) -> bool {
 /// `-fextrt=embed` is the error naming `PDLANG_EXTRT_CLANG`, and no object is written.
 #[test]
 fn fextrt_external_imports_and_embed_defines_the_runtime() {
+    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
     let d = Dir::new("p250");
     for target in [None, Some("--target=thumbv7em-none-eabihf")] {
         let t: Vec<&str> = target.into_iter().collect();
@@ -200,6 +205,7 @@ fn fextrt_external_imports_and_embed_defines_the_runtime() {
 /// A patch without externals: the same object under `-fextrt=embed`, `-fextrt=external` and no flag, on each target.
 #[test]
 fn fextrt_leaves_a_patch_without_externals() {
+    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
     let d = Dir::new("hello");
     let pd = d.p("hello.pd");
     std::fs::write(&pd, HELLO).unwrap();
