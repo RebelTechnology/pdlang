@@ -595,8 +595,11 @@ pdcheck () {
 # rendered from the same inputs (GOLDEN_CACHE, tests/README.md "Golden cache"), and the log has a `golden: <n>
 # rendered, <m> from cache` line. The OWL map (inexact_map, from $PDLANG_OWLPROG_SRC) is the inexact probes'
 # OWL_HOSTMATH; without OwlProgram the leg says so and passes none, so their -fmathowl / -fsingleowl rows fail.
+# The `tests wall time:` line covers every step; the `tests steps:` line before it splits it into the extlib step
+# and the validate check step (each sub-make's parse of tests/rules.mk, its tools/cases.py calls included, counts
+# in its step), so a change in the leg's time can be put on a step from one log.
 tests_run () {  # $1 = pdlang binary
-  local bin="$1" t0 rc b="$SCRATCH_DIR/pdlang_tests" g="$SCRATCH_DIR/pdlang_tests_golden"
+  local bin="$1" t0 t1 t2 rc b="$SCRATCH_DIR/pdlang_tests" g="$SCRATCH_DIR/pdlang_tests_golden"
   t0=$(date +%s)
   cd "$ROOT" || fail "no repo root"
   rm -rf "$b"
@@ -605,8 +608,10 @@ tests_run () {  # $1 = pdlang binary
   python3 tests/checks/_fma.py --self-test || fail "tests: tests/checks/_fma.py --self-test failed"
   python3 tests/tools/absdeps.py --self-test || fail "tests: tests/tools/absdeps.py --self-test failed"
   say "tests: make -C tests extlib (the C externals library's own checks, tests/tools/extlib.sh)"
+  t1=$(date +%s)
   make --no-print-directory -C tests extlib BUILD="$b" > "$b.extlib.log" 2>&1
   rc=$?
+  t1=$(( $(date +%s) - t1 ))
   grep -E "^(extlib: |FAIL )" "$b.extlib.log"
   [ $rc -eq 0 ] || { tail -n 20 "$b.extlib.log"; fail "tests: make -C tests extlib failed (rc=$rc, $b.extlib.log)"; }
   # The inexact probes' -fmathowl / -fsingleowl rows link the OWL map (tests/rules.mk OWL_HOSTMATH): built from
@@ -619,10 +624,13 @@ tests_run () {  # $1 = pdlang binary
     say "tests: PDLANG_OWLPROG_SRC is not mounted, so there is no OWL map: no OWL_HOSTMATH, and the -fmathowl / -fsingleowl rows fail"
   fi
   say "tests: make -C tests validate check (-j $(sweep_quick_jobs))"
+  t2=$(date +%s)
   make --no-print-directory -C tests validate check PDLANG="$bin" BUILD="$b" GOLDEN="$g" ${owl:+OWL_HOSTMATH="$owl"} \
     ${PDLANG_GOLDEN_CACHE:+GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE"} -j"$(sweep_quick_jobs)" > "$b.log" 2>&1
   rc=$?
+  t2=$(( $(date +%s) - t2 ))
   grep -E "^(validate|check|golden|FAIL|MISSING|ERROR|NOTE)[: ]" "$b.log"
+  echo "tests steps: extlib $t1 s, validate check $t2 s"
   echo "tests wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || { tail -n 5 "$b.log"; fail "tests: make -C tests validate check failed (rc=$rc, $b.log)"; }
   grep -qE "^check: [0-9]+ passed, 0 failed, 0 missing" "$b.log" || fail "tests: no clean check total line ($b.log)"
