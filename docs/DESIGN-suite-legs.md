@@ -313,19 +313,24 @@ check`, the arm pool check and `make suite` of the pdlang-cyclone and the pdlang
 - The generators of section 3, and the per-object form tables `forms/<object>.{md,tsv}` (`ci/where.py`'s data).
 - The layering guard `check_layers.py`, the LLVM-bump check `check_march_cpus.sh`, and the self-tests
   (`test_*.py`, `test_irdiff_mode.sh`, `inexact/test_leg.py`, `forms/test_vanilla.py`) of what stays.
-- Tools, run by hand and named in `AGENTS.md` or the docs: `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`,
-  `aeabi_census.py`, `loop_census.py`, `ext_descgen.py` (with `ext_descgen_driver.c`; the pdlang-cyclone
-  repository's `make check` runs it), `wasm_candidate.sh`, `pdref-rows.txt` (the `pdref` tier's `--rows` example),
-  `owl/` (the OWL pedal's device test kit, whose `devtest/probes/` `owl/devtest/build.sh` builds for the pedal).
+- Tools, run by hand and named in `AGENTS.md` or `harness/README.md`: `mkprobe.py`, `blockers.py`, `irdiff_mode.sh`,
+  `ext_descgen.py` (with `ext_descgen_driver.c`; the pdlang-cyclone repository's `make check` runs it),
+  `wasm_candidate.sh`, `pdref-rows.txt` (the `pdref` tier's `--rows` example), and `owl/`'s OWL host shim
+  `pdlang_owl_shim.c` (`harness/test_plib.py` and `param_vectors.py` build it).
+
+The measuring tools that no gate, test or contributor command runs are outside this tree, in `pdlang-tools/harness/`:
+the soft-double and loop censuses (`aeabi_census.py`, `loop_census.py`, their self-test and fixtures), the OWL
+device test kit (`owl/devtest/`) and hvcc's OWL reference script (`owl/hvcc_owl_ref.sh`). The design and profiling
+documents cite them there.
 
 ### 7.3 `harness/testdata/`
 
 `harness/testdata/` holds only what a corpus, gate leg, self-test or the `pdref` tier reads: the corpus probes
 (`harness/corpus.txt`'s `harness/testdata/<entry>/` rows), the legs' inputs (FascinationMachine's parameter events
 `fm1`, `fm6`, `fm8`, `fm9`, `fm10`, `fm12`; `extpath`'s descriptors, `tests/cases/extpath.mk`'s `EXT_PATH`;
-`inexact`, `leg.py`'s patch limits and fixtures), the self-tests' fixtures (`aeabi-census`, `loop-census`,
-`externals-desc`, `plibtrace`, `vfma`) and the `pdref` tier's two probe entries (`ident-chain-probes`, `-102`,
-`harness/pdref-rows.txt`). No entry is read by a document alone.
+`inexact`, `leg.py`'s patch limits and fixtures), the self-tests' fixtures (`externals-desc`, `plibtrace`, `vfma`)
+and the `pdref` tier's two probe entries (`ident-chain-probes`, `phasor-delay-probes`, `harness/pdref-rows.txt`). No
+entry is read by a document alone.
 
 ### 7.4 Unit-test fixtures
 
