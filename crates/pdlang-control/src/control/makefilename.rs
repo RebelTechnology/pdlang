@@ -45,8 +45,8 @@
 //! an id it does not bound), a set above the cap, two conversions, a `set` whose format does not come from a
 //! constant `set <format>` box (a run-time format) or without one symbol, a float conversion or `%s` of a run-time float (S7 / Q6), a pointer conversion (the
 //! string would be an address), a format glibc reads differently from Pd's scan (`%5-d`, `%Ld`, a trailing `%`), a
-//! string past Pd's 1000-byte buffer or holding a byte past ASCII, a run-time string `print` would escape and
-//! every other selector (Pd posts "no method"). A list is its first atom's message (`obj_list`: the rest go to
+//! string past Pd's 1000-byte buffer or holding a byte past ASCII, a run-time string whose `print` text Pd cuts
+//! (quoted by `atom_string`, past that buffer) and every other selector (Pd posts "no method"). A list is its first atom's message (`obj_list`: the rest go to
 //! inlets the box has not).
 
 use super::super::{
@@ -132,10 +132,11 @@ pub(crate) const PD_MKFN_RANGE_REFUSAL: &str =
     "a `makefilename` input past the int / unsigned range of its conversion (C's conversion is undefined), or whose \
      string is past Pd's 1000-byte buffer or holds a byte past ASCII, is not lowered in libpd / pdlang mode";
 
-/// A run-time string `print` would escape (the queue prints a run-time symbol's string as it is).
+/// A run-time string whose `print` text Pd cuts: `atom_string` (src/m_atom.c:94-107) stops quoting it at
+/// `MAXPDSTRING - 2` bytes and ends it with a `*`, which the queue's print does not write.
 pub(crate) const PD_MKFN_ESCAPE_REFUSAL: &str =
-    "a run-time `makefilename` string holding a space, `;`, `,`, `\\` or `$` and a digit is not lowered in libpd / \
-     pdlang mode";
+    "a run-time `makefilename` string whose quoted `print` text is past Pd's 1000-byte buffer (Pd cuts it) is not \
+     lowered in libpd / pdlang mode";
 
 /// What a format's conversion accepts (`t_printtype`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -637,10 +638,22 @@ pub(crate) fn box_format(n: &Node) -> Result<MkFmt, &'static str> {
     let s = match n.args.as_slice() {
         [] => "file.%d",
         [Arg::Sym(s)] if s.is_empty() => "file.%d",
-        [Arg::Sym(s)] => s.as_str(),
+        [Arg::Sym(s)] => return parse_format(&loaded_format(s)),
         _ => return Err(PD_MKFN_ARG_REFUSAL),
     };
     parse_format(s)
+}
+
+/// The format Pd's box holds for the argument `s` as the file spells it: `binbuf_text` and `binbuf_restore`
+/// (src/m_binbuf.c) take its escapes off, so `a\;%d` and `a\\\;%d` are `a;%d` and `a\\%d` is `a%d`
+/// ([`pdlang_front::pdlex::restore_raw`]), and `\\\$0-%d` is the plain `$0-%d`. A text that restores to a dollar
+/// symbol (`\$1-%d`, the front end's spelling of an unexpanded dollar) is kept as it is.
+fn loaded_format(s: &str) -> String {
+    use pdlang_front::pdlex::{restore_raw, Restored};
+    match restore_raw(s) {
+        Some(Restored::Symbol(r)) if s.contains('\\') => r,
+        _ => s.to_string(),
+    }
 }
 
 /// The first `makefilename` of a pd-mode patch whose box is refused before any message (its argument or format).
@@ -651,14 +664,29 @@ pub(crate) fn pd_mkfn_shape_refusal(nodes: &[Node]) -> Option<(&Node, &'static s
         .find_map(|n| box_format(n).err().map(|w| (n, w)))
 }
 
-/// Does `s` need `atom_string`'s escapes (src/m_atom.c), which the queue's `print` of a run-time symbol does not
-/// write?
+/// Does `s` hold a byte `atom_string` (src/m_atom.c:89-93) quotes: a `;` `,` `\` or space, or a `$` before a digit?
 pub(in crate::control) fn needs_escape(s: &str) -> bool {
+    escapes(s) > 0
+}
+
+/// How many bytes of `s` `atom_string` quotes ([`needs_escape`]).
+fn escapes(s: &str) -> usize {
     let b = s.as_bytes();
-    b.iter().enumerate().any(|(i, c)| {
-        matches!(c, b';' | b',' | b'\\' | b' ')
-            || (*c == b'$' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
-    })
+    b.iter()
+        .enumerate()
+        .filter(|&(i, c)| {
+            matches!(c, b';' | b',' | b'\\' | b' ')
+                || (*c == b'$' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
+        })
+        .count()
+}
+
+/// Does Pd's `print` cut `s`? `atom_string` writes a quoted symbol into `MAXPDSTRING - 2` bytes (src/m_atom.c:96-106).
+/// A quoted text of exactly that length, which Pd writes whole, counts too: the queue's quoting
+/// ([`super::super::print_sym_text`]) leaves such a text unquoted.
+fn print_cut(s: &str) -> bool {
+    let e = escapes(s);
+    e > 0 && s.len() + e >= MAXPDSTRING - 2
 }
 
 /// The kinds of run-time input the analysis bounds: a float (into an integer conversion), an id (into `%s`), or the
@@ -974,7 +1002,7 @@ impl<'a> QSim<'a> {
         let mut ids = Vec::with_capacity(strs.len());
         let mut has_empty = false;
         for s in &strs {
-            if needs_escape(s) {
+            if print_cut(s) {
                 return Err(cerr(n, PD_MKFN_ESCAPE_REFUSAL));
             }
             has_empty |= s.is_empty();

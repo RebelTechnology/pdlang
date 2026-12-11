@@ -50,6 +50,11 @@ mod pool_tests;
 #[path = "queue_gen/precision_tests.rs"]
 mod precision_tests;
 
+/// A pd-mode `print` of a run-time id writes it as `atom_string` does, JIT against the reference machine.
+#[cfg(test)]
+#[path = "queue_gen/print_tests.rs"]
+mod print_tests;
+
 /// The target functions and `pdlang_q_run`; returns the run function.
 pub(super) fn build_queue_fns<'ctx>(
     module: &Module<'ctx>,
@@ -470,6 +475,27 @@ pub(super) fn qsym_globals<'ctx>(
     module: &Module<'ctx>,
     syms: &[String],
 ) -> (QSymGlobal<'ctx>, QSymGlobal<'ctx>) {
+    qsym_globals_named(module, syms, "pdlang_qsyms", "pdlang_qsymoff")
+}
+
+/// The texts a pd-mode `print` writes for the plan's ids after a message's first word: each as Pd's `atom_string`
+/// writes a symbol (src/m_atom.c:83-109, called from `print_anything` / `print_list`, src/x_interface.c:80-135),
+/// [`pdlang_control::control::print_sym_text`]. `None` when every text prints as it is.
+fn qsym_print_texts(syms: &[String]) -> Option<Vec<String>> {
+    let t: Vec<String> = syms
+        .iter()
+        .map(|s| pdlang_control::control::print_sym_text(s))
+        .collect();
+    (t.as_slice() != syms).then_some(t)
+}
+
+/// [`qsym_globals`] of the texts `syms` under the global names `bname` (the strings) and `oname` (the offsets).
+fn qsym_globals_named<'ctx>(
+    module: &Module<'ctx>,
+    syms: &[String],
+    bname: &str,
+    oname: &str,
+) -> (QSymGlobal<'ctx>, QSymGlobal<'ctx>) {
     let llctx = module.get_context();
     let (i8t, i32t) = (llctx.i8_type(), llctx.i32_type());
     let mut blob: Vec<u8> = Vec::new();
@@ -496,8 +522,8 @@ pub(super) fn qsym_globals<'ctx>(
         .iter()
         .map(|c| i8t.const_int(*c as u64, false))
         .collect();
-    let gb = g("pdlang_qsyms", bty, i8t.const_array(&bytes));
-    let go = g("pdlang_qsymoff", oty, i32t.const_array(&offs));
+    let gb = g(bname, bty, i8t.const_array(&bytes));
+    let go = g(oname, oty, i32t.const_array(&offs));
     ((gb, bty), (go, oty))
 }
 
@@ -644,9 +670,16 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     /// The string of the run-time symbol whose id is the f32 value `v` ([`pdlang_control::control::QAtom::Id`]): the
     /// plan's symbol table as two private constant globals created once per module, `pdlang_qsyms` (every string,
     /// NUL-terminated, in id order) and `pdlang_qsymoff` (each id's `u32` offset into it).
-    fn sym_ptr(&self, v: FloatValue<'ctx>) -> PointerValue<'ctx> {
+    /// The text of the run-time id `v`; `quoted`: as a pd-mode `print` writes it, from the table of
+    /// [`qsym_print_texts`] when some text needs a quote. The plan's own table also names sends and receives and
+    /// stays raw.
+    fn sym_ptr(&self, v: FloatValue<'ctx>, quoted: bool) -> PointerValue<'ctx> {
         let i32t = self.module.get_context().i32_type();
-        let ((gb, bty), (go, oty)) = qsym_globals(self.module, &self.q.syms);
+        let pr = quoted.then(|| qsym_print_texts(&self.q.syms)).flatten();
+        let ((gb, bty), (go, oty)) = match pr {
+            Some(t) => qsym_globals_named(self.module, &t, "pdlang_qsyms_pr", "pdlang_qsymoff_pr"),
+            None => qsym_globals(self.module, &self.q.syms),
+        };
         let b = self.builder;
         let id = b.build_float_to_unsigned_int(v, i32t, "sym.id").unwrap();
         // SAFETY: an id is an index of the table (`QueuePlan::syms`), so both reads are inside the globals.
@@ -1652,18 +1685,27 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let ptrt = llctx.ptr_type(AddressSpace::default());
         match s {
             QStmt::Print { label, atoms } => {
+                // In the pd modes an id after the first atom prints as `atom_string` writes it (the plan's
+                // constant symbols are already in that form); the first is the selector, written as it is.
+                let quote = |i: usize| self.q.pd && i > 0;
                 let consts: Option<Vec<pdlang_control::control::MAtom>> = atoms
                     .iter()
-                    .map(|a| match a {
+                    .enumerate()
+                    .map(|(i, a)| match a {
                         QAtom::Bang => Some(pdlang_control::control::MAtom::Bang),
                         QAtom::Sym(s) => Some(pdlang_control::control::MAtom::Sym(s.clone())),
                         QAtom::F(pdlang_control::control::QV::K(v)) => {
                             Some(pdlang_control::control::MAtom::F(*v))
                         }
                         QAtom::F(_) | QAtom::Id(pdlang_control::control::QV::L(_)) => None,
-                        QAtom::Id(pdlang_control::control::QV::K(k)) => Some(
-                            pdlang_control::control::MAtom::Sym(self.q.syms[*k as usize].clone()),
-                        ),
+                        QAtom::Id(pdlang_control::control::QV::K(k)) => {
+                            let s = &self.q.syms[*k as usize];
+                            Some(pdlang_control::control::MAtom::Sym(if quote(i) {
+                                pdlang_control::control::print_sym_text(s)
+                            } else {
+                                s.clone()
+                            }))
+                        }
                     })
                     .collect();
                 let pts = self.print_ts();
@@ -1695,9 +1737,11 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
                             QAtom::Bang => (0u64, f32t.const_float(0.0), ptrt.const_null()),
                             QAtom::Sym(s) => (2, f32t.const_float(0.0), timed_cstr(self.module, s)),
                             QAtom::F(v) => (1, self.v(v, loc), ptrt.const_null()),
-                            QAtom::Id(v) => {
-                                (2, f32t.const_float(0.0), self.sym_ptr(self.v(v, loc)))
-                            }
+                            QAtom::Id(v) => (
+                                2,
+                                f32t.const_float(0.0),
+                                self.sym_ptr(self.v(v, loc), quote(i)),
+                            ),
                         };
                         let p0 = b.build_struct_gep(st_ty, ep, 0, "q.a0").unwrap();
                         b.build_store(p0, i32t.const_int(ty, false)).unwrap();
