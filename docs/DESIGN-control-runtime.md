@@ -3954,8 +3954,16 @@ mode is unchanged (release irdiff, hvcc mode, 0 differing).
 - **`value`.** A cell holds the id of the box's name and a private cell its own `vcommon`: a name a named `value`
   binds shares that name's cell (`pd_value_cell_node`); any other name is a `vcommon` only this box holds, made at 0
   by `value_get` and freed by `value_release` when the box leaves it, so every `symbol` into the name inlet sets the
-  private cell to 0. A re-bind another object would see (a send to such a name, a second switched nameless `value`)
-  is refused (`PD_VALUE_REBIND_REFUSAL`).
+  private cell to 0. **The load-time fold** (`symvals::pd_value_folds`): when every nameless `value`'s name inlet
+  gets one constant `symbol` message firing once at load (a chain from a fed-less `loadbang` through `trigger`s,
+  `pd_fires_once_at_load`), each box holds that name from the load on: its cell is the name's (a named `value`'s
+  shared cell, or one fold cell per name the folded boxes share, `fold_cells`) and its name cell is that id. A fold
+  name no named `value` binds but the patch sends to gets a generated `[r name]` into an `@pd vfold` node
+  (`build_queue.rs` `bq_pd_vfold_nodes`) that stores a float into the fold cell once the bind has happened (a flag
+  cell the load-time `symbol` sets), its bus serial after every creation-time receive (`plan::pd_load_bind_serial`:
+  `value_get`'s `pd_bind` puts the vcommon at the head of the bus). A re-bind another object would see (a send to
+  such a name, a second switched nameless `value`; with the fold, a name set twice or while the patch runs that a
+  send or `;` part reaches) is refused (`PD_VALUE_REBIND_REFUSAL`).
 - **`makefilename` `set`.** The formats a box can hold are its creation format and those of the constant `set
   <format>` message boxes connected to it (`mkfn_formats`); with more than one, a cell holds the current format's
   index (`set` stores it) and every other message is a `QCond::BitsEq` chain over the formats, each format's own

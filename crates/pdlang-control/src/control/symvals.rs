@@ -57,6 +57,8 @@
 //!   candidates in its range, each case the constant-name send ([`QSim::send_to_name`]); any other id sends nothing
 //!   from a `send` (`if (x->x_sym->s_thing)`) and is the "no such object" post of a `;` part. A `value`'s
 //!   candidates are the named `value`s' cells; any other name is the box's own `vcommon`, made at 0 by every re-bind.
+//!   Nameless `value`s each named once at load by one constant `symbol` ([`pd_value_folds`]) are folded: each holds
+//!   its name's cell from the load on, bound after every creation-time receive (`plan::pd_load_bind_serial`).
 //!   Refused by name: an id from an open set, a range holding a name another kind of object binds (a table, a text,
 //!   a delay line, `catch~`, `send~`, an unsent `value`), a non-symbol into the name inlets, a `;` target `$k` that is
 //!   no symbol, a `value` re-bind another object sees.

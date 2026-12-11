@@ -3,7 +3,7 @@
 //! sent to the name reaches that `vcommon` first in the bus, once it exists. The renders against libpd are the
 //! `pefo_*` rows of the compliance test suite (tests/cases/valfold.mk).
 use super::super::*;
-use super::*;
+use super::PD_VALUE_REBIND_REFUSAL;
 use crate::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -64,6 +64,38 @@ const METRO_SEND: &str = "#X obj 20 20 r pin;\n#X obj 20 50 metro 100;\n#X obj 2
     #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n#X connect 5 0 6 0;\n\
     #X connect 6 0 7 1;\n#X connect 9 0 10 0;\n#X connect 10 0 7 0;\n#X connect 7 0 8 0;\n\
     #X connect 11 0 12 0;\n#X connect 13 0 14 0;\n#X connect 14 0 15 0;\n";
+
+/// A nameless `[v]` whose `symbol foo` fires twice at load (two outlets of one `trigger`), while `[9( -> [s foo]`
+/// sends to the name: the second `symbol` re-binds (Pd: `value_release`, `value_get`, the vcommon at 0 again).
+const SET_TWICE: &str = "#X obj 20 20 loadbang;\n#X obj 20 50 t b b b b;\n#X msg 160 80 symbol foo;\n\
+    #X obj 160 110 v;\n#X msg 90 80 9;\n#X obj 90 110 s foo;\n#X obj 20 200 print read;\n#X obj 20 260 osc~ 440;\n\
+    #X obj 20 290 dac~;\n#X connect 0 0 1 0;\n#X connect 1 3 2 0;\n#X connect 1 1 2 0;\n#X connect 2 0 3 1;\n\
+    #X connect 1 2 4 0;\n#X connect 4 0 5 0;\n#X connect 1 0 3 0;\n#X connect 3 0 6 0;\n#X connect 7 0 8 0;\n";
+
+/// The same `[v]` named while the patch runs: a `metro` fires its `symbol foo` and bangs it, while `[9( -> [s foo]`
+/// sends to the name at load.
+const SET_AT_RUN_TIME: &str = "#X obj 20 20 loadbang;\n#X obj 20 80 metro 100;\n#X msg 160 110 symbol foo;\n\
+    #X obj 160 140 v;\n#X msg 90 80 9;\n#X obj 90 110 s foo;\n#X obj 20 200 print read;\n#X obj 20 260 osc~ 440;\n\
+    #X obj 20 290 dac~;\n#X obj 20 50 t b b;\n#X connect 0 0 9 0;\n#X connect 9 1 4 0;\n#X connect 4 0 5 0;\n\
+    #X connect 9 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 1;\n#X connect 1 0 3 0;\n#X connect 3 0 6 0;\n\
+    #X connect 7 0 8 0;\n";
+
+#[test]
+fn a_name_set_twice_or_at_run_time_that_a_send_reaches_stays_refused() {
+    for m in PD_MODES {
+        for (what, body) in [("twice", SET_TWICE), ("run time", SET_AT_RUN_TIME)] {
+            let e = refusal(&pt(body, m));
+            assert_eq!(
+                e.matches(PD_VALUE_REBIND_REFUSAL).count(),
+                1,
+                "{:?} {}: {}",
+                m,
+                what,
+                e
+            );
+        }
+    }
+}
 
 #[test]
 fn a_second_switch_reads_the_empty_name_until_it_takes_its_own() {
