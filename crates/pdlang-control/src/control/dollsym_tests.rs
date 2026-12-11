@@ -254,7 +254,7 @@ fn dollar_zero_on_the_queue() {
             vec!["p: 0 7", "p: 0 7"]
         );
         assert_eq!(
-            queue_prints(&on_queue("symbol \\$0-x"), m, 24000),
+            queue_prints(&on_queue("symbol $0-x"), m, 24000),
             vec!["p: symbol 0-x", "p: symbol 0-x"]
         );
         let e = queue_refusal(&on_queue("foo \\$0-\\$1"), m);
@@ -435,4 +435,104 @@ fn candidates_are_receives_and_tables() {
         pd_dollsym_candidates(&p, "$1-x"),
         vec!["7-x".to_string(), "9-x".to_string()]
     );
+}
+
+/// ELSE's `dollsym` as the loader writes it (`$0` 1001, one argument `7`, stored `c0`), fed by a `[t b b b b b b b]`
+/// from a loadbang, right to left: a bang, a float, a `symbol` of an escaped `$1`, a bang, a one-symbol list, an
+/// `anything` of an argument and one of none; then the `SRC` source (node 10) into it on outlet 0 of its own.
+fn else_dollsym_patch() -> String {
+    "#X obj 0 0 loadbang;\n#X obj 0 0 t b b b b b b b;\n#X msg 0 0 5;\n#X obj 0 0 symbol $1-k;\n\
+     #X msg 0 0 list foo;\n#X msg 0 0 bar 1;\n#X msg 0 0 bar;\n#X obj 0 0 else/dollsym 1001 1 7 c0;\n\
+     #X obj 0 0 print p;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 6 7 0;\n\
+     #X connect 1 5 2 0;\n#X connect 2 0 7 0;\n#X connect 1 4 3 0;\n#X connect 3 0 7 0;\n#X connect 1 3 7 0;\n\
+     #X connect 1 2 4 0;\n#X connect 4 0 7 0;\n#X connect 1 1 5 0;\n#X connect 5 0 7 0;\n#X connect 1 0 6 0;\n\
+     #X connect 6 0 7 0;\n#X connect 7 0 8 0;\n#X connect 9 0 10 0;\n"
+        .to_string()
+}
+
+/// On the static schedule `dollsym` realises a `symbol` and an `anything` of no arguments against its canvas
+/// environment, stores and outputs them, outputs the stored symbol on a bang, and does nothing for a float or an
+/// `anything` of arguments.
+#[test]
+fn else_dollsym_on_the_static_schedule() {
+    for m in PD_MODES {
+        assert_eq!(
+            prints(&else_dollsym_patch(), m),
+            vec![
+                "p: 'symbol' 'c0'",
+                "p: 'symbol' '7-k'",
+                "p: 'symbol' '7-k'",
+                "p: 'symbol' 'foo'",
+                "p: 'symbol' 'bar'"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+/// A symbol that realises to one holding a `$` and a digit (`$3` past the environment's one argument) is refused by
+/// name.
+#[test]
+fn else_dollsym_keeps_no_dollar() {
+    let body = else_dollsym_patch().replace("symbol $1-k", "symbol $3-k");
+    for m in PD_MODES {
+        let e = refusal(&body, m);
+        assert!(
+            e.contains("realises `$3-k` as `$3-k`, which is not one plain symbol"),
+            "{}",
+            e
+        );
+    }
+}
+
+/// A metro counting into `[sel 0 1]`, whose outlets set a `[symbol]` to an escaped `$1-p` or `$1-q` before it is
+/// banged into `dollsym`: a run-time symbol from a finite set, realised over its ids on the queue (four ticks).
+fn else_dollsym_rt_patch(src: &str) -> String {
+    format!(
+        "#X obj 0 0 loadbang;\n#X obj 0 0 metro 300;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 t b f;\n\
+         #X obj 0 0 mod 2;\n#X obj 0 0 sel 0 1;\n#X obj 0 0 symbol $1-p;\n#X obj 0 0 symbol $1-q;\n\
+         #X obj 0 0 symbol;\n{}\n#X obj 0 0 print p;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n#X connect 2 0 4 0;\n\
+         #X connect 4 1 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 7 0;\n#X connect 6 1 8 0;\n#X connect 7 0 9 1;\n\
+         #X connect 8 0 9 1;\n#X connect 4 0 9 0;\n#X connect 9 0 10 0;\n#X connect 10 0 11 0;\n\
+         #X connect 12 0 13 0;\n",
+        src
+    )
+}
+
+#[test]
+fn else_dollsym_realises_a_finite_set_on_the_queue() {
+    for m in PD_MODES {
+        assert_eq!(
+            queue_prints(
+                &else_dollsym_rt_patch("#X obj 0 0 else/dollsym 1001 1 7;"),
+                m,
+                48000
+            ),
+            vec![
+                "p: symbol 7-p",
+                "p: symbol 7-q",
+                "p: symbol 7-p",
+                "p: symbol 7-q"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+/// A run-time symbol that each tick makes longer (`dollsym` into a `makefilename %s-x` that sets the `[symbol]`
+/// feeding it) is from an open set: refused by name.
+#[test]
+fn else_dollsym_refuses_an_open_set() {
+    let body = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 300;\n#X obj 0 0 symbol p;\n#X obj 0 0 else/dollsym 1001 0;\n\
+                #X obj 0 0 makefilename %s-x;\n#X obj 0 0 print p;\n#X obj 0 0 osc~ 440;\n#X obj 0 0 dac~;\n\
+                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n\
+                #X connect 4 0 2 1;\n#X connect 3 0 5 0;\n#X connect 6 0 7 0;\n";
+    for m in PD_MODES {
+        let e = queue_refusal(body, m);
+        assert!(e.contains("`else/dollsym` (node 3)"), "{}", e);
+        assert!(e.contains("(an id from an open set)"), "{}", e);
+    }
 }

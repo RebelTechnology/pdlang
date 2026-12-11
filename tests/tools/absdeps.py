@@ -187,7 +187,8 @@ def missing(patch, known, ext_path=None):
     class of a descriptor `<class>` there whose library is `<lib>`, as pdlang reads it in libpd / pdlang mode
     (docs/DESIGN-externals.md, the library prefix). ELSE's `args`, `default`, `var`, `canvas.edit`, `receiver` and
     `sender`, which pdlang's loader lowers itself with no descriptor (crates/pdlang-front/src/pdtree/elseargs.rs,
-    elsedefault.rs, elsevar.rs, elsenames.rs), and `sr~`, `nyquist~`, `message`
+    elsedefault.rs, elsevar.rs, elsenames.rs), `dollsym`, which its loader rewrites with its canvas environment and
+    its control layer lowers (elsedollsym.rs, crates/pdlang-control/src/control/dollsym.rs), and `sr~`, `nyquist~`, `message`
     and `click`, which its desugaring lowers or drops with no descriptor
     (crates/pdlang-control/src/control/desugar/extload/elseinit.rs), are
     known as `else/<class>`, and by the bare name when the folder holds a descriptor of the library `else`."""
@@ -202,8 +203,8 @@ def missing(patch, known, ext_path=None):
         return any(descriptor_library(folder, d) == "else" for d in sorted(extra))
 
     def lowered(c):
-        names = ("args", "default", "var", "canvas.edit", "receiver", "sender", "sr~", "nyquist~", "message",
-                 "click")
+        names = ("args", "default", "var", "canvas.edit", "receiver", "sender", "dollsym", "sr~", "nyquist~",
+                 "message", "click")
         return c in ["else/" + n for n in names] or (c in names and folder is not None and else_loaded())
 
     return [(f, c) for f, c in walk(patch)[1] if c not in known and not described(c) and not lowered(c)]

@@ -2926,6 +2926,9 @@ impl<'a> Sim<'a> {
             "sig~" => self.send_sig(node, inlet, msg, ops),
             "osc~" => self.send_osc(n, node, inlet, msg, ops),
             "print" => self.send_print(n, inlet, msg, cur, ops),
+            pdlang_front::pdtree::elsedollsym::DOLLSYM_CLASS if pd => {
+                self.pd_else_dollsym(n, msg, cur, ops, depth)
+            }
             "fudiformat" | "fudiparse" if pd => self.pd_fudi(n, msg, cur, ops, depth),
             "oscformat" | "oscparse" if pd => self.pd_osc(n, inlet, msg, cur, ops, depth),
             "value" | "v" | PD_VCOMMON if self.pd_static() => {
@@ -4307,6 +4310,8 @@ pub(super) fn pd_sym_ready(n: &Node) -> bool {
             || oscpkt::is_pd_osc(n)
             || n.name == HV_IF
             || n.name == super::soundfiler::SF_EMBEDDED
+            // `Sim::pd_else_dollsym`: ELSE's `dollsym` as the loader rewrites it.
+            || super::dollsym::is_else_dollsym(n)
             || is_bang_obj(n)
             // `Sim::pd_value_send`: a named `value` box's list method (`list 2 3`), any other symbol refused.
             || super::desugar::pd_value_or_vcommon_name(n).is_some()

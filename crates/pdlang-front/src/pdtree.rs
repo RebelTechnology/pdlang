@@ -58,6 +58,7 @@ use boxindex::XRecord;
 
 pub mod elseargs;
 pub mod elsedefault;
+pub mod elsedollsym;
 pub mod elsenames;
 pub mod elsevar;
 /// Where the lowering's nodes are in the user's files.
@@ -3301,6 +3302,11 @@ impl Expander {
                     && (elsenames::is_receiver_class(&class) || elsenames::is_sender_class(&class))
                 {
                     replaced = self.else_names(f, ri, &new_raw);
+                } else if found.is_none()
+                    && self.builtin_first
+                    && elsedollsym::is_dollsym_class(&class)
+                {
+                    replaced = self.else_dollsym(f, ri, &new_raw);
                 } else if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {
@@ -3774,6 +3780,85 @@ impl Expander {
         } else {
             elsenames::sender_replacement(&text(2), &text(3), &names)
         })
+    }
+
+    /// libpd / pdlang mode: the record that replaces the ELSE `dollsym` box at record `ri` of `f` (its atoms resolved
+    /// in `new_raw`) by a box of the canvas environment its depth walks to and its stored symbol, realised
+    /// ([`elsedollsym::replacement`]); `None`, with an error, for a creation argument that is not one float or
+    /// symbol, a stored symbol that is not one plain symbol once realised, or an environment argument the box cannot
+    /// carry.
+    fn else_dollsym(
+        &mut self,
+        f: &PdFile,
+        ri: usize,
+        new_raw: &[Option<String>],
+    ) -> Option<String> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let text = |k: usize| {
+            new_raw[k]
+                .clone()
+                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+        };
+        let class = text(4);
+        let mut atoms = Vec::new();
+        for (k, (t, resolved)) in r.atoms.iter().zip(new_raw).enumerate().skip(5) {
+            match elsenames::atom(&t.raw(src), resolved.as_deref()) {
+                Some(a) => atoms.push(a),
+                None => {
+                    self.err(
+                        f,
+                        t.start,
+                        "else-dollsym-arg",
+                        format!(
+                            "creation argument `{}` of `{}` is not one float or symbol once Pd has loaded the box: \
+                             pdlang lowers ELSE's `dollsym` only for those",
+                            text(k),
+                            class
+                        ),
+                    );
+                    return None;
+                }
+            }
+        }
+        let (depth, sym) = elsedollsym::creation(&atoms);
+        let frames = elseargs::instance_frames();
+        let env = elsenames::walked(&frames, depth)?.clone();
+        if let Some(a) = env.args.iter().find(|a| !elsedollsym::writable(a)) {
+            self.err(
+                f,
+                r.atoms[4].start,
+                "else-dollsym-env",
+                format!(
+                    "`{}` realises its symbols against a canvas whose creation argument `{}` is not one float or \
+                     plain symbol: pdlang lowers ELSE's `dollsym` only against arguments of those",
+                    class, a
+                ),
+            );
+            return None;
+        }
+        let stored = sym.as_deref().map(|s| elsenames::realize(s, &env));
+        if let (Some(s), Some(w)) = (stored.as_deref(), sym.as_deref()) {
+            if !s.is_empty() && !elsedollsym::stored_writable(s) {
+                self.err(
+                    f,
+                    r.atoms[4].start,
+                    "else-dollsym-name",
+                    format!(
+                        "`{}` stores `{}` (realised `{}`), which is not one plain symbol: pdlang lowers ELSE's \
+                         `dollsym` only for symbols that realise to one",
+                        class, w, s
+                    ),
+                );
+                return None;
+            }
+        }
+        Some(elsedollsym::replacement(
+            &text(2),
+            &text(3),
+            &env,
+            stored.as_deref(),
+        ))
     }
 
     /// hvcc's library abstraction `class` looks `fall` up outside its own dir, i.e. in the
@@ -4794,6 +4879,10 @@ mod elsevar_tests;
 /// ELSE's `receiver` and `sender` with creation names lowered at expansion ([`elsenames`]).
 #[cfg(test)]
 mod elsenames_tests;
+
+/// ELSE's `dollsym` rewritten at expansion with its canvas environment ([`elsedollsym`]).
+#[cfg(test)]
+mod elsedollsym_tests;
 
 /// The `-I <dir>` abstraction folders per mode.
 #[cfg(test)]

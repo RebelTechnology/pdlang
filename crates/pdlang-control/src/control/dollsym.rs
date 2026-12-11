@@ -437,6 +437,302 @@ impl QSim<'_> {
     }
 }
 
+/// libpd / pdlang mode: ELSE's `dollsym`, as the loader rewrites it (`pdlang_front::pdtree::elsedollsym`): its
+/// creation arguments are the `$0` and the arguments of the canvas environment it realises against, then its stored
+/// symbol (realised; absent for the empty symbol). ELSE's `dollsym_*` (`Source/Control/dollsym.c`, pd-else ea4610c):
+/// `bang` outputs the stored symbol; `symbol s` and an `anything` of no arguments (its selector `s`) realise `s`
+/// against the environment (`canvas_realizedollar`), store it and output it; a float, and an `anything` of
+/// arguments, do nothing (a float goes to the `anything` method with one argument: there is no float method). A list
+/// is Pd's `pd_defaultlist`: none is a bang, one symbol a `symbol`, anything else the `anything` method.
+///
+/// The static schedule realises each symbol it carries. On the run-time queue a constant symbol is realised at
+/// compile time; a run-time symbol (an id) is a lookup over the ids the queue's domain analysis bounds it to
+/// ([`MkKind::Id`] of the box), each id's realised string interned at compile time, as a message box's dollar
+/// symbol is ([`QSim::pd_dollsym_q`]); the stored symbol is a cell of its id, read by a bang, unless nothing but
+/// bangs reaches the box, when a bang outputs the creation symbol itself. Refused by name: a realised symbol that is
+/// not one plain symbol (it holds a space, `;`, `,`, `\` or a `$` and a digit: a `$k` past the environment's
+/// arguments stays `$k`), and a run-time symbol from an open set.
+pub(crate) fn is_else_dollsym(n: &Node) -> bool {
+    n.kind == NodeKind::Object && n.name == pdlang_front::pdtree::elsedollsym::DOLLSYM_CLASS
+}
+
+/// What a message into a `dollsym` does.
+#[derive(Debug, PartialEq)]
+enum DsIn<V> {
+    /// Output the stored symbol.
+    Bang,
+    /// Realise this symbol, store it and output it.
+    Sym(String),
+    /// Realise the run-time symbol (an id), store it and output it.
+    Rt(V),
+    /// Nothing (a float, an `anything` of arguments).
+    Nothing,
+}
+
+/// The refusal of a message into `dollsym` whose atoms the lowering does not carry.
+const ELSE_DOLLSYM_MSG_REFUSAL: &str =
+    "gets a message whose atoms pdlang does not carry into ELSE's `dollsym` (a symbol whose text is not known at \
+     compile time)";
+
+/// The refusal of a realised symbol that is not one plain symbol.
+fn else_dollsym_name_refusal(s: &str, r: &str) -> String {
+    format!(
+        "realises `{}` as `{}`, which is not one plain symbol (it holds a space, `;`, `,`, `\\` or a `$` and a digit: \
+         a `$k` past the canvas's creation arguments stays `$k`): pdlang lowers ELSE's `dollsym` only for symbols \
+         that realise to one",
+        s, r
+    )
+}
+
+/// The run-time queue's refusal of a run-time symbol into `dollsym` from an open set.
+const ELSE_DOLLSYM_RT_REFUSAL: &str =
+    "gets a run-time symbol that the queue's interval analysis does not bound to a finite set of at most 4096 ids \
+     whose realised strings hold no space, `;`, `,`, `\\` or `$` and a digit (an id from an open set), which is not \
+     supported on the run-time queue";
+
+/// The canvas environment and the stored symbol a rewritten `dollsym` box carries (the module doc above
+/// [`is_else_dollsym`]).
+fn ds_box(n: &Node) -> Result<(pdlang_front::pdtree::elseargs::Frame, String), String> {
+    let text = |a: &Arg| match a {
+        Arg::Num(v) => super::symvals::makefilename::g_text(*v as f32),
+        Arg::Sym(s) => s.clone(),
+    };
+    let bad = || cerr(n, "is not a box the loader wrote (internal)");
+    let zero = n.args.first().and_then(Arg::as_num).ok_or_else(bad)?;
+    let k = n.args.get(1).and_then(Arg::as_num).ok_or_else(bad)? as usize;
+    let args: Vec<String> = n
+        .args
+        .get(2..2 + k)
+        .ok_or_else(bad)?
+        .iter()
+        .map(text)
+        .collect();
+    let stored = n.args.get(2 + k).map(text).unwrap_or_default();
+    Ok((
+        pdlang_front::pdtree::elseargs::Frame {
+            zero: zero as u32,
+            args,
+        },
+        stored,
+    ))
+}
+
+/// `canvas_realizedollar` of `s` against `env`, refused when the result is not one plain symbol.
+fn ds_realize(
+    n: &Node,
+    env: &pdlang_front::pdtree::elseargs::Frame,
+    s: &str,
+) -> Result<String, String> {
+    let r = pdlang_front::pdtree::elsenames::realize(s, env);
+    if needs_escape(&r) {
+        return Err(cerr(n, &else_dollsym_name_refusal(s, &r)));
+    }
+    Ok(r)
+}
+
+/// What the static schedule's message `msg` does in a `dollsym` (the module doc above [`is_else_dollsym`]).
+fn ds_in_static(n: &Node, msg: &[MAtom]) -> Result<DsIn<()>, String> {
+    let sym = |a: &MAtom| match a {
+        MAtom::Sym(s) if super::hash_atom(a).is_none() => Some(s.clone()),
+        MAtom::Stop => Some("stop".to_string()),
+        _ => None,
+    };
+    let refuse = || Err(cerr(n, ELSE_DOLLSYM_MSG_REFUSAL));
+    Ok(match msg {
+        [] | [MAtom::Bang] => DsIn::Bang,
+        [MAtom::Sym(s)] if s == "bang" || s == "list" => DsIn::Bang,
+        [MAtom::Sym(s)] if s == "symbol" => DsIn::Sym(String::new()),
+        [MAtom::Sym(s), a, ..] if s == "symbol" => match a {
+            MAtom::F(_) | MAtom::Bang => DsIn::Sym(String::new()),
+            a => match sym(a) {
+                Some(x) => DsIn::Sym(x),
+                None => return refuse(),
+            },
+        },
+        [MAtom::Sym(s), a] if s == "list" => match a {
+            MAtom::F(_) => DsIn::Nothing,
+            a => match sym(a) {
+                Some(x) => DsIn::Sym(x),
+                None => return refuse(),
+            },
+        },
+        [MAtom::F(_), ..] | [MAtom::Bang, _, ..] => DsIn::Nothing,
+        [a] => match sym(a) {
+            Some(x) => DsIn::Sym(x),
+            None => return refuse(),
+        },
+        [_, _, ..] => DsIn::Nothing,
+    })
+}
+
+/// What the run-time queue's message `msg` does in a `dollsym` (the module doc above [`is_else_dollsym`]).
+fn ds_in_q(n: &Node, msg: &[QAtom]) -> Result<DsIn<QV>, String> {
+    let refuse = || Err(cerr(n, ELSE_DOLLSYM_MSG_REFUSAL));
+    Ok(match msg {
+        [] | [QAtom::Bang] => DsIn::Bang,
+        [QAtom::Sym(s)] if s == "bang" || s == "list" => DsIn::Bang,
+        [QAtom::Sym(s)] if s == "symbol" => DsIn::Sym(String::new()),
+        [QAtom::Sym(s), a, ..] if s == "symbol" => match a {
+            QAtom::Sym(x) => DsIn::Sym(x.clone()),
+            QAtom::Id(v) => DsIn::Rt(v.clone()),
+            QAtom::F(_) | QAtom::Bang => DsIn::Sym(String::new()),
+        },
+        [QAtom::Sym(s), a] if s == "list" => match a {
+            QAtom::Sym(x) => DsIn::Sym(x.clone()),
+            QAtom::Id(v) => DsIn::Rt(v.clone()),
+            QAtom::F(_) | QAtom::Bang => DsIn::Nothing,
+        },
+        [QAtom::F(_), ..] | [QAtom::Bang, _, ..] => DsIn::Nothing,
+        [QAtom::Sym(s)] => DsIn::Sym(s.clone()),
+        [QAtom::Id(_), ..] => return refuse(),
+        [_, _, ..] => DsIn::Nothing,
+    })
+}
+
+/// Does only a bang ever reach `dollsym` box `n` (every box wired into it sends bangs only), so its stored symbol
+/// is its creation symbol?
+fn ds_bangs_only(p: &Patch, n: &Node) -> bool {
+    p.edges.iter().filter(|e| e.dst_node == n.index).all(|e| {
+        p.node(e.src_node).is_some_and(|s| {
+            let args: Vec<String> = s
+                .args
+                .iter()
+                .map(|a| match a {
+                    Arg::Num(v) => super::symvals::makefilename::g_text(*v as f32),
+                    Arg::Sym(x) => x.clone(),
+                })
+                .collect();
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            s.kind == NodeKind::Object
+                && pdlang_front::pdtree::elseargs::bang_only_source(&s.name, &args, e.src_outlet)
+        })
+    })
+}
+
+/// The symbol message of `s` as the static schedule carries it (`stop` is its own atom).
+fn ds_sym_msg(s: String) -> Vec<MAtom> {
+    let a = if s == "stop" {
+        MAtom::Stop
+    } else {
+        MAtom::Sym(s)
+    };
+    vec![MAtom::Sym("symbol".to_string()), a]
+}
+
+impl<'a> super::sim::Sim<'a> {
+    /// A message into ELSE's `dollsym` on the static schedule (the module doc above [`is_else_dollsym`]); the stored
+    /// symbol is the box's `pack_vals` entry.
+    pub(super) fn pd_else_dollsym(
+        &mut self,
+        n: &'a Node,
+        msg: &[MAtom],
+        cur: Option<usize>,
+        ops: &mut Vec<super::CtlOp>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let (env, stored) = ds_box(n)?;
+        let node = n.index;
+        let out = match ds_in_static(n, msg)? {
+            DsIn::Nothing => return Ok(()),
+            DsIn::Bang => match self.pack_vals.get(&node).and_then(|v| v.first()) {
+                Some(MAtom::Sym(s)) => s.clone(),
+                _ => stored,
+            },
+            DsIn::Sym(s) => {
+                let r = ds_realize(n, &env, &s)?;
+                self.pack_vals.insert(node, vec![MAtom::Sym(r.clone())]);
+                r
+            }
+            DsIn::Rt(()) => unreachable!("the static schedule carries no run-time symbol"),
+        };
+        self.emit(node, 0, &ds_sym_msg(out), cur, ops, depth)
+    }
+}
+
+impl QSim<'_> {
+    /// A message into ELSE's `dollsym` on the run-time queue (the module doc above [`is_else_dollsym`]).
+    pub(in crate::control) fn pd_else_dollsym_q(
+        &mut self,
+        node: usize,
+        n: &Node,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+        depth: usize,
+    ) -> Result<(), String> {
+        let (env, stored) = ds_box(n)?;
+        let fixed = ds_bangs_only(self.p, n);
+        let symbol = || QAtom::Sym("symbol".into());
+        match ds_in_q(n, msg)? {
+            DsIn::Nothing => Ok(()),
+            DsIn::Bang if fixed => self.emit(node, 0, &[symbol(), QAtom::Sym(stored)], out, depth),
+            DsIn::Bang => {
+                let init = self.syms.intern(&stored) as f32;
+                let c = self.cell(node, init);
+                let v = self.let_(out, QE::Load(c))?;
+                self.emit(node, 0, &[symbol(), QAtom::Id(v)], out, depth)
+            }
+            DsIn::Sym(s) => {
+                let r = ds_realize(n, &env, &s)?;
+                let init = self.syms.intern(&stored) as f32;
+                let c = self.cell(node, init);
+                let id = self.syms.intern(&r) as f32;
+                self.push(out, QStmt::Store(c, QV::K(id)))?;
+                self.emit(node, 0, &[symbol(), QAtom::Sym(r)], out, depth)
+            }
+            DsIn::Rt(v) => {
+                let id = self.else_dollsym_rt(node, n, &env, v, out)?;
+                let init = self.syms.intern(&stored) as f32;
+                let c = self.cell(node, init);
+                self.push(out, QStmt::Store(c, id.clone()))?;
+                self.emit(node, 0, &[symbol(), QAtom::Id(id)], out, depth)
+            }
+        }
+    }
+
+    /// The id of run-time symbol `v` realised against `env` in `dollsym` box `node`: a lookup on `v` over the ids
+    /// the domain analysis bounds it to, each id's string realised and interned (a probe generation records `v`).
+    fn else_dollsym_rt(
+        &mut self,
+        node: usize,
+        n: &Node,
+        env: &pdlang_front::pdtree::elseargs::Frame,
+        v: QV,
+        out: &mut Vec<QStmt>,
+    ) -> Result<QV, String> {
+        let kind = MkKind::Id;
+        let dom = self.mkfn.doms.get(&(node, kind)).cloned();
+        let nsyms = self.syms.names().len() as i64;
+        let span = dom
+            .as_ref()
+            .and_then(|iv| int_span(iv, 4_294_967_296.0))
+            .filter(|(a, b)| *a >= 0 && *b < nsyms && ((b - a) as usize) < MKFN_SET_CAP);
+        let mut tb = None;
+        if let Some((a, b)) = span {
+            let strs: Vec<String> = self.syms.names()[a as usize..=b as usize]
+                .iter()
+                .map(|x| pdlang_front::pdtree::elsenames::realize(x, env))
+                .collect();
+            if !strs.iter().any(|x| needs_escape(x)) {
+                tb = Some(self.mkfn_table(n, kind, 0, a, strs)?);
+            }
+        }
+        if self.mkfn.probe {
+            let ids = tb.as_ref().map(|t| (t.min_id, t.max_id));
+            return self.mkfn_probe(node, kind, &v, ids, out);
+        }
+        let Some(tb) = tb else {
+            return Err(cerr(n, ELSE_DOLLSYM_RT_REFUSAL));
+        };
+        let x = if tb.lo > 0 {
+            self.let_(out, QE::Bin(BinOp::Sub, v, QV::K(tb.lo as f32)))?
+        } else {
+            v
+        };
+        let idx = self.let_(out, QE::PdIdx(tb.len as u32, x))?;
+        self.let_(out, QE::TabRead(tb.t, idx))
+    }
+}
+
 #[cfg(test)]
 #[path = "dollsym_tests.rs"]
 mod dollsym_tests;
