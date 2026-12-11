@@ -2641,8 +2641,25 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         );
         assert!(h.contains("libpdlang_ext.a"), "{}", h);
         assert!(h.contains(build), "{}", h);
+        // the object carries the runtime: the runtime library only for an object built with -fextrt=external
         assert!(
-            h.contains("A class loaded from --ext-path is not in that library: link its own C too"),
+            h.contains("The object carries the externals runtime but not the classes"),
+            "{}",
+            h
+        );
+        assert!(
+            h.contains(&format!(
+                "An object built with -fextrt=external imports the runtime instead: link libpdlang_extrt.a after the\n * class libraries too (`sh {} --extrt-only`)",
+                build
+            )),
+            "{}",
+            h
+        );
+        assert!(!h.contains("libpdlang_ext.a defines these"), "{}", h);
+        assert!(
+            h.contains(
+                "A class loaded from --ext-path is not in libpdlang_ext.a: link its own C too"
+            ),
             "{}",
             h
         );

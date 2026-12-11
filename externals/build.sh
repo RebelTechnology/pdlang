@@ -6,15 +6,17 @@
 #   sh externals/build.sh native|wasm32|arm <outdir> --classes FILE --src DIR [--inc DIR]... [--shared SOURCE]... [--cross-flags FLAGS] --lib NAME
 #   sh externals/build.sh classes
 #
-# Writes <outdir>/libpdlang_ext.a (the externals runtime, externals/extrt/extrt.c, and the C of the Pd extra/ classes the compiler
-# embeds a descriptor of: crates/pdlang-control/src/control/ext.rs `DESCRIPTORS`), the objects in <outdir>/obj/ and the
-# per-class result in <outdir>/classes.txt (`ok <class>` or `fail <class>: <first error>`). A class that does not compile for the target is left out of the library; the exit status is 0 when the runtime
-# and every class built, 1 otherwise. `classes` prints the class names and exits.
+# Writes <outdir>/libpdlang_ext.a (the C of the Pd extra/ classes the compiler embeds a descriptor of:
+# crates/pdlang-control/src/control/ext.rs `DESCRIPTORS`; no runtime), the objects in <outdir>/obj/ and the per-class
+# result in <outdir>/classes.txt (`ok <class>` or `fail <class>: <first error>`). A class that does not compile for the
+# target is left out of the library; the exit status is 0 when every class built, 1 otherwise. `classes` prints the
+# class names and exits.
 #
-# `--extrt-only` writes <outdir>/libpdlang_extrt.a, the runtime alone. `--classes FILE` builds an externals library kept
+# `--extrt-only` writes <outdir>/libpdlang_extrt.a, the externals runtime (externals/extrt/extrt.c) alone, its object
+# <outdir>/obj/extrt.o and an `ok extrt` (or `fail extrt: ...`) line in classes.txt. `--classes FILE` builds an externals library kept
 # outside this tree (e.g. the pdlang-cyclone repository's Makefile): the classes FILE lists, whitespace-separated `<class>:<source>` items
 # with each source relative to `--src DIR`, with the include directories `--inc` and, for wasm32 and arm only, the C
-# flags `--cross-flags`, into <outdir>/lib<NAME>.a with no runtime; it is linked beside libpdlang_extrt.a. Both use the
+# flags `--cross-flags`, into <outdir>/lib<NAME>.a. Both class libraries use the
 # flags below for the target, so a class compiles as it does in libpdlang_ext.a. `--shared SOURCE` (repeatable, relative
 # to --src) is a source of the library's helpers that several classes call (a manifest's `shared` line: ELSE's
 # Source/Shared/random.c), compiled once, with the classes' flags, into the same library (`ok shared <source>` in
@@ -22,19 +24,21 @@
 # only those its classes reach, so a helper that calls what the runtime does not define (a Pd array's) costs nothing to a
 # class that does not reach it (the descriptor generator refuses one that does).
 #
-# `--extrt-flags FLAGS` (with the runtime: not with --classes) compiles the runtime with FLAGS after the target's own: a
+# `--extrt-flags FLAGS` (with --extrt-only, the one mode that builds the runtime) compiles the runtime with FLAGS after the target's own: a
 # `-DNAME=VALUE` of a value the target sets (the arm case's `EXTRT_KEEP_BYTES`, ...) replaces that value, e.g.
 # `--extrt-flags "-DEXTRT_KEEP_BYTES=4096"` for a device whose classes cache a table in their setup, or adds a flag
 # (`-fstack-usage`).
 #
-# The library holds no per-patch state and no pool sized for a patch: a compiled patch lays the runtime's state out in a
+# The runtime holds no per-patch state and no pool sized for a patch: a compiled patch lays the runtime's state out in a
 # block of its own, sized by the compiler from the patch's boxes (a ctx's `externals` block, or the render ABI module's
-# array; docs/STATE-ABI.md "C externals as units"), so one library serves every patch of its target. The runtime's own
+# array; docs/STATE-ABI.md "C externals as units"), so one runtime serves every patch of its target. Its own
 # storage is the setup pool `K` and a few hundred bytes of symbols and hooks.
 #
-# Link <outdir>/libpdlang_ext.a after the object `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object
-# imports `pdlang_ext_*` from the runtime and each class's `<class>_setup` from the library. A library of `--classes` goes
-# before libpdlang_extrt.a, whose functions its classes call.
+# Link <outdir>/libpdlang_ext.a, and each library of `--classes` the patch's classes come from, after the object
+# `pdlang -c` writes (docs/USER-GUIDE.md "C externals"): the object carries the runtime and imports each class's
+# `<class>_setup` from its library. An object that imports the runtime's `pdlang_ext_*` instead (built with
+# -fextrt=external, or by a pdlang built without the runtime) also links libpdlang_extrt.a, after the class libraries,
+# whose classes call it.
 #
 # Environment:
 #   CC           the native C compiler (native; default cc)
@@ -75,7 +79,7 @@ if [ -z "$out" ]; then
   exit 2
 fi
 shift 2
-# the mode: `all` (the runtime and CLASSES, libpdlang_ext.a), `extrt` (--extrt-only) or `lib` (--classes)
+# the mode: `all` (CLASSES, libpdlang_ext.a), `extrt` (--extrt-only) or `lib` (--classes)
 mode=all
 lib=pdlang_ext
 classes_file=""
@@ -159,7 +163,7 @@ override() {
   extrtflags="$extrtflags $1"
 }
 if [ -n "$extrt_extra" ]; then
-  [ "$mode" != lib ] || { echo "build.sh: --extrt-flags builds the runtime, which --classes does not" >&2; exit 2; }
+  [ "$mode" = extrt ] || { echo "build.sh: --extrt-flags builds the runtime, which only --extrt-only does" >&2; exit 2; }
   override "$extrt_extra"
 fi
 
@@ -195,16 +199,16 @@ compile() {
   return 1
 }
 
-if [ "$mode" = lib ]; then
-  :
-elif compile "$here/extrt/extrt.c" "$out/obj/extrt.o" "-std=c99 $extrtflags $inc"; then
-  objs="$out/obj/extrt.o"
-  echo "ok extrt" >>"$out/classes.txt"
-else
-  echo "fail extrt: $err" >>"$out/classes.txt"
-  failed=1
+if [ "$mode" = extrt ]; then
+  if compile "$here/extrt/extrt.c" "$out/obj/extrt.o" "-std=c99 $extrtflags $inc"; then
+    objs="$out/obj/extrt.o"
+    echo "ok extrt" >>"$out/classes.txt"
+  else
+    echo "fail extrt: $err" >>"$out/classes.txt"
+    failed=1
+  fi
+  CLASSES=""
 fi
-[ "$mode" = extrt ] && CLASSES=""
 
 n=0
 built=0

@@ -35,7 +35,7 @@
 #                       folders, the arguments and golden qualifiers, and that each abstraction a row's patch
 #                       loads exists
 #   make extlib         build the C externals library for native, wasm32 and arm (as the -extlib rows link it) and
-#                       run its own checks (tools/extlib.sh, below); PDLANG compiles its externals block's patches
+#                       the externals runtime alone, and run their own checks (tools/extlib.sh, below); PDLANG compiles its externals block's patches
 #                       (default: the gates' debug build)
 #   make coverage       both coverage measures, each failing below COVERAGE_TARGET (default 80%):
 #                       behaviour (cells of the in-scope vanilla objects the rows exercise) and code (pdlang's
@@ -113,18 +113,19 @@ golden/%: FORCE
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $@
 
 # make extlib: the C externals library's checks that judge no row (tools/extlib.sh: classes vs descriptors, the three
-# libraries' class lists, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, each instance's own heap, the arm library's references and the `.bss` of its runtime, the arm
+# libraries' class lists and no runtime in them, the externals runtime's formatter, its init failures reaching the host, its start on a host's block, each instance's own heap, the arm library's references and the `.bss` of its runtime, the arm
 # caps no descriptor bounds and their self-test, a compiled patch's externals block and heap blocks against the runtime's sizes on each target and two patches rendered on
 # one allocation and on placed blocks, and four ctxs of three objects with externals in one process each rendering as
-# alone), on the libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/,
-# built again when a file of externals/ they come from changes). PDLANG (unset: the gates' debug build,
+# alone), on the class libraries rules.mk builds for the `-extlib*` rows ($(BUILD)/extlib/<target>/) and the runtime
+# alone (build.sh --extrt-only, $(BUILD)/extrt/<target>/, what an object built with -fextrt=external links), each
+# built again when a file of externals/ it comes from changes. PDLANG (unset: the gates' debug build,
 # $CARGO_TARGET_DIR/debug/pdlang) compiles the block checks' patches; ci/run.sh's tests leg runs it before validate check.
-EXT_LIB_FILES := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a)
+EXT_LIB_FILES := $(foreach t,native wasm32 arm,extlib/$(t)/libpdlang_ext.a extrt/$(t)/libpdlang_extrt.a)
 .PHONY: extlib
 extlib:
 	@mkdir -p $(BUILD)
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(TESTS)/rules.mk TESTS=$(TESTS) $(EXT_LIB_FILES)
-	@PDLANG='$(PDLANG)' sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib
+	@PDLANG='$(PDLANG)' sh $(TESTS)/tools/extlib.sh $(BUILD)/extlib $(BUILD)/extrt
 	@$(CC) -std=c99 -O1 -Wall -Werror -I $(TESTS)/../externals/include -o $(BUILD)/test_extrt_objects $(TESTS)/../externals/test_extrt_objects.c -lm && $(BUILD)/test_extrt_objects > $(BUILD)/test_extrt_objects.log || { cat $(BUILD)/test_extrt_objects.log; echo "extlib: FAIL externals/test_extrt_objects.c"; exit 1; }; tail -n 1 $(BUILD)/test_extrt_objects.log
 
 clean:

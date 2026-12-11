@@ -1,16 +1,19 @@
 #!/bin/sh
-# extlib.sh <libdir>: the checks of the C externals library (externals/build.sh) that judge no row, run by
-# `make -C tests extlib` on the three libraries rules.mk builds for the `-extlib*` rows:
-# <libdir>/{native,wasm32,arm}/libpdlang_ext.a, each with its classes.txt and obj/extrt.o.
+# extlib.sh <libdir> <rtdir>: the checks of the C externals library and runtime (externals/build.sh) that judge no row,
+# run by `make -C tests extlib` on the three class libraries rules.mk builds for the `-extlib*` rows,
+# <libdir>/{native,wasm32,arm}/libpdlang_ext.a, each with its classes.txt, and the three runtimes alone
+# (build.sh --extrt-only), <rtdir>/{native,wasm32,arm}/libpdlang_extrt.a, each with its classes.txt and obj/extrt.o.
 #
 # 1. The classes `externals/build.sh classes` prints are the descriptors of externals/descriptors/.
-# 2. Each library built the externals runtime and every one of those classes (an `ok` line each in its classes.txt, no `fail`).
+# 2. Each library built every one of those classes (an `ok` line each in its classes.txt, no `fail`) and holds no
+#    runtime: no extrt.o member (`ar t`), no definition of gensym or pdlang_extrt_abi_*. Each runtime alone built
+#    (`ok extrt`).
 # 3. The runtime's own formatter (extrt.c under -DEXTRT_NO_STDIO, the arm build's) equals the host's vsnprintf, and
 #    an instance heap past the externals block's heap table posts once and is counted (externals/test_extrt_fmt.c,
 #    compiled with $CC). Three starts in one process give one output, a class setup's table kept in the setup pool and a
 #    constructor's heap of 160,000 B (externals/test_extrt_keep.c). Each instance allocates from its own heap and from
 #    no other's (externals/test_extrt_heap.c). Then pdlang_init's external calls for a bob~ box (externals/test_extrt_init.c)
-#    on the native library's runtime, started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
+#    on the native runtime (<rtdir>/native/obj/extrt.o), started on a block of the host's (pdlang_ext_start_block) for bob~'s counts: no post,
 #    nothing failed; for its counts with the object pool at 128 bytes (bob~ is 176): one post reaches the hook set for
 #    the ctx before init, the block's failures (pdlang_extrt_failed, which the object's pdlang_ext_failed(ctx) returns)
 #    are 1, the box inert. A block of exactly extrt_block_bytes(counts) runs bob~ and nothing past it is written; a block
@@ -19,9 +22,9 @@
 #    The same calls, which begin with pdlang_extrt_abi_3 as pdlang_init's do, fail to link with a runtime of another ABI
 #    version (built -DEXTRT_ABI=2), the linker naming pdlang_extrt_abi_3. `externals/build.sh --pools-from`, an option
 #    the library no longer has, is a usage error (exit 2) naming the patch's externals block.
-# 4. The arm library references none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm -u`: the link's
-#    --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and its runtime object holds no
-#    per-patch state: the `.bss` sections of its obj/extrt.o (`arm-none-eabi-size -A`, summed) are below 2048 bytes (the
+# 4. The arm library and the arm runtime reference none of the stdio, heap and syscall symbols below (`arm-none-eabi-nm
+#    -u`: the link's --specs=nosys.specs hides an undefined syscall, so a link alone proves nothing), and the runtime
+#    object holds no per-patch state: the `.bss` sections of <rtdir>/arm/obj/extrt.o (`arm-none-eabi-size -A`, summed) are below 2048 bytes (the
 #    setup pool, the builtin symbols, the hooks, the state before a start), and it defines no `extrt_state`.
 # 5. The built-in classes fit the arm caps no descriptor bounds (externals/ext_pool_check.sh: the symbols, their
 #    characters, the chain words of one instance), and the check's --self-test (a cap one below its use) fails naming it.
@@ -34,11 +37,11 @@
 #    --symbol-prefix=a_, p259g_two_boxes under b_ and p250_e_lrshiftbob unprefixed twice, rendered block by block in
 #    turn, each equal bit for bit to its patch rendered alone; between their pdlang_init a runtime state of the host's
 #    whose object pool is below bob~'s counts its failure and posts it to its own hook, and every ctx's
-#    pdlang_ext_failed(ctx) is 0 with no post to its hook. When the objects carry the runtime (9), the link takes no
-#    gensym from the library's extrt.o (`--trace-symbol`).
-# 9. The runtime pdlang links into each of those objects: with the classes alone and no runtime library the program
-#    defines gensym once and renders each ctx as 8 does, bit for bit; with the b_ object carrying a runtime of the next
-#    ABI version (made by research/extrt-embed/extrt_group.c, llvm-link and llc) the link fails on a duplicate gensym.
+#    pdlang_ext_failed(ctx) is 0 with no post to its hook. The objects carry the runtime pdlang links into each (a
+#    COMDAT group per definition) and the program links libpdlang_ext.a, classes only, and no runtime library: it
+#    defines gensym once, from the objects.
+# 9. With the b_ object carrying a runtime of the next ABI version (made by research/extrt-embed/extrt_group.c,
+#    llvm-link and llc) the link of 8 fails on a duplicate gensym.
 #
 # The rows' own audio (native, wasm32 under wasmtime, the thumbv7em link and its header) is judged by the
 # `-extlib`, `-extlib-wasm32` and `-extlib-thumbv7em` rows of cases/externals.mk.
@@ -48,8 +51,9 @@
 # does not, 2 on a usage error.
 set -u
 
-[ $# -eq 1 ] || { echo "usage: sh tests/tools/extlib.sh <libdir>" >&2; exit 2; }
+[ $# -eq 2 ] || { echo "usage: sh tests/tools/extlib.sh <libdir> <rtdir>" >&2; exit 2; }
 lib=$(cd "$1" && pwd) || exit 2
+rtd=$(cd "$2" && pwd) || exit 2
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 ext=$root/externals
@@ -75,14 +79,24 @@ descs=$(cd "$ext/descriptors" && ls -- *.desc | sed 's/\.desc$//' | sort | tr '\
   || fail "the classes of externals/build.sh ($classes) are not the descriptors of externals/descriptors/ ($descs)"
 ok "the classes of externals/build.sh are the descriptors of externals/descriptors/: $classes"
 
-want=$(($(echo "$classes" | wc -w) + 1))
+want=$(echo "$classes" | wc -w)
 for t in native wasm32 arm; do
+  a=$lib/$t/libpdlang_ext.a
   f=$lib/$t/classes.txt
-  [ -f "$lib/$t/libpdlang_ext.a" ] && [ -f "$f" ] || fail "$t: no $lib/$t/libpdlang_ext.a and classes.txt"
+  [ -f "$a" ] && [ -f "$f" ] || fail "$t: no $a and classes.txt"
   ! grep '^fail' "$f" || fail "$t: externals/build.sh left a class out ($f)"
   n=$(grep -c '^ok ' "$f")
-  [ "$n" = "$want" ] || fail "$t: externals/build.sh built $n of $want (the runtime and every class; $f)"
-  ok "$t: the library holds the runtime and the $((want - 1)) classes"
+  [ "$n" = "$want" ] || fail "$t: externals/build.sh built $n of $want classes ($f)"
+  case $t in arm) tnm=$nm ;; wasm32) tnm=${WASI_SDK:-/opt/wasi-sdk}/bin/llvm-nm ;; *) tnm=nm ;; esac
+  ar t "$a" > "$w/members_$t.txt" || fail "ar t $a failed"
+  ! grep -qx 'extrt\.o' "$w/members_$t.txt" || fail "$t: $a has the runtime's extrt.o as a member"
+  "$tnm" -g --defined-only "$a" > "$w/defined_$t.txt" 2> /dev/null || fail "$tnm --defined-only $a failed"
+  ! awk '{print $NF}' "$w/defined_$t.txt" | grep -qx 'gensym\|pdlang_extrt_abi_[0-9]*' \
+    || fail "$t: $a defines the runtime's gensym or pdlang_extrt_abi_*"
+  r=$rtd/$t
+  [ -f "$r/libpdlang_extrt.a" ] && [ -f "$r/obj/extrt.o" ] && grep -qx 'ok extrt' "$r/classes.txt" \
+    || fail "$t: no runtime alone built ($r/libpdlang_extrt.a, $r/obj/extrt.o, $r/classes.txt)"
+  ok "$t: the library holds the $want classes ($(tr '\n' ' ' < "$w/members_$t.txt")) and no runtime; the runtime alone built"
 done
 
 "${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_fmt" "$ext/test_extrt_fmt.c" -lm > "$w/test_extrt_fmt.cc.log" 2>&1 \
@@ -104,11 +118,11 @@ ok "three starts in one process give one output: a setup's cached table is kept,
 tail -n 1 "$w/test_extrt_heap.log"
 ok "each instance allocates from its own heap (the externals block's heap table, or a block of its own) and from no other's"
 
-# pdlang_init's calls for a bob~ box on the native library's runtime (its obj/extrt.o), each start on a block of the host's
+# pdlang_init's calls for a bob~ box on the native runtime (its obj/extrt.o), each start on a block of the host's
 "${CC:-cc}" -O1 -I "$ext/include" -w -c "$ext/src/pd/bob~.c" -o "$w/init_bob.o" > "$w/test_extrt_init.cc.log" 2>&1 \
   || { cat "$w/test_extrt_init.cc.log"; fail "externals/src/pd/bob~.c does not compile"; }
-"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init" "$ext/test_extrt_init.c" "$lib/native/obj/extrt.o" "$w/init_bob.o" -lm \
-  >> "$w/test_extrt_init.cc.log" 2>&1 || { cat "$w/test_extrt_init.cc.log"; fail "externals/test_extrt_init.c does not build with $lib/native/obj/extrt.o"; }
+"${CC:-cc}" -O1 -I "$ext/include" -o "$w/test_extrt_init" "$ext/test_extrt_init.c" "$rtd/native/obj/extrt.o" "$w/init_bob.o" -lm \
+  >> "$w/test_extrt_init.cc.log" 2>&1 || { cat "$w/test_extrt_init.cc.log"; fail "externals/test_extrt_init.c does not build with $rtd/native/obj/extrt.o"; }
 for v in fits small; do
   "$w/test_extrt_init" "$v" > "$w/test_extrt_init_$v.log" 2>&1 \
     || { cat "$w/test_extrt_init_$v.log"; fail "a runtime failure during pdlang_init is not posted to the host's hook and counted ($v; $w/test_extrt_init_$v.log)"; }
@@ -146,18 +160,22 @@ rc=$?
 cat "$w/poolrt.log"
 ok "externals/build.sh --pools-from is a usage error naming the patch's externals block"
 
-a=$lib/arm/libpdlang_ext.a
-"$nm" -u "$a" > "$w/arm_nm_u.txt" || fail "$nm -u $a failed"
+# the arm class library and runtime as one link takes them
+a="$lib/arm/libpdlang_ext.a $rtd/arm/libpdlang_extrt.a"
+# shellcheck disable=SC2086
+"$nm" -u $a > "$w/arm_nm_u.txt" || fail "$nm -u $a failed"
 awk '$1 == "U" {print $2}' "$w/arm_nm_u.txt" | sort -u > "$w/arm_undef.txt"
-"$nm" -g --defined-only "$a" | awk 'NF == 3 {print $3}' | sort -u > "$w/arm_defined.txt"
+# shellcheck disable=SC2086
+"$nm" -g --defined-only $a | awk 'NF == 3 {print $3}' | sort -u > "$w/arm_defined.txt"
 banned="vsnprintf snprintf printf puts putchar malloc free _write _read _close _lseek _sbrk fopen"
 for s in $banned; do
+  # shellcheck disable=SC2086
   ! grep -qx "$s" "$w/arm_undef.txt" \
-    || fail "the arm library references $s (its objects: $("$nm" -A -u "$a" | grep -w "$s" | cut -d: -f2 | sort -u | tr '\n' ' '))"
+    || fail "the arm library or runtime references $s (its objects: $("$nm" -A -u $a | grep -w "$s" | cut -d: -f2 | sort -u | tr '\n' ' '))"
 done
-ok "arm-none-eabi-nm -u: $(wc -l < "$w/arm_undef.txt") undefined names, none of $banned"
-echo "extlib: undefined in the arm library and defined by none of its objects: $(comm -23 "$w/arm_undef.txt" "$w/arm_defined.txt" | tr '\n' ' ')"
-o=$lib/arm/obj/extrt.o
+ok "arm-none-eabi-nm -u of the arm library and runtime: $(wc -l < "$w/arm_undef.txt") undefined names, none of $banned"
+echo "extlib: undefined in the arm library and runtime and defined by none of their objects: $(comm -23 "$w/arm_undef.txt" "$w/arm_defined.txt" | tr '\n' ' ')"
+o=$rtd/arm/obj/extrt.o
 ! "$nm" "$o" | awk '{print $NF}' | grep -qx extrt_state || fail "the arm runtime object $o defines extrt_state, a static state"
 "$size" -A "$o" > "$w/arm_size.txt" || fail "$size -A $o failed"
 bss=$(awk '$1 ~ /^\.bss/ { n += $2 } END { print n + 0 }' "$w/arm_size.txt")
@@ -180,7 +198,7 @@ ok "externals/ext_pool_check.sh --self-test"
 # 6. The externals block of a compiled patch. For each patch below and each target, the size of the block the compiler
 # gives the runtime's state (its -emit-header: block PDLANG_EXT_BLOCK's PDLANG_BLOCK_<i>_SIZE, for the counts
 # PDLANG_EXT_COUNTS) equals the runtime's own extrt_block_bytes of those counts on that target: natively and on wasm32
-# (under wasmtime) a program linked with the library's obj/extrt.o prints it; on thumbv7em, which the image does not
+# (under wasmtime) a program linked with the runtime's obj/extrt.o prints it; on thumbv7em, which the image does not
 # run, arm-none-eabi-gcc folds it in a unit that includes extrt.c (a function returning it for the constant counts,
 # __attribute__((flatten)), -O2), read from its assembly.
 [ -n "${PDLANG:-}" ] || PDLANG=${CARGO_TARGET_DIR:-${SCRATCH_DIR:-}/pdlang_cargo_target}/debug/pdlang
@@ -209,11 +227,11 @@ int main(int argc, char **argv)
     return 0;
 }
 EOF
-"${CC:-cc}" -O1 -o "$b/bytes_native" "$b/bytes.c" "$lib/native/obj/extrt.o" -lm > "$b/bytes.cc.log" 2>&1 \
-  || { cat "$b/bytes.cc.log"; fail "the native extrt_block_bytes program does not link with $lib/native/obj/extrt.o"; }
+"${CC:-cc}" -O1 -o "$b/bytes_native" "$b/bytes.c" "$rtd/native/obj/extrt.o" -lm > "$b/bytes.cc.log" 2>&1 \
+  || { cat "$b/bytes.cc.log"; fail "the native extrt_block_bytes program does not link with $rtd/native/obj/extrt.o"; }
 # shellcheck disable=SC2086
-$wasm_cc -O1 -o "$b/bytes_wasm32.wasm" "$b/bytes.c" "$lib/wasm32/obj/extrt.o" -lsetjmp >> "$b/bytes.cc.log" 2>&1 \
-  || { cat "$b/bytes.cc.log"; fail "the wasm32 extrt_block_bytes program does not link with $lib/wasm32/obj/extrt.o"; }
+$wasm_cc -O1 -o "$b/bytes_wasm32.wasm" "$b/bytes.c" "$rtd/wasm32/obj/extrt.o" -lsetjmp >> "$b/bytes.cc.log" 2>&1 \
+  || { cat "$b/bytes.cc.log"; fail "the wasm32 extrt_block_bytes program does not link with $rtd/wasm32/obj/extrt.o"; }
 # the arm build's runtime flags (the `extrtflags=` lines of the arm case of externals/build.sh)
 armrt=$(sed -n '/^arm)/,/;;/p' "$ext/build.sh" | grep '^ *extrtflags=' | grep -o -- '-[DW][A-Za-z_]*\(=[0-9]*\)\{0,1\}' | tr '\n' ' ')
 for p in p250_e_lrshiftbob p259g_two_boxes; do
@@ -350,18 +368,29 @@ grep -q '^block [0-9]* externals choice 1 heap 16400 B$' "$b/host_p259g_two_boxe
 # p250_e_lrshiftbob unprefixed (two ctxs) linked into one program with the native library, each rendered alone (one
 # process each), then all four in one process block by block in turn, with a refused runtime state of the host's among
 # their starts (externals/test_extrt_two.c): each of the four renders equals its patch's alone render bit for bit.
+# Each object carries the runtime (a COMDAT group per definition, pdlang_extrt_<N>.<name>, N extrt.c's EXTRT_ABI) and
+# the library holds the classes alone (2), so the program links no runtime library and defines gensym once, from the
+# objects (`--trace-symbol`).
 t2=$w/two
 mkdir -p "$t2/out"
+abi=$(sed -n 's/^#define EXTRT_ABI \([0-9][0-9]*\)$/\1/p' "$ext/extrt/extrt.c")
+[ -n "$abi" ] || fail "externals/extrt/extrt.c defines no EXTRT_ABI"
 "$PDLANG" "$root/tests/patches/externals/p250_e_lrshiftbob.pd" --symbol-prefix=a_ -c -o "$t2/a.o" > "$t2/cc.log" 2>&1 \
   && "$PDLANG" "$root/tests/patches/externals/p259g_two_boxes.pd" --symbol-prefix=b_ -c -o "$t2/b.o" >> "$t2/cc.log" 2>&1 \
   || { cat "$t2/cc.log"; fail "p250_e_lrshiftbob (a_) or p259g_two_boxes (b_) does not compile under --symbol-prefix"; }
+for o in "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o"; do
+  nm "$o" | grep -q ' T gensym$' \
+    || fail "$o defines no gensym: $PDLANG links no externals runtime into a patch object (built without clang?)"
+  readelf -g "$o" | grep -q "\[pdlang_extrt_$abi\.gensym\]" || fail "$o has no COMDAT group pdlang_extrt_$abi.gensym"
+done
 "${CC:-cc}" -O1 -I "$ext/include" -o "$t2/test_extrt_two" "$ext/test_extrt_two.c" "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o" \
   "$lib/native/libpdlang_ext.a" -lm -Wl,--trace-symbol=gensym > "$t2/link.log" 2>&1 \
   || { cat "$t2/cc.log" "$t2/link.log"; fail "externals/test_extrt_two.c does not link the a_, b_ and unprefixed objects with $lib/native/libpdlang_ext.a"; }
-# objects that carry the runtime (9) leave the library's runtime member unread
-if nm "$t2/a.o" | grep -q ' T gensym$' && grep -q 'extrt\.o): definition of gensym' "$t2/link.log"; then
-  fail "the a_, b_ and unprefixed objects define the runtime, yet the link took gensym from $lib/native/libpdlang_ext.a's extrt.o ($t2/link.log)"
-fi
+n=$(nm "$t2/test_extrt_two" | grep -c ' T gensym$')
+[ "$n" = 1 ] || fail "the program of three objects carrying the runtime defines gensym $n times, not once ($t2/test_extrt_two)"
+grep -q '/a\.o: definition of gensym$' "$t2/link.log" && ! grep -q '\.a(.*): definition of gensym' "$t2/link.log" \
+  || { cat "$t2/link.log"; fail "the program's gensym is not a_'s object's, or a library defines one ($t2/link.log)"; }
+echo "extlib: $(readelf -g "$t2/a.o" | grep -c '^COMDAT group') COMDAT groups in a_'s object; the program's gensym defined once, $(grep -m1 'definition of gensym' "$t2/link.log" | sed 's|[^ ]*/||g')"
 for x in a b p; do
   "$t2/test_extrt_two" alone "$x" "$t2/out" > "$t2/alone_$x.log" 2>&1 \
     || { cat "$t2/alone_$x.log"; fail "test_extrt_two alone $x: a ctx alone failed, posted, has an inert box or is silent ($t2/alone_$x.log)"; }
@@ -377,48 +406,15 @@ for x in a b p p2; do
     || fail "ctx $x rendered among the others differs from $y rendered alone: $t2/out/$x.f32 $t2/out/$y.alone.f32"
   echo "extlib: ctx $x among four equals $y alone, $(wc -c < "$t2/out/$x.f32" | tr -d ' ') B"
 done
-ok "four ctxs of three objects with externals (a_, b_, unprefixed twice) in one process render each as alone, bit for bit; a refused state's failure is its own"
+ok "four ctxs of three objects carrying the runtime (ABI $abi; a_, b_, unprefixed twice), linked with the classes alone and no runtime library, define gensym once and in one process render each as alone, bit for bit; a refused state's failure is its own"
 
-# 9. The runtime in the patch objects: 8's three objects, each carrying the runtime (a COMDAT group per definition,
-# pdlang_extrt_<N>.<name>, N extrt.c's EXTRT_ABI), linked with test_extrt_two.c and the native library's classes alone
-# (its objects but obj/extrt.o), no runtime library: the program defines gensym once (nm), and each ctx alone and the
-# four in one process render as 8's alone renders, bit for bit. Then the b_ object made with a runtime of ABI N+1 in
-# its place (extrt.c built -DEXTRT_ABI=<N+1> by the image's clang, each definition grouped pdlang_extrt_<N+1>.<name>
-# by research/extrt-embed/extrt_group.c, linked into p259g_two_boxes's -emit-llvm module and emitted by llc as pdlang's
-# native TargetMachine does): the link fails on a duplicate gensym.
+# 9. The b_ object made with a runtime of ABI N+1 in its place (extrt.c built -DEXTRT_ABI=<N+1> by the image's clang,
+# each definition grouped pdlang_extrt_<N+1>.<name> by research/extrt-embed/extrt_group.c, linked into
+# p259g_two_boxes's -emit-llvm module and emitted by llc as pdlang's native TargetMachine does): 8's link fails on a
+# duplicate gensym.
 t3=$w/embed
-mkdir -p "$t3/out"
+mkdir -p "$t3"
 llvm=${LLVM_SYS_231_PREFIX:-/opt/llvm}/bin
-abi=$(sed -n 's/^#define EXTRT_ABI \([0-9][0-9]*\)$/\1/p' "$ext/extrt/extrt.c")
-[ -n "$abi" ] || fail "externals/extrt/extrt.c defines no EXTRT_ABI"
-nm "$t2/a.o" | grep -q ' T gensym$' \
-  || fail "$t2/a.o defines no gensym: $PDLANG links no externals runtime into a patch object (built without clang?)"
-readelf -g "$t2/a.o" | grep -q "\[pdlang_extrt_$abi\.gensym\]" || fail "$t2/a.o has no COMDAT group pdlang_extrt_$abi.gensym"
-# shellcheck disable=SC2046
-ar rcs "$t3/libclasses.a" $(ls "$lib"/native/obj/*.o | grep -v '/extrt\.o$')
-"${CC:-cc}" -O1 -I "$ext/include" -o "$t3/test_extrt_two" "$ext/test_extrt_two.c" "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o" \
-  "$t3/libclasses.a" -lm > "$t3/cc.log" 2>&1 \
-  || { cat "$t3/cc.log"; fail "externals/test_extrt_two.c does not link the a_, b_ and unprefixed objects with the classes alone ($t3/libclasses.a)"; }
-n=$(nm "$t3/test_extrt_two" | grep -c ' T gensym$')
-[ "$n" = 1 ] || fail "the program of three objects carrying the runtime defines gensym $n times, not once ($t3/test_extrt_two)"
-for x in a b p; do
-  "$t3/test_extrt_two" alone "$x" "$t3/out" > "$t3/alone_$x.log" 2>&1 \
-    || { cat "$t3/alone_$x.log"; fail "test_extrt_two alone $x, the runtime in the objects: failed ($t3/alone_$x.log)"; }
-  cmp -s "$t3/out/$x.f32" "$t2/out/$x.alone.f32" \
-    || fail "ctx $x alone, the runtime in the objects, differs from 8's: $t3/out/$x.f32 $t2/out/$x.alone.f32"
-  rm -f "$t3/out/$x.f32"
-done
-"$t3/test_extrt_two" two "$t3/out" > "$t3/two.log" 2>&1 \
-  || { cat "$t3/two.log"; fail "test_extrt_two two, the runtime in the objects: failed ($t3/two.log)"; }
-for x in a b p p2; do
-  y=$x
-  [ "$x" = p2 ] && y=p
-  cmp -s "$t3/out/$x.f32" "$t2/out/$y.alone.f32" \
-    || fail "ctx $x among the others, the runtime in the objects, differs from $y rendered alone: $t3/out/$x.f32 $t2/out/$y.alone.f32"
-done
-echo "extlib: $(readelf -g "$t2/a.o" | grep -c '^COMDAT group') COMDAT groups in a_'s object; the program's gensym defined once"
-ok "three objects carrying the runtime (ABI $abi) link with the classes alone, define gensym once and render each ctx as with the runtime library, bit for bit"
-
 other=$((abi + 1))
 cc -O1 $("$llvm/llvm-config" --cflags) -c "$root/research/extrt-embed/extrt_group.c" -o "$t3/extrt_group.o" > "$t3/tool.log" 2>&1 \
   && "$llvm/clang++" "$t3/extrt_group.o" -o "$t3/extrt_group" \
@@ -433,7 +429,7 @@ cc -O1 $("$llvm/llvm-config" --cflags) -c "$root/research/extrt-embed/extrt_grou
   && "$llvm/llc" -O3 -relocation-model=pic -filetype=obj "$t3/b_other.bc" -o "$t3/b_other.o" >> "$t3/other.log" 2>&1 \
   || { cat "$t3/other.log"; fail "the b_ object with a runtime of ABI $other could not be made ($t3/other.log)"; }
 if "${CC:-cc}" -O1 -I "$ext/include" -o "$t3/test_extrt_mixed" "$ext/test_extrt_two.c" "$t2/a.o" "$t3/b_other.o" \
-  "$b/p250_e_lrshiftbob.native.o" "$t3/libclasses.a" -lm > "$t3/mixed.log" 2>&1; then
+  "$b/p250_e_lrshiftbob.native.o" "$lib/native/libpdlang_ext.a" -lm > "$t3/mixed.log" 2>&1; then
   fail "objects carrying runtimes of ABI $abi and $other linked into one program ($t3/test_extrt_mixed)"
 fi
 grep -q "multiple definition of .gensym'" "$t3/mixed.log" \
