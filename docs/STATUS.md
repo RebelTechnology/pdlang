@@ -468,6 +468,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |
 | ELSE's `lb` / `loadbanger` with N outlets, `-init`, `-fin` (libpd / pdlang): lowered to vanilla boxes, exact + trace vs libpd | PASS |
 | ELSE's `lb -init` inside an abstraction whose bang reaches a box or a receiver outside the instance | refused |
+| ELSE's `var` (names, bang, list, float) and `canvas.edit` (load, bang) (libpd / pdlang): lowered to vanilla boxes, exact + trace | PASS |
+| ELSE's `var` fed a symbol or another selector, `canvas.edit` fed anything but a bang | refused |
+| Ctxs of patches with C externals (each its own `--symbol-prefix`), or one patch twice, in one process: each renders as alone | PASS |
 | ELSE's `initmess`, `sr~` (`-khz` `-ms` `-sec`), `nyquist~` (libpd / pdlang): lowered to vanilla boxes at load, exact + trace vs libpd | PASS |
 | ELSE's `sr~` / `nyquist~` fed more than a bang, with a `[value]` name or in a resampled canvas; an unresolved `$` in `initmess` | refused |
 | ELSE's `message` (bang-fed, right inlet free) and `click` (dropped, never fires) (libpd / pdlang): exact + trace vs libpd | PASS |
