@@ -963,9 +963,9 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 /// not build yet) and unknown in hvcc mode. They are not passed to the front end's `user_classes`, which would
 /// also switch off its signal-into-control check for them. In the same modes (`pd`) a `cyclone/<class>` of a lowered
 /// external, and a `<lib>/<class>` of a lowered external of the library `<lib>` (`else/order`), is known too: the
-/// lowering reads it as `<class>`. So are ELSE's `args` and `default` (`else/args`, `else/default`, or the bare name
-/// with an ELSE descriptor loaded), which the loader replaces with vanilla boxes (`pdtree::elseargs`,
-/// `pdtree::elsedefault`), and ELSE's `sr~`, `nyquist~`, `message` and `click`, spelt the same way, which the
+/// lowering reads it as `<class>`. So are ELSE's `args`, `default`, `var`, `canvas.edit`, `receiver` and `sender`
+/// (`else/args`, ..., or the bare name with an ELSE descriptor loaded), which the loader replaces with vanilla boxes
+/// (`pdtree::elseargs`, `pdtree::elsedefault`, `pdtree::elsevar`, `pdtree::elsenames`), and ELSE's `sr~`, `nyquist~`, `message` and `click`, spelt the same way, which the
 /// desugaring replaces or drops (`pdtree::elseargs::else_init_class`).
 ///
 /// A box of an unknown class with no connection in or out of its canvas (it may be a missing abstraction; Pd
@@ -994,6 +994,8 @@ fn class_diagnostics(
                 || pdtree::elsedefault::is_default_class(&u.class)
                 || pdtree::elsevar::is_var_class(&u.class)
                 || pdtree::elsevar::is_canvas_edit_class(&u.class)
+                || pdtree::elsenames::is_receiver_class(&u.class)
+                || pdtree::elsenames::is_sender_class(&u.class)
                 || pdtree::elseargs::else_init_class(&u.class).is_some()))
         })
         .map(|u| {
