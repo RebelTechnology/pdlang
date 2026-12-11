@@ -697,6 +697,8 @@ base's. pdlang's wasm32 emit sets `-wasm-enable-sjlj -wasm-use-legacy-eh=false` 
   object by its defined `pdlang_extrt_abi_<N>` and link the classes alone, as does `tests/checks/header`, which reads the
   ABI symbol from the undefined ones; with that, the suite's externals, `extpath` and `swext` rows pass with the runtime
   in every native object (`check: 376 passed, 0 failed`), and `cyclone-ext`, `else-ext` and `plibpd-gate` pass.
+- **IR.** The IR is unchanged: `harness/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite:
+  `rows=1657 comparisons=3314 differing=0`).
 - **Left for the next step.** The public driver's thumbv7em object is written by the driver itself (`stamp`), not
   through `compile::emit_object`: it carries the runtime once that write calls `compile::write_object`. The flag
   `-fextrt=embed|external` (`external` the Mach-O default, decision D), `docs/CLI.md`, and the hosts' link lines without
