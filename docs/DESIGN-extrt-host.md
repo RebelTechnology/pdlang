@@ -711,7 +711,9 @@ base's. pdlang's wasm32 emit sets `-wasm-enable-sjlj -wasm-use-legacy-eh=false` 
   targets and writes no object. A native `-fextrt=external` p250_e_lrshiftbob object linked with `tests/host.c`, the
   lrshift~ / bob~ / choice class objects of `externals/build.sh native` and `--extrt-only`'s `libpdlang_extrt.a`
   renders 48,128 frames equal (`cmp`) to the `-fextrt=embed` object linked with `tests/host.c` and the classes alone;
-  without `libpdlang_extrt.a` the external object's link fails on the runtime's symbols.
+  without `libpdlang_extrt.a` the external object's link fails on the runtime's symbols. The flag moves no IR:
+  `harness/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657 comparisons=3314
+  differing=0`).
 - **Left for the next step.** E9: the hosts' link lines without the runtime library (`tests/tools/render.sh`,
   `harness/plibpd.py`, `tests/tools/extlib.sh`, the externals repos' Makefiles), which tell an object carrying the
   runtime by its defined `pdlang_extrt_abi_<N>`, and `-emit-header`'s link note for both values of the flag.
