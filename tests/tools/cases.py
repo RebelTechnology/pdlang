@@ -337,8 +337,8 @@ _PATCH_FILES = {}
 
 
 def patch_files(pdir):
-    """-> {patch: [path, ...]}: each `<pdir>/*/<patch>.pd`, in glob's order, from one listing of the folders (a glob
-    per row over the ~200 family folders cost about 10 s a call)."""
+    """-> {patch: [path, ...]}: each `<pdir>/*/<patch>.pd`, in glob's order, from one listing of the folders, kept
+    for the process (a glob per row over the family folders takes about 10 s over the suite's rows)."""
     if pdir not in _PATCH_FILES:
         index = {}
         for path in glob.glob(os.path.join(pdir, "*", "*.pd")):
