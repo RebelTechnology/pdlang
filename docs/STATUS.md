@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## Legend
 
@@ -189,6 +189,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `array` (`define` `size` `set` `sum` `get` `max` `min` `quantile` `random`) | table declaration, reads and writes | subset | pd only | pd only |
 | `text` (`define` `d` `get` `size` `tolist` `search` `sequence` `set` `insert` `delete`) | text buffer | subset | pd only | pd only |
 | `makefilename` | symbol formatting (finite inputs) | subset | pd only | pd only |
+| `fudiformat` | a message as its FUDI text's bytes (static schedule, timed path) | subset | pd only | pd only |
+| `fudiparse` | FUDI text bytes as messages (static schedule, timed path) | subset | pd only | pd only |
 | `soundfiler` | `soundfiler read` at load, by the host (`pdlang_host_load`) or embedded (`--embed-file`, `-fembed-files`) | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
@@ -611,6 +613,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A send == receive GUI (libpd / pdlang) with its init flag or an input, a `tgl`, `bng`, `knob` or old dial | refused |
 | `trace` as Pd's x_interface.c: any message passes at an `int` count <= 0; a positive count posts Pd's error once, resets, sends nothing | PASS |
 | `trace` in libpd / pdlang mode: its count inlet connected in a patch with a `set-tracing` message (Pd's backtrace) | refused |
+| `fudiformat` / `fudiparse` as Pd's x_misc.c at load: bytes, messages, escapes, Pd's dollar and no-method posts | PASS |
+| `fudiformat` / `fudiparse` on the run-time queue (a run-time-length list) | refused |
+| `print` at load as Pd's: a symbol after a message's first atom quoted as `atom_string` quotes it (`;` `,` `\` space) | PASS |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
 | `delay` / `metro` / `timer` creation units that are a ms multiple (`sec`, `min`, `msec`, `per...`, tempo 0), static and run-time | PASS |
@@ -826,7 +831,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal objects whose Parser cell is not `none` | 90 of 91 listed |
 | Signal objects `inf` on native and wasm | 62 |
 | Signal objects with a `FAIL` cell | 0 |
-| Control objects whose Parser cell is not `none` | 144 of 145 listed |
+| Control objects whose Parser cell is not `none` | 146 of 147 listed |
 | hvcc verbatim `tests/test_control.py` vectors passing native + wasm (trace) | 99 of 108 |
 | hvcc verbatim `tests/test_midi.py` vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 14 |
 | hvcc verbatim `tests/test_midi_out.py` non-skipped vectors passing native + wasm (trace; `tests/cases/hvmidi.mk`) | 13 of 13 |
