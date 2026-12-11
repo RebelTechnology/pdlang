@@ -12,6 +12,7 @@ path = "src/lib.rs"
 [dependencies]
 pdlang-front = { path = "../pdlang-front" }
 pdlang-control = { path = "../pdlang-control" }
+pdlang-extrt = { path = "../pdlang-extrt" }
 # inkwell feature flag MUST match the container's LLVM major (ci/Dockerfile: LLVM 23.1.4,
 # `llvm-config --version` => 23.1.4, LLVM_SYS_231_PREFIX=/opt/llvm). See docs/TOOLCHAIN.md.
 # Change this flag only alongside the container's LLVM. Exact version pin (=) on purpose.
