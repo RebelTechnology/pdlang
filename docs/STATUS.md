@@ -482,6 +482,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `args` fed anything but a bang (a list, `set-args`), which replaces the arguments it sends | refused |
 | ELSE's `default` (libpd / pdlang): its stored message on a bang, every other message passed through, lowered by pdlang's loader | PASS |
 | ELSE's `default` with its right inlet connected, which replaces the message it sends | refused |
+| ELSE's `receiver` / `sender` with creation names (depth, `-local`, one or two names) (libpd / pdlang): lowered to vanilla r / s boxes, exact + trace | PASS |
+| ELSE's `receiver` with a box wired in, `sender` with a box wired into a name inlet | refused |
+| The C externals runtime linked into a native / wasm32 / thumbv7em patch object, a COMDAT per definition by ABI; two ABIs fail the link | PASS |
 | A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
