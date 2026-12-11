@@ -14,11 +14,11 @@
 //!   graph-on-parent and ranges). A headless device has no window: each such message gets a
 //!   [`super::super::warn::CANVAS_GUI_METHOD`] warning, and the patch is left as it is (the canvas's delivery was
 //!   never modelled; a `receive` of the same name still takes the message, as in Pd).
-//! * Every other message is refused by name, at the message box (one error per box, its first such message): an
-//!   editing method (dynamic patching: `obj`, `connect`, `clear`, ...), `loadbang` (the canvas's `loadbang` boxes
-//!   again), `dsp`, `menuclose` (the canvas deleted), any other canvas method, and a selector the canvas has no
-//!   method for (Pd posts `canvas: no method for '<selector>'`), a float or a list among them; a message whose
-//!   selector is a `$` argument too.
+//! * Every other message is refused by name, one error per box (its first such message), a `;` part's at its
+//!   message box, a send's at the send (naming the message box): an editing method (dynamic patching: `obj`,
+//!   `connect`, `clear`, ...), `loadbang` (the canvas's `loadbang` boxes again), `dsp`, `menuclose` (the canvas
+//!   deleted), any other canvas method, and a selector the canvas has no method for (Pd posts `canvas: no method
+//!   for '<selector>'`), a float or a list among them; a message whose selector is a `$` argument too.
 //! * An `s` / `send` of such a name fed by anything but a message box (a `receive`, a `trigger`, ...: a selector the
 //!   compile does not know) is refused at the send.
 //!
@@ -26,10 +26,10 @@
 //! / `pd-dsp-stopped`; a `pd-` name no canvas binds is Pd's `error: pd-x: no such object` post, the message dropped.
 //! A run-time send name (`[s]` named by its right inlet, a `;` part whose receiver is a `$` symbol) is not read.
 //!
-//! A refusal is a node of [`super::iemmeth::IEMMETH_REFUSED`], which the class check (`classes::check_node_class`)
-//! raises as an error of the box it names.
+//! A refused box becomes a node of [`super::iemmeth::IEMMETH_REFUSED`] at its own index, without its connections,
+//! which the class check (`classes::check_node_class`) raises as an error of the box.
 
-use super::{after_file_serial, Arg, Node, NodeKind, Patch, Warning};
+use super::{Arg, Node, NodeKind, Patch, Warning};
 
 /// The canvas methods that act only on a canvas's window or saved state, dropped with a warning.
 pub(crate) const GUI_METHODS: &[&str] = &["vis", "dirty", "goprect", "donecanvasdialog"];
@@ -153,15 +153,17 @@ fn selector(atoms: &[String]) -> Option<String> {
     Some(first.clone())
 }
 
-/// The verdict on one message (its atoms) sent to canvas name `name`.
-pub(crate) fn verdict(name: &str, atoms: &[String]) -> (Option<String>, Verdict) {
+/// The verdict on one message (its atoms) sent to canvas name `name`; `from` names the message box in a send's
+/// refusal (` from `msg` (node N)`), empty for a `;` part's.
+pub(crate) fn verdict(name: &str, atoms: &[String], from: &str) -> (Option<String>, Verdict) {
     let Some(sel) = selector(atoms) else {
         return (
             None,
             Verdict::Refuse(format!(
-                "a message whose selector `{}` is a `$` argument, sent to the canvas name `{}`, may call any canvas \
-                 method: not supported in libpd / pdlang mode",
+                "a message whose selector `{}` is a `$` argument{}, sent to the canvas name `{}`, may call any \
+                 canvas method: not supported in libpd / pdlang mode",
                 atoms[0].replace("\\$", "$"),
+                from,
                 name
             )),
         );
@@ -186,8 +188,8 @@ pub(crate) fn verdict(name: &str, atoms: &[String]) -> (Option<String>, Verdict)
         )
     };
     let text = format!(
-        "`{}` sent to the canvas name `{}` ({}) is not supported in libpd / pdlang mode",
-        sel, name, why
+        "`{}`{} sent to the canvas name `{}` ({}) is not supported in libpd / pdlang mode",
+        sel, from, name, why
     );
     (Some(sel), Verdict::Refuse(text))
 }
@@ -213,16 +215,32 @@ fn parts(n: &Node) -> Option<super::PdRemoteParts> {
     super::pd_remote_parts(n)
 }
 
-/// The messages of `patch` sent to a canvas name, in file order: (the box to name, the canvas name, the message's
-/// atoms), or for a send fed by a box that is no message box, (the send, its name, `None`).
-fn canvas_messages(patch: &Patch) -> Vec<(usize, String, Option<Vec<String>>)> {
+/// One message sent to a canvas name.
+struct Sent {
+    /// The box a refusal names: the message box of a `;` part, else the send.
+    at: usize,
+    /// The box sending it: the message box (its warning's box), or the source of a send's input.
+    from: usize,
+    /// The canvas name.
+    name: String,
+    /// The message's atoms, `None` from a source that is no message box.
+    atoms: Option<Vec<String>>,
+}
+
+/// The messages of `patch` sent to a canvas name, in file order.
+fn canvas_messages(patch: &Patch) -> Vec<Sent> {
     let mut out = Vec::new();
     for n in &patch.nodes {
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
             for (r, atoms) in parts(n).map(|p| p.1).unwrap_or_default() {
                 if is_canvas_name(&r) {
                     for m in messages(&atoms) {
-                        out.push((n.index, r.clone(), Some(m)));
+                        out.push(Sent {
+                            at: n.index,
+                            from: n.index,
+                            name: r.clone(),
+                            atoms: Some(m),
+                        });
                     }
                 }
             }
@@ -245,15 +263,19 @@ fn canvas_messages(patch: &Patch) -> Vec<(usize, String, Option<Vec<String>>)> {
             let Some(src) = patch.node(e.src_node) else {
                 continue;
             };
+            let sent = |atoms| Sent {
+                at: n.index,
+                from: src.index,
+                name: name.clone(),
+                atoms,
+            };
             if src.kind == NodeKind::Placeholder && src.name == "msg" {
                 let Some((local, _)) = parts(src) else {
                     continue;
                 };
-                for m in messages(&local) {
-                    out.push((src.index, name.clone(), Some(m)));
-                }
+                out.extend(messages(&local).into_iter().map(|m| sent(Some(m))));
             } else {
-                out.push((n.index, name.clone(), None));
+                out.push(sent(None));
             }
         }
     }
@@ -271,64 +293,60 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         return patch.clone();
     }
     let mut out = patch.clone();
-    let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
-    let after = after_file_serial(patch);
     let mut refused: Vec<usize> = Vec::new();
-    for (b, name, atoms) in msgs {
-        let Some(bx) = patch.node(b) else { continue };
-        let v = match &atoms {
-            Some(atoms) => verdict(&name, atoms),
-            None => {
-                let from = patch
-                    .edges
-                    .iter()
-                    .filter(|e| e.dst_node == b && e.dst_inlet == 0)
-                    .filter_map(|e| patch.node(e.src_node))
-                    .find(|s| !(s.kind == NodeKind::Placeholder && s.name == "msg"))
-                    .map(|s| (s.name.clone(), s.index));
-                let (class, node) = from.unwrap_or_default();
-                (
-                    None,
-                    Verdict::Refuse(format!(
-                        "a message from `{}` (node {}) to the canvas name `{}`, whose selector the compile does not \
-                         know, may call any canvas method: not supported in libpd / pdlang mode",
-                        class, node, name
-                    )),
-                )
-            }
+    for s in msgs {
+        let (Some(at), Some(from)) = (patch.node(s.at), patch.node(s.from)) else {
+            continue;
+        };
+        let via = if s.at == s.from {
+            String::new()
+        } else {
+            format!(" from `{}` (node {})", from.name, from.index)
+        };
+        let v = match &s.atoms {
+            Some(atoms) => verdict(&s.name, atoms, &via),
+            None => (
+                None,
+                Verdict::Refuse(format!(
+                    "a message{} to the canvas name `{}`, whose selector the compile does not know, may call any \
+                     canvas method: not supported in libpd / pdlang mode",
+                    via, s.name
+                )),
+            ),
         };
         match v {
             (Some(sel), Verdict::Drop) => {
                 super::super::warn::emit(Warning::new(
                     super::super::warn::CANVAS_GUI_METHOD,
-                    Some(b),
+                    Some(from.index),
                     super::cerr(
-                        bx,
+                        from,
                         &format!(
                             "`{}` to the canvas name `{}` dropped: a canvas's GUI method, which changes only the \
                              canvas's window or saved state, and a headless device has no window",
-                            sel, name
+                            sel, s.name
                         ),
                     ),
                 ));
             }
             (_, Verdict::Refuse(why)) => {
-                if refused.contains(&b) {
+                if refused.contains(&s.at) {
                     continue;
                 }
-                refused.push(b);
-                let i = next;
-                next += 1;
-                out.nodes.push(Node {
-                    index: i,
-                    kind: NodeKind::Object,
-                    name: super::iemmeth::IEMMETH_REFUSED.to_string(),
-                    args: vec![Arg::Sym(bx.name.clone()), Arg::Num(b as f64)],
-                    body: vec![why],
-                });
-                if let Some((d, _)) = patch.nesting.get(&b).cloned() {
-                    out.nesting.insert(i, (d, after + i));
+                refused.push(s.at);
+                // The refused box becomes the refusal, without its connections: no earlier stage reports its
+                // messages first, and a census that removes the box it names removes the refusal with it.
+                let g = s.at;
+                if let Some(m) = out.nodes.iter_mut().find(|m| m.index == g) {
+                    *m = Node {
+                        index: g,
+                        kind: NodeKind::Object,
+                        name: super::iemmeth::IEMMETH_REFUSED.to_string(),
+                        args: vec![Arg::Sym(at.name.clone()), Arg::Num(g as f64)],
+                        body: vec![why],
+                    };
                 }
+                out.edges.retain(|e| e.src_node != g && e.dst_node != g);
             }
             (None, Verdict::Drop) => {}
         }

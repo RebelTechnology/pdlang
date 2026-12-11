@@ -172,19 +172,68 @@ fn every_other_canvas_method_is_refused_by_name() {
     }
 }
 
+/// The refused box becomes the one refusal node, at its own index and without its connections; the other boxes
+/// and connections stay.
 #[test]
 fn a_box_with_two_refused_messages_is_one_refusal() {
-    let src = patch_of(&["\\; pd-sub obj 10 10 f 2 \\, clear"]);
+    let src = patch_of(&["\\; pd-sub obj 10 10 f 2 \\, clear", "\\; pd-sub vis 0"]);
     let (p, q, w) = run(&src, CompatMode::Libpd);
-    assert!(w.is_empty(), "{w:?}");
-    let added: Vec<&Node> = q.nodes.iter().skip(p.nodes.len()).collect();
-    assert_eq!(added.len(), 1, "{added:?}");
-    assert_eq!(added[0].name, super::super::iemmeth::IEMMETH_REFUSED);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert_eq!(w[0].node, Some(2));
+    assert_eq!(q.nodes.len(), p.nodes.len());
+    let r = &q.nodes[1];
     assert_eq!(
-        added[0].args,
-        vec![Arg::Sym("msg".to_string()), Arg::Num(1.0)]
+        (r.index, r.kind, r.name.as_str()),
+        (1, NodeKind::Object, super::super::iemmeth::IEMMETH_REFUSED)
     );
-    assert!(added[0].body[0].starts_with("`obj` sent to the canvas name `pd-sub`"));
+    assert_eq!(r.args, vec![Arg::Sym("msg".to_string()), Arg::Num(1.0)]);
+    assert_eq!(r.body.len(), 1);
+    assert!(r.body[0].starts_with("`obj` sent to the canvas name `pd-sub`"));
+    assert_eq!(q.nodes[2..], p.nodes[2..]);
+    let kept: Vec<&crate::pdparse::Edge> = p
+        .edges
+        .iter()
+        .filter(|e| e.src_node != 1 && e.dst_node != 1)
+        .collect();
+    assert_eq!(q.edges.iter().collect::<Vec<_>>(), kept);
+}
+
+/// A message box into `[s pd-sub]`: a GUI method warns at the message box, any other message is refused at the
+/// send, naming the message box, one error per send.
+#[test]
+fn a_send_box_is_refused_at_the_send() {
+    let src = "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 vis 0 \\, clear;\n\
+               #X obj 20 80 s pd-sub;\n#X msg 120 50 obj 1 2 f;\n#X obj 120 80 s pd-sub;\n\
+               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 0 0 3 0;\n#X connect 3 0 4 0;\n";
+    for mode in MODES {
+        let (_, q, w) = run(src, mode);
+        assert_eq!(
+            w.iter().map(|w| w.node).collect::<Vec<_>>(),
+            vec![Some(1)],
+            "{mode:?}"
+        );
+        let refused: Vec<(usize, Vec<Arg>, Vec<String>)> = q
+            .nodes
+            .iter()
+            .filter(|n| n.name == super::super::iemmeth::IEMMETH_REFUSED)
+            .map(|n| (n.index, n.args.clone(), n.body.clone()))
+            .collect();
+        let want = |s: usize, m: usize, sel: &str| {
+            (
+                s,
+                vec![Arg::Sym("s".to_string()), Arg::Num(s as f64)],
+                vec![format!(
+                    "`{sel}` from `msg` (node {m}) sent to the canvas name `pd-sub` (an editing method: dynamic \
+                     patching changes the canvas the compile has built) is not supported in libpd / pdlang mode"
+                )],
+            )
+        };
+        assert_eq!(
+            refused,
+            vec![want(2, 1, "clear"), want(4, 3, "obj")],
+            "{mode:?}"
+        );
+    }
 }
 
 #[test]
@@ -192,6 +241,17 @@ fn a_dollar_selector_and_a_send_fed_by_a_receive_are_refused() {
     let src = "#N canvas 0 0 450 300 10;\n#X obj 20 20 r x;\n#X msg 20 50 \\$1 0;\n#X obj 20 80 s pd-sub;\n\
                #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
     let e = refusal(src, CompatMode::Libpd);
+    assert!(
+        e.contains(
+            "control: `s` (node 2): a message whose selector `$1` is a `$` argument from `msg` (node 1), sent to \
+             the canvas name `pd-sub`, may call any canvas method: not supported in libpd / pdlang mode"
+        ),
+        "{e}"
+    );
+    let src =
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-sub \\$1 0;\n\
+               #X connect 0 0 1 0;\n";
+    let e = refusal(src, CompatMode::Pdlang);
     assert!(
         e.contains(
             "control: `msg` (node 1): a message whose selector `$1` is a `$` argument, sent to the canvas name \
