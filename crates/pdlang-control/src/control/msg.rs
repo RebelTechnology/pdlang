@@ -267,6 +267,32 @@ pub(crate) fn parse_msg_body_pd(
     parse_msg_tokens_pd(compat, n, &n.body, allow_sym, dollsym)
 }
 
+/// In the pd modes, a message box whose every message is a one-float list (`list 0.5`, no `;` part) and whose every
+/// target is a signal object: each target takes the list as that float (`sim::pd_list_float`), so its `list` word
+/// is no symbol value there and the box parses with it on the schedules that take no symbols.
+pub(super) fn pd_list_float_box(
+    patch: &Patch,
+    out: &HashMap<(usize, usize), Vec<(usize, usize)>>,
+    n: &Node,
+) -> bool {
+    if !patch.compat.follows_pd() || n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return false;
+    }
+    let Ok(sp) = split_msg_in(patch.compat, n) else {
+        return false;
+    };
+    let one_float = |m: &Vec<String>| matches!(m.as_slice(), [l, v] if l == "list" && atom_float(patch.compat, v).is_some());
+    sp.remote.is_empty()
+        && !sp.local.is_empty()
+        && sp.local.iter().all(one_float)
+        && out.get(&(n.index, 0)).is_some_and(|ds| {
+            !ds.is_empty()
+                && ds
+                    .iter()
+                    .all(|(d, _)| patch.node(*d).is_some_and(is_signal_obj))
+        })
+}
+
 /// The atoms of one message (part): the static path's token rules.
 pub(super) fn parse_msg_tokens(
     compat: CompatMode,

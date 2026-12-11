@@ -2089,7 +2089,8 @@ impl ControlPlan {
                 let allow = (patch.compat.follows_pd()
                     && !timed
                     && super::sim::pd_box_targets_ready(patch, out, n))
-                    || print_only.contains(&n.index);
+                    || print_only.contains(&n.index)
+                    || super::msg::pd_list_float_box(patch, out, n);
                 // A dollar symbol (`$1-x`) is a symbol the simulation realises from the message: read where symbols are.
                 let dollsym = allow && patch.compat.follows_pd() && !timed;
                 match seq_origin.get(&n.index) {
