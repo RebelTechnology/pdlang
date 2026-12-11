@@ -245,7 +245,9 @@ pall_abs.pd:3:14: note: in the abstraction instance [pall_abs] at pall_three.pd:
   connections, the verifier), or the limit. A neutralised box is dropped with its connections from the loaded patch, after
   the load and before the check and the lowering, by its node (canvas id x `SUB_BASE` + ordinal), so a box in a sub-patch
   or an abstraction instance is reached as a root box is (`pdlang_codegen::compile::with_neutralised`; the run-time queue's
-  verdict for the cause of a static refusal is taken on the same patch). The refusals of the check (unknown classes, a
+  verdict for the cause of a static refusal is taken on the same patch). A refused message or atom box (a `[; pd-sub obj
+  ...(` sending an editing method to a canvas, a `listbox` the lowering does not take) is neutralised as an object box is,
+  so the listing goes on past it. The refusals of the check (unknown classes, a
   signal into a control inlet) come several at once already. The compile still fails on any refusal and writes nothing.
 * A later refusal is a refusal of the patch with the earlier boxes removed, so the driver reports it only when it is not
   plausibly an artefact of the removal (`harness/blockers.py`'s `art?` labels): its box has no input connection from a

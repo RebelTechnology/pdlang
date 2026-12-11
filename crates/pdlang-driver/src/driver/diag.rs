@@ -899,9 +899,12 @@ pub(crate) fn object_places(w: &Where) -> BTreeMap<usize, Place> {
 /// `d` printed as it is, with the nodes the driver acts on ([`Diagnostic::node`], [`Diagnostic::trigger`]: the box
 /// neutralised before the next build, the box a help is for) those of `raw`, the same refusal read from the
 /// lowering's own text against the object boxes alone, so that naming a box differently never changes what the
-/// driver builds next.
-fn acting_on(mut d: Diagnostic, raw: Diagnostic) -> Diagnostic {
-    d.node = raw.node;
+/// driver builds next. When `raw` is placed at no object box and `d` is placed at a message or atom box, that box
+/// is the node: the refusal is of the box itself, which a build without it no longer meets.
+fn acting_on(mut d: Diagnostic, raw: Diagnostic, w: &Where) -> Diagnostic {
+    d.node = raw.node.or(d
+        .node
+        .filter(|&n| w.places.contains_key(&n) && !is_object_box(w, n)));
     d.trigger = raw.trigger;
     d
 }
@@ -920,7 +923,7 @@ pub(crate) fn from_lowering(msg: &str, w: &Where) -> Diagnostic {
     );
     let d = lowering_at(&user_nodes(msg, w), w);
     let at = d.node;
-    super::codes::assign(acting_on(user_boxes(d, w, at), raw))
+    super::codes::assign(acting_on(user_boxes(d, w, at), raw, w))
 }
 
 /// [`from_lowering`] of a text whose nodes are the user's boxes ([`user_nodes`]), before [`user_boxes`].
@@ -1171,7 +1174,7 @@ pub(crate) fn from_lowering_queue(msg: &str, queue: Option<&str>, w: &Where) -> 
     let q = queue.map(|q| user_nodes(q, w));
     let d = queue_at(&user_nodes(msg, w), q.as_deref(), w);
     let at = d.node;
-    super::codes::assign(acting_on(user_boxes(d, w, at), raw))
+    super::codes::assign(acting_on(user_boxes(d, w, at), raw, w))
 }
 
 /// [`from_lowering_queue`] of the texts as they are, before [`user_boxes`].

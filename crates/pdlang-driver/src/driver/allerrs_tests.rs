@@ -527,3 +527,190 @@ fn a_refused_else_message_in_an_abstraction_keeps_its_reason_after_a_first_error
         assert!(err.ends_with("2 errors generated.\n"), "{}: {}", mode, err);
     }
 }
+
+/// The error a pd mode gives `[; pd-sub <method> ...(` at line `line` of `file` (object `n`): an editing method sent
+/// to a canvas.
+fn canvas_edit(file: &str, line: u32, n: usize, method: &str) -> String {
+    format!(
+        "{file}:{line}:14: error: `msg` (object {n}): `{method}` sent to the canvas name `pd-sub` (an editing \
+         method: dynamic patching changes the canvas the compile has built) is not supported in libpd / pdlang mode \
+         [refused]\n"
+    )
+}
+
+/// `Some` when `err` holds each of `parts`, one after another; `None` when one is missing or out of order.
+fn in_order(err: &str, parts: &[&str]) -> Option<()> {
+    let mut at = 0;
+    for p in parts {
+        at += err[at..].find(p)? + p.len();
+    }
+    Some(())
+}
+
+/// Two message boxes, each refused (an editing method sent to a canvas): the first is neutralised as an object box
+/// is, so the build that follows reports the second, and both are listed, in `dev queue-diag --all`'s order.
+#[test]
+fn every_refused_message_box_is_reported() {
+    let d = Dir::new("msgs");
+    d.write(
+        "pall_msgs.pd",
+        "#N canvas 0 0 900 700 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-sub obj 10 10 f 2;\n\
+         #X msg 20 80 \\; pd-sub connect 0 0 1 0;\n#X obj 20 110 print done;\n#N canvas 0 22 450 300 sub 0;\n\
+         #X obj 20 20 f 1;\n#X restore 20 140 pd sub;\n#X obj 20 170 osc~ 440;\n#X obj 20 200 dac~;\n\
+         #X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 0 0 3 0;\n#X connect 5 0 6 0;\n",
+    );
+    let first = canvas_edit("pall_msgs.pd", 3, 1, "obj");
+    let second = canvas_edit("pall_msgs.pd", 4, 2, "connect");
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_msgs.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(err.starts_with(&first), "{}: {}", mode, err);
+        assert!(
+            in_order(
+                &err,
+                &[
+                    &first,
+                    "pall_msgs.pd:3:14: note: object 1 is [; pd-sub obj 10 10 f 2] at canvas position (20, 50)\n",
+                    &second,
+                    "pall_msgs.pd:4:14: note: object 2 is [; pd-sub connect 0 0 1 0] at canvas position (20, 80)\n",
+                    "2 errors generated.\n",
+                ]
+            )
+            .is_some(),
+            "{}: {}",
+            mode,
+            err
+        );
+        assert!(
+            err.ends_with("\n2 errors generated.\n"),
+            "{}: {}",
+            mode,
+            err
+        );
+    }
+}
+
+/// A refused message box, then a refused object box (an `[s pd-sub]` a message box sends an editing method through):
+/// both are reported.
+#[test]
+fn an_object_box_refused_after_a_message_box_is_reported() {
+    let d = Dir::new("msgobj");
+    d.write(
+        "pall_msgobj.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-sub obj 10 10 f 2;\n\
+         #X msg 120 50 connect 0 0 1 0;\n#X obj 120 80 s pd-sub;\n#N canvas 0 22 450 300 sub 0;\n\
+         #X restore 20 170 pd sub;\n#X connect 0 0 1 0;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n",
+    );
+    let first = canvas_edit("pall_msgobj.pd", 3, 1, "obj");
+    let second = "pall_msgobj.pd:5:15: error: `s` (object 3): `connect` from `msg` (object 2) sent to the canvas \
+                  name `pd-sub` (an editing method: dynamic patching changes the canvas the compile has built) is \
+                  not supported in libpd / pdlang mode [refused]\n";
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_msgobj.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(err.starts_with(&first), "{}: {}", mode, err);
+        assert!(
+            in_order(
+                &err,
+                &[
+                    second,
+                    "pall_msgobj.pd:5:15: note: object 3 is [s pd-sub] at canvas position (120, 80)\n",
+                ]
+            )
+            .is_some(),
+            "{}: {}",
+            mode,
+            err
+        );
+        assert!(
+            err.ends_with("\n2 errors generated.\n"),
+            "{}: {}",
+            mode,
+            err
+        );
+    }
+}
+
+/// The only `dac~` is fed by a refused message box alone: once the message box is neutralised the build refuses the
+/// `dac~` (`no connected inlet`), an artefact of the neutralised box, which is not reported.
+#[test]
+fn a_box_fed_only_by_a_refused_message_box_is_an_artefact_and_not_reported() {
+    let d = Dir::new("msgart");
+    let patch = "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 0.5 \\; pd-sub obj 10 10 f 2;\n\
+                 #X obj 20 80 dac~;\n#N canvas 0 22 450 300 sub 0;\n#X restore 20 140 pd sub;\n\
+                 #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n";
+    d.write("pall_msgart.pd", patch);
+    // The build with the message box (node 1) neutralised refuses the `dac~`: the refusal the rule hides.
+    let ctx = inkwell::context::Context::create();
+    let path = d.0.join("pall_msgart.pd").to_string_lossy().to_string();
+    let o = match super::opts::parse(&[path.clone(), "-fcompat=libpd".to_string()], "x86_64") {
+        Ok(super::opts::Parsed::Compile(o)) => o,
+        _ => panic!("the options are refused"),
+    };
+    let req = super::request(&o, patch, o.compat);
+    let lowering_text = compile::with_neutralised(&[1], || {
+        match compile::build(&ctx, &req, |_, _| Ok::<(), ()>(())) {
+            Err(Failure::Lower(e, _)) => Some(e),
+            _ => None,
+        }
+    });
+    let e = lowering_text.expect("the build without the message box is refused in the lowering");
+    assert!(e.contains("no connected inlet"), "{}", e);
+    for mode in MODES {
+        let (rc, err) = compile(&d, &[mode], "pall_msgart.pd");
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert_eq!(
+            err,
+            format!(
+                "{}#X msg 20 50 0.5 \\; pd-sub obj 10 10 f 2;\n             ^\n\
+                 pall_msgart.pd:3:14: note: object 1 is [0.5 ; pd-sub obj 10 10 f 2] at canvas position (20, 50)\n\
+                 1 error generated.\n",
+                canvas_edit("pall_msgart.pd", 3, 1, "obj")
+            ),
+            "{}",
+            mode
+        );
+    }
+}
+
+/// Two refused atom boxes (a `listbox` whose send name is no plain symbol, a receive feeding it): the first is
+/// neutralised as an object box is, and both are reported.
+#[test]
+fn every_refused_atom_box_is_reported() {
+    let d = Dir::new("atoms");
+    d.write(
+        "pall_atoms.pd",
+        "#N canvas 0 0 400 300 12;\n#X obj 20 20 r pin;\n#X listbox 20 60 10 0 0 0 - - \\$1 0;\n\
+         #X obj 220 20 osc~ 440;\n#X obj 220 60 dac~;\n#X obj 120 20 r pin2;\n\
+         #X listbox 120 60 10 0 0 0 - - \\$1 0;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n#X connect 4 0 5 0;\n",
+    );
+    let why = "a `listbox` whose send name is its receive name or is not a plain symbol, with a connection to a port \
+               vanilla Pd does not give it (an outlet beside a send name, an inlet beside a receive name), or that \
+               nothing feeds while its output is used, is not lowered by pdlang [class-not-lowered]\n";
+    let first = format!("pall_atoms.pd:3:18: error: `listbox` (object 1): {why}");
+    let second = format!("pall_atoms.pd:7:19: error: `listbox` (object 5): {why}");
+    for mode in MODES {
+        let (rc, err) = compile(
+            &d,
+            &[mode, "--host-receive=pin", "--host-receive=pin2"],
+            "pall_atoms.pd",
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}", mode);
+        assert!(
+            in_order(
+                &err,
+                &[
+                    &first,
+                    "pall_atoms.pd:3:18: note: object 1 is a `listbox` box at canvas position (20, 60)\n",
+                    &second,
+                    "pall_atoms.pd:7:19: note: object 5 is a `listbox` box at canvas position (120, 60)\n",
+                    "2 warnings and 2 errors generated.\n",
+                ]
+            )
+            .is_some(),
+            "{}: {}",
+            mode,
+            err
+        );
+    }
+}
