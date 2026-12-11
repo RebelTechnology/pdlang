@@ -293,3 +293,117 @@ fn a_macho_object_carries_no_runtime() {
         .unwrap();
     assert!(with_extrt(&m, &tm).unwrap().is_none());
 }
+
+fn emitted_with(m: &Module, target: Target, extrt: ExtrtMode, what: &str) -> Vec<u8> {
+    let out = std::env::temp_dir().join(format!("pdlang_extrt_{}_{}.o", std::process::id(), what));
+    emit_object_with(m, target, &out, 2, None, extrt).expect("emit");
+    let obj = std::fs::read(&out).expect("object written");
+    let _ = std::fs::remove_file(&out);
+    obj
+}
+
+/// [`ExtrtMode::External`]: p250_e_lrshiftbob's object imports the runtime on every target, as an object of a pdlang
+/// built without it does: no group, no `gensym` or `pdlang_extrt_abi_<ABI>` defined, `pdlang_ext_start_block` named
+/// and left undefined. [`ExtrtMode::Embed`] writes [`ExtrtMode::Auto`]'s bytes where pdlang has the runtime.
+#[test]
+fn extrt_external_imports_the_runtime_and_embed_is_the_default() {
+    init_all_targets();
+    let group = format!("pdlang_extrt_{}.", pdlang_extrt::ABI);
+    let abi = format!("pdlang_extrt_abi_{}", pdlang_extrt::ABI);
+    for target in [Target::Native, Target::Wasm, Target::Arm] {
+        let ctx = Context::create();
+        let m = built(&ctx, "p250_e_lrshiftbob.pd", P250);
+        let tag = format!("p250x_{:?}", target);
+        let obj = emitted_with(&m, target, ExtrtMode::External, &tag);
+        let named = |s: &str| obj.windows(s.len()).any(|w| w == s.as_bytes());
+        assert!(!named(&group), "{:?}: a runtime group", target);
+        assert!(named("pdlang_ext_start_block"), "{:?}", target);
+        if target != Target::Wasm {
+            let (groups, defined) = elf_groups(&obj);
+            assert!(groups.is_empty(), "{:?}: {} groups", target, groups.len());
+            for n in ["gensym", abi.as_str(), "pdlang_ext_start_block"] {
+                assert!(
+                    !defined.iter().any(|d| d == n),
+                    "{:?}: {} defined",
+                    target,
+                    n
+                );
+            }
+        }
+        if runtime_of(target).is_none() {
+            eprintln!(
+                "{:?}: pdlang was built without its externals runtime",
+                target
+            );
+            continue;
+        }
+        let m2 = built(&ctx, "p250_e_lrshiftbob.pd", P250);
+        let m3 = built(&ctx, "p250_e_lrshiftbob.pd", P250);
+        let embed = emitted_with(
+            &m2,
+            target,
+            ExtrtMode::Embed,
+            &format!("p250e_{:?}", target),
+        );
+        let auto = emitted_with(&m3, target, ExtrtMode::Auto, &format!("p250a_{:?}", target));
+        assert!(
+            embed == auto,
+            "{:?}: embed is not the default's object",
+            target
+        );
+        assert!(embed.windows(group.len()).any(|w| w == group.as_bytes()));
+        if target != Target::Wasm {
+            let (groups, defined) = elf_groups(&embed);
+            assert!(groups.iter().any(|(s, _)| *s == format!("{}gensym", group)));
+            assert!(defined.iter().any(|d| d == "gensym"));
+        }
+    }
+}
+
+/// [`ExtrtMode::Embed`] where the runtime cannot be linked in is an error naming why: a Mach-O target, a triple pdlang
+/// has no runtime for; [`ExtrtMode::External`] writes those objects, and a patch without externals is never refused.
+#[test]
+fn extrt_embed_is_refused_where_it_cannot_be_honoured() {
+    init_all_targets();
+    let ctx = Context::create();
+    let m = built(&ctx, "p250_e_lrshiftbob.pd", P250);
+    let triple = TargetTriple::create("x86_64-apple-macosx");
+    let tm = LlvmTarget::from_triple(&triple)
+        .unwrap()
+        .create_target_machine(
+            &triple,
+            "x86-64",
+            "",
+            OptimizationLevel::Default,
+            RelocMode::PIC,
+            CodeModel::Default,
+        )
+        .unwrap();
+    let out = std::env::temp_dir().join(format!("pdlang_extrt_{}_macho.o", std::process::id()));
+    let e = write_object_with(&m, &tm, &out, ExtrtMode::Embed).expect_err("refused");
+    assert!(e.contains("Mach-O") && e.contains("COMDAT"), "{}", e);
+    write_object_with(&m, &tm, &out, ExtrtMode::External).expect("external");
+    let _ = std::fs::remove_file(&out);
+    let why = extrt_embed_refusal(&m, "riscv32-unknown-none-elf").expect("no runtime");
+    assert!(why.contains("PDLANG_EXTRT_CLANG"), "{}", why);
+    let tone = built(&ctx, "pdevlink_tone.pd", TONE);
+    assert_eq!(extrt_embed_refusal(&tone, "x86_64-apple-macosx"), None);
+    assert_eq!(extrt_embed_refusal(&tone, "riscv32-unknown-none-elf"), None);
+}
+
+/// A patch without externals gives the same object under each [`ExtrtMode`], on each target.
+#[test]
+fn extrt_mode_leaves_a_patch_without_externals() {
+    init_all_targets();
+    for target in [Target::Native, Target::Wasm, Target::Arm] {
+        let ctx = Context::create();
+        let objs: Vec<Vec<u8>> = [ExtrtMode::Embed, ExtrtMode::External, ExtrtMode::Auto]
+            .into_iter()
+            .map(|x| {
+                let m = built(&ctx, "pdevlink_tone.pd", TONE);
+                emitted_with(&m, target, x, &format!("tone_{:?}_{:?}", target, x))
+            })
+            .collect();
+        assert!(objs[0] == objs[1] && objs[1] == objs[2], "{:?}", target);
+    }
+}

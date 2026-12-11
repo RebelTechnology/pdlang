@@ -104,6 +104,9 @@ pub(crate) struct Options {
     /// the resolved value: the most the mid-end runtime-unrolls a sample loop by on thumbv7em
     /// (`pdlang_codegen::midend::run_unroll`); other targets ignore it.
     pub(crate) sample_unroll_flag: Option<u8>,
+    /// `-fextrt=<embed|external>`, the last one; `Auto` = not given: how a `-c` object of a patch
+    /// with C externals carries their runtime (`pdlang_codegen::compile::ExtrtMode`).
+    pub(crate) extrt: pdlang_codegen::compile::ExtrtMode,
     /// `--symbol-prefix=<id>` (the last one wins): prepended to the names of the entry points the
     /// object DEFINES (`pdlang_init`, ...), so two objects compiled with different prefixes link
     /// into one binary without colliding. Empty (the default, no flag): today's names, so default
@@ -418,6 +421,13 @@ OPTIONS:
                           Cortex-M) or 8 (about twice the loop code of 4). Unrolling makes
                           the loop faster and the code larger; a loop LLVM would not unroll
                           stays rolled. Other targets ignore it.
+  -fextrt=<embed|external>
+                          For a patch with C externals, -c: link their runtime into the object
+                          (embed; the host links only the class libraries) or import it
+                          (external; the host links libpdlang_extrt.a, externals/build.sh
+                          --extrt-only). The default is embed on ELF and wasm32 targets when
+                          pdlang was built with clang, else external (Mach-O always);
+                          -fextrt=embed where it cannot be honoured is an error.
   --embed-file=<file>     Embed this sound file in the object for every soundfiler read at load
                           whose file name finds it (the patch's folder, then each -I folder;
                           libpd and pdlang mode). Repeatable.
@@ -551,6 +561,7 @@ const KNOWN: &[&str] = &[
     "-fmath=",
     "-fprecision=",
     "-fsample-unroll=",
+    "-fextrt=",
     "-ferror-limit=",
     "--symbol-prefix=",
     "--text-line-cap=",
@@ -857,6 +868,23 @@ fn parse_sample_unroll(value: &str) -> Result<u8, UsageError> {
         })
 }
 
+/// The value of `-fextrt=<v>`: `embed` or `external`.
+fn parse_extrt(value: &str) -> Result<pdlang_codegen::compile::ExtrtMode, UsageError> {
+    use pdlang_codegen::compile::ExtrtMode;
+    match value {
+        "embed" => Ok(ExtrtMode::Embed),
+        "external" => Ok(ExtrtMode::External),
+        _ => Err(UsageError {
+            message: format!("invalid value '{}' in '-fextrt={}'", value, value),
+            notes: vec![
+                "the values are: embed and external (the default: embed where the target \
+                 and this pdlang can carry the runtime, else external)"
+                    .to_string(),
+            ],
+        }),
+    }
+}
+
 /// The value of `--symbol-prefix=<id>`: a prefix prepended to the module-DEFINED entry points'
 /// names ([`pdlang_codegen::compile::entry_sym`]), so two objects compiled with different prefixes
 /// link into one binary without colliding. A C-identifier-safe string: ASCII letters, digits and
@@ -1116,6 +1144,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         math_host: false,
         precision_flag: None,
         sample_unroll_flag: None,
+        extrt: pdlang_codegen::compile::ExtrtMode::Auto,
         sym_prefix: String::new(),
         warn: WarnOptions::default(),
         error_limit: DEFAULT_ERROR_LIMIT,
@@ -1239,6 +1268,7 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
             _ if a.starts_with("-fsample-unroll=") => {
                 o.sample_unroll_flag = Some(parse_sample_unroll(&a["-fsample-unroll=".len()..])?)
             }
+            _ if a.starts_with("-fextrt=") => o.extrt = parse_extrt(&a["-fextrt=".len()..])?,
             _ if a.starts_with("-ferror-limit=") => {
                 o.error_limit = parse_error_limit(&a["-ferror-limit=".len()..])?
             }
@@ -1776,6 +1806,7 @@ mod tests {
             "-fmath=<libm|host>",
             "-fprecision=<double|single>",
             "-fsample-unroll=<1|2|4|8>",
+            "-fextrt=<embed|external>",
             "--max-sample-rate",
             "--noise-seed",
             "--random-seed",
@@ -1870,6 +1901,49 @@ mod tests {
             );
         }
         assert_eq!(suggestion("--fsample-unroll"), Some("-fsample-unroll="));
+    }
+
+    /// `-fextrt=`: `Auto` without one, `embed` / `external` as given, the last one wins, with every
+    /// target; another value is clang's "invalid value" naming the flag, the values in a note.
+    #[test]
+    fn fextrt_is_parsed() {
+        use pdlang_codegen::compile::ExtrtMode;
+        let mode = |a: &[&str]| {
+            let mut v = a.to_vec();
+            v.push("x.pd");
+            opts(&v).extrt
+        };
+        assert_eq!(mode(&[]), ExtrtMode::Auto);
+        assert_eq!(mode(&["-c"]), ExtrtMode::Auto);
+        assert_eq!(mode(&["-fextrt=embed"]), ExtrtMode::Embed);
+        assert_eq!(mode(&["-fextrt=external"]), ExtrtMode::External);
+        assert_eq!(
+            mode(&["-fextrt=embed", "-fextrt=external"]),
+            ExtrtMode::External
+        );
+        assert_eq!(
+            mode(&["-fextrt=external", "-c", "-fextrt=embed"]),
+            ExtrtMode::Embed
+        );
+        for t in [
+            "--target=wasm32",
+            "--target=thumbv7em-none-eabihf",
+            "-fcompat=hvcc",
+        ] {
+            assert_eq!(mode(&[t, "-fextrt=external"]), ExtrtMode::External, "{t}");
+        }
+        for v in ["", "auto", "Embed", "none", "embed,external"] {
+            let a = format!("-fextrt={v}");
+            let e = p(&[a.as_str(), "x.pd"]).expect_err("bad value");
+            assert_eq!(e.message, format!("invalid value '{v}' in '-fextrt={v}'"));
+            assert_eq!(e.notes.len(), 1);
+            assert!(
+                e.notes[0].starts_with("the values are: embed and external"),
+                "{:?}",
+                e.notes
+            );
+        }
+        assert_eq!(suggestion("--fextrt"), Some("-fextrt="));
     }
 
     /// `-fprecision=`: `double` by default, `single` or `double` as given, the last one wins, with
