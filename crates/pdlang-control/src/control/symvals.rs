@@ -92,6 +92,10 @@ mod tabsetsig_tests;
 #[path = "sendname_tests.rs"]
 mod sendname_tests;
 
+#[cfg(test)]
+#[path = "valfold_tests.rs"]
+mod valfold_tests;
+
 /// Read-only `text` (step S2 part 1): its lines' symbols are ids of this table.
 #[path = "text.rs"]
 pub(super) mod text;
@@ -1544,6 +1548,73 @@ pub(crate) fn is_pd_value_switch(p: &super::Patch, n: &Node) -> bool {
             .any(|e| e.dst_node == n.index && e.dst_inlet == 1)
 }
 
+/// Does message `i` fire exactly once, at load: its one connection comes from a `loadbang` nothing feeds, directly
+/// or through `trigger`s each fed by one connection that fires once?
+pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
+    let mut at = i;
+    for _ in 0..64 {
+        let mut ins = p.edges.iter().filter(|e| e.dst_node == at);
+        let (Some(e), None) = (ins.next(), ins.next()) else {
+            return false;
+        };
+        let Some(s) = p.node(e.src_node) else {
+            return false;
+        };
+        if s.kind != NodeKind::Object || e.dst_inlet != 0 {
+            return false;
+        }
+        match s.name.as_str() {
+            "loadbang" => return !p.edges.iter().any(|e| e.dst_node == s.index),
+            "t" | "trigger" => at = s.index,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// The name a pd-mode nameless `value` switch takes once at load and keeps: its name inlet's one connection comes
+/// from a `[symbol <name>(` message box ([`pd_fires_once_at_load`]), the name one plain symbol that is not a number.
+pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
+    if !is_pd_value_switch(p, n) {
+        return None;
+    }
+    let mut ins = p
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == n.index && e.dst_inlet == 1);
+    let (Some(e), None) = (ins.next(), ins.next()) else {
+        return None;
+    };
+    let m = p.node(e.src_node)?;
+    if m.kind != NodeKind::Placeholder || m.name != "msg" || e.src_outlet != 0 {
+        return None;
+    }
+    let s = match m.body.as_slice() {
+        [k, s] if k == "symbol" => s,
+        _ => return None,
+    };
+    let plain = super::plain_symbol(s)
+        && !s.contains('$')
+        && pdlang_front::pdlex::pd_float_text(s).is_none();
+    (plain && pd_fires_once_at_load(p, m.index)).then(|| s.clone())
+}
+
+/// The load-time fold of a pd-mode patch's nameless `value` switches: each switch and the name it takes once at load
+/// ([`pd_value_fold_name`]), when every switch of the patch takes one; `None` when one does not (or there is none).
+pub(crate) fn pd_value_folds(p: &super::Patch) -> Option<Vec<(usize, String)>> {
+    let mut v = Vec::new();
+    for n in p.nodes.iter().filter(|n| is_pd_value_switch(p, n)) {
+        v.push((n.index, pd_value_fold_name(p, n)?));
+    }
+    (!v.is_empty()).then_some(v)
+}
+
+/// The hidden node of a folded name's `vcommon` ([`pd_value_folds`], one symbol argument: the name), fed by a
+/// generated `[r <name>]` (build_queue.rs `bq_pd_vfold_nodes`): Pd binds it when the first switch takes the name at
+/// load, so that receive is first in the name's bus (`pd_bind`), and it sets the name's cell only once it exists
+/// ([`QSim::pd_vfold_recv`]).
+pub(crate) const PD_VFOLD: &str = "@pd vfold";
+
 /// Does a pd-mode patch hold a send-name switch: a nameless `send` or `value` with a connected name inlet, or a
 /// message box with a `;` target `$k`? (Such a patch goes to the run-time queue, which bounds the ids.)
 pub(crate) fn pd_name_switches(p: &super::Patch) -> bool {
@@ -2241,15 +2312,30 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let sel = self.cell(node, 0.0);
-        let own = match self.name_cells.get(&node) {
-            Some(c) => *c,
-            None => {
+        let folds = pd_value_folds(self.p);
+        // Folded: every nameless `value` shares the empty name's `vcommon` until it takes its name.
+        let own = match (&folds, self.name_cells.get(&node)) {
+            (Some(_), _) => self.fold_cells("").0,
+            (None, Some(c)) => *c,
+            (None, None) => {
                 let c = self.cells.len() as u32;
                 self.cells.push(0.0);
                 self.name_cells.insert(node, c);
                 c
             }
         };
+        if let (Some(f), 1) = (&folds, inlet) {
+            // `value_symbol2` once, at load: the name's `vcommon` is made (or found) and kept.
+            let name = f
+                .iter()
+                .find(|(i, _)| *i == node)
+                .map(|(_, s)| s.clone())
+                .unwrap_or_default();
+            let v = self.sym_qv(&QAtom::Sym(name.clone()));
+            self.push(out, QStmt::Store(sel, v))?;
+            let flag = self.fold_cells(&name).1;
+            return self.push(out, QStmt::Store(flag, QV::K(1.0)));
+        }
         if inlet == 1 {
             let a = match msg {
                 [QAtom::Sym(s)] if s == "symbol" => QAtom::Sym(String::new()),
@@ -2283,19 +2369,29 @@ impl<'a> QSim<'a> {
             .iter()
             .filter_map(super::desugar::pd_value_name)
             .collect();
+        // A folded name no named `value` binds has its own `vcommon` cell ([`Self::fold_cells`]).
+        let named = shared.clone();
+        if let Some(f) = &folds {
+            shared.extend(f.iter().map(|(_, s)| s.clone()));
+        }
         shared.sort();
         shared.dedup();
         let id = self.let_(out, QE::Load(sel))?;
         let (cases, rest) =
             self.name_cases(n, node, makefilename::MkKind::Name(0), &id, &shared, out)?;
         if !self.mkfn.probe {
-            self.value_rebind_check(n, &rest)?;
+            self.value_rebind_check(n, &rest, folds.is_some())?;
         }
         // The cell each case reads or writes, then the private cell.
         let mut cells: Vec<(u32, u32)> = Vec::with_capacity(cases.len());
         for (k, s) in &cases {
-            let cn = super::pd_value_cell_node(self.p, s, node);
-            cells.push((*k, self.cell(cn, 0.0)));
+            let c = if named.contains(s) {
+                let cn = super::pd_value_cell_node(self.p, s, node);
+                self.cell(cn, 0.0)
+            } else {
+                self.fold_cells(s).0
+            };
+            cells.push((*k, c));
         }
         let op = |s: &mut Self, c: u32| -> Result<Vec<QStmt>, String> {
             let mut b = Vec::new();
@@ -2316,10 +2412,73 @@ impl<'a> QSim<'a> {
         self.id_chain(&id, bodies, last, out)
     }
 
+    /// The cells of the `vcommon` of `name` that a folded switch takes at load ([`pd_value_folds`]): its float (0 when
+    /// made) and whether it exists yet (1 once a switch has taken the name). The empty name's is the one every
+    /// nameless `value` shares until it takes its name.
+    pub(super) fn fold_cells(&mut self, name: &str) -> (u32, u32) {
+        if let Some(c) = self.fold_cells.get(name) {
+            return *c;
+        }
+        let c = self.cells.len() as u32;
+        self.cells.push(0.0);
+        self.cells.push(0.0);
+        self.fold_cells.insert(name.to_string(), (c, c + 1));
+        (c, c + 1)
+    }
+
+    /// A message to a folded name reaching its `vcommon` ([`PD_VFOLD`]): `vcommon_float` sets the float, once a
+    /// switch has made the `vcommon`; before that nothing binds it here. Like the named `value`'s `vcommon`, a
+    /// message other than a float (Pd's "no method" post) changes nothing.
+    pub(super) fn pd_vfold_recv(
+        &mut self,
+        n: &Node,
+        msg: &[QAtom],
+        out: &mut Vec<QStmt>,
+    ) -> Result<(), String> {
+        let name = match n.args.first() {
+            Some(Arg::Sym(s)) => s.clone(),
+            _ => return Err(cerr(n, "internal: a folded `vcommon` without its name")),
+        };
+        let v = match msg {
+            [QAtom::F(v)] => v.clone(),
+            [QAtom::Sym(l), QAtom::F(v)] if l == "list" => v.clone(),
+            _ => return Ok(()),
+        };
+        let (c, flag) = self.fold_cells(&name);
+        let made = self.let_(out, QE::Load(flag))?;
+        self.nstmt += 1;
+        self.push(
+            out,
+            QStmt::If(
+                super::QCond::BitsEq(made, 1.0f32.to_bits()),
+                vec![QStmt::Store(c, v)],
+                Vec::new(),
+            ),
+        )
+    }
+
     /// Refuse a nameless `value` switch whose re-binding another object sees ([`PD_VALUE_REBIND_REFUSAL`]): `rest` are
-    /// the names of its domain no named `value` binds.
-    fn value_rebind_check(&self, n: &Node, rest: &[(u32, String)]) -> Result<(), String> {
+    /// the names of its domain no named `value` binds. With every switch `folded` ([`pd_value_folds`]) each takes
+    /// one name once and keeps it, and its `vcommon` is a bus entry ([`PD_VFOLD`]): only a run-time send target
+    /// (a nameless `send`'s name or a `;` target `$k`), which could reach that `vcommon`, is refused.
+    fn value_rebind_check(
+        &self,
+        n: &Node,
+        rest: &[(u32, String)],
+        folded: bool,
+    ) -> Result<(), String> {
         let p = self.p;
+        if folded {
+            let rt = p
+                .nodes
+                .iter()
+                .any(|m| is_pd_send_switch(p, m) || pd_semi_parts(m).is_some());
+            return if rt {
+                Err(cerr(n, PD_VALUE_REBIND_REFUSAL))
+            } else {
+                Ok(())
+            };
+        }
         let others = p
             .nodes
             .iter()

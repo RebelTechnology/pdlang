@@ -826,6 +826,9 @@ pub(super) struct QSim<'a> {
     /// Each pd-mode nameless `value` with a connected name inlet -> its private cell (a name no named `value`
     /// binds; symvals.rs [`QSim::pd_value_switch`]).
     pub(super) name_cells: HashMap<usize, u32>,
+    /// Each name the pd-mode nameless `value`s take once at load -> its `vcommon`'s float cell and made flag
+    /// (symvals.rs [`QSim::fold_cells`]).
+    pub(super) fold_cells: HashMap<String, (u32, u32)>,
     /// May this pass emit a [`QStmt::Loop`] / [`QStmt::Recur`] for a tail-recursive synchronous message loop
     /// (poly.pd's `pd count` through a `spigot`)? `true` on every real build ([`bq_sim`] sets it from
     /// `build_queue.rs`'s `loops_on`, which a unit test can force off), but [`QSim::send_loop`] forms a loop only for
@@ -3251,6 +3254,9 @@ impl<'a> QSim<'a> {
         }
         if self.p.compat.follows_pd() && (is_pd_value_box(n) || nm == PD_VCOMMON) {
             return self.send_pd_value(node, n, inlet, msg, out, depth);
+        }
+        if self.p.compat.follows_pd() && nm == super::symvals::PD_VFOLD {
+            return self.pd_vfold_recv(n, msg, out);
         }
         if nm == HV_VAR
             || float_obj_value(n).is_some()

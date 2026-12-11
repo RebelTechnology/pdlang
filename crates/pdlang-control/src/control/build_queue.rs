@@ -1028,6 +1028,8 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
     bq_hv_tabw_nodes(&mut p, &mut meta, &mut origin);
     if !p.compat.follows_pd() {
         bq_hv_self_connection(&p, &origin)?;
+    } else {
+        bq_pd_vfold_nodes(&mut p);
     }
     let pos: HashMap<usize, usize> = p
         .nodes
@@ -1048,6 +1050,69 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
         pos,
         out,
     })
+}
+
+/// libpd / pdlang mode: per name the nameless `value`s take once at load (`symvals::pd_value_folds`) that no named
+/// `value` binds and an in-patch `send` (or a `;` part) names, a generated `[r <name>]` into a
+/// [`super::symvals::PD_VFOLD`] node, the receive's bind serial the load-time bind's (`plan.rs`
+/// `pd_load_bind_serial`), so [`bq_buses`] puts it first in the name's bus.
+fn bq_pd_vfold_nodes(p: &mut Patch) {
+    let Some(folds) = super::symvals::pd_value_folds(p) else {
+        return;
+    };
+    let named: HashSet<String> = p
+        .nodes
+        .iter()
+        .filter_map(super::desugar::pd_value_name)
+        .collect();
+    let mut sent: HashSet<String> = HashSet::new();
+    for n in &p.nodes {
+        if is_send_obj(n) {
+            if let Some(Arg::Sym(s)) = n.args.first() {
+                sent.insert(s.clone());
+            }
+        } else if is_seq_msg(n) {
+            if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
+                sent.extend(sp.remote.into_iter().map(|(r, _)| r));
+            }
+        }
+    }
+    let mut names: Vec<String> = folds
+        .into_iter()
+        .map(|(_, s)| s)
+        .filter(|s| !named.contains(s) && sent.contains(s))
+        .collect();
+    names.sort();
+    names.dedup();
+    let mut next = p.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
+    for (k, name) in names.into_iter().enumerate() {
+        let (r, c) = (next, next + 1);
+        next += 2;
+        p.nodes.push(Node {
+            index: r,
+            kind: NodeKind::Object,
+            name: "r".to_string(),
+            args: vec![Arg::Sym(name.clone())],
+            body: vec![
+                super::msg::GUI_GEN_TAG.to_string(),
+                "vfold".to_string(),
+                super::plan::pd_load_bind_serial(k).to_string(),
+            ],
+        });
+        p.nodes.push(Node {
+            index: c,
+            kind: NodeKind::Object,
+            name: super::symvals::PD_VFOLD.to_string(),
+            args: vec![Arg::Sym(name)],
+            body: Vec::new(),
+        });
+        p.edges.push(Edge {
+            src_node: r,
+            src_outlet: 0,
+            dst_node: c,
+            dst_inlet: 0,
+        });
+    }
 }
 
 /// The class name a pd-mode `bang~` has while the queue expansion runs.
@@ -1744,6 +1809,7 @@ fn bq_sim(c: &BqCtx, pass: u32) -> QSim<'_> {
         mkfn: c.mkfn.clone(),
         txt: c.txt.clone(),
         name_cells: HashMap::new(),
+        fold_cells: HashMap::new(),
         // On by every real build; a unit test can force it off ([`loops_on`] / [`LOOPS_TEST`]). `send_loop` forms a
         // loop only for the widened poly counting-loop shape, never for an exactly-unrollable recursion.
         allow_loops: loops_on(),
