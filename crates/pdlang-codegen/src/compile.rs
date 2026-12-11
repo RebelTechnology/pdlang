@@ -745,25 +745,23 @@ thread_local! {
 /// cases is a `br_table`): a native or thumbv7em object emitted after a wasm32 one in the same process, or while one
 /// is, would lower a switch of two or three cases (`pdlang_block_info` of a patch with C externals) to a jump table
 /// where the object emitted alone has compares. The default is set again at the start of each scope for another
-/// target and at the end of each wasm32 one. [`emit_object_with`] and [`write_object_with`] open their own scope; a
-/// caller that runs the mid-end or writes through a TargetMachine of its own opens one around both. A scope opened
-/// inside another on the same thread is the outer one.
+/// target; a wasm32 scope leaves the value to the backend (a TargetMachine's lowering, once built, is reused and does
+/// not set it again). [`emit_object_with`] and [`write_object_with`] open their own scope; a caller that runs the
+/// mid-end or writes through a TargetMachine of its own opens one around both. A scope opened inside another on the
+/// same thread is the outer one.
 pub fn codegen_scope<R>(wasm: bool, f: impl FnOnce() -> R) -> R {
     if IN_CODEGEN.with(|c| c.get()) {
         return f();
     }
     let _one = CODEGEN.lock().unwrap_or_else(|p| p.into_inner());
-    struct Scope(bool);
+    struct Scope;
     impl Drop for Scope {
         fn drop(&mut self) {
-            if self.0 {
-                default_jump_tables();
-            }
             IN_CODEGEN.with(|c| c.set(false));
         }
     }
     IN_CODEGEN.with(|c| c.set(true));
-    let _scope = Scope(wasm);
+    let _scope = Scope;
     if !wasm {
         default_jump_tables();
     }
