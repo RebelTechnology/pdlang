@@ -745,6 +745,12 @@ fdi_e_byte-libpd	refused	`fudiparse` models the bytes -128 to 255; another float
 fdi_e_byte-pdlang	refused	`fudiparse` models the bytes -128 to 255; another float (one C's char conversion leaves undefined) is refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
 fdi_f_queue-libpd	refused	the run-time queue holds no run-time-length list, so `fudiformat` / `fudiparse` there are refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
 fdi_f_queue-pdlang	refused	the run-time queue holds no run-time-length list, so `fudiformat` / `fudiparse` there are refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
+osp_d_queue-libpd	refused	the run-time queue holds no run-time-length list, so `oscformat` / `oscparse` there are refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
+osp_d_queue-pdlang	refused	the run-time queue holds no run-time-length list, so `oscformat` / `oscparse` there are refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
+osp_e_type-libpd	refused	a creation `-f` type string with a letter other than f / i / s / b (Pd posts its error at load) is refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
+osp_e_type-pdlang	refused	a creation `-f` type string with a letter other than f / i / s / b (Pd posts its error at load) is refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
+osp_f_end-libpd	refused	a packet whose type string lies past the list (Pd reads past its atoms) is refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
+osp_f_end-pdlang	refused	a packet whose type string lies past the list (Pd reads past its atoms) is refused by name	docs/DESIGN-control-runtime.md (oscformat / oscparse)
 # cases/vanilla.mk's refused rows: written by harness/forms/vanilla.py --rows / --build, never by hand
 pvan_pd-hvcc	refused	hvcc mode does not lower `pd`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_pd-libpd	refused	`pd` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
@@ -1063,23 +1069,11 @@ pvan_realtime_q-hvcc	refused	`realtime` is excluded from the vanilla scope (Netw
 pvan_realtime_q-libpd	refused	`realtime` is excluded from the vanilla scope (Network, processes, host clocks: need sockets, a child process or wall-clock time); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in libpd mode	docs/VANILLA-SCOPE.md
 pvan_realtime_q-pdlang	refused	`realtime` is excluded from the vanilla scope (Network, processes, host clocks: need sockets, a child process or wall-clock time); its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is refused in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_oscparse-hvcc	refused	hvcc mode does not lower `oscparse`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_oscparse-libpd	refused	`oscparse` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_oscparse-pdlang	refused	`oscparse` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_oscparse_a-hvcc	refused	hvcc mode does not lower `oscparse`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_oscparse_a-libpd	refused	`oscparse` is in the vanilla scope and its args probe is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_oscparse_a-pdlang	refused	`oscparse` is in the vanilla scope and its args probe is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_oscparse_q-hvcc	refused	hvcc mode does not lower `oscparse`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_oscparse_q-libpd	refused	`oscparse` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_oscparse_q-pdlang	refused	`oscparse` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_oscformat-hvcc	refused	hvcc mode does not lower `oscformat`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_oscformat-libpd	refused	`oscformat` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_oscformat-pdlang	refused	`oscformat` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_oscformat_a-hvcc	refused	hvcc mode does not lower `oscformat`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_oscformat_a-libpd	refused	`oscformat` is in the vanilla scope and its args probe is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_oscformat_a-pdlang	refused	`oscformat` is in the vanilla scope and its args probe is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_oscformat_q-hvcc	refused	hvcc mode does not lower `oscformat`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_oscformat_q-libpd	refused	`oscformat` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_oscformat_q-pdlang	refused	`oscformat` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_fudiparse-hvcc	refused	hvcc mode does not lower `fudiparse`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_fudiparse_a-hvcc	refused	hvcc mode does not lower `fudiparse`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_fudiparse_q-hvcc	refused	hvcc mode does not lower `fudiparse`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md

@@ -1130,20 +1130,24 @@ pvan_realtime_q-hvcc pvan_realtime_q-libpd pvan_realtime_q-pdlang:
 pvan_oscparse-hvcc:
 	refused $@ $^ '`oscparse` (object 4): class `oscparse` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "oscparse")'
 pvan_oscparse-libpd pvan_oscparse-pdlang:
-	refused $@ $^ '`oscparse` (object 4): class `oscparse` is not lowered by pdlang yet (a vanilla Pd class)'
-pvan_oscparse_a-hvcc pvan_oscparse_a-libpd pvan_oscparse_a-pdlang:
+	compiles $@ $^
+pvan_oscparse_a-hvcc:
 	refused $@ $^ '`oscparse` (object 4): is not a supported control target'
-pvan_oscparse_q-hvcc pvan_oscparse_q-libpd pvan_oscparse_q-pdlang:
+pvan_oscparse_a-libpd pvan_oscparse_a-pdlang:
+	compiles $@ $^
+pvan_oscparse_q-hvcc:
 	refused $@ $^ '`oscparse` (object 4): is not lowered by the run-time control queue'
 
 # [oscformat]
 pvan_oscformat-hvcc:
 	refused $@ $^ '`oscformat` (object 4): class `oscformat` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "oscformat")'
 pvan_oscformat-libpd pvan_oscformat-pdlang:
-	refused $@ $^ '`oscformat` (object 4): class `oscformat` is not lowered by pdlang yet (a vanilla Pd class)'
-pvan_oscformat_a-hvcc pvan_oscformat_a-libpd pvan_oscformat_a-pdlang:
+	compiles $@ $^
+pvan_oscformat_a-hvcc:
 	refused $@ $^ '`oscformat` (object 4): is not a supported control target'
-pvan_oscformat_q-hvcc pvan_oscformat_q-libpd pvan_oscformat_q-pdlang:
+pvan_oscformat_a-libpd pvan_oscformat_a-pdlang:
+	compiles $@ $^
+pvan_oscformat_q-hvcc:
 	refused $@ $^ '`oscformat` (object 4): is not lowered by the run-time control queue'
 
 # [fudiparse]
