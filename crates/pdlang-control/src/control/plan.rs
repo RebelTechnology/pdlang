@@ -1614,7 +1614,15 @@ impl ControlPlan {
                 return Err(cerr(n, super::desugar::trace::TRACE_TRACING_REFUSAL));
             }
         }
-        if !is_ctl_supported_m(s, timed) && !static_line(s) && !static_value(s) && !pd_fudi(s) {
+        // ELSE's `dollsym` as the loader rewrites it, which the simulation runs in the pd modes
+        // (`Sim::pd_else_dollsym`).
+        let pd_dollsym = |n: &Node| patch.compat.follows_pd() && super::dollsym::is_else_dollsym(n);
+        if !is_ctl_supported_m(s, timed)
+            && !static_line(s)
+            && !static_value(s)
+            && !pd_fudi(s)
+            && !pd_dollsym(s)
+        {
             return Err(cerr(
                 s,
                 "is not a supported control source (loadbang, msg, t, del, bng)",
@@ -1726,6 +1734,7 @@ impl ControlPlan {
             && !static_line(d)
             && !static_value(d)
             && !pd_fudi(d)
+            && !pd_dollsym(d)
         {
             return Err(cerr(d, "is not a supported control target"));
         }

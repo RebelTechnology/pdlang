@@ -967,8 +967,10 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 /// external, and a `<lib>/<class>` of a lowered external of the library `<lib>` (`else/order`), is known too: the
 /// lowering reads it as `<class>`. So are ELSE's `args`, `default`, `var`, `canvas.edit`, `receiver` and `sender`
 /// (`else/args`, ..., or the bare name with an ELSE descriptor loaded), which the loader replaces with vanilla boxes
-/// (`pdtree::elseargs`, `pdtree::elsedefault`, `pdtree::elsevar`, `pdtree::elsenames`), and ELSE's `sr~`, `nyquist~`, `message` and `click`, spelt the same way, which the
-/// desugaring replaces or drops (`pdtree::elseargs::else_init_class`).
+/// (`pdtree::elseargs`, `pdtree::elsedefault`, `pdtree::elsevar`, `pdtree::elsenames`), ELSE's `dollsym`, which
+/// the loader rewrites with its canvas environment for the control layer (`pdtree::elsedollsym`), and ELSE's `sr~`,
+/// `nyquist~`, `message` and `click`, spelt the same way, which the desugaring replaces or drops
+/// (`pdtree::elseargs::else_init_class`).
 ///
 /// A box of an unknown class with no connection in or out of its canvas (it may be a missing abstraction; Pd
 /// posts `... couldn't create` and goes on) is dropped: its diagnostic is a [`warn::DROPPED_UNKNOWN_CLASS`] warning
@@ -998,6 +1000,7 @@ fn class_diagnostics(
                 || pdtree::elsevar::is_canvas_edit_class(&u.class)
                 || pdtree::elsenames::is_receiver_class(&u.class)
                 || pdtree::elsenames::is_sender_class(&u.class)
+                || pdtree::elsedollsym::is_dollsym_class(&u.class)
                 || pdtree::elseargs::else_init_class(&u.class).is_some()))
         })
         .map(|u| {
