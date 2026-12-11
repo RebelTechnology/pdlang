@@ -1,8 +1,9 @@
 //! The C externals runtime, `externals/extrt/extrt.c`, as LLVM bitcode per target, compiled by `build.rs` when
 //! pdlang is built (with the clang of the LLVM pdlang links). The code generator links it into the module of a
-//! patch that imports `pdlang_ext_*` before emitting the object (`pdlang_codegen::compile::write_object`). A target
-//! whose runtime could not be built (no clang, no sysroot) has `None`: its objects carry no runtime, and a host
-//! links the runtime's library as before.
+//! patch that imports `pdlang_ext_*` before emitting the object (`pdlang_codegen::compile::write_object`), unless the
+//! driver's `-fextrt=external` asks for an object that imports it. A target whose runtime could not be built (no
+//! clang, no sysroot) has `None`: its objects carry no runtime, as `-fextrt=external`'s, and a host links the
+//! runtime's library.
 
 mod generated {
     include!(concat!(env!("OUT_DIR"), "/extrt_consts.inc"));
