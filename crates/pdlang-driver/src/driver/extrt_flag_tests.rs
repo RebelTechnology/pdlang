@@ -13,10 +13,6 @@ const P250: &str = concat!(
 const HELLO: &str = "#N canvas 0 50 450 300 12;\n#X obj 30 30 osc~ 440;\n#X obj 30 80 dac~;\n\
                      #X connect 0 0 1 0;\n#X connect 0 0 1 1;\n";
 
-/// Held by each test that compares objects: p250_e_lrshiftbob's native object compiled while another test of this
-/// file compiled in the same process was measured to differ (7,960 B against the 7,800 B of a compile alone).
-static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// A fresh directory under `SCRATCH_DIR` (else the system temp dir), removed when dropped.
 struct Dir(PathBuf);
 
@@ -119,47 +115,62 @@ fn imports(syms: &[(String, bool)], name: &str) -> bool {
     syms.iter().any(|(n, d)| n == name && !*d)
 }
 
+/// Whether the object `o` imports the runtime: no COMDAT group, no `gensym` or `pdlang_extrt_abi_<n>` defined,
+/// `pdlang_ext_start_block` undefined.
+fn imports_runtime(o: &[u8]) -> bool {
+    let (groups, syms) = elf(o);
+    groups.is_empty()
+        && imports(&syms, "pdlang_ext_start_block")
+        && !defines(&syms, "gensym")
+        && !syms
+            .iter()
+            .any(|(n, d)| *d && n.starts_with("pdlang_extrt_abi_"))
+}
+
+/// Whether the object `o` defines the runtime: `gensym` in its group `pdlang_extrt_<n>.gensym`, and
+/// `pdlang_extrt_abi_<n>`.
+fn defines_runtime(o: &[u8]) -> bool {
+    let (groups, syms) = elf(o);
+    defines(&syms, "gensym")
+        && syms
+            .iter()
+            .any(|(n, d)| *d && n.starts_with("pdlang_extrt_abi_"))
+        && groups
+            .iter()
+            .any(|g| g.starts_with("pdlang_extrt_") && g.ends_with(".gensym"))
+}
+
 /// On native and thumbv7em-none-eabihf: `-fextrt=external` imports the runtime (no group, no `pdlang_extrt_abi_<n>`
-/// or `gensym`, `pdlang_ext_start_block` undefined); `-fextrt=embed` writes the no-flag object, which defines `gensym`
-/// in its group `pdlang_extrt_<n>.gensym`; from a pdlang built without the runtime (the no-flag object imports it)
-/// `-fextrt=embed` is the error naming `PDLANG_EXTRT_CLANG`, and no object is written.
+/// or `gensym`, `pdlang_ext_start_block` undefined); `-fextrt=embed` and no flag define `gensym` in its group
+/// `pdlang_extrt_<n>.gensym`; from a pdlang built without the runtime (the no-flag object imports it) `-fextrt=embed`
+/// is the error naming `PDLANG_EXTRT_CLANG`, and no object is written. The objects' bytes are compared across
+/// processes, not here: a patch object with externals built while other tests of this process compile was measured
+/// to differ from one built alone.
 #[test]
 fn fextrt_external_imports_and_embed_defines_the_runtime() {
-    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
     let d = Dir::new("p250");
     for target in [None, Some("--target=thumbv7em-none-eabihf")] {
         let t: Vec<&str> = target.into_iter().collect();
-        let with = |flag: Option<&str>, name: &str| {
+        let with = |flags: &[&str], name: &str| {
             let mut a = t.clone();
-            a.extend(flag);
+            a.extend(flags);
             compile(P250, &d.p(name), &a)
         };
-        let (rc, err, ext) = with(Some("-fextrt=external"), "x.o");
-        assert_eq!((rc, err.as_str()), (0, ""), "{:?}", target);
-        let (groups, syms) = elf(&ext);
-        assert!(groups.is_empty(), "{:?}: {:?}", target, groups);
-        assert!(imports(&syms, "pdlang_ext_start_block"), "{:?}", target);
-        assert!(!defines(&syms, "gensym"), "{:?}", target);
-        assert!(
-            !syms
-                .iter()
-                .any(|(n, d)| *d && n.starts_with("pdlang_extrt_abi_")),
-            "{:?}",
-            target
-        );
+        for flags in [
+            &["-fextrt=external"][..],
+            &["-fextrt=embed", "-fextrt=external"][..],
+        ] {
+            let (rc, err, ext) = with(flags, "x.o");
+            assert_eq!((rc, err.as_str()), (0, ""), "{:?} {:?}", target, flags);
+            assert!(imports_runtime(&ext), "{:?} {:?}", target, flags);
+        }
 
-        let (rc, err, auto) = with(None, "a.o");
+        let (rc, err, auto) = with(&[], "a.o");
         assert_eq!((rc, err.as_str()), (0, ""), "{:?}", target);
-        let (rc, err, embed) = with(Some("-fextrt=embed"), "e.o");
-        let (groups, syms) = elf(&auto);
-        if groups.is_empty() {
+        let (rc, err, embed) = with(&["-fextrt=embed"], "e.o");
+        if imports_runtime(&auto) {
             eprintln!(
                 "{:?}: pdlang was built without its externals runtime",
-                target
-            );
-            assert!(
-                auto == ext,
-                "{:?}: no runtime, yet the objects differ",
                 target
             );
             assert_eq!(rc, 1, "{:?}: {}", target, err);
@@ -175,37 +186,16 @@ fn fextrt_external_imports_and_embed_defines_the_runtime() {
             continue;
         }
         assert_eq!((rc, err.as_str()), (0, ""), "{:?}", target);
-        assert!(
-            embed == auto,
-            "{:?}: -fextrt=embed is not the default",
-            target
-        );
-        assert!(defines(&syms, "gensym"), "{:?}", target);
-        assert!(
-            syms.iter()
-                .any(|(n, d)| *d && n.starts_with("pdlang_extrt_abi_")),
-            "{:?}",
-            target
-        );
-        assert!(
-            groups
-                .iter()
-                .any(|g| g.starts_with("pdlang_extrt_") && g.ends_with(".gensym")),
-            "{:?}: {:?}",
-            target,
-            &groups[..groups.len().min(8)]
-        );
-        // the last -fextrt= wins (same output name: the object names it)
-        let mut a = t.clone();
-        a.extend(["-fextrt=embed", "-fextrt=external"]);
-        assert!(compile(P250, &d.p("x.o"), &a).2 == ext, "{:?}", target);
+        assert!(defines_runtime(&auto), "{:?}: no flag", target);
+        assert!(defines_runtime(&embed), "{:?}: -fextrt=embed", target);
+        let (_, _, last) = with(&["-fextrt=external", "-fextrt=embed"], "l.o");
+        assert!(defines_runtime(&last), "{:?}: the last -fextrt=", target);
     }
 }
 
 /// A patch without externals: the same object under `-fextrt=embed`, `-fextrt=external` and no flag, on each target.
 #[test]
 fn fextrt_leaves_a_patch_without_externals() {
-    let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
     let d = Dir::new("hello");
     let pd = d.p("hello.pd");
     std::fs::write(&pd, HELLO).unwrap();

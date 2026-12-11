@@ -304,7 +304,7 @@ fn emitted_with(m: &Module, target: Target, extrt: ExtrtMode, what: &str) -> Vec
 
 /// [`ExtrtMode::External`]: p250_e_lrshiftbob's object imports the runtime on every target, as an object of a pdlang
 /// built without it does: no group, no `gensym` or `pdlang_extrt_abi_<ABI>` defined, `pdlang_ext_start_block` named
-/// and left undefined. [`ExtrtMode::Embed`] writes [`ExtrtMode::Auto`]'s bytes where pdlang has the runtime.
+/// and left undefined. [`ExtrtMode::Embed`] and [`ExtrtMode::Auto`] define it where pdlang has the runtime.
 #[test]
 fn extrt_external_imports_the_runtime_and_embed_is_the_default() {
     init_all_targets();
@@ -337,25 +337,23 @@ fn extrt_external_imports_the_runtime_and_embed_is_the_default() {
             );
             continue;
         }
-        let m2 = built(&ctx, "p250_e_lrshiftbob.pd", P250);
-        let m3 = built(&ctx, "p250_e_lrshiftbob.pd", P250);
-        let embed = emitted_with(
-            &m2,
-            target,
-            ExtrtMode::Embed,
-            &format!("p250e_{:?}", target),
-        );
-        let auto = emitted_with(&m3, target, ExtrtMode::Auto, &format!("p250a_{:?}", target));
-        assert!(
-            embed == auto,
-            "{:?}: embed is not the default's object",
-            target
-        );
-        assert!(embed.windows(group.len()).any(|w| w == group.as_bytes()));
-        if target != Target::Wasm {
-            let (groups, defined) = elf_groups(&embed);
-            assert!(groups.iter().any(|(s, _)| *s == format!("{}gensym", group)));
-            assert!(defined.iter().any(|d| d == "gensym"));
+        // Embed and Auto each define the runtime (their bytes are compared across processes, not here: an object built
+        // while other tests of this process compile can differ from one built alone)
+        for x in [ExtrtMode::Embed, ExtrtMode::Auto] {
+            let m2 = built(&ctx, "p250_e_lrshiftbob.pd", P250);
+            let obj = emitted_with(&m2, target, x, &format!("p250{:?}_{:?}", x, target));
+            assert!(
+                obj.windows(group.len()).any(|w| w == group.as_bytes()),
+                "{:?} {:?}",
+                target,
+                x
+            );
+            if target != Target::Wasm {
+                let (groups, defined) = elf_groups(&obj);
+                assert!(groups.iter().any(|(s, _)| *s == format!("{}gensym", group)));
+                assert!(defined.iter().any(|d| d == "gensym"));
+                assert!(defined.contains(&abi), "{:?} {:?}", target, x);
+            }
         }
     }
 }
