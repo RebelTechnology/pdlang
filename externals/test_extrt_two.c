@@ -4,6 +4,8 @@
  *   pdlang tests/patches/externals/p259g_two_boxes.pd --symbol-prefix=b_ -c -o b.o
  *   pdlang tests/patches/externals/p250_e_lrshiftbob.pd -c -o p.o
  *   cc -O1 -I externals/include -o test_extrt_two externals/test_extrt_two.c a.o b.o p.o <native>/libpdlang_ext.a -lm
+ *
+ * (each object carries the runtime and libpdlang_ext.a holds the classes alone: no runtime library)
  *   ./test_extrt_two alone a|b|p <dir> | two <dir>
  *
  * `alone X` renders the one ctx X (a: p250_e_lrshiftbob under the prefix a_, b: p259g_two_boxes under b_, p: the same

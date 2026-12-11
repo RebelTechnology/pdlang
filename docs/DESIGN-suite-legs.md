@@ -101,7 +101,8 @@ flags; the library of `externals/build.sh` builds every class at `-O2` with IEEE
 own, from the argument `EXT_LIB.<patch> := 1` on a patch's `-pdlang` row (`tools/cases.py` `ext_lib_rows`).
 `tests/rules.mk` builds the library once a run into `$BUILD/extlib/{native,wasm32,arm}/libpdlang_ext.a` (rebuilt
 when a file of `externals/` it comes from changes), an order-only prerequisite of the rows, and `tools/render.sh`
-(`EXT_LIB=<library>`) links it in place of the externals runtime and classes it builds for a native row:
+(`EXT_LIB=<library>`) links it in place of the classes it builds for a native row, and no runtime library (the
+object carries the runtime; so does a patch with an `ORACLE_C` argument, which links its classes' library alone):
 
 - `<row>-extlib`: the row's build for `-march=x86-64` with the native library, `exact` and `trace` against
   `<row>.out` (`validate.py` refuses `EXT_LIB` on a patch with a `bob~`, whose library build differs from libpd.a's
@@ -116,7 +117,8 @@ when a file of `externals/` it comes from changes), an order-only prerequisite o
 The patches are `tests/patches/externals/pextlib_*.pd`, with `-libpd` / `-pdlang` rows vs libpd. The library's
 checks that judge no row are `make -C tests extlib` (`tests/tools/extlib.sh`, run by `tests_run` before `validate
 check` in the same build dir): the classes of `externals/build.sh classes` are the descriptors of
-`externals/descriptors/`; each library holds the runtime and its classes; the runtime's formatter equals `vsnprintf`
+`externals/descriptors/`; each library holds its classes and no runtime (the runtime alone, `build.sh --extrt-only`,
+is built beside it for these checks); the runtime's formatter equals `vsnprintf`
 (`externals/test_extrt_fmt.c`) and a heap carve past the heap table posts; each instance allocates in its own heap
 (`externals/test_extrt_heap.c`); the arm library references no stdio, heap or
 syscall symbol, and its `extrt.o` has no static state and under 2,048 B of `.bss`; the classes fit the symbol table
@@ -168,8 +170,8 @@ and `ROOT_DIR` (the base of `EXT_PATH` and the arguments' paths), defaulting to 
 `ORACLE_INC.<patch or family> := <folder>...`) renders the patch's libpd golden, `golden/libpd-c/<patch>.out`,
 with a per-patch build of `tests/oracle/libpd_c.c`, the external's C linked into the oracle and each setup called
 after `libpd_init()`; `render.sh` links the same source for a setup the pdlang build imports. For a patch with an
-`ORACLE_C` argument, `tests/rules.mk` links its `-extlib*` rows with a library of its `ORACLE_C` classes and the
-runtime alone. A library's shared sources, helpers its classes call that define no setup (ELSE's `random.c` and
+`ORACLE_C` argument, `tests/rules.mk` links its `-extlib*` rows with a library of its `ORACLE_C` classes alone (the
+object carries the runtime). A library's shared sources, helpers its classes call that define no setup (ELSE's `random.c` and
 `buffer.c`), are a per-patch list, `ORACLE_SHARED.<patch> := <source.c>...`: each is compiled once into that
 patch's oracle, into `render.sh`'s link of its classes and (`build.sh --shared`) into its `-extlib*` library, and
 only that patch's golden key holds them. A per-patch list, not a family one, so that a library's other goldens keep

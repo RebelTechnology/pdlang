@@ -331,13 +331,14 @@ In order, each leg failing the tier:
   `pextlib_*` patches natively, on wasm32 under wasmtime bit for bit the native render (`exact`, `trace`; the `choice`
   patch's heap-full post proves the runtime's `longjmp` exit runs there), and for thumbv7em with the OWL flags, linked, its
   `-emit-header` naming the library and compiling as C and C++ (`header`). `tests/tools/extlib.sh` then checks what judges
-  no row: `build.sh classes` equals the descriptors of `externals/descriptors/`, each library holds the runtime and every
-  class, and four things of the library itself: `externals/test_extrt_fmt.c` (compiled with the host `cc`;
+  no row: `build.sh classes` equals the descriptors of `externals/descriptors/`, each library holds every class and no
+  runtime (the patch object carries it; the runtime alone, `build.sh --extrt-only`, is built beside for these checks),
+  and four things of the library and runtime themselves: `externals/test_extrt_fmt.c` (compiled with the host `cc`;
   it includes `extrt.c` under `-DEXTRT_NO_STDIO`, so the formatter the arm library posts with is compared with `vsnprintf`
   on the formats of the runtime and the classes, integers, strings and doubles, and a `pdlang_ext_heap` carve past the heap
   table, or a heap block not 16-aligned, must post once and be counted by `pdlang_ext_failed`);
   `externals/test_extrt_heap.c` gives each instance a heap of its own (two carves, a block, none) and checks an
-  allocation lands in its instance's heap and one heap's overflow leaves the others untouched; `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` must name none of `vsnprintf`,
+  allocation lands in its instance's heap and one heap's overflow leaves the others untouched; `arm-none-eabi-nm -u` over the arm `libpdlang_ext.a` and `libpdlang_extrt.a` must name none of `vsnprintf`,
   `snprintf`, `printf`, `puts`, `putchar`, `malloc`, `free`, `_write`, `_read`, `_close`, `_lseek`, `_sbrk`, `fopen` (the
   link's `--specs=nosys.specs` stubs a missing syscall, so a link proves nothing here; the script also prints the library's
   other undefined names); the arm `extrt.o` defines no static state (no `extrt_state` in `arm-none-eabi-nm`) and the sum of
@@ -396,8 +397,8 @@ In order, each leg failing the tier:
   `tests/pd`, `tests/signal` and `tests/lib` patches a `-libpd` and a `-pdlang` row, `exact` and `trace` against
   `golden/libpd-c/`, vanilla Pd running the repo's C (`ORACLE_C`), every compile with `--ext-path=<repo>/descriptors`; a
   `_refused_` probe a `refused` row and every other check below exact a line of its `tests/suite/deviations.tsv`; the
-  `tests/lib` patches' `EXT_LIB` rows linked with a library of their classes and `externals/build.sh --extrt-only`'s
-  `libpdlang_extrt.a` alone, native and wasm32 bit for bit, and for thumbv7em with the OWL flags, its `-emit-header`
+  `tests/lib` patches' `EXT_LIB` rows linked with a library of their classes alone (no runtime library: the object
+  carries the runtime), native and wasm32 bit for bit, and for thumbv7em with the OWL flags, its `-emit-header`
   naming the setup symbols. It fails unless the log has a clean `check:` line. Last, the repo's first `tests/lib` patch
   by name, compiled without `--ext-path`, must be refused as `unknown object class '<class>'`, the first of its `#X obj`
   boxes whose class the repo's manifest lists (cyclone: `avg~` of `pextlib_a_avg_phasor.pd`; the compiler embeds none of

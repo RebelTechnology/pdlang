@@ -324,26 +324,34 @@ call like any method). `change~`,
 into that inlet (a float included) and a connection out of the control outlet of `mstosamps~` or `sampstoms~` are refused at
 build time naming the class, while `overdrive~`'s drive inlet takes a float as any other signal inlet does. A message into any of them
 carries at most 256 floats, the bound of the externals runtime's call buffer and of cyclone's lists: a message box of more is refused at
-build time, naming the class. The object does not contain the external's C:
-it imports the small runtime that hosts the classes (`externals/extrt/extrt.c`, entry points `pdlang_ext_*`) and each class's
-`<class>_setup`, and you link both from one library, built for your target from the vendored sources:
+build time, naming the class. The object carries the small runtime that hosts the classes (`externals/extrt/extrt.c`,
+entry points `pdlang_ext_*`, each definition in a COMDAT group of its own, so a program of several such objects keeps one
+copy), but not the external's C: it imports each class's `<class>_setup`, and you link the classes from a library built for
+your target from the vendored sources, as you link any other patch plus its class libraries:
 
 ```sh
-sh externals/build.sh native|wasm32|arm <outdir>     # writes <outdir>/libpdlang_ext.a
+sh externals/build.sh native|wasm32|arm <outdir>     # writes <outdir>/libpdlang_ext.a, the built-in classes
 pdlang -c --ext-path=externals/descriptors -emit-header patch.pd -o patch.o   # the header names the classes, their setup symbols and the library
 ```
 
-`build.sh` reads `CC` (native), `WASI_SDK` and `ARM_GNU_BIN` like `examples/host-c/build.sh`, builds the runtime and every class
+`build.sh` reads `CC` (native), `WASI_SDK` and `ARM_GNU_BIN` like `examples/host-c/build.sh`, builds every class
 (`<outdir>/classes.txt` has one line per class; the script exits 1 and names the first error of a class that does not compile
 for the target, and leaves it out), and runs in the build container: `ci/container.sh run sh externals/build.sh native out`.
 The header of a patch with externals has a comment block that names each class and its setup symbol and says which library
-to link, and declares the `pdlang_ext_*` entry points and setup functions the object imports (they stay out of `pdlang.h`:
-only a patch with externals links that library); a patch without externals gets no such block.
-The object also imports `pdlang_extrt_abi_3`, which only a runtime of the compiler's own entry-point version defines:
-build the library from the pdlang checkout of the compiler, since a library whose runtime has another version fails the
-link with `undefined reference to pdlang_extrt_abi_3` (a patch without externals does not reference it).
+to link, and declares the `pdlang_ext_*` entry points the object calls and the setup functions it imports (they stay out of
+`pdlang.h`: only a patch with externals links a class library); a patch without externals gets no such block.
 
-Link the library after the object, with your host as in the previous section. The patch is compiled for the same target:
+A class library holds classes only: `libpdlang_ext.a` the built-in ones, a library repository's (below) its own, and none
+holds the runtime. The runtime alone is `sh externals/build.sh <target> <dir> --extrt-only`'s `<dir>/libpdlang_extrt.a`,
+which only an object that imports the runtime links: one compiled with `-fextrt=external` (docs/CLI.md), or by a pdlang built
+without the runtime (no clang at its build). Such an object imports `pdlang_extrt_abi_3`, which only a runtime of the
+compiler's own entry-point version defines: build that library from the pdlang checkout of the compiler, since one of
+another version fails the link with `undefined reference to pdlang_extrt_abi_3`; it goes after the class libraries, whose
+classes call it (`cc ... patch.o <outdir>/libpdlang_ext.a <dir>/libpdlang_extrt.a -lm`). An object that carries the
+runtime defines `pdlang_extrt_abi_3` itself, and objects carrying runtimes of two versions fail the link on duplicate
+definitions (`multiple definition of 'gensym'`, `make -C tests extlib`).
+
+Link the class library after the object, with your host as in the previous section. The patch is compiled for the same target:
 
 ```sh
 # native: compile for the baseline x86-64 if the render must match wasm32 bit for bit (a CPU with fused multiply-add
@@ -369,7 +377,7 @@ Each host compile passes `-I include` (the repository's `include/`, where `pdlan
 
 The compliance suite's `EXT_LIB` rows build and run exactly these (with the suite's test host in place of `main.c`) on
 `lrshift~` and `choice` patches (`tests/patches/externals/pextlib_*.pd`, `tests/README.md`), and `ci/run.sh cyclone-ext` (one leg with `ci/run.sh else-ext`, for any externals library repository) on the pdlang-cyclone repository's `avg~`
-patches with its library and the externals runtime alone: native and wasm32 renders are equal bit for bit, and the thumbv7em link is
+patches with its library alone (no runtime library): native and wasm32 renders are equal bit for bit, and the thumbv7em link is
 made but not run. Measured sizes and the soft-double calls the library makes on a Cortex-M4 are in
 [OWL-PROFILING.md](OWL-PROFILING.md) section 11.
 
@@ -426,15 +434,16 @@ What a host must know:
   pdlang_init(ctx, sr);
   if (pdlang_ext_failed(ctx)) fprintf(stderr, "%d C external box(es) failed: see the posts above\n", pdlang_ext_failed(ctx));
   ```
-- **The arm library needs no stdio.** It formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
+- **The arm runtime and library need no stdio.** The runtime formats its posts itself, so the link needs no `printf` family, `malloc` or syscall
   stub from newlib (only libm, `mem*` / `str*`, `setjmp` / `longjmp` and libgcc's soft-double helpers).
 - **The runtime holds no per-patch pools.** Its state (heap, object structs, class, box, let, method, signal and clock
   tables, symbol table and perform chain) is a block the patch gives it: the `externals` block of a ctx-ABI patch's ctx, or
   a zeroed 16-byte-aligned array of the render ABI's module, both laid out from the counts the compiler writes into the
   patch (the header gives them as `PDLANG_EXT_COUNTS` and the block's size as `PDLANG_EXT_BLOCK`; [STATE-ABI.md](STATE-ABI.md)
-  "C externals as units"). The library's own static storage is the setup pool class setups allocate from and a few words:
-  the arm `extrt.o`'s `.bss` is 1,396 B, which `make -C tests extlib` checks is under 2,048 B. No library build depends on
-  the patch: `build.sh` has no option that sizes the runtime for one (an old `--pools-from` is a usage error).
+  "C externals as units"). The runtime's own static storage is the setup pool class setups allocate from and a few words:
+  the arm runtime's `.bss` (`build.sh arm <dir> --extrt-only`'s `obj/extrt.o`) is 1,600 B, which `make -C tests extlib`
+  checks is under 2,048 B. Neither the runtime nor a library depends on the patch: `build.sh` has no option that sizes the
+  runtime for one (an old `--pools-from` is a usage error).
 - **The classes are built with `-O2` and IEEE arithmetic**, not with the `-O3 -ffast-math` of the libpd the project compares
   against: `bob~`, a double-precision filter, then agrees with libpd's build of the same source to 160-186 dB SNR rather than
   bit for bit.
@@ -466,8 +475,8 @@ grep -E 'loop' "$OUT/loop.h"
 void loop_tilde_setup(void);
 ```
 
-and link the external's C, compiled with `-DPD` (as Pd compiles its externals) against the runtime's `m_pd.h`, after the object
-and before `libpdlang_ext.a` (which holds the runtime):
+and link the external's C, compiled with `-DPD` (as Pd compiles its externals) against the runtime's `m_pd.h`, beside the
+object, which carries the runtime the external calls (`libpdlang_ext.a` for the patch's built-in classes, if any):
 
 ```sh
 cc -O2 -DPD -I externals/include -c 'externals/src/pd/loop~.c' -o loop.o
@@ -484,13 +493,15 @@ reads no descriptor. The compliance suite's rows `tests/cases/extpath.mk` (patch
 
 A whole library of externals is kept the same way in a repository of its own: `pdlang-cyclone` holds cyclone's classes, a
 manifest of them, their descriptors and a Makefile (its README has the commands). Its `make lib TARGET=native|wasm32|arm
-PDLANG=<pdlang> O=<dir>` builds the classes alone; `sh externals/build.sh <target> <dir> --extrt-only` builds the runtime alone
-(`libpdlang_extrt.a`, the same for every patch, above); a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang embeds no cyclone descriptor)
-links the library before the runtime:
+PDLANG=<pdlang> O=<dir>` builds the classes alone; a patch compiled with `--ext-path=<pdlang-cyclone>/descriptors` (pdlang
+embeds no cyclone descriptor) links that library after the object and no runtime library:
 
 ```sh
-cc -O2 -I include -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a <extrtdir>/libpdlang_extrt.a -lm
+cc -O2 -I include -o host main.c patch.o <dir>/lib/native/libpdlang_cyclone.a -lm
 ```
+
+An object compiled with `-fextrt=external` also links the runtime alone after the library (`sh externals/build.sh <target>
+<extrtdir> --extrt-only`, above): `... <dir>/lib/native/libpdlang_cyclone.a <extrtdir>/libpdlang_extrt.a -lm`.
 
 ## Maths from the host (`-fmath=host`)
 
