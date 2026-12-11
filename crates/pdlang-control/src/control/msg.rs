@@ -281,9 +281,7 @@ pub(super) fn pd_list_float_box(
     let Ok(sp) = split_msg_in(patch.compat, n) else {
         return false;
     };
-    let one_float = |m: &Vec<String>| {
-        matches!(m.as_slice(), [l, v] if l == "list" && atom_float(patch.compat, v).is_some())
-    };
+    let one_float = |m: &Vec<String>| matches!(m.as_slice(), [l, v] if l == "list" && atom_float(patch.compat, v).is_some());
     sp.remote.is_empty()
         && !sp.local.is_empty()
         && sp.local.iter().all(one_float)

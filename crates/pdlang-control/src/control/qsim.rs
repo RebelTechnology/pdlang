@@ -3101,7 +3101,7 @@ impl<'a> QSim<'a> {
         // A one-float list into a signal object is that float, as the static schedule takes it (`sim::pd_list_float`).
         if let [QAtom::Sym(s), f @ QAtom::F(_)] = msg {
             if s == "list" && self.p.compat.follows_pd() && super::is_signal_obj(n) {
-                return self.send_inner(node, inlet, &[f.clone()], out, depth);
+                return self.send_inner(node, inlet, std::slice::from_ref(f), out, depth);
             }
         }
         // `-fhost-gui`: a listed `listbox` (`host::hostgui`; none without the flag).
