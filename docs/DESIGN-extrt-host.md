@@ -388,7 +388,7 @@ Steps (each one outcome; the files it changes; its check):
 | E6 | Two ctxs with externals run in one process: every `pdlang_ext_*` call after the start passes the block (the current-state pointer of 2.6) (done: `EXTRT_ABI` 3, the start takes the ctx; the module defines `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)` and `pdlang_ext_set_print(ctx, ...)` over the runtime's `pdlang_extrt_*`; `PDLANG_CTX_ABI` stays 2; "E6, measured" below) | `externals/extrt/extrt.c` (the current pointer, `_Thread_local` on native), `crates/pdlang-codegen/src/lower/unit/ext.rs` (module-defined `pdlang_ext_failed(ctx)`, `pdlang_ext_inert(ctx, k)`, `pdlang_ext_set_print(ctx, ...)`), `crates/pdlang-driver/src/driver/header.rs` (`EXT_HOST_BLOCK`), `examples/host-c/`, `tests/host.c`, `externals/test_extrt_two.c` (new), `docs/STATE-ABI.md` (lifetime rules 1 and 5), `docs/USER-GUIDE.md` | a native program linking p1 and p3 under `--symbol-prefix=a_` / `b_`, and p1 twice in two ctxs, renders each output bit for bit equal to the patch alone; needs decision A below |
 | E7 | Measured: the runtime as bitcode linked into a module works on each target (done: "E7, measured" below) | `research/extrt-embed/` | evidence: the suite's native externals rows render equal to the archive build; a wasm32 row with a refused allocation runs under wasmtime; a thumbv7em link with `--gc-sections` keeps no more runtime code than 1.2's link of the same patch (needs per-function sections) |
 | E8 | pdlang carries the runtime and links it into the object (R3), `-fextrt=external` keeps the archive (done: `crates/pdlang-extrt/`, `compile::write_object` / `write_object_with`, groups `pdlang_extrt_3.<name>`, the driver's `-fextrt=embed\|external` on all three targets, `external` the default on Mach-O and from a pdlang built without clang; "E8, measured" below) | a new crate `crates/pdlang-extrt/` (`build.rs` compiles `externals/extrt/extrt.c` per target with the LLVM prefix's clang; the bitcode included), `crates/pdlang-codegen/src/compile.rs` (link before emit, the COMDAT), `crates/pdlang-driver/src/driver/` (the flag), `docs/CLI.md`, `docs/TOOLCHAIN.md` | an object of each target defines `gensym` in the group `pdlang_extrt_1.gensym`; a native program linking two patch objects and a class library (no runtime archive) keeps one `gensym` (`nm`) and renders as E6; two objects of different ABI numbers fail the link with a duplicate `gensym`; needs decisions B, C and D below |
-| E9 | Hosts link a patch with externals as any other patch plus its class libraries | `docs/USER-GUIDE.md`, `tests/tools/render.sh`, `harness/plibpd.py` (`ext_link_objects`), `tests/tools/extlib.sh`, pdlang-cyclone and pdlang-else `README.md` and `Makefile` | the suite's `EXT_LIB` rows, `cyclone-ext`, `else-ext` and `plibpd-gate` pass with link lines that name no runtime library |
+| E9 | Hosts link a patch with externals as any other patch plus its class libraries (done: "E9, measured" below) | `docs/USER-GUIDE.md`, `tests/tools/render.sh`, `harness/plibpd.py` (`ext_link_objects`), `tests/tools/extlib.sh`, pdlang-cyclone and pdlang-else `README.md` and `Makefile` | the suite's `EXT_LIB` rows, `cyclone-ext`, `else-ext` and `plibpd-gate` pass with link lines that name no runtime library |
 
 Each step depends on the one before it, except E7, which may run at any time. E1 to E5 need no decision: they change no
 `pdlang.h` declaration and keep every project rule. The later steps wait for these decisions:
@@ -714,6 +714,35 @@ base's. pdlang's wasm32 emit sets `-wasm-enable-sjlj -wasm-use-legacy-eh=false` 
   without `libpdlang_extrt.a` the external object's link fails on the runtime's symbols. The flag moves no IR:
   `harness/irdiff_mode.sh hvcc` `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657 comparisons=3314
   differing=0`).
-- **Left for the next step.** E9: the hosts' link lines without the runtime library (`tests/tools/render.sh`,
-  `harness/plibpd.py`, `tests/tools/extlib.sh`, the externals repos' Makefiles), which tell an object carrying the
-  runtime by its defined `pdlang_extrt_abi_<N>`, and `-emit-header`'s link note for both values of the flag.
+
+### E9, measured
+
+A class library holds classes only. `externals/build.sh <target> <dir>` writes `libpdlang_ext.a` with the built-in
+classes and no runtime; `--extrt-only`'s `libpdlang_extrt.a`, the runtime alone, is what an object built with
+`-fextrt=external` (or by a pdlang built without clang) links, after its class libraries. The members (`ar t`, each of
+native, wasm32 and arm): `libpdlang_ext.a` `pd_lrshift~.o pd_bob~.o pd_choice.o` (before: `extrt.o` and those three);
+`libpdlang_extrt.a` `extrt.o`.
+
+- **The link lines.** The suite's built-in `-extlib*` rows link `patch.o <host> extlib/<target>/libpdlang_ext.a` as
+  before, the archive now without `extrt.o`. A row of another repository's classes (an `ORACLE_C` argument: the
+  `cyclone-ext` and `else-ext` legs' `tests/lib` rows) linked `extlib-c/<patch>/<target>/libpdlang_c.a
+  extrt/<target>/libpdlang_extrt.a` and now links `extlib-c/<patch>/<target>/libpdlang_c.a` alone; the legs' build dirs
+  hold no `extrt/`. The user guide's cyclone line was `cc ... patch.o <dir>/lib/native/libpdlang_cyclone.a
+  <extrtdir>/libpdlang_extrt.a -lm`, now `cc ... patch.o <dir>/lib/native/libpdlang_cyclone.a -lm` (the pdlang-cyclone
+  and pdlang-else READMEs alike, each with a note that a `-fextrt=external` object still links the runtime).
+  `tests/tools/render.sh` and `harness/plibpd.py` compile `extrt.c` beside an object only when it imports `pdlang_ext_*`
+  and defines no `pdlang_extrt_abi_*`, which only a pdlang without the runtime writes. The thumbv7em rows link with the
+  arm class library alone, so the driver's thumbv7em object carries the runtime too.
+- **The header.** `-emit-header` says the object carries the runtime and names the class libraries to link
+  (`libpdlang_ext.a`, `sh externals/build.sh <target> <outdir>`), and that an object built with `-fextrt=external` also
+  links `libpdlang_extrt.a` (`... --extrt-only`).
+- **The checks.** `make -C tests extlib` builds the runtime alone beside the libraries (`$BUILD/extrt/<target>/`) for its
+  checks of the runtime itself (the formatter, the init failures, the block, the arm `.bss`: 1,600 B, under 2,048), checks
+  that no library has an `extrt.o` member or defines `gensym` or `pdlang_extrt_abi_*`, and links its four ctxs of three
+  objects with `libpdlang_ext.a` and no runtime library: the program defines `gensym` once, from `a_`'s object
+  (`--trace-symbol`), and each ctx renders as alone, bit for bit. An object carrying a runtime of another pdlang version
+  (ABI 4) fails that link: 118 duplicate definitions, `multiple definition of 'gensym'`. `extlib: 20 passed, 0 failed`.
+- **Results.** The externals rows (`ROWS='pextlib_* p250_* p259*'`): `check: 144 passed, 0 failed, 0 missing (72 rows,
+  of which 4 wasm32 renders, 4 thumbv7em links, 12 C externals library rows, ...)`. `cyclone-ext`: PASS, `check: 2956
+  passed, 0 failed, 0 missing (1478 rows, ..., 6 C externals library rows, ...)`. `else-ext`: PASS, `check: 1230 passed,
+  0 failed, 0 missing (625 rows, ..., 9 C externals library rows, ...)`. `plibpd-gate`: PASS in both pd modes.

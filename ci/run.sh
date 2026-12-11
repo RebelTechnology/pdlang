@@ -82,7 +82,7 @@
 #                     # runtime's pools, and its `make suite`: its tests/suite family (tests/pd, tests/signal, tests/lib)
 #                     # through make -C tests validate check, vs libpd running the real external, every compile with
 #                     # --ext-path=<repo>/descriptors, the tests/lib patches' EXT_LIB rows linked with their classes
-#                     # and the runtime alone (native == wasm32 bit for bit, thumbv7em linked)
+#                     # alone, no runtime library (native == wasm32 bit for bit, thumbv7em linked)
 #   ci/run.sh inexact [--spec SPEC] [--rows FILE] [leg.py args]
 #                     # REPORT-ONLY: harness/inexact/leg.py, the tolerance leg of the inexact build flags
 #                     # (docs/DESIGN-inexact.md section 4): per row the inexact spec (default
@@ -662,7 +662,7 @@ tests () {
 #      locations in the repo (tests/README.md "Running another repository's rows"): every row in libpd and pdlang mode,
 #      `exact` and `trace` against vanilla Pd running the real external (the `ORACLE_C` goldens) but the checks below
 #      exact its deviations.tsv explains, every compile with --ext-path=<repo>/descriptors; the tests/lib patches'
-#      `EXT_LIB` rows link a library of their classes and the runtime alone, native == wasm32 bit for bit, and for
+#      `EXT_LIB` rows link a library of their classes alone (the object carries the runtime), native == wasm32 bit for bit, and for
 #      thumbv7em with the OWL flags, its header naming the setup symbols. Then the repo's first tests/lib patch (by
 #      name) without --ext-path must be refused as an unknown class, naming the first of its `#X obj` boxes whose class
 #      the manifest lists (cyclone: avg~ of pextlib_a_avg_phasor.pd): the compiler embeds none of the repo's classes.
