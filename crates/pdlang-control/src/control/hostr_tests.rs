@@ -86,7 +86,7 @@ fn a_run_time_named_sender_keeps_every_receive_unproven() {
     assert!(names(&p).is_empty());
     // an `s` whose name is not a plain symbol
     let p = pp(
-        "#X obj 0 0 loadbang;\n#X obj 0 0 s a$1;\n#X obj 0 0 r a;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
+        "#X obj 0 0 loadbang;\n#X obj 0 0 s a\"1;\n#X obj 0 0 r a;\n#X obj 0 0 print;\n#X connect 0 0 1 0;\n#X connect 2 0 3 0;\n",
     );
     assert!(names(&p).is_empty());
 }
