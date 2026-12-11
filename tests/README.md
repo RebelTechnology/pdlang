@@ -654,11 +654,14 @@ building in `$SCRATCH_DIR`.
 
 The leg prints `tests step wall times: extlib <s> s, validate check <s> s` before its `tests wall time:` line. Host
 load moves both (one tree's runs measured 920 to 1620 s on a 16-CPU host under other agents' load): compare two
-commits only in runs made back to back on one host, and compare CPU time where the load differs. Each sub-make
-(`extlib`, `validate`, `check`, and the restart after it remakes `derived.mk`) parses `rules.mk`, which runs
-`tools/cases.py` three times and adds about 10 to 15 s of make's own work over the rows' rules. That is most of the
-leg's serial part: about 45 s of the extlib step (its parse and restart about 32 s, `tools/extlib.sh` about 11 s),
-about 30 s of `validate` and the check parse before the first row, 2 s of report after the last; the rows run `-j`.
+commits only in runs made back to back on one host, and compare CPU time where the load differs. The `validate` and
+`check` sub-makes each parse `rules.mk`, which runs `tools/cases.py` three times and adds about 6 s of make's own work
+over the rows' rules; in a fresh build folder `validate`'s first reads only the rules of `derived.mk` and `absdeps.mk`,
+writes them (about 2 s) and restarts. The extlib step's sub-make reads only the libraries' rules (`EXTLIB_ONLY=1`,
+tests/Makefile). The leg's serial part is about 14 s of the extlib step (`tools/extlib.sh` about 11 s), about 35 s of
+`validate` and the check parse before the first row, and 2 s of report after the last; the rows run `-j`. hvcc's fma
+facts (`golden/hvcc/<patch>.fma`, about 1270 patches, one hvcc run each, about 450 CPU s) come from the golden cache
+when it holds them.
 
 Each recipe line's wall and CPU time comes from a make `SHELL` wrapper; make passes the target and its first
 prerequisite through `.SHELLFLAGS`, and the sub-makes take both from the command line:

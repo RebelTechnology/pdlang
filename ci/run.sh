@@ -596,10 +596,11 @@ pdcheck () {
 # rendered, <m> from cache` line. The OWL map (inexact_map, from $PDLANG_OWLPROG_SRC) is the inexact probes'
 # OWL_HOSTMATH; without OwlProgram the leg says so and passes none, so their -fmathowl / -fsingleowl rows fail.
 # The `tests wall time:` line covers every step; the `tests step wall times:` line before it (kept in the gate
-# summary, ci/logsum.py WALL) splits it into the extlib step and the validate check step (each sub-make's parse of
-# tests/rules.mk, its tools/cases.py calls included, counts in its step), so a change in the leg's time can be put
-# on a step from one log. Host load moves these times: compare two commits only in runs made back to back on one
-# host. A per-recipe timing of the suite (each recipe line's wall and CPU time) is a make SHELL wrapper:
+# summary, ci/logsum.py WALL) splits it into the extlib step and the validate check step (the validate and check
+# sub-makes' parse of every row's rules in tests/rules.mk, its tools/cases.py calls and the writing of derived.mk and
+# absdeps.mk included, counts in the second; the extlib step's sub-make reads only the libraries' rules), so a
+# change in the leg's time can be put on a step from one log. Host load moves these times: compare two commits only
+# in runs made back to back on one host. A per-recipe timing of the suite (each recipe line's wall and CPU time) is a make SHELL wrapper:
 # tests/README.md "Timing the suite".
 tests_run () {  # $1 = pdlang binary
   local bin="$1" t0 t1 t2 rc b="$SCRATCH_DIR/pdlang_tests" g="$SCRATCH_DIR/pdlang_tests_golden"

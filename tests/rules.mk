@@ -184,7 +184,7 @@ include $(CASES)
 include derived.mk
 # $(call fma_of,<patch>): hvcc's fma facts of the patch, golden/hvcc/<patch>.fma, for a patch of FMA_PATCHES (the
 # `fma` check, below); empty for any other. It takes the prerequisites the patch's hvcc golden takes from the copy it
-# reads (tap.py, sound files) and the abstractions it loads, which are inputs of hvcc's C as of the golden.
+# reads (tap.py, sound files) and from the abstractions it loads: inputs of hvcc's C, as they are of the golden's.
 fma_of = $(if $(filter $(1),$(FMA_PATCHES)),golden/hvcc/$(1).fma)
 # Every patch's fma facts (golden-prune).
 FMA_FACTS := $(FMA_PATCHES:%=golden/hvcc/%.fma)
