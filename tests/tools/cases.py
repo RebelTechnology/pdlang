@@ -333,6 +333,20 @@ def patches_dir(paths):
     return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(paths[0]))), "patches") if paths else ""
 
 
+_PATCH_FILES = {}
+
+
+def patch_files(pdir):
+    """-> {patch: [path, ...]}: each `<pdir>/*/<patch>.pd`, in glob's order, from one listing of the folders, kept
+    for the process (a glob per row over the family folders takes about 10 s over the suite's rows)."""
+    if pdir not in _PATCH_FILES:
+        index = {}
+        for path in glob.glob(os.path.join(pdir, "*", "*.pd")):
+            index.setdefault(os.path.basename(path)[:-3], []).append(path)
+        _PATCH_FILES[pdir] = index
+    return _PATCH_FILES[pdir]
+
+
 def root_dir():
     """The folder the arguments' relative paths (EXT_PATH, ORACLE_C, ORACLE_INC, ORACLE_SHARED) are relative to:
     ROOT_DIR from the environment (rules.mk exports its location variable), else this repository's root."""
@@ -378,7 +392,9 @@ def host_block_rows(rows, paths):
             continue
         where = (checks[0][2] if checks else "?").rsplit(":", 1)[0]
         fam = os.path.splitext(os.path.basename(where))[0]
-        found = glob.glob(os.path.join(pdir, "*", patch + ".pd"))
+        if patch not in blocks_of and fam not in blocks_of:
+            continue
+        found = patch_files(pdir).get(patch, [])
         stem = found[0][:-3] if found else ""
         events = bool(stem) and os.path.isfile(stem + ".events")
         blocks = None
