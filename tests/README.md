@@ -402,7 +402,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   the cache)`, then the manifest's lines indented. An emcc golden's key holds the hash of its native golden, so it
   needs that golden in `GOLDEN` (`make golden ROWS=<the -hvcc row>` first, from the cache); without it `golden-key`
   fails, naming the missing input. `tools/test_goldcache.sh` (the quick tier) tests the key, the log lines and
-  the report on a temporary cache. `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden of the tree links
+  the report on a temporary cache. hvcc's fma facts of a patch (`golden/hvcc/<patch>.fma`, "The forms sig leg in the
+  suite" below) are kept the same way, an entry of that one file whose `MANIFEST` adds a `kind fma` line, and are
+  counted in the `golden:` line as goldens are. `make golden-prune GOLDEN_CACHE=<folder> [DAYS=N]` removes the entries no golden (or fma facts file) of the tree links
   to whose last use (a hit or a store) is older than N days (default 14), and temporary folders older than a day;
   `make realclean` leaves the cache. Unset, there is no lookup and no store: every golden renders again (a whole-suite
   run then takes 85-90 min under the load of several parallel runs). So a run by hand passes the gate's cache, as
@@ -771,8 +773,11 @@ What the `fma` check reads: `tools/render.sh` writes each build's IR at -O0 and 
 `-S -emit-llvm` with the row's flags) for a patch with an `fma` row (`FMA_PATCHES` in `derived.mk`, its `IR_FACTS`),
 and the thumbv7em object is the row's own `<row>.o`. hvcc's facts are `golden/hvcc/<patch>.fma` (`fma_calls`, `dead`
 and the rule's `status`), made by `rules.mk` from `oracle/hvcc_gen.py`'s C in `$BUILD/hvccfma/<patch>/` with
-`checks/_fma.py --hvcc`: one hvcc run, not a render, so not a golden and not in the golden cache (it names no hvcc
-object id, so every run writes the same file); every row of the patch waits for it. `make validate` fails on an
+`checks/_fma.py --hvcc`: one hvcc run, not a render (it names no hvcc object id, so every run writes the same file);
+every row of the patch waits for it. It depends on what the patch's hvcc golden's C does (the patch, the
+abstractions it loads, `tools/tap.py` for a tapped copy, hvcc's files) and on `oracle/hvcc_gen.py` and
+`checks/_fma.py`, and with `GOLDEN_CACHE` set it is kept in the golden cache keyed on those (and the image), so a
+warm cache runs no hvcc for it ("Golden cache"). `make validate` fails on an
 `fma` check on any other row than a `-hvcc` row against its patch's hvcc golden. The rules are copies of
 `harness/sweep.py`'s, so the suite reads nothing of `harness/`; `python3 tests/checks/_fma.py --self-test` holds their
 cases (sweep.py's self-tests' cases, the ARM ones through the real backend, `llc`; the `tests` leg runs it).

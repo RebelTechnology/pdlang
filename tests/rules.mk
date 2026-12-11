@@ -760,7 +760,8 @@ $(foreach d,$(HVCC_DIRS),$(eval $(call hvcc_golden_rules,$(d),$(call golden_sr,$
 # the image) and on hvcc_gen.py and _fma.py, so a hit runs no hvcc.
 golden/hvcc/%.fma: %.pd $(TESTS)/oracle/hvcc_gen.py $(CHECKS_DIR)/_fma.py $(HVCC_FILES)
 	@mkdir -p $(dir $@)$(call gc_get,$(GC_HVCC))
-	@$(gc_skip)rm -rf hvccfma/$* && mkdir -p hvccfma/$*
+	@$(gc_skip)rm -rf hvccfma/$*
+	@$(gc_skip)mkdir -p hvccfma/$*
 	@$(gc_skip)"$${PDLANG_HVCC_PY:?set PDLANG_HVCC_PY (the hvcc venv's python; the CI image sets it)}" \
 	    $(TESTS)/oracle/hvcc_gen.py $(patch_pd) hvccfma/$* > hvccfma/$*.log 2>&1 || \
 	    { cat hvccfma/$*.log >&2; echo "$@: hvcc failed" >&2; exit 1; }
