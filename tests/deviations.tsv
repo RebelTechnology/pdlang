@@ -2159,3 +2159,15 @@ gal_e_dash-libpd	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<
 gal_e_dash-pdlang	trace-except	Pd posts "<patch> <src> <outlet> <sink> <inlet> (<a>-><b>) connection failed" at load for a wire into a floatatom whose receive field is `-gal_ex` (the name gal_ex: no inlet) and drops the wire; pdlang drops it with a warning and no post; the print lines and the audio match	src/g_text.c:627-631 at f009fd8d
 gal_e_dash-libpd	warned	a wire into a floatatom with the receive name `-gal_ex` is dropped with a dropped-connection warning (Pd drops it with a console post)	docs/CLI.md (Warnings)
 gal_e_dash-pdlang	warned	a wire into a floatatom with the receive name `-gal_ex` is dropped with a dropped-connection warning (Pd drops it with a console post)	docs/CLI.md (Warnings)
+pcgm_a-libpd	warned	each canvas GUI method sent to `pd-sub` (`dirty`, `vis`, `goprect`, `donecanvasdialog`) is dropped with a canvas-gui-method warning: it changes only the canvas's window or saved state	docs/CLI.md (Warnings)
+pcgm_a-pdlang	warned	each canvas GUI method sent to `pd-sub` (`dirty`, `vis`, `goprect`, `donecanvasdialog`) is dropped with a canvas-gui-method warning: it changes only the canvas's window or saved state	docs/CLI.md (Warnings)
+pcgm_b-libpd	warned	`dirty` and `vis` sent to `pd-sub` on a `metro` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
+pcgm_b-pdlang	warned	`dirty` and `vis` sent to `pd-sub` on a `metro` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
+pcgm_two-libpd	warned	`dirty` and `vis` of one message box into `[s pd-sub]` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
+pcgm_two-pdlang	warned	`dirty` and `vis` of one message box into `[s pd-sub]` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
+pcgm_abs-libpd	warned	the GUI methods sent to the root's name `pd-pcgm_abs.pd` and to the abstraction instance's `pd-pcgm_absx.pd` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
+pcgm_abs-pdlang	warned	the GUI methods sent to the root's name `pd-pcgm_abs.pd` and to the abstraction instance's `pd-pcgm_absx.pd` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
+pcgm_edit-libpd	refused	`obj` and `connect` sent to `pd-sub` are dynamic patching (Pd edits the canvas), refused by name	tests/cases/canvasgui.mk
+pcgm_edit-pdlang	refused	`obj` and `connect` sent to `pd-sub` are dynamic patching (Pd edits the canvas), refused by name	tests/cases/canvasgui.mk
+pcgm_lb-libpd	refused	`loadbang` sent to `pd-sub` makes Pd bang the canvas's `loadbang` boxes again, which is not modelled: refused by name	tests/cases/canvasgui.mk
+pcgm_lb-pdlang	refused	`loadbang` sent to `pd-sub` makes Pd bang the canvas's `loadbang` boxes again, which is not modelled: refused by name	tests/cases/canvasgui.mk
