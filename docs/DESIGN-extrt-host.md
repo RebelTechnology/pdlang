@@ -653,3 +653,7 @@ static state (the descriptor generator and `externals/ext_pool_main.inc` call it
   process's: the setups run in every `pdlang_init`, so two ctxs' `pdlang_init` must not run on two threads at once, and a
   class that reads at run time a symbol or class pointer its setup cached sees the one of the ctx started last
   (`bob~`, `choice` and `lrshift~` read none).
+- **Output.** `harness/irdiff_mode.sh hvcc`: `comparisons=4859 identical=4859 differing=0` (suite: `rows=1657
+  comparisons=3314 differing=0`). The suite's rows `p25* p26* %-extlib %-extlib-wasm32 %-extlib-thumbv7em`
+  (`check: 340 passed, 0 failed, 0 missing`), `make -C tests extlib` (`19 passed, 0 failed`), `cyclone-ext` and
+  `else-ext` pass.
