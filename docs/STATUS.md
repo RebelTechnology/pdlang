@@ -378,6 +378,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makenote`'s `stop` (note-offs now, newest first) and `clear` (dropped) | PASS |
 | `makenote`'s `stop` on the run-time queue: Pd's newest-first order with any notes pending, a `metro`-fed one bounded | PASS |
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` run-time from a bounded argument | PASS |
+| A message box's literal-`$` symbol (libpd / pdlang, `[symbol \\\$0-q(`): Pd's plain `$0-q`, its print, a `sel` case and a nameless `[s]`'s bus | PASS |
 | An empty message box (libpd / pdlang): any message into it sends and posts nothing, static and run-time | PASS |
 | A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
 | A bang into a message box with a `$k` (libpd / pdlang): no atoms, Pd's out-of-range post and 0, static, timed and run-time | PASS |
@@ -484,7 +485,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `default` (libpd / pdlang): its stored message on a bang, every other message passed through, lowered by pdlang's loader | PASS |
 | ELSE's `default` with its right inlet connected, which replaces the message it sends | refused |
 | ELSE's `receiver` / `sender` with creation names (depth, `-local`, one or two names) (libpd / pdlang): lowered to vanilla r / s boxes, exact + trace | PASS |
-| ELSE's `receiver` with a box wired in, `sender` with a box wired into a name inlet | refused |
+| ELSE's `receiver` set once at load by one constant `symbol` (libpd / pdlang; one or two names, `-local`): bound at load, exact + trace | PASS |
+| ELSE's `receiver` with any other box wired in (a name set twice or at run time, `list` / `clear` / `bang` / `learn`), `sender` with a box wired into a name inlet | refused |
 | ELSE's `dollsym` (libpd / pdlang): creation symbol, `symbol`, a no-argument anything, `bang`, a constant or a finite run-time set, exact + trace | PASS |
 | ELSE's `dollsym` fed a run-time symbol from an open set, or a symbol that is not one plain symbol once realised | refused |
 | ELSE's `format` (libpd / pdlang, queue): a constant, finite run-time symbols or bounded floats into `%s` / `%d`, two slots, instances | PASS |
@@ -724,6 +726,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `value` `v` as Pd's x_connective.c: one float per name (sub-patches, abstractions, `$0`), 0 first; `s` / `;` set it in bind order | PASS |
 | `value` `v` in libpd / pdlang mode with only loadbang-time inputs on the static loadbang schedule; a run-time input keeps the queue | PASS |
 | A loadbang-time float into `lop~` / `hip~` cutoff, `bp~` centre / q, `vcf~` q on the static schedule (libpd / pdlang); a run-time one: queue | PASS |
+| A nameless `value` `v` named once at load by one constant `symbol` (libpd / pdlang): that name's cell, bound after every creation-time receive | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
 | `bag` in libpd / pdlang mode: a creation flag other than `-u` is Pd's plain bag, without its `unknown flag` post | PASS |
