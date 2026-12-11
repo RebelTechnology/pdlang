@@ -200,6 +200,98 @@ fn a_bounded_counter_is_a_lookup_over_its_range() {
     }
 }
 
+/// The metro counter's head (boxes 0-6: loadbang, metro 10, f, + 1, sig~, dac~, print m) and its wires.
+const HEAD: &str = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 sig~;\n\
+                    #X obj 0 0 dac~;\n#X obj 0 0 print m;\n";
+const HEAD_WIRES: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+                          #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
+
+#[test]
+fn a_finite_set_of_run_time_symbols_is_a_lookup() {
+    for m in PD_MODES {
+        // the counter's parity picks `symbol a` or `symbol b` into `rcv-%s`
+        let body = format!(
+            "{HEAD}#X obj 0 0 mod 2;\n#X obj 0 0 sel 0 1;\n#X obj 0 0 symbol a;\n#X obj 0 0 symbol b;\n\
+             #X obj 0 0 else/format rcv-%s;\n{HEAD_WIRES}#X connect 2 0 7 0;\n#X connect 7 0 8 0;\n\
+             #X connect 8 0 9 0;\n#X connect 8 1 10 0;\n#X connect 9 0 11 0;\n#X connect 10 0 11 0;\n\
+             #X connect 11 0 6 0;\n"
+        );
+        let q = queue(&pt(&body, m));
+        let pr = prints(&q, 48000 * 4 / 100);
+        assert_eq!(
+            pr[..4],
+            ["m: symbol rcv-a", "m: symbol rcv-b", "m: symbol rcv-a", "m: symbol rcv-b"],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn two_run_time_slots_output_only_from_slot_0() {
+    for m in PD_MODES {
+        // `t f f`: the right outlet sets slot 1 (`mod 3`), then the left picks slot 0's symbol, which outputs
+        let body = format!(
+            "{HEAD}#X obj 0 0 t f f;\n#X obj 0 0 mod 3;\n#X obj 0 0 mod 2;\n#X obj 0 0 sel 0 1;\n\
+             #X obj 0 0 symbol a;\n#X obj 0 0 symbol b;\n#X obj 0 0 else/format %s%d;\n{HEAD_WIRES}\
+             #X connect 2 0 7 0;\n#X connect 7 1 8 0;\n#X connect 8 0 13 1;\n#X connect 7 0 9 0;\n\
+             #X connect 9 0 10 0;\n#X connect 10 0 11 0;\n#X connect 10 1 12 0;\n#X connect 11 0 13 0;\n\
+             #X connect 12 0 13 0;\n#X connect 13 0 6 0;\n"
+        );
+        let q = queue(&pt(&body, m));
+        let pr = prints(&q, 48000 * 5 / 100);
+        assert_eq!(
+            pr[..5],
+            [
+                "m: symbol a0",
+                "m: symbol b1",
+                "m: symbol a2",
+                "m: symbol b0",
+                "m: symbol a1"
+            ],
+            "{:?}",
+            m
+        );
+    }
+}
+
+#[test]
+fn a_formatted_name_reaches_its_receive_through_a_nameless_send() {
+    for m in PD_MODES {
+        // `[symbol knob]` -> `rcv-%s` -> `[t b s]` -> `[s]` (name, then bang) -> `[r rcv-knob]` -> print
+        let body = "#X obj 0 0 loadbang;\n#X obj 0 0 symbol knob;\n#X obj 0 0 else/format rcv-%s;\n\
+                    #X obj 0 0 t b s;\n#X obj 0 0 s;\n#X obj 0 0 r rcv-knob;\n#X obj 0 0 print m;\n\
+                    #X obj 0 0 r pin;\n#X obj 0 0 sig~;\n#X obj 0 0 dac~;\n\
+                    #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 1 4 1;\n\
+                    #X connect 3 0 4 0;\n#X connect 5 0 6 0;\n#X connect 8 0 9 0;\n";
+        let q = queue(&pt(body, m));
+        assert_eq!(prints(&q, 480), ["m: bang"], "{:?}", m);
+    }
+}
+
+#[test]
+fn every_input_that_is_not_built_is_refused_by_name() {
+    for m in PD_MODES {
+        let cases: [(Patch, &str); 7] = [
+            (counter("t f", "%d", m), PD_FORMAT_OPEN_REFUSAL),
+            (counter("mod 5000", "%d", m), PD_FORMAT_CAP_REFUSAL),
+            (counter("mod 4", "%.2f", m), PD_FORMAT_FLOAT_RT_REFUSAL),
+            (counter("mod 4", "%s", m), PD_FORMAT_FLOAT_RT_REFUSAL),
+            (counter("- 1", "%u", m), PD_FORMAT_OPEN_REFUSAL),
+            (once(&[(0, "symbol a")], "%d", m), PD_FORMAT_SYMNUM_REFUSAL),
+            (once(&[(0, "5")], "abc", m), PD_FORMAT_NOVARS_REFUSAL),
+        ];
+        for (p, want) in cases {
+            let e = refusal(&p);
+            assert!(e.contains(want), "{:?}: {} lacks {}", m, e, want);
+            assert!(e.contains("else/format"), "{:?}: {}", m, e);
+        }
+        // a format refused at creation, before any route
+        let e = refusal(&once(&[(0, "5")], "%5ld", m));
+        assert!(e.contains(PD_FORMAT_SCAN_REFUSAL), "{:?}: {}", m, e);
+    }
+}
+
 #[test]
 fn hvcc_mode_keeps_the_class_refused() {
     let p = counter("mod 4", "%d", CompatMode::Hvcc);

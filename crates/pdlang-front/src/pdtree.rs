@@ -4898,6 +4898,10 @@ mod elsenames_tests;
 #[cfg(test)]
 mod elsedollsym_tests;
 
+/// ELSE's `format` spelt at expansion ([`elseformat`]).
+#[cfg(test)]
+mod elseformat_tests;
+
 /// The `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
 mod incpath_tests;
