@@ -3282,6 +3282,9 @@ impl<'a> QSim<'a> {
         if self.p.compat.follows_pd() && super::sim::fudi::is_pd_fudi(n) {
             return Err(cerr(n, super::sim::fudi::PD_FUDI_QUEUE_REFUSAL));
         }
+        if self.p.compat.follows_pd() && super::sim::oscpkt::is_pd_osc(n) {
+            return Err(cerr(n, super::sim::oscpkt::PD_OSC_QUEUE_REFUSAL));
+        }
         if is_hv_prim(n) {
             return Err(cerr(n, QUEUE_OBJ_REFUSAL));
         }

@@ -242,7 +242,7 @@ fn a_class_pdlang_does_not_lower_names_its_vanilla_scope() {
             "sigmund~",
             "class `sigmund~` is not lowered by pdlang yet: it is an `extra/` external bundled with Pd",
         ),
-        ("oscparse", "class `oscparse` is not lowered by pdlang yet (a vanilla Pd class)"),
+        ("sysexin", "class `sysexin` is not lowered by pdlang yet (a vanilla Pd class)"),
     ] {
         for m in PD {
             let e = class_refusal(&class_box(c), m);
