@@ -106,6 +106,11 @@ word).
   second, escaped copy only for a string that needs one), so `harness/pdlang_print_shim.c` and the hosts stay as they
   are.
 - **The empty symbol.** Id 0 is the empty string (a `symbolatom`'s initial value, `symbol` with no argument).
+- **Names.** A send / receive name and a `sel` case are Pd's symbol, as a run-time id's string is: a literal `$`
+  (file text `\\\$0-rm-1`, the symbol `$0-rm-1`) as written, a dollar the load keeps as written (`\$2` past an
+  abstraction's arguments) read as `$` (`bus_key`, control/msg.rs), so `[r \\\$0-rm-1]` takes `makefilename
+  \\\$0-rm-%d`'s `$0-rm-1`. A `sel` case with a kept dollar, a name with any other backslash or a quote, stays
+  refused.
 
 ## 2. Consumers: what each needs and what stays refused
 

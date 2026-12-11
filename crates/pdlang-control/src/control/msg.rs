@@ -189,8 +189,8 @@ pub(super) fn plain_symbol(t: &str) -> bool {
 
 /// A symbol whose every `\$` is followed by a number and which is otherwise a [`plain_symbol`]: in the pd modes,
 /// the load leaves a dollar past the canvas's arguments inside a longer atom as written (Pd's
-/// `binbuf_expanddollsym`, so a root `[s \$1-stop]` is the name `$1-stop`); hvcc mode has replaced every such
-/// dollar by then. Used as a send / receive name, it only has to equal the same text elsewhere in the patch.
+/// `binbuf_expanddollsym`, so `[s \$1-\$2]` in an abstraction given one argument `a` is the name `a-$2`); hvcc mode
+/// has replaced every such dollar by then. As a send / receive name its [`bus_key`] reads each `\$` as `$`.
 pub(super) fn kept_dollar_symbol(t: &str) -> bool {
     let mut parts = t.split("\\$");
     let head = parts.next().unwrap_or_default();
@@ -201,6 +201,28 @@ pub(super) fn kept_dollar_symbol(t: &str) -> bool {
         p[sign..].bytes().next().is_some_and(|b| b.is_ascii_digit()) && plain_symbol(p)
     });
     any && rest_ok && (head.is_empty() || plain_symbol(head))
+}
+
+/// A [`plain_symbol`] that may also hold a literal `$` (file text `\\\$0-rm-1`, which the load leaves as the plain
+/// symbol `$0-rm-1`). hvcc mode's load never leaves one: it writes such a dollar as `\\<n>`, a backslash.
+pub(super) fn literal_dollar_symbol(t: &str) -> bool {
+    !t.is_empty()
+        && t.bytes()
+            .all(|b| (0x21..0x7f).contains(&b) && b != b'\\' && b != b'"')
+}
+
+/// The bus key of a send / receive name, or `None` for a name pdlang does not support. The key is Pd's symbol: a
+/// [`plain_symbol`] or [`literal_dollar_symbol`] as written, a [`kept_dollar_symbol`] with each `\$` read as `$`
+/// (Pd's one symbol `$1-stop` is both the root `[s \$1-stop]` and `[r \\\$1-stop]`), so the keys also equal the
+/// raw text of a run-time symbol (`makefilename`'s `$0-rm-%d`) that names the bus.
+pub(super) fn bus_key(t: &str) -> Option<String> {
+    if literal_dollar_symbol(t) {
+        Some(t.to_string())
+    } else if kept_dollar_symbol(t) {
+        Some(t.replace("\\$", "$"))
+    } else {
+        None
+    }
 }
 
 /// hvcc's `print` label: the RAW first argument token
@@ -522,20 +544,21 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
 /// A control send / receive name (`s` / `send` / `r` / `receive`):
 /// the first arg, `""` when there is none (`PdSendObject` / `PdReceiveObject`:
 /// "send objects don't necessarily need to have a name"; a bare `s` reaches a
-/// bare `r`, test-send_receive.pd). Only a plain symbol name is supported, or one whose dollars the pd modes' load
-/// kept as written ([`kept_dollar_symbol`]).
+/// bare `r`, test-send_receive.pd). Only a plain symbol name is supported, or one holding a literal `$` or a dollar
+/// the pd modes' load kept as written, each named by its [`bus_key`].
 pub(crate) fn bus_name(n: &Node) -> Result<String, String> {
     match n.args.as_slice() {
         [] => Ok(String::new()),
-        [Arg::Sym(s)] if plain_symbol(s) || kept_dollar_symbol(s) => Ok(s.clone()),
-        [Arg::Sym(s)] => Err(cerr(
-            n,
-            &format!(
-                "control send / receive name `{}` (a `$`, backslash or quote in the name) is \
-                 not supported",
-                s
-            ),
-        )),
+        [Arg::Sym(s)] => bus_key(s).ok_or_else(|| {
+            cerr(
+                n,
+                &format!(
+                    "control send / receive name `{}` (a `$`, backslash or quote in the name) is \
+                     not supported",
+                    s
+                ),
+            )
+        }),
         [Arg::Num(_)] => Err(cerr(
             n,
             "a numeric control send / receive name is not supported (hvcc renames it)",
@@ -1271,3 +1294,7 @@ mod emsg_tests;
 #[cfg(test)]
 #[path = "busdollar_tests.rs"]
 mod busdollar_tests;
+
+#[cfg(test)]
+#[path = "dolrecv_tests.rs"]
+mod dolrecv_tests;
