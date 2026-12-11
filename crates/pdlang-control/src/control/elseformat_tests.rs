@@ -104,7 +104,7 @@ fn the_format_is_read_as_format_new_reads_it() {
 #[test]
 fn every_slot_type_formats_as_elses_c_does() {
     let f = parse_format("%.2f|%+.2f|%.4g|%x|%5s|%-3d|%hhd|%lu").expect("reads");
-    assert_eq!(f.float(0, 3.14159), Ok("3.14".to_string()));
+    assert_eq!(f.float(0, 1.23456), Ok("1.23".to_string()));
     assert_eq!(f.float(1, 2.5), Ok("+2.50".to_string()));
     assert_eq!(f.float(2, 1234.5678), Ok("1235".to_string()));
     assert_eq!(f.float(3, 255.9), Ok("ff".to_string()));
@@ -166,14 +166,26 @@ fn every_format_elses_scan_posts_about_or_reads_apart_is_refused() {
 fn constant_inputs_are_constant_messages() {
     for m in PD_MODES {
         for (msgs, fmt, want) in [
-            (vec![(0, "symbol knob")], "rcv-%s", vec!["rcv-knob".to_string()]),
+            (
+                vec![(0, "symbol knob")],
+                "rcv-%s",
+                vec!["rcv-knob".to_string()],
+            ),
             (vec![(0, "7")], "%03d", vec!["007".to_string()]),
             (vec![(0, "3.25")], "%s-x", vec!["3.25-x".to_string()]),
             (vec![(0, "2.345")], "%.2f", vec!["2.35".to_string()]),
             // a bang does nothing; an anything's selector goes to slot 0
-            (vec![(0, "bang"), (0, "foo")], "%s!", vec!["foo!".to_string()]),
+            (
+                vec![(0, "bang"), (0, "foo")],
+                "%s!",
+                vec!["foo!".to_string()],
+            ),
             // only slot 0 outputs; a list fills the slots right to left
-            (vec![(1, "5"), (0, "symbol a")], "%s%d", vec!["a5".to_string()]),
+            (
+                vec![(1, "5"), (0, "symbol a")],
+                "%s%d",
+                vec!["a5".to_string()],
+            ),
             (vec![(0, "list b 9")], "%s%d", vec!["b9".to_string()]),
             (vec![(0, "c 3")], "%s%d", vec!["c3".to_string()]),
             // slot 1 at creation: 0
@@ -203,7 +215,8 @@ fn a_bounded_counter_is_a_lookup_over_its_range() {
 /// The metro counter's head (boxes 0-6: loadbang, metro 10, f, + 1, sig~, dac~, print m) and its wires.
 const HEAD: &str = "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 sig~;\n\
                     #X obj 0 0 dac~;\n#X obj 0 0 print m;\n";
-const HEAD_WIRES: &str = "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
+const HEAD_WIRES: &str =
+    "#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 2 1;\n\
                           #X connect 2 0 4 0;\n#X connect 4 0 5 0;\n";
 
 #[test]
@@ -220,7 +233,12 @@ fn a_finite_set_of_run_time_symbols_is_a_lookup() {
         let pr = prints(&q, 48000 * 4 / 100);
         assert_eq!(
             pr[..4],
-            ["m: symbol rcv-a", "m: symbol rcv-b", "m: symbol rcv-a", "m: symbol rcv-b"],
+            [
+                "m: symbol rcv-a",
+                "m: symbol rcv-b",
+                "m: symbol rcv-a",
+                "m: symbol rcv-b"
+            ],
             "{:?}",
             m
         );
@@ -283,7 +301,12 @@ fn a_run_time_formatted_name_switches_a_nameless_send() {
         );
         let q = queue(&pt(&body, m));
         let pr = prints(&q, 48000 * 4 / 100);
-        assert_eq!(pr[..4], ["m: bang", "rb: bang", "m: bang", "rb: bang"], "{:?}", m);
+        assert_eq!(
+            pr[..4],
+            ["m: bang", "rb: bang", "m: bang", "rb: bang"],
+            "{:?}",
+            m
+        );
     }
 }
 

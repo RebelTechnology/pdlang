@@ -476,7 +476,12 @@ enum In {
 
 /// The slot inputs, in Pd's order, a message `msg` into inlet `inlet` of a box of `nslots` slots makes (the module
 /// doc); an input into slot 0 outputs.
-fn inputs(n: &Node, nslots: usize, inlet: usize, msg: &[QAtom]) -> Result<Vec<(usize, In)>, String> {
+fn inputs(
+    n: &Node,
+    nslots: usize,
+    inlet: usize,
+    msg: &[QAtom],
+) -> Result<Vec<(usize, In)>, String> {
     if nslots == 0 {
         return Err(cerr(n, PD_FORMAT_NOVARS_REFUSAL));
     }
@@ -489,7 +494,10 @@ fn inputs(n: &Node, nslots: usize, inlet: usize, msg: &[QAtom]) -> Result<Vec<(u
     // `format_dolist` from slot `start`: right to left, the first atom last
     let list = |atoms: &[QAtom], start: usize| -> Vec<(usize, In)> {
         let ac = atoms.len().min(nslots.saturating_sub(start));
-        (0..ac).rev().map(|i| (start + i, atom(&atoms[i]))).collect()
+        (0..ac)
+            .rev()
+            .map(|i| (start + i, atom(&atoms[i])))
+            .collect()
     };
     if inlet > 0 {
         let one = match msg {
@@ -743,7 +751,7 @@ impl<'a> QSim<'a> {
                 i
             };
             idx = match idx {
-                QV::K(z) if z == 0.0 => i,
+                QV::K(0.0) => i,
                 o => self.let_(out, QE::Bin(BinOp::Add, o, i))?,
             };
             stride *= len;

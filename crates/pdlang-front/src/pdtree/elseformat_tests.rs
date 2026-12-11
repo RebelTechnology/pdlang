@@ -51,9 +51,19 @@ fn the_bare_class_is_elses_only_with_its_descriptors_loaded() {
     let root = format!("{C}#X obj 0 0 format rcv-%s;\n#X obj 0 30 else/format %s%d;\n");
     let d = dir("bare", &[("root.pd", &root)]);
     for m in PD_MODES {
-        assert_eq!(boxes(&d, m), ["format rcv-%s", "else/format %s%d"], "{:?}", m);
+        assert_eq!(
+            boxes(&d, m),
+            ["format rcv-%s", "else/format %s%d"],
+            "{:?}",
+            m
+        );
         let loaded = elseargs::with_ext_libraries(vec!["else".into()], || boxes(&d, m));
-        assert_eq!(loaded, ["else/format rcv-%s", "else/format %s%d"], "{:?}", m);
+        assert_eq!(
+            loaded,
+            ["else/format rcv-%s", "else/format %s%d"],
+            "{:?}",
+            m
+        );
     }
     let hv = elseargs::with_ext_libraries(vec!["else".into()], || boxes(&d, CompatMode::Hvcc));
     assert_eq!(hv, ["format rcv-%s", "else/format %s%d"]);
@@ -65,6 +75,11 @@ fn each_instance_formats_with_its_own_arguments() {
     let abs = format!("{C}#X obj 0 0 else/format \\$1-%s;\n");
     let d = dir("abs", &[("root.pd", &root), ("pfa.pd", &abs)]);
     for m in PD_MODES {
-        assert_eq!(boxes(&d, m), ["else/format a-%s", "else/format b-%s"], "{:?}", m);
+        assert_eq!(
+            boxes(&d, m),
+            ["else/format a-%s", "else/format b-%s"],
+            "{:?}",
+            m
+        );
     }
 }
