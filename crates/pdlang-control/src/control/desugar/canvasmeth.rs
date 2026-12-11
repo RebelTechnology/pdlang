@@ -21,6 +21,8 @@
 //!   for '<selector>'`), a float or a list among them; a message whose selector is a `$` argument too.
 //! * An `s` / `send` of such a name fed by anything but a message box (a `receive`, a `trigger`, ...: a selector the
 //!   compile does not know) is refused at the send.
+//! * A `click` message in a patch that holds an ELSE `click` box is left as it is: ELSE's class replaces the
+//!   canvas's `click` method, and its own refusal names it (`ext_q::else_click_refusal`).
 //!
 //! The parsed patch keeps no canvas names, so every `pd-` name is read as a canvas's but Pd's own `pd-dsp-started`
 //! / `pd-dsp-stopped`; a `pd-` name no canvas binds is Pd's `error: pd-x: no such object` post, the message dropped.
@@ -292,9 +294,21 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
     if msgs.is_empty() {
         return patch.clone();
     }
+    // ELSE's `click` class replaces the canvas's `click` method (vanilla's opens the window) with one that bangs the
+    // canvas's `click` boxes: with such a box in the patch a `click` message is left to its own refusal
+    // (`ext_q::else_click_refusal`).
+    let else_click = patch
+        .nodes
+        .iter()
+        .any(|n| n.kind == NodeKind::Object && matches!(n.name.as_str(), "click" | "else/click"));
     let mut out = patch.clone();
     let mut refused: Vec<usize> = Vec::new();
     for s in msgs {
+        if else_click
+            && s.atoms.as_ref().and_then(|a| a.first()).map(String::as_str) == Some("click")
+        {
+            continue;
+        }
         let (Some(at), Some(from)) = (patch.node(s.at), patch.node(s.from)) else {
             continue;
         };

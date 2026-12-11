@@ -285,3 +285,25 @@ fn hvcc_mode_and_other_names_are_left_alone() {
     assert_eq!(warn::CANVAS_GUI_METHOD, "canvas-gui-method");
     assert!(warn::is_name(warn::CANVAS_GUI_METHOD));
 }
+
+/// `click` to a canvas name is refused here, except in a patch with an ELSE `click` box, whose own refusal
+/// (`ext_q::else_click_refusal`) names it: the patch is left as it is.
+#[test]
+fn click_is_left_to_else_clicks_refusal() {
+    let src = patch_of(&["\\; pd-sub click"]);
+    let e = refusal(&src, CompatMode::Libpd);
+    assert!(
+        e.contains(
+            "`click` sent to the canvas name `pd-sub` (a canvas method pdlang does not model)"
+        ),
+        "{e}"
+    );
+    let src = "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 click;\n#X obj 20 80 s pd-t.pd;\n\
+               #X obj 20 110 else/click;\n#X obj 20 140 print out1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+               #X connect 3 0 4 0;\n";
+    for mode in MODES {
+        let (p, q, w) = run(src, mode);
+        assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges), "{mode:?}");
+        assert!(w.is_empty(), "{mode:?} {w:?}");
+    }
+}
