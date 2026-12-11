@@ -409,7 +409,10 @@ What a host must know:
   object passes on every runtime call, so two patches (each compiled with its own `--symbol-prefix`), or one patch twice,
   run in one program side by side, each ctx rendering what it renders alone. One ctx takes one call at a time; on native
   two ctxs may run on two threads at once (the runtime's pointer to the running state is thread-local), but not their
-  `pdlang_init` calls (the classes' setups share the process). The runtime keeps the addresses of the vectors it was
+  `pdlang_init` calls (the classes' setups share the process), nor `pdlang_ext_set_print` (the hook table is the
+  process's): set the hooks and run every `pdlang_init` before the threads start. Of the classes pdlang-cyclone and
+  pdlang-else describe, only cyclone's `scale` keeps a run-time value process-wide, so two `scale` boxes must not run on
+  two threads at once ([DESIGN-extrt-host.md](DESIGN-extrt-host.md) "Threads and many ctxs, measured"). The runtime keeps the addresses of the vectors it was
   given, so a ctx must not move or be copied after `pdlang_init` ([STATE-ABI.md](STATE-ABI.md) lifetime rule 5 and "C
   externals as units").
 - **`pdlang_process` takes whole ticks.** A patch with a signal external is processed in multiples of 64 frames; any other
@@ -421,7 +424,10 @@ What a host must know:
   lacks, whose lets differ from its descriptor, or whose constructor outgrows the runtime's object pool or heap is left inert
   (it does nothing, its outputs stay zero) while the rest of the patch runs; `pdlang_init` returns nothing about it. Those
   posts are made outside any message, so they reach only the hook the host gives `pdlang_ext_set_print(ctx, ...)` before
-  `pdlang_init` (kept for that ctx's address; without it they are dropped); after `pdlang_init`, `pdlang_ext_failed(ctx)` is
+  `pdlang_init` (kept for that ctx's address; without it they are dropped). The runtime keeps the hooks of 16 ctxs of a
+  process at most (`EXTRT_PRINT_HOOKS`): for a 17th, `pdlang_ext_set_print` returns 0 and sets nothing, and that ctx's
+  posts go to the runtime's process-wide hook (`pdlang_ext_hooks`, which no generated header declares) or, without one,
+  are dropped; a ctx that sets its hook to NULL frees its entry for another. After `pdlang_init`, `pdlang_ext_failed(ctx)` is
   the number of that ctx's failures (0: every external box runs; another ctx's failures are not counted) and
   `pdlang_ext_inert(ctx, k)` is 1 for an inert box `k` (the external boxes numbered from 0 in node order). The object
   defines the three (`<id>pdlang_ext_failed` and so on under `--symbol-prefix=<id>`) and the header `-emit-header` writes for

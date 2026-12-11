@@ -39,7 +39,10 @@
 #    whose object pool is below bob~'s counts its failure and posts it to its own hook, and every ctx's
 #    pdlang_ext_failed(ctx) is 0 with no post to its hook. The objects carry the runtime pdlang links into each (a
 #    COMDAT group per definition) and the program links libpdlang_ext.a, classes only, and no runtime library: it
-#    defines gensym once, from the objects.
+#    defines gensym once, from the objects. The same program renders two ctxs of p250_e_lrshiftbob and one of
+#    p259g_two_boxes (b_), each started on the main thread, on three threads at once, each equal bit for bit to its
+#    patch alone; and fills the print-hook table: the 17th ctx's pdlang_ext_set_print returns 0, and a ctx without an
+#    entry posts to the process hook.
 # 9. With the b_ object carrying a runtime of the next ABI version (made by research/extrt-embed/extrt_group.c,
 #    llvm-link and llc) the link of 8 fails on a duplicate gensym.
 #
@@ -383,7 +386,7 @@ for o in "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o"; do
     || fail "$o defines no gensym: $PDLANG links no externals runtime into a patch object (built without clang?)"
   readelf -g "$o" | grep -q "\[pdlang_extrt_$abi\.gensym\]" || fail "$o has no COMDAT group pdlang_extrt_$abi.gensym"
 done
-"${CC:-cc}" -O1 -I "$ext/include" -o "$t2/test_extrt_two" "$ext/test_extrt_two.c" "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o" \
+"${CC:-cc}" -O1 -pthread -I "$ext/include" -o "$t2/test_extrt_two" "$ext/test_extrt_two.c" "$t2/a.o" "$t2/b.o" "$b/p250_e_lrshiftbob.native.o" \
   "$lib/native/libpdlang_ext.a" -lm -Wl,--trace-symbol=gensym > "$t2/link.log" 2>&1 \
   || { cat "$t2/cc.log" "$t2/link.log"; fail "externals/test_extrt_two.c does not link the a_, b_ and unprefixed objects with $lib/native/libpdlang_ext.a"; }
 n=$(nm "$t2/test_extrt_two" | grep -c ' T gensym$')
@@ -408,6 +411,29 @@ for x in a b p p2; do
 done
 ok "four ctxs of three objects carrying the runtime (ABI $abi; a_, b_, unprefixed twice), linked with the classes alone and no runtime library, define gensym once and in one process render each as alone, bit for bit; a refused state's failure is its own"
 
+# 8b. The same program's `threads`: two ctxs of p250_e_lrshiftbob (unprefixed) and one of p259g_two_boxes (b_), each
+# started on the main thread, then rendered on three threads at once, 8 rounds each from a new pdlang_init: each round
+# renders what the first did, and the first equals its patch's alone render bit for bit.
+mkdir -p "$t2/thr"
+"$t2/test_extrt_two" threads "$t2/thr" > "$t2/threads.log" 2>&1 \
+  || { cat "$t2/threads.log"; fail "test_extrt_two threads: a ctx rendered on a thread of its own failed, posted, went inert or was silent ($t2/threads.log)"; }
+grep '^test_extrt_two' "$t2/threads.log" | sed 's/^/extlib: /'
+for x in p p2 b; do
+  y=$x
+  [ "$x" = p2 ] && y=p
+  cmp -s "$t2/thr/$x.f32" "$t2/out/$y.alone.f32" \
+    || fail "ctx $x rendered on a thread while two others ran differs from $y rendered alone: $t2/thr/$x.f32 $t2/out/$y.alone.f32"
+  echo "extlib: ctx $x on its own thread equals $y alone, $(wc -c < "$t2/thr/$x.f32" | tr -d ' ') B"
+done
+ok "three ctxs (p250_e_lrshiftbob twice, p259g_two_boxes as b_) started on one thread and rendered on three threads at once each render as alone, bit for bit"
+
+# 8c. The print-hook table (`hooks`): 16 ctxs take a hook, the 17th's pdlang_ext_set_print returns 0, a hook set to NULL
+# frees its entry, and the posts of a ctx outside the table go to the process hook (pdlang_ext_hooks).
+"$t2/test_extrt_two" hooks > "$t2/hooks.log" 2>&1 \
+  || { cat "$t2/hooks.log"; fail "test_extrt_two hooks: the print-hook table does not hold 16 ctxs, refuse the 17th or send an unlisted ctx's posts to the process hook ($t2/hooks.log)"; }
+grep -E '^(the 18th|test_extrt_two)' "$t2/hooks.log" | sed 's/^/extlib: /'
+ok "the print-hook table holds 16 ctxs: the 17th pdlang_ext_set_print returns 0, and a ctx without an entry posts to the process hook"
+
 # 9. The b_ object made with a runtime of ABI N+1 in its place (extrt.c built -DEXTRT_ABI=<N+1> by the image's clang,
 # each definition grouped pdlang_extrt_<N+1>.<name> by research/extrt-embed/extrt_group.c, linked into
 # p259g_two_boxes's -emit-llvm module and emitted by llc as pdlang's native TargetMachine does): 8's link fails on a
@@ -428,7 +454,7 @@ cc -O1 $("$llvm/llvm-config" --cflags) -c "$root/research/extrt-embed/extrt_grou
   && "$llvm/llvm-link" "$t3/b.bc" "$t3/rt.grouped.bc" -o "$t3/b_other.bc" >> "$t3/other.log" 2>&1 \
   && "$llvm/llc" -O3 -relocation-model=pic -filetype=obj "$t3/b_other.bc" -o "$t3/b_other.o" >> "$t3/other.log" 2>&1 \
   || { cat "$t3/other.log"; fail "the b_ object with a runtime of ABI $other could not be made ($t3/other.log)"; }
-if "${CC:-cc}" -O1 -I "$ext/include" -o "$t3/test_extrt_mixed" "$ext/test_extrt_two.c" "$t2/a.o" "$t3/b_other.o" \
+if "${CC:-cc}" -O1 -pthread -I "$ext/include" -o "$t3/test_extrt_mixed" "$ext/test_extrt_two.c" "$t2/a.o" "$t3/b_other.o" \
   "$b/p250_e_lrshiftbob.native.o" "$lib/native/libpdlang_ext.a" -lm > "$t3/mixed.log" 2>&1; then
   fail "objects carrying runtimes of ABI $abi and $other linked into one program ($t3/test_extrt_mixed)"
 fi
