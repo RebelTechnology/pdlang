@@ -1,0 +1,16 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 20 50 t b b;
+#X msg 20 80 dirty 0 \, vis 0;
+#X obj 20 110 s pd-sub;
+#X obj 20 140 print done;
+#N canvas 0 22 450 300 sub 0;
+#X obj 20 20 f 1;
+#X restore 20 170 pd sub;
+#X obj 20 200 osc~ 330;
+#X obj 20 230 dac~;
+#X connect 0 0 1 0;
+#X connect 1 1 2 0;
+#X connect 1 0 4 0;
+#X connect 2 0 3 0;
+#X connect 6 0 7 0;
