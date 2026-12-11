@@ -250,7 +250,8 @@ fn target_machine_of(target: Target) -> TargetMachine {
 
 /// A patch without externals imports no runtime: [`with_extrt`] leaves it, and [`write_object`] writes the bytes the
 /// TargetMachine writes for the module itself, on each target (each from a module of its own: the code generator
-/// changes the module it writes).
+/// changes the module it writes). Both writes run in one [`codegen_scope`]: the plain `write_to_file` outside it would
+/// read LLVM's process-wide jump-table option while another test's scope of another target has it set.
 #[test]
 fn an_object_without_externals_is_written_as_it_was() {
     init_all_targets();
@@ -265,8 +266,10 @@ fn an_object_without_externals_is_written_as_it_was() {
         let pid = std::process::id();
         let a = dir.join(format!("pdlang_extrt_tone_{}_{:?}_a.o", pid, target));
         let b = dir.join(format!("pdlang_extrt_tone_{}_{:?}_b.o", pid, target));
-        write_object(&m, &tm, &a).unwrap();
-        tm.write_to_file(&m2, FileType::Object, &b).unwrap();
+        codegen_scope(target == Target::Wasm, || {
+            write_object(&m, &tm, &a).unwrap();
+            tm.write_to_file(&m2, FileType::Object, &b).unwrap();
+        });
         let (x, y) = (std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
         let _ = (std::fs::remove_file(&a), std::fs::remove_file(&b));
         assert!(x == y, "{:?}: the objects differ", target);
