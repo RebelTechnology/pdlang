@@ -1150,20 +1150,24 @@ pvan_oscformat_q-hvcc pvan_oscformat_q-libpd pvan_oscformat_q-pdlang:
 pvan_fudiparse-hvcc:
 	refused $@ $^ '`fudiparse` (object 4): class `fudiparse` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "fudiparse")'
 pvan_fudiparse-libpd pvan_fudiparse-pdlang:
-	refused $@ $^ '`fudiparse` (object 4): class `fudiparse` is not lowered by pdlang yet (a vanilla Pd class)'
-pvan_fudiparse_a-hvcc pvan_fudiparse_a-libpd pvan_fudiparse_a-pdlang:
+	compiles $@ $^
+pvan_fudiparse_a-hvcc:
 	refused $@ $^ '`fudiparse` (object 4): is not a supported control target'
-pvan_fudiparse_q-hvcc pvan_fudiparse_q-libpd pvan_fudiparse_q-pdlang:
+pvan_fudiparse_a-libpd pvan_fudiparse_a-pdlang:
+	compiles $@ $^
+pvan_fudiparse_q-hvcc:
 	refused $@ $^ '`fudiparse` (object 4): is not lowered by the run-time control queue'
 
 # [fudiformat]
 pvan_fudiformat-hvcc:
 	refused $@ $^ '`fudiformat` (object 4): class `fudiformat` is not lowered by pdlang; hvcc rejects it too (ERROR_UNKNOWN_OBJECT: Don'"'"'t know how to parse object "fudiformat")'
 pvan_fudiformat-libpd pvan_fudiformat-pdlang:
-	refused $@ $^ '`fudiformat` (object 4): class `fudiformat` is not lowered by pdlang yet (a vanilla Pd class)'
-pvan_fudiformat_a-hvcc pvan_fudiformat_a-libpd pvan_fudiformat_a-pdlang:
+	compiles $@ $^
+pvan_fudiformat_a-hvcc:
 	refused $@ $^ '`fudiformat` (object 4): is not a supported control target'
-pvan_fudiformat_q-hvcc pvan_fudiformat_q-libpd pvan_fudiformat_q-pdlang:
+pvan_fudiformat_a-libpd pvan_fudiformat_a-pdlang:
+	compiles $@ $^
+pvan_fudiformat_q-hvcc:
 	refused $@ $^ '`fudiformat` (object 4): is not lowered by the run-time control queue'
 
 # [netsend]

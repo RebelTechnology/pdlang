@@ -739,6 +739,12 @@ listsym-f_tscode-libpd	refused	`list tosymbol` models only the codes of the prin
 listsym-f_tscode-pdlang	refused	`list tosymbol` models only the codes of the printable characters Pd's `print` writes unescaped; another code (outside ASCII, or one C's char conversion leaves undefined) is refused by name	docs/DESIGN-control-runtime.md (list fromsymbol / list tosymbol)
 listsym-g_queue-libpd	refused	the run-time queue holds no run-time-length list and makes no symbol at run time, so `list fromsymbol` / `list tosymbol` there are refused by name	docs/DESIGN-control-runtime.md (list fromsymbol / list tosymbol)
 listsym-g_queue-pdlang	refused	the run-time queue holds no run-time-length list and makes no symbol at run time, so `list fromsymbol` / `list tosymbol` there are refused by name	docs/DESIGN-control-runtime.md (list fromsymbol / list tosymbol)
+fdi_d_mode-libpd	refused	a `fudiformat` mode other than `-u` / `-t` (Pd posts "unsupported mode" at load) is refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
+fdi_d_mode-pdlang	refused	a `fudiformat` mode other than `-u` / `-t` (Pd posts "unsupported mode" at load) is refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
+fdi_e_byte-libpd	refused	`fudiparse` models the bytes -128 to 255; another float (one C's char conversion leaves undefined) is refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
+fdi_e_byte-pdlang	refused	`fudiparse` models the bytes -128 to 255; another float (one C's char conversion leaves undefined) is refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
+fdi_f_queue-libpd	refused	the run-time queue holds no run-time-length list, so `fudiformat` / `fudiparse` there are refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
+fdi_f_queue-pdlang	refused	the run-time queue holds no run-time-length list, so `fudiformat` / `fudiparse` there are refused by name	docs/DESIGN-control-runtime.md (fudiformat / fudiparse)
 # cases/vanilla.mk's refused rows: written by harness/forms/vanilla.py --rows / --build, never by hand
 pvan_pd-hvcc	refused	hvcc mode does not lower `pd`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
 pvan_pd-libpd	refused	`pd` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
@@ -1075,23 +1081,11 @@ pvan_oscformat_q-hvcc	refused	hvcc mode does not lower `oscformat`'s queue probe
 pvan_oscformat_q-libpd	refused	`oscformat` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
 pvan_oscformat_q-pdlang	refused	`oscformat` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_fudiparse-hvcc	refused	hvcc mode does not lower `fudiparse`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_fudiparse-libpd	refused	`fudiparse` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_fudiparse-pdlang	refused	`fudiparse` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_fudiparse_a-hvcc	refused	hvcc mode does not lower `fudiparse`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_fudiparse_a-libpd	refused	`fudiparse` is in the vanilla scope and its args probe is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_fudiparse_a-pdlang	refused	`fudiparse` is in the vanilla scope and its args probe is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_fudiparse_q-hvcc	refused	hvcc mode does not lower `fudiparse`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_fudiparse_q-libpd	refused	`fudiparse` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_fudiparse_q-pdlang	refused	`fudiparse` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_fudiformat-hvcc	refused	hvcc mode does not lower `fudiformat`'s box probe (no argument, every inlet fed): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_fudiformat-libpd	refused	`fudiformat` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_fudiformat-pdlang	refused	`fudiformat` is in the vanilla scope and its box probe (no argument, every inlet fed) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_fudiformat_a-hvcc	refused	hvcc mode does not lower `fudiformat`'s args probe: hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_fudiformat_a-libpd	refused	`fudiformat` is in the vanilla scope and its args probe is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_fudiformat_a-pdlang	refused	`fudiformat` is in the vanilla scope and its args probe is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_fudiformat_q-hvcc	refused	hvcc mode does not lower `fudiformat`'s queue probe (the args probe plus an idle [r pin] -> [print p145q]): hvcc mode builds what hvcc builds	docs/HVCC-SCOPE.md
-pvan_fudiformat_q-libpd	refused	`fudiformat` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in libpd mode	docs/VANILLA-SCOPE.md
-pvan_fudiformat_q-pdlang	refused	`fudiformat` is in the vanilla scope and its queue probe (the args probe plus an idle [r pin] -> [print p145q]) is not lowered yet in pdlang mode	docs/VANILLA-SCOPE.md
 pvan_netsend-hvcc	refused	`netsend` is excluded from the vanilla scope (Network, processes, host clocks: need sockets, a child process or wall-clock time); its box probe (no argument, every inlet fed) is refused in hvcc mode	docs/VANILLA-SCOPE.md
 pvan_netsend-libpd	refused	`netsend` is excluded from the vanilla scope (Network, processes, host clocks: need sockets, a child process or wall-clock time); its box probe (no argument, every inlet fed) is refused in libpd mode	docs/VANILLA-SCOPE.md
 pvan_netsend-pdlang	refused	`netsend` is excluded from the vanilla scope (Network, processes, host clocks: need sockets, a child process or wall-clock time); its box probe (no argument, every inlet fed) is refused in pdlang mode	docs/VANILLA-SCOPE.md
