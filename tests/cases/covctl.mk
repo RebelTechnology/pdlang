@@ -7,7 +7,7 @@
 # inlet, `text set`'s field inlet, `array define`'s `send`, `array get`'s onset inlet,
 # `poly`'s `resize`, `fexpr~`'s `set` and `clear x#` / `clear y#`, `tabplay~`'s / `tabosc4~`'s / `tabsend~`'s /
 # `tabreceive~`'s / `throw~`'s / `receive~`'s / `dac~`'s / `block~`'s `set`, `tabosc4~`'s `ft1`, `delwrite~`'s
-# `clear`, `fudiformat`, `fudiparse`, `oscformat`, `oscparse`. `threshold~`'s `set` / `ft1` and `noise~`'s `seed`:
+# `clear`, `oscformat`, `oscparse`. `fudiformat` / `fudiparse`: `fudi.mk`. `threshold~`'s `set` / `ft1` and `noise~`'s `seed`:
 # `covsigm.mk`; `osc~`'s / `phasor~`'s `ft1`: `covsigin.mk`. `delay`'s / `metro`'s / `line`'s `ft1`, `timer`'s
 # `bang2`, `makenote`'s `stop` / `clear` and `line~`'s ramp-time inlet: `ctlmeth.mk`. `fexpr~`'s `stop` / `start` /
 # `clear`: `fxmeth.mk`.

@@ -827,6 +827,26 @@ a list whose length is a run-time symbol's, a symbol made at run time), and a pa
 static text (`plan.rs` `queue_names_cause`). hvcc mode keeps hvcc's refusal (its `__list` has neither type: `e02` below). Unit
 tests: `simlist_tests.rs` (`list_fromsymbol_and_tosymbol_*`); rows: `tests/cases/listsym.mk`.
 
+**fudiformat / fudiparse (the pd modes).** Pd's objects (src/x_misc.c at f009fd8d), kept as their own boxes and run by the
+simulation on the static loadbang schedule and the timed path (`Sim::pd_fudi`, `control/fudi.rs`; `plan.rs` takes them as control
+sources and targets, the class check lowers them). `fudiformat` has only an anything method, which every message reaches under its
+own selector (a bang `bang`, a float `float`, a float-led list `list`: `pd_defaultbang` / `_float` / `_list`, src/m_class.c): it
+writes the selector, the atoms and, unless created `-u`, a `;` into a binbuf and outputs the bytes of `binbuf_gettext`'s text (each
+atom `atom_string`'s: a float `%g`, a symbol with `;` `,` `\`, a space and a `$` before a digit quoted by a `\`; a `;` takes the space
+before it and is followed by a newline) as a list of floats, each a C `char` (a byte past 127 negative). `fudiparse` has only a list
+method, which a bang (no bytes), a float and a symbol (byte 0) reach too: each atom is `(char) atom_getfloat`, the bytes are read by
+`binbuf_text` (whitespace splits atoms, `;` and `,` are atoms of their own, a `\` quotes the next byte, Pd's float grammar makes a
+float, an atom holding a `$` before a digit a dollar atom, a 0 byte ends a symbol's name), and each `;` / `,`-separated message is
+sent in order: a float-led one by `outlet_list` (a lone float by `outlet_float`), a symbol-led one by `outlet_anything`; one holding a
+dollar atom is Pd's `fudiparse: got dollar sign in message` post and is not sent, and a selector the class has no method for is Pd's
+"no method" post. Pd's `print` writes every atom after a message's first with `atom_string`, so the simulation's print quotes those
+symbols the same way. Refused by name: a `fudiformat` mode other than none, `-t` or `-u` (Pd posts "unsupported mode" at load), a
+`fudiparse` byte outside -128 to 255 (a C `char` conversion with no defined value), a name that is not UTF-8 or longer than
+`atom_string` writes whole, and a `float` message led by a symbol (Pd's `badarg` post). The run-time queue refuses both by name
+(`fudi::PD_FUDI_QUEUE_REFUSAL`: a list whose length is a run-time message's text length, the messages of a run-time list of bytes),
+and a patch that needs the queue reports it after the static text (`plan.rs` `queue_names_cause`). hvcc mode keeps hvcc's refusal
+(hvcc rejects both classes). Unit tests: `fudi_tests.rs`; rows: `tests/cases/fudi.mk`.
+
 **Memory hazards in hvcc's C (refused, measured).** (1) `insert` / `delete` / `append` / `prepend` on a store build the new list from
 POINTER copies of the old list's elements and then `msg_free(o->list)`: a kept symbol whose string came in through the right inlet
 (`msg_copy`) dangles — probe l4 printed `G: list list \x02 9 x list c 7` from emcc hvcc vs `a` from native hvcc

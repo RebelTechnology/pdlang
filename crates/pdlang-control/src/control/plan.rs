@@ -1595,6 +1595,8 @@ impl ControlPlan {
                 && patch.compat.follows_pd()
                 && super::desugar::pd_value_or_vcommon_name(n).is_some()
         };
+        // Pd's `fudiformat` / `fudiparse`, which the simulation runs in the pd modes (`Sim::pd_fudi`).
+        let pd_fudi = |n: &Node| patch.compat.follows_pd() && super::sim::fudi::is_pd_fudi(n);
         // A pd-mode `trace` left by `desugar::trace::lower_pd_traces` (its count inlet connected in a patch that can
         // turn Pd's tracing on): its own refusal.
         let pd_trace = |n: &Node| {
@@ -1608,7 +1610,7 @@ impl ControlPlan {
                 return Err(cerr(n, super::desugar::trace::TRACE_TRACING_REFUSAL));
             }
         }
-        if !is_ctl_supported_m(s, timed) && !static_line(s) && !static_value(s) {
+        if !is_ctl_supported_m(s, timed) && !static_line(s) && !static_value(s) && !pd_fudi(s) {
             return Err(cerr(
                 s,
                 "is not a supported control source (loadbang, msg, t, del, bng)",
@@ -1715,7 +1717,11 @@ impl ControlPlan {
                 s.name, s.index, d.name, d.index, e.dst_inlet
             ));
         }
-        if !is_signal_obj(d) && !is_ctl_supported_m(d, timed) && !static_line(d) && !static_value(d)
+        if !is_signal_obj(d)
+            && !is_ctl_supported_m(d, timed)
+            && !static_line(d)
+            && !static_value(d)
+            && !pd_fudi(d)
         {
             return Err(cerr(d, "is not a supported control target"));
         }
@@ -2590,9 +2596,11 @@ pub(crate) fn random_seed_of(f: f32) -> Option<u32> {
 /// that is on this route only through `--host-send`, its first plain send or message box that sends to a listed name.
 /// Does the run-time queue's refusal `qe` name its own cause, so that a patch the static path refused for its run-time
 /// timing reports it after the static text: a queue refusal of [`is_new_queue_refusal`]'s list, or the queue's
-/// refusal of a pd-mode `list fromsymbol` / `list tosymbol`.
+/// refusal of a pd-mode `list fromsymbol` / `list tosymbol` or `fudiformat` / `fudiparse`.
 fn queue_names_cause(qe: &str) -> bool {
-    is_new_queue_refusal(qe) || qe.contains(super::prims::PD_LIST_SYM_QUEUE_REFUSAL)
+    is_new_queue_refusal(qe)
+        || qe.contains(super::prims::PD_LIST_SYM_QUEUE_REFUSAL)
+        || qe.contains(super::sim::fudi::PD_FUDI_QUEUE_REFUSAL)
 }
 
 fn host_param_node(patch: &Patch) -> &Node {
