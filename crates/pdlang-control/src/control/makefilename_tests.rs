@@ -300,7 +300,11 @@ fn every_input_and_format_that_is_not_built_is_refused_by_name() {
             (counter("mod 6", "%.2f", m), PD_MKFN_FLOAT_RT_REFUSAL),
             (counter("mod 6", "%s", m), PD_MKFN_STR_RT_REFUSAL),
             (counter("mod 6", "%p", m), PD_MKFN_PTR_REFUSAL),
-            (counter("mod 6", "%3d", m), PD_MKFN_ESCAPE_REFUSAL),
+            // 499 `;` and a digit: 999 bytes once quoted, past the 998 Pd's print writes whole.
+            (
+                counter("mod 6", &format!("{}%d", "\\;".repeat(499)), m),
+                PD_MKFN_ESCAPE_REFUSAL,
+            ),
             (once("set 5", "%s", m), PD_MKFN_SET_ARG_REFUSAL),
             (once("foo 1", "%d", m), PD_MKFN_MSG_REFUSAL),
             (once("foo", "%d", m), PD_MKFN_MSG_REFUSAL),
@@ -333,5 +337,41 @@ fn hvcc_mode_keeps_the_class_refused() {
     assert!(e.contains("`makefilename`"), "{}", e);
     for m in PD_MODES {
         check_lowered_classes(&counter("mod 60", "%.2d", m)).expect("the pd modes lower it");
+    }
+}
+
+/// A run-time string `atom_string` quotes is lowered: its id holds the string, the print writes it quoted (glibc's
+/// `%3d` pads with spaces; a `;` `,` `\` and a `$` before a digit from the format). 997 bytes once quoted are not cut.
+#[test]
+fn a_string_print_quotes_is_lowered_and_printed_as_atom_string_writes_it() {
+    for m in PD_MODES {
+        for (fmt, id, want) in [
+            ("%3d", "  2", "\\ \\ 2"),
+            ("a\\;%d", "a;2", "a\\;2"),
+            ("a\\\\\\;%d", "a;2", "a\\;2"),
+            ("a\\,%d", "a,2", "a\\,2"),
+            ("a\\\\\\,%d", "a,2", "a\\,2"),
+            ("a\\\\%d", "a2", "a2"),
+            ("\\\\\\$0-rm-%d", "$0-rm-2", "\\$0-rm-2"),
+        ] {
+            let q = queue(&counter("mod 6", fmt, m));
+            assert!(
+                q.syms.iter().any(|s| s == id),
+                "{:?} {}: {:?}",
+                m,
+                fmt,
+                q.syms
+            );
+            let pr = prints(&q, 48000 * 3 / 100);
+            assert_eq!(pr[2], format!("m: symbol {}", want), "{:?} {}", m, fmt);
+        }
+        let q = queue(&counter("mod 6", &format!("{}%d", "\\;".repeat(498)), m));
+        let pr = prints(&q, 480);
+        assert_eq!(
+            pr[0],
+            format!("m: symbol {}0", "\\;".repeat(498)),
+            "{:?}",
+            m
+        );
     }
 }

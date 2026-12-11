@@ -76,7 +76,7 @@ fn sym_text(name: &str) -> Option<Vec<u8>> {
 
 /// The text Pd's `print` writes for a symbol atom after a message's first (`print_anything` / `print_list`,
 /// src/x_interface.c, write those with `atom_string`): `name` quoted as [`sym_text`] quotes it.
-pub(crate) fn print_sym_text(name: &str) -> String {
+pub fn print_sym_text(name: &str) -> String {
     match sym_text(name) {
         Some(t) => String::from_utf8(t).unwrap_or_else(|_| name.to_string()),
         None => name.to_string(),

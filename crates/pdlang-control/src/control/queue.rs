@@ -2728,11 +2728,20 @@ impl<'a> QMachine<'a> {
             QStmt::Print { label, atoms } => {
                 let v = atoms
                     .iter()
-                    .map(|a| match a {
+                    .enumerate()
+                    .map(|(i, a)| match a {
                         QAtom::Bang => TVal::Bang,
                         QAtom::Sym(s) => TVal::S(s.clone()),
                         QAtom::F(x) => TVal::F(Self::val(loc, x)),
-                        QAtom::Id(x) => TVal::S(self.p.syms[Self::val(loc, x) as usize].clone()),
+                        // pd mode: an id after the selector as `atom_string` writes it, as the build prints it.
+                        QAtom::Id(x) => {
+                            let s = &self.p.syms[Self::val(loc, x) as usize];
+                            TVal::S(if self.p.pd && i > 0 {
+                                super::print_sym_text(s)
+                            } else {
+                                s.clone()
+                            })
+                        }
                     })
                     .collect();
                 // pd mode reports Pd's logical time, the dispatched node's `s`.
