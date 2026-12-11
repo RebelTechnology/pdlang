@@ -58,6 +58,7 @@ use boxindex::XRecord;
 
 pub mod elseargs;
 pub mod elsedefault;
+pub mod elsevar;
 /// Where the lowering's nodes are in the user's files.
 mod places;
 use places::Origin;
@@ -3198,7 +3199,8 @@ impl Expander {
             }
             let mut inlined: Option<(String, Vec<(usize, Origin)>)> = None;
             // the record that replaces an ELSE `args` box ([`Expander::else_args`]), or the records of the
-            // sub-patch that replaces an ELSE `default` box ([`Expander::else_default`])
+            // sub-patch that replaces an ELSE `default` or `var` box ([`Expander::else_default`],
+            // [`Expander::else_var`]), or the record that replaces a `canvas.edit` box
             let mut replaced: Option<String> = None;
             if sel == Some("obj") && r.atoms.len() > 4 && r.role == Role::Plain {
                 let class = text_of(4, &new_raw).replace("\\ ", " ");
@@ -3240,6 +3242,13 @@ impl Expander {
                     && elsedefault::is_default_class(&class)
                 {
                     replaced = self.else_default(f, ri, &new_raw);
+                } else if found.is_none() && self.builtin_first && elsevar::is_var_class(&class) {
+                    replaced = self.else_var(f, ri, &new_raw);
+                } else if found.is_none()
+                    && self.builtin_first
+                    && elsevar::is_canvas_edit_class(&class)
+                {
+                    replaced = self.else_canvas_edit(f, ri, &new_raw);
                 } else if class == "block~" {
                     // hvcc ignores `block~` BEFORE the abstraction lookup ([A7]): no `$0`
                 } else if on_stack {
@@ -3460,6 +3469,143 @@ impl Expander {
         }
         let atoms: Vec<String> = (5..r.atoms.len()).map(text).collect();
         Some(elsedefault::replacement(&text(2), &text(3), &atoms))
+    }
+
+    /// The boxes wired into the box at record `ri` of `f`: each wire's source item and outlet.
+    fn sources(f: &PdFile, ri: usize) -> Vec<(&Item, usize)> {
+        let r = &f.records[ri];
+        let Some(c) = r.canvas.and_then(|c| f.canvases.get(c)) else {
+            return Vec::new();
+        };
+        let Some(me) = c.items.iter().find(|it| it.rec == ri) else {
+            return Vec::new();
+        };
+        c.connects
+            .iter()
+            .filter(|k| k.dst == me.ordinal)
+            .filter_map(|k| c.items.get(k.src).map(|s| (s, k.outlet)))
+            .collect()
+    }
+
+    /// libpd / pdlang mode: the records of the sub-patch that replaces the ELSE `var` box at record `ri` of `f` (its
+    /// atoms resolved in `new_raw`; [`elsevar::var_replacement`]); `None`, with an error, for a box with no name or
+    /// wired from a source that may send it a symbol or a selector other than bang, float and list
+    /// ([`elsevar::var_input_refusal`], [`elsevar::msg_refusal`]).
+    fn else_var(&mut self, f: &PdFile, ri: usize, new_raw: &[Option<String>]) -> Option<String> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let text = |k: usize| {
+            new_raw[k]
+                .clone()
+                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+        };
+        let class = text(4);
+        let names: Vec<String> = (5..r.atoms.len()).map(text).collect();
+        if names.is_empty() {
+            self.err(
+                f,
+                r.atoms[4].start,
+                "else-var-name",
+                format!(
+                    "`{}` has no name: pdlang lowers ELSE's `var` only with value names as its arguments; with \
+                     none it refers to the value named by the empty symbol (ELSE's var.c `var_new`), which is not \
+                     modelled",
+                    class
+                ),
+            );
+            return None;
+        }
+        let mut ok = true;
+        for (s, outlet) in Self::sources(f, ri) {
+            let why = match &s.kind {
+                ItemKind::Obj {
+                    class: Some(sc),
+                    args,
+                } => {
+                    let a: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
+                    elsevar::var_input_refusal(Some(&sc.text), &a, outlet)
+                }
+                ItemKind::Msg { atoms } => elsevar::msg_refusal(atoms),
+                ItemKind::SymbolAtom { .. } => Some("a symbol".to_string()),
+                _ => None,
+            };
+            if let Some(why) = why {
+                self.err(
+                    f,
+                    r.atoms[4].start,
+                    "else-var-input",
+                    format!(
+                        "`{}` gets {} from outlet {} of `{}`: pdlang lowers ELSE's `var` only for bangs, floats \
+                         and lists of floats into it; a symbol sets its first value to 0 and any other selector \
+                         has no method (ELSE's var.c has `var_bang` and `var_list` only), which is not modelled",
+                        class,
+                        why,
+                        outlet,
+                        item_text(f, s)
+                    ),
+                );
+                ok = false;
+            }
+        }
+        if !ok {
+            return None;
+        }
+        Some(elsevar::var_replacement(&text(2), &text(3), &names))
+    }
+
+    /// libpd / pdlang mode: the record that replaces the ELSE `canvas.edit` box at record `ri` of `f`
+    /// ([`elsevar::canvas_edit_replacement`]); `None`, with an error, when a box wired into it may send it
+    /// anything but a bang.
+    fn else_canvas_edit(
+        &mut self,
+        f: &PdFile,
+        ri: usize,
+        new_raw: &[Option<String>],
+    ) -> Option<String> {
+        let r = &f.records[ri];
+        let src = f.src.as_bytes();
+        let text = |k: usize| {
+            new_raw[k]
+                .clone()
+                .unwrap_or_else(|| r.atoms[k].raw(src).into_owned())
+        };
+        let class = text(4);
+        let mut ok = true;
+        for (s, outlet) in Self::sources(f, ri) {
+            let bangs = match &s.kind {
+                ItemKind::Obj {
+                    class: Some(sc),
+                    args,
+                } => {
+                    let a: Vec<&str> = args.iter().map(|t| t.text.as_str()).collect();
+                    elseargs::bang_only_source(&sc.text, &a, outlet)
+                }
+                ItemKind::Msg { atoms } => {
+                    atoms.len() == 1 && atoms[0].kind == Kind::Symbol && atoms[0].text == "bang"
+                }
+                _ => false,
+            };
+            if !bangs {
+                self.err(
+                    f,
+                    r.atoms[4].start,
+                    "else-canvas-edit-input",
+                    format!(
+                        "`{}` gets messages from outlet {} of `{}`: pdlang lowers ELSE's `canvas.edit` only for a \
+                         bang into it (from `loadbang`, `lb`, `loadbanger`, `bng`, a `trigger` bang outlet or a \
+                         `bang` message box); ELSE's canvas.edit.c has no method for anything else",
+                        class,
+                        outlet,
+                        item_text(f, s)
+                    ),
+                );
+                ok = false;
+            }
+        }
+        if !ok {
+            return None;
+        }
+        Some(elsevar::canvas_edit_replacement(&text(2), &text(3)))
     }
 
     /// hvcc's library abstraction `class` looks `fall` up outside its own dir, i.e. in the
@@ -4472,6 +4618,10 @@ mod elseargs_tests;
 /// ELSE's `default` lowered at expansion ([`elsedefault`]).
 #[cfg(test)]
 mod elsedefault_tests;
+
+/// ELSE's `var` and `canvas.edit` lowered at expansion ([`elsevar`]).
+#[cfg(test)]
+mod elsevar_tests;
 
 /// The `-I <dir>` abstraction folders per mode.
 #[cfg(test)]
