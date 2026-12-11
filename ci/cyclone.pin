@@ -1,4 +1,4 @@
 # The tree of the cyclone externals repo (pdlang-cyclone) this pdlang tree is tested with: `git rev-parse HEAD^{tree}` of
 # its checkout, which a merge commit leaves unchanged. `ci/run.sh cyclone-ext` fails when the files of the
 # PDLANG_CYCLONE_SRC mount make another tree. A change to the repo moves this line in the same cycle.
-be9bed9c25c46f7b7432c0e5f3b58e8e45522520
+042e9ff0e1cc33f5268a1e84c07a45ef05d4db0f
