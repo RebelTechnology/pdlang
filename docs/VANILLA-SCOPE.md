@@ -76,6 +76,11 @@ in-scope rows have a rule of their own:
   makes them: `tests/cases/fudi.mk`); the run-time queue refuses both by name (a list whose length is a run-time
   message's text length), and hvcc mode refuses them as hvcc does (docs/DESIGN-control-runtime.md, "fudiformat /
   fudiparse").
+- Control: `oscformat` and `oscparse` are lowered in libpd and pdlang mode on the static loadbang schedule and the
+  timed path, where their input is known at compile time (the packet's bytes, the address parts and values, Pd's
+  posts included, as libpd makes them: `tests/cases/oscpkt.mk`); the run-time queue refuses both by name (a list
+  whose length is a run-time packet's), and hvcc mode refuses them as hvcc does (docs/DESIGN-control-runtime.md,
+  "oscformat / oscparse").
 - Signal: `fft~` `ifft~` `rfft~` `rifft~` and `framp~` are lowered in libpd and pdlang mode as block units over the
   root's 64-point tick, refused in hvcc mode: `docs/DESIGN-block-unit.md`, `docs/DESIGN-compat.md` `fft-float`.
 

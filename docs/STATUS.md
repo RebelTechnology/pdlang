@@ -191,6 +191,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makefilename` | symbol formatting (finite inputs) | subset | pd only | pd only |
 | `fudiformat` | a message as its FUDI text's bytes (static schedule, timed path) | subset | pd only | pd only |
 | `fudiparse` | FUDI text bytes as messages (static schedule, timed path) | subset | pd only | pd only |
+| `oscformat` | a list as an OSC message's bytes; `set`, `format` (static schedule, timed path) | subset | pd only | pd only |
+| `oscparse` | OSC message / bundle bytes as address parts and values (static schedule, timed path) | subset | pd only | pd only |
 | `soundfiler` | `soundfiler read` at load, by the host (`pdlang_host_load`) or embedded (`--embed-file`, `-fembed-files`) | subset | pd only | pd only |
 | `tabhead` | table I/O | none | — | — |
 | `makenote` `stripnote` | MIDI note helpers | subset | trace | trace |
@@ -618,6 +620,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `trace` in libpd / pdlang mode: its count inlet connected in a patch with a `set-tracing` message (Pd's backtrace) | refused |
 | `fudiformat` / `fudiparse` as Pd's x_misc.c at load: bytes, messages, escapes, Pd's dollar and no-method posts | PASS |
 | `fudiformat` / `fudiparse` on the run-time queue (a run-time-length list) | refused |
+| `oscformat` / `oscparse` as Pd's x_misc.c at load: address, `f i s b` types, `set` / `format`, `-n`, bundles, Pd's posts | PASS |
+| `oscformat` / `oscparse` on the run-time queue (a run-time-length list); a bad creation `-f`; a read past the list | refused |
 | `print` at load as Pd's: a symbol after a message's first atom quoted as `atom_string` quotes it (`;` `,` `\` space) | PASS |
 | `stripnote` stores a list's velocity, 0 too (atoms past the second ignored) | PASS |
 | `clip` as Pd's: args 0 0, `lo > f ? lo : (hi < f ? hi : f)` (lo > hi, NaN, zero's sign), a bang re-sends f, a list sets lo / hi | PASS |
