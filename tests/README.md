@@ -648,6 +648,35 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
 `ci/run.sh tests` (`bash ci/gate.sh tests`), a leg of the full gate, runs `validate check` with the gate's pdlang,
 building in `$SCRATCH_DIR`.
 
+## Timing the suite
+
+The leg prints `tests step wall times: extlib <s> s, validate check <s> s` before its `tests wall time:` line. Host
+load moves both (one tree's runs measured 920 to 1620 s on a 16-CPU host under other agents' load): compare two
+commits only in runs made back to back on one host, and compare CPU time where the load differs. Each sub-make
+(`extlib`, `validate`, `check`, and the restart after it remakes `derived.mk`) parses `rules.mk`, which runs
+`tools/cases.py` three times and adds about 10 to 15 s of make's own work over the rows' rules. That is most of the
+leg's serial part: about 45 s of the extlib step (its parse and restart about 32 s, `tools/extlib.sh` about 11 s),
+about 30 s of `validate` and the check parse before the first row, 2 s of report after the last; the rows run `-j`.
+
+Each recipe line's wall and CPU time comes from a make `SHELL` wrapper; make passes the target and its first
+prerequisite through `.SHELLFLAGS`, and the sub-makes take both from the command line:
+
+```sh
+#!/bin/bash
+# tshell.sh: run as `tshell.sh <target>@@<prerequisite> -c <line>`; one line per recipe line to $TSHELL_LOG
+t=$1; shift; s=$EPOCHREALTIME
+/bin/sh "$@"; rc=$?; e=$EPOCHREALTIME
+read -ra st < /proc/$$/stat    # fields 16-17: the waited-for children's user and system ticks
+printf '%s\t%s\t%s\t%s\t%s\n' "$t" "$s" "$e" "$rc" "$(( st[15] + st[16] ))" >> "$TSHELL_LOG"
+exit $rc
+```
+
+`TSHELL_LOG=$SCRATCH_DIR/recipes.tsv make -C tests validate check ... SHELL=$SCRATCH_DIR/tshell.sh
+'.SHELLFLAGS=$@@@$< -c'` (in the image: bash 5's `EPOCHREALTIME`) writes it; a line whose target is empty is a
+`$(shell ...)` of a parse. A row's family is the folder of its patch (`patches/<family>/<patch>.pd`, from the target
+`<patch>-<mode>[.out]` or `golden/<dir>/<patch>.out`). The wrapper adds a bash start to each of the leg's about
+120,000 recipe lines.
+
 ## Running another repository's rows
 
 The suite reads its inputs at five locations, make variables a run may set (`tests/Makefile`, `rules.mk`), each an

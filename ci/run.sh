@@ -595,9 +595,12 @@ pdcheck () {
 # rendered from the same inputs (GOLDEN_CACHE, tests/README.md "Golden cache"), and the log has a `golden: <n>
 # rendered, <m> from cache` line. The OWL map (inexact_map, from $PDLANG_OWLPROG_SRC) is the inexact probes'
 # OWL_HOSTMATH; without OwlProgram the leg says so and passes none, so their -fmathowl / -fsingleowl rows fail.
-# The `tests wall time:` line covers every step; the `tests steps:` line before it splits it into the extlib step
-# and the validate check step (each sub-make's parse of tests/rules.mk, its tools/cases.py calls included, counts
-# in its step), so a change in the leg's time can be put on a step from one log.
+# The `tests wall time:` line covers every step; the `tests step wall times:` line before it (kept in the gate
+# summary, ci/logsum.py WALL) splits it into the extlib step and the validate check step (each sub-make's parse of
+# tests/rules.mk, its tools/cases.py calls included, counts in its step), so a change in the leg's time can be put
+# on a step from one log. Host load moves these times: compare two commits only in runs made back to back on one
+# host. A per-recipe timing of the suite (each recipe line's wall and CPU time) is a make SHELL wrapper:
+# tests/README.md "Timing the suite".
 tests_run () {  # $1 = pdlang binary
   local bin="$1" t0 t1 t2 rc b="$SCRATCH_DIR/pdlang_tests" g="$SCRATCH_DIR/pdlang_tests_golden"
   t0=$(date +%s)
@@ -630,7 +633,7 @@ tests_run () {  # $1 = pdlang binary
   rc=$?
   t2=$(( $(date +%s) - t2 ))
   grep -E "^(validate|check|golden|FAIL|MISSING|ERROR|NOTE)[: ]" "$b.log"
-  echo "tests steps: extlib $t1 s, validate check $t2 s"
+  echo "tests step wall times: extlib $t1 s, validate check $t2 s"
   echo "tests wall time: $(( $(date +%s) - t0 )) s"
   [ $rc -eq 0 ] || { tail -n 5 "$b.log"; fail "tests: make -C tests validate check failed (rc=$rc, $b.log)"; }
   grep -qE "^check: [0-9]+ passed, 0 failed, 0 missing" "$b.log" || fail "tests: no clean check total line ($b.log)"
