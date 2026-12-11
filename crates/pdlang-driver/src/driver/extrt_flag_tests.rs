@@ -236,3 +236,74 @@ fn fextrt_bad_value_is_a_usage_error() {
     );
     assert!(obj.is_empty());
 }
+
+/// LLVM's `-min-jump-table-entries` at its default, as in a process that has emitted no wasm32 object.
+fn llvm_default_jump_tables() {
+    let args = [c"pdlang", c"-min-jump-table-entries=4"];
+    let argv: Vec<*const std::ffi::c_char> = args.iter().map(|a| a.as_ptr()).collect();
+    // SAFETY: argv holds NUL-terminated strings that outlive the call, and LLVM keeps no pointer to them.
+    unsafe {
+        inkwell::llvm_sys::support::LLVMParseCommandLineOptions(
+            argv.len() as i32,
+            argv.as_ptr(),
+            c"".as_ptr(),
+        )
+    };
+}
+
+/// p250's native and thumbv7em objects, with and without the runtime, are the bytes of a process that has emitted no
+/// wasm32 object while other compiles of this process emit wasm32 objects, and after they did: the wasm32 backend
+/// sets LLVM's process-wide `-min-jump-table-entries` to 2, which turned `pdlang_block_info`'s switch of two cases
+/// into a jump table (`compile::codegen_scope`).
+#[test]
+#[ignore = "the driver's own TargetMachines (`stamp`) run outside compile::codegen_scope"]
+fn p250s_objects_do_not_depend_on_wasm32_compiles_in_the_process() {
+    const FLAGS: [&[&str]; 4] = [
+        &[],
+        &["-fextrt=external"],
+        &["--target=thumbv7em-none-eabihf"],
+        &["--target=thumbv7em-none-eabihf", "-fextrt=external"],
+    ];
+    let d = Dir::new("det");
+    let all = |tag: &str| -> Vec<Vec<u8>> {
+        FLAGS
+            .iter()
+            .enumerate()
+            .map(|(k, f)| {
+                let (rc, err, obj) = compile(P250, &d.p(&format!("{}{}.o", tag, k)), f);
+                assert_eq!((rc, err.as_str()), (0, ""), "{:?}", f);
+                obj
+            })
+            .collect()
+    };
+    llvm_default_jump_tables();
+    let alone = all("a");
+    let wasm = |k: usize| {
+        let (rc, err, obj) = compile(P250, &d.p(&format!("w{}.o", k)), &["--target=wasm32"]);
+        assert_eq!((rc, err.as_str()), (0, ""));
+        assert!(!obj.is_empty());
+    };
+    let during: Vec<Vec<Vec<u8>>> = std::thread::scope(|s| {
+        let w = s.spawn(|| (0..6).for_each(wasm));
+        let objs = (0..3).map(|k| all(&format!("d{}_", k))).collect();
+        w.join().unwrap();
+        objs
+    });
+    let after = all("z");
+    let runs = during
+        .iter()
+        .map(|o| ("while", o))
+        .chain([("after", &after)]);
+    for (when, objs) in runs {
+        for (k, f) in FLAGS.iter().enumerate() {
+            assert!(
+                objs[k] == alone[k],
+                "{} wasm32 compiles, {:?}: {} B, alone {} B",
+                when,
+                f,
+                objs[k].len(),
+                alone[k].len()
+            );
+        }
+    }
+}
