@@ -318,3 +318,34 @@ fn hvcc_mode_keeps_the_boxes() {
     assert!(n.contains(&"else/var a".to_string()), "{:?}", n);
     assert!(n.contains(&"else/canvas.edit".to_string()), "{:?}", n);
 }
+
+/// `canvas.setname` is ELSE's as `else/canvas.setname` always, bare only with an ELSE descriptor loaded; the loader
+/// keeps the box, its `$0` name resolved, for the control layer.
+#[test]
+fn canvas_setname_class_spellings_and_the_box_kept() {
+    assert!(elsevar::is_canvas_setname_class("else/canvas.setname"));
+    assert!(!elsevar::is_canvas_setname_class("canvas.setname"));
+    assert!(!elsevar::is_canvas_setname_class("else/canvas.edit"));
+    assert!(elseargs::with_ext_libraries(vec!["else".into()], || {
+        elsevar::is_canvas_setname_class("canvas.setname")
+    }));
+    assert!(!elseargs::with_ext_libraries(
+        vec!["cyclone".into()],
+        || elsevar::is_canvas_setname_class("canvas.setname")
+    ));
+    let d = dir(
+        "setname",
+        &[(
+            "root.pd",
+            &format!("{C}#X obj 0 0 else/canvas.setname \\$0-cnv 2;\n"),
+        )],
+    );
+    for m in PD_MODES {
+        let n = names(&ok(&d, m));
+        assert!(
+            n.contains(&"else/canvas.setname 1001-cnv 2".to_string()),
+            "{:?}",
+            n
+        );
+    }
+}

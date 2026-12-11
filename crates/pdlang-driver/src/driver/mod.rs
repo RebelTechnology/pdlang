@@ -969,7 +969,8 @@ fn box_at(tree: &PdFile, ordinal: usize, canvas: usize, x: Option<f64>, y: Optio
 /// (`else/args`, ..., or the bare name with an ELSE descriptor loaded), which the loader replaces with vanilla boxes
 /// (`pdtree::elseargs`, `pdtree::elsedefault`, `pdtree::elsevar`, `pdtree::elsenames`), ELSE's `dollsym`, which
 /// the loader rewrites with its canvas environment for the control layer (`pdtree::elsedollsym`), ELSE's `format`,
-/// which the control layer lowers (`pdtree::elseformat`), and ELSE's `sr~`,
+/// which the control layer lowers (`pdtree::elseformat`), ELSE's `canvas.setname`, whose name the control layer
+/// reads as a canvas's (`pdtree::elsevar::is_canvas_setname_class`), and ELSE's `sr~`,
 /// `nyquist~`, `message` and `click`, spelt the same way, which the desugaring replaces or drops
 /// (`pdtree::elseargs::else_init_class`).
 ///
@@ -999,6 +1000,7 @@ fn class_diagnostics(
                 || pdtree::elsedefault::is_default_class(&u.class)
                 || pdtree::elsevar::is_var_class(&u.class)
                 || pdtree::elsevar::is_canvas_edit_class(&u.class)
+                || pdtree::elsevar::is_canvas_setname_class(&u.class)
                 || pdtree::elsenames::is_receiver_class(&u.class)
                 || pdtree::elsenames::is_sender_class(&u.class)
                 || pdtree::elsedollsym::is_dollsym_class(&u.class)

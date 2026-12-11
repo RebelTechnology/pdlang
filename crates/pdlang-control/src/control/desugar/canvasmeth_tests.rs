@@ -307,3 +307,215 @@ fn click_is_left_to_else_clicks_refusal() {
         assert!(w.is_empty(), "{mode:?} {w:?}");
     }
 }
+
+/// `[loadbang]` into each of `msgs` (message boxes, nodes 1..), each of `sends` fed by the message box above it,
+/// then `[<setname>]` (`setname`: its class and arguments) and `osc~ -> dac~`.
+fn setname_patch(setname: &str, msgs: &[(&str, bool)]) -> String {
+    let mut s = String::from("#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n");
+    let mut wires = Vec::new();
+    let mut i = 1;
+    for (m, send) in msgs {
+        s += &format!("#X msg 20 50 {m};\n");
+        wires.push((0, i));
+        if *send {
+            s += "#X obj 20 80 s cnv;\n";
+            wires.push((i, i + 1));
+            i += 1;
+        }
+        i += 1;
+    }
+    s += &format!("#X obj 300 20 {setname};\n#X obj 20 260 osc~ 440;\n#X obj 20 290 dac~;\n");
+    wires.push((i + 1, i + 2));
+    for (a, b) in wires {
+        s += &format!("#X connect {a} 0 {b} 0;\n");
+    }
+    s
+}
+
+/// The node of class `else/canvas.setname` or `canvas.setname` in `p`, if any.
+fn setname_node(p: &Patch) -> Option<&Node> {
+    p.nodes.iter().find(|n| n.name.ends_with("canvas.setname"))
+}
+
+/// The GUI methods sent to a `canvas.setname` name, from a `;` part and through an `[s]`, are dropped with one
+/// warning each at the message box; the box is removed (a comment at its index) and the patch passes the class
+/// check.
+#[test]
+fn the_gui_methods_to_a_canvas_setname_name_are_dropped() {
+    let methods = [
+        "dirty 1",
+        "vis 0",
+        "goprect 51 100 60 40",
+        "donecanvasdialog 1 -1 3 0 -1 1 1 60 40 150 150",
+    ];
+    for send in [false, true] {
+        let msgs: Vec<String> = methods
+            .iter()
+            .map(|m| {
+                if send {
+                    m.to_string()
+                } else {
+                    format!("\\; cnv {m}")
+                }
+            })
+            .collect();
+        let msgs: Vec<(&str, bool)> = msgs.iter().map(|m| (m.as_str(), send)).collect();
+        let src = setname_patch("else/canvas.setname cnv 1", &msgs);
+        for mode in MODES {
+            let (p, q, w) = run(&src, mode);
+            let got: Vec<(&str, Option<usize>, String)> =
+                w.iter().map(|w| (w.name, w.node, w.text.clone())).collect();
+            let step = if send { 2 } else { 1 };
+            let want: Vec<(&str, Option<usize>, String)> = methods
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    let at = 1 + i * step;
+                    (
+                        warn::CANVAS_GUI_METHOD,
+                        Some(at),
+                        format!(
+                            "control: `msg` (node {at}): `{}` to the canvas name `cnv` dropped: a canvas's GUI \
+                             method, which changes only the canvas's window or saved state, and a headless device \
+                             has no window",
+                            m.split(' ').next().unwrap()
+                        ),
+                    )
+                })
+                .collect();
+            assert_eq!(got, want, "{mode:?} send={send}");
+            let g = setname_node(&p).expect("the box").index;
+            let n = q.node(g).expect("its index kept");
+            assert_eq!(
+                (&n.kind, n.name.as_str()),
+                (&NodeKind::Placeholder, "text"),
+                "{mode:?}"
+            );
+            assert_eq!(q.edges, p.edges, "{mode:?}");
+            let d = warn::collect(|| desugar_gui(&p));
+            assert!(
+                !d.1.iter().any(|w| w.name == warn::DROPPED_BOX),
+                "{mode:?} {:?}",
+                d.1
+            );
+            check_lowered_classes_env(&d.0, false, false)
+                .unwrap_or_else(|e| panic!("{mode:?}: {e}"));
+        }
+    }
+}
+
+/// `obj`, `connect`, `clear` and a selector the canvas has no method for, sent to a `canvas.setname` name, are
+/// refused by name, one error per box; a nameless `canvas.setname` binds nothing, its box removed.
+#[test]
+fn every_other_message_to_a_canvas_setname_name_is_refused() {
+    let cases = [
+        (
+            "obj 10 10 f",
+            "obj",
+            "an editing method: dynamic patching changes the canvas the compile has built",
+        ),
+        (
+            "connect 0 0 1 0",
+            "connect",
+            "an editing method: dynamic patching changes the canvas the compile has built",
+        ),
+        (
+            "clear",
+            "clear",
+            "an editing method: dynamic patching changes the canvas the compile has built",
+        ),
+        (
+            "vis_size 10 20",
+            "vis_size",
+            "the canvas has no method for it: Pd posts `canvas: no method for 'vis_size'`",
+        ),
+    ];
+    for (msg, sel, why) in cases {
+        let src = setname_patch(
+            "else/canvas.setname cnv",
+            &[(&format!("\\; cnv {msg}"), false)],
+        );
+        let e = refusal(&src, CompatMode::Libpd);
+        assert!(
+            e.contains(&format!(
+                "control: `msg` (node 1): `{sel}` sent to the canvas name `cnv` ({why}) is not supported in libpd / \
+                 pdlang mode"
+            )),
+            "{e}"
+        );
+        let src = setname_patch("else/canvas.setname cnv", &[(msg, true)]);
+        let e = refusal(&src, CompatMode::Pdlang);
+        assert!(
+            e.contains(&format!(
+                "control: `s` (node 2): `{sel}` from `msg` (node 1) sent to the canvas name `cnv` ({why}) is not \
+                 supported in libpd / pdlang mode"
+            )),
+            "{e}"
+        );
+    }
+    let src = setname_patch("else/canvas.setname", &[("\\; cnv obj 10 10 f", false)]);
+    for mode in MODES {
+        let (p, q, w) = run(&src, mode);
+        assert!(w.is_empty(), "{mode:?} {w:?}");
+        let g = setname_node(&p).expect("the box").index;
+        assert_eq!(q.node(g).map(|n| n.name.as_str()), Some("text"), "{mode:?}");
+        assert_eq!(q.node(1), p.node(1), "{mode:?}");
+    }
+}
+
+/// A `canvas.setname` with a box wired into it (a `name`, `depth` or `mode` message) is refused by name, as is one
+/// named by a float other than 0; a box named 0 binds nothing.
+#[test]
+fn a_wired_or_float_named_canvas_setname_is_refused() {
+    let src = "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 depth 2;\n\
+               #X obj 20 80 else/canvas.setname cnv;\n#X obj 20 260 osc~ 440;\n#X obj 20 290 dac~;\n\
+               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 3 0 4 0;\n";
+    for mode in MODES {
+        let e = refusal(src, mode);
+        assert!(
+            e.contains(
+                "control: `else/canvas.setname` (node 2): `else/canvas.setname` gets messages from `msg` (node 1): \
+                 its `name`, `depth` and `mode` methods re-bind the canvas name while the patch runs, which is not \
+                 supported in libpd / pdlang mode"
+            ),
+            "{mode:?} {e}"
+        );
+    }
+    let src = setname_patch("else/canvas.setname 5", &[("\\; cnv dirty 1", false)]);
+    let e = refusal(&src, CompatMode::Libpd);
+    assert!(
+        e.contains(
+            "`else/canvas.setname` is named by the float 5: the name is a symbol, and Pd cannot create the box"
+        ),
+        "{e}"
+    );
+    let src = setname_patch("else/canvas.setname 0", &[]);
+    let (p, q, _) = run(&src, CompatMode::Libpd);
+    let g = setname_node(&p).expect("the box").index;
+    assert_eq!(q.node(g).map(|n| n.name.as_str()), Some("text"));
+}
+
+/// The bare `canvas.setname` is ELSE's only with an ELSE descriptor loaded; hvcc mode leaves every box and message
+/// as it is.
+#[test]
+fn bare_canvas_setname_needs_else_and_hvcc_mode_is_unchanged() {
+    let src = setname_patch("canvas.setname cnv", &[("\\; cnv dirty 1", false)]);
+    let (p, q, w) = run(&src, CompatMode::Libpd);
+    assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges));
+    assert!(w.is_empty(), "{w:?}");
+    let (p, q, w) = pdlang_front::pdtree::elseargs::with_ext_libraries(vec!["else".into()], || {
+        run(&src, CompatMode::Libpd)
+    });
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(
+        w[0].text
+            .contains("`dirty` to the canvas name `cnv` dropped"),
+        "{w:?}"
+    );
+    let g = setname_node(&p).expect("the box").index;
+    assert_eq!(q.node(g).map(|n| n.name.as_str()), Some("text"));
+    let src = setname_patch("else/canvas.setname cnv", &[("\\; cnv obj 1 1 f", false)]);
+    let (p, q, w) = run(&src, CompatMode::Hvcc);
+    assert_eq!((&q.nodes, &q.edges), (&p.nodes, &p.edges));
+    assert!(w.is_empty(), "{w:?}");
+}
