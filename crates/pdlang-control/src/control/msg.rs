@@ -189,8 +189,8 @@ pub(super) fn plain_symbol(t: &str) -> bool {
 
 /// A symbol whose every `\$` is followed by a number and which is otherwise a [`plain_symbol`]: in the pd modes,
 /// the load leaves a dollar past the canvas's arguments inside a longer atom as written (Pd's
-/// `binbuf_expanddollsym`, so a root `[s \$1-stop]` is the name `$1-stop`); hvcc mode has replaced every such
-/// dollar by then. Used as a send / receive name, it only has to equal the same text elsewhere in the patch.
+/// `binbuf_expanddollsym`, so `[s \$1-\$2]` in an abstraction given one argument `a` is the name `a-$2`); hvcc mode
+/// has replaced every such dollar by then. As a send / receive name its [`bus_key`] reads each `\$` as `$`.
 pub(super) fn kept_dollar_symbol(t: &str) -> bool {
     let mut parts = t.split("\\$");
     let head = parts.next().unwrap_or_default();
