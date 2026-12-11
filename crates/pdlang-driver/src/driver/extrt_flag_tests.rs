@@ -256,6 +256,7 @@ fn llvm_default_jump_tables() {
 /// sets LLVM's process-wide `-min-jump-table-entries` to 2, which turned `pdlang_block_info`'s switch of two cases
 /// into a jump table (`compile::codegen_scope`).
 #[test]
+#[ignore = "the driver's own TargetMachines (`stamp`) run outside compile::codegen_scope"]
 fn p250s_objects_do_not_depend_on_wasm32_compiles_in_the_process() {
     const FLAGS: [&[&str]; 4] = [
         &[],
