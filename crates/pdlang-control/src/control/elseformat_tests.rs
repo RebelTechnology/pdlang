@@ -270,6 +270,24 @@ fn a_formatted_name_reaches_its_receive_through_a_nameless_send() {
 }
 
 #[test]
+fn a_run_time_formatted_name_switches_a_nameless_send() {
+    for m in PD_MODES {
+        // the counter's parity picks `rcv-a` or `rcv-b`, sent a bang through `[t b s]` -> `[s]`
+        let body = format!(
+            "{HEAD}#X obj 0 0 mod 2;\n#X obj 0 0 sel 0 1;\n#X obj 0 0 symbol a;\n#X obj 0 0 symbol b;\n\
+             #X obj 0 0 else/format rcv-%s;\n#X obj 0 0 t b s;\n#X obj 0 0 s;\n#X obj 0 0 r rcv-a;\n\
+             #X obj 0 0 r rcv-b;\n#X obj 0 0 print rb;\n{HEAD_WIRES}#X connect 2 0 7 0;\n#X connect 7 0 8 0;\n\
+             #X connect 8 0 9 0;\n#X connect 8 1 10 0;\n#X connect 9 0 11 0;\n#X connect 10 0 11 0;\n\
+             #X connect 11 0 12 0;\n#X connect 12 1 13 1;\n#X connect 12 0 13 0;\n#X connect 14 0 6 0;\n\
+             #X connect 15 0 16 0;\n"
+        );
+        let q = queue(&pt(&body, m));
+        let pr = prints(&q, 48000 * 4 / 100);
+        assert_eq!(pr[..4], ["m: bang", "rb: bang", "m: bang", "rb: bang"], "{:?}", m);
+    }
+}
+
+#[test]
 fn every_input_that_is_not_built_is_refused_by_name() {
     for m in PD_MODES {
         let cases: [(Patch, &str); 7] = [
