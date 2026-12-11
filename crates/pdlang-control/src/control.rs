@@ -122,6 +122,7 @@ pub(crate) use desugar::{
 #[cfg(test)]
 pub(crate) use desugar::{lower_pd_sends, symbol_led_msg, BF5_SIG_BINOPS, PD_VALUE_RENAME_REFUSAL};
 mod dollsym;
+mod elseformat;
 pub use dollsym::{dollsym_atom, pd_dollsym_matches, pd_realize_dollsym};
 mod msg;
 #[cfg(test)]

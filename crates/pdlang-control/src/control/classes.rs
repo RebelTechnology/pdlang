@@ -1429,6 +1429,10 @@ pub(crate) fn check_node_class(
         if super::dollsym::is_else_dollsym(n) && patch.compat.follows_pd() {
             return Ok(());
         }
+        // And ELSE's `format` (elseformat.rs refuses each format and input it does not build by name).
+        if super::elseformat::is_else_format(n) && patch.compat.follows_pd() {
+            return Ok(());
+        }
         // And `makefilename` over finite input sets (symvals/makefilename.rs refuses each input it does not build
         // by name); hvcc mode keeps the class refused.
         if super::symvals::makefilename::is_pd_mkfn_box(n) && patch.compat.follows_pd() {

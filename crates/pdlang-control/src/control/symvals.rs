@@ -1268,6 +1268,8 @@ impl<'a> QSim<'a> {
             || makefilename::is_pd_mkfn_box(n)
             // ELSE's `dollsym` realises a run-time symbol over its id's finite set (dollsym.rs)
             || super::dollsym::is_else_dollsym(n)
+            // ELSE's `format` formats a run-time symbol into `%s` over its id's finite set (elseformat.rs)
+            || super::elseformat::is_else_format(n)
             // a control table box's `set <id>` (its table-name switch, `QSim::pd_tab_set_rt`)
             || (inlet == 0
                 && n.kind == NodeKind::Object
@@ -1562,6 +1564,7 @@ pub(crate) fn pd_name_ids(p: &super::Patch) -> bool {
             text::text_rt_name_inlet(p, n).is_some()
                 || super::dollsym::pd_dollsym_arg_box(p, n)
                 || super::dollsym::is_else_dollsym(n)
+                || super::elseformat::is_else_format(n)
         })
 }
 
