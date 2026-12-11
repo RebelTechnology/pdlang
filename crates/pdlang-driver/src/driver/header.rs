@@ -21,9 +21,10 @@
 //!   place a new ABI symbol is documented for C), never a silent omission.
 //!
 //! A patch's C externals stay per patch: the module imports the externals runtime's `pdlang_ext_*` entry
-//! points and each class's `<class>_setup`, which the library `externals/build.sh` builds defines
-//! (`EXT_IMPORTS`); only a patch with externals links that library. The per-patch header names
-//! the classes, their setup symbols and that library in a comment block and declares the
+//! points (`EXT_IMPORTS`), which the runtime the object carries defines (`libpdlang_extrt.a` for an
+//! object built with `-fextrt=external`), and each class's `<class>_setup`, which the class library
+//! `externals/build.sh` builds defines; only a patch with externals links a class library. The per-patch header names
+//! the classes, their setup symbols and the libraries in a comment block and declares the
 //! imports, then the entry points the object defines for the host (`EXT_HOST_ENTRIES`, prefixed: the
 //! print hook of `pdlang_init`'s posts and the failure tests, each taking the ctx); a patch without
 //! externals gets none of it. The
@@ -692,12 +693,13 @@ fn ext_block(
             )),
         }
     }
+    let t = ext_build_target(triple);
     h.push_str(&format!(
-        " * The object defines neither the externals runtime's entry points nor the classes: link libpdlang_ext.a after it. `sh externals/build.sh {} <outdir>`\n * builds that library for this object's target from the runtime and the C of the built-in classes (docs/USER-GUIDE.md, \"C externals\").\n",
-        ext_build_target(triple)
+        " * The object carries the externals runtime but not the classes: link the class libraries after it, libpdlang_ext.a for the\n * built-in classes, which `sh externals/build.sh {} <outdir>` builds for this object's target from their C (docs/USER-GUIDE.md,\n * \"C externals\"). An object built with -fextrt=external imports the runtime instead: link libpdlang_extrt.a after the\n * class libraries too (`sh externals/build.sh {} <outdir> --extrt-only`).\n",
+        t, t
     ));
     if setups.iter().any(|s| loaded(s)) {
-        h.push_str(" * A class loaded from --ext-path is not in that library: link its own C too (the library named above, built by that\n * library, or its source compiled with -DPD and -I externals/include; docs/USER-GUIDE.md, \"Your own external\").\n");
+        h.push_str(" * A class loaded from --ext-path is not in libpdlang_ext.a: link its own C too (the library named above, built by that\n * library, or its source compiled with -DPD and -I externals/include; docs/USER-GUIDE.md, \"Your own external\").\n");
     }
     h.push_str(" * Each ctx keeps the runtime's state in its own externals block, so ctxs of this and other patches run in one process,\n * one call at a time per ctx (docs/STATE-ABI.md, lifetime rule 5). */\n\n");
     if let Some((index, counts)) = block {
@@ -727,7 +729,7 @@ fn ext_block(
         ));
     }
     h.push_str(
-        "#include <stddef.h>\n\n/* libpdlang_ext.a defines these: the object calls them. */\n\n",
+        "#include <stddef.h>\n\n/* The externals runtime's entry points the object calls: the runtime it carries defines them (libpdlang_extrt.a for an\n * object built with -fextrt=external). */\n\n",
     );
     for e in imports {
         h.push_str(&format!("/* {} */\n{}\n\n", e.2, e.1));

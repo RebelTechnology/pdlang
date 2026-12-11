@@ -56,7 +56,7 @@ fn a_loaded_descriptor_lowers_its_class_and_the_header_names_its_setup_and_libra
             );
             assert!(
                 h.contains(
-                    "A class loaded from --ext-path is not in that library: link its own C too"
+                    "A class loaded from --ext-path is not in libpdlang_ext.a: link its own C too"
                 ),
                 "{}",
                 h

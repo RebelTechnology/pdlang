@@ -880,14 +880,16 @@ outlets), `scale~` and `trapezoid~`, and the four whose main inlet has a float m
 `crates/pdlang-codegen/src/lower/unit/ext.rs`) is a unit whose body
 is the external's own `perform` routine, run by the externals runtime `externals/extrt/extrt.c`. Its `unit<K>_in<E>` / `unit<K>_out<P>`
 vectors are the ones above; the cut, the levels, the taps and the rules of the list above (calls of any length, host messages at
-the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module defines no
-runtime code: it imports these symbols, which the host links from `extrt.c` and the external's C (a user builds both into
-`libpdlang_ext.a` with `externals/build.sh`; `docs/USER-GUIDE.md` "C externals" has the link line per target, and `-emit-header`
-names the library; the tests build them themselves, `tests/tools/render.sh`):
+the tick start, the DSP-loop refusal) apply unchanged. hvcc mode keeps refusing the class. The compiled module calls these
+symbols; the object pdlang writes carries the runtime that defines them (`extrt.c`, each definition in a COMDAT group of
+its own), and the host links the external's C (a user builds it into `libpdlang_ext.a` with `externals/build.sh`, classes
+only; an object built with `-fextrt=external` imports the runtime and also links `build.sh --extrt-only`'s
+`libpdlang_extrt.a`; `docs/USER-GUIDE.md` "C externals" has the link line per target, and `-emit-header` names the
+library; the tests build the classes themselves, `tests/tools/render.sh`):
 
 | Import | Called | With |
 |---|---|---|
-| `pdlang_extrt_abi_3(void)` | in `pdlang_init`, first | no argument, and it does nothing: its name is the runtime's entry-point ABI version (`EXTRT_ABI`, 3), which only a runtime of this version defines, so a host that links a runtime of another version fails the link with `undefined reference to pdlang_extrt_abi_3` (a patch without externals references none) |
+| `pdlang_extrt_abi_3(void)` | in `pdlang_init`, first | no argument, and it does nothing: its name is the runtime's entry-point ABI version (`EXTRT_ABI`, 3), which only a runtime of this version defines: the runtime the object carries, or for an object built with `-fextrt=external` the `libpdlang_extrt.a` the host links, where one of another version fails the link with `undefined reference to pdlang_extrt_abi_3` (a patch without externals references none) |
 | `int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx)` | in `pdlang_init` (`pdlang_init_blocks`), after `pdlang_extrt_abi_3` | the ctx's `externals` block, its size, the counts it is laid out for (a constant of the module), the ctx's sample rate and the ctx (block 0; the key of its print hook, NULL in the render ABI): a fresh runtime whose state is in that block, 64-sample blocks, its heap table for the instance heaps below 1 KiB (the count `heap_bytes`) |
 | `pdlang_ext_setup(void *block, void (*)(void))` | in `pdlang_init`, once per class, in the order the instances first use them | the class's setup function (`lrshift_tilde_setup`, `bob_tilde_setup`, `delta_tilde_setup`, ...), also an import |
 | `void pdlang_ext_heap(void *block, void *mem, unsigned bytes)` | in `pdlang_init`, right before the `pdlang_ext_new_floats` of each box whose descriptor allocates (`heap_ctor` for its arguments plus `heap_msg` above 0: `choice` 16 + 16,384, ELSE's `comb.rev~` 768,080, cyclone's `scale` 48) | the box's own heap, rounded up to 16: every allocation of its constructor, methods, `dsp` and `perform` comes from it and no other box's reaches it, so a message that would grow it past its descriptor's cap is dropped (`docs/DESIGN-compat.md` `ext-heap-cap`); `mem` its heap block (`externals <class> <k> heap`, below) for a heap of 1 KiB or more, else NULL, the next `bytes` of the `externals` block's heap table. A box with no heap gets no call and allocates nothing |

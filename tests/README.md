@@ -301,8 +301,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     `make validate` fails on another CPU and on a patch with no `-hvcc` row against its hvcc golden.
   - `EXT_LIB.<patch> := 1`: a patch with C externals (`cases/externals.mk`'s `pextlib_*`) whose `-pdlang` row also
     derives three rows no row file writes, each linked with the C externals library a user links,
-    `externals/build.sh native|wasm32|arm <outdir>` (`libpdlang_ext.a`: the runtime and every built-in class; for a patch
-    with an `ORACLE_C` argument, a library of those classes and the runtime alone: "Running another repository's rows"),
+    `externals/build.sh native|wasm32|arm <outdir>` (`libpdlang_ext.a`: every built-in class and no runtime, which the
+    object carries; for a patch with an `ORACLE_C` argument, a library of those classes alone: "Running another
+    repository's rows"),
     in place of the classes `tools/render.sh` builds for a native row (`tools/cases.py` `ext_lib_rows`, their rules in
     `$BUILD/derived.mk`). The three libraries are built once a run into `$BUILD/extlib/<target>/` (`rules.mk`), an
     order-only prerequisite of the rows' outputs, and again when a file of `externals/` they are built from changes.
@@ -319,10 +320,11 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     patch with a `bob~` box (libpd.a builds its filter with `-O3 -ffast-math`, which moves its last bits: its
     `-extlib` row could not be exact); its summary counts the rows, and `ROWS='%-extlib*'` selects them.
     `make extlib` (no `PDLANG` needed; `ci/run.sh`'s tests leg runs it before `validate check`) builds the same three
-    libraries in `$BUILD/extlib/` and checks what judges no row (`tools/extlib.sh`): `externals/build.sh classes`
-    equals the descriptors of `externals/descriptors/`; each library holds the runtime and every class; the runtime's own
-    formatter equals `vsnprintf` (`externals/test_extrt_fmt.c`); the arm library references no stdio, heap or
-    syscall symbol (`arm-none-eabi-nm -u`); the arm `extrt.o` defines no `extrt_state` and its `.bss` sections sum
+    libraries in `$BUILD/extlib/` and the runtime alone (`externals/build.sh --extrt-only`) in `$BUILD/extrt/`, and
+    checks what judges no row (`tools/extlib.sh`): `externals/build.sh classes` equals the descriptors of
+    `externals/descriptors/`; each library holds every class and no runtime (no `extrt.o` member, no `gensym`); the
+    runtime's own formatter equals `vsnprintf` (`externals/test_extrt_fmt.c`); the arm library and runtime reference no
+    stdio, heap or syscall symbol (`arm-none-eabi-nm -u`); the arm `extrt.o` defines no `extrt_state` and its `.bss` sections sum
     to under 2,048 bytes (`arm-none-eabi-size -A`, printed as `extlib: arm extrt.o: .bss <n> B (...)`: the runtime's
     state is the patch's `externals` block); `externals/build.sh --pools-from` is a usage error naming that block; the
     classes fit the symbol table and perform chain a thumbv7em patch's block is laid out for
@@ -330,7 +332,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     sized per patch); and four ctxs of three objects with externals in one process (`externals/test_extrt_two.c`:
     `p250_e_lrshiftbob` under `--symbol-prefix=a_`, `p259g_two_boxes` under `b_`, `p250_e_lrshiftbob` unprefixed twice)
     render, block by block in turn, each bit for bit as its patch alone, a failure of one runtime state counted in that
-    state only. It ends `extlib: <n> passed, 0 failed`.
+    state only, linked with `libpdlang_ext.a` and no runtime library (each object carries the runtime: the program
+    defines `gensym` once, from the objects; one object carrying a runtime of the next ABI version fails the link on a
+    duplicate `gensym`). It ends `extlib: <n> passed, 0 failed`.
   - `WASM_GOLDEN.<patch> := 1`, `FMATH_HOST.<patch> := <check>...` and `HOST_BLOCKS.<name> := <N>...`: the emcc
     golden of a patch's wasm32 row, its `-fmathhost` rows and the host-block rows (below, "Targets", "Maths from the
     host", "Host blocks").
@@ -675,9 +679,8 @@ patches, written by their `scripts/gen_suite.py` into `tests/suite/` (each patch
 `tests/lib` patch's `EXT_LIB` rows, below), and run them with their `make suite` (their README), which the tier runs. An `EXT_LIB` patch with an `ORACLE_C`
 argument links, in place of `libpdlang_ext.a`, a library of its `ORACLE_C` classes (`externals/build.sh <target>
 <dir> --classes`, with its `ORACLE_INC` folders and its `ORACLE_SHARED` sources as `--shared`:
-`$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and the externals runtime alone
-(`externals/build.sh --extrt-only`, `$BUILD/extrt/<target>/libpdlang_extrt.a`), as a user of another library links
-it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
+`$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and no runtime library (the object carries the runtime), as a user
+of another library links it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
 hand, from this tree, with the repository mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE`
 path, `PDLANG_ELSE_SRC` at its `C_ELSE` path, `$WS/pdlang-else`):
 

@@ -75,8 +75,8 @@ runtime reaches only through its current-state pointer (`S` in `externals/extrt/
 the compiler for its boxes, and starts the runtime on it with `pdlang_ext_start_block` (docs/STATE-ABI.md "C externals as
 units"): a ctx module's `pdlang_init` on its ctx's `externals` block (docs/DESIGN-extrt-host.md "E4a, measured": 4,224 B on arm
 for `lrshift~` and `bob~`), a render-ABI module's `pdlang_render`, which has no blocks, on a zero-initialised, 16-aligned array
-of the module of the same size (`ext.block`). The library holds no state and no pool of its own, so one library serves every
-patch of its target, and the RAM a patch pays for the runtime is its block plus the library's fixed storage: on arm the `.bss`
+of the module of the same size (`ext.block`). The runtime holds no state and no pool of its own, so one runtime serves every
+patch of its target, and the RAM a patch pays for the runtime is its block plus the runtime's fixed storage: on arm the `.bss`
 of `extrt.o` is 1,380 B (the setup pool `K` 1,104 B, the state before a start `extrt_refused` 192 B, a dummy canvas 64 B, the
 host's hooks 16 B; `make -C tests extlib` fails at 2,048 B; docs/DESIGN-extrt-host.md "E4b, measured"), against the 144 KiB of
 patch RAM of an OWL2 pedal.
@@ -140,7 +140,7 @@ tests `pdlang_ext_failed(ctx)` and `pdlang_ext_inert(ctx, k)` after it; the obje
 `--symbol-prefix`) over the runtime's `pdlang_extrt_*`, and the header `-emit-header` writes for a patch with externals
 declares them (STATE-ABI.md "C externals as units"). Posts inside a method
 call keep going to that call's hook, the module's (`pdlang_host_print`). `make -C tests extlib` pins it with
-`externals/test_extrt_init.c`: `pdlang_init`'s calls for a `bob~` box on the native library's runtime, started on a block for
+`externals/test_extrt_init.c`: `pdlang_init`'s calls for a `bob~` box on the native runtime (`build.sh --extrt-only`), started on a block for
 `bob~`'s counts, post nothing and fail nothing, and on a block for the same counts with a 128-byte object pool (`bob~` is 176 B)
 post `pdlang: bob~ object pool full (176 bytes requested), call abandoned` to the host's hook and count 1.
 
@@ -807,8 +807,9 @@ build may fold a NaN away); a user's build is `externals/build.sh` (2.9).
 
 ### 2.9 The built library, the header and what linking costs (measured)
 
-`sh externals/build.sh native|wasm32|arm <outdir>` writes `<outdir>/libpdlang_ext.a`: the externals runtime and one object per class of
-`PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS`, all with the harness's `EXT_LINKED_FLAGS` (`-O2`, IEEE) plus
+`sh externals/build.sh native|wasm32|arm <outdir>` writes `<outdir>/libpdlang_ext.a`: one object per class of
+`PD_LOWERED_EXTERNALS` and `PD_LOWERED_CONTROL_EXTERNALS` and no runtime (the patch object carries it;
+`build.sh --extrt-only` writes the runtime alone, `libpdlang_extrt.a`, for an object built with `-fextrt=external`), all with the harness's `EXT_LINKED_FLAGS` (`-O2`, IEEE) plus
 `-ffunction-sections -fdata-sections`, and `<outdir>/classes.txt`. **21 of 21 classes build for each of native, wasm32 and
 arm.** One class did not at first: `phasewrap~` on wasm32 and arm, `error: use of undeclared identifier 'SHARED_LOWOFFSET'`
 (cyclone's `shared.h` names the byte order of a `double` only for Linux, the BSDs and Windows); `build.sh` passes
@@ -1041,8 +1042,8 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   not in `libpdlang_ext.a` (which holds the built-in classes only) and that the user links its own C, and declares its
   setup function apart from the built-in classes'. For a class the library does not build, the user compiles the external's C
   with `-DPD` (as Pd's `extra/makefile.subdir` does; Pd's `loop~.c` defines its class only under it, and
-  `harness/ext_descgen.py` compiles with it too) and `-I externals/include`, and links it before `libpdlang_ext.a`, which
-  holds the runtime (docs/USER-GUIDE.md, "Your own external").
+  `harness/ext_descgen.py` compiles with it too) and `-I externals/include`, and links it beside the object, which
+  carries the runtime the external calls (docs/USER-GUIDE.md, "Your own external").
 - **The test external.** Pd's `extra/loop~/loop~.c`, vendored unmodified as `externals/src/pd/loop~.c` (a PROVENANCE line)
   but in neither `externals/descriptors/` nor `externals/build.sh`; its descriptor is
   `harness/testdata/extpath/descriptors/loop~.desc`, written by `ext_descgen.py --class 'loop~' --setup
@@ -1062,12 +1063,12 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   `scripts/gen_suite.py`) and a Makefile with no cyclone logic. Its targets run in this project's image with `PDLANG=<checkout>` and write only under `O=`: `descriptors`
   (`harness/ext_descgen.py --manifest`, the bring-your-own path over a whole manifest: the 65 descriptors equal
   `externals/descriptors/` byte for byte), `check-descriptors`, `check-lets` (`ext_descgen.py --check --manifest`), `lib
-  TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked beside the runtime alone, `build.sh
-  --extrt-only`), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
+  TARGET=native|wasm32|arm` (`externals/build.sh --classes`: the classes alone, linked after the patch object, which
+  carries the runtime), `check-provenance` and `check`. This tree pins the repo's git tree in `ci/cyclone.pin` and mounts it
   read-only from `PDLANG_CYCLONE_SRC`; the leg `cyclone-ext` (not in `quick` or `full`, which never read the repo) checks the
   pin, runs `make check`, the arm pool checks and the repo's `make suite`: its family through `make -C tests validate
   check` with `--ext-path=<repo>/descriptors` and the repo's C, the `tests/lib` patches also linked with a library of their
-  classes and the runtime alone (`ci/README.md`). The leg is one for every externals library repo (`ci/run.sh`'s `ext_lib`,
+  classes alone and no runtime library (`ci/README.md`). The leg is one for every externals library repo (`ci/run.sh`'s `ext_lib`,
   given the repo's label, its variable and its pin file): the pdlang-else repo, built on this template, is pinned in
   `ci/else.pin`, mounted from `PDLANG_ELSE_SRC` and run by `else-ext`. The cyclone repo also
   holds cyclone's census (`census/ext_census.py`, its `docs/EXTERNALS.md`) and the tests of its classes through the runtime.

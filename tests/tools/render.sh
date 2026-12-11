@@ -38,8 +38,8 @@
 # The reference host's sound-file loader (below) is built by the target's compiler; a C external, native only, unless
 # EXT_LIB names the target's C externals library.
 # EXT_LIB non-empty (a derived `<row>-extlib*` row, tools/cases.py ext_lib_rows) is the target's libpdlang_ext.a
-# (externals/build.sh, rules.mk), or for a patch with an ORACLE_C argument the library of those classes and the externals runtime
-# library, in that order: the object is linked with it in place of the runtime and classes built here, the native
+# (externals/build.sh, rules.mk), or for a patch with an ORACLE_C argument the library of those classes: classes only, no
+# runtime library (the object carries the runtime). The object is linked with it in place of the classes built here, the native
 # build for -march=x86-64 (a CPU with fused multiply-add would round the patch's own code otherwise than wasm32), the
 # wasm32 link with -lsetjmp (the runtime's longjmp), the thumbv7em build with the OWL device flags (-fmath=host
 # -fprecision=single) and -emit-header (<name-mode>.h), linked with -Wl,--gc-sections; a thumbv7em build also writes
@@ -233,8 +233,8 @@ if [ -n "$IR_FACTS" ]; then
       ${prec:+"$prec"} ${atoms:+"$atoms"} $hostabi -$lv -S -emit-llvm -o "$ll" 2>> "$base.log" || echo "ir-$lv-rc $?" >> "$base.log"
   done
 fi
-# A patch that hosts a C external (an import `pdlang_ext_*`: Pd's `lrshift~`, ...) links the externals runtime and, for each
-# undefined `<class>_setup`, the external's own C, as harness/plibpd.py's `ext_link_objects` does: the source the
+# A patch that hosts a C external (Pd's `lrshift~`, ...) links, for each undefined `<class>_setup`, the external's own C,
+# as harness/plibpd.py's `ext_link_objects` does, and the externals runtime only when the object imports it: the source the
 # patch's ORACLE_C argument names for that setup (ORACLE_C, `<setup>=<absolute source>` words, built with the
 # ORACLE_INC folders first on the include path: the C the linked-C oracle runs, rules.mk), else the file of
 # externals/src/<library>/ that defines it. A class libpd.a defines is built with libpd.a's flags (-O3 -ffast-math),
@@ -258,6 +258,8 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
     exit 1
   fi
   if [ -z "$embedded" ]; then
+    # an object that imports pdlang_ext_* and defines no pdlang_extrt_abi_*: one of a pdlang built without the runtime
+    # (no clang at its build); an embedded object never links a second runtime
     # shellcheck disable=SC2086
     $tcc -std=c99 -O2 -I "$root/externals/include" -c "$root/externals/extrt/extrt.c" -o "$base.extrt.o" || exit 1
     ext="$ext $base.extrt.o"
