@@ -3790,9 +3790,15 @@ pub(crate) fn symbol_led_msg(n: &Node) -> bool {
 
 /// A message box with ONE message whose element 0 is a symbol word (`symbol x`, `set 3`, `foo`; not a number as
 /// `compat` reads it, `bang`, `stop` or a `$N`): hvcc's sVarf ignores it, and Pd's float inlet drops it (in the pd
-/// modes `inf` is such a word).
+/// modes `inf` is such a word). In the pd modes a one-float list (`list 0.5`) is no such message: Pd's `inlet_list`
+/// and `pd_defaultlist` (src/m_obj.c at f009fd8d) hand it to the inlet as its float.
 pub(crate) fn symbol_led_msg_in(compat: crate::pdparse::CompatMode, n: &Node) -> bool {
     if n.kind != NodeKind::Placeholder || n.name != "msg" {
+        return false;
+    }
+    if compat.follows_pd()
+        && matches!(n.body.as_slice(), [l, v] if l == "list" && atom_float(compat, v).is_some())
+    {
         return false;
     }
     if n.body.iter().any(|t| t.contains(',') || t.contains(';')) {
