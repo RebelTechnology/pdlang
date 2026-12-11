@@ -30,7 +30,7 @@ fn with_pin<R>(f: impl FnOnce() -> R) -> R {
     pdlang_control::control::with_host_receives(Some(vec!["pin".to_string()]), f)
 }
 
-/// Each filter of the census (`harness/testdata/loop-census/plc_*.pd`) in each loop: (its name, the block loop?,
+/// Each filter of the census (`pdlang-tools/harness/testdata/loop-census/plc_*.pd`) in each loop: (its name, the block loop?,
 /// the patch).
 fn filter_probes() -> Vec<(&'static str, bool, String)> {
     let objs = [

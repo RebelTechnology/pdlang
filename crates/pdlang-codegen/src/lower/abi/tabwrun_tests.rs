@@ -1,5 +1,5 @@
 //! `tabwrite~`'s per-message and per-tick work kept off the sample loop's every-iteration path (thumbv7em -O2, the
-//! OWL build), on `harness/testdata/loop-census/plc_tabwrite.pd`: hvcc mode decodes a command (its `llvm.trunc`, a
+//! OWL build), on `pdlang-tools/harness/testdata/loop-census/plc_tabwrite.pd`: hvcc mode decodes a command (its `llvm.trunc`, a
 //! `truncf` call on the Cortex-M4) where the queue stores it, so the loop only tests the pending flag, and writes and
 //! steps the head behind the `head < n` branch; the pd modes apply a command in the block loop's run header, take a
 //! sample's place in the tick from the run (no tick counter in the slot) and commit a tick's writes at the run's end.
@@ -7,7 +7,7 @@ use super::hdrtick_tests::sites_where;
 use super::noalias_tests::m7_o2;
 use pdlang_front::pdparse::CompatMode;
 
-/// `adc~ -> tabwrite~ plct` (1024 points), `[r pin] -> [t b]` into it (`plc_tabwrite.pd`).
+/// `adc~ -> tabwrite~ plct` (1024 points), `[r pin] -> [t b]` into it (the loop census's `plc_tabwrite.pd`, above).
 const PTABWRITE: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n\
     #N canvas 0 0 450 300 (subpatch) 0;\n#X array plct 1024 float 1;\n#A 0 0.5 -0.25 0.75 1 0.125;\n\
     #X coords 0 1 1024 -1 200 140 1 0 0;\n#X restore 20 80 graph;\n#X obj 20 110 r pin;\n#X obj 20 140 t b;\n\

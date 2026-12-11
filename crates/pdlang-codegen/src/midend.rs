@@ -454,7 +454,7 @@ fn loop_id_strings(module: &Module, t: InstructionValue) -> Vec<String> {
 /// A tick-run body larger than this (instructions, as the lowering emits them) is not split ([`split_tick_runs`]):
 /// the optimiser's partial unroll leaves a body this large whole on a Cortex-M, so the full path saves little more
 /// than the loop's own overhead, a small part of such a sample, and the copy doubles the body's code. Measured on the
-/// loop census probes (`harness/loop_census.py --receives device`, M7 and M4): bodies of 20-102 instructions ran
+/// loop census probes (`pdlang-tools/harness/loop_census.py --receives device`, M7 and M4): bodies of 20-102 instructions ran
 /// 4-55% fewer instructions a sample, the 137 of a `vcf~` 1-2% more.
 pub const TICK_RUN_SPLIT_MAX_INSTS: usize = 120;
 

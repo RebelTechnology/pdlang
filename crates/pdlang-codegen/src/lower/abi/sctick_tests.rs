@@ -36,7 +36,7 @@ fn run_ir(text: &str, mode: CompatMode) -> String {
     s
 }
 
-/// The loop census's probes (`harness/testdata/loop-census/plc_{env,threshold,snapshot}.pd`).
+/// The loop census's probes (`pdlang-tools/harness/testdata/loop-census/plc_{env,threshold,snapshot}.pd`).
 const ENV: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n#X obj 20 80 env~;\n\
                    #X obj 20 110 print E;\n#X connect 0 0 2 0;\n#X connect 2 0 3 0;\n#X connect 0 0 1 0;\n\
                    #X connect 0 0 1 1;\n";
