@@ -347,6 +347,10 @@ pub(super) fn parse_msg_tokens_pd(
             out.push(BoxAtom::Lit(MAtom::Sym(s.to_string())));
             continue;
         }
+        if let Some(s) = pd_literal_dollar_symbol(t).filter(|_| allow_sym && compat.follows_pd()) {
+            out.push(BoxAtom::Lit(MAtom::Sym(s)));
+            continue;
+        }
         if t.contains(',') || t.contains(';') {
             return Err(cerr(
                 n,
@@ -503,40 +507,66 @@ pub(crate) fn pd_sep_symbol(t: &str) -> Option<&'static str> {
     }
 }
 
-/// A token no `.pd` atom spells (it holds NUL bytes), standing for a symbol-separator token through [`split_msg`].
+/// libpd / pdlang mode: the plain symbol a raw message-box token holds when that symbol has a literal `$` (the
+/// file's `\\\$0-q`, Pd's symbol `$0-q`, which no message's arguments expand). [`split_msg`]'s `\$` -> `$` rule
+/// would turn the token into a dollar symbol (`\\$0-q`).
+pub(crate) fn pd_literal_dollar_symbol(t: &str) -> Option<String> {
+    if !t.contains("\\$") {
+        return None;
+    }
+    match restore_raw(t) {
+        Some(Restored::Symbol(s)) if s.contains('$') => Some(s),
+        _ => None,
+    }
+}
+
+/// A token no `.pd` atom spells (it holds NUL bytes), standing for a held token through [`split_msg`].
 const PD_SEP_HOLD: &str = "\u{0}pdsep\u{0}";
 
+/// A raw token [`split_msg_in`] keeps whole through the split in the pd modes.
+fn pd_held_token(t: &str) -> bool {
+    pd_sep_symbol(t).is_some() || pd_literal_dollar_symbol(t).is_some()
+}
+
 /// [`split_msg`] as the mode reads the box: in libpd / pdlang mode a symbol atom `;` / `,` ([`pd_sep_symbol`]) is
-/// one atom of its message (its raw token kept, [`parse_msg_tokens`] reads it), not a separator; hvcc mode splits
-/// the raw text as hvcc does.
+/// one atom of its message, not a separator, and a symbol holding a literal `$` ([`pd_literal_dollar_symbol`]) is
+/// not read as a dollar symbol: each keeps its raw token, which [`parse_msg_tokens`] reads. A `;` part's receiver
+/// name keeps [`split_msg`]'s reading. hvcc mode splits the raw text as hvcc does.
 pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, String> {
-    if !compat.follows_pd() || !n.body.iter().any(|t| pd_sep_symbol(t).is_some()) {
+    if !compat.follows_pd() || !n.body.iter().any(|t| pd_held_token(t)) {
         return split_msg(n);
     }
     let mut held: Vec<String> = Vec::new();
     let mut m = n.clone();
     for t in m.body.iter_mut() {
-        if pd_sep_symbol(t).is_some() {
+        if pd_held_token(t) {
             held.push(std::mem::replace(t, PD_SEP_HOLD.to_string()));
         }
     }
     let mut sp = split_msg(&m)?;
     let mut it = held.into_iter();
-    let toks = sp
-        .local
-        .iter_mut()
-        .flatten()
-        .chain(sp.remote.iter_mut().flat_map(|(_, m)| m.iter_mut()));
-    for t in toks {
+    let mut next = || it.next().expect("one held token per placeholder");
+    for t in sp.local.iter_mut().flatten() {
         if t == PD_SEP_HOLD {
-            *t = it.next().expect("one held token per placeholder");
+            *t = next();
         }
     }
-    if sp.remote.iter().any(|(r, _)| r == PD_SEP_HOLD) {
-        return Err(cerr(
-            n,
-            "a `;` remote message whose receiver name is the symbol `;` or `,` is not supported",
-        ));
+    for (r, msg) in sp.remote.iter_mut() {
+        if r == PD_SEP_HOLD {
+            let h = next();
+            if pd_sep_symbol(&h).is_some() {
+                return Err(cerr(
+                    n,
+                    "a `;` remote message whose receiver name is the symbol `;` or `,` is not supported",
+                ));
+            }
+            *r = h.replace("\\$", "$");
+        }
+        for t in msg.iter_mut() {
+            if t == PD_SEP_HOLD {
+                *t = next();
+            }
+        }
     }
     Ok(sp)
 }
@@ -1298,3 +1328,7 @@ mod busdollar_tests;
 #[cfg(test)]
 #[path = "dolrecv_tests.rs"]
 mod dolrecv_tests;
+
+#[cfg(test)]
+#[path = "dollarmsg_tests.rs"]
+mod dollarmsg_tests;
