@@ -1338,73 +1338,81 @@ fn emit_all(
     let opt = o.opt_level();
     let cpu = o.cpu.as_deref();
     let unroll = o.sample_unroll();
-    match &dest.main {
-        None => {
-            // Standard output: `-S` only (the option parser checked it).
-            let text = if o.emit_llvm {
-                ir_for_output(o, module)?;
-                module.print_to_string().to_string()
-            } else {
-                let tm = stamp(module, o.target, cpu, opt, unroll)?;
-                let buf = tm
-                    .write_to_memory_buffer(module, FileType::Assembly)
-                    .map_err(|e| format!("could not generate assembly: {}", e))?;
-                String::from_utf8_lossy(buf.as_slice()).to_string()
-            };
-            out.write_all(text.as_bytes())
-                .and_then(|_| out.flush())
-                .map_err(|e| format!("cannot write to standard output: {}", e))?;
-        }
-        Some(path) => {
-            if o.action == Action::Object && !o.emit_llvm && o.extrt == compile::ExtrtMode::Embed {
-                let triple = triple_of(o.target);
-                if let Some(why) =
-                    compile::extrt_embed_refusal(module, &triple.as_str().to_string_lossy())
-                {
-                    return Err(format!("-fextrt=embed: {}; use -fextrt=external", why));
-                }
-            }
-            let s = stage(path, "out");
-            let tmp = s.tmp.clone();
-            staged.push(s);
-            match (o.action, o.emit_llvm) {
-                // A thumbv7em object takes `-fsample-unroll=` (the mid-end's sample-loop limit):
-                // `stamp` builds the TargetMachine `compile::emit_object_with` would, and
-                // `compile::write_object_with` carries the externals runtime as that does.
-                (Action::Object, false) if o.target == Target::Arm => {
-                    let tm = stamp(module, o.target, cpu, opt, unroll)?;
-                    compile::write_object_with(module, &tm, &tmp, o.extrt)
-                        .map_err(|e| format!("could not generate code: {}", e))?
-                }
-                (Action::Object, false) => compile::emit_object_with(
-                    module,
-                    compile_target(o.target),
-                    &tmp,
-                    opt,
-                    cpu,
-                    o.extrt,
-                )
-                .map(|_| ())
-                .map_err(|e| format!("could not generate code: {}", e))?,
-                (Action::Object, true) => {
+    // Every TargetMachine below runs in one code-generation scope (`compile::codegen_scope`: LLVM's jump-table option
+    // is the process's)
+    compile::codegen_scope(o.target == Target::Wasm, || -> Result<(), String> {
+        match &dest.main {
+            None => {
+                // Standard output: `-S` only (the option parser checked it).
+                let text = if o.emit_llvm {
                     ir_for_output(o, module)?;
-                    if !module.write_bitcode_to_path(&tmp) {
-                        return Err(format!("cannot write bitcode to '{}'", path));
+                    module.print_to_string().to_string()
+                } else {
+                    let tm = stamp(module, o.target, cpu, opt, unroll)?;
+                    let buf = tm
+                        .write_to_memory_buffer(module, FileType::Assembly)
+                        .map_err(|e| format!("could not generate assembly: {}", e))?;
+                    String::from_utf8_lossy(buf.as_slice()).to_string()
+                };
+                out.write_all(text.as_bytes())
+                    .and_then(|_| out.flush())
+                    .map_err(|e| format!("cannot write to standard output: {}", e))?;
+            }
+            Some(path) => {
+                if o.action == Action::Object
+                    && !o.emit_llvm
+                    && o.extrt == compile::ExtrtMode::Embed
+                {
+                    let triple = triple_of(o.target);
+                    if let Some(why) =
+                        compile::extrt_embed_refusal(module, &triple.as_str().to_string_lossy())
+                    {
+                        return Err(format!("-fextrt=embed: {}; use -fextrt=external", why));
                     }
                 }
-                (Action::Assembly, false) => {
-                    let tm = stamp(module, o.target, cpu, opt, unroll)?;
-                    tm.write_to_file(module, FileType::Assembly, &tmp)
-                        .map_err(|e| format!("could not generate assembly: {}", e))?;
-                }
-                (Action::Assembly, true) => {
-                    ir_for_output(o, module)?;
-                    std::fs::write(&tmp, module.print_to_string().to_string().as_bytes())
-                        .map_err(|e| format!("cannot write '{}': {}", path, e))?;
+                let s = stage(path, "out");
+                let tmp = s.tmp.clone();
+                staged.push(s);
+                match (o.action, o.emit_llvm) {
+                    // A thumbv7em object takes `-fsample-unroll=` (the mid-end's sample-loop limit):
+                    // `stamp` builds the TargetMachine `compile::emit_object_with` would, and
+                    // `compile::write_object_with` carries the externals runtime as that does.
+                    (Action::Object, false) if o.target == Target::Arm => {
+                        let tm = stamp(module, o.target, cpu, opt, unroll)?;
+                        compile::write_object_with(module, &tm, &tmp, o.extrt)
+                            .map_err(|e| format!("could not generate code: {}", e))?
+                    }
+                    (Action::Object, false) => compile::emit_object_with(
+                        module,
+                        compile_target(o.target),
+                        &tmp,
+                        opt,
+                        cpu,
+                        o.extrt,
+                    )
+                    .map(|_| ())
+                    .map_err(|e| format!("could not generate code: {}", e))?,
+                    (Action::Object, true) => {
+                        ir_for_output(o, module)?;
+                        if !module.write_bitcode_to_path(&tmp) {
+                            return Err(format!("cannot write bitcode to '{}'", path));
+                        }
+                    }
+                    (Action::Assembly, false) => {
+                        let tm = stamp(module, o.target, cpu, opt, unroll)?;
+                        tm.write_to_file(module, FileType::Assembly, &tmp)
+                            .map_err(|e| format!("could not generate assembly: {}", e))?;
+                    }
+                    (Action::Assembly, true) => {
+                        ir_for_output(o, module)?;
+                        std::fs::write(&tmp, module.print_to_string().to_string().as_bytes())
+                            .map_err(|e| format!("cannot write '{}': {}", path, e))?;
+                    }
                 }
             }
         }
-    }
+        Ok(())
+    })?;
 
     if let (Some(path), Some(text)) = (&dest.header, header_text) {
         let s = stage(path, "header");

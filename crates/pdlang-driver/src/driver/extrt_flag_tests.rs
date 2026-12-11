@@ -143,9 +143,8 @@ fn defines_runtime(o: &[u8]) -> bool {
 /// On native and thumbv7em-none-eabihf: `-fextrt=external` imports the runtime (no group, no `pdlang_extrt_abi_<n>`
 /// or `gensym`, `pdlang_ext_start_block` undefined); `-fextrt=embed` and no flag define `gensym` in its group
 /// `pdlang_extrt_<n>.gensym`; from a pdlang built without the runtime (the no-flag object imports it) `-fextrt=embed`
-/// is the error naming `PDLANG_EXTRT_CLANG`, and no object is written. The objects' bytes are compared across
-/// processes, not here: a patch object with externals built while other tests of this process compile was measured
-/// to differ from one built alone.
+/// is the error naming `PDLANG_EXTRT_CLANG`, and no object is written. The last `-fextrt=` wins, byte for byte, and
+/// `-fextrt=embed` writes the no-flag object.
 #[test]
 fn fextrt_external_imports_and_embed_defines_the_runtime() {
     let d = Dir::new("p250");
@@ -156,14 +155,19 @@ fn fextrt_external_imports_and_embed_defines_the_runtime() {
             a.extend(flags);
             compile(P250, &d.p(name), &a)
         };
-        for flags in [
+        let exts: Vec<Vec<u8>> = [
             &["-fextrt=external"][..],
             &["-fextrt=embed", "-fextrt=external"][..],
-        ] {
+        ]
+        .into_iter()
+        .map(|flags| {
             let (rc, err, ext) = with(flags, "x.o");
             assert_eq!((rc, err.as_str()), (0, ""), "{:?} {:?}", target, flags);
             assert!(imports_runtime(&ext), "{:?} {:?}", target, flags);
-        }
+            ext
+        })
+        .collect();
+        assert!(exts[0] == exts[1], "{:?}: the last -fextrt=", target);
 
         let (rc, err, auto) = with(&[], "a.o");
         assert_eq!((rc, err.as_str()), (0, ""), "{:?}", target);
@@ -171,6 +175,11 @@ fn fextrt_external_imports_and_embed_defines_the_runtime() {
         if imports_runtime(&auto) {
             eprintln!(
                 "{:?}: pdlang was built without its externals runtime",
+                target
+            );
+            assert!(
+                auto == exts[0],
+                "{:?}: no runtime, yet the objects differ",
                 target
             );
             assert_eq!(rc, 1, "{:?}: {}", target, err);
@@ -187,9 +196,13 @@ fn fextrt_external_imports_and_embed_defines_the_runtime() {
         }
         assert_eq!((rc, err.as_str()), (0, ""), "{:?}", target);
         assert!(defines_runtime(&auto), "{:?}: no flag", target);
-        assert!(defines_runtime(&embed), "{:?}: -fextrt=embed", target);
+        assert!(
+            embed == auto,
+            "{:?}: -fextrt=embed is not the default",
+            target
+        );
         let (_, _, last) = with(&["-fextrt=external", "-fextrt=embed"], "l.o");
-        assert!(defines_runtime(&last), "{:?}: the last -fextrt=", target);
+        assert!(last == embed, "{:?}: the last -fextrt=", target);
     }
 }
 
@@ -256,7 +269,6 @@ fn llvm_default_jump_tables() {
 /// sets LLVM's process-wide `-min-jump-table-entries` to 2, which turned `pdlang_block_info`'s switch of two cases
 /// into a jump table (`compile::codegen_scope`).
 #[test]
-#[ignore = "the driver's own TargetMachines (`stamp`) run outside compile::codegen_scope"]
 fn p250s_objects_do_not_depend_on_wasm32_compiles_in_the_process() {
     const FLAGS: [&[&str]; 4] = [
         &[],

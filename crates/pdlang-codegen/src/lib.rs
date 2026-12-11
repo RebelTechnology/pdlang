@@ -234,8 +234,11 @@ pub fn emit_object_for_triple_mode(
     // wasm32 has no fused f32 op, so `llvm.fma.f32` lowers to a call to the
     // libc `fmaf`. wasi-sdk 34's `fmaf` is correctly rounded (0 mismatches vs
     // glibc on 6,500,002 triples), so the intrinsic is emitted as-is on every target.
-    midend::run(module, &tm, opt)?;
-    compile::write_object_with(module, &tm, out, extrt)?;
+    let wasm = triple.as_str().to_bytes().starts_with(b"wasm32");
+    compile::codegen_scope(wasm, || {
+        midend::run(module, &tm, opt)?;
+        compile::write_object_with(module, &tm, out, extrt)
+    })?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 
@@ -396,8 +399,10 @@ pub fn emit_native_object_mode(
         module.set_triple(&triple);
         module.set_data_layout(&tm.get_target_data().get_data_layout());
     }
-    midend::run(module, &tm, opt)?;
-    compile::write_object_with(module, &tm, out, extrt)?;
+    compile::codegen_scope(false, || {
+        midend::run(module, &tm, opt)?;
+        compile::write_object_with(module, &tm, out, extrt)
+    })?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 
