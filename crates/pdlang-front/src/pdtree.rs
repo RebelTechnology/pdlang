@@ -3672,8 +3672,10 @@ impl Expander {
                 } else {
                     "else-sender-name"
                 };
+                // one error per box: the first wire refused names it
                 self.err(f, r.atoms[4].start, code, msg);
                 ok = false;
+                break;
             }
         }
         let mut atoms = Vec::new();

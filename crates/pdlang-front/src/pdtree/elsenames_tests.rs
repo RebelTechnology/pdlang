@@ -303,6 +303,14 @@ fn a_box_wired_into_a_receiver_is_refused() {
         );
         assert!(e.contains("`receiver_proxy_*`"), "{}", e);
     }
+    // two boxes wired in: one error, naming the first wire
+    let t = format!(
+        "{C}#X msg 0 0 symbol foo;\n#X obj 0 30 else/receiver a;\n#X obj 0 60 loadbang;\n\
+         #X connect 0 0 1 0;\n#X connect 2 0 1 0;\n"
+    );
+    let d = dir("rin2", &[("root.pd", &t)]);
+    let e = refused(&d, CompatMode::Libpd);
+    assert_eq!(e.matches("error:").count(), 1, "{}", e);
 }
 
 #[test]
