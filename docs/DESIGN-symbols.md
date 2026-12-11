@@ -110,7 +110,9 @@ word).
   (file text `\\\$0-rm-1`, the symbol `$0-rm-1`) as written, a dollar the load keeps as written (`\$2` past an
   abstraction's arguments) read as `$` (`bus_key`, control/msg.rs), so `[r \\\$0-rm-1]` takes `makefilename
   \\\$0-rm-%d`'s `$0-rm-1`. A `sel` case with a kept dollar, a name with any other backslash or a quote, stays
-  refused.
+  refused. A message-box atom with a literal `$` (`[symbol \\\$0-q(`) is that plain symbol on the run-time queue
+  (`pd_literal_dollar_symbol`, control/msg.rs), so it names the same bus and `sel` case; an atom that also holds a
+  message-time dollar (`\\\$0-\$1`) is a dollar symbol.
 
 ## 2. Consumers: what each needs and what stays refused
 
