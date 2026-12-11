@@ -421,6 +421,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `log~` as Pd's: -1000 at <= 0, `log` in double, a float multiplier for a scalar base, `logf` for a signal base of 1 or <= 0 | PASS |
 | `log~` with a scalar left operand (a float or nothing) as Pd's reverse scalar (-1000 at base <= 1 or value < 0) and two-scalar forms | PASS |
 | A list of numbers into the left inlet of a signal binop, `dac~` or `log~` spread over its inlets as Pd's `obj_list` (libpd / pdlang) | PASS |
+| A one-float list (`[list 0.5(`, `[t l]`, `[list append]`) into any inlet of a signal object is that float, static, timed and queue (libpd / pdlang) | PASS |
 | `pow~` as Pd's: 0 to a negative power and a negative base to a non-integer power are 0; `pow` in double, rounded once | PASS |
 | `slop~` as Pd's: clamped increments and limits, both slews, the block-end state flush; `set` lowered; a `log~` / `slop~` fan-in sums in DSP order | PASS |
 | `lop~` with a signal cutoff as Pd's: a clamped coefficient per sample, a float beside the signal ignored, the block-end flush; hvcc refuses | PASS |
@@ -485,6 +486,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `receiver` / `sender` with creation names (depth, `-local`, one or two names) (libpd / pdlang): lowered to vanilla r / s boxes, exact + trace | PASS |
 | ELSE's `receiver` with a box wired in, `sender` with a box wired into a name inlet | refused |
 | The C externals runtime linked into a native / wasm32 / thumbv7em patch object, a COMDAT per definition by ABI; two ABIs fail the link | PASS |
+| A host links a patch with C externals plus its class libraries, no runtime library; `-fextrt=external` objects also link `libpdlang_extrt.a` | PASS |
 | A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
 | `choice` in hvcc mode (hvcc has no such object; libpd / pdlang mode run its own C through the externals runtime) | refused |
 | `acos` `asin` `acosh` `asinh` `atanh` `cosh` `sinh` `rdiv` `rminus` as cyclone's own C: 101 rows inf dB vs libpd, traces line-exact, both pd modes (`cyclone-ext`) | PASS |
@@ -681,6 +683,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `const` into a table a control `tabwrite` or one `tabsend~` (with a control `tabread`) writes: one more writer of its cells, in message order | PASS |
 | A `[$0] -> [; $1-NAME ...(` message box whose `[$0]` only bangs reach (libpd / pdlang): its `$1-NAME` is `<$0>-NAME` | PASS |
 | An atom with several dollars (`$1-$10`) expanded as Pd's binbuf (libpd / pdlang): one past the arguments stays as written | PASS |
+| A box argument with an escaped dollar (`\\\$0-x`) kept as Pd's plain symbol `$0-x`; beside a plain `\$N` every `$` expands (libpd / pdlang) | PASS |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
 | `[r __hv_init]`, a send to `__hv_init`, a GUI receive named `__hv_init` (libpd / pdlang): an ordinary name, no init bang | PASS |
 | An abstraction's symbol creation arguments on the static schedule (libpd / pdlang): `list append $1 $2` -> `list trim` -> `route` / `sel` | PASS |
