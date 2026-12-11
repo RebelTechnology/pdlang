@@ -398,6 +398,8 @@ pub(crate) const HDL_VDL_REFUSAL: &str = "is vanilla Pd's old dial (`dial_new`, 
      set, which sends an (index, 1) list, after an (old index, 0) list when the index changes, where `hradio` / \
      `vradio` send a float); pdlang does not lower it";
 
+pub(crate) mod canvasmeth;
+
 pub(crate) mod dial;
 
 pub(crate) mod iemmeth;
@@ -4109,8 +4111,9 @@ pub fn binop_arg_warnings_named(patch: &Patch) -> Vec<Warning> {
 ///   (a bang outputs, a float or `set` only stores) and a generated `send NAME`, beside the name's plain receives
 ///   (Pd's bind order orders them).
 ///
-/// In libpd / pdlang mode the result then goes through [`lower_pd_sends`] (Pd's synchronous
-/// `;` and `list store` sends); hvcc mode is unchanged.
+/// In libpd / pdlang mode the result then goes through [`canvasmeth::lower_pd_canvas_methods`] (the messages sent
+/// to a canvas name `pd-<name>`) and [`lower_pd_sends`] (Pd's synchronous `;` and `list store` sends); hvcc mode is
+/// unchanged.
 ///
 /// Then, libpd / pdlang mode: the chains that never send on a headless device and the display chains, where they hold
 /// a box pdlang refuses ([`neverfire::never_fires`]).
@@ -4193,12 +4196,15 @@ fn desugar_gui_rewrites(patch: &Patch) -> Patch {
     // `-fhost-gui` last: a listed `tgl` as Pd's toggle, a listed slider at its creation value, a listed `bng` counted
     // (a patch without one is unchanged).
     // Then the IEM GUIs' methods sent from a message box (`iemmeth`, a patch without one is unchanged).
+    // The messages to a canvas name are read before the `;` parts become sends (`canvasmeth`).
     let p = super::host::lower_listed_tgls(iemmeth::lower_pd_iemgui_methods(
         patch,
         &super::vu::lower_pd_vu_receive(&lower_pd_values(&extload::lower_ext_loadbang(
             &lower_iemgui_init(
                 patch,
-                &lower_pd_sends(&lower_pd_msg_dollar0(&lower_pd_dollar0_msgs(&p))),
+                &lower_pd_sends(&canvasmeth::lower_pd_canvas_methods(&lower_pd_msg_dollar0(
+                    &lower_pd_dollar0_msgs(&p),
+                ))),
             ),
         ))),
     ));

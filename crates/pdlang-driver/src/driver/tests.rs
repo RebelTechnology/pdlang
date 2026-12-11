@@ -1609,6 +1609,50 @@ fn host_gui_warns_of_a_listed_box_it_does_not_lower() {
     }
 }
 
+/// A canvas GUI method sent to a sub-patch's name (`; pd-sub vis 0`) is the `canvas-gui-method` warning at the
+/// message box, in libpd and pdlang mode; `-Wno-canvas-gui-method` hides it and `-Werror=canvas-gui-method` makes it
+/// an error (exit 1, no output file). hvcc mode reads no canvas name: no warning.
+#[test]
+fn a_canvas_gui_method_is_a_named_warning() {
+    let d = Dir::new("canvas_gui");
+    d.write(
+        "pcg_vis.pd",
+        "#N canvas 0 0 450 300 10;\n#X obj 20 20 loadbang;\n#X msg 20 50 \\; pd-sub vis 0;\n\
+         #N canvas 0 22 450 300 sub 0;\n#X obj 20 20 f 1;\n#X restore 20 80 pd sub;\n#X obj 20 110 osc~ 440;\n\
+         #X obj 20 140 dac~;\n#X connect 0 0 1 0;\n#X connect 3 0 4 0;\n",
+    );
+    let want = "pcg_vis.pd:3:14: warning: `msg` (object 1): `vis` to the canvas name `pd-sub` dropped: a canvas's GUI \
+                method, which changes only the canvas's window or saved state, and a headless device has no window \
+                [-Wcanvas-gui-method]";
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, _, err) = drive_in(&d, &[mode, "pcg_vis.pd", "-o", "w.o"]);
+        assert_eq!(rc, 0, "{}: {}", mode, err);
+        let named: Vec<String> = joined(&err)
+            .into_iter()
+            .filter(|l| l.contains("canvas-gui-method"))
+            .collect();
+        assert_eq!(named, vec![want.to_string()], "{}", mode);
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "-Wno-canvas-gui-method", "pcg_vis.pd", "-o", "n.o"],
+        );
+        assert_eq!((rc, err.as_str()), (0, ""), "{}", mode);
+        let (rc, _, err) = drive_in(
+            &d,
+            &[mode, "-Werror=canvas-gui-method", "pcg_vis.pd", "-o", "e.o"],
+        );
+        assert_eq!(rc, EXIT_ERROR, "{}: {}", mode, err);
+        let as_error = want
+            .replace(": warning: ", ": error: ")
+            .replace("[-Wcanvas-gui-method]", "[-Werror,-Wcanvas-gui-method]");
+        assert!(joined(&err).contains(&as_error), "{}: {}", mode, err);
+        assert!(!d.0.join("e.o").exists(), "{}", mode);
+    }
+    let (rc, _, err) = drive_in(&d, &["-fcompat=hvcc", "pcg_vis.pd", "-o", "h.o"]);
+    assert_eq!(rc, 0, "{}", err);
+    assert!(!err.contains("canvas-gui-method"), "{}", err);
+}
+
 #[test]
 fn emit_header_declares_exactly_what_the_object_defines() {
     let d = Dir::new("header");

@@ -73,6 +73,9 @@ pub const DOLLAR_ZERO_VALUE: &str = "dollar-zero-value";
 /// `-fhost-gui`: a listed box (docs/DESIGN-host-gui.md section 2) whose user action or displayed value the build does
 /// not lower: `pdlang_gui_input` on it answers 0, or `pdlang_host_gui` never reports it.
 pub const HOST_GUI_BOX: &str = "host-gui-box";
+/// A canvas GUI method (`vis`, `dirty`, `goprect`, `donecanvasdialog`) sent to a canvas name `pd-<name>`, dropped:
+/// it changes only the canvas's window or saved state (pd modes).
+pub const CANVAS_GUI_METHOD: &str = "canvas-gui-method";
 
 /// An `#X` record of a selector Pd's canvas has no method for: Pd posts "canvas: no method for" and loads the file
 /// without it (pd modes).
@@ -193,6 +196,10 @@ pub const NAMES: &[(&str, &str)] = &[
     (
         HOST_GUI_BOX,
         "-fhost-gui: a listed box takes no user action from the host, or never reports its value, in this build",
+    ),
+    (
+        CANVAS_GUI_METHOD,
+        "a canvas GUI method sent to a canvas name pd-<name> is dropped: a headless device has no window",
     ),
     (
         UNKNOWN_RECORD,

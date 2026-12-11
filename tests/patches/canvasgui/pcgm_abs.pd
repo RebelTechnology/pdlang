@@ -1,0 +1,12 @@
+#N canvas 0 0 900 700 10;
+#X obj 20 20 loadbang;
+#X obj 20 50 t b b;
+#X msg 20 80 \; pd-pcgm_abs.pd dirty 0;
+#X obj 20 110 print root;
+#X obj 20 140 pcgm_absx;
+#X obj 20 170 osc~ 550;
+#X obj 20 200 dac~;
+#X connect 0 0 1 0;
+#X connect 1 1 2 0;
+#X connect 1 0 3 0;
+#X connect 5 0 6 0;
