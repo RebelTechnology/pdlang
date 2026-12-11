@@ -55,13 +55,18 @@ enum Tok {
 }
 
 /// `atom_string` (src/m_atom.c) of a symbol: `;` `,` `\` and a space quoted with a `\`, and so is a `$` before a
-/// digit. `None`: a name `atom_string` would cut (it does not fit `MAXPDSTRING`).
+/// digit. A `\$` before a digit is already that quote: the front end keeps a box argument's dollar that is not
+/// expanded (`[symbol \$1-\$10]` in a root canvas) in its saved spelling. `None`: a name `atom_string` would cut (it
+/// does not fit `MAXPDSTRING`).
 fn sym_text(name: &str) -> Option<Vec<u8>> {
     let b = name.as_bytes();
     let mut out = Vec::with_capacity(b.len());
+    let dollar_at =
+        |i: usize| b.get(i) == Some(&b'$') && b.get(i + 1).is_some_and(u8::is_ascii_digit);
     for (i, &c) in b.iter().enumerate() {
-        let dollar = c == b'$' && b.get(i + 1).is_some_and(u8::is_ascii_digit);
-        if matches!(c, b';' | b',' | b'\\' | b' ') || dollar {
+        let quoted_dollar = c == b'\\' && dollar_at(i + 1);
+        let bare_dollar = dollar_at(i) && !(i > 0 && b[i - 1] == b'\\');
+        if (matches!(c, b';' | b',' | b'\\' | b' ') && !quoted_dollar) || bare_dollar {
             out.push(b'\\');
         }
         out.push(c);

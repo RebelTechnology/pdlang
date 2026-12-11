@@ -83,6 +83,14 @@ fn fudiformat_quotes_what_binbuf_text_would_split() {
 }
 
 #[test]
+fn a_box_arguments_unexpanded_dollar_is_quoted_once() {
+    // `[symbol \$1-\$10]` in a root canvas: the front end keeps the saved `\$`, which Pd's print writes as it is.
+    assert_eq!(print_sym_text("\\$1-\\$10"), "\\$1-\\$10");
+    assert_eq!(print_sym_text("$1-\\$10"), "\\$1-\\$10");
+    assert_eq!(print_sym_text("a\\b"), "a\\\\b");
+}
+
+#[test]
 fn fudiformat_bytes_past_127_are_negative() {
     // `SETFLOAT(..., buf[i])` of a C `char`.
     let out = pd_fudiformat(&[s("symbol"), s("é")], true).expect("formats");
