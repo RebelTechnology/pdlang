@@ -12,7 +12,8 @@
  *  - B's 200 bytes come from B's heap, C's 4,000 from C's block;
  *  - D, given no heap, cannot allocate (one post), and none of A's, B's or C's heap serves it;
  *  - A's block freed and asked again is the same block: A's heap is whole again;
- *  - a heap-full drop is a message dropped, not a failure: pdlang_ext_failed() stays 0.
+ *  - a heap-full drop is a message dropped, not a failure: the block's failures (pdlang_extrt_failed) stay 0.
+ * (The block is also the key of the print hook, the ctx's address in a compiled patch.)
  * Exit 0 when every check holds. */
 #include "extrt/extrt.c"
 #include <stdio.h>
@@ -63,18 +64,18 @@ int main(void)
 {
     int a, b, c, d;
     unsigned char *pa, *ha, *hb;
-    pdlang_ext_set_print(on_print, 0);
+    pdlang_extrt_set_print(block, on_print, 0);
     check(extrt_block_bytes(&counts) <= sizeof block, "the test's block holds extrt_block_bytes of its counts");
-    check(pdlang_ext_start_block(block, extrt_block_bytes(&counts), &counts, 48000), "the runtime starts on the block");
-    check(pdlang_ext_setup(eat_setup), "eat's setup runs");
-    pdlang_ext_heap(0, 256);
-    a = pdlang_ext_new_floats("eat", 0, 0, "c", "");
-    pdlang_ext_heap(0, 256);
-    b = pdlang_ext_new_floats("eat", 0, 0, "c", "");
-    pdlang_ext_heap(cblock, sizeof cblock);
-    c = pdlang_ext_new_floats("eat", 0, 0, "c", "");
-    d = pdlang_ext_new_floats("eat", 0, 0, "c", "");
-    check(a == 0 && b == 1 && c == 2 && d == 3 && nposts == 0 && pdlang_ext_failed() == 0, "four instances, nothing posted");
+    check(pdlang_ext_start_block(block, extrt_block_bytes(&counts), &counts, 48000, block), "the runtime starts on the block");
+    check(pdlang_ext_setup(block, eat_setup), "eat's setup runs");
+    pdlang_ext_heap(block, 0, 256);
+    a = pdlang_ext_new_floats(block, "eat", 0, 0, "c", "");
+    pdlang_ext_heap(block, 0, 256);
+    b = pdlang_ext_new_floats(block, "eat", 0, 0, "c", "");
+    pdlang_ext_heap(block, cblock, sizeof cblock);
+    c = pdlang_ext_new_floats(block, "eat", 0, 0, "c", "");
+    d = pdlang_ext_new_floats(block, "eat", 0, 0, "c", "");
+    check(a == 0 && b == 1 && c == 2 && d == 3 && nposts == 0 && pdlang_extrt_failed(block) == 0, "four instances, nothing posted");
     ha = S.insts[a].h.base; hb = S.insts[b].h.base;
     check(ha == S.heap && hb == S.heap + 256 && S.insts[a].h.limit == 256 && S.insts[b].h.limit == 256,
         "A and B: 256 bytes each of the externals block's heap table, one after the other");
@@ -94,7 +95,7 @@ int main(void)
         "no other instance's heap served D or A's dropped request");
     check(pdlang_ext_call(a, S_BANG, 0, 0) && S.insts[a].h.used == 0, "A frees its block: A's heap is whole");
     check(eat(a, 200) && last(a) == pa, "A asks again and gets the same block");
-    check(pdlang_ext_failed() == 0, "a heap-full drop is not a failure: pdlang_ext_failed() == 0");
+    check(pdlang_extrt_failed(block) == 0, "a heap-full drop is not a failure: the block's failures stay 0");
     printf("test_extrt_heap: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;
 }

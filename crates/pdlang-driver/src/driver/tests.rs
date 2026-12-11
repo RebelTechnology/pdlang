@@ -2662,15 +2662,15 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         // The imports of a patch with a unit and a mixed class: the setup of each, `start`, the boxes, the vectors, the
         // per-tick call and the message call; a patch whose boxes have no heap has no `pdlang_ext_heap`.
         for decl in [
-            "void pdlang_extrt_abi_2(void);",
+            "void pdlang_extrt_abi_3(void);",
             "struct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };",
-            "int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr);",
+            "int pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx);",
             "#include <stddef.h>",
-            "int pdlang_ext_setup(void (*setup)(void));",
-            "int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
-            "int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);",
-            "void pdlang_ext_perform(int inst);",
-            "int pdlang_ext_call_f(",
+            "int pdlang_ext_setup(void *block, void (*setup)(void));",
+            "int pdlang_ext_new_floats(void *block, const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
+            "int pdlang_ext_dsp(void *block, int inst, float *const *vecs, int nvecs);",
+            "void pdlang_ext_perform(void *block, int inst);",
+            "int pdlang_ext_call_f(void *block, ",
             "void pfxavg_tilde_setup(void);",
             "void lrshift_tilde_setup(void);",
         ] {
@@ -2689,15 +2689,19 @@ fn the_header_of_a_patch_with_externals_names_the_library_and_declares_the_impor
         );
         // the object starts the runtime on its block, never in the runtime's own storage
         assert!(!h.contains("void pdlang_ext_start(double sr);"), "{}", h);
-        // the host's side: the print hook of pdlang_init's posts, set before it, and the failure tests after it
+        // the host's side, each taking the ctx: the print hook of pdlang_init's posts, set before it, and the failure
+        // tests after it; the object defines them over the runtime's entries on the ctx's block
         for decl in [
-            "void pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud);",
-            "int pdlang_ext_failed(void);",
-            "int pdlang_ext_inert(int inst);",
+            "int pdlang_ext_set_print(void *ctx, void (*print)(void *ud, int level, const char *line), void *ud);",
+            "int pdlang_ext_failed(void *ctx);",
+            "int pdlang_ext_inert(void *ctx, int inst);",
+            "int pdlang_extrt_set_print(const void *ctx, ",
+            "int pdlang_extrt_failed(void *block);",
+            "int pdlang_extrt_inert(void *block, int inst);",
         ] {
             assert!(h.contains(decl), "no `{}`\n{}", decl, h);
         }
-        assert!(h.contains("call it\n * before pdlang_init"), "{}", h);
+        assert!(h.contains("call\n * it before pdlang_init"), "{}", h);
     }
 }
 
@@ -2722,7 +2726,7 @@ fn the_header_declares_the_imports_of_every_lowered_external() {
     assert_eq!(rc, 0, "{}", err);
     let h = std::fs::read_to_string(d.p("p.h")).unwrap();
     for name in [
-        "pdlang_extrt_abi_2",
+        "pdlang_extrt_abi_3",
         "pdlang_ext_start_block",
         "pdlang_ext_heap",
         "pdlang_ext_setup",
@@ -2853,7 +2857,7 @@ fn the_header_lists_each_heap_block_and_declares_pdlang_ext_heap() {
         assert!(h.contains("#define PDLANG_NUM_BLOCKS 4\n"), "{}", h);
         assert!(h.contains("#define PDLANG_EXT_HEAP_BLOCKS 2\n"), "{}", h);
         assert!(
-            h.contains("void pdlang_ext_heap(void *mem, unsigned bytes);"),
+            h.contains("void pdlang_ext_heap(void *block, void *mem, unsigned bytes);"),
             "{}",
             h
         );

@@ -346,9 +346,10 @@ In order, each leg failing the tier:
   naming the patch's `externals` block (the library has no per-patch pools); the
   calls `pdlang_init` makes, started on a block of the host's (`externals/test_extrt_init.c` `block` / `short`), run `bob~`
   on a block of `extrt_block_bytes(counts)` with nothing posted, and a block 16 bytes smaller is refused with one post
-  naming both sizes, counted in `pdlang_ext_failed`, nothing written to it; a
-  runtime built `-DEXTRT_ABI=1` fails to link with `externals/test_extrt_init.c`, the calls `pdlang_init` makes, the linker
-  naming `pdlang_extrt_abi_2`; and
+  naming both sizes, counted in the block's failures (`pdlang_extrt_failed`, which a ctx's `pdlang_ext_failed(ctx)`
+  returns), nothing written to it past its first word (zeroed); a
+  runtime built `-DEXTRT_ABI=2` fails to link with `externals/test_extrt_init.c`, the calls `pdlang_init` makes, the linker
+  naming `pdlang_extrt_abi_3`; and
   `externals/ext_pool_check.sh` measures the use of the lowered classes in one native runtime and checks it against the
   values a thumbv7em patch's block is laid out for, the `-D` values of the arm case of `externals/build.sh` (symbols, their
   characters, chain words of one instance), printing the table `pool | measured | arm value | headroom` and failing with a
@@ -367,7 +368,12 @@ In order, each leg failing the tier:
   library's `obj/extrt.o`, natively and under wasmtime; on thumbv7em the constant `arm-none-eabi-gcc` folds it to, read from
   the assembly), one `extlib: <patch> <target>: externals block ...` line each; and a native host renders `p250_e_lrshiftbob`
   with `pdlang_init` on one allocation and with `pdlang_init_blocks` on one `aligned_alloc` per block, bit for bit equal
-  (`extlib: p250_e_lrshiftbob: flat and placed renders equal`). Those patches are compiled by `PDLANG` (unset: the gates'
+  (`extlib: p250_e_lrshiftbob: flat and placed renders equal`). Then `externals/test_extrt_two.c` links
+  `p250_e_lrshiftbob` under `--symbol-prefix=a_`, `p259g_two_boxes` under `b_` and `p250_e_lrshiftbob` unprefixed with the
+  native library and renders two ctxs of the last, one of each other, block by block in turn, among their starts a runtime
+  state of the host's refused for a too-small object pool: each render equals its patch rendered alone (a process each)
+  bit for bit, every ctx's `pdlang_ext_failed(ctx)` is 0 and its print hook got nothing, the refused state's failure and
+  post are its own (`extlib: ctx <x> among four equals <y> alone`). Those patches are compiled by `PDLANG` (unset: the gates'
   debug build, `$CARGO_TARGET_DIR` or `$SCRATCH_DIR/pdlang_cargo_target`, `debug/pdlang`). The script's work files are in
   `<build>/extlib/check/`.
 - **cyclone-ext and else-ext** (not legs of `full`): an externals library kept in its own repo (`docs/DESIGN-externals.md`

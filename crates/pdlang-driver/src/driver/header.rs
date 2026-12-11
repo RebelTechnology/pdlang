@@ -24,8 +24,9 @@
 //! points and each class's `<class>_setup`, which the library `externals/build.sh` builds defines
 //! (`EXT_IMPORTS`); only a patch with externals links that library. The per-patch header names
 //! the classes, their setup symbols and that library in a comment block and declares the
-//! imports, then the runtime's entry points for the host (`EXT_HOST_BLOCK`: the print hook of
-//! `pdlang_init`'s posts and the failure tests); a patch without externals gets none of it. The
+//! imports, then the entry points the object defines for the host (`EXT_HOST_ENTRIES`, prefixed: the
+//! print hook of `pdlang_init`'s posts and the failure tests, each taking the ctx); a patch without
+//! externals gets none of it. The
 //! block also names the ctx's block of the runtime's state (`PDLANG_EXT_BLOCK`) and the counts it is
 //! laid out for (`PDLANG_EXT_COUNTS`, read from the module's `pdlang_ext_new_floats` calls and the
 //! descriptors: `ExtClass::extrt_counts`), and each instance heap that is a block of its own
@@ -249,86 +250,122 @@ const TABLE: &[Entry] = &[
 
 /// The runtime entry points a module with C externals imports (docs/STATE-ABI.md "C externals as
 /// units"): (symbol, C declaration, comment). The names are never prefixed by `--symbol-prefix`:
-/// two modules in one program share one runtime. A call hook is declared with the signature the
-/// runtime defines (`externals/extrt/extrt.c`), without Pd's headers.
+/// two modules in one program share one runtime, each passing its own externals block. A call
+/// hook is declared with the signature the runtime defines (`externals/extrt/extrt.c`), without
+/// Pd's headers.
 const EXT_IMPORTS: &[(&str, &str, &str)] = &[
     (
-        "pdlang_extrt_abi_2",
-        "void pdlang_extrt_abi_2(void);",
+        "pdlang_extrt_abi_3",
+        "void pdlang_extrt_abi_3(void);",
         "The runtime's ABI version (does nothing; called first by pdlang_init): a runtime of another version does not define it, so the link fails naming it.",
     ),
     (
         "pdlang_ext_start_block",
-        "#ifndef PDLANG_EXT_COUNTS_DEFINED\n#define PDLANG_EXT_COUNTS_DEFINED\nstruct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };\n#endif\nint pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr);",
-        "Starts the externals runtime for a ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_2).",
+        "#ifndef PDLANG_EXT_COUNTS_DEFINED\n#define PDLANG_EXT_COUNTS_DEFINED\nstruct pdlang_ext_counts { unsigned heap_bytes, obj_bytes, classes, methods, inst, lets, sig, clocks, syms, sym_chars, chain_words; };\n#endif\nint pdlang_ext_start_block(void *block, size_t bytes, const struct pdlang_ext_counts *n, double sr, const void *ctx);",
+        "Starts the externals runtime for the ctx at sample rate sr, its state laid out from the counts n in the ctx's externals block (block PDLANG_EXT_BLOCK, bytes long; called by pdlang_init after pdlang_extrt_abi_3). Every later call passes the block.",
     ),
     (
         "pdlang_ext_setup",
-        "int pdlang_ext_setup(void (*setup)(void));",
+        "int pdlang_ext_setup(void *block, void (*setup)(void));",
         "Runs one class's setup function (its <class>_setup symbol).",
     ),
     (
         "pdlang_ext_heap",
-        "void pdlang_ext_heap(void *mem, unsigned bytes);",
+        "void pdlang_ext_heap(void *block, void *mem, unsigned bytes);",
         "Gives the next box created its own heap of bytes: a block of the ctx (the block `externals <class> <k> heap`) from 1 KiB, else NULL, the next bytes of the externals block's heap.",
     ),
     (
         "pdlang_ext_new_floats",
-        "int pdlang_ext_new_floats(const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
+        "int pdlang_ext_new_floats(void *block, const char *cls, int n, const double *args, const char *in_lets, const char *out_lets);",
         "Creates one external box (an instance number) from its float creation arguments.",
     ),
     (
         "pdlang_ext_dsp",
-        "int pdlang_ext_dsp(int inst, float *const *vecs, int nvecs);",
+        "int pdlang_ext_dsp(void *block, int inst, float *const *vecs, int nvecs);",
         "Hands an instance its signal vectors in the ctx (inputs first, then outputs).",
     ),
     (
         "pdlang_ext_perform",
-        "void pdlang_ext_perform(int inst);",
+        "void pdlang_ext_perform(void *block, int inst);",
         "Runs an instance's perform routine for one 64-sample tick.",
     ),
     (
         "pdlang_ext_call_f",
-        "int pdlang_ext_call_f(void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv);",
+        "int pdlang_ext_call_f(void *block, void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int method, int argc, const float *argv);",
         "Calls a method of an instance with a message of floats; outf and post are the module's hooks.",
     ),
     (
         "pdlang_ext_set_systime",
-        "void pdlang_ext_set_systime(double units);",
+        "void pdlang_ext_set_systime(void *block, double units);",
         "Sets the logical time (Pd time units) a clock_delay of the next call reads.",
     ),
     (
         "pdlang_ext_clock_take",
-        "double pdlang_ext_clock_take(int inst, int n);",
+        "double pdlang_ext_clock_take(void *block, int inst, int n);",
         "Returns what an instance did to its clock n: -1 untouched, -2 unset, else the delay in Pd time units.",
     ),
     (
         "pdlang_ext_clock_fire_f",
-        "int pdlang_ext_clock_fire_f(void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int n);",
+        "int pdlang_ext_clock_fire_f(void *block, void *ud, void (*outf)(void *ud, int inst, int outlet, int mode, int argc, const float *argv), void (*post)(void *ud, int level, const char *line), int inst, int n);",
         "Runs the callback of an instance's clock n; outf and post are the module's hooks.",
+    ),
+    (
+        "pdlang_extrt_set_print",
+        "int pdlang_extrt_set_print(const void *ctx, void (*print)(void *ud, int level, const char *line), void *ud);",
+        "Sets the print hook of the ctx (the object's pdlang_ext_set_print calls it).",
+    ),
+    (
+        "pdlang_extrt_failed",
+        "int pdlang_extrt_failed(void *block);",
+        "The failures of the runtime's state in the block since its start (the object's pdlang_ext_failed calls it).",
+    ),
+    (
+        "pdlang_extrt_inert",
+        "int pdlang_extrt_inert(void *block, int inst);",
+        "1 when an instance of the state in the block is inert (the object's pdlang_ext_inert calls it).",
     ),
 ];
 
-/// The runtime entry points the host of a patch with C externals calls (the object never does), in
-/// every such header: how the runtime's posts made during `pdlang_init` reach the host, and how the
-/// host learns that an external box failed there (docs/STATE-ABI.md "C externals as units").
-const EXT_HOST_BLOCK: &str = "\
-/* libpdlang_ext.a also defines these for the host; the object never calls them.
+/// The entry points the object of a patch with C externals defines for its host over the runtime's `pdlang_extrt_*`
+/// (`lower/unit/ext.rs` `host_entries`): base name, C declaration, comment. Prefixed by `--symbol-prefix`, as every
+/// entry point the object defines; the shared header does not declare them, a header of a patch with externals does.
+const EXT_HOST_ENTRIES: &[(&str, &str, &str)] = &[
+    (
+        "pdlang_ext_set_print",
+        "int pdlang_ext_set_print(void *ctx, void (*print)(void *ud, int level, const char *line), void *ud);",
+        "Sets the hook that gets each runtime post of this ctx made outside a method call (level 1 error, 2 info); NULL drops them. Returns 0 when the runtime holds the hooks of as many other ctxs as it can (EXTRT_PRINT_HOOKS, 16), else 1.",
+    ),
+    (
+        "pdlang_ext_failed",
+        "int pdlang_ext_failed(void *ctx);",
+        "The failures of this ctx's externals since its pdlang_init began (each posted once); 0 when every external box runs.",
+    ),
+    (
+        "pdlang_ext_inert",
+        "int pdlang_ext_inert(void *ctx, int inst);",
+        "1 when instance inst of this ctx (the patch's external boxes, numbered from 0 in the order pdlang_init creates them) is inert.",
+    ),
+];
+
+/// The host's part of the C externals block: the comment on the entries of [`EXT_HOST_ENTRIES`], then their
+/// declarations under `prefix` (`--symbol-prefix`).
+fn ext_host_block(prefix: &str) -> String {
+    let mut h = String::from(
+        "/* The object defines these for the host over the runtime's pdlang_extrt_*; it never calls them itself.
  * The externals runtime posts what fails during pdlang_init (a class it cannot create, a let shape that differs from the descriptor,
- * a heap or object pool too small) outside any method call, so only to the hook pdlang_ext_set_print sets: call it
- * before pdlang_init (it is kept across pdlang_init), or those posts are dropped. After pdlang_init, test
- * pdlang_ext_failed() and pdlang_ext_inert(k): an inert instance does nothing and its outputs stay zero. */
-
-/* Sets the hook that gets each runtime post made outside a method call (level 1 error, 2 info); NULL drops them. */
-void pdlang_ext_set_print(void (*print)(void *ud, int level, const char *line), void *ud);
-
-/* The failures since pdlang_init began (each posted once); 0 when every external box runs. */
-int pdlang_ext_failed(void);
-
-/* 1 when instance k (the patch's external boxes, numbered from 0 in the order pdlang_init creates them) is inert. */
-int pdlang_ext_inert(int inst);
-
-";
+ * a heap or object pool too small) outside any method call, so only to the hook pdlang_ext_set_print sets for the ctx: call
+ * it before pdlang_init (it is kept across pdlang_init, for the ctx's address), or those posts are dropped. After pdlang_init,
+ * test pdlang_ext_failed(ctx) and pdlang_ext_inert(ctx, k): an inert instance does nothing and its outputs stay zero. */\n\n",
+    );
+    for (base, decl, what) in EXT_HOST_ENTRIES {
+        h.push_str(&format!(
+            "/* {} */\n{}\n\n",
+            what,
+            prefixed_decl(decl, base, prefix)
+        ));
+    }
+    h
+}
 
 /// The size in bytes of each block, in `pdlang_block_info` order (block 0 first), read from the
 /// constants the module's own `pdlang_block_info` stores: the function is a switch on the index
@@ -395,7 +432,8 @@ fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
             if callee != "pdlang_ext_new_floats" {
                 continue;
             }
-            let Some(BasicValueEnum::PointerValue(cls)) = value(call, 0) else {
+            // the operands after the externals block, the first
+            let Some(BasicValueEnum::PointerValue(cls)) = value(call, 1) else {
                 return None;
             };
             let global = module.get_globals().find(|g| g.as_pointer_value() == cls)?;
@@ -409,12 +447,12 @@ fn ext_new_calls(module: &Module) -> Option<Vec<(String, Vec<f64>)>> {
                 }
                 _ => return None,
             };
-            let Some(BasicValueEnum::IntValue(n)) = value(call, 1) else {
+            let Some(BasicValueEnum::IntValue(n)) = value(call, 2) else {
                 return None;
             };
             let mut args: Vec<Option<f64>> = vec![None; n.get_zero_extended_constant()? as usize];
             if !args.is_empty() {
-                let Some(BasicValueEnum::PointerValue(arr)) = value(call, 2) else {
+                let Some(BasicValueEnum::PointerValue(arr)) = value(call, 3) else {
                     return None;
                 };
                 let arr = arr.as_instruction()?;
@@ -629,6 +667,7 @@ fn ext_block(
     triple: &str,
     block: Option<(usize, [u64; 11])>,
     heaps: &[(usize, String)],
+    prefix: &str,
 ) -> String {
     let class_of = |setup: &str| {
         ext_class_names()
@@ -660,7 +699,7 @@ fn ext_block(
     if setups.iter().any(|s| loaded(s)) {
         h.push_str(" * A class loaded from --ext-path is not in that library: link its own C too (the library named above, built by that\n * library, or its source compiled with -DPD and -I externals/include; docs/USER-GUIDE.md, \"Your own external\").\n");
     }
-    h.push_str(" * One ctx with externals can run in a process: the runtime keeps one global state (docs/STATE-ABI.md). */\n\n");
+    h.push_str(" * Each ctx keeps the runtime's state in its own externals block, so ctxs of this and other patches run in one process,\n * one call at a time per ctx (docs/STATE-ABI.md, lifetime rule 5). */\n\n");
     if let Some((index, counts)) = block {
         h.push_str(&format!(
             "/* The externals runtime's state is block {} of the block table (`externals`, PDLANG_BLOCK_{}_SIZE bytes): the runtime's\n * extrt_block_bytes of these counts (struct pdlang_ext_counts, in its field order), which pdlang_init passes it. */\n#define PDLANG_EXT_BLOCK {}\n#define PDLANG_EXT_COUNTS {{{}}}\n\n",
@@ -693,7 +732,7 @@ fn ext_block(
     for e in imports {
         h.push_str(&format!("/* {} */\n{}\n\n", e.2, e.1));
     }
-    h.push_str(EXT_HOST_BLOCK);
+    h.push_str(&ext_host_block(prefix));
     let built_in: Vec<&String> = setups.iter().filter(|s| !loaded(s)).collect();
     if !built_in.is_empty() {
         h.push_str("/* The setup functions of the classes above (libpdlang_ext.a). */\n\n");
@@ -915,6 +954,10 @@ pub(crate) fn generate(
                 continue;
             }
         }
+        // the host entries of a patch with externals: the externals block declares them
+        if defined && EXT_HOST_ENTRIES.iter().any(|e| e.0 == name) {
+            continue;
+        }
         // `-fmath=host`'s maths imports (`pdlang_expf`, ...): their prototypes are libm's. They are
         // never prefixed, so match on the full name.
         if !defined {
@@ -1024,6 +1067,7 @@ pub(crate) fn generate(
                 triple,
                 block,
                 &ext_heap_blocks(module),
+                prefix,
             ));
         }
         h.push_str("#ifdef __cplusplus\n}\n#endif\n\n");

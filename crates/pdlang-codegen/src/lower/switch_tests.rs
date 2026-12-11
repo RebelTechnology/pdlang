@@ -977,7 +977,7 @@ fn ext_performs(text: &str, mode: CompatMode, ticks: usize) -> Vec<bool> {
     extern "C" fn stub() -> i32 {
         0
     }
-    extern "C" fn perform(_inst: i32) {
+    extern "C" fn perform(_block: *mut u8, _inst: i32) {
         PERFORMS.with(|c| c.set(c.get() + 1));
     }
     extern "C" fn quiet(_: *mut u8, _: *const u8, _: u32, _: *const u8, _: i32) {}

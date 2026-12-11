@@ -101,7 +101,7 @@ Each table is at least 1. No descriptor bounds the symbols a class interns or th
 signal count + 3 or + 4 words, but that is each class's own code). The other counts were checked the same way: for each of those
 65 classes the runtime's method-table entries, signal records, clocks and object pool equal what its descriptor gives. A block laid
 out for one patch's counts holds that patch only; run with another, the run-time checks above post the pool or table that is too
-small and count it in `pdlang_ext_failed()`.
+small and count it in that ctx's `pdlang_ext_failed(ctx)`.
 
 `externals/ext_pool_check.sh` holds the classes to the thumbv7em values of the three: a host program that includes `extrt.c`
 (built for introspection, `-DEXTRT_DESCRIBE`, whose static state holds any class), runs the `<class>_setup` of all 56 classes in
@@ -122,20 +122,23 @@ the `tests` leg) runs it:
 | the heap (information) | per patch | per patch | `choice` is `heap_ctor` 16 + `heap_msg` 16,384 = 16,400 B, `scale` 32 + 16 = 48 B, every other class 0 (`externals/descriptors/*.desc`) |
 
 Each instance has a heap of its own, its descriptor's `heap_ctor + heap_msg` rounded up to 16, so a message past it is
-dropped as in 1.1 and one box never fills another's. `pdlang_ext_heap(mem, bytes)` names the heap of the next `new`: a heap
+dropped as in 1.1 and one box never fills another's. `pdlang_ext_heap(block, mem, bytes)` names the heap of the next `new`: a heap
 below 1 KiB (`mem` NULL) is carved from the externals block's heap table, one of 1 KiB or more is a block of the block table
 named `externals <class> <k> heap` (its access SAMPLE for a unit or mixed class, CONTROL for a control class; the render ABI
 a zeroed module array), which a host may place apart (USER-GUIDE.md "C externals"). A host that starts the runtime on counts
 of its own with a heap table below the carves is not refused: the carve that does not fit gives that instance no heap, posts
-`pdlang: the patch's externals need <n> bytes of heap, the externals block holds <m>` and counts in `pdlang_ext_failed()`.
+`pdlang: the patch's externals need <n> bytes of heap, the externals block holds <m>` and counts in the block's failures
+(`pdlang_extrt_failed`, the ctx's `pdlang_ext_failed(ctx)`).
 
 **A pool too small is seen by the host, not by the patch.** A constructor that outgrows the object pool or the heap during
 `pdlang_init` is abandoned (`pdlang: <class> object pool full (<n> bytes requested), call abandoned`, or `heap full`), and so is a
 box of a class the library lacks or whose lets differ from its descriptor: each leaves its box inert (it does nothing, its
-outputs stay zero), is posted once and counted in `pdlang_ext_failed()`, and the rest of the patch runs. These posts are made
-outside any method call, so they reach only the runtime's own print hook: the host sets it with `pdlang_ext_set_print` before
-`pdlang_init` (every start keeps it), and tests `pdlang_ext_failed()` and `pdlang_ext_inert(k)` after it; the header
-`-emit-header` writes for a patch with externals declares the three (STATE-ABI.md "C externals as units"). Posts inside a method
+outputs stay zero), is posted once and counted in `pdlang_ext_failed(ctx)` (that ctx's failures only), and the rest of the
+patch runs. These posts are made outside any method call, so they reach only the ctx's print hook: the host sets it with
+`pdlang_ext_set_print(ctx, print, ud)` before `pdlang_init` (the runtime keeps it for the ctx's address across starts), and
+tests `pdlang_ext_failed(ctx)` and `pdlang_ext_inert(ctx, k)` after it; the object defines the three (prefixed under
+`--symbol-prefix`) over the runtime's `pdlang_extrt_*`, and the header `-emit-header` writes for a patch with externals
+declares them (STATE-ABI.md "C externals as units"). Posts inside a method
 call keep going to that call's hook, the module's (`pdlang_host_print`). `make -C tests extlib` pins it with
 `externals/test_extrt_init.c`: `pdlang_init`'s calls for a `bob~` box on the native library's runtime, started on a block for
 `bob~`'s counts, post nothing and fail nothing, and on a block for the same counts with a 128-byte object pool (`bob~` is 176 B)

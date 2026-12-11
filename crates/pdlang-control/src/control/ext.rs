@@ -1277,7 +1277,7 @@ pub struct ExtrtCounts {
 /// thumbv7em (both ILP32, an 8-aligned `double`) agree record for record. `make -C tests extlib` compares the blocks
 /// these give with the runtime's own `extrt_block_bytes` on each target.
 const EXTRT_RECORDS_LP64: [(u64, u64); 11] = [
-    (320, 8),
+    (328, 8),
     (48, 8),
     (104, 8),
     (24, 8),
@@ -1290,7 +1290,7 @@ const EXTRT_RECORDS_LP64: [(u64, u64); 11] = [
     (32, 8),
 ];
 const EXTRT_RECORDS_ILP32: [(u64, u64); 11] = [
-    (208, 8),
+    (216, 8),
     (40, 8),
     (64, 4),
     (16, 4),

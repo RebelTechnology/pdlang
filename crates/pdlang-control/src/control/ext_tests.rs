@@ -1116,7 +1116,7 @@ fn extrt_counts_are_the_sums_and_counts_of_the_boxes() {
 
 /// The externals block's counts take the pools and the target library's symbol, character and chain counts, and its
 /// size is the runtime's `extrt_block_bytes` of them: `lrshift~` and `bob~` (tests/patches/externals/p250_e_lrshiftbob.pd)
-/// on thumbv7em is 4,272 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E5, measured"); its native and
+/// on thumbv7em is 4,288 B, the arm runtime's own value (docs/DESIGN-extrt-host.md "E6, measured"); its native and
 /// wasm32 sizes are the runtime's of the same counts (`make -C tests extlib` compares all three); an empty table adds
 /// no padding past the header.
 #[test]
@@ -1128,7 +1128,7 @@ fn the_externals_block_is_the_runtimes_layout_of_the_counts() {
         [16, 240, 2, 6, 2, 2, 4, 1, 128, 1024, 24],
         "the pools of design 1.3, then the arm library's three"
     );
-    assert_eq!(arm.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4272);
+    assert_eq!(arm.block_bytes(ExtClass::EXTRT_THUMBV7EM), 4288);
     let native = ExtClass::extrt_counts(&boxes, ExtClass::EXTRT_NATIVE).unwrap();
     assert_eq!(&native.values()[8..], &[256, 4096, 160]);
     assert_eq!(
@@ -1152,9 +1152,9 @@ fn the_externals_block_is_the_runtimes_layout_of_the_counts() {
         sym_chars: 0,
         chain_words: 0,
     };
-    // the header alone: 208 B on the 32-bit targets (`extrt_refused`), 320 B on LP64
-    assert_eq!(zero.block_bytes(ExtClass::EXTRT_THUMBV7EM), 208);
-    assert_eq!(zero.block_bytes(ExtClass::EXTRT_NATIVE), 320);
+    // the header alone: 216 B on the 32-bit targets (`extrt_refused`), 328 B on LP64, each rounded up to 16
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_THUMBV7EM), 224);
+    assert_eq!(zero.block_bytes(ExtClass::EXTRT_NATIVE), 336);
 }
 
 /// A selector the descriptor cannot write as it is, empty (`gensym("")`, ELSE's separate) or holding a byte that is

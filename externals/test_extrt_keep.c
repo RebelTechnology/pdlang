@@ -11,7 +11,7 @@
  *    64 KiB); its perform writes table[i] + big[i] to its signal outlet;
  *  - `grab`: its setup allocates 600 bytes at every start.
  *
- * Three starts must give the same output block, no post and pdlang_ext_failed() == 0, and the setup pool must not grow
+ * Three starts must give the same output block, no post and no failure of the block (pdlang_extrt_failed), and the setup pool must not grow
  * after the first. Exit 0 when every check holds.
  *
  *   cc -O1 -I externals/include -DEXTRT_KEEP_BYTES=33792 -DMAX_KEEP=4 externals/test_extrt_keep.c -lm */
@@ -80,17 +80,17 @@ int main(void)
     t_sample *vecs[1] = {out};
     size_t top = 0;
     int run, k, i, same;
-    pdlang_ext_set_print(on_print, 0);
+    pdlang_extrt_set_print(block, on_print, 0);
     check(extrt_block_bytes(&counts) <= sizeof block, "the test's block holds extrt_block_bytes of its counts");
     for (run = 0; run < 3; run++) {
-        check(pdlang_ext_start_block(block, extrt_block_bytes(&counts), &counts, 48000), "the runtime starts on the block");
-        check(pdlang_ext_setup(tab_tilde_setup) && pdlang_ext_setup(grab_setup), "the setups run");
-        pdlang_ext_heap(0, BIGN * sizeof(double) + 4096);
-        k = pdlang_ext_new_floats("tab~", 0, 0, "c", "s");
-        check(k == 0 && pdlang_ext_new_floats("grab", 0, 0, "c", "") == 1, "tab~ (160,000 B of heap) and grab are created");
+        check(pdlang_ext_start_block(block, extrt_block_bytes(&counts), &counts, 48000, block), "the runtime starts on the block");
+        check(pdlang_ext_setup(block, tab_tilde_setup) && pdlang_ext_setup(block, grab_setup), "the setups run");
+        pdlang_ext_heap(block, 0, BIGN * sizeof(double) + 4096);
+        k = pdlang_ext_new_floats(block, "tab~", 0, 0, "c", "s");
+        check(k == 0 && pdlang_ext_new_floats(block, "grab", 0, 0, "c", "") == 1, "tab~ (160,000 B of heap) and grab are created");
         memset(out, 0, sizeof out);
-        check(pdlang_ext_dsp(k, vecs, 1), "tab~'s dsp runs");
-        pdlang_ext_perform(k);
+        check(pdlang_ext_dsp(block, k, vecs, 1), "tab~'s dsp runs");
+        pdlang_ext_perform(block, k);
         if (run == 0) {
             memcpy(first, out, sizeof out);
             top = K.top;
@@ -101,7 +101,7 @@ int main(void)
             check(same, "a later start gives start 1's block (the setup's table is kept)");
             check(K.top == top, "the setup pool does not grow after start 1 (grab's block is its first one again)");
         }
-        check(pdlang_ext_failed() == 0 && nposts == 0, "no failure and no post");
+        check(pdlang_extrt_failed(block) == 0 && nposts == 0, "no failure and no post");
     }
     printf("test_extrt_keep: %s (%d failed)\n", fails ? "FAIL" : "PASS", fails);
     return fails != 0;

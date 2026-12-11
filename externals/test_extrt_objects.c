@@ -39,7 +39,7 @@ static void start(void)
         if (!p) { printf("FAIL: no memory for a block of %lu bytes\n", (unsigned long)bytes); exit(1); }
         block = (unsigned char *)(((uintptr_t)p + 15) & ~(uintptr_t)15);
     }
-    if (!pdlang_ext_start_block(block, bytes, &extrt_defaults, 48000)) { printf("FAIL: the runtime refused its block\n"); exit(1); }
+    if (!pdlang_ext_start_block(block, bytes, &extrt_defaults, 48000, 0)) { printf("FAIL: the runtime refused its block\n"); exit(1); }
     /* the instances share the whole heap table as the introspection build's do (pdlang_ext_reset), so the checks below
      * read one heap, `S.h` */
     heap_reset(extrt_defaults.heap_bytes);
@@ -170,7 +170,7 @@ int main(void)
     pdlang_ext_setup(twice_setup);
     nlines = 0;
     k = pdlang_ext_new("twice", 0, 0, "c", "cc");
-    check(k >= 0 && !pdlang_ext_inert(k) && pdlang_ext_failed() == 0 && nlines == 0,
+    check(k >= 0 && !pdlang_extrt_inert(0,k) && pdlang_extrt_failed(0) == 0 && nlines == 0,
         "a constructor that returns its second object makes a live instance with its descriptor's lets");
     check(k >= 0 && ((t_twice *)S.insts[k].obj)->x_n == 2 && (unsigned char *)S.insts[k].obj >= S.heap
         && (unsigned char *)S.insts[k].obj < S.heap + S.h.limit, "the instance is the returned object, from the heap");
@@ -187,7 +187,7 @@ int main(void)
     pdlang_ext_setup(prox_setup);
     nlines = 0;
     k = pdlang_ext_new("withprox", 0, 0, 0, 0);
-    check(k >= 0 && pdlang_ext_inert(k), "an inlet to a proxy leaves the instance inert");
+    check(k >= 0 && pdlang_extrt_inert(0,k), "an inlet to a proxy leaves the instance inert");
     pdlang_ext_describe(k, desc, sizeof desc);
     check(has("\ninlets c c\n") && has("\noutlets c:float\n") && has("refusal inlet_new to another object"),
         "its description: the proxy inlet as `c`, the refusal `inlet_new to another object`");
@@ -205,7 +205,7 @@ int main(void)
     nlines = 0;
     k = pdlang_ext_new("proxout", 0, 0, 0, 0);
     pdlang_ext_describe(k, desc, sizeof desc);
-    check(k >= 0 && pdlang_ext_inert(k) && has("refusal outlet_new on another object") && has("\noutlets\n"),
+    check(k >= 0 && pdlang_extrt_inert(0,k) && has("refusal outlet_new on another object") && has("\noutlets\n"),
         "an outlet made on another object is refused, and is not one of the instance's lets");
     {
         t_object *o = (t_object *)S.insts[0].obj;
@@ -263,7 +263,7 @@ int main(void)
         k2 = pdlang_ext_new("magic~", 0, 0, "kss", "s");
         x = (t_magic *)S.insts[k].obj;
         y = (t_magic *)S.insts[k2].obj;
-        check(k >= 0 && k2 >= 0 && !pdlang_ext_inert(k) && !pdlang_ext_inert(k2), "two instances with signal inlets, live");
+        check(k >= 0 && k2 >= 0 && !pdlang_extrt_inert(0,k) && !pdlang_extrt_inert(0,k2), "two instances with signal inlets, live");
         check(obj_findsignalscalar(&x->x_obj, 0) == &x->x_f && x->x_s1 == &x->x_obj.ob_inlet->scalar
             && *obj_findsignalscalar(&x->x_obj, 2) == 5 && obj_findsignalscalar(&x->x_obj, 3) != &x->x_f,
             "obj_findsignalscalar: the main inlet's float field, then each signal inlet's scalar (signalinlet_new's 5)");
