@@ -359,11 +359,10 @@ fn diag_patch(o: &DiagOpts, include: &[String]) -> Result<pdparse::Patch, u8> {
         15u8
     };
     // `--ext-path`: the descriptors of the classes the patch names, as the compile loads them before its checks (pd
-    // modes; hvcc mode reads none). Without it no box is a descriptor-loaded external, whatever an earlier load on
-    // this thread found.
-    if o.ext_path.is_empty() {
-        pdlang_control::cyclone_classes::set_ext_path_classes(Vec::new());
-    } else {
+    // modes; hvcc mode reads none). The compile sees only its own loads (none without it), whatever an earlier
+    // compile on this thread or another one loaded.
+    pdlang_control::control::start_ext_registry();
+    if !o.ext_path.is_empty() {
         let names: Vec<&str> = if o.compat.follows_pd() {
             patch
                 .nodes

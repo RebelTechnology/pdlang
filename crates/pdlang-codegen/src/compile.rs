@@ -514,6 +514,8 @@ pub fn build<'ctx, E>(
     drop_neutralised(&mut patch);
     // `--ext-path`: the descriptors of the classes the loaded patch names, before the check (a loaded class is a known
     // one) and the lowering. hvcc mode reads no descriptor, but a directory that does not exist is an error there too.
+    // The compile sees only its own loads, whatever an earlier compile on this thread or another one loaded.
+    pdlang_control::control::start_ext_registry();
     let ext_path = EXT_PATH.with(|p| p.borrow().clone());
     if !ext_path.is_empty() {
         let names: Vec<&str> = if req.compat.follows_pd() {
@@ -534,10 +536,6 @@ pub fn build<'ctx, E>(
         } else {
             info.warnings.extend(warnings.iter().map(|w| w.line()));
         }
-    } else {
-        // no `--ext-path`: no box is an external a descriptor load found, whatever an earlier compile on this
-        // thread loaded
-        pdlang_control::cyclone_classes::set_ext_path_classes(Vec::new());
     }
     patch.random_seeds = req.random_seeds.clone();
     patch.compat = req.compat;
@@ -1245,7 +1243,7 @@ mod tests {
 
     /// The record of the classes an `--ext-path` load found is the compile's: a later compile on the same thread
     /// without an `--ext-path` holds no such class. The class is `loop~`'s descriptor under a name no other test
-    /// loads (the loaded registry is the process's).
+    /// loads.
     #[test]
     fn cyclone_classes_extpath_record_is_cleared_by_a_compile_without_one() {
         use pdlang_control::cyclone_classes::is_ext_path_class;

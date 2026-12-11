@@ -1,5 +1,6 @@
 //! The descriptor path (`--ext-path`, [`ExtClass::load_ext_path`]) and the kinds the lowering derives from a
-//! descriptor's lets ([`ExtClass::kind`]). The loaded registry is the process's, so every test loads classes under
+//! descriptor's lets ([`ExtClass::kind`]). A load on a thread that started no compile ([`start_ext_registry`])
+//! registers its classes for every such thread, so every test loads classes under
 //! names no other test uses (`p287...~`), or a built-in class's descriptor changed only in its `library` line, which
 //! nothing in this crate's lowering reads.
 
@@ -374,4 +375,81 @@ fn vanilla_clip_and_cyclone_clip_are_two_classes() {
     check_lowered_classes(&p).expect("both classes are known");
     let boxes = super::super::ext_boxes(&p).expect("an instance");
     assert_eq!(boxes.len(), 1);
+}
+
+/// What one compile of the scope test sees: `lrshift~`'s library line, the external class names past the built-in
+/// ones, and the control plan's verdict on a patch banging `p287scope` (a control class), built on the plan's thread.
+fn scoped_compile(load: Option<&str>) -> (String, Vec<&'static str>, Result<bool, String>) {
+    start_ext_registry();
+    if let Some(d) = load {
+        let w =
+            ExtClass::load_ext_path(&[d.to_string()], &["lrshift~", "p287scope"]).expect("loads");
+        assert_eq!(w.len(), 1, "{:?}", w);
+    }
+    let body = "#N canvas 0 0 400 300 10;\n#X obj 0 0 loadbang;\n#X msg 0 30 bang;\n#X obj 0 60 p287scope;\n\
+                #X obj 0 90 print out;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
+    let mut p = crate::pdtree::parse_patch_file("t.pd", body).expect("parses");
+    p.compat = CompatMode::Libpd;
+    let plan = crate::control::ControlPlan::build(&crate::control::desugar_gui(&p))
+        .map(|c| c.is_some_and(|c| c.queue.is_some()));
+    let lib = ext_class("lrshift~").expect("built in").library.clone();
+    (lib, ext_class_names()[table().len()..].to_vec(), plan)
+}
+
+/// The descriptors a compile loads are its own ([`start_ext_registry`]): a compile loading `lrshift~`'s descriptor of
+/// another `library` line and a control class, and one loading none, each see what they see alone, one after the
+/// other either way and at once on two threads, the control plan's thread included.
+#[test]
+fn two_compiles_of_one_process_each_see_only_their_own_loads() {
+    let i = table()
+        .iter()
+        .position(|c| c.name == "lrshift~")
+        .expect("built in");
+    let text = DESCRIPTORS[i];
+    let lib = text
+        .lines()
+        .find(|l| l.starts_with("library"))
+        .expect("a library line");
+    let acos = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../harness/testdata/extpath/fixtures/pfxacos.desc"
+    ))
+    .expect("pfxacos")
+    .replace("class              pfxacos", "class              p287scope")
+    .replace(
+        "setup              pfxacos_setup",
+        "setup              p287scope_setup",
+    );
+    let mine = text.replace(lib, "library            p287 scoped build of lrshift~.c");
+    let d = dir_with(
+        "scope",
+        &[("lrshift~.desc", &mine), ("p287scope.desc", &acos)],
+    );
+    let loaded = scoped_compile(Some(&d));
+    assert_eq!(loaded.0, "p287 scoped build of lrshift~.c");
+    assert_eq!(loaded.1, vec!["p287scope"]);
+    assert_eq!(loaded.2, Ok(true));
+    let plain = scoped_compile(None);
+    assert_eq!(plain.0, table()[i].library);
+    assert!(plain.1.is_empty(), "{:?}", plain.1);
+    assert!(plain.2.is_err(), "{:?}", plain.2);
+    assert_eq!(scoped_compile(Some(&d)), loaded);
+    assert_eq!(scoped_compile(None), plain);
+    // the compiles of each round start together
+    let both = std::sync::Barrier::new(4);
+    std::thread::scope(|s| {
+        for k in 0..4 {
+            let (d, both, want) = (&d, &both, if k % 2 == 0 { &loaded } else { &plain });
+            std::thread::Builder::new()
+                .stack_size(16 << 20)
+                .spawn_scoped(s, move || {
+                    for _ in 0..8 {
+                        both.wait();
+                        let got = scoped_compile((k % 2 == 0).then_some(d.as_str()));
+                        assert_eq!(&got, want, "thread {}", k);
+                    }
+                })
+                .expect("spawns");
+        }
+    });
 }

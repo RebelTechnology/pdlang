@@ -153,6 +153,8 @@ impl ControlPlan {
         let exposed = super::host_receives();
         let atoms = super::host_atoms();
         let host_opts = super::host_opts();
+        // The compile's loaded external descriptors (`--ext-path`) are the caller thread's too.
+        let ext = super::ext::ext_registry();
         let body = move || {
             #[cfg(test)]
             RANGE_SWITCH_TEST.with(|c| c.set(sw));
@@ -168,10 +170,12 @@ impl ControlPlan {
                         super::with_host_atoms(atoms, || {
                             super::with_host_opts(host_opts, || {
                                 super::with_max_message_depth(depth, || {
-                                    Self::build_on_stack(patch)
-                                        .map_err(|e| Self::pd_garray_method_err(patch, e))
-                                        .map_err(|e| Self::pd_mode_text(patch, e))
-                                        .and_then(|p| Self::check_pd_table_lists(patch, p))
+                                    super::ext::with_ext_registry(ext, || {
+                                        Self::build_on_stack(patch)
+                                            .map_err(|e| Self::pd_garray_method_err(patch, e))
+                                            .map_err(|e| Self::pd_mode_text(patch, e))
+                                            .and_then(|p| Self::check_pd_table_lists(patch, p))
+                                    })
                                 })
                             })
                         })
@@ -1062,25 +1066,28 @@ impl ControlPlan {
         let exposed = super::host_receives();
         let atoms = super::host_atoms();
         let host_opts = super::host_opts();
+        let ext = super::ext::ext_registry();
         let body = move || {
-            with_text_line_cap(cap, || {
-                super::with_max_pending_messages(pool_cap, || {
-                    super::with_host_receives(exposed, || {
-                        super::with_host_atoms(atoms, || {
-                            super::with_host_opts(host_opts, || {
-                                super::with_max_message_depth(depth, || {
-                                    let lowered = lower_hv_init(patch)?;
-                                    let one = |lift| {
-                                        Self::build_mode_lift(&lowered, false, lift)
-                                            .map(|p| p.is_some())
-                                    };
-                                    one(false).or_else(|e| {
-                                        one(true).map_err(|le| {
-                                            if le.contains(LINE_TICKS_REFUSAL) {
-                                                le
-                                            } else {
-                                                e
-                                            }
+            super::ext::with_ext_registry(ext, || {
+                with_text_line_cap(cap, || {
+                    super::with_max_pending_messages(pool_cap, || {
+                        super::with_host_receives(exposed, || {
+                            super::with_host_atoms(atoms, || {
+                                super::with_host_opts(host_opts, || {
+                                    super::with_max_message_depth(depth, || {
+                                        let lowered = lower_hv_init(patch)?;
+                                        let one = |lift| {
+                                            Self::build_mode_lift(&lowered, false, lift)
+                                                .map(|p| p.is_some())
+                                        };
+                                        one(false).or_else(|e| {
+                                            one(true).map_err(|le| {
+                                                if le.contains(LINE_TICKS_REFUSAL) {
+                                                    le
+                                                } else {
+                                                    e
+                                                }
+                                            })
                                         })
                                     })
                                 })
