@@ -269,7 +269,10 @@ image; the in-container mode does not.
   under `${ARM_GNU:-/opt/arm-gnu}/arm-none-eabi/include`, the `extrtflags` of `externals/build.sh`'s arm case, then
   `-Wno-varargs`), and the object emit links it into each module that imports `pdlang_ext_*` (`docs/DESIGN-extrt-host.md`
   "E8, measured"). With no clang there (a cargo warning says so), or no sysroot or headers for a target, pdlang is built
-  without that runtime and emits those objects without it, byte for byte as before. pdlang's own wasm32 emit sets the
+  without that runtime and emits those objects without it, byte for byte as before: such a pdlang has only
+  `-fextrt=external` (docs/CLI.md; its `-fextrt=embed` is an error naming `PDLANG_EXTRT_CLANG`), and a host links
+  `externals/build.sh <target> <dir> --extrt-only`'s `libpdlang_extrt.a`. `-fextrt=external` from a pdlang built with
+  clang writes the same bytes as such a build. pdlang's own wasm32 emit sets the
   backend options `-wasm-enable-sjlj -wasm-use-legacy-eh=false` once per process, which leave an object that calls no
   `setjmp` unchanged.
 

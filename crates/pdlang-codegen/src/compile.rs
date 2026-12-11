@@ -14,7 +14,7 @@
 //! (`stamp` / `ir_for_output` in `crates/pdlang-driver/src/driver/mod.rs`).
 
 use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
-use crate::{emit_arm_object_cpu, emit_native_object_cpu, emit_object_for_triple_opt};
+use crate::{arm_cpu_features, emit_native_object_mode, emit_object_for_triple_mode, ARM_TRIPLE};
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
 use inkwell::module::{Linkage, Module};
@@ -694,26 +694,113 @@ pub fn emit_object(
     opt: u8,
     cpu: Option<&str>,
 ) -> Result<String, String> {
+    emit_object_with(module, target, out, opt, cpu, ExtrtMode::Auto)
+}
+
+/// [`emit_object`] with the C externals runtime carried as `extrt` says ([`write_object_with`]).
+pub fn emit_object_with(
+    module: &Module,
+    target: Target,
+    out: &Path,
+    opt: u8,
+    cpu: Option<&str>,
+    extrt: ExtrtMode,
+) -> Result<String, String> {
     match (target, cpu) {
-        (Target::Native, _) => emit_native_object_cpu(module, out, opt, cpu),
-        (Target::Arm, _) => emit_arm_object_cpu(module, out, opt, cpu),
+        (Target::Native, _) => emit_native_object_mode(module, out, opt, cpu, extrt),
+        (Target::Arm, _) => {
+            let (cpu_name, features) = arm_cpu_features(cpu)
+                .ok_or_else(|| format!("unknown target CPU '{}'", cpu.unwrap_or_default()))?;
+            emit_object_for_triple_mode(module, out, ARM_TRIPLE, cpu_name, features, opt, extrt)
+        }
         (Target::Wasm, Some(c)) => Err(format!(
             "a CPU ('{}') is not selectable for the wasm32 target",
             c
         )),
-        (Target::Wasm, None) => {
-            emit_object_for_triple_opt(module, out, "wasm32-unknown-unknown", "generic", "", opt)
-        }
+        (Target::Wasm, None) => emit_object_for_triple_mode(
+            module,
+            out,
+            "wasm32-unknown-unknown",
+            "generic",
+            "",
+            opt,
+            extrt,
+        ),
     }
+}
+
+/// How a patch object that imports the C externals runtime ([`imports_extrt`]) carries it: the driver's
+/// `-fextrt=`. An object of a patch without C externals is the same under each.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExtrtMode {
+    /// [`Embed`](ExtrtMode::Embed) where the target can carry the runtime and pdlang has it, else
+    /// [`External`](ExtrtMode::External): no `-fextrt=`.
+    #[default]
+    Auto,
+    /// The runtime linked into the object ([`with_extrt`]); an error where it cannot be ([`extrt_embed_refusal`]).
+    Embed,
+    /// The runtime imported, as the class libraries are: the host links `libpdlang_extrt.a`.
+    External,
+}
+
+/// Why the runtime cannot be linked into an object of `module` for the LLVM triple `triple`, or `None` when it can
+/// or `module` imports none of it ([`imports_extrt`]): a Mach-O target (it has no COMDAT groups, which keep one copy
+/// of the runtime in a link of several patches), or a target pdlang was built without the runtime for
+/// ([`pdlang_extrt::for_triple`]).
+pub fn extrt_embed_refusal(module: &Module, triple: &str) -> Option<String> {
+    if !imports_extrt(module) {
+        return None;
+    }
+    if is_macho(triple) {
+        return Some(format!(
+            "the C externals runtime cannot be linked into a Mach-O object ('{}'): Mach-O has no COMDAT groups",
+            triple
+        ));
+    }
+    if pdlang_extrt::for_triple(triple).is_none() {
+        return Some(format!(
+            "this pdlang was built without the C externals runtime for '{}' (no clang at $PDLANG_EXTRT_CLANG or \
+             $LLVM_SYS_231_PREFIX/bin/clang when pdlang was built)",
+            triple
+        ));
+    }
+    None
+}
+
+fn is_macho(triple: &str) -> bool {
+    ["apple", "darwin", "macos"]
+        .iter()
+        .any(|s| triple.contains(s))
 }
 
 /// Write `module`, after the mid-end, as an object at `out` through `tm`. A module that imports the C externals
 /// runtime (a declared `pdlang_ext_*` function) gets the runtime of `tm`'s target ([`pdlang_extrt::for_triple`])
 /// linked into a copy of it first ([`with_extrt`]), so the object defines the runtime and a host links only the
 /// class libraries beside it; `module` itself is left as it was. Any other module, a Mach-O target's and a target
-/// pdlang was built without a runtime for are written as they are.
+/// pdlang was built without a runtime for are written as they are: [`write_object_with`] at [`ExtrtMode::Auto`].
 pub fn write_object(module: &Module, tm: &TargetMachine, out: &Path) -> Result<(), String> {
-    if let Some(linked) = with_extrt(module, tm)? {
+    write_object_with(module, tm, out, ExtrtMode::Auto)
+}
+
+/// [`write_object`] with the runtime carried as `extrt` says: [`ExtrtMode::External`] writes `module` as it is,
+/// importing the runtime; [`ExtrtMode::Embed`] is an error where [`extrt_embed_refusal`] names a reason.
+pub fn write_object_with(
+    module: &Module,
+    tm: &TargetMachine,
+    out: &Path,
+    extrt: ExtrtMode,
+) -> Result<(), String> {
+    if extrt == ExtrtMode::Embed {
+        let triple = tm.get_triple();
+        if let Some(why) = extrt_embed_refusal(module, &triple.as_str().to_string_lossy()) {
+            return Err(why);
+        }
+    }
+    let linked = match extrt {
+        ExtrtMode::External => None,
+        ExtrtMode::Auto | ExtrtMode::Embed => with_extrt(module, tm)?,
+    };
+    if let Some(linked) = linked {
         return tm
             .write_to_file(&linked, FileType::Object, out)
             .map_err(|e| e.to_string());
@@ -763,7 +850,7 @@ pub fn with_extrt<'ctx>(
     }
     let triple = tm.get_triple();
     let t = triple.as_str().to_string_lossy().to_string();
-    if ["apple", "darwin", "macos"].iter().any(|s| t.contains(s)) {
+    if is_macho(&t) {
         return Ok(None);
     }
     let Some(bc) = pdlang_extrt::for_triple(&t) else {

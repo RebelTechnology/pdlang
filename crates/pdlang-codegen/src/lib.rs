@@ -203,6 +203,28 @@ pub fn emit_object_for_triple_opt(
     features: &str,
     opt: u8,
 ) -> Result<String, String> {
+    emit_object_for_triple_mode(
+        module,
+        out,
+        triple_str,
+        cpu,
+        features,
+        opt,
+        compile::ExtrtMode::Auto,
+    )
+}
+
+/// [`emit_object_for_triple_opt`] with the C externals runtime carried as `extrt` says
+/// ([`compile::write_object_with`]).
+pub fn emit_object_for_triple_mode(
+    module: &Module,
+    out: &Path,
+    triple_str: &str,
+    cpu: &str,
+    features: &str,
+    opt: u8,
+    extrt: compile::ExtrtMode,
+) -> Result<String, String> {
     let (triple, tm) = cross_target_machine(triple_str, cpu, features)?;
     // Stamp the module with this target's triple + data layout so codegen uses
     // the target's pointer size / alignment (critical for wasm32). A module the
@@ -213,7 +235,7 @@ pub fn emit_object_for_triple_opt(
     // libc `fmaf`. wasi-sdk 34's `fmaf` is correctly rounded (0 mismatches vs
     // glibc on 6,500,002 triples), so the intrinsic is emitted as-is on every target.
     midend::run(module, &tm, opt)?;
-    compile::write_object(module, &tm, out)?;
+    compile::write_object_with(module, &tm, out, extrt)?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 
@@ -338,6 +360,18 @@ pub fn emit_native_object_cpu(
     opt: u8,
     cpu: Option<&str>,
 ) -> Result<String, String> {
+    emit_native_object_mode(module, out, opt, cpu, compile::ExtrtMode::Auto)
+}
+
+/// [`emit_native_object_cpu`] with the C externals runtime carried as `extrt` says
+/// ([`compile::write_object_with`]).
+pub fn emit_native_object_mode(
+    module: &Module,
+    out: &Path,
+    opt: u8,
+    cpu: Option<&str>,
+    extrt: compile::ExtrtMode,
+) -> Result<String, String> {
     let triple = TargetMachine::get_default_triple();
     let target = Target::from_triple(&triple).map_err(|e| e.to_string())?;
     let (cpu_name, features) = native_cpu_features(cpu);
@@ -363,7 +397,7 @@ pub fn emit_native_object_cpu(
         module.set_data_layout(&tm.get_target_data().get_data_layout());
     }
     midend::run(module, &tm, opt)?;
-    compile::write_object(module, &tm, out)?;
+    compile::write_object_with(module, &tm, out, extrt)?;
     Ok(triple.as_str().to_string_lossy().to_string())
 }
 
