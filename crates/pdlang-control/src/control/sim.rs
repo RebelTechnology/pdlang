@@ -2879,6 +2879,14 @@ impl<'a> Sim<'a> {
                 ),
             ));
         }
+        let one;
+        let msg = match pd_list_float(self.patch.compat.follows_pd(), n, msg) {
+            Some(v) => {
+                one = [MAtom::F(v)];
+                &one[..]
+            }
+            None => msg,
+        };
         if self.send_pd_entry(node, inlet, msg, cur, ops, depth)? {
             return Ok(());
         }
@@ -3141,7 +3149,9 @@ impl<'a> Sim<'a> {
     ) -> Result<(), String> {
         let n = self.node(node)?;
         let pd = self.pd_static();
-        let allow = pd || self.print_only.contains(&node);
+        let allow = pd
+            || self.print_only.contains(&node)
+            || super::msg::pd_list_float_box(self.patch, &self.out, n);
         if pd {
             if self.pd_msg_method(n, node, inlet, msg)? {
                 return Ok(());
@@ -3806,6 +3816,10 @@ impl<'a> Sim<'a> {
 #[path = "valstatic_tests.rs"]
 mod valstatic_tests;
 
+#[cfg(test)]
+#[path = "listsig_tests.rs"]
+mod listsig_tests;
+
 /// A message other than a float (or a one-float list) sent to a `value` name: Pd's `vcommon` has a float method only,
 /// so it posts "no method"; the static schedule does not model the post.
 const PD_VCOMMON_MSG_REFUSAL: &str =
@@ -4454,6 +4468,17 @@ pub(super) fn pd_typed_in(msg: &[MAtom]) -> Option<PdTypedIn> {
         },
         _ => return None,
     })
+}
+
+/// In the pd modes (`pd`), the float a one-float list (`list 0.5`) into signal object `n` is: Pd's `inlet_list`
+/// (src/m_obj.c at f009fd8d) hands a list of one float atom to a further inlet as `inlet_float` (a signal inlet's
+/// scalar, a float inlet's method), and `pd_defaultlist` hands it to the main inlet as `pd_float`. `None` for any
+/// other message, node or mode.
+pub(super) fn pd_list_float(pd: bool, n: &Node, msg: &[MAtom]) -> Option<f32> {
+    match msg {
+        [MAtom::Sym(s), MAtom::F(v)] if pd && s == "list" && super::is_signal_obj(n) => Some(*v),
+        _ => None,
+    }
 }
 
 /// One atom of a list as `obj_list` (src/m_obj.c at f009fd8d) hands it to an inlet: `pd_float` of a float,
