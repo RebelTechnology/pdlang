@@ -180,6 +180,20 @@ The parser records which step resolved each class so a diagnostic can say "`foo`
 * `#X restore … pd @hv_obj T args`: args resolved with `raise_on_failure=False` (unresolved → None = "use default") [H7].
 * pdlang substitutes per ATOM (a `Dollar(N)` token, or each `$N` inside a `DollSym`), avoiding hvcc's `$1`/`$10` prefix
   hazard (0 occurrences measured, so no observable divergence today).
+* An object box's `$<digit>` with no backslash before it (`[s a$1]`, file text `a$1`: a hand-written file; Pd saves
+  `a\$1`). hvcc mode keeps it as written, as hvcc does, and refuses a send / receive name or a `sel` / `select` case
+  holding one at its box ("control send / receive name `a$1` (a `$`, backslash or quote in the name) is not
+  supported"; hvcc's own build of such a box fails); any other box keeps the text. The pd modes read it as Pd does
+  (`resolve_obj_pd`, `crates/pdlang-front/src/pdtree.rs`): Pd evaluates the file's records with no arguments
+  (src/m_binbuf.c `binbuf_evalfile`, `binbuf_eval(b, 0, 0, 0)`), in an abstraction too, so a whole `$N` atom is the
+  float 0 for N > 0 (with the post `$N: argument number out of range`) and the canvas's `$0` for `$0`; any other atom
+  holding a `$N` with N > 0 is kept as written (with the post `<atom>: argument number out of range`) for the box's
+  creation, which expands it as it expands the escaped `a\$1`, and one holding only `$0` expands at once to the same
+  text. So the atom is the escaped spelling's result (§2.4's `\$N` rule, a mixed `a$1-\$2` both expanded), except that a
+  lone `$N` past the arguments stays as written (Pd's name `a$1`, not the escaped form's `0`). pdlang does not make Pd's
+  load-time post (the suite's `pdul_*` rows, `tests/cases/dolload.mk`, are `trace-except` with it). An atom that also
+  holds another backslash is left as written, and message boxes are unchanged (an unescaped `$1` there stays a
+  message-time `$1`, where Pd's load reads it as above).
 
 ### 2.5 Replacing `pdparse::parse_patch` without moving any IR
 
