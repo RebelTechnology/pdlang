@@ -9,7 +9,7 @@ document supersedes its sections 3 and 4 where they differ.
 
 **Sources and how every number was made.** pdlang files are cited as `path:line` of this tree; Pd files as `src/<file>.c` /
 `extra/<dir>/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`); cyclone is `pd-cyclone` `9bc7fd1`
-(`/work/pd-libs/pd-cyclone`, `cyclone_objects/binaries/{audio,control}/*.c`, `shared/`); ELSE is
+(cyclone's upstream checkout: `cyclone_objects/binaries/{audio,control}/*.c`, `shared/`); ELSE is
 `pd-else` `ea4610c`.
 Measured with the scripts kept with the spike's evidence; each is cited by file name:
 `proto/` (`shim.c`, `descgen.c`, `build.sh`, `run_all.sh`, `oracle_lets.sh`, `bob_ser.sh`: the prototype of section 4),

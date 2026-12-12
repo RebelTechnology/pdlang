@@ -76,7 +76,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 Run every command from the root of your worktree, with `SCRATCH_DIR` set to your own scratch directory: export it in every
 tool call (a `cd` resets the shell; `ci/container.sh` stops with the `SCRATCH_DIR` message without it). `SCRATCH_DIR` is an
 absolute path without `..`: a `<worktree>/../scratch` fails a driver unit test and a base build. Keep the spelling 10km's `gate`
-sets (do not `realpath` it); a path spelt through a symlink the other way (`/local/home/...` for `/home/...`) works too:
+sets (do not `realpath` it); a path spelt through a symlink the other way (`/a/home/u/...` for `/home/u/...`) works too:
 `ci/container.sh` mounts the worktree and the scratch at both spellings and re-spells such a `CARGO_TARGET_DIR` under
 `SCRATCH_DIR`'s, with a note (`ci/README.md` "Inputs"). Needs docker and bash. The inputs have no host defaults (`ci/container.sh` top, `ci/README.md` "Inputs"): `PDLANG_HVCC_SRC` (the hvcc
 checkout) is required, and `PDLANG_REFCACHE_DIR` (the hvcc reference store) unless `PDLANG_REFCACHE=off`;
@@ -175,9 +175,9 @@ References and parity:
   blocked with a fallen row pinned (a gated row, or a row that was >= 90 dB, now below it). Never retake a baseline to hide a fall.
 - A change that adds pd-mode queue cells runs `bash ci/gate.sh fmpd-gate` right after its first queue change.
 - hvcc's test patches are in the hvcc checkout's `tests/pd`; never search the whole filesystem (`find /`).
-- The cyclone / ELSE sources (`/work/pd-libs/{pd-cyclone,pd-else}`) are not in the container but are readable,
-  read-only, from the host shell: a task that needs a box-level census reads that path and discloses it in the report
-  (no committed census holds box text).
+- The upstream cyclone / ELSE sources (porres/pd-cyclone, porres/pd-else) are outside the container: a task that needs
+  them (a box-level census) names where they are, reads them read-only from the host shell and discloses that path in
+  its report (no committed census holds box text).
 
 Tests, probes and evidence:
 - "A test fails on the old code" is checked in a detached worktree of the parent commit (`git worktree add --detach <dir> <parent>`,

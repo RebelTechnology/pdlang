@@ -71,6 +71,8 @@ def patch_has(path, obj):
 
 
 def corpus_counts(obj):
+    import os
+
     out = []
     for name in ("corpus.txt",):
         f = ROOT / "harness" / name
@@ -83,6 +85,10 @@ def corpus_counts(obj):
                 continue
             total += 1
             first = ln.split()[0]
+            # a leading `$NAME/` / `${NAME}/` names an input checkout (harness/corpus.txt's header); unset: no file
+            m = re.match(r"^\$(?:\{([A-Z_][A-Z0-9_]*)\}|([A-Z_][A-Z0-9_]*))/", first)
+            if m:
+                first = os.environ.get(m.group(1) or m.group(2), "/nonexistent") + first[m.end() - 1:]
             p = pathlib.Path(first) if first.startswith("/") else ROOT / first
             if p.suffix == ".pd" and patch_has(p, obj):
                 n += 1

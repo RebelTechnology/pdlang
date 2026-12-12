@@ -20,7 +20,7 @@ the innermost open canvas; each row lists the chain of enclosing canvases with t
 
 | Library | `.pd` files scanned | FFT-class boxes |
 |---|---|---|
-| ELSE `ea4610c` (`/work/pd-libs/pd-else`) | 1592 | 127 boxes in 51 files |
+| ELSE `ea4610c` (ELSE's upstream checkout, porres/pd-else) | 1592 | 127 boxes in 51 files |
 | OWL PatchLibrary (`$PDLANG_PLIB_SRC`) | 120 | **0** |
 | FascinationMachine (`$PDLANG_FM_SRC`) | 30 | **0** |
 

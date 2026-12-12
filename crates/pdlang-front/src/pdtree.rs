@@ -6309,14 +6309,43 @@ mod tests {
     // ------------------------------------------------------------------------------------------
     // The PORTABLE corpus driver. Run in the container, from ANY worktree root:
     //   cargo test -p pdlang-front --lib -- --ignored pdtree_corpus --nocapture
-    // It needs no manifest: hvcc `tests/pd/**` + `pd2hv/libs/**` under PDLANG_HVCC_SRC (default:
-    // the path ci/container.sh mounts), the 3 corpora resolved against the worktree root, and the
+    // It needs no manifest: hvcc `tests/pd/**` + `pd2hv/libs/**` under PDLANG_HVCC_SRC (required;
+    // ci/container.sh always sets it), the 3 corpora resolved against the worktree root, and the
     // `@anchors` patches extracted from the working-tree `const TEST_*_PD` strings exactly as
     // `harness/sweep.py` extract_anchors does. PDTREE_REPORT=<file> writes the full report.
     // ------------------------------------------------------------------------------------------
 
-    const HVCC_DEFAULT: &str =
-        "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc";
+    /// `path` with a leading `$NAME/` or `${NAME}/` (NAME `[A-Z_][A-Z0-9_]*`) taken from the environment, as
+    /// sweep.py `parse_corpus` does; an unset or empty NAME panics naming it and the corpus file.
+    fn expand_env_prefix(path: &str, corpus: &str) -> String {
+        let Some(rest) = path.strip_prefix('$') else {
+            return path.to_string();
+        };
+        let (name, tail) = match rest.strip_prefix('{') {
+            Some(r) => match r.split_once('}') {
+                Some((n, t)) => (n, t),
+                None => return path.to_string(),
+            },
+            None => match rest.find('/') {
+                Some(ix) => (&rest[..ix], &rest[ix..]),
+                None => return path.to_string(),
+            },
+        };
+        let valid = name
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase() || c == '_')
+            && name
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if !valid || !tail.starts_with('/') {
+            return path.to_string();
+        }
+        match std::env::var(name) {
+            Ok(v) if !v.is_empty() => format!("{}{}", v.trim_end_matches('/'), tail),
+            _ => panic!("{corpus}: ${name} is not set (the path `{path}` names it)"),
+        }
+    }
 
     fn walk_pd(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         let mut ents: Vec<std::path::PathBuf> = match std::fs::read_dir(dir) {
@@ -6411,7 +6440,7 @@ mod tests {
     }
 
     /// The patch paths of one corpus file (sweep.py `parse_corpus`: `#` comments, `expect=`,
-    /// `@geom`, `as NAME`, `=>` variants; `@anchors` -> the anchor patches).
+    /// `@geom`, `as NAME`, `=>` variants, a leading `$NAME/` from the environment; `@anchors` -> the anchor patches).
     fn corpus_paths(root: &std::path::Path, corpus: &str) -> (Vec<String>, bool) {
         let mut out = Vec::new();
         let mut anchors = false;
@@ -6463,6 +6492,7 @@ mod tests {
                 ];
             }
             for p in parts {
+                let p = expand_env_prefix(&p, corpus);
                 let pp = std::path::Path::new(&p);
                 let abs = if pp.is_absolute() {
                     pp.to_path_buf()
@@ -6694,9 +6724,9 @@ mod tests {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .canonicalize()
             .expect("worktree root");
-        let hvcc = std::path::PathBuf::from(
-            std::env::var("PDLANG_HVCC_SRC").unwrap_or_else(|_| HVCC_DEFAULT.to_string()),
-        );
+        let hvcc = std::path::PathBuf::from(std::env::var("PDLANG_HVCC_SRC").expect(
+            "PDLANG_HVCC_SRC is not set: the pdtree corpus driver reads the hvcc checkout there",
+        ));
         // (label, set, text) — distinct by label
         let mut sets: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut texts: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();

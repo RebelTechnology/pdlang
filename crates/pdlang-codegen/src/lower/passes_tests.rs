@@ -83,7 +83,17 @@ fn corpus_paths() -> Vec<std::path::PathBuf> {
             cands.push(toks[2]);
         }
         for c in cands {
-            let p = std::path::Path::new(c);
+            // a leading `$NAME/` names an input checkout (harness/corpus.txt's header)
+            let c = match c.strip_prefix('$').and_then(|r| r.split_once('/')) {
+                Some((n, tail)) => {
+                    let n = n.trim_start_matches('{').trim_end_matches('}');
+                    let v = std::env::var(n)
+                        .unwrap_or_else(|_| panic!("harness/corpus.txt: ${n} is not set ({c})"));
+                    format!("{}/{}", v.trim_end_matches('/'), tail)
+                }
+                None => c.to_string(),
+            };
+            let p = std::path::Path::new(&c);
             let p = if p.is_absolute() {
                 p.to_path_buf()
             } else {
