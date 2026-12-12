@@ -3939,7 +3939,15 @@ mode is unchanged (release irdiff, hvcc mode, 0 differing).
 - **The id's set.** The id that names the target is recorded in the probe generations (`MkKind::Name(k)`, `k` the
   `;` part, 0 for a `send` or a `value`), so the analysis bounds it to an id range of the plan's symbol table; an
   unbounded range or one wider than `MKFN_SET_CAP` is "an id from an open set" (`PD_NAME_OPEN_REFUSAL`). A probe
-  generation switches over every candidate.
+  generation switches over every candidate of a `;` part or a `value`. A nameless `send`'s probe switch
+  (`QSim::probe_send_names`) expands only the candidates in the range the round before gave it: none in the first
+  round, all of them when that range is open. So the domains grow from the empty set, and a send whose cell never
+  holds the name of a receive that drives it is not expanded into that receive (a `metro` whose `[r pin]` an
+  in-patch `[s pin]` also feeds, sending through `[symbol foo( -> [t b s]` into the nameless `s`, builds: the
+  `pnsq_*` rows). A send whose range really holds such a name (`[symbol pin(` stored into it) is a synchronous loop
+  (in Pd a recursion without end): the depth refusal names the send and the name (`PD_SEND_LOOP_NOTE`). The range
+  is an interval of ids: a name whose id lies between two names the cell can hold is a candidate too, and when its
+  receive drives the send the patch is refused although Pd never sends to it.
 - **The switch.** `If (QCond::BitsEq(id, k))` over the candidates whose ids lie in the range, in id order, each
   case the constant-name send (`QSim::send_to_name`, the `s` arm's body: the name's receives in bus order, a list
   into a table's name). A `send`'s candidates are the names its patch's receives bind; any other id sends nothing
