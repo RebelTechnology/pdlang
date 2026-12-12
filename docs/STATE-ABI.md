@@ -137,7 +137,11 @@ host that breaks one gets undefined behaviour (in practice: state or audio read 
   (`pdlang_host_print`, `pdlang_host_print_str`, `pdlang_host_send`, `-fmath=host`'s maths imports) reads or writes
   neither the ctx, a block nor a channel buffer; it may keep and compare the `ctx` pointer it is given (the instance
   handle) but not dereference it, and it must not call back into the module (`pdlang_send` is called
-  between process calls). No other thread touches them either (the ABI is not thread-safe per instance).
+  between process calls). No other thread touches them either (the ABI is not thread-safe per instance). The one
+  other party is the C externals runtime: inside `pdlang_ext_perform` it reads and writes a C external unit's
+  signal vectors, which are ctx words, through the pointers `pdlang_ext_dsp` gave it, none of them based on the
+  `ctx` the call is given; those vectors may alias each other, since an output may re-inhabit the vector of an
+  input Pd frees at that box.
 
 How the module says it (`mark_process_aliasing`, `crates/pdlang-codegen/src/lower/abi.rs`): the `ctx` parameter is
 `noalias` (memory reached through a pointer based on `ctx` is reached through no other pointer during the call; a
@@ -159,7 +163,11 @@ words, and its points, at an index the readers clamp to the table and the commit
 stay in registers across a recording run (unit test `tabwrite_staged_writes_have_their_own_scope`); hvcc mode's
 writer stages nothing and gets no such scope. Not covered: two other pieces of state in one block, when one of them
 is an array indexed at run time (a `block~` region's ring, a table), still may alias each other, as does state the
-inlined control queue touches; the render ABI carries none of this.
+inlined control queue touches; the render ABI carries none of this. The externals runtime's accesses are
+declared by a capture: before each `pdlang_ext_perform` call the module stores the `ctx` pointer to a volatile
+alloca (`ext.ctx_esc`, `crates/pdlang-codegen/src/lower/unit/ext.rs` `emit_perform`), so LLVM treats the call as
+reading and writing any ctx word and forwards no value stored into an input past it to a read of the output that
+re-inhabits that input.
 
 Emitted by `pdlang render-emit-ctx | render-emit-ctx-wasm | render-emit-ctx-arm
 <file.pd> <out.o> [out.ll] [--noise-seed s1[,s2..]]` (`main.rs`) via
