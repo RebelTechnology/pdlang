@@ -805,7 +805,7 @@ mod fm6_tests;
 mod fm8_tests;
 
 /// Read-only `tabread` on the run-time queue
-/// (`harness/testdata/fm9/hvcc_quotes.txt`).
+/// (`pdlang-tools/harness/testdata/fm9/hvcc_quotes.txt`).
 #[cfg(test)]
 mod queue_tabread_tests;
 

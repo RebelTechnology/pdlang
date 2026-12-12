@@ -1423,7 +1423,7 @@ toggles on a bang (src/g_toggle.c `toggle_float` / `toggle_bang`; hvcc's tgl.pd 
 host sends floats and bangs): with no incoming connection the box never outputs, the pd modes make it a comment and hvcc
 mode builds a `symbolatom` as pd2hv does, each with the `host-symbol-receive` warning. Rows:
 `tests/patches/vanobj/p310*` (vs libpd, `tests/cases/vanobj.mk`, host events `tests/patches/vanobj/<row>.events`); vs hvcc through
-`harness/param_vectors.py`, with the hand-checked goldens in `harness/testdata/simvalue/goldens/`: a manual run
+`harness/param_vectors.py`, with the hand-checked goldens in `pdlang-tools/harness/testdata/simvalue/goldens/`: a manual run
 copies a row's `.pd` and its `<row>.golden.txt` into one dir, with the row's events as `<row>.events.txt` in
 param_vectors' form (`send NAME 0 v` before the `process 512` of the host block each event's frame starts).
 
@@ -2254,7 +2254,7 @@ FascinationMachine III compiles for all three targets and MATCHES hvcc.
    only for a creation q below 0 or above `BIGFLOAT` or a q source that may send a word (section 106).
 6. **Limits.** I: the queue-size bound and, behind it, the same snapshot~ shapes (not re-measured with the bound
    lifted); II: the `pipe` 8-slot bound, and its abstraction noise~ seeds are not mapped (two noise~ of one class);
-   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (`census_step6.txt`) is unchanged from master: it sees
+   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (`pdlang-tools/harness/testdata/fm6/census_step6.txt`) is unchanged from master: it sees
    queue refusals only. A snapshot~ pair tied on one leaf is still refused (DFS connection order not modelled).
 
 ## 36. `[symbol stop(` into `delay`, FascinationMachine III gated + benchmarked, `s~` / `r~` inside a signal sub-patch
@@ -2312,7 +2312,7 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
 
 ## 37. FascinationMachine step 8: a signal into `delread~`'s inlet 0 is dropped (V matches hvcc), `@hv __random` on the queue measured; `t s` and a symbol into `pack`'s left inlet
 
-Quotes: `harness/testdata/fm8/hvcc_quotes.txt` (quotes.py, 21 blocks, stale 0, committed `f24ea40` before the
+Quotes: `pdlang-tools/harness/testdata/fm8/hvcc_quotes.txt` (quotes.py, 21 blocks, stale 0, committed `f24ea40` before the
 first code commit `3269ce0`). Probes and goldens: `fm8/probes/` (GOLDENS.md), committed `f2ef50f` before any
 run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audio.log`, then phase B.
 
@@ -2375,7 +2375,7 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
 
 ## 38. FascinationMachine step 9: IV's root `#X array` graphs and a read-only `tabread` on the run-time queue
 
-Quotes: `harness/testdata/fm9/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0; base quotes committed `eea288a`
+Quotes: `pdlang-tools/harness/testdata/fm9/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0; base quotes committed `eea288a`
 before any implementation or exploratory run; ADDENDUM S1-S4 + F6 `9d89175` after the step-1 / step-2 `ci/run.sh fm`
 runs showed quantizer2's `set`, before the first implementation commit `a059a1e`; ADDENDUM 2 (C5) with the probes).
 Probes and goldens: `fm9/probes/` (GOLDENS.md), committed before any run; phase A (hvcc native + emcc only)

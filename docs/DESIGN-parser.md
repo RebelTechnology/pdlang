@@ -398,7 +398,7 @@ number (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]) �
 
 ### 2.14 S5: signal sub-patches (as built and measured)
 
-Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
+Quotes: `pdlang-tools/harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
 
 * **What hvcc does.** pd2hv gives every canvas its own ordinal counter and the whole sub-canvas ONE ordinal in its parent
   [P1] [P2]; `inlet` + `inlet~` are x-ranked in one list, `outlet` + `outlet~` in another (stable sort) [P5]; only the
@@ -433,7 +433,7 @@ Quotes: `harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated
 
 ### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes
 
-Quotes: `harness/testdata/fm1/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `cc61cb3ce:harness/testdata/fm1/census.txt` (`cc61cb3ce:harness/testdata/fm1/census.py`:
+Quotes: `pdlang-tools/harness/testdata/fm1/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: `cc61cb3ce:harness/testdata/fm1/census.txt` (`cc61cb3ce:harness/testdata/fm1/census.py`:
 static walk + one-box wrappers per abstraction instance shape + the top-level refusals).
 
 * **What hvcc does.** `#X coords` is `pass` in every canvas [G1] (graph-on-parent is display-only); a `#N canvas` inside
@@ -487,7 +487,7 @@ Quotes: `5d0d5ee1:harness/testdata/fm2-cycle66/hvcc_quotes.txt` [O1]-[Y3] (quote
 
 ### 2.17 FascinationMachine step 9: root `#X array` graphs in a patch with a user abstraction
 
-Quotes: `harness/testdata/fm9/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
+Quotes: `pdlang-tools/harness/testdata/fm9/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
 [C1]-[C5] the C, [S1]-[S4] a `set NAME`, [F1]-[F6] the corpus).
 
 * **What hvcc does.** A `#N canvas` inside a canvas is a sub-graph, ONE object (one ordinal) of its parent, whatever its

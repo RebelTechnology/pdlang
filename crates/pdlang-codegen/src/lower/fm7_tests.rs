@@ -126,7 +126,7 @@ fn fm_v_birds_read_first() {
         Ok(true)
     );
     // pingpong5~'s `line~` -> `delread~` (runtime delay-time messages): that SIGNAL edge is dropped as hvcc
-    // drops it (quotes `harness/testdata/fm8/hvcc_quotes.txt`), so the plan builds; the birds read stays
+    // drops it (quotes `pdlang-tools/harness/testdata/fm8/hvcc_quotes.txt`), so the plan builds; the birds read stays
     // the previous sample and both pingpong5~
     // reads keep their creation-argument 100 ms.
     let srp = SendRecvPlan::build(&p).expect("plans");
