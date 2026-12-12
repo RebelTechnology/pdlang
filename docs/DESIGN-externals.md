@@ -256,7 +256,10 @@ descriptors are committed (`externals/descriptors/<class>.desc`, text).
    marshalling the runtime uses. The externals runtime logs every `class_new` (name, `size`, flags, argument types), `class_addmethod` /
    `class_add*` (selector, argument types), `class_domainsignalin`, `inlet_new` / `floatinlet_new` / `signalinlet_new` (kind and
    forwarded selector), `outlet_new` (the type hint symbol, `&s_signal` or other), `clock_new` (count), and `getbytes` /
-   `resizebytes` (sizes, peak). The output of one run is the transcript below; `proto_desc_out.txt` holds the five.
+   `resizebytes` (sizes, peak). The output of one run is the transcript below; `proto_desc_out.txt` holds the five. The
+   generator's build of the runtime holds 256 method-table entries per class (`ext_descgen.py` `DESCRIBE_METHODS`; ELSE's
+   `pm6~` adds 66): a setup past them posts `method table full`, and the class is refused, naming it, rather than described
+   without its last methods.
 3. Optionally run a short audio probe (`dsp`, 16 ticks of zero, noise and ramp, `perform` each) with allocation tracing, for
    `alloc_in_perform` and for a perform-time outlet call (`outlet_*` in `perform` sets `emits_from_perform`).
 4. **Cross-check against vanilla Pd**: the same classes are created by real libpd (`harness/forms/pd_classes.c` extended with
@@ -293,7 +296,10 @@ One `key value` pair per line, the key padded to 19 columns; the file has no com
 its scalar, `obj_findsignalscalar`, `src/m_obj.c` at f009fd8d lines 126-131 and 929-946). The runtime keeps the last float a signal
 inlet received (its description prints `inlet_scalar <inlet> <value>`, for the generator and the host driver; at run time it
 fills only a `ctor` inlet, below), and the generator derives the line by running the constructor with no arguments, with two argument vectors
-that differ at every position, with each prefix of the first, and with one argument held at values below 1. An entry is
+that differ at every position, with each prefix of the first, and with one argument held at values below 1. The vectors have
+five atoms, cut to the longest prefix of both the constructor takes: ELSE's `pm2~`, `pm4~` and `pm6~` fail for a second float
+(`improper args`) and are run with one, and a constructor that takes no argument is explained by its no-argument run alone
+(`const`). An entry is
 `<inlet>=arg<i>:<default>`: the inlet's scalar is creation argument `i` (the default is its value when the argument is absent: 0 for
 `maximum~`, but 1 and 24 for `degrade~`'s ratio and bit depth); `:min<m>` after it is a lower bound the constructor applies
 (`downsamp~` keeps its factor at 1 or more); `<inlet>=arglast:<default>[:min<m>]` is the last creation argument whatever its
