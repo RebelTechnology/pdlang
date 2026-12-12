@@ -75,6 +75,10 @@ use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, 
 mod symvals_tests;
 
 #[cfg(test)]
+#[path = "escq_tests.rs"]
+mod escq_tests;
+
+#[cfg(test)]
 #[path = "packarg_tests.rs"]
 mod packarg_tests;
 
@@ -426,9 +430,21 @@ impl SymTab {
     }
 }
 
+/// The symbol Pd's `[symbol]` box holds for its argument as the file spells it: `binbuf_text` and `binbuf_restore`
+/// (src/m_binbuf.c) take its escapes off, so `x\\\,y` is `x,y` and `\\\$0-c` the plain `$0-c`. A text that restores to
+/// a dollar symbol (`\$1-x`, the front end's spelling of an unexpanded dollar) is kept as it is.
+fn pd_symbol_arg(s: &str) -> String {
+    use pdlang_front::pdlex::{restore_arg, Restored};
+    match restore_arg(s) {
+        Some(Restored::Symbol(r)) if s.contains('\\') => r,
+        _ => s.to_string(),
+    }
+}
+
 /// The pd-mode queue expansion of `[symbol]`: its two inlets and its outlet around one [`PD_SYMBOL`] holding the
-/// creation symbol (`pdsymbol_new`). A connected `symbolatom` (a `symbol` box whose body is [`PD_SYMATOM_TAG`],
-/// [`super::desugar::lower_pd_symbol_atoms`]) is its one inlet and its outlet around one [`PD_SYMATOM`].
+/// creation symbol (`pdsymbol_new`, [`pd_symbol_arg`]). A connected `symbolatom` (a `symbol` box whose body is
+/// [`PD_SYMATOM_TAG`], [`super::desugar::lower_pd_symbol_atoms`]) is its one inlet and its outlet around one
+/// [`PD_SYMATOM`].
 pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, String> {
     if is_symatom_box(n) {
         return Ok(Tmpl {
@@ -442,7 +458,7 @@ pub(super) fn pd_symbol_tmpl(n: &Node) -> Result<Tmpl, String> {
     }
     let a = match n.args.first() {
         None => Vec::new(),
-        Some(Arg::Sym(s)) => vec![Arg::Sym(s.clone())],
+        Some(Arg::Sym(s)) => vec![Arg::Sym(pd_symbol_arg(s))],
         Some(Arg::Num(x)) if *x == 0.0 => Vec::new(),
         Some(_) => return Err(cerr(n, PD_SYMBOL_ARG_REFUSAL)),
     };

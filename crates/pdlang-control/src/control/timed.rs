@@ -1403,9 +1403,18 @@ impl<'a> Sim<'a> {
                 }
                 let label = print_label(n)?;
                 // The pd modes: Pd's `print_list` writes a `list` message without its selector
-                // (`pd_print_msg`); hvcc's print writes the message as it is.
+                // (`pd_print_msg`), each atom after the first with `atom_string` (a symbol's `;` `,` `\`, space and
+                // `$` before a digit quoted); hvcc's print writes the message as it is.
                 let msg = if self.patch.compat.follows_pd() {
-                    super::sim::pd_print_msg(msg.to_vec())
+                    let mut m = super::sim::pd_print_msg(msg.to_vec());
+                    for a in m.iter_mut().skip(1) {
+                        if super::hash_atom(a).is_none() {
+                            if let MAtom::Sym(s) = a {
+                                *s = super::print_sym_text(s);
+                            }
+                        }
+                    }
+                    m
                 } else {
                     msg.to_vec()
                 };
