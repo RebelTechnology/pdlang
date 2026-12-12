@@ -1164,11 +1164,22 @@ const DOLLAR_ZERO_NAMES: &[(&[&str], NameArgs, &str)] = &[
         NameArgs::Iem(3),
         "src/g_mycanvas.c:269",
     ),
+    (
+        &["else/canvas.setname"],
+        NameArgs::First,
+        "ELSE Source/Control/canvas.setname.c:62 canvas_setname_new",
+    ),
 ];
 
 /// Whether creation argument `i` of a `class` box with arguments `args` (resolved) is a name only
-/// ([`DOLLAR_ZERO_NAMES`]).
+/// ([`DOLLAR_ZERO_NAMES`]). The bare `canvas.setname` is ELSE's only where the compile loads ELSE
+/// ([`elsevar::is_canvas_setname_class`]).
 fn dollar_zero_name_arg(class: &str, args: &[String], i: usize) -> bool {
+    let class = if elsevar::is_canvas_setname_class(class) {
+        "else/canvas.setname"
+    } else {
+        class
+    };
     let Some((_, how, _)) = DOLLAR_ZERO_NAMES
         .iter()
         .find(|(cs, _, _)| cs.contains(&class))
@@ -2863,6 +2874,35 @@ fn has_bare_dollar(raw: &str) -> bool {
     })
 }
 
+/// Does [`resolve_obj_pd`] read raw token `raw`'s bare dollars as Pd's load does: it holds a `$<digit>` with no
+/// backslash before it and no backslash but those before a `$`?
+fn pd_reads_bare(raw: &str) -> bool {
+    has_bare_dollar(raw)
+        && !raw
+            .match_indices('\\')
+            .any(|(i, _)| raw.as_bytes().get(i + 1) != Some(&b'$'))
+}
+
+/// The `$<digits>` indices the box's creation expands in raw `#X obj` argument `raw` (libpd / pdlang mode,
+/// [`resolve_obj_pd`]): with a bare dollar Pd reads, every `$`, escaped or not, except that a whole `$N` atom
+/// with N > 0 is Pd's load-time 0 and expands nothing; else the escaped ones ([`escaped_dollars`]).
+fn pd_load_dollars(raw: &str) -> Vec<usize> {
+    if !pd_reads_bare(raw) {
+        return escaped_dollars(raw);
+    }
+    if let Some(d) = raw
+        .strip_prefix('$')
+        .filter(|d| d.bytes().all(|c| c.is_ascii_digit()))
+    {
+        return if d.bytes().all(|c| c == b'0') {
+            vec![0]
+        } else {
+            Vec::new()
+        };
+    }
+    escaped_dollars(&raw.replace("\\$", "$").replace('$', "\\$"))
+}
+
 /// One `#X obj` atom as Pd reads it at load (libpd / pdlang mode), on the RAW token text. Pd evaluates the file's
 /// records with no arguments (src/m_binbuf.c `binbuf_evalfile`: `binbuf_eval(b, 0, 0, 0)`; an abstraction's
 /// arguments reach only its boxes' creation), so a `$<digit>` with no backslash before it ([`has_bare_dollar`]) is
@@ -2879,10 +2919,7 @@ fn resolve_obj_pd(
     hv_arg: HvArg,
     missing_ok: bool,
 ) -> Result<Option<String>, String> {
-    let other_backslash = raw
-        .match_indices('\\')
-        .any(|(i, _)| raw.as_bytes().get(i + 1) != Some(&b'$'));
-    if !has_bare_dollar(raw) || other_backslash {
+    if !pd_reads_bare(raw) {
         return resolve_raw_pd(raw, vals, hv_arg, missing_ok);
     }
     if let Some(d) = raw
@@ -3391,9 +3428,15 @@ impl Expander {
                 if found.is_none() && self.builtin_first && zero_at.contains(&true) {
                     self.dollar_zero_value(f, ri, &class, &zero_at, &new_raw);
                 }
-                // an instance's `$N` carries the `$0` number its box argument N was written with
+                // an instance's `$N` carries the `$0` number its box argument N was written with; in the pd
+                // modes also through a bare `$`, which Pd's load expands as the escaped one
                 self.zero_args = std::iter::once(true)
-                    .chain(zero_at.iter().skip(5).copied())
+                    .chain(r.atoms.iter().zip(&zero_at).skip(5).map(|(t, &z)| {
+                        let raw = t.raw(src);
+                        z || (pd
+                            && !pd_literal_dollars(&raw)
+                            && pd_load_dollars(&raw).into_iter().any(carries_zero))
+                    }))
                     .collect();
                 if found.is_none() && self.builtin_first && elseargs::is_args_class(&class) {
                     replaced = self.else_args(f, ri, &new_raw);
@@ -5083,6 +5126,10 @@ mod dollsym_tests;
 /// An object box's `$<digit>` with no backslash before it ([`resolve_obj_pd`], [`hv_bare_dollar_refusal`]).
 #[cfg(test)]
 mod dolload_tests;
+
+/// The pd modes' `dollar-zero-value` reading of a `$0` inside a name ([`DOLLAR_ZERO_NAMES`], [`pd_load_dollars`]).
+#[cfg(test)]
+mod dzero_tests;
 
 /// The pd modes' atom box names with a `#` or `$` (Pd's `gatom_unescapit`, then `canvas_realizedollar`).
 #[cfg(test)]
