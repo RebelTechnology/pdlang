@@ -6724,10 +6724,9 @@ mod tests {
         let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
             .canonicalize()
             .expect("worktree root");
-        let hvcc = std::path::PathBuf::from(
-            std::env::var("PDLANG_HVCC_SRC")
-                .expect("PDLANG_HVCC_SRC is not set: the pdtree corpus driver reads the hvcc checkout there"),
-        );
+        let hvcc = std::path::PathBuf::from(std::env::var("PDLANG_HVCC_SRC").expect(
+            "PDLANG_HVCC_SRC is not set: the pdtree corpus driver reads the hvcc checkout there",
+        ));
         // (label, set, text) — distinct by label
         let mut sets: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut texts: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
