@@ -716,7 +716,7 @@ argument links, in place of `libpdlang_ext.a`, a library of its `ORACLE_C` class
 `$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and no runtime library (the object carries the runtime), as a user
 of another library links it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
 hand, from this tree, with the repository mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE`
-path, `PDLANG_ELSE_SRC` at its `C_ELSE` path, `$WS/pdlang-else`, and sets each variable to its mount path inside
+path, `/inputs/pdlang-cyclone`, `PDLANG_ELSE_SRC` at its `C_ELSE` path, `/inputs/pdlang-else`, and sets each variable to its mount path inside
 the container, so `$C` is expanded there, in single quotes):
 
     PDLANG_CYCLONE_SRC=$(realpath ../pdlang-cyclone) ci/container.sh run sh -c 'C=$PDLANG_CYCLONE_SRC; make -C tests validate check \
