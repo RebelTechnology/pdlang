@@ -4088,17 +4088,26 @@ impl<'a> QSim<'a> {
             }
             PdValMeth::Send(nm) => {
                 let k = self.let_(out, QE::Load(c))?;
-                let v = if class == "int" {
-                    // trunc(k) = floor(k) + (k < 0 && k != floor(k)): 0 (not -0) for k in (-1, 0), as the cast gives.
-                    let fl = self.let_(out, QE::Floor(k.clone()))?;
-                    let lt = self.let_(out, QE::Bin(BinOp::Lt, k.clone(), QV::K(0.0)))?;
-                    let ne = self.let_(out, QE::Bin(BinOp::Neq, k, fl.clone()))?;
-                    let up = self.let_(out, QE::Bin(BinOp::Mul, lt, ne))?;
-                    self.let_(out, QE::Bin(BinOp::Add, fl, up))?
-                } else {
-                    k
-                };
-                self.pd_value_send_q(n, &nm, v, out, depth)
+                if class != "int" {
+                    return self.pd_value_send_q(n, &nm, k, out, depth);
+                }
+                // `pdint_send`'s `(int64_t)` cast as x86-64 computes it (`super::sim::pd_int64_cast`): inside
+                // (-2^63, 2^63) trunc(k) = floor(k) + (k < 0 && k != floor(k)), 0 (not -0) for k in (-1, 0); a NaN or
+                // a value outside it -2^63. The comparisons give 0 or 1 for a NaN, which never reaches the floor.
+                const LIM: f32 = 9_223_372_036_854_775_808.0;
+                let lo = self.let_(out, QE::Bin(BinOp::Gt, k.clone(), QV::K(-LIM)))?;
+                let hi = self.let_(out, QE::Bin(BinOp::Lt, k.clone(), QV::K(LIM)))?;
+                let inr = self.let_(out, QE::Bin(BinOp::Mul, lo, hi))?;
+                let yes = self.arm(out, |s, a| {
+                    let fl = s.let_(a, QE::Floor(k.clone()))?;
+                    let lt = s.let_(a, QE::Bin(BinOp::Lt, k.clone(), QV::K(0.0)))?;
+                    let ne = s.let_(a, QE::Bin(BinOp::Neq, k.clone(), fl.clone()))?;
+                    let up = s.let_(a, QE::Bin(BinOp::Mul, lt, ne))?;
+                    let v = s.let_(a, QE::Bin(BinOp::Add, fl, up))?;
+                    s.pd_value_send_q(n, &nm, v, a, depth)
+                })?;
+                let no = self.arm(out, |s, a| s.pd_value_send_q(n, &nm, QV::K(-LIM), a, depth))?;
+                self.push(out, QStmt::If(QCond::NonZero(inr), yes, no))
             }
         }
     }

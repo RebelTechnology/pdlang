@@ -788,6 +788,14 @@ pub(super) fn pd_list_sym_tmpl(from: bool) -> Tmpl {
 /// `(t_float)(int64_t)f` (src/x_connective.c:45 at f009fd8d), and the cast of a value in (-1, 0) is the integer 0, so
 /// Pd outputs +0 where `ceil` gives -0 (printed `-0`). IEEE addition in round-to-nearest gives -0 + 0 = +0 and leaves
 /// every other value as it is; the lowering emits it as a plain `fadd x, 0.0`, which LLVM folds only under `nsz`.
+///
+/// `pd` also puts a range test in front (objects 11-17): C leaves the cast of a NaN or of a value outside int64's
+/// range undefined, and libpd as x86-64 builds it (`cvttss2si`) gives the integer indefinite, -2^63. `[t b a a a]`
+/// feeds `[< 2^63]` and `[> -2^63]` into `[&&]`, stores the value in a second `[f]` and bangs a second `[__if]`,
+/// which picks that `[f]` into the template above (in range) or `[f -2^63]` (NaN, out of range). Comparisons give
+/// 0 or 1 for a NaN, so no NaN reaches an arithmetic object. The value is banged out of a cell rather than passed
+/// through the `[__if]` so that the run-time queue, which generates both of its arms, does not fold a constant NaN
+/// through the arithmetic of the arm never taken.
 fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
     let mut objs = vec![
         TObj::Inlet(0),
@@ -814,9 +822,33 @@ fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
         (9, 1, 5, 0),
     ];
     if pd {
+        const LIM: f64 = 9_223_372_036_854_775_808.0;
         objs.push(o("+", &[0.0]));
         conns[7] = (7, 0, 10, 0);
         conns.push((10, 0, 3, 0));
+        objs.extend([
+            os("t", &["b", "a", "a", "a"]),
+            o("<", &[LIM]),
+            o(">", &[-LIM]),
+            o("&&", &[]),
+            o(HV_IF, &[0.0]),
+            o("f", &[0.0]),
+            o("f", &[-LIM]),
+        ]);
+        conns[1] = (1, 0, 11, 0);
+        conns.extend([
+            (11, 0, 15, 0),
+            (11, 1, 16, 1),
+            (11, 2, 13, 0),
+            (11, 3, 12, 0),
+            (12, 0, 14, 1),
+            (13, 0, 14, 0),
+            (14, 0, 15, 1),
+            (15, 0, 17, 0),
+            (15, 1, 16, 0),
+            (16, 0, 9, 0),
+            (17, 0, 3, 0),
+        ]);
     }
     tmpl(objs, &conns)
 }
