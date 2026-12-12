@@ -782,22 +782,13 @@ pub(super) fn pd_list_sym_tmpl(from: bool) -> Tmpl {
 }
 
 /// libs/pd/int.pd, object for object: `[f]` (the stored value, `arg` its creation argument) into `[t a a]`, whose
-/// `[> 0]` picks `[__floor]` (positive) or `[__ceil]` (zero or negative) through `[__if]`.
-///
-/// `pd` (libpd / pdlang mode) adds `[+ 0]` (object 10) after `[__ceil]`: Pd's `pdint_float` outputs
-/// `(t_float)(int64_t)f` (src/x_connective.c:45 at f009fd8d), and the cast of a value in (-1, 0) is the integer 0, so
-/// Pd outputs +0 where `ceil` gives -0 (printed `-0`). IEEE addition in round-to-nearest gives -0 + 0 = +0 and leaves
-/// every other value as it is; the lowering emits it as a plain `fadd x, 0.0`, which LLVM folds only under `nsz`.
-///
-/// `pd` also puts a range test in front (objects 11-17): C leaves the cast of a NaN or of a value outside int64's
-/// range undefined, and libpd as x86-64 builds it (`cvttss2si`) gives the integer indefinite, -2^63. `[t b a a a]`
-/// feeds `[< 2^63]` and `[> -2^63]` into `[&&]`, stores the value in a second `[f]` and bangs a second `[__if]`,
-/// which picks that `[f]` into the template above (in range) or `[f -2^63]` (NaN, out of range). Comparisons give
-/// 0 or 1 for a NaN, so no NaN reaches an arithmetic object. The value is banged out of a cell rather than passed
-/// through the `[__if]` so that the run-time queue, which generates both of its arms, does not fold a constant NaN
-/// through the arithmetic of the arm never taken.
+/// `[> 0]` picks `[__floor]` (positive) or `[__ceil]` (zero or negative) through `[__if]`. `pd` (libpd / pdlang
+/// mode) takes [`pd_int_tmpl`] instead.
 fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
-    let mut objs = vec![
+    if pd {
+        return pd_int_tmpl(arg);
+    }
+    let objs = vec![
         TObj::Inlet(0),
         o("f", &[arg]),
         TObj::Inlet(1),
@@ -809,7 +800,7 @@ fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
         TObj::Skip,
         os("t", &["a", "a"]),
     ];
-    let mut conns = vec![
+    let conns = [
         (0, 0, 1, 0),
         (1, 0, 9, 0),
         (2, 0, 1, 1),
@@ -821,35 +812,67 @@ fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
         (9, 0, 4, 0),
         (9, 1, 5, 0),
     ];
-    if pd {
-        const LIM: f64 = 9_223_372_036_854_775_808.0;
-        objs.push(o("+", &[0.0]));
-        conns[7] = (7, 0, 10, 0);
-        conns.push((10, 0, 3, 0));
-        objs.extend([
-            os("t", &["b", "a", "a", "a"]),
-            o("<", &[LIM]),
-            o(">", &[-LIM]),
-            o("&&", &[]),
-            o(HV_IF, &[0.0]),
-            o("f", &[0.0]),
-            o("f", &[-LIM]),
-        ]);
-        conns[1] = (1, 0, 11, 0);
-        conns.extend([
-            (11, 0, 15, 0),
-            (11, 1, 16, 1),
-            (11, 2, 13, 0),
-            (11, 3, 12, 0),
-            (12, 0, 14, 1),
-            (13, 0, 14, 0),
-            (14, 0, 15, 1),
-            (15, 0, 17, 0),
-            (15, 1, 16, 0),
-            (16, 0, 9, 0),
-            (17, 0, 3, 0),
-        ]);
-    }
+    tmpl(objs, &conns)
+}
+
+/// The libpd / pdlang mode `int`: Pd's `pdint_float`, `(t_float)(int64_t)f` (src/x_connective.c:45 at f009fd8d), as
+/// libpd as x86-64 builds it (`cvttss2si`): truncation toward zero, +0 for a value in (-1, 0), and the integer
+/// indefinite -2^63 for a NaN or a value outside int64's range (C leaves that cast undefined). `[f]` (the stored
+/// value, `arg` its creation argument) into `[max -2^63] -> [min 2^63]` (Pd's compare-and-select, `f > k ? f : k`,
+/// gives k for a NaN), which clamps it to `c` in [-2^63, 2^63] so that no NaN reaches the arithmetic; then
+/// `trunc(c) = floor(c) + (c < 0) * (c != floor(c))` plus the offset `(c < 2^63) * 2^64 - 2^64`, +0 in range and
+/// -2^64 at 2^63 (2^63 - 2^64 = -2^63). The sum is `up + (floor(c) + offset)`: IEEE addition in round-to-nearest gives
+/// -0 + 0 = +0 (`floor(-0)`, or -1 + 1 for c in (-1, 0)) and leaves every other value as it is; the lowering emits it
+/// as a plain `fadd`, which LLVM folds only under `nsz`. There is no `[__if]` (libs/pd/int.pd picks `floor` or `ceil`
+/// through one): the run-time queue generates both arms of one with what follows inlined into each, and its timing
+/// bound walks every path through them.
+fn pd_int_tmpl(arg: f64) -> Tmpl {
+    const LIM: f64 = 9_223_372_036_854_775_808.0;
+    let objs = vec![
+        TObj::Inlet(0),
+        o("f", &[arg]),
+        TObj::Inlet(1),
+        TObj::Outlet(0),
+        o("max", &[-LIM]),
+        o("min", &[LIM]),
+        os("t", &["a", "a", "a", "a"]),
+        o("<", &[LIM]),
+        o("*", &[2.0 * LIM]),
+        o("-", &[2.0 * LIM]),
+        o("+", &[0.0]),
+        o("<", &[0.0]),
+        o("*", &[0.0]),
+        o(HV_FLOOR, &[]),
+        os("t", &["a", "a"]),
+        o("!=", &[0.0]),
+        o("+", &[0.0]),
+    ];
+    let conns = [
+        (0, 0, 1, 0),
+        (2, 0, 1, 1),
+        (1, 0, 4, 0),
+        (4, 0, 5, 0),
+        (5, 0, 6, 0),
+        // the offset into `[+ 0]` (10)'s right inlet
+        (6, 3, 7, 0),
+        (7, 0, 8, 0),
+        (8, 0, 9, 0),
+        (9, 0, 10, 1),
+        // c < 0 into `[* 0]` (12)'s right inlet
+        (6, 2, 11, 0),
+        (11, 0, 12, 1),
+        // floor(c) into `[!= 0]` (15)'s right inlet, and floor(c) + offset into `[+ 0]` (16)'s
+        (6, 1, 13, 0),
+        (13, 0, 14, 0),
+        (14, 1, 15, 1),
+        (14, 0, 10, 0),
+        (10, 0, 16, 1),
+        // (c != floor(c)) * (c < 0) + (floor(c) + offset) to the outlet
+        (6, 0, 15, 0),
+        (15, 0, 12, 0),
+        (12, 0, 16, 0),
+        (16, 0, 3, 0),
+    ];
     tmpl(objs, &conns)
 }
 

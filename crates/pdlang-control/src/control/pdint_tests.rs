@@ -1,8 +1,8 @@
 //! Pd's `int` / `i` in the libpd / pdlang modes outputs `(t_float)(int64_t)f` (src/x_connective.c:45 at f009fd8d), so a
-//! value in (-1, 0) gives +0: the pd modes' template (`expand::int_tmpl` with `pd`) adds `[+ 0]` after libs/pd/int.pd's
-//! `[__ceil]`, whose -0 it turns into +0, on the run-time queue and on the static loadbang schedule. hvcc mode keeps
-//! libs/pd/int.pd as hvcc has it (its `ceil(-0.5)` is -0). A NaN or a value outside int64's range gives -2^63, the
-//! x86-64 `cvttss2si` libpd as the image builds it computes, through the template's range test. The expected values
+//! value in (-1, 0) gives +0, and a NaN or a value outside int64's range -2^63 (the x86-64 `cvttss2si` libpd as the
+//! image builds it computes): the pd modes' template (`expand::pd_int_tmpl`) clamps and truncates with no `__if`, on
+//! the run-time queue and on the static loadbang schedule. hvcc mode keeps libs/pd/int.pd as hvcc has it (its
+//! `ceil(-0.5)` is -0). The expected values
 //! are libpd 0.56-5's for the rows of `tests/cases/pdint.mk` (each value's sign bit compared, as a `[print]` writes
 //! -0 as `-0`).
 use super::{expansion_mode, Arg, TObj};
@@ -133,7 +133,7 @@ fn objs_text(objs: &[TObj]) -> Vec<String> {
 }
 
 #[test]
-fn hvcc_mode_keeps_libs_pd_int_and_the_pd_modes_add_one_plus_zero() {
+fn hvcc_mode_keeps_libs_pd_int_and_the_pd_modes_clamp_and_truncate() {
     let p = pt("#X obj 0 0 int 3;\n", CompatMode::Hvcc);
     let hv = expansion_mode(&p.nodes[0], true, false).unwrap().unwrap();
     let pd = expansion_mode(&p.nodes[0], true, true).unwrap().unwrap();
@@ -167,54 +167,68 @@ fn hvcc_mode_keeps_libs_pd_int_and_the_pd_modes_add_one_plus_zero() {
         (9, 1, 5, 0),
     ];
     assert_eq!(hv.conns, int_pd);
-    // the pd modes: the same objects plus `[+ 0]` (object 10) between `[__ceil]` and the outlet, and the range test
-    // (objects 11-17) between `[f]` and `[t a a]`; each bound is 2^63 exactly (an f64 prints its shortest form)
-    let pd_objs = objs_text(&pd.objs);
-    assert_eq!(pd_objs[..10], hv_objs[..]);
+    // the pd modes: the clamp to c in [-2^63, 2^63], then floor(c) + (c < 0) * (c != floor(c)) plus the offset
+    // (c < 2^63) * 2^64 - 2^64, with no `__if`; each bound exact (an f64 prints its shortest form)
     assert_eq!(
-        pd_objs[10..],
+        objs_text(&pd.objs),
         [
-            "+ 0",
-            "t b a a a",
+            "in0",
+            "f 3",
+            "in1",
+            "out0",
+            "max -9223372036854776000",
+            "min 9223372036854776000",
+            "t a a a a",
             "< 9223372036854776000",
-            "> -9223372036854776000",
-            "&&",
-            "@hv __if 0",
-            "f 0",
-            "f -9223372036854776000"
+            "* 18446744073709552000",
+            "- 18446744073709552000",
+            "+ 0",
+            "< 0",
+            "* 0",
+            "@hv __floor",
+            "t a a",
+            "!= 0",
+            "+ 0"
         ]
     );
-    for i in [12, 13, 17] {
+    let lim = 2f64.powi(63);
+    for (i, v) in [
+        (4, -lim),
+        (5, lim),
+        (7, lim),
+        (8, 2.0 * lim),
+        (9, 2.0 * lim),
+    ] {
         match &pd.objs[i] {
-            TObj::Obj(_, args) => assert_eq!(
-                args[..],
-                [Arg::Num(if i == 12 {
-                    2f64.powi(63)
-                } else {
-                    -2f64.powi(63)
-                })]
-            ),
+            TObj::Obj(_, args) => assert_eq!(args[..], [Arg::Num(v)], "object {}", i),
             other => panic!("{:?}", other),
         }
     }
-    let mut want = int_pd.to_vec();
-    want[1] = (1, 0, 11, 0);
-    want[7] = (7, 0, 10, 0);
-    want.extend([
-        (10, 0, 3, 0),
-        (11, 0, 15, 0),
-        (11, 1, 16, 1),
-        (11, 2, 13, 0),
-        (11, 3, 12, 0),
-        (12, 0, 14, 1),
-        (13, 0, 14, 0),
-        (14, 0, 15, 1),
-        (15, 0, 17, 0),
-        (15, 1, 16, 0),
-        (16, 0, 9, 0),
-        (17, 0, 3, 0),
-    ]);
-    assert_eq!(pd.conns, want);
+    assert_eq!(
+        pd.conns,
+        [
+            (0, 0, 1, 0),
+            (2, 0, 1, 1),
+            (1, 0, 4, 0),
+            (4, 0, 5, 0),
+            (5, 0, 6, 0),
+            (6, 3, 7, 0),
+            (7, 0, 8, 0),
+            (8, 0, 9, 0),
+            (9, 0, 10, 1),
+            (6, 2, 11, 0),
+            (11, 0, 12, 1),
+            (6, 1, 13, 0),
+            (13, 0, 14, 0),
+            (14, 1, 15, 1),
+            (14, 0, 10, 0),
+            (10, 0, 16, 1),
+            (6, 0, 15, 0),
+            (15, 0, 12, 0),
+            (12, 0, 16, 0),
+            (16, 0, 3, 0),
+        ]
+    );
 }
 
 #[test]
