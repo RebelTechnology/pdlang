@@ -1,4 +1,4 @@
-# hvcc libs/pd/poly.pd (556 lines), quoted by poly_dump.py; hvcc root: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc
+# hvcc libs/pd/poly.pd (556 lines), quoted by poly_dump.py; hvcc root: $PDLANG_HVCC_SRC
 
 ## canvases (line: depth name)
      1: depth 1 open  10;

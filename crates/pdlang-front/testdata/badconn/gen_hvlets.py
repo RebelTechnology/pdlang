@@ -9,8 +9,10 @@ import os
 import sys
 from pathlib import Path
 
-HV = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ.get(
-    "PDLANG_HVCC_SRC", "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc"))
+if len(sys.argv) < 2 and not os.environ.get("PDLANG_HVCC_SRC"):
+    sys.stderr.write("gen_hvlets.py: PDLANG_HVCC_SRC (the hvcc checkout) is not set and no HVCC_SRC given\n")
+    sys.exit(2)
+HV = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ["PDLANG_HVCC_SRC"])
 
 
 def lets(text):

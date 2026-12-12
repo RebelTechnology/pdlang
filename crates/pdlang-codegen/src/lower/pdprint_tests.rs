@@ -114,6 +114,19 @@ fn reference(pd: &str, mode: CompatMode, sr: f64, total: u64) -> Vec<Seen> {
     tr.into_iter().map(|(t, l, v)| (t, l, vals(&v))).collect()
 }
 
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
+
 /// `(int) (Pd time of k accumulated `ms` delays)` as a sample, Pd's own sum (`metro_tick` re-arms from its time).
 fn chain(ms: f32, k: usize, sr: f64) -> u32 {
     let mut s = 0.0f64;
@@ -281,11 +294,7 @@ fn pdprint_deferred_list_store_send() {
 fn pdprint_threshold_tick_end() {
     // test-threshold: hvcc stamps the crossing sample; pd mode Pd's time, the end of the crossing's tick (the
     // 0-delay clock set during dsp_tick runs at A_(k+1), research rule S).
-    let pd = std::fs::read_to_string(concat!(
-        "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/",
-        "test-threshold.pd"
-    ))
-    .unwrap();
+    let pd = std::fs::read_to_string(hvcc_path("tests/pd/control/test-threshold.pd")).unwrap();
     let (h, _) = run(&pd, CompatMode::Hvcc, 48000.0, 30 * 1024, &[1024]);
     let (p, _) = run(&pd, CompatMode::Libpd, 48000.0, 30 * 1024, &[1024]);
     // The timed plan delivers at the tick start in pd mode, so the `del 500` -> 1 and

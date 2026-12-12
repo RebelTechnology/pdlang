@@ -1,8 +1,18 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
-const MIDI_OUT: &str =
-    "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi_out";
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
 
 fn plan(pd: &str) -> QueuePlan {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
@@ -83,7 +93,7 @@ fn reference_matches_all_midi_out_goldens() {
     ))
     .unwrap();
     let mut n = 0;
-    for e in std::fs::read_dir(MIDI_OUT).unwrap() {
+    for e in std::fs::read_dir(hvcc_path("tests/pd/midi_out")).unwrap() {
         let p = e.unwrap().path();
         if p.extension().map(|x| x != "pd").unwrap_or(true)
             || p.file_stem().unwrap() == "test-midiout"

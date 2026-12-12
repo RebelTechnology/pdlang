@@ -2,8 +2,22 @@ use super::*;
 // These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
-const HV: &str =
-    "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control";
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
+
+fn hv() -> String {
+    hvcc_path("tests/pd/control")
+}
 
 fn read(p: &str) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {}", p, e))
@@ -207,13 +221,13 @@ fn fmt_g_matches_printf() {
 fn targets_match_goldens() {
     for (pd, g, iters) in [
         (
-            format!("{}/test-metro.pd", HV),
-            format!("{}/test-metro.golden.txt", HV),
+            format!("{}/test-metro.pd", hv()),
+            format!("{}/test-metro.golden.txt", hv()),
             100u64,
         ),
         (
-            format!("{}/test-line.pd", HV),
-            format!("{}/test-line.golden.txt", HV),
+            format!("{}/test-line.pd", hv()),
+            format!("{}/test-line.golden.txt", hv()),
             1,
         ),
         (
@@ -339,7 +353,7 @@ fn integer_metro_period() {
 /// a message whose ts is never reached is never printed (the horizon).
 #[test]
 fn delivery_across_block_partitions_and_horizon() {
-    let q = qplan(&read(&format!("{}/test-metro.pd", HV)));
+    let q = qplan(&read(&format!("{}/test-metro.pd", hv())));
     let all = q.run(48000.0, 100 * 1024);
     let mut parts = Vec::new();
     let mut left = 100 * 1024u32;
@@ -361,7 +375,7 @@ fn delivery_across_block_partitions_and_horizon() {
 /// Patches every earlier path lowers keep their plan (no queue).
 #[test]
 fn earlier_paths_keep_their_plans() {
-    let p = ControlPlan::build(&parse_patch(&read(&format!("{}/test-delay.pd", HV))).unwrap())
+    let p = ControlPlan::build(&parse_patch(&read(&format!("{}/test-delay.pd", hv()))).unwrap())
         .unwrap()
         .unwrap();
     assert!(p.queue.is_none() && p.timed.is_some());

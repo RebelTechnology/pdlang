@@ -7,7 +7,11 @@
 # Read-only on the hvcc checkout.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-H="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
+if [ -z "${PDLANG_HVCC_SRC:-}" ]; then
+  echo "quotes.sh: PDLANG_HVCC_SRC (the hvcc checkout) is not set" >&2
+  exit 2
+fi
+H="$PDLANG_HVCC_SRC"
 OUT="$HERE/hvcc_C_quotes.txt"
 q () {  # q FILE FROM TO [note]
   local f="$1" a="$2" b="$3"
@@ -20,7 +24,7 @@ P="$H/hvcc/interpreters/pd2hv"
 C="$H/hvcc/core/hv2ir"
 {
 echo "hvcc sources the cycle-45 timed lowering relies on, beyond timedmodel/hvcc_C_quotes.txt."
-echo "Checkout: $H  (git $(git -C "$H" rev-parse --short HEAD 2>/dev/null || echo '?'))"
+echo "Checkout: \$PDLANG_HVCC_SRC  (git $(git -C "$H" rev-parse --short HEAD 2>/dev/null || echo '?'))"
 q "$S/HvControlDelay.c" 85 92 "the dispatched message's slot is cleared BEFORE its outlets run"
 q "$G/ControlDelay.py" 60 77 "generated sendMessage: cDelay_clearExecutingMessage, then the outlets"
 q "$S/HvControlDelay.c" 51 64 "schedule: a COPY of the whole message (pipe lists), first free of 8 slots, hv_assert on a 9th"

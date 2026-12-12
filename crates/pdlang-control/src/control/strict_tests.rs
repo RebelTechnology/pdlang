@@ -161,13 +161,19 @@ fn b50_lowered_names_are_hvcc_classes() {
     assert!(hvcc_class_source("else/knob").is_some());
 }
 
+/// The directory `$PDLANG_HVCC_SRC/<sub>` of the hvcc checkout, `None` when the variable is unset or names no such
+/// directory.
+fn hvcc_dir(sub: &str) -> Option<String> {
+    let p = format!("{}/{sub}", std::env::var("PDLANG_HVCC_SRC").ok()?);
+    std::path::Path::new(&p).is_dir().then_some(p)
+}
+
 /// The embedded hvcc lists equal the pinned checkout's library directories.
 #[test]
 fn hvcc_class_list_matches_checkout() {
-    let root = "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs";
-    if !std::path::Path::new(root).is_dir() {
+    let Some(root) = hvcc_dir("hvcc/interpreters/pd2hv/libs") else {
         return; // no checkout mounted: nothing to compare (the list is quoted in the evidence)
-    }
+    };
     for (dir, names) in HVCC_CLASSES_LIBS {
         let ext = if *dir == "heavy_converted" {
             ".hv.json"

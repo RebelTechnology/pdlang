@@ -103,8 +103,22 @@ fn read(p: &str) -> String {
     std::fs::read_to_string(p).unwrap()
 }
 
-const HV: &str =
-    "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control";
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
+
+fn hv() -> String {
+    hvcc_path("tests/pd/control")
+}
 
 /// The JIT equals the reference (every f32 bit, `{:?}`) for test-metro / test-line /
 /// the long-render probe q5, block partitions 1024 and 1,7,64,480,13, at 48 and
@@ -116,8 +130,8 @@ fn jit_equals_reference_across_partitions_and_rates() {
         env!("CARGO_MANIFEST_DIR")
     );
     for (pd, total) in [
-        (read(&format!("{}/test-metro.pd", HV)), 100 * 1024usize),
-        (read(&format!("{}/test-line.pd", HV)), 2 * 1024),
+        (read(&format!("{}/test-metro.pd", hv())), 100 * 1024usize),
+        (read(&format!("{}/test-line.pd", hv())), 2 * 1024),
         (read(&q5), 50 * 1024),
     ] {
         for sr in [48000.0, 44100.0] {
@@ -127,7 +141,7 @@ fn jit_equals_reference_across_partitions_and_rates() {
             assert_eq!(run(&pd, sr, total, &[1, 7, 64, 480, 13]), want);
         }
     }
-    let m = read(&format!("{}/test-metro.pd", HV));
+    let m = read(&format!("{}/test-metro.pd", hv()));
     assert!(
         run(&m, 48000.0, 0, &[1]).is_empty(),
         "no process call, no print"

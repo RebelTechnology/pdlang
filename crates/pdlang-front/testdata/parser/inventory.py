@@ -40,8 +40,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
-HVCC = Path(os.environ.get("PDLANG_HVCC_SRC",
-                           "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc"))
+if not os.environ.get("PDLANG_HVCC_SRC"):
+    sys.stderr.write("inventory.py: PDLANG_HVCC_SRC (the hvcc checkout) is not set\n")
+    sys.exit(2)
+HVCC = Path(os.environ["PDLANG_HVCC_SRC"])
 LIBS = HVCC / "hvcc" / "interpreters" / "pd2hv" / "libs"
 # hvcc's library search order after the local dir + declared paths (PdParser.py:363-497)
 LIB_ORDER = [("pd_converted", ".hv.json"), ("heavy_converted", ".hv.json"), ("pd", ".pd"),
@@ -337,6 +339,17 @@ def analyse(path: Path, root_dir: Path):
     return c, abst
 
 
+def recorded(k):
+    """A resolved path as the records hold it: `$PDLANG_HVCC_SRC/...` under the hvcc checkout, repo-relative in
+    this repository, `$SCRATCH_DIR/...` under the scratch dir; `corpus_driver` expands them back."""
+    for root, name in ((HVCC, "$PDLANG_HVCC_SRC/"), (REPO, ""), (os.environ.get("SCRATCH_DIR"), "$SCRATCH_DIR/")):
+        if root:
+            pre = str(Path(root).resolve()) + "/"
+            if k.startswith(pre):
+                return name + k[len(pre):]
+    return k
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(HERE))
@@ -367,12 +380,12 @@ def main():
             if k in missing:
                 continue
             b = Path(k).read_bytes()
-            fh.write(f"{k}\t{','.join(sorted(files[k]))}\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
+            fh.write(f"{recorded(k)}\t{','.join(sorted(files[k]))}\t{len(b)}\t{hashlib.sha256(b).hexdigest()}\n")
     with open(out / "py_lex.tsv", "w") as fh:
         fh.write("# path\trecords\tatoms\tsemis\tcommas\n")
         for k in sorted(per_file):
             c = per_file[k]
-            fh.write(f"{k}\t{c['records']}\t{c['atoms']}\t{c['semis']}\t{c['commas']}\n")
+            fh.write(f"{recorded(k)}\t{c['records']}\t{c['atoms']}\t{c['semis']}\t{c['commas']}\n")
     # aggregate
     set_names = list(sets.keys()) + ["ALL"]
     agg = {s: Counter() for s in set_names}
@@ -386,8 +399,8 @@ def main():
                 carriers[key].append(k)
     keys = sorted({key for a in agg.values() for key in a})
     json.dump({"sets": {s: dict(agg[s]) for s in set_names},
-               "missing": missing,
-               "carriers": {k: sorted(v) for k, v in carriers.items()},
+               "missing": [recorded(k) for k in missing],
+               "carriers": {k: sorted(map(recorded, v)) for k, v in carriers.items()},
                "abstraction_classes": dict(abst_names)},
               open(out / "counts.json", "w"), indent=1, sort_keys=True)
     # human summary

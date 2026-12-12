@@ -2,8 +2,22 @@ use super::*;
 // These tests check hvcc's output, so they parse in hvcc mode explicitly.
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
-const MIDI: &str =
-    "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi";
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
+
+fn midi() -> String {
+    hvcc_path("tests/pd/midi")
+}
 
 fn plan(pd: &str) -> QueuePlan {
     ControlPlan::build(&parse_patch(pd).expect("parses"))
@@ -92,8 +106,8 @@ fn reference_matches_notein_ctlin_goldens() {
         "test-ctlin",
         "test-ctlin-controller-channel",
     ] {
-        let pd = std::fs::read_to_string(format!("{}/{}.pd", MIDI, f)).unwrap();
-        let g = std::fs::read_to_string(format!("{}/{}.golden.txt", MIDI, f)).unwrap();
+        let pd = std::fs::read_to_string(format!("{}/{}.pd", midi(), f)).unwrap();
+        let g = std::fs::read_to_string(format!("{}/{}.golden.txt", midi(), f)).unwrap();
         let q = plan(&pd);
         assert_eq!(q.host_nodes, HOST_NODES);
         assert_eq!(trace(&q, &ev), g.lines().collect::<Vec<_>>(), "{}", f);
@@ -146,7 +160,7 @@ fn int_and_pack_on_host_floats() {
             "[@ 0.000] neg: -3"
         ]
     );
-    let q = plan(&std::fs::read_to_string(format!("{}/test-bendin.pd", MIDI)).unwrap());
+    let q = plan(&std::fs::read_to_string(format!("{}/test-bendin.pd", midi())).unwrap());
     let t = trace(&q, "send 3083f0f7 0 5 3\nprocess 1\n");
     assert_eq!(t, ["[@ 0.000] print: 5 4"]);
 }

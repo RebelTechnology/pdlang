@@ -1,5 +1,5 @@
 # parser — verbatim quotes the parser design (docs/DESIGN-parser.md) relies on
-# hvcc: mainline checkout /work/crew/workspace/owl-hvcc-migration/upstream/hvcc @ 6fa166d (Merge branch 'v0.17.3')
+# hvcc: mainline checkout $PDLANG_HVCC_SRC @ 6fa166d (Merge branch 'v0.17.3')
 # Pd:   pure-data/pure-data master @ 75381de0ff127e9bfb36cacb589c1a0f6df4397d (src/m_binbuf.c, src/x_vexp.c, src/x_vexp.h; fetched 2026-10-29)
 # Format: [TAG] file:from-to — why; then the lines, numbered. Nothing is paraphrased inside a block.
 

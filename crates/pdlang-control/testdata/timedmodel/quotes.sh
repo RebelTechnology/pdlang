@@ -6,12 +6,17 @@
 # `control_timed_model.py --hvcc --scratch DIR`). Read-only on the hvcc checkout.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-H="${PDLANG_HVCC_SRC:-/work/crew/workspace/owl-hvcc-migration/upstream/hvcc}"
+if [ -z "${PDLANG_HVCC_SRC:-}" ]; then
+  echo "quotes.sh: PDLANG_HVCC_SRC (the hvcc checkout) is not set" >&2
+  exit 2
+fi
+H="$PDLANG_HVCC_SRC"
 GEN="${1:-}"
 OUT="$HERE/hvcc_C_quotes.txt"
-q () {  # q FILE FROM TO [note]
-  local f="$1" a="$2" b="$3"
-  printf '\n=== %s:%s-%s%s\n' "${f#"$H"/}" "$a" "$b" "${4:+   ($4)}"
+q () {  # q FILE FROM TO [note]; a file under the scratch dir is named $SCRATCH_DIR/...
+  local f="$1" a="$2" b="$3" s="${1#"$H"/}"
+  if [ -n "${SCRATCH_DIR:-}" ]; then s="${s/#"$SCRATCH_DIR"\//\$SCRATCH_DIR/}"; fi
+  printf '\n=== %s:%s-%s%s\n' "$s" "$a" "$b" "${4:+   ($4)}"
   awk -v a="$a" -v b="$b" 'NR>=a && NR<=b { printf "%5d  %s\n", NR, $0 }' "$f"
 }
 L="$H/hvcc/interpreters/pd2hv/libs/pd"
@@ -22,7 +27,7 @@ C="$H/hvcc/core/hv2ir"
 T="$H/tests"
 {
 echo "hvcc sources quoted by harness/control_timed_model.py (cycle 44, w2-timedmodel)."
-echo "Checkout: $H  (git $(git -C "$H" rev-parse --short HEAD 2>/dev/null || echo '?'))"
+echo "Checkout: \$PDLANG_HVCC_SRC  (git $(git -C "$H" rev-parse --short HEAD 2>/dev/null || echo '?'))"
 echo
 echo "##### 1. the libs/pd abstractions of the six timed targets"
 for f in delay del pipe metro timer line loadbang samplerate~ bang f print; do
