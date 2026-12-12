@@ -1,5 +1,5 @@
 hvcc sources the cycle-45 timed lowering relies on, beyond timedmodel/hvcc_C_quotes.txt.
-Checkout: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc  (git 6fa166d)
+Checkout: $PDLANG_HVCC_SRC  (git 6fa166d)
 
 === hvcc/generators/ir2c/static/HvControlDelay.c:85-92   (the dispatched message's slot is cleared BEFORE its outlets run)
    85  void cDelay_clearExecutingMessage(ControlDelay *o, const HvMessage *m) {

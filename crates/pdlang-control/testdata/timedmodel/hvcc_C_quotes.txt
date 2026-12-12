@@ -1,5 +1,5 @@
 hvcc sources quoted by harness/control_timed_model.py (cycle 44, w2-timedmodel).
-Checkout: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc  (git 6fa166d)
+Checkout: $PDLANG_HVCC_SRC  (git 6fa166d)
 
 ##### 1. the libs/pd abstractions of the six timed targets
 
@@ -1570,13 +1570,13 @@ Checkout: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc  (git 6fa166d)
 
 ##### 6. generated C (hvcc compile_dataflow, this checkout)
 
-=== /work/crew/scratch/runtime-3ab96899/tm/run1/test_loadbang/build/c/Heavy_heavy.cpp:133-136   (test-loadbang: the grouped __hv_init receiver, abstraction (deeper) first)
+=== $SCRATCH_DIR/tm/run1/test_loadbang/build/c/Heavy_heavy.cpp:133-136   (test-loadbang: the grouped __hv_init receiver, abstraction (deeper) first)
   133  void Heavy_heavy::cReceive_yvoFmjVY_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *m) {
   134    cPrint_onMessage(_c, m, "abs");
   135    cPrint_onMessage(_c, m, "main");
   136  }
 
-=== /work/crew/scratch/runtime-3ab96899/tm/run1/test_metro/build/c/Heavy_heavy.cpp:165-170   (test-metro: a scheduled __delay message clears its slot, then fans out)
+=== $SCRATCH_DIR/tm/run1/test_metro/build/c/Heavy_heavy.cpp:165-170   (test-metro: a scheduled __delay message clears its slot, then fans out)
   165  void Heavy_heavy::cDelay_2PKTRlft_sendMessage(HeavyContextInterface *_c, int letIn, const HvMessage *const m) {
   166    cDelay_clearExecutingMessage(&Context(_c)->cDelay_2PKTRlft, m);
   167    cDelay_onMessage(_c, &Context(_c)->cDelay_2PKTRlft, 0, m, &cDelay_2PKTRlft_sendMessage);
@@ -1584,7 +1584,7 @@ Checkout: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc  (git 6fa166d)
   169  }
   170  
 
-=== /work/crew/scratch/runtime-3ab96899/tm/run1/test_metro/build/c/Heavy_heavy.cpp:414-444   (test-metro: a control-only patch still runs the per-sample (n4) loop (nodsp=False))
+=== $SCRATCH_DIR/tm/run1/test_metro/build/c/Heavy_heavy.cpp:414-444   (test-metro: a control-only patch still runs the per-sample (n4) loop (nodsp=False))
   414  int Heavy_heavy::process(float **inputBuffers, float **outputBuffers, int n) {
   415    while (hLp_hasData(&inQueue)) {
   416      hv_uint32_t numBytes = 0;

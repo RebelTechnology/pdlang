@@ -1,4 +1,4 @@
-# hvcc GENERATED C for the cycle-53 target vectors (snapshot~, inlet~, threshold~) (gen_c.py); hvcc root: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc
+# hvcc GENERATED C for the cycle-53 target vectors (snapshot~, inlet~, threshold~) (gen_c.py); hvcc root: $PDLANG_HVCC_SRC
 
 ######## test-inlet.pd   hvcc errors=0 warnings=0
    86|   numBytes += sSample_init(&sSample_fIgCYiYq);

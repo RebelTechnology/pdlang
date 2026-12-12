@@ -1,7 +1,7 @@
 # hvcc's own result on the cycle-58 targets + probes (gen_c.py; do not edit by hand)
-# hvcc: /opt/hvcc-venv/bin/python  tests: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests
+# hvcc: /opt/hvcc-venv/bin/python  tests: $PDLANG_HVCC_SRC/tests
 
-==== test-extern_names_capitals: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/test-extern_names_capitals.pd
+==== test-extern_names_capitals: $PDLANG_HVCC_SRC/tests/pd/control/test-extern_names_capitals.pd
 stage pd2hv: has_error=False
 stage hv2ir: has_error=False
 stage hvcc: has_error=True
@@ -53,7 +53,7 @@ Heavy_heavy.cpp getParameterInfo:
     return 2;
   }
 
-==== HeavyTest: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/owl/HeavyTest.pd
+==== HeavyTest: crates/pdlang-codegen/testdata/hvparam/owl/HeavyTest.pd
 stage pd2hv: has_error=False
 stage hv2ir: has_error=False
 stage ir2c: has_error=False
@@ -119,7 +119,7 @@ Heavy_heavy.cpp getParameterInfo:
     return 3;
   }
 
-==== witch-template: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/owl/witch-template.pd
+==== witch-template: crates/pdlang-codegen/testdata/hvparam/owl/witch-template.pd
 stage pd2hv: has_error=False
 stage hv2ir: has_error=False
 stage ir2c: has_error=False
@@ -233,7 +233,7 @@ Heavy_heavy.cpp getParameterInfo:
     return 7;
   }
 
-==== g58_recv: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/gen/g58_recv.pd
+==== g58_recv: crates/pdlang-codegen/testdata/hvparam/gen/g58_recv.pd
 stage pd2hv: has_error=False
 stage hv2ir: has_error=False
 stage ir2c: has_error=False
@@ -281,7 +281,7 @@ Heavy_heavy.cpp constructor:
     
   }
 
-==== g58_send: /work/crew/workspace/pdlang-worktrees/cycle58-w1-hvparam/crates/pdlang-codegen/testdata/hvparam/gen/g58_send.pd
+==== g58_send: crates/pdlang-codegen/testdata/hvparam/gen/g58_send.pd
 stage pd2hv: has_error=False
 stage hv2ir: has_error=False
 stage ir2c: has_error=False

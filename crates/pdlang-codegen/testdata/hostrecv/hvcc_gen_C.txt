@@ -1,4 +1,4 @@
-# hvcc GENERATED C for the cycle-52 target vectors (D102, list store send, poly) (gen_c.py); hvcc root: /work/crew/workspace/owl-hvcc-migration/upstream/hvcc
+# hvcc GENERATED C for the cycle-52 target vectors (D102, list store send, poly) (gen_c.py); hvcc root: $PDLANG_HVCC_SRC
 
 ######## test-gui-send-receive.pd   hvcc errors=0 warnings=0
   110|     case 0xCE5CC65B: { // __hv_init
