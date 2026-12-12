@@ -18,3 +18,15 @@ pnsq_c_dollar-libpd pnsq_c_dollar-pdlang: golden/libpd/pnsq_c_dollar.out
 # finished (in Pd a recursion without end), refused naming the send and the name.
 pnsq_d_self-libpd pnsq_d_self-pdlang:
 	refused $@ $^ 'the nameless `s` (object 4) can send to a name its right inlet stores, whose receive re-enters the loop: `pin`'
+
+# pnsq_a_timer's patch with host events into `[r pin]`, whose `[s pin]` keeps it a host receiver beside the nameless
+# `[s]`: a bang restarts the `metro`, a 0 stops it, a 1 starts it again.
+pnsq_e_host-libpd pnsq_e_host-pdlang: golden/libpd/pnsq_e_host.out
+	exact $@ $^
+	trace $@ $^
+
+# pnsq_e_host's shape plus `[r q] -> [print q]`, whose `[s q]` is fed only by a message box nothing triggers, so the
+# host's bang and float are all it prints; then `pin` stops and restarts the `metro`.
+pnsq_e_second-libpd pnsq_e_second-pdlang: golden/libpd/pnsq_e_second.out
+	exact $@ $^
+	trace $@ $^
