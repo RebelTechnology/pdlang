@@ -1681,7 +1681,10 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     heap = S.next_heap; heap_bytes = S.next_heap_bytes;
     S.next_heap = 0; S.next_heap_bytes = 0;
     ci = pdlang_ext_find_class(cls);
-    if (ci < 0 || (unsigned)S.ninst >= S.n.inst) { say(1, "pdlang: %s: no such class", cls); S.failed++; return -1; }
+    /* a class with no constructor (a proxy class) has no box, as Pd makes no creator for it */
+    if (ci < 0 || !S.classes[ci].newm || (unsigned)S.ninst >= S.n.inst) {
+        say(1, "pdlang: %s: no such class", cls); S.failed++; return -1;
+    }
     id = S.ninst++;
     in = &S.insts[id];
     memset(in, 0, sizeof *in);
