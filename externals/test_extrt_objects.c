@@ -8,8 +8,9 @@
  *  - a constructor that makes a second object of its class and returns it in place of the first (ELSE's listspread):
  *    the instance is the returned object with the outlets it made, not inert, and the second object is on the heap;
  *  - a constructor that makes a proxy (pd_new of a second class) and an inlet to it with `inlet_new(.., 0, 0)` (ELSE's
- *    selector, op, pack2): described with that inlet as `c` and the refusal `inlet_new to another object`, and a message
- *    through the inlet reaches the proxy's method as it was sent; an outlet made on the proxy is refused as
+ *    selector): described with that inlet as `c`, its `proxy_class` and `proxy_methods`, no refusal, and a message
+ *    through the inlet reaches the proxy's method as it was sent; an inlet to a proxy the instance does not own (a static
+ *    one) is refused as `inlet_new to another object`; an outlet made on the proxy is refused as
  *    `outlet_new on another object`; pd_new outside a constructor is still refused;
  *  - malloc / calloc / realloc / free as the runtime's pdlang_ext_* (the library compiles a class with -Dmalloc=...):
  *    each block from the heap, zeroed, its contents kept by realloc, the heap back to empty after free; a second free,
@@ -85,7 +86,8 @@ static void twice_setup(void)
 /* ---- a proxy inlet of every message, and an outlet on a proxy ---- */
 typedef struct { t_pd p_pd; t_symbol *p_sel; int p_argc; t_float p_f; } t_prox;
 typedef struct { t_object x_obj; t_prox *x_p; } t_withprox;
-static t_class *prox_class, *withprox_class, *proxout_class;
+static t_class *prox_class, *withprox_class, *proxout_class, *statprox_class;
+static t_prox statprox;
 static void prox_anything(t_prox *p, t_symbol *s, int ac, t_atom *av)
 {
     p->p_sel = s; p->p_argc = ac; p->p_f = ac ? atom_getfloat(av) : 0;
@@ -105,6 +107,13 @@ static void *proxout_new(void)
     outlet_new(o, &s_float);
     return x;
 }
+static void *statprox_new(void)
+{
+    t_withprox *x = (t_withprox *)pd_new(statprox_class);
+    statprox.p_pd = prox_class;
+    inlet_new(&x->x_obj, &statprox.p_pd, 0, 0);
+    return x;
+}
 static void withprox_bang(t_withprox *x) { (void)pd_new(prox_class); (void)x; }
 static void prox_setup(void)
 {
@@ -113,6 +122,7 @@ static void prox_setup(void)
     withprox_class = class_new(gensym("withprox"), (t_newmethod)withprox_new, 0, sizeof(t_withprox), 0, 0);
     class_addbang(withprox_class, (t_method)withprox_bang);
     proxout_class = class_new(gensym("proxout"), (t_newmethod)proxout_new, 0, sizeof(t_withprox), 0, 0);
+    statprox_class = class_new(gensym("statprox"), (t_newmethod)statprox_new, 0, sizeof(t_withprox), 0, 0);
 }
 
 /* ---- a class that asks which of its signal inlets are connected and reads an unconnected one's scalar ---- */
@@ -216,10 +226,11 @@ int main(void)
     pdlang_ext_setup(prox_setup);
     nlines = 0;
     k = pdlang_ext_new("withprox", 0, 0, 0, 0);
-    check(k >= 0 && pdlang_extrt_inert(0,k), "an inlet to a proxy leaves the instance inert");
+    check(k >= 0 && !pdlang_extrt_inert(0,k), "an inlet to a proxy the instance made leaves it live");
     pdlang_ext_describe(k, desc, sizeof desc);
-    check(has("\ninlets c c\n") && has("\noutlets c:float\n") && has("refusal inlet_new to another object"),
-        "its description: the proxy inlet as `c`, the refusal `inlet_new to another object`");
+    check(has("\ninlets c c\n") && has("\noutlets c:float\n") && has("\nproxy_class 1 withprox proxy\n")
+        && has("\nproxy_methods 1 anything") && !has("refusal"),
+        "its description: the proxy inlet as `c`, its proxy class and methods, no refusal");
     {
         t_atom a[2];
         t_object *o = (t_object *)S.insts[k].obj;
@@ -231,6 +242,11 @@ int main(void)
         inlet_recv(o->ob_inlet, &s_float, 1, a);
         check(p->p_sel == &s_float && p->p_argc == 1, "a float through it reaches the proxy as a float");
     }
+    nlines = 0;
+    k = pdlang_ext_new("statprox", 0, 0, 0, 0);
+    pdlang_ext_describe(k, desc, sizeof desc);
+    check(k >= 0 && pdlang_extrt_inert(0,k) && has("refusal inlet_new to another object"),
+        "an inlet to a proxy the instance does not own is refused as `inlet_new to another object`");
     nlines = 0;
     k = pdlang_ext_new("proxout", 0, 0, 0, 0);
     pdlang_ext_describe(k, desc, sizeof desc);
