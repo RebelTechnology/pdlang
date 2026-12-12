@@ -18,7 +18,7 @@ use super::{
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, OutBufs, SampleGraph, SegRole, TabSig};
-use crate::compile::Abi;
+use crate::compile::{Abi, BuildSettings};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
@@ -61,13 +61,27 @@ pub fn build_module_from_graph_seeded<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, Abi::Render, DEFAULT_MAX_SR)
+    build_graph_module(
+        ctx,
+        name,
+        patch,
+        settings(Abi::Render, noise_seeds, DEFAULT_MAX_SR),
+    )
+}
+
+/// The settings of a public builder's build.
+fn settings(abi: Abi, noise_seeds: Option<&[i64]>, max_sr: u32) -> BuildSettings<'_> {
+    BuildSettings {
+        abi,
+        noise_seeds,
+        max_sr,
+    }
 }
 
 /// `build_module_from_graph_seeded` with an explicit compile-time maximum sample
 /// rate: the capacity of every `delwrite~` table
 /// is its size at `max_sr`. No effect on patches without delay lines. The compile builds through
-/// [`crate::compile::plan_graph`] and [`build_planned_module`].
+/// [`crate::compile::plan_graph`] and [`build_planned_module`], with its request's [`BuildSettings`].
 #[cfg(test)]
 pub(crate) fn build_module_from_graph_opts<'ctx>(
     ctx: &'ctx Context,
@@ -76,7 +90,7 @@ pub(crate) fn build_module_from_graph_opts<'ctx>(
     noise_seeds: Option<&[i64]>,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, Abi::Render, max_sr)
+    build_graph_module(ctx, name, patch, settings(Abi::Render, noise_seeds, max_sr))
 }
 
 /// `build_ctx_module_from_graph_seeded` with an explicit compile-time maximum
@@ -89,7 +103,7 @@ pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
     noise_seeds: Option<&[i64]>,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, Abi::Ctx, max_sr)
+    build_graph_module(ctx, name, patch, settings(Abi::Ctx, noise_seeds, max_sr))
 }
 
 /// The persistent-state ABI module for the SAME graphs (and the same hard
@@ -112,7 +126,12 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, Abi::Ctx, DEFAULT_MAX_SR)
+    build_graph_module(
+        ctx,
+        name,
+        patch,
+        settings(Abi::Ctx, noise_seeds, DEFAULT_MAX_SR),
+    )
 }
 
 /// hvcc's `dac~` channel map: for pdlang's two output channels
@@ -454,19 +473,17 @@ mod printtilde_tests;
 #[path = "build/pdtexts_tests.rs"]
 mod pdtexts_tests;
 
-/// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
+/// The one graph-walk lowering behind both ABIs (`set.abi` picks where state lives
 /// and which entry points are emitted; the per-sample lowering is shared): the plan stage
 /// ([`crate::compile::plan_graph`]), then the lowering of its plan ([`build_planned_module`]).
 fn build_graph_module<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     patch: &Patch,
-    noise_seeds: Option<&[i64]>,
-    abi: Abi,
-    max_sr: u32,
+    set: BuildSettings,
 ) -> Result<Module<'ctx>, String> {
-    let plan = crate::compile::plan_graph(patch, abi)?;
-    build_planned_module(ctx, name, &plan, noise_seeds, max_sr)
+    let plan = crate::compile::plan_graph(patch, &set)?;
+    build_planned_module(ctx, name, &plan, &set)
 }
 
 /// The plan stage up to the control plan ([`plan_front`]): the patch the control plan reads and what the lowering
@@ -596,12 +613,11 @@ pub(crate) fn build_planned_module<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     plan: &GraphPlan,
-    noise_seeds: Option<&[i64]>,
-    max_sr: u32,
+    set: &BuildSettings,
 ) -> Result<Module<'ctx>, String> {
     let f = &plan.front;
     f.run(|| {
-        let m = build_graph_module_inner(ctx, name, plan, noise_seeds, max_sr)?;
+        let m = build_graph_module_inner(ctx, name, plan, set)?;
         pdlang_control::control::check_lowered_classes_env(
             f.ctl_patch(),
             matches!(f.abi, StateAbi::Ctx),
@@ -629,13 +645,13 @@ pub(super) fn pd_div_scalar_nodes(original: &Patch, desugared: &Patch) -> Vec<us
         .collect()
 }
 
-/// The lowering of the plan stage's patch (the signal walk's, [`PlanFront`]) with its plans.
+/// The lowering of the plan stage's patch (the signal walk's, [`PlanFront`]) with its plans, under `set`'s `noise~`
+/// seeds and maximum sample rate (the ABI is the plan's, [`PlanFront`]).
 fn build_graph_module_inner<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     plan: &GraphPlan,
-    noise_seeds: Option<&[i64]>,
-    max_sr: u32,
+    set: &BuildSettings,
 ) -> Result<Module<'ctx>, String> {
     let f = &plan.front;
     let patch = f.lagged.as_ref().unwrap_or(&f.desugared);
@@ -696,7 +712,7 @@ fn build_graph_module_inner<'ctx>(
         patch,
         srp,
         &srp.delay,
-        max_sr,
+        set,
         &lops_order,
         sig_l,
         sig_r,
@@ -705,7 +721,7 @@ fn build_graph_module_inner<'ctx>(
         pd_sigctl_order,
         tabs,
     )?;
-    let (pd_noise, noise_inits) = bgm_noise_inits(patch, noise_seeds, &noises_order)?;
+    let (pd_noise, noise_inits) = bgm_noise_inits(patch, set, &noises_order)?;
 
     let module = ctx.create_module(name);
     // A wasm32 / thumbv7em compile's module has its target's data layout before any instruction
@@ -748,7 +764,7 @@ fn build_graph_module_inner<'ctx>(
         i32t,
         i64t,
     };
-    let steps = bgm_osc_steps(ir, patch, max_sr, &oscs_order)?;
+    let steps = bgm_osc_steps(ir, patch, set, &oscs_order)?;
     let oscs = bgm_osc_slots(ir, patch, srp, &oscs_order, steps);
     let lops = bgm_filters(ir, patch, srp, &lops_order, &sigs.tab_ws);
     let noise_meth: Vec<bool> = noises_order
@@ -790,7 +806,7 @@ fn build_graph_module_inner<'ctx>(
         func,
         fma_fn,
         render_params,
-        max_sr,
+        set,
         srp,
         &oscs,
         &lops,
@@ -2189,13 +2205,13 @@ fn bgm_tabs(
 }
 
 /// Phase 7: hvcc's fma rewrite of every resolved tree, the tabplay~ / tabosc4~ slots and each used delay table's
-/// capacity at `max_sr` (refused above [`DELAY_MAX_CAP`]).
+/// capacity at the settings' `max_sr` (refused above [`DELAY_MAX_CAP`]).
 #[allow(clippy::too_many_arguments, clippy::needless_borrow)]
 fn bgm_fma(
     patch: &Patch,
     srp: &SendRecvPlan,
     dp: &DelayPlan,
-    max_sr: u32,
+    set: &BuildSettings,
     lops_order: &[(usize, f32, FilterKind)],
     sig_l: Option<Signal>,
     sig_r: Option<Signal>,
@@ -2204,6 +2220,7 @@ fn bgm_fma(
     pd_sigctl_order: Vec<super::abi::SigCtl>,
     tabs: BgmTabs,
 ) -> Result<(BgmSigs, BgmDel), String> {
+    let max_sr = set.max_sr;
     let BgmFb {
         var_inputs,
         blk_inputs,
@@ -2398,9 +2415,10 @@ fn bgm_fma(
 /// seed count checked.
 fn bgm_noise_inits(
     patch: &Patch,
-    noise_seeds: Option<&[i64]>,
+    set: &BuildSettings,
     noises_order: &[usize],
 ) -> Result<(bool, Vec<i32>), String> {
+    let noise_seeds = set.noise_seeds;
     // Per-noise~ init state from its seed (file-order rank among ALL noise~).
     let mut all_noise: Vec<usize> = patch
         .nodes
@@ -2543,9 +2561,10 @@ fn bgm_entry<'ctx>(
 fn bgm_osc_steps<'ctx>(
     ir: BgmIr<'_, 'ctx>,
     patch: &Patch,
-    max_sr: u32,
+    set: &BuildSettings,
     oscs_order: &[(usize, f64)],
 ) -> Result<BgmOscSteps<'ctx>, String> {
+    let max_sr = set.max_sr;
     let BgmIr {
         ctx,
         module,
@@ -5159,7 +5178,7 @@ fn bgm_finish<'ctx>(
     func: FunctionValue<'ctx>,
     fma_fn: FunctionValue<'ctx>,
     render_params: Option<(PointerValue<'ctx>, IntValue<'ctx>, IntValue<'ctx>)>,
-    max_sr: u32,
+    set: &BuildSettings,
     srp: &SendRecvPlan,
     oscs: &[OscInstance<'ctx>],
     lops: &[FilterInstance<'ctx>],
@@ -5218,7 +5237,7 @@ fn bgm_finish<'ctx>(
                 &var_ptrs,
                 &del_rt,
                 ctl_rt.as_ref(),
-                max_sr,
+                set.max_sr,
                 &SampleGraph {
                     srp: &srp,
                     var_sends: &var_sends,

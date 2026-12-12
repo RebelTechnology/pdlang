@@ -56,6 +56,20 @@ pub enum Abi {
     Ctx,
 }
 
+/// The build values the graph build reads besides the patch (whose `compat` is the mode): the module's ABI, the
+/// `noise~` seeds and the compile-time maximum sample rate. [`build`] makes one per compile from its [`Request`]
+/// ([`Request::settings`]), the public builders (`lower::build_*_module_from_graph*`) from their arguments; the plan
+/// stage ([`plan_graph`]) reads the ABI, the lowering (`lower::build_planned_module` and its phases) the rest.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct BuildSettings<'a> {
+    pub(crate) abi: Abi,
+    /// The `noise~` seeds (which seed goes to which `noise~`: `lower::build_module_from_graph_seeded`).
+    pub(crate) noise_seeds: Option<&'a [i64]>,
+    /// The highest sample rate the module is built for: every `delwrite~` table's capacity is its size there, and
+    /// pdlang mode's one-word `osc~` kernel is chosen only for a step exact at every rate up to it.
+    pub(crate) max_sr: u32,
+}
+
 /// What to compile and with which settings.
 pub struct Request<'a> {
     /// The patch's path (for the loader's abstraction search and its diagnostics).
@@ -106,6 +120,17 @@ pub struct Request<'a> {
     /// A receive nothing sends to that is not exposed never fires (`unexposed-receive`); a listed name no receive uses
     /// warns `unused-host-receive`.
     pub host_receives: Option<&'a [String]>,
+}
+
+impl<'a> Request<'a> {
+    /// The graph build's settings of this request.
+    pub(crate) fn settings(&self) -> BuildSettings<'a> {
+        BuildSettings {
+            abi: self.abi,
+            noise_seeds: self.noise_seeds,
+            max_sr: self.max_sr,
+        }
+    }
 }
 
 thread_local! {
@@ -500,8 +525,8 @@ fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
 /// front-end passes and every refusal tried before the control plan ([`plan_front`]), the control plan
 /// (`ControlPlan::build`), then its warnings and the signal s~ / r~ plan ([`plan_finish`]), in the order the stderr
 /// lines and refusals have always come in. A refusal is in the mode's words (libpd / pdlang mode: Pd's).
-pub(crate) fn plan_graph(patch: &Patch, abi: Abi) -> Result<GraphPlan, String> {
-    let front = plan_front(patch, abi)?;
+pub(crate) fn plan_graph(patch: &Patch, set: &BuildSettings) -> Result<GraphPlan, String> {
+    let front = plan_front(patch, set.abi)?;
     let ctl = front.run(|| pdlang_control::control::ControlPlan::build(front.ctl_patch()))?;
     plan_finish(front, ctl)
 }
@@ -582,6 +607,7 @@ pub fn build<'ctx, E>(
         });
     let gui_on = host_gui.is_some();
     let host_gui_scope = HostGuiScope::set(host_gui);
+    let set = req.settings();
     let lower_all = || {
         with_lowering_sym_prefix(req.sym_prefix, || {
             with_lowering_precision(precision, || {
@@ -600,14 +626,8 @@ pub fn build<'ctx, E>(
                                                 &patch,
                                             );
                                         w.into_iter().for_each(warn::emit);
-                                        let plan = plan_graph(&patch, req.abi)?;
-                                        build_planned_module(
-                                            ctx,
-                                            MODULE_NAME,
-                                            &plan,
-                                            req.noise_seeds,
-                                            req.max_sr,
-                                        )
+                                        let plan = plan_graph(&patch, &set)?;
+                                        build_planned_module(ctx, MODULE_NAME, &plan, &set)
                                     },
                                 )
                             })
