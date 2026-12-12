@@ -1,4 +1,4 @@
 # The tree of the ELSE externals repo (pdlang-else) this pdlang tree is tested with: `git rev-parse HEAD^{tree}` of
 # its checkout, which a merge commit leaves unchanged. `ci/run.sh else-ext` fails when the files of the
 # PDLANG_ELSE_SRC mount make another tree. A change to the repo moves this line in the same cycle.
-e6e4957c5b02bb6031e9714ce8aa931427075bad
+5240e31b78d0bad56524d6384b5eb47c634a5e87
