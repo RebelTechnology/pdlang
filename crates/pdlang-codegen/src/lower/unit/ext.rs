@@ -880,6 +880,70 @@ pub(in crate::lower) fn emit_init<'ctx>(
     Ok(())
 }
 
+/// Per signal outlet of the external unit `node` (`n_in` signal inlets, `n_out` signal outlets), the inlet whose vector
+/// the outlet's vector is, as Pd's DSP sort hands them out; `None` for an outlet with a vector of its own
+/// (docs/DESIGN-externals.md 2.5). `ugen_doit` (src/d_ugen.c at f009fd8d, lines 917-941) frees each input signal of the
+/// box whose last reference this box holds onto its size's free list, in inlet order, before it makes the outputs
+/// (lines 942-960, or the class's `dsp` through `signal_setmultiout`, lines 596-601, in outlet order in the classes
+/// lowered), and `signal_new` (lines 511-534) pops that LIFO list: outlet 0 gets the last input freed, outlet 1 the one
+/// before. An external whose `perform` writes an output before it reads an input then reads what it wrote (ELSE's `mix~`
+/// clears its outputs first, `xselect2.mc~` adds into its output).
+///
+/// The inputs freed here are those of [`freed_here`]. An outlet past them gets a vector another box freed earlier in
+/// Pd, holding that box's last block, which is not modelled: it has a vector of its own.
+pub(in crate::lower) fn out_vecs(
+    patch: &Patch,
+    node: usize,
+    n_in: usize,
+    n_out: usize,
+) -> Vec<Option<usize>> {
+    let freed: Vec<usize> = (0..n_in).filter(|&e| freed_here(patch, node, e)).collect();
+    (0..n_out)
+        .map(|p| freed.len().checked_sub(p + 1).map(|i| freed[i]))
+        .collect()
+}
+
+/// Is the input signal of `node`'s signal inlet `inlet` one Pd frees at `node` (`signal_dereference` taking its count of
+/// references to 0)? That is an inlet no signal reaches (Pd fills a fresh signal from the inlet's scalar, lines
+/// 889-915: no lowered class asks for `CLASS_NOPROMOTESIG`), one two or more signals reach (their sum is a fresh signal,
+/// lines 1009-1036), and one a single signal outlet reaches when that outlet has no other connection. A signal through
+/// a sub-patch's `inlet~` or `outlet~` is borrowed (src/g_io.c at f009fd8d, lines 172-180 and 571-581), and Pd frees it
+/// only after the outputs are made: not freed here. An outlet with several connections is freed at its last consumer in
+/// Pd's DSP order, which is not modelled: not freed here. Neither is the copy a switched or reblocked canvas's `outlet~`
+/// makes, which Pd frees at its consumer.
+fn freed_here(patch: &Patch, node: usize, inlet: usize) -> bool {
+    let signal_src = |e: &&Edge| {
+        patch.node(e.src_node).is_some_and(|s| {
+            sig_src_node(s)
+                && lowered_class(patch, &s.name)
+                    .is_none_or(|c| c.outlets.get(e.src_outlet) == Some(&Let::Signal))
+        })
+    };
+    let into: Vec<&Edge> = patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
+        .filter(signal_src)
+        .collect();
+    let [e] = into.as_slice() else {
+        return true;
+    };
+    let borrowed = patch.node(e.src_node).is_some_and(|s| {
+        [
+            pdlang_front::pdparse::SIG_LET_IN,
+            pdlang_front::pdparse::SIG_LET_OUT,
+            pdlang_front::pdparse::SIG_LET_ZERO,
+        ]
+        .contains(&s.name.as_str())
+    });
+    let fanout = patch
+        .edges
+        .iter()
+        .filter(|o| o.src_node == e.src_node && o.src_outlet == e.src_outlet)
+        .count();
+    !borrowed && fanout == 1
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::UnitBody;

@@ -1822,7 +1822,8 @@ static void do_dsp(void *p)
     inst_chain(in)[in->chain_n++] = (t_int)chain_end;
     k->result = 1;
 }
-/* prepare the instance's signal vectors (inputs first, then outputs) and run its dsp method */
+/* prepare the instance's signal vectors (inputs first, then outputs) and run its dsp method; the vectors are kept even
+ * for an instance that does not run, whose perform zeroes them (zero_vecs) */
 static int dsp_on(int inst, t_sample *const *vecs, int nvecs)
 {
     inst_t *in;
@@ -1830,20 +1831,22 @@ static int dsp_on(int inst, t_sample *const *vecs, int nvecs)
     char ins[LETS_IN], outs[LETS_OUT];
     struct call k;
     int i, nsi = 0, nso = 0;
-    if (pdlang_extrt_inert(0, inst)) return 0;
+    if (inst < 0 || inst >= S.ninst || nvecs < 0 || (unsigned)nvecs > S.n.sig) return 0;
     in = &S.insts[inst];
-    lets(in, ins, outs);
-    for (i = 0; ins[i]; i++) nsi += ins[i] == 's';
-    for (i = 0; outs[i]; i++) nso += outs[i] == 's';
-    /* the chain's end marker needs one word even when the dsp method adds nothing */
-    if (nsi + nso != nvecs || (unsigned)nvecs > S.n.sig || !S.n.chain_words) return 0;
-    in->nsigin = nsi; in->nsigout = nso; in->nsig = nvecs; in->vecs = vecs;
+    in->nsig = nvecs; in->vecs = vecs;
     sig = inst_sig(in);
     for (i = 0; i < nvecs; i++) {
         memset(&sig[i], 0, sizeof sig[i]);
         sig[i].s_length = S.blk; sig[i].s_vec = vecs[i]; sig[i].s_sr = S.sr;
         sig[i].s_nchans = 1; sig[i].s_overlap = 1; sig[i].s_refcount = 1;
     }
+    if (pdlang_extrt_inert(0, inst)) return 0;
+    lets(in, ins, outs);
+    for (i = 0; ins[i]; i++) nsi += ins[i] == 's';
+    for (i = 0; outs[i]; i++) nso += outs[i] == 's';
+    /* the chain's end marker needs one word even when the dsp method adds nothing */
+    if (nsi + nso != nvecs || !S.n.chain_words) return 0;
+    in->nsigin = nsi; in->nsigout = nso;
     k.a = inst; k.result = 0;
     if (!run_frame(M_INIT, inst, do_dsp, &k) || in->refusal) { in->inert = 1; S.failed++; return 0; }
     return 1;
@@ -1863,6 +1866,17 @@ static void do_perform(void *p)
     t_int *w = inst_chain(in);
     while (w) w = ((t_perfroutine)w[0])(w);
 }
+/* the vectors of an instance whose perform does not run: zero, so are its outputs, which may be its inputs' vectors as
+ * Pd hands them out (the compiler's out_vecs); only the instance reads its inputs' vectors */
+static void zero_vecs(int inst)
+{
+    t_signal *sig;
+    int i;
+    if (inst < 0 || inst >= S.ninst) return;
+    sig = inst_sig(&S.insts[inst]);
+    for (i = 0; i < S.insts[inst].nsig; i++)
+        if (sig[i].s_vec) memset(sig[i].s_vec, 0, (size_t)S.blk * sizeof(t_sample));
+}
 /* run the perform chain over one block; a call the heap abandoned leaves the instance's outputs zero for that block */
 static void perform_on(int inst)
 {
@@ -1871,10 +1885,9 @@ static void perform_on(int inst)
     t_signal *sig;
     t_inlet **fill;
     int i, s;
-    if (pdlang_extrt_inert(0, inst)) return;
+    if (pdlang_extrt_inert(0, inst) || !S.insts[inst].chain_n) { zero_vecs(inst); return; }
     in = &S.insts[inst];
     k.a = inst;
-    if (!in->chain_n) return;
     sig = inst_sig(in); fill = inst_fill(in);
     if (in->fill_main && in->nsigin) {
         t_float f = in->cls->sigin > 0 ? *(t_float *)((char *)in->obj + in->cls->sigin) : 0;
