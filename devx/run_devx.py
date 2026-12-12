@@ -812,6 +812,17 @@ def normalise_paths(text: str, mapping: dict[str, str]) -> str:
     return text
 
 
+def host_path_map(env_names: dict[str, str]) -> dict[str, str]:
+    """Each named environment variable's path, and its symlink-resolved spelling, -> its placeholder (unset: none)."""
+    out = {}
+    for var, placeholder in env_names.items():
+        v = os.environ.get(var, "").rstrip("/")
+        if v:
+            out[v] = placeholder
+            out[os.path.realpath(v)] = placeholder
+    return out
+
+
 def redact(text: str, labels: dict[str, str], path_map: dict[str, str] | None = None) -> str:
     """Replace every tool's identifying names by its blind label, and machine-specific paths by placeholders."""
     if path_map:
@@ -842,9 +853,9 @@ def cmd_judge_packet(args) -> int:
     by_scn: dict[str, dict[str, dict]] = {}
     for tr in trs:
         by_scn.setdefault(tr["scenario"], {})[tr["tool"]] = tr
-    path_map = {str(REPO_ROOT): "$REPO", str(run_dir): "$RUN", os.environ.get("SCRATCH_DIR", ""): "$SCRATCH",
-                "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc": "$TOOLSRC",
-                "/opt/hvcc-venv": "$VENV", "/home/user": "$HOME"}
+    path_map = {**host_path_map({"HOME": "$HOME", "PDLANG_HVCC_SRC": "$TOOLSRC"}),
+                str(REPO_ROOT): "$REPO", str(run_dir): "$RUN", os.environ.get("SCRATCH_DIR", ""): "$SCRATCH",
+                "/opt/hvcc-venv": "$VENV"}
     key = {}
     for sid, tr_by_tool in sorted(by_scn.items()):
         scn = scenarios[sid]
@@ -996,8 +1007,8 @@ def cmd_calibration(args) -> int:
         if src.get("task"):
             tr["task"] = src["task"]
         labels = {src["tool"]: "tool-X"}
-        path_map = {str(run_dir / src["scenario"] / src["tool"] / "work"): "$WORK", str(run_dir): "$RUN",
-                    "/home/user": "$HOME", "/home/user": "$HOME"}
+        path_map = {**host_path_map({"HOME": "$HOME"}),
+                    str(run_dir / src["scenario"] / src["tool"] / "work"): "$WORK", str(run_dir): "$RUN"}
         body = redact(render_text(tr), labels, path_map)
         head = [f"# CALIBRATION {cid}", f"# persona: {scn['persona']}", f"# judged dimensions: {', '.join(src['dims'])}",
                 "# ground truth:"] + [f"#   {k}: {v}" for k, v in scn.get("ground_truth", {}).items()

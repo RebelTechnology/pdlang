@@ -716,15 +716,15 @@ argument links, in place of `libpdlang_ext.a`, a library of its `ORACLE_C` class
 `$BUILD/extlib-c/<patch>/<target>/libpdlang_c.a`) and no runtime library (the object carries the runtime), as a user
 of another library links it; a source that needs C flags of its own for a cross target (a library's `cross-cflags`) does not build there. By
 hand, from this tree, with the repository mounted (`ci/container.sh` mounts `PDLANG_CYCLONE_SRC` at its `C_CYCLONE`
-path, `PDLANG_ELSE_SRC` at its `C_ELSE` path, `$WS/pdlang-else`):
+path, `PDLANG_ELSE_SRC` at its `C_ELSE` path, `$WS/pdlang-else`, and sets each variable to its mount path inside
+the container, so `$C` is expanded there, in single quotes):
 
-    C=/work/crew/workspace/pdlang-cyclone
-    PDLANG_CYCLONE_SRC=$(realpath ../pdlang-cyclone) ci/container.sh run make -C tests validate check \
+    PDLANG_CYCLONE_SRC=$(realpath ../pdlang-cyclone) ci/container.sh run sh -c 'C=$PDLANG_CYCLONE_SRC; make -C tests validate check \
       CASES_DIR=$C/tests/suite/cases PATCHES_DIR=$C/tests/suite/patches DEVIATIONS=$C/tests/suite/deviations.tsv \
-      ROOT_DIR=$C PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" -j4
+      ROOT_DIR=$C PDLANG=<pdlang> BUILD=$SCRATCH_DIR/tb GOLDEN=$SCRATCH_DIR/tg GOLDEN_CACHE="$PDLANG_GOLDEN_CACHE" -j4'
 
-For the ELSE repository, `C=/work/crew/workspace/pdlang-else` and
-`PDLANG_ELSE_SRC=$(realpath ../pdlang-else)` in place of the cyclone ones.
+For the ELSE repository, `C=$PDLANG_ELSE_SRC` and `PDLANG_ELSE_SRC=$(realpath ../pdlang-else)` in place of the
+cyclone ones.
 
 ## The forms sig leg in the suite
 

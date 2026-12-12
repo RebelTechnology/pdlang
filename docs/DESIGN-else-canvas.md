@@ -12,8 +12,8 @@ the build steps, section 4 the operator's questions.
 Measured basis: the box census below, three scripts (`boxes.py`: one row per box of a class with what feeds it and
 where its output goes; `shapes.py`: the rows grouped into shapes and counted; `classes.py`: every ELSE class the
 Merda modules use and its state in pdlang-else), run together by `run.sh`, kept with this design's measurements
-outside the tree (AGENTS.md section 3). They read ELSE's abstractions and C read-only from the host checkout
-`/work/pd-libs/pd-else` at ea4610c (not in the container; the forms below are generalised,
+outside the tree (AGENTS.md section 3). They read ELSE's abstractions and C read-only from ELSE's upstream
+checkout (porres/pd-else) at ea4610c on the host (not in the container; the forms below are generalised,
 no box is quoted)
 and pdlang-else's descriptors at 2155e7d. The targets are the census's 126 patches (ELSE `Abstractions/Audio` and
 `Abstractions/Merda/Modules`, help files left out) and the 8 ELSE abstractions they instantiate that are no target
