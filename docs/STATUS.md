@@ -603,6 +603,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A control object's outlet into its own inlet (libpd / pdlang) as Pd runs it: connection order, a cold inlet, a hot-inlet loop that ends | PASS |
 | A hot-inlet self-loop that never ends (libpd / pdlang, queue): stops at Pd's 1000 nested calls, posts `stack overflow`; hvcc mode refuses | PASS |
 | `int` / `i` as Pd's pdint_float (libpd / pdlang): a value in (-1, 0) or -0 gives +0, static schedule and run-time queue | PASS |
+| `int` / `i` (libpd / pdlang): a NaN or \|f\| >= 2^63 gives -2^63 as libpd's x86-64 cast, float, bang and `send`, static and queue | PASS |
 | `send NAME` into `f` / `float` / `int` / `i` (libpd / pdlang): the value (an `int`'s truncated) to NAME's receives; Pd's no-such-object post | PASS |
 | `symbol S` into `f` / `float` (libpd / pdlang): strtod's value stored and output, else Pd's couldn't-convert post; into `int` Pd's no-method post | PASS |
 | `f` / `float` / `i` / `int` (libpd / pdlang): Pd's no-method post for another selector, `inlet: expected 'float'` for a symbol into the right inlet | PASS |

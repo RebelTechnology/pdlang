@@ -478,6 +478,24 @@ shape, so its upstream code is still dropped and no other row's IR moves. The tw
 |---|---|---|---|---|---|
 | `mulzero-kept` | a `*~` with k 0 and nothing on its right inlet whose one consumer is a `dac~` or the right inlet of `+~ -~ /~ max~ min~ pow~`, fed a non-finite signal | `x * 0`: NaN | +0 (hvcc's deletion) | `lower/binop_tests.rs` `deleted_mul_is_plus_zero` (an inf input, every mode); the product elsewhere: `pd_modes_mul_into_a_left_inlet_is_x_times_0`, `pd_modes_mul_of_inf_is_nan_and_a_fanin_adds_it`, `lower/pow_tests.rs` `pd_modes_mul_into_the_base_is_x_times_0`, rows `tests/cases/mulzero.mk` | `pmz_infd` (`[sig~ 1000] -> [exp~] -> [*~] -> [dac~]`): every one of its 48128 left samples is 0.0 in both pd modes where libpd's is NaN (`make try ... CHECK=exact`) |
 
+## `int` of a NaN or of a value outside int64's range (both pd modes)
+
+Pd's `int` / `i` outputs and sends `(t_float)(int64_t)f` (`src/x_connective.c:38-53` at f009fd8d, `pdint_bang`,
+`pdint_float`, `pdint_send`). C leaves that cast undefined for a NaN and for |f| >= 2^63, so its value is the target's:
+libpd as the image builds it (x86-64) computes it with `cvttss2si` + `cvtsi2ss` (`objdump -d` of `x_connective.o` from
+`/opt/libpd/lib/libpd.a`: `pdint_float` at 0x40, `pdint_bang` at 0x60), which gives the integer indefinite, -2^63
+(printed `-9.22337e+18`), for every such value. `libpd` and `pdlang` mode give that value on every target: the
+template (`control/expand.rs` `pd_int_tmpl`) clamps the value to `c` in [-2^63, 2^63] with Pd's compare-and-select
+`max` / `min` (`f > k ? f : k` gives the bound for a NaN), truncates it as `floor(c) + (c < 0) * (c != floor(c))` and
+adds `(c < 2^63) * 2^64 - 2^64` (+0 in range, so 2^63 gives -2^63), and the `send` method computes the same on the
+run-time queue (`control/qsim.rs` `pd_value_method_q`) and on the static schedule (`control/sim.rs` `pd_int64_cast`);
+there is no bare `fptosi` (poison out of range) and no `llvm.fptosi.sat` (INT64_MAX / 0). hvcc mode keeps
+libs/pd/int.pd, with no clamp.
+
+| Deviation | Object | Pd | `libpd` / `pdlang` mode | Pinned by | Evidence |
+|---|---|---|---|---|---|
+| `int-cast-target` | `int` / `i` fed a NaN, +-inf or a value with \|f\| >= 2^63 (float method, bang, `send`) | the target's C cast: -2^63 on x86-64 (the oracle); a Pd built for AArch64 (`fcvtzs`, which saturates) gives 9.22337e+18 for a value >= 2^63 and 0 for a NaN; a 32-bit ARM Pd calls its runtime's float-to-int64 routine (`__aeabi_f2lz`), whose value there is that library's (neither run on an ARM Pd here) | -2^63 for every such value on every target, the x86-64 oracle's value | `control/pdint_tests.rs` `the_queue_gives_the_integer_indefinite_out_of_range_and_for_nan`, `the_static_schedule_gives_the_integer_indefinite_out_of_range`, `a_nan_through_the_float_and_send_methods_gives_the_integer_indefinite`; rows `tests/cases/pdint.mk` `pdint_r_big` .. `pdint_v_nanm` (exact + trace in both pd modes) | the rows' patches (1e30, -1e30, 9.3e18, -9.3e18 and a NaN through the float method and `send`, static, host-banged and `metro`-fed): line-exact vs libpd in both pd modes |
+
 ## C externals on the run-time queue (both pd modes)
 
 `choice` and `avg~` are called as method calls from the run-time queue (`docs/DESIGN-externals.md` 1.2); their outlet runs the

@@ -4088,16 +4088,25 @@ impl<'a> QSim<'a> {
             }
             PdValMeth::Send(nm) => {
                 let k = self.let_(out, QE::Load(c))?;
-                let v = if class == "int" {
-                    // trunc(k) = floor(k) + (k < 0 && k != floor(k)): 0 (not -0) for k in (-1, 0), as the cast gives.
-                    let fl = self.let_(out, QE::Floor(k.clone()))?;
-                    let lt = self.let_(out, QE::Bin(BinOp::Lt, k.clone(), QV::K(0.0)))?;
-                    let ne = self.let_(out, QE::Bin(BinOp::Neq, k, fl.clone()))?;
-                    let up = self.let_(out, QE::Bin(BinOp::Mul, lt, ne))?;
-                    self.let_(out, QE::Bin(BinOp::Add, fl, up))?
-                } else {
-                    k
-                };
+                if class != "int" {
+                    return self.pd_value_send_q(n, &nm, k, out, depth);
+                }
+                // `pdint_send`'s `(int64_t)` cast as x86-64 computes it (`super::sim::pd_int64_cast`), as the pd
+                // modes' `int` template does (`expand::pd_int_tmpl`): k clamped to [-2^63, 2^63] by Pd's
+                // compare-and-select max / min (a NaN gives the bound), trunc(c) = floor(c) + (c < 0 && c !=
+                // floor(c)) (0, not -0, for c in (-1, 0)), plus (c < 2^63) * 2^64 - 2^64: +0 in range, -2^64 at 2^63.
+                const LIM: f32 = 9_223_372_036_854_775_808.0;
+                let lo = self.let_(out, QE::Bin(BinOp::PdMax, k, QV::K(-LIM)))?;
+                let c = self.let_(out, QE::Bin(BinOp::PdMin, lo, QV::K(LIM)))?;
+                let fl = self.let_(out, QE::Floor(c.clone()))?;
+                let lt = self.let_(out, QE::Bin(BinOp::Lt, c.clone(), QV::K(0.0)))?;
+                let ne = self.let_(out, QE::Bin(BinOp::Neq, c.clone(), fl.clone()))?;
+                let up = self.let_(out, QE::Bin(BinOp::Mul, lt, ne))?;
+                let t = self.let_(out, QE::Bin(BinOp::Add, fl, up))?;
+                let inr = self.let_(out, QE::Bin(BinOp::Lt, c, QV::K(LIM)))?;
+                let sc = self.let_(out, QE::Bin(BinOp::Mul, inr, QV::K(2.0 * LIM)))?;
+                let off = self.let_(out, QE::Bin(BinOp::Sub, sc, QV::K(2.0 * LIM)))?;
+                let v = self.let_(out, QE::Bin(BinOp::Add, t, off))?;
                 self.pd_value_send_q(n, &nm, v, out, depth)
             }
         }
