@@ -10,7 +10,7 @@
 int main(void)
 {
     int i, n = (int)(sizeof cls / sizeof *cls), maxm = 0, maxmi = 0, maxsig = 0, maxsigi = 0, maxchain = 0, maxchaini = 0;
-    int maxsize = 0, maxsizei = 0;
+    int maxsize = 0, maxsizei = 0, k0;
     static t_sample buf[16][64];
     t_sample *vecs[16];
     for (i = 0; i < 16; i++) vecs[i] = buf[i];
@@ -20,7 +20,9 @@ int main(void)
         if (!pdlang_ext_setup(cls[i].setup)) printf("setup of %s abandoned\n", cls[i].name);
         if (S.nclasses == before) printf("setup of %s made no class\n", cls[i].name);
     }
-    printf("m classes %d %d\n", S.nclasses, n);
+    /* the box classes: a proxy class (no constructor, ELSE's `op proxy`) is a class a setup makes beside its box's */
+    for (i = 0, k0 = 0; i < S.nclasses; i++) k0 += S.classes[i].newm != 0;
+    printf("m classes %d %d\n", k0, n);
     for (i = 0; i < S.nclasses; i++) {
         if (S.classes[i].nmeth > maxm) { maxm = S.classes[i].nmeth; maxmi = i; }
         if ((int)S.classes[i].size > maxsize) { maxsize = (int)S.classes[i].size; maxsizei = i; }

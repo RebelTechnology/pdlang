@@ -158,7 +158,7 @@ measure () {
   # is read, not capped; -w: the vendored sources are not ours; --gc-sections: a shared source's functions no class
   # reaches (and what they call) are left out
   # shellcheck disable=SC2086
-  "${CC:-cc}" -O1 -w -DEXTRT_DESCRIBE -DMAX_CLASSES=256 -DMAX_INST=256 -DMAX_LETS=2048 -DMAX_SYMS=4096 -DSYM_CHARS=65536 \
+  "${CC:-cc}" -O1 -w -DEXTRT_DESCRIBE -DMAX_CLASSES=1024 -DMAX_INST=256 -DMAX_LETS=2048 -DMAX_SYMS=4096 -DSYM_CHARS=65536 \
     -DMAX_METHODS=128 -DEXTRT_HEAP_BYTES=67108864 -DEXTRT_OBJ_BYTES=16777216 -DMAX_KEEP=256 -I "$root/externals/include" \
     -o "$w/measure" "$w/measure.c" $objs -lm -Wl,--gc-sections > "$w/cc.log" 2>&1 || { tail -n 20 "$w/cc.log"; die "the host program does not compile"; }
   "$w/measure" > "$w/measure.out" || die "the host program failed"
