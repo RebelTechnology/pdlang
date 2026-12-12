@@ -28,6 +28,15 @@
 //! / `pd-dsp-stopped`; a `pd-` name no canvas binds is Pd's `error: pd-x: no such object` post, the message dropped.
 //! A run-time send name (`[s]` named by its right inlet, a `;` part whose receiver is a `$` symbol) is not read.
 //!
+//! ELSE's `canvas.setname` ([`pdlang_front::pdtree::elsevar::is_canvas_setname_class`]) binds a canvas, its own or
+//! one `depth` levels up, to the name of its first argument (ELSE's `Source/Control/canvas.setname.c`
+//! `canvas_setname_new`: `pd_bind` of the canvas, so a `receive` of that name is bound beside it; an empty name binds
+//! nothing). Which canvas it is changes nothing here, so each such name, as the loader resolved it (`$0` included), is
+//! read as a canvas name too and the box is removed (a comment at its index): it has no outlet and nothing else.
+//! A `canvas.setname` with a box wired into it is refused by name (its `name`, `depth` and `mode` methods re-bind
+//! the canvas while the patch runs), as is one named by a float other than 0 (Pd cannot create the box: the name is
+//! a symbol, `A_DEFSYM`).
+//!
 //! A refused box becomes a node of [`super::iemmeth::IEMMETH_REFUSED`] at its own index, without its connections,
 //! which the class check (`classes::check_node_class`) raises as an error of the box.
 
@@ -126,11 +135,69 @@ const OTHER_METHODS: &[&str] = &[
     "sort",
 ];
 
-/// Is `name` a canvas's bound name as this pass reads it (module doc)?
-pub(crate) fn is_canvas_name(name: &str) -> bool {
-    name.len() > 3
+/// Is `name` a canvas's bound name as this pass reads it (module doc): a `pd-` name, or one of `bound`, the names
+/// of the patch's `canvas.setname` boxes?
+pub(crate) fn is_canvas_name(name: &str, bound: &[String]) -> bool {
+    (name.len() > 3
         && name.starts_with("pd-")
-        && !matches!(name, "pd-dsp-started" | "pd-dsp-stopped")
+        && !matches!(name, "pd-dsp-started" | "pd-dsp-stopped"))
+        || bound.iter().any(|b| b == name)
+}
+
+/// The patch's `canvas.setname` boxes (module doc).
+struct Setnames {
+    /// The names they bind, in file order.
+    names: Vec<String>,
+    /// Each box's index, with its refusal when it is refused.
+    boxes: Vec<(usize, Option<String>)>,
+}
+
+/// The `canvas.setname` boxes of `patch`, their names and their refusals.
+fn setname_boxes(patch: &Patch) -> Setnames {
+    let mut out = Setnames {
+        names: Vec::new(),
+        boxes: Vec::new(),
+    };
+    for n in patch.nodes.iter().filter(|n| {
+        n.kind == NodeKind::Object
+            && pdlang_front::pdtree::elsevar::is_canvas_setname_class(&n.name)
+    }) {
+        let mut why = None;
+        match n.args.first() {
+            Some(Arg::Sym(s)) if !s.is_empty() => out.names.push(s.clone()),
+            Some(Arg::Num(v)) if *v != 0.0 => {
+                why = Some(format!(
+                "`{}` is named by the float {}: the name is a symbol, and Pd cannot create the box",
+                n.name, v
+            ))
+            }
+            _ => {}
+        }
+        if let Some(e) = patch.edges.iter().find(|e| e.dst_node == n.index) {
+            let src = patch.node(e.src_node).map_or("?", |s| s.name.as_str());
+            why = Some(format!(
+                "`{}` gets messages from `{}` (node {}): its `name`, `depth` and `mode` methods re-bind the canvas \
+                 name while the patch runs, which is not supported in libpd / pdlang mode",
+                n.name, src, e.src_node
+            ));
+        }
+        out.boxes.push((n.index, why));
+    }
+    out
+}
+
+/// Replace box `g` of `out` (of class `class`) by the refusal `why`, without its connections.
+fn refuse(out: &mut Patch, g: usize, class: &str, why: String) {
+    if let Some(m) = out.nodes.iter_mut().find(|m| m.index == g) {
+        *m = Node {
+            index: g,
+            kind: NodeKind::Object,
+            name: super::iemmeth::IEMMETH_REFUSED.to_string(),
+            args: vec![Arg::Sym(class.to_string()), Arg::Num(g as f64)],
+            body: vec![why],
+        };
+    }
+    out.edges.retain(|e| e.src_node != g && e.dst_node != g);
 }
 
 /// What a message to a canvas does here: dropped (a GUI method) or refused, with why.
@@ -229,13 +296,13 @@ struct Sent {
     atoms: Option<Vec<String>>,
 }
 
-/// The messages of `patch` sent to a canvas name, in file order.
-fn canvas_messages(patch: &Patch) -> Vec<Sent> {
+/// The messages of `patch` sent to a canvas name (`bound`: the `canvas.setname` names), in file order.
+fn canvas_messages(patch: &Patch, bound: &[String]) -> Vec<Sent> {
     let mut out = Vec::new();
     for n in &patch.nodes {
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
             for (r, atoms) in parts(n).map(|p| p.1).unwrap_or_default() {
-                if is_canvas_name(&r) {
+                if is_canvas_name(&r, bound) {
                     for m in messages(&atoms) {
                         out.push(Sent {
                             at: n.index,
@@ -254,7 +321,7 @@ fn canvas_messages(patch: &Patch) -> Vec<Sent> {
         let Some(Arg::Sym(name)) = n.args.first() else {
             continue;
         };
-        if !is_canvas_name(name) {
+        if !is_canvas_name(name, bound) {
             continue;
         }
         for e in patch
@@ -284,15 +351,33 @@ fn canvas_messages(patch: &Patch) -> Vec<Sent> {
     out
 }
 
-/// libpd / pdlang mode: every message the patch sends to a canvas name, dropped with its warning or refused, as the
-/// module doc says. A patch with no such message is returned unchanged; hvcc mode always is.
+/// libpd / pdlang mode: every message the patch sends to a canvas name, dropped with its warning or refused, and
+/// each `canvas.setname` box removed or refused, as the module doc says. A patch with no such message or box is
+/// returned unchanged; hvcc mode always is.
 pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
     if patch.compat.follows_hvcc() {
         return patch.clone();
     }
-    let msgs = canvas_messages(patch);
-    if msgs.is_empty() {
+    let setnames = setname_boxes(patch);
+    let msgs = canvas_messages(patch, &setnames.names);
+    if msgs.is_empty() && setnames.boxes.is_empty() {
         return patch.clone();
+    }
+    let mut out = patch.clone();
+    let mut refused: Vec<usize> = Vec::new();
+    for (g, why) in &setnames.boxes {
+        let Some(n) = patch.node(*g) else {
+            continue;
+        };
+        if let Some(why) = why {
+            refused.push(*g);
+            refuse(&mut out, *g, &n.name, why.clone());
+        } else if let Some(m) = out.nodes.iter_mut().find(|m| m.index == *g) {
+            m.kind = NodeKind::Placeholder;
+            m.name = "text".to_string();
+            m.args.clear();
+            m.body.clear();
+        }
     }
     // ELSE's `click` class replaces the canvas's `click` method (vanilla's opens the window) with one that bangs the
     // canvas's `click` boxes: with such a box in the patch a `click` message is left to its own refusal
@@ -301,8 +386,6 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
         .nodes
         .iter()
         .any(|n| n.kind == NodeKind::Object && matches!(n.name.as_str(), "click" | "else/click"));
-    let mut out = patch.clone();
-    let mut refused: Vec<usize> = Vec::new();
     for s in msgs {
         if else_click
             && s.atoms.as_ref().and_then(|a| a.first()).map(String::as_str) == Some("click")
@@ -350,17 +433,7 @@ pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
                 refused.push(s.at);
                 // The refused box becomes the refusal, without its connections: no earlier stage reports its
                 // messages first, and a census that removes the box it names removes the refusal with it.
-                let g = s.at;
-                if let Some(m) = out.nodes.iter_mut().find(|m| m.index == g) {
-                    *m = Node {
-                        index: g,
-                        kind: NodeKind::Object,
-                        name: super::iemmeth::IEMMETH_REFUSED.to_string(),
-                        args: vec![Arg::Sym(at.name.clone()), Arg::Num(g as f64)],
-                        body: vec![why],
-                    };
-                }
-                out.edges.retain(|e| e.src_node != g && e.dst_node != g);
+                refuse(&mut out, s.at, &at.name, why);
             }
             (None, Verdict::Drop) => {}
         }

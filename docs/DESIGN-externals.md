@@ -871,7 +871,11 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   external over a kernel of pdlang's of the name (the record below). A name with any other separator, or one that
   starts with a dot, is not searched for. The ELSE family's rows `pel_p_order` / `pel_p_ceil` (pdlang-else) write
   `else/order` and `else/ceil~`; their oracle registers the prefixed creators (pdlang-else's `tests/suite/prefix.c`).
-- **ELSE's canvas-reading classes** (`dollsym`, `receiver`, `sender`, `var`, `canvas.edit`, `format`): their census, options and build steps are [DESIGN-else-canvas.md](DESIGN-else-canvas.md).
+- **ELSE's canvas-reading classes** (`dollsym`, `receiver`, `sender`, `var`, `canvas.edit`, `format`, `canvas.setname`): their census, options and build steps are [DESIGN-else-canvas.md](DESIGN-else-canvas.md).
+  `canvas.setname` is built in the pd modes with no descriptor: the control layer reads its name as a canvas's and
+  removes the box (`control/desugar/canvasmeth.rs`), the canvas GUI methods sent to that name are dropped with the
+  `canvas-gui-method` warning and every other message, and a box wired into it, is refused by name; its C
+  (`canvas.setname.c`, which reads the canvas's struct) is linked only into the oracle of pdlang-else's `pel_t_*` rows.
 - **ELSE classes pdlang lowers itself.** Three ELSE classes need no descriptor: `knob`, a GUI value box
   (`docs/VANILLA-SCOPE.md`), `args`, an abstraction's creation arguments, and `default`, an abstraction's fallback
   message (below). ELSE's `args.c` does not build against

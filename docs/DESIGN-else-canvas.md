@@ -135,6 +135,18 @@ Learn knob). `canvas.setname` (35 boxes in 33 files, a `$0` name at depth 2 in e
 classes makes no module compile: each step's check is the census's rows of its class, and the modules' remaining
 blockers are counted by the same re-run (section 3).
 
+Built, pd modes only (Q2's answer (b)): `canvas.setname` (`else/canvas.setname`, the bare name with an ELSE
+descriptor loaded) is a known class; the control layer reads the name of its first argument, as loaded, as a
+canvas name and removes the box (`control/desugar/canvasmeth.rs`), so each of the four GUI methods sent there
+(a `;` part, or a message box into an `s` / `send`) is dropped with the `canvas-gui-method` warning, as a
+`pd-<name>` send's is, and every other message (`obj`, `connect`, `clear`, a selector the canvas has no method
+for, ...) is refused by name, one error per box; a `canvas.setname` with a box wired into it (`name`, `depth`,
+`mode`: a re-bind while the patch runs) is refused by name. Pd + ELSE posts nothing for the four methods on a root
+canvas bound at depth 1 or 2 (pdlang-else `pel_t_d1`, `pel_t_d2`, exact + trace in both pd modes; five
+`pel_t_refused_*` rows). In the census the box was never a blocker (an unconnected unknown class, dropped with a
+warning); the re-run's only new rows are two `obj` messages to a `canvas.setname` name (`batch.rec~`,
+`batch.write~`), now refused as dynamic patching.
+
 ## 2. Options
 
 ### (a) The loader or desugar replaces each use by vanilla boxes
@@ -277,7 +289,7 @@ names come from them); E6 needs E5. The Learn unit's `savestate` boxes and `canv
 - **Q2 canvas names.** `canvas.setname` (35 boxes) and the vanilla `pd-<name>` sends carry canvas methods
   (`goprect`, `vis`, `dirty`, `donecanvasdialog`) that change only GUI state under libpd. Options: (a) refuse them;
   (b) drop those methods with a warning (as `click` is dropped), refusing every editing method (`obj`, `connect`,
-  `clear`: dynamic patching). Recommendation: (b).
+  `clear`: dynamic patching). Recommendation: (b). Answered (b), and built for both (section 1.3).
 
 No change to the memory rule and no new host ABI entry is needed: option (c)'s caps are compile-time and its
 candidates finite.

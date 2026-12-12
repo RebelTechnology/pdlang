@@ -29,7 +29,8 @@
 //!
 //! Which spellings are the classes: `else/var` and `else/canvas.edit` always, the bare names only when the compile's
 //! `--ext-path` holds a descriptor of the library `else` (the rule of ELSE's `args`,
-//! [`super::elseargs::is_args_class`]).
+//! [`super::elseargs::is_args_class`]). The same rule names ELSE's `canvas.setname` ([`is_canvas_setname_class`]),
+//! which the loader keeps for the control layer.
 
 use crate::pdlex::{Kind, Token};
 
@@ -43,6 +44,13 @@ pub fn is_var_class(class: &str) -> bool {
 /// compile loads a descriptor of the library `else`.
 pub fn is_canvas_edit_class(class: &str) -> bool {
     class == "else/canvas.edit" || (class == "canvas.edit" && super::elseargs::else_loaded())
+}
+
+/// Is the box class `class` ELSE's `canvas.setname` in a pd mode: `else/canvas.setname`, or `canvas.setname` when
+/// the compile loads a descriptor of the library `else`. The loader keeps the box; the control layer reads its name
+/// as a canvas's and removes it (`control::desugar::canvasmeth`).
+pub fn is_canvas_setname_class(class: &str) -> bool {
+    class == "else/canvas.setname" || (class == "canvas.setname" && super::elseargs::else_loaded())
 }
 
 /// The name of the value a `var` creation argument `a` (its text, as written in the box) refers to: the argument

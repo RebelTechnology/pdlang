@@ -189,7 +189,8 @@ def missing(patch, known, ext_path=None):
     `sender`, which pdlang's loader lowers itself with no descriptor (crates/pdlang-front/src/pdtree/elseargs.rs,
     elsedefault.rs, elsevar.rs, elsenames.rs), `dollsym`, which its loader rewrites with its canvas environment and
     its control layer lowers (elsedollsym.rs, crates/pdlang-control/src/control/dollsym.rs), `format`, which its
-    control layer lowers (elseformat.rs, crates/pdlang-control/src/control/elseformat.rs), and `sr~`, `nyquist~`, `message`
+    control layer lowers (elseformat.rs, crates/pdlang-control/src/control/elseformat.rs), `canvas.setname`, whose
+    name its control layer reads as a canvas's (crates/pdlang-control/src/control/desugar/canvasmeth.rs), and `sr~`, `nyquist~`, `message`
     and `click`, which its desugaring lowers or drops with no descriptor
     (crates/pdlang-control/src/control/desugar/extload/elseinit.rs), are
     known as `else/<class>`, and by the bare name when the folder holds a descriptor of the library `else`."""
@@ -204,8 +205,8 @@ def missing(patch, known, ext_path=None):
         return any(descriptor_library(folder, d) == "else" for d in sorted(extra))
 
     def lowered(c):
-        names = ("args", "default", "var", "canvas.edit", "receiver", "sender", "dollsym", "format", "sr~",
-                 "nyquist~", "message", "click")
+        names = ("args", "default", "var", "canvas.edit", "canvas.setname", "receiver", "sender", "dollsym",
+                 "format", "sr~", "nyquist~", "message", "click")
         return c in ["else/" + n for n in names] or (c in names and folder is not None and else_loaded())
 
     return [(f, c) for f, c in walk(patch)[1] if c not in known and not described(c) and not lowered(c)]
