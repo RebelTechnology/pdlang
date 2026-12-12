@@ -9,7 +9,7 @@ file), `target`, `__pycache__` by name and `tests/build`, `tests/golden` by path
 one that holds a NUL byte; a symbolic link is not followed, its target text is checked instead. A finding is an
 absolute host home path:
 
-  /local/home/<x>    any name x
+  /home/<x> under /local    any name x
   /home/<name>/      a name of two or more characters starting with a letter, digit or `_`
   /Users/<name>/     the same
 
@@ -27,7 +27,9 @@ PRUNE = {".git", "target", "__pycache__"}
 PRUNE_PATHS = {"tests/build", "tests/golden"}
 
 NAME = r"[A-Za-z0-9_][A-Za-z0-9._-]"
-HOST_PATH = re.compile(rf"/local/home/{NAME}*|/home/{NAME}+/|/Users/{NAME}+/")
+# Spelt in two parts so that this file holds no such path itself.
+LOCAL = "/local"
+HOST_PATH = re.compile(rf"{LOCAL}/home/{NAME}*|/home/{NAME}+/|/Users/{NAME}+/")
 
 
 def files_under(root):
