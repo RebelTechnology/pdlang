@@ -2128,13 +2128,17 @@ impl<'a> QSim<'a> {
     /// cell never holds the name of a receive that drives it is not expanded into that receive), every name when
     /// that domain is open. Outside a probe: `names`.
     fn probe_send_names(
-        &self,
+        &mut self,
         node: usize,
         kind: makefilename::MkKind,
         names: Vec<String>,
     ) -> Vec<String> {
         if !self.mkfn.probe {
             return names;
+        }
+        // Every candidate gets its id in this round, as the plan's symbol table numbers it whatever is expanded.
+        for s in &names {
+            self.syms.intern(s);
         }
         let Some(iv) = self.mkfn.doms.get(&(node, kind)) else {
             return Vec::new();
