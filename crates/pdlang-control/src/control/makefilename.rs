@@ -646,11 +646,11 @@ pub(crate) fn box_format(n: &Node) -> Result<MkFmt, &'static str> {
 
 /// The format Pd's box holds for the argument `s` as the file spells it: `binbuf_text` and `binbuf_restore`
 /// (src/m_binbuf.c) take its escapes off, so `a\;%d` and `a\\\;%d` are `a;%d` and `a\\%d` is `a%d`
-/// ([`pdlang_front::pdlex::restore_raw`]), and `\\\$0-%d` is the plain `$0-%d`. A text that restores to a dollar
-/// symbol (`\$1-%d`, the front end's spelling of an unexpanded dollar) is kept as it is.
+/// ([`pdlang_front::pdlex::restore_arg`]), `x\ y\;%d` is `x y;%d`, and `\\\$0-%d` is the plain `$0-%d`. A text that
+/// restores to a dollar symbol (`\$1-%d`, the front end's spelling of an unexpanded dollar) is kept as it is.
 pub(crate) fn loaded_format(s: &str) -> String {
-    use pdlang_front::pdlex::{restore_raw, Restored};
-    match restore_raw(s) {
+    use pdlang_front::pdlex::{restore_arg, Restored};
+    match restore_arg(s) {
         Some(Restored::Symbol(r)) if s.contains('\\') => r,
         _ => s.to_string(),
     }

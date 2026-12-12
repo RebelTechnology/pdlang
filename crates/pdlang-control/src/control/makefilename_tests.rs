@@ -341,7 +341,8 @@ fn hvcc_mode_keeps_the_class_refused() {
 }
 
 /// A run-time string `atom_string` quotes is lowered: its id holds the string, the print writes it quoted (glibc's
-/// `%3d` pads with spaces; a `;` `,` `\` and a `$` before a digit from the format). 997 bytes once quoted are not cut.
+/// `%3d` pads with spaces; a `;` `,` `\` and a `$` before a digit from the format, an escaped space beside another
+/// escape too). 997 bytes once quoted are not cut.
 #[test]
 fn a_string_print_quotes_is_lowered_and_printed_as_atom_string_writes_it() {
     for m in PD_MODES {
@@ -353,6 +354,8 @@ fn a_string_print_quotes_is_lowered_and_printed_as_atom_string_writes_it() {
             ("a\\\\\\,%d", "a,2", "a\\,2"),
             ("a\\\\%d", "a2", "a2"),
             ("\\\\\\$0-rm-%d", "$0-rm-2", "\\$0-rm-2"),
+            ("x\\ y\\;%d", "x y;2", "x\\ y\\;2"),
+            ("x\\ %d\\,y", "x 2,y", "x\\ 2\\,y"),
         ] {
             let q = queue(&counter("mod 6", fmt, m));
             assert!(
