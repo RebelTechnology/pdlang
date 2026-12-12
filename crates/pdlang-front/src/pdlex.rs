@@ -940,11 +940,8 @@ mod tests {
             restore_arg("\\\\\\$0-c"),
             Some(Restored::Symbol("$0-c".into()))
         );
-        // `a\\` then an escaped space: the file's `a\\\ b`, the literal backslash kept.
-        assert_eq!(
-            restore_arg("a\\\\ b"),
-            Some(Restored::Symbol("a b".into()))
-        );
+        // The file's `a\\\ b`: `binbuf_text` reads `a\ b`, whose backslash `binbuf_restore` takes off.
+        assert_eq!(restore_arg("a\\\\ b"), Some(Restored::Symbol("a b".into())));
         assert_eq!(
             restore_arg("\\$1 x"),
             Some(Restored::DollSym("$1 x".into()))
