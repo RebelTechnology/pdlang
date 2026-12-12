@@ -1,14 +1,21 @@
 use super::*;
 use crate::pdparse::parse_patch_hvcc as parse_patch;
 
-const LIBS: &str =
-        "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/hvcc/interpreters/pd2hv/libs/pd";
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
 
 fn up(name: &str) -> String {
-    std::fs::read_to_string(format!(
-            "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/control/{}",
-            name
-        ))
+    std::fs::read_to_string(hvcc_path(&format!("tests/pd/control/{name}")))
         .expect("hvcc test patch")
 }
 
@@ -99,7 +106,10 @@ fn embedded_libs_are_verbatim() {
         ("random", LIB_RANDOM),
         ("makenote", LIB_MAKENOTE),
     ] {
-        let f = std::fs::read_to_string(format!("{}/{}.pd", LIBS, name)).expect("libs/pd");
+        let f = std::fs::read_to_string(hvcc_path(&format!(
+            "hvcc/interpreters/pd2hv/libs/pd/{name}.pd"
+        )))
+        .expect("libs/pd");
         assert_eq!(f, text, "{}", name);
     }
 }

@@ -3,19 +3,25 @@
 (verbatim, line numbers) with an inventory: its canvases (nesting), its object classes and
 counts, and the shapes the pdlang lowering would need. Usage: python3 poly_dump.py [HVCC_ROOT]
 """
+import os
 import re
 import sys
 from collections import Counter
 from pathlib import Path
 
-H = Path(sys.argv[1] if len(sys.argv) > 1 else
-         "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc")
+if len(sys.argv) > 1:
+    H, H_SHOWN = Path(sys.argv[1]), sys.argv[1]
+elif os.environ.get("PDLANG_HVCC_SRC"):
+    H, H_SHOWN = Path(os.environ["PDLANG_HVCC_SRC"]), "$PDLANG_HVCC_SRC"
+else:
+    sys.stderr.write("poly_dump.py: PDLANG_HVCC_SRC (the hvcc checkout) is not set and no HVCC_ROOT given\n")
+    sys.exit(2)
 F = H / "hvcc/interpreters/pd2hv/libs/pd/poly.pd"
 
 
 def main() -> int:
     lines = F.read_text().splitlines()
-    print(f"# hvcc libs/pd/poly.pd ({len(lines)} lines), quoted by poly_dump.py; hvcc root: {H}")
+    print(f"# hvcc libs/pd/poly.pd ({len(lines)} lines), quoted by poly_dump.py; hvcc root: {H_SHOWN}")
     print("\n## canvases (line: depth name)")
     depth = 0
     for i, ln in enumerate(lines, 1):

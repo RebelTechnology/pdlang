@@ -26,8 +26,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-H = Path(sys.argv[1] if len(sys.argv) > 1 else
-         "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc")
+if len(sys.argv) < 2 and not os.environ.get("PDLANG_HVCC_SRC"):
+    sys.stderr.write("gen_libcost.py: PDLANG_HVCC_SRC (the hvcc checkout) is not set and no HVCC_ROOT given\n")
+    sys.exit(2)
+H = Path(sys.argv[1] if len(sys.argv) > 1 else os.environ["PDLANG_HVCC_SRC"])
 sys.path.insert(0, str(H))
 from hvcc.interpreters.pd2hv.PdParser import PdParser  # noqa: E402
 

@@ -157,8 +157,22 @@ fn assert_jit(pd: &str, ev: &[Ev], parts: &[u32], want: &Run, what: &str) {
     assert_eq!(got, vs_reference(&got, want), "{what}");
 }
 
-const MIDI: &str =
-    "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi";
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
+
+fn midi() -> String {
+    hvcc_path("tests/pd/midi")
+}
 
 /// Every test_midi vector + probes p54a-d: the JIT (prints AND send results) equals the
 /// reference, for block partitions 1024 and 1,7,64,480,13; the result codes 1 / 0 / full.
@@ -166,7 +180,7 @@ const MIDI: &str =
 fn jit_equals_reference_host_input() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let tm = std::fs::read_to_string(format!("{}/harness/midi_test_events.txt", root)).unwrap();
-    let mut cases: Vec<(String, String)> = std::fs::read_dir(MIDI)
+    let mut cases: Vec<(String, String)> = std::fs::read_dir(midi())
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().map(|x| x == "pd").unwrap_or(false))
@@ -200,7 +214,7 @@ fn jit_equals_reference_host_input() {
         assert_jit(pd, &ev, &[1, 7, 64, 480, 13], &want, "jit parts");
     }
     // more than HOST_NODES pending: the 257th send returns 0, in IR as in the reference
-    let pd = std::fs::read_to_string(format!("{}/test-touchin.pd", MIDI)).unwrap();
+    let pd = std::fs::read_to_string(format!("{}/test-touchin.pd", midi())).unwrap();
     let mut ev: Vec<Ev> = (0..pdlang_control::control::HOST_NODES + 1)
         .map(|i| Ok((0x5539_25BD, 0.0, vec![i as f32, 0.0])))
         .collect();
@@ -217,7 +231,7 @@ fn jit_equals_reference_host_input() {
 #[test]
 fn max_host_pending_bounds_the_pending_host_messages() {
     use pdlang_control::control::{with_host_opts, HostOpts, HOST_NODES};
-    let pd = std::fs::read_to_string(format!("{}/test-touchin.pd", MIDI)).unwrap();
+    let pd = std::fs::read_to_string(format!("{}/test-touchin.pd", midi())).unwrap();
     let k = 16u32;
     let mut ev: Vec<Ev> = (0..k + 1)
         .map(|i| Ok((0x5539_25BD, 0.0, vec![i as f32, 0.0])))

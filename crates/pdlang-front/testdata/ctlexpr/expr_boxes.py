@@ -8,28 +8,42 @@ every line (the `corpus_boxes_parse` test).
 
 Usage: python3 expr_boxes.py > expr_boxes.txt   (the summary goes to stderr)
 """
+import os
+import re
 import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 P45 = HERE.parent / "parser"
 sys.path.insert(0, str(P45))
-from inventory import pd_lex, records_of  # noqa: E402
+# inventory exits 2 when PDLANG_HVCC_SRC is unset.
+from inventory import HVCC, REPO, pd_lex, records_of  # noqa: E402
 
-HVCC_TESTS = Path("/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd")
+
+def expand(f):
+    """A manifest path as a file: a leading `$NAME/` (`${NAME}/`) from the environment, else repo-relative."""
+    m = re.match(r"\$(?:\{([A-Z_][A-Z0-9_]*)\}|([A-Z_][A-Z0-9_]*))(?=/|$)", f)
+    if m:
+        name = m.group(1) or m.group(2)
+        if not os.environ.get(name):
+            sys.stderr.write(f"expr_boxes.py: {name} is not set ({f})\n")
+            sys.exit(2)
+        return Path(os.environ[name] + f[m.end():])
+    return Path(f) if os.path.isabs(f) else REPO / f
 
 
 def main():
     files = [l.split("\t")[0] for l in (P45 / "manifest.tsv").read_text().splitlines()
              if l and not l.startswith("#")]
     for d in ("control_expr", "signal_expr"):
-        files += [str(p) for p in sorted((HVCC_TESTS / d).glob("*.pd"))]
+        files += [f"$PDLANG_HVCC_SRC/tests/pd/{d}/{p.name}"
+                  for p in sorted((HVCC / "tests" / "pd" / d).glob("*.pd"))]
     seen, missing, n = set(), 0, 0
     for f in files:
         if f in seen:
             continue
         seen.add(f)
-        p = Path(f)
+        p = expand(f)
         if not p.is_file():
             missing += 1
             continue

@@ -103,15 +103,21 @@ fn sub_graph_refusals() {
     );
 }
 
+/// `$PDLANG_FM_SRC/<file>` in the FascinationMachine checkout, `None` when the variable is unset.
+fn fm_path(file: &str) -> Option<String> {
+    std::env::var("PDLANG_FM_SRC")
+        .ok()
+        .map(|fm| format!("{fm}/{file}"))
+}
+
 /// FascinationMachine V's birds (used in place, read-only; skipped where the corpus is absent): its `$0-modall`
 /// read resolves to the PREVIOUS sample, as hvcc's generated C orders it (varread at the loop's start, varwrite
 /// later).
 #[test]
 fn fm_v_birds_read_first() {
-    let fm = std::env::var("PDLANG_FM_SRC").unwrap_or_else(|_| {
-        "/work/crew/workspace/owl-patch-repos/FascinationMachine".into()
-    });
-    let path = format!("{}/FascinationMachineV.pd", fm);
+    let Some(path) = fm_path("FascinationMachineV.pd") else {
+        return;
+    };
     let text = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(_) => return,

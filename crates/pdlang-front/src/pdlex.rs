@@ -1263,6 +1263,22 @@ mod tests {
         format!("{:?}|{}|{}|{}", kind, name, a.join(" "), body.join(" "))
     }
 
+    /// A manifest path as a file: a leading `$NAME/` or `${NAME}/` from the environment (an unset NAME panics,
+    /// naming it), else relative to the repository root.
+    fn manifest_file(p: &str) -> std::path::PathBuf {
+        if let Some(rest) = p.strip_prefix('$') {
+            let (name, tail) = match rest.strip_prefix('{') {
+                Some(r) => r.split_once('}').unwrap_or((r, "")),
+                None => rest.split_at(rest.find('/').unwrap_or(rest.len())),
+            };
+            let root = std::env::var(name).unwrap_or_else(|_| panic!("{p}: {name} is not set"));
+            return std::path::PathBuf::from(format!("{root}{tail}"));
+        }
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(p)
+    }
+
     #[test]
     #[ignore]
     fn corpus_driver() {
@@ -1308,7 +1324,7 @@ mod tests {
             let path = line.split('\t').next().unwrap().to_string();
             // scratch-resident entries (anchors, owl snapshot) vanish with their session:
             // count them instead of failing (regenerate with inventory.py).
-            let src = match std::fs::read(&path) {
+            let src = match std::fs::read(manifest_file(&path)) {
                 Ok(s) => s,
                 Err(_) => {
                     missing.push(path);

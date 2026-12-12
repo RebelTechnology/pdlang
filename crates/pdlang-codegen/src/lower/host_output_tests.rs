@@ -231,8 +231,22 @@ fn reference_mode(pd: &str, mode: pdparse::CompatMode, ev: &[Ev]) -> Vec<(u32, u
         .collect()
 }
 
-const MIDI_OUT: &str =
-    "/work/crew/workspace/owl-hvcc-migration/upstream/hvcc/tests/pd/midi_out";
+/// `$PDLANG_HVCC_SRC/<sub>` in the hvcc checkout (`ci/container.sh` sets the variable); panics naming the variable
+/// when it is unset or its checkout lacks `sub`.
+fn hvcc_path(sub: &str) -> String {
+    let root =
+        std::env::var("PDLANG_HVCC_SRC").expect("PDLANG_HVCC_SRC (the hvcc checkout) is not set");
+    let p = format!("{root}/{sub}");
+    assert!(
+        std::path::Path::new(&p).exists(),
+        "{p} does not exist: PDLANG_HVCC_SRC={root} is not an hvcc checkout"
+    );
+    p
+}
+
+fn midi_out() -> String {
+    hvcc_path("tests/pd/midi_out")
+}
 
 /// Every non-skipped test_midi_out vector + probes p55a / p55b, in hvcc and pdlang mode: the JIT's host output calls
 /// (ts, the hash of the type-5 entry the call's index names, floats) equal the reference, for block partitions 1024
@@ -241,7 +255,7 @@ const MIDI_OUT: &str =
 fn jit_equals_reference_host_output() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
     let tm = std::fs::read_to_string(format!("{}/harness/midi_test_events.txt", root)).unwrap();
-    let mut cases: Vec<(String, String)> = std::fs::read_dir(MIDI_OUT)
+    let mut cases: Vec<(String, String)> = std::fs::read_dir(midi_out())
         .unwrap()
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.extension().map(|x| x == "pd").unwrap_or(false))
@@ -327,7 +341,7 @@ fn host_send_import_only_when_needed() {
         build_ctx_module_from_graph_seeded(&ctx, "t", &pdparse::parse_patch(pd).unwrap(), None)
             .unwrap()
     };
-    let m = build(&std::fs::read_to_string(format!("{}/test-noteout.pd", MIDI_OUT)).unwrap());
+    let m = build(&std::fs::read_to_string(format!("{}/test-noteout.pd", midi_out())).unwrap());
     assert!(m.get_function("pdlang_host_send").is_some());
     assert!(m.get_function("pdlang_host_print").is_none());
     let m = build("#N canvas 0 0 100 100 10;\n#X obj 0 0 notein;\n#X obj 0 30 print n;\n#X connect 0 0 1 0;\n");
