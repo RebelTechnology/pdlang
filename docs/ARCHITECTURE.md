@@ -573,13 +573,13 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, 1.5 D6-D9) | medium for new objects | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `crates/pdlang-control/src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for this refactor |
 | O26 | cargo-machete / cargo-udeps as a gate (R3.7) | none (1 dependency) | - | - | - | - | **no** |
 | O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **done**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); `Sim::send_inner` done (a dispatcher and fourteen functions, its paragraph in 1.3; cog 288 -> 16, largest `send_bus` 25, none over clippy's bounds); `lower_pd_iemgui_methods` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 203 -> 7, largest `wire_route` 16, none over clippy's bounds); `eval_node` done (a dispatcher and twenty-nine functions, its paragraph in 1.3; cog 200 -> 2, largest `eval_minmax_cmp` and `eval_clip` 15, none over clippy's bounds); `QMachine::walk` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 194 -> 5, largest `walk_pd_clock` and `walk_sched` 16, none over clippy's bounds); `QGen::stmts` done (a dispatcher, twenty-six family functions and three for the tails of arms over 100 lines, its paragraph in 1.3; cog 166 -> 3, largest `stmt_print` 14, none over clippy's bounds) |
-| O28 | Narrow the control and codegen crates' `pub` surface to what the other crates use: lower every `pub` to `pub(crate)` and raise back what the workspace build names, as section 4's control pass did | medium: the crate boundary says what each crate offers; `unreachable_pub` cannot see a `pub` item another crate could use but does not | none in output (visibility only); wide but mechanical, driven by the compiler | 1 per crate | all-targets workspace build and clippy clean; release irdiff identical not needed if only visibility changes (the diff says so) | every non-test file of `crates/pdlang-control/src/` (713 `pub` lines on 2efa0db5d), then `crates/pdlang-codegen/src/` (89) | **do** (section 4: first, as it shares no file with a new object's arm body) |
+| O28 | Narrow the control and codegen crates' `pub` surface to what the other crates use: lower every `pub` to `pub(crate)` and raise back what the workspace build names, as section 4's control pass did | medium: the crate boundary says what each crate offers; `unreachable_pub` cannot see a `pub` item another crate could use but does not | none in output (visibility only); wide but mechanical, driven by the compiler | 1 per crate | all-targets workspace build and clippy clean; release irdiff identical not needed if only visibility changes (the diff says so) | every non-test file of `crates/pdlang-control/src/` (713 `pub` lines on 2efa0db5d), then `crates/pdlang-codegen/src/` (89) | **done** (section 4's last paragraph): control first; codegen 107 -> 85 `pub` lines in its non-test files (10 of them `pub mod` / `pub use`, kept), the visibility-only diff checked by deleting the visibility tokens from both sides; the front crate (`crates/pdlang-front/src`, 390 `pub` lines) is not narrowed, no row is ranked for it |
 
 ## 4. Order of the steps left, and the steps built
 
 **What is left, in order** (on 2efa0db5d; every step under 3.1's check):
 
-1. **O28, the control and codegen crates' `pub` surface** (control first, then codegen; one session each). Ranked
+1. **O28, the control and codegen crates' `pub` surface**, done (control first, then codegen; one session each). Ranked
    first: visibility only, so output cannot move, and it edits declarations, never an arm's body, so it can run beside
    new-object work; each later step then sees each crate's real boundary. Its shape is the control pass described at the end
    of this section, carried to every item.
@@ -615,6 +615,18 @@ kept `pub use` (E0364) and three `pub use` members that would be unused imports 
 `pd_line_value` / `pd_line_done` / `pd_line_go` (definitions and re-exports), the `build_queue` module and
 `TimedPlan::act` / `leaf_at`; the rest of the surface the crate split raised is named by codegen, the driver or the
 root crate's tests.
+
+The codegen crate's is narrowed the same way: of its 107 `pub` lines in `crates/pdlang-codegen/src` (non-test files),
+85 stay `pub` and 22 are `pub(crate)`: `mark_minmax_nnan`, `imports_extrt`, `with_extrt`, `hostmath`'s `HOST_INTRINSICS` /
+`HOST_PREFIX` / `host_name` / `import_host_maths`, `ARM_CPUS_WITH_MIN_MAX` / `ARM_CPUS_WITH_DOUBLE`,
+`emit_object_for_triple_mode`, `emit_native_object_cpu` / `emit_native_object_mode`, `midend::run`, `mark_optsize`,
+`mark_nounwind`, `no_runtime_unroll`, `cap_runtime_unroll`, `TICK_RUN_SPLIT_MAX_INSTS`, `split_tick_runs` and the
+three fields of the crate-private `HostBox`. The driver names the rest (every `compile::Request` field, as it builds the
+struct), except: nine items only the root crate's `src/lib.rs` re-exports name (`build_module_from_graph_seeded`,
+`hv_noise_init_state`, `emit_arm_object` / `_opt` / `_cpu`, `emit_native_object` / `_opt`, `emit_object_for_triple` /
+`_opt`; the library API), `compile::entry_sym`, named only by a driver doc link, and `compile::write_object`, which
+only `compile/extrt_tests.rs` calls (narrowed, it is dead code in the library build; a later dead-code candidate). The
+front crate (`crates/pdlang-front/src`, 390 `pub` lines) is not narrowed: no row is ranked for it.
 
 ## 5. What part 2 did not measure
 
