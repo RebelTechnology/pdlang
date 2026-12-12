@@ -540,7 +540,12 @@ function-pointer table of its own units.
 the call instead of corrupting the heap. The first object a constructor makes with `pd_new` is the instance's, from the object
 pool; a further one (a proxy, or a second object of the class the constructor returns in place of its first, as ELSE's
 `listspread` does) comes from the heap, so `heap_ctor` counts it, and an outlet made on any object but the returned one is
-refused (`outlet_new on another object`), as an inlet to another object is (`inlet_new to another object`). Pd's API has no ctx
+refused (`outlet_new on another object`). An `inlet_new` whose destination is not the owner is a proxy inlet: the runtime
+keeps it when the instance owns the destination (it lies inside the owner's object, `class_new`'s size from its start, as
+ELSE's `pack2-inlet` and `op proxy` structs embedded in their owner do, or in the instance's heap, as `selector`'s
+`pd_new`'d `_selector_proxy` is), and refuses any other (`inlet_new to another object`, and a `from` other than 0 as
+before); a destination whose first word is no class of the runtime's table is refused when the constructor returns (`inlet_new
+to an object of no class`). Pd's API has no ctx
 argument (libpd without `PDINSTANCE` has the same global), so two threads must not run two ctxs of a patch with externals at
 once (section 3). A function `m_pd.h` declares that a class must not use here (GUI, files, threads, named state, stdio, the
 wall clock) is not defined, so a class that calls one fails to resolve it, and the descriptor generator names that
@@ -604,6 +609,14 @@ method, `tick skipped` in `perform`, `call abandoned` otherwise).
   PDLANG_EXT_INLET_METHOD`: `pdlang_ext_call` sends the float to that inlet as a `float` message, so a `floatinlet_new` inlet
   stores it in the object's slot and a signal inlet takes it as its scalar (what the fill of a `k` inlet reads, 1.4) (the
   queue's `EXT_INLET_METHOD` is the same number, 2.6).
+- **A message into a proxy inlet.** A method index `PDLANG_EXT_INLET_METHOD + ((m + 1) << PDLANG_EXT_PROXY_SHIFT) + k`
+  (the shift 8: an inlet below 256, the runtime's 64) calls method `m` (0..=4 the slots, `5 + i` the table's `i`-th entry,
+  as for the instance) of the proxy class on inlet `k`'s destination with the call's floats, as Pd's `inlet_list` /
+  `inlet_anything` hand an inlet's message to `pd_typedmess` of its destination; the call runs nothing (`result` 0) when
+  inlet `k` is no proxy inlet or `m` is past the proxy class's methods. The plain `INLET_METHOD + k`, with no method bits,
+  stays the float write above, so the encoding needs no ABI version: the lowering passes the index through untouched.
+  The describe build prints `proxy_class <k> <name>` and `proxy_methods <k> <methods>` for each proxy inlet `k` (the
+  `methods` line's form), which the generator writes as the descriptor's `proxy_inlets` (2.3).
 
 ### 2.3 The descriptor
 
@@ -634,8 +647,22 @@ written `c:list1` (`scale`); a class with a `list` method and a `c:list1` outlet
 A float outlet (`outlet_new(.., &s_float)`) out of which the class sends lists (`outlet_list`, ELSE's `noteinfo`) is written
 by what it sends: `c:list<N>` when every message from it has the same N >= 2 atoms; one that also sends a bang, a float or a
 list of another length is refused, naming the outlet and the lengths. A bang outlet (`outlet_new(.., &s_bang)`, `c:bang`:
-ELSE's `chance` and `tempo`) sends no atom (`outlet_bang`); the queue sends a bang downstream of it. A connected outlet of
+ELSE's `chance` and `tempo`) sends no atom (`outlet_bang`); the queue sends a bang downstream of it; one out of which the
+class sends atoms (ELSE's `changed`, whose right outlet sends the message it holds) is refused, naming the outlet. A list
+outlet (`outlet_new(.., &s_list)`) that sends lists of differing lengths, one atom for every call whose message carried one,
+is written `c:list1` as an untyped one is (`op`, `changed`). A connected outlet of
 any other type (`c:anything`, `c:symbol`) is refused (`PD_EXT_OUTLET_REFUSAL`).
+
+**`proxy_inlets`** (optional, before `sends`; absent when the class makes no proxy inlet). One entry per proxy inlet (2.2),
+`<inlet>=<proxy class>:<method>,<method>...`: the inlet (a `c` one, which forwards every message), the proxy class's name
+(escaped as a selector is, below: `op\x20proxy`) and its methods as the `methods` line writes them. ELSE's `pack2`:
+`proxy_inlets 0=pack2-inlet:float,symbol,list,set(g) 1=pack2-inlet:float,symbol,list,set(g)` (its main inlet is a proxy
+too, `CLASS_NOINLET`). `control/ext.rs` refuses an inlet past the class's, one that is not a `c` inlet, one listed twice and
+a malformed entry. The class's `sends` line then also holds `<inlet>:<selector>=...` entries, one per proxy method, measured
+as the class's own are (the generator probes each through the proxy inlet). The queue (2.6) resolves a message into a proxy
+inlet against the proxy class's methods with Pd's rules (a proxy class has no `obj_list`, so a list it has no `list` or
+`anything` method for is Pd's no-method post) and calls it with the proxy method index above; the counts (1.1a) add one
+class per distinct proxy class and one inlet record per proxy inlet (the main one too, when it is a proxy).
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
@@ -1197,7 +1224,7 @@ The design's open questions are in section 7.
 - **U6** OWL: the block size a pdlang patch is called with, the device time of any external, the flash cost of newlib's libm and soft-double (the unit design's U2, still open).
 - **U7** The 7 unmapped cyclone names, and the admitted classes the generator may still fail to describe (a variadic with no fitting size rule, a perform-time allocation).
 - **U8** `sigmund~`-class heap rules (arguments a 4096-point window): the first variadic-size class, not among the five of 1.7.
-- **U9** `proxy inlets` (11 classes) need `inlet_new` to a second object and message forwarding; designed no further, refused in v1.
+- **U9** `proxy inlets`: an `inlet_new` to an object the instance owns forwards its messages (2.2, 2.3, 2.6); one to an object it does not own is still refused.
 - **U10** Pd's order between `loadbang` and an object's `dsp` method when a patch opens with DSP already on (2.4).
 - **U11** Whether `pdlang_ext_*` calls from a unit body need the object's `--symbol-prefix`; the callback table makes the externals runtime -> pdlang direction prefix-free, the pdlang -> runtime names are prefixed by the build script (`externals/build.sh`).
 - **D1 (defect in the inventory)** `libinv` counts `lrshift~`, `bob~`, `choice`, `loop~`, `sigmund~`, `bonk~`, `fiddle~`, `pique` as vanilla (`vanilla-0.56-5.tsv:251-260` "refused: unsupported object class"), though they are externals shipped in `extra/`: the three Pd-extra classes of 1.7 are therefore already "known" and refused today by name, not unknown.
