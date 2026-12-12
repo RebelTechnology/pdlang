@@ -721,7 +721,11 @@ unit. Two additions the external needs and
   its outputs before it reads its gain and pan, `rotate.mc~` its output before its position, and `xselect2.mc~` adds into
   its output. The lowering gives such an output the input's `unit<K>_in<E>` buffer as its `unit<K>_out<P>`
   (`lower/unit/ext.rs` `out_vecs`, allocated in `unit.rs` `alloc_bufs`), so `pdlang_ext_dsp` hands the external the same
-  vector twice. An input is freed at the unit when no signal reaches its inlet (Pd's fresh scalar-copy signal, lines
+  vector twice. The runtime writes those ctx words through pointers it kept from `pdlang_ext_dsp`, none based on the
+  process call's `noalias` ctx (`docs/STATE-ABI.md` "Aliasing"), so `emit_perform` stores the ctx pointer to a volatile
+  stack slot right before each `pdlang_ext_perform`: the ctx is captured there and LLVM takes the call to read and write
+  any ctx word (without it, a copy of an input stored before the call was forwarded past it to a read of the output that
+  re-inhabits the input: cyclone's `trunc~` -> `delta~` -> `phasewrap~` chain). An input is freed at the unit when no signal reaches its inlet (Pd's fresh scalar-copy signal, lines
   889-915), when two or more do (their sum, lines 1009-1036), or when the one outlet that reaches it has no other
   connection. Not freed: a signal through a sub-patch's `inlet~` or `outlet~`, which Pd borrows (`src/g_io.c:172-180,
   571-581`) and frees only after the outputs are made. *Not modelled* (the output keeps a buffer of its own): an outlet with

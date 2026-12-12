@@ -403,6 +403,19 @@ pub(in crate::lower) fn emit_perform<'ctx>(
     if let (Some(q), Some(a)) = (q, now) {
         set_systime(module, builder, blk, &q.lay, a);
     }
+    // The runtime reads and writes the unit's vectors, ctx words, through the pointers `pdlang_ext_dsp` gave it, none
+    // of them based on this call's `noalias` ctx (abi.rs `mark_process_aliasing`): to LLVM the call leaves every ctx
+    // word as it was, and it would forward a value stored into an input past the call to a read of the output that
+    // re-inhabits that input (`out_vecs`). A volatile store of the ctx pointer captures it before the call, so the
+    // call may read and write any ctx word.
+    if func.get_nth_param(0).is_some() {
+        let esc = entry_alloca(builder, ptr, "ext.ctx_esc");
+        builder
+            .build_store(esc, pctx)
+            .unwrap()
+            .set_volatile(true)
+            .unwrap();
+    }
     builder
         .build_call(
             f,
@@ -2554,6 +2567,22 @@ mod tests {
                 ["in0", "in1", "in2", "in2", "in1", "in0", "out3"],
                 "{}",
                 init
+            );
+            // the ctx escapes right before the perform, which may write the input vectors it shares with its outputs
+            let process = function(&ir, "pdlang_process");
+            let lines: Vec<&str> = process.lines().map(str::trim).collect();
+            let at = lines
+                .iter()
+                .position(|l| l.contains("@pdlang_ext_perform("))
+                .expect("a perform");
+            assert!(
+                lines[..at]
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .any(|l| l.starts_with("store volatile ptr %ctx, ptr %ext.ctx_esc")),
+                "{}",
+                process
             );
         }
         let shape = |wires: &[(usize, usize, usize, usize)], let_in: Option<usize>| {
