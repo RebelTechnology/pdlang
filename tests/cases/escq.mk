@@ -11,6 +11,12 @@
 # - pesq_d_dolmsg: a message `[symbol \\\$0-c(` after a `[del 2]` (the timed static schedule): the plain symbol
 #   `$0-c`, which no argument expands, printed `\$0-c`.
 # - pesq_e_dolmsgq: pesq_d_dolmsg sent by a `[metro 400]` (the run-time queue).
+# - pesq_f_spmsg: a message `[symbol x\ y(` after a `[del 2]` (the timed static schedule): one symbol `x y`, printed
+#   `x\ y`.
+# - pesq_f_spmsgq: pesq_f_spmsg with an `[r pin]` the host bangs at frame 0 into the `[del 2]` (the run-time queue).
+# - pesq_g_semimsg: a message `[symbol a\\\;b(` after a `[del 2]` (the timed static schedule): the symbol `a;b`, no
+#   `;` remote send, printed `a\;b`.
+# - pesq_g_semimsgq: pesq_g_semimsg fed by an `[r pin]` as pesq_f_spmsgq (the run-time queue).
 
 pesq_a_mkfn-libpd pesq_a_mkfn-pdlang: golden/libpd/pesq_a_mkfn.out
 	exact $@ $^
@@ -29,5 +35,21 @@ pesq_d_dolmsg-libpd pesq_d_dolmsg-pdlang: golden/libpd/pesq_d_dolmsg.out
 	trace $@ $^
 
 pesq_e_dolmsgq-libpd pesq_e_dolmsgq-pdlang: golden/libpd/pesq_e_dolmsgq.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_f_spmsg-libpd pesq_f_spmsg-pdlang: golden/libpd/pesq_f_spmsg.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_f_spmsgq-libpd pesq_f_spmsgq-pdlang: golden/libpd/pesq_f_spmsgq.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_g_semimsg-libpd pesq_g_semimsg-pdlang: golden/libpd/pesq_g_semimsg.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_g_semimsgq-libpd pesq_g_semimsgq-pdlang: golden/libpd/pesq_g_semimsgq.out
 	exact $@ $^
 	trace $@ $^

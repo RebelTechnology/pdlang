@@ -5,7 +5,7 @@ use super::{
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use crate::pdparse::CompatMode;
-use pdlang_front::pdlex::{atom_float, restore_raw, Restored};
+use pdlang_front::pdlex::{atom_float, restore_arg, restore_raw, Restored};
 
 /// Per synthetic node of the value-object expansion: the user's node (index, class).
 pub(super) type SynOrigin = HashMap<usize, (usize, String)>;
@@ -351,6 +351,10 @@ pub(super) fn parse_msg_tokens_pd(
             out.push(BoxAtom::Lit(MAtom::Sym(s)));
             continue;
         }
+        if let Some(s) = pd_escaped_symbol(t).filter(|_| allow_sym && compat.follows_pd()) {
+            out.push(BoxAtom::Lit(MAtom::Sym(s)));
+            continue;
+        }
         if t.contains(',') || t.contains(';') {
             return Err(cerr(
                 n,
@@ -409,6 +413,19 @@ pub(crate) fn is_seq_msg(n: &Node) -> bool {
     n.kind == NodeKind::Placeholder
         && n.name == "msg"
         && n.body.iter().any(|t| t.contains(',') || t.contains(';'))
+}
+
+/// [`is_seq_msg`] as the mode reads the box: in libpd / pdlang mode a token [`split_msg_in`] keeps whole (a symbol
+/// holding a `;` or `,`, the file's `a\\\;b`) is one atom, so only another token's `,` / `;` sequences the box.
+pub(crate) fn is_seq_msg_in(compat: CompatMode, n: &Node) -> bool {
+    if !compat.follows_pd() {
+        return is_seq_msg(n);
+    }
+    n.kind == NodeKind::Placeholder
+        && n.name == "msg"
+        && n.body
+            .iter()
+            .any(|t| (t.contains(',') || t.contains(';')) && !pd_held_token(t))
 }
 
 /// hvcc's message-box split, op for op from
@@ -520,12 +537,26 @@ pub(crate) fn pd_literal_dollar_symbol(t: &str) -> Option<String> {
     }
 }
 
+/// libpd / pdlang mode: the plain symbol a raw message-box token holds when that symbol has a space, `;` or `,` in
+/// it: the file's `x\ y` (kept as the token `x y`, its escaped space read), `a\\\;b` (Pd's symbol `a;b`) or `foo\;bar`
+/// (`binbuf_text`'s symbol `foo;bar`, which `binbuf_restore` makes no separator: only a whole `;` atom is one).
+/// [`split_msg`] would split such a token at the space or at the `\;` / `\,`.
+pub(crate) fn pd_escaped_symbol(t: &str) -> Option<String> {
+    if !(t.contains(' ') || t.contains("\\;") || t.contains("\\,")) {
+        return None;
+    }
+    match restore_arg(t) {
+        Some(Restored::Symbol(s)) => Some(s),
+        _ => None,
+    }
+}
+
 /// A token no `.pd` atom spells (it holds NUL bytes), standing for a held token through [`split_msg`].
 const PD_SEP_HOLD: &str = "\u{0}pdsep\u{0}";
 
 /// A raw token [`split_msg_in`] keeps whole through the split in the pd modes.
 fn pd_held_token(t: &str) -> bool {
-    pd_sep_symbol(t).is_some() || pd_literal_dollar_symbol(t).is_some()
+    pd_escaped_symbol(t).is_some() || pd_literal_dollar_symbol(t).is_some()
 }
 
 /// [`split_msg`] as the mode reads the box: in libpd / pdlang mode a symbol atom `;` / `,` ([`pd_sep_symbol`]) is
@@ -558,6 +589,12 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
                 return Err(cerr(
                     n,
                     "a `;` remote message whose receiver name is the symbol `;` or `,` is not supported",
+                ));
+            }
+            if pd_escaped_symbol(&h).is_some() {
+                return Err(cerr(
+                    n,
+                    "a `;` remote message whose receiver name holds a space, `;` or `,` is not supported",
                 ));
             }
             *r = h.replace("\\$", "$");
