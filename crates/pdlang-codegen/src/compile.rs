@@ -13,7 +13,7 @@
 //! driver's assembly, bitcode and textual-IR outputs keep their own target-machine set-up
 //! (`stamp` / `ir_for_output` in `crates/pdlang-driver/src/driver/mod.rs`).
 
-use crate::lower::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
+use crate::lower::{build_planned_module, plan_finish, plan_front, GraphPlan};
 use crate::{arm_cpu_features, emit_native_object_mode, emit_object_for_triple_mode, ARM_TRIPLE};
 use inkwell::context::Context;
 use inkwell::memory_buffer::MemoryBuffer;
@@ -496,8 +496,19 @@ fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
     }
 }
 
+/// The plan stage of a graph build, run before the lowering ([`build_planned_module`]) takes its result: the
+/// front-end passes and every refusal tried before the control plan ([`plan_front`]), the control plan
+/// (`ControlPlan::build`), then its warnings and the signal s~ / r~ plan ([`plan_finish`]), in the order the stderr
+/// lines and refusals have always come in. A refusal is in the mode's words (libpd / pdlang mode: Pd's).
+pub(crate) fn plan_graph(patch: &Patch, abi: Abi) -> Result<GraphPlan, String> {
+    let front = plan_front(patch, abi)?;
+    let ctl = front.run(|| pdlang_control::control::ControlPlan::build(front.ctl_patch()))?;
+    plan_finish(front, ctl)
+}
+
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
 /// `req.abi` in `ctx` and verify it. Prints nothing but the lowering's warnings ([`build_warned`] keeps them).
+/// The control plan is built before the lowering ([`plan_graph`]) and passed in.
 // `LoadInfo` grew by its two message lists; the error is returned once per compile.
 #[allow(clippy::result_large_err)]
 pub fn build<'ctx, E>(
@@ -554,10 +565,6 @@ pub fn build<'ctx, E>(
     // Every load-time read left (no embedding, or not selected) goes to the host (`pdlang_host_load`).
     pdlang_control::control::soundfiler::host_reads(&mut patch, req.text)
         .map_err(|why| Failure::Lower(why, info.clone()))?;
-    let lower = match req.abi {
-        Abi::Render => build_module_from_graph_opts,
-        Abi::Ctx => build_ctx_module_from_graph_opts,
-    };
     let precision = if patch.precision.single_in(patch.compat) {
         Precision::Single
     } else {
@@ -593,7 +600,14 @@ pub fn build<'ctx, E>(
                                                 &patch,
                                             );
                                         w.into_iter().for_each(warn::emit);
-                                        lower(ctx, MODULE_NAME, &patch, req.noise_seeds, req.max_sr)
+                                        let plan = plan_graph(&patch, req.abi)?;
+                                        build_planned_module(
+                                            ctx,
+                                            MODULE_NAME,
+                                            &plan,
+                                            req.noise_seeds,
+                                            req.max_sr,
+                                        )
                                     },
                                 )
                             })

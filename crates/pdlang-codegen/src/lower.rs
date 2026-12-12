@@ -59,10 +59,12 @@ mod eval;
 use eval::*;
 mod build;
 pub(crate) mod sigexpr;
+#[cfg(test)]
 pub(crate) use build::{build_ctx_module_from_graph_opts, build_module_from_graph_opts};
 pub use build::{
     build_ctx_module_from_graph_seeded, build_module_from_graph, build_module_from_graph_seeded,
 };
+pub(crate) use build::{build_planned_module, plan_finish, plan_front, GraphPlan};
 #[cfg(test)]
 pub(in crate::lower) use delay::{delay_args, delread_dropped_signal_edge, vd_name};
 mod rt;
