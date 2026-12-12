@@ -380,6 +380,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` run-time from a bounded argument | PASS |
 | A message box's literal-`$` symbol (libpd / pdlang, `[symbol \\\$0-q(`): Pd's plain `$0-q`, its print, a `sel` case and a nameless `[s]`'s bus | PASS |
 | Escapes as Pd's binbuf reads them (libpd / pdlang): a `makefilename` format with `\ ` beside `\;` / `\,`, a `[symbol x\\\,y]` argument | PASS |
+| A message-box symbol with an escaped space, `;` or `,` (libpd / pdlang, `[symbol x\ y(`, `[symbol a\\\;b(`, `[symbol foo\;bar(`): one atom, no `;` send, static and run-time | PASS |
 | An empty message box (libpd / pdlang): any message into it sends and posts nothing, static and run-time | PASS |
 | A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
 | A bang into a message box with a `$k` (libpd / pdlang): no atoms, Pd's out-of-range post and 0, static, timed and run-time | PASS |
@@ -496,7 +497,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `format` (libpd / pdlang, queue): a constant, finite run-time symbols or bounded floats into `%s` / `%d`, two slots, instances | PASS |
 | ELSE's `format`: an open input set, a run-time float into `%f` / `%g` / `%s`, a symbol into a number slot, `%c` / `%a`; hvcc mode | refused |
 | ELSE's `canvas.setname` (libpd / pdlang): its name a canvas's; `vis` `dirty` `goprect` `donecanvasdialog` sent there dropped with a warning | PASS |
-| `-Wdollar-zero-value` as Pd reads `$0` (libpd / pdlang): none for `canvas.setname $0-x`, one for a bare `$0` abstraction argument | PASS |
+| `-Wdollar-zero-value` as Pd reads `$0` (libpd / pdlang): none for `canvas.setname $0-x`, one for a bare `$0` abstraction argument or value argument (`[f $0]`, as the escaped `\$0`) | PASS |
 | ELSE's `canvas.setname` with a box wired in, or any other message sent to its name (`obj` `connect` `clear` ...) | refused |
 | The C externals runtime linked into a native / wasm32 / thumbv7em patch object, a COMDAT per definition by ABI; two ABIs fail the link | PASS |
 | A host links a patch with C externals plus its class libraries, no runtime library; `-fextrt=external` objects also link `libpdlang_extrt.a` | PASS |
