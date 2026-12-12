@@ -10,8 +10,9 @@ one that holds a NUL byte; a symbolic link is not followed, its target text is c
 absolute host home path:
 
   /home/<x> under /local    any name x
-  /home/<name>/      a name of two or more characters starting with a letter, digit or `_`
-  /Users/<name>/     the same
+  /home/<name>       a name of two or more characters starting with a letter, digit or `_`, followed by a
+                     slash, a quote, a backquote, whitespace or the end of the line
+  /Users/<name>      the same
 
 so the one-letter and elided placeholders the docs use (`/home/u`, `/a/home/u/...`, `/home/...`) pass. Each finding
 prints `<file>:<line>: <path>`; then a summary line `hostpathlint: files=<n> hits=<h>`. Exit 0 iff h=0, 1 otherwise,
@@ -29,7 +30,8 @@ PRUNE_PATHS = {"tests/build", "tests/golden"}
 NAME = r"[A-Za-z0-9_][A-Za-z0-9._-]"
 # Spelt in two parts so that this file holds no such path itself.
 LOCAL = "/local"
-HOST_PATH = re.compile(rf"{LOCAL}/home/{NAME}*|/home/{NAME}+/|/Users/{NAME}+/")
+END = r"(?:/|(?=[\"'`\s]|$))"
+HOST_PATH = re.compile(rf"{LOCAL}/home/{NAME}*|/home/{NAME}+{END}|/Users/{NAME}+{END}")
 
 
 def files_under(root):

@@ -43,7 +43,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Use your own `SCRATCH_DIR` (10km's `gate` sets it; parallel runs in one scratch collide). Builds and logs go there,
   never in the tree.
 - Comments and doc comments describe the current code: no references to the process that produced the code (development iterations, agents' roles and task names, planning ids, planning documents and evidence) and no change history; review rejects a diff that adds them. The quick tier's `ci/commentlint.py` fails on the process references it can tell from the text (its docstring lists them and the files it skips).
-- No file names a machine's own paths: inputs are named by their variable (`$PDLANG_HVCC_SRC/...`) and mounted under `/inputs` in the container; the quick tier's `ci/hostpathlint.py` fails on a home directory path (`/home/<name>/`, its docstring has the rule).
+- No file names a machine's own paths: inputs are named by their variable (`$PDLANG_HVCC_SRC/...`) and mounted under `/inputs` in the container; the quick tier's `ci/hostpathlint.py` fails on a home directory path (`/home/<name>` followed by a slash, a quote, a backquote, whitespace or the line end; its docstring has the rule).
 - `cargo fmt`, clippy with no warnings. Read logs through the gate summaries and `grep`, never `cat` a whole log.
 
 ## 4. Layout
