@@ -200,9 +200,10 @@ Tests, probes and evidence:
   with output in scratch.
 - Name a probe file with a prefix (`p<topic>_....pd`), never after an object: a probe dir is an abstraction search path
   (`pow.pd` shadows `pow` for every other probe).
-- A hand-written `.pd` writes a box's dollar argument as Pd saves it, `\$1` (`#X msg 20 20 foo \$1 7;`): Pd expands an
-  unescaped `$1` at load against the patch's own arguments (a top-level patch posts "$1: argument number out of range"
-  and sends 0), while pdlang reads it as a message-time `$1`. `harness/mkprobe.py` escapes it.
+- A hand-written `.pd` writes a box's dollar argument as Pd saves it, `\$1` (`#X msg 20 20 foo \$1 7;`): Pd reads the
+  file with no arguments, so an unescaped whole `$1` posts "$1: argument number out of range" and is 0, in an
+  abstraction too (an object box's `a$1` posts the same and is expanded when the box is created), while pdlang reads a
+  message box's as a message-time `$1`. `harness/mkprobe.py` escapes it.
 - A suite row's loadbang + `delay` patch is folded by the static schedule in the pd modes: a row that needs the run-time
   queue connects an `[r pin]` into the timer and has a `.events` file that sends `pin` (`tests/patches/pdmidi/`).
 - The static schedule refuses a symbol message (`[ft1 20(`): such a patch builds on the timed path or the queue.
