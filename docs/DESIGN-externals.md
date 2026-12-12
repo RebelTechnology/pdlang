@@ -648,7 +648,9 @@ A float outlet (`outlet_new(.., &s_float)`) out of which the class sends lists (
 by what it sends: `c:list<N>` when every message from it has the same N >= 2 atoms; one that also sends a bang, a float or a
 list of another length is refused, naming the outlet and the lengths. A bang outlet (`outlet_new(.., &s_bang)`, `c:bang`:
 ELSE's `chance` and `tempo`) sends no atom (`outlet_bang`); the queue sends a bang downstream of it; one out of which the
-class sends atoms (ELSE's `changed`, whose right outlet sends the message it holds) is refused, naming the outlet. A list
+class sent atoms while it was probed is refused, naming the outlet (ELSE's `changed` sends a repeated message out of its
+bang outlet, which the probes, never sending one message twice, do not see: its descriptor says `c:bang`, and the queue
+refuses every float into it, as into any class whose only method a float reaches is `anything`). A list
 outlet (`outlet_new(.., &s_list)`) that sends lists of differing lengths, one atom for every call whose message carried one,
 is written `c:list1` as an untyped one is (`op`, `changed`). A connected outlet of
 any other type (`c:anything`, `c:symbol`) is refused (`PD_EXT_OUTLET_REFUSAL`).
