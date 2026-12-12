@@ -31,8 +31,9 @@
 #     `ci/run.sh else-ext` checks against ci/else.pin and runs)
 #   * the benchmark scripts $PDLANG_BENCH_SRC (read-only; a pdlang-tools/bench checkout outside this repository, which `ci/run.sh bench`
 #     runs; skipped with a note when unset or absent)
-# These eight inputs are mounted at fixed in-container paths (C_HVCC, C_FM, C_PLIB, C_OWLPROG, C_REFCACHE,
-# C_CYCLONE, C_ELSE, C_BENCH below), which the harness assumes; the env vars say where they are on the host and have no
+# These eight inputs are mounted at fixed in-container paths under /inputs, which name no host (C_HVCC, C_FM, C_PLIB,
+# C_OWLPROG, C_REFCACHE, C_CYCLONE, C_ELSE, C_BENCH below); inside, each input's variable names its mount point, which
+# is how the harness finds it. The env vars say where they are on the host and have no
 # default: PDLANG_HVCC_SRC is required, PDLANG_REFCACHE_DIR is required unless PDLANG_REFCACHE=off, and an unset
 # PDLANG_FM_SRC / PDLANG_PLIB_SRC / PDLANG_OWLPROG_SRC / PDLANG_CYCLONE_SRC / PDLANG_ELSE_SRC / PDLANG_BENCH_SRC is not
 # mounted (with the note above).
@@ -62,18 +63,18 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 IMAGE="${PDLANG_IMAGE:-pdlang-ci:c33}"
-# Inside the container the inputs are always at these paths, which the harness assumes (the image finds the hvcc
-# checkout through PDLANG_HVCC_SRC, set to C_HVCC in `run`); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
-# PDLANG_OWLPROG_SRC, PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC, PDLANG_ELSE_SRC and PDLANG_BENCH_SRC say where they are.
-WS=/work/crew/workspace
-C_HVCC="$WS/owl-hvcc-migration/upstream/hvcc"
-C_FM="$WS/owl-patch-repos/FascinationMachine"
-C_PLIB="$WS/owl-patch-repos/PatchLibrary"
-C_OWLPROG="$WS/OwlProgram"
-C_REFCACHE="$WS/pdlang-cache/hvcc-refs"
-C_CYCLONE="$WS/pdlang-cyclone"
-C_ELSE="$WS/pdlang-else"
-C_BENCH="$WS/pdlang-bench"
+# Inside the container the inputs are always at these paths; `run` sets each input's variable to its mount point
+# (the image finds the hvcc checkout through PDLANG_HVCC_SRC), and on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC,
+# PDLANG_PLIB_SRC, PDLANG_OWLPROG_SRC, PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC, PDLANG_ELSE_SRC and PDLANG_BENCH_SRC
+# say where they are. /inputs does not exist in the image, so a mount there shadows nothing.
+C_HVCC=/inputs/hvcc
+C_FM=/inputs/FascinationMachine
+C_PLIB=/inputs/PatchLibrary
+C_OWLPROG=/inputs/OwlProgram
+C_REFCACHE=/inputs/hvcc-refs
+C_CYCLONE=/inputs/pdlang-cyclone
+C_ELSE=/inputs/pdlang-else
+C_BENCH=/inputs/pdlang-bench
 : "${SCRATCH_DIR:?set SCRATCH_DIR (this session scratch dir)}"
 REFCACHE_MODE="${PDLANG_REFCACHE:-on}"
 case "${1:-}" in

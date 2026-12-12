@@ -43,6 +43,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - Use your own `SCRATCH_DIR` (10km's `gate` sets it; parallel runs in one scratch collide). Builds and logs go there,
   never in the tree.
 - Comments and doc comments describe the current code: no references to the process that produced the code (development iterations, agents' roles and task names, planning ids, planning documents and evidence) and no change history; review rejects a diff that adds them. The quick tier's `ci/commentlint.py` fails on the process references it can tell from the text (its docstring lists them and the files it skips).
+- No file names a machine's own paths: inputs are named by their variable (`$PDLANG_HVCC_SRC/...`) and mounted under `/inputs` in the container; the quick tier's `ci/hostpathlint.py` fails on a home directory path (`/home/<name>/`, its docstring has the rule).
 - `cargo fmt`, clippy with no warnings. Read logs through the gate summaries and `grep`, never `cat` a whole log.
 
 ## 4. Layout
@@ -81,8 +82,8 @@ sets (do not `realpath` it); a path spelt through a symlink the other way (`/a/h
 `SCRATCH_DIR`'s, with a note (`ci/README.md` "Inputs"). Needs docker and bash. The inputs have no host defaults (`ci/container.sh` top, `ci/README.md` "Inputs"): `PDLANG_HVCC_SRC` (the hvcc
 checkout) is required, and `PDLANG_REFCACHE_DIR` (the hvcc reference store) unless `PDLANG_REFCACHE=off`;
 `PDLANG_FM_SRC` / `PDLANG_PLIB_SRC` (FascinationMachine, the OWL patch library) unset: not mounted (their legs say so). `harness/pd_src.sh` keeps Pd's source in `pure-data-f009fd8d` beside `$PDLANG_REFCACHE_DIR` unless
-`PDLANG_PD_SRC` is set. In the container every input has a fixed mount point (`ci/container.sh`'s `C_*`), named by the corpus
-files and baselines.
+`PDLANG_PD_SRC` is set. In the container every input has a fixed mount point under `/inputs` (`ci/container.sh`'s `C_*`) and its
+variable names it; the corpus files and baselines name an input's files as `$NAME/...`.
 
 | Need | Command | Cost |
 |---|---|---|
