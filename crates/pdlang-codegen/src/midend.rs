@@ -79,7 +79,7 @@ pub fn default_sample_unroll(level: u8) -> u8 {
 /// Mark every function `module` defines (one with a body) `optsize`, keeping the attribute where a
 /// function already has it; returns how many functions were marked. clang's `-Os` sets it on every
 /// definition: the passes (the inliner's and unroller's thresholds) and the code generator read it.
-pub fn mark_optsize(module: &Module) -> usize {
+pub(crate) fn mark_optsize(module: &Module) -> usize {
     let kind = Attribute::get_named_enum_kind_id("optsize");
     let attr = module.get_context().create_enum_attribute(kind, 0);
     let mut marked = 0;
@@ -101,7 +101,7 @@ pub fn mark_optsize(module: &Module) -> usize {
 /// routine (`__aeabi_unwind_cpp_pr0` / `pr1`), an undefined symbol that pulls libgcc's unwinder
 /// and `abort` into a bare-metal link; with it the entry is `EXIDX_CANTUNWIND`. The wasm32 object
 /// does not change. Nothing but the function attributes changes.
-pub fn mark_nounwind(module: &Module) -> usize {
+pub(crate) fn mark_nounwind(module: &Module) -> usize {
     let kind = Attribute::get_named_enum_kind_id("nounwind");
     let attr = module.get_context().create_enum_attribute(kind, 0);
     let mut marked = 0;
@@ -129,7 +129,7 @@ pub fn mark_nounwind(module: &Module) -> usize {
 /// Before the pipeline (any level but `0`), [`split_tick_runs`] (not at [`OS_LEVEL`], which marks every
 /// function `optsize` instead, [`mark_optsize`]), then for a thumbv7em object the sample loops' unroll
 /// limit [`default_sample_unroll`] of `level` ([`run_unroll`]).
-pub fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
+pub(crate) fn run(module: &Module, tm: &TargetMachine, level: u8) -> Result<(), String> {
     run_unroll(module, tm, level, default_sample_unroll(level))
 }
 
@@ -322,7 +322,7 @@ fn loop_prop(module: &Module, name: &str, value: Option<u32>) -> LLVMMetadataRef
 /// the id on a loop's latch only. A loop of a constant trip count (a full tick run's 64 samples) is still unrolled:
 /// the hint stops only the runtime unroll. A loop the cost model leaves alone (a body with a libm call or over its
 /// size limit, every gated OWL patch's) does not change. Nothing but the branches' metadata changes.
-pub fn no_runtime_unroll(module: &Module) -> usize {
+pub(crate) fn no_runtime_unroll(module: &Module) -> usize {
     let hint = loop_prop(module, "llvm.loop.unroll.runtime.disable", None);
     let branches = sample_loop_branches(module);
     for (t, _) in &branches {
@@ -344,7 +344,7 @@ const TRIAL_MARK: &str = "pdlang.sample_loop.";
 /// The copy's decision is the one the pipeline makes on `module`: the two differ in loop metadata only, which no
 /// pass before the unroller reads. [`run_unroll`] calls it for 2 (below the cost model's count, 4) and 8 (above it;
 /// still only the loops the cost model chose get the count). It doubles the mid-end's time on the object.
-pub fn cap_runtime_unroll(
+pub(crate) fn cap_runtime_unroll(
     module: &Module,
     tm: &TargetMachine,
     passes: &str,
@@ -456,7 +456,7 @@ fn loop_id_strings(module: &Module, t: InstructionValue) -> Vec<String> {
 /// than the loop's own overhead, a small part of such a sample, and the copy doubles the body's code. Measured on the
 /// loop census probes (`pdlang-tools/harness/loop_census.py --receives device`, M7 and M4): bodies of 20-102 instructions ran
 /// 4-55% fewer instructions a sample, the 137 of a `vcf~` 1-2% more.
-pub const TICK_RUN_SPLIT_MAX_INSTS: usize = 120;
+pub(crate) const TICK_RUN_SPLIT_MAX_INSTS: usize = 120;
 
 /// The full-tick path of each tick run in `module`; returns how many runs it split. The pd modes' loop around a pd
 /// filter with a tick-end step, an exact `osc~` or a `tabosc4~` (`lower::abi::emit_block_loop`) runs in runs that
@@ -476,7 +476,7 @@ pub const TICK_RUN_SPLIT_MAX_INSTS: usize = 120;
 /// does not write (the block loop's `blk.jend`), and the body entered once, by an unconditional branch from the
 /// run's header. A loop of another shape, or a body over [`TICK_RUN_SPLIT_MAX_INSTS`] instructions, is left as it
 /// is. The lowering's own IR (`-O0`, the unit tests' modules) is never split.
-pub fn split_tick_runs(module: &Module) -> usize {
+pub(crate) fn split_tick_runs(module: &Module) -> usize {
     let ctx = module.get_context();
     let builder = ctx.create_builder();
     let mut n = 0;

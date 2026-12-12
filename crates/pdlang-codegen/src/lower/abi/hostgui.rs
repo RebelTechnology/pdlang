@@ -25,11 +25,11 @@ pub(crate) const BOX_OUT: u32 = 2;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HostBox {
     /// The box's index path from the root canvas, `/`-separated (`12`, `7/3`).
-    pub id: String,
+    pub(crate) id: String,
     /// The class's canonical name (`tgl` for a `toggle` box).
-    pub cls: &'static str,
+    pub(crate) cls: &'static str,
     /// [`BOX_IN`] | [`BOX_OUT`].
-    pub flags: u32,
+    pub(crate) flags: u32,
 }
 
 /// Is a box of record `selector` (an `#X obj`'s class `class`) listed, and as what: its canonical class and flags
