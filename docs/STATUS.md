@@ -466,8 +466,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An inlet scalar only a C external's constructor knows (`ctor`), the externals runtime's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |
 | A float into such a `ctor` signal inlet of a C external (libpd / pdlang): Pd's scalar write, read from the next `perform` | PASS |
 | A C external that asks for its signal connections (ELSE's magic: `sine~` `saw~` `lowpass~`) through the externals runtime's `m_imp.h` / `g_canvas.h` | PASS |
-| ELSE's `pluck~` (libpd / pdlang): an audio trigger and `clear`, the externals runtime's `obj_list`, exact + trace vs libpd | PASS |
-| ELSE's `pluck~` fed a float or a list into its main inlet, or with `-in` | refused |
+| ELSE's `pluck~` (libpd / pdlang): an audio trigger, a float or list trigger, `midi`, `clear`, exact + trace vs libpd | PASS |
+| ELSE's `pluck~` with `-in` | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
