@@ -10,7 +10,7 @@
 #   * the repo / worktree root and $SCRATCH_DIR (both read-write; scratch holds the cargo home,
 #     target dir and builds), each at the same absolute path as on the host, and also at its other spellings
 #     through a symlink (its physical path, and that path under the symlinked prefix of $HOME or $PWD, e.g.
-#     /home/u for /local/home/u: `spellings` below), so a path in either spelling works inside
+#     /home/u for /a/home/u: `spellings` below), so a path in either spelling works inside
 #   * the persistent cargo build cache $PDLANG_CARGO_CACHE when set (read-write, at every spelling as above; its cargo_home
 #     and target replace the scratch ones, see use_cache_target and cached_run below)
 #   * the hvcc oracle checkout $PDLANG_HVCC_SRC (read-only)
@@ -41,7 +41,7 @@
 # The container runs as the HOST uid:gid, with HOME inside scratch, so nothing in
 # the tree or scratch becomes root-owned.
 #
-# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c32), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
+# Env knobs: PDLANG_IMAGE (tag, default pdlang-ci:c33), PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
 # PDLANG_OWLPROG_SRC, PDLANG_CYCLONE_SRC, PDLANG_ELSE_SRC, PDLANG_BENCH_SRC,
 # SCRATCH_DIR (required: this session's scratch dir; ci/run.sh's host entry defaults it),
 # PDLANG_REFCACHE (on|off|verify, default on) and PDLANG_REFCACHE_DIR (see above), PDLANG_GOLDEN_CACHE (see above;
@@ -61,9 +61,9 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-IMAGE="${PDLANG_IMAGE:-pdlang-ci:c32}"
-# Inside the container the inputs are always at these paths, which the harness assumes (and the image's
-# HVCC_SRC build arg bakes in); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
+IMAGE="${PDLANG_IMAGE:-pdlang-ci:c33}"
+# Inside the container the inputs are always at these paths, which the harness assumes (the image finds the hvcc
+# checkout through PDLANG_HVCC_SRC, set to C_HVCC in `run`); on the host PDLANG_HVCC_SRC, PDLANG_FM_SRC, PDLANG_PLIB_SRC,
 # PDLANG_OWLPROG_SRC, PDLANG_REFCACHE_DIR, PDLANG_CYCLONE_SRC, PDLANG_ELSE_SRC and PDLANG_BENCH_SRC say where they are.
 WS=/work/crew/workspace
 C_HVCC="$WS/owl-hvcc-migration/upstream/hvcc"
@@ -121,7 +121,7 @@ DOCKER="${DOCKER:-docker}"
 
 build () {
   # Build context = ci/ only (the Dockerfile downloads everything itself).
-  "$DOCKER" build --build-arg "HVCC_SRC=$C_HVCC" -t "$IMAGE" -f "$HERE/Dockerfile" "$HERE" >&2
+  "$DOCKER" build -t "$IMAGE" -f "$HERE/Dockerfile" "$HERE" >&2
   "$DOCKER" image inspect --format '{{.Id}}' "$IMAGE"
 }
 
@@ -173,8 +173,8 @@ physical_path () {
 }
 
 # The symlinked prefixes the caller's paths are spelt through, as "<logical prefix>|<physical prefix>" lines: for
-# $HOME and $PWD (both as the shell spells them, e.g. /home/u for /local/home/u), the two spellings with their common
-# trailing components dropped (/home|/local/home). A path whose physical spelling lies under a physical prefix has
+# $HOME and $PWD (both as the shell spells them, e.g. /home/u for /a/home/u), the two spellings with their common
+# trailing components dropped (/home|/a/home). A path whose physical spelling lies under a physical prefix has
 # a second spelling under the logical one.
 alias_prefixes () {
   local v l p
@@ -214,7 +214,7 @@ spellings () {
 # A CARGO_TARGET_DIR the container cannot write where the host sees it fails inside as a bare cargo error (or
 # builds into the container's throwaway filesystem): refuse it before docker runs, naming the variable and the
 # read-write mounts it must lie under. One that lies under a mount by its physical path only (spelt through a
-# symlink the other way, /local/home/... for a /home/... SCRATCH_DIR) is re-spelt under that mount's own spelling,
+# symlink the other way, /a/home/... for a /home/... SCRATCH_DIR) is re-spelt under that mount's own spelling,
 # with a note, so a hand run and the gates (10km's `gate` sets SCRATCH_DIR) build into one target by one path.
 check_target_dir () {
   [ -n "${CARGO_TARGET_DIR:-}" ] || return 0
@@ -375,7 +375,7 @@ run () {
     echo "ci/container.sh: note: benchmark scripts PDLANG_BENCH_SRC=${BENCH_SRC:-(unset)} absent, not mounted" >&2
   fi
   # The worktree, the scratch and the cargo cache, READ-WRITE, each at every spelling of its path (spellings): a
-  # path written through the other side of a symlink (/local/home/... for /home/...) names the same directory inside.
+  # path written through the other side of a symlink (/a/home/... for /home/...) names the same directory inside.
   local root_mounts=() scratch_mounts=() cache=()
   mapfile -t root_mounts < <(mount_spellings "$ROOT")
   mapfile -t scratch_mounts < <(mount_spellings "$SCRATCH_DIR")

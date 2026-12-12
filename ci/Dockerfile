@@ -10,16 +10,15 @@
 # different tag; container.sh records the resulting image ID in its output.
 #
 # hvcc itself is NOT baked in: the oracle checkout (upstream hvcc, v0.17.3) is
-# bind-mounted read-only at run time at the fixed path HVCC_SRC (ci/container.sh
-# passes the same path as the build arg) and put on the venv's sys.path by a .pth
-# file, as a host venv does it (hvcc.pth), so the oracle source is the checkout's,
-# unchanged. Only hvcc's Python dependencies are installed here, pinned with
-# --require-hashes to the versions in the host venv.
+# bind-mounted read-only at run time, and the venv's hvcc.pth puts the directory
+# $PDLANG_HVCC_SRC names (ci/container.sh sets it to the mount) on sys.path at
+# start-up, so the oracle source is the checkout's, unchanged, and no host path is
+# baked into the image. Only hvcc's Python dependencies are installed here, pinned
+# with --require-hashes to the versions in the host venv.
 
 FROM ubuntu:24.04@sha256:24737cef17f4e22b1977df7d9a05e77c4e28b7da5b8911f8d8ccda136bf3573c
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG HVCC_SRC=/work/crew/workspace/owl-hvcc-migration/upstream/hvcc
 
 # ---- tool versions + sha256 (single source of truth; mirrored in docs/TOOLCHAIN.md)
 ARG LLVM_VER=23.1.4
@@ -33,38 +32,54 @@ ARG WASMTIME_SHA256=77c19ee0437991f9ac7837b9c269d9c7076744f85dad263fea5214cc2723
 ARG ARM_GNU_VER=15.2.1-1.1
 ARG ARM_GNU_SHA256=da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6
 
-# ---- OS packages: exact versions (Ubuntu 24.04 "noble" archive, 2026-10-28) ----
-# From the archive's snapshot of that date (snapshot.ubuntu.com, HTTPS only), so the
-# pins keep resolving after the live archive moves on; ca-certificates comes first
-# from the live archive to reach it, then is pinned like the rest.
-ARG APT_SNAPSHOT=20261028T000000Z
+# ---- OS packages: exact versions (Ubuntu 24.04 "noble" live archive, 2026-12-12) ----
+# Each pin is the version the live noble / noble-updates / noble-security archive
+# (the base image's own sources) served on that date (`apt-cache policy`). An -updates
+# or -security index lists only a package's newest version, so when Ubuntu supersedes
+# a pin, apt stops finding it and this layer fails, naming the package and version
+# ("Version '...' for '...' was not found"); the pin is then bumped to the new
+# candidate, never left floating. Packages these pull in as dependencies are not
+# pinned (the versions installed are those of the archive on the build day).
+# pytest: Ubuntu's python3-pytest, for the image's python3.12 (`python3 -m pytest`).
+# perf: linux-tools-common's /usr/bin/perf is a wrapper that looks for a perf built for
+# the running kernel and refuses any other (the gate host runs a non-Ubuntu kernel), so
+# the versioned package's binary is put on PATH; it runs on any kernel.
+ARG LINUX_TOOLS_ABI=6.8.0-155
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates \
- && apt-get update --snapshot "$APT_SNAPSHOT" \
- && apt-get install --snapshot "$APT_SNAPSHOT" -y --allow-downgrades --no-install-recommends \
-      ca-certificates=20260816ubuntu0.24.04.1 \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates=20261130ubuntu0.24.04.1 \
       curl=8.5.0-2ubuntu10.16 \
       xz-utils=5.6.1+really5.4.5-1ubuntu0.4 \
-      zstd=1.5.5+dfsg2-2build1.1 \
-      gcc-13=13.3.0-6ubuntu2~24.04.1 \
-      g++-13=13.3.0-6ubuntu2~24.04.1 \
-      libc6-dev=2.39-0ubuntu8.9 \
-      binutils=2.42-4ubuntu2.10 \
+      zstd=1.5.5+dfsg2-2ubuntu0.1 \
+      gcc-13=13.3.0-6ubuntu2~24.04.2 \
+      g++-13=13.3.0-6ubuntu2~24.04.2 \
+      libc6-dev=2.39-0ubuntu8.13 \
+      binutils=2.42-4ubuntu2.11 \
       make=4.3-4.1build2 \
-      python3.12=3.12.3-1ubuntu0.17 \
-      python3.12-venv=3.12.3-1ubuntu0.17 \
+      python3.12=3.12.3-1ubuntu0.18 \
+      python3.12-venv=3.12.3-1ubuntu0.18 \
       libffi-dev=3.4.6-1build1 \
-      libzstd-dev=1.5.5+dfsg2-2build1.1 \
+      libzstd-dev=1.5.5+dfsg2-2ubuntu0.1 \
       zlib1g-dev=1:1.3.dfsg-3.1ubuntu2.3 \
       libxml2-dev=2.9.14+dfsg-1.3ubuntu3.10 \
       libncurses-dev=6.4+20240113-1ubuntu2.2 \
-      git=1:2.43.0-1ubuntu7.4 \
+      git=1:2.43.0-1ubuntu7.5 \
       file=1:5.45-3build1 \
+      python3-pytest=7.4.4-1 \
+      python3-pluggy=1.4.0-1 \
+      python3-iniconfig=1.1.1-2 \
+      python3-packaging=24.0-1 \
+      python3-exceptiongroup=1.2.0-1 \
+      linux-tools-common=6.8.0-155.155 \
+      linux-tools-${LINUX_TOOLS_ABI}=6.8.0-155.155 \
  && ln -s /usr/bin/gcc-13 /usr/local/bin/gcc \
  && ln -s /usr/bin/g++-13 /usr/local/bin/g++ \
  && ln -s /usr/bin/gcc-13 /usr/local/bin/cc \
  && ln -s /usr/bin/g++-13 /usr/local/bin/c++ \
  && ln -s /usr/bin/python3.12 /usr/local/bin/python3 \
+ && ln -s /usr/lib/linux-tools-${LINUX_TOOLS_ABI}/perf /usr/local/bin/perf \
+ && perf --version \
+ && python3 -m pytest --version \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/dl
@@ -164,6 +179,9 @@ RUN curl -sSfL -o emsdk.tar.gz \
 # /opt/libpd/lib/libpd.a; headers in /opt/libpd/include/libpd. The reference of every
 # libpd / pdlang-mode leg (harness/pdref.py, plibpd.py, fmpd.py, forms/vanilla.py, through
 # harness/pd_render_driver.c / pd_io_driver.c).
+# The unpacked sources stay, unbuilt, in /opt/libpd-src (PDLANG_LIBPD_SRC; Pd's own
+# tree in its pure-data/), which harness/pd_src.sh prints in the image; the build
+# runs in a copy.
 ARG LIBPD_VER=0.16.1
 ARG LIBPD_COMMIT=ba0dc63262901d658af8bbda5e619a60fa975e78
 ARG LIBPD_SHA256=7432b9108d6741f8ca5fd786ce83ed391d92b5197e93fd3762a5e81ae663095d
@@ -174,13 +192,14 @@ RUN curl -sSfL -o libpd.tar.gz https://github.com/libpd/libpd/archive/${LIBPD_CO
  && echo "${LIBPD_SHA256}  libpd.tar.gz" | sha256sum -c - \
  && curl -sSfL -o pd.tar.gz https://github.com/pure-data/pure-data/archive/${PD_COMMIT}.tar.gz \
  && echo "${PD_SHA256}  pd.tar.gz" | sha256sum -c - \
- && mkdir libpd-src && tar xzf libpd.tar.gz -C libpd-src --strip-components=1 \
- && tar xzf pd.tar.gz -C libpd-src/pure-data --strip-components=1 \
- && make -C libpd-src -j"$(nproc)" STATIC=true libpd \
- && make -C libpd-src STATIC=true prefix=/opt/libpd install \
+ && mkdir /opt/libpd-src && tar xzf libpd.tar.gz -C /opt/libpd-src --strip-components=1 \
+ && tar xzf pd.tar.gz -C /opt/libpd-src/pure-data --strip-components=1 \
+ && grep -q '#define PD_BUGFIX_VERSION 5' /opt/libpd-src/pure-data/src/m_pd.h \
+ && cp -a /opt/libpd-src libpd-build \
+ && make -C libpd-build -j"$(nproc)" STATIC=true libpd \
+ && make -C libpd-build STATIC=true prefix=/opt/libpd install \
  && test -f /opt/libpd/lib/libpd.a && test -f /opt/libpd/include/libpd/z_libpd.h \
- && grep -q '#define PD_BUGFIX_VERSION 5' libpd-src/pure-data/src/m_pd.h \
- && rm -rf libpd-src libpd.tar.gz pd.tar.gz
+ && rm -rf libpd-build libpd.tar.gz pd.tar.gz
 
 # ---- hvcc oracle venv (deps pinned by hash = the host venv's versions) ---------
 RUN printf '%s\n' \
@@ -197,47 +216,8 @@ RUN printf '%s\n' \
  && python3.12 -m venv /opt/hvcc-venv \
  && /opt/hvcc-venv/bin/pip install --no-cache-dir --no-deps --only-binary=:all: \
       --require-hashes -r /opt/dl/hvcc-requirements.txt \
- && echo "${HVCC_SRC}" > /opt/hvcc-venv/lib/python3.12/site-packages/hvcc.pth
-
-# ---- Python 2.7.18 for OwlProgram's hvcc fork (the `owl` mode's reference) -----
-# OwlProgram master's heavy.mk runs its Tools/hvcc submodule (pingdynasty/hvcc 548f94c, Python 2 only)
-# as `python2.7 hvcc.py`; harness/owl/fork_ref.sh does the same from the read-only C_OWLPROG mount.
-# CPython is built from python.org's source tarball (sha256 below; its md5 equals the one python.org
-# publishes) into /opt/py27, with the pip / setuptools wheels it bundles (ensurepip, no download);
-# only `python2.7` is put on PATH. Built without OpenSSL, so pip cannot fetch: the fork's pinned
-# requirements (its requirements.txt: Jinja2==2.7.3, enum==0.4.4; plus MarkupSafe 0.23, the release
-# Jinja2 2.7.3 was published against) are fetched here as sdists, sha256-checked (the digests PyPI
-# publishes), and installed from the files. The fork itself is never baked in.
-ARG PY27_VER=2.7.18
-ARG PY27_SHA256=da3080e3b488f648a3d7a4560ddee895284c3380b11d6de75edb986526b9a814
-RUN curl -sSfL -o py27.tgz https://www.python.org/ftp/python/${PY27_VER}/Python-${PY27_VER}.tgz \
- && echo "${PY27_SHA256}  py27.tgz" | sha256sum -c - \
- && mkdir py27-src && tar xzf py27.tgz -C py27-src --strip-components=1 \
- && cd py27-src \
- && ./configure --prefix=/opt/py27 --with-ensurepip=install >/dev/null \
- && make -j"$(nproc)" >/dev/null \
- && make install >/dev/null \
- && cd .. && rm -rf py27-src py27.tgz \
- && ln -s /opt/py27/bin/python2.7 /usr/local/bin/python2.7 \
- && python2.7 -c 'import sys, zlib; assert sys.version_info[:3] == (2, 7, 18), sys.version'
-
-ARG JINJA2_SHA256=2e24ac5d004db5714976a04ac0e80c6df6e47e98c354cb2c0d82f8879d4f8fdb
-ARG MARKUPSAFE_SHA256=a4ec1aff59b95a14b45eb2e23761a0179e98319da5a7eb76b56ea8cdc7b871c3
-ARG ENUM_SHA256=9bdfacf543baf2350df7613eb37f598a802f346985ca0dc1548be6494140fdff
-RUN curl -sSfL -o Jinja2-2.7.3.tar.gz \
-      https://files.pythonhosted.org/packages/b0/73/eab0bca302d6d6a0b5c402f47ad1760dc9cb2dd14bbc1873ad48db258e4d/Jinja2-2.7.3.tar.gz \
- && curl -sSfL -o MarkupSafe-0.23.tar.gz \
-      https://files.pythonhosted.org/packages/c0/41/bae1254e0396c0cc8cf1751cb7d9afc90a602353695af5952530482c963f/MarkupSafe-0.23.tar.gz \
- && curl -sSfL -o enum-0.4.4.tar.gz \
-      https://files.pythonhosted.org/packages/80/8e/5e00e5378d5ad8ef08a5092be5b44887fb12f463d663c6d0901e38b0ef88/enum-0.4.4.tar.gz \
- && printf '%s  %s\n' \
-      "${JINJA2_SHA256}" Jinja2-2.7.3.tar.gz \
-      "${MARKUPSAFE_SHA256}" MarkupSafe-0.23.tar.gz \
-      "${ENUM_SHA256}" enum-0.4.4.tar.gz | sha256sum -c - \
- && /opt/py27/bin/python2.7 -m pip install --no-cache-dir --no-index --no-deps \
-      ./MarkupSafe-0.23.tar.gz ./Jinja2-2.7.3.tar.gz ./enum-0.4.4.tar.gz \
- && rm Jinja2-2.7.3.tar.gz MarkupSafe-0.23.tar.gz enum-0.4.4.tar.gz \
- && python2.7 -c 'import jinja2, markupsafe, enum; assert jinja2.__version__ == "2.7.3", jinja2.__version__'
+ && printf '%s\n' "import os, sys; p = os.environ.get('PDLANG_HVCC_SRC'); p and sys.path.append(p)" \
+      > /opt/hvcc-venv/lib/python3.12/site-packages/hvcc.pth
 
 # ---- environment ----------------------------------------------------------------
 ENV PATH=/opt/rust/bin:/opt/llvm/bin:/opt/arm-gnu/bin:/opt/wasmtime:/usr/local/bin:/usr/bin:/bin \
@@ -251,10 +231,12 @@ ENV PATH=/opt/rust/bin:/opt/llvm/bin:/opt/arm-gnu/bin:/opt/wasmtime:/usr/local/b
     EMCC=/opt/emsdk/upstream/emscripten/emcc \
     EMXX=/opt/emsdk/upstream/emscripten/em++ \
     PDLANG_LIBPD=/opt/libpd \
+    PDLANG_LIBPD_SRC=/opt/libpd-src \
     CC=gcc CXX=g++
 
 LABEL org.opencontainers.image.title="pdlang-ci" \
       pdlang.llvm="${LLVM_VER}" pdlang.rust="${RUST_VER}" pdlang.wasi-sdk="${WASI_SDK_VER}" \
       pdlang.wasmtime="${WASMTIME_VER}" pdlang.arm-gnu="${ARM_GNU_VER}" pdlang.gcc="13.3.0" \
-      pdlang.python="3.12.3" pdlang.python2="${PY27_VER}" pdlang.emcc="${EMSCRIPTEN_VER}" pdlang.libpd="${LIBPD_VER}" pdlang.pd="${PD_VER}"
+      pdlang.python="3.12.3" pdlang.pytest="7.4.4" pdlang.perf="${LINUX_TOOLS_ABI}" \
+      pdlang.emcc="${EMSCRIPTEN_VER}" pdlang.libpd="${LIBPD_VER}" pdlang.pd="${PD_VER}"
 WORKDIR /

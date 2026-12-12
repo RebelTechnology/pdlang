@@ -20,36 +20,44 @@ itself inside the image (`ci/run.sh` prints them at the start of every tier).
 | **ARM GNU** (arm-none-eabi-gcc/ld/objdump/readelf, newlib multilibs) | **xPack 15.2.1-1.1** (gcc 15.2.1 20251203, GNU ld 2.45.1) | `xpack-arm-none-eabi-gcc-15.2.1-1.1-linux-x64.tar.gz` `da6a49ad4003944b823c6c93702a8787c922ab34bd7e918ec0eaf6933a9b1ff6`; `/opt/arm-gnu/bin` (`ARM_GNU_BIN`) |
 | **emscripten / emcc** (the wasm oracle compiler) | **6.0.13** (`e13ee988ce3d87a738dd8f3661d02223308c412a`; clang 24 / binaryen from the release; == `owlprogram:develop`'s `/opt/emsdk`) | three sha256-checked downloads, unpacked into emsdk's own layout at `/opt/emsdk` (no unchecked `emsdk install`): **emsdk** commit `35659964bc2762fffec0d257997fb61475f765b7` (GitHub archive `e3ef5e4a46753aecc700ec72f81abda6d0601a262c5afe2669323ce2721a22b8`; its `emscripten-releases-tags.json` maps 6.0.13 → `eb132757325583b787fe9414b09afea9442b72ad`, asserted in the build); **release** `wasm-binaries.tar.xz` for `eb13275…` (storage.googleapis.com emscripten-releases-builds) `cda6801012ff3319a539111826ed02a9abd7eff135c2ef261c8941caf5a3763e` — includes emscripten's PREBUILT sysroot cache; its clang-24, emcc.py and cache libc.a are byte-identical to `owlprogram:develop`'s; **node** 24.19.0 `14b342e71204f811bde6153be8e04b62aef63c236fef92b55f9c83154b409647` (== nodejs.org SHASUMS256). `.emscripten` written as `emsdk activate` does; `emscripten-version.txt` set to `"6.0.13"` as `emsdk install` does (the tarball says `6.0.13-git`). The emsdk / release digests are the ones measured on first download (2026-10-28): Google publishes no digest for the release tarball and GitHub archive tarballs are not guaranteed stable — a changed artifact FAILS the build. Env: `EM_CONFIG`, `EMCC`, `EMXX`; cache `/opt/emsdk/upstream/emscripten/cache` made `a+rwX` (emcc takes a lock in it). |
 | **libpd** = **vanilla Pure Data** (the reference renderer; `harness/pdref.py`, and `harness/plibpd.py` with `harness/pd_io_driver.c` for the driven OWL library leg) | **libpd 0.16.1** (tag commit `ba0dc63262901d658af8bbda5e619a60fa975e78`, 2026-06-21) with **Pd 0.56-5** (pure-data commit `f009fd8d7b537e209e09898d487fdf1bf547da2b` = tag `0.56-5`, exactly the commit libpd 0.16.1's `pure-data` submodule points at) | two sha256-checked GitHub archives (a commit archive carries no submodule): **libpd** `ba0dc632….tar.gz` `7432b9108d6741f8ca5fd786ce83ed391d92b5197e93fd3762a5e81ae663095d`, **pure-data** `f009fd8d….tar.gz` `29ad07f1f13dd199e2ebcd3c486dca4c496e4874dd856c925dc3891e11e58267` (digests measured on first download, 2026-11-05; GitHub publishes none for archives and does not guarantee them stable, so a changed archive FAILS the build). Built with libpd's Makefile at its defaults (`make STATIC=true libpd`: float32 `t_sample`, Pd's own `-O3 -ffast-math -funroll-loops -fomit-frame-pointer`, `extra/` objects in, single instance), installed to `/opt/libpd` (`lib/libpd.a`, `include/libpd/`); `PDLANG_LIBPD=/opt/libpd`. The build asserts `PD_BUGFIX_VERSION 5` in `m_pd.h`; at run time the driver prints Pd's banner `pd 0.56.5`. |
-| gcc / g++ (hvcc oracle renders, native shims, bench) | **13.3.0** (`gcc-13`/`g++-13` = `13.3.0-6ubuntu2~24.04.1`) | Ubuntu apt, exact version pinned (apt verifies against the signed archive index) |
-| Python (harness + hvcc venv) | **3.12.3** (`python3.12` `3.12.3-1ubuntu0.17`) | Ubuntu apt, exact version |
+| libpd / Pd source tree (kept) | the same two archives, unpacked and unbuilt | `/opt/libpd-src` (`PDLANG_LIBPD_SRC`; Pd's tree in `/opt/libpd-src/pure-data`); libpd is built in a copy, so the tree holds only the archives' files. In the container `harness/pd_src.sh` prints `/opt/libpd-src/pure-data` when `PDLANG_PD_SRC` is unset, with no download. |
+| gcc / g++ (hvcc oracle renders, native shims, bench) | **13.3.0** (`gcc-13`/`g++-13` = `13.3.0-6ubuntu2~24.04.2`) | Ubuntu apt, exact version pinned (apt verifies against the signed archive index) |
+| Python (harness + hvcc venv) | **3.12.3** (`python3.12` `3.12.3-1ubuntu0.18`) | Ubuntu apt, exact version |
 | hvcc Python deps (venv `/opt/hvcc-venv`) | Arpeggio 2.0.3, annotated-types 0.8.0, Jinja2 3.1.6, MarkupSafe 3.0.4, pydantic 2.14.1, pydantic_core 2.50.1, pydantic-extra-types 2.11.1, typing_extensions 4.16.0, typing-inspection 0.4.4 | PyPI wheels, `pip --require-hashes` (sha256 per wheel in the Dockerfile) — the SAME versions as the host venv |
-| **hvcc** (the oracle) | **v0.17.3** (`../owl-hvcc-migration/upstream/hvcc`) | NOT copied into the image: bind-mounted read-only at its host path and put on the venv path by `hvcc.pth`, exactly as the host venv does. `PDLANG_HVCC_PY=/opt/hvcc-venv/bin/python` tells `harness.py` which interpreter to use. |
-| **Python 2.7** (`python2.7`, for OwlProgram's hvcc fork; unused: no harness tool runs the fork, the layer stays until the next image change) | **2.7.18** (with its bundled pip 19.2.3 / setuptools 41.2.0, ensurepip) | `Python-2.7.18.tgz` (python.org) `da3080e3b488f648a3d7a4560ddee895284c3380b11d6de75edb986526b9a814` (its md5 `38c84292658ed4456157195f1c9bcbe1` equals python.org's); built with the image's gcc 13 into `/opt/py27` (no OpenSSL: pip cannot fetch), `/usr/local/bin/python2.7` -> `/opt/py27/bin/python2.7` |
-| The fork's Python deps (into `/opt/py27`; unused, as Python 2.7) | Jinja2 2.7.3, MarkupSafe 0.23, enum 0.4.4 (the fork's `requirements.txt` pins Jinja2 and enum; MarkupSafe 0.23 is the release Jinja2 2.7.3 was published against) | PyPI sdists, each sha256-checked in the Dockerfile (the digests PyPI publishes): `Jinja2-2.7.3.tar.gz` `2e24ac5d004db5714976a04ac0e80c6df6e47e98c354cb2c0d82f8879d4f8fdb`, `MarkupSafe-0.23.tar.gz` `a4ec1aff59b95a14b45eb2e23761a0179e98319da5a7eb76b56ea8cdc7b871c3`, `enum-0.4.4.tar.gz` `9bdfacf543baf2350df7613eb37f598a802f346985ca0dc1548be6494140fdff`; installed from the files (`pip --no-index --no-deps`) |
-| **the hvcc fork** (unused: OwlProgram's `feature/pdlang` builds with mainline hvcc) | pingdynasty/hvcc `548f94c57617a51a2f4cd6bd1643f7291d61dc40`, OwlProgram master `b995f4c314d1bc59bf7876d00ab621249635894c`'s `Tools/hvcc` | NOT copied into the image; no harness tool reads it (the OwlProgram mount `$PDLANG_OWLPROG_SRC` at `C_OWLPROG` serves the inexact leg's OWL map) |
-| other apt (exact versions) | ca-certificates 20260816ubuntu0.24.04.1, curl 8.5.0-2ubuntu10.16, xz-utils 5.6.1+really5.4.5-1ubuntu0.4, zstd / libzstd-dev 1.5.5+dfsg2-2build1.1, libc6-dev 2.39-0ubuntu8.9, binutils 2.42-4ubuntu2.10, make 4.3-4.1build2, libffi-dev 3.4.6-1build1, zlib1g-dev 1:1.3.dfsg-3.1ubuntu2.3, libxml2-dev 2.9.14+dfsg-1.3ubuntu3.10, libncurses-dev 6.4+20240113-1ubuntu2.2, git 1:2.43.0-1ubuntu7.4, file 1:5.45-3build1 | `llvm-config --system-libs --link-static` = `-lrt -ldl -lm -lz libzstd.a -lxml2` |
+| **hvcc** (the oracle) | **v0.17.3** (`../owl-hvcc-migration/upstream/hvcc`) | NOT copied into the image: bind-mounted read-only at `C_HVCC`; the venv's `hvcc.pth` is one `import` line that site runs at start-up, appending `$PDLANG_HVCC_SRC` (which `ci/container.sh run` / `shell` set to `C_HVCC`) to `sys.path`, so no host path is baked in. `PDLANG_HVCC_PY=/opt/hvcc-venv/bin/python` tells `harness.py` which interpreter to use. |
+| **pytest** (for `python3 -m pytest` / `pytest` with the image's python3.12) | **7.4.4** (`python3-pytest` `7.4.4-1`; its Python deps pinned too: `python3-pluggy` `1.4.0-1`, `python3-iniconfig` `1.1.1-2`, `python3-packaging` `24.0-1`, `python3-exceptiongroup` `1.2.0-1`) | Ubuntu apt (noble universe), exact versions. Chosen over a hash-pinned pip install because it installs into the interpreter the harness runs (`/usr/bin/python3.12`, no venv or `--break-system-packages`) and is verified like the other apt pins. |
+| **perf** (`/usr/local/bin/perf`) | **6.8.12** (`linux-tools-6.8.0-155` `6.8.0-155.155`, with `linux-tools-common` `6.8.0-155.155`) | Ubuntu apt, exact version. `/usr/local/bin/perf` -> `/usr/lib/linux-tools-6.8.0-155/perf`: `linux-tools-common`'s `/usr/bin/perf` is a wrapper that looks for a perf built for the running kernel and refuses any other (on the 5.10 amzn2 gate host: `WARNING: perf not found for kernel 5.10.276`, exit 2), while the versioned binary runs on any kernel. Under docker's default seccomp / `perf_event_paranoid` `perf stat` is refused (`No permission to enable task-clock event.`); a profile needs a container run with those relaxed. |
+| other apt (exact versions) | ca-certificates 20261130ubuntu0.24.04.1, curl 8.5.0-2ubuntu10.16, xz-utils 5.6.1+really5.4.5-1ubuntu0.4, zstd / libzstd-dev 1.5.5+dfsg2-2ubuntu0.1, libc6-dev 2.39-0ubuntu8.13, binutils 2.42-4ubuntu2.11, make 4.3-4.1build2, libffi-dev 3.4.6-1build1, zlib1g-dev 1:1.3.dfsg-3.1ubuntu2.3, libxml2-dev 2.9.14+dfsg-1.3ubuntu3.10, libncurses-dev 6.4+20240113-1ubuntu2.2, git 1:2.43.0-1ubuntu7.5, file 1:5.45-3build1 | `llvm-config --system-libs --link-static` = `-lrt -ldl -lm -lz libzstd.a -lxml2` |
 
-**Image built (current):** tag `pdlang-ci:c32`, image ID
-`sha256:4c75dd08d44ccbcdd905352ad69907686b56d3399ec7f1047ecffbc800ca00a9`
-(17.3 GB, built 2026-11-16T22:12Z; 23 min 14 s, because the host's build cache did not hold c31's layers
-and every earlier layer was rebuilt from the same pins; the two new layers took 63 s (CPython 2.7.18) and
-2 s (the fork's deps)). Same pins as c31 plus the Python 2.7 layers above, which come after every earlier
-layer so a warm cache rebuilds only them; label `pdlang.python2=2.7.18`. `ci/container.sh` defaults to it.
-The new image ID changes every hvcc reference-store key, so the first runs in c32 are cold hvcc builds.
+**Image built (current):** tag `pdlang-ci:c33`, image ID
+`sha256:29b46b8053318c85417521069fe5d16e9969555f22429ae952ff4b62ba7be587`
+(17.3 GB, built 2026-12-12T12:21Z; 5 min 54 s from cold: only the base image came from the build cache,
+the apt layer changed and every later layer was rebuilt; the LLVM download and unpack took 148 s).
+What changed since c32: the Python 2.7 layers (CPython 2.7.18 in `/opt/py27`, the hvcc fork's Jinja2 /
+MarkupSafe / enum) and the `pdlang.python2` label are gone; the apt pins are read from the live archive
+instead of a snapshot (10 bumped); pytest and perf are added (labels `pdlang.pytest`, `pdlang.perf`);
+the libpd / Pd source tree is kept in `/opt/libpd-src`; and the image holds no host path: `container.sh build`
+passes no build argument, and `hvcc.pth` reads `PDLANG_HVCC_SRC` at start-up. `ci/container.sh` defaults to it.
+The new image ID changes every hvcc reference-store key, so the first runs in c33 are cold hvcc builds.
 
 The image ID is
 NOT bit-reproducible across rebuilds (layer timestamps); reproducibility is
 carried by the pins above: every input is a digest/sha256 or an exact apt/PyPI
 version, and a changed upstream artifact makes the build FAIL (sha256 mismatch /
-version not found) rather than silently drift. Caveat: the apt pins resolve
-against the live Ubuntu archive; when Ubuntu supersedes one of those versions the
-build fails loudly and the pin must be bumped (snapshot.ubuntu.com was not usable
-inside the build without a CA bundle first).
+version not found) rather than silently drift. The apt pins resolve against the
+live noble / noble-updates / noble-security archive (the base image's own
+sources; each pin is the candidate `apt-cache policy` printed there on
+2026-12-12), so the build needs no snapshot service. An -updates or -security
+index lists only a package's newest version: when Ubuntu supersedes a pin, the
+apt layer fails naming it (`Version '...' for '...' was not found`) and the pin
+is bumped to the new candidate (10 of the 18 earlier pins, read from the
+2026-10-28 snapshot, had moved by 2026-12-12). Packages the pins pull in as
+dependencies are not pinned: they are the archive's versions on the build day.
 
 ## How to build / enter / run
 
 ```
-ci/container.sh build            # build + tag pdlang-ci:c32, prints the image ID
+ci/container.sh build            # build + tag pdlang-ci:c33, prints the image ID
 ci/container.sh shell            # interactive shell inside the image
 ci/container.sh run <cmd> ...    # run one command inside it
 ci/run.sh quick|full|bench       # THE gate entry point: re-execs itself inside the image
