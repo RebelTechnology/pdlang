@@ -11,8 +11,8 @@ mod semirecv_tests;
 use super::msg::{is_seq_msg_in, split_msg_in};
 use super::warn::{self, Warning};
 use super::{
-    bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, qbus_name, Arg, HashSet,
-    Node, NodeKind, Patch, GUI_GEN_TAG,
+    bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, qbus_name, Arg, HashSet, Node,
+    NodeKind, Patch, GUI_GEN_TAG,
 };
 
 // ---- the queue path: diagnostics ---------------------------------------------
@@ -275,7 +275,13 @@ pub(super) fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
         if is_send_obj(n) && p.edges.iter().any(|e| e.dst_node == n.index) {
             sent.insert(qbus_name(n).ok()?);
         } else if is_seq_msg_in(p.compat, n) {
-            sent.extend(split_msg_in(p.compat, n).ok()?.remote.into_iter().map(|(r, _)| r));
+            sent.extend(
+                split_msg_in(p.compat, n)
+                    .ok()?
+                    .remote
+                    .into_iter()
+                    .map(|(r, _)| r),
+            );
         }
     }
     Some(sent)
@@ -300,7 +306,9 @@ pub(super) fn pd_send_msg_names(p: &Patch) -> HashSet<String> {
         {
             continue;
         }
-        let Ok(sp) = split_msg_in(p.compat, n) else { continue };
+        let Ok(sp) = split_msg_in(p.compat, n) else {
+            continue;
+        };
         for m in &sp.local {
             if let [sel, nm, ..] = m.as_slice() {
                 if sel == "send" && !nm.contains('$') && nm.parse::<f64>().is_err() {
@@ -812,8 +820,7 @@ fn has_send_named(p: &Patch, nm: &str) -> bool {
             matches!(n.args.first(), Some(Arg::Sym(s)) if s == nm)
         } else {
             is_seq_msg_in(p.compat, n)
-                && split_msg_in(p.compat, n)
-                    .is_ok_and(|sp| sp.remote.iter().any(|(r, _)| r == nm))
+                && split_msg_in(p.compat, n).is_ok_and(|sp| sp.remote.iter().any(|(r, _)| r == nm))
         }
     })
 }
@@ -1004,10 +1011,8 @@ fn chain_box(p: &Patch, n: &Node, tables: &HashSet<String>) -> bool {
                     && matches!(n.args.first(), Some(Arg::Sym(s)) if tables.contains(s)))
         }
         NodeKind::Placeholder => match n.name.as_str() {
-            "msg" => {
-                split_msg_in(p.compat, n)
-                    .is_ok_and(|sp| sp.remote.iter().all(|(r, _)| !tables.contains(r)))
-            }
+            "msg" => split_msg_in(p.compat, n)
+                .is_ok_and(|sp| sp.remote.iter().all(|(r, _)| !tables.contains(r))),
             "floatatom" | "symbolatom" | "listbox" => n.body.get(5).is_some_and(|s| s == "-"),
             _ => false,
         },

@@ -4,8 +4,8 @@ use super::prims::HV_SYMATOM;
 use super::{
     bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
-    plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node,
-    NodeKind, Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
+    plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node, NodeKind,
+    Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
