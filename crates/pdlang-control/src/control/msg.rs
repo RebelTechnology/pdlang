@@ -340,7 +340,8 @@ pub(super) fn parse_msg_tokens_pd(
     for t in toks {
         // A box's raw token `\$1 x` (no `,` / `;` part, so no split escaped its space again) is the dollar symbol `$1 x`.
         let dt = pd_escaped_dollsym(t).filter(|_| compat.follows_pd());
-        if let Some(s) = super::dollsym::pd_dollsym(dt.as_deref().unwrap_or(t)).filter(|_| dollsym) {
+        if let Some(s) = super::dollsym::pd_dollsym(dt.as_deref().unwrap_or(t)).filter(|_| dollsym)
+        {
             out.push(BoxAtom::DollSym(s));
             continue;
         }

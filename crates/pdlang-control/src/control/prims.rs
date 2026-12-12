@@ -2,8 +2,8 @@
 
 use super::msg::{is_seq_msg_in, split_msg_in};
 use super::{
-    c_float_literal, c_int, cerr, is_list_store, plain_symbol, Arg, Edge, HashMap,
-    MAtom, Node, NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
+    c_float_literal, c_int, cerr, is_list_store, plain_symbol, Arg, Edge, HashMap, MAtom, Node,
+    NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use pdlang_front::pdlex::atom_float;
 
