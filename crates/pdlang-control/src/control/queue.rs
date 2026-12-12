@@ -418,7 +418,10 @@ pub const EXT_CLOCK_METHOD: u32 = 1 << 31;
 /// [`QStmt::ExtCall::method`] from this value up to [`EXT_CLOCK_METHOD`] is not a method either: `method -
 /// EXT_INLET_METHOD` is an inlet `k` of the instance and the call writes its one float argument into it, as Pd's
 /// `floatinlet_new` inlet does (`float` = `*slot = f`, `src/m_obj.c:247-250`): the class's method does not run and
-/// nothing is sent out, so the statement has no arms. The externals runtime's `PDLANG_EXT_INLET_METHOD` is the same number.
+/// nothing is sent out, so the statement has no arms. A value with bits set at or above `EXT_PROXY_SHIFT` (`ext_q.rs`),
+/// `EXT_INLET_METHOD + ((m + 1) << 8) + k`, calls method `m` of the proxy class of the instance's proxy inlet `k` with the
+/// call's floats, and its arms run as a method call's. The externals runtime's `PDLANG_EXT_INLET_METHOD` and
+/// `PDLANG_EXT_PROXY_SHIFT` are the same numbers.
 pub const EXT_INLET_METHOD: u32 = 1 << 30;
 
 /// One clock a C external creates (`clock_new`) in a plan: the queue holds at most one pending node for it, which runs

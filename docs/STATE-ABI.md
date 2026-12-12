@@ -1063,7 +1063,11 @@ zeroes, is not the started mark) is the refused state: every call on it does not
   method runs, so the call sends nothing out of an outlet and the statement has no arms; any other inlet handles it as the
   runtime's `inlet_recv` does (the main inlet, and a signal inlet's scalar). The call needs `argc` 1 and a float, and returns 0
   otherwise. A message the inlet would reject in Pd (a bang, a symbol, a list of two or more atoms: `inlet_wrong`, which posts
-  and changes nothing) never reaches the call: the queue lowers it to no statement.
+  and changes nothing) never reaches the call: the queue lowers it to no statement. A method of `(1 << 30) + ((m + 1) << 8) +
+  k` (`PDLANG_EXT_PROXY_SHIFT` 8, `EXT_PROXY_SHIFT` in `ext_q.rs`) is a **message into proxy inlet `k`**: the runtime calls
+  method `m` (the slots and table entries as above) of the inlet's destination, an object of the proxy class the instance owns
+  (the descriptor's `proxy_inlets`), with the call's floats, and returns 0 when inlet `k` is no proxy inlet or `m` is past its
+  class's methods. The plain `(1 << 30) + k` keeps its meaning, so the ABI version is unchanged.
   **The message-length bound is part of the call's contract:** one `pdlang_ext_call_f` carries at most 256 floats
   (`EXT_CALL_MAX_FLOATS` in `ext_q.rs`, `PDLANG_EXT_CALL_MAX` in the runtime, kept equal: the runtime's call buffer, on its stack
   because a call inside an outlet hook nests, and cyclone's own bound on a list, `PDCYMAXN` of `maximum` and `minimum`). The
