@@ -29,13 +29,16 @@ itself inside the image (`ci/run.sh` prints them at the start of every tier).
 | **perf** (`/usr/local/bin/perf`) | **6.8.12** (`linux-tools-6.8.0-155` `6.8.0-155.155`, with `linux-tools-common` `6.8.0-155.155`) | Ubuntu apt, exact version. `/usr/local/bin/perf` -> `/usr/lib/linux-tools-6.8.0-155/perf`: `linux-tools-common`'s `/usr/bin/perf` is a wrapper that looks for a perf built for the running kernel and refuses any other (on the 5.10 amzn2 gate host: `WARNING: perf not found for kernel 5.10.276`, exit 2), while the versioned binary runs on any kernel. Under docker's default seccomp / `perf_event_paranoid` `perf stat` is refused (`No permission to enable task-clock event.`); a profile needs a container run with those relaxed. |
 | other apt (exact versions) | ca-certificates 20261130ubuntu0.24.04.1, curl 8.5.0-2ubuntu10.16, xz-utils 5.6.1+really5.4.5-1ubuntu0.4, zstd / libzstd-dev 1.5.5+dfsg2-2ubuntu0.1, libc6-dev 2.39-0ubuntu8.13, binutils 2.42-4ubuntu2.11, make 4.3-4.1build2, libffi-dev 3.4.6-1build1, zlib1g-dev 1:1.3.dfsg-3.1ubuntu2.3, libxml2-dev 2.9.14+dfsg-1.3ubuntu3.10, libncurses-dev 6.4+20240113-1ubuntu2.2, git 1:2.43.0-1ubuntu7.5, file 1:5.45-3build1 | `llvm-config --system-libs --link-static` = `-lrt -ldl -lm -lz libzstd.a -lxml2` |
 
-**Image built (current):** tag `pdlang-ci:c32`, image ID
-`sha256:4c75dd08d44ccbcdd905352ad69907686b56d3399ec7f1047ecffbc800ca00a9`
-(17.3 GB, built 2026-11-16T22:12Z; 23 min 14 s, because the host's build cache did not hold c31's layers
-and every earlier layer was rebuilt from the same pins; the two new layers took 63 s (CPython 2.7.18) and
-2 s (the fork's deps)). Same pins as c31 plus the Python 2.7 layers above, which come after every earlier
-layer so a warm cache rebuilds only them; label `pdlang.python2=2.7.18`. `ci/container.sh` defaults to it.
-The new image ID changes every hvcc reference-store key, so the first runs in c32 are cold hvcc builds.
+**Image built (current):** tag `pdlang-ci:c33`, image ID
+`sha256:29b46b8053318c85417521069fe5d16e9969555f22429ae952ff4b62ba7be587`
+(17.3 GB, built 2026-12-12T12:21Z; 5 min 54 s from cold: only the base image came from the build cache,
+the apt layer changed and every later layer was rebuilt; the LLVM download and unpack took 148 s).
+What changed since c32: the Python 2.7 layers (CPython 2.7.18 in `/opt/py27`, the hvcc fork's Jinja2 /
+MarkupSafe / enum) and the `pdlang.python2` label are gone; the apt pins are read from the live archive
+instead of a snapshot (10 bumped); pytest and perf are added (labels `pdlang.pytest`, `pdlang.perf`);
+the libpd / Pd source tree is kept in `/opt/libpd-src`; and the image holds no host path: `container.sh build`
+passes no build argument, and `hvcc.pth` reads `PDLANG_HVCC_SRC` at start-up. `ci/container.sh` defaults to it.
+The new image ID changes every hvcc reference-store key, so the first runs in c33 are cold hvcc builds.
 
 The image ID is
 NOT bit-reproducible across rebuilds (layer timestamps); reproducibility is
@@ -47,14 +50,14 @@ sources; each pin is the candidate `apt-cache policy` printed there on
 2026-12-12), so the build needs no snapshot service. An -updates or -security
 index lists only a package's newest version: when Ubuntu supersedes a pin, the
 apt layer fails naming it (`Version '...' for '...' was not found`) and the pin
-is bumped to the new candidate (8 of the 18 earlier pins, read from the
+is bumped to the new candidate (10 of the 18 earlier pins, read from the
 2026-10-28 snapshot, had moved by 2026-12-12). Packages the pins pull in as
 dependencies are not pinned: they are the archive's versions on the build day.
 
 ## How to build / enter / run
 
 ```
-ci/container.sh build            # build + tag pdlang-ci:c32, prints the image ID
+ci/container.sh build            # build + tag pdlang-ci:c33, prints the image ID
 ci/container.sh shell            # interactive shell inside the image
 ci/container.sh run <cmd> ...    # run one command inside it
 ci/run.sh quick|full|bench       # THE gate entry point: re-execs itself inside the image
