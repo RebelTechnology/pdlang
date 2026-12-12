@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## Legend
 
@@ -469,6 +469,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
 | A box `<lib>/<class>` (`else/order`, `else/ceil~`) is the class of that library's `--ext-path` descriptor (libpd / pdlang) | PASS |
+| Two compiles of one process (a library user, a test binary) each see only their own `--ext-path` descriptors (libpd / pdlang) | PASS |
 | A C external's `loadbang` method (ELSE's `lb` `loadbanger`) called at load in Pd's order among the `[loadbang]`s (libpd / pdlang) | PASS |
 | ELSE's `lb` / `loadbanger` with N outlets, `-init`, `-fin` (libpd / pdlang): lowered to vanilla boxes, exact + trace vs libpd | PASS |
 | ELSE's `lb -init` inside an abstraction whose bang reaches a box or a receiver outside the instance | refused |
@@ -491,6 +492,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `dollsym` fed a run-time symbol from an open set, or a symbol that is not one plain symbol once realised | refused |
 | ELSE's `format` (libpd / pdlang, queue): a constant, finite run-time symbols or bounded floats into `%s` / `%d`, two slots, instances | PASS |
 | ELSE's `format`: an open input set, a run-time float into `%f` / `%g` / `%s`, a symbol into a number slot, `%c` / `%a`; hvcc mode | refused |
+| ELSE's `canvas.setname` (libpd / pdlang): its name a canvas's; `vis` `dirty` `goprect` `donecanvasdialog` sent there dropped with a warning | PASS |
+| ELSE's `canvas.setname` with a box wired in, or any other message sent to its name (`obj` `connect` `clear` ...) | refused |
 | The C externals runtime linked into a native / wasm32 / thumbv7em patch object, a COMDAT per definition by ABI; two ABIs fail the link | PASS |
 | A host links a patch with C externals plus its class libraries, no runtime library; `-fextrt=external` objects also link `libpdlang_extrt.a` | PASS |
 | A connected C external outlet that sends neither a float, a bang nor a list of floats (`c:anything`, `c:symbol`) | refused |
@@ -692,6 +695,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A box argument with an escaped dollar (`\\\$0-x`) kept as Pd's plain symbol `$0-x`; beside a plain `\$N` every `$` expands (libpd / pdlang) | PASS |
 | A send / receive name or `sel` case with a literal `$` (`\\\$0-rm-1`, libpd / pdlang), static and by run-time id; kept `\$2` and `\\\$2` one bus | PASS |
 | A `sel` case with a kept dollar; a send / receive name or `sel` case with another backslash or a quote | refused |
+| An object box's unescaped `$<digit>` (libpd / pdlang, `[s a$1]`) as Pd loads it, a whole `$1` 0; hvcc mode refuses one in a send / receive / sel | PASS |
 | A canvas GUI method (`vis` `dirty` `goprect` `donecanvasdialog`) sent to `pd-<name>` dropped, `canvas-gui-method` warning (libpd / pdlang) | PASS |
 | Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` `loadbang` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
@@ -828,6 +832,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makefilename` `set` among the constant `set <format>` boxes connected to it (libpd / pdlang): a format cell, each message dispatched | PASS |
 | A run-time send name (libpd / pdlang): a nameless `s` right inlet, a `;` target `$k`, a nameless `v` name inlet, a switch over bound names | PASS |
 | A run-time send name (libpd / pdlang): an open id set, a name a table / text / delay line binds, a `;` target `$k` that is no symbol | refused |
+| A timer-driven nameless `s` whose driver's receive has an in-patch sender (libpd / pdlang): on the queue, exact + trace vs libpd | PASS |
+| A nameless `s` whose name cell can hold its own driver's receive name (a loop through the send) | refused |
 | `floatatom` `set` (libpd / pdlang) as Pd's gatom_set: the first atom stored (a symbol is 0), no output; an empty `set` does nothing | PASS |
 | `nbx` `set` (libpd / pdlang, a named `nbx`) as Pd's my_numbox_set: the float stored, no output, atoms after it not read | PASS |
 | A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, (libpd / pdlang) | refused |
