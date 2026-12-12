@@ -95,6 +95,10 @@ mod tabsetsig_tests;
 mod sendname_tests;
 
 #[cfg(test)]
+#[path = "namelessq_tests.rs"]
+mod namelessq_tests;
+
+#[cfg(test)]
 #[path = "valfold_tests.rs"]
 mod valfold_tests;
 
@@ -1444,6 +1448,11 @@ pub(crate) const PD_SEND_IN1_REFUSAL: &str =
     "a message other than a symbol into the right inlet of a nameless `send` (vanilla Pd posts \"inlet: expected \
      'symbol'\") is not lowered";
 
+/// Added to a synchronous-loop refusal raised inside a nameless `send`'s switch case: the name its right inlet
+/// can hold whose receive leads back into the loop.
+pub(crate) const PD_SEND_LOOP_NOTE: &str =
+    "can send to a name its right inlet stores, whose receive re-enters the loop";
+
 /// A run-time name id whose set the queue's interval analysis does not bound.
 pub(crate) const PD_NAME_OPEN_REFUSAL: &str =
     "a run-time symbol naming a send target (a nameless `send`'s name, a `;` target `$k`, a nameless `value`'s \
@@ -2114,6 +2123,51 @@ impl<'a> QSim<'a> {
         Ok((cases, rest))
     }
 
+    /// The names a probe generation's send switch on box `node`'s name (input `kind`) expands: those in the domain
+    /// the round before gave it, none before a round has (the domains grow from the empty set, so a send whose
+    /// cell never holds the name of a receive that drives it is not expanded into that receive), every name when
+    /// that domain is open. Outside a probe: `names`.
+    fn probe_send_names(
+        &self,
+        node: usize,
+        kind: makefilename::MkKind,
+        names: Vec<String>,
+    ) -> Vec<String> {
+        if !self.mkfn.probe {
+            return names;
+        }
+        let Some(iv) = self.mkfn.doms.get(&(node, kind)) else {
+            return Vec::new();
+        };
+        let Some((a, b)) = makefilename::int_span(iv, 4_294_967_296.0) else {
+            return names;
+        };
+        names
+            .into_iter()
+            .filter(|s| {
+                self.syms
+                    .get(s)
+                    .is_some_and(|i| (a..=b).contains(&(i as i64)))
+            })
+            .collect()
+    }
+
+    /// A synchronous-loop refusal `e` raised inside the case of send switch `node` that sends to `name`, with the
+    /// switch and the name added ([`PD_SEND_LOOP_NOTE`]) by the innermost switch on the loop.
+    fn send_loop_note(&self, node: usize, name: &str, e: String) -> String {
+        if !e.contains(super::host::QUEUE_DEPTH_REFUSAL)
+            || !e.contains("synchronous message loop")
+            || e.contains(PD_SEND_LOOP_NOTE)
+        {
+            return e;
+        }
+        let u = self.origin.get(&node).map_or(node, |o| o.0);
+        format!(
+            "{}; the nameless `s` (node {}) {}: `{}`",
+            e, u, PD_SEND_LOOP_NOTE, name
+        )
+    }
+
     /// Refuse a send switch whose domain holds a name another object binds ([`PD_NAME_BIND_REFUSAL`]).
     fn name_bind_check(&self, n: &Node, rest: &[(u32, String)]) -> Result<(), String> {
         let other = self.other_bound_names();
@@ -2167,14 +2221,15 @@ impl<'a> QSim<'a> {
             }
             0 => {
                 let v = self.let_(out, QE::Load(c))?;
-                let names = self.bound_names();
-                let (cases, rest) =
-                    self.name_cases(n, node, makefilename::MkKind::Name(0), &v, &names, out)?;
+                let kind = makefilename::MkKind::Name(0);
+                let names = self.probe_send_names(node, kind, self.bound_names());
+                let (cases, rest) = self.name_cases(n, node, kind, &v, &names, out)?;
                 self.name_bind_check(n, &rest)?;
                 let mut bodies = Vec::with_capacity(cases.len());
                 for (id, s) in cases {
                     let mut b = Vec::new();
-                    self.send_to_name(n, &s, msg, &mut b, depth)?;
+                    self.send_to_name(n, &s, msg, &mut b, depth)
+                        .map_err(|e| self.send_loop_note(node, &s, e))?;
                     bodies.push((id, b));
                 }
                 self.id_chain(&v, bodies, Vec::new(), out)

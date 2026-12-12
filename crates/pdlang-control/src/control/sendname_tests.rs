@@ -429,3 +429,31 @@ fn an_id_from_a_set_past_the_cap_is_refused_as_open() {
         assert!(e.contains(PD_NAME_OPEN_REFUSAL), "{:?}: {}", m, e);
     }
 }
+
+#[test]
+fn a_nameless_send_into_its_own_receive_is_a_loop_refused_with_the_name() {
+    for m in PD_MODES {
+        // `symbol lp` names the send, then a bang through it reaches `[r lp]`, which sends into it again.
+        let p = once(
+            &[
+                "*msg 0 0 symbol lp",
+                "*msg 0 0 bang",
+                "obj 0 0 s",
+                "obj 0 0 r lp",
+            ],
+            &[(2, 0, 4, 1), (3, 0, 4, 0), (5, 0, 4, 0)],
+            m,
+        );
+        let e = refusal(&p);
+        assert!(
+            e.contains(super::super::host::QUEUE_DEPTH_REFUSAL)
+                && e.ends_with(&format!(
+                    "; the nameless `s` (node 4) {}: `lp`",
+                    PD_SEND_LOOP_NOTE
+                )),
+            "{:?}: {}",
+            m,
+            e
+        );
+    }
+}
