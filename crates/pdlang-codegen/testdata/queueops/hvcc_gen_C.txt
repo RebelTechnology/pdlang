@@ -390,7 +390,7 @@ stage ir2c_perf: has_error=False
   
   }
 
-==== j44b: harness/testdata/judge-probes-cycle59/probes/j44b_metro_counter_with_param.pd
+==== j44b: crates/pdlang-codegen/testdata/queueops/j44b_metro_counter_with_param.pd
 stage pd2hv: has_error=False
 stage hv2ir: has_error=False
 stage ir2c: has_error=False
