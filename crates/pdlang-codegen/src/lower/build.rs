@@ -18,8 +18,10 @@ use super::{
 };
 use super::{pdparse, sigexpr, tabsig};
 use super::{BiquadState, OutBufs, SampleGraph, SegRole, TabSig};
+use crate::compile::Abi;
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
+use pdlang_control::control::HostOpts;
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -59,19 +61,14 @@ pub fn build_module_from_graph_seeded<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(
-        ctx,
-        name,
-        patch,
-        noise_seeds,
-        StateAbi::Render,
-        DEFAULT_MAX_SR,
-    )
+    build_graph_module(ctx, name, patch, noise_seeds, Abi::Render, DEFAULT_MAX_SR)
 }
 
 /// `build_module_from_graph_seeded` with an explicit compile-time maximum sample
 /// rate: the capacity of every `delwrite~` table
-/// is its size at `max_sr`. No effect on patches without delay lines.
+/// is its size at `max_sr`. No effect on patches without delay lines. The compile builds through
+/// [`crate::compile::plan_graph`] and [`build_planned_module`].
+#[cfg(test)]
 pub(crate) fn build_module_from_graph_opts<'ctx>(
     ctx: &'ctx Context,
     name: &str,
@@ -79,11 +76,12 @@ pub(crate) fn build_module_from_graph_opts<'ctx>(
     noise_seeds: Option<&[i64]>,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Render, max_sr)
+    build_graph_module(ctx, name, patch, noise_seeds, Abi::Render, max_sr)
 }
 
 /// `build_ctx_module_from_graph_seeded` with an explicit compile-time maximum
 /// sample rate (see `build_module_from_graph_opts`).
+#[cfg(test)]
 pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
     ctx: &'ctx Context,
     name: &str,
@@ -91,7 +89,7 @@ pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
     noise_seeds: Option<&[i64]>,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, max_sr)
+    build_graph_module(ctx, name, patch, noise_seeds, Abi::Ctx, max_sr)
 }
 
 /// The persistent-state ABI module for the SAME graphs (and the same hard
@@ -114,7 +112,7 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
 ) -> Result<Module<'ctx>, String> {
-    build_graph_module(ctx, name, patch, noise_seeds, StateAbi::Ctx, DEFAULT_MAX_SR)
+    build_graph_module(ctx, name, patch, noise_seeds, Abi::Ctx, DEFAULT_MAX_SR)
 }
 
 /// hvcc's `dac~` channel map: for pdlang's two output channels
@@ -457,31 +455,77 @@ mod printtilde_tests;
 mod pdtexts_tests;
 
 /// The one graph-walk lowering behind both ABIs (`abi` picks where state lives
-/// and which entry points are emitted; the per-sample lowering is shared).
-/// The lowering below, then — only for a patch it ACCEPTED, so no
-/// refused patch changes its diagnostic — `control::check_lowered_classes`:
-/// a box of a class pdlang does not lower is refused wherever it sits instead of
-/// being dropped because neither the signal walk nor the control plan reached it.
+/// and which entry points are emitted; the per-sample lowering is shared): the plan stage
+/// ([`crate::compile::plan_graph`]), then the lowering of its plan ([`build_planned_module`]).
 fn build_graph_module<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
-    abi: StateAbi,
+    abi: Abi,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    // libpd / pdlang mode: a refusal names what Pd does or the pdlang rule, not hvcc (`pdtree::pd_mode_text`); the
-    // stages inside build and match one text for every mode.
-    let pd = patch.compat.follows_pd();
-    // `-fhost-gui`: the control layer sees the patch's listed boxes (docs/DESIGN-host-gui.md section 4).
-    let built = match super::abi::hostgui::gui_host_opts(patch) {
-        None => build_graph_module_checked(ctx, name, patch, noise_seeds, abi, max_sr),
-        Some(Err(e)) => Err(e),
-        Some(Ok(o)) => pdlang_control::control::with_host_opts(o, || {
-            build_graph_module_checked(ctx, name, patch, noise_seeds, abi, max_sr)
-        }),
+    let plan = crate::compile::plan_graph(patch, abi)?;
+    build_planned_module(ctx, name, &plan, noise_seeds, max_sr)
+}
+
+/// The plan stage up to the control plan ([`plan_front`]): the patch the control plan reads and what the lowering
+/// takes from the front end, every refusal that comes before the control plan already tried.
+pub(crate) struct PlanFront {
+    abi: StateAbi,
+    /// libpd / pdlang mode: a refusal names what Pd does or the pdlang rule, not hvcc (`pdtree::pd_mode_text`); the
+    /// stages inside match one text for every mode.
+    pd: bool,
+    /// `-fhost-gui`'s host options (docs/DESIGN-host-gui.md section 4), set around every stage: the control layer
+    /// reads them while it plans, the ctx tail while it lists the boxes.
+    host: Option<HostOpts>,
+    /// The patch after [`front_end_passes`]: the signal walk's (unless `lagged`), the control plans' and the class
+    /// check's.
+    desugared: Patch,
+    /// `desugared` as the control plans and the class check see it: the control crate's class table does not know
+    /// the test-only identity unit, so it stands as the signal class it stands in for.
+    #[cfg(test)]
+    known: Patch,
+    /// libpd / pdlang mode: `desugared` with each signal `inlet~` of a canvas of a larger block inside a canvas below
+    /// one tick as the block unit that delays its input (`unit/nest.rs`), when there is one: the signal walk's patch.
+    lagged: Option<Patch>,
+    /// [`pd_div_scalar_nodes`].
+    div_scalar: Vec<usize>,
+}
+
+impl PlanFront {
+    /// The patch the control plan is built from.
+    pub(crate) fn ctl_patch(&self) -> &Patch {
+        #[cfg(test)]
+        return &self.known;
+        #[cfg(not(test))]
+        &self.desugared
+    }
+
+    /// `f` under the build's `-fhost-gui` host options, its refusal in the mode's words.
+    pub(crate) fn run<R>(&self, f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
+        with_gui_host(self.host.as_ref(), self.pd, f)
+    }
+}
+
+/// The plan stage's result, the lowering's input ([`build_planned_module`]): [`PlanFront`] and the signal s~ / r~
+/// plan holding the control plan (`SendRecvPlan::ctl`).
+pub(crate) struct GraphPlan {
+    front: PlanFront,
+    srp: SendRecvPlan,
+}
+
+/// `f` under `host` (the host options of `-fhost-gui`, if set), its refusal in libpd / pdlang mode's words when `pd`.
+fn with_gui_host<R>(
+    host: Option<&HostOpts>,
+    pd: bool,
+    f: impl FnOnce() -> Result<R, String>,
+) -> Result<R, String> {
+    let r = match host {
+        None => f(),
+        Some(o) => pdlang_control::control::with_host_opts(o.clone(), f),
     };
-    built.map_err(|e| {
+    r.map_err(|e| {
         if pd {
             pdlang_front::pdtree::pd_mode_text(&e)
         } else {
@@ -490,34 +534,82 @@ fn build_graph_module<'ctx>(
     })
 }
 
-/// [`build_graph_module`] with each refusal in hvcc mode's words.
-fn build_graph_module_checked<'ctx>(
+/// The plan stage's first part: the front-end rewrites (`front_end_passes`, with the graph walk's three let / box
+/// checks and its two warnings at the points they always had), the non-finite argument refusal, Pd's "DSP loop
+/// detected" and the tabosc4~ pre-queue refusals, in this order and all before the control plan. The control plan
+/// ([`crate::compile::plan_graph`]) reads [`PlanFront::ctl_patch`]; [`plan_finish`] takes it.
+pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, String> {
+    let pd = patch.compat.follows_pd();
+    let abi = match abi {
+        Abi::Render => StateAbi::Render,
+        Abi::Ctx => StateAbi::Ctx,
+    };
+    let host = match super::abi::hostgui::gui_host_opts(patch) {
+        None => None,
+        Some(r) => Some(with_gui_host(None, pd, || r)?),
+    };
+    let front = with_gui_host(host.as_ref(), pd, || {
+        let desugared = front_end_passes(patch, &graph_checks, &mut warn::emit)?;
+        let div_scalar = pd_div_scalar_nodes(patch, &desugared);
+        let lagged = super::unit::nest::lag_inlets(&desugared);
+        let sig = lagged.as_ref().unwrap_or(&desugared);
+        // `inf` / `nan` creation-arg text is refused first.
+        pdlang_front::pdparse::check_nonfinite_args(sig)?;
+        // Pd's "DSP loop detected": a true signal loop is refused before any tree is walked (it would recurse
+        // without end).
+        super::delay::signal_loop_check(sig)?;
+        #[cfg(test)]
+        let known = super::unit::as_known_class(&desugared);
+        #[cfg(test)]
+        plan_tabosc(&known)?;
+        #[cfg(not(test))]
+        plan_tabosc(&desugared)?;
+        Ok(PlanFront {
+            abi,
+            pd,
+            host: None,
+            desugared,
+            #[cfg(test)]
+            known,
+            lagged,
+            div_scalar,
+        })
+    })?;
+    Ok(PlanFront { host, ..front })
+}
+
+/// The plan stage's last part: the control plan's warnings on stderr, then the signal s~ / r~ plan holding it
+/// ([`bgm_plans`]).
+pub(crate) fn plan_finish(
+    front: PlanFront,
+    ctl_plan: Option<ControlPlan>,
+) -> Result<GraphPlan, String> {
+    let srp = front.run(|| bgm_plans(front.ctl_patch(), front.abi, ctl_plan))?;
+    Ok(GraphPlan { front, srp })
+}
+
+/// The lowering of a planned patch ([`build_graph_module_inner`]), then — only for a patch it ACCEPTED, so no
+/// refused patch changes its diagnostic — `control::check_lowered_classes`: a box of a class pdlang does not lower
+/// is refused wherever it sits instead of being dropped because neither the signal walk nor the control plan
+/// reached it.
+pub(crate) fn build_planned_module<'ctx>(
     ctx: &'ctx Context,
     name: &str,
-    patch: &Patch,
+    plan: &GraphPlan,
     noise_seeds: Option<&[i64]>,
-    abi: StateAbi,
     max_sr: u32,
 ) -> Result<Module<'ctx>, String> {
-    // The front-end rewrites (`front_end_passes`) with the graph walk's three
-    // let / box checks and its two warnings at the points they always had.
-    let desugared = front_end_passes(patch, &graph_checks, &mut warn::emit)?;
-    let div_scalar = pd_div_scalar_nodes(patch, &desugared);
-    let patch = &desugared;
-    let m = build_graph_module_inner(ctx, name, patch, noise_seeds, abi, max_sr, &div_scalar)?;
-    // The control crate's class table does not know the test-only identity unit: it is checked as the signal class
-    // it stands in for.
-    #[cfg(test)]
-    let known = super::unit::as_known_class(patch);
-    #[cfg(test)]
-    let patch = &known;
-    pdlang_control::control::check_lowered_classes_env(
-        patch,
-        matches!(abi, StateAbi::Ctx),
-        // Only a module whose queue lowered the env~s (their kernels exist) admits them.
-        m.get_function("pdlang_env_init0").is_some(),
-    )?;
-    Ok(m)
+    let f = &plan.front;
+    f.run(|| {
+        let m = build_graph_module_inner(ctx, name, plan, noise_seeds, max_sr)?;
+        pdlang_control::control::check_lowered_classes_env(
+            f.ctl_patch(),
+            matches!(f.abi, StateAbi::Ctx),
+            // Only a module whose queue lowered the env~s (their kernels exist) admits them.
+            m.get_function("pdlang_env_init0").is_some(),
+        )?;
+        Ok(m)
+    })
 }
 
 /// libpd / pdlang mode: the `/~` boxes of `original` (the patch before [`front_end_passes`]) that Pd makes its scalar
@@ -537,44 +629,33 @@ pub(super) fn pd_div_scalar_nodes(original: &Patch, desugared: &Patch) -> Vec<us
         .collect()
 }
 
+/// The lowering of the plan stage's patch (the signal walk's, [`PlanFront`]) with its plans.
 fn build_graph_module_inner<'ctx>(
     ctx: &'ctx Context,
     name: &str,
-    patch: &Patch,
+    plan: &GraphPlan,
     noise_seeds: Option<&[i64]>,
-    abi: StateAbi,
     max_sr: u32,
-    div_scalar: &[usize],
 ) -> Result<Module<'ctx>, String> {
+    let f = &plan.front;
+    let patch = f.lagged.as_ref().unwrap_or(&f.desugared);
+    let (srp, abi, div_scalar) = (&plan.srp, f.abi, &f.div_scalar);
     // ---- build_graph_module_inner's phases ----------------------------------------------
     // `build_graph_module_inner` is the sequence of its phases, each a function below in the order it runs
     // (docs/ARCHITECTURE.md O7): every refusal is tried, and every slot, global and instruction emitted, in that order.
     // Resolve the two dac~ inlets to signal trees, interning oscillators in
     // first-encounter order (L inlet first, then R) so phase-slot allocation
     // order matches the hand-built osc~/dac~ builder for test-osc.pd.
-    // libpd / pdlang mode: each signal `inlet~` of a canvas of a larger block inside a canvas below one tick is the
-    // block unit that delays its input (`unit/nest.rs`); the control plans read the patch with the `inlet~`.
-    let lagged = super::unit::nest::lag_inlets(patch);
-    let ctl_patch = patch;
-    let patch = lagged.as_ref().unwrap_or(patch);
-    let dac = bgm_dac(patch)?;
-    // Pd's "DSP loop detected": a true signal loop is refused before any tree is walked (it would recurse without end).
-    super::delay::signal_loop_check(patch)?;
+    let dac = bgm_dac(patch);
     let mut oscs_order: Vec<(usize, f64)> = Vec::new();
     let mut lops_order: Vec<(usize, f32, FilterKind)> = Vec::new();
     let mut noises_order: Vec<usize> = Vec::new();
-    // The control plans see the test-only identity unit as the signal class it stands in for (the control crate's
-    // class table does not know it).
-    #[cfg(test)]
-    let srp = bgm_plans(&super::unit::as_known_class(ctl_patch), abi)?;
-    #[cfg(not(test))]
-    let srp = bgm_plans(ctl_patch, abi)?;
-    bgm_tabsends(patch, &srp)?;
+    bgm_tabsends(patch, srp)?;
     let has_print = bgm_plan_prints(&srp.ctl);
     let (sig_l, sig_r) = bgm_roots(
         patch,
         dac,
-        &srp,
+        srp,
         has_print,
         &mut oscs_order,
         &mut lops_order,
@@ -582,22 +663,22 @@ fn build_graph_module_inner<'ctx>(
     )?;
     let mut fb = bgm_feedback(
         patch,
-        &srp,
+        srp,
         &mut oscs_order,
         &mut lops_order,
         &mut noises_order,
     )?;
     let (sc, qthr_nodes) = bgm_sigctl(
         patch,
-        &srp,
+        srp,
         &mut oscs_order,
         &mut lops_order,
         &mut noises_order,
     )?;
-    let pd_sigctl_order = bgm_pd_sigctl_order(patch, &srp, &qthr_nodes)?;
+    let pd_sigctl_order = bgm_pd_sigctl_order(patch, srp, &qthr_nodes)?;
     let tabs = bgm_tabs(
         patch,
-        &srp,
+        srp,
         qthr_nodes,
         &mut oscs_order,
         &mut lops_order,
@@ -605,7 +686,7 @@ fn build_graph_module_inner<'ctx>(
     )?;
     bgm_feedback_close(
         patch,
-        &srp,
+        srp,
         &mut fb,
         &mut oscs_order,
         &mut lops_order,
@@ -613,7 +694,7 @@ fn build_graph_module_inner<'ctx>(
     )?;
     let (mut sigs, del) = bgm_fma(
         patch,
-        &srp,
+        srp,
         &srp.delay,
         max_sr,
         &lops_order,
@@ -668,8 +749,8 @@ fn build_graph_module_inner<'ctx>(
         i64t,
     };
     let steps = bgm_osc_steps(ir, patch, max_sr, &oscs_order)?;
-    let oscs = bgm_osc_slots(ir, patch, &srp, &oscs_order, steps);
-    let lops = bgm_filters(ir, patch, &srp, &lops_order, &sigs.tab_ws);
+    let oscs = bgm_osc_slots(ir, patch, srp, &oscs_order, steps);
+    let lops = bgm_filters(ir, patch, srp, &lops_order, &sigs.tab_ws);
     let noise_meth: Vec<bool> = noises_order
         .iter()
         .map(|n| sigmeth_slot(patch, *n))
@@ -681,7 +762,7 @@ fn build_graph_module_inner<'ctx>(
     // A delay line written inside a `switch~` canvas writes and reads only while that canvas is on.
     super::switch::check_switched_delays(patch, &srp.delay)?;
     del_rt.gates = super::switch::delay_gates(patch, &srp.delay, &del_rt.plan_tables);
-    bgm_units(ir, patch, &srp, abi, &mut sigs, &mut del_rt)?;
+    bgm_units(ir, patch, srp, abi, &mut sigs, &mut del_rt)?;
     // A patch with units made its externals with them; one with only control classes makes them here.
     if sigs.unit.is_none() {
         super::unit::ext::emit_init(ir.ctx, ir.module, ir.builder, ir.st, ir.sr, patch, None)?;
@@ -702,15 +783,15 @@ fn build_graph_module_inner<'ctx>(
             ));
         }
     }
-    let ctl_rt = bgm_ctl_rt(ir, patch, &srp, &oscs_order, &oscs, &lops_order, &lops);
-    bgm_ctl_tables(ir, patch, &srp)?;
+    let ctl_rt = bgm_ctl_rt(ir, patch, srp, &oscs_order, &oscs, &lops_order, &lops);
+    bgm_ctl_tables(ir, patch, srp)?;
     bgm_finish(
         ir,
         func,
         fma_fn,
         render_params,
         max_sr,
-        &srp,
+        srp,
         &oscs,
         &lops,
         &noises,
@@ -857,19 +938,16 @@ fn bgm_plan_prints(p: &Option<ControlPlan>) -> bool {
         .unwrap_or(false)
 }
 
-/// Phase 1: the non-finite argument refusal, then the dac~. A dac~-less patch lowers as Pd runs it: its signal
+/// Phase 1: the dac~. A dac~-less patch lowers as Pd runs it: its signal
 /// objects reach no output, so both channels render silence, and its control part (prints, host sends, MIDI) runs as
 /// usual; whatever refuses it (the control plan, the class check, the signal lowering) reports its own located text
 /// later. In hvcc mode too: a dac~-less `bang~` patch holding a box pdlang does not lower there (`v`, a root `outlet`)
 /// reports the class check's text for that box (`hvcc-unknown-class` / `class-not-lowered`), which names the root
 /// cause, not the run-time queue's `queue-class` refusal of a route the user never chose.
-fn bgm_dac(patch: &Patch) -> Result<Option<&pdparse::Node>, String> {
-    // `inf` / `nan` creation-arg text is refused first.
-    pdlang_front::pdparse::check_nonfinite_args(patch)?;
-    Ok(patch.nodes.iter().find(|n| n.name == "dac~"))
+fn bgm_dac(patch: &Patch) -> Option<&pdparse::Node> {
+    patch.nodes.iter().find(|n| n.name == "dac~")
 }
 
-/// Phase 2: the tabosc4~ pre-queue refusals, the control plan (its warnings on stderr) and the signal s~ / r~ plan.
 /// Phase 1b: in libpd / pdlang mode every `tabsend~` is checked (eval/tabsig.rs `pd_tabsend`: its table, its readers, its
 /// connections), whether or not a `tabreceive~` reaches it, so each refused shape is named wherever it sits. hvcc mode has
 /// no `tabsend~`: the class check refuses it.
@@ -893,10 +971,8 @@ fn bgm_tabsends(patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
     Ok(())
 }
 
-fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
-    // Signal s~/r~ plan: hvcc's var write/read order, computed
-    // once from the whole patch (a patch with no s~/r~ gets an empty plan).
-    // Control first: its section-5 hard errors name the control cause.
+/// The plan stage's tabosc4~ pre-queue refusals ([`plan_front`]), tried before the control plan.
+fn plan_tabosc(patch: &Patch) -> Result<(), String> {
     // A pd-mode `tabosc4~` whose phase inlet takes messages goes to the run-time queue;
     // its own refusals (eval/tabsig.rs `pd_tabosc`: `set`, several names, a sub-patch, a signal into inlet 1, ...;
     // A float frequency over a written table lowers, writer first refused by the writer) are named
@@ -918,7 +994,17 @@ fn bgm_plans(patch: &Patch, abi: StateAbi) -> Result<SendRecvPlan, String> {
     {
         super::eval::tabsig::pd_tabosc(patch, n, &pre_mtabs)?;
     }
-    let ctl_plan = ControlPlan::build(patch)?;
+    Ok(())
+}
+
+/// The control plan's warnings on stderr, then the signal s~ / r~ plan (hvcc's var write/read order, computed once
+/// from the whole patch; a patch with no s~/r~ gets an empty plan) holding the control plan, built first so its
+/// section-5 hard errors name the control cause ([`plan_finish`]).
+fn bgm_plans(
+    patch: &Patch,
+    abi: StateAbi,
+    ctl_plan: Option<ControlPlan>,
+) -> Result<SendRecvPlan, String> {
     // One warning per receive name with no in-patch sender (the emitted module is unaffected).
     if let Some(c) = &ctl_plan {
         c.warnings.iter().cloned().for_each(warn::emit);
