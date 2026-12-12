@@ -17,6 +17,8 @@
 # - pesq_g_semimsg: a message `[symbol a\\\;b(` after a `[del 2]` (the timed static schedule): the symbol `a;b`, no
 #   `;` remote send, printed `a\;b`.
 # - pesq_g_semimsgq: pesq_g_semimsg fed by an `[r pin]` as pesq_f_spmsgq (the run-time queue).
+# - pesq_h_gluemsg: messages `[symbol x\,y(` and `[symbol foo\;bar(` after a `[del 2]` (the timed static schedule):
+#   an escaped `,` / `;` inside a longer atom is part of the symbol, no separator, printed `x\,y` and `foo\;bar`.
 
 pesq_a_mkfn-libpd pesq_a_mkfn-pdlang: golden/libpd/pesq_a_mkfn.out
 	exact $@ $^
@@ -51,5 +53,9 @@ pesq_g_semimsg-libpd pesq_g_semimsg-pdlang: golden/libpd/pesq_g_semimsg.out
 	trace $@ $^
 
 pesq_g_semimsgq-libpd pesq_g_semimsgq-pdlang: golden/libpd/pesq_g_semimsgq.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_h_gluemsg-libpd pesq_h_gluemsg-pdlang: golden/libpd/pesq_h_gluemsg.out
 	exact $@ $^
 	trace $@ $^
