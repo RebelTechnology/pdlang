@@ -165,10 +165,12 @@ fn setname_boxes(patch: &Patch) -> Setnames {
         let mut why = None;
         match n.args.first() {
             Some(Arg::Sym(s)) if !s.is_empty() => out.names.push(s.clone()),
-            Some(Arg::Num(v)) if *v != 0.0 => why = Some(format!(
+            Some(Arg::Num(v)) if *v != 0.0 => {
+                why = Some(format!(
                 "`{}` is named by the float {}: the name is a symbol, and Pd cannot create the box",
                 n.name, v
-            )),
+            ))
+            }
             _ => {}
         }
         if let Some(e) = patch.edges.iter().find(|e| e.dst_node == n.index) {
