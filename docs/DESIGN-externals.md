@@ -644,7 +644,7 @@ single spaces, so a selector holding another whitespace byte stays one word.
 One instance = one `t_object`-headed struct in `ext<K>_obj` (Pd's own layout, the external reads `x->x_obj.ob_outlet` and its
 own fields), its heap `ext<K>_heap`, a `t_signal` array and a perform chain record in `ext<K>_sig` (a signal external only):
 `n_in + n_out` `t_signal` structs whose `s_vec` point at the instance's `unit<K>_in<E>` / `unit<K>_out<P>` vectors
-(`lower/unit.rs:15-16`), `s_n` 64, `s_sr` the init rate, `s_nchans` 1; `dsp_add` routines recorded as `(fn, args[<=16])`, at most
+(`lower/unit.rs:15-16`; an output's may be an input's, 2.5), `s_n` 64, `s_sr` the init rate, `s_nchans` 1; `dsp_add` routines recorded as `(fn, args[<=16])`, at most
 8 per instance. Names appear in `pdlang_block_info` (`docs/STATE-ABI.md`). Init order: the externals runtime's `setup` of every class used,
 every constructor in box order (`ext_new`), every `dsp` method, then the patch's `loadbang` chain, then ticks. The order of
 `loadbang` and `dsp` is not fixed by this design: the oracle's host sends `pd dsp 1` BEFORE it opens the patch
@@ -712,6 +712,24 @@ unit. Two additions the external needs and
   method of `<class>`").
 - **A unit that emits control messages from `perform`** is not lowered (2.10, `ExtClass::kind`); a `perform` that sets a
   clock (`peakamp~`) is 2.7's.
+- **An output vector re-inhabits a freed input vector**, as Pd computes in place. `ugen_doit` (`src/d_ugen.c:917-941` at
+  f009fd8d) dereferences the box's input signals in inlet order before it makes its outputs, so an input whose last
+  reference the box holds goes onto the free list of its size; the outputs are made after (`signal_new`, lines 942-960, or
+  for a `CLASS_MULTICHANNEL` class the `dsp` method's `signal_setmultiout`, lines 596-601, which the ELSE classes call in
+  outlet order), and `signal_new` (lines 511-534) pops that LIFO list: outlet 0 gets the last input freed, outlet 1 the one
+  before, and so on. A `perform` that writes an output before it reads an input reads what it wrote: ELSE's `mix~` clears
+  its outputs before it reads its gain and pan, `rotate.mc~` its output before its position, and `xselect2.mc~` adds into
+  its output. The lowering gives such an output the input's `unit<K>_in<E>` buffer as its `unit<K>_out<P>`
+  (`lower/unit/ext.rs` `out_vecs`, allocated in `unit.rs` `alloc_bufs`), so `pdlang_ext_dsp` hands the external the same
+  vector twice. An input is freed at the unit when no signal reaches its inlet (Pd's fresh scalar-copy signal, lines
+  889-915), when two or more do (their sum, lines 1009-1036), or when the one outlet that reaches it has no other
+  connection. Not freed: a signal through a sub-patch's `inlet~` or `outlet~`, which Pd borrows (`src/g_io.c:172-180,
+  571-581`) and frees only after the outputs are made. *Not modelled* (the output keeps a buffer of its own): an outlet with
+  several connections, freed at its last consumer in Pd's DSP order (at this unit only if it is last); the copy a switched or
+  reblocked canvas's `outlet~` makes; and an outlet past the inputs freed here, which in Pd gets a vector another box freed
+  earlier, still holding that box's last block. An instance whose `perform` never runs (inert, or its `dsp` refused) has
+  every vector zeroed before each block by the runtime (`extrt.c` `zero_vecs`), so its outputs stay zero although they may be
+  its inputs' vectors.
 
 A patch with a signal external takes the unit rules unchanged: a host call of any length (the staging of
 `docs/DESIGN-block-unit.md` 2.3), host messages at the tick start (section 3), the DSP-loop check; an external in a reblocked

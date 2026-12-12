@@ -2513,4 +2513,75 @@ mod tests {
             assert!(!ir.contains(s), "{}", s);
         }
     }
+
+    /// Three `osc~` (nodes 0-2), a `pfxcsvf~` (node 3: three signal inlets, four outlets) and a `dac~` (node 4), with
+    /// `wires` as `(source node, source outlet, sink node, sink inlet)`.
+    fn csvf(wires: &[(usize, usize, usize, usize)]) -> String {
+        let mut s = String::from(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 220;\n#X obj 0 30 osc~ 3;\n#X obj 0 60 osc~ 0.5;\n\
+             #X obj 0 90 pfxcsvf~;\n#X obj 0 120 dac~;\n",
+        );
+        for (a, b, c, d) in wires {
+            s.push_str(&format!("#X connect {} {} {} {};\n", a, b, c, d));
+        }
+        s
+    }
+
+    /// An output's vector is that of an input Pd frees at the unit, the last freed first, as `ugen_doit` hands them out
+    /// (`out_vecs`): with each of the three inlets fed by an outlet of no other connection, `pdlang_ext_dsp` gets
+    /// inlets 2, 1 and 0's vectors for outlets 0, 1 and 2, and outlet 3 one of its own. An inlet no signal reaches and
+    /// one two signals reach are freed there; one fed by an outlet with another connection, or by a sub-patch's
+    /// `inlet~`, is not.
+    #[test]
+    fn a_units_outputs_reinhabit_the_inputs_pd_frees_at_it_last_freed_first() {
+        let direct = [
+            (0, 0, 3, 0),
+            (1, 0, 3, 1),
+            (2, 0, 3, 2),
+            (3, 0, 4, 0),
+            (3, 3, 4, 1),
+        ];
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(&csvf(&direct), mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            let vecs: Vec<&str> = init
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("store ptr %unit0_"))
+                .map(|l| l.split(',').next().unwrap())
+                .collect();
+            assert_eq!(
+                vecs,
+                ["in0", "in1", "in2", "in2", "in1", "in0", "out3"],
+                "{}",
+                init
+            );
+        }
+        let shape = |wires: &[(usize, usize, usize, usize)], let_in: Option<usize>| {
+            fixtures();
+            let mut p = pdparse::parse_patch(&csvf(wires)).expect("parses");
+            p.compat = CompatMode::Libpd;
+            if let Some(n) = let_in {
+                p.nodes[n].name = pdlang_front::pdparse::SIG_LET_IN.to_string();
+            }
+            out_vecs(&p, 3, 3, 2)
+        };
+        assert_eq!(shape(&direct, None), [Some(2), Some(1)]);
+        // node 1 also feeds the `dac~`: Pd frees it at its last consumer, which is not modelled
+        let fanout = [(0, 0, 3, 0), (1, 0, 3, 1), (1, 0, 4, 0), (2, 0, 3, 2)];
+        assert_eq!(shape(&fanout, None), [Some(2), Some(0)]);
+        // inlet 0 unconnected, inlet 1 the sum of two signals, inlet 2 from an outlet with another connection
+        let mixed = [(0, 0, 3, 1), (1, 0, 3, 1), (2, 0, 3, 2), (2, 0, 4, 0)];
+        assert_eq!(shape(&mixed, None), [Some(1), Some(0)]);
+        // a sub-patch's `inlet~` gives a borrowed signal
+        assert_eq!(shape(&direct, Some(1)), [Some(2), Some(0)]);
+        // inlets 1 and 2 not freed: outlet 1 gets a vector of its own
+        let one = [
+            (0, 0, 3, 0),
+            (1, 0, 3, 1),
+            (1, 0, 4, 0),
+            (2, 0, 3, 2),
+            (2, 0, 4, 1),
+        ];
+        assert_eq!(shape(&one, None), [Some(0), None]);
+    }
 }
