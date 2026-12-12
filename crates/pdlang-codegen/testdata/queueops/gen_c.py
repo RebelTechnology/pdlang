@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """gen_c.py: run MAINLINE hvcc on witch-template.pd (the verbatim OWL copy in hvparam/owl/), on
-j44 (byte copy in probes/) and on j44b (= j44 + one connected, never-sent `r Dummy @hv_param`), and print what
+j44 (byte copy in probes/) and on j44b (= j44 + one connected, never-sent `r Dummy @hv_param`; beside this
+script, outside probes/: no test or irdiff row reads it), and print what
 hvcc itself generates. Run INSIDE the pinned image from the repo root:
 
   SCRATCH_DIR=$SCRATCH_DIR/queueops bash ci/container.sh run \\
@@ -28,7 +29,7 @@ SCR = Path(os.environ.get("SCRATCH_DIR", "/tmp")) / "queueops_gen_c"
 TARGETS = [
     ("witch-template", HERE.parent / "hvparam" / "owl" / "witch-template.pd"),
     ("j44", HERE / "probes" / "j44_metro_counter_into_signal.pd"),
-    ("j44b", ROOT / "harness" / "testdata" / "judge-probes-cycle59" / "probes" / "j44b_metro_counter_with_param.pd"),
+    ("j44b", HERE / "j44b_metro_counter_with_param.pd"),
 ]
 CONTROL_CALLS = ("cBinop_", "cUnop_", "cDelay_", "sVarf_", "sPhasor_", "cVar_")
 
