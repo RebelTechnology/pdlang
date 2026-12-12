@@ -1018,9 +1018,15 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   cyclone's `Clip~.desc`, and the compile would stop on the `class` key check; with the listing `clip~` stays vanilla's
   built-in class and `Clip~` loads its descriptor, each its own class (`extpath_tests.rs`
   `vanilla_clip_and_cyclone_clip_are_two_classes`; the listing test pins the macOS case on any host).
-- **The registry is the process's.** The control plan runs on a thread of its own (`ControlPlan::build`, a larger stack), so
-  a thread-local table would not reach it; loaded descriptors go into one process-wide list that is never shrunk (the
-  `&'static ExtClass` a lookup returns stays valid). The command-line driver compiles one patch per process; unit tests load
+- **The registry is the compile's.** A compile (`compile::build`'s load, the `dev` commands' `diag_patch`) starts its
+  thread's registry empty (`start_ext_registry`) before it loads, so two compiles of one process, one after the other or at
+  once on two threads (a library user, a test binary), each see only their own loads and the built-in classes; the
+  registry stays the thread's after the compile, for the header the driver writes from it. The control plan runs on a
+  thread of its own (`ControlPlan::build`, `static_refusal`, a larger stack), which takes the caller's registry as it takes
+  the compile's other settings. A loaded descriptor is leaked once and interned (a load of an equal one takes that entry),
+  so the `&'static ExtClass` a lookup returns stays valid and compiling the same descriptors again takes no more memory.
+  A load on a thread that has started no compile (a unit test calling `ExtClass::load_ext_path` itself) registers its
+  classes process-wide, for every such thread: unit tests load
   classes under names no other test uses: the fixture descriptors `harness/testdata/extpath/fixtures/pfx*.desc`
   (one per shape the lowering builds: a signal unit with inlet scalars, a mixed unit with and without a clock, control
   classes with forwarding and float inlets, list outlets of one and two atoms; no C defines them, the tests read the IR,
