@@ -18,7 +18,7 @@
 //! `soundfiler` box, so its refusal is today's. hvcc mode never embeds (hvcc rejects `soundfiler`).
 
 use super::warn::{self, Warning};
-use super::{cerr, split_msg, Arg, HashMap, Node, NodeKind, Patch};
+use super::{cerr, Arg, HashMap, Node, NodeKind, Patch};
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -1295,7 +1295,9 @@ fn runtime_feeder(p: &Patch, sf: usize) -> Option<usize> {
             }
         }
         if n.kind == NodeKind::Placeholder && n.name == "msg" {
-            if let Some(split) = pd_msg_parts(n).or_else(|| split_msg(n).ok()) {
+            if let Some(split) =
+                pd_msg_parts(n).or_else(|| super::msg::split_msg_in(p.compat, n).ok())
+            {
                 for (to, _) in split.remote {
                     senders.entry(to).or_default().push(n.index);
                 }

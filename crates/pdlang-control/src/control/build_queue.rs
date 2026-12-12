@@ -4256,7 +4256,11 @@ pub fn q_delread_target(p: &Patch, n: &Node) -> bool {
         && n.name == "delread~"
         && ins().next().is_some()
         && (!p.compat.follows_pd()
-            || ins().all(|e| p.node(e.src_node).map(delread_msg_ok).unwrap_or(true)))
+            || ins().all(|e| {
+                p.node(e.src_node)
+                    .map(|s| delread_msg_ok(p, s))
+                    .unwrap_or(true)
+            }))
 }
 
 /// hvcc mode: the delay in ms a queue-driven `delread~`'s cell holds before any float, its `[* $2]`'s creation
@@ -4271,11 +4275,11 @@ fn hv_delread_ms0(n: &Node) -> f32 {
 /// A box a queue-driven `delread~` may take messages from: anything but a message box with a constant part that is
 /// no float (a number, `float` / `list` then a number, or a `$k` are taken). Read in the pd modes only, so a number is
 /// Pd's float atom ([`pd_float_text`]: `inf` and `+5` are symbols).
-fn delread_msg_ok(s: &Node) -> bool {
+fn delread_msg_ok(p: &Patch, s: &Node) -> bool {
     if s.kind != NodeKind::Placeholder || s.name != "msg" {
         return true;
     }
-    let Ok(sp) = super::split_msg(s) else {
+    let Ok(sp) = super::msg::split_msg_in(p.compat, s) else {
         return true;
     };
     sp.local.iter().all(|part| {

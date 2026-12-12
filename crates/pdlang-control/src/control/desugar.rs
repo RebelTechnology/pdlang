@@ -4,8 +4,8 @@ use super::prims::HV_SYMATOM;
 use super::{
     bng_names_empty, bus_name, cerr, expansion_mode, is_fed_gui_lib, is_list_store, is_recv_obj,
     is_send_obj, is_seq_msg, is_signal_obj, is_table_obj, is_value_obj, pd_bind_serial,
-    plain_symbol, split_msg, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node,
-    NodeKind, Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
+    plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node, NodeKind,
+    Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -494,10 +494,10 @@ pub(crate) fn lower_midi_remote_sends(patch: &Patch) -> Patch {
     // (local tokens, [(receiver, raw message tokens)]) of a box that qualifies.
     type Parts = (Vec<String>, Vec<(String, Vec<String>)>);
     let parts = |n: &Node| -> Option<Parts> {
-        if !is_seq_msg(n) {
+        if !super::msg::is_seq_msg_in(patch.compat, n) {
             return None;
         }
-        let sp = split_msg(n).ok()?;
+        let sp = super::msg::split_msg_in(patch.compat, n).ok()?;
         if sp.remote.is_empty() || sp.local.is_empty() {
             return None;
         }
@@ -6135,7 +6135,9 @@ pub(super) fn observable_values(
                     let Some(m) = patch.node(e.src_node) else {
                         continue;
                     };
-                    let Ok(sp) = split_msg(m) else { continue };
+                    let Ok(sp) = super::msg::split_msg_in(patch.compat, m) else {
+                        continue;
+                    };
                     for msg in &sp.local {
                         if let [sel, nm, ..] = msg.as_slice() {
                             if sel == "send" {

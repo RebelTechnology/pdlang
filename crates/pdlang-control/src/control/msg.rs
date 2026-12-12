@@ -802,10 +802,10 @@ pub(super) fn augment_remote(patch: &Patch) -> Result<(Patch, HashMap<usize, usi
     let mut origin = HashMap::new();
     let mut next = patch.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
     for n in &patch.nodes {
-        if !is_seq_msg(n) {
+        if !is_seq_msg_in(patch.compat, n) {
             continue;
         }
-        let split = split_msg(n)?;
+        let split = split_msg_in(patch.compat, n)?;
         if split.remote.is_empty() {
             continue;
         }
@@ -1369,3 +1369,7 @@ mod dolrecv_tests;
 #[cfg(test)]
 #[path = "dollarmsg_tests.rs"]
 mod dollarmsg_tests;
+
+#[cfg(test)]
+#[path = "escseq_tests.rs"]
+mod escseq_tests;

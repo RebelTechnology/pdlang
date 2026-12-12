@@ -19,6 +19,14 @@
 # - pesq_g_semimsgq: pesq_g_semimsg fed by an `[r pin]` as pesq_f_spmsgq (the run-time queue).
 # - pesq_h_gluemsg: messages `[symbol x\,y(` and `[symbol foo\;bar(` after a `[del 2]` (the timed static schedule):
 #   an escaped `,` / `;` inside a longer atom is part of the symbol, no separator, printed `x\,y` and `foo\;bar`.
+# - pesq_i_seqsp: a `,`-sequenced message `[symbol a\ b, symbol c\;d, 5(` after a `[del 2]` (the timed static
+#   schedule): each part is one message, its escaped space or `;` held in its symbol (`c\;d` is no `;` remote send),
+#   printed `a\ b`, `c\;d`, `5`.
+# - pesq_j_seqcomma: `[symbol x\ y, 7, symbol p\,q(` after a `[del 2]` (the timed static schedule): the escaped `,`
+#   inside `p\,q` is part of the symbol, no separator.
+# - pesq_k_seqsemi: `[1, symbol a\\\;b, 2(` after a `[del 2]` (the timed static schedule): the symbol `a;b` between two
+#   floats, printed `a\;b`.
+# - pesq_l_seqq: pesq_i_seqsp's box fed by a `[metro 300]` that a `[del 500]` stops (the run-time queue).
 
 pesq_a_mkfn-libpd pesq_a_mkfn-pdlang: golden/libpd/pesq_a_mkfn.out
 	exact $@ $^
@@ -57,5 +65,21 @@ pesq_g_semimsgq-libpd pesq_g_semimsgq-pdlang: golden/libpd/pesq_g_semimsgq.out
 	trace $@ $^
 
 pesq_h_gluemsg-libpd pesq_h_gluemsg-pdlang: golden/libpd/pesq_h_gluemsg.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_i_seqsp-libpd pesq_i_seqsp-pdlang: golden/libpd/pesq_i_seqsp.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_j_seqcomma-libpd pesq_j_seqcomma-pdlang: golden/libpd/pesq_j_seqcomma.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_k_seqsemi-libpd pesq_k_seqsemi-pdlang: golden/libpd/pesq_k_seqsemi.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_l_seqq-libpd pesq_l_seqq-pdlang: golden/libpd/pesq_l_seqq.out
 	exact $@ $^
 	trace $@ $^
