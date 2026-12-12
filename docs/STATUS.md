@@ -379,6 +379,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `makenote`'s `stop` on the run-time queue: Pd's newest-first order with any notes pending, a `metro`-fed one bounded | PASS |
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` run-time from a bounded argument | PASS |
 | A message box's literal-`$` symbol (libpd / pdlang, `[symbol \\\$0-q(`): Pd's plain `$0-q`, its print, a `sel` case and a nameless `[s]`'s bus | PASS |
+| Escapes as Pd's binbuf reads them (libpd / pdlang): a `makefilename` format with `\ ` beside `\;` / `\,`, a `[symbol x\\\,y]` argument | PASS |
 | An empty message box (libpd / pdlang): any message into it sends and posts nothing, static and run-time | PASS |
 | A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
 | A bang into a message box with a `$k` (libpd / pdlang): no atoms, Pd's out-of-range post and 0, static, timed and run-time | PASS |
@@ -465,6 +466,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | An inlet scalar only a C external's constructor knows (`ctor`), the externals runtime's at an unconnected inlet (ELSE's `rand.f~` `xfade~`) | PASS |
 | A float into such a `ctor` signal inlet of a C external (libpd / pdlang): Pd's scalar write, read from the next `perform` | PASS |
 | A C external that asks for its signal connections (ELSE's magic: `sine~` `saw~` `lowpass~`) through the externals runtime's `m_imp.h` / `g_canvas.h` | PASS |
+| ELSE's `pluck~` (libpd / pdlang): an audio trigger and `clear`, the externals runtime's `obj_list`, exact + trace vs libpd | PASS |
+| ELSE's `pluck~` fed a float or a list into its main inlet, or with `-in` | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
@@ -493,6 +496,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `format` (libpd / pdlang, queue): a constant, finite run-time symbols or bounded floats into `%s` / `%d`, two slots, instances | PASS |
 | ELSE's `format`: an open input set, a run-time float into `%f` / `%g` / `%s`, a symbol into a number slot, `%c` / `%a`; hvcc mode | refused |
 | ELSE's `canvas.setname` (libpd / pdlang): its name a canvas's; `vis` `dirty` `goprect` `donecanvasdialog` sent there dropped with a warning | PASS |
+| `-Wdollar-zero-value` as Pd reads `$0` (libpd / pdlang): none for `canvas.setname $0-x`, one for a bare `$0` abstraction argument | PASS |
 | ELSE's `canvas.setname` with a box wired in, or any other message sent to its name (`obj` `connect` `clear` ...) | refused |
 | The C externals runtime linked into a native / wasm32 / thumbv7em patch object, a COMDAT per definition by ABI; two ABIs fail the link | PASS |
 | A host links a patch with C externals plus its class libraries, no runtime library; `-fextrt=external` objects also link `libpdlang_extrt.a` | PASS |
@@ -834,6 +838,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A run-time send name (libpd / pdlang): an open id set, a name a table / text / delay line binds, a `;` target `$k` that is no symbol | refused |
 | A timer-driven nameless `s` whose driver's receive has an in-patch sender (libpd / pdlang): on the queue, exact + trace vs libpd | PASS |
 | A nameless `s` whose name cell can hold its own driver's receive name (a loop through the send) | refused |
+| A sent plain receive beside a nameless `s` is a host receiver (libpd / pdlang, `--host-receive-all`, `--host-receive`); an unsent one is not | PASS |
 | `floatatom` `set` (libpd / pdlang) as Pd's gatom_set: the first atom stored (a symbol is 0), no output; an empty `set` does nothing | PASS |
 | `nbx` `set` (libpd / pdlang, a named `nbx`) as Pd's my_numbox_set: the float stored, no output, atoms after it not read | PASS |
 | A `set` into a plain `f`, a `floatatom` with neither name, an `nbx` with no name, (libpd / pdlang) | refused |
