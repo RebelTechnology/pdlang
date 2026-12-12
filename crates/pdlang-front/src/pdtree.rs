@@ -2772,6 +2772,18 @@ fn resolve_raw_pd(
     hv_arg: HvArg,
     missing_ok: bool,
 ) -> Result<Option<String>, String> {
+    resolve_raw_pd_at(raw, vals, hv_arg, missing_ok, false)
+}
+
+/// [`resolve_raw_pd`], where `keep_lone_past` keeps an atom's only `\$<number>` past the arguments as written
+/// (Pd's result) instead of taking [`resolve_raw`]'s `0`.
+fn resolve_raw_pd_at(
+    raw: &str,
+    vals: &[String],
+    hv_arg: HvArg,
+    missing_ok: bool,
+    keep_lone_past: bool,
+) -> Result<Option<String>, String> {
     let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
     let whole = raw
         .strip_prefix("\\$")
@@ -2833,11 +2845,88 @@ fn resolve_raw_pd(
         }
         rest = &tail[sign + nd..];
     }
-    if refs == 1 && past {
+    if refs == 1 && past && !keep_lone_past {
         return resolve_raw(raw, vals, hv_arg, missing_ok);
     }
     out.push_str(rest);
     Ok((out != raw).then_some(out))
+}
+
+/// Does the raw token `raw` hold a `$<digit>` with no backslash before it (file text `a$1`: a hand-written file, Pd
+/// saves `a\$1`)?
+fn has_bare_dollar(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    (0..b.len()).any(|i| {
+        b[i] == b'$'
+            && b.get(i + 1).is_some_and(u8::is_ascii_digit)
+            && (i == 0 || b[i - 1] != b'\\')
+    })
+}
+
+/// One `#X obj` atom as Pd reads it at load (libpd / pdlang mode), on the RAW token text. Pd evaluates the file's
+/// records with no arguments (src/m_binbuf.c `binbuf_evalfile`: `binbuf_eval(b, 0, 0, 0)`; an abstraction's
+/// arguments reach only its boxes' creation), so a `$<digit>` with no backslash before it ([`has_bare_dollar`]) is
+/// read then, in a root patch and an abstraction alike: a whole `$N` atom (`A_DOLLAR`) is the float 0 for N > 0
+/// (Pd posts "$N: argument number out of range") and the canvas's `$0` for N = 0; in any other atom (`A_DOLLSYM`)
+/// a `$N` with N > 0 makes Pd post "<atom>: argument number out of range" and keep the atom as written, which the
+/// box's creation then expands as it expands `a\$1` (an atom with only `$0` is expanded at once, to the same text).
+/// So such an atom is [`resolve_raw_pd`]'s result for its spelling with every `$` escaped, except that a lone
+/// `$<number>` past the arguments stays as written (`\$1`, Pd's `$1`; never [`resolve_raw`]'s `0`). pdlang does not
+/// post Pd's load-time error. An atom that also holds another backslash (`\\\$0-x`, `\,`) is left as written.
+fn resolve_obj_pd(
+    raw: &str,
+    vals: &[String],
+    hv_arg: HvArg,
+    missing_ok: bool,
+) -> Result<Option<String>, String> {
+    let other_backslash = raw
+        .match_indices('\\')
+        .any(|(i, _)| raw.as_bytes().get(i + 1) != Some(&b'$'));
+    if !has_bare_dollar(raw) || other_backslash {
+        return resolve_raw_pd(raw, vals, hv_arg, missing_ok);
+    }
+    if let Some(d) = raw
+        .strip_prefix('$')
+        .filter(|d| d.bytes().all(|c| c.is_ascii_digit()))
+    {
+        return if d.bytes().all(|c| c == b'0') {
+            resolve_raw("\\$0", vals, hv_arg, missing_ok)
+        } else {
+            Ok(Some("0".to_string()))
+        };
+    }
+    let mut esc = String::with_capacity(raw.len() + 4);
+    let mut prev = None;
+    for c in raw.chars() {
+        if c == '$' && prev != Some('\\') {
+            esc.push('\\');
+        }
+        esc.push(c);
+        prev = Some(c);
+    }
+    Ok(Some(
+        resolve_raw_pd_at(&esc, vals, hv_arg, missing_ok, true)?.unwrap_or(esc),
+    ))
+}
+
+/// hvcc mode's refusal of a send / receive name or a `sel` / `select` case of the box `class` whose atom `text`
+/// holds a `$<digit>` with no backslash before it ([`has_bare_dollar`]): hvcc's load keeps it as written, as
+/// [`resolve_raw`] does, and hvcc's build of such a box fails.
+fn hv_bare_dollar_refusal(class: &str, text: &str) -> Option<String> {
+    if !has_bare_dollar(text) {
+        return None;
+    }
+    match class {
+        "s" | "send" | "r" | "receive" => Some(format!(
+            "control send / receive name `{}` (a `$`, backslash or quote in the name) is not supported",
+            text
+        )),
+        "sel" | "select" => Some(format!(
+            "`{}` case `{}` (a `$`, backslash or quote) is not supported",
+            class, text
+        )),
+        _ => None,
+    }
 }
 
 /// Pd's atom for a raw box token holding an escaped dollar (`\\\$0-x`), `binbuf_text` then `binbuf_restore`
@@ -3194,10 +3283,10 @@ impl Expander {
                 if bashed {
                     tr = tr.replace('#', "\\$");
                 }
-                let resolve = if self.builtin_first {
-                    resolve_raw_pd
-                } else {
-                    resolve_raw
+                let resolve = match (self.builtin_first, sel) {
+                    (true, Some("obj")) => resolve_obj_pd,
+                    (true, _) => resolve_raw_pd,
+                    (false, _) => resolve_raw,
                 };
                 match resolve(&tr, &vals, hv_mode, sel != Some("restore")) {
                     Ok(Some(v)) => {
@@ -3230,6 +3319,17 @@ impl Expander {
                         )
                     }
                     Err(m) => self.err(f, t.start, "dollar-unresolved", m),
+                }
+                if !self.builtin_first && sel == Some("obj") && k > 4 {
+                    let class = new_raw[4]
+                        .clone()
+                        .unwrap_or_else(|| r.atoms[4].raw(src).into_owned());
+                    let text = new_raw[k]
+                        .clone()
+                        .unwrap_or_else(|| t.raw(src).into_owned());
+                    if let Some(m) = hv_bare_dollar_refusal(&class, &text) {
+                        self.err(f, t.start, "dollar-unresolved", m);
+                    }
                 }
             }
             let text_of = |k: usize, new_raw: &Vec<Option<String>>| -> String {
@@ -4979,6 +5079,10 @@ mod incpath_tests;
 /// The pd modes' load-time `$` expansion of an atom with several dollars ([`resolve_raw_pd`]).
 #[cfg(test)]
 mod dollsym_tests;
+
+/// An object box's `$<digit>` with no backslash before it ([`resolve_obj_pd`], [`hv_bare_dollar_refusal`]).
+#[cfg(test)]
+mod dolload_tests;
 
 /// The pd modes' atom box names with a `#` or `$` (Pd's `gatom_unescapit`, then `canvas_realizedollar`).
 #[cfg(test)]
