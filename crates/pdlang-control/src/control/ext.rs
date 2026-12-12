@@ -913,32 +913,107 @@ fn table() -> &'static [ExtClass] {
     })
 }
 
-/// The descriptors loaded from `--ext-path` directories ([`ExtClass::load_ext_path`]), newest first. The registry is
-/// the process's, not a thread's: the control plan runs on a thread of its own (`ControlPlan::build`), and every stage
-/// of one compile must see the same classes. An entry is never removed, so the `&'static` a lookup returned stays
-/// valid; a compile loads before it lowers, and the command-line driver compiles one patch per process.
-static LOADED: std::sync::RwLock<Vec<&'static ExtClass>> = std::sync::RwLock::new(Vec::new());
+/// Every descriptor ever loaded from an `--ext-path` directory, once: a load of a descriptor equal to one here takes
+/// this entry. An entry is never removed, so the `&'static` a lookup returned stays valid, and compiling the same
+/// descriptors again takes no more memory.
+static INTERNED: std::sync::Mutex<Vec<&'static ExtClass>> = std::sync::Mutex::new(Vec::new());
 
-fn loaded() -> std::sync::RwLockReadGuard<'static, Vec<&'static ExtClass>> {
-    LOADED.read().unwrap_or_else(|p| p.into_inner())
+/// The descriptors loaded on threads that have started no compile ([`start_ext_registry`]), newest first: a direct
+/// [`ExtClass::load_ext_path`] call (a unit test, a library user lowering by hand) registers its classes here, for the
+/// lookups of every such thread.
+static UNSCOPED: std::sync::RwLock<Vec<&'static ExtClass>> = std::sync::RwLock::new(Vec::new());
+
+thread_local! {
+    /// The descriptors the compile on this thread loaded, newest first, since it started ([`start_ext_registry`]);
+    /// `None` on a thread that has started no compile, whose lookups read [`UNSCOPED`]. The thread's, not the
+    /// process's: two compiles of one process, one after the other or at once, each see only their own loads.
+    static SCOPED: std::cell::RefCell<Option<Vec<&'static ExtClass>>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The descriptor of the external class `name`, if pdlang knows one: a loaded descriptor first, then the built-in one.
+/// Run `f` on the loaded descriptors this thread's lookups see: its compile's, or the unscoped ones.
+fn with_loaded<R>(f: impl FnOnce(&[&'static ExtClass]) -> R) -> R {
+    SCOPED.with(|s| match &*s.borrow() {
+        Some(v) => f(v),
+        None => f(&UNSCOPED.read().unwrap_or_else(|p| p.into_inner())),
+    })
+}
+
+/// Start a compile's registry of loaded descriptors on this thread, empty: until the next start, its lookups
+/// ([`ext_class`], [`ext_class_names`]) see the built-in descriptors and those [`ExtClass::load_ext_path`] loads on
+/// this thread since, not another compile's. The record of the classes a load found
+/// (`cyclone_classes::set_ext_path_classes`) starts empty too. A compile calls it before its load, with or without an
+/// `--ext-path`; the registry stays the thread's after the compile, for what the driver writes from it (the header).
+pub fn start_ext_registry() {
+    SCOPED.with(|s| *s.borrow_mut() = Some(Vec::new()));
+    crate::cyclone_classes::set_ext_path_classes(Vec::new());
+}
+
+/// This thread's registry ([`start_ext_registry`]), for [`with_ext_registry`] on another thread of the same compile.
+pub(crate) fn ext_registry() -> Option<Vec<&'static ExtClass>> {
+    SCOPED.with(|s| s.borrow().clone())
+}
+
+/// Run `f` with `reg` ([`ext_registry`]) as this thread's registry, then restore the previous one (on a panic too):
+/// the control plan's thread (`ControlPlan::build`) sees its compile's classes.
+pub(crate) fn with_ext_registry<R>(
+    reg: Option<Vec<&'static ExtClass>>,
+    f: impl FnOnce() -> R,
+) -> R {
+    struct Restore(Option<Vec<&'static ExtClass>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCOPED.with(|s| *s.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(SCOPED.with(|s| s.replace(reg)));
+    f()
+}
+
+/// Register `cls` for this thread's lookups (its compile's registry, or the unscoped one), newest first, unless an
+/// equal descriptor is registered there already.
+fn register(cls: ExtClass) {
+    let c: &'static ExtClass = {
+        let mut pool = INTERNED.lock().unwrap_or_else(|p| p.into_inner());
+        match pool.iter().find(|c| ***c == cls) {
+            Some(c) => c,
+            None => {
+                let c: &'static ExtClass = Box::leak(Box::new(cls));
+                pool.push(c);
+                c
+            }
+        }
+    };
+    let add = |reg: &mut Vec<&'static ExtClass>| {
+        if !reg.iter().any(|r| std::ptr::eq(*r, c)) {
+            reg.insert(0, c);
+        }
+    };
+    SCOPED.with(|s| match &mut *s.borrow_mut() {
+        Some(v) => add(v),
+        None => add(&mut UNSCOPED.write().unwrap_or_else(|p| p.into_inner())),
+    });
+}
+
+/// The descriptor of the external class `name`, if pdlang knows one: a loaded descriptor first (this thread's
+/// compile's, [`start_ext_registry`]), then the built-in one.
 pub fn ext_class(name: &str) -> Option<&'static ExtClass> {
-    if let Some(c) = loaded().iter().find(|c| c.name == name) {
+    if let Some(c) = with_loaded(|l| l.iter().find(|c| c.name == name).copied()) {
         return Some(c);
     }
     table().iter().find(|c| c.name == name)
 }
 
-/// The names of the external classes: the built-in ones in table order, then each loaded class that is not built in.
+/// The names of the external classes: the built-in ones in table order, then each loaded class (this thread's
+/// compile's) that is not built in.
 pub fn ext_class_names() -> Vec<&'static str> {
     let mut names: Vec<&'static str> = table().iter().map(|c| c.name.as_str()).collect();
-    for c in loaded().iter().rev() {
-        if !names.contains(&c.name.as_str()) {
-            names.push(c.name.as_str());
+    with_loaded(|l| {
+        for c in l.iter().rev() {
+            if !names.contains(&c.name.as_str()) {
+                names.push(c.name.as_str());
+            }
         }
-    }
+    });
     names
 }
 
@@ -992,7 +1067,8 @@ impl ExtClass {
     }
 
     /// Load the descriptor `<dir>/<class>.desc` of each class of `names` from the first of `dirs` that has one, and
-    /// register it for every later lookup ([`ext_class`]) in this process. A dir has the descriptor only when one of its
+    /// register it for every later lookup ([`ext_class`]) of this thread's compile ([`start_ext_registry`]; on a thread
+    /// that started none, of every such thread). A dir has the descriptor only when one of its
     /// entries is named `<class>.desc` exactly, byte for byte ([`desc_in_listing`]): on a case-insensitive filesystem
     /// (macOS's default) opening `clip~.desc` would open cyclone's `Clip~.desc`, and vanilla's `clip~` box would load
     /// another class's descriptor. A dir that is not a directory or cannot be listed, a descriptor
@@ -1102,10 +1178,7 @@ impl ExtClass {
                     ),
                 ));
             }
-            let mut reg = LOADED.write().unwrap_or_else(|p| p.into_inner());
-            if !reg.iter().any(|c| **c == cls) {
-                reg.insert(0, Box::leak(Box::new(cls)));
-            }
+            register(cls);
         }
         // a box written bare, or `<lib>/<class>` of the class's library, is the external even where pdlang has a kernel
         // of the name; `cyclone/<class>` is not

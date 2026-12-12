@@ -1029,8 +1029,7 @@ fn a_loaded_signal_unit_compiles_in_the_pd_modes_and_is_unknown_in_hvcc_mode() {
     let (_, _, err) = drive_in(&d, &["l.pd", "-o", "y.o", "-fcompat=hvcc"]);
     assert_eq!(
         err,
-        "l.pd:3:14: error: unknown object class 'pfxdelta~' [unknown-class]\n#X obj 30 70 pfxdelta~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n\
-         l.pd:3:14: help: this patch builds with -fcompat=libpd or -fcompat=pdlang\n"
+        "l.pd:3:14: error: unknown object class 'pfxdelta~' [unknown-class]\n#X obj 30 70 pfxdelta~;\n             ^\nl.pd:3:14: note: object 1 at canvas position (30, 70)\n"
     );
 }
 

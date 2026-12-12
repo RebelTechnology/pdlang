@@ -1,9 +1,8 @@
 //! The descriptor path through the public driver: `--ext-path=<dir>` / `--ext-path <dir>` lowers a class from a loaded
 //! descriptor (`loop~`, Pd's own external, which has no built-in descriptor), `-emit-header` names its setup symbol and
 //! its descriptor's library line, and the errors: a directory that does not exist, a descriptor that fails validation, a
-//! class the directories have no descriptor for, hvcc mode. The loaded classes are the process's
-//! (`pdlang_control::control::ExtClass::load_ext_path`): no other test of this binary relies on `loop~` being refused,
-//! and the built-in class a test replaces (`bob~`) changes only in its `library` line.
+//! class the directories have no descriptor for, hvcc mode. The classes a compile loads are that compile's
+//! (`pdlang_control::control::start_ext_registry`), whatever another test of this binary compiles at the same time.
 
 use super::*;
 
@@ -156,9 +155,8 @@ fn a_class_with_no_descriptor_in_the_path_keeps_its_error_with_a_note() {
     );
 }
 
-/// `bob~`'s descriptor with another `library` line replaces the built-in one, with a warning; the registry keeps it for
-/// the process, and no other test of this binary reads `bob~`'s library line or the header of a `bob~` patch. The
-/// built-in descriptor itself, from a copy of `externals/descriptors/`, leaves the class built in, with no warning.
+/// `bob~`'s descriptor with another `library` line replaces the built-in one, with a warning. The built-in descriptor
+/// itself, from a copy of `externals/descriptors/`, leaves the class built in, with no warning.
 #[test]
 fn a_loaded_built_in_class_warns_and_wins() {
     let d = Dir::new("extpath_builtin");
@@ -235,4 +233,88 @@ fn the_render_command_takes_ext_path_too() {
     assert!(Path::new(&o).is_file());
     let missing = argv(&["pdlang", "render-emit-ctx", &pd, &o, "--ext-path"]);
     assert_eq!(crate::run(&missing), crate::EXIT_USAGE);
+}
+
+/// The descriptors a compile loads are its own: a compile loading `bob~`'s descriptor of another `library` line and
+/// one with no `--ext-path` each write the header and object they write alone, one after the other either way and at
+/// once on several threads.
+#[test]
+fn two_compiles_of_one_process_each_see_only_their_own_loads() {
+    let d = Dir::new("extpath_scope");
+    std::fs::create_dir_all(d.0.join("mine")).unwrap();
+    let desc = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../externals/descriptors/bob~.desc");
+    let text = std::fs::read_to_string(desc).unwrap();
+    let lib = text.lines().find(|l| l.starts_with("library")).unwrap();
+    d.write(
+        "mine/bob~.desc",
+        &text.replace(lib, "library            scoped bob~.c"),
+    );
+    let src = "#N canvas 0 50 450 300 12;\n#X obj 30 30 noise~;\n#X obj 30 70 bob~;\n#X obj 30 110 dac~;\n\
+               #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 1 0 2 1;\n";
+    let pd = d.write("a.pd", src);
+    let ext = format!("--ext-path={}", d.p("mine"));
+    // compile `k` (a directory of its own): its header and object
+    let compile = |k: usize, load: bool| -> (String, Vec<u8>) {
+        let out = d.0.join(format!("run{}", k));
+        std::fs::create_dir_all(&out).unwrap();
+        let (h, o) = (out.join("a.h"), out.join("a.o"));
+        let (h, o) = (h.to_string_lossy(), o.to_string_lossy());
+        let hdr = format!("-emit-header={}", h);
+        let mut args = vec![
+            pd.as_str(),
+            "-o",
+            &o,
+            &hdr,
+            "-fcompat=libpd",
+            "-Wno-ext-descriptor-override",
+        ];
+        if load {
+            args.push(&ext);
+        }
+        let (rc, out, err) = drive(&args);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{}", k);
+        (
+            std::fs::read_to_string(h.as_ref()).unwrap(),
+            std::fs::read(o.as_ref()).unwrap(),
+        )
+    };
+    let plain = compile(0, false);
+    assert!(
+        plain
+            .0
+            .contains(" *   bob~  (setup symbol bob_tilde_setup)\n"),
+        "{}",
+        plain.0
+    );
+    let loaded = compile(1, true);
+    assert!(
+        loaded.0.contains(
+            "bob~  (setup symbol bob_tilde_setup; loaded from --ext-path, library scoped bob~.c)"
+        ),
+        "{}",
+        loaded.0
+    );
+    assert!(compile(2, false) == plain, "a compile after a load");
+    assert!(compile(3, true) == loaded, "a load after a compile");
+    let next = std::sync::atomic::AtomicUsize::new(4);
+    std::thread::scope(|s| {
+        for t in 0..4 {
+            let (compile, next, want) =
+                (&compile, &next, if t % 2 == 0 { &plain } else { &loaded });
+            std::thread::Builder::new()
+                .stack_size(crate::MAIN_STACK_BYTES)
+                .spawn_scoped(s, move || {
+                    for _ in 0..4 {
+                        let k = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        assert!(
+                            compile(k, t % 2 == 1) == *want,
+                            "compile {} on thread {}",
+                            k,
+                            t
+                        );
+                    }
+                })
+                .expect("spawns");
+        }
+    });
 }
