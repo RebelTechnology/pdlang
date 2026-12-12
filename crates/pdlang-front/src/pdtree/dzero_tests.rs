@@ -178,15 +178,89 @@ fn a_nested_bare_argument_carries_its_dollars_numbers() {
     }
 }
 
-/// Outside an abstraction argument the box's own warning reads only its escaped dollars, so a vanilla `[f $0]`
-/// with a bare `$0` gives none.
+/// A vanilla box's bare `$0` value argument is warned about as the escaped one is (Pd's load expands it so);
+/// a bare `$0` inside a name is not; hvcc mode gives no warning.
 #[test]
-fn a_bare_dollar_zero_in_a_vanilla_box_gives_no_warning() {
+fn a_bare_dollar_zero_value_in_a_vanilla_box_warns_as_the_escaped_one() {
     for m in PD_MODES {
-        assert_eq!(warned("f $0", m), Vec::<String>::new(), "{:?}", m);
-        assert_eq!(warned("symbol $0-x", m), Vec::<String>::new(), "{:?}", m);
-        assert_eq!(warned("f \\$0", m).len(), 1, "{:?}", m);
+        for (bare, esc) in [
+            ("f $0", "f \\$0"),
+            ("symbol $0-x", "symbol \\$0-x"),
+            ("symbol $0-\\$0", "symbol \\$0-\\$0"),
+        ] {
+            let w = warned(bare, m);
+            assert_eq!(w, warned(esc, m), "{} {:?}", bare, m);
+            assert_eq!(w.len(), 1, "{} {:?}", bare, m);
+        }
+        assert_eq!(
+            warned("f $0", m),
+            vec![format!(
+                "pdlang: warning: t.pd:2:1: `f $0` {} (`f 1001` here): pdlang counts `$0` from 1001, Pd from the \
+                 canvases made before the patch",
+                TEXT
+            )],
+            "{:?}",
+            m
+        );
+        for name in ["s $0-a", "r $0-a"] {
+            assert_eq!(warned(name, m), Vec::<String>::new(), "{} {:?}", name, m);
+        }
     }
+    assert_eq!(warned("f \\$0", CompatMode::Hvcc), Vec::<String>::new());
+}
+
+/// A patch of a bare `[f $0]` beside a bare `[symbol $0-x]` and a bare `[s $0-a]`: one warning for each value
+/// box, none for the name.
+#[test]
+fn bare_value_boxes_beside_a_bare_name_warn_each() {
+    let d = dir(
+        "mixed",
+        &[(
+            "root.pd",
+            format!(
+                "{}#X obj 20 20 f $0;\n#X obj 20 50 symbol $0-x;\n#X obj 20 80 s $0-a;\n",
+                C
+            ),
+        )],
+    );
+    for m in PD_MODES {
+        let w = warned_in(&d, m);
+        assert_eq!(w.len(), 2, "{:?}: {:?}", m, w);
+        assert!(w[0].contains("`f $0` uses"), "{:?}: {:?}", m, w);
+        assert!(
+            w[1].contains("`symbol $0-x` uses") && w[1].contains("(`symbol 1001-x` here)"),
+            "{:?}: {:?}",
+            m,
+            w
+        );
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// An abstraction holding a bare `[f $0]`, loaded twice: one warning, at its box.
+#[test]
+fn a_bare_dollar_zero_box_in_an_abstraction_loaded_twice_warns_once() {
+    let d = dir(
+        "twice",
+        &[
+            (
+                "root.pd",
+                format!("{}#X obj 20 20 pztw;\n#X obj 20 50 pztw;\n", C),
+            ),
+            ("pztw.pd", format!("{}#X obj 20 20 f $0;\n", C)),
+        ],
+    );
+    for m in PD_MODES {
+        let w = warned_in(&d, m);
+        assert_eq!(w.len(), 1, "{:?}: {:?}", m, w);
+        assert!(
+            w[0].starts_with("pdlang: warning: pztw.pd:2:1: `f $0` uses"),
+            "{:?}: {:?}",
+            m,
+            w
+        );
+    }
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

@@ -3411,8 +3411,9 @@ impl Expander {
                     .as_ref()
                     .map(|p| self.stack.contains(&canon(p)))
                     .unwrap_or(false);
-                // the class and creation arguments (by atom index) written with a `$` that carries a `$0` number
-                // (in the pd modes not one whose every `$` is escaped, which Pd keeps as it is)
+                // the class and creation arguments (by atom index) written with a `$` that carries a `$0` number:
+                // in the pd modes also a bare `$`, which Pd's load expands as the escaped one, but not an atom
+                // whose every `$` is escaped, which Pd keeps as it is
                 let pd = self.builtin_first;
                 let zero_at: Vec<bool> = r
                     .atoms
@@ -3421,22 +3422,20 @@ impl Expander {
                     .map(|(k, t)| {
                         let raw = t.raw(src);
                         k > 3
-                            && !(pd && pd_literal_dollars(&raw))
-                            && escaped_dollars(&raw).into_iter().any(carries_zero)
+                            && if pd {
+                                !pd_literal_dollars(&raw)
+                                    && pd_load_dollars(&raw).into_iter().any(carries_zero)
+                            } else {
+                                escaped_dollars(&raw).into_iter().any(carries_zero)
+                            }
                     })
                     .collect();
                 if found.is_none() && self.builtin_first && zero_at.contains(&true) {
                     self.dollar_zero_value(f, ri, &class, &zero_at, &new_raw);
                 }
-                // an instance's `$N` carries the `$0` number its box argument N was written with; in the pd
-                // modes also through a bare `$`, which Pd's load expands as the escaped one
+                // an instance's `$N` carries the `$0` number its box argument N was written with
                 self.zero_args = std::iter::once(true)
-                    .chain(r.atoms.iter().zip(&zero_at).skip(5).map(|(t, &z)| {
-                        let raw = t.raw(src);
-                        z || (pd
-                            && !pd_literal_dollars(&raw)
-                            && pd_load_dollars(&raw).into_iter().any(carries_zero))
-                    }))
+                    .chain(zero_at.iter().skip(5).copied())
                     .collect();
                 if found.is_none() && self.builtin_first && elseargs::is_args_class(&class) {
                     replaced = self.else_args(f, ri, &new_raw);
