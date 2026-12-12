@@ -590,6 +590,16 @@ pub fn restore_raw(raw: &str) -> Option<Restored> {
     }
 }
 
+/// [`restore_raw`] of an object box's argument as the patch keeps it: the reader splits a record at unescaped
+/// whitespace and turns each `\ ` into a space but keeps every other escape (`x y\;%d` for the file's `x\ y\;%d`), so
+/// each space is put back as the escape it was before the atom is read.
+pub fn restore_arg(arg: &str) -> Option<Restored> {
+    if !arg.contains(' ') {
+        return restore_raw(arg);
+    }
+    restore_raw(&arg.replace(' ', "\\ "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -907,6 +917,35 @@ mod tests {
         assert_eq!(restore_raw(";"), None);
         assert_eq!(restore_raw("a b"), None);
         assert_eq!(restore_raw(""), None);
+    }
+
+    /// An object argument with an escaped space among other escapes (`x\ y\;%d` in the file, `x y\;%d` as the
+    /// patch keeps it) loses every escape, as `binbuf_text` + `binbuf_restore` take them off; `\\\,` is the plain `,`.
+    #[test]
+    fn restore_arg_reads_an_escaped_space_with_other_escapes() {
+        assert_eq!(
+            restore_arg("x y\\;%d"),
+            Some(Restored::Symbol("x y;%d".into()))
+        );
+        assert_eq!(
+            restore_arg("x %d\\,y"),
+            Some(Restored::Symbol("x %d,y".into()))
+        );
+        assert_eq!(restore_arg("a b"), Some(Restored::Symbol("a b".into())));
+        assert_eq!(
+            restore_arg("x\\\\\\,y"),
+            Some(Restored::Symbol("x,y".into()))
+        );
+        assert_eq!(
+            restore_arg("\\\\\\$0-c"),
+            Some(Restored::Symbol("$0-c".into()))
+        );
+        // The file's `a\\\ b`: `binbuf_text` reads `a\ b`, whose backslash `binbuf_restore` takes off.
+        assert_eq!(restore_arg("a\\\\ b"), Some(Restored::Symbol("a b".into())));
+        assert_eq!(
+            restore_arg("\\$1 x"),
+            Some(Restored::DollSym("$1 x".into()))
+        );
     }
 
     #[test]
