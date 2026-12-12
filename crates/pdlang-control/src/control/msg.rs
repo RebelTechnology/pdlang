@@ -338,7 +338,9 @@ pub(super) fn parse_msg_tokens_pd(
 ) -> Result<Vec<BoxAtom>, String> {
     let mut out = Vec::new();
     for t in toks {
-        if let Some(s) = super::dollsym::pd_dollsym(t).filter(|_| dollsym) {
+        // A box's raw token `\$1 x` (no `,` / `;` part, so no split escaped its space again) is the dollar symbol `$1 x`.
+        let dt = pd_escaped_dollsym(t).filter(|_| compat.follows_pd());
+        if let Some(s) = super::dollsym::pd_dollsym(dt.as_deref().unwrap_or(t)).filter(|_| dollsym) {
             out.push(BoxAtom::DollSym(s));
             continue;
         }
@@ -551,17 +553,34 @@ pub(crate) fn pd_escaped_symbol(t: &str) -> Option<String> {
     }
 }
 
+/// libpd / pdlang mode: a raw message-box token that is a dollar symbol holding a space, `;` or `,` (the file's
+/// `\$1\ x`, kept as the token `\$1 x`; `\$1\;x`), as a token [`super::dollsym::pd_dollsym`] reads as that one
+/// dollar symbol: each space escaped again (`\$1\ x`). Pd's `binbuf_text` reads it as one `A_DOLLSYM` atom, which
+/// the incoming message realises (`$1 x` with `foo` is the symbol `foo x`); [`split_msg`] would split it.
+pub(crate) fn pd_escaped_dollsym(t: &str) -> Option<String> {
+    if !(t.contains(' ') || t.contains("\\;") || t.contains("\\,")) {
+        return None;
+    }
+    match restore_arg(t) {
+        Some(Restored::DollSym(_)) => Some(t.replace(' ', "\\ ")),
+        _ => None,
+    }
+}
+
 /// A token no `.pd` atom spells (it holds NUL bytes), standing for a held token through [`split_msg`].
 const PD_SEP_HOLD: &str = "\u{0}pdsep\u{0}";
 
 /// A raw token [`split_msg_in`] keeps whole through the split in the pd modes.
 fn pd_held_token(t: &str) -> bool {
-    pd_escaped_symbol(t).is_some() || pd_literal_dollar_symbol(t).is_some()
+    pd_escaped_symbol(t).is_some()
+        || pd_literal_dollar_symbol(t).is_some()
+        || pd_escaped_dollsym(t).is_some()
 }
 
 /// [`split_msg`] as the mode reads the box: in libpd / pdlang mode a symbol atom `;` / `,` ([`pd_sep_symbol`]) is
 /// one atom of its message, not a separator, and a symbol holding a literal `$` ([`pd_literal_dollar_symbol`]) is
-/// not read as a dollar symbol: each keeps its raw token, which [`parse_msg_tokens`] reads. A `;` part's receiver
+/// not read as a dollar symbol: each keeps its raw token, which [`parse_msg_tokens`] reads; a dollar symbol holding a
+/// space, `;` or `,` ([`pd_escaped_dollsym`]) is kept whole too, its spaces escaped. A `;` part's receiver
 /// name keeps [`split_msg`]'s reading. hvcc mode splits the raw text as hvcc does.
 pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, String> {
     if !compat.follows_pd() || !n.body.iter().any(|t| pd_held_token(t)) {
@@ -577,9 +596,10 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
     let mut sp = split_msg(&m)?;
     let mut it = held.into_iter();
     let mut next = || it.next().expect("one held token per placeholder");
+    let atom = |h: String| pd_escaped_dollsym(&h).unwrap_or(h);
     for t in sp.local.iter_mut().flatten() {
         if t == PD_SEP_HOLD {
-            *t = next();
+            *t = atom(next());
         }
     }
     for (r, msg) in sp.remote.iter_mut() {
@@ -591,7 +611,7 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
                     "a `;` remote message whose receiver name is the symbol `;` or `,` is not supported",
                 ));
             }
-            if pd_escaped_symbol(&h).is_some() {
+            if pd_escaped_symbol(&h).is_some() || pd_escaped_dollsym(&h).is_some() {
                 return Err(cerr(
                     n,
                     "a `;` remote message whose receiver name holds a space, `;` or `,` is not supported",
@@ -601,7 +621,7 @@ pub(crate) fn split_msg_in(compat: CompatMode, n: &Node) -> Result<MsgSplit, Str
         }
         for t in msg.iter_mut() {
             if t == PD_SEP_HOLD {
-                *t = next();
+                *t = atom(next());
             }
         }
     }

@@ -4355,7 +4355,7 @@ fn unfed_symbol_atoms(p: &Patch) -> Vec<usize> {
                     Err(_) => return Vec::new(),
                 }
             }
-        } else if is_seq_msg(n) {
+        } else if super::msg::is_seq_msg_in(p.compat, n) {
             match super::msg::split_msg_in(p.compat, n) {
                 Ok(sp) => senders.extend(sp.remote.into_iter().map(|(r, _)| r)),
                 Err(_) => return Vec::new(),

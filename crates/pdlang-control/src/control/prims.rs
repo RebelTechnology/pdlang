@@ -1,8 +1,8 @@
 //! hvcc's control primitives: value / routing objects, `__symhash`, control tables, `__list`, message hashes.
 
-use super::msg::split_msg_in;
+use super::msg::{is_seq_msg_in, split_msg_in};
 use super::{
-    c_float_literal, c_int, cerr, is_list_store, is_seq_msg, plain_symbol, Arg, Edge, HashMap,
+    c_float_literal, c_int, cerr, is_list_store, plain_symbol, Arg, Edge, HashMap,
     MAtom, Node, NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use pdlang_front::pdlex::atom_float;
@@ -110,7 +110,7 @@ pub(super) fn symhash_ok(patch: &Patch, n: &Node) -> bool {
             && e.dst_inlet == 0
             && m.kind == NodeKind::Placeholder
             && m.name == "msg"
-            && !is_seq_msg(m)
+            && !is_seq_msg_in(patch.compat, m)
             && !mouts.is_empty()
             && mouts.iter().all(|x| {
                 x.dst_inlet == 0 && patch.node(x.dst_node).map(is_list_store).unwrap_or(false)

@@ -9,7 +9,7 @@ use super::{
     assume_param_range, binop_always_stateful, binop_of, binop_of_mode, c_float_literal, cerr,
     delay_slot_count, env_args, exclusive_pairs, expand_queue, host_params, host_send_of,
     hv_hash_str, init_class, init_priority, is_hv_init_recv, is_midi_in_obj, is_midi_in_recv,
-    is_pd_array_box, is_recv_obj, is_send_obj, is_seq_msg, is_signal_obj, line_words,
+    is_pd_array_box, is_recv_obj, is_send_obj, is_signal_obj, line_words,
     lower_midi_remote_sends, order_init, pd_array_count_dyn, pd_array_onset_dyn, pd_array_specs,
     pd_bind_serial, pd_biquad_list, pd_delay_slots_max, pd_mtab_init, pd_sigset_box,
     pd_tab_set_names_rt, pend_walk_cap, pend_walk_cap_pd, plain_host_recvs_all, q_biquad_target,
@@ -1071,7 +1071,7 @@ fn bq_pd_vfold_nodes(p: &mut Patch) {
             if let Some(Arg::Sym(s)) = n.args.first() {
                 sent.insert(s.clone());
             }
-        } else if is_seq_msg(n) {
+        } else if super::msg::is_seq_msg_in(p.compat, n) {
             if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
                 sent.extend(sp.remote.into_iter().map(|(r, _)| r));
             }
@@ -1169,7 +1169,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
     let mut senders: HashSet<String> = send_name.values().cloned().collect();
     // `;` remote parts are senders too (their refusal is the dispatch's).
     for n in &p.nodes {
-        if is_seq_msg(n) {
+        if super::msg::is_seq_msg_in(p.compat, n) {
             if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
                 senders.extend(sp.remote.into_iter().map(|(r, _)| r));
             }
