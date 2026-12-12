@@ -1369,3 +1369,7 @@ mod dolrecv_tests;
 #[cfg(test)]
 #[path = "dollarmsg_tests.rs"]
 mod dollarmsg_tests;
+
+#[cfg(test)]
+#[path = "escseq_tests.rs"]
+mod escseq_tests;

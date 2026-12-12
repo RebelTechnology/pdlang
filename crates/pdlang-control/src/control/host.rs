@@ -269,7 +269,7 @@ pub(super) fn pd_list_store_sends_known_q(p: &Patch) -> Option<Vec<String>> {
 /// Every name a connected `s` / `send` or a `;` part of `p` sends to, and in libpd / pdlang mode every name a
 /// connected message box's constant `send NAME` message names ([`pd_send_msg_names`]); `None` when one of the `s` /
 /// `;` names cannot be read.
-fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
+pub(super) fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
     let mut sent = pd_send_msg_names(p);
     for n in &p.nodes {
         if is_send_obj(n) && p.edges.iter().any(|e| e.dst_node == n.index) {
@@ -1143,7 +1143,7 @@ pub fn recv_names(p: &Patch) -> HashSet<String> {
 /// it; [`RtReach`] counts it, which keeps the receive under a listed rule and makes it an in-patch bus of the
 /// run-time queue. An `s` with a connected right inlet leaves "no sender" unproven: in hvcc mode, which rejects that
 /// wire (HA05), the patch has no plain host receivers at all; in the pd modes a receive WITH a sender is still returned.
-fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
+pub(super) fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     let named_at_run_time = send_right_inlet(p);
     if named_at_run_time && !p.compat.follows_pd() {
         return Vec::new();
