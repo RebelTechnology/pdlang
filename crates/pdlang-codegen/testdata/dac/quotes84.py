@@ -2,9 +2,10 @@
 """quotes84.py -- the hvcc source quotes behind several [dac~] objects summed into the shared output buffers,
 threshold~'s bang made at a process() call's last sample, and env~'s plain [inlet~] with a message and with no signal.
 
-Same method as harness/forms/quotes.py and harness/testdata/lists-cycle83/quotes83.py: each quote is a (file, first
-line, last line) range of mainline hvcc plus a substring that MUST occur inside the range (a shifted line number fails
-loudly instead of quoting the wrong code). Ids Mxx (no other quote script uses M).
+Same method as be4c7ee4:harness/forms/quotes.py and 08be172d:harness/testdata/lists-cycle83/quotes83.py (`git show`
+reads them): each quote is a (file, first line, last line) range of mainline hvcc plus a substring that MUST occur
+inside the range (a shifted line number fails loudly instead of quoting the wrong code). Ids Mxx (no other quote
+script uses M).
 
   python3 crates/pdlang-codegen/testdata/dac/quotes84.py           # print the quotes (the committed hvcc_quotes84.txt
                                                              # is this stdout, redirected)

@@ -169,7 +169,7 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 2. Expand `ftom~` / `powtodb~` / `rmstodb~` by hvcc's abstraction bodies (§2), so hvcc's own mul+add→fma fusion
    reproduces (`powtodb~` / `rmstodb~`: 1 fma each; `ftom~`: 0).
 3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
-   (`harness/corpus-errors.txt:95-97`, patches `pdlang-tools/harness/testdata/sigbr/herr/e0{3,4,5}_*.pd`), replacing them
+   (`0704f2c3:harness/corpus-errors.txt`, rows `herr38_e0{3,4,5}_*`, patches `pdlang-tools/harness/testdata/sigbr/herr/e0{3,4,5}_*.pd`), replacing them
    with a still-refused shape under a new diagnostic. Add sweep rows (the two probes here are
    ready: `log2/m1_ftom_ramp.pd`, `log2/m2_powtodb_rmstodb.pd`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the non-finite rule scores matching −inf).
