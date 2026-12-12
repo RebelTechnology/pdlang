@@ -485,10 +485,12 @@ Pd's `int` / `i` outputs and sends `(t_float)(int64_t)f` (`src/x_connective.c:38
 libpd as the image builds it (x86-64) computes it with `cvttss2si` + `cvtsi2ss` (`objdump -d` of `x_connective.o` from
 `/opt/libpd/lib/libpd.a`: `pdint_float` at 0x40, `pdint_bang` at 0x60), which gives the integer indefinite, -2^63
 (printed `-9.22337e+18`), for every such value. `libpd` and `pdlang` mode give that value on every target: the
-template (`control/expand.rs` `int_tmpl`) tests `f > -2^63 && f < 2^63` (comparisons, false for a NaN) and outputs
-`[f -9223372036854775808]` outside it, and the `send` method does the same on the run-time queue (`control/qsim.rs`
-`pd_value_method_q`) and on the static schedule (`control/sim.rs` `pd_int64_cast`); there is no bare `fptosi` (poison
-out of range) and no `llvm.fptosi.sat` (INT64_MAX / 0). hvcc mode keeps libs/pd/int.pd, with no range test.
+template (`control/expand.rs` `pd_int_tmpl`) clamps the value to `c` in [-2^63, 2^63] with Pd's compare-and-select
+`max` / `min` (`f > k ? f : k` gives the bound for a NaN), truncates it as `floor(c) + (c < 0) * (c != floor(c))` and
+adds `(c < 2^63) * 2^64 - 2^64` (+0 in range, so 2^63 gives -2^63), and the `send` method computes the same on the
+run-time queue (`control/qsim.rs` `pd_value_method_q`) and on the static schedule (`control/sim.rs` `pd_int64_cast`);
+there is no bare `fptosi` (poison out of range) and no `llvm.fptosi.sat` (INT64_MAX / 0). hvcc mode keeps
+libs/pd/int.pd, with no clamp.
 
 | Deviation | Object | Pd | `libpd` / `pdlang` mode | Pinned by | Evidence |
 |---|---|---|---|---|---|

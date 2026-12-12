@@ -4092,7 +4092,7 @@ impl<'a> QSim<'a> {
                     return self.pd_value_send_q(n, &nm, k, out, depth);
                 }
                 // `pdint_send`'s `(int64_t)` cast as x86-64 computes it (`super::sim::pd_int64_cast`), as the pd
-                // modes' `int` template does (`expand::int_tmpl`): k clamped to [-2^63, 2^63] by Pd's
+                // modes' `int` template does (`expand::pd_int_tmpl`): k clamped to [-2^63, 2^63] by Pd's
                 // compare-and-select max / min (a NaN gives the bound), trunc(c) = floor(c) + (c < 0 && c !=
                 // floor(c)) (0, not -0, for c in (-1, 0)), plus (c < 2^63) * 2^64 - 2^64: +0 in range, -2^64 at 2^63.
                 const LIM: f32 = 9_223_372_036_854_775_808.0;

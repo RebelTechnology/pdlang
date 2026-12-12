@@ -160,7 +160,7 @@ pub(super) fn expansion(n: &Node, has_input: bool) -> Result<Option<Tmpl>, Strin
             )
         }
         // libs/pd/int.pd
-        "int" => int_tmpl(abs_args(n, &[0.0])?[0], false),
+        "int" => int_tmpl(abs_args(n, &[0.0])?[0]),
         // libs/pd/change.pd (`pd @hv_obj if` with no arg: heavy.lang `if` k 0)
         "change" => {
             let a = abs_args(n, &[0.0])?;
@@ -782,12 +782,9 @@ pub(super) fn pd_list_sym_tmpl(from: bool) -> Tmpl {
 }
 
 /// libs/pd/int.pd, object for object: `[f]` (the stored value, `arg` its creation argument) into `[t a a]`, whose
-/// `[> 0]` picks `[__floor]` (positive) or `[__ceil]` (zero or negative) through `[__if]`. `pd` (libpd / pdlang
-/// mode) takes [`pd_int_tmpl`] instead.
-fn int_tmpl(arg: f64, pd: bool) -> Tmpl {
-    if pd {
-        return pd_int_tmpl(arg);
-    }
+/// `[> 0]` picks `[__floor]` (positive) or `[__ceil]` (zero or negative) through `[__if]`. The pd modes expand `int`
+/// as [`pd_int_tmpl`] instead.
+fn int_tmpl(arg: f64) -> Tmpl {
     let objs = vec![
         TObj::Inlet(0),
         o("f", &[arg]),
@@ -1032,7 +1029,7 @@ pub(super) fn expansion_mode(n: &Node, has_input: bool, pd: bool) -> Result<Opti
         return sel_route_tmpl(n, false).map(Some);
     }
     if pd && n.kind == NodeKind::Object && n.name == "int" {
-        return Ok(Some(int_tmpl(abs_args(n, &[0.0])?[0], true)));
+        return Ok(Some(pd_int_tmpl(abs_args(n, &[0.0])?[0])));
     }
     // Pd's `symbol` (a cell holding a symbol, `pdsymbol_new`) and a `pack` with a symbol slot (`pack_new`), the
     // run-time queue's expansions; the simulation runs them as Pd does (`Sim::pd_symbol`, `Sim::pd_pack`).
