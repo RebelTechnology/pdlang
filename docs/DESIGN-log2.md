@@ -72,7 +72,7 @@ connects `1→3, 3→2, 2→5, 5→4, 4→6, 6→0`:  **in → `max~ 0` → `__l
 connects `1→4, 4→2, 2→3, 3→5, 5→6, 6→0`:  **in → `max~ 0` → `__log2~f` → `*~ 6.020599913279624` → `+~ 100` → `max~ 0` → out**
 
 What hvcc actually emits after its own fusion (`Heavy_heavy.cpp` `process()`, the two probes in
-`log2/m1_ftom_ramp.pd` / `log2/m2_powtodb_rmstodb.pd`, quoted in `log2/hvcc_process_ops.txt`):
+`harness/testdata/log2/l1_ftom_ramp.pd` / `l2_powtodb_rmstodb.pd`, quoted in `log2/hvcc_process_ops.txt`):
 
 ```c
 // ftom~                                         // powtodb~ (rmstodb~ identical with 6.020599913279624f)
@@ -142,8 +142,8 @@ wasi-sdk 34.0, wasmtime 50.0.0, arm-none-eabi-gcc 15.2.1.
    all three. Reading: glibc, emscripten's libc and wasi-libc ship the same `logf` (same algorithm, same tables). It is
    not correctly rounded, but it is bit-identical across the native and both wasm libcs on this sweep.
 2. **hvcc vs itself across libcs** (the oracle renders, 48000/480/100, 96 000 samples, N=2 each):
-   `m1_ftom_ramp` (phasor ramp −100…23 900 → `ftom~`): native build0 vs build1 0, emcc build0 vs build1 0,
-   **native vs emcc differing = 0** (incl. the 398 −inf samples). `m2_powtodb_rmstodb` (−0.05…1.15 → `powtodb~` L /
+   `l1_ftom_ramp` (phasor ramp −100…23 900 → `ftom~`): native build0 vs build1 0, emcc build0 vs build1 0,
+   **native vs emcc differing = 0** (incl. the 398 −inf samples). `l2_powtodb_rmstodb` (−0.05…1.15 → `powtodb~` L /
    `rmstodb~` R): **native vs emcc differing = 0**.
 3. **ARM (thumbv7em, newlib, link only).** The linked ELF has `logf` + `__ieee754_logf`. That is newlib's
    fdlibm-derived `logf`, NOT the optimized-routines one (no `__logf_data`). So on ARM, `logf` is a different
@@ -170,8 +170,8 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
    reproduces (`powtodb~` / `rmstodb~`: 1 fma each; `ftom~`: 0).
 3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
    (`0704f2c3:harness/corpus-errors.txt`, rows `herr38_e0{3,4,5}_*`, patches `pdlang-tools/harness/testdata/sigbr/herr/e0{3,4,5}_*.pd`), replacing them
-   with a still-refused shape under a new diagnostic. Add sweep rows (the two probes here are
-   ready: `log2/m1_ftom_ramp.pd`, `log2/m2_powtodb_rmstodb.pd`) × the 4 standard geometries, including inputs ≤ 0
+   with a still-refused shape under a new diagnostic. Add sweep rows (the two probes,
+   `harness/testdata/log2/l1_ftom_ramp.pd` and `l2_powtodb_rmstodb.pd`, rows in `harness/corpus.txt`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the non-finite rule scores matching −inf).
 4. Keep the question open for ARM only: record newlib's `__ieee754_logf` as the ARM `logf`. If an ARM run ever becomes
    possible, measure it against glibc with `log2/logf_probe.c`. Per the core-library rule, a ≤1-ulp ARM difference is

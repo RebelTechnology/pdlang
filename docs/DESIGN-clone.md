@@ -260,8 +260,11 @@ after the clone is as after `n` plain abstractions.
 
 ## 4. (d) Build plan
 
-Each step is one Worker task of about 100-150 tool calls. Probe rows come from `p278*` (copy what a step needs into the
-step's own `harness/testdata/<topic>/`; the `p278` rows stay as the measurement). A step's trace gate is
+Each step is one Worker task of about 100-150 tool calls. Probe rows come from `p278*` (the `p278` rows stay as the measurement). A probe a step copies
+from them runs from its own `loadbang` / `metro` / host events, so it goes in the compliance suite (`AGENTS.md`
+section 6): its patch in `tests/patches/<family>/`, its host events in `tests/patches/<family>/<patch>.events`, its
+rows in `tests/cases/<family>.mk`; `harness/testdata/<topic>/` holds only what a corpus, gate leg, self-test or the
+`pdref` tier reads (`AGENTS.md` section 3). A step's trace gate is
 `harness/plibpd.py` in both pd modes with the Pd and pdlang print traces line-exact except Pd's `error:` lines (dropped by
 the by-value compare; the deviation is registered in `docs/DESIGN-compat.md`). Every step: `cargo fmt`, clippy, `bash
 ci/gate.sh quick`, and for a step that changes `crates/**` the hvcc irdiff is skipped only if hvcc mode's IR cannot move:

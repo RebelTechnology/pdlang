@@ -180,8 +180,9 @@ quick () {
   cargo fmt --all --check || fail "rustfmt found formatting problems"
   say "cargo clippy -D warnings"
   cargo clippy --all-targets -- -D warnings || fail "clippy reported warnings"
-  say "cargo test"
-  cargo test || fail "cargo test failed"
+  say "cargo test --no-fail-fast"
+  # Without --no-fail-fast cargo stops at the first failing test binary and the later binaries never run.
+  cargo test --no-fail-fast || fail "cargo test failed (each failing test binary's 'failures:' list above; cargo's last error line names the binaries)"
   # `cargo test` does not relink the debug `pdlang` binary; test_pdref.py renders through it when it exists, so a
   # binary left by an earlier tree in a shared target dir would pair an old ABI with the current shims.
   cargo build || fail "cargo build failed"
