@@ -2032,7 +2032,7 @@ impl ControlPlan {
         // each mapped to the original box (named in diagnostics).
         let mut seq_origin: HashMap<usize, usize> = origin.clone();
         for n in &patch.nodes {
-            if is_seq_msg(n) {
+            if super::msg::is_seq_msg_in(patch.compat, n) {
                 seq_origin.insert(n.index, n.index);
             }
         }

@@ -2060,3 +2060,154 @@ mod selfconn {
         }
     }
 }
+
+/// A message-box symbol holding an escaped space, `;` or `,` (the file's `x\ y`, `a\\\;b`, `foo\;bar`): Pd's
+/// `binbuf_text` + `binbuf_restore` read each as one symbol atom, since only a whole `;` / `,` atom separates
+/// messages. The pd modes read it so; hvcc mode splits the text at every `\;` / `\,` as pd2hv does. The renders
+/// against libpd are the escq rows pesq_f .. pesq_h (tests/cases/escq.mk).
+mod escmsg {
+    use super::*;
+    use crate::pdparse::CompatMode;
+
+    const H: &str = "#N canvas 0 0 400 300 10;\n#X obj 0 0 loadbang;\n";
+    const PD: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
+
+    fn pt(body: &str, mode: CompatMode) -> Patch {
+        let mut p =
+            crate::pdtree::parse_patch_file("t.pd", &format!("{}{}", H, body)).expect("parses");
+        p.compat = mode;
+        p
+    }
+
+    /// A `[metro 1000]` banging one message box `text` into `[print P]`.
+    fn metro_msg(text: &str) -> String {
+        format!(
+            "#X obj 0 0 metro 1000;\n#X msg 0 0 {};\n#X obj 0 0 print P;\n#X connect 0 0 1 0;\n\
+             #X connect 1 0 2 0;\n#X connect 2 0 3 0;\n",
+            text
+        )
+    }
+
+    fn msg_node(p: &Patch) -> &Node {
+        p.nodes.iter().find(|n| n.name == "msg").expect("a msg box")
+    }
+
+    /// The run-time queue's prints over the first 10 ms, each `<label>: <atoms>` with every symbol as held.
+    fn queue_prints(body: &str, mode: CompatMode) -> Result<Vec<String>, String> {
+        Ok(build_queue(&pt(body, mode))?
+            .run(48000.0, 480)
+            .into_iter()
+            .map(|(_, l, v)| {
+                let a: Vec<String> = v
+                    .iter()
+                    .map(|x| match x {
+                        TVal::Bang => "bang".to_string(),
+                        TVal::F(f) => format!("{}", f),
+                        TVal::S(s) => s.clone(),
+                    })
+                    .collect();
+                format!("{}: {}", l, a.join(" "))
+            })
+            .collect())
+    }
+
+    #[test]
+    fn a_symbol_holding_an_escaped_space_semi_or_comma_is_one_atom_in_the_pd_modes() {
+        // Each text, the symbol the box holds, and that symbol as Pd's print writes it (`atom_string`).
+        for (text, sym, printed) in [
+            ("symbol x\\ y", "x y", "x\\ y"),
+            ("symbol a\\\\\\;b", "a;b", "a\\;b"),
+            ("symbol c\\\\\\,d", "c,d", "c\\,d"),
+            ("symbol foo\\;bar", "foo;bar", "foo\\;bar"),
+            ("symbol x\\,y", "x,y", "x\\,y"),
+        ] {
+            let body = metro_msg(text);
+            for mode in PD {
+                let p = pt(&body, mode);
+                let n = msg_node(&p);
+                assert!(!msg::is_seq_msg_in(mode, n), "{} {:?}", text, mode);
+                let sp = msg::split_msg_in(mode, n).unwrap();
+                assert!(sp.remote.is_empty(), "{} {:?}", text, mode);
+                assert_eq!(sp.local.len(), 1, "{} {:?}", text, mode);
+                let atoms = parse_msg_tokens(mode, n, &sp.local[0], true).unwrap();
+                assert_eq!(
+                    atoms,
+                    [
+                        BoxAtom::Lit(MAtom::Sym("symbol".into())),
+                        BoxAtom::Lit(MAtom::Sym(sym.into()))
+                    ],
+                    "{} {:?}",
+                    text,
+                    mode
+                );
+                assert_eq!(
+                    queue_prints(&body, mode).unwrap(),
+                    [format!("P: symbol {}", printed)],
+                    "{} {:?}",
+                    text,
+                    mode
+                );
+            }
+        }
+    }
+
+    /// hvcc mode keeps pd2hv's reading: `a\\\;b` is the message `symbol a\\` and a `;` remote message to `b`, and
+    /// `x y` is two atoms.
+    #[test]
+    fn hvcc_mode_splits_the_escaped_texts_as_pd2hv() {
+        let p = pt(&metro_msg("symbol a\\\\\\;b"), CompatMode::Hvcc);
+        let n = msg_node(&p);
+        assert!(msg::is_seq_msg_in(CompatMode::Hvcc, n));
+        let sp = msg::split_msg_in(CompatMode::Hvcc, n).unwrap();
+        assert_eq!(sp, split_msg(n).unwrap());
+        assert_eq!(sp.local, [vec!["symbol".to_string(), "a\\\\".to_string()]]);
+        assert_eq!(sp.remote, [("b".to_string(), Vec::new())]);
+        let p = pt(&metro_msg("symbol x\\ y"), CompatMode::Hvcc);
+        let n = msg_node(&p);
+        assert!(!msg::is_seq_msg_in(CompatMode::Hvcc, n));
+        assert_eq!(
+            msg::split_msg_in(CompatMode::Hvcc, n).unwrap().local,
+            [vec!["symbol".to_string(), "x".to_string(), "y".to_string()]]
+        );
+    }
+
+    /// A whole `\,` / `\;` atom still sequences the box in every mode, its parts split as before; a remote part's
+    /// receiver name holding an escaped space is refused by name in the pd modes.
+    #[test]
+    fn a_whole_separator_atom_still_sequences_the_box() {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang, CompatMode::Hvcc] {
+            for text in ["1 \\, 2 \\; xq 3", "\\; xq 1", "symbol a\\\\\\;b \\, 2"] {
+                let p = pt(&metro_msg(text), mode);
+                let n = msg_node(&p);
+                assert!(msg::is_seq_msg_in(mode, n), "{} {:?}", text, mode);
+                if !mode.follows_pd() || !text.contains("a\\\\") {
+                    assert_eq!(
+                        msg::split_msg_in(mode, n).unwrap(),
+                        split_msg(n).unwrap(),
+                        "{} {:?}",
+                        text,
+                        mode
+                    );
+                }
+            }
+        }
+        for mode in PD {
+            let p = pt(&metro_msg("symbol a\\\\\\;b \\, 2"), mode);
+            let sp = msg::split_msg_in(mode, msg_node(&p)).unwrap();
+            assert_eq!(
+                sp.local,
+                [
+                    vec!["symbol".to_string(), "a\\\\\\;b".to_string()],
+                    vec!["2".to_string()]
+                ]
+            );
+            let p = pt(&metro_msg("1 \\; x\\ y 2"), mode);
+            let e = msg::split_msg_in(mode, msg_node(&p)).unwrap_err();
+            assert!(
+                e.contains("receiver name holds a space, `;` or `,` is not supported"),
+                "{}",
+                e
+            );
+        }
+    }
+}
