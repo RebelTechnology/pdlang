@@ -149,8 +149,9 @@ gets no parameters here, and its last block's checksum is the same constant in b
   host (glibc / libstdc++ too old); in the image it resolves perf's hottest address to `pdlang_process` and `??:0:0`
   (no debug information), while the C host built with `-g` resolves to `prof_host.c:<line>`.
 - Verdict: adopt `perf` as a one-off recipe on the host (`docs/OWL-PROFILING.md` §7): cycles and instructions per
-  frame are a steadier host number than wall time, and `annotate` points at the instructions. `linux-perf` in the
-  image is B8's item; until then, link `-static` in the image and run perf on the host. llvm-symbolizer: no, for
+  frame are a steadier host number than wall time, and `annotate` points at the instructions. The image carries
+  `perf` (`docs/TOOLCHAIN.md`), but docker's default seccomp profile refuses its events (`perf stat -e task-clock`:
+  "No permission to enable task-clock event."): link `-static` in the image and run perf on the host. llvm-symbolizer: no, for
   now: perf already names the function, and a line needs pdlang to emit debug locations (section 2's `-g` item).
 
 **llvm-xray** (`s1_xray.sh`, `s1_xray.txt`).

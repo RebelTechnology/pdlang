@@ -88,7 +88,7 @@ def main(argv) -> int:
         table[cls] = max(count(p, (str(p),)) for p in paths)
     rows = sorted((c, k) for c, k in table.items() if k > 0)
     lines = [BEGIN,
-             f"// hvcc root {q1.HVCC_ROOT} commit {q1.hvcc_commit()}: {len(table)} library classes scanned, "
+             f"// hvcc root $PDLANG_HVCC_SRC commit {q1.hvcc_commit()}: {len(table)} library classes scanned, "
              f"{len(rows)} construct a receive",
              "pub(super) const HVCC_LIB_RECEIVES: &[(&str, u32)] = &["]
     for c, k in rows:
