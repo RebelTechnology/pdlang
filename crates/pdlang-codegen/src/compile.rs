@@ -533,7 +533,8 @@ pub(crate) fn plan_graph(patch: &Patch, set: &BuildSettings) -> Result<GraphPlan
 
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
 /// `req.abi` in `ctx` and verify it. Prints nothing but the lowering's warnings ([`build_warned`] keeps them).
-/// The control plan is built before the lowering ([`plan_graph`]) and passed in.
+/// The control plan is built before the lowering ([`plan_graph`]) and passed in; both stages read the request's
+/// [`BuildSettings`].
 // `LoadInfo` grew by its two message lists; the error is returned once per compile.
 #[allow(clippy::result_large_err)]
 pub fn build<'ctx, E>(
