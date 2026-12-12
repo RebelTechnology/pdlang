@@ -1457,3 +1457,88 @@ fn lb_init_reaching_outside_its_abstraction_is_refused() {
     let e = else_lb_refusal(&p, n).expect("refused");
     assert!(e.contains("through the send `pelb_x`"), "{}", e);
 }
+
+/// A class of ELSE `pack2`'s shape: `CLASS_NOINLET`, both inlets proxies of the class `pfxpk inlet` (a `set` method of
+/// its own), sending a list of two floats from any of them but on `set`.
+const PROXY_DESC: &str = "class              pfxpk
+setup              pfxpk_setup
+library            test
+pd                 0.56-5 f009fd8d  extrt 1
+creation           A_GIMME
+inlets             c c
+outlets            c:list2
+methods            (none)
+size               64
+heap_ctor          const 96
+heap_msg           0
+clocks             0
+alloc_in_perform   no
+emits_from_perform no
+variadic           none
+proxy_inlets       0=pfxpk\\x20inlet:float,list,set(g) 1=pfxpk\\x20inlet:float,list,set(g)
+sends              0:float=0:1 0:list=0:1 0:set=none 1:float=0:1 1:list=0:1 1:set=none
+";
+
+/// The `proxy_inlets` key: each proxy inlet's class and methods, and its methods' sends from the `<inlet>:<selector>`
+/// entries of `sends`; the runtime's tables count the proxy class and the first inlet's record; a descriptor that names a
+/// proxy on an inlet that is not `c`, past the inlets, twice, or a `sends` entry of an inlet that is no proxy, or that
+/// leaves a proxy method without its entry, is refused.
+#[test]
+fn proxy_inlets_name_their_class_methods_and_sends() {
+    let c = parse_descriptor(PROXY_DESC).expect("parses");
+    assert_eq!(c.proxies.len(), 2);
+    let p = c.proxy(1).expect("inlet 1 is a proxy");
+    assert_eq!(
+        (p.class.as_str(), p.methods.clone()),
+        (
+            "pfxpk inlet",
+            vec!["float".to_string(), "list".into(), "set".into()]
+        )
+    );
+    let sends = p.sends.as_ref().expect("sends");
+    assert_eq!(sends[0].outlets, vec![(0, SendCount::Bounded(1))]);
+    assert!(sends[2].outlets.is_empty());
+    assert_eq!(c.proxy_classes(), vec!["pfxpk inlet"]);
+    assert_eq!(
+        (c.inlet_records(), c.table_methods(), c.messages_per_call()),
+        (2, 1, Some(1))
+    );
+    assert_eq!(c.kind(), Ok(ExtKind::Control));
+    // a class's own descriptor without the key has no proxy
+    assert!(class("choice").proxies.is_empty() && class("choice").proxy(0).is_none());
+    // the class and its proxy class are two of the runtime's classes; both inlets are inlet records
+    let n = ExtClass::extrt_counts(&[(&c, &[][..]), (&c, &[][..])], ExtrtTarget::Native)
+        .expect("counts");
+    assert_eq!((n.classes, n.lets, n.methods), (2, 4, 1));
+    let bad = |key: &str, line: &str| {
+        parse_descriptor(&with_line(PROXY_DESC, key, line)).expect_err("refused")
+    };
+    let e = bad("inlets", "inlets             c c:float");
+    assert!(
+        e.contains("key `proxy_inlets`") && e.contains("inlet 1 is not a `c` inlet"),
+        "{}",
+        e
+    );
+    let e = bad("proxy_inlets", "proxy_inlets       0=a:float 2=a:float");
+    assert!(e.contains("inlet 2 is past the 2 inlets"), "{}", e);
+    let e = bad("proxy_inlets", "proxy_inlets       0=a:float 0=a:list");
+    assert!(e.contains("inlet 0 is listed twice"), "{}", e);
+    let e = bad(
+        "proxy_inlets",
+        "proxy_inlets       0=pfxpk\\x20inlet:float,list,set(g)",
+    );
+    assert!(
+        e.contains("key `sends`") && e.contains("inlet 1 is not a proxy inlet"),
+        "{}",
+        e
+    );
+    let e = bad(
+        "sends",
+        "sends              0:float=0:1 0:list=0:1 1:float=0:1 1:list=0:1 1:set=none",
+    );
+    assert!(
+        e.contains("key `sends`") && e.contains("inlet 0: method `set` has no entry"),
+        "{}",
+        e
+    );
+}

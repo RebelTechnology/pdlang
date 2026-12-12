@@ -1855,3 +1855,59 @@ fn a_bang_outlet_sends_a_bang_downstream() {
         );
     }
 }
+
+/// A class of ELSE `changed`'s / `selector`'s shape: its own float method, and two proxy inlets of the class `pfxpq p`
+/// (a bang sends, a float is stored), registered from a directory of its own.
+fn proxy_class() -> &'static ExtClass {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_proxy_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let text = "class              pfxpq\nsetup              pfxpq_setup\nlibrary            test\n\
+                    pd                 0.56-5 f009fd8d  extrt 1\ncreation           (none)\ninlets             c c c\n\
+                    outlets            c:float\nmethods            float\nsize               64\nheap_ctor          const 16\n\
+                    heap_msg           0\nclocks             0\nalloc_in_perform   no\nemits_from_perform no\n\
+                    variadic           none\n\
+                    proxy_inlets       1=pfxpq\\x20p:bang,float 2=pfxpq\\x20p:bang,float\n\
+                    sends              float=0:1 1:bang=0:1 1:float=none 2:bang=0:1 2:float=none\n";
+        std::fs::write(d.join("pfxpq.desc"), text).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxpq"]).expect("loads");
+    });
+    ext_class("pfxpq").expect("registered")
+}
+
+/// A message into a proxy inlet is a call of its proxy class's method, picked by Pd's rules from that class's methods
+/// ([`super::proxy_method`]: a float the float method, a bang the bang method, with an arm for the connected outlet),
+/// in both pd modes; a message the proxy class has no method for posts Pd's `no method for` line naming the proxy class;
+/// the inlet is a call inlet.
+#[test]
+fn a_message_into_a_proxy_inlet_calls_its_proxy_class_method() {
+    let c = proxy_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for (inlet, msg, m, nargs) in [(1, "3", 1, 1), (2, "bang", 0, 0), (1, "list 4", 1, 1)] {
+            let q = queue(&pt(&rig_of("pfxpq", "pfxpq", msg, inlet), mode))
+                .unwrap_or_else(|e| panic!("{} into {}: {}", msg, inlet, e));
+            let method = super::proxy_method(inlet, m);
+            assert_eq!(method, EXT_INLET_METHOD + ((m + 1) << 8) + inlet as u32);
+            assert_eq!(
+                ext_calls_of(&q),
+                vec![(method, vec![0])],
+                "{} into {}",
+                msg,
+                inlet
+            );
+            let (calls, out) = calls_and_prints(&q, echo);
+            assert_eq!(calls.len(), 1);
+            assert_eq!((calls[0].1, calls[0].2.len()), (method, nargs), "{}", msg);
+            assert_eq!(out.len(), 1, "{:?}", out);
+        }
+        let q = queue(&pt(&rig_of("pfxpq", "pfxpq", "foo 1", 2), mode)).expect("lowers");
+        assert!(ext_calls_of(&q).is_empty());
+        let (_, out) = calls_and_prints(&q, echo);
+        assert_eq!(out, vec!["@0 error: pfxpq p: no method for 'foo'"]);
+    }
+    let p = pt(&rig_of("pfxpq", "pfxpq", "3", 1), CompatMode::Libpd);
+    let n = &p.nodes[index_of(&p, "pfxpq")];
+    assert!(is_ext_call_inlet(n, 1) && is_ext_call_inlet(n, 2) && !is_ext_call_inlet(n, 3));
+    assert_eq!(c.inlet_records(), 2);
+}

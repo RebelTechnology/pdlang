@@ -31,7 +31,9 @@
 //!   `ft1`); a `floatinlet_new` inlet (`rdiv`'s right inlet) takes a float, or a list of one, as a write into the
 //!   object ([`EXT_INLET_METHOD`]: no method runs, nothing is sent) and drops any other message as Pd's `inlet_wrong`
 //!   does, and so does a unit's signal inlet whose scalar only the constructor knows (`<inlet>=ctor`: the write sets
-//!   the scalar the runtime fills the unconnected inlet with); any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
+//!   the scalar the runtime fills the unconnected inlet with); a proxy inlet (`inlet_new(.., proxy, 0, 0)`,
+//!   [`ExtClass::proxy`]) calls a method of its proxy's class, picked by the same rules from that class's methods
+//!   ([`EXT_PROXY_SHIFT`]); any other inlet is refused ([`PD_EXT_INLET_REFUSAL`]);
 //! * a call carries at most [`EXT_CALL_MAX_FLOATS`] (256) floats, the runtime's call buffer; a longer message is refused
 //!   naming the class ([`PD_EXT_LIST_REFUSAL`]);
 //! * a method sends at most once out of each outlet per call as far as the analyses of the arms count (a class that
@@ -136,13 +138,16 @@ pub(crate) fn is_pd_ext_target(p: &super::Patch, n: &Node) -> bool {
 }
 
 /// Does a message into inlet `inlet` of the C external box `n` reach something the queue calls: the main inlet, an
-/// inlet that forwards a selector (`peakamp~`'s `ft1`) or an inlet that takes a float into the object (`rdiv`'s right
-/// inlet)?
+/// inlet that forwards a selector (`peakamp~`'s `ft1`), an inlet that takes a float into the object (`rdiv`'s right
+/// inlet) or a proxy inlet (`pack2`'s)?
 pub(crate) fn is_ext_call_inlet(n: &Node, inlet: usize) -> bool {
     is_pd_ext_box(n)
         && (inlet == 0
-            || ext_class(&n.name)
-                .is_some_and(|c| forwarded_selector(c, inlet).is_some() || writes_float(c, inlet)))
+            || ext_class(&n.name).is_some_and(|c| {
+                forwarded_selector(c, inlet).is_some()
+                    || writes_float(c, inlet)
+                    || c.proxy(inlet).is_some()
+            }))
 }
 
 /// The method an inlet past the first forwards its message to (`inlet_new(.., &s_float, gensym("ft1"))`: `ft1`). An
@@ -275,7 +280,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     let mut v = Vec::new();
     let mut boxes: Vec<&Node> = p.nodes.iter().filter(|n| is_pd_lowered_box(n)).collect();
     boxes.sort_by_key(|n| n.index);
-    let mut classes: Vec<&str> = Vec::new();
+    let mut classes: Vec<String> = Vec::new();
     let (mut inlets, mut outlets) = (0usize, 0usize);
     for (k, n) in boxes.iter().enumerate() {
         // An ELSE `lb` / `loadbanger` the desugaring left as it is (`desugar::extload`): its own reason.
@@ -293,8 +298,14 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
             ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
         // The runtime's tables (`externals/extrt/extrt.c`) are global and hold one patch: the first box past a cap is
         // refused here instead of failing when the patch runs.
-        if !classes.contains(&n.name.as_str()) {
-            classes.push(n.name.as_str());
+        if !classes.contains(&n.name) {
+            classes.push(n.name.clone());
+            // a proxy class is a `class_new` of the box class's setup: an entry of the same table
+            classes.extend(
+                cls.proxy_classes()
+                    .iter()
+                    .map(|p| format!("{}\0{}", n.name, p)),
+            );
             if classes.len() > EXTRT_MAX_CLASSES {
                 return Err(cerr(
                     n,
@@ -309,7 +320,8 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
             ));
         }
         // `inlet_new` / `floatinlet_new` / `signalinlet_new` each take a table entry; the first inlet is the object's own
-        inlets += cls.inlets.len().saturating_sub(1);
+        // unless it is a proxy's
+        inlets += cls.inlet_records();
         if inlets > EXTRT_MAX_LETS {
             return Err(cerr(
                 n,
@@ -361,18 +373,33 @@ const SLOTS: [&str; 5] = ["bang", "float", "symbol", "list", "anything"];
 
 /// The runtime's index of a class method by selector: 0..=4 the slots, `5 + i` the `i`-th entry of the table.
 fn method_index(cls: &ExtClass, sel: &str) -> Option<u32> {
-    if !cls.methods.iter().any(|m| m == sel) {
+    index_in(&cls.methods, sel)
+}
+
+/// [`method_index`] in the method list `methods` (a class's, or a proxy class's).
+fn index_in(methods: &[String], sel: &str) -> Option<u32> {
+    if !methods.iter().any(|m| m == sel) {
         return None;
     }
     if let Some(s) = SLOTS.iter().position(|s| *s == sel) {
         return Some(s as u32);
     }
-    let i = cls
-        .methods
+    let i = methods
         .iter()
         .filter(|m| !SLOTS.contains(&m.as_str()))
         .position(|m| m == sel)?;
     Some(5 + i as u32)
+}
+
+/// The shift of a proxy method in a call's method: [`EXT_INLET_METHOD`] `+ ((m + 1) << EXT_PROXY_SHIFT) + k` calls
+/// method `m` (numbered as [`method_index`] numbers a class's) of the proxy inlet `k` forwards to, with every float of the
+/// call. Kept equal to `PDLANG_EXT_PROXY_SHIFT` in externals/extrt/extrt.c (docs/STATE-ABI.md); an inlet is below
+/// `1 << EXT_PROXY_SHIFT`, the runtime's inlet table holding fewer ([`EXTRT_MAX_LETS`]).
+pub(crate) const EXT_PROXY_SHIFT: u32 = 8;
+
+/// The call of method `m` of the proxy of inlet `inlet` ([`EXT_PROXY_SHIFT`]).
+pub(crate) fn proxy_method(inlet: usize, m: u32) -> u32 {
+    EXT_INLET_METHOD + ((m + 1) << EXT_PROXY_SHIFT) + inlet as u32
 }
 
 /// Is `msg` a float or a list of floats (`list` or `float` and floats after it, or floats alone)?
@@ -422,7 +449,24 @@ pub(crate) fn resolve_ext_msg(
     cls: &ExtClass,
     msg: &[QAtom],
 ) -> Result<Option<(u32, Vec<QV>)>, &'static str> {
-    let has = |s: &str| cls.methods.iter().any(|m| m == s);
+    resolve_in(
+        &cls.methods,
+        Some(cls.inlets.len()),
+        cls.sends_the_list_it_got(),
+        msg,
+    )
+}
+
+/// [`resolve_ext_msg`] against the method list `methods`. `obj_list` is the inlets of a patchable class, whose list
+/// with no method for it goes to Pd's `obj_list`; `None` for a proxy class, where such a list is refused. With
+/// `long_list`, a list of two or more floats into a `list` method is refused ([`PD_EXT_LONG_LIST_REFUSAL`]).
+fn resolve_in(
+    methods: &[String],
+    obj_list: Option<usize>,
+    long_list: bool,
+    msg: &[QAtom],
+) -> Result<Option<(u32, Vec<QV>)>, &'static str> {
+    let has = |s: &str| methods.iter().any(|m| m == s);
     let bang = || -> Result<Option<(u32, Vec<QV>)>, &'static str> {
         if has("bang") {
             Ok(Some((0, Vec::new())))
@@ -448,7 +492,7 @@ pub(crate) fn resolve_ext_msg(
     let list = |fs: Vec<QV>| -> Result<Option<(u32, Vec<QV>)>, &'static str> {
         if has("list") {
             // The outlet sends a list as long as this one, and the descriptor states the one-atom case only.
-            if fs.len() > 1 && cls.sends_the_list_it_got() {
+            if fs.len() > 1 && long_list {
                 return Err(PD_EXT_LONG_LIST_REFUSAL);
             }
             return Ok(Some((3, fs)));
@@ -459,7 +503,7 @@ pub(crate) fn resolve_ext_msg(
         if fs.len() == 1 && has("float") {
             return Ok(Some((1, fs)));
         }
-        if has("anything") || cls.inlets.len() > 1 {
+        if has("anything") || obj_list.is_none_or(|n| n > 1) {
             return Err(PD_EXT_MSG_REFUSAL);
         }
         // `obj_list`: the first atom goes to the float method, the rest to inlets a one-inlet class does not have.
@@ -484,7 +528,7 @@ pub(crate) fn resolve_ext_msg(
                 "list" => list(fs),
                 "bang" if fs.is_empty() => bang(),
                 "float" if fs.len() == 1 => float(fs[0].clone()),
-                s => match method_index(cls, s) {
+                s => match index_in(methods, s) {
                     Some(m) if !SLOTS.contains(&s) => Ok(Some((m, fs))),
                     // a selector of no method of a class with no `anything` method: `pd_defaultanything` posts
                     // `no method for` and changes nothing
@@ -519,6 +563,37 @@ impl<'a> QSim<'a> {
         }
         if inlet >= cls.inlets.len() {
             return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
+        }
+        // A proxy inlet forwards every message to its proxy, whose class answers it by Pd's rules as the box's class
+        // answers a message into its first inlet; a class whose outlet sends a list as long as the one it got keeps a
+        // list the proxy stores for its next one (`op`'s right operand), so a long list is refused there too.
+        if let Some(px) = cls.proxy(inlet) {
+            if BUSY.with(|b| b.borrow().contains(&node)) {
+                return Err(cerr(n, PD_EXT_REENTER_REFUSAL));
+            }
+            let long = cls.outlets.iter().any(|o| o.list_len() == Some(1));
+            let (m, args) =
+                match resolve_in(&px.methods, None, long, msg).map_err(|why| cerr(n, why))? {
+                    Some(m) => m,
+                    None => return self.push(out, no_method_qpost(&px.class, msg)),
+                };
+            if args.len() > EXT_CALL_MAX_FLOATS {
+                return Err(cerr(n, PD_EXT_LIST_REFUSAL));
+            }
+            let inst = *self
+                .ext_inst
+                .get(&node)
+                .ok_or_else(|| cerr(n, "an external box the plan does not hold (internal)"))?;
+            let arms = self.ext_arms(node, n, cls, depth)?;
+            return self.push(
+                out,
+                QStmt::ExtCall {
+                    inst,
+                    method: proxy_method(inlet, m),
+                    args,
+                    arms,
+                },
+            );
         }
         // A unit's methods hang on its main signal inlet (`avg~`'s `bang`, `bob~`'s `clear`); a float into a
         // `CLASS_MAINSIGNALIN` inlet is the unit's constant signal, which the lowering routes around the box, so only the
