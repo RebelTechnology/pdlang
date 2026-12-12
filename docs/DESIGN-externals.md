@@ -228,6 +228,7 @@ cyclone files; counts are source FILES that call the function, `class_new` = one
 | `clock_unset`, `clock_getlogicaltime`, `clock_gettimesince` | 0 | 2, 3, 1 | real: logical time only |
 | `signal_setmultiout` | 1 | 1 | real, one channel only (a call with `nchans != 1` is a generator refusal) |
 | `pd_float`, `pd_free`, `pd_error` self-sends | 0 | 24, 3, 41 | real when the target is a runtime object, which is the only kind an external can reach |
+| `obj_list` | 0 | 0 | real: Pd's list rule (`src/m_obj.c:296-315`), the one a patchable class with no `list` method takes; ELSE's `pluck~` calls it from its own |
 | `class_sethelpsymbol`, `class_setsavefn`, `class_setpropertiesfn`, `canvas_getcurrent`, `canvas_update_dsp`, `canvas_dirty` | 0 | 13, ... | stubs (no-ops; `canvas_getcurrent` returns a dummy) |
 | data: `s_float`, `s_signal`, `s_`, `s_list`, `s_bang`, `s_anything`, `s_symbol`, `pd_compatibilitylevel` (56) | 2, 1, 0, 0, 0, 0, 0, 1 | 50, 42, 13, 19, 13, 11, 2, 0 | real; `gensym("signal")` must return `&s_signal` (the prototype failed until it did) |
 

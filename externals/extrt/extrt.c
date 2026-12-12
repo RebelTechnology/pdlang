@@ -1240,16 +1240,26 @@ static void call_list(t_pd *x, t_symbol *s, int argc, t_atom *argv)
         if (argv->a_type == A_SYMBOL && c->slot[S_SYMBOL]) { call_symbol(x, argv->a_w.w_symbol); return; }
     }
     if (c->slot[S_ANY]) call_any(x, &s_list, argc, argv);
-    else if (c->patchable) {                                 /* obj_list: element k goes to inlet k */
-        t_object *o = (t_object *)x;
-        t_inlet *ip = o->ob_inlet;
-        t_atom *ap;
-        int count;
-        if (!argc) { call_any(x, &s_bang, 0, 0); return; }
-        for (count = argc - 1, ap = argv + 1; ip && count--; ap++, ip = ip->next)
-            inlet_recv(ip, ap->a_type == A_FLOAT ? &s_float : &s_symbol, 1, ap);
-        if (argv->a_type == A_FLOAT) call_float(x, argv->a_w.w_float); else call_symbol(x, argv->a_w.w_symbol);
-    } else call_any(x, &s_list, argc, argv);
+    else if (c->patchable) obj_list((t_object *)x, s, argc, argv);
+    else call_any(x, &s_list, argc, argv);
+}
+/* Pd's obj_list (src/m_obj.c:296-315), the default list rule of a patchable class and called by classes too: element k
+ * goes to inlet k, the first last, into the main inlet; an empty list is pd_emptylist's bang (src/m_class.c:315-320). */
+void obj_list(t_object *o, t_symbol *s, int argc, t_atom *argv)
+{
+    t_pd *x = &o->ob_pd;
+    t_inlet *ip = o->ob_inlet;
+    t_atom *ap;
+    int count;
+    (void)s;
+    if (!argc) {
+        if ((*x)->slot[S_BANG]) ((void (*)(t_pd *))(*x)->slot[S_BANG])(x);
+        else call_any(x, &s_bang, 0, 0);
+        return;
+    }
+    for (count = argc - 1, ap = argv + 1; ip && count--; ap++, ip = ip->next)
+        inlet_recv(ip, ap->a_type == A_FLOAT ? &s_float : &s_symbol, 1, ap);
+    if (argv->a_type == A_FLOAT) call_float(x, argv->a_w.w_float); else call_symbol(x, argv->a_w.w_symbol);
 }
 /* A t_inlet is not a t_pd here (no class word), but classes pass the inlet they made with inlet_new to pd_float to give a signal
  * inlet its scalar value (`pd_float((t_pd *)x->x_inlet, f)`, the idiom of cyclone's maximum~, scale~, ...): such a call is the

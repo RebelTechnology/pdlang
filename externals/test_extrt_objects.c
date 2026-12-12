@@ -17,7 +17,9 @@
  *  - the signal connections a class asks of g_canvas.h's linetraverser (ELSE's and cyclone's magic): each instance's
  *    `s` inlets of the kinds pdlang_ext_new got, none without kinds; m_imp.h's obj_findsignalscalar (the main inlet's
  *    float field, each signal inlet's scalar, signalinlet_new's value), and a float written into an unconnected signal
- *    inlet reaching that scalar, taken once by perform and set back to NaN.
+ *    inlet reaching that scalar, taken once by perform and set back to NaN;
+ *  - m_pd.h's obj_list, from a class's list method (ELSE's pluck~) and as the list rule of a class with none: an empty
+ *    list a bang, one atom a float into the main inlet, more atoms than inlets each into its inlet and the rest dropped.
  * Exit status 0 when every check holds. */
 #define EXTRT_DESCRIBE 1
 #include <stdio.h>
@@ -160,6 +162,33 @@ static void magic_setup(void)
     class_addmethod(magic_class, (t_method)magic_dsp, gensym("dsp"), A_CANT, 0);
 }
 
+/* ---- a class whose list method hands its list to obj_list (ELSE's pluck~), and one with no list method ---- */
+/* A float inlet and a symbol inlet after the main one; the main inlet's float and bang methods count what reaches them. */
+typedef struct { t_object x_obj; t_float x_f, x_a; t_symbol *x_s; int x_floats, x_bangs, x_lists; } t_olist;
+static t_class *olist_class, *olist2_class;
+static void olist_float(t_olist *x, t_float f) { x->x_f = f; x->x_floats++; }
+static void olist_bang(t_olist *x) { x->x_bangs++; }
+static void olist_list(t_olist *x, t_symbol *s, int ac, t_atom *av) { x->x_lists++; obj_list(&x->x_obj, s, ac, av); }
+static void *olist_new_of(t_class *c)
+{
+    t_olist *x = (t_olist *)pd_new(c);
+    floatinlet_new(&x->x_obj, &x->x_a);
+    symbolinlet_new(&x->x_obj, &x->x_s);
+    x->x_s = &s_;
+    return x;
+}
+static void *olist_new(void) { return olist_new_of(olist_class); }
+static void *olist2_new(void) { return olist_new_of(olist2_class); }
+static void olist_setup(void)
+{
+    olist_class = class_new(gensym("olist"), (t_newmethod)olist_new, 0, sizeof(t_olist), 0, 0);
+    class_addfloat(olist_class, (t_method)olist_float);
+    class_addbang(olist_class, (t_method)olist_bang);
+    class_addlist(olist_class, (t_method)olist_list);
+    olist2_class = class_new(gensym("olist2"), (t_newmethod)olist2_new, 0, sizeof(t_olist), 0, 0);
+    class_addfloat(olist2_class, (t_method)olist_float);
+}
+
 int main(void)
 {
     int k;
@@ -288,6 +317,40 @@ int main(void)
         x = (t_magic *)S.insts[k].obj;
         check(k >= 0 && pdlang_ext_dsp(k, vecs, 4) && !x->x_conn[0] && !x->x_conn[1] && !x->x_conn[2],
             "an instance made without inlet kinds has no connections");
+    }
+
+    /* obj_list: Pd's list rule, called by a class's list method and taken by a class with none */
+    start();
+    pdlang_ext_setup(olist_setup);
+    {
+        t_atom a[4];
+        t_olist *x;
+        k = pdlang_ext_new("olist", 0, 0, 0, 0);
+        x = (t_olist *)S.insts[k].obj;
+        check(k >= 0 && !pdlang_extrt_inert(0,k), "a class with a list method that calls obj_list, live");
+        nlines = 0;
+        check(pdlang_ext_send(k, 0, "list", 0, a) && x->x_lists == 1 && x->x_bangs == 1 && x->x_floats == 0 && nlines == 0,
+            "an empty list through obj_list is a bang");
+        SETFLOAT(&a[0], 3);
+        check(pdlang_ext_send(k, 0, "list", 1, a) && x->x_lists == 2 && x->x_floats == 1 && x->x_f == 3 && x->x_a == 0,
+            "one atom through obj_list is a float into the main inlet, the list method not called again");
+        SETFLOAT(&a[0], 4); SETFLOAT(&a[1], 5); SETSYMBOL(&a[2], gensym("q")); SETFLOAT(&a[3], 6);
+        nlines = 0;
+        check(pdlang_ext_send(k, 0, "list", 4, a) && x->x_f == 4 && x->x_a == 5 && x->x_s == gensym("q") && x->x_floats == 2
+            && nlines == 0, "more atoms than inlets: atom k into inlet k, the first into the main inlet, the rest dropped");
+        SETFLOAT(&a[0], 7); SETFLOAT(&a[1], 8);
+        obj_list(&x->x_obj, 0, 2, a);
+        check(x->x_f == 7 && x->x_a == 8 && x->x_lists == 3, "obj_list called directly does the same");
+
+        k = pdlang_ext_new("olist2", 0, 0, 0, 0);
+        x = (t_olist *)S.insts[k].obj;
+        SETFLOAT(&a[0], 1); SETFLOAT(&a[1], 2);
+        check(pdlang_ext_send(k, 0, "list", 2, a) && x->x_f == 1 && x->x_a == 2,
+            "a class with no list method takes a list by the same rule");
+        nlines = 0;
+        pdlang_ext_send(k, 0, "list", 0, a);
+        check(nlines == 1 && !strcmp(lines[0], "error: olist2: no method for 'bang'"),
+            "an empty list into a class with no bang method is refused as a bang, as Pd's pd_emptylist does");
     }
 
     printf("test_extrt_objects: %d checks, %d failures\n", checks, fails);
