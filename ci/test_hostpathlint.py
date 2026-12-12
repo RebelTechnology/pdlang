@@ -22,7 +22,10 @@ LOCAL = "/" + "local" + HOME
 USERS = "/" + "Users"
 
 CLEAN = {
-    "docs/a.md": f"a path such as {HOME}/u, {'/a' + HOME}/u/x or {HOME}/... works\n",
+    "docs/a.md": (
+        f"a path such as {HOME}/u, {'/a' + HOME}/u/x or {HOME}/... works\n"
+        f"cd \"{HOME}/u\" '{HOME}/u' `{HOME}/u` {HOME}/... {USERS}/u\t{HOME}/u\n"
+    ),
     "ci/run.sh": "#!/bin/sh\necho /inputs/hvcc\n",
     ".git": f"gitdir: {LOCAL}/someone/repo/.git/worktrees/x\n",
     "target/debug/x.txt": f"{HOME}/someone/x\n",
@@ -32,9 +35,17 @@ BINARY = ("tests/data.bin", f"\0{HOME}/someone/x".encode())
 
 # (file, text appended, the line the finding names, the path printed)
 PLANTED = [
-    ("docs/a.md", f"see {HOME}/user/x\n", 2, f"{HOME}/user/"),
+    ("docs/a.md", f"see {HOME}/user/x\n", 3, f"{HOME}/user/"),
     ("ci/run.sh", f"W={LOCAL}/a/b\n", 3, f"{LOCAL}/a"),
     ("harness/h.py", f"P = '{USERS}/someone/x'\n", 1, f"{USERS}/someone/"),
+    # A name with no slash after it: at the line end, before a quote, a backquote or whitespace.
+    ("ci/run.sh", f"cd {HOME}/somebody\n", 3, f"{HOME}/somebody"),
+    ("harness/h.py", f'P = "{HOME}/somebody"\n', 1, f"{HOME}/somebody"),
+    ("harness/h.py", f"P = '{USERS}/somebody'\n", 1, f"{USERS}/somebody"),
+    ("docs/b.md", f"run `ls {HOME}/somebody`\n", 1, f"{HOME}/somebody"),
+    ("docs/b.md", f"in {USERS}/somebody now\n", 1, f"{USERS}/somebody"),
+    ("docs/b.md", f"in {HOME}/somebody\tnow\n", 1, f"{HOME}/somebody"),
+    ("docs/b.md", f"from {USERS}/somebody\n", 1, f"{USERS}/somebody"),
 ]
 
 
