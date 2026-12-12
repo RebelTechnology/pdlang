@@ -1139,15 +1139,17 @@ pub fn recv_names(p: &Patch) -> HashSet<String> {
 /// names are known owns the receives of those names. A name a pd-mode message box's constant `send NAME` message
 /// names ([`pd_send_msg_names`]) is no sender here, so a receive of it keeps its host entry under a rule that exposes
 /// it; [`RtReach`] counts it, which keeps the receive under a listed rule and makes it an in-patch bus of the
-/// run-time queue.
+/// run-time queue. An `s` with a connected right inlet leaves "no sender" unproven: in hvcc mode, which rejects that
+/// wire (HA05), the patch has no plain host receivers at all; in the pd modes a receive WITH a sender is still returned.
 fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
-    if send_right_inlet(p) {
+    let named_at_run_time = send_right_inlet(p);
+    if named_at_run_time && !p.compat.follows_pd() {
         return Vec::new();
     }
     // A pd-mode `list store` whose `send` names are known before the run proves the other receives unsent; the
     // receives of its names are its own and no host receivers.
     let ls_known = pd_list_store_sends_known_q(p);
-    let mut unproven = runtime_named_sender(p) && ls_known.is_none();
+    let mut unproven = named_at_run_time || (runtime_named_sender(p) && ls_known.is_none());
     let ls_names = ls_known.unwrap_or_default();
     let mut senders: HashSet<String> = HashSet::new();
     for n in &p.nodes {

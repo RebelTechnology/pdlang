@@ -4,6 +4,7 @@
 
 use super::hvcc_test::parse_patch_file;
 use super::*;
+use crate::pdparse::CompatMode;
 
 fn pp(text: &str) -> Patch {
     parse_patch_file("t.pd", &format!("#N canvas 0 0 100 100 10;\n{}", text)).expect("parses")
@@ -89,6 +90,54 @@ fn a_send_with_a_connected_right_inlet_stays_refused() {
     assert!(plain_host_recvs_all(&pp(t)).is_empty());
     let e = build(t).unwrap_err();
     assert!(e.contains("right inlet of a control send"), "{}", e);
+}
+
+/// `[r pin] -> [metro 100] -> [symbol foo( -> [t b s]` into a nameless `[s]` (right outlet its name, left a bang),
+/// `[r foo] -> [print bus]`, `[loadbang] -> [1( -> [s pin]`, and `[r q] -> [print q]`, whose `[s q]` only a message
+/// box nothing triggers feeds.
+const NAMELESS_S: &str = "#X obj 0 0 r pin;\n#X obj 0 0 metro 100;\n#X msg 0 0 symbol foo;\n#X obj 0 0 t b s;\n\
+     #X obj 0 0 s;\n#X obj 0 0 r foo;\n#X obj 0 0 print bus;\n#X obj 0 0 loadbang;\n#X msg 0 0 1;\n#X obj 0 0 s pin;\n\
+     #X msg 0 0 2;\n#X obj 0 0 s q;\n#X obj 0 0 r q;\n#X obj 0 0 print q;\n\
+     #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n#X connect 3 0 4 0;\n#X connect 3 1 4 1;\n\
+     #X connect 5 0 6 0;\n#X connect 7 0 8 0;\n#X connect 8 0 9 0;\n#X connect 10 0 11 0;\n#X connect 12 0 13 0;\n";
+
+/// In libpd and pdlang mode a nameless `[s]` leaves "no sender" unproven, so `[r foo]`, which only it can reach, is no
+/// host receiver; the receives WITH an in-patch sender (`pin`, `q`) still are, under every receive rule that exposes
+/// them, and the queue gives each a host target. hvcc mode rejects the wire into the `s`'s right inlet (HA05): no host
+/// receivers there, so the queue refuses the patch's receives as runtime input.
+#[test]
+fn a_nameless_send_keeps_the_sent_receives_host_receivers_in_the_pd_modes() {
+    let sent = vec![(0, "pin".to_string(), true), (12, "q".to_string(), true)];
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        let mut p = pp(NAMELESS_S);
+        p.compat = mode;
+        for rule in [None, Some(vec!["pin".to_string(), "q".to_string()])] {
+            let all = super::with_host_receives(rule.clone(), || plain_host_recvs_all(&p));
+            assert_eq!(all, sent, "{:?} {:?}", mode, rule);
+        }
+        let only_pin =
+            super::with_host_receives(Some(vec!["pin".to_string()]), || plain_host_recvs_all(&p));
+        assert_eq!(only_pin, sent[..1], "{:?}", mode);
+        let plan = ControlPlan::build(&desugar_gui(&p))
+            .unwrap()
+            .expect("a plan");
+        let q = plan.queue.expect("a queue plan");
+        assert!(
+            host_targets(&q, "pin") > 0 && host_targets(&q, "q") > 0,
+            "{:?}",
+            mode
+        );
+        assert_eq!(host_targets(&q, "foo"), 0, "{:?}", mode);
+    }
+    let mut p = pp(NAMELESS_S);
+    p.compat = CompatMode::Hvcc;
+    assert!(plain_host_recvs_all(&p).is_empty());
+    let e = ControlPlan::build(&desugar_gui(&p)).unwrap_err();
+    assert!(
+        e.contains("host / runtime input is outside the run-time control queue"),
+        "{}",
+        e
+    );
 }
 
 /// A `;` remote send is not lowered on the queue, so a receive whose sender is a `;` part stays on the static schedule: no
