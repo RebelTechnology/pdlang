@@ -227,6 +227,9 @@ pub(in crate::lower) struct UnitInst {
     /// numbered by the position of their box among all the patch's external boxes in node order, the order
     /// `pdlang_init` creates them in and the number a queue `ExtCall` of the same box carries.
     pub(in crate::lower) ext_inst: Option<usize>,
+    /// Per output of a C external's unit, the input (of its own) whose buffer is the output's, as Pd's DSP sort hands
+    /// vectors out ([`ext::out_vecs`]); `None` for a buffer of its own. Empty for every other unit.
+    pub(in crate::lower) out_vecs: Vec<Option<usize>>,
     /// The inner graph of a reblocked canvas ([`UnitBody::Region`]), `None` for every other unit.
     pub(in crate::lower) region: Option<region::Body>,
     /// A [`UnitBody::Tail`] unit's table points past the block (`subtab::tail_points`), empty for every other unit.
@@ -558,6 +561,7 @@ pub(in crate::lower) fn build_plan(
             in_base: n_in,
             out_base: n_out,
             ext_inst: None,
+            out_vecs: Vec::new(),
             region,
             tail: match (class.body, nd) {
                 (UnitBody::Tail(_), Some(b)) => subtab::tail_points(b),
@@ -583,6 +587,7 @@ pub(in crate::lower) fn build_plan(
                         .position(|b| b.node == u.node)
                         .ok_or_else(|| format!("node {} is not an external box", u.node))?,
                 );
+                u.out_vecs = ext::out_vecs(patch, u.node, u.class.n_in, u.class.n_out);
             }
         }
     }
@@ -1015,6 +1020,7 @@ fn inner_plan(
             in_base: n_in,
             out_base: n_out,
             ext_inst: None,
+            out_vecs: Vec::new(),
             region: None,
             tail: Vec::new(),
             gate_tap: None,
@@ -1072,7 +1078,11 @@ pub(in crate::lower) fn alloc_bufs<'ctx>(
             dl.unit_in.push(one(format!("unit{}_in{}", k, e)));
         }
         for p in 0..u.class.n_out {
-            dl.unit_out.push(one(format!("unit{}_out{}", k, p)));
+            let buf = match u.out_vecs.get(p).copied().flatten() {
+                Some(e) => dl.unit_in[u.in_base + e],
+                None => one(format!("unit{}_out{}", k, p)),
+            };
+            dl.unit_out.push(buf);
         }
     }
     for t in 0..plan.n_taps {

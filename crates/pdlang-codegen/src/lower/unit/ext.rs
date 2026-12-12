@@ -403,6 +403,19 @@ pub(in crate::lower) fn emit_perform<'ctx>(
     if let (Some(q), Some(a)) = (q, now) {
         set_systime(module, builder, blk, &q.lay, a);
     }
+    // The runtime reads and writes the unit's vectors, ctx words, through the pointers `pdlang_ext_dsp` gave it, none
+    // of them based on this call's `noalias` ctx (abi.rs `mark_process_aliasing`): to LLVM the call leaves every ctx
+    // word as it was, and it would forward a value stored into an input past the call to a read of the output that
+    // re-inhabits that input (`out_vecs`). A volatile store of the ctx pointer captures it before the call, so the
+    // call may read and write any ctx word.
+    if func.get_nth_param(0).is_some() {
+        let esc = entry_alloca(builder, ptr, "ext.ctx_esc");
+        builder
+            .build_store(esc, pctx)
+            .unwrap()
+            .set_volatile(true)
+            .unwrap();
+    }
     builder
         .build_call(
             f,
@@ -878,6 +891,70 @@ pub(in crate::lower) fn emit_init<'ctx>(
             .unwrap();
     }
     Ok(())
+}
+
+/// Per signal outlet of the external unit `node` (`n_in` signal inlets, `n_out` signal outlets), the inlet whose vector
+/// the outlet's vector is, as Pd's DSP sort hands them out; `None` for an outlet with a vector of its own
+/// (docs/DESIGN-externals.md 2.5). `ugen_doit` (src/d_ugen.c at f009fd8d, lines 917-941) frees each input signal of the
+/// box whose last reference this box holds onto its size's free list, in inlet order, before it makes the outputs
+/// (lines 942-960, or the class's `dsp` through `signal_setmultiout`, lines 596-601, in outlet order in the classes
+/// lowered), and `signal_new` (lines 511-534) pops that LIFO list: outlet 0 gets the last input freed, outlet 1 the one
+/// before. An external whose `perform` writes an output before it reads an input then reads what it wrote (ELSE's `mix~`
+/// clears its outputs first, `xselect2.mc~` adds into its output).
+///
+/// The inputs freed here are those of [`freed_here`]. An outlet past them gets a vector another box freed earlier in
+/// Pd, holding that box's last block, which is not modelled: it has a vector of its own.
+pub(in crate::lower) fn out_vecs(
+    patch: &Patch,
+    node: usize,
+    n_in: usize,
+    n_out: usize,
+) -> Vec<Option<usize>> {
+    let freed: Vec<usize> = (0..n_in).filter(|&e| freed_here(patch, node, e)).collect();
+    (0..n_out)
+        .map(|p| freed.len().checked_sub(p + 1).map(|i| freed[i]))
+        .collect()
+}
+
+/// Is the input signal of `node`'s signal inlet `inlet` one Pd frees at `node` (`signal_dereference` taking its count of
+/// references to 0)? That is an inlet no signal reaches (Pd fills a fresh signal from the inlet's scalar, lines
+/// 889-915: no lowered class asks for `CLASS_NOPROMOTESIG`), one two or more signals reach (their sum is a fresh signal,
+/// lines 1009-1036), and one a single signal outlet reaches when that outlet has no other connection. A signal through
+/// a sub-patch's `inlet~` or `outlet~` is borrowed (src/g_io.c at f009fd8d, lines 172-180 and 571-581), and Pd frees it
+/// only after the outputs are made: not freed here. An outlet with several connections is freed at its last consumer in
+/// Pd's DSP order, which is not modelled: not freed here. Neither is the copy a switched or reblocked canvas's `outlet~`
+/// makes, which Pd frees at its consumer.
+fn freed_here(patch: &Patch, node: usize, inlet: usize) -> bool {
+    let signal_src = |e: &&Edge| {
+        patch.node(e.src_node).is_some_and(|s| {
+            sig_src_node(s)
+                && lowered_class(patch, &s.name)
+                    .is_none_or(|c| c.outlets.get(e.src_outlet) == Some(&Let::Signal))
+        })
+    };
+    let into: Vec<&Edge> = patch
+        .edges
+        .iter()
+        .filter(|e| e.dst_node == node && e.dst_inlet == inlet)
+        .filter(signal_src)
+        .collect();
+    let [e] = into.as_slice() else {
+        return true;
+    };
+    let borrowed = patch.node(e.src_node).is_some_and(|s| {
+        [
+            pdlang_front::pdparse::SIG_LET_IN,
+            pdlang_front::pdparse::SIG_LET_OUT,
+            pdlang_front::pdparse::SIG_LET_ZERO,
+        ]
+        .contains(&s.name.as_str())
+    });
+    let fanout = patch
+        .edges
+        .iter()
+        .filter(|o| o.src_node == e.src_node && o.src_outlet == e.src_outlet)
+        .count();
+    !borrowed && fanout == 1
 }
 
 #[cfg(test)]
@@ -2448,5 +2525,92 @@ mod tests {
         for s in ["clock_take", "clock_fire_f", "set_systime"] {
             assert!(!ir.contains(s), "{}", s);
         }
+    }
+
+    /// Three `osc~` (nodes 0-2), a `pfxcsvf~` (node 3: three signal inlets, four outlets) and a `dac~` (node 4), with
+    /// `wires` as `(source node, source outlet, sink node, sink inlet)`.
+    fn csvf(wires: &[(usize, usize, usize, usize)]) -> String {
+        let mut s = String::from(
+            "#N canvas 0 0 450 300 12;\n#X obj 0 0 osc~ 220;\n#X obj 0 30 osc~ 3;\n#X obj 0 60 osc~ 0.5;\n\
+             #X obj 0 90 pfxcsvf~;\n#X obj 0 120 dac~;\n",
+        );
+        for (a, b, c, d) in wires {
+            s.push_str(&format!("#X connect {} {} {} {};\n", a, b, c, d));
+        }
+        s
+    }
+
+    /// An output's vector is that of an input Pd frees at the unit, the last freed first, as `ugen_doit` hands them out
+    /// (`out_vecs`): with each of the three inlets fed by an outlet of no other connection, `pdlang_ext_dsp` gets
+    /// inlets 2, 1 and 0's vectors for outlets 0, 1 and 2, and outlet 3 one of its own. An inlet no signal reaches and
+    /// one two signals reach are freed there; one fed by an outlet with another connection, or by a sub-patch's
+    /// `inlet~`, is not.
+    #[test]
+    fn a_units_outputs_reinhabit_the_inputs_pd_frees_at_it_last_freed_first() {
+        let direct = [
+            (0, 0, 3, 0),
+            (1, 0, 3, 1),
+            (2, 0, 3, 2),
+            (3, 0, 4, 0),
+            (3, 3, 4, 1),
+        ];
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ir = module_text(&csvf(&direct), mode).expect("lowers");
+            let init = function(&ir, "pdlang_init_blocks");
+            let vecs: Vec<&str> = init
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("store ptr %unit0_"))
+                .map(|l| l.split(',').next().unwrap())
+                .collect();
+            assert_eq!(
+                vecs,
+                ["in0", "in1", "in2", "in2", "in1", "in0", "out3"],
+                "{}",
+                init
+            );
+            // the ctx escapes right before the perform, which may write the input vectors it shares with its outputs
+            let process = function(&ir, "pdlang_process");
+            let lines: Vec<&str> = process.lines().map(str::trim).collect();
+            let at = lines
+                .iter()
+                .position(|l| l.contains("@pdlang_ext_perform("))
+                .expect("a perform");
+            assert!(
+                lines[..at]
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .any(|l| l.starts_with("store volatile ptr %ctx, ptr %ext.ctx_esc")),
+                "{}",
+                process
+            );
+        }
+        let shape = |wires: &[(usize, usize, usize, usize)], let_in: Option<usize>| {
+            fixtures();
+            let mut p = pdparse::parse_patch(&csvf(wires)).expect("parses");
+            p.compat = CompatMode::Libpd;
+            if let Some(n) = let_in {
+                p.nodes[n].name = pdlang_front::pdparse::SIG_LET_IN.to_string();
+            }
+            out_vecs(&p, 3, 3, 2)
+        };
+        assert_eq!(shape(&direct, None), [Some(2), Some(1)]);
+        // node 1 also feeds the `dac~`: Pd frees it at its last consumer, which is not modelled
+        let fanout = [(0, 0, 3, 0), (1, 0, 3, 1), (1, 0, 4, 0), (2, 0, 3, 2)];
+        assert_eq!(shape(&fanout, None), [Some(2), Some(0)]);
+        // inlet 0 unconnected, inlet 1 the sum of two signals, inlet 2 from an outlet with another connection
+        let mixed = [(0, 0, 3, 1), (1, 0, 3, 1), (2, 0, 3, 2), (2, 0, 4, 0)];
+        assert_eq!(shape(&mixed, None), [Some(1), Some(0)]);
+        // a sub-patch's `inlet~` gives a borrowed signal
+        assert_eq!(shape(&direct, Some(1)), [Some(2), Some(0)]);
+        // inlets 1 and 2 not freed: outlet 1 gets a vector of its own
+        let one = [
+            (0, 0, 3, 0),
+            (1, 0, 3, 1),
+            (1, 0, 4, 0),
+            (2, 0, 3, 2),
+            (2, 0, 4, 1),
+        ];
+        assert_eq!(shape(&one, None), [Some(0), None]);
     }
 }
