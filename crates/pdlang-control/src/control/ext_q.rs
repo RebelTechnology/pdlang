@@ -38,7 +38,8 @@
 //!   sends more is not lowered);
 //! * a float or a list of floats into a main signal inlet made by `CLASS_MAINSIGNALIN` that the lowering did not make
 //!   the inlet's constant signal (beside a signal connection, or from a message box that also calls a method) is
-//!   refused ([`PD_EXT_UNIT_FLOAT_REFUSAL`]).
+//!   refused ([`PD_EXT_UNIT_FLOAT_REFUSAL`]), unless that inlet's scalar is the constructor's (`0=ctor`, ELSE's
+//!   `pluck~`): there every message is a call, which the runtime dispatches as Pd does.
 //!
 //! A message with no method for it (a bang into a class with no bang, list or anything method, `clear` into a class
 //! with no `clear` and no `anything` method, a float into a class with no float, list or anything method) changes
@@ -538,9 +539,13 @@ impl<'a> QSim<'a> {
         // only where every message into the inlet is one, so this one comes beside a signal connection or from a message
         // box that also calls a method. A main inlet declared by a `signal` method has no scalar: the float goes on to
         // the list method or to the `no method for 'float'` post (`pd_defaultfloat`), and so it does into a mixed class.
+        // A main inlet whose scalar is the constructor's (`0=ctor`) takes every message as a call (`is_call_edge`): the
+        // runtime's dispatch is Pd's, a float setting the `CLASS_MAINSIGNALIN` field it fills the inlet from and a list
+        // reaching the list method or `obj_list`.
         let has = |m: &str| cls.methods.iter().any(|x| x == m);
         if inlet == 0
             && sig_main
+            && !cls.ctor_scalar(0)
             && !cls.is_mixed()
             && !has("float")
             && !has("signal")
@@ -1442,6 +1447,57 @@ mod unit_call_tests {
             "{}",
             e
         );
+    }
+
+    /// A unit whose main signal inlet's scalar is the constructor's (`0=ctor`) with a `list` method and no `float` or
+    /// `signal` one (the shape of ELSE's `pluck~`): the fixture `pfxctor~` with that inlet and method line, loaded as
+    /// `--ext-path` loads it, under a name no other test uses.
+    fn ctor_main_unit() -> &'static ExtClass {
+        static DONE: std::sync::Once = std::sync::Once::new();
+        DONE.call_once(|| {
+            let fx = concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../harness/testdata/extpath/fixtures/pfxctor~.desc"
+            );
+            let text = std::fs::read_to_string(fx)
+                .expect("the fixture")
+                .replace("pfxctor", "pfxmctor")
+                .replace(
+                    "methods            signal dsp(!)",
+                    "methods            list dsp(!) clear()",
+                )
+                .replace(
+                    "inlet_scalars      1=arg0:0 2=ctor",
+                    "inlet_scalars      0=ctor 1=ctor 2=ctor",
+                );
+            let d = std::env::temp_dir().join(format!("pdlang_ext_q_mctor_{}", std::process::id()));
+            std::fs::create_dir_all(&d).expect("temp dir");
+            std::fs::write(d.join("pfxmctor~.desc"), text).expect("write");
+            ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxmctor~"])
+                .expect("loads");
+        });
+        ext_class("pfxmctor~").expect("loaded")
+    }
+
+    #[test]
+    fn a_float_or_a_list_into_a_ctor_scalar_main_inlet_beside_a_signal_is_a_call_of_the_list_method(
+    ) {
+        let cls = ctor_main_unit();
+        assert!(cls.ctor_scalar(0) && cls.is_unit() && !cls.is_mixed());
+        let list = method_index(cls, "list").expect("a method");
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            for (msg, n) in [("0.5", 1), ("1 2", 2), ("list 3", 1)] {
+                let calls: Vec<(u32, usize)> = stmts(&patch("pfxmctor~", msg, mode))
+                    .expect("lowers")
+                    .into_iter()
+                    .filter_map(|s| match s {
+                        QStmt::ExtCall { method, args, .. } => Some((method, args.len())),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(calls, vec![(list, n)], "{}", msg);
+            }
+        }
     }
 
     #[test]
