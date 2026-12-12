@@ -42,9 +42,10 @@
 //!   id, initially the symbol `symbol` (`pack_new`); `pack_float` / `pack_symbol` / `obj_list` / `pack_anything`
 //!   into the left inlet, a float or symbol inlet for each other slot; the output is the list of the slots (with the
 //!   `list` selector when the first slot is a symbol; one symbol slot is `symbol x`).
-//! * a message box's `$k` ([`pd_dollar_args`]): argument k of a symbol message or of a message holding a run-time
-//!   symbol, its selector dropped (`message_symbol` / `message_list`, src/g_text.c), so `$1` of `symbol x` is `x`
-//!   and `[$1 ...(` makes the symbol the next message's selector; a bang names no atom (`message_bang`).
+//! * a message box's `$k` ([`pd_dollar_args`]): argument k of a message led by a selector, constant or run-time,
+//!   the selector dropped (`message_symbol` / `message_list` / `message_anything`, src/g_text.c), so `$1` of
+//!   `symbol x` is `x`, of `foo 7` is `7`, and `[$1 ...(` makes the symbol the next message's selector; a bang
+//!   names no atom (`message_bang`).
 //! * `print`: the id's string as a `type 2` atom (the IR reads it from the table).
 //! * passed on unchanged by a `spigot` (`__if`), a `send` and the case outlets of a `sel`.
 //! * `makefilename` (symvals/makefilename.rs): `%s` of an id from a finite set is a lookup of the formatted
@@ -77,6 +78,10 @@ mod symvals_tests;
 #[cfg(test)]
 #[path = "escq_tests.rs"]
 mod escq_tests;
+
+#[cfg(test)]
+#[path = "seldollar_tests.rs"]
+mod seldollar_tests;
 
 #[cfg(test)]
 #[path = "packarg_tests.rs"]
@@ -552,17 +557,15 @@ fn pd_symatom_in(msg: &[QAtom]) -> Result<AtomIn, &'static str> {
     })
 }
 
-/// The atoms a pd-mode message box's `$k` names (module doc): `message_symbol` / `message_list` (src/g_text.c) pass
-/// `binbuf_eval` a symbol message's argument, and a list's or another selector's atoms without the selector (its
-/// anything method is `message_list`), and `message_bang` passes none. The selector is dropped for a `symbol` or
-/// `list` message and for any message holding a run-time symbol; any other message keeps hvcc's indexing of its
-/// atoms (equal to Pd's for a float and a list of floats).
+/// The atoms a pd-mode message box's `$k` names (module doc): `message_symbol` / `message_list` /
+/// `message_anything` (src/g_text.c) pass `binbuf_eval` a symbol message's argument, and a list's or another
+/// selector's atoms without the selector, and `message_bang` passes none. A message led by a symbol, constant or
+/// run-time, is a selector and its arguments, so that symbol is dropped; a float or a list led by a float keeps its
+/// atoms.
 pub(super) fn pd_dollar_args(msg: &[QAtom]) -> &[QAtom] {
-    let has_id = msg.iter().any(|a| matches!(a, QAtom::Id(_)));
     match msg {
         [QAtom::Bang] => &[],
-        [QAtom::Sym(s), rest @ ..] if s == "symbol" || s == "list" => rest,
-        [QAtom::Sym(_) | QAtom::Id(_), rest @ ..] if has_id => rest,
+        [QAtom::Sym(_) | QAtom::Id(_), rest @ ..] => rest,
         _ => msg,
     }
 }
