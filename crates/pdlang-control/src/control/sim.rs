@@ -849,15 +849,7 @@ impl<'a> Sim<'a> {
         } else {
             f0
         };
-        let mut r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
-        // Pd's `int` is a C `(int)` cast, which has no negative zero: the truncation toward zero of a fraction
-        // between -1 and 0 is +0. The expansion's `ceil` gives -0 (hvcc's own result, kept in hvcc mode).
-        if matches!(op, UnOp::Floor | UnOp::Ceil)
-            && self.patch.compat.follows_pd()
-            && self.in_lifted(n.index)
-        {
-            r += 0.0;
-        }
+        let r = unop_eval(op, x).map_err(|e| cerr(n, &e))?;
         self.emit(n.index, 0, &[MAtom::F(r)], cur, ops, depth)
     }
 
