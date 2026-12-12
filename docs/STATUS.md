@@ -380,7 +380,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A message box's `$0` is Pd's 0: `[$0 7(`, `[symbol $0-x(`, a `;` receiver `$0-r`, static and run-time; `$0-$1` run-time from a bounded argument | PASS |
 | A message box's literal-`$` symbol (libpd / pdlang, `[symbol \\\$0-q(`): Pd's plain `$0-q`, its print, a `sel` case and a nameless `[s]`'s bus | PASS |
 | Escapes as Pd's binbuf reads them (libpd / pdlang): a `makefilename` format with `\ ` beside `\;` / `\,`, a `[symbol x\\\,y]` argument | PASS |
-| A message-box symbol with an escaped space, `;` or `,` (libpd / pdlang, `[symbol x\ y(`, `[symbol a\\\;b(`, `[symbol foo\;bar(`): one atom, no `;` send, static and run-time | PASS |
+| A message-box symbol with an escaped space, `;` or `,` (libpd / pdlang, `[symbol x\ y(`, `[symbol a\\\;b(`, `[symbol foo\;bar(`): one atom, no `;` send, in a `,`-sequenced box too, static, timed and run-time | PASS |
 | An empty message box (libpd / pdlang): any message into it sends and posts nothing, static and run-time | PASS |
 | A message box's `$k` past its incoming message (libpd / pdlang): Pd's out-of-range error post and 0, static and run-time | PASS |
 | A bang into a message box with a `$k` (libpd / pdlang): no atoms, Pd's out-of-range post and 0, static, timed and run-time | PASS |
@@ -469,6 +469,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A C external that asks for its signal connections (ELSE's magic: `sine~` `saw~` `lowpass~`) through the externals runtime's `m_imp.h` / `g_canvas.h` | PASS |
 | ELSE's `pluck~` (libpd / pdlang): an audio trigger, a float or list trigger, `midi`, `clear`, exact + trace vs libpd | PASS |
 | ELSE's `pluck~` with `-in` | refused |
+| A C external's output vector re-inhabits its own freed input's, as Pd's `ugen_doit` hands them out (ELSE's `mix~` `rotate.mc~` `xselect2.mc~`) | PASS |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
