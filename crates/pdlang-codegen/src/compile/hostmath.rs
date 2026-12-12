@@ -33,13 +33,13 @@ pub const HOST_MATHS: [&str; 24] = [
 ];
 
 /// The functions of [`HOST_MATHS`] that have an LLVM intrinsic (`llvm.<name>.f32` / `.f64`).
-pub const HOST_INTRINSICS: [&str; 16] = [
+pub(crate) const HOST_INTRINSICS: [&str; 16] = [
     "exp", "exp2", "log", "log2", "log10", "pow", "sin", "cos", "tan", "asin", "acos", "atan",
     "atan2", "sinh", "cosh", "tanh",
 ];
 
 /// The prefix of every import's name.
-pub const HOST_PREFIX: &str = "pdlang_";
+pub(crate) const HOST_PREFIX: &str = "pdlang_";
 
 /// The functions of [`HOST_MATHS`] that take two arguments.
 const BINARY: [&str; 2] = ["pow", "atan2"];
@@ -78,7 +78,7 @@ fn libm_of(name: &str) -> Option<(&'static str, bool)> {
 
 /// The import a call to `name` becomes (`expf` -> `pdlang_expf`), or `None` when `name` is not
 /// a transcendental libm function or intrinsic.
-pub fn host_name(name: &str) -> Option<String> {
+pub(crate) fn host_name(name: &str) -> Option<String> {
     let (base, single) = libm_of(name)?;
     Some(format!(
         "{}{}{}",
@@ -161,7 +161,7 @@ fn calls_to(module: &Module, f: FunctionValue) -> usize {
 /// Make every transcendental maths call of `module` a call to its host import (the module doc);
 /// returns how many calls were retargeted. A declaration whose type is not the libm signature is
 /// left alone; nothing else in the module changes.
-pub fn import_host_maths(module: &Module) -> usize {
+pub(crate) fn import_host_maths(module: &Module) -> usize {
     let decls: Vec<_> = module
         .get_functions()
         .filter(|f| f.count_basic_blocks() == 0)

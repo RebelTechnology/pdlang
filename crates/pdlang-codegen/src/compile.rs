@@ -425,7 +425,7 @@ const MINMAX_INTRINSICS: [&str; 2] = ["llvm.maxnum.f32", "llvm.minnum.f32"];
 /// LLVM may lower the call to a compare and select where the target has no max / min instruction
 /// (Cortex-M4F's FPv4-SP), instead of a libm `fmaxf` / `fminf` call; the result differs only when
 /// an operand is NaN. Nothing else in the module changes.
-pub fn mark_minmax_nnan(module: &Module) -> usize {
+pub(crate) fn mark_minmax_nnan(module: &Module) -> usize {
     let mut marked = 0;
     for f in module.get_functions() {
         for bb in f.get_basic_blocks() {
@@ -889,7 +889,7 @@ fn write_object_scoped(
 
 /// Whether `module` declares a `pdlang_ext_*` function: a patch with C externals, whose `pdlang_init` starts the
 /// runtime. The module's own definitions of that prefix (`pdlang_ext_failed`, ...) do not count.
-pub fn imports_extrt(module: &Module) -> bool {
+pub(crate) fn imports_extrt(module: &Module) -> bool {
     module.get_functions().any(|f| {
         f.as_global_value().is_declaration() && f.get_name().to_bytes().starts_with(b"pdlang_ext_")
     })
@@ -904,7 +904,7 @@ pub fn imports_extrt(module: &Module) -> bool {
 /// ([`group_runtime`]). The runtime is linked after the mid-end, so every object of one pdlang carries the same
 /// definitions: no pass removes, merges or inlines its parts into the patch's code. Objects of two ABI versions
 /// carry groups of two names that both define `gensym`, and their link fails on the duplicate.
-pub fn with_extrt<'ctx>(
+pub(crate) fn with_extrt<'ctx>(
     module: &Module<'ctx>,
     tm: &TargetMachine,
 ) -> Result<Option<Module<'ctx>>, String> {

@@ -56,10 +56,10 @@ pub const ARM_CPUS: &[(&str, &str)] = &[(ARM_CPU, ARM_FEATURES), ("cortex-m7", "
 
 /// The [`ARM_CPUS`] whose FPU has a float min / max instruction (FPv5's `vminnm` / `vmaxnm`):
 /// [`compile::has_float_min_max`].
-pub const ARM_CPUS_WITH_MIN_MAX: &[&str] = &["cortex-m7"];
+pub(crate) const ARM_CPUS_WITH_MIN_MAX: &[&str] = &["cortex-m7"];
 
 /// The [`ARM_CPUS`] whose FPU adds in double precision (FPv5-D16's `vadd.f64`): [`compile::has_double_fpu`].
-pub const ARM_CPUS_WITH_DOUBLE: &[&str] = &["cortex-m7"];
+pub(crate) const ARM_CPUS_WITH_DOUBLE: &[&str] = &["cortex-m7"];
 
 /// The CPU name and feature string of a thumbv7em TargetMachine: [`ARM_CPU`] and [`ARM_FEATURES`]
 /// for `None` (no `-mcpu=`), else the [`ARM_CPUS`] entry of `cpu`; `None` for a CPU outside it.
@@ -216,7 +216,7 @@ pub fn emit_object_for_triple_opt(
 
 /// [`emit_object_for_triple_opt`] with the C externals runtime carried as `extrt` says
 /// ([`compile::write_object_with`]).
-pub fn emit_object_for_triple_mode(
+pub(crate) fn emit_object_for_triple_mode(
     module: &Module,
     out: &Path,
     triple_str: &str,
@@ -357,7 +357,7 @@ pub fn emit_native_object_opt(module: &Module, out: &Path, opt: u8) -> Result<St
 }
 
 /// [`emit_native_object_opt`] for the CPU `cpu` ([`native_cpu_features`]; `None` = the host's).
-pub fn emit_native_object_cpu(
+pub(crate) fn emit_native_object_cpu(
     module: &Module,
     out: &Path,
     opt: u8,
@@ -368,7 +368,7 @@ pub fn emit_native_object_cpu(
 
 /// [`emit_native_object_cpu`] with the C externals runtime carried as `extrt` says
 /// ([`compile::write_object_with`]).
-pub fn emit_native_object_mode(
+pub(crate) fn emit_native_object_mode(
     module: &Module,
     out: &Path,
     opt: u8,
