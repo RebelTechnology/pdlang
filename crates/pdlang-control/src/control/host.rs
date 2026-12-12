@@ -8,10 +8,11 @@ use super::symvals::text::seq_g_targets;
 #[cfg(test)]
 #[path = "semirecv_tests.rs"]
 mod semirecv_tests;
+use super::msg::{is_seq_msg_in, split_msg_in};
 use super::warn::{self, Warning};
 use super::{
-    bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, is_seq_msg, qbus_name,
-    split_msg, Arg, HashSet, Node, NodeKind, Patch, GUI_GEN_TAG,
+    bus_name, hv_hash_str, is_list_store, is_recv_obj, is_send_obj, qbus_name, Arg, HashSet,
+    Node, NodeKind, Patch, GUI_GEN_TAG,
 };
 
 // ---- the queue path: diagnostics ---------------------------------------------
@@ -273,8 +274,8 @@ fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
     for n in &p.nodes {
         if is_send_obj(n) && p.edges.iter().any(|e| e.dst_node == n.index) {
             sent.insert(qbus_name(n).ok()?);
-        } else if is_seq_msg(n) {
-            sent.extend(split_msg(n).ok()?.remote.into_iter().map(|(r, _)| r));
+        } else if is_seq_msg_in(p.compat, n) {
+            sent.extend(split_msg_in(p.compat, n).ok()?.remote.into_iter().map(|(r, _)| r));
         }
     }
     Some(sent)
@@ -299,7 +300,7 @@ pub(super) fn pd_send_msg_names(p: &Patch) -> HashSet<String> {
         {
             continue;
         }
-        let Ok(sp) = split_msg(n) else { continue };
+        let Ok(sp) = split_msg_in(p.compat, n) else { continue };
         for m in &sp.local {
             if let [sel, nm, ..] = m.as_slice() {
                 if sel == "send" && !nm.contains('$') && nm.parse::<f64>().is_err() {
@@ -443,7 +444,7 @@ impl RtReach {
         r.names.extend(pd_send_msg_names(p));
         // `binbuf_eval`'s reading: the box's atoms up to its first `;` go out of its outlet, and the first atom after
         // each `;` is the target of what follows (a box that starts with `;` has no local message).
-        for n in p.nodes.iter().filter(|n| is_seq_msg(n)) {
+        for n in p.nodes.iter().filter(|n| is_seq_msg_in(p.compat, n)) {
             for part in n.body.split(|t| t == "\\;").skip(1) {
                 let Some(to) = part.first().map(|t| t.replace("\\$", "$")) else {
                     continue;
@@ -734,8 +735,8 @@ fn send_names(p: &Patch) -> (HashSet<String>, HashSet<String>) {
             } else if node_fed(p, n.index, &mut HashSet::new()) {
                 plain.insert(s.clone());
             }
-        } else if is_seq_msg(n) && msg_box_sends(p, n) {
-            if let Ok(sp) = super::msg::split_msg_in(p.compat, n) {
+        } else if is_seq_msg_in(p.compat, n) && msg_box_sends(p, n) {
+            if let Ok(sp) = split_msg_in(p.compat, n) {
                 plain.extend(sp.remote.into_iter().map(|(r, _)| r));
             }
         }
@@ -810,8 +811,8 @@ fn has_send_named(p: &Patch, nm: &str) -> bool {
         if is_send_obj(n) {
             matches!(n.args.first(), Some(Arg::Sym(s)) if s == nm)
         } else {
-            is_seq_msg(n)
-                && super::msg::split_msg_in(p.compat, n)
+            is_seq_msg_in(p.compat, n)
+                && split_msg_in(p.compat, n)
                     .is_ok_and(|sp| sp.remote.iter().any(|(r, _)| r == nm))
         }
     })
@@ -992,7 +993,7 @@ fn table_names(p: &Patch) -> HashSet<String> {
 /// atom with one is fed by its bus as well). Never a signal box (a name ending in `~`: it computes whatever reaches it,
 /// and an inlet left unconnected takes its creation argument, as in Pd), nor a box that writes a table (a send, or a
 /// message box's `;` part, to a table name in `tables`).
-fn chain_box(n: &Node, tables: &HashSet<String>) -> bool {
+fn chain_box(p: &Patch, n: &Node, tables: &HashSet<String>) -> bool {
     match n.kind {
         NodeKind::Object => {
             let nm = n.name.as_str();
@@ -1004,7 +1005,8 @@ fn chain_box(n: &Node, tables: &HashSet<String>) -> bool {
         }
         NodeKind::Placeholder => match n.name.as_str() {
             "msg" => {
-                split_msg(n).is_ok_and(|sp| sp.remote.iter().all(|(r, _)| !tables.contains(r)))
+                split_msg_in(p.compat, n)
+                    .is_ok_and(|sp| sp.remote.iter().all(|(r, _)| !tables.contains(r)))
             }
             "floatatom" | "symbolatom" | "listbox" => n.body.get(5).is_some_and(|s| s == "-"),
             _ => false,
@@ -1022,7 +1024,7 @@ fn fed_only_by(p: &Patch, start: &HashSet<usize>) -> HashSet<usize> {
     let cand: HashSet<usize> = p
         .nodes
         .iter()
-        .filter(|n| !start.contains(&n.index) && chain_box(n, &tables))
+        .filter(|n| !start.contains(&n.index) && chain_box(p, n, &tables))
         .map(|n| n.index)
         .collect();
     let fed: HashSet<usize> = p.edges.iter().map(|e| e.dst_node).collect();
@@ -1162,8 +1164,8 @@ fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
                     Err(_) => unproven = true,
                 }
             }
-        } else if is_seq_msg(n) {
-            match split_msg(n) {
+        } else if is_seq_msg_in(p.compat, n) {
+            match split_msg_in(p.compat, n) {
                 Ok(sp) => senders.extend(sp.remote.into_iter().map(|(r, _)| r)),
                 Err(_) => unproven = true,
             }

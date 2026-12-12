@@ -15,7 +15,7 @@ use super::{
     extern_decl, has_host_param, has_sigctl, host_params, host_send_of, iemgui_init_value,
     init_class, init_priority, is_ctl_supported_m, is_engaging, is_hv_init_recv, is_list_store,
     is_midi_in_obj, is_midi_in_recv, is_midi_out_obj, is_new_queue_refusal, is_new_timed_refusal,
-    is_pd_array_box, is_pd_value_box, is_recv_obj, is_send_obj, is_seq_msg, is_signal_obj,
+    is_pd_array_box, is_pd_value_box, is_recv_obj, is_send_obj, is_signal_obj,
     is_table_obj, is_value_obj, list_fed_inlets, lower_hv_init, midi_decoupled, mixed_binop_inlet,
     observable_values, order_init, param_coupling_failures, param_coupling_ok_c62,
     param_coupling_ok_c67, param_signal_refusal_with, pd_array_shape_refusal, pd_ctl_edge,
@@ -25,7 +25,7 @@ use super::{
     q_print_class, q_sig_target, q_snap_node, q_tabosc_target, q_tabplay_target, q_tabsel_target,
     q_tabw_target, q_vcf_target, q_vsnap_class, queue_plan_with_signal_cells, random_seed_map,
     raw_reaches_signal, reaches_signal, recv_bound, recv_label, refused_reason_m,
-    snapshot_signal_order, split_msg, static_ls_artifact, symhash_rewrite, table_defs,
+    snapshot_signal_order, static_ls_artifact, symhash_rewrite, table_defs,
     tabplay_done_outlet, thr_args, timed_eligible, timed_ms_ok_m, trigger_casts, trigger_casts_s,
     trigger_s_to_print, unop_of_mode, uses_control_tables, Arg, ControlPlan, CtlOp, Dispatch, Edge,
     HashMap, HashSet, HostLess, InitRx, MAtom, Node, NodeKind, Patch, PdTicks, PhasorMode, SigCtl,
@@ -2120,7 +2120,7 @@ impl ControlPlan {
                 match seq_origin.get(&n.index) {
                     Some(org) => {
                         let on = node(*org)?;
-                        for part in split_msg(n)?.local {
+                        for part in super::msg::split_msg_in(patch.compat, n)?.local {
                             super::msg::parse_msg_tokens_pd(
                                 patch.compat,
                                 on,
@@ -2646,7 +2646,7 @@ fn host_param_node(patch: &Patch) -> &Node {
         if is_send_obj(n) {
             matches!(n.args.first(), Some(Arg::Sym(s)) if named.contains_key(s))
         } else {
-            is_seq_msg(n)
+            super::msg::is_seq_msg_in(patch.compat, n)
         }
     };
     patch
@@ -3233,7 +3233,7 @@ fn pd_sends_to_table(patch: &Patch) -> bool {
         NodeKind::Object if matches!(n.name.as_str(), "s" | "send") => {
             matches!(n.args.first(), Some(Arg::Sym(s)) if names.contains(s))
         }
-        NodeKind::Placeholder if n.name == "msg" => split_msg(n)
+        NodeKind::Placeholder if n.name == "msg" => super::msg::split_msg_in(patch.compat, n)
             .map(|sp| sp.remote.iter().any(|(r, _)| names.contains(r)))
             .unwrap_or(false),
         _ => false,

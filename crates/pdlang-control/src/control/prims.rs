@@ -1,8 +1,9 @@
 //! hvcc's control primitives: value / routing objects, `__symhash`, control tables, `__list`, message hashes.
 
+use super::msg::split_msg_in;
 use super::{
-    c_float_literal, c_int, cerr, is_list_store, is_seq_msg, plain_symbol, split_msg, Arg, Edge,
-    HashMap, MAtom, Node, NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
+    c_float_literal, c_int, cerr, is_list_store, is_seq_msg, plain_symbol, Arg, Edge, HashMap,
+    MAtom, Node, NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
 use pdlang_front::pdlex::atom_float;
 
@@ -2030,7 +2031,7 @@ pub(crate) fn pd_array_names_rt(
             rt = true;
             continue;
         }
-        let sp = src.and_then(|s| split_msg(s).ok());
+        let sp = src.and_then(|s| split_msg_in(patch.compat, s).ok());
         let Some(sp) = sp else {
             return refuse(format!(
                 "with a connection from node {} into its table-name inlet {}, which is a message box that is not a \
@@ -2112,7 +2113,7 @@ fn pd_arrname_box(patch: &Patch, m: &Node) -> bool {
     if m.kind != NodeKind::Placeholder || m.name != "msg" {
         return false;
     }
-    let Ok(sp) = split_msg(m) else {
+    let Ok(sp) = split_msg_in(patch.compat, m) else {
         return false;
     };
     if !sp.remote.is_empty()
@@ -2213,7 +2214,7 @@ fn pd_msg_may_write(patch: &Patch, m: &Node, name: &str) -> bool {
     if !tok {
         return false;
     }
-    match split_msg(m) {
+    match split_msg_in(patch.compat, m) {
         Ok(sp) if sp.remote.is_empty() => sp
             .local
             .iter()
@@ -2231,7 +2232,7 @@ pub fn pd_sigset_box(patch: &Patch, m: &Node) -> bool {
     if m.kind != NodeKind::Placeholder || m.name != "msg" {
         return false;
     }
-    let Ok(sp) = split_msg(m) else {
+    let Ok(sp) = split_msg_in(patch.compat, m) else {
         return false;
     };
     if !sp.remote.is_empty()
@@ -2353,7 +2354,7 @@ fn pd_tab_names_impl(
         if s.kind != NodeKind::Placeholder || s.name != "msg" {
             continue;
         }
-        let Ok(sp) = split_msg(s) else {
+        let Ok(sp) = split_msg_in(patch.compat, s) else {
             continue;
         };
         for l in &sp.local {

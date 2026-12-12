@@ -13,7 +13,7 @@ use super::{
     is_bang_obj, is_expr_obj, is_hv_prim, is_recv_obj, is_send_obj, list_combine, list_i32,
     list_int_at, list_slice, list_trim, list_untrim, pd_atom_of, pd_binop, pd_garray_list,
     pd_random_msg, pd_random_seed_of, pd_random_step, pd_table_list_atoms, pd_table_read, pd_unop,
-    phasor_phase_bits, phasor_phase_defined, print_label, random_seed_of, random_step, split_msg,
+    phasor_phase_bits, phasor_phase_defined, print_label, random_seed_of, random_step,
     substitute, sym_of, trigger_casts, trigger_casts_s, trigger_s_to_print, unop_eval, unop_of,
     unop_of_mode, Arg, BinOp, Cast, CtlOp, Dispatch, HashMap, HashSet, MAtom, Node, NodeKind,
     Patch, PdAtom, PdRandomMsg, PhasorMode, RawAtom, RawEv, TAct, TState, UnOp, HASH_TAG,
@@ -3195,7 +3195,7 @@ impl<'a> Sim<'a> {
             if !self.folds_at(cur) {
                 return Err(cerr(on, SEQ_REFUSAL));
             }
-            for part in split_msg(n)?.local {
+            for part in super::msg::split_msg_in(self.patch.compat, n)?.local {
                 if self.pd_box_float_badarg(on, &part, msg, cur, ops)? {
                     continue;
                 }
@@ -5244,7 +5244,7 @@ impl<'a> Sim<'a> {
             _ => return Ok(false),
         };
         let seq = self.seq_origin.contains_key(&node)
-            || super::msg::is_seq_msg(n)
+            || super::msg::is_seq_msg_in(self.patch.compat, n)
             || super::dollsym::pd_dollsym_dest(n).is_some();
         match sel {
             "set" if !seq => {
