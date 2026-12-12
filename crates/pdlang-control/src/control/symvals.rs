@@ -2572,7 +2572,7 @@ impl<'a> QSim<'a> {
                     None => sent.push(String::new()),
                     _ => {}
                 }
-            } else if super::is_seq_msg(m) {
+            } else if super::msg::is_seq_msg_in(p.compat, m) {
                 if let Ok(sp) = super::msg::split_msg_in(p.compat, m) {
                     sent.extend(sp.remote.into_iter().map(|(r, _)| r));
                 }

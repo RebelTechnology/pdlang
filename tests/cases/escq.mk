@@ -27,6 +27,17 @@
 # - pesq_k_seqsemi: `[1, symbol a\\\;b, 2(` after a `[del 2]` (the timed static schedule): the symbol `a;b` between two
 #   floats, printed `a\;b`.
 # - pesq_l_seqq: pesq_i_seqsp's box fed by a `[metro 300]` that a `[del 500]` stops (the run-time queue).
+# - pesq_m_dolsp: the abstraction pesq_abs_dolsp, given `foo`, sends its `[list append \$1]`'s `list foo` into a
+#   message `[symbol \$1\ x(` after a `[del 2]` (the timed static schedule): `\$1\ x` is one dollar symbol, `$1 x`,
+#   which the incoming `foo` realises to `foo x` (`binbuf_realizedollsym`), printed `foo\ x`.
+# - pesq_m_dolspq: pesq_m_dolsp banged by a `[metro 400]` (the run-time queue).
+# - pesq_n_dolseq: pesq_m_dolsp with the `,`-sequenced box `[symbol \$1\ x, 5(` (pesq_abs_dolseq): `foo\ x`, `5`.
+# - pesq_n_dolseqq: pesq_n_dolseq banged by a `[metro 400]` (the run-time queue).
+# - pesq_n_dolsemi: pesq_m_dolsp with `[symbol \$1\;x(` (pesq_abs_dolsemi): one dollar symbol `$1;x`, no `;`
+#   remote send, printed `foo\;x`.
+# - pesq_o_lsdol: `[symbol foo]` into `[list \$1 a\\\;b(` into a `[list store]` after a `[del 2]`: refused as the
+#   same box without the symbol `a;b` is (the `symbol` feeding only plain message boxes into a `list store` is
+#   stored as a hash, which no scheduled bang carries); Pd prints `list foo a\;b`.
 
 pesq_a_mkfn-libpd pesq_a_mkfn-pdlang: golden/libpd/pesq_a_mkfn.out
 	exact $@ $^
@@ -83,3 +94,26 @@ pesq_k_seqsemi-libpd pesq_k_seqsemi-pdlang: golden/libpd/pesq_k_seqsemi.out
 pesq_l_seqq-libpd pesq_l_seqq-pdlang: golden/libpd/pesq_l_seqq.out
 	exact $@ $^
 	trace $@ $^
+
+pesq_m_dolsp-libpd pesq_m_dolsp-pdlang: golden/libpd/pesq_m_dolsp.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_m_dolspq-libpd pesq_m_dolspq-pdlang: golden/libpd/pesq_m_dolspq.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_n_dolseq-libpd pesq_n_dolseq-pdlang: golden/libpd/pesq_n_dolseq.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_n_dolseqq-libpd pesq_n_dolseqq-pdlang: golden/libpd/pesq_n_dolseqq.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_n_dolsemi-libpd pesq_n_dolsemi-pdlang: golden/libpd/pesq_n_dolsemi.out
+	exact $@ $^
+	trace $@ $^
+
+pesq_o_lsdol-libpd pesq_o_lsdol-pdlang:
+	refused $@ $^ '`symbol` (object 4): a value / routing / conversion object'
