@@ -27,10 +27,11 @@ const DESCRIPTORS: [&str; 3] = [
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
 ];
 
-/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars` and `sends` are the optional keys: the
-/// writer emits `inlet_scalars` only for a class whose constructor gave a signal inlet a value, and `sends` (the most
+/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets` and `sends` are the
+/// optional keys: the writer emits `inlet_scalars` only for a class whose constructor gave a signal inlet a value,
+/// `proxy_inlets` only for a class with an inlet that forwards every message to a proxy object, and `sends` (the most
 /// messages each method sends from each outlet) only for a class with no signal let.
-const KEYS: [&str; 17] = [
+const KEYS: [&str; 18] = [
     "class",
     "setup",
     "library",
@@ -47,8 +48,13 @@ const KEYS: [&str; 17] = [
     "emits_from_perform",
     "variadic",
     "inlet_scalars",
+    "proxy_inlets",
     "sends",
 ];
+
+/// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
+/// order.
+const SLOTS: [&str; 5] = ["bang", "float", "symbol", "list", "anything"];
 
 /// The only `pd` line the runtime accepts: the Pd release and commit the runtime's `m_pd.h` is, and the version of the
 /// runtime's introspection the descriptor was measured with (`-DEXTRT_DESCRIBE`, `harness/ext_descgen.py`). It is not
@@ -108,7 +114,8 @@ impl CreationType {
 pub enum Let {
     /// `s`: a signal let.
     Signal,
-    /// A control let. An inlet token `c` is `Control(None)` (the class's own methods answer) and `c:<selector>` is
+    /// A control let. An inlet token `c` is `Control(None)` (the class's own methods answer, or for a proxy inlet the
+    /// proxy class's: [`ExtClass::proxy`]) and `c:<selector>` is
     /// `Control(Some(selector))` (the let forwards that message: `peakamp~`'s `ft1`); an outlet token is always
     /// `c:<type>`: the type symbol the constructor gave `outlet_new` (`c:float`), except for a `list` outlet, whose
     /// token carries the number of atoms of every list it sends (`c:list2`: [`Let::list_len`]), and an untyped outlet
@@ -277,6 +284,23 @@ impl MethodSends {
     }
 }
 
+/// An inlet made by `inlet_new(.., proxy, 0, 0)` with `proxy` another object the instance owns (a struct inside it or a
+/// block of its heap): Pd's inlet forwards every message to the proxy as it is, and the proxy's class answers it
+/// (`src/m_obj.c` `inlet_bang` .. `inlet_anything`). The descriptor's `proxy_inlets` entry
+/// `<inlet>=<class>:<method>,<method>...`; the inlet's `inlets` token is `c`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProxyInlet {
+    /// The inlet, counted as in `inlets`.
+    pub inlet: usize,
+    /// The name the proxy's class was made with (`changed proxy`), which Pd's `no method for` post names.
+    pub class: String,
+    /// The proxy class's methods, as `methods` lists the box class's.
+    pub methods: Vec<String>,
+    /// What each method sends (the `sends` line's `<inlet>:<selector>` entries, in the order of `methods`); `None` when
+    /// the descriptor has no `sends` line.
+    pub sends: Option<Vec<MethodSends>>,
+}
+
 /// One validated descriptor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExtClass {
@@ -307,9 +331,34 @@ pub struct ExtClass {
     /// What each method sends (the `sends` line, one entry per method in the order of `methods`); `None` when the
     /// descriptor has no such line (the writer emits it for control classes).
     pub sends: Option<Vec<MethodSends>>,
+    /// The proxy inlets, ascending by inlet; empty for a class with none.
+    pub proxies: Vec<ProxyInlet>,
 }
 
 impl ExtClass {
+    /// The proxy inlet `inlet` is, if it is one.
+    pub fn proxy(&self, inlet: usize) -> Option<&ProxyInlet> {
+        self.proxies.iter().find(|p| p.inlet == inlet)
+    }
+
+    /// The inlet records an instance's constructor makes (`inlet_new` and its kin, a table entry of the runtime each):
+    /// every inlet past the first, and the first too when it is a proxy inlet (a `CLASS_NOINLET` class, `lace`, whose
+    /// inlets are all `inlet_new`'s).
+    pub fn inlet_records(&self) -> usize {
+        self.inlets.len().saturating_sub(1) + usize::from(self.proxy(0).is_some())
+    }
+
+    /// The proxy classes the class's setup makes (one `class_new` each), by name.
+    pub fn proxy_classes(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = Vec::new();
+        for p in &self.proxies {
+            if !v.contains(&p.class.as_str()) {
+                v.push(p.class.as_str());
+            }
+        }
+        v
+    }
+
     /// Does the class send as many atoms as the list it got, and the descriptor state only the one-atom case? That is a
     /// class with a `list` method and an outlet `c:list1` (`scale`: `outlet_list(.., ac, ..)` of the scaled copy of the
     /// list): a float, a bang and a list of one float are lowered, a list of two or more floats is not, since the outlet
@@ -320,12 +369,18 @@ impl ExtClass {
     }
 
     /// The most messages one call of any method sends, the bound a lowering of a control class reads: for each method
-    /// the counts of its outlets added, the largest of those. `None` when a count is unbounded, and also when the
-    /// descriptor has no `sends` line: a caller that reads `None` must refuse the class either way.
+    /// the counts of its outlets added, the largest of those, a proxy inlet's methods included. `None` when a count is
+    /// unbounded, and also when the descriptor has no `sends` line: a caller that reads `None` must refuse the class
+    /// either way.
     pub fn messages_per_call(&self) -> Option<u32> {
         let mut most = 0u32;
         for m in self.sends.as_ref()? {
             most = most.max(m.total()?);
+        }
+        for p in &self.proxies {
+            for m in p.sends.as_ref()? {
+                most = most.max(m.total()?);
+            }
         }
         Some(most)
     }
@@ -576,6 +631,71 @@ fn parse_inlet_scalars(
             ctor,
         });
     }
+    Ok(out)
+}
+
+/// A `methods` word, `<selector>` or `<selector>(<types>)`: its selector unescaped.
+fn parse_method(t: &str) -> Result<String, String> {
+    let sel = t.split('(').next().unwrap_or("");
+    let tail = &t[sel.len()..];
+    if sel.is_empty() || !(tail.is_empty() || (tail.starts_with('(') && tail.ends_with(')'))) {
+        return Err(format!("malformed method `{}`", t));
+    }
+    unescape_selector(sel)
+}
+
+/// Parse the `proxy_inlets` value: entries `<inlet>=<class>:<method>,<method>...` (no method after the `:` for a proxy
+/// class with none), the class name and each method written as in `methods` (a selector escaped). Each inlet must be a
+/// `c` inlet of the class (one that forwards every message), listed once; the result is ascending by inlet.
+fn parse_proxy_inlets(v: &str, inlets: &[Let]) -> Result<Vec<ProxyInlet>, String> {
+    let mut out: Vec<ProxyInlet> = Vec::new();
+    for entry in v.split_whitespace() {
+        let malformed = || {
+            format!(
+                "malformed entry `{}` (expected `<inlet>=<class>:<method>,<method>...`)",
+                entry
+            )
+        };
+        let (inlet, rest) = entry.split_once('=').ok_or_else(malformed)?;
+        let inlet = inlet.parse::<usize>().map_err(|_| malformed())?;
+        let (class, ms) = rest.split_once(':').ok_or_else(malformed)?;
+        if class.is_empty() {
+            return Err(malformed());
+        }
+        match inlets.get(inlet) {
+            None => {
+                return Err(format!(
+                    "`{}`: inlet {} is past the {} inlets of the class",
+                    entry,
+                    inlet,
+                    inlets.len()
+                ))
+            }
+            Some(Let::Control(None)) => {}
+            Some(_) => {
+                return Err(format!(
+                    "`{}`: inlet {} is not a `c` inlet (one that forwards every message)",
+                    entry, inlet
+                ))
+            }
+        }
+        if out.iter().any(|p| p.inlet == inlet) {
+            return Err(format!("inlet {} is listed twice", inlet));
+        }
+        let methods = ms
+            .split(',')
+            .filter(|m| !m.is_empty())
+            .map(parse_method)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("`{}`: {}", entry, e))?;
+        out.push(ProxyInlet {
+            inlet,
+            class: unescape_selector(class).map_err(|e| format!("`{}`: {}", entry, e))?,
+            methods,
+            sends: None,
+        });
+    }
+    out.sort_by_key(|p| p.inlet);
     Ok(out)
 }
 
@@ -841,17 +961,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         ["(none)"] => Vec::new(),
         toks => toks
             .iter()
-            .map(|t| {
-                let sel = t.split('(').next().unwrap_or("");
-                let tail = &t[sel.len()..];
-                if sel.is_empty()
-                    || !(tail.is_empty() || (tail.starts_with('(') && tail.ends_with(')')))
-                {
-                    Err(refuse("methods", &format!("malformed method `{}`", t)))
-                } else {
-                    unescape_selector(sel).map_err(|e| refuse("methods", &e))
-                }
-            })
+            .map(|t| parse_method(t).map_err(|e| refuse("methods", &e)))
             .collect::<Result<Vec<_>, _>>()?,
     };
     let size = uint("size")?;
@@ -878,8 +988,57 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     } else {
         Vec::new()
     };
+    let mut proxies = if vals.iter().any(|(k, _)| *k == "proxy_inlets") {
+        parse_proxy_inlets(get("proxy_inlets")?, &inlets).map_err(|e| refuse("proxy_inlets", &e))?
+    } else {
+        Vec::new()
+    };
     let sends = if vals.iter().any(|(k, _)| *k == "sends") {
-        Some(parse_sends(get("sends")?, &methods, &outlets).map_err(|e| refuse("sends", &e))?)
+        // `<inlet>:<selector>=...` is a proxy method's entry (a selector writes `:` escaped), any other one the class's
+        let v = get("sends")?;
+        let (mut own, mut by_inlet): (Vec<&str>, Vec<(usize, Vec<&str>)>) =
+            (Vec::new(), Vec::new());
+        for entry in v.split_whitespace().filter(|e| *e != "(none)") {
+            let lhs = entry.split('=').next().unwrap_or("");
+            match lhs.split_once(':') {
+                None => own.push(entry),
+                Some((k, sel)) => {
+                    let k = k.parse::<usize>().map_err(|_| {
+                        refuse("sends", &format!("`{}`: `{}` is not an inlet", entry, k))
+                    })?;
+                    if proxies.iter().all(|p| p.inlet != k) {
+                        return Err(refuse(
+                            "sends",
+                            &format!("`{}`: inlet {} is not a proxy inlet", entry, k),
+                        ));
+                    }
+                    let e = &entry[lhs.len() - sel.len()..];
+                    match by_inlet.iter_mut().find(|(i, _)| *i == k) {
+                        Some((_, es)) => es.push(e),
+                        None => by_inlet.push((k, vec![e])),
+                    }
+                }
+            }
+        }
+        let joined = |es: &[&str]| {
+            if es.is_empty() {
+                "(none)".to_string()
+            } else {
+                es.join(" ")
+            }
+        };
+        for p in &mut proxies {
+            let es = by_inlet
+                .iter()
+                .find(|(i, _)| *i == p.inlet)
+                .map(|(_, es)| es.as_slice())
+                .unwrap_or(&[]);
+            p.sends = Some(
+                parse_sends(&joined(es), &p.methods, &outlets)
+                    .map_err(|e| refuse("sends", &format!("inlet {}: {}", p.inlet, e)))?,
+            );
+        }
+        Some(parse_sends(&joined(&own), &methods, &outlets).map_err(|e| refuse("sends", &e))?)
     } else {
         None
     };
@@ -898,6 +1057,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         emits_from_perform: yes_no("emits_from_perform")?,
         inlet_scalars,
         sends,
+        proxies,
     })
 }
 
@@ -1212,13 +1372,14 @@ impl ExtClass {
     /// The entries of the runtime's method table of the class (`struct _class` `meth`, `externals/extrt/extrt.c`): every
     /// `class_addmethod` but those of the four selectors the runtime files in a fixed slot (`bang`, `float`, `symbol`,
     /// `list`). The descriptor lists a slot method without its argument types, so a method is a table entry when it is
-    /// not one of the five slot names, as the method index of a call counts it.
+    /// not one of the five slot names, as the method index of a call counts it. A proxy class's table is in the same
+    /// table of the runtime: the larger of the class's and its proxy classes' counts.
     pub fn table_methods(&self) -> usize {
-        const SLOTS: [&str; 5] = ["bang", "float", "symbol", "list", "anything"];
-        self.methods
+        let table = |ms: &[String]| ms.iter().filter(|m| !SLOTS.contains(&m.as_str())).count();
+        self.proxies
             .iter()
-            .filter(|m| !SLOTS.contains(&m.as_str()))
-            .count()
+            .map(|p| table(&p.methods))
+            .fold(table(&self.methods), usize::max)
     }
 
     /// The heap of one box of the class with the float creation arguments `args`, in bytes: `heap_ctor` for those
@@ -1253,8 +1414,8 @@ impl ExtClass {
     ///   [`ExtClass::HEAP_BLOCK_MIN`] rounded up to the heap's 16-byte unit (the bytes `pdlang_ext_heap` takes from the
     ///   block for it), added, at least 16; a heap of `HEAP_BLOCK_MIN` or more is a block of its own;
     /// - `obj_bytes`: each box's `size` rounded up to 16, as `pd_new` takes it from the object pool, added;
-    /// - `classes`, `inst`: the patch's classes (one `class_new` per setup) and boxes;
-    /// - `lets`: the larger of the inlets past each box's first (an `inlet_new` each) and the outlets, added;
+    /// - `classes`, `inst`: the patch's classes (one `class_new` per setup, and one per proxy class it makes) and boxes;
+    /// - `lets`: the larger of each box's [`ExtClass::inlet_records`] and of its outlets, each added;
     /// - `methods`: the most [`ExtClass::table_methods`] of one class; `sig`: the most signal lets of one box;
     /// - `clocks`: the boxes' `clocks` added.
     ///
@@ -1271,6 +1432,7 @@ impl ExtClass {
             (0u64, 0u64, 0u64, 0u64, 0u64);
         let (mut methods, mut sig) = (0u64, 0u64);
         let mut classes: Vec<&str> = Vec::new();
+        let mut proxy_classes = 0u64;
         for (cls, args) in boxes {
             let h = cls.instance_heap(args)?;
             if !Self::heap_is_block(h) {
@@ -1279,8 +1441,9 @@ impl ExtClass {
             obj += round16(u64::from(cls.size));
             if !classes.contains(&cls.name.as_str()) {
                 classes.push(cls.name.as_str());
+                proxy_classes += cls.proxy_classes().len() as u64;
             }
-            inlets += cls.inlets.len().saturating_sub(1) as u64;
+            inlets += cls.inlet_records() as u64;
             outlets += cls.outlets.len() as u64;
             clocks += u64::from(cls.clocks);
             methods = methods.max(cls.table_methods() as u64);
@@ -1294,7 +1457,7 @@ impl ExtClass {
         let n = ExtrtCounts {
             heap_bytes: heap.max(16),
             obj_bytes: obj.max(16),
-            classes: (classes.len() as u64).max(1),
+            classes: (classes.len() as u64 + proxy_classes).max(1),
             methods: methods.max(1),
             inst: (boxes.len() as u64).max(1),
             lets: inlets.max(outlets).max(1),

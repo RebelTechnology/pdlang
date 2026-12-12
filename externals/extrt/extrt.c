@@ -1060,6 +1060,21 @@ void pd_free(t_pd *x)
     S.insts[i].live = 0;
 }
 
+/* Does the instance being made own `p`: inside its object (a proxy struct the object holds, changed's) or inside a block
+ * of its own heap (an array of proxies from getbytes, or a further pd_new, lace's and selector's)? */
+static int inst_owns(const inst_t *in, const t_object *o, const void *p)
+{
+    const char *c = (const char *)p, *b = (const char *)o;
+    if (c >= b && c < b + (*(t_class *const *)o)->size) return 1;
+    return heap_has(inst_heap((inst_t *)in), p);
+}
+
+/* A proxy inlet (`inlet_new(o, dest, 0, 0)` with `dest` another t_pd): every message forwarded to `dest` as it is, as Pd's
+ * inlet does (src/m_obj.c inlet_bang .. inlet_anything at f009fd8d). Such an inlet whose `dest` the instance owns
+ * (inst_owns) is one of the instance's inlets; any other destination is refused. */
+static int is_proxy(const t_inlet *i) { return !i->from && i->dest != &i->owner->ob_pd; }
+static int is_class(const t_class *c) { return S.classes && c >= S.classes && c < S.classes + S.nclasses; }
+
 static t_inlet *add_inlet(t_object *o, t_pd *dest, t_symbol *from, t_symbol *to)
 {
     t_inlet *x, *y;
@@ -1068,7 +1083,7 @@ static t_inlet *add_inlet(t_object *o, t_pd *dest, t_symbol *from, t_symbol *to)
     x->owner = o; x->dest = dest; x->from = from; x->to = to;
     if (dest != &o->ob_pd) {
         inst_t *in = frame_inst();
-        if (in) in->refusal = "inlet_new to another object";
+        if (in && (from || !inst_owns(in, o, dest))) in->refusal = "inlet_new to another object";
     }
     if ((y = o->ob_inlet)) { while (y->next) y = y->next; y->next = x; } else o->ob_inlet = x;
     return x;
@@ -1656,6 +1671,7 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
 {
     struct call k;
     inst_t *in;
+    t_inlet *pi;
     int ci, id, j;
     char ins[LETS_IN], outs[LETS_OUT];
     unsigned char *heap;
@@ -1691,6 +1707,9 @@ int pdlang_ext_new(const char *cls, int argc, t_atom *argv, const char *in_lets,
     /* an outlet the constructor made on another of its objects (a proxy's) is not one of the instance's lets */
     for (j = 0; j < S.noutlets; j++)
         if (S.outlets[j].inst == id && S.outlets[j].owner != (t_object *)in->obj) in->refusal = "outlet_new on another object";
+    /* a proxy's class word, which every message into its inlet dispatches on, is one of the runtime's classes */
+    for (pi = ((t_object *)in->obj)->ob_inlet; pi; pi = pi->next)
+        if (is_proxy(pi) && !is_class(*pi->dest)) in->refusal = "inlet_new to an object of no class";
     lets(in, ins, outs);
     if ((in_lets && !lets_match(in_lets, ins)) || (out_lets && strcmp(out_lets, outs)) || in->refusal) {
         say(1, "pdlang: %s: let shape differs from its descriptor (inlets %s, outlets %s)", cls, ins, outs);
@@ -1906,29 +1925,33 @@ void pdlang_ext_perform(BLOCK_ARG int inst)
     LEAVE;
 }
 
-static void do_call(void *p)
+/* Run method `m` of `x`'s class (0-4 the fixed slots, 5+i its table entry i) with the call's atoms; 0 when the atoms do not
+ * match the method's argument types (posted, nothing run) */
+static int call_index(t_pd *x, int m, int argc, t_atom *argv)
 {
-    struct call *k = (struct call *)p;
-    inst_t *in = &S.insts[k->a];
-    t_pd *x = in->obj;
-    int m = k->b, key;
+    int key;
     arg_t a[MAXPDARG + 1];
     switch (m) {
     case S_BANG: call_bang(x); break;
-    case S_FLOAT: call_float(x, k->argc ? atom_getfloat(k->argv) : 0); break;
-    case S_SYMBOL: call_symbol(x, k->argc && k->argv->a_type == A_SYMBOL ? k->argv->a_w.w_symbol : &s_); break;
-    case S_LIST: call_list(x, &s_list, k->argc, k->argv); break;
+    case S_FLOAT: call_float(x, argc ? atom_getfloat(argv) : 0); break;
+    case S_SYMBOL: call_symbol(x, argc && argv->a_type == A_SYMBOL ? argv->a_w.w_symbol : &s_); break;
+    case S_LIST: call_list(x, &s_list, argc, argv); break;
     case S_ANY:
-        if (k->argc && k->argv->a_type == A_SYMBOL) call_any(x, k->argv->a_w.w_symbol, k->argc - 1, k->argv + 1);
+        if (argc && argv->a_type == A_SYMBOL) call_any(x, argv->a_w.w_symbol, argc - 1, argv + 1);
         break;
     default: {
-        struct meth *mm = &class_meths(in->cls)[m - 5];
-        if (mm->args[0] == A_GIMME) ((void (*)(t_pd *, t_symbol *, int, t_atom *))mm->fn)(x, mm->sel, k->argc, k->argv);
-        else if (!marshal(mm->args, k->argc, k->argv, 0, a, &key)) { pd_error(x, "bad arguments for message '%s'", mm->sel->s_name); return; }
+        struct meth *mm = &class_meths(*x)[m - 5];
+        if (mm->args[0] == A_GIMME) ((void (*)(t_pd *, t_symbol *, int, t_atom *))mm->fn)(x, mm->sel, argc, argv);
+        else if (!marshal(mm->args, argc, argv, 0, a, &key)) { pd_error(x, "bad arguments for message '%s'", mm->sel->s_name); return 0; }
         else call_meth((void *)mm->fn, x, key, a);
     }
     }
-    k->result = 1;
+    return 1;
+}
+static void do_call(void *p)
+{
+    struct call *k = (struct call *)p;
+    k->result = call_index(S.insts[k->a].obj, k->b, k->argc, k->argv);
 }
 /* method index of a selector name: 0-4 the fixed slots (bang float symbol list anything), 5+i the table entry i; -1 none */
 int pdlang_ext_method_index(int inst, const char *sel)
@@ -1940,21 +1963,33 @@ int pdlang_ext_method_index(int inst, const char *sel)
     for (i = 0; i < S.insts[inst].cls->nmeth; i++) if (!strcmp(class_meths(S.insts[inst].cls)[i].sel->s_name, sel)) return 5 + i;
     return -1;
 }
-/* The method index of a write into an inlet: PDLANG_EXT_INLET_METHOD + k writes the float `argv[0]` into inlet k of the
- * instance, as a message to a `floatinlet_new` inlet does in Pd (`float` = `*slot = f`, no method runs and nothing is
- * sent out). Inlets count as in the descriptor: the object's own first inlet is 0. Kept equal to `EXT_INLET_METHOD` in
- * crates/pdlang-control/src/control/queue.rs (docs/STATE-ABI.md). */
+/* The method index of a message into an inlet: PDLANG_EXT_INLET_METHOD + k writes the float `argv[0]` into inlet k (k > 0)
+ * of the instance, as a message to a `floatinlet_new` inlet does in Pd (`float` = `*slot = f`, no method runs and nothing
+ * is sent out); PDLANG_EXT_INLET_METHOD + ((m + 1) << PDLANG_EXT_PROXY_SHIFT) + k calls method m (numbered as
+ * pdlang_ext_method_index numbers a class's) of the proxy inlet k forwards to (`inlet_new(.., proxy, 0, 0)`), with
+ * every atom of the call. Inlets count as in the descriptor: the object's own first inlet is 0, and the first inlet of a
+ * class with none of its own (CLASS_NOINLET) is its first inlet record. Kept equal to `EXT_INLET_METHOD` in
+ * crates/pdlang-control/src/control/queue.rs and `EXT_PROXY_SHIFT` in crates/pdlang-control/src/control/ext_q.rs
+ * (docs/STATE-ABI.md). */
 #define PDLANG_EXT_INLET_METHOD (1 << 30)
+#define PDLANG_EXT_PROXY_SHIFT 8
 
 static void do_send(void *p);
+static void do_proxy(void *p);
 /* call a method chosen by index; 1 when it ran to its end, 0 when it was abandoned, refused or the instance is inert */
 int pdlang_ext_call(int inst, int method, int argc, t_atom *argv)
 {
     struct call k;
     if (pdlang_extrt_inert(0, inst) || method < 0) return 0;
-    if (method >= PDLANG_EXT_INLET_METHOD) {                  /* a write into inlet `method - PDLANG_EXT_INLET_METHOD` */
-        if (argc != 1 || argv->a_type != A_FLOAT) return 0;
-        k.a = inst; k.b = method - PDLANG_EXT_INLET_METHOD; k.argc = argc; k.argv = argv; k.sel = &s_float; k.result = 0;
+    if (method >= PDLANG_EXT_INLET_METHOD) {
+        int b = method - PDLANG_EXT_INLET_METHOD, m = (b >> PDLANG_EXT_PROXY_SHIFT) - 1;
+        k.a = inst; k.b = b & ((1 << PDLANG_EXT_PROXY_SHIFT) - 1); k.argc = argc; k.argv = argv; k.result = 0;
+        if (m >= 0) {                                         /* method m of the proxy of inlet k.b */
+            k.p = (void *)(size_t)m;
+            return run_frame(M_METHOD, inst, do_proxy, &k) && k.result;
+        }
+        if (argc != 1 || argv->a_type != A_FLOAT) return 0;   /* a write into inlet k.b */
+        k.sel = &s_float;
         return k.b > 0 && run_frame(M_METHOD, inst, do_send, &k) && k.result;
     }
     if (method >= 5 + S.insts[inst].cls->nmeth) return 0;
@@ -2009,6 +2044,19 @@ static void do_send(void *p)
     if (!i) return;
     inlet_recv(i, k->sel, k->argc, k->argv);
     k->result = 1;
+}
+/* pdlang_ext_call's method `k->p` of the proxy of inlet `k->b`: nothing for an inlet that is no proxy or a method its
+ * class lacks */
+static void do_proxy(void *p)
+{
+    struct call *k = (struct call *)p;
+    t_object *o = (t_object *)S.insts[k->a].obj;
+    int n = k->b, m = (int)(size_t)k->p;
+    t_inlet *i = o->ob_inlet;
+    if (S.insts[k->a].cls->firstin && !n--) return;
+    while (i && n-- > 0) i = i->next;
+    if (!i || !is_proxy(i) || m >= 5 + (*i->dest)->nmeth) return;
+    k->result = call_index(i->dest, m, k->argc, k->argv);
 }
 /* a message to inlet `inlet` by selector, with Pd's own dispatch and default rules */
 int pdlang_ext_send(int inst, int inlet, const char *sel, int argc, t_atom *argv)
@@ -2155,16 +2203,31 @@ static const char *atoken(int t)
     case A_DEFSYM: return "A_DEFSYM"; case A_GIMME: return "A_GIMME"; default: return "A_?";
     }
 }
+/* the words of a `methods` line after its key: each fixed slot the class filled, then its table, ` sel(types)` each */
+static int put_methods(char *buf, size_t n, int at, const t_class *c)
+{
+    static const char *const slots[5] = {"bang", "float", "symbol", "list", "anything"};
+    int k, j;
+    for (k = 0; k < 5; k++)
+        if (c->slot[k] && c->slot[k] != (t_method)floatforsignal_marker) at = put(buf, n, at, " %s", slots[k]);
+    for (k = 0; k < c->nmeth; k++) {
+        const struct meth *m = &class_meths(c)[k];
+        if (m->sel == &s_signal) { at = put(buf, n, at, " signal"); continue; }
+        at = put(buf, n, at, " %s(", m->sel->s_name);
+        for (j = 0; m->args[j]; j++) at = put(buf, n, at, "%s", atype(m->args[j]));
+        at = put(buf, n, at, ")");
+    }
+    return at;
+}
 /* `key value` lines describing the instance after its constructor and dsp method ran; returns the length or -1 */
 int pdlang_ext_describe(int inst, char *buf, size_t n)
 {
-    static const char *const slots[5] = {"bang", "float", "symbol", "list", "anything"};
     inst_t *in;
     t_class *c;
     t_object *o;
     t_inlet *i;
     t_outlet *p;
-    int at = 0, k, j;
+    int at = 0, k;
     if (inst < 0 || inst >= S.ninst || !S.insts[inst].live) return -1;
     in = &S.insts[inst]; c = in->cls; o = (t_object *)in->obj;
     at = put(buf, n, at, "class %s\nsize %lu\ncreation", c->name->s_name, (unsigned long)c->size);
@@ -2186,15 +2249,14 @@ int pdlang_ext_describe(int inst, char *buf, size_t n)
     for (k = c->firstin ? 1 : 0, i = o->ob_inlet; i; i = i->next, k++)
         if (i->from == &s_signal && i->has_scalar) at = put(buf, n, at, "\ninlet_scalar %d %.9g", k, (double)i->scalar);
     at = put(buf, n, at, "\nmethods");
-    for (k = 0; k < 5; k++)
-        if (c->slot[k] && c->slot[k] != (t_method)floatforsignal_marker) at = put(buf, n, at, " %s", slots[k]);
-    for (k = 0; k < c->nmeth; k++) {
-        const struct meth *m = &class_meths(c)[k];
-        if (m->sel == &s_signal) { at = put(buf, n, at, " signal"); continue; }
-        at = put(buf, n, at, " %s(", m->sel->s_name);
-        for (j = 0; m->args[j]; j++) at = put(buf, n, at, "%s", atype(m->args[j]));
-        at = put(buf, n, at, ")");
-    }
+    at = put_methods(buf, n, at, c);
+    /* each proxy inlet (a ` c` of `inlets`): `proxy_class <inlet> <name>` (the name runs to the line's end, it may hold a
+     * space) and `proxy_methods <inlet> <methods>`, its class's methods written as `methods` writes the object's */
+    for (k = c->firstin ? 1 : 0, i = o->ob_inlet; i; i = i->next, k++)
+        if (is_proxy(i) && is_class(*i->dest)) {
+            at = put(buf, n, at, "\nproxy_class %d %s\nproxy_methods %d", k, (*i->dest)->name->s_name, k);
+            at = put_methods(buf, n, at, *i->dest);
+        }
     at = put(buf, n, at, "\nclocks %d\nheap_hi %lu\nheap_peak %lu\nheap_calls %d\nheap_fail %d\n", in->n_clocks,
         (unsigned long)S.heap_hi, (unsigned long)S.heap_peak_used, S.heap_calls, S.heap_fail);
     at = put(buf, n, at, "alloc_perform %d\nemit_perform %d\nsigin %d\nsigout %d\n", in->n_alloc_perform, in->n_emit_perform,
