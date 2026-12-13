@@ -196,7 +196,7 @@ The suite's `refused` rows (`tests/cases/hvrefused.mk`) never run hvcc.
   not used for N days, `size` = least recently used first until the store fits in B bytes; `--orphans` refuses
   to run without an image ID). Rule:
   1. After a change to `refcache.py`, the image, the hvcc checkout or a toolchain pin: once the first
-     `full` on the new master has refilled the store, `gc --dry-run --orphans`, read it, then `gc --orphans`.
+     `full` on the changed tree has refilled the store, `gc --dry-run --orphans`, read it, then `gc --orphans`.
      Safe by construction: no run with the current toolchain and code can hit an orphan.
   2. From time to time, or when `info` shows more than 3 GB: `gc --dry-run --older-than-days 14`, then without
      `--dry-run`. This drops the entries of per-route key changes (a `harness.py` or driver edit leaves the base

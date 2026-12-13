@@ -13,7 +13,7 @@
 
 ---
 
-## Part A — The `.pd` patch file grammar (Phase 3)
+## Part A — The `.pd` patch file grammar (for the patch parser)
 
 ### A.1 How the format actually works (from `PdParser.py`)
 
@@ -89,7 +89,7 @@ Objects are referenced in `connect` by their **declaration order index** (0-base
 counting only object-creating records in that canvas) — not by name. pdlang's
 parser must keep the same ordinal counter `pd2hv` does, or connections mis-wire.
 
-### A.3 What pdlang's Phase-3 patch parser must do beyond the grammar
+### A.3 What pdlang's patch parser must do beyond the grammar
 
 - Resolve `$N` abstraction args and `$0` instance ids (hvcc does this in a second
   pass, `__resolve_object_args`).
@@ -171,7 +171,7 @@ in the box sets the inlet count.
 
 ---
 
-## Part C — Rust/LLVM parser-engine survey (Phase 5 research-spike seed; also informs Phase 3)
+## Part C — Rust/LLVM parser-engine survey (the seed of the `expr` research spike; also informs the patch parser)
 
 ### C.1 The decisive split
 
@@ -200,7 +200,7 @@ Two different jobs; keep them separate:
 | Option | Verdict |
 |---|---|
 | **`inkwell`** (LLVM 11, already in pdlang) | **The path.** osc~ already lowers a hand-built AST to real IR through it. expr reuses the same builder patterns. |
-| `irvm` / safe-IR wrappers | Safer-API alternatives to inkwell, but a dependency/LLVM-version risk; not worth switching mid-project. Note for Phase 4+ only. |
+| `irvm` / safe-IR wrappers | Safer-API alternatives to inkwell, but a dependency/LLVM-version risk; not worth switching mid-project. A note for later work only. |
 | LLVM **Kaleidoscope** tutorial pattern | The canonical reference for "expression language -> IR"; the spike should mirror its structure. |
 | expr-evaluator crates (`fasteval` etc.) | **Rejected** — interpret, don't emit IR. Wrong tool for a compiled signal kernel. |
 

@@ -59,7 +59,7 @@ With R1 fixed, the baselines of that time (`harness/baselines/plibpd-<mode>.json
    **Fixed, libpd mode:** the queue wrote only the step bits above the low 11 (they stayed
    the creation argument's); a second queue cell now holds them (`QueuePlan::pd_osc_lo`). p10 inf; driven, grstlzr
    75.49 -> 132.70 dB. pdlang mode keeps `osc-1word` (p10 90.94 dB, its listed drift below sr/512). Filtremolo stays
-   5.35 dB: its two `osc~`s are -3.00 dB alone on master and branch (another cause, not pinned). FmPerc falls 91.40 ->
+   5.35 dB: its two `osc~`s are -3.00 dB alone before and after the change (another cause, not pinned). FmPerc falls 91.40 ->
    85.38 dB: its modulator is now exact behind a Pd-identical note (`mtofx` variant: 122.65 -> inf), which shows the
    carrier `osc~`'s own drift behind pdlang's fused `*~` -> `+~` (85.65 dB; two more causes: control `mtof` is
    hvcc's `440 * 2^((x - 69) / 12)`, not Pd's, and the fusion).

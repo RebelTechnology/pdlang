@@ -2287,21 +2287,22 @@ re-measure is not taken.
 
 ```sh
 # objects, census, llvm-mca of the unlinked objects (in the image, from the pdlang worktree)
-ci/container.sh run sh <ev>/static/measure.sh <pdlang> $SCRATCH_DIR/m/base <probe.pd>...
+ci/container.sh run sh measure.sh <pdlang> $SCRATCH_DIR/m/base <probe.pd>...
 ci/container.sh run python3 <tools>/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <probe.pd>...
 # hvcc's per-file gcc object; the OwlProgram links; the per-sample traces
 ci/container.sh run sh <tools>/owl/hvcc_owl_ref.sh pdev_vcf.pd $SCRATCH_DIR/m/hv_vcf
-ci/container.sh run sh <ev>/static/hvgcc.sh $SCRATCH_DIR/m/hv_vcf/Source <owlprog copy> pdev_vcf $SCRATCH_DIR/m/hvgcc_vcf
-ci/container.sh run sh <ev>/static/owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> pdev_vcf $SCRATCH_DIR/m/ob_vcf [hvcc-builtin]
-ci/container.sh run sh <ev>/static/vcf_traces.sh $SCRATCH_DIR/m/ob_vcf <ev>/static
+ci/container.sh run sh hvgcc.sh $SCRATCH_DIR/m/hv_vcf/Source <owlprog copy> pdev_vcf $SCRATCH_DIR/m/hvgcc_vcf
+ci/container.sh run sh owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> pdev_vcf $SCRATCH_DIR/m/ob_vcf [hvcc-builtin]
+ci/container.sh run sh vcf_traces.sh $SCRATCH_DIR/m/ob_vcf <out>
 # the hip~ variant
-ci/container.sh run sh <ev>/hipvar/run.sh $SCRATCH_DIR/m/base <ev>/hipvar <ev>/static
+ci/container.sh run sh hipvar_run.sh $SCRATCH_DIR/m/base <variant dir> <out>
 ```
 
-`<ev>` is the measurement's work directory: the scripts, every build's object, IR, loop and
-llvm-mca output (`static/base/`), the censuses (`static/census/`), the linked patches, their disassembly and traces
-(`static/owl/`), hvcc's gcc object (`static/hvgcc_vcf/`), the `hip~` variant (`hipvar/`) and the device kit's
-`libpd-vs-native.txt` (`kit/`). The device re-measure is not taken: section 27.1's two builds, and
+`measure.sh`, `hvgcc.sh`, `owlbuild.sh`, `vcf_traces.sh` and the `hip~` variant's script are this measurement's
+own, kept outside this repository: `measure.sh` builds each probe's object, IR, llc loop and llvm-mca output,
+`hvgcc.sh` compiles hvcc's C per file with OwlProgram's gcc flags, `owlbuild.sh` links each build into an
+OwlProgram patch and `vcf_traces.sh` renders the linked patches' per-sample traces. The device re-measure is not
+taken: section 27.1's two builds, and
 `pdev_vd` in both modes on both CPUs to tie the hand-shaped probe to the table's `vd~` row.
 
 ## 28. Every entry point in every object; pdlang_init calls pdlang_init_blocks (static, the base build -> this change, M4)
@@ -2382,7 +2383,7 @@ A block's estimate is two ticks of header + 64 samples + tail + commit, each par
 | hvcc 0.17.3, OwlProgram's flags (`-fno-builtin`: `fminf`, `fmaxf` called, each through two `__fpclassifyf`) | 75 + 24 branches | 11,267 | 77 + 24 branches | 10,497 | 4,021 / 5,770 |
 | hvcc 0.17.3 with `-fbuiltin` (a variant: the clamps inline; gcc versions the loop on an empty queue) | 28 + 1 branch | 3,587 | 33 + 1 branch | 4,481 | - |
 
-The model is within 2.5% of the device on pdlang's M7 build and 8% on its M4 build (`logs/blocks.txt`). The
+The model is within 2.5% of the device on pdlang's M7 build and 8% on its M4 build. The
 OwlProgram-flag hvcc build cannot be the one the pedal ran: on the in-order M4 a sample of it executes 77
 instructions and 24 branches, where the device spends 45 cycles a sample. The `-fbuiltin` build fits both CPUs (28
 and 35 mca cycles a sample, before the block's queue and wrapper work, against the device's 31.4 and 45.1). So the
@@ -2464,25 +2465,23 @@ made here: the device re-measure comes after F1 (with F2 and F3 if taken) lands.
 
 ```sh
 # the three modes' objects, IR, llc loops and mca (the image, the pdlang worktree); the device build's into a second dir
-ci/container.sh run sh <ev>/static/measure.sh <pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
+ci/container.sh run sh measure.sh <pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
 ci/container.sh run python3 <tools>/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
 # hvcc's per-file gcc object; the OwlProgram links (hvcc, hvcc-builtin, the three pdlang modes); the traces
 ci/container.sh run sh <tools>/owl/hvcc_owl_ref.sh <sampletest.pd> $SCRATCH_DIR/m/hv_ds
-ci/container.sh run sh <ev>/static/hvgcc.sh $SCRATCH_DIR/m/hv_ds/Source <OwlProgram> sampletest $SCRATCH_DIR/m/hvgcc_ds
-ci/container.sh run sh <ev>/static/owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> sampletest $SCRATCH_DIR/m/ob hvcc pdlang-pdlang pdlang-hvcc pdlang-libpd [hvcc-builtin]
-ci/container.sh run sh <ev>/static/traces.sh $SCRATCH_DIR/m/ob <ev>/static $SCRATCH_DIR/m/tr
+ci/container.sh run sh hvgcc.sh $SCRATCH_DIR/m/hv_ds/Source <OwlProgram> sampletest $SCRATCH_DIR/m/hvgcc_ds
+ci/container.sh run sh owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> sampletest $SCRATCH_DIR/m/ob hvcc pdlang-pdlang pdlang-hvcc pdlang-libpd [hvcc-builtin]
+ci/container.sh run sh traces.sh $SCRATCH_DIR/m/ob <out> $SCRATCH_DIR/m/tr
 # the IR variants, and the tabread~ index check
-ci/container.sh run env OPTFLAGS=-unroll-count=1 sh <ev>/var/run.sh <ev>/var <ev>/static/loops.py $SCRATCH_DIR/var/out1 base alias tabread idle idle_tabread
-python3 -I <ev>/var/tabread_index_check.py
+ci/container.sh run env OPTFLAGS=-unroll-count=1 sh var_run.sh <variants dir> loops.py $SCRATCH_DIR/var/out1 base alias tabread idle idle_tabread
+python3 -I tabread_index_check.py
 # the per-block estimates of 29.1 and 29.3
-python3 -I <ev>/static/blocks.py <ev>/static/owl <ev>/var/out1
+python3 -I blocks.py <linked patches' disassembly> $SCRATCH_DIR/var/out1
 ```
 
-`<ev>` is the measurement's work directory: the scripts; each build's object, IR, loop and
-llvm-mca output (`static/base/`); the censuses (`static/census/`); hvcc's gcc object and sources
-(`static/hvgcc_ds/`); the linked patches' disassembly and the traces (`static/owl/`); the IR variants and their
-outputs (`var/`, `var/out1/`; `var/out_unrolled/` without `-unroll-count=1`); the logs, with the device build's object
-comparison.
+The scripts named here without a directory (section 27's `measure.sh`, `hvgcc.sh` and `owlbuild.sh`; `traces.sh`,
+the IR variants' runner, `loops.py`, `tabread_index_check.py`, `blocks.py`) are this measurement's own, kept outside
+this repository. The IR variants were also run without `-unroll-count=1`.
 
 ### 29.4 F1 and F3 built: the idle writer's run and `tabread~`'s index (static, the base build -> this change)
 
@@ -2538,19 +2537,17 @@ On the pedal the idle writer's block is estimated 48% below the base on the M7 a
 
 ```sh
 # both trees' release builds; the objects, IR, llc loops and mca (the image, the pdlang worktree)
-ci/container.sh run sh <ev384>/static/measure.sh <base pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
-ci/container.sh run sh <ev384>/static/measure.sh <branch pdlang> $SCRATCH_DIR/m/br <copy of sampletest.pd>
+ci/container.sh run sh measure.sh <base pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
+ci/container.sh run sh measure.sh <branch pdlang> $SCRATCH_DIR/m/br <copy of sampletest.pd>
 # each copy's loop and the run header's size
-ci/container.sh run sh <ev>/static/idle.sh $SCRATCH_DIR/m/base
-ci/container.sh run sh <ev>/static/idle.sh $SCRATCH_DIR/m/br
+ci/container.sh run sh idle.sh $SCRATCH_DIR/m/base
+ci/container.sh run sh idle.sh $SCRATCH_DIR/m/br
 # the census, per CPU, per tree
 ci/container.sh run python3 <tools>/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc_<tree>_<cpu> --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
 ```
 
-`<ev384>` is 29.3's work directory; `<ev>` is this measurement's: `static/base/` and
-`static/br/` (each build's object, IR, loops and mca, with the idle copy's `*.idle.loop.s` and `*.idle.mca`),
-`static/{base,br}_idle.txt`, `static/{base,br}.txt`, the censuses (`static/lc_{base,br}_cortex-m{7,4}/`) and the
-scripts.
+`measure.sh` is 29.3's script; `idle.sh`, which takes the idle copy's loop and llvm-mca output from each build, is
+this measurement's. Both are kept outside this repository.
 
 ### 29.5 F2 built: the staged writes' own alias scope (static, the base build -> this change)
 
@@ -2604,16 +2601,14 @@ tabwrite~ suite rows and plibpd). The device re-measure is not taken.
 
 ```sh
 # both trees' release builds; the objects, IR, llc loops and mca, and each copy's loop (the image, the pdlang worktree)
-ci/container.sh run sh <ev>/static/measure.sh <pdlang> $SCRATCH_DIR/static/<tree> <copy of sampletest.pd>
-ci/container.sh run sh <ev>/static/idle.sh $SCRATCH_DIR/static/<tree>
+ci/container.sh run sh measure.sh <pdlang> $SCRATCH_DIR/static/<tree> <copy of sampletest.pd>
+ci/container.sh run sh idle.sh $SCRATCH_DIR/static/<tree>
 # the census, per CPU, per tree (census_all.sh: --receives all)
-ci/container.sh run sh <ev>/census/census.sh <tree> cortex-m7|cortex-m4
+ci/container.sh run sh census.sh <tree> cortex-m7|cortex-m4
 ```
 
-`<ev>` is this measurement's work directory: `static/{base,new}/` (each build's object, IR, loops and mca, with the
-idle copy's `*.idle.loop.s` and `*.idle.mca`), `static/{base,new}.txt`, `static/{base,new}_idle.txt`, the censuses
-(`census/{base,new}_cortex-m{7,4}/`, `census/all_{base,new}_cortex-m7/`, their logs `census/lc_*.log`) and the
-scripts (29.4's `measure.sh`, `loops.py`, `idle.sh`, `loopby.py`).
+The scripts (29.4's `measure.sh`, `loops.py`, `idle.sh`, `loopby.py`, and `census.sh` / `census_all.sh`, which run
+the loop census with `--receives device` / `--receives all`) are kept outside this repository.
 
 ## 30. pdlang mode's signal-frequency `osc~` on hvcc's kernel: what it would give up and gain (rendered and static, M4 and M7)
 
@@ -2748,26 +2743,24 @@ pdlang mode is an open decision.
 
 ```sh
 # the variant: a detached worktree of the base, the patch applied, both release builds (own target dirs)
-git worktree add --detach $SCRATCH_DIR/var <base> && git -C $SCRATCH_DIR/var apply <ev>/osc_hvcc_variant.patch
+git worktree add --detach $SCRATCH_DIR/var <base> && git -C $SCRATCH_DIR/var apply osc_hvcc_variant.patch
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_var ci/container.sh run cargo build --release     # from $SCRATCH_DIR/var
 # renders: FascinationMachine rows, library rows, probes (each binary)
 ci/container.sh run python3 harness/fmpd.py --bin <pdlang> --mode pdlang --work $SCRATCH_DIR/fm_<b> --json ...
 ci/container.sh run python3 harness/plibpd.py --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b> --only FmPerc ...
 ci/container.sh run python3 harness/plibpd.py --rows <probe rows> --mode pdlang --bin <pdlang> --work $SCRATCH_DIR/pl_<b>
 # tolerance: base vs variant, libpd vs each
-sh <ev>/tol_fm.sh <worktree> $SCRATCH_DIR <ev>; python3 <ev>/tol_plib.py <worktree> $SCRATCH_DIR/pl_base $SCRATCH_DIR/pl_var $SCRATCH_DIR/b64 <ev>/tol <row>...
+sh tol_fm.sh <worktree> $SCRATCH_DIR <out>; python3 tol_plib.py <worktree> $SCRATCH_DIR/pl_base $SCRATCH_DIR/pl_var $SCRATCH_DIR/b64 <out>/tol <row>...
 # cost: census and mca (in the image), then the table
-ci/container.sh run sh <ev>/census/run_census.sh $SCRATCH_DIR
-ci/container.sh run sh <ev>/mca/run_mca.sh <dir with measure_osc.sh, loops.py, p/> <pdlang> <out>
-python3 <ev>/tol_summary.py <ev>/tol; python3 <ev>/cost_table.py <ev>
+ci/container.sh run sh run_census.sh $SCRATCH_DIR
+ci/container.sh run sh run_mca.sh <dir with measure_osc.sh, loops.py, p/> <pdlang> <out>
+python3 tol_summary.py <out>/tol; python3 cost_table.py <out>
 ```
 
-`<ev>` is this measurement's work directory: the variant patch, `ir/` (both builds' IR of plc_oscsig in the three
-modes, `procdiff.txt`), `fm_{base,var}.{log,json}`, `pl_{base,var}.*`, `pl2_{base,var}.*` and `plp_{base,var}.*`
-(the renders' reports),
-`tol/` (every tolerance report, text and JSON), `tol_summary.tsv`, `probes/` (the probes and their specs),
-`census/` (the census logs and TSVs, `lc2_{base,var}_cortex-m{7,4}/`), `mca/` (each build's loop, loops and mca
-files, `{base,var}.log`), `cost_table.tsv`, `scan_oscsig.{py,txt}` and the scripts.
+The variant patch (`osc_hvcc_variant.patch`, hvcc's `osc~` kernel in pdlang mode's signal-frequency `osc~`) and the
+scripts (`tol_fm.sh`, `tol_plib.py`, `tol_summary.py`, `run_census.sh`, `run_mca.sh` with `measure_osc.sh` and
+`loops.py`, `cost_table.py`) are this measurement's own, kept outside this repository, with its probes and their
+specs.
 
 ## 31. complexoscV2 and FmDronePoly slower in pdlang mode than in hvcc mode on the Lich3 (static, M7 and M4)
 
@@ -2903,13 +2896,13 @@ On the M4 the pd modes' `clip~` lowers to compare and select (FPv4 has no `vminn
 cost the census does not count, and llvm-mca's M4 model gives its loop 2,436 cycles for 268 instructions, so no M4
 cycle gap is given.
 
-### 31.3 The fixes, ranked (backlog texts in `<ev>/fixes.md`)
+### 31.3 The fixes, ranked
 
 1. **FX1, Pd's phase in double precision on a double-precision FPU** (the pd modes' `osc~` and `phasor~`, every
    frequency inlet, on `-mcpu=cortex-m7`). Pd computes the phase in `double` (`d_osc.c`: `dphase += *in * conv`,
    the table index and fraction from the double's words); the pd modes emulate that in 32-bit words for every
    target. On the M7 the FPU has the double add, so Pd's own sequence is a few instructions: written out by hand,
-   9 a sample for `phasor~` and 16 for `osc~` (`f64/`), llvm-mca 26 and 38 cycles alone (latency-bound), against
+   9 a sample for `phasor~` and 16 for `osc~`, llvm-mca 26 and 38 cycles alone (latency-bound), against
    the probes' 30 and 36 instructions and 46.8 and 55.5 cycles. Bit-identical to Pd and to today's emulation.
    Estimated gain: up to the variant's 960 (complexoscV2) and 3,488 (FmDronePoly) a block, plus part of
    complexoscV2's 928 for its three `phasor~`; 56% to 76% of each gap. The M4 keeps the emulation.
@@ -2930,25 +2923,25 @@ are left for the next device run.
 
 ```sh
 # the variant: a detached worktree of the base, section 30's patch applied; both release builds (own target dirs)
-git worktree add --detach $SCRATCH_DIR/var <base> && git -C $SCRATCH_DIR/var apply <ev30>/osc_hvcc_variant.patch
+git worktree add --detach $SCRATCH_DIR/var <base> && git -C $SCRATCH_DIR/var apply osc_hvcc_variant.patch
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_var ci/container.sh run cargo build --release     # from $SCRATCH_DIR/var
 # census (base, variant; M7, M4; three modes) and the single-object probes
-ci/container.sh run sh <ev>/census/run_census.sh $SCRATCH_DIR
-python3 -I <ev>/probes/gen_pg.py <pdlang worktree> $SCRATCH_DIR/pg; ci/container.sh run sh <ev>/probes/run_pg.sh $SCRATCH_DIR
+ci/container.sh run sh run_census.sh $SCRATCH_DIR
+python3 -I gen_pg.py <pdlang worktree> $SCRATCH_DIR/pg; ci/container.sh run sh run_pg.sh $SCRATCH_DIR
 # objects, IR, llc loops and mca; the block paths; the model; the IR by object
-ci/container.sh run sh <ev>/mca/measure_osc.sh <pdlang> $SCRATCH_DIR/mca/<base|var> <buchla_sweep_u.pd> <Fmdronepoly.pd>
-ci/container.sh run sh <ev>/static/blocks.sh $SCRATCH_DIR/mca/<base|var> $SCRATCH_DIR/blk_<base|var>
-python3 -I <ev>/static/model.py <ev>/mca/base.log <ev>/mca/var.log <ev>/static/blk_base.log <ev>/static/blk_var.log 32 64 128
-sh <ev>/static/cls_table.sh $SCRATCH_DIR <ev>/static/cls
+ci/container.sh run sh measure_osc.sh <pdlang> $SCRATCH_DIR/mca/<base|var> <buchla_sweep_u.pd> <Fmdronepoly.pd>
+ci/container.sh run sh blocks.sh $SCRATCH_DIR/mca/<base|var> $SCRATCH_DIR/blk_<base|var>
+python3 -I model.py <base mca log> <variant mca log> <base block log> <variant block log> 32 64 128
+sh cls_table.sh $SCRATCH_DIR <out>
 # pdlang's own loops, by back edge; the hand-written double-precision kernels
-python3 <ev>/static/ownloops.py <census work>/pdlang/buchla_sweep_u/x.s pdlang_process
-ci/container.sh run /opt/llvm/bin/llvm-mca -mtriple=thumbv7em-none-eabihf -mcpu=cortex-m7 -iterations=100 <ev>/f64/pd_osc_f64.s
+python3 ownloops.py <census work>/pdlang/buchla_sweep_u/x.s pdlang_process
+ci/container.sh run /opt/llvm/bin/llvm-mca -mtriple=thumbv7em-none-eabihf -mcpu=cortex-m7 -iterations=100 pd_osc_f64.s
 ```
 
-`<ev30>` is section 30's work directory; `<ev>` is this measurement's: `census/` (the logs and TSVs,
-`lc_{base,var}_cortex-m{7,4}/`), `mca/` (each build's object, IR, llc assembly, loop and mca, `{base,var}.log`),
-`static/` (the path lists and their mca, `blk_{base,var}/`, `blk_{base,var}.log`, `model.txt`, `cls/`, `cls.log`
-and the scripts), `probes/` (`pg/`, their census and mca, `pg_table.txt`), `f64/` and `fixes.md`.
+The variant patch is section 30's; the scripts (`run_census.sh`, `gen_pg.py` and `run_pg.sh` for the single-object
+probes, `measure_osc.sh`, `blocks.sh` for the block paths, `model.py`, `cls_table.sh`, `ownloops.py`) and the
+hand-written double-precision kernels (`pd_osc_f64.s` and its `phasor~` twin) are this measurement's own, kept
+outside this repository.
 
 ## 32. The pd modes' signal-frequency `osc~` / `phasor~` phase with Pd's double add on the Cortex-M7 (static, the base build -> this change, M7 and M4)
 
@@ -3023,16 +3016,16 @@ and run end per slot in every loop shape of `abi::emit_block_loop` (both loops, 
 # the base and branch release builds (own target dirs), copied; the measurement build: the query true everywhere
 CARGO_TARGET_DIR=$SCRATCH_DIR/base_target ci/container.sh run cargo build --release   # from a worktree of the base
 cp $SCRATCH_DIR/base_target/release/pdlang $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
-git -C $SCRATCH_DIR/wt-meas apply <ev>/meas.diff
+git -C $SCRATCH_DIR/wt-meas apply meas.diff
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_wt-meas bash ci/gate.sh plibpd-gate; ... fmpd-gate       # from $SCRATCH_DIR/wt-meas
 # section 31's scripts on both builds: census, loops and mca, block paths, the model
-ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
+ci/container.sh run sh lich_all.sh $SCRATCH_DIR
 ci/container.sh run bash harness/irdiff_mode.sh <mode> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
   $SCRATCH_DIR/ird_<mode> --sel 'osc~|phasor~'
 ```
 
-`<ev>` is this measurement's work directory: `meas.diff`, the gate logs, `lich/` (`lc_*`, `mca_{base,var}/`,
-`blk_{base,var}/`, their logs, `model.txt`) and the irdiff logs.
+`meas.diff` (the measurement build's change, the double-FPU query true on every target) and `lich_all.sh` (section
+31's scripts run on both builds) are kept outside this repository.
 
 ## 33. The pd modes' idle `line~` in the block loop's run: no run state (static, the base build -> this change, M7 and M4)
 
@@ -3109,15 +3102,14 @@ left for the next device run.
 
 ```sh
 # base release from a worktree of the base, branch release (own target dirs), copied; section 31's scripts with
-# blocks.sh's run paths for the idle and ramping line~ (<ev>/lich/blocks.sh)
+# blocks.sh's run paths for the idle and ramping line~
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
-ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
+ci/container.sh run sh lich_all.sh $SCRATCH_DIR
 ci/container.sh run bash harness/irdiff_mode.sh <libpd|pdlang> $SCRATCH_DIR/pdlang_base $SCRATCH_DIR/pdlang_var \
   $SCRATCH_DIR/ird_<mode> --sel 'line~'
 ```
 
-`<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `meas/` (`model.txt`, the census,
-mca and block logs) and the irdiff logs.
+`lich_all.sh` and the scripts it runs are kept outside this repository.
 
 ## 34. The pd modes' double `osc~` / `phasor~` phase carried in a register over a run on the Cortex-M7 (static, the base build -> this change, M7 and M4)
 
@@ -3179,16 +3171,15 @@ against this model, and whether the two d-register spill pairs cost there what l
 
 ```sh
 # base release from a worktree of the base, branch release (own target dirs), copied; section 31's scripts, with
-# blocks.sh's complexoscV2 run path taking ph.end where llc merged tr.end into it (<ev>/lich/blocks2.sh)
+# blocks.sh's complexoscV2 run path taking ph.end where llc merged tr.end into it (blocks2.sh)
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
-ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
-ci/container.sh run sh <ev>/lich/blocks2.sh $SCRATCH_DIR/mca_<base|var> $SCRATCH_DIR/blk2_<base|var>
-ci/container.sh run python3 -I <ev>/lich/model.py $SCRATCH_DIR/mca_base.log $SCRATCH_DIR/mca_var.log \
+ci/container.sh run sh lich_all.sh $SCRATCH_DIR
+ci/container.sh run sh blocks2.sh $SCRATCH_DIR/mca_<base|var> $SCRATCH_DIR/blk2_<base|var>
+ci/container.sh run python3 -I model.py $SCRATCH_DIR/mca_base.log $SCRATCH_DIR/mca_var.log \
   $SCRATCH_DIR/blk2_base.log $SCRATCH_DIR/blk2_var.log 32 64 128
 ```
 
-`<ev>` is this measurement's work directory: `lich_all.sh`, `lich/`, `meas/` (`model2.txt` the model above, the
-census, mca and block logs), `dslot/` (the double-slot measurement), the gate and irdiff logs.
+`lich_all.sh`, `blocks2.sh` and `model.py` are kept outside this repository.
 
 ## 35. The pd modes' all-idle `line~` run on a copy of the block loop's body (static, the base build -> this change, M7 and M4)
 
@@ -3253,12 +3244,11 @@ device re-measure: FmDronePoly's cycles on the Lich3's M7 with its lines idle an
 # measure_osc.sh dumping the line copy's loop (loops.py's LOOP_IR=%i.body.ln), blocks.sh's run paths taking the pick
 # and the copy's preheader, and model35.py's all-idle / ramping model
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
-cp -r <ev>/lich <ev>/lich_all.sh $SCRATCH_DIR/
+cp -r <lich scripts> lich_all.sh $SCRATCH_DIR/
 ci/container.sh run sh $SCRATCH_DIR/lich_all.sh $SCRATCH_DIR
 ```
 
-`<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `model.txt` (the model above),
-the census (`lc_*`), mca and block logs; the unit-test, mutant, gate and irdiff logs are in its parent.
+`lich_all.sh` and the scripts it runs are kept outside this repository.
 
 ## 36. The pd modes' `vd~`: the ring's edge tests against constants (static, the base build -> this change, M7 and M4)
 
@@ -3343,13 +3333,12 @@ move no row in either pd mode.
 # base release and branch release, own target dirs, copied; OwlProgram's flags (section 27)
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_new
 cp <branch release> $SCRATCH_DIR/pdlang_var
-ci/container.sh run sh <ev>/explore/census.sh $SCRATCH_DIR/cen       # <tools>/loop_census.py, M7 and M4, both modes
-ci/container.sh run env MODES="hvcc libpd pdlang" sh <ev>/lich/measure_osc.sh $SCRATCH_DIR/pdlang_<base|var> \
+ci/container.sh run sh census.sh $SCRATCH_DIR/cen       # <tools>/loop_census.py, M7 and M4, both modes
+ci/container.sh run env MODES="hvcc libpd pdlang" sh measure_osc.sh $SCRATCH_DIR/pdlang_<base|var> \
   $SCRATCH_DIR/mcaf_<base|var> <tools>/owl/devtest/probes/pdev_vd.pd   # llc loop, llvm-mca, .text
-python3 <ev>/explore/varA.py <base -O2 IR> <variant.ll> <letters>      # the hand-edited variants
-ci/container.sh run sh <ev>/explore/mca_ll.sh <variant.ll>...
+python3 varA.py <base -O2 IR> <variant.ll> <letters>      # the hand-edited variants
+ci/container.sh run sh mca_ll.sh <variant.ll>...
 ```
 
-`<ev>` is this measurement's work directory: `census/`, `mca/`, `explore/` (the scripts, the variants and
-`variants_mca.log`), `lich/` (section 35's `measure_osc.sh` and `loops.py`), `mutants/`, the unit-test, gate and irdiff
-logs.
+The scripts (`census.sh`, section 35's `measure_osc.sh` and `loops.py`, `varA.py`, which writes the hand-edited IR
+variants, and `mca_ll.sh`) are kept outside this repository.

@@ -447,9 +447,8 @@ arguments), so the hvcc-only rows' shapes build in the pd modes (irdiff `lifted`
 patches x 4 kinds, the same in both pd modes: the two `$` names above (base: `delwrite~ (object 1) table name ... contains
 `$``), and six probes whose `pipe` no rule bounds, capped with one warning each (base: `pipe` (object 8 / 13 / 17):
 the queue's 64-message text, or `metro` (object 2): "needs hvcc's run-time message queue ..." with the queue's pipe text):
-`fm11/probes/n75_tempo_pipe_ten_periods.pd`, `p75c_runtime_tempo_pipe_metro.pd`,
-`fm13/probes/n77_pipe_feeder_no_clear.pd`, `p77b_timer_del_pipe.pd`,
-`timer-pipe-probes/probes/j77a_timer_pipe_delay.pd`, `nj77_ts0_timer_zero_del_burst.pd`.
+`n75_tempo_pipe_ten_periods`, `p75c_runtime_tempo_pipe_metro`, `n77_pipe_feeder_no_clear`, `p77b_timer_del_pipe`,
+`j77a_timer_pipe_delay` and `nj77_ts0_timer_zero_del_burst`, the probes under `crates/pdlang-control/testdata/`.
 
 **Step 4, the box outlet ranks: done in section 12.** `pd_writer_first` decides a reader's `zerodel` by Pd's DSP sort of
 the lowest common canvas. A sub-patch box is one object there, its signal outlets walked in outlet order (`ugen_doit`);

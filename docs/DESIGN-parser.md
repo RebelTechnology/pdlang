@@ -343,7 +343,7 @@ a user abstraction after a class whose `$0` cost depends on its args (`pdnam~`).
 
 **`print` is not `DOLLAR_HELD`.** A `print` box's args are resolved like any `#X obj` arg (hvcc's source: class AND args go through `__resolve_object_args`), so its RAW first token, the
 label control.rs reads (`print_label`), is hvcc's: `print a\$0` at the root -> `a1001`, `print a\$1` -> `a0`
-(measured by hvcc, `ctlstrict/logs/labels_hvcc.log`), and in an abstraction instance `a<its $0>` (probe q49c:
+(measured by hvcc), and in an abstraction instance `a<its $0>` (probe q49c:
 two instances print `a1003` / `a1005`, = hvcc's counter after `loadbang` (+1) and each instance's own `print` (+1)). The
 delay-line names stay held (what hvcc names that table: not measured). The probe
 `probes/e04c49_print_label_dollar0` MATCHES (`1001-x: bang`).
@@ -406,7 +406,7 @@ Quotes: hvcc source quotes [P1]–[V15], kept outside this repository; hvcc's ge
   `cascade_expansion` folds a fan-in per graph — into a sub-patch inlet in the PARENT, into an `outlet~` in the CHILD
   [V10]; an inlet the parent does not feed loses its inner connections [V7]. **A sub-graph with no signal object** (an
   `inlet~` wired straight to an `outlet~`) is not in its parent's signal order, so its outlet stays hvcc's ZERO buffer
-  [V14] (measured, `logs/diag_passthru.log`).
+  [V14] (measured).
 * **Gate (byte identity by construction).** `pdtree::legacy::nested` keeps the control flattening's rule (§2.13) for every
   file it already flattens or parses flat. ONLY a file that falls back to the flat D3 parse because a SUB-canvas holds a
   `~` box, and is otherwise flattenable, takes S5 — and only under `Compat::Hvcc` (the shipping profile), so
@@ -420,7 +420,7 @@ Quotes: hvcc source quotes [P1]–[V15], kept outside this repository; hvcc's ge
   across a let follows hvcc (a mul into a let fuses only where a cascade add sits there: s62b, 5 fmas = hvcc's). An
   unfed `inlet~` is dropped with its inner edges [V7]. Nested sub-patches flatten bottom-up. The same rule inlines a
   SIGNAL user abstraction (probe p62f MATCH).
-* **Refused with the true cause** (`control::check_sig_subpatch`; hvcc ACCEPTS each, `logs/refusals_hvcc.log`): the
+* **Refused with the true cause** (`control::check_sig_subpatch`; hvcc ACCEPTS each, measured): the
   ZERO-buffer shapes — a sub-patch with no signal object (`@let outlet~ zero`, r62_01), an `outlet~` with nothing inside
   (r62_02) — a message through a signal let (r62_03), an order-dependent class inside a signal sub-patch (`delwrite~`
   family, `s~` / `r~` / `throw~` / `catch~`, `tab*~`: hvcc runs a sub-graph at its place in the parent's signal order,
@@ -550,7 +550,7 @@ So a class is looked up in the file's own dir, the root's `declare -path` dirs (
 first**. A `declare -path D` stays relative to the ROOT FILE's dir: `PdParser.py:689-691` builds `pd_search = Path(pd_parent, line[3])`
 from the (absolute, `main.py:110`) root path and `add_relative_search_directory` joins it to `search_paths[0]`, which an absolute path
 overrides; measured: with `-p i1` and only `i1/dI`, hvcc warns `"dI" is not a valid relative abstraction search path` and cannot
-find the class (logs/orders.txt `decl`). pdlang: `search = [-I dirs..., root dir]`, declares joined to the root dir.
+find the class. pdlang: `search = [-I dirs..., root dir]`, declares joined to the root dir.
 
 **libpd / pdlang mode = Pd 0.56-5's global path** (`src/g_canvas.c` / `src/s_path.c` at f009fd8d). Abstractions are found by
 `sys_load_lib` -> `canvas_path_iterate(canvas, sys_loadlib_iter, ..)` (`s_loader.c`), whose order is (`g_canvas.c`
@@ -560,7 +560,7 @@ paths" `STUFF->st_searchpath` in list order, then the temp and the standard path
 `st_searchpath` (`namelist_append`, duplicates dropped). `canvas_path` (a `declare -path D`): absolute or `./` / `../` as is; else
 "check if path is a subdir of the canvas-path"; else "check whether the given subdir is in one of the user search-paths" (the first
 `s/D/` that exists). pdlang: the `-I` dirs are searched **in order, after** every lookup of §2.3 (`Expander::global`), and a root
-`declare -path D` with no `root/D` takes the first `-I` dir holding `D` (measured: libpd prints `g_i1dI`, logs/orders.txt `decl`).
+`declare -path D` with no `root/D` takes the first `-I` dir holding `D` (measured: libpd prints `g_i1dI`).
 A vanilla built-in name is never looked up as a file.
 
 **Measured** (`run_orders.sh`: the pinned hvcc with `-p`, a libpd host calling
@@ -642,7 +642,7 @@ control message twice; pdlang's hvcc mode matches it.
 **Measured**: the census over
 `harness/corpus.txt`, the OWL library, FascinationMachine I-V and hvcc's `tests/pd` finds no bad connect (Pd's own "connection
 failed" lines there are `@hv_obj` boxes) and one repeated pair (quadsine's `mmp_delaywavey.pd`, not gated, refused before and after);
-the probes render inf dB vs libpd in both pd modes; release irdiff vs master is identical in hvcc mode and differs in the pd modes only
+the probes render inf dB vs libpd in both pd modes; release irdiff vs the base is identical in hvcc mode and differs in the pd modes only
 on probes that hold such a connect (and in `render-emit-*`'s stderr, which prints the warnings).
 
 **Not done.** Pd's posts are not reproduced in pdlang's trace (`harness/plibpd.py`'s CONSOLE drops them in the by-value compare).

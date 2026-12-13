@@ -872,15 +872,14 @@ list whose length is a run-time packet's), and a patch that needs the queue repo
 **Memory hazards in hvcc's C (refused, measured).** (1) `insert` / `delete` / `append` / `prepend` on a store build the new list from
 POINTER copies of the old list's elements and then `msg_free(o->list)`: a kept symbol whose string came in through the right inlet
 (`msg_copy`) dangles — probe l4 printed `G: list list \x02 9 x list c 7` from emcc hvcc vs `a` from native hvcc
-(`logs/l4_first_run_uaf.log`). pdlang tracks, per stored element, whether its string lives in the store's own buffer and refuses a
+on its first run. pdlang tracks, per stored element, whether its string lives in the store's own buffer and refuses a
 rebuild that keeps one (`delete 0 -1`, which keeps nothing, stays accepted: test_list_store3). (2) A list object's outgoing message
 may point into its own `o->list`; a message that re-enters the same list object during that propagation (a feedback path) may free it
 — refused. (3) A pointer store (`set` / `insert` / `append` / `prepend` payload of a store, a `pack` `s` slot) of a symbol that may come
 from another list object's buffer (any control path from a `__list` outlet, `list length` excepted) — refused (hvcc runs the probe
 shapes fine today; not verified in general).
 
-**Refused (14 rows of the negative corpus; hvcc's behaviour on each in
-`logs/hvcc_on_herr.txt`).** e01 a list reached from a `del` dispatch (hvcc accepts, prints at t = 1 ms); e02 / e03 a sub-selector
+**Refused (14 rows of the negative corpus; hvcc's behaviour on each measured).** e01 a list reached from a `del` dispatch (hvcc accepts, prints at t = 1 ms); e02 / e03 a sub-selector
 outside `hvListType` (hvcc: C compile failure); e04 creation args after the sub-selector (hvcc accepts and ignores them, unlike Pd);
 e05 `send` (queued for a later block: runtime-timed); e06 the use-after-free (native != emcc); e07 re-entry; e08 a symbol split point
 (hvcc reads pointer bits); e09 `get` without an index and e10 `set` before index 0 (hvcc aborts on `hv_assert`, rc -6, in the test
@@ -947,7 +946,7 @@ the trace ends where the host stops, like hvcc's `num_iterations x 1024` horizon
 **Measured.** test_delay, test_pipe, test_timer MATCH all 7 columns + ARM; probes t1, t3, c1-c6
 (c6 also at 44.1 kHz, `--probe-sr`) MATCH; n1, n7 rejected; 7 retired corpus-errors rows MATCH hvcc.
 
-**Refused (NEW diagnostics, rows of the negative corpus, hvcc on each in `ctltimed/logs/refusals_hvcc.log`; r04,
+**Refused (NEW diagnostics, rows of the negative corpus, hvcc run on each; r04,
 the 9th pending message, lowers now: "A full delay" above).**
 - "needs hvcc's run-time message queue": `metro`, control `line`, and a `del` / `pipe` whose output reaches its own left inlet (the
   history is unbounded; DESIGN-control-timed §2). hvcc accepts all of them. test_metro, test_line, probe t2: section 14.
@@ -1055,7 +1054,7 @@ rejected; the retired rows r01 r02 r03 r05 MATCH; long renders (no golden) line-
 1000, test-line x 200, t2 x 1000, j12 x 1000, q5 x 1000 (19131 lines: three free-running metros, a counter, a retargeted
 control `line`).
 
-**Refused (NEW diagnostics, 9 rows of the negative corpus; hvcc ACCEPTS every one, `logs/refusals_hvcc.log`).**
+**Refused (NEW diagnostics, 9 rows of the negative corpus; hvcc ACCEPTS every one, measured).**
 - a delay whose pending bound cannot be proven <= 8 — a `pipe` fed by a periodic `metro` (q46_r02, probe q3: hvcc prints
   q3's hand-written golden; the bound has no notion of time, so a 2 ms pipe behind a 5 ms metro is refused);
 - a metro / delay period whose samples are not a `hv_uint32_t` at some sr <= 192 kHz (a constant; C UB in the cast);
@@ -1143,7 +1142,7 @@ warning only) and its binary prints nothing, and so does pdlang's; pdlang prints
 **Refused (NEW diagnostics, 8 rows m47_r01..r08 of the negative corpus).**
 - a `random` output before any `seed` (r01, r04 in a del dispatch): hvcc's initial state is
   `int(random.uniform(-2147483647, 2147483648))` from Python's UNSEEDED `random` at generation (HLangRandom.reduce);
-  measured: 4 builds of r01 gave 4 different `cRandom_init` seeds (`logs/seed_builds.log`), so no build of pdlang
+  measured: 4 builds of r01 gave 4 different `cRandom_init` seeds, so no build of pdlang
   can reproduce it. hvcc accepts (prints a build-dependent value). pdlang lowers it: without `--random-seed`
   each box takes the default seed (section 30 (a)), a value as good as any one hvcc build's;
 - a `seed` whose `(hv_uint32_t)` conversion is undefined in C: NaN, integral part outside u32 (r02 `-5`, r03 `2^32`;
@@ -1238,7 +1237,7 @@ before abs = text order at depth 2) MATCH; its reversed golden n49 is rejected; 
 
 **`symbol`.** `libs/pd/symbol.pd` is float.pd's shape: inlet(x13) -> `@hv_obj __var \$1` inlet 0, inlet(x124) ->
 inlet 1, outlet [S1]. `__var`'s arg is `value_type: auto` [S2] and ir2c initialises a str with `cVar_init_s` (a hash)
-and anything else with `cVar_init_f` [S3]; measured on the pinned hvcc (`logs/symbol_hvcc_init.log`): `symbol 0`,
+and anything else with `cVar_init_f` [S3]; measured on the pinned hvcc: `symbol 0`,
 `symbol 2.5` and a bare `symbol` -> `cVar_init_f` (0, 2.5, 0), `symbol foo` -> `cVar_init_s`. So a numeric `symbol` is
 exactly `f` at run time [S4] and is expanded to the same `__var` template (static and timed paths share it); `symbol
 <word>` is refused (`SYMBOL_HASH_ARG_REFUSAL`; hvcc accepts it), and a symbol INTO it keeps `f`'s refusal. Measured:
@@ -1249,7 +1248,7 @@ instances, 5 and 7, the second set to 9 through its right inlet) MATCH; unit tes
 resolved token; nothing changed here. Probes q49c (`a\$0` in two instances, root `r\$0-x`, root `b\$1`) and e04c49 MATCH.
 
 **Corpus effect (predicted first, `predicted_ctl.txt`).** compare-bin vs the base build: corpus 2388 / 0, corpus-negative
-336 / 0, master's corpus-errors 852 identical + 12 emits that change from refused to emitted = exactly rows
+336 / 0, the base's corpus-errors 852 identical + 12 emits that change from refused to emitted = exactly rows
 herr35_h09_two_loadbangs (TEST_LINE + an unconnected 2nd loadbang; sweep.py vs hvcc PASS, SNR inf native + emcc ->
 retired) and herr39_e04_print_label_dollar (retired). rc scan: 14 = the merge's 10 + test-loadbang + test-top_level_dollar_args.
 New refusal rows r49_01 (loadbang priority arg) and r49_02 (`symbol foo`); hvcc accepts both.
@@ -1306,7 +1305,7 @@ declared table `len` f32 words after every other ctx slot, written by
 `pdlang_init` with the CONSTRUCTION contents. Run-time code does not touch them (every reachable read / write is
 folded), so the ctx copy is hvcc's state before the loadbang; no host table API.
 
-**Refused** (positioned; NEW rows r50_01..r50_09, hvcc on each in `logs/refusals_hvcc.log`): two tables of one name
+**Refused** (positioned; NEW rows r50_01..r50_09, hvcc run on each): two tables of one name
 (hvcc rejects), an `@hv_table` name outside `[A-Za-z0-9_]` (hvcc rejects), a non-finite `#A` value (hvcc's hv2ir
 crashes, no C), a `tabwrite` at an index past the end of the table a `set` retargeted it to (hvcc writes out of
 bounds), a fractional / non-integer `table` size (hvcc reads `int("2.5")` as 0: not modelled), a numeric `table`
@@ -1557,7 +1556,7 @@ other use is refused with section 17's text (r52_03: hvcc prints the hash `0x8FE
 **Measured.** test_gui_send_receive MATCH all 7 columns + ARM (its `r nine_s`
 never fires, as in hvcc). test_list_store2 is refused (`prepend` rebuilds a stored list that keeps a symbol
 copied in by the right inlet): hvcc's OWN emcc build prints garbage there (`1 2 3 4 5 6 8 7` for `... and 7`, hvN = G,
-hvE != G, `logs/hvcc_oracle_targets.log`), so it is not a trustworthy target; p52e (the same patch with its three
+hvE != G), so it is not a trustworthy target; p52e (the same patch with its three
 right-inlet lists numeric) MATCHES all 7 columns over 11 blocks, hvN = hvE = G. Probes p52a-d MATCH (goldens first),
 n52 (the send delivered immediately) rejected; the retired rows e02, e05, r51_04 MATCH. test_poly: `poly` is
 libs/pd/poly.pd, 556 lines with 8 REGULAR sub-canvases (NoteOff / Stop / Clear / NoteOn, each with a `count`),
@@ -1660,7 +1659,7 @@ Every patch without a MIDI input object keeps its path, IR and bytes; a host-les
 **Measured.** The event list `harness/midi_test_events.txt` (164 sends + `process
 1024`) is extracted by compiling test_midi.cpp VERBATIM against a stub Heavy API, over the .mid that create_test_midi.cpp
 writes (midifile @ 78a85f5: hvcc's checkout lacks the submodule). hvcc's C + test_midi.cpp verbatim (hvT) == hvcc's C +
-`midi_hv_main.c` fed the list (hvN) on all 14 (`logs/hvcc_oracle_verbatim.log`). 13 vectors MATCH all 7 columns + ARM; test_midiin: hvN = hvE = pdlang = empty, golden 465 lines (oracle-blocked). Probes p54a (two notein),
+`midi_hv_main.c` fed the list (hvN) on all 14. 13 vectors MATCH all 7 columns + ARM; test_midiin: hvN = hvE = pdlang = empty, golden 465 lines (oracle-blocked). Probes p54a (two notein),
 p54b (`notein 1` channel filter -> `+ 100` / `sel 60`), p54c (host messages vs a `del` at one ts, a delayed send), p54d
 (`touchin` -> `/ 3` -> `i`, floor and ceil) MATCH, goldens hand-written first and equal to hvcc's; n54 rejected.
 
@@ -1702,8 +1701,8 @@ hash, ts, arr, n)`, the import declared on first use. A dac~-less patch whose on
 like any dac~-less patch; a dac~-less MIDI patch that fails its plan reports the control diagnostic (r55_01/03/04 are
 such patches).
 
-**Measured.** hvcc's own build: hvN = hvE = G on all 13 non-skipped vectors
-(`logs/hvcc_oracle_midi_out.log`). pdlang: all 13 MATCH natG natH wasmG wasmE wasmH + ARM link, on
+**Measured.** hvcc's own build: hvN = hvE = G on all 13 non-skipped vectors.
+pdlang: all 13 MATCH natG natH wasmG wasmE wasmH + ARM link, on
 the first run. Probes (goldens hand-written first): p55a (two outputs in one instant + a delayed host message), p55b (a
 MIDI-output-only patch fed by loadbang and `del 2.5`: noteout's own loadbang, one canvas deeper, sets the channel first),
 p55c (`bendout 3` between two prints), p55d (`r __hv_noteout` after the hook), p55e (corpus-errors r54_04, now lowered:
@@ -1719,8 +1718,8 @@ hvcc checkout's midifile submodule is empty; the event list is shared with test_
 ## 24. Several `snapshot~`s, the sample-rate floor, the cyclone comparison / bitwise signal objects
 
 hvcc's source was quoted verbatim, by file:line (`quotes.py`, 18 blocks, stale 0); hvcc's
-generated C of test-lt-gt / test-bit-and / test-bit-not: `hvcc_gen_C.txt` (`gen_c.py`); hvcc's own result on all 13 vectors:
-`logs/hvcc_oracle.log` (`hvcc_oracle.py`: hvN = hvE = G on all 13 non-skipped; test_bit_shift @skip upstream). Code:
+generated C of test-lt-gt / test-bit-and / test-bit-not was read (`gen_c.py`); hvcc's own result on all 13 vectors
+(`hvcc_oracle.py`): hvN = hvE = G on all 13 non-skipped; test_bit_shift @skip upstream. Code:
 `crates/pdlang-codegen/src/lower/` (`CmpOp`, `cyclone_binop`, `Signal::Cmp` / `Signal::BitNot`, the per-sample loop over the snapshot
 pairs), `crates/pdlang-control/src/control/` (`snapshot_signal_order`, `SigCtl::snaps`, `TAtom::Snap(k)`, `TAct::SnapArm(k)`,
 `drop_cyclone_bitwise_messages`, `explore_timed` + `TIMED_SR_FLOOR_HZ`). Cells: `docs/STATE-ABI.md`, the paragraph on several `snapshot~`s and the sample-rate floor.
@@ -1733,7 +1732,7 @@ generated C and sent nowhere (test-bit-and's `mode $1`, `hvcc_gen_C.txt`). Each 
 the `__hv_sample_f` calls run in hv2ir's signal order: for every leaf (no outgoing connection) in object order, a
 post-order walk over its inlets' connections [N4-N6].
 
-**Blockers found (measured on the master binary, bisected with `bisect.py`; the timed path's hidden reason read with a
+**Blockers found (measured on the base build, bisected with `bisect.py`; the timed path's hidden reason read with a
 temporary debug print, removed).** Every target was refused with the static text "`snapshot~` ... outside the static
 loadbang schedule" because the timed path refused first:
 1. lt-gt / lte-gte / eq-neq: "a loadbang / bng with an input" -- the fed `bng` was not observable: its walk went through
@@ -1763,8 +1762,8 @@ loadbang schedule" because the timed path refused first:
   decided as at 8 kHz. test-lt-gt: 576 leaves -> within 64, 792 bytes of ARM `.text` (30.5 kB if the bound were raised to
   1024 instead). j30, the 5-del bisect patches ctl5 / ctl7 / j30C now lower and MATCH hvcc. STATE-ABI states the contract.
 
-**Measured.** The 7 targets MATCH all 7 columns + ARM on the first run
-(`logs/targets_first_run.log`); probes p56a (arg vs signal right inlet, a message-driven `sig~` set at 0 and 1 ms), p56b
+**Measured.** The 7 targets MATCH all 7 columns + ARM on the first run;
+probes p56a (arg vs signal right inlet, a message-driven `sig~` set at 0 and 1 ms), p56b
 (bitwise on -3.7 / 6.9 / 1000000.5: -1, -5, 2, -1e+06, 1e+06), p56c (two `snapshot~`s per instant, six dels scheduled out of
 ms order), p56d (retired r53_01) MATCH with hvN = hvE = G (goldens hand-written first), n56 rejected; j30 MATCH. compare-bin
 and the rc scan = the set predicted before the run (14 rc changes: the 7 targets x 2). Unit tests: `cyclone_ops_three_snapshots_one_instant`
@@ -1782,8 +1781,8 @@ refused with the class named here; both are lowered now (§25). ARM: link only.
 ## 25. The cyclone transcendental signal objects and the comparison-inlet `var`
 
 hvcc's source was quoted verbatim, by file:line (`quotes.py`, 41 blocks, stale 0, committed
-before any implementation); hvcc's generated C of test-atan2 / test-poltocar-cartopol: `hvcc_gen_C.txt` (`gen_c.py`);
-hvcc's own result: `logs/hvcc_oracle.log` (hvN = hvE = G on all 13 non-skipped vectors, the 5 targets included). Code:
+before any implementation); hvcc's generated C of test-atan2 / test-poltocar-cartopol was read (`gen_c.py`);
+hvcc's own result: hvN = hvE = G on all 13 non-skipped vectors, the 5 targets included. Code:
 `crates/pdlang-codegen/src/lower/` (`UnOp::Sin` .. `UnOp::Atanh`, `UnOp::Bitsafe`, `cyclone_unop`, `is_cyclone_trig2`, `Signal::Atan2`,
 `libm_call_f32`, the resolve arm after `bitnot~`), `crates/pdlang-control/src/control/` (`insert_cyclone_cmp_vars`, called in
 `lower::build_graph_module` after `drop_cyclone_bitwise_messages`).
@@ -1817,8 +1816,8 @@ with the text "`snapshot~` ... outside the static loadbang schedule"; hvcc ACCEP
 functions and print with `%g` (6 digits), so no `libm` row exists and none was added to the runner (CHARTER C1: the bar is
 added by the first row that needs it). No glibc vs wasi-libc vs emcc difference was met on any printed value.
 
-**Measured:** the 5 targets MATCH all 7 columns + ARM on their first run
-(`logs/targets_first_run.log`); j38 MATCH (`logs/j38_first_run.log`); p57a (atan2~ four quadrants + (0, 0)), p57b (acosh~ 0.5 /
+**Measured:** the 5 targets MATCH all 7 columns + ARM on their first run;
+j38 MATCH; p57a (atan2~ four quadrants + (0, 0)), p57b (acosh~ 0.5 /
 atanh~ 2 = NaN and atanh~ 1 = inf -> 0 through `__bitsafe~f`, atan2~ (-0, -0) = -pi, asinh~ 0.5; five `snapshot~`s in one
 instant), p57c (cartopol~ + poltocar~ both outlets in one instant, twice), p57d (`lessthaneq~ 2.5` with a control-only left
 inlet) MATCH with hvN = hvE = G, goldens hand-written first; n57 (cosx~ 0.25 with vanilla cos~'s value 0) rejected. compare-bin
@@ -2030,7 +2029,7 @@ per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p
    and CHECKS every position against the multiplier in that cRandom's `_sendMessage` (the box's range; noise~ = 8388610):
    a mismatch is a row ERROR, never a silent mis-seed; a random inside an abstraction FILE is not mapped (error). A probe
    whose golden depends on the seeds carries `<stem>.hvseed.txt`: hvcc is then generated with Python's `random` pinned
-   (`run_hvcc_pinned`, the harness.py --hvcc-seed shape; 3 builds gave identical seeds, logs/seeds63.log). Rows without
+   (`run_hvcc_pinned`, the harness.py --hvcc-seed shape; 3 builds gave identical seeds). Rows without
    `random` / `noise~` / `.hvseed.txt` get no option and the unpinned build (unchanged).
 2. **(b) the `,` box.** Lowered by the queue (`split_msg` local parts, in order, each with the
    incoming `$k`, [M2]); the static path refuses it; item 5 makes such patches REACH the queue.
@@ -2251,7 +2250,7 @@ FascinationMachine III compiles for all three targets and MATCHES hvcc.
    only for a creation q below 0 or above `BIGFLOAT` or a q source that may send a word (section 106).
 6. **Limits.** I: the queue-size bound and, behind it, the same snapshot~ shapes (not re-measured with the bound
    lifted); II: the `pipe` 8-slot bound, and its abstraction noise~ seeds are not mapped (two noise~ of one class);
-   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (the step's refusal census, kept outside this repository) is unchanged from master: it sees
+   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (the step's refusal census, kept outside this repository) is unchanged from the base: it sees
    queue refusals only. A snapshot~ pair tied on one leaf is still refused (DFS connection order not modelled).
 
 ## 36. `[symbol stop(` into `delay`, FascinationMachine III gated + benchmarked, `s~` / `r~` inside a signal sub-patch
@@ -2261,7 +2260,7 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
 1. **`[symbol stop(` into `delay`.** hvcc's generated `__switchcase` ([W1], ControlSwitchcase.get_C_impl) sets
    `msgIndex = 1` when element 0 hashes to `symbol` and switches on `msg_getHash(m, msgIndex)`; the chosen outlet gets
    the ORIGINAL message. A lone `symbol` reads past the end: `hv_assert` in msg_getHash ([W2]); hvcc's reference build
-   aborts (measured, `logs/e71a_hvcc_assert.log`). delay.pd ([W5]) routes inlet 0 through `__switchcase stop`. The
+   aborts (measured). delay.pd ([W5]) routes inlet 0 through `__switchcase stop`. The
    queue path expands delay.pd verbatim (its generic `switchcase` already had the rule); the STATIC schedule and the
    TIMED table hand-write `del` / `delay` and tested element 0 only, so `[symbol stop(` took the default (clear +
    reschedule): an extra bang (del18, p71a). Fix: `control::switchcase_key` (hvcc's msgIndex rule) + `del_is_stop`,
@@ -2273,7 +2272,7 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
    `<class>: no method for 'symbol'` post and nothing else (`prims::pd_no_symbol_class`; `tests/cases/symhash.mk`).
 2. **Switchcase audit** ([A1]: every libs/pd file naming `__switchcase`, with the connections into it computed from
    the text). metro / pipe / line / timer on the queue expand the abstraction (generic rule): `p71c` (`symbol stop`
-   into a running metro) PASS on master and branch. sel / select / route / swap / random are value-object templates
+   into a running metro) PASS before and after the change. sel / select / route / swap / random are value-object templates
    through the generic static switchcase (rule present): `p71e` (sel, `symbol foo` / `symbol baz`) PASS; `p71d` (route
    with a symbol) is REFUSED by the static schedule's symbol rule (no wrong output). pipe / line / spigot have no
    switchcase in hvcc (pipe's flush / clear compare element 0 only, as pdlang). threshold~'s switchcase IS fed by its
@@ -2297,9 +2296,9 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
    one canvas per name, one connected s~ per name, one sending name per canvas, and (with delay lines in the patch) no
    delay-line object in an s~ input chain; DelayPlan's guard exempts these classes only then. Everything else
    is refused with its cause (unit tests `lower::fm7_tests::sub_graph_refusals`; corpus-errors `e71b`).
-   Probes (goldens = hvcc native + emcc before any pdlang run, `logs/probes_hvcc_only_step4.log`): p71f (outlet~ leaf:
+   Probes (goldens = hvcc native + emcc before any pdlang run): p71f (outlet~ leaf:
    Delayed), p71g (a dac~ inside the sub: Alias), p71h (two `$0` instances, V's birds shape) PASS aN / aW inf; n71b
-   (the flat rule's golden) rejected (`logs/probes_step4.log`). V's birds: `var_read_first` = read first, = hvcc's C
+   (the flat rule's golden) rejected. V's birds: `var_read_first` = read first, = hvcc's C
    (unit test `fm_v_birds_read_first`).
 8. **Limits.** A name used in two graphs, an s~ / r~ at the root beside one in a sub-patch, two connected s~ of one
    name in a sub-patch, two sending names in one canvas, a delay-line object in an s~ input chain, a sub-patch r~
@@ -2310,8 +2309,8 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
 ## 37. FascinationMachine step 8: a signal into `delread~`'s inlet 0 is dropped (V matches hvcc), `@hv __random` on the queue measured; `t s` and a symbol into `pack`'s left inlet
 
 Quotes: the step's hvcc source quotes, kept outside this repository (quotes.py, 21 blocks, stale 0, committed before the
-first code commit). Probes and goldens: `fm8/probes/` (GOLDENS.md), committed before any
-run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audio.log`, then phase B.
+first code commit). The step's probes and their goldens were written before any run; first hvcc native + emcc
+alone rendered the goldens, then pdlang ran on them.
 
 1. **What hvcc does with an edge into `delread~` inlet 0** ([D1]-[D9]). libs/pd/delread~.pd's inlet 0 is `inlet
    delay-ms`, a CONTROL `inlet`: a float sets `* $2`'s operand and re-runs `t a a a` -> `__tabhead` / samplerate /
@@ -2333,12 +2332,12 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    ONE line~ ramping 0 -> 50 ms over 960 samples -- a new value every sample, inside every block -- into two delread~
    of two tables: no delay ever changes, per block or per sample), p72c (p72a inside a signal sub-patch, the
    per-graph delay order) PASS aN / aW inf, aG MATCH; n72b (a golden that applies the line~ as the delay) EXPECTED-FAIL
-   ok (`logs/phaseB_audio_step1.log`). Retired corpus-errors row `herr32_e_edge` (`osc~` -> `delread~` inlet 0): MATCH
-   inf native + wasm (`logs/sweep_retired.log`).
+   ok. Retired corpus-errors row `herr32_e_edge` (`osc~` -> `delread~` inlet 0): MATCH
+   inf native + wasm.
 3. **`@hv __random` on the run-time queue** ([R1]-[R4]): lowered (section 30: `QE::Rand` on a cell
    holding the state as bits) WHEN the build's seed for the box is supplied; hvcc draws the seed at compile time with
    Python's unseeded `random` ([R2]), so pdlang takes hvcc's own (`param_vectors.hvcc_seeds`, which maps the one
-   `random 40` inside birds.pd). Measured (`logs/vseed72.log`): V without seeds -> rc 15 `@hv __random ... is not
+   `random 40` inside birds.pd). Measured: V without seeds -> rc 15 `@hv __random ... is not
    lowered by the run-time control queue`; with hvcc's seeds
    (`--noise-seed 1961586819 --random-seed 988782993` for that build) -> rc 0. No code change was needed.
 5. **BF-10: `t s`** ([C1]-[C4]): HLangSequence turns each `s` / `symbol` cast into a `__cast_s`; HV_CAST_SYMBOL sends
@@ -2348,7 +2347,7 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    hook, as print-only symbol atoms (hvcc mode; the pd modes' casts are Pd's, `l` included: section 11, "Symbols at load").
    Anything else keeps `trigger cast `s` is not supported (only a, b, f)` (rows
    herr35_h18 -- outlet 3 into a `del` -- and new `e72b`); the run-time queue keeps it too. Forms: f71_tr06 / tr07 /
-   tr08 / tr16 MATCH native + wasm vs golden and hvcc NONE + emcc (`logs/phaseB_ctl_step3.log`); probes p72d (bang /
+   tr08 / tr16 MATCH native + wasm vs golden and hvcc NONE + emcc; probes p72d (bang /
    float / `symbol dog` / `foo bar` / `stop`), p72e (`t b s f a` on `symbol stop` and on 5) PASS; n72a (`s` as `a`)
    rejected.
 6. **BF-11: a symbol into `pack`'s left inlet** ([P1]-[P4]): cPack_onMessage inlet 0 stores a SYMBOL (or HASH) element
@@ -2367,7 +2366,7 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
    patch Pluck). `t s` into anything but a print, a symbol into `pack`'s
    left inlet whose pack output reaches a non-print object, and both on the run-time queue: refused. The static
    schedule's timed table (the same `Sim` code, a `del` dispatch) takes the same two rules: probe p72g (`t s` and a
-   `pack` symbol from a `del 10` dispatch) PASS (`logs/phaseB_ctl_p72g.log`); `pipe` / `timer` dispatches are not
+   `pack` symbol from a `del 10` dispatch) PASS; `pipe` / `timer` dispatches are not
    probed.
 
 ## 38. FascinationMachine step 9: IV's root `#X array` graphs and a read-only `tabread` on the run-time queue
@@ -2375,12 +2374,12 @@ run; phase A (hvcc native + emcc only) `logs/phaseA_ctl.log` / `logs/phaseA_audi
 Quotes: the step's hvcc source quotes, kept outside this repository (quotes.py, 30 blocks, stale 0; base quotes committed
 before any implementation or exploratory run; ADDENDUM S1-S4 + F6 after the step-1 / step-2 `ci/run.sh fm`
 runs showed quantizer2's `set`, before the first implementation commit; ADDENDUM 2 (C5) with the probes).
-Probes and goldens: `fm9/probes/` (GOLDENS.md), committed before any run; phase A (hvcc native + emcc only)
-`logs/phaseA_ctl.log` / `logs/phaseA_audio*.log`, then phase B (`logs/phaseB_rows2.log`).
+The step's probes and their goldens were written before any run; first hvcc native + emcc alone rendered the
+goldens, then pdlang ran on them.
 
 1. **Step 1 (rule A, DESIGN-parser §2.17).** IV's two root `graph` sub-canvases (`minor_scale` / `major_scale`, 128 floats
    each, flags 1) are accepted by the S6 `pd` flattening; their tables reach `Patch::arrays` as on the flat path. IV's
-   next blocker, measured (`logs/fm_step1.log`): `tabread` (inside quantizer2) `is not lowered by the run-time control
+   next blocker, measured: `tabread` (inside quantizer2) `is not lowered by the run-time control
    queue`.
 2. **What hvcc does with `tabread` at run time** ([C1]-[C5] [S1]-[S4]). libs/pd/tabread.pd: a float x -> `t f b`: the bang
    first -> `symbol $1` -> `table $1 length` -> system = `(float) hTable_getLength` -> `- 1` -> `min`'s right; then x ->
@@ -2388,7 +2387,7 @@ Probes and goldens: `fm9/probes/` (GOLDENS.md), committed before any run; phase 
    message's own timestamp); a bang makes nothing (`__cast_f`, [C5]); inlet 1 (`route set`) re-targets the table by
    hash (`hv_table_get` -> the public tables' switch [S2]-[S4]): `set NAME` of the tabread's OWN table returns the same
    HvTable (a no-op). FascinationMachine's quantizer2 sends exactly that at its loadbang (`loadbang` -> bng 5 ->
-   `[set minor_scale(`, [F6]); the step-2 run measured it (`logs/fm_step2.log`: the first rule refused the `set`).
+   `[set minor_scale(`, [F6]); the step-2 run measured it (the first rule refused the `set`).
 3. **Built (rule B).** `control::expand_queue` splices libs/pd/tabread.pd (section 18's template, `__tablen` standing
    for the length chain) for a `tabread` whose creation-arg table is declared and non-empty in a patch with NO `tabwrite`
    (`queue_tabread`): the table is READ-ONLY on the queue. `QSim::send_inner`: `__tablen` emits the constant length;
@@ -2406,7 +2405,7 @@ Probes and goldens: `fm9/probes/` (GOLDENS.md), committed before any run; phase 
    EXPECTED-FAIL ok. Retired corpus-errors row r50_07_tabread_in_queue (a metro's BANG into tabread prints nothing,
    [C5]): sweep native inf / wasm-vs-emcc inf; its print trace is empty on hvcc native + emcc and pdlang alike.
    New refusal rows: e73a (DESIGN-parser §2.17), e73b (`set ti` of another table into a queue `tabread th`; hvcc
-   compiles it and prints 1 4 4 4 4, `logs/herr.log`). Unit tests `control::queue_tabread_tests` (3).
+   compiles it and prints 1 4 4 4 4). Unit tests `control::queue_tabread_tests` (3).
 6. **Limits.** `tabread` on the queue in a patch with a `tabwrite` (a mutable table) keeps QUEUE_OBJ_REFUSAL; a run-time
    `set` of another table is refused; `tabread~` / `tabosc4~` etc. are not touched. p73d (p73e's shape with `sig~` and
    `dac~` in the ROOT canvas and a control-only abstraction) is refused by the older historical flattening rule, measured
@@ -2505,7 +2504,7 @@ analysis), `sr_cells` / `range_writes`, `timing_bound_range` (Rule I), called LA
    called. It is INTERNAL (no public flag, not an ABI contract -- STATE-ABI "Host parameters"; section 44
    makes the range assumption the default). It only decides whether a plan is built: Rule I adds no
    statement, cell, target or delay, and QDelay::bound is not read by the IR, so a patch accepted without it compiles to
-   the same bytes with it (measured: compare-bin ON vs master, below).
+   the same bytes with it (measured: compare-bin ON vs the base, below).
 2. **The interval analysis.** A value is an interval [lo, hi] of f32 values (bounds held as f64, always f32 values or
    infinities) plus "may be NaN". The ONLY non-constant bounded seeds are the payloads of the host targets of PARAMETER_IN
    receivers (descriptor type 0) with a finite declared min <= max: [min, max]. Every other host payload (MIDI receivers,
@@ -2536,7 +2535,7 @@ analysis), `sr_cells` / `range_writes`, `timing_bound_range` (Rule I), called LA
    constant walk so the first load follows a store); T3 at a very low sample rate the spacing argument itself fails (d7's
    delay in samples is about floor(Dm / 4) of the metro's Dm, 0 once 250 ms * sr / 1000 < 4, i.e. below ~16 Hz), so a
    bound "for every sr > 0" needs a sample-rate floor as well. Measured on hvcc's own II with in-range events at 1 Hz ..
-   48 kHz (an instrumented run, `logs/hvII76.log`): it never aborts; pipe #2 peaks at 2-3 pending (4 at 16 Hz) -- consistent with
+   48 kHz (an instrumented run): it never aborts; pipe #2 peaks at 2-3 pending (4 at 16 Hz) -- consistent with
    a small true bound, but no proof exists yet.
 6. **Limits.** Rule I knows one feeder, SetMs writes for X and metro-form writes for M; it assumes every float sent to a
    parameter receiver (also in a 2..4-float list) is in range. Out-of-range input is outside the proof; pdlang does not
@@ -2617,11 +2616,11 @@ section 42's Rule T, only with `PDLANG_ASSUME_PARAM_RANGE=1`; `QueuePlan::sr_flo
    counter, R_hi = 14, kmin = 1 -> J = 14; P = the swing metro, lo_B = 250 ms, hi_x = 137.5 ms -> rho 0.55, n_e = 1 ->
    N = 28; G = swinger4 #2's counter, m = 4 -> ceil(28 / 4) = 7). Every other delay was already proven; all three emits
    succeed. `ci/run.sh fm` ON then stops at the HARNESS: `param_vectors.hvcc_seeds` cannot map the two `noise~` (one in each
-   `fmperc~` instance: same (kind, range) class) and pdlang refuses without seeds (`logs/fm_on.log`). A parity script for II maps
+   `fmperc~` instance: same (kind, range) class) and pdlang refuses without seeds. A parity script for II maps
    them from hvcc's own C (each instance's constructor block holds its distinguishing creation args) and runs fm_report's
    parity row unchanged otherwise: **PARITY MATCH natH descN arm=OK aN=inf wasmE aW=inf** on all three in-range event
-   files; the swapped seeds (control) MISMATCH at 16.6 / 19.9 / 18.2 dB (`logs/parityII78*.log`). Informative bench
-   (11 reps, `logs/bench78_II.log`): pdlang 201.7 ns/sample vs hvcc -O2 112.7 (ratio 1.79, pdlang SLOWER), bytes
+   files; the swapped seeds (control) MISMATCH at 16.6 / 19.9 / 18.2 dB. Informative bench
+   (11 reps): pdlang 201.7 ns/sample vs hvcc -O2 112.7 (ratio 1.79, pdlang SLOWER), bytes
    identical; ARM `.text` pdlang 78 812 B vs hvcc 60 468 B (1.30). Not gated (the default does not change before E1).
 5. **Limits.** T4 knows one reset counter (constant resets in target 0 / one metro's bodies, one `+ 1` per dispatch, a `<=`
    / `<` guard), one modulo gate counter (`% m` against an integer, through a `sel` arm or spigot cells set by it), M bodies
@@ -2712,7 +2711,7 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
    keeps a capped pool of the cap's slots (`delay-pool-cap`, docs/DESIGN-delay.md section 11), or, flushed, the patch
    is refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text, naming the cap in force; hvcc mode keeps
    `QUEUE_SLOTS_REFUSAL` for a flushed delay and caps every other at hvcc's 8, dropping silently). Every pool that fitted
-   in 8 keeps its layout: libpd mode's IR is byte-identical on every row master compiled.
+   in 8 keeps its layout: libpd mode's IR is byte-identical on every row the base compiled.
 2. **Pd's periods.** A pd-mode `metro` (`pd_metro_text`) and `delay` set their period in ms (`SetMs`),
    not in metro.pd's `max(1, B * sr / 1000)` samples, and start at their creation ms `p0` (a bare `metro` is 1 ms,
    `metro_ft1`) with no target-0 write. Rule I and T4 read those writes in pd mode, and only writes on a FEASIBLE path
@@ -3503,7 +3502,7 @@ How pdlang lowers it (hvcc mode keeps the class refused):
    `tabosc4~` are built, section 61, which also lists `tabosc4~`'s own refusals); an `array get` whose range is
    empty, or over 255 points, at one of the lengths the table can take.
 6. **Layout.** New cells only for a patch that resizes a table; hvcc-mode release irdiff identical, and in libpd /
-   pdlang mode only the new p166 probes differ (refused on master).
+   pdlang mode only the new p166 probes differ (refused before the change).
 
 Probes (the p166 rows of the compliance suite, `tests/cases/vanobj.mk`): grow, shrink then grow, a size
 below 1, fractions, the same size twice, `array size` bangs, `tabread` / `tabread4` / `array sum` / `get` / `max` /
@@ -3548,7 +3547,7 @@ How pdlang lowers it (hvcc mode is unchanged):
 6. **Layout.** New cells only for a box with a `set` naming another table. hvcc-mode release irdiff identical; in libpd /
    pdlang mode 6 default rows differ, each holding a `set` into a control table box: FascinationMachineIV (its
    `quantizer2` abstraction's `[set major_scale(` into `tabread minor_scale`; the fmpd gate holds it at 146.53 dB),
-   fm9's `e73b_queue_set_other_table` (refused on master) and `p73b_root_graph_queue_counter`, and the p167
+   fm9's `e73b_queue_set_other_table` (refused before the change) and `p73b_root_graph_queue_counter`, and the p167
    probes in the default rows.
 
 Probes (the p167 rows of the compliance suite, `tests/cases/vanobj.mk`): a `tabread` and a `tabread4`
@@ -4223,7 +4222,7 @@ text buffer 'NAME'` and does nothing more. The mechanism copies section 71's `ar
 - **Not built.** `text sequence` (its state names one text): `PD_TEXT_NAME_INLET_REFUSAL`; the `-s` struct client and the
   pointer outlet (unchanged); an object with no outlets wired to the inlet (`print`; Pd cannot make the connection).
 - **hvcc** keeps its refusal of the whole class; the hvcc-mode release irdiff over the default rows is 0 differing of 7126
-  comparisons; libpd and pdlang differ only on the ten p206 probes (40 comparisons), which master refuses.
+  comparisons; libpd and pdlang differ only on the ten p206 probes (40 comparisons), which the base refuses.
 
 Probes (the p206 rows of `tests/cases/vanobj.mk`): p206a `size`,
 b `get`, c `tolist`, d `search`, e `set` read back by `get`, f `set` / `size` / `delete` of one id, g ids from a
@@ -5478,7 +5477,7 @@ A refusal raised while generating pass 0 stops the build before pass 1 runs.
 | `Karl_bird_generator/laserdave-karl.pd`, `[pd lark]` | 9 `[metro 500]`; 14 `[f 0]`; 15 `[+ 1]` into 14's right inlet; 16 `[sel 17]` and 41 `[>=]`, both limits from 38 `[random 17]` -> 81 `[+ 2]`; 17 `[0(` into 14's left inlet; 41 -> 42 `[change]` -> 43 `[sel 1]` -> 55 `[random 2000]` -> 10 `[+ 1]` -> 69 `[/ 90]` -> 54 `[*]` -> 70 `[bang(` into 9's left inlet (the metro outputs at once, into 14) | B: two re-entries of `[f 0]` from its own fan-out, a reset and a metro restart, each before `[f 0]`'s last outlet call; both guarded by run-time state | at most 3 entries of `[f 0]` per tick (probe B, 100.2); set by `[sel 17]`'s run-time limit (2 to 18) and `[change]`'s last value | libpd, pdlang, hvcc | none: the pd modes since S4, hvcc mode since S4h; all three build and render (100.4). Before: pass 0, `QSim::send_inner` past `MAX_DEPTH`: `+` (node 1048591), "a synchronous message loop through `f` (node 1048590), entered 78 times"; hvcc mode `@hv __switchcase` (node 1048749), 20 times |
 | `ChiptuneGroovebox/ChiptuneGroovebox_v2.pd`, `[pd OCTAVE]` / `[pd pitch]` | 1 `[inlet start]` -> 2 `[f]`; 9 `[+ 1]` into 2's right inlet; 2 -> 10 `[select 0 25 50 75 100 125 150 175 200 225]`; its case 225 -> 15 `[t b b]`: right 16 `[random 199]` -> 0 `[floatatom]` -> 2's left inlet, left -> 0 (bang) -> 2 | C: a counter re-seeded on its last case from `[random]` through a number box | 3 entries of `[f]` at the wrap (probe C); the re-entered value is 0 to 198, never the re-entering case 225 | libpd, pdlang (hvcc mode stops before, at `tabread~` in `[pd VoiceA]`, not yet lowered) | none since S3: both pd modes build and render (100.4). Before S3: pass 0: `+` (object 9), "a synchronous message loop through `f` (object 2), entered 43 times" (hvcc mode's queue-diag: 29) |
 | `_Lich_Polysequencer/PolySequer.pd`, top level | 0 `[bng]` -> 66 `[t b b]`: right 73 `[0(` into 68's right inlet, left 118 `[8(` -> 67 `[until]` -> 68 `[i]` -> 72 `[+ 1]` into 68's right inlet; 68 -> 69 `[t b f]` -> 70 `[random 2]` -> 71 `[tabwrite stepSeq_01]` (index from 69); the same at 75-81, 89, 119 (`stepSeq_02`) and 82-88, 90, 120 (`stepSeq_03`) | E: a counted `until` whose body writes state cells (the counter, `random`'s seed, a table) | 8 per bang, the message box `[8(` | libpd, pdlang, hvcc | none: the pd modes since S2, hvcc mode since S4h (before it, the depth refusal at `random`: "a synchronous message loop through `until` ..., entered 36 times"); all three build and render (100.4). Before S2: both passes build; `bq_finish` -> `bq_delay_bounds`: a delay whose pending count the fixed point does not bound consults the timing rules, and the timing rules refused every plan whose loop writes a cell ("... is not reasoned over by the timing rules (the bounds on the messages each delay, pipe and metro keeps pending) analysis"). The delays are the seven `pipe` boxes (objects 3 and 4 of the three `[pd dbl-pipe]`, object 11 in `[pd swing]` / `[pd feel]`): no rule bounds them, with the loops' cells unknown or with the loops stepped over, so since S2 each keeps the capped pool (`-Wdelay-pool-cap`) |
-| `FmDronePoly/Fmdronepoly.pd`, top level | 8 `[notein]` -> 33 `[poly 4 1]` -> 34 `[pack f f f]` -> 35 `[route 1 2 3 4]` -> 39-42 `[pd voice]` (each with `[line~]`, object 26 in it); hvcc mode expands `poly` into hvcc's `libs/pd/poly.pd`, whose `[pd NoteOn]` / `[pd NoteOff]` search the voices in a `[pd count]` loop that outputs from inside its body | F: a counted voice search whose body reaches the voices' control `line~` | at most 4 per note: `poly`'s first creation argument (hvcc's `$1`) | hvcc (the pd modes build: `poly.rs` lowers vanilla `poly` with no loop) | both passes build; `bq_finish` -> `bq_delay_bounds` -> `bounds::bounds_loop_refusal`: the loop body reaches the voices' `line~`, whose statements the pending-slot walk counts as enqueuing (probes `pmsgloop_polybare`, `[poly 4 1]` -> `[print]`, builds in hvcc mode; `pmsgloop_polyline`, the same into a `line~`, is refused: `logs/pc_polybare.log`, `logs/pc_polyline.log`) |
+| `FmDronePoly/Fmdronepoly.pd`, top level | 8 `[notein]` -> 33 `[poly 4 1]` -> 34 `[pack f f f]` -> 35 `[route 1 2 3 4]` -> 39-42 `[pd voice]` (each with `[line~]`, object 26 in it); hvcc mode expands `poly` into hvcc's `libs/pd/poly.pd`, whose `[pd NoteOn]` / `[pd NoteOff]` search the voices in a `[pd count]` loop that outputs from inside its body | F: a counted voice search whose body reaches the voices' control `line~` | at most 4 per note: `poly`'s first creation argument (hvcc's `$1`) | hvcc (the pd modes build: `poly.rs` lowers vanilla `poly` with no loop) | both passes build; `bq_finish` -> `bq_delay_bounds` -> `bounds::bounds_loop_refusal`: the loop body reaches the voices' `line~`, whose statements the pending-slot walk counts as enqueuing (probes `pmsgloop_polybare`, `[poly 4 1]` -> `[print]`, builds in hvcc mode; `pmsgloop_polyline`, the same into a `line~`, is refused) |
 | `_Lich_Randelope/Randelope.pd`, `[pd sample&hold]` | 16 `[inlet C]` -> 7 `[tgl]` -> 8 `[metro 1]` -> 0 `[t b b]`: right 2 `[f 0]` -> 17 `[+ 1]` -> 20 `[mod 1]` into 2's right inlet and -> 3 `[select 0]` -> 5 `[s stop]`; 6 `[r stop]` -> 7 | D: a gate whose own first metro tick bangs its toggle off through a send / receive pair | 2 entries of `[tgl]` per gate (probe D); `[mod 1]` is always 0, so the second entry always stops the metro | libpd, pdlang (hvcc mode stops at `tabread~`, object 14, a reader of a table `tabwrite` writes; its loop builds since S4h) | none since S4: both pd modes build and render (100.4). Before S4: pass 0: `@hv __var` (node 6291625), "a synchronous message loop through `tgl` (node 4194311), entered 14 times" (hvcc mode's queue-diag: `==` (node 6291618), 22) |
 
 Every refusal's `dev queue-diag --all` stops at it ("the refusal names no node to remove"). The trip counts in the
@@ -5489,10 +5488,9 @@ built as a `QStmt::Loop` whose count is a constant the patch states, refused by 
 
 ### 100.2 The shapes as probes, and what Pd does
 
-Each shape is a hand-written probe (`probes/specs/<row>.spec` through `harness/mkprobe.py`, host events from
-`probes/gen_events.py`, made by `probes/mk.sh`), rendered by `harness/plibpd.py --rows` in both pd modes (Pd's
-traces `probes/traces/<row>.pd.trace.txt`; pdlang's `<row>.<mode>.trace.txt` where it built; `logs/plibpd_*.log`)
-and compiled in every mode (`logs/pc.log`). Rows with the same result in libpd and pdlang mode are one line.
+Each shape is a hand-written probe (a spec written out by `harness/mkprobe.py`, its host events generated by a
+script), rendered by `harness/plibpd.py --rows` in both pd modes (Pd's print trace, and pdlang's where it built)
+and compiled in every mode. Rows with the same result in libpd and pdlang mode are one line.
 
 | Probe | Shape | Pd 0.56-5 (libpd) | libpd / pdlang mode | hvcc mode |
 |---|---|---|---|---|

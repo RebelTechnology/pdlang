@@ -59,7 +59,7 @@ Measured on an earlier tree plus the pipe bound. FM II compiles in libpd and pdl
   index; FM I and IV show a similar ~100 dB at 1 s. Candidates from the causes above: the one-pole kernel rounding
   and the control `line` arithmetic (cause 6) feed it. Pin it with a probe of fmperc~ alone.
 - **pdlang mode:** 1.13 / 1.37 dB at 1 and 4 s: pdlang mode renders silence for the first 64 samples where Pd
-  starts at sample 0, and stays apart. The same numbers come from master with both swinger4s replaced by `spigot 1`
+  starts at sample 0, and stays apart. The same numbers come from the tree before the change with both swinger4s replaced by `spigot 1`
   (no `pipe`), so it is not this change; the probable cause is the `sample-clock` deviation (an open question),
   which delivers FM II's 1 ms clock at its own sample. Not pinned.
 
@@ -81,7 +81,7 @@ Measured on an earlier tree.
   at sample 48 (logical 1 ms). Pd lets it move audio from sample 0 (tick-start delivery); pdlang mode delivers it at
   48 (`emit_queue_delivery_pd`, `crates/pdlang-codegen/src/lower/queue_init.rs`: the carrier's Hz and phase change at 48), but the
   envelope `line~` starts at the next tick start, 64 (rule L, `emit_pd_line_sample`, `crates/pdlang-codegen/src/lower/rt.rs`), so the
-  first block is silent. Not a host message and not a one-block delivery delay. Master with `sample-clock` removed
+  first block is silent. Not a host message and not a one-block delivery delay. The tree before the change with `sample-clock` removed
   is libpd mode to the printed digit (94.26 / 94.20 dB at 1 s); with `osc-1word` removed it is unchanged (1.13 /
   1.37). `osc-1word` costs nothing today (the queue-driven `osc~` already drops the same bits) but will once B is
   fixed: with `mtof` equalised, the 1-word step gives 92.07 / 91.99 dB at 1 s and 79.32 / 79.26 at 4 s.
@@ -159,9 +159,9 @@ look (not measured here). pdlang mode's extra 2-6 dB is osc-1word (tweetypie's o
 Proposed fix 6 is built: in libpd and pdlang mode a control `line` is Pd's object (`crates/pdlang-control/src/control/pdctlline.rs`, the
 `__pd_line` queue primitive and a `__delay` clock); hvcc mode keeps hvcc's line.pd.
 
-- FascinationMachine III over 2.2 s, both pd modes: **inf at 22.05, 44.1, 48 and 96 kHz** (master: 14.67, 15.66,
+- FascinationMachine III over 2.2 s, both pd modes: **inf at 22.05, 44.1, 48 and 96 kHz** (before the change: 14.67, 15.66,
   25.23, 18.84 dB). The gate now has a 3 s FM III row (`FascinationMachineIII@3s`, inf in both baselines).
-- FascinationMachine I over 3 s (cause 7): inf at 48 and 44.1 kHz in both pd modes, on master and on the branch, so
+- FascinationMachine I over 3 s (cause 7): inf at 48 and 44.1 kHz in both pd modes, before and after the change, so
   the divergence after 2.0 s that cause 7 reports is not seen in today's fmpd.py renders (bench, no host events).
   Not pinned further.
 - The driven OWL library rows move up: `Fascination_III` 114.45 dB -> inf and `messydelay` 145.40 -> 195.64 dB in
