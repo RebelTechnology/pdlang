@@ -341,3 +341,44 @@ fn hvcc_mode_keeps_refusals() {
         e
     );
 }
+
+/// Inside a `[pd]` sub-patch with control lets only (probe n1), the tick's clocks still run in Pd's DSP order:
+/// the threshold~'s `phasor~ 3` is the canvas's newest source, so its threshold~ bangs before the env~ prints in
+/// every tick where both fire (libpd's trace: 201.333 ms `hi` then `e`, 334.667 ms `lo` then `e`, ...).
+#[test]
+fn pd_env_threshold_dsp_order_in_subpatch() {
+    let pd = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/testdata/pdenvthr/probes/n1_sub_env_thr.pd"
+    ))
+    .unwrap();
+    let patch = pdparse::parse_patch(&pd).unwrap();
+    let s = pdparse::SUB_BASE;
+    assert_eq!(
+        super::delay::pd_dsp_order(&patch),
+        Some(vec![7, 8, s + 7, s + 8, s + 4, s + 5, s + 1, s + 2])
+    );
+    each(&pd, 48128, |got, ctx| {
+        let both: Vec<(u32, Vec<&str>)> = got
+            .iter()
+            .filter(|p| p.1 == "hi" || p.1 == "lo")
+            .map(|p| {
+                let at = got.iter().filter(|q| q.0 == p.0 && q.1 != "s");
+                (p.0, at.map(|q| q.1.as_str()).collect())
+            })
+            .collect();
+        assert_eq!(
+            both,
+            vec![
+                (9664, vec!["hi", "e"]),
+                (16064, vec!["lo", "e"]),
+                (25664, vec!["hi", "e"]),
+                (32064, vec!["lo", "e"]),
+                (41664, vec!["hi", "e"]),
+                (48064, vec!["lo", "e"]),
+            ],
+            "{}",
+            ctx
+        );
+    });
+}

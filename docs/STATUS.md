@@ -264,6 +264,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `snapshot~` armed on the run-time queue by a host parameter: samples at the message, sends at ts + 1 | PASS |
 | A run-time-queue `snapshot~` beside an `env~` (libpd / pdlang): the message loads its value, `env~`'s output a clock | PASS |
 | An `env~` beside a message-driven `tabwrite~` / `tabplay~` (libpd / pdlang): on the run-time queue, its output in Pd's clock order | PASS |
+| `env~` / `threshold~` clocks of one tick inside sub-patches (libpd / pdlang): in Pd's DSP order, nested `[pd]`s too | PASS |
 | `until` (libpd / pdlang) as Pd's on the static schedule and the run-time queue: a count truncated (below 0: none), a bang until stopped | PASS |
 | `until`, every mode: a counted loop that writes cells (counter, `random` seed, table) beside timed delays | PASS |
 | A message loop re-entering a box before it has finished, every mode: a counter reset, a metro restart, a float into a running `until` | PASS |
