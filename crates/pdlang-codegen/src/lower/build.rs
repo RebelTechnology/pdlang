@@ -2147,12 +2147,12 @@ fn bgm_tabs(
                 Signal::Sig(zero_inlet_key(n.index), 0.0)
             };
             // A writer emitted before the outputs evaluates its input there: a reader in it of a table whose own
-            // writer is emitted there too may be read before that write (refused; not ordered this cycle).
+            // writer is emitted there too may be read before that write (refused: the two writes are not ordered).
             if early {
                 if let Some(r) = written.iter().find(|r| input.find(node_key(**r)).is_some()) {
                     return Err(format!(
                         "`tabwrite~` (node {}): {}: its input reads a table (reader node {}) whose writer also runs \
-                         before its readers (two such writers are not ordered this cycle)",
+                         before its readers (two such writers are not ordered)",
                         n.index,
                         tabsig::HV_TABW_REFUSAL,
                         r

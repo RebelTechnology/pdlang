@@ -5,7 +5,7 @@
     into each switchcase computed from the abstraction text (so an unconnected switchcase -- threshold~ -- shows);
 (b) step 4: how hvcc orders a signal `s~` / `r~` pair (remap_send_receive's `__varwrite~f` / `__varread~f`) inside a
     sub-graph, against that graph's leaves (HeavyGraph.order_signal_objects).
-Quoted BEFORE any implementation commit of this cycle (DoD a).
+Quoted before the code that models them was written.
 
 Usage: python3 quotes.py [HVCC_ROOT] > hvcc_quotes.txt
 Blocks (tag, file, first, last, why, anchor): a block whose first line no longer holds its anchor text is STALE

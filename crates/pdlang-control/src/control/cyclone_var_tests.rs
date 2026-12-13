@@ -15,7 +15,7 @@ fn control_only_comparison_inlets_get_a_sig() {
     let q = insert_cyclone_cmp_vars(&p);
     // `>~` (node 2): both inlets converted (no arg) -> sig~ 6 (inlet 0), sig~ 7 (inlet 1).
     // `<=~ 1` (node 3): only inlet 0 (inlet 1 is the k of the arg form) -> sig~ 8.
-    // vanilla `*~ 2` (node 4): untouched (not this cycle's scope).
+    // vanilla `*~ 2` (node 4): untouched (not a cyclone object).
     assert_eq!(q.nodes.len(), p.nodes.len() + 3);
     for (i, (binop, inlet)) in [(2, 0), (2, 1), (3, 0)].into_iter().enumerate() {
         let v = 6 + i;

@@ -71,7 +71,7 @@ BLOCKS = [
      "hv2ir: heavy unop names; reached from Pd ONLY through the libs/pd abstractions (L1..L8, each a `pd @hv_obj __x` "
      "sub-patch) or an explicit `pd @hv_obj <name>` sub-patch spelling; asin / acos / sinh / ... have no libs/pd "
      "abstraction, so a vanilla patch reaches them only as `pd @hv_obj asin` (pdlang's front end lowers that spelling "
-     "only for log2 / log10, unchanged this cycle)",
+     "only for log2 / log10)",
      "__HEAVY_DICT = {"),
     ("M5", G + "ControlUnop.py", 24, 46,
      "ir2c: IR unop -> HV_UNOP_* (no `__wrap`: wrap is the L5 abstraction, no `__round` in M4: ROUND is unreachable)",

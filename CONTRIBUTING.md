@@ -120,7 +120,7 @@ source files, tests, corpus rows and docs.
   dumps, expected outputs only `cargo test` reads) live in its crate's
   `crates/<crate>/testdata/<topic>/`; the inputs a harness runner, corpus or gate leg
   reads go under `harness/testdata/<topic>/`. Evidence (results,
-  logs, measurements) goes in the loop's evidence dir, never the project tree, and is
+  logs, measurements) goes outside the project tree, never committed, and is
   cited by path.
 - **Keep the scoreboard true.** A change that moves an object's status edits its
   row in `docs/STATUS.md` (its maintenance protocol is at the end of the file), then
