@@ -361,10 +361,21 @@ generator describes from a user's file (`--class --setup --src`) reads `library 
 **Variadic externals** (the let shape depends on creation arguments): the manifest lists the argument vectors to probe, the
 generator records the shape at each and fits, per let direction whose count varies, one of `arg<i> + c` or `count(args) + c`
 (`variadic outlets = arg0 + 1`; items are joined by ` ; `); if no form fits at every probe, the descriptor holds the
-measured **table**, one `[args] in <inlet tokens> out <outlet tokens>` row per probed vector, and pdlang refuses a patch
-whose creation arguments are not a table row ("creation arguments (N) are not covered by the descriptor of `<class>`").
-The `inlets` / `outlets` lines hold the shape at the first vector. None of the five is variadic;
-cyclone's variadic classes (`pak`, `unpack`-like, `funnel`) are the first users, in DE9.
+measured **table**, one `[args] in <inlet tokens> out <outlet tokens>` row per probed vector (`[-]` for none), and pdlang
+refuses a patch whose creation arguments are not a table row ("creation arguments (N) are not covered by the descriptor of
+`<class>`"). The `inlets` / `outlets` lines hold the shape at the first vector. A row is matched by the atoms the constructor
+is handed (all of them for `A_GIMME`, else those up to the last creation type: Pd drops the rest), by their count and,
+position by position, float or symbol (`ExtClass::table_row`). The lowering builds a class with the lets of its `inlets` /
+`outlets` lines only, so an instance whose row has other lets is refused too, naming them and the lines' ("creation
+arguments (3) give `pak 1 2 3` the lets `in c c c out c:list` ...: a C external with lets other than its `inlets` / `outlets`
+lines (`in c c out c:list2`) is not lowered in libpd / pdlang mode"); both are `ExtClass::check_shape`, called beside the
+creation check for every external box (`ext_boxes`, which the signal units' lowering also reads, and the queue's call of a
+box), reached or not. The generator measures what the lines describe at the vectors of the first one's shape: `sends` and the
+list lengths of a class whose lets there are all control, and the `heap_ctor` rule (`pak`'s heap grows with its arguments
+past the two of the no-argument instance, where no one rule fits every vector); a row of that shape is written with the
+lines' tokens, any other with its lets as created (a `c:list` outlet there carries no length, which the reader takes only in
+a row). The count forms (`outlets = arg0 + 1`) are still refused by the reader. None of the five is variadic; cyclone's `pak`
+is the first user (`[pak]` and `[pak 1 2]` lowered, `[pak 1 2 3]` refused).
 
 **Cross-check and refusal on mismatch** (proposal section 4, item 5), at four places: (a) the generator's libpd comparison
 (above); (b) **link time**: pdlang emits an undefined reference to `<setup>` and to the runtime's entry points, so a missing symbol
@@ -629,7 +640,9 @@ and gives each node its let shape. A descriptor class is consulted in `libpd` / 
 `hvcc` mode the class is refused as before.
 
 The parser refuses, with a text naming the class and the key, a missing, repeated or unknown key, a malformed value, a `pd`
-line other than `0.56-5 f009fd8d extrt 1`, `alloc_in_perform yes` and a `variadic` other than `none`. `SizeRule::eval` refuses
+line other than `0.56-5 f009fd8d extrt 1`, `alloc_in_perform yes` and a `variadic` other than `none` and a `table` (1.4: a
+table whose first row is not the `inlets` / `outlets` lines, or two of whose rows one instance would match, is refused too).
+`SizeRule::eval` refuses
 a size rule's argument that is missing, a symbol or negative, and a size that is negative or does not fit 32 bits.
 `ExtClass::check_creation` is Pd's `pd_typedmess` marshalling for the object maker: each argument of the type `class_new`
 listed, a required one present, a float where a symbol is wanted only as 0 (an unfilled `$`); a box that fails is refused with
