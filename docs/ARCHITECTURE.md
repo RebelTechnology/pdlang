@@ -359,8 +359,15 @@ refuses or rewrites (`crates/pdlang-codegen/src/lower/resolve.rs` match guards s
 `crates/pdlang-codegen/src/lower/resolve.rs:700`, `crates/pdlang-control/src/control/classes.rs:664-695`), Pd's kernel vs hvcc's
 (`crates/pdlang-codegen/src/lower/build.rs:1564` biquad coefficients, `:1033` noise), and Pd's message / clock rules
 (`crates/pdlang-control/src/control/sim.rs:287` and `crates/pdlang-control/src/control/qsim.rs:1551` both call `pd_unop(op, ...follows_pd())`; `crates/pdlang-control/src/control/plan.rs:1268`
-Pd ticks; `crates/pdlang-control/src/control/timed.rs`). This grouping is a reading, not a count: each site's question has not been
-classified (that is the first step of the `ModeRules` item, 3.2 O15).
+Pd ticks; `crates/pdlang-control/src/control/timed.rs`). This grouping was a reading, not a count.
+
+At the re-measure (non-test files, `git grep -c` lines summed): `.follows_pd()` 517 in 49 files, `.follows_hvcc()` 19 in
+12, `.deviates(` 27 in 8, `CompatMode::` 163 in 16 (219 occurrences), 726 sites on 708 lines. Each is classified by the
+question it asks in `docs/DESIGN-mode-rules.md`: 539 ask the mode a question, in 14 families (the object model of a class
+125, message rules 83, a message into a signal object's inlet 43, the control route 42, arrays and tables 40, the DSP
+kernel 35, the host interface 34, the clock 32, the DSP graph's shape 32, the order of evaluation 25, refusal text 17,
+control arithmetic 14, the expr dialect 13, atom reading 4); 187 are no mode question (160 of them test code in
+`#[cfg(test)]` modules of non-test files, which is most of `CompatMode::`'s count).
 
 ### 1.5 Duplicated logic
 
@@ -561,7 +568,7 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 | O12 | A ctx-ABI "code container" (per-method parts filled once, emitted once) where the block loop picks scalar or block form (R1.2) | high for block processing | high: it is block processing's block-loop code | (block processing) | block processing's own checks | `crates/pdlang-codegen/src/lower/abi.rs`, `crates/pdlang-codegen/src/lower/rt.rs`, `crates/pdlang-codegen/src/lower/queue_init.rs` (churn 4/10) | later: part of block processing, not a separate step |
 | O13 | `pub(crate)` outside the chosen library API, then `unreachable_pub` (R2.2: 668 `pub`) | medium | none in output; needs the API the binary and `harness/` use first | 1 | `cargo build`, quick gate | `src/lib.rs`, every file with a `pub` item | **done (`pub(crate)` outside the library API, `unreachable_pub = "warn"` in `Cargo.toml` `[lints.rust]`, since the crate split in each crate's `Cargo.toml` too)**; narrowing the new crates' `pub` surface is O28 |
 | O14 | Typed diagnostics: a `Diag` (id, severity, node / edge, args) returned by `control` and `lower`, rendered to today's exact text; warnings returned, not printed (1.6; R1.1, R2.3) | high: removes `from_lowering`'s text parsing and the 19 text tests | medium: every message is an interface; touches most of `control/` and `lower/` | 4+ (incremental: one error family per step) | part-3 check; every corpus-errors / sweep-err row's text identical | `crates/pdlang-driver/src/driver/diag.rs`, then `crates/pdlang-control/src/control/`, `crates/pdlang-codegen/src/lower/` | later (O5 and O8 done; needs O17's home for `Diag`): the driver still parses lowering text (`from_lowering` / `from_lowering_queue`, `crates/pdlang-driver/src/driver/diag.rs:829`, `:1074`); the only `Diag` is the lexer's (`crates/pdlang-front/src/pdlex.rs:114`); 687 non-test one-line signatures return `Result<_, String>` at the re-measure |
-| O15 | `ModeRules`: named per-mode questions in one table in place of 98 `follows_pd()` tests (1.4; R2.5) | medium: makes "what differs by mode" greppable | low per question, but the sites are in files new objects edit | 0.5 (classify, docs) + 1 per question family | classification: every site listed with its question; then part-3 check per family | `crates/pdlang-front/src/pdparse.rs` (the table), then the 24 files of 1.4 | later: classify first (docs only; O8 is done, so the classification can run any time), implement per question family after it. No `ModeRules` in the tree; 391 `.follows_pd()` calls in non-test code at the re-measure (part 2: 98), so the classification is 1-2 changes, not 0.5 |
+| O15 | `ModeRules`: named per-mode questions in one table in place of 517 `follows_pd()` tests (1.4; R2.5) | medium: makes "what differs by mode" greppable | low per question, but the sites are in files new objects edit | 1 per question family (14 families, the largest two or three steps) | per family: release irdiff `differing=0` in all three modes and the part-3 check | O17's base module (the table), then the 56 files whose sites ask a question (1.4) | classification done, see `docs/DESIGN-mode-rules.md` (539 sites in 14 families, its section 4 the build order, smallest family first); next its first family with O17. No `ModeRules` in the tree at the re-measure |
 | O16 | Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (R1.4, R2.4: 145 index-named `usize` parameters, no newtype) | medium | none in output, but wide | 2-3 | `cargo build`, part-3 check | `crates/pdlang-front/src/pdparse.rs`, most of `control/` and `lower/` | later (O8 and O13 done; after O17, its home): the only index newtype is codegen's private `NodeId` memo key (`crates/pdlang-codegen/src/lower/memo.rs:16` at the re-measure) |
 | O17 | Move `CompatMode` and shared types to a small base module (R1.1 Basic), `pdparse` re-exporting them so paths stay | low alone; the home of O14's `Diag` and O15's table | none | 0.3 | part-3 check | `crates/pdlang-front/src/pdparse.rs`, new `crates/pdlang-front/src/compat.rs` (or a base crate below the front end), `crates/pdlang-front/src/lib.rs` | later (with O14 or O15): `CompatMode` is in the parser (`crates/pdlang-front/src/pdparse.rs:232`), no `compat` / `base` module at the re-measure |
 | O18 | Rename `slice0` to `lower`, with `git mv` (1.8) | medium: the name says nothing about the layer | low in output; every lower file moves, `harness/sweep.py` and test names change | 1 | part-3 check; `cargo test` count; sweep rows unchanged | all of `crates/pdlang-codegen/src/lower/`, `crates/pdlang-codegen/src/lower.rs`, `src/lib.rs`, `src/main.rs`, `crates/pdlang-driver/src/driver/mod.rs`, 10 harness and 2 ci files, docs | **done**: `src/slice0.rs` / `src/slice0/` are `crates/pdlang-codegen/src/lower.rs` / `crates/pdlang-codegen/src/lower/`, the 144 `crate::slice0::` paths and the layering guard's KNOWN entries retargeted; output unchanged, the five gated baselines untouched because `harness/sweep.py` keeps the row-name prefix `slice0_` |
@@ -590,8 +597,9 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 3. **O9, then O11**: O9, the plan built before lowering and passed in, and O11, one settings value for the graph
    builders, are done (the last two paragraphs of this section); O11's block size and `lower/abi.rs` part come with
    block processing.
-4. **O15's classification** (docs only, any time), then **O17** with the first of **O14** (one error family per
-   step) or O15's first question family, then **O16**.
+4. **O15's classification** is done (`docs/DESIGN-mode-rules.md`); next **O17** with the first of **O14** (one error
+   family per step) or O15's first question family (atom reading, the smallest; `docs/DESIGN-mode-rules.md` section 4
+   orders the rest), then **O16**.
 5. The rest when their condition holds: O10 after O9; O21's clippy gate after O27; O20 once
    a value-name-only IR diff is accepted; O24 last; O12 with block processing.
 
@@ -664,7 +672,8 @@ step (147 lines in non-test code), as each phase traded one argument for the set
 
 - The real build-time cost of an edit (part 1 measured `touch` only, R2.1).
 - `src/main.rs` / `crates/pdlang-driver/src/driver/` coverage (the binary's tests are not in `cargo test --lib`).
-- The question each `follows_pd()` site asks (1.4 is a reading of the grep lines, not a classification).
+- The question each `follows_pd()` site asks (part 2 read the grep lines; the classification since is
+  `docs/DESIGN-mode-rules.md`).
 - Whether `ControlPlan::build`'s `lower_hv_init` re-run (D1c) is a no-op on an already-lowered patch was not measured
   here; 1.5 D1c has the measurement: it is not a no-op, it refuses `p85_hv15.pd` in the pd modes after `desugar_gui`.
   Running `lower_hv_init`'s `__hv_init`-send check once after `desugar_gui` in `front_end_passes` would drop the
