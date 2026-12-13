@@ -116,7 +116,11 @@ fn posting_cases() -> Vec<(&'static str, &'static str, &'static str)> {
         (VRADIO, "foo 2", "error: hradio: no method for 'foo'"),
         (FATOM, "send foo", "error: gatom: no method for 'send'"),
         (HSL, "symbol foo", "error: hsl: no method for 'symbol'"),
-        (HRADIO, "symbol foo", "error: hradio: no method for 'symbol'"),
+        (
+            HRADIO,
+            "symbol foo",
+            "error: hradio: no method for 'symbol'",
+        ),
         (FATOM, "symbol foo", "fa: 0"),
     ]
 }
@@ -125,7 +129,14 @@ fn posting_cases() -> Vec<(&'static str, &'static str, &'static str)> {
 fn the_static_schedule_posts_the_gui_class_line() {
     for m in PD {
         for (gui, msg, want) in posting_cases() {
-            assert_eq!(static_prints(msg, gui, m), vec![want.to_string()], "{:?} {} {}", m, gui, msg);
+            assert_eq!(
+                static_prints(msg, gui, m),
+                vec![want.to_string()],
+                "{:?} {} {}",
+                m,
+                gui,
+                msg
+            );
         }
     }
 }
@@ -134,7 +145,14 @@ fn the_static_schedule_posts_the_gui_class_line() {
 fn the_queue_posts_the_gui_class_line() {
     for m in PD {
         for (gui, msg, want) in posting_cases() {
-            assert_eq!(queue_prints(msg, gui, m), vec![want.to_string()], "{:?} {} {}", m, gui, msg);
+            assert_eq!(
+                queue_prints(msg, gui, m),
+                vec![want.to_string()],
+                "{:?} {} {}",
+                m,
+                gui,
+                msg
+            );
         }
     }
 }
@@ -153,7 +171,13 @@ fn a_selector_the_gui_has_a_method_for_keeps_its_refusal() {
             (HRADIO, "number 4"),
         ] {
             let p = lowered("loadbang", msg, gui, m);
-            assert!(ControlPlan::build(&p).is_err(), "{:?} {} {}: static builds", m, gui, msg);
+            assert!(
+                ControlPlan::build(&p).is_err(),
+                "{:?} {} {}: static builds",
+                m,
+                gui,
+                msg
+            );
             let p = lowered("r pin", msg, gui, m);
             let e = with_host_receives(None, || build_queue(&p).map(|_| ()))
                 .expect_err(&format!("{:?} {} {}: the queue builds", m, gui, msg));
@@ -174,7 +198,12 @@ fn a_selector_the_gui_has_a_method_for_keeps_its_refusal() {
 fn hvcc_mode_keeps_its_refusals() {
     for (gui, msg, _) in posting_cases() {
         let p = lowered("loadbang", msg, gui, CompatMode::Hvcc);
-        assert!(ControlPlan::build(&p).is_err(), "{} {}: static builds", gui, msg);
+        assert!(
+            ControlPlan::build(&p).is_err(),
+            "{} {}: static builds",
+            gui,
+            msg
+        );
         let p = lowered("r pin", msg, gui, CompatMode::Hvcc);
         let e = with_host_receives(None, || build_queue(&p).map(|_| ()))
             .expect_err(&format!("{} {}: the queue builds", gui, msg));
