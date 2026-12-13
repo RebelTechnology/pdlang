@@ -1611,7 +1611,7 @@ fn a_variadic_instance_off_the_table_or_off_the_lines_is_refused() {
         c.check_shape(&[num(1.0)]),
         Err(
             "creation arguments (1) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, \
-             2, 3 argument(s)"
+             2, 3 argument(s), and an instance no row matches is not lowered in libpd / pdlang mode"
                 .to_string()
         )
     );
@@ -1619,7 +1619,8 @@ fn a_variadic_instance_off_the_table_or_off_the_lines_is_refused() {
         c.check_shape(&[sym("f"), num(1.0)]),
         Err(
             "creation arguments (2) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, \
-             2, 3 argument(s) (a row matches the floats and symbols, position by position)"
+             2, 3 argument(s) (a row matches the floats and symbols, position by position), and an instance no row \
+             matches is not lowered in libpd / pdlang mode"
                 .to_string()
         )
     );
@@ -1627,8 +1628,8 @@ fn a_variadic_instance_off_the_table_or_off_the_lines_is_refused() {
         c.check_shape(&[num(1.0), num(2.0), num(3.0)]),
         Err(
             "creation arguments (3) give `pfxpak 1 2 3` the lets `in c c c out c:list` (a row of its descriptor's \
-             `variadic` table), and a C external is lowered only with the lets of its `inlets` / `outlets` lines \
-             (`in c c out c:list2`)"
+             `variadic` table): a C external with lets other than its `inlets` / `outlets` lines \
+             (`in c c out c:list2`) is not lowered in libpd / pdlang mode"
                 .to_string()
         )
     );

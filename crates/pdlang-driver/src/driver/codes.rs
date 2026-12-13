@@ -419,7 +419,7 @@ pub(crate) const RULES: &[Rule] = &[
             "message atom `",
             "inf / nan text",
             "are not covered by the descriptor of `",
-            "a C external is lowered only with the lets of its",
+            "a C external with lets other than its `inlets` / `outlets` lines",
         ],
     },
     Rule {

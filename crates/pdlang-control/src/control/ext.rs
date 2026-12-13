@@ -544,7 +544,7 @@ impl ExtClass {
             let counts: Vec<String> = counts.iter().map(|c| c.to_string()).collect();
             return Err(format!(
                 "creation arguments ({}) are not covered by the descriptor of `{}`: its `variadic` table has rows of {} \
-                 argument(s){}",
+                 argument(s){}, and an instance no row matches is not lowered in libpd / pdlang mode",
                 n,
                 self.name,
                 counts.join(", "),
@@ -559,8 +559,8 @@ impl ExtClass {
             return Ok(());
         }
         Err(format!(
-            "creation arguments ({}) give `{}` the lets `{}` (a row of its descriptor's `variadic` table), and a C external \
-             is lowered only with the lets of its `inlets` / `outlets` lines (`{}`)",
+            "creation arguments ({}) give `{}` the lets `{}` (a row of its descriptor's `variadic` table): a C external \
+             with lets other than its `inlets` / `outlets` lines (`{}`) is not lowered in libpd / pdlang mode",
             n,
             self.call(args),
             lets_text(&row.inlets, &row.outlets),
