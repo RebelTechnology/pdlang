@@ -828,6 +828,7 @@ impl FmaPlan {
             Signal::SqrtPos(ni, s) => Signal::SqrtPos(ni, bx(s)?),
             Signal::RSqrtRaw(ni, s) => Signal::RSqrtRaw(ni, bx(s)?),
             Signal::RSqrtPos(ni, s) => Signal::RSqrtPos(ni, bx(s)?),
+            Signal::RSqrtPd(ni, s) => Signal::RSqrtPd(ni, bx(s)?),
             Signal::RPoleSig(ni, k, x, a) => {
                 Signal::RPoleSig(ni, k, bx(x)?, a.map(bx).transpose()?)
             }

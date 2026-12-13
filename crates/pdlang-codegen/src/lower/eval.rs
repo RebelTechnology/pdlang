@@ -86,9 +86,11 @@ pub(super) fn eval_node<'ctx>(
         Signal::TabRead(..) | Signal::TabOsc(..) | Signal::TabPlay(..) => eval_tab(sig, cx, cache),
         Signal::TabRecv(..) => eval_tab_recv(sig, cx, cache),
         Signal::Gate(..) => eval_gate(sig, cx, cache),
-        Signal::Atan2(..) | Signal::SqrtPos(..) | Signal::RSqrtRaw(..) | Signal::RSqrtPos(..) => {
-            eval_sqrt(sig, cx, cache)
-        }
+        Signal::Atan2(..)
+        | Signal::SqrtPos(..)
+        | Signal::RSqrtRaw(..)
+        | Signal::RSqrtPos(..)
+        | Signal::RSqrtPd(..) => eval_sqrt(sig, cx, cache),
         Signal::RPoleSig(..) => eval_rpole_sig(sig, cx, cache),
         Signal::RZeroSig(..) => eval_rzero_sig(sig, cx, cache),
         Signal::CFilt(..) => eval_cfilt(sig, cx, cache),
@@ -2116,13 +2118,13 @@ fn eval_sqrt<'ctx>(
             let one = f32t.const_float(1.0);
             builder.build_float_div(one, s, "rsqrt_raw").unwrap()
         }
-        Signal::RSqrtPos(_, input) => {
-            // hvcc masked rsqrt~ and Pd's rsqrt~ / q8_rsqrt~ in the pd modes:
+        Signal::RSqrtPos(_, input) | Signal::RSqrtPd(_, input) => {
+            // hvcc masked rsqrt~ (and Pd's under `-fprecision=single`):
             //   gt = (x > 0.0f) ? 1.0f : 0.0f;  r = 1.0f / sqrtf(x);
             //   out = (gt == 0 || r == 0) ? 0.0f : r
-            // Same mask as SqrtPos; Pd's `f <= 0 ? 0 : 1/sqrt(f)` is the same
-            // partition (`x > 0 ? r : 0`). `fcmp ogt` is false for NaN / +-0.0,
-            // so those give +0.0. 0 fast-math.
+            // Pd's rsqrt~ / q8_rsqrt~ in the pd modes: `f <= 0 ? 0 : 1./sqrt(f)`,
+            // the same partition with `r = (float)(1.0 / sqrt((double)x))`.
+            // `fcmp ogt` is false for NaN / +-0.0, so those give +0.0. 0 fast-math.
             let x = eval_node(
                 input, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
@@ -2130,9 +2132,19 @@ fn eval_sqrt<'ctx>(
             let gt = builder
                 .build_float_compare(inkwell::FloatPredicate::OGT, x, zero, "rsqrt_gt")
                 .unwrap();
-            let s = unary_f32(module, builder, f32t, "llvm.sqrt.f32", x);
-            let one = f32t.const_float(1.0);
-            let r = builder.build_float_div(one, s, "rsqrt_r").unwrap();
+            let r = if matches!(sig, Signal::RSqrtPd(..)) && !super::delay::single_precision() {
+                let f64t = f32t.get_context().f64_type();
+                let xd = builder.build_float_ext(x, f64t, "rsqrt_xd").unwrap();
+                let s = unary_f32(module, builder, f64t, "llvm.sqrt.f64", xd);
+                let rd = builder
+                    .build_float_div(f64t.const_float(1.0), s, "rsqrt_rd")
+                    .unwrap();
+                builder.build_float_trunc(rd, f32t, "rsqrt_r").unwrap()
+            } else {
+                let s = unary_f32(module, builder, f32t, "llvm.sqrt.f32", x);
+                let one = f32t.const_float(1.0);
+                builder.build_float_div(one, s, "rsqrt_r").unwrap()
+            };
             let r_nz = builder
                 .build_float_compare(inkwell::FloatPredicate::UNE, r, zero, "rsqrt_rnz")
                 .unwrap();

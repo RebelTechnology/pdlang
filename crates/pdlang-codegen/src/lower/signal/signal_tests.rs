@@ -649,6 +649,7 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
             vec![25_001],
         ),
         (Signal::SqrtPos(n(26), bs(26_001)), n(26), vec![26_001]),
+        (Signal::RSqrtPd(n(54), bs(54_001)), n(54), vec![54_001]),
         (
             Signal::RPoleSig(n(27), 0, bs(27_001), None),
             n(27),

@@ -3022,10 +3022,11 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            // pd modes: both names are Pd's masked `f<=0 ? 0 : 1/sqrt(f)`
-            // (the `x>0 ? r : 0` partition = `RSqrtPos`). hvcc mode: `rsqrt~`
-            // masked, `q8_rsqrt~` unmasked.
-            if patch.compat.follows_pd() || src.name == "rsqrt~" {
+            // pd modes: both names are Pd's masked double `f<=0 ? 0 : 1./sqrt(f)`
+            // (`RSqrtPd`). hvcc mode: `rsqrt~` masked, `q8_rsqrt~` unmasked.
+            if patch.compat.follows_pd() {
+                Ok(Signal::RSqrtPd(node_key(src.index), Rc::new(input)))
+            } else if src.name == "rsqrt~" {
                 Ok(Signal::RSqrtPos(node_key(src.index), Rc::new(input)))
             } else {
                 Ok(Signal::RSqrtRaw(node_key(src.index), Rc::new(input)))

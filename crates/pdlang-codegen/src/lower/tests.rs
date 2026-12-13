@@ -5545,54 +5545,128 @@ fn rsqrt_hvcc_mode_jit_bit_exact() {
     assert!(n.is_nan(), "q8_rsqrt~ of a negative is NaN");
 }
 
+/// Pd's `sigrsqrt_perform` as the image's libpd.a computes it: `f <= 0 ? 0 :
+/// 1./sqrt(f)` in double, rounded once to float, under the `0 < f` mask (NaN
+/// gives +0 too).
+fn rsqrt_pd_ref(x: f32) -> f32 {
+    if !(x > 0.0) {
+        return 0.0;
+    }
+    let r = (1.0_f64 / std::hint::black_box(x as f64).sqrt()) as f32;
+    if r == 0.0 {
+        0.0
+    } else {
+        r
+    }
+}
+
 /// pd modes (libpd AND pdlang): BOTH `rsqrt~` and `q8_rsqrt~` are Pd's masked
-/// `f <= 0 ? 0 : 1/sqrt(f)` (same class in d_math.c). The IR is the masked
-/// shape and the JIT is bit-exact vs `rsqrt_masked_ref` — NO +inf or NaN even
-/// for q8_rsqrt~ at 0 / a negative. No fast-math.
+/// double `f <= 0 ? 0 : 1./sqrt(f)` (same class in d_math.c). The IR is the
+/// masked double shape and the JIT is bit-exact vs `rsqrt_pd_ref`, including
+/// inputs where the binary32 `1.0f / sqrtf(x)` differs — NO +inf or NaN even
+/// for q8_rsqrt~ at 0 / a negative. Under `-fprecision=single` the binary32
+/// masked form. No fast-math.
 #[test]
 fn rsqrt_pd_modes_masked_both_names() {
-    let ks: [f32; 9] = [-1.0, -0.0, 0.0, 1.0e-40, -1.0e-40, 4.0, 2.0, 1.0e30, 0.25];
+    use crate::compile::{with_lowering_precision, Precision};
+    // 1.5, 6 and 7: the double and the binary32 formula differ by an ulp.
+    let ks: [f32; 14] = [
+        -1.0,
+        -2.0,
+        -0.0,
+        0.0,
+        1.0e-40,
+        -1.0e-40,
+        4.0,
+        2.0,
+        1.0e30,
+        0.25,
+        1.5,
+        6.0,
+        7.0,
+        f32::INFINITY,
+    ];
+    for k in [1.5f32, 6.0, 7.0] {
+        assert_ne!(
+            rsqrt_pd_ref(k).to_bits(),
+            rsqrt_masked_ref(k).to_bits(),
+            "{:e}",
+            k
+        );
+    }
     for m in [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang] {
         for obj in ["rsqrt~", "q8_rsqrt~"] {
-            // IR: masked (fcmp ogt + sqrt + fdiv + select), no fast-math. Use a
-            // non-constant (osc~) input so the `x > 0` compare is not folded.
-            let ctx = Context::create();
-            let mut p = pdparse::parse_patch(&unop_pd("osc~ 440", obj)).unwrap();
-            p.compat = m;
-            let ir = build_module_from_graph(&ctx, "r", &p)
-                .expect("lowers")
-                .print_to_string()
-                .to_string();
-            assert!(ir.contains("fcmp ogt float"), "{} {:?}: {}", obj, m, ir);
-            assert!(
-                ir.contains("= fdiv float 1.000000e+00,"),
-                "{} {:?}: {}",
-                obj,
-                m,
-                ir
-            );
-            assert!(
-                ir.contains("select i1 %rsqrt_keep"),
-                "{} {:?}: {}",
-                obj,
-                m,
-                ir
-            );
-            assert_no_fast_math(&ir, obj);
-            // JIT: every edge finite, bit-exact vs the Pd-masked reference.
-            for k in ks {
+            for prec in [Precision::Double, Precision::Single] {
+                // IR: masked (fcmp ogt + sqrt + fdiv + select), no fast-math. Use a
+                // non-constant (osc~) input so the `x > 0` compare is not folded.
                 let ctx = Context::create();
-                let v = jit_render(&rsqrt_mode_module(&ctx, k, obj, m), 2);
+                let mut p = pdparse::parse_patch(&unop_pd("osc~ 440", obj)).unwrap();
+                p.compat = m;
+                let ir = with_lowering_precision(prec, || {
+                    build_module_from_graph(&ctx, "r", &p)
+                        .expect("lowers")
+                        .print_to_string()
+                        .to_string()
+                });
+                let why = format!("{} {:?} {:?}", obj, m, prec);
+                assert!(ir.contains("fcmp ogt float"), "{}: {}", why, ir);
+                assert!(ir.contains("select i1 %rsqrt_keep"), "{}: {}", why, ir);
+                if prec == Precision::Double {
+                    assert!(ir.contains("%rsqrt_xd = fpext float"), "{}: {}", why, ir);
+                    assert!(ir.contains("@llvm.sqrt.f64(double"), "{}: {}", why, ir);
+                    assert!(ir.contains("fdiv double 1.000000e+00,"), "{}: {}", why, ir);
+                    assert!(ir.contains("%rsqrt_r = fptrunc double"), "{}: {}", why, ir);
+                    assert!(!ir.contains("@llvm.sqrt.f32"), "{}: {}", why, ir);
+                } else {
+                    assert!(ir.contains("= fdiv float 1.000000e+00,"), "{}: {}", why, ir);
+                    assert!(!ir.contains("@llvm.sqrt.f64"), "{}: {}", why, ir);
+                }
+                assert_no_fast_math(&ir, obj);
+                // JIT: every edge finite, bit-exact vs the reference.
+                for k in ks {
+                    let want = if prec == Precision::Double {
+                        rsqrt_pd_ref(k)
+                    } else {
+                        rsqrt_masked_ref(k)
+                    };
+                    let ctx = Context::create();
+                    let module =
+                        with_lowering_precision(prec, || rsqrt_mode_module(&ctx, k, obj, m));
+                    let v = jit_render(&module, 2);
+                    for x in &v {
+                        assert_eq!(x.to_bits(), want.to_bits(), "{} of {:e}", why, k);
+                        assert!(!x.is_nan(), "{} of {:e} is NaN", why, k);
+                    }
+                }
+            }
+            // NaN in (`sig~` carries none: inf - inf makes it): the mask gives +0.
+            assert_eq!(rsqrt_pd_ref(f32::NAN).to_bits(), 0);
+            for (tail, nan) in [("", true), (obj, false)] {
+                let pd = format!(
+                    "#N canvas 0 0 300 200 10;\n\
+                     #X obj 23 21 sig~ 1e+30;\n\
+                     #X obj 23 51 *~ 1e+30;\n\
+                     #X obj 23 81 -~;\n\
+                     #X obj 23 111 {};\n\
+                     #X obj 23 141 dac~;\n\
+                     #X connect 0 0 1 0;\n\
+                     #X connect 1 0 2 0;\n\
+                     #X connect 1 0 2 1;\n\
+                     #X connect 2 0 3 0;\n\
+                     #X connect 3 0 4 0;\n\
+                     #X connect 3 0 4 1;\n",
+                    if tail.is_empty() { "+~ 0" } else { tail }
+                );
+                let mut p = pdparse::parse_patch(&pd).unwrap();
+                p.compat = m;
+                let ctx = Context::create();
+                let v = jit_render(&build_module_from_graph(&ctx, "r", &p).unwrap(), 2);
                 for x in &v {
-                    assert_eq!(
-                        x.to_bits(),
-                        rsqrt_masked_ref(k).to_bits(),
-                        "{} {:?} of {:e}",
-                        obj,
-                        m,
-                        k
-                    );
-                    assert!(!x.is_nan(), "{} {:?} of {:e} is NaN", obj, m, k);
+                    if nan {
+                        assert!(x.is_nan(), "inf - inf {:?}: {:e}", m, x);
+                    } else {
+                        assert_eq!(x.to_bits(), 0, "{} {:?} of NaN", obj, m);
+                    }
                 }
             }
         }
