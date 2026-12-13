@@ -735,21 +735,34 @@ The lowering builds only the lets of the `inlets` / `outlets` lines, which the g
 and a constructor that makes its inlets and outlets from a creation value makes others for another value: ELSE's
 `xfade~ 2` has five signal inlets and two outlets where `xfade~` has three and one (`Source/Audio/xfade~.c`
 `xfade_new`), so with `variadic none` it compiled with the default lets, dropped the connections to its second outlet
-and differed from Pd. The line lists, per float creation atom the constructor sets the lets from, the values that give
-the lines' lets, `arg<i>=<v>[,<v>...]`, measured by the generator (`ext_descgen.py` `measure_letvalues`, the instance
-made with `new` and described before any `dsp`) at the values 1 to 4 of each of the first three float atoms, the atoms
-before it 1; an atom no value gives those lets at is no entry (the argument count sets them there: the manifest's
-vectors make a `variadic table`). ELSE's `xfade~` is `letvalues arg0=1`, `spread~` `arg0=1,2 arg1=1,2` (values below 2
-are 2, `spread_new`), `autofade2~` `arg2=1` (after the fade-in and fade-out times), `select~` `arg0=2` (`select~ 1` has
-one signal inlet). `ExtClass::check_shape` refuses, after the table's check and naming the class, the box, the argument,
-the value and the line, an instance whose atom of an entry is a float the entry does not list (`ext_boxes`, every route,
-reached or not, and the queue's call); an instance with fewer atoms has the lines' lets and builds. A value is compared
-before Pd clips or truncates it, so `xfade~ 0` and `xfade~ 1.5` are refused though Pd's have the lines' lets; an
-instance with a symbol at or before the entry's atom is left to the refusal of symbol creation atoms (its atoms sit at
-other positions than the probes'). The reader refuses an entry that is not `arg<i>=<v>[,<v>...]` with finite values,
-entries not ascending by atom, a value listed twice and, for a typed constructor, an atom that is not one of its
-`A_FLOAT` / `A_DEFFLOAT` arguments. ELSE's manifest lists the 18 classes a probe of every described class (0 to 3 float
-atoms, and each value 1 to 4 of the first three) showed with other lets at a value: `xfade~`, `rotate~`, `spread~`,
+and differed from Pd. The line lists, per float creation atom the constructor sets the lets from, the ranges of values
+that give the lines' lets, `arg<i>=<range>[,<range>...]`, each range `v` (one value), `<b`, `<=b` (no lower bound),
+`a..<b`, `a..<=b`, `a<..<b` or `a<..<=b` (`ExtClass` `LetRange`), ascending and disjoint. The generator
+(`ext_descgen.py` `measure_letvalues`, the instance made with `new` and described before any `dsp`) measures each of
+the first three float atoms, the atoms before it 1, on a grid: each integer k from -2 to 8, k - 2^-8 and k + 2^-8, and
+-100. A constructor that truncates its value (`(int) f`) has the same lets on each [k, k+1), one that compares the
+float itself (`i < n`) on each (k, k+1]; so the lets at k + 2^-8 and k + 1 - 2^-8 stand for the whole open piece
+between two integers, those at -100 and -2 - 2^-8 for everything below -2, and the integer's own lets say which piece
+it belongs to. A class whose lets differ inside a piece, or whose integer has lets of neither neighbour (the last, 8,
+aside: nothing above it is measured), is refused: the grid cannot place its steps. The pieces with the lines' lets,
+joined, are the entry's ranges, the last one ending at 8 at most (nothing past the grid is claimed); an atom no value
+gives those lets at, or every value does, is no entry (the argument count sets them there: the manifest's vectors make
+a `variadic table`). ELSE's `xfade~` is `letvalues arg0=<2` (`xfade_new`: `channels = (int) f1`, below 1 is 1),
+`spread~` `arg0=<3 arg1=<3` (values below 2 are 2, `spread_new`), `autofade2~` `arg2=<2` (after the fade-in and
+fade-out times), `xgate2~` and `pan~` `arg0=<=2` (a float outlet count, below 2 is 2, and the outlet loop runs while
+`i < n`, so 2.5 makes three), `select~` `arg0=2..<3` (below 1 is one signal inlet), `listspread` `arg0=<1,2..<3` (1
+makes one outlet, below 1 two). `ExtClass::check_shape` refuses, after the table's check and naming the class, the box,
+the argument, the value and the line with its ranges in words (`lists only values below 2 there`), an instance whose
+atom of an entry is a float in none of the entry's ranges (`xfade~ 2`, `xfade~ 2.5`; `ext_boxes`, every route, reached
+or not, and the queue's call), and builds one whose value is in a range (`xfade~ 0`, `xfade~ 1.5`, `rotate~ -1`, which
+Pd clips or truncates to the lines' lets); an instance with fewer atoms has the lines' lets and builds. A value is
+compared as Pd's box holds it, rounded to a 32-bit float. An instance with a symbol at or before the entry's atom is
+left to the refusal of symbol creation atoms (its atoms sit at other positions than the probes'). The reader refuses
+an entry that is not `arg<i>=<range>[,<range>...]`, a range that is not one of the forms above with finite bounds or
+is empty (`2..<2`, `3..<=2`), ranges not ascending and disjoint, entries not ascending by atom and, for a typed
+constructor, an atom that is not one of its `A_FLOAT` / `A_DEFFLOAT` arguments. ELSE's manifest lists the 18 classes a
+probe of every described class (0 to 3 float atoms, and each value 1 to 4 of the first three) showed with other lets
+at a value: `xfade~`, `rotate~`, `spread~`,
 `mtx~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, `delace`, `shift`, `unmerge`,
 `selector`, `robin`, `router`, `listspread`; the 6 whose argument count sets their lets (`chance~` and `chance`, an
 outlet per probability; `match~` and `routeall`, one per value and one more; `limit`, `pack2`) have vectors of 0 to 3

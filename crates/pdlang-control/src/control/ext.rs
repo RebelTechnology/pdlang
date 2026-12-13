@@ -281,17 +281,64 @@ pub struct MultiOut {
     pub values: Vec<(String, usize)>,
 }
 
-/// One entry of the `letvalues` line, `arg<i>=<v>[,<v>...]`: the constructor sets the class's lets from the value of
-/// float creation atom `i` (ELSE's `xfade~ 2` has five inlets and two outlets), and of the values the generator probed
-/// there (1 to 4, the atoms before it 1) only `values` gave the lets of the `inlets` / `outlets` lines, the only ones
-/// the lowering builds. An instance whose atom `i` is a float of another value is refused
+/// One entry of the `letvalues` line, `arg<i>=<range>[,<range>...]`: the constructor sets the class's lets from the
+/// value of float creation atom `i` (ELSE's `xfade~ 2` has five inlets and two outlets), and of the values the
+/// generator probed there (a grid of integers and the values just beside each, the atoms before it 1) only those in
+/// `ranges` gave the lets of the `inlets` / `outlets` lines, the only ones the lowering builds (`xfade~` `arg0=<2`: Pd
+/// truncates the value and makes one channel below 2). An instance whose atom `i` is a float outside them is refused
 /// ([`ExtClass::check_shape`]); one with fewer atoms has the lines' lets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LetValues {
     /// The creation atom, counted from 0.
     pub arg: usize,
-    /// The values that give the lines' lets, as the line lists them.
-    pub values: Vec<f64>,
+    /// The ranges of values that give the lines' lets, ascending and disjoint, as the line lists them.
+    pub ranges: Vec<LetRange>,
+}
+
+/// A range of a `letvalues` entry: `v` (that value), `<b` / `<=b` (no lower bound), `a..<b`, `a..<=b`, `a<..<b` or
+/// `a<..<=b`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LetRange {
+    /// The lower bound and whether it is in the range; `None` for no lower bound.
+    pub lo: Option<(f64, bool)>,
+    /// The upper bound and whether it is in the range.
+    pub hi: (f64, bool),
+}
+
+impl LetRange {
+    /// Whether the value `x` is in the range.
+    pub fn contains(&self, x: f64) -> bool {
+        let above = match self.lo {
+            None => true,
+            Some((a, closed)) => x > a || (closed && x == a),
+        };
+        let (b, closed) = self.hi;
+        above && (x < b || (closed && x == b))
+    }
+
+    /// The range as the line writes it (`<2`, `2..<3`).
+    fn text(&self) -> String {
+        let (b, hc) = self.hi;
+        let h = format!("{}{}", if hc { "<=" } else { "<" }, b);
+        match self.lo {
+            None => h,
+            Some((a, true)) if hc && a == b => a.to_string(),
+            Some((a, lc)) => format!("{}{}..{}", a, if lc { "" } else { "<" }, h),
+        }
+    }
+
+    /// The range in words, as a refusal names it (`below 2`, `from 2 to below 3`).
+    fn words(&self) -> String {
+        let (b, hc) = self.hi;
+        let h = if hc { "at most" } else { "below" };
+        match self.lo {
+            None => format!("{} {}", h, b),
+            Some((a, true)) if hc && a == b => a.to_string(),
+            Some((a, true)) if hc => format!("from {} to {}", a, b),
+            Some((a, true)) => format!("from {} to below {}", a, b),
+            Some((a, false)) => format!("above {} and {} {}", a, h, b),
+        }
+    }
 }
 
 /// A message atom as the compiler knows it when it checks a `multiout` value entry: its value at compile time, or
@@ -581,15 +628,16 @@ impl ExtClass {
     /// matches the atoms ([`ExtClass::table_row`]) and its lets are those lines. An instance no row covers is refused (the
     /// constructor may make other lets for it), and so is one whose row has other lets (`pak 1 2 3` has three inlets
     /// and sends lists of three). Then, for a class with a `letvalues` line, an instance whose creation atom of an
-    /// entry is a float the entry does not list is refused (`xfade~ 2`): a value is compared before Pd truncates it, so
-    /// `xfade~ 1.5` is refused although Pd's has the lines' lets. The values were measured with float atoms before the
+    /// entry is a float in none of the entry's ranges is refused (`xfade~ 2`, `xfade~ 2.5`), and one in a range builds
+    /// with the lines' lets (`xfade~ 0`, `xfade~ 1.5`: Pd truncates and clips them to one channel). A value is
+    /// compared as Pd's box holds it, rounded to a 32-bit float. The ranges were measured with float atoms before the
     /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
     /// left to the refusal of symbol creation atoms.
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), String> {
         self.check_table(args)?;
         let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
             Some(Arg::Num(x))
-                if !lv.values.contains(x)
+                if !lv.ranges.iter().any(|r| r.contains(*x as f32 as f64))
                     && args[..lv.arg].iter().all(|a| matches!(a, Arg::Num(_))) =>
             {
                 Some((lv, *x))
@@ -600,15 +648,15 @@ impl ExtClass {
         };
         Err(format!(
             "`{}` has creation argument {} of {}: the constructor of `{}` makes other lets for it than its `inlets` / \
-             `outlets` lines (`{}`), and its descriptor's `letvalues` line (`{}`) lists only {} there, so it is not \
-             lowered in libpd / pdlang mode",
+             `outlets` lines (`{}`), and its descriptor's `letvalues` line (`{}`) lists only values {} there, so it is \
+             not lowered in libpd / pdlang mode",
             self.call(args),
             lv.arg,
             x,
             self.name,
             lets_text(&self.inlets, &self.outlets),
             letvalues_text(&self.letvalues),
-            values_text(&lv.values)
+            ranges_words(&lv.ranges)
         ))
     }
 
@@ -1469,34 +1517,73 @@ fn arg_kinds(creation: &[CreationType], args: &[Arg]) -> Vec<bool> {
     args[..n].iter().map(|a| matches!(a, Arg::Sym(_))).collect()
 }
 
-/// `1, 2`: the values of a `letvalues` entry, as a refusal names them (`1 or 2`).
-fn values_text(values: &[f64]) -> String {
-    let v: Vec<String> = values.iter().map(|x| x.to_string()).collect();
+/// The ranges of a `letvalues` entry in words, as a refusal names them (`below 1 or from 2 to below 3`).
+fn ranges_words(ranges: &[LetRange]) -> String {
+    let v: Vec<String> = ranges.iter().map(LetRange::words).collect();
     match v.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{} or {}", rest.join(", "), last),
         _ => v.join(""),
     }
 }
 
-/// `arg0=1,2 arg1=1,2`: the `letvalues` line as the descriptor writes it.
+/// `arg0=<3 arg1=<2`: the `letvalues` line as the descriptor writes it.
 fn letvalues_text(lv: &[LetValues]) -> String {
     let e: Vec<String> = lv
         .iter()
         .map(|l| {
-            let v: Vec<String> = l.values.iter().map(|x| x.to_string()).collect();
+            let v: Vec<String> = l.ranges.iter().map(LetRange::text).collect();
             format!("arg{}={}", l.arg, v.join(","))
         })
         .collect();
     e.join(" ")
 }
 
-/// Parse the `letvalues` value: `arg<i>=<v>[,<v>...]` entries, ascending by `i`, each a creation atom the constructor
-/// is handed as a float (any of an `A_GIMME` constructor's, else an `A_FLOAT` / `A_DEFFLOAT` type's) and one or more
-/// distinct finite values.
+/// A finite number of a `letvalues` range.
+fn let_bound(s: &str) -> Option<f64> {
+    s.parse::<f64>().ok().filter(|x| x.is_finite())
+}
+
+/// One range of a `letvalues` entry (`LetRange`), or `None` when `s` is not one or is empty (`2..<2`, `3..<=2`).
+fn parse_let_range(s: &str) -> Option<LetRange> {
+    let upper = |h: &str| match h.strip_prefix("<=") {
+        Some(b) => let_bound(b).map(|b| (b, true)),
+        None => h.strip_prefix('<').and_then(let_bound).map(|b| (b, false)),
+    };
+    let r = if let Some((l, h)) = s.split_once("..") {
+        let lo = match l.strip_suffix('<') {
+            Some(a) => (let_bound(a)?, false),
+            None => (let_bound(l)?, true),
+        };
+        LetRange {
+            lo: Some(lo),
+            hi: upper(h)?,
+        }
+    } else if s.starts_with('<') {
+        LetRange {
+            lo: None,
+            hi: upper(s)?,
+        }
+    } else {
+        let v = let_bound(s)?;
+        LetRange {
+            lo: Some((v, true)),
+            hi: (v, true),
+        }
+    };
+    let (b, hc) = r.hi;
+    match r.lo {
+        Some((a, lc)) if a > b || (a == b && !(lc && hc)) => None,
+        _ => Some(r),
+    }
+}
+
+/// Parse the `letvalues` value: `arg<i>=<range>[,<range>...]` entries, ascending by `i`, each a creation atom the
+/// constructor is handed as a float (any of an `A_GIMME` constructor's, else an `A_FLOAT` / `A_DEFFLOAT` type's) and
+/// one or more non-empty ranges of finite bounds ([`LetRange`]), ascending and disjoint.
 fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>, String> {
     let mut out: Vec<LetValues> = Vec::new();
     for e in v.split_whitespace() {
-        let bad = || format!("`{}` is not `arg<i>=<v>[,<v>...]`", e);
+        let bad = || format!("`{}` is not `arg<i>=<range>[,<range>...]`", e);
         let (lhs, vals) = e.split_once('=').ok_or_else(bad)?;
         let arg = lhs
             .strip_prefix("arg")
@@ -1515,22 +1602,31 @@ fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>,
                 e, arg
             ));
         }
-        let mut values = Vec::new();
+        let mut ranges: Vec<LetRange> = Vec::new();
         for x in vals.split(',') {
-            let x = x
-                .parse::<f64>()
-                .ok()
-                .filter(|x| x.is_finite())
-                .ok_or_else(|| format!("`{}`: `{}` is not a number", e, x))?;
-            if values.contains(&x) {
-                return Err(format!("`{}`: the value {} is listed twice", e, x));
+            let r = parse_let_range(x).ok_or_else(|| {
+                format!(
+                    "`{}`: `{}` is not a value or a non-empty range (`<b`, `<=b`, `a..<b`, `a..<=b`, `a<..<b`, \
+                     `a<..<=b`) of finite numbers",
+                    e, x
+                )
+            })?;
+            let after = |p: &LetRange| match r.lo {
+                None => false,
+                Some((a, lc)) => p.hi.0 < a || (p.hi.0 == a && !(p.hi.1 && lc)),
+            };
+            if ranges.last().is_some_and(|p| !after(p)) {
+                return Err(format!(
+                    "`{}`: the range `{}` is not above the one before it",
+                    e, x
+                ));
             }
-            values.push(x);
+            ranges.push(r);
         }
-        out.push(LetValues { arg, values });
+        out.push(LetValues { arg, ranges });
     }
     if out.is_empty() {
-        return Err("no `arg<i>=<v>[,<v>...]` entry".to_string());
+        return Err("no `arg<i>=<range>[,<range>...]` entry".to_string());
     }
     Ok(out)
 }

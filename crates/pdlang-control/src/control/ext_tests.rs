@@ -2054,41 +2054,129 @@ fn the_multiout_refusals_name_the_class_the_shape_and_the_inlet() {
 #[test]
 fn a_letvalues_line_parses_into_its_entries() {
     let c = class("pfxlets~");
+    let below = |b: f64| LetRange {
+        lo: None,
+        hi: (b, false),
+    };
     assert_eq!(
         c.letvalues,
         vec![
             LetValues {
                 arg: 0,
-                values: vec![1.0]
+                ranges: vec![below(2.0)]
             },
             LetValues {
                 arg: 2,
-                values: vec![1.0, 2.0]
+                ranges: vec![
+                    below(1.0),
+                    LetRange {
+                        lo: Some((2.0, true)),
+                        hi: (3.0, false)
+                    }
+                ]
             }
         ]
     );
     assert!(class("pfxmulti~").letvalues.is_empty());
 }
 
+/// Every range form of a `letvalues` entry parses, is written back as the line wrote it and holds exactly its values.
+#[test]
+fn a_letvalues_range_holds_its_values() {
+    let typed = |v: &str| format!("{}letvalues          {}\n", text_of("pfxaccum"), v);
+    for (text, inside, outside) in [
+        ("1", &[1.0][..], &[0.99, 1.01][..]),
+        ("<2", &[-1e9, 0.0, 1.99][..], &[2.0, 2.5][..]),
+        ("<=2", &[-5.0, 2.0][..], &[2.001, 3.0][..]),
+        ("2..<3", &[2.0, 2.5, 2.99][..], &[1.99, 3.0][..]),
+        ("2..<=3", &[2.0, 3.0][..], &[1.99, 3.01][..]),
+        ("-1<..<3", &[-0.99, 2.99][..], &[-1.0, 3.0][..]),
+        ("0.5<..<=1.5", &[0.51, 1.5][..], &[0.5, 1.51][..]),
+        ("3..<=3", &[3.0][..], &[2.99, 3.01][..]),
+    ] {
+        let c = parse_descriptor(&typed(&format!("arg0={}", text)))
+            .unwrap_or_else(|e| panic!("{}: {}", text, e));
+        let r = &c.letvalues[0].ranges;
+        assert_eq!(r.len(), 1, "{}", text);
+        for x in inside {
+            assert!(r[0].contains(*x), "{}: {}", text, x);
+        }
+        for x in outside {
+            assert!(!r[0].contains(*x), "{}: {}", text, x);
+        }
+        let back = if text == "3..<=3" { "3" } else { text };
+        assert_eq!(letvalues_text(&c.letvalues), format!("arg0={}", back));
+    }
+    let c = parse_descriptor(&typed("arg0=<1,1,2..<3,3<..<=4")).expect("four ranges");
+    assert_eq!(c.letvalues[0].ranges.len(), 4);
+    assert_eq!(
+        ranges_words(&c.letvalues[0].ranges),
+        "below 1, 1, from 2 to below 3 or above 3 and at most 4"
+    );
+}
+
 #[test]
 fn a_bad_letvalues_entry_is_refused_naming_it() {
-    for (v, want) in [
-        ("arg0=x", "`arg0=x`: `x` is not a number"),
-        ("arg0=1,inf", "`arg0=1,inf`: `inf` is not a number"),
-        ("arg0=", "`arg0=`: `` is not a number"),
-        ("argx=1", "`argx=1` is not `arg<i>=<v>[,<v>...]`"),
-        ("arg0", "`arg0` is not `arg<i>=<v>[,<v>...]`"),
-        ("args=1", "`args=1` is not `arg<i>=<v>[,<v>...]`"),
+    let not_range = |e: &str, r: &str| {
+        format!(
+            "`{}`: `{}` is not a value or a non-empty range (`<b`, `<=b`, `a..<b`, `a..<=b`, `a<..<b`, `a<..<=b`) \
+             of finite numbers",
+            e, r
+        )
+    };
+    let mut cases: Vec<(&str, String)> = vec![
+        (
+            "argx=1",
+            "`argx=1` is not `arg<i>=<range>[,<range>...]`".into(),
+        ),
+        ("arg0", "`arg0` is not `arg<i>=<range>[,<range>...]`".into()),
+        (
+            "args=1",
+            "`args=1` is not `arg<i>=<range>[,<range>...]`".into(),
+        ),
         (
             "arg1=1 arg0=1",
-            "`arg0=1`: the entries are not ascending by argument, or one is listed twice",
+            "`arg0=1`: the entries are not ascending by argument, or one is listed twice".into(),
         ),
         (
             "arg0=1 arg0=2",
-            "`arg0=2`: the entries are not ascending by argument, or one is listed twice",
+            "`arg0=2`: the entries are not ascending by argument, or one is listed twice".into(),
         ),
-        ("arg0=1,1", "`arg0=1,1`: the value 1 is listed twice"),
+        (
+            "arg0=1,1",
+            "`arg0=1,1`: the range `1` is not above the one before it".into(),
+        ),
+        (
+            "arg0=<2,1..<3",
+            "`arg0=<2,1..<3`: the range `1..<3` is not above the one before it".into(),
+        ),
+        (
+            "arg0=<=2,2..<3",
+            "`arg0=<=2,2..<3`: the range `2..<3` is not above the one before it".into(),
+        ),
+        (
+            "arg0=2..<3,<5",
+            "`arg0=2..<3,<5`: the range `<5` is not above the one before it".into(),
+        ),
+    ];
+    for (e, r) in [
+        ("arg0=x", "x"),
+        ("arg0=1,inf", "inf"),
+        ("arg0=", ""),
+        ("arg0=<", "<"),
+        ("arg0=<=x", "<=x"),
+        ("arg0=2..", "2.."),
+        ("arg0=..<3", "..<3"),
+        ("arg0=2..3", "2..3"),
+        ("arg0=2..<inf", "2..<inf"),
+        ("arg0=3..<2", "3..<2"),
+        ("arg0=2..<2", "2..<2"),
+        ("arg0=2<..<=2", "2<..<=2"),
+        ("arg0=>2", ">2"),
     ] {
+        cases.push((e, not_range(e, r)));
+    }
+    for (v, want) in &cases {
         let e = refused(
             "pfxlets~",
             "letvalues",
@@ -2118,17 +2206,25 @@ fn a_bad_letvalues_entry_is_refused_naming_it() {
 #[test]
 fn a_creation_value_outside_a_letvalues_entry_is_refused_naming_it() {
     let c = class("pfxlets~");
-    // no atom, a listed value, an unlisted atom and a symbol at or before an entry's atom (refused elsewhere: the
-    // values were measured with floats before it) pass
+    // no atom, a value in a range (Pd clips or truncates it to the lines' lets), an atom of no entry and a symbol at
+    // or before an entry's atom (refused elsewhere: the ranges were measured with floats before it) pass
     for args in [
         vec![],
         vec![num(1.0)],
+        vec![num(0.0)],
+        vec![num(1.5)],
+        vec![num(-3.0)],
         vec![num(1.0), num(7.0)],
         vec![num(1.0), num(7.0), num(2.0)],
+        vec![num(1.0), num(7.0), num(2.5)],
+        vec![num(1.0), num(7.0), num(0.5)],
+        vec![num(1.0), num(7.0), num(-1.0)],
         vec![sym("-lin")],
         vec![sym("-lin"), num(4.0)],
         vec![num(1.0), sym("x"), num(4.0)],
         vec![num(1.0), num(0.5), sym("x")],
+        // 1.99999999 is 2 as a 32-bit float (Pd's box), 1.9999999 not
+        vec![num(1.9999999)],
     ] {
         assert_eq!(c.check_shape(&args), Ok(()), "{:?}", args);
     }
@@ -2136,28 +2232,37 @@ fn a_creation_value_outside_a_letvalues_entry_is_refused_naming_it() {
     assert_eq!(
         e,
         "`pfxlets~ 2` has creation argument 0 of 2: the constructor of `pfxlets~` makes other lets for it than its \
-         `inlets` / `outlets` lines (`in s s s out s`), and its descriptor's `letvalues` line (`arg0=1 arg2=1,2`) \
-         lists only 1 there, so it is not lowered in libpd / pdlang mode"
+         `inlets` / `outlets` lines (`in s s s out s`), and its descriptor's `letvalues` line \
+         (`arg0=<2 arg2=<1,2..<3`) lists only values below 2 there, so it is not lowered in libpd / pdlang mode"
     );
-    // a value is compared before Pd truncates it; the first unlisted entry is named
+    // a value outside every range of its entry is refused; the first such entry is named
     for (args, want) in [
-        (vec![num(1.5)], "creation argument 0 of 1.5"),
-        (vec![num(0.0)], "creation argument 0 of 0"),
-        (vec![num(-3.0)], "creation argument 0 of -3"),
+        (vec![num(2.5)], "creation argument 0 of 2.5"),
+        (vec![num(1.99999999)], "creation argument 0 of 1.99999999"),
         (
             vec![num(1.0), num(1.0), num(3.0)],
             "creation argument 2 of 3: the constructor of `pfxlets~`",
+        ),
+        (
+            vec![num(1.0), num(1.0), num(1.5)],
+            "creation argument 2 of 1.5: the constructor of `pfxlets~`",
         ),
         (
             vec![num(4.0), num(1.0), num(3.0)],
             "creation argument 0 of 4",
         ),
     ] {
-        let e = c.check_shape(&args).expect_err("an unlisted value");
+        let e = c
+            .check_shape(&args)
+            .expect_err("a value outside the ranges");
         assert!(e.contains(want), "{:?}: {}", args, e);
     }
     let e = c
         .check_shape(&[num(1.0), num(1.0), num(3.0)])
         .expect_err("three");
-    assert!(e.contains("lists only 1 or 2 there"), "{}", e);
+    assert!(
+        e.contains("lists only values below 1 or from 2 to below 3 there"),
+        "{}",
+        e
+    );
 }
