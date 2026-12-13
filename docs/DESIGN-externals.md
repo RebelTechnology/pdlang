@@ -228,7 +228,7 @@ cyclone files; counts are source FILES that call the function, `class_new` = one
 | `sys_getsr`, `sys_getblksize` | 1, 0 | 9, 2 | real: the sample rate `pdlang_init` was given, 64 |
 | `clock_new`, `clock_delay`, `clock_free` | 1 | 8 | real: the queue (2.7) |
 | `clock_unset`, `clock_getlogicaltime`, `clock_gettimesince` | 0 | 2, 3, 1 | real: logical time only |
-| `signal_setmultiout` | 1 | 1 | real, one channel only (a call with `nchans != 1` is a generator refusal) |
+| `signal_setmultiout` | 1 | 1 | real, one channel only: a call with `nchans != 1` refuses the instance at run time, so the generator refuses a class whose `dsp` makes one for a creation vector it probes, and pdlang refuses at compile time the shapes a descriptor's `multiout` line lists (2.3) |
 | `pd_float`, `pd_free`, `pd_error` self-sends | 0 | 24, 3, 41 | real when the target is a runtime object, which is the only kind an external can reach |
 | `obj_list` | 0 | 0 | real: Pd's list rule (`src/m_obj.c:296-315`), the one a patchable class with no `list` method takes; ELSE's `pluck~` calls it from its own |
 | `class_sethelpsymbol`, `class_setsavefn`, `class_setpropertiesfn`, `canvas_getcurrent`, `canvas_update_dsp`, `canvas_dirty` | 0 | 13, ... | stubs (no-ops; `canvas_getcurrent` returns a dummy) |
@@ -682,6 +682,30 @@ as the class's own are (the generator probes each through the proxy inlet). The 
 inlet against the proxy class's methods with Pd's rules (a proxy class has no `obj_list`, so a list it has no `list` or
 `anything` method for is Pd's no-method post) and calls it with the proxy method index above; the counts (1.1a) add one
 class per distinct proxy class and one inlet record per proxy inlet (the main one too, when it is a proxy).
+
+**`multiout`** (optional, last; written only for a class its library's manifest lists under `multiout`). Pd gives a class's
+signal outlets as many channels as its `dsp` method passes `signal_setmultiout`; pdlang's signals have one, and the
+externals runtime's `signal_setmultiout` with another count only sets the instance's refusal and posts (2.2), at run time,
+where nothing can refuse the patch any more, so a class that Pd makes multichannel for some creation atoms or messages
+would compile and differ from Pd. The line names those shapes, measured by the generator (`ext_descgen.py`
+`measure_multiout`) with the instance made as a compiled patch makes it (`newlets`, every signal inlet unconnected) and
+0 to 3 float atoms: `args=<n>` when creation atoms holding more than n floats make the output multichannel,
+`m:<selector>=<n>` for each method whose message of more than n atoms does at the next `dsp` (a class asks for one with
+`canvas_update_dsp`, which the runtime does not run: the generator runs `dsp` again), and `unconnected=<k>` first when a
+mono signal into signal inlet k alone gives each of those shapes one channel. ELSE's `ffdelay~` takes one channel per
+leading float and per atom of a `time` list, unless a signal reaches its right inlet (`Source/Audio/ffdelay~.c`
+`ffdelay_dsp`): `multiout unconnected=1 args=1 m:time=1`. The compiler refuses, naming the class, the box and the count,
+an instance with more float creation atoms than `args` (`ext_boxes`, every route: the static schedule's, the queue's and
+`dev queue-diag`, reached or not) and a message of a listed method with more atoms than its `n` (the queue's call,
+`pd_ext_q`; every message the queue sends has its atom count at compile time, a `time $1 5` too), each only while no
+signal edge reaches inlet k (the rule the lowering passes the runtime its `s` / `k` inlet kinds by). Every float atom
+counts, so a flag's value does too: `ffdelay~ -size 100 10` is refused though Pd's has one channel. A message that would
+bring the count back to one afterwards (a float into `ffdelay~`'s right inlet, a one-atom `time`) does not lift the
+refusal. The reader refuses an inlet that is not a signal one, a selector that is not a method or is listed twice, a line
+with no `args` or `m:` entry and the line on a class with no signal outlet. The generator probes only the classes the
+manifest lists: a probe of every ELSE class found 59 more whose output a list of two or more floats into a method
+(`bandpass~`'s `freq 1 2`) or their creation arguments (`get~`, `mtx.mc~`, `op~`) make multichannel, which the manifest
+does not list yet.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its

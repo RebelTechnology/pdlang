@@ -337,6 +337,9 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
         }
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
         cls.check_shape(&n.args).map_err(|e| cerr(n, &e))?;
+        if let Some(why) = cls.multiout_args_refusal(&n.args, &|k| signal_into(p, n.index, k)) {
+            return Err(cerr(n, &why));
+        }
         let heap_ctor = cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
         let mut creation = Vec::new();
         for a in &n.args {
@@ -369,8 +372,31 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
     Ok(v)
 }
 
+/// Does a signal edge reach inlet `inlet` of box `node`? The rule the lowering passes the runtime its `s` / `k` inlet
+/// kinds by, which a class's `else_magic_inlet_connection` reads.
+fn signal_into(p: &super::Patch, node: usize, inlet: usize) -> bool {
+    p.edges.iter().any(|d| {
+        d.dst_node == node
+            && d.dst_inlet == inlet
+            && p.node(d.src_node).is_some_and(crate::pdparse::sig_src_node)
+    })
+}
+
 /// The slots `class_addbang` .. `class_addanything` fill, in the runtime's method-index order.
 const SLOTS: [&str; 5] = ["bang", "float", "symbol", "list", "anything"];
+
+/// The selector of the runtime's method index `m` ([`method_index`]).
+fn method_selector(cls: &ExtClass, m: u32) -> Option<&str> {
+    match m as usize {
+        i if i < SLOTS.len() => Some(SLOTS[i]),
+        i => cls
+            .methods
+            .iter()
+            .filter(|s| !SLOTS.contains(&s.as_str()))
+            .nth(i - SLOTS.len())
+            .map(String::as_str),
+    }
+}
 
 /// The runtime's index of a class method by selector: 0..=4 the slots, `5 + i` the `i`-th entry of the table.
 fn method_index(cls: &ExtClass, sel: &str) -> Option<u32> {
@@ -665,6 +691,15 @@ impl<'a> QSim<'a> {
         };
         if args.len() > EXT_CALL_MAX_FLOATS {
             return Err(cerr(n, PD_EXT_LIST_REFUSAL));
+        }
+        // A method that makes Pd's output multichannel for a longer message (`ffdelay~`'s `time 10 20`).
+        if let Some(sel) = method_selector(cls, method).filter(|_| !write) {
+            let p = self.p;
+            if let Some(why) =
+                cls.multiout_msg_refusal(sel, args.len(), &n.args, &|k| signal_into(p, node, k))
+            {
+                return Err(cerr(n, &why));
+            }
         }
         let inst = *self
             .ext_inst

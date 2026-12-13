@@ -2,8 +2,8 @@
 //! descriptors (`externals/descriptors/<class>.desc` of Pd's `extra/` classes), embedded, parsed and validated once,
 //! the descriptors loaded from `--ext-path` (section 2.10), and what the compiler asks of
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
-//! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`) and
-//! the check of the creation arguments against the types `class_new` listed.
+//! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`), the
+//! shapes Pd makes multichannel (`multiout`) and the check of the creation arguments against the types `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
 //! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
@@ -28,11 +28,12 @@ const DESCRIPTORS: [&str; 3] = [
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
 ];
 
-/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets` and `sends` are the
-/// optional keys: the writer emits `inlet_scalars` only for a class whose constructor gave a signal inlet a value,
-/// `proxy_inlets` only for a class with an inlet that forwards every message to a proxy object, and `sends` (the most
-/// messages each method sends from each outlet) only for a class with no signal let.
-const KEYS: [&str; 18] = [
+/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends` and `multiout`
+/// are the optional keys: the writer emits `inlet_scalars` only for a class whose constructor gave a signal inlet a value,
+/// `proxy_inlets` only for a class with an inlet that forwards every message to a proxy object, `sends` (the most
+/// messages each method sends from each outlet) only for a class with no signal let, and `multiout` (the shapes Pd makes
+/// multichannel: [`MultiOut`]) only for a class its library's manifest asks it to probe for them.
+const KEYS: [&str; 19] = [
     "class",
     "setup",
     "library",
@@ -51,6 +52,7 @@ const KEYS: [&str; 18] = [
     "inlet_scalars",
     "proxy_inlets",
     "sends",
+    "multiout",
 ];
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
@@ -250,6 +252,22 @@ pub struct InletScalar {
     pub ctor: bool,
 }
 
+/// The `multiout` line: the shapes for which Pd's `dsp` gives the class's signal outlets more than one channel
+/// (`signal_setmultiout`), measured by the generator with every signal inlet a mono signal or unconnected. pdlang's
+/// signals have one channel, so an instance of such a shape is refused ([`ExtClass::multiout_args_refusal`],
+/// [`ExtClass::multiout_msg_refusal`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MultiOut {
+    /// `unconnected=<k>`: the shapes are multichannel only while no signal reaches signal inlet `k` (ELSE's
+    /// `ffdelay~` takes its channel count from that inlet's signal when one is connected); `None`: whatever reaches it.
+    pub unconnected: Option<usize>,
+    /// `args=<n>`: creation atoms holding more than `n` floats make the output multichannel.
+    pub args: Option<usize>,
+    /// `m:<selector>=<n>`: a message of that method carrying more than `n` atoms makes the output multichannel, from the
+    /// next `dsp` on (the class asks for one with `canvas_update_dsp`), in the order of the line.
+    pub methods: Vec<(String, usize)>,
+}
+
 /// How many messages one call of a method sends from one outlet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendCount {
@@ -350,6 +368,8 @@ pub struct ExtClass {
     /// The `variadic table` rows, the first one the `inlets` / `outlets` lines; empty for `variadic none`, a class whose
     /// lets are the same whatever its arguments.
     pub table: Vec<ShapeRow>,
+    /// The multichannel shapes (the `multiout` line); `None` when the descriptor has no such line.
+    pub multiout: Option<MultiOut>,
 }
 
 impl ExtClass {
@@ -566,6 +586,67 @@ impl ExtClass {
             lets_text(&row.inlets, &row.outlets),
             lets_text(&self.inlets, &self.outlets)
         ))
+    }
+
+    /// The refusal of an instance whose creation atoms make Pd's output multichannel (the `multiout` line's `args=<n>`:
+    /// more than `n` floats), `signal_into(k)` telling whether a signal reaches its inlet `k`. Every float atom counts,
+    /// so a flag's value counts too (`ffdelay~ -size 100 10` is refused, though Pd's is one channel).
+    pub fn multiout_args_refusal(
+        &self,
+        args: &[Arg],
+        signal_into: &dyn Fn(usize) -> bool,
+    ) -> Option<String> {
+        let mo = self.multiout.as_ref()?;
+        let most = mo.args?;
+        let floats = args.iter().filter(|a| matches!(a, Arg::Num(_))).count();
+        if floats <= most || mo.unconnected.is_some_and(signal_into) {
+            return None;
+        }
+        Some(format!(
+            "`{}` has {} float creation arguments: Pd's `dsp` makes the output of `{}` multichannel for more than {}{} \
+             (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered in libpd / \
+             pdlang mode",
+            self.call(args),
+            floats,
+            self.name,
+            most,
+            self.multiout_cond(mo)
+        ))
+    }
+
+    /// The refusal of a `sel` message of `atoms` atoms into an instance with these creation atoms when it makes Pd's
+    /// output multichannel (the `multiout` line's `m:<sel>=<n>`: more than `n` atoms), `signal_into` as in
+    /// [`ExtClass::multiout_args_refusal`].
+    pub fn multiout_msg_refusal(
+        &self,
+        sel: &str,
+        atoms: usize,
+        args: &[Arg],
+        signal_into: &dyn Fn(usize) -> bool,
+    ) -> Option<String> {
+        let mo = self.multiout.as_ref()?;
+        let most = mo.methods.iter().find(|(s, _)| s == sel)?.1;
+        if atoms <= most || mo.unconnected.is_some_and(signal_into) {
+            return None;
+        }
+        Some(format!(
+            "a `{}` message of {} atoms into `{}`: Pd's `dsp` makes the output of `{}` multichannel after one of more \
+             than {}{} (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered \
+             in libpd / pdlang mode",
+            sel,
+            atoms,
+            self.call(args),
+            self.name,
+            most,
+            self.multiout_cond(mo)
+        ))
+    }
+
+    fn multiout_cond(&self, mo: &MultiOut) -> String {
+        match mo.unconnected {
+            Some(k) => format!(" while no signal reaches its inlet {}", k),
+            None => String::new(),
+        }
     }
 
     /// `peakamp~ 10`: the box as a patch writes it, for a message.
@@ -1095,6 +1176,14 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     } else {
         None
     };
+    let multiout = if vals.iter().any(|(k, _)| *k == "multiout") {
+        Some(
+            parse_multiout(get("multiout")?, &inlets, &outlets, &methods)
+                .map_err(|e| refuse("multiout", &e))?,
+        )
+    } else {
+        None
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -1112,7 +1201,72 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         sends,
         proxies,
         table,
+        multiout,
     })
+}
+
+/// Parse the `multiout` value: `unconnected=<k>` (at most once, first: a signal inlet of the class), `args=<n>` (at most
+/// once) and `m:<selector>=<n>` entries (a method of the class each, listed once), at least one of the last two; a class
+/// with no signal outlet has no channels to count.
+fn parse_multiout(
+    v: &str,
+    inlets: &[Let],
+    outlets: &[Let],
+    methods: &[String],
+) -> Result<MultiOut, String> {
+    if !outlets.contains(&Let::Signal) {
+        return Err("a class with no signal outlet".to_string());
+    }
+    let count = |e: &str, n: &str| {
+        n.parse::<usize>()
+            .map_err(|_| format!("`{}`: `{}` is not a non-negative integer", e, n))
+    };
+    let mut mo = MultiOut {
+        unconnected: None,
+        args: None,
+        methods: Vec::new(),
+    };
+    for (i, e) in v.split_whitespace().enumerate() {
+        let Some((lhs, n)) = e.rsplit_once('=') else {
+            return Err(format!(
+                "`{}` is not `unconnected=<k>`, `args=<n>` or `m:<selector>=<n>`",
+                e
+            ));
+        };
+        if lhs == "unconnected" {
+            let k = count(e, n)?;
+            if i != 0 || inlets.get(k) != Some(&Let::Signal) {
+                return Err(format!(
+                    "`{}`: want it first, naming a signal inlet of the class",
+                    e
+                ));
+            }
+            mo.unconnected = Some(k);
+        } else if lhs == "args" {
+            if mo.args.is_some() {
+                return Err(format!("`{}`: `args` given twice", e));
+            }
+            mo.args = Some(count(e, n)?);
+        } else if let Some(sel) = lhs.strip_prefix("m:") {
+            let sel = unescape_selector(sel).map_err(|why| format!("`{}`: {}", e, why))?;
+            if !methods.contains(&sel) || mo.methods.iter().any(|(s, _)| *s == sel) {
+                return Err(format!(
+                    "`{}`: `{}` is not a method of the class, or is listed twice",
+                    e, sel
+                ));
+            }
+            mo.methods.push((sel, count(e, n)?));
+        } else {
+            return Err(format!(
+                "`{}` is not `unconnected=<k>`, `args=<n>` or `m:<selector>=<n>`",
+                e
+            ));
+        }
+    }
+    if mo.args.is_none() && mo.methods.is_empty() {
+        return Err("no `args=<n>` or `m:<selector>=<n>` entry".to_string());
+    }
+    Ok(mo)
 }
 
 /// One let token of an `inlets` / `outlets` line, or of a `variadic table` row (`row`): `s`, an inlet's `c` or

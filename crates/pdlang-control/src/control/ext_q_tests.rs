@@ -1952,3 +1952,73 @@ fn a_variadic_table_instance_lowers_only_on_a_row_of_the_descriptors_lets() {
         assert!(e.contains("give `pfxpak 1 2 3` the lets"), "{}", e);
     }
 }
+
+/// `osc~ 220 -> [box] -> dac~`, with `osc~ 3` into the box's inlet 1 when `sig2`, and `[loadbang] -> [msg(` into its
+/// inlet 0 when `msg` is given.
+fn multi_rig(bx: &str, sig2: bool, msg: Option<&str>) -> String {
+    let mut s = format!(
+        "#X obj 0 0 osc~ 220;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n#X obj 0 0 osc~ 3;\n\
+         #X obj 0 0 loadbang;\n#X msg 0 0 {};\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
+        bx,
+        msg.unwrap_or("bang")
+    );
+    if sig2 {
+        s.push_str("#X connect 3 0 1 1;\n");
+    }
+    if msg.is_some() {
+        s.push_str("#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n");
+    }
+    s
+}
+
+#[test]
+fn a_multichannel_shape_of_a_multiout_class_is_refused_naming_it() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // creation: more than one float with nothing into inlet 1, reached or not
+        let p = pt(&multi_rig("pfxmulti~ 10 20", false, None), mode);
+        let e = ext_boxes(&p).expect_err("two delay times");
+        assert!(
+            e.contains("`pfxmulti~` (node 1): `pfxmulti~ 10 20` has 2 float creation arguments")
+                && e.contains("multichannel for more than 1 while no signal reaches its inlet 1"),
+            "{}",
+            e
+        );
+        let e = refusal(&pt(
+            &multi_rig("pfxmulti~ 10 20", false, Some("set 1 5")),
+            mode,
+        ));
+        assert!(e.contains("has 2 float creation arguments"), "{}", e);
+        // a signal into inlet 1 gives Pd's output that signal's one channel
+        let p = pt(&multi_rig("pfxmulti~ 10 20", true, None), mode);
+        assert_eq!(ext_boxes(&p).expect("one channel").len(), 1);
+        assert!(queue(&pt(
+            &multi_rig("pfxmulti~ 10 20", true, Some("time 10 20")),
+            mode
+        ))
+        .is_ok());
+        assert_eq!(
+            ext_boxes(&pt(&multi_rig("pfxmulti~ 10", false, None), mode))
+                .expect("one delay time")
+                .len(),
+            1
+        );
+        // a `time` of more than one atom, constant or run time
+        for msg in ["time 10 20", "time 1 2 3", "time \\$1 5"] {
+            let e = refusal(&pt(&multi_rig("pfxmulti~ 10", false, Some(msg)), mode));
+            assert!(
+                e.contains("`pfxmulti~` (node 1): a `time` message of")
+                    && e.contains("atoms into `pfxmulti~ 10`: Pd's `dsp` makes the output of `pfxmulti~` multichannel"),
+                "{}: {}",
+                msg,
+                e
+            );
+        }
+        for msg in ["time 15", "set 1 5", "size 20", "time 15 \\, freeze 1"] {
+            assert!(
+                queue(&pt(&multi_rig("pfxmulti~ 10", false, Some(msg)), mode)).is_ok(),
+                "{}",
+                msg
+            );
+        }
+    }
+}

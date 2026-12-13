@@ -1677,3 +1677,145 @@ fn a_malformed_variadic_table_is_refused() {
         e
     );
 }
+
+#[test]
+fn a_multiout_line_parses_into_its_shapes() {
+    let c = class("pfxmulti~");
+    assert_eq!(
+        c.multiout,
+        Some(MultiOut {
+            unconnected: Some(1),
+            args: Some(1),
+            methods: vec![("time".to_string(), 1)],
+        })
+    );
+    assert_eq!(class("pfxctor~").multiout, None);
+    let mo = |v: &str| {
+        parse_descriptor(&with_line(
+            &text_of("pfxmulti~"),
+            "multiout",
+            &format!("multiout           {}", v),
+        ))
+        .map(|c| c.multiout)
+    };
+    assert_eq!(
+        mo("m:time=0"),
+        Ok(Some(MultiOut {
+            unconnected: None,
+            args: None,
+            methods: vec![("time".to_string(), 0)],
+        }))
+    );
+    assert_eq!(
+        mo("args=2"),
+        Ok(Some(MultiOut {
+            unconnected: None,
+            args: Some(2),
+            methods: Vec::new(),
+        }))
+    );
+}
+
+#[test]
+fn a_bad_multiout_line_is_refused_naming_the_entry() {
+    let bad = |v: &str| {
+        refused(
+            "pfxmulti~",
+            "multiout",
+            &format!("multiout           {}", v),
+        )
+    };
+    for (v, want) in [
+        ("args=x", "`args=x`: `x` is not a non-negative integer"),
+        ("args=1 unconnected=1", "`unconnected=1`: want it first"),
+        (
+            "unconnected=2 args=1",
+            "`unconnected=2`: want it first, naming a signal inlet",
+        ),
+        ("m:nosuch=1", "`nosuch` is not a method of the class"),
+        (
+            "m:time=1 m:time=2",
+            "`time` is not a method of the class, or is listed twice",
+        ),
+        ("args=1 args=2", "`args` given twice"),
+        ("unconnected=1", "no `args=<n>` or `m:<selector>=<n>` entry"),
+        ("chans=2", "`chans=2` is not `unconnected=<k>`, `args=<n>`"),
+        ("args", "`args` is not `unconnected=<k>`, `args=<n>`"),
+    ] {
+        let e = bad(v);
+        assert!(
+            e.contains("descriptor of `pfxmulti~`: key `multiout`") && e.contains(want),
+            "{}: {}",
+            v,
+            e
+        );
+    }
+    let e = parse_descriptor(&format!(
+        "{}multiout           args=1\n",
+        text_of("pfxacos")
+    ))
+    .expect_err("a control class has no channels");
+    assert!(
+        e.contains("key `multiout`: a class with no signal outlet"),
+        "{}",
+        e
+    );
+}
+
+#[test]
+fn the_multiout_refusals_name_the_class_the_shape_and_the_inlet() {
+    let c = class("pfxmulti~");
+    let free = |_: usize| false;
+    let into1 = |k: usize| k == 1;
+    let into0 = |k: usize| k == 0;
+    assert_eq!(c.multiout_args_refusal(&[], &free), None);
+    assert_eq!(c.multiout_args_refusal(&[num(10.0)], &free), None);
+    assert_eq!(
+        c.multiout_args_refusal(&[sym("-samps"), num(10.0)], &free),
+        None
+    );
+    let e = c
+        .multiout_args_refusal(&[num(10.0), num(20.0)], &free)
+        .expect("two delay times");
+    assert!(
+        e.contains(
+            "`pfxmulti~ 10 20` has 2 float creation arguments: Pd's `dsp` makes the output of `pfxmulti~` \
+             multichannel for more than 1 while no signal reaches its inlet 1 (its descriptor's `multiout` line)"
+        ),
+        "{}",
+        e
+    );
+    assert!(c
+        .multiout_args_refusal(&[num(10.0), num(20.0)], &into0)
+        .is_some());
+    assert_eq!(
+        c.multiout_args_refusal(&[num(10.0), num(20.0)], &into1),
+        None
+    );
+    // a flag's value is a float atom too
+    assert!(c
+        .multiout_args_refusal(&[sym("-size"), num(100.0), num(10.0)], &free)
+        .is_some());
+    assert_eq!(c.multiout_msg_refusal("time", 1, &[num(10.0)], &free), None);
+    assert_eq!(c.multiout_msg_refusal("set", 2, &[num(10.0)], &free), None);
+    let e = c
+        .multiout_msg_refusal("time", 3, &[num(10.0)], &free)
+        .expect("three delay times");
+    assert!(
+        e.contains(
+            "a `time` message of 3 atoms into `pfxmulti~ 10`: Pd's `dsp` makes the output of `pfxmulti~` \
+             multichannel after one of more than 1 while no signal reaches its inlet 1"
+        ),
+        "{}",
+        e
+    );
+    assert_eq!(
+        c.multiout_msg_refusal("time", 3, &[num(10.0)], &into1),
+        None
+    );
+    // a class without the line
+    assert_eq!(
+        class("pfxctor~").multiout_args_refusal(&[num(1.0), num(2.0)], &free),
+        None
+    );
+}
