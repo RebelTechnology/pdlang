@@ -1,7 +1,7 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 3 of section 4 (the table, atom reading, expr dialect and control
-arithmetic). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 4 of section 4 (the table, atom reading, expr dialect, control
+arithmetic and refusal text). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -226,7 +226,16 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `bmc_node_checks` (4, through one binding) and `bmc_binop_sigctl`, `control/qsim.rs` `send_arith` (2, one
    binding) and `binop`, `control/sim.rs` `binop`, `unop` and `send_value_obj`. `binop_of_mode`, `unop_of_mode`
    and `pd_unop` keep their `pd: bool`.
-4. **Refusal text** (17); with O14 if that has started (the choice becomes a message id).
+4. **Refusal text** (17); with O14 if that has started (the choice becomes a message id). Built:
+   `refusal_text()` answers `RefusalText::PdMode` (libpd, pdlang: the pd-mode text, `pdtree::pd_mode_text` or a
+   `*_PD` text, libpd named as the host) or `RefusalText::Hvcc` (hvcc's text). Its askers: `lower/build.rs`
+   `warn_sent_without_host_input` and `front_end_passes`, `lower/delay.rs` `build` (the cascaded-delay retry's
+   text), `lower/sendrecv.rs` `sub_graph_reads` (hvcc mode's warnings), `lower/signal.rs` `queue_diag`,
+   `route_diag` and `static_route_diag`, `control/classes.rs` `check_lowered_classes_env`, `control/params.rs`
+   `host_params` and `binop_mix_refusal`, `control/plan.rs` `pd_mode_text`, `build_on_stack_lift` and
+   `bmc_sigctl_plan`, `control/timed.rs` `pipe_arg_ms` (the `TIMED_PIPE_ARGS_PD` arm) and `ts_refusal`, and the
+   driver's `help.rs` `check_help` and `mod.rs` `lowering_diagnostic` (the `--ext-path` note). `extern_decl_text`'s
+   `pd: bool` keeps its type.
 5. **Order of evaluation** (25).
 6. **Clock** (32): the first three-valued answer; it takes in `deviates("sample-clock")` and `lower/abi.rs`'s
    `match`.
