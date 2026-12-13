@@ -8,7 +8,9 @@ use super::{
     FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
 };
 use inkwell::values::PointerValue;
-use pdlang_front::compat::{FasterKernel, GraphRules, Kernels, OrderRules, RefusalText};
+use pdlang_front::compat::{
+    FasterKernel, GraphRules, Kernels, OrderRules, RefusalText, TableModel,
+};
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -303,7 +305,7 @@ pub(super) fn delwrite_args_pd(n: &pdparse::Node) -> Result<(String, f32), Strin
 /// zeros, with no post (d_delay.c:299-300, 422-423), and pdlang refuses it as it does a reader of a name no
 /// `delwrite~` writes. hvcc mode keeps `delay_args` / `vd_name`'s refusal.
 fn pd_numeric_name(patch: &Patch, n: &pdparse::Node, reader: bool) -> Result<(), String> {
-    if !(PD_DELAY_LOWERED && patch.compat.follows_pd()) {
+    if !(PD_DELAY_LOWERED && patch.compat.rules().table_model() == TableModel::Pd) {
         return Ok(());
     }
     match n.args.first() {
@@ -2422,7 +2424,7 @@ impl DelayPlan {
         // Under `-fcompat=libpd` / `pdlang` a table takes Pd's buffer and its delread~ Pd's
         // delay rule (`pd_delay_samples`). A table a vd~ / delread4~ reads too (its vd~ is Pd's
         // `sigvd_perform`, `PdVd`). Pd's DSP sort: `pd_writer_first`.
-        let pd_mode = PD_DELAY_LOWERED && patch.compat.follows_pd();
+        let pd_mode = PD_DELAY_LOWERED && patch.compat.rules().table_model() == TableModel::Pd;
         if pd_mode {
             for t in plan.tables.iter_mut() {
                 t.pd = true;

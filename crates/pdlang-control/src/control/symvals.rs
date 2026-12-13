@@ -70,6 +70,7 @@
 //! refuses a run-time symbol by name ([`QUEUE_SYMID_REFUSAL`]).
 
 use super::{cerr, Arg, HashMap, Node, NodeKind, QAtom, QSim, QStmt, TObj, Tmpl, QE, QV};
+use pdlang_front::compat::TableModel;
 
 #[cfg(test)]
 #[path = "symvals_tests.rs"]
@@ -1303,16 +1304,17 @@ impl<'a> QSim<'a> {
             || (inlet == 0
                 && n.kind == NodeKind::Object
                 && matches!(nm, "tabread" | "tabread4" | "tabwrite")
-                && self.p.compat.follows_pd())
+                && self.p.compat.rules().table_model() == TableModel::Pd)
             // a signal table reader's `set <id>` (its selector switch, `pd_sig_tab_set_rt`)
             || (inlet == 0
-                && self.p.compat.follows_pd()
+                && self.p.compat.rules().table_model() == TableModel::Pd
                 && super::build_queue::q_tabsel_target(self.p, n))
             // an `array` box's table-name inlet (`QSim::pd_array_name_rt_q`)
-            || (self.p.compat.follows_pd()
+            || (self.p.compat.rules().table_model() == TableModel::Pd
                 && super::prims::pd_array_rt_name_inlet(self.p, n) == Some(inlet))
             // a `text` client's name inlet (`QSim::pd_text_rt_q`)
-            || (self.p.compat.follows_pd() && text::text_rt_name_inlet(self.p, n) == Some(inlet))
+            || (self.p.compat.rules().table_model() == TableModel::Pd
+                && text::text_rt_name_inlet(self.p, n) == Some(inlet))
             // a nameless `value`'s name inlet (its name switch)
             || (inlet == 1 && is_pd_value_switch(self.p, n))
             || nm == "t"

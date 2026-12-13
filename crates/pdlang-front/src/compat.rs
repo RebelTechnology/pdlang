@@ -244,6 +244,16 @@ pub enum Kernels {
     Hvcc,
 }
 
+/// Whose arrays and tables a patch has: `garray`, `tabsend~` / `tabreceive~` by name, `array` / `text`
+/// boxes and a table's size rules, or hvcc's `@hv_table` tables, their splicing and reader order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableModel {
+    /// Pd's arrays, as vanilla Pd keeps them (src/g_array.c, src/d_array.c).
+    Pd,
+    /// hvcc's tables.
+    Hvcc,
+}
+
 /// A pdlang-mode faster kernel: a kernel deviation of [`PDLANG_DEVIATIONS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FasterKernel {
@@ -292,6 +302,7 @@ pub struct ModeRules {
     host_rules: HostRules,
     kernels: Kernels,
     faster_kernels: bool,
+    table_model: TableModel,
 }
 
 impl ModeRules {
@@ -307,6 +318,7 @@ impl ModeRules {
         host_rules: HostRules::Hvcc,
         kernels: Kernels::Hvcc,
         faster_kernels: false,
+        table_model: TableModel::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -320,6 +332,7 @@ impl ModeRules {
         host_rules: HostRules::Pd,
         kernels: Kernels::Pd,
         faster_kernels: false,
+        table_model: TableModel::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -333,6 +346,7 @@ impl ModeRules {
         host_rules: HostRules::Pd,
         kernels: Kernels::Pd,
         faster_kernels: true,
+        table_model: TableModel::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -394,6 +408,13 @@ impl ModeRules {
     /// Whether a faster kernel replaces Pd's: every one in pdlang mode, none in libpd or hvcc mode.
     pub fn faster_kernel(&self, _kernel: FasterKernel) -> bool {
         self.faster_kernels
+    }
+
+    /// Whose arrays and tables a patch has (`garray`, `tabsend~` / `tabreceive~` by name, `array` / `text`
+    /// boxes, a table's size rules; or `@hv_table`, its splicing and reader order): Pd's in libpd and
+    /// pdlang mode, hvcc's in hvcc mode.
+    pub fn table_model(&self) -> TableModel {
+        self.table_model
     }
 }
 
@@ -586,6 +607,13 @@ mod tests {
         assert!(Precision::Single.single_in(CompatMode::Libpd));
         assert!(Precision::Single.single_in(CompatMode::Pdlang));
         assert!(!Precision::Double.single_in(CompatMode::Pdlang));
+    }
+
+    #[test]
+    fn table_model_is_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().table_model(), TableModel::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().table_model(), TableModel::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().table_model(), TableModel::Pd);
     }
 
     #[test]

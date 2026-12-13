@@ -48,6 +48,7 @@ use pdlang_control::control::{
     dollsym_atom, name_exposed, pd_dollsym_matches, pd_realize_dollsym, warn, ControlPlan, CtlOp,
     MAtom,
 };
+use pdlang_front::compat::TableModel;
 use pdlang_front::pdlex::{restore_raw, Restored};
 use pdlang_front::pdparse::{Arg, Edge, Node, NodeKind, Patch, SUB_BASE};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -795,7 +796,7 @@ fn msg_to_table(n: &Node, msgs: &[Vec<MAtom>], nm: &str) -> Option<(Vec<Vec<MAto
 /// [`access_sinks`]) that Pd runs before a message to it, or a sender that itself reaches a use. Every other array, and
 /// every other message to one, is left as it is.
 fn fold_resizes(p: &Patch) -> Patch {
-    if !p.compat.follows_pd() || p.arrays.is_empty() {
+    if p.compat.rules().table_model() == TableModel::Hvcc || p.arrays.is_empty() {
         return p.clone();
     }
     // Per table: its `s` boxes and the message boxes with a `;` part that may name it.

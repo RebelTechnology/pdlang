@@ -22,7 +22,9 @@ use crate::compile::{Abi, BuildSettings};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
-use pdlang_front::compat::{FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText};
+use pdlang_front::compat::{
+    FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText, TableModel,
+};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -969,7 +971,7 @@ fn bgm_dac(patch: &Patch) -> Option<&pdparse::Node> {
 /// connections), whether or not a `tabreceive~` reaches it, so each refused shape is named wherever it sits. hvcc mode has
 /// no `tabsend~`: the class check refuses it.
 fn bgm_tabsends(patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return Ok(());
     }
     let mtabs: &[(String, u32, u32)] = srp
@@ -1231,7 +1233,7 @@ fn plan_mtabs(srp: &SendRecvPlan) -> &[(String, u32, u32)] {
 /// queue cells, which a control `tabread` reads between ticks (eval/tabsig.rs `tabsend_in_cells`). Pd's
 /// `tabsend_perform` stores `min(64, points)` points of its input at each tick, so the cells hold the last tick's.
 fn root_tabsend_stores(patch: &Patch, srp: &SendRecvPlan) -> Vec<usize> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return Vec::new();
     }
     let mtabs = plan_mtabs(srp);
@@ -1990,7 +1992,7 @@ fn bgm_tabs(
     // Pd's DSP order), its run-time table slot (shared with its readers) and the signal it records (none connected:
     // Pd's scalar input, 0).
     let mut tab_ws: Vec<TabW> = Vec::new();
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Pd {
         for n in &patch.nodes {
             if !pdlang_control::control::q_tabw_target(patch, n) {
                 continue;
@@ -2085,7 +2087,7 @@ fn bgm_tabs(
     // Each hvcc-mode message-driven `tabwrite~` the same way (its table checked
     // and ordered against its readers, eval/tabsig.rs `hv_tabw_table`), an unconnected signal inlet reading hvcc's
     // zero buffer. One no message reaches is only checked: it never writes.
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         // The readers of the tables whose writers run before their readers (emitted before the outputs).
         let mut written: Vec<usize> = Vec::new();
         for w in patch.nodes.iter().filter(|n| {
@@ -2390,7 +2392,7 @@ fn bgm_fma(
             tab_ws,
             tab_ps,
             // A root `tabsend~` that stores into queue cells reads the sample's place in the tick too.
-            tabrecv: patch.compat.follows_pd()
+            tabrecv: patch.compat.rules().table_model() == TableModel::Pd
                 && (patch
                     .nodes
                     .iter()

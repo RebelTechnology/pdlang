@@ -41,7 +41,7 @@ use super::{
     RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
-use pdlang_front::compat::{ArithRules, HostRules, OrderRules};
+use pdlang_front::compat::{ArithRules, HostRules, OrderRules, TableModel};
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -3378,7 +3378,7 @@ impl<'a> QSim<'a> {
             return self.pd_mkfn_q(node, n, inlet, msg, out, depth);
         }
         // libpd / pdlang mode's control `tabwrite`, `tabread` and `tabread4` (d_array.c).
-        if self.p.compat.follows_pd()
+        if self.p.compat.rules().table_model() == TableModel::Pd
             && n.kind == NodeKind::Object
             && matches!(n.name.as_str(), "tabwrite" | "tabread" | "tabread4")
         {
@@ -3449,7 +3449,9 @@ impl<'a> QSim<'a> {
         if self.bp_cell.contains_key(&node) || self.lop_cell.contains_key(&node) {
             return self.send_sig_simple_filter(node, n, inlet, msg, out);
         }
-        if !self.p.compat.follows_pd() && self.tabw_cell.contains_key(&node) {
+        if self.p.compat.rules().table_model() == TableModel::Hvcc
+            && self.tabw_cell.contains_key(&node)
+        {
             return self.send_hv_tabw(node, n, inlet, msg, out, depth);
         }
         if self.tabsel_cell.contains_key(&node) {
@@ -6653,7 +6655,7 @@ impl<'a> QSim<'a> {
             }
         }
         let rs = self.bus.get(nm).cloned().unwrap_or_default();
-        if self.p.compat.follows_pd() && self.tab_defs.contains_key(nm) {
+        if self.p.compat.rules().table_model() == TableModel::Pd && self.tab_defs.contains_key(nm) {
             // Pd's bind order (docs/DESIGN-control-runtime.md, "A name bound by a table and receives"): the receivers
             // created after the table first, then the table's method, then the receivers created before it. A table
             // whose place is not known (`pd_table_bind_split`: `None`) keeps the receivers' order, and a write to it

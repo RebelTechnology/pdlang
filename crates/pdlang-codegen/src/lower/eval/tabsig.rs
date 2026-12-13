@@ -26,6 +26,7 @@ use super::super::{
 };
 use inkwell::module::Linkage;
 use inkwell::values::{FunctionValue, IntValue};
+use pdlang_front::compat::TableModel;
 use pdlang_front::pdparse::{self, Arg, NodeKind, Patch};
 use std::rc::Rc;
 
@@ -1182,7 +1183,7 @@ fn tabw_early_readers(patch: &Patch, w: &pdparse::Node, readers: &[usize], ord: 
     let Some(wp) = pos(w.index) else {
         return false;
     };
-    patch.compat.follows_pd()
+    patch.compat.rules().table_model() == TableModel::Pd
         && !readers.is_empty()
         && readers.iter().all(|r| {
             matches!(patch.node(*r), Some(n) if matches!(n.name.as_str(), "tabread~" | "tabread4~" | "tabreceive~"))
@@ -3058,7 +3059,7 @@ pub(in crate::lower) fn tabosc_npoints(p: usize) -> Option<u32> {
 /// and by being the newest nodes would take a user's own `sig~ 0` created last for an inserted one); a listed index
 /// whose node a later rewrite removed is skipped. Empty in hvcc mode.
 pub(in crate::lower) fn tabosc_scalar_sigs(patch: &Patch) -> Vec<usize> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return Vec::new();
     }
     patch
@@ -3076,7 +3077,7 @@ pub(in crate::lower) fn tabosc_scalar_sigs(patch: &Patch) -> Vec<usize> {
 /// 152: over a table a `tabwrite~` writes too. Every other patch, and hvcc mode, is returned unchanged.
 pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
     use pdlang_front::pdparse::{Edge, Node};
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return patch.clone();
     }
     let ctl = |i: usize| {
@@ -3165,7 +3166,7 @@ pub(in crate::lower) fn tabosc_scalar_inlets(patch: &Patch) -> Patch {
 /// also has a signal connection, hvcc mode and every other patch are returned unchanged.
 pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
     use pdlang_front::pdparse::{Edge, Node, SUB_BASE};
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return patch.clone();
     }
     let ctl = |i: usize| {
@@ -3249,7 +3250,7 @@ pub(in crate::lower) fn tabread4_onset_inlets(patch: &Patch) -> Patch {
 /// the walk reaches the reader ([`hv_table`]). libpd / pdlang mode, and a patch with no `tabosc4~`, are unchanged.
 pub(in crate::lower) fn expand_hv_tabosc(patch: &Patch) -> Result<Patch, String> {
     use pdlang_front::pdparse::{Edge, Node, SUB_BASE};
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Pd {
         return Ok(patch.clone());
     }
     let todo: Vec<&pdparse::Node> = patch
@@ -3540,7 +3541,7 @@ pub(in crate::lower) fn pd_tabosc(
 /// (build.rs's `tabosc4~` check); empty in hvcc mode and when `pdlang_control::control::pd_mtab_init` refuses (its own
 /// refusal is then named later, after the reader's).
 pub(in crate::lower) fn pre_queue_mtabs(patch: &Patch) -> Vec<(String, u32, u32)> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return Vec::new();
     }
     match pdlang_control::control::pd_mtab_init(patch) {
@@ -4354,7 +4355,7 @@ pub(in crate::lower) fn pd_tabplay(
     // run-time slot, read from the writer's cells). A table the hvcc queue holds in cells (control `tabwrite` boxes
     // write it, `bq_hv_mtab_init`) is played from them (`mtab_buf`, by the table's name), as hvcc's `tabplay~` reads
     // the HvTable its `cTabwrite` writes.
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         let cells = mtabs.iter().any(|(t, _, _)| *t == name);
         let (data, writer) = hv_table_of(patch, src, &name, cells)?;
         return Ok((data, writer.map(|w| (w, 0.0))));
