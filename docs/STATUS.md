@@ -474,6 +474,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `pluck~` with `-in` | refused |
 | A C external's output vector re-inhabits its own freed input's, as Pd's `ugen_doit` hands them out (ELSE's `mix~` `rotate.mc~` `xselect2.mc~`) | PASS |
 | A C external's output made multichannel by a creation or method atom's value (ELSE's `white~` `ch 2`, `group~ 2`, `repeat~ 4`) | refused |
+| A C external's lets set by a creation value or argument count to other than its descriptor's (ELSE's `xfade~ 2` `spread~ 3 2` `chance~ 50 50`) | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
