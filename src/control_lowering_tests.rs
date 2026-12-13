@@ -1672,7 +1672,7 @@ mod tabwsetrt {
     fn an_in_range_table_another_tabwrite_tilde_writes_still_refuses() {
         // A `tabread~ rd` re-targeted over the `mod 3` range where an IN-range candidate (rd1) is written by a
         // message-driven `tabwrite~` (node 13, a `phasor~` signal and a `metro` start): a re-targeted reader over a
-        // `tabwrite~` table stays refused (only tables OUTSIDE the id range stop mattering this cycle). The refusal
+        // `tabwrite~` table stays refused (only tables OUTSIDE the id range stop mattering). The refusal
         // is codegen's reader `alts`, so the full-graph lowering (control plan + signal module) reaches it.
         let mut t = "#N canvas 0 0 1 1 10;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 9;\n#X obj 0 0 f;\n\
              #X obj 0 0 + 1;\n#X obj 0 0 mod 3;\n#X obj 0 0 t f f;\n#X obj 0 0 makefilename rd%d;\n\

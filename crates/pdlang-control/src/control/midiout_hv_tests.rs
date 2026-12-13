@@ -248,7 +248,7 @@ fn refusals_name_the_missing_shape() {
     );
     let e = err("#X obj 0 0 midiout;\n#X obj 0 30 loadbang;\n#X msg 0 60 foo;\n#X connect 1 0 2 0;\n#X connect 2 0 0 1;\n");
     assert!(e.contains(QUEUE_VALUE_REFUSAL), "{}", e);
-    // The six other MIDI output objects keep BF-29's refusal of an extra creation argument: not this cycle.
+    // The six other MIDI output objects keep the refusal of an extra creation argument.
     let e = err("#X obj 0 0 ctlout 1 2 3;\n");
     assert!(
         e.contains(QUEUE_ARGS_REFUSAL) && e.contains("at most 2"),

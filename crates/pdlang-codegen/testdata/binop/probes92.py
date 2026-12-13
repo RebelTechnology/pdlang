@@ -8,7 +8,7 @@ hvcc emcc BEFORE any pdlang run (phase A); then pdlang through harness/sweep.py 
 hvcc native + emcc, ARM link). A probe whose expected value is REJ predicts that hvcc rejects it (BN02: an argument plus a signal
 into the right inlet); phase B then shows pdlang refusing it.
 
-It reuses run_forms19.py's phase A / phase B (not edited) with this cycle's probe dir and evidence dir.
+It reuses run_forms19.py's phase A / phase B (not edited) with its own probe dir and output dir.
 
   python3 crates/pdlang-codegen/testdata/binop/probes92.py --gen
   python3 crates/pdlang-codegen/testdata/binop/probes92.py --phase-a --scratch S         # inside the container

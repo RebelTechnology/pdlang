@@ -195,7 +195,7 @@ pub struct TableDef {
     pub name: String,
     pub len: u32,
     pub init: Vec<f32>,
-    /// `@hv_table` (hvcc's host API exposes it; pdlang does not, this cycle).
+    /// `@hv_table` (hvcc's host API exposes it; pdlang does not).
     pub is_extern: bool,
 }
 

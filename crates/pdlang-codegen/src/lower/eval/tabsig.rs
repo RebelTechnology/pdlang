@@ -415,7 +415,7 @@ fn refuse_hv(src: &pdparse::Node, why: &str) -> String {
 /// (`pdlang_control::control::table_defs`: hvcc's length and contents, docs/STATE-ABI.md 4s), or the reason it is refused.
 /// hvcc's readers are libs/pd/tabread~.pd and tabread4~.pd: the
 /// table's size comes from a loadbang `table $1 size` query, so a table the patch writes or resizes at run time, a
-/// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused this cycle.
+/// message into the reader (`set`, the onset "fake" inlet) and a host-visible `@hv_table` are refused.
 /// Except the one hvcc-mode `tabwrite~` [`hv_tabw_table`] accepts: the second value is
 /// its node when messages drive it (the reader then reads its run-time slot), `None` for a read-only table.
 /// An hvcc-mode `tabosc4~` (after [`expand_hv_tabosc`], its `phasor~` the only edge into it) is checked here too, with
@@ -569,7 +569,7 @@ fn hv_table_of(
         return Err(refuse_hv(
             reader,
             &format!(
-                "table `{}` is an `@hv_table` the host may write (no host table API this cycle)",
+                "table `{}` is an `@hv_table` the host may write (no host table API)",
                 name
             ),
         ));
@@ -728,7 +728,7 @@ pub(in crate::lower) fn hv_tabw_table(
         return Err(refuse_hvw(
             w,
             &format!(
-                "table `{}` is an `@hv_table` the host may read and write (no host table API this cycle)",
+                "table `{}` is an `@hv_table` the host may read and write (no host table API)",
                 name
             ),
         ));
@@ -1108,8 +1108,8 @@ pub(in crate::lower) fn tabw_table(
 /// every declared table a candidate), each with the table as Pd loads it.
 /// Empty when no `set` box re-targets the writer. A candidate is lowered only when it is a read-only patch table:
 /// a candidate another signal `tabwrite~` writes, a control `tabwrite` / `array` writes, or any other writer / sender
-/// addresses is refused (two writers, or a run-time-written candidate the writer would also record into — not built
-/// this cycle). Scope: a control-written candidate is left refused (RESULTS.md), the reader half handles those.
+/// addresses is refused (two writers, or a run-time-written candidate the writer would also record into — not
+/// built). Scope: a control-written candidate is left refused; the reader half handles those.
 pub(in crate::lower) fn tabw_alts(
     patch: &Patch,
     writer: &pdparse::Node,
@@ -1150,7 +1150,7 @@ pub(in crate::lower) fn tabw_alts(
                 writer,
                 &format!(
                     "re-targeted by a `set` over table `{}`, which is written at run time by another object (two \
-                     writers, or a run-time-written candidate; a `set` over such a table is not built this cycle)",
+                     writers, or a run-time-written candidate; a `set` over such a table is not built)",
                     cand
                 ),
             )

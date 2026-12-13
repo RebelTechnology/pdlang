@@ -196,7 +196,7 @@ fn delay_extra_creation_args_are_dropped_and_other_abstractions_keep_the_refusal
             .collect::<Vec<_>>()
     );
     assert_eq!(a, b);
-    // `del` is another libs/pd file (del.pd): no row of this cycle covers its extra arguments, so it keeps the refusal
+    // `del` is another libs/pd file (del.pd): no suite row covers its extra arguments, so it keeps the refusal
     let e = ControlPlan::build(&lowered(&t("del 80 1 msec"))).expect_err("keeps the refusal");
     assert!(e.contains(QUEUE_ARGS_REFUSAL), "{}", e);
 }

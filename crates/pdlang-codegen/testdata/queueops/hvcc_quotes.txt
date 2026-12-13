@@ -263,7 +263,7 @@
    73      }
 
 [M4] hvcc/core/hv2ir/HLangUnop.py:26-49
-# why: hv2ir: heavy unop names; reached from Pd ONLY through the libs/pd abstractions (L1..L8, each a `pd @hv_obj __x` sub-patch) or an explicit `pd @hv_obj <name>` sub-patch spelling; asin / acos / sinh / ... have no libs/pd abstraction, so a vanilla patch reaches them only as `pd @hv_obj asin` (pdlang's front end lowers that spelling only for log2 / log10, unchanged this cycle)
+# why: hv2ir: heavy unop names; reached from Pd ONLY through the libs/pd abstractions (L1..L8, each a `pd @hv_obj __x` sub-patch) or an explicit `pd @hv_obj <name>` sub-patch spelling; asin / acos / sinh / ... have no libs/pd abstraction, so a vanilla patch reaches them only as `pd @hv_obj asin` (pdlang's front end lowers that spelling only for log2 / log10)
    26      __HEAVY_DICT = {
    27          "log": ["__log"],
    28          "log10": ["__log10"],

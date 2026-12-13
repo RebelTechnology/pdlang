@@ -335,7 +335,7 @@ fn a_box_with_only_constant_sets_keeps_every_declared_table() {
 fn an_in_range_table_another_tabwrite_tilde_writes_stays_refused() {
     // A reader re-targeted over the id range where one in-range candidate (pn1) is written by ANOTHER `tabwrite~`:
     // two writers / a run-time-written candidate a reader's alts cannot resolve is still refused (only tables
-    // OUTSIDE the id range stop mattering this cycle).
+    // OUTSIDE the id range stop mattering).
     for m in PD_MODES {
         let mut body =
             "#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n#X obj 0 0 f;\n#X obj 0 0 + 1;\n#X obj 0 0 mod 3;\n\
