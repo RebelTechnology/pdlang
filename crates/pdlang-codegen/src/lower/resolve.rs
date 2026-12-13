@@ -11,6 +11,7 @@ use super::{
     SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
+use pdlang_front::compat::ExprDialect;
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -694,7 +695,7 @@ fn resolve_edge_class(
         ),
         // Vanilla Pd's fexpr~ in libpd / pdlang mode (sigexpr.rs); hvcc mode keeps
         // the class refused (hvcc has no fexpr~).
-        "fexpr~" if patch.compat.follows_pd() => sigexpr::resolve_pd_fexpr(
+        "fexpr~" if patch.compat.rules().expr_dialect() == ExprDialect::PdVexp => sigexpr::resolve_pd_fexpr(
             patch,
             src,
             edge.src_outlet,
