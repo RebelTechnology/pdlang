@@ -1,9 +1,9 @@
 # Architecture refactor: research (part 1)
 
 Status: part 1 done. Each section below keeps its brief as one line and then gives the findings. Every number in
-section 2 was measured on pdlang 6f845b86 (sections 1 and 2 cite that measurement as "measure.txt"); section 3 and
-part 2's brief use a re-run on e9e1e6d4 (which moved by a few files and lines: 183 files, 111,276 lines).
-Its `src/...` paths are files of pdlang fac293032's tree, before the workspace split (`git show fac293032:<path>`).
+section 2 was measured on an earlier pdlang tree (sections 1 and 2 cite that measurement as "measure.txt"); section 3 and
+part 2's brief use a re-run on a slightly later tree, "the re-run" below (which moved by a few files and lines: 183
+files, 111,276 lines). Its `src/...` paths are files of the tree before the workspace split; they have moved since.
 
 The refactor is for separation of concerns, modularity and maintainability, on sound architecture, with output
 unchanged. It has three parts:
@@ -172,7 +172,7 @@ fetched); salsa overview ([salsa-rs.github.io/salsa/overview.html](https://salsa
   `module`, `object`, `jit`, ... (GitHub listing of `cranelift/`). *Fits pdlang:* the invariants, written down, more
   than the crates themselves; measured, pdlang's front end (`crates/pdlang-front/src/pdlex.rs`, `crates/pdlang-front/src/pdtree.rs`, `crates/pdlang-front/src/pdparse.rs`,
   `crates/pdlang-front/src/expr/`) and `src/control/` already have no `inkwell` in non-test code (2.1), so "the front end and the control
-  planner know nothing about LLVM" is an invariant pdlang already keeps and could check. *Does not fit yet:* 30 crates;
+  layer know nothing about LLVM" is an invariant pdlang already keeps and could check. *Does not fit yet:* 30 crates;
   see 2.1 for the build-time numbers.
 - **ID / arena IRs.** rustc interns values in arenas and passes references (overview, "interned"); rust-analyzer's
   `hir-*` crates work with raw IDs into a database; Cranelift's `cranelift-entity` indexes arrays by "entity
@@ -198,8 +198,8 @@ fetched); salsa overview ([salsa-rs.github.io/salsa/overview.html](https://salsa
 ### 2. Rust practice for a compiler of this kind (done)
 
 Brief: workspace vs one crate, visibility, typed errors, newtype IDs, mode handling, test layout, clippy and rustfmt;
-each point measured on today's tree. All counts come from one measurement script run on 6f845b86 (a re-run on
-e9e1e6d4 has the same sections), the build times from a build-time script. Counts are regexes over the source with
+each point measured on today's tree. All counts come from one measurement script run on that earlier tree (the re-run
+has the same sections), the build times from a build-time script. Counts are regexes over the source with
 comments stripped; an estimate is labelled as one.
 
 #### 2.1 One crate or a workspace; where `inkwell` is used
@@ -358,7 +358,7 @@ One line each, not ranked; part 2 scores them.
   only after the module boundaries hold (1.4 rust-analyzer invariants, 2.1 measured `inkwell` sites).
 - Test files named by feature, not cycle (2.6: 97 cycle-named files).
 - A `[lints]` table and a `rustfmt.toml` with `style_edition` (2.7).
-- Added from section 3's tools and a review of sections 1 and 2 (each checked with grep on e9e1e6d4):
+- Added from section 3's tools and a review of sections 1 and 2 (each checked with grep on the re-run's tree):
   - Write the front-end rewrite chain once: it is spelled out 3 times, in `src/lower/build.rs` (the lowering entry)
     and in `src/lower/signal.rs` `queue_diag` and `queue_census` (all seven rewrites, `drop_cyclone_bitwise_messages`
     to `desugar_gui`, at each site; measure.txt section 8). The marker node indices ride on the chain's output,
@@ -390,7 +390,7 @@ pdlang's own irdiff as the behaviour check, take the refactor-relevant LLVM tool
 local tools only (no Spec Studio, operator 2026-11-12), and record what each reports and whether to keep it. New
 image tools go in pinned with the next image change (with `linux-perf`, then a reference-store verify run).
 
-All runs are on project master e9e1e6d4's tree (`src/` tree 274db598; each output's first line names it). None of
+All runs are on the re-run's tree. None of
 the tools is in `pdlang-ci:c31` (`command -v`; the image has rustc / cargo 1.99.1, clippy, rustfmt, no
 rustup, and LLVM 23.1.4's `llvm-cov` / `llvm-profdata` / `llvm-diff`). Each was installed pinned into
 a scratch `tools` dir inside the image, which has network (the
@@ -421,7 +421,7 @@ the same numbers, only the timing lines differ; cargo-mutants the same counts an
   `#[path = "..."]` (the AGENTS.md rule for declaring a test module from an owned file), and `src/driver/mod.rs`
   belongs to the binary, not the library.
 - **Verdict: keep, for part 2 and part 3.** For part 2 it draws the top-level layering and proves it acyclic. For part 3
-  it is the check of a dependency invariant (1.4, 2.1: "the front end and the control planner know nothing of
+  it is the check of a dependency invariant (1.4, 2.1: "the front end and the control layer know nothing of
   `lower` / LLVM"): `s3_modules_graph.py`'s top-level table must keep no edge from a lower layer to a higher one. Inside
   `control/` and `lower/` it says nothing until the glob imports are explicit; that change is itself a part-2
   candidate (below). Skip `--acyclic` and `orphans`.
@@ -536,7 +536,7 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 
 #### 3.9 Verdicts
 
-| Tool | Version | Reported on pdlang (e9e1e6d4) | Verdict |
+| Tool | Version | Reported on pdlang (the re-run's tree) | Verdict |
 |---|---|---|---|
 | cargo-modules | 0.28.0 | 56 modules; top-level graph acyclic (`control -> pdparse` 394 ... `lower -> control` 84); `control` / `lower` one cycle each, made by 40 `use super::*` | keep: part 2 layering, part 3 invariant check |
 | rust-code-analysis-cli | 0.0.25 | 111 non-test functions over cognitive 25; top `build_queue_with` 443, `emit_block_loop` 394, `resolve_edge` 384 | keep: part 2 hot spots, part 3 before / after |
@@ -551,11 +551,11 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 
 ## Part 2: what `docs/ARCHITECTURE.md` must hold
 
-Done in `docs/ARCHITECTURE.md`, re-measured on 044c6bf6.
+Done in `docs/ARCHITECTURE.md`, re-measured on a later tree.
 
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;
-  - file sizes (measure.txt on e9e1e6d4: 26 files over 45 KiB, `src/lower/tests.rs` 288 KiB, `crates/pdlang-front/src/pdtree.rs`
+  - file sizes (measure.txt on the re-run's tree: 26 files over 45 KiB, `src/lower/tests.rs` 288 KiB, `crates/pdlang-front/src/pdtree.rs`
     221 KiB, 111,276 lines in 183 files of one crate, 38 % of them in test files);
   - complexity hot spots and mode branching per file (section 3.2 / 3.3 tables; 127 mode checks in 24 files);
   - duplicated logic (for example `kernels.rs` `pd_acoustic_f32` / `queue_gen.rs` `pd_acoustic`, the rewrite chain
@@ -582,7 +582,7 @@ Done in `docs/ARCHITECTURE.md`, re-measured on 044c6bf6.
   - `cargo test` count unchanged;
   - CLI and ABI unchanged (`docs/CLI.md`, `docs/STATE-ABI.md`).
 - **Git history:** moves keep it (`git mv`, a move and an edit in separate commits).
-- **Ownership:** one step per worker, disjoint files. No other worker gets the files a step moves in that cycle.
+- **Ownership:** one step per change, on disjoint files. No change made beside it edits the files a step moves.
   Steps on the block-loop code (`src/lower/abi.rs` `emit_block_loop`, `queue_init.rs`) go with the remaining steps of the block processing work,
   never on the same files in parallel.
 - **Docs:** `AGENTS.md` and `docs/ARCHITECTURE.md` keep describing the code as it is.

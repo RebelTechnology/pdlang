@@ -4,21 +4,22 @@ This page evaluates the code against the research in `docs/RESEARCH-architecture
 number, e.g. R1.1) and ranks the refactor steps, which follow section 4 under the rules of R "Part 3" (repeated in
 3.1). Today's module-by-module guide stays `docs/DESIGN-modules.md`; this page is the evaluation.
 
-**Where the numbers come from.** Every number below was measured on pdlang commit **044c6bf6** (`src/` tree
-8d1939cf; "part 2" below names that first measurement) unless it names another commit: 1.3 and the later cells of
-3.2 were re-measured on **2efa0db5d**. Numbers part 1 (the research) measured and part 2 did not re-run name their
-commit, e9e1e6d4. Every `file:line` is a pointer at the commit of its measurement, not a current offset. The work on
-the `value` object moved `crates/pdlang-control/src/control/` by 525 lines between e9e1e6d4 and 044c6bf6; where that
+**Where the numbers come from.** The numbers and `file:line` pointers below are from earlier trees and may have
+moved since; a pointer is not a current offset. Every number was measured on one earlier tree, **the first
+measurement** ("part 2" below names it), unless it says otherwise: 1.3 and the later cells of 3.2 were taken again on
+a later tree, **the re-measure**. Numbers part 1 (the research) measured and part 2 did not re-run are from the
+research's own, older tree, which the text names as such. The work on the `value` object moved
+`crates/pdlang-control/src/control/` by 525 lines between the research's tree and the first measurement's; where that
 changed a ranking, the text says so.
 
 ## 1. The current architecture, measured
 
 ### 1.1 Module map and layering
 
-On 044c6bf6 pdlang was one crate, library + binary: the library (`src/lib.rs`, every top-level module declared
+On the first measurement's tree pdlang was one crate, library + binary: the library (`src/lib.rs`, every top-level module declared
 `pub mod` at `src/lib.rs:21-30`) held the compiler; the binary (`src/main.rs`) added the internal `render-emit-*` /
 `dev` commands and owned the public CLI module `crates/pdlang-driver/src/driver/` (cargo-modules reported
-`crates/pdlang-driver/src/driver/mod.rs` as a library orphan for this reason). The table measures that commit; the
+`crates/pdlang-driver/src/driver/mod.rs` as a library orphan for this reason). The table measures that tree; the
 workspace crates are in the first bullet below.
 
 | Layer | Modules | Files / lines (all .rs, tests incl.) | Uses (item edges, non-test) |
@@ -30,9 +31,9 @@ workspace crates are in the first bullet below.
 | drivers | `src/main.rs`, `crates/pdlang-driver/src/driver/` | 1 / 674; 5 / 2,890 | the whole library |
 | tables | `vanilla_classes` | 1 / 323 | - |
 
-Measured on 044c6bf6; edges are cargo-modules' item `uses` edges between top-level modules.
+Measured on the first measurement's tree; edges are cargo-modules' item `uses` edges between top-level modules.
 
-- **The top-level graph is acyclic**: 0 cycles between top-level modules (cargo-modules, 044c6bf6). The front end
+- **The top-level graph is acyclic**: 0 cycles between top-level modules (cargo-modules, the first measurement). The front end
   uses only itself. **`crates/pdlang-control/src/control.rs` + `crates/pdlang-control/src/control/` name no `lower` in
   non-test code**: the cyclone box-name predicates are in `crates/pdlang-control/src/cyclone_classes.rs` (plain name
   tables, no `lower` enum) and the `expr~` / `fexpr~` box checks in `crates/pdlang-front/src/expr/boxes.rs`;
@@ -47,27 +48,27 @@ Measured on 044c6bf6; edges are cargo-modules' item `uses` edges between top-lev
   `cyclone_classes`, ...), and the thin `pdlang` binary (`src/main.rs`, forwarding to `pdlang_driver::main_entry`).
   `harness/check_layers.py` scans the front end's files under `crates/pdlang-front/src/` and, for the control rule,
   `crates/pdlang-control/src/control.rs` + `control/`.
-- **`inkwell` stays below the line**: on 044c6bf6, in non-test code only `src/lib.rs`, `src/main.rs`,
+- **`inkwell` stays below the line**: on the first measurement's tree, in non-test code only `src/lib.rs`, `src/main.rs`,
   `crates/pdlang-codegen/src/midend.rs`, `crates/pdlang-driver/src/driver/mod.rs`,
   `crates/pdlang-driver/src/driver/header.rs` and `crates/pdlang-codegen/src/lower/` named it (and, from step 2,
   `crates/pdlang-codegen/src/compile.rs`); `crates/pdlang-control/src/control/` had it in 4 test files only. This is the
-  R1.4 / R2.1 invariant "the front end and the control planner know nothing of LLVM", checked by
+  R1.4 / R2.1 invariant "the front end and the control layer know nothing of LLVM", checked by
   `harness/check_layers.py` (front end: no `lower`, `inkwell` or `crate::control`; non-test `control/`: no `lower`,
   no `inkwell`; its `KNOWN` list is empty), a leg of the quick gate (`ci/run.sh` `quick`).
-- **Inside `control/` and `lower/` there was no layering to see** on 044c6bf6. cargo-modules found one strongly
+- **Inside `control/` and `lower/` there was no layering to see** on the first measurement's tree. cargo-modules found one strongly
   connected component per family (26 and 17 modules; 23 and 15 without the re-exporting roots) and 358 two-way module
   pairs. The cause was the glob facade, not real cycles: 24 non-test files in `crates/pdlang-control/src/control/` and
   16 in `crates/pdlang-codegen/src/lower/` started with `use super::*;`, and the roots re-exported 22
   (`crates/pdlang-control/src/control.rs`) and 4 (`crates/pdlang-codegen/src/lower.rs`) children whole with
   `pub use x::*;`, so every file saw every sibling's items. O8 made every one of these imports explicit (3.2).
-- **Visibility** on 044c6bf6: 668 `pub` items, 8 `pub(crate)`, 547 `pub(super)`, 41 `pub(in ..)` in non-test code;
+- **Visibility** on the first measurement's tree: 668 `pub` items, 8 `pub(crate)`, 547 `pub(super)`, 41 `pub(in ..)` in non-test code;
   `control` alone had 417 `pub`. Because `src/lib.rs` exported every module, all 668 were public API, and rustc's
   dead-code lint could not see an unused one (the dead `build_module_from_text`, 1.4, removed by O2). O13 narrowed it
   (3.2).
 
 ### 1.2 File sizes
 
-On 044c6bf6: 184 `.rs` files, 111,801 lines, 4.67 MB, 42,357 lines (38 %) in test files; 93,671
+On the first measurement's tree: 184 `.rs` files, 111,801 lines, 4.67 MB, 42,357 lines (38 %) in test files; 93,671
 code lines by tokei. 26 files are over 45 KiB; the largest are `crates/pdlang-codegen/src/lower/tests.rs`
 287.9 KiB / 7,532 lines (one test module), `crates/pdlang-front/src/pdtree.rs` 220.8 KiB / 4,990, `crates/pdlang-codegen/src/lower/queue_init.rs` 119.6 KiB /
 3,091, `crates/pdlang-codegen/src/lower/build.rs` 118.7 KiB / 2,658, `crates/pdlang-codegen/src/lower/queue_gen.rs` 114.9 KiB / 2,398, `crates/pdlang-control/src/control/qsim.rs`
@@ -75,21 +76,21 @@ code lines by tokei. 26 files are over 45 KiB; the largest are `crates/pdlang-co
 
 ### 1.3 Complexity hot spots
 
-**Re-measured on 2efa0db5d.** The files are the 110 non-test `.rs` files under `crates/*/src/` and `src/` (not `tests.rs` / `*_tests.rs`, nor the
+**Taken at the re-measure.** The files are the 110 non-test `.rs` files under `crates/*/src/` and `src/` (not `tests.rs` / `*_tests.rs`, nor the
 two `#[cfg(test)]` modules `lower/abi/test_proc.rs` and `lower/test_send.rs`; inline `#[cfg(test)]` modules inside a
 file are counted, as part 2 did). rust-code-analysis-cli 0.0.25 (not in the image: built with the image's cargo into
 the scratch dir, `ci/container.sh run env CARGO_TARGET_DIR=$SCRATCH_DIR/t_rca cargo install --locked
 rust-code-analysis-cli --version 0.0.25 --root $SCRATCH_DIR/tools`, and run as `ci/container.sh run
 $SCRATCH_DIR/tools/bin/rust-code-analysis-cli -m -O json -p <dir> -o <out>`), metrics
 `cognitive.sum`, `cyclomatic.sum`, `loc.sloc`, "over" meaning strictly greater: **3,452 named functions; 227 over
-cognitive complexity 25, 301 over cyclomatic 25, 247 over 100 source lines** (part 2 on 044c6bf6: 3,885; 111 / 127 /
+cognitive complexity 25, 301 over cyclomatic 25, 247 over 100 source lines** (part 2: 3,885; 111 / 127 /
 118). rca 0.0.25 also reports each closure as a function named `<anonymous>` (6,555; 5 / 3 / 3 over the bounds):
 they are left out of every count here. clippy's own scoring (the image's clippy, `cargo clippy --workspace --lib
 --bins -- -W clippy::cognitive_complexity -W clippy::too_many_lines`, default thresholds 25 and 100, fresh target dir):
 **31 functions over `cognitive_complexity`, 195 over `too_many_lines`** (part 2: 21 / 96). The tree has grown since
 part 2 (the non-test files hold 152,029 lines), so the counts rose although every split below lowered its function.
 
-| Function | file:line (2efa0db5d) | cog / cyc / lines (rca) | clippy cog / lines | Who changes it |
+| Function | file:line (re-measure) | cog / cyc / lines (rca) | clippy cog / lines | Who changes it |
 |---|---|---|---|---|
 | `emit_block_loop` | `crates/pdlang-codegen/src/lower/abi.rs:382` | **715 / 398 / 2,373**; 394 / 191 / 1,384 at part 2 | 209 / 2,053 (part 2: 126 / 1,212) | block processing |
 | `Sim::send_inner` | `crates/pdlang-control/src/control/sim.rs:2217` | **286 / 193 / 559** (not in part 2's table); 16 / 33 / 67 after its split (O27), 288 / 197 / 564 before it | 46 / 499; under both after its split | new objects |
@@ -105,7 +106,7 @@ part 2 (the non-test files hold 152,029 lines), so the counts rose although ever
 | `DelayPlan::build_in` | `crates/pdlang-codegen/src/lower/delay.rs:1905` | **4 / 17 / 31**; 2 / 16 / 25 after its split; 195 / 165 / 518 before it | under both | new objects (5 of 10) |
 | `ControlPlan::build_mode_core` | `crates/pdlang-control/src/control/plan.rs:916` | **1 / 10 / 53**; 1 / 10 / 49 after its split; 270 / 296 / 855 before it | under both | new objects (8 of 10) |
 
-Bold: 2efa0db5d (rca; in the clippy cells "under" = not flagged). The seven O7 functions stay split: none is back over clippy's
+Bold: the re-measure (rca; in the clippy cells "under" = not flagged). The seven O7 functions stay split: none is back over clippy's
 `cognitive_complexity`, but `QSim::send_inner` and `build_graph_module_inner` have grown past 100 lines again as new objects
 added dispatcher arms. The new top of the list is the code no split has touched: `emit_block_loop` (about doubled
 since part 2), `Sim::send_inner` (the static simulator's twin of the split `QSim::send_inner`, 1.5 D6-D9; split
@@ -115,7 +116,7 @@ since, its paragraph below),
 `timing_bound_count_why` (`t4.rs`) 139, `pd_sigmeth_inlets` (`desugar.rs`) 136, `pdtree` `expand` 132.
 
 "Who changes it": "new objects", a file the work adding vanilla objects edits; "x of 10", the number of the ten
-merges up to 044c6bf6 that changed the file. Per crate on 2efa0db5d:
+merges up to the first measurement that changed the file. Per crate at the re-measure:
 `pdlang-control` 1,674 functions, 125 over cognitive 25; `pdlang-codegen` 1,134 / 67; `pdlang-front` 375 / 27;
 `pdlang-driver` 268 / 8 (part 2 per module: `control` 1,609 / 58, `lower` 1,421 / 31, `pdtree` 323 / 8). Files with
 most functions over 25: `crates/pdlang-control/src/control/qsim.rs` 18, `crates/pdlang-control/src/control/desugar.rs`
@@ -234,7 +235,7 @@ samples) 13 / 11 / 42, `walk_loop` (`Loop`, `Recur`) 8 / 10 / 33, `walk_reentran
 `match` names its variant.
 
 `QGen::stmts` (O27, `lower/queue_gen.rs`), the run-time queue's statement lowering to LLVM IR (`lower/queue_gen.rs`
-97.5 % line coverage on 2efa0db5d, section 4), is split the same way: the dispatcher keeps its signature (the queue's
+97.5 % line coverage at the re-measure, section 4), is split the same way: the dispatcher keeps its signature (the queue's
 target, procedure and re-entrant bodies call it, and the families that hold a body call it back), the loop over the
 body with its no-statement-after-a-`Recur` assert, and one `match` on the statement in the old arm order, each arm
 calling its family's function; the guard that sends `line~`'s two statements to the pd modes' arms before hvcc's
@@ -297,8 +298,8 @@ refusals are tried and slots, globals and instructions emitted in the old order)
 `BgmIr` (the module, builder, state allocator, `sr`, the scalar types), the resolved-signal structs `BgmFb`, `BgmSc`,
 `BgmTabs`, `BgmSigs` and `BgmDel`, `BgmOscSteps` and `BgmFilt` (what the filter families read). rca cog / cyc /
 lines of each (`build.rs`, same file): before the module `bgm_plan_prints` 1 / 13 / 20 (1 / 15 / 22 by rca 0.0.25
-on 2efa0db5d), `bgm_dac` (non-finite args, the dac~ lookup) 0 / 3 / 5, `bgm_plans` (tabosc4~
-pre-queue refusals, control plan and warnings, s~ / r~ plan) 21 / 17 / 80 (23 / 18 / 89 on 2efa0db5d), `bgm_roots` (the output channels, several dac~s, root `switch~`) 27 / 30 / 114, `bgm_feedback`
+at the re-measure), `bgm_dac` (non-finite args, the dac~ lookup) 0 / 3 / 5, `bgm_plans` (tabosc4~
+pre-queue refusals, control plan and warnings, s~ / r~ plan) 21 / 17 / 80 (23 / 18 / 89 at the re-measure), `bgm_roots` (the output channels, several dac~s, root `switch~`) 27 / 30 / 114, `bgm_feedback`
 (s~ vars, block rings, delay writers until none grows) 12 / 16 / 104, `bgm_sc_input` (the old `sc_input` closure)
 12 / 18 / 104, `bgm_sigctl` (`snapshot~`, `threshold~`, queue `env~` / `snapshot~`) 6 / 27 / 116,
 `bgm_pd_sigctl_order` 7 / 22 / 63, `bgm_tabs` (pd `threshold~`, `tabwrite~`, `tabplay~` done) 17 / 26 / 115, `bgm_fma`
@@ -344,9 +345,9 @@ then `bmc_edges`, `bmc_loadbangs`, `bmc_node_checks`, `bmc_buses`, `bmc_seq_chec
 
 ### 1.4 Mode branching
 
-127 mode checks in 24 non-test files on 044c6bf6: `.follows_pd()` 98, `CompatMode::` 13, `.deviates(` 6,
+127 mode checks in 24 non-test files on the first measurement's tree: `.follows_pd()` 98, `CompatMode::` 13, `.deviates(` 6,
 `compat ==` / `!=` 7 (6 on `crates/pdlang-front/src/pdtree.rs`'s own parser axis), `match` on a compat value 6; another 616 in tests
-(95 `follows_pd()` on e9e1e6d4). Per module: `control` 73, `lower`
+(95 `follows_pd()` on the research's tree). Per module: `control` 73, `lower`
 36, `pdtree` 10, `pdparse` 7, `driver` 2, `main` 2. Most per file: `crates/pdlang-control/src/control/build_queue.rs` 17,
 `crates/pdlang-codegen/src/lower/resolve.rs` 16, `crates/pdlang-control/src/control/plan.rs` 13, `crates/pdlang-front/src/pdtree.rs` 10, `crates/pdlang-control/src/control/params.rs` 8,
 `crates/pdlang-control/src/control/qsim.rs` 8.
@@ -363,9 +364,9 @@ classified (that is the first step of the `ModeRules` item, 3.2 O15).
 
 ### 1.5 Duplicated logic
 
-Each instance with its sites on 044c6bf6.
+Each instance with its sites on the first measurement's tree.
 
-- **D1, the front-end rewrite chain, written three times** on 044c6bf6. Ten rewrites in the same order:
+- **D1, the front-end rewrite chain, written three times** on the first measurement's tree. Ten rewrites in the same order:
   `else_knob_as_knob`, `lower_hv_init`, `drop_cyclone_bitwise_messages`, `drop_plain_inlet_messages`,
   `insert_cyclone_cmp_vars`, `expand_clip_controls`, `expand_lop_controls`, `insert_binop_vars`,
   `tabosc_scalar_inlets`, `desugar_gui`. In `build_graph_module` (`crates/pdlang-codegen/src/lower/build.rs:248`; the chain at
@@ -444,7 +445,7 @@ itself (`eprintln!` at `crates/pdlang-codegen/src/lower/build.rs:137`, `:278`, `
 
 125 test files (`tests.rs` / `*_tests.rs`), 99 of them cycle-named (`*_cycle<n>_tests.rs`: `lower` 57, `control` 42);
 1,219 `#[test]` functions (1,079 in test files, 140 in inline modules of 12 files); no `tests/` directory
-on 044c6bf6. Tests enter through `.pd` text: 72 files call `parse_patch(`, 37 `parse_patch_file(`, 23
+on the first measurement's tree. Tests enter through `.pd` text: 72 files call `parse_patch(`, 37 `parse_patch_file(`, 23
 `load_patch_file(`; no stage has a printable, re-readable form (`PdFile`, `Patch`, `ControlPlan`,
 `QueuePlan`, `TimedPlan` derive `Debug` only).
 
@@ -453,13 +454,13 @@ lines 90.0 % of non-test library code (41,146 / 45,733). Lowest: `crates/pdlang-
 `crates/pdlang-control/src/control/t4.rs` 69.3 %, `crates/pdlang-codegen/src/lower/sigexpr.rs` 73.1 % (486 uncovered, the most of any file),
 `crates/pdlang-codegen/src/lower/signal.rs` 73.9 %, `crates/pdlang-front/src/pdtree.rs` 76.6 % (802 uncovered), `crates/pdlang-front/src/expr/pdfold.rs` 79.6 %,
 `crates/pdlang-control/src/control/bounds.rs` 80.2 %. The binary (`src/main.rs`, `crates/pdlang-driver/src/driver/`) is not in this run. Test strength, part 1
-on e9e1e6d4 (cargo-mutants): `crates/pdlang-control/src/control/range.rs` 47 mutants caught, 42 missed, 5
-unviable, against 91 % line coverage (still 91.0 % on 044c6bf6).
+on the research's tree (cargo-mutants): `crates/pdlang-control/src/control/range.rs` 47 mutants caught, 42 missed, 5
+unviable, against 91 % line coverage (still 91.0 % on the first measurement's tree).
 
 ### 1.8 Legacy names
 
 `slice0` was the name of the first lowering slice, later the whole IR lowering and codegen layer (54,075 lines on
-044c6bf6, named in 44 files of `src/`, 10 of `harness/` (outside `evidence/`), 2 of `ci/` and 16 of `docs/`). O18
+the first measurement's tree, named in 44 files of `src/`, 10 of `harness/` (not counting its measurement records), 2 of `ci/` and 16 of `docs/`). O18
 renamed it `lower` (`crates/pdlang-codegen/src/lower.rs` and `crates/pdlang-codegen/src/lower/`), and every lower
 test is named `lower::...`. `harness/sweep.py` reads `crates/pdlang-codegen/src/lower.rs` (its sweep anchors,
 `docs/DESIGN-modules.md`) but keeps the literal row-name prefix `slice0_` (`slice0_TEST_X_PD`), because the five
@@ -469,7 +470,7 @@ letter), `pdtree::legacy` (the old parser view), the `c63_` / `c64_` / `c97_` pr
 
 ### 1.9 `harness/` and `ci/`
 
-On 044c6bf6, `harness/` (outside `evidence/`, `baselines/`, `forms/`) holds 40 Python files (18,194 lines),
+On the first measurement's tree, `harness/` (outside `baselines/` and `forms/`, and not counting the measurement records it then held) holds 40 Python files (18,194 lines),
 16 C shims (2,264), 4 shell scripts; 13 `test_*.py` files. The largest are `harness/sweep.py` 1,437 lines,
 `harness/test_refcache.py` 1,433, `harness/pdref.py` 1,267, `harness/control_vectors.py` 1,238. `ci/` has 6 shell
 scripts (2,257 lines) of which `ci/run.sh` is 2,025: one file with 33 subcommands (tiers and legs) in one final
@@ -530,19 +531,18 @@ Every step that changes `src/` keeps behaviour: release `harness/irdiff_mode.sh`
 all three modes (~12 min per mode, `AGENTS.md` section 5); full gate PASS with no baseline retaken; bench ns/sample
 within spread; thumbv7em `.text` identical or each change explained; `cargo test` count unchanged; CLI and ABI
 unchanged (`docs/CLI.md`, `docs/STATE-ABI.md`). Moves keep history (`git mv`, move and edit in separate commits).
-One step per session on disjoint files; steps on `crates/pdlang-codegen/src/lower/abi.rs` `emit_block_loop` / `crates/pdlang-codegen/src/lower/queue_init.rs`
+One step per change, on disjoint files; steps on `crates/pdlang-codegen/src/lower/abi.rs` `emit_block_loop` / `crates/pdlang-codegen/src/lower/queue_init.rs`
 go with the block-processing work, never beside it. `AGENTS.md` and this page describe the code as it is after each step. Below, "the
 part-3 check" means this list; extra checks are named.
 
 Value: maintainability, and whether it unblocks block processing or the next vanilla objects.
 Risk: behaviour change, and the files shared with the new-object and block-processing work. "churn x/10" is how many
-of the ten merges up to 044c6bf6 changed the file; the new-object work edits `crates/pdlang-control/src/control/`
-and `crates/pdlang-codegen/src/lower/` continually. Cost: engineer sessions of about 100-150 tool calls.
+of the ten merges up to the first measurement changed the file; the new-object work edits `crates/pdlang-control/src/control/`
+and `crates/pdlang-codegen/src/lower/` continually. Cost: in changes, each about one reviewable step.
 
 ### 3.2 The table
 
-Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O28 from the re-measure on
-2efa0db5d); section 4 gives the order of what is left.
+Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O28 from the re-measure); section 4 gives the order of what is left.
 
 | # | Opportunity (R source) | Value | Risk | Cost | Check | Files | Verdict |
 |---|---|---|---|---|---|---|---|
@@ -551,35 +551,35 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 | O3 | One copy of `strip_width` / `split_records` (D4) | low | none: byte-identical copies | 0.1 | part-3 check | `crates/pdlang-front/src/pdparse.rs` (1/10), `crates/pdlang-front/src/pdtree.rs` (1/10) | **done** (step 1: `legacy` uses `pdparse`'s `pub(crate)` pair) |
 | O4 | One "compile this patch with these settings" library function, called by `src/main.rs` and `crates/pdlang-driver/src/driver/mod.rs` (D2; R1.1 `-cc1`) | medium: one sequence to change for block processing's settings and for O8 / O11; ends the two halves drifting (only the driver runs `midend::run` itself) | low: the output of `render-emit-*` (its `== ... ==` lines, exit codes) and the driver's diagnostics must stay byte-identical; irdiff covers both kinds | 1 | part-3 check; `bash ci/test.sh driver`; `bash ci/gate.sh example` | `src/main.rs` (1/10), `crates/pdlang-driver/src/driver/mod.rs` (1/10), `src/lib.rs` or a new `crates/pdlang-codegen/src/compile.rs` | **done** (step 2: `crates/pdlang-codegen/src/compile.rs`; load -> build -> verify and the object emit shared, 1.5 D2) |
 | O5 | Run the front-end pass list once: one function returning the rewritten `Patch` and its warnings, called by `build_graph_module`, `queue_diag`, `queue_census`; the `lower_hv_init` re-run in `ControlPlan::build` reviewed (D1, D1c; R1.1 seam 1) | high: each new rewrite is added once instead of three times; the "identical chains" hold by construction | low if the order is kept; the three checks and two warning loops of `build_graph_module` stay where they are | 1 | part-3 check; plus `pdlang dev queue-diag` and `--all` on every corpus row identical before / after (not covered by irdiff) | `crates/pdlang-codegen/src/lower/build.rs` (churn 6/10), `crates/pdlang-codegen/src/lower/signal.rs` (4/10) | **done** (step 3): `front_end_passes` with a `checks` step and a `warn` callback; the `lower_hv_init` re-run measured load-bearing (1.5 D1c) and kept |
-| O6 | Tests for the low-coverage files before part 3 moves them: `crates/pdlang-control/src/control/range.rs` (42 missed mutants), `crates/pdlang-front/src/pdlex.rs` 57.8 %, `crates/pdlang-codegen/src/lower/sigexpr.rs` 73.1 %, `crates/pdlang-codegen/src/lower/signal.rs` 73.9 %, `crates/pdlang-control/src/control/t4.rs` 69.3 % (R3.5, R3.6) | medium: makes `cargo test` meaningful for the moves of O5, O7, O9 | none (tests only); a new test module is declared from the file it tests (`AGENTS.md` section 6), never from the shared roots | 1 per two files | the new tests fail on a planted bug (cargo-mutants on range.rs: missed count down); `cargo test` count rises by the new tests only | `crates/pdlang-control/src/control/range.rs` (0/10), `crates/pdlang-front/src/pdlex.rs` (0/10) first; `sigexpr.rs` (0/10), `signal.rs` (4/10), `t4.rs` (0/10) later | **re-ranked later, narrowed to `t4.rs` and `range.rs`'s mutants**. The compliance suite's line coverage on 2efa0db5d (`make -C tests coverage-code`: 84,758 of 97,799 lines, 86.7 %, target 80 %; 41,053 checks passed, the 56 failed all `-fmathowl` / `-fsingleowl` rows with no OWL map mounted; per file from its `pdlang.lcov`): `crates/pdlang-codegen/src/lower/sigexpr.rs` 89.1 % (216 lines uncovered; `sigexpr/inlets.rs` 95.5 %), `crates/pdlang-codegen/src/lower/signal.rs` 90.7 %, `crates/pdlang-front/src/pdlex.rs` 80.8 %, `crates/pdlang-control/src/control/range.rs` 90.6 %, `crates/pdlang-control/src/control/t4.rs` **65.1 %** (224 uncovered). `sigexpr.rs`, `signal.rs` and `pdlex.rs` are over the target (the part-2 figures were `cargo test --lib` alone; this is the suite's, without the unit tests), `range.rs`'s line coverage was never its gap, and O5 and O7 were built without these tests. Left: `t4.rs`, below the target, and `range.rs`'s mutation gap (42 missed at part 1, not re-measured; line coverage cannot see it). Build them before a step that moves `t4.rs` or `range.rs` code (none of O27's functions is in them) |
-| O7 | Split the hot functions, one per step, into per-family functions in the same file (1.3; R3.2, R3.3): `QSim::send_inner` first, then `resolve_edge`, `build_queue_with`, `build_graph_module_inner`, `ControlPlan::build_mode_core`, `DelayPlan::build_in` | high: new objects add their arms here; a family function is where the next object goes, and rca's before / after shows the split | low-medium: a match split must keep arm order and fall-through; each is in a file new objects edit | 1 per function | part-3 check; rca cog / lines before and after; line coverage of the file first (O6) | `crates/pdlang-control/src/control/qsim.rs` (churn 5/10), `crates/pdlang-codegen/src/lower/resolve.rs` (4/10), `crates/pdlang-control/src/control/build_queue.rs` (4/10), `crates/pdlang-codegen/src/lower/build.rs` (6/10), `crates/pdlang-control/src/control/plan.rs` (8/10), `crates/pdlang-codegen/src/lower/delay.rs` (5/10) | **done**: `resolve_edge` (ten family functions, 1.3; cog 389 -> 9), `QSim::send_inner` (twelve family functions; cog 400 -> 36), `build_queue_with` (its phases as 30 functions; cog 448 -> 0, largest `bq_delay_bounds` 65), `build_graph_module_inner` (its phases as 27 functions; cog 375 -> 0, largest `bgm_queue_cells` 33), `DelayPlan::build_in` (its phases as 14 functions; cog 195 -> 2, largest `build_vds` 21), `resolve_source` (six per-class functions; cog 86 -> 1, largest `resolve_phasor` 25), `ControlPlan::build_mode_core` (its phases as 14 functions; cog 270 -> 1, largest `bmc_classify_edge` 46). On 2efa0db5d none of the seven is over clippy's `cognitive_complexity` (1.3); the next hot functions are O27 |
+| O6 | Tests for the low-coverage files before part 3 moves them: `crates/pdlang-control/src/control/range.rs` (42 missed mutants), `crates/pdlang-front/src/pdlex.rs` 57.8 %, `crates/pdlang-codegen/src/lower/sigexpr.rs` 73.1 %, `crates/pdlang-codegen/src/lower/signal.rs` 73.9 %, `crates/pdlang-control/src/control/t4.rs` 69.3 % (R3.5, R3.6) | medium: makes `cargo test` meaningful for the moves of O5, O7, O9 | none (tests only); a new test module is declared from the file it tests (`AGENTS.md` section 6), never from the shared roots | 1 per two files | the new tests fail on a planted bug (cargo-mutants on range.rs: missed count down); `cargo test` count rises by the new tests only | `crates/pdlang-control/src/control/range.rs` (0/10), `crates/pdlang-front/src/pdlex.rs` (0/10) first; `sigexpr.rs` (0/10), `signal.rs` (4/10), `t4.rs` (0/10) later | **re-ranked later, narrowed to `t4.rs` and `range.rs`'s mutants**. The compliance suite's line coverage at the re-measure (`make -C tests coverage-code`: 84,758 of 97,799 lines, 86.7 %, target 80 %; 41,053 checks passed, the 56 failed all `-fmathowl` / `-fsingleowl` rows with no OWL map mounted; per file from its `pdlang.lcov`): `crates/pdlang-codegen/src/lower/sigexpr.rs` 89.1 % (216 lines uncovered; `sigexpr/inlets.rs` 95.5 %), `crates/pdlang-codegen/src/lower/signal.rs` 90.7 %, `crates/pdlang-front/src/pdlex.rs` 80.8 %, `crates/pdlang-control/src/control/range.rs` 90.6 %, `crates/pdlang-control/src/control/t4.rs` **65.1 %** (224 uncovered). `sigexpr.rs`, `signal.rs` and `pdlex.rs` are over the target (the part-2 figures were `cargo test --lib` alone; this is the suite's, without the unit tests), `range.rs`'s line coverage was never its gap, and O5 and O7 were built without these tests. Left: `t4.rs`, below the target, and `range.rs`'s mutation gap (42 missed at part 1, not re-measured; line coverage cannot see it). Build them before a step that moves `t4.rs` or `range.rs` code (none of O27's functions is in them) |
+| O7 | Split the hot functions, one per step, into per-family functions in the same file (1.3; R3.2, R3.3): `QSim::send_inner` first, then `resolve_edge`, `build_queue_with`, `build_graph_module_inner`, `ControlPlan::build_mode_core`, `DelayPlan::build_in` | high: new objects add their arms here; a family function is where the next object goes, and rca's before / after shows the split | low-medium: a match split must keep arm order and fall-through; each is in a file new objects edit | 1 per function | part-3 check; rca cog / lines before and after; line coverage of the file first (O6) | `crates/pdlang-control/src/control/qsim.rs` (churn 5/10), `crates/pdlang-codegen/src/lower/resolve.rs` (4/10), `crates/pdlang-control/src/control/build_queue.rs` (4/10), `crates/pdlang-codegen/src/lower/build.rs` (6/10), `crates/pdlang-control/src/control/plan.rs` (8/10), `crates/pdlang-codegen/src/lower/delay.rs` (5/10) | **done**: `resolve_edge` (ten family functions, 1.3; cog 389 -> 9), `QSim::send_inner` (twelve family functions; cog 400 -> 36), `build_queue_with` (its phases as 30 functions; cog 448 -> 0, largest `bq_delay_bounds` 65), `build_graph_module_inner` (its phases as 27 functions; cog 375 -> 0, largest `bgm_queue_cells` 33), `DelayPlan::build_in` (its phases as 14 functions; cog 195 -> 2, largest `build_vds` 21), `resolve_source` (six per-class functions; cog 86 -> 1, largest `resolve_phasor` 25), `ControlPlan::build_mode_core` (its phases as 14 functions; cog 270 -> 1, largest `bmc_classify_edge` 46). At the re-measure none of the seven is over clippy's `cognitive_complexity` (1.3); the next hot functions are O27 |
 | O8 | Explicit imports in `control/` and `lower/` in place of `use super::*;` (24 + 16 files) and the `pub use x::*;` facade (22 + 4) (R3.1) | high: the only way cargo-modules and a reader see the real dependencies inside a family; first step of O13 | none in output (compile-only), but it touches every file new objects edit | 1 per family | `cargo build`, quick gate, `cargo test` count; cargo-modules' SCC sizes drop; irdiff not needed if no non-`use` line changes (the diff says so) | every non-test file of `crates/pdlang-control/src/control/` or `crates/pdlang-codegen/src/lower/`, and the roots | **complete.** The non-test files of `crates/pdlang-codegen/src/lower/` (17) and `crates/pdlang-control/src/control/` (24) name their imports (`use super::{...}`): the lower SCC split from one of 18 into size 8 + 3 + 2, the control SCC from one of 23 into size 18 + 2 (`msg`, `prims`), with `ops` and `hvinit` leaving the control cycles. Both roots' facades, the 22 + 3 `pub use x::*;` globs in `control.rs` / `lower.rs`, are explicit `pub use x::{...}` (with a `pub(in crate::<root>) use` line for each module's `pub(super)` items, which a `pub use` rejects, E0364); compile-only. Non-test files starting with `use super::*;`: `crates/pdlang-control/src/control/` 0, `crates/pdlang-codegen/src/lower/` 0 |
 | O9 | Build `ControlPlan` before lowering and pass it in (D1b; R1.1 seam 2) | medium: a control-plan test need not go through `crates/pdlang-codegen/src/lower/build.rs`; prepares O11 | medium: the `dac~`-less error choice at `crates/pdlang-codegen/src/lower/build.rs:362` must stay; every builder signature changes (tests call them) | 1-2 | part-3 check | `crates/pdlang-codegen/src/lower/build.rs`, the builders' callers in `crates/pdlang-driver/src/lib.rs` (the `render-emit-*` commands), `crates/pdlang-driver/src/driver/mod.rs`, `crates/pdlang-codegen/src/compile.rs`, tests | **done** (section 4's last paragraph): `compile::plan_graph` (`crates/pdlang-codegen/src/compile.rs:503`) runs the plan stage, `plan_front` + `ControlPlan::build` + `plan_finish` (`lower/build.rs:541`, `:583`), and `build_planned_module` (`lower/build.rs:595`) lowers its `GraphPlan`; `lower/build.rs` builds no plan; the public builders keep their signatures (plan, then build), so no test or driver caller changed; the other `ControlPlan::build` callers (`lower/signal.rs`'s `dev route`, `lower/unit/loadfix.rs`'s trial build) are unchanged |
-| O10 | `Display` of the passed `Patch` and of `ControlPlan`; stage tests that read them (R1.1, R1.2, R1.4) | medium-high for tests: 72 test files start from `.pd` text | none to output (new code); the text format is a new interface | 2 | the printers' own tests; `cargo test` count rises by the new tests only | `crates/pdlang-front/src/pdparse.rs`, `crates/pdlang-control/src/control.rs`, new test files | later (O9 is done: a printed plan is read from `compile::plan_graph`'s `GraphPlan`, built with no LLVM context): no `Display` of `Patch` or `ControlPlan` in the tree on 2efa0db5d |
+| O10 | `Display` of the passed `Patch` and of `ControlPlan`; stage tests that read them (R1.1, R1.2, R1.4) | medium-high for tests: 72 test files start from `.pd` text | none to output (new code); the text format is a new interface | 2 | the printers' own tests; `cargo test` count rises by the new tests only | `crates/pdlang-front/src/pdparse.rs`, `crates/pdlang-control/src/control.rs`, new test files | later (O9 is done: a printed plan is read from `compile::plan_graph`'s `GraphPlan`, built with no LLVM context): no `Display` of `Patch` or `ControlPlan` in the tree at the re-measure |
 | O11 | One `Settings` value (mode, max sample rate, seeds, ABI, opt level) instead of argument lists (R1.3; 43 `too_many_arguments`) | medium; block processing's block size becomes one more field | low for the builders; `emit_block_loop`'s 16 parameters are block processing's code | 1 (builders), more with block processing | part-3 check | `crates/pdlang-codegen/src/lower/build.rs`, `crates/pdlang-codegen/src/compile.rs`, `crates/pdlang-driver/src/lib.rs`, `crates/pdlang-driver/src/driver/mod.rs`; `crates/pdlang-codegen/src/lower/abi.rs` only with block processing | done for the graph builders (section 4's last paragraph): `compile::BuildSettings` (ABI, `noise~` seeds, maximum sample rate) is made once per compile from `compile::Request` and by each public builder from its arguments, whose signatures are unchanged; `plan_graph`, `build_planned_module`, `build_graph_module_inner` and the phases `bgm_fma`, `bgm_noise_inits`, `bgm_osc_steps`, `bgm_finish` read it. The mode stays the patch's `compat`, the opt level the midend's (no builder reads it). Left for block processing: the block size field, `emit_block_loop`, `lower/abi.rs` and the phases that take the plan's `StateAbi`. 147 `#[allow(clippy::too_many_arguments)]` lines in non-test code before and after (part 2: 43) |
 | O12 | A ctx-ABI "code container" (per-method parts filled once, emitted once) where the block loop picks scalar or block form (R1.2) | high for block processing | high: it is block processing's block-loop code | (block processing) | block processing's own checks | `crates/pdlang-codegen/src/lower/abi.rs`, `crates/pdlang-codegen/src/lower/rt.rs`, `crates/pdlang-codegen/src/lower/queue_init.rs` (churn 4/10) | later: part of block processing, not a separate step |
 | O13 | `pub(crate)` outside the chosen library API, then `unreachable_pub` (R2.2: 668 `pub`) | medium | none in output; needs the API the binary and `harness/` use first | 1 | `cargo build`, quick gate | `src/lib.rs`, every file with a `pub` item | **done (`pub(crate)` outside the library API, `unreachable_pub = "warn"` in `Cargo.toml` `[lints.rust]`, since the crate split in each crate's `Cargo.toml` too)**; narrowing the new crates' `pub` surface is O28 |
-| O14 | Typed diagnostics: a `Diag` (id, severity, node / edge, args) returned by `control` and `lower`, rendered to today's exact text; warnings returned, not printed (1.6; R1.1, R2.3) | high: removes `from_lowering`'s text parsing and the 19 text tests | medium: every message is an interface; touches most of `control/` and `lower/` | 4+ (incremental: one error family per step) | part-3 check; every corpus-errors / sweep-err row's text identical | `crates/pdlang-driver/src/driver/diag.rs`, then `crates/pdlang-control/src/control/`, `crates/pdlang-codegen/src/lower/` | later (O5 and O8 done; needs O17's home for `Diag`): the driver still parses lowering text (`from_lowering` / `from_lowering_queue`, `crates/pdlang-driver/src/driver/diag.rs:829`, `:1074`); the only `Diag` is the lexer's (`crates/pdlang-front/src/pdlex.rs:114`); 687 non-test one-line signatures return `Result<_, String>` on 2efa0db5d |
-| O15 | `ModeRules`: named per-mode questions in one table in place of 98 `follows_pd()` tests (1.4; R2.5) | medium: makes "what differs by mode" greppable | low per question, but the sites are in files new objects edit | 0.5 (classify, docs) + 1 per question family | classification: every site listed with its question; then part-3 check per family | `crates/pdlang-front/src/pdparse.rs` (the table), then the 24 files of 1.4 | later: classify first (docs only; O8 is done, so the classification can run any time), implement per question family after it. No `ModeRules` in the tree; 391 `.follows_pd()` calls in non-test code on 2efa0db5d (part 2: 98), so the classification is 1-2 sessions, not 0.5 |
-| O16 | Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (R1.4, R2.4: 145 index-named `usize` parameters, no newtype) | medium | none in output, but wide | 2-3 | `cargo build`, part-3 check | `crates/pdlang-front/src/pdparse.rs`, most of `control/` and `lower/` | later (O8 and O13 done; after O17, its home): the only index newtype is codegen's private `NodeId` memo key (`crates/pdlang-codegen/src/lower/memo.rs:16` on 2efa0db5d) |
-| O17 | Move `CompatMode` and shared types to a small base module (R1.1 Basic), `pdparse` re-exporting them so paths stay | low alone; the home of O14's `Diag` and O15's table | none | 0.3 | part-3 check | `crates/pdlang-front/src/pdparse.rs`, new `crates/pdlang-front/src/compat.rs` (or a base crate below the front end), `crates/pdlang-front/src/lib.rs` | later (with O14 or O15): `CompatMode` is in the parser (`crates/pdlang-front/src/pdparse.rs:232`), no `compat` / `base` module on 2efa0db5d |
+| O14 | Typed diagnostics: a `Diag` (id, severity, node / edge, args) returned by `control` and `lower`, rendered to today's exact text; warnings returned, not printed (1.6; R1.1, R2.3) | high: removes `from_lowering`'s text parsing and the 19 text tests | medium: every message is an interface; touches most of `control/` and `lower/` | 4+ (incremental: one error family per step) | part-3 check; every corpus-errors / sweep-err row's text identical | `crates/pdlang-driver/src/driver/diag.rs`, then `crates/pdlang-control/src/control/`, `crates/pdlang-codegen/src/lower/` | later (O5 and O8 done; needs O17's home for `Diag`): the driver still parses lowering text (`from_lowering` / `from_lowering_queue`, `crates/pdlang-driver/src/driver/diag.rs:829`, `:1074`); the only `Diag` is the lexer's (`crates/pdlang-front/src/pdlex.rs:114`); 687 non-test one-line signatures return `Result<_, String>` at the re-measure |
+| O15 | `ModeRules`: named per-mode questions in one table in place of 98 `follows_pd()` tests (1.4; R2.5) | medium: makes "what differs by mode" greppable | low per question, but the sites are in files new objects edit | 0.5 (classify, docs) + 1 per question family | classification: every site listed with its question; then part-3 check per family | `crates/pdlang-front/src/pdparse.rs` (the table), then the 24 files of 1.4 | later: classify first (docs only; O8 is done, so the classification can run any time), implement per question family after it. No `ModeRules` in the tree; 391 `.follows_pd()` calls in non-test code at the re-measure (part 2: 98), so the classification is 1-2 changes, not 0.5 |
+| O16 | Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (R1.4, R2.4: 145 index-named `usize` parameters, no newtype) | medium | none in output, but wide | 2-3 | `cargo build`, part-3 check | `crates/pdlang-front/src/pdparse.rs`, most of `control/` and `lower/` | later (O8 and O13 done; after O17, its home): the only index newtype is codegen's private `NodeId` memo key (`crates/pdlang-codegen/src/lower/memo.rs:16` at the re-measure) |
+| O17 | Move `CompatMode` and shared types to a small base module (R1.1 Basic), `pdparse` re-exporting them so paths stay | low alone; the home of O14's `Diag` and O15's table | none | 0.3 | part-3 check | `crates/pdlang-front/src/pdparse.rs`, new `crates/pdlang-front/src/compat.rs` (or a base crate below the front end), `crates/pdlang-front/src/lib.rs` | later (with O14 or O15): `CompatMode` is in the parser (`crates/pdlang-front/src/pdparse.rs:232`), no `compat` / `base` module at the re-measure |
 | O18 | Rename `slice0` to `lower`, with `git mv` (1.8) | medium: the name says nothing about the layer | low in output; every lower file moves, `harness/sweep.py` and test names change | 1 | part-3 check; `cargo test` count; sweep rows unchanged | all of `crates/pdlang-codegen/src/lower/`, `crates/pdlang-codegen/src/lower.rs`, `src/lib.rs`, `src/main.rs`, `crates/pdlang-driver/src/driver/mod.rs`, 10 harness and 2 ci files, docs | **done**: `src/slice0.rs` / `src/slice0/` are `crates/pdlang-codegen/src/lower.rs` / `crates/pdlang-codegen/src/lower/`, the 144 `crate::slice0::` paths and the layering guard's KNOWN entries retargeted; output unchanged, the five gated baselines untouched because `harness/sweep.py` keeps the row-name prefix `slice0_` |
-| O19 | Test files named by feature, not cycle (R2.6: 99 cycle-named) | low-medium | renames test paths that other documents cite | 1-2 | `cargo test` count unchanged | the cycle-named test files and the files declaring them | later (O18 is done; one crate per step, when little new-object work is in that crate, as the renames move paths it cites): 137 of the 362 test files were cycle-named on 2efa0db5d (part 2: 99 of 125); new files may take feature names |
-| O20 | One IR form of `x_acoustics` (D3) | low: about 65 lines in each of two files | the merged form renames IR values in one of the two paths; part 3 needs irdiff identical | 0.2 | llvm-diff showing value renames only, if the operator accepts that | `crates/pdlang-codegen/src/lower/kernels.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs` (churn 0/10 both) | later: needs a value-name-only irdiff DIFF to be accepted; the three copies are still there (`crates/pdlang-control/src/control/ops.rs:737`, `crates/pdlang-codegen/src/lower/kernels.rs:1915`, `crates/pdlang-codegen/src/lower/queue_gen.rs:4056` on 2efa0db5d) |
+| O19 | Test files named by feature, not cycle (R2.6: 99 cycle-named) | low-medium | renames test paths that other documents cite | 1-2 | `cargo test` count unchanged | the cycle-named test files and the files declaring them | later (O18 is done; one crate per step, when little new-object work is in that crate, as the renames move paths it cites): 137 of the 362 test files were cycle-named at the re-measure (part 2: 99 of 125); new files may take feature names |
+| O20 | One IR form of `x_acoustics` (D3) | low: about 65 lines in each of two files | the merged form renames IR values in one of the two paths; part 3 needs irdiff identical | 0.2 | llvm-diff showing value renames only, if the operator accepts that | `crates/pdlang-codegen/src/lower/kernels.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs` (churn 0/10 both) | later: needs a value-name-only irdiff DIFF to be accepted; the three copies are still there (`crates/pdlang-control/src/control/ops.rs:737`, `crates/pdlang-codegen/src/lower/kernels.rs:1915`, `crates/pdlang-codegen/src/lower/queue_gen.rs:4056` at the re-measure) |
 | O21 | A `[lints]` table in `Cargo.toml` (R2.7) and clippy `cognitive_complexity` / `too_many_lines` as a gate | low until counts fall | none | 0.2 | quick gate | `Cargo.toml`, the crates' `Cargo.toml` | the `[lints]` part **done** with O13: every workspace `Cargo.toml` has `[lints.rust]` `unreachable_pub = "warn"`. The clippy gate stays later: O7 is done, yet the counts rose to 31 / 195 (1.3), so a gate needs O27's splits first or an allow-list of today's functions |
 | O22 | One name per function: `lower::queue_census` (the chain + census) vs `control::queue_census` (1.5 D5) | low | none | (in O5) | as O5 | `crates/pdlang-codegen/src/lower/signal.rs`, `src/main.rs` | **done** (with O5): lower's is `queue_refusal_census` |
 | O23 | A crate split (front end / control / codegen / driver) (R1.4, R2.1); this is where the `codegen` / `lower` module separation lands | low now: build time is seconds (R2.1) | medium: manifests, paths | 2+ | part-3 check | `Cargo.toml`, all | **done**: control names no `lower` in non-test code (the cyclone predicates in `crates/pdlang-control/src/cyclone_classes.rs`, the `expr~` / `fexpr~` box checks in `crates/pdlang-front/src/expr/boxes.rs`, `KNOWN` empty); the front end, control, codegen and command-line driver are the workspace crates `crates/pdlang-front`, `crates/pdlang-control`, `crates/pdlang-codegen` and `crates/pdlang-driver`, re-exported by the root crate, whose `src/main.rs` is a thin `pdlang` binary forwarding to the driver (1.1) |
-| O24 | `ci/run.sh` split by tier (1.9) | low for the refactor's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later, last: `ci/run.sh` is 1,026 lines (part 2: 2,025; its probe legs moved into the compliance suite, `tests/README.md`), still one file on 2efa0db5d, and every gate change edits it |
+| O24 | `ci/run.sh` split by tier (1.9) | low for the refactor's goals | low; a shared file every gate change edits | 1 | each tier's output identical | `ci/run.sh` | later, last: `ci/run.sh` is 1,026 lines (part 2: 2,025; its probe legs moved into the compliance suite, `tests/README.md`), still one file at the re-measure, and every gate change edits it |
 | O25 | One simulator for the static and queue paths' message semantics (`Sim` / `QSim`, 1.5 D6-D9) | medium for new objects | high: the two paths are proven against hvcc and libpd separately; a redesign, not a refactor | many | - | `crates/pdlang-control/src/control/sim.rs`, `qsim.rs`, `timed.rs` | **no** for this refactor |
 | O26 | cargo-machete / cargo-udeps as a gate (R3.7) | none (1 dependency) | - | - | - | - | **no** |
-| O27 | Split the next hot functions as O7 did, one per step (1.3 on 2efa0db5d): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **done**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); `Sim::send_inner` done (a dispatcher and fourteen functions, its paragraph in 1.3; cog 288 -> 16, largest `send_bus` 25, none over clippy's bounds); `lower_pd_iemgui_methods` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 203 -> 7, largest `wire_route` 16, none over clippy's bounds); `eval_node` done (a dispatcher and twenty-nine functions, its paragraph in 1.3; cog 200 -> 2, largest `eval_minmax_cmp` and `eval_clip` 15, none over clippy's bounds); `QMachine::walk` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 194 -> 5, largest `walk_pd_clock` and `walk_sched` 16, none over clippy's bounds); `QGen::stmts` done (a dispatcher, twenty-six family functions and three for the tails of arms over 100 lines, its paragraph in 1.3; cog 166 -> 3, largest `stmt_print` 14, none over clippy's bounds) |
-| O28 | Narrow the control and codegen crates' `pub` surface to what the other crates use: lower every `pub` to `pub(crate)` and raise back what the workspace build names, as section 4's control pass did | medium: the crate boundary says what each crate offers; `unreachable_pub` cannot see a `pub` item another crate could use but does not | none in output (visibility only); wide but mechanical, driven by the compiler | 1 per crate | all-targets workspace build and clippy clean; release irdiff identical not needed if only visibility changes (the diff says so) | every non-test file of `crates/pdlang-control/src/` (713 `pub` lines on 2efa0db5d), then `crates/pdlang-codegen/src/` (89) | **done** (section 4's last paragraph): control first; codegen 107 -> 85 `pub` lines in its non-test files (10 of them `pub mod` / `pub use`, kept), the visibility-only diff checked by deleting the visibility tokens from both sides; the front crate (`crates/pdlang-front/src`, 390 `pub` lines) is not narrowed, no row is ranked for it |
+| O27 | Split the next hot functions as O7 did, one per step (1.3 at the re-measure): `Sim::send_inner` (rca cog 286, the static twin of the split `QSim::send_inner`), `eval_node` (200), `bq_host_targets` (195), `QMachine::walk` (194), `QGen::stmts` (166), `lower_pd_iemgui_methods` (203); not `emit_block_loop` (715: block processing's, O12) | high: the same as O7's, new objects add their arms here and these grew most since part 2 | low-medium, as O7: arm order and fall-through kept; each in a file new objects edit | 1 per function | part-3 check; rca and clippy before / after | `crates/pdlang-control/src/control/sim.rs`, `crates/pdlang-codegen/src/lower/eval.rs`, `crates/pdlang-control/src/control/build_queue.rs`, `crates/pdlang-control/src/control/queue.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs`, `crates/pdlang-control/src/control/desugar/iemmeth.rs` | **done**: `bq_host_targets` done (the receiver loop and eleven functions, O7's paragraph; cog 195 -> 2, largest `bq_host_pd_opts` 22, none over clippy's `cognitive_complexity` or `too_many_lines`); `Sim::send_inner` done (a dispatcher and fourteen functions, its paragraph in 1.3; cog 288 -> 16, largest `send_bus` 25, none over clippy's bounds); `lower_pd_iemgui_methods` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 203 -> 7, largest `wire_route` 16, none over clippy's bounds); `eval_node` done (a dispatcher and twenty-nine functions, its paragraph in 1.3; cog 200 -> 2, largest `eval_minmax_cmp` and `eval_clip` 15, none over clippy's bounds); `QMachine::walk` done (a dispatcher and fifteen functions, its paragraph in 1.3; cog 194 -> 5, largest `walk_pd_clock` and `walk_sched` 16, none over clippy's bounds); `QGen::stmts` done (a dispatcher, twenty-six family functions and three for the tails of arms over 100 lines, its paragraph in 1.3; cog 166 -> 3, largest `stmt_print` 14, none over clippy's bounds) |
+| O28 | Narrow the control and codegen crates' `pub` surface to what the other crates use: lower every `pub` to `pub(crate)` and raise back what the workspace build names, as section 4's control pass did | medium: the crate boundary says what each crate offers; `unreachable_pub` cannot see a `pub` item another crate could use but does not | none in output (visibility only); wide but mechanical, driven by the compiler | 1 per crate | all-targets workspace build and clippy clean; release irdiff identical not needed if only visibility changes (the diff says so) | every non-test file of `crates/pdlang-control/src/` (713 `pub` lines at the re-measure), then `crates/pdlang-codegen/src/` (89) | **done** (section 4's last paragraph): control first; codegen 107 -> 85 `pub` lines in its non-test files (10 of them `pub mod` / `pub use`, kept), the visibility-only diff checked by deleting the visibility tokens from both sides; the front crate (`crates/pdlang-front/src`, 390 `pub` lines) is not narrowed, no row is ranked for it |
 
 ## 4. Order of the steps left, and the steps built
 
-**What is left, in order** (on 2efa0db5d; every step under 3.1's check):
+**What is left, in order** (at the re-measure; every step under 3.1's check):
 
-1. **O28, the control and codegen crates' `pub` surface**, done (control first, then codegen; one session each). Ranked
+1. **O28, the control and codegen crates' `pub` surface**, done (control first, then codegen; one change each). Ranked
    first: visibility only, so output cannot move, and it edits declarations, never an arm's body, so it can run beside
    new-object work; each later step then sees each crate's real boundary. Its shape is the control pass described at the end
    of this section, carried to every item.
@@ -589,13 +589,13 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 3. **O9, then O11**: O9, the plan built before lowering and passed in, and O11, one settings value for the graph
    builders, are done (the last two paragraphs of this section); O11's block size and `lower/abi.rs` part come with
    block processing.
-4. **O15's classification** (docs only, any cycle), then **O17** with the first of **O14** (one error family per
+4. **O15's classification** (docs only, any time), then **O17** with the first of **O14** (one error family per
    step) or O15's first question family, then **O16**.
 5. The rest when their condition holds: O10 after O9; O19 one crate per step; O21's clippy gate after O27; O20 once
    a value-name-only IR diff is accepted; O24 last; O12 with block processing.
 
-O6 is not a step of its own (its row): `t4.rs`'s tests and `range.rs`'s mutants go first in the cycle of any
-step that moves their code. Each O27 split reads its file's suite line coverage first, as O7 did (on 2efa0db5d: `lower/eval.rs` 98.6 %, `lower/queue_gen.rs` 97.5 %, `control/build_queue.rs` 91.8 %, `control/sim.rs`
+O6 is not a step of its own (its row): `t4.rs`'s tests and `range.rs`'s mutants go first, before any
+step that moves their code. Each O27 split reads its file's suite line coverage first, as O7 did (at the re-measure: `lower/eval.rs` 98.6 %, `lower/queue_gen.rs` 97.5 %, `control/build_queue.rs` 91.8 %, `control/sim.rs`
 87.0 %, `control/desugar/iemmeth.rs` 85.0 %; `control/queue.rs` 15.8 %, as it holds the reference machine `QMachine`
 that the unit tests run against the JIT (1.5 D6-D9) and the suite's compiles barely reach, so `QMachine::walk`'s
 split is checked by `cargo test`, not by the suite).

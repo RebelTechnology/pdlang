@@ -1,6 +1,6 @@
 # DESIGN — hvcc's control layer for loadbang-driven patches
 
-Status: design and executable model; implemented (section 8), with the additions of section 9. Model: `harness/control_model.py` (deleted with the `ci/run.sh model` tier; readable as `git show 3539ec72:harness/control_model.py`).
+Status: design and executable model; implemented (section 8), with the additions of section 9. Model: `control_model.py` (deleted with the `ci/run.sh model` tier).
 Paths are under `upstream/hvcc/hvcc/`; `static/` = `generators/ir2c/static/`. All on the `HV_SIMD_NONE`
 build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.
 
@@ -30,13 +30,13 @@ build both oracles use (`harness.py`, `emcc_oracle.py`), so `HV_N_SIMD = 1`.
 Generated C for the two verbatim patches confirms the order: `test-line.pd`'s `cReceive___hv_init` calls `del 750`, `del 500`,
 `[0(`, `[1 2000(` (outlets 3→0); `test-phasor-signal.pd`'s calls `[110(`, `[880 500(`, `del 750` (outlets 2→0).
 
-## 2. The model and what it proves (all numbers in the evidence file)
+## 2. The model and what it proves
 
-`harness/control_model.py` is a ~600-line stdlib interpreter of exactly the table above (float32 via `struct`, msg
+`control_model.py` is a ~600-line stdlib interpreter of exactly the table above (float32 via `struct`, msg
 literals via an exact decimal → binary32 rounding of `repr(float(e))`). It refuses anything it has not verified
 (control fan-out, >1 loadbang, subpatches, symbols other than `stop`, signal fan-in to a dac channel, ...).
 
-- Verbatim `test-line.pd`, `test-phasor-signal.pd` (task) and `test-phasor-control.pd` (bonus) × 4 geometries
+- Verbatim `test-line.pd`, `test-phasor-signal.pd` (the targets) and `test-phasor-control.pd` (an extra) × 4 geometries
   (48000/480/100, 48000/64/750, 44100/37/1200, 44100/1/44100): **12/12 rows, 0 differing samples vs native hvcc AND vs
   the emcc oracle** (emcc == native hvcc too).
 - hvcc's committed goldens: `test-line.golden.wav` and `test-phasor-control.golden.wav` (48000/480/100, f32 WAV):
@@ -111,9 +111,9 @@ unverified); deeper `del` chains with possible ties (until modelled, see §3).
   not verified. `__HV_DELAY_MAX_MESSAGES` overflow: not exercised.
 - ARM/Cortex-M hvcc build of these patches: not run (the model is target-independent; float32 ops only).
 
-## 7. Proposed task
+## 7. Proposed work
 
-The task that built the static schedule; what it built is section 8.
+The step that built the static schedule; what it built is section 8.
 
 ## 8. Implemented — what landed, what still hard-errors
 

@@ -4,7 +4,7 @@ All the performance data we have for the OWL target, in one place. It has two ki
 apart:
 
 - **Pedal measurements** (sections 2 to 4 and section 8), taken by the operator on real hardware. These are the
-  only Cortex-M4 numbers that count as measured. Section 8 is the latest full run (pdlang `5fe23344`): on-device
+  only Cortex-M4 numbers that count as measured. Section 8 is the latest full run (2026-11-14/15): on-device
   cycles/sample and, for the first time, on-device audio parity (USB capture).
 - **Static estimates** (section 5), produced in the build image without hardware: `llvm-mca -mcpu=cortex-m4`,
   soft-float call counts and thumbv7em `.text`. They are upper or lower bounds and never a cycle count. Section 9 is
@@ -68,9 +68,9 @@ Without the change, this path gives the same CPU and object size as pdlang's own
 This was the first patch measured on the pedal. All 5 parameters were sent
 every block.
 
-| Date, project master | Library | hvcc mode -O2 | pdlang mode -O2 | libpd mode -O2 |
+| Date, build | Library | hvcc mode -O2 | pdlang mode -O2 | libpd mode -O2 |
 |---|---|---|---|---|
-| 2026-11-10, 7dd2348b | 46% | 39%, 8,744 B, 29,044 B binary | 64%, 10,024 B, 32,900 B | 68%, 10,024 B, 33,972 B |
+| 2026-11-10, first build | 46% | 39%, 8,744 B, 29,044 B binary | 64%, 10,024 B, 32,900 B | 68%, 10,024 B, 33,972 B |
 | 2026-11-11, run 2 (section 3) | 46% | 39% | 41% | - |
 
 **At `-O0` (2026-11-10):**
@@ -78,7 +78,7 @@ every block.
 - pdlang mode: 42,344 B binary. It did not start until a bug in OwlProgram's linker script was fixed (not pdlang's).
   With the fixed script it runs at 69%, 10,024 B.
 
-**Native arm64, 2026-11-10 at 7dd2348b (ns/frame, best of 5):**
+**Native arm64, 2026-11-10, the same build (ns/frame, best of 5):**
 
 | Build | Parameters every block | Parameters on change |
 |---|---|---|
@@ -90,7 +90,7 @@ every block.
 - The gap between the two columns fell from 20 or more ns to 1-2 ns, so the per-message cost is gone.
 - The pd modes were still about 10 ns/frame above hvcc mode natively, where double maths is free: Pd's slower kernels.
 
-**Operator's analysis at 7dd2348b.**
+**Operator's analysis of the same build.**
 - Every double operation in the shipped `-O2` IR was replaced by a counting call; the output was unchanged (RMS 0.1369).
 - The count was about 8 double operations per frame: per `vcf~`, 1 `f2d`, 2 `dadd`, 1 `d2f`, from Pd's tabfudge.
 - Each one is a software call on the M4. The operator estimated about 400+ cycles per frame out of a budget of about
@@ -98,7 +98,7 @@ every block.
   750-1,300 cycles per sample.
 - pdlang computes `vcf~`'s table index without double (section 4 has the pedal's numbers).
 
-**Fast-math simulation, 2026-11-10 at 7dd2348b (the LLVM path in section 1):**
+**Fast-math simulation, 2026-11-10, the same build (the LLVM path in section 1):**
 
 | Build | Pedal CPU | Audio vs the normal build |
 |---|---|---|
@@ -117,9 +117,9 @@ every block.
 ## 3. The OWL library patches on the pedal
 
 Two runs, both reported on 2026-11-11:
-- **Run 1** was at pdlang 7dd2348b, the same tree as section 2's 2026-11-10 row.
-- **Run 2** was after `vcf~` without double, `vd~` in float in pdlang mode, the block loops and SLP off. Its commit
-  was not recorded; the first commit with all of them is 2007dc70.
+- **Run 1** was on the same tree as section 2's 2026-11-10 row.
+- **Run 2** was after `vcf~` without double, `vd~` in float in pdlang mode, the block loops and SLP off. Its build
+  was not recorded.
 
 The library column is from run 2; run 1's library figure is in brackets where it differs.
 
@@ -235,7 +235,7 @@ rows.
    Outside that loop, `pdlang_process_in` keeps its 2 soft-double call sites in MonoLooper and goes from 8 to 4 in
    GlitchyMonoLooper (2 `ddiv` and 2 `d2f` fewer); which of those run per sample was not measured.
 
-## 8. Latest full pedal run (pdlang `5fe23344`, 2026-11-14/15)
+## 8. Latest full pedal run (2026-11-14/15)
 
 OWL-PEDAL (OWL2: STM32F4, Cortex-M4F, 168 MHz, FPv4-SP-D16), OpenWare `OWL Modular v22.2.0`, 48 kHz. Build:
 `pdlang -c --target=thumbv7em-none-eabihf -O2 -fcompat=<mode>`, linked with OwlProgram (arm-none-eabi-gcc 14.3.1,
@@ -383,9 +383,7 @@ pass), `-time-trace -time-trace-file=t.json` (Chrome trace), `llc M4 -O2 -filety
 generator). fm1 pdlang mode, thumbv7em: 655 ms in all, mid-end 0.21 s, code generation 0.34 s.
 
 **Checks on a change (optional, by kind of change).** Only the verifier and lint has a gate tier (below). Run them
-on pdlang's output for the change's own patches and probes, in the image (`ci/container.sh run ...`). The scripts
-that ran them on real builds are in git history, `git show 844c83ab:harness/testdata/llvm-tools/<file>` (`README.md`:
-their order and inputs).
+on pdlang's output for the change's own patches and probes, in the image (`ci/container.sh run ...`).
 - IR verifier and lint (any lowering or kernel change; `s3_verify.sh`): `opt -passes=verify,lint -disable-output
   p.ll` on each emitted `-O0` / `-O2` module. It must exit 0 with no lint line; the check reports a null store and a
   division by zero. On the whole compliance suite (every row patch per mode at `-O2`, the hvcc-golden patches also
@@ -413,7 +411,7 @@ their order and inputs).
   compare with `crates/pdlang-codegen/testdata/midend/gen_pipelines.sh` (`opt -print-pipeline-passes`;
   `s2_pipeline.sh` compares `default<O2>` with pdlang's O2).
 
-## 9. The soft-double census (static, pdlang 3e309732)
+## 9. The soft-double census (static)
 
 Which software double-precision calls a thumbv7em object still makes, by function, Pd object and rate, in the default
 build and under `-fprecision=single` (`docs/DESIGN-inexact.md` section 5, step S6). It is a count of call sites, not
@@ -449,7 +447,7 @@ of calls executed, and no cycle count: the pedal measures what the sites cost (s
   (`pdlang-tools/harness/owl/devtest/probes/`). 6 specs: libpd and pdlang mode, each default, `+fprecision=single` and
   `+fprecision=single+fmath=host`. 1,650 builds in 51 s (8 jobs).
 
-Run on master 3e309732. A change of this cycle to vd~ / delread~'s `x_sr` under the flag (`delay.rs` `pd_srms_ir`)
+Run on one main-branch build. A later change to vd~ / delread~'s `x_sr` under the flag (`delay.rs` `pd_srms_ir`)
 is not in it; it moves at most `pdlang_init`'s count of the rows with a vd~ or delread~.
 
 ### 9.2 Per spec and function
@@ -581,13 +579,13 @@ PD_Phaser, Flanjoe) in pdlang mode against section 8.1. Expected: lower in both 
 
 Section 6's open questions, statically: Q1 (Kick_Drum, messydelay +45% / +19% over hvcc mode in pdlang mode) is not
 soft double per sample or per block: both have none in pdlang mode (14 and 135 message-rate sites). Q2 (Granular_Delay's
-13 per-sample soft-float calls in pdlang mode) is gone at 3e309732: no per-sample or per-block site (5
+13 per-sample soft-float calls in pdlang mode) is gone in the census build: no per-sample or per-block site (5
 message sites, 5 unattributed with message-rate candidates).
 
-## 10. Genius pedal run: ctx blocks vs one flat ctx (pdlang `17da7053`, 2026-11-19)
+## 10. Genius pedal run: ctx blocks vs one flat ctx (2026-11-19)
 
 Operator pedal run on **Genius / OWL3** (not the OWL2 of sections 2-8), block size 128, so **1% = 100 cycles/sample**
-here (not 35; the device and its clock differ). Build: pdlang at project master `17da7053`,
+here (not 35; the device and its clock differ). Build: pdlang's main branch of that date,
 `-fmath=host -fprecision=single`, linked with OwlProgram `feature/pdlang` and its block-allocating `PdlangPatch.cpp`.
 RAM only. This is the first on-device measurement of the ctx-blocks ABI (blocks numbered by descending
 per-sample frequency, host `aligned_alloc` fills fast memory first) and the first with `-fmath=host -fprecision=single`
@@ -782,7 +780,7 @@ checksum with that runtime as with the default one, `pdlang_ext_failed()` 0.
 - The 8 KB-heap build's 3,400 B of device stack is close to one `avg~` message with a post (about 4,150 B in the runtime): a
   build for OWL2 takes the smallest pools the patch needs to leave the most stack.
 
-## 12. Genius device run: C externals, the device kit, hvcc 0.17.3 and `-fprecision=single` (pdlang `e898d9b7`, 2026-11-22)
+## 12. Genius device run: C externals, the device kit, hvcc 0.17.3 and `-fprecision=single` (2026-11-22)
 
 Operator run on **OWL Genius** (OWL3, STM32H7), firmware Genius v22.4.0, 48 kHz, block 128, so **1% CPU = 100
 cycles/sample** here. OwlProgram `feature/pdlang` at `45562f8f` (block-allocating wrapper), plus a wrapper change for
@@ -945,13 +943,13 @@ Lich_Margot_Chorus, Cloud_Delay, Jet_Engine, PD_Phaser, ACID_Groovebox, Flanjoe,
 GlitchyMonoLooper, PD_Sampler_Looper_tutorial, Desktop_Sampler, Fascination_III), CPU % in hvcc and pdlang mode, and
 the audio of Wavefolder and Granular_Delay (the largest drops) against the M4F build when the USB capture works.
 
-## 14. The per-sample loop census (static, pdlang `d2dfc976`, `-mcpu=cortex-m7`)
+## 14. The per-sample loop census (static, `-mcpu=cortex-m7`)
 
 What each signal kernel's per-sample loop holds on `--target=thumbv7em-none-eabihf -mcpu=cortex-m7 -O2`, and which of
 it only matters at a tick start, a tick end or a message. It scopes the code motion of the operator's 2026-11-27
-request (issue 763735ec: line~'s step into the run header, the pd filters' tick-end flush and tick counter out of the
+request (line~'s step into the run header, the pd filters' tick-end flush and tick counter out of the
 loop, tabplay~ / tabwrite~'s message decoding at delivery, 32-bit sample counters). Static counts only: the device
-figures quoted beside them are from OWL Genius at pdlang 669738c2, not re-measured here.
+figures quoted beside them are from OWL Genius on an earlier build, not re-measured here.
 
 ### 14.1 Method
 
@@ -1037,7 +1035,7 @@ iteration; its exactness path sits behind a branch).
 
 Classes: **sample** (needed per sample), **tick start**, **tick end**, **message** (decoding a message value every
 sample), **64-bit counter**, **aliasing** (a reload or store of the kernel's own state each sample only because the
-ctx pointer is not `noalias`: d23f922f step 2, task `noalias`, may remove the load / store, never the test, select
+ctx pointer is not `noalias`: a later step that makes it `noalias` may remove the load / store, never the test, select
 or conversion). The move column names the request's point (1 tick start into the run header, 2 tick end at the run
 end, 3 message decoding at delivery, 4 32-bit counters).
 
@@ -1045,13 +1043,13 @@ end, 3 message decoding at delivery, 4 32-bit counters).
 |---|---|---|---|---|
 | every pd-mode run loop (a queue patch or a kernel with a tick counter; 1 per sample there, 0.25-0.5 in an unrolled loop) | i64 induction add + compare: 2 `adc`/`sbc` | 64-bit counter | `%i.next = add i64 %i.1, 1`, `%blk.more = icmp ult i64 %i.next, %blk.jend.v` | 4: an i32 induction (a run is at most 64 samples) |
 | every queue patch, every mode | sample clock: 1 load, 1 add, 1 store | aliasing + counter | `%ctl_now.v = load i32, ptr %ctx`, `%ctl_now.next = add i32 %ctl_now.v, 1`, `store i32 %ctl_now.next` | 4: the run's start plus the loop index |
-| hvcc mode, every queue patch | queue due test: 1 load, 1 compare, 1 branch | message | `%q.min = load i32 ..`, `%q.due.not = icmp ugt i32 %q.min, %ctl_now.v` | hvcc-mode block processing (96433773) |
+| hvcc mode, every queue patch | queue due test: 1 load, 1 compare, 1 branch | message | `%q.min = load i32 ..`, `%q.due.not = icmp ugt i32 %q.min, %ctl_now.v` | hvcc-mode block processing |
 | lop~, hip~, rpole~, slop~ (bp~, cpole~: 1 counter, 2 flushes) | tick counter: load, add, `icmp eq 64`, select, store | tick end (the counter itself: aliasing) | `%pdlop_n1 = add i32 %pdlop_n, 1`, `%pdlop_end = icmp eq i32 %pdlop_n1, 64`, `%pdlop_n2 = select ..`, `store i32 %pdlop_n2` | 2: the counter from the run's tick offset |
 | the same | PD_BIGORSMALL flush: `lshr`, `xor`, `and`, `icmp`, `and`, select, store | tick end | `%pdlop_fl1 = and i1 %pdlop_end, %pdlop_big`, `%pdlop_st = select i1 %pdlop_fl1, float 0.0, float %pdlop_y` | 2: flush once at a run that ends the tick |
-| the same | the state reload / store (`pdlop_last`) | aliasing | `%pdlop_last = load float, ptr %ctx` | d23f922f step 2 |
+| the same | the state reload / store (`pdlop_last`) | aliasing | `%pdlop_last = load float, ptr %ctx` | the `noalias` step |
 | hip~ | `coef < 1` test and 2 selects | message (Pd's sighip_perform tests it once per block) | `%2 = fcmp olt float %pdhip_coef, 1.0`, `%pdhip_out = select i1 %2, ..` | 3: decide per run |
 | osc~ signal freq | tick counter + phase renormalisation: `icmp eq 64`, 3 selects, 3 stores (`hi`, `lo`, `cnt`) | tick end | `%pdosc_wrap = icmp eq i32 %pdosc_cnt1, 64`, `%pdosc_lo_out = select i1 %pdosc_wrap, i32 0, ..` | 2 |
-| osc~ signal freq | the rest (63 IR): Pd's double phase in integers | sample | `%pdoss_*`, `%pdosc_*` | out of scope (72542b69) |
+| osc~ signal freq | the rest (63 IR): Pd's double phase in integers | sample | `%pdoss_*`, `%pdosc_*` | out of scope |
 | osc~ 440 | none in pdlang mode (its 1-word constant path); libpd mode keeps the 2-word path's tick counter (2 stores) | - / tick end | `%pdosc_cnt_out` (libpd) | 2 (libpd mode) |
 | tabosc4~, vcf~ | a tick counter: `icmp eq 64`, select, store | tick end | `st_tick` 1 in classes / sites | 2 |
 | phasor~ signal freq | step rounding (`pd_step_*`: 3 compares, 3 selects) | sample | `%pd_step_ro = select ..` | none (Pd's double phase) |
@@ -1061,7 +1059,7 @@ end, 3 message decoding at delivery, 4 32-bit counters).
 | line~ ramping | `f += inc`, the output select | sample | `%qpdln_f1 = fadd float %qpdln_f, %qpdln_inc` | keep |
 | vd~ / delread4~ | the tick position `fn` as a float, its counter (`sub 1`, `and 63`; a register, the cell loaded and stored once per call) and `fn - 64` for the ring index, since section 20 (was `63 - tick`, `~tick` and the tick counter) | tick start (a counter) | `%pdvd0_fnf = sitofp i32 %pdvd_fn ..`, `%pdvd_fn.w = and i32 %pdvd_fn.n, 63`, `%pdvd0_m0.neg = add i32 %pdvd_fn, -64` | section 20: `fn` counts down itself; from the run's offset with no mask costs more (LSR) |
 | vd~ / delread4~ | the clamp, index wrap and 4-point read (11 selects) | sample (Pd's sigvd_perform) | `%pdvd0_d1 = select ..`, `%pdvd0_cix = select i1 %pdvd0_cist.not, ..` | keep |
-| vd~, osc~ | no `fptosi .. to i64` in the loop at d2dfc976 (0 in every spec; `pd_osc1_inc`'s i64 conversion is a constant osc~'s init) | - | - | the operator's i64 rows are not reproduced here |
+| vd~, osc~ | no `fptosi .. to i64` in the loop in the census build (0 in every spec; `pd_osc1_inc`'s i64 conversion is a constant osc~'s init) | - | - | the operator's i64 rows are not reproduced here |
 | tabread4~ | the index clamp (2 compares, 4 selects) on a saturating conversion with no range test since section 19 (`fptoui.sat` read as signed) | sample (Pd's own clamp, tabread4_tilde_perform) | `%tr4_i = tail call i32 @llvm.fptoui.sat.i32.f32(..)`, `%tr4_lo = icmp slt i32 %tr4_i, 1`, `%tr4_frac = select i1 %tr4_lo, float 0.0, ..` | none: no tick or message work found |
 | tabplay~ (every mode) | the play message decoded every sample: flag tests, 2 range tests, 2 `fptosi float .. to i64` (`__aeabi_f2lz`), `smax`, `umin`, an i64 add, 5 selects, the flag cleared (`store float 0.0`) | message | `%tabp0_s_i = fptosi float %tabp0_on to i64`, `%tabp0_l_i = fptosi float %tabp0_len to i64`, `store float 0.0, ptr %sunkaddr27` | 3: convert at delivery, keep i32 phase / limit |
 | tabplay~ | bounds test, read, phase step (`tp_*`) | sample | `%tp_on = and i1 %tp_nn, %tp_lt` | keep |
@@ -1074,7 +1072,7 @@ end, 3 message decoding at delivery, 4 32-bit counters).
 | mtof~ | the range tests and an `expf` call | sample | `%expf = tail call float @pdlang_expf(float %pdsa_m)` | keep |
 | run header (pdlang mode, a queue patch) | `__aeabi_uldivmod` 1-3 per run, 0 in the sample loop (libpd and hvcc mode: 0) | per run | `fn_uldivmod` | 4: the clock's sample count carried alongside |
 
-### 14.4 The static checks of 763735ec, and their counts today
+### 14.4 The static checks of the 2026-11-27 request, and their counts today
 
 Each is a column of `census.tsv` (per sample, device specs; the same at the default precision). Counts on 2026-11-28
 after the changes below (the census before the 2026-11-28 change, in brackets where it differs):
@@ -1169,7 +1167,7 @@ values. `plc_lineramp` (libpd and pdlang, both precisions) goes from 50/53 and 5
 left in the loop. A `line~` in a `block~` region keeps its in-loop division. No other probe's count moved (the
 pd modes' `plc_tabplay` stays 22/27). Static counts only: no device figure was taken.
 
-What is left of 763735ec after these (device specs, the census after the `tabwrite~` change): hvcc-mode `tabwrite~`'s
+What is left of the request after these (device specs, the census after the `tabwrite~` change): hvcc-mode `tabwrite~`'s
 two per-sample tests (`%hvtabw0_pend = fcmp une` of the command flag, `%hvtabw0_rec = fcmp olt` of the head, with
 their two loads, every=y; the head lives in the ctx, so a run with no run header reloads it each sample);
 hvcc-mode `tabplay~`'s two `fptosi .. to i64`
@@ -1186,7 +1184,7 @@ To re-run (a release `pdlang`, in the image for `llc`):
     python3 pdlang-tools/harness/loop_census.py --summary $SCRATCH_DIR/loop-census
 
 `census.tsv` holds the per-sample columns, `classes.tsv` the same per class, `sites.tsv` every flagged IR line
-(with `every` = y when it runs on every iteration). The census was taken at `d2dfc976`, before the aliasing facts of
+(with `every` = y when it runs on every iteration). The census was taken on a build before the aliasing facts of
 section 15: its groups classified "aliasing" are the traffic those facts target; re-run it to see what is left.
 
 ## 15. The ctx ABI's aliasing facts: the sample loop's static counts on the M7 (static, no hardware)
@@ -1194,7 +1192,7 @@ section 15: its groups classified "aliasing" are the traffic those facts target;
 `pdlang_process` / `pdlang_process_in` tell LLVM that the ctx, each host-placed block and the channel buffers do not
 overlap (`noalias` ctx and an alias scope per block plus one for the audio buffers, docs/STATE-ABI.md "Aliasing"), so
 state stays in registers across the samples of one call. Measured on `pdlang -S --target=thumbv7em-none-eabihf
--mcpu=cortex-m7 -O2`, without the device flags, before (`d2dfc976`) and after (`795bccb1`): the instructions, loads and
+-mcpu=cortex-m7 -O2`, without the device flags, before (section 14's census build) and after (the build with the facts): the instructions, loads and
 stores (`ldr*` / `vldr` / `ldm` / `pop` and `str*` / `vstr` / `stm` / `push`, a multiple transfer counted once) from the
 sample loop's label to its backward branch, divided by the loop's unroll factor (the step of the IR's sample counter).
 `plop.pd` is `[adc~] -> [lop~ 500] -> [dac~]`; `pdel.pd` adds `[delwrite~ dd 100]` / `[delread~ dd 10]` before the
@@ -1223,7 +1221,7 @@ pdlang-mode loop's stores from 17 to 8, but the loads rise from 58 to 79 (regist
 to 386: no static gain on the M7. The renders and traces of the table and vanilla-object rows, plibpd-gate and fmpd-gate are byte
 for byte the base's. A CPU % needs a pedal run.
 
-## 16. max~ / min~ in the pd modes on the Cortex-M4 (static, pdlang `9f4b25a5` -> this change, `-mcpu=cortex-m4`)
+## 16. max~ / min~ in the pd modes on the Cortex-M4 (static, the base build -> this change, `-mcpu=cortex-m4`)
 
 FPv4-SP has no min / max instruction, so every `llvm.maxnum.f32` / `llvm.minnum.f32` is a call to newlib's `fmaxf` /
 `fminf` on the M4F (each with two `__fpclassifyf` NaN tests); the M7's FPv5 has `vmaxnm` / `vminnm`. Pd's own
@@ -1248,7 +1246,7 @@ The three left by `PdMax` / `PdMin` were the `clip~`: a pd-mode `clip~` whose bo
 still the `min~` / `max~` nest of `Signal::Min` / `Max`. Every pd-mode `clip~` now lowers to Pd's `CLIP_DO`
 (`Signal::PdClip`, libpd's `clip_perform`: `lo <= f ? (f < hi ? f : hi) : lo`, read off the image's `d_math.o`,
 scalar `comiss` / `minss` and vector `cmpleps` / `minps`), which also gives Pd's value for a NaN (`lo`) and a zero at
-a bound (p348 rows, `tests/cases/vanobj.mk`); the last column is pdlang `f652cee1` -> the `PdClip` change
+a bound (p348 rows, `tests/cases/vanobj.mk`); the last column is the build before -> the build with the `PdClip` change
 (`-c --target=thumbv7em-none-eabihf -mcpu=cortex-m4`, relocations counted; the 3 `floorf` are the `wrap~`).
 `driver/mcpu_tests.rs` `pd_mode_constant_clip_has_no_libm_call_on_the_m4` pins the M4 asm of a constant `clip~`.
 
@@ -1256,7 +1254,7 @@ The five library patches' sample loop in pdlang and libpd mode (`pdlang-tools/ha
 pdlang --spec libpd --probe ...`, the main files of `harness/plib/main-files.txt`): instructions per sample in the -O2
 IR / pdlang's assembly, and the loop's calls per sample (`calls.tsv`). `PdMax` / `PdMin` changed no column: none of
 the five has a `max~` or `min~` in its signal path; their `fmaxf` / `fminf` calls were all constant `clip~`s
-(Wavefolder's ten, Kick Drum's `clip~ 50 10000`). The third column is pdlang `f652cee1` -> the `PdClip` change, both
+(Wavefolder's ten, Kick Drum's `clip~ 50 10000`). The third column is the build before -> the build with the `PdClip` change, both
 release builds; it is the same as the experiment measured before that change.
 
 | Patch | mode | IR / asm, before | calls / sample, before | with `PdClip` for every `clip~` |
@@ -1292,7 +1290,7 @@ in double, `PEm::call_vals` and `pdlang_front::expr::pdfold`; neither calls `max
 | `queue_gen.rs` `bin` `B::Max` / `Min` | hvcc | hvcc's control `max` / `min` | no (pd mode: `PdMax` / `PdMin`, `f > k ? f : k`) |
 | `delay.rs` `pd_head_ms_ir`; `queue_gen.rs` the `del` / `pipe` ms clamps and `ms_samples`; `queue_init.rs` `emit_q_push` (`pdlang_q_push`) | libpd, pdlang | control-rate clamps of a delay time (`if (f < 0) f = 0` and int clamps), once per message or tick | no: no per-sample cost, and a NaN delay time is not a case Pd defines (its int conversion is undefined) |
 
-## 17. The pd modes' exact `osc~`: block-end rounding at the tick-run end (static, pdlang `96a25086` -> this change)
+## 17. The pd modes' exact `osc~`: block-end rounding at the tick-run end (static, the base build -> this change)
 
 The operator's OWL Genius run of 2026-11-28 put a signal-frequency `osc~` first among pdlang mode's single-object
 costs over hvcc mode (+7,942 cycles per block). Pd keeps an `osc~` phase as a double and rounds it to 2^-32 cycles
@@ -1339,9 +1337,9 @@ tick-run loops are no longer unrolled (2 and 4 before), so their loop control is
 halved or quartered. pdlang mode's `plc_oscconst` (a 1-word slot) and every hvcc-mode column are unchanged. The
 device cycles are not measured: both probes are on section 9.4's re-measure list.
 
-## 18. The pd modes' `vd~` / `delread4~`: one wrap test for the 4-point window (static and host, pdlang `545ded72` -> this change)
+## 18. The pd modes' `vd~` / `delread4~`: one wrap test for the 4-point window (static and host, the base build -> this change)
 
-pdlang mode's `vd~` cost 87 IR instructions a sample against hvcc mode's 43 (section 14's census at `545ded72`), 69 of
+pdlang mode's `vd~` cost 87 IR instructions a sample against hvcc mode's 43 (section 14's census on the base build), 69 of
 them its own: besides Pd's two delay clamps and the interpolation, each of the window's four ring indices was wrapped
 on its own (`b`'s with one test, `a`, `c` and `d` each a compare and a select against the ring's end), and with the
 reader first the two cause-A re-wraps of `c` and `d` (docs/DESIGN-delay.md section 9's band) went back two more
@@ -1400,7 +1398,7 @@ The device cycles are not measured: `plc_vd` and `plc_delread4` are on section 9
 list, with the library rows with `vd~` (section 3's `_LICH_Margot_Chorus`, Granular_Delay, Cloud_Delay, PD_Phaser,
 Flanjoe), where a patch-level figure would show it.
 
-## 19. The pd modes' `tabread4~`: a saturating conversion with no range test (static and host, pdlang `a18854b8` -> this change)
+## 19. The pd modes' `tabread4~`: a saturating conversion with no range test (static and host, the base build -> this change)
 
 Before this change the pd-mode `tabread4~`'s f32 split (no onset, or a constant +-0 one; and the
 `-fprecision=single` onset sum) converted its read position as x86's `cvttss2si` does, INT_MIN for NaN and
@@ -1470,7 +1468,7 @@ ci/container.sh run python3 <dir>/bench_tr4.py --bin <release pdlang> --log <log
 The device cycles are not measured: `plc_tabread4`, MonoLooper and GlitchyMonoLooper are where
 a device figure would show it.
 
-## 20. The pd modes' `vd~` / `delread4~`: the tick index as a down counter (static and host, pdlang `f4d469ad` -> this change)
+## 20. The pd modes' `vd~` / `delread4~`: the tick index as a down counter (static and host, the base build -> this change)
 
 Pd's `sigvd_perform` adds `fn = n - 1 - i` to each sample's delay, `i` the sample's index in its block. pdlang kept
 the index `t` in a state cell, which `-O2` already holds in a register across the loop (one load before it, one store
@@ -1544,7 +1542,7 @@ ci/container.sh run python3 <dir>/bench_vd.py --bin <release pdlang> --log <log>
 The device cycles are not measured: `plc_vd`, `plc_delread4`, `plc_vdpin` and the library rows
 with `vd~` (section 18's list) are where a device figure would show it.
 
-## 21. The pd modes' `tabosc4~`: the tick start and end at the tick-run's (static, pdlang `321ccf92` -> this change)
+## 21. The pd modes' `tabosc4~`: the tick start and end at the tick-run's (static, the base build -> this change)
 
 Pd's `tabosc4_tilde_perform` (`d_osc.c`) computes `dphase = fnpoints * x_phase + UNITBIT32` in double at a tick's
 start and renormalises `x_phase` from `dphase` after its last sample. The pd modes' kernel (`eval/tabsig.rs`
@@ -1591,7 +1589,7 @@ python3 pdlang-tools/harness/loop_census.py --summary $SCRATCH_DIR/lc     # and 
 The device cycles are not measured: `plc_tabosc4` and the library rows with `tabosc4~` are where
 a device figure would show it.
 
-## 22. The pd modes' `vcf~`: the block-end flush at the tick-run end (static, pdlang `2d441ce8` -> this change)
+## 22. The pd modes' `vcf~`: the block-end flush at the tick-run end (static, the base build -> this change)
 
 Pd's `sigvcf_perform` (`d_osc.h` 131-192) flushes its stored `c_re` / `c_im` to 0 after a block's last sample when
 `PD_BIGORSMALL` (185-188). The pd modes' kernel (`kernels.rs` `pd_vcf_step`) counted its place in Pd's 64-sample
@@ -1627,7 +1625,7 @@ ci/container.sh run python3 pdlang-tools/harness/loop_census.py --pdlang <releas
 The device cycles are not measured: `plc_vcf` and the library rows with `vcf~` (Jet_Engine,
 ACID_Groovebox, Fascination_III) are where a device figure would show it.
 
-## 23. The pd modes' `env~`, `threshold~` and `snapshot~`: the tick's start and end at the block loop's run (static, pdlang `04e40577` -> this change)
+## 23. The pd modes' `env~`, `threshold~` and `snapshot~`: the tick's start and end at the block loop's run (static, the base build -> this change)
 
 On the run-time queue the pd modes' signal -> control kernels (`queue_init.rs`) were called once per sample with the
 sample's time and tested their place in the tick there: `env~` (`pdlang_env<k>`) stored the sample at `in[(ts - 1) &
@@ -1680,9 +1678,9 @@ ci/container.sh run python3 pdlang-tools/harness/loop_census.py --pdlang <releas
 The device cycles are not measured: `plc_env`, `plc_threshold`, `plc_snapshot` and the library
 rows with these classes are where a device figure would show it.
 
-## 24. The pd modes' tick runs: a full-tick path (static, pdlang `8f56572c` -> this change)
+## 24. The pd modes' tick runs: a full-tick path (static, the base build -> this change)
 
-The operator's Genius run (OwlProgram feature/pdlang, pdlang `5ceaae49`) measured the single-object `lop~` probe at
+The operator's Genius run (OwlProgram feature/pdlang, an earlier pdlang build) measured the single-object `lop~` probe at
 3,106 cycles a block in pdlang mode against 1,744 in hvcc mode (1.78x). The build that ran is OwlProgram's
 (`pdlang.mk` lines 38-41: `--host-receive=Channel-A,Channel-B,Channel-C,Channel-D,Channel-E,Channel-Push
 -Wno-unused-host-receive`, never `--host-receive-all`), so the probe's `[r pin]` is no host entry there and the patch
@@ -1707,7 +1705,7 @@ lowering's own IR (`-O0`, the unit tests' modules and goldens) does not move; hv
 The output is unchanged: `lower/abi/fullrun_tests.rs` renders each pd filter with a tick-end step and an exact `osc~`,
 in the sample loop and the block loop, in both pd modes, split and through the whole `-O2` mid-end, bit for bit as the
 unsplit module, in host calls of 256, 128, 64, 1 to 65 and 37 / 91 frames (a state Pd flushes among them). The
-release irdiff (`--all`, base `8f56572c`): hvcc mode 0 of 22,466 comparisons differ (suite 0 of 1,194); libpd mode
+release irdiff (`--all`, against the base build): hvcc mode 0 of 22,466 comparisons differ (suite 0 of 1,194); libpd mode
 6,242 of 24,858 and pdlang mode 1,934 of 24,846, each of them a module whose new IR holds the split (`i.body.part`),
 which the mid-end makes only beside a tick run's `tr.end` in the lowering's IR, itself unchanged.
 
@@ -1738,10 +1736,10 @@ build, M7) grows by 232-560 bytes on the moved probes (`plc_lop` 432 -> 696, `pl
 ci/container.sh run python3 pdlang-tools/harness/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --receives device [--mcpu cortex-m4] --jobs 8
 ```
 
-The device re-measure (ab2fbcc2) is not taken: the
+The device re-measure is not taken: the
 single-object `lop~` probe in pdlang and hvcc mode is where it would show.
 
-## 25. The pd modes' `line~`: the ramp's tick start and end at the block loop's run (static, pdlang `323fab89` -> this change)
+## 25. The pd modes' `line~`: the ramp's tick start and end at the block loop's run (static, the base build -> this change)
 
 A pd-mode `line~` (`rt.rs` `emit_pd_line_sample`, Pd's `line_tilde_perform`, `d_ctl.c:92-124`) took its tick's steps
 in every sample as straight-line selects on its seven cells: `lo = now & 63`; at `lo == 0` the big-or-small flush of
@@ -1787,7 +1785,7 @@ ci/container.sh run python3 pdlang-tools/harness/loop_census.py --pdlang <releas
 The device cycles are not measured: `plc_lineramp` and the library rows with a pd `line~` are where
 a device figure would show it.
 
-## 26. Host message dispatch: per-count targets against one target per receiver (static, pdlang `19c04b2a`, M4 and M7)
+## 26. Host message dispatch: per-count targets against one target per receiver (static, M4 and M7)
 
 docs/DESIGN-host-abi.md (host ABI 2) replaces the per-count host dispatch (one queue target per host receiver and float
 count 1..4, plus a bang for an `@hv_event`: `control/build_queue.rs` `bq_host_targets`) with one target per receiver
@@ -1938,7 +1936,7 @@ python3 vsum.py measure.log measure_nb.log measure_nl.log; python3 mdtable.py pi
 ci/container.sh run sh -c 'xargs sh permsg.sh <out> < pmlist.txt' > permsg.log   # per-message counts, llvm-mca
 ```
 
-**The built step (H1, DESIGN-host-abi.md section 9; base `01dbd37a`).** One target per receiver whose body branches on
+**The built step (H1, DESIGN-host-abi.md section 9).** One target per receiver whose body branches on
 the message header (payload word 4, after the atoms) to one arm per count: 1 float, 2, 3 and 4 floats (each the list
 sent into the receives, as the per-count targets did: every 2-4-float message behaves as before), and the bang of an
 `@hv_event` receiver. It keeps the list bodies, so it saves the dispatch (the select and the target table) but not the
@@ -1965,7 +1963,7 @@ ci/container.sh run sh measure_h1.sh pick.txt <out> > measure_h1.log   # base an
 python3 sum_h1.py measure_h1.log > sum_h1.txt
 ```
 
-**H2a (DESIGN-host-abi.md section 9; base `aa6a159c`).** `pdlang_send` by descriptor index beside `pdlang_send_message`,
+**H2a (DESIGN-host-abi.md section 9).** `pdlang_send` by descriptor index beside `pdlang_send_message`,
 both queueing through one non-inlined `pdlang_q_push`. The same 54 patches and flags, M4 only (all 216 objects built;
 every AFTER object defines `pdlang_send`, no base object does):
 
@@ -1988,7 +1986,7 @@ ci/container.sh run sh measure_h2a.sh pick.txt <out> > measure_h2a.log   # base 
 python3 sum_h2a.py measure_h2a.log > sum_h2a.txt
 ```
 
-**H2b1 (DESIGN-host-abi.md section 9; base `346beb60`).** A type-4 descriptor entry for each MIDI input receiver, so
+**H2b1 (DESIGN-host-abi.md section 9).** A type-4 descriptor entry for each MIDI input receiver, so
 `pdlang_send` reaches it by index. The same 54 patches, flags and scripts (`pdlang_branch` the H2b1 build), M4 only,
 all 216 objects built: hvcc 563151 -> 563467 B (+316, +0.06%), pdlang 876957 -> 877265 B (+308, +0.04%); per patch
 +0 / +0 / +208 (hvcc) and +0 / +0 / +200 (pdlang), 4 larger and 0 smaller in each mode. The four are the patches with a
@@ -1997,7 +1995,7 @@ table word); MagusCVTrigger +208 / +200 B, whose `notein` is its only host recei
 target and answered 0 at once (4 B, hvcc) with the queueing inlined into `pdlang_send_message` (272 B); now both call
 `pdlang_q_push` (248 B; `pdlang_send` 116 B, `pdlang_send_message` 58 B).
 
-**H2b2-out (DESIGN-host-abi.md section 9; base `3b578d62`).** `pdlang_host_send` takes the send's descriptor index and
+**H2b2-out (DESIGN-host-abi.md section 9).** `pdlang_host_send` takes the send's descriptor index and
 `pdlang_atom`s (type-5 entries for the MIDI output sends; `PDLANG_CTX_ABI 2`). The same 54 patches, flags and script
 (`measure_h2b2out.sh`: H2a's with the last column whether the object calls `pdlang_host_send`), M4 only, all 216 objects
 built: hvcc 563467 -> 563311 B (-156, -0.03%), pdlang 877265 -> 876969 B (-296, -0.03%); per patch -284 / +0 / +96
@@ -2007,7 +2005,7 @@ that move. Each call now passes a small index where it passed a 32-bit hash, and
 float, NULL) where it wrote one; the dispatch function holding the calls moves by the net of both and of the inliner's
 choices (Gate_Logic_XNOR_Lich_, pdlang: `pdlang_q_p0` 608 -> 260 B, `pdlang_process` 1976 -> 1974 B).
 
-**H2b2-rm (DESIGN-host-abi.md section 9; base `1f00edca`).** `pdlang_send_message` and its by-hash target select
+**H2b2-rm (DESIGN-host-abi.md section 9).** `pdlang_send_message` and its by-hash target select
 (`pdlang_q_send`) leave the ABI; `pdlang_send` is the host input. The same 54 patches, flags and script
 (`measure_h2b2rm.sh`: H2b2-out's with the last column whether the object defines `pdlang_send_message`), M4 only, all
 216 objects built: hvcc 563311 -> 552971 B (-10340, -1.84%), pdlang 876969 -> 866633 B (-10336, -1.18%); per patch
@@ -2016,7 +2014,7 @@ choices (Gate_Logic_XNOR_Lich_, pdlang: `pdlang_q_p0` 608 -> 260 B, `pdlang_proc
 inlined, then a call of `pdlang_q_push`), `pdlang_send` (126 B) and `pdlang_q_push` (248 B) unchanged, -248 B with the
 alignment.
 
-**H3a (DESIGN-host-abi.md section 9; base `3af0110e`).** libpd and pdlang mode give every host receiver a bang arm
+**H3a (DESIGN-host-abi.md section 9).** libpd and pdlang mode give every host receiver a bang arm
 (an `@hv_param` / `@owl` / `--host-receive` receive had none) and `pdlang_send` checks a kind mask instead of a count
 range; hvcc mode is unchanged (its irdiff). The same 54 patches and flags, pdlang mode, M4 (`measure_h3a.sh`:
 H2b2-rm's with the last column `pdlang_send`'s size), all 108 objects built: 866633 -> 873777 B (+7144, +0.82%); 27
@@ -2034,18 +2032,18 @@ So H3a is built behind one build-wide flag, `--host-atoms=float|all` (docs/CLI.m
 `all`, the default, is parts (1) to (3); `float` builds no bang, symbol or selector arm (a bang only for an
 `@hv_event` receiver, as before H3a), and its `pdlang_send` is part (1)'s kind-mask check with no symbol lookup. An
 OWL build passes `--host-atoms=float`; putting it in OwlProgram's build (`pdlang.mk`) is OwlProgram's change.
-The same 54 patches and flags, pdlang mode, M4, three builds each (`measure_atoms.sh`: `3af0110e`, the branch, the
-branch with `--host-atoms=float`), all 162 objects built: **3af0110e 866633 B, `all` 888565 B (+2.53%, 32 patches
+The same 54 patches and flags, pdlang mode, M4, three builds each (`measure_atoms.sh`: the base build, the branch, the
+branch with `--host-atoms=float`), all 162 objects built: **base 866633 B, `all` 888565 B (+2.53%, 32 patches
 past 2%), `float` 866313 B (-0.04%)**; at `float` 50 patches are smaller (by 4 to 16 B: `pdlang_send`'s bit test, 126
 or 122 B where the count range took 142 to 126), 3 the same, and one larger, MagusCVTrigger +0.69% (6939 -> 6987 B:
-`pdlang_send` 116 -> 126 B and its index table, 36 B of rodata, now its own object where `3af0110e`'s count words were
+`pdlang_send` 116 -> 126 B and its index table, 36 B of rodata, now its own object where the base build's count words were
 folded into the code). `all` is 1040 B below the first build of parts (2) and (3): a plan none of whose receivers takes
 a symbol keeps part (1)'s `pdlang_send` (no header from the atoms, no `pdlang_q_symid`): 28 of the 54 at `all`, each
 at its part (1) `.text` (addi_seq 13803 B, MagusCVTrigger 7019 B).
 
-**H3b (DESIGN-host-abi.md section 9; base `f1f26837`).** hvcc mode's bang into every receiver and typed element lists,
+**H3b (DESIGN-host-abi.md section 9).** hvcc mode's bang into every receiver and typed element lists,
 and the pd modes' symbol after the first atom, at `--host-atoms=all`. The same 54 patches and flags, M4, hvcc and pdlang
-mode, four builds each (`measure_h3b.sh`: `f1f26837` at the default and at `--host-atoms=float`, the branch at both),
+mode, four builds each (`measure_h3b.sh`: the base build at the default and at `--host-atoms=float`, the branch at both),
 all 432 objects built. **hvcc mode: base 552971 B, `all` 564507 B (+2.09%; 27 patches differ, 11 past 2%), `float`
 552971 B, every object the base's size.** **pdlang mode: base 891890 B, `all` 906838 B (+1.68%; 26 differ, 14 past 2%,
 at most +11.35% grstlzr), `float` 869020 B, every object the base's `float` size.** In hvcc mode `all` adds a bang arm
@@ -2058,7 +2056,7 @@ arms for every receiver whose first-hop boxes take a run-time symbol, +47.58% (8
 `[print]`s. In pdlang mode the new arms (a float-led list with a symbol, a selector's symbol argument) are for
 receivers whose boxes take a run-time symbol. An OWL build passes `--host-atoms=float`, where neither mode moves.
 
-**H4 (DESIGN-host-abi.md section 9, parts (a)-(c); base `6c04eb2e`).** `--max-host-pending`, `--host-send` and the
+**H4 (DESIGN-host-abi.md section 9, parts (a)-(c)).** `--max-host-pending`, `--host-send` and the
 `SENT_HOST_*` change. The same 54 patches and flags (M4, OwlProgram's `pdlang.mk` flags, `--host-receive=Channel-A,...`),
 hvcc and pdlang mode, three builds each (`measure_h4.sh`: the base, the branch at the defaults, the branch at
 `--max-host-pending=16`), all 324 objects built; ctx is `pdlang_ctx_size`'s constant in the same flags' IR. **At the
@@ -2075,7 +2073,7 @@ exposed), pdlang mode 41232 B (36976, 35182). `bash ci/gate.sh bench` at the def
 hvcc-mode rows' thumbv7em `.text` against hvcc's own patch code, ratios 0.025 (speed/test-13-obj-noise) to 1.309
 (test-osc, 1382 B against hvcc's 1056, the one row above hvcc's).
 
-**Queue init as loops (DESIGN-host-abi.md section 9; base `99806477`).** `pdlang_init_blocks` set each queue node with
+**Queue init as loops (DESIGN-host-abi.md section 9).** `pdlang_init_blocks` set each queue node with
 code per node (the per-node `.text` the `--max-host-pending=16` result above measures); now node 0 is set straight-line
 and nodes 1..n in one loop the optimiser may not unroll, in every mode, with no layout, size or behaviour change. The
 same 54 patches and flags (M4, OwlProgram's `pdlang.mk` flags), at the defaults, hvcc, libpd and pdlang mode, base vs
@@ -2144,10 +2142,10 @@ object `.text` in bytes, base -> after):
 | TralfamadorianDelay | 24063 -> 19751 | 27110 -> 27110 | 26838 -> 26838 |
 
 
-## 27. Three single-object device gaps: `vcf~` in hvcc mode, `vd~` and `hip~` in pdlang mode (static, pdlang `99806477`, M4 and M7)
+## 27. Three single-object device gaps: `vcf~` in hvcc mode, `vd~` and `hip~` in pdlang mode (static, M4 and M7)
 
 The operator's Genius run of 2026-12-02 (OWL3, STM32H7; "M4" is the OWL2 build, `-mcpu=cortex-m4`, run on the H7;
-cycles per block, pdlang `3c7cf49a`) left three single-object probes slower than their reference: (a) hvcc mode's
+cycles per block) left three single-object probes slower than their reference: (a) hvcc mode's
 `vcf~` against hvcc's own C, M7 20,568 against 18,441 (1.12x), M4 code 23,293 against 20,320 (1.15x); (b) pdlang
 mode's `vd~` against hvcc mode on the M7, 15,457 against 9,395 (1.65x; on M4 code 18,112 against 19,255, faster);
 (c) pdlang mode's `hip~` against hvcc mode, M7 2,322 against 1,943 (1.20x), M4 code 3,671 against 2,955 (1.24x).
@@ -2158,7 +2156,7 @@ device run's own, which is not in this tree. All three hold the kit's `noise~` t
 
 **Method.** Each probe is built as OwlProgram's `pdlang.mk` (e4d9ccd) builds it: `pdlang -c -O2 -fcompat=<mode>
 -fmath=host -fprecision=single --host-receive=Channel-A,Channel-B,Channel-C,Channel-D,Channel-E,Channel-Push
--Wno-unused-host-receive --target=thumbv7em-none-eabihf -mcpu=<cpu>`. The objects of `3c7cf49a` and of `99806477` are
+-Wno-unused-host-receive --target=thumbv7em-none-eabihf -mcpu=<cpu>`. The objects of the device's build and of the build measured here are
 byte-identical for all 12 builds (3 probes x 2 modes x 2 CPUs), so the device ran this code. Counts: the per-sample
 loop census (`pdlang-tools/harness/loop_census.py --receives device`, section 14.1: asm instructions per sample, the loop's unroll
 factor divided out) and llvm-mca (`-iterations=100`, the per-sample loop of the llc verbose assembly of the same
@@ -2211,7 +2209,7 @@ is a device run:
 
 ### 27.2 (b) pdlang mode's `vd~`: Pd's algorithms, not code layout
 
-The M7-only gap is not layout or scheduling of the same IR (the def3b388 `lop~` case): the two modes run different
+The M7-only gap is not layout or scheduling of the same IR (as an earlier `lop~` case was): the two modes run different
 code. Per sample (census, device flags):
 
 | Probe build | M7 asm | M7 mca cycles | M4 asm | M4 mca cycles | Device per sample M7 / M4 |
@@ -2303,7 +2301,7 @@ llvm-mca output (`static/base/`), the censuses (`static/census/`), the linked pa
 `libpd-vs-native.txt` (`kit/`). The device re-measure is not taken: section 27.1's two builds, and
 `pdev_vd` in both modes on both CPUs to tie the hand-shaped probe to the table's `vd~` row.
 
-## 28. Every entry point in every object; pdlang_init calls pdlang_init_blocks (static, pdlang `07bf77cc` -> this change, M4)
+## 28. Every entry point in every object; pdlang_init calls pdlang_init_blocks (static, the base build -> this change, M4)
 
 Two changes to what every ctx object holds (STATE-ABI.md "Entry points"). **(1)** Every object defines the ten entry
 points of `pdlang.h`; one the patch does not use is a stub: `pdlang_num_inputs`, `pdlang_send` and
@@ -2324,7 +2322,7 @@ block init LLVM inlined into `pdlang_init` (in hvcc and libpd mode, once the que
 | pdlang | 0x10 (a tail call before too) | 0x1e4 | 4696 -> 4740 B (the stubs) |
 
 The 54 gated OWL patches' cortex-m4 object `.text` at the defaults (section 26's flags: `-fmath=host
--fprecision=single`, the `Channel-*` host receives), summed, base `07bf77cc` -> this change:
+-fprecision=single`, the `Channel-*` host receives), summed, the base build -> this change:
 
 | Mode | Base | After | Change | Per patch (min / median / max) | Smaller |
 |---|---|---|---|---|---|
@@ -2338,22 +2336,22 @@ A patch whose `pdlang_init` had the inlined init loses it (in hvcc mode 25 patch
 patch, whose `pdlang_process` stub is the larger one). pdlang mode already kept the tail call, so there it is the stubs
 only. Nothing else moves: the release irdiffs of every mode, `--all`, differ only by the stubs and the init call
 (hvcc 19776, libpd 15073, pdlang
-15059 differing comparisons, every one equal once they are removed; the render kinds identical; again on base
-`92b92d1c`: hvcc 19802, libpd 15178, pdlang 15164).
+15059 differing comparisons, every one equal once they are removed; the render kinds identical; again on a later
+base: hvcc 19802, libpd 15178, pdlang 15164).
 
 ```sh
 # the 54 patches, both binaries (section 26's pick list), then the per-mode sums
-ci/container.sh run sh measure_owl.sh pick.txt $SCRATCH_DIR/owlm base=<pdlang 07bf77cc> new=<pdlang>
+ci/container.sh run sh measure_owl.sh pick.txt $SCRATCH_DIR/owlm base=<base pdlang> new=<pdlang>
 sh sum_owl.sh measure_owl.log base new
 # one patch's entry points and .text, per mode
 ci/container.sh run sh probe_init.sh $SCRATCH_DIR/pinit tests/patches/hostabi/phab_list6.pd base=<..> new=<..> -- --max-host-pending=256 --max-host-atoms=8
 ```
 
 
-## 29. Desktop Sampler in pdlang mode: the idle `tabwrite~` stages a write every sample (static, pdlang `9a45ec42`, M4 and M7)
+## 29. Desktop Sampler in pdlang mode: the idle `tabwrite~` stages a write every sample (static, M4 and M7)
 
 The operator's Genius run of 2026-12-06 (OWL3; "M4" is the OWL2 build run on the H7; cycles per block of 128
-frames, pdlang `12245d8d`) has pdlang mode's Desktop Sampler (`Desktop_Sampler/sampletest.pd`, the Patch Library's
+frames) has pdlang mode's Desktop Sampler (`Desktop_Sampler/sampletest.pd`, the Patch Library's
 row 51) at 7,381 on the M7 against hvcc 0.17.3's 4,021 (+84%), and 8,028 against 5,770 on M4 code (+39%). The
 patch is small: `line~` (a `1 100` ramp from the push button) into `*~ 4800` into `tabread~ sampler` into both
 `dac~` channels, and `adc~` left + right into a `tabwrite~ sampler` that only an unconnected `start` message box
@@ -2364,7 +2362,7 @@ nothing then (Pd's `tabwrite_tilde_perform` tests `phase < endphase` once per ti
 **Method.** Section 27's: each mode built as OwlProgram's `pdlang.mk` (e4d9ccd) builds it (`pdlang -c -O2
 -fcompat=<mode> -fmath=host -fprecision=single --host-receive=Channel-A,...,Channel-Push -Wno-unused-host-receive
 --target=thumbv7em-none-eabihf -mcpu=<cpu>`), for hvcc, libpd and pdlang mode on both CPUs. The 6 objects of
-`12245d8d` (the device's) and of `9a45ec42` are byte-identical. Counts: the per-sample loop census
+the device's build and of the build measured here are byte-identical. Counts: the per-sample loop census
 (`pdlang-tools/harness/loop_census.py --receives device`, section 14.1), llvm-mca (`-iterations=100`) of the per-sample loop of
 the llc assembly of the same `-O2` IR, and the OwlProgram links (`make PLATFORM=OWL2|OWL3 HEAVY=sampletest` with
 hvcc 0.17.3 and the c2owl patch; `make PDLANG=sampletest PDLANGMODE=<mode>`), whose loops are traced one sample
@@ -2462,7 +2460,7 @@ zeroed buffer: `-0.0` becomes `+0.0`) and two stores, the index's two clamps and
 made here: the device re-measure comes after F1 (with F2 and F3 if taken) lands.
 
 ```sh
-# the three modes' objects, IR, llc loops and mca (the image, the pdlang worktree); 12245d8d's into a second dir
+# the three modes' objects, IR, llc loops and mca (the image, the pdlang worktree); the device build's into a second dir
 ci/container.sh run sh <ev>/static/measure.sh <pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
 ci/container.sh run python3 pdlang-tools/harness/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
 # hvcc's per-file gcc object; the OwlProgram links (hvcc, hvcc-builtin, the three pdlang modes); the traces
@@ -2480,10 +2478,10 @@ python3 -I <ev>/static/blocks.py <ev>/static/owl <ev>/var/out1
 `<ev>` is the measurement's work directory: the scripts; each build's object, IR, loop and
 llvm-mca output (`static/base/`); the censuses (`static/census/`); hvcc's gcc object and sources
 (`static/hvgcc_ds/`); the linked patches' disassembly and the traces (`static/owl/`); the IR variants and their
-outputs (`var/`, `var/out1/`; `var/out_unrolled/` without `-unroll-count=1`); the logs, with the `12245d8d` object
-comparison (`logs/objects_12245d8d_vs_head.txt`).
+outputs (`var/`, `var/out1/`; `var/out_unrolled/` without `-unroll-count=1`); the logs, with the device build's object
+comparison.
 
-### 29.4 F1 and F3 built: the idle writer's run and `tabread~`'s index (static, base `2efa0db5` -> this change)
+### 29.4 F1 and F3 built: the idle writer's run and `tabread~`'s index (static, the base build -> this change)
 
 F1 and F3 of 29.3 are built in both pd modes (`lower/abi.rs` the block loop, `lower/eval/tabsig.rs`); F2 is not.
 The block loop's run header tests each pd-mode `tabwrite~` once (phase < its table's length) and marks the tick in
@@ -2551,7 +2549,7 @@ ci/container.sh run python3 pdlang-tools/harness/loop_census.py --pdlang <pdlang
 `static/{base,br}_idle.txt`, `static/{base,br}.txt`, the censuses (`static/lc_{base,br}_cortex-m{7,4}/`) and the
 scripts.
 
-### 29.5 F2 built: the staged writes' own alias scope (static, base `deec78d45` -> this change)
+### 29.5 F2 built: the staged writes' own alias scope (static, the base build -> this change)
 
 F2 of 29.3 is built in both pd modes (`lower/abi.rs` `mark_process_aliasing`, `lower/eval/tabsig.rs`). Rather than
 moving the ctx's scalar words to a scope of their own (29.3's hand edit, which needs every access to those words
@@ -2614,7 +2612,7 @@ idle copy's `*.idle.loop.s` and `*.idle.mca`), `static/{base,new}.txt`, `static/
 (`census/{base,new}_cortex-m{7,4}/`, `census/all_{base,new}_cortex-m7/`, their logs `census/lc_*.log`) and the
 scripts (29.4's `measure.sh`, `loops.py`, `idle.sh`, `loopby.py`).
 
-## 30. pdlang mode's signal-frequency `osc~` on hvcc's kernel: what it would give up and gain (rendered and static, pdlang `ac2481982`, M4 and M7)
+## 30. pdlang mode's signal-frequency `osc~` on hvcc's kernel: what it would give up and gain (rendered and static, M4 and M7)
 
 **Question.** In the pd modes an `osc~` whose frequency inlet takes a signal runs Pd's exact kernel
 (`crates/pdlang-codegen/src/lower/eval.rs` `eval_osc_sig`: Pd's 43-bit phase in two words, the step split per
@@ -2747,7 +2745,7 @@ pdlang mode is the operator's decision.
 
 ```sh
 # the variant: a detached worktree of the base, the patch applied, both release builds (own target dirs)
-git worktree add --detach $SCRATCH_DIR/var ac2481982 && git -C $SCRATCH_DIR/var apply <ev>/osc_hvcc_variant.patch
+git worktree add --detach $SCRATCH_DIR/var <base> && git -C $SCRATCH_DIR/var apply <ev>/osc_hvcc_variant.patch
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_var ci/container.sh run cargo build --release     # from $SCRATCH_DIR/var
 # renders: FascinationMachine rows, library rows, probes (each binary)
 ci/container.sh run python3 harness/fmpd.py --bin <pdlang> --mode pdlang --work $SCRATCH_DIR/fm_<b> --json ...
@@ -2768,9 +2766,9 @@ modes, `procdiff.txt`), `fm_{base,var}.{log,json}`, `pl_{base,var}.*`, `pl2_{bas
 `census/` (the census logs and TSVs, `lc2_{base,var}_cortex-m{7,4}/`), `mca/` (each build's loop, loops and mca
 files, `{base,var}.log`), `cost_table.tsv`, `scan_oscsig.{py,txt}` and the scripts.
 
-## 31. complexoscV2 and FmDronePoly slower in pdlang mode than in hvcc mode on the Lich3 (static, pdlang `deec78d45`, M7 and M4)
+## 31. complexoscV2 and FmDronePoly slower in pdlang mode than in hvcc mode on the Lich3 (static, M7 and M4)
 
-The operator's Lich3 run of 2026-12-07 (cycles per block, pdlang `b9d2fbe3`) has complexoscV2
+The operator's Lich3 run of 2026-12-07 (cycles per block) has complexoscV2
 (`complexoscV2/buchla_sweep_u.pd`, abstractions `fold_circuit.pd` and `volup.pd`) at 11,929 in pdlang mode against
 9,460 in hvcc mode (+26%, a gap of 2,469), and FmDronePoly (`FmDronePoly/Fmdronepoly.pd`) at 19,694 against 13,497
 (+46%, 6,197). The question: which objects and which code make the gap, and which fixes would close it while pdlang
@@ -2781,11 +2779,11 @@ Lich3 refused builds over 80 KB, OWL3's limit (`PLATFORM=OWL3`, STM32H7, Cortex-
 The M4 code cannot give the device's order: hvcc mode's complexoscV2 loop on the M4 calls `fminf` 12, `fmaxf` 9
 and `floorf` once per sample (FPv4 has no `vminnm` / `vmaxnm`, and hvcc mode's `clip~` minnum carries no `nnan`),
 where pdlang mode's makes no call; on the M7 neither does. So the M7 figures lead and the M4's are given beside them.
-The block size is not reported; Desktop Sampler fixes it: on the Genius (M7, 128 frames) pdlang `12245d8d` ran 7,381
+The block size is not reported; Desktop Sampler fixes it: on the Genius (M7, 128 frames) section 29's build ran 7,381
 cycles a block and on the Lich3 2,087. With one per-sample cost s and one per-block cost F on both devices,
 `128 s + F = 7,381` and `N s + F = 2,087` give s = 55.1 and F = 322 for N = 32, and a negative F for N = 64. So a
 Lich3 block is taken as 32 frames: half a 64-sample tick, one run of the pd modes' block loop a block, a tick end
-every other block. (At `b9d2fbe3` section 29.4's idle-writer model gives 127 + 32 x 27.02 = 992 for the device's
+every other block. (On the Lich3 run's build section 29.4's idle-writer model gives 127 + 32 x 27.02 = 992 for the device's
 1,166.)
 
 **Method.** The patches built as OwlProgram's `pdlang.mk` builds them (section 27's flags: `-O2 -fcompat=<mode>
@@ -2845,7 +2843,7 @@ variant 15,872 (8,260) / 15,112 (6,604), libpd 14,552 (8,086) / 14,276 (7,064), 
 | block of 32: the model | 9,989 | 9,031 | 8,004 | 17,471 | 13,949 | 11,937 |
 | messages: delivery bound (every target once) | 840 | 842 | 644 | 7,866 | 7,870 | 6,737 |
 | messages: `send` bound, per message | 423 | 423 | 405 | 664 | 664 | 404 |
-| device (Lich3, `b9d2fbe3`) | 11,929 | - | 9,460 | 19,694 | - | 13,497 |
+| device (Lich3, 2026-12-07) | 11,929 | - | 9,460 | 19,694 | - | 13,497 |
 
 The model leaves 1,940 cycles of pdlang mode's complexoscV2 block and 1,456 of hvcc mode's to the five messages and
 the wrapper (FmDronePoly: 2,223 and 1,560), within each mode's message bounds. FmDronePoly's bounds are far above one
@@ -2929,7 +2927,7 @@ are the operator's.
 
 ```sh
 # the variant: a detached worktree of the base, section 30's patch applied; both release builds (own target dirs)
-git worktree add --detach $SCRATCH_DIR/var deec78d45 && git -C $SCRATCH_DIR/var apply <ev30>/osc_hvcc_variant.patch
+git worktree add --detach $SCRATCH_DIR/var <base> && git -C $SCRATCH_DIR/var apply <ev30>/osc_hvcc_variant.patch
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_var ci/container.sh run cargo build --release     # from $SCRATCH_DIR/var
 # census (base, variant; M7, M4; three modes) and the single-object probes
 ci/container.sh run sh <ev>/census/run_census.sh $SCRATCH_DIR
@@ -2949,7 +2947,7 @@ ci/container.sh run /opt/llvm/bin/llvm-mca -mtriple=thumbv7em-none-eabihf -mcpu=
 `static/` (the path lists and their mca, `blk_{base,var}/`, `blk_{base,var}.log`, `model.txt`, `cls/`, `cls.log`
 and the scripts), `probes/` (`pg/`, their census and mca, `pg_table.txt`), `f64/` and `fixes.md`.
 
-## 32. The pd modes' signal-frequency `osc~` / `phasor~` phase with Pd's double add on the Cortex-M7 (static, pdlang `6f553a0f8` -> this change, M7 and M4)
+## 32. The pd modes' signal-frequency `osc~` / `phasor~` phase with Pd's double add on the Cortex-M7 (static, the base build -> this change, M7 and M4)
 
 **What changed.** On a target whose FPU adds in double precision (`compile::has_double_fpu`: `-mcpu=cortex-m7` only;
 set per compile by `compile::with_double_fpu` at both driver sites, read by the lowering, `false` outside one), the
@@ -3020,7 +3018,7 @@ and run end per slot in every loop shape of `abi::emit_block_loop` (both loops, 
 
 ```sh
 # the base and branch release builds (own target dirs), copied; the measurement build: the query true everywhere
-CARGO_TARGET_DIR=$SCRATCH_DIR/base_target ci/container.sh run cargo build --release   # from a worktree of 6f553a0f8
+CARGO_TARGET_DIR=$SCRATCH_DIR/base_target ci/container.sh run cargo build --release   # from a worktree of the base
 cp $SCRATCH_DIR/base_target/release/pdlang $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
 git -C $SCRATCH_DIR/wt-meas apply <ev>/meas.diff
 CARGO_TARGET_DIR=$SCRATCH_DIR/t_wt-meas bash ci/gate.sh plibpd-gate; ... fmpd-gate       # from $SCRATCH_DIR/wt-meas
@@ -3033,7 +3031,7 @@ ci/container.sh run bash harness/irdiff_mode.sh <mode> $SCRATCH_DIR/pdlang_base 
 `<ev>` is this measurement's work directory: `meas.diff`, the gate logs, `lich/` (`lc_*`, `mca_{base,var}/`,
 `blk_{base,var}/`, their logs, `model.txt`) and the irdiff logs.
 
-## 33. The pd modes' idle `line~` in the block loop's run: no run state (static, pdlang `b5735e0fc` -> this change, M7 and M4)
+## 33. The pd modes' idle `line~` in the block loop's run: no run state (static, the base build -> this change, M7 and M4)
 
 **What changed.** A pd-mode `line~` stepped in the block loop's runs (section 25; the queue's and the static
 schedule's) computed its whole run state in every run's header: the retarget's `biginc` (an fdiv), the tick-start
@@ -3107,7 +3105,7 @@ suite rows all pass their checks; `plibpd-gate` and `fmpd-gate` move no row in e
 the operator's.
 
 ```sh
-# base release from a worktree of b5735e0fc, branch release (own target dirs), copied; section 31's scripts with
+# base release from a worktree of the base, branch release (own target dirs), copied; section 31's scripts with
 # blocks.sh's run paths for the idle and ramping line~ (<ev>/lich/blocks.sh)
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
 ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
@@ -3118,7 +3116,7 @@ ci/container.sh run bash harness/irdiff_mode.sh <libpd|pdlang> $SCRATCH_DIR/pdla
 `<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `meas/` (`model.txt`, the census,
 mca and block logs) and the irdiff logs.
 
-## 34. The pd modes' double `osc~` / `phasor~` phase carried in a register over a run on the Cortex-M7 (static, pdlang `842c915d3` -> this change, M7 and M4)
+## 34. The pd modes' double `osc~` / `phasor~` phase carried in a register over a run on the Cortex-M7 (static, the base build -> this change, M7 and M4)
 
 **What changed.** Section 32's double form still kept the phase in the slot's 32-bit words: every sample loaded word
 0 and word 1, built the double (`0x42880000 | w0 >> 21` over `w0 << 11 | w1`), added the step, split the sum back
@@ -3177,7 +3175,7 @@ either mode. Left for the operator's device re-measure: FmDronePoly's and comple
 against this model, and whether the two d-register spill pairs cost there what llvm-mca says.
 
 ```sh
-# base release from a worktree of 842c915d3, branch release (own target dirs), copied; section 31's scripts, with
+# base release from a worktree of the base, branch release (own target dirs), copied; section 31's scripts, with
 # blocks.sh's complexoscV2 run path taking ph.end where llc merged tr.end into it (<ev>/lich/blocks2.sh)
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
 ci/container.sh run sh <ev>/lich_all.sh $SCRATCH_DIR
@@ -3189,7 +3187,7 @@ ci/container.sh run python3 -I <ev>/lich/model.py $SCRATCH_DIR/mca_base.log $SCR
 `<ev>` is this measurement's work directory: `lich_all.sh`, `lich/`, `meas/` (`model2.txt` the model above, the
 census, mca and block logs), `dslot/` (the double-slot measurement), the gate and irdiff logs.
 
-## 35. The pd modes' all-idle `line~` run on a copy of the block loop's body (static, pdlang `842933744` -> this change, M7 and M4)
+## 35. The pd modes' all-idle `line~` run on a copy of the block loop's body (static, the base build -> this change, M7 and M4)
 
 **What changed.** Section 33 left each sample of a run in which a pd-mode `line~` is idle loading the run's `f`,
 selecting `target` on the run's fixed `has`, adding `inc` and storing `f` back: a per-sample test of a run-invariant
@@ -3248,7 +3246,7 @@ pdlang mode. hvcc mode's builds and every complexoscV2 build are the same IR byt
 device re-measure: FmDronePoly's cycles on the Lich3's M7 with its lines idle and ramping, against this model.
 
 ```sh
-# base release from a worktree of 842933744, branch release (own target dirs), copied; section 31's scripts with
+# base release from a worktree of the base, branch release (own target dirs), copied; section 31's scripts with
 # measure_osc.sh dumping the line copy's loop (loops.py's LOOP_IR=%i.body.ln), blocks.sh's run paths taking the pick
 # and the copy's preheader, and model35.py's all-idle / ramping model
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_var
@@ -3259,7 +3257,7 @@ ci/container.sh run sh $SCRATCH_DIR/lich_all.sh $SCRATCH_DIR
 `<ev>` is this measurement's work directory: `lich_all.sh`, `lich/` (the scripts), `model.txt` (the model above),
 the census (`lc_*`), mca and block logs; the unit-test, mutant, gate and irdiff logs are in its parent.
 
-## 36. The pd modes' `vd~`: the ring's edge tests against constants (static, pdlang `f649d8b15` -> this change, M7 and M4)
+## 36. The pd modes' `vd~`: the ring's edge tests against constants (static, the base build -> this change, M7 and M4)
 
 Section 27.2 left `pdev_vd`'s pdlang-mode M7 loop with 14 stack loads and stores a sample, llc's spills of the tick
 run's live values. In the base loop (`pdlang -S`, device flags) the 11 reloads are the ring's base, its size `S`,
@@ -3332,14 +3330,14 @@ a sample:
   built form and nothing on the M4, by changing the sample loop's shared tick counter: not built.
 - H4, hvcc mode: does not move (its `vd~` is hvcc's abstraction; objects byte-identical, census row unchanged).
 
-A release irdiff against `f649d8b15` reads `differing=0` in hvcc mode (4699 comparisons, the suite's 3306 among
+A release irdiff against the base build reads `differing=0` in hvcc mode (4699 comparisons, the suite's 3306 among
 them). In libpd and pdlang mode (`--sel 'vd~'`) 258 of 935 comparisons differ, in 96 rows: 92 whose patch holds a
 `vd~` and the four FascinationMachine patches, whose abstraction does; the 63 suite patches among them, 126 rows
 (`<stem>-libpd`, `<stem>-pdlang`), pass the compliance suite's checks (250 checks). `plibpd-gate` and `fmpd-gate`
 move no row in either pd mode.
 
 ```sh
-# base release (f649d8b15) and branch release, own target dirs, copied; OwlProgram's flags (section 27)
+# base release and branch release, own target dirs, copied; OwlProgram's flags (section 27)
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_new
 cp <branch release> $SCRATCH_DIR/pdlang_var
 ci/container.sh run sh <ev>/explore/census.sh $SCRATCH_DIR/cen       # pdlang-tools/harness/loop_census.py, M7 and M4, both modes
