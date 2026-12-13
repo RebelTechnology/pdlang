@@ -35,7 +35,9 @@ bump-and-free-list arena behind `getbytes` / `getzbytes` / `resizebytes` / `free
   (`const N`, `arg<i> * c`, `arg<i> * c + d`, `count * c [+ d]` over the number of arguments for a class that copies
   them, ELSE's `initmess`; a table of the arguments the committed patches use), found by the generator
   (section 2.3), which runs the constructor and `dsp` for several argument vectors and refuses a class whose measured peak is
-  not matched by one rule at every probe. pdlang evaluates the rule at compile time on the patch's constant creation
+  not matched by one rule at every probe. A vector may hold symbol atoms (ELSE's `pluck~ -in`, `initmess -2.5 foo`): a
+  symbol position takes no `arg<i>` rule (the rule is fitted over the positions where every vector has a float), and
+  `count` counts it as an argument. pdlang evaluates the rule at compile time on the patch's constant creation
   arguments (they are patch text after `$` expansion). A class whose size depends on a run-time value, or on an argument the
   rule does not cover, is refused with the arguments named (as a size not known at descriptor time is refused).
 - `heap_msg` is what message methods may allocate later (`choice`'s `add` grows its template vector with `resizebytes`,
@@ -358,9 +360,10 @@ same line.
 `library` names the vendored file's upstream path, commit and sha256 (`externals/PROVENANCE` holds the same); a class the
 generator describes from a user's file (`--class --setup --src`) reads `library byo <file> sha256 <hex> licence unknown`.
 
-**Variadic externals** (the let shape depends on creation arguments): the manifest lists the argument vectors to probe, the
-generator records the shape at each and fits, per let direction whose count varies, one of `arg<i> + c` or `count(args) + c`
-(`variadic outlets = arg0 + 1`; items are joined by ` ; `); if no form fits at every probe, the descriptor holds the
+**Variadic externals** (the let shape depends on creation arguments): the manifest lists the argument vectors to probe (floats and
+symbols: `-;0 400 3000;-in` for ELSE's `pluck~`), the generator records the shape at each and fits, per let direction whose
+count varies, one of `arg<i> + c` (never at a position where a vector has a symbol) or `count(args) + c` (`variadic outlets =
+arg0 + 1`; items are joined by ` ; `); if no form fits at every probe, the descriptor holds the
 measured **table**, one `[args] in <inlet tokens> out <outlet tokens>` row per probed vector (`[-]` for none), and pdlang
 refuses a patch whose creation arguments are not a table row ("creation arguments (N) are not covered by the descriptor of
 `<class>`"). The `inlets` / `outlets` lines hold the shape at the first vector. A row is matched by the atoms the constructor
