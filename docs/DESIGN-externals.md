@@ -683,7 +683,7 @@ inlet against the proxy class's methods with Pd's rules (a proxy class has no `o
 `anything` method for is Pd's no-method post) and calls it with the proxy method index above; the counts (1.1a) add one
 class per distinct proxy class and one inlet record per proxy inlet (the main one too, when it is a proxy).
 
-**`multiout`** (optional, last; written only for a class its library's manifest lists under `multiout`). Pd gives a class's
+**`multiout`** (optional, before `letvalues`; written only for a class its library's manifest lists under `multiout`). Pd gives a class's
 signal outlets as many channels as its `dsp` method passes `signal_setmultiout`; pdlang's signals have one, and the
 externals runtime's `signal_setmultiout` with another count only sets the instance's refusal and posts (2.2), at run time,
 where nothing can refuse the patch any more, so a class that Pd makes multichannel for some creation atoms or messages
@@ -729,6 +729,33 @@ classes a probe of all of them showed multichannel for one value above 1: `ch` i
 first two), `outs` into `mtx.mc~` (`v:outs=1`, and `arg1=1` beside its `args=1`) and a float into `repeat~` (whose
 float method the queue does not call: the entry names the shape; pdlang-else's `docs/INVENTORY.md` names each class).
 A `-ch <n>` or `-n <n>` creation flag is a symbol argument, which pdlang does not lower for a C external.
+
+**`letvalues`** (optional, after `multiout`; written only for a class its library's manifest lists under `letvalues`).
+The lowering builds only the lets of the `inlets` / `outlets` lines, which the generator measured at the first vector,
+and a constructor that makes its inlets and outlets from a creation value makes others for another value: ELSE's
+`xfade~ 2` has five signal inlets and two outlets where `xfade~` has three and one (`Source/Audio/xfade~.c`
+`xfade_new`), so with `variadic none` it compiled with the default lets, dropped the connections to its second outlet
+and differed from Pd. The line lists, per float creation atom the constructor sets the lets from, the values that give
+the lines' lets, `arg<i>=<v>[,<v>...]`, measured by the generator (`ext_descgen.py` `measure_letvalues`, the instance
+made with `new` and described before any `dsp`) at the values 1 to 4 of each of the first three float atoms, the atoms
+before it 1; an atom no value gives those lets at is no entry (the argument count sets them there: the manifest's
+vectors make a `variadic table`). ELSE's `xfade~` is `letvalues arg0=1`, `spread~` `arg0=1,2 arg1=1,2` (values below 2
+are 2, `spread_new`), `autofade2~` `arg2=1` (after the fade-in and fade-out times), `select~` `arg0=2` (`select~ 1` has
+one signal inlet). `ExtClass::check_shape` refuses, after the table's check and naming the class, the box, the argument,
+the value and the line, an instance whose atom of an entry is a float the entry does not list (`ext_boxes`, every route,
+reached or not, and the queue's call); an instance with fewer atoms has the lines' lets and builds. A value is compared
+before Pd clips or truncates it, so `xfade~ 0` and `xfade~ 1.5` are refused though Pd's have the lines' lets; an
+instance with a symbol at or before the entry's atom is left to the refusal of symbol creation atoms (its atoms sit at
+other positions than the probes'). The reader refuses an entry that is not `arg<i>=<v>[,<v>...]` with finite values,
+entries not ascending by atom, a value listed twice and, for a typed constructor, an atom that is not one of its
+`A_FLOAT` / `A_DEFFLOAT` arguments. ELSE's manifest lists the 18 classes a probe of every described class (0 to 3 float
+atoms, and each value 1 to 4 of the first three) showed with other lets at a value: `xfade~`, `rotate~`, `spread~`,
+`mtx~`, `select~`, `unmerge~`, `xgate2~`, `xselect2~`, `pan~`, `autofade~`, `autofade2~`, `delace`, `shift`, `unmerge`,
+`selector`, `robin`, `router`, `listspread`; the 6 whose argument count sets their lets (`chance~` and `chance`, an
+outlet per probability; `match~` and `routeall`, one per value and one more; `limit`, `pack2`) have vectors of 0 to 3
+atoms (`limit`'s two typed ones: 0 to 2), whose `variadic table` refuses a row of other lets and a count no row has.
+Only `select~` of these calls `signal_setmultiout` (its outlet takes the selected input's channels, one in pdlang's
+build); none needs a `multiout` line.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its

@@ -2050,3 +2050,114 @@ fn the_multiout_refusals_name_the_class_the_shape_and_the_inlet() {
         None
     );
 }
+
+#[test]
+fn a_letvalues_line_parses_into_its_entries() {
+    let c = class("pfxlets~");
+    assert_eq!(
+        c.letvalues,
+        vec![
+            LetValues {
+                arg: 0,
+                values: vec![1.0]
+            },
+            LetValues {
+                arg: 2,
+                values: vec![1.0, 2.0]
+            }
+        ]
+    );
+    assert!(class("pfxmulti~").letvalues.is_empty());
+}
+
+#[test]
+fn a_bad_letvalues_entry_is_refused_naming_it() {
+    for (v, want) in [
+        ("arg0=x", "`arg0=x`: `x` is not a number"),
+        ("arg0=1,inf", "`arg0=1,inf`: `inf` is not a number"),
+        ("arg0=", "`arg0=`: `` is not a number"),
+        ("argx=1", "`argx=1` is not `arg<i>=<v>[,<v>...]`"),
+        ("arg0", "`arg0` is not `arg<i>=<v>[,<v>...]`"),
+        ("args=1", "`args=1` is not `arg<i>=<v>[,<v>...]`"),
+        (
+            "arg1=1 arg0=1",
+            "`arg0=1`: the entries are not ascending by argument, or one is listed twice",
+        ),
+        (
+            "arg0=1 arg0=2",
+            "`arg0=2`: the entries are not ascending by argument, or one is listed twice",
+        ),
+        ("arg0=1,1", "`arg0=1,1`: the value 1 is listed twice"),
+    ] {
+        let e = refused(
+            "pfxlets~",
+            "letvalues",
+            &format!("letvalues          {}", v),
+        );
+        assert!(
+            e.contains("descriptor of `pfxlets~`: key `letvalues`") && e.contains(want),
+            "{}: {}",
+            v,
+            e
+        );
+    }
+    let e = refused("pfxlets~", "letvalues", "letvalues");
+    assert!(e.contains("key `letvalues`: has no value"), "{}", e);
+    // a typed constructor: the entry names a float type it is handed
+    let typed = format!("{}letvalues          arg1=1\n", text_of("pfxaccum"));
+    let e = parse_descriptor(&typed).expect_err("past the types");
+    assert!(
+        e.contains("key `letvalues`: `arg1=1`: creation argument 1 is not a float the constructor is handed"),
+        "{}",
+        e
+    );
+    let typed = format!("{}letvalues          arg0=1\n", text_of("pfxaccum"));
+    assert!(parse_descriptor(&typed).is_ok());
+}
+
+#[test]
+fn a_creation_value_outside_a_letvalues_entry_is_refused_naming_it() {
+    let c = class("pfxlets~");
+    // no atom, a listed value, an unlisted atom and a symbol at or before an entry's atom (refused elsewhere: the
+    // values were measured with floats before it) pass
+    for args in [
+        vec![],
+        vec![num(1.0)],
+        vec![num(1.0), num(7.0)],
+        vec![num(1.0), num(7.0), num(2.0)],
+        vec![sym("-lin")],
+        vec![sym("-lin"), num(4.0)],
+        vec![num(1.0), sym("x"), num(4.0)],
+        vec![num(1.0), num(0.5), sym("x")],
+    ] {
+        assert_eq!(c.check_shape(&args), Ok(()), "{:?}", args);
+    }
+    let e = c.check_shape(&[num(2.0)]).expect_err("two channels");
+    assert_eq!(
+        e,
+        "`pfxlets~ 2` has creation argument 0 of 2: the constructor of `pfxlets~` makes other lets for it than its \
+         `inlets` / `outlets` lines (`in s s s out s`), and its descriptor's `letvalues` line (`arg0=1 arg2=1,2`) \
+         lists only 1 there, so it is not lowered in libpd / pdlang mode"
+    );
+    // a value is compared before Pd truncates it; the first unlisted entry is named
+    for (args, want) in [
+        (vec![num(1.5)], "creation argument 0 of 1.5"),
+        (vec![num(0.0)], "creation argument 0 of 0"),
+        (vec![num(-3.0)], "creation argument 0 of -3"),
+        (
+            vec![num(1.0), num(1.0), num(3.0)],
+            "creation argument 2 of 3: the constructor of `pfxlets~`",
+        ),
+        (
+            vec![num(4.0), num(1.0), num(3.0)],
+            "creation argument 0 of 4",
+        ),
+    ] {
+        let e = c.check_shape(&args).expect_err("an unlisted value");
+        assert!(e.contains(want), "{:?}: {}", args, e);
+    }
+    let e = c
+        .check_shape(&[num(1.0), num(1.0), num(3.0)])
+        .expect_err("three");
+    assert!(e.contains("lists only 1 or 2 there"), "{}", e);
+}

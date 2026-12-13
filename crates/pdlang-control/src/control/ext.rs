@@ -3,7 +3,8 @@
 //! the descriptors loaded from `--ext-path` (section 2.10), and what the compiler asks of
 //! them without running any C: the let shapes, the object size, the heap-size rule over the creation arguments, the
 //! scalar each signal inlet starts with (`inlet_scalars`), the most messages a call of each method sends (`sends`), the
-//! shapes Pd makes multichannel (`multiout`) and the check of the creation arguments against the types `class_new` listed.
+//! shapes Pd makes multichannel (`multiout`), the creation values that keep the lets the descriptor holds (`letvalues`)
+//! and the check of the creation arguments against the types `class_new` listed.
 //!
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
 //! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
@@ -28,12 +29,13 @@ const DESCRIPTORS: [&str; 3] = [
     include_str!("../../../../externals/descriptors/lrshift~.desc"),
 ];
 
-/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends` and `multiout`
-/// are the optional keys: the writer emits `inlet_scalars` only for a class whose constructor gave a signal inlet a value,
-/// `proxy_inlets` only for a class with an inlet that forwards every message to a proxy object, `sends` (the most
-/// messages each method sends from each outlet) only for a class with no signal let, and `multiout` (the shapes Pd makes
-/// multichannel: [`MultiOut`]) only for a class its library's manifest asks it to probe for them.
-const KEYS: [&str; 19] = [
+/// The keys of a descriptor, in the order the writer emits them. `inlet_scalars`, `proxy_inlets`, `sends`, `multiout`
+/// and `letvalues` are the optional keys: the writer emits `inlet_scalars` only for a class whose constructor gave a
+/// signal inlet a value, `proxy_inlets` only for a class with an inlet that forwards every message to a proxy object,
+/// `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and `multiout`
+/// (the shapes Pd makes multichannel: [`MultiOut`]) and `letvalues` (the creation values that give the class the lets
+/// of its `inlets` / `outlets` lines: [`LetValues`]) only for a class its library's manifest asks it to probe for them.
+const KEYS: [&str; 20] = [
     "class",
     "setup",
     "library",
@@ -53,6 +55,7 @@ const KEYS: [&str; 19] = [
     "proxy_inlets",
     "sends",
     "multiout",
+    "letvalues",
 ];
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
@@ -278,6 +281,19 @@ pub struct MultiOut {
     pub values: Vec<(String, usize)>,
 }
 
+/// One entry of the `letvalues` line, `arg<i>=<v>[,<v>...]`: the constructor sets the class's lets from the value of
+/// float creation atom `i` (ELSE's `xfade~ 2` has five inlets and two outlets), and of the values the generator probed
+/// there (1 to 4, the atoms before it 1) only `values` gave the lets of the `inlets` / `outlets` lines, the only ones
+/// the lowering builds. An instance whose atom `i` is a float of another value is refused
+/// ([`ExtClass::check_shape`]); one with fewer atoms has the lines' lets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LetValues {
+    /// The creation atom, counted from 0.
+    pub arg: usize,
+    /// The values that give the lines' lets, as the line lists them.
+    pub values: Vec<f64>,
+}
+
 /// A message atom as the compiler knows it when it checks a `multiout` value entry: its value at compile time, or
 /// `None` for one only the running patch knows (a `$1` of a counter's float).
 pub(super) type AtomValue = Option<f32>;
@@ -384,6 +400,9 @@ pub struct ExtClass {
     pub table: Vec<ShapeRow>,
     /// The multichannel shapes (the `multiout` line); `None` when the descriptor has no such line.
     pub multiout: Option<MultiOut>,
+    /// The creation values that give the lines' lets (the `letvalues` line), ascending by atom; empty when the
+    /// descriptor has no such line.
+    pub letvalues: Vec<LetValues>,
 }
 
 impl ExtClass {
@@ -561,8 +580,40 @@ impl ExtClass {
     /// the only ones the lowering builds: always for a class of `variadic none`; for a `variadic table` class, when a row
     /// matches the atoms ([`ExtClass::table_row`]) and its lets are those lines. An instance no row covers is refused (the
     /// constructor may make other lets for it), and so is one whose row has other lets (`pak 1 2 3` has three inlets
-    /// and sends lists of three).
+    /// and sends lists of three). Then, for a class with a `letvalues` line, an instance whose creation atom of an
+    /// entry is a float the entry does not list is refused (`xfade~ 2`): a value is compared before Pd truncates it, so
+    /// `xfade~ 1.5` is refused although Pd's has the lines' lets. The values were measured with float atoms before the
+    /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
+    /// left to the refusal of symbol creation atoms.
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), String> {
+        self.check_table(args)?;
+        let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
+            Some(Arg::Num(x))
+                if !lv.values.contains(x)
+                    && args[..lv.arg].iter().all(|a| matches!(a, Arg::Num(_))) =>
+            {
+                Some((lv, *x))
+            }
+            _ => None,
+        }) else {
+            return Ok(());
+        };
+        Err(format!(
+            "`{}` has creation argument {} of {}: the constructor of `{}` makes other lets for it than its `inlets` / \
+             `outlets` lines (`{}`), and its descriptor's `letvalues` line (`{}`) lists only {} there, so it is not \
+             lowered in libpd / pdlang mode",
+            self.call(args),
+            lv.arg,
+            x,
+            self.name,
+            lets_text(&self.inlets, &self.outlets),
+            letvalues_text(&self.letvalues),
+            values_text(&lv.values)
+        ))
+    }
+
+    /// The `variadic table` half of [`ExtClass::check_shape`].
+    fn check_table(&self, args: &[Arg]) -> Result<(), String> {
         if self.table.is_empty() {
             return Ok(());
         }
@@ -1239,6 +1290,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     } else {
         None
     };
+    let letvalues = if vals.iter().any(|(k, _)| *k == "letvalues") {
+        parse_letvalues(get("letvalues")?, &creation).map_err(|e| refuse("letvalues", &e))?
+    } else {
+        Vec::new()
+    };
     Ok(ExtClass {
         name: name.to_string(),
         setup: setup.to_string(),
@@ -1257,6 +1313,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         proxies,
         table,
         multiout,
+        letvalues,
     })
 }
 
@@ -1410,6 +1467,72 @@ fn arg_kinds(creation: &[CreationType], args: &[Arg]) -> Vec<bool> {
         args.len().min(creation.len())
     };
     args[..n].iter().map(|a| matches!(a, Arg::Sym(_))).collect()
+}
+
+/// `1, 2`: the values of a `letvalues` entry, as a refusal names them (`1 or 2`).
+fn values_text(values: &[f64]) -> String {
+    let v: Vec<String> = values.iter().map(|x| x.to_string()).collect();
+    match v.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {}", rest.join(", "), last),
+        _ => v.join(""),
+    }
+}
+
+/// `arg0=1,2 arg1=1,2`: the `letvalues` line as the descriptor writes it.
+fn letvalues_text(lv: &[LetValues]) -> String {
+    let e: Vec<String> = lv
+        .iter()
+        .map(|l| {
+            let v: Vec<String> = l.values.iter().map(|x| x.to_string()).collect();
+            format!("arg{}={}", l.arg, v.join(","))
+        })
+        .collect();
+    e.join(" ")
+}
+
+/// Parse the `letvalues` value: `arg<i>=<v>[,<v>...]` entries, ascending by `i`, each a creation atom the constructor
+/// is handed as a float (any of an `A_GIMME` constructor's, else an `A_FLOAT` / `A_DEFFLOAT` type's) and one or more
+/// distinct finite values.
+fn parse_letvalues(v: &str, creation: &[CreationType]) -> Result<Vec<LetValues>, String> {
+    let mut out: Vec<LetValues> = Vec::new();
+    for e in v.split_whitespace() {
+        let bad = || format!("`{}` is not `arg<i>=<v>[,<v>...]`", e);
+        let (lhs, vals) = e.split_once('=').ok_or_else(bad)?;
+        let arg = lhs
+            .strip_prefix("arg")
+            .filter(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|k| k.parse::<usize>().ok())
+            .ok_or_else(bad)?;
+        if out.last().is_some_and(|l| l.arg >= arg) {
+            return Err(format!(
+                "`{}`: the entries are not ascending by argument, or one is listed twice",
+                e
+            ));
+        }
+        if creation != [CreationType::Gimme] && !creation.get(arg).is_some_and(|t| t.is_float()) {
+            return Err(format!(
+                "`{}`: creation argument {} is not a float the constructor is handed",
+                e, arg
+            ));
+        }
+        let mut values = Vec::new();
+        for x in vals.split(',') {
+            let x = x
+                .parse::<f64>()
+                .ok()
+                .filter(|x| x.is_finite())
+                .ok_or_else(|| format!("`{}`: `{}` is not a number", e, x))?;
+            if values.contains(&x) {
+                return Err(format!("`{}`: the value {} is listed twice", e, x));
+            }
+            values.push(x);
+        }
+        out.push(LetValues { arg, values });
+    }
+    if out.is_empty() {
+        return Err("no `arg<i>=<v>[,<v>...]` entry".to_string());
+    }
+    Ok(out)
 }
 
 /// `in c c out c:list2`: lets as a `variadic table` row writes them (a selector unescaped).

@@ -2023,6 +2023,43 @@ fn a_multichannel_shape_of_a_multiout_class_is_refused_naming_it() {
     }
 }
 
+/// A creation value outside a `letvalues` entry (`[pfxlets~ 2]`, the shape of ELSE's `xfade~ 2`) is refused naming the
+/// class, the argument, the value and the line, in both pd modes, reached or not; a listed value and none build.
+#[test]
+fn a_creation_value_outside_a_letvalues_entry_is_refused_on_every_route() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for bx in ["pfxlets~", "pfxlets~ 1", "pfxlets~ 1 0.3 2"] {
+            let p = pt(&multi_rig(bx, false, None), mode);
+            assert_eq!(
+                ext_boxes(&p)
+                    .unwrap_or_else(|e| panic!("{}: {}", bx, e))
+                    .len(),
+                1
+            );
+        }
+        for (bx, want) in [
+            ("pfxlets~ 2", "`pfxlets~ 2` has creation argument 0 of 2"),
+            (
+                "pfxlets~ 1 0.3 3",
+                "`pfxlets~ 1 0.3 3` has creation argument 2 of 3",
+            ),
+        ] {
+            let p = pt(&multi_rig(bx, false, None), mode);
+            let e = ext_boxes(&p).expect_err(bx);
+            assert!(
+                e.contains(&format!("`pfxlets~` (node 1): {}", want))
+                    && e.contains("its descriptor's `letvalues` line (`arg0=1 arg2=1,2`)"),
+                "{}: {}",
+                bx,
+                e
+            );
+            // the run-time queue's build refuses it too
+            let e = refusal(&pt(&multi_rig(bx, false, Some("bang")), mode));
+            assert!(e.contains(want), "{}: {}", bx, e);
+        }
+    }
+}
+
 /// `pfxmulti~`'s descriptor as `pfxvalmc~`, whose `multiout` line has only value entries (a creation atom's, the `set`
 /// method's first atom's: the shape of ELSE's `repeat~ 4` and `white~`'s `ch 2`), registered from a directory of its own.
 fn value_multi_class() -> &'static str {
