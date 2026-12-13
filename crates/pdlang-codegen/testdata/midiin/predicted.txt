@@ -19,12 +19,12 @@
 #      test-bendin, test-bendin-channel, test-ctlin, test-ctlin-controller, test-ctlin-controller-channel,
 #      test-midiin, test-notein, test-notein-channel, test-pgmin, test-pgmin-channel, test-polytouchin,
 #      test-polytouchin-channel, test-touchin, test-touchin-channel.
-#    (render-emit-mul: the render ABI has no host input, so the host receivers never fire there — D102's
+#    (render-emit-mul: the render ABI has no host input, so the host receivers never fire there — the
 #    reading for an un-driven receive — and the patch compiles.)
 #    tests/pd/midi_out/** (14 files with notein / ctlin / ... -> noteout / ctlout / ...): NO rc change —
 #    the MIDI output objects stay unlowered (still rc 15; the diagnostic text may name the run-time queue's
 #    refusal of `noteout`, these files are in no corpus list).
 #    Every other hvcc tests/pd/** file: no rc change.
 # 3. sweep-err: every existing row unchanged; new rows only for new refusal shapes.
-# 4. ctlvec-pdlang: unchanged, bad = 0 (no control vector holds a MIDI input object; D102 host-less rows
+# 4. ctlvec-pdlang: unchanged, bad = 0 (no control vector holds a MIDI input object; the host-less rows
 #    untouched).
