@@ -288,8 +288,8 @@ exactly, so it does not drift and meets the bar like every other deviation: ever
 FascinationMachine row is libpd mode's number in pdlang mode (its row below); the deviation lists hold no `osc-1word`
 line.
 
-In source the modes are one value, `pdparse::CompatMode`. Every Pd rule asks `CompatMode::follows_pd()` (true in `libpd` and
-`pdlang`). The deviations are ONE table, `pdparse::PDLANG_DEVIATIONS` (a `const` slice of `Deviation { name, kernel }`), and the
+In source the modes are one value, `CompatMode` (`crates/pdlang-front/src/compat.rs`, re-exported as `pdparse::CompatMode`). A Pd rule asks `CompatMode::follows_pd()` (true in `libpd` and
+`pdlang`) or its question in `CompatMode::rules()` (`ModeRules`, `docs/DESIGN-mode-rules.md`). The deviations are ONE table, `compat::PDLANG_DEVIATIONS` (a `const` slice of `Deviation { name, kernel }`), and the
 lowering of a deviating kernel asks `compat.deviates("<name>")`, which is true only in `pdlang` mode and only for a listed
 name. Adding a deviation is one table entry, the `deviates` branch at its kernel, and one row below, in the same change.
 
