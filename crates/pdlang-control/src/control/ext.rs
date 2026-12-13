@@ -266,7 +266,17 @@ pub struct MultiOut {
     /// `m:<selector>=<n>`: a message of that method carrying more than `n` atoms makes the output multichannel, from the
     /// next `dsp` on (the class asks for one with `canvas_update_dsp`), in the order of the line.
     pub methods: Vec<(String, usize)>,
+    /// `arg<i>=<n>`: a creation atom `i` whose value is above `n` makes the output multichannel (`repeat~ 4`: Pd's
+    /// channel count is the value, truncated), in the order of the line.
+    pub arg_values: Vec<(usize, usize)>,
+    /// `v:<selector>=<n>`: a message of that method whose first atom's value is above `n` makes the output multichannel
+    /// from the next `dsp` on (`white~`'s `ch 2`), in the order of the line.
+    pub values: Vec<(String, usize)>,
 }
+
+/// A message atom as the compiler knows it when it checks a `multiout` value entry: its value at compile time, or
+/// `None` for one only the running patch knows (a `$1` of a counter's float).
+pub type AtomValue = Option<f32>;
 
 /// How many messages one call of a method sends from one outlet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -589,56 +599,103 @@ impl ExtClass {
     }
 
     /// The refusal of an instance whose creation atoms make Pd's output multichannel (the `multiout` line's `args=<n>`:
-    /// more than `n` floats), `signal_into(k)` telling whether a signal reaches its inlet `k`. Every float atom counts,
-    /// so a flag's value counts too (`ffdelay~ -size 100 10` is refused, though Pd's is one channel).
+    /// more than `n` floats; `arg<i>=<n>`: creation atom `i` a float above `n`), `signal_into(k)` telling whether a
+    /// signal reaches its inlet `k`. Every float atom counts, so a flag's value counts too (`ffdelay~ -size 100 10` is
+    /// refused, though Pd's is one channel), and a value is compared before Pd truncates it (`repeat~ 1.5` is refused,
+    /// though Pd's is one channel).
     pub fn multiout_args_refusal(
         &self,
         args: &[Arg],
         signal_into: &dyn Fn(usize) -> bool,
     ) -> Option<String> {
         let mo = self.multiout.as_ref()?;
-        let most = mo.args?;
-        let floats = args.iter().filter(|a| matches!(a, Arg::Num(_))).count();
-        if floats <= most || mo.unconnected.is_some_and(signal_into) {
+        if mo.unconnected.is_some_and(signal_into) {
             return None;
         }
+        let floats = args.iter().filter(|a| matches!(a, Arg::Num(_))).count();
+        if let Some(most) = mo.args.filter(|&most| floats > most) {
+            return Some(format!(
+                "`{}` has {} float creation arguments: Pd's `dsp` makes the output of `{}` multichannel for more than \
+                 {}{} (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered in \
+                 libpd / pdlang mode",
+                self.call(args),
+                floats,
+                self.name,
+                most,
+                self.multiout_cond(mo)
+            ));
+        }
+        let (i, x, most) = mo
+            .arg_values
+            .iter()
+            .find_map(|&(i, most)| match args.get(i) {
+                Some(Arg::Num(x)) if *x > most as f64 => Some((i, *x, most)),
+                _ => None,
+            })?;
         Some(format!(
-            "`{}` has {} float creation arguments: Pd's `dsp` makes the output of `{}` multichannel for more than {}{} \
-             (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered in libpd / \
-             pdlang mode",
+            "`{}` has creation argument {} of {}: Pd's `dsp` makes the output of `{}` multichannel for a value above \
+             {}{} (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered in \
+             libpd / pdlang mode",
             self.call(args),
-            floats,
+            i,
+            x,
             self.name,
             most,
             self.multiout_cond(mo)
         ))
     }
 
-    /// The refusal of a `sel` message of `atoms` atoms into an instance with these creation atoms when it makes Pd's
-    /// output multichannel (the `multiout` line's `m:<sel>=<n>`: more than `n` atoms), `signal_into` as in
-    /// [`ExtClass::multiout_args_refusal`].
+    /// The refusal of a `sel` message of the atoms `atoms` into an instance with these creation atoms when it makes Pd's
+    /// output multichannel (the `multiout` line's `m:<sel>=<n>`: more than `n` atoms; `v:<sel>=<n>`: a first atom above
+    /// `n`, or one whose value only the running patch knows), `signal_into` as in [`ExtClass::multiout_args_refusal`].
     pub fn multiout_msg_refusal(
         &self,
         sel: &str,
-        atoms: usize,
+        atoms: &[AtomValue],
         args: &[Arg],
         signal_into: &dyn Fn(usize) -> bool,
     ) -> Option<String> {
         let mo = self.multiout.as_ref()?;
-        let most = mo.methods.iter().find(|(s, _)| s == sel)?.1;
-        if atoms <= most || mo.unconnected.is_some_and(signal_into) {
+        if mo.unconnected.is_some_and(signal_into) {
             return None;
         }
+        let tail = |most: usize| {
+            format!(
+                "{}{} (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered \
+                 in libpd / pdlang mode",
+                most,
+                self.multiout_cond(mo)
+            )
+        };
+        if let Some(&(_, most)) = mo
+            .methods
+            .iter()
+            .find(|(s, most)| s == sel && atoms.len() > *most)
+        {
+            return Some(format!(
+                "a `{}` message of {} atoms into `{}`: Pd's `dsp` makes the output of `{}` multichannel after one of \
+                 more than {}",
+                sel,
+                atoms.len(),
+                self.call(args),
+                self.name,
+                tail(most)
+            ));
+        }
+        let most = mo.values.iter().find(|(s, _)| s == sel)?.1;
+        let first = match atoms.first()? {
+            Some(x) if f64::from(*x) > most as f64 => format!("of first atom {}", x),
+            Some(_) => return None,
+            None => "whose first atom is a run-time value pdlang does not bound".to_string(),
+        };
         Some(format!(
-            "a `{}` message of {} atoms into `{}`: Pd's `dsp` makes the output of `{}` multichannel after one of more \
-             than {}{} (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered \
-             in libpd / pdlang mode",
+            "a `{}` message {} into `{}`: Pd's `dsp` makes the output of `{}` multichannel after one whose first atom \
+             is above {}",
             sel,
-            atoms,
+            first,
             self.call(args),
             self.name,
-            most,
-            self.multiout_cond(mo)
+            tail(most)
         ))
     }
 
@@ -1206,8 +1263,9 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
 }
 
 /// Parse the `multiout` value: `unconnected=<k>` (at most once, first: a signal inlet of the class), `args=<n>` (at most
-/// once) and `m:<selector>=<n>` entries (a method of the class each, listed once), at least one of the last two; a class
-/// with no signal outlet has no channels to count.
+/// once), `arg<i>=<n>` entries (a creation atom each, listed once), and `m:<selector>=<n>` and `v:<selector>=<n>` entries
+/// (a method of the class each, listed once per form), at least one but `unconnected`; a class with no signal outlet
+/// has no channels to count.
 fn parse_multiout(
     v: &str,
     inlets: &[Let],
@@ -1221,17 +1279,28 @@ fn parse_multiout(
         n.parse::<usize>()
             .map_err(|_| format!("`{}`: `{}` is not a non-negative integer", e, n))
     };
+    let forms =
+        "`unconnected=<k>`, `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or `v:<selector>=<n>`";
+    let method = |e: &str, sel: &str, listed: &[(String, usize)]| {
+        let sel = unescape_selector(sel).map_err(|why| format!("`{}`: {}", e, why))?;
+        if !methods.contains(&sel) || listed.iter().any(|(s, _)| *s == sel) {
+            return Err(format!(
+                "`{}`: `{}` is not a method of the class, or is listed twice",
+                e, sel
+            ));
+        }
+        Ok(sel)
+    };
     let mut mo = MultiOut {
         unconnected: None,
         args: None,
         methods: Vec::new(),
+        arg_values: Vec::new(),
+        values: Vec::new(),
     };
     for (i, e) in v.split_whitespace().enumerate() {
         let Some((lhs, n)) = e.rsplit_once('=') else {
-            return Err(format!(
-                "`{}` is not `unconnected=<k>`, `args=<n>` or `m:<selector>=<n>`",
-                e
-            ));
+            return Err(format!("`{}` is not {}", e, forms));
         };
         if lhs == "unconnected" {
             let k = count(e, n)?;
@@ -1248,23 +1317,33 @@ fn parse_multiout(
             }
             mo.args = Some(count(e, n)?);
         } else if let Some(sel) = lhs.strip_prefix("m:") {
-            let sel = unescape_selector(sel).map_err(|why| format!("`{}`: {}", e, why))?;
-            if !methods.contains(&sel) || mo.methods.iter().any(|(s, _)| *s == sel) {
-                return Err(format!(
-                    "`{}`: `{}` is not a method of the class, or is listed twice",
-                    e, sel
-                ));
-            }
+            let sel = method(e, sel, &mo.methods)?;
             mo.methods.push((sel, count(e, n)?));
+        } else if let Some(sel) = lhs.strip_prefix("v:") {
+            let sel = method(e, sel, &mo.values)?;
+            mo.values.push((sel, count(e, n)?));
+        } else if let Some(k) = lhs
+            .strip_prefix("arg")
+            .filter(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
+        {
+            let k = count(e, k)?;
+            if mo.arg_values.iter().any(|(a, _)| *a == k) {
+                return Err(format!("`{}`: `arg{}` given twice", e, k));
+            }
+            mo.arg_values.push((k, count(e, n)?));
         } else {
-            return Err(format!(
-                "`{}` is not `unconnected=<k>`, `args=<n>` or `m:<selector>=<n>`",
-                e
-            ));
+            return Err(format!("`{}` is not {}", e, forms));
         }
     }
-    if mo.args.is_none() && mo.methods.is_empty() {
-        return Err("no `args=<n>` or `m:<selector>=<n>` entry".to_string());
+    if mo.args.is_none()
+        && mo.methods.is_empty()
+        && mo.arg_values.is_empty()
+        && mo.values.is_empty()
+    {
+        return Err(
+            "no `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or `v:<selector>=<n>` entry"
+                .to_string(),
+        );
     }
     Ok(mo)
 }
