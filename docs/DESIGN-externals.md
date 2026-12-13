@@ -703,9 +703,18 @@ counts, so a flag's value does too: `ffdelay~ -size 100 10` is refused though Pd
 bring the count back to one afterwards (a float into `ffdelay~`'s right inlet, a one-atom `time`) does not lift the
 refusal. The reader refuses an inlet that is not a signal one, a selector that is not a method or is listed twice, a line
 with no `args` or `m:` entry and the line on a class with no signal outlet. The generator probes only the classes the
-manifest lists: a probe of every ELSE class found 59 more whose output a list of two or more floats into a method
-(`bandpass~`'s `freq 1 2`) or their creation arguments (`get~`, `mtx.mc~`, `op~`) make multichannel, which the manifest
-does not list yet.
+manifest lists; ELSE's lists every class a probe of all of them showed multichannel for two or more float atoms, 60 in
+all: the oscillators and noises whose `list` sets one frequency per channel (`saw~`, `sine~`, `lfnoise~`, the seven
+`bl.*`, `gendyn~`, ... 40 classes: `unconnected=0 m:list=1`, a signal into the left inlet giving Pd's output that
+signal's one channel), `formant~`, `paf~` and `vosim~` (`m:list=1` with `m:cf=1`, and `m:bw=1` for the first two), the
+filters whose `freq`, `reson`, `slope`, `db`, `attack` or `decay` list sets one coefficient per channel (`bandpass~`,
+`lowshelf~`, `formlet~`, ... 12 classes: `m:freq=1 m:reson=1` and the like), `tempo~` (`m:tempo=1 m:set=1 m:swing=1`),
+`get~` (`args=1 m:list=1`), `mtx.mc~` (`args=1`), `op~` (`unconnected=1 args=1`) and `ffdelay~`. The line counts atoms,
+never their value, so a shape whose channel count is one float's value compiles with one channel where Pd's has more:
+`ch <n>` into `white~`, `pink~`, `brown~`, `lfnoise~` and 10 more noises, `n <n>` into `group~`, `xgate.mc~` and
+`xselect.mc~`, `outs <n>` into `mtx.mc~`, a float into `repeat~` (the same probe with one float of 2 and of 4;
+pdlang-else's `docs/INVENTORY.md` names each class). Every float counts the other way too: `mtx.mc~ 2 1` (two inputs,
+one output) is refused though Pd's output has one channel.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
