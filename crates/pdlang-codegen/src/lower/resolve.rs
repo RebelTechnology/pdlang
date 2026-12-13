@@ -11,7 +11,7 @@ use super::{
     SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
-use pdlang_front::compat::{ExprDialect, GraphRules, HostRules, OrderRules};
+use pdlang_front::compat::{ExprDialect, FasterKernel, GraphRules, HostRules, Kernels, OrderRules};
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -210,7 +210,7 @@ fn resolve_fanin(
     }
     // A pd-mode `tabread~` / `tabread4~` re-targeted by a constant `set` (a message box wired to
     // its inlet 0, `pd_sigset_box`; the run-time queue's) takes only its signal connections as the index.
-    if patch.compat.follows_pd()
+    if patch.compat.rules().kernels() == Kernels::Pd
         && patch
             .node(dst_node)
             .map(|n| {
@@ -1414,8 +1414,8 @@ fn resolve_binop(
             )?;
             // The pd modes: libpd's own compare-and-select (`Signal::PdMax`), not hvcc's `fmaxf`; pdlang mode marks it
             // `nnan nsz` (`minmax-nm`).
-            if patch.compat.follows_pd() {
-                let nm = patch.compat.deviates("minmax-nm");
+            if patch.compat.rules().kernels() == Kernels::Pd {
+                let nm = patch.compat.rules().faster_kernel(FasterKernel::MinmaxNm);
                 let cell = pd_scalar_right(src);
                 return Ok(Signal::PdMax(
                     node_key(src.index),
@@ -1449,8 +1449,8 @@ fn resolve_binop(
                 noises_order,
                 srp,
             )?;
-            if patch.compat.follows_pd() {
-                let nm = patch.compat.deviates("minmax-nm");
+            if patch.compat.rules().kernels() == Kernels::Pd {
+                let nm = patch.compat.rules().faster_kernel(FasterKernel::MinmaxNm);
                 let cell = pd_scalar_right(src);
                 return Ok(Signal::PdMin(
                     node_key(src.index),
@@ -1487,7 +1487,7 @@ fn resolve_binop(
                 srp,
             )?;
             // libpd / pdlang mode computes Pd's guarded `pow~` (`Signal::PdPow`); hvcc mode keeps hvcc's unguarded `powf`.
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().kernels() == Kernels::Pd {
                 Ok(Signal::PdPow(node_key(src.index), Rc::new(left), right))
             } else {
                 Ok(Signal::Pow(node_key(src.index), Rc::new(left), right))
@@ -2472,7 +2472,7 @@ fn resolve_range(
                 };
                 let l = operand(0, lo)?;
                 let h = operand(1, hi)?;
-                let nm = patch.compat.deviates("minmax-nm");
+                let nm = patch.compat.rules().faster_kernel(FasterKernel::MinmaxNm);
                 return Ok(Signal::PdClip(
                     node_key(src.index),
                     Rc::new(input),
@@ -2623,7 +2623,7 @@ fn resolve_simple_filter(
             // (`cVar_init_f(.., <fc>f)`), so round through f32.
             // Under -fcompat=libpd / pdlang, Pd's own lop~ (`FilterKind::PdLop`): its
             // cutoff is the A_DEFFLOAT creation arg, default 0 (d_filter.c:155-163, 237-238).
-            let pd = patch.compat.follows_pd();
+            let pd = patch.compat.rules().kernels() == Kernels::Pd;
             let fc = match src.args.first() {
                 None if pd => 0.0f32,
                 None => 22050.0f32,
@@ -2711,7 +2711,7 @@ fn resolve_simple_filter(
                 noises_order,
                 srp,
             )?;
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().kernels() == Kernels::Pd {
                 // Under -fcompat=libpd / pdlang, Pd's own hip~ (`FilterKind::PdHip`), one
                 // kernel on the input (eval.rs `Signal::HipGain`); the cutoff default is 0 as in hvcc.
                 let slot = match lops_order.iter().position(|(ni, _, _)| *ni == src.index) {
@@ -2778,7 +2778,7 @@ fn resolve_simple_filter(
                 return Ok(s);
             }
             // In libpd / pdlang mode bp~ is Pd's own sigbp (`FilterKind::PdBp`, Pd's creation defaults).
-            let pd = patch.compat.follows_pd();
+            let pd = patch.compat.rules().kernels() == Kernels::Pd;
             let (fc, _q) = bp_args_mode(src, pd)?;
             // Inlet 0 with NO connection (e.g. a dropped control message): the heavy
             // biquad's inlet 0 reads the ZERO buffer (F19 F21 F22), so the kernel runs on x = 0.
@@ -2880,7 +2880,7 @@ fn resolve_math(
                 noises_order,
                 srp,
             )?;
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().kernels() == Kernels::Pd {
                 // libpd / pdlang mode is vanilla Pd's d_math.c perform
                 // routine, one `UnOp` (`kernels::pd_acoustic_f32`).
                 let op = match src.name.as_str() {
@@ -2943,7 +2943,7 @@ fn resolve_math(
                     srp,
                 )?
             };
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().kernels() == Kernels::Pd {
                 // libpd / pdlang mode is vanilla Pd's d_math.c perform
                 // routine, one `UnOp` (`kernels::pd_acoustic_f32`).
                 let op = match src.name.as_str() {
@@ -3090,7 +3090,7 @@ fn resolve_math(
             )?;
             // pd modes: both names are Pd's masked double `f<=0 ? 0 : 1./sqrt(f)`
             // (`RSqrtPd`). hvcc mode: `rsqrt~` masked, `q8_rsqrt~` unmasked.
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().kernels() == Kernels::Pd {
                 Ok(Signal::RSqrtPd(node_key(src.index), Rc::new(input)))
             } else if src.name == "rsqrt~" {
                 Ok(Signal::RSqrtPos(node_key(src.index), Rc::new(input)))
@@ -3228,7 +3228,7 @@ fn resolve_real_filter(
             noises_order,
             srp,
         )?))
-    } else if patch.compat.follows_pd() {
+    } else if patch.compat.rules().kernels() == Kernels::Pd {
         // Under -fcompat=libpd / pdlang, Pd's sigrpole_new / sigrzero_new /
         // sigrzero_rev_new (d_filter.c) `pd_float` the A_DEFFLOAT creation arg (default 0) into the
         // coefficient signal inlet's scalar, used while inlet 1 has no signal connection (a connected
@@ -3321,7 +3321,7 @@ fn resolve_biquad(
             src.index, edge.src_outlet
         ));
     }
-    biquad_args_mode(src, patch.compat.follows_pd())?;
+    biquad_args_mode(src, patch.compat.rules().kernels() == Kernels::Pd)?;
     let input = resolve_signal(
         patch,
         src.index,
@@ -3336,7 +3336,7 @@ fn resolve_biquad(
         Some(i) => i,
         None => {
             // Pd's own kernel in libpd / pdlang mode.
-            let kind = if patch.compat.follows_pd() {
+            let kind = if patch.compat.rules().kernels() == Kernels::Pd {
                 FilterKind::PdBiquad
             } else {
                 FilterKind::BiquadArgs
@@ -3389,7 +3389,7 @@ fn resolve_complex_filter(
             src.name, src.index, edge.src_outlet, src.name
         ));
     }
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().kernels() == Kernels::Pd;
     // Pd's own kernels in libpd / pdlang mode (sigcpole_perform with its
     // block-end flush, sigczero_perform, sigczero_rev_perform).
     let kind = match (src.name.as_str(), pd) {
@@ -3405,7 +3405,7 @@ fn resolve_complex_filter(
     // connection: inlet 0 x_f (0), inlet 1 0, inlets 2 / 3 the A_DEFFLOAT args re / im (default 0, a t_float
     // from Pd's `atof`). Each unconnected inlet is that scalar as a `Signal::Sig`.
     let mut pd_scalars = [0.0f32; 4];
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().kernels() == Kernels::Pd {
         for (j, a) in src.args.iter().take(2).enumerate() {
             pd_scalars[2 + j] = a.as_num().ok_or_else(|| {
                 format!(
@@ -3571,7 +3571,7 @@ fn resolve_vcf(
         noises_order,
         srp,
     )?;
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().kernels() == Kernels::Pd {
         // Under -fcompat=libpd / pdlang, Pd 0.56-5's own vcf~ (d_osc.h:131-192,
         // `FilterKind::PdVcf`): no centre clamp but `cf < 0 -> 0`, Pd's cosine table, Pd's q rule. Its q
         // is the creation q (`VcfCoef(slot, 0)`, unclamped) or, queue-driven, the q sigvcf_ft1 stored.

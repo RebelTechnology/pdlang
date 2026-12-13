@@ -1,7 +1,8 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 8 of section 4 (the table, atom reading, expr dialect, control
-arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape and the host interface). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 9 of section 4 (the table, atom reading, expr dialect, control
+arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface and the DSP
+kernel). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -111,14 +112,16 @@ hvcc's tables (`@hv_table`, its splicing and reader order)? libpd and pdlang: Pd
 `lower/build.rs:971` (`tabsend~` stores). Most: `control/build_queue.rs` 8, `lower/eval/tabsig.rs` 7,
 `control/prims.rs` 6, `lower/build.rs` 5.
 
-### 2.6 DSP kernel — `kernel(name)` (35)
+### 2.6 DSP kernel — `kernels()` and `faster_kernel(k)` (35)
 
 Question: which kernel computes this signal object? libpd: Pd's (`src/d_*.c`); pdlang: Pd's, except the faster
 kernels `PDLANG_DEVIATIONS` lists (`osc-1word`, `vd-float`, `fft-float`, `minmax-nm`; docs/DESIGN-compat.md); hvcc:
-hvcc's. The 6 `deviates(...)` sites but `sample-clock` are here. The table should take `PDLANG_DEVIATIONS` in: the
-answer for pdlang mode is libpd's kernel unless the table names a deviation for it. Examples: `lower/build.rs:2434`
+hvcc's. The 6 `deviates(...)` sites but `sample-clock` are here. Built as two methods: `kernels()` (`Kernels::Pd` in
+the pd modes, `Kernels::Hvcc` in hvcc mode) and `faster_kernel(k)` over `FasterKernel` (one variant per kernel
+deviation, each giving its table name), true in pdlang mode only: the answer for pdlang mode is libpd's kernel unless
+the site asks for a faster one. Examples: `lower/build.rs:2434`
 (Pd's `noise~`), `lower/build.rs:3283` (`biquad~`'s coefficients), `lower/resolve.rs:1414` (`max~` with `minmax-nm`).
-Most: `lower/resolve.rs` 18, `lower/build.rs` 8. `Precision::single_in` (`pdlang-front/src/pdparse.rs:271`, binary32
+Most: `lower/resolve.rs` 18, `lower/build.rs` 8. `Precision::single_in` (`pdlang-front/src/compat.rs`, binary32
 where Pd computes in double, the pd modes only) is counted here.
 
 ### 2.7 Host interface — `host_rules()` (34)
@@ -262,8 +265,8 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `control/sim.rs` `list_store_send_timed`, and `control/timed.rs` `timed_ms_ok_m`, `pd_pipe`,
    `pd_flush_newest_first`, `tschedule`, `timed_send` (2, one the `let pdm` binding) and `explore_timed_at` (the
    `let pdm` binding). The `pd` / `sclock` fields and `line_words` / `pd_pipe_symbol_delay`'s `pd: bool` keep their
-   type. `deviates("sample-clock")` is left only in `compat.rs`'s tests; the deviation's table entry stays until
-   step 9.
+   type. `deviates("sample-clock")` is left only in `compat.rs`'s tests; the deviation's table entry stays, a
+   name of the table step 9 keeps.
 7. **DSP graph shape** (33): with `lower/resolve.rs` `resolve_sig_let`'s three sites (section 2.9). Built:
    `graph_rules()` answers `GraphRules::Pd` (libpd, pdlang: Pd's reading of the graph, a reblocked canvas its own
    unit, a signal object's control outlet carrying messages, the boxes that never fire dropped) or
@@ -291,8 +294,23 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `embed_reads_used` and `host_reads`, `control/timed.rs` `timed_send`, and the driver's `mod.rs`
    `modes_that_build` and `compile`, `opts.rs` `parse` (2, through one binding) and `lib.rs` `host_gui_mode_check`.
    `adc_channels_mode`'s, `midi_lib`'s and `pd_ctlin_zero`'s `pd: bool` and the `HostCfg` fields keep their type.
-9. **DSP kernel** (35): takes in `PDLANG_DEVIATIONS` and `deviates(...)`; after it, `deviates` has no caller left
-   outside the table.
+9. **DSP kernel** (36: the 35 and `resolve_math`'s `rsqrt~` site, written after the count): takes in the kernel
+   deviations of `PDLANG_DEVIATIONS`. Built: `kernels()` answers `Kernels::Pd` (libpd, pdlang: Pd's `src/d_*.c`
+   kernels) or `Kernels::Hvcc` (hvcc's), and `faster_kernel(k)`, over `FasterKernel::Osc1Word`, `VdFloat`, `FftFloat`
+   and `MinmaxNm` (each variant's `name()` its deviation name), answers true in pdlang mode only. `PDLANG_DEVIATIONS`
+   stays the table of names (docs/DESIGN-compat.md and the pdref gate's deviations file read them); a unit test pins
+   `faster_kernel(k)` to `deviates(k.name())` in every mode and every table name to a variant's or `sample-clock`
+   (answered by `clock()`), so the table, the enum and the clock cannot drift apart. `kernels()`'s askers:
+   `lower/build.rs` `pd_div_scalar_nodes`, `bgm_noise_inits` (the `let pd_noise` binding), `bgm_osc_steps` (3),
+   `bgm_filt_user` and `bgm_queue_cells`, `lower/delay.rs` `build_hv_mode` and `build_writers`, `lower/filters.rs`
+   `resolve_hv_sym_filter`, `lower/resolve.rs` `resolve_fanin`, `resolve_binop` (3), `resolve_simple_filter` (3, two
+   the `let pd` bindings), `resolve_math` (3, the third `rsqrt~`), `resolve_real_filter`, `resolve_biquad` (2),
+   `resolve_complex_filter` (2, one the `let pd` binding) and `resolve_vcf`, `control/build_queue.rs`
+   `bq_filter_cells` (the `let pd` binding) and `bq_coef_cells`, `control/sim.rs` `emit`, and `Precision::single_in`.
+   `faster_kernel(k)`'s: `lower/build.rs` `bgm_osc_steps` (`Osc1Word`), `lower/delay.rs` `build_vds` (`VdFloat`),
+   `lower/unit.rs` `build_plan` (`FftFloat`) and `lower/resolve.rs` `resolve_binop` (2) and `resolve_range`
+   (`MinmaxNm`, the `let nm` bindings). `biquad_args_mode`'s and `bp_args_mode`'s `pd: bool` keep their type. After
+   it, `deviates` has no caller left outside `compat.rs` but the tests.
 10. **Arrays and tables** (40).
 11. **Control route** (42).
 12. **A message into a signal object's inlet** (43).
@@ -307,6 +325,7 @@ tests keep `CompatMode` values (section 3), which is what they should name.
 
 In O17's base module, `crates/pdlang-front/src/compat.rs`, not in `pdparse.rs`: `ModeRules` (one constant per mode,
 `ModeRules::HVCC` / `LIBPD` / `PDLANG`, picked by `CompatMode::rules()`) sits beside `CompatMode`, `Precision`
-(whose `single_in` asks the kernel question), `Deviation` and `PDLANG_DEVIATIONS`; `pdparse` re-exports
+(whose `single_in` asks `kernels()`), `Kernels`, `FasterKernel` (the kernel questions' answers), `Deviation` and
+`PDLANG_DEVIATIONS`; `pdparse` re-exports
 `CompatMode` and `Precision`, so their `pdparse::` paths stay. The table is a question every layer asks (the front
 end 4 sites, `control` most of them, `lower` the kernels), while `pdparse.rs` is the parser.

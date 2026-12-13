@@ -26,7 +26,7 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
-use pdlang_front::compat::{ArithRules, Clock, GraphRules, HostRules, OrderRules};
+use pdlang_front::compat::{ArithRules, Clock, GraphRules, HostRules, Kernels, OrderRules};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -2014,7 +2014,7 @@ fn bq_filter_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
         // creation arg (default 1, `@hv_arg $2 q float 1`) through `[max 0.001]`. In libpd / pdlang mode
         // Pd's bp~ reads only the stored centre frequency (cell 3; sigbp_new's A_DEFFLOAT default 0) and the
         // lowering keeps the creation q.
-        let pd = p.compat.follows_pd();
+        let pd = p.compat.rules().kernels() == Kernels::Pd;
         let q = match n.args.get(1) {
             None if pd => 0.0f32,
             None => 1.0f32,
@@ -2085,7 +2085,7 @@ fn bq_coef_cells(sim: &mut QSim, n: &Node) -> Result<bool, String> {
         };
         // Under -fcompat=libpd / pdlang cell 0 is Pd's `c_q` (the creation q,
         // unclamped, d_osc.c:308-321); lower's PdVcf kernel derives qinv / ampcorrect from it.
-        let v = if p.compat.follows_pd() {
+        let v = if p.compat.rules().kernels() == Kernels::Pd {
             [q, 0.0, 0.0]
         } else {
             vcf_q_values(q)

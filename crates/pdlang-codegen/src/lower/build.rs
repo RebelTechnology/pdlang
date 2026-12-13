@@ -22,7 +22,7 @@ use crate::compile::{Abi, BuildSettings};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
-use pdlang_front::compat::{GraphRules, HostRules, OrderRules, RefusalText};
+use pdlang_front::compat::{FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -634,7 +634,7 @@ pub(crate) fn build_planned_module<'ctx>(
 /// index in `desugared`. Empty in hvcc mode. [`eval::PD_DIV_SCALAR_MD`](super::eval::PD_DIV_SCALAR_MD) carries them to
 /// the lowering, since the passes clear the argument of one whose right inlet takes messages.
 pub(super) fn pd_div_scalar_nodes(original: &Patch, desugared: &Patch) -> Vec<usize> {
-    if !original.compat.follows_pd() {
+    if original.compat.rules().kernels() == Kernels::Hvcc {
         return Vec::new();
     }
     original
@@ -2432,7 +2432,7 @@ fn bgm_noise_inits(
     // CREATION order (d_osc.c:379-380 seeds from one counter per `noise_new`): the `#X obj` order
     // of the whole file, sub-patch contents where they appear. A flattened sub-patch puts its nodes
     // after its parent's, so the file position (`patch.nesting`) orders them when it is filled.
-    let pd_noise = patch.compat.follows_pd();
+    let pd_noise = patch.compat.rules().kernels() == Kernels::Pd;
     if pd_noise
         && !patch.nesting.is_empty()
         && all_noise.iter().all(|i| patch.nesting.contains_key(i))
@@ -2588,14 +2588,14 @@ fn bgm_osc_steps<'ctx>(
     let pd_slot: Vec<bool> = oscs_order
         .iter()
         .map(|(ni, _)| {
-            patch.compat.follows_pd()
+            patch.compat.rules().kernels() == Kernels::Pd
                 && patch
                     .node(*ni)
                     .map(|n| n.name == "phasor~" || n.name == "osc~")
                     .unwrap_or(false)
         })
         .collect();
-    if patch.compat.follows_pd()
+    if patch.compat.rules().kernels() == Kernels::Pd
         && patch
             .nodes
             .iter()
@@ -2652,7 +2652,7 @@ fn bgm_osc_steps<'ctx>(
         .enumerate()
         .map(|(i, (ni, freq))| {
             pd_osc[i]
-                && patch.compat.deviates("osc-1word")
+                && patch.compat.rules().faster_kernel(FasterKernel::Osc1Word)
                 && !patch
                     .edges
                     .iter()
@@ -2690,7 +2690,7 @@ fn bgm_osc_steps<'ctx>(
     }
     // libpd / pdlang mode: the filters whose left-inlet methods are lowered (`set`, `clear`, `reset`, `ft1`, `ft2`:
     // their carriers), for the kernels (eval.rs `PD_SIGMETH_MD`), added only when one exists.
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().kernels() == Kernels::Pd {
         for n in &patch.nodes {
             if n.kind != pdparse::NodeKind::Object {
                 continue;
@@ -3281,8 +3281,9 @@ fn bgm_filt_user<'ctx>(
                 .expect("biquad~ slot node exists (interned by resolve_signal)");
             // In pd modes a missing ff1 is 0, as Pd's
             // sigbiquad_list reads it with atom_getfloatarg; hvcc mode keeps 1.
-            let (b0, b1, b2, a1, a2) = biquad_args_mode(node, patch.compat.follows_pd())
-                .expect("biquad~ args validated by resolve_signal");
+            let (b0, b1, b2, a1, a2) =
+                biquad_args_mode(node, patch.compat.rules().kernels() == Kernels::Pd)
+                    .expect("biquad~ args validated by resolve_signal");
             // A PdBiquad slot keeps Pd's own fb1 / fb2 (the negation is exact).
             let (a1, a2) = if *kind == FilterKind::PdBiquad {
                 (-a1, -a2)
@@ -4661,7 +4662,7 @@ fn bgm_queue_cells<'ctx>(
             None => qr.line_words.push((*node, w)),
         }
     }
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().kernels() == Kernels::Pd {
         qr.zero_lines = patch
             .nodes
             .iter()
