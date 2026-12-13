@@ -1,8 +1,8 @@
 # Pd's value objects `f` / `float` (src/x_connective.c at f009fd8d) holding 0 at creation, in libpd and pdlang mode:
 # a selector the `float` class has no method for, into the left inlet of the user's own `[f]`, `[f 0]`, `[float]` or
 # `[float 0]`, is Pd's `float: no method for '<sel>'` post (src/m_class.c `pd_defaultanything`), and nothing is
-# stored, so the bang outputs 0. The cell pdlang makes of an unnamed value GUI keeps its refusal (a GUI has methods
-# `float` lacks). The `_q` rows run on the run-time queue from host bangs to `[r pin]`, the `_lb` rows on the static
+# stored, so the bang outputs 0. The cell pdlang makes of an unnamed value GUI takes the GUI class's methods instead
+# (tests/cases/guisel.mk). The `_q` rows run on the run-time queue from host bangs to `[r pin]`, the `_lb` rows on the static
 # loadbang schedule (an idle `[r pin]`). Each patch plays an `osc~` into the `dac~`; each row checks the audio and the
 # trace, posts included, vs libpd.
 
