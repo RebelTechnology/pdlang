@@ -100,14 +100,30 @@ fn kinds_follow_the_lets_clock_and_perform() {
     )
     .expect("validates");
     assert_eq!(ctl.kind(), Ok(ExtKind::Control));
-    // a clock and a signal outlet: not lowered
+    // a clock and only signal outlets: a unit, its clock fired from the queue (`ffdelay~`)
     let clocked =
         parse_descriptor(&LOOP_DESC.replace("clocks             0", "clocks             1"))
             .expect("validates");
-    assert!(clocked
+    assert_eq!(clocked.kind(), Ok(ExtKind::Unit));
+    // a clock with only message outlets: mixed
+    let clocked_msg = parse_descriptor(
+        &LOOP_DESC
+            .replace("clocks             0", "clocks             1")
+            .replace("outlets            s s", "outlets            c:bang"),
+    )
+    .expect("validates");
+    assert_eq!(clocked_msg.kind(), Ok(ExtKind::Mixed));
+    // a clock, a signal outlet and a message outlet: not lowered (`ramp~`)
+    let clocked_both = parse_descriptor(
+        &LOOP_DESC
+            .replace("clocks             0", "clocks             1")
+            .replace("outlets            s s", "outlets            s c:bang"),
+    )
+    .expect("validates");
+    assert!(clocked_both
         .kind()
         .unwrap_err()
-        .contains("has a clock and a signal outlet"));
+        .contains("has a clock, a signal outlet and a message outlet"));
     // sends from perform: not lowered
     let emits =
         parse_descriptor(&LOOP_DESC.replace("emits_from_perform no", "emits_from_perform yes"))
