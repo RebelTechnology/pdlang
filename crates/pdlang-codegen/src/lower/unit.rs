@@ -41,7 +41,7 @@ use super::{
     entry_alloca, Builder, Context, CtlRt, DelayRt, FilterInstance, FunctionValue, IntPredicate,
     IntValue, Module, OscInstance, Patch, PointerValue, Signal, StateAlloc, CTX_SLOT_BYTES,
 };
-use pdlang_front::compat::GraphRules;
+use pdlang_front::compat::{FasterKernel, GraphRules};
 use std::collections::{HashMap, HashSet};
 
 /// The Pd tick: a unit's vectors are this long.
@@ -473,12 +473,13 @@ pub(in crate::lower) fn build_plan(
     let has_framp = nodes
         .iter()
         .any(|&n| patch.node(n).is_some_and(|x| x.name == "framp~"));
-    let float =
-        if super::delay::single_precision() || (patch.compat.deviates("fft-float") && !has_framp) {
-            KernelFloat::F32
-        } else {
-            KernelFloat::F64
-        };
+    let float = if super::delay::single_precision()
+        || (patch.compat.rules().faster_kernel(FasterKernel::FftFloat) && !has_framp)
+    {
+        KernelFloat::F32
+    } else {
+        KernelFloat::F64
+    };
     let classes: Vec<Option<UnitClass>> = nodes
         .iter()
         .map(|&node| patch.node(node).and_then(|n| unit_class_at(patch, n)))

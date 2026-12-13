@@ -8,7 +8,7 @@ use super::{
     FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
 };
 use inkwell::values::PointerValue;
-use pdlang_front::compat::{GraphRules, OrderRules, RefusalText};
+use pdlang_front::compat::{FasterKernel, GraphRules, Kernels, OrderRules, RefusalText};
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -2127,7 +2127,7 @@ impl DelayPlan {
             // directly or a tick late (`tabsend_runs_first`). So where a signal path joins a delay-line object and a
             // table object, the data dependence orders them in the sample as Pd's sort does, and where none does,
             // neither can change a value the other reads within the tick (docs/DESIGN-delay.md section 12).
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().kernels() == Kernels::Pd {
                 return Ok(hv_mode);
             }
             let others: Vec<&pdparse::Node> = patch
@@ -2304,12 +2304,13 @@ impl DelayPlan {
                 "delwrite~" => {
                     // The pd modes make every table Pd's line (`build_delreads`), whatever `hv_mode` says of the
                     // order, so they take Pd's creation args too.
-                    let (name, wms) = if PD_DELAY_LOWERED && patch.compat.follows_pd() {
-                        pd_numeric_name(patch, n, false)?;
-                        delwrite_args_pd(n)?
-                    } else {
-                        delay_args(n)?
-                    };
+                    let (name, wms) =
+                        if PD_DELAY_LOWERED && patch.compat.rules().kernels() == Kernels::Pd {
+                            pd_numeric_name(patch, n, false)?;
+                            delwrite_args_pd(n)?
+                        } else {
+                            delay_args(n)?
+                        };
                     if let Some(t) = plan.tables.iter().find(|t| t.name == name) {
                         return Err(format!(
                             "delwrite~ (node {}) table `{}` is already written by delwrite~ \
@@ -2600,7 +2601,8 @@ impl DelayPlan {
                     writer_first: pd_writer_first(patch, plan.tables[table].writer, n.index)?,
                     written: false,
                     // `-fprecision=single` takes the binary32 kernel in libpd mode too.
-                    float: patch.compat.deviates("vd-float") || single_precision(),
+                    float: patch.compat.rules().faster_kernel(FasterKernel::VdFloat)
+                        || single_precision(),
                 })
             } else {
                 None

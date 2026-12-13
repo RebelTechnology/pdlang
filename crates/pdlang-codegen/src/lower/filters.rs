@@ -6,7 +6,7 @@ use super::{
     arg_f32, build_fp_binop_intrinsic, resolve_signal, BinRight, Builder, FilterKind, FloatValue,
     Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
 };
-use pdlang_front::compat::GraphRules;
+use pdlang_front::compat::{GraphRules, Kernels};
 use std::rc::Rc;
 
 /// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
@@ -62,7 +62,7 @@ pub(super) fn resolve_hv_sym_filter(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Option<Signal>, String> {
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().kernels() == Kernels::Pd {
         return Ok(None);
     }
     let Some(scale) = hv_sym_filter_scale(src) else {

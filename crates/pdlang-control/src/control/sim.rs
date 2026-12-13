@@ -23,7 +23,7 @@ use super::{
     PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL,
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, ExprDialect, HostRules, OrderRules};
+use pdlang_front::compat::{ArithRules, ExprDialect, HostRules, Kernels, OrderRules};
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
 /// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
@@ -599,7 +599,7 @@ impl<'a> Sim<'a> {
             Some(MAtom::Sym(s)) => Some(s.as_str()),
             _ => None,
         }
-        .filter(|_| self.patch.compat.follows_pd());
+        .filter(|_| self.patch.compat.rules().kernels() == Kernels::Pd);
         let mut posted: Vec<usize> = Vec::new();
         for (d, di) in dsts {
             if bang {

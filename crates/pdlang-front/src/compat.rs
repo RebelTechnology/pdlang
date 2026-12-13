@@ -41,10 +41,10 @@ impl Precision {
         }
     }
 
-    /// Whether a pd-mode (`mode.follows_pd()`) kernel computes in binary32 where Pd uses double:
+    /// Whether a Pd kernel ([`Kernels::Pd`]) computes in binary32 where Pd uses double:
     /// `Single` in libpd or pdlang mode; never in hvcc mode (its kernels are hvcc's).
     pub fn single_in(self, mode: CompatMode) -> bool {
-        self == Precision::Single && mode.follows_pd()
+        self == Precision::Single && mode.rules().kernels() == Kernels::Pd
     }
 }
 
@@ -59,8 +59,9 @@ pub(crate) struct Deviation {
     pub(crate) kernel: &'static str,
 }
 
-/// The one table of pdlang-mode deviations from libpd. A deviation is added
-/// here as one entry and queried with [`CompatMode::deviates`].
+/// The one table of pdlang-mode deviations from libpd, by name. A kernel deviation also has its
+/// [`FasterKernel`] variant, which its kernel site asks [`ModeRules::faster_kernel`] about; `sample-clock`
+/// is answered by [`ModeRules::clock`].
 /// `osc-1word`: osc~ keeps a 1-word (32-bit) phase and hvcc's step `(int)(in * f2sc)` with Pd's
 /// table and lerp (docs/DESIGN-compat.md "pdlang-mode deviations"), chosen per `osc~` at compile time:
 /// the 1-word kernel only for a constant |f| >= max_sr/512 `osc~` with nothing in its left inlet (its
@@ -119,7 +120,7 @@ impl CompatMode {
     }
 
     /// Whether this mode follows vanilla Pd's kernels and rules (libpd and
-    /// pdlang). Where pdlang departs from libpd, the site asks [`CompatMode::deviates`] as well.
+    /// pdlang). Where pdlang departs from libpd, the site asks [`ModeRules`] its question instead.
     pub fn follows_pd(self) -> bool {
         matches!(self, CompatMode::Libpd | CompatMode::Pdlang)
     }
@@ -234,6 +235,48 @@ impl Clock {
     }
 }
 
+/// Which kernel computes a signal object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kernels {
+    /// Pd's kernels (src/d_*.c), pdlang mode's faster kernels ([`FasterKernel`]) apart.
+    Pd,
+    /// hvcc's kernels.
+    Hvcc,
+}
+
+/// A pdlang-mode faster kernel: a kernel deviation of [`PDLANG_DEVIATIONS`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FasterKernel {
+    /// `osc-1word`: `osc~`'s 1-word phase.
+    Osc1Word,
+    /// `vd-float`: `vd~` / `delread4~`'s binary32 interpolation.
+    VdFloat,
+    /// `fft-float`: the FFT block units' binary32 transform.
+    FftFloat,
+    /// `minmax-nm`: `max~` / `min~` / `clip~`'s `nnan nsz` compares and selects.
+    MinmaxNm,
+}
+
+impl FasterKernel {
+    /// Every faster kernel.
+    pub const ALL: [FasterKernel; 4] = [
+        FasterKernel::Osc1Word,
+        FasterKernel::VdFloat,
+        FasterKernel::FftFloat,
+        FasterKernel::MinmaxNm,
+    ];
+
+    /// Its deviation name, as [`PDLANG_DEVIATIONS`] and docs/DESIGN-compat.md list it.
+    pub fn name(self) -> &'static str {
+        match self {
+            FasterKernel::Osc1Word => "osc-1word",
+            FasterKernel::VdFloat => "vd-float",
+            FasterKernel::FftFloat => "fft-float",
+            FasterKernel::MinmaxNm => "minmax-nm",
+        }
+    }
+}
+
 /// One mode's answers to the questions whose answer depends on the compatibility mode, one method per
 /// question (docs/DESIGN-mode-rules.md section 2). A site asks its question here in place of testing the
 /// mode itself.
@@ -247,6 +290,8 @@ pub struct ModeRules {
     clock: Clock,
     graph_rules: GraphRules,
     host_rules: HostRules,
+    kernels: Kernels,
+    faster_kernels: bool,
 }
 
 impl ModeRules {
@@ -260,6 +305,8 @@ impl ModeRules {
         clock: Clock::Hvcc,
         graph_rules: GraphRules::Hvcc,
         host_rules: HostRules::Hvcc,
+        kernels: Kernels::Hvcc,
+        faster_kernels: false,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -271,6 +318,8 @@ impl ModeRules {
         clock: Clock::PdTicks,
         graph_rules: GraphRules::Pd,
         host_rules: HostRules::Pd,
+        kernels: Kernels::Pd,
+        faster_kernels: false,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -282,6 +331,8 @@ impl ModeRules {
         clock: Clock::SampleClock,
         graph_rules: GraphRules::Pd,
         host_rules: HostRules::Pd,
+        kernels: Kernels::Pd,
+        faster_kernels: true,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -332,6 +383,17 @@ impl ModeRules {
     /// hvcc's in hvcc mode.
     pub fn host_rules(&self) -> HostRules {
         self.host_rules
+    }
+
+    /// Which kernel computes a signal object: Pd's (src/d_*.c) in libpd and pdlang mode, pdlang mode's
+    /// faster kernels apart ([`ModeRules::faster_kernel`]), hvcc's in hvcc mode.
+    pub fn kernels(&self) -> Kernels {
+        self.kernels
+    }
+
+    /// Whether a faster kernel replaces Pd's: every one in pdlang mode, none in libpd or hvcc mode.
+    pub fn faster_kernel(&self, _kernel: FasterKernel) -> bool {
+        self.faster_kernels
     }
 }
 
@@ -512,6 +574,48 @@ mod tests {
         assert_eq!(CompatMode::Pdlang.rules().clock(), Clock::SampleClock);
         for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
             assert_eq!(m.rules().clock().is_pd(), m.follows_pd(), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn kernels_are_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().kernels(), Kernels::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().kernels(), Kernels::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().kernels(), Kernels::Pd);
+        assert!(!Precision::Single.single_in(CompatMode::Hvcc));
+        assert!(Precision::Single.single_in(CompatMode::Libpd));
+        assert!(Precision::Single.single_in(CompatMode::Pdlang));
+        assert!(!Precision::Double.single_in(CompatMode::Pdlang));
+    }
+
+    #[test]
+    fn faster_kernels_are_on_in_pdlang_mode_only() {
+        for k in FasterKernel::ALL {
+            assert!(!CompatMode::Hvcc.rules().faster_kernel(k), "{k:?}");
+            assert!(!CompatMode::Libpd.rules().faster_kernel(k), "{k:?}");
+            assert!(CompatMode::Pdlang.rules().faster_kernel(k), "{k:?}");
+        }
+    }
+
+    /// The deviation table, the faster kernels and `clock()` agree: each faster kernel is on exactly
+    /// where its table name deviates, and every table name is a faster kernel's or `sample-clock`.
+    #[test]
+    fn faster_kernels_and_the_deviation_table_agree() {
+        for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+            for k in FasterKernel::ALL {
+                assert_eq!(
+                    m.rules().faster_kernel(k),
+                    m.deviates(k.name()),
+                    "{m:?} {k:?}"
+                );
+            }
+        }
+        for d in PDLANG_DEVIATIONS {
+            assert!(
+                d.name == "sample-clock" || FasterKernel::ALL.iter().any(|k| k.name() == d.name),
+                "{}",
+                d.name
+            );
         }
     }
 
