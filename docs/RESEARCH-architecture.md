@@ -298,8 +298,9 @@ comments stripped; an estimate is labelled as one.
 
 #### 2.6 Tests
 
-- **Measured** (section 6): 123 test files (`tests.rs` or `*_tests.rs`), 97 of them cycle-named
-  (`*_cycle<n>_tests.rs`: `lower` 56, `control` 41), against the brief's 88; 1,207 `#[test]` functions (1,067 in test
+- **Measured** (section 6, on this note's tree): 123 test files (`tests.rs` or `*_tests.rs`), 97 of them then named
+  by a development iteration's number rather than by feature (`lower` 56, `control` 41), against the brief's 88; the
+  tree has since renamed every one by feature; 1,207 `#[test]` functions (1,067 in test
   files, 140 in inline `#[cfg(test)] mod` blocks of 12 files); no `tests/` directory. 71 test files call `parse_patch(` (section 8): unit tests start from `.pd` text.
 - **Practice:** for an internal library, keep tests as unit tests in `src/` (one test binary, access to private API);
   each file in `tests/` is a separate binary linked against the library, and one consolidated integration crate cut
@@ -356,7 +357,8 @@ One line each, not ranked; part 2 scores them.
 - Move `CompatMode` and shared types into a small base module (1.1 clang Basic; `CompatMode` is in `crates/pdlang-front/src/pdparse.rs`).
 - Write the dependency invariants down (front end and control know nothing of LLVM) and check them; a crate split
   only after the module boundaries hold (1.4 rust-analyzer invariants, 2.1 measured `inkwell` sites).
-- Test files named by feature, not cycle (2.6: 97 cycle-named files).
+- Test files named by feature, not by an iteration number (2.6: 97 so named in this note's measurement; all
+  renamed by feature since).
 - A `[lints]` table and a `rustfmt.toml` with `style_edition` (2.7).
 - Added from section 3's tools and a review of sections 1 and 2 (each checked with grep on the re-run's tree):
   - Write the front-end rewrite chain once: it is spelled out 3 times, in `src/lower/build.rs` (the lowering entry)
@@ -560,8 +562,8 @@ Done in `docs/ARCHITECTURE.md`, re-measured on a later tree.
   - complexity hot spots and mode branching per file (section 3.2 / 3.3 tables; 127 mode checks in 24 files);
   - duplicated logic (for example `kernels.rs` `pd_acoustic_f32` / `queue_gen.rs` `pd_acoustic`, the rewrite chain
     written 3 times, the driver sequence twice);
-  - errors and tests: 234 `Result<_, String>` signatures (196 outside tests), 124 test files of which 98 are
-    cycle-named;
+  - errors and tests: 234 `Result<_, String>` signatures (196 outside tests), 124 test files of which 98 were
+    then named by an iteration number (the first measurement's count; every test file is named by feature now);
   - legacy names (`lower`).
   - `harness/` and `ci/` are evaluated after `src/`.
 - **The target architecture.**

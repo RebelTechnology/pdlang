@@ -443,7 +443,8 @@ itself (`eprintln!` at `crates/pdlang-codegen/src/lower/build.rs:137`, `:278`, `
 
 ### 1.7 Tests
 
-125 test files (`tests.rs` / `*_tests.rs`), 99 of them cycle-named (`*_cycle<n>_tests.rs`: `lower` 57, `control` 42);
+125 test files (`tests.rs` / `*_tests.rs`), 99 of them then named by a development iteration's number, not by
+feature (`lower` 57, `control` 42; O19 renamed them: today's 442 test files are all named by the feature they test);
 1,219 `#[test]` functions (1,079 in test files, 140 in inline modules of 12 files); no `tests/` directory
 on the first measurement's tree. Tests enter through `.pd` text: 72 files call `parse_patch(`, 37 `parse_patch_file(`, 23
 `load_patch_file(`; no stage has a printable, re-readable form (`PdFile`, `Patch`, `ControlPlan`,
@@ -564,7 +565,7 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
 | O16 | Newtype `NodeId` / `InletIdx` / `OutletIdx` / `CellId` (R1.4, R2.4: 145 index-named `usize` parameters, no newtype) | medium | none in output, but wide | 2-3 | `cargo build`, part-3 check | `crates/pdlang-front/src/pdparse.rs`, most of `control/` and `lower/` | later (O8 and O13 done; after O17, its home): the only index newtype is codegen's private `NodeId` memo key (`crates/pdlang-codegen/src/lower/memo.rs:16` at the re-measure) |
 | O17 | Move `CompatMode` and shared types to a small base module (R1.1 Basic), `pdparse` re-exporting them so paths stay | low alone; the home of O14's `Diag` and O15's table | none | 0.3 | part-3 check | `crates/pdlang-front/src/pdparse.rs`, new `crates/pdlang-front/src/compat.rs` (or a base crate below the front end), `crates/pdlang-front/src/lib.rs` | later (with O14 or O15): `CompatMode` is in the parser (`crates/pdlang-front/src/pdparse.rs:232`), no `compat` / `base` module at the re-measure |
 | O18 | Rename `slice0` to `lower`, with `git mv` (1.8) | medium: the name says nothing about the layer | low in output; every lower file moves, `harness/sweep.py` and test names change | 1 | part-3 check; `cargo test` count; sweep rows unchanged | all of `crates/pdlang-codegen/src/lower/`, `crates/pdlang-codegen/src/lower.rs`, `src/lib.rs`, `src/main.rs`, `crates/pdlang-driver/src/driver/mod.rs`, 10 harness and 2 ci files, docs | **done**: `src/slice0.rs` / `src/slice0/` are `crates/pdlang-codegen/src/lower.rs` / `crates/pdlang-codegen/src/lower/`, the 144 `crate::slice0::` paths and the layering guard's KNOWN entries retargeted; output unchanged, the five gated baselines untouched because `harness/sweep.py` keeps the row-name prefix `slice0_` |
-| O19 | Test files named by feature, not cycle (R2.6: 99 cycle-named) | low-medium | renames test paths that other documents cite | 1-2 | `cargo test` count unchanged | the cycle-named test files and the files declaring them | later (O18 is done; one crate per step, when little new-object work is in that crate, as the renames move paths it cites): 137 of the 362 test files were cycle-named at the re-measure (part 2: 99 of 125); new files may take feature names |
+| O19 | Test files named by feature, not by a development iteration's number (R2.6: 99 so numbered at the first measurement) | low-medium | renames test paths that other documents cite | 1-2 | `cargo test` count unchanged | the numbered test files and the files declaring them | **done.** Every test file is named by the feature it tests: 442 test files (`tests.rs` / `*_tests.rs`), none numbered (137 of 362 still were at the re-measure; part 2: 99 of 125) |
 | O20 | One IR form of `x_acoustics` (D3) | low: about 65 lines in each of two files | the merged form renames IR values in one of the two paths; part 3 needs irdiff identical | 0.2 | llvm-diff showing value renames only, if that is accepted | `crates/pdlang-codegen/src/lower/kernels.rs`, `crates/pdlang-codegen/src/lower/queue_gen.rs` (churn 0/10 both) | later: needs a value-name-only irdiff DIFF to be accepted; the three copies are still there (`crates/pdlang-control/src/control/ops.rs:737`, `crates/pdlang-codegen/src/lower/kernels.rs:1915`, `crates/pdlang-codegen/src/lower/queue_gen.rs:4056` at the re-measure) |
 | O21 | A `[lints]` table in `Cargo.toml` (R2.7) and clippy `cognitive_complexity` / `too_many_lines` as a gate | low until counts fall | none | 0.2 | quick gate | `Cargo.toml`, the crates' `Cargo.toml` | the `[lints]` part **done** with O13: every workspace `Cargo.toml` has `[lints.rust]` `unreachable_pub = "warn"`. The clippy gate stays later: O7 is done, yet the counts rose to 31 / 195 (1.3), so a gate needs O27's splits first or an allow-list of today's functions |
 | O22 | One name per function: `lower::queue_census` (the chain + census) vs `control::queue_census` (1.5 D5) | low | none | (in O5) | as O5 | `crates/pdlang-codegen/src/lower/signal.rs`, `src/main.rs` | **done** (with O5): lower's is `queue_refusal_census` |
@@ -591,7 +592,7 @@ Numbered in the order the rows were written (O1-O26 by part 2's rank; O27 and O2
    block processing.
 4. **O15's classification** (docs only, any time), then **O17** with the first of **O14** (one error family per
    step) or O15's first question family, then **O16**.
-5. The rest when their condition holds: O10 after O9; O19 one crate per step; O21's clippy gate after O27; O20 once
+5. The rest when their condition holds: O10 after O9; O21's clippy gate after O27; O20 once
    a value-name-only IR diff is accepted; O24 last; O12 with block processing.
 
 O6 is not a step of its own (its row): `t4.rs`'s tests and `range.rs`'s mutants go first, before any
