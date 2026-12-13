@@ -5,6 +5,7 @@ use super::{
     c_float_literal, c_int, cerr, is_list_store, plain_symbol, Arg, Edge, HashMap, MAtom, Node,
     NodeKind, Patch, HVCC_REJECTS, SYMBOL_HASH_ARG_REFUSAL,
 };
+use pdlang_front::compat::TableModel;
 use pdlang_front::pdlex::atom_float;
 
 // ---- value / routing / conversion objects --------
@@ -297,7 +298,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
         let mut init = Vec::with_capacity(a.values.len());
         for v in &a.values {
             let x: f64 = v.parse().unwrap_or(f64::NAN);
-            if !x.is_finite() && patch.compat.follows_pd() {
+            if !x.is_finite() && patch.compat.rules().table_model() == TableModel::Pd {
                 // Pd reads a word (`inf`, `nan`) as a symbol, which `garray_list` (`src/g_array.c`) stores as 0
                 // (`atom_getfloat`); a number past the float range is read as an infinity.
                 return Err(format!(
@@ -387,7 +388,7 @@ pub fn table_defs(patch: &Patch) -> Result<Vec<TableDef>, String> {
             Some(Arg::Num(v)) if v.is_finite() && *v >= 0.0 && v.fract() == 0.0 => *v as u64,
             // Pd's `table_new` (`src/x_array.c`) passes its float size to an int parameter (truncated toward
             // zero) and makes a size below 1 a table of 100 elements.
-            Some(_) if patch.compat.follows_pd() => {
+            Some(_) if patch.compat.rules().table_model() == TableModel::Pd => {
                 return Err(format!(
                     "{}: {} `{}`: a `table` size that is not a non-negative integer is not supported in libpd / \
                      pdlang mode (vanilla Pd truncates a size toward zero and makes a size below 1 a table of 100 \
@@ -2333,7 +2334,7 @@ fn pd_tab_names_impl(
         _ => return Ok((Vec::new(), false)),
     };
     let refuse = |why: String| Err(cerr(n, &pd_reader_refusal(n, &why)));
-    let sig_reader = patch.compat.follows_pd()
+    let sig_reader = patch.compat.rules().table_model() == TableModel::Pd
         && n.kind == NodeKind::Object
         && matches!(n.name.as_str(), "tabread~" | "tabread4~");
     let mut out = vec![own];
@@ -2646,7 +2647,7 @@ fn pd_tabread_names(patch: &Patch, name: &str) -> bool {
 /// argument (libpd / pdlang mode): the table is then queue cells the sender stores into ([`pd_sendtab_init`] refused
 /// every other writer). `None` for every other table, and for one that two `tabsend~` boxes name.
 pub fn pd_sendtab_sender(patch: &Patch, name: &str) -> Option<usize> {
-    if !patch.compat.follows_pd() || !pd_tabread_names(patch, name) {
+    if patch.compat.rules().table_model() == TableModel::Hvcc || !pd_tabread_names(patch, name) {
         return None;
     }
     let mut s = pd_tabsends(patch, name);
@@ -2673,7 +2674,7 @@ pub fn pd_mtab_send_key(sender: usize) -> String {
 /// the lowering.)
 pub fn pd_sendtab_init(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> {
     let mut out: HashMap<String, Vec<f32>> = HashMap::new();
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return Ok(out);
     }
     for r in patch
@@ -2878,7 +2879,7 @@ pub fn pd_loadfill_of(patch: &Patch, name: &str) -> Option<f32> {
 /// points are run-time queue cells that the `const` fills. Empty in hvcc mode.
 pub fn pd_const_tables(patch: &Patch) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Hvcc {
         return out;
     }
     for n in &patch.nodes {

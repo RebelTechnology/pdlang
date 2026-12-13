@@ -26,7 +26,9 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
-use pdlang_front::compat::{ArithRules, Clock, GraphRules, HostRules, Kernels, OrderRules};
+use pdlang_front::compat::{
+    ArithRules, Clock, GraphRules, HostRules, Kernels, OrderRules, TableModel,
+};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -1492,7 +1494,7 @@ fn bq_tables(
     // below rewrites the objects that feed it), with whether a float may reach its onset and its count: one spec per
     // table it can be pointed at (its own first, `pd_array_specs`).
     let mut arr_spec: HashMap<usize, (Vec<PdArraySpec>, bool, bool)> = HashMap::new();
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().table_model() == TableModel::Pd {
         for n in patch.nodes.iter().filter(|n| is_pd_array_box(n)) {
             let s = pd_array_specs(patch, n).map_err(|w| cerr(n, &w))?;
             arr_spec.insert(
@@ -1510,15 +1512,16 @@ fn bq_tables(
     // hvcc mode: the tables a control `tabwrite` writes (`bq_hv_mtab_init`), in cells too.
     // A table one `tabsend~` writes and a control `tabread` reads is cells too, the sender storing into them
     // (`pd_sendtab_init`; a control writer beside the sender was refused by `pd_mtab_init`).
-    let mtab_init: HashMap<String, Vec<f32>> = if patch.compat.follows_pd() {
-        let mut m = pd_mtab_init(patch)?;
-        for (t, d) in super::pd_sendtab_init(patch)? {
-            m.entry(t).or_insert(d);
-        }
-        m
-    } else {
-        bq_hv_mtab_init(patch)?
-    };
+    let mtab_init: HashMap<String, Vec<f32>> =
+        if patch.compat.rules().table_model() == TableModel::Pd {
+            let mut m = pd_mtab_init(patch)?;
+            for (t, d) in super::pd_sendtab_init(patch)? {
+                m.entry(t).or_insert(d);
+            }
+            m
+        } else {
+            bq_hv_mtab_init(patch)?
+        };
     Ok((rand_init, tab_defs, arr_spec, mtab_init))
 }
 
@@ -3984,7 +3987,7 @@ fn queue_table_defs(patch: &Patch) -> Result<HashMap<String, Vec<f32>>, String> 
 /// declared ([`table_resolves`]); every other `tabread` keeps QUEUE_OBJ_REFUSAL unexpanded.
 pub(super) fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
     // libpd / pdlang mode lower `tabread` themselves (Pd's clamp, `QSim::pd_tab_q`).
-    if p.compat.follows_pd() {
+    if p.compat.rules().table_model() == TableModel::Pd {
         return false;
     }
     // hvcc mode: a `tabread` of a declared table is spliced whether or not a control `tabwrite` writes it
@@ -3996,7 +3999,7 @@ pub(super) fn queue_tabread(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
 /// (`bq_hv_mtab_init` checks the shapes it lowers and refuses the others by name). libpd / pdlang mode lower
 /// `tabwrite` themselves (`QSim::pd_tab_q`).
 pub(super) fn queue_tabwrite(p: &Patch, n: &Node, defs: &[TableDef]) -> bool {
-    !p.compat.follows_pd()
+    p.compat.rules().table_model() == TableModel::Hvcc
         && n.kind == NodeKind::Object
         && n.name == "tabwrite"
         && table_resolves(n, defs)
@@ -4077,7 +4080,7 @@ pub fn tabw_ctl_src(s: &Node) -> bool {
 /// inlet 0 (`bang` / `start` / `stop`): the queue stores each command in its two cells (`QueuePlan::tabw_cells`) and
 /// the signal side applies it to the writer's phase. hvcc mode: never (`tabwrite~` keeps its refusal there).
 pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
-    p.compat.follows_pd()
+    p.compat.rules().table_model() == TableModel::Pd
         && n.kind == NodeKind::Object
         && n.name == "tabwrite~"
         && p.edges
@@ -4091,7 +4094,7 @@ pub fn q_tabw_target(p: &Patch, n: &Node) -> bool {
 /// [`bq_hv_tabw_nodes`]) and stores the write head's pending command in the writer's cells (`QueuePlan::tabw_cells`,
 /// [`HV_TABW_CELLS`] of them); the signal side applies it (lower/eval/tabsig.rs `hv_tabw_sample`).
 pub fn q_hv_tabw_target(p: &Patch, n: &Node) -> bool {
-    !p.compat.follows_pd()
+    p.compat.rules().table_model() == TableModel::Hvcc
         && n.kind == NodeKind::Object
         && n.name == "tabwrite~"
         && p.edges
@@ -4247,7 +4250,7 @@ pub fn q_tabplay_target(p: &Patch, n: &Node) -> bool {
 /// (`QueuePlan::tabo_cells`) and the signal side sets Pd's `x_phase` at the next 64-sample tick start
 /// (lower/eval/tabsig.rs `tabosc_apply`). hvcc mode: never (`tabosc4~` keeps its refusal there).
 pub fn q_tabosc_target(p: &Patch, n: &Node) -> bool {
-    p.compat.follows_pd()
+    p.compat.rules().table_model() == TableModel::Pd
         && n.kind == NodeKind::Object
         && n.name == "tabosc4~"
         && p.edges
@@ -4328,7 +4331,7 @@ pub const PD_DELREAD_MSG_REFUSAL: &str =
 /// node has both); the signal side uses it every sample (lower/eval/tabsig.rs `tabsig_read_sel` / `tabw_sample`).
 /// hvcc mode: never.
 pub fn q_tabsel_target(p: &Patch, n: &Node) -> bool {
-    if !(p.compat.follows_pd() && n.kind == NodeKind::Object) {
+    if !(p.compat.rules().table_model() == TableModel::Pd && n.kind == NodeKind::Object) {
         return false;
     }
     let is_set_box = |e: &Edge| {

@@ -40,7 +40,7 @@ use super::{
     SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, Clock, GraphRules, OrderRules, RefusalText};
+use pdlang_front::compat::{ArithRules, Clock, GraphRules, OrderRules, RefusalText, TableModel};
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -243,7 +243,7 @@ impl ControlPlan {
         patch: &Patch,
         plan: Option<ControlPlan>,
     ) -> Result<Option<ControlPlan>, String> {
-        if !patch.compat.follows_pd() || !uses_control_tables(patch) {
+        if patch.compat.rules().table_model() == TableModel::Hvcc || !uses_control_tables(patch) {
             return Ok(plan);
         }
         if !pd_sends_to_table(patch) {
@@ -285,7 +285,10 @@ impl ControlPlan {
     }
 
     fn pd_garray_method_err(patch: &Patch, e: String) -> String {
-        if !patch.compat.follows_pd() || !uses_control_tables(patch) || !pd_sends_to_table(patch) {
+        if patch.compat.rules().table_model() == TableModel::Hvcc
+            || !uses_control_tables(patch)
+            || !pd_sends_to_table(patch)
+        {
             return e;
         }
         match build_queue(patch) {

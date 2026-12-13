@@ -20,6 +20,7 @@
 use super::super::Patch;
 use super::region::{canvas_of, sub_tick_of_canvas};
 use super::{UnitCall, TICK};
+use pdlang_front::compat::TableModel;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The internal class of the unit in front of a sub-tick `tabsend~` ([`window_tabsends`]): one inlet, the sender's
@@ -97,7 +98,7 @@ pub(in crate::lower) fn windowed(p: &Patch, s: usize) -> bool {
 /// sender), in the sender's canvas at an ordinal past every box and sub-canvas there. A sender already fed by such a
 /// box alone keeps it. Every other patch is returned as it is.
 pub(in crate::lower) fn carry(p: &Patch) -> Patch {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().table_model() == TableModel::Hvcc {
         return p.clone();
     }
     let senders: Vec<usize> = p
@@ -167,7 +168,7 @@ pub(in crate::lower) fn window_tabsends(
     p: &Patch,
     points: &dyn Fn(&pdparse::Node) -> Option<Vec<f32>>,
 ) -> Option<Patch> {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().table_model() == TableModel::Hvcc {
         return None;
     }
     let windows: Vec<(usize, Vec<Arg>)> = p
