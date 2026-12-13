@@ -1,8 +1,8 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 9 of section 4 (the table, atom reading, expr dialect, control
-arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface and the DSP
-kernel). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 10 of section 4 (the table, atom reading, expr dialect, control
+arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface, the DSP
+kernel and the arrays and tables). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -107,7 +107,8 @@ goes to the queue), `control/params.rs:1384` (the queue entry for a control-driv
 ### 2.5 Arrays and tables — `table_model()` (40)
 
 Question: Pd's arrays (`garray`, `tabsend~` / `tabreceive~` by name, `array` / `text` boxes, a table's size rules) or
-hvcc's tables (`@hv_table`, its splicing and reader order)? libpd and pdlang: Pd's; hvcc: hvcc's. Examples:
+hvcc's tables (`@hv_table`, its splicing and reader order)? libpd and pdlang: Pd's; hvcc: hvcc's. Built as
+`table_model()` (`TableModel::Pd` in the pd modes, `TableModel::Hvcc` in hvcc mode; section 4 step 10). Examples:
 `control/prims.rs:390` (a `table` size that is not a whole number), `lower/eval/tabsig.rs:4357` (`tabplay~`'s table),
 `lower/build.rs:971` (`tabsend~` stores). Most: `control/build_queue.rs` 8, `lower/eval/tabsig.rs` 7,
 `control/prims.rs` 6, `lower/build.rs` 5.
@@ -311,7 +312,19 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `lower/unit.rs` `build_plan` (`FftFloat`) and `lower/resolve.rs` `resolve_binop` (2) and `resolve_range`
    (`MinmaxNm`, the `let nm` bindings). `biquad_args_mode`'s and `bp_args_mode`'s `pd: bool` keep their type. After
    it, `deviates` has no caller left outside `compat.rs` but the tests.
-10. **Arrays and tables** (40).
+10. **Arrays and tables** (40). Built: `table_model()` answers `TableModel::Pd` (libpd, pdlang: Pd's arrays,
+    `garray`, `tabsend~` / `tabreceive~` by name, `array` / `text` boxes, a table's size rules) or
+    `TableModel::Hvcc` (hvcc: `@hv_table`, its splicing and reader order). Its askers: `lower/build.rs`
+    `bgm_tabsends`, `root_tabsend_stores`, `bgm_tabs` (2) and `bgm_fma` (the `tabrecv` field), `lower/delay.rs`
+    `pd_numeric_name` and `build_delreads` (the `let pd_mode` binding), `lower/eval/tabsig.rs`
+    `tabw_early_readers`, `tabosc_scalar_sigs`, `tabosc_scalar_inlets`, `tabread4_onset_inlets`,
+    `expand_hv_tabosc`, `pre_queue_mtabs` and `pd_tabplay`, `lower/unit/loadfix.rs` `fold_resizes`,
+    `lower/unit/subtab.rs` `carry` and `window_tabsends`, `control/build_queue.rs` `bq_tables` (2, one the
+    `let mtab_init` binding), `queue_tabread`, `queue_tabwrite`, `q_tabw_target`, `q_hv_tabw_target`,
+    `q_tabosc_target` and `q_tabsel_target`, `control/plan.rs` `check_pd_table_lists` and `pd_garray_method_err`,
+    `control/prims.rs` `table_defs` (2), `pd_tab_names_impl` (the `let sig_reader` binding), `pd_sendtab_sender`,
+    `pd_sendtab_init` and `pd_const_tables`, `control/qsim.rs` `send_inner` (2) and `send_to_name`, and
+    `control/symvals.rs` `takes_sym_id` (4, arms of one expression).
 11. **Control route** (42).
 12. **A message into a signal object's inlet** (43).
 13. **Message rules** (83): may take two steps (`control/sim.rs` and `control/qsim.rs` apart).
@@ -325,7 +338,8 @@ tests keep `CompatMode` values (section 3), which is what they should name.
 
 In O17's base module, `crates/pdlang-front/src/compat.rs`, not in `pdparse.rs`: `ModeRules` (one constant per mode,
 `ModeRules::HVCC` / `LIBPD` / `PDLANG`, picked by `CompatMode::rules()`) sits beside `CompatMode`, `Precision`
-(whose `single_in` asks `kernels()`), `Kernels`, `FasterKernel` (the kernel questions' answers), `Deviation` and
+(whose `single_in` asks `kernels()`), `Kernels`, `FasterKernel` (the kernel questions' answers), `TableModel`
+(`table_model()`'s answer), `Deviation` and
 `PDLANG_DEVIATIONS`; `pdparse` re-exports
 `CompatMode` and `Precision`, so their `pdparse::` paths stay. The table is a question every layer asks (the front
 end 4 sites, `control` most of them, `lower` the kernels), while `pdparse.rs` is the parser.
