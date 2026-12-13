@@ -1280,6 +1280,13 @@ reference machine). hvcc mode is unchanged (§3.4, §3.6).
   which differs from the sequential product for n = 15, 16, 18, 20, 21, 24, 26-30, 34. `if` evaluates one branch and
   keeps its type. On the queue both branches are computed and one selected; an `if` whose branches have different types
   is lowered only at the top of an expression (`PD_EXPR_IF_MIXED` elsewhere).
+* **A signed-zero tie of `min` / `max`** is the one place the oracle's results are not Pd's C. Pd's macros
+  (`src/x_vexp_fun.c` 556-557 at f009fd8d) give a tie's left operand for `min` and its right one for `max`, so Pd's C
+  makes `max(0, -0)` -0, `min(0, -0)` 0, `min(-0, 0)` -0 and `max(-0, 0)` 0; the `-ffast-math` libpd.a compiles
+  `ex_min` / `ex_max` to `minss` / `maxss`, which give the other operand, and prints 0, -0, 0, -0. pdlang keeps Pd's
+  C, in every target (the IR is target-neutral, as for the libmvec ulp of §3.8), so these four prints differ from
+  libpd's by the zero's sign only: the rows `pexz_static` (the static fold) and `pexz_queue` (the run-time queue) of
+  `tests/cases/exprzero.mk` compare their traces by value (`trace-value`, -0 equal to 0) and their audio exactly.
 * **Output** (`expr_bang`): expression n-1 is evaluated and output (outlet k = expression k), then expression n-2, which
   sees what that output fed back into a cold inlet; an int is output as its `t_float`.
 * **Refused in the pd modes, each named, none naming hvcc**: `$s`, tables, strings, `=` stores, fexpr~'s variables
