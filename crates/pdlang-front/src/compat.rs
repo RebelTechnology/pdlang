@@ -181,6 +181,16 @@ pub enum RefusalText {
     Hvcc,
 }
 
+/// Whose order things run in: the loadbangs, the receivers of one name, the DSP sort of delay lines and
+/// `s~` / `r~`, a loop's steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderRules {
+    /// Pd's order: its load-time walk of the loadbangs, the newest-bound receiver first, its DSP sort.
+    Pd,
+    /// hvcc's order: its init priorities and its reordering of the graph (`lower/hv_order.rs`).
+    Hvcc,
+}
+
 /// One mode's answers to the questions whose answer depends on the compatibility mode, one method per
 /// question (docs/DESIGN-mode-rules.md section 2). A site asks its question here in place of testing the
 /// mode itself.
@@ -190,6 +200,7 @@ pub struct ModeRules {
     expr_dialect: ExprDialect,
     arith_rules: ArithRules,
     refusal_text: RefusalText,
+    order_rules: OrderRules,
 }
 
 impl ModeRules {
@@ -199,6 +210,7 @@ impl ModeRules {
         expr_dialect: ExprDialect::HvccExpr,
         arith_rules: ArithRules::Hvcc,
         refusal_text: RefusalText::Hvcc,
+        order_rules: OrderRules::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -206,6 +218,7 @@ impl ModeRules {
         expr_dialect: ExprDialect::PdVexp,
         arith_rules: ArithRules::PdArithmetic,
         refusal_text: RefusalText::PdMode,
+        order_rules: OrderRules::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -213,6 +226,7 @@ impl ModeRules {
         expr_dialect: ExprDialect::PdVexp,
         arith_rules: ArithRules::PdArithmetic,
         refusal_text: RefusalText::PdMode,
+        order_rules: OrderRules::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -237,6 +251,12 @@ impl ModeRules {
     /// mode, hvcc's in hvcc mode.
     pub fn refusal_text(&self) -> RefusalText {
         self.refusal_text
+    }
+
+    /// Whose order the loadbangs, a name's receivers, the DSP sort and a loop follow: Pd's in libpd and
+    /// pdlang mode, hvcc's in hvcc mode.
+    pub fn order_rules(&self) -> OrderRules {
+        self.order_rules
     }
 }
 
@@ -387,5 +407,12 @@ mod tests {
             CompatMode::Pdlang.rules().refusal_text(),
             RefusalText::PdMode
         );
+    }
+
+    #[test]
+    fn order_rules_are_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().order_rules(), OrderRules::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().order_rules(), OrderRules::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().order_rules(), OrderRules::Pd);
     }
 }

@@ -1,7 +1,7 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 4 of section 4 (the table, atom reading, expr dialect, control
-arithmetic and refusal text). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 5 of section 4 (the table, atom reading, expr dialect, control
+arithmetic, refusal text and order of evaluation). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -236,7 +236,16 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `bmc_sigctl_plan`, `control/timed.rs` `pipe_arg_ms` (the `TIMED_PIPE_ARGS_PD` arm) and `ts_refusal`, and the
    driver's `help.rs` `check_help` and `mod.rs` `lowering_diagnostic` (the `--ext-path` note). `extern_decl_text`'s
    `pd: bool` keeps its type.
-5. **Order of evaluation** (25).
+5. **Order of evaluation** (25). Built: `order_rules()` answers `OrderRules::Pd` (libpd, pdlang: Pd's load-time
+   walk of the loadbangs, the newest-bound receiver first, Pd's DSP sort) or `OrderRules::Hvcc` (hvcc: its init
+   priorities and `lower/hv_order.rs`'s reordering). Its askers: `lower/build.rs` `bgm_sc_input`, `lower/delay.rs`
+   `build_ancestors` (the `let pd` binding) and `pd_link_reads`, `lower/hv_order.rs` `before`, `hv_snap_order` and
+   `hv_delay_seq`, `lower/plans.rs` `build`, `lower/resolve.rs` `fold_fanin`, `resolve_edge` (the `pd_product`
+   binding) and `resolve_receive_delay`, `lower/sendrecv.rs` `build`, `control/build_queue.rs` `bq_buses` and
+   `bq_inits`, `control/classes.rs` `pd_ordered_tab_class` and `hv_ordered_tab_class`, `control/hvinit.rs`
+   `lower_hv_init`, `control/plan.rs` `bmc_loadbangs`, `bmc_buses` and `bmc_seq_checks`, `control/qsim.rs`
+   `emit_to`, `send_loop` (2, one the `let pd` binding), `pd_until_node` and `loop_rollback_keyed`, and
+   `control/sim.rs` `send_bus`.
 6. **Clock** (32): the first three-valued answer; it takes in `deviates("sample-clock")` and `lower/abi.rs`'s
    `match`.
 7. **DSP graph shape** (32).

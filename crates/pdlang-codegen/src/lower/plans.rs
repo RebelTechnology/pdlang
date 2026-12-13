@@ -6,6 +6,7 @@ use super::signal::TabFeed;
 use super::{
     adc_channels, sendrecv_class, sendrecv_ns, ControlPlan, DelayPlan, GateSpec, Patch, Signal,
 };
+use pdlang_front::compat::OrderRules;
 use std::rc::Rc;
 
 /// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
@@ -553,7 +554,7 @@ impl FmaPlan {
         // `+~ 0` / `*~ 1` are exact, so leaving them is output-safe.
         // The split is faster on Cortex-M4 (llvm-mca 3.0 vs 5.0 cycles per pair), so pdlang mode
         // splits too.
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().order_rules() == OrderRules::Pd {
             return plan;
         }
         let io = &srp.inlet_order;

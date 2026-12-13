@@ -40,7 +40,7 @@ use super::{
     SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, RefusalText};
+use pdlang_front::compat::{ArithRules, OrderRules, RefusalText};
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -1788,7 +1788,7 @@ impl ControlPlan {
             .copied()
             .filter(|n| !syn_origin.contains_key(&n.index))
             .collect();
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().order_rules() == OrderRules::Pd {
             // The pd modes fire the loadbangs in Pd's load-time walk (hvinit::pd_init_order, shared with the queue's
             // `bq_inits`). Pd's loadbang takes no priority, so hvcc's priority rule and its refusals do not apply.
             let idx: Vec<usize> = loadbangs.iter().map(|n| n.index).collect();
@@ -1997,7 +1997,7 @@ impl ControlPlan {
             None => (std::cmp::Reverse(1), i),
         };
         for v in bus.values_mut() {
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().order_rules() == OrderRules::Pd {
                 // Pd's bus order, newest-created receiver first.
                 v.sort_by_key(|i| std::cmp::Reverse(pd_bind_serial(patch, *i)));
             } else {
@@ -2044,7 +2044,7 @@ impl ControlPlan {
         // (Pd's `sig_tilde_float`, the scalar inlet's float), on the loadbang instant and on a dispatch alike.
         {
             let line_out;
-            let out_seq = if !timed && patch.compat.follows_pd() {
+            let out_seq = if !timed && patch.compat.rules().order_rules() == OrderRules::Pd {
                 let is_line = |i: usize| {
                     patch
                         .node(i)

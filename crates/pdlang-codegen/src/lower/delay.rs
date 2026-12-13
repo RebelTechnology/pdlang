@@ -8,7 +8,7 @@ use super::{
     FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
 };
 use inkwell::values::PointerValue;
-use pdlang_front::compat::RefusalText;
+use pdlang_front::compat::{OrderRules, RefusalText};
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -2685,7 +2685,7 @@ impl DelayPlan {
     /// is ordered against it by Pd's sort alone.
     fn build_ancestors(patch: &Patch, start: usize) -> std::collections::HashSet<usize> {
         use std::collections::HashSet;
-        let pd = patch.compat.follows_pd();
+        let pd = patch.compat.rules().order_rules() == OrderRules::Pd;
         let mut seen: HashSet<usize> = HashSet::new();
         let mut stack = vec![start];
         while let Some(x) = stack.pop() {
@@ -2848,7 +2848,10 @@ impl DelayPlan {
         links: &[(usize, usize)],
     ) -> Result<(), String> {
         use std::collections::HashSet;
-        if links.is_empty() || self.hv_seq.is_some() || !patch.compat.follows_pd() {
+        if links.is_empty()
+            || self.hv_seq.is_some()
+            || patch.compat.rules().order_rules() == OrderRules::Hvcc
+        {
             return Ok(());
         }
         // Backward reachability from a writer over Pd's DSP connections ([`pd_dsp_edge`], as `build_ancestors` in

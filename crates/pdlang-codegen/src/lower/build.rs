@@ -22,7 +22,7 @@ use crate::compile::{Abi, BuildSettings};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
-use pdlang_front::compat::RefusalText;
+use pdlang_front::compat::{OrderRules, RefusalText};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -1575,7 +1575,7 @@ pub(super) fn bgm_sc_input(
         if order.len() > 1 {
             // hvcc mode only: in the pd modes a `*~ 0` source is Pd's `x * 0` (`resolve_edge`).
             if let Some(&i) = order.iter().find(|&&i| {
-                !patch.compat.follows_pd()
+                patch.compat.rules().order_rules() == OrderRules::Hvcc
                     && srp.inlet_order.dropped.contains(&patch.edges[i].src_node)
             }) {
                 return Err(format!(

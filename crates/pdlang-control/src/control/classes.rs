@@ -5,7 +5,7 @@ use super::{
     is_pd_array_box, is_pd_value_box, is_recv_obj, is_table_obj, table_defs, table_resolves,
     tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
-use pdlang_front::compat::{ExprDialect, RefusalText};
+use pdlang_front::compat::{ExprDialect, OrderRules, RefusalText};
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -119,7 +119,7 @@ fn pd_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
         .nodes
         .iter()
         .any(|m| m.kind == NodeKind::Object && matches!(m.name.as_str(), "tabwrite~" | "tabsend~"));
-    patch.compat.follows_pd()
+    patch.compat.rules().order_rules() == OrderRules::Pd
         && (matches!(
             n.name.as_str(),
             "tabwrite~" | "tabread~" | "tabread4~" | "tabreceive~" | "throw~" | "catch~"
@@ -209,7 +209,7 @@ fn in_root_dsp_chain(patch: &Patch, mut c: usize) -> bool {
 /// receive under another name prefix (`PdSendObject`, `PdReceiveObject`), ordered as `s~` / `r~` are
 /// (`lower::SendRecvPlan`'s per-graph rules), which name every shape they cannot order.
 fn hv_ordered_tab_class(patch: &Patch, n: &Node) -> bool {
-    !patch.compat.follows_pd()
+    patch.compat.rules().order_rules() == OrderRules::Hvcc
         && matches!(
             n.name.as_str(),
             "tabwrite~" | "tabread~" | "tabread4~" | "throw~" | "catch~"
