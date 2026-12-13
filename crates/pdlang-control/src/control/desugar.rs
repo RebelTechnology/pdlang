@@ -163,7 +163,7 @@ pub fn check_cyclone_bitwise_lets(patch: &Patch) -> Result<(), String> {
 /// an inlet >= 2 of a `pow~`, or out of an outlet >= 1, hits hv2ir's `connects to out-of-range let` (a heavy `pow` has two
 /// inlets and one outlet; quotes92 BN22 for the check itself), so hvcc rejects the patch; pdlang refuses it too. Only
 /// `pow~` is checked here: master compiles the same connection on the other vanilla binops (`+~` ... `min~`, probe pw34), a
-/// parity gap the judge may widen by passing more names.
+/// parity gap a caller may widen by passing more names.
 pub fn check_pow_lets(patch: &Patch) -> Result<(), String> {
     let pow = |i: usize| {
         patch

@@ -882,8 +882,8 @@ fn resolve_osc(
     // A bare `osc~` (no creation argument) starts at frequency 0 and phase 0 in every mode,
     // whatever sets it later (the static loadbang schedule, the run-time queue, a host float)
     // or nothing at all: Pd's `osc_new` takes an `A_DEFFLOAT` (default 0, src/d_osc.c), and
-    // hvcc's generated C initialises the phasor with `sPhasor_k_init(&.., 0.0f, ..)`
-    // (844c83ab:harness/testdata/paramsig-cycle59/hvcc_gen_C.txt). Unconnected it is DC 1 (cos 0).
+    // hvcc's generated C initialises the phasor with `sPhasor_k_init(&.., 0.0f, ..)`.
+    // Unconnected it is DC 1 (cos 0).
     // A first argument that is not a number (a symbol) stays refused.
     let freq = match src.args.first().and_then(|a| a.as_num()) {
         Some(f) => f,
@@ -929,7 +929,7 @@ fn resolve_osc(
         }
     }
     // A control edge into the phase inlet of an osc~ whose phase the run-time
-    // queue sets (its plan holds the phase cells; quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [O4] [O5]).
+    // queue sets (its plan holds the phase cells).
     let q_phase = q_phase_driven(srp, src.index);
     if let Some(e) = patch.edges.iter().find(|e| {
         e.dst_node == src.index
@@ -1154,9 +1154,9 @@ fn resolve_adc(
     src: &pdparse::Node,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    // hvcc's HLangAdc (quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [P2] [P3] [V1]): no inlet, outlet k
+    // hvcc's HLangAdc: no inlet, outlet k
     // reads input buffer `channels[k] - 1`. pd2hv refuses a control connection into adc~
-    // ([P2] validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
+    // (PdAudioIoObject.validate_configuration); heavy.lang.json's adc has no inlet at all, so ANY
     // incoming edge is refused here.
     if let Some(e) = patch.edges.iter().find(|e| e.dst_node == src.index) {
         return Err(format!(
@@ -2513,7 +2513,7 @@ fn resolve_simple_filter(
             // Inlet 1 is a CONTROL inlet (runtime cutoff) — out of scope, so any
             // edge into an inlet other than 0 is an honest hard error.
             // Except cutoff edges into a lop~ the run-time queue
-            // drives (its plan holds the gain / b cells; quotes 5d0d5ee1:harness/testdata/fm4-cycle68/hvcc_quotes.txt [L1]).
+            // drives (its plan holds the gain / b cells).
             let q_lop = q_lop_driven(srp, src.index);
             // libpd / pdlang mode: a signal connection into the cutoff inlet is Pd's signal-cutoff lop~.
             let sig_cutoff = lop_has_signal_cutoff(patch, src.index);
@@ -2686,7 +2686,7 @@ fn resolve_simple_filter(
             // Inlets 1 (fc) and 2 (q) are CONTROL inlets (runtime retune) — out
             // of scope, so any edge into an inlet other than 0 is a hard error.
             // Except fc edges into a bp~ the run-time queue drives (its plan holds the
-            // coefficient cells; quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [B1] [B3]).
+            // coefficient cells).
             let q_bp = srp
                 .ctl
                 .as_ref()
@@ -3419,8 +3419,8 @@ fn resolve_vcf(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    // hvcc's `libs/pd/vcf~.pd` (quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]), op for op as
-    // its graph computes it (HV_SIMD_NONE; no fma applies inside it, [V12]):
+    // hvcc's `libs/pd/vcf~.pd`, op for op as
+    // its graph computes it (HV_SIMD_NONE; no fma applies inside it):
     //   inlets (x order): 0 = `inlet~ in`, 1 = `inlet~ f` (centre frequency, a SIGNAL), 2 = `inlet q`
     //   w    = f * (6.28319 / sr)            *~ (13), right = the loadbang `/` (k-rate)
     //   cf   = fmaxf(w, 1e-05f)              max~ 1e-05 (45)

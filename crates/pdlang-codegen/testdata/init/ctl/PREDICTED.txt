@@ -1,4 +1,4 @@
-# cycle 85 w1-init: the predicted traces (written by gen85.py from ../hvcc_quotes85.txt before any run)
+# The predicted traces (written by gen85.py from ../hvcc_quotes85.txt before any run)
 
 p85_hv02 [it]: r first (instance 1, depth 1: 999), loadbang second (its receive: instance 2, depth 2: 1998): o0, oR
     golden: o0: bang | oR: bang

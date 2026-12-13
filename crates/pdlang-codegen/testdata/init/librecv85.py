@@ -13,7 +13,7 @@ more (J11): the script counts every GUI object in a library file as one receive 
                                                                # BEGIN/END markers of Project/src/control/hvinit.rs)
   python3 crates/pdlang-codegen/testdata/init/librecv85.py --check   # compare with the table in hvinit.rs: `stale=N`
 
-Stdlib only. hvcc root: $PDLANG_HVCC_SRC or the default migration checkout (harness/forms/quotes.HVCC_ROOT).
+Stdlib only. hvcc root: $PDLANG_HVCC_SRC or the `quotes` helper module's HVCC_ROOT.
 """
 from __future__ import annotations
 

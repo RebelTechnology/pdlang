@@ -20,7 +20,7 @@ VECTORS = ["test-noteout", "test-ctlout-pack", "test-pgmout"]
 
 def main() -> int:
     scratch = Path(os.environ.get("SCRATCH_DIR", "/tmp")) / "midiout_gen_c"
-    print("# hvcc generated C, cycle 55 (w1-midiout) -- gen_c.py, do not edit by hand")
+    print("# hvcc generated C -- gen_c.py, do not edit by hand")
     errs = 0
     for v in VECTORS:
         pd = cv.TESTS / "pd" / "midi_out" / f"{v}.pd"

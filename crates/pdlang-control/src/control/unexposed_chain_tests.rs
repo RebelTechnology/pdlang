@@ -34,12 +34,12 @@ fn edges(p: &Patch) -> Vec<(usize, usize, usize, usize)> {
     out
 }
 
-/// The judge's j3 probe: `[r pin] -> [* 2] -> [osc~ 220] -> [dac~]`.
+/// Probe j3: `[r pin] -> [* 2] -> [osc~ 220] -> [dac~]`.
 const J3: &str =
     "#X obj 20 20 r pin;\n#X obj 20 60 * 2;\n#X obj 20 100 osc~ 220;\n#X obj 20 180 dac~;\n\
                   #X connect 0 0 1 0;\n#X connect 1 0 2 0;\n#X connect 2 0 3 0;\n";
 
-/// The judge's j1 probe: `[r pin] -> [* 2] -> [sig~]` into `dac~`'s right inlet, beside `[receive gain] -> [*~]`.
+/// Probe j1: `[r pin] -> [* 2] -> [sig~]` into `dac~`'s right inlet, beside `[receive gain] -> [*~]`.
 const J1: &str = "#X obj 20 20 r pin;\n#X obj 20 60 * 2;\n#X obj 20 100 sig~;\n#X obj 120 20 receive gain;\n\
                   #X obj 20 140 *~;\n#X obj 20 180 dac~;\n#X obj 220 20 osc~ 220;\n#X connect 0 0 1 0;\n\
                   #X connect 1 0 2 0;\n#X connect 3 0 4 1;\n#X connect 6 0 4 0;\n#X connect 2 0 5 1;\n\

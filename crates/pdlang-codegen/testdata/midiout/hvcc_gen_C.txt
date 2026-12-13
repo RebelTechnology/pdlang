@@ -1,4 +1,4 @@
-# hvcc generated C, cycle 55 (w1-midiout) -- gen_c.py, do not edit by hand
+# hvcc generated C -- gen_c.py, do not edit by hand
 
 ===== test-noteout.pd  stages (stage, has_error, n_warnings): [('pd2hv', False, 0), ('hv2ir', False, 0), ('ir2c', False, 0), ('ir2c_perf', False, 0)]
   148   * Send Function Implementations

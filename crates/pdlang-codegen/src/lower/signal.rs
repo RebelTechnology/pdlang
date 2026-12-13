@@ -86,8 +86,8 @@ pub(super) enum FilterKind {
     /// `samphold~`: two zeroed f32 cells — the control's `__del1~f`
     /// `x` (`ym_ptr`) and `SignalSamphold::s` (`x1_ptr`). No init constants.
     Samphold,
-    /// `vcf~ <q>` (libs/pd/vcf~.pd, quotes 5d0d5ee1:harness/testdata/fm5-cycle69/hvcc_quotes.txt [V1]): the inner `@hv_obj __cpole~f`
-    /// (two zeroed cells `ymr` / `ymi`, NO `*~ -1` on its coefficient inlets, [V2] [V3]) plus the four k-rate
+    /// `vcf~ <q>` (hvcc's libs/pd/vcf~.pd): the inner `@hv_obj __cpole~f`
+    /// (two zeroed cells `ymr` / `ymi`, NO `*~ -1` on its coefficient inlets) plus the four k-rate
     /// values `FilterInstance::vc` = [min~ right (q or -1), *~ invq (1/q or -1), *~ ampcorrect, 6.28319 / sr].
     Vcf,
     /// `vcf~ <q>` under `-fcompat=libpd` / `pdlang`: Pd 0.56-5's `sigvcf_perform`
@@ -571,9 +571,9 @@ pub(super) enum Signal {
     /// `select` (identical for every input incl. NaN), two zeroed f32 cells.
     Samphold(MemoKey, usize, Rc<Signal>, Rc<Signal>),
     /// An `adc~` outlet — `(memo key, input buffer index)`. hvcc's HLangAdc
-    /// reduces outlet k to a `__inlet` whose buffer is `("input", channels[k] - 1)` (quotes
-    /// 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt [V1]) and the generated process() loads EVERY input buffer of the sample
-    /// with `__hv_load_f(inputBuffers[i]+n, ..)` = `*bOut = *bIn` on HV_SIMD_NONE ([C2] [C5])
+    /// reduces outlet k to a `__inlet` whose buffer is `("input", channels[k] - 1)`
+    /// and the generated process() loads EVERY input buffer of the sample
+    /// with `__hv_load_f(inputBuffers[i]+n, ..)` = `*bOut = *bIn` on HV_SIMD_NONE
     /// before any output is stored. Lowered (ctx ABI only, `pdlang_process_in`) as one f32
     /// load of `in[c * n + i]` at the START of each sample, pre-seeded into the memo.
     Adc(MemoKey, usize),
@@ -667,8 +667,8 @@ pub(crate) fn pd_io_channel(tok: &str) -> i64 {
     }
 }
 
-/// hvcc's `adc~` channel list (pd2hv PdAudioIoObject.to_hv, quotes 5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt
-/// [P2]): no creation arg = `[1, 2]`, else Python `int()` of every arg. Outlet k reads channel
+/// hvcc's `adc~` channel list (pd2hv PdAudioIoObject.to_hv):
+/// no creation arg = `[1, 2]`, else Python `int()` of every arg. Outlet k reads channel
 /// `channels[k]` (one-indexed). Hard errors: a non-integer arg (hvcc's int() raises), a
 /// channel outside 1..=64 (channel 0 makes hvcc index input buffer -1; > 64 is unverified).
 /// The pd modes' list is [`adc_channels_mode`]'s.

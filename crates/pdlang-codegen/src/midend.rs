@@ -914,7 +914,7 @@ mod tests {
             );
         }
         for t in &p {
-            assert!(!t.contains("slp-vectorizer"), "B126: no level runs SLP");
+            assert!(!t.contains("slp-vectorizer"), "no level runs SLP");
             assert!(t.contains("simplifycfg<"));
             assert!(!t.contains("no-keep-loops"));
             assert!(!t.contains(";speculate-blocks;"));

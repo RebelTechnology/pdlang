@@ -1,4 +1,4 @@
-hvcc sources quoted by harness/control_timed_model.py (cycle 44, w2-timedmodel).
+hvcc sources quoted by the timed-control model.
 Checkout: $PDLANG_HVCC_SRC  (git 6fa166d)
 
 ##### 1. the libs/pd abstractions of the six timed targets

@@ -705,7 +705,7 @@ pub fn parse_patch_file(path: &str, text: &str) -> Result<Patch, ParseError> {
 }
 
 /// Every `#X array` record of `f` (all canvases, FILE order) as pd2hv
-/// reads it (`844c83ab:harness/testdata/tables-cycle50/hvcc_quotes.txt` [P3] [P5]): the name atom
+/// reads it: the name atom
 /// unescaped (an escaped space kept: `array1 @hv_table`), the size atom's text, and the values of
 /// every `#A` row of that array APPENDED in record order — hvcc checks that a row's start index
 /// is a number and then ignores it, and skips a row any of whose values is not a number
@@ -717,7 +717,7 @@ pub(crate) fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     for c in &f.canvases {
         for (ai, a) in c.arrays.iter().enumerate() {
             // finalize_array runs at the canvas's `#X restore` or at the next `#X array`
-            // of the same canvas (5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt [B1] [B2] [B3]).
+            // of the same canvas.
             let finalized = c.restore.is_some() || ai + 1 < c.arrays.len();
             let rec = &f.records[a.rec];
             let mut values = Vec::new();
@@ -775,8 +775,7 @@ pub(crate) fn is_root_array_graph(f: &PdFile, c: &Canvas) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------
-// User abstractions, `$0` / `$N`, `#X declare -path`.
-// Quotes: 5d0d5ee1:harness/testdata/abstractions-cycle48/hvcc_quotes.txt [A1]-[A24].
+// User abstractions, `$0` / `$N`, `#X declare -path`, as hvcc's pd2hv reads them.
 // ---------------------------------------------------------------------------------------------
 
 // The `$0` cost table, measured by RUNNING hvcc's parser
@@ -6008,7 +6007,7 @@ mod tests {
         assert_eq!(info.instances, 1);
         assert!(p.nodes.iter().any(|n| n.name == pdparse::SIG_LET_OUT));
         // The GOP abstraction is inlined, `#X coords` dropped (same patch as without it).
-        let (p, info) = load(&d, "rootgop.pd").expect("cycle 65 inlines a GOP abstraction");
+        let (p, info) = load(&d, "rootgop.pd").expect("a GOP abstraction is inlined");
         assert_eq!((info.instances, info.dropped_coords), (1, 1));
         assert!(
             names(&p).contains(&"osc~ 440".to_string()),
@@ -6017,7 +6016,7 @@ mod tests {
         );
         // An ARRAY abstraction is inlined too (hvcc_quotes101.txt BE03: a public
         // `table` with no ordinal); its table is declared file-wide.
-        let (p, info) = load(&d, "rootarr.pd").expect("cycle 101 inlines an array abstraction");
+        let (p, info) = load(&d, "rootarr.pd").expect("an array abstraction is inlined");
         assert_eq!(info.instances, 1);
         assert!(p.arrays.iter().any(|a| a.name == "a"), "{:?}", p.arrays);
         let e = refused(load(&d, "lib/root.pd"));
@@ -7049,7 +7048,7 @@ mod tests {
                 .count()
         };
         let mut s: Vec<String> = Vec::new();
-        s.push("# pdtree corpus driver (cycle 46 S2 + cycle 47 S4) -- to_patch(Compat::Pdparse) vs parse_patch; Compat::Hvcc vs Compat::Pdparse".into());
+        s.push("# pdtree corpus driver (S2 + S4) -- to_patch(Compat::Pdparse) vs parse_patch; Compat::Hvcc vs Compat::Pdparse".into());
         s.push(format!(
             "hvcc root: {}  worktree root: {}",
             hvcc.display(),
@@ -7113,7 +7112,7 @@ mod tests {
             hv_reject_change.len()
         ));
         s.push(format!(
-            "G101 (cycle 101: `#X coords` / array / `graph` canvas no longer stop the Compat::Hvcc flattening) carriers={} \
+            "G101 (`#X coords` / array / `graph` canvas do not stop the Compat::Hvcc flattening) carriers={} \
              (in corpora {}); S4 different = D2 + S5 + G101: {}",
             g101_labels.len(),
             g101_labels
@@ -7158,19 +7157,19 @@ mod tests {
         s.extend(hv_differ.iter().cloned());
         s.push("## S4: accept / reject changed by Compat::Hvcc".into());
         s.extend(hv_reject_change.iter().cloned());
-        s.push("## S5: Compat::Pdparse flat (D3), Compat::Hvcc flattened (cycle 62)".into());
+        s.push("## S5: Compat::Pdparse flat (D3), Compat::Hvcc flattened".into());
         s.extend(
             s5_labels
                 .iter()
                 .map(|l| format!("{} [{}]", l, sets[l].join(","))),
         );
-        s.push("## D3N: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `~` boxes only in the root (cycle 100)".into());
+        s.push("## D3N: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `~` boxes only in the root".into());
         s.extend(
             d3n_labels
                 .iter()
                 .map(|l| format!("{} [{}]", l, sets[l].join(","))),
         );
-        s.push("## G101: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `#X coords` / array / `graph` canvas (cycle 101)".into());
+        s.push("## G101: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `#X coords` / array / `graph` canvas".into());
         s.extend(
             g101_labels
                 .iter()
@@ -7227,12 +7226,12 @@ mod tests {
         g101_got.dedup();
         assert_eq!(
             g101_got, G101_CORPUS_CARRIERS,
-            "the corpus files the cycle-101 rule changes moved; sweep the new file against hvcc, then pin it"
+            "the corpus files the G101 rule changes moved; sweep the new file against hvcc, then pin it"
         );
         assert_eq!(
             in_corpora(&s5_labels),
             0,
-            "S5 must not change any corpus file (cycle 62 prediction): {:?}",
+            "S5 must not change any corpus file (the prediction): {:?}",
             s5_labels
         );
         // D3N: the carriers of the narrowed D3 are exactly the pinned ones. A file that joins them must be
@@ -7314,7 +7313,7 @@ mod tests {
                 in_corpora(&s6_refused) - hvir_in_corpora.len()
             ),
             (0, 0, 0),
-            "S6 must not change any corpus file (cycle 48 prediction)"
+            "S6 must not change any corpus file (the prediction)"
         );
     }
 }
@@ -7658,7 +7657,7 @@ mod d3_tests {
             ("graph restore", &graph),
         ] {
             let p = hv(t);
-            assert!(!p.nesting.is_empty(), "{}: cycle 101 flattens it", what);
+            assert!(!p.nesting.is_empty(), "{}: the G101 rule flattens it", what);
             let f = PdFile::parse("t.pd", t);
             let flat = f.to_patch(Compat::Pdparse).unwrap();
             assert!(

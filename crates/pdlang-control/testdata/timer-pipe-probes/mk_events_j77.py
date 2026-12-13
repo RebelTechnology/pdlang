@@ -5,8 +5,8 @@ from pathlib import Path
 
 P = Path(sys.argv[1])
 ROWS = {
-    "j77a_timer_pipe_delay": ("# j77a (judge 77): T = 0 -> metro 100; timer / 2 sets pipe 40's delay. 100 x 480 = 1.0 s.", 100),
-    "nj77_ts0_timer_zero_del_burst": ("# nj77 (judge 77, NEGATIVE): timer measured at ts 0 -> del 0 ms burst of 12 into pipe 100; "
+    "j77a_timer_pipe_delay": ("# j77a: T = 0 -> metro 100; timer / 2 sets pipe 40's delay. 100 x 480 = 1.0 s.", 100),
+    "nj77_ts0_timer_zero_del_burst": ("# nj77 (NEGATIVE): timer measured at ts 0 -> del 0 ms burst of 12 into pipe 100; "
                                       "hvcc aborts at ts 0. 20 x 480.", 20),
 }
 for stem, (head, n) in ROWS.items():

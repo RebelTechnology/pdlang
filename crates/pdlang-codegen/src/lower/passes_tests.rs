@@ -1,6 +1,6 @@
 //! The front-end rewrite chain written once
 //! (`build::front_end_passes`). Its output equals the three chains it replaced (copied below verbatim from
-//! master f91522b6: `build_graph_module`'s, `queue_diag`'s and `queue_census`'s) on every loadable patch of
+//! an earlier tree: `build_graph_module`'s, `queue_diag`'s and `queue_census`'s) on every loadable patch of
 //! harness/corpus.txt in all three modes, warnings included; the queue chains differ only on a `switch~` patch
 //! in a pd mode (they run `lower_switches` as the graph walk does). Plus the D1c measurement (docs/ARCHITECTURE.md):
 //! `control::lower_hv_init` on its own output, and on the chain's output, is a no-op. The hvcc-mode `tabosc4~`
@@ -11,7 +11,7 @@ use pdlang_front::pdparse::CompatMode;
 
 const MODES: [CompatMode; 3] = [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang];
 
-/// master f91522b6 `build_graph_module`'s chain (src/lower/build.rs:264-298), the eprintln!s collected.
+/// The earlier `build_graph_module`'s chain, the eprintln!s collected.
 fn old_graph_chain(patch: &Patch, warns: &mut Vec<String>) -> Result<Patch, String> {
     let ek = pdlang_control::control::else_knob_as_knob(patch);
     let ek = super::super::switch::lower_switches(&ek)?;
@@ -36,7 +36,7 @@ fn old_graph_chain(patch: &Patch, warns: &mut Vec<String>) -> Result<Patch, Stri
     Ok(pdlang_control::control::desugar_gui(&cyc))
 }
 
-/// master f91522b6 `queue_diag` / `queue_census`'s chain (src/lower/signal.rs:588-597 / :617-629): no
+/// The earlier `queue_diag` / `queue_census`'s chain: no
 /// `lower_switches`, no checks, no warnings.
 fn old_queue_chain(patch: &Patch) -> Result<Patch, String> {
     let ek = pdlang_control::control::else_knob_as_knob(patch);

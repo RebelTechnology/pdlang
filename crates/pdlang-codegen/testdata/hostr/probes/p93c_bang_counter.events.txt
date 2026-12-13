@@ -1,4 +1,4 @@
-# p93c (cycle 93): a BANG into an unsent plain `r hostD` (hv_sendBangToReceiver, quotes93 HR14 HR15) drives a counter
+# p93c: a BANG into an unsent plain `r hostD` (hv_sendBangToReceiver, HR14 HR15) drives a counter
 # (`f` + `+ 1` into its right inlet): bang -> 0, bang -> 1, float 10 -> 10 (a float into `f`'s left inlet sets and outputs it),
 # bang -> 11. All at ts 0, in send order.
 send hostD 0

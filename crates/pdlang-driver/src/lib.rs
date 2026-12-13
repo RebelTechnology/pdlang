@@ -192,7 +192,7 @@ fn dev(raw_args: &[String]) -> u8 {
             }
         }
         Some("queue-diag") => {
-            // Measurement only (844c83ab:harness/testdata/fire2-cycle64/fire_blockers64.py): the run-time queue's OWN verdict on a patch
+            // Measurement only: the run-time queue's OWN verdict on a patch
             // (`control::build_queue` after lower's front-end rewrites), whichever route the patch takes.
             let o = match diag_opts(args, "queue-diag", " [--all]") {
                 Ok(o) => o,

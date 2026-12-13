@@ -23,7 +23,7 @@ G="$H/hvcc/generators/ir2c"
 P="$H/hvcc/interpreters/pd2hv"
 C="$H/hvcc/core/hv2ir"
 {
-echo "hvcc sources the cycle-45 timed lowering relies on, beyond timedmodel/hvcc_C_quotes.txt."
+echo "hvcc sources the timed lowering relies on, beyond timedmodel/hvcc_C_quotes.txt."
 echo "Checkout: \$PDLANG_HVCC_SRC  (git $(git -C "$H" rev-parse --short HEAD 2>/dev/null || echo '?'))"
 q "$S/HvControlDelay.c" 85 92 "the dispatched message's slot is cleared BEFORE its outlets run"
 q "$G/ControlDelay.py" 60 77 "generated sendMessage: cDelay_clearExecutingMessage, then the outlets"

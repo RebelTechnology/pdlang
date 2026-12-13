@@ -1,4 +1,4 @@
-# hvcc's own generated C for the cycle-60 targets (gen_c.py; do not edit by hand)
+# hvcc's own generated C for the queue-operator targets (gen_c.py; do not edit by hand)
 # hvcc: /opt/hvcc-venv/bin/python
 
 ==== witch-template: crates/pdlang-codegen/testdata/hvparam/owl/witch-template.pd

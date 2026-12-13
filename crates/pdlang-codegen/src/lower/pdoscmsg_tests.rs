@@ -1,8 +1,8 @@
 //! A message-driven `osc~` frequency on the run-time
 //! queue sets Pd's whole step in libpd mode, its low 11 bits included (`QueuePlan::pd_osc_lo`: a
 //! second queue cell after the increment cell). Before, the queue wrote only the bits above them and
-//! the low 11 stayed the init frequency's, so a float into `osc~` drifted from Pd (probe
-//! `844c83ab:harness/testdata/plibpd-cycle121/probes/p10_osc_float.pd`, 90.94 dB). pdlang mode (`osc-1word`)
+//! the low 11 stayed the init frequency's, so a float into `osc~` drifted from Pd (a
+//! plibpd probe of a float into `osc~` measured 90.94 dB). pdlang mode (`osc-1word`)
 //! and hvcc mode keep one cell.
 
 use super::pdosc_tests::{assert_bits, jit, left, pd_osc_ref};
@@ -43,7 +43,7 @@ fn queue(text: &str, compat: CompatMode) -> QueuePlan {
 const FREQS: &[f32] = &[10.0, 20.0, 30.0, 40.0, 1234.567, -40.5];
 
 /// A float into an `osc~ 0` (an init step with no low bits) on the queue gives Pd's bits from
-/// sample 0. Fails on master 86bfa228 (the low 11 bits stayed 0).
+/// sample 0. Fails on a queue that writes only the high bits (the low 11 bits stay 0).
 #[test]
 fn libpd_queue_osc_float_is_pds_bits() {
     let sr = 48000.0;

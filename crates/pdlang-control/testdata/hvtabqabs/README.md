@@ -3,7 +3,7 @@
 `gen_probes.py OUTDIR` writes the abstractions, each probe's `.pd` and its `.events.txt` (committed in `probes/`).
 Each `.golden.txt` is hvcc's own trace: `param_vectors` printed it from hvcc's native build (`HV_SIMD_NONE`) and the
 emcc build, the two agreed line by line, and each line was read against the events (hvcc's `cTabwrite` / `cTabread`
-rules, as in `hvtabq-cycle229`).
+rules).
 
 ## `$0-` tables inside an abstraction (`hq230a`-`e`)
 
