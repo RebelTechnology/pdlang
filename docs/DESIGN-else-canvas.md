@@ -256,7 +256,7 @@ control seam, the symbol pool and run-time allocation the memory rule forbids, f
 are finite anyway. (c) keeps ELSE's C out of the shipping path for these classes, as `args` and `message` do, reuses
 the queue's built name machinery, and costs no ctx for 924 of the 1,029 boxes (all but the learners).
 
-The steps, in order; each is one Worker task of about 100-150 tool calls in pdlang (and pdlang-else for its rows
+The steps, in order; each is built and checked on its own, in pdlang (and pdlang-else for its rows
 and `LOWERED_BY_PDLANG`). Every step's census check is the ELSE census re-run on the step's release build and on
 its base's, over a flat copy of ELSE's abstractions (`OUT/flat`, `OUT/lib/else`) and both externals repos'
 descriptors: `ci/container.sh run python3 harness/blockers.py <the 126 targets in OUT/flat> -I OUT/lib --mode

@@ -1,6 +1,6 @@
 # The pdref corpus rows still below 90 dB in `libpd` / `pdlang` mode: causes and fix order
 
-Measured at project master 6b5ebc4d. Pd is vanilla Pd 0.56-5 (the libpd library). The companion documents
+Measured on an earlier pdlang tree. Pd is vanilla Pd 0.56-5 (the libpd library). The companion documents
 for the library patches and FascinationMachine are `docs/RESEARCH-plib-libpd.md` and `docs/RESEARCH-fm-libpd.md`.
 
 ## What was measured

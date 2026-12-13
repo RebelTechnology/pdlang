@@ -482,7 +482,7 @@ in-process pipeline, so every opt-based entry re-runs pdlang's own `-O2` pipelin
     thread (`docs/STATE-ABI.md`).
   - UBSan + ASan on the user guide's host (`examples/host-c/main.c` + `tone.pd`, `-fno-sanitize-recover`): clean.
     The harness's C shims under `-fsanitize=address,undefined`: 10 of 16 compile; 5 need an hvcc-generated
-    `Heavy_heavy.h` and the bench driver (then `harness/bench_pd_driver.c`, now outside this repository,
+    `Heavy_heavy.h` and the bench driver (then in the harness, now outside this repository,
     under `PDLANG_BENCH_SRC`) a `-DBENCH_ENGINE`. Running the shims sanitized needs the harness to pass
     the flags: not tried.
   - The Rust compiler: `rustc -Zsanitizer=address` on the pinned 1.99.1: "the option `Z` is only accepted on the

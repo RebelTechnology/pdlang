@@ -54,7 +54,7 @@ goes to `usage:` (1493). `-nframes` exists only for `write` (`soundfiler_dowrite
 
 The corpus files decode as: `bell.aiff` mono 16-bit 48000 Hz, 169735 frames; `voice.wav` mono 16-bit 48000 Hz, 67569
 frames; `voice2.wav` the same, 42531 frames. A copy laid out as `<dir>/I05/I05.pd` beside `<dir>/sound/` finds
-`../sound/bell.aiff` in libpd: no soundfiler post (evidence `fx/I05.err`; its only post is the missing `output~`,
+`../sound/bell.aiff` in libpd: no soundfiler post (its only post is the missing `output~`,
 which needs Pd's `extra/` on the path).
 
 ## 2. The ABI: `pdlang_host_load`

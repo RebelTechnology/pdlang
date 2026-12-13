@@ -288,5 +288,4 @@ image; the in-container mode does not.
 
 ## Superseded (LLVM 11 era) — kept for history
 
-The LLVM-11-era pins and why they existed (the AL2 host's glibc 2.26) are in git:
-`git show 8b9969b:docs/TOOLCHAIN.md`. The ARM RUN blocker (no `qemu-system-arm`) still stands.
+The LLVM-11-era pins existed for the AL2 host's glibc 2.26; they are no longer listed. The ARM RUN blocker (no `qemu-system-arm`) still stands.

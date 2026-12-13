@@ -343,17 +343,15 @@ the other reading it through `/../<crate>/testdata/`), never in `harness/testdat
 
 Two families hold probes of `harness/testdata/` entries that no gate read, each a verbatim copy of a probe that
 reaches compiler lines no other row reaches (a greedy cover of the lines the entries' compiles reached and the suite
-did not); the entries' other files were deleted and are in git history. Each probe has its `-libpd` and `-pdlang`
+did not); the entries' other files were deleted. Each probe has its `-libpd` and `-pdlang`
 rows against libpd's golden (and `-hvcc` rows where its row file has them), a refused one a `refused` row with its
 `tests/deviations.tsv` line, the diagnostic its text.
 
 **Step 10, the `jbat` family** (`tests/cases/jbat.mk`, `tests/patches/jbat/`): probes of the probe and topic
 entries, named `jbat-<probe>`, compiled with `--host-receive-all` (the family's `RECEIVE_ALL` argument), as irdiff's
-driver kind compiled them; the entries are in history at `5d0d5ee1` (`git show
-5d0d5ee1:harness/testdata/<entry>/<path>`).
+driver kind compiled them; the entries themselves were deleted.
 
 **Step 11, the `jtop` family** (`tests/cases/jtop.mk`, `tests/patches/jtop/`): the topic entries' probes, named
 `jtop-<probe>`, with its `.events` where it had one; the two region-control roots load their region abstraction
 (`prcab_line`, `prcab_mul`, beside them under their own names). Most of its rows are refusals of the table objects'
-and the run-time queue's rules. The entries are in history at `844c83ab` (`git show
-844c83ab:harness/testdata/<entry>/<path>`).
+and the run-time queue's rules. The entries themselves were deleted.

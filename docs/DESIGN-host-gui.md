@@ -323,17 +323,17 @@ The plan as written before the build:
   with section 1's text; the listed-box table built from the places (ids by the id path, `cls` canonical, flags);
   `pdlang_box_count` / `pdlang_box_info` emitted only under the flag, declared in `include/pdlang.h` with
   `pdlang_box_info_t` and the two flag defines. No run-time behaviour yet (no input, no report, no drop change).
-- Owned files: `crates/pdlang-driver/src/driver/opts.rs`, `crates/pdlang-driver/src/driver/header.rs`,
+- Files: `crates/pdlang-driver/src/driver/opts.rs`, `crates/pdlang-driver/src/driver/header.rs`,
   `include/pdlang.h`, `crates/pdlang-control/src/control/host.rs` (`HostOpts`), a new
   `crates/pdlang-control/src/control/hostgui.rs` (the listed set and table; its tests in `control/hostgui/`),
   `crates/pdlang-codegen/src/lower/abi.rs` (the two entry points and the table), `docs/CLI.md` (the flag's row),
   `docs/STATE-ABI.md` (a "Host GUI table" section), the driver's tests for the flag.
-- DoD: (1) a unit test on a probe with a root GUI, a comment between two boxes, a `[pd sub]` holding a GUI, a
+- Checks: (1) a unit test on a probe with a root GUI, a comment between two boxes, a `[pd sub]` holding a GUI, a
   graph-on-parent sub-patch holding one, and two instances of one abstraction holding a `tgl` and a `msg`: the table's
   ids, classes and flags equal the hand-counted list (and Pd's `#X connect` indices of the probe); (2) hvcc mode
   refuses the flag with the text (a driver test); (3) without the flag the 54 gated OWL patches' thumbv7em objects and
   the `tests/patches/hostabi/` patches' native objects are byte-identical in every mode (`cmp`, as H4 part (d)), and
-  an irdiff of the default rows in libpd mode differs in 0 rows; (4) `gate worker` passes.
+  an irdiff of the default rows in libpd mode differs in 0 rows; (4) `ci/gate.sh quick` passes.
 
 **G1: the oracle and the suite's host events** (built: section 5's `<patch>.gui` files and `tests/gui_events.h`,
 the GUI oracle `tests/oracle/libpd_gui.c` with `tests/oracle/g_all_guis.h` (Pd's copy, a `tests/PROVENANCE` line),
@@ -356,8 +356,8 @@ before the build:
   host block, two bangs in one), `msg` with `$1` / `$2`, an unconnected widget, a widget in a graph-on-parent
   sub-patch, two abstraction instances, a display chain (`r x -> hsl`), a `set` into a box (no output, a report), a
   `tgl` with send == receive, a `vu` fed by `[r]`. Goldens made and read (`try`); rows `#off`.
-- DoD: the oracle's goldens of every probe, each read against section 3; `tests/tools/validate.py` accepts the new
-  event kinds; `gate worker` passes.
+- Checks: the oracle's goldens of every probe, each read against section 3; `tests/tools/validate.py` accepts the new
+  event kinds; `ci/gate.sh quick` passes.
 
 **G2: the displayed value (OUT)** (built). The lowering hands the box table to the control layer with each box's
 node in the loaded patch (`pdtree::places` `BoxAt::node`; `lower/abi/hostgui.rs` `gui_host_opts`, the build's
@@ -399,7 +399,7 @@ than section 4's 8-12 B. `addi-seq`'s pdlang-mode `.text` falls with the flag, n
 
 **G3: the user action (IN).** The input targets (one per IN box, its arms by class, the set-and-output bodies),
 `pdlang_gui_input` (the index table, kind mask, clip ranges, the symbol lookup shared with `pdlang_send`) and
-`pdlang_box_click`. Rows on: the input, echo and click probes, GOP, two instances, send == receive. DoD: every
+`pdlang_box_click`. Rows on: the input, echo and click probes, GOP, two instances, send == receive. Checks: every
 `phg_*` row exact and trace in both pd modes; refused calls (`!` events: index out of range, an OUT-only box, a float
 into a `bng`, an unknown symbol) answered 0; byte-identical without the flag; `.text` per IN box measured. Built in
 two parts.

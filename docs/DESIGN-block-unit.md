@@ -4,7 +4,7 @@ Scope: hvcc mode is out of scope (hvcc has no FFT class,
 `docs/HVCC-SCOPE.md`). Third-party externals are a non-goal here: section 2.6 only keeps the signal-edge part of the
 seam open for a unit whose body is code pdlang did not emit (`docs/PROPOSAL-EXTERNALS.md` reuses it later).
 
-**Sources and how every number was made.** pdlang files are at project main `6689185c`; Pd files are cited as
+**Sources and how every number was made.** pdlang files are as the tree stood when this design was written; Pd files are cited as
 `src/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`). Every cited line was opened. Measured with the
 spike's census and probe scripts: `census.py`, `census_summary.py`,
 `census_classes.py` (Python, no network), `fft/fftprobe.c` + `fft/build_fftprobe.sh` (C driver linked against the image's
@@ -257,7 +257,7 @@ the Pd-equivalent variant's figures, and compiles with no refusal in either mode
 step (891.09 ms, tick 668), the first time those boxes are re-filled, and differs from there on. A minimal patch,
 `[metro 200] -> [0.25( -> [t b f]`, right outlet `[set $1(` into `[0.9(`, left outlet bangs it into `[sig~]`, renders
 -8.30 dB vs libpd (the same with `[delay 100]`, which the static schedule runs, is inf). The Pd-equivalent variant
-`git show 8549208c:harness/variant-specs/cs1_msgset.py` (each re-filled box -> `[f]` / `[pack]` holding the value on its cold inlet,
+(each re-filled box -> `[f]` / `[pack]` holding the value on its cold inlet,
 `pd clix`'s fed through a `[t b]`) leaves Pd's render and trace byte-identical and takes clickstrings1 to 166.91 dB
 (libpd mode) and 166.59 dB (pdlang mode). The `pdref` runner cannot render the row (hvcc fails on it), so the variant
 is measured with plibpd on its `--dry-run` copy. The two remaining divergences an earlier note listed (`pd dualdelay1m`
@@ -465,7 +465,7 @@ The probes of the first FFT task and of the others are in section 6.
   (`pdparse.rs:687-697`). That the pd-mode path keeps them the way the hvcc S5 flattening does is read from `switch.rs`'s use of
   `hv_tree`, not proven here: the region task's first step checks it (section 7, U5).
 - **`harness/check_layers.py` / O1.** The guard scans only the front end and `control` (`FRONT_ROOTS`, `CONTROL_ROOTS`): it
-  forbids them `lower`, `inkwell` and (front) `crate::control`. Nothing in this design adds a use there; every task's DoD runs
+  forbids them `lower`, `inkwell` and (front) `crate::control`. Nothing in this design adds a use there; every step's checks run
   `python3 harness/check_layers.py`.
 - **`pub` surface not to widen.** Everything new is `pub(super)` or `pub(in crate::lower)`, as `switch.rs` and `tabsig.rs` do
   (`lower/eval/tabsig.rs:3818`): the crate's public API (`compile.rs`, `lib.rs`) and `Patch` / `ControlPlan` stay as they are.
@@ -496,13 +496,13 @@ The probes of the first FFT task and of the others are in section 6.
   fits DTCM; 1024 (52 KB) takes a tenth of D1, 4096 (208 KB) two fifths. Input vectors written in place of the unit's own
   output vectors (Pd's `copy_perform` trick, `src/d_fft.c:122-141`) would save `N` words per unit and is an optimisation, not the baseline (a tap shares the
   producer's value).
-- **Files and who owns them.** Checked with `git grep` at `6689185c`: `lower/rt.rs`, `lower/build.rs`, `lower/abi.rs`,
+- **Files and which steps change them.** Checked with `git grep` on that tree: `lower/rt.rs`, `lower/build.rs`, `lower/abi.rs`,
   `lower/eval.rs`, `lower/eval/tabsig.rs`, `crates/pdlang-driver/src/driver/header.rs`, `docs/STATE-ABI.md` exist; the ctx-ABI tests
   are `lower/tests.rs`, `lower/delay/precision_tests.rs`, `lower/eval/tr4float_tests.rs` and
   `crates/pdlang-driver/src/driver/tests.rs`. A codegen step owns those alone: **BT1** (the cut: `abi.rs`,
   `build.rs`, `rt.rs`, `eval.rs`, `signal.rs`, `STATE-ABI.md`) and **BT4** (the region: the rings) are codegen steps; **BT2** and
   **BT3** add classes through the new `lower/unit/fft.rs` and need, from the shared files, only a line each in
-  `lower/resolve.rs` / `delay.rs` (class tables): they can run in a cycle with no other codegen step; **BT6** touched
+  `lower/resolve.rs` / `delay.rs` (class tables): they can be built alongside any one codegen step; **BT6** touched
   `lower/unit.rs`, `lower/rt.rs`, `lower/abi.rs` and `STATE-ABI.md` (the staging slots) and is a codegen step.
 
 ## 6. Build tasks
@@ -1703,10 +1703,10 @@ host-event row, at host blocks of 37, 32 and 480 frames in both pd modes.
 
 Status: design and measurement only; no compiler file changed. Three vanilla classes act on the control side at a tick
 (`print~` posts the tick's samples, `bang~` bangs once per tick, `vsnapshot~` reads a stored block at a message's offset).
-pdlang files are at project main `741a8631`; Pd files are cited as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`,
+pdlang files are as the tree stood when this section was written; Pd files are cited as `src/<file>.c` of Pd 0.56-5 (`f009fd8d`,
 `sh harness/pd_src.sh`), every cited line opened. Measured against libpd (`plibpd.py --mode libpd`, 48 kHz, 94 host blocks
 of 512, plus `pd_io_driver` runs at host blocks 512 / 64 / 37 / 480 for host messages), 24 probes; the probes, specs, traces,
-the scripts and the commands are in the spike's evidence directory (`probes/`, `traces/`, `hostrun/`, `scripts/`,
+the scripts and the commands are kept with the spike, outside this tree (`probes/`, `traces/`, `hostrun/`, `scripts/`,
 `commands.txt`; `census3.out`). pdlang refuses all 24 rows today (`plibpd-libpd.log`: the three classes' refusal texts of
 `harness/forms/vanilla-0.56-5.tsv` lines 187, 233, 234, and "patch has no dac~ node" for a probe with no `dac~`), so every
 measurement is libpd's; a pdlang-mode column is **unrun** (nothing to render). hvcc mode is unchanged by everything below
@@ -1940,48 +1940,48 @@ the signal-less ordering already exist and are tested. Nothing in this section d
 
 ### 8.5 Build plan
 
-Sizes are the spike's estimate (tool calls), none measured; the precedent for CT1's file count is the `tabplay~` done-bang
-(14 files, 891 changed lines, 355 of them tests). Each task: one topic, at most five Definition-of-Done items, the probes (at
+The precedent for CT1's file count is the `tabplay~` done-bang (14 files, 891 changed lines, 355 of them tests). Each step
+is built and checked on its own: one topic, at most five checks, the probes (at
 least 8 per `p<digits>` prefix, the measured ones of 8.2 are the starting set; a probe with no signal path to a sink also
-needs the `[r pin]` and `[*~ 0]` carrier of `AGENTS.md` section 6, and a `dac~`), owned files. Every task runs
-`python3 harness/check_layers.py`, `gate worker`, the probes as rows of the `tests` leg in both pd modes
+needs the `[r pin]` and `[*~ 0]` carrier of `AGENTS.md` section 6, and a `dac~`), the files it changes. Every step runs
+`python3 harness/check_layers.py`, `ci/gate.sh quick`, the probes as rows of the `tests` leg in both pd modes
 (`tests/cases/vanobj.mk`, the patches in `tests/patches/vanobj/`), `plibpd-gate`, `fmpd-gate` (queue cells
 are added) and an irdiff of the default rows in hvcc mode, **0 differing rows** (a patch without these classes emits today's
 IR; hvcc mode lowers none of the three differently).
 
-Order: **CT1, CT2, CT3**, one cycle each. CT2 does not need CT1's code, but both edit `queue.rs`, `build_queue.rs`, `qsim.rs`,
-`classes.rs` and `desugar.rs`, so they do not run in parallel. CT3 needs decision E1 and CT2's stage kernel.
+Order: **CT1, CT2, CT3**, one after another. CT2 does not need CT1's code, but both edit `queue.rs`, `build_queue.rs`, `qsim.rs`,
+`classes.rs` and `desugar.rs`, so they are not built in parallel. CT3 needs decision E1 and CT2's stage kernel.
 
-**CT1 (~80 calls): `bang~`, the cheapest first build.** Pd rule `d_misc.c:97-133`, `m_sched.c:365-390`. Owned: the control and
+**CT1: `bang~`, the cheapest first build.** Pd rule `d_misc.c:97-133`, `m_sched.c:365-390`. Files: the control and
 codegen files of 8.2 "Files", `docs/STATE-ABI.md` (one queue node per `bang~`), `docs/STATUS.md`, `docs/OBJECTS.md`
-(regenerated), `harness/forms/vanilla-0.56-5.tsv` (row 234), `harness/testdata/ctlunit-<n>/probes/`, `ci/run.sh`, a new test file
-`crates/pdlang-codegen/src/lower/bang_tilde_tests.rs`. DoD: (1) `bang~` lowered in libpd and pdlang mode on the run-time queue,
+(regenerated), `harness/forms/vanilla-0.56-5.tsv` (row 234), the probes, `ci/run.sh`, a new test file
+`crates/pdlang-codegen/src/lower/bang_tilde_tests.rs`. Checks: (1) `bang~` lowered in libpd and pdlang mode on the run-time queue,
 hvcc mode keeps its lowering unchanged; (2) every probe inf dB / silent with a line-exact trace in both pd modes at host blocks
 64, 512, 37; (3) the kernel's order against `env~`, `threshold~` and a second `bang~` in one tick is Pd's; (4) a `bang~` in a
-patch with a block unit, in a reblocked canvas or beside a `; pd dsp` message is refused by a text naming it; (5) `gate worker`,
+patch with a block unit, in a reblocked canvas or beside a `; pd dsp` message is refused by a text naming it; (5) `ci/gate.sh quick`,
 the form row and `docs/STATUS.md` moved, irdiff hvcc 0 rows. Probes (`p<n>`): `a_first` (751 bangs), `b_loadbang`, `c_snaptab` (the
 sixth bang: snapshot~ and tabwrite~), `d_two` (b2 before b1), `e_envorder` (bang~ and `env~` created in both orders),
 `f_throrder` (with `threshold~`), `g_del` (bang~ into `del 0` and `del 1`), `h_hostblock` (the same patch at host blocks 37 / 480),
 `i_unit` (refused with an `rfft~`), `j_block` (refused in `block~ 256`).
 
-**CT2 (~130 calls): `vsnapshot~`.** Pd rule `d_ctl.c:510-594`, `m_sched.c:147-159`. Owned: the control and codegen files of its
+**CT2: `vsnapshot~`.** Pd rule `d_ctl.c:510-594`, `m_sched.c:147-159`. Files: the control and codegen files of its
 "Files" list, `docs/DESIGN-compat.md` (the pdlang-mode host-index row, if E2 is answered "formula"), `docs/STATE-ABI.md` (128
-queue cells per `vsnapshot~`), `docs/STATUS.md`, `OBJECTS.md`, `vanilla-0.56-5.tsv` (row 187), probes, `ci/run.sh`. DoD: (1) a `bang`
+queue cells per `vsnapshot~`), `docs/STATUS.md`, `OBJECTS.md`, `vanilla-0.56-5.tsv` (row 187), probes, `ci/run.sh`. Checks: (1) a `bang`
 into `vsnapshot~` (inlet 0 signal, outlet a float) lowered on the queue in both pd modes, the timed path refused by name;
 (2) `check_vsnap_rule`-style unit test: the `QE` against Pd's arithmetic over the 1003-line `metro 1` set at 48 kHz and a 44.1 kHz
 set (binary32 `sr / 1000` is inexact there), 0 mismatches; (3) every probe inf dB with a line-exact trace in both pd modes,
 including host bangs at host blocks 512 / 64 / 37 / 480; (4) the three refusals named (block unit, reblocked canvas, a message
-other than a bang that is not a float); (5) `gate worker`, irdiff hvcc 0 rows, `fmpd-gate`. Probes: `a_load` (0), `b_metro` (1 ms),
+other than a bang that is not a float); (5) `ci/gate.sh quick`, irdiff hvcc 0 rows, `fmpd-gate`. Probes: `a_load` (0), `b_metro` (1 ms),
 `c_del` (10.2 / 10.5 / 11.9 ms), `d_two`, `e_vs_snap`, `f_host` (block-start host bangs), `g_dspoff_refused`, `h_float_scalar`
 (a float into the signal inlet), `i_44k` (44.1 kHz), `j_hostoffset` (host bangs at 1061 / 1100 / 2112 / 3172, host blocks 37 / 480).
 
-**CT3 (~110 calls): `print~`. Done:** built as 8.2 describes, with the string hook `pdlang_host_print_str` (E1 answered yes). Pd rule `d_misc.c:11-85`. Owned: as `print~`'s "Files" list, `docs/STATE-ABI.md` (the new
+**CT3: `print~`. Done:** built as 8.2 describes, with the string hook `pdlang_host_print_str` (E1 answered yes). Pd rule `d_misc.c:11-85`. Files: as `print~`'s "Files" list, `docs/STATE-ABI.md` (the new
 hook, the count cell, the 64-word stage), `docs/USER-GUIDE.md` (a host that links a patch with `print~`), `docs/STATUS.md`,
-`OBJECTS.md`, `vanilla-0.56-5.tsv` (row 233), probes, `ci/run.sh`. DoD: (1) `print~` (bang, float, named, unnamed) lowered in both pd
+`OBJECTS.md`, `vanilla-0.56-5.tsv` (row 233), probes, `ci/run.sh`. Checks: (1) `print~` (bang, float, named, unnamed) lowered in both pd
 modes, hvcc mode keeps the refusal; (2) the shim and `examples/` define the hook and format `name:` plus rows of 8 `%.4g` with two
 spaces; every probe's trace line-exact vs libpd in both pd modes; (3) the kernel posts after the control lines of its tick and in
-Pd's order across `print~`s; (4) a patch without `print~` links with no new symbol (`nm` over the default rows' objects); (5) `gate
-worker`, irdiff hvcc 0 rows. Probes: the eleven `p246p*` rows of 8.2 (`a_one`, `b_twosame`, `c_twotick`, `d_float3`, `e_unnamed`,
+Pd's order across `print~`s; (4) a patch without `print~` links with no new symbol (`nm` over the default rows' objects); (5)
+`ci/gate.sh quick`, irdiff hvcc 0 rows. Probes: the eleven `p246p*` rows of 8.2 (`a_one`, `b_twosame`, `c_twotick`, `d_float3`, `e_unnamed`,
 `f_silent`, `g_order`, `h_next`, `i_dsporder`, `j_rearm`, `k_host`).
 
 **Not scheduled: CT4, the kernels across a cut.** Only a patch with a block unit and one of these classes needs it; the sole

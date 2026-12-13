@@ -57,7 +57,7 @@ every other pass stay. In a per-sample body with feedback SLP packs unrelated sc
 their slowest lane across samples; the block loop is planned for loop fission and pdlang's
 own vector IR, not SLP. Without fast-math every float result stays IEEE-exact, so output does not move: pdref 250/250,
 plibpd 45/45 and fmpd 7/7 rows the same with and without SLP in both libpd and pdlang mode, and all three gates PASS
-on both builds. pdlang f0b0b836 with SLP against the same tree without it, shared 16-core AMD EPYC 9R14 (x86-64 with
+on both builds. pdlang with SLP against the same tree without it, shared 16-core AMD EPYC 9R14 (x86-64 with
 AVX-512) dev box, image `pdlang-ci`. No Cortex-M hardware: the Cortex-M4 number is `.text` only.
 
 ### Cortex-M4 (thumbv7em `.text`)
@@ -103,7 +103,7 @@ three times: ratio with SLP 1.0012 / 1.0000 / 0.9981, without 1.0017 / 0.9997 / 
 spread. The change does not move the row measurably. Neither build shows <= 1.00x in every run: the row is at parity,
 as noisy as the measurement.
 
-## OWL pedal (Cortex-M4F, 168 MHz), on-device cycles/sample (2026-11-14/15, pdlang 5fe23344)
+## OWL pedal (Cortex-M4F, 168 MHz), on-device cycles/sample (2026-11-14/15)
 
 Measured on an OWL-PEDAL (OWL2, STM32F4) with
 OpenWare `OWL Modular v22.2.0`, 48 kHz. The firmware reports CPU % = `cycles_per_block / blocksize /
@@ -153,7 +153,7 @@ patch code: the one hvcc-mode `.text` row over hvcc's. The cause is LLVM's loop 
 small loop of a run-time trip count: the sample loop's body is in the object 7 times, a 4-sample body and 3
 straight-line remainder samples. LLVM 23.1.4's `opt` with pdlang's `-O2` pipeline text on the loop's `-O0` IR prints
 `unrolled loop by a factor of 4 with run-time trip count (remainder unrolled)` for thumbv7em cortex-m4 and no unroll
-for x86-64; `-unroll-runtime=false` takes `pdlang_process` from 1128 to 204 bytes. a5defd8f marked the lowering's
+for x86-64; `-unroll-runtime=false` takes `pdlang_process` from 1128 to 204 bytes. A first fix marked the lowering's
 sample loops `llvm.loop.unroll.runtime.disable` on thumbv7em (`midend::no_runtime_unroll`), which met the `.text`
 clause and cost device cycles (the Genius device table, hvcc mode: osc~ on the M4 5,112 cycles a block against
 hvcc's 4,824). The driver's `-fsample-unroll=1|2|4|8` (docs/CLI.md) sets the most a sample loop is
@@ -161,17 +161,17 @@ runtime-unrolled by on thumbv7em, 4 by default at `-O1` .. `-O3` and 1 at `-Os` 
 tick run) is unrolled as the cost model says at every value, a native or wasm32 object does not change, and the
 output does not move (only branch metadata changes).
 
-How it grew, test-osc's hvcc-mode `.text` (every `.text*` section, as `bench_pd.py` sums it) by commit, each built
+How it grew, test-osc's hvcc-mode `.text` (every `.text*` section, as `bench_pd.py` sums it) by change, each built
 with the current image (LLVM 23.1.4):
 
-| commit | `.text` | `pdlang_process` | change |
+| build | `.text` | `pdlang_process` | change |
 |---|---|---|---|
-| e1befcb9 (the mid-end's merge) | 664 | 556 | the pipeline runtime-unrolls the loop already (328 before the mid-end) |
-| 3d01c286 | 806 | 556 | the block API: `pdlang_init_blocks` (104) and `pdlang_block_info` (38) |
-| 4fd775ee | 1414 | 1164 | `noalias` ctx and alias scopes on the process function (state stays in registers across samples); the unrolled loop doubled |
-| 99806477 (base) | 1382 | 1132 | |
-| a5defd8f | 454 | 204 | the loop once |
-| `-fsample-unroll=2` | 700 | 516 | a 2-sample body and 1 remainder sample (base abe30852: 396 / 212 at 1) |
+| the mid-end's merge | 664 | 556 | the pipeline runtime-unrolls the loop already (328 before the mid-end) |
+| the block API | 806 | 556 | the block API: `pdlang_init_blocks` (104) and `pdlang_block_info` (38) |
+| `noalias` ctx | 1414 | 1164 | `noalias` ctx and alias scopes on the process function (state stays in registers across samples); the unrolled loop doubled |
+| the tree before the fix (base) | 1382 | 1132 | |
+| the first fix (the runtime-disable hint) | 454 | 204 | the loop once |
+| `-fsample-unroll=2` | 700 | 516 | a 2-sample body and 1 remainder sample (the tree before `-fsample-unroll=`: 396 / 212 at 1) |
 | `-fsample-unroll=4` (the default) | 1324 | 1132 | the cost model's own unroll, a 4-sample body and 3 remainder samples; `-Os`: 384 |
 
 Options measured (each on all 23 bench rows in 3 modes and the 54 gated OWL patches): the hint on the plain `i < n`
@@ -182,7 +182,7 @@ sample loop in every mode: the pd modes' objects shrink on the same rows and the
 
 ### `-fsample-unroll=`
 
-`midend::run_unroll`: at 1 every sample loop is marked as a5defd8f marked it; at 4 none is marked (the cost model's
+`midend::run_unroll`: at 1 every sample loop is marked as the first fix marked it; at 4 none is marked (the cost model's
 own unroll, never by more than 4); at 2 and 8 the pipeline first runs on a copy of the module with each sample loop
 tagged, and the loops it runtime-unrolled there (an `<header>.epil` remainder) get `llvm.loop.unroll.count 2` (8), the
 others the runtime-disable hint (`midend::cap_runtime_unroll`). The count alone is a pragma LLVM obeys whatever the
@@ -193,7 +193,7 @@ thumbv7em objects at 2 and 8 only.
 
 The default is 4 at `-O1` .. `-O3` (`midend::DEFAULT_SAMPLE_UNROLL`) and 1 at `-Os`. hvcc mode's `.text` bar is read on
 an `-Os` build and its speed bar on the default build, so the default is
-chosen for device speed. The device measurements (Genius, hvcc mode, a5defd8f with the count set at the IR
+chosen for device speed. The device measurements (Genius, hvcc mode, the first fix's build with the count set at the IR
 level on the sample loops of small probes; cycles a block): at 2 hvcc-mode osc~ on the M4 takes 4,479 cycles against
 hvcc's 4,824 (5,112 at 1), and on the M7 2 leaves speed unused (hip~ 2,502 at 2, 1,985 at 4). Against 8 and 16 (the
 device table, `.text` of each probe's object at 4 / 8 / 16):
@@ -217,7 +217,7 @@ cortex-m4 / cortex-m7 against 1056; 700 / 688 at 2), as the table below shows; e
 ("`-fsample-unroll=` default 4: hvcc mode's bar on `-Os`" below).
 
 thumbv7em `.text` (every `.text*` section, as `bench_pd.py`), hvcc mode, the bench's flags with `-mcpu=` and
-`-fsample-unroll=` added; hvcc's patch code from the `-Os` table below (base abe30852; the base's objects are
+`-fsample-unroll=` added; hvcc's patch code from the `-Os` table below (base: the tree before `-fsample-unroll=`; the base's objects are
 byte-identical to `-fsample-unroll=1`'s on every row, mode and CPU, 138 objects):
 
 | row | M4 1 | M4 2 | M4 4 | M7 1 | M7 2 | M7 4 | hvcc (patch) | 2 <= hvcc | 4 <= hvcc |
@@ -283,7 +283,7 @@ patch code from the `-Os` table below:
 
 The total is over the 18 non-FM rows of the table above (the 6 rows not listed are the same at every value); the 5
 FM rows are the same at 1 and 8 on both CPUs. The 1, 2 and 4 columns are the table above's, measured again on this
-build. Device cycles at 8 (Genius, hvcc mode, a5defd8f with the count set at the IR level on six
+build. Device cycles at 8 (Genius, hvcc mode, the first fix's build with the count set at the IR level on six
 probes' sample loops, cycles a block, 4 -> 8): on the M7 mixed (hip~ 1,985 -> 1,807, -9.0%; lop~ -4.6%; bp~ +3.9%;
 vd~ +3.1%; summed over the six probes within 0.3%), on the M4 1-2% fewer on most probes and bp~ 3,875 -> 3,233
 (-16.6%); the probes' objects grew 416-2,360 bytes from 4 to 8. 16 (not accepted) was slower than 8 on the M7 on

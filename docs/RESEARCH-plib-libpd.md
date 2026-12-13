@@ -1,6 +1,6 @@
 # The gated OWL library patches in `libpd` / `pdlang` mode vs the libpd library: causes and fix order
 
-Measured at master e2b68b81 on the 45 patches `ci/run.sh plib-gate` keeps matching hvcc (37
+Measured on an earlier pdlang tree on the 45 patches `ci/run.sh plib-gate` keeps matching hvcc (37
 `MATCH`, 8 `MATCH-SILENT`).
 Pd 0.56-5 source references are to pure-data commit f009fd8d.
 
@@ -19,7 +19,7 @@ the shared audio input) and compares audio and the print / host-send trace. Resu
 | silent on both sides | 8, the `MATCH-SILENT` ones; traces: 6 line-exact, 2 differ |
 | trace differs (audio >= 90 or silent) | 7: _Lich_Dual_sample_and_hold, MagusCVTrigger, addi_seq, _Lich_tuplet_trigger_sequencer, _LICH_2LFO_GATER, FlynnsFrontier, Liches_Brew_v1 |
 
-With R1 fixed, the baselines at 9c5e2200 (`harness/baselines/plibpd-<mode>.json`); the same rows in both modes:
+With R1 fixed, the baselines of that time (`harness/baselines/plibpd-<mode>.json`); the same rows in both modes:
 
 | | patches |
 |---|---|
@@ -103,12 +103,12 @@ without it give the libpd-mode values).
 10. **A bang into a control binop's left inlet is dropped (2 patches).** Pd's `binop1_bang` sends `f1 op f2` (f1 the
     last float of the left inlet); pdlang ignores a non-float there, as hvcc does, and keeps no f1. Filtremolo's
     `[t b f] -> [+]` (speed: Pd 10.01 Hz, pdlang 5.01 Hz; this is the "two `osc~`s -3.00 dB" of cause 3) and
-    5_oscillator's six `bng`-driven `[+ 1]` / `[- 1]` / `[* 1]` in `pd saws`. Variant (`cc61cb3ce:crates/pdlang-control/testdata/plibpin/binbang.py`, a `[f]` holding f1):
+    5_oscillator's six `bng`-driven `[+ 1]` / `[- 1]` / `[* 1]` in `pd saws`. Variant (made by a script no longer in the tree, a `[f]` holding f1):
     Filtremolo 5.35 -> 147.62 / 118.32 dB (libpd / pdlang mode), 5_oscillator 19.24 -> 147.03 / 102.12 dB. Probe f1.
 11. **Receivers are called oldest first; Pd calls them newest first (1 patch).** `pd_bind` puts a new binding at the
     head of the name's bind list; pdlang keeps hvcc's creation order (probe r1: Pd R3 R2 R1, pdlang R1 R2 R3).
     Fascination_I's six `[r $0-intensity]`, one opening `$0-chaos` for another's `spigot`, set a different `scaling`
-    range from 256 ms, and from 31744 Pd plays a note pdlang does not: 4.70 dB. Variant (`cc61cb3ce:crates/pdlang-control/testdata/plibpin/rorder.py`, one `[r]` ->
+    range from 256 ms, and from 31744 Pd plays a note pdlang does not: 4.70 dB. Variant (made by a script no longer in the tree, one `[r]` ->
     `[t a ...]` in Pd's order): inf / 109.74 dB. Measured within one canvas only; across canvases and abstraction
     instances Pd's order is the reverse of the bind (instantiation) order, which is not hvcc's "deeper first".
 12. **An init `tgl` is set again at load (1 patch).** Pd sets an init GUI's value when it is created and at load sends
@@ -121,7 +121,7 @@ without it give the libpd-mode values).
 Ruled out by probes (inf, or line-exact): `hsl` / `vsl` passing floats (p1), `noise~` -> `bp~` / `hip~` (p3), `phasor~`
 frequency and phase reset by host message or by an in-patch `metro` (p11, p12).
 
-## Proposed fixes (one engineer task each)
+## Proposed fixes (each built on its own)
 
 1. (Done, with `hip~`; the signal-cutoff form stays refused, see cause 2.) Pd's `lop~` in libpd / pdlang mode: `siglop_perf_scalar` and `siglop_perf_vector` exactly (the float conversion
    factor, clamp, `coef * in + (1 - coef) * last`, the block-end flush), as the `-ffast-math` libpd.a computes it; hvcc

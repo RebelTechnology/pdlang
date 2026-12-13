@@ -109,7 +109,7 @@ exp / dbtorms~ relative 1.75e-4 (1.7e-4), fallback mtof~ 9.39 (9.4) and ftom~ 3.
 (5.4e-3): all within 10%. `pow` is 2.18e-4, 28% above 1.7e-4: on the device `fast_powf`'s inner `logf` is itself
 `fast_logf` (`basicmaths.h` maps it under `ARM_CORTEX` and `-ffast-math`, and the map's build states that mapping),
 so pow carries the log table's error times the exponent on top of the exp table's; with libm's `logf` inside, the
-same sweep gives 1.74e-4 (`pow_logf_probe.c` in the evidence). The operator's single "pow / exp 1.7e-4" matches exp,
+same sweep gives 1.74e-4 (a probe program not in the tree). The operator's single "pow / exp 1.7e-4" matches exp,
 and pow with a libm log; which one the pedal measurement saw is not known. The `single` column is the
 `-fprecision=single` cost: at most 7.3e-4 cents and a relative 1e-6 on these objects; on exp~ and pow the float
 function's worst error equals that of Pd's double rounded to binary32, and sin's is 3.3e-8 against 3.0e-8.
@@ -186,8 +186,8 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
   `pdlang_*` symbol other than the host hooks (`nm -u`; under a spec without `fmath=host`, a transcendental libm
   call), with plibpd's driven events and audio input. The selection
   is by the object, never a list: a value the static schedule computes at compile time (exact, in Rust) is no
-  import, while the device's build would call its kernel. In pdlang and libpd mode it selects 16 rows (pdlang
-  669738c2): the 15 of the source scan (5_oscillator, Fascination_I / III / IV / V, Liches_Brew_v1, ACID_Groovebox,
+  import, while the device's build would call its kernel. In pdlang and libpd mode it selects 16 rows (on an
+  earlier tree): the 15 of the source scan (5_oscillator, Fascination_I / III / IV / V, Liches_Brew_v1, ACID_Groovebox,
   sawcv8stamp, sawcvstnoamp, Filtremolo, FmPerc, Kick_Drum, FmDroneDelay, Encrypter, Harmonic_Sweep) and quadsine
   (`exp`, `expf`); Jet_Engine, which imported `cosf` with no maths box in its source, imports nothing there now (its
   lines stay; the precision specs select it). hvcc mode adds Jet_Engine and grstlzr (`cosf`, 18 rows). The other 36
@@ -200,7 +200,7 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
   (control `mtof`). Without `PDLANG_FM_SRC` / `PDLANG_PLIB_SRC` the leg says the input is not mounted and runs the
   rest.
 
-### 4.2 The first run (pdlang 2adced49, OwlProgram feature/pdlang 7b2f97c)
+### 4.2 The first run (the leg's first pdlang build, OwlProgram feature/pdlang 7b2f97c)
 
 Every probe passes its `host:` limits in all three specs; the numbers reproduce section 3's sweep (worst error
 on the object's output; the tone's pitch error is a window mean over a narrow sweep, so far below the kernel's
@@ -218,15 +218,15 @@ worst):
 
 Every trace is line-exact against its reference except hvcc+fmath=host's Liches_Brew_v1, whose last host send
 (`@1000.021 send CV_OUT_1`) carries a computed value (0.628363 vs 0.716844), a maths result whose move the
-row's audio error (SER -1.6 dB) already shows. Logs: `inexact_<spec>.log` in the evidence.
+row's audio error (SER -1.6 dB) already shows. The run's logs are not kept in the tree.
 
 ### 4.3 Patch-level limits
 
 `harness/testdata/inexact/patch-limits.tsv`, one line per `<spec>/<row>` (`limits.tsv`'s format), for the three
-`-fmath=host` specs (the `-fprecision=single` specs' at the end of this section), from `leg.py --write-patch-limits` at pdlang 2360e7bf (propose(): twice each measured error, so SER
+`-fmath=host` specs (the `-fprecision=single` specs' at the end of this section), from `leg.py --write-patch-limits` on an earlier tree (propose(): twice each measured error, so SER
 and `mag_min_db` less 6.02 dB rounded down, 200 dB for identical renders; the loud bands' difference and the cents
 over tonal windows doubled, two digits up). pdlang and libpd `+fmath=host` are equal row for row; their SER,
-spectrum and cents limits are the first run's (pdlang 2adced49), which this run reproduces.
+spectrum and cents limits are the first run's (section 4.2), which this run reproduces.
 
 What the limits measure. In most rows the import's error sets a frequency (control mtof into `osc~` / `phasor~` /
 `fm~`, `pow~` as a pitch CV; in hvcc mode also vcf~'s centre, section 4.4), so the candidate's oscillators drift in
@@ -256,7 +256,7 @@ reference within 0.3 s under any map and whose measures neither control moves (m
 in their spectrum with the device's map (magnitude SER 3 dB) and which passes x10. Under `--gate` any other row
 without a line is NO-LIMIT.
 
-quadsine has a line in all seven specs (from the leg's run at pdlang 669738c2), and a magnitude SER lower than its
+quadsine has a line in all seven specs (from the leg's run on an earlier tree), and a magnitude SER lower than its
 error suggests. Its right channel is four `osc~` at control `mtof` of 32, 64, 96 and 128 (52, 330, 2093 and 13290 Hz,
 rotated every 256 ms by its events), its left one adds a chorus and `mmp_delaywavey`, a feedback delay with a gain of
 10 whose delay time is control `exp` of a ramp. The four tones are far apart, so they do not beat, but they leave no
@@ -275,7 +275,7 @@ fallback tables 4.91 / 6.13 dB and 10.4 dB, x10 10.3 / 15.5 dB and 3.53 dB; hvcc
 dB). The single-only specs' line (SER 49, magnitude SER 76) holds the binary32 change (56.5 / 82.6 dB measured).
 
 Fascination_II and TralfamadorianDelay (gate rows of `harness/plib/gate-patches.txt`) have a line in all seven specs,
-from `leg.py --write-patch-limits` at pdlang 9f4b25a5 by the same rule. Their measures and the negative control
+from `leg.py --write-patch-limits` on an earlier tree, by the same rule. Their measures and the negative control
 (worst channel; magnitude SER / loud bands / cents, measured, then fallback tables, then x10):
 
 - pdlang, libpd and both `+fprecision=single+fmath=host` specs (equal row for row; imports `exp` or `expf`, and
@@ -297,7 +297,7 @@ TralfamadorianDelay's trace differs from the reference's under every `+fmath=hos
 result, `CV_OUT_2`, at its fourth line): the leg reports a trace difference and never judges it (section 4).
 
 `-fprecision=single`. The four pd-mode specs, `pdlang+fprecision=single`, `libpd+fprecision=single` and both with
-`+fmath=host`, have lines of their own, by the same rule, from `leg.py --write-patch-limits` at pdlang c43594a3
+`+fmath=host`, have lines of their own, by the same rule, from `leg.py --write-patch-limits` on an earlier tree
 (the leg's selection of section 4.1; 30 lines per pdlang-mode spec, 33 per libpd-mode spec, less the
 REPORT_ONLY row), and `leg.py --gate` passes each. The probes are held to the `single:` limits (and `host:` with
 `+fmath=host`), and pass; they are the suite's `-fsingle` and `-fsingleowl` rows (section 4.1).
@@ -331,8 +331,8 @@ maths (hvcc mode with OwlProgram's `-ffast-math` macros), compared with `hvcc+fm
 ### 4.4 hvcc mode's vcf~ under `-fmath=host`
 
 hvcc+fmath=host's library and FM rows had pitch errors of 11-64 cents (Fascination_V, FascinationMachine V,
-Filtremolo), where the kernels give at most 0.3. Each import mapped to libm in turn (`leg.py --libm`; the evidence's
-`dod2_libm-powf.log`, `dod2_libm-cosf.log`): with `powf` exact, Fascination_V and FascinationMachine V keep their
+Filtremolo), where the kernels give at most 0.3. Each import mapped to libm in turn (`leg.py --libm`, one run per
+import): with `powf` exact, Fascination_V and FascinationMachine V keep their
 11.3-14.2 cents and Filtremolo drops from 64 to 3 cents; with `cosf` exact, Fascination_V and FascinationMachine V
 fall to 0.0002-0.0009 cents (SER 92-99 dB) and grstlzr, Jet_Engine, ACID_Groovebox and Encrypter render
 identically. So control `mtof` through `pdlang_powf` explains most of Filtremolo's error and none of the 11-cent
@@ -397,7 +397,7 @@ maths alone cannot: with OWL fast maths mtof~ / ftom~ / dbtorms~ still cost 175-
 structure, Pd's double logical time). `pdlang` mode with the flag also keeps its deviations (`osc-1word`,
 `sample-clock`, `vd-float`). A row's tolerance reference is always the default build of the same mode.
 
-### 5.4 Build steps (one Worker task each)
+### 5.4 Build steps (each built and checked on its own)
 
 - S1. The tolerance leg (`ci/run.sh inexact [--spec SPEC] [--rows FILE]`, report first): section 4's runner for
   `-fmath=host` (the flag itself is built separately): the spec rule of section 1 with its self-test, the
@@ -430,7 +430,7 @@ S3's signal half is done: `kernels::pd_acoustic_single_f32` is the six signal ob
 (`harness/inexact/kernel_err.c`'s `single` case; the JIT equals it bit for bit at every branch edge and on a
 dense ramp, `lower/kernels/precision_tests.rs`). `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default
 rows) differs on 18 rows (36 comparisons, driver and thumbv7em), each holding one of the six objects. The probes
-(`844c83ab:harness/testdata/precision/`, judged by hand: one per object on two ramps over its domain, and a tone probe judged in cents) pass
+(`pprec_*`, judged by hand: one per object on two ramps over its domain, and a tone probe judged in cents) pass
 their `single:` limits in both pd modes, with and without `-fmath=host` (the host build linked with the libm map
 renders what the plain single build renders). dbtopow~ and powtodb~ measure, by `kernel_err.c`'s method (2^22
 inputs; dbtopow~ over 0..120 dB, powtodb~ over power 1e-10..100), a relative 1.90e-6 (8.3e-6 dB of power) and
@@ -475,12 +475,12 @@ inputs, times, table contents and window order, are the build's), the IR has non
 (with `-fmath=host` the float imports `pdlang_expf` / `pdlang_logf` / `pdlang_cosf` / `pdlang_powf`), hvcc mode's
 IR is unchanged by the flag.
 
-The new kernels' worst single errors by `kernel_err.c`'s method (2^22 inputs; `ctl_kernel_err.c` in the evidence)
+The new kernels' worst single errors by `kernel_err.c`'s method (2^22 inputs; a control-rate variant of `kernel_err.c`, not in the tree)
 and their limits (`single:<kernel>` in `harness/inexact/limits.tsv`, about twice each): `line` (|s|, |t| <= 1000,
 segments of 1 .. 10000 ms) relative 1.57e-4 with tolerance.py's 1e-3 floor, 3.3e-7 of the peak absolute (limits
 3.2e-4, 6.6e-4 at a peak of 1000); `tabread4` (a table within [-1, 1]) 1.6e-7 (3.2e-7); `array sum` (at most 64
 points within [-1, 1]) 3.95e-6 (8e-6); `array quantile` one index, at 9 of 2^22 draws (1); env~ (1024 / 512 and
-256 / 128 windows, constant and sinusoidal inputs) 1.15e-5 dB (2.3e-5). The probes (`844c83ab:harness/testdata/precision-ctl/`,
+256 / 128 windows, constant and sinusoidal inputs) 1.15e-5 dB (2.3e-5). The probes (`ppreccl_*`,
 13: the six control acoustic objects judged by their signal objects' rows, `line`, `tabread4`, `array sum`,
 `array quantile`, env~, control `expr` and `expr~` `pow` judged by `single:pow`) pass in both pd modes, with and
 without `-fmath=host`. `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default rows) differs on 107 rows
@@ -527,13 +527,13 @@ and a phase message stores the float (`tabosc_apply`); `vcf~`'s ampcorrect is `2
 bit for bit, the moved kernels' IR holds no double value (but `x_sr`'s product), hvcc mode's IR is the same with
 the flag and without (`lower/delay/precision_tests.rs`). The default build's IR is unchanged (`irdiff_mode.sh` hvcc,
 libpd and pdlang vs the parent: 0 of 6926 comparisons differ each; for the `x_sr` change, release builds, default
-rows, libpd and pdlang mode vs master 3e309732: 0 of 6962 each). `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default
+rows, libpd and pdlang mode vs the tree before it: 0 of 6962 each). `irdiff_mode.sh --modes pdlang,pdlang+precision=single` (default
 rows) differs on 129 rows (258 comparisons, driver and thumbv7em), and `--modes libpd,libpd+precision=single` on the
 same 129: S3's signal half's 18 and 111 that hold an S4 object (106 in the row's file, 5 FascinationMachine rows in
 an abstraction); every one holds a moved object (`--tag`). With S3's control half and S5 also built, the number of
 moved rows is not measured on the merged tree.
 
-The probes (`844c83ab:harness/testdata/precision-dsp/`, one per kernel, a `.spec` beside each) pass their `single:` limits in
+The probes (`pprecds_*`, one per kernel, a `.spec` beside each) pass their `single:` limits in
 both pd modes, with and without `-fmath=host` (the same renders: these kernels import nothing). The kernels' errors
 by `kernel_err.c`'s method over each probe's domain (2^22 inputs; a phase by simulating one second of it), against the
 default build's:
@@ -573,7 +573,7 @@ sample clock at init. Not in section 5.2's table and left double: `lop~`'s `x_co
 (`eval.rs` `pd_lop_conv`, once per init); nor is `x_sr`'s product (pprecds_vd's `__aeabi_dmul` and two
 relocations in `pdlang_init`, the default build's).
 
-S6 is done (on project master 3e309732, where vd~ / delread~'s `x_sr` was still the float product; the double
+S6 is done (on the tree before the `x_sr` change, where vd~ / delread~'s `x_sr` was still the float product; the double
 product in `pdlang_init` above adds at most `pdlang_init` relocations to the rows with a vd~ / delread~):
 `pdlang-tools/harness/aeabi_census.py` builds the sweep corpus, the plibpd gate patches, FascinationMachine I-V and the 15
 device-kit probes (275 rows) in libpd and pdlang mode, default, `+fprecision=single` and

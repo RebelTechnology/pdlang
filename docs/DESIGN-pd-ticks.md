@@ -145,7 +145,7 @@ STATE-ABI section.
   -> u32` (accumulating `A` as Pd does; `check_rule.py`'s `tpt` / `pd_effect` are the model), with the table of section 1 as
   cases (t01 448 / 384, t02 0, t03 448, t17 768, t22 448 / 192 / 64, t04 / t20 every bang), and `pd_tpt` against `tpt.txt`
   for the twelve listed rates. A libpd-mode `line~` model (`nticks`, the per-tick values) against
-  `844c83ab:harness/testdata/pdkernels-cycle103/line_model.c`'s dump.
+  the dump of a C model of Pd's `line~` (`line_model.c`, not kept in the tree).
 - **Renders**: `harness/pdref.py --rows <the probe rows> --pdlang-arg -fcompat=libpd`:
   snr(pd, pdlang) = inf on t01-t05, t12, t14, t17, t18, t20-t22 at every geometry; t07-t09, t16
   and hvcc's `test-line.pd` at 44.1 / 48 kHz (`k_line48`) inf or above 90 dB. `check_rule.py`'s pd prediction applied to the
@@ -167,7 +167,7 @@ here; the `line_model.c` model covers the values at 44.1 kHz).
 Open question: whether libpd mode should refuse the paths whose Pd timing is unknown (host parameters) or keep hvcc's
 timing there with a note.
 
-## 6. Steps (one Worker session each)
+## 6. Steps (each built and checked on its own)
 
 1. **Done.** **Static schedule, rules T + X + O** (path 1): `A` / `TPT` in the ctx and the tick-start delivery under `-fcompat=libpd`;
    compile-time `s` per event, the table sorted by `(s, set order)`; the unit tests above; renders t01-t03, t05, t12, t14,

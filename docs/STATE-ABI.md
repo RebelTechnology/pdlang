@@ -1417,7 +1417,7 @@ above: one dispatch target taking 1..4 floats **and a bang** (`n = 0`, as an `@h
 entry of type 4 ("Host parameters": hvcc's getParameterInfo lists none, `pdlang_param_info` does, so a patch whose only
 host receivers are plain ones has entries); no extra cell. The receives of one name are one receiver whose connections run in
 hvcc's priority order (deeper first, same level in file order, HR02 HR04). Which receives: a connected `r` / `receive` (or a GUI's
-generated `receive`, `5d0d5ee1:harness/testdata/gui-cycle51/hvcc_quotes.txt` G7) with a plain name that is no extern and no MIDI input name. For a receive NOTHING sends to (this
+generated `receive`) with a plain name that is no extern and no MIDI input name. For a receive NOTHING sends to (this
 paragraph's subject; the ones with a sender are below) a proof rule must hold: **no object can send to a name chosen
 at run time** (no `list store`, no `s` whose right inlet is connected, no `s` with a name pdlang cannot read) and **no connected `s`
 or `;` part of the patch sends to that name**. A receive with NO outgoing
@@ -1790,8 +1790,8 @@ of each, is docs/DESIGN-host-gui.md section 3; the run-time model is its section
 
 ## Run-time control into the signal graph: queue-driven `sig~` / `osc~` cells
 
-Quotes: `844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt` ([P1]-[P4], [V1]-[V3], [S1]-[S4], [Q1]-[Q4]); hvcc's generated C
-of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
+Quotes: hvcc's source, cited by tag ([P1]-[P4], [V1]-[V3], [S1]-[S4], [Q1]-[Q4]); hvcc's generated C
+of HeavyTest.pd and two probes was read beside it.
 
 - **Which patches.** A host-parameter patch (the run-time queue path of "Host parameters") whose control part meets the signal graph only
   through control edges into (a) a `sig~` — including the `sig~ 0` / `sig~ <k>` pdlang inserts for pd2hv's `var` at a
@@ -1833,8 +1833,8 @@ of HeavyTest.pd and two probes: `hvcc_gen_C.txt`.
 
 ## Audio input: `adc~`, `pdlang_process_in` and `pdlang_num_inputs`
 
-Quotes: `5d0d5ee1:harness/testdata/adc-cycle61/hvcc_quotes.txt` (21 blocks, `quotes.py`, stale 0); hvcc's generated C of the two
-OWL templates and of six `adc~` shapes: `hvcc_gen_C.txt` (`gen_c.py`).
+Quotes: hvcc's source (21 blocks, none stale); hvcc's generated C of the two
+OWL templates and of six `adc~` shapes was read beside it.
 
 ```c
 /* In every ctx module; a patch with an adc~ (hvcc numInputBuffers > 0) is compiled into pdlang_process_in: */
@@ -1878,7 +1878,7 @@ void    pdlang_process_in(void *ctx, const float *const *in, float *const *out, 
 
 ## `env~` on the run-time queue: the env~ words of cell group 4r
 
-Quotes: `844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt` ([E1]-[E10], [Q1]-[Q5], [M1]-[M4]; `quotes.py`, stale 0).
+Quotes: hvcc's source, cited by tag ([E1]-[E10], [Q1]-[Q5], [M1]-[M4]; none stale).
 
 - **Which modules.** A queue patch with a queue-lowered `env~` (control.rs `c64_queue_entry`: every env~ has a signal input
   and an output edge).

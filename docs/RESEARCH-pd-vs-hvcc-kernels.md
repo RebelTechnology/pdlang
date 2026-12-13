@@ -35,7 +35,7 @@ sample for sample.
 - **hvcc** `static/HvSignalPhasor.c:75`: `step.s = (hv_int32_t)(f*(2^32/r))`, a step **truncated toward zero**,
   added to a `uint32` phase (`HvSignalPhasor.h:133`). The output is the top 23 bits, **truncated**:
   `(phase >> 9) | 0x3F800000` minus 1 (`:131`).
-- The judge's hypothesis (Pd's double accumulator vs hvcc's float one) is **not** the cause. Both accumulate on the
+- The first hypothesis (Pd's double accumulator vs hvcc's float one) is **not** the cause. Both accumulate on the
   same 2^-32 grid. What differs is the step: at 300 Hz / 48 kHz, Pd adds 26843546 units of 2^-32 and hvcc adds
   26843545, while the exact step is 26843545.6. Three variants isolate this (`phasor_model.c`). With Pd's step,
   hvcc's kernel is 138.15 dB from Pd: that residue is the output rounding (B). With its own step, hvcc's kernel is

@@ -367,7 +367,7 @@ libpd's `libpd_message` / `libpd_finish_list` / `libpd_symbol` and hvcc's typed 
 `tests/patches/hostabi/`, their pdlang rows in `tests/cases/hostabi.mk` not yet enabled (an `#off` prefix per line):
 the `$0` instance names step enabled `phab_dollar0`, H3 enables the rest. `harness/param_vectors.py` is not part of it (the suite is the oracle).
 
-**H1 (after the seam's queue codegen task: it owns the queue files).** One dispatch target per receiver, ABI 1
+**H1 (after the seam's queue codegen: both change the queue files).** One dispatch target per receiver, ABI 1
 unchanged: the header word and payload of section 3 with floats and bang only, the run-time branch, the class list
 methods with a run-time length (section 2), host-reachable cold inlets as cells. Files: `control/build_queue.rs`,
 `control/qsim.rs`, `control/host.rs`, `control/queue.rs`, `control/plan.rs`, `lower/queue_init.rs`,
@@ -394,9 +394,9 @@ inline wrapper. Files: `lower/abi.rs` (the entry point, section 5), `lower/build
 (and `include/pdlang.h` regenerated), `opts.rs`, `driver/tests.rs`, `lib.rs`; the shims `harness/pdlang_param_shim.c`,
 `pdlang_midi_shim.c`, `pdlang_render_shim.c`, `harness/owl/pdlang_owl_shim.c`, the bench driver
 (the bench scripts' `bench_pd_driver.c`); `tests/host.c`; `examples/host-c/`. Rows: the existing host-event rows unchanged through the new call; new rows float,
-bang, index out of range (0), a `$0` receive in two instances. The historical `harness/testdata/*/corpus-errors.master*.txt`
-and the `harness/testdata/<topic>-cycleNN/` probes that only mention the old names in comments or quotes stay as they
-are (they record what was measured then). Probably two tasks: H2a the compiler and header, H2b the shims, examples and
+bang, index out of range (0), a `$0` receive in two instances. The historical corpus error lists
+and probes that only mention the old names in comments or quotes stay as they
+are (they record what was measured then). Probably two steps: H2a the compiler and header, H2b the shims, examples and
 the harness's Python drivers (`harness/midi_vectors.py`, the bench scripts' `bench_pd.py`, `test_plib.py`, `pdlang-tools/harness/aeabi_census.py`,
 `harness/forms/*`).
 

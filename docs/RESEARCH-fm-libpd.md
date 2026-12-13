@@ -1,6 +1,6 @@
 # FascinationMachine I-IV in `libpd` mode vs the libpd library: causes and fix order
 
-Diagnosed at master 656fd7de. Bench (1 s): I / II / III / IV = 6.0 / 0.0 / 22.0 / 15.0 dB. The four
+Diagnosed on an earlier pdlang tree. Bench (1 s): I / II / III / IV = 6.0 / 0.0 / 22.0 / 15.0 dB. The four
 patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` in the pd modes does not affect them.
 
 ## Causes, by cost
@@ -27,7 +27,7 @@ patches have no `random` object (only `noise~`, already Pd's), so Pd's `random` 
 7. **Unknown:** FM I diverges after 2.0 s (not pinned); FM II's residual near 90 dB after causes 1-5 are worked
    around.
 
-## Proposed fixes (one engineer task each)
+## Proposed fixes (each built on its own)
 
 1. Pd's `vd~` in libpd / pdlang mode: `sigvd_perform` exactly (1.00001 clamp, `x_zerodel` from Pd's DSP sort order of
    the `vd~` against its `delwrite~`, the `fn` offset, 4-point interpolation), on every path including abstractions
@@ -47,7 +47,7 @@ Order: 1 first (largest, unblocks three patches); 2-5 together unblock FM II (2 
 
 ## FascinationMachine II end to end
 
-Measured at master 83be8a6a + the pipe bound. FM II compiles in libpd and pdlang mode.
+Measured on an earlier tree plus the pipe bound. FM II compiles in libpd and pdlang mode.
 
 - **libpd mode:** 94.26 / 94.20 dB at 1 s, 81.58 / 81.53 dB at 4 s (bench, no host events). With host Tempo
   events that make the pipes hold messages (4 s): 65.0 dB (Tempo 0) and 64.0 dB (an adversarial
@@ -65,7 +65,7 @@ Measured at master 83be8a6a + the pipe bound. FM II compiles in libpd and pdlang
 
 ### Both gaps pinned
 
-Measured at master 86bfa228.
+Measured on an earlier tree.
 
 - **libpd mode: fmperc~'s modulator `osc~`.** One fmperc~ per channel under FM II's own triggers is the same gap
   (92.88 / 93.94 dB at 1 s, 81.13 / 82.06 at 4 s); a stand-alone fmperc~ with notes >= 48 is not (113 dB, no
@@ -86,14 +86,14 @@ Measured at master 86bfa228.
   1.37). `osc-1word` costs nothing today (the queue-driven `osc~` already drops the same bits) but will once B is
   fixed: with `mtof` equalised, the 1-word step gives 92.07 / 91.99 dB at 1 s and 79.32 / 79.26 at 4 s.
 
-Proposed fixes (one engineer task each): A, Pd's `mtof` (and a check of `ftom`,
+Proposed fixes (each built on its own): A, Pd's `mtof` (and a check of `ftom`,
 `dbtopow`, `dbtorms`, `powtodb`, `rmstodb`) in libpd / pdlang mode; B, the queue's `osc~` step; C, only if the
 `sample-clock` question is answered that way, a pdlang-mode `line~` that starts at its message's own sample; D, after B, list FM II under
 `osc-1word` in `docs/DESIGN-compat.md` with its measured numbers. Order: B, A, then D; C if asked.
 
 ## FascinationMachine V
 
-Diagnosed at master f61fa87e, and at master + Pd's `metro` / `timer` (with its queue-timer patch). Bench (1 s):
+Diagnosed on an earlier tree, and on that tree plus Pd's `metro` / `timer` (with its queue-timer patch). Bench (1 s):
 11.44 / 11.19 dB in libpd and pdlang mode, 4.94 / 4.76 dB at 4 s, the same on both builds. The whole gap is in
 birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose inputs are bit-exact or ~87 dB.
 
@@ -113,7 +113,7 @@ birds.pd's outer `vcf~ 1 1` (q 0.1 by loadbang, centre `sqrt~` * 1000), whose in
    ignored `line~ -> delread~` edge Pd reports in pingpong5~ (pdlang drops it too; pingpong5~ adds no gap),
    `metro` / `timer`, `random`, `hsl` init.
 
-### Proposed fixes (one engineer task each)
+### Proposed fixes (each built on its own)
 
 1. Pd's `vcf~` in libpd / pdlang mode: `sigvcf_perform` exactly (`cf < 0 -> 0`, no 1e-05 clamp,
    `r = qinv > 0 ? max(0, 1 - cf * qinv) : 0`, coefr / coefi from Pd's cosine table `PD_COSTAB` with its
@@ -149,8 +149,8 @@ any `vcf~`. Outer vcf~ input `t_vcfin` 118.51 dB, the same with tweetypie's two 
 118.63) and with only the first (`t_vcfin+tw_vcfa` 118.64); its output `t_vcfout` 124.77 dB = the bench. It is
 in the `line~` ramps that drive tweetypie: tap `t_line1` (birds.pd's top-level `line~`, node 1, after
 `[$1 300(`) 143.74 / 149.91 dB, first |d| > 1e-3 at sample 10692; taps `t_in0`, `t_in1`, `t_in3`-`t_in5`,
-`t_line45` 136-144 dB; `t_in2` (no line~) inf. Master c961f6a3 gives the same numbers (`t_line1`,
-`t_vcfin+tw_ring`, `t_vcfin+tw_noq`), so it predates this fix; these taps were inf at f61fa87e,
+`t_line45` 136-144 dB; `t_in2` (no line~) inf. The tree without this fix gives the same numbers (`t_line1`,
+`t_vcfin+tw_ring`, `t_vcfin+tw_noq`), so it predates this fix; these taps were inf on the diagnosis tree,
 before Pd's `metro` was built, so the messages into those `line~`s are the next place to
 look (not measured here). pdlang mode's extra 2-6 dB is osc-1word (tweetypie's osc~s; not measured here).
 
