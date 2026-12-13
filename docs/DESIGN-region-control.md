@@ -7,11 +7,11 @@ leaves them (`bang~`). It is the first refusal of three FFT corpus patches (I04 
 timbre.stamp) and the second of the fourth (I07 phase vocoder), in both pd modes. hvcc mode has no region (the region
 checks run in pd mode only, `crates/pdlang-codegen/src/lower/switch.rs:216`) and is untouched by everything below.
 
-Pd's source is cited at f009fd8d, pdlang's at the base of this document (main 58a9cf1f).
+Pd's source is cited at f009fd8d, pdlang's at the tree this document was first written on.
 
 ## 1. Pd's behaviour (measured)
 
-The probes are `844c83ab:harness/testdata/regionctl-cycle294/` (README there): 45 rows, each region a one-canvas abstraction,
+The probes (the region-control probe set, no longer in the tree): 45 rows, each region a one-canvas abstraction,
 rendered by `run.sh` in libpd for 48128 frames at 48 kHz with the host called one 64-frame tick at a time, so a host
 event at sample `S` is sent before tick `floor(S / 64)`. `analyse.py` prints what each row pins
 (`libpd/analyse.txt`); every row exits 0 and posts nothing but libpd's banner (`libpd/<row>.txt`).
@@ -96,7 +96,7 @@ by name (section 3).
 ### 1(e) The census: every live-control form of I04L-I07L
 
 `harness/blockers.py` on copies of the patches (each patch with `[loadbang] -> [level 1(` into its
-`output~`), `-I` Pd's `extra/`, a release build of 58a9cf1f, each region kept (`loadfix` applied): libpd and pdlang mode
+`output~`), `-I` Pd's `extra/`, a release build of that tree, each region kept (`loadfix` applied): libpd and pdlang mode
 give the same rows. The forms, read from the patches (node = canvas `* 1048576 +` box):
 
 | patch | box (node) | fed by | writes | the kernel reads it |
@@ -233,7 +233,7 @@ plibpd rows (`harness/plibpd.py`, both pd modes, inf dB and line-exact the bar),
 offsets (512 = before tick 8, 1536 = tick 24) as `send NAME 0 v` lines after the 1st and 3rd `process 512`; the `b` rows
 (100, 700) stay libpd-only references of the rule.
 
-| step | rows (from `844c83ab:harness/testdata/regionctl-cycle294`, each with an `.events.txt` and the idle `[r pin]` a gated row needs) | expected |
+| step | rows (from the region-control probe set, each with an `.events.txt` and the idle `[r pin]` a gated row needs) | expected |
 |---|---|---|
 | 1 | `prc_mul_{1024_4,1024_1,256_1}{a,c}`, `prc_clip_*{a,c}`, `prc_expr_*{a,c}` (18 rows); the `_64_1` rows as the no-region control | inf dB, line-exact, both pd modes |
 | 1 | a scalar into a region binop fed by a control chain inside the canvas (I05's `r -> expr -> clip~` is `prc_expr_*`) and by a root number box with a receive name (I05's shape: new row `prc_expr_atom`) | the same |
@@ -247,17 +247,17 @@ No corpus patch renders before `soundfiler` is built and the rows of section 5 a
 
 ## 5. Build steps
 
-**Step 1 (~150 calls): a scalar into a region (I05L, I06L's squelch; I04L's `mask-level`, I07L's `lock`).**
+**Step 1: a scalar into a region (I05L, I06L's squelch; I04L's `mask-level`, I07L's `lock`).**
 Owned: `crates/pdlang-codegen/src/lower/unit/region.rs`, `lower/unit/region_tests.rs`, a new `lower/unit/regionctl_tests.rs`
 (declared from `region.rs`), `crates/pdlang-control/src/control/desugar.rs` (the var's canvas, 2.2 item 2),
-`844c83ab:harness/testdata/regionctl-cycle294/` (events files, the plibpd rows), `harness/baselines/` (the new rows),
+the region-control probes (events files, the plibpd rows), `harness/baselines/` (the new rows),
 `docs/DESIGN-block-unit.md` (a BT line), `docs/STATUS.md` / `docs/OBJECTS.md` if a row moves.
 Definition of Done:
 1. The region check refuses only 2.2 item 1's edges; control boxes in a region build; unit tests pin each kept text.
 2. The vars of a region's binops (and `clip~`'s bounds) are in its canvas; a unit test reads their `canvas_of`.
 3. The step-1 rows of section 4 inf dB and line-exact in both pd modes (plibpd), the base refusing each.
-4. `blockers.py` on I04L-I07L: I05L's and I06L's first refusal is no longer live control (logs in evidence).
-5. `gate worker` passes; the release irdiffs of both pd modes `differing-outside-new=0` with `--allow-lift`.
+4. `blockers.py` on I04L-I07L: I05L's and I06L's first refusal is no longer live control (logs kept).
+5. `ci/gate.sh quick` passes; the release irdiffs of both pd modes `differing-outside-new=0` with `--allow-lift`.
 
 *Done.* The region check (`region.rs` `check`) refuses a message only when its destination is a signal object of the
 canvas and no value cell carries it (`scalar_cell_inlet`: a binop's right inlet or `clip~`'s bounds, every edge into the
@@ -274,7 +274,7 @@ sample, written only at the tick start. The new text of section 3 for a signal -
 run-time-written table; I04L's is its `bang~` (step 2), then `tabsend~` (its `*~` 1048577 row is gone); I07L's the host-set
 `block~`.
 
-**Step 2 (~120 calls): `bang~` in a region (I04L's mask loop, I07L's read-windows clock).**
+**Step 2: `bang~` in a region (I04L's mask loop, I07L's read-windows clock).**
 Owned: `region.rs`, `lower/abi.rs` (the `SigCtl::Bang` call skipped for a region's `bang~`), `lower/queue_init.rs` (the
 kernel called from the run), `lower/unit/regionctl_tests.rs`, the probe dir, baselines. Needs step 1.
 Definition of Done:
@@ -283,7 +283,7 @@ Definition of Done:
 3. Unit tests: a two-region patch (periods 4 and 16) prints the logical times of `libpd`; a `bang~` beside a region
    unchanged.
 4. `blockers.py`: I04L's first refusal is no longer `bang~`.
-5. `gate worker`, `fmpd-gate` (queue cells move) and the irdiffs as step 1.
+5. `ci/gate.sh quick`, `fmpd-gate` (queue cells move) and the irdiffs as step 1.
 
 *Done.* A region's `bang~` boxes (its canvas's and those of the plain sub-patches below it, `region.rs` `Shape::bangs`) are
 members of the region; each keeps its queue target and kernel and its call in the last segment's `pd_sigctl_order`, which
@@ -298,7 +298,7 @@ unchanged. The release irdiffs vs the base (default rows, 9098 comparisons each)
 libpd and pdlang `new-rows=1 differing-new=0 lifted=0 differing-outside-new=0` (`--allow-lift`), hvcc `new-rows=1
 differing-new=0 differing-outside-new=0`.
 
-**Step 3 (~150 calls): `line~` and `tabread4~` in a region (I07L's read-windows).**
+**Step 3: `line~` and `tabread4~` in a region (I07L's read-windows).**
 Owned: `region.rs`, `lower/rt.rs` (a region `line~` sample), `crates/pdlang-control/src/control/pdline.rs` (the rate),
 `lower/eval/tabsig.rs` and `lower/build.rs` (the onset `sig~` pass), tests, probes, baselines. Needs step 2.
 Definition of Done:
@@ -307,7 +307,7 @@ Definition of Done:
    text lifted for the onset).
 3. The step-3 rows inf dB and line-exact in both pd modes.
 4. `blockers.py`: I07L's rows 2-3 (the `tabread4~` onsets) gone; its first refusal the host-set `block~`.
-5. `gate worker`, `fmpd-gate`, the irdiffs as step 1.
+5. `ci/gate.sh quick`, `fmpd-gate`, the irdiffs as step 1.
 
 *Done.* `line~` and `tabread4~` are region members (`region_signal_ok`); the region check takes every message into a
 `line~`, a constant `set NAME` into a `tabread4~`'s inlet 0 (`pd_sigset_box`) and floats into its onset (`scalar_cell_inlet`).
@@ -335,7 +335,7 @@ gone; clickstrings1's first refusal is the run-time-queue `snapshot~` in `pd cli
 `tabwrite~`). A pd-mode queue `line~` that no message reaches (its receive unexposed) now outputs Pd's initial 0 at the
 root and in a region (it panicked before). The release irdiffs vs the base (default rows, 9253 comparisons each): hvcc
 identical (`new-rows=19 differing-new=0 differing-outside-new=0`); libpd and pdlang `new-rows=19 differing-new=26
-lifted=0 differing-outside-new=8`, the 8 the four kinds of `regionctl-cycle294`'s `prc_line_256_1` / `prc_line_1024_4`,
+lifted=0 differing-outside-new=8`, the 8 the four kinds of the region-control probes' `prc_line_256_1` / `prc_line_1024_4`,
 refused on both sides, whose `BLOCK_REBLOCK_REFUSAL` now names the region's `snapshot~` (object 5, still refused,
 section 3) where it named its `line~` (object 2).
 
@@ -366,7 +366,7 @@ The base refuses all 17. I04L (unedited, `-fembed-files`) compiles in both pd mo
 `pd test-signal`'s inlet, a load-time `make-mask 300` and masking level 1) renders at 127 dB (libpd) and 123 dB (pdlang).
 With the noise source on, both modes measure 70.9 dB, as `noise~ -> bp~ 10000 3` alone at the root does: a `bp~` gap
 (backlog). `blockers.py` with `-fembed-files`: I04L compiles; I05L's and I06L's first row is now the Hann writer sorted
-before its region reader (`*~` 1048581 / 1048584 over `tabwrite~` 9437188 / 13631492, backlog 41da4592); I07L's is
+before its region reader (`*~` 1048581 / 1048584 over `tabwrite~` 9437188 / 13631492, an open item); I07L's is
 unchanged (`soundfiler read` at run time).
 
 **Seam: I05L and I06L render (the early writer before a region's `tabreceive~`).** *Done* (docs/DESIGN-block-unit.md

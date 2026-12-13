@@ -2,9 +2,9 @@
 
 How the one host-owned ctx (`docs/STATE-ABI.md`) is split into blocks that a host with tiered memory can place one by
 one, what the ABI looks like, where the code changes, what it buys on the measured patches, and the build steps.
-Background and the prototype: `docs/RESEARCH-memory.md` section 4 and `844c83ab:harness/testdata/owl-math/RESULTS.md`
-section 4 (one delay buffer moved to its own block: 3300 -> 900 cycles/sample on OWL Genius, output bit-identical).
-Every code site below is named as it is at project commit e9cd8f9e. The measurements (section 5) were made with the
+Background and the prototype: `docs/RESEARCH-memory.md` section 4 and the OWL maths prototype's results, section 4 (not kept in the tree;
+one delay buffer moved to its own block: 3300 -> 900 cycles/sample on OWL Genius, output bit-identical).
+Every code site below is named as it was in the tree this design was written against. The measurements (section 5) were made with the
 scripts `ctxsplit.py`, `summarize.py` and `probe/`, which also wrote `table.md`.
 
 ## 1. Today
@@ -198,7 +198,7 @@ block table with host-placed blocks**, as the backlog item leans; the allocator 
 
 ## 4. Every place that lays out or addresses ctx state today
 
-At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" is the block the state moves to.
+In that tree (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" is the block the state moves to.
 
 | File | Function / item | What it does today | Change |
 |---|---|---|---|
@@ -234,10 +234,10 @@ At e9cd8f9e (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X" 
 ## 5. Measurements
 
 `ctxsplit.py` compiles every row with `pdlang -S -emit-llvm -O0 --target=thumbv7em-none-eabihf -fcompat=<mode>`
-(release build of e9cd8f9e; thumbv7em's default `--max-sample-rate` 48000, as on the pedal) and reads `pdlang_init`'s
+(a release build of that tree; thumbv7em's default `--max-sample-rate` 48000, as on the pedal) and reads `pdlang_init`'s
 slot offsets and `pdlang_ctx_size` from the IR, then classifies every slot by 2.1 (`summarize.py`). Rows: the OWL
 library's 70 main files (`harness/plib/main-files.txt`; "gate" = listed in `harness/plib/gate-patches.txt`, which are
-also exactly the rows of `harness/baselines/plibpd-*.json`), FascinationMachine I-V, the 15 OWL device kit probes
+also exactly the rows of `harness/baselines/plibpd-libpd.json` and `plibpd-pdlang.json`), FascinationMachine I-V, the 15 OWL device kit probes
 (`pdlang-tools/harness/owl/devtest/probes/`). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
 
 Each cell: `ctx today -> hot+control [+ n large blocks: their total]`; `!` = today's ctx does not fit DTCM (80 KB);
@@ -377,7 +377,7 @@ Findings:
   state outside TCM on an empty heap.
 - **What the split does not fix:** the buffers' own accesses. Cloud_Delay's 938 KB ring and the loopers' 562 KB
   table are bigger than D1 and stay in SDRAM; FascinationMachine I-V move one of two 375 KB delays into D1 (SDRAM
-  bytes halved). The prototype's remaining 900 cycles/sample were these accesses (RESULTS.md section 4).
+  bytes halved). The prototype's remaining 900 cycles/sample were these accesses (the prototype's results, section 4).
 - **The queue dominates the hot side.** hot+control is 7-13 KB on most library patches; the hot cells alone are
   20 B - 2.3 KB. Most of the control part is the run-time queue's node pool (256 host-message nodes and their
   payloads, `QLayout` `ts` .. `pay`). This is why step B5 (splitting the node pool from the head words) is optional.

@@ -50,7 +50,7 @@ ci/container.sh run sh research/extrt-embed/comdat.sh $P
   one program with the classes, on native, arm and wasm32: one group of one name, a group of each version, and no
   group.
 
-## Results (pdlang 5f35973e9; the runtime as that commit has it)
+## Results (pdlang and its externals runtime as the tree stood when the spike was measured)
 
 | Check | Result |
 |---|---|

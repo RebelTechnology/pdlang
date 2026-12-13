@@ -1,7 +1,7 @@
 # DESIGN — delay lines (`delwrite~` / `delread~`)
 
-Status: the design and its proven model (sections 1-6), and the lowering as built (sections 8-14). Model:
-`harness/delay_model.py` (deleted with the `ci/run.sh model` tier; readable as `git show 3539ec72:harness/delay_model.py`).
+Status: the design and its proven model (sections 1-6), and the lowering as built (sections 8-14). The model was a
+Python script of the harness, removed with the `ci/run.sh model` tier.
 All hvcc paths below are under
 `../owl-hvcc-migration/upstream/hvcc/hvcc/`; `gen:` = the seed-pinned generated `Heavy_heavy.cpp` of the verbatim
 `tests/pd/signal/test-delwrite.pd` (`harness.hvcc_generate_c(pd, dir, 1)`, sha256 prefix `a16d9930e0914aeb`).
@@ -63,7 +63,7 @@ graph, not assume write-first.
 
 ## 3. Proof (model vs hvcc), all in `pdlang-ci:c30`
 
-`bash ci/container.sh run python3 harness/delay_model.py --emcc` (in a worktree of 3539ec72) → verbatim patch, differing float32 samples:
+The model run with `--emcc` (on the tree that held it) → verbatim patch, differing float32 samples:
 
 | geometry (sr/bs/blocks) | table size | D | delay | vs native hvcc | vs emcc hvcc |
 |---|---|---|---|---|---|
@@ -328,7 +328,7 @@ same warning (`TimedPlan::capped_warnings`), and in the pd modes it keeps every 
 (docs/DESIGN-control-runtime.md section 13 "A full delay"). Measured: the
 OWL library's Fascination_II and TralfamadorianDelay MATCH hvcc under the plib events (both gated,
 `harness/plib/gate-patches.txt`); of the 11 hvcc-mode probes the 8-slot refusal pinned, 4 MATCH hvcc's trace and 7 abort
-hvcc's render on their 9th message (`harness/corpus-errors.txt`, the `RETIRED` rows naming `hvcc-delay-cap`). Measured
+hvcc's render on their 9th message (rows of a since-removed error corpus). Measured
 in the pd modes: the p299 rows (an `env~`-fed pipe, its floats, a host
 receive, a host-set delay, a provable pipe beside a capped one, two capped pipes behind one `env~`, sprayloops' own chain,
 host `clear`s), each under the cap: inf dB and line-exact vs libpd in both pd modes.
@@ -384,7 +384,7 @@ counts its rounds only for the delays that are not capped (a capped delay's coun
 on one delay, or past 16 times the cap when that is larger (`pend_walk_cap_pd`: 65536 at a cap of 4096, where 4096
 refuses TralfamadorianDelay at `metro` node 123).
 
-Measured (TralfamadorianDelay `T4DLTD_v101.pd`, pdlang mode, `-c`, release builds of the base c5ef92f5 and of this pool
+Measured (TralfamadorianDelay `T4DLTD_v101.pd`, pdlang mode, `-c`, release builds of the tree before the pool and of this pool
 with only `PD_DELAY_SLOTS_MAX` edited; at 4096 both builds also need `PEND_WALK_CAP_PD` raised past the cap, 65536 here,
 or the counting walk gives up and the patch is refused at `metro` node 123). Object bytes and compile seconds (wall clock
 in the image, best of 3); native timing of the patch: a C host (`pdlang_process_in`, a 220 Hz input, the host
@@ -402,11 +402,11 @@ The native timing does not load the pool: at the default parameters, and at ever
 light pool load, flat in both builds. Per schedule into a full pool the base runs `cap` load / compare / select steps (and
 each dispatch `cap` more); the pool runs `cap / 32` word loads (2 at 64, 128 at 4096) and an O(1) dispatch.
 
-The irdiffs (release, default rows, base c5ef92f5): hvcc `differing=0`; libpd and pdlang each `differing=3361` of 9094
+The irdiffs (release, default rows, against the tree before the pool): hvcc `differing=0`; libpd and pdlang each `differing=3361` of 9094
 comparisons, on 845 rows, every one a plan with a delay (`dev queue-diag`: `delays N`, N > 0). `harness/plibpd.py` on
 those 845 rows with the base and the pool's binary: the same dB and trace columns on every row, in both pd modes.
 
-Through the flag (`--max-pending-messages=<n>`, one release build of the flag's branch, the base 893e1ff8 for no flag;
+Through the flag (`--max-pending-messages=<n>`, one release build of the flag's branch, the tree before the flag for no flag;
 the same patch, mode, targets and timing), object bytes
 and compile seconds; the four capped boxes' warnings name the cap. No flag and `=64` (that build's default) are byte-identical to
 the base's objects on both targets. Within noise of the constant-edit pool column above:
@@ -442,7 +442,7 @@ argument), inf dB and line-exact. The root's other `$N` resolve by the same rule
 arguments), so the hvcc-only rows' shapes build in the pd modes (irdiff `lifted`: the forms probe f82_dw08, `tests/patches/fbat/fbat-f82_dw08.pd`,
 `clamp-ctl-probes/herr/h4_dollar.pd`).
 
-**The irdiffs** (`--sel 'pipe|delwrite~|delread~|vd~'`, base 71ad976f): hvcc `differing-outside-new=0`; libpd and pdlang
+**The irdiffs** (`--sel 'pipe|delwrite~|delread~|vd~'`, against the tree before the change): hvcc `differing-outside-new=0`; libpd and pdlang
 `--allow-lift` each `new-rows=28 differing-new=68 lifted=32 differing-outside-new=0`. The 32 lifted comparisons are 8
 patches x 4 kinds, the same in both pd modes: the two `$` names above (base: `delwrite~ (object 1) table name ... contains
 `$``), and six probes whose `pipe` no rule bounds, capped with one warning each (base: `pipe` (object 8 / 13 / 17):
@@ -726,7 +726,7 @@ that object's input before the writer stores the sample"). ChiptuneGroovebox_v2 
 parent's args (`graph_from_canvas`), so `\$0-x` names one table, the same at the root and in its sub-patches. The front end
 (`pdtree.rs`, the `held` atoms of `DOLLAR_HELD` classes) resolves a root-file delay-line name in hvcc mode when its only
 `$` form is `$0` (`only_dollar_zero`); `$1`, or `$0` beside `$1`, stays raw and the delay plan refuses it with its
-"dollar-argument names are not supported" text (`harness/corpus-errors.txt` rows `herr32_e_dollar`, `herr33_h4_dollar`).
+"dollar-argument names are not supported" text (two rows of a since-removed error corpus).
 An abstraction's `\$0-x` was already resolved per instance: two instances keep two lines (`s6_guard_narrowed`).
 
 **Measured** (release builds):

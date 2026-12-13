@@ -12,10 +12,10 @@ compiler's but one, a different fold of NaN maths by the wasm-hosted LLVM (secti
 found wrong objects on the patches with sub-patches, because the lowering's memo keys assumed a 64-bit `usize`; the
 keys are structured now (section 5a), and those patches build identical objects.
 
-The first measurement (sections 2 and 3 as the spike left them, the "spike" columns of section 4) was on pdlang
-`ed054a21` plus the spike's commits. The re-measurement with structured memo keys (section
-4's main columns, section 5a) is on pdlang `f59c6b0a`. The recipe was last run whole (`build.sh all` from an empty
-scratch, then `measure.sh` with 3 runs) on pdlang `1d5094af`, with the driver's command thread in the tree:
+The first measurement (sections 2 and 3 as the spike left them, the "spike" columns of section 4) was on an
+earlier pdlang tree plus the spike's commits. The re-measurement with structured memo keys (section
+4's main columns, section 5a) is on a later tree. The recipe was last run whole (`build.sh all` from an empty
+scratch, then `measure.sh` with 3 runs) on a tree with the driver's command thread in it:
 the same verdicts as section 4
 (every object identical to the native compiler's but `p141a_nan` in hvcc mode, section 5b), `pdlang.wasm` 26,584,403
 bytes (7,334,398 brotli).
@@ -135,10 +135,10 @@ reads the patch from MEMFS and writes the object there. The native time includes
 initialisation, which the wasm time does not, so the ratio below slightly understates the per-compile cost.
 
 Module start, the same on every row (± 5 ms): `WebAssembly.compile` 52-53 ms, factory (compile + instantiate + start)
-105-110 ms. The re-measured module (structured memo keys, `f59c6b0a`) is 26,033,266 bytes raw, 10,000,642 with
+105-110 ms. The re-measured module (structured memo keys) is 26,033,266 bytes raw, 10,000,642 with
 `gzip -9` and 7,179,948 with brotli q11 (glue unchanged), within 0.3 % of section 2's.
 
-| Patch (boxes) | Mode | Native median (min-max) ms | Wasm cold 1st ms | Wasm median (min-max) ms, 10 runs | Ratio | Object vs native | Spike's object (`ed054a21`) |
+| Patch (boxes) | Mode | Native median (min-max) ms | Wasm cold 1st ms | Wasm median (min-max) ms, 10 runs | Ratio | Object vs native | Spike's object |
 |---|---|---:|---:|---:|---:|---|---|
 | `tests/patches/sigexpr/p141a_nan.pd` (64) | pdlang | 35.6 (35.2-36.2) | 394 | 66.1 (55.4-67.4) | 1.9x | identical (6,454 bytes) | identical |
 | | hvcc | 42.5 (42.1-43.1) | 398 | 78.5 (58.1-80.2) | 1.8x | **differs** (7,052 vs 7,300 bytes; cause 5b) | differs, the same |
@@ -149,7 +149,7 @@ Module start, the same on every row (± 5 ms): `WebAssembly.compile` 52-53 ms, f
 | `research/wasm-compiler/fire/test-01-fire.pd` (174) | pdlang | 91.3 (89.5-92.1) | 622 | 170.6 (166.5-219.1) | 1.9x | identical (13,834 bytes) | differed (10,372 bytes; 5a) |
 | | hvcc | 83.0 (82.2-84.5) | 571 | 153.2 (148.7-195.9) | 1.8x | identical (11,541 bytes) | failed, as fire2 (5a) |
 
-The spike's own times (`ed054a21`, its `measure.log`) for the rows it built right were within 3 % of these; its fire
+The spike's own times (its `measure.log`) for the rows it built right were within 3 % of these; its fire
 rows were faster because their objects were wrong (22-34 % smaller).
 
 Against the bar (under 500 ms for a 100-object patch, median after a warm-up): **yes**. It is 137 ms in pdlang mode and

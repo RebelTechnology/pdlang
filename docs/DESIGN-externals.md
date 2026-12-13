@@ -11,7 +11,7 @@ document supersedes its sections 3 and 4 where they differ.
 `extra/<dir>/<file>.c` of Pd 0.56-5 (`f009fd8d`, `sh harness/pd_src.sh`); cyclone is `pd-cyclone` `9bc7fd1`
 (cyclone's upstream checkout: `cyclone_objects/binaries/{audio,control}/*.c`, `shared/`); ELSE is
 `pd-else` `ea4610c`.
-Measured with the scripts kept with the spike's evidence; each is cited by file name:
+Measured with the spike's scripts, kept outside this tree; each is cited by file name:
 `proto/` (`shim.c`, `descgen.c`, `build.sh`, `run_all.sh`, `oracle_lets.sh`, `bob_ser.sh`: the prototype of section 4),
 `census_api.py` (the `m_pd.h` calls per source file), `coverage.py` + `rule.py` + `tiers.py` + `census_table.py` (the selection rule of 1.8),
 `armbuild.sh`, `gccbuild.sh`, `wasmbuild.sh` (the cross-compile checks), `plan_files_check.sh` (every file the build plan names).
@@ -351,7 +351,7 @@ for it). Each count above one is read against the class's own `outlet_*` calls (
 measured count that disagrees with the source is a finding. `control/ext.rs` validates the line: a selector must be one of `methods`
 and listed once, every method must be listed, an outlet must be a control outlet of the class and listed once for its method, a count
 a positive integer or `unbounded`; `ExtClass::messages_per_call` returns the bound (`None` for unbounded, and for a descriptor without
-the line, which a caller must also refuse). `harness/ext_census.py` derives `docs/EXTERNALS.md`'s "Messages per call" column from the
+the line, which a caller must also refuse). The externals census derived its "Messages per call" column from the
 same line.
 
 `library` names the vendored file's upstream path, commit and sha256 (`externals/PROVENANCE` holds the same); a class the

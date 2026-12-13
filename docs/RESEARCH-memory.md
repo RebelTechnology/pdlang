@@ -1,8 +1,8 @@
 # pdlang research: memory model (static ctx, fixed pools, host-placed blocks)
 
 How pdlang manages run-time state, how the reference compilers (hvcc, Faust, Cmajor) manage theirs, and the rules that
-follow. Written 2026-11-17 from a design discussion of run-time symbols and `text` storage and the OWL testing in
-`844c83ab:harness/testdata/owl-math/` (summary there).
+follow. Written 2026-11-17 from a design discussion of run-time symbols and `text` storage and the OWL maths
+testing.
 
 ## 1. pdlang today
 
@@ -65,7 +65,7 @@ firmware", `docs/RESEARCH-architecture.md` 1.3). The language omits run-time dyn
 
 ## 4. Host-placed blocks (the one extension beyond "one fixed ctx")
 
-OWL testing (`844c83ab:harness/testdata/owl-math/`) showed the single-ctx model is all-or-nothing on tiered memory: a ctx
+OWL testing showed the single-ctx model is all-or-nothing on tiered memory: a ctx
 larger than the fast region lands entirely in slow SDRAM, including hot per-sample state, costing 3-5x on
 delay/table-heavy patches. The extension (split the ctx into blocks the host can place)
 groups ctx state into blocks by access class (hot per-sample first; each large delay line / table its own

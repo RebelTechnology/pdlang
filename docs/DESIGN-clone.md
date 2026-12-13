@@ -13,8 +13,8 @@ The goal is vanilla Pd compliance (every patch vanilla Pd accepts, matching libp
 ## 0. Basis
 
 - Pd 0.56-5's `src/g_clone.c` at f009fd8d (810 lines; `sh harness/pd_src.sh` prints the tree). Cited as `g_clone.c:N`.
-- 18 probe rows `p278a`..`p278r` in `5d0d5ee1:harness/testdata/clone-cycle275/probes/` (a `.spec`, the `.pd` that
-  `python3 harness/mkprobe.py` wrote from it, the abstraction beside it, `<row>.events.txt`; `sh .../probes/gen.sh`
+- 18 probe rows `p278a`..`p278r`, not kept in the tree (each a `.spec`, the `.pd` that
+  `python3 harness/mkprobe.py` wrote from it, the abstraction beside it, `<row>.events.txt`; a `gen.sh` beside them
   regenerates all of them). Each ran in libpd (Pd 0.56.5) with
   `ci/container.sh run python3 harness/plibpd.py --mode libpd --bin $SCRATCH_DIR/pdlang_cargo_target/debug/pdlang
   --rows <rows file> --work $SCRATCH_DIR/work`; every row with a `clone` box has the verdict `refused` on the pdlang
@@ -260,7 +260,7 @@ after the clone is as after `n` plain abstractions.
 
 ## 4. (d) Build plan
 
-Each step is one Worker task of about 100-150 tool calls. Probe rows come from `p278*` (the `p278` rows stay as the measurement). A probe a step copies
+Each step is built and checked on its own. Probe rows come from `p278*` (the `p278` rows stay as the measurement). A probe a step copies
 from them runs from its own `loadbang` / `metro` / host events, so it goes in the compliance suite (`AGENTS.md`
 section 6): its patch in `tests/patches/<family>/`, its host events in `tests/patches/<family>/<patch>.events`, its
 rows in `tests/cases/<family>.mk`; `harness/testdata/<topic>/` holds only what a corpus, gate leg, self-test or the

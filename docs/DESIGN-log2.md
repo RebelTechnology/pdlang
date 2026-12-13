@@ -53,8 +53,7 @@ Per flavour (selection: `HvUtils.h:57-63`, `HV_SIMD_SSE` = SSE…SSE4.1, `HV_SIM
 | `HV_SIMD_NEON` | the same bit trick, NEON intrinsics | no |
 | `HV_SIMD_AVX` | **nothing**: `hv_assert(0)` aborts in a debug build; with `NDEBUG` the output is never written (uninitialised) | — |
 
-The SSE/NEON approximation's error vs exact `log2` (computed over 2^20 mantissas,
-`581fd2844:harness/evidence/shimlog2-cycle40/log2/constants_and_simd_error.txt`) is −0.0430356 … +0.0430357, i.e. up to **±0.52 semitones** through `ftom~`,
+The SSE/NEON approximation's error vs exact `log2` (computed over 2^20 mantissas) is −0.0430356 … +0.0430357, i.e. up to **±0.52 semitones** through `ftom~`,
 ±0.13 dB through `powtodb~` and ±0.26 dB through `rmstodb~`. So hvcc's SIMD and scalar builds of these objects do not
 agree with each other, and AVX hvcc has no `__log2~f` at all. pdlang matches the oracles, so it follows **`HV_SIMD_NONE`**.
 (The OWL `c2owl/deps/HvUtils.h:276-280` `hv_log2_f` macro, `log2f` or `1.44269504088896f*logf`, is a *utility* macro, not
@@ -72,7 +71,7 @@ connects `1→3, 3→2, 2→5, 5→4, 4→6, 6→0`:  **in → `max~ 0` → `__l
 connects `1→4, 4→2, 2→3, 3→5, 5→6, 6→0`:  **in → `max~ 0` → `__log2~f` → `*~ 6.020599913279624` → `+~ 100` → `max~ 0` → out**
 
 What hvcc actually emits after its own fusion (`Heavy_heavy.cpp` `process()`, the two probes in
-`harness/testdata/log2/l1_ftom_ramp.pd` / `l2_powtodb_rmstodb.pd`, quoted in `581fd2844:harness/evidence/shimlog2-cycle40/log2/hvcc_process_ops.txt`):
+`harness/testdata/log2/l1_ftom_ramp.pd` / `l2_powtodb_rmstodb.pd`):
 
 ```c
 // ftom~                                         // powtodb~ (rmstodb~ identical with 6.020599913279624f)
@@ -120,17 +119,16 @@ declare float @logf(float)                                   ; target libm, reso
   - `ftom~` = `fmaxf(x,0)` → `fmul 0x3DFA7ED2 (0.122312205855086f)` → **log2** → `fmul 0x41400000 (12.0f)`
   - `powtodb~` = `fmaxf(x,0)` → **log2** → `fma(·, 0x4040A8C1 (3.010299956639812f), 0x42C80000 (100.0f))` → `fmaxf(·,0)`
   - `rmstodb~` = the same with `0x40C0A8C1 (6.020599913279624f)`
-  (binary32 bit patterns: `581fd2844:harness/evidence/shimlog2-cycle40/log2/constants_and_simd_error.txt`). The fma follows pdlang's existing `__hv_fma_f` rule
+  (binary32 bit patterns). The fma follows pdlang's existing `__hv_fma_f` rule
   per target (native `llvm.fma.f32`; wasm what the emcc oracle's `(a*b)+c` needs; ARM vfma). Nothing new there.
 - Control-rate `log2` (`__log2`, `HV_UNOP_LOG2`, `ControlUnop.py:39`) is a different op. It is out of scope here.
 
-## 4. Measurement — expected bit-exactness per target (R15's question)
+## 4. Measurement — expected bit-exactness per target
 
-`581fd2844:harness/evidence/shimlog2-cycle40/log2/measure.sh` (in `pdlang-ci:c30`; log
-`581fd2844:harness/evidence/shimlog2-cycle40/log2/measure.log`; each read with `git show <commit>:<path>`). Toolchain: gcc 13.3.0 / glibc 2.39, emcc 6.0.13,
+Measured by a probe script in the `pdlang-ci` image. Toolchain: gcc 13.3.0 / glibc 2.39, emcc 6.0.13,
 wasi-sdk 34.0, wasmtime 50.0.0, arm-none-eabi-gcc 15.2.1.
 
-1. **`logf` on three libms, 35 067 142 inputs** (`581fd2844:harness/evidence/shimlog2-cycle40/log2/logf_probe.c`: 10 specials + every 61st float bit pattern
+1. **`logf` on three libms, 35 067 142 inputs** (a C probe: 10 specials + every 61st float bit pattern
    `0x00000001..0x7F7FFFFF`, i.e. positive subnormals and normals):
 
    | | glibc vs emcc | glibc vs wasi-libc | emcc vs wasi-libc |
@@ -162,7 +160,7 @@ wasi-sdk 34.0, wasmtime 50.0.0, arm-none-eabi-gcc 15.2.1.
 
 ## 5. Recommendation
 
-**Lower it** in the next signal-breadth cycle. Do not keep it refused. The scalar op is one libm call plus one
+**Lower it** with the next signal-breadth work. Do not keep it refused. The scalar op is one libm call plus one
 multiply; the three abstractions are otherwise ops pdlang already lowers bit-exactly; and the only libm risk on the
 gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 
@@ -170,12 +168,12 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 2. Expand `ftom~` / `powtodb~` / `rmstodb~` by hvcc's abstraction bodies (§2), so hvcc's own mul+add→fma fusion
    reproduces (`powtodb~` / `rmstodb~`: 1 fma each; `ftom~`: 0).
 3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
-   (`0704f2c3:harness/corpus-errors.txt`, rows `herr38_e0{3,4,5}_*`, patches `pdlang-tools/harness/testdata/sigbr/herr/e0{3,4,5}_*.pd`), replacing them
+   (the error corpus's rows `herr38_e0{3,4,5}_*`, patches `pdlang-tools/harness/testdata/sigbr/herr/e0{3,4,5}_*.pd`), replacing them
    with a still-refused shape under a new diagnostic. Add sweep rows (the two probes,
    `harness/testdata/log2/l1_ftom_ramp.pd` and `l2_powtodb_rmstodb.pd`, rows in `harness/corpus.txt`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the non-finite rule scores matching −inf).
 4. Keep the question open for ARM only: record newlib's `__ieee754_logf` as the ARM `logf`. If an ARM run ever becomes
-   possible, measure it against glibc with `581fd2844:harness/evidence/shimlog2-cycle40/log2/logf_probe.c`. Per the core-library rule, a ≤1-ulp ARM difference is
+   possible, measure it against glibc with the §4.1 `logf` probe. Per the core-library rule, a ≤1-ulp ARM difference is
    reported as-is, not worked around.
 
 Not recommended: re-implementing `logf` in IR (bit tricks or a polynomial) to get "libm-independence". That would
@@ -201,7 +199,7 @@ core-library rule forbids. Following hvcc's SSE/NEON approximation would miss th
 - **Still refused** (new diagnostics, `log2_family_checks`; rows `herr41_e01`–`e03`):
   a creation argument (hvcc ACCEPTS `ftom~ 5` and ignores it, its process() is the bare body — measured, not lowered),
   an edge into inlet 1 (hvcc REFUSES it: `connects to out-of-range let`), and no signal into inlet 0 (hvcc feeds its
-  ZERO buffer straight into `__hv_log2_f`, dropping the `max~ 0` — measured, not lowered). `cc61cb3ce:harness/testdata/log2/herr/hvcc_on_refusals.txt`.
+  ZERO buffer straight into `__hv_log2_f`, dropping the `max~ 0` — measured, not lowered).
 - **ARM newlib `logf` agreement: UNKNOWN** (no ARM run): the image has no newlib source and no `qemu-arm`, so
   newlib's fdlibm `__ieee754_logf` cannot be run on the host. Per the core-library rule nothing is worked around; ARM
   rows are link-only as before.

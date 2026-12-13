@@ -11,7 +11,7 @@ index f2b00f31..8e1ff593 100644
 +inkwell = { version = "=0.11.0", features = ["llvm23-1", "no-libffi-linking"] }
  
  [lints.rust]
- # M8 O13 (cycle 176): a `pub` item must be reachable from outside the crate, so the
+ # O13: a `pub` item must be reachable from outside the crate, so the
 diff --git a/crates/pdlang-codegen/src/lib.rs b/crates/pdlang-codegen/src/lib.rs
 index bc9c5358..f5574d60 100644
 --- a/crates/pdlang-codegen/src/lib.rs

@@ -4,7 +4,7 @@ The scope: every class of mainline hvcc's
 `docs/reference/objects/supported.md` lowered in hvcc mode or listed with its open cause, and hvcc's `tests/*.py`
 passing native + wasm in hvcc mode, gated in `full`, except the tests hvcc skips or comments out and the
 oracle-blocked ones (hvcc's own build cannot serve as their oracle), each listed. This page is the census and the
-order of the next steps. The census was first measured on pdlang b63cd4d7, the image `pdlang-ci:c31`, mainline hvcc
+order of the next steps. The census was first measured on an earlier pdlang tree, the image `pdlang-ci:c31`, mainline hvcc
 v0.17.3 (`6fa166d`, the bind-mounted oracle checkout); it is gated in `full`.
 
 ## 1. Method
@@ -94,11 +94,11 @@ patch that needs the queue for nothing but such a table (a loadbang-only or `del
 queue for the table's cells alone (`control/plan.rs` `hv_mtab_entry`; `hvtabo_osc0`); a `tabplay~` no message
 reaches over such a table is still refused (lower's `pd_tabplay`). `bitsafe~` / `cyclone/bitsafe~`
 lower as their libs/cyclone/bitsafe~.pd body's one op, `__bitsafe~f` (`lower/resolve.rs` `cyclone_un`; hvcc mode only;
-gated by test_bitsafe and measured on the `5d0d5ee1:harness/testdata/bitsafe-cycle191/` probes, NaN / +-inf / denormal / after `/~ 0`, inf dB
+gated by test_bitsafe and measured on bitsafe probes no longer in the tree, NaN / +-inf / denormal / after `/~ 0`, inf dB
 native and wasm). `popmenu` / `else/popmenu` lower as libs/else/popmenu.pd builds them (`inlet -> float 0 -> outlet`,
 the same body as `knob`; the GUI send name is argument 7, the receive name argument 6, PdParser.py:575-587 at 6fa166d;
 `control/desugar.rs` `GUI_NAME_ARGS` and `else_knob_as_knob`; hvcc mode only: in the pd modes it is ELSE's compiled
-object and stays refused; the `844c83ab:harness/testdata/popmenu-cycle194/` probes, inf dB native and wasm, traces equal to
+object and stays refused; popmenu probes no longer in the tree, inf dB native and wasm, traces equal to
 hvcc's on the host-parameter oracle). `hilbert~` lowers as Pd's extra abstraction builds it (four constant-argument
 `biquad~`, each fed a `[msg clear]` into inlet 0 from the abstraction's control inlet): hvcc mode drops a symbol-only
 message into a constant-argument `biquad~` inlet 0 (`control/plan.rs` `hv_biquad_drops_ctl_msg`,

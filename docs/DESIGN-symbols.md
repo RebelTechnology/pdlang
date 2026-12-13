@@ -61,7 +61,7 @@ abstractions, the OWL PatchLibrary, FascinationMachine, hvcc's `tests/pd` and pd
 - **print.** `atom_string` (src/m_atom.c) writes a symbol with a backslash before `;` `,` `\` space and `$` + digit,
   so a made symbol such as `a b` prints `a\ b`.
 
-## pdlang today (project master 68451e46)
+## pdlang today (the tree this design was written against)
 
 - A run-time message's atoms have a compile-time TYPE (`QAtom`, `crates/pdlang-control/src/control/queue.rs`): a
   `QAtom::Sym` is a compile-time string; only floats (`QV`) are computed at run time. A scheduled message's shape
@@ -205,7 +205,7 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
   are unknown, so each step also adds a probe that copies an ELSE usage pattern into vanilla objects (chrono's clock
   digits, pvoc~'s `%s-$1` re-target, a stack / deque on `text`).
 
-## 5. Build steps (each one Worker task, in order of recorded use behind their prerequisite)
+## 5. Build steps (each built and checked on its own, in order of recorded use behind their prerequisite)
 
 - **S1 symbol values.** The id representation and the static table; `QShape` / `QAtom` with a run-time symbol atom;
   symbol cells for `[symbol]`, `t s` / `t a`, `pack s`, `$1` relays; `sel` and run-time-selector `route` on ids;

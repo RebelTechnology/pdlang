@@ -14,7 +14,7 @@ Section 1 measures today's model, section 2 sets out the options for host-provid
 carrying the runtime in the patch object, and section 4 gives the recommendation and its build steps. Every size below is
 a measurement, made in the pinned image with `externals/build.sh`'s flags for each target. The two measurement scripts
 (`measure.sh`, `measure2.sh`, with the helpers `sizes.c` and `hoststub.c`) and their logs are kept with this design's
-evidence, outside the tree. Their numbered sections are cited as "(m1)" ... "(m6)". The code read is the tree before the rename, where the file is `externals/shim/pdshim.c`, the
+measurements, outside the tree. Their numbered sections are cited as "(m1)" ... "(m6)". The code read is the tree before the rename, where the file is `externals/shim/pdshim.c`, the
 macros are `PDSHIM_*` and the library is `libpdlang_shim.a`. Line numbers below are that file's.
 
 ## 1. Today, measured
@@ -107,8 +107,8 @@ So a patch pays about half of the runtime's code but all of its state. The state
 `-emit-header` gives, for a patch with externals, the pools its boxes need (`ExtClass::extrt_pools`,
 `crates/pdlang-control/src/control/ext.rs`, written by `crates/pdlang-driver/src/driver/header.rs`).
 `externals/build.sh arm <dir> --extrt-only --pools-from <header>` builds the runtime with exactly those values. These are
-four patches compiled for `thumbv7em-none-eabihf`: three suite rows and one ELSE leg row (m2, m3; the headers are in the
-evidence's `headers/`):
+four patches compiled for `thumbv7em-none-eabihf`: three suite rows and one ELSE leg row (m2, m3; the headers are kept with
+the measurements):
 
 | Patch | Classes | `HEAP` | `OBJ` | `CLASSES` / `METHODS` / `INST` / `LETS` / `SIG` / `CLOCKS` | arm `S` built `--pools-from` | ctx (`PDLANG_BLOCK_0_SIZE`) |
 |---|---|---|---|---|---|---|
@@ -487,7 +487,7 @@ header's `PDLANG_EXT_COUNTS`: natively and on wasm32 a program linked with the l
 wasmtime on wasm32); on thumbv7em `arm-none-eabi-gcc -O2 -S` with build.sh's arm flags folds a function returning it for the
 constant counts in a unit that includes `extrt.c` (`__attribute__((flatten))`) to `movw r0, #<n>` or a `.word <n>`, E3's
 method. `make -C tests extlib` checks p1 and p2 this way; p3 and p4 were measured by hand with the same commands (the script
-and its output are kept with this step's evidence):
+and its output are kept with this step's measurements, outside the tree):
 
 | Patch | counts (`PDLANG_EXT_COUNTS`, native / wasm32; thumbv7em's last three 128, 1,024, 24) | native | wasm32 | thumbv7em |
 |---|---|---|---|---|
@@ -630,7 +630,7 @@ static state (the descriptor generator and `externals/ext_pool_main.inc` call it
   A print hook set before `pdlang_init` cannot live in the block (the start zeroes it), so the runtime keeps a table of
   16 hooks keyed by the ctx's address (`EXTRT_PRINT_HOOKS`; 192 B on arm), which the start's `ctx` argument looks up; a
   post outside any call goes to the hook of the current state's ctx, else to the process hook of `pdlang_ext_hooks`.
-  `PDLANG_CTX_ABI` stays 2 (decision D133): `pdlang.h` is unchanged, the new entries are declared by the patch's header.
+  `PDLANG_CTX_ABI` stays 2: `pdlang.h` is unchanged, the new entries are declared by the patch's header.
 - **`EXTRT_ABI` is 3.** Every entry's signature changed, so a patch of ABI 2 linked with this runtime fails naming
   `pdlang_extrt_abi_2`, and one of ABI 3 with an older runtime naming `pdlang_extrt_abi_3` (`make -C tests extlib`, the
   runtime built `-DEXTRT_ABI=2`). The descriptors' `extrt 1` line (the introspection build) stays.
