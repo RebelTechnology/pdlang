@@ -11,7 +11,7 @@ use super::{
     SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
-use pdlang_front::compat::ExprDialect;
+use pdlang_front::compat::{ExprDialect, OrderRules};
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -359,7 +359,7 @@ fn fold_fanin(
         ));
     }
     // hvcc mode only: in the pd modes such a source is Pd's `x * 0` (`resolve_edge`).
-    if order.len() > 1 && !patch.compat.follows_pd() {
+    if order.len() > 1 && patch.compat.rules().order_rules() == OrderRules::Hvcc {
         for &i in order {
             let s = patch.edges[i].src_node;
             if srp.inlet_order.dropped.contains(&s) {
@@ -540,7 +540,7 @@ pub(super) fn resolve_edge(
                         ))
             })
             .unwrap_or(false);
-        let pd_product = patch.compat.follows_pd()
+        let pd_product = patch.compat.rules().order_rules() == OrderRules::Pd
             && !(ok && srp.inlet_order.edges(dst_node, dst_inlet).len() == 1);
         if !pd_product {
             if !ok && !(!patch.compat.follows_pd() && hv_dead_send(patch, dst_node, srp)) {
@@ -3722,7 +3722,9 @@ fn resolve_receive_delay(
     // `region_receive`): Pd's `send~` stores the canvas's block, flushed as `tabsend~` stores it, and the `receive~`
     // copies it whole, so the pair is a `tabreceive~` of an `N`-point table its `send~` writes: the sender's input of
     // the same sample when the sender runs first, the ring of the previous run of the canvas otherwise.
-    if patch.compat.follows_pd() && matches!(src.name.as_str(), "r~" | "receive~") {
+    if patch.compat.rules().order_rules() == OrderRules::Pd
+        && matches!(src.name.as_str(), "r~" | "receive~")
+    {
         if let Some((s, first)) = super::unit::region::region_receive(patch, src)? {
             let n = tabsig::tabrecv_block(patch, src).map_err(|b| {
                 format!(
