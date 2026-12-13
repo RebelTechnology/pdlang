@@ -483,19 +483,24 @@ pub(super) enum Signal {
     /// = `1.0f/sqrtf(x)` (HvMath.h:277-287, HvUtils.h `hv_sqrt_f`=`sqrtf`). No
     /// guard: +inf at 0, NaN for a negative (hvcc does not mask it). Lowered as
     /// `llvm.sqrt.f32` then `fdiv 1.0, s`, 0 fast-math. NOT the compat<55
-    /// table approximation; pd modes use the masked `RSqrtPos` instead (Pd's
+    /// table approximation; pd modes use the masked `RSqrtPd` instead (Pd's
     /// `sigrsqrt` is ONE class guarding `f<=0`).
     RSqrtRaw(MemoKey, Rc<Signal>),
-    /// hvcc's masked `rsqrt~` AND vanilla Pd's `rsqrt~` / `q8_rsqrt~` in the pd
-    /// modes — `(node index, input)`. `libs/pd/rsqrt~.pd` is
+    /// hvcc's masked `rsqrt~` — `(node index, input)`. `libs/pd/rsqrt~.pd` is
     /// masked exactly like `sqrt~.pd` but over `__rsqrt~f`: `gt = __gt~f(x, 0)`,
     /// `r = __rsqrt~f(x) = 1/sqrtf(x)`, `out = __and~f(gt, r)` =
-    /// `(gt==0 || r==0) ? 0 : r`. Pd's `sigrsqrt_perform` (d_math.c, compat>=55)
-    /// is `f <= 0 ? 0 : 1./sqrt(f)` — the same partition (`x>0 ? r : 0`), so the
-    /// pd modes use this masked form for both creator names. Lowered as
-    /// `fcmp ogt x, 0`, `llvm.sqrt.f32`, `fdiv 1.0, s`, `fcmp une r, 0`,
-    /// `select(gt && r!=0, r, +0.0)`, 0 fast-math, like `Signal::SqrtPos`.
+    /// `(gt==0 || r==0) ? 0 : r`. Lowered as `fcmp ogt x, 0`, `llvm.sqrt.f32`,
+    /// `fdiv 1.0, s`, `fcmp une r, 0`, `select(gt && r!=0, r, +0.0)`, 0
+    /// fast-math, like `Signal::SqrtPos`.
     RSqrtPos(MemoKey, Rc<Signal>),
+    /// Vanilla Pd's `rsqrt~` / `q8_rsqrt~` in the pd modes — `(node index,
+    /// input)`. Pd's `sigrsqrt_perform` (d_math.c, compat>=55) is
+    /// `f <= 0 ? 0 : 1./sqrt(f)`: a double sqrt and divide rounded once to float
+    /// (the `-ffast-math` libpd.a: `cvtps2pd`, `sqrtpd`, `divpd`, `cvtpd2ps`, then
+    /// `cmpltps 0 < f` + `andps`). Lowered as `fpext`, `llvm.sqrt.f64`,
+    /// `fdiv double 1.0`, `fptrunc`, then `RSqrtPos`'s mask (NaN, +-0 and
+    /// negatives give +0); under `-fprecision=single` the whole of `RSqrtPos`.
+    RSqrtPd(MemoKey, Rc<Signal>),
     /// hvcc's user-facing `rpole~` — `(rpole~ node index, own state
     /// slot, x, coefficient)`. `libs/pd/rpole~.pd`: left `inlet~` (x) ->
     /// `pd @hv_obj __rpole~f` inlet 0; right `inlet~` (a) -> `*~ -1` -> inlet 1.
@@ -1039,6 +1044,7 @@ impl Signal {
             | Signal::SqrtPos(_, s)
             | Signal::RSqrtRaw(_, s)
             | Signal::RSqrtPos(_, s)
+            | Signal::RSqrtPd(_, s)
             | Signal::RPole(_, _, s)
             | Signal::RZero(_, _, s)
             | Signal::HipGain(_, _, s)
@@ -1138,6 +1144,7 @@ impl Signal {
             Signal::SqrtPos(ni, _) => *ni,
             Signal::RSqrtRaw(ni, _) => *ni,
             Signal::RSqrtPos(ni, _) => *ni,
+            Signal::RSqrtPd(ni, _) => *ni,
             Signal::RPoleSig(ni, _, _, _) => *ni,
             Signal::RZeroSig(ni, _, _, _, _) => *ni,
             Signal::CFilt(key, _, _, _, _, _) => *key,
