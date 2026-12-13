@@ -28,8 +28,7 @@
 # ftom~'s and mtof~'s cents (0.003 single, 0.6 host).
 #
 # The -fprecision=single probes, `ppreccl_*` (control objects, each output through sig~ to dac~) and `pprecds_*`
-# (signal objects), are verbatim copies of the probes of the harness/testdata/precision-ctl/ and precision-dsp/
-# entries (in history at 844c83ab, each with the mkprobe.py spec that wrote it and says what it sweeps), which reach
+# (signal objects), are verbatim copies of earlier precision probes (each written by a mkprobe.py spec), which reach
 # compiler lines no other row reaches under -fprecision=single (tests/README.md "Coverage"): control array quantile
 # and sum over a table written at run time, dbtopow, dbtorms, env~, ftom, line, mtof, powtodb, rmstodb and
 # tabread4; tabosc4~ tones, hip~ with stepped cutoffs, tabread4~ far into a table and vcf~

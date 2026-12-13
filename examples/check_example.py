@@ -22,7 +22,7 @@ A user guide nobody ran is not done. This script runs it:
      (other parameter values) must differ, so the comparison cannot pass vacuously.
   3. docs/OBJECTS.md.  `harness/gen_objects.py --check` passes on the tree, and fails on a stale copy.
 
-Exit 0 iff every step passes.  Stdlib + harness/param_vectors.hv_hash only.
+Exit 0 iff every step passes.  Stdlib + harness/param_vectors.py's hv_hash only.
 """
 from __future__ import annotations
 
