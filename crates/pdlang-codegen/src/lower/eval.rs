@@ -482,24 +482,29 @@ fn eval_pow_log<'ctx>(
         qrt,
     } = cx;
     match sig {
-        Signal::PdMax(_, left, right, nm) | Signal::PdMin(_, left, right, nm) => {
+        Signal::PdMax(_, left, right, nm, cell) | Signal::PdMin(_, left, right, nm, cell) => {
             // libpd's `max~` / `min~` (`Signal::PdMax`): one ordered compare and a select, its operands ordered as
             // libpd's `-ffast-math` `maxps` / `minps`: two signals `r > l ? r : l` (`r < l` for min~), a scalar right
-            // operand `l > k ? l : k`. No libm call. No fast-math flag in libpd mode; pdlang mode's `minmax-nm`
-            // (`nm`) marks the compare and the select `nnan nsz`.
+            // operand `l > k ? l : k`, the value cell of a message-fed right inlet (`cell`) included. No libm call.
+            // No fast-math flag in libpd mode; pdlang mode's `minmax-nm` (`nm`) marks the compare and the select
+            // `nnan nsz`.
             let is_max = matches!(sig, Signal::PdMax(..));
             let l = eval_node(
                 left, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt, cache,
             );
             let (a, b) = match right {
                 BinRight::Scalar(s) => (l, f32t.const_float(*s)),
-                BinRight::Signal(rs) => (
-                    eval_node(
+                BinRight::Signal(rs) => {
+                    let r = eval_node(
                         rs, module, builder, fma_fn, f32t, i32t, oscs, lops, noises, vds, qrt,
                         cache,
-                    ),
-                    l,
-                ),
+                    );
+                    if *cell {
+                        (l, r)
+                    } else {
+                        (r, l)
+                    }
+                }
             };
             use inkwell::FloatPredicate as P;
             let (pred, name) = if is_max {

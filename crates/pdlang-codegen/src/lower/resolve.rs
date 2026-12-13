@@ -1413,7 +1413,14 @@ fn resolve_binop(
             // `nnan nsz` (`minmax-nm`).
             if patch.compat.follows_pd() {
                 let nm = patch.compat.deviates("minmax-nm");
-                return Ok(Signal::PdMax(node_key(src.index), Rc::new(left), right, nm));
+                let cell = pd_scalar_right(src);
+                return Ok(Signal::PdMax(
+                    node_key(src.index),
+                    Rc::new(left),
+                    right,
+                    nm,
+                    cell,
+                ));
             }
             Ok(Signal::Max(node_key(src.index), Rc::new(left), right))
         }
@@ -1441,7 +1448,14 @@ fn resolve_binop(
             )?;
             if patch.compat.follows_pd() {
                 let nm = patch.compat.deviates("minmax-nm");
-                return Ok(Signal::PdMin(node_key(src.index), Rc::new(left), right, nm));
+                let cell = pd_scalar_right(src);
+                return Ok(Signal::PdMin(
+                    node_key(src.index),
+                    Rc::new(left),
+                    right,
+                    nm,
+                    cell,
+                ));
             }
             Ok(Signal::Min(node_key(src.index), Rc::new(left), right))
         }
@@ -1494,6 +1508,54 @@ pub(super) const PD_LOG_MSG_VALUE: &str = "@pd log~ msgvalue";
 /// Whether `log~` box `n` carries [`PD_LOG_MSG_VALUE`].
 fn log_msg_value(n: &pdparse::Node) -> bool {
     matches!(n.args.first(), Some(pdparse::Arg::Sym(s)) if s == PD_LOG_MSG_VALUE)
+}
+
+/// The `body` of a libpd / pdlang-mode `max~` / `min~` whose right inlet takes messages and Pd reads as a scalar
+/// ([`tag_pd_scalar_rights`]): the creation argument's float inlet, or with no argument a signal inlet with nothing
+/// connected. `any_binop_dsp` (`src/d_arithmetic.c`) runs the scalar routine for both, `l > k ? l : k`
+/// (`Signal::PdMax`). The binop rewrite (`control::insert_binop_vars`) gives such an inlet a message-driven `sig~` and
+/// clears the argument, the shape of an argument-less box with a user's `sig~` on its right inlet, Pd's two-signal
+/// routine; the tag keeps which one the box was. A word no box text can hold.
+pub(super) const PD_SCALAR_RIGHT_TAG: &str = "@pd scalar right";
+
+/// Whether `max~` / `min~` box `n` carries [`PD_SCALAR_RIGHT_TAG`].
+fn pd_scalar_right(n: &pdparse::Node) -> bool {
+    n.body.first().map(String::as_str) == Some(PD_SCALAR_RIGHT_TAG)
+}
+
+/// libpd / pdlang mode: tags with [`PD_SCALAR_RIGHT_TAG`] each `max~` / `min~` that takes a message on its right inlet
+/// and has an argument or no signal connected there (a signal into an argument's float inlet is dropped, as Pd
+/// ignores it). Run before any pass that writes floats into that inlet; hvcc mode and a patch without such a box are
+/// returned unchanged.
+pub(in crate::lower) fn tag_pd_scalar_rights(p: &Patch) -> Patch {
+    let signal_edge = |e: &pdparse::Edge| {
+        p.node(e.src_node).is_some_and(|s| {
+            (s.name.ends_with('~') || pdparse::is_sig_let(&s.name))
+                && !pdlang_control::control::pd_ctl_edge(p, e)
+        })
+    };
+    let tagged = |n: &pdparse::Node| {
+        let right: Vec<&pdparse::Edge> = p
+            .edges
+            .iter()
+            .filter(|e| e.dst_node == n.index && e.dst_inlet == 1)
+            .collect();
+        n.kind == pdparse::NodeKind::Object
+            && matches!(n.name.as_str(), "max~" | "min~")
+            && n.body.is_empty()
+            && right.iter().any(|e| !signal_edge(e))
+            && (!n.args.is_empty() || !right.iter().any(|e| signal_edge(e)))
+    };
+    if !p.compat.follows_pd() || !p.nodes.iter().any(tagged) {
+        return p.clone();
+    }
+    let mut q = p.clone();
+    for n in q.nodes.iter_mut() {
+        if p.node(n.index).is_some_and(tagged) {
+            n.body = vec![PD_SCALAR_RIGHT_TAG.to_string()];
+        }
+    }
+    q
 }
 
 /// The argument the pd-mode `expand_clip_controls` (`pdlang-control`'s `desugar.rs`, which spells the same text) gives a

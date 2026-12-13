@@ -237,6 +237,182 @@ fn libpd_mode_keeps_the_compare_and_select_unflagged() {
     }
 }
 
+/// The ctx module's IR before optimisation, the patch read as the driver reads a file (sub-patches flattened).
+#[allow(clippy::let_and_return)]
+fn ctx_ir(text: &str, compat: CompatMode) -> String {
+    let ctx = inkwell::context::Context::create();
+    let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
+    p.compat = compat;
+    let m = crate::lower::build_ctx_module_from_graph_seeded(&ctx, "t", &p, None).expect("builds");
+    let s = m.print_to_string().to_string();
+    s
+}
+
+/// The operands of each pd-mode `max~` / `min~` compare of `ir` (`%pdmax* = fcmp` / `%pdmin* = fcmp`), in order.
+fn compare_operands(ir: &str) -> Vec<(String, String)> {
+    ir.lines()
+        .map(str::trim)
+        .filter(|l| (l.starts_with("%pdmax") || l.starts_with("%pdmin")) && l.contains("= fcmp "))
+        .map(|l| {
+            let ops = l.split(" float ").nth(1).expect("operands");
+            let (a, b) = ops.split_once(", ").expect("two operands");
+            (a.to_string(), b.to_string())
+        })
+        .collect()
+}
+
+/// `osc~ 220 -> <obj> -> dac~`, and `loadbang [-> metro 50] -> [0.5( -> <obj>` (`via` the classes between the
+/// loadbang and the message box, e.g. `metro 50`) on the right inlet, through a user's `sig~` when `sig`.
+fn msg_patch(obj: &str, via: &str, sig: bool) -> String {
+    let mut s = format!(
+        "#N canvas 0 0 900 700 10;\n#X obj 10 10 osc~ 220;\n#X obj 10 70 {};\n#X obj 10 130 dac~;\n\
+         #X obj 200 10 loadbang;\n#X msg 200 70 0.5;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+         #X connect 1 0 2 1;\n",
+        obj
+    );
+    let mut next = 5;
+    let mut from = 3;
+    if !via.is_empty() {
+        s.push_str(&format!(
+            "#X obj 200 40 {};\n#X connect 3 0 {} 0;\n",
+            via, next
+        ));
+        from = next;
+        next += 1;
+    }
+    s.push_str(&format!("#X connect {} 0 4 0;\n", from));
+    if sig {
+        s.push_str(&format!(
+            "#X obj 200 100 sig~;\n#X connect 4 0 {} 0;\n#X connect {} 0 1 1;\n",
+            next, next
+        ));
+    } else {
+        s.push_str("#X connect 4 0 1 1;\n");
+    }
+    s
+}
+
+/// `osc~ 220 -> [pd sub] -> dac~`, the sub-patch reblocked by `block~ 128` holding `inlet~ -> <obj> -> outlet~` and
+/// `loadbang [-> <via>] -> [0.5( -> <obj>` on the right inlet.
+fn region_patch(obj: &str, via: &str) -> String {
+    let (chain, msg_src) = if via.is_empty() {
+        (String::new(), 4)
+    } else {
+        (format!("#X obj 200 40 {};\n", via), 6)
+    };
+    let via_edge = if via.is_empty() {
+        String::new()
+    } else {
+        "#X connect 4 0 6 0;\n".to_string()
+    };
+    format!(
+        "#N canvas 0 0 900 700 10;\n#X obj 10 10 osc~ 220;\n#N canvas 0 0 400 300 sub 0;\n#X obj 10 10 inlet~;\n\
+         #X obj 10 70 {obj};\n#X obj 10 130 outlet~;\n#X obj 100 10 block~ 128;\n#X obj 200 10 loadbang;\n\
+         #X msg 200 70 0.5;\n{chain}#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n{via_edge}#X connect {msg_src} 0 5 0;\n\
+         #X connect 5 0 1 1;\n#X restore 10 70 pd sub;\n#X obj 10 130 dac~;\n#X connect 0 0 1 0;\n\
+         #X connect 1 0 2 0;\n#X connect 1 0 2 1;\n"
+    )
+}
+
+/// Is `op` the value of the floats sent to the right inlet: a value cell (`%ksig*` on the static schedule and in a
+/// region, `%qsig*` on the run-time queue) or the load-time float a region folds in (`0.5`)?
+fn is_right_value(op: &str) -> bool {
+    op.contains("ksig") || op.contains("qsig") || op == "5.000000e-01"
+}
+
+#[test]
+fn msg_right_takes_the_scalar_order_on_every_route() {
+    // Pd's scalar routine `l > k ? l : k` (`l < k ? l : k`): the left signal is the compare's first operand and the
+    // floats sent to the right inlet its second, on the static schedule, the run-time queue (`metro`) and in a
+    // reblocked canvas (a load-time float folded in, or a value cell the queue sets), with or without an argument.
+    for obj in ["max~ 0", "max~", "min~ 0", "min~"] {
+        for (route, text) in [
+            ("static", msg_patch(obj, "", false)),
+            ("queue", msg_patch(obj, "metro 50", false)),
+            ("region", region_patch(obj, "")),
+            ("region queue", region_patch(obj, "metro 50")),
+        ] {
+            for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+                let ops = compare_operands(&ctx_ir(&text, mode));
+                assert_eq!(ops.len(), 1, "{} {} {:?}: {:?}", obj, route, mode, ops);
+                let (a, b) = &ops[0];
+                assert!(
+                    !is_right_value(a) && is_right_value(b),
+                    "{} {} {:?}: {:?}",
+                    obj,
+                    route,
+                    mode,
+                    ops
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn msg_right_through_a_users_sig_keeps_the_two_signal_order() {
+    // A `sig~` of the patch's own on the right inlet is a signal connection: Pd's two-signal routine `r > l ? r : l`,
+    // the right operand first, whatever drives the `sig~`.
+    for obj in ["max~", "min~"] {
+        for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+            let ops = compare_operands(&ctx_ir(&msg_patch(obj, "", true), mode));
+            assert_eq!(ops.len(), 1, "{} {:?}: {:?}", obj, mode, ops);
+            let (a, b) = &ops[0];
+            assert!(
+                is_right_value(a) && !is_right_value(b),
+                "{} {:?}: {:?}",
+                obj,
+                mode,
+                ops
+            );
+        }
+    }
+}
+
+#[test]
+fn msg_right_hvcc_mode_keeps_the_intrinsics() {
+    for obj in ["max~ 0", "max~", "min~ 0", "min~"] {
+        let t = ctx_ir(&msg_patch(obj, "", false), CompatMode::Hvcc);
+        assert!(compare_operands(&t).is_empty(), "{}", obj);
+        assert!(
+            t.contains("@llvm.maxnum.f32") || t.contains("@llvm.minnum.f32"),
+            "{}",
+            obj
+        );
+    }
+}
+
+#[test]
+fn msg_right_tag_marks_the_boxes_pd_reads_as_a_scalar() {
+    use crate::lower::resolve::{tag_pd_scalar_rights, PD_SCALAR_RIGHT_TAG};
+    let tagged = |text: &str, mode: CompatMode| {
+        let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
+        p.compat = mode;
+        let q = tag_pd_scalar_rights(&p);
+        q.node(1).expect("the box").body == vec![PD_SCALAR_RIGHT_TAG.to_string()]
+    };
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // Messages only, with or without an argument.
+        assert!(tagged(&msg_patch("max~", "", false), mode));
+        assert!(tagged(&msg_patch("min~ 0", "metro 50", false), mode));
+        // A signal on the right inlet: Pd's two-signal routine, or (with an argument) a connection Pd ignores.
+        assert!(!tagged(&msg_patch("max~", "", true), mode));
+        let both = format!(
+            "{}#X obj 300 10 osc~ 3;\n#X connect 5 0 1 1;\n",
+            msg_patch("max~ 1", "", false)
+        );
+        assert!(tagged(&both, mode));
+        let mixed = format!(
+            "{}#X obj 300 10 osc~ 3;\n#X connect 5 0 1 1;\n",
+            msg_patch("max~", "", false)
+        );
+        assert!(!tagged(&mixed, mode));
+        // Nothing on the right inlet: the argument (or 0) is the scalar already.
+        assert!(!tagged(&patch("max~ 0.25", false), mode));
+    }
+    assert!(!tagged(&msg_patch("max~", "", false), CompatMode::Hvcc));
+}
+
 #[test]
 fn hvcc_mode_keeps_the_unflagged_intrinsics() {
     for (obj, two) in CASES {
