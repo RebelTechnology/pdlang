@@ -1647,7 +1647,7 @@ impl<'a> Sim<'a> {
     /// call. The pd modes deliver at once instead ([`Self::pd_list_store_send`]).
     fn list_store_send_timed(&mut self, name: &str, out: &[MAtom]) -> Result<(), String> {
         let now = self.tq().now.clone();
-        let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.follows_pd());
+        let deferred = !(PD_LS_SEND_SYNC && self.patch.compat.rules().clock().is_pd());
         self.tq().ls_sent.insert(name.to_string());
         let rs = self.bus.get(name).cloned().unwrap_or_default();
         for r in rs {

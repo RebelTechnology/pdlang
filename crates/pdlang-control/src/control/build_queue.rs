@@ -26,7 +26,7 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
-use pdlang_front::compat::{ArithRules, OrderRules};
+use pdlang_front::compat::{ArithRules, Clock, OrderRules};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -1400,7 +1400,7 @@ fn bq_delays(
     // (a bang sends the stored float; qsim.rs `pd_pipe_msg`). A `pipe` inside an expanded abstraction (makenote's)
     // has another origin and keeps hvcc's `__delay`; a pd-mode `makenote`'s `stop` (`msg::pd_makenote_method`, a `flush`)
     // sends its note-offs newest first as a flushed `pipe` does (`QDelay::newest_first`, set with the bounds).
-    let pd_pipe: HashSet<u32> = if patch.compat.follows_pd() {
+    let pd_pipe: HashSet<u32> = if patch.compat.rules().clock().is_pd() {
         delays
             .iter()
             .enumerate()
@@ -1905,7 +1905,7 @@ fn bq_table_cells(sim: &mut QSim) {
     for n in &p.nodes {
         if q_delread_target(p, n) {
             let c = sim.cells.len() as u32;
-            let ms0 = if p.compat.follows_pd() {
+            let ms0 = if p.compat.rules().clock().is_pd() {
                 0.0
             } else {
                 hv_delread_ms0(n)
@@ -1947,7 +1947,7 @@ fn bq_sig_cells(
             // sLine_init: n = 0, x = m = t = 0.
             let c = sim.cells.len() as u32;
             // Rule L: a pd-mode line~ has seven cells (crate::control::PdLine), all zero.
-            let w = line_words(patch.compat.follows_pd());
+            let w = line_words(patch.compat.rules().clock().is_pd());
             sim.cells.extend(std::iter::repeat_n(0.0f32, w as usize));
             sim.line_cell.insert(n.index, c);
             // A pd-mode one with an edge into its right inlet: its `x_inletvalue` (`line_tilde_new`: 0).
@@ -2785,7 +2785,7 @@ fn bq_env_targets(sim: &mut QSim) -> Result<Vec<QEnv>, String> {
         for node in snapshot_signal_order(p, &env_nodes) {
             let n = p.node(node).expect("env~ node");
             // libpd / pdlang mode take Pd's window / period (env_tilde_new).
-            let (window, period) = if p.compat.follows_pd() {
+            let (window, period) = if p.compat.rules().clock().is_pd() {
                 crate::control::params::pd_env_args(n)?
             } else {
                 env_args(n)?
@@ -3174,7 +3174,7 @@ fn bq_finish(
             .node(delays[d].origin)
             .map(|n| n.name.clone())
             .unwrap_or_default();
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().clock().is_pd() {
             delays[d].capped = Some((sim.cells.len() as u32, class));
             sim.cells.push(0.0);
         } else {
@@ -3234,7 +3234,11 @@ fn bq_ext_cells(
         );
     }
     for c in sim.line_cell.values() {
-        span(&mut ext, *c, line_words(patch.compat.follows_pd()));
+        span(
+            &mut ext,
+            *c,
+            line_words(patch.compat.rules().clock().is_pd()),
+        );
     }
     for (c, cap) in sim.vline_cell.values() {
         span(&mut ext, *c, crate::control::vline::vline_words(*cap));
@@ -3258,7 +3262,15 @@ fn bq_ext_cells(
     }
     for c in &sim.rand_cells {
         // A pd-mode `random` has its `x_f` cell after the state.
-        span(&mut ext, *c, if patch.compat.follows_pd() { 2 } else { 1 });
+        span(
+            &mut ext,
+            *c,
+            if patch.compat.rules().clock().is_pd() {
+                2
+            } else {
+                1
+            },
+        );
     }
     for c in &sim.pdtimer_cells {
         // A pd-mode `timer`'s start, an f64 in two cells.
@@ -3343,14 +3355,15 @@ fn bq_delay_bounds(
     // Pd's ms periods; a delay no timing rule bounds keeps its counting bound if that is at most the cap (`wide`).
     // hvcc mode keeps the 8-slot rule exactly, and its pool cap is hvcc's own 8 slots (`--max-pending-messages` is
     // ignored there).
-    let pd_mode = patch.compat.follows_pd();
+    let clock = patch.compat.rules().clock();
+    let pd_mode = clock.is_pd();
     let pool_cap = if pd_mode {
         pd_delay_slots_max()
     } else {
         HV_DELAY_SLOTS as u32
     };
     let pdc: Option<bool> = if pd_mode {
-        Some(patch.compat.deviates("sample-clock"))
+        Some(clock == Clock::SampleClock)
     } else {
         None
     };
@@ -3932,10 +3945,10 @@ fn bq_plan(
         procs,
         sr_floor,
         // Pd mode's tick delivery on the run-time queue.
-        pd: patch.compat.follows_pd(),
+        pd: patch.compat.rules().clock().is_pd(),
         // pdlang mode's integer sample clock: the listed deviation
         // `sample-clock`. Pd's tick delivery on that clock, a host message at its own sample.
-        sclock: patch.compat.deviates("sample-clock"),
+        sclock: patch.compat.rules().clock() == Clock::SampleClock,
         pd_osc_lo: pd_osc_lo_mode(patch),
         syms: sim.syms.names().to_vec(),
         exts: super::ext_q::ext_boxes(p)?,

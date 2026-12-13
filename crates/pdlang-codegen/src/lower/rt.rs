@@ -4053,7 +4053,7 @@ pub(super) fn build_ctl_rt<'ctx>(
             print_ctx,
             cp.sigctl.as_ref(),
             &sigs,
-            mode.deviates("sample-clock")
+            (mode.rules().clock() == pdlang_front::compat::Clock::SampleClock)
                 .then(pdlang_control::control::sclock_rule),
         )
     });

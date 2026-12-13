@@ -62,7 +62,7 @@ pub fn pd_line_nticks_at(ms: f32, sr: f64, b: LineBlock) -> i32 {
 /// region's.
 pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBlock> {
     use crate::pdparse::{Arg, NodeKind, SUB_BASE};
-    if !patch.compat.follows_pd() {
+    if !patch.compat.rules().clock().is_pd() {
         return None;
     }
     let mut c = node / SUB_BASE;

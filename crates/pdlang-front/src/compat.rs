@@ -191,6 +191,27 @@ pub enum OrderRules {
     Hvcc,
 }
 
+/// When a message takes effect and how times are counted: the run-time queue's, the static schedule's and
+/// the timed path's clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clock {
+    /// Pd's clock: a message takes effect at the start of the 64-sample tick that holds its time, counted in
+    /// Pd's double time (src/m_sched.c).
+    PdTicks,
+    /// The sample clock (the `sample-clock` deviation): times are i64 counts of 2^-24 samples and a message
+    /// takes effect at its own sample.
+    SampleClock,
+    /// hvcc's clock: times are its truncated sample counts.
+    Hvcc,
+}
+
+impl Clock {
+    /// Whether this is one of the pd modes' clocks, Pd's ticks or the sample clock.
+    pub fn is_pd(self) -> bool {
+        self != Clock::Hvcc
+    }
+}
+
 /// One mode's answers to the questions whose answer depends on the compatibility mode, one method per
 /// question (docs/DESIGN-mode-rules.md section 2). A site asks its question here in place of testing the
 /// mode itself.
@@ -201,6 +222,7 @@ pub struct ModeRules {
     arith_rules: ArithRules,
     refusal_text: RefusalText,
     order_rules: OrderRules,
+    clock: Clock,
 }
 
 impl ModeRules {
@@ -211,6 +233,7 @@ impl ModeRules {
         arith_rules: ArithRules::Hvcc,
         refusal_text: RefusalText::Hvcc,
         order_rules: OrderRules::Hvcc,
+        clock: Clock::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -219,6 +242,7 @@ impl ModeRules {
         arith_rules: ArithRules::PdArithmetic,
         refusal_text: RefusalText::PdMode,
         order_rules: OrderRules::Pd,
+        clock: Clock::PdTicks,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -227,6 +251,7 @@ impl ModeRules {
         arith_rules: ArithRules::PdArithmetic,
         refusal_text: RefusalText::PdMode,
         order_rules: OrderRules::Pd,
+        clock: Clock::SampleClock,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -257,6 +282,12 @@ impl ModeRules {
     /// pdlang mode, hvcc's in hvcc mode.
     pub fn order_rules(&self) -> OrderRules {
         self.order_rules
+    }
+
+    /// When a message takes effect and how times are counted: Pd's ticks in libpd mode, the sample clock in
+    /// pdlang mode, hvcc's sample counts in hvcc mode.
+    pub fn clock(&self) -> Clock {
+        self.clock
     }
 }
 
@@ -414,5 +445,26 @@ mod tests {
         assert_eq!(CompatMode::Hvcc.rules().order_rules(), OrderRules::Hvcc);
         assert_eq!(CompatMode::Libpd.rules().order_rules(), OrderRules::Pd);
         assert_eq!(CompatMode::Pdlang.rules().order_rules(), OrderRules::Pd);
+    }
+
+    #[test]
+    fn clock_is_pds_ticks_in_libpd_mode_the_sample_clock_in_pdlang_mode_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().clock(), Clock::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().clock(), Clock::PdTicks);
+        assert_eq!(CompatMode::Pdlang.rules().clock(), Clock::SampleClock);
+        for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+            assert_eq!(m.rules().clock().is_pd(), m.follows_pd(), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn clock_is_the_sample_clock_exactly_where_the_sample_clock_deviation_is_on() {
+        for m in [CompatMode::Hvcc, CompatMode::Libpd, CompatMode::Pdlang] {
+            assert_eq!(
+                m.rules().clock() == Clock::SampleClock,
+                m.deviates("sample-clock"),
+                "{m:?}"
+            );
+        }
     }
 }

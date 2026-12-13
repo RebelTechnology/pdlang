@@ -182,17 +182,17 @@ enum BlkKind {
 /// - pdlang mode: a sample-clock queue (`q.pd` and `q.sc`) and / or a static dispatch on the sample clock (no `cl.pd`;
 ///   each rank at the start of the tick that holds its time, `rt.rs`), and no timed plan, as libpd mode.
 fn block_loop_kind(cl: &CtlRt<'_>) -> Option<BlkKind> {
-    use pdlang_front::pdparse::CompatMode;
-    match cl.mode {
-        CompatMode::Hvcc => None,
-        CompatMode::Libpd => {
+    use pdlang_front::compat::Clock;
+    match cl.mode.rules().clock() {
+        Clock::Hvcc => None,
+        Clock::PdTicks => {
             let q_libpd = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_none());
             let q_ok = q_libpd.unwrap_or(true);
             let s_ok = cl.ndisp == 0 || cl.pd.is_some();
             let libpd_seen = cl.pd.is_some() || q_libpd == Some(true);
             (q_ok && s_ok && libpd_seen && cl.timed.is_none()).then_some(BlkKind::Libpd)
         }
-        CompatMode::Pdlang => {
+        Clock::SampleClock => {
             let q_sc = cl.queue.as_ref().map(|q| q.pd.is_some() && q.sc.is_some());
             let q_ok = q_sc.unwrap_or(true);
             let s_ok = cl.pd.is_none();

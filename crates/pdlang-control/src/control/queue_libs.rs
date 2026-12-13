@@ -538,7 +538,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             "timer" => Some(0),
             _ => None,
         }
-        .filter(|_| p.compat.follows_pd() && x.kind == NodeKind::Object);
+        .filter(|_| p.compat.rules().clock().is_pd() && x.kind == NodeKind::Object);
         let unit = clock_at.map_or(1.0, |at| pd_clock_creation_unit(&x, at));
         let xl = match clock_at {
             Some(at) if x.args.len() > at => {
@@ -546,7 +546,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
                 c.args.truncate(at);
                 c
             }
-            _ if pd_pipe_symbol_delay(&x, p.compat.follows_pd()) => {
+            _ if pd_pipe_symbol_delay(&x, p.compat.rules().clock().is_pd()) => {
                 let mut c = x.clone();
                 c.args = vec![Arg::Num(0.0)];
                 c
