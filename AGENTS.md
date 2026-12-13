@@ -64,8 +64,9 @@ Everything is measured by the SNR-cluster oracle, never assumed.
   (`corpus*.txt`), models, C shims; `harness/testdata/` holds only the inputs a corpus, gate leg, self-test or the `pdref`
   tier reads (probes, rows, expected outputs, committed references); a unit test's fixtures are in its crate's
   `testdata/` (section 3). The measuring tools no gate, test or command here runs (the soft-double and loop censuses,
-  the OWL device test kit, hvcc's OWL reference script) are outside this tree, in `pdlang-tools/harness/`; the docs
-  cite them there.
+  the OWL device test kit, hvcc's OWL reference script) are kept outside this repository (in the loop repo's
+  `pdlang-tools/harness/`); a doc or comment names such a tool in plain words (what it is, what it measured, that it is
+  kept outside this repository), never by a path, and keeps the measurement it gave.
 - `docs/` — `STATUS.md` (scoreboard), `CLI.md`, `USER-GUIDE.md`, `STATE-ABI.md`, `ARCHITECTURE.md` (the measured architecture,
   the target layering and the ranked refactor steps), `DESIGN-*.md`, `RESEARCH-*.md`, `BENCH.md`,
   `OWL-PROFILING.md` (every OWL pedal measurement and Cortex-M4 estimate), `TOOLCHAIN.md`.

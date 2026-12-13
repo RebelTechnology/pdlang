@@ -1,5 +1,5 @@
 //! `tabwrite~`'s per-message and per-tick work kept off the sample loop's every-iteration path (thumbv7em -O2, the
-//! OWL build), on `pdlang-tools/harness/testdata/loop-census/plc_tabwrite.pd`: hvcc mode decodes a command (its `llvm.trunc`, a
+//! OWL build), on the loop census's `plc_tabwrite.pd` probe (kept outside this repository): hvcc mode decodes a command (its `llvm.trunc`, a
 //! `truncf` call on the Cortex-M4) where the queue stores it, so the loop only tests the pending flag, and writes and
 //! steps the head behind the `head < n` branch; the pd modes apply a command in the block loop's run header, take a
 //! sample's place in the tick from the run (no tick counter in the slot) and commit a tick's writes at the run's end.

@@ -29,7 +29,7 @@ fn patch(l: &str, r: &str, pin: bool) -> String {
     s
 }
 
-/// The loop census's `plc_tabwrite.pd` (`pdlang-tools/harness/testdata/loop-census/`; `adc~ -> tabwrite~ plct`, `[r pin] -> [t b]` into it) with `adc~ -> [hip~ 500] -> dac~`.
+/// The loop census's `plc_tabwrite.pd` (kept outside this repository; `adc~ -> tabwrite~ plct`, `[r pin] -> [t b]` into it) with `adc~ -> [hip~ 500] -> dac~`.
 const PTABHIP: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n\
     #N canvas 0 0 450 300 (subpatch) 0;\n#X array plct 1024 float 1;\n#A 0 0.5 -0.25 0.75 1 0.125;\n\
     #X coords 0 1 1024 -1 200 140 1 0 0;\n#X restore 20 80 graph;\n#X obj 20 110 r pin;\n#X obj 20 140 t b;\n\

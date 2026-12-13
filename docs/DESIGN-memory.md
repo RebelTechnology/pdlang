@@ -238,7 +238,7 @@ In that tree (`crates/pdlang-codegen/src/lower/` unless a path is given). "-> X"
 slot offsets and `pdlang_ctx_size` from the IR, then classifies every slot by 2.1 (`summarize.py`). Rows: the OWL
 library's 70 main files (`harness/plib/main-files.txt`; "gate" = listed in `harness/plib/gate-patches.txt`, which are
 also exactly the rows of `harness/baselines/plibpd-libpd.json` and `plibpd-pdlang.json`), FascinationMachine I-V, the 15 OWL device kit probes
-(`pdlang-tools/harness/owl/devtest/probes/`). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
+(the OWL device test kit's, kept outside this repository). Log: `ctxsplit.log`, data `ctxsplit.json`, tables `table.md`.
 
 Each cell: `ctx today -> hot+control [+ n large blocks: their total]`; `!` = today's ctx does not fit DTCM (80 KB);
 `(init ..)` = init-only tables under 1 KB; `x` = the mode refuses the patch. K = 1024 bytes. The `owl` column is the
@@ -485,7 +485,7 @@ plibpd, fmpd, plib and fm legs keep their baselines) and, where named, by a rele
 - **B5 (only if a measured patch needs it). The queue's node pool as a control block.** `QLayout`'s node regions
   leave the hot block (the head words, cells and pd words stay). Check: as B2, on the host-parameter rows.
 - **B6. OWL host.** `harness/owl/pdlang_owl_shim.c` and the OwlProgram wrapper allocate hot, control, then the
-  SAMPLE blocks smallest first; the device kit (`pdlang-tools/harness/owl/devtest/build.sh`) rebuilt. Check: the kit's native
+  SAMPLE blocks smallest first; the OWL device test kit (its `build.sh`, kept outside this repository) rebuilt. Check: the kit's native
   renders unchanged; FascinationMachine I-V, MonoLooper and Cloud_Delay cycles per sample are measured on the device.
   **Done.** `pdlang_owl_shim.c` places each ctx block with its own allocation: a
   `place_blocks` helper (modelled on `examples/host-c/main.c`'s, hot block first, then CONTROL, then SAMPLE

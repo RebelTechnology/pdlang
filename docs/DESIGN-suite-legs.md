@@ -318,10 +318,10 @@ check`, the arm pool check and `make suite` of the pdlang-cyclone and the pdlang
   `wasm_candidate.sh`, `pdref-rows.txt` (the `pdref` tier's `--rows` example), and `owl/`'s OWL host shim
   `pdlang_owl_shim.c` (`harness/test_plib.py` and `param_vectors.py` build it).
 
-The measuring tools that no gate, test or contributor command runs are outside this tree, in `pdlang-tools/harness/`:
+The measuring tools that no gate, test or contributor command runs are kept outside this repository:
 the soft-double and loop censuses (`aeabi_census.py`, `loop_census.py`, their self-test and fixtures), the OWL
-device test kit (`owl/devtest/`) and hvcc's OWL reference script (`owl/hvcc_owl_ref.sh`). The design and profiling
-documents cite them there.
+device test kit (`devtest/`) and hvcc's OWL reference script (`hvcc_owl_ref.sh`). The design and profiling
+documents name them in plain words, with the measurements they gave.
 
 ### 7.3 `harness/testdata/`
 

@@ -2790,7 +2790,7 @@ fn resolve_math(
             //   mtof~:    x *~ 0.057762265046662 -> exp~ -> *~ 8.175798915643707
             //   dbtopow~: x -~ 100 -> *~ 0.230258509299405 -> exp~
             //   dbtorms~: x -~ 100 -> *~ 0.115129254649702 -> exp~
-            // Generated C (pdlang-tools/harness/testdata/sigbr/hvcc_process_samphold_mtof.txt):
+            // hvcc's generated C for a `samphold~` / `mtof~` probe:
             // `__hv_var_k_f(.., 0.057762265046662f ..); __hv_mul_f; __hv_exp_f;
             // __hv_mul_f(.., 8.175798915643707f)` and `__hv_sub_f(x, 100.0f);
             // __hv_mul_f(.., 0.230258509299405f); __hv_exp_f` — no fma inside (no

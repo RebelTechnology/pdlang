@@ -6,14 +6,14 @@ use super::noalias_tests::m7_o2;
 use pdlang_front::pdparse::CompatMode;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `[r pin] -> [tabplay~ plct] -> [dac~]` over a 1024-point table (`pdlang-tools/harness/testdata/loop-census/plc_tabplay.pd`).
+/// `[r pin] -> [tabplay~ plct] -> [dac~]` over a 1024-point table (the loop census's `plc_tabplay.pd` probe, kept outside this repository).
 const PTABPLAY: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n\
     #N canvas 0 0 450 300 (subpatch) 0;\n#X array plct 1024 float 1;\n#A 0 0.5 -0.25 0.75 1 0.125;\n\
     #X coords 0 1 1024 -1 200 140 1 0 0;\n#X restore 20 80 graph;\n#X obj 20 110 r pin;\n\
     #X obj 20 140 tabplay~ plct;\n#X connect 3 0 4 0;\n#X connect 4 0 1 0;\n#X connect 4 0 1 1;\n";
 
 /// `[loadbang] -> [0, 1 1000( -> [line~] -> [dac~]`, an `[r pin]` into the `line~`
-/// (`pdlang-tools/harness/testdata/loop-census/plc_lineramp.pd`).
+/// (the loop census's `plc_lineramp.pd` probe, kept outside this repository).
 const PLINERAMP: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n\
     #X obj 20 80 loadbang;\n#X msg 20 110 0 \\, 1 1000;\n#X obj 20 140 r pin;\n#X obj 20 170 line~;\n\
     #X connect 2 0 3 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n#X connect 5 0 1 1;\n";
