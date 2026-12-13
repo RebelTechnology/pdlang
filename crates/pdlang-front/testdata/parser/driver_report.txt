@@ -1,29 +1,37 @@
-# pdlex corpus driver (cycle 45) -- tokenizer proof + differential vs pdparse
-manifest: crates/pdlang-front/testdata/parser/manifest.tsv
-lex: files=764 records=18035 tokens=133232 (semis=18035) panics=0 py_lex_mismatch=0 missing=0
-token kinds: {"comma": 47, "dollar": 210, "dollsym": 81, "esc-comma": 70, "esc-semi": 16, "float": 65674, "semi": 18035, "symbol": 49099}
-diagnostics: 2 {"unescaped-dollar": 2}
-  harness/testdata/clamp-line-probes/herr/e_dollar.pd:3:22: warning: unescaped `$1` in a patch file: Pd expands it when the FILE is loaded (Pd saves argument references as `\$N`)
-  harness/testdata/clamp-line-probes/herr/e_dollar.pd:4:21: warning: unescaped `$1` in a patch file: Pd expands it when the FILE is loaded (Pd saves argument references as `\$N`)
-differential: pdparse accepts 764 / 764 files (rejects 0)
-  flat parses: identical=756 different=2
-  flattened (pdparse nesting): node-multiset identical=6 different=0
-  pdparse FLAT parse of a multi-canvas file (sub-canvas nodes share the root ordinal): 112
-  ordinal divergence vs hvcc (`#X declare` / `#X f` counted as nodes): 5 file(s)
-  obj-arg classification divergence (pdparse f64 rule vs Pd's float rule): 5 distinct
-    num-vs-sym `-Infinity` (pdparse Num, Pd symbol) x1  e.g. harness/testdata/ctlbinop/herr/e11_b34_clip_Infinity.pd
-    num-vs-sym `-inf` (pdparse Num, Pd symbol) x1  e.g. harness/testdata/ctlbinop/herr/e08_b34_mul_neginf.pd
-    num-vs-sym `NaN` (pdparse Num, Pd symbol) x1  e.g. harness/testdata/ctlbinop/herr/e10_b34_ctl_plus_NaN.pd
-    num-vs-sym `inf` (pdparse Num, Pd symbol) x3  e.g. harness/testdata/ctlbinop/herr/e06_b34_sig_inf.pd
-    num-vs-sym `nan` (pdparse Num, Pd symbol) x1  e.g. harness/testdata/ctlbinop/herr/e07_b34_osc_nan.pd
+# pdlex corpus driver -- tokenizer proof + differential vs pdparse
+manifest: testdata/parser/manifest.tsv
+lex: files=587 records=15979 tokens=118751 (semis=15979) panics=0 py_lex_mismatch=0 missing=0
+token kinds: {"comma": 47, "dollar": 207, "dollsym": 78, "esc-comma": 68, "esc-semi": 14, "float": 58540, "semi": 15979, "symbol": 43818}
+diagnostics: 0 {}
+differential: pdparse accepts 587 / 587 files (rejects 0)
+  flat parses: identical=573 different=8
+  flattened (pdparse nesting): node-multiset identical=5 different=1
+  pdparse FLAT parse of a multi-canvas file (sub-canvas nodes share the root ordinal): 111
+  obj-arg classification divergence (pdparse f64 rule vs Pd's float rule): 0 distinct
 ## flat differences
 $PDLANG_HVCC_SRC/tests/pd/control/test-extern_table.pd
     node 9: pdlex PNode { kind: Object, name: "tabwrite", args: [Sym("bladie\\ @hv_table")], body: [] } vs pdparse Node { index: 9, kind: Object, name: "tabwrite", args: [Sym("bladie\\"), Sym("@hv_table")], body: [] }
     node 10: pdlex PNode { kind: Object, name: "tabread", args: [Sym("bladie\\ @hv_table")], body: [] } vs pdparse Node { index: 10, kind: Object, name: "tabread", args: [Sym("bladie\\"), Sym("@hv_table")], body: [] }
+$PDLANG_HVCC_SRC/tests/pd/control/test-float.pd
+    node 6: pdlex PNode { kind: Placeholder, name: "floatatom", args: [], body: [] } vs pdparse Node { index: 6, kind: Placeholder, name: "floatatom", args: [], body: ["5", "0", "0", "0", "-", "-", "-"] }
+$PDLANG_HVCC_SRC/tests/pd/control/test-gui-send-receive.pd
+    node 11: pdlex PNode { kind: Placeholder, name: "floatatom", args: [], body: [] } vs pdparse Node { index: 11, kind: Placeholder, name: "floatatom", args: [], body: ["5", "0", "0", "0", "-", "eight_r", "eight_s", "12"] }
+    node 12: pdlex PNode { kind: Placeholder, name: "symbolatom", args: [], body: [] } vs pdparse Node { index: 12, kind: Placeholder, name: "symbolatom", args: [], body: ["10", "0", "0", "0", "-", "nine_r", "nine_s", "0"] }
+$PDLANG_HVCC_SRC/tests/pd/control/test-gui.pd
+    node 8: pdlex PNode { kind: Placeholder, name: "floatatom", args: [], body: [] } vs pdparse Node { index: 8, kind: Placeholder, name: "floatatom", args: [], body: ["5", "0", "0", "0", "-", "-", "-", "0"] }
+    node 9: pdlex PNode { kind: Placeholder, name: "symbolatom", args: [], body: [] } vs pdparse Node { index: 9, kind: Placeholder, name: "symbolatom", args: [], body: ["10", "0", "0", "0", "-", "-", "-", "0"] }
 $PDLANG_HVCC_SRC/tests/pd/control/test-tabwrite_hv_table.pd
     node 21: pdlex PNode { kind: Object, name: "tabwrite", args: [Sym("array1\\ @hv_table")], body: [] } vs pdparse Node { index: 21, kind: Object, name: "tabwrite", args: [Sym("array1\\"), Sym("@hv_table")], body: [] }
     node 22: pdlex PNode { kind: Object, name: "tabread", args: [Sym("array1\\ @hv_table")], body: [] } vs pdparse Node { index: 22, kind: Object, name: "tabread", args: [Sym("array1\\"), Sym("@hv_table")], body: [] }
+$PDLANG_HVCC_SRC/tests/pd/control_expr/test-isnan.pd
+    node 3: pdlex PNode { kind: Placeholder, name: "floatatom", args: [], body: [] } vs pdparse Node { index: 3, kind: Placeholder, name: "floatatom", args: [], body: ["5", "0", "0", "0", "-", "-", "-", "0"] }
+$PDLANG_HVCC_SRC/tests/pd/guerilla/016-osc.pd
+    node 7: pdlex PNode { kind: Placeholder, name: "floatatom", args: [], body: [] } vs pdparse Node { index: 7, kind: Placeholder, name: "floatatom", args: [], body: ["5", "0", "0", "0", "-", "-", "-"] }
+$PDLANG_HVCC_SRC/tests/pd/guerilla/016_main_perfomance_tst.pd
+    node 157: pdlex PNode { kind: Placeholder, name: "floatatom", args: [], body: [] } vs pdparse Node { index: 157, kind: Placeholder, name: "floatatom", args: [], body: ["5", "0", "0", "0", "-", "-", "-"] }
 ## flattened differences
+$PDLANG_HVCC_SRC/tests/pd/control/test-inlet.pd
+    +1 Object|inlet~||
 ## pdparse flat parse of multi-canvas files
 $PDLANG_HVCC_SRC/hvcc/interpreters/pd2hv/libs/cyclone/acosh~.pd
 $PDLANG_HVCC_SRC/hvcc/interpreters/pd2hv/libs/cyclone/acos~.pd
@@ -127,7 +135,6 @@ $PDLANG_HVCC_SRC/hvcc/interpreters/pd2hv/libs/pd/wrap~.pd
 $PDLANG_HVCC_SRC/tests/pd/control/test-array.pd
 $PDLANG_HVCC_SRC/tests/pd/control/test-array_long.pd
 $PDLANG_HVCC_SRC/tests/pd/control/test-extern_table.pd
-$PDLANG_HVCC_SRC/tests/pd/control/test-inlet.pd
 $PDLANG_HVCC_SRC/tests/pd/control/test-tabread.pd
 $PDLANG_HVCC_SRC/tests/pd/control/test-tabread_no_args.pd
 $PDLANG_HVCC_SRC/tests/pd/control/test-tabwrite.pd
@@ -137,10 +144,4 @@ $PDLANG_HVCC_SRC/tests/pd/guerilla/parts/tablestuff.pd
 $PDLANG_HVCC_SRC/tests/pd/speed/test-00-fire.pd
 $PDLANG_HVCC_SRC/tests/pd/speed/test-01-fire.pd
 $PDLANG_HVCC_SRC/tests/pd/speed/test-02-fire.pd
-## ordinal divergence vs hvcc
-$PDLANG_HVCC_SRC/tests/pd/control/test-declare.pd: pdparse counts [(0, "declare"), (1, "declare")] as node(s); 0 edge(s) reference a later ordinal
-$PDLANG_HVCC_SRC/tests/pd/control/test-dollar_arg.pd: pdparse counts [(0, "declare")] as node(s); 6 edge(s) reference a later ordinal
-$PDLANG_HVCC_SRC/tests/pd/control/test-float.pd: pdparse counts [(0, "declare")] as node(s); 16 edge(s) reference a later ordinal
-$PDLANG_HVCC_SRC/tests/pd/control/test-loadbang.pd: pdparse counts [(0, "declare")] as node(s); 1 edge(s) reference a later ordinal
-$PDLANG_HVCC_SRC/tests/pd/control/test-route.pd: pdparse counts [(0, "declare")] as node(s); 10 edge(s) reference a later ordinal
 ## pdparse rejects
