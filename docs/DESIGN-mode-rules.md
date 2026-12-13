@@ -1,7 +1,7 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 5 of section 4 (the table, atom reading, expr dialect, control
-arithmetic, refusal text and order of evaluation). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 6 of section 4 (the table, atom reading, expr dialect, control
+arithmetic, refusal text, order of evaluation and the clock). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -16,13 +16,13 @@ git grep -c '<pattern>' -- crates src ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*
 
 | Pattern | Lines (sites) | Files | Occurrences |
 |---|---|---|---|
-| `\.follows_pd()` | 517 | 49 | 517 |
+| `\.follows_pd()` | 518 | 49 | 518 |
 | `\.follows_hvcc()` | 19 | 12 | 19 |
 | `\.deviates(` | 27 | 8 | 27 |
 | `CompatMode::` | 163 | 16 | 219 |
-| all four | 726 | | |
+| all four | 727 | | |
 
-The four patterns fall on 708 distinct lines; 18 lines hold two of them (`patch.compat.deviates(...)` beside
+The four patterns fall on 709 distinct lines; 18 lines hold two of them (`patch.compat.deviates(...)` beside
 `follows_pd()`, say) and count once under each, so each pattern's family counts below sum to its total. A line with
 `CompatMode::` twice (`CompatMode::Libpd | CompatMode::Pdlang`) is one site.
 
@@ -39,7 +39,7 @@ once, under the first one it asks (noted per family below).
 
 ## 2. The families
 
-539 sites ask a question of the mode, in 14 families; 187 sites are not a mode question (section 3). For every
+540 sites ask a question of the mode, in 14 families; 187 sites are not a mode question (section 3). For every
 family but two, the answer is Pd's rule in libpd and pdlang mode and hvcc's in hvcc mode, so the family is one
 two-valued question today. The two exceptions are the clock (three answers) and the kernel (pdlang mode's listed
 faster kernels, `PDLANG_DEVIATIONS`).
@@ -54,13 +54,13 @@ faster kernels, `PDLANG_DEVIATIONS`).
 | DSP kernel | `kernel(name)` | 35 | 29 / 0 / 6 / 0 | 8 |
 | host interface | `host_rules()` | 34 | 28 / 6 / 0 / 0 | 16 |
 | clock | `clock()` | 32 | 25 / 0 / 4 / 3 | 9 |
-| DSP graph shape | `graph_rules()` | 32 | 31 / 1 / 0 / 0 | 16 |
+| DSP graph shape | `graph_rules()` | 33 | 32 / 1 / 0 / 0 | 16 |
 | order of evaluation | `order_rules()` | 25 | 25 / 0 / 0 / 0 | 12 |
 | refusal text | `refusal_text()` | 17 | 17 / 0 / 0 / 0 | 10 |
 | control arithmetic | `arith_rules()` | 14 | 14 / 0 / 0 / 0 | 5 |
 | expr dialect | `expr_dialect()` | 13 | 13 / 0 / 0 / 0 | 6 |
 | atom reading | `atom_reading()` | 4 | 2 / 1 / 0 / 1 | 3 |
-| **mode questions** | | **539** | 508 / 17 / 10 / 4 | |
+| **mode questions** | | **540** | 509 / 17 / 10 / 4 | |
 
 Paths below are under `crates/`: `control/` is `pdlang-control/src/control/`, `lower/` is `pdlang-codegen/src/lower/`.
 
@@ -139,13 +139,15 @@ and `lower/abi.rs`'s `match` on the mode (3 `CompatMode::` lines, the block loop
 `control/plan.rs:2372` (Pd ticks on the static schedule), `control/plan.rs:2373` (the sample clock),
 `lower/abi.rs:187` (the block loop per mode). Most: `control/build_queue.rs` 11, `control/timed.rs` 7.
 
-### 2.9 DSP graph shape — `graph_rules()` (32)
+### 2.9 DSP graph shape — `graph_rules()` (33)
 
 Question: how is the graph read: reblocked canvases and `switch~`, boxes that never fire, a signal object's control
 outlet, a self-connection, an unconnected `delwrite~` or `vcf~` inlet? libpd and pdlang: Pd's (a reblocked canvas
 runs whether or not its outlets are read; `pd_ctl_outlet`); hvcc: hvcc's (and its unverified shapes refused).
 Examples: `control/desugar.rs:2953` (reblocked canvases), `lower/unit/dead.rs:206` (pruning dead regions),
-`control/plan.rs:1527` (a signal object's control outlet). 16 files, none with more than 4.
+`control/plan.rs:1527` (a signal object's control outlet). 16 files: `lower/resolve.rs` 5 (3 of them in
+`resolve_sig_let`: a reblocked canvas's `outlet~` / `inlet~` as its unit's port, an empty `outlet~`'s zeros, and the
+`+0` a canvas reblocked below one tick adds at its `outlet~`), none other with more than 4.
 
 ### 2.10 Order of evaluation — `order_rules()` (25)
 
@@ -247,8 +249,22 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `emit_to`, `send_loop` (2, one the `let pd` binding), `pd_until_node` and `loop_rollback_keyed`, and
    `control/sim.rs` `send_bus`.
 6. **Clock** (32): the first three-valued answer; it takes in `deviates("sample-clock")` and `lower/abi.rs`'s
-   `match`.
-7. **DSP graph shape** (32).
+   `match`. Built: `clock()` answers `Clock::PdTicks` (libpd: a message at the start of the 64-sample tick that
+   holds its time, in Pd's double time), `Clock::SampleClock` (pdlang: the `sample-clock` deviation, a message at its
+   own sample, times in 2^-24 samples) or `Clock::Hvcc` (hvcc: its truncated sample counts); `Clock::is_pd()` is
+   the two pd modes' answers together, which 25 of the sites ask. Its askers: `lower/abi.rs` `block_loop_kind`
+   (one `match` on the answer), `lower/rt.rs` `build_ctl_rt` (the timed table's sample-clock rule),
+   `control/build_queue.rs` `bq_delays`, `bq_table_cells`, `bq_sig_cells`, `bq_env_targets`, `bq_finish`,
+   `bq_ext_cells` (2), `bq_delay_bounds` (the `pd_mode` binding and the sample clock, through one `clock`
+   binding) and `bq_plan` (the `pd` and `sclock` fields), `control/msg.rs` `del_args`, `control/pdline.rs`
+   `line_block`, `control/plan.rs` `walk` (2, the `pd` fields), `bmc_assemble` (Pd's ticks and their `sclock`,
+   through one binding) and `check_pd_clock_units`, `control/queue_libs.rs` `expand_queue` (2),
+   `control/sim.rs` `list_store_send_timed`, and `control/timed.rs` `timed_ms_ok_m`, `pd_pipe`,
+   `pd_flush_newest_first`, `tschedule`, `timed_send` (2, one the `let pdm` binding) and `explore_timed_at` (the
+   `let pdm` binding). The `pd` / `sclock` fields and `line_words` / `pd_pipe_symbol_delay`'s `pd: bool` keep their
+   type. `deviates("sample-clock")` is left only in `compat.rs`'s tests; the deviation's table entry stays until
+   step 9.
+7. **DSP graph shape** (33): with `lower/resolve.rs` `resolve_sig_let`'s three sites (section 2.9).
 8. **Host interface** (34).
 9. **DSP kernel** (35): takes in `PDLANG_DEVIATIONS` and `deviates(...)`; after it, `deviates` has no caller left
    outside the table.
