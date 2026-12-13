@@ -1248,7 +1248,7 @@ instances, 5 and 7, the second set to 9 through its right inlet) MATCH; unit tes
 resolved token; nothing changed here. Probes q49c (`a\$0` in two instances, root `r\$0-x`, root `b\$1`) and e04c49 MATCH.
 
 **Corpus effect (predicted first, `predicted_ctl.txt`).** compare-bin vs the base build: corpus 2388 / 0, corpus-negative
-336 / 0, master's corpus-errors 852 identical + 12 emits that change from refused to emitted = exactly rows
+336 / 0, the base's corpus-errors 852 identical + 12 emits that change from refused to emitted = exactly rows
 herr35_h09_two_loadbangs (TEST_LINE + an unconnected 2nd loadbang; sweep.py vs hvcc PASS, SNR inf native + emcc ->
 retired) and herr39_e04_print_label_dollar (retired). rc scan: 14 = the merge's 10 + test-loadbang + test-top_level_dollar_args.
 New refusal rows r49_01 (loadbang priority arg) and r49_02 (`symbol foo`); hvcc accepts both.
@@ -1732,7 +1732,7 @@ generated C and sent nowhere (test-bit-and's `mode $1`, `hvcc_gen_C.txt`). Each 
 the `__hv_sample_f` calls run in hv2ir's signal order: for every leaf (no outgoing connection) in object order, a
 post-order walk over its inlets' connections [N4-N6].
 
-**Blockers found (measured on the master binary, bisected with `bisect.py`; the timed path's hidden reason read with a
+**Blockers found (measured on the base build, bisected with `bisect.py`; the timed path's hidden reason read with a
 temporary debug print, removed).** Every target was refused with the static text "`snapshot~` ... outside the static
 loadbang schedule" because the timed path refused first:
 1. lt-gt / lte-gte / eq-neq: "a loadbang / bng with an input" -- the fed `bng` was not observable: its walk went through
@@ -2250,7 +2250,7 @@ FascinationMachine III compiles for all three targets and MATCHES hvcc.
    only for a creation q below 0 or above `BIGFLOAT` or a q source that may send a word (section 106).
 6. **Limits.** I: the queue-size bound and, behind it, the same snapshot~ shapes (not re-measured with the bound
    lifted); II: the `pipe` 8-slot bound, and its abstraction noise~ seeds are not mapped (two noise~ of one class);
-   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (the step's refusal census, kept outside this repository) is unchanged from master: it sees
+   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (the step's refusal census, kept outside this repository) is unchanged from the base: it sees
    queue refusals only. A snapshot~ pair tied on one leaf is still refused (DFS connection order not modelled).
 
 ## 36. `[symbol stop(` into `delay`, FascinationMachine III gated + benchmarked, `s~` / `r~` inside a signal sub-patch
@@ -2272,7 +2272,7 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
    `<class>: no method for 'symbol'` post and nothing else (`prims::pd_no_symbol_class`; `tests/cases/symhash.mk`).
 2. **Switchcase audit** ([A1]: every libs/pd file naming `__switchcase`, with the connections into it computed from
    the text). metro / pipe / line / timer on the queue expand the abstraction (generic rule): `p71c` (`symbol stop`
-   into a running metro) PASS on master and branch. sel / select / route / swap / random are value-object templates
+   into a running metro) PASS before and after the change. sel / select / route / swap / random are value-object templates
    through the generic static switchcase (rule present): `p71e` (sel, `symbol foo` / `symbol baz`) PASS; `p71d` (route
    with a symbol) is REFUSED by the static schedule's symbol rule (no wrong output). pipe / line / spigot have no
    switchcase in hvcc (pipe's flush / clear compare element 0 only, as pdlang). threshold~'s switchcase IS fed by its
@@ -2504,7 +2504,7 @@ analysis), `sr_cells` / `range_writes`, `timing_bound_range` (Rule I), called LA
    called. It is INTERNAL (no public flag, not an ABI contract -- STATE-ABI "Host parameters"; section 44
    makes the range assumption the default). It only decides whether a plan is built: Rule I adds no
    statement, cell, target or delay, and QDelay::bound is not read by the IR, so a patch accepted without it compiles to
-   the same bytes with it (measured: compare-bin ON vs master, below).
+   the same bytes with it (measured: compare-bin ON vs the base, below).
 2. **The interval analysis.** A value is an interval [lo, hi] of f32 values (bounds held as f64, always f32 values or
    infinities) plus "may be NaN". The ONLY non-constant bounded seeds are the payloads of the host targets of PARAMETER_IN
    receivers (descriptor type 0) with a finite declared min <= max: [min, max]. Every other host payload (MIDI receivers,
@@ -2711,7 +2711,7 @@ unchanged (C3): `pd = None` takes every hvcc path as before, and every hvcc pool
    keeps a capped pool of the cap's slots (`delay-pool-cap`, docs/DESIGN-delay.md section 11), or, flushed, the patch
    is refused with `QUEUE_PD_SLOTS_REFUSAL` (its own text, naming the cap in force; hvcc mode keeps
    `QUEUE_SLOTS_REFUSAL` for a flushed delay and caps every other at hvcc's 8, dropping silently). Every pool that fitted
-   in 8 keeps its layout: libpd mode's IR is byte-identical on every row master compiled.
+   in 8 keeps its layout: libpd mode's IR is byte-identical on every row the base compiled.
 2. **Pd's periods.** A pd-mode `metro` (`pd_metro_text`) and `delay` set their period in ms (`SetMs`),
    not in metro.pd's `max(1, B * sr / 1000)` samples, and start at their creation ms `p0` (a bare `metro` is 1 ms,
    `metro_ft1`) with no target-0 write. Rule I and T4 read those writes in pd mode, and only writes on a FEASIBLE path
@@ -3502,7 +3502,7 @@ How pdlang lowers it (hvcc mode keeps the class refused):
    `tabosc4~` are built, section 61, which also lists `tabosc4~`'s own refusals); an `array get` whose range is
    empty, or over 255 points, at one of the lengths the table can take.
 6. **Layout.** New cells only for a patch that resizes a table; hvcc-mode release irdiff identical, and in libpd /
-   pdlang mode only the new p166 probes differ (refused on master).
+   pdlang mode only the new p166 probes differ (refused before the change).
 
 Probes (the p166 rows of the compliance suite, `tests/cases/vanobj.mk`): grow, shrink then grow, a size
 below 1, fractions, the same size twice, `array size` bangs, `tabread` / `tabread4` / `array sum` / `get` / `max` /
@@ -3547,7 +3547,7 @@ How pdlang lowers it (hvcc mode is unchanged):
 6. **Layout.** New cells only for a box with a `set` naming another table. hvcc-mode release irdiff identical; in libpd /
    pdlang mode 6 default rows differ, each holding a `set` into a control table box: FascinationMachineIV (its
    `quantizer2` abstraction's `[set major_scale(` into `tabread minor_scale`; the fmpd gate holds it at 146.53 dB),
-   fm9's `e73b_queue_set_other_table` (refused on master) and `p73b_root_graph_queue_counter`, and the p167
+   fm9's `e73b_queue_set_other_table` (refused before the change) and `p73b_root_graph_queue_counter`, and the p167
    probes in the default rows.
 
 Probes (the p167 rows of the compliance suite, `tests/cases/vanobj.mk`): a `tabread` and a `tabread4`
@@ -4222,7 +4222,7 @@ text buffer 'NAME'` and does nothing more. The mechanism copies section 71's `ar
 - **Not built.** `text sequence` (its state names one text): `PD_TEXT_NAME_INLET_REFUSAL`; the `-s` struct client and the
   pointer outlet (unchanged); an object with no outlets wired to the inlet (`print`; Pd cannot make the connection).
 - **hvcc** keeps its refusal of the whole class; the hvcc-mode release irdiff over the default rows is 0 differing of 7126
-  comparisons; libpd and pdlang differ only on the ten p206 probes (40 comparisons), which master refuses.
+  comparisons; libpd and pdlang differ only on the ten p206 probes (40 comparisons), which the base refuses.
 
 Probes (the p206 rows of `tests/cases/vanobj.mk`): p206a `size`,
 b `get`, c `tolist`, d `search`, e `set` read back by `get`, f `set` / `size` / `delete` of one id, g ids from a

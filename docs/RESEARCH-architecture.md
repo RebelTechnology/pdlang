@@ -520,7 +520,7 @@ image has no nightly, so it ran with `RUSTC_BOOTSTRAP=1`. It reports "All deps s
 #### 3.8 pdlang's irdiff and LLVM's tools: the behaviour check
 
 - **`harness/irdiff_mode.sh`** (described, not run): for one compatibility mode, it emits every selected row (the
-  corpora, form probes, committed evidence probes, FascinationMachine I-V; `--all` for every row) with a master and a
+  corpora, form probes, committed evidence probes, FascinationMachine I-V; `--all` for every row) with a base and a
   branch `pdlang`, in six kinds (driver `-S -emit-llvm`, `render-emit-mul` with and without noise seeds,
   `render-emit-ctx` with and without seeds, driver thumbv7em), and calls a comparison equal only when the IR text, the
   exit code and stderr are all the same. It prints one `DIFF` line per differing comparison, a summary line and, per

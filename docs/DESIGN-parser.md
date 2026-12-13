@@ -642,7 +642,7 @@ control message twice; pdlang's hvcc mode matches it.
 **Measured**: the census over
 `harness/corpus.txt`, the OWL library, FascinationMachine I-V and hvcc's `tests/pd` finds no bad connect (Pd's own "connection
 failed" lines there are `@hv_obj` boxes) and one repeated pair (quadsine's `mmp_delaywavey.pd`, not gated, refused before and after);
-the probes render inf dB vs libpd in both pd modes; release irdiff vs master is identical in hvcc mode and differs in the pd modes only
+the probes render inf dB vs libpd in both pd modes; release irdiff vs the base is identical in hvcc mode and differs in the pd modes only
 on probes that hold such a connect (and in `render-emit-*`'s stderr, which prints the warnings).
 
 **Not done.** Pd's posts are not reproduced in pdlang's trace (`harness/plibpd.py`'s CONSOLE drops them in the by-value compare).

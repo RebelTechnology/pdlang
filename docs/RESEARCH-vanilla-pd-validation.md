@@ -1,16 +1,15 @@
-# pdlang — Research note: validating & benchmarking against vanilla Pure Data (Phase 4b)
+# pdlang — Research note: validating & benchmarking against vanilla Pure Data
 
 > **Status:** research note, grounded in a web survey of the libpd / vanilla-Pd
-> offline-render landscape (2026-10-27). Feeds **Phase 4b (vanilla Pd comparison)**, on
-> request: beyond hvcc, pdlang should be validated and benchmarked against **vanilla
+> offline-render landscape (2026-10-27). Feeds **the vanilla Pd comparison**: beyond hvcc, pdlang should be validated and benchmarked against **vanilla
 > Pure Data itself** (Miller Puckette's `pd`, the actual reference implementation).
 > **Why this matters:** hvcc is a reference *compiler* — it has its own codegen and
 > its own numeric quirks (the osc~ slice is bit-identical to hvcc precisely because
 > pdlang mirrored hvcc's op graph). hvcc and vanilla Pd are NOT guaranteed to agree
 > sample-for-sample. Vanilla Pd is the ground-truth semantics; validating against it
 > catches cases where pdlang+hvcc agree with each other but both diverge from what Pd
-> actually does. **Scope:** Phase 4b only — not a Phase-1/2 gate. Honesty
-> (C6): no vanilla-Pd number is claimed until the harness below is built and run.
+> actually does. **Scope:** the vanilla Pd comparison only — not a gate of the
+> hvcc-parity work. Honesty: no vanilla-Pd number is claimed until the harness below is built and run.
 
 ---
 
@@ -74,7 +73,7 @@ needs a wrapper patch per test, and `writesf~` reliability has known freeze repo
 (StackOverflow) — so it is the **cross-check**, not the primary. libpd is cleaner for
 an automated harness.
 
-## 3. Proposed Phase-4 harness (reuses the existing oracle)
+## 3. Proposed vanilla-Pd harness (reuses the existing oracle)
 
 1. **Vendor libpd** under the harness (submodule or pinned checkout), BSD-3, built once
    like the hvcc runtime. A toolchain-truth step records the libpd + pd version.
@@ -96,7 +95,7 @@ an automated harness.
    This answers "is pdlang faster than *Pd itself*", the comparison a Pd user actually
    cares about, not just faster than hvcc's generated C.
 
-## 4. Honest caveats / open questions for the Phase-4 spike
+## 4. Honest caveats / open questions for the vanilla-Pd spike
 
 1. **Pd is not bit-deterministic across builds either** (just like hvcc + LLVM): it
    uses its own `[random]` seeding, denormal handling, and 64-bit vs 32-bit internal
@@ -111,17 +110,17 @@ an automated harness.
 4. **Which Pd version** is the reference? Pin one (e.g. the current stable `pd`
    release matched to libpd's `pure-data` submodule tag) and record it in
    `TOOLCHAIN.md`, re-checked each hardening cycle.
-5. **`fexpr~`/feedback and `expr~`** (Phase 5) especially want Pd validation, since
+5. **`fexpr~`/feedback and `expr~`** (the expression objects) especially want Pd validation, since
    their numeric behaviour is subtle and hvcc's expr codegen is a separate
    implementation from Pd's `expr` external.
 
-## 5. One-line summary for the plan
+## 5. One-line summary
 
-Phase 4b adds vanilla Pd as a **third reference renderer via libpd** plugged into the
+The vanilla Pd comparison adds vanilla Pd as a **third reference renderer via libpd** plugged into the
 existing SNR-cluster oracle and bench harness (`libpd_process_float` where the hvcc
 driver calls `hv_processInline`), giving a ground-truth `snr(pd, pdlang)` validation
 and a `pd`-vs-`pdlang` cycles/sample number — with `pd -nogui -nrt` + `writesf~` as a
-cross-check. BSD-3, deterministic-by-SNR-cluster, Phase-4 scope only.
+cross-check. BSD-3, deterministic-by-SNR-cluster, limited to the vanilla Pd comparison.
 
 ## Status
 

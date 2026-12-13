@@ -229,7 +229,7 @@ Message-rate objects. Names in one row are variants of one object.
 | `midiin` `midirealtimein` | raw MIDI input | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` | MIDI output | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 | `midiout` | raw MIDI output | `subset` | prints and sends exactly what hvcc does (native and wasm) |
-| `expr` `if` | expression | `subset` | prints and sends exactly what hvcc does (native and wasm) |
+| `expr` `if` | control expression | `subset` | prints and sends exactly what hvcc does (native and wasm) |
 
 ## Totals
 

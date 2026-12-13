@@ -214,7 +214,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `midiin` `midirealtimein` | raw MIDI input | subset | trace | trace |
 | `noteout` `ctlout` `bendout` `pgmout` `touchout` `polytouchout` | MIDI output | subset | trace | trace |
 | `midiout` | raw MIDI output | subset | trace | trace |
-| `expr` `if` | expression (Phase 5) | subset | trace | trace |
+| `expr` `if` | control expression | subset | trace | trace |
 
 ## hvcc behaviours
 
