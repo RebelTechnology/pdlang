@@ -41,6 +41,7 @@ use super::{
     RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
+use pdlang_front::compat::ArithRules;
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -6399,7 +6400,7 @@ impl<'a> QSim<'a> {
     ) -> Result<(), String> {
         let nm = n.name.as_str();
         if n.kind == NodeKind::Object {
-            let pd = self.p.compat.follows_pd();
+            let pd = self.p.compat.rules().arith_rules() == ArithRules::PdArithmetic;
             if let Some(op) = binop_of_mode(nm, pd) {
                 return self.binop(n, op, inlet, msg, out, depth);
             }
@@ -6411,7 +6412,7 @@ impl<'a> QSim<'a> {
                     ));
                 }
                 // libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
-                let op = pd_unop(op, self.p.compat.follows_pd());
+                let op = pd_unop(op, pd);
                 let f0 = match &first_f {
                     Some(v) => v.clone(),
                     None => return Ok(()),
@@ -6719,7 +6720,7 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let node = n.index;
-        let pd = self.p.compat.follows_pd();
+        let pd = self.p.compat.rules().arith_rules() == ArithRules::PdArithmetic;
         let k0 = binop_arg_mode(n, op, pd)?;
         // libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`).
         let op = pd_binop(op, pd);

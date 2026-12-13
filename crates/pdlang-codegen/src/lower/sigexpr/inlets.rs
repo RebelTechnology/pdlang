@@ -32,6 +32,7 @@
 use super::super::unit::region::sends_non_float;
 use super::super::Patch;
 use super::{has_vec, is_message_source};
+use pdlang_front::compat::ExprDialect;
 use pdlang_front::expr::{self, Ex, Profile, VarKind};
 use pdlang_front::pdparse::{self, Arg, Edge, Node, NodeKind, SUB_BASE};
 
@@ -240,7 +241,7 @@ fn plan_fexpr(patch: &Patch, n: &pdparse::Node) -> Option<Vec<usize>> {
 /// DSP-order model drops). The `sig~` takes its box's canvas's next free index, so an `expr~` of a region has it in
 /// its region. Every other box, and hvcc mode, is unchanged.
 pub(in crate::lower) fn pd_sig_expr_inlets(patch: &Patch) -> Patch {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().expr_dialect() != ExprDialect::PdVexp {
         return patch.clone();
     }
     let todo: Vec<(usize, Vec<usize>, Vec<usize>)> = patch

@@ -40,6 +40,7 @@ use super::{
     SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
+use pdlang_front::compat::ArithRules;
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -1899,6 +1900,7 @@ impl ControlPlan {
         timed: bool,
         sigctl: bool,
     ) -> Result<(), String> {
+        let pd_arith = patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
         for n in &patch.nodes {
             if n.kind != NodeKind::Object {
                 continue;
@@ -1951,9 +1953,9 @@ impl ControlPlan {
                 }
                 // Every box, fed or not: in the pd modes a symbol creation arg fails the box's
                 // creation in Pd (`binop_arg_mode`); hvcc reads it as 0 with a warning.
-                nm if binop_of_mode(nm, patch.compat.follows_pd()).is_some() => {
-                    let op = binop_of_mode(nm, patch.compat.follows_pd()).expect("binop");
-                    if patch.compat.follows_pd() {
+                nm if binop_of_mode(nm, pd_arith).is_some() => {
+                    let op = binop_of_mode(nm, pd_arith).expect("binop");
+                    if pd_arith {
                         binop_arg_mode(n, op, true)?;
                     } else {
                         binop_arg(n, op)?;
@@ -1961,9 +1963,7 @@ impl ControlPlan {
                 }
                 // hvcc's unop abstractions (`libs/pd/abs.pd`...) have no
                 // `\$1`, so an arg would be dropped silently: not verified, refused.
-                nm if unop_of_mode(nm, patch.compat.follows_pd()).is_some()
-                    && !n.args.is_empty() =>
-                {
+                nm if unop_of_mode(nm, pd_arith).is_some() && !n.args.is_empty() => {
                     return Err(cerr(
                         n,
                         "a control unop takes no creation arg in hvcc (its libs/pd abstraction \
@@ -2158,7 +2158,13 @@ impl ControlPlan {
             .nodes
             .iter()
             .filter(|n| n.kind == NodeKind::Object)
-            .filter_map(|n| binop_of_mode(&n.name, patch.compat.follows_pd()).map(|op| (n, op)))
+            .filter_map(|n| {
+                binop_of_mode(
+                    &n.name,
+                    patch.compat.rules().arith_rules() == ArithRules::PdArithmetic,
+                )
+                .map(|op| (n, op))
+            })
             .filter(|(n, op)| {
                 binop_always_stateful(*op)
                     || patch

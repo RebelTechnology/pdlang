@@ -5,6 +5,7 @@ use super::{
     is_pd_array_box, is_pd_value_box, is_recv_obj, is_table_obj, table_defs, table_resolves,
     tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
+use pdlang_front::compat::ExprDialect;
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -1267,14 +1268,17 @@ pub(crate) fn check_node_class(
         // A control `expr` is lowered when its box parses and type-checks (hvcc's C build
         // fails otherwise), connected or not. Checked in the patch's mode (hvcc's or Pd's rules).
         if is_expr_obj(n) {
-            expr_box_in(n, patch.compat.follows_pd())?;
+            expr_box_in(
+                n,
+                patch.compat.rules().expr_dialect() == ExprDialect::PdVexp,
+            )?;
             return Ok(());
         }
         // An `expr~` is lowered in hvcc mode when its box parses and hvcc's
         // expr~ build accepts it, connected or not. libpd / pdlang mode lower
         // it with vanilla Pd's semantics when `sigexpr::pd_sig_expr_box` accepts it.
         if n.kind == NodeKind::Object && n.name == "expr~" {
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().expr_dialect() == ExprDialect::PdVexp {
                 crate::expr::boxes::pd_sig_expr_box(n)?;
             } else {
                 crate::expr::boxes::sig_expr_box(n)?;
@@ -1283,7 +1287,10 @@ pub(crate) fn check_node_class(
         }
         // libpd / pdlang mode lower `fexpr~` with vanilla Pd's semantics when
         // `sigexpr::pd_fexpr_box` accepts it; hvcc mode keeps the class refused (hvcc has no fexpr~).
-        if n.kind == NodeKind::Object && n.name == "fexpr~" && patch.compat.follows_pd() {
+        if n.kind == NodeKind::Object
+            && n.name == "fexpr~"
+            && patch.compat.rules().expr_dialect() == ExprDialect::PdVexp
+        {
             crate::expr::boxes::pd_fexpr_box(n)?;
             return Ok(());
         }

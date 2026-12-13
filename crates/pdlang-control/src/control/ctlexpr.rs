@@ -35,6 +35,7 @@ use super::{
     TIMED_QUEUE_REFUSAL,
 };
 use crate::expr::{self, cfold, pdfold, ExprBox, Profile};
+use pdlang_front::compat::ExprDialect;
 
 #[cfg(test)]
 #[path = "ctlexpr_tests.rs"]
@@ -190,7 +191,10 @@ pub(crate) fn pd_expr_value_names(n: &Node) -> Option<(Vec<String>, Vec<String>)
 /// inlets (`ExprBox::inlets`) and outlets (one per expression).
 pub(super) fn check_expr_boxes(patch: &Patch) -> Result<(), String> {
     for n in patch.nodes.iter().filter(|n| is_expr_obj(n)) {
-        let b = expr_box_in(n, patch.compat.follows_pd())?;
+        let b = expr_box_in(
+            n,
+            patch.compat.rules().expr_dialect() == ExprDialect::PdVexp,
+        )?;
         for e in &patch.edges {
             if e.dst_node == n.index && e.dst_inlet >= b.inlets {
                 return Err(cerr(
@@ -230,7 +234,7 @@ impl<'a> QSim<'a> {
         out: &mut Vec<QStmt>,
         depth: usize,
     ) -> Result<(), String> {
-        let pd = self.p.compat.follows_pd();
+        let pd = self.p.compat.rules().expr_dialect() == ExprDialect::PdVexp;
         let b = expr_box_in(n, pd)?;
         let names = self.expr_names(n, &b)?;
         let bound: Vec<expr::Ex> = b.exprs.iter().map(|e| bind_q(e, &b, &names)).collect();
@@ -382,7 +386,10 @@ impl<'a> Sim<'a> {
                 &format!("{}; {}", EXPR_STATIC_ONLY, TIMED_QUEUE_REFUSAL),
             ));
         }
-        let b = expr_box_in(n, self.patch.compat.follows_pd())?;
+        let b = expr_box_in(
+            n,
+            self.patch.compat.rules().expr_dialect() == ExprDialect::PdVexp,
+        )?;
         if inlet >= b.inlets {
             return Err(cerr(n, &format!("expr: this box has no inlet {}", inlet)));
         }
@@ -405,7 +412,7 @@ impl<'a> Sim<'a> {
             }
         }
         let k = b.exprs.len();
-        if self.patch.compat.follows_pd() {
+        if self.patch.compat.rules().expr_dialect() == ExprDialect::PdVexp {
             // Pd's `expr_bang` (x_vexp_if.c): expression k-1 is evaluated with Pd's
             // semantics (pdfold) and output on outlet k-1, then expression k-2 (which sees what that output fed
             // back into a cold inlet), ... A NaN is the value libpd computes (x86, the container's glibc).
