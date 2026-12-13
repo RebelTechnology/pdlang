@@ -34,6 +34,7 @@
 //! parser built on it can emit clang-style `file:line:col: error: ...` diagnostics.
 //! The lexer never panics and never fails: malformed input becomes a [`Diag`].
 
+use crate::compat::AtomReading;
 use std::fmt;
 
 /// Pd's `MAXPDSTRING`: `binbuf_text` silently ENDS an atom after this many bytes (the rest
@@ -180,14 +181,13 @@ pub fn pd_float_text(t: &str) -> Option<f64> {
     }
 }
 
-/// A message atom's number in `compat`: Pd's rule ([`pd_float_text`]) in the pd modes, where `inf`, `nan`,
-/// `infinity` (any case, optional sign) and `+5` are symbols; Rust's parse in hvcc mode, which reads them as numbers
-/// as hvcc's Python `float()` does.
+/// A message atom's number in `compat`, by its [`AtomReading`]: Pd's rule ([`pd_float_text`]) in the pd modes,
+/// where `inf`, `nan`, `infinity` (any case, optional sign) and `+5` are symbols; Rust's parse in hvcc mode, which
+/// reads them as numbers as hvcc's Python `float()` does.
 pub fn atom_float(compat: crate::pdparse::CompatMode, t: &str) -> Option<f64> {
-    if compat.follows_pd() {
-        pd_float_text(t)
-    } else {
-        t.parse::<f64>().ok()
+    match compat.rules().atom_reading() {
+        AtomReading::PdBinbuf => pd_float_text(t),
+        AtomReading::PythonFloat => t.parse::<f64>().ok(),
     }
 }
 
