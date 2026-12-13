@@ -768,7 +768,14 @@ at a value: `xfade~`, `rotate~`, `spread~`,
 outlet per probability; `match~` and `routeall`, one per value and one more; `limit`, `pack2`) have vectors of 0 to 3
 atoms (`limit`'s two typed ones: 0 to 2), whose `variadic table` refuses a row of other lets and a count no row has.
 Only `select~` of these calls `signal_setmultiout` (its outlet takes the selected input's channels, one in pdlang's
-build); none needs a `multiout` line.
+build); none needs a `multiout` line. `ext_descgen.py --survey --manifest M --desc-dir D` checks a library's
+descriptors against this: it creates each described class at 0 to 5 float creation atoms and at each value 1 to 4, 0,
+-1, 0.5, 1.5 and 2.5 of its first five (the atoms before it 1), and prints each class with a shape `check_shape` builds
+(its `variadic table` and its `letvalues` line read back by `parse_letvalues`, the inverse of `letvalue_ranges`)
+whose lets are not the lines', or whose constructor crashes, then a summary line. Over ELSE's descriptors it names
+only `rand.hist`, whose constructor crashes under the runtime at `rand.hist 1 1 -1` (in vanilla Pd at any weight of
+-1 or below when the weights do not sum to 0; the ELSE repository's docs/INVENTORY.md has the rule); over cyclone's,
+no class.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
