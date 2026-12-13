@@ -20,6 +20,7 @@
 //! receives, and a GUI may take it as its receive name.
 
 use super::{cerr, is_recv_obj, is_send_obj, split_msg, Arg, Node, NodeKind, Patch};
+use pdlang_front::compat::OrderRules;
 
 /// `body[0]` of a user `[r __hv_init ...]` rewritten into a `loadbang` node by [`lower_hv_init`] (the receive's
 /// own raw tokens follow it). A Pd token cannot contain an unescaped space, so no real body starts with it.
@@ -368,7 +369,7 @@ fn sends_to_hv_init(patch: &Patch, n: &Node) -> bool {
 /// receive named `__hv_init`. hvcc mode only: in the pd modes the patch is returned unchanged (Pd's `loadbang` is
 /// no receive, and `__hv_init` names nothing special).
 pub fn lower_hv_init(patch: &Patch) -> Result<Patch, String> {
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().order_rules() == OrderRules::Pd {
         return Ok(patch.clone());
     }
     let has_init = patch

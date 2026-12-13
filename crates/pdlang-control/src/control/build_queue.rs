@@ -26,7 +26,7 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
-use pdlang_front::compat::ArithRules;
+use pdlang_front::compat::{ArithRules, OrderRules};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -1156,7 +1156,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
         }
     }
     for v in bus.values_mut() {
-        if p.compat.follows_pd() {
+        if p.compat.rules().order_rules() == OrderRules::Pd {
             // Pd's bus order, newest-created receiver first (plan.rs `pd_bind_serial`); a
             // receive inside an expansion binds at its user object's place, and keeps `rank` within it.
             v.sort_by_key(|i| {
@@ -1432,7 +1432,7 @@ fn bq_inits(patch: &Patch, g: &BqGraph) -> Result<Vec<usize>, String> {
         .map(|n| n.index)
         .collect();
     inits.sort_by_key(|i| rank(*i));
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().order_rules() == OrderRules::Pd {
         // The pd modes: Pd's load-time walk, as the static schedule's `bmc_loadbangs` (no hvcc priorities).
         inits = pd_init_order(&p.pd_canvases, &inits, |i| origin.get(&i).map(|o| o.0));
     } else if inits.len() > 1 {

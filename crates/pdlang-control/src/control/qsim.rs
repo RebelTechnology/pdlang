@@ -41,7 +41,7 @@ use super::{
     RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
-use pdlang_front::compat::ArithRules;
+use pdlang_front::compat::{ArithRules, OrderRules};
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -2297,9 +2297,9 @@ impl<'a> QSim<'a> {
                 }
                 continue;
             }
-            let cross = match self.p.compat.follows_pd() {
-                true => self.sub_crossings(src, d),
-                false => 0,
+            let cross = match self.p.compat.rules().order_rules() {
+                OrderRules::Pd => self.sub_crossings(src, d),
+                OrderRules::Hvcc => 0,
             };
             self.cross_send(cross, d, di, msg, out, depth + 1)?;
         }
@@ -2702,7 +2702,7 @@ impl<'a> QSim<'a> {
             // In the pd modes a widened header outside an `until` re-enters through user boxes' outlets, so it
             // counts them from its first generation (generated again, a loop that made a target or a delay would
             // not roll back).
-            let guard = guard || self.p.compat.follows_pd();
+            let guard = guard || self.p.compat.rules().order_rules() == OrderRules::Pd;
             let (pre_w, msg_w) = (&mut pre, &mut wmsg);
             let hdr = (widen, false, guard);
             let mut r = self.widened_attempt(node, inlet, msg, out, depth, hdr, pre_w, msg_w);
@@ -2749,7 +2749,7 @@ impl<'a> QSim<'a> {
             let guarded = super::poly::is_pd_poly_box(hn)
                 || super::bag::is_pd_bag_box(hn)
                 || super::ext_q::is_pd_ext_box(hn);
-            let pd = self.p.compat.follows_pd();
+            let pd = self.p.compat.rules().order_rules() == OrderRules::Pd;
             if pd && !guard && at.key.sd.is_none() && (at.key.nests || !tail) && !(guarded && !tail)
             {
                 // Pd's count grows each time round, or a procedure nests: generated again with the count.
@@ -2962,7 +2962,8 @@ impl<'a> QSim<'a> {
     /// Is `node` a box of a libpd / pdlang-mode `until`'s expansion (`expand::pd_until_tmpl`, its boxes expanded in
     /// turn, so the `spigot` its loop re-enters is an `@hv` box by now)?
     fn pd_until_node(&self, node: usize) -> bool {
-        self.p.compat.follows_pd() && self.origin.get(&node).is_some_and(|(_, on)| on == "until")
+        self.p.compat.rules().order_rules() == OrderRules::Pd
+            && self.origin.get(&node).is_some_and(|(_, on)| on == "until")
     }
 
     /// The simulator state a header candidate may roll back to before it widens ([`QSim::send_loop`]).
@@ -3000,7 +3001,7 @@ impl<'a> QSim<'a> {
     /// rollback they had, so their refusals do not move (a `pipe` first scheduled inside a loop keeps the depth
     /// refusal, `reentry_tests.rs`).
     fn loop_rollback_keyed(&mut self, s: &LoopSnap, keyed: bool) -> bool {
-        let tkeyed = keyed && !self.p.compat.follows_pd();
+        let tkeyed = keyed && self.p.compat.rules().order_rules() == OrderRules::Hvcc;
         if (self.targets.len() != s.targets && !tkeyed)
             || (self.todo.len() != s.todo && !tkeyed)
             || self.delays.len() != s.delays

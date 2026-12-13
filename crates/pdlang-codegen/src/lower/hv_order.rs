@@ -3,6 +3,7 @@
 use super::pdparse;
 use super::{DelayPlan, Patch};
 use pdlang_control::control::warn;
+use pdlang_front::compat::OrderRules;
 
 // ---- hvcc's per-graph signal order for the delay family ----------
 //
@@ -370,7 +371,7 @@ impl<'p> HvGraphs<'p> {
         };
         // Leaves in hvcc's dict order: kept ones by ordinal, then (hvcc mode) the `__varwrite~f` of the graph's
         // connected signal sends in `remap_send_receive`'s order, then the replaced ones by ordinal.
-        let remap = if self.patch.compat.follows_pd() {
+        let remap = if self.patch.compat.rules().order_rules() == OrderRules::Pd {
             Vec::new()
         } else {
             hv_remap_order(self.patch)
@@ -702,7 +703,7 @@ pub(super) struct VarReach {
 /// hvcc). A cycle in the proven pairs, or an internal failure of the model, is refused with its cause.
 pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
     use std::collections::BTreeSet;
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().order_rules() == OrderRules::Pd {
         return pd_snap_order(patch, nodes);
     }
     let hg = HvGraphs::snap(patch);
@@ -959,7 +960,7 @@ pub(super) fn hv_delay_seq(
     if seq.len() != ops.len() {
         // In libpd / pdlang mode each read's place against its writer and the input chains are both Pd's DSP sort
         // (`pd_writer_first`, Pd's signal connections only), so a cycle is the model's, not Pd's: refused with Pd's terms.
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().order_rules() == OrderRules::Pd {
             return Err(
                 "the delay-line reads and writes of this patch have no order consistent with Pd's DSP sort \
                  and their signal input chains (a cycle): not lowered"

@@ -6,7 +6,7 @@ use super::{
     pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder, Patch, ReadKind,
     SendRecvPlan,
 };
-use pdlang_front::compat::RefusalText;
+use pdlang_front::compat::{OrderRules, RefusalText};
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
@@ -21,7 +21,7 @@ impl SendRecvPlan {
             ..SendRecvPlan::default()
         };
         // Pd's DSP chain positions, and the order its sort walks the signal connections in (a fan-in's add order).
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().order_rules() == OrderRules::Pd {
             if let Some(w) = super::delay::pd_dsp_walk(patch) {
                 plan.pd_pos = Some(
                     w.order
