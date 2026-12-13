@@ -441,7 +441,7 @@ pub(super) fn timed_ms_ok(n: &Node, ms: f32) -> Result<(), String> {
 /// `pipe_list`, `x_midi.c` `makenote_float`: NaN and -inf are 0), and an infinite one stays pending for `flush`
 /// ([`TIMED_PIPE_INF_PD_REFUSAL`]).
 pub(super) fn timed_ms_ok_m(patch: &Patch, n: &Node, ms: f32) -> Result<(), String> {
-    if !patch.compat.follows_pd() {
+    if !patch.compat.rules().clock().is_pd() {
         return timed_ms_ok(n, ms);
     }
     if matches!(n.name.as_str(), "del" | "delay") {
@@ -1019,7 +1019,7 @@ impl<'a> Sim<'a> {
     /// A user `pipe` under `-fcompat=libpd` takes Pd's `pipe_list` (`x_time.c`);
     /// a `pipe` of an expanded abstraction (makenote.pd's) keeps hvcc's `__delay`.
     fn pd_pipe(&self, n: &Node) -> bool {
-        self.patch.compat.follows_pd()
+        self.patch.compat.rules().clock().is_pd()
             && n.kind == NodeKind::Object
             && n.name == "pipe"
             && !self.syn_origin.contains_key(&n.index)
@@ -1030,7 +1030,7 @@ impl<'a> Sim<'a> {
     /// `x_midi.c:910-921`, over the same LIFO hang list).
     fn pd_flush_newest_first(&self, n: &Node) -> bool {
         self.pd_pipe(n)
-            || (self.patch.compat.follows_pd()
+            || (self.patch.compat.rules().clock().is_pd()
                 && n.name == "pipe"
                 && self
                     .syn_origin
@@ -1109,7 +1109,7 @@ impl<'a> Sim<'a> {
         let free = self.tdelay(n)?.slots.iter().position(|s| s.is_none());
         let slot = match free {
             Some(i) => i,
-            None if self.patch.compat.follows_pd() => {
+            None if self.patch.compat.rules().clock().is_pd() => {
                 let d = self.tdelay(n)?;
                 d.slots.push(None);
                 d.slots.len() - 1
@@ -1270,7 +1270,7 @@ impl<'a> Sim<'a> {
                 // Under -fcompat=libpd / pdlang, Pd's `timer` (`x_time.c:362-372`):
                 // the start is the logical time of the message (`now_pd`, 0 at creation) and the value is
                 // `pd_timer_value`, known at compile time (Pd times do not depend on sr).
-                let pdm = self.patch.compat.follows_pd();
+                let pdm = self.patch.compat.rules().clock().is_pd();
                 match inlet {
                     0 => {
                         let now = self.tq().now.clone();
@@ -1324,7 +1324,7 @@ impl<'a> Sim<'a> {
                 if inlet != 0 {
                     return Err(cerr(n, TIMED_INLET_REFUSAL));
                 }
-                if self.patch.compat.follows_pd() {
+                if self.patch.compat.rules().clock().is_pd() {
                     return self.pd_snap_msg(n, msg);
                 }
                 if !self.tq().snap_pending.contains_key(&n.index) {
@@ -1765,7 +1765,7 @@ pub(super) fn explore_timed(
 
 fn explore_timed_at(sim: Sim) -> Result<(TimedPlan, std::collections::BTreeSet<String>), String> {
     // The Pd times are kept only under -fcompat=libpd (hvcc mode: the same plan as before).
-    let pdm = sim.patch.compat.follows_pd();
+    let pdm = sim.patch.compat.rules().clock().is_pd();
     let mut acc = TAcc {
         leaves: Vec::new(),
         forks: 0,

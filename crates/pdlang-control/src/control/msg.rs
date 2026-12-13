@@ -1213,7 +1213,7 @@ pub(super) fn del_arg_ms(n: &Node) -> Result<f32, String> {
 /// name (`ms` among them: Pd knows `msec`, posts `ms: unknown time unit` and uses 1 ms); a sample unit is refused by
 /// [`super::pd_creation_unit`] (the plan check, which runs first, raises it).
 pub(super) fn del_args(patch: &Patch, n: &Node) -> Result<(f32, f32), String> {
-    if !patch.compat.follows_pd() {
+    if !patch.compat.rules().clock().is_pd() {
         return del_arg_ms(n).map(|ms| (ms, 1.0));
     }
     let ok = match n.args.as_slice() {

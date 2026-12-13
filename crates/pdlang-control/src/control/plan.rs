@@ -40,7 +40,7 @@ use super::{
     SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, OrderRules, RefusalText};
+use pdlang_front::compat::{ArithRules, Clock, OrderRules, RefusalText};
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -2257,14 +2257,14 @@ impl ControlPlan {
                     r_val,
                     r_deb,
                     outs,
-                    pd: patch.compat.follows_pd(),
+                    pd: patch.compat.rules().clock().is_pd(),
                 })
             }
         };
         Ok(Some(SigCtl {
             snaps,
             thr,
-            pd: patch.compat.follows_pd(),
+            pd: patch.compat.rules().clock().is_pd(),
         }))
     }
 
@@ -2375,8 +2375,9 @@ impl ControlPlan {
         // with no dispatch there is no table and no A / TPT (lower/rt.rs `pd_tbl`).
         // In pdlang mode (`sample-clock`) on the sample clock. Each
         // dispatch at the start of the tick that holds its time (it was its own sample).
-        let pd_ticks = (patch.compat.follows_pd() && timed_plan.is_none()).then(|| PdTicks {
-            sclock: patch.compat.deviates("sample-clock"),
+        let clock = patch.compat.rules().clock();
+        let pd_ticks = (clock.is_pd() && timed_plan.is_none()).then(|| PdTicks {
+            sclock: clock == Clock::SampleClock,
             ..pd_order(&dispatches)
         });
         Ok(Some(ControlPlan {
@@ -2990,7 +2991,7 @@ const PD_CLOCK_CLASSES: [&str; 5] = ["delay", "del", "metro", "timer", "pipe"];
 /// The libpd / pdlang-mode plan-time checks of Pd's clock units and tgl's init
 /// nonzero (every control path passes `build_on_stack`). hvcc mode: no check.
 pub(super) fn check_pd_clock_units(patch: &Patch) -> Result<(), String> {
-    if !patch.compat.follows_pd() {
+    if !patch.compat.rules().clock().is_pd() {
         return Ok(());
     }
     // (A) creation units: `delay T tempo unit`, `metro T tempo unit`, `timer tempo unit`.
