@@ -258,9 +258,13 @@ pub struct InletScalar {
 /// [`ExtClass::multiout_msg_refusal`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MultiOut {
-    /// `unconnected=<k>`: the shapes are multichannel only while no signal reaches signal inlet `k` (ELSE's
-    /// `ffdelay~` takes its channel count from that inlet's signal when one is connected); `None`: whatever reaches it.
+    /// `unconnected=<k>`: the atom-count shapes (`args`, `m:`) are multichannel only while no signal reaches signal
+    /// inlet `k` (ELSE's `ffdelay~` takes its channel count from that inlet's signal when one is connected); `None`:
+    /// whatever reaches it.
     pub unconnected: Option<usize>,
+    /// `vunconnected=<k>`: the same for the value shapes (`arg<i>`, `v:`): ELSE's `brown~` takes its `ch` only with
+    /// nothing into its inlet, `dust~` whatever reaches it.
+    pub vunconnected: Option<usize>,
     /// `args=<n>`: creation atoms holding more than `n` floats make the output multichannel.
     pub args: Option<usize>,
     /// `m:<selector>=<n>`: a message of that method carrying more than `n` atoms makes the output multichannel, from the
@@ -609,11 +613,11 @@ impl ExtClass {
         signal_into: &dyn Fn(usize) -> bool,
     ) -> Option<String> {
         let mo = self.multiout.as_ref()?;
-        if mo.unconnected.is_some_and(signal_into) {
-            return None;
-        }
         let floats = args.iter().filter(|a| matches!(a, Arg::Num(_))).count();
-        if let Some(most) = mo.args.filter(|&most| floats > most) {
+        if let Some(most) = mo
+            .args
+            .filter(|&most| floats > most && !mo.unconnected.is_some_and(signal_into))
+        {
             return Some(format!(
                 "`{}` has {} float creation arguments: Pd's `dsp` makes the output of `{}` multichannel for more than \
                  {}{} (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered in \
@@ -622,8 +626,11 @@ impl ExtClass {
                 floats,
                 self.name,
                 most,
-                self.multiout_cond(mo)
+                multiout_cond(mo.unconnected)
             ));
+        }
+        if mo.vunconnected.is_some_and(signal_into) {
+            return None;
         }
         let (i, x, most) = mo
             .arg_values
@@ -641,7 +648,7 @@ impl ExtClass {
             x,
             self.name,
             most,
-            self.multiout_cond(mo)
+            multiout_cond(mo.vunconnected)
         ))
     }
 
@@ -656,22 +663,17 @@ impl ExtClass {
         signal_into: &dyn Fn(usize) -> bool,
     ) -> Option<String> {
         let mo = self.multiout.as_ref()?;
-        if mo.unconnected.is_some_and(signal_into) {
-            return None;
-        }
-        let tail = |most: usize| {
+        let tail = |most: usize, cond: Option<usize>| {
             format!(
                 "{}{} (its descriptor's `multiout` line), and pdlang's signals have one channel, so it is not lowered \
                  in libpd / pdlang mode",
                 most,
-                self.multiout_cond(mo)
+                multiout_cond(cond)
             )
         };
-        if let Some(&(_, most)) = mo
-            .methods
-            .iter()
-            .find(|(s, most)| s == sel && atoms.len() > *most)
-        {
+        if let Some(&(_, most)) = mo.methods.iter().find(|(s, most)| {
+            s == sel && atoms.len() > *most && !mo.unconnected.is_some_and(signal_into)
+        }) {
             return Some(format!(
                 "a `{}` message of {} atoms into `{}`: Pd's `dsp` makes the output of `{}` multichannel after one of \
                  more than {}",
@@ -679,8 +681,11 @@ impl ExtClass {
                 atoms.len(),
                 self.call(args),
                 self.name,
-                tail(most)
+                tail(most, mo.unconnected)
             ));
+        }
+        if mo.vunconnected.is_some_and(signal_into) {
+            return None;
         }
         let most = mo.values.iter().find(|(s, _)| s == sel)?.1;
         let first = match atoms.first()? {
@@ -695,15 +700,8 @@ impl ExtClass {
             first,
             self.call(args),
             self.name,
-            tail(most)
+            tail(most, mo.vunconnected)
         ))
-    }
-
-    fn multiout_cond(&self, mo: &MultiOut) -> String {
-        match mo.unconnected {
-            Some(k) => format!(" while no signal reaches its inlet {}", k),
-            None => String::new(),
-        }
     }
 
     /// `peakamp~ 10`: the box as a patch writes it, for a message.
@@ -1262,10 +1260,19 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     })
 }
 
-/// Parse the `multiout` value: `unconnected=<k>` (at most once, first: a signal inlet of the class), `args=<n>` (at most
-/// once), `arg<i>=<n>` entries (a creation atom each, listed once), and `m:<selector>=<n>` and `v:<selector>=<n>` entries
-/// (a method of the class each, listed once per form), at least one but `unconnected`; a class with no signal outlet
-/// has no channels to count.
+/// The condition a `multiout` refusal names: ` while no signal reaches its inlet <k>` for an `unconnected=<k>` or
+/// `vunconnected=<k>`, nothing without one.
+fn multiout_cond(unconnected: Option<usize>) -> String {
+    match unconnected {
+        Some(k) => format!(" while no signal reaches its inlet {}", k),
+        None => String::new(),
+    }
+}
+
+/// Parse the `multiout` value: `unconnected=<k>` (at most once, first) and `vunconnected=<k>` (at most once, after it
+/// or first), each a signal inlet of the class; `args=<n>` (at most once), `arg<i>=<n>` entries (a creation atom each,
+/// listed once), and `m:<selector>=<n>` and `v:<selector>=<n>` entries (a method of the class each, listed once per
+/// form), at least one of these; a class with no signal outlet has no channels to count.
 fn parse_multiout(
     v: &str,
     inlets: &[Let],
@@ -1280,7 +1287,8 @@ fn parse_multiout(
             .map_err(|_| format!("`{}`: `{}` is not a non-negative integer", e, n))
     };
     let forms =
-        "`unconnected=<k>`, `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or `v:<selector>=<n>`";
+        "`unconnected=<k>`, `vunconnected=<k>`, `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or \
+                 `v:<selector>=<n>`";
     let method = |e: &str, sel: &str, listed: &[(String, usize)]| {
         let sel = unescape_selector(sel).map_err(|why| format!("`{}`: {}", e, why))?;
         if !methods.contains(&sel) || listed.iter().any(|(s, _)| *s == sel) {
@@ -1293,6 +1301,7 @@ fn parse_multiout(
     };
     let mut mo = MultiOut {
         unconnected: None,
+        vunconnected: None,
         args: None,
         methods: Vec::new(),
         arg_values: Vec::new(),
@@ -1311,6 +1320,15 @@ fn parse_multiout(
                 ));
             }
             mo.unconnected = Some(k);
+        } else if lhs == "vunconnected" {
+            let k = count(e, n)?;
+            if i != usize::from(mo.unconnected.is_some()) || inlets.get(k) != Some(&Let::Signal) {
+                return Err(format!(
+                    "`{}`: want it first or after `unconnected`, naming a signal inlet of the class",
+                    e
+                ));
+            }
+            mo.vunconnected = Some(k);
         } else if lhs == "args" {
             if mo.args.is_some() {
                 return Err(format!("`{}`: `args` given twice", e));

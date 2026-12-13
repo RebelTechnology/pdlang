@@ -1685,6 +1685,7 @@ fn a_multiout_line_parses_into_its_shapes() {
         c.multiout,
         Some(MultiOut {
             unconnected: Some(1),
+            vunconnected: None,
             args: Some(1),
             methods: vec![("time".to_string(), 1)],
             arg_values: Vec::new(),
@@ -1704,6 +1705,7 @@ fn a_multiout_line_parses_into_its_shapes() {
         mo("m:time=0"),
         Ok(Some(MultiOut {
             unconnected: None,
+            vunconnected: None,
             args: None,
             methods: vec![("time".to_string(), 0)],
             arg_values: Vec::new(),
@@ -1714,6 +1716,7 @@ fn a_multiout_line_parses_into_its_shapes() {
         mo("args=2"),
         Ok(Some(MultiOut {
             unconnected: None,
+            vunconnected: None,
             args: Some(2),
             methods: Vec::new(),
             arg_values: Vec::new(),
@@ -1736,6 +1739,7 @@ fn a_multiout_value_entry_parses_into_its_shapes() {
         mo("unconnected=1 args=1 arg0=1 arg2=3 m:time=1 v:time=1 v:set=2"),
         Ok(Some(MultiOut {
             unconnected: Some(1),
+            vunconnected: None,
             args: Some(1),
             methods: vec![("time".to_string(), 1)],
             arg_values: vec![(0, 1), (2, 3)],
@@ -1746,6 +1750,7 @@ fn a_multiout_value_entry_parses_into_its_shapes() {
         mo("v:time=1"),
         Ok(Some(MultiOut {
             unconnected: None,
+            vunconnected: None,
             args: None,
             methods: Vec::new(),
             arg_values: Vec::new(),
@@ -1756,6 +1761,7 @@ fn a_multiout_value_entry_parses_into_its_shapes() {
         mo("arg0=1"),
         Ok(Some(MultiOut {
             unconnected: None,
+            vunconnected: None,
             args: None,
             methods: Vec::new(),
             arg_values: vec![(0, 1)],
@@ -1771,7 +1777,19 @@ fn a_bad_multiout_value_entry_is_refused_naming_it() {
         ("arg0=1 arg0=2", "`arg0=2`: `arg0` given twice"),
         (
             "argx=1",
-            "`argx=1` is not `unconnected=<k>`, `args=<n>`, `arg<i>=<n>`",
+            "`argx=1` is not `unconnected=<k>`, `vunconnected=<k>`, `args=<n>`, `arg<i>=<n>`",
+        ),
+        (
+            "vunconnected=2 v:set=1",
+            "`vunconnected=2`: want it first or after `unconnected`, naming a signal inlet",
+        ),
+        (
+            "v:set=1 vunconnected=1",
+            "`vunconnected=1`: want it first or after `unconnected`",
+        ),
+        (
+            "vunconnected=1 unconnected=1 v:set=1",
+            "`unconnected=1`: want it first",
         ),
         ("arg=1", "`arg=1` is not `unconnected=<k>`"),
         (
@@ -1865,14 +1883,45 @@ fn the_multiout_value_refusals_name_the_class_the_value_and_the_line() {
         "{}",
         e
     );
-    // `unconnected` holds for the value entries too
+    // `unconnected` holds for the atom-count entries, `vunconnected` for the value ones
     let u = parse_descriptor(&with_line(
         &text_of("pfxmulti~"),
         "multiout",
-        "multiout           unconnected=1 arg0=1 v:set=1",
+        "multiout           unconnected=1 args=1 arg0=1 m:time=1 v:set=1",
     ))
     .expect("a value line");
     let into1 = |k: usize| k == 1;
+    assert_eq!(
+        u.multiout_args_refusal(&[num(4.0), num(1.0)], &into1)
+            .is_some_and(
+                |e| e.contains("has creation argument 0 of 4") && e.contains("value above 1 (its")
+            ),
+        true
+    );
+    assert_eq!(
+        u.multiout_msg_refusal("time", &[Some(1.0), Some(2.0)], &[], &into1),
+        None
+    );
+    assert!(u
+        .multiout_msg_refusal("set", &[None], &[], &into1)
+        .is_some());
+    let u = parse_descriptor(&with_line(
+        &text_of("pfxmulti~"),
+        "multiout",
+        "multiout           unconnected=1 vunconnected=1 arg0=1 m:time=1 v:set=1",
+    ))
+    .expect("a value line");
+    assert_eq!(
+        u.multiout,
+        Some(MultiOut {
+            unconnected: Some(1),
+            vunconnected: Some(1),
+            args: None,
+            methods: vec![("time".to_string(), 1)],
+            arg_values: vec![(0, 1)],
+            values: vec![("set".to_string(), 1)],
+        })
+    );
     assert_eq!(u.multiout_args_refusal(&[num(4.0)], &into1), None);
     assert_eq!(u.multiout_msg_refusal("set", &[None], &[], &into1), None);
     assert!(u
@@ -1906,8 +1955,14 @@ fn a_bad_multiout_line_is_refused_naming_the_entry() {
             "unconnected=1",
             "no `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>`",
         ),
-        ("chans=2", "`chans=2` is not `unconnected=<k>`, `args=<n>`"),
-        ("args", "`args` is not `unconnected=<k>`, `args=<n>`"),
+        (
+            "chans=2",
+            "`chans=2` is not `unconnected=<k>`, `vunconnected=<k>`, `args=<n>`",
+        ),
+        (
+            "args",
+            "`args` is not `unconnected=<k>`, `vunconnected=<k>`, `args=<n>`",
+        ),
     ] {
         let e = bad(v);
         assert!(
