@@ -280,7 +280,7 @@ pub struct MultiOut {
 
 /// A message atom as the compiler knows it when it checks a `multiout` value entry: its value at compile time, or
 /// `None` for one only the running patch knows (a `$1` of a counter's float).
-pub type AtomValue = Option<f32>;
+pub(super) type AtomValue = Option<f32>;
 
 /// How many messages one call of a method sends from one outlet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

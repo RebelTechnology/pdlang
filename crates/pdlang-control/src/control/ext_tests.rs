@@ -1891,13 +1891,11 @@ fn the_multiout_value_refusals_name_the_class_the_value_and_the_line() {
     ))
     .expect("a value line");
     let into1 = |k: usize| k == 1;
-    assert_eq!(
-        u.multiout_args_refusal(&[num(4.0), num(1.0)], &into1)
-            .is_some_and(
-                |e| e.contains("has creation argument 0 of 4") && e.contains("value above 1 (its")
-            ),
-        true
-    );
+    assert!(u
+        .multiout_args_refusal(&[num(4.0), num(1.0)], &into1)
+        .is_some_and(
+            |e| e.contains("has creation argument 0 of 4") && e.contains("value above 1 (its")
+        ));
     assert_eq!(
         u.multiout_msg_refusal("time", &[Some(1.0), Some(2.0)], &[], &into1),
         None
