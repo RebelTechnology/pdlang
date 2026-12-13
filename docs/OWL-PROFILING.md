@@ -3,7 +3,7 @@
 All the performance data we have for the OWL target, in one place. It has two kinds of numbers, and they are kept
 apart:
 
-- **Pedal measurements** (sections 2 to 4 and section 8), taken by the operator on real hardware. These are the
+- **Pedal measurements** (sections 2 to 4 and section 8), taken on real hardware. These are the
   only Cortex-M4 numbers that count as measured. Section 8 is the latest full run (2026-11-14/15): on-device
   cycles/sample and, for the first time, on-device audio parity (USB capture).
 - **Static estimates** (section 5), produced in the build image without hardware: `llvm-mca -mcpu=cortex-m4`,
@@ -26,8 +26,8 @@ that directory under
 
 ## 1. Method
 
-**Pedal runs (operator).**
-- Each patch is built with the OwlProgram flow (`pdlang -c` object, the operator's OwlProgram wrapper) and loaded onto
+**Pedal runs.**
+- Each patch is built with the OwlProgram flow (`pdlang -c` object, an OwlProgram wrapper for pdlang) and loaded onto
   the OWL pedal. The CPU and memory figures are the ones the pedal reports.
 - "Library sysex" is the OWL patch library's own build. These are server builds made with an hvcc **older than 0.17.3**.
   For Wavefolder, the only patch built both ways, the library build reads 93% and a local hvcc 0.17.3 build 70%.
@@ -44,20 +44,20 @@ that directory under
 - Run-to-run spread: the same library build read 81/82%, 109/106%, 45/42% and 42/40% on two days. Treat differences
   of up to about 3 points as noise.
 - **CPU % is a cycle count.** OwlProgram defines `ARM_CYCLES_PER_SAMPLE = 168000000 / AUDIO_SAMPLINGRATE` (168 MHz /
-  48 kHz), so 100% is 3,500 Cortex-M4 cycles per sample and **1% is 35 cycles per sample** (operator, 2026-11-11). One
+  48 kHz), so 100% is 3,500 Cortex-M4 cycles per sample and **1% is 35 cycles per sample** (2026-11-11). One
   point of noise is about 35 cycles. Every "cycles" figure derived from a pedal % below is this conversion.
 
-**Native host (operator).** The same patch is built for native arm64 and timed in ns/frame (best of 5), with the
+**Native host.** The same patch is built for native arm64 and timed in ns/frame (best of 5), with the
 parameters sent every block or only on change.
 
-**LLVM simulation (operator).** Used to estimate the effect of flags pdlang does not have yet:
+**LLVM simulation.** Used to estimate the effect of flags pdlang does not have yet:
 1. take pdlang's `-O2` IR;
 2. add the change (for example fast-math flags on every float operation plus clang's fast-math function attributes);
 3. run `opt -O2`, then `llc` for Cortex-M4.
 
 Without the change, this path gives the same CPU and object size as pdlang's own output.
 
-**Profiling rule for every performance item (operator, 2026-11-06).**
+**Profiling rule for every performance item (2026-11-06).**
 - Measure on native patch builds: the patch linked into a real host, as OwlProgram builds it, plus a native x86-64 or
   arm64 host.
 - Use LLVM's tools: `perf` or the Cortex-M cycle counter, `llvm-mca`, optimisation remarks, `llvm-objdump` /
@@ -92,10 +92,10 @@ every block.
 - The gap between the two columns fell from 20 or more ns to 1-2 ns, so the per-message cost is gone.
 - The pd modes were still about 10 ns/frame above hvcc mode natively, where double maths is free: Pd's slower kernels.
 
-**Operator's analysis of the same build.**
+**An analysis of the same build.**
 - Every double operation in the shipped `-O2` IR was replaced by a counting call; the output was unchanged (RMS 0.1369).
 - The count was about 8 double operations per frame: per `vcf~`, 1 `f2d`, 2 `dadd`, 1 `d2f`, from Pd's tabfudge.
-- Each one is a software call on the M4. The operator estimated about 400+ cycles per frame out of a budget of about
+- Each one is a software call on the M4, estimated at about 400+ cycles per frame out of a budget of about
   3,500. This is an estimate, not a measurement. Section 4's derived 94-160 cycles per call would make it about
   750-1,300 cycles per sample.
 - pdlang computes `vcf~`'s table index without double (section 4 has the pedal's numbers).
@@ -164,7 +164,7 @@ from section 2.
   itself accepts all three.
   The causes are `MIDI_SIGNAL_REFUSAL` (FmDronePoly) and `PARAM_SIGNAL_REFUSAL` (TralfamadorianDelay, Pluck).
 
-**Run 1's explanation of the `vd~` cost (operator).**
+**Run 1's explanation of the `vd~` cost.**
 - On a 4-`vd~` patch, pdlang mode did 44 double operations per frame against 0.5 in hvcc mode. All 44 were in the
   `vd~`, 11 per sample each.
 - The cause is Pd's `sigvd_perform`, which writes `0.1666667f * (1.-frac)`: `1.` is a double literal, so the whole
@@ -241,8 +241,8 @@ rows.
 
 OWL-PEDAL (OWL2: STM32F4, Cortex-M4F, 168 MHz, FPv4-SP-D16), OpenWare `OWL Modular v22.2.0`, 48 kHz. Build:
 `pdlang -c --target=thumbv7em-none-eabihf -O2 -fcompat=<mode>`, linked with OwlProgram (arm-none-eabi-gcc 14.3.1,
-`PLATFORM=OWL2`), via the operator's generic `PdlangPatch.hpp` wrapper and the OwlProgram `fix/ld-data-align` linker
-script. Tools in `~/scratch/pdlang/tools/` (`owlsend.py`, `owlrec.py`, `tc_compare.py`).
+`PLATFORM=OWL2`), via a generic `PdlangPatch.hpp` wrapper and the OwlProgram `fix/ld-data-align` linker
+script. Tools kept outside this repository (`owlsend.py`, `owlrec.py`, `tc_compare.py`).
 The numbers below are measured on real hardware, not llvm-mca estimates.
 
 ### 8.1 Cycles/sample (CPU % x 35; resolution 35 cycles, run-to-run spread about 3 points)
@@ -587,7 +587,7 @@ message sites, 5 unattributed with message-rate candidates).
 
 ## 10. Genius pedal run: ctx blocks vs one flat ctx (2026-11-19)
 
-Operator pedal run on **Genius / OWL3** (not the OWL2 of sections 2-8), block size 128, so **1% = 100 cycles/sample**
+Pedal run on **Genius / OWL3** (not the OWL2 of sections 2-8), block size 128, so **1% = 100 cycles/sample**
 here (not 35; the device and its clock differ). Build: pdlang's main branch of that date,
 `-fmath=host -fprecision=single`, linked with OwlProgram `feature/pdlang` and its block-allocating `PdlangPatch.cpp`.
 RAM only. This is the first on-device measurement of the ctx-blocks ABI (blocks numbered by descending
@@ -619,7 +619,7 @@ committed default, not against the flat-flag column.
   blocks) vs 24% library, and it runs at all where **hvcc 0.17.3 trips the watchdog**; Granular_Delay 9% vs 17%
   library / 15% hvcc.
 - **No regression against the shipping build.** Lich_Margot_Chorus reads 13% under blocks and 13% under the committed
-  wrapper's default (non-blocked init) too (operator re-measure, 2026-11-19); the 11% "flat" figure is the
+  wrapper's default (non-blocked init) too (device re-measure, 2026-11-19); the 11% "flat" figure is the
   non-shipping `-DPDLANG_FLAT_CTX` variant. Its blocks are small (hot 10304, 2 x 19472), so the split neither helps
   nor hurts versus the default. Margot Chorus pdlang mode repeated 3x: flat 11/11/12%, blocks 13/13/13%; allocating
   the per-sample blocks in pdlang's rank order instead of smallest first is also 13%, so the rank ordering is not the
@@ -629,7 +629,7 @@ committed default, not against the flat-flag column.
 
 This run is Genius/OWL3 and supersedes nothing in sections 2-8 (OWL2); it is the first ctx-blocks and first
 `-fmath=host` device data. A per-object cycle breakdown (DWT counter, section 7) and a soft-double re-measure under
-the flag (section 9.4) are the natural follow-ups when the operator next has the pedal.
+the flag (section 9.4) are the natural follow-ups at the next pedal run.
 
 ## 11. A patch with C externals on the OWL toolchain (static, linked, not run)
 
@@ -759,7 +759,7 @@ the 64-bit host's struct; on Cortex-M it is no larger (its pointers are 4 B).
 | 16 / 64 (the `avg~` patch's use) | 27,204 | 680 | 37,432 | 34,528 | 16,604 |
 | the patch's own pools (then `--pools-from` its header; now its `externals` block): 16 / 64, 1 class of 2 methods, 1 instance, 1 let, 1 signal, 1 clock | 26,884 | 680 | 6,088 | 3,184 | 48,268 |
 
-The host here is smaller than OwlProgram's (the operator's 8 KB / 4 KB heap builds left 3,400 / 8,520 B), so on the device each
+The host here is smaller than OwlProgram's (the device's 8 KB / 4 KB heap builds left 3,400 / 8,520 B), so on the device each
 figure is lower by that difference, about 2 KB. With only the heap and the object pool at the patch's use the runtime's state is
 still 34,528 B: the tables sized for the compiler's limits (32 classes of 16 methods, 32 instances with their signal records and
 chains, 64 inlets and outlets). The last row is the runtime built for the patch (`externals/build.sh arm <out> --extrt-only
@@ -774,7 +774,7 @@ checksum with that runtime as with the default one, `pdlang_ext_failed()` 0.
 `avg_bang` -> `emit`: at least 2,672 B in the runtime, plus 1,480 B when the call posts, on top of `pdlang_process`'s frames.
 
 **Readings.**
-- The operator's small-pool builds (heap 4,096 / 8,192 with an object pool of 2,048 / 3,072) initialise `avg~` natively with
+- The device's small-pool builds (heap 4,096 / 8,192 with an object pool of 2,048 / 3,072) initialise `avg~` natively with
   `pdlang_ext_failed()` 0, the box not inert and the render's checksum, peak and RMS those of the arm-pool build. Their silence on OWL2
   (65 cycles a block, no message) is therefore not a pool too small in `pdlang_init`. A forced failure (an object pool of 16 B)
   leaves the left channel playing (`phasor~` -> `dac~` is no external) and only the right channel zero, so "does nothing" is not
@@ -785,7 +785,7 @@ checksum with that runtime as with the default one, `pdlang_ext_failed()` 0.
 
 ## 12. Genius device run: C externals, the device kit, hvcc 0.17.3 and `-fprecision=single` (2026-11-22)
 
-Operator run on **OWL Genius** (OWL3, STM32H7), firmware Genius v22.4.0, 48 kHz, block 128, so **1% CPU = 100
+Device run on **OWL Genius** (OWL3, STM32H7), firmware Genius v22.4.0, 48 kHz, block 128, so **1% CPU = 100
 cycles/sample** here. OwlProgram `feature/pdlang` at `45562f8f` (block-allocating wrapper), plus a wrapper change for
 this run (`pdlang_host_print`, `pdlang_host_print_str` and its own `vsnprintf`). Every patch was loaded from RAM. Not
 run on the OWL2 pedal; only the OWL2 link of 12.1 was tried. Measurements only below.
@@ -885,7 +885,7 @@ docs/TOOLCHAIN.md). OwlProgram builds `PLATFORM=OWL3` with `-mcpu=cortex-m7 -mfl
 (`compile.mk`), but its `pdlang.mk` passes no `-mcpu` to pdlang yet: an OWL3 build takes the M4F object until
 OwlProgram adds `-mcpu=cortex-m7` to `PDLANGFLAGS` for `PLATFORM=OWL3`. That change is OwlProgram's.
 
-### 13.1 First M7 measurement: the operator's `llc` wrapper (Genius, 2026-11-26)
+### 13.1 First M7 measurement: an `llc` wrapper (Genius, 2026-11-26)
 
 Taken before the flag existed: pdlang's own LLVM IR compiled with `llc -mcpu=cortex-m7 -mattr=+fp-armv8d16` (a wrapper
 in place of `pdlang -c`) and linked through OwlProgram unchanged. CPU %:
@@ -949,8 +949,8 @@ the audio of Wavefolder and Granular_Delay (the largest drops) against the M4F b
 ## 14. The per-sample loop census (static, `-mcpu=cortex-m7`)
 
 What each signal kernel's per-sample loop holds on `--target=thumbv7em-none-eabihf -mcpu=cortex-m7 -O2`, and which of
-it only matters at a tick start, a tick end or a message. It scopes the code motion of the operator's 2026-11-27
-request (line~'s step into the run header, the pd filters' tick-end flush and tick counter out of the
+it only matters at a tick start, a tick end or a message. It scopes the code motion requested on 2026-11-27
+(line~'s step into the run header, the pd filters' tick-end flush and tick counter out of the
 loop, tabplay~ / tabwrite~'s message decoding at delivery, 32-bit sample counters). Static counts only: the device
 figures quoted beside them are from OWL Genius on an earlier build, not re-measured here.
 
@@ -958,7 +958,7 @@ figures quoted beside them are from OWL Genius on an earlier build, not re-measu
 
 - Probes: the loop census's `plc_*.pd`, written by its `gen_probes.py` (one kernel each, its signal inputs
   from `adc~`, its control inlets from an idle `[r pin]`, a ramping `line~`, a message-set `tabplay~`, an idle
-  `tabwrite~`); `plc_base` is the `adc~ -> dac~` pass-through every loop also holds. 27 probes: the operator's list
+  `tabwrite~`); `plc_base` is the `adc~ -> dac~` pass-through every loop also holds. 27 probes: the requested list
   (osc~ with a signal frequency and constant, line~, vd~, tabread4~, the pd filters, mtof~, biquad~, snapshot~,
   tabosc4~, vcf~, tabplay~, tabwrite~) plus every other kernel a grep of the lowering finds with a tick counter, a
   tick-position test or a 64-bit conversion (slop~, delread4~, phasor~ with a signal input, env~, threshold~), and
@@ -998,7 +998,7 @@ figures quoted beside them are from OWL Genius on an earlier build, not re-measu
 
 ### 14.2 Instructions per sample (IR / asm; every iteration in brackets; device flags)
 
-| probe | hvcc mode | libpd mode | pdlang mode | operator, cycles/block hvcc -> pdlang |
+| probe | hvcc mode | libpd mode | pdlang mode | device, cycles/block hvcc -> pdlang |
 |---|---|---|---|---|
 | base (adc~ -> dac~) | 9.75/9 | 9.75/9 | 9.75/9 | baseline (noise~ -> dac~ 4,044) |
 | osc~ signal freq (superseded: 30.2) | 27.75/28 | 73.5/76.5 | 73.5/76.5 | +8,712 |
@@ -1062,7 +1062,7 @@ end, 3 message decoding at delivery, 4 32-bit counters).
 | line~ ramping | `f += inc`, the output select | sample | `%qpdln_f1 = fadd float %qpdln_f, %qpdln_inc` | keep |
 | vd~ / delread4~ | the tick position `fn` as a float, its counter (`sub 1`, `and 63`; a register, the cell loaded and stored once per call) and `fn - 64` for the ring index, since section 20 (was `63 - tick`, `~tick` and the tick counter) | tick start (a counter) | `%pdvd0_fnf = sitofp i32 %pdvd_fn ..`, `%pdvd_fn.w = and i32 %pdvd_fn.n, 63`, `%pdvd0_m0.neg = add i32 %pdvd_fn, -64` | section 20: `fn` counts down itself; from the run's offset with no mask costs more (LSR) |
 | vd~ / delread4~ | the clamp, index wrap and 4-point read (11 selects) | sample (Pd's sigvd_perform) | `%pdvd0_d1 = select ..`, `%pdvd0_cix = select i1 %pdvd0_cist.not, ..` | keep |
-| vd~, osc~ | no `fptosi .. to i64` in the loop in the census build (0 in every spec; `pd_osc1_inc`'s i64 conversion is a constant osc~'s init) | - | - | the operator's i64 rows are not reproduced here |
+| vd~, osc~ | no `fptosi .. to i64` in the loop in the census build (0 in every spec; `pd_osc1_inc`'s i64 conversion is a constant osc~'s init) | - | - | the requested list's i64 rows are not reproduced here |
 | tabread4~ | the index clamp (2 compares, 4 selects) on a saturating conversion with no range test since section 19 (`fptoui.sat` read as signed) | sample (Pd's own clamp, tabread4_tilde_perform) | `%tr4_i = tail call i32 @llvm.fptoui.sat.i32.f32(..)`, `%tr4_lo = icmp slt i32 %tr4_i, 1`, `%tr4_frac = select i1 %tr4_lo, float 0.0, ..` | none: no tick or message work found |
 | tabplay~ (every mode) | the play message decoded every sample: flag tests, 2 range tests, 2 `fptosi float .. to i64` (`__aeabi_f2lz`), `smax`, `umin`, an i64 add, 5 selects, the flag cleared (`store float 0.0`) | message | `%tabp0_s_i = fptosi float %tabp0_on to i64`, `%tabp0_l_i = fptosi float %tabp0_len to i64`, `store float 0.0, ptr %sunkaddr27` | 3: convert at delivery, keep i32 phase / limit |
 | tabplay~ | bounds test, read, phase step (`tp_*`) | sample | `%tp_on = and i1 %tp_nn, %tp_lt` | keep |
@@ -1295,7 +1295,7 @@ in double, `PEm::call_vals` and `pdlang_front::expr::pdfold`; neither calls `max
 
 ## 17. The pd modes' exact `osc~`: block-end rounding at the tick-run end (static, the base build -> this change)
 
-The operator's OWL Genius run of 2026-11-28 put a signal-frequency `osc~` first among pdlang mode's single-object
+An OWL Genius run of 2026-11-28 put a signal-frequency `osc~` first among pdlang mode's single-object
 costs over hvcc mode (+7,942 cycles per block). Pd keeps an `osc~` phase as a double and rounds it to 2^-32 cycles
 only at the end of its DSP block (`d_osc.h:121-125`); the exact kernel (`kernels.rs` `pd_osc_step`, the 43-bit phase
 of `PD_OSC_WORDS`) did that rounding inside every sample: it loaded and stored the block count (word 3), compared it
@@ -1683,7 +1683,7 @@ rows with these classes are where a device figure would show it.
 
 ## 24. The pd modes' tick runs: a full-tick path (static, the base build -> this change)
 
-The operator's Genius run (OwlProgram feature/pdlang, an earlier pdlang build) measured the single-object `lop~` probe at
+A Genius run (OwlProgram feature/pdlang, an earlier pdlang build) measured the single-object `lop~` probe at
 3,106 cycles a block in pdlang mode against 1,744 in hvcc mode (1.78x). The build that ran is OwlProgram's
 (`pdlang.mk` lines 38-41: `--host-receive=Channel-A,Channel-B,Channel-C,Channel-D,Channel-E,Channel-Push
 -Wno-unused-host-receive`, never `--host-receive-all`), so the probe's `[r pin]` is no host entry there and the patch
@@ -2147,7 +2147,7 @@ object `.text` in bytes, base -> after):
 
 ## 27. Three single-object device gaps: `vcf~` in hvcc mode, `vd~` and `hip~` in pdlang mode (static, M4 and M7)
 
-The operator's Genius run of 2026-12-02 (OWL3, STM32H7; "M4" is the OWL2 build, `-mcpu=cortex-m4`, run on the H7;
+A Genius run of 2026-12-02 (OWL3, STM32H7; "M4" is the OWL2 build, `-mcpu=cortex-m4`, run on the H7;
 cycles per block) left three single-object probes slower than their reference: (a) hvcc mode's
 `vcf~` against hvcc's own C, M7 20,568 against 18,441 (1.12x), M4 code 23,293 against 20,320 (1.15x); (b) pdlang
 mode's `vd~` against hvcc mode on the M7, 15,457 against 9,395 (1.65x; on M4 code 18,112 against 19,255, faster);
@@ -2353,7 +2353,7 @@ ci/container.sh run sh probe_init.sh $SCRATCH_DIR/pinit tests/patches/hostabi/ph
 
 ## 29. Desktop Sampler in pdlang mode: the idle `tabwrite~` stages a write every sample (static, M4 and M7)
 
-The operator's Genius run of 2026-12-06 (OWL3; "M4" is the OWL2 build run on the H7; cycles per block of 128
+A Genius run of 2026-12-06 (OWL3; "M4" is the OWL2 build run on the H7; cycles per block of 128
 frames) has pdlang mode's Desktop Sampler (`Desktop_Sampler/sampletest.pd`, the Patch Library's
 row 51) at 7,381 on the M7 against hvcc 0.17.3's 4,021 (+84%), and 8,028 against 5,770 on M4 code (+39%). The
 patch is small: `line~` (a `1 100` ramp from the push button) into `*~ 4800` into `tabread~ sampler` into both
@@ -2744,7 +2744,7 @@ dB SER against libpd on these rows) to 65.9-78.4 dB on 22 of the 28 rows measure
 pitch error there, harmonics and spurs at -74 to -89 dB re a tone's fundamental, and four renders that part (FM I
 28.4-28.8 dB; FM III 8.8 dB and 7.7 cents at 3 s; Liches_Brew_v1 21.6 dB). It would save about 19-21 asm and 19-25
 mca cycles per sample per adc-driven `osc~`, 12-34% of an FM row's loop cycles and 3-14% of its process bytes. Whether that trade suits
-pdlang mode is the operator's decision.
+pdlang mode is an open decision.
 
 ```sh
 # the variant: a detached worktree of the base, the patch applied, both release builds (own target dirs)
@@ -2771,13 +2771,13 @@ files, `{base,var}.log`), `cost_table.tsv`, `scan_oscsig.{py,txt}` and the scrip
 
 ## 31. complexoscV2 and FmDronePoly slower in pdlang mode than in hvcc mode on the Lich3 (static, M7 and M4)
 
-The operator's Lich3 run of 2026-12-07 (cycles per block) has complexoscV2
+A Lich3 run of 2026-12-07 (cycles per block) has complexoscV2
 (`complexoscV2/buchla_sweep_u.pd`, abstractions `fold_circuit.pd` and `volup.pd`) at 11,929 in pdlang mode against
 9,460 in hvcc mode (+26%, a gap of 2,469), and FmDronePoly (`FmDronePoly/Fmdronepoly.pd`) at 19,694 against 13,497
 (+46%, 6,197). The question: which objects and which code make the gap, and which fixes would close it while pdlang
 mode keeps its semantics. No fix is built here.
 
-**Which CPU, which block.** OwlProgram's README lists the Lich under OWL2 (Cortex-M4, 144 KB), but the operator's
+**Which CPU, which block.** OwlProgram's README lists the Lich under OWL2 (Cortex-M4, 144 KB), but the measured
 Lich3 refused builds over 80 KB, OWL3's limit (`PLATFORM=OWL3`, STM32H7, Cortex-M7, FPv5-D16 with double precision).
 The M4 code cannot give the device's order: hvcc mode's complexoscV2 loop on the M4 calls `fminf` 12, `fmaxf` 9
 and `floorf` once per sample (FPv4 has no `vminnm` / `vmaxnm`, and hvcc mode's `clip~` minnum carries no `nnan`),
@@ -2926,7 +2926,7 @@ cycle gap is given.
 within the message bounds. Both gaps are the sample loop: the exact signal-frequency `osc~` (39% and 56%), Pd's
 `phasor~` phase, Pd's table reads and `vd~`; the block-level cost is 4% and 8%. FX1 would keep pdlang mode exact
 and recover most of the `osc~` and `phasor~` share on the OWL3. The device re-measure, and the device's block size,
-are the operator's.
+are left for the next device run.
 
 ```sh
 # the variant: a detached worktree of the base, section 30's patch applied; both release builds (own target dirs)
@@ -3017,7 +3017,7 @@ irdiff in each mode reads `differing=0` for every row holding an `osc~` or `phas
 `1.5 * 2^63 - 1.5 * 2^52`) would drop the round trip, about nine instructions an `osc~` sample, but needs a run start
 and run end per slot in every loop shape of `abi::emit_block_loop` (both loops, the body copies). The message-driven
 `osc~` (FmDronePoly's four) keep their integer step, already five integer instructions a sample (the low bits' add, the carry, the add). FmDronePoly's run grew by
-21 cycles (register pressure in the run header). The device re-measure is the operator's.
+21 cycles (register pressure in the run header). The device re-measure is left for the next device run.
 
 ```sh
 # the base and branch release builds (own target dirs), copied; the measurement build: the query true everywhere
@@ -3105,7 +3105,7 @@ lists, so its run is not measured here. `.text`: M7 pdlang 15,920 (`pdlang_proce
 A release irdiff reads `differing=0` in hvcc mode (every row); with `--sel 'line~'` libpd and pdlang mode each
 differ in 120 of 855 comparisons (the suite's 20 patches whose `line~` runs in the block loop, 40 of 70), whose
 suite rows all pass their checks; `plibpd-gate` and `fmpd-gate` move no row in either mode. The device re-measure is
-the operator's.
+left for the next device run.
 
 ```sh
 # base release from a worktree of the base, branch release (own target dirs), copied; section 31's scripts with
@@ -3174,7 +3174,7 @@ FmDronePoly pdlang 16,008 (`pdlang_process` 8,400) -> 16,224 (8,612), libpd 14,4
 complexoscV2 pdlang 31,088 (4,516) -> 30,880 (4,312), libpd 31,128 (4,632) -> 30,920 (4,424). A release irdiff
 reads `differing=0` in hvcc, libpd and pdlang mode (default rows: native IR has no double form); `plibpd-gate` and
 `fmpd-gate` on a measurement build whose native target takes the double form (a scratch commit) move no row in
-either mode. Left for the operator's device re-measure: FmDronePoly's and complexoscV2's cycles on the Lich3's M7
+either mode. Left for the next device re-measure: FmDronePoly's and complexoscV2's cycles on the Lich3's M7
 against this model, and whether the two d-register spill pairs cost there what llvm-mca says.
 
 ```sh
@@ -3245,7 +3245,7 @@ M7 (2.0%: llc lays the ramping copy out with 15 instructions more a sample) and 
 lines idle between its notes' ramps, so most of its runs take the copy. `.text`: FmDronePoly M7 pdlang 16,224
 (`pdlang_process` 8,612) -> 17,680 (10,072), libpd 14,424 (7,960) -> 15,888 (9,424); M4 pdlang 15,872 (7,362) ->
 18,248 (9,740), libpd 14,420 (7,208) -> 16,300 (9,088): the copy is about 1.5 kB on the M7 and 2.4 kB on the M4 in
-pdlang mode. hvcc mode's builds and every complexoscV2 build are the same IR byte for byte. Left for the operator's
+pdlang mode. hvcc mode's builds and every complexoscV2 build are the same IR byte for byte. Left for the next
 device re-measure: FmDronePoly's cycles on the Lich3's M7 with its lines idle and ramping, against this model.
 
 ```sh
@@ -3301,7 +3301,7 @@ cycles. On the M7 it takes 3 instructions and 4 stack accesses, but the model ri
 M7 model runs this loop at about 0.85 instructions a cycle, its count set by stalls on the sample's dependent chain
 (the delay, the index, the window's loads, the cubic), not by the spills. Section 27.2's device run tracked the M7's
 instruction counts (120.8 cycles a sample against 121), not this model (135.0). What the M7 does with the new loop is
-left for the operator's device re-measure.
+left for the next device re-measure.
 
 **The hypotheses, measured.** The variants are hand-edited copies of the base's `-O2` IR (`varA.py` below) through
 `llc -O2` for each CPU (the M4 column: the M7 IR with `-mcpu=cortex-m4`), instructions / stack accesses / mca cycles

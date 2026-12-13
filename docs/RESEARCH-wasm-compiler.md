@@ -1,6 +1,6 @@
 # The pdlang compiler in a browser: a wasm32 build (spike)
 
-Question (operator): can the pdlang compiler itself run in a browser, emitting wasm32 objects with only LLVM's
+Question: can the pdlang compiler itself run in a browser, emitting wasm32 objects with only LLVM's
 WebAssembly backend? The bar: the module (plus its JS glue) at most 15 MB compressed, and a 100-object patch compiled
 in under 500 ms in a browser-class wasm engine (the median of several runs after a warm-up, download and instantiation
 excluded and reported apart).
@@ -174,7 +174,7 @@ for node 1048585's operand. Release builds wrapped silently, and a build with ov
 panicked nowhere, because a lossy `<<` and a key that lands inside another region are not overflow panics. The objects
 were 22-34 % smaller (`objdiff.log`: 2,812-3,301 differing disassembly lines), which fits values reused across nodes.
 
-The fix (operator decision 2026-11-29) is a key type that names what it caches, not a wider integer:
+The fix (decided 2026-11-29) is a key type that names what it caches, not a wider integer:
 `crates/pdlang-codegen/src/lower/memo.rs` `MemoKey`, one variant per family (`Node(NodeId)` for a node's own output,
 `NodeId` a `u32`; `FaninAdd { dst, inlet, j }`, `HipInner { hip, j }`, `TickRun`, ...), derived `Hash` / `Eq` and no
 `Ord`. Every cache is a `HashMap<MemoKey, FloatValue>` and `Signal`'s first field is the `MemoKey`, so two keys are

@@ -13,7 +13,7 @@ unchanged. It has three parts:
 
 It comes in with or after the block processing work.
 
-## Brief (operator, 2026-11-11)
+## Brief (2026-11-11)
 
 ### 1. Precedents in other compilers (done)
 
@@ -387,7 +387,7 @@ One line each, not ranked; part 2 scores them.
 Brief: try each structure tool on pdlang in the build image (cargo-modules, rust-code-analysis-cli, clippy's
 `cognitive_complexity` / `too_many_lines`, tokei; cargo-llvm-cov, cargo-mutants, cargo-machete / cargo-udeps), describe
 pdlang's own irdiff as the behaviour check, take the refactor-relevant LLVM tools from `docs/RESEARCH-llvm-tools.md`,
-local tools only (no Spec Studio, operator 2026-11-12), and record what each reports and whether to keep it. New
+local tools only (no Spec Studio, decided 2026-11-12), and record what each reports and whether to keep it. New
 image tools go in pinned with the next image change (with `linux-perf`, then a reference-store verify run).
 
 All runs are on the re-run's tree. None of

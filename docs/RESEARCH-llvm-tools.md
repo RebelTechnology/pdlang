@@ -79,7 +79,7 @@ pdlang emits LLVM IR through inkwell and links against LLVM 23.1.4 (`docs/TOOLCH
 profiling, optimisation, and static and runtime analysis, and pdlang uses only a few of them today (llvm-mca,
 `-opt-bisect-limit`, llvm-objdump / llvm-size). This review finds out which of the rest are worth using, and how.
 
-## Brief (operator, 2026-11-12)
+## Brief (2026-11-12)
 
 For every tool, record:
 - what it does, in one or two lines;

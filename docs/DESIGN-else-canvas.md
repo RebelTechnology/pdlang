@@ -7,7 +7,7 @@ modules. pdlang's loader lowers `var` and `canvas.edit` (step E1) and `receiver`
 (E2) and `dollsym` (E3) itself, with no descriptor, and its control layer formats `format` (E4); pdlang-else's
 generator refuses `route2` (a list outlet whose length is not one constant) and `hot` (`calls class_addpointer`). hvcc mode is not
 touched: ELSE is a pd-mode library. Section 1 is the census, section 2 the options, section 3 the recommendation and
-the build steps, section 4 the operator's questions.
+the build steps, section 4 the open questions.
 
 Measured basis: the box census below, three scripts (`boxes.py`: one row per box of a class with what feeds it and
 where its output goes; `shapes.py`: the rows grouped into shapes and counted; `classes.py`: every ELSE class the
@@ -277,7 +277,7 @@ E1 and E2 need nothing of the others; E3 needs E2's frames; E4 needs E3 for F2's
 names come from them); E6 needs E5. The Learn unit's `savestate` boxes and `canvas.setname` are outside these steps
 (section 4): until they are decided the modules stop at them, which the census re-run shows as their rows.
 
-## 4. Open questions for the operator
+## 4. Open questions
 
 - **Q1 `savestate`.** Every module holds `savestate` (245 boxes in 30 files), excluded by docs/VANILLA-SCOPE.md.
   Its bang outlet fires only when the parent patch is saved (`savestate_doit`, src/g_readwrite.c:41-46), which no

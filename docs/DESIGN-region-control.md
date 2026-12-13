@@ -421,7 +421,7 @@ Order by patches moved: step 1 (I05L, I06L to `soundfiler`), then `sf-embed` and
 the run-time `resize` (both needed by I05L and I06L), then `adc~` beside a unit; step 2 then step 3 move I04L and I07L
 only as far as their own later rows.
 
-## 6. Open questions for the operator
+## 6. Open questions
 
 **Q1. I07L's host-set window size.** Its `block~` size is 2048 at load (`[loadbang] -> [; window-size 2048 ...(`) and
 also comes from the number box whose receive name is `window-size` (`I07.phase.vocoder.pd` line 452), so a host may

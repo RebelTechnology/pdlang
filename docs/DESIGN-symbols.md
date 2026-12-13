@@ -421,14 +421,14 @@ more than a print), with hvcc's hash representation, not this design. The pd mod
   over an unbounded integer, `%s` concatenation, `binbuf_realizedollsym`'s `$1-x` in message boxes); the pool option
   and its overflow rule (Q2). (9 ELSE boxes; cost: the pool's ctx.)
 - **S7 run-time float formats.** `%g %f %e %a` over an open input, exact (a binary-to-decimal conversion in the
-  module, no libc), checked against the glibc table. Only if the operator wants it (Q6).
+  module, no libc), checked against the glibc table. Only if it is wanted (Q6).
 - **S8 `symbolatom` in the pd modes.** The gatom cell and its methods (section 2); its receive name with the host
   symbol input if Q5 says so.
 
 The order follows recorded use (text 132 > makefilename 43 > symbolatom 0 in ELSE) after S1. S5 before S3 is the
-alternative if the operator weighs one makefilename box above one text box (Q7).
+alternative if one makefilename box weighs more than one text box (Q7).
 
-## 6. Open questions for the operator
+## 6. Open questions
 
 Answered 2026-11-17: Q1 (a) with the capacity in lines (step S3; docs/DESIGN-compat.md "Static capacities"), Q3 one
 cap each, Q4 (a), Q5 (b), Q7 (a); every mode stays static (one fixed, host-allocated ctx). Q2 and Q6 stay open.
