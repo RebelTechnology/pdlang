@@ -473,6 +473,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `pluck~` (libpd / pdlang): an audio trigger, a float or list trigger, `midi`, `clear`, exact + trace vs libpd | PASS |
 | ELSE's `pluck~` with `-in` | refused |
 | A C external's output vector re-inhabits its own freed input's, as Pd's `ugen_doit` hands them out (ELSE's `mix~` `rotate.mc~` `xselect2.mc~`) | PASS |
+| A C external's output made multichannel by a creation or method atom's value (ELSE's `white~` `ch 2`, `group~ 2`, `repeat~ 4`) | refused |
 | A C external's inlet or outlet on another object than the one its constructor returns (ELSE's `op` `pack2` `selector`) | refused |
 | A message into a C external other than a bang, floats or a float method, or a feedback path to the same instance, is refused by name | refused |
 | A C external's `c:bang` outlet on the queue (libpd / pdlang): a bang downstream (ELSE's `chance` `tempo`), exact + trace vs libpd | PASS |
@@ -655,6 +656,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Control `expr` as Pd's x_vexp: long ints, `%g` atoms, int-converting `%` `<<` `&` `&&`, double functions, fast-math NaN rules; static and run-time | PASS |
 | Control `expr`'s `expr_bang`: the last expression evaluated and output first, the one before it next (it sees what that output fed back) | PASS |
 | Control `expr` `value` variables (libpd / pdlang): a bare name reads its `value` float, `NAME = e` stores it; no box: int 0, Pd's posts | PASS |
+| Control `expr`'s `max` / `min` of a signed-zero tie as Pd's C (libpd.a's `-ffast-math` `maxss` / `minss` give the other zero), static and run-time | PASS |
 | `expr` in libpd / pdlang mode: `$s`, tables, strings, other `=` stores, `drem`, Pd's functions hvcc's grammar lacks (`random`, `hypot`, ...) | refused |
 | `expr~` as Pd's x_vexp: scalar subtrees as control `expr`, float vector elements, `cmpps` NaN compares, float libm, one `if` branch | PASS |
 | `expr~` in libpd / pdlang mode: floats into `$v` / `$f` / `$i` inlets, `$f` / `$i` a scalar at each block, also in a reblocked canvas | PASS |
