@@ -2378,9 +2378,9 @@ alone rendered the goldens, then pdlang ran on them.
 ## 38. FascinationMachine patches: IV's root `#X array` graphs and a read-only `tabread` on the run-time queue
 
 Quotes: this section's hvcc source quotes, kept outside this repository (the quotes checked against the checkout: 30 blocks, stale 0; base quotes committed
-before any implementation or exploratory run; ADDENDUM S1-S4 + F6 after the step-1 / step-2 `ci/run.sh fm`
-runs showed quantizer2's `set`, before the first implementation commit; ADDENDUM 2 (C5) with the probes).
-The step's probes and their goldens were written before any run; first hvcc native + emcc alone rendered the
+before any implementation or exploratory run; ADDENDUM S1-S4 + F6 after the `ci/run.sh fm` runs on the rule A build
+(item 1) and on the first `tabread` rule's build showed quantizer2's `set`, before the first implementation commit;
+ADDENDUM 2 (C5) with the probes). This section's probes and their goldens were written before any run; first hvcc native + emcc alone rendered the
 goldens, then pdlang ran on them.
 
 1. **Step 1 (rule A, DESIGN-parser §2.17).** IV's two root `graph` sub-canvases (`minor_scale` / `major_scale`, 128 floats
@@ -2393,7 +2393,8 @@ goldens, then pdlang ran on them.
    message's own timestamp); a bang makes nothing (`__cast_f`, [C5]); inlet 1 (`route set`) re-targets the table by
    hash (`hv_table_get` -> the public tables' switch [S2]-[S4]): `set NAME` of the tabread's OWN table returns the same
    HvTable (a no-op). FascinationMachine's quantizer2 sends exactly that at its loadbang (`loadbang` -> bng 5 ->
-   `[set minor_scale(`, [F6]); the step-2 run measured it (the first rule refused the `set`).
+   `[set minor_scale(`, [F6]); the `ci/run.sh fm` run on the first `tabread` rule's build
+   measured it (that rule refused the `set`).
 3. **Built (rule B).** `control::expand_queue` splices libs/pd/tabread.pd (section 18's template, `__tablen` standing
    for the length chain) for a `tabread` whose creation-arg table is declared and non-empty in a patch with NO `tabwrite`
    (`queue_tabread`): the table is READ-ONLY on the queue. `QSim::send_inner`: `__tablen` emits the constant length;

@@ -320,7 +320,7 @@ check`, the arm pool check and `make suite` of the pdlang-cyclone and the pdlang
 
 The measuring tools that no gate, test or contributor command runs are kept outside this repository:
 the soft-double and loop censuses (`aeabi_census.py`, `loop_census.py`, their self-test and fixtures), the OWL
-device test kit (`devtest/`) and hvcc's OWL reference script (`hvcc_owl_ref.sh`). The design and profiling
+device test kit (its probes, build script and runbook; `docs/OWL-PROFILING.md` 8.5) and hvcc's OWL reference script (`hvcc_owl_ref.sh`). The design and profiling
 documents name them in plain words, with the measurements they gave.
 
 ### 7.3 `harness/testdata/`
