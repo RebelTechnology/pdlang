@@ -5549,7 +5549,7 @@ fn rsqrt_hvcc_mode_jit_bit_exact() {
 /// 1./sqrt(f)` in double, rounded once to float, under the `0 < f` mask (NaN
 /// gives +0 too).
 fn rsqrt_pd_ref(x: f32) -> f32 {
-    if !(x > 0.0) {
+    if x.is_nan() || x <= 0.0 {
         return 0.0;
     }
     let r = (1.0_f64 / std::hint::black_box(x as f64).sqrt()) as f32;
