@@ -58,6 +58,30 @@ pub(in crate::lower) fn canvas_nest(p: &Patch, c: usize) -> Option<(usize, usize
     (m > n).then_some((m, n))
 }
 
+/// Whether Pd reblocks canvas `c` below one tick or inside a canvas below one tick: its own `block~ M`
+/// ([`nest_block_n`]) differs from the block its parent runs at ([`sub_tick_of_canvas`], 64 outside every canvas below
+/// one tick; `src/d_ugen.c` `ugen_done_graph` sets `reblock` when the two differ). Pd's `outlet~` of such a canvas adds
+/// its input into a buffer it zeroes after each copy to the parent (`voutlet_perform`, `voutlet_doepilog`,
+/// `src/g_io.c`), so the parent reads `+0 + x`: a -0 leaves as +0. Every other such `outlet~` (a plain sub-patch,
+/// `block~ N` inside `block~ N`, `block~ 64` in a canvas at 64) is borrowed: the parent reads the inner signal itself.
+pub(in crate::lower) fn reblocks_below_tick(p: &Patch, c: usize) -> bool {
+    if c == 0 {
+        return false;
+    }
+    let m = match blocks_of(p, c).as_slice() {
+        [o] => match nest_block_n(o) {
+            Some(m) => m,
+            None => return false,
+        },
+        _ => return false,
+    };
+    let parent = match p.canvases.get(&c) {
+        Some((parent, _)) if *parent != c => *parent,
+        _ => return false,
+    };
+    m != sub_tick_of_canvas(p, parent).unwrap_or(64)
+}
+
 /// libpd / pdlang mode: the patch the signal lowering reads for a patch with canvases below one tick, `None` when it is
 /// `p` itself: each signal `inlet~` of a canvas [`canvas_nest`] names renamed [`NEST_LAG`] ([`rename_lagged`]), then a
 /// window unit in front of each `tabsend~` of a canvas below one tick (`subtab::window_tabsends`). The control plans

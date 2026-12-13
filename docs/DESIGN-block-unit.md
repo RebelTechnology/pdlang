@@ -832,7 +832,10 @@ The canvas is `inlet~ -> +~ -> delwrite~ d`, a control `inlet` into `vd~ d`, `vd
 DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * sr / 1000) + N` (`sigdelwrite_update`), a `vd~`'s
 `zerodel` (`N` for a `vd~` sorted before its writer, else 0), its `limit = c_n - N` and `fn = N - 1 - i`.
 - **Measured against libpd.** (1) *Latency*: `phasor~ 100 -> pd c(inlet~ -> outlet~, block~ N) -> dac~` equals the direct ramp
-  bit for bit for N = 1, 2, 4, 8, 16, 32 and 64: the canvas adds no delay, unlike `block~ N >= 128` (`N - 64`, 2.4). The `64 / N`
+  bit for bit for N = 1, 2, 4, 8, 16, 32 and 64: the canvas adds no delay, unlike `block~ N >= 128` (`N - 64`, 2.4). The values
+  pass, a -0 does not: a reblocked canvas's `outlet~` adds its input into a buffer that `voutlet_doepilog` zeroes after each
+  copy to the parent (`voutlet_perform`, `src/g_io.c`), so below 64 the parent reads `+0 + x` and a -0 leaves as +0
+  (`block~ 64`, whose `outlet~` is borrowed, passes it on; `tests/cases/voutadd.mk`). The `64 / N`
   runs of a tick sit between the parent's objects before and after the canvas, so every message (a control `inlet`) lands before
   the first run: a message takes effect at the tick start. (2) *`vd~` lag*: a `phasor~ 0.5` ramp into `delwrite~ d 100`, a delay
   fed by a float at block starts:
@@ -855,7 +858,9 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   are per-sample: none reads the block length, so their state advances 64 samples a tick in either case.
 - **What is built.** `block~ N` of that shape (`region::sub_tick_n`) is no region unit: there is no ring, no latency and nothing
   to cut, so the canvas lowers as a plain sub-patch (the `lop~`, `*~`, `+~`, `vd~` and `delwrite~` of every other canvas, their
-  control inlets as `insert_binop_vars` / `pd_filter_scalar_inlets` make them), and only the delay lines differ: `DelayTable::bs`
+  control inlets as `insert_binop_vars` / `pd_filter_scalar_inlets` make them), except that each `outlet~` of a canvas Pd
+  reblocks (its block differs from its parent's: `unit::nest::reblocks_below_tick`, a `block~ M` inside such a canvas
+  included) is `+0 + x`, a plain `fadd` with no fast-math flag (`resolve_sig_let`), and only the delay lines differ: `DelayTable::bs`
   is the canvas's `N` (64 elsewhere), carried into `pd_size_ir` (`c_n = ceil4 + N`, the ring `S = c_n + 2`), the capacity
   (`pd_cap_at`), the `vd~` limit (`S - 1 - N`) and `pd_vd_ir` (`zerodel = N`, `fn = N - 1 - (tick mod N)`). A plain canvas keeps
   `bs` 64 and its IR byte for byte. Both orders are built: a `vd~` Pd sorts after its writer reads with `zerodel` 0 (the lag
@@ -1553,7 +1558,8 @@ reads `block~`).
   (`block~ 128` and `256` against Pd's perform loop written out). `phasor~` needs nothing: `phasor_perform` keeps its double
   phase on the 2^-32-cycle grid at every sample and strips the integer part at the block's end without rounding (`src/d_osc.c`
   87-112).
-- **Below one tick.** A canvas of `block~ N`, N below 64, lowers as a plain sub-patch (BT5b4d), and Pd performs it `64 / N` times
+- **Below one tick.** A canvas of `block~ N`, N below 64, lowers as a plain sub-patch (BT5b4d; its `outlet~` gives the parent
+  `+0 + x`, so a -0 leaves as +0, as Pd's reblocking `outlet~` adds into a zeroed buffer), and Pd performs it `64 / N` times
   a tick, so its exact `osc~` rounds after every `N` samples. build.rs lists each such slot (an exact pd `osc~`, not a 1-word one,
   in a canvas `region::sub_tick_of_canvas` names) with its `N` in module named metadata (`kernels::PD_OSC_SUB_MD`, added only
   when one exists); `kernels::pd_osc_period` reads it, and `pd_osc_step` counts the slot's samples in word 3 and rounds after the
