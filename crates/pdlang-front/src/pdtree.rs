@@ -745,7 +745,7 @@ pub(crate) fn array_decls(f: &PdFile) -> Vec<pdparse::ArrayDecl> {
     v.into_iter().map(|(_, a)| a).collect()
 }
 
-/// Read from hvcc's pd2hv source. Is canvas `c` of `f` an ARRAY GRAPH of the root canvas -- a sub-canvas closed by `#X restore x y graph`, whose
+/// hvcc source quotes [A2]-[A7] [B2]-[B6] (kept outside this repository). Is canvas `c` of `f` an ARRAY GRAPH of the root canvas -- a sub-canvas closed by `#X restore x y graph`, whose
 /// parent is the root canvas, that owns nothing but its header, `#X array` records, their `#A` rows and
 /// `#X coords`? pd2hv reads it as a sub-graph holding only `table` objects (no pd ordinal, scope `public`, so
 /// registered in the ROOT graph whatever graph holds it, [A4] [A7] [B3]) and `#X coords` is `pass` [A5]: the
@@ -7734,7 +7734,8 @@ mod d3_tests {
     }
 }
 
-/// Root `#X array` graphs in a file with a user abstraction (read from hvcc's pd2hv source).
+/// Root `#X array` graphs in a file with a user abstraction (hvcc source quotes [A2]-[A7], kept outside this
+/// repository).
 #[cfg(test)]
 mod fm9_tests {
     use super::*;
