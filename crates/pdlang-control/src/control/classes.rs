@@ -5,7 +5,7 @@ use super::{
     is_pd_array_box, is_pd_value_box, is_recv_obj, is_table_obj, table_defs, table_resolves,
     tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
-use pdlang_front::compat::ExprDialect;
+use pdlang_front::compat::{ExprDialect, RefusalText};
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -1226,7 +1226,7 @@ pub(crate) fn check_lowered_classes_opts(patch: &Patch, adc_ok: bool) -> Result<
 pub fn check_lowered_classes_env(patch: &Patch, adc_ok: bool, env_ok: bool) -> Result<(), String> {
     for n in &patch.nodes {
         check_node_class(patch, n, adc_ok, env_ok).map_err(|e| {
-            if patch.compat.follows_pd() {
+            if patch.compat.rules().refusal_text() == RefusalText::PdMode {
                 pdlang_front::pdtree::pd_mode_text(&e)
             } else {
                 e

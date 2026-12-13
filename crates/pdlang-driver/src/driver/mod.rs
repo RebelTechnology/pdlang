@@ -48,6 +48,7 @@ use pdlang_codegen::compile::{self, Failure};
 use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
 use pdlang_control::control::warn::{self, Warning};
+use pdlang_front::compat::RefusalText;
 use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile, Place};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -405,16 +406,18 @@ fn lowering_diagnostic(o: &Options, req: &compile::Request, e: &str, w: &Where) 
     // A class with no descriptor: say where the descriptors were looked for.
     if d.code == "unsupported-class" && !o.ext_path.is_empty() {
         let cls = d.message.split('\'').nth(1).unwrap_or_default().to_string();
-        d = d.note(if req.compat.follows_pd() {
-            format!(
-                "no '{}.desc' in the --ext-path directories ({})",
-                cls,
-                o.ext_path.join(", ")
-            )
-        } else {
-            "--ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"
-                .to_string()
-        });
+        d = d.note(
+            if req.compat.rules().refusal_text() == RefusalText::PdMode {
+                format!(
+                    "no '{}.desc' in the --ext-path directories ({})",
+                    cls,
+                    o.ext_path.join(", ")
+                )
+            } else {
+                "--ext-path is read in libpd and pdlang mode only: hvcc mode lowers no C external"
+                    .to_string()
+            },
+        );
     }
     d
 }

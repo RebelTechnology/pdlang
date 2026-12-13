@@ -19,7 +19,7 @@ use super::{
     QUEUE_PERIOD_REFUSAL, QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
-use pdlang_front::compat::ArithRules;
+use pdlang_front::compat::{ArithRules, RefusalText};
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -458,7 +458,12 @@ pub fn host_params(
         if is_send_obj(n) && host_send_of(n).is_some() {
             continue; // the MIDI output sends
         }
-        let d = extern_decl(n).map_err(|e| extern_decl_text(e, patch.compat.follows_pd()))?;
+        let d = extern_decl(n).map_err(|e| {
+            extern_decl_text(
+                e,
+                patch.compat.rules().refusal_text() == RefusalText::PdMode,
+            )
+        })?;
         let Some(Arg::Sym(nm)) = n.args.first() else {
             continue;
         };
@@ -872,7 +877,7 @@ pub(super) fn binop_mix_refusal(p: &Patch, n: &Node) -> String {
     if let Some(r) = ir {
         return cerr(n, &format!("{} {}", IR_BOX_REFUSAL, r.index));
     }
-    if p.compat.follows_pd() {
+    if p.compat.rules().refusal_text() == RefusalText::PdMode {
         return cerr(n, MIXED_INLET_REFUSAL_PD);
     }
     cerr(n, MIXED_INLET_REFUSAL)

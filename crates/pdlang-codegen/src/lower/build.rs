@@ -22,6 +22,7 @@ use crate::compile::{Abi, BuildSettings};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
+use pdlang_front::compat::RefusalText;
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -186,7 +187,7 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
                 more,
                 if group.len() > 1 { "s" } else { "" },
                 // libpd binds every receive name, so a host may send to any of them (src/m_pd.c `pd_bind`).
-                if patch.compat.follows_pd() {
+                if patch.compat.rules().refusal_text() == RefusalText::PdMode {
                     "libpd"
                 } else {
                     "hvcc"
@@ -343,7 +344,7 @@ pub(super) fn front_end_passes(
     warn: &mut dyn FnMut(Warning),
 ) -> Result<Patch, String> {
     front_end_passes_checked(patch, checks, warn).map_err(|e| {
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().refusal_text() == RefusalText::PdMode {
             pdlang_front::pdtree::pd_mode_text(&e)
         } else {
             e

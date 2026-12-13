@@ -8,6 +8,7 @@ use super::{
     FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
 };
 use inkwell::values::PointerValue;
+use pdlang_front::compat::RefusalText;
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -2001,7 +2002,9 @@ impl DelayPlan {
                 // A refusal of the retry that names its own cause (an `s~` chain holding a delay-line object) is
                 // the more specific text; every other failure keeps the historical one.
                 Self::build_in(patch, true).map_err(|e2| {
-                    if patch.compat.follows_pd() || e2.contains(CASCADE_SEND_READ_CAUSE) {
+                    if patch.compat.rules().refusal_text() == RefusalText::PdMode
+                        || e2.contains(CASCADE_SEND_READ_CAUSE)
+                    {
                         e2
                     } else {
                         e

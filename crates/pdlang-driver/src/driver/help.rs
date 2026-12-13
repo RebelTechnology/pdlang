@@ -17,6 +17,7 @@
 use super::diag::{Diagnostic, Where};
 use pdlang_control::control::warn::UNEXPOSED_RECEIVE;
 use pdlang_control::control::MULTI_ARG_BUS_REFUSAL;
+use pdlang_front::compat::RefusalText;
 use pdlang_front::pdparse::{CompatMode, Patch};
 
 /// The receive classes whose words after the name Pd ignores (`receive_new` reads one symbol) and hvcc reads as a
@@ -69,7 +70,7 @@ pub(crate) fn host_receive_help(
 /// The help lines for a refusal of the check before the lowering (an unknown class), in mode `compat`.
 pub(crate) fn check_help(d: &Diagnostic, compat: CompatMode) -> Vec<String> {
     if d.code == "unknown-class" && d.message == "unknown object class 'output~'" {
-        return vec![if compat.follows_pd() {
+        return vec![if compat.rules().refusal_text() == RefusalText::PdMode {
             "[output~] is an abstraction of Pd's `extra` folder (a volume control in front of [dac~]): replace it \
              with [dac~], or pass -I with the folder holding Pd's `extra/output~.pd`"
                 .to_string()

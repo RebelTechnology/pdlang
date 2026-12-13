@@ -6,6 +6,7 @@ use super::{
     pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder, Patch, ReadKind,
     SendRecvPlan,
 };
+use pdlang_front::compat::RefusalText;
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
@@ -720,7 +721,7 @@ impl SendRecvPlan {
             };
             plan.reads.insert(*ri, kind);
         }
-        if !patch.compat.follows_pd() {
+        if patch.compat.rules().refusal_text() == RefusalText::Hvcc {
             warnings
                 .into_iter()
                 .for_each(pdlang_control::control::warn::emit);
