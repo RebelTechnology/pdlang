@@ -1,7 +1,7 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 6 of section 4 (the table, atom reading, expr dialect, control
-arithmetic, refusal text, order of evaluation and the clock). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 7 of section 4 (the table, atom reading, expr dialect, control
+arithmetic, refusal text, order of evaluation, the clock and the DSP graph shape). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -264,7 +264,19 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `let pdm` binding). The `pd` / `sclock` fields and `line_words` / `pd_pipe_symbol_delay`'s `pd: bool` keep their
    type. `deviates("sample-clock")` is left only in `compat.rs`'s tests; the deviation's table entry stays until
    step 9.
-7. **DSP graph shape** (33): with `lower/resolve.rs` `resolve_sig_let`'s three sites (section 2.9).
+7. **DSP graph shape** (33): with `lower/resolve.rs` `resolve_sig_let`'s three sites (section 2.9). Built:
+   `graph_rules()` answers `GraphRules::Pd` (libpd, pdlang: Pd's reading of the graph, a reblocked canvas its own
+   unit, a signal object's control outlet carrying messages, the boxes that never fire dropped) or
+   `GraphRules::Hvcc` (hvcc: hvcc's reading, its unverified shapes refused). Its askers: `lower/build.rs`
+   `bgm_roots` (2) and `bgm_feedback_close`, `lower/delay.rs` `build_writers` (2), `lower/filters.rs`
+   `log2_family_checks`, `lower/resolve.rs` `resolve_edge`, `resolve_vcf` and `resolve_sig_let` (3),
+   `lower/sendrecv.rs` `build`, `pd_reads` and `sub_graph_reads` (the `let pd` binding), `lower/switch.rs`
+   `lower_switches`, `lower/unit.rs` `unit_class_at`, `lower/unit/dead.rs` `prune`, `lower/unit/nest.rs`
+   `rename_lagged`, `control/build_queue.rs` `bq_graph` and `pd_ctl_edge`, `control/classes.rs`
+   `check_sig_subpatch` (3), `control/desugar.rs` `pd_mixed_clear_receives`, `insert_cyclone_cmp_vars`,
+   `region_canvases` and `expand_values`, `control/desugar/canvasmeth.rs` `lower_pd_canvas_methods`,
+   `control/desugar/neverfire.rs` `never_fires`, `control/plan.rs` `build_on_stack_lift` and `bmc_classify_edge`
+   (2), and `control/queue_libs.rs` `expand_queue`. `self_connection_check`'s `pd: bool` keeps its type.
 8. **Host interface** (34).
 9. **DSP kernel** (35): takes in `PDLANG_DEVIATIONS` and `deviates(...)`; after it, `deviates` has no caller left
    outside the table.
