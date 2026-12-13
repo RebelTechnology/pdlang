@@ -4193,7 +4193,7 @@ fn resolve_sig_let(
     {
         return Ok(Signal::Sig(node_key(src.index), 0.0));
     }
-    resolve_signal(
+    let sig = resolve_signal(
         patch,
         src.index,
         0,
@@ -4201,7 +4201,20 @@ fn resolve_sig_let(
         lops_order,
         noises_order,
         srp,
-    )
+    )?;
+    // libpd / pdlang mode: the `outlet~` of a canvas Pd reblocks below one tick adds into a zeroed buffer, `+0 + x`
+    // (a -0 leaves as +0); a plain `fadd` with no fast-math flag, which LLVM keeps.
+    if patch.compat.follows_pd()
+        && n == pdparse::SIG_LET_OUT
+        && super::unit::nest::reblocks_below_tick(patch, src.index / pdparse::SUB_BASE)
+    {
+        return Ok(Signal::Add(
+            node_key(src.index),
+            Rc::new(sig),
+            BinRight::Scalar(0.0),
+        ));
+    }
+    Ok(sig)
 }
 
 #[cfg(test)]
