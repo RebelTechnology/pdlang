@@ -8,7 +8,7 @@ use super::{
     FloatValue, IntPredicate, IntValue, Module, Patch, VdInst, HV_SEQ_OTHER_ORDER,
 };
 use inkwell::values::PointerValue;
-use pdlang_front::compat::{OrderRules, RefusalText};
+use pdlang_front::compat::{GraphRules, OrderRules, RefusalText};
 
 /// Default compile-time maximum sample rate (Hz) for the delay-line capacity
 /// (ctx ABI): native and wasm32. thumbv7em (OWL)
@@ -2331,7 +2331,7 @@ impl DelayPlan {
                     // In the pd modes an unconnected delwrite~ writes Pd's zeros (its inlet's zero vector,
                     // `resolve_signal` of an inlet with no connection), so its readers read 0.
                     let ins = patch.edges.iter().filter(|e| e.dst_node == n.index).count();
-                    if ins == 0 && !patch.compat.follows_pd() {
+                    if ins == 0 && patch.compat.rules().graph_rules() == GraphRules::Hvcc {
                         return Err(format!(
                             "delwrite~ (node {}) has 0 connections into its inlet: an unconnected \
                              delwrite~ is unverified (exactly one connection, or a fan-in of \
@@ -2370,7 +2370,7 @@ impl DelayPlan {
                             ins
                         ));
                     }
-                    let bs = if patch.compat.follows_pd() {
+                    let bs = if patch.compat.rules().graph_rules() == GraphRules::Pd {
                         super::unit::region::sub_tick_of_canvas(patch, n.index / pdparse::SUB_BASE)
                             .map_or(64, |b| b as u32)
                     } else {

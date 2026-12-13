@@ -191,6 +191,16 @@ pub enum OrderRules {
     Hvcc,
 }
 
+/// How the DSP graph is read: reblocked canvases and `switch~`, boxes that never fire, a signal object's
+/// control outlet, a self-connection, an unconnected `delwrite~` or `vcf~` inlet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GraphRules {
+    /// Pd's reading of the graph, as vanilla Pd builds its DSP chain and runs the patch.
+    Pd,
+    /// hvcc's reading of the graph, its unverified shapes refused.
+    Hvcc,
+}
+
 /// When a message takes effect and how times are counted: the run-time queue's, the static schedule's and
 /// the timed path's clock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,6 +233,7 @@ pub struct ModeRules {
     refusal_text: RefusalText,
     order_rules: OrderRules,
     clock: Clock,
+    graph_rules: GraphRules,
 }
 
 impl ModeRules {
@@ -234,6 +245,7 @@ impl ModeRules {
         refusal_text: RefusalText::Hvcc,
         order_rules: OrderRules::Hvcc,
         clock: Clock::Hvcc,
+        graph_rules: GraphRules::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -243,6 +255,7 @@ impl ModeRules {
         refusal_text: RefusalText::PdMode,
         order_rules: OrderRules::Pd,
         clock: Clock::PdTicks,
+        graph_rules: GraphRules::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -252,6 +265,7 @@ impl ModeRules {
         refusal_text: RefusalText::PdMode,
         order_rules: OrderRules::Pd,
         clock: Clock::SampleClock,
+        graph_rules: GraphRules::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -288,6 +302,13 @@ impl ModeRules {
     /// pdlang mode, hvcc's sample counts in hvcc mode.
     pub fn clock(&self) -> Clock {
         self.clock
+    }
+
+    /// How the DSP graph is read (reblocked canvases and `switch~`, boxes that never fire, a signal
+    /// object's control outlet, a self-connection, an unconnected `delwrite~` or `vcf~` inlet): Pd's in
+    /// libpd and pdlang mode, hvcc's in hvcc mode.
+    pub fn graph_rules(&self) -> GraphRules {
+        self.graph_rules
     }
 }
 
@@ -445,6 +466,13 @@ mod tests {
         assert_eq!(CompatMode::Hvcc.rules().order_rules(), OrderRules::Hvcc);
         assert_eq!(CompatMode::Libpd.rules().order_rules(), OrderRules::Pd);
         assert_eq!(CompatMode::Pdlang.rules().order_rules(), OrderRules::Pd);
+    }
+
+    #[test]
+    fn graph_rules_are_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().graph_rules(), GraphRules::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().graph_rules(), GraphRules::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().graph_rules(), GraphRules::Pd);
     }
 
     #[test]

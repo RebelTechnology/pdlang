@@ -5,7 +5,7 @@ use super::{
     is_pd_array_box, is_pd_value_box, is_recv_obj, is_table_obj, table_defs, table_resolves,
     tgl_names_empty, warn, Arg, Edge, Node, NodeKind, Patch, Warning, PD_VCOMMON,
 };
-use pdlang_front::compat::{ExprDialect, OrderRules, RefusalText};
+use pdlang_front::compat::{ExprDialect, GraphRules, OrderRules, RefusalText};
 
 #[cfg(test)]
 #[path = "inert_tests.rs"]
@@ -303,7 +303,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
         }
         // libpd / pdlang mode: the front end rewrote every message into an `inlet~` Pd's way
         // (`pdparse::pd_sig_let_messages`); one left is a source that may send a float or another message.
-        if patch.compat.follows_pd()
+        if patch.compat.rules().graph_rules() == GraphRules::Pd
             && n.name == SIG_LET_IN
             && ins.iter().any(|e| !sig_src(e.src_node, e.src_outlet))
         {
@@ -320,7 +320,10 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
             return Err(lerr(n, SIGSUB_MESSAGE_REFUSAL));
         }
         // An `outlet~` with nothing connected inside: Pd's parent reads zeros there (the lowering's constant 0).
-        if n.name == SIG_LET_OUT && ins.is_empty() && !outs.is_empty() && !patch.compat.follows_pd()
+        if n.name == SIG_LET_OUT
+            && ins.is_empty()
+            && !outs.is_empty()
+            && patch.compat.rules().graph_rules() == GraphRules::Hvcc
         {
             return Err(lerr(n, SIGSUB_EMPTY_OUTLET_REFUSAL));
         }
@@ -341,7 +344,7 @@ pub fn check_sig_subpatch(patch: &Patch) -> Result<(), String> {
             && !pd_ordered_tab_class(patch, n)
             && !hv_ordered_tab_class(patch, n)
     }) {
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().graph_rules() == GraphRules::Pd {
             return Err(cerr(
                 n,
                 "inside a signal sub-patch, under -fcompat=libpd or pdlang: its place in Pd's DSP sort against the \

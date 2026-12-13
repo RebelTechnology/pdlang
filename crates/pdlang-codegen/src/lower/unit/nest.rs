@@ -20,6 +20,7 @@ use super::super::switch::args_ok;
 use super::super::{Patch, CTX_SLOT_BYTES};
 use super::region::{blocks_of, canvas_of, sub_tick_n, sub_tick_of_canvas};
 use super::{UnitCall, TICK};
+use pdlang_front::compat::GraphRules;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The internal class of a lagged `inlet~` ([`lag_inlets`]): a block unit of one inlet, the delayed input, and two
@@ -101,7 +102,7 @@ pub(in crate::lower) fn lag_inlets(p: &Patch) -> Option<Patch> {
 /// `p` with each signal `inlet~` of a canvas [`canvas_nest`] names renamed [`NEST_LAG`], its argument the lag `M - N`;
 /// `None` when there is none.
 fn rename_lagged(p: &Patch) -> Option<Patch> {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return None;
     }
     let lags: Vec<(usize, usize)> = p

@@ -26,7 +26,7 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
-use pdlang_front::compat::{ArithRules, Clock, OrderRules};
+use pdlang_front::compat::{ArithRules, Clock, GraphRules, OrderRules};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -1027,7 +1027,7 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
     }
     // An hvcc-mode tabwrite~'s loadbangs and `__delay` (none in any earlier plan).
     bq_hv_tabw_nodes(&mut p, &mut meta, &mut origin);
-    if !p.compat.follows_pd() {
+    if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         bq_hv_self_connection(&p, &origin)?;
     } else {
         bq_pd_vfold_nodes(&mut p);
@@ -4195,7 +4195,8 @@ pub fn pd_ctl_edge(p: &Patch, e: &Edge) -> bool {
     p.node(e.src_node)
         .map(|s| {
             tabw_ctl_src(s)
-                || (p.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet))
+                || (p.compat.rules().graph_rules() == GraphRules::Pd
+                    && pd_ctl_outlet(s, e.src_outlet))
                 || tabplay_done_outlet(s, e.src_outlet)
         })
         .unwrap_or(false)

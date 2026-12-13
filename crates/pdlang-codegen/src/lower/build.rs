@@ -22,7 +22,7 @@ use crate::compile::{Abi, BuildSettings};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
-use pdlang_front::compat::{OrderRules, RefusalText};
+use pdlang_front::compat::{GraphRules, OrderRules, RefusalText};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -1137,7 +1137,7 @@ fn bgm_roots(
         }
         let [sig_l, sig_r] = sigs;
         // libpd / pdlang mode: connected inlets whose channels are below 1 write nothing (`dac_channel_map`).
-        let writes_nothing = patch.compat.follows_pd()
+        let writes_nothing = patch.compat.rules().graph_rules() == GraphRules::Pd
             && patch
                 .edges
                 .iter()
@@ -1198,8 +1198,8 @@ fn bgm_roots(
         };
         // libpd / pdlang mode: a connected inlet whose channel is below 1 writes nothing, and the patch is silent as
         // in Pd (`dac_channel_map`).
-        let writes_nothing =
-            patch.compat.follows_pd() && patch.edges.iter().any(|e| e.dst_node == dac_index);
+        let writes_nothing = patch.compat.rules().graph_rules() == GraphRules::Pd
+            && patch.edges.iter().any(|e| e.dst_node == dac_index);
         if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
             return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
         }
@@ -1337,7 +1337,7 @@ fn bgm_feedback_close(
         // instantiated and run each tick whether or not anything reads it, as Pd's DSP chain runs it.
         for n in &patch.nodes {
             let sink = n.kind == pdparse::NodeKind::Object
-                && patch.compat.follows_pd()
+                && patch.compat.rules().graph_rules() == GraphRules::Pd
                 && super::unit::unit_class(patch, &n.name).is_some_and(|c| c.n_out == 0);
             // So is a reblocked canvas whose `tabsend~` stores into a table a control `tabread` reads: Pd runs it
             // whether or not its `outlet~`s are read.

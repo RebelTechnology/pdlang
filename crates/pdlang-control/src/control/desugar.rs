@@ -7,6 +7,7 @@ use super::{
     plain_symbol, table_resolves, tgl_names_empty, Arg, Edge, HashMap, HashSet, Node, NodeKind,
     Patch, SynOrigin, TObj, TableDef, Tmpl, Warning, GUI_GEN_TAG, MIDI_IN_RECEIVERS,
 };
+use pdlang_front::compat::GraphRules;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 // ---------------------------------------------------------------------------------------------
@@ -1812,7 +1813,7 @@ fn add_post_line(p: &mut Patch, nest: Option<(u32, usize)>, next: usize, body: &
 /// other targets, if any. A `vcf~` with a control edge into its q inlet keeps the edge (it gets no `clear` carrier).
 /// Every other edge, and hvcc mode, is unchanged.
 pub(crate) fn pd_mixed_clear_receives(patch: &Patch) -> Patch {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().graph_rules() == GraphRules::Hvcc {
         return patch.clone();
     }
     let ctl_src = |i: usize| {
@@ -2848,7 +2849,8 @@ pub fn insert_cyclone_cmp_vars(patch: &Patch) -> Patch {
             .map(|n| {
                 is_signal_obj(n)
                     && !ctl_outlet_class(patch, n)
-                    && !(patch.compat.follows_pd() && super::pd_ctl_outlet(n, e.src_outlet))
+                    && !(patch.compat.rules().graph_rules() == GraphRules::Pd
+                        && super::pd_ctl_outlet(n, e.src_outlet))
             })
             .unwrap_or(false)
     };
@@ -2950,7 +2952,7 @@ pub(crate) const VANILLA_SIG_BINOPS: [&str; 7] = ["+~", "-~", "*~", "/~", "max~"
 /// `is_region_block`: arguments other than none, `64`, overlap 1, no resampling and no offset, and not a block below one
 /// tick, a power of two below 64). Empty in hvcc mode.
 fn region_canvases(patch: &Patch) -> std::collections::BTreeSet<usize> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().graph_rules() == GraphRules::Hvcc {
         return Default::default();
     }
     let reblocks = |n: &Node| {
@@ -5832,7 +5834,7 @@ pub(super) fn expand_values(
         let n_out = t.n_ports(false);
         for e in &p.edges {
             if e.src_node == x.index && e.dst_node == x.index {
-                self_connection_check(&x, e, &t, p.compat.follows_pd())?;
+                self_connection_check(&x, e, &t, p.compat.rules().graph_rules() == GraphRules::Pd)?;
             }
             if e.dst_node == x.index && e.dst_inlet >= n_in {
                 return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));

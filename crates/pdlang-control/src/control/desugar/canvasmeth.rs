@@ -41,6 +41,7 @@
 //! which the class check (`classes::check_node_class`) raises as an error of the box.
 
 use super::{Arg, Node, NodeKind, Patch, Warning};
+use pdlang_front::compat::GraphRules;
 
 /// The canvas methods that act only on a canvas's window or saved state, dropped with a warning.
 pub(crate) const GUI_METHODS: &[&str] = &["vis", "dirty", "goprect", "donecanvasdialog"];
@@ -355,7 +356,7 @@ fn canvas_messages(patch: &Patch, bound: &[String]) -> Vec<Sent> {
 /// each `canvas.setname` box removed or refused, as the module doc says. A patch with no such message or box is
 /// returned unchanged; hvcc mode always is.
 pub(crate) fn lower_pd_canvas_methods(patch: &Patch) -> Patch {
-    if patch.compat.follows_hvcc() {
+    if patch.compat.rules().graph_rules() == GraphRules::Hvcc {
         return patch.clone();
     }
     let setnames = setname_boxes(patch);

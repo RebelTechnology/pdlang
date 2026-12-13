@@ -11,6 +11,7 @@ use super::{
     LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL,
     QUEUE_PIPE_ARGS_PD_REFUSAL,
 };
+use pdlang_front::compat::GraphRules;
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
@@ -663,7 +664,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
         let n_out = t.n_ports(false);
         for e in &p.edges {
             if e.src_node == x.index && e.dst_node == x.index {
-                self_connection_check(&x, e, &t, p.compat.follows_pd())?;
+                self_connection_check(&x, e, &t, p.compat.rules().graph_rules() == GraphRules::Pd)?;
             }
             if e.dst_node == x.index && e.dst_inlet >= n_in {
                 return Err(cerr(&x, &format!("has no inlet {} in hvcc", e.dst_inlet)));

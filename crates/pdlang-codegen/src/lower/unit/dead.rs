@@ -21,6 +21,7 @@
 //! A box that stays is exactly as before: a patch with none of the three shapes comes out unchanged.
 
 use super::region::{canvas_of, is_region_block, region_signal_ok, strictly_within};
+use pdlang_front::compat::GraphRules;
 use pdlang_front::pdparse::{self, Arg, Node, NodeKind, Patch};
 use std::collections::{HashMap, HashSet};
 
@@ -203,7 +204,7 @@ fn effectless_region(p: &Patch, b: &Node) -> Option<Vec<usize>> {
 
 /// `p` with the three shapes of the module docs taken out (pd modes); every other patch is returned as it is.
 pub(in crate::lower) fn prune(p: &Patch) -> Patch {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return p.clone();
     }
     let regions: Vec<&Node> = p.nodes.iter().filter(|n| is_region_block(n)).collect();

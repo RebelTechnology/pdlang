@@ -6,6 +6,7 @@ use super::{
     arg_f32, build_fp_binop_intrinsic, resolve_signal, BinRight, Builder, FilterKind, FloatValue,
     Module, Patch, SendRecvPlan, Signal, UnOp, HV_BP_Q_MIN, HV_LOP_TWO_PI,
 };
+use pdlang_front::compat::GraphRules;
 use std::rc::Rc;
 
 /// `bp~`'s creation args: `$1` = fc (default 22050, hvcc `@hv_arg $1
@@ -408,7 +409,7 @@ pub(super) fn log2_family_checks(patch: &Patch, src: &pdparse::Node) -> Result<(
             src.name
         ));
     }
-    if !patch.compat.follows_pd()
+    if patch.compat.rules().graph_rules() == GraphRules::Hvcc
         && !patch
             .edges
             .iter()

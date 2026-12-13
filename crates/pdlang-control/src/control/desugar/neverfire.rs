@@ -45,6 +45,7 @@
 use super::{cerr, Arg, HashMap, HashSet, Node, NodeKind, Patch, Warning};
 use crate::control::host::{PURE, REACTIVE};
 use crate::control::warn;
+use pdlang_front::compat::GraphRules;
 
 /// The classes that never send on a headless device, whatever reaches them.
 pub(crate) const HEADLESS_SILENT: &[&str] = &["openpanel", "key", "keyup", "keyname"];
@@ -502,7 +503,7 @@ fn drop_display_chains(mut p: Patch, keep: &HashSet<usize>) -> Patch {
 /// where they hold a refused box; any other patch is returned as it is. Under `-fhost-gui` a chain holding a listed
 /// box or a box a listed box feeds (`gui_keep_set`) is kept: the host addresses the box (none without the flag).
 pub(crate) fn never_fires(parsed: &Patch, p: Patch) -> Patch {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return p;
     }
     let keep = crate::control::host::gui_keep_set(&p);

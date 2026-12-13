@@ -40,7 +40,7 @@ use super::{
     SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, Clock, OrderRules, RefusalText};
+use pdlang_front::compat::{ArithRules, Clock, GraphRules, OrderRules, RefusalText};
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -416,7 +416,7 @@ impl ControlPlan {
         // A pd-mode `tabplay~`'s connected right outlet (Pd's done bang) is refused by name
         // before any route reads its edge as a signal edge. The right outlet is lowered
         // (a control outlet, `pd_ctl_outlet`); a connection from an outlet past it is refused.
-        if patch.compat.follows_pd() {
+        if patch.compat.rules().graph_rules() == GraphRules::Pd {
             if let Some(e) = patch.edges.iter().find(|e| {
                 e.src_outlet > 1
                     && patch
@@ -1525,12 +1525,12 @@ impl ControlPlan {
         // A `tabplay~` no message drives (a driven one takes the run-time queue plan, never this static schedule)
         // never plays, so its done outlet never sends (Pd: no clock is set while `npoints <= phase`): its
         // connections are dropped, in every compat mode.
-        if (patch.compat.follows_pd() && pd_ctl_outlet(s, e.src_outlet))
+        if (patch.compat.rules().graph_rules() == GraphRules::Pd && pd_ctl_outlet(s, e.src_outlet))
             || tabplay_done_outlet(s, e.src_outlet)
         {
             return Ok(());
         }
-        if !patch.compat.follows_pd()
+        if patch.compat.rules().graph_rules() == GraphRules::Hvcc
             && !is_signal_obj(s)
             && e.src_node == e.dst_node
             && !(s.name == "del" || s.name == "delay")
