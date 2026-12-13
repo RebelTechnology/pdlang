@@ -1370,15 +1370,17 @@ pub fn ext_class_names() -> Vec<&'static str> {
 
 /// How the lowering builds a class, derived from its descriptor's lets (docs/DESIGN-externals.md, "The descriptor
 /// path"): a class with a signal let is a unit the runtime runs each tick; one with no signal let is a control class the
-/// run-time queue calls; a unit is also a call target of the queue (mixed) when it has a clock, or when every outlet
-/// is a message one (at least one: `avg~`, `peakamp~`), since what it sends then reaches the patch only as messages.
+/// run-time queue calls; a unit with no signal outlet is also a call target of the queue (mixed) when it has a clock or
+/// a message outlet (`avg~`, `peakamp~`), since what it sends then reaches the patch only as messages. A unit whose
+/// outlets are all signals stays a plain unit with a clock too (`ffdelay~`): the clock is taken after each call and
+/// fired from the queue either way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExtKind {
     /// Signal lets only through the runtime's `perform` (`bob~`, `loop~`).
     Unit,
     /// Control lets only, every message a [`super::QStmt::ExtCall`] (`choice`).
     Control,
-    /// A unit whose outlets are messages (or which has a clock): a unit and a call target (`avg~`).
+    /// A unit with no signal outlet whose outlets are messages (or which has a clock): a unit and a call target (`avg~`).
     Mixed,
 }
 
@@ -1389,8 +1391,8 @@ impl ExtClass {
     }
 
     /// The kind the lowering builds the class as, or why it cannot build it: an external that sends from `perform`, and
-    /// a unit with a clock and a signal outlet (whose outlets would be both signals and the clock's messages), are not
-    /// lowered.
+    /// a unit with a clock, a signal outlet and a message outlet (whose outlets would be both signals and the clock's
+    /// messages: `ramp~`), are not lowered.
     pub fn kind(&self) -> Result<ExtKind, String> {
         let sig_in = Self::signal_lets(&self.inlets) > 0;
         let sig_out = Self::signal_lets(&self.outlets) > 0;
@@ -1403,14 +1405,16 @@ impl ExtClass {
         if !sig_in && !sig_out {
             return Ok(ExtKind::Control);
         }
-        if sig_out && self.clocks > 0 {
+        let msg_out = self.outlets.iter().any(|l| *l != Let::Signal);
+        if sig_out && msg_out && self.clocks > 0 {
             return Err(format!(
-                "the C external `{}` has a clock and a signal outlet, which is not lowered",
+                "the C external `{}` has a clock, a signal outlet and a message outlet, which is not lowered",
                 self.name
             ));
         }
-        let msg_out = self.outlets.iter().any(|l| *l != Let::Signal);
-        Ok(if self.clocks > 0 || (msg_out && !sig_out) {
+        // a clock of a class whose outlets are all signals sends nothing the patch reads: it is taken after the call
+        // and fired from the queue whatever the kind, so such a class is a plain unit
+        Ok(if !sig_out && (self.clocks > 0 || msg_out) {
             ExtKind::Mixed
         } else {
             ExtKind::Unit
