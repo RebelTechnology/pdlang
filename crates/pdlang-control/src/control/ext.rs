@@ -582,12 +582,18 @@ impl ExtClass {
     /// constructor may make other lets for it), and so is one whose row has other lets (`pak 1 2 3` has three inlets
     /// and sends lists of three). Then, for a class with a `letvalues` line, an instance whose creation atom of an
     /// entry is a float the entry does not list is refused (`xfade~ 2`): a value is compared before Pd truncates it, so
-    /// `xfade~ 1.5` is refused although Pd's has the lines' lets. A symbol there is left to the refusal of symbol
-    /// creation atoms.
+    /// `xfade~ 1.5` is refused although Pd's has the lines' lets. The values were measured with float atoms before the
+    /// entry's, so an instance with a symbol there or before it (`autofade~ lin 10 2`, whose atom 1 is a fade time) is
+    /// left to the refusal of symbol creation atoms.
     pub fn check_shape(&self, args: &[Arg]) -> Result<(), String> {
         self.check_table(args)?;
         let Some((lv, x)) = self.letvalues.iter().find_map(|lv| match args.get(lv.arg) {
-            Some(Arg::Num(x)) if !lv.values.contains(x) => Some((lv, *x)),
+            Some(Arg::Num(x))
+                if !lv.values.contains(x)
+                    && args[..lv.arg].iter().all(|a| matches!(a, Arg::Num(_))) =>
+            {
+                Some((lv, *x))
+            }
             _ => None,
         }) else {
             return Ok(());

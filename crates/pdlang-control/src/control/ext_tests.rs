@@ -2118,13 +2118,16 @@ fn a_bad_letvalues_entry_is_refused_naming_it() {
 #[test]
 fn a_creation_value_outside_a_letvalues_entry_is_refused_naming_it() {
     let c = class("pfxlets~");
-    // no atom, a listed value, a symbol (refused elsewhere) and an unlisted atom keep the lines' lets
+    // no atom, a listed value, an unlisted atom and a symbol at or before an entry's atom (refused elsewhere: the
+    // values were measured with floats before it) pass
     for args in [
         vec![],
         vec![num(1.0)],
         vec![num(1.0), num(7.0)],
         vec![num(1.0), num(7.0), num(2.0)],
         vec![sym("-lin")],
+        vec![sym("-lin"), num(4.0)],
+        vec![num(1.0), sym("x"), num(4.0)],
         vec![num(1.0), num(0.5), sym("x")],
     ] {
         assert_eq!(c.check_shape(&args), Ok(()), "{:?}", args);
