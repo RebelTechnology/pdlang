@@ -168,8 +168,6 @@ p307i_vd_writer_first_beside-pdlang	snr	pdlang mode's vd~ runs its interpolation
 p307j_vd_block1_beside_transform-libpd	snr	a transform's results that cancel to near zero round to other binary32 neighbours than Pd's (a radix-2 kernel is not Ooura's own)	docs/DESIGN-block-unit.md (BT2, BT3)
 p307j_vd_block1_beside_transform-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p307k_env_and_vd_region-pdlang	snr	pdlang mode's vd~ runs its interpolation in binary32	docs/DESIGN-compat.md (vd-float)
-p309g_rsqrt_inside-libpd	snr	rsqrt~ / q8_rsqrt~ / q8_sqrt~: libpd.a's -ffast-math kernels (the same chain on the root canvas measures 146.70 dB)	docs/DESIGN-block-unit.md (p309)
-p309g_rsqrt_inside-pdlang	snr	rsqrt~ / q8_rsqrt~ / q8_sqrt~: libpd.a's -ffast-math kernels (the same chain on the root canvas measures 146.70 dB)	docs/DESIGN-block-unit.md (p309)
 p309i_pvoc_load-libpd	snr	a transform's results that cancel to near zero round to other binary32 neighbours than Pd's (a radix-2 kernel is not Ooura's own)	docs/DESIGN-block-unit.md (BT2, BT3)
 p309i_pvoc_load-pdlang	snr	pdlang mode runs fft~ / ifft~ / rfft~ / rifft~ in binary32	docs/DESIGN-compat.md (fft-float)
 p321c_i04_1024_4-libpd	snr	a transform's results that cancel to near zero round to other binary32 neighbours than Pd's (a radix-2 kernel is not Ooura's own)	docs/DESIGN-block-unit.md (BT2, BT3)

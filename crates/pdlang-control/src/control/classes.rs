@@ -501,7 +501,7 @@ pub(super) const LOWERED_SIGNAL: &[&str] = &[
     "samphold~",
     "cos~",
     "sqrt~",
-    // The reciprocal-sqrt kernels (lower's `RSqrtRaw` / `RSqrtPos`).
+    // The reciprocal-sqrt kernels (lower's `RSqrtRaw` / `RSqrtPos` / `RSqrtPd`).
     "rsqrt~",
     "q8_rsqrt~",
     "rpole~",

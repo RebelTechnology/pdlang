@@ -621,7 +621,7 @@ p309f_load_float_args-libpd p309f_load_float_args-pdlang: golden/libpd/p309f_loa
 	trace $@ $^
 
 p309g_rsqrt_inside-libpd p309g_rsqrt_inside-pdlang: golden/libpd/p309g_rsqrt_inside.out
-	snr $@ $^ 146.71
+	exact $@ $^
 	trace $@ $^
 
 p309h_set_tabsend-libpd p309h_set_tabsend-pdlang: golden/libpd/p309h_set_tabsend.out
