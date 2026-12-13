@@ -810,13 +810,14 @@ pub(super) fn pd_dsp_order_tab(patch: &Patch) -> Option<Vec<usize>> {
     pd_dsp_order(patch)
 }
 
-/// Pd 0.56-5's DSP chain order of a flat patch's `~` objects (d_ugen.c `ugen_done_graph` /
+/// Pd 0.56-5's DSP chain order of a patch's `~` objects (d_ugen.c `ugen_done_graph` /
 /// `ugen_doit`, `canvas_dodsp`): the sort list runs from the LAST created object; each one with no signal connection
 /// in (a source) starts a depth-first walk; an object is scheduled when its last signal connection in is walked, and
 /// an outlet's connections are walked newest first (`ugen_connect` prepends each to `o_connections`, and
 /// `canvas_dodsp` adds them in file order). Control outlets (`env~`, `threshold~`, `snapshot~`) are no DSP
-/// connections. `None` for a patch with sub-patches or abstractions, or a signal edge from a class whose outlets
-/// pdlang does not know as signal-only (the caller keeps its own order then).
+/// connections. A patch with sub-patches or abstractions is sorted canvas by canvas ([`pd_dsp_walk_nested`]).
+/// `None` for a signal edge from a class whose outlets pdlang does not know as signal-only, or where the nested
+/// walk is `None` (the caller keeps its own order then).
 pub(super) fn pd_dsp_order(patch: &Patch) -> Option<Vec<usize>> {
     pd_dsp_walk(patch).map(|w| w.order)
 }
@@ -902,12 +903,14 @@ pub(super) fn pd_dsp_walk(patch: &Patch) -> Option<PdDspWalk> {
     })
 }
 
-/// `pd_dsp_order` of a patch with sub-patches or abstractions (the S5 flattening's canvas
-/// tree, `Patch::canvases`). Each canvas is sorted on its own (`pd_canvas_sort`, d_ugen.c `ugen_done_graph`): its `~`
+/// `pd_dsp_order` of a patch with sub-patches or abstractions (the canvas tree [`pd_dsp_tree`]: the S5
+/// flattening's `Patch::canvases`, and from `Patch::pd_canvases` every other flattened `[pd]` sub-patch or
+/// abstraction instance, e.g. one with control lets only). Each canvas is sorted on its own (`pd_canvas_sort`, d_ugen.c `ugen_done_graph`): its `~`
 /// objects, kept signal lets and child boxes, newest first, a child box being ONE object whose signal connections are
 /// those into its `inlet~` lets and out of its `outlet~` lets. When the sort schedules a box, the child canvas's own
 /// chain is added there (`canvas_dsp` -> `canvas_dodsp` from the box's `dsp` method); inside it an `inlet~` is a
-/// source. Measured: probes `crates/pdlang-codegen/testdata/pdsnapfanin/probes/n*.pd`. `None` when a `~` object or let
+/// source. Measured: probes `crates/pdlang-codegen/testdata/pdsnapfanin/probes/n*.pd` and
+/// `crates/pdlang-codegen/testdata/pdenvthr/probes/n1_sub_env_thr.pd`. `None` when a `~` object or let
 /// lies in a canvas outside the tree, a signal edge comes from a class pdlang does not know as signal-only, or a box
 /// has 2+ connected signal outlets whose outlet numbers are not known (a box's outlets are walked in outlet order,
 /// `Patch::outlet_ranks`, which the S5 flattening fills). An `inlet~` the
@@ -920,12 +923,13 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
     let is_dsp = |i: usize| name_of(i).ends_with('~') || is_let(i);
     let moved = pd_moved_vars(patch);
     let canvas = |i: usize| moved.get(&i).copied().unwrap_or(i / pdparse::SUB_BASE);
-    let known = |k: usize| k == 0 || patch.canvases.contains_key(&k);
+    let tree = pd_dsp_tree(patch);
+    let known = |k: usize| k == 0 || tree.contains_key(&k);
     // The inserted `sig~ 0` of a message-driven `tabosc4~` is no Pd object (flat sort).
     let scalar = super::eval::tabsig::tabosc_scalar_sigs(patch);
     // child canvas id per box node, and the boxes of each canvas
     let mut box_of: HashMap<usize, usize> = HashMap::new();
-    for (&k, &(p, ord)) in &patch.canvases {
+    for (&k, &(p, ord)) in &tree {
         box_of.insert(p * pdparse::SUB_BASE + ord, k);
     }
     // The object of canvas `c` that node `i` is, or whose sub-canvas (at any depth) holds it.
@@ -938,7 +942,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
             if k == 0 {
                 return None;
             }
-            let (p, ord) = *patch.canvases.get(&k)?;
+            let (p, ord) = *tree.get(&k)?;
             node = p * pdparse::SUB_BASE + ord;
             k = p;
         }
@@ -983,7 +987,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
     for &(i, e) in &sig_edges {
         // the canvases from the source's up to the root, deepest first
         let mut ups = vec![canvas(e.src_node)];
-        while let Some(&(p, _)) = ups.last().and_then(|k| patch.canvases.get(k)) {
+        while let Some(&(p, _)) = ups.last().and_then(|k| tree.get(k)) {
             ups.push(p);
         }
         let mut k = canvas(e.dst_node);
@@ -991,7 +995,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
             if ups.contains(&k) {
                 break Some(k);
             }
-            match patch.canvases.get(&k) {
+            match tree.get(&k) {
                 Some(&(p, _)) if k != 0 => k = p,
                 _ => break None,
             }
@@ -1075,6 +1079,20 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
     Some(PdDspWalk { order, edges: walk })
 }
 
+/// The canvas tree [`pd_dsp_walk_nested`] sorts: per sub-canvas id, `(parent canvas id, its box's ordinal in the
+/// parent)`. A sub-patch holding signal lets is in `Patch::canvases` (the S5 flattening); every other flattened
+/// `[pd]` sub-patch or abstraction instance only in `Patch::pd_canvases`, which Pd sorts the same way (its box is a
+/// `dsp` object of the parent, `canvas_dsp`). The desugaring's init canvas, which no box holds, is left out.
+fn pd_dsp_tree(patch: &Patch) -> std::collections::BTreeMap<usize, (usize, usize)> {
+    let mut t = patch.canvases.clone();
+    for (&k, c) in &patch.pd_canvases {
+        if c.parent == 0 || patch.pd_canvases.contains_key(&c.parent) {
+            t.entry(k).or_insert((c.parent, c.ordinal));
+        }
+    }
+    t
+}
+
 /// The `sig~` nodes the control desugaring puts in front of a binop's signal inlet fed by messages (Pd's scalar
 /// inlet), whose index lies in another canvas's range than their binop's (a sub-patch binop's var takes the next index
 /// of the whole patch, the last sub-canvas's range): per such node, the canvas of the binop it feeds, so the DSP-order
@@ -1083,7 +1101,7 @@ fn pd_dsp_walk_nested(patch: &Patch) -> Option<PdDspWalk> {
 /// through a sub-patch's `inlet~`).
 fn pd_moved_vars(patch: &Patch) -> std::collections::HashMap<usize, usize> {
     let mut out = std::collections::HashMap::new();
-    if patch.canvases.is_empty() {
+    if patch.canvases.is_empty() && patch.pd_canvases.is_empty() {
         return out;
     }
     let cv = |i: usize| i / pdparse::SUB_BASE;
