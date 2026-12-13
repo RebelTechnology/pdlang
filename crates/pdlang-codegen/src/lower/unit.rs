@@ -41,6 +41,7 @@ use super::{
     entry_alloca, Builder, Context, CtlRt, DelayRt, FilterInstance, FunctionValue, IntPredicate,
     IntValue, Module, OscInstance, Patch, PointerValue, Signal, StateAlloc, CTX_SLOT_BYTES,
 };
+use pdlang_front::compat::GraphRules;
 use std::collections::{HashMap, HashSet};
 
 /// The Pd tick: a unit's vectors are this long.
@@ -151,7 +152,7 @@ pub(in crate::lower) fn unit_class_at(
     patch: &Patch,
     node: &pdlang_front::pdparse::Node,
 ) -> Option<UnitClass> {
-    if patch.compat.follows_pd() && region::is_region_block(node) {
+    if patch.compat.rules().graph_rules() == GraphRules::Pd && region::is_region_block(node) {
         return region::class_of(patch, node);
     }
     if node.name == nest::NEST_LAG {

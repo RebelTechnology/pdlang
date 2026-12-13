@@ -25,6 +25,7 @@
 use super::memo::*;
 use super::{pdparse, resolve, tabsig};
 use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
+use pdlang_front::compat::GraphRules;
 use pdlang_front::pdparse::{Arg, NodeKind};
 
 /// The generators and arithmetic every canvas lowered apart from the root's loop accepts (a `switch~` canvas, a
@@ -501,7 +502,7 @@ fn check_reblocking(p: &Patch) -> Result<(), String> {
 /// patch (hvcc mode, or no `switch~`) is returned unchanged, except that a `block~` that reblocks signal objects is
 /// refused in a pd mode ([`check_reblocking`]).
 pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
-    if !p.compat.follows_pd() {
+    if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return Ok(p.clone());
     }
     let sws: Vec<&pdparse::Node> = p.nodes.iter().filter(|n| is_switch(n)).collect();

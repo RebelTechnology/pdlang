@@ -6,7 +6,7 @@ use super::{
     pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder, Patch, ReadKind,
     SendRecvPlan,
 };
-use pdlang_front::compat::{OrderRules, RefusalText};
+use pdlang_front::compat::{GraphRules, OrderRules, RefusalText};
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
@@ -152,7 +152,7 @@ impl SendRecvPlan {
                     plan.delay.pd_link_reads(patch, &links)?;
                     return Ok(plan);
                 }
-                Err(e) if !patch.compat.follows_pd() => return Err(e),
+                Err(e) if patch.compat.rules().graph_rules() == GraphRules::Hvcc => return Err(e),
                 Err(_) => plan.reads = saved,
             }
         }
@@ -357,7 +357,7 @@ impl SendRecvPlan {
     /// (`unmatched_warning`) when its outlet is connected; every other read keeps the plan built above, and hvcc mode is untouched (there such a
     /// read stays refused: hvcc drops the box and its connections).
     fn pd_reads(patch: &Patch, plan: &mut SendRecvPlan, objs: &[(usize, bool, String)]) {
-        if !patch.compat.follows_pd() {
+        if patch.compat.rules().graph_rules() == GraphRules::Hvcc {
             return;
         }
         let connected = |ni: usize| patch.edges.iter().any(|e| e.dst_node == ni);
@@ -532,7 +532,7 @@ impl SendRecvPlan {
         let nm_of = |ni: usize| patch.node(ni).map(|n| n.name.clone()).unwrap_or_default();
         // hvcc mode orders a read against a send in another graph by hvcc's per-graph order (`HvGraphs::before`,
         // below); the pd modes take Pd's sort (`pd_reads`) from the root rules, so these shapes stay refused here.
-        let pd = patch.compat.follows_pd();
+        let pd = patch.compat.rules().graph_rules() == GraphRules::Pd;
         if let Some((ni, _, _)) = objs.iter().find(|(ni, _, _)| pd && cv(*ni) == 0) {
             return Err(format!(
                 "{} (node {}): a signal send / receive at the root of a patch that has one inside a signal \

@@ -11,7 +11,7 @@ use super::{
     SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
-use pdlang_front::compat::{ExprDialect, OrderRules};
+use pdlang_front::compat::{ExprDialect, GraphRules, OrderRules};
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -543,7 +543,10 @@ pub(super) fn resolve_edge(
         let pd_product = patch.compat.rules().order_rules() == OrderRules::Pd
             && !(ok && srp.inlet_order.edges(dst_node, dst_inlet).len() == 1);
         if !pd_product {
-            if !ok && !(!patch.compat.follows_pd() && hv_dead_send(patch, dst_node, srp)) {
+            if !ok
+                && !(patch.compat.rules().graph_rules() == GraphRules::Hvcc
+                    && hv_dead_send(patch, dst_node, srp))
+            {
                 return Err(format!(
                     "`*~` (node {}) is deleted by hvcc with its connections (its k is 0 and nothing is connected to its \
                      right inlet): the effect on node {} inlet {} ({}) is not modelled",
@@ -3531,7 +3534,7 @@ fn resolve_vcf(
         .edges
         .iter()
         .any(|e| e.dst_node == src.index && e.dst_inlet == 1);
-    if !has_f && !patch.compat.follows_pd() {
+    if !has_f && patch.compat.rules().graph_rules() == GraphRules::Hvcc {
         return Err(format!(
             "vcf~ (node {}) signal inlet 1 is unconnected: hvcc reduces the abstraction's inner \
                      graph differently for that shape and it is not verified (connect inlet 1)",
@@ -4168,7 +4171,9 @@ fn resolve_sig_let(
     }
     // A reblocked canvas (`unit/region.rs`): its `outlet~` is the unit's output port (the unit's inputs and inner trees are
     // resolved with the other units), and an `inlet~` read from inside is the leaf its inner loop seeds.
-    if patch.compat.follows_pd() && (n == pdparse::SIG_LET_OUT || n == pdparse::SIG_LET_IN) {
+    if patch.compat.rules().graph_rules() == GraphRules::Pd
+        && (n == pdparse::SIG_LET_OUT || n == pdparse::SIG_LET_IN)
+    {
         if let Some((block, sh)) =
             super::unit::region::region_of_canvas(patch, src.index / pdparse::SUB_BASE)
         {
@@ -4189,7 +4194,7 @@ fn resolve_sig_let(
     }
     // libpd / pdlang mode: an `outlet~` with nothing connected inside its canvas gives its parent zeros (measured
     // equal to libpd: row p311h of tests/cases/vanobj.mk).
-    if patch.compat.follows_pd()
+    if patch.compat.rules().graph_rules() == GraphRules::Pd
         && n == pdparse::SIG_LET_OUT
         && !patch.edges.iter().any(|e| e.dst_node == src.index)
     {
@@ -4206,7 +4211,7 @@ fn resolve_sig_let(
     )?;
     // libpd / pdlang mode: the `outlet~` of a canvas Pd reblocks below one tick adds into a zeroed buffer, `+0 + x`
     // (a -0 leaves as +0); a plain `fadd` with no fast-math flag, which LLVM keeps.
-    if patch.compat.follows_pd()
+    if patch.compat.rules().graph_rules() == GraphRules::Pd
         && n == pdparse::SIG_LET_OUT
         && super::unit::nest::reblocks_below_tick(patch, src.index / pdparse::SUB_BASE)
     {
