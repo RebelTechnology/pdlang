@@ -19,6 +19,7 @@
 
 use super::warn::{self, Warning};
 use super::{cerr, Arg, HashMap, Node, NodeKind, Patch};
+use pdlang_front::compat::HostRules;
 use std::path::{Path, PathBuf};
 
 #[cfg(test)]
@@ -1072,7 +1073,7 @@ fn embed_reads_used(
     e: &Embed,
     used: &mut [bool],
 ) -> Result<(), String> {
-    if !e.active() || !patch.compat.follows_pd() {
+    if !e.active() || patch.compat.rules().host_rules() == HostRules::Hvcc {
         return Ok(());
     }
     let sfs: Vec<usize> = patch
@@ -1362,7 +1363,7 @@ pub const SF_HOST_ABSTRACTION_REFUSAL: &str =
 /// so its refusal. A second load-time `-resize` read of one table warns [`warn::SOUNDFILE_REREAD`]. hvcc mode and a
 /// patch with no `soundfiler` are unchanged.
 pub fn host_reads(patch: &mut Patch, root_text: &str) -> Result<(), String> {
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().host_rules() == HostRules::Hvcc {
         return Ok(());
     }
     let sfs: Vec<usize> = patch

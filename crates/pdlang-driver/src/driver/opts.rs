@@ -1346,11 +1346,11 @@ pub(crate) fn parse(args: &[String], host_triple: &str) -> Result<Parsed, UsageE
         }
     }
     o.cpu = parse_cpu(march.as_deref(), mcpu.as_deref(), o.target, host_triple)?;
-    if o.precision_flag == Some(pdlang_front::pdparse::Precision::Double) && o.compat.follows_hvcc()
-    {
+    let hvcc_host = o.compat.rules().host_rules() == pdlang_front::compat::HostRules::Hvcc;
+    if o.precision_flag == Some(pdlang_front::pdparse::Precision::Double) && hvcc_host {
         return Err(precision_double_error("hvcc"));
     }
-    if o.host_opts.host_gui && o.compat.follows_hvcc() {
+    if o.host_opts.host_gui && hvcc_host {
         return Err(err(HOST_GUI_HVCC_ERROR));
     }
     if o.depfile_path.is_some() && !o.depfile {

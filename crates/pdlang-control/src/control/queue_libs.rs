@@ -11,7 +11,7 @@ use super::{
     LIB_METRO, LIB_PIPE, LIB_SAMPLERATE, LIB_TIMER, PD_TIMER_TEXT, QUEUE_ARGS_REFUSAL,
     QUEUE_PIPE_ARGS_PD_REFUSAL,
 };
-use pdlang_front::compat::GraphRules;
+use pdlang_front::compat::{GraphRules, HostRules};
 
 /// The most library / value boxes the queue expansion replaces, one per round, before it refuses with
 /// [`QUEUE_EXPAND_REFUSAL`] (a template that expands into itself would otherwise never finish).
@@ -330,7 +330,11 @@ fn midi_sym_args(p: &Patch, x: &Node) -> Result<Node, String> {
     let mut m = x.clone();
     for (i, a) in m.args.iter_mut().enumerate() {
         let Some(s) = plain_sym(a) else { continue };
-        let v = match (p.compat.follows_pd(), x.name.as_str(), i) {
+        let v = match (
+            p.compat.rules().host_rules() == HostRules::Pd,
+            x.name.as_str(),
+            i,
+        ) {
             (true, "ctlin", 0 | 1) => Some(0.0),
             (false, "ctlout", 0) => {
                 let h = f32::from_bits(super::hv_hash_str(s));
@@ -554,7 +558,10 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             }
             _ => x.clone(),
         };
-        let t = match (queue_lib(&x.name), midi_lib(&x.name, p.compat.follows_pd())) {
+        let t = match (
+            queue_lib(&x.name),
+            midi_lib(&x.name, p.compat.rules().host_rules() == HostRules::Pd),
+        ) {
             (Some(_), _) if pd_metro.is_some() => {
                 lib_template(&pd_metro_text(pd_metro.unwrap_or(1.0), unit), &xl)?
             }
@@ -632,7 +639,7 @@ pub(super) fn expand_queue(patch: &Patch) -> Result<(Patch, QMeta, SynOrigin), S
             // `midi_lib`), `\$k` defaulting to 0; a symbol argument read as the mode reads it ([`midi_sym_args`]).
             (None, Some(src)) => {
                 let m = midi_sym_args(&p, &x)?;
-                if pd_ctlin_zero(&m, p.compat.follows_pd()) {
+                if pd_ctlin_zero(&m, p.compat.rules().host_rules() == HostRules::Pd) {
                     let mut bare = m.clone();
                     bare.args.clear();
                     lib_template(&pd_ctlin0_text(&m), &bare)?

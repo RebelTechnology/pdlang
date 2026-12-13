@@ -41,7 +41,7 @@ use super::{
     RANDOM_SEED_RANGE_REFUSAL, TRIGGER_S_REFUSAL,
 };
 use super::{PD_SYMBOL, QUEUE_SYMID_REFUSAL, QUEUE_SYMID_ROUTE_REFUSAL};
-use pdlang_front::compat::{ArithRules, OrderRules};
+use pdlang_front::compat::{ArithRules, HostRules, OrderRules};
 
 // ---- the queue path: the evaluator ----------------------------------------------
 
@@ -4154,7 +4154,7 @@ impl<'a> QSim<'a> {
             matches!(self.origin.get(&node), Some((o, on)) if on == "float"
                 && super::host::listed_gui_boxes().iter().any(|b| b.node == Some(*o) && b.cls == gui))
         };
-        self.p.compat.follows_pd() && (listed("hsl") || listed("vsl"))
+        self.p.compat.rules().host_rules() == HostRules::Pd && (listed("hsl") || listed("vsl"))
     }
 
     /// `my_numbox_set` (src/g_numbox.c:489, its `set` method takes one `A_FLOAT`, :773) on a number box: the value
@@ -6532,7 +6532,7 @@ impl<'a> QSim<'a> {
                 }
                 let label = print_label(n)?;
                 let mut atoms = msg.to_vec();
-                if self.p.compat.follows_pd() {
+                if self.p.compat.rules().host_rules() == HostRules::Pd {
                     atoms = pd_print_list(atoms);
                     // Pd's `print` writes each argument with `atom_string` (src/m_atom.c:83-109), which puts a
                     // backslash before a `;`, `,`, `\`, space or `$` + digit of a symbol (`text tolist`'s

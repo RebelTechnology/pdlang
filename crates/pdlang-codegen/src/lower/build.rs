@@ -22,7 +22,7 @@ use crate::compile::{Abi, BuildSettings};
 use inkwell::types::{FloatType, IntType, PointerType, VoidType};
 use pdlang_control::control::warn::{self, Warning};
 use pdlang_control::control::HostOpts;
-use pdlang_front::compat::{GraphRules, OrderRules, RefusalText};
+use pdlang_front::compat::{GraphRules, HostRules, OrderRules, RefusalText};
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -220,7 +220,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
         }
         return Ok([vec![0], vec![1]]);
     }
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().host_rules() == HostRules::Pd;
     let mut chan: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
     for (i, tok) in dac.body.iter().enumerate() {
         let c: i64 = if pd {
@@ -290,7 +290,7 @@ fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize
     }
     for (c, list) in adds.iter_mut().enumerate() {
         if list.len() >= 3 {
-            *list = if patch.compat.follows_pd() {
+            *list = if patch.compat.rules().host_rules() == HostRules::Pd {
                 pd_dac_order(patch, list, c)?
             } else {
                 hv_dac_order(patch, list, c)?
@@ -557,7 +557,7 @@ fn with_gui_host<R>(
 /// detected" and the tabosc4~ pre-queue refusals, in this order and all before the control plan. The control plan
 /// ([`crate::compile::plan_graph`]) reads [`PlanFront::ctl_patch`]; [`plan_finish`] takes it.
 pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, String> {
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().host_rules() == HostRules::Pd;
     let abi = match abi {
         Abi::Render => StateAbi::Render,
         Abi::Ctx => StateAbi::Ctx,

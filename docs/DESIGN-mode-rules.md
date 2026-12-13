@@ -1,7 +1,7 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 7 of section 4 (the table, atom reading, expr dialect, control
-arithmetic, refusal text, order of evaluation, the clock and the DSP graph shape). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 8 of section 4 (the table, atom reading, expr dialect, control
+arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape and the host interface). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -277,7 +277,20 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `region_canvases` and `expand_values`, `control/desugar/canvasmeth.rs` `lower_pd_canvas_methods`,
    `control/desugar/neverfire.rs` `never_fires`, `control/plan.rs` `build_on_stack_lift` and `bmc_classify_edge`
    (2), and `control/queue_libs.rs` `expand_queue`. `self_connection_check`'s `pd: bool` keeps its type.
-8. **Host interface** (34).
+8. **Host interface** (34). Built: `host_rules()` answers `HostRules::Pd` (libpd, pdlang: Pd's host interface,
+   every plain receive a host entry when asked, the GUI host, `print` with `atom_string`'s quoting, Pd's channel
+   rule) or `HostRules::Hvcc` (hvcc: `@hv_param` / `@hv_event`, hvcc's print, no GUI host, no
+   `-fprecision=double`). Its askers: `pdlang-codegen/src/compile.rs` `build` (2: the GUI host,
+   `-ffinite-math-only`), `lower/build.rs` `dac_channel_map` and `plan_front` (the `let pd` bindings) and
+   `dac_adds`, `lower/resolve.rs` `resolve_adc`, `lower/sendrecv.rs` `build`, `lower/signal.rs` `adc_num_inputs`,
+   `control/build_queue.rs` `bq_host_targets` (the `pd` / `hv` fields) and `pd_osc_lo_mode`, `control/host.rs`
+   `pd_send_msg_names`, `of` and `connected_plain_recvs`, `control/hostgui.rs` `atom_box_lowered` (2),
+   `lower_listed_atom_boxes`, `lower_listed_tgls`, `start_listed_sliders` and `lower_listed_bngs`,
+   `control/qsim.rs` `is_pd_listed_slider_var` and `send_flow` (Pd's `print` text), `control/queue_libs.rs`
+   `midi_sym_args` and `expand_queue` (2), `control/sim.rs` `send_print`, `control/soundfiler.rs`
+   `embed_reads_used` and `host_reads`, `control/timed.rs` `timed_send`, and the driver's `mod.rs`
+   `modes_that_build` and `compile`, `opts.rs` `parse` (2, through one binding) and `lib.rs` `host_gui_mode_check`.
+   `adc_channels_mode`'s, `midi_lib`'s and `pd_ctlin_zero`'s `pd: bool` and the `HostCfg` fields keep their type.
 9. **DSP kernel** (35): takes in `PDLANG_DEVIATIONS` and `deviates(...)`; after it, `deviates` has no caller left
    outside the table.
 10. **Arrays and tables** (40).

@@ -4,6 +4,7 @@ use super::params::extern_decl;
 use super::samplerate::PD_SAMPLERATE;
 use super::symvals::makefilename::{box_format, is_pd_mkfn_box, parse_format, MkFmt};
 use super::symvals::text::seq_g_targets;
+use pdlang_front::compat::HostRules;
 
 #[cfg(test)]
 #[path = "semirecv_tests.rs"]
@@ -296,7 +297,7 @@ pub(super) fn in_patch_sent_names(p: &Patch) -> Option<HashSet<String>> {
 /// `send` method.
 pub(super) fn pd_send_msg_names(p: &Patch) -> HashSet<String> {
     let mut out = HashSet::new();
-    if !p.compat.follows_pd() {
+    if p.compat.rules().host_rules() == HostRules::Hvcc {
         return out;
     }
     for n in &p.nodes {
@@ -442,7 +443,7 @@ impl RtReach {
             names: HashSet::new(),
             formats: Vec::new(),
         };
-        if !p.compat.follows_pd() {
+        if p.compat.rules().host_rules() == HostRules::Hvcc {
             return r;
         }
         match seq_g_targets(p) {
@@ -1150,7 +1151,7 @@ pub fn recv_names(p: &Patch) -> HashSet<String> {
 /// wire (HA05), the patch has no plain host receivers at all; in the pd modes a receive WITH a sender is still returned.
 pub(super) fn connected_plain_recvs(p: &Patch) -> Vec<(usize, String, bool)> {
     let named_at_run_time = send_right_inlet(p);
-    if named_at_run_time && !p.compat.follows_pd() {
+    if named_at_run_time && p.compat.rules().host_rules() == HostRules::Hvcc {
         return Vec::new();
     }
     // A pd-mode `list store` whose `send` names are known before the run proves the other receives unsent; the

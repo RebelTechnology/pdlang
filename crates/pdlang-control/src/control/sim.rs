@@ -23,7 +23,7 @@ use super::{
     PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL,
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, ExprDialect, OrderRules};
+use pdlang_front::compat::{ArithRules, ExprDialect, HostRules, OrderRules};
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
 /// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
@@ -3725,7 +3725,7 @@ impl<'a> Sim<'a> {
         if inlet != 0 {
             return Err(cerr(n, &format!("print has no inlet {}", inlet)));
         }
-        let atoms = if self.patch.compat.follows_pd() {
+        let atoms = if self.patch.compat.rules().host_rules() == HostRules::Pd {
             // Pd's print writes each atom after the first with `atom_string`, which quotes a symbol's `;` `,` `\`,
             // space and `$` before a digit.
             let mut m = pd_print_msg(msg.to_vec());
