@@ -701,20 +701,34 @@ an instance with more float creation atoms than `args` (`ext_boxes`, every route
 signal edge reaches inlet k (the rule the lowering passes the runtime its `s` / `k` inlet kinds by). Every float atom
 counts, so a flag's value does too: `ffdelay~ -size 100 10` is refused though Pd's has one channel. A message that would
 bring the count back to one afterwards (a float into `ffdelay~`'s right inlet, a one-atom `time`) does not lift the
-refusal. The reader refuses an inlet that is not a signal one, a selector that is not a method or is listed twice, a line
-with no `args` or `m:` entry and the line on a class with no signal outlet. The generator probes only the classes the
+refusal. The reader refuses an inlet that is not a signal one, a selector that is not a method or is listed twice (per
+form), an `arg<i>` given twice, a line with no `args`, `arg<i>`, `m:` or `v:` entry and the line on a class with no
+signal outlet. The generator probes only the classes the
 manifest lists; ELSE's lists every class a probe of all of them showed multichannel for two or more float atoms, 60 in
 all: the oscillators and noises whose `list` sets one frequency per channel (`saw~`, `sine~`, `lfnoise~`, the seven
 `bl.*`, `gendyn~`, ... 40 classes: `unconnected=0 m:list=1`, a signal into the left inlet giving Pd's output that
 signal's one channel), `formant~`, `paf~` and `vosim~` (`m:list=1` with `m:cf=1`, and `m:bw=1` for the first two), the
 filters whose `freq`, `reson`, `slope`, `db`, `attack` or `decay` list sets one coefficient per channel (`bandpass~`,
 `lowshelf~`, `formlet~`, ... 12 classes: `m:freq=1 m:reson=1` and the like), `tempo~` (`m:tempo=1 m:set=1 m:swing=1`),
-`get~` (`args=1 m:list=1`), `mtx.mc~` (`args=1`), `op~` (`unconnected=1 args=1`) and `ffdelay~`. The line counts atoms,
-never their value, so a shape whose channel count is one float's value compiles with one channel where Pd's has more:
-`ch <n>` into `white~`, `pink~`, `brown~`, `lfnoise~` and 10 more noises, `n <n>` into `group~`, `xgate.mc~` and
-`xselect.mc~`, `outs <n>` into `mtx.mc~`, a float into `repeat~` (the same probe with one float of 2 and of 4;
-pdlang-else's `docs/INVENTORY.md` names each class). Every float counts the other way too: `mtx.mc~ 2 1` (two inputs,
-one output) is refused though Pd's output has one channel.
+`get~` (`args=1 m:list=1`), `mtx.mc~` (`args=1`), `op~` (`unconnected=1 args=1`) and `ffdelay~`. Every float counts the
+other way too: `mtx.mc~ 2 1` (two inputs, one output) is refused though Pd's output has one channel.
+
+A shape whose channel count is one atom's value has value entries, probed with one atom of each of 1 to 4: `arg<i>=<n>`
+when creation atom i (after i atoms of 1) above n makes the output multichannel, `v:<selector>=<n>` for each method whose
+first atom above n does, and `vunconnected=<k>` (after `unconnected`, or first) when a mono signal into signal inlet k
+gives each value shape one channel. The value shapes have a condition of their own because a class may take one shape's
+count from its input and not the other's: ELSE's `dust~` takes its `list`'s channels only with nothing into its inlet
+and its `ch` always (`Source/Audio/dust~.c` `dust_dsp`): `multiout unconnected=0 m:list=1 v:ch=1`; `brown~`'s
+`vunconnected=0 v:ch=1`, `repeat~`'s `arg0=1 v:float=1`. The compiler refuses, naming the class, the box, the argument
+or method and the value, a creation atom above its bound (`ext_boxes`, every route) and a message of a listed method
+whose first atom is a constant above its bound or a run-time value (the queue's call: a `QV` local, which pdlang does
+not bound), each only while no signal edge reaches inlet k of `vunconnected`; a value is compared before Pd truncates
+it, so `repeat~ 1.5` is refused though Pd's has one channel, and a value of 1 builds. ELSE's manifest lists the 19
+classes a probe of all of them showed multichannel for one value above 1: `ch` into `white~`, `pink~`, `brown~`,
+`lfnoise~` and 10 more noises (`v:ch=1`), `n` into `group~`, `xgate.mc~` and `xselect.mc~` (`v:n=1`; `arg0=1` for the
+first two), `outs` into `mtx.mc~` (`v:outs=1`, and `arg1=1` beside its `args=1`) and a float into `repeat~` (whose
+float method the queue does not call: the entry names the shape; pdlang-else's `docs/INVENTORY.md` names each class).
+A `-ch <n>` or `-n <n>` creation flag is a symbol argument, which pdlang does not lower for a C external.
 
 A selector in a let (`c:<selector>`), a method or a `sends` entry is written as it is when it is printable ASCII with none of
 `\ " ( ) : = ,`; otherwise each other byte is `\xHH` (a form feed `\x0c`: sig2float~'s `inlet_new(.., gensym("\f"))` and its
