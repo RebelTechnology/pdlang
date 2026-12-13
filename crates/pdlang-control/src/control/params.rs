@@ -19,6 +19,7 @@ use super::{
     QUEUE_PERIOD_REFUSAL, QUEUE_PIPE_ARGS_PD_REFUSAL, QUEUE_REMOTE_REFUSAL, QUEUE_SLOTS_REFUSAL,
     QUEUE_TABSET_REFUSAL, QUEUE_UNOP_REFUSAL, QUEUE_VALUE_REFUSAL, VANILLA_SIG_BINOPS,
 };
+use pdlang_front::compat::ArithRules;
 
 // ---- host PARAMETERS ----------------------------------
 //
@@ -1718,7 +1719,7 @@ pub(crate) fn random_seed_map(patch: &Patch) -> Result<HashMap<usize, u32>, Stri
             seeds.len()
         ));
     }
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
     let mut m = HashMap::new();
     for (k, b) in boxes.iter().enumerate() {
         let state = match seeds.get(k) {

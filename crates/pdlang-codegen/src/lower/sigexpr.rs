@@ -31,6 +31,7 @@ use super::{
     SendRecvPlan, Signal,
 };
 use inkwell::FloatPredicate as P;
+use pdlang_front::compat::ExprDialect;
 pub(crate) use pdlang_front::expr::boxes::*;
 use pdlang_front::expr::cfold::{self, CTy};
 #[cfg(test)]
@@ -91,7 +92,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
         .iter()
         .filter(|n| n.kind == pdparse::NodeKind::Object && n.name == "expr~")
     {
-        let pd = patch.compat.follows_pd();
+        let pd = patch.compat.rules().expr_dialect() == ExprDialect::PdVexp;
         let b = if pd {
             pd_sig_expr_box(n)?
         } else {
@@ -143,7 +144,7 @@ pub(crate) fn check_sig_expr_boxes(patch: &Patch) -> Result<(), String> {
         }
     }
     // The pd modes' fexpr~ boxes (hvcc mode keeps today's refusal of the class).
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().expr_dialect() == ExprDialect::PdVexp {
         check_pd_fexpr_boxes(patch)?;
     }
     Ok(())
@@ -161,7 +162,7 @@ pub(super) fn resolve_sig_expr(
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
 ) -> Result<Signal, String> {
-    let pd = patch.compat.follows_pd();
+    let pd = patch.compat.rules().expr_dialect() == ExprDialect::PdVexp;
     let b = if pd {
         pd_sig_expr_box(src)?
     } else {

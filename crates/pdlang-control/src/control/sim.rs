@@ -23,6 +23,7 @@ use super::{
     PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL,
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
+use pdlang_front::compat::{ArithRules, ExprDialect};
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
 /// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
@@ -715,7 +716,7 @@ impl<'a> Sim<'a> {
             ));
         }
         let node = n.index;
-        let pd = self.patch.compat.follows_pd();
+        let pd = self.patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
         let k0 = binop_arg_mode(n, op, pd)?;
         let k = *self.binop_k.entry(node).or_insert(k0);
         // libpd / pdlang mode evaluates with Pd's x_arithmetic.c rule (`pd_binop`), on the
@@ -839,7 +840,10 @@ impl<'a> Sim<'a> {
             _ => return Ok(()), // msg_isFloat(m, 0) false: ignored
         };
         // libpd / pdlang mode, Pd's `log` / `exp` (`pd_unop`; no clamp operand).
-        let op = pd_unop(op, self.patch.compat.follows_pd());
+        let op = pd_unop(
+            op,
+            self.patch.compat.rules().arith_rules() == ArithRules::PdArithmetic,
+        );
         let x = if op == UnOp::Exp {
             let kk = match msg.get(1) {
                 Some(MAtom::F(v)) => *v,
@@ -2897,7 +2901,7 @@ impl<'a> Sim<'a> {
         if let Some(rd) = super::soundfiler::EmbeddedRead::of(n) {
             return self.send_embedded_read(n, node, rd, cur, ops, depth);
         }
-        let pd = self.patch.compat.follows_pd();
+        let pd = self.patch.compat.rules().expr_dialect() == ExprDialect::PdVexp;
         if n.kind == NodeKind::Object
             && (is_expr_obj(n)
                 || binop_of_mode(&n.name, pd).is_some()
@@ -3114,7 +3118,7 @@ impl<'a> Sim<'a> {
         if is_expr_obj(n) {
             return self.expr_obj(n, inlet, msg, cur, ops, depth);
         }
-        let pd = self.patch.compat.follows_pd();
+        let pd = self.patch.compat.rules().arith_rules() == ArithRules::PdArithmetic;
         if let Some(op) = binop_of_mode(&n.name, pd) {
             return self.binop(n, op, inlet, msg, cur, ops, depth);
         }

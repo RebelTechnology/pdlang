@@ -26,6 +26,7 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
+use pdlang_front::compat::ArithRules;
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -1313,7 +1314,13 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
         .nodes
         .iter()
         .filter(|n| n.kind == NodeKind::Object)
-        .filter_map(|n| binop_of_mode(&n.name, p.compat.follows_pd()).map(|op| (n, op)))
+        .filter_map(|n| {
+            binop_of_mode(
+                &n.name,
+                p.compat.rules().arith_rules() == ArithRules::PdArithmetic,
+            )
+            .map(|op| (n, op))
+        })
         .filter(|(n, op)| {
             binop_always_stateful(*op)
                 || p.edges
@@ -1325,7 +1332,7 @@ fn bq_stateful(g: &BqGraph) -> (HashSet<usize>, HashSet<usize>) {
     // libpd / pdlang mode, the binops whose left inlet may get a bang (Pd's
     // `binop1_bang` sends `f1 op f2`): a control edge into inlet 0 from anything but a binop or unop outlet (which
     // only send floats). Only these keep an `x_f1` cell; hvcc mode has none (a bang is ignored).
-    let pd_f1: HashSet<usize> = if p.compat.follows_pd() {
+    let pd_f1: HashSet<usize> = if p.compat.rules().arith_rules() == ArithRules::PdArithmetic {
         out.iter()
             .filter(|((src, _), _)| {
                 p.node(*src)

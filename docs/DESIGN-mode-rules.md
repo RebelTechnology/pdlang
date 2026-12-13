@@ -1,6 +1,7 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 1 of section 4 (the table and atom reading). Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 3 of section 4 (the table, atom reading, expr dialect and control
+arithmetic). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -212,8 +213,19 @@ unchanged); and the classifier's re-run finds no site of the family left.
    `parse_flat_opts` keeps its fixed `atom_float(CompatMode::Hvcc, ...)`: it reads every file as pd2hv does whatever
    the mode (the tree types the arguments per mode), so it names a reading, not the patch's mode, and a re-run of the
    classifier still counts that one line.
-2. **Expr dialect** (13).
-3. **Control arithmetic** (14).
+2. **Expr dialect** (13). Built: `expr_dialect()` answers `ExprDialect::PdVexp` (libpd, pdlang: Pd's
+   `x_vexp*.c` language, `fexpr~` included) or `ExprDialect::HvccExpr` (hvcc: hvcc's `expr` / `expr~`, no
+   `fexpr~`). Its askers: `lower/resolve.rs` `resolve_edge_class` (the `fexpr~` arm), `lower/sigexpr.rs`
+   `check_sig_expr_boxes` (2) and `resolve_sig_expr`, `lower/sigexpr/inlets.rs` `pd_sig_expr_inlets`,
+   `control/classes.rs` `check_node_class` (3), `control/ctlexpr.rs` `check_expr_boxes`, `expr_q` and `expr_obj`
+   (2), and `control/sim.rs` `send_inner` (the binding that picks the value-object dispatch). `expr_box_in`'s
+   `pd: bool` keeps its type.
+3. **Control arithmetic** (14). Built: `arith_rules()` answers `ArithRules::PdArithmetic` (libpd, pdlang: Pd's
+   `x_arithmetic.c` operators, `log` / `exp` and argument rules) or `ArithRules::Hvcc` (hvcc). Its askers:
+   `control/build_queue.rs` `bq_stateful` (2), `control/params.rs` `random_seed_map`, `control/plan.rs`
+   `bmc_node_checks` (4, through one binding) and `bmc_binop_sigctl`, `control/qsim.rs` `send_arith` (2, one
+   binding) and `binop`, `control/sim.rs` `binop`, `unop` and `send_value_obj`. `binop_of_mode`, `unop_of_mode`
+   and `pd_unop` keep their `pd: bool`.
 4. **Refusal text** (17); with O14 if that has started (the choice becomes a message id).
 5. **Order of evaluation** (25).
 6. **Clock** (32): the first three-valued answer; it takes in `deviates("sample-clock")` and `lower/abi.rs`'s

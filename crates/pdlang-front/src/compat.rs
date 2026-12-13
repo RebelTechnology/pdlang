@@ -151,32 +151,72 @@ pub enum AtomReading {
     PythonFloat,
 }
 
+/// Whose language an `expr` / `expr~` / `fexpr~` box is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExprDialect {
+    /// Pd's `expr` family (src/x_vexp*.c): its functions and operators, with `fexpr~`.
+    PdVexp,
+    /// hvcc's `expr` and `expr~`, without `fexpr~`.
+    HvccExpr,
+}
+
+/// Whose rules a control binop or unop (`+`, `/`, `%`, `log`, `exp`, ...) computes and reads its
+/// creation arguments by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArithRules {
+    /// Pd's src/x_arithmetic.c: its operators, its `log` / `exp`, a symbol creation argument fails the
+    /// box's creation.
+    PdArithmetic,
+    /// hvcc's control arithmetic and its argument reading.
+    Hvcc,
+}
+
 /// One mode's answers to the questions whose answer depends on the compatibility mode, one method per
 /// question (docs/DESIGN-mode-rules.md section 2). A site asks its question here in place of testing the
 /// mode itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModeRules {
     atom_reading: AtomReading,
+    expr_dialect: ExprDialect,
+    arith_rules: ArithRules,
 }
 
 impl ModeRules {
     /// hvcc mode's answers.
     pub const HVCC: ModeRules = ModeRules {
         atom_reading: AtomReading::PythonFloat,
+        expr_dialect: ExprDialect::HvccExpr,
+        arith_rules: ArithRules::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
         atom_reading: AtomReading::PdBinbuf,
+        expr_dialect: ExprDialect::PdVexp,
+        arith_rules: ArithRules::PdArithmetic,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
         atom_reading: AtomReading::PdBinbuf,
+        expr_dialect: ExprDialect::PdVexp,
+        arith_rules: ArithRules::PdArithmetic,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
     /// in hvcc mode.
     pub fn atom_reading(&self) -> AtomReading {
         self.atom_reading
+    }
+
+    /// Whose `expr` language a box is read and evaluated in: Pd's (`fexpr~` included) in libpd and pdlang
+    /// mode, hvcc's in hvcc mode.
+    pub fn expr_dialect(&self) -> ExprDialect {
+        self.expr_dialect
+    }
+
+    /// Whose control arithmetic a binop or unop follows: Pd's `x_arithmetic.c` in libpd and pdlang mode,
+    /// hvcc's in hvcc mode.
+    pub fn arith_rules(&self) -> ArithRules {
+        self.arith_rules
     }
 }
 
@@ -284,6 +324,35 @@ mod tests {
         assert_eq!(
             CompatMode::Pdlang.rules().atom_reading(),
             AtomReading::PdBinbuf
+        );
+    }
+
+    #[test]
+    fn expr_dialect_is_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(
+            CompatMode::Hvcc.rules().expr_dialect(),
+            ExprDialect::HvccExpr
+        );
+        assert_eq!(
+            CompatMode::Libpd.rules().expr_dialect(),
+            ExprDialect::PdVexp
+        );
+        assert_eq!(
+            CompatMode::Pdlang.rules().expr_dialect(),
+            ExprDialect::PdVexp
+        );
+    }
+
+    #[test]
+    fn arith_rules_are_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().arith_rules(), ArithRules::Hvcc);
+        assert_eq!(
+            CompatMode::Libpd.rules().arith_rules(),
+            ArithRules::PdArithmetic
+        );
+        assert_eq!(
+            CompatMode::Pdlang.rules().arith_rules(),
+            ArithRules::PdArithmetic
         );
     }
 }
