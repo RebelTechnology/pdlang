@@ -1108,11 +1108,17 @@ A user's own external reaches the compiler as a descriptor file, without a chang
   the queue plan and the header) or descriptors a test writes to a temp dir.
 - **The derived kinds.** Lowerability is read from the descriptor's lets (`ExtClass::kind`), not from a class list: a class
   with a signal let is a unit (the signal seam, 2.5); one with no signal let is a control class (the queue calls it, 2.6);
-  a unit is also a call target (mixed) when it has a clock or when every outlet is a message one (at least one), so that
-  what it sends reaches the patch only as messages (`avg~`, `peakamp~`). Every unit, mixed or not, takes a call of a
+  a unit with no signal outlet is also a call target (mixed) when it has a clock or a message outlet, so that what it
+  sends reaches the patch only as messages (`avg~`, `peakamp~`). Every unit, mixed or not, takes a call of a
   method a message into it names (2.5: the queue calls the unit's instance; only a mixed unit's outlets are arms of the
-  call). A class that sends from `perform`, or that has a
-  clock and a signal outlet, is not lowered: its load is an error. `externals/descriptors/` holds the embedded descriptors
+  call). A clock is taken after each call and fired from the queue whatever the kind (`lower/unit/ext.rs`,
+  `control/ext_q.rs`: keyed on the descriptor's `clocks`), so a unit with a clock whose outlets are all signals is a
+  plain unit: its clock can send nothing the patch reads (ELSE's `ffdelay~`, whose clock only calls
+  `canvas_update_dsp`). Such a unit is never mixed: a mixed unit's outlets are read as message edges, and its signal
+  outlet would then be refused as a message into the signal object it feeds. A class that sends from `perform`, or that
+  has a clock, a signal outlet and a message outlet (ELSE's `ramp~`, whose clock bangs its message outlet), is not
+  lowered: its load is an error. That shape needs a mixed unit with signal outlets, and `ramp~`'s main inlet takes a
+  float method, which is not lowered either. `externals/descriptors/` holds the embedded descriptors
   byte for byte, and they derive `bob~` and `lrshift~` units and `choice` a control class (a unit test,
   `extpath_tests.rs`). No reader uses a class list: every one asks the descriptor (`ExtClass::is_unit`,
   `is_control`, `is_mixed`; `control/build_queue.rs` `pd_ctl_outlet`, `lower/delay.rs` `ctl_outlet`, `lower/resolve.rs`),
