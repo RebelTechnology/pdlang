@@ -308,16 +308,21 @@ pub(super) enum Signal {
     /// of [`Signal::Max`]. Pd's kernels are a compare and a select (`src/d_arithmetic.c` `max_perf8` / `scalarmax_perf8`:
     /// `f > g ? f : g`), and libpd's `-ffast-math` build orders each as one `maxps` / `maxss`, read off its object
     /// (`d_arithmetic.o`): two signals give `r > l ? r : l` (inlet 0's value on a tie or a NaN on either side), a
-    /// scalar right operand (the creation argument, or nothing on the inlet) `l > k ? l : k` (the scalar's). Lowered to
-    /// that `fcmp ogt` and `select`: Pd's value for a NaN and a signed zero, with no libm call on any target (the M4F
-    /// has no min / max instruction, so `llvm.maxnum.f32` is newlib's `fmaxf` there). No fast-math flag in libpd
-    /// mode. The last field is pdlang mode's `minmax-nm` deviation: `nnan nsz` on the compare and the select, so
-    /// LLVM may pick the target's own min / max instruction (Cortex-M7 `vmaxnm`); it then differs from Pd only for a
-    /// NaN or a signed zero.
-    PdMax(MemoKey, Rc<Signal>, BinRight, bool),
+    /// scalar right operand `l > k ? l : k` (the scalar's). The scalar is the creation argument, or the right inlet's
+    /// float when no signal is connected there: with an argument the inlet is a float inlet, without one an
+    /// unconnected signal inlet, whose one-sample input makes `any_binop_dsp` (`src/d_arithmetic.c`) pick the scalar
+    /// routine too. Lowered to that `fcmp ogt` and `select`: Pd's value for a NaN and a signed zero, with no libm call
+    /// on any target (the M4F has no min / max instruction, so `llvm.maxnum.f32` is newlib's `fmaxf` there). No
+    /// fast-math flag in libpd mode. The fourth field is pdlang mode's `minmax-nm` deviation: `nnan nsz` on the
+    /// compare and the select, so LLVM may pick the target's own min / max instruction (Cortex-M7 `vmaxnm`); it then
+    /// differs from Pd only for a NaN or a signed zero. The fifth: the right operand, a `BinRight::Signal`, is the
+    /// value cell of the floats sent to a right inlet with no signal connection (the message-driven `sig~` the
+    /// front end puts there, [`resolve::PD_SCALAR_RIGHT_TAG`](super::resolve::PD_SCALAR_RIGHT_TAG)), so it takes the
+    /// scalar order.
+    PdMax(MemoKey, Rc<Signal>, BinRight, bool, bool),
     /// libpd / pdlang mode: a vanilla `min~`, as [`Signal::PdMax`] with `fcmp olt` (`min_perf8` / `scalarmin_perf8`):
-    /// two signals `r < l ? r : l`, a scalar right operand `l < k ? l : k`. The last field is `minmax-nm`, as `PdMax`'s.
-    PdMin(MemoKey, Rc<Signal>, BinRight, bool),
+    /// two signals `r < l ? r : l`, a scalar right operand `l < k ? l : k`. The last two fields are `PdMax`'s.
+    PdMin(MemoKey, Rc<Signal>, BinRight, bool, bool),
     /// A `pow~` node.
     /// `(source node index, left signal = the base, right operand = the exponent)`: the same operand shape as `Max` / `Min`
     /// (left inlet 0 a signal; right a scalar `pow~ <k>` argument or a signal on inlet 1). pd2hv's `pow~` is heavy `pow`
@@ -1028,8 +1033,8 @@ impl Signal {
             | Signal::Div(_, l, r)
             | Signal::Max(_, l, r)
             | Signal::Min(_, l, r)
-            | Signal::PdMax(_, l, r, _)
-            | Signal::PdMin(_, l, r, _)
+            | Signal::PdMax(_, l, r, ..)
+            | Signal::PdMin(_, l, r, ..)
             | Signal::Pow(_, l, r)
             | Signal::LogBin(_, l, r, _)
             | Signal::PdPow(_, l, r)
@@ -1122,8 +1127,8 @@ impl Signal {
             Signal::Div(ni, _, _) => *ni,
             Signal::Max(ni, _, _) => *ni,
             Signal::Min(ni, _, _) => *ni,
-            Signal::PdMax(ni, _, _, _) => *ni,
-            Signal::PdMin(ni, _, _, _) => *ni,
+            Signal::PdMax(ni, ..) => *ni,
+            Signal::PdMin(ni, ..) => *ni,
             Signal::Pow(ni, _, _) => *ni,
             Signal::LogBin(ni, _, _, _) => *ni,
             Signal::PdPow(ni, _, _) => *ni,

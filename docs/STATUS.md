@@ -319,6 +319,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Cyclone `asin~` `acos~` `acosh~` `atanh~` map NaN / ±inf to 0; the other trig ops pass ±inf through | PASS |
 | A control-only inlet of a cyclone comparison becomes a `var` (pd2hv) | PASS |
 | A comparison or `-~` `/~` `max~` `min~` with an argument and messages into its right inlet: an `fc` var initialised to the argument | PASS |
+| The pd modes: `max~` / `min~` with messages and no signal on the right inlet take Pd's scalar order `l > k ? l : k` | PASS |
 | Host message input queued at hvcc's timestamp, after the loadbang, in send order | PASS |
 | MIDI input libs/pd quirks: channel filter, `pgmin` + 1, channel outlet `max 1` | PASS |
 | Host output: an extern `@hv_param` send reaches the host hook, then in-patch receivers | PASS |

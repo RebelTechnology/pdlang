@@ -741,12 +741,12 @@ fn every_variant() -> Vec<(Signal, MemoKey, Vec<usize>)> {
             vec![51_001, 51_003],
         ),
         (
-            Signal::PdMax(n(52), bs(52_001), sig_r(52_002), false),
+            Signal::PdMax(n(52), bs(52_001), sig_r(52_002), false, true),
             n(52),
             vec![52_001, 52_002],
         ),
         (
-            Signal::PdMin(n(53), bs(53_001), BinRight::Scalar(-0.0), true),
+            Signal::PdMin(n(53), bs(53_001), BinRight::Scalar(-0.0), true, false),
             n(53),
             vec![53_001],
         ),
