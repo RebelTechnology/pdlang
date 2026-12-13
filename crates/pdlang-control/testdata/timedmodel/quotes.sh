@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regenerates hvcc_C_quotes.txt beside this script: verbatim file:line quotes of every
-# hvcc source rule harness/control_timed_model.py models,
+# hvcc source rule the timed-control model models,
 # plus excerpts of the C hvcc generated for test-loadbang / test-metro (from a scratch
 # build dir given as $1, e.g. $SCRATCH_DIR/tm/run1, produced by
 # `control_timed_model.py --hvcc --scratch DIR`). Read-only on the hvcc checkout.
@@ -26,7 +26,7 @@ P="$H/hvcc/interpreters/pd2hv"
 C="$H/hvcc/core/hv2ir"
 T="$H/tests"
 {
-echo "hvcc sources quoted by harness/control_timed_model.py (cycle 44, w2-timedmodel)."
+echo "hvcc sources quoted by the timed-control model."
 echo "Checkout: \$PDLANG_HVCC_SRC  (git $(git -C "$H" rev-parse --short HEAD 2>/dev/null || echo '?'))"
 echo
 echo "##### 1. the libs/pd abstractions of the six timed targets"

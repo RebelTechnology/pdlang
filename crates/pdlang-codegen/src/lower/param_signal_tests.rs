@@ -1,5 +1,4 @@
-//! The run-time queue drives the signal graph through state cells
-//! (`844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt` [S1]-[S4] [Q2]).
+//! The run-time queue drives the signal graph through state cells.
 use super::*;
 
 fn ir(pd: &str) -> String {
@@ -49,7 +48,7 @@ fn mtof_on_a_parameter_calls_libm_powf_nobuiltin() {
     assert!(s.contains("call float @powf(") && s.contains("nobuiltin"));
     assert!(
         !s.contains("llvm.pow"),
-        "no LLVM pow intrinsic (D-OP1: the libm call)"
+        "no LLVM pow intrinsic (the libm call)"
     );
 }
 

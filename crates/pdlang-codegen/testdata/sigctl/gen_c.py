@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate hvcc_gen_C.txt: the lines of the C hvcc GENERATES for the
 target vectors test-inlet and test-threshold (hvcc run through
-harness/control_vectors.run_hvcc).
+`run_hvcc` of harness/control_vectors.py).
 
 Usage (from the worktree root, inside the pinned container):
   python3 crates/pdlang-codegen/testdata/sigctl/gen_c.py <scratch_dir> > crates/pdlang-codegen/testdata/sigctl/hvcc_gen_C.txt
@@ -37,7 +37,7 @@ def functions(lines):
 
 def main() -> int:
     scratch = Path(sys.argv[1])
-    print("# hvcc GENERATED C for the cycle-53 target vectors (snapshot~, inlet~, threshold~) (gen_c.py); hvcc root:",
+    print("# hvcc GENERATED C for the target vectors (snapshot~, inlet~, threshold~) (gen_c.py); hvcc root:",
           cv.HVCC_ROOT)
     for pd in PATCHES:
         hv = cv.run_hvcc(pd, scratch / pd.stem)

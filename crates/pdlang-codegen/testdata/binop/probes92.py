@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """probes92.py -- probes for `+~` and `*~`.
 
-Batch 1's 20 + 20 forms (harness/forms/forms.py, harness/forms/probes/f70_add*.pd / f70_mul*.pd) are re-run by sweep.py --patches
+Batch 1's 20 + 20 forms (`+~` / `*~`) are re-run by sweep.py --patches
 (run_batch1_92.sh). This script adds shapes batch 1 did not have, each with an expected signal written from the quoted hvcc code
 (hvcc_quotes92.txt BNxx, forms19's f32 kernels, the var / message timing BN10 BN13 BN14) and checked against hvcc native (gcc) AND
 hvcc emcc BEFORE any pdlang run (phase A); then pdlang through harness/sweep.py --patches (phase B: native mul/ctx, wasm mul/ctx vs

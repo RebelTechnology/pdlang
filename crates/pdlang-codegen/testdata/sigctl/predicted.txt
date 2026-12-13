@@ -1,4 +1,4 @@
-# Cycle 53 (w1-sigctl) — PREDICTED effect, committed BEFORE any compare-bin / rc scan.
+# The signal -> control lowering — PREDICTED effect, committed BEFORE any compare-bin / rc scan.
 #
 # Every changed code path is gated on a signal -> control class (`snapshot~` / `threshold~`) being an
 # object of the patch (or, in the front end, of the file text being parsed):
@@ -16,8 +16,8 @@
 #
 # harness/corpus.txt          : no row (and no abstraction a row loads) holds snapshot~ / threshold~ /
 #                               inlet~ (grep) -> 0 emitted bytes change, 0 emit errors.
-# harness/corpus-negative.txt : same -> 0 changes.
-# harness/corpus-errors.txt   : no row holds those classes -> every row identical (rc 15, same text).
+# the negative corpus         : same -> 0 changes.
+# the error corpus            : no row holds those classes -> every row identical (rc 15, same text).
 #                               No row is retired. NEW rows r53_01..r53_07 (new refusal shapes) are added.
 # hvcc tests/pd/** rc scan (render-emit-mul + render-emit-ctx):
 #   EXACTLY 4 changes, all 15 -> 0:

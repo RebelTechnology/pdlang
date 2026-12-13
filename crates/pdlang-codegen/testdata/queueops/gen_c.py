@@ -51,7 +51,7 @@ def c_fun(text: str, head: str) -> list:
 
 def main() -> int:
     SCR.mkdir(parents=True, exist_ok=True)
-    print("# hvcc's own generated C for the cycle-60 targets (gen_c.py; do not edit by hand)")
+    print("# hvcc's own generated C for the queue-operator targets (gen_c.py; do not edit by hand)")
     print(f"# hvcc: {cv.HVCC_PY}")
     cpps = {}
     for name, pd in TARGETS:

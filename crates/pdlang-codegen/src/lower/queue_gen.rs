@@ -2278,8 +2278,8 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let f64t = llctx.f64_type();
         match s {
             QStmt::SetInc { cell, f } => {
-                // sPhasor_k_updateFrequency HV_SIMD_NONE (quotes 844c83ab:harness/testdata/paramsig-cycle59/hvcc_quotes.txt
-                // [S3]): step.s = (hv_int32_t)(f * (HV_PHASOR_2_32 / r)), r = the run-time sr
+                // sPhasor_k_updateFrequency HV_SIMD_NONE:
+                // step.s = (hv_int32_t)(f * (HV_PHASOR_2_32 / r)), r = the run-time sr
                 // (double), the product in double, C truncation (fptosi, as the static
                 // `freq_to_inc`); inc = step.s; the phase is kept.
                 let x = self.v(f, loc);
@@ -2908,7 +2908,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
         let i32t = llctx.i32_type();
         let f32t = llctx.f32_type();
         match s {
-            // sLine_onMessage HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [L4]) on the four
+            // sLine_onMessage HV_SIMD_NONE on the four
             // cells n (i32) x m t of a queue-driven line~.
             QStmt::LineSet { cell, v, ms } => {
                 let w = self.lay.cw(*cell as usize);
@@ -3201,7 +3201,7 @@ impl<'a, 'ctx> QGen<'a, 'ctx> {
     }
 
     /// `(int) hv_millisecondsToSamples(ms)` = `(hv_uint32_t)(hv_max_f(0.0f, ms) * sampleRate /
-    /// 1000.0)` with the run-time double sr (quotes 844c83ab:harness/testdata/fire1-cycle63/hvcc_quotes.txt [D3]), the QStmt::SetMs run-time arm.
+    /// 1000.0)` with the run-time double sr, the QStmt::SetMs run-time arm.
     /// The sample rate (f64) from the layout's two `sr64` words.
     fn ld_sr(&self, nm: &str) -> FloatValue<'ctx> {
         let b = self.builder;

@@ -33,7 +33,7 @@ h07_env hb=37 events=[]
 h08_threshold hb=64 events=[]
   Pd        ch0: 512:1
   Pd        ch1: 448:1
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 512:1  snr(pd,pdlang)=inf
   libpd     ch1: 448:1  snr(pd,pdlang)=inf
   pdlang    ch0: 512:1  snr(pd,pdlang)=inf
@@ -41,7 +41,7 @@ h08_threshold hb=64 events=[]
 h08_threshold hb=512 events=[]
   Pd        ch0: 512:1
   Pd        ch1: 448:1
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 512:1  snr(pd,pdlang)=inf
   libpd     ch1: 448:1  snr(pd,pdlang)=inf
   pdlang    ch0: 512:1  snr(pd,pdlang)=inf
@@ -49,7 +49,7 @@ h08_threshold hb=512 events=[]
 h08_threshold hb=32 events=[]
   Pd        ch0: 512:1
   Pd        ch1: 448:1
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 512:1  snr(pd,pdlang)=inf
   libpd     ch1: 448:1  snr(pd,pdlang)=inf
   pdlang    ch0: 512:1  snr(pd,pdlang)=inf
@@ -57,7 +57,7 @@ h08_threshold hb=32 events=[]
 h08_threshold hb=37 events=[]
   Pd        ch0: 512:1
   Pd        ch1: 448:1
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 4): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 512:1  snr(pd,pdlang)=inf
   libpd     ch1: 448:1  snr(pd,pdlang)=inf
   pdlang    ch0: 512:1  snr(pd,pdlang)=inf
@@ -1137,7 +1137,7 @@ e3_thr_dead hb=64 events=[]
   Pd        print: @3200 hi: bang
   Pd        print: @3520 lo: bang
   Pd        print: @3840 hi: bang
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 64:1, 384:0, 640:1, 960:0, 1280:1, 1600:0, 1920:1, 2240:0  snr(pd,pdlang)=inf
   libpd     ch1: 0:1, 1:0.999228, 2:0.996916, 3:0.993067, 4:0.987688, 5:0.980785, 6:0.972369, 7:0.962454  snr(pd,pdlang)=inf
   libpd     print: @63.984 hi: bang
@@ -1184,7 +1184,7 @@ e3_thr_dead hb=512 events=[]
   Pd        print: @3200 hi: bang
   Pd        print: @3520 lo: bang
   Pd        print: @3840 hi: bang
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 64:1, 384:0, 640:1, 960:0, 1280:1, 1600:0, 1920:1, 2240:0  snr(pd,pdlang)=inf
   libpd     ch1: 0:1, 1:0.999228, 2:0.996916, 3:0.993067, 4:0.987688, 5:0.980785, 6:0.972369, 7:0.962454  snr(pd,pdlang)=inf
   libpd     print: @63.984 hi: bang
@@ -1231,7 +1231,7 @@ e3_thr_dead hb=32 events=[]
   Pd        print: @3200 hi: bang
   Pd        print: @3520 lo: bang
   Pd        print: @3840 hi: bang
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 64:1, 384:0, 640:1, 960:0, 1280:1, 1600:0, 1920:1, 2240:0  snr(pd,pdlang)=inf
   libpd     ch1: 0:1, 1:0.999228, 2:0.996916, 3:0.993067, 4:0.987688, 5:0.980785, 6:0.972369, 7:0.962454  snr(pd,pdlang)=inf
   libpd     print: @63.984 hi: bang
@@ -1278,7 +1278,7 @@ e3_thr_dead hb=37 events=[]
   Pd        print: @3200 hi: bang
   Pd        print: @3520 lo: bang
   Pd        print: @3840 hi: bang
-  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events (cycle 53)
+  hvcc      ERROR RuntimeError: pdlang ctx emit rc=15: GRAPH LOWERING FAILED: control: `threshold~` (node 1): a `threshold~` output that reaches anything but `print` (directly or through a `bng`): its bangs are run-time signal events
   libpd     ch0: 64:1, 384:0, 640:1, 960:0, 1280:1, 1600:0, 1920:1, 2240:0  snr(pd,pdlang)=inf
   libpd     ch1: 0:1, 1:0.999228, 2:0.996916, 3:0.993067, 4:0.987688, 5:0.980785, 6:0.972369, 7:0.962454  snr(pd,pdlang)=inf
   libpd     print: @63.984 hi: bang

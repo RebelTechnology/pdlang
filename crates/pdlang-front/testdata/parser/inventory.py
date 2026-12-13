@@ -14,8 +14,10 @@ The file sets:
   hvcc-tests       <hvcc>/tests/pd/**/*.pd
   corpus           every patch harness/corpus.txt references (incl. `=>` variants and
                    the @anchors strings, extracted with sweep.py's own extractor)
-  corpus-errors    the same for harness/corpus-errors.txt
-  corpus-negative  the same for harness/corpus-negative.txt
+  corpus-errors    the same for the error corpus `corpus-errors.txt` beside corpus.txt
+  corpus-negative  the same for the negative corpus `corpus-negative.txt` beside corpus.txt
+                   (the tree holds neither, so this script does not run on it as is; the
+                   committed outputs are a record of the corpus it last read)
   hvcc-libs        <hvcc>/hvcc/interpreters/pd2hv/libs/**/*.pd (hvcc's own abstraction
                    library: the files an abstraction-loading parser must also read)
   owl              --owl-dir (a scratch snapshot of the OwlProgram / owl-patches .pd

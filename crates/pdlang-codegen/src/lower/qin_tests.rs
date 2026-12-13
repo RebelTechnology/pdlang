@@ -1,6 +1,6 @@
 //! The signal-graph side of `adc~` beside a control `env~` / a `metro`-driven `lop~` and of an IEM value
 //! GUI with a receive name on the run-time queue path. The control-plan side is `control::qin_tests`. Probes:
-//! `844c83ab:harness/testdata/qin-cycle100/probes/q100*.pd` (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
+//! `tests/patches/hvfpar/hvfpar-q100*.pd` (rows `hvfpar-q100*-hvcc` of `tests/cases/hvfpar.mk`).
 
 use super::*;
 

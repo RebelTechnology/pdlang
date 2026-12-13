@@ -197,7 +197,7 @@ ROWS = [
 def main() -> int:
     for stem, text in ABS.items():
         (HERE / f"{stem}.pd").write_text(text)
-    pred = ["# cycle 85 w1-init: the predicted traces (written by gen85.py from ../hvcc_quotes85.txt before any run)",
+    pred = ["# The predicted traces (written by gen85.py from ../hvcc_quotes85.txt before any run)",
             ""]
     for stem, text, gold, kind, why in ROWS:
         (HERE / f"{stem}.pd").write_text(text)

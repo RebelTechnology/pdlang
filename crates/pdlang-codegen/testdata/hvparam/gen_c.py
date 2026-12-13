@@ -70,7 +70,7 @@ def c_fun(text: str, head: str) -> list:
 
 def main() -> int:
     SCR.mkdir(parents=True, exist_ok=True)
-    print("# hvcc's own result on the cycle-58 targets + probes (gen_c.py; do not edit by hand)")
+    print("# hvcc's own result on the hvparam targets + probes (gen_c.py; do not edit by hand)")
     print(f"# hvcc: {cv.HVCC_PY}  tests: {cv.TESTS}")
     for name, pd in TARGETS:
         print(f"\n==== {name}: {pd}")

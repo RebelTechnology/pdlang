@@ -1,4 +1,4 @@
-# h94e (cycle 94, B102): a host message at the SAME timestamp as an in-patch `del` output; the host message is queued FIRST.
+# h94e: a host message at the SAME timestamp as an in-patch `del` output; the host message is queued FIRST.
 # The constructor queues the init message (ts 0, HA04). The host's `tick 9`, sent with delay 2 ms, gets ts 0 + 96 (48 kHz) and is
 # moved onto mq at the START of the first process() (HR17), BEFORE the init message runs. Then the init message runs, loadbang
 # starts `del 2` and the del's node (ts 96) goes into mq AFTER the host node of the same ts (FIFO on ties, HR18, HA03). So the host

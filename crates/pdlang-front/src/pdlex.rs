@@ -1475,9 +1475,7 @@ mod tests {
             }
         }
         let mut s: Vec<String> = Vec::new();
-        s.push(
-            "# pdlex corpus driver (cycle 45) -- tokenizer proof + differential vs pdparse".into(),
-        );
+        s.push("# pdlex corpus driver -- tokenizer proof + differential vs pdparse".into());
         s.push(format!("manifest: {}", manifest.display()));
         s.push(format!(
             "lex: files={} records={} tokens={} (semis={}) panics={} py_lex_mismatch={} missing={}",

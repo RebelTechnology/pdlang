@@ -1,4 +1,4 @@
-# predicted.txt — cycle 54 (w1-midiin), written and committed BEFORE any compare-bin / rc scan.
+# predicted.txt — the MIDI input lowering, written and committed BEFORE any compare-bin / rc scan.
 #
 # The change: the MIDI input objects (notein ctlin bendin pgmin touchin polytouchin midiin midirealtimein)
 # become lowered classes; a patch holding one, whose control part is decoupled from the signal graph, is
@@ -6,10 +6,10 @@
 # verbatim; its `r __hv_<x>in` receives become HOST receivers addressed by hvcc's hash through a new ctx
 # entry point `pdlang_send_message` (emitted ONLY in such a patch). Nothing else changes path, IR or text.
 #
-# Grep evidence (run before the change): no file referenced by harness/corpus.txt, harness/corpus-errors.txt
-# or harness/corpus-negative.txt contains a MIDI input object or an `__hv_<x>in` name (0 / 0 / 0 files).
+# Grep evidence (run before the change): no file referenced by harness/corpus.txt or the negative and error corpora of the time
+# contains a MIDI input object or an `__hv_<x>in` name (0 / 0 / 0 files).
 #
-# 1. compare-bin vs a debug build of master 3ed8c2d (worktree creation):
+# 1. compare-bin vs a debug build of the base tree:
 #    corpus.txt            : 0 differing (no row has a MIDI input object)
 #    corpus-negative.txt   : 0 differing
 #    corpus-errors.txt (master's version): 0 differing — every row is still refused with the same text
@@ -19,12 +19,12 @@
 #      test-bendin, test-bendin-channel, test-ctlin, test-ctlin-controller, test-ctlin-controller-channel,
 #      test-midiin, test-notein, test-notein-channel, test-pgmin, test-pgmin-channel, test-polytouchin,
 #      test-polytouchin-channel, test-touchin, test-touchin-channel.
-#    (render-emit-mul: the render ABI has no host input, so the host receivers never fire there — D102's
+#    (render-emit-mul: the render ABI has no host input, so the host receivers never fire there — the
 #    reading for an un-driven receive — and the patch compiles.)
 #    tests/pd/midi_out/** (14 files with notein / ctlin / ... -> noteout / ctlout / ...): NO rc change —
 #    the MIDI output objects stay unlowered (still rc 15; the diagnostic text may name the run-time queue's
 #    refusal of `noteout`, these files are in no corpus list).
 #    Every other hvcc tests/pd/** file: no rc change.
 # 3. sweep-err: every existing row unchanged; new rows only for new refusal shapes.
-# 4. ctlvec-pdlang: unchanged, bad = 0 (no control vector holds a MIDI input object; D102 host-less rows
+# 4. ctlvec-pdlang: unchanged, bad = 0 (no control vector holds a MIDI input object; the host-less rows
 #    untouched).

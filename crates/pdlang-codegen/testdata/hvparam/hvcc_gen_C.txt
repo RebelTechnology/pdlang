@@ -1,4 +1,4 @@
-# hvcc's own result on the cycle-58 targets + probes (gen_c.py; do not edit by hand)
+# hvcc's own result on the hvparam targets + probes (gen_c.py; do not edit by hand)
 # hvcc: /opt/hvcc-venv/bin/python  tests: $PDLANG_HVCC_SRC/tests
 
 ==== test-extern_names_capitals: $PDLANG_HVCC_SRC/tests/pd/control/test-extern_names_capitals.pd

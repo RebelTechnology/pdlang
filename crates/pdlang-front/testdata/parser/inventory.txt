@@ -1,4 +1,5 @@
 # parser inventory (inventory.py; Pd binbuf_text rules)
+# A record of an earlier corpus: the counts are as inventory.py measured them; rows and carrier files that are no longer in the tree or the hvcc checkout are dropped.
 
 sets: hvcc-tests=293 entries, corpus=198 entries, corpus-errors=120 entries, corpus-negative=37 entries, hvcc-libs=142 entries, owl=3 entries
 distinct files: 764   missing referenced files: 0
@@ -68,12 +69,12 @@ width:, f N                                     33               3              
 - abstraction:lib:else: <hvcc>/tests/pd/control/test-gui-send-receive.pd
 - canvas-depth:3: <hvcc>/hvcc/interpreters/pd2hv/libs/pd/poly.pd, <hvcc>/tests/pd/speed/test-00-fire.pd, <hvcc>/tests/pd/speed/test-01-fire.pd
 - declare:-path: <hvcc>/tests/pd/control/test-declare.pd, <hvcc>/tests/pd/control/test-dollar_arg.pd, <hvcc>/tests/pd/control/test-float.pd, <hvcc>/tests/pd/control/test-loadbang.pd, <hvcc>/tests/pd/control/test-route.pd
-- dollar-spelling:UNESCAPED: harness/testdata/clamp-line-probes/herr/e_dollar.pd
+- dollar-spelling:UNESCAPED: (none left)
 - dollar:$0:#X array: <hvcc>/tests/pd/control/test-array.pd
-- dollar:$0:msg: harness/testdata/line-cycle35/herr/h13_dollar0.pd
-- dollar:$0:obj-arg: <hvcc>/hvcc/interpreters/pd2hv/libs/pd/poly.pd, <hvcc>/tests/pd/control/abs/dollar_test.pd, <hvcc>/tests/pd/control/test-array.pd, <hvcc>/tests/pd/control/test-dollar_arg.pd, <hvcc>/tests/pd/control/test-list_store2.pd, <hvcc>/tests/pd/control/test-route.pd, <hvcc>/tests/pd/guerilla/016_delay.pd, harness/testdata/print/herr/e04_print_label_dollar.pd
+- dollar:$0:msg: (none left)
+- dollar:$0:obj-arg: <hvcc>/hvcc/interpreters/pd2hv/libs/pd/poly.pd, <hvcc>/tests/pd/control/abs/dollar_test.pd, <hvcc>/tests/pd/control/test-array.pd, <hvcc>/tests/pd/control/test-dollar_arg.pd, <hvcc>/tests/pd/control/test-list_store2.pd, <hvcc>/tests/pd/control/test-route.pd, <hvcc>/tests/pd/guerilla/016_delay.pd
 - dollar:$N:obj-class: <hvcc>/hvcc/interpreters/pd2hv/libs/pd/poly.pd, <hvcc>/tests/pd/control/abs/abs_float.pd
-- esc:\;: <hvcc>/tests/pd/control/test-gui-send-receive.pd, <hvcc>/tests/pd/control/test-msg_remote_args.pd, <hvcc>/tests/pd/control/test-remote-msg.pd, <hvcc>/tests/pd/control_expr/test-multi-line.pd, <hvcc>/tests/pd/control_expr/test-sin-asin-sinh-asinh.pd, <hvcc>/tests/pd/signal_cyclone/test-sinx-asin-sinh-asinh.pd, <hvcc>/tests/pd/signal_expr/test-multi-line.pd, <hvcc>/tests/pd/signal_expr/test-sin-asin-sinh-asinh.pd, harness/testdata/ctlmsg/herr/e02_remote_from_outlet1.pd, harness/testdata/ctlmsg/herr/e05_remote_in_subpatch.pd
+- esc:\;: <hvcc>/tests/pd/control/test-gui-send-receive.pd, <hvcc>/tests/pd/control/test-msg_remote_args.pd, <hvcc>/tests/pd/control/test-remote-msg.pd, <hvcc>/tests/pd/control_expr/test-multi-line.pd, <hvcc>/tests/pd/control_expr/test-sin-asin-sinh-asinh.pd, <hvcc>/tests/pd/signal_cyclone/test-sinx-asin-sinh-asinh.pd, <hvcc>/tests/pd/signal_expr/test-multi-line.pd, <hvcc>/tests/pd/signal_expr/test-sin-asin-sinh-asinh.pd
 - esc:\space: <hvcc>/tests/pd/control/test-extern_table.pd, <hvcc>/tests/pd/control/test-tabwrite_hv_table.pd
 - file:crlf: <hvcc>/tests/pd/guerilla/016-osc.pd, <hvcc>/tests/pd/guerilla/016_delay.pd
 - rec:#A: <hvcc>/tests/pd/control/test-array.pd, <hvcc>/tests/pd/control/test-array_long.pd, <hvcc>/tests/pd/control/test-tabread.pd, <hvcc>/tests/pd/control/test-tabread_no_args.pd, <hvcc>/tests/pd/guerilla/016_main_perfomance_tst.pd, <hvcc>/tests/pd/guerilla/parts/tablestuff.pd
@@ -84,8 +85,8 @@ width:, f N                                     33               3              
 - rec:#X floatatom: <hvcc>/tests/pd/control/test-float.pd, <hvcc>/tests/pd/control/test-gui-send-receive.pd, <hvcc>/tests/pd/control/test-gui.pd, <hvcc>/tests/pd/control_expr/test-isnan.pd, <hvcc>/tests/pd/guerilla/016-osc.pd, <hvcc>/tests/pd/guerilla/016_main_perfomance_tst.pd
 - rec:#X symbolatom: <hvcc>/tests/pd/control/test-gui-send-receive.pd, <hvcc>/tests/pd/control/test-gui.pd
 - restore:graph: <hvcc>/tests/pd/control/test-array.pd, <hvcc>/tests/pd/control/test-array_long.pd, <hvcc>/tests/pd/control/test-extern_table.pd, <hvcc>/tests/pd/control/test-tabread.pd, <hvcc>/tests/pd/control/test-tabread_no_args.pd, <hvcc>/tests/pd/control/test-tabwrite.pd, <hvcc>/tests/pd/control/test-tabwrite_hv_table.pd, <hvcc>/tests/pd/guerilla/016_main_perfomance_tst.pd, <hvcc>/tests/pd/guerilla/parts/tablestuff.pd
-- restore:pd: <hvcc>/hvcc/interpreters/pd2hv/libs/pd/biquad~.pd, <hvcc>/hvcc/interpreters/pd2hv/libs/pd/lop~.pd, <hvcc>/hvcc/interpreters/pd2hv/libs/pd/poly.pd, <hvcc>/tests/pd/control/test-inlet.pd, <hvcc>/tests/pd/control/test-send_receive.pd, <hvcc>/tests/pd/control/test-subpatch.pd, <hvcc>/tests/pd/guerilla/016_main_perfomance_tst.pd, <hvcc>/tests/pd/speed/test-00-fire.pd, <hvcc>/tests/pd/speed/test-01-fire.pd, <hvcc>/tests/pd/speed/test-02-fire.pd, harness/testdata/ctlmsg/herr/e05_remote_in_subpatch.pd
-- sym:inf/nan-text: harness/testdata/ctlbinop/herr/e06_b34_sig_inf.pd, harness/testdata/ctlbinop/herr/e07_b34_osc_nan.pd, harness/testdata/ctlbinop/herr/e08_b34_mul_neginf.pd, harness/testdata/ctlbinop/herr/e09_b34_lop_inf.pd, harness/testdata/ctlbinop/herr/e10_b34_ctl_plus_NaN.pd, harness/testdata/ctlbinop/herr/e11_b34_clip_Infinity.pd, harness/testdata/ctlvalue-cycle43/herr/e12_sel_nonfinite_case.pd
+- restore:pd: <hvcc>/hvcc/interpreters/pd2hv/libs/pd/biquad~.pd, <hvcc>/hvcc/interpreters/pd2hv/libs/pd/lop~.pd, <hvcc>/hvcc/interpreters/pd2hv/libs/pd/poly.pd, <hvcc>/tests/pd/control/test-inlet.pd, <hvcc>/tests/pd/control/test-send_receive.pd, <hvcc>/tests/pd/control/test-subpatch.pd, <hvcc>/tests/pd/guerilla/016_main_perfomance_tst.pd, <hvcc>/tests/pd/speed/test-00-fire.pd, <hvcc>/tests/pd/speed/test-01-fire.pd, <hvcc>/tests/pd/speed/test-02-fire.pd
+- sym:inf/nan-text: (none left)
 
 ## abstraction classes referenced (resolved by hvcc's search order)
     404  lib:pd/print

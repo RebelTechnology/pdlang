@@ -2292,7 +2292,7 @@ pub(super) fn hv_q_unlink<'ctx>(
     b.build_call(f, &[base.into(), k.into()], "").unwrap();
 }
 
-/// `pdlang_env_init<k>(base)`: sEnv_init HV_SIMD_NONE (quotes 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E5]): n = 0;
+/// `pdlang_env_init<k>(base)`: sEnv_init HV_SIMD_NONE: n = 0;
 /// w_i = 0.5f * (1.0f - cosf((float)(2.0 * M_PI * i) / (float)(window - 1))) summed in float in index order,
 /// then w_i /= sum. `cosf` is the target libm's (nobuiltin), so each target matches its own oracle.
 fn build_env_init<'ctx>(
@@ -3749,7 +3749,7 @@ fn build_print_kernel<'ctx>(
     f
 }
 
-/// `pdlang_qsnap<k>(base, x, ts)`: __hv_sample_f HV_SIMD_NONE (quotes 5d0d5ee1:harness/testdata/fm3-cycle67/hvcc_quotes.txt [S2]): if
+/// `pdlang_qsnap<k>(base, x, ts)`: __hv_sample_f HV_SIMD_NONE: if
 /// the snapshot~'s armed cell is set, clear it and queue ONE float `x` (this sample's input) for its target at `ts`
 /// (= this sample + 1) with the next insertion number (equal-ts FIFO, [M1]) -- the same queue insertion as the env~
 /// kernel and `pdlang_q_push`. A snapshot~ holds at most one pending message (its capacity is reserved).
@@ -3902,8 +3902,8 @@ fn build_snap_kernel<'ctx>(
     f
 }
 
-/// `pdlang_env<k>(base, x, ts)`, sEnv_process HV_SIMD_NONE for ONE frame (quotes
-/// 844c83ab:harness/testdata/fire2-cycle64/hvcc_quotes.txt [E7] [E6]): buffer[n] = x * x; n += 1; at n >= window: sum = 0.0f; sum += h[i] * buffer[i]
+/// `pdlang_env<k>(base, x, ts)`, sEnv_process HV_SIMD_NONE for ONE frame:
+/// buffer[n] = x * x; n += 1; at n >= window: sum = 0.0f; sum += h[i] * buffer[i]
 /// for i in index order (fmul then fadd, no contraction); dB = 4.342944819032518f * logf(sum) + 100.0f (target
 /// libm `logf`, nobuiltin), max(dB, 0) (`rms < 0.0f ? 0.0f : rms`); the message is queued as this env~'s
 /// target with timestamp `ts` (= the block start + 1, [Q1]) and the next insertion number (FIFO), exactly like
