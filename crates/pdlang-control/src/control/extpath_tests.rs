@@ -211,12 +211,16 @@ fn a_descriptor_that_fails_validation_names_the_file_the_class_and_the_key() {
         e
     );
     // a class the lowering cannot build
-    let clocked = loop_as("p287clock~").replace("clocks             0", "clocks             2");
+    let clocked = loop_as("p287clock~")
+        .replace("clocks             0", "clocks             2")
+        .replace("outlets            s s", "outlets            s c:bang");
     let d = dir_with("clocked", &[("p287clock~.desc", &clocked)]);
     let e =
         ExtClass::load_ext_path(std::slice::from_ref(&d), &["p287clock~"]).expect_err("refused");
     assert!(
-        e.contains("p287clock~.desc: the C external `p287clock~` has a clock"),
+        e.contains(
+            "p287clock~.desc: the C external `p287clock~` has a clock, a signal outlet and a message outlet"
+        ),
         "{}",
         e
     );
