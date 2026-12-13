@@ -256,6 +256,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | Signal lets ranked by x per canvas and flattened as pass-throughs (nested, fan-in, fan-out) | PASS |
 | Sub-patch `inlet~` (libpd / pdlang): a float is its constant (also from inside), other messages leave outlet 1; empty `outlet~` 0 | PASS |
 | Sub-patch `inlet~` (libpd / pdlang): a source that may send a float or another message while its right outlet is connected | refused |
+| `outlet~` of a reblocked canvas below one tick (libpd / pdlang): adds into Pd's zeroed buffer, a -0 leaves as +0 | PASS |
 | Delay lines inside a signal sub-patch run in hvcc's per-graph signal order (leaves in dict order, nested graphs) | PASS |
 | `$0` delay-line names inside an abstraction: one line per instance | PASS |
 | `snapshot~` reads the sample of its last message, output stamped one sample later | PASS |

@@ -570,9 +570,10 @@ pub(in crate::lower) fn is_region_block(n: &pdparse::Node) -> bool {
 
 /// The block size `N` of a `block~ N` that runs its canvas `64 / N` times a tick: a power of two below 64, overlap 1,
 /// no resampling, no offset. Pd hands such a canvas the parent's 64 samples in pieces of `N` with no delay (`inlet~`
-/// and `outlet~` of a canvas whose block is a divisor of the parent's pass the samples straight through, measured at 1,
+/// and `outlet~` of a canvas whose block is a divisor of the parent's pass the values straight through, measured at 1,
 /// 2, 4, 8, 16 and 32 in `docs/DESIGN-block-unit.md` "BT5b4d"), so the canvas lowers as a plain sub-patch whose
-/// delay lines see the smaller block ([`sub_tick_of_canvas`]).
+/// delay lines see the smaller block ([`sub_tick_of_canvas`]). Its `outlet~` adds into a zeroed buffer, so the parent
+/// reads `+0 + x` and a -0 leaves as +0 ([`nest::reblocks_below_tick`]).
 pub(in crate::lower) fn sub_tick_n(n: &pdparse::Node) -> Option<usize> {
     if n.kind != NodeKind::Object || n.name != "block~" || n.args.is_empty() || n.args.len() > 4 {
         return None;
