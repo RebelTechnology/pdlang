@@ -109,7 +109,7 @@ an automated harness.
    the matrix's object set still bounds scope.
 4. **Which Pd version** is the reference? Pin one (e.g. the current stable `pd`
    release matched to libpd's `pure-data` submodule tag) and record it in
-   `TOOLCHAIN.md`, re-checked each hardening cycle.
+   `TOOLCHAIN.md`, re-checked whenever Pd or libpd is updated.
 5. **`fexpr~`/feedback and `expr~`** (the expression objects) especially want Pd validation, since
    their numeric behaviour is subtle and hvcc's expr codegen is a separate
    implementation from Pd's `expr` external.
