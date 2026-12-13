@@ -4,7 +4,9 @@
 //! unflagged (Pd's value for a NaN and a signed zero, bit for bit); hvcc mode keeps `llvm.maxnum` / `llvm.minnum`
 //! with no flag. A `clip~` with constant bounds in order compares its lower bound with the upper select instead, on
 //! every target with a float min / max instruction (`compile::has_float_min_max`); on the Cortex-M4F, which has none,
-//! it is libpd mode's unflagged form. The gated rows against libpd are the compliance suite's `tests/cases/maxnm.mk`.
+//! it is libpd mode's unflagged form. A `max~` / `min~` whose right inlet takes messages and no signal takes Pd's
+//! scalar order on every route. The gated rows against libpd are the compliance suite's `tests/cases/maxnm.mk` and
+//! `tests/cases/maxmsg.mk`.
 
 use crate::compile::{self, Target};
 use crate::lower::pdosc_tests::ir;
