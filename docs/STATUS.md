@@ -4,7 +4,7 @@ An at-a-glance map of how much of hvcc's Pd object surface (`core/hv2ir/HLang*.p
 covers, per object. A change that moves an object's status edits its row in the same commit
 (protocol at the end). Evidence and commentary do not go here.
 
-Last updated: 2026-12-12
+Last updated: 2026-12-13
 
 ## Legend
 
@@ -82,7 +82,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `clip~` | clamp | subset | inf | inf |
 | `wrap~` | fractional part | subset | inf | inf |
 | `abs~` `exp~` `sqrt~` `q8_sqrt~` `cos~` | unary math | subset | inf | inf |
-| `rsqrt~` `q8_rsqrt~` | reciprocal square root | subset | inf | inf |
+| `rsqrt~` `q8_rsqrt~` | reciprocal square root (libpd / pdlang mode Pd's double `1./sqrt`, `prsq_*` rows) | subset | inf | inf |
 | `sig~` | constant to signal | subset | inf | inf |
 | `noise~` | white noise | subset | inf | inf |
 | `line~` | ramp generator | subset | inf | inf |
