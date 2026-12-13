@@ -288,7 +288,8 @@ fn pd_float_inlet_list_case(n: &Node, msg: &[QAtom]) -> Option<usize> {
 /// unnamed `nbx`, slider, radio or `knob` a `float 0`, each marked by a comment ([`super::desugar::is_gui_cell`]); a
 /// named or `-fhost-gui`-listed GUI's cell is told apart by its generated receive / send box or the box table. A GUI
 /// has methods (`set`, ...) Pd's `float` class lacks, so [`pd_value_nomethod`]'s left-inlet post is not made for such
-/// a cell. A cell of no known box may be one too.
+/// a cell (an unnamed vanilla GUI's makes its class's own, [`pd_gui_cell_nomethod`]). A cell of no known box may be
+/// one too.
 pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: usize, init: f32) -> bool {
     let Some((o, class)) = origin.get(&node) else {
         return true;
@@ -304,6 +305,135 @@ pub(super) fn pd_value_maybe_gui(p: &Patch, origin: &SynOrigin, node: usize, ini
         || p.nodes
             .iter()
             .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org)
+}
+
+/// The Pd class whose name a vanilla value GUI's posts carry and the selectors it has a method for beside bang,
+/// float, symbol and list, by the class `desugar_gui` records for the GUI's cell: `gatom` (src/g_text.c
+/// `g_text_setup`), `nbx` (src/g_numbox.c `g_numbox_setup`), `hsl` for both sliders (src/g_slider.c
+/// `g_slider_setup`: `vsl` is a creator of the one class) and `hradio` for both radios (src/g_radio.c
+/// `g_radio_setup`). `None` for another GUI: ELSE's `knob` is an external, whose methods are its library's.
+fn pd_gui_methods(gui: &str) -> Option<(&'static str, &'static [&'static str])> {
+    Some(match gui {
+        "floatatom" => ("gatom", &["set", "param"]),
+        "nbx" => (
+            "nbx",
+            &[
+                "click",
+                "motion",
+                "dialog",
+                "loadbang",
+                "set",
+                "size",
+                "delta",
+                "pos",
+                "range",
+                "color",
+                "send",
+                "receive",
+                "label",
+                "label_pos",
+                "label_font",
+                "log",
+                "lin",
+                "init",
+                "log_height",
+                "zoom",
+            ],
+        ),
+        "hsl" | "vsl" => (
+            "hsl",
+            &[
+                "click",
+                "motion",
+                "dialog",
+                "loadbang",
+                "set",
+                "size",
+                "delta",
+                "pos",
+                "range",
+                "color",
+                "send",
+                "receive",
+                "label",
+                "label_pos",
+                "label_font",
+                "log",
+                "lin",
+                "init",
+                "steady",
+                "orientation",
+                "zoom",
+            ],
+        ),
+        "hradio" | "vradio" => (
+            "hradio",
+            &[
+                "click",
+                "dialog",
+                "loadbang",
+                "set",
+                "size",
+                "delta",
+                "pos",
+                "color",
+                "send",
+                "receive",
+                "label",
+                "label_pos",
+                "label_font",
+                "init",
+                "number",
+                "orientation",
+                "zoom",
+                "single_change",
+                "double_change",
+            ],
+        ),
+        _ => return None,
+    })
+}
+
+/// What a message of selector `sel` into the left inlet of the pd-mode value cell `node` (stored value `init` at
+/// creation) does when the cell is an unnamed vanilla value GUI's ([`super::desugar::gui_cell_class`], no
+/// generated receive or send box, not `-fhost-gui`-listed): `Some(Some(Post))`, the GUI class's
+/// `pd_defaultanything` post (`gatom: no method for 'foo'`), for a selector the class has no method for
+/// ([`pd_gui_methods`]; `symbol` too for a class with neither a symbol nor a list method, as `pd_defaultsymbol`
+/// hands it on, src/m_class.c); `Some(Some(Float(0)))` for `symbol` into a `gatom`, whose `gatom_symbol` stores
+/// `atom_getfloat` of the symbol, 0, and outputs it (src/g_text.c); `Some(None)` for a selector another of its
+/// methods takes (`symbol` into an `nbx` included), whose message keeps its refusal; `None` for bang, float, list
+/// and pointer, which take the `float` cell's paths, or another cell, whose `float` / `int` methods hold.
+pub(super) fn pd_gui_cell_nomethod(
+    p: &Patch,
+    origin: &SynOrigin,
+    node: usize,
+    init: f32,
+    sel: &str,
+) -> Option<Option<PdValMeth>> {
+    if matches!(sel, "float" | "list" | "bang" | "pointer") {
+        return None;
+    }
+    let (o, user) = origin.get(&node)?;
+    if !matches!(user.as_str(), "f" | "float") || init != 0.0 {
+        return None;
+    }
+    let cls = super::desugar::gui_cell_class(p, *o)?;
+    let org = o.to_string();
+    let named = super::host::listed_gui_boxes()
+        .iter()
+        .any(|b| b.node == Some(*o))
+        || p.nodes
+            .iter()
+            .any(|m| m.body.len() == 3 && m.body[0] == super::GUI_GEN_TAG && m.body[2] == org);
+    let (pd_class, meths) = pd_gui_methods(cls).filter(|_| !named)?;
+    Some(match (sel, pd_class) {
+        ("symbol", "gatom") => Some(PdValMeth::Float(0.0)),
+        ("symbol", "nbx") => None,
+        (s, _) if meths.contains(&s) => None,
+        (s, _) => Some(PdValMeth::Post(super::prims::pd_nomethod_words(
+            pd_class, s,
+        ))),
+    })
 }
 
 /// Does the build expose only the receives it lists (`--host-receive`, the driver's default rule) and not `nm`, and
@@ -4247,7 +4377,8 @@ impl<'a> QSim<'a> {
             }
             // Pd's `float` / `int` methods beside bang and float: `send` and `float`'s `symbol` (`pd_value_method`);
             // a selector the class or its right inlet has no method for is Pd's post alone (`pd_value_nomethod`),
-            // but in the left inlet of a cell that may be a value GUI's (`pd_value_maybe_gui`).
+            // but in the left inlet of a cell that may be a value GUI's (`pd_value_maybe_gui`). An unnamed vanilla
+            // GUI's cell takes the GUI class's methods instead (`pd_gui_cell_nomethod`): its post, or the refusal.
             if self.p.compat.follows_pd() {
                 let class = self.origin.get(&node).and_then(|(_, o)| pd_value_class(o));
                 if let (Some(class), [QAtom::Sym(sel), rest @ ..]) = (class, msg) {
@@ -4258,6 +4389,16 @@ impl<'a> QSim<'a> {
                         Some(QAtom::Id(_)) => PdValArg::RtSym,
                         Some(QAtom::F(_)) => PdValArg::Num,
                     };
+                    let gui = (inlet == 0)
+                        .then(|| pd_gui_cell_nomethod(self.p, &self.origin, node, init, sel))
+                        .flatten();
+                    match gui {
+                        Some(Some(m)) => {
+                            return self.pd_value_method_q(n, node, c, class, m, out, depth);
+                        }
+                        Some(None) => return Err(cerr(n, QUEUE_VALUE_REFUSAL)),
+                        None => {}
+                    }
                     if inlet == 0 {
                         if let Some(m) = pd_value_method(class, sel, arg) {
                             return self.pd_value_method_q(n, node, c, class, m, out, depth);
@@ -9360,6 +9501,10 @@ impl<'a> QSim<'a> {
 #[cfg(test)]
 #[path = "atomset_tests.rs"]
 mod atomset_tests;
+
+#[cfg(test)]
+#[path = "guisel_tests.rs"]
+mod guisel_tests;
 
 #[cfg(test)]
 #[path = "nbxset_tests.rs"]

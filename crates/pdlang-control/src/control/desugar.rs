@@ -5703,10 +5703,17 @@ fn without_stale_gui_cells(mut p: Patch) -> Patch {
 
 /// Is there a [`GUI_CELL_TAG`] comment for the box `idx` of `p`?
 pub(super) fn is_gui_cell(p: &Patch, idx: usize) -> bool {
+    gui_cell_class(p, idx).is_some()
+}
+
+/// The class of the value GUI (`floatatom`, `nbx`, `hsl`, ...) whose cell is the box `idx` of `p`, as its
+/// [`GUI_CELL_TAG`] comment records it; `None` for a box that is no GUI's cell.
+pub(super) fn gui_cell_class(p: &Patch, idx: usize) -> Option<&str> {
     let org = idx.to_string();
     p.nodes
         .iter()
-        .any(|m| m.body.len() == 3 && m.body[0] == GUI_CELL_TAG && m.body[2] == org)
+        .find(|m| m.body.len() == 3 && m.body[0] == GUI_CELL_TAG && m.body[2] == org)
+        .map(|m| m.body[1].as_str())
 }
 
 /// The value a float GUI whose send name is its receive name (`hsl` `vsl` `nbx` `hradio` `vradio`) holds at creation

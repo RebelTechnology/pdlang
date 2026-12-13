@@ -5,7 +5,8 @@
 //! `foo`) and any message but a float or a one-float list into the right inlet are Pd's posts alone
 //! (`qsim::pd_value_nomethod`, `QSim::pd_pack_cold_q`, src/m_class.c `pd_defaultanything`, src/m_obj.c
 //! `inlet_wrong`). The cell of an unnamed value GUI (`desugar_gui`'s marked `[f]` / `[float 0]`) keeps the queue's
-//! value refusal for a selector in its left inlet. hvcc mode keeps its refusals. The rows of tests/cases/fvalue.mk check
+//! value refusal for a selector in its left inlet that a method of the GUI takes (the GUI class's posts:
+//! `guisel_tests.rs`). hvcc mode keeps its refusals. The rows of tests/cases/fvalue.mk check
 //! the same shapes line by line against libpd.
 use crate::control::*;
 use crate::pdparse::CompatMode;
@@ -344,19 +345,27 @@ fn tbb_gui_patch(src: &str, msg: &str, gui: &str) -> String {
 }
 
 /// The cell `desugar_gui` makes of an unnamed value GUI (a `floatatom`'s `[f]`, an `nbx`'s, slider's or `knob`'s
-/// `[float 0]`) keeps the refusal of a selector in its left inlet: a GUI's methods (`set`, ...) are not Pd's `float`
-/// class's. The queue refuses with its value refusal, the static schedule refuses the symbol message.
+/// `[float 0]`) keeps the refusal of a selector in its left inlet that one of the GUI's methods (`set`, ...) takes,
+/// and a `knob`'s (ELSE's external) of any selector: a GUI's methods are not Pd's `float` class's. The queue refuses
+/// with its value refusal, the static schedule refuses the symbol message.
 #[test]
 fn an_unnamed_gui_cell_keeps_the_refusal() {
+    let knob = "#X obj 0 0 knob 50 0 127 0 0 empty empty #dfdfdf #7c7c7c #000000 1 2;";
     let guis = [
-        "#X floatatom 0 0 5 0 0 0 - - - 0;",
-        "#X obj 0 0 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
-        "#X obj 0 0 hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;",
-        "#X obj 0 0 knob 50 0 127 0 0 empty empty #dfdfdf #7c7c7c #000000 1 2;",
+        ("#X floatatom 0 0 5 0 0 0 - - - 0;", &["set 5"][..]),
+        (
+            "#X obj 0 0 nbx 5 14 -1e+37 1e+37 0 0 empty empty empty 0 -8 0 10 #fcfcfc #000000 #000000 0 256;",
+            &["set 5"],
+        ),
+        (
+            "#X obj 0 0 hsl 128 15 0 127 0 0 empty empty empty -2 -8 0 10 #fcfcfc #000000 #000000 0 1;",
+            &["set 5"],
+        ),
+        (knob, &["set 5", "foo 1"]),
     ];
     for m in PD {
-        for gui in guis {
-            for msg in ["set 5", "foo 1"] {
+        for (gui, msgs) in guis {
+            for &msg in msgs {
                 let p = desugar_gui(&pt(&tbb_gui_patch("r pin", msg, gui), m));
                 let e = build_queue(&p)
                     .map(|_| ())

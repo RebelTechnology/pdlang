@@ -1855,7 +1855,8 @@ impl<'a> Sim<'a> {
     /// message `msg` into the left inlet of the `__var` `node` of a `float` / `int` ([`super::qsim::pd_value_method`]),
     /// or Pd's post for a selector the class (left inlet) has no method for ([`super::qsim::pd_value_nomethod`]; not
     /// for a cell that may be a value GUI's, [`super::qsim::pd_value_maybe_gui`]) or for any message but a float
-    /// into its float inlet (right); `None` for any other message or box.
+    /// into its float inlet (right); an unnamed vanilla GUI's cell takes its GUI class's methods, not `float`'s
+    /// ([`super::qsim::pd_gui_cell_nomethod`]); `None` for any other message or box.
     fn pd_value_method_s(
         &self,
         node: usize,
@@ -1887,8 +1888,13 @@ impl<'a> Sim<'a> {
         let [MAtom::Sym(sel), rest @ ..] = msg else {
             return None;
         };
+        let init = c_float_literal(var.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
+        if let Some(gui) =
+            super::qsim::pd_gui_cell_nomethod(self.patch, &self.syn_origin, node, init, sel)
+        {
+            return gui.map(|m| ((user, class), m));
+        }
         let nomethod = || {
-            let init = c_float_literal(var.args.first().and_then(|a| a.as_num()).unwrap_or(0.0));
             let words = super::qsim::pd_value_nomethod(class, inlet, sel)?;
             (!super::qsim::pd_value_maybe_gui(self.patch, &self.syn_origin, node, init))
                 .then(|| ((user.clone(), class), PdValMeth::Post(words)))
