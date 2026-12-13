@@ -85,7 +85,10 @@ fn pdticks_plan_orders_by_pd_time() {
     // t21: del 10.31 -> 1, del 10.30 -> 2 (hvcc: both at sample 494, FIFO, final 2; Pd: 10.30 first, final 1).
     let pd = include_str!("../../testdata/pdticks/probes/t21_sig_sametrunc.pd");
     let h = plan(pd, CompatMode::Hvcc);
-    assert!(h.pd_ticks.is_none(), "hvcc mode keeps hvcc's sample-order table");
+    assert!(
+        h.pd_ticks.is_none(),
+        "hvcc mode keeps hvcc's sample-order table"
+    );
     let (ts, ord) = h.order_at(48000.0);
     assert_eq!(ts, vec![494, 494]);
     let p = plan(pd, CompatMode::Libpd);

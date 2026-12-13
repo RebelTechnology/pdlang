@@ -7163,7 +7163,10 @@ mod tests {
                 .iter()
                 .map(|l| format!("{} [{}]", l, sets[l].join(","))),
         );
-        s.push("## D3N: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `~` boxes only in the root".into());
+        s.push(
+            "## D3N: Compat::Pdparse flat (D3), Compat::Hvcc flattened, `~` boxes only in the root"
+                .into(),
+        );
         s.extend(
             d3n_labels
                 .iter()
