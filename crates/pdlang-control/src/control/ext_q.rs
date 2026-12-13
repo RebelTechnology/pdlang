@@ -55,7 +55,7 @@
 //! signal, as Pd's `sched_tick` runs the clocks due before `dsp_tick` (src/m_sched.c), so that tick's `perform` sees
 //! what the method changed. A unit's signal outlets are never an arm of the call.
 
-use super::ext::{ext_class, is_ext_control, is_ext_mixed, is_ext_unit, ExtClass, Let};
+use super::ext::{ext_class, is_ext_control, is_ext_mixed, is_ext_unit, AtomValue, ExtClass, Let};
 use super::host::QUEUE_TARGETS_REFUSAL;
 use super::{
     cerr, Arg, Node, NodeKind, QAtom, QExtArm, QExtClock, QSim, QStmt, QTarget, EXT_CLOCK_METHOD,
@@ -692,11 +692,19 @@ impl<'a> QSim<'a> {
         if args.len() > EXT_CALL_MAX_FLOATS {
             return Err(cerr(n, PD_EXT_LIST_REFUSAL));
         }
-        // A method that makes Pd's output multichannel for a longer message (`ffdelay~`'s `time 10 20`).
+        // A method that makes Pd's output multichannel for a longer message (`ffdelay~`'s `time 10 20`) or a larger
+        // first atom (`white~`'s `ch 2`): a constant is compared, a run-time value is refused.
         if let Some(sel) = method_selector(cls, method).filter(|_| !write) {
             let p = self.p;
+            let atoms: Vec<AtomValue> = args
+                .iter()
+                .map(|a| match a {
+                    QV::K(x) => Some(*x),
+                    QV::L(_) => None,
+                })
+                .collect();
             if let Some(why) =
-                cls.multiout_msg_refusal(sel, args.len(), &n.args, &|k| signal_into(p, node, k))
+                cls.multiout_msg_refusal(sel, &atoms, &n.args, &|k| signal_into(p, node, k))
             {
                 return Err(cerr(n, &why));
             }

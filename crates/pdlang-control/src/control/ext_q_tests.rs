@@ -2022,3 +2022,83 @@ fn a_multichannel_shape_of_a_multiout_class_is_refused_naming_it() {
         }
     }
 }
+
+/// `pfxmulti~`'s descriptor as `pfxvalmc~`, whose `multiout` line has only value entries (a creation atom's, the `set`
+/// method's first atom's: the shape of ELSE's `repeat~ 4` and `white~`'s `ch 2`), registered from a directory of its own.
+fn value_multi_class() -> &'static str {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        let text =
+            std::fs::read_to_string(format!("{}/pfxmulti~.desc", FIXTURES)).expect("pfxmulti~");
+        let d = std::env::temp_dir().join(format!("pdlang_ext_q_valmc_{}", std::process::id()));
+        std::fs::create_dir_all(&d).expect("temp dir");
+        let t = text
+            .replace(
+                "class              pfxmulti~",
+                "class              pfxvalmc~",
+            )
+            .replace(
+                "setup              pfxmulti_tilde_setup",
+                "setup              pfxvalmc_tilde_setup",
+            )
+            .replace(
+                "multiout           unconnected=1 args=1 m:time=1",
+                "multiout           arg0=1 v:set=1",
+            );
+        std::fs::write(d.join("pfxvalmc~.desc"), t).expect("write");
+        ExtClass::load_ext_path(&[d.to_string_lossy().to_string()], &["pfxvalmc~"]).expect("loads");
+    });
+    "pfxvalmc~"
+}
+
+#[test]
+fn a_multichannel_value_of_a_multiout_class_is_refused_naming_it() {
+    let c = value_multi_class();
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        // a creation value above 1, the box reached or not
+        let e =
+            ext_boxes(&pt(&multi_rig(&format!("{} 4", c), false, None), mode)).expect_err("four");
+        assert!(
+            e.contains("`pfxvalmc~` (node 1): `pfxvalmc~ 4` has creation argument 0 of 4")
+                && e.contains(
+                    "multichannel for a value above 1 (its descriptor's `multiout` line)"
+                ),
+            "{}",
+            e
+        );
+        assert!(queue(&pt(
+            &multi_rig(&format!("{} 1", c), false, Some("set 1")),
+            mode
+        ))
+        .is_ok());
+        // a constant first atom above 1 into `set`; 1 still builds, and so does a longer `time`
+        let e = refusal(&pt(&multi_rig(c, false, Some("set 2")), mode));
+        assert!(
+            e.contains("`pfxvalmc~` (node 1): a `set` message of first atom 2 into `pfxvalmc~`")
+                && e.contains("multichannel after one whose first atom is above 1"),
+            "{}",
+            e
+        );
+        for msg in ["set 1", "set 0.5 7", "time 10 20"] {
+            assert!(
+                queue(&pt(&multi_rig(c, false, Some(msg)), mode)).is_ok(),
+                "{}",
+                msg
+            );
+        }
+        // a run-time first atom: a metro's counter into `set $1`
+        let body = format!(
+            "#X obj 0 0 osc~ 220;\n#X obj 0 0 {};\n#X obj 0 0 dac~;\n#X obj 0 0 loadbang;\n#X obj 0 0 metro 10;\n\
+             #X obj 0 0 f;\n#X obj 0 0 + 1;\n#X msg 0 0 set \\$1;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n\
+             #X connect 3 0 4 0;\n#X connect 4 0 5 0;\n#X connect 5 0 6 0;\n#X connect 6 0 5 1;\n\
+             #X connect 5 0 7 0;\n#X connect 7 0 1 0;\n",
+            c
+        );
+        let e = refusal(&pt(&body, mode));
+        assert!(
+            e.contains("a `set` message whose first atom is a run-time value pdlang does not bound into `pfxvalmc~`"),
+            "{}",
+            e
+        );
+    }
+}

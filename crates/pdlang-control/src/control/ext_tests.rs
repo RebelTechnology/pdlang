@@ -1685,8 +1685,11 @@ fn a_multiout_line_parses_into_its_shapes() {
         c.multiout,
         Some(MultiOut {
             unconnected: Some(1),
+            vunconnected: None,
             args: Some(1),
             methods: vec![("time".to_string(), 1)],
+            arg_values: Vec::new(),
+            values: Vec::new(),
         })
     );
     assert_eq!(class("pfxctor~").multiout, None);
@@ -1702,18 +1705,226 @@ fn a_multiout_line_parses_into_its_shapes() {
         mo("m:time=0"),
         Ok(Some(MultiOut {
             unconnected: None,
+            vunconnected: None,
             args: None,
             methods: vec![("time".to_string(), 0)],
+            arg_values: Vec::new(),
+            values: Vec::new(),
         }))
     );
     assert_eq!(
         mo("args=2"),
         Ok(Some(MultiOut {
             unconnected: None,
+            vunconnected: None,
             args: Some(2),
             methods: Vec::new(),
+            arg_values: Vec::new(),
+            values: Vec::new(),
         }))
     );
+}
+
+#[test]
+fn a_multiout_value_entry_parses_into_its_shapes() {
+    let mo = |v: &str| {
+        parse_descriptor(&with_line(
+            &text_of("pfxmulti~"),
+            "multiout",
+            &format!("multiout           {}", v),
+        ))
+        .map(|c| c.multiout)
+    };
+    assert_eq!(
+        mo("unconnected=1 args=1 arg0=1 arg2=3 m:time=1 v:time=1 v:set=2"),
+        Ok(Some(MultiOut {
+            unconnected: Some(1),
+            vunconnected: None,
+            args: Some(1),
+            methods: vec![("time".to_string(), 1)],
+            arg_values: vec![(0, 1), (2, 3)],
+            values: vec![("time".to_string(), 1), ("set".to_string(), 2)],
+        }))
+    );
+    assert_eq!(
+        mo("v:time=1"),
+        Ok(Some(MultiOut {
+            unconnected: None,
+            vunconnected: None,
+            args: None,
+            methods: Vec::new(),
+            arg_values: Vec::new(),
+            values: vec![("time".to_string(), 1)],
+        }))
+    );
+    assert_eq!(
+        mo("arg0=1"),
+        Ok(Some(MultiOut {
+            unconnected: None,
+            vunconnected: None,
+            args: None,
+            methods: Vec::new(),
+            arg_values: vec![(0, 1)],
+            values: Vec::new(),
+        }))
+    );
+}
+
+#[test]
+fn a_bad_multiout_value_entry_is_refused_naming_it() {
+    for (v, want) in [
+        ("arg0=x", "`arg0=x`: `x` is not a non-negative integer"),
+        ("arg0=1 arg0=2", "`arg0=2`: `arg0` given twice"),
+        (
+            "argx=1",
+            "`argx=1` is not `unconnected=<k>`, `vunconnected=<k>`, `args=<n>`, `arg<i>=<n>`",
+        ),
+        (
+            "vunconnected=2 v:set=1",
+            "`vunconnected=2`: want it first or after `unconnected`, naming a signal inlet",
+        ),
+        (
+            "v:set=1 vunconnected=1",
+            "`vunconnected=1`: want it first or after `unconnected`",
+        ),
+        (
+            "vunconnected=1 unconnected=1 v:set=1",
+            "`unconnected=1`: want it first",
+        ),
+        ("arg=1", "`arg=1` is not `unconnected=<k>`"),
+        (
+            "v:nosuch=1",
+            "`v:nosuch=1`: `nosuch` is not a method of the class",
+        ),
+        (
+            "v:time=1 v:time=2",
+            "`v:time=2`: `time` is not a method of the class, or is listed twice",
+        ),
+        (
+            "v:time=-1",
+            "`v:time=-1`: `-1` is not a non-negative integer",
+        ),
+        (
+            "unconnected=1",
+            "no `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>` or `v:<selector>=<n>` entry",
+        ),
+    ] {
+        let e = refused(
+            "pfxmulti~",
+            "multiout",
+            &format!("multiout           {}", v),
+        );
+        assert!(
+            e.contains("descriptor of `pfxmulti~`: key `multiout`") && e.contains(want),
+            "{}: {}",
+            v,
+            e
+        );
+    }
+}
+
+#[test]
+fn the_multiout_value_refusals_name_the_class_the_value_and_the_line() {
+    let c = parse_descriptor(&with_line(
+        &text_of("pfxmulti~"),
+        "multiout",
+        "multiout           arg0=1 v:set=1",
+    ))
+    .expect("a value line");
+    let free = |_: usize| false;
+    // a creation value of 1, a symbol or none is one channel; one above the bound is refused, before truncation
+    assert_eq!(c.multiout_args_refusal(&[], &free), None);
+    assert_eq!(c.multiout_args_refusal(&[num(1.0)], &free), None);
+    assert_eq!(
+        c.multiout_args_refusal(&[sym("-ch"), num(4.0)], &free),
+        None
+    );
+    let e = c
+        .multiout_args_refusal(&[num(4.0)], &free)
+        .expect("four channels");
+    assert!(
+        e.contains(
+            "`pfxmulti~ 4` has creation argument 0 of 4: Pd's `dsp` makes the output of `pfxmulti~` multichannel \
+             for a value above 1 (its descriptor's `multiout` line), and pdlang's signals have one channel"
+        ),
+        "{}",
+        e
+    );
+    assert!(c.multiout_args_refusal(&[num(1.5)], &free).is_some());
+    // a method's first atom: a constant of 1 builds, one above is refused, a run-time one is refused
+    assert_eq!(
+        c.multiout_msg_refusal("set", &[Some(1.0)], &[], &free),
+        None
+    );
+    assert_eq!(c.multiout_msg_refusal("set", &[], &[], &free), None);
+    assert_eq!(
+        c.multiout_msg_refusal("time", &[Some(4.0)], &[], &free),
+        None
+    );
+    let e = c
+        .multiout_msg_refusal("set", &[Some(2.0)], &[], &free)
+        .expect("two channels");
+    assert!(
+        e.contains(
+            "a `set` message of first atom 2 into `pfxmulti~`: Pd's `dsp` makes the output of `pfxmulti~` \
+             multichannel after one whose first atom is above 1 (its descriptor's `multiout` line)"
+        ),
+        "{}",
+        e
+    );
+    let e = c
+        .multiout_msg_refusal("set", &[None], &[], &free)
+        .expect("a run-time value");
+    assert!(
+        e.contains(
+            "a `set` message whose first atom is a run-time value pdlang does not bound into `pfxmulti~`: Pd's \
+             `dsp` makes the output of `pfxmulti~` multichannel after one whose first atom is above 1"
+        ),
+        "{}",
+        e
+    );
+    // `unconnected` holds for the atom-count entries, `vunconnected` for the value ones
+    let u = parse_descriptor(&with_line(
+        &text_of("pfxmulti~"),
+        "multiout",
+        "multiout           unconnected=1 args=1 arg0=1 m:time=1 v:set=1",
+    ))
+    .expect("a value line");
+    let into1 = |k: usize| k == 1;
+    assert!(u
+        .multiout_args_refusal(&[num(4.0), num(1.0)], &into1)
+        .is_some_and(
+            |e| e.contains("has creation argument 0 of 4") && e.contains("value above 1 (its")
+        ));
+    assert_eq!(
+        u.multiout_msg_refusal("time", &[Some(1.0), Some(2.0)], &[], &into1),
+        None
+    );
+    assert!(u
+        .multiout_msg_refusal("set", &[None], &[], &into1)
+        .is_some());
+    let u = parse_descriptor(&with_line(
+        &text_of("pfxmulti~"),
+        "multiout",
+        "multiout           unconnected=1 vunconnected=1 arg0=1 m:time=1 v:set=1",
+    ))
+    .expect("a value line");
+    assert_eq!(
+        u.multiout,
+        Some(MultiOut {
+            unconnected: Some(1),
+            vunconnected: Some(1),
+            args: None,
+            methods: vec![("time".to_string(), 1)],
+            arg_values: vec![(0, 1)],
+            values: vec![("set".to_string(), 1)],
+        })
+    );
+    assert_eq!(u.multiout_args_refusal(&[num(4.0)], &into1), None);
+    assert_eq!(u.multiout_msg_refusal("set", &[None], &[], &into1), None);
+    assert!(u
+        .multiout_msg_refusal("set", &[None], &[], &free)
+        .is_some_and(|e| e.contains("above 1 while no signal reaches its inlet 1")));
 }
 
 #[test]
@@ -1738,9 +1949,18 @@ fn a_bad_multiout_line_is_refused_naming_the_entry() {
             "`time` is not a method of the class, or is listed twice",
         ),
         ("args=1 args=2", "`args` given twice"),
-        ("unconnected=1", "no `args=<n>` or `m:<selector>=<n>` entry"),
-        ("chans=2", "`chans=2` is not `unconnected=<k>`, `args=<n>`"),
-        ("args", "`args` is not `unconnected=<k>`, `args=<n>`"),
+        (
+            "unconnected=1",
+            "no `args=<n>`, `arg<i>=<n>`, `m:<selector>=<n>`",
+        ),
+        (
+            "chans=2",
+            "`chans=2` is not `unconnected=<k>`, `vunconnected=<k>`, `args=<n>`",
+        ),
+        (
+            "args",
+            "`args` is not `unconnected=<k>`, `vunconnected=<k>`, `args=<n>`",
+        ),
     ] {
         let e = bad(v);
         assert!(
@@ -1796,10 +2016,21 @@ fn the_multiout_refusals_name_the_class_the_shape_and_the_inlet() {
     assert!(c
         .multiout_args_refusal(&[sym("-size"), num(100.0), num(10.0)], &free)
         .is_some());
-    assert_eq!(c.multiout_msg_refusal("time", 1, &[num(10.0)], &free), None);
-    assert_eq!(c.multiout_msg_refusal("set", 2, &[num(10.0)], &free), None);
+    let k = |n: usize| vec![Some(10.0f32); n];
+    assert_eq!(
+        c.multiout_msg_refusal("time", &k(1), &[num(10.0)], &free),
+        None
+    );
+    assert_eq!(
+        c.multiout_msg_refusal("set", &k(2), &[num(10.0)], &free),
+        None
+    );
+    // a run-time atom counts as one as well
+    assert!(c
+        .multiout_msg_refusal("time", &[None, None], &[num(10.0)], &free)
+        .is_some());
     let e = c
-        .multiout_msg_refusal("time", 3, &[num(10.0)], &free)
+        .multiout_msg_refusal("time", &k(3), &[num(10.0)], &free)
         .expect("three delay times");
     assert!(
         e.contains(
@@ -1810,7 +2041,7 @@ fn the_multiout_refusals_name_the_class_the_shape_and_the_inlet() {
         e
     );
     assert_eq!(
-        c.multiout_msg_refusal("time", 3, &[num(10.0)], &into1),
+        c.multiout_msg_refusal("time", &k(3), &[num(10.0)], &into1),
         None
     );
     // a class without the line
