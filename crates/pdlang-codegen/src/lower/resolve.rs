@@ -4220,6 +4220,10 @@ fn resolve_sig_let(
 #[cfg(test)]
 mod pdrpole_tests;
 
+/// The pd modes' `outlet~` of a canvas Pd reblocks below one tick (`resolve_sig_let`).
+#[cfg(test)]
+mod voutadd_tests;
+
 /// A bare `osc~` (no creation argument) in every mode (`resolve_osc`).
 #[cfg(test)]
 mod bareosc_tests;
