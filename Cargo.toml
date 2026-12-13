@@ -5,8 +5,8 @@ edition = "2021"
 description = "pdlang -- a native, LLVM-backed compiler for Pure Data patches (Phase 0 skeleton)."
 license = "GPL-3.0-or-later"
 
-# Cycle 182 (M8 O23 step 1): the front end is a member crate; a plain `cargo build` / `test` /
-# `clippy` covers both. Cycle 185 (M8 O23 step 2): the control layer is the member crate
+# The front end is a member crate; a plain `cargo build` / `test` / `clippy` covers both
+# (docs/ARCHITECTURE.md O23). The control layer is the member crate
 # `crates/pdlang-control`, re-exported by the root crate. The
 # command-line driver is the member crate `crates/pdlang-driver`; the root crate keeps only the
 # thin `pdlang` binary (`src/main.rs`) and the lib re-exports.
@@ -39,6 +39,6 @@ pdlang-driver = { path = "crates/pdlang-driver" }
 inkwell = { version = "=0.11.0", features = ["llvm23-1"] }
 
 [lints.rust]
-# M8 O13 (cycle 176): a `pub` item must be reachable from outside the crate, so the
+# O13: a `pub` item must be reachable from outside the crate, so the
 # remaining `pub` surface is the library API (docs/ARCHITECTURE.md section 3.2).
 unreachable_pub = "warn"

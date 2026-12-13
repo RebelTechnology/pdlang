@@ -345,9 +345,10 @@ other on each call, `split`), the largest over the methods, with no bound where 
 each method, on a fresh instance after a state-building sequence (a value written to every inlet but the first, then a stream of floats
 to the first, and the same with no value written), it sends a bang twice, floats on both sides of any stored value, a list of three
 floats, a longer one and an empty one, and a named method's own arguments (a method an inlet forwards, `c:ft1`, through that inlet),
+the first of these sent twice in a row (a bang's two are that pair; `loadbang`'s once, the one call a compiled patch makes),
 and takes the largest number of `emit` lines of each outlet; a count that grows when the state-building sequence runs four times or
 with the length of a list is `unbounded`, and a float to an inlet that is not a method's that sends is refused (the line has no word
-for it). Each count above one is read against the class's own `outlet_*` calls (the tests and the task report cite them), and a
+for it). Each count above one is read against the class's own `outlet_*` calls (the tests cite them), and a
 measured count that disagrees with the source is a finding. `control/ext.rs` validates the line: a selector must be one of `methods`
 and listed once, every method must be listed, an outlet must be a control outlet of the class and listed once for its method, a count
 a positive integer or `unbounded`; `ExtClass::messages_per_call` returns the bound (`None` for unbounded, and for a descriptor without
@@ -648,9 +649,9 @@ A float outlet (`outlet_new(.., &s_float)`) out of which the class sends lists (
 by what it sends: `c:list<N>` when every message from it has the same N >= 2 atoms; one that also sends a bang, a float or a
 list of another length is refused, naming the outlet and the lengths. A bang outlet (`outlet_new(.., &s_bang)`, `c:bang`:
 ELSE's `chance` and `tempo`) sends no atom (`outlet_bang`); the queue sends a bang downstream of it; one out of which the
-class sent atoms while it was probed is refused, naming the outlet (ELSE's `changed` sends a repeated message out of its
-bang outlet, which the probes, never sending one message twice, do not see: its descriptor says `c:bang`, and the queue
-refuses every float into it, as into any class whose only method a float reaches is `anything`). A list
+class sent atoms while it was probed is written by what it sends, as an untyped one is: `c:list1` when it sends one atom
+for every message of at most one, else `c:anything` (ELSE's `changed` sends the message it got out of its bang outlet when
+it is the last one again, which the repeated first probe shows: `c:anything`, so a connection from it is refused, below). A list
 outlet (`outlet_new(.., &s_list)`) that sends lists of differing lengths, one atom for every call whose message carried one,
 is written `c:list1` as an untyped one is (`op`, `changed`). A connected outlet of
 any other type (`c:anything`, `c:symbol`) is refused (`PD_EXT_OUTLET_REFUSAL`).
