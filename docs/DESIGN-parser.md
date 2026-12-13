@@ -397,7 +397,7 @@ number (pd2hv's source) — plus the record's `file:line:col`.
 
 ### 2.14 S5: signal sub-patches (as built and measured)
 
-Quotes: `pdlang-tools/harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvcc's generated C: `hvcc_gen_C.txt`.
+Quotes: hvcc source quotes [P1]–[V15], kept outside this repository; hvcc's generated C: `hvcc_gen_C.txt`.
 
 * **What hvcc does.** pd2hv gives every canvas its own ordinal counter and the whole sub-canvas ONE ordinal in its parent
   [P1] [P2]; `inlet` + `inlet~` are x-ranked in one list, `outlet` + `outlet~` in another (stable sort) [P5]; only the
@@ -432,7 +432,7 @@ Quotes: `pdlang-tools/harness/testdata/sigsub/hvcc_quotes.txt` [P1]–[V15]; hvc
 
 ### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes
 
-Quotes: `pdlang-tools/harness/testdata/fm1/hvcc_quotes.txt` [G1]–[D8] (quotes.py, stale 0). Census: a static walk + one-box wrappers per abstraction instance shape + the top-level refusals.
+Quotes: hvcc source quotes [G1]–[D8], kept outside this repository (quotes.py, stale 0). Census: a static walk + one-box wrappers per abstraction instance shape + the top-level refusals.
 
 * **What hvcc does.** `#X coords` is `pass` in every canvas [G1] (graph-on-parent is display-only); a `#N canvas` inside
   an abstraction FILE is an ordinary sub-canvas sharing that instance's `graph_args` (its `$0`) [C1] [C4]; an object's
@@ -484,7 +484,7 @@ hvcc's source quoted verbatim (quotes.py, 23 blocks, stale 0), with a model and 
 
 ### 2.17 FascinationMachine step 9: root `#X array` graphs in a patch with a user abstraction
 
-Quotes: `pdlang-tools/harness/testdata/fm9/hvcc_quotes.txt` (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
+Quotes: hvcc source quotes, kept outside this repository (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
 [C1]-[C5] the C, [S1]-[S4] a `set NAME`, [F1]-[F6] the corpus).
 
 * **What hvcc does.** A `#N canvas` inside a canvas is a sub-graph, ONE object (one ordinal) of its parent, whatever its

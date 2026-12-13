@@ -1,12 +1,11 @@
 # pdlang — Benchmark
 
-The bench scripts are not in this tree: they are in `pdlang-tools/bench/` (`bench_pd.py`, `bench_fm.py`,
-`bench_pd_driver.c`, `test_bench_pd.py` and its `README.md`; `../loop/pdlang-tools/bench` beside a pdlang
-worktree). Every `pdlang-tools/bench/...` path below, and every bare `bench_pd.py` / `bench_fm.py` /
-`bench_pd_driver.c`, names that directory.
+The bench scripts are kept outside this repository, in one directory (`bench_pd.py`, `bench_fm.py`,
+`bench_pd_driver.c`, `test_bench_pd.py` and its `README.md`). Every `$PDLANG_BENCH_SRC/...` path below, and every bare
+`bench_pd.py` / `bench_fm.py` / `bench_pd_driver.c`, names that directory.
 `bash ci/gate.sh bench` runs them with `PDLANG_BENCH_SRC` set to that directory (`ci/README.md` "Inputs"):
 
-    PDLANG_BENCH_SRC="$(realpath ../loop/pdlang-tools/bench)" bash ci/gate.sh bench
+    PDLANG_BENCH_SRC=<bench scripts dir> bash ci/gate.sh bench
 
 ## The bench's columns
 
@@ -15,7 +14,7 @@ bar; hvcc mode is held to hvcc's ns/sample and thumbv7em `.text`. It makes no cl
 
 ### Method
 
-`pdlang-tools/bench/bench_pd.py` with one driver, `pdlang-tools/bench/bench_pd_driver.c`, compiled once per engine (`-DBENCH_ENGINE=1|2|3`):
+`$PDLANG_BENCH_SRC/bench_pd.py` with one driver, `$PDLANG_BENCH_SRC/bench_pd_driver.c`, compiled once per engine (`-DBENCH_ENGINE=1|2|3`):
 
 | column | what is timed |
 |---|---|
@@ -39,7 +38,7 @@ bar; hvcc mode is held to hvcc's ns/sample and thumbv7em `.text`. It makes no cl
 One command from a fresh shell, at the repo root. It re-execs itself in the pinned image through `ci/container.sh` and runs `cargo build`:
 
 ```
-python3 pdlang-tools/bench/bench_pd.py            # options: --rounds 11 --inner 5 --warmup 2 --nblk 750 --only <row>
+python3 $PDLANG_BENCH_SRC/bench_pd.py            # options: --rounds 11 --inner 5 --warmup 2 --nblk 750 --only <row>
 ```
 
 ### Rows
@@ -141,7 +140,7 @@ audio parity and the optimisation study: `docs/OWL-PROFILING.md` section 8.
 - `tabread4~`'s f32 split, against a build without it: MonoLooper 1085 -> 700 cycles/sample, GlitchyMonoLooper
   1155 -> 735 (pdlang mode).
 - The library column is server builds with an older hvcc, not the hvcc that hvcc mode is held to. Local hvcc 0.17.3 builds of
-  `r Channel-X` patches need the c2owl default fix (`pdlang-tools/harness/owl/README.md`, `docs/OWL-PROFILING.md` section 8.3).
+  `r Channel-X` patches need the c2owl default fix (the OWL device test kit's runbook, kept outside this repository; `docs/OWL-PROFILING.md` section 8.3).
 - On-device audio parity (USB capture): every generator probe sits at the 16-bit transport floor (84-93 dB) in both
   modes, equal to the native render and libpd (`docs/OWL-PROFILING.md` section 8.2).
 

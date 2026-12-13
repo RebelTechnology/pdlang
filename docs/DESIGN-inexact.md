@@ -109,7 +109,7 @@ exp / dbtorms~ relative 1.75e-4 (1.7e-4), fallback mtof~ 9.39 (9.4) and ftom~ 3.
 (5.4e-3): all within 10%. `pow` is 2.18e-4, 28% above 1.7e-4: on the device `fast_powf`'s inner `logf` is itself
 `fast_logf` (`basicmaths.h` maps it under `ARM_CORTEX` and `-ffast-math`, and the map's build states that mapping),
 so pow carries the log table's error times the exponent on top of the exp table's; with libm's `logf` inside, the
-same sweep gives 1.74e-4 (a probe program not in the tree). The operator's single "pow / exp 1.7e-4" matches exp,
+same sweep gives 1.74e-4 (a probe program not in the tree). The pedal measurement's single "pow / exp 1.7e-4" matches exp,
 and pow with a libm log; which one the pedal measurement saw is not known. The `single` column is the
 `-fprecision=single` cost: at most 7.3e-4 cents and a relative 1e-6 on these objects; on exp~ and pow the float
 function's worst error equals that of Pd's double rounded to binary32, and sin's is 3.3e-8 against 3.0e-8.
@@ -167,7 +167,7 @@ section 4.3, the third a diagnosis (section 4.4). They link a generated C file a
 ### 4.1 Rows
 
 - Probes: compliance-suite rows under every gated spec, not the leg's (`tests/patches/inexact/`,
-  `tests/cases/inexact.mk`; written by `harness/mkprobe.py`), each object fed by `phasor~` (the operator's shape), two
+  `tests/cases/inexact.mk`; written by `harness/mkprobe.py`), each object fed by `phasor~` (the requested shape), two
   channels each, checked against the kernel's `host:` limits (`single:` under `fprecision=single`, both when a spec
   has both flags). `pinx_mtof`: a slow sweep MIDI 48..72 through mtof~ into osc~, held to cents only (the tone's
   phase drifts by its pitch error, so a sample-wise bound on it would grow without limit), and mtof~ over MIDI
@@ -389,7 +389,7 @@ kernel is held to cents, an amplitude kernel to relative error. hvcc mode is thi
 it to the pd modes, keeping their structure (Pd's object semantics, schedule and timing) while taking hvcc's
 precision. On the Cortex-M4F this removes the soft-double calls (`__aeabi_d*`) around each maths call, which fast
 maths alone cannot: with OWL fast maths mtof~ / ftom~ / dbtorms~ still cost 175-190 cycles per call on the pedal
-(the operator's measurement), most of it the double arithmetic and conversions around the call.
+(measured on the pedal), most of it the double arithmetic and conversions around the call.
 
 ### 5.3 Interaction with the two pd modes
 
@@ -575,7 +575,7 @@ relocations in `pdlang_init`, the default build's).
 
 S6 is done (on the tree before the `x_sr` change, where vd~ / delread~'s `x_sr` was still the float product; the double
 product in `pdlang_init` above adds at most `pdlang_init` relocations to the rows with a vd~ / delread~):
-`pdlang-tools/harness/aeabi_census.py` builds the sweep corpus, the plibpd gate patches, FascinationMachine I-V and the 15
+the soft-double census (`aeabi_census.py`, kept outside this repository) builds the sweep corpus, the plibpd gate patches, FascinationMachine I-V and the 15
 device-kit probes (275 rows) in libpd and pdlang mode, default, `+fprecision=single` and
 `+fprecision=single+fmath=host`, and counts each object's soft-double relocations (every `__aeabi_d*` and the
 conversions to double, `__aeabi_f2d` included, which the S3-S5 tables above leave out) per function, Pd object (by
@@ -597,7 +597,7 @@ the flag (`docs/OWL-PROFILING.md` 9.4).
   OwlProgram's kernels for x86-64 (same source and flags, no FMA); a device difference would show in section 4's
   reference (2).
 - The firmware's table contents are assumed to be OwlProgram's generators' output at precision 11 / 14 (printed
-  with `%u` / `%e`); the operator's numbers agree within 10% (section 3), which supports it but does not prove it.
+  with `%u` / `%e`); the pedal's numbers agree within 10% (section 3), which supports it but does not prove it.
 - OwlProgram's mainline-hvcc build of a patch, the device's current maths, is not yet a reference of the leg
   (section 4.3's reference (3)), so `hvcc+fmath=host` is only compared with pdlang's own hvcc mode.
 - The patch-level limits hold the leg's 1 s render and plibpd's events. The SER limits would fall on a longer

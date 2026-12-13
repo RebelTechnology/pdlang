@@ -470,7 +470,7 @@ The scope change this design proposes for `docs/VANILLA-SCOPE.md`: move `soundfi
 mode, with `write`, `-ascii` and `-raw` staying in "Files". `readsf~` / `writesf~` stay there too: they stream from
 disk while DSP runs, which no static host contract above covers.
 
-## 10. Open questions for the operator
+## 10. Open questions
 
 - **Q1. The default cap of a host-loaded `-resize` table.** Decided: none; the host allocates for a `-resize` read
   (section 2).

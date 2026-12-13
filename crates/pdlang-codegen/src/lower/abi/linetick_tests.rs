@@ -13,7 +13,7 @@ use pdlang_front::pdparse::CompatMode;
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
 
 /// `[loadbang] -> [0, 1 1000( -> [line~] -> [dac~]`, an `[r pin]` into the `line~`
-/// (`pdlang-tools/harness/testdata/loop-census/plc_lineramp.pd`): the queue's `line~`.
+/// (the loop census's `plc_lineramp.pd` probe, kept outside this repository): the queue's `line~`.
 const QLINE: &str = "#N canvas 0 0 900 700 10;\n#X obj 20 20 adc~;\n#X obj 20 50 dac~;\n\
     #X obj 20 80 loadbang;\n#X msg 20 110 0 \\, 1 1000;\n#X obj 20 140 r pin;\n#X obj 20 170 line~;\n\
     #X connect 2 0 3 0;\n#X connect 3 0 5 0;\n#X connect 4 0 5 0;\n#X connect 5 0 1 0;\n#X connect 5 0 1 1;\n";

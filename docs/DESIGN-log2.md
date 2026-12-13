@@ -168,7 +168,7 @@ gated targets (native, wasm) is measured to be zero (§4.1, §4.2). Concretely:
 2. Expand `ftom~` / `powtodb~` / `rmstodb~` by hvcc's abstraction bodies (§2), so hvcc's own mul+add→fma fusion
    reproduces (`powtodb~` / `rmstodb~`: 1 fma each; `ftom~`: 0).
 3. Retire the three refusal rows `herr38_e03_ftom` / `herr38_e04_powtodb` / `herr38_e05_rmstodb`
-   (the error corpus's rows `herr38_e0{3,4,5}_*`, patches `pdlang-tools/harness/testdata/sigbr/herr/e0{3,4,5}_*.pd`), replacing them
+   (the error corpus's rows `herr38_e0{3,4,5}_*`, patches `e0{3,4,5}_*.pd`, kept outside this repository), replacing them
    with a still-refused shape under a new diagnostic. Add sweep rows (the two probes,
    `harness/testdata/log2/l1_ftom_ramp.pd` and `l2_powtodb_rmstodb.pd`, rows in `harness/corpus.txt`) × the 4 standard geometries, including inputs ≤ 0
    (−inf / 0 outputs; the non-finite rule scores matching −inf).
@@ -185,9 +185,9 @@ core-library rule forbids. Following hvcc's SSE/NEON approximation would miss th
 - **`__log2~f`** = `UnOp::Log2` in `crates/pdlang-codegen/src/lower/` (`log2_f32`, `kernels.rs`): `declare float @logf(float)` (external), ONE call per
   `__log2~f` carrying the call-site attribute `nobuiltin`, then `fmul float f0x3FB8AA3B, %logf` (constant first, `LOG2_K =
   f32::from_bits(0x3FB8_AA3B)`; a unit test parses hvcc's literal `1.442695040888963` and checks the bits). No `llvm.log*`,
-  no `log2f`, no fast-math flag. Same IR on native / wasm32 / thumbv7em (`pdlang-tools/harness/testdata/log2/ir_quotes.txt`). The linked
+  no `log2f`, no fast-math flag. Same IR on native / wasm32 / thumbv7em (IR quotes kept outside this repository). The linked
   objects resolve it from the target libc: native `logf@GLIBC_2.27`; wasm wasi-libc `logf` (defined in the linked
-  module); ARM newlib `logf` + `__ieee754_logf` (`pdlang-tools/harness/testdata/log2/arm_link_symbols.txt`).
+  module); ARM newlib `logf` + `__ieee754_logf` (from the ARM link's symbol list, kept outside this repository).
 - **Abstractions**, §2 / §3 op for op: `ftom~` = `maxnum(x,0)` → `fmul 0x3DFA7ED2` → log2 → `fmul 12` (0 fma);
   `powtodb~` / `rmstodb~` = `maxnum(x,0)` → log2 → `llvm.fma(log2, k, 100)` → `maxnum(·,0)` (1 fma each, = hvcc's
   `__hv_fma_f`). No fusion across the abstraction boundary (as `mtof~`): `l8_chain` (`ftom~ → +~ 0.25`) keeps hvcc's count.

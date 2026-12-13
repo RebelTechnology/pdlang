@@ -1,7 +1,7 @@
 # pdlang — Research note: validating & benchmarking against vanilla Pure Data (Phase 4b)
 
 > **Status:** research note, grounded in a web survey of the libpd / vanilla-Pd
-> offline-render landscape (2026-10-27). Feeds **Phase 4b (vanilla Pd comparison)**, per operator
+> offline-render landscape (2026-10-27). Feeds **Phase 4b (vanilla Pd comparison)**, on
 > request: beyond hvcc, pdlang should be validated and benchmarked against **vanilla
 > Pure Data itself** (Miller Puckette's `pd`, the actual reference implementation).
 > **Why this matters:** hvcc is a reference *compiler* — it has its own codegen and

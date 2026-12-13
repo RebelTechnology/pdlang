@@ -352,7 +352,7 @@ Costs and risks to measure before building it:
   pdlang links, the same as any host code; pdlang emits the call sites and host-placed state, and still generates no
   C. The generic m_pd.h shim is hand-written C"): under R2 and R3 the runtime stays hand-written C, compiled once when
   pdlang is built. pdlang generates no C, and "pdlang links" becomes literal. Whether linking it into the patch's own
-  object is within the goal is a reading the operator makes (decision B in section 4).
+  object is within the goal is an open reading (decision B in section 4).
 - **AGENTS.md section 3** ("Every target is emitted through pdlang's own inkwell `TargetMachine`; clang only for
   non-DSP shims"): the runtime is a non-DSP shim (the externals' DSP is their own C), so clang may compile it to
   bitcode. Under R2 and R3 its machine code is then emitted by pdlang's `TargetMachine`, which keeps the first half of
@@ -360,7 +360,7 @@ Costs and risks to measure before building it:
 - **The toolchain at pdlang build time.** Building the bitcode needs a clang of the same LLVM as pdlang's inkwell.
   The pinned image has one: `/opt/llvm/bin/clang --version` prints 23.1.4 and `llvm-config --version` 23.1.4
   (`Cargo.toml`: inkwell `llvm23-1`). A user who builds pdlang against an LLVM without clang has no runtime to embed.
-  This dependency is the operator's decision (decision C in section 4).
+  This dependency is an open decision (decision C in section 4).
 
 ## 4. Recommendation and steps
 

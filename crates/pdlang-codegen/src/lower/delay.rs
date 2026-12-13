@@ -1955,8 +1955,7 @@ pub(super) fn pd_vd_ir<'ctx>(
 
 /// An edge from a SIGNAL outlet into `delread~`'s inlet 0 (its
 /// `inlet delay-ms`, a control inlet in hvcc's libs/pd/delread~.pd) carries nothing in hvcc: the
-/// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, quotes
-/// `pdlang-tools/harness/testdata/fm8/hvcc_quotes.txt`) and
+/// `__inlet` forwards control connections only (HIrInlet.get_ir_on_message, in hvcc's source) and
 /// the signal buffer it is given is read by no object (the generated C computes the source and drops the
 /// buffer, measured on `d72a`). Vanilla Pd refuses to make a signal -> control connection (the edge is
 /// dropped at load), so both leave the delay at its creation argument. True only for a source pdlang knows
