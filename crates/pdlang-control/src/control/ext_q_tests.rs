@@ -2023,12 +2023,21 @@ fn a_multichannel_shape_of_a_multiout_class_is_refused_naming_it() {
     }
 }
 
-/// A creation value outside a `letvalues` entry (`[pfxlets~ 2]`, the shape of ELSE's `xfade~ 2`) is refused naming the
-/// class, the argument, the value and the line, in both pd modes, reached or not; a listed value and none build.
+/// A creation value outside a `letvalues` entry's ranges (`[pfxlets~ 2]`, the shape of ELSE's `xfade~ 2`) is refused
+/// naming the class, the argument, the value and the line, in both pd modes, reached or not; a value in a range (one
+/// Pd clips or truncates to the lines' lets: `pfxlets~ 0`, `pfxlets~ 1.5`) and none build.
 #[test]
 fn a_creation_value_outside_a_letvalues_entry_is_refused_on_every_route() {
     for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
-        for bx in ["pfxlets~", "pfxlets~ 1", "pfxlets~ 1 0.3 2"] {
+        for bx in [
+            "pfxlets~",
+            "pfxlets~ 1",
+            "pfxlets~ 0",
+            "pfxlets~ 1.5",
+            "pfxlets~ -1",
+            "pfxlets~ 1 0.3 2",
+            "pfxlets~ 1 0.3 2.5",
+        ] {
             let p = pt(&multi_rig(bx, false, None), mode);
             assert_eq!(
                 ext_boxes(&p)
@@ -2040,6 +2049,10 @@ fn a_creation_value_outside_a_letvalues_entry_is_refused_on_every_route() {
         for (bx, want) in [
             ("pfxlets~ 2", "`pfxlets~ 2` has creation argument 0 of 2"),
             (
+                "pfxlets~ 2.5",
+                "`pfxlets~ 2.5` has creation argument 0 of 2.5",
+            ),
+            (
                 "pfxlets~ 1 0.3 3",
                 "`pfxlets~ 1 0.3 3` has creation argument 2 of 3",
             ),
@@ -2048,7 +2061,7 @@ fn a_creation_value_outside_a_letvalues_entry_is_refused_on_every_route() {
             let e = ext_boxes(&p).expect_err(bx);
             assert!(
                 e.contains(&format!("`pfxlets~` (node 1): {}", want))
-                    && e.contains("its descriptor's `letvalues` line (`arg0=1 arg2=1,2`)"),
+                    && e.contains("its descriptor's `letvalues` line (`arg0=<2 arg2=<1,2..<3`)"),
                 "{}: {}",
                 bx,
                 e
