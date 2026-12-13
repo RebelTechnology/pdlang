@@ -1,0 +1,237 @@
+# DESIGN — the mode checks, classified by question (`ModeRules`)
+
+Status: a classification, no code. Every mode check in the compiler's non-test code is sorted below by the question
+its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
+questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
+question family at a time. Measured on the tree of 2026-12-13.
+
+## 1. What was counted
+
+A site is one source line holding one of four patterns, in `crates/` and `src/` with the test files left out:
+
+```
+git grep -c '<pattern>' -- crates src ':!*_tests.rs' ':!*/tests.rs' ':!*/tests/*'    # summed over the files
+```
+
+| Pattern | Lines (sites) | Files | Occurrences |
+|---|---|---|---|
+| `\.follows_pd()` | 517 | 49 | 517 |
+| `\.follows_hvcc()` | 19 | 12 | 19 |
+| `\.deviates(` | 27 | 8 | 27 |
+| `CompatMode::` | 163 | 16 | 219 |
+| all four | 726 | | |
+
+The four patterns fall on 708 distinct lines; 18 lines hold two of them (`patch.compat.deviates(...)` beside
+`follows_pd()`, say) and count once under each, so each pattern's family counts below sum to its total. A line with
+`CompatMode::` twice (`CompatMode::Libpd | CompatMode::Pdlang`) is one site.
+
+The four patterns do not see a mode answer once it is a value: 22 functions take the answer as a `pd: bool` parameter
+(`binop_of_mode(name, pd)`, `adc_channels_mode(node, pd)`, `pd_empty_symbol(pd, msg)`, ...) and 13 take a `CompatMode`
+(single-line signatures); their call sites are counted, the branches inside them are not. 35 sites bind the answer
+once (`let pd = patch.compat.follows_pd();`) and use it for the rest of the function; each counts once, under the
+function's question.
+
+Each site was sorted by what its branch decides: from its line, then from its line and the next four (the rest of
+the condition and the head of the branch), then from its function's name; every site the line alone did not place was
+read with its branch and its function, and 253 of them were placed by hand. A site that asks two questions is counted
+once, under the first one it asks (noted per family below).
+
+## 2. The families
+
+539 sites ask a question of the mode, in 14 families; 187 sites are not a mode question (section 3). For every
+family but two, the answer is Pd's rule in libpd and pdlang mode and hvcc's in hvcc mode, so the family is one
+two-valued question today. The two exceptions are the clock (three answers) and the kernel (pdlang mode's listed
+faster kernels, `PDLANG_DEVIATIONS`).
+
+| Family | `ModeRules` method | Sites | `follows_pd` / `follows_hvcc` / `deviates` / `CompatMode` | Files |
+|---|---|---|---|---|
+| object model of a class | `class_model(class)` | 125 | 118 / 7 / 0 / 0 | 24 |
+| message rules | `message_rules()` | 83 | 81 / 2 / 0 / 0 | 9 |
+| a message into a signal object's inlet | `signal_inlet_rule()` | 43 | 43 / 0 / 0 / 0 | 9 |
+| control route | `route_rules()` | 42 | 42 / 0 / 0 / 0 | 4 |
+| arrays and tables | `table_model()` | 40 | 40 / 0 / 0 / 0 | 10 |
+| DSP kernel | `kernel(name)` | 35 | 29 / 0 / 6 / 0 | 8 |
+| host interface | `host_rules()` | 34 | 28 / 6 / 0 / 0 | 16 |
+| clock | `clock()` | 32 | 25 / 0 / 4 / 3 | 9 |
+| DSP graph shape | `graph_rules()` | 32 | 31 / 1 / 0 / 0 | 16 |
+| order of evaluation | `order_rules()` | 25 | 25 / 0 / 0 / 0 | 12 |
+| refusal text | `refusal_text()` | 17 | 17 / 0 / 0 / 0 | 10 |
+| control arithmetic | `arith_rules()` | 14 | 14 / 0 / 0 / 0 | 5 |
+| expr dialect | `expr_dialect()` | 13 | 13 / 0 / 0 / 0 | 6 |
+| atom reading | `atom_reading()` | 4 | 2 / 1 / 0 / 1 | 3 |
+| **mode questions** | | **539** | 508 / 17 / 10 / 4 | |
+
+Paths below are under `crates/`: `control/` is `pdlang-control/src/control/`, `lower/` is `pdlang-codegen/src/lower/`.
+
+### 2.1 Object model of a class — `class_model(class)` (125)
+
+Question: which model does a box of class X get: Pd's (the pd modes), hvcc's (pd2hv's library), or none (refused)?
+libpd: Pd's model of every class it lowers, vanilla and the listed externals; pdlang: as libpd; hvcc: hvcc's, and
+the classes only hvcc has (`GUI_HVCC_ONLY`, the bit-safe classes, hvcc's symbol atom). The sites are guards
+`follows_pd() && is_pd_X_box(n)` or `n.name == "X" && follows_pd()` in front of a class's own handler.
+Examples: `control/classes.rs:1346` (`vu` in the class check), `lower/resolve.rs:724` (`slop~` resolves to Pd's
+model), `control/desugar.rs:5347` (a hvcc-only GUI class outside hvcc mode). Most: `control/classes.rs` 28,
+`control/qsim.rs` 23 (the queue's per-class dispatch in `send_inner`), `control/plan.rs` 13, `lower/resolve.rs` 10,
+`control/queue_libs.rs` 10. Counted here though they ask a second question as well: `control/queue_libs.rs:525-581`
+(Pd's `metro`, `line`, `timer`, `pipe`: also the clock).
+
+### 2.2 Message rules — `message_rules()` (83)
+
+Question: whose message rules hold: the atom forms, conversions and methods of Pd's message system, or hvcc's?
+libpd and pdlang: Pd's (an empty symbol is held, a bang into a list's inlet, `trigger`'s casts, `$` and `\;` in a
+message box, `pack` / `unpack` / `route` / `select` with symbols, the "no method" posts); hvcc: hvcc's. Examples:
+`control/sim.rs:591` (Pd's empty symbol), `control/qsim.rs:6353` (`trigger`'s `s` cast), `control/msg.rs:342` (an
+escaped dollar symbol in a message box). Most: `control/qsim.rs` 34, `control/sim.rs` 29, `control/msg.rs` 8.
+
+### 2.3 A message into a signal object's inlet — `signal_inlet_rule()` (43)
+
+Question: what does a float (or another message) into a signal object's inlet do? libpd and pdlang: Pd's rule, the
+inlet's scalar while no signal is connected (`src/d_ugen.c`), or the object's own method (`ft1` of `vcf~`, `bp~`,
+`phasor~`'s phase, `line~`, `threshold~`'s `set`); hvcc: hvcc's (the message dropped, kept as a control value, or
+refused). Examples: `control/desugar.rs:2721` (Pd sets the inlet's scalar), `control/qsim.rs:5815` (`vcf~`'s q inlet),
+`control/desugar.rs:2483` (a float into `osc~` / `phasor~`'s frequency). Most: `control/desugar.rs` 20,
+`lower/resolve.rs` 8, `control/qsim.rs` 5.
+
+### 2.4 Control route — `route_rules()` (42)
+
+Question: which control route carries the patch (static schedule, timed path, run-time queue), and are control
+values lifted to run time? libpd and pdlang: a patch holding a class whose state Pd keeps per box (`array`, `text`,
+`vu`, `bag`, `poly`, `vsnapshot~`, ...) goes to the queue, and values reaching a signal object are lifted; hvcc:
+hvcc's entries to the queue (`hv_*_entry`) and no lift. Examples: `control/plan.rs:503` (a patch with an `array` box
+goes to the queue), `control/params.rs:1384` (the queue entry for a control-driven signal object),
+`control/plan.rs:1234` (a `line` into a signal object stays on the static schedule). Most: `control/plan.rs` 27
+(18 in `build_on_stack_lift`, each a guard on a class whose answer is the route: counted here, not under 2.1), `control/params.rs` 8.
+
+### 2.5 Arrays and tables — `table_model()` (40)
+
+Question: Pd's arrays (`garray`, `tabsend~` / `tabreceive~` by name, `array` / `text` boxes, a table's size rules) or
+hvcc's tables (`@hv_table`, its splicing and reader order)? libpd and pdlang: Pd's; hvcc: hvcc's. Examples:
+`control/prims.rs:390` (a `table` size that is not a whole number), `lower/eval/tabsig.rs:4357` (`tabplay~`'s table),
+`lower/build.rs:971` (`tabsend~` stores). Most: `control/build_queue.rs` 8, `lower/eval/tabsig.rs` 7,
+`control/prims.rs` 6, `lower/build.rs` 5.
+
+### 2.6 DSP kernel — `kernel(name)` (35)
+
+Question: which kernel computes this signal object? libpd: Pd's (`src/d_*.c`); pdlang: Pd's, except the faster
+kernels `PDLANG_DEVIATIONS` lists (`osc-1word`, `vd-float`, `fft-float`, `minmax-nm`; docs/DESIGN-compat.md); hvcc:
+hvcc's. The 6 `deviates(...)` sites but `sample-clock` are here. The table should take `PDLANG_DEVIATIONS` in: the
+answer for pdlang mode is libpd's kernel unless the table names a deviation for it. Examples: `lower/build.rs:2434`
+(Pd's `noise~`), `lower/build.rs:3283` (`biquad~`'s coefficients), `lower/resolve.rs:1414` (`max~` with `minmax-nm`).
+Most: `lower/resolve.rs` 18, `lower/build.rs` 8. `Precision::single_in` (`pdlang-front/src/pdparse.rs:271`, binary32
+where Pd computes in double, the pd modes only) is counted here.
+
+### 2.7 Host interface — `host_rules()` (34)
+
+Question: what does the host see: the receives and parameters exposed, the GUI host (`-fhost-gui`), `print`'s text,
+`adc~` / `dac~` channels, embedded sound files, the flags a mode accepts? libpd and pdlang: Pd's (every plain receive
+a host entry when asked, `print` with `atom_string`'s quoting, Pd's channel rule); hvcc: hvcc's (`@hv_param` /
+`@hv_event`, hvcc's print, no GUI host, no `-fprecision=double`). Examples: `control/hostgui.rs:192` (a listed atom
+box lowered for the GUI host), `pdlang-codegen/src/compile.rs:687` (`-ffinite-math-only` in hvcc mode),
+`control/qsim.rs:6392` (Pd's `print` text). Most: `control/hostgui.rs` 6; 16 files.
+
+### 2.8 Clock — `clock()` (32)
+
+Question: when does a message take effect, and how are times counted? Three answers: libpd, Pd's 64-sample tick in
+Pd's double time (docs/DESIGN-pd-ticks.md); pdlang, the sample clock (the `sample-clock` deviation: a message at its
+own sample, times in 2^-24 samples); hvcc, hvcc's truncated sample counts. The 4 `deviates("sample-clock")` sites
+and `lower/abi.rs`'s `match` on the mode (3 `CompatMode::` lines, the block loop per mode) are here. Examples:
+`control/plan.rs:2372` (Pd ticks on the static schedule), `control/plan.rs:2373` (the sample clock),
+`lower/abi.rs:187` (the block loop per mode). Most: `control/build_queue.rs` 11, `control/timed.rs` 7.
+
+### 2.9 DSP graph shape — `graph_rules()` (32)
+
+Question: how is the graph read: reblocked canvases and `switch~`, boxes that never fire, a signal object's control
+outlet, a self-connection, an unconnected `delwrite~` or `vcf~` inlet? libpd and pdlang: Pd's (a reblocked canvas
+runs whether or not its outlets are read; `pd_ctl_outlet`); hvcc: hvcc's (and its unverified shapes refused).
+Examples: `control/desugar.rs:2953` (reblocked canvases), `lower/unit/dead.rs:206` (pruning dead regions),
+`control/plan.rs:1527` (a signal object's control outlet). 16 files, none with more than 4.
+
+### 2.10 Order of evaluation — `order_rules()` (25)
+
+Question: in what order do things run: the loadbangs, the receivers of one name, the DSP sort of delay lines and
+`s~` / `r~`, a loop? libpd and pdlang: Pd's (the load-time walk, the newest-bound receiver first, Pd's DSP sort);
+hvcc: hvcc's (its init priorities, its reordering in `lower/hv_order.rs`). Examples: `control/plan.rs:1790` (the
+loadbangs in Pd's load-time walk), `lower/hv_order.rs:705` (Pd's snapshot order), `control/build_queue.rs:1158`
+(Pd's bus order). 12 files, none with more than 5.
+
+### 2.11 Refusal text — `refusal_text()` (17)
+
+Question: which text does a refusal or warning carry? Both modes refuse; the text differs (`X_PD` vs `X`,
+`pd_mode_text`, which reference a warning names). libpd and pdlang: the pd-mode text; hvcc: hvcc's. A site that
+refuses in one mode and builds in the other is not here: it asks its family's question. Examples:
+`control/plan.rs:400` (`SIGCTL_LET_ORDER_REFUSAL_PD`), `lower/signal.rs:742` (`pd_mode_text`), `control/timed.rs:516`.
+This family is the one O14 (typed diagnostics) reaches too: with a `Diag` it becomes the mode's choice of message id.
+
+### 2.12 Control arithmetic — `arith_rules()` (14)
+
+Question: whose arithmetic does a control binop or unop use? libpd and pdlang: Pd's `x_arithmetic.c` rules
+(`pd_binop`, `pd_unop`, Pd's argument rules); hvcc: hvcc's. Examples: `control/sim.rs:842` (`pd_unop`),
+`control/qsim.rs:6581` (`pd_binop`), `control/plan.rs:1956` (Pd's binop arguments). Files: `control/plan.rs` 5,
+`control/qsim.rs` 3, `control/sim.rs` 3, `control/build_queue.rs` 2, `control/params.rs` 1.
+
+### 2.13 Expr dialect — `expr_dialect()` (13)
+
+Question: whose `expr` / `expr~` / `fexpr~` language? libpd and pdlang: Pd's (`x_vexp*.c`, `fexpr~`); hvcc: hvcc's
+`expr` (no `fexpr~`). Examples: `control/ctlexpr.rs:193` (`expr_box_in(n, pd)`), `lower/sigexpr.rs:94`,
+`control/classes.rs:1286` (`fexpr~`). Files: `control/ctlexpr.rs` 4, `lower/sigexpr.rs` 3, `control/classes.rs` 3,
+3 more.
+
+### 2.14 Atom reading — `atom_reading()` (4)
+
+Question: how does the front end read an atom's text (`inf`, `nan`, `+5`)? libpd and pdlang: Pd's `binbuf_text`
+(a symbol); hvcc: Python's `float()` as pd2hv reads it. Examples: `pdlang-front/src/pdlex.rs:187` (`atom_float`),
+`pdlang-front/src/pdparse.rs:433` (non-finite arguments), `pdlang-front/src/pdtree.rs:1299` (the reading rule of a
+loaded patch file).
+
+## 3. Sites that are not a mode question (187)
+
+| Kind | Sites | Where |
+|---|---|---|
+| test code in a non-test file (`#[cfg(test)]` modules) | 160 | `lower/unit/ext.rs` 70, `pdlang-front/src/pdparse.rs` 53 (with the 17 `deviates` lines of its tests), 10 more files |
+| a fixture the grep reaches (`pdlang-codegen/testdata/pdsends/*.patch`) | 3 | one file |
+| a `CompatMode` value passed through (the option parser, the default, the list of modes the driver tries, a dev command that loads in hvcc mode) | 8 | `pdlang-driver/src/driver/mod.rs` 3, `driver/opts.rs` 2, `pdlang-driver/src/lib.rs` 2, `pdparse.rs` 1 |
+| doc comments | 7 | `control/ops.rs` 3, `pdparse.rs` 3, `control/expand.rs` 1 |
+| the definitions (`CompatMode::parse`, `follows_hvcc`, `follows_pd`, `deviates`) | 6 | `pdparse.rs` |
+| the parser's own reading axis, turned into a mode value and tested (`Reading::Pd` -> `CompatMode::Libpd`) | 3 | `pdlang-front/src/pdtree.rs:4927-4931` |
+
+The test code (160) is why `CompatMode::`'s count is high: 141 of its 163 lines are tests inside non-test files.
+
+## 4. Build order
+
+One family per step, smallest first, each behaviour-preserving: the family's sites ask its method in place of
+`follows_pd()` / `follows_hvcc()` / `deviates(...)`, a `let pd = ...` binding takes the method's answer under the
+same name, and a `pd: bool` parameter of a helper the family's sites call keeps its type in the first steps (it is the
+method's answer now). The check of every step: a release `harness/irdiff_mode.sh` with `differing=0` in all three
+modes (hvcc, libpd, pdlang), with the rest of `docs/ARCHITECTURE.md` 3.1's check (full gate, `cargo test` count
+unchanged); and the classifier's re-run finds no site of the family left.
+
+1. **The table and atom reading** (4): `ModeRules`, one constant per mode, `CompatMode::rules()`, and
+   `atom_reading()`: the front end's sites, the smallest family, prove the table's place and its import from the
+   front end.
+2. **Expr dialect** (13).
+3. **Control arithmetic** (14).
+4. **Refusal text** (17); with O14 if that has started (the choice becomes a message id).
+5. **Order of evaluation** (25).
+6. **Clock** (32): the first three-valued answer; it takes in `deviates("sample-clock")` and `lower/abi.rs`'s
+   `match`.
+7. **DSP graph shape** (32).
+8. **Host interface** (34).
+9. **DSP kernel** (35): takes in `PDLANG_DEVIATIONS` and `deviates(...)`; after it, `deviates` has no caller left
+   outside the table.
+10. **Arrays and tables** (40).
+11. **Control route** (42).
+12. **A message into a signal object's inlet** (43).
+13. **Message rules** (83): may take two steps (`control/sim.rs` and `control/qsim.rs` apart).
+14. **Object model of a class** (125): two or three steps by file (`control/classes.rs`, then `control/qsim.rs`
+    and `control/sim.rs`, then the rest); `class_model(class)` may start as one question per class group.
+
+After step 14 the non-test code holds no `follows_pd()` / `follows_hvcc()` outside the table and the tests; the
+tests keep `CompatMode` values (section 3), which is what they should name.
+
+## 5. Where the table lives
+
+In O17's base module (`crates/pdlang-front/src/compat.rs`, with `pdparse` re-exporting `CompatMode` so paths stay),
+not in `pdparse.rs`. The table is a question every layer asks (the front end 4 sites, `control` most of them,
+`lower` the kernels), while `pdparse.rs` is the parser; O17 moves `CompatMode` there anyway and is the smaller step
+(`docs/ARCHITECTURE.md` 3.2), so it goes first, as the first half of step 1. `Precision` (whose `single_in` asks the
+kernel question) and `PDLANG_DEVIATIONS` move with it.
