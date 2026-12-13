@@ -37,8 +37,8 @@ libm's. Because the device's kernels are not libm, such a build is checked with 
 (DESIGN-inexact.md); with the libm map (`examples/host-c/hostmath_libm.c`) it is the default build's output exactly
 (the `-fmathhost` rows of `tests/cases/hostmath.mk`).
 
-Every claim below is measured or cited; what is not known is marked **unknown**. The runs and scripts are
-cited as `EV/<file>`, the measurement's files, kept outside this repository.
+Every claim below is measured or cited; what is not known is marked **unknown**. The measurement's scripts and
+results are kept outside this repository.
 **OwlProgram** below is RebelTechnology/OwlProgram master b995f4c, read with `git show master:<path>`; the OWL patch
 library is `$PDLANG_PLIB_SRC` (70 patches with a source file, `harness/plib/main-files.txt`).
 
@@ -51,10 +51,10 @@ hvcc's generated C calls its maths through the `hv_*_f` macros (`generators/ir2c
 `__hv_fma_f` `hv_fma_f(...)`), and so do the control objects (`HvControlUnop.c`, `HvControlBinop.c`), `env~`
 (`HvSignalEnvelope.c`, `hv_log_f`) and the biquad coefficients (`HvSignalBiquad.c`, `hv_sqrt_f`). hvcc's own
 `HvUtils.h` maps them to libm. OwlProgram replaces that file (`heavy.mk` on master: `cp -f $(HEAVYSRC)/HvUtils.h
-$(HEAVYSRC)/HvMessage.c $(BUILD)/Source`); its `HeavySource/HvUtils.h` (`EV/owlprogram-master-HvUtils.h`) under
+$(HEAVYSRC)/HvMessage.c $(BUILD)/Source`); its `HeavySource/HvUtils.h` under
 `ARM_CORTEX` (set by `compile.mk`, `CPPFLAGS += -DARM_CORTEX`) has:
 
-| Kernel | OwlProgram `HvUtils.h` | Implementation | Error vs double libm (`EV/kernel_err.txt`) |
+| Kernel | OwlProgram `HvUtils.h` | Implementation | Error vs double libm (measured) |
 |---|---|---|---|
 | sin | :247 `hv_sin_f(a) arm_sin_f32(a)` | CMSIS-DSP `arm_sin_f32.c`: `in = x * 0.159154943092f`, wrap to [0, 1), 512-entry `sinTable_f32` (decimal literals, 8 digits), `(1-fract)*a + fract*b` | max 1.89e-05 on [-2pi, 2pi] (97.2 dB); 8.98e-05 on [-1000, 1000] (90.1 dB). glibc `sinf`: 2.98e-08 (153.7 dB) |
 | cos | :248 `hv_cos_f(a) arm_cos_f32(a)` | the same with `+ 0.25f` before the wrap | max 1.89e-05 on [-2pi, 2pi] (97.2 dB) |
@@ -75,7 +75,7 @@ which asks the firmware for its own tables (`SYSTEM_TABLE_LOG` "SLG", `SYSTEM_TA
 firmware) provides its own tables and at which precision; OpenWare is not on this host. DESIGN-compat.md "Inexact
 build flags" measures the six operator rows on both table sizes (`harness/inexact/owl_hostmath.c`).
 
-Which library patches reach these kernels (`EV/kernel_use.txt`, from the C that OwlProgram master's hvcc fork generates for the library): 34 of 70
+Which library patches reach these kernels (counted in the C that OwlProgram master's hvcc fork generates for the library): 34 of 70
 reach at least one of sin / cos / exp / pow / log / sqrt (pow 26 patches, sqrt 20, cos 16, exp 9, log 8, sin 6); 53
 have a `__hv_fma_f`, 54 a min / max.
 
