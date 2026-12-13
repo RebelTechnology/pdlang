@@ -1296,7 +1296,8 @@ pub fn load_patch_file_include(
         .map(std::path::PathBuf::from)
         .filter(|d| d.is_dir())
         .collect();
-    load_with(path, text, !compat.follows_hvcc(), dirs)
+    let pd_reading = compat.rules().atom_reading() == crate::compat::AtomReading::PdBinbuf;
+    load_with(path, text, pd_reading, dirs)
 }
 
 /// libpd / pdlang mode: vanilla Pd's `page` is an alias of `pd` (src/g_canvas.c:2188, `class_addcreator` of

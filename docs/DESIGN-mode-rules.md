@@ -1,6 +1,6 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, no code. Every mode check in the compiler's non-test code is sorted below by the question
+Status: a classification, built through step 1 of section 4 (the table and atom reading). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -207,7 +207,11 @@ unchanged); and the classifier's re-run finds no site of the family left.
 
 1. **The table and atom reading** (4): `ModeRules`, one constant per mode, `CompatMode::rules()`, and
    `atom_reading()`: the front end's sites, the smallest family, prove the table's place and its import from the
-   front end.
+   front end. Built: `atom_reading()` answers `AtomReading::PdBinbuf` (libpd, pdlang) or `AtomReading::PythonFloat`
+   (hvcc), and `atom_float`, `check_nonfinite_args` and `load_patch_file_include` ask it. The flat parser's
+   `parse_flat_opts` keeps its fixed `atom_float(CompatMode::Hvcc, ...)`: it reads every file as pd2hv does whatever
+   the mode (the tree types the arguments per mode), so it names a reading, not the patch's mode, and a re-run of the
+   classifier still counts that one line.
 2. **Expr dialect** (13).
 3. **Control arithmetic** (14).
 4. **Refusal text** (17); with O14 if that has started (the choice becomes a message id).
@@ -230,8 +234,8 @@ tests keep `CompatMode` values (section 3), which is what they should name.
 
 ## 5. Where the table lives
 
-In O17's base module (`crates/pdlang-front/src/compat.rs`, with `pdparse` re-exporting `CompatMode` so paths stay),
-not in `pdparse.rs`. The table is a question every layer asks (the front end 4 sites, `control` most of them,
-`lower` the kernels), while `pdparse.rs` is the parser; O17 moves `CompatMode` there anyway and is the smaller step
-(`docs/ARCHITECTURE.md` 3.2), so it goes first, as the first half of step 1. `Precision` (whose `single_in` asks the
-kernel question) and `PDLANG_DEVIATIONS` move with it.
+In O17's base module, `crates/pdlang-front/src/compat.rs`, not in `pdparse.rs`: `ModeRules` (one constant per mode,
+`ModeRules::HVCC` / `LIBPD` / `PDLANG`, picked by `CompatMode::rules()`) sits beside `CompatMode`, `Precision`
+(whose `single_in` asks the kernel question), `Deviation` and `PDLANG_DEVIATIONS`; `pdparse` re-exports
+`CompatMode` and `Precision`, so their `pdparse::` paths stay. The table is a question every layer asks (the front
+end 4 sites, `control` most of them, `lower` the kernels), while `pdparse.rs` is the parser.

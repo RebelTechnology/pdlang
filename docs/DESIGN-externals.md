@@ -1168,7 +1168,7 @@ A user's own external reaches the compiler as a descriptor file, without a chang
 
 ## 3. Deviations and constraints
 
-**Deviation rows** (`docs/DESIGN-compat.md`; `PDLANG_DEVIATIONS`, `pdparse.rs:280`, gates those that are pdlang-mode only):
+**Deviation rows** (`docs/DESIGN-compat.md`; `PDLANG_DEVIATIONS`, `crates/pdlang-front/src/compat.rs`, gates those that are pdlang-mode only):
 
 1. **Host messages at the tick start** in a patch with a signal external (a unit): the existing `sample-clock` row's
    "Block units" sentence applies unchanged (libpd mode does this anyway). A patch whose externals have **no signal let**
