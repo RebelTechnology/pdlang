@@ -2,6 +2,7 @@
 
 use super::pdparse;
 use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Patch, PointerValue};
+use pdlang_front::compat::RefusalText;
 use std::rc::Rc;
 
 // ===========================================================================
@@ -749,7 +750,7 @@ pub fn queue_diag(patch: &Patch) -> Result<String, String> {
     pdlang_control::control::check_lowered_classes_env(&p, true, true)?;
     // libpd / pdlang mode: the queue's refusal in Pd's or pdlang's words, as the lowering prints it.
     let q = pdlang_control::control::build_queue(&p).map_err(|e| {
-        if p.compat.follows_pd() {
+        if p.compat.rules().refusal_text() == RefusalText::PdMode {
             pdlang_front::pdtree::pd_mode_text(&e)
         } else {
             e
@@ -786,7 +787,7 @@ pub fn route_diag(patch: &Patch) -> (Result<&'static str, String>, Option<Result
         Err(e) => return (Err(e), None),
     };
     let words = |e: String| {
-        if p.compat.follows_pd() {
+        if p.compat.rules().refusal_text() == RefusalText::PdMode {
             pdlang_front::pdtree::pd_mode_text(&e)
         } else {
             e
@@ -813,7 +814,9 @@ pub fn static_route_diag(patch: &Patch) -> Result<&'static str, String> {
     match pdlang_control::control::ControlPlan::static_refusal(&p) {
         Ok(true) => Ok("static"),
         Ok(false) => Ok("none"),
-        Err(e) if p.compat.follows_pd() => Err(pdlang_front::pdtree::pd_mode_text(&e)),
+        Err(e) if p.compat.rules().refusal_text() == RefusalText::PdMode => {
+            Err(pdlang_front::pdtree::pd_mode_text(&e))
+        }
         Err(e) => Err(e),
     }
 }
