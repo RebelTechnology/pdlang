@@ -145,6 +145,7 @@ pub(crate) const RULES: &[Rule] = &[
             "connects to inlet ",
             "is connected to its own inlet",
             "`#X connect ",
+            "inlet(s) of the C external",
         ],
     },
     Rule {
@@ -417,6 +418,8 @@ pub(crate) const RULES: &[Rule] = &[
             "print label `",
             "message atom `",
             "inf / nan text",
+            "are not covered by the descriptor of `",
+            "a C external with lets other than its `inlets` / `outlets` lines",
         ],
     },
     Rule {

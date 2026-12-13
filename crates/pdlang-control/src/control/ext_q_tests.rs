@@ -1677,7 +1677,7 @@ fn the_five_right_inlets_of_pfxscale_are_writes() {
         CompatMode::Pdlang,
     ));
     assert!(
-        e.contains("`pfxscale`") && e.contains("no inlet 6"),
+        e.contains("a message into inlet 6 of `pfxscale`, past the 6 inlet(s) of the C external"),
         "{}",
         e
     );
@@ -1910,4 +1910,45 @@ fn a_message_into_a_proxy_inlet_calls_its_proxy_class_method() {
     let n = &p.nodes[index_of(&p, "pfxpq")];
     assert!(is_ext_call_inlet(n, 1) && is_ext_call_inlet(n, 2) && !is_ext_call_inlet(n, 3));
     assert_eq!(c.inlet_records(), 2);
+}
+
+/// A `variadic table` class lowers an instance whose row holds the descriptor's own lets (`[pfxpak]`, `[pfxpak 1 2]`),
+/// and refuses by name, in both pd modes, one no row covers and one whose row has other lets, reached or not.
+#[test]
+fn a_variadic_table_instance_lowers_only_on_a_row_of_the_descriptors_lets() {
+    for mode in [CompatMode::Libpd, CompatMode::Pdlang] {
+        for obj in ["pfxpak", "pfxpak 1 2"] {
+            let q = queue(&pt(&rig_of(obj, "pfxpak", "3", 1), mode))
+                .unwrap_or_else(|e| panic!("{}: {}", obj, e));
+            assert_eq!(
+                ext_calls_of(&q),
+                vec![(super::proxy_method(1, 1), vec![0])],
+                "{}",
+                obj
+            );
+        }
+        let e = refusal(&pt(&rig_of("pfxpak 1 2 3", "pfxpak", "3", 2), mode));
+        assert!(
+            e.contains(
+                "`pfxpak` (node 2): creation arguments (3) give `pfxpak 1 2 3` the lets `in c c c out c:list`"
+            ),
+            "{}",
+            e
+        );
+        let e = refusal(&pt(&rig_of("pfxpak 4", "pfxpak", "3", 0), mode));
+        assert!(
+            e.contains("creation arguments (1) are not covered by the descriptor of `pfxpak`"),
+            "{}",
+            e
+        );
+        // a box nothing reaches is refused too: the runtime would create it with its own lets
+        let e = refusal(&pt(
+            &format!(
+                "{}#X obj 0 0 pfxpak 1 2 3;\n",
+                rig_of("pfxpak", "pfxpak", "3", 1)
+            ),
+            mode,
+        ));
+        assert!(e.contains("give `pfxpak 1 2 3` the lets"), "{}", e);
+    }
 }

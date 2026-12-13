@@ -336,6 +336,7 @@ pub fn ext_boxes(p: &super::Patch) -> Result<Vec<super::QExt>, String> {
             ));
         }
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
+        cls.check_shape(&n.args).map_err(|e| cerr(n, &e))?;
         let heap_ctor = cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
         let mut creation = Vec::new();
         for a in &n.args {
@@ -557,12 +558,21 @@ impl<'a> QSim<'a> {
         let cls =
             ext_class(&n.name).ok_or_else(|| cerr(n, "a class without a descriptor (internal)"))?;
         cls.check_creation(&n.args).map_err(|e| cerr(n, &e))?;
+        cls.check_shape(&n.args).map_err(|e| cerr(n, &e))?;
         cls.heap_ctor_bytes(&n.args).map_err(|e| cerr(n, &e))?;
         if n.args.iter().any(|a| matches!(a, Arg::Sym(_))) {
             return Err(cerr(n, PD_EXT_ARGS_REFUSAL));
         }
         if inlet >= cls.inlets.len() {
-            return Err(cerr(n, &format!("`{}` has no inlet {}", n.name, inlet)));
+            return Err(cerr(
+                n,
+                &format!(
+                    "a message into inlet {} of `{}`, past the {} inlet(s) of the C external",
+                    inlet,
+                    n.name,
+                    cls.inlets.len()
+                ),
+            ));
         }
         // A proxy inlet forwards every message to its proxy, whose class answers it by Pd's rules as the box's class
         // answers a message into its first inlet; a class whose outlet sends a list as long as the one it got keeps a

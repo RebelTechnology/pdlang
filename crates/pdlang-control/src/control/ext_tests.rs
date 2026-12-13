@@ -314,7 +314,8 @@ fn an_unsupported_alloc_in_perform_variadic_or_pd_line_is_refused() {
             "variadic",
             "variadic           outlets = arg0 + 1"
         ),
-        "descriptor of `pfxavg~`: key `variadic`: `outlets = arg0 + 1`: only `none` is supported"
+        "descriptor of `pfxavg~`: key `variadic`: `outlets = arg0 + 1`: only `none` and a `table` of the measured lets are \
+         supported"
     );
     assert_eq!(
         refused("pfxavg~", "pd", "pd                 0.56-5 f009fd8d  extrt 2"),
@@ -1538,6 +1539,140 @@ fn proxy_inlets_name_their_class_methods_and_sends() {
     );
     assert!(
         e.contains("key `sends`") && e.contains("inlet 0: method `set` has no entry"),
+        "{}",
+        e
+    );
+}
+
+/// A `variadic table` descriptor is parsed into its rows, the first the `inlets` / `outlets` lines, a `c:list` with no
+/// length taken only in a row other than those lines.
+#[test]
+fn a_variadic_table_is_parsed_row_by_row() {
+    let c = class("pfxpak");
+    let l = |s: &str| Let::Control(Some(s.to_string()));
+    let rows: Vec<(Vec<Arg>, usize, Vec<Let>)> = c
+        .table
+        .iter()
+        .map(|r| (r.args.clone(), r.inlets.len(), r.outlets.clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (vec![], 2, vec![l("list2")]),
+            (vec![num(1.0), num(2.0)], 2, vec![l("list2")]),
+            (vec![num(1.0), num(2.0), num(3.0)], 3, vec![l("list")]),
+        ]
+    );
+    assert!(c
+        .table
+        .iter()
+        .all(|r| r.inlets.iter().all(|i| *i == Let::Control(None))));
+    // a class of `variadic none` has no row
+    assert!(class("pfxsplit").table.is_empty());
+}
+
+/// An instance takes the row of as many creation atoms, floats and symbols where the row has them; its lets are the
+/// descriptor's own lines only for a row that holds them.
+#[test]
+fn a_variadic_table_row_is_matched_by_the_creation_arguments() {
+    let c = class("pfxpak");
+    assert_eq!(c.table_row(&[]).map(|r| r.inlets.len()), Some(2));
+    assert_eq!(
+        c.table_row(&[num(5.0), num(-1.0)]).map(|r| r.args.len()),
+        Some(2)
+    );
+    assert_eq!(
+        c.table_row(&[num(0.0), num(0.0), num(9.0)])
+            .map(|r| r.inlets.len()),
+        Some(3)
+    );
+    assert_eq!(c.check_shape(&[]), Ok(()));
+    assert_eq!(c.check_shape(&[num(7.0), num(8.0)]), Ok(()));
+    // a symbol where the row has a float matches no row
+    assert!(c.table_row(&[sym("f"), num(2.0)]).is_none());
+    // a typed constructor is matched by the atoms up to its last type, the ones Pd hands it
+    let typed = parse_descriptor(&with_line(
+        &with_line(&text_of("pfxsplit"), "variadic", "variadic           table [-] in c c:float c:float out c:float c:float ; [1] in c c:float c:float out c:float c:float"),
+        "sends",
+        "sends              float=0:1,1:1",
+    ))
+    .expect("parses");
+    assert_eq!(typed.check_shape(&[num(1.0)]), Ok(()));
+    assert!(typed.check_shape(&[num(1.0), num(2.0)]).is_err());
+    assert!(typed.check_shape(&[num(1.0), num(2.0), num(3.0)]).is_err());
+}
+
+/// An instance no row covers is refused naming its argument count and the rows, and so is one whose row has other lets
+/// than the descriptor's lines.
+#[test]
+fn a_variadic_instance_off_the_table_or_off_the_lines_is_refused() {
+    let c = class("pfxpak");
+    assert_eq!(
+        c.check_shape(&[num(1.0)]),
+        Err(
+            "creation arguments (1) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, \
+             2, 3 argument(s), and an instance no row matches is not lowered in libpd / pdlang mode"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        c.check_shape(&[sym("f"), num(1.0)]),
+        Err(
+            "creation arguments (2) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, \
+             2, 3 argument(s) (a row matches the floats and symbols, position by position), and an instance no row \
+             matches is not lowered in libpd / pdlang mode"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        c.check_shape(&[num(1.0), num(2.0), num(3.0)]),
+        Err(
+            "creation arguments (3) give `pfxpak 1 2 3` the lets `in c c c out c:list` (a row of its descriptor's \
+             `variadic` table): a C external with lets other than its `inlets` / `outlets` lines \
+             (`in c c out c:list2`) is not lowered in libpd / pdlang mode"
+                .to_string()
+        )
+    );
+}
+
+/// The reader refuses a table whose first row is not the `inlets` / `outlets` lines, two rows one instance would match,
+/// a malformed row, and an unmeasured `c:list` on the `outlets` line.
+#[test]
+fn a_malformed_variadic_table_is_refused() {
+    let t = text_of("pfxpak");
+    let bad = |v: &str| {
+        parse_descriptor(&with_line(
+            &t,
+            "variadic",
+            &format!("variadic           {}", v),
+        ))
+        .expect_err("refused")
+    };
+    assert_eq!(
+        bad("table [1 2 3] in c c c out c:list ; [-] in c c out c:list2"),
+        "descriptor of `pfxpak`: key `variadic`: the first row's lets (`in c c c out c:list`) are not the `inlets` / \
+         `outlets` lines (`in c c out c:list2`)"
+    );
+    assert_eq!(
+        bad("table [-] in c c out c:list2 ; [4 5] in c c out c:list2 ; [1 2] in c c out c:list2"),
+        "descriptor of `pfxpak`: key `variadic`: two rows take 2 creation argument(s) of the same kinds: an instance \
+         would match both"
+    );
+    assert!(
+        bad("table [] in c c out c:list2").contains("malformed table row `[] in c c out c:list2`")
+    );
+    assert!(bad("table [-] c c out c:list2").contains("malformed table row"));
+    assert!(bad("table [-] in c c c:list2").contains("malformed table row"));
+    assert!(bad("table [-] in c c out c:list0").contains("malformed list outlet `c:list0`"));
+    assert!(bad("tables [-] in c c out c:list2").contains("only `none` and a `table`"));
+    let e = parse_descriptor(&with_line(
+        &with_line(&t, "outlets", "outlets            c:list"),
+        "variadic",
+        "variadic           table [-] in c c out c:list",
+    ))
+    .expect_err("refused");
+    assert!(
+        e.contains("key `outlets`: malformed list outlet `c:list`"),
         "{}",
         e
     );

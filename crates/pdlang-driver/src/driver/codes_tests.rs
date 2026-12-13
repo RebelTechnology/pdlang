@@ -34,6 +34,9 @@ const SAMPLES: &[(&str, &str)] = &[
     ("hvcc-undefined", "`%` (object 2): `-2147483648 % -1` overflows int in C"),
     ("soundfiler", "`soundfiler` (object 4): a `soundfiler read` at run time is not built (only a read the load cascade sends is loaded through the host, during `pdlang_init`)"),
     ("bad-connection", "dac~ (object 2) has 1 inlet(s) but object 1 connects to inlet 1"),
+    ("bad-connection", "`pfxscale` (object 1): a message into inlet 6 of `pfxscale`, past the 6 inlet(s) of the C external"),
+    ("bad-argument", "`pfxpak` (object 1): creation arguments (1) are not covered by the descriptor of `pfxpak`: its `variadic` table has rows of 0, 2, 3 argument(s), and an instance no row matches is not lowered in libpd / pdlang mode"),
+    ("bad-argument", "`pfxpak` (object 1): creation arguments (3) give `pfxpak 1 2 3` the lets `in c c c out c:list` (a row of its descriptor's `variadic` table): a C external with lets other than its `inlets` / `outlets` lines (`in c c out c:list2`) is not lowered in libpd / pdlang mode"),
     ("list-function", "`list` (object 2): `list 3`: hvcc's `__list` has no type `3` (its types: append prepend split store trim length), so it is not supported"),
     ("no-table-name", "vd~ (object 4) has no table name: `vd~ <name>` is required"),
     ("table-access", "`array` (object 4): a connection from `array define`'s outlet (a bang outputs a pointer to its table) is not lowered in libpd / pdlang mode"),
@@ -383,4 +386,42 @@ fn a_pd_mode_reason_keeps_the_hvcc_mode_code() {
             }
         }
     }
+}
+
+/// A message into an inlet past a C external's lets is a `bad-connection` in the pd modes, never `hvcc-port` (the
+/// external is no hvcc object); hvcc mode's own `has no inlet` refusal keeps `hvcc-port`.
+#[test]
+fn a_pd_mode_inlet_past_an_externals_lets_has_no_hvcc_tag() {
+    const FIXTURES: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../harness/testdata/extpath/fixtures"
+    );
+    let ext = format!("--ext-path={}", FIXTURES);
+    let pd = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 pfxscale;\n#X obj 10 70 print o;\n\
+              #X connect 0 0 1 6;\n#X connect 1 0 2 0;\n";
+    for mode in ["libpd", "pdlang"] {
+        let (rc, err) = compile(
+            &format!("extinlet{mode}"),
+            pd,
+            &[&format!("-fcompat={mode}"), &ext],
+        );
+        assert_eq!(rc, 1, "{mode}: {err}");
+        let first = err.lines().find(|l| l.contains("error:")).unwrap_or("");
+        assert!(
+            first.ends_with(
+                "a message into inlet 6 of `pfxscale`, past the 6 inlet(s) of the C external [bad-connection]"
+            ),
+            "{mode}: {first}"
+        );
+        assert!(!err.contains("[hvcc-port]"), "{mode}: {err}");
+    }
+    let tgl = "#N canvas 0 0 600 400 10;\n#X obj 10 10 loadbang;\n#X obj 10 40 tgl 15 0 empty empty empty 17 7 0 10 \
+               -262144 -1 -1 0 1;\n#X obj 10 70 print o;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n";
+    let (rc, err) = compile("extinlethvcc", tgl, &["-fcompat=hvcc"]);
+    assert_eq!(rc, 1, "{err}");
+    let first = err.lines().find(|l| l.contains("error:")).unwrap_or("");
+    assert!(
+        first.ends_with("has no inlet 1 in hvcc [hvcc-port]"),
+        "{first}"
+    );
 }
