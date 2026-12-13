@@ -48,7 +48,7 @@ use pdlang_codegen::compile::{self, Failure};
 use pdlang_codegen::lower::{DEFAULT_MAX_SR, DEFAULT_MAX_SR_ARM};
 use pdlang_codegen::{init_all_targets, midend};
 use pdlang_control::control::warn::{self, Warning};
-use pdlang_front::compat::RefusalText;
+use pdlang_front::compat::{HostRules, RefusalText};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo, PdFile, Place};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -611,7 +611,7 @@ fn modes_that_build(
         .into_iter()
         .filter(|(m, _)| *m != o.compat)
         .filter(|(m, _)| {
-            !(m.follows_hvcc()
+            !(m.rules().host_rules() == HostRules::Hvcc
                 && (o.host_opts.host_gui || o.precision_flag == Some(Precision::Double)))
         })
         .collect();
@@ -1093,7 +1093,10 @@ fn compile(o: &Options, host: &str, out: &mut dyn Write, err: &mut dyn Write) ->
     }
     // `-ffast-math` / `-ffinite-math-only` act only in hvcc mode (the pd modes' kernels rely on
     // IEEE semantics); elsewhere the flag is reported unused, in clang's words.
-    if let (Some(flag), false) = (&o.finite_math, o.compat.follows_hvcc()) {
+    if let (Some(flag), false) = (
+        &o.finite_math,
+        o.compat.rules().host_rules() == HostRules::Hvcc,
+    ) {
         promoted |= command_line_warning(
             o,
             err,

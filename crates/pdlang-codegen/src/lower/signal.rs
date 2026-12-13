@@ -2,7 +2,7 @@
 
 use super::pdparse;
 use super::{vcf_coef_key, BinRight, FloatValue, IntValue, LogClass, MemoKey, Patch, PointerValue};
-use pdlang_front::compat::RefusalText;
+use pdlang_front::compat::{HostRules, RefusalText};
 use std::rc::Rc;
 
 // ===========================================================================
@@ -834,7 +834,7 @@ pub fn queue_refusal_census(patch: &Patch) -> Vec<String> {
 pub fn adc_num_inputs(patch: &Patch) -> Result<usize, String> {
     let mut m = 0;
     for n in patch.nodes.iter().filter(|n| n.name == "adc~") {
-        for c in adc_channels_mode(n, patch.compat.follows_pd())? {
+        for c in adc_channels_mode(n, patch.compat.rules().host_rules() == HostRules::Pd)? {
             m = m.max(c);
         }
     }

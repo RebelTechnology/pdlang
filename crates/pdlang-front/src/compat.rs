@@ -201,6 +201,18 @@ pub enum GraphRules {
     Hvcc,
 }
 
+/// What the host sees: the receives and parameters exposed, the GUI host (`-fhost-gui`), `print`'s text,
+/// `adc~` / `dac~` channels, embedded sound files, the flags a mode accepts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostRules {
+    /// Pd's host interface, as libpd's: every plain receive a host entry when asked, the GUI host, `print`
+    /// with `atom_string`'s quoting, Pd's channel rule.
+    Pd,
+    /// hvcc's host interface: `@hv_param` / `@hv_event` receives, hvcc's print, no GUI host, no
+    /// `-fprecision=double`.
+    Hvcc,
+}
+
 /// When a message takes effect and how times are counted: the run-time queue's, the static schedule's and
 /// the timed path's clock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -234,6 +246,7 @@ pub struct ModeRules {
     order_rules: OrderRules,
     clock: Clock,
     graph_rules: GraphRules,
+    host_rules: HostRules,
 }
 
 impl ModeRules {
@@ -246,6 +259,7 @@ impl ModeRules {
         order_rules: OrderRules::Hvcc,
         clock: Clock::Hvcc,
         graph_rules: GraphRules::Hvcc,
+        host_rules: HostRules::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -256,6 +270,7 @@ impl ModeRules {
         order_rules: OrderRules::Pd,
         clock: Clock::PdTicks,
         graph_rules: GraphRules::Pd,
+        host_rules: HostRules::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -266,6 +281,7 @@ impl ModeRules {
         order_rules: OrderRules::Pd,
         clock: Clock::SampleClock,
         graph_rules: GraphRules::Pd,
+        host_rules: HostRules::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -309,6 +325,13 @@ impl ModeRules {
     /// libpd and pdlang mode, hvcc's in hvcc mode.
     pub fn graph_rules(&self) -> GraphRules {
         self.graph_rules
+    }
+
+    /// What the host sees (the receives and parameters exposed, the GUI host, `print`'s text, `adc~` /
+    /// `dac~` channels, embedded sound files, the flags a mode accepts): Pd's in libpd and pdlang mode,
+    /// hvcc's in hvcc mode.
+    pub fn host_rules(&self) -> HostRules {
+        self.host_rules
     }
 }
 
@@ -473,6 +496,13 @@ mod tests {
         assert_eq!(CompatMode::Hvcc.rules().graph_rules(), GraphRules::Hvcc);
         assert_eq!(CompatMode::Libpd.rules().graph_rules(), GraphRules::Pd);
         assert_eq!(CompatMode::Pdlang.rules().graph_rules(), GraphRules::Pd);
+    }
+
+    #[test]
+    fn host_rules_are_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().host_rules(), HostRules::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().host_rules(), HostRules::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().host_rules(), HostRules::Pd);
     }
 
     #[test]

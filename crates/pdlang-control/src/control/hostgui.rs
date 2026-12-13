@@ -8,6 +8,7 @@
 use crate::control::queue::QGui;
 use crate::control::vu::VU_START;
 use crate::control::{float_obj_value, host_opts, HashSet, Patch, QSim};
+use pdlang_front::compat::HostRules;
 
 #[cfg(test)]
 #[path = "hostgui/hostgui_tests.rs"]
@@ -162,9 +163,9 @@ pub(crate) fn atom_box_lowered(p: &Patch, node: usize) -> bool {
         return true;
     }
     match n.name.as_str() {
-        "symbolatom" => p.compat.follows_pd() && atom_box_unnamed(n),
+        "symbolatom" => p.compat.rules().host_rules() == HostRules::Pd && atom_box_unnamed(n),
         "listbox" => {
-            p.compat.follows_pd()
+            p.compat.rules().host_rules() == HostRules::Pd
                 && atom_box_unnamed(n)
                 && !p.edges.iter().any(|e| e.dst_node == node)
         }
@@ -189,7 +190,7 @@ fn is_tagged_listbox(n: &crate::control::Node) -> bool {
 /// as [`GUI_LISTBOX`]. A patch without such a box is returned unchanged.
 pub(crate) fn lower_listed_atom_boxes(patch: Patch) -> Patch {
     use crate::control::{Arg, NodeKind};
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().host_rules() == HostRules::Hvcc {
         return patch;
     }
     let boxes = listed_gui_boxes();
@@ -375,7 +376,7 @@ pub(crate) fn gui_keep_set(p: &Patch) -> HashSet<usize> {
 /// [`with_gui_sources`] wires the host to. A patch without a listed `tgl` is returned unchanged.
 pub(crate) fn lower_listed_tgls(patch: Patch) -> Patch {
     use crate::control::{Arg, Edge, Node, NodeKind};
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().host_rules() == HostRules::Hvcc {
         return patch;
     }
     let boxes = listed_gui_boxes();
@@ -804,7 +805,7 @@ pub(crate) fn gui_start_value(cls: &str, n: &crate::control::Node) -> Option<f32
 /// outputs on a bang and the host is shown first. A patch without such a box is returned unchanged.
 pub(crate) fn start_listed_sliders(patch: Patch) -> Patch {
     use crate::control::{Arg, NodeKind};
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().host_rules() == HostRules::Hvcc {
         return patch;
     }
     let mut p = patch;
@@ -835,7 +836,7 @@ const BNG_COUNT_WRAP: f64 = 8388608.0;
 /// A patch without such a box is returned unchanged.
 pub(crate) fn lower_listed_bngs(patch: Patch) -> Patch {
     use crate::control::{Arg, Edge, Node, NodeKind};
-    if !patch.compat.follows_pd() {
+    if patch.compat.rules().host_rules() == HostRules::Hvcc {
         return patch;
     }
     let bngs: Vec<usize> = listed_gui_boxes()

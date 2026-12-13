@@ -825,7 +825,7 @@ fn host_gui_mode_check(
     o: &pdlang_control::control::HostOpts,
     compat: pdparse::CompatMode,
 ) -> Result<(), String> {
-    if o.host_gui && compat.follows_hvcc() {
+    if o.host_gui && compat.rules().host_rules() == pdlang_front::compat::HostRules::Hvcc {
         return Err(format!(
             "pdlang: error: {}",
             driver::opts::HOST_GUI_HVCC_ERROR

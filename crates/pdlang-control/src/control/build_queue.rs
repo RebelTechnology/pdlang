@@ -26,7 +26,7 @@ use super::{
     QUEUE_HOST_REFUSAL, QUEUE_PERIOD_REFUSAL, QUEUE_SLOTS_REFUSAL, QUEUE_SNAP_ENV_REFUSAL, QV,
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
-use pdlang_front::compat::{ArithRules, Clock, GraphRules, OrderRules};
+use pdlang_front::compat::{ArithRules, Clock, GraphRules, HostRules, OrderRules};
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
 #[cfg(test)]
@@ -2414,8 +2414,8 @@ fn bq_host_targets(
     // (`QTarget::host_sels`).
     let na = super::host_opts().max_atoms;
     let cfg = HostCfg {
-        pd: kinds && sim.p.compat.follows_pd(),
-        hv: kinds && !sim.p.compat.follows_pd(),
+        pd: kinds && sim.p.compat.rules().host_rules() == HostRules::Pd,
+        hv: kinds && sim.p.compat.rules().host_rules() == HostRules::Hvcc,
         na,
         wide: na > HOST_MAX_FLOATS,
         mixed: na.min(HOST_MAX_FLOATS) as usize,
@@ -3964,7 +3964,7 @@ fn bq_plan(
 /// Whether a queue-driven `osc~` carries Pd's whole 2^-43-cycle step: libpd
 /// mode and (a message-driven `osc~` is exact) pdlang mode; hvcc mode has no low bits.
 fn pd_osc_lo_mode(patch: &Patch) -> bool {
-    patch.compat.follows_pd()
+    patch.compat.rules().host_rules() == HostRules::Pd
 }
 
 /// The control tables of a queue patch by name ([`table_defs`]; only when the patch uses

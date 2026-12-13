@@ -22,6 +22,7 @@ use inkwell::targets::{FileType, TargetMachine};
 use inkwell::values::{AsValueRef, CallSiteValue, FastMathFlags, InstructionOpcode};
 pub use pdlang_control::control::soundfiler::Embed;
 use pdlang_control::control::warn::{self, Warning};
+use pdlang_front::compat::HostRules;
 pub use pdlang_front::pdparse::Precision;
 use pdlang_front::pdparse::{CompatMode, Patch};
 use pdlang_front::pdtree::{self, LoadError, LoadInfo};
@@ -597,14 +598,13 @@ pub fn build<'ctx, E>(
         Precision::Double
     };
     // `-fhost-gui` (libpd / pdlang mode; the driver refuses it in hvcc mode): the ctx tail lists the patch's boxes.
-    let host_gui =
-        (pdlang_control::control::host_opts().host_gui && req.compat.follows_pd()).then(|| {
-            HostGuiSource {
-                path: req.path.to_string(),
-                text: req.text.to_string(),
-                include: req.include.to_vec(),
-                error: None,
-            }
+    let host_gui = (pdlang_control::control::host_opts().host_gui
+        && req.compat.rules().host_rules() == HostRules::Pd)
+        .then(|| HostGuiSource {
+            path: req.path.to_string(),
+            text: req.text.to_string(),
+            include: req.include.to_vec(),
+            error: None,
         });
     let gui_on = host_gui.is_some();
     let host_gui_scope = HostGuiScope::set(host_gui);
@@ -684,7 +684,7 @@ pub fn build<'ctx, E>(
             format!("--host-send '{}' is not used: {}", nm, why),
         ));
     }
-    if req.finite_math_only && req.compat.follows_hvcc() {
+    if req.finite_math_only && req.compat.rules().host_rules() == HostRules::Hvcc {
         mark_minmax_nnan(&module);
     }
     if req.math_host {

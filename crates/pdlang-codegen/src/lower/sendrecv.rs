@@ -6,7 +6,7 @@ use super::{
     pd_writer_first, sendrecv_class, sendrecv_ns, DelayPlan, HvGraphs, InletOrder, Patch, ReadKind,
     SendRecvPlan,
 };
-use pdlang_front::compat::{GraphRules, OrderRules, RefusalText};
+use pdlang_front::compat::{GraphRules, HostRules, OrderRules, RefusalText};
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
@@ -53,7 +53,7 @@ impl SendRecvPlan {
             // arguments after the name are not read; an `@`-led one (`@raw` makes a send a host parameter) is not
             // modelled and keeps the refusal below.
             let hv_extra_ok = |rest: &[pdparse::Arg]| {
-                !patch.compat.follows_pd()
+                patch.compat.rules().host_rules() == HostRules::Hvcc
                     && rest
                         .iter()
                         .all(|a| !matches!(a, pdparse::Arg::Sym(t) if t.starts_with('@')))

@@ -11,7 +11,7 @@ use super::{
     SendRecvPlan, Signal, UnOp, IDENT_REST_INLET,
 };
 use super::{pdparse, sigexpr, tabsig};
-use pdlang_front::compat::{ExprDialect, GraphRules, OrderRules};
+use pdlang_front::compat::{ExprDialect, GraphRules, HostRules, OrderRules};
 use std::rc::Rc;
 
 /// The signal a pd-mode `tabsend~` `sender` stores each sample: its connected signal input, or Pd's zero scalar signal
@@ -1169,7 +1169,7 @@ fn resolve_adc(
             src.index, e.src_node, e.dst_inlet
         ));
     }
-    let chans = adc_channels_mode(src, patch.compat.follows_pd())?;
+    let chans = adc_channels_mode(src, patch.compat.rules().host_rules() == HostRules::Pd)?;
     let c = *chans.get(edge.src_outlet).ok_or_else(|| {
         format!(
             "adc~ (node {}) has {} outlet(s) but outlet {} is connected",

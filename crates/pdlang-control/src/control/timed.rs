@@ -8,7 +8,7 @@ use super::{
     is_list_store, is_signal_obj, print_label, refused_reason, Arg, HashMap, HashSet, MAtom, Node,
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
-use pdlang_front::compat::RefusalText;
+use pdlang_front::compat::{HostRules, RefusalText};
 
 /// A `set` into `threshold~` on the timed plan, per mode.
 #[cfg(test)]
@@ -1408,7 +1408,7 @@ impl<'a> Sim<'a> {
                 // The pd modes: Pd's `print_list` writes a `list` message without its selector
                 // (`pd_print_msg`), each atom after the first with `atom_string` (a symbol's `;` `,` `\`, space and
                 // `$` before a digit quoted); hvcc's print writes the message as it is.
-                let msg = if self.patch.compat.follows_pd() {
+                let msg = if self.patch.compat.rules().host_rules() == HostRules::Pd {
                     let mut m = super::sim::pd_print_msg(msg.to_vec());
                     for a in m.iter_mut().skip(1) {
                         if super::hash_atom(a).is_none() {
