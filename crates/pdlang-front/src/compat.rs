@@ -171,6 +171,16 @@ pub enum ArithRules {
     Hvcc,
 }
 
+/// Whose words a refusal or warning that both modes make carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RefusalText {
+    /// The pd-mode text: what vanilla Pd does with the form, or which pdlang rule refuses it
+    /// (`pdtree::pd_mode_text`, the `*_PD` texts), and libpd as the host that receives a message.
+    PdMode,
+    /// hvcc mode's text: the form as hvcc builds or refuses it.
+    Hvcc,
+}
+
 /// One mode's answers to the questions whose answer depends on the compatibility mode, one method per
 /// question (docs/DESIGN-mode-rules.md section 2). A site asks its question here in place of testing the
 /// mode itself.
@@ -179,6 +189,7 @@ pub struct ModeRules {
     atom_reading: AtomReading,
     expr_dialect: ExprDialect,
     arith_rules: ArithRules,
+    refusal_text: RefusalText,
 }
 
 impl ModeRules {
@@ -187,18 +198,21 @@ impl ModeRules {
         atom_reading: AtomReading::PythonFloat,
         expr_dialect: ExprDialect::HvccExpr,
         arith_rules: ArithRules::Hvcc,
+        refusal_text: RefusalText::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
         atom_reading: AtomReading::PdBinbuf,
         expr_dialect: ExprDialect::PdVexp,
         arith_rules: ArithRules::PdArithmetic,
+        refusal_text: RefusalText::PdMode,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
         atom_reading: AtomReading::PdBinbuf,
         expr_dialect: ExprDialect::PdVexp,
         arith_rules: ArithRules::PdArithmetic,
+        refusal_text: RefusalText::PdMode,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -217,6 +231,12 @@ impl ModeRules {
     /// hvcc's in hvcc mode.
     pub fn arith_rules(&self) -> ArithRules {
         self.arith_rules
+    }
+
+    /// Whose words a refusal or warning both modes make carries: the pd-mode text in libpd and pdlang
+    /// mode, hvcc's in hvcc mode.
+    pub fn refusal_text(&self) -> RefusalText {
+        self.refusal_text
     }
 }
 
@@ -353,6 +373,19 @@ mod tests {
         assert_eq!(
             CompatMode::Pdlang.rules().arith_rules(),
             ArithRules::PdArithmetic
+        );
+    }
+
+    #[test]
+    fn refusal_text_is_the_pd_modes_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().refusal_text(), RefusalText::Hvcc);
+        assert_eq!(
+            CompatMode::Libpd.rules().refusal_text(),
+            RefusalText::PdMode
+        );
+        assert_eq!(
+            CompatMode::Pdlang.rules().refusal_text(),
+            RefusalText::PdMode
         );
     }
 }

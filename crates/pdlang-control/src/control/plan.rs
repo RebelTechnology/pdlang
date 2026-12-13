@@ -40,7 +40,7 @@ use super::{
     SYMBOL_HASH_ARG_REFUSAL, SYMBOL_HASH_ARG_REFUSAL_PD, TIMED_INLET_REFUSAL, TIMED_QUEUE_REFUSAL,
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
-use pdlang_front::compat::ArithRules;
+use pdlang_front::compat::{ArithRules, RefusalText};
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
 /// refusals and the value-object expansion) hands to the later phases. `exp` is the expanded patch
@@ -277,7 +277,7 @@ impl ControlPlan {
     /// [`super::extern_decl`], a `symbol` hash refused by the simulation), in libpd / pdlang mode given the reason
     /// that states what vanilla Pd does. The routes read the refusal's text as made, so only the reported text moves.
     fn pd_mode_text(patch: &Patch, e: String) -> String {
-        if !patch.compat.follows_pd() {
+        if patch.compat.rules().refusal_text() == RefusalText::Hvcc {
             return e;
         }
         super::extern_decl_text(e, true)
@@ -398,7 +398,7 @@ impl ControlPlan {
         }) {
             return Err(cerr(
                 n,
-                if patch.compat.follows_pd() {
+                if patch.compat.rules().refusal_text() == RefusalText::PdMode {
                     SIGCTL_LET_ORDER_REFUSAL_PD
                 } else {
                     SIGCTL_LET_ORDER_REFUSAL
@@ -2209,7 +2209,7 @@ impl ControlPlan {
                 } else {
                     snaps.iter().copied().find(nested).unwrap_or(snaps[1])
                 },
-                if patch.compat.follows_pd() {
+                if patch.compat.rules().refusal_text() == RefusalText::PdMode {
                     SIGCTL_MANY_REFUSAL_PD
                 } else {
                     SIGCTL_MANY_REFUSAL

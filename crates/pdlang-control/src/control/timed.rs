@@ -8,6 +8,7 @@ use super::{
     is_list_store, is_signal_obj, print_label, refused_reason, Arg, HashMap, HashSet, MAtom, Node,
     NodeKind, Patch, Sim, PD_PIPE_MSG_REFUSAL,
 };
+use pdlang_front::compat::RefusalText;
 
 /// A `set` into `threshold~` on the timed plan, per mode.
 #[cfg(test)]
@@ -419,7 +420,9 @@ pub(super) fn pipe_arg_ms(patch: &Patch, n: &Node) -> Result<f32, String> {
         [Arg::Num(v)] => Ok(c_float_literal(*v)),
         [Arg::Sym(_)] if patch.compat.follows_pd() => Ok(0.0),
         [Arg::Sym(_)] => Err(cerr(n, "the pipe delay arg is not a number")),
-        _ if patch.compat.follows_pd() => Err(cerr(n, TIMED_PIPE_ARGS_PD)),
+        _ if patch.compat.rules().refusal_text() == RefusalText::PdMode => {
+            Err(cerr(n, TIMED_PIPE_ARGS_PD))
+        }
         _ => Err(cerr(n, TIMED_PIPE_ARGS)),
     }
 }
@@ -513,7 +516,7 @@ fn ts_total_ms(t: &[f32]) -> f64 {
 
 /// The refusal of a timestamp past [`TIMED_MAX_TOTAL_MS`], by the patch's mode.
 fn ts_refusal(patch: &Patch) -> &'static str {
-    if patch.compat.follows_pd() {
+    if patch.compat.rules().refusal_text() == RefusalText::PdMode {
         TIMED_TS_PD_REFUSAL
     } else {
         TIMED_TS_REFUSAL
