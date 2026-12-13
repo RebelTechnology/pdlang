@@ -20,8 +20,9 @@ int main(void)
         if (!pdlang_ext_setup(cls[i].setup)) printf("setup of %s abandoned\n", cls[i].name);
         if (S.nclasses == before) printf("setup of %s made no class\n", cls[i].name);
     }
-    /* the box classes: a proxy class (no constructor, ELSE's `op proxy`) is a class a setup makes beside its box's */
-    for (i = 0, k0 = 0; i < S.nclasses; i++) k0 += S.classes[i].newm != 0;
+    /* the box classes: a proxy class is a class a setup makes beside its box's, with no constructor (ELSE's `op proxy`) or
+     * one that is not patchable (cyclone's `onebang_proxy`, a CLASS_PD class with a constructor of its own) */
+    for (i = 0, k0 = 0; i < S.nclasses; i++) k0 += S.classes[i].newm != 0 && S.classes[i].patchable;
     printf("m classes %d %d\n", k0, n);
     for (i = 0; i < S.nclasses; i++) {
         if (S.classes[i].nmeth > maxm) { maxm = S.classes[i].nmeth; maxmi = i; }
