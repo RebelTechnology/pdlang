@@ -1216,7 +1216,7 @@ corpus-errors row: the `pdtree_corpus` driver counts its trailing `\ ` as a D2 c
 
 ## 17. Several loadbangs, the `symbol` value object, `$` print labels
 
-hvcc's source was quoted verbatim (`quotes.py`, 14 blocks, stale 0). Code:
+hvcc's source was quoted verbatim (the quotes checked against the checkout: 14 blocks, stale 0). Code:
 `crates/pdlang-control/src/control/` (the loadbang block of `ControlPlan::build_mode`,
 `LOADBANG_1000_REFUSAL`; `expansion` `"symbol"`, `SYMBOL_HASH_ARG_REFUSAL`, `is_value_obj`, `LOWERED_CONTROL`),
 `crates/pdlang-front/src/pdtree.rs` (`DOLLAR_HELD`). No ctx field: `docs/STATE-ABI.md` is unchanged.
@@ -1247,7 +1247,7 @@ instances, 5 and 7, the second set to 9 through its right inlet) MATCH; unit tes
 **`$` in print labels.** The front end resolves `print`'s args (DESIGN-parser §2.10), so `print_label` sees hvcc's
 resolved token; nothing changed here. Probes q49c (`a\$0` in two instances, root `r\$0-x`, root `b\$1`) and e04c49 MATCH.
 
-**Corpus effect (predicted first, `predicted_ctl.txt`).** compare-bin vs the base build: corpus 2388 / 0, corpus-negative
+**Corpus effect (predicted before the run).** compare-bin vs the base build: corpus 2388 / 0, corpus-negative
 336 / 0, the base's corpus-errors 852 identical + 12 emits that change from refused to emitted = exactly rows
 herr35_h09_two_loadbangs (TEST_LINE + an unconnected 2nd loadbang; sweep.py vs hvcc PASS, SNR inf native + emcc ->
 retired) and herr39_e04_print_label_dollar (retired). rc scan: 14 = the merge's 10 + test-loadbang + test-top_level_dollar_args.
@@ -1255,8 +1255,8 @@ New refusal rows r49_01 (loadbang priority arg) and r49_02 (`symbol foo`); hvcc 
 
 ## 18. Control tables: `table`, `#X array` graphs, `tabread`, `tabwrite`
 
-hvcc's source was quoted verbatim (`quotes.py`, 25 blocks, stale 0), as was the GENERATED C of the
-8 table vectors `hvcc_gen_C.txt` (`gen_c.py`, runs hvcc). Code: `crates/pdlang-control/src/control/` (`TableDef`, `table_defs`,
+hvcc's source was quoted verbatim (the quotes checked against the checkout: 25 blocks, stale 0), as was the GENERATED C of the
+8 table vectors `hvcc_gen_C.txt` (made by running hvcc). Code: `crates/pdlang-control/src/control/` (`TableDef`, `table_defs`,
 `table_ref`, `table_resolves`, `expansion` `"tabread"` / `"tabwrite"`, `Sim::table_prim`, `HV_TABREAD` / `HV_TABWRITE`
 / `HV_TABLEN`, `MAX_DEPTH_SIM`, `ControlPlan::build`'s stack thread), `crates/pdlang-front/src/pdtree.rs` (`array_decls`,
 `Patch::arrays`), `crates/pdlang-codegen/src/lower/` (the ctx table slots, docs/STATE-ABI.md 4s).
@@ -1321,8 +1321,8 @@ probes p50a-e MATCH (goldens written first, hvcc agrees: hvN=G), n50 rejected; `
 
 ## 19. GUI value objects: `floatatom`, the IEM GUIs, their send / receive names
 
-hvcc's source was quoted verbatim (`quotes.py`, 24 blocks, stale 0), as was the GENERATED C of
-test-float / test-gui / test-gui-send-receive (+ j23) `hvcc_gen_C.txt` (`gen_c.py`, runs hvcc). Code:
+hvcc's source was quoted verbatim (the quotes checked against the checkout: 24 blocks, stale 0), as was the GENERATED C of
+test-float / test-gui / test-gui-send-receive (+ j23) `hvcc_gen_C.txt` (made by running hvcc). Code:
 `crates/pdlang-control/src/control/` (`desugar_gui`, `GUI_NAME_ARGS`, `GUI_FLOAT_LIBS`, `gui_name`), called FIRST in
 `lower::build_graph_module`, so every path (static, timed, run-time queue) sees ordinary objects.
 
@@ -1451,8 +1451,8 @@ such box as written (hvcc has none of these names). Probes: the p202 rows of `te
 
 ## 20. Receives with no in-patch sender, `list store` `send`, the `symbol` hash name
 
-Quotes: `crates/pdlang-codegen/testdata/hostrecv/hvcc_quotes.txt` (`quotes.py`, 21 blocks, stale 0) and the GENERATED C of
-test-gui-send-receive / test-list_store2 / test-poly `hvcc_gen_C.txt` (`gen_c.py`). Code: `crates/pdlang-control/src/control/`
+Quotes: `crates/pdlang-codegen/testdata/hostrecv/hvcc_quotes.txt` (the quotes checked against the checkout: 21 blocks, stale 0) and the GENERATED C of
+test-gui-send-receive / test-list_store2 / test-poly `hvcc_gen_C.txt` (made by running hvcc). Code: `crates/pdlang-control/src/control/`
 (`ControlPlan::build_mode` / `build_mode_core`, `HostLess`, `raw_reaches_signal`, `desugar_gui`, `list_store`'s `send`
 arm, `symhash_ok` / `HV_SYMHASH`, `TimedPlan::deferred`), `crates/pdlang-codegen/src/lower/` (`DeferredRt`,
 `emit_deferred_delivery`, the warning). Layout: `docs/STATE-ABI.md` 4qa-4qe.
@@ -1570,8 +1570,8 @@ fired from a pipe flush; a `send` to a receive that ALSO has an in-patch `s` (th
 
 ## 21. Signal -> control: `snapshot~`, the sub-patch `inlet~` control half, `threshold~`
 
-Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/sigctl/hvcc_quotes.txt` (`quotes.py`, 16 blocks, stale 0); hvcc's
-generated C of test-inlet / test-threshold: `hvcc_gen_C.txt` (`gen_c.py`). Code: `crates/pdlang-control/src/control/` (`SigCtl`,
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/sigctl/hvcc_quotes.txt` (the quotes checked against the checkout: 16 blocks, stale 0); hvcc's
+generated C of test-inlet / test-threshold: `hvcc_gen_C.txt` (made by running hvcc). Code: `crates/pdlang-control/src/control/` (`SigCtl`,
 `ThrPlan`, `TAct`, `TS_ONE_SAMPLE`, the `Sim::timed_send` cases, `TNodeKind`), `crates/pdlang-codegen/src/lower/` (`SigCtlRt`,
 `ThrRt`, the kernels after the sample's signal in `emit_block_loop`), the front end in DESIGN-parser §2.13. Cells:
 `docs/STATE-ABI.md` 4qf-4qk.
@@ -1625,7 +1625,7 @@ objects goes to the run-time queue, which refuses them (not measured). ARM: link
 
 ## 22. Host message input and the MIDI input objects
 
-Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiin/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0). Code:
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiin/hvcc_quotes.txt` (the quotes checked against the checkout: 23 blocks, stale 0). Code:
 `crates/pdlang-control/src/control/` (`MIDI_IN_CLASSES`, `MIDI_IN_RECEIVERS`, `LIB_NOTEIN` ... `LIB_MIDIREALTIMEIN`, `lib_template_opts`,
 `midi_decoupled`, `build_queue`'s host targets, `QTarget::host`, `QE::Floor` / `QE::Ceil`, QSim's `__pack`, `QMachine::host_send`,
 `QueuePlan::run_host`), `crates/pdlang-codegen/src/lower/` (`build_queue_push` = `pdlang_q_push`, `host_index_table`, the exported `pdlang_send`,
@@ -1671,8 +1671,8 @@ oracle's); a send from inside the print hook is not modelled. ARM: link only.
 
 ## 23. Host output and the MIDI output objects
 
-Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiout/hvcc_quotes.txt` (`quotes.py`, 23 blocks, stale 0) and
-`hvcc_gen_C.txt` (`gen_c.py`: hvcc's generated message functions of test-noteout / test-ctlout-pack / test-pgmout, and the
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/midiout/hvcc_quotes.txt` (the quotes checked against the checkout: 23 blocks, stale 0) and
+`hvcc_gen_C.txt` (made by running hvcc: hvcc's generated message functions of test-noteout / test-ctlout-pack / test-pgmout, and the
 diff of test_midi.cpp's and test_midi_out.cpp's `main`). Code: `crates/pdlang-control/src/control/` (`MIDI_OUT_CLASSES`,
 `MIDI_OUT_SENDS`, `LIB_NOTEOUT` ... `LIB_POLYTOUCHOUT`, `host_send_of`, `QStmt::HostSend`, `QueuePlan::has_host_send`,
 QSim's `s` branch, `MIDIOUT_REFUSAL`, `MIDI_OUT_SIGNAL_REFUSAL`, `HOST_SEND_SHAPE_REFUSAL`), `crates/pdlang-codegen/src/lower/` (the
@@ -1681,7 +1681,7 @@ QSim's `s` branch, `MIDIOUT_REFUSAL`, `MIDI_OUT_SIGNAL_REFUSAL`, `HOST_SEND_SHAP
 
 **What hvcc's test does** [D1]-[D5]. `tests/test_midi_out.py` has 14 methods over `tests/pd/midi_out/*.pd` (test_midiout
 @SkipTest, no golden). Its runner `test_midi_out.cpp` has test_midi.cpp's `main` with ONE changed line: it sets a SEND hook
-instead of a print hook (`gen_c.py` diff), so the input events are section 22's committed list (`harness/midi_test_events.txt`).
+instead of a print hook (the two runners' `main` diffed), so the input events are section 22's committed list (`harness/midi_test_events.txt`).
 The hook switches on the send hash and prints fixed float indices with `%.0f` and the message ts in ms with `%.3f`.
 
 **hvcc's semantics.** Each output object is its libs/pd abstraction [L1]-[L6]: `unpack` of the left inlet (a lone float
@@ -1717,9 +1717,9 @@ hvcc checkout's midifile submodule is empty; the event list is shared with test_
 
 ## 24. Several `snapshot~`s, the sample-rate floor, the cyclone comparison / bitwise signal objects
 
-hvcc's source was quoted verbatim, by file:line (`quotes.py`, 18 blocks, stale 0); hvcc's
-generated C of test-lt-gt / test-bit-and / test-bit-not was read (`gen_c.py`); hvcc's own result on all 13 vectors
-(`hvcc_oracle.py`): hvN = hvE = G on all 13 non-skipped; test_bit_shift @skip upstream. Code:
+hvcc's source was quoted verbatim, by file:line (the quotes checked against the checkout: 18 blocks, stale 0); hvcc's
+generated C of test-lt-gt / test-bit-and / test-bit-not was read (made by running hvcc); hvcc's own result on all 13 vectors
+(hvcc's native and emcc builds run on each): hvN = hvE = G on all 13 non-skipped; test_bit_shift @skip upstream. Code:
 `crates/pdlang-codegen/src/lower/` (`CmpOp`, `cyclone_binop`, `Signal::Cmp` / `Signal::BitNot`, the per-sample loop over the snapshot
 pairs), `crates/pdlang-control/src/control/` (`snapshot_signal_order`, `SigCtl::snaps`, `TAtom::Snap(k)`, `TAct::SnapArm(k)`,
 `drop_cyclone_bitwise_messages`, `explore_timed` + `TIMED_SR_FLOOR_HZ`). Cells: `docs/STATE-ABI.md`, the paragraph on several `snapshot~`s and the sample-rate floor.
@@ -1732,7 +1732,7 @@ generated C and sent nowhere (test-bit-and's `mode $1`, `hvcc_gen_C.txt`). Each 
 the `__hv_sample_f` calls run in hv2ir's signal order: for every leaf (no outgoing connection) in object order, a
 post-order walk over its inlets' connections [N4-N6].
 
-**Blockers found (measured on the base build, bisected with `bisect.py`; the timed path's hidden reason read with a
+**Blockers found (measured on the base build, then bisected; the timed path's hidden reason read with a
 temporary debug print, removed).** Every target was refused with the static text "`snapshot~` ... outside the static
 loadbang schedule" because the timed path refused first:
 1. lt-gt / lte-gte / eq-neq: "a loadbang / bng with an input" -- the fed `bng` was not observable: its walk went through
@@ -1780,8 +1780,8 @@ refused with the class named here; both are lowered now (§25). ARM: link only.
 
 ## 25. The cyclone transcendental signal objects and the comparison-inlet `var`
 
-hvcc's source was quoted verbatim, by file:line (`quotes.py`, 41 blocks, stale 0, committed
-before any implementation); hvcc's generated C of test-atan2 / test-poltocar-cartopol was read (`gen_c.py`);
+hvcc's source was quoted verbatim, by file:line (the quotes checked against the checkout: 41 blocks, stale 0, committed
+before any implementation); hvcc's generated C of test-atan2 / test-poltocar-cartopol was read (made by running hvcc);
 hvcc's own result: hvN = hvE = G on all 13 non-skipped vectors, the 5 targets included. Code:
 `crates/pdlang-codegen/src/lower/` (`UnOp::Sin` .. `UnOp::Atanh`, `UnOp::Bitsafe`, `cyclone_unop`, `is_cyclone_trig2`, `Signal::Atan2`,
 `libm_call_f32`, the resolve arm after `bitnot~`), `crates/pdlang-control/src/control/` (`insert_cyclone_cmp_vars`, called in
@@ -1834,9 +1834,9 @@ keep it refused.
 
 ## 26. Host parameters: `@hv_param` / `@hv_event` / `@raw` / `@owl` receives and sends, the descriptor
 
-Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/hvparam/hvcc_quotes.txt` (`quotes.py`, 24 blocks, stale 0; blocks
+Quotes (file:line, verbatim): `crates/pdlang-codegen/testdata/hvparam/hvcc_quotes.txt` (the quotes checked against the checkout: 24 blocks, stale 0; blocks
 [V6] [V7] were added after the first oracle run, see below). hvcc's own result on the targets and the generated C of two
-probes (an extern receive, an extern send): `hvcc_gen_C.txt` (`gen_c.py`). Code: `crates/pdlang-control/src/control/` (`ExternKind`,
+probes (an extern receive, an extern send): `hvcc_gen_C.txt` (made by running hvcc). Code: `crates/pdlang-control/src/control/` (`ExternKind`,
 `ExternAttrs`, `extern_decl`, `parse_pd_raw_args`, `host_params`, `HostParam`, `param_info_lines`, `has_host_param`,
 `qbus_name`, the routing in `build_on_stack`, `build_queue`'s host targets / `param_send`, QSim's `s` branch,
 PARAM_SIGNAL_REFUSAL / PARAM_SHAPE_REFUSAL / PARAM_SEND_SHAPE_REFUSAL), `crates/pdlang-codegen/src/lower/` (`build_param_info` =
@@ -1932,7 +1932,7 @@ As built and measured:
 Quotes (regenerating, stale 0): `crates/pdlang-codegen/testdata/queueops/hvcc_quotes.txt` ([B1] [B2] HvControlBinop.c, [U1]
 HvControlUnop.c, [H1] HvUtils.h's libm macros, [M1]-[M5] pd2hv / hv2ir / ir2c name maps, [L1]-[L8] the libs/pd unop
 abstractions, [X1] every hv2ir / ir2c line that mentions an extern); hvcc's own C of witch-template.pd, j44 and j44b:
-`hvcc_gen_C.txt` (gen_c.py).
+`hvcc_gen_C.txt` (made by running hvcc).
 
 1. **(a) No host parameter needed.** hvcc lowers a signal-coupled control path the same with or without an extern
    receive: [X1] shows every extern-dependent line is receive / send / table / metadata code, and the generated C of j44
@@ -1970,8 +1970,8 @@ abstractions, [X1] every hv2ir / ir2c line that mentions an extern); hvcc's own 
 
 ## 29. Audio input: `adc~` on the host-owned ABI; an input-fed parameter oracle
 
-hvcc's source was quoted verbatim ([P1]-[O3], `quotes.py`, committed first); hvcc's generated C of
-witch-template.pd, template.pd and six shapes `gen/g1..g6`: `hvcc_gen_C.txt` (`gen_c.py`). ABI: docs/STATE-ABI.md
+hvcc's source was quoted verbatim ([P1]-[O3], the quotes checked against the checkout and committed first); hvcc's generated C of
+witch-template.pd, template.pd and six shapes `gen/g1..g6`: `hvcc_gen_C.txt` (made by running hvcc). ABI: docs/STATE-ABI.md
 "Audio input".
 
 1. **hvcc's lowering.** pd2hv makes `adc~` a heavy `adc` with `channels` (`[1, 2]` without an arg, else `int()` of each
@@ -2006,9 +2006,9 @@ witch-template.pd, template.pd and six shapes `gen/g1..g6`: `hvcc_gen_C.txt` (`g
 
 ## 30. hvcc's speed patch test-01-fire.pd: `random` seeded from the build, queue -> `line~`, queue -> `bp~` centre frequency
 
-hvcc's source was quoted verbatim (regenerating, stale 0; `quotes.py`, committed first: [R1]-[R6]
+hvcc's source was quoted verbatim (regenerating, stale 0; the quotes checked against the checkout and committed first: [R1]-[R6]
 random, [M1] [M2] the `,` box, [D1]-[D3] delay re-arm + ms -> samples, [L1]-[L5] line~, [B1]-[B7] bp~, [U1] log, [Q1] the
-per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p63b, p63d: `hvcc_gen_C.txt` (gen_c.py).
+per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p63b, p63d: `hvcc_gen_C.txt` (made by running hvcc).
 
 1. **(a) `random` seeded from the build ([R2] [R3] [R4]).** hv2ir draws each `random`'s seed at REDUCE time from Python's
    unseeded `random` and bakes it into the C as `cRandom_init(&cRandom_<id>, <int seed>)`; the init order is object order,
@@ -2061,9 +2061,9 @@ per-sample dispatch); hvcc's own C of test-01-fire's control part + process(), p
 
 ## 31. `env~` (signal -> control) on the run-time queue; `moses` on the queue; hvcc's speed patch test-00-fire.pd
 
-hvcc's source was quoted verbatim (regenerating, stale 0; `quotes.py`, committed first: [E1]-[E10]
+hvcc's source was quoted verbatim (regenerating, stale 0; the quotes checked against the checkout and committed first: [E1]-[E10]
 env~.pd / heavy.ir `__env~f` / ir2c SignalEnvelope / HvSignalEnvelope.c HV_SIMD_NONE, [Q1]-[Q5] when the message runs,
-[M1]-[M4] moses.pd / `__if`); hvcc's own C of test-00-fire's env~ part + process(), p64a, p64d: `hvcc_gen_C.txt` (gen_c.py).
+[M1]-[M4] moses.pd / `__if`); hvcc's own C of test-00-fire's env~ part + process(), p64a, p64d: `hvcc_gen_C.txt` (made by running hvcc).
 Layout: docs/STATE-ABI.md "env~ on the run-time queue".
 
 1. **hvcc.** `env~` = heavy `__env~f windowSize period` (defaults 1024 / 512, ir2c `int()`), one signal inlet, one CONTROL
@@ -2101,7 +2101,7 @@ Layout: docs/STATE-ABI.md "env~ on the run-time queue".
    an env~ keeps its section 26 / 22 refusal; window <= 16384; the render ABI (`render-emit-mul*`) EMITS env~ patches (p64a: rc 0 on all six emit subcommands) but
    no render-ABI run of one is measured (no sweep row); ARM link only (newlib's cosf / logf unmeasured).
 
-## 32. FascinationMachine step 3: the host-parameter refusal names its cause; fed `tgl`, `phasor~` frequency and `snapshot~` on the run-time queue
+## 32. FascinationMachine patches: the host-parameter refusal names its cause; fed `tgl`, `phasor~` frequency and `snapshot~` on the run-time queue
 
 1. **Unmask (no behaviour change).** `PARAM_SIGNAL_REFUSAL` is kept verbatim as the prefix and gains
    `; the run-time control queue refuses it: <cause>`: on the coupling-check site the first coupling edge the check
@@ -2128,7 +2128,7 @@ Layout: docs/STATE-ABI.md "env~ on the run-time queue".
    queue snapshot~s in an S5-nested patch whose plan order
    `HvGraphs::before` does not prove (lower).
 
-## 33. FascinationMachine step 4: a run-time `lop~` / `hip~` cutoff, a constant `osc~` phase and an unfed unnamed `tgl` on the run-time queue
+## 33. FascinationMachine patches: a run-time `lop~` / `hip~` cutoff, a constant `osc~` phase and an unfed unnamed `tgl` on the run-time queue
 
 All three rules are on the run-time queue only; every static / timed path is unchanged. In libpd / pdlang mode a
 `lop~` / `hip~` cutoff from sources of numbers, loadbang-time or run-time, goes through the `sig~` or carrier of section
@@ -2166,7 +2166,7 @@ All three rules are on the run-time queue only; every static / timed path is unc
    census: chronos.pd's tgl is fed only by chronos's `inlet`, which FascinationMachine I and II leave unconnected. A named
    tgl keeps `QUEUE_HOST_REFUSAL`.
 
-## 34. FascinationMachine step 5: `vcf~` (static + a run-time q on the queue), `vd~` extra args; the `pipe` bound and the queue-size limit measured
+## 34. FascinationMachine patches: `vcf~` (static + a run-time q on the queue), `vd~` extra args; the `pipe` bound and the queue-size limit measured
 
 
 1. **`vcf~` = libs/pd/vcf~.pd ([V1]).** Inlets by x: 0 = `inlet~ in`, 1 = `inlet~ f` (the centre frequency, a SIGNAL),
@@ -2210,7 +2210,7 @@ All three rules are on the run-time queue only; every static / timed path is unc
 8. **Limits.** A q message on the static (loadbang-only) path into vcf~ is refused (no static q chain); an
    unconnected vcf~ signal inlet; HV_SIMD_NONE only; ARM link only for the new rows (R15: newlib's cosf unmeasured).
 
-## 35. FascinationMachine step 6: nested run-time-queue `snapshot~`s in hvcc's per-graph order, a signal-fed `phasor~` on the queue, a `vcf~` q on any control route
+## 35. FascinationMachine patches: nested run-time-queue `snapshot~`s in hvcc's per-graph order, a signal-fed `phasor~` on the queue, a `vcf~` q on any control route
 
 FascinationMachine III compiles for all three targets and MATCHES hvcc.
 
@@ -2250,12 +2250,12 @@ FascinationMachine III compiles for all three targets and MATCHES hvcc.
    only for a creation q below 0 or above `BIGFLOAT` or a q source that may send a word (section 106).
 6. **Limits.** I: the queue-size bound and, behind it, the same snapshot~ shapes (not re-measured with the bound
    lifted); II: the `pipe` 8-slot bound, and its abstraction noise~ seeds are not mapped (two noise~ of one class);
-   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (the step's refusal census, kept outside this repository) is unchanged from the base: it sees
+   IV: `tonic`'s arrays; V: `s~` in a signal sub-patch. The census (this section's refusal census, kept outside this repository) is unchanged from the base: it sees
    queue refusals only. A snapshot~ pair tied on one leaf is still refused (DFS connection order not modelled).
 
 ## 36. `[symbol stop(` into `delay`, FascinationMachine III gated + benchmarked, `s~` / `r~` inside a signal sub-patch
 
-Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0).
+Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (the quotes checked against the checkout: stale 0).
 
 1. **`[symbol stop(` into `delay`.** hvcc's generated `__switchcase` ([W1], ControlSwitchcase.get_C_impl) sets
    `msgIndex = 1` when element 0 hashes to `symbol` and switches on `msg_getHash(m, msgIndex)`; the chosen outlet gets
@@ -2306,9 +2306,9 @@ Quotes `crates/pdlang-codegen/testdata/fm7/hvcc_quotes.txt` (quotes.py, stale 0)
    table classes inside a sub-patch keep their refusal. route with a symbol message stays refused (static
    symbol rule).
 
-## 37. FascinationMachine step 8: a signal into `delread~`'s inlet 0 is dropped (V matches hvcc), `@hv __random` on the queue measured; `t s` and a symbol into `pack`'s left inlet
+## 37. FascinationMachine patches: a signal into `delread~`'s inlet 0 is dropped (V matches hvcc), `@hv __random` on the queue measured; `t s` and a symbol into `pack`'s left inlet
 
-Quotes: the step's hvcc source quotes, kept outside this repository (quotes.py, 21 blocks, stale 0, committed before the
+Quotes: this section's hvcc source quotes, kept outside this repository (the quotes checked against the checkout: 21 blocks, stale 0, committed before the
 first code commit). The step's probes and their goldens were written before any run; first hvcc native + emcc
 alone rendered the goldens, then pdlang ran on them.
 
@@ -2369,9 +2369,9 @@ alone rendered the goldens, then pdlang ran on them.
    `pack` symbol from a `del 10` dispatch) PASS; `pipe` / `timer` dispatches are not
    probed.
 
-## 38. FascinationMachine step 9: IV's root `#X array` graphs and a read-only `tabread` on the run-time queue
+## 38. FascinationMachine patches: IV's root `#X array` graphs and a read-only `tabread` on the run-time queue
 
-Quotes: the step's hvcc source quotes, kept outside this repository (quotes.py, 30 blocks, stale 0; base quotes committed
+Quotes: this section's hvcc source quotes, kept outside this repository (the quotes checked against the checkout: 30 blocks, stale 0; base quotes committed
 before any implementation or exploratory run; ADDENDUM S1-S4 + F6 after the step-1 / step-2 `ci/run.sh fm`
 runs showed quantizer2's `set`, before the first implementation commit; ADDENDUM 2 (C5) with the probes).
 The step's probes and their goldens were written before any run; first hvcc native + emcc alone rendered the

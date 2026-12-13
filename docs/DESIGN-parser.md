@@ -430,9 +430,9 @@ Quotes: hvcc source quotes [P1]–[V15], kept outside this repository; hvcc's ge
 * **Left:** the ZERO-buffer shapes and the order classes above are refused, not lowered; messages through signal lets
   are refused. D3's other cases: §2.18, §2.19.
 
-### 2.15 FascinationMachine step 1: graph-on-parent in an abstraction, `$N` classes
+### 2.15 FascinationMachine patches: graph-on-parent in an abstraction, `$N` classes
 
-Quotes: hvcc source quotes [G1]–[D8], kept outside this repository (quotes.py, stale 0). Census: a static walk + one-box wrappers per abstraction instance shape + the top-level refusals.
+Quotes: hvcc source quotes [G1]–[D8], kept outside this repository (the quotes checked against the checkout: stale 0). Census: a static walk + one-box wrappers per abstraction instance shape + the top-level refusals.
 
 * **What hvcc does.** `#X coords` is `pass` in every canvas [G1] (graph-on-parent is display-only); a `#N canvas` inside
   an abstraction FILE is an ordinary sub-canvas sharing that instance's `graph_args` (its `$0`) [C1] [C4]; an object's
@@ -446,9 +446,9 @@ Quotes: hvcc source quotes [G1]–[D8], kept outside this repository (quotes.py,
   abstraction needed no code: the parse-time `$` resolution (§2.9) already resolves the class atom, and the existing
   flattening handles the depth (probes p65b–d).
 
-### 2.16 FascinationMachine step 2: delay lines inside a signal sub-patch in hvcc's per-graph order
+### 2.16 FascinationMachine patches: delay lines inside a signal sub-patch in hvcc's per-graph order
 
-hvcc's source quoted verbatim (quotes.py, 23 blocks, stale 0), with a model and its predictions.
+hvcc's source quoted verbatim (the quotes checked against the checkout: 23 blocks, stale 0), with a model and its predictions.
 
 * **What hvcc does.** Each GRAPH is ordered on its own [O1]: its LEAVES (no outlet connection inside the graph, [O3]) in
   object-dict order, each preceded by its not-yet-ordered parents depth-first over ALL inlet connections [O2]. A
@@ -482,9 +482,9 @@ hvcc's source quoted verbatim (quotes.py, 23 blocks, stale 0), with a model and 
   replacements, [D7]) but SendRecvPlan's read kinds are not yet re-derived from it; a delay patch that also has a
   signal send / receive; DFS-connection-order ties; spliced control outlets on a delay path.
 
-### 2.17 FascinationMachine step 9: root `#X array` graphs in a patch with a user abstraction
+### 2.17 FascinationMachine patches: root `#X array` graphs in a patch with a user abstraction
 
-Quotes: hvcc source quotes, kept outside this repository (quotes.py, 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
+Quotes: hvcc source quotes, kept outside this repository (the quotes checked against the checkout: 30 blocks, stale 0: [A1]-[A8] pd2hv, [B1]-[B7] hv2ir,
 [C1]-[C5] the C, [S1]-[S4] a `set NAME`, [F1]-[F6] the corpus).
 
 * **What hvcc does.** A `#N canvas` inside a canvas is a sub-graph, ONE object (one ordinal) of its parent, whatever its

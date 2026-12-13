@@ -1,7 +1,7 @@
 # Architecture refactor: research (part 1)
 
 Status: part 1 done. Each section below keeps its brief as one line and then gives the findings. Every number in
-section 2 was measured on an earlier pdlang tree (sections 1 and 2 cite that measurement as "measure.txt"); section 3 and
+section 2 was measured on an earlier pdlang tree (sections 1 and 2 cite it as "the first measurement"); section 3 and
 part 2's brief use a re-run on a slightly later tree, "the re-run" below (which moved by a few files and lines: 183
 files, 111,276 lines). Its `src/...` paths are files of the tree before the workspace split; they have moved since.
 
@@ -36,8 +36,8 @@ against each:
 | AOSA point | What the chapter says | pdlang today |
 |---|---|---|
 | Three-phase design joined by one IR | front ends and back ends meet at one shared representation, so N front ends and M targets need N + M parts, not N * M (section 11.1.1) | **Follows it at the back**: one LLVM module per patch feeds three targets through one `TargetMachine` path (`src/lib.rs` `emit_object_for_triple_opt`). In front of LLVM there is no such seam: lowering takes the `Patch` itself. |
-| IR is a complete representation, and the only interface to the optimiser | everything a front end needs to know is the IR; the chapter's counter-example is GCC's back end reaching back into the source tree for debug info (11.4.1) | **Not followed in front of LLVM.** `src/lower/build.rs` re-runs the front-end rewrites itself (the seven measured: `drop_cyclone_bitwise_messages`, `insert_cyclone_cmp_vars`, `expand_clip_controls`, `expand_lop_controls`, `insert_binop_vars`, `tabosc_scalar_inlets`, `desugar_gui`), and the same chain runs at two more sites in `src/lower/signal.rs` (`queue_diag`, `queue_census`): measure.txt section 8, each has 3 call sites. `ControlPlan::build` is called from inside the lowering (`src/lower/build.rs` lines 362 and 389), not passed to it. That is the GCC pattern the chapter names: the later stage reaches back to the earlier form. |
-| A first-class textual form; tests load IR, run one pass, check it (`opt` + FileCheck, 11.6.2) | a regression test exercises one pass, independent of every earlier stage | **Only for LLVM IR**: `-S -emit-llvm` (`docs/CLI.md`) and `harness/irdiff_mode.sh` compare IR text. The pdlang stages have `#[derive(Debug)]` only (`PdFile`, `Patch`, `ControlPlan`, `QueuePlan`, `TimedPlan`) and a one-way `pdparse::dump` with one caller; none can be read back. So unit tests start from `.pd` text and run every stage before the one they test: 71 test files call `parse_patch(`, 35 `parse_patch_file(`, 21 `load_patch_file(` (measure.txt section 8), the style the chapter contrasts with `opt` + FileCheck. |
+| IR is a complete representation, and the only interface to the optimiser | everything a front end needs to know is the IR; the chapter's counter-example is GCC's back end reaching back into the source tree for debug info (11.4.1) | **Not followed in front of LLVM.** `src/lower/build.rs` re-runs the front-end rewrites itself (the seven measured: `drop_cyclone_bitwise_messages`, `insert_cyclone_cmp_vars`, `expand_clip_controls`, `expand_lop_controls`, `insert_binop_vars`, `tabosc_scalar_inlets`, `desugar_gui`), and the same chain runs at two more sites in `src/lower/signal.rs` (`queue_diag`, `queue_census`): the first measurement's section 8, each has 3 call sites. `ControlPlan::build` is called from inside the lowering (`src/lower/build.rs` lines 362 and 389), not passed to it. That is the GCC pattern the chapter names: the later stage reaches back to the earlier form. |
+| A first-class textual form; tests load IR, run one pass, check it (`opt` + FileCheck, 11.6.2) | a regression test exercises one pass, independent of every earlier stage | **Only for LLVM IR**: `-S -emit-llvm` (`docs/CLI.md`) and `harness/irdiff_mode.sh` compare IR text. The pdlang stages have `#[derive(Debug)]` only (`PdFile`, `Patch`, `ControlPlan`, `QueuePlan`, `TimedPlan`) and a one-way `pdparse::dump` with one caller; none can be read back. So unit tests start from `.pd` text and run every stage before the one they test: 71 test files call `parse_patch(`, 35 `parse_patch_file(`, 21 `load_patch_file(` (the first measurement's section 8), the style the chapter contrasts with `opt` + FileCheck. |
 | A set of libraries, not one tool (11.4.2) | clients link only what they use | One crate (`Cargo.toml`): the library is already separate from the binary (`src/lib.rs`, `src/main.rs`), but every module is in one compilation unit. See 2.1. |
 | Passes as independent units, run by a pass manager | each pass declares what it needs; the PassManager orders and caches | pdlang's own rewrites are plain `Patch -> Patch` functions (`src/control/desugar.rs`) called in a hand-written order at each site; there is no list of them and no single place that runs them. The LLVM side uses the new pass manager through one pipeline string per level (`src/midend.rs` `pipeline`, `run`). |
 | Retargetable code generator from target descriptions (`.td`) (11.5) | targets described declaratively | **Not pdlang's concern**: LLVM supplies it; pdlang's three targets differ only in triple / CPU / features (`src/lib.rs` `ARM_TRIPLE`, `ARM_CPU`, `ARM_FEATURES`). |
@@ -63,7 +63,7 @@ fetched; Driver design, [clang.llvm.org/docs/DriverInternals.html](https://clang
   a `DiagnosticConsumer` renders it (manual, "The Diagnostics Subsystem"). *Fits, and is the largest gap*: pdlang has a
   `Diagnostic` with a `code` and a position only in the driver (`src/driver/diag.rs`), filled by parsing message text;
   the library returns `String` (196 non-test `Result<_, String>` signatures, 2.3) and prints 5 warnings straight to
-  stderr from `src/lower/` (measure.txt section 8). Mapped stage: a `Diag { id, severity, node / edge, args }` made where
+  stderr from `src/lower/` (the first measurement's section 8). Mapped stage: a `Diag { id, severity, node / edge, args }` made where
   the error arises (`src/control/`, `src/lower/`), rendered by `src/driver/diag.rs`. Constraint: `AGENTS.md` says error
   texts are an interface, so the rendered text must stay byte-identical. *Does not fit*: clang's `.td`-generated
   diagnostic tables; a Rust enum is enough.
@@ -204,7 +204,7 @@ comments stripped; an estimate is labelled as one.
 
 #### 2.1 One crate or a workspace; where `inkwell` is used
 
-- **Measured** (measure.txt sections 1 and 2): one crate, 182 `.rs` files, 111,199 lines, 4.64 MB; 41,957 lines (38 %)
+- **Measured** (the first measurement's sections 1 and 2): one crate, 182 `.rs` files, 111,199 lines, 4.64 MB; 41,957 lines (38 %)
   are in test files. By top-level module: `lower` 80 files / 54,003 lines, `control` 84 / 41,552, `pdtree` 5,269,
   `driver` 2,890, `expr` 2,893, `pdparse` 1,727, `pdlex` 1,266, `main` 674, `lib` 396, `vanilla_classes` 323, `midend`
   206. `inkwell` is named in 75 of 182 files (208 `use` statements); in non-test code only in `src/lib.rs`,
@@ -341,7 +341,7 @@ comments stripped; an estimate is labelled as one.
 #### Candidates for part 2
 
 One line each, not ranked; part 2 scores them.
-- One front-end pass list run once, whose output value lowering takes (1.1 AOSA "complete IR"; measure.txt section 8:
+- One front-end pass list run once, whose output value lowering takes (1.1 AOSA "complete IR"; the first measurement's section 8:
   each rewrite has 3 call sites).
 - Build the control plan before lowering and pass it in (1.1 seam 2; `ControlPlan::build` at `src/lower/build.rs`
   lines 362, 389).
@@ -363,7 +363,7 @@ One line each, not ranked; part 2 scores them.
 - Added from section 3's tools and a review of sections 1 and 2 (each checked with grep on the re-run's tree):
   - Write the front-end rewrite chain once: it is spelled out 3 times, in `src/lower/build.rs` (the lowering entry)
     and in `src/lower/signal.rs` `queue_diag` and `queue_census` (all seven rewrites, `drop_cyclone_bitwise_messages`
-    to `desugar_gui`, at each site; measure.txt section 8). The marker node indices ride on the chain's output,
+    to `desugar_gui`, at each site; the first measurement's section 8). The marker node indices ride on the chain's output,
     so all three must stay identical; this is the first candidate above made concrete.
   - One "compile this patch with these settings" library function for the driver sequence, which is written twice:
     `src/main.rs` (`pdtree::load_patch_file_mode` at lines 187 and 309, `build_ctx_module_from_graph_opts` /
@@ -557,7 +557,7 @@ Done in `docs/ARCHITECTURE.md`, re-measured on a later tree.
 
 - **The current architecture, measured:**
   - module map and layering, and dependency cycles;
-  - file sizes (measure.txt on the re-run's tree: 26 files over 45 KiB, `src/lower/tests.rs` 288 KiB, `crates/pdlang-front/src/pdtree.rs`
+  - file sizes (the first measurement's method on the re-run's tree: 26 files over 45 KiB, `src/lower/tests.rs` 288 KiB, `crates/pdlang-front/src/pdtree.rs`
     221 KiB, 111,276 lines in 183 files of one crate, 38 % of them in test files);
   - complexity hot spots and mode branching per file (section 3.2 / 3.3 tables; 127 mode checks in 24 files);
   - duplicated logic (for example `kernels.rs` `pd_acoustic_f32` / `queue_gen.rs` `pd_acoustic`, the rewrite chain

@@ -15,14 +15,13 @@ apart:
 `docs/BENCH.md` has the full method and the x86-64 numbers for each change. This file summarises the Cortex-M4 side
 and points there. Update it whenever a new pedal run or a new Cortex-M4 estimate comes in.
 
-The measuring tools cited below are kept outside this repository, in one directory written `<tools>` here: the
-soft-double and loop censuses (`aeabi_census.py`, `loop_census.py`, their self-test `test_aeabi_census.py` and their
-probes and fixtures under `testdata/`, the loop census's probes `plc_*.pd`), the OWL device test kit (`owl/devtest/`,
-its probes `pdev_*.pd`) and hvcc's OWL reference script (`owl/hvcc_owl_ref.sh` with the c2owl channel-default patch,
-`owl/c2owl-channel-default.patch`). The tools' `README.md`, the OWL device test kit's runbook, says how to run each
-against a pdlang tree; a command below written `ci/container.sh run ... <tools>/<tool>` names the tool in a copy of
-that directory under
-`$SCRATCH_DIR` (the container mounts only the pdlang tree and the scratch), run from the pdlang tree's root.
+The measuring tools cited below are kept outside this repository: the soft-double and loop censuses
+(`aeabi_census.py`, `loop_census.py`, the soft-double census's self-test `test_aeabi_census.py`, their probes and
+fixtures, the loop census's probes `plc_*.pd`), the OWL device test kit (its probes `pdev_*.pd`) and hvcc's OWL
+reference script (`hvcc_owl_ref.sh`, with a patch to c2owl's channel defaults). The tools' own runbook, kept with
+them, says how to run each against a pdlang tree. A command below names such a tool or probe by its file name alone,
+as it does a measurement's own script: it runs on a copy of the tools under `$SCRATCH_DIR` (the container mounts only
+the pdlang tree and the scratch), from the pdlang tree's root.
 
 ## 1. Method
 
@@ -422,7 +421,7 @@ of calls executed, and no cycle count: the pedal measures what the sites cost (s
 
 ### 9.1 Method
 
-`ci/container.sh run python3 <tools>/aeabi_census.py --pdlang <release pdlang> --out <dir> --jobs 8` (self-test
+`ci/container.sh run python3 aeabi_census.py --pdlang <release pdlang> --out <dir> --jobs 8` (self-test
 `test_aeabi_census.py`; `--help` has the rules). Each row is built twice per spec with the public driver,
 `pdlang -c` and `pdlang -S -emit-llvm`, both `--target=thumbv7em-none-eabihf -O2 -fcompat=<mode> [flags]`:
 
@@ -1183,8 +1182,8 @@ pdlang-mode run header's `__aeabi_uldivmod` (`fn_uldivmod` 1-3: `plc_biquad`, `p
 
 To re-run (a release `pdlang`, in the image for `llc`):
 
-    ci/container.sh run python3 <tools>/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/loop-census --jobs 8
-    python3 <tools>/loop_census.py --summary $SCRATCH_DIR/loop-census
+    ci/container.sh run python3 loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/loop-census --jobs 8
+    python3 loop_census.py --summary $SCRATCH_DIR/loop-census
 
 `census.tsv` holds the per-sample columns, `classes.tsv` the same per class, `sites.tsv` every flagged IR line
 (with `every` = y when it runs on every iteration). The census was taken on a build before the aliasing facts of
@@ -1322,9 +1321,9 @@ The per-sample loop census, before -> after (`loop_census.py`, section 14.1; IR 
 sample, every iteration in brackets; the six specs, the `-fmath=host -fprecision=single` ones equal to the defaults):
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 \
-  --mcpu cortex-m4 --probe <tools>/testdata/loop-census/plc_oscsig.pd --probe <tools>/testdata/loop-census/plc_oscconst.pd
-python3 <tools>/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 \
+  --mcpu cortex-m4 --probe plc_oscsig.pd --probe plc_oscconst.pd
+python3 loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
 ```
 
 | Probe | CPU | hvcc (+ device flags) | libpd (+ device flags) | pdlang (+ device flags) |
@@ -1363,8 +1362,8 @@ The per-sample loop census, before -> after (`loop_census.py`, section 14.1; IR 
 sample; every iteration runs the whole loop; the device-flag specs, `-fmath=host -fprecision=single`, in brackets):
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
-python3 <tools>/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
 ```
 
 | Probe | CPU | hvcc (+ device flags) | libpd (+ device flags) | pdlang (+ device flags) |
@@ -1444,8 +1443,8 @@ The device-flag specs (`-fmath=host -fprecision=single`) give the same numbers i
 | GlitchyMonoLooper `simpleSampler3.pd` | M7 | 97/102 (75/83) -> the same | 84/84 -> 81/78 | 84/86 -> 81/80 |
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
-python3 <tools>/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
 # the library patches: copies under $SCRATCH_DIR, each passed as --probe <copy>
 ```
 
@@ -1524,8 +1523,8 @@ No other probe of the 29 moved, in any spec, on either CPU. The one rise is libp
 the M7 (89 -> 90; the double interpolation's loop, register allocation).
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
-python3 <tools>/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
 ```
 
 Host timings with section 18's rows and wrapper (`bench_pd.py`'s columns and timing loop, x86-64, ns per
@@ -1585,8 +1584,8 @@ blocks 4 -> 0 a sample; under the device flags the selects 5 -> 1, the compares 
 probe of the 29 moved, in any spec, on either CPU.
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
-python3 <tools>/loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --jobs 8 --mcpu cortex-m4
+python3 loop_census.py --summary $SCRATCH_DIR/lc     # and the same with --mcpu cortex-m7
 ```
 
 The device cycles are not measured: `plc_tabosc4` and the library rows with `tabosc4~` are where
@@ -1622,7 +1621,7 @@ M7's `adc` 9, none on every iteration) builds the 53-bit significand of Pd's `(d
 are 64-bit by construction, and pdlang mode's one `__aeabi_uldivmod` call is outside the sample loop.
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe <tools>/testdata/loop-census/plc_vcf.pd --jobs 8
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe plc_vcf.pd --jobs 8
 ```
 
 The device cycles are not measured: `plc_vcf` and the library rows with `vcf~` (Jet_Engine,
@@ -1675,7 +1674,7 @@ in both pd modes), and its queue insert. On every iteration `env~` trades the `a
 place's sub and add (IR 20 -> 24, asm 18 -> 16).
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe <tools>/testdata/loop-census/plc_env.pd --jobs 8
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe plc_env.pd --jobs 8
 ```
 
 The device cycles are not measured: `plc_env`, `plc_threshold`, `plc_snapshot` and the library
@@ -1736,7 +1735,7 @@ the M7, 7.88 against 8.75 on the M4). With `--receives all` the pd modes move th
 build, M7) grows by 232-560 bytes on the moved probes (`plc_lop` 432 -> 696, `plc_vdlop` 1126 -> 1686).
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --receives device [--mcpu cortex-m4] --jobs 8
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --receives device [--mcpu cortex-m4] --jobs 8
 ```
 
 The device re-measure is not taken: the
@@ -1782,7 +1781,7 @@ now unrolled 4 times. The pd modes' count is now below hvcc mode's. pdlang mode'
 `blk.hk = udiv i64`), not the `line~`'s, and stays.
 
 ```sh
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe <tools>/testdata/loop-census/plc_lineramp.pd --jobs 8
+ci/container.sh run python3 loop_census.py --pdlang <release pdlang> --out $SCRATCH_DIR/lc --probe plc_lineramp.pd --jobs 8
 ```
 
 The device cycles are not measured: `plc_lineramp` and the library rows with a pd `line~` are where
@@ -2288,9 +2287,9 @@ re-measure is not taken.
 ```sh
 # objects, census, llvm-mca of the unlinked objects (in the image, from the pdlang worktree)
 ci/container.sh run sh measure.sh <pdlang> $SCRATCH_DIR/m/base <probe.pd>...
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <probe.pd>...
+ci/container.sh run python3 loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <probe.pd>...
 # hvcc's per-file gcc object; the OwlProgram links; the per-sample traces
-ci/container.sh run sh <tools>/owl/hvcc_owl_ref.sh pdev_vcf.pd $SCRATCH_DIR/m/hv_vcf
+ci/container.sh run sh hvcc_owl_ref.sh pdev_vcf.pd $SCRATCH_DIR/m/hv_vcf
 ci/container.sh run sh hvgcc.sh $SCRATCH_DIR/m/hv_vcf/Source <owlprog copy> pdev_vcf $SCRATCH_DIR/m/hvgcc_vcf
 ci/container.sh run sh owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> pdev_vcf $SCRATCH_DIR/m/ob_vcf [hvcc-builtin]
 ci/container.sh run sh vcf_traces.sh $SCRATCH_DIR/m/ob_vcf <out>
@@ -2466,9 +2465,9 @@ made here: the device re-measure comes after F1 (with F2 and F3 if taken) lands.
 ```sh
 # the three modes' objects, IR, llc loops and mca (the image, the pdlang worktree); the device build's into a second dir
 ci/container.sh run sh measure.sh <pdlang> $SCRATCH_DIR/m/base <copy of sampletest.pd>
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
+ci/container.sh run python3 loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
 # hvcc's per-file gcc object; the OwlProgram links (hvcc, hvcc-builtin, the three pdlang modes); the traces
-ci/container.sh run sh <tools>/owl/hvcc_owl_ref.sh <sampletest.pd> $SCRATCH_DIR/m/hv_ds
+ci/container.sh run sh hvcc_owl_ref.sh <sampletest.pd> $SCRATCH_DIR/m/hv_ds
 ci/container.sh run sh hvgcc.sh $SCRATCH_DIR/m/hv_ds/Source <OwlProgram> sampletest $SCRATCH_DIR/m/hvgcc_ds
 ci/container.sh run sh owlbuild.sh <OwlProgram copy> <hvcc src copy> <pdlang> <probe dir> sampletest $SCRATCH_DIR/m/ob hvcc pdlang-pdlang pdlang-hvcc pdlang-libpd [hvcc-builtin]
 ci/container.sh run sh traces.sh $SCRATCH_DIR/m/ob <out> $SCRATCH_DIR/m/tr
@@ -2543,7 +2542,7 @@ ci/container.sh run sh measure.sh <branch pdlang> $SCRATCH_DIR/m/br <copy of sam
 ci/container.sh run sh idle.sh $SCRATCH_DIR/m/base
 ci/container.sh run sh idle.sh $SCRATCH_DIR/m/br
 # the census, per CPU, per tree
-ci/container.sh run python3 <tools>/loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc_<tree>_<cpu> --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
+ci/container.sh run python3 loop_census.py --pdlang <pdlang> --out $SCRATCH_DIR/m/lc_<tree>_<cpu> --receives device --mcpu cortex-m7|cortex-m4 --probe <sampletest.pd>
 ```
 
 `measure.sh` is 29.3's script; `idle.sh`, which takes the idle copy's loop and llvm-mca output from each build, is
@@ -3333,9 +3332,9 @@ move no row in either pd mode.
 # base release and branch release, own target dirs, copied; OwlProgram's flags (section 27)
 cp <base release> $SCRATCH_DIR/pdlang_base; cp <branch release> $SCRATCH_DIR/pdlang_new
 cp <branch release> $SCRATCH_DIR/pdlang_var
-ci/container.sh run sh census.sh $SCRATCH_DIR/cen       # <tools>/loop_census.py, M7 and M4, both modes
+ci/container.sh run sh census.sh $SCRATCH_DIR/cen       # loop_census.py, M7 and M4, both modes
 ci/container.sh run env MODES="hvcc libpd pdlang" sh measure_osc.sh $SCRATCH_DIR/pdlang_<base|var> \
-  $SCRATCH_DIR/mcaf_<base|var> <tools>/owl/devtest/probes/pdev_vd.pd   # llc loop, llvm-mca, .text
+  $SCRATCH_DIR/mcaf_<base|var> pdev_vd.pd   # llc loop, llvm-mca, .text
 python3 varA.py <base -O2 IR> <variant.ll> <letters>      # the hand-edited variants
 ci/container.sh run sh mca_ll.sh <variant.ll>...
 ```
