@@ -1,6 +1,6 @@
 # pdlang — source module map
 
-The compiler is a Cargo workspace. `crates/pdlang-front/src/` is the front end (`pdlex.rs`, `pdtree.rs`, `pdparse.rs`,
+The compiler is a Cargo workspace. `crates/pdlang-front/src/` is the front end (`compat.rs`, `pdlex.rs`, `pdtree.rs`, `pdparse.rs`,
 `expr/`); `crates/pdlang-control/src/` the control layer (`control.rs` + `control/`, no LLVM);
 `crates/pdlang-codegen/src/` the lowering, mid-end and object emit (`lower.rs` + `lower/`, `midend.rs`, `compile.rs`);
 `crates/pdlang-extrt/` the C externals runtime (`externals/extrt/extrt.c`) as LLVM bitcode per target, which its

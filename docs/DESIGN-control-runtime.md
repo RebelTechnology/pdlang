@@ -715,12 +715,18 @@ refusal) take it as `pd_typedmess` dispatches it (`qsim::pd_value_method`):
   more than 53 significant bits or outside the normal double range is refused by name (`PD_VALUE_HEX_REFUSAL`).
 - `symbol` into `int`: Pd's `int: no method for 'symbol'` post.
 - Any other selector into the left inlet (`set`, `foo`, a bare `abc`) reaches `pd_defaultanything` (src/m_class.c): Pd's
-  `float: no method for 'set'` (`int: ...`) post, nothing stored or output (`qsim::pd_value_nomethod`). A cell that may be a
-  value GUI's keeps the queue's value refusal (`QUEUE_VALUE_REFUSAL`) and the static schedule's symbol-sink refusal for it
-  (`qsim::pd_value_maybe_gui`): `desugar_gui` makes an unnamed `floatatom` a plain `[f]` and an unnamed `nbx`, slider,
-  radio or `knob` a `[float 0]`, which Pd's GUIs answer with their own methods (`set` stores), so an `[f]` / `[f 0]` /
-  `[float]` / `[float 0]` is not told apart from one; a named or `-fhost-gui`-listed GUI's cell is, by its generated
-  receive / send box or the box table.
+  `float: no method for 'set'` (`int: ...`) post, nothing stored or output (`qsim::pd_value_nomethod`). `desugar_gui`
+  makes an unnamed `floatatom` a plain `[f]` and an unnamed `nbx`, slider, radio or `knob` a `[float 0]`, each marked by a
+  comment (`desugar::gui_cell_class`), which Pd's GUIs answer with their own methods (`set` stores). Such a cell of a
+  vanilla GUI takes its class's methods, not `float`'s, for every selector but bang, float, list and pointer
+  (`qsim::pd_gui_cell_nomethod`): a selector the class has no method for is its `pd_defaultanything` post alone, named by
+  Pd's class (`gatom: no method for 'foo'`, `hsl` for both sliders, `hradio` for both radios; `symbol` into a slider or
+  radio, which has neither a symbol nor a list method, too); `symbol` into a `floatatom` stores and outputs 0
+  (src/g_text.c `gatom_symbol`); a selector another of its methods takes (`set`, `range`, `symbol` into an `nbx`, ...)
+  keeps the queue's value refusal (`QUEUE_VALUE_REFUSAL`) and the static schedule's symbol-sink refusal. A `knob`'s cell
+  (ELSE's external), a named or `-fhost-gui`-listed GUI's (told apart by its generated receive / send box or the box
+  table) and a cell of no known box keep those refusals for a selector `float` has no method for
+  (`qsim::pd_value_maybe_gui`).
 - Any message but a float (and a list) into the right inlet, a `floatinlet_new` (src/m_obj.c `inlet_wrong`): Pd's
   `inlet: expected 'float' but got 'symbol'` (`... got 'foo'`) post, nothing stored.
 - A run-time symbol argument is refused (`PD_VALUE_RTSYM_REFUSAL`; the queue's run-time symbol rule refuses a `[symbol]`

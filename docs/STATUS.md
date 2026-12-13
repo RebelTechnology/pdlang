@@ -610,7 +610,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `f` / `float` / `i` / `int` (libpd / pdlang): Pd's no-method post for another selector, `inlet: expected 'float'` for a symbol into the right inlet | PASS |
 | A bang, the empty list or a list but one float into `f` / `float` / `int`'s right inlet (libpd / pdlang): `inlet: expected 'float'`, nothing stored | PASS |
 | A constant `send NAME` message into `f` / `float` / `int` counts as a sender of NAME: `[r NAME]` kept under a listed rule, queue and static schedule | PASS |
-| A selector into `[f]` / `[float 0]` (may be a GUI's cell) | refused |
+| A selector an unnamed floatatom / nbx / slider / radio has no method for (libpd / pdlang): Pd's `<class>: no method` post, static and queue | PASS |
+| A selector an unnamed value GUI has a method for (`set`, ...), or any into a `knob`'s or a named GUI's cell | refused |
 | A synchronous message loop past Pd's 1000 nested outlet calls (libpd / pdlang, queue): `error: stack overflow`, the event's later sends dropped | PASS |
 | `--max-message-depth=<n>` sets that loop's limit, 1..1000 (libpd / pdlang); 128 on thumbv7em, else 1000; hvcc mode ignores it | PASS |
 | A duplicate `s~` / `catch~` name binds Pd's first-created object (a later `catch~` outputs zero); no `multiply defined` warning | PASS |

@@ -52,7 +52,7 @@ Everything is measured by the SNR-cluster oracle, never assumed.
 - `ci/` — the gates and tools, all run in the pinned container (`ci/Dockerfile`, `ci/container.sh`): `gate.sh` (summary
   wrapper), `run.sh` (every tier), `test.sh`, `probe.sh`, `where.sh`. Tiers: `ci/README.md`.
 - `crates/` — the compiler, a Cargo workspace (`Cargo.toml`, `rust-toolchain.toml` at the root). Start with `docs/DESIGN-modules.md`.
-  - `crates/pdlang-front/src/` — the front end: `pdlex.rs`, `pdtree.rs`, `pdparse.rs`, `expr/`.
+  - `crates/pdlang-front/src/` — the front end: `compat.rs` (the mode and `ModeRules`), `pdlex.rs`, `pdtree.rs`, `pdparse.rs`, `expr/`.
   - `crates/pdlang-control/src/` — the control layer, no LLVM: `control.rs` + `control/` (control schedule and run-time queue).
   - `crates/pdlang-codegen/src/` — `lower.rs` + `lower/` (IR lowering, kernels), `midend.rs` (the LLVM pass pipeline),
     `compile.rs` (load -> build -> verify and the object emit, shared by the driver's `render-emit-*` commands and the public driver).
