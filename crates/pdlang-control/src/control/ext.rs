@@ -8,7 +8,8 @@
 //! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
 //! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
 //! key, a malformed value, a `pd` line other than the externals runtime this compiler was written against, an external that
-//! allocates in its `perform` routine, and a variadic let shape (the table form is a later stage).
+//! allocates in its `perform` routine, and a variadic let shape other than the measured `table` (one row of lets per
+//! probed argument vector, [`ExtClass::check_shape`]).
 //!
 //! The classes are consulted in `libpd` / `pdlang` mode only; `hvcc` mode never sees them.
 
@@ -301,6 +302,19 @@ pub struct ProxyInlet {
     pub sends: Option<Vec<MethodSends>>,
 }
 
+/// One row of a `variadic table` descriptor: the lets the constructor made for one probed creation-argument vector.
+/// An instance whose arguments match a row (their count and, position by position, float or symbol: [`ExtClass::check_shape`])
+/// has that row's lets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShapeRow {
+    /// The probed vector, as the row's `[...]` writes it (`[-]`: no argument).
+    pub args: Vec<Arg>,
+    pub inlets: Vec<Let>,
+    /// The outlets as measured; a `c:list` with no length is a list outlet whose length was measured only at the
+    /// vectors of the descriptor's own `outlets` line.
+    pub outlets: Vec<Let>,
+}
+
 /// One validated descriptor.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExtClass {
@@ -333,6 +347,9 @@ pub struct ExtClass {
     pub sends: Option<Vec<MethodSends>>,
     /// The proxy inlets, ascending by inlet; empty for a class with none.
     pub proxies: Vec<ProxyInlet>,
+    /// The `variadic table` rows, the first one the `inlets` / `outlets` lines; empty for `variadic none`, a class whose
+    /// lets are the same whatever its arguments.
+    pub table: Vec<ShapeRow>,
 }
 
 impl ExtClass {
@@ -491,6 +508,64 @@ impl ExtClass {
             }
         }
         Ok(args.len().saturating_sub(self.creation.len()))
+    }
+
+    /// The creation atoms a constructor is handed, each `true` for a symbol: every atom for an `A_GIMME` constructor,
+    /// else those up to the last type (Pd drops the rest). A `variadic table` row is matched by it.
+    fn arg_kinds(&self, args: &[Arg]) -> Vec<bool> {
+        arg_kinds(&self.creation, args)
+    }
+
+    /// The `variadic table` row of an instance with these creation atoms: the row of as many atoms, each a float or a
+    /// symbol where the instance's is ([`ExtClass::arg_kinds`]). `None` for a class with no table, or when no row has them.
+    pub fn table_row(&self, args: &[Arg]) -> Option<&ShapeRow> {
+        let k = self.arg_kinds(args);
+        self.table.iter().find(|r| self.arg_kinds(&r.args) == k)
+    }
+
+    /// Check that an instance with these creation atoms has the lets the descriptor's `inlets` / `outlets` lines hold,
+    /// the only ones the lowering builds: always for a class of `variadic none`; for a `variadic table` class, when a row
+    /// matches the atoms ([`ExtClass::table_row`]) and its lets are those lines. An instance no row covers is refused (the
+    /// constructor may make other lets for it), and so is one whose row has other lets (`pak 1 2 3` has three inlets
+    /// and sends lists of three).
+    pub fn check_shape(&self, args: &[Arg]) -> Result<(), String> {
+        if self.table.is_empty() {
+            return Ok(());
+        }
+        let n = self.arg_kinds(args).len();
+        let Some(row) = self.table_row(args) else {
+            let mut counts: Vec<usize> = self
+                .table
+                .iter()
+                .map(|r| self.arg_kinds(&r.args).len())
+                .collect();
+            counts.sort_unstable();
+            counts.dedup();
+            let counts: Vec<String> = counts.iter().map(|c| c.to_string()).collect();
+            return Err(format!(
+                "creation arguments ({}) are not covered by the descriptor of `{}`: its `variadic` table has rows of {} \
+                 argument(s){}",
+                n,
+                self.name,
+                counts.join(", "),
+                if args.iter().any(|a| matches!(a, Arg::Sym(_))) {
+                    " (a row matches the floats and symbols, position by position)"
+                } else {
+                    ""
+                }
+            ));
+        };
+        if row.inlets == self.inlets && row.outlets == self.outlets {
+            return Ok(());
+        }
+        Err(format!(
+            "creation arguments ({}) give `{}` the lets `{}` (a row of its descriptor's `variadic` table), and a C external \
+             is lowered only with the lets of its `inlets` / `outlets` lines (`{}`)",
+            n,
+            self.call(args),
+            lets_text(&row.inlets, &row.outlets),
+            lets_text(&self.inlets, &self.outlets)
+        ))
     }
 
     /// `peakamp~ 10`: the box as a patch writes it, for a message.
@@ -921,38 +996,7 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     let lets = |key: &str, outlet: bool| -> Result<Vec<Let>, String> {
         words(key)?
             .iter()
-            .map(|t| match (*t, t.split_once(':')) {
-                ("s", _) => Ok(Let::Signal),
-                ("c", _) if !outlet => Ok(Let::Control(None)),
-                (_, Some(("c", sel))) if !sel.is_empty() && !sel.contains(':') => {
-                    let sel = unescape_selector(sel).map_err(|e| refuse(key, &e))?;
-                    // A `list` outlet names the length of the list it sends (`list2`): the queue builds an arm of that
-                    // many floats, so a token with no length, a bad one or one past the runtime's outlet hook is refused.
-                    if outlet && sel.starts_with("list") && list_length(&sel).is_none() {
-                        return Err(refuse(
-                            key,
-                            &format!(
-                                "malformed list outlet `{}` (expected `c:list<N>`, N the atoms of every list it sends, \
-                                 1 to {})",
-                                t, LIST_OUTLET_MAX
-                            ),
-                        ));
-                    }
-                    Ok(Let::Control(Some(sel)))
-                }
-                _ => Err(refuse(
-                    key,
-                    &format!(
-                        "malformed let `{}` (expected `s`, {})",
-                        t,
-                        if outlet {
-                            "or `c:<type>`"
-                        } else {
-                            "`c` or `c:<selector>`"
-                        }
-                    ),
-                )),
-            })
+            .map(|t| parse_let(t, outlet, false).map_err(|e| refuse(key, &e)))
             .collect()
     };
     let inlets = lets("inlets", false)?;
@@ -976,12 +1020,21 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         ));
     }
     let variadic = get("variadic")?;
-    if variadic != "none" {
-        return Err(refuse(
-            "variadic",
-            &format!("`{}`: only `none` is supported", variadic),
-        ));
-    }
+    let table = match variadic.strip_prefix("table") {
+        _ if variadic == "none" => Vec::new(),
+        Some(rows) if rows.starts_with(' ') => {
+            parse_table(rows, &creation, &inlets, &outlets).map_err(|e| refuse("variadic", &e))?
+        }
+        _ => {
+            return Err(refuse(
+                "variadic",
+                &format!(
+                    "`{}`: only `none` and a `table` of the measured lets are supported",
+                    variadic
+                ),
+            ))
+        }
+    };
     let inlet_scalars = if vals.iter().any(|(k, _)| *k == "inlet_scalars") {
         parse_inlet_scalars(get("inlet_scalars")?, &inlets, &creation)
             .map_err(|e| refuse("inlet_scalars", &e))?
@@ -1058,7 +1111,145 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         inlet_scalars,
         sends,
         proxies,
+        table,
     })
+}
+
+/// One let token of an `inlets` / `outlets` line, or of a `variadic table` row (`row`): `s`, an inlet's `c` or
+/// `c:<selector>`, an outlet's `c:<type>`. A `list` outlet names the length of the list it sends (`list2`): the queue builds
+/// an arm of that many floats, so a token with no length, a bad one or one past the runtime's outlet hook is refused, but
+/// in a row, where `c:list` is a list outlet the generator did not measure (the row is never lowered unless its lets are
+/// the class's own lines).
+fn parse_let(t: &str, outlet: bool, row: bool) -> Result<Let, String> {
+    match (t, t.split_once(':')) {
+        ("s", _) => Ok(Let::Signal),
+        ("c", _) if !outlet => Ok(Let::Control(None)),
+        (_, Some(("c", sel))) if !sel.is_empty() && !sel.contains(':') => {
+            let sel = unescape_selector(sel)?;
+            if outlet
+                && sel.starts_with("list")
+                && list_length(&sel).is_none()
+                && !(row && sel == "list")
+            {
+                return Err(format!(
+                    "malformed list outlet `{}` (expected `c:list<N>`, N the atoms of every list it sends, 1 to {})",
+                    t, LIST_OUTLET_MAX
+                ));
+            }
+            Ok(Let::Control(Some(sel)))
+        }
+        _ => Err(format!(
+            "malformed let `{}` (expected `s`, {})",
+            t,
+            if outlet {
+                "or `c:<type>`"
+            } else {
+                "`c` or `c:<selector>`"
+            }
+        )),
+    }
+}
+
+/// The creation atoms a constructor of the types `creation` is handed, each `true` for a symbol: every atom for an
+/// `A_GIMME` constructor, else those up to the last type (Pd drops the rest).
+fn arg_kinds(creation: &[CreationType], args: &[Arg]) -> Vec<bool> {
+    let n = if creation == [CreationType::Gimme] {
+        args.len()
+    } else {
+        args.len().min(creation.len())
+    };
+    args[..n].iter().map(|a| matches!(a, Arg::Sym(_))).collect()
+}
+
+/// `in c c out c:list2`: lets as a `variadic table` row writes them (a selector unescaped).
+fn lets_text(inlets: &[Let], outlets: &[Let]) -> String {
+    let tok = |l: &Let| match l {
+        Let::Signal => "s".to_string(),
+        Let::Control(None) => "c".to_string(),
+        Let::Control(Some(sel)) => format!("c:{}", sel),
+    };
+    let mut s = "in".to_string();
+    for l in inlets {
+        s.push(' ');
+        s.push_str(&tok(l));
+    }
+    s.push_str(" out");
+    for l in outlets {
+        s.push(' ');
+        s.push_str(&tok(l));
+    }
+    s
+}
+
+/// Parse a `variadic table` value: rows `[<atoms>] in <inlet tokens> out <outlet tokens>` joined by ` ; `, the atoms of
+/// one probed creation-argument vector (`[-]` for none; a number is a float, any other atom a symbol). The first row is
+/// the shape the `inlets` / `outlets` lines hold, and no two rows are matched by the same arguments
+/// ([`ExtClass::table_row`]): each row is one shape of the class.
+fn parse_table(
+    v: &str,
+    creation: &[CreationType],
+    inlets: &[Let],
+    outlets: &[Let],
+) -> Result<Vec<ShapeRow>, String> {
+    let mut rows: Vec<ShapeRow> = Vec::new();
+    for text in v.split(" ; ").map(str::trim) {
+        let malformed = || {
+            format!(
+                "malformed table row `{}` (expected `[<atoms>] in <inlet tokens> out <outlet tokens>`, `[-]` for no atom)",
+                text
+            )
+        };
+        let rest = text.strip_prefix('[').ok_or_else(malformed)?;
+        let (atoms, rest) = rest.split_once(']').ok_or_else(malformed)?;
+        let args: Vec<Arg> = match atoms.trim() {
+            "-" => Vec::new(),
+            "" => return Err(malformed()),
+            a => a
+                .split_whitespace()
+                .map(|t| match t.parse::<f64>() {
+                    Ok(x) if x.is_finite() => Arg::Num(x),
+                    _ => Arg::Sym(t.to_string()),
+                })
+                .collect(),
+        };
+        let toks: Vec<&str> = rest.split_whitespace().collect();
+        if toks.first() != Some(&"in") {
+            return Err(malformed());
+        }
+        let out = toks
+            .iter()
+            .position(|t| *t == "out")
+            .ok_or_else(malformed)?;
+        let row_lets = |ts: &[&str], outlet: bool| -> Result<Vec<Let>, String> {
+            ts.iter()
+                .map(|t| parse_let(t, outlet, true).map_err(|e| format!("row `{}`: {}", text, e)))
+                .collect()
+        };
+        let row = ShapeRow {
+            args,
+            inlets: row_lets(&toks[1..out], false)?,
+            outlets: row_lets(&toks[out + 1..], true)?,
+        };
+        rows.push(row);
+    }
+    let kinds = |args: &[Arg]| arg_kinds(creation, args);
+    let first = &rows[0];
+    if first.inlets != inlets || first.outlets != outlets {
+        return Err(format!(
+            "the first row's lets (`{}`) are not the `inlets` / `outlets` lines (`{}`)",
+            lets_text(&first.inlets, &first.outlets),
+            lets_text(inlets, outlets)
+        ));
+    }
+    for (i, r) in rows.iter().enumerate() {
+        if rows[..i].iter().any(|p| kinds(&p.args) == kinds(&r.args)) {
+            return Err(format!(
+                "two rows take {} creation argument(s) of the same kinds: an instance would match both",
+                kinds(&r.args).len()
+            ));
+        }
+    }
+    Ok(rows)
 }
 
 /// The table, parsed once. A committed descriptor that does not validate is a defect of the tree, which the unit tests
