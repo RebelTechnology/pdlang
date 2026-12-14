@@ -433,15 +433,17 @@ fn an_id_from_a_set_past_the_cap_is_refused_as_open() {
 #[test]
 fn a_nameless_send_into_its_own_receive_is_a_loop_refused_with_the_name() {
     for m in PD_MODES {
-        // `symbol lp` names the send, then a bang through it reaches `[r lp]`, which sends into it again.
+        // `symbol lp` names the send, then a bang through it reaches `[r lp]`, which sends into it again; the
+        // second `symbol lp` after it keeps the name a switch (a name set once at load is a constant send).
         let p = once(
             &[
                 "*msg 0 0 symbol lp",
                 "*msg 0 0 bang",
                 "obj 0 0 s",
                 "obj 0 0 r lp",
+                "*msg 0 0 symbol lp",
             ],
-            &[(2, 0, 4, 1), (3, 0, 4, 0), (5, 0, 4, 0)],
+            &[(2, 0, 4, 1), (3, 0, 4, 0), (5, 0, 4, 0), (6, 0, 4, 1)],
             m,
         );
         let e = refusal(&p);
