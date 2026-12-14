@@ -67,8 +67,9 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
   libpd's golden) beside its `trace` against hvcc's. It needs no `deviations.tsv` line. `link` (the thumbv7em rows, below) passes when the compile and the link both exited 0, from the
   row's `.log`. `decode <cpu>` (an `ARM_CPU` row, below) passes when every instruction of the row's object decodes for
   that CPU (no `<unknown>` in `llvm-objdump -d`). `header` (an `EXT_LIB` patch's `-extlib-thumbv7em` row, below)
-  passes when the build's `-emit-header` output, `<row>.h`, names `libpdlang_ext.a` and each `<class>_setup` the
-  object imports (`<row>.undef`), and the header of the patch's native build (`-march=x86-64`, `<row>.native.h`,
+  passes when the build's `-emit-header` output, `<row>.h`, names `libpdlang_ext.a` and each `<class>_setup` or
+  `setup_<class>` (Pd's hex-escaped name of a class whose name is not an identifier) the object imports
+  (`<row>.undef`), and the header of the patch's native build (`-march=x86-64`, `<row>.native.h`,
   which `tools/render.sh` writes beside it) compiles with `gcc` and `g++ -fsyntax-only -Wall -Werror -I include`;
   a refused compile or a missing header fails it. `nolibm` (the `-fmathhost` and `-fmathowl` rows, below) passes when the row's object calls no transcendental libm
   function and imports `pdlang_<name>` for each one the default build calls, from both builds' undefined symbols
@@ -292,6 +293,17 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
     the patch's `EXT_LIB` library (its native and wasm32 links then with `-Wl,--gc-sections` too). A patch's own
     argument only, so only its golden's key holds the sources. `make validate` fails on a source that is no file
     under `ROOT_DIR`, a source named twice, and on the argument for a patch with no `ORACLE_C` argument.
+    `tools/render.sh` builds a patch's classes and shared sources with `-Dtime=pdlang_ext_time`, as
+    `externals/build.sh` builds a library: a class's `time` is the externals runtime's clock, which reads 0 (`extrt.c`
+    `pdlang_ext_time`), so a class that seeds a generator from the clock draws the same numbers natively as for a
+    target. The allocator's flags of that build are left out: a class's blocks come from libc there.
+  - `ORACLE_ONLY.<patch> := <source.c>...`: sources, relative to `ROOT_DIR`, that only the oracle links, beside the
+    patch's `ORACLE_C` classes: the oracle's stand-in for what pdlang's externals runtime gives the classes. ELSE's
+    `tests/suite/clock0.c`, a `time` that reads 0, is one: it gives the oracle the runtime's clock in place of the C
+    library's wall clock (`moog~`, seeded from `time(NULL)` with no `seed` method). In pdlang's builds, whose classes
+    call `pdlang_ext_time`, it would define that symbol a second time beside the runtime's (a duplicate symbol at the
+    link). The golden's key holds them; `make validate` fails as on `ORACLE_SHARED`, and on a source that is one of
+    the patch's `ORACLE_SHARED` sources too.
   - `ARM_CPU.<patch> := cortex-m7`: the patch's hvcc-golden row also derives `<patch>-hvcc-thumbv7em-m7`, its
     thumbv7em build with `-mcpu=cortex-m7`, linked with `host.c` by `arm-none-eabi-gcc` for the Cortex-M7
     (`-mcpu=cortex-m7 -mthumb -mfloat-abi=hard -mfpu=fpv5-d16 --specs=nosys.specs`, OwlProgram's OWL3 flags), never
@@ -693,7 +705,7 @@ absolute path:
 | `PATCHES_DIR` | the patches, `<family>/<patch>.pd`, with their `.events` / `.gui` files | `tests/patches` |
 | `DEVIATIONS` | the deviations file | `tests/deviations.tsv` |
 | `CHECKS_DIR` | the check scripts | `tests/checks` |
-| `ROOT_DIR` | the folder the arguments' relative paths are relative to (`EXT_PATH`, `ORACLE_C`, `ORACLE_INC`, `ORACLE_SHARED`; a `PROVENANCE` file beside `DEVIATIONS`) | the repository root |
+| `ROOT_DIR` | the folder the arguments' relative paths are relative to (`EXT_PATH`, `ORACLE_C`, `ORACLE_INC`, `ORACLE_SHARED`, `ORACLE_ONLY`; a `PROVENANCE` file beside `DEVIATIONS`) | the repository root |
 
 A run that sets them runs the rows they hold and only those, with this tree's tools, oracles and checks: another
 repository keeps a family of rows (its row file, its patches folder, an empty deviations file) and runs them with

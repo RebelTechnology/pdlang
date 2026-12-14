@@ -268,6 +268,10 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   for d in $ORACLE_INC; do
     inc="$inc -I $d"
   done
+  # A class's `time` is the runtime's, which reads 0 (extrt.c `pdlang_ext_time`), as externals/build.sh compiles it, so a
+  # class seeded from the clock draws here what its build for a target draws. The allocator's flags stay out: here a
+  # class's blocks come from libc.
+  clock="-Dtime=pdlang_ext_time"
   # a setup is `<class>_setup`, or `setup_<class>` with Pd's hex escapes for a class name that is not an identifier
   # (`setup_freq0x2eshift_tilde` for ELSE's freq.shift~)
   for s in $(printf '%s\n' "$undef" | grep -E '_setup$|^setup_' | grep -v '^pdlang_ext_'); do
@@ -285,7 +289,7 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
       flags="-O2"
     fi
     # shellcheck disable=SC2086
-    $tcc -w -DPD $flags $inc -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
+    $tcc -w -DPD $flags $clock $inc -I "$root/externals/include" -c "$src" -o "$base.ext_$s.o" || exit 1
     ext="$ext $base.ext_$s.o"
   done
   # The patch's shared sources (ORACLE_SHARED, absolute: the helpers its classes call, as the oracle links them), each
@@ -295,7 +299,7 @@ elif [ -n "$embedded" ] || printf '%s\n' "$undef" | grep -q '^pdlang_ext_'; then
   for src in $ORACLE_SHARED; do
     n=$((n + 1))
     # shellcheck disable=SC2086
-    $tcc -w -DPD -O2 -ffunction-sections -fdata-sections $inc -I "$root/externals/include" -c "$src" \
+    $tcc -w -DPD -O2 -ffunction-sections -fdata-sections $clock $inc -I "$root/externals/include" -c "$src" \
       -o "$base.shared_$n.o" || exit 1
     ext="$ext $base.shared_$n.o"
   done

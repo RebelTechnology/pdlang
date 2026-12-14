@@ -323,17 +323,24 @@ patch_host_midi = $(strip $(HOST_MIDI.$*))
 #   setup: a manifest's `shared` lines, ELSE's random.c), relative to ROOT_DIR, for a patch with an ORACLE_C argument
 #   whose classes call them: each compiled once into the oracle, into render.sh's native link of the patch's classes
 #   and into its EXT_LIB library (build.sh --shared); a patch's own argument only, so no other golden's key holds them.
+#   ORACLE_ONLY.<patch> := <source.c>...: sources, relative to ROOT_DIR, compiled into the oracle alone, as the shared
+#   ones, never into pdlang's builds: the oracle's stand-in for what pdlang's externals runtime gives the classes.
+#   ELSE's clock0.c, a `time` that reads 0, is one: pdlang's builds compile a class with -Dtime=pdlang_ext_time (the
+#   runtime's clock, reading 0; render.sh, externals/build.sh), so the same file in them would define a second
+#   pdlang_ext_time beside the runtime's, a duplicate symbol at the link; the oracle's link takes it in place of the C
+#   library's `time`.
 #   $(call oracle_c_items,<patch>) is the argument's words, oracle_c_setups the setups, oracle_c_srcs the absolute
 #   sources, oracle_c_shared the absolute shared sources, oracle_c_inc the absolute include folders, oracle_c_files
-#   every file the build reads (the sources, the shared sources and the headers in the include folders and up to two
-#   folders below them, `#include <common/api.h>`: the golden's key).
+#   every file the build reads (the sources, the shared and oracle-only sources and the headers in the include folders
+#   and up to two folders below them, `#include <common/api.h>`: the golden's key).
 ORACLE_C_PATCHES := $(patsubst ORACLE_C.%,%,$(filter ORACLE_C.%,$(.VARIABLES)))
 oracle_c_items = $(strip $(ORACLE_C.$(1)))
 oracle_c_setups = $(foreach i,$(call oracle_c_items,$(1)),$(firstword $(subst =, ,$(i))))
 oracle_c_srcs = $(foreach i,$(call oracle_c_items,$(1)),$(ROOT_DIR)/$(word 2,$(subst =, ,$(i))))
 oracle_c_inc = $(addprefix $(ROOT_DIR)/,$(strip $(or $(ORACLE_INC.$(1)),$(ORACLE_INC.$(call patch_family,$(1))))))
 oracle_c_shared = $(addprefix $(ROOT_DIR)/,$(strip $(ORACLE_SHARED.$(1))))
-oracle_c_files = $(call oracle_c_srcs,$(1)) $(call oracle_c_shared,$(1)) $(foreach d,$(call oracle_c_inc,$(1)), \
+oracle_c_files = $(call oracle_c_srcs,$(1)) $(call oracle_c_shared,$(1)) \
+    $(addprefix $(ROOT_DIR)/,$(strip $(ORACLE_ONLY.$(1)))) $(foreach d,$(call oracle_c_inc,$(1)), \
     $(wildcard $(d)/*.h $(d)/*/*.h $(d)/*/*/*.h))
 # render.sh's view of them: `<setup>=<absolute source>` words, the absolute shared sources and include folders.
 patch_oracle_c = $(foreach i,$(call oracle_c_items,$*),$(firstword $(subst =, ,$(i)))=$(ROOT_DIR)/$(word 2,$(subst \
@@ -628,10 +635,10 @@ golden/libpd-midi/%.verify: golden/libpd-midi/%.out %.pd | libpd_render_midi
 # The goldens of an ORACLE_C patch's rows (above): the linked-C oracle, oracle/libpd_c.c, which includes libpd_render.c
 # unchanged and calls each setup of ORACLE_C_SETUPS (`X(<setup>) ...`, -D) right after libpd_init(), before the patch
 # opens, with libpd's print hook still the start-up one (a setup's console posts are no part of the patch's trace). A
-# binary per patch, oracle-c/<patch>/libpd_render_c, with the patch's sources and its ORACLE_SHARED sources (each
-# once, linked beside the classes) built by $(CC) -O2 -DPD (Pd's own build of an external defines PD) against libpd's
+# binary per patch, oracle-c/<patch>/libpd_render_c, with the patch's sources and its ORACLE_SHARED and ORACLE_ONLY
+# sources (each once, linked beside the classes) built by $(CC) -O2 -DPD (Pd's own build of an external defines PD) against libpd's
 # headers and the ORACLE_INC folders, and its golden folder, golden/libpd-c/. The golden's key holds the oracle's
-# files, the sources, the shared sources and the include folders' headers; only these
+# files, the sources, the shared and oracle-only sources and the include folders' headers; only these
 # goldens list them, so the libpd goldens' keys do not move with them. Rendered twice and kept only when both agree, as
 # a libpd golden; golden-check renders each again.
 C_ORACLE := $(TESTS)/oracle/libpd_c.c $(TESTS)/oracle/libpd_render.c $(TESTS)/input.h $(TESTS)/events.h
@@ -642,10 +649,10 @@ oracle-c/%/libpd_render_c: $(C_ORACLE) $(LIBPD)/lib/libpd.a
 	@mkdir -p $(dir $@)
 	@$(foreach i,$(call oracle_c_items,$*),$(oracle_c_cc) -c $(ROOT_DIR)/$(word 2,$(subst =, ,$(i))) \
 	    -o $(dir $@)$(firstword $(subst =, ,$(i))).o &&) \
-	  $(foreach s,$(ORACLE_SHARED.$*),$(oracle_c_cc) -c $(ROOT_DIR)/$(s) -o $(dir $@)$(oracle_shared_o) &&) \
+	  $(foreach s,$(ORACLE_SHARED.$*) $(ORACLE_ONLY.$*),$(oracle_c_cc) -c $(ROOT_DIR)/$(s) -o $(dir $@)$(oracle_shared_o) &&) \
 	  $(CC) -O2 -Wall -I$(LIBPD)/include/libpd '-DORACLE_C_SETUPS=$(foreach s,$(call oracle_c_setups,$*),X($(s)))' \
 	    $< $(foreach s,$(call oracle_c_setups,$*),$(dir $@)$(s).o) \
-	    $(foreach s,$(ORACLE_SHARED.$*),$(dir $@)$(oracle_shared_o)) $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
+	    $(foreach s,$(ORACLE_SHARED.$*) $(ORACLE_ONLY.$*),$(dir $@)$(oracle_shared_o)) $(LIBPD)/lib/libpd.a -lm -lpthread -ldl -o $@
 $(foreach p,$(ORACLE_C_PATCHES),$(eval golden/libpd-c/$(p).out oracle-c/$(p)/libpd_render_c: $(call oracle_c_files,$(p))))
 golden/libpd-c/%.out: %.pd $(LIBPD)/lib/libpd.a $(C_ORACLE) | oracle-c/%/libpd_render_c
 	@mkdir -p $(dir $@)$(call gc_get,-)
