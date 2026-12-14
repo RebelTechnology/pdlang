@@ -2223,5 +2223,3 @@ pcgm_abs-libpd	warned	the GUI methods sent to the root's name `pd-pcgm_abs.pd` a
 pcgm_abs-pdlang	warned	the GUI methods sent to the root's name `pd-pcgm_abs.pd` and to the abstraction instance's `pd-pcgm_absx.pd` are dropped with a canvas-gui-method warning each	docs/CLI.md (Warnings)
 pcgm_edit-libpd	refused	`obj` and `connect` sent to `pd-sub` are dynamic patching (Pd edits the canvas), refused by name	tests/cases/canvasgui.mk
 pcgm_edit-pdlang	refused	`obj` and `connect` sent to `pd-sub` are dynamic patching (Pd edits the canvas), refused by name	tests/cases/canvasgui.mk
-pcgm_lb-libpd	refused	`loadbang` sent to `pd-sub` makes Pd bang the canvas's `loadbang` boxes again, which is not modelled: refused by name	tests/cases/canvasgui.mk
-pcgm_lb-pdlang	refused	`loadbang` sent to `pd-sub` makes Pd bang the canvas's `loadbang` boxes again, which is not modelled: refused by name	tests/cases/canvasgui.mk

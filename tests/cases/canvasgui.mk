@@ -3,7 +3,8 @@
 # patch and each abstraction instance `pd-<file>.pd`. The canvas's GUI methods `vis`, `dirty`, `goprect` and
 # `donecanvasdialog` change only its window or saved state, which a headless Pd has none of: pdlang drops each with
 # the warning, and the audio and the trace are libpd's. Every other canvas method (dynamic patching: `obj`,
-# `connect`, `clear`; `loadbang`, ...) is refused by name. hvcc mode reads no canvas name, so no hvcc row.
+# `connect`, `clear`, ...) is refused by name but `loadbang` (cases/canvaslb.mk). hvcc mode reads no canvas name,
+# so no hvcc row.
 
 # pcgm_a: `[loadbang] -> [t b b b b]` into four `;` boxes, `; pd-sub dirty 0`, `vis 0`, `goprect 0 0 100 100` and
 # `donecanvasdialog 0 0 0`, beside a `[pd sub]`, then a print (the static schedule).
@@ -42,6 +43,8 @@ pcgm_abs-libpd pcgm_abs-pdlang: golden/libpd/pcgm_abs.out
 pcgm_edit-libpd pcgm_edit-pdlang:
 	refused $@ $^ '`obj` sent to the canvas name `pd-sub` (an editing method: dynamic patching changes the canvas the compile has built) is not supported in libpd / pdlang mode'
 
-# pcgm_lb: `[loadbang(` into `[s pd-sub]`, whose `[pd sub]` holds a loadbang into a print: Pd bangs it again.
-pcgm_lb-libpd pcgm_lb-pdlang:
-	refused $@ $^ '`loadbang` from `msg` (object 1) sent to the canvas name `pd-sub` (it sends `loadbang` to the canvas'"'"'s boxes again) is not supported in libpd / pdlang mode'
+# pcgm_lb: `[loadbang(` into `[s pd-sub]`, whose `[pd sub]` holds a loadbang into a print: Pd bangs it again
+# (cases/canvaslb.mk).
+pcgm_lb-libpd pcgm_lb-pdlang: golden/libpd/pcgm_lb.out
+	exact $@ $^
+	trace $@ $^
