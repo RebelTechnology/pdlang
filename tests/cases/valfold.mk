@@ -25,3 +25,28 @@ pefo_c_named-libpd pefo_c_named-pdlang: golden/libpd/pefo_c_named.out
 # a re-bind the fold does not take.
 pefo_d_twice-libpd pefo_d_twice-pdlang:
 	refused $@ $^ 'a nameless `value` whose name inlet may give it a name no named `value` binds while the patch sends to that name'
+
+# A name computed at load folds too: the run-time queue's probes show the name inlet reached once, only during the
+# load, by one symbol (symvals.rs `pd_load_name_folds`). A `[v]` named `pid-0` by `makefilename pid-%d` of a
+# constant, counted up, beside a nameless `[s]` named `pa` by `[symbol pa(` that takes a `metro`'s count: neither is
+# then a send-name switch.
+pefo_e_count-libpd pefo_e_count-pdlang: golden/libpd/pefo_e_count.out
+	exact $@ $^
+	trace $@ $^
+
+# A nameless `[s]` named `knob-set` at load through `[s $0-sym]` / `[r $0-sym]` and `makefilename %s-set`: the
+# constant-name send of a `metro`'s count from then.
+pefo_f_mkname-libpd pefo_f_mkname-pdlang: golden/libpd/pefo_f_mkname.out
+	exact $@ $^
+	trace $@ $^
+
+# A nameless `[s]` named `ch-3` by `makefilename ch-%d` from a later `loadbang` than the `metro` sending through it:
+# the first tick, before the name, goes to the empty name (nothing binds it, `got: 1` first).
+pefo_g_late-libpd pefo_g_late-pdlang: golden/libpd/pefo_g_late.out
+	exact $@ $^
+	trace $@ $^
+
+# A `[v]` named `foo0` twice at load by `makefilename foo%d`, a name `[s foo0]` sends to: the re-bind the fold does
+# not take, refused as a `[symbol foo(` set twice is.
+pefo_h_twice-libpd pefo_h_twice-pdlang:
+	refused $@ $^ 'a nameless `value` whose name inlet may give it a name no named `value` binds while the patch sends to that name'

@@ -59,7 +59,12 @@
 //!   from a `send` (`if (x->x_sym->s_thing)`) and is the "no such object" post of a `;` part. A `value`'s
 //!   candidates are the named `value`s' cells; any other name is the box's own `vcommon`, made at 0 by every re-bind.
 //!   Nameless `value`s each named once at load by one constant `symbol` ([`pd_value_folds`]) are folded: each holds
-//!   its name's cell from the load on, bound after every creation-time receive (`plan::pd_load_bind_serial`).
+//!   its name's cell from the load on, bound after every creation-time receive (`plan::pd_load_bind_serial`). So
+//!   is a nameless `value` or `send` whose name inlet the probe generations show reached once, only during the
+//!   load, by one symbol the load computes (a `symbol` box, `makefilename`, ELSE's `format` or `dollsym`, a send
+//!   and receive at load; [`pd_load_name_folds`]): the build is made again with it tagged ([`pd_mark_name_folds`]),
+//!   a `value` then folded as above and a `send` the constant-name send once its cell holds the name, nothing
+//!   before ([`pd_send_fold_name`]); neither is then a switch with an id domain.
 //!   Refused by name: an id from an open set, a range holding a name another kind of object binds (a table, a text,
 //!   a delay line, `catch~`, `send~`, an unsent `value`), a non-symbol into the name inlets, a `;` target `$k` that is
 //!   no symbol, a `value` re-bind another object sees.
@@ -1604,11 +1609,167 @@ pub(crate) fn pd_fires_once_at_load(p: &super::Patch, i: usize) -> bool {
     false
 }
 
+/// The body tag of a nameless `send` or `value` switch the queue found named once at load by a computed symbol
+/// ([`pd_load_name_folds`]): the node's body is this tag and the name. A box's body is otherwise empty for these
+/// classes (pdparse.rs `Node::body`).
+const PD_NAME_FOLD_TAG: &str = "@pd name fold";
+
+/// The name a switch box holds from the load on by the queue's fold of a computed name ([`PD_NAME_FOLD_TAG`]).
+fn pd_marked_fold(n: &Node) -> Option<&str> {
+    match n.body.as_slice() {
+        [t, s] if t == PD_NAME_FOLD_TAG => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/// `p` with each switch box of `folds` (node, name) tagged with the name it holds from the load on
+/// ([`PD_NAME_FOLD_TAG`]); every other box as it is.
+pub(crate) fn pd_mark_name_folds(p: &super::Patch, folds: &[(usize, String)]) -> super::Patch {
+    let mut q = p.clone();
+    for n in q.nodes.iter_mut() {
+        if let Some((_, s)) = folds.iter().find(|(i, _)| *i == n.index) {
+            n.body = vec![PD_NAME_FOLD_TAG.to_string(), s.clone()];
+        }
+    }
+    q
+}
+
+/// The constant name a pd-mode nameless `send` switch sends to from the load on: the queue found its name inlet
+/// reached once, during the load, by one symbol ([`pd_load_name_folds`]).
+pub(crate) fn pd_send_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
+    if !is_pd_send_switch(p, n) {
+        return None;
+    }
+    pd_marked_fold(n).map(str::to_string)
+}
+
+/// The probe recording of each id a nameless `send` or `value` switch's name inlet stores
+/// ([`pd_load_name_folds`]). `Name(k)` is otherwise a `;` part `k` of a message box or a switch's own name cell
+/// (`Name(0)`), so no box records this kind for another reason.
+pub(crate) const PD_NAME_SET: makefilename::MkKind = makefilename::MkKind::Name(u16::MAX);
+
+/// The switches whose names a probe generation shows set once at load (DESIGN-symbols.md, the load-time fold): every
+/// [`PD_NAME_SET`] recording of the box lies in the load target (target 0), outside every loop, re-entrant body and
+/// external's outlet arm, and there is exactly one. So the name inlet is reached once, only during the load (no
+/// timer, host input or run-time receive leads to it). `Some(name)` when the interval `facts` give its id is one id
+/// of a non-empty name in `syms`; `None` when the id is a run-time value whose interval is not one id (yet: a probe
+/// before the domains settle stands for any id). Sorted by node.
+pub(crate) fn pd_load_name_folds(
+    targets: &[super::QTarget],
+    tabs: &HashMap<u32, (usize, makefilename::MkKind)>,
+    facts: Option<&super::RangeFacts>,
+    syms: &SymTab,
+) -> Vec<(usize, Option<String>)> {
+    // Each recording (box, its value, or None where it disqualifies the box: outside the load target or in a
+    // loop); returns per box the most recordings one path through `body` runs (the arms of an `If` are two paths).
+    fn walk(
+        body: &[QStmt],
+        tabs: &HashMap<u32, (usize, makefilename::MkKind)>,
+        ok: bool,
+        out: &mut Vec<(usize, Option<super::QV>)>,
+    ) -> HashMap<usize, usize> {
+        let mut n: HashMap<usize, usize> = HashMap::new();
+        let add = |m: HashMap<usize, usize>, n: &mut HashMap<usize, usize>| {
+            for (k, c) in m {
+                *n.entry(k).or_default() += c;
+            }
+        };
+        for s in body {
+            match s {
+                QStmt::Let(_, QE::TabRead(t, v)) => {
+                    if let Some((b, PD_NAME_SET)) = tabs.get(t) {
+                        out.push((*b, ok.then(|| v.clone())));
+                        *n.entry(*b).or_default() += 1;
+                    }
+                }
+                QStmt::If(_, a, b) => {
+                    let mut m = walk(a, tabs, ok, out);
+                    for (k, c) in walk(b, tabs, ok, out) {
+                        let e = m.entry(k).or_default();
+                        *e = (*e).max(c);
+                    }
+                    add(m, &mut n);
+                }
+                QStmt::Loop { body, .. } | QStmt::Reentrant { body, .. } => {
+                    add(walk(body, tabs, false, out), &mut n)
+                }
+                QStmt::ExtCall { arms, .. } => {
+                    for a in arms {
+                        add(walk(&a.body, tabs, false, out), &mut n);
+                    }
+                }
+                _ => {}
+            }
+        }
+        n
+    }
+    let mut recs: Vec<(usize, Option<super::QV>)> = Vec::new();
+    let mut once: HashMap<usize, usize> = HashMap::new();
+    for (ti, t) in targets.iter().enumerate() {
+        let c = walk(&t.body, tabs, ti == 0, &mut recs);
+        if ti == 0 {
+            once = c;
+        }
+    }
+    let mut nodes: Vec<usize> = recs.iter().map(|r| r.0).collect();
+    nodes.sort_unstable();
+    nodes.dedup();
+    let names = syms.names();
+    let mut folds = Vec::new();
+    for node in nodes {
+        if once.get(&node) != Some(&1) {
+            continue;
+        }
+        let mut iv = super::Iv::EMPTY;
+        let mut known = true;
+        let mut ok = true;
+        for (_, v) in recs.iter().filter(|r| r.0 == node) {
+            let x = match (v, facts) {
+                (None, _) => {
+                    ok = false;
+                    break;
+                }
+                (Some(super::QV::K(x)), _) => super::Iv::k(*x),
+                (Some(super::QV::L(l)), Some(f)) => {
+                    known = false;
+                    f.loc
+                        .first()
+                        .and_then(|m| m.get(l))
+                        .cloned()
+                        .unwrap_or(super::Iv::TOP)
+                }
+                (Some(super::QV::L(_)), None) => {
+                    known = false;
+                    super::Iv::TOP
+                }
+            };
+            iv = iv.join(&x);
+        }
+        if !ok {
+            continue;
+        }
+        let one = makefilename::int_span(&iv, 4_294_967_296.0)
+            .filter(|(a, b)| a == b && *a >= 0)
+            .and_then(|(a, _)| names.get(a as usize));
+        match one {
+            Some(s) if !s.is_empty() => folds.push((node, Some(s.clone()))),
+            Some(_) => {}
+            None if !known => folds.push((node, None)),
+            None => {}
+        }
+    }
+    folds
+}
+
 /// The name a pd-mode nameless `value` switch takes once at load and keeps: its name inlet's one connection comes
-/// from a `[symbol <name>(` message box ([`pd_fires_once_at_load`]), the name one plain symbol that is not a number.
+/// from a `[symbol <name>(` message box ([`pd_fires_once_at_load`]), the name one plain symbol that is not a number,
+/// or the queue found it named once at load by a computed symbol ([`pd_load_name_folds`]).
 pub(crate) fn pd_value_fold_name(p: &super::Patch, n: &Node) -> Option<String> {
     if !is_pd_value_switch(p, n) {
         return None;
+    }
+    if let Some(s) = pd_marked_fold(n) {
+        return Some(s.to_string());
     }
     let mut ins = p
         .edges
@@ -2227,7 +2388,8 @@ impl<'a> QSim<'a> {
     /// A pd-mode nameless `send` with a connected right inlet (Pd's `send_new`, `send_*`, src/x_connective.c): a cell
     /// holding the id of its name (initially the empty symbol, `x_sym = &s_`), stored by a symbol into the right
     /// inlet; a message into the left inlet is a switch on the id over the names the patch's receives bind, each case
-    /// the constant-name send; any other id sends nothing (`if (x->x_sym->s_thing)`).
+    /// the constant-name send; any other id sends nothing (`if (x->x_sym->s_thing)`). A send folded at load
+    /// ([`pd_send_fold_name`]) has one case, its name; a probe generation records each id stored ([`PD_NAME_SET`]).
     pub(super) fn pd_send_switch(
         &mut self,
         node: usize,
@@ -2238,11 +2400,31 @@ impl<'a> QSim<'a> {
         depth: usize,
     ) -> Result<(), String> {
         let c = self.cell(node, 0.0);
+        let fold = pd_send_fold_name(self.p, n);
         match inlet {
             1 => {
                 let a = one_sym(msg).ok_or_else(|| cerr(n, PD_SEND_IN1_REFUSAL))?;
                 let v = self.sym_qv(&a);
+                if self.mkfn.probe {
+                    self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
+                }
                 self.push(out, QStmt::Store(c, v))
+            }
+            0 if fold.is_some() => {
+                // Folded: the constant-name send once the load has stored the name, nothing before.
+                let s = fold.unwrap_or_default();
+                if self.other_bound_names().contains(&s) {
+                    return Err(cerr(n, PD_NAME_BIND_REFUSAL));
+                }
+                if !self.bound_names().contains(&s) && !self.named_send.contains_key(&s) {
+                    return Ok(());
+                }
+                let v = self.let_(out, QE::Load(c))?;
+                let id = self.syms.intern(&s);
+                let mut b = Vec::new();
+                self.send_to_name(n, &s, msg, &mut b, depth)
+                    .map_err(|e| self.send_loop_note(node, &s, e))?;
+                self.id_chain(&v, vec![(id, b)], Vec::new(), out)
             }
             0 => {
                 let v = self.let_(out, QE::Load(c))?;
@@ -2406,6 +2588,17 @@ impl<'a> QSim<'a> {
                 c
             }
         };
+        if inlet == 1 && self.mkfn.probe {
+            // The id stored, for the load-time fold's check; NaN (no id) for a message that is no symbol.
+            let v = match msg {
+                [QAtom::Sym(s)] if s == "symbol" => self.sym_qv(&QAtom::Sym(String::new())),
+                [QAtom::Sym(s), a @ (QAtom::Sym(_) | QAtom::Id(_)), ..] if s == "symbol" => {
+                    self.sym_qv(a)
+                }
+                _ => QV::K(f32::NAN),
+            };
+            self.mkfn_probe(node, PD_NAME_SET, &v, None, out)?;
+        }
         if let (Some(f), 1) = (&folds, inlet) {
             // `value_symbol2` once, at load: the name's `vcommon` is made (or found) and kept.
             let name = f
@@ -2542,7 +2735,8 @@ impl<'a> QSim<'a> {
     /// Refuse a nameless `value` switch whose re-binding another object sees ([`PD_VALUE_REBIND_REFUSAL`]): `rest` are
     /// the names of its domain no named `value` binds. With every switch `folded` ([`pd_value_folds`]) each takes
     /// one name once and keeps it, and its `vcommon` is a bus entry ([`PD_VFOLD`]): only a run-time send target
-    /// (a nameless `send`'s name or a `;` target `$k`), which could reach that `vcommon`, is refused.
+    /// (a nameless `send`'s name not folded at load, or a `;` target `$k`), which could reach that `vcommon`, is
+    /// refused. A `send` folded at load ([`pd_send_fold_name`]) counts as a send to its name.
     fn value_rebind_check(
         &self,
         n: &Node,
@@ -2550,11 +2744,13 @@ impl<'a> QSim<'a> {
         folded: bool,
     ) -> Result<(), String> {
         let p = self.p;
+        // A send switch folded at load ([`pd_send_fold_name`]) is a constant-name send, no run-time target.
+        let rt_name = |m: &Node| {
+            (is_pd_send_switch(p, m) && pd_send_fold_name(p, m).is_none())
+                || pd_semi_parts(m).is_some()
+        };
         if folded {
-            let rt = p
-                .nodes
-                .iter()
-                .any(|m| is_pd_send_switch(p, m) || pd_semi_parts(m).is_some());
+            let rt = p.nodes.iter().any(rt_name);
             return if rt {
                 Err(cerr(n, PD_VALUE_REBIND_REFUSAL))
             } else {
@@ -2569,7 +2765,9 @@ impl<'a> QSim<'a> {
         let mut sent: Vec<String> = Vec::new();
         let mut any_name = false;
         for m in &p.nodes {
-            if is_pd_send_switch(p, m) || pd_semi_parts(m).is_some() {
+            if let Some(s) = pd_send_fold_name(p, m) {
+                sent.push(s);
+            } else if rt_name(m) {
                 any_name = true;
             } else if super::is_send_obj(m) {
                 match m.args.first() {

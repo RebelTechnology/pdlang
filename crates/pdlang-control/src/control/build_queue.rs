@@ -890,7 +890,46 @@ fn build_queue_with(
     // A `;` remote send to a MIDI input receiver name is pd2hv's [msg] -> [s <name>]; every other `;` shape is
     // unchanged.
     let lowered = lower_midi_remote_sends(patch);
-    let patch = &lowered;
+    // The load-time fold of computed names (libpd / pdlang mode): the probe generations name the send and `value`
+    // switches whose names the load sets once ([`bq_mkfn_domains`]); the build starts again with them tagged
+    // (`symvals::pd_mark_name_folds`), each a constant name from its load point. A tagged switch the next probes no
+    // longer show fixed is untagged and never tagged again, so the restarts end.
+    let n0 = sent.len();
+    let mut folds: Vec<(usize, String)> = Vec::new();
+    let mut rejected: HashSet<usize> = HashSet::new();
+    loop {
+        let marked;
+        let p = if folds.is_empty() {
+            &lowered
+        } else {
+            marked = super::symvals::pd_mark_name_folds(&lowered, &folds);
+            &marked
+        };
+        sent.truncate(n0);
+        match build_queue_marked(p, sent_host, sent, cap, (&folds, &rejected))? {
+            Ok(q) => return Ok(q),
+            Err(next) => {
+                rejected.extend(
+                    folds
+                        .iter()
+                        .filter(|(i, _)| !next.iter().any(|(j, _)| j == i))
+                        .map(|(i, _)| *i),
+                );
+                folds = next;
+            }
+        }
+    }
+}
+
+/// [`build_queue_with`] on `patch` with the switches of `folds` tagged; `Ok(Err(folds))`: the probe generations
+/// found another set of load-time folds (none of the `rejected` boxes), to build again with.
+fn build_queue_marked(
+    patch: &Patch,
+    sent_host: bool,
+    sent: &mut Vec<(usize, String)>,
+    cap: bool,
+    folds: (&[(usize, String)], &HashSet<usize>),
+) -> Result<Result<QueuePlan, Vec<(usize, String)>>, String> {
     bq_prechecks(patch)?;
     let g = bq_graph(patch)?;
     let (mut b, params) = bq_buses(&g)?;
@@ -924,7 +963,10 @@ fn build_queue_with(
         host_kinds: super::host_atoms() == super::HostAtoms::All,
     };
     bq_text_shapes(patch, &mut c)?;
-    let syms = bq_mkfn_domains(patch, &mut c, &params)?;
+    let syms = match bq_mkfn_domains(patch, &mut c, &params, folds)? {
+        Ok(s) => s,
+        Err(next) => return Ok(Err(next)),
+    };
     // The host bang, symbol, selector and typed-element arms are each left out where they do not compile
     // (`bq_host_targets`); were the plan then to fail later (a budget the arms spent), it is built without any of
     // them, so no plan that builds with floats only is refused for them.
@@ -935,11 +977,11 @@ fn build_queue_with(
         };
     if c.host_kinds && !c.host_names.is_empty() {
         if let Ok(q) = build(&c, syms.clone(), params.clone(), plain_host.clone()) {
-            return Ok(q);
+            return Ok(Ok(q));
         }
         c.host_kinds = false;
     }
-    build(&c, syms, params, plain_host)
+    build(&c, syms, params, plain_host).map(Ok)
 }
 
 /// The rank of node `i` in the expansion: deeper canvases first, then the serial key.
@@ -1056,7 +1098,8 @@ fn bq_graph(patch: &Patch) -> Result<BqGraph, String> {
 }
 
 /// libpd / pdlang mode: per name the nameless `value`s take once at load (`symvals::pd_value_folds`) that no named
-/// `value` binds and an in-patch `send` (or a `;` part) names, a generated `[r <name>]` into a
+/// `value` binds and an in-patch `send` (a `send` folded at load included, `symvals::pd_send_fold_name`, or a `;`
+/// part) names, a generated `[r <name>]` into a
 /// [`super::symvals::PD_VFOLD`] node, the receive's bind serial the load-time bind's (`plan.rs`
 /// `pd_load_bind_serial`), so [`bq_buses`] puts it first in the name's bus.
 fn bq_pd_vfold_nodes(p: &mut Patch) {
@@ -1070,7 +1113,9 @@ fn bq_pd_vfold_nodes(p: &mut Patch) {
         .collect();
     let mut sent: HashSet<String> = HashSet::new();
     for n in &p.nodes {
-        if is_send_obj(n) {
+        if let Some(s) = super::symvals::pd_send_fold_name(p, n) {
+            sent.insert(s);
+        } else if is_send_obj(n) {
             if let Some(Arg::Sym(s)) = n.args.first() {
                 sent.insert(s.clone());
             }
@@ -1083,7 +1128,7 @@ fn bq_pd_vfold_nodes(p: &mut Patch) {
     let mut names: Vec<String> = folds
         .into_iter()
         .map(|(_, s)| s)
-        .filter(|s| !named.contains(s) && sent.contains(s))
+        .filter(|s| !s.is_empty() && !named.contains(s) && sent.contains(s))
         .collect();
     names.sort();
     names.dedup();
@@ -1594,22 +1639,26 @@ fn bq_text_shapes(patch: &Patch, c: &mut BqCtx) -> Result<(), String> {
 /// Phase 9b (libpd / pdlang mode, a patch with a `makefilename`): the domains of each box's run-time inputs
 /// (symvals/makefilename.rs), from probe generations of pass 0 and Rule I's interval analysis over each, until
 /// they are stable; the symbol table the last probe made, which the generation starts from (every id keeps its
-/// value). Any other patch: nothing is run, the default table.
+/// value). Any other patch: nothing is run, the default table. Each probe also names the switches whose names the
+/// load sets once (`symvals::pd_load_name_folds`): when they are not the tagged `folds` (less the `rejected` boxes
+/// and the `value`s folded by their message box), `Err` with them, to build again with those tagged.
 fn bq_mkfn_domains(
     patch: &Patch,
     c: &mut BqCtx,
     params: &[HostParam],
-) -> Result<super::SymTab, String> {
+    folds: (&[(usize, String)], &HashSet<usize>),
+) -> Result<Result<super::SymTab, Vec<(usize, String)>>, String> {
     let mut syms = super::SymTab::default();
     if !patch.compat.follows_pd()
         || !(c.g.p.nodes.iter().any(is_pd_mkfn_box) || super::symvals::pd_name_ids(&c.g.p))
     {
-        return Ok(syms);
+        return Ok(Ok(syms));
     }
+    let (tagged, rejected) = folds;
     let ranges = bq_param_ranges(params);
     let mut doms = MkDoms::default();
     let mut stable = false;
-    for _ in 0..MKFN_ROUNDS {
+    for round in 0..MKFN_ROUNDS {
         c.mkfn = MkSim {
             probe: true,
             doms: doms.clone(),
@@ -1642,6 +1691,25 @@ fn bq_mkfn_domains(
             super::range_facts(&ut, &sim.cells, &uext, &ranges)
         };
         let nd = mkfn_domains(&sim.targets, &sim.mkfn.probe_tabs, facts.as_ref());
+        let found: Vec<(usize, Option<String>)> = super::symvals::pd_load_name_folds(
+            &sim.targets,
+            &sim.mkfn.probe_tabs,
+            facts.as_ref(),
+            &sim.syms,
+        )
+        .into_iter()
+        .filter(|(i, _)| {
+            !rejected.contains(i)
+                && patch.node(*i).is_some_and(|n| {
+                    tagged.iter().any(|(t, _)| t == i)
+                        || super::symvals::pd_value_fold_name(patch, n).is_none()
+                })
+        })
+        .collect();
+        let last = nd == doms || round + 1 == MKFN_ROUNDS;
+        if let Some(next) = bq_fold_next(&found, tagged, last) {
+            return Ok(Err(next));
+        }
         syms = sim.syms.clone();
         if nd == doms {
             stable = true;
@@ -1658,7 +1726,42 @@ fn bq_mkfn_domains(
         doms,
         probe_tabs: HashMap::new(),
     };
-    Ok(syms)
+    Ok(Ok(syms))
+}
+
+/// The switches to build again with after a probe ([`bq_mkfn_domains`]), or `None` to go on with the `tagged` ones.
+/// `found` is the probe's `symvals::pd_load_name_folds`; a tagged empty name stands for a switch set once at load
+/// whose id the probes have not yet bounded to one (it sends to no name meanwhile). A tagged switch keeps its tag
+/// while a probe shows it set once at load with its name, or with an id not yet bounded, except in the `last`
+/// probe, which must show its name; any other switch so shown is added. A tagged switch left out of the result is
+/// one the build rejects for good ([`build_queue_with`]).
+fn bq_fold_next(
+    found: &[(usize, Option<String>)],
+    tagged: &[(usize, String)],
+    last: bool,
+) -> Option<Vec<(usize, String)>> {
+    let mut next = Vec::new();
+    let mut changed = false;
+    for (i, s) in tagged {
+        match found.iter().find(|(j, _)| j == i).map(|(_, f)| f) {
+            Some(Some(t)) if t == s => next.push((*i, s.clone())),
+            Some(Some(t)) if s.is_empty() => {
+                changed = true;
+                next.push((*i, t.clone()));
+            }
+            Some(None) if !last => next.push((*i, s.clone())),
+            _ => changed = true,
+        }
+    }
+    for (i, f) in found {
+        if tagged.iter().any(|(t, _)| t == i) || (last && f.is_none()) {
+            continue;
+        }
+        changed = true;
+        next.push((*i, f.clone().unwrap_or_default()));
+    }
+    next.sort();
+    changed.then_some(next)
 }
 
 /// Phase 10: the generation, run twice ([`bq_pass`]) from the symbol table `syms0`; pass 1's shared program is
