@@ -64,7 +64,8 @@ pub(super) fn pd_placeholder_reason(patch: &Patch, n: &Node) -> Option<&'static 
 /// [`refused_reason`]'s class-level texts: a box of a class the static schedule does not model. The pd modes'
 /// queue fallback (`ControlPlan::build`) takes a refusal that is exactly one of these after its `control: `X` (node
 /// N): ` prefix, and the driver's `static-schedule` error code names them (`driver/codes.rs`).
-pub const STATIC_RUNTIME_INPUT: &str = "runtime / host input is outside the static loadbang schedule";
+pub const STATIC_RUNTIME_INPUT: &str =
+    "runtime / host input is outside the static loadbang schedule";
 pub const STATIC_VALUE_COMPUTATION: &str =
     "value computation is not modelled by the static loadbang schedule";
 pub const STATIC_TIMED_CLASS: &str =

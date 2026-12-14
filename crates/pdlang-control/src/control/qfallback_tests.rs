@@ -105,7 +105,8 @@ fn a_bang_into_sig_stays_refused() {
     for mode in PD_MODES {
         let e = ControlPlan::build(&patch(body, mode)).expect_err("stays refused");
         assert!(
-            e.starts_with("control: `until` (node 2): ") && e.ends_with(warn::STATIC_VALUE_COMPUTATION),
+            e.starts_with("control: `until` (node 2): ")
+                && e.ends_with(warn::STATIC_VALUE_COMPUTATION),
             "{:?}: {}",
             mode,
             e
