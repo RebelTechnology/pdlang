@@ -254,6 +254,17 @@ pub enum TableModel {
     Hvcc,
 }
 
+/// Which control route carries a patch (the static schedule, the timed path or the run-time queue) and
+/// whether control values are lifted to run time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RouteRules {
+    /// Pd's: a class whose state Pd keeps per box sends the patch to the queue, and a value reaching a
+    /// signal object is lifted.
+    Pd,
+    /// hvcc's: its entries to the queue (`hv_*_entry`), and no lift.
+    Hvcc,
+}
+
 /// A pdlang-mode faster kernel: a kernel deviation of [`PDLANG_DEVIATIONS`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FasterKernel {
@@ -303,6 +314,7 @@ pub struct ModeRules {
     kernels: Kernels,
     faster_kernels: bool,
     table_model: TableModel,
+    route_rules: RouteRules,
 }
 
 impl ModeRules {
@@ -319,6 +331,7 @@ impl ModeRules {
         kernels: Kernels::Hvcc,
         faster_kernels: false,
         table_model: TableModel::Hvcc,
+        route_rules: RouteRules::Hvcc,
     };
     /// libpd mode's answers.
     pub const LIBPD: ModeRules = ModeRules {
@@ -333,6 +346,7 @@ impl ModeRules {
         kernels: Kernels::Pd,
         faster_kernels: false,
         table_model: TableModel::Pd,
+        route_rules: RouteRules::Pd,
     };
     /// pdlang mode's answers.
     pub const PDLANG: ModeRules = ModeRules {
@@ -347,6 +361,7 @@ impl ModeRules {
         kernels: Kernels::Pd,
         faster_kernels: true,
         table_model: TableModel::Pd,
+        route_rules: RouteRules::Pd,
     };
 
     /// How an atom's text is read: Pd's `binbuf_text` in libpd and pdlang mode, Python's `float()` (pd2hv)
@@ -415,6 +430,14 @@ impl ModeRules {
     /// pdlang mode, hvcc's in hvcc mode.
     pub fn table_model(&self) -> TableModel {
         self.table_model
+    }
+
+    /// Which control route carries a patch (static schedule, timed path, run-time queue) and whether
+    /// control values are lifted to run time: Pd's in libpd and pdlang mode (a class whose state Pd keeps
+    /// per box sends the patch to the queue; a value reaching a signal object is lifted), hvcc's in hvcc
+    /// mode (its entries to the queue, no lift).
+    pub fn route_rules(&self) -> RouteRules {
+        self.route_rules
     }
 }
 
@@ -614,6 +637,13 @@ mod tests {
         assert_eq!(CompatMode::Hvcc.rules().table_model(), TableModel::Hvcc);
         assert_eq!(CompatMode::Libpd.rules().table_model(), TableModel::Pd);
         assert_eq!(CompatMode::Pdlang.rules().table_model(), TableModel::Pd);
+    }
+
+    #[test]
+    fn route_rules_are_pds_in_the_pd_modes_and_hvccs_in_hvcc_mode() {
+        assert_eq!(CompatMode::Hvcc.rules().route_rules(), RouteRules::Hvcc);
+        assert_eq!(CompatMode::Libpd.rules().route_rules(), RouteRules::Pd);
+        assert_eq!(CompatMode::Pdlang.rules().route_rules(), RouteRules::Pd);
     }
 
     #[test]

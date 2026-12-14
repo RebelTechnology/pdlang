@@ -23,7 +23,7 @@ use super::{
     PD_TABLIST_RUNTIME_REFUSAL, PD_VCOMMON, RANDOM_SEED_RANGE_REFUSAL, RANDOM_SEED_REFUSAL,
     SEQ_REFUSAL, TABLE_REFUSAL, VALUE_DEL_REFUSAL,
 };
-use pdlang_front::compat::{ArithRules, ExprDialect, HostRules, Kernels, OrderRules};
+use pdlang_front::compat::{ArithRules, ExprDialect, HostRules, Kernels, OrderRules, RouteRules};
 
 /// A bang into a pd-mode class with no bang method (`sel` / `select`, `moses`) from a scheduled `del` dispatch where
 /// the static schedule does not print at a dispatch's time (Pd posts "no method for 'bang'" then; `print`'s rule).
@@ -582,7 +582,7 @@ impl<'a> Sim<'a> {
             Some(v) => v.clone(),
             None => return Ok(()),
         };
-        if self.patch.compat.follows_pd() && self.in_lifted(src) {
+        if self.patch.compat.rules().route_rules() == RouteRules::Pd && self.in_lifted(src) {
             if msg.len() > 1 {
                 self.lifted_list_refusal(src, &dsts, msg)?;
             } else if msg == [MAtom::Bang] && self.node(src)?.name == HV_LIST {
@@ -1015,10 +1015,10 @@ impl<'a> Sim<'a> {
                     .is_ok_and(|x| matches!(x.args.first(), Some(Arg::Sym(s)) if s == t))
         };
         let split = ty("split");
-        let pd = self.patch.compat.follows_pd();
+        let pd = self.patch.compat.rules().route_rules() == RouteRules::Pd;
         let what = match class.as_str() {
             "list" if inlet >= 1 && split && !float => "a bang, a list or a symbol into the right inlet of",
-            "list" if inlet == 0 && bang && !self.patch.compat.follows_pd() && (split || ty("length")) => {
+            "list" if inlet == 0 && bang && self.patch.compat.rules().route_rules() == RouteRules::Hvcc && (split || ty("length")) => {
                 "a bang (Pd's empty list; hvcc's `__list` counts or splits it as one element) into"
             }
             "list" if pd_list_floats(msg).is_none() && !pd => {
@@ -4502,7 +4502,7 @@ impl<'a> Sim<'a> {
     /// The pd modes' static loadbang schedule (not the timed path), where symbols are values: message boxes hold
     /// them, `trigger` is Pd's and a box that cannot take one refuses it ([`pd_sym_ready`]).
     fn pd_static(&self) -> bool {
-        self.patch.compat.follows_pd() && self.tq.is_none()
+        self.patch.compat.rules().route_rules() == RouteRules::Pd && self.tq.is_none()
     }
 
     /// The box and its class when a bang out of `src` into (`dst`, `inlet`) enters the left inlet of a box of
