@@ -1,8 +1,8 @@
 # DESIGN — the mode checks, classified by question (`ModeRules`)
 
-Status: a classification, built through step 10 of section 4 (the table, atom reading, expr dialect, control
+Status: a classification, built through step 11 of section 4 (the table, atom reading, expr dialect, control
 arithmetic, refusal text, order of evaluation, the clock, the DSP graph shape, the host interface, the DSP
-kernel and the arrays and tables). Every mode check in the compiler's non-test code is sorted below by the question
+kernel, the arrays and tables and the control route). Every mode check in the compiler's non-test code is sorted below by the question
 its branch asks of the compatibility mode (`-fcompat=libpd|pdlang|hvcc`), so that `ModeRules` (named per-mode
 questions in one table, in place of bare `follows_pd()` tests; `docs/ARCHITECTURE.md` 3.2 row O15) can be built one
 question family at a time. Measured on the tree of 2026-12-13.
@@ -99,7 +99,8 @@ refused). Examples: `control/desugar.rs:2721` (Pd sets the inlet's scalar), `con
 Question: which control route carries the patch (static schedule, timed path, run-time queue), and are control
 values lifted to run time? libpd and pdlang: a patch holding a class whose state Pd keeps per box (`array`, `text`,
 `vu`, `bag`, `poly`, `vsnapshot~`, ...) goes to the queue, and values reaching a signal object are lifted; hvcc:
-hvcc's entries to the queue (`hv_*_entry`) and no lift. Examples: `control/plan.rs:503` (a patch with an `array` box
+hvcc's entries to the queue (`hv_*_entry`) and no lift. Built as `route_rules()` (`RouteRules::Pd` in the pd
+modes, `RouteRules::Hvcc` in hvcc mode; section 4 step 11). Examples: `control/plan.rs:503` (a patch with an `array` box
 goes to the queue), `control/params.rs:1384` (the queue entry for a control-driven signal object),
 `control/plan.rs:1234` (a `line` into a signal object stays on the static schedule). Most: `control/plan.rs` 27
 (18 in `build_on_stack_lift`, each a guard on a class whose answer is the route: counted here, not under 2.1), `control/params.rs` 8.
@@ -325,7 +326,18 @@ unchanged); and the classifier's re-run finds no site of the family left.
     `control/prims.rs` `table_defs` (2), `pd_tab_names_impl` (the `let sig_reader` binding), `pd_sendtab_sender`,
     `pd_sendtab_init` and `pd_const_tables`, `control/qsim.rs` `send_inner` (2) and `send_to_name`, and
     `control/symvals.rs` `takes_sym_id` (4, arms of one expression).
-11. **Control route** (42).
+11. **Control route** (42). Built: `route_rules()` answers `RouteRules::Pd` (libpd, pdlang: a class whose state
+    Pd keeps per box sends the patch to the run-time queue, and a value reaching a signal object is lifted) or
+    `RouteRules::Hvcc` (hvcc: its entries to the queue, `hv_*_entry`, and no lift). Its askers:
+    `control/desugar.rs` `observable_values` (3: the `let pd_value_lift` binding, the `pd_tables` choice and the
+    `pd: bool` argument of `is_signal_lifted_value`, which keeps its type), `control/params.rs` `q_biquad_target`,
+    `q_phasor_phase_target`, `q_sig_target_c62` (the `let pd` binding), `c63_queue_entry`, `q_filt_coef_sig`,
+    `param_coupling_c64` (the `let pd` binding), `q_thr_source` and `c64_queue_entry` (the `let pd` binding),
+    `control/plan.rs` `build_on_stack_lift` (18, each a class's guard sending the patch to the queue),
+    `build_static_family`, `bmc_prescan` (the `let line_static` binding), `bmc_seq_checks` (the `let allow` and
+    `let dollsym` bindings), `queue_only_plan` (the `let sigs` choice), `hv_samplerate_entry`,
+    `hv_delread_entry`, `hv_bang_entry` and `hv_mtab_entry` (each `== RouteRules::Hvcc`), and `control/sim.rs`
+    `emit`, `lifted_input_refusal` (2, one the `let pd` binding) and `pd_static`.
 12. **A message into a signal object's inlet** (43).
 13. **Message rules** (83): may take two steps (`control/sim.rs` and `control/qsim.rs` apart).
 14. **Object model of a class** (125): two or three steps by file (`control/classes.rs`, then `control/qsim.rs`
@@ -339,7 +351,7 @@ tests keep `CompatMode` values (section 3), which is what they should name.
 In O17's base module, `crates/pdlang-front/src/compat.rs`, not in `pdparse.rs`: `ModeRules` (one constant per mode,
 `ModeRules::HVCC` / `LIBPD` / `PDLANG`, picked by `CompatMode::rules()`) sits beside `CompatMode`, `Precision`
 (whose `single_in` asks `kernels()`), `Kernels`, `FasterKernel` (the kernel questions' answers), `TableModel`
-(`table_model()`'s answer), `Deviation` and
+(`table_model()`'s answer), `RouteRules` (`route_rules()`'s answer), `Deviation` and
 `PDLANG_DEVIATIONS`; `pdparse` re-exports
 `CompatMode` and `Precision`, so their `pdparse::` paths stay. The table is a question every layer asks (the front
 end 4 sites, `control` most of them, `lower` the kernels), while `pdparse.rs` is the parser.
