@@ -6257,3 +6257,14 @@ class-level text, and both orders take the queue, with no warning, in every mode
 its warning) or, in hvcc mode, the refusal (`pcrg_e_metrofirst` / `_metrolast`, built with
 `-Werror=queue-fallback`; hvcc mode against hvcc: inf dB on both, `ci/probe.sh`). A queue refusal there gives the
 refusal the patch gave before.
+
+## 108. A `loadbang` sent to a canvas name, libpd / pdlang mode (built)
+
+A `loadbang` sent to `pd-<name>` (a `;` part, or a message box into `[s pd-<name>]`) runs Pd's `canvas_loadbang` on
+each `[pd <name>]` bound to it, the one restored last first (src/g_canvas.c :1113-1180, src/m_pd.c `pd_bind` at
+f009fd8d): `desugar::canvasmeth` adds a hidden `[r pd-<name>] -> [route loadbang] -> [t b ...]` wired as the
+canvases' `[loadbang]` boxes are, in Pd's walk (abstraction instances, then sub-patches, then the canvas's own boxes),
+so the message is an ordinary send on the static schedule and on the run-time queue alike; its refusals (another
+class's `loadbang` method, a `clone`, a receive of the name, a recursion, a name it does not know) are in the module
+doc. The loader keeps a `#X restore`'s `pd <name>` as the placeholder's body so the pass can tell which canvas a
+name binds. `tests/cases/canvaslb.mk` holds the rows.

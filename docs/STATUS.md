@@ -719,7 +719,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `sel` case with a kept dollar; a send / receive name or `sel` case with another backslash or a quote | refused |
 | An object box's unescaped `$<digit>` (libpd / pdlang, `[s a$1]`) as Pd loads it, a whole `$1` 0; hvcc mode refuses one in a send / receive / sel | PASS |
 | A canvas GUI method (`vis` `dirty` `goprect` `donecanvasdialog`) sent to `pd-<name>` dropped, `canvas-gui-method` warning (libpd / pdlang) | PASS |
-| Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` `loadbang` ...) (libpd / pdlang) | refused |
+| A `loadbang` sent to a `[pd <name>]` canvas name (`;` part or `[s pd-<name>]`, libpd / pdlang): Pd's `canvas_loadbang` order | PASS |
+| That `loadbang` into a canvas with another class's `loadbang` method or a `clone`, recursing, a receive of the name, a root / abstraction name | refused |
+| Any other message to a canvas name `pd-<name>` (`obj` `connect` `clear` ...) (libpd / pdlang) | refused |
 | `poly` beside a user `x.pd` (libpd / pdlang): Pd's C class, which loads no file | PASS |
 | `[r __hv_init]`, a send to `__hv_init`, a GUI receive named `__hv_init` (libpd / pdlang): an ordinary name, no init bang | PASS |
 | An abstraction's symbol creation arguments on the static schedule (libpd / pdlang): `list append $1 $2` -> `list trim` -> `route` / `sel` | PASS |
@@ -753,7 +755,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `value` `v` in libpd / pdlang mode with only loadbang-time inputs on the static loadbang schedule; a run-time input keeps the queue | PASS |
 | A loadbang-time float into `lop~` / `hip~` cutoff, `bp~` centre / q, `vcf~` q on the static schedule (libpd / pdlang); a run-time one: queue | PASS |
 | A static-schedule refusal of a box's class (libpd / pdlang): built on the run-time queue with the `queue-fallback` warning | PASS |
-| That fallback where the queue handles a message otherwise than Pd (a list into `select`, a bang into `sig~`), or `-Werror=queue-fallback` | refused |
+| That fallback where the queue handles a message otherwise than Pd (a list into `select`, `moses` or `spigot`'s right inlet), or `-Werror=queue-fallback` | refused |
+| That fallback where a message `sig~` has no method for reaches a `sig~` (the warning names Pd's post, the queue drops it) | PASS |
+| A loadbang `metro` counter saved after another refused box (libpd / pdlang / hvcc): the run-time queue, no `queue-fallback` warning | PASS |
 | A nameless `value` `v` named once at load by one constant `symbol` (libpd / pdlang): that name's cell, bound after every creation-time receive | PASS |
 | `value` `v` in libpd / pdlang mode: no name and no name inlet, a re-bind another object sees, `send`, a symbol, a name not one plain symbol | refused |
 | `bag` as Pd's x_midi.c: velocity add, first-match remove, `-u`, bang / count / flush / clear / unique, lists `x v`, at most 32 elements | PASS |
@@ -800,6 +804,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A float into an unfed region `hip~` / `bp~` / `vcf~` main inlet; a receive mixing `clear` and floats into an unfed `lop~` | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
 | In a `block~ N` canvas below one tick: `clip~` `rpole~` `cpole~` `rzero~` `rzero_rev~` `czero~` `czero_rev~` `biquad~` | PASS |
+| `line~` in a `block~ N` canvas below one tick (libpd / pdlang): ramp counted in runs of N samples, stepped once a run | PASS |
+| `lop~` `rpole~` `cpole~` in a `block~ N` canvas below one tick: `PD_BIGORSMALL` flush after each N-sample run, as Pd | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~ M` canvas with N < M <= 64, once every M / N runs, its `inlet~` M - N samples late | PASS |
 | In a `block~ N` canvas below one tick: a `block~` above 64, a delay line or a message beside a late `inlet~`, a `switch~` in a sub-patch | refused |
