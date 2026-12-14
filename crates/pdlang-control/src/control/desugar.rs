@@ -405,6 +405,8 @@ pub(crate) mod dial;
 
 pub(crate) mod iemmeth;
 
+pub(crate) mod savestate;
+
 pub(crate) mod sigset;
 
 pub(crate) mod trace;

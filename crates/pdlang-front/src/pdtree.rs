@@ -62,6 +62,8 @@ pub mod elsedollsym;
 pub mod elseformat;
 pub mod elsenames;
 pub mod elsevar;
+/// The `#A saved` records `savestate` replays (the pd modes).
+pub mod saved;
 /// Where the lowering's nodes are in the user's files.
 mod places;
 use places::Origin;
@@ -553,6 +555,8 @@ impl PdFile {
                 let array_rec = canvases[cur].arrays.last().map(|a| a.rec);
                 if matches!((text_rec, array_rec), (Some(t), a) if a.is_none_or(|a| t > a)) {
                     // the text define's contents: the control layer reads them from its node.
+                } else if pd && saved::is_saved_record(&rec) {
+                    // a `savestate`'s record, read by the expansion ([`saved`])
                 } else {
                     match canvases[cur].arrays.last_mut() {
                         Some(a) => a.data.push(ri),
@@ -1610,7 +1614,7 @@ fn pd_class_text(c: &str) -> String {
 pub const PD_EXCLUDED: &[(&str, &[&str])] = &[
     (
         "it needs the Pd editor, the keyboard or a dialog",
-        &["savepanel", "pdcontrol", "namecanvas", "savestate"],
+        &["savepanel", "pdcontrol", "namecanvas"],
     ),
     (
         "it needs the file system",
@@ -3126,6 +3130,8 @@ impl Expander {
         // which `$N` of this file carry a `$0` number (`$0` itself, and an argument the parent built from one)
         let zero_args = std::mem::take(&mut self.zero_args);
         let carries_zero = |m: usize| m == 0 || zero_args.get(m).copied().unwrap_or(false);
+        // the `#A saved` records this instance's `savestate` boxes get
+        let saved_here = saved::take_next();
         let mut vals = vec![zero.to_string()];
         vals.extend(args.iter().cloned());
         let hv_arg = f
@@ -3233,8 +3239,14 @@ impl Expander {
         }
         warns.sort_by_key(|w| w.0);
         self.info.warnings.extend(warns.into_iter().map(|w| w.1));
+        // libpd / pdlang mode: the `#A saved` records of this file, by the instance box each restores ([`saved`])
+        let mut saved_of = if self.builtin_first {
+            self.saved_records(f, &local, &vals)
+        } else {
+            saved::Saved::default()
+        };
         for (ri, r) in f.records.iter().enumerate() {
-            if dropped.contains(&ri) {
+            if dropped.contains(&ri) || saved_of.records.contains(&ri) {
                 changed = true;
                 continue;
             }
@@ -3492,7 +3504,9 @@ impl Expander {
                             self.check_fallthrough(f, r.start, &class, fall);
                         }
                     }
+                    saved::set_next(saved_of.by_box.remove(&ri).unwrap_or_default());
                     inlined = self.instance(f, ri, &file, &class, &new_raw);
+                    saved::take_next();
                     if inlined.is_none() {
                         // refused (errs) — keep going to report every problem
                         inlined = Some((String::new(), Vec::new()));
@@ -3517,6 +3531,11 @@ impl Expander {
                     self.check_fallthrough(f, r.start, s, fall);
                 }
             }
+            let restores = !saved_here.is_empty()
+                && sel == Some("obj")
+                && r.role == Role::Plain
+                && r.atoms.len() > 4
+                && text_of(4, &new_raw) == "savestate";
             match inlined {
                 Some((t, inner)) => {
                     changed = true;
@@ -3569,6 +3588,10 @@ impl Expander {
                         out.push_str(raw);
                     }
                     out.push_str(";\n");
+                    if restores {
+                        changed = true;
+                        out.push_str(&saved::saved_text(&saved_here));
+                    }
                 }
             }
         }
@@ -4514,8 +4537,14 @@ mod legacy {
                         serial += 1;
                     }
                 }
-            } else if toks.first() == Some(&"#A") && fr.depth > 1 && !agraph[cur] && !hv_graphs {
-                // `#A` only extends the open table (BE05).
+            } else if toks.first() == Some(&"#A")
+                && fr.depth > 1
+                && !agraph[cur]
+                && !hv_graphs
+                && !(reading == Reading::Pd && toks.get(1) == Some(&"saved"))
+            {
+                // `#A` only extends the open table (BE05); in Pd's reading an `#A saved` is a `savestate`'s
+                // record ([`super::saved`]).
                 fr.flattenable = false;
             }
             if owner_rec != cur {
@@ -4828,6 +4857,8 @@ mod legacy {
         let mut saw_canvas = false;
         // The `text define` node an `#A` record sets (index into `patch.nodes`).
         let mut a_owner: Option<usize> = None;
+        // Pd's reading: the `savestate` node the `#A saved` records right after its box fill ([`super::saved`]).
+        let mut saved_owner: Option<usize> = None;
         for (record, raw) in segs {
             let seg = strip_width(raw.trim());
             if seg.is_empty() {
@@ -4859,6 +4890,7 @@ mod legacy {
                             reason: "record before the opening `#N canvas`".to_string(),
                         });
                     }
+                    saved_owner = None;
                     let selector = match toks.get(1).copied() {
                         Some(s) => s,
                         None => {
@@ -4924,6 +4956,9 @@ mod legacy {
                             };
                             if name == "text" && is_text_define_args(toks.get(5).copied()) {
                                 a_owner = Some(patch.nodes.len());
+                            }
+                            if reading == Reading::Pd && name == "savestate" {
+                                saved_owner = Some(patch.nodes.len());
                             }
                             patch.nodes.push(Node {
                                 index: node_index,
@@ -5014,6 +5049,12 @@ mod legacy {
                             node_index += 1;
                         }
                     }
+                }
+                "#A" if saved_owner.is_some() && toks.get(1) == Some(&"saved") => {
+                    let body = &mut patch.nodes[saved_owner.expect("owner")].body;
+                    body.extend(toks[2..].iter().map(|t| (*t).to_string()));
+                    body.push(super::saved::RECORD_END.to_string());
+                    patch.ignored_records += 1;
                 }
                 "#A" => {
                     // A `text define`'s `-k` contents (Pd binds `#A` to the text define or array created last): the
@@ -7945,7 +7986,7 @@ mod cli97_tests {
             assert!(is_known_class(c), "{} should be known", c);
         }
         // 28 tsv rows (harness/forms/vanilla-0.56-5.tsv) vanilla Pd 0.56-5 creates, beyond hvcc's
-        // surface: 12 excluded, 16 in scope. A row's class is its
+        // surface: 11 excluded, 17 in scope. A row's class is its
         // first word (`snake~ in` is class `snake~`).
         for row in [
             "savestate",
