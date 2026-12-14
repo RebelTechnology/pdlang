@@ -133,9 +133,11 @@ const ER_CANDS2_TAG: &str = "@pd receiver names 2";
 /// The symbols the first slot of a receiver tagged by [`er_mark_cands`] may be re-bound by.
 pub(crate) fn er_cands(n: &Node) -> Option<&[String]> {
     match n.body.split_first() {
-        Some((t, rest)) if t == ER_CANDS_TAG => {
-            Some(rest.split(|s| s == ER_CANDS2_TAG).next().unwrap_or_default())
-        }
+        Some((t, rest)) if t == ER_CANDS_TAG => Some(
+            rest.split(|s| s == ER_CANDS2_TAG)
+                .next()
+                .unwrap_or_default(),
+        ),
         _ => None,
     }
 }
@@ -143,10 +145,12 @@ pub(crate) fn er_cands(n: &Node) -> Option<&[String]> {
 /// The symbols the second slot of a receiver tagged by [`er_mark_cands`] may be bound to.
 pub(crate) fn er_cands2(n: &Node) -> &[String] {
     match n.body.split_first() {
-        Some((t, rest)) if t == ER_CANDS_TAG => match rest.iter().position(|s| s == ER_CANDS2_TAG) {
-            Some(i) => &rest[i + 1..],
-            None => &[],
-        },
+        Some((t, rest)) if t == ER_CANDS_TAG => {
+            match rest.iter().position(|s| s == ER_CANDS2_TAG) {
+                Some(i) => &rest[i + 1..],
+                None => &[],
+            }
+        }
         _ => &[],
     }
 }
@@ -598,7 +602,11 @@ impl QSim<'_> {
         if list {
             let b = er_box(n)?;
             if b.prefix.is_some() {
-                let mut ss: Vec<&str> = er_cands(n).unwrap_or_default().iter().map(String::as_str).collect();
+                let mut ss: Vec<&str> = er_cands(n)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(String::as_str)
+                    .collect();
                 ss.extend(er_cands2(n).iter().map(String::as_str));
                 ss.extend(atoms.iter().filter_map(|a| match a {
                     QAtom::Sym(s) => Some(s.as_str()),
