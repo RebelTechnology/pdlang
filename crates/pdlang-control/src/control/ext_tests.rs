@@ -205,6 +205,79 @@ fn a_missing_repeated_or_unknown_key_is_refused_by_name() {
 }
 
 #[test]
+fn a_format_line_anywhere_reads_as_the_descriptor_without_it() {
+    let plain = parse_descriptor(&text_of("pfxavg~")).expect("pfxavg~ parses");
+    let last = format!("{}format 1\n", text_of("pfxavg~"));
+    assert_eq!(parse_descriptor(&last).as_ref(), Ok(&plain));
+    let first = format!("format   1\n{}", text_of("pfxavg~"));
+    assert_eq!(parse_descriptor(&first).as_ref(), Ok(&plain));
+    let twice = format!("{}format 1\nformat 1\n", text_of("pfxavg~"));
+    assert_eq!(
+        parse_descriptor(&twice).unwrap_err(),
+        "descriptor of `pfxavg~`: key `format`: repeated"
+    );
+}
+
+#[test]
+fn a_format_value_that_is_not_a_positive_integer_is_refused() {
+    for bad in ["0", "00", "x", "-1", "1.0", "+1", "1 2", "0x1"] {
+        let text = format!("{}format {}\n", text_of("pfxavg~"), bad);
+        assert_eq!(
+            parse_descriptor(&text).unwrap_err(),
+            format!(
+                "descriptor of `pfxavg~`: key `format`: `{}` is not a positive integer",
+                bad
+            )
+        );
+    }
+    let empty = format!("{}format\n", text_of("pfxavg~"));
+    assert_eq!(
+        parse_descriptor(&empty).unwrap_err(),
+        "descriptor of `pfxavg~`: key `format`: has no value"
+    );
+}
+
+/// A newer format is refused by its number even when it comes last and the descriptor also holds a key this compiler
+/// does not know: the key may be one that format added.
+#[test]
+fn a_newer_format_is_refused_before_any_key_check() {
+    for (v, shown) in [
+        ("2", "2"),
+        ("007", "007"),
+        ("99999999999999999999", "99999999999999999999"),
+    ] {
+        let text = format!("frobnicate 1\n{}format {}\n", text_of("pfxavg~"), v);
+        assert_eq!(
+            parse_descriptor(&text).unwrap_err(),
+            format!(
+                "descriptor of `pfxavg~`: key `format`: format {} is newer than this pdlang reads (1): a newer pdlang \
+                 reads it",
+                shown
+            )
+        );
+    }
+}
+
+/// A key a later format added is refused in a descriptor that declares an earlier format. No key of today's table is
+/// above format 1, so the rule is pinned on a table with one.
+#[test]
+fn a_key_of_a_later_format_than_the_descriptor_declares_is_refused() {
+    let keys = [("format", 1), ("class", 1), ("later", 2)];
+    let vals = [("class", "x"), ("later", "1")];
+    assert_eq!(
+        check_keys(&vals, 1, &keys),
+        Err((
+            "later",
+            "a key of format 2, in a descriptor of format 1".to_string()
+        ))
+    );
+    assert_eq!(check_keys(&vals, 2, &keys), Ok(()));
+    assert!(KEYS
+        .iter()
+        .all(|(_, since)| (1..=FORMAT_MAX).contains(since)));
+}
+
+#[test]
 fn a_malformed_let_token_is_refused() {
     for bad in ["x", "c:", "s:float", "c:a:b", "S"] {
         let e = refused("pfxavg~", "inlets", &format!("inlets             {}", bad));

@@ -6,9 +6,11 @@
 //! shapes Pd makes multichannel (`multiout`), the creation values that keep the lets the descriptor holds (`letvalues`)
 //! and the check of the creation arguments against the types `class_new` listed.
 //!
-//! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`). The parser refuses, with a
-//! text naming the class and the key, a descriptor that a later stage could not trust: a missing, repeated or unknown
-//! key, a malformed value, a `pd` line other than the externals runtime this compiler was written against, an external that
+//! A descriptor is one `key value` pair per line (the writer is `harness/ext_descgen.py`), in a format named by its
+//! optional `format` line (1 when absent, [`FORMAT_MAX`] the newest read). The parser refuses, with a text naming the
+//! class and the key, a descriptor that a later stage could not trust: a format newer than this compiler reads (before
+//! any other key is looked at), a missing, repeated or unknown key, a key of a later format than the descriptor
+//! declares, a malformed value, a `pd` line other than the externals runtime this compiler was written against, an external that
 //! allocates in its `perform` routine, and a variadic let shape other than the measured `table` (one row of lets per
 //! probed argument vector, [`ExtClass::check_shape`]).
 //!
@@ -35,28 +37,39 @@ const DESCRIPTORS: [&str; 3] = [
 /// `sends` (the most messages each method sends from each outlet) only for a class with no signal let, and `multiout`
 /// (the shapes Pd makes multichannel: [`MultiOut`]) and `letvalues` (the creation values that give the class the lets
 /// of its `inlets` / `outlets` lines: [`LetValues`]) only for a class its library's manifest asks it to probe for them.
-const KEYS: [&str; 20] = [
-    "class",
-    "setup",
-    "library",
-    "pd",
-    "creation",
-    "inlets",
-    "outlets",
-    "methods",
-    "size",
-    "heap_ctor",
-    "heap_msg",
-    "clocks",
-    "alloc_in_perform",
-    "emits_from_perform",
-    "variadic",
-    "inlet_scalars",
-    "proxy_inlets",
-    "sends",
-    "multiout",
-    "letvalues",
+/// `format` (the descriptor format, [`FORMAT_MAX`]) is optional too: the writer emits it only for a descriptor that uses
+/// a key of a format above 1.
+///
+/// Each key is paired with the descriptor format that introduced it: a descriptor that uses a key must declare that
+/// format or a later one, so a reader that knows the format knows every key it may hold.
+const KEYS: [(&str, u32); 21] = [
+    ("format", 1),
+    ("class", 1),
+    ("setup", 1),
+    ("library", 1),
+    ("pd", 1),
+    ("creation", 1),
+    ("inlets", 1),
+    ("outlets", 1),
+    ("methods", 1),
+    ("size", 1),
+    ("heap_ctor", 1),
+    ("heap_msg", 1),
+    ("clocks", 1),
+    ("alloc_in_perform", 1),
+    ("emits_from_perform", 1),
+    ("variadic", 1),
+    ("inlet_scalars", 1),
+    ("proxy_inlets", 1),
+    ("sends", 1),
+    ("multiout", 1),
+    ("letvalues", 1),
 ];
+
+/// The newest descriptor format this compiler reads; it reads every format from 1 to this one. A descriptor with no
+/// `format` line is format 1. The format moves when a key is added whose meaning an older reader would miss, and is
+/// apart from the `pd` line ([`PD_LINE`]), which names the runtime the measurements were made with.
+const FORMAT_MAX: u32 = 1;
 
 /// The selectors `class_addbang` .. `class_addanything` file in a fixed slot of the runtime's class, in its method-index
 /// order.
@@ -1138,6 +1151,52 @@ pub(crate) fn unescape_selector(tok: &str) -> Result<String, String> {
     String::from_utf8(out).map_err(|_| format!("`{}`: the selector is not UTF-8", tok))
 }
 
+/// The value of a `format` line: a positive integer no greater than [`FORMAT_MAX`]. A newer format is refused before
+/// any key is checked, so a descriptor written for a newer pdlang names its format rather than the first key it adds.
+fn read_format(v: &str) -> Result<u32, String> {
+    if v.is_empty() {
+        return Err("has no value".to_string());
+    }
+    if !v.bytes().all(|b| b.is_ascii_digit()) || v.bytes().all(|b| b == b'0') {
+        return Err(format!("`{}` is not a positive integer", v));
+    }
+    match v.parse::<u32>() {
+        Ok(n) if n <= FORMAT_MAX => Ok(n),
+        _ => Err(format!(
+            "format {} is newer than this pdlang reads ({}): a newer pdlang reads it",
+            v, FORMAT_MAX
+        )),
+    }
+}
+
+/// Every key of `vals` is one of `keys`, of a format no later than the descriptor's `format`, and none is repeated.
+/// The error is the first offending key and why.
+fn check_keys<'a>(
+    vals: &[(&'a str, &str)],
+    format: u32,
+    keys: &[(&str, u32)],
+) -> Result<(), (&'a str, String)> {
+    for (i, (k, _)) in vals.iter().enumerate() {
+        match keys.iter().find(|(name, _)| name == k) {
+            None => return Err((k, "unknown key".to_string())),
+            Some((_, since)) if *since > format => {
+                return Err((
+                    k,
+                    format!(
+                        "a key of format {}, in a descriptor of format {}",
+                        since, format
+                    ),
+                ))
+            }
+            Some(_) => {}
+        }
+        if vals[..i].iter().any(|(p, _)| p == k) {
+            return Err((k, "repeated".to_string()));
+        }
+    }
+    Ok(())
+}
+
 /// Parse and validate one descriptor. The error names the class (when the text has a `class` line) and the key.
 pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
     let mut vals: Vec<(&str, &str)> = Vec::new();
@@ -1159,14 +1218,11 @@ pub(crate) fn parse_descriptor(text: &str) -> Result<ExtClass, String> {
         .unwrap_or("(unnamed)")
         .to_string();
     let refuse = |key: &str, why: &str| format!("descriptor of `{}`: key `{}`: {}", who, key, why);
-    for (i, (k, _)) in vals.iter().enumerate() {
-        if !KEYS.contains(k) {
-            return Err(refuse(k, "unknown key"));
-        }
-        if vals[..i].iter().any(|(p, _)| p == k) {
-            return Err(refuse(k, "repeated"));
-        }
-    }
+    let desc_format = match vals.iter().find(|(k, _)| *k == "format") {
+        None => 1,
+        Some((_, v)) => read_format(v).map_err(|e| refuse("format", &e))?,
+    };
+    check_keys(&vals, desc_format, &KEYS).map_err(|(k, e)| refuse(k, &e))?;
     let get = |key: &str| -> Result<&str, String> {
         match vals.iter().find(|(k, _)| *k == key) {
             Some((_, v)) if !v.is_empty() => Ok(*v),

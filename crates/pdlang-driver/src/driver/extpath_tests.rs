@@ -318,3 +318,75 @@ fn two_compiles_of_one_process_each_see_only_their_own_loads() {
         }
     });
 }
+
+/// `loop~`'s descriptor in `desc/`, beside `p728odd~.desc`: `loop~`'s text renamed, with `extra` appended.
+fn with_odd_descriptor(name: &str, extra: &str) -> Dir {
+    let d = Dir::new(name);
+    std::fs::create_dir_all(d.0.join("desc")).unwrap();
+    let text = std::fs::read_to_string(Path::new(&descriptors()).join("loop~.desc")).unwrap();
+    d.write("desc/loop~.desc", &text);
+    let odd = text.replace("class              loop~", "class              p728odd~");
+    d.write("desc/p728odd~.desc", &format!("{}{}", odd, extra));
+    d
+}
+
+/// Only the descriptor of a class a box names is read: one that fails validation fails only a patch that uses it.
+#[test]
+fn a_descriptor_the_patch_does_not_use_never_fails_its_compile() {
+    let d = with_odd_descriptor("extpath_unused", "frobnicate 1\n");
+    d.write("l.pd", LOOP);
+    d.write("odd.pd", &LOOP.replace("loop~", "p728odd~"));
+    for mode in ["-fcompat=libpd", "-fcompat=pdlang"] {
+        let (rc, out, err) = drive_in(&d, &["l.pd", "-o", "x.o", mode, "--ext-path=desc"]);
+        assert_eq!((rc, out.as_str(), err.as_str()), (0, "", ""), "{}", mode);
+        let (rc, _, err) = drive_in(&d, &["odd.pd", "-o", "y.o", mode, "--ext-path=desc"]);
+        assert_eq!(rc, 1, "{}", mode);
+        assert_eq!(
+            err,
+            "odd.pd: error: desc/p728odd~.desc: descriptor of `p728odd~`: key `frobnicate`: unknown key \
+             [ext-descriptor]\n",
+            "{}",
+            mode
+        );
+        assert!(!d.files().contains(&"y.o".to_string()), "{}", mode);
+    }
+}
+
+/// A descriptor of a newer format than this compiler reads is refused by its format, naming the file and both formats,
+/// and only when a box names its class.
+#[test]
+fn a_used_descriptor_of_a_newer_format_is_refused_naming_both_formats() {
+    let d = with_odd_descriptor("extpath_newer", "format             2\n");
+    d.write("l.pd", LOOP);
+    d.write("odd.pd", &LOOP.replace("loop~", "p728odd~"));
+    let (rc, _, err) = drive_in(&d, &["l.pd", "-o", "x.o", "--ext-path=desc"]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let (rc, _, err) = drive_in(&d, &["odd.pd", "-o", "y.o", "--ext-path=desc"]);
+    assert_eq!(rc, 1);
+    assert_eq!(
+        err,
+        "odd.pd: error: desc/p728odd~.desc: descriptor of `p728odd~`: key `format`: format 2 is newer than this \
+         pdlang reads (1): a newer pdlang reads it [ext-descriptor]\n"
+    );
+    assert!(!d.files().contains(&"y.o".to_string()));
+}
+
+/// `format 1` is the format a descriptor with no `format` line is in: both build the same object.
+#[test]
+fn format_1_and_no_format_line_build_the_same_object() {
+    let d = with_odd_descriptor("extpath_format1", "");
+    d.write("odd.pd", &LOOP.replace("loop~", "p728odd~"));
+    let text = std::fs::read_to_string(d.p("desc/p728odd~.desc")).unwrap();
+    let (rc, _, err) = drive_in(&d, &["odd.pd", "-o", "x.o", "--ext-path=desc"]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let plain = std::fs::read(d.p("x.o")).expect("an object");
+    d.write(
+        "desc/p728odd~.desc",
+        &format!("format             1\n{}", text),
+    );
+    let (rc, _, err) = drive_in(&d, &["odd.pd", "-o", "y.o", "--ext-path=desc"]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    let versioned = std::fs::read(d.p("y.o")).expect("an object");
+    assert!(!plain.is_empty());
+    assert!(plain == versioned, "the objects differ");
+}
