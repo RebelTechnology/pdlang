@@ -640,8 +640,12 @@ fn eval_rpole<'ctx>(
                     );
                 }
                 return {
-                    let run = pd_tick_run(cache);
-                    let y = pd_lop_step(builder, f32t, i32t, l.ym_ptr, x, coef, fb, run);
+                    let blk = sig
+                        .memo_key()
+                        .as_node()
+                        .map_or(PD_FILT_BLOCK, |n| pd_filt_period(module, n));
+                    let run = pd_tick_run(cache) && blk == PD_FILT_BLOCK;
+                    let y = pd_lop_step(builder, f32t, i32t, l.ym_ptr, x, coef, fb, run, blk);
                     if run {
                         cache.insert(pd_tick_run_slot_key(*slot), y);
                     }
@@ -2219,8 +2223,9 @@ fn eval_rpole_sig<'ctx>(
                     .into_float_value();
                 let p = builder.build_float_mul(last, a, "pdrpole_p").unwrap();
                 let y = builder.build_float_add(p, x, "pdrpole_y").unwrap();
-                let run = pd_tick_run(cache);
-                pd_filt_store(builder, f32t, i32t, base, y, "pdrpole", run);
+                let blk = pd_filt_period(module, rkey.expect_node());
+                let run = pd_tick_run(cache) && blk == PD_FILT_BLOCK;
+                pd_filt_store(builder, f32t, i32t, base, y, "pdrpole", run, blk);
                 if run {
                     cache.insert(pd_tick_run_slot_key(*slot), y);
                 }
@@ -2343,7 +2348,8 @@ fn eval_cfilt<'ctx>(
                 }));
             }
             let f = &lops[*slot];
-            let run = pd_tick_run(cache);
+            let blk = pd_filt_period(module, *ni);
+            let run = pd_tick_run(cache) && blk == PD_FILT_BLOCK;
             let c0 = f.ym_ptr;
             let c1 = f.x1_ptr.expect("complex filter slot has two cells");
             let p = CFiltIn {
@@ -2354,6 +2360,7 @@ fn eval_cfilt<'ctx>(
                 c0,
                 c1,
                 run,
+                blk,
             };
             let (re, im) = match kind {
                 FilterKind::PdVcf => {
@@ -2422,7 +2429,7 @@ fn eval_cfilt<'ctx>(
                     let fb = builder
                         .build_float_sub(f32t.const_float(1.0), coef, "pdlopsig_fb")
                         .unwrap();
-                    let y = pd_lop_step(builder, f32t, i32t, c0, g(0), coef, fb, run);
+                    let y = pd_lop_step(builder, f32t, i32t, c0, g(0), coef, fb, run, p.blk);
                     (y, y)
                 }
                 FilterKind::PdCPole | FilterKind::PdCZero | FilterKind::PdCZeroRev => {
@@ -2465,6 +2472,8 @@ struct CFiltIn<'a, 'ctx> {
     c0: PointerValue<'ctx>,
     c1: PointerValue<'ctx>,
     run: bool,
+    /// The samples after which the kernel flushes its state ([`pd_filt_period`]).
+    blk: u64,
 }
 
 /// Pd's `slop~` (`slop_tilde_perform`).
@@ -2539,6 +2548,7 @@ fn cfilt_pd_cfilt<'ctx>(
         c0,
         c1,
         run,
+        blk,
     } = p;
     let ld =
         |p: PointerValue<'ctx>, n: &str| builder.build_load(f32t, p, n).unwrap().into_float_value();
@@ -2576,7 +2586,7 @@ fn cfilt_pd_cfilt<'ctx>(
     let lr = ld(c0, "pdcf_lr");
     let li = ld(c1, "pdcf_li");
     let x = [nr, ni, cr, ci];
-    pd_cfilt_step(builder, f32t, i32t, *kind, c0, c1, x, lr, li, run)
+    pd_cfilt_step(builder, f32t, i32t, *kind, c0, c1, x, lr, li, run, blk)
 }
 
 /// hvcc's `cpole~` (`__hv_cpole_f`) and vcf~'s inner `__cpole~f`.
@@ -2696,6 +2706,39 @@ pub(super) const PD_FILT_TWOPI: f64 = 2.0 * 3.14159;
 
 /// Pd's DSP block (libpd's tick) in samples; the lop~ / hip~ state flush runs after its last sample.
 const PD_FILT_BLOCK: u64 = 64;
+
+/// Module named metadata that build.rs adds only to a pd-mode module with a `lop~`, `rpole~` or `cpole~` in a canvas
+/// below one tick (`unit::region::sub_tick_of_canvas`, `block~ N` with N < 64, lowered as a plain sub-patch). One node
+/// per such filter: its node index and the canvas's `N`, as strings; [`pd_filt_period`] reads it. Pd performs that
+/// canvas `64 / N` times a tick, so the filter's `PD_BIGORSMALL` flush runs after each `N` samples (`src/d_filter.c`).
+pub(super) const PD_FILT_SUB_MD: &str = "pdlang.pd_filt_subtick";
+
+/// The samples after which filter node `node` flushes its state: the canvas's `N` for a filter in
+/// [`PD_FILT_SUB_MD`], else one tick ([`PD_FILT_BLOCK`]). Such a filter counts and flushes per sample in every loop.
+pub(super) fn pd_filt_period(module: &Module<'_>, node: usize) -> u64 {
+    if module.get_global_metadata_size(PD_FILT_SUB_MD) == 0 {
+        return PD_FILT_BLOCK;
+    }
+    let key = node.to_string();
+    module
+        .get_global_metadata(PD_FILT_SUB_MD)
+        .iter()
+        .find_map(|md| {
+            let v = md.get_node_values().unwrap_or_default();
+            let s = |i: usize| -> Option<String> {
+                let x = v.get(i).filter(|x| x.is_metadata_value())?;
+                let m = x.into_metadata_value();
+                let b = m.get_string_value()?;
+                std::str::from_utf8(b).ok().map(str::to_string)
+            };
+            if s(0).as_deref() == Some(key.as_str()) {
+                s(1).and_then(|n| n.parse().ok())
+            } else {
+                None
+            }
+        })
+        .unwrap_or(PD_FILT_BLOCK)
+}
 
 /// The per-sample memo key whose presence tells the pd filters with a block-end flush (lop~, hip~, slop~, rpole~,
 /// cpole~, vcf~, bp~) that the sample loop runs in runs that never cross a tick and flushes their state after a run that
@@ -2985,7 +3028,7 @@ pub(super) fn pd_slop_step<'ctx>(
         .unwrap()
         .into_float_value();
     let out = b.build_float_add(last, diffinc, "pdslop_out").unwrap();
-    pd_filt_store(b, f32t, i32t, base, out, "pdslop", run);
+    pd_filt_store(b, f32t, i32t, base, out, "pdslop", run, PD_FILT_BLOCK);
     out
 }
 
@@ -3096,7 +3139,9 @@ pub(super) fn pd_hip_normal<'ctx>(
 /// The end of one sample of a pd-mode lop~ / hip~ slot ([`PD_FILT_WORDS`]): store `last`,
 /// flushed to 0 when this sample ends Pd's 64-sample block and `PD_BIGORSMALL(last)` (m_pd.h:940-945: bit 29 of the
 /// f32 bits equals bit 30), and advance the block count. In a tick-run loop (`run`, [`PD_TICK_RUN_KEY`]) only the
-/// store: the loop counts and flushes at its runs' ends.
+/// store: the loop counts and flushes at its runs' ends. `block`: the samples of Pd's perform, after which the flush
+/// runs ([`pd_filt_period`]).
+#[allow(clippy::too_many_arguments)]
 fn pd_filt_store<'ctx>(
     builder: &Builder<'ctx>,
     f32t: inkwell::types::FloatType<'ctx>,
@@ -3105,6 +3150,7 @@ fn pd_filt_store<'ctx>(
     last: FloatValue<'ctx>,
     p: &str,
     run: bool,
+    block: u64,
 ) {
     if run {
         builder.build_store(base, last).unwrap();
@@ -3122,7 +3168,7 @@ fn pd_filt_store<'ctx>(
         .build_int_compare(
             IntPredicate::EQ,
             n1,
-            i32t.const_int(PD_FILT_BLOCK, false),
+            i32t.const_int(block, false),
             &format!("{}_end", p),
         )
         .unwrap();
@@ -3153,7 +3199,7 @@ fn pd_filt_store<'ctx>(
 
 /// One sample of Pd 0.56-5's lop~ (`siglop_perf_scalar`, d_filter.c:170-196) as the
 /// reference libpd.a computes it: `last = last * (1 - coef) + in * coef` (two `mulss`, one `addss`, no fma), then
-/// the block-end flush. `coef` / `fb` are the block's coefficient and `1 - coef`.
+/// the block-end flush after each `block` samples. `coef` / `fb` are the block's coefficient and `1 - coef`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pd_lop_step<'ctx>(
     builder: &Builder<'ctx>,
@@ -3164,6 +3210,7 @@ pub(super) fn pd_lop_step<'ctx>(
     coef: FloatValue<'ctx>,
     fb: FloatValue<'ctx>,
     run: bool,
+    block: u64,
 ) -> FloatValue<'ctx> {
     let last = builder
         .build_load(f32t, base, "pdlop_last")
@@ -3172,7 +3219,7 @@ pub(super) fn pd_lop_step<'ctx>(
     let a = builder.build_float_mul(last, fb, "pdlop_fl").unwrap();
     let b = builder.build_float_mul(x, coef, "pdlop_xc").unwrap();
     let y = builder.build_float_add(a, b, "pdlop_y").unwrap();
-    pd_filt_store(builder, f32t, i32t, base, y, "pdlop", run);
+    pd_filt_store(builder, f32t, i32t, base, y, "pdlop", run, block);
     y
 }
 
@@ -3214,7 +3261,7 @@ pub(super) fn pd_hip_step<'ctx>(
         .build_select(lt1, new, f32t.const_float(0.0), "pdhip_next")
         .unwrap()
         .into_float_value();
-    pd_filt_store(builder, f32t, i32t, base, next, "pdhip", run);
+    pd_filt_store(builder, f32t, i32t, base, next, "pdhip", run, PD_FILT_BLOCK);
     out
 }
 
@@ -3241,7 +3288,7 @@ pub(super) fn pd_hip_step_lt1<'ctx>(
     let new = builder.build_float_add(p, x, "pdhip_new").unwrap();
     let d = builder.build_float_sub(new, last, "pdhip_d").unwrap();
     let o = builder.build_float_mul(d, normal, "pdhip_o").unwrap();
-    pd_filt_store(builder, f32t, i32t, base, new, "pdhip", run);
+    pd_filt_store(builder, f32t, i32t, base, new, "pdhip", run, PD_FILT_BLOCK);
     o
 }
 
@@ -3815,6 +3862,7 @@ pub(super) fn pd_cfilt_step<'ctx>(
     lr: FloatValue<'ctx>,
     li: FloatValue<'ctx>,
     run: bool,
+    block: u64,
 ) -> (FloatValue<'ctx>, FloatValue<'ctx>) {
     let [nr, ni, cr, ci] = x;
     let mul = |a, b, n: &str| builder.build_float_mul(a, b, n).unwrap();
@@ -3851,7 +3899,7 @@ pub(super) fn pd_cfilt_step<'ctx>(
                 .build_int_compare(
                     IntPredicate::EQ,
                     n1,
-                    i32t.const_int(PD_FILT_BLOCK, false),
+                    i32t.const_int(block, false),
                     "pdcp_end",
                 )
                 .unwrap();

@@ -870,10 +870,22 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   `samphold~` and `delread~`), and `clip~` and the raw filters `rpole~`, `cpole~`, `rzero~`, `rzero_rev~`, `czero~`,
   `czero_rev~`, `biquad~` (`d_math.c` `clip_perform`, `d_filter.c`: per-sample loops whose state the object carries
   from one run to the next, their coefficients a signal or a creation argument). An exact pd `osc~` there rounds its
-  phase every `N` samples (BT5b26 "Below one tick"). `lop~`, `rpole~` and `cpole~` still flush a `PD_BIGORSMALL` state
-  to 0 once a tick, where Pd's perform does it after each run of `N` samples: only a decay to silence shows it, a value
-  below 2^-63 reaching 0 up to `64 - N` samples later (`tests/cases/subtickk.mk`'s decay rows, 394-413 dB; the rows
-  of every other shape are exact).
+  phase every `N` samples (BT5b26 "Below one tick"). `lop~`, `rpole~` and `cpole~` flush a `PD_BIGORSMALL` state to 0
+  after each run of `N` samples, as Pd's perform does: build.rs lists each such filter with its canvas's `N`
+  (`eval::PD_FILT_SUB_MD`), and its kernel counts and flushes per sample over `N` in every loop
+  (`eval::pd_filt_period`); a filter elsewhere keeps its 64-sample count and its IR. The decay rows of
+  `tests/cases/subtickk.mk` (`stk_rpdec16`, `stk_cpdec16`, `stk_lpdec16`, a decay to silence through the flush bounds)
+  are exact, as are the rows of every other shape. `line~` there counts a ramp's ms in runs of `N` samples,
+  `x_dspticktomsec = sr / (1000 N)`, and steps its value once a run, `inc = biginc / N` within it (`d_ctl.c`
+  `sigline_dsp`, `sigline_perform`): `control::line_block` gives such a `line~` the block `N`, so its patch builds on the
+  run-time queue (`QueuePlan::line_blocks`: the message's tick count at `N`), and the root loop steps its seven cells
+  each sample as a perform over `N` samples, its place in the run `now & (N - 1)` (`QueueRt::sub_lines`,
+  `rt::emit_pd_line_step`). libpd mode delivers at a tick start, which is a run's start; pdlang mode delivers a host
+  message at its own sample, and a ramp it sends retargets at the next run's start, as a message between two runs does in
+  Pd (a `stop` there takes the value of the run's start). Rows `stk_line1`, `stk_line8`, `stk_line16`, `stk_line32` (a
+  load-time ramp retargeted 17 ms in by a `delay`) and `stk_linehost` (retargeted by a host message) are exact in both
+  pd modes; `stk_linehost-pdlang-hb37`, the host's message inside a tick, is 34.27 dB, pdlang mode's sample clock
+  (docs/DESIGN-compat.md `sample-clock`).
 - **The control side** (`crates/pdlang-control/src/control/desugar.rs`). Pd's `vd~` has a main signal inlet, so a float into it
   is the delay (a constant signal); hvcc mode drops every message into `vd~` / `delread4~` (hvcc's behaviour: the plain
   `[inlet~]` of its abstraction). In libpd / pdlang mode the message reaches `insert_binop_vars` as it does for the transforms:
@@ -883,10 +895,8 @@ DSP chain (`sigdelwrite_check`), which sets the line's length `c_n = ceil4(ms * 
   root canvas, the chain) that feeds its writer is therefore sorted after the writer, as in Pd (measured: rows
   `tests/cases/vdwf.mk`; unit tests `lower/delay/pdvdctl_tests.rs`).
 - **Refused, each with a unit test naming the box and the cause** (`unit/subtick_tests.rs`, both pd modes): a class whose Pd code
-  reads the block length (`line~`, `env~`, `tabreceive~`, `framp~`, `dac~`: "reads the block length"; Pd's `line~`
-  there turns a ramp time into runs of `N` samples, `x_dspticktomsec = sr / (1000 N)`, and steps its value once a run,
-  `inc = biginc / N` within it (`d_ctl.c` `sigline_dsp`, `sigline_perform`), where the root's `line~` steps once a tick:
-  built that way it is 45-48 dB from libpd at N = 1 .. 32; a `tabsend~` is
+  reads the block length (`env~`, `tabreceive~`, `framp~`, `dac~`: "reads the block length"; `line~` is built, above;
+  a `tabsend~` is
   built but where its canvas runs less often than `64 / N` times a tick, BT5b2 "a `tabsend~` below one tick", and a
   transform from 4 points, "Transforms below one tick"); a signal
   object in a sub-patch of the canvas that reblocks it again (a plain sub-patch and a `block~ M` canvas with `M <= N` are
@@ -1208,8 +1218,9 @@ operator).* hvcc mode unchanged (it never reads `block~`). The corpus abstractio
   tick, as at the root): `delay::pd_delay_samples_bs`. Every other canvas keeps `bs` 64 and its IR.
 - **Stays refused**, each with a unit test (`unit/subtick_tests.rs`, `delay/delreadq_tests.rs`): a `delread~` with no
   `delwrite~` of the canvas ("no `delwrite~` of the canvas writes"), a line also named outside the canvas (a `delread~` outside
-  reading it: "name one delay line"), the classes that read the block length (`line~`, `env~`, `tabreceive~`, `framp~`,
-  `dac~`; a `tabsend~` and a transform are built where BT5b2 and "Transforms below one tick" say).
+  reading it: "name one delay line"), the classes that read the block length (`env~`, `tabreceive~`, `framp~`,
+  `dac~`; a `tabsend~` and a transform are built where BT5b2 and "Transforms below one tick" say, and `line~` where BT5b4d
+  says).
 - **Rows:** `tests/cases/subtick.mk` (`exact` + `trace`, both pd modes): the operator (`psub_fmfb`, `psub_fmfb0`, `psub_fmns`),
   each class alone at `block~ 1` and `8` (`psub_cos1/8`, `psub_wrap1/8`, `psub_samphold1/8`), and `delread~`: a reader feeding
   its writer (`psub_delfb1/8`), a reader sorted first (`psub_del0b1`, `psub_del0a8`, `psub_del3a1/8`), a reader sorted after its

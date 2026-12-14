@@ -17,8 +17,9 @@ pub(crate) fn pd_line_dtm(sr: f64) -> f32 {
     (sr as f32) / 64000.0f32
 }
 
-/// The block of a `line~` in a reblocked canvas (`block~ n overlap`, a region): Pd runs its perform once a run of
-/// the canvas over `n` samples, at the canvas's rate `s_sr = sr * overlap` (`src/d_ugen.c:1143`, f32).
+/// The block of a `line~` in a reblocked canvas (`block~ n overlap`: a region, or a canvas below one tick): Pd runs
+/// its perform once a run of the canvas over `n` samples, at the canvas's rate `s_sr = sr * overlap`
+/// (`src/d_ugen.c:1143`, f32).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LineBlock {
     pub n: u32,
@@ -55,11 +56,12 @@ pub fn pd_line_nticks_at(ms: f32, sr: f64, b: LineBlock) -> i32 {
     }
 }
 
-/// The block of the `line~` `node` in `patch` (libpd / pdlang mode): the region of the nearest canvas up its owner
+/// The block of the `line~` `node` in `patch` (libpd / pdlang mode): the block of the nearest canvas up its owner
 /// chain that holds a `block~` or `switch~`, when that is a reblocking `block~ N [overlap]` with `N` a multiple of 64
-/// above 64 or an overlap above 1 (the regions `lower/unit/region.rs` builds; its checks refuse the other shapes);
-/// `None` at the root block. A plain sub-patch below a region runs in its parent's chain, so its `line~` is the
-/// region's.
+/// above 64 or an overlap above 1 (a region), or a `block~ N` with `N` a power of two below 64 and no overlap (a canvas
+/// below one tick, which Pd runs `64 / N` times a tick); `lower/unit/region.rs` builds both and its checks refuse the
+/// other shapes. `None` at the root block. A plain sub-patch below such a canvas runs in its parent's chain, so its
+/// `line~` is the canvas's.
 pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBlock> {
     use crate::pdparse::{Arg, NodeKind, SUB_BASE};
     if !patch.compat.rules().clock().is_pd() {
@@ -86,6 +88,9 @@ pub fn line_block(patch: &crate::pdparse::Patch, node: usize) -> Option<LineBloc
             let (n, o) = (num(0)?, num(1)?);
             let n = if n <= 0.0 { 64 } else { n as u32 };
             let o = if o < 1.0 { 1 } else { o as u32 };
+            if n < 64 && n.is_power_of_two() && o == 1 {
+                return Some(LineBlock { n, overlap: 1 });
+            }
             if n % 64 != 0 || (n == 64 && o == 1) || n / o < 64 {
                 return None;
             }

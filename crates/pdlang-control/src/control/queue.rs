@@ -931,9 +931,9 @@ pub struct QueuePlan {
     /// init = sLine_init [L3]); the signal loop runs `__hv_line_f` on them each sample after the due
     /// messages. Empty on every earlier queue plan.
     pub line_cells: Vec<(usize, u32)>,
-    /// libpd / pdlang mode: the `line~`s of `line_cells` in a reblocked canvas (a region), as (first cell, block):
-    /// a ramp's tick count is in runs of the canvas ([`crate::control::pd_line_nticks_at`]) and its kernel steps
-    /// once a run. Empty for every patch without one.
+    /// libpd / pdlang mode: the `line~`s of `line_cells` in a reblocked canvas (a region, or a canvas below one tick,
+    /// `n < 64`), as (first cell, block): a ramp's tick count is in runs of the canvas
+    /// ([`crate::control::pd_line_nticks_at`]) and its kernel steps once a run. Empty for every patch without one.
     pub line_blocks: Vec<(u32, crate::control::LineBlock)>,
     /// libpd / pdlang mode: each queue-driven `vline~` as (node, first cell, segment cap), node order; the signal
     /// loop runs its perform on the cells each sample after the due messages ([`crate::control::vline`]).
@@ -2634,8 +2634,10 @@ impl<'a> QMachine<'a> {
                 let c = *cell as usize;
                 let mut l = self.pd_line(c);
                 let (v, ms) = (Self::val(loc, v), ms.as_ref().map(|m| Self::val(loc, m)));
-                // A region's `line~` counts its ramp in runs of its canvas (a patch with a region delivers only
-                // at a tick start). pdlang mode, delivered mid-tick: the ramp starts here.
+                // A region's or a canvas below one tick's `line~` counts its ramp in runs of its canvas (a patch
+                // with a region delivers only at a tick start; below one tick, a message delivered inside a run
+                // retargets at the next run's start, as Pd's perform). pdlang mode, delivered mid-tick: the ramp
+                // starts here.
                 if let Some((_, b)) = self.p.line_blocks.iter().find(|(c0, _)| *c0 == *cell) {
                     l.msg_at(v, ms, self.sr, *b);
                 } else if self.sc.is_some() && ts & 63 != 0 {
