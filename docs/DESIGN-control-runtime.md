@@ -2522,7 +2522,8 @@ analysis), `sr_cells` / `range_writes`, `timing_bound_range` (Rule I), called LA
    made `ceil(20 * (1 - T))` reach 21), a divisor interval holding 0 gives TOP (hvcc's `k != 0 ? f / k : 0`), max / min
    cover the other operand when one may be NaN (fmaxf / fminf), comparisons are [0, 1], floor / ceil of the bounds. Target
    0 is walked once flow-sensitively from the exact init values (it runs to completion before any other body; a Flush in
-   target 0 abandons the rule); every other body reads a cell as its end-of-target-0 value joined with every value any
+   target 0 abandons the rule; an `If` whose operand's interval decides it walks only the taken arm, the readers of target
+   0's intervals skip the other arm, whose locals the load never computes, and any other `If` joins its arms); every other body reads a cell as its end-of-target-0 value joined with every value any
    other body stores, to a fixed point over cells and delay-target payloads (the join of every Sched's payload), bounds
    still moving after 8 rounds widened to infinity. Unit test `b77_rule_i_interval_soundness_brute_force` checks the
    transfer against rt_binop on sampled pairs (corners, interior points, signed zeros, infinities, NaN operands).

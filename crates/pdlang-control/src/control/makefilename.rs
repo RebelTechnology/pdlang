@@ -726,10 +726,12 @@ pub(in crate::control) struct MkTab {
     has_empty: bool,
 }
 
-/// Every probe recording ([`MkSim::probe_tabs`]) in `body`: (box, kind, the recorded value).
+/// Every probe recording ([`MkSim::probe_tabs`]) in `body`: (box, kind, the recorded value). `load`: target 0's
+/// facts, whose decided `If`s add only the arm the load runs.
 fn probe_reads(
     body: &[QStmt],
     tabs: &HashMap<u32, (usize, MkKind)>,
+    load: Option<&HashMap<u32, Iv>>,
     out: &mut Vec<(usize, MkKind, QV)>,
 ) {
     for s in body {
@@ -739,9 +741,10 @@ fn probe_reads(
                     out.push((*n, *k, v.clone()));
                 }
             }
-            QStmt::If(_, a, b) => {
-                probe_reads(a, tabs, out);
-                probe_reads(b, tabs, out);
+            QStmt::If(c, a, b) => {
+                for arm in super::super::range::load_arms(c, a, b, load) {
+                    probe_reads(arm, tabs, load, out);
+                }
             }
             _ => {}
         }
@@ -758,7 +761,8 @@ pub(crate) fn mkfn_domains(
     let mut d: MkDoms = HashMap::new();
     for (ti, t) in targets.iter().enumerate() {
         let mut reads = Vec::new();
-        probe_reads(&t.body, tabs, &mut reads);
+        let load = facts.and_then(|f| f.loc.first()).filter(|_| ti == 0);
+        probe_reads(&t.body, tabs, load, &mut reads);
         for (n, k, v) in reads {
             let iv = match (&v, facts) {
                 (QV::K(x), _) => Iv::k(*x),

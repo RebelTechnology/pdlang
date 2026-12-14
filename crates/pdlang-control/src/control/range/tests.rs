@@ -245,6 +245,46 @@ fn flush_gives_up_only_in_target_0() {
     assert_eq!(w.stores[&4], Iv::k(1.0));
 }
 
+/// Target 0 walks only the arm of an `If` its exact cell state decides (a cell that is 0 at load: the else arm),
+/// so the other arm's store and locals are no fact; an undecided `If` joins both arms; any other body, which reads
+/// the joined `global`, still walks both.
+#[test]
+fn target_0_walks_only_the_decided_arm_of_an_if() {
+    let body = |c: u32| {
+        vec![
+            QStmt::Let(0, QE::Load(c)),
+            QStmt::If(
+                QCond::NonZero(QV::L(0)),
+                vec![
+                    QStmt::Store(7, QV::K(5.0)),
+                    QStmt::Let(1, QE::Bin(BinOp::Add, QV::K(1.0), QV::K(1.0))),
+                ],
+                vec![
+                    QStmt::Store(7, QV::K(1.0)),
+                    QStmt::Let(2, QE::Bin(BinOp::Add, QV::K(2.0), QV::K(2.0))),
+                ],
+            ),
+        ]
+    };
+    let st = |c3: Iv| -> HashMap<u32, Iv> { [(3, c3), (7, Iv::k(0.0))].into_iter().collect() };
+    let mut t0 = Some(st(Iv::k(0.0)));
+    let (r, w) = walk(&body(3), &mut t0);
+    assert_eq!(r, Ok(()));
+    assert_eq!(t0.as_ref().unwrap()[&7], Iv::k(1.0));
+    assert_eq!(w.loc.get(&1), None);
+    assert_eq!(w.loc[&2], Iv::k(4.0));
+    // an operand the load does not know (cell 3 in [0, 1]): both arms, their stores joined
+    let mut t0 = Some(st(iv(0.0, 1.0)));
+    let (r, w) = walk(&body(3), &mut t0);
+    assert_eq!(r, Ok(()));
+    assert_eq!(t0.as_ref().unwrap()[&7], iv(1.0, 5.0));
+    assert_eq!((w.loc[&1], w.loc[&2]), (Iv::k(2.0), Iv::k(4.0)));
+    // not target 0: the load reads `global` (empty here: TOP), both arms are walked
+    let (r, w) = walk(&body(3), &mut None);
+    assert_eq!(r, Ok(()));
+    assert_eq!(w.stores[&7], iv(1.0, 5.0));
+}
+
 /// `%` (`ModBi`) and Pd's `mod` (`PdModUni`) over intervals: below the largest `|(int) k|` in magnitude, `%`
 /// non-negative for a dividend in `[0, 2^31)`, Pd's `mod` always; never NaN; TOP for a divisor that may be NaN or
 /// past the int range. Sound for `rt_binop` over a grid of points of each pair of intervals.

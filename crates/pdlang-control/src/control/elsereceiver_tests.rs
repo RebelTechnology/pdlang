@@ -116,6 +116,39 @@ fn a_name_computed_at_load_binds_the_receiver() {
     }
 }
 
+/// Two instances of one module, as the loader expands them (receivers of `$0` 1002 and 1003): each instance's
+/// `[symbol pid_x]` names its nameless `[value]` at load, then bangs it, so the shared value counts the instances
+/// (0, then 1) into each one's `[makefilename mod-%d] -> [else/receiver]`; a `metro` counts into `[s mod-0]` and,
+/// `+ 100`, `[s mod-1]`.
+const TWO_INSTANCES: &str = "#X obj 20 20 loadbang;\n#X obj 20 50 t b b b b;\n#X obj 200 80 symbol pid_x;\n\
+    #X obj 20 110 value;\n#X obj 60 140 + 1;\n#X obj 20 170 makefilename mod-%d;\n\
+    #X obj 20 200 else/receiver 0 1002 0;\n#X obj 20 230 print a;\n#X obj 300 80 symbol pid_x;\n\
+    #X obj 120 110 value;\n#X obj 160 140 + 1;\n#X obj 120 170 makefilename mod-%d;\n\
+    #X obj 120 200 else/receiver 0 1003 0;\n#X obj 120 230 print b;\n#X obj 450 20 loadbang;\n#X msg 450 50 1;\n\
+    #X obj 450 80 metro 10;\n#X obj 450 110 f;\n#X obj 490 110 + 1;\n#X obj 450 140 s mod-0;\n\
+    #X obj 550 140 + 100;\n#X obj 550 170 s mod-1;\n#X connect 0 0 1 0;\n#X connect 1 3 2 0;\n#X connect 2 0 3 1;\n\
+    #X connect 1 2 3 0;\n#X connect 3 0 4 0;\n#X connect 4 0 3 0;\n#X connect 3 0 5 0;\n#X connect 5 0 6 0;\n\
+    #X connect 6 0 7 0;\n#X connect 1 1 8 0;\n#X connect 8 0 9 1;\n#X connect 1 0 9 0;\n#X connect 9 0 10 0;\n\
+    #X connect 10 0 9 0;\n#X connect 9 0 11 0;\n#X connect 11 0 12 0;\n#X connect 12 0 13 0;\n\
+    #X connect 14 0 15 0;\n#X connect 15 0 16 0;\n#X connect 16 0 17 0;\n#X connect 17 0 18 0;\n\
+    #X connect 18 0 17 1;\n#X connect 17 0 19 0;\n#X connect 17 0 20 0;\n#X connect 20 0 21 0;\n";
+
+#[test]
+fn two_instances_bind_the_names_their_shared_load_count_makes() {
+    // the second instance's count is the value the first stored: the load's walk takes only the arm of the value's
+    // name test that the load's own name decides, so each receiver is named by one count
+    for m in PD_MODES {
+        let q = build(&pt(&format!("{}{}", TWO_INSTANCES, TONE), m))
+            .unwrap_or_else(|e| panic!("{:?}: {}", m, e));
+        assert_eq!(
+            prints(&q, 48000 * 25 / 1000),
+            vec!["a: 0", "b: 100", "a: 1", "b: 101", "a: 2", "b: 102"],
+            "{:?}",
+            m
+        );
+    }
+}
+
 /// A `-local` receiver of no creation name prefixing what it binds: `[symbol q(` at load, then `[5( -> [s
 /// .x1001.0-q]` and `[6( -> [s q]`.
 const LOCAL: &str = "#X obj 20 20 loadbang;\n#X obj 20 50 t b b b;\n#X msg 100 80 symbol q;\n\
