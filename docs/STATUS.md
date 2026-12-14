@@ -208,6 +208,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | `toggle` `hslider` `vslider` `my_numbox` `my_canvas` `rdb` `radiobut` `radiobutton` `fswap` `page` | vanilla alias | subset | pd only | pd only |
 | `hdl` `vdl` | old dial (list output); `send`, `receive`, `init`, `loadbang` messages | subset | pd only | pd only |
 | `trace` | message pass-through with a count (Pd's tracing off) | subset | pd only | pd only |
+| `savestate` | an abstraction's saved state, replayed as the parent file is read (the patch is never saved) | subset | pd only | pd only |
 | `bang~` | bang per process() call | subset | trace | trace |
 | `samplerate~` | sample rate query (a control object) | subset | pd only | pd only |
 | `notein` `ctlin` `bendin` `pgmin` `touchin` `polytouchin` | MIDI input | subset | trace | trace |
@@ -650,6 +651,8 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A send == receive GUI (libpd / pdlang) with its init flag or an input, a `tgl`, `bng`, `knob` or old dial | refused |
 | `trace` as Pd's x_interface.c: any message passes at an `int` count <= 0; a positive count posts Pd's error once, resets, sends nothing | PASS |
 | `trace` in libpd / pdlang mode: its count inlet connected in a patch with a `set-tracing` message (Pd's backtrace) | refused |
+| `savestate` as Pd's g_readwrite.c: `#A saved` records out of the list outlet before any loadbang, its posts, no bang | PASS |
+| An `#A saved` record Pd sends to no abstraction instance (an array, a `text define`, nothing), or one holding a `$` | refused |
 | `fudiformat` / `fudiparse` as Pd's x_misc.c at load: bytes, messages, escapes, Pd's dollar and no-method posts | PASS |
 | `fudiformat` / `fudiparse` on the run-time queue (a run-time-length list) | refused |
 | `oscformat` / `oscparse` as Pd's x_misc.c at load: address, `f i s b` types, `set` / `format`, `-n`, bundles, Pd's posts | PASS |

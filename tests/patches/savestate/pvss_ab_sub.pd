@@ -1,0 +1,14 @@
+#N canvas 0 0 450 300 10;
+#X obj 20 20 savestate;
+#X obj 20 50 print S0;
+#N canvas 0 0 300 200 inner 0;
+#X obj 20 20 savestate;
+#X obj 20 50 print S1;
+#X connect 0 0 1 0;
+#X restore 120 20 pd inner;
+#X obj 220 20 savestate;
+#X obj 220 50 print S2;
+#X obj 320 20 pvss_ab_st;
+#A saved nest 1;
+#X connect 0 0 1 0;
+#X connect 3 0 4 0;

@@ -96,8 +96,9 @@ fn drop_missing_ext_outlets(p: &Patch) -> Patch {
 /// The `loadbang` method sent as a message (`[loadbang(` into the box, which acts as the flag says) is taken as any
 /// other message. A refused box stays as it is and is refused with its reason (`ext_q::ext_boxes`).
 ///
-/// The boxes `inits` (the `sr~` / `nyquist~` boxes [`elseinit::lower_else_sr`] has given their value boxes) are
-/// lowered as `lb -init` boxes of one outlet.
+/// The boxes `inits` (the `sr~` / `nyquist~` boxes [`elseinit::lower_else_sr`] has given their value boxes, and the
+/// nodes that stand for vanilla `savestate`'s replays, [`super::savestate`]) are lowered as `lb -init` boxes of one
+/// outlet.
 fn lower_else_lb(p: &Patch, inits: &[usize]) -> Patch {
     let mut out = p.clone();
     let mut next = out.nodes.iter().map(|n| n.index + 1).max().unwrap_or(0);
@@ -237,7 +238,8 @@ fn has_loadbang_method(n: &Node) -> bool {
 }
 
 /// libpd / pdlang mode: ELSE's `click` dropped and its `message`, `initmess`, `sr~` / `nyquist~` ([`elseinit`]) and
-/// `lb` / `loadbanger` lowered to vanilla boxes ([`lower_else_lb`]), a connection from
+/// `lb` / `loadbanger` lowered to vanilla boxes ([`lower_else_lb`]), with vanilla `savestate`
+/// ([`super::savestate`], whose replays fire among the `-init` bangs), a connection from
 /// an outlet a C external lacks dropped ([`drop_missing_ext_outlets`]), then each lowered C external with a
 /// `loadbang` method gets its load-time call (module doc). A patch with none of these, and hvcc mode (which loads
 /// no descriptor), is returned unchanged.
@@ -266,13 +268,16 @@ pub(crate) fn lower_ext_loadbang(p: &Patch) -> Patch {
     } else {
         p
     };
+    let (saved, replays) = super::savestate::lower_pd_savestate(p);
+    let p = &saved;
     let lowered;
-    let p = if p
-        .nodes
-        .iter()
-        .any(|n| is_else_lb(n) || super::super::ext_q::else_sr_class(n).is_some())
+    let p = if !replays.is_empty()
+        || p.nodes
+            .iter()
+            .any(|n| is_else_lb(n) || super::super::ext_q::else_sr_class(n).is_some())
     {
-        let (with_sr, inits) = elseinit::lower_else_sr(p);
+        let (with_sr, mut inits) = elseinit::lower_else_sr(p);
+        inits.extend(replays);
         lowered = lower_else_lb(&with_sr, &inits);
         &lowered
     } else {
