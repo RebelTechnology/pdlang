@@ -41,7 +41,7 @@ use super::{
     TIMED_TIMER_ARGS, VCF_Q_STATIC_REFUSAL,
 };
 use pdlang_front::compat::{
-    ArithRules, Clock, GraphRules, OrderRules, RefusalText, RouteRules, TableModel,
+    ArithRules, Clock, GraphRules, MessageRules, OrderRules, RefusalText, RouteRules, TableModel,
 };
 
 /// What `build_mode_core`'s prescan (the engagement gate, the class
@@ -1942,7 +1942,7 @@ impl ControlPlan {
                 "t" | "trigger" => {
                     // The pd modes read Pd's casts (`l` included) on every path; on their static schedule an `s`
                     // outlet is Pd's (`Sim::pd_trigger`), wherever it leads.
-                    if patch.compat.follows_pd() {
+                    if patch.compat.rules().message_rules() == MessageRules::Pd {
                         super::msg::trigger_casts_pd(
                             n,
                             !timed || trigger_s_to_print(patch, out, n),

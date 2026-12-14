@@ -27,7 +27,8 @@ use super::{
     TIMED_MS_REFUSAL, TIMED_SR_FLOOR_HZ,
 };
 use pdlang_front::compat::{
-    ArithRules, Clock, GraphRules, HostRules, Kernels, OrderRules, SignalInletRule, TableModel,
+    ArithRules, Clock, GraphRules, HostRules, Kernels, MessageRules, OrderRules, SignalInletRule,
+    TableModel,
 };
 use pdlang_front::pdlex::{atom_float, pd_float_text};
 
@@ -1224,7 +1225,7 @@ fn bq_buses(g: &BqGraph) -> Result<(BqBuses, Vec<HostParam>), String> {
         }
     }
     // A pd-mode send-name switch (symvals.rs) may send to every name a receive binds.
-    if p.compat.follows_pd() && super::symvals::pd_name_switches(p) {
+    if p.compat.rules().message_rules() == MessageRules::Pd && super::symvals::pd_name_switches(p) {
         senders.extend(bus.keys().cloned());
     }
     // So may a pd-mode `text sequence -g` line, to the names its text can start a line with, and a `;` target `$k`
