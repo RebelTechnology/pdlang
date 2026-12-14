@@ -55,7 +55,10 @@ generated from the receives hvcc lists, as the library leg's; a probe that makes
 - `deviations.tsv`: every check below exact (`exact`, `trace`, `param-info`), with its reason. `make validate` fails on a missing
   or a stale line.
 - `checks/`: the checks, one script each, standard library only. A check measures, compares with the threshold it is
-  given and writes `build/results/<row>.<check>`; it exits 0 on a FAIL so the other checks still run. `trace-except
+  given and, in the suite, writes `build/results/<row>.<check>` (`rules.mk` exports `RESULTS=results`); it exits 0 on
+  a FAIL so the other checks still run. Run by hand (`python3 tests/checks/snr <row> <row>.out <golden>.out <dB>`, the
+  same arguments as its line in `cases/`) it prints `<row> <check>: PASS|FAIL ...` and writes no file; `RESULTS=<dir>`
+  writes `<dir>/<row>.<check>` in its place. `trace-except
   <regex>` is `trace` with the golden's lines matching the regex left out (console posts Pd makes and pdlang does
   not); it fails when no line matches. `trace-extra <regex>` is its mirror: `trace` with pdlang's lines matching the
   regex left out (a post of pdlang's own, a documented limit such as `ext-heap-cap`); it fails when no line of
