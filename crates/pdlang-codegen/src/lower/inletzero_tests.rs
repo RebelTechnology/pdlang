@@ -295,7 +295,8 @@ fn vcf_control_only_centre_is_the_zero_buffer() {
     let ctx = Context::create();
     let e = build_module_from_graph(&ctx, "m", &vc21).unwrap_err();
     assert!(
-        e.contains("vcf~ (node 0) signal inlet 1 is unconnected"),
+        e.text()
+            .contains("vcf~ (node 0) signal inlet 1 is unconnected"),
         "{}",
         e
     );
@@ -343,7 +344,7 @@ fn list_type_case_variants_are_refused_with_the_true_text() {
         let e = build_module_from_graph(&ctx, "m", &load(rel)).unwrap_err();
         // The patch loads in the default (pdlang) mode: the text is Pd's own refusal.
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "`list {}`: vanilla Pd's list functions are lower case and it has none named `{}`: it posts \
                  \"list {}: unknown function\"",
                 t, t, t
@@ -351,6 +352,6 @@ fn list_type_case_variants_are_refused_with_the_true_text() {
             "{}",
             e
         );
-        assert!(!e.contains("hvcc"), "{}", e);
+        assert!(!e.text().contains("hvcc"), "{}", e);
     }
 }

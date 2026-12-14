@@ -64,7 +64,7 @@ fn refusal(rel: &str) -> String {
     let r = build_module_from_graph(&ctx, "m", &load(rel));
     match r {
         Ok(_) => panic!("{}: lowers, expected a refusal", rel),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 
@@ -76,7 +76,7 @@ fn refusal_in(rel: &str, mode: CompatMode) -> String {
     let r = build_module_from_graph(&ctx, "m", &p);
     match r {
         Ok(_) => panic!("{} ({:?}): lowers, expected a refusal", rel, mode),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 
@@ -294,8 +294,8 @@ fn pd_modes_mul_of_inf_is_nan_and_a_fanin_adds_it() {
             Err(e) => e,
         };
         assert!(
-            e.contains("is deleted by hvcc with its connections")
-                || e.contains("which hvcc deletes with its connections"),
+            e.text().contains("is deleted by hvcc with its connections")
+                || e.text().contains("which hvcc deletes with its connections"),
             "{}",
             e
         );

@@ -3,6 +3,7 @@
 //! (`objdump -d d_array.o`); wrong variants (the onset rounded, the limit off by one) that must
 //! differ; a table a message-driven tabwrite~ writes (readers first); the refusals; hvcc mode unchanged.
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 
@@ -252,7 +253,7 @@ fn lower_err(text: &str, mode: pdparse::CompatMode) -> String {
         return e;
     }
     let r = build_ctx_module_from_graph_seeded(&ctx, "t", &patch, None).err();
-    r.unwrap_or_default()
+    r.map(Diag::into_text).unwrap_or_default()
 }
 
 fn arr(name: &str) -> String {

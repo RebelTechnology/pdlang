@@ -92,7 +92,7 @@ fn refusal(p: &Patch) -> String {
     let r = build_ctx_module_from_graph_seeded(&ctx, "t", p, None).map(|_| ());
     match r {
         Ok(()) => panic!("builds; a refusal was expected"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

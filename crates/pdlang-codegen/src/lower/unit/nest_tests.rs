@@ -100,7 +100,7 @@ fn a_message_into_a_lagged_inlet_is_refused() {
             .map(|_| ())
             .expect_err("refused");
         assert!(
-            e.contains("of a `block~ 32` canvas inside a canvas of a smaller block (`block~ 16`) takes a message"),
+            e.text().contains("of a `block~ 32` canvas inside a canvas of a smaller block (`block~ 16`) takes a message"),
             "{:?}: {}",
             mode,
             e

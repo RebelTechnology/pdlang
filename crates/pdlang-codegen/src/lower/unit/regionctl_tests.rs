@@ -14,6 +14,7 @@
 use super::super::super::switch::BLOCK_REBLOCK_REFUSAL;
 use super::super::super::*;
 use super::canvas_of;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -41,7 +42,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -115,7 +116,13 @@ fn assert_msg_refusal(t: &str, mode: CompatMode, class: &str, node: usize) {
         node,
         MSG_REFUSAL
     );
-    assert!(e.contains(&want), "{:?}: want {:?} in {}", mode, want, e);
+    assert!(
+        e.text().contains(&want),
+        "{:?}: want {:?} in {}",
+        mode,
+        want,
+        e
+    );
 }
 
 #[test]
@@ -558,7 +565,13 @@ fn signal_to_control_objects_keep_the_reblock_refusal() {
                 class,
                 x
             );
-            assert!(e.contains(&want), "{:?}: want {:?} in {}", mode, want, e);
+            assert!(
+                e.text().contains(&want),
+                "{:?}: want {:?} in {}",
+                mode,
+                want,
+                e
+            );
         }
     }
 }
@@ -832,7 +845,7 @@ fn a_bang_tilde_below_one_tick_or_under_switch_keeps_its_refusal() {
         // `block~ 128 4`: two runs a tick, whose start-up (and Pd's one bang for both) is not built
         let e = lower(&sub("128 4"), mode).expect_err("refused");
         assert!(
-            e.contains(&format!(
+            e.text().contains(&format!(
                 "`block~` (node {}): `block~ 128 4`: the hop of 32 samples is below one tick (64), whose start-up is \
                  not built",
                 SUB_BASE + 7
@@ -844,7 +857,8 @@ fn a_bang_tilde_below_one_tick_or_under_switch_keeps_its_refusal() {
         // `switch~`: the `bang~`'s own text
         let e = lower(&sub("256 1").replace("block~ 256 1", "switch~"), mode).expect_err("refused");
         assert!(
-            e.contains("`bang~` inside a `switch~` canvas is not built"),
+            e.text()
+                .contains("`bang~` inside a `switch~` canvas is not built"),
             "{:?}: {}",
             mode,
             e

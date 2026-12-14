@@ -54,10 +54,11 @@ fn old_queue_chain(patch: &Patch) -> Result<Patch, String> {
 
 fn new_graph_chain(patch: &Patch, warns: &mut Vec<String>) -> Result<Patch, String> {
     front_end_passes(patch, &graph_checks, &mut |w| warns.push(w.to_string()))
+        .map_err(Diag::into_text)
 }
 
 fn new_queue_chain(patch: &Patch) -> Result<Patch, String> {
-    front_end_passes(patch, &no_checks, &mut |_| {})
+    front_end_passes(patch, &no_checks, &mut |_| {}).map_err(Diag::into_text)
 }
 
 fn root() -> std::path::PathBuf {
@@ -314,7 +315,7 @@ fn queue_chain_lowers_switch_in_pd_modes() {
         b.compat = mode;
         let e = super::super::switch::lower_switches(&b).expect_err("refused");
         assert_eq!(queue_diag(&b), Err(e.clone()), "{:?}", mode);
-        assert_eq!(queue_refusal_census(&b), vec![e], "{:?}", mode);
+        assert_eq!(queue_refusal_census(&b), vec![e.into_text()], "{:?}", mode);
     }
 }
 

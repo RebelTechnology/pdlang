@@ -6,6 +6,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -16,7 +17,7 @@ fn loaded(text: &str, mode: CompatMode) -> Patch {
     p
 }
 
-fn build(p: &Patch) -> Result<(), String> {
+fn build(p: &Patch) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", p, None).map(|m| m.verify().expect("verifies"))
 }

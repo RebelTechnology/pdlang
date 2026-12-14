@@ -70,7 +70,7 @@ fn sub_graph_refusals() {
         );
     let e = SendRecvPlan::build(&parse(&two)).unwrap_err();
     assert_eq!(
-        e,
+        e.text(),
         format!(
             "r~ (node {}) `q`: its signal send `s~` (node {}) is in another graph, and hvcc's order of the two is \
              not proven: `sub-canvas 2` and `sub-canvas 1` (a signal receive and a send of its name) are first \
@@ -85,7 +85,7 @@ fn sub_graph_refusals() {
         "#X obj 100 60 outlet~;\n#X obj 200 60 s~ q;\n#X connect 0 0 4 0;\n",
     );
     let e = SendRecvPlan::build(&parse(&sends)).unwrap_err();
-    assert!(e.contains("2 connected s~"), "{}", e);
+    assert!(e.text().contains("2 connected s~"), "{}", e);
     let ext = base
         .replace(
             "#X obj 100 60 outlet~;\n",
@@ -97,7 +97,8 @@ fn sub_graph_refusals() {
         );
     let e = SendRecvPlan::build(&parse(&ext)).unwrap_err();
     assert!(
-        e.contains("sends a message out of it on the path of a signal `r~`"),
+        e.text()
+            .contains("sends a message out of it on the path of a signal `r~`"),
         "{}",
         e
     );
@@ -272,7 +273,7 @@ fn a_read_of_two_sends_across_graphs_with_one_delayed_is_refused() {
         pdlang_front::pdtree::load_patch_file("t.pd", &t).expect("loads"),
     );
     assert_eq!(
-        SendRecvPlan::build(&p).unwrap_err(),
+        SendRecvPlan::build(&p).unwrap_err().text(),
         "r~ (node 1) `mix` has 2 connected signal sends, one in another graph: only one, or two whose current \
          samples it sums, is modelled"
     );

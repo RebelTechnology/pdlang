@@ -6,6 +6,7 @@
 //! refusal. The gated rows against libpd are the `p321*` rows of `tests/cases/vanobj.mk` and
 //! `tests/cases/blockunit.mk` (below a region) and the `tspl_*` rows of `tests/cases/tsplace.mk` (the root).
 use super::super::super::*;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -16,7 +17,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");

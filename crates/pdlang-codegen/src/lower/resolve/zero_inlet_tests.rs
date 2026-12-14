@@ -41,7 +41,7 @@ fn render(p: &Patch) -> Vec<f32> {
 fn refusal(p: &Patch) -> String {
     let ctx = Context::create();
     let r = build_module_from_graph(&ctx, "m", p).map(|_| ());
-    r.expect_err("hvcc mode lowers")
+    r.expect_err("hvcc mode lowers").into_text()
 }
 
 /// `BOX -> dac~` (both channels), the box's signal inlets unconnected: Pd's output for a zero input on every sample

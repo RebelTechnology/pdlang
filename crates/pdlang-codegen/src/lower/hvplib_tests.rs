@@ -17,7 +17,7 @@ fn patch(text: &str, mode: CompatMode) -> Patch {
 fn refusal(p: &Patch) -> String {
     let ctx = Context::create();
     let r = build_module_from_graph(&ctx, "m", p).map(|_| ());
-    r.expect_err("lowers")
+    r.expect_err("lowers").into_text()
 }
 
 /// `[sig~ 2] -> [READER t] -> [dac~]` over the saved 4-point table `t` (box 4), with `extra` as boxes 3.. (wired by

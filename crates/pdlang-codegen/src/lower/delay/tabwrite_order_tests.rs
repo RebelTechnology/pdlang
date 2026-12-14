@@ -239,7 +239,8 @@ fn the_coupled_shape_stays_refused_in_hvcc_mode() {
         .map(|_| ())
         .expect_err("refused");
     assert!(
-        e.ends_with("delay time 0 ms must be a positive finite number (unverified otherwise)"),
+        e.text()
+            .ends_with("delay time 0 ms must be a positive finite number (unverified otherwise)"),
         "{}",
         e
     );

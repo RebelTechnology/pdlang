@@ -26,6 +26,8 @@ use super::memo::*;
 use super::{pdparse, resolve, tabsig};
 use super::{FilterKind, GateSpec, Patch, ReadKind, SendRecvPlan, Signal};
 use pdlang_front::compat::GraphRules;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{Arg, NodeKind};
 
 /// The generators and arithmetic every canvas lowered apart from the root's loop accepts (a `switch~` canvas, a
@@ -225,7 +227,7 @@ pub(super) fn unit_gate(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Vec<Signal>, String> {
+) -> Result<Vec<Signal>, Diag> {
     let (c, flag) = match switched_unit(patch, u) {
         Some(cf) => cf,
         None => return Ok(ins),
@@ -354,8 +356,8 @@ fn within(p: &Patch, mut c: usize, anc: usize) -> bool {
     }
 }
 
-fn err(n: &pdparse::Node, what: &str) -> String {
-    format!("control: `{}` (node {}): {}", n.name, n.index, what)
+fn err<T: From<Diag>>(n: &pdparse::Node, what: &str) -> T {
+    T::from(diag!("control: `{}` (node {}): {}", n.name, n.index, what))
 }
 
 fn is_switch(n: &pdparse::Node) -> bool {
@@ -489,7 +491,7 @@ fn is_block(n: &pdparse::Node) -> bool {
 /// every other shape is refused there, naming the `block~` and the cause (a canvas holding another signal object names
 /// the lowest-numbered one). A reblocking `switch~` is refused earlier, by [`SWITCH_ARGS_REFUSAL`], whatever its canvas
 /// holds.
-fn check_reblocking(p: &Patch) -> Result<(), String> {
+fn check_reblocking(p: &Patch) -> Result<(), Diag> {
     for b in p.nodes.iter().filter(|n| is_block(n)) {
         if !args_ok(b) {
             super::unit::region::check(p, b)?;
@@ -501,7 +503,7 @@ fn check_reblocking(p: &Patch) -> Result<(), String> {
 /// Check every `switch~` of a libpd / pdlang-mode patch and turn each into a hidden `sig~` (module docs). Every other
 /// patch (hvcc mode, or no `switch~`) is returned unchanged, except that a `block~` that reblocks signal objects is
 /// refused in a pd mode ([`check_reblocking`]).
-pub(super) fn lower_switches(p: &Patch) -> Result<Patch, String> {
+pub(super) fn lower_switches(p: &Patch) -> Result<Patch, Diag> {
     if p.compat.rules().graph_rules() == GraphRules::Hvcc {
         return Ok(p.clone());
     }
@@ -714,7 +716,7 @@ pub(super) fn delwrite_gate(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<Option<Signal>, String> {
+) -> Result<Option<Signal>, Diag> {
     let (c, flag) = match switched_of(patch, i, SWITCH_DELWRITES) {
         Some(cf) => cf,
         None => return Ok(None),
@@ -847,7 +849,7 @@ fn unit_shares(p: &Patch, c: usize, u: usize) -> Option<usize> {
 
 /// Every reader of a delay line whose `delwrite~` is inside a switched sub-patch canvas is inside that canvas: a
 /// `delread~`, `vd~` or `delread4~` outside it is refused ([`SWITCH_DELREAD_OUT_REFUSAL`]).
-pub(super) fn check_switched_delays(p: &Patch, dp: &super::delay::DelayPlan) -> Result<(), String> {
+pub(super) fn check_switched_delays(p: &Patch, dp: &super::delay::DelayPlan) -> Result<(), Diag> {
     if p.switched.is_empty() {
         return Ok(());
     }
@@ -922,7 +924,7 @@ fn read_writers(
     n: &pdparse::Node,
     srp: &SendRecvPlan,
     mtabs: &[(String, u32, u32)],
-) -> Result<(Vec<usize>, Vec<usize>), String> {
+) -> Result<(Vec<usize>, Vec<usize>), Diag> {
     let cls = n.name.as_str();
     if SWITCH_RECEIVES.contains(&cls) || SWITCH_CATCHES.contains(&cls) {
         return Ok(match srp.reads.get(&n.index) {
@@ -965,7 +967,7 @@ pub(super) fn gate_spec(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<GateSpec, String> {
+) -> Result<GateSpec, Diag> {
     let fe = pdparse::Edge {
         src_node: flag,
         src_outlet: 0,
@@ -1172,7 +1174,7 @@ pub(super) fn gate_root(
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
     srp: &SendRecvPlan,
-) -> Result<(Option<Signal>, Option<Signal>), String> {
+) -> Result<(Option<Signal>, Option<Signal>), Diag> {
     let flag = match patch.switched.get(&0) {
         Some(f) => *f,
         None => return Ok((sig_l, sig_r)),

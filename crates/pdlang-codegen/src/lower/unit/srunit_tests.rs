@@ -60,7 +60,7 @@ fn plan_of(text: &str, mode: CompatMode) -> unit::KeyPlanView {
 fn refusal(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
     let r = build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|_| ());
-    r.expect_err("refused")
+    r.expect_err("refused").into_text()
 }
 
 /// Where the plan places `key`: the segment that evaluates it, the segments that take it through a tap, and whether

@@ -7,6 +7,7 @@
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{CompatMode, SUB_BASE};
 
 const MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -46,7 +47,7 @@ fn parsed(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -54,7 +55,7 @@ fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
 }
 
 fn refusal(text: &str, mode: CompatMode) -> String {
-    lower(text, mode).expect_err("refused")
+    lower(text, mode).expect_err("refused").into_text()
 }
 
 /// JIT the ctx module and render `n` frames in one call: `(left, right)`.
@@ -193,7 +194,7 @@ fn a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often() {
                   #X restore 0 0 graph;\n#X obj 10 10 osc~ 100;\n#N canvas 0 0 450 300 a 0;\n#X obj 10 10 inlet~;\n\
                   #X obj 10 40 tabsend~ t;\n#X obj 100 10 block~ 16;\n#X obj 10 70 delwrite~ d 10;\n\
                   #X connect 0 0 1 0;\n#X connect 0 0 3 0;\n#X restore 10 40 pd a;\n#X connect 1 0 2 0;\n";
-    let checked = |t: &str, mode| -> Vec<Result<(), String>> {
+    let checked = |t: &str, mode| -> Vec<Result<(), Diag>> {
         let p = parsed(t, mode);
         p.nodes
             .iter()
@@ -212,6 +213,7 @@ fn a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often() {
         let e: Vec<String> = checked(&nested.replace("BLOCK", "block~ 32"), mode)
             .into_iter()
             .filter_map(Result::err)
+            .map(Diag::into_text)
             .collect();
         assert!(
             e.iter()
@@ -223,6 +225,7 @@ fn a_tabsend_below_one_tick_is_refused_where_its_canvas_runs_less_often() {
         let e: Vec<String> = checked(beside, mode)
             .into_iter()
             .filter_map(Result::err)
+            .map(Diag::into_text)
             .collect();
         assert!(
             e.iter()

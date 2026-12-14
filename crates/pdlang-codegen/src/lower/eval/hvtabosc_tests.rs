@@ -4,6 +4,7 @@
 //! (`expand_hv_tabosc`); each refused shape by its text; libpd / pdlang mode unchanged.
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
@@ -11,7 +12,7 @@ fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     p
 }
 
-fn lower(text: &str) -> Result<(), String> {
+fn lower(text: &str) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, pdparse::CompatMode::Hvcc), None)
         .map(|_| ())
@@ -20,7 +21,7 @@ fn lower(text: &str) -> Result<(), String> {
 fn refusal(text: &str) -> String {
     match lower(text) {
         Ok(()) => panic!("hvcc mode lowered: {text}"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

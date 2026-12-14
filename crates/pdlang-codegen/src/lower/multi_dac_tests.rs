@@ -78,7 +78,7 @@ fn several_dacs_refusals_name_their_cause() {
     // the compliance suite's hvcc-mode refusal patches (`tests/patches/hvrefused/`, also its `refused` rows)
     let err = |rel: &str| -> String {
         match build_module_from_graph(&ctx, "m", &load_in("tests/patches/hvrefused", rel)) {
-            Err(e) => e,
+            Err(e) => e.into_text(),
             Ok(_) => panic!("{}: must be refused", rel),
         }
     };

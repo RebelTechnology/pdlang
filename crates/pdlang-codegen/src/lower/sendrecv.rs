@@ -7,13 +7,15 @@ use super::{
     SendRecvPlan,
 };
 use pdlang_front::compat::{GraphRules, HostRules, OrderRules, RefusalText};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 #[cfg(test)]
 #[path = "sendrecv_tests.rs"]
 mod sendrecv_tests;
 
 impl SendRecvPlan {
-    pub(super) fn build(patch: &Patch) -> Result<SendRecvPlan, String> {
+    pub(super) fn build(patch: &Patch) -> Result<SendRecvPlan, Diag> {
         use std::collections::{HashMap, HashSet};
         let mut plan = SendRecvPlan {
             inlet_order: InletOrder::build(patch),
@@ -64,28 +66,33 @@ impl SendRecvPlan {
                     s.clone()
                 }
                 [] => {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) has no name: an unnamed signal send/receive is not \
                          supported",
-                        n.name, n.index
+                        n.name,
+                        n.index
                     ))
                 }
                 [pdparse::Arg::Num(x)] => {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) has a numeric name `{}`: not supported (hvcc's handling \
                          of numeric names is unverified)",
-                        n.name, n.index, x
+                        n.name,
+                        n.index,
+                        x
                     ))
                 }
                 [pdparse::Arg::Sym(s)] => {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) name `{}` contains `$`: dollar-argument names are not \
                          supported",
-                        n.name, n.index, s
+                        n.name,
+                        n.index,
+                        s
                     ))
                 }
                 _ => {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) takes exactly one name argument, got {}",
                         n.name,
                         n.index,
@@ -98,30 +105,35 @@ impl SendRecvPlan {
             // is hvcc mode's or carries messages.
             for e in &patch.edges {
                 if e.src_node == n.index && is_send {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) has an outgoing edge (outlet {} -> node {}): a signal send has no \
                          outlet",
                         n.name, n.index, e.src_outlet, e.dst_node
                     ));
                 }
                 if e.dst_node == n.index && !is_send && n.name == "catch~" {
-                    return Err(format!(
+                    return Err(diag!(
                         "catch~ (node {}) has an incoming edge (from node {}): hvcc's catch~ \
                          receive has no inlet (hv2ir: connects to out-of-range let)",
-                        n.index, e.src_node
+                        n.index,
+                        e.src_node
                     ));
                 }
                 if e.dst_node == n.index && !is_send {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) has an incoming edge (from node {}): hvcc rejects inlet \
                          connections to [receive~]",
-                        n.name, n.index, e.src_node
+                        n.name,
+                        n.index,
+                        e.src_node
                     ));
                 }
                 if e.dst_node == n.index && is_send && e.dst_inlet != 0 {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) inlet {} is connected: signal sends have one inlet",
-                        n.name, n.index, e.dst_inlet
+                        n.name,
+                        n.index,
+                        e.dst_inlet
                     ));
                 }
             }
@@ -212,7 +224,7 @@ impl SendRecvPlan {
         // chain does)`. Without delay lines: the historical rule (var writes only). With delay lines: the leaf classes
         // of `HvGraphs::var_reach`; an unmodelled leaf is the read's own error.
         let hg = HvGraphs::delay(patch);
-        let reach = |ri: usize| -> Result<(bool, Option<usize>), String> {
+        let reach = |ri: usize| -> Result<(bool, Option<usize>), Diag> {
             if !delay_on {
                 return Ok((false, anc.iter().position(|a| a.contains(&ri))));
             }
@@ -454,7 +466,7 @@ impl SendRecvPlan {
                 match pd_writer_first(patch, *s, *ri) {
                     Ok(wf) => first.push((*s, wf)),
                     Err(cause) => {
-                        err = Some(cause);
+                        err = Some(cause.into_text());
                         break;
                     }
                 }
@@ -486,7 +498,7 @@ impl SendRecvPlan {
                             }
                             Ok(false) => {}
                             Err(cause) => {
-                                bad = Some(cause);
+                                bad = Some(cause.into_text());
                                 break;
                             }
                         }
@@ -526,7 +538,7 @@ impl SendRecvPlan {
         patch: &Patch,
         plan: &mut SendRecvPlan,
         objs: &[(usize, bool, String)],
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use std::collections::{HashMap, HashSet};
         let cv = |ni: usize| ni / pdparse::SUB_BASE;
         let nm_of = |ni: usize| patch.node(ni).map(|n| n.name.clone()).unwrap_or_default();
@@ -534,7 +546,7 @@ impl SendRecvPlan {
         // below); the pd modes take Pd's sort (`pd_reads`) from the root rules, so these shapes stay refused here.
         let pd = patch.compat.rules().graph_rules() == GraphRules::Pd;
         if let Some((ni, _, _)) = objs.iter().find(|(ni, _, _)| pd && cv(*ni) == 0) {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}): a signal send / receive at the root of a patch that has one inside a signal \
                  sub-patch: their order across graphs is not modelled",
                 nm_of(*ni),
@@ -545,7 +557,7 @@ impl SendRecvPlan {
         for (ni, _, nm) in objs {
             if let Some(c) = canvas_of_name.insert(nm.as_str(), cv(*ni)) {
                 if pd && c != cv(*ni) {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}): the signal send / receive name is used in two graphs (sub-canvases {} and \
                          {}): hvcc's order of its var across graphs is not modelled",
                         nm_of(*ni),
@@ -654,7 +666,7 @@ impl SendRecvPlan {
                             })
                             .unwrap_or(false)
                     }) {
-                        return Err(format!(
+                        return Err(diag!(
                             "{} (node {}): its input chain holds the delay-line object node {}: the order of a \
                              signal send against the delay line's reads and writes is not modelled",
                             nm_of(*ri),
@@ -695,13 +707,15 @@ impl SendRecvPlan {
                 [s] => {
                     let vars = vars_of.get(&cv(*s)).map(Vec::as_slice).unwrap_or(&[]);
                     let first = hg.var_read_first(*s, *ri, vars).map_err(|cause| {
-                        format!(
-                            "{} (node {}) `{}` inside a signal sub-patch: {}",
-                            nm_of(*ri),
-                            ri,
-                            disp,
-                            cause
-                        )
+                        cause.map_text(|cause| {
+                            format!(
+                                "{} (node {}) `{}` inside a signal sub-patch: {}",
+                                nm_of(*ri),
+                                ri,
+                                disp,
+                                cause
+                            )
+                        })
                     })?;
                     if first {
                         ReadKind::Delayed(*s)
@@ -710,7 +724,7 @@ impl SendRecvPlan {
                     }
                 }
                 _ => {
-                    return Err(format!(
+                    return Err(diag!(
                         "{} (node {}) `{}` inside a signal sub-patch has {} connected s~: only one is modelled",
                         nm_of(*ri),
                         ri,
@@ -742,7 +756,7 @@ impl SendRecvPlan {
         ri: usize,
         disp: &str,
         sends: &[usize],
-    ) -> Result<ReadKind, String> {
+    ) -> Result<ReadKind, Diag> {
         let hg = HvGraphs::bus(patch);
         let cls = patch.node(ri).map(|n| n.name.clone()).unwrap_or_default();
         if !patch.edges.iter().any(|e| e.src_node == ri) {
@@ -751,16 +765,18 @@ impl SendRecvPlan {
         let mut delayed: Vec<(usize, bool)> = Vec::new();
         for s in sends {
             let first = hg.before(ri, *s).map_err(|cause| {
-                format!(
-                    "{} (node {}) `{}`: its signal send `{}` (node {}) is in another graph, and hvcc's order of the \
-                     two is not proven: {}",
-                    cls,
-                    ri,
-                    disp,
-                    patch.node(*s).map(|n| n.name.as_str()).unwrap_or(""),
-                    s,
-                    cause
-                )
+                cause.map_text(|cause| {
+                    format!(
+                        "{} (node {}) `{}`: its signal send `{}` (node {}) is in another graph, and hvcc's order of \
+                         the two is not proven: {}",
+                        cls,
+                        ri,
+                        disp,
+                        patch.node(*s).map(|n| n.name.as_str()).unwrap_or(""),
+                        s,
+                        cause
+                    )
+                })
             })?;
             delayed.push((*s, first));
         }
@@ -775,7 +791,7 @@ impl SendRecvPlan {
             (_, [x]) => Ok(one(*x)),
             (true, _) => Ok(ReadKind::Mix(delayed)),
             (false, [(a, false), (b, false)]) => Ok(ReadKind::Sum2(*a, *b)),
-            (false, _) => Err(format!(
+            (false, _) => Err(diag!(
                 "{} (node {}) `{}` has {} connected signal sends, one in another graph: only one, or two whose \
                  current samples it sums, is modelled",
                 cls,
@@ -879,7 +895,7 @@ impl SendRecvPlan {
         var_sends: &[usize],
         blk_sends: &[usize],
         trees: impl IntoIterator<Item = &'a super::Signal>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Diag> {
         use std::collections::HashSet;
         let seeded: HashSet<MemoKey> = self
             .seeded_reads(var_sends, blk_sends)
@@ -913,7 +929,7 @@ impl SendRecvPlan {
                             .node(*r)
                             .map(|n| n.name.clone())
                             .unwrap_or_else(|| "r~".to_string());
-                        return Err(format!(
+                        return Err(diag!(
                             "{} (node {}): a delayed read whose writer's var or block ring is not seeded at the \
                              sample start (internal error: the signal's value would be unavailable)",
                             name, r

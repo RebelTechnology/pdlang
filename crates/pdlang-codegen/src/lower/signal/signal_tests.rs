@@ -321,12 +321,12 @@ fn adc_channel_lists() {
     assert_eq!(adc_channels(&adc_node(" 3")), Ok(vec![3]));
     assert_eq!(adc_channels(&adc_node(" 3 1 64")), Ok(vec![3, 1, 64]));
     assert_eq!(adc_channels(&adc_node(" +2 007")), Ok(vec![2, 7]));
-    let range = |tok: &str| format!("adc~ (node 0) channel {} is outside 1..64", tok);
+    let range = |tok: &str| Diag::from(format!("adc~ (node 0) channel {} is outside 1..64", tok));
     let not_int = |tok: &str| {
-        format!(
+        Diag::from(format!(
             "adc~ (node 0) channel argument `{}` is not an integer (hvcc parses it with int())",
             tok
-        )
+        ))
     };
     assert_eq!(adc_channels(&adc_node(" 0")), Err(range("0")));
     assert_eq!(adc_channels(&adc_node(" 65")), Err(range("65")));
@@ -358,10 +358,14 @@ fn adc_channel_lists_pd_modes() {
     assert_eq!(pd(" 64 1"), Ok(vec![64, 1]));
     assert_eq!(
         pd(" 65"),
-        Err("adc~ (node 0) channel 65 is outside 1..64".to_string())
+        Err("adc~ (node 0) channel 65 is outside 1..64".into())
     );
     let e = pd(" -m 2").unwrap_err();
-    assert!(e.contains("`-m`") && !e.contains("hvcc"), "{}", e);
+    assert!(
+        e.text().contains("`-m`") && !e.text().contains("hvcc"),
+        "{}",
+        e
+    );
 }
 
 /// `adc_num_inputs`: `max(input_channel_set)` over every `adc~` of the patch, connected or not; 0 without one; the
@@ -389,7 +393,7 @@ fn adc_num_inputs_is_the_largest_channel() {
     );
     assert_eq!(
         adc_num_inputs(&patch("#X obj 0 0 adc~ 5;\n#X obj 0 0 adc~ 0;\n")),
-        Err("adc~ (node 1) channel 0 is outside 1..64".to_string())
+        Err("adc~ (node 1) channel 0 is outside 1..64".into())
     );
 }
 
@@ -461,8 +465,8 @@ fn queue_diag_class_check() {
         .expect_err("env~ refused");
     assert!(pdlang_control::control::check_lowered_classes_env(&fe, true, true).is_ok());
     let r = queue_diag(&p);
-    assert_ne!(r.as_ref().err(), Some(&strict));
-    assert_ne!(r.as_ref().err(), Some(&env_only));
+    assert_ne!(r.as_ref().err().map(Diag::text), Some(strict.as_str()));
+    assert_ne!(r.as_ref().err().map(Diag::text), Some(env_only.as_str()));
 
     let fx =
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 osc~ 1;\n#X obj 0 0 fexpr~ $x1;\n#X obj 0 0 dac~;\n\
@@ -473,7 +477,7 @@ fn queue_diag_class_check() {
             .expect("rewrites");
     let e = pdlang_control::control::check_lowered_classes_env(&fe, true, true)
         .expect_err("fexpr~ refused");
-    assert_eq!(queue_diag(&p), Err(e.clone()));
+    assert_eq!(queue_diag(&p), Err(Diag::from(e.clone())));
     let census = queue_refusal_census(&p);
     assert_eq!(census.first(), Some(&format!("refusal: {}", e)));
     assert_eq!(census, pdlang_control::control::queue_census(&fe));
@@ -494,7 +498,7 @@ fn queue_diag_build_refusal_and_dropped_warnings() {
             .expect("rewrites");
     assert!(pdlang_control::control::check_lowered_classes_env(&fe, true, true).is_ok());
     let e = pdlang_control::control::build_queue(&fe).expect_err("period refused");
-    assert_eq!(queue_diag(&p), Err(e.clone()));
+    assert_eq!(queue_diag(&p), Err(Diag::from(e.clone())));
     assert_eq!(
         queue_refusal_census(&p).first(),
         Some(&format!("refusal: {}", e))

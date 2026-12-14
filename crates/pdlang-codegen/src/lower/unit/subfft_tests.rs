@@ -210,6 +210,7 @@ fn refusal(text: &str, mode: CompatMode) -> String {
     super::super::build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None)
         .map(|_| ())
         .expect_err("refused")
+        .into_text()
 }
 
 #[test]

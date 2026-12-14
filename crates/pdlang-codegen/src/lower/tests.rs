@@ -1149,11 +1149,11 @@ fn clip_out_of_scope_is_error() {
                    #X connect 1 0 2 1;\n";
     let patch = pdparse::parse_patch_hvcc(ctl).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("control inlet 1"), "{}", err);
+    assert!(err.text().contains("control inlet 1"), "{}", err);
     // The pd modes (hvcc mode builds a symbol bound as hvcc's zero buffer: filters/hvfed_tests.rs).
     let patch = pdparse::parse_patch(&sig_clip_pd("1", " lo 1")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("not a number"), "{}", err);
+    assert!(err.text().contains("not a number"), "{}", err);
 }
 
 // ---------------- standalone phasor~ <f> ----------------
@@ -1323,10 +1323,10 @@ fn phasor_out_of_scope_is_error() {
                          #X connect 1 0 2 1;\n";
     let patch = pdparse::parse_patch_hvcc(reset_in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("inlet 1 (phase reset)"), "{}", err);
+    assert!(err.text().contains("inlet 1 (phase reset)"), "{}", err);
     let patch = pdparse::parse_patch_hvcc(&phasor_pd(" fast")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("not a number"), "{}", err);
+    assert!(err.text().contains("not a number"), "{}", err);
 }
 
 /// phasor~ IR carries ZERO fast-math flags and declares nothing new.
@@ -1539,7 +1539,11 @@ fn wrap_out_of_scope_is_error_and_args_ignored() {
                    #X connect 1 0 2 1;\n";
     let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("wrap~") && err.contains("inlet 1"), "{}", err);
+    assert!(
+        err.text().contains("wrap~") && err.text().contains("inlet 1"),
+        "{}",
+        err
+    );
     // No input at all is an error too (no silent zero).
     let none = "#N canvas 0 0 300 200 10;\n\
                     #X obj 23 51 wrap~;\n\
@@ -1883,12 +1887,16 @@ fn lop_out_of_scope_is_error() {
                    #X connect 1 0 2 1;\n";
     let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("lop~") && err.contains("inlet 1"), "{}", err);
+    assert!(
+        err.text().contains("lop~") && err.text().contains("inlet 1"),
+        "{}",
+        err
+    );
     // The pd modes (hvcc mode builds a fed symbol cutoff: filters/hvfed_tests.rs).
     let patch = pdparse::parse_patch(&osc_lop_pd(" foo")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
-        err.contains("lop~") && err.contains("not a number"),
+        err.text().contains("lop~") && err.text().contains("not a number"),
         "{}",
         err
     );
@@ -1910,7 +1918,7 @@ fn lop_out_of_scope_is_error() {
     let patch = pdparse::parse_patch_hvcc(&vcf).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
-        err.contains("vcf~") && err.contains("inlet 1 is unconnected"),
+        err.text().contains("vcf~") && err.text().contains("inlet 1 is unconnected"),
         "{}",
         err
     );
@@ -1950,7 +1958,7 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
     let patch = pdparse::parse_patch_hvcc(&pd("vcf~ foo", "")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
-        err.contains("vcf~") && err.contains("not a number"),
+        err.text().contains("vcf~") && err.text().contains("not a number"),
         "{}",
         err
     );
@@ -1961,7 +1969,11 @@ fn vcf_lowers_both_outlets_and_refuses_unverified_shapes() {
     let in3 = pd("vcf~ 2", "#X connect 1 0 2 3;\n");
     let patch = pdparse::parse_patch_hvcc(&in3).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("vcf~") && err.contains("inlet 3"), "{}", err);
+    assert!(
+        err.text().contains("vcf~") && err.text().contains("inlet 3"),
+        "{}",
+        err
+    );
 }
 
 /// hvcc's vd~.pd / delread4~.pd read only `$1` (quotes [VD1] [VD2]): an arg after the table
@@ -1979,8 +1991,11 @@ fn vd_name_ignores_args_after_the_name() {
     assert_eq!(one("vd~ dl 100").unwrap(), "dl");
     assert_eq!(one("delread4~ dl 5 7").unwrap(), "dl");
     assert_eq!(one("vd~ dl").unwrap(), "dl");
-    assert!(one("vd~ 5 dl").unwrap_err().contains("numeric table name"));
-    assert!(one("vd~").unwrap_err().contains("no table name"));
+    assert!(one("vd~ 5 dl")
+        .unwrap_err()
+        .text()
+        .contains("numeric table name"));
+    assert!(one("vd~").unwrap_err().text().contains("no table name"));
 }
 
 /// Minimal surface: lop~ IR carries ZERO fast-math flags and declares
@@ -2318,12 +2333,16 @@ fn hip_out_of_scope_is_error() {
                    #X connect 1 0 2 1;\n";
     let patch = pdparse::parse_patch_hvcc(in1).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
-    assert!(err.contains("hip~") && err.contains("inlet 1"), "{}", err);
+    assert!(
+        err.text().contains("hip~") && err.text().contains("inlet 1"),
+        "{}",
+        err
+    );
     // The pd modes (hvcc mode builds a fed symbol cutoff: filters/hvfed_tests.rs).
     let patch = pdparse::parse_patch(&osc_hip_pd(" foo")).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
-        err.contains("hip~") && err.contains("not a number"),
+        err.text().contains("hip~") && err.text().contains("not a number"),
         "{}",
         err
     );
@@ -2341,7 +2360,7 @@ fn hip_out_of_scope_is_error() {
     let patch = pdparse::parse_patch_hvcc(&rz).expect("parses");
     let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
     assert!(
-        err.contains("czero~") && err.contains("unconnected"),
+        err.text().contains("czero~") && err.text().contains("unconnected"),
         "{}",
         err
     );
@@ -2593,7 +2612,8 @@ fn noise_missing_or_mismatched_seed_is_error() {
     );
     let err = build_module_from_graph_seeded(&ctx, "m", &patch, Some(&[1, 2])).unwrap_err();
     assert!(
-        err.contains("patch has 1 noise~ object(s) but 2 noise seed(s) were supplied"),
+        err.text()
+            .contains("patch has 1 noise~ object(s) but 2 noise seed(s) were supplied"),
         "{}",
         err
     );
@@ -2675,7 +2695,11 @@ fn noise_inlet_edge_is_error_and_args_ignored() {
             #X connect 0 0 1 1;\n";
     let p = pdparse::parse_patch_hvcc(edge).unwrap();
     let err = build_module_from_graph_seeded(&ctx, "m", &p, Some(&[5])).unwrap_err();
-    assert!(err.contains("noise~") && err.contains("inlet 0"), "{}", err);
+    assert!(
+        err.text().contains("noise~") && err.text().contains("inlet 0"),
+        "{}",
+        err
+    );
     let bare = noise_module(&ctx, TEST_NOISE_PD, &[9])
         .print_to_string()
         .to_string();
@@ -3030,7 +3054,7 @@ fn bp_out_of_scope_is_error() {
         let patch = pdparse::parse_patch_hvcc(&pd).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(
-            err.contains("bp~") && err.contains(&format!("inlet {}", inlet)),
+            err.text().contains("bp~") && err.text().contains(&format!("inlet {}", inlet)),
             "{}",
             err
         );
@@ -3040,7 +3064,9 @@ fn bp_out_of_scope_is_error() {
         let patch = pdparse::parse_patch(&src_bp_pd("osc~ 440", args)).expect("parses");
         let err = build_module_from_graph(&ctx, "m", &patch).unwrap_err();
         assert!(
-            err.contains("bp~") && err.contains(which) && err.contains("not a number"),
+            err.text().contains("bp~")
+                && err.text().contains(which)
+                && err.text().contains("not a number"),
             "{}",
             err
         );
@@ -3110,7 +3136,7 @@ fn lower_err(pd: &str) -> String {
     let r = build_module_from_graph(&ctx, "e", &patch).map(|_| ());
     match r {
         Ok(()) => panic!("expected a hard error for:\n{}", pd),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 
@@ -4811,7 +4837,8 @@ fn cyclone_trig_refusals() {
     };
     let e = err(&unop_pd("sig~ 1", "cyclone/sinx~ 3"));
     assert!(
-        e.contains("`cyclone/sinx~` (node 1) has creation args"),
+        e.text()
+            .contains("`cyclone/sinx~` (node 1) has creation args"),
         "{e}"
     );
     let e = err(
@@ -4819,20 +4846,25 @@ fn cyclone_trig_refusals() {
                      #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 0 2 0;\n",
     );
     assert!(
-        e.contains("`atan2~` (node 1) has no signal into inlet 1"),
+        e.text()
+            .contains("`atan2~` (node 1) has no signal into inlet 1"),
         "{e}"
     );
     let e = err(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 sinx~;\n\
                      #X obj 0 0 dac~;\n#X connect 0 0 1 1;\n#X connect 1 0 2 0;\n",
     );
-    assert!(e.contains("`sinx~` (node 1) inlet 1 is connected"), "{e}");
+    assert!(
+        e.text().contains("`sinx~` (node 1) inlet 1 is connected"),
+        "{e}"
+    );
     let e = err(
         "#N canvas 0 0 1 1 10;\n#X obj 0 0 sig~ 1;\n#X obj 0 0 cyclone/atan~;\n\
                      #X obj 0 0 dac~;\n#X connect 0 0 1 0;\n#X connect 1 1 2 0;\n",
     );
     assert!(
-        e.contains("`cyclone/atan~` (node 1) outlet 1 is connected"),
+        e.text()
+            .contains("`cyclone/atan~` (node 1) outlet 1 is connected"),
         "{e}"
     );
 }
@@ -5090,7 +5122,11 @@ fn unops_hard_errors_and_args_ignored() {
         let ctx = Context::create();
         let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap())
             .expect_err("edge into inlet 1 must be a hard error");
-        assert!(err.contains(obj) && err.contains("inlet 1"), "{}", err);
+        assert!(
+            err.text().contains(obj) && err.text().contains("inlet 1"),
+            "{}",
+            err
+        );
         let none = format!(
             "#N canvas 0 0 300 200 10;\n\
                  #X obj 23 51 {};\n\
@@ -5378,7 +5414,7 @@ fn sqrt_rfilt_hard_errors_and_args_ignored() {
         let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap())
             .expect_err("edge into an out-of-range inlet must be a hard error");
         assert!(
-            err.contains(obj) && err.contains(&format!("inlet {}", bad_inlet)),
+            err.text().contains(obj) && err.text().contains(&format!("inlet {}", bad_inlet)),
             "{}",
             err
         );
@@ -5693,7 +5729,11 @@ fn rsqrt_inlet1_hard_error_and_args_ignored() {
         let ctx = Context::create();
         let err = build_module_from_graph(&ctx, "m", &pdparse::parse_patch_hvcc(&pd).unwrap())
             .expect_err("edge into inlet 1 must be a hard error");
-        assert!(err.contains(obj) && err.contains("inlet 1"), "{}", err);
+        assert!(
+            err.text().contains(obj) && err.text().contains("inlet 1"),
+            "{}",
+            err
+        );
         // `<obj> 5` lowers like `<obj>` (args ignored).
         let plain = build_from_text(&ctx, "a", &unop_pd("osc~ 440", obj))
             .print_to_string()
@@ -5823,7 +5863,12 @@ fn biquad_args_mode_pd_default_zero_hvcc_unchanged() {
         let hv = biquad_args_mode(n, false);
         assert_eq!(hv.is_err(), hv_err, "args {:?}: hvcc {:?}", args, hv);
         if let Err(e) = hv {
-            assert!(e.contains("is not a number"), "args {:?}: hvcc {}", args, e);
+            assert!(
+                e.text().contains("is not a number"),
+                "args {:?}: hvcc {}",
+                args,
+                e
+            );
         }
     }
 }
@@ -6133,14 +6178,26 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
         "#X connect 0 0 1 0;\n#X connect 0 0 1 1;\n",
     );
     let e = lower(&in1).unwrap_err();
-    assert!(e.contains("biquad~") && e.contains("inlet 1"), "{}", e);
+    assert!(
+        e.text().contains("biquad~") && e.text().contains("inlet 1"),
+        "{}",
+        e
+    );
     let out1 = biquad_pd(" 1 0 1").replace("#X connect 1 0 2 1;\n", "#X connect 1 1 2 1;\n");
     let e = lower(&out1).unwrap_err();
-    assert!(e.contains("biquad~") && e.contains("outlet 1"), "{}", e);
+    assert!(
+        e.text().contains("biquad~") && e.text().contains("outlet 1"),
+        "{}",
+        e
+    );
     // A symbol feedforward coefficient: hvcc mode refuses it (it builds a symbol fb1 / fb2:
     // filters/hvfed_tests.rs); the pd modes build any symbol coefficient as Pd's 0.
     let e = lower(&biquad_pd(" 1 0 foo")).unwrap_err();
-    assert!(e.contains("biquad~") && e.contains("not a number"), "{}", e);
+    assert!(
+        e.text().contains("biquad~") && e.text().contains("not a number"),
+        "{}",
+        e
+    );
     build_module_from_graph(
         &ctx,
         "m",
@@ -6149,7 +6206,7 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
     .expect("the pd modes build a symbol coefficient");
     let e = lower(&biquad_pd(" 1 0 1 0 0 7")).unwrap_err();
     assert!(
-        e.contains("biquad~") && e.contains("6 creation args"),
+        e.text().contains("biquad~") && e.text().contains("6 creation args"),
         "{}",
         e
     );
@@ -6162,7 +6219,7 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
                    #X connect 3 0 1 0;\n\
                    #X connect 1 0 2 0;\n";
     let e = lower(msg).unwrap_err();
-    assert!(e.contains("msg"), "{}", e);
+    assert!(e.text().contains("msg"), "{}", e);
     let none = "#N canvas 0 0 300 200 10;\n#X obj 1 1 biquad~;\n#X obj 1 2 dac~;\n\
                     #X connect 0 0 1 0;\n";
     assert!(lower(none).is_err());
@@ -6170,14 +6227,22 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
     for obj in ["cpole~", "czero~", "czero_rev~"] {
         let in4 = cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[]) + "#X connect 0 0 4 4;\n";
         let e = lower(&in4).unwrap_err();
-        assert!(e.contains(obj) && e.contains("inlet 4"), "{}", e);
+        assert!(
+            e.text().contains(obj) && e.text().contains("inlet 4"),
+            "{}",
+            e
+        );
         let out2 = cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[])
             .replace("#X connect 4 1 5 1;\n", "#X connect 4 2 5 1;\n");
         let e = lower(&out2).unwrap_err();
-        assert!(e.contains(obj) && e.contains("outlet 2"), "{}", e);
+        assert!(
+            e.text().contains(obj) && e.text().contains("outlet 2"),
+            "{}",
+            e
+        );
         let e = lower(&cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[0])).unwrap_err();
         assert!(
-            e.contains(obj) && e.contains("inlet 0 is unconnected"),
+            e.text().contains(obj) && e.text().contains("inlet 0 is unconnected"),
             "{}",
             e
         );
@@ -6197,7 +6262,11 @@ fn cfilt_biquad_hard_errors_and_args_ignored() {
     for obj in ["czero~", "czero_rev~"] {
         for k in 1..4 {
             let e = lower(&cfilt_pd(obj, "sig~ 0.6", "sig~ 0.3", &[k])).unwrap_err();
-            assert!(e.contains(&format!("inlet {} is unconnected", k)), "{}", e);
+            assert!(
+                e.text().contains(&format!("inlet {} is unconnected", k)),
+                "{}",
+                e
+            );
         }
     }
     // cpole~ inlets 1..3 may be unconnected (hvcc ZERO buffer).
@@ -6998,7 +7067,11 @@ fn ctl_hard_errors_through_lowering() {
     assert!(lower(&sym).is_ok());
     let into_dac = CTL_TEST_LINE.replace("#X connect 9 0 1 0;", "#X connect 9 0 2 0;");
     let e = lower(&into_dac).unwrap_err();
-    assert!(e.contains("signal-only") && e.contains("dac~"), "{}", e);
+    assert!(
+        e.text().contains("signal-only") && e.text().contains("dac~"),
+        "{}",
+        e
+    );
 }
 
 /// Message-driven phasor~ (test-phasor-control.pd shape) and a signal-rate
@@ -7165,8 +7238,8 @@ fn dac_args_hard_errors() {
             assert_eq!(build(&one(dac), m), Ok(()), "{} {:?}", dac, m);
         }
         let e = build(&one("dac~ 3"), m).unwrap_err();
-        assert!(e.contains("channel 3 is outside 1..2"), "{}", e);
-        assert!(!e.contains("hvcc"), "{}", e);
+        assert!(e.text().contains("channel 3 is outside 1..2"), "{}", e);
+        assert!(!e.text().contains("hvcc"), "{}", e);
         assert_eq!(build(&both("dac~ 1 1"), m), Ok(()), "{:?}", m);
     }
     // Two inlets on one channel build in every mode (two adds commute); hvcc mode keeps its `int()` refusals.

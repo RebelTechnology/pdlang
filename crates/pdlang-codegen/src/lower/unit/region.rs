@@ -42,6 +42,8 @@ use super::super::{
 use super::fft::{elem, for_range, load_f, store_f};
 use super::nest;
 use super::{TickEnv, UnitBody, UnitCall, UnitClass, UnitPlan, TICK};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::{self, Arg, NodeKind};
 
 /// The signal classes an inner graph may hold, with the canvas's own `inlet~` / `outlet~`.
@@ -144,7 +146,7 @@ fn sendrecv_named<'a>(
 pub(in crate::lower) fn region_receive(
     patch: &Patch,
     r: &pdparse::Node,
-) -> Result<Option<(usize, bool)>, String> {
+) -> Result<Option<(usize, bool)>, Diag> {
     let Some((false, name)) = sendrecv_of(r) else {
         return Ok(None);
     };
@@ -175,7 +177,7 @@ pub(in crate::lower) fn region_receive(
 /// box `b`). A pair of one region is built ([`region_receive`]); Pd binds a `receive~` to the `send~` of its name only
 /// when both run at one block length and channel count (`sigreceive_set`, `src/d_global.c` 178-207), so a pair across
 /// the region's edge is Pd's dimension mismatch, refused by name with what Pd does.
-fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<(), String> {
+fn sendrecv_refusal(p: &Patch, b: &pdparse::Node, c: usize, n: usize) -> Result<(), Diag> {
     for m in p.nodes.iter().filter(|m| {
         m.kind == NodeKind::Object
             && matches!(m.name.as_str(), "send~" | "s~" | "receive~" | "r~")
@@ -459,7 +461,7 @@ fn fed_pairs(patch: &Patch, c: usize) -> Vec<(usize, usize)> {
 /// A region's receiver that runs before its sender needs the previous window's samples in a ring of its region
 /// ([`tab_rings`]): every segment of the region's run reads the ring, and its last stores the sender's input. `Ok` when
 /// the receiver is tied to a region ([`tabsig::region_canvas`]), the refusal otherwise.
-pub(in crate::lower) fn ring_refusal(patch: &Patch, recv: &pdparse::Node) -> Result<(), String> {
+pub(in crate::lower) fn ring_refusal(patch: &Patch, recv: &pdparse::Node) -> Result<(), Diag> {
     match tabsig::region_canvas(patch, recv.index) {
         Some(_) => Ok(()),
         None => Err(err(
@@ -558,8 +560,8 @@ pub(in crate::lower) fn canvas_of(i: usize) -> usize {
     i / pdparse::SUB_BASE
 }
 
-fn err(n: &pdparse::Node, what: &str) -> String {
-    format!("control: `{}` (node {}): {}", n.name, n.index, what)
+fn err<T: From<Diag>>(n: &pdparse::Node, what: &str) -> T {
+    T::from(diag!("control: `{}` (node {}): {}", n.name, n.index, what))
 }
 
 /// A `block~` whose arguments reblock its canvas into a region unit (the ones [`args_ok`] does not take, except a block
@@ -631,7 +633,7 @@ pub(in crate::lower) fn blocks_of(patch: &Patch, k: usize) -> Vec<&pdparse::Node
 }
 
 /// The block length and ticks per run of the region `b` makes, or the refusal of its arguments.
-fn params(b: &pdparse::Node) -> Result<(usize, usize), String> {
+fn params(b: &pdparse::Node) -> Result<(usize, usize), Diag> {
     let mut v = [0f64; 4];
     for (i, a) in b.args.iter().enumerate().take(4) {
         match a {
@@ -1160,7 +1162,7 @@ pub(in crate::lower) fn class_of(patch: &Patch, node: &pdparse::Node) -> Option<
 /// libpd / pdlang mode: the refusal, if any, of the reblocking `block~` `b`; `Ok` when it is a region this build
 /// lowers. A root-canvas `block~` is refused whenever its canvas holds a signal object (the toplevel sets the tick
 /// length of the whole patch).
-pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), String> {
+pub(in crate::lower) fn check(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> {
     if sub_tick_n(b).is_some() {
         return check_sub_tick(p, b);
     }
@@ -1493,7 +1495,7 @@ fn nested_refusal(s: &pdparse::Node, own: &[&pdparse::Node], n: usize) -> String
 /// libpd / pdlang mode: the refusal, if any, of the `block~ N` box `b` whose block is below one tick ([`sub_tick_n`]);
 /// `Ok` when its canvas lowers as a plain sub-patch. A canvas that holds no signal object runs nothing at the other
 /// block size and is `Ok` too.
-pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(), String> {
+pub(in crate::lower) fn check_sub_tick(p: &Patch, b: &pdparse::Node) -> Result<(), Diag> {
     let c = canvas_of(b.index);
     let signal: Vec<&pdparse::Node> = p
         .nodes
@@ -1720,7 +1722,7 @@ pub(in crate::lower) fn alloc<'ctx>(
     r: usize,
     (n_in, n_out): (usize, usize),
     body: &Body,
-) -> Result<RegionRt<'ctx>, String> {
+) -> Result<RegionRt<'ctx>, Diag> {
     let n = body.n;
     let c = st.ctxp.ok_or_else(|| {
         "a reblocked canvas needs the ctx ABI: the render ABI does not carry one".to_string()
@@ -1843,7 +1845,7 @@ pub(in crate::lower) struct FedRecv {
 
 /// The [`FedRecv`]s of region `sh`, in the order of [`Shape::fed`], or the refusal when Pd's DSP order of a pair is
 /// not modelled.
-fn fed_receivers(patch: &Patch, sh: &Shape) -> Result<Vec<FedRecv>, String> {
+fn fed_receivers(patch: &Patch, sh: &Shape) -> Result<Vec<FedRecv>, Diag> {
     let mut v = Vec::new();
     for (r, s) in &sh.fed {
         let (Some(rn), Some(sn)) = (patch.node(*r), patch.node(*s)) else {
@@ -2046,7 +2048,7 @@ impl Body {
         plan: Option<UnitPlan>,
         rings: Vec<(TabRing, Signal)>,
         stores: Vec<(TabStore, Signal)>,
-    ) -> Result<Body, String> {
+    ) -> Result<Body, Diag> {
         let tab_rings: Vec<RingBody> = rings
             .into_iter()
             .map(|(t, store)| RingBody {
@@ -2123,7 +2125,7 @@ impl Body {
         for n in &ctl {
             let reads = seg_ctl.iter().filter(|s| s.contains(n)).count();
             if reads > 1 && patch.node(*n).is_some_and(|x| x.name == "line~") {
-                return Err(format!(
+                return Err(diag!(
                     "control: `line~` (node {}): inside a reblocked canvas with a transform, read on both sides of one \
                      of its units: its ramp steps once a run, which a value read by two segments of the run is not \
                      built for",

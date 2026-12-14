@@ -42,6 +42,8 @@ use super::{
     IntValue, Module, OscInstance, Patch, PointerValue, Signal, StateAlloc, CTX_SLOT_BYTES,
 };
 use pdlang_front::compat::{FasterKernel, GraphRules};
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::collections::{HashMap, HashSet};
 
 /// The Pd tick: a unit's vectors are this long.
@@ -462,7 +464,7 @@ pub(in crate::lower) fn build_plan(
     early: &[(usize, &Signal)],
     lines: &[&Signal],
     unsupported: &[&str],
-) -> Result<UnitPlan, String> {
+) -> Result<UnitPlan, Diag> {
     let label = |node: usize| {
         patch
             .node(node)
@@ -471,20 +473,20 @@ pub(in crate::lower) fn build_plan(
     };
     if let Some(what) = unsupported.first() {
         return Err(match (nodes.first(), early.first()) {
-            (Some(first), _) => format!(
+            (Some(first), _) => diag!(
                 "{} (node {}) is a block unit, and a patch with a block unit does not build {} yet",
                 label(*first),
                 first,
                 what
             ),
-            (None, Some((w, _))) => format!(
+            (None, Some((w, _))) => diag!(
                 "{} (node {}) runs before the readers of its table in Pd's DSP order, which is built as a cut tick, and \
                  a cut tick does not build {} yet",
                 label(*w),
                 w,
                 what
             ),
-            (None, None) => format!("a cut tick does not build {} yet", what),
+            (None, None) => diag!("a cut tick does not build {} yet", what),
         });
     }
     // `framp~` zeroes a bin on a threshold of its inputs, so a binary32 spectrum moves bins across it: a patch that holds
@@ -674,12 +676,12 @@ pub(in crate::lower) enum LastWrite {
 /// tick loads every `delread~` in segment 0. Returns the plan (its `del_first` set) and, per line, why it stays in the
 /// last segment.
 pub(in crate::lower) fn plan_lines(
-    build: impl Fn(&[usize]) -> Result<UnitPlan, String>,
+    build: impl Fn(&[usize]) -> Result<UnitPlan, Diag>,
     inputs: &[Option<Signal>],
     vds: &[usize],
     same_tick: impl Fn(usize) -> bool,
     want: &[usize],
-) -> Result<(UnitPlan, Vec<Option<LastWrite>>), String> {
+) -> Result<(UnitPlan, Vec<Option<LastWrite>>), Diag> {
     let mut plan = build(&[])?;
     let mut first: Vec<usize> = Vec::new();
     let mut kept: Vec<Option<LastWrite>> = vec![None; inputs.len()];
@@ -770,7 +772,7 @@ pub(in crate::lower) fn early_vds(
     order: impl Fn(usize) -> Option<(bool, u32)>,
     vds: &[usize],
     kept: &[Option<LastWrite>],
-) -> Result<Vec<bool>, String> {
+) -> Result<Vec<bool>, Diag> {
     let unit_name = |u: usize| {
         let name = patch.node(u).map_or("block unit", |b| b.name.as_str());
         format!("the block unit {} (node {})", name, u)
@@ -851,14 +853,14 @@ pub(in crate::lower) fn early_vds(
                 } else {
                     format!("segment {} of {}", s + 1, nseg)
                 };
-                return Err(format!(
+                return Err(diag!(
                     "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches the `{}` (node {}) \
                      that Pd runs before its table's readers{}, so a cut tick records that writer in {}, before {}: \
                      {}; that read is not modelled",
                     text, node, why, wname, w, readers, at, after, last
                 ));
             }
-            return Err(format!(
+            return Err(diag!(
                 "`{}` (node {}) reads its delay line in the same tick: {}, and its signal reaches {}, which a cut tick \
                  runs before its line's writes: {}; that read is not modelled",
                 text, node, why, unit, last
@@ -887,7 +889,7 @@ fn segment(
     writers: &[(usize, &Signal)],
     lines: &[&Signal],
     ring_leaf: bool,
-) -> Result<(Vec<SegPlan>, usize), String> {
+) -> Result<(Vec<SegPlan>, usize), Diag> {
     let label = |node: usize| {
         patch
             .node(node)
@@ -926,7 +928,7 @@ fn segment(
             break;
         }
         if units.iter().any(|u| u.level > units.len()) {
-            return Err(format!(
+            return Err(diag!(
                 "{} (node {}) is in a signal loop: Pd does not schedule it (DSP loop)",
                 label(units[0].node),
                 units[0].node
@@ -1025,7 +1027,7 @@ fn inner_plan(
     members: &[(usize, Option<UnitClass>, &[Signal])],
     sinks: &[&Signal],
     (float, n): (KernelFloat, usize),
-) -> Result<Option<UnitPlan>, String> {
+) -> Result<Option<UnitPlan>, Diag> {
     if members.is_empty() {
         return Ok(None);
     }
@@ -1077,7 +1079,7 @@ pub(in crate::lower) fn alloc_bufs<'ctx>(
     plan: &UnitPlan,
     n_inputs: usize,
     dl: &mut DelayRt<'ctx>,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     let c = st.ctxp.ok_or_else(|| {
         "a block unit needs the ctx ABI: the render ABI does not carry one".to_string()
     })?;

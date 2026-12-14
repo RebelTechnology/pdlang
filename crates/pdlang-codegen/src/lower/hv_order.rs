@@ -4,6 +4,8 @@ use super::pdparse;
 use super::{DelayPlan, Patch};
 use pdlang_control::control::warn;
 use pdlang_front::compat::OrderRules;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 // ---- hvcc's per-graph signal order for the delay family ----------
 //
@@ -261,7 +263,7 @@ impl<'p> HvGraphs<'p> {
     }
     /// hvcc's verdict for two objects `x`, `y` (node indices, x != y): does `x` run before `y`
     /// in the frame? `Err` where hvcc's order is not proven by the model (refused).
-    pub(super) fn before(&self, x: usize, y: usize) -> Result<bool, String> {
+    pub(super) fn before(&self, x: usize, y: usize) -> Result<bool, Diag> {
         use std::collections::{BTreeSet, HashMap};
         let cx = self.chain(self.canvas_of(x));
         let cy = self.chain(self.canvas_of(y));
@@ -272,7 +274,7 @@ impl<'p> HvGraphs<'p> {
         let a = self.rep(g, x).ok_or("internal: no item for x")?;
         let b = self.rep(g, y).ok_or("internal: no item for y")?;
         if a == b {
-            return Err(format!("internal: nodes {} and {} share an item", x, y));
+            return Err(diag!("internal: nodes {} and {} share an item", x, y));
         }
         // The graph's connections between its items, and the items with an edge leaving the graph
         // that is not a kept signal let (a spliced control outlet: hvcc's leaf is the outlet object,
@@ -381,7 +383,7 @@ impl<'p> HvGraphs<'p> {
             let cl = closure(it);
             let relevant = cl.contains(&a) || cl.contains(&b);
             if ext.contains(&it) && relevant {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` inside the sub-patch sends a message out of it on the path of {}: hvcc's \
                      leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang \
                      does not model",
@@ -411,11 +413,12 @@ impl<'p> HvGraphs<'p> {
                     } else if HV_KEPT_LIB.contains(&nm) || pdparse::is_sig_let(nm) {
                         0
                     } else if relevant {
-                        return Err(format!(
+                        return Err(diag!(
                             "`{}` ends a path through {} inside a signal sub-patch: whether hvcc \
                              keeps it in place or re-adds it at the end of its graph (reduce) is \
                              not modelled",
-                            nm, self.what.path
+                            nm,
+                            self.what.path
                         ));
                     } else {
                         continue;
@@ -429,14 +432,14 @@ impl<'p> HvGraphs<'p> {
         match (first(a), first(b)) {
             (Some(fa), Some(fb)) if fa < fb => Ok(true),
             (Some(fa), Some(fb)) if fa > fb => Ok(false),
-            (Some(_), Some(_)) => Err(format!(
+            (Some(_), Some(_)) => Err(diag!(
                 "`{}` and `{}` ({}) are first reached from the same leaf: their order depends on \
                  hvcc's connection order there, which is not modelled",
                 name(a),
                 name(b),
                 self.what.pair
             )),
-            _ => Err(format!(
+            _ => Err(diag!(
                 "`{}` or `{}` ({}) is reached from no leaf of its graph: hvcc's signal order for it \
                  is not modelled",
                 name(a),
@@ -458,16 +461,11 @@ impl<'p> HvGraphs<'p> {
     /// listed before `s` is a leaf before `s`'s (it places the read first, as a kept leaf does), one listed after `s`
     /// a leaf after it (as a replaced leaf). Any other relevant leaf (a class whose kept / replaced status is not
     /// modelled, an edge leaving `g` that is not a kept signal let) or no leaf at all: `Err` (refused with its cause).
-    pub(super) fn var_read_first(
-        &self,
-        s: usize,
-        r: usize,
-        vars: &[usize],
-    ) -> Result<bool, String> {
+    pub(super) fn var_read_first(&self, s: usize, r: usize, vars: &[usize]) -> Result<bool, Diag> {
         use std::collections::{BTreeSet, HashMap};
         let g = self.canvas_of(s);
         if self.canvas_of(r) != g {
-            return Err("internal: s~ and r~ in different graphs".to_string());
+            return Err("internal: s~ and r~ in different graphs".into());
         }
         let mut preds: HashMap<HvItem, BTreeSet<HvItem>> = HashMap::new();
         let mut has_out: BTreeSet<HvItem> = BTreeSet::new();
@@ -534,7 +532,7 @@ impl<'p> HvGraphs<'p> {
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
             };
             if ext.contains(&it) {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` inside the sub-patch sends a message out of it on the path of a signal `r~`: hvcc's \
                      leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not \
                      model",
@@ -559,7 +557,7 @@ impl<'p> HvGraphs<'p> {
                     kept = true
                 }
                 HvItem::Node(_) => {
-                    return Err(format!(
+                    return Err(diag!(
                         "`{}` ends a path from a signal `r~` inside a signal sub-patch: whether hvcc keeps it in \
                          place or re-adds it at the end of its graph (reduce) is not modelled",
                         nm
@@ -573,7 +571,7 @@ impl<'p> HvGraphs<'p> {
             (false, false) => Err(
                 "a signal `r~` inside a signal sub-patch is reached from no leaf of its graph: hvcc's signal \
                  order for it is not modelled"
-                    .to_string(),
+                    .into(),
             ),
         }
     }
@@ -586,7 +584,7 @@ impl<'p> HvGraphs<'p> {
     /// order) whose parents reach it. A leaf the model does not classify (an object that ends a path from `rd` and is
     /// neither a kept class, a replaced class nor a connected send), or one with an edge leaving the graph that is not a
     /// signal let, is `Err` with its cause. The caller turns the result into the read's kind.
-    pub(super) fn var_reach(&self, rd: usize, sends: &[usize]) -> Result<VarReach, String> {
+    pub(super) fn var_reach(&self, rd: usize, sends: &[usize]) -> Result<VarReach, Diag> {
         use std::collections::{BTreeSet, HashMap};
         let g = self.canvas_of(rd);
         let mut preds: HashMap<HvItem, BTreeSet<HvItem>> = HashMap::new();
@@ -651,7 +649,7 @@ impl<'p> HvGraphs<'p> {
                 HvItem::Graph(c) => format!("sub-canvas {}", c),
             };
             if ext.contains(&it) {
-                return Err(format!(
+                return Err(diag!(
                     "`{}` inside a sub-patch sends a message out of it on the path of a signal receive: hvcc's \
                      leaf there is the sub-patch's `outlet`, whose place in the signal order pdlang does not \
                      model",
@@ -669,7 +667,7 @@ impl<'p> HvGraphs<'p> {
                     out.kept = true
                 }
                 HvItem::Node(_) => {
-                    return Err(format!(
+                    return Err(diag!(
                         "`{}` ends a path from a signal receive in a patch with delay lines: whether hvcc keeps it \
                          in place or re-adds it at the end of its graph (reduce) is not modelled",
                         nm
@@ -701,7 +699,7 @@ pub(super) struct VarReach {
 /// tie rule give, and the patch compiles with one [`warn::UNPROVEN_SIGNAL_ORDER`] warning naming the first such pair
 /// and the order assumed (hvcc accepts the patch; a wrong guess is a one-block shift of a snapshot~'s value against
 /// hvcc). A cycle in the proven pairs, or an internal failure of the model, is refused with its cause.
-pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
+pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
     use std::collections::BTreeSet;
     if patch.compat.rules().order_rules() == OrderRules::Pd {
         return pd_snap_order(patch, nodes);
@@ -717,15 +715,15 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
             let (a, b) = (nodes[i], nodes[j]);
             let first = match hg.before(a, b) {
                 Ok(f) => f,
-                Err(cause) if cause.contains("internal") => {
-                    return Err(format!(
+                Err(cause) if cause.text().contains("internal") => {
+                    return Err(diag!(
                         "control: `snapshot~` (node {}): two run-time-queue snapshot~s (nodes {} and {}) in a \
                          nested patch whose hvcc signal order pdlang cannot prove: {} (hvcc accepts it)",
                         a, a, b, cause
                     ))
                 }
                 Err(cause) => {
-                    unproven.get_or_insert((i, j, cause));
+                    unproven.get_or_insert((i, j, cause.into_text()));
                     continue;
                 }
             };
@@ -747,7 +745,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
         }
     }
     if order.len() != n {
-        return Err(format!(
+        return Err(diag!(
             "control: `snapshot~` (node {}): the run-time-queue snapshot~s of this nested patch have no signal \
              order consistent with hvcc's per-graph order (a cycle in pdlang's model) (hvcc accepts it)",
             nodes[0]
@@ -775,7 +773,7 @@ pub(super) fn hv_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>
 /// plan order, as for a flat patch (a Pd `snapshot~` / `vsnapshot~` outputs when its control inlet is banged, so the
 /// control order decides), except that 2+ `print~`, which post from their DSP routine, take their call slots in Pd's
 /// DSP sort order (`delay::pd_dsp_order_tab`); refused when that order is not modelled.
-fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
+fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, Diag> {
     let mut ord: Vec<usize> = (0..nodes.len()).collect();
     let prints: Vec<usize> = (0..nodes.len())
         .filter(|k| {
@@ -786,7 +784,7 @@ fn pd_snap_order(patch: &Patch, nodes: &[usize]) -> Result<Vec<usize>, String> {
         .collect();
     if prints.len() >= 2 {
         let Some(dsp) = super::delay::pd_dsp_order_tab(patch) else {
-            return Err(format!(
+            return Err(diag!(
                 "print~ (node {}): under -fcompat=libpd or pdlang the blocks of {} `print~` are posted in Pd's DSP \
                  sort order, which pdlang does not model for this patch",
                 nodes[prints[0]],
@@ -817,7 +815,7 @@ pub(super) fn hv_dac_order(
     patch: &Patch,
     adds: &[(usize, usize)],
     channel: usize,
-) -> Result<Vec<(usize, usize)>, String> {
+) -> Result<Vec<(usize, usize)>, Diag> {
     use std::collections::BTreeSet;
     let hg = HvGraphs::dac(patch);
     let n = adds.len();
@@ -827,7 +825,7 @@ pub(super) fn hv_dac_order(
         for j in i + 1..n {
             let (a, b) = (adds[i].0, adds[j].0);
             let first = if a == b {
-                Err(format!(
+                Err(diag!(
                     "`dac~` (node {}) adds inlets {} and {} into one buffer: hvcc keeps one dac~'s adds in a \
                      Python set, whose order is not fixed",
                     a, adds[i].1, adds[j].1
@@ -836,14 +834,16 @@ pub(super) fn hv_dac_order(
                 hg.before(a, b)
             }
             .map_err(|cause| {
-                format!(
-                    "`dac~` (node {}): {} signal connections add into output channel {} and pdlang cannot \
-                     prove hvcc's order of the adds (the sum is not associative): {} (hvcc accepts it)",
-                    adds[0].0,
-                    n,
-                    channel + 1,
-                    cause
-                )
+                cause.map_text(|cause| {
+                    format!(
+                        "`dac~` (node {}): {} signal connections add into output channel {} and pdlang cannot \
+                         prove hvcc's order of the adds (the sum is not associative): {} (hvcc accepts it)",
+                        adds[0].0,
+                        n,
+                        channel + 1,
+                        cause
+                    )
+                })
             })?;
             let (x, y) = if first { (i, j) } else { (j, i) };
             succ[x].push(y);
@@ -863,7 +863,7 @@ pub(super) fn hv_dac_order(
         }
     }
     if order.len() != n {
-        return Err(format!(
+        return Err(diag!(
             "`dac~` (node {}): the dac~s adding into output channel {} have no order consistent with hvcc's \
              per-graph signal order (a cycle in pdlang's model) (hvcc accepts it)",
             adds[0].0,
@@ -883,7 +883,7 @@ pub(super) fn hv_delay_seq(
     plan: &DelayPlan,
     anc: &[std::collections::HashSet<usize>],
     pd_wf: &std::collections::HashMap<usize, bool>,
-) -> Result<Vec<DelOp>, String> {
+) -> Result<Vec<DelOp>, Diag> {
     use std::collections::BTreeSet;
     let hg = HvGraphs::delay(patch);
     let mut ops: Vec<DelOp> = Vec::new();
@@ -964,13 +964,13 @@ pub(super) fn hv_delay_seq(
             return Err(
                 "the delay-line reads and writes of this patch have no order consistent with Pd's DSP sort \
                  and their signal input chains (a cycle): not lowered"
-                    .to_string(),
+                    .into(),
             );
         }
         return Err(
             "the delay-line reads and writes of this patch have no order consistent with \
                     hvcc's schedule and their input chains (a cycle): not lowered"
-                .to_string(),
+                .into(),
         );
     }
     Ok(seq)

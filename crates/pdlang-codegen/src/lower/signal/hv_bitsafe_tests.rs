@@ -23,7 +23,7 @@ fn pp(text: &str, mode: CompatMode) -> Patch {
 }
 
 /// The two dac~ roots of `text` in `mode`, after the front-end passes.
-fn roots(text: &str, mode: CompatMode) -> Result<Vec<Signal>, String> {
+fn roots(text: &str, mode: CompatMode) -> Result<Vec<Signal>, Diag> {
     let p = pp(text, mode);
     let p =
         super::super::build::front_end_passes(&p, &super::super::build::graph_checks, &mut |_| {})?;
@@ -108,7 +108,7 @@ fn bitsafe_refused_in_pd_modes() {
             let e = build_module_from_graph(&ctx, "bs", &pp(&patch_text(name), mode))
                 .err()
                 .unwrap_or_else(|| panic!("{:?} {} lowered", mode, name));
-            assert!(e.contains("bitsafe~"), "{:?} {}: {}", mode, name, e);
+            assert!(e.text().contains("bitsafe~"), "{:?} {}: {}", mode, name, e);
         }
     }
 }

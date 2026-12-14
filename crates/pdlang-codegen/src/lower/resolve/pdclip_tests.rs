@@ -258,7 +258,8 @@ fn a_signal_into_a_bound_keeps_its_refusal() {
             panic!("{:?}: built", mode);
         };
         assert!(
-            e.contains("clip~ (node 1) control inlet 1 is connected (from node 3)"),
+            e.text()
+                .contains("clip~ (node 1) control inlet 1 is connected (from node 3)"),
             "{:?}: {}",
             mode,
             e

@@ -206,7 +206,7 @@ pub(crate) struct HostGuiSource {
     pub(crate) text: String,
     pub(crate) include: Vec<String>,
     /// Why the box table could not be made ([`host_gui_failed`]); [`build`] fails with it.
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Diag>,
 }
 
 thread_local! {
@@ -221,7 +221,7 @@ pub(crate) fn host_gui_source() -> Option<HostGuiSource> {
 }
 
 /// The box table of the `-fhost-gui` lowering on this thread could not be made: [`build`] fails with `why`.
-pub(crate) fn host_gui_failed(why: String) {
+pub(crate) fn host_gui_failed(why: Diag) {
     HOST_GUI_SOURCE.with(|c| {
         if let Some(s) = c.borrow_mut().as_mut() {
             s.error = Some(why);
@@ -239,7 +239,7 @@ impl HostGuiScope {
     }
 
     /// The [`host_gui_failed`] reason of the lowering run in the scope, if any.
-    fn error(&self) -> Option<String> {
+    fn error(&self) -> Option<Diag> {
         HOST_GUI_SOURCE.with(|c| c.borrow_mut().as_mut().and_then(|s| s.error.take()))
     }
 
@@ -531,8 +531,10 @@ fn warn_unused_host_receives(patch: &Patch, names: &[String]) {
 /// lines and refusals have always come in. A refusal is in the mode's words (libpd / pdlang mode: Pd's).
 pub(crate) fn plan_graph(patch: &Patch, set: &BuildSettings) -> Result<GraphPlan, Diag> {
     let front = plan_front(patch, set.abi)?;
-    let ctl = front.run(|| pdlang_control::control::ControlPlan::build(front.ctl_patch()))?;
-    Ok(plan_finish(front, ctl)?)
+    let ctl = front.run(|| {
+        pdlang_control::control::ControlPlan::build(front.ctl_patch()).map_err(Diag::from)
+    })?;
+    plan_finish(front, ctl)
 }
 
 /// Load the patch of `req`, set its seeds and mode, run `check` on it, build the module of
@@ -631,7 +633,7 @@ pub fn build<'ctx, E>(
                                             );
                                         w.into_iter().for_each(warn::emit);
                                         let plan = plan_graph(&patch, &set)?;
-                                        Ok(build_planned_module(ctx, MODULE_NAME, &plan, &set)?)
+                                        build_planned_module(ctx, MODULE_NAME, &plan, &set)
                                     },
                                 )
                             })
@@ -661,7 +663,7 @@ pub fn build<'ctx, E>(
         Err(e) => return Err(Failure::Lower(e, info)),
     };
     if let Some(e) = host_gui_error {
-        return Err(Failure::Lower(e.into(), info));
+        return Err(Failure::Lower(e, info));
     }
     if let Some(names) = req.host_receives {
         warn_unused_host_receives(&patch, names);

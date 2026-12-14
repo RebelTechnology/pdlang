@@ -190,7 +190,7 @@ fn written(more: &str, edges: &str) -> String {
 fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
     let ctx = Context::create();
     let e = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).err();
-    e.unwrap_or_else(|| panic!("lowered: {text}"))
+    e.unwrap_or_else(|| panic!("lowered: {text}")).into_text()
 }
 
 /// Every shape still not built over a table written at run time is refused, its text naming it.

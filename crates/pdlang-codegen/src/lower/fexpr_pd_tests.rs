@@ -73,7 +73,7 @@ fn refusal(p: &Patch) -> String {
     let ctx = Context::create();
     match build_module_from_graph(&ctx, "m", p).map(|_| ()) {
         Ok(_) => panic!("lowers, expected a refusal"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

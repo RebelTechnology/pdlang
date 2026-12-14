@@ -320,7 +320,8 @@ fn hvcc_mode_keeps_refusals() {
         panic!("h07 lowers in hvcc mode")
     };
     assert!(
-        e.contains("control that reads a signal is outside the static loadbang schedule"),
+        e.text()
+            .contains("control that reads a signal is outside the static loadbang schedule"),
         "{}",
         e
     );
@@ -336,7 +337,8 @@ fn hvcc_mode_keeps_refusals() {
         panic!("h08 lowers in hvcc mode")
     };
     assert!(
-        e.contains(pdlang_control::control::SIGCTL_THR_OUT_REFUSAL),
+        e.text()
+            .contains(pdlang_control::control::SIGCTL_THR_OUT_REFUSAL),
         "{}",
         e
     );

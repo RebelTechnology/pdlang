@@ -26,6 +26,8 @@ use pdlang_front::compat::{
     ClassModel, FasterKernel, GraphRules, HostRules, Kernels, OrderRules, RefusalText,
     SignalInletRule, TableModel,
 };
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::rc::Rc;
 
 /// Build the `pdlang_render` module for an arbitrary (in-scope) patch by WALKING
@@ -44,7 +46,7 @@ pub fn build_module_from_graph<'ctx>(
     ctx: &'ctx Context,
     name: &str,
     patch: &Patch,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     build_module_from_graph_seeded(ctx, name, patch, None)
 }
 
@@ -64,7 +66,7 @@ pub fn build_module_from_graph_seeded<'ctx>(
     name: &str,
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     build_graph_module(
         ctx,
         name,
@@ -93,7 +95,7 @@ pub(crate) fn build_module_from_graph_opts<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
     max_sr: u32,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     build_graph_module(ctx, name, patch, settings(Abi::Render, noise_seeds, max_sr))
 }
 
@@ -106,7 +108,7 @@ pub(crate) fn build_ctx_module_from_graph_opts<'ctx>(
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
     max_sr: u32,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     build_graph_module(ctx, name, patch, settings(Abi::Ctx, noise_seeds, max_sr))
 }
 
@@ -129,7 +131,7 @@ pub fn build_ctx_module_from_graph_seeded<'ctx>(
     name: &str,
     patch: &Patch,
     noise_seeds: Option<&[i64]>,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     build_graph_module(
         ctx,
         name,
@@ -207,7 +209,7 @@ fn warn_sent_without_host_input(patch: &Patch, items: &[(usize, String, String)]
 /// as Pd does ([`super::signal::pd_io_channel`]), and an inlet whose channel is below 1 writes nothing (src/d_dac.c
 /// `dac_dsp` skips a channel outside the device's outputs). A channel above 2 is refused in every mode (pdlang
 /// renders stereo). Several inlets may write one channel: each adds into it.
-fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2], String> {
+fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2], Diag> {
     if dac.body.is_empty() {
         // A no-arg dac~ has two inlets (channels [1, 2]); hvcc rejects an edge into a third
         // (its connection is out of range: `list index out of range`).
@@ -216,9 +218,11 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
             .iter()
             .find(|e| e.dst_node == dac.index && e.dst_inlet >= 2)
         {
-            return Err(format!(
+            return Err(diag!(
                 "dac~ (node {}) has 2 inlet(s) but node {} connects to inlet {}",
-                dac.index, e.src_node, e.dst_inlet
+                dac.index,
+                e.src_node,
+                e.dst_inlet
             ));
         }
         return Ok([vec![0], vec![1]]);
@@ -231,10 +235,11 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
         } else {
             let digits = tok.strip_prefix('+').unwrap_or(tok);
             if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(format!(
+                return Err(diag!(
                     "dac~ (node {}) channel argument `{}` is not an integer (hvcc parses it with \
                      int())",
-                    dac.index, tok
+                    dac.index,
+                    tok
                 ));
             }
             digits.parse().unwrap_or(i64::MAX)
@@ -243,9 +248,10 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
             continue;
         }
         if !(1..=2).contains(&c) {
-            return Err(format!(
+            return Err(diag!(
                 "dac~ (node {}) channel {} is outside 1..2: pdlang renders stereo only",
-                dac.index, tok
+                dac.index,
+                tok
             ));
         }
         chan[(c - 1) as usize].push(i);
@@ -255,7 +261,7 @@ fn dac_channel_map(patch: &Patch, dac: &pdparse::Node) -> Result<[Vec<usize>; 2]
         .iter()
         .find(|e| e.dst_node == dac.index && e.dst_inlet >= dac.body.len())
     {
-        return Err(format!(
+        return Err(diag!(
             "dac~ (node {}) has {} inlet(s) but node {} connects to inlet {}",
             dac.index,
             dac.body.len(),
@@ -275,7 +281,7 @@ const DAC_SUM_INLET: usize = 5;
 /// adds into one buffer commute bit for bit (`s2 + (s1 + 0)`), so their order is only decided (`hv_dac_order`, refused when not
 /// proven) for a channel with three or more. A dac~ with nothing connected adds nothing.
 /// libpd / pdlang mode: Pd's order ([`pd_dac_order`]) instead of hvcc's.
-fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize)>; 2], String> {
+fn dac_adds(patch: &Patch, dacs: &[&pdparse::Node]) -> Result<[Vec<(usize, usize)>; 2], Diag> {
     let mut adds: [Vec<(usize, usize)>; 2] = [Vec::new(), Vec::new()];
     for d in dacs {
         let chan = dac_channel_map(patch, d)?;
@@ -311,7 +317,7 @@ fn pd_dac_order(
     patch: &Patch,
     adds: &[(usize, usize)],
     channel: usize,
-) -> Result<Vec<(usize, usize)>, String> {
+) -> Result<Vec<(usize, usize)>, Diag> {
     let refuse = || {
         format!(
             "`dac~` (node {}): {} signal connections add into output channel {} and pdlang does not model Pd's \
@@ -343,12 +349,12 @@ fn pd_dac_order(
 /// [`build_graph_module`], since the run-time queue's diagnosis (`queue_diag`) runs these passes too.
 pub(super) fn front_end_passes(
     patch: &Patch,
-    checks: &dyn Fn(&Patch) -> Result<(), String>,
+    checks: &dyn Fn(&Patch) -> Result<(), Diag>,
     warn: &mut dyn FnMut(Warning),
-) -> Result<Patch, String> {
+) -> Result<Patch, Diag> {
     front_end_passes_checked(patch, checks, warn).map_err(|e| {
         if patch.compat.rules().refusal_text() == RefusalText::PdMode {
-            pdlang_front::pdtree::pd_mode_text(&e)
+            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
         } else {
             e
         }
@@ -358,9 +364,9 @@ pub(super) fn front_end_passes(
 /// [`front_end_passes`] with each refusal in hvcc mode's words.
 fn front_end_passes_checked(
     patch: &Patch,
-    checks: &dyn Fn(&Patch) -> Result<(), String>,
+    checks: &dyn Fn(&Patch) -> Result<(), Diag>,
     warn: &mut dyn FnMut(Warning),
-) -> Result<Patch, String> {
+) -> Result<Patch, Diag> {
     // hvcc's GUI value objects as pd2hv builds them (a GUI whose
     // reading is not proven is left as it was, so its refusal is unchanged).
     // A message into a cyclone bitwise abstraction goes nowhere in hvcc (dropped, with
@@ -434,7 +440,7 @@ fn front_end_passes_checked(
 }
 
 /// The graph walk's checks in [`front_end_passes`] (after `lower_hv_init`, before the message-edge drops).
-pub(super) fn graph_checks(hvi: &Patch) -> Result<(), String> {
+pub(super) fn graph_checks(hvi: &Patch) -> Result<(), Diag> {
     // hvcc's hv2ir rejects a connection into / out of a let a cyclone bitwise
     // abstraction does not have; checked before the message-edge drop.
     pdlang_control::control::check_cyclone_bitwise_lets(hvi)?;
@@ -445,7 +451,7 @@ pub(super) fn graph_checks(hvi: &Patch) -> Result<(), String> {
 }
 
 /// No checks: the queue reports' `checks` for [`front_end_passes`].
-pub(super) fn no_checks(_: &Patch) -> Result<(), String> {
+pub(super) fn no_checks(_: &Patch) -> Result<(), Diag> {
     Ok(())
 }
 
@@ -485,7 +491,7 @@ fn build_graph_module<'ctx>(
     name: &str,
     patch: &Patch,
     set: BuildSettings,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     let plan = crate::compile::plan_graph(patch, &set)?;
     build_planned_module(ctx, name, &plan, &set)
 }
@@ -524,7 +530,7 @@ impl PlanFront {
     }
 
     /// `f` under the build's `-fhost-gui` host options, its refusal in the mode's words.
-    pub(crate) fn run<R>(&self, f: impl FnOnce() -> Result<R, String>) -> Result<R, String> {
+    pub(crate) fn run<R>(&self, f: impl FnOnce() -> Result<R, Diag>) -> Result<R, Diag> {
         with_gui_host(self.host.as_ref(), self.pd, f)
     }
 }
@@ -540,15 +546,15 @@ pub(crate) struct GraphPlan {
 fn with_gui_host<R>(
     host: Option<&HostOpts>,
     pd: bool,
-    f: impl FnOnce() -> Result<R, String>,
-) -> Result<R, String> {
+    f: impl FnOnce() -> Result<R, Diag>,
+) -> Result<R, Diag> {
     let r = match host {
         None => f(),
         Some(o) => pdlang_control::control::with_host_opts(o.clone(), f),
     };
     r.map_err(|e| {
         if pd {
-            pdlang_front::pdtree::pd_mode_text(&e)
+            e.map_text(|t| pdlang_front::pdtree::pd_mode_text(&t))
         } else {
             e
         }
@@ -559,7 +565,7 @@ fn with_gui_host<R>(
 /// checks and its two warnings at the points they always had), the non-finite argument refusal, Pd's "DSP loop
 /// detected" and the tabosc4~ pre-queue refusals, in this order and all before the control plan. The control plan
 /// ([`crate::compile::plan_graph`]) reads [`PlanFront::ctl_patch`]; [`plan_finish`] takes it.
-pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, String> {
+pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, Diag> {
     let pd = patch.compat.rules().host_rules() == HostRules::Pd;
     let abi = match abi {
         Abi::Render => StateAbi::Render,
@@ -604,7 +610,7 @@ pub(crate) fn plan_front(patch: &Patch, abi: Abi) -> Result<PlanFront, String> {
 pub(crate) fn plan_finish(
     front: PlanFront,
     ctl_plan: Option<ControlPlan>,
-) -> Result<GraphPlan, String> {
+) -> Result<GraphPlan, Diag> {
     let srp = front.run(|| bgm_plans(front.ctl_patch(), front.abi, ctl_plan))?;
     Ok(GraphPlan { front, srp })
 }
@@ -618,7 +624,7 @@ pub(crate) fn build_planned_module<'ctx>(
     name: &str,
     plan: &GraphPlan,
     set: &BuildSettings,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     let f = &plan.front;
     f.run(|| {
         let m = build_graph_module_inner(ctx, name, plan, set)?;
@@ -656,7 +662,7 @@ fn build_graph_module_inner<'ctx>(
     name: &str,
     plan: &GraphPlan,
     set: &BuildSettings,
-) -> Result<Module<'ctx>, String> {
+) -> Result<Module<'ctx>, Diag> {
     let f = &plan.front;
     let patch = f.lagged.as_ref().unwrap_or(&f.desugared);
     let (srp, abi, div_scalar) = (&plan.srp, f.abi, &f.div_scalar);
@@ -796,7 +802,7 @@ fn build_graph_module_inner<'ctx>(
             .and_then(|q| q.host_loads.iter().find(|h| h.read.resize))
         {
             let n = patch.node(h.node).expect("the soundfiler node");
-            return Err(format!(
+            return Err(diag!(
                 "control: `soundfiler` (node {}): a host-loaded `read -resize` is built on the ctx ABI only (its \
                  table's points are the host's buffer, a ctx block)",
                 n.index
@@ -971,7 +977,7 @@ fn bgm_dac(patch: &Patch) -> Option<&pdparse::Node> {
 /// Phase 1b: in libpd / pdlang mode every `tabsend~` is checked (eval/tabsig.rs `pd_tabsend`: its table, its readers, its
 /// connections), whether or not a `tabreceive~` reaches it, so each refused shape is named wherever it sits. hvcc mode has
 /// no `tabsend~`: the class check refuses it.
-fn bgm_tabsends(patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
+fn bgm_tabsends(patch: &Patch, srp: &SendRecvPlan) -> Result<(), Diag> {
     if patch.compat.rules().table_model() == TableModel::Hvcc {
         return Ok(());
     }
@@ -992,7 +998,7 @@ fn bgm_tabsends(patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
 }
 
 /// The plan stage's tabosc4~ pre-queue refusals ([`plan_front`]), tried before the control plan.
-fn plan_tabosc(patch: &Patch) -> Result<(), String> {
+fn plan_tabosc(patch: &Patch) -> Result<(), Diag> {
     // A pd-mode `tabosc4~` whose phase inlet takes messages goes to the run-time queue;
     // its own refusals (eval/tabsig.rs `pd_tabosc`: `set`, several names, a sub-patch, a signal into inlet 1, ...;
     // A float frequency over a written table lowers, writer first refused by the writer) are named
@@ -1024,7 +1030,7 @@ fn bgm_plans(
     patch: &Patch,
     abi: StateAbi,
     ctl_plan: Option<ControlPlan>,
-) -> Result<SendRecvPlan, String> {
+) -> Result<SendRecvPlan, Diag> {
     // One warning per receive name with no in-patch sender (the emitted module is unaffected).
     if let Some(c) = &ctl_plan {
         c.warnings.iter().cloned().for_each(warn::emit);
@@ -1100,7 +1106,7 @@ fn bgm_roots(
     mut oscs_order: &mut Vec<(usize, f64)>,
     mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
     mut noises_order: &mut Vec<usize>,
-) -> Result<(Option<Signal>, Option<Signal>), String> {
+) -> Result<(Option<Signal>, Option<Signal>), Diag> {
     // A dac~ inlet with NO connection renders silence, as hvcc's (its output
     // buffer is zeroed and nothing is added). Needed by hvcc's verbatim
     // test-send_receive.pd (dac~ inlet 1 unconnected).
@@ -1146,7 +1152,7 @@ fn bgm_roots(
                 .iter()
                 .any(|e| dacs.iter().any(|d| d.index == e.dst_node));
         if sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
-            return Err(format!(
+            return Err(diag!(
                 "no `dac~` of the patch (nodes {}) has a connected inlet",
                 dacs.iter()
                     .map(|d| d.index.to_string())
@@ -1204,7 +1210,7 @@ fn bgm_roots(
         let writes_nothing = patch.compat.rules().graph_rules() == GraphRules::Pd
             && patch.edges.iter().any(|e| e.dst_node == dac_index);
         if dac.is_some() && sig_l.is_none() && sig_r.is_none() && !has_print && !writes_nothing {
-            return Err(format!("dac~ (node {}) has no connected inlet", dac_index));
+            return Err(diag!("dac~ (node {}) has no connected inlet", dac_index));
         }
         (sig_l, sig_r)
     };
@@ -1260,7 +1266,7 @@ fn root_tabsend_store(
     srp: &SendRecvPlan,
     n: &pdparse::Node,
     input: Signal,
-) -> Result<Signal, String> {
+) -> Result<Signal, Diag> {
     if !root_tabsend_stores(patch, srp).contains(&n.index) {
         return Ok(input);
     }
@@ -1293,7 +1299,7 @@ fn bgm_feedback(
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
-) -> Result<BgmFb, String> {
+) -> Result<BgmFb, Diag> {
     let mut fb = BgmFb {
         var_inputs: Vec::new(),
         blk_inputs: Vec::new(),
@@ -1323,7 +1329,7 @@ fn bgm_feedback_close(
     mut oscs_order: &mut Vec<(usize, f64)>,
     mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
     mut noises_order: &mut Vec<usize>,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     // The input of every interned one-sample var's s~ (resolved AFTER the dac~
     // trees, so prior patches' slot order is unchanged; resolving a var input
     // may intern further vars, hence the index loop).
@@ -1554,7 +1560,7 @@ pub(super) fn bgm_sc_input(
     oscs_order: &mut Vec<(usize, f64)>,
     lops_order: &mut Vec<(usize, f32, FilterKind)>,
     noises_order: &mut Vec<usize>,
-) -> Result<Option<Signal>, String> {
+) -> Result<Option<Signal>, Diag> {
     let node = match node {
         Some(n) => n,
         None => return Ok(None),
@@ -1581,7 +1587,7 @@ pub(super) fn bgm_sc_input(
                 patch.compat.rules().order_rules() == OrderRules::Hvcc
                     && srp.inlet_order.dropped.contains(&patch.edges[i].src_node)
             }) {
-                return Err(format!(
+                return Err(diag!(
                         "control: node {} inlet 0 has {} signal connections and one comes from `*~ 0` (node {}), which hvcc \
                          deletes with its connections: that fan-in is not verified",
                         node,
@@ -1643,7 +1649,7 @@ pub(super) fn bgm_sc_input(
             noises_order,
             &srp,
         )?)),
-        _ => Err(format!(
+        _ => Err(diag!(
             "control: node {} inlet 0 has {} signal connections: a signal fan-in into a \
                  signal -> control object is not verified (Pd sums the signals into its inlet; pdlang lowers \
                  this object from one signal connection only)",
@@ -1662,7 +1668,7 @@ fn bgm_sigctl(
     mut oscs_order: &mut Vec<(usize, f64)>,
     mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
     mut noises_order: &mut Vec<usize>,
-) -> Result<(BgmSc, Vec<usize>), String> {
+) -> Result<(BgmSc, Vec<usize>), Diag> {
     let sc_input = |node: Option<usize>,
                     fanin: bool,
                     oscs_order: &mut Vec<(usize, f64)>,
@@ -1691,7 +1697,7 @@ fn bgm_sigctl(
         {
             if super::switch::switched_sigctl(patch, n).is_some() {
                 let nn = patch.node(n).expect("signal -> control node");
-                return Err(format!(
+                return Err(diag!(
                     "control: `{}` (node {}): `{}` {}",
                     nn.name,
                     n,
@@ -1793,7 +1799,7 @@ fn bgm_sigctl(
             .unwrap_or_default();
         if prints.len() >= 2 {
             let Some(dsp) = super::delay::pd_dsp_order_tab(patch) else {
-                return Err(format!(
+                return Err(diag!(
                     "print~ (node {}): under -fcompat=libpd or pdlang the blocks of {} `print~` are posted in Pd's DSP \
                      sort order, which pdlang does not model for this patch",
                     qsnap_nodes[prints[0]],
@@ -1865,7 +1871,7 @@ fn bgm_pd_sigctl_order(
     patch: &Patch,
     srp: &SendRecvPlan,
     qthr_nodes: &[usize],
-) -> Result<Vec<super::abi::SigCtl>, String> {
+) -> Result<Vec<super::abi::SigCtl>, Diag> {
     // The pd-mode per-sample order of the env~ / threshold~ kernels (Pd's DSP order where modelled).
     use super::abi::SigCtl;
     let envn: Vec<usize> = srp
@@ -1914,7 +1920,7 @@ fn bgm_pd_sigctl_order(
                 v.sort_by_key(|x| pos(x.1));
             }
             None if !tpdn.is_empty() && v.len() > 1 => {
-                return Err(format!(
+                return Err(diag!(
                         "tabplay~ (node {}): under -fcompat=libpd or pdlang its done outlet's clock is ordered by Pd's \
                          DSP sort order among the patch's {} signal -> control clocks (env~ / threshold~ / tabplay~), \
                          which pdlang does not model for this patch",
@@ -1923,7 +1929,7 @@ fn bgm_pd_sigctl_order(
                     ));
             }
             None if !bgn.is_empty() && v.len() > 1 => {
-                return Err(format!(
+                return Err(diag!(
                     "bang~ (node {}): under -fcompat=libpd or pdlang its clock is ordered by Pd's DSP sort order \
                      among the patch's {} signal -> control clocks (env~ / threshold~ / tabplay~ / bang~), which \
                      pdlang does not model for this patch",
@@ -1947,7 +1953,7 @@ fn bgm_tabs(
     mut oscs_order: &mut Vec<(usize, f64)>,
     mut lops_order: &mut Vec<(usize, f32, FilterKind)>,
     mut noises_order: &mut Vec<usize>,
-) -> Result<BgmTabs, String> {
+) -> Result<BgmTabs, Diag> {
     let sc_input = |node: Option<usize>,
                     fanin: bool,
                     oscs_order: &mut Vec<(usize, f64)>,
@@ -2154,7 +2160,7 @@ fn bgm_tabs(
             // writer is emitted there too may be read before that write (refused: the two writes are not ordered).
             if early {
                 if let Some(r) = written.iter().find(|r| input.find(node_key(**r)).is_some()) {
-                    return Err(format!(
+                    return Err(diag!(
                         "`tabwrite~` (node {}): {}: its input reads a table (reader node {}) whose writer also runs \
                          before its readers (two such writers are not ordered)",
                         n.index,
@@ -2223,7 +2229,7 @@ fn bgm_fma(
     sc: BgmSc,
     pd_sigctl_order: Vec<super::abi::SigCtl>,
     tabs: BgmTabs,
-) -> Result<(BgmSigs, BgmDel), String> {
+) -> Result<(BgmSigs, BgmDel), Diag> {
     let max_sr = set.max_sr;
     let BgmFb {
         var_inputs,
@@ -2281,43 +2287,43 @@ fn bgm_fma(
     let sig_snap = sig_snap
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
-        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+        .collect::<Result<Vec<Option<Signal>>, Diag>>()?;
     let sig_thr = sig_thr.map(|s| fma_plan.apply(s)).transpose()?;
     let sig_env = sig_env
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
-        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+        .collect::<Result<Vec<Option<Signal>>, Diag>>()?;
     let sig_qsnap = sig_qsnap
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
-        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+        .collect::<Result<Vec<Option<Signal>>, Diag>>()?;
     let sig_qthr = sig_qthr
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
-        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+        .collect::<Result<Vec<Option<Signal>>, Diag>>()?;
     let var_inputs = var_inputs
         .into_iter()
         .map(|s| fma_plan.apply(s))
-        .collect::<Result<Vec<Signal>, String>>()?;
+        .collect::<Result<Vec<Signal>, Diag>>()?;
     let blk_inputs = blk_inputs
         .into_iter()
         .map(|s| fma_plan.apply(s))
-        .collect::<Result<Vec<Signal>, String>>()?;
+        .collect::<Result<Vec<Signal>, Diag>>()?;
     let unit_inputs = unit_inputs
         .into_iter()
         .map(|ins| {
             ins.into_iter()
                 .map(|s| fma_plan.apply(s))
-                .collect::<Result<Vec<Signal>, String>>()
+                .collect::<Result<Vec<Signal>, Diag>>()
         })
-        .collect::<Result<Vec<Vec<Signal>>, String>>()?;
+        .collect::<Result<Vec<Vec<Signal>>, Diag>>()?;
     let tab_ws = tab_ws
         .into_iter()
         .map(|mut t| {
             t.input = fma_plan.apply(t.input)?;
             Ok(t)
         })
-        .collect::<Result<Vec<TabW>, String>>()?;
+        .collect::<Result<Vec<TabW>, Diag>>()?;
     // Each resolved pd-mode `tabplay~`'s (node, state slot), its queue command applied at the
     // start of each sample (abi.rs `emit_block_loop`). Each resolved pd-mode
     // `tabosc4~`'s too (its queue phase, applied at a tick start).
@@ -2330,7 +2336,7 @@ fn bgm_fma(
     let del_inputs = del_inputs
         .into_iter()
         .map(|s| s.map(|s| fma_plan.apply(s)).transpose())
-        .collect::<Result<Vec<Option<Signal>>, String>>()?;
+        .collect::<Result<Vec<Option<Signal>>, Diag>>()?;
     // Compile-time capacity per used table at `max_sr`.
     let del_caps: Vec<u32> = del_tables
         .iter()
@@ -2343,16 +2349,20 @@ fn bgm_fma(
                 None => delay_size_at(max_sr, tb.wms),
             };
             if cap > DELAY_MAX_CAP as u64 {
-                Err(format!(
+                Err(diag!(
                     "delwrite~ (node {}) `{}` needs {} samples at the max sample rate {} Hz: \
                      more than the {} supported",
-                    tb.writer, tb.name, cap, max_sr, DELAY_MAX_CAP
+                    tb.writer,
+                    tb.name,
+                    cap,
+                    max_sr,
+                    DELAY_MAX_CAP
                 ))
             } else {
                 Ok(cap as u32)
             }
         })
-        .collect::<Result<Vec<u32>, String>>()?;
+        .collect::<Result<Vec<u32>, Diag>>()?;
     // The `tabsend~` rings (interned in `blk_sends` while the receivers resolved): where each receiver's point is seeded
     // from and what each ring holds at load.
     let ring_of = |sender: usize| blk_sends.iter().position(|x| *x == sender);
@@ -2421,7 +2431,7 @@ fn bgm_noise_inits(
     patch: &Patch,
     set: &BuildSettings,
     noises_order: &[usize],
-) -> Result<(bool, Vec<i32>), String> {
+) -> Result<(bool, Vec<i32>), Diag> {
     let noise_seeds = set.noise_seeds;
     // Per-noise~ init state from its seed (file-order rank among ALL noise~).
     let mut all_noise: Vec<usize> = patch
@@ -2447,7 +2457,7 @@ fn bgm_noise_inits(
     // first noise~ objects; the rest take the default below.
     if let Some(seeds) = noise_seeds {
         if seeds.len() > all_noise.len() {
-            return Err(format!(
+            return Err(diag!(
                 "patch has {} noise~ object(s) but {} noise seed(s) were supplied",
                 all_noise.len(),
                 seeds.len()
@@ -2567,7 +2577,7 @@ fn bgm_osc_steps<'ctx>(
     patch: &Patch,
     set: &BuildSettings,
     oscs_order: &[(usize, f64)],
-) -> Result<BgmOscSteps<'ctx>, String> {
+) -> Result<BgmOscSteps<'ctx>, Diag> {
     let max_sr = set.max_sr;
     let BgmIr {
         ctx,
@@ -4097,7 +4107,7 @@ fn bgm_state_slots<'ctx>(
     noise_inits: &[i32],
     noise_meth: &[bool],
     var_sends: &[usize],
-) -> Result<(Vec<PointerValue<'ctx>>, Vec<PointerValue<'ctx>>), String> {
+) -> Result<(Vec<PointerValue<'ctx>>, Vec<PointerValue<'ctx>>), Diag> {
     let BgmIr {
         ctx,
         module,
@@ -4749,7 +4759,7 @@ fn bgm_queue_cells<'ctx>(
 
 /// Phase 16: the ctx ABI's control tables (hvcc's construction contents), after every other slot.
 #[allow(clippy::needless_borrow)]
-fn bgm_ctl_tables(ir: BgmIr<'_, '_>, patch: &Patch, srp: &SendRecvPlan) -> Result<(), String> {
+fn bgm_ctl_tables(ir: BgmIr<'_, '_>, patch: &Patch, srp: &SendRecvPlan) -> Result<(), Diag> {
     let BgmIr {
         ctx,
         module,
@@ -4818,7 +4828,7 @@ fn bgm_units<'ctx>(
     abi: StateAbi,
     sigs: &mut BgmSigs,
     del_rt: &mut DelayRt<'ctx>,
-) -> Result<(), String> {
+) -> Result<(), Diag> {
     // The `tabwrite~` boxes Pd runs before every reader of their table: their inputs and stores are a segment of a cut
     // tick before the last (segment 0, or the one after the deepest unit the input reads: `unit::build_plan`), also in a
     // patch with no unit.
@@ -4851,7 +4861,7 @@ fn bgm_units<'ctx>(
         .collect();
     for &(w, r) in &early_readers {
         if early.iter().any(|(_, s)| s.find(node_key(r)).is_some()) {
-            return Err(format!(
+            return Err(diag!(
                 "`tabwrite~` (node {}): the signal it records reads the table (reader node {}) of an early writer, which a \
                  cut tick would evaluate before the writer's stores",
                 w, r
@@ -5054,7 +5064,7 @@ fn bgm_units<'ctx>(
                     .any(|(s, _)| s.memo_key() == node_key(p))
             })
         }) {
-            return Err(format!(
+            return Err(diag!(
                 "`tabplay~` (node {}) has its done outlet connected and its signal is read before the tick's last \
                  segment (by a block unit's input or an early `tabwrite~`), which steps it through the tick before the \
                  done test there: not built",
@@ -5091,7 +5101,7 @@ fn bgm_units<'ctx>(
             .iter()
             .find(|(_, r)| input.find(node_key(*r)).is_some())
         {
-            return Err(format!(
+            return Err(diag!(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  feeds a delay line a cut tick writes in its first segment, before the writer's stores: not built",
                 w, r
@@ -5116,7 +5126,7 @@ fn bgm_units<'ctx>(
             .iter()
             .any(|seg| seg.feeds.iter().any(|(_, s)| s.find(node_key(r)).is_some()))
         {
-            return Err(format!(
+            return Err(diag!(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  feeds a block unit, which a cut tick evaluates before the writer's stores: not built",
                 w, r
@@ -5131,7 +5141,7 @@ fn bgm_units<'ctx>(
                     super::unit::region::canvas_of(*u),
                 )
         }) {
-            return Err(format!(
+            return Err(diag!(
                 "`tabwrite~` (node {}) runs before the readers of its table in Pd's DSP order, and its reader (node {}) \
                  is in the region of `block~` (node {}), which a cut tick runs before the writer's stores: not built",
                 w, r, u

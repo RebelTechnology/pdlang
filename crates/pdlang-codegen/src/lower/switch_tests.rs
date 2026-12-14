@@ -3,6 +3,7 @@
 //! outputs zeros and does not advance; a float switches it at a tick start; every shape pdlang does not build is refused
 //! with its own text naming `switch~`; hvcc mode keeps its refusal.
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 const PD_MODES: [CompatMode; 2] = [CompatMode::Libpd, CompatMode::Pdlang];
@@ -13,7 +14,7 @@ fn patch(text: &str, mode: CompatMode) -> pdlang_front::pdparse::Patch {
     p
 }
 
-fn lower(text: &str, mode: CompatMode) -> Result<(), String> {
+fn lower(text: &str, mode: CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &patch(text, mode), None).map(|m| {
         m.verify().expect("verifies");
@@ -103,7 +104,9 @@ fn a_float_turns_it_on_at_a_tick_start_and_its_phasor_starts_from_zero() {
 fn hvcc_mode_keeps_its_refusal() {
     let e = lower(ROOT, CompatMode::Hvcc).expect_err("refused");
     assert!(
-        e.contains("class `switch~` is not lowered by pdlang") && e.contains("hvcc rejects it too"),
+        e.text()
+            .contains("class `switch~` is not lowered by pdlang")
+            && e.text().contains("hvcc rejects it too"),
         "{}",
         e
     );
@@ -131,13 +134,17 @@ fn refused(args: &str, body: &str, conns: &str) -> String {
     let mut out = None;
     for mode in PD_MODES {
         let e = lower(&t, mode).expect_err("refused");
-        assert!(e.contains("`switch~`") || e.contains("switch~"), "{}", e);
+        assert!(
+            e.text().contains("`switch~`") || e.text().contains("switch~"),
+            "{}",
+            e
+        );
         if let Some(o) = &out {
             assert_eq!(o, &e, "the same text in both pd modes");
         }
         out = Some(e);
     }
-    out.unwrap()
+    out.unwrap().into_text()
 }
 
 #[test]
@@ -224,7 +231,7 @@ fn a_bang_source_into_a_stateful_canvas_is_refused() {
              #X restore 20 60 pd sw;\n#X obj 20 100 dac~;\n#X obj 200 20 r pin;\n#X connect 0 0 1 0;\n#X connect 2 0 0 0;\n";
     for mode in PD_MODES {
         let e = lower(t, mode).expect_err("refused");
-        assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
+        assert!(e.text().contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
     }
     // ... and accepted through [f] (floats only), or into a canvas with no state.
     let f = t
@@ -246,7 +253,7 @@ fn a_bang_source_into_a_stateful_canvas_is_refused() {
     let c = t.replace("osc~ 100", "clip~ 0.2 0.8");
     for mode in PD_MODES {
         let e = lower(&l, mode).expect_err("a filter is state");
-        assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
+        assert!(e.text().contains(switch::SWITCH_BANG_REFUSAL), "{}", e);
         lower(&c, mode).expect("clip~ is stateless");
     }
 }
@@ -276,7 +283,7 @@ fn a_pipe_float_outlet_into_a_stateful_canvas_is_accepted() {
         for mode in PD_MODES {
             let e = lower(&case(args, o), mode).expect_err("the queue's pipe refusal");
             assert!(
-                !e.contains(switch::SWITCH_BANG_REFUSAL),
+                !e.text().contains(switch::SWITCH_BANG_REFUSAL),
                 "[pipe {}] outlet {}: {}",
                 args,
                 o,
@@ -288,7 +295,7 @@ fn a_pipe_float_outlet_into_a_stateful_canvas_is_accepted() {
         for mode in PD_MODES {
             let e = lower(&case(args, o), mode).expect_err("refused");
             assert!(
-                e.contains(switch::SWITCH_BANG_REFUSAL),
+                e.text().contains(switch::SWITCH_BANG_REFUSAL),
                 "[pipe {}] outlet {}: {}",
                 args,
                 o,
@@ -386,7 +393,7 @@ fn a_message_into_a_filter_inside_is_accepted() {
     let o = t.replace("lop~ 300", "osc~ 300");
     for mode in PD_MODES {
         let e = switch::lower_switches(&patch(&o, mode)).expect_err("refused");
-        assert!(e.contains(switch::SWITCH_MSG_REFUSAL), "{}", e);
+        assert!(e.text().contains(switch::SWITCH_MSG_REFUSAL), "{}", e);
     }
 }
 
@@ -505,8 +512,12 @@ fn a_delay_line_inside_read_from_outside_is_refused() {
     for mode in PD_MODES {
         let t = del_patch(DEL_SUB, DEL_CONNS, root, true);
         let e = lower(&t, mode).expect_err("refused");
-        assert!(e.contains(switch::SWITCH_DELREAD_OUT_REFUSAL), "{}", e);
-        assert!(e.contains("`delread~` (node 5)"), "{}", e);
+        assert!(
+            e.text().contains(switch::SWITCH_DELREAD_OUT_REFUSAL),
+            "{}",
+            e
+        );
+        assert!(e.text().contains("`delread~` (node 5)"), "{}", e);
     }
 }
 
@@ -516,7 +527,8 @@ fn a_root_canvas_delwrite_keeps_its_refusal() {
     for mode in PD_MODES {
         let e = lower(&t, mode).expect_err("refused");
         assert!(
-            e.contains(&format!("`delwrite~` {}", switch::SWITCH_DELWRITE_REFUSAL)),
+            e.text()
+                .contains(&format!("`delwrite~` {}", switch::SWITCH_DELWRITE_REFUSAL)),
             "{}",
             e
         );
@@ -636,7 +648,12 @@ fn a_reader_inside_of_a_switched_writer_is_refused() {
     );
     for mode in PD_MODES {
         let e = lower(&t, mode).expect_err("refused");
-        assert!(e.contains(switch::SWITCH_READ_REFUSAL), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains(switch::SWITCH_READ_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }
 
@@ -693,7 +710,12 @@ fn a_message_into_a_tabosc4_inside_is_refused() {
     );
     for mode in PD_MODES {
         let e = lower(&t, mode).expect_err("refused");
-        assert!(e.contains(switch::SWITCH_MSG_REFUSAL), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains(switch::SWITCH_MSG_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }
 
@@ -936,7 +958,12 @@ fn a_bang_source_into_a_canvas_holding_a_signal_to_control_object_is_refused() {
         );
         for mode in PD_MODES {
             let e = lower(&t, mode).expect_err("refused");
-            assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{}: {}", c, e);
+            assert!(
+                e.text().contains(switch::SWITCH_BANG_REFUSAL),
+                "{}: {}",
+                c,
+                e
+            );
         }
     }
 }
@@ -1102,7 +1129,8 @@ fn a_c_external_inside_sharing_its_input_or_on_the_root_canvas_is_refused() {
     for mode in PD_MODES {
         let e = lower(&shared, mode).expect_err("shared");
         assert!(
-            e.contains(&format!("`phasor~` {}", switch::SWITCH_UNIT_SHARE_REFUSAL)),
+            e.text()
+                .contains(&format!("`phasor~` {}", switch::SWITCH_UNIT_SHARE_REFUSAL)),
             "{:?}: {}",
             mode,
             e
@@ -1110,12 +1138,18 @@ fn a_c_external_inside_sharing_its_input_or_on_the_root_canvas_is_refused() {
         lower(&inlet, mode).unwrap_or_else(|e| panic!("{:?} inlet~: {}", mode, e));
         let e = lower(root, mode).expect_err("root");
         assert!(
-            e.contains(&format!("`lrshift~` {}", switch::SWITCH_CLASS_REFUSAL)),
+            e.text()
+                .contains(&format!("`lrshift~` {}", switch::SWITCH_CLASS_REFUSAL)),
             "{:?}: {}",
             mode,
             e
         );
         let e = lower(&bang, mode).expect_err("bang");
-        assert!(e.contains(switch::SWITCH_BANG_REFUSAL), "{:?}: {}", mode, e);
+        assert!(
+            e.text().contains(switch::SWITCH_BANG_REFUSAL),
+            "{:?}: {}",
+            mode,
+            e
+        );
     }
 }

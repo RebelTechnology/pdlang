@@ -3,6 +3,7 @@
 use super::super::*;
 use inkwell::targets::{InitializationConfig, Target};
 use inkwell::OptimizationLevel;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 pub(super) const SR: f64 = 48000.0;
@@ -12,7 +13,7 @@ pub(super) fn module<'c>(
     ctx: &'c Context,
     text: &str,
     mode: CompatMode,
-) -> Result<Module<'c>, String> {
+) -> Result<Module<'c>, Diag> {
     let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = mode;
     build_ctx_module_from_graph_opts(ctx, "t", &patch, None, DEFAULT_MAX_SR)
@@ -258,8 +259,9 @@ fn a_signal_loop_is_refused_by_name() {
         let ctx = Context::create();
         let e = module(&ctx, &true_cycle(false), mode).expect_err("refused");
         assert!(
-            e.contains("is in a signal loop: Pd does not schedule it (DSP loop)")
-                && (e.starts_with("+~ (node 1)") || e.starts_with("*~ (node 2)")),
+            e.text()
+                .contains("is in a signal loop: Pd does not schedule it (DSP loop)")
+                && (e.text().starts_with("+~ (node 1)") || e.text().starts_with("*~ (node 2)")),
             "{:?}: {}",
             mode,
             e
@@ -271,7 +273,7 @@ fn a_signal_loop_is_refused_by_name() {
         let ctx = Context::create();
         let e = module(&ctx, &true_cycle(true), mode).expect_err("refused");
         assert_eq!(
-            e,
+            e.text(),
             format!(
                 "{} (node 4) is in a signal loop: Pd does not schedule it (DSP loop)",
                 UNIT
@@ -286,7 +288,9 @@ fn ir_refusal_render(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
     let mut patch = pdparse::parse_patch(text).expect("parses");
     patch.compat = mode;
-    build_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR).expect_err("refused")
+    build_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR)
+        .expect_err("refused")
+        .into_text()
 }
 
 #[test]
@@ -364,7 +368,7 @@ fn a_call_that_is_not_a_whole_tick_renders_the_whole_ticks_samples() {
 fn a_unit_is_refused_in_hvcc_mode_and_the_render_abi() {
     let ctx = Context::create();
     let e = module(&ctx, &osc_chain(1, false), CompatMode::Hvcc).expect_err("refused");
-    assert!(e.contains(UNIT), "{}", e);
+    assert!(e.text().contains(UNIT), "{}", e);
     let e = ir_refusal_render(&osc_chain(1, false), CompatMode::Libpd);
     assert!(
         e.contains("render ABI") && e.contains("block unit"),

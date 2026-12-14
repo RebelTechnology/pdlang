@@ -3,6 +3,7 @@
 
 use super::*;
 use inkwell::context::Context;
+use pdlang_front::diag::Diag;
 
 /// A patch of `objs` (one per line, index = line number) and `conns` as `(src, outlet, dst, inlet)`.
 fn pd(objs: &[&str], conns: &[(usize, usize, usize, usize)]) -> String {
@@ -27,7 +28,7 @@ fn load(rel: &str) -> Patch {
     pdparse::hvcc_mode(pdlang_front::pdtree::load_patch_file(&path, &text).expect("loads"))
 }
 
-fn srp_of(text: &str) -> Result<SendRecvPlan, String> {
+fn srp_of(text: &str) -> Result<SendRecvPlan, Diag> {
     let p = pdparse::hvcc_mode(pdparse::parse_patch(text).map_err(|e| e.to_string())?);
     SendRecvPlan::build(&p)
 }
@@ -334,8 +335,9 @@ fn cascade_with_sends() {
         Err(e) => e,
     };
     assert!(
-        e.contains("its input chain holds the delay-line object")
-            && e.ends_with(
+        e.text()
+            .contains("its input chain holds the delay-line object")
+            && e.text().ends_with(
                 "the order of that read against the signal send's var read is not modelled"
             ),
         "{}",

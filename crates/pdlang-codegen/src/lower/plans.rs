@@ -7,6 +7,8 @@ use super::{
     adc_channels, sendrecv_class, sendrecv_ns, ControlPlan, DelayPlan, GateSpec, Patch, Signal,
 };
 use pdlang_front::compat::OrderRules;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 use std::rc::Rc;
 
 /// The right operand of a signal binop (`*~` or `+~`): a scalar creation-arg,
@@ -740,13 +742,13 @@ impl FmaPlan {
 
     /// Rewrite the resolved tree `sig` (see [`FmaPlan::strip`] and the fused adds above). A sub-tree shared by several
     /// consumers is rewritten once and stays shared in the result.
-    pub(super) fn apply(&self, sig: Signal) -> Result<Signal, String> {
+    pub(super) fn apply(&self, sig: Signal) -> Result<Signal, Diag> {
         self.apply_in(sig, &self.memo)
     }
 
     /// [`FmaPlan::apply`] of a shared operand, memoised by its address: the memo keeps the input alive, so no other
     /// operand can take its address while the rewrite runs.
-    fn apply_rc(&self, s: Rc<Signal>, memo: &ApplyMemo) -> Result<Rc<Signal>, String> {
+    fn apply_rc(&self, s: Rc<Signal>, memo: &ApplyMemo) -> Result<Rc<Signal>, Diag> {
         let p = Rc::as_ptr(&s);
         if let Some((_, r)) = memo.borrow().get(&p) {
             return Ok(r.clone());
@@ -756,21 +758,21 @@ impl FmaPlan {
         Ok(r)
     }
 
-    fn apply_br(&self, r: BinRight, memo: &ApplyMemo) -> Result<BinRight, String> {
+    fn apply_br(&self, r: BinRight, memo: &ApplyMemo) -> Result<BinRight, Diag> {
         Ok(match r {
             BinRight::Scalar(k) => BinRight::Scalar(k),
             BinRight::Signal(s) => BinRight::Signal(self.apply_rc(s, memo)?),
         })
     }
 
-    fn apply_in(&self, sig: Signal, memo: &ApplyMemo) -> Result<Signal, String> {
+    fn apply_in(&self, sig: Signal, memo: &ApplyMemo) -> Result<Signal, Diag> {
         let sig = self.strip(sig);
         let bx = |s: Rc<Signal>| self.apply_rc(s, memo);
         let br = |r: BinRight| self.apply_br(r, memo);
         Ok(match sig {
             Signal::Mul(ni, l, r) => {
                 if let Some(msg) = ni.as_node().and_then(|n| self.errors.get(&n)) {
-                    return Err(msg.clone());
+                    return Err(msg.clone().into());
                 }
                 Signal::Mul(ni, bx(l)?, br(r)?)
             }
@@ -785,28 +787,29 @@ impl FmaPlan {
                         }
                         scalar => scalar,
                     };
-                    let (a, b, c) = match (l, r) {
-                        (Signal::Mul(mi, a, b), c) if mi == node_key(m) => (a, b, c),
-                        (l, BinRight::Signal(rs)) => match Rc::unwrap_or_clone(rs) {
-                            Signal::Mul(mi, a, b) if mi == node_key(m) => {
-                                (a, b, BinRight::Signal(Rc::new(l)))
-                            }
-                            _ => {
-                                return Err(format!(
+                    let (a, b, c) =
+                        match (l, r) {
+                            (Signal::Mul(mi, a, b), c) if mi == node_key(m) => (a, b, c),
+                            (l, BinRight::Signal(rs)) => match Rc::unwrap_or_clone(rs) {
+                                Signal::Mul(mi, a, b) if mi == node_key(m) => {
+                                    (a, b, BinRight::Signal(Rc::new(l)))
+                                }
+                                _ => {
+                                    return Err(diag!(
                                     "internal: fma plan fuses *~ (node {}) into add {} but the \
                                      tree does not have it as an operand",
                                     m, key
                                 ))
-                            }
-                        },
-                        _ => {
-                            return Err(format!(
+                                }
+                            },
+                            _ => {
+                                return Err(diag!(
                                 "internal: fma plan fuses *~ (node {}) into add {} but the tree \
                                  does not have it as an operand",
                                 m, key
                             ))
-                        }
-                    };
+                            }
+                        };
                     Signal::Fma(key, bx(a)?, br(b)?, br(c)?)
                 }
             },
@@ -852,14 +855,14 @@ impl FmaPlan {
                 outlet,
                 ins.into_iter()
                     .map(|s| s.map(|s| self.apply_in(s, memo)).transpose())
-                    .collect::<Result<Vec<_>, String>>()?,
+                    .collect::<Result<Vec<_>, Diag>>()?,
             ),
             Signal::Expr(key, e, ins, sem) => Signal::Expr(
                 key,
                 e,
                 ins.into_iter()
                     .map(|s| self.apply_in(s, memo))
-                    .collect::<Result<Vec<_>, String>>()?,
+                    .collect::<Result<Vec<_>, Diag>>()?,
                 sem,
             ),
             Signal::Fexpr(key, ni, k, outlet, b, ins) => Signal::Fexpr(
@@ -870,7 +873,7 @@ impl FmaPlan {
                 b,
                 ins.into_iter()
                     .map(|s| self.apply_in(s, memo))
-                    .collect::<Result<Vec<_>, String>>()?,
+                    .collect::<Result<Vec<_>, Diag>>()?,
             ),
             Signal::TabRead(ni, t, x, o) => Signal::TabRead(ni, t, bx(x)?, o.map(bx).transpose()?),
             Signal::TabOsc(ni, s, t, f) => Signal::TabOsc(ni, s, t, bx(f)?),
@@ -888,12 +891,12 @@ impl FmaPlan {
                             .exits
                             .into_iter()
                             .map(|(k, s)| Ok((k, self.apply_in(s, memo)?)))
-                            .collect::<Result<_, String>>()?,
+                            .collect::<Result<_, Diag>>()?,
                         inputs: g
                             .inputs
                             .into_iter()
                             .map(|s| self.apply_in(s, memo))
-                            .collect::<Result<_, String>>()?,
+                            .collect::<Result<_, Diag>>()?,
                     }),
                 )
             }

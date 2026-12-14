@@ -351,7 +351,7 @@ fn order_model_across_canvases_and_refusals() {
     p.outlet_ranks.clear();
     let e = pd_writer_first(&p, w, r).expect_err("ambiguous");
     assert!(
-        e.contains("outlets") && e.contains("pdlang does not know their order"),
+        e.text().contains("outlets") && e.text().contains("pdlang does not know their order"),
         "{}",
         e
     );

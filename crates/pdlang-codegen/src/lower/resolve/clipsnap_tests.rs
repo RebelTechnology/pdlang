@@ -6,6 +6,7 @@
 
 use crate::lower::*;
 use inkwell::context::Context;
+use pdlang_front::diag::Diag;
 use pdlang_front::pdparse::CompatMode;
 
 /// `loadbang -> metro 50 -> [t b b]`, its right outlet banging `snapshot~ -> print X`; `osc~ 330 -> clip~ 0 ->
@@ -27,7 +28,7 @@ fn patch(mid: bool) -> String {
     s
 }
 
-fn build(text: &str, compat: CompatMode) -> Result<String, String> {
+fn build(text: &str, compat: CompatMode) -> Result<String, Diag> {
     let ctx = Context::create();
     let mut p = pdparse::parse_patch(text).expect("parses");
     p.compat = compat;
@@ -51,7 +52,7 @@ fn hvcc_mode_keeps_its_refusal() {
     for (mid, nodes) in [(false, "min~ (node 10)"), (true, "min~ (node 11)")] {
         let e = build(&patch(mid), CompatMode::Hvcc).expect_err("hvcc mode refuses it");
         assert!(
-            e.starts_with(&format!(
+            e.text().starts_with(&format!(
                 "{} has no scalar arg and no signal on inlet 1: sig~ ",
                 nodes
             )),
@@ -59,7 +60,8 @@ fn hvcc_mode_keeps_its_refusal() {
             e
         );
         assert!(
-            e.contains("sig~ has only a control inlet (runtime value)"),
+            e.text()
+                .contains("sig~ has only a control inlet (runtime value)"),
             "{}",
             e
         );

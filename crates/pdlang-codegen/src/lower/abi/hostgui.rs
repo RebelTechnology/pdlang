@@ -15,6 +15,8 @@ use inkwell::module::{Linkage, Module};
 use inkwell::values::PointerValue;
 use inkwell::AddressSpace;
 use inkwell::IntPredicate;
+use pdlang_front::diag;
+use pdlang_front::diag::Diag;
 
 /// `PDLANG_BOX_IN`: the box takes a user action from the host.
 pub(crate) const BOX_IN: u32 = 1;
@@ -66,11 +68,7 @@ pub(crate) fn listed_class(selector: &str, class: Option<&str>) -> Option<(&'sta
 /// The box table of the patch `path` (text `text`, the `-I` dirs `include`) as the pd modes load it: its listed
 /// boxes depth first in file order (a canvas's boxes in index order, each sub-canvas's at the place of its box).
 /// The error is the loader's refusal, rendered (none is expected after the build's own load succeeded).
-pub(crate) fn box_table(
-    path: &str,
-    text: &str,
-    include: &[String],
-) -> Result<Vec<HostBox>, String> {
+pub(crate) fn box_table(path: &str, text: &str, include: &[String]) -> Result<Vec<HostBox>, Diag> {
     let boxes =
         pdlang_front::pdtree::Place::pd_boxes(path, text, include).map_err(|e| match e {
             pdlang_front::pdtree::LoadError::Parse(p) => format!("{:?}", p),
@@ -96,12 +94,12 @@ pub(crate) fn box_table(
 /// is the loader's refusal, as [`box_table`]'s.
 pub(crate) fn gui_host_opts(
     patch: &pdlang_front::pdparse::Patch,
-) -> Option<Result<pdlang_control::control::HostOpts, String>> {
+) -> Option<Result<pdlang_control::control::HostOpts, Diag>> {
     let src = crate::compile::host_gui_source()?;
     let boxes = match pdlang_front::pdtree::Place::pd_boxes(&src.path, &src.text, &src.include) {
         Ok(b) => b,
-        Err(pdlang_front::pdtree::LoadError::Parse(p)) => return Some(Err(format!("{:?}", p))),
-        Err(pdlang_front::pdtree::LoadError::Refused(r)) => return Some(Err(r.join("\n"))),
+        Err(pdlang_front::pdtree::LoadError::Parse(p)) => return Some(Err(diag!("{:?}", p))),
+        Err(pdlang_front::pdtree::LoadError::Refused(r)) => return Some(Err(r.join("\n").into())),
     };
     let mut o = pdlang_control::control::host_opts();
     o.gui_table = true;

@@ -26,7 +26,7 @@ fn ir(text: &str, mode: CompatMode) -> String {
 fn refusal(text: &str, mode: CompatMode) -> String {
     let ctx = Context::create();
     let r = build_ctx_module_from_graph_seeded(&ctx, "t", &parsed(text, mode), None).map(|_| ());
-    r.expect_err("refused")
+    r.expect_err("refused").into_text()
 }
 
 /// JIT the ctx module and render `n` frames in one call: the left channel.

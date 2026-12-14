@@ -26,7 +26,7 @@ fn sub32(w: &str) -> String {
     )
 }
 
-fn plan_in(text: &str, compat: CompatMode) -> Result<DelayPlan, String> {
+fn plan_in(text: &str, compat: CompatMode) -> Result<DelayPlan, Diag> {
     let mut p = pdlang_front::pdtree::parse_patch_file("t.pd", text).expect("parses");
     p.compat = compat;
     DelayPlan::build(&p)
@@ -88,17 +88,17 @@ fn hvcc_mode_keeps_both_refusals() {
         Err(e) => e,
     };
     assert_eq!(
-        err(&root("")),
+        err(&root("")).text(),
         "delwrite~ (node 1) has no delay time: `delwrite~ <name> <ms>` is required (hvcc's \
          defaults are not verified)"
     );
     assert_eq!(
-        err(&root(" 0")),
+        err(&root(" 0")).text(),
         "delwrite~ (node 1) delay time 0 ms must be a positive finite number (unverified \
          otherwise)"
     );
     assert_eq!(
-        err(&root(" -5")),
+        err(&root(" -5")).text(),
         "delwrite~ (node 1) delay time -5 ms must be a positive finite number (unverified \
          otherwise)"
     );
@@ -113,11 +113,11 @@ fn the_pd_modes_keep_the_other_delwrite_refusals() {
         };
         // A delay time past f32's range is infinite: refused.
         assert_eq!(
-            err(" 1e40"),
+            err(" 1e40").text(),
             "delwrite~ (node 1) delay time inf ms is not finite"
         );
-        assert!(err(" x").contains("delay time `x` is not a number"));
-        assert!(err(" 10 1").contains("takes exactly two args"));
-        assert!(err(" 0 1").contains("takes exactly two args"));
+        assert!(err(" x").text().contains("delay time `x` is not a number"));
+        assert!(err(" 10 1").text().contains("takes exactly two args"));
+        assert!(err(" 0 1").text().contains("takes exactly two args"));
     }
 }

@@ -43,7 +43,7 @@ fn adc_with_a_queue_lowers_on_the_ctx_abi_and_is_refused_on_the_render_abi() {
         let e = build_module_from_graph_seeded(&c2, "t", &p, None)
             .err()
             .unwrap_or_else(|| panic!("{}: the render ABI must refuse adc~", what));
-        assert!(e.contains("adc~"), "{}: {}", what, e);
+        assert!(e.text().contains("adc~"), "{}: {}", what, e);
     }
 }
 

@@ -4,6 +4,7 @@
 //! rule; the float frequency inlet; the refusals; hvcc mode builds hvcc's own tabosc4~ (`hvtabosc_tests`).
 use super::tabsig::*;
 use crate::lower::*;
+use pdlang_front::diag::Diag;
 
 const MODES: [pdparse::CompatMode; 2] = [pdparse::CompatMode::Libpd, pdparse::CompatMode::Pdlang];
 const TICKS: usize = 8;
@@ -14,7 +15,7 @@ fn pp(text: &str, mode: pdparse::CompatMode) -> Patch {
     p
 }
 
-fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), String> {
+fn build(text: &str, mode: pdparse::CompatMode) -> Result<(), Diag> {
     let ctx = Context::create();
     build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).map(|_| ())
 }
@@ -258,7 +259,7 @@ fn tabosc_refusals_and_hvcc() {
             if *why == "tabosc4_tilde_set" {
                 // The static schedule refuses the `set` symbol before lower sees it (its own text).
                 assert!(
-                    e.contains("symbol atom `set`") || e.contains(why),
+                    e.text().contains("symbol atom `set`") || e.text().contains(why),
                     "{mode:?}: {e}"
                 );
                 continue;
@@ -268,16 +269,18 @@ fn tabosc_refusals_and_hvcc() {
                 // patch is writer first in Pd's order (the tabosc4~ created before the writer's source), so the
                 // writer names it (the writer-order text; it was refused as "a table a `tabwrite~` writes").
                 assert!(
-                    e.contains(why) && e.contains("evaluated for the whole tick before the reader"),
+                    e.text().contains(why)
+                        && e.text()
+                            .contains("evaluated for the whole tick before the reader"),
                     "{mode:?}: {e}"
                 );
                 continue;
             }
             assert!(
-                e.contains(TABSIG_REFUSAL) && e.contains(why),
+                e.text().contains(TABSIG_REFUSAL) && e.text().contains(why),
                 "{mode:?} {why}: {e}"
             );
-            assert!(e.contains("`tabosc4~`"), "{mode:?} {why}: {e}");
+            assert!(e.text().contains("`tabosc4~`"), "{mode:?} {why}: {e}");
         }
         // On the run-time queue (a host receive drives it) the queue names the edge it does not drive.
         let q = format!(
@@ -286,8 +289,9 @@ fn tabosc_refusals_and_hvcc() {
         );
         let e = build(&q, mode).expect_err("refused");
         assert!(
-            e.contains("a control edge into a signal object the queue does not drive")
-                && e.contains("`tabosc4~`"),
+            e.text()
+                .contains("a control edge into a signal object the queue does not drive")
+                && e.text().contains("`tabosc4~`"),
             "{mode:?} queue set: {e}"
         );
     }

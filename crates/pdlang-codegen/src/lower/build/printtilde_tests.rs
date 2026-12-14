@@ -46,7 +46,7 @@ fn refusal(text: &str, mode: CompatMode) -> String {
     patch.compat = mode;
     let e = build_ctx_module_from_graph_opts(&ctx, "t", &patch, None, DEFAULT_MAX_SR)
         .expect_err("refused");
-    e
+    e.into_text()
 }
 
 /// Whether `text` builds in `mode`.

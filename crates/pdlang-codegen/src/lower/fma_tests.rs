@@ -46,7 +46,7 @@ fn refusal(p: &Patch) -> String {
         Ok(_) => panic!("lowers, expected a refusal"),
         Err(e) => e,
     };
-    e
+    e.into_text()
 }
 
 fn from_text(text: &str) -> Patch {

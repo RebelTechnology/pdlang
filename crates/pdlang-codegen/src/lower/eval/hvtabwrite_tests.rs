@@ -17,7 +17,7 @@ fn refusal(text: &str) -> String {
     let r = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text), None).map(|_| ());
     match r {
         Ok(_) => panic!("hvcc mode lowered: {text}"),
-        Err(e) => e,
+        Err(e) => e.into_text(),
     }
 }
 

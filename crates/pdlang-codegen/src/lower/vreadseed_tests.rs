@@ -138,7 +138,7 @@ fn an_unseeded_delayed_read_is_refused_at_build_time() {
         Err(
             "r~ (node 0): a delayed read whose writer's var or block ring is not seeded at the \
              sample start (internal error: the signal's value would be unavailable)"
-                .to_string()
+                .into()
         )
     );
     // Interned as var slot 0: node 0 is seeded from it.

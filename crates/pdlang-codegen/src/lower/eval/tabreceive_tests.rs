@@ -217,7 +217,7 @@ fn a_patch_with_no_tabreceive_holds_no_tick_cell() {
 pub(super) fn refusal(text: &str, mode: pdparse::CompatMode) -> String {
     let ctx = Context::create();
     let e = build_ctx_module_from_graph_seeded(&ctx, "t", &pp(text, mode), None).err();
-    e.unwrap_or_else(|| panic!("lowered: {text}"))
+    e.unwrap_or_else(|| panic!("lowered: {text}")).into_text()
 }
 
 /// `tabreceive~ ARGS` (node 0) into `dac~` (node 1), then `extra` boxes from node 2 on, the table `tt` of 64 points
