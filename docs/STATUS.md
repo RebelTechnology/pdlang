@@ -500,7 +500,9 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | ELSE's `receiver` set once at load by one constant `symbol` (libpd / pdlang; one or two names, `-local`): bound at load, exact + trace | PASS |
 | ELSE's `receiver` re-bound by `symbol`s or lists of 1-2 names, `clear`, `bang`, a bounded name set (libpd / pdlang): head of the bus, exact + trace | PASS |
 | ELSE's `receiver`s re-bound onto one name, at load or while the patch runs, up to 8 linked name slots (libpd / pdlang): newest bind first, exact + trace | PASS |
-| ELSE's `receiver` fed `learn`, a list ELSE posts for, an open name set, more than 8 slots on shared names, a name a nameless `[v]` takes at load; `sender` with a box wired into a name inlet | refused |
+| ELSE's `receiver` learn mode (`learn`, `deactivate`, `forget`), one learner per patch, `sender`'s ping (libpd / pdlang): exact + trace | PASS |
+| ELSE's `receiver` learn mode: two or more learners, a learner beside an ELSE `knob`, a learn or a ping during a ping, a re-learn | refused |
+| ELSE's `receiver` fed a list ELSE posts for, an open name set, more than 8 slots on shared names, a name a nameless `[v]` takes at load; `sender` with a box wired into a name inlet | refused |
 | ELSE's `dollsym` (libpd / pdlang): creation symbol, `symbol`, a no-argument anything, `bang`, a constant or a finite run-time set, exact + trace | PASS |
 | ELSE's `dollsym` fed a run-time symbol from an open set, or a symbol that is not one plain symbol once realised | refused |
 | ELSE's `format` (libpd / pdlang, queue): a constant, finite run-time symbols or bounded floats into `%s` / `%d`, two slots, instances | PASS |
@@ -794,6 +796,7 @@ An object is compliant when Parser is `full` and both Native and Wasm pass.
 | A `clear` through `[s]` / `[r]` into `lop~` / `hip~` / `bp~` / `vcf~`, region or root, alone or beside floats a signal makes Pd ignore | PASS |
 | A float into an unfed region `hip~` / `bp~` / `vcf~` main inlet; a receive mixing `clear` and floats into an unfed `lop~` | refused |
 | `block~ N` below one tick (N 1 .. 32, 2^k): `lop~` `cos~` `wrap~` `samphold~` delay lines of block N, the `switch~` classes, no latency | PASS |
+| In a `block~ N` canvas below one tick: `clip~` `rpole~` `cpole~` `rzero~` `rzero_rev~` `czero~` `czero_rev~` `biquad~` | PASS |
 | In a `block~ N` canvas below one tick: a plain sub-patch or abstraction (at N), a `block~ M` canvas with M <= N (at M) | PASS |
 | In a `block~ N` canvas below one tick: a `block~ M` canvas with N < M <= 64, once every M / N runs, its `inlet~` M - N samples late | PASS |
 | In a `block~ N` canvas below one tick: a `block~` above 64, a delay line or a message beside a late `inlet~`, a `switch~` in a sub-patch | refused |
